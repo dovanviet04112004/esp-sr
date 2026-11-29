@@ -31,6 +31,7 @@ LAYERS: dict[str, int] = {
     "drv_gps": 2,
     "drv_ir": 2,
     "drv_i2c": 2,
+    "drv_bt_headset": 2,  # the S31 fork's headset driver (esp-sr-s31 ADR-1002)
     "sys_storage": 2,
     "sys_time": 2,
     "ai_engine": 3,
