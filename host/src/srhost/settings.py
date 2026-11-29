@@ -1,8 +1,8 @@
 """Send SET_CONFIG to one board on down/cmd, then show what the board answers (KEHOACH 6.2, 7.3).
 
-The board takes afe/ns_engine for now: 0 runs the OM-LSA floor in the ns slot, 1 the net its build carries. It writes
-NVS and swaps on its next hop; success is silent, a refusal comes back as an ERROR event with a CONFIG_ code.
-Run: uv run python -m srhost.settings --device <deviceId> --key afe/ns_engine --value <0|1>
+Every board takes afe/ns_engine; the esp-sr-s31 firmware takes listen/wake too, and with a headset listen/source (its
+KEHOACH-S31 7.3). The board applies the value, writes NVS, and stays silent; a refusal comes back as an ERROR event with
+a CONFIG_ code. Run: uv run python -m srhost.settings --device <deviceId> --key <key> --value <n>
 """
 
 from __future__ import annotations
@@ -27,8 +27,14 @@ BROKER_WAIT_S = 5.0
 DEVICE_ID = re.compile(SCHEMAS["status"]["properties"]["deviceId"]["pattern"])
 KEY = re.compile(SCHEMAS["device_cmd"]["properties"]["key"]["pattern"])
 REFUSAL_PREFIX = "CONFIG_"
+KEYS = {
+    "afe/ns_engine": "0 the OM-LSA floor in the ns slot, 1 the ns net of the build",
+    "listen/wake": "1 the wake listens all the time, 0 never; a headset's button still opens a command",
+    "listen/source": "0 the board's microphones, 1 the headset's, 2 the headset while its voice channel is open",
+}
 MEANINGS = {
-    "CONFIG_REFUSED": "the board does not take this key or value, or its build has no ns net",
+    "CONFIG_REFUSED": "the board does not take this key or value: a build without an ns net refuses afe/ns_engine 1, "
+    "the listen/ keys need the esp-sr-s31 firmware, and listen/source a headset in its build",
     "CONFIG_NOT_SAVED": "in use until the board restarts: NVS was not written",
 }
 
@@ -93,8 +99,10 @@ def send(cfg: MqttConfig, device: str, payload: bytes, wait_s: float) -> Answer:
 def report(device: str, key: str, value: int, answer: Answer, wait_s: float) -> list[str]:
     """One line per refusal; else whether the board was there to take it."""
     if answer.refusals:
+        takes = f"; {key} takes {KEYS[key]}" if key in KEYS else ""
         return [
             f"{device} refused {key}={value}: {r['code']}, {MEANINGS.get(r['code'], 'a code this tool does not know')}"
+            f"{takes}"
             for r in answer.refusals
         ]
     if answer.online is None:
@@ -105,9 +113,13 @@ def report(device: str, key: str, value: int, answer: Answer, wait_s: float) -> 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description=__doc__.splitlines()[0],
+        epilog="\n".join(f"{key}: {meaning}" for key, meaning in KEYS.items()),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--device", required=True, help="deviceId of the board, as its boot log prints it")
-    parser.add_argument("--key", required=True, help="<namespace>/<key> of KEHOACH 6.2, afe/ns_engine for now")
+    parser.add_argument("--key", required=True, help="<namespace>/<key> of KEHOACH 6.2: " + ", ".join(KEYS))
     parser.add_argument("--value", required=True, type=int, help="the integer to set")
     args = parser.parse_args(argv)
     if not DEVICE_ID.fullmatch(args.device):

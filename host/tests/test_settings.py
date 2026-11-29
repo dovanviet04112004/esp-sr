@@ -27,10 +27,19 @@ def test_the_answer_keeps_status_and_config_refusals_only() -> None:
     assert [r["code"] for r in answer.refusals] == ["CONFIG_REFUSED"]
 
 
-def test_a_refusal_names_its_code_and_meaning() -> None:
+def test_a_refusal_names_its_code_its_meaning_and_what_the_key_takes() -> None:
     answer = settings.Answer(online=True, refusals=[{"code": "CONFIG_REFUSED"}])
-    [line] = settings.report(DEVICE, "afe/ns_engine", 1, answer, 5.0)
-    assert line == f"{DEVICE} refused afe/ns_engine=1: CONFIG_REFUSED, {settings.MEANINGS['CONFIG_REFUSED']}"
+    [line] = settings.report(DEVICE, "listen/source", 3, answer, 5.0)
+    assert line == (
+        f"{DEVICE} refused listen/source=3: CONFIG_REFUSED, {settings.MEANINGS['CONFIG_REFUSED']}"
+        f"; listen/source takes {settings.KEYS['listen/source']}"
+    )
+
+
+def test_a_refusal_of_a_key_the_tool_does_not_know_ends_at_the_meaning() -> None:
+    answer = settings.Answer(online=True, refusals=[{"code": "CONFIG_REFUSED"}])
+    [line] = settings.report(DEVICE, "afe/other", 1, answer, 5.0)
+    assert line.endswith(settings.MEANINGS["CONFIG_REFUSED"])
 
 
 @pytest.mark.parametrize(

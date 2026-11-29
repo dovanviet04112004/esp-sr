@@ -938,7 +938,7 @@ vision-live: ## Board C's preview on a local page, with a sharpness figure for s
 commands: ## Send a command set to one board, retained, and show its answer: DEVICE=<deviceId> SET=<file.json> [CLEAR=1]
 	cd host && uv run python -m srhost.commands --device "$(DEVICE)" $(if $(CLEAR),--clear,"$(abspath $(SET))")
 
-settings: ## Send SET_CONFIG to one board and show its answer: DEVICE=<deviceId> KEY=afe/ns_engine VALUE=<0|1> (KEHOACH 7.3)
+settings: ## Send SET_CONFIG to one board and show its answer: DEVICE=<deviceId> KEY=<afe/ns_engine|listen/wake|listen/source> VALUE=<n> (KEHOACH 7.3)
 	cd host && uv run python -m srhost.settings --device "$(DEVICE)" --key "$(KEY)" --value "$(VALUE)"
 
 speakers: ## Send a speaker roster to one board, retained, and show what it keeps: DEVICE=<deviceId> SET=<roster.json> | LIST=1 | CLEAR=1 (E11-T31)
