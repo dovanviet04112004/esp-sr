@@ -2112,7 +2112,8 @@ mỗi bước một commit.
       riêng dùng bản C chuẩn `ops/espdl_float_ieee.hpp`. Phía
       `ml/`, chip chọn một lần cho tiến trình (`configs/common/chip.yaml`, `SRPIPE_CHIP`): đích ESP-PPQ, thư mục int8 của
       run, và phép làm tròn đầu ra của các bản vá mô phỏng theo nền, nửa lên trên S3, nửa về chẵn trên S31 như
-      `tool::round` của esp-dl (ADR-0046). Bản dựng ở `processed/` mà chiều cao độ lấy từ một hàng int8 ghi chip khác
+      `tool::round` của esp-dl (ADR-0046); cả bảng phân vùng mà `pack_models` đọc cỡ `models_0`, `partitions.csv` của S3
+      hay `partitions_esp32s31.csv` mà chỉ fork S31 có. Bản dựng ở `processed/` mà chiều cao độ lấy từ một hàng int8 ghi chip khác
       mặc định vào `build.yaml` và manifest, và chỉ được coi là đã dựng cho đúng chip ấy. Thư mục `pitch-rebuild` của
       hàng int8 mang tên chip; phiên bản split dựng cho chip khác cũng vậy, file split chép nguyên từ phiên bản gốc
       (`command/v9_esp32s31` của `command/v9`). Bản dựng của chip này không bao giờ chạy tiếp, ghi đè hay đứng thay bản
