@@ -237,3 +237,13 @@ def test_only_the_ns_row_of_the_net_the_build_carries_goes_in(tmp_path, monkeypa
     assert [(e.name, e.kind) for e in pack_models.locked(ns="ulunas").entries] == [("ns_ulunas", "weights")]
     with pytest.raises(ValueError, match="no ns_nsnet row"):
         pack_models.locked(ns="nsnet")
+
+
+def test_the_slot_is_sized_by_the_partition_table_of_the_process_chip(tmp_path, monkeypatch) -> None:
+    for name, size in (("partitions.csv", "0x900000"), ("partitions_esp32s31.csv", "0x800000")):
+        (tmp_path / name).write_text(f"# Name, Type, SubType, Offset, Size\nmodels_0, data, 0x40, 0x420000, {size}\n")
+    monkeypatch.setattr(pack_models, "FIRMWARE", tmp_path)
+    monkeypatch.delenv("SRPIPE_CHIP", raising=False)
+    assert pack_models.slot_bytes() == 0x900000
+    monkeypatch.setenv("SRPIPE_CHIP", "esp32s31")
+    assert pack_models.slot_bytes() == 0x800000

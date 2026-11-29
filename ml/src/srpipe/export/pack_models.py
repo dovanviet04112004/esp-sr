@@ -17,7 +17,7 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-from srpipe.core.config import ML_ROOT
+from srpipe.core.config import ML_ROOT, chip
 from srpipe.generated import grid
 
 FIRMWARE = ML_ROOT.parent / "firmware"
@@ -104,8 +104,8 @@ def partition_bytes(label: str, table: Path = PARTITIONS) -> int:
 
 
 def slot_bytes() -> int:
-    """Size of models_0, the one model partition of partitions.csv (KEHOACH 6.1)."""
-    return partition_bytes(storage_string("STORAGE_MODEL_LABEL_SLOT0"))
+    """Size of models_0, the one model partition, in the partition table of the process's chip (KEHOACH 3.14, 6.1)."""
+    return partition_bytes(storage_string("STORAGE_MODEL_LABEL_SLOT0"), FIRMWARE / chip()["partitions"])
 
 
 def checked_noise(edges: tuple[float, ...], noisy: tuple[tuple[int, ...], ...]) -> None:
