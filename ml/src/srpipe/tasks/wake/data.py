@@ -447,7 +447,7 @@ def built_as(out: Path, device_cfg: dict, split_file: Path, repeats: int, dtype:
     body = yaml.safe_load((out / "manifest.yaml").read_text(encoding="utf-8"))
     same_split = body["split"]["sha256"] == splits.sha256_of(split_file)
     same_dtype = body.get("dtype", "float32") == dtype
-    same_ns = body.get("ns") == device.heard_ns().get("ns")
+    same_ns = device.same_ns(body)
     return body["config"] == device_cfg and same_split and body.get("repeats", 1) == repeats and same_dtype and same_ns
 
 
@@ -558,7 +558,7 @@ def board_built_as(out: Path, device_cfg: dict, rows: list[dict], board: dict, d
         return False
     body = yaml.safe_load((out / "manifest.yaml").read_text(encoding="utf-8"))
     same_cut = all(body.get(k) == v for k, v in board_cut(rows, board).items())
-    same_ns = body.get("ns") == device.heard_ns().get("ns")
+    same_ns = device.same_ns(body)
     return body["config"] == device_cfg and same_cut and body["dtype"] == dtype and same_ns
 
 

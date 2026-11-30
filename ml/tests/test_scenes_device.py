@@ -699,3 +699,35 @@ def test_srpipe_ns_puts_its_engine_in_the_slot_and_an_unknown_engine_stops(monke
     monkeypatch.setenv("SRPIPE_NS", "nsnet9")
     with pytest.raises(SystemExit, match="nsnet9"):
         device.with_ns_engine(cfg)
+
+
+def test_srpipe_ns_floor_db_floors_the_plugged_net_and_goes_into_the_build_record(monkeypatch) -> None:
+    from srpipe.tasks.ns import ulunas_mirror
+
+    monkeypatch.setattr(ulunas_mirror, "slot_factory", lambda: "slot")
+    monkeypatch.setenv("SRPIPE_NS", "ulunas")
+    monkeypatch.delenv("SRPIPE_NS_FLOOR_DB", raising=False)
+    assert device.with_ns_engine(ChainConfig()).ns_floor_db == ChainConfig().ns_floor_db
+    assert device.heard_ns() == {"ns": "ulunas"}
+    monkeypatch.setenv("SRPIPE_NS_FLOOR_DB", "-128")
+    plugged = device.with_ns_engine(ChainConfig())
+    assert (plugged.ns_slot, plugged.ns_floor_db) == ("slot", -128.0)
+    assert device.heard_ns() == {"ns": "ulunas", "ns_floor_db": -128}
+    assert device.same_ns({"ns": "ulunas", "ns_floor_db": -128})
+    assert not device.same_ns({"ns": "ulunas"})
+    assert not device.same_ns({"ns": "ulunas", "ns_floor_db": -12})
+
+
+@pytest.mark.parametrize("raw", ["-129", "1", "-12.5", "none"])
+def test_negative_control_a_floor_the_nvs_key_cannot_hold_stops(monkeypatch, raw: str) -> None:
+    monkeypatch.setenv("SRPIPE_NS", "ulunas")
+    monkeypatch.setenv("SRPIPE_NS_FLOOR_DB", raw)
+    with pytest.raises(SystemExit, match="whole dB"):
+        device.heard_ns()
+
+
+def test_negative_control_a_floor_without_a_net_stops(monkeypatch) -> None:
+    monkeypatch.delenv("SRPIPE_NS", raising=False)
+    monkeypatch.setenv("SRPIPE_NS_FLOOR_DB", "-128")
+    with pytest.raises(SystemExit, match="must name the net"):
+        device.with_ns_engine(ChainConfig())

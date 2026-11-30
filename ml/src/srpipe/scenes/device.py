@@ -28,7 +28,17 @@ from scipy import signal
 
 from srpipe.core import screen, splits
 from srpipe.core.audio_io import ItemReader, ramped, read_wav, to_float, write_wav
-from srpipe.core.config import CONFIGS, ML_ROOT, NS_ENV, chip, chip_is_default, data_paths, load_device, ns_engine
+from srpipe.core.config import (
+    CONFIGS,
+    ML_ROOT,
+    NS_ENV,
+    chip,
+    chip_is_default,
+    data_paths,
+    load_device,
+    ns_engine,
+    ns_floor_db,
+)
 from srpipe.dsp.afe import hpf
 from srpipe.dsp.afe.chain import PCM_FULL_SCALE, PCM_MAX, PCM_MIN, Chain, ChainConfig
 from srpipe.dsp.afe.vad import Vad
@@ -216,9 +226,10 @@ def diffuse_pair(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 
 def with_ns_engine(chain_cfg: ChainConfig) -> ChainConfig:
-    """chain_cfg with the ns slot of the engine SRPIPE_NS names in place of the floor, unchanged without one or with a
-    slot of its own: the net as the chip runs it, by its mirror on the locked blob (KEHOACH 3.9)."""
-    name = ns_engine()
+    """chain_cfg with the ns slot of the engine SRPIPE_NS names in place of the floor, its gains held at the floor of
+    SRPIPE_NS_FLOOR_DB when given, unchanged without one or with a slot of its own: the net as the chip runs it, by its
+    mirror on the locked blob (KEHOACH 3.9)."""
+    name, floor = ns_engine(), ns_floor_db()
     if name is None or chain_cfg.ns_slot is not None:
         return chain_cfg
     # Imported here: tasks.ns builds on the board simulation that imports this module.
@@ -228,7 +239,8 @@ def with_ns_engine(chain_cfg: ChainConfig) -> ChainConfig:
         from srpipe.tasks.ns.ulunas_mirror import slot_factory
     else:
         raise SystemExit(f"{NS_ENV}={name}: the Python chain's ns slot knows ['gtcrn', 'ulunas']")
-    return replace(chain_cfg, ns_slot=slot_factory())
+    held = {} if floor is None else {"ns_floor_db": float(floor)}
+    return replace(chain_cfg, ns_slot=slot_factory(), **held)
 
 
 def listen(
@@ -771,10 +783,17 @@ def _shard(job: tuple) -> list[Path]:
 
 
 def heard_ns() -> dict:
-    """build.yaml's ns: the engine SRPIPE_NS put in the chain's ns slot, so that no build of one engine goes on from,
-    or stands in for, another's or the floor's (KEHOACH 3.9)."""
-    name = ns_engine()
-    return {"ns": name} if name else {}
+    """build.yaml's ns: the engine SRPIPE_NS put in the chain's ns slot, and the floor SRPIPE_NS_FLOOR_DB held its
+    gains at when given, so that no build of one engine and floor goes on from, or stands in for, another's or the
+    floor's (KEHOACH 3.9)."""
+    name, floor = ns_engine(), ns_floor_db()
+    return ({"ns": name} if name else {}) | ({"ns_floor_db": floor} if floor is not None else {})
+
+
+def same_ns(body: dict) -> bool:
+    """Whether a build's record heard the engine and the floor this process hears (heard_ns)."""
+    heard = heard_ns()
+    return all(body.get(key) == heard.get(key) for key in ("ns", "ns_floor_db"))
 
 
 def heard_chip(cfg: dict, pitch: bool) -> dict:

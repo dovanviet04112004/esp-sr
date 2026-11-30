@@ -17,6 +17,8 @@ CONFIGS = ML_ROOT / "configs"
 DATA_ROOT_ENV = "SRPIPE_DATA_ROOT"
 CHIP_ENV = "SRPIPE_CHIP"
 NS_ENV = "SRPIPE_NS"
+NS_FLOOR_ENV = "SRPIPE_NS_FLOOR_DB"
+NS_FLOOR_DB_MIN = -128  # NVS afe/ns_floor_db is an i8 (storage_format.h)
 PITCH_SHARED = ("min_f0_hz", "max_f0_hz", "normalization_left_s", "pov_scale", "pitch_scale", "delta_pitch_scale")
 
 
@@ -52,6 +54,24 @@ def ns_engine() -> str | None:
     """The ns engine SRPIPE_NS of the command's own environment names, never .env's, for the chains device.listen
     builds in place of the floor; None runs the product's chain (KEHOACH 3.9)."""
     return os.environ.get(NS_ENV) or None
+
+
+def ns_floor_db() -> int | None:
+    """The floor SRPIPE_NS_FLOOR_DB of the command's own environment holds the plugged net's gains at, as NVS
+    afe/ns_floor_db sets it on the chip: whole dB from NS_FLOOR_DB_MIN, in effect none, to 0; None keeps
+    contracts/afe.yaml's. Without SRPIPE_NS, or out of that range, it stops the process (KEHOACH 3.9)."""
+    raw = os.environ.get(NS_FLOOR_ENV)
+    if not raw:
+        return None
+    if ns_engine() is None:
+        raise SystemExit(f"{NS_FLOOR_ENV}={raw}: it floors a plugged net's gains, so {NS_ENV} must name the net")
+    try:
+        value = int(raw)
+    except ValueError:
+        value = None
+    if value is None or not NS_FLOOR_DB_MIN <= value <= 0:
+        raise SystemExit(f"{NS_FLOOR_ENV}={raw}: whole dB from {NS_FLOOR_DB_MIN} to 0, as NVS afe/ns_floor_db holds")
+    return value
 
 
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
