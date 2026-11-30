@@ -958,13 +958,14 @@ xác nhận. ADR ghi bảng ba cột, và bản được giữ thành mặc đ�
 
 **Ứng viên học sẵn: GTCRN và UL-UNAS** (E9-T15, E9-T16, E9-T19, E9-T20, §3.16, ADR-0047, ADR-0048). Chuỗi Python nhận một khe `ns` từ ngoài
 (`ChainConfig.ns_slot`): mỗi bước khe nhận phổ phức 257 vạch của lối ra không gian và trả một gain ≤ 1 mỗi vạch, thay
-sàn như khe của firmware. `SRPIPE_NS=gtcrn` trên môi trường của lệnh, không ở `.env`, như `SRPIPE_CHIP`, cắm GTCRN chạy
-dòng vào mọi chuỗi mà `device.listen` dựng, đúng như chip chạy: bản soi gương `tasks/ns/gtcrn_mirror.py` trên blob
-`ns_gtcrn` mà khoá giữ, kiểm sha256 lúc nạp, nên phải `make ns-gtcrn-deploy` trước. Worker không nạp torch, ~6,5 ms một
-bước so với 9,3 ms của StreamGTCRN, và nhẹ hơn ~0,5 GB (`ns.md` §10.11). StreamGTCRN của PyTorch ở `tasks/ns/gtcrn.py`
-(các file ở commit ghim, checkpoint DNS3 chính thức) chỉ còn để deploy kiểm bản soi gương trong `deploy.gain_atol`.
-`ulunas` vẫn chạy StreamULUNAS. `wake-board` và `command-eval` nhờ thế chấm cùng phiên
-board, một lần với sàn và một lần với GTCRN, bằng thước của §3.15. Bản dựng ở `processed/` chạy với `SRPIPE_NS` ghi động
+sàn như khe của firmware. `SRPIPE_NS=gtcrn` hay `SRPIPE_NS=ulunas` trên môi trường của lệnh, không ở `.env`, như
+`SRPIPE_CHIP`, cắm mạng ấy chạy dòng vào mọi chuỗi mà `device.listen` dựng, đúng như chip chạy: bản soi gương
+`tasks/ns/gtcrn_mirror.py` hay `tasks/ns/ulunas_mirror.py` trên blob `ns_gtcrn` hay `ns_ulunas` mà khoá giữ, kiểm sha256
+lúc nạp, nên phải `make ns-gtcrn-deploy` hay `make ns-ulunas-deploy` trước. Worker không nạp torch và chạy nhanh hơn bản
+PyTorch: GTCRN ~6,5 ms một bước so với 9,3 ms, nhẹ hơn ~0,5 GB (`ns.md` §10.11); UL-UNAS ~5,3 ms so với 17,4 ms
+(`ns.md` §10.12). StreamGTCRN và StreamULUNAS của PyTorch ở `tasks/ns/gtcrn.py`, `tasks/ns/ulunas.py` (các file ở commit
+ghim, checkpoint DNS3 chính thức) chỉ còn để deploy kiểm bản soi gương trong `deploy.gain_atol`. `wake-board` và
+`command-eval` nhờ thế chấm cùng phiên board, một lần với sàn và một lần với mạng, bằng thước của §3.15. Bản dựng ở `processed/` chạy với `SRPIPE_NS` ghi động
 cơ ấy vào `build.yaml` và manifest, và chỉ được coi là đã dựng cho đúng động cơ ấy; bản không ghi là của sàn. Phiên bản
 split dựng cho một động cơ mang tên động cơ, file split chép nguyên từ phiên bản gốc (`wake/vung1_gtcrn` của
 `wake/vung1`), như phiên bản của chip khác (§3.14): bản dựng của động cơ này không bao giờ chạy tiếp, ghi đè hay đứng thay
@@ -986,8 +987,9 @@ lại trên chuỗi có GTCRN (split `wake/vung1_gtcrn`) thắng bản đang dù
 UL-UNAS (ADR-0048) là mạng kế tiếp của cùng tác giả, cùng lưới 512 điểm bước 256, cùng ERB và hai khối DPGRNN; vào là
 log10 độ lớn, ra là mặt nạ thực. Chấm như trên, gain chặn dưới ở sàn chung, nó bắt 32/35 "vừng ơi" so với 33/35 của
 sàn và 29/35 của GTCRN cùng sàn (`ns.md` §10.5). Nó đọc ~590 KB trọng số mỗi bước, mà bus PSRAM của S3 chỉ đọc ~90 MB/s,
-nên không vừa nhịp S3 (23,2 ms, §10.9): UL-UNAS là mạng của S31, GTCRN của S3 (ADR-0049). `tasks/ns/ulunas.py` (`SRPIPE_NS=ulunas`) chạy nó trong chuỗi Python, `tasks/ns/ulunas_mirror.py` là bản soi
-gương float32 của `ai_engine/src/ns_ulunas/`, mục trọng số là `ns_ulunas`. UL-UNAS học với cửa sổ Hann thường, nên vạch
+nên không vừa nhịp S3 (23,2 ms, §10.9): UL-UNAS là mạng của S31, GTCRN của S3 (ADR-0049). `tasks/ns/ulunas_mirror.py`
+là bản soi gương float32 của `ai_engine/src/ns_ulunas/` và là khe mà `SRPIPE_NS=ulunas` chạy trong chuỗi Python; mục
+trọng số là `ns_ulunas`. UL-UNAS học với cửa sổ Hann thường, nên vạch
 căn Hann của khe nhân với tỉ số tổng hai cửa sổ trước khi vào mạng; bỏ hệ số ấy không đổi điểm nào. Không lượng tử: chỉ xét
 lại int8 khi bản int8 cho cùng điểm và gain lệch bản float dưới 1 dB. Fork S31 dựng `ulunas` (KẾ HOẠCH S31).
 
