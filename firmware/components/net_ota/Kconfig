@@ -1,0 +1,31 @@
+menu "net_ota"
+
+    config NET_OTA_RETRIES
+        int "Fetches of one request before the recovery app gives it up"
+        range 1 20
+        default 3
+        help
+            After this many failed fetches the recovery app records the result and clears the request. It boots
+            ota_0 when ota_0 still holds a sound image, and waits for a new down/ota otherwise (KEHOACH 7.6).
+
+    config NET_OTA_RETRY_S
+        int "Seconds between two fetches of one request"
+        range 1 3600
+        default 30
+
+    config NET_OTA_TIMEOUT_MS
+        int "HTTP timeout of one read, milliseconds"
+        range 1000 120000
+        default 10000
+
+    config NET_OTA_CHUNK_BYTES
+        int "Bytes read from the server and written to flash at a time"
+        range 1024 16384
+        default 4096
+
+    config NET_OTA_LINK_WAIT_S
+        int "Seconds the recovery app waits for Wi-Fi before a fetch counts as failed"
+        range 5 600
+        default 60
+
+endmenu
