@@ -40,9 +40,12 @@ Chủ repo chọn **B**, cùng **ảnh app ký**, ngày 30/11:
     động lại.
   - App cứu hộ tải ảnh qua `net_ota` vào khe của `kind`: `FIRMWARE` là `ota_0`, `MODELS` là `models_0`. Ghi flash đi qua
     `sys_storage`, như mọi lần ghi flash (CLAUDE.md §4.1). sha256 và cỡ phải khớp yêu cầu; ảnh app còn phải đúng chữ ký.
-  - Xong thì app cứu hộ xoá yêu cầu, ghi `sys/last_ota_result`, đặt khởi động về `ota_0`.
-- **Rollback của bootloader:** firmware mới tự kiểm lúc khởi động rồi mới xác nhận mình hợp lệ. Chưa xác nhận mà khởi
-  động lại thì bootloader quay về `factory`.
+  - Xong thì app cứu hộ ghi `sys/last_ota_result` và đặt khởi động về `ota_0`. Yêu cầu firmware còn giữ tới khi firmware
+    mới xác nhận; yêu cầu model xoá ngay.
+- **Rollback của bootloader:** firmware mới tự kiểm lúc khởi động rồi mới xác nhận mình hợp lệ, rồi xoá yêu cầu. Chưa
+  xác nhận mà khởi động lại thì bootloader quay về `factory`; app cứu hộ ghi `ROLLED_BACK` và chờ `down/ota` mới.
+- **App cứu hộ nghe MQTT:** nó dùng lại `net_mqtt`, báo `up/status` và nhận `down/ota` khi đang chờ. Một khe app không
+  có firmware cũ để quay về, nên đây là đường duy nhất để thay một firmware hỏng mà không cần USB.
 - **Tải:** HTTPS khi URL là `https://`, HTTP khi là `http://`; ảnh app đằng nào cũng phải đúng chữ ký.
 - **Khoá riêng** nằm ngoài repo, đường dẫn đọc từ `sdkconfig.secrets`, như mật khẩu của bàn thử.
 - **Mặc định tắt.** Kconfig `SYS_STORAGE_OTA` và `APP_OTA_ENABLE` bật cơ chế cho bản dựng có bảng đủ khe. Bảng §6.1 của

@@ -4079,7 +4079,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_spk` | Queue depth 2, `app_speaker_request_t`: `SET` cả danh sách, `ENROL` một `id` hay `ENROL_CANCEL` (§3.17), ở PSRAM | 2 × 1 084 B | console, `dieu_task` | `xac_task` | không chờ: console báo bận, `dieu_task` ra `ERROR SPEAKERS_REFUSED` | trạng thái của khối (danh sách, mẫu giọng, cờ, tổng đang đăng ký) chỉ một task chạm, nên không cần khoá |
 | `q_spkset` | Queue depth 1, `net_mqtt_speakers_t` từ `down/speakers`: kết quả phân tích và `app_speaker_set_t`, ở PSRAM | 1 076 B | task esp-mqtt | `xac_task` | ghi đè: bản mới thay bản chờ; payload rỗng, tức bản retained bị xoá, không vào hàng | như `q_cmdset`: danh sách retained tới lúc nối lại không chen hàng với yêu cầu của console; bản sai khuôn vẫn vào hàng để `xac_task` ra `ERROR SPEAKERS_INVALID` |
 | `q_roster` | Queue depth 1, `app_speaker_state_t`, ở PSRAM | 1 092 B | `xac_task`, ghi đè | `gui_task`, console, `xQueuePeek` | ghi đè | bản trạng thái mới nhất của danh sách người nói; người đọc chỉ nhìn, không lấy đi, không ai chờ trên nó |
-| `q_ota` | Queue depth 1, `ota_manifest_t` từ `down/ota`; chỉ bản dựng có `APP_OTA_ENABLE` (§7.6) | ~370 B | task esp-mqtt, ghi đè | `dieu_task` | ghi đè: yêu cầu mới thay yêu cầu chờ; bản sai khuôn không vào hàng, tăng `ota_dropped` của `net_mqtt` | callback chỉ phân tích; `dieu_task` ghi yêu cầu vào NVS qua `sys_storage` rồi khởi động vào app cứu hộ |
+| `q_ota` | Queue depth 1, `sys_storage_ota_request_t` đổi từ `ota_manifest_t` của `down/ota`; chỉ bản dựng có `APP_OTA_ENABLE` và app cứu hộ (§7.6) | ~330 B | task esp-mqtt, ghi đè | `dieu_task`; ở app cứu hộ, task của `app_main` | ghi đè: yêu cầu mới thay yêu cầu chờ; bản sai khuôn không vào hàng, tăng `ota_dropped` của `net_mqtt` | callback chỉ phân tích; người đọc ghi yêu cầu vào NVS qua `sys_storage`, rồi `dieu_task` khởi động vào app cứu hộ, còn app cứu hộ tải luôn |
 | `s_diverting` | `atomic_bool` trong `svc_listen` | 1 B | `xac_task` | `nhan_task` | — ghi đè | kiểm người nói bật hay đang đăng ký: không thì `nhan_task` không chép, không gửi; một người ghi, một người đọc, một byte |
 | `s_enrolling` | `atomic_bool` trong `svc_listen` | 1 B | `xac_task` | `nhan_task` | — ghi đè | đang đăng ký giọng: ảnh có `wake` thì mọi câu vẫn mở cửa sổ (§5.4); một người ghi, một người đọc, một byte |
 | `s_rearm_gen` | `_Atomic uint32_t` trong `svc_listen` | 4 B | `xac_task` khi lệnh thành `SPEAKER`, `SPEAKER_UNENROLLED`, `SPEAKER_BUSY`; `nhan_task` khi hết ô xác minh (`SPEAKER_BUSY`) | `nhan_task`, `atomic_exchange` trong `svc_listen_feed` | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | thế hệ `LENH` của cửa sổ bị chặn vì người nói, 0 khi cửa sổ mở ở `NGHE`: chỉ cửa sổ của lần thức hiện tại mở lại `LENH`, một lần thử (ADR-0041) |
@@ -4732,23 +4732,25 @@ phiên nền ồn "Wi-Fi tắt" của E2-T4, cùng khuôn và cùng đường ch
 ### 7.6 OTA — E13
 
 **Cập nhật qua app cứu hộ** (ADR-0050). App không ghi được khe nó đang chạy, và bảng chỉ có một khe app, nên bản dựng
-có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App cứu hộ chỉ có Wi-Fi, `net_ota` và
-`sys_storage`; không model, không chuỗi nghe, không MQTT.
+có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App cứu hộ chỉ có Wi-Fi, `net_mqtt`, `net_ota` và
+`sys_storage`; không model, không chuỗi nghe. Nó nối broker bằng tài khoản của máy, báo `up/status` với `fw` là
+`recovery-<phiên bản>`, và nhận `down/ota` khi đang chờ: firmware mới hỏng thì host vẫn gửi được bản sửa.
 
-1. Firmware sản phẩm nhận `down/ota` theo schema `ota_manifest`. Nó ghi yêu cầu vào NVS `ota` (§6.2): `kind`, URL,
-   sha256, cỡ, phiên bản. Rồi nó đặt khởi động là `factory` và khởi động lại.
+1. Firmware sản phẩm nhận `down/ota` theo schema `ota_manifest` (hàng `q_ota`, §5.3). Nó ghi yêu cầu vào NVS `ota`
+   (§6.2): `kind`, URL, sha256, cỡ, phiên bản. Rồi nó đặt khởi động là `factory` và khởi động lại.
 2. App cứu hộ đọc yêu cầu và nối Wi-Fi bằng `wifi/` của NVS. Nó tải ảnh qua `net_ota` vào khe của `kind`: `FIRMWARE` là
    `ota_0`, `MODELS` là `models_0`. Ghi theo từng khúc lúc tải; mọi lần ghi flash đi qua `sys_storage` (CLAUDE.md §4.1).
    Lúc app cứu hộ chạy không gì đọc hai khe ấy, nên không cần dừng chuỗi nghe hay giương `OTA_RUNNING`.
 3. sha256 và cỡ phải khớp yêu cầu. Ảnh app còn phải đúng chữ ký: bản dựng ký ảnh app bằng RSA-3072 kiểu Secure Boot V2,
    kiểm khi cập nhật và khi khởi động, chưa đốt eFuse. Khoá riêng nằm ngoài repo, đường dẫn đọc từ `sdkconfig.secrets`.
-4. Khớp thì app cứu hộ xoá yêu cầu, ghi `sys/last_ota_result`, đặt khởi động về `ota_0`. Không khớp hay tải hỏng thì
-   nó thử lại `NET_OTA_RETRIES` lần, cách nhau `NET_OTA_RETRY_S` giây. Vẫn hỏng thì nó ghi kết quả và xoá yêu cầu, rồi
-   khởi động về `ota_0` nếu firmware ở đó còn đúng. Host thấy kết quả và gửi lại. Riêng khi `ota_0` đã ghi dở, app cứu
-   hộ giữ yêu cầu và thử tiếp mãi, vì không còn firmware nào để chạy.
+4. Khớp thì app cứu hộ ghi `sys/last_ota_result` và đặt khởi động về `ota_0`. Yêu cầu `FIRMWARE` còn giữ tới khi firmware
+   sản phẩm xác nhận (bước 5); yêu cầu `MODELS` xoá ngay. Không khớp hay tải hỏng thì app cứu hộ thử lại `NET_OTA_RETRIES` lần, cách nhau `NET_OTA_RETRY_S`
+   giây. Vẫn hỏng thì nó ghi kết quả và xoá yêu cầu, rồi khởi động về `ota_0` nếu firmware ở đó còn đúng. Nếu `ota_0` đã
+   ghi dở thì nó ở lại chờ `down/ota` mới.
 5. **Rollback:** firmware mới khởi động ở trạng thái chờ xác nhận. `main/app_ota.c` chỉ xác nhận sau khi Wi-Fi và MQTT
-   nối được và ảnh model nạp xong. Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`, và app cứu hộ tải lại
-   ảnh của yêu cầu còn giữ.
+   nối được và ảnh model nạp xong, rồi xoá yêu cầu. Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`.
+   App cứu hộ thấy `ota_0` bị bỏ thì ghi kết quả `ROLLED_BACK`, xoá yêu cầu, không khởi động lại bản ấy, và chờ
+   `down/ota` mới.
 6. Ảnh model ghi đè `models_0` không có bản cũ để quay về. `ai_engine_load` kiểm sha256 từng mục, nên ảnh ghi dở không
    bao giờ được nạp, và máy chạy thiếu model ấy tới khi cập nhật lại thành công.
 
