@@ -19,6 +19,7 @@
 #define STORAGE_NS_MODEL "model"
 #define STORAGE_NS_SYS "sys"
 #define STORAGE_NS_SPEAKER "speaker"
+#define STORAGE_NS_OTA "ota"
 
 #define STORAGE_KEY_SSID "ssid"                       // str
 #define STORAGE_KEY_PASS "pass"                       // str
@@ -56,6 +57,11 @@
 #define STORAGE_KEY_SPK_TPL_MODEL "tpl_model"         // u32, the one-person layout: erased at boot
 #define STORAGE_KEY_SPK_ROSTER "roster"               // blob storage_speaker_roster_t
 #define STORAGE_KEY_SPK_TPL_PREFIX "tpl"              // + slot digit: blob, float32 a dim, unit length
+#define STORAGE_KEY_OTA_KIND "kind"                   // u8 storage_ota_kind_t, written last
+#define STORAGE_KEY_OTA_URL "url"                     // str
+#define STORAGE_KEY_OTA_SHA256 "sha256"               // blob STORAGE_OTA_SHA256_BYTES
+#define STORAGE_KEY_OTA_SIZE "size"                   // u32, bytes of the image
+#define STORAGE_KEY_OTA_VERSION "version"             // str
 
 #define STORAGE_NVS_NAME_FITS(name) (sizeof(name) <= STORAGE_NVS_NAME_MAX_BYTES)
 _Static_assert(
@@ -107,6 +113,27 @@ _Static_assert(sizeof(storage_speaker_roster_t) == 8 + APP_SPEAKERS_MAX * 140,
 #define STORAGE_MODEL_ALIGN_BYTES 64
 #define STORAGE_MODEL_LABEL_SLOT0 "models_0"
 #define STORAGE_MODEL_LABEL_SLOT1 "models_1" // test_apps/partitions_unit.csv only
+
+#define STORAGE_OTA_URL_MAX_BYTES 257    // ota_manifest's url of 256 characters and the terminator
+#define STORAGE_OTA_VERSION_MAX_BYTES 33 // ota_manifest's version of 32
+#define STORAGE_OTA_SHA256_BYTES 32
+
+typedef enum {
+    STORAGE_OTA_KIND_FIRMWARE = 1, // into ota_0
+    STORAGE_OTA_KIND_MODELS = 2,   // into models_0
+} storage_ota_kind_t;
+
+typedef enum {
+    STORAGE_OTA_RESULT_NONE = 0,
+    STORAGE_OTA_RESULT_OK = 1,
+    STORAGE_OTA_RESULT_NO_LINK = 2,       // Wi-Fi never came up
+    STORAGE_OTA_RESULT_FETCH_FAILED = 3,  // the server refused or the transfer broke
+    STORAGE_OTA_RESULT_SIZE_MISMATCH = 4, // more or fewer bytes than the request said
+    STORAGE_OTA_RESULT_SHA256_MISMATCH = 5,
+    STORAGE_OTA_RESULT_IMAGE_INVALID = 6, // an app image unsound or not signed by our key
+    STORAGE_OTA_RESULT_WRITE_FAILED = 7,
+    STORAGE_OTA_RESULT_ROLLED_BACK = 8, // the new firmware never confirmed itself
+} storage_ota_result_t;                 // NVS sys/last_ota_result
 
 typedef enum {
     STORAGE_MODEL_KIND_ESPDL = 1,

@@ -46,6 +46,12 @@ typedef struct {
  */
 esp_err_t sys_storage_init(void);
 
+/** Initialise NVS alone, for the recovery app, which keeps no files and counts no boots (KEHOACH 7.6).
+ *  @ctx task | blocking | once at boot in place of sys_storage_init; file calls then fail
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE on a second call | an nvs_flash error
+ */
+esp_err_t sys_storage_init_nvs(void);
+
 /** Read a string; a key holding "" counts as absent (KEHOACH 6.2).
  *  @ctx task | blocking | caller owns out
  *  @ret ESP_OK | ESP_ERR_NOT_FOUND absent or empty | ESP_ERR_INVALID_SIZE cap too short | ESP_ERR_TIMEOUT

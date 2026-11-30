@@ -14,5 +14,7 @@ khai ở `include/storage_format.h`, kèm `static_assert` chốt `sizeof` (KẾ 
 | `deviceId` | `device/serial` nếu có, không thì `sr-` + MAC eFuse 12 hex thường |
 | File | `write_file` ghi `path.tmp` rồi một lần `rename`; `lfs_rename` thay đích trong một commit nên mất điện chỉ để lại file cũ hoặc file mới |
 | Ảnh model | `map_models(slot)` mmap chỉ đọc, kiểm magic, `format_ver`, biên từng entry; `grid_hash` và `listen_hash` do `ai_engine` kiểm |
+| OTA | `SYS_STORAGE_OTA` thêm `sys_storage/ota.h` (KẾ HOẠCH §7.6): yêu cầu ở NVS `ota`, khe khởi động, xác nhận ảnh mới, và một bộ ghi khe duy nhất. `FIRMWARE` ghi `ota_0` qua `esp_ota_*`, nên `end` kiểm cả ảnh lẫn chữ ký; `MODELS` xoá rồi ghi `models_0`; cả hai băm sha256 lúc ghi. Riêng tư thêm `app_update`, `bootloader_support`, `mbedtls` |
+| Chỉ NVS | `sys_storage_init_nvs` cho app cứu hộ: không LittleFS, không đếm boot |
 | Kiểm | `test_apps/unit`: tự cắt điện 20 lần giữa lúc ghi `set.json` bằng reset từ ISR ở IRAM, rồi 11 case NVS, file, ảnh model |
 | Số đo | thời gian thay một file 12 KB: `docs/measurements/latency.md` §2 |

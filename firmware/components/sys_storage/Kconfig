@@ -1,0 +1,10 @@
+menu "sys_storage"
+
+    config SYS_STORAGE_OTA
+        bool "Write ota_0 and models_0 for an update through the recovery app"
+        default n
+        help
+            Builds sys_storage/ota.h: the update request in NVS ota, the boot slot and the image writer of
+            KEHOACH 7.6 (ADR-0050). Only a partition table with a factory slot can use it.
+
+endmenu

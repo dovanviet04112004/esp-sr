@@ -181,6 +181,20 @@ esp_err_t sys_storage_init(void)
     return ESP_OK;
 }
 
+esp_err_t sys_storage_init_nvs(void)
+{
+    if (s_ready) { return ESP_ERR_INVALID_STATE; }
+    if (m_storage == NULL) { m_storage = xSemaphoreCreateMutexStatic(&s_lock_mem); }
+    esp_log_level_set(NVS_LOG_TAG, ESP_LOG_INFO);
+    esp_err_t err = open_nvs();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nvs init failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    s_ready = true;
+    return ESP_OK;
+}
+
 esp_err_t sys_storage_get_str(const char *ns, const char *key, char *out, size_t cap)
 {
     if (ns == NULL || key == NULL || out == NULL || cap == 0) { return ESP_ERR_INVALID_ARG; }
