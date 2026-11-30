@@ -4079,6 +4079,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_spk` | Queue depth 2, `app_speaker_request_t`: `SET` cả danh sách, `ENROL` một `id` hay `ENROL_CANCEL` (§3.17), ở PSRAM | 2 × 1 084 B | console, `dieu_task` | `xac_task` | không chờ: console báo bận, `dieu_task` ra `ERROR SPEAKERS_REFUSED` | trạng thái của khối (danh sách, mẫu giọng, cờ, tổng đang đăng ký) chỉ một task chạm, nên không cần khoá |
 | `q_spkset` | Queue depth 1, `net_mqtt_speakers_t` từ `down/speakers`: kết quả phân tích và `app_speaker_set_t`, ở PSRAM | 1 076 B | task esp-mqtt | `xac_task` | ghi đè: bản mới thay bản chờ; payload rỗng, tức bản retained bị xoá, không vào hàng | như `q_cmdset`: danh sách retained tới lúc nối lại không chen hàng với yêu cầu của console; bản sai khuôn vẫn vào hàng để `xac_task` ra `ERROR SPEAKERS_INVALID` |
 | `q_roster` | Queue depth 1, `app_speaker_state_t`, ở PSRAM | 1 092 B | `xac_task`, ghi đè | `gui_task`, console, `xQueuePeek` | ghi đè | bản trạng thái mới nhất của danh sách người nói; người đọc chỉ nhìn, không lấy đi, không ai chờ trên nó |
+| `q_ota` | Queue depth 1, `ota_manifest_t` từ `down/ota`; chỉ bản dựng có `APP_OTA_ENABLE` (§7.6) | ~370 B | task esp-mqtt, ghi đè | `dieu_task` | ghi đè: yêu cầu mới thay yêu cầu chờ; bản sai khuôn không vào hàng, tăng `ota_dropped` của `net_mqtt` | callback chỉ phân tích; `dieu_task` ghi yêu cầu vào NVS qua `sys_storage` rồi khởi động vào app cứu hộ |
 | `s_diverting` | `atomic_bool` trong `svc_listen` | 1 B | `xac_task` | `nhan_task` | — ghi đè | kiểm người nói bật hay đang đăng ký: không thì `nhan_task` không chép, không gửi; một người ghi, một người đọc, một byte |
 | `s_enrolling` | `atomic_bool` trong `svc_listen` | 1 B | `xac_task` | `nhan_task` | — ghi đè | đang đăng ký giọng: ảnh có `wake` thì mọi câu vẫn mở cửa sổ (§5.4); một người ghi, một người đọc, một byte |
 | `s_rearm_gen` | `_Atomic uint32_t` trong `svc_listen` | 4 B | `xac_task` khi lệnh thành `SPEAKER`, `SPEAKER_UNENROLLED`, `SPEAKER_BUSY`; `nhan_task` khi hết ô xác minh (`SPEAKER_BUSY`) | `nhan_task`, `atomic_exchange` trong `svc_listen_feed` | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | thế hệ `LENH` của cửa sổ bị chặn vì người nói, 0 khi cửa sổ mở ở `NGHE`: chỉ cửa sổ của lần thức hiện tại mở lại `LENH`, một lần thử (ADR-0041) |
@@ -4742,8 +4743,9 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
 3. sha256 và cỡ phải khớp yêu cầu. Ảnh app còn phải đúng chữ ký: bản dựng ký ảnh app bằng RSA-3072 kiểu Secure Boot V2,
    kiểm khi cập nhật và khi khởi động, chưa đốt eFuse. Khoá riêng nằm ngoài repo, đường dẫn đọc từ `sdkconfig.secrets`.
 4. Khớp thì app cứu hộ xoá yêu cầu, ghi `sys/last_ota_result`, đặt khởi động về `ota_0`. Không khớp hay tải hỏng thì
-   nó thử lại theo `NET_OTA_RETRIES` rồi ghi kết quả và giữ yêu cầu. Lần sau firmware sản phẩm, hay chính app cứu hộ khi
-   `ota_0` không chạy được, gửi lại tới khi xong.
+   nó thử lại `NET_OTA_RETRIES` lần, cách nhau `NET_OTA_RETRY_S` giây. Vẫn hỏng thì nó ghi kết quả và xoá yêu cầu, rồi
+   khởi động về `ota_0` nếu firmware ở đó còn đúng. Host thấy kết quả và gửi lại. Riêng khi `ota_0` đã ghi dở, app cứu
+   hộ giữ yêu cầu và thử tiếp mãi, vì không còn firmware nào để chạy.
 5. **Rollback:** firmware mới khởi động ở trạng thái chờ xác nhận. `main/app_ota.c` chỉ xác nhận sau khi Wi-Fi và MQTT
    nối được và ảnh model nạp xong. Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`, và app cứu hộ tải lại
    ảnh của yêu cầu còn giữ.
