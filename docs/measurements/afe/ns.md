@@ -780,3 +780,17 @@ Từ 09:51 bản dựng chạy 12 worker trên bản soi gương; số shard m�
   lệch StreamGTCRN tối đa 2,9·10⁻⁶ qua 60 bước; worker không nạp torch.
 - Shard đã dựng bằng StreamGTCRN (`val_hard`, `val_pos`, `train_hard`, `train_pos`, 14 shard đầu của `val_neg`) giữ nguyên:
   lệch 2,9·10⁻⁶ của gain nhỏ hơn nhiều so với bước float16 mà đặc trưng học được lưu.
+
+### 10.12 UL-UNAS của chuỗi Python: bản soi gương trên blob khoá thay StreamULUNAS (30/11, S31)
+
+Đo trên máy tính, 550 bước bin ngẫu nhiên sau 50 bước khởi động, một luồng, trong lúc máy chạy hai lượt `command-eval` một
+luồng:
+
+| Khe UL-UNAS của chuỗi | Một bước | torch | RSS của tiến trình |
+|---|---|---|---|
+| StreamULUNAS của PyTorch | 17,39 ms | có | 878 MB, cùng bản soi gương dựng từ checkpoint |
+| bản soi gương trên blob `ns_ulunas` | 5,26 ms | không | 160 MB, chỉ khe |
+
+- `ulunas_mirror.unpack` đọc lại blob `ns_ulunas` mà khoá giữ (590 324 B), và `pack` của nó ra lại đúng từng byte.
+- Bản soi gương khớp bản C của chip từng bit (§10.6). Nó lệch StreamULUNAS trong `deploy.gain_atol` của `ns.yaml`, phép
+  kiểm mà `make ns-ulunas-deploy` chạy.
