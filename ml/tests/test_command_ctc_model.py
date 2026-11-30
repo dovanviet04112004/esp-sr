@@ -1,7 +1,8 @@
 """The ctc net is MultiNet7's encoder frame, of its size at its widths, and never reads a later chunk, the premise of
 streaming it by chunks; a lookahead starts as the identity, reads its frames ahead and none further, and streams as a
 causal convolution that many frames late; its transducer is MultiNet7's predictor and joiner on our classes, and a
-prefix never reads a later unit."""
+prefix never reads a later unit; pitch in every layer starts as the net without it, and neither it nor the attention
+mixer, which reads its context of past frames and none further, reads a later chunk."""
 
 from __future__ import annotations
 
@@ -164,3 +165,72 @@ def test_the_encoder_under_a_lookahead_still_never_reads_a_later_chunk(cfg) -> N
     with torch.no_grad():
         assert torch.equal(ahead.encode(x)[..., :frames], ahead.encode(later)[..., :frames])
         assert not torch.equal(ahead(x)[..., :frames], ahead(later)[..., :frames])
+
+
+def model_cfg(cfg: dict, **model) -> dict:
+    changed = copy.deepcopy(cfg)
+    changed["model"] |= model
+    return changed
+
+
+def test_a_net_with_pitch_in_every_layer_starts_as_the_net_without_it(cfg, net) -> None:
+    pitched = encoder.build(model_cfg(cfg, pitch_every_layer=True)).eval()
+    fit = pitched.load_state_dict(net.state_dict(), strict=False)
+    assert fit.missing_keys and all(k.endswith(("pitch.weight", "pitch.bias")) for k in fit.missing_keys)
+    assert not fit.unexpected_keys
+    x = torch.randn(1, encoder.n_dims(cfg), 8 * cfg["chunk_hops"])
+    with torch.no_grad():
+        assert torch.equal(pitched(x), net(x))
+
+
+def test_pitch_in_every_layer_and_attention_never_read_a_later_chunk(cfg) -> None:
+    for changed in (model_cfg(cfg, pitch_every_layer=True), model_cfg(cfg, mixer="attention")):
+        torch.manual_seed(4)
+        variant = encoder.build(changed).eval()
+        for name, p in variant.named_parameters():
+            if name.endswith(("pitch.weight", "distance_bias")):
+                torch.nn.init.normal_(p)
+        x = torch.randn(1, encoder.n_dims(cfg), 8 * cfg["chunk_hops"])
+        assert worst_prefix_gap(variant, x, cfg["chunk_hops"]) < 1e-4
+        later = x.clone()
+        later[..., 4 * cfg["chunk_hops"] :] += 5.0
+        frames = 4 * cfg["chunk_hops"] // variant.front.hop_stride
+        with torch.no_grad():
+            assert torch.equal(variant(x)[..., :frames], variant(later)[..., :frames])
+
+
+def test_the_attention_reads_its_context_of_past_frames_and_none_further() -> None:
+    torch.manual_seed(5)
+    attention = encoder.CausalAttention(8, 2, 4).eval()
+    torch.nn.init.normal_(attention.distance_bias)
+    x = torch.randn(1, 8, 20)
+    with torch.no_grad():
+        base = attention(x)[..., 10]
+        for frame, reads in ((11, False), (10 - 4, False), (10 - 3, True), (10, True)):
+            moved = x.clone()
+            moved[..., frame] += 1.0
+            assert torch.equal(attention(moved)[..., 10], base) is not reads
+
+
+def test_negative_control_attention_without_its_mask_reads_a_later_chunk(cfg) -> None:
+    class Unmasked(encoder.CausalAttention):
+        def forward(self, x):
+            batch, width, frames = x.shape
+            q, k, v = self.qkv(x).reshape(batch, 3, self.heads, width // self.heads, frames).unbind(1)
+            weights = torch.einsum("bhdi,bhdj->bhij", q, k).softmax(-1)
+            return self.proj(torch.einsum("bhij,bhdj->bhdi", weights, v).reshape(batch, width, frames))
+
+    torch.manual_seed(4)
+    leaky = encoder.build(model_cfg(cfg, mixer="attention")).eval()
+    for stack in leaky.stacks:
+        for layer in stack.layers:
+            plain = Unmasked(cfg["model"]["width"], layer.mixer.heads, layer.mixer.context)
+            plain.load_state_dict(layer.mixer.state_dict())
+            layer.mixer = plain
+    x = torch.randn(1, encoder.n_dims(cfg), 8 * cfg["chunk_hops"])
+    assert worst_prefix_gap(leaky, x, cfg["chunk_hops"]) > 1e-3
+
+
+def test_build_refuses_an_unknown_mixer(cfg) -> None:
+    with pytest.raises(ValueError, match="mean and attention"):
+        encoder.build(model_cfg(cfg, mixer="pool"))

@@ -69,8 +69,11 @@ model:                             # MultiNet7's encoder frame (ADR-0013), widen
     - {layers: 2, rate: 2, kernel: 9}
     - {layers: 2, rate: 4, kernel: 5}
     - {layers: 1, rate: 2, kernel: 9}
+  mixer: mean                      # mean: MultiNet7's causal mean; attention: causal heads of attention (KEHOACH 3.12)
   mixer_frames: 8                  # the causal mean the mixer projects, in frames of its stack
-  lookahead_frames: 0              # encoder frames the CTC head reads ahead; 12 is 0.384 s, within the board's 0.4 s wait (KEHOACH 3.12)
+  attention: {heads: 4, context_s: 1.5}  # the attention mixer: heads, and the past each frame reads at its stack's rate
+  pitch_every_layer: false         # true: every layer adds a projection of the pitch dims at its rate (KEHOACH 3.12)
+  lookahead_frames: 0             # encoder frames the CTC head reads ahead; 12 is 0.384 s, within the board's 0.4 s wait (KEHOACH 3.12)
   norm_eps: 1.0e-5
   bypass_init: 0.5                 # share of a layer's or a stack's output over its input at the start
 rnnt:                              # the rnnt track (KEHOACH 3.12, ADR-0016): MultiNet7's predictor and joiner on the encoder
