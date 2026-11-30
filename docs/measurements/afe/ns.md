@@ -393,8 +393,8 @@ lần với OM-LSA, một lần với `SRPIPE_NS=gtcrn` (`esp-sr` `075b29b9`). L
 
 | Khe `ns` | Đúng ở lần đoán tốt nhất | Lệnh kém nhất, δ₁ 200–1000 ‰ | Mọi lệnh | Lời không phải lệnh bị từ chối |
 |---|---|---|---|---|
-| OM-LSA (sàn) | 192/215 | **60%** | 76% | 143–147/150 |
-| GTCRN | 194/216 | 18% | 73% | 116–121/125 |
+| OM-LSA (sàn) | 192/209 | **60%** | 76% | 143–147/150 |
+| GTCRN | 194/206 | 18% | 73% | 116–121/125 |
 
 Lệnh của GTCRN lệch từng phiên: "tắt quạt" ở 3 m từ 1/6 lên 5/6, "đóng cửa" ở 3 m từ 4/5 xuống 1/5. Vậy GTCRN không hơn sàn
 ở thước nào, và theo luật chọn của §3.9 thì giữ sàn. Hai dòng có sàn gain chạy bằng script một lần trên ba phiên "vừng ơi",
@@ -563,10 +563,10 @@ bằng `SRPIPE_NS=ulunas` của repo, dòng không sàn bằng `cache/scripts/ns
 
 | Khe `ns` | Đúng ở lần đoán tốt nhất | Lệnh kém nhất, δ₁ 200–1000 ‰ | Mọi lệnh | Lời không phải lệnh bị từ chối |
 |---|---|---|---|---|
-| OM-LSA (sàn, §10.1) | 192/215 | **60%** | 76% | 143–147/150 |
+| OM-LSA (sàn, §10.1) | 192/209 | **60%** | 76% | 143–147/150 |
 | UL-UNAS, gain ≥ −12 dB | **197/205** | 45% | 76% | 115–120/124 |
 | UL-UNAS | 200/206 | 18% | 75% | 121–125/128 |
-| GTCRN (§10.1) | 194/216 | 18% | 73% | 116–121/125 |
+| GTCRN (§10.1) | 194/206 | 18% | 73% | 116–121/125 |
 | GTCRN, gain ≥ −12 dB (30/11, E11-T61) | 196/205 | 45% | **77%** | 121–126/128 |
 
 - Sàn đưa lệnh kém nhất từ 18% lên 45% và mọi lệnh lên ngang OM-LSA; lệnh kém nhất vẫn dưới sàn 15 điểm.
