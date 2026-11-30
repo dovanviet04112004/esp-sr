@@ -1755,8 +1755,9 @@ kém, rồi mới làm phần firmware của lớp nhìn trước.
 **Sàng kiến trúc trước lượt học lại của S31** (chủ repo duyệt 30/11). Lỗi của mạng nằm ở chính mạng float, không ở int8:
 int8 chỉ thêm 0,014 lỗi đơn vị `test`. Phần lớn lỗi là âm cuối n/ng, c/t, nguyên âm ă/a, ô/o, thanh ngang/huyền, hỏi/ngã,
 nặng nhất khi xa, vang, ồn (`measurements/command.md` §4). Sáu lượt học từ đầu chạy trên split `command/v9` và bản dựng của
-nó, `pitch_source` bỏ trống để ba chiều cao độ là của hợp đồng như chip tính. Cả sáu cùng 40 000 bước và mọi khoá `train`
-khác của `command_ctc.yaml`:
+nó, `pitch_source` bỏ trống để ba chiều cao độ là của hợp đồng như chip tính. Lượt học `ctc` tất định: cùng seed thì
+trùng từng bit (`measurements/command.md` §13), nên G1 và các biến thể cùng seed chỉ khác nhau ở kiến trúc. Cả sáu cùng
+40 000 bước và mọi khoá `train` khác của `command_ctc.yaml`:
 
 | Lượt | Khác bản gốc | Nhắm vào |
 |---|---|---|
