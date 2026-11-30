@@ -2,6 +2,9 @@ set(srcs "app_main.c" "app_boot.c" "app_tasks.c" "app_wiring.c")
 if(CONFIG_APP_CONSOLE)
     list(APPEND srcs "app_console.c")
 endif()
+if(CONFIG_APP_OTA_ENABLE)
+    list(APPEND srcs "app_ota.c")
+endif()
 
 idf_component_register(
     SRCS ${srcs}

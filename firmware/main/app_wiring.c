@@ -14,6 +14,7 @@
 #include "sdkconfig.h"
 #include "svc_listen.h"
 #include "svc_note.h"
+#include "sys_storage/ota.h"
 
 #if CONFIG_APP_CAMERA_ENABLE
 #define CLEAN_DEPTH 192 // ~3 s of hops: one detect run fits (KEHOACH 5.3)
@@ -31,6 +32,7 @@
 #define SPEAKER_REQUESTS_DEPTH 2
 #define SPEAKER_SETS_DEPTH 1 // overwritten: a newer roster replaces the one waiting
 #define ROSTER_DEPTH 1       // overwritten, peeked: the latest state alone
+#define OTA_DEPTH 1
 #define STREAM_BUFFER_BYTES (CONFIG_SVC_REPORT_STREAM_BUFFER_KB * 1024)
 #define NOTE_HOPS ((size_t)(GEN_VISION_NOTE_BUFFER_S * GEN_GRID_FRAMES_PER_S) + 1)
 #define NOTE_BUFFER_BYTES (NOTE_HOPS * sizeof(app_note_hop_t))
@@ -61,6 +63,10 @@ static StaticStreamBuffer_t s_note_sb;
 static StaticEventGroup_t s_system_eg;
 #if CONFIG_NET_STREAM_ENABLE
 static StaticStreamBuffer_t s_stream_sb;
+#endif
+#if CONFIG_APP_OTA_ENABLE
+static uint8_t s_ota_items[OTA_DEPTH * sizeof(sys_storage_ota_request_t)];
+static StaticQueue_t s_ota_q;
 #endif
 static app_afe_stats_t s_afe_stats;
 static portMUX_TYPE s_afe_stats_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -115,6 +121,9 @@ esp_err_t app_wiring_init(void)
     if (s_wiring.note_start == NULL || s_wiring.note_done == NULL || s_wiring.ack == NULL) {
         return ESP_ERR_NO_MEM;
     }
+#endif
+#if CONFIG_APP_OTA_ENABLE
+    s_wiring.ota = xQueueCreateStatic(OTA_DEPTH, sizeof(sys_storage_ota_request_t), s_ota_items, &s_ota_q);
 #endif
 #if CONFIG_NET_STREAM_ENABLE
     // A static stream buffer needs one byte more storage than it holds.

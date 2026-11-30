@@ -9,6 +9,7 @@
 #include "app_boot.h"
 #include "app_err.h"
 #include "app_events.h"
+#include "app_ota.h"
 #include "app_wiring.h"
 #include "drv_audio.h"
 #include "dsp_afe.h"
@@ -530,6 +531,7 @@ static void dieu_task(void *arg)
                 set_config(w, &cmd);
             }
         }
+        app_ota_step(w->ota, w->system);
         esp_task_wdt_reset();
     }
 }
@@ -841,7 +843,8 @@ static void net_task(void *arg)
                                     .cmdset = w->cmdset,
                                     .cmd = w->cmd,
                                     .spkset = w->speaker_sets,
-                                    .ack = w->ack};
+                                    .ack = w->ack,
+                                    .ota = w->ota};
     told = false;
     for (err = err == ESP_OK && named ? net_mqtt_start(&mqtt) : ESP_ERR_INVALID_STATE;
          err == ESP_ERR_NOT_FOUND; err = net_mqtt_start(&mqtt)) {

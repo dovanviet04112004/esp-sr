@@ -7,6 +7,15 @@ menu "esp-sr application"
             On in dev, bench and ci. A shipped build must not carry a console
             that can rewrite every NVS key (KEHOACH 6.2).
 
+    config APP_OTA_ENABLE
+        bool "Update over Wi-Fi through the recovery app"
+        default n
+        select SYS_STORAGE_OTA
+        help
+            down/ota becomes a request in NVS ota and a restart into the factory slot's recovery app, and a new
+            firmware confirms itself once Wi-Fi, MQTT and the models are up (KEHOACH 7.6, ADR-0050). Only a
+            partition table with a factory slot can carry it.
+
     choice APP_BOARD
         prompt "Board, which picks the pin table of app_config.h"
         default APP_BOARD_B
