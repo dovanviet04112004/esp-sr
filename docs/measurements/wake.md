@@ -1129,3 +1129,52 @@ của split nó học, nên cột ấy không so được giữa hai run:
   4,97). Lượt 2 chỉ kém ở giọng chủ repo, phiên 004.
 - Hạ ngưỡng của lượt 2 xuống 550–600‰ thì bắt lại 33 / 35 câu trên board, nhưng báo nhầm trên lời nói `test_neg` tăng lên
   gần gấp ba (13,9–19,3 lần/giờ). Cách ấy không dùng được.
+
+## 17. Học lại trên chuỗi có GTCRN (E11-T61, 30/11)
+
+Run `ml/artifacts/wake/runs/20261130_1fe10f4_dbbaa3`: `make wake-features`, `wake-train`, `wake-ptq`, `wake-board`,
+`wake-noise` với `SRPIPE_NS=gtcrn` tại `1fe10f40`, split `wake/vung1_gtcrn` và `wake/noise4_gtcrn` (ADR-0049). Mọi đặc
+trưng đi qua chuỗi có GTCRN trong khe `ns` với sàn chung −12 dB (ADR-0048). Cấu hình như lượt 2 của §16 (`noise_share`
+0,5). Đặc trưng dựng trong nhiều lần chạy tiếp từ 26/11 tới 30/11; lần cuối hết 5 giờ 21 phút với 10 worker. Học 20 000
+bước hết 22 phút, mỗi 1 000 bước 55 s như §15. GPU bận 48%, VRAM 3,6 GB. Tiến trình giữ 7,4 GB RAM, RAM trống thấp nhất
+0,6 GB.
+
+- Bản float ở bước cuối: ngưỡng 0,785, `val` bắt 94,1% (64/68), lời nói 2,96 lần/giờ, `val_noise` 2,28 lần/giờ trên
+  9,67 giờ, `test_neg` 5,33 lần/giờ.
+- Thang int8 của `make wake-ptq`, mỗi hàng ở ngưỡng nó chọn trên `val`:
+
+| Hàng | Ngưỡng | `val` bắt | Lời nói `val` / `test_neg`, lần/giờ | `val_noise`, lần/giờ |
+|---|---|---|---|---|
+| `kl` | 790‰ | 91,2% | 2,99 / 4,60 | 2,38 |
+| `percentile` | 785‰ | 91,2% | 2,93 / 4,40 | 1,76 |
+| `minmax` | 790‰ | 89,7% | 2,96 / 5,02 | 2,28 |
+| `mse` | 795‰ | 89,7% | 2,93 / 4,29 | 1,76 |
+
+Int8 chấm như chip ở 800‰. Mỗi run qua chuỗi của nó: run này qua chuỗi có GTCRN, sản phẩm qua chuỗi có sàn (§14, §16).
+Cột nhiễu tính trên cùng 30 giờ mẩu `test` của `noise4` như §16.
+
+| Hàng, 800‰ | "vừng ơi" của chủ repo | Phiên khác (66, 1,13 giờ) | Nhiễu `test` `noise4`, số lần (lần/giờ) |
+|---|---|---|---|
+| Lượt 3 `kl` (sản phẩm, chuỗi có sàn) | 33 / 35 | 0 | 104 (3,5) |
+| Lượt 2 `kl` (§16, chuỗi có sàn) | 30 / 35 | 0 | 55 (1,8) |
+| GTCRN `kl` | **34 / 35** | 0 | 51 (1,7) |
+| GTCRN `percentile` | **34 / 35** | 0 | **44 (1,5)** |
+| GTCRN `minmax` | **34 / 35** | 0 | chưa chấm 🔬 |
+| GTCRN `mse` | **34 / 35** | 0 | chưa chấm 🔬 |
+
+- Cả bốn hàng hơn sản phẩm ở mọi cột đã chấm. Bắt thêm một câu "vừng ơi", không thức nhầm trên phiên board. Trên nhiễu,
+  `kl` báo nhầm bằng 49% của sản phẩm, `percentile` bằng 42%.
+- Cùng cấu hình học, lượt 2 trên chuỗi có sàn chỉ bắt 30 / 35. Chuỗi GTCRN gỡ đúng chỗ lượt 2 hụt: phiên 004 lên 10 / 11
+  ở mọi hàng, lượt 2 được 6 / 11.
+- Ở phiên 004, sản phẩm sót câu thứ 6 (điểm 0,33) và câu thứ 11 (0,06). Run này đưa câu thứ 6 lên 1,00, nhưng câu thứ 11
+  vẫn 0,00 ở cả bốn hàng.
+- So từng nhóm nhiễu, sản phẩm `kl` rồi GTCRN `kl`:
+
+| Thay đổi | Nhóm |
+|---|---|
+| Ít báo nhầm hơn | thú nuôi 18 → 4, đập gõ 12 → 4, chuông FSD50K 11 → 8, chuông AudioSet 8 → 1, hơi thở 7 → 2, cửa 4 → 0, mặt bàn 4 → 0, tiếng cơ thể 4 → 1, đồ gỗ 3 → 0, MUSAN 3 → 0 |
+| Nhiều hơn | bước chân 1 → 3, kèn kẹt 0 → 1, quạt 1 → 2, nhóm `home` 0 → 1 |
+| Như nhau hoặc lệch một | cọ xát 10 → 8, nhạc 5 → 4, đồ điện 2 → 1, kéo đồ 2, bíp 2, nước 2, tiếng cười 2 |
+
+- Cọ xát vẫn là nhóm báo nhầm nhiều nhất, và cả 8 lần của nó do một bản ghi, `_Gc4FE8H9h4`.
+- `command` trên chuỗi có GTCRN cùng sàn chưa chấm 🔬. ADR-0049 đòi chấm nó trước khi đổi `ns.engine`.
