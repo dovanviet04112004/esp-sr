@@ -1,6 +1,6 @@
 /** MQTT to the broker of KEHOACH 7.3: retained status with an offline will, the up payloads, and parsed into
  *  their queues (KEHOACH 5.3) the command sets of down/commands, the instructions of down/cmd, the rosters
- * of down/speakers and the acks of down/ack.
+ * of down/speakers, the acks of down/ack and the update requests of down/ota.
  *  @ctx task | non-blocking once started | esp-mqtt owns its task; cJSON allocates from boot arenas
  */
 #pragma once
@@ -15,6 +15,7 @@
 #include "freertos/queue.h"
 #include "gen_payload.h"
 #include "gen_topics.h"
+#include "sys_storage/ota.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +34,7 @@ typedef struct {
     QueueHandle_t cmd;         // q_cmd, device_cmd_t; NULL: not subscribed
     QueueHandle_t spkset;      // q_spkset, net_mqtt_speakers_t, depth 1, or NULL
     QueueHandle_t ack;         // q_ack, ack_t; NULL: not subscribed
+    QueueHandle_t ota;         // q_ota, sys_storage_ota_request_t, depth 1, or NULL
 } net_mqtt_config_t;
 
 typedef struct {
@@ -69,6 +71,7 @@ typedef struct {
     uint32_t publish_failures; // enqueue refused or payload too large
     uint32_t cmd_dropped;      // q_cmd full, or a down/cmd outside the contract
     uint32_t ack_dropped;      // q_ack full, or a down/ack outside the contract
+    uint32_t ota_dropped;      // a down/ota outside the contract
     uint32_t json_alloc_failures;
     uint32_t json_arena_peak; // bytes, highest of the two arenas
 } net_mqtt_stats_t;
@@ -159,6 +162,12 @@ esp_err_t net_mqtt_publish_chunks(const net_mqtt_chunks_t *chunks);
  *  @ret ESP_OK | APP_ERR_COMMANDS_INVALID not JSON or outside the schema | ESP_ERR_NO_MEM arena full
  */
 esp_err_t net_mqtt_parse_command_set(const char *text, size_t len, command_set_t *out);
+
+/** Parse the ota_manifest of a down/ota into an update request, through the caller's arena (KEHOACH 7.6).
+ *  @ctx task | non-blocking | text need not end in NUL
+ *  @ret ESP_OK | APP_ERR_OTA_INVALID not JSON or outside the schema | ESP_ERR_NO_MEM arena full
+ */
+esp_err_t net_mqtt_parse_ota(const char *text, size_t len, sys_storage_ota_request_t *out);
 
 /** Session counters and arena peak.
  *  @ctx any | non-blocking

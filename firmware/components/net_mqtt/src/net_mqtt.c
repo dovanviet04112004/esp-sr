@@ -64,7 +64,7 @@ static char s_status_topic[GEN_TOPIC_MAX_LEN + 1];
 static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
 
-static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack;
+static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota;
 static net_mqtt_commands_t *s_commands;    // COMMANDS_SLOTS in PSRAM
 static net_mqtt_commands_t *s_filling;     // esp-mqtt task only: the slot a payload goes into
 static net_mqtt_commands_t *s_sent;        // esp-mqtt task only: the slot queued last
@@ -213,6 +213,7 @@ static void on_connected(void)
     subscribe(GEN_TOPIC_CMD, s_cmd);
     subscribe(GEN_TOPIC_SPEAKERS, s_spkset);
     subscribe(GEN_TOPIC_ACK, s_ack);
+    subscribe(GEN_TOPIC_OTA, s_ota);
     xEventGroupSetBits(s_system, APP_BIT_MQTT_OK);
     ESP_LOGI(TAG, "session up, %s ONLINE", s_status_topic);
 }
@@ -222,9 +223,10 @@ static gen_topic_id_t taken_topic(const esp_mqtt_event_handle_t e)
 {
     if (e->topic == NULL || e->total_data_len <= 0) { return GEN_TOPIC_NONE; }
     const gen_topic_id_t id = gen_topic_match(e->topic, (size_t)e->topic_len, s_device_id);
-    const bool wanted =
-        (id == GEN_TOPIC_COMMANDS && s_cmdset != NULL) || (id == GEN_TOPIC_CMD && s_cmd != NULL) ||
-        (id == GEN_TOPIC_SPEAKERS && s_spkset != NULL) || (id == GEN_TOPIC_ACK && s_ack != NULL);
+    const bool wanted = (id == GEN_TOPIC_COMMANDS && s_cmdset != NULL) ||
+                        (id == GEN_TOPIC_CMD && s_cmd != NULL) ||
+                        (id == GEN_TOPIC_SPEAKERS && s_spkset != NULL) ||
+                        (id == GEN_TOPIC_ACK && s_ack != NULL) || (id == GEN_TOPIC_OTA && s_ota != NULL);
     return wanted ? id : GEN_TOPIC_NONE;
 }
 
@@ -275,6 +277,20 @@ static void take_ack(void)
     }
 }
 
+// A newer request takes the place of one waiting: only the latest manifest is worth fetching (KEHOACH 5.3).
+static void take_ota(void)
+{
+    sys_storage_ota_request_t request;
+    const esp_err_t err =
+        s_rx_text.fits ? net_mqtt_parse_ota(s_rx_text.text, s_rx_text.bytes, &request) : APP_ERR_OTA_INVALID;
+    if (err != ESP_OK) {
+        s_stats.ota_dropped++;
+        ESP_LOGW(TAG, "down/ota dropped: %s", esp_err_to_name(err));
+        return;
+    }
+    xQueueOverwrite(s_ota, &request);
+}
+
 static void to_app_set(const speaker_set_t *in, app_speaker_set_t *out)
 {
     memset(out, 0, sizeof(*out));
@@ -310,7 +326,8 @@ static void begin_rx(const esp_mqtt_event_handle_t e)
         s_rx_text = (rx_text_t){.text = s_filling->text, .cap = NET_MQTT_COMMANDS_TEXT_BYTES};
         break;
     case GEN_TOPIC_CMD:
-    case GEN_TOPIC_ACK: s_rx_text = (rx_text_t){.text = s_cmd_text, .cap = NET_MQTT_CMD_TEXT_BYTES}; break;
+    case GEN_TOPIC_ACK:
+    case GEN_TOPIC_OTA: s_rx_text = (rx_text_t){.text = s_cmd_text, .cap = NET_MQTT_CMD_TEXT_BYTES}; break;
     case GEN_TOPIC_SPEAKERS:
         s_rx_text = (rx_text_t){.text = s_speakers_text, .cap = NET_MQTT_SPEAKERS_TEXT_BYTES};
         break;
@@ -337,6 +354,7 @@ static void on_data(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_COMMANDS: take_commands(); break;
     case GEN_TOPIC_CMD: take_cmd(); break;
     case GEN_TOPIC_ACK: take_ack(); break;
+    case GEN_TOPIC_OTA: take_ota(); break;
     default: take_speakers(); break;
     }
     s_rx = GEN_TOPIC_NONE;
@@ -382,6 +400,7 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
     s_cmd = cfg->cmd;
     s_spkset = cfg->spkset;
     s_ack = cfg->ack;
+    s_ota = cfg->ota;
     s_rx = GEN_TOPIC_NONE;
     strlcpy(s_device_id, cfg->device_id, sizeof(s_device_id));
     strlcpy(s_fw, cfg->fw_version, sizeof(s_fw));
@@ -450,6 +469,40 @@ esp_err_t net_mqtt_parse_command_set(const char *text, size_t len, command_set_t
     json_end();
     if (valid) { return ESP_OK; }
     return s_stats.json_alloc_failures != failures ? ESP_ERR_NO_MEM : APP_ERR_COMMANDS_INVALID;
+}
+
+static bool hex_bytes(const char *hex, uint8_t *out, size_t bytes)
+{
+    if (strlen(hex) != 2 * bytes) { return false; }
+    for (size_t i = 0; i < 2 * bytes; i++) {
+        const char c = hex[i];
+        const int nibble = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        if (nibble < 0) { return false; }
+        out[i / 2] = (uint8_t)(i % 2 == 0 ? nibble << 4 : out[i / 2] | nibble);
+    }
+    return true;
+}
+
+esp_err_t net_mqtt_parse_ota(const char *text, size_t len, sys_storage_ota_request_t *out)
+{
+    if (text == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
+    _Static_assert(sizeof(((ota_manifest_t *)0)->url) == STORAGE_OTA_URL_MAX_BYTES &&
+                       sizeof(((ota_manifest_t *)0)->version) == STORAGE_OTA_VERSION_MAX_BYTES,
+                   "sys_storage_ota_request_t holds what ota_manifest.schema.json allows");
+    const uint32_t failures = s_stats.json_alloc_failures;
+    ota_manifest_t manifest;
+    cJSON *root = cJSON_ParseWithLength(text, len);
+    const bool valid = root != NULL && ota_manifest_from_json(root, &manifest);
+    cJSON_Delete(root);
+    json_end();
+    if (!valid) { return s_stats.json_alloc_failures != failures ? ESP_ERR_NO_MEM : APP_ERR_OTA_INVALID; }
+    memset(out, 0, sizeof(*out));
+    out->kind =
+        manifest.kind == OTA_MANIFEST_KIND_FIRMWARE ? STORAGE_OTA_KIND_FIRMWARE : STORAGE_OTA_KIND_MODELS;
+    out->size_bytes = manifest.size_bytes;
+    strlcpy(out->url, manifest.url, sizeof(out->url));
+    strlcpy(out->version, manifest.version, sizeof(out->version));
+    return hex_bytes(manifest.sha256, out->sha256, sizeof(out->sha256)) ? ESP_OK : APP_ERR_OTA_INVALID;
 }
 
 esp_err_t net_mqtt_publish_event(event_t *ev)

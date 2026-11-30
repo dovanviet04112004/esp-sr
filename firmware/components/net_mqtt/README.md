@@ -5,7 +5,8 @@ Tầng L3: MQTT tới broker của KẾ HOẠCH §7.3 (bàn thử: `sr-emqx`, §
 
 | Mục | Nội dung |
 |---|---|
-| Phụ thuộc | `common`, `espressif/cjson` (công khai, vì `gen_payload.h`); riêng tư `sys_storage`, `espressif/mqtt` |
+| Phụ thuộc | `common`, `espressif/cjson` (công khai, vì `gen_payload.h`), `sys_storage` (công khai, vì `sys_storage_ota_request_t`); riêng tư `espressif/mqtt` |
+| `down/ota` | chỉ khi `ota` của cấu hình khác NULL: `net_mqtt_parse_ota` đổi `ota_manifest` thành yêu cầu rồi `xQueueOverwrite(q_ota)`; bản sai khuôn tăng `ota_dropped`. Firmware sản phẩm và app cứu hộ cùng dùng (KẾ HOẠCH §7.6) |
 | Nối | URI từ NVS `device/mqtt_uri`, lùi về `NET_MQTT_URI_FALLBACK`; username `device/mqtt_user`, lùi về `deviceId`; mật khẩu `device/mqtt_pass` |
 | `status` | lúc nối gửi `ONLINE` retained QoS 1; LWT là bản `OFFLINE` retained, broker gửi sau ~1,5 × keepalive (`NET_MQTT_KEEPALIVE_S`, 15 s) |
 | Gửi | `esp_mqtt_client_enqueue`: task gọi không bao giờ chờ mạng; esp-mqtt tự nối lại |

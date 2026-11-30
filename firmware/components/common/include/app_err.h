@@ -18,6 +18,7 @@ extern "C" {
 #define APP_ERR_SPEAKER_UNKNOWN (APP_ERR_BASE + 6)    // the id is not on the roster
 #define APP_ERR_SPEAKERS_NOT_SAVED (APP_ERR_BASE + 7) // the roster is in use, NVS not written
 #define APP_ERR_RECORD_INVALID (APP_ERR_BASE + 8)     // a card's .JSN is not a record
+#define APP_ERR_OTA_INVALID (APP_ERR_BASE + 9)        // not an ota_manifest
 
 #define APP_CODE_LOW_SCORE "LOW_SCORE"
 #define APP_CODE_LOW_MARGIN "LOW_MARGIN"
