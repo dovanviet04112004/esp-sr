@@ -60,6 +60,26 @@ def test_negative_control_a_wrong_time_order_is_caught() -> None:
     assert np.abs(out - ref.numpy()).max() > 1e-2
 
 
+def test_unpack_reads_back_every_array_pack_wrote() -> None:
+    w = ulunas_mirror.random_weights(np.random.default_rng(7))
+    blob = ulunas_mirror.pack(w)
+    back = ulunas_mirror.unpack(blob)
+    assert ulunas_mirror.pack(back) == blob
+    rng = np.random.default_rng(8)
+    st, st_back = ulunas_mirror.State(), ulunas_mirror.State()
+    for _ in range(4):
+        bins = (rng.standard_normal(257) + 1j * rng.standard_normal(257)).astype(np.complex64)
+        np.testing.assert_array_equal(ulunas_mirror.step(back, st_back, bins), ulunas_mirror.step(w, st, bins))
+
+
+def test_negative_control_a_foreign_or_cut_blob_is_refused() -> None:
+    blob = ulunas_mirror.pack(ulunas_mirror.random_weights(np.random.default_rng(7)))
+    with pytest.raises(ValueError, match="not a version"):
+        ulunas_mirror.unpack(b"\0\0\0\0" + blob[4:])
+    with pytest.raises(ValueError, match="arrays end"):
+        ulunas_mirror.unpack(blob + b"\0\0\0\0")
+
+
 def test_a_hop_matches_stream_ulunas_on_random_weights() -> None:
     torch = pytest.importorskip("torch")
     from srpipe.tasks.ns import ulunas
@@ -67,7 +87,7 @@ def test_a_hop_matches_stream_ulunas_on_random_weights() -> None:
     spec = load_yaml(CONFIGS / "models" / "ns.yaml")["ulunas"]
     folder = data_paths()["cache"] / "afe_ref" / "ulunas"
     if not all((folder / path).exists() for path in spec["files"]):
-        pytest.skip("UL-UNAS's pinned files are not cached: run a SRPIPE_NS=ulunas command once")
+        pytest.skip("UL-UNAS's pinned files are not cached: run make ns-ulunas-deploy once")
     module = ulunas.stream_module(folder)
     torch.manual_seed(5)
     net = module.StreamULUNAS().eval()

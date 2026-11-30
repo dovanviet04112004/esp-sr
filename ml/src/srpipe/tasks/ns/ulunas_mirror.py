@@ -6,8 +6,12 @@ norms folded into the convolutions in float64, the ERB banks kept sparse; the ar
 from __future__ import annotations
 
 import argparse
+import functools
+import hashlib
+import json
 import math
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
 
 import numba
@@ -37,6 +41,7 @@ GOLDEN_ROOT = gm.GOLDEN_ROOT
 BLOCK = "ns_ulunas"
 GOLDEN_SEED, GOLDEN_HOPS = 20261126, 40
 BLOB_MAGIC, BLOB_VERSION = 0x31554C55, 1  # "ULU1", as ns_ulunas/ulunas.c reads it
+LOCK_ROW = "ns_ulunas"  # its lock row: the blob the chip runs (ADR-0049)
 
 
 def window_scale() -> np.float32:
@@ -366,6 +371,72 @@ def pack(w: Weights) -> bytes:
     head = np.array([BLOB_MAGIC, BLOB_VERSION, w.erb[1].size, w.ierb[1].size], np.uint32).tobytes()
     body = (np.asarray(a, np.int32 if np.asarray(a).dtype.kind == "i" else np.float32).tobytes() for a in arrays)
     return head + b"".join(body)
+
+
+def _refill(template, take: Callable[[tuple, type], np.ndarray]):
+    """template with every array and float32 leaf, in field order (pack's order), replaced by take(shape, dtype)."""
+    if isinstance(template, np.ndarray):
+        return take(template.shape, np.int32 if template.dtype.kind == "i" else np.float32)
+    if isinstance(template, np.floating):
+        return np.float32(take((1,), np.float32)[0])
+    if isinstance(template, (tuple, list)):
+        return type(template)(_refill(t, take) for t in template)
+    if is_dataclass(template):
+        return replace(template, **{f.name: _refill(getattr(template, f.name), take) for f in fields(template)})
+    return template
+
+
+def unpack(blob: bytes) -> Weights:
+    """The Weights pack wrote into blob, each array read back in pack's order on the shapes of UL-UNAS's config."""
+    head = np.frombuffer(blob, np.uint32, 4)
+    if head[0] != BLOB_MAGIC or head[1] != BLOB_VERSION:
+        raise ValueError(f"not a version {BLOB_VERSION} UL-UNAS blob")
+    at = [16]
+
+    def take(shape: tuple, dtype: type) -> np.ndarray:
+        n = int(np.prod(shape))
+        a = np.frombuffer(blob, dtype, n, at[0]).reshape(shape).copy()
+        at[0] += 4 * n
+        return a
+
+    shapes = random_weights(np.random.default_rng(0))
+    shapes.erb, shapes.ierb = (
+        (bank[0], np.empty(int(taps), np.int32), np.empty(int(taps), np.float32))
+        for bank, taps in ((shapes.erb, head[2]), (shapes.ierb, head[3]))
+    )
+    w = _refill(shapes, take)
+    if at[0] != len(blob):
+        raise ValueError(f"a UL-UNAS blob of {len(blob)} bytes whose arrays end at byte {at[0]}")
+    return w
+
+
+class MirrorSlot:
+    """One chain's UL-UNAS as the chip runs it: step on the shared weights, this chain's state zero at start; the
+    aec's echo is not heard."""
+
+    def __init__(self, w: Weights) -> None:
+        self.w, self.st = w, State()
+
+    def gains(self, bins: np.ndarray, echo_power: np.ndarray | None) -> np.ndarray:
+        return step(self.w, self.st, np.ascontiguousarray(bins, np.complex64))
+
+
+@functools.cache
+def slot_factory() -> Callable[[], MirrorSlot]:
+    """The maker of UL-UNAS's ns slots, one per process: the ns_ulunas blob models.lock.json holds, its sha256
+    checked, unpacked once and shared by every chain (KEHOACH 3.9)."""
+    from srpipe.export import update_lock
+
+    row = json.loads(update_lock.LOCK.read_text(encoding="utf-8"))["models"][LOCK_ROW]
+    held = row["files"][0]
+    path = update_lock.MODELS / LOCK_ROW / held["file"]
+    if not path.exists():
+        raise SystemExit(f"{path}: absent, make ns-ulunas-deploy writes it")
+    blob = path.read_bytes()
+    if hashlib.sha256(blob).hexdigest() != held["sha256"]:
+        raise SystemExit(f"{path} differs from the sha256 {update_lock.LOCK.name} holds: make ns-ulunas-deploy")
+    w = unpack(blob)
+    return lambda: MirrorSlot(w)
 
 
 def random_weights(rng: np.random.Generator) -> Weights:

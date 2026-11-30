@@ -1,19 +1,17 @@
 """UL-UNAS of Xiaobin-Rong/ul-unas (MIT) in the Python chain's ns slot (KEHOACH 3.9, ADR-0048): the streaming model of
 the pinned commit with the official DNS3 checkpoint, run a hop at a time on the slot's complex bins. It learnt on
 Hann-windowed bins and the slot hands sqrt-Hann ones, so they are scaled by the two windows' sums first; its real mask
-is the slot's gain. SRPIPE_NS=ulunas puts it in every chain device.listen builds. Its deploy packs the checkpoint's
-weights for ai_engine/src/ns_ulunas/ (ADR-0048).
+is the slot's gain. Its deploy packs the checkpoint's weights for ai_engine/src/ns_ulunas/ (ADR-0048) and holds
+ulunas_mirror, which SRPIPE_NS=ulunas puts in every chain device.listen builds, to this model.
 Run: python -m srpipe.tasks.ns.ulunas deploy
 """
 
 from __future__ import annotations
 
 import argparse
-import functools
 import importlib.util
 import sys
 import types
-from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -81,16 +79,6 @@ def stream_model(folder: Path, checkpoint: str) -> tuple[torch.nn.Module, tuple[
     model = module.StreamULUNAS().eval()
     model.load_state_dict(offline.state_dict(), strict=True)
     return model, module.StreamULUNAS.init_caches(1)
-
-
-@functools.cache
-def slot_factory() -> Callable[[], UlunasSlot]:
-    """The maker of UL-UNAS's ns slots, one per process: its files fetched once into cache/afe_ref/ulunas/ by URL and
-    sha256 (ns.yaml's ulunas), its model built once and shared by every chain, torch on one thread."""
-    torch.set_num_threads(1)
-    spec = load_yaml(CONFIGS / "models" / "ns.yaml")["ulunas"]
-    model, caches = stream_model(fetched(spec), spec["checkpoint"])
-    return lambda: UlunasSlot(model, caches)
 
 
 def deploy(spec: dict) -> tuple[Path, Path]:
