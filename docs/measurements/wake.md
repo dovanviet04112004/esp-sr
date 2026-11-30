@@ -1177,4 +1177,5 @@ Cột nhiễu tính trên cùng 30 giờ mẩu `test` của `noise4` như §16.
 | Như nhau hoặc lệch một | cọ xát 10 → 8, nhạc 5 → 4, đồ điện 2 → 1, kéo đồ 2, bíp 2, nước 2, tiếng cười 2 |
 
 - Cọ xát vẫn là nhóm báo nhầm nhiều nhất, và cả 8 lần của nó do một bản ghi, `_Gc4FE8H9h4`.
-- `command` trên chuỗi có GTCRN cùng sàn chưa chấm 🔬. ADR-0049 đòi chấm nó trước khi đổi `ns.engine`.
+- `command`, chưa học lại, chấm trên chuỗi có GTCRN cùng sàn (`afe/ns.md` §10.5): mọi lệnh 77% so với 76% của sàn, lời
+  không phải lệnh bị từ chối 95–98% như sàn, nhưng lệnh kém nhất chỉ 45% ("đóng cửa", 5/11) so với 60% của sàn.

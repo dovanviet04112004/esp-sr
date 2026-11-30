@@ -567,8 +567,15 @@ bằng `SRPIPE_NS=ulunas` của repo, dòng không sàn bằng `cache/scripts/ns
 | UL-UNAS, gain ≥ −12 dB | **197/205** | 45% | 76% | 115–120/124 |
 | UL-UNAS | 200/206 | 18% | 75% | 121–125/128 |
 | GTCRN (§10.1) | 194/216 | 18% | 73% | 116–121/125 |
+| GTCRN, gain ≥ −12 dB (30/11, E11-T61) | 196/205 | 45% | **77%** | 121–126/128 |
 
 - Sàn đưa lệnh kém nhất từ 18% lên 45% và mọi lệnh lên ngang OM-LSA; lệnh kém nhất vẫn dưới sàn 15 điểm.
+- Dòng GTCRN có sàn chấm bằng khe bản soi gương của repo, `cache/logs/command_eval_{floor,gtcrn}_20261130.log`. Dòng OM-LSA
+  chấm lại cùng ngày ra đúng từng số như trên. Đếm cửa sổ nhận ở δ₁ 200 ‰, δ₂ 50 ‰:
+  - lệnh kém nhất của GTCRN là "đóng cửa", 5/11 so với 7/11 của sàn;
+  - "tắt đèn" của sàn là lệnh kém nhất của nó, 21/35, mà GTCRN nhận 29/35;
+  - "tắt quạt" 26/34 so với 23/34. Bảy lệnh còn lại lệch không quá hai cửa sổ.
+- Mẫu số đổi theo cách `vad` cắt lời trên mỗi lối ra, như ở `wake`.
 - Lời không phải lệnh bị từ chối 93–97%, so với 95–98% của OM-LSA.
 - `command` học trên chuỗi có sàn: mạng nào cũng bị chấm bằng bộ nhận dạng đã quen OM-LSA.
 
