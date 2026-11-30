@@ -965,10 +965,13 @@ lúc nạp, nên phải `make ns-gtcrn-deploy` hay `make ns-ulunas-deploy` trư�
 PyTorch: GTCRN ~6,5 ms một bước so với 9,3 ms, nhẹ hơn ~0,5 GB (`ns.md` §10.11); UL-UNAS ~5,3 ms so với 17,4 ms
 (`ns.md` §10.12). StreamGTCRN và StreamULUNAS của PyTorch ở `tasks/ns/gtcrn.py`, `tasks/ns/ulunas.py` (các file ở commit
 ghim, checkpoint DNS3 chính thức) chỉ còn để deploy kiểm bản soi gương trong `deploy.gain_atol`. `wake-board` và
-`command-eval` nhờ thế chấm cùng phiên board, một lần với sàn và một lần với mạng, bằng thước của §3.15. Bản dựng ở `processed/` chạy với `SRPIPE_NS` ghi động
-cơ ấy vào `build.yaml` và manifest, và chỉ được coi là đã dựng cho đúng động cơ ấy; bản không ghi là của sàn. Phiên bản
-split dựng cho một động cơ mang tên động cơ, file split chép nguyên từ phiên bản gốc (`wake/vung1_gtcrn` của
-`wake/vung1`), như phiên bản của chip khác (§3.14): bản dựng của động cơ này không bao giờ chạy tiếp, ghi đè hay đứng thay
+`command-eval` nhờ thế chấm cùng phiên board, một lần với sàn và một lần với mạng, bằng thước của §3.15.
+`SRPIPE_NS_FLOOR_DB`, chỉ đi cùng `SRPIPE_NS`, đặt sàn của gain mạng như NVS `afe/ns_floor_db` đặt trên chip: số dB nguyên
+từ −128, giá trị nhỏ nhất kiểu i8 của khoá ấy giữ được, tới 0. Đặt −128 coi như không sàn. Không đặt thì giữ `ns.floor_db`
+của `contracts/afe.yaml`. Bản dựng ở `processed/` chạy với `SRPIPE_NS` ghi động cơ ấy, và sàn của
+`SRPIPE_NS_FLOOR_DB` khi có, vào `build.yaml` và manifest, và chỉ được coi là đã dựng cho đúng cặp ấy; bản không ghi là
+của sàn. Phiên bản split dựng cho một động cơ mang tên động cơ, file split chép nguyên từ phiên bản gốc
+(`wake/vung1_gtcrn` của `wake/vung1`), như phiên bản của chip khác (§3.14): bản dựng của động cơ này không bao giờ chạy tiếp, ghi đè hay đứng thay
 bản của động cơ kia. Trên các phiên yên hiện có GTCRN thua sàn, vì checkpoint khử cả vang (`measurements/afe/ns.md` §10).
 
 Chủ repo vẫn đưa GTCRN lên chip (22/11). Không bản lượng tử nào của esp-dl giữ được gain khi không học lại: lệch
