@@ -3406,7 +3406,12 @@ firmware/
 │   │                                 #   đúng chuỗi này, không phải bản chép lại
 │   ├── app_tasks.{c,h}               # ★ bảng task tĩnh §5.2, nơi DUY NHẤT tạo task
 │   ├── app_wiring.{c,h}              # ★ nơi DUY NHẤT tạo hàng đợi, đệm, cờ §5.3
-│   └── app_console.{c,h}             # NVS, hiệu chuẩn, mở luồng tiếng qua USB; Kconfig tắt ở prod
+│   ├── app_console.{c,h}             # NVS, hiệu chuẩn, mở luồng tiếng qua USB; Kconfig tắt ở prod
+│   └── app_ota.{c,h}                 # APP_OTA_ENABLE: down/ota thành yêu cầu ở NVS rồi khởi động vào app cứu hộ;
+│                                     #   xác nhận firmware mới sau khi tự kiểm (§7.6)
+│
+├── recovery/                         # app cứu hộ ở khe factory: Wi-Fi + net_ota + sys_storage, ghi ota_0 hay models_0
+│                                     #   theo yêu cầu ở NVS rồi khởi động về ota_0 (§7.6, ADR-0050)
 │
 ├── components/                       # ── 100% CODE TỰ VIẾT ──
 │   ├── common/        [C]   L0  # header thuần: app_err.h, app_events.h, gen_grid.h, gen_array.h, gen_stream.h, gen_units.h,
@@ -3424,7 +3429,7 @@ firmware/
 │   ├── drv_gps/       [C]   L2  # UART1 RX, NMEA thuần có test máy tính
 │   ├── drv_ir/        [C]   L2  # cảm biến hồng ngoại, lọc rung
 │   ├── drv_i2c/       [C]   L2  # bus I2C, mỗi thiết bị một file
-│   ├── sys_storage/   [C]   L2  # NVS + LittleFS + mmap ảnh model; sở hữu storage_format.h
+│   ├── sys_storage/   [C]   L2  # NVS + LittleFS + mmap ảnh model + ghi khe khi cập nhật (§7.6); sở hữu storage_format.h
 │   ├── sys_time/      [C]   L2  # giờ thật từ GPS, settimeofday, múi giờ của FAT
 │   ├── ai_engine/     [C++] L3  # esp-dl; src/core/ không biết tên model;
 │   │                            #   src/core/espdl/: espdl_ops.{cpp,hpp} đăng ký op riêng với esp-dl (§3.14);
@@ -3453,7 +3458,7 @@ firmware/
 │   ├── net_wifi/      [C]   L3
 │   ├── net_mqtt/      [C]   L3  # include/gen_topics.h, gen_payload.h
 │   ├── net_stream/    [C]   L3  # TCP khách, đẩy khung theo khuôn contracts/stream
-│   ├── net_ota/       [C]   L3  # E13, tuỳ chọn
+│   ├── net_ota/       [C]   L3  # tải ảnh qua HTTP(S) theo từng khúc vào khe của sys_storage, kiểm sha256 (§7.6)
 │   ├── svc_front/     [C]   L4  # thu + sach: drv_audio → dsp_afe (+ ns của ai_engine) → khung sạch
 │   ├── svc_listen/    [C]   L4  # nhan: mel → wake → command, bảng lệnh qua lang_vi
 │   ├── svc_speak/     [C]   L4  # noi: synth hoặc ghép mẩu → drv_audio TX
@@ -3813,6 +3818,7 @@ host/
 │   ├── commands.py                # gửi bộ lệnh xuống down/commands của một board, in lỗi COMMANDS_* board báo về
 │   ├── speakers.py                # gửi danh sách người nói xuống down/speakers, đăng ký giọng, in up/speakers
 │   ├── settings.py                # gửi SET_CONFIG xuống down/cmd của một board, in lỗi CONFIG_* board báo về
+│   ├── ota.py                     # make ota: phục vụ ảnh qua HTTP(S), gửi down/ota, in up/status sau khởi động (§7.6)
 │   ├── vision.py                  # §3.18, §3.19: ghép ảnh từ up/image, in up/detections và up/vision,
 │   │                              #   phục vụ ảnh thị giác qua HTTP, báo down/vision
 │   ├── session.py                 # phiên thu có nhãn: danh sách câu nhắc, mã người nói, mã phiếu đồng ý
@@ -4309,7 +4315,8 @@ hay `synth` vào thì phải về b0 hoặc xếp lại bảng. `vision_0` mang 
 0,5 MiB là 128 khối LittleFS 4 KB, đủ cho bản tạm của lần thay bộ lệnh. `nvs`, `nvs_keys`, `coredump` không dời, nên
 ngưỡng và mẫu giọng còn nguyên khi bảng đổi; `storage` dời từ 0xE20000, nên lần nạp đầu với bảng này ghi lại ảnh
 LittleFS, và bộ lệnh lấy lại từ tin retained của broker (§6.4). Cái giá:
-- không còn OTA app, cũng không còn quay về model cũ khi cập nhật hỏng (§7.6); E13 muốn OTA thì phải xếp lại bảng;
+- không có khe `factory` cho app cứu hộ, nên bản dựng S3 chưa cập nhật qua Wi-Fi (§7.6); thêm khe ấy, ~1 MiB, là bớt
+  đúng từng ấy của `models_0`;
 - `synth` ghép mẩu (E12-T2) đặt mẩu tiếng trong phần dư của `models_0` hay trong `storage` khi tới lượt.
 
 **Slot app 3 MB** vì esp-dl chiếm ~860 KB flash khi link (số của repo face attendance, cùng chip); cộng
@@ -4343,7 +4350,8 @@ Bảng phân vùng không đi qua OTA được: đổi bảng là nạp lại qu
 | `kws` | `wake_th` (u16, ‰), `wake_seed` (u16, ‰), `cmd_reject` (u16), `cmd_margin` (u16), `cmd_syllable` (u16), `cmd_seeds` (blob 3 × u16) | | `wake_th` gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` của `svc_listen`; `wake_seed` giữ ngưỡng đã gieo, cùng luật với `cmd_seeds` dưới đây; ba khoá lệnh mang nghĩa của đường đang dựng (§3.12): `δ₁`, `δ₂`, `δ₃` của `ctc` theo phần nghìn nat mỗi khung, hay xác suất thấp nhất và khoảng nhất–nhì của `kws`, ‰, đường không dùng `δ₃`. Chúng gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` (`δ₃` 65 535 là không trần); `cmd_seeds` giữ bộ ba đã gieo: lúc boot, bộ gợi ý khác nó, hay một trong ba khoá vắng, thì ghi lại cả ba, nên model mới mang ngưỡng chọn cho nó tới board, khoá bị xoá (app thử `svc_listen` xoá chúng) không rơi về `Kconfig`, còn giá trị `SET_CONFIG` ghi giữ tới khi bộ gợi ý đổi |
 | `model` | `version` (str), `sha256` (blob 32 B) | | ảnh đang nằm ở `models_0` (§6.1) |
 | `speaker` | `chip`, `server` (u8), `roster` (blob `storage_speaker_roster_t`, 1 128 B), `tpl0` … `tpl7` (blob, 4 B một chiều của embedding) | | `chip`, `server`: cờ kiểm người nói của hai đường (§3.17), vắng là tắt; `roster`: danh sách người nói của đường chip, khuôn số `format` 1 (khuôn khác thì như chưa có danh sách), `version` của nó, mỗi ô `id`, `name` và 4 byte đầu sha256 của mục `speaker` lúc người ấy đăng ký (0 khi chưa có mẫu; khác mục đang nạp thì mẫu không dùng); `tpl<k>`: mẫu giọng của người ở ô `k`, độ dài 1; xoá người là xoá luôn `tpl<k>` của họ (§1.4). Đổi danh sách ghi theo thứ tự: xoá `tpl<k>` của người bị bỏ, ghi `chip`, rồi `roster` sau cùng, nên mất điện giữa chừng thì `version` cũ còn đó và bản retained được áp lại; lúc khởi động, ô trống thì `tpl<k>` của nó bị xoá, nên mẫu của người đã xoá không sót lại. Khoá `tpl`, `tpl_model` của khuôn một người bị xoá lúc khởi động |
-| `sys` | `boot_count` (u32), `seed_ver` (u32), `last_ota_result` (u8), `fw_valid` (u8) | | |
+| `sys` | `boot_count` (u32), `seed_ver` (u32), `last_ota_result` (u8), `fw_valid` (u8) | | `last_ota_result`: kết quả lần cập nhật gần nhất (§7.6) |
+| `ota` | `kind` (u8: 1 firmware, 2 model), `url` (str), `sha256` (blob 32 B), `size` (u32), `version` (str) | | yêu cầu cập nhật mà app cứu hộ đọc; xoá khi xong (§7.6) |
 
 **`pcm_shift`** là số bit dịch khi đổi mẫu 24 bit của micro sang `int16` (E2-T5). Cắt thẳng 8 bit thấp
 đặt nền ồn của micro sát bước lượng tử `int16`; dịch ít hơn là thêm gain số, đổi lấy trần mức vào. Chọn
@@ -4720,17 +4728,36 @@ phiên nền ồn "Wi-Fi tắt" của E2-T4, cùng khuôn và cùng đường ch
 | Console | Kconfig tắt ở `prod`, vì console ghi được mọi khoá NVS |
 | ACL broker | mỗi `deviceId` chỉ ghi `sr/{chính nó}/up/#` và đọc `sr/{chính nó}/down/#` |
 
-### 7.6 OTA — E13, tuỳ chọn
+### 7.6 OTA — E13
 
-Bảng §6.1 chỉ còn một khe app (ADR-0028), nên chưa làm OTA được: E13 bắt đầu bằng việc xếp lại bảng cho hai khe app,
-ví dụ khi ảnh model nhỏ đi. Khi có hai khe: firmware A/B bằng `esp_https_ota` với rollback
-(`esp_ota_mark_app_valid_cancel_rollback` sau khi tự kiểm lúc boot), cùng khuôn repo face attendance. Model chỉ có một
-khe: bản cập nhật ghi đè `models_0`, `ai_engine_load` kiểm sha256 từng mục nên ảnh ghi dở không bao giờ được nạp, và
-máy chạy thiếu model ấy tới khi cập nhật lại thành công; `sys/last_ota_result` ghi kết quả. OTA ghi flash nhiều giây,
-nên nó **dừng chuỗi nghe** và giương `OTA_RUNNING` (§5.5 luật 10).
+**Cập nhật qua app cứu hộ** (ADR-0050). App không ghi được khe nó đang chạy, và bảng chỉ có một khe app, nên bản dựng
+có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App cứu hộ chỉ có Wi-Fi, `net_ota` và
+`sys_storage`; không model, không chuỗi nghe, không MQTT.
 
-Model thị giác có khe riêng `vision_0` và đường riêng qua Wi-Fi (§3.18): tải vào PSRAM, kiểm sha256, rồi mới ghi
-khe, header sau cùng. Lúc ghi khe, chuỗi nghe cũng dừng và `OTA_RUNNING` giương như trên.
+1. Firmware sản phẩm nhận `down/ota` theo schema `ota_manifest`. Nó ghi yêu cầu vào NVS `ota` (§6.2): `kind`, URL,
+   sha256, cỡ, phiên bản. Rồi nó đặt khởi động là `factory` và khởi động lại.
+2. App cứu hộ đọc yêu cầu và nối Wi-Fi bằng `wifi/` của NVS. Nó tải ảnh qua `net_ota` vào khe của `kind`: `FIRMWARE` là
+   `ota_0`, `MODELS` là `models_0`. Ghi theo từng khúc lúc tải; mọi lần ghi flash đi qua `sys_storage` (CLAUDE.md §4.1).
+   Lúc app cứu hộ chạy không gì đọc hai khe ấy, nên không cần dừng chuỗi nghe hay giương `OTA_RUNNING`.
+3. sha256 và cỡ phải khớp yêu cầu. Ảnh app còn phải đúng chữ ký: bản dựng ký ảnh app bằng RSA-3072 kiểu Secure Boot V2,
+   kiểm khi cập nhật và khi khởi động, chưa đốt eFuse. Khoá riêng nằm ngoài repo, đường dẫn đọc từ `sdkconfig.secrets`.
+4. Khớp thì app cứu hộ xoá yêu cầu, ghi `sys/last_ota_result`, đặt khởi động về `ota_0`. Không khớp hay tải hỏng thì
+   nó thử lại theo `NET_OTA_RETRIES` rồi ghi kết quả và giữ yêu cầu. Lần sau firmware sản phẩm, hay chính app cứu hộ khi
+   `ota_0` không chạy được, gửi lại tới khi xong.
+5. **Rollback:** firmware mới khởi động ở trạng thái chờ xác nhận. `main/app_ota.c` chỉ xác nhận sau khi Wi-Fi và MQTT
+   nối được và ảnh model nạp xong. Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`, và app cứu hộ tải lại
+   ảnh của yêu cầu còn giữ.
+6. Ảnh model ghi đè `models_0` không có bản cũ để quay về. `ai_engine_load` kiểm sha256 từng mục, nên ảnh ghi dở không
+   bao giờ được nạp, và máy chạy thiếu model ấy tới khi cập nhật lại thành công.
+
+URL `https://` tải qua TLS, `http://` tải thường; ảnh app đằng nào cũng phải đúng chữ ký. `make ota DEVICE=<deviceId>
+BIN=<file>` của `host` phục vụ file và gửi `down/ota`, rồi in `up/status` sau lần khởi động mới.
+
+Kconfig `SYS_STORAGE_OTA` và `APP_OTA_ENABLE` bật cơ chế, mặc định tắt. Bảng §6.1 của S3 chưa có khe `factory`, nên bản
+dựng S3 chưa bật. Fork S31 bật nó với bảng của mình (KẾ HOẠCH S31 §6, ADR-1003).
+
+Model thị giác có khe riêng `vision_0` và đường riêng qua Wi-Fi do firmware sản phẩm ghi (§3.18): ghi theo từng khúc lúc
+tải, kiểm sha256 trên phần đã ghi, header sau cùng. Lúc ghi khe, chuỗi nghe dừng và `OTA_RUNNING` giương (§5.5 luật 10).
 
 ### 7.7 Máy tính nhận
 
