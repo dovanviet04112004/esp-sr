@@ -1752,6 +1752,35 @@ repo không kém quá 5 câu. Sau đó một lượt đủ 40 000 bước, `look
 đạt, cao độ SwiftF0 như v8 nếu không; chấm như trên, và nó thay v8 khi Cửa 3 nhận đúng hơn v8 quá 5 câu mà từ chối không
 kém, rồi mới làm phần firmware của lớp nhìn trước.
 
+**Sàng kiến trúc trước lượt học lại của S31** (chủ repo duyệt 30/11). Lỗi của mạng nằm ở chính mạng float, không ở int8:
+int8 chỉ thêm 0,014 lỗi đơn vị `test`. Phần lớn lỗi là âm cuối n/ng, c/t, nguyên âm ă/a, ô/o, thanh ngang/huyền, hỏi/ngã,
+nặng nhất khi xa, vang, ồn (`measurements/command.md` §4). Sáu lượt học từ đầu chạy trên split `command/v9` và bản dựng của
+nó, `pitch_source` bỏ trống để ba chiều cao độ là của hợp đồng như chip tính. Cả sáu cùng 40 000 bước và mọi khoá `train`
+khác của `command_ctc.yaml`:
+
+| Lượt | Khác bản gốc | Nhắm vào |
+|---|---|---|
+| G1, G2 | không; hai `train.seed` khác nhau | nhiễu giữa hai lượt học cùng công thức |
+| A1 | `model.width` 192, `model.ff_width` 384, ~1,45 lần tham số | sức tách các cặp âm khó |
+| A2 | 9 lớp: 2, 3, 2, 2 lớp ở bốn tầng | như A1, thêm ngữ cảnh |
+| B | `model.pitch_every_layer`: ba chiều cao độ, trung bình về tốc độ khung của tầng, chiếu 1×1 cộng vào đầu mỗi lớp; phép chiếu khởi đầu bằng 0 | thanh: nay cao độ chỉ vào mạng ở `front.proj` |
+| C | `model.mixer` `attention`: khối trộn thành attention nhân quả nhiều đầu trên các khung đã qua trong `model.attention.context_s`, ở tốc độ khung của tầng, mỗi đầu một độ lệch theo khoảng cách học được | nguyên âm và thanh cần ngữ cảnh dài hơn trung bình 8 khung |
+
+Mỗi lượt chấm bằng bốn thước:
+- lỗi đơn vị `val` và `test`, nghe cao độ của hợp đồng;
+- `tone_flip places`;
+- `tone_flip owner`;
+- Cửa 3 float ở δ₁ 100 ‰, δ₂ 25 ‰.
+
+Nhiễu đếm n là số lớn hơn giữa 5 câu và độ lệch Cửa 3 nhận đúng của G1 với G2. Một biến thể thắng bản gốc khi một trong
+hai điều sau đúng, và trong cả hai, từ chối không kém lượt G tốt hơn:
+- Cửa 3 nhận đúng hơn lượt G tốt hơn quá n câu;
+- lỗi đơn vị `test` thấp hơn cả hai lượt G quá 0,01 mà Cửa 3 nhận đúng không kém lượt G tốt hơn quá n câu.
+
+Các biến thể thắng gộp vào lượt học cuối của S31 trên `command/v9_esp32s31_ulunas` (KẾ HOẠCH S31 §3.9). Lượt ấy cũng phải
+vừa phân vùng `models_0` của S31. C chỉ vào lượt cuối khi nó thắng, và khi ấy op chạy dòng của nó, với cache các khung đã
+qua, làm ở `ai_engine` trước.
+
 Cỡ chọn theo chất lượng: rộng hơn hay sâu hơn MultiNet7 (bề rộng 128, feedforward 256, khoảng 2,1 MB int8 🔬) khi µs đo
 trên board còn trong ngân sách §3.3. Bề rộng 160 và feedforward 320 (ADR-0017) có 3,14 triệu tham số cho encoder và đầu
 CTC, `.espdl` 3,4 MB, chạy 10,2 ms mỗi 32 ms trên board B với trọng số ngẫu nhiên (`measurements/latency.md` §18); bộ nhớ
