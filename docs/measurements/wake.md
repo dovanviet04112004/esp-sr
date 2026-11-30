@@ -1159,11 +1159,27 @@ Cột nhiễu tính trên cùng 30 giờ mẩu `test` của `noise4` như §16.
 | Lượt 2 `kl` (§16, chuỗi có sàn) | 30 / 35 | 0 | 55 (1,8) |
 | GTCRN `kl` | **34 / 35** | 0 | 51 (1,7) |
 | GTCRN `percentile` | **34 / 35** | 0 | **44 (1,5)** |
-| GTCRN `minmax` | **34 / 35** | 0 | chưa chấm 🔬 |
-| GTCRN `mse` | **34 / 35** | 0 | chưa chấm 🔬 |
+| GTCRN `minmax` | **34 / 35** | 0 | 56 (1,9) |
+| GTCRN `mse` | **34 / 35** | 0 | 49 (1,6) |
 
-- Cả bốn hàng hơn sản phẩm ở mọi cột đã chấm. Bắt thêm một câu "vừng ơi", không thức nhầm trên phiên board. Trên nhiễu,
-  `kl` báo nhầm bằng 49% của sản phẩm, `percentile` bằng 42%.
+- Cả bốn hàng hơn sản phẩm ở mọi cột. Bắt thêm một câu "vừng ơi", không thức nhầm trên phiên board. Trên nhiễu, các hàng
+  báo nhầm bằng 42–54% của sản phẩm, ít nhất là `percentile`.
+
+Board C chạy chuỗi có sàn, vì bản dựng của nó không mang mạng `ns`. Khoá giữ một `wake` cho mọi board, nên run này cũng
+được chấm qua chuỗi có sàn (`SRPIPE_NS` bỏ trống), cùng phiên, cùng mẩu nhiễu, ở 800‰:
+
+| Hàng, chuỗi có sàn | "vừng ơi" của chủ repo | Phiên khác (66, 1,13 giờ) | Nhiễu `test` `noise4`, số lần (lần/giờ) |
+|---|---|---|---|
+| Lượt 3 `kl` (sản phẩm) | 33 / 35 | 0 | 104 (3,5) |
+| GTCRN `kl` | **34 / 35** | 0 | 68 (2,3) |
+| GTCRN `percentile` | **34 / 35** | 0 | **60 (2,0)** |
+| GTCRN `minmax` | **34 / 35** | 0 | 66 (2,2) |
+| GTCRN `mse` | **34 / 35** | 0 | 66 (2,2) |
+
+- Trên chuỗi có sàn, run này vẫn hơn sản phẩm ở mọi cột, chỉ kém chính nó trên chuỗi GTCRN 10–17 lần báo nhầm. Một
+  `wake` dùng được cho cả board B, chạy GTCRN, lẫn board C, chạy sàn.
+- Hai chuỗi bắt cùng các câu, kể cả câu thứ 11 của phiên 004 vẫn ở 0,00. Cọ xát `_Gc4FE8H9h4`, bước chân `SVy8fhM_DRo` và
+  chuông `g7mPRZt94P8` là ba bản ghi báo nhầm nhiều nhất trên chuỗi có sàn.
 - Cùng cấu hình học, lượt 2 trên chuỗi có sàn chỉ bắt 30 / 35. Chuỗi GTCRN gỡ đúng chỗ lượt 2 hụt: phiên 004 lên 10 / 11
   ở mọi hàng, lượt 2 được 6 / 11.
 - Ở phiên 004, sản phẩm sót câu thứ 6 (điểm 0,33) và câu thứ 11 (0,06). Run này đưa câu thứ 6 lên 1,00, nhưng câu thứ 11

@@ -2076,3 +2076,22 @@ lần.
 - Chế độ tất định của PyTorch vẫn bật trong lúc học. Không op nào bị nó từ chối. Nó đổi phép cộng dồn theo chỉ số lặp,
   như độ lệch theo khoảng cách của attention, sang bản tất định. Nó cũng đòi cấu hình workspace của cuBLAS.
 - Giá mỗi 1 000 bước trên dữ liệu thật đo ở lượt G1 của đợt sàng 🔬.
+
+## 14. Lưới int8 của logit đầu ra (E11-T62, 30/11)
+
+Đồ thị int8 `percentile` đang deploy ra logit int8 bước 2⁻², tức 0,25 nat. Phép đo tách riêng chỗ làm tròn ấy. Mạng
+float của run `20261007_439d763-dirty_f438bd`, cao độ của hợp đồng, chấm trên các phiên Cửa 3 như `command-eval`. Logit
+được dùng nguyên, rồi làm tròn về lưới 2^e như chip nhận, chặn ở int8, trước `ctc_score.frame_log_probs`. Đo bằng
+script chẩn đoán chạy một lần, `cache/logs/command_head_rounding_20261130.log`.
+
+| Logit | Đúng nhất | Nhận đúng / lệnh kém nhất ở 100/0/70 (ảnh) | Ở 300/10/65535 (NVS board B) | Điểm / biên / khoảng cách lệch float, ‰ trung bình (lớn nhất) |
+|---|---|---|---|---|
+| float | 192/209 | 176, 54% | 181, 62% | — |
+| 2⁻², như chip | 192/209 | 175, 54% | 181, 62% | 0,8 / 1,4 / 1,1 (4 / 6 / 7) |
+| 2⁻³ | 192/209 | 174, 46% | 181, 54% | 0,4 / 0,7 / 0,5 (2 / 7 / 5) |
+| 2⁻⁴ | 190/209 | 175, 54% | 172, 54% | 24,9 / 22,0 / 28,1 (144 / 133 / 238) |
+
+- Lưới 2⁻² chỉ dời điểm quyết định vài phần nghìn nat, dưới mọi ngưỡng; Cửa 3 lệch một câu ở ngưỡng của ảnh, không lệch
+  ở ngưỡng board B. Cho đầu ra lên int16 không đáng làm.
+- Lưới mịn hơn mà vẫn int8 thì chặn logit lớn: ở 2⁻⁴, int8 chỉ giữ tới ±8 nat. Số mũ mà hiệu chuẩn chọn là đúng.
+- Lời không phải lệnh bị từ chối 149/150 ở ngưỡng ảnh và 140/150 ở ngưỡng board B, như nhau ở mọi dòng.
