@@ -2051,3 +2051,28 @@ kiểm người nói `b0` một mẫu giọng, ngưỡng z 1,486. Chủ repo nó
   có số 0 phía trước, rồi 0,5 s tiếng nền lấy từ trước từ đánh thức, rồi lệnh.
 - Mốc rời k + 1 ở 1/10 lần nói liền (k + 4): với giọng chủ repo, điểm vượt ngưỡng sát cuối từ và rơi lại nhanh, nên
   j − 14 hiếm khi muộn hơn k + 1. Lần `PART` (điểm 878, cách vòng tự do 75 ‰) là lỗi của mạng lệnh.
+
+## 13. Hai lượt học `ctc` cùng seed (E11-T62, 30/11)
+
+Trước đợt sàng kiến trúc, chủ repo chọn cho lượt học `ctc` tất định như `wake` (`wake.md` §15). Đo bằng test GPU
+`test_two_runs_of_one_seed_on_the_gpu_end_with_the_same_weights_and_figures` của `tests/test_command_ctc_train.py`, và một
+script chẩn đoán chạy một lần. Script học 8 bước, lô 4, trên 6 câu giả, chấm `val` sau mỗi bước, hai lượt cùng seed, ba
+lần.
+
+| Cách học | Hai lượt cùng seed |
+|---|---|
+| như cũ | lệch ở lần chấm đầu, bước 3 |
+| CTC trên CPU, cuDNN tất định | lệch ở bước 3 |
+| như trên, cộng chế độ tất định của PyTorch và cấu hình workspace của cuBLAS | lệch từ bước 2, cả ba lần |
+| như trên, bỏ nhánh RNN-T | trùng từng bit, cả ba lần |
+| CTC trên CPU với gradient tính sẵn trong bước xuôi | **trùng từng bit**, cả ba lần, có hay không chế độ tất định |
+| như dòng trên, `model.mixer` `attention` cộng `model.pitch_every_layer` | trùng từng bit, cả ba lần |
+
+- Gradient RNN-T của torchaudio trên GPU, và embedding của bộ dự đoán, tự chúng lặp lại từng bit trên cùng đầu vào.
+- Chỗ lệch là nơi hai nhánh gặp nhau: lối ra của encoder nhận gradient của CTC từ luồng CPU của autograd và gradient của
+  RNN-T từ luồng GPU. Thứ tự hai gradient tới nơi đổi giữa các lượt, nên tổng float đổi theo. Nhánh CTC phụ của `wake`
+  đọc một lô riêng, nên không gặp chỗ này.
+- Bản sửa: CTC tính trên CPU cả loss lẫn gradient ngay lúc xuôi. Lúc ngược, nhánh CTC chỉ còn một phép nhân trên GPU.
+- Chế độ tất định của PyTorch vẫn bật trong lúc học. Không op nào bị nó từ chối. Nó đổi phép cộng dồn theo chỉ số lặp,
+  như độ lệch theo khoảng cách của attention, sang bản tất định. Nó cũng đòi cấu hình workspace của cuBLAS.
+- Giá mỗi 1 000 bước trên dữ liệu thật đo ở lượt G1 của đợt sàng 🔬.
