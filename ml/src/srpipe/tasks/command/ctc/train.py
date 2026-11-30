@@ -10,7 +10,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import signal
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +37,9 @@ from srpipe.tasks.command.ctc.model import encoder
 from srpipe.tasks.command.ctc.postproc.ctc_score import BLANK
 from srpipe.tasks.command.rnnt.model import transducer
 from srpipe.tasks.wake.data import read_units
+
+# Read when cuBLAS first starts: one workspace layout, or its sums and the deterministic mode both fail (command.md 13).
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 BRANCH = "command_ctc"
 HOPS_PER_S = grid.SAMPLE_RATE_HZ / grid.HOP_SAMPLES
@@ -459,14 +465,31 @@ def loss_of(net: encoder.CtcNet, cfg: dict, x: torch.Tensor, frames: np.ndarray,
     return transducer.rnnt_loss_of(net.transducer, encoded, frames, units, r["lattice_cells"]) + r["ctc_weight"] * loss
 
 
+class CpuCtcLoss(torch.autograd.Function):
+    """CTC loss of (frames, batch, classes) log-probabilities taken on the CPU, its gradient worked out there in the
+    forward pass, so that the backward pass is one multiply on the log-probabilities' own device."""
+
+    @staticmethod
+    def forward(ctx, log_probs: torch.Tensor, targets: torch.Tensor, frames: torch.Tensor, lengths: torch.Tensor):
+        on_cpu = log_probs.detach().cpu().requires_grad_(log_probs.requires_grad)
+        with torch.enable_grad():
+            loss = functional.ctc_loss(on_cpu, targets, frames, lengths, blank=BLANK, zero_infinity=True)
+            grad = torch.autograd.grad(loss, on_cpu)[0] if on_cpu.requires_grad else None
+        ctx.grad = None if grad is None else grad.to(log_probs.device)
+        return loss.detach().to(log_probs.device)
+
+    @staticmethod
+    def backward(ctx, grad_output: torch.Tensor):
+        return ctx.grad * grad_output, None, None, None
+
+
 def ctc_loss(log_probs: torch.Tensor, frames: np.ndarray, units: list[np.ndarray]) -> torch.Tensor:
-    return functional.ctc_loss(
+    # On the CPU: the CUDA backward of ctc_loss differs from run to run of one seed (command.md 13).
+    return CpuCtcLoss.apply(
         log_probs.permute(2, 0, 1),
-        torch.from_numpy(np.concatenate(units)).to(log_probs.device),
+        torch.from_numpy(np.concatenate(units)),
         torch.from_numpy(frames),
         torch.tensor([len(u) for u in units]),
-        blank=BLANK,
-        zero_infinity=True,
     )
 
 
@@ -555,6 +578,17 @@ def checkpoint(run: Path, step: int | None = None) -> Path:
     return run / "checkpoints" / ("last.pt" if step is None else f"step_{step:06d}.pt")
 
 
+@contextmanager
+def deterministic() -> Iterator[None]:
+    """Every op on a kernel that sums alike from run to run while inside, the setting before put back after."""
+    before = torch.are_deterministic_algorithms_enabled()
+    torch.use_deterministic_algorithms(True)
+    try:
+        yield
+    finally:
+        torch.use_deterministic_algorithms(before)
+
+
 def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: bool = False) -> tuple:
     """The net of the last step, the feature statistics and one row of val figures per evaluation; sets["train"] a
     Pool, sets["val"] Sentences. With run, the statistics are saved at the start and a resumed run reads them back,
@@ -563,6 +597,8 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
     unbroken one would. Ctrl-C saves that state after the step under way and raises KeyboardInterrupt."""
     spec = cfg["train"]
     rng = seed_everything(spec["seed"])
+    # Some cuDNN backward kernels differ from run to run of one seed (command.md 13).
+    torch.backends.cudnn.deterministic = True
     pool = sets["train"]
     saved = None if run is None else run / "feature_stats.npz"
     init = None if resume else spec.get("init")
@@ -611,7 +647,7 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
     said = f"{pool.sentences} sentences, {pool.hours:.1f} h, a ring of {len(pool.ring) / HOPS_PER_S / 3600:.1f} h"
     print(f"{said}; steps {first} to {spec['steps']} of {spec['batch']}", flush=True)
     grouped, groups = None, []
-    with pause_asked() as paused:
+    with pause_asked() as paused, deterministic():
         for step in range(first, spec["steps"] + 1):
             data = pool.at(step)
             if "length_groups" not in spec:

@@ -585,3 +585,25 @@ def test_init_refuses_the_weights_of_another_net(tmp_path: Path) -> None:
     cfg["train"]["init"] = str(tmp_path / "first")
     with pytest.raises(ValueError, match="do not fit"):
         train.train(cfg, sets, "cpu", tmp_path / "second")
+
+
+def tiny_sets(tmp_path: Path) -> dict:
+    rng = np.random.default_rng(2)
+    units = {f"s{k}": [k % 5 + 1, (k + 1) % 5 + 1] for k in range(6)}
+    return {
+        "train": pool_of([processed(tmp_path / "t", [48, 40, 56, 32, 48, 40], rng)], units),
+        "val": train.load_role([processed(tmp_path / "v", [40, 48], rng)], units, 64, "float32"),
+    }
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="the run-to-run spread is the GPU's")
+def test_two_runs_of_one_seed_on_the_gpu_end_with_the_same_weights_and_figures(tmp_path: Path) -> None:
+    cfg = load_yaml(ctc.CONFIG)
+    cfg["train"] |= {"batch": 4, "steps": 6, "eval_every": 3}
+    runs = [train.train(cfg, tiny_sets(tmp_path / f"r{k}"), "cuda") for k in range(2)]
+    (first, _, history), (second, _, again) = runs
+    assert history == again
+    assert all(torch.equal(v, second.state_dict()[k]) for k, v in first.state_dict().items())
+    cfg["train"]["seed"] += 1
+    other, _, _ = train.train(cfg, tiny_sets(tmp_path / "r2"), "cuda")
+    assert not all(torch.equal(v, other.state_dict()[k]) for k, v in first.state_dict().items())
