@@ -2095,3 +2095,22 @@ script chẩn đoán chạy một lần, `cache/logs/command_head_rounding_20261
   ở ngưỡng board B. Cho đầu ra lên int16 không đáng làm.
 - Lưới mịn hơn mà vẫn int8 thì chặn logit lớn: ở 2⁻⁴, int8 chỉ giữ tới ±8 nat. Số mũ mà hiệu chuẩn chọn là đúng.
 - Lời không phải lệnh bị từ chối 149/150 ở ngưỡng ảnh và 140/150 ở ngưỡng board B, như nhau ở mọi dòng.
+
+## 15. G1 của đợt sàng so với run sản phẩm, cùng một thước (E11-T62, 01/12)
+
+G1 là kiến trúc đang deploy học lại 40 000 bước trên `command/v9`, cao độ của hợp đồng, lượt học tất định (§13). Run sản
+phẩm `20261007_439d763-dirty_f438bd` học trên v8 với cao độ float của SwiftF0. Cả hai chấm bằng script chấm của đợt sàng,
+mạng float, cao độ chip của hợp đồng v9, cửa sổ `svc_listen` trên các phiên Cửa 3 (`<run>/screen_contract_v9.yaml`).
+Run sản phẩm ra đúng số của §14, đo bằng script khác; G1 ra đúng số nó có khi nghe cao độ nó học.
+
+| 209 lệnh, 150 câu không phải lệnh | Sản phẩm | G1 |
+|---|---|---|
+| Lỗi đơn vị, 1 963 câu thử | 0,379 | 0,375 |
+| Đúng nhất | 192 | 191 |
+| Nhận đúng / nhận nhầm, ngưỡng sàng 100/25 | 171 / 1 | 145 / 0 |
+| Nhận đúng / nhận nhầm, ngưỡng ảnh 100/0/70 | 176 / 1 | 159 / 0 |
+| Nhận đúng / nhận nhầm, ngưỡng board B 300/10/65535 | 181 / 10 | 163 / 7 |
+
+- G1 chọn đúng lệnh ngang run sản phẩm, lỗi đơn vị thấp hơn 0,004, nhưng ở cùng ngưỡng nhận ít hơn 17–26 lệnh và nhận nhầm
+  ít hơn 0–3 câu: điểm của nó thấp hơn, nên ngưỡng cố định cắt nhiều hơn ở cả hai phía.
+- Ngưỡng cố định trộn độ phân biệt với độ tự tin của điểm. So hai run ở cùng số nhận nhầm mới tách được hai thứ ấy.
