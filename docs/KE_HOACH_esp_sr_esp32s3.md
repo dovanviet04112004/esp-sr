@@ -1771,12 +1771,22 @@ Mỗi lượt chấm bằng bốn thước:
 - lỗi đơn vị `val` và `test`, nghe cao độ của hợp đồng;
 - `tone_flip places`;
 - `tone_flip owner`;
-- Cửa 3 float ở δ₁ 100 ‰, δ₂ 25 ‰.
+- Cửa 3 float, nghe cao độ của hợp đồng, so ở cùng số nhận nhầm (chủ repo, 01/12).
 
-Nhiễu đếm n là số lớn hơn giữa 5 câu và độ lệch Cửa 3 nhận đúng của G1 với G2. Một biến thể thắng bản gốc khi một trong
-hai điều sau đúng, và trong cả hai, từ chối không kém lượt G tốt hơn:
-- Cửa 3 nhận đúng hơn lượt G tốt hơn quá n câu;
-- lỗi đơn vị `test` thấp hơn cả hai lượt G quá 0,01 mà Cửa 3 nhận đúng không kém lượt G tốt hơn quá n câu.
+Ngưỡng cố định trộn sức phân biệt lệnh với độ tự tin của điểm: một lượt điểm thấp hơn bị cắt nhiều hơn ở cả hai phía
+(`measurements/command.md` §15). Nên mỗi lượt được dò ngưỡng riêng: δ₂ trên `quant.thresholds.margin_sweep`, δ₃ trên
+`quant.thresholds.syllable_sweep`, và với mỗi cặp ấy δ₁ lớn nhất mà số câu không phải lệnh bị nhận không quá mức. Số đem
+so là số lệnh nhận đúng lớn nhất ở mức `quant.screen_false_accepts` đầu tiên, 1 trên 150 câu. Hai mức sau, 3 và 10 câu,
+và Cửa 3 ở δ₁ 100 ‰, δ₂ 25 ‰ được ghi kèm. Ngưỡng chọn ngay trên Cửa 3 nên lạc quan như nhau cho mọi lượt: chỉ dùng để
+so, ngưỡng deploy vẫn chọn trên `val` (`quant thresholds`).
+
+Nhiễu đếm n là số lớn hơn giữa 5 câu và độ lệch của số đem so ấy giữa G1 và G2. Một biến thể thắng bản gốc khi một trong
+hai điều sau đúng:
+- Cửa 3 nhận đúng ở cùng số nhận nhầm hơn lượt G tốt hơn quá n câu;
+- lỗi đơn vị `test` thấp hơn cả hai lượt G quá 0,01 mà Cửa 3 ấy không kém lượt G tốt hơn quá n câu.
+
+Run sản phẩm `20261007_439d763-dirty_f438bd` chấm cùng thước, trên cao độ của hợp đồng v9. Lượt học cuối của S31 phải hơn
+nó ở cùng số nhận nhầm, không chỉ hơn G1, G2.
 
 Các biến thể thắng gộp vào lượt học cuối của S31 trên `command/v9_esp32s31_ulunas` (KẾ HOẠCH S31 §3.9). Lượt ấy cũng phải
 vừa phân vùng `models_0` của S31. C chỉ vào lượt cuối khi nó thắng, và khi ấy op chạy dòng của nó, với cache các khung đã
