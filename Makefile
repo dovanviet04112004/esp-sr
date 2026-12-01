@@ -6,7 +6,7 @@ IDF_EXPORT ?= $(HOME)/esp/esp-idf/export.sh
 IDF_GOALS := ai-unit ai-unit-cores ai-unit-gtcrn ai-unit-ulunas ai-unit-ctc ai-unit-pitch ai-unit-rnnt ai-unit-speaker ai-unit-wake bench-board board-c-check bss calib-flash \
   capture-flash capture-radio-off-flash espsr-compare flash fw-bench fw-bench-flash fw-dev fw-prod listen-unit \
   models-flash monitor nvs-restore nvs-save parity-board product session session-plan storage-flash vision-flash \
-  ai-unit-detect ai-kernels
+  ai-unit-detect ai-kernels recovery signing-key
 ifneq ($(and $(filter $(IDF_GOALS),$(MAKECMDGOALS)),$(if $(IDF_LOADED)$(shell command -v idf.py),,no idf.py)),)
 .PHONY: $(MAKECMDGOALS)
 $(firstword $(MAKECMDGOALS)):
@@ -530,6 +530,22 @@ fw-prod: ## Build the prod profile in build_prod, from its own sdkconfig
 	rm -f firmware/build_prod/sdkconfig
 	cd firmware && idf.py -B build_prod -D SDKCONFIG=build_prod/sdkconfig \
 	  -D SDKCONFIG_DEFAULTS="$(SDKCONFIG_BASE);sdkconfig.prod$(SECRETS)" build
+
+# The recovery app of a table with a factory slot (KEHOACH 7.6, ADR-0050); the S3 table has none yet, so this builds
+# only to keep the code sound. The signing key's path, when the builder holds one, rides in with sdkconfig.secrets.
+RECOVERY_CHIP ?= esp32s3
+RECOVERY_IDF ?= idf.py
+RECOVERY_BUILD ?= build
+.PHONY: recovery signing-key
+recovery: ## Build the recovery app of the factory slot into firmware/recovery/build (KEHOACH 7.6)
+	cd firmware/recovery && $(RECOVERY_IDF) -B $(RECOVERY_BUILD) -D SDKCONFIG=$(RECOVERY_BUILD)/sdkconfig \
+	  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.$(RECOVERY_CHIP)$(if $(SECRETS),;../sdkconfig.secrets)" build
+
+signing-key: ## Make the RSA-3072 key that signs app images, outside the repo, never over an older one: KEY=<path>
+	@case "$(abspath $(KEY))" in "" | $(CURDIR)/*) echo "usage: make signing-key KEY=<path outside the repo>"; exit 1;; esac
+	@test ! -e "$(KEY)" || { echo "$(KEY) exists: a new key would leave every board signed with it unable to update"; exit 1; }
+	espsecure generate-signing-key --version 2 --scheme rsa3072 "$(KEY)"
+	@echo "point CONFIG_SECURE_BOOT_SIGNING_KEY of firmware/sdkconfig.secrets at $(KEY)"
 
 ##@ Board B: bridge, flash, monitor
 
