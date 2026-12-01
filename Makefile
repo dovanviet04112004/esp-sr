@@ -538,6 +538,7 @@ RECOVERY_IDF ?= idf.py
 RECOVERY_BUILD ?= build
 .PHONY: recovery signing-key
 recovery: ## Build the recovery app of the factory slot into firmware/recovery/build (KEHOACH 7.6)
+	rm -f firmware/recovery/$(RECOVERY_BUILD)/sdkconfig
 	cd firmware/recovery && $(RECOVERY_IDF) -B $(RECOVERY_BUILD) -D SDKCONFIG=$(RECOVERY_BUILD)/sdkconfig \
 	  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.$(RECOVERY_CHIP)$(if $(SECRETS),;../sdkconfig.secrets)" build
 
