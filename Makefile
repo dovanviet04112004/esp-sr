@@ -930,7 +930,7 @@ listen-unit: ## Run svc_listen on board B over every Gate 3 session, round by ro
 
 ##@ Broker and host
 
-.PHONY: broker-up broker-down host-live detect journal commands settings speakers speaker-enrol speaker-name speaker-forget
+.PHONY: broker-up broker-down host-live detect journal commands settings ota speakers speaker-enrol speaker-name speaker-forget
 broker-up: ## Start the bench MQTT broker (needs deploy/.env and deploy/emqx/users.csv)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
 	@test -f deploy/emqx/users.csv || { echo "copy deploy/emqx/users.csv.example to deploy/emqx/users.csv and fill it"; exit 1; }
@@ -956,6 +956,18 @@ commands: ## Send a command set to one board, retained, and show its answer: DEV
 
 settings: ## Send SET_CONFIG to one board and show its answer: DEVICE=<deviceId> KEY=<afe/ns_engine|listen/wake|listen/source> VALUE=<n> (KEHOACH 7.3)
 	cd host && uv run python -m srhost.settings --device "$(DEVICE)" --key "$(KEY)" --value "$(VALUE)"
+
+# The LAN cannot reach WSL in NAT mode, so the image is served from a port Docker Desktop publishes (KEHOACH 4.6).
+OTA_PORT = $(shell sed -n 's/^SRHOST_OTA_PORT=//p' host/.env 2>/dev/null)
+ota: ## Update one board over Wi-Fi through its recovery app: DEVICE=<deviceId> BIN=<image> [KIND=MODELS] (KEHOACH 7.6)
+	@test -n "$(DEVICE)" && test -f "$(BIN)" || { echo "usage: make ota DEVICE=<deviceId> BIN=<image> [KIND=MODELS]"; exit 1; }
+	@test -n "$(OTA_PORT)" || { echo "set SRHOST_OTA_HOST and SRHOST_OTA_PORT in host/.env"; exit 1; }
+	@mkdir -p "$(DATA_ROOT)/cache/ota"
+	@docker rm -f sr-ota >/dev/null 2>&1 || true
+	docker run -d --rm --name sr-ota -p $(OTA_PORT):$(OTA_PORT) -v "$(DATA_ROOT)/cache/ota":/ota:ro \
+	  python:3.12-slim python -m http.server $(OTA_PORT) --directory /ota >/dev/null
+	cd host && uv run python -m srhost.ota --device "$(DEVICE)" --bin "$(abspath $(BIN))" \
+	  --stage "$(DATA_ROOT)/cache/ota" $(if $(KIND),--kind $(KIND)); r=$$?; docker rm -f sr-ota >/dev/null; exit $$r
 
 speakers: ## Send a speaker roster to one board, retained, and show what it keeps: DEVICE=<deviceId> SET=<roster.json> | LIST=1 | CLEAR=1 (E11-T31)
 	cd host && uv run python -m srhost.speakers --device "$(DEVICE)" \

@@ -18,6 +18,7 @@ BOARD_PATTERN = re.compile(r"^[a-z0-9_]+$")
 PORT_MAX = 65535
 RECORD_VARIABLES = ("SRPIPE_DATA_ROOT", "SRHOST_BOARD", "SRHOST_STREAM_BIND", "SRHOST_STREAM_PORT")
 MQTT_VARIABLES = ("SRHOST_MQTT_HOST", "SRHOST_MQTT_PORT", "SRHOST_MQTT_USER", "SRHOST_MQTT_PASS")
+OTA_VARIABLES = ("SRHOST_OTA_HOST", "SRHOST_OTA_PORT")
 
 
 class ConfigError(RuntimeError):
@@ -46,6 +47,14 @@ class MqttConfig:
     port: int
     user: str
     password: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class OtaConfig:
+    """Where the board fetches an update: this PC's address on the board's network and the port make ota publishes."""
+
+    host: str
+    port: int
 
 
 def read_dotenv(path: Path) -> dict[str, str]:
@@ -94,6 +103,12 @@ def record_config(env: dict[str, str] | None = None) -> RecordConfig:
         stream_bind=values["SRHOST_STREAM_BIND"],
         stream_port=tcp_port(values, "SRHOST_STREAM_PORT"),
     )
+
+
+def ota_config(env: dict[str, str] | None = None) -> OtaConfig:
+    """Where the board fetches an update from, or ConfigError naming every variable to fix."""
+    values = require(OTA_VARIABLES, env)
+    return OtaConfig(host=values["SRHOST_OTA_HOST"], port=tcp_port(values, "SRHOST_OTA_PORT"))
 
 
 def mqtt_config(env: dict[str, str] | None = None) -> MqttConfig:
