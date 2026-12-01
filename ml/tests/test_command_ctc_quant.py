@@ -86,6 +86,49 @@ def test_the_gate_row_counts_best_accepted_and_false_accepts() -> None:
     assert row == {"best_right": "3/4", "accepted_right": "1/4", "false_accepts": "1/2"}
 
 
+SWEEPS = {"margin_sweep": [0, 50], "syllable_sweep": [ctc_score.CAP]}
+RIGHT, WRONG, REJECTS = [10, 40, 80, 120, 400], [50], [60, 100, 100, 300]
+
+
+def gated(right: list[int], wrong: list[int], rejects: list[int], shift: int = 0) -> tuple[list, list]:
+    """Gate 3 windows of commands heard right, commands heard as another, and non-commands, each heard with its gap."""
+    heard = [gate.Heard(c, 900, 100, g + shift) for c, gaps in (("bat_den", right), ("tat_den", wrong)) for g in gaps]
+    heard += [gate.Heard("bat_den", 900, 100, g + shift) for g in rejects]
+    n_cmd = len(right) + len(wrong)
+    windows = [
+        gate.Scored("a", "cmd", "100", "bật đèn", "bat_den", list(range(n_cmd))),
+        gate.Scored("b", "neg", "100", "bật điện", gate.REJECT, list(range(n_cmd, len(heard)))),
+    ]
+    return windows, heard
+
+
+def at_false_accepts(windows: list, heard: list, budgets: list[int]) -> dict:
+    return quant.gate_at_false_accepts(None, windows, budgets, SWEEPS, heard_by=lambda net, x: heard[x])
+
+
+def test_equal_false_accepts_takes_the_widest_reject_within_each_budget() -> None:
+    rows = at_false_accepts(*gated(RIGHT, WRONG, REJECTS), [0, 1, 2, 3, 4])
+    assert (rows[0]["reject_permille"], rows[0]["accepted_right"], rows[0]["false_accepts"]) == (59, "2/6", "0/4")
+    assert (rows[1]["reject_permille"], rows[1]["accepted_right"], rows[1]["false_accepts"]) == (99, "3/6", "1/4")
+    assert rows[2] == rows[1], "two non-commands tied at the budget's edge both stay out"
+    assert (rows[3]["reject_permille"], rows[3]["accepted_right"], rows[3]["false_accepts"]) == (299, "4/6", "3/4")
+    assert (rows[4]["reject_permille"], rows[4]["accepted_right"]) == ("uncapped", "5/6")
+
+
+def test_a_run_whose_scores_only_shift_compares_the_same_at_equal_false_accepts() -> None:
+    runs = [gated(RIGHT, WRONG, REJECTS), gated(RIGHT, WRONG, REJECTS, shift=200)]
+    fixed = [quant.gate_row(None, w, (100, 0, ctc_score.CAP), heard_by=lambda n, x, h=h: h[x]) for w, h in runs]
+    assert fixed[0]["accepted_right"] == "3/6" and fixed[1]["accepted_right"] == "0/6", "fixed thresholds part them"
+    budgets = [0, 1, 3, 4]
+    got = [at_false_accepts(w, h, budgets) for w, h in runs]
+    assert [got[0][b]["accepted_right"] for b in budgets] == [got[1][b]["accepted_right"] for b in budgets]
+
+
+def test_negative_control_a_run_that_tells_commands_apart_worse_loses_at_equal_false_accepts() -> None:
+    runs = [gated(RIGHT, WRONG, REJECTS), gated(RIGHT, WRONG, [5, 20, 100, 300])]
+    assert [at_false_accepts(w, h, [1])[1]["accepted_right"] for w, h in runs] == ["3/6", "1/6"]
+
+
 def test_calibration_stacks_into_batches_and_leaves_a_short_one_out() -> None:
     calib = [torch.full((1, DIMS, 4), float(k)) for k in range(5)]
     out = quant.batched(calib, 2)

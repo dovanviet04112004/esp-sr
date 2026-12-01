@@ -99,6 +99,7 @@ quant:                             # python -m srpipe.tasks.command.ctc.quant pt
     out_of_set_accept: 0.08        # of val_commands windows accepted over the set without their own command, "bật đèn" when the set lacks it: δ₁ 100 ‰, δ₂ 25 ‰ uncapped let 17/216 through (measurements/command.md 12.28)
     min_windows: 10                # val_commands windows a command needs to count as the worst: the extract has 1 of "tăng âm lượng"
   gate_tie: 5                      # commands accepted right within this of the best tie: a standard error of 112
+  screen_false_accepts: [1, 3, 10] # Gate 3 non-commands a run may accept when the ctc screening compares runs at equal false accepts; the first decides (KEHOACH 3.12), 10 is board B's NVS point
   layerwise_sentences: 16          # rung 3: calibration sentences ESP-PPQ's per-layer error runs over
   int16_tops: [1, 2, 4]            # rung 3: a row with each count of the worst convolutions at 16 bits
   qat:                             # rung 4, on the GPU when present

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -47,6 +48,7 @@ GRAPH_FILE = "graph.native"
 # The image names a branch's entries after its backend (KEHOACH 6.3).
 BRANCH, ENTRY = "command", "command_ctc"
 CHIP_BITS = 8  # espdl_net views int8 tensors only (KEHOACH 6.3)
+UNCAPPED = math.inf  # a delta1 that turns nothing down by its gap
 
 
 def kaldi_cfg(cfg: dict, paths: dict) -> dict:
@@ -259,6 +261,41 @@ def gate_row(
         "accepted_right": f"{sum(h.command == e for e, h in accepted)}/{len(commands)}",
         "false_accepts": f"{sum(h.accepted(*thresholds) for h in others)}/{len(others)}",
     }
+
+
+def gate_at_false_accepts(
+    net: gate.Ctc,
+    windows: list[gate.Scored],
+    budgets: list[int],
+    spec: dict,
+    heard_by: Callable = gate.ctc_heard,
+) -> dict[int, dict]:
+    """Gate 3 of net at equal false accepts (KEHOACH 3.12): per budget, the most utterances accepted right with at most
+    that many of the rest accepted, delta1 searched exactly and delta2, delta3 over spec's margin and syllable sweeps,
+    with the triple; picked on Gate 3 itself, so it compares runs and never sets a deployed threshold."""
+    heard = [(s.expected, heard_by(net, x)) for s in windows for x in s.decided]
+    commands = [(e, h) for e, h in heard if e != gate.REJECT]
+    others = [h for e, h in heard if e == gate.REJECT]
+    rows = {}
+    for budget in budgets:
+        best = None
+        for margin in spec["margin_sweep"]:
+            for syllable in spec["syllable_sweep"]:
+                gaps = sorted(h.gap for h in others if h.accepted(UNCAPPED, margin, syllable))
+                reject = gaps[budget] - 1 if len(gaps) > budget else UNCAPPED
+                right = sum(h.command == e and h.accepted(reject, margin, syllable) for e, h in commands)
+                false = sum(h.accepted(reject, margin, syllable) for h in others)
+                if best is None or (right, -false) > (best[0], -best[1]):
+                    best = (right, false, reject, margin, syllable)
+        right, false, reject, margin, syllable = best
+        rows[budget] = {
+            "accepted_right": f"{right}/{len(commands)}",
+            "false_accepts": f"{false}/{len(others)}",
+            "reject_permille": "uncapped" if reject == UNCAPPED else int(reject),
+            "margin_permille": margin,
+            "syllable_permille": syllable,
+        }
+    return rows
 
 
 def quantized(model: nn.Module, calib: list[torch.Tensor], folder: Path, rungs: dict, patches: list[str]):
