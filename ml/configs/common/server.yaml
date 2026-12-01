@@ -1,0 +1,12 @@
+# The inputs the company training server needs under its data root (KEHOACH 4.4.2); make server-data lists and sends them.
+splits:                            # under data/splits/: every item of their files
+  - wake/vung1
+  - wake/noise4
+  - command/v9
+simulations:                       # under configs/: the noise pools these board simulations draw from
+  - scenes/device.yaml
+boards:                            # under data/manifests/: every session folder of these manifests
+  - device/board_b.csv
+folders:                           # under the data root, whole
+  - interim/screen                 # what screening rejected: the simulations leave those clips out
+  - interim/scenes/device/rooms    # the room bank: rebuilt from its seed when absent, sent to save the build

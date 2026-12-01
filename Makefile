@@ -175,6 +175,9 @@ spans: ## Cut a corpus's long rows at word bounds into training spans, aligner i
 splits: screen ## Cut the wake and command splits from screened clips into ml/data/splits (KEHOACH 1.3)
 	$(ML) python -m srpipe.tasks.wake.data split && uv run python -m srpipe.tasks.command.ctc.data
 
+server-data: ## List what configs/common/server.yaml reads under the data root; SEND=1 rsyncs it to SRPIPE_SERVER_DATA [DRY=1] (KEHOACH 4.4.2)
+	$(ML) python -m srpipe.scenes.inputs $(if $(SEND),--send) $(if $(DRY),--dry-run)
+
 extract-pilot: ## Fetch, cut and copy a sample of every hf_extract phrase to cache/listen/hf_extract, before the whole run
 	$(ML) python -m srpipe.core.extract hf_extract fetch --pilot
 	$(ML) python -m srpipe.core.extract hf_extract cut

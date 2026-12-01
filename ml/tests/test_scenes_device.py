@@ -1,6 +1,7 @@
 """srpipe.scenes.device: levels in dB SPL that distance and sensitivity turn into dBFS, ch0 hearing ch1 through
 calib/bal, the datasheet self noise or the board's captured floor, a talker's spectral tilt, drv_audio's shift, the
-same shards for the same seed, pitch and wider pads that leave every other file alone; the playback file."""
+same shards for the same seed, pitch and wider pads that leave every other file alone; the playback file; the inputs
+the training server needs, every file a split, a noise pool or a board session reads and nothing else."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from srpipe.dsp.spec.mel import Mel, MelConfig
 from srpipe.dsp.spec.pitch import PitchConfig, pitch_features
 from srpipe.generated import afe, array, grid, listen
 from srpipe.metrics import mic_pair
-from srpipe.scenes import device, room
+from srpipe.scenes import device, inputs, room
 
 FS = grid.SAMPLE_RATE_HZ
 
@@ -731,3 +732,58 @@ def test_negative_control_a_floor_without_a_net_stops(monkeypatch) -> None:
     monkeypatch.setenv("SRPIPE_NS_FLOOR_DB", "-128")
     with pytest.raises(SystemExit, match="must name the net"):
         device.with_ns_engine(ChainConfig())
+
+
+def test_the_server_inputs_are_every_file_the_splits_pools_and_boards_read_and_nothing_else(tmp_path: Path) -> None:
+    root = tmp_path
+    files = [
+        "raw/speech/x/a.wav",
+        "raw/speech/x/unused.wav",
+        "raw/speech/y/part.parquet",
+        "interim/wake/synth/b.wav",
+        "interim/spans/speech/vimd/data/f/0_0.000-1.000.flac",
+        "raw/noise/pool/n1.wav",
+        "raw/noise/pool/n2.wav",
+        "raw/noise/pool/rejected.wav",
+        "raw/device/board_b/s1/ch0.wav",
+        "raw/device/board_b/s1/session.json",
+        "raw/device/board_b/s2/ch0.wav",
+        "interim/scenes/device/rooms/rooms.yaml",
+    ]
+    for name in files:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(b"x")
+    screened = root / "interim" / "screen" / "rejects.tsv"
+    screened.parent.mkdir(parents=True)
+    screened.write_text("item\treason\nnoise/pool/rejected.wav\tclipped\n", encoding="utf-8")
+    folder = root / "splits" / "wake" / "v1"
+    folder.mkdir(parents=True)
+    rows = [
+        "speech/x/a.wav@0.000-1.000\ts\tr\tpublic",
+        "speech/y/part.parquet#7\ts\tr\tpublic",
+        "wake/synth/b.wav\ts\tr\tsynth",
+        "speech/vimd/data/f/0_0.000-1.000.flac\ts\tr\tpublic",
+    ]
+    (folder / "train.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    manifest = root / "board.csv"
+    manifest.write_text("session,board\ns1,board_b\n", encoding="utf-8")
+    paths = {"raw": root / "raw", "interim": root / "interim", "splits": root / "splits", "manifests": root}
+    index = inputs.data_index(root)
+    spec = {"splits": ["wake/v1"], "boards": ["board.csv"], "folders": ["interim/scenes/device/rooms"]}
+    found, missing = inputs.inputs(spec, paths, index)
+    pools = inputs.pool_inputs({"noise": {"pools": [{"dir": "noise/pool", "glob": "*.wav"}]}}, paths)
+    assert missing == []
+    assert found == {
+        "raw/speech/x/a.wav",
+        "raw/speech/y/part.parquet",
+        "interim/wake/synth/b.wav",
+        "interim/spans/speech/vimd/data/f/0_0.000-1.000.flac",
+        "raw/device/board_b/s1/ch0.wav",
+        "raw/device/board_b/s1/session.json",
+        "interim/scenes/device/rooms/rooms.yaml",
+    }
+    assert pools == {"raw/noise/pool/n1.wav", "raw/noise/pool/n2.wav"}
+    (folder / "val.txt").write_text("speech/x/gone.wav\ts\tr\tpublic\n", encoding="utf-8")
+    assert inputs.inputs(spec, paths, index)[1] == ["speech/x/gone.wav"]
+    with pytest.raises(FileNotFoundError, match="nothing under"):
+        inputs.inputs({"folders": ["interim/absent"]}, paths, index)
