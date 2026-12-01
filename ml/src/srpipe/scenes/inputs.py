@@ -1,6 +1,6 @@
-"""The files under the data root that server.yaml's splits, board simulations and board sessions read, so that the
-company training server holds every input of the chain (KEHOACH 4.4.2).
-Run: python -m srpipe.scenes.inputs [--send [--dry-run]]"""
+"""The files under the data root that server.yaml's splits, board simulations and board sessions read, and the runs
+under ml/artifacts that the simulations read, so that the company training server holds every input of the chain
+(KEHOACH 4.4.2). Run: python -m srpipe.scenes.inputs [--send [--dry-run]]"""
 
 from __future__ import annotations
 
@@ -14,11 +14,14 @@ from pathlib import Path
 from srpipe.core import screen, splits
 from srpipe.core.audio_io import SPANS_DIR
 from srpipe.core.config import CONFIGS, ML_ROOT, data_paths, load_device, load_yaml, read_dotenv
-from srpipe.scenes import device
+from srpipe.scenes import device, swift_pitch
 
 SERVER = CONFIGS / "common" / "server.yaml"
 LIST = "server_inputs.txt"  # under cache/: one path a line, from the data root
+RUNS_LIST = "server_runs.txt"  # under cache/: one run folder a line, from ml/artifacts
 DESTINATION = "SRPIPE_SERVER_DATA"  # rsync's target, the server's data root
+RUNS_DESTINATION = "SRPIPE_SERVER_ARTIFACTS"  # rsync's target, the server's ml/artifacts
+ARTIFACTS = ML_ROOT / "artifacts"
 INDEXED = ("raw", "interim")  # the input tiers; processed/ is built on the server
 GIB = 2**30
 
@@ -94,37 +97,56 @@ def inputs(spec: dict, paths: dict[str, Path], index: dict[str, int]) -> tuple[s
     return found, missing
 
 
-def destination(env: dict[str, str]) -> str:
-    """Where server-data sends the inputs: SRPIPE_SERVER_DATA of the environment, else of ml/.env."""
-    target = env.get(DESTINATION) or read_dotenv(ML_ROOT / ".env").get(DESTINATION)
+def run_inputs(spec: dict) -> set[str]:
+    """The runs under ml/artifacts that spec's simulations read: the pitch ladder whose int8 row gives pitch dims."""
+    runs = {swift_pitch.int8_run(load_device(Path(name)).get("pitch")) for name in spec.get("simulations", [])}
+    missing = sorted(str(run) for run in runs if run and not run.is_dir())
+    if missing:
+        raise FileNotFoundError(f"{missing[0]}: a simulation reads this run, absent from ml/artifacts")
+    return {str(run.relative_to(ARTIFACTS)) for run in runs if run}
+
+
+def destination(name: str, env: dict[str, str]) -> str:
+    """Where server-data sends one kind of input: the variable name of the environment, else of ml/.env."""
+    target = env.get(name) or read_dotenv(ML_ROOT / ".env").get(name)
     if not target:
-        raise SystemExit(f"{DESTINATION} is not set: put the server's data root (user@host:/path) in ml/.env")
+        raise SystemExit(f"{name} is not set: put the server's folder for it (user@host:/path) in ml/.env")
     return target
+
+
+def rsync(listing: Path, source: Path, target: str, dry_run: bool) -> int:
+    """Copy listing's paths from source to target, folders whole, keeping their paths from source."""
+    command = ["rsync", "-a", "-r", "--partial", "--files-from", str(listing), f"{source}/", f"{target}/"]
+    command += ["--dry-run", "--stats"] if dry_run else ["--info=progress2"]
+    return subprocess.run(command, check=False).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--send", action="store_true", help=f"rsync the listed files to {DESTINATION}")
+    parser.add_argument("--send", action="store_true", help=f"rsync the lists to {DESTINATION} and {RUNS_DESTINATION}")
     parser.add_argument("--dry-run", action="store_true", help="with --send, show what rsync would copy")
     args = parser.parse_args(argv)
     paths = data_paths()
     root = paths["raw"].parent
     index = data_index(root)
-    found, missing = inputs(load_yaml(SERVER), paths, index)
+    spec = load_yaml(SERVER)
+    found, missing = inputs(spec, paths, index)
     if missing:
         print(f"{len(missing)} split items hold no file, the first: {missing[0]}", file=sys.stderr)
         return 1
-    listing = paths["cache"] / LIST
+    listing, runs_listing = paths["cache"] / LIST, paths["cache"] / RUNS_LIST
     listing.parent.mkdir(parents=True, exist_ok=True)
     listing.write_text("".join(f"{p}\n" for p in sorted(found)), encoding="utf-8")
+    runs = run_inputs(spec)
+    runs_listing.write_text("".join(f"{r}\n" for r in sorted(runs)), encoding="utf-8")
     total = sum(index.get(p, 0) for p in found)
     print(f"{listing}: {len(found)} files, {total / GIB:.2f} GiB", flush=True)
+    print(f"{runs_listing}: {', '.join(sorted(runs)) or 'none'}", flush=True)
     if not args.send:
         return 0
-    target = destination(dict(os.environ))
-    command = ["rsync", "-a", "--partial", "--files-from", str(listing), f"{root}/", f"{target}/"]
-    command += ["--dry-run", "--stats"] if args.dry_run else ["--info=progress2"]
-    return subprocess.run(command, check=False).returncode
+    env = dict(os.environ)
+    sent = rsync(listing, root, destination(DESTINATION, env), args.dry_run)
+    return sent or rsync(runs_listing, ARTIFACTS, destination(RUNS_DESTINATION, env), args.dry_run)
 
 
 if __name__ == "__main__":

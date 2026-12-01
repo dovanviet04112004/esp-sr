@@ -3,6 +3,7 @@ KEHOACH 3.11, over the whole session, or streaming as the chip computes them whe
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -16,14 +17,23 @@ SOURCE = "swiftf0"
 DELTA_WINDOW = 2  # frames each side, as Kaldi's delta
 
 
+def int8_run(spec: dict | None) -> Path | None:
+    """The run of the pitch ladder whose row the spec's int8 names, None when the spec names none."""
+    if not spec or not (int8 := spec.get("int8")):
+        return None
+    # Imported here: tasks.pitch builds on the simulation that imports this module.
+    from srpipe.tasks.pitch import quant
+
+    return ML_ROOT / "artifacts" / quant.BRANCH / "runs" / int8["run"]
+
+
 def detector(spec: dict | None = None) -> Any:
     """SwiftF0 on one thread that sleeps between calls, one per simulation worker; with the spec's int8, a run and a
     row of the pitch ladder, that row as the chip runs it (KEHOACH 3.11)."""
-    if spec and (int8 := spec.get("int8")):
-        # Imported here: tasks.pitch builds on the simulation that imports this module.
+    if run := int8_run(spec):
         from srpipe.tasks.pitch import quant
 
-        return quant.Detector(ML_ROOT / "artifacts" / quant.BRANCH / "runs" / int8["run"], int8["row"])
+        return quant.Detector(run, spec["int8"]["row"])
     import swift_f0  # the swiftf0 extra of pyproject.toml
 
     return swift_f0.SwiftF0(threads=1, spin=False)

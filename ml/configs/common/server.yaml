@@ -10,3 +10,4 @@ boards:                            # under data/manifests/: every session folder
 folders:                           # under the data root, whole
   - interim/screen                 # what screening rejected: the simulations leave those clips out
   - interim/scenes/device/rooms    # the room bank: rebuilt from its seed when absent, sent to save the build
+  - raw/speech/hf_extract/clips.tsv  # the phrase of each extract clip: ctc-thresholds reads it

@@ -787,3 +787,16 @@ def test_the_server_inputs_are_every_file_the_splits_pools_and_boards_read_and_n
     assert inputs.inputs(spec, paths, index)[1] == ["speech/x/gone.wav"]
     with pytest.raises(FileNotFoundError, match="nothing under"):
         inputs.inputs({"folders": ["interim/absent"]}, paths, index)
+
+
+def test_the_server_gets_the_pitch_run_the_contract_names_and_a_missing_one_stops(tmp_path: Path, monkeypatch) -> None:
+    named = inputs.swift_pitch.int8_run(load_device(Path("scenes/device.yaml"))["pitch"])
+    assert named is not None and named.name == listen.PITCH["int8"]["run"]
+    run = tmp_path / "artifacts" / "pitch" / "runs" / "r1"
+    monkeypatch.setattr(inputs, "ARTIFACTS", tmp_path / "artifacts")
+    monkeypatch.setattr(inputs.swift_pitch, "int8_run", lambda spec: run)
+    spec = {"simulations": ["scenes/device.yaml"]}
+    with pytest.raises(FileNotFoundError, match="absent from ml/artifacts"):
+        inputs.run_inputs(spec)
+    run.mkdir(parents=True)
+    assert inputs.run_inputs(spec) == {"pitch/runs/r1"}
