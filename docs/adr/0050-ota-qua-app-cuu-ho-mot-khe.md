@@ -28,7 +28,7 @@ Ký ảnh app:
 | Phương án | Được | Mất |
 |---|---|---|
 | Chỉ sha256 nhận qua MQTT | đơn giản | ai gửi được `down/ota` là đưa được firmware giả lên máy |
-| **Ảnh app ký RSA-3072 (Secure Boot V2), kiểm khi cập nhật và khi khởi động, chưa đốt eFuse** | chỉ ảnh mang chữ ký của khoá riêng mới chạy | thêm 4 KB chữ ký mỗi ảnh; giữ khoá riêng ngoài repo |
+| **Ảnh app ký RSA-3072 (Secure Boot V2), kiểm khi cập nhật, chưa đốt eFuse** | chỉ ảnh mang chữ ký của khoá riêng mới vào máy qua Wi-Fi | thêm 4 KB chữ ký mỗi ảnh; giữ khoá riêng ngoài repo; ảnh nạp qua USB không bị kiểm |
 
 ## Quyết định
 
@@ -47,7 +47,9 @@ Chủ repo chọn **B**, cùng **ảnh app ký**, ngày 30/11:
 - **App cứu hộ nghe MQTT:** nó dùng lại `net_mqtt`, báo `up/status` và nhận `down/ota` khi đang chờ. Một khe app không
   có firmware cũ để quay về, nên đây là đường duy nhất để thay một firmware hỏng mà không cần USB.
 - **Tải:** HTTPS khi URL là `https://`, HTTP khi là `http://`; ảnh app đằng nào cũng phải đúng chữ ký.
-- **Khoá riêng** nằm ngoài repo, đường dẫn đọc từ `sdkconfig.secrets`, như mật khẩu của bàn thử.
+- **Khoá riêng** nằm ngoài repo, đường dẫn đọc từ `sdkconfig.secrets`, như mật khẩu của bàn thử. App cứu hộ kiểm ảnh
+  mới bằng khoá công khai trong chữ ký của chính nó, nên nó ký cùng khoá. Bootloader không kiểm lúc khởi động: kiểu RSA
+  chỉ có phép kiểm ấy khi bật Secure Boot phần cứng (`SECURE_SIGNED_ON_BOOT_NO_SECURE_BOOT` của IDF chỉ dành cho ECDSA).
 - **Mặc định tắt.** Kconfig `SYS_STORAGE_OTA` và `APP_OTA_ENABLE` bật cơ chế cho bản dựng có bảng đủ khe. Bảng §6.1 của
   S3 chưa có khe `factory`, nên bản dựng S3 chưa bật. Fork S31 bật nó với bảng của ADR-1003.
 

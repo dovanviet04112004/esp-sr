@@ -4742,7 +4742,10 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
    `ota_0`, `MODELS` là `models_0`. Ghi theo từng khúc lúc tải; mọi lần ghi flash đi qua `sys_storage` (CLAUDE.md §4.1).
    Lúc app cứu hộ chạy không gì đọc hai khe ấy, nên không cần dừng chuỗi nghe hay giương `OTA_RUNNING`.
 3. sha256 và cỡ phải khớp yêu cầu. Ảnh app còn phải đúng chữ ký: bản dựng ký ảnh app bằng RSA-3072 kiểu Secure Boot V2,
-   kiểm khi cập nhật và khi khởi động, chưa đốt eFuse. Khoá riêng nằm ngoài repo, đường dẫn đọc từ `sdkconfig.secrets`.
+   chưa đốt eFuse. Chữ ký được kiểm lúc cập nhật: `esp_ota_end` và `esp_image_verify` của app cứu hộ kiểm ảnh mới bằng
+   khoá công khai trong chữ ký của chính app cứu hộ, nên app cứu hộ ký cùng khoá. Bootloader không kiểm lúc khởi động:
+   kiểu RSA chỉ có phép kiểm ấy khi bật Secure Boot phần cứng, nên ảnh nạp qua USB vẫn chạy. Khoá riêng nằm ngoài repo;
+   `sdkconfig.secrets` bật `SECURE_BOOT_BUILD_SIGNED_BINARIES` và trỏ tới khoá, bản dựng không có file ấy ra ảnh không ký.
 4. Khớp thì app cứu hộ ghi `sys/last_ota_result` và đặt khởi động về `ota_0`. Yêu cầu `FIRMWARE` còn giữ tới khi firmware
    sản phẩm xác nhận (bước 5); yêu cầu `MODELS` xoá ngay. Không khớp hay tải hỏng thì app cứu hộ thử lại `NET_OTA_RETRIES` lần, cách nhau `NET_OTA_RETRY_S`
    giây. Vẫn hỏng thì nó ghi kết quả và xoá yêu cầu, rồi khởi động về `ota_0` nếu firmware ở đó còn đúng. Nếu `ota_0` đã
