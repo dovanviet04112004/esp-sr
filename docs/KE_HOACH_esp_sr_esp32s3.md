@@ -3405,8 +3405,11 @@ int8 thì chạy một lần cho mỗi chip, `SRPIPE_CHIP=esp32s31` cho S31. K�
 (đoạn `spans`, clip TTS); `processed/` dựng lại ở đó. `configs/common/server.yaml` kê split, cấu hình mô phỏng, manifest
 phiên board và thư mục cần; `make server-data` gọi `srpipe.scenes.inputs` liệt kê đúng các file chúng đọc — mẩu trong
 split, cả các nhóm tiếng nền mà mô phỏng rút (thiếu một file là bản dựng khác đi), phiên board, kho phòng, kết quả
-sàng lọc — rồi rsync danh sách ấy tới đích `SRPIPE_SERVER_DATA` của `ml/.env`. Kho thô chỉ lên trọn khi cần sàng lọc
-hay cắt split mới trên đó.
+sàng lọc, chỉ mục của kho trích — rồi rsync danh sách ấy tới đích `SRPIPE_SERVER_DATA` của `ml/.env`. Lượt dưới
+`ml/artifacts` mà mô phỏng đọc, tức lượt cao độ có hàng int8 mà `contracts/listen.yaml` chỉ định cho ba chiều cao độ
+(§3.11), đi tới `SRPIPE_SERVER_ARTIFACTS`; lượt nào trỏ tới bằng `SET=` mà không qua config đã commit thì phải kê thêm vào
+`server.yaml` hoặc học ngay trên máy chủ. Chạy `make server-data` trên chính máy chủ là phép kiểm: thiếu một file hay một
+lượt thì nó báo và trả mã lỗi. Kho thô chỉ lên trọn khi cần sàng lọc hay cắt split mới trên đó.
 
 ### 4.5 `firmware/` — ESP-IDF
 
