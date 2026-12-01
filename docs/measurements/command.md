@@ -2110,7 +2110,14 @@ Run sản phẩm ra đúng số của §14, đo bằng script khác; G1 ra đún
 | Nhận đúng / nhận nhầm, ngưỡng sàng 100/25 | 171 / 1 | 145 / 0 |
 | Nhận đúng / nhận nhầm, ngưỡng ảnh 100/0/70 | 176 / 1 | 159 / 0 |
 | Nhận đúng / nhận nhầm, ngưỡng board B 300/10/65535 | 181 / 10 | 163 / 7 |
+| Nhận đúng ở cùng số nhận nhầm, tối đa 1/150 | **183** / 1 | **167** / 1 |
+| Như trên, tối đa 3/150 | 184 / 3 | 168 / 2 |
+| Như trên, tối đa 10/150 | 184 / 9 | 168 / 2 |
 
 - G1 chọn đúng lệnh ngang run sản phẩm, lỗi đơn vị thấp hơn 0,004, nhưng ở cùng ngưỡng nhận ít hơn 17–26 lệnh và nhận nhầm
-  ít hơn 0–3 câu: điểm của nó thấp hơn, nên ngưỡng cố định cắt nhiều hơn ở cả hai phía.
-- Ngưỡng cố định trộn độ phân biệt với độ tự tin của điểm. So hai run ở cùng số nhận nhầm mới tách được hai thứ ấy.
+  ít hơn 0–3 câu.
+- Ở cùng số nhận nhầm (KẾ HOẠCH §3.12, `quant.gate_at_false_accepts`) G1 vẫn nhận ít hơn 16 lệnh. Chênh không chỉ do cỡ
+  điểm: dò mọi ngưỡng trên lưới, G1 dừng ở 168 lệnh, 23 lệnh nó chọn đúng không qua được mà không kéo câu không phải
+  lệnh vào. Ở cả hai run, điểm chọn dùng δ₂ 0 và chặn âm tiết kém nhất δ₃ 100–150 ‰.
+- Công thức của G1 khác run sản phẩm ở dữ liệu (v9 so với v8) và ở cao độ lúc học (của hợp đồng so với SwiftF0 float);
+  chênh do seed đọc được khi có G2.
