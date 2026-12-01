@@ -86,7 +86,8 @@ void app_main(void)
     start_link(asked, fw, sizeof(fw));
     sys_storage_ota_request_t request;
     if (sys_storage_ota_app_rolled_back()) {
-        ESP_LOGE(TAG, "the new firmware never confirmed itself: waiting for down/ota");
+        ESP_LOGE(TAG, "the new firmware never confirmed itself: trying it again after %d s without down/ota",
+                 CONFIG_NET_OTA_APP_RETRY_S);
         sys_storage_ota_result_set(STORAGE_OTA_RESULT_ROLLED_BACK);
         sys_storage_ota_request_clear();
     } else if (sys_storage_ota_request_get(&request) == ESP_OK) {
@@ -95,8 +96,10 @@ void app_main(void)
         boot_app();
     }
     for (;;) {
-        if (xQueueReceive(asked, &request, portMAX_DELAY) == pdTRUE &&
-            sys_storage_ota_request_set(&request) == ESP_OK) {
+        // A rolled-back ota_0 is tried again, so a firmware that only lacked a network heals (KEHOACH 7.6).
+        if (xQueueReceive(asked, &request, pdMS_TO_TICKS(CONFIG_NET_OTA_APP_RETRY_S * 1000)) != pdTRUE) {
+            if (sys_storage_ota_app_sound()) { boot_app(); }
+        } else if (sys_storage_ota_request_set(&request) == ESP_OK) {
             serve(&request);
         }
     }

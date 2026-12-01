@@ -10,5 +10,5 @@ hộ `firmware/recovery/` dùng; firmware sản phẩm không gọi.
 | Kiểm | mã HTTP 200, `Content-Length` bằng `sizeBytes`, sha256 của phần đã ghi, và với `FIRMWARE` thêm chữ ký RSA-3072 do `esp_ota_end` kiểm |
 | HTTPS | tin bộ cert của ESP (`esp_crt_bundle_attach`) |
 | Kết quả | một `storage_ota_result_t`: `OK` hay phép kiểm đầu tiên hỏng; người gọi ghi nó vào NVS `sys/last_ota_result` |
-| Thử lại | `NET_OTA_RETRIES` lần cách `NET_OTA_RETRY_S` giây, do app cứu hộ đếm; component không có task, mỗi lúc một lần tải |
+| Thử lại | `NET_OTA_RETRIES` lần cách `NET_OTA_RETRY_S` giây, do app cứu hộ đếm; component không có task, mỗi lúc một lần tải. Sau rollback, app cứu hộ khởi động lại `ota_0` còn đúng khi `NET_OTA_APP_RETRY_S` giây không có `down/ota` |
 | Kiểm thử | `make ota` gửi ảnh thật tới board có khe `factory`; ảnh sai sha256, sai cỡ hay không chữ ký phải ra kết quả tương ứng và board quay về `ota_0` cũ |

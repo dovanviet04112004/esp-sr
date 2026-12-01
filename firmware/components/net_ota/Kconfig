@@ -23,6 +23,14 @@ menu "net_ota"
         range 1024 16384
         default 4096
 
+    config NET_OTA_APP_RETRY_S
+        int "Seconds the recovery app waits for down/ota before it boots a sound ota_0 again"
+        range 60 86400
+        default 300
+        help
+            After a rollback, a firmware that only lacked a network at boot heals this way, and a broken one loops
+            slowly, the recovery app taking down/ota on every round (KEHOACH 7.6, ADR-0050).
+
     config NET_OTA_LINK_WAIT_S
         int "Seconds the recovery app waits for Wi-Fi before a fetch counts as failed"
         range 5 600
