@@ -36,8 +36,32 @@ file âm thanh ── make server-data SEND=1 (rsync) ────────�
 1. Đặt token đọc Gitea vào `PIPELINE_ESP_SR_TOKEN` trên máy chủ chính, rồi đồng bộ repo.
 2. Bật máy GPU `ai-audio`.
 3. Cấp tài khoản SSH có quyền ghi vào `/data/ext/esp-sr/data` và `/data/ext/esp-sr/artifacts`, để gửi dữ liệu bằng rsync.
-4. Cho phép các lệnh `make` của chuỗi trong `ai/pipelines/esp-sr.json`, kèm tham số `RUN`, `ROW`, `TH`, `SET`, `RESUME`,
-   `SRPIPE_CHIP`. Môi trường nên theo đúng `ml/uv.lock` (cả bản torch đã khoá), để kết quả khớp máy phát triển.
+4. Danh mục lệnh `ai/pipelines/esp-sr.json`: cho phép **mọi lệnh `make` phần ML** của repo, trừ các nhóm ở bảng dưới;
+   ô tham số nhập tự do dạng `TÊN=giá trị` (tên chữ hoa), vì mỗi nhánh dùng tham số riêng. Môi trường theo đúng
+   `ml/uv.lock` (cả bản torch đã khoá), để kết quả khớp máy phát triển.
+
+| Cho phép | Lệnh | Tham số thường dùng |
+|---|---|---|
+| Kiểm | `server-data`, `test` | — |
+| Dữ liệu | `screen`, `splits`, `wake-noise-split`, `ns-data`, `kws-split` | — |
+| Wake | `wake-features`, `wake-train`, `wake-ptq`, `wake-board`, `wake-noise`, `wake-deploy` | `SET`, `RUN`, `ROW`, `TH`, `CALIBRATIONS`, `SRPIPE_CHIP` |
+| Command | `ctc-*`, `kws-features`, `kws-train`, `rnnt-ptq`, `command-eval` | `SET`, `RUN`, `ROW`, `RESUME`, `CONTRACT`, `KALDI`, `HOLD`, `CHECK`, `STEPS`, `BUILD`, `TRACK`, `SRPIPE_CHIP` |
+| Khử nhiễu | `ns-train`, `ns-resume`, `ns-eval`, `ns-bench`, `ns-smoke`, `ns-gtcrn-deploy`, `ns-ulunas-deploy` | `RUN`, `EPOCH`, `RESUME` |
+| Người nói | `speaker-ptq`, `speaker-int16`, `speaker-timing`, `speaker-same-int8`, `speaker-deploy`, `speaker-music`, `speaker-use` | `RUN`, `ROW`, `WORKERS`, `CALIB`, `AGAINST`, `SPEAKER`, `SRPIPE_CHIP` |
+| Cao độ | `pitch-import`, `pitch-ptq`, `pitch-rebuild`, `pitch-deploy`, `pitch-timing`, `pitch-same-int8` | `RUN`, `ROW`, `FILES`, `SRPIPE_CHIP` |
+| Vật thể | `detect-import`, `detect-ptq`, `detect-eval`, `detect-deploy` | `RUN`, `SPLIT`, `LIMIT`, `SRPIPE_CHIP` |
+| Chấm AFE | `eval-vad`, `eval-agc`, `eval-ns`, `eval-doa`, `eval-bss`, `eval-pitch` | — |
+
+| Không cho phép | Lệnh | Vì sao |
+|---|---|---|
+| Cần board hay ESP-IDF | `fw-*`, `product`, `ai-unit-*`, `ai-probe`, `ai-profile`, `listen-unit`, `bench-*`, `vision-flash` | máy chủ không có board |
+| Tổng hợp TTS | `*-synth`, `eval-tts` | cần model TTS, chạy ở máy phát triển |
+| Docker | `spans` | bộ căn chạy trong Docker |
+| Tải qua mạng | `extract-*`, `speaker-import` | máy chủ không gọi mạng ngoài |
+| Làm file để người nghe | `ns-pilot`, `wake-noise-pilot`, `screen-audit` | kết quả để chủ repo nghe ở máy |
+
+`make server-data` hiện gửi dữ liệu cho wake và command `v9`. Nhánh khác (ns, người nói, cao độ, kws, vật thể) cần thêm
+split và dữ liệu của nó vào `configs/common/server.yaml` trước khi chạy trên máy chủ.
 
 ## Chạy thử đầu tiên
 

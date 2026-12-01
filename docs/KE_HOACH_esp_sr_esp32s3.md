@@ -3389,8 +3389,10 @@ Mọi lệnh chạy ở máy chủ giữ năm luật:
 1. Chỉ đọc file trong repo và dưới `SRPIPE_DATA_ROOT`, không mạng ngoài, không đường dẫn nào khác (§4.9). Một bước cần
    thứ khác thì thứ ấy phải thành file đầu vào trước: bảng đơn vị câu cho nhánh CTC nằm cạnh bản dựng (`units.json`),
    không liệt kê kho thô lúc học.
-2. Tham số qua biến make: `RUN=`, `ROW=`, `TH=`, `SET=`, `RESUME=`, `SRPIPE_CHIP=`. Số worker của bước dựng theo máy chạy
-   nó: `SET="simulate.workers=N"`, không sửa config.
+2. Tham số chỉ qua biến make dạng `TÊN=giá trị`, tên chữ hoa (`RUN=`, `ROW=`, `SET=`, `RESUME=`, `SRPIPE_CHIP=`…), nên
+   danh mục lệnh của nền tảng nhận mọi lệnh ML trừ nhóm cần board, TTS, Docker hay mạng, không phải kê lại khi repo thêm
+   lệnh (`docs/TRIEN_KHAI_HUAN_LUYEN.md`). Số worker của bước dựng theo máy chạy nó: `SET="simulate.workers=N"`, không
+   sửa config.
 3. Huỷ job là SIGINT: lượt học dừng sau bước đang chạy, lệnh nào nhận `RESUME=` chạy tiếp được; bước dựng làm tiếp từ
    các shard đã xong.
 4. Học tất định: cùng seed cùng máy cho cùng trọng số. Hai máy GPU khác nhau chỉ cho kết quả gần nhau, nên so hai biến
