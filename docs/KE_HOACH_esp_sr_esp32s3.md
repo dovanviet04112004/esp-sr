@@ -3410,8 +3410,8 @@ firmware/
 │   └── app_ota.{c,h}                 # APP_OTA_ENABLE: down/ota thành yêu cầu ở NVS rồi khởi động vào app cứu hộ;
 │                                     #   xác nhận firmware mới sau khi tự kiểm (§7.6)
 │
-├── recovery/                         # app cứu hộ ở khe factory: Wi-Fi + net_ota + sys_storage, ghi ota_0 hay models_0
-│                                     #   theo yêu cầu ở NVS rồi khởi động về ota_0 (§7.6, ADR-0050)
+├── recovery/                         # app cứu hộ ở khe factory: Wi-Fi + net_mqtt + net_ota + sys_storage, ghi ota_0 hay
+│                                     #   models_0 theo yêu cầu ở NVS hay down/ota rồi khởi động về ota_0 (§7.6, ADR-0050)
 │
 ├── components/                       # ── 100% CODE TỰ VIẾT ──
 │   ├── common/        [C]   L0  # header thuần: app_err.h, app_events.h, gen_grid.h, gen_array.h, gen_stream.h, gen_units.h,
