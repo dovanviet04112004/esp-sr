@@ -4760,6 +4760,10 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
 URL `https://` tải qua TLS, `http://` tải thường; ảnh app đằng nào cũng phải đúng chữ ký. `make ota DEVICE=<deviceId>
 BIN=<file>` của `host` phục vụ file và gửi `down/ota`, rồi in `up/status` sau lần khởi động mới.
 
+App cứu hộ phải vừa khe `factory` 1 MiB kể cả phần đệm tới mốc 64 KiB và 4 KiB chữ ký của ảnh ký, nên nó dựng gọn: `-Os`,
+assert im lặng, không SoftAP, log từ `WARN`, không IPv6. Bộ cert đủ của IDF giữ nguyên để URL `https://` nào cũng tin được.
+`make recovery` dựng lại `sdkconfig` từ defaults mỗi lần.
+
 Kconfig `SYS_STORAGE_OTA` và `APP_OTA_ENABLE` bật cơ chế, mặc định tắt. Bảng §6.1 của S3 chưa có khe `factory`, nên bản
 dựng S3 chưa bật. Fork S31 bật nó với bảng của mình (KẾ HOẠCH S31 §6, ADR-1003).
 
