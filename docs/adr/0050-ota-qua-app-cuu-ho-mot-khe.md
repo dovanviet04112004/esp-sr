@@ -44,6 +44,9 @@ Chủ repo chọn **B**, cùng **ảnh app ký**, ngày 30/11:
     mới xác nhận; yêu cầu model xoá ngay.
 - **Rollback của bootloader:** firmware mới tự kiểm lúc khởi động rồi mới xác nhận mình hợp lệ, rồi xoá yêu cầu. Chưa
   xác nhận mà khởi động lại thì bootloader quay về `factory`; app cứu hộ ghi `ROLLED_BACK` và chờ `down/ota` mới.
+- **App cứu hộ thử lại `ota_0`** (chủ repo, 01/12): hết `NET_OTA_APP_RETRY_S` giây sau rollback mà không có `down/ota`,
+  nó khởi động lại `ota_0` nếu ảnh còn đúng. Không vậy thì một firmware tốt chỉ thiếu Wi-Fi lúc khởi động, hay một board
+  mới nạp USB chưa có Wi-Fi, nằm mãi ở app cứu hộ và thôi nghe lệnh tới khi host gửi lại ảnh.
 - **App cứu hộ nghe MQTT:** nó dùng lại `net_mqtt`, báo `up/status` và nhận `down/ota` khi đang chờ. Một khe app không
   có firmware cũ để quay về, nên đây là đường duy nhất để thay một firmware hỏng mà không cần USB.
 - **Tải:** HTTPS khi URL là `https://`, HTTP khi là `http://`; ảnh app đằng nào cũng phải đúng chữ ký.

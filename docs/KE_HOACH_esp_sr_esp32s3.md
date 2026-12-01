@@ -4746,14 +4746,17 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
    khoá công khai trong chữ ký của chính app cứu hộ, nên app cứu hộ ký cùng khoá. Bootloader không kiểm lúc khởi động:
    kiểu RSA chỉ có phép kiểm ấy khi bật Secure Boot phần cứng, nên ảnh nạp qua USB vẫn chạy. Khoá riêng nằm ngoài repo;
    `sdkconfig.secrets` bật `SECURE_BOOT_BUILD_SIGNED_BINARIES` và trỏ tới khoá, bản dựng không có file ấy ra ảnh không ký.
-4. Khớp thì app cứu hộ ghi `sys/last_ota_result` và đặt khởi động về `ota_0`. Yêu cầu `FIRMWARE` còn giữ tới khi firmware
-   sản phẩm xác nhận (bước 5); yêu cầu `MODELS` xoá ngay. Không khớp hay tải hỏng thì app cứu hộ thử lại `NET_OTA_RETRIES` lần, cách nhau `NET_OTA_RETRY_S`
-   giây. Vẫn hỏng thì nó ghi kết quả và xoá yêu cầu, rồi khởi động về `ota_0` nếu firmware ở đó còn đúng. Nếu `ota_0` đã
-   ghi dở thì nó ở lại chờ `down/ota` mới.
+4. Khớp thì app cứu hộ ghi `sys/last_ota_result` và đặt khởi động về `ota_0`. Yêu cầu `FIRMWARE` còn giữ tới khi
+   firmware sản phẩm xác nhận (bước 5); yêu cầu `MODELS` xoá ngay. Không khớp hay tải hỏng thì app cứu hộ thử lại
+   `NET_OTA_RETRIES` lần, cách nhau `NET_OTA_RETRY_S` giây. Vẫn hỏng thì nó ghi kết quả và xoá yêu cầu, rồi khởi động về
+   `ota_0` nếu firmware ở đó còn đúng. Nếu `ota_0` đã ghi dở thì nó ở lại chờ `down/ota` mới.
 5. **Rollback:** firmware mới khởi động ở trạng thái chờ xác nhận. `main/app_ota.c` chỉ xác nhận sau khi Wi-Fi và MQTT
    nối được và ảnh model nạp xong, rồi xoá yêu cầu. Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`.
-   App cứu hộ thấy `ota_0` bị bỏ thì ghi kết quả `ROLLED_BACK`, xoá yêu cầu, không khởi động lại bản ấy, và chờ
-   `down/ota` mới.
+   App cứu hộ thấy `ota_0` bị bỏ thì ghi kết quả `ROLLED_BACK`, xoá yêu cầu và chờ `down/ota` mới. Hết
+   `NET_OTA_APP_RETRY_S` giây (mặc định 300) mà không có `down/ota`, nó khởi động lại `ota_0` nếu ảnh ở đó còn đúng.
+   Firmware chỉ thiếu mạng lúc khởi động (Wi-Fi mất, board mới nạp USB chưa có Wi-Fi) thì tự lành và xác nhận khi có
+   mạng. Firmware hỏng thật thì lặp chậm, mỗi vòng app cứu hộ lại nhận `down/ota` trong chừng ấy giây. Ở mỗi lần khởi
+   động lại khi firmware còn chưa xác nhận, máy mất chừng ấy giây không nghe lệnh.
 6. Ảnh model ghi đè `models_0` không có bản cũ để quay về. `ai_engine_load` kiểm sha256 từng mục, nên ảnh ghi dở không
    bao giờ được nạp, và máy chạy thiếu model ấy tới khi cập nhật lại thành công.
 
