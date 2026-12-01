@@ -2103,21 +2103,23 @@ phẩm `20261007_439d763-dirty_f438bd` học trên v8 với cao độ float củ
 mạng float, cao độ chip của hợp đồng v9, cửa sổ `svc_listen` trên các phiên Cửa 3 (`<run>/screen_contract_v9.yaml`).
 Run sản phẩm ra đúng số của §14, đo bằng script khác; G1 ra đúng số nó có khi nghe cao độ nó học.
 
-| 209 lệnh, 150 câu không phải lệnh | Sản phẩm | G1 |
-|---|---|---|
-| Lỗi đơn vị, 1 963 câu thử | 0,379 | 0,375 |
-| Đúng nhất | 192 | 191 |
-| Nhận đúng / nhận nhầm, ngưỡng sàng 100/25 | 171 / 1 | 145 / 0 |
-| Nhận đúng / nhận nhầm, ngưỡng ảnh 100/0/70 | 176 / 1 | 159 / 0 |
-| Nhận đúng / nhận nhầm, ngưỡng board B 300/10/65535 | 181 / 10 | 163 / 7 |
-| Nhận đúng ở cùng số nhận nhầm, tối đa 1/150 | **183** / 1 | **167** / 1 |
-| Như trên, tối đa 3/150 | 184 / 3 | 168 / 2 |
-| Như trên, tối đa 10/150 | 184 / 9 | 168 / 2 |
+| 209 lệnh, 150 câu không phải lệnh | Sản phẩm | G1 | G2 |
+|---|---|---|---|
+| Lỗi đơn vị, 1 963 câu thử | 0,379 | 0,375 | 0,371 |
+| Đúng nhất | 192 | 191 | 189 |
+| Nhận đúng / nhận nhầm, ngưỡng sàng 100/25 | 171 / 1 | 145 / 0 | 164 / 0 |
+| Nhận đúng / nhận nhầm, ngưỡng ảnh 100/0/70 | 176 / 1 | 159 / 0 | 167 / 0 |
+| Nhận đúng / nhận nhầm, ngưỡng board B 300/10/65535 | 181 / 10 | 163 / 7 | 171 / 7 |
+| Nhận đúng ở cùng số nhận nhầm, tối đa 1/150 | **183** / 1 | **167** / 1 | **172** / 1 |
+| Như trên, tối đa 3/150 | 184 / 3 | 168 / 2 | 172 / 1 |
+| Như trên, tối đa 10/150 | 184 / 9 | 168 / 2 | 172 / 1 |
 
 - G1 chọn đúng lệnh ngang run sản phẩm, lỗi đơn vị thấp hơn 0,004, nhưng ở cùng ngưỡng nhận ít hơn 17–26 lệnh và nhận nhầm
   ít hơn 0–3 câu.
 - Ở cùng số nhận nhầm (KẾ HOẠCH §3.12, `quant.gate_at_false_accepts`) G1 vẫn nhận ít hơn 16 lệnh. Chênh không chỉ do cỡ
   điểm: dò mọi ngưỡng trên lưới, G1 dừng ở 168 lệnh, 23 lệnh nó chọn đúng không qua được mà không kéo câu không phải
   lệnh vào. Ở cả hai run, điểm chọn dùng δ₂ 0 và chặn âm tiết kém nhất δ₃ 100–150 ‰.
-- Công thức của G1 khác run sản phẩm ở dữ liệu (v9 so với v8) và ở cao độ lúc học (của hợp đồng so với SwiftF0 float);
-  chênh do seed đọc được khi có G2.
+- G2 (`20261201_963931c_e04b5f`, seed 20261130) hơn G1 5 lệnh ở 1/150, nên nhiễu n của luật §3.12 là 5. Run sản phẩm
+  vẫn hơn lượt G tốt hơn 11 lệnh, quá n: chênh nằm ở công thức, không ở seed. `tone_flip places` của G2: thanh đúng
+  0,743 rồi 0,831, G1 0,735 rồi 0,829.
+- Công thức của G khác run sản phẩm ở dữ liệu (v9 so với v8) và ở cao độ lúc học (của hợp đồng so với SwiftF0 float).
