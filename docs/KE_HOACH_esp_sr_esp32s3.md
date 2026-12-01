@@ -3077,6 +3077,7 @@ ml/
 ├── configs/
 │   ├── common/{paths.yaml, hardware.yaml, tts.yaml, screen.yaml, extract.yaml}   # extract.yaml: cụm và kho ghim bản
 │   ├── common/chip.yaml   # chip ESP-PPQ lượng tử cho, mặc định esp32s3, SRPIPE_CHIP chọn khác: đích, thư mục int8, dcache
+│   ├── common/server.yaml # split, cấu hình mô phỏng, manifest phiên board và thư mục mà máy chủ huấn luyện cần (§4.4.2)
 │   │                                  #   của từng lần trích; tts.yaml: bộ TTS, bộ nghe kiểm và bộ căn
 │   │                                  #   mốc từng từ, ghim bản; screen.yaml: bố cục từng kho và ngưỡng sàng lọc (§1.2)
 │   ├── afe/{hpf.yaml, aec.yaml, doa.yaml, gsc.yaml, bss.yaml, ns_omlsa.yaml, vad.yaml, agc.yaml}  # chỉ ghi đè cho thí nghiệm; mặc định là contracts/afe.yaml
@@ -3110,7 +3111,9 @@ ml/
 │   │   ├── phrases.py                 # dò cụm trên lời của mọi kho: dòng âm tiết, mã thành phần âm tiết, cụm cách một
 │   │   │                              #   cụm cho trước vài thành phần, cụm mở đầu bằng âm tiết đầu của nó; wake và
 │   │   │                              #   command lấy âm bản gần âm từ đây
-│   │   └── splits.py                  # ★ đọc split, kiểm luật §1.3 (§4.4.1)
+│   │   ├── splits.py                  # ★ đọc split, kiểm luật §1.3 (§4.4.1)
+│   │   └── inputs.py                  # file đầu vào dưới data root mà split, mô phỏng và phiên board của
+│   │                                  #   server.yaml đọc, để chép lên máy chủ huấn luyện (§4.4.2)
 │   ├── generated/                     # sinh từ contracts/, không sửa tay
 │   ├── golden/gold.py                 # ★ khuôn .gold — một khuôn, một chỗ
 │   ├── scenes/                        # ★ dựng cảnh có nhãn bằng pyroomacoustics: phòng, RT60,
@@ -3358,6 +3361,52 @@ chứng âm cố ý vi phạm:
 | hiệu chuẩn int8 tách khỏi tập thử | `calib_*` và `test*` không chung `item` |
 | tập thử có phòng lạ | nếu `test*` có dòng `board`, ít nhất một `room` của nó không có trong `train*` |
 | dựng lại được | sha256 trong `SPLIT.md` khớp từng file `.txt` |
+
+#### 4.4.2 Chạy trên máy chủ huấn luyện
+
+Máy chủ huấn luyện của công ty (CadPro ML, dự án âm thanh ESP_SR; dữ liệu theo §1.4 luật 5) chạy lệnh `make` của repo ở
+một commit đã chọn trên máy GPU. Nền tảng lo hàng đợi, GPU, log và huỷ job; mọi bước là code của repo, không có code nào
+riêng cho máy chủ, nên cùng một lệnh chạy như nhau ở máy phát triển và ở đó.
+
+| | Máy chủ | Máy phát triển |
+|---|---|---|
+| Code | bản sao repo từ Gitea, nút "Đồng bộ repo"; job checkout đúng commit | cây làm việc |
+| Môi trường | `ml/uv.lock`, torch của image NVIDIA thay bản ghim | `ml/uv.lock` |
+| Dữ liệu | `/data/ext/esp-sr/data`, là `SRPIPE_DATA_ROOT`, cùng bố cục §4.4.1 | `SRPIPE_DATA_ROOT` của `ml/.env` |
+| Kết quả | `/data/ext/esp-sr/artifacts`, là `ml/artifacts`: `RUN=` và `RESUME=` dùng chung giữa các job | `ml/artifacts` |
+
+**Chạy ở máy chủ:** mọi bước từ file âm thanh đã có tới int8 — sàng lọc (`screen`), cắt split (`splits`,
+`wake-noise-split`), dựng đặc trưng qua mô phỏng board (`wake-features`, `ctc-features`), học (`*-train`), lượng tử
+(`*-ptq`, `ctc-qat`), chấm (`wake-board`, `wake-noise`, `ctc-thresholds`, `command-eval`), và `make test`.
+
+**Không chạy ở máy chủ:** lệnh cần board hay ESP-IDF; tổng hợp TTS (`*-synth`) và cắt `spans`, vì chúng cần Docker và model
+TTS — chạy ở máy phát triển, file âm thanh chúng sinh ra lên máy chủ như mọi đầu vào khác; `*-deploy` ghi `firmware/` và
+`contracts/`, nên trên máy chủ chỉ ra `repo.diff` của job, commit ở máy phát triển; bản xuất cho S31 deploy trong repo
+`esp-sr-s31`.
+
+Mọi lệnh chạy ở máy chủ giữ năm luật:
+1. Chỉ đọc file trong repo và dưới `SRPIPE_DATA_ROOT`, không mạng ngoài, không đường dẫn nào khác (§4.9). Một bước cần
+   thứ khác thì thứ ấy phải thành file đầu vào trước: bảng đơn vị câu cho nhánh CTC nằm cạnh bản dựng (`units.json`),
+   không liệt kê kho thô lúc học.
+2. Tham số qua biến make: `RUN=`, `ROW=`, `TH=`, `SET=`, `RESUME=`, `SRPIPE_CHIP=`. Số worker của bước dựng theo máy chạy
+   nó: `SET="simulate.workers=N"`, không sửa config.
+3. Huỷ job là SIGINT: lượt học dừng sau bước đang chạy, lệnh nào nhận `RESUME=` chạy tiếp được; bước dựng làm tiếp từ
+   các shard đã xong.
+4. Học tất định: cùng seed cùng máy cho cùng trọng số. Hai máy GPU khác nhau chỉ cho kết quả gần nhau, nên so hai biến
+   thể thì chạy cả hai trên cùng một máy.
+5. Trước lần dựng đặc trưng đầu tiên trên một CPU mới, `make test` chạy ở đó: bản soi gương dịch bằng numba phải khớp
+   golden trên chính CPU ấy, không thì đặc trưng của hai máy lệch nhau.
+
+**Hai chip, một lượt học** (ADR-0046): học float dùng chung; lượng tử, chấm int8 và dựng đặc trưng có cao độ từ model
+int8 thì chạy một lần cho mỗi chip, `SRPIPE_CHIP=esp32s31` cho S31. Kết quả của S31 nằm ở `<run>/int8_esp32s31/` cạnh
+`int8/` của S3; bản dựng phụ thuộc chip mang hậu tố chip (`processed/command/<version>_esp32s31`).
+
+**Dữ liệu lên máy chủ** chỉ là file đầu vào: `raw/` cùng các file âm thanh ở `interim/` mà máy chủ không sinh lại được
+(đoạn `spans`, clip TTS); `processed/` dựng lại ở đó. `configs/common/server.yaml` kê split, cấu hình mô phỏng, manifest
+phiên board và thư mục cần; `make server-data` gọi `srpipe.core.inputs` liệt kê đúng các file chúng đọc — mẩu trong
+split, cả các nhóm tiếng nền mà mô phỏng rút (thiếu một file là bản dựng khác đi), phiên board, kho phòng, kết quả
+sàng lọc — rồi rsync danh sách ấy tới đích `SRPIPE_SERVER_DATA` của `ml/.env`. Kho thô chỉ lên trọn khi cần sàng lọc
+hay cắt split mới trên đó.
 
 ### 4.5 `firmware/` — ESP-IDF
 
