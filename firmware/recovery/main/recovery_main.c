@@ -64,7 +64,10 @@ static void start_link(QueueHandle_t asked, char *fw, size_t fw_bytes)
         ESP_LOGE(TAG, "no Wi-Fi in NVS wifi/");
         return;
     }
-    snprintf(fw, fw_bytes, "recovery-%s", esp_app_get_description()->version);
+    const char *version = esp_app_get_description()->version;
+    if (snprintf(fw, fw_bytes, "recovery-%s", version) >= (int)fw_bytes) {
+        ESP_LOGW(TAG, "status fw cut short: version %s is too long", version);
+    }
     const net_mqtt_config_t mqtt = {
         .device_id = device_id, .fw_version = fw, .system = s_system, .ota = asked};
     if (net_mqtt_init() != ESP_OK || net_mqtt_start(&mqtt) != ESP_OK) { ESP_LOGE(TAG, "no MQTT session"); }
