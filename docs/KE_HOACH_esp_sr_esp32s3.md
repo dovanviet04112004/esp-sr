@@ -3111,9 +3111,7 @@ ml/
 │   │   ├── phrases.py                 # dò cụm trên lời của mọi kho: dòng âm tiết, mã thành phần âm tiết, cụm cách một
 │   │   │                              #   cụm cho trước vài thành phần, cụm mở đầu bằng âm tiết đầu của nó; wake và
 │   │   │                              #   command lấy âm bản gần âm từ đây
-│   │   ├── splits.py                  # ★ đọc split, kiểm luật §1.3 (§4.4.1)
-│   │   └── inputs.py                  # file đầu vào dưới data root mà split, mô phỏng và phiên board của
-│   │                                  #   server.yaml đọc, để chép lên máy chủ huấn luyện (§4.4.2)
+│   │   └── splits.py                  # ★ đọc split, kiểm luật §1.3 (§4.4.1)
 │   ├── generated/                     # sinh từ contracts/, không sửa tay
 │   ├── golden/gold.py                 # ★ khuôn .gold — một khuôn, một chỗ
 │   ├── scenes/                        # ★ dựng cảnh có nhãn bằng pyroomacoustics: phòng, RT60,
@@ -3135,8 +3133,10 @@ ml/
 │   │   │                              #   bộ trích tham chiếu; EER, phần chủ repo giữ ở 1% người lạ qua
 │   │   ├── swift_pitch.py             # ba chiều cao độ của một phiên bằng SwiftF0, thang như Kaldi: lượt thử
 │   │   │                              #   `pitch_source` của §3.11, gói swift-f0 ở extra `swiftf0` của pyproject
-│   │   └── device.py                  # ★ đường mô phỏng board: phòng hoặc RIR thật → dàn array.yaml → chênh micro
-│   │                                  #   đã hiệu chuẩn, pcm_shift → dsp.afe.chain → log-mel; dữ liệu học (§1.2)
+│   │   ├── device.py                  # ★ đường mô phỏng board: phòng hoặc RIR thật → dàn array.yaml → chênh micro
+│   │   │                              #   đã hiệu chuẩn, pcm_shift → dsp.afe.chain → log-mel; dữ liệu học (§1.2)
+│   │   └── inputs.py                  # file đầu vào dưới data root mà split, mô phỏng và phiên board của
+│   │                                  #   server.yaml đọc, để chép lên máy chủ huấn luyện (§4.4.2)
 │   │
 │   ├── tts/                           # ★ tiếng tổng hợp cho mọi nhánh: dương và âm bản của wake và command (E11-T7),
 │   │   │                              #   tiếng nguồn của synth (§3.13); không biết nhánh nào gọi nó
@@ -3403,7 +3403,7 @@ int8 thì chạy một lần cho mỗi chip, `SRPIPE_CHIP=esp32s31` cho S31. K�
 
 **Dữ liệu lên máy chủ** chỉ là file đầu vào: `raw/` cùng các file âm thanh ở `interim/` mà máy chủ không sinh lại được
 (đoạn `spans`, clip TTS); `processed/` dựng lại ở đó. `configs/common/server.yaml` kê split, cấu hình mô phỏng, manifest
-phiên board và thư mục cần; `make server-data` gọi `srpipe.core.inputs` liệt kê đúng các file chúng đọc — mẩu trong
+phiên board và thư mục cần; `make server-data` gọi `srpipe.scenes.inputs` liệt kê đúng các file chúng đọc — mẩu trong
 split, cả các nhóm tiếng nền mà mô phỏng rút (thiếu một file là bản dựng khác đi), phiên board, kho phòng, kết quả
 sàng lọc — rồi rsync danh sách ấy tới đích `SRPIPE_SERVER_DATA` của `ml/.env`. Kho thô chỉ lên trọn khi cần sàng lọc
 hay cắt split mới trên đó.
