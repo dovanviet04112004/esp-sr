@@ -76,12 +76,15 @@ def contract_cfg(cfg: dict, paths: dict, build: str, split_lock: str) -> dict:
 
 
 def folded(net: gate.Ctc, dims: tuple[int, ...]) -> gate.Ctc:
-    """net with the pitch dims at dims held at their train mean inside it: their columns of the front's projection,
-    the one way the hop-averaged pitch dims reach the net, at zero (KEHOACH 3.14)."""
+    """net with the pitch dims at dims held at their train mean inside it: their columns at zero in each projection the
+    hop-averaged pitch dims reach the net by, the front's and with pitch_every_layer each layer's (KEHOACH 3.14)."""
     model = copy.deepcopy(net.model)
     proj = model.front.proj
     with torch.no_grad():
         proj.weight[:, [proj.in_channels - gate.N_PITCH + d for d in dims]] = 0.0
+        for layer in model.modules():
+            if isinstance(layer, encoder.Layer) and layer.pitch is not None:
+                layer.pitch.weight[:, list(dims)] = 0.0
     return replace(net, model=model)
 
 
@@ -99,13 +102,16 @@ class CopiedFront(nn.Module):
     def proj(self) -> nn.Conv1d:
         return self.front.proj
 
+    def pitched(self, x: torch.Tensor) -> torch.Tensor:
+        return self.front.pitched(x)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         f = self.front
         mel = self.copies(x[:, : f.n_mel].transpose(1, 2).unsqueeze(1))
         for k, conv in enumerate(f.convs):
             mel = functional.silu((self.first if k == 0 else conv)(functional.pad(mel, (0, 0, f.past_hops, 0))))
         mel = mel.permute(0, 1, 3, 2).reshape(mel.shape[0], mel.shape[1] * f.bands_out, -1)
-        return f.proj(torch.cat([mel, functional.avg_pool1d(x[:, f.n_mel :], f.hop_stride, f.hop_stride)], dim=1))
+        return f.proj(torch.cat([mel, self.pitched(x)], dim=1))
 
 
 @dataclass(frozen=True)

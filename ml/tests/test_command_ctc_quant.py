@@ -2,7 +2,7 @@
 sentence starts, stacked for a batch, the Gate 3 row, an int8 window decided as the chip's record is, the rows of every
 step kept in one file, the best calibration within the tie, a norm left unfused refused, rung 4 training a batch graph
 the graph of one then carries, and no deploy of a run cut by another listen.yaml or of a row whose input or output is
-not int8; a pitch dim folded into the front reads as held at its mean and stays folded through rung 4, and a ladder
+not int8; a pitch dim folded into the net reads as held at its mean and stays folded through rung 4, and a ladder
 heard on Kaldi keeps its own folder and reads its mel_from build only when that is the contract's front."""
 
 from __future__ import annotations
@@ -330,10 +330,21 @@ def test_a_row_without_its_chosen_thresholds_is_not_deployed(tmp_path: Path, mon
         quant.step_deploy(load_yaml(ctc.CONFIG), tmp_path, "row")
 
 
-def test_a_pitch_dim_folded_into_the_front_reads_as_held_at_its_train_mean() -> None:
+def pitch_learnt(model: encoder.CtcNet) -> encoder.CtcNet:
+    """model with each layer's pitch projection drawn away from the zero it starts at, as training leaves it."""
+    with torch.no_grad():
+        for layer in model.modules():
+            if isinstance(layer, encoder.Layer) and layer.pitch is not None:
+                layer.pitch.weight.normal_(0.0, 0.5)
+    return model
+
+
+@pytest.mark.parametrize("every_layer", [False, True])
+def test_a_pitch_dim_folded_into_the_net_reads_as_held_at_its_train_mean(every_layer: bool) -> None:
     cfg = load_yaml(ctc.CONFIG)
+    cfg["model"]["pitch_every_layer"] = every_layer
     torch.manual_seed(0)
-    model = probe.draw_norm_scales(encoder.build(cfg), *cfg["probe"]["norm_scale"]).eval()
+    model = pitch_learnt(probe.draw_norm_scales(encoder.build(cfg), *cfg["probe"]["norm_scale"])).eval()
     net = gate.Ctc(model, np.zeros(DIMS, np.float32), np.ones(DIMS, np.float32), [], [], cfg)
     x = torch.randn(1, DIMS, 64)
     held = x.clone()
@@ -414,11 +425,16 @@ def test_a_deploy_names_the_board_sessions_its_runs_split_cut_into_train(tmp_pat
     assert quant.learnt_board(run)["train"] == []
 
 
-def test_the_copied_front_gives_what_the_front_gives() -> None:
-    """The one mel channel copied ahead of the causal pad into a depthwise convolution: the same sums."""
+@pytest.mark.parametrize("every_layer", [False, True])
+def test_the_copied_front_gives_the_net_what_the_front_gives(every_layer: bool) -> None:
+    """The one mel channel copied ahead of the causal pad into a depthwise convolution: the same sums, and the same
+    pitch to each layer that reads it."""
     cfg = load_yaml(ctc.CONFIG)
+    cfg["model"]["pitch_every_layer"] = every_layer
     torch.manual_seed(0)
-    front = encoder.build(cfg).front.eval()
-    x = torch.randn(1, DIMS, 48)
+    model = pitch_learnt(encoder.build(cfg)).eval()
+    x = torch.randn(1, DIMS, 64)
     with torch.no_grad():
-        assert torch.allclose(quant.CopiedFront(front)(x), front(x), atol=1e-5)
+        expected = model(x)
+        model.front = quant.CopiedFront(model.front)
+        assert torch.allclose(model(x), expected, atol=1e-5)
