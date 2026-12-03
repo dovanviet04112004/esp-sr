@@ -38,7 +38,7 @@
     "releases": "Phát hành",
     "rules": "Luật nhắc",
     "rulesShort": "Nhắc việc",
-    "users": "Người dùng",
+    "users": "Tài khoản",
     "audit": "Kiểm toán",
     "system": "Hệ thống",
     "me": "Tôi"
@@ -46,7 +46,6 @@
   "roles": {
     "ADMIN": "Quản trị",
     "ENGINEER": "Kỹ sư",
-    "OPERATOR": "Vận hành",
     "USER": "Người dùng"
   },
   "settings": {

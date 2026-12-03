@@ -38,7 +38,7 @@
     "releases": "Releases",
     "rules": "Reminder rules",
     "rulesShort": "Reminders",
-    "users": "Users",
+    "users": "Accounts",
     "audit": "Audit log",
     "system": "System",
     "me": "Me"
@@ -46,7 +46,6 @@
   "roles": {
     "ADMIN": "Admin",
     "ENGINEER": "Engineer",
-    "OPERATOR": "Operator",
     "USER": "User"
   },
   "settings": {

@@ -23,7 +23,7 @@ import type viMessages from "../messages/vi.json";
 // A renamed message breaks the build here, not the sidebar.
 type NavKey = keyof (typeof viMessages)["nav"];
 
-export const ROLES = ["ADMIN", "ENGINEER", "OPERATOR", "USER"] as const;
+export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
 interface NavItem {
@@ -53,9 +53,7 @@ export interface EntryGroup {
 }
 
 const EVERYONE = ROLES;
-const STAFF: readonly Role[] = ["ADMIN", "ENGINEER", "OPERATOR"];
-const DATA: readonly Role[] = ["ADMIN", "ENGINEER"];
-const SHIPPING: readonly Role[] = ["ADMIN", "ENGINEER", "OPERATOR"];
+const STAFF: readonly Role[] = ["ADMIN", "ENGINEER"];
 const OWNER: readonly Role[] = ["ADMIN"];
 
 /** Screens grouped by what somebody is doing (KEHOACH 10.12). */
@@ -72,23 +70,23 @@ const NAV: NavGroup[] = [
     key: "groupSamples",
     items: [
       { href: "/record", key: "record", short: "recordShort", icon: MicrophoneIcon, roles: EVERYONE },
-      { href: "/samples", key: "samples", icon: FileAudioIcon, roles: DATA },
-      { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: DATA },
+      { href: "/samples", key: "samples", icon: FileAudioIcon, roles: STAFF },
+      { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: STAFF },
       { href: "/command-sets", key: "commandSets", short: "commandSetsShort", icon: ListChecksIcon, roles: STAFF },
-      { href: "/speakers", key: "speakers", icon: UserSoundIcon, roles: DATA },
+      { href: "/speakers", key: "speakers", icon: UserSoundIcon, roles: STAFF },
     ],
   },
   {
     key: "groupTraining",
     items: [
-      { href: "/datasets", key: "datasets", icon: DatabaseIcon, roles: DATA },
-      { href: "/jobs", key: "jobs", short: "jobsShort", icon: FlaskIcon, roles: DATA },
-      { href: "/models", key: "models", icon: PackageIcon, roles: DATA },
+      { href: "/datasets", key: "datasets", icon: DatabaseIcon, roles: STAFF },
+      { href: "/jobs", key: "jobs", short: "jobsShort", icon: FlaskIcon, roles: STAFF },
+      { href: "/models", key: "models", icon: PackageIcon, roles: STAFF },
     ],
   },
   {
     key: "groupShipping",
-    items: [{ href: "/releases", key: "releases", icon: RocketLaunchIcon, roles: SHIPPING }],
+    items: [{ href: "/releases", key: "releases", icon: RocketLaunchIcon, roles: STAFF }],
   },
   {
     key: "groupReminders",
@@ -131,11 +129,10 @@ export function homeFor(_role: Role): string {
   return "/overview";
 }
 
-// At most five slots, and a user's five are their own questions (KEHOACH 10.12): staff trade the fifth for "More".
+// At most five slots, and a user's five are all their screens (KEHOACH 10.12): staff trade the fifth for "More".
 const TABS: Record<Role, string[]> = {
   USER: ["/overview", "/record", "/devices", "/rules", "/me"],
-  OPERATOR: ["/overview", "/devices", "/releases", "/rules"],
-  ENGINEER: ["/overview", "/samples", "/jobs", "/models"],
+  ENGINEER: ["/overview", "/record", "/devices", "/jobs"],
   ADMIN: ["/overview", "/devices", "/jobs", "/releases"],
 };
 
