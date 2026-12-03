@@ -21,6 +21,7 @@ Ký hiệu: 🔬 là số ước hoặc số của tài liệu ngoài, **chưa �
 - [7. Mạng: Wi-Fi, MQTT, luồng tiếng, OTA](#7-mạng-wi-fi-mqtt-luồng-tiếng-ota)
 - [8. Thứ tự thực hiện](#8-thứ-tự-thực-hiện)
 - [9. Ngoài phạm vi](#9-ngoài-phạm-vi)
+- [10. Hệ web: quản trị, thu mẫu, huấn luyện, OTA](#10-hệ-web-quản-trị-thu-mẫu-huấn-luyện-ota)
 - [Nguồn tham khảo](#nguồn-tham-khảo)
 
 ---
@@ -2954,7 +2955,10 @@ esp-sr/
 ├── ml/            Python — bản soi gương thuật toán, dữ liệu, huấn luyện, xuất model
 ├── firmware/      ESP-IDF — C; C++ chỉ trong ai_engine
 ├── host/          Python — công cụ máy tính nhận: xem, chấm, thu
-├── deploy/        Docker Compose cho broker MQTT — chỉ hạ tầng chạy, không chứa CI
+├── backend/       NestJS — API của hệ web: thiết bị, thu mẫu, job, phát hành, luật (§4.10, §10)
+├── frontend/      Next.js — giao diện của hệ web (§4.11, §10.12)
+├── worker/        Python — job tính toán của hệ web: kiểm mẫu, dựng dữ liệu, học, đóng ảnh (§4.12)
+├── deploy/        Docker Compose: broker MQTT và cả hệ web — chỉ hạ tầng chạy, không chứa CI
 ├── hardware/      README.md · datasheets/INDEX.md · giá đỡ dàn micro (file in 3D nguồn)
 ├── tools/         script ngang khối: gen_contracts · check_comments · check_layers
 │                   · check_purity · budget; tests/ kiểm chính các script ấy
@@ -4012,8 +4016,14 @@ chỉ in `up/speakers`. File danh sách mang tên người thật nên để ngo
 
 ```
 deploy/
-├── docker-compose.yml             # emqx/emqx:6.3.1, container sr-emqx: 1883 ra LAN, dashboard 127.0.0.1:18084
-├── .env.example                   # EMQX_NODE_COOKIE, EMQX_DASHBOARD_PASSWORD — giá trị giả
+├── docker-compose.yml             # emqx/emqx:6.3.1, container sr-emqx: 1883 ra LAN, dashboard 127.0.0.1:18084;
+│                                  #   cùng file mang hệ web của §10.13: traefik, web, api, postgres, redis, minio,
+│                                  #   profile cpu và gpu cho asr và worker
+├── .env.example                   # EMQX_NODE_COOKIE, EMQX_DASHBOARD_PASSWORD, và biến của hệ web — giá trị giả
+├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; TLS ở máy chủ công ty
+├── postgres/init.sql              # cơ sở dữ liệu, user api, user worker chỉ có quyền trên bảng job
+├── minio/init.sh                  # bucket samples, models, firmware, logs và chính sách của chúng
+├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
     ├── emqx.conf                  # listener 1883, bảng user nội bộ, ACL, retained xuống đĩa
     ├── acl.conf                   # mỗi deviceId chỉ nhánh của nó; srhost đọc mọi up/, gửi down/
@@ -4070,6 +4080,98 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | Biến môi trường `host/`, `deploy/` | `.env.example` của từng khối | nạp lúc khởi động, thiếu là chết ngay |
 
 Số đo được — µs, KB, tỉ lệ bắt — **không phải hằng số**: chúng ở `docs/measurements/`.
+
+### 4.10 `backend/` — NestJS, API của hệ web (§10)
+
+Theo khuôn `backend/` của repo face attendance (§4.6 của repo ấy): ESM, TypeScript 6, Prisma 7 với `@prisma/adapter-pg`,
+cấu hình ở `bootstrap.ts`, e2e bằng `node --test` trên bản `tsc` biên dịch.
+
+```
+backend/
+├── Dockerfile                        # multi-stage: build → node:24-alpine
+├── .env.example                      # ✅ mọi biến, giá trị giả; .env thật ❌ gitignore
+├── package.json  ├── tsconfig.json  ├── tsconfig.build.json  ├── nest-cli.json
+├── prisma.config.ts                  # url của datasource, lệnh seed
+├── prisma/{schema.prisma, migrations/, seed.ts, demo.ts}
+│                                     # seed: tài khoản mỗi vai, vài câu và bộ lệnh; demo: board, mẫu, job giả để xem màn
+├── test/*.e2e-spec.ts                # e2e có Postgres, Redis, MinIO, EMQX như CI
+└── src/
+    ├── main.ts  ├── bootstrap.ts  ├── app.module.ts
+    ├── config/env.schema.ts          # ★ zod — chỗ DUY NHẤT đọc process.env
+    ├── common/
+    │   ├── generated/                # ★ sinh từ contracts/ — commit, không sửa tay (§10.15)
+    │   ├── guards/{jwt-auth, roles, scope}.guard.ts
+    │   ├── interceptors/audit.interceptor.ts   # mỗi lần ghi một dòng AuditLog
+    │   └── storage/minio.service.ts  # URL ký có hạn, tải lên, sha256
+    ├── modules/
+    │   ├── auth/  ├── users/  ├── sites/
+    │   ├── devices/                  # sổ thiết bị, chờ nhận, snapshot, telemetry gộp
+    │   ├── mqtt/                     # ★ cầu MQTT: nghe up/, kiểm schema, phát down/; ghép khúc ảnh, ghi chú, mẫu
+    │   ├── commands/                 # bộ lệnh, kiểm như host/commands.py
+    │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board
+    │   ├── phrases/                  # CSDL câu cần dạy
+    │   ├── recording/                # phiên thu, RECORD_SAMPLE, tải lên từ trình duyệt
+    │   ├── samples/                  # mẫu, duyệt, xoá theo yêu cầu
+    │   ├── imports/                  # nhập kho tải về
+    │   ├── datasets/                 # đóng băng, manifest
+    │   ├── jobs/                     # ★ bảng job cho worker: tạo, huỷ, nhật ký, tiến độ
+    │   ├── models/                   # sổ model, ảnh model theo chip
+    │   ├── releases/                 # bản phát hành, rollout, down/ota
+    │   ├── rules/                    # luật nhắc: xét sự kiện, lịch
+    │   ├── notifications/  ├── audit/  ├── realtime/   # socket.io
+    │   └── health/                   # GET /health: Postgres, Redis, MinIO
+    ├── queue/{queue.module.ts, queues.ts, processors/}   # BullMQ: thông báo, lịch luật
+    └── database/{database.module.ts, prisma.service.ts, redis.service.ts}
+```
+
+### 4.11 `frontend/` — Next.js, giao diện của hệ web (§10.12)
+
+Theo khuôn `frontend/` của repo face attendance (§4.7 của repo ấy): Next.js 16 App Router, React 19, Tailwind 4, Kumo
+ghim bản, Phosphor, Inter, next-intl, TanStack Query, socket.io-client. Khác ở một chỗ: chạy trong Docker sau Traefik
+(`output: "standalone"`), không Vercel.
+
+```
+frontend/
+├── Dockerfile                        # build → node:24-alpine, chạy server standalone
+├── .env.example  ├── package.json  ├── next.config.ts  ├── tsconfig.json
+├── messages/{vi.json, en.json}       # mọi chữ hiện ra, không chữ cứng trong component
+├── lib/{api.ts, socket.ts, fault.ts, format.ts, generated/}   # generated/ sinh từ contracts/
+├── components/
+│   ├── ui/                           # chỉ thứ Kumo không có, như face attendance
+│   ├── devices/  ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
+│   └── jobs/{log-stream.tsx, progress.tsx}
+└── app/[locale]/
+    ├── (auth)/login/page.tsx
+    └── (dashboard)/
+        ├── layout.tsx  ├── overview/page.tsx
+        ├── devices/{page.tsx, [id]/page.tsx}
+        ├── record/page.tsx           # phiên thu, thiết kế cho điện thoại
+        ├── samples/page.tsx  ├── phrases/page.tsx  ├── command-sets/page.tsx
+        ├── speakers/page.tsx  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
+        ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/page.tsx
+        ├── releases/{page.tsx, [id]/page.tsx}  ├── rules/page.tsx  ├── notifications/page.tsx
+        └── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
+```
+
+### 4.12 `worker/` — Python, việc tính toán của hệ web (§10.8, §10.9)
+
+```
+worker/
+├── Dockerfile                        # cuda runtime + uv; uv sync --frozen theo ml/uv.lock; profile cpu dùng base CPU
+├── pyproject.toml  ├── uv.lock       # phụ thuộc path: ../ml (srpipe), ../host (srhost)
+├── src/srworker/
+│   ├── config.py                     # ★ chỗ DUY NHẤT đọc biến môi trường của worker/
+│   ├── jobs.py                       # nhận job bằng SELECT … FOR UPDATE SKIP LOCKED, chạy, ghi trạng thái
+│   ├── run_make.py                   # chạy make <lệnh> TÊN=giá trị trong nhóm tiến trình riêng; huỷ = SIGINT cả nhóm
+│   ├── storage.py                    # MinIO: kéo manifest, đẩy nhật ký và kết quả
+│   ├── materialize.py                # đưa file của một Dataset xuống /data/raw/app/<dataset>/ theo sha256
+│   ├── check.py                      # kiểm mẫu: sàng lọc srpipe, gọi asr, chuẩn hoá lang_vi, CER
+│   └── register.py                   # đọc run mới trong ml/artifacts, trả về cho api
+├── asr/
+│   ├── Dockerfile                    # faster-whisper + model đã tải sẵn trong image, không gọi mạng lúc chạy
+│   └── server.py                     # POST /transcribe: WAV vào, chữ và độ tin ra
+└── tests/
+```
 
 ---
 ## 5. FreeRTOS: task, nhân, IPC
@@ -4888,7 +4990,7 @@ Ba điều `Receiver` (`srhost.mqtt_rx`) phải chịu được, vì cả `make 
 
 ## 8. Thứ tự thực hiện
 
-Backlog đầy đủ ở **`docs/TASKS.md`**: 15 epic, mỗi task có điều kiện "xong khi" đo được, task chặn
+Backlog đầy đủ ở **`docs/TASKS.md`**: 16 epic, mỗi task có điều kiện "xong khi" đo được, task chặn
 nó, và mã `V5.x.y` tương ứng của TỔNG QUAN.
 
 ```
@@ -4903,6 +5005,7 @@ E1 nền repo ─┬─► E2 phần cứng, dàn micro ──┐
                                                       ▼
                                           E14 ôm về thành app ─► CỬA 5
                                           E15 nhận diện vật thể (sau E11, E13)
+                                          E16 hệ web: quản trị, thu mẫu, huấn luyện, OTA (sau E13, §10)
 ```
 
 **Pha A của TỔNG QUAN là E1–E6**, pha B là E7–E12, pha C là E14. E13 chạy song song suốt từ lúc
@@ -4957,7 +5060,298 @@ thêm ba mục:
 |---|---|
 | **Nói chen khi máy đang nói** | cần `wake` chạy trong `DAP` trên tín hiệu đã khử vọng, tức Cửa của `aec` phải đạt trước; mở như tuỳ chọn ở E14 nếu còn thời gian |
 | **Thu xa hơn 3 m** | vang quyết định tầm thu, và chuỗi này không có khối khử vang (TỔNG QUAN §9.1). Tầm thu thật đo và ghi thành một con số ở E14-T8 |
-| **Nhận dạng lời trên máy chủ** | toàn bộ chuỗi nhận dạng chạy trên board; máy tính xem, chấm, thu, và chỉ kiểm giọng của lệnh board đã nhận (§3.17) |
+| **Nhận dạng lời trên máy chủ** | toàn bộ chuỗi nhận dạng chạy trên board; máy tính xem, chấm, thu, và chỉ kiểm giọng của lệnh board đã nhận (§3.17). Chuyển tiếng thành chữ của hệ web (§10.8) chỉ kiểm mẫu thu để học, không nhận lệnh |
+
+---
+
+## 10. Hệ web: quản trị, thu mẫu, huấn luyện, OTA
+
+Một hệ web của chính repo, chủ repo yêu cầu 03/12: quản trị mọi board (S3 và S31), thu mẫu giọng từ board, điện thoại
+và kho tải về, kiểm mẫu bằng chuyển tiếng thành chữ, dựng dữ liệu và huấn luyện ngay trên web bằng chính lệnh `make`
+của `ml/`, phát hành firmware và model qua OTA, và luật nhắc cho quản trị lẫn người dùng. Kiến trúc, cấu trúc repo,
+giao diện và hạ tầng theo repo face attendance (`backend/` NestJS, `frontend/` Next.js, Postgres, Redis, MinIO, EMQX,
+Traefik, Docker), thêm một khối Python làm mọi việc tính toán. Toàn bộ chạy trong Docker: dựng demo trên máy phát
+triển, rồi chuyển sang máy chủ GPU của công ty mà không sửa code, chỉ đổi `.env` và profile.
+
+### 10.1 Ranh giới
+
+| Thuộc hệ web | Không thuộc hệ web |
+|---|---|
+| Sổ thiết bị, trạng thái trực tiếp, sự kiện, lệnh xuống (`down/cmd`, bộ lệnh, danh sách người nói, `SET_TIME`) | Nhận dạng lời: toàn bộ chuỗi nghe vẫn chạy trên board (§9) |
+| Thu mẫu ba nguồn, phiếu đồng ý, kiểm mẫu, duyệt tay | Công cụ bàn thử của `host/` (`make host-live`, `ota`, `wifi`, `stream-record`…): vẫn ở `host/`, cho người phát triển |
+| Phiên bản dữ liệu, job huấn luyện, sổ model theo chip, đóng ảnh model | Nạp firmware qua cáp, đo trên chip, `make product` |
+| Phát hành firmware và ảnh model, rollout OTA, theo dõi kết quả | Tổng hợp TTS và cắt `spans`: vẫn chạy ở máy phát triển (§4.4.2) |
+| Luật nhắc, thông báo, nhật ký kiểm toán | |
+
+**Một hệ cho cả hai chip.** Hệ web chỉ phát triển trong repo này; repo `esp-sr-s31` không sửa `backend/`, `frontend/`,
+`worker/`. Chip là một thuộc tính của thiết bị (`esp32s3`, `esp32s31`), và mọi thứ gắn với chip (int8, ảnh model,
+firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao giờ tới một board S31 (§10.10).
+
+### 10.2 Kiến trúc
+
+```
+ board S3 / S31 ──MQTT──► emqx ◄──svc-api──► api (NestJS) ◄──REST, socket.io──► web (Next.js) ◄── trình duyệt,
+  INMP441, AFE              │                  │   │   │                                          điện thoại
+  down/ota ◄── HTTP ────────┼──────────────────┘   │   └──► postgres (metadata, job, luật, kiểm toán)
+                            │                      ├──────► redis (cache, BullMQ: thông báo, lịch luật)
+                            │                      └──────► minio (mẫu âm thanh, ảnh model, firmware, nhật ký job)
+                            │
+                  worker (Python, uv, srpipe) ◄── bảng job trong postgres ──► asr (chuyển tiếng thành chữ)
+                    │  make <lệnh> của ml/, SRPIPE_CHIP=…
+                    └► /data: kho dữ liệu (raw/, interim/, processed/) và ml/artifacts
+```
+
+| Service | Image | Cổng | Việc | Cần GPU |
+|---|---|---|---|---|
+| `traefik` | traefik:v3 | 80, 443 | cửa vào duy nhất: `web` ở `/`, `api` ở `/api`, `socket.io` ở `/ws`; TLS ở máy chủ công ty, HTTP thường ở LAN demo | không |
+| `web` | dựng từ `frontend/` (`output: standalone`) | 3000 nội bộ | giao diện | không |
+| `api` | dựng từ `backend/` | 3001 nội bộ | REST, socket.io, cầu MQTT, luật, phát hành | không |
+| `postgres` | postgres:16-alpine | 5432 nội bộ | mọi dữ liệu có cấu trúc | không |
+| `redis` | redis:7-alpine | 6379 nội bộ | cache, BullMQ của `api` | không |
+| `minio` | quay.io/minio/minio, ghim bản | 9000 nội bộ | mọi file: mẫu, ảnh model, firmware, nhật ký | không |
+| `emqx` | emqx/emqx:6.3.1 (đang có, §4.7) | 1883 ra LAN | broker | không |
+| `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành chữ cho mẫu | GPU ở máy chủ, CPU int8 ở demo |
+| `worker` | dựng từ `worker/` | — | chạy job: dựng dữ liệu, học, lượng tử, chấm, đóng ảnh | profile `gpu` hay `cpu` |
+
+**Ai giữ cơ sở dữ liệu.** Chỉ `api` ghi các bảng nghiệp vụ. `worker` chỉ đọc job của nó và ghi đúng các cột trạng thái,
+tiến độ và kết quả của job ấy, qua một tài khoản Postgres chỉ có quyền trên bảng job; file kết quả nó đưa vào MinIO và
+`ml/artifacts`, rồi `api` đăng ký chúng khi job xong. Nhờ vậy mọi luật nghiệp vụ, quyền và kiểm toán nằm một chỗ.
+
+**Vì sao job là một bảng Postgres, không phải BullMQ.** Hàng đợi BullMQ sống ở Redis và có thư viện tốt cho Node, còn job
+huấn luyện chạy bằng Python và kéo dài hàng giờ. Bảng `job` với `SELECT … FOR UPDATE SKIP LOCKED` cho Python nhận việc
+mà không cần thư viện hàng đợi thứ hai; job sống qua lần khởi động lại của Redis; và lịch sử job, tham số, commit, máy
+chạy nằm cùng chỗ với model nó sinh ra. BullMQ vẫn dùng cho việc ngắn của `api`: thông báo, lịch của luật nhắc.
+
+### 10.3 Chọn công nghệ
+
+| Phần | Chọn | Theo face attendance | Khác face attendance và vì sao |
+|---|---|---|---|
+| API | NestJS 12 (ESM), TypeScript 6, Prisma 7 + `@prisma/adapter-pg`, zod cho biến môi trường, Swagger, e2e bằng `node --test` | §4.6 của repo ấy | thêm module `mqtt` dày hơn: cầu MQTT thay `host/live.py` ở sản phẩm |
+| Web | Next.js 16 (App Router), React 19, Tailwind 4, Kumo `@cloudflare/kumo` ghim bản, Phosphor, Inter, next-intl (vi, en), TanStack Query, Zustand, socket.io-client | §4.7 | chạy trong Docker (`output: standalone`) sau Traefik, không Vercel: demo ở LAN và máy chủ công ty, không ra internet |
+| CSDL | Postgres 16 | có | — |
+| File | MinIO, API S3 | có nhưng chưa dùng | dùng thật: mẫu âm thanh, ảnh model, firmware |
+| Hàng đợi | BullMQ cho `api`; bảng `job` cho `worker` | BullMQ | §10.2 |
+| Tính toán | Python 3.12, `uv`, phụ thuộc thẳng vào `ml/` (`srpipe`) và `host/` (`srhost`) | không có | khối mới |
+| Chuyển tiếng thành chữ | `faster-whisper` (CTranslate2) chạy PhoWhisper của VinAI hay Whisper large-v3-turbo, trong Docker | không có | không dùng API ngoài: tiếng người là dữ liệu cá nhân, chỉ nằm trên máy chủ công ty (§1.4 luật 5). Giấy phép model ghi vào `docs/DU_LIEU.md` trước khi dùng 🔬 |
+| Broker | EMQX 6.3.1 | có | giữ bảng user nội bộ ở pha demo; xác thực board qua `api` như face attendance §7.4 ở pha máy chủ (§10.14) |
+| Cửa vào | Traefik v3 | có | — |
+
+### 10.4 Vai trò
+
+| Vai | Được làm | Thấy |
+|---|---|---|
+| `ADMIN` | mọi thứ: người dùng, vai, thiết bị, luật chung, phát hành, cài đặt hệ thống, xoá dữ liệu theo yêu cầu | toàn hệ |
+| `ENGINEER` | câu và bộ lệnh, thu và duyệt mẫu, nhập kho, phiên bản dữ liệu, job huấn luyện, model, soạn bản phát hành | toàn hệ trừ người dùng và cài đặt |
+| `OPERATOR` | thiết bị, lệnh xuống, rollout một bản đã phát hành, luật cho nhóm thiết bị được giao | thiết bị được giao |
+| `USER` | board của mình: trạng thái, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ gửi thông báo | board và mẫu của mình |
+
+Luật: một hành động ghi nào cũng qua guard vai và guard phạm vi, và để lại một dòng kiểm toán (§10.14). `USER` không
+bao giờ gửi lệnh tuỳ ý xuống board ngoài những việc màn hình của họ cho phép (thu mẫu, đổi bộ lệnh của board mình).
+
+### 10.5 Mô hình dữ liệu
+
+| Bảng | Trường chính | Ghi chú |
+|---|---|---|
+| `User`, `Session` | email, tên, vai, mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo |
+| `Site`, `DeviceGroup` | tên; nhóm thiết bị theo nơi đặt | phạm vi của `OPERATOR` và luật |
+| `Device` | `deviceId` (khoá), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `siteId`, `lastSeenAt`, `online` | `chip`, `board`, `modelsVersion` đến từ `up/status` và `heartbeat` (§10.15) |
+| `DeviceSnapshot` | `heartbeat` và `sensors` mới nhất của mỗi board | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
+| `Telemetry` | `deviceId`, giờ, vài trường đã gộp mỗi phút | bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
+| `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | giữ theo `EVENT_KEEP_DAYS` |
+| `Phrase` | chữ, loại (`wake`, `command`), `commandId`, đơn vị `lang_vi` | CSDL câu cần dạy |
+| `CommandSet`, `CommandSetItem` | một bộ lệnh theo khuôn `command_set`, gán cho board | gửi `down/commands` (§7.3) |
+| `Speaker`, `Consent` | người nói và phiếu đồng ý: mục đích, ngày, phạm vi | không có phiếu thì không lưu mẫu (§1.4) |
+| `RecordingSession` | người nói, board hay trình duyệt, kịch bản nhắc, giờ | một lần thu trên điện thoại |
+| `Sample` | nguồn (`board`, `browser`, `import`), `deviceId`, `speakerId`, `phraseId`, kiểu đọc, khoá MinIO, sha256, độ dài, tần số, số kênh, chữ ASR, CER, trạng thái (`pending`, `accepted`, `rejected`, `review`), lý do | một đoạn âm thanh |
+| `ImportBatch` | nguồn, giấy phép, đường dẫn, số file, trạng thái | nhập kho tải về |
+| `Dataset`, `DatasetItem` | phiên bản, manifest (sha256 từng file), đóng băng lúc, split theo người nói | dữ liệu đã đóng băng không sửa |
+| `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái, tiến độ, máy chạy, mã thoát, khoá nhật ký, run sinh ra | bảng duy nhất `worker` đọc và ghi |
+| `Model`, `ModelImage` | nhánh, run, hàng int8, chip, số đo; ảnh model theo chip và board, sha256, `modelsVersion` | sổ model |
+| `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`), chip, board, phiên bản, khoá file, sha256, `minFwVersion`; thiết bị, trạng thái | §10.10 |
+| `Rule`, `RuleFire` | phạm vi, chủ, điều kiện, hành động, nguội; mỗi lần bắn | §10.11 |
+| `Notification` | người nhận, loại, mức, đã đọc | |
+| `AuditLog` | ai, làm gì, trên gì, trước và sau | mọi lần ghi |
+
+Lược đồ do Prisma giữ; đổi lược đồ theo luật "nở rồi co" của face attendance §9.22.3, để bản cũ chạy được trên lược đồ mới
+lúc lùi bản.
+
+### 10.6 Thiết bị
+
+- **Sổ thiết bị.** `ADMIN` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), chip, board, chủ và nơi đặt. Board
+  chưa có trong sổ mà vẫn nối broker thì hiện ở mục "chờ nhận", không nhận lệnh nào cho tới khi được nhận.
+- **Trạng thái trực tiếp.** Module `mqtt` của `api` nghe mọi `up/` bằng tài khoản `svc-api`, kiểm schema bằng code sinh từ
+  `contracts/` (§10.15), cập nhật `Device` và `DeviceSnapshot`, ghi `DeviceEvent`, gộp `telemetry`, và đẩy thay đổi tới
+  web qua socket.io. Trạng thái online theo `up/status` và LWT, như `host/live.py`.
+- **Lệnh xuống.** `api` thay `host/` ở sản phẩm cho mọi việc xuống board: bộ lệnh (`down/commands`), danh sách người nói
+  (`down/speakers`), `SET_CONFIG`, `CAPTURE`, `RECORD_SAMPLE` (§10.7), và `SET_TIME` khi board `ONLINE` và mỗi
+  `clock.window_s` (§3.19). Luật kiểm của `host/commands.py` và `host/speakers.py` (trùng `id`, trùng chữ, quá 8 người,
+  thiếu phiếu) được viết lại trong `api` và kiểm bằng chính các ca test của `host/tests/`, chép thành fixture.
+- **Ảnh và ghi chú của board C** (`up/image`, `up/note`, `up/record`) ghép khúc, kiểm crc32 và ack như `srhost.vision`,
+  vào MinIO, để màn hình thiết bị xem lại được.
+
+### 10.7 Thu mẫu: ba nguồn
+
+**Điện thoại là giao diện, board là micro.** Người dùng mở web trên điện thoại, chọn board, chọn câu, bấm **Thu** rồi
+**Xong**; web nhắc đọc to, nhỏ, xa, gần. Không có web server trong ESP32: nó tốn RAM nội, thứ mà vùng mượn của `detect`
+cần từng 2 KB (`measurements/board_c.md` §4), và mở thêm một cửa phải bảo vệ. Board chỉ làm đúng việc của nó: thu khi
+được bảo.
+
+| Nguồn | Đường đi | Ghi chú |
+|---|---|---|
+| `board` | web gửi `RECORD_SAMPLE` qua `api` → `down/cmd`; board thu `seconds` giây **sau AFE**, đúng tín hiệu bộ nhận dạng nghe, mono 16 kHz; gửi `up/sample` theo khúc có crc32 như `up/note`, giữ trên thẻ tới khi có ack (§3.19) | nguồn chính để học và chấm: chọn model bằng số trên tập thu qua board (CLAUDE.md §4.3) |
+| `browser` | Web Audio trên điện thoại hay máy tính, micro nào cũng được (trong máy, tai nghe Bluetooth), đổi ra WAV 16 kHz mono 16 bit ngay trong trình duyệt, tải lên `api` | khác đường micro của board: chỉ vào tập học, không vào tập thử của board |
+| `import` | `ADMIN`, `ENGINEER` tải zip lên, hay nhập một thư mục đã chép vào `/data/raw` của máy chủ; mỗi lần nhập ghi nguồn và giấy phép | kho tải về; đi qua `srpipe` sàng lọc (`screen`) trước khi vào dữ liệu |
+
+Một phiên thu trên điện thoại: chọn người nói (có phiếu đồng ý) → chọn board hay micro của điện thoại → danh sách câu từ
+CSDL và kịch bản nhắc kiểu đọc → mỗi câu: Thu, Xong, nghe lại, kết quả kiểm hiện ngay qua socket.io (chữ ASR, nhận hay
+bỏ, lý do) → câu sau. Đủ số mẫu mỗi câu thì phiên đóng; số mẫu và kiểu đọc khai ở cấu hình của web, không trong code.
+
+### 10.8 Kiểm mẫu
+
+Mỗi mẫu mới sinh một job `asr` ngắn:
+
+1. **Kiểm tín hiệu** bằng luật sàng lọc của `srpipe` (`configs/common/screen.yaml`): quá ngắn, cắt đỉnh, im lặng, ồn quá
+   ngưỡng thì `rejected` kèm lý do, khỏi chạy ASR.
+2. **Chuyển tiếng thành chữ** ở service `asr`.
+3. **So với câu mẫu.** Cả hai qua cùng một luật chuẩn hoá của `lang_vi` (NFC, chữ thường, số đọc thành chữ, bỏ dấu câu),
+   rồi tính CER. Dưới `accept_cer` thì `accepted`, trên `reject_cer` thì `rejected`, ở giữa thì `review` cho người duyệt.
+   Hai ngưỡng ở cấu hình, chốt sau khi chấm thử trên mẫu có nhãn 🔬.
+
+"LLM" trong yêu cầu ban đầu chính là bước chuyển tiếng thành chữ này: quyết định "có đọc đúng câu không" chỉ cần ASR và
+phép so chữ. Không gọi dịch vụ ngoài miễn phí, vì tiếng người dùng không được rời máy chủ công ty.
+
+### 10.9 Dữ liệu và huấn luyện trên web
+
+- **Phiên bản dữ liệu.** `ENGINEER` chọn mẫu đã `accepted` và các kho đã nhập, web đóng băng thành một `Dataset`: manifest
+  sha256 từng file ở MinIO, split theo người nói (§1.3), tiếng tổng hợp không vào tập thử. Dataset đã đóng băng không sửa;
+  muốn khác thì tạo bản mới.
+- **Đưa dữ liệu tới `worker`.** Job `build` chép đúng các file của manifest từ MinIO xuống `/data/raw/app/<dataset>/`
+  (bỏ qua file đã có cùng sha256), rồi chạy lệnh cắt split và dựng đặc trưng của `ml/`. Kho lớn tải về nằm sẵn ở
+  `/data/raw`, không qua MinIO.
+- **Job huấn luyện là lệnh `make` của repo**, đúng luật của §4.4.2: chỉ đọc repo và `SRPIPE_DATA_ROOT`, tham số `TÊN=giá
+  trị`, SIGINT gửi cho cả nhóm tiến trình khi huỷ, học tất định. Danh mục lệnh được phép là
+  `ml/configs/common/server_goals.json` (§4.4.2), nên web, máy chủ CadPro và máy phát triển chạy cùng một bộ lệnh.
+- **Nhật ký và tiến độ.** `worker` đẩy từng dòng log lên MinIO theo khúc và ghi tiến độ vào `Job`; dòng `PROGRESS` và
+  `METRIC` (như CadPro) thành thanh tiến độ và biểu đồ trên web.
+- **Kết quả.** Run mới trong `ml/artifacts` được đăng ký thành `Model` kèm `config.resolved.yaml`, `split.lock`, số
+  đo int8 của từng chip. Job `ptq` và `deploy` chạy một lần cho mỗi chip (`SRPIPE_CHIP=esp32s31` cho S31, ADR-0046).
+- **Đóng ảnh model** (`srpipe.export.pack_models`) theo chip và board, thành `ModelImage`, sẵn cho phát hành.
+- **Vòng của sản phẩm** (thu mẫu → kiểm → học → nạp lại) dựng trên các bước trên. Lệnh mới là chữ nên thêm lệnh chỉ cần
+  gửi bộ lệnh mới; mẫu của người dùng trước hết dùng để kiểm và chỉnh ngưỡng; học lại theo một người chỉ làm khi số đo
+  cho thấy chỉnh ngưỡng không đủ.
+- **GPU hay CPU.** Mỗi lệnh trong danh mục khai có cần GPU không. `worker` chạy ở profile `gpu` nhận mọi job; profile `cpu`
+  chỉ nhận job không cần GPU. Máy chủ CadPro (`docs/TRIEN_KHAI_HUAN_LUYEN.md`) có thể thành một nơi chạy nữa sau này, qua
+  API "Chạy code" của họ.
+
+### 10.10 Phát hành và OTA
+
+| Loại | Ai đưa lên | Phiên bản | Chặn sai chip |
+|---|---|---|---|
+| `FIRMWARE` | `make release` ở máy phát triển hay CI của mỗi repo (S3, S31): dựng ảnh ký (§7.6) rồi tải lên `api` | `PROJECT_VER`, đối lại với `esp_app_desc_t` trong ảnh | khoá gồm chip và board; `api` từ chối rollout tới board khác chip |
+| `MODELS` | job `pack` của web, hay `make models-release` ở máy phát triển | `img-<crc32 header>` như face attendance §7.7 | ảnh mang chip trong header; board kiểm lại lúc nạp |
+
+**Rollout.** `ADMIN` hay `OPERATOR` chọn một bản và một nhóm board. `api` phát URL tải có hạn cho từng board, gửi
+`down/ota` mang URL, sha256, cỡ, phiên bản, rồi theo `up/status` (`fw` mới, `last_ota_result`) để đánh dấu từng board
+`pending`, `downloading`, `done`, `failed`, `rolled_back`. App cứu hộ của board tải và kiểm như §7.6. Bản `MODELS` mang
+`minFwVersion`: board chạy firmware cũ hơn không được mời.
+
+### 10.11 Luật nhắc
+
+Một luật là: **phạm vi** (toàn hệ, nhóm board, hay board của một người) · **kích hoạt** · **điều kiện** · **hành động** ·
+**nguội** (không bắn lại trong khoảng ấy).
+
+| Kích hoạt | Ví dụ |
+|---|---|
+| Sự kiện thiết bị | board `OFFLINE` quá N phút; `heartbeat` có `framesDropped`, `eventsDropped` tăng; RAM thấp nhất dưới ngưỡng; RSSI yếu; GPS mất vị trí; anten hở |
+| Lịch | mỗi sáng 8 giờ: board nào chưa gửi `heartbeat` hôm nay; mỗi thứ Hai: nhắc người dùng kiểm tra thiết bị |
+| Dữ liệu và job | mẫu chờ duyệt quá N giờ; job huấn luyện hỏng; rollout có board lỗi |
+
+| Hành động | Ai đặt được |
+|---|---|
+| Thông báo trong web, web push | mọi vai, trong phạm vi của mình |
+| Tạo việc cần làm ("kiểm tra thiết bị X") | `ADMIN`, `OPERATOR`, `USER` cho board của mình |
+| Gửi lệnh xuống board (chụp, đổi cấu hình) | chỉ `ADMIN` |
+
+`api` xét luật sự kiện ngay khi một tin MQTT tới, còn luật lịch chạy bằng job lặp của BullMQ. Mỗi lần bắn ghi
+`RuleFire` và một dòng kiểm toán; luật hỏng không chặn cầu MQTT.
+
+### 10.12 Giao diện
+
+Theo face attendance §9.12, §9.15, §9.21: Kumo, chữ Inter, icon Phosphor, sáng tối, tiếng Việt và tiếng Anh, thanh bên
+trái, trang chủ là các thẻ việc cần làm. Màn thu mẫu thiết kế cho điện thoại trước: nút lớn, một câu một màn, kết quả hiện
+ngay.
+
+| Màn hình | Nội dung |
+|---|---|
+| Tổng quan | board online / offline, mẫu chờ duyệt, job đang chạy, rollout dở, thông báo |
+| Thiết bị, chi tiết thiết bị | danh sách lọc theo chip, board, nơi đặt; trạng thái trực tiếp, biểu đồ telemetry, sự kiện, GPS, ảnh và ghi chú, bộ lệnh, người nói, lệnh, OTA, luật của board |
+| Thu mẫu | phiên thu trên điện thoại (§10.7) |
+| Mẫu | nghe, lọc theo câu, nguồn, người nói, trạng thái; duyệt hàng loạt |
+| Câu và bộ lệnh | CSDL câu; bộ lệnh, gán cho board |
+| Người nói và phiếu | người nói, phiếu đồng ý, xoá giọng theo yêu cầu |
+| Dữ liệu | nhập kho, phiên bản dữ liệu, manifest |
+| Huấn luyện | tạo job từ danh mục lệnh, chip, tham số; nhật ký trực tiếp; so sánh các run |
+| Model | sổ model theo nhánh và chip, số đo int8, ảnh model |
+| Phát hành | bản firmware và model, rollout, kết quả từng board |
+| Luật nhắc, Thông báo | §10.11 |
+| Người dùng, Kiểm toán, Hệ thống | vai; nhật ký; sức khoẻ service, GPU, ổ đĩa, hàng đợi job |
+
+### 10.13 Docker: từ máy phát triển sang máy chủ công ty
+
+- **Một `docker-compose.yml`, ba profile.** Không profile: `traefik`, `web`, `api`, `postgres`, `redis`, `minio`, `emqx`.
+  `cpu`: thêm `asr` và `worker` chạy CPU. `gpu`: thêm `asr` và `worker` bản GPU (`deploy.resources.reservations.devices`
+  của NVIDIA). Demo trên máy phát triển chạy `cpu` hay `gpu` qua Docker Desktop với WSL2; máy chủ công ty chạy `gpu`.
+- **Image `worker` dựng từ chính repo** ở một commit: `uv sync --frozen` theo `ml/uv.lock` (đủ extra mà danh mục lệnh
+  cần), nên job chạy đúng code và đúng thư viện của commit ấy. Image `asr` mang model ASR đã tải sẵn: máy chủ không gọi
+  mạng ngoài.
+- **Volume.** `pgdata`, `minio-data`, `emqx-data`, và `/data` gắn vào `worker` (kho dữ liệu và `ml/artifacts`).
+- **Cấu hình.** Mọi secret và địa chỉ trong `deploy/.env` (mẫu ở `.env.example`); `api` đọc biến môi trường ở đúng một
+  file (`config/env.schema.ts`, zod), `worker` ở `worker/src/srworker/config.py`.
+- **Chuyển máy.** Cùng compose, cùng image. Việc chuyển là: chép `.env` và đổi địa chỉ; `pg_dump` rồi khôi phục;
+  `mc mirror` MinIO; rsync `/data`; đổi profile sang `gpu`. `make web-move-check` kiểm sau khi chuyển: đủ bảng, đủ object
+  theo sha256, `worker` thấy GPU, `asr` trả lời.
+- **Dựng image.** Pha demo dựng ở máy (`make web-build`). Pha máy chủ dựng ở CI rồi đẩy lên registry của Gitea, máy chủ
+  chỉ kéo về, như face attendance §4.8.
+- **Sao lưu** theo face attendance §9.22 ở bản gọn: mỗi đêm `pg_dump` và `mc mirror` sang ổ khác, giữ 14 ngày, một lần
+  khôi phục thử mỗi tháng.
+
+### 10.14 Bảo mật và riêng tư
+
+- Đăng nhập JWT ngắn hạn cộng cookie làm mới, vai và phạm vi ở mọi route, giới hạn tần suất đăng nhập, như face attendance
+  §7.2, §9.4.
+- Board ở pha máy chủ xác thực qua `api` như face attendance §7.3–§7.4: EMQX hỏi `POST /mqtt/auth`, vé thiết bị là JWT,
+  client ID bằng username; tài khoản `svc-*` ở bảng nội bộ. Pha demo giữ `users.csv` (§4.7).
+- Tiếng người là dữ liệu cá nhân: chỉ lưu khi người nói có phiếu đồng ý còn hiệu lực; xoá theo yêu cầu xoá cả object
+  MinIO, dòng `Sample` và mọi `Dataset` chưa đóng băng chứa nó, dataset đã đóng băng thì ghi rõ để không dùng nữa; không
+  gửi tiếng ra dịch vụ ngoài; mẫu giọng nhận người nói không lên máy chủ huấn luyện (§3.17).
+- File tải về (firmware, ảnh model) qua URL ký có hạn của MinIO; firmware ký như §7.6.
+
+### 10.15 Thay đổi phía hợp đồng và firmware
+
+| Chỗ | Thay đổi |
+|---|---|
+| `contracts/schema/status` và `heartbeat` | thêm `chip`, `board`, `modelsVersion` |
+| `contracts/schema/device_cmd` | thêm `RECORD_SAMPLE`: `sampleId`, `seconds`, `phraseId` |
+| `contracts/mqtt_topics.yaml` | thêm `sr/{deviceId}/up/sample`, khúc như `up/note` |
+| `contracts/schema/sample` | bản ghi của một mẫu: `sampleId`, `boot`, `uptimeMs`, `utcMs`, cỡ |
+| `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
+| firmware | `svc_sample`: thu N giây sau AFE vào WAV trên thẻ, gửi theo khúc, giữ tới ack; `dieu_task` nhận `RECORD_SAMPLE`; board B không thẻ thì chỉ gửi trực tiếp. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
+
+Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
+
+### 10.16 Thứ tự làm
+
+| Pha | Việc | Xong khi |
+|---|---|---|
+| 0 | khung repo, compose lõi, sinh TypeScript từ `contracts/`, đăng nhập, sổ thiết bị trực tiếp | đăng nhập được, board C hiện online với `heartbeat` và `sensors` mới nhất |
+| 1 | CSDL câu, người nói và phiếu, thu mẫu từ điện thoại (micro của điện thoại), kiểm mẫu bằng ASR | một phiên thu trên điện thoại ra mẫu `accepted` và `rejected` đúng |
+| 2 | `RECORD_SAMPLE` và `up/sample` trên board, thu mẫu bằng micro của board | phiên thu chọn board ra mẫu qua AFE, có `utcMs` |
+| 3 | phiên bản dữ liệu, job `build`, `train`, `ptq`, `pack` qua `worker`, sổ model theo chip | một run `wake` học trên web, int8 cho cả S3 và S31, ảnh model |
+| 4 | phát hành và rollout OTA | một bản `MODELS` lên board C qua web, board báo bản mới |
+| 5 | luật nhắc, thông báo, kiểm toán, màn người dùng | luật "board offline 10 phút" bắn thông báo đúng một lần mỗi lần nguội |
+| 6 | chuyển sang máy chủ GPU của công ty, xác thực board qua `api`, TLS, sao lưu | `make web-move-check` qua trên máy chủ; một job học chạy GPU ở đó |
+
+Backlog chi tiết là epic E16 của `docs/TASKS.md`.
 
 ---
 
