@@ -1788,9 +1788,11 @@ hai điều sau đúng:
 Run sản phẩm `20261007_439d763-dirty_f438bd` chấm cùng thước, trên cao độ của hợp đồng v9. Lượt học cuối của S31 phải hơn
 nó ở cùng số nhận nhầm, không chỉ hơn G1, G2.
 
-Các biến thể thắng gộp vào lượt học cuối của S31 trên `command/v9_esp32s31_ulunas` (KẾ HOẠCH S31 §3.9). Lượt ấy cũng phải
-vừa phân vùng `models_0` của S31. C chỉ vào lượt cuối khi nó thắng, và khi ấy op chạy dòng của nó, với cache các khung đã
-qua, làm ở `ai_engine` trước.
+Các biến thể thắng gộp vào lượt học cuối của S31 trên `command/v9_esp32s31_ulunas` (KẾ HOẠCH S31 §3.9). B vào lượt ấy theo
+quyết định của chủ repo (03/12) dù chưa thắng theo luật trên: ở 1 trên 150 câu nó hơn G2 4 câu, chưa quá n, nhưng không kém
+lượt G nào ở cùng số nhận nhầm và chỉ thêm mỗi lớp một phép chiếu 1×1 từ ba chiều cao độ (`measurements/command.md` §16).
+Lượt cuối cũng phải vừa phân vùng `models_0` của S31. C chỉ vào lượt cuối khi nó thắng, và khi ấy op chạy dòng của nó, với
+cache các khung đã qua, làm ở `ai_engine` trước.
 
 Cỡ chọn theo chất lượng: rộng hơn hay sâu hơn MultiNet7 (bề rộng 128, feedforward 256, khoảng 2,1 MB int8 🔬) khi µs đo
 trên board còn trong ngân sách §3.3. Bề rộng 160 và feedforward 320 (ADR-0017) có 3,14 triệu tham số cho encoder và đầu
