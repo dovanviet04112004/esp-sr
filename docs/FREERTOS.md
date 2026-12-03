@@ -143,6 +143,7 @@ giữ; cột "Cách kiểm" là thứ chạy để xác nhận.
 | 9.3 | Đảo ngược ưu tiên giữa nhân 1 và nhân 0 | task nhân 1 không lấy mutex nào; dữ liệu chung chỉ qua spinlock vài chục byte | `grep xSemaphoreTake` trong `svc_front` ra rỗng | ✅ `svc_front` không lấy khoá nào @ 03/11 |
 | 9.4 | Giữ spinlock quá lâu | vùng `portENTER_CRITICAL` chỉ chép struct, không gọi hàm | đọc code | ⏳ |
 | 9.5 | `nhin_task` đọc độ lệch giờ 64 bit rách giữa hai lần ghi của `do_task` | `s_clock` của `sys_time` chỉ đọc và ghi dưới spinlock; `settimeofday` và log gọi sau khi nhả khoá (KẾ HOẠCH §5.3) | đọc code; chụp lúc giờ vừa được nhận, `capture.utcMs` khớp `capturedUtc` suy từ giờ nhận | ⏳ |
+| 9.6 | `do_task` (GPS) và `dieu_task` (`SET_TIME`) cùng đưa ứng viên: một task đặt `settimeofday` bằng độ lệch đã cũ sau task kia, giờ hệ thống giữ độ lệch cũ | sau `settimeofday`, task đọc lại độ lệch dưới spinlock, khác thì đặt lại tới khi khớp (KẾ HOẠCH §3.19) | test máy tính của vòng đặt lại; trên board, `clock moved` của hai nguồn và `time()` khớp `sys_time_utc_ms` | ⏳ |
 
 ## 10. ISR
 
