@@ -4171,11 +4171,14 @@ frontend/
 ├── lib/{nav.ts, theme.ts, env.ts, cn.ts}   # nav.ts: bảng mục điều hướng của mọi vai, cho thanh bên lẫn thanh tab
 ├── lib/{api.ts, socket.ts, fault.ts, format.ts, generated/}   # generated/ sinh từ contracts/
 ├── lib/auth.ts                       # phiên: access token chỉ trong bộ nhớ, cookie làm mới mở lại phiên khi tải trang
+├── lib/history.ts                    # gác nút Back theo đăng nhập, gấp lịch sử của tab khi đăng xuất
 ├── components/
 │   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
 │   ├── nav/{section-bar.tsx, breadcrumb.tsx}   # thanh tab phụ của một mục; vệt điều hướng của thanh trên
+│   ├── nav/account-menu.tsx          # menu tài khoản ở thanh trên: Tôi, đổi mật khẩu, giao diện, đăng xuất
 │   ├── search/global-search.tsx      # ô tìm kiếm và bảng lệnh: trang, rồi bản ghi từ GET /api/search
-│   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx}   # chỉ thứ Kumo không có, như face attendance
+│   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx, password-field.tsx}   # chỉ thứ Kumo không có,
+│   │                                 #   như face attendance; password-field: hiện/ẩn, thước độ mạnh
 │   ├── devices/  ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # khung vẽ đè lên ảnh lúc xem, theo width × height của detect
 │   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
@@ -4184,7 +4187,7 @@ frontend/
     ├── globals.css  ├── providers.tsx
     └── [locale]/
     ├── layout.tsx  ├── page.tsx  ├── error.tsx  ├── not-found.tsx  ├── [...rest]/page.tsx
-    ├── (auth)/{layout.tsx, login/page.tsx}
+    ├── (auth)/{layout.tsx, login/page.tsx, change-password/page.tsx}   # đổi mật khẩu ở khung cửa, như face attendance
     └── (dashboard)/
         ├── layout.tsx  ├── overview/page.tsx
         ├── devices/{page.tsx, map/page.tsx, pending/page.tsx, [id]/page.tsx}  ├── sites/page.tsx
@@ -5460,6 +5463,10 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   `USER`, và kỹ sư dùng chúng khi đứng cạnh board. Màn hỏng được dữ liệu ở quy mô lớn **chỉ có trên màn rộng**: đóng
   băng dữ liệu, tạo job học, rollout OTA cho nhiều board, luật toàn hệ, xoá hàng loạt. Trên điện thoại chúng hiện một câu
   nói rõ điều ấy, không vỡ âm thầm.
+- **Back không đưa người đã đăng xuất về trang cần đăng nhập** (face attendance §9.12). Đăng xuất gấp mọi mục lịch sử
+  của app trong tab về một mục là trang đăng nhập, nên Back từ đó rời site; đã đăng xuất thì Back sang trang cần đăng
+  nhập đứng yên, đang đăng nhập thì Back về trang đăng nhập cũng đứng yên. Một dấu `sr_signed` (`in`, `out`) nhớ việc
+  chủ động đăng xuất, để cookie làm mới còn sót không âm thầm mở lại phiên.
 - **Mạng yếu là trạng thái thường.** Mẫu thu bằng trình duyệt lúc mất mạng xếp hàng trong IndexedDB, mang `clientKey` do
   máy sinh; `api` gặp khoá trùng thì trả lại đúng mẫu đã có, không báo lỗi; trang nói rõ "đang chờ gửi". Mỗi mẫu trong
   hàng chỉ gửi bằng phiên của chính người đã thu.
@@ -5494,7 +5501,8 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   - access JWT ngắn hạn (`JWT_ACCESS_TTL`, 15 phút) chỉ nằm trong bộ nhớ trình duyệt; refresh dài hạn trong cookie
     httpOnly, SameSite strict, đường `/api/auth`, xoay vòng mỗi lần làm mới; một refresh cũ dùng lại thì phiên ấy đóng;
   - sai mật khẩu nhiều lần thì khoá theo email và theo địa chỉ IP; email lạ và mật khẩu sai nhận cùng một câu trả lời;
-  - đổi vai, khoá tài khoản hay đặt lại mật khẩu cắt ngay mọi phiên và mọi access token của người ấy;
+  - đổi vai, khoá tài khoản hay đặt lại mật khẩu cắt ngay mọi phiên và mọi access token của người ấy; tự đổi mật khẩu
+    cũng đóng mọi phiên, kể cả trình duyệt đang dùng, rồi người ấy đăng nhập lại bằng mật khẩu mới;
   - guard toàn cục: route không khai `@Public()` thì phải đăng nhập, và vai, phạm vi xét ở mọi route; `USER` chạm thứ
     ngoài phạm vi thì nhận 404 như thứ không tồn tại;
   - cookie `secure` bật bằng `COOKIE_SECURE` khi có TLS (máy chủ công ty); LAN demo chạy HTTP. ADMIN đầu tiên do
