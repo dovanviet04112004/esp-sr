@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 
-import type { INestApplication } from "@nestjs/common";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
 import { QueueEvents, Worker } from "bullmq";
 import { Redis } from "ioredis";
@@ -14,13 +14,13 @@ import { QUEUE_TOKEN, type Queues } from "../src/queue/queue.module.js";
 import { QUEUE } from "../src/queue/queues.js";
 
 describe("queues (e2e)", () => {
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let queues: Queues;
 
   before(async () => {
     void validateEnv();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
     configure(app);
     await app.init();
     queues = app.get<Queues>(QUEUE_TOKEN);

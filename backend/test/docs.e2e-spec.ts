@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { Test } from "@nestjs/testing";
+import request from "supertest";
+
+import { AppModule } from "../src/app.module.js";
+import { configure, DOCS_PATH } from "../src/bootstrap.js";
+import { validateEnv } from "../src/config/env.schema.js";
+
+const METHODS = ["get", "post", "put", "patch", "delete"] as const;
+const ERROR_REF = "#/components/schemas/ErrorBody";
+const CODE = /^[A-Z0-9_]+$/;
+const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/iu;
+
+interface Answer {
+  description?: string;
+  content?: Record<string, { schema?: { $ref?: string }; example?: { statusCode?: number; message?: string; path?: string } }>;
+}
+
+interface Operation {
+  summary?: string;
+  description?: string;
+  tags?: string[];
+  responses?: Record<string, Answer>;
+}
+
+interface ApiDoc {
+  info: { title?: string; description?: string };
+  tags?: { name: string; description?: string }[];
+  paths: Record<string, Partial<Record<(typeof METHODS)[number], Operation>>>;
+  components?: { schemas?: Record<string, { properties?: Record<string, { description?: string }> }> };
+}
+
+/** What breaks the reference rules of KEHOACH 4.10, one line per fault; empty when the reference holds. */
+function faults(doc: ApiDoc): string[] {
+  const found: string[] = [];
+  const vietnamese = (where: string, text: string | undefined) => {
+    if (!text || !VIETNAMESE.test(text)) {
+      found.push(`${where}: not Vietnamese`);
+    }
+  };
+  vietnamese("info.title", doc.info.title);
+  vietnamese("info.description", doc.info.description);
+  const tags = new Map((doc.tags ?? []).map((tag) => [tag.name, tag.description]));
+  for (const [name, description] of tags) {
+    vietnamese(`tag ${name}`, description);
+  }
+  for (const [path, item] of Object.entries(doc.paths)) {
+    for (const method of METHODS) {
+      const operation = item[method];
+      if (!operation) {
+        continue;
+      }
+      const at = `${method.toUpperCase()} ${path}`;
+      vietnamese(`${at} summary`, operation.summary);
+      if (!operation.tags?.length || !operation.tags.every((tag) => tags.has(tag))) {
+        found.push(`${at}: tag missing or not declared`);
+      }
+      const answers = Object.entries(operation.responses ?? {});
+      if (!answers.some(([status, answer]) => status.startsWith("2") && answer.content)) {
+        found.push(`${at}: no typed success answer`);
+      }
+      for (const [status, answer] of answers) {
+        vietnamese(`${at} ${status}`, answer.description);
+        if (Number(status) < 400) {
+          continue;
+        }
+        const media = answer.content?.["application/json"];
+        if (media?.schema?.$ref !== ERROR_REF) {
+          found.push(`${at} ${status}: not ErrorBody`);
+        }
+        const example = media?.example;
+        const concrete = path.replace(/\{[^}]+\}/g, "1");
+        if (example?.statusCode !== Number(status) || !CODE.test(example.message ?? "") || example.path !== concrete) {
+          found.push(`${at} ${status}: example does not match`);
+        }
+      }
+    }
+  }
+  for (const [name, schema] of Object.entries(doc.components?.schemas ?? {})) {
+    for (const [field, property] of Object.entries(schema.properties ?? {})) {
+      vietnamese(`${name}.${field}`, property.description);
+    }
+  }
+  return found;
+}
+
+describe("api reference (e2e)", () => {
+  let app: NestExpressApplication;
+  let doc: ApiDoc;
+
+  before(async () => {
+    void validateEnv();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    configure(app);
+    await app.init();
+    doc = (await request(app.getHttpServer()).get(`/${DOCS_PATH}/json`).expect(200)).body as ApiDoc;
+  });
+
+  after(async () => {
+    await app.close();
+  });
+
+  it("serves the reference page", async () => {
+    const res = await request(app.getHttpServer()).get(`/${DOCS_PATH}`);
+    assert.equal(res.status, 200);
+    assert.match(res.text, /swagger-ui/);
+  });
+
+  it("documents every operation in Vietnamese, with a declared tag, a typed answer and ErrorBody errors", () => {
+    assert.ok(Object.keys(doc.paths).includes("/api/health"));
+    assert.deepEqual(faults(doc), []);
+  });
+
+  it("says who may call each operation", () => {
+    assert.match(doc.paths["/api/health"]?.get?.description ?? "", /^\*\*Công khai: không cần đăng nhập\.\*\*/);
+  });
+
+  it("catches a reference that breaks each rule", () => {
+    const broken = structuredClone(doc);
+    const health = broken.paths["/api/health"]?.get;
+    const unavailable = health?.responses?.["503"]?.content?.["application/json"];
+    assert.ok(health && unavailable?.schema && unavailable.example);
+    delete health.summary;
+    health.tags = ["undeclared"];
+    unavailable.schema.$ref = "#/components/schemas/HealthView";
+    unavailable.example.statusCode = 400;
+    const message = broken.components?.schemas?.ErrorBody?.properties?.message;
+    assert.ok(message);
+    message.description = "UPPER_SNAKE code, never a sentence";
+    assert.deepEqual(faults(broken).sort(), [
+      "ErrorBody.message: not Vietnamese",
+      "GET /api/health 503: example does not match",
+      "GET /api/health 503: not ErrorBody",
+      "GET /api/health summary: not Vietnamese",
+      "GET /api/health: tag missing or not declared",
+    ]);
+  });
+
+  it("answers an unknown route with ROUTE_NOT_FOUND in the ErrorBody shape", async () => {
+    const res = await request(app.getHttpServer()).get("/api/no-such-route");
+    assert.equal(res.status, 404);
+    assert.equal(res.body.message, "ROUTE_NOT_FOUND");
+    assert.equal(res.body.path, "/api/no-such-route");
+    assert.ok(!Number.isNaN(Date.parse(res.body.ts)));
+  });
+
+  it("answers a body that is not JSON with BODY_INVALID, not a parser's prose", async () => {
+    const res = await request(app.getHttpServer())
+      .post("/api/health")
+      .set("Content-Type", "application/json")
+      .send("{ not json");
+    assert.equal(res.status, 400);
+    assert.equal(res.body.message, "BODY_INVALID");
+  });
+
+  it("answers a body past the parser's limit with BODY_TOO_LARGE", async () => {
+    const res = await request(app.getHttpServer())
+      .post("/api/health")
+      .set("Content-Type", "application/json")
+      .send(JSON.stringify({ filler: "x".repeat(200_000) }));
+    assert.equal(res.status, 413);
+    assert.equal(res.body.message, "BODY_TOO_LARGE");
+  });
+});
