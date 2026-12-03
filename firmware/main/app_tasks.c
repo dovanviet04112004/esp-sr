@@ -38,6 +38,7 @@
 #include "svc_speak.h"
 #include "svc_vision.h"
 #include "sys_storage.h"
+#include "sys_time.h"
 
 #define CORE_FRAME 1    // hard 16 ms deadline; phu_task only below it (KEHOACH 5.1)
 #define CORE_BUFFERED 0 // Wi-Fi, lwIP and every task a queue shields
@@ -529,6 +530,8 @@ static void dieu_task(void *arg)
                 capture_for(w, vision_mode(cmd.capture_mode));
             } else if (cmd.op == DEVICE_CMD_OP_SET_CONFIG) {
                 set_config(w, &cmd);
+            } else if (cmd.op == DEVICE_CMD_OP_SET_TIME && cmd.has_utc_ms) {
+                sys_time_offer(cmd.utc_ms, esp_timer_get_time(), "host");
             }
         }
         app_ota_step(w->ota, w->system);
