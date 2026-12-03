@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { HttpException, HttpStatus, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { JwtService } from "@nestjs/jwt";
 import type { User } from "@prisma/client";
 
@@ -16,9 +17,11 @@ import {
   DOCS_SESSION_TTL_S,
   JWT_ALGORITHM,
   normalEmail,
+  SESSIONS_CUT,
   ttlToMs,
   type AccessClaims,
   type RefreshClaims,
+  type SessionsCut,
 } from "./auth.types.js";
 import { LoginLockout } from "./login-lockout.service.js";
 import { hashPassword, verifyPassword } from "./password.js";
@@ -53,6 +56,7 @@ export class AuthService {
     private readonly redis: RedisService,
     private readonly lockout: LoginLockout,
     private readonly audit: AuditService,
+    private readonly bus: EventEmitter2,
   ) {}
 
   async signIn(email: string, password: string, from: SignedInFrom): Promise<IssuedTokens> {
@@ -135,6 +139,7 @@ export class AuthService {
     if ((await this.redis.quick((client) => client.set(AUTH_KEYS.sessionCut(sessionId), "1", "EX", keepS))) === null) {
       this.log.warn("session cut not written; its access token runs to its own expiry");
     }
+    this.bus.emit(SESSIONS_CUT, { userIds: [], sessionIds: [sessionId] } satisfies SessionsCut);
   }
 
   /** Sign every browser of an account out and end its access tokens now: a new role, a lock, a new password. */
@@ -145,6 +150,7 @@ export class AuthService {
     if ((await this.redis.quick((client) => client.set(AUTH_KEYS.accessCutoff(userId), String(at), "EX", keepS))) === null) {
       this.log.warn("access cutoff not written; tokens run to their own expiry");
     }
+    this.bus.emit(SESSIONS_CUT, { userIds: [userId] } satisfies SessionsCut);
   }
 
   /** Whether an access token predates its account's cutoff or its own session's sign-out. */

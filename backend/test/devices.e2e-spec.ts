@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { after, before, describe, it } from "node:test";
+
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { Test } from "@nestjs/testing";
+import type { Role } from "@prisma/client";
+import { io, type Socket } from "socket.io-client";
+import request from "supertest";
+
+import { AppModule } from "../src/app.module.js";
+import { configure } from "../src/bootstrap.js";
+import { validateEnv } from "../src/config/env.schema.js";
+import { PrismaService } from "../src/database/prisma.service.js";
+import { hashPassword } from "../src/modules/auth/password.js";
+import { MqttService } from "../src/modules/mqtt/mqtt.service.js";
+import { SOCKET_PATH } from "../src/modules/realtime/realtime.gateway.js";
+
+const PASSWORD = "mot-mat-khau-thu-dai";
+// Long enough for a socket.io frame to cross loopback, short enough that a quiet socket reads as quiet.
+const QUIET_MS = 400;
+
+type Who = "engineer" | "owner" | "stranger";
+
+const sample = (levelDbfs: number, vad: boolean) => ({ doaDeg: 90, doaConf: 200, vad, levelDbfs, gainDb: 6 });
+
+describe("device registry and the live feed (e2e)", () => {
+  let app: NestExpressApplication;
+  let db: PrismaService;
+  let mqtt: MqttService;
+  let base = "";
+  const run = randomUUID().slice(0, 8);
+  const board = `sr-t6-${run}`;
+  const listed = [`sr-t6a-${run}`, `sr-t6b-${run}`];
+  const users = {} as Record<Who, { id: string; email: string; token: string }>;
+  const sockets: Socket[] = [];
+
+  const as = (who: Who) => ({
+    get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
+    post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
+  });
+  const send = (topic: string, body: unknown, retained = false) =>
+    mqtt.ingest(`sr/${board}/up/${topic}`, Buffer.from(JSON.stringify(body)), retained);
+  const heartbeat = () => ({
+    deviceId: board,
+    fw: "1.4.2",
+    models: "img-3fa2c1d0",
+    uptimeS: 120,
+    heapInternalFree: 61_000,
+    heapInternalMin: 27_648,
+    dmaOverflows: 0,
+    framesDropped: 0,
+    cleanDropped: 0,
+    eventsDropped: 0,
+  });
+
+  function listen(who: Who): Promise<{ socket: Socket; heard: { feed: string; deviceId: string }[] }> {
+    const socket = io(`${base}/feed`, { path: SOCKET_PATH, auth: { token: users[who].token }, transports: ["websocket"] });
+    sockets.push(socket);
+    const heard: { feed: string; deviceId: string }[] = [];
+    socket.onAny((feed: string, news: { deviceId: string }) => heard.push({ feed, deviceId: news.deviceId }));
+    return new Promise((resolve, reject) => {
+      socket.on("connect", () => resolve({ socket, heard }));
+      socket.on("connect_error", reject);
+    });
+  }
+
+  before(async () => {
+    void validateEnv();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    configure(app);
+    await app.listen(0, "127.0.0.1");
+    base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+    db = app.get(PrismaService);
+    mqtt = app.get(MqttService);
+    const hash = await hashPassword(PASSWORD);
+    const roles: Record<Who, Role> = { engineer: "ENGINEER", owner: "USER", stranger: "USER" };
+    for (const [who, role] of Object.entries(roles) as [Who, Role][]) {
+      const email = `${who}-t6-${run}@test.local`;
+      const user = await db.user.create({ data: { email, name: who, role, passwordHash: hash } });
+      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ email, password: PASSWORD });
+      users[who] = { id: user.id, email, token: res.body.accessToken as string };
+    }
+  });
+
+  after(async () => {
+    for (const socket of sockets) {
+      socket.close();
+    }
+    const ids = Object.values(users).map((one) => one.id);
+    await db.device.deleteMany({ where: { deviceId: { in: [board, ...listed] } } });
+    await db.auditLog.deleteMany({ where: { OR: [{ actorId: { in: ids } }, { subjectId: { in: [board, ...listed] } }] } });
+    await db.user.deleteMany({ where: { id: { in: ids } } });
+    await app.close();
+  });
+
+  it("takes a board it has never seen in as PENDING, shown to staff only", async () => {
+    assert.equal(await send("status", { deviceId: board, state: "ONLINE", fw: "1.4.2" }), true);
+    const row = await db.device.findUnique({ where: { deviceId: board } });
+    assert.equal(row?.status, "PENDING");
+    assert.equal(row?.online, true);
+    const pending = await as("engineer").get("/api/devices/pending");
+    assert.ok((pending.body as { deviceId: string }[]).some((one) => one.deviceId === board));
+    assert.ok(!(((await as("engineer").get("/api/devices")).body as { deviceId: string }[]).some((one) => one.deviceId === board)));
+    assert.equal((await as("owner").get("/api/devices/pending")).status, 403);
+  });
+
+  it("refuses a report off its schema and changes nothing", async () => {
+    const { heapInternalMin: _dropped, ...broken } = heartbeat();
+    assert.equal(await send("heartbeat", broken), true);
+    const snapshot = await db.deviceSnapshot.findUnique({ where: { deviceId: board } });
+    assert.equal(snapshot?.heartbeat ?? null, null);
+  });
+
+  it("keeps a PENDING board's latest reports but none of its events", async () => {
+    await send("heartbeat", heartbeat());
+    await send("event", { deviceId: board, seq: 1, kind: "WAKE", scorePermille: 900 });
+    const device = await db.device.findUnique({ where: { deviceId: board }, include: { snapshot: true } });
+    assert.equal(device?.fwVersion, "1.4.2");
+    assert.equal(device?.modelsVersion, "img-3fa2c1d0");
+    assert.equal((device?.snapshot?.heartbeat as { uptimeS?: number } | null)?.uptimeS, 120);
+    assert.equal(await db.deviceEvent.count({ where: { deviceId: board } }), 0);
+  });
+
+  it("takes a batch of waiting boards in at once and gives them an owner", async () => {
+    const res = await as("engineer")
+      .post("/api/devices/accept")
+      .send({ deviceIds: [board], ownerId: users.owner.id, chip: "esp32s3", board: "C" });
+    assert.equal(res.status, 200, res.text);
+    const taken = (res.body as { status: string; chip: string; board: string }[])[0];
+    assert.deepEqual([taken?.status, taken?.chip, taken?.board], ["ACTIVE", "esp32s3", "C"]);
+    const mine = (await as("owner").get("/api/devices")).body as { deviceId: string }[];
+    assert.ok(mine.some((one) => one.deviceId === board));
+    const theirs = (await as("stranger").get("/api/devices")).body as { deviceId: string }[];
+    assert.ok(!theirs.some((one) => one.deviceId === board));
+    assert.equal((await as("stranger").get(`/api/devices/${board}`)).body.message, "DEVICE_NOT_FOUND");
+  });
+
+  it("keeps an ACTIVE board's events and folds its telemetry into one row a minute", async () => {
+    await send("event", { deviceId: board, seq: 2, kind: "COMMAND", commandId: "bat_den", scorePermille: 910, marginPermille: 300 });
+    await send("telemetry", { deviceId: board, seq: 1, state: "LISTEN", samples: [sample(-40, true), sample(-30, false)] });
+    await send("telemetry", { deviceId: board, seq: 2, state: "LISTEN", samples: [sample(-20, true)] });
+    const events = await db.deviceEvent.findMany({ where: { deviceId: board } });
+    assert.deepEqual(events.map((one) => [one.kind, one.commandId]), [["COMMAND", "bat_den"]]);
+    const rows = await db.telemetry.findMany({ where: { deviceId: board } });
+    assert.ok(rows.length >= 1 && rows.length <= 2, "two batches land in one minute, or two across its edge");
+    const total = rows.reduce((sum, one) => sum + one.samples, 0);
+    assert.equal(total, 3);
+    assert.equal(rows.reduce((sum, one) => sum + one.voicedSamples, 0), 2);
+    assert.equal(Math.max(...rows.map((one) => one.levelDbfsPeak)), -20);
+    const detail = await as("owner").get(`/api/devices/${board}`);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.events[0].kind, "COMMAND");
+  });
+
+  it("refuses a chip the model images are not built for, naming the field", async () => {
+    const res = await as("engineer").post("/api/devices").send({ items: [{ deviceId: listed[1], chip: "esp32" }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.message, "VALIDATION_FAILED");
+    assert.deepEqual(res.body.fields, ["items.0.chip"]);
+  });
+
+  it("marks the board OFFLINE when its last will arrives", async () => {
+    await send("status", { deviceId: board, state: "OFFLINE" }, true);
+    const row = await db.device.findUnique({ where: { deviceId: board } });
+    assert.equal(row?.online, false);
+  });
+
+  it("puts a list in the registry line by line and says why a line was refused", async () => {
+    const res = await as("engineer").post("/api/devices").send({
+      items: [
+        { deviceId: listed[0], name: "Board phòng khách", ownerEmail: users.owner.email },
+        { deviceId: listed[0], name: "Lặp lại" },
+        { deviceId: listed[1], ownerEmail: `nobody-${run}@test.local` },
+      ],
+    });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.body.added, [listed[0]]);
+    assert.deepEqual(
+      (res.body.refused as { deviceId: string; code: string }[]).map((one) => one.code).sort(),
+      ["DUPLICATE", "OWNER_NOT_FOUND"],
+    );
+    const row = await db.device.findUnique({ where: { deviceId: listed[0] } });
+    assert.equal(row?.status, "ACTIVE");
+    assert.equal(row?.ownerId, users.owner.id);
+  });
+
+  it("tells staff and the board's owner as reports arrive, and nobody else", async () => {
+    const staff = await listen("engineer");
+    const owner = await listen("owner");
+    const stranger = await listen("stranger");
+    await send("status", { deviceId: board, state: "ONLINE", fw: "1.4.2" });
+    await send("heartbeat", heartbeat());
+    await new Promise((done) => setTimeout(done, QUIET_MS));
+    for (const { heard } of [staff, owner]) {
+      assert.ok(heard.some((one) => one.feed === "device" && one.deviceId === board));
+    }
+    assert.ok(!stranger.heard.some((one) => one.deviceId === board));
+  });
+
+  it("refuses a socket without a live ticket", async () => {
+    const socket = io(`${base}/feed`, { path: SOCKET_PATH, auth: { token: "x.y.z" }, transports: ["websocket"], reconnection: false });
+    sockets.push(socket);
+    const cut = await new Promise<boolean>((done) => {
+      socket.on("disconnect", () => done(true));
+      setTimeout(() => done(false), QUIET_MS * 3);
+    });
+    assert.ok(cut);
+  });
+});

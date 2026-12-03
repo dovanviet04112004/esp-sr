@@ -61,14 +61,76 @@ model AuditLog {
   @@index([actorId, ts])
 }
 
-/// A board and its owner, the row USER's scope is read from; the registry fields arrive with E16-T6.
+/// PENDING is a board seen on the broker that nobody has taken in yet (KEHOACH 10.6).
+enum DeviceStatus {
+  PENDING
+  ACTIVE
+}
+
+/// A board in the registry; USER's scope is read from ownerId.
 model Device {
-  id        String   @id @default(uuid())
-  deviceId  String   @unique
-  ownerId   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  owner     User?    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  id            String          @id @default(uuid())
+  deviceId      String          @unique
+  name          String?
+  status        DeviceStatus    @default(PENDING)
+  /// esp32s3 or esp32s31, set by hand until the board reports it (KEHOACH 10.5)
+  chip          String?
+  board         String?
+  fwVersion     String?
+  modelsVersion String?
+  online        Boolean         @default(false)
+  lastSeenAt    DateTime?
+  ownerId       String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  owner         User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  snapshot      DeviceSnapshot?
+  events        DeviceEvent[]
+  telemetry     Telemetry[]
 
   @@index([ownerId])
+  @@index([status])
+}
+
+/// The latest of each report a board sends, as it came; the series live in the tables below.
+model DeviceSnapshot {
+  deviceId    String    @id
+  status      Json?
+  statusAt    DateTime?
+  heartbeat   Json?
+  heartbeatAt DateTime?
+  sensors     Json?
+  sensorsAt   DateTime?
+  telemetry   Json?
+  telemetryAt DateTime?
+  device      Device    @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+}
+
+/// One up/event of an ACTIVE board.
+model DeviceEvent {
+  id          BigInt   @id @default(autoincrement())
+  deviceId    String
+  seq         Int
+  kind        String
+  commandId   String?
+  speakerId   String?
+  payload     Json
+  receivedAt  DateTime @default(now())
+  device      Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@index([deviceId, receivedAt])
+}
+
+/// One board's telemetry folded into one minute; each up/telemetry adds to the row (KEHOACH 10.5).
+model Telemetry {
+  deviceId      String
+  minute        DateTime
+  samples       Int
+  voicedSamples Int
+  levelDbfsSum  Int
+  levelDbfsPeak Int
+  gainDbSum     Int
+  device        Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@id([deviceId, minute])
 }

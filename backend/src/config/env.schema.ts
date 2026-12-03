@@ -27,12 +27,20 @@ export const envSchema = z
     // Traefik stands in front, so the client's address is one hop back.
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(4).default(0),
     API_DOCS: z.enum(["open", "admin", "off"]).optional(),
+    // No MQTT_URL leaves the bridge to the boards off, as in CI, where no broker runs (KEHOACH 10.6).
+    MQTT_URL: z.string().url().optional(),
+    MQTT_USERNAME: z.string().min(1).default("svc-api"),
+    MQTT_PASSWORD: z.string().min(1).optional(),
+    MQTT_CLIENT_ID: z.string().min(1).optional(),
     // Read only by prisma/seed.ts, which makes the first ADMIN from them.
     SEED_ADMIN_EMAIL: z.email().optional(),
     SEED_ADMIN_PASSWORD: z.string().min(10).max(128).optional(),
   })
   .superRefine((env, ctx) => {
     // One secret under both kinds of token lets a refresh token pass as an access token.
+    if (env.MQTT_URL && !env.MQTT_PASSWORD) {
+      ctx.addIssue({ code: "custom", path: ["MQTT_PASSWORD"], message: "MQTT_PASSWORD is required when MQTT_URL is set" });
+    }
     if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
       ctx.addIssue({ code: "custom", path: ["JWT_REFRESH_SECRET"], message: "JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET" });
     }
@@ -40,6 +48,8 @@ export const envSchema = z
   .transform((env) => ({
     ...env,
     API_DOCS: env.API_DOCS ?? (env.NODE_ENV === "production" ? ("admin" as const) : ("open" as const)),
+    // A persistent session keeps QoS 1 messages across a restart; tests open a clean one each, so they never share it.
+    MQTT_CLIENT_ID: env.MQTT_CLIENT_ID ?? (env.NODE_ENV === "test" ? undefined : "svc-api"),
   }));
 
 export type Env = z.output<typeof envSchema>;

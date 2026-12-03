@@ -16,6 +16,14 @@ export interface RefreshClaims {
 
 export const JWT_ALGORITHM = "HS256";
 
+/** Raised when sessions close, all of an account's or only the named ones, so their sockets close too. */
+export const SESSIONS_CUT = "auth.sessionsCut";
+
+export interface SessionsCut {
+  userIds: string[];
+  sessionIds?: string[];
+}
+
 export const REFRESH_COOKIE = "sr_refresh";
 // Only the auth routes ever see the refresh cookie (KEHOACH 10.14).
 export const REFRESH_PATH = "/api/auth";

@@ -27,6 +27,7 @@ import type { ErrorBody } from "./common/dto/error-body.dto.js";
 import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter.js";
 import type { Env } from "./config/env.schema.js";
 import { AuthService } from "./modules/auth/auth.service.js";
+import { FeedAdapter } from "./modules/realtime/realtime.gateway.js";
 import { DOCS_COOKIE, DOCS_SESSION_TTL_S, REFRESH_COOKIE } from "./modules/auth/auth.types.js";
 
 export const API_PREFIX = "api";
@@ -36,6 +37,7 @@ export const DOCS_PATH = `${API_PREFIX}/docs`;
 export const API_TAGS: Record<string, string> = {
   auth: "Đăng nhập, phiên, mật khẩu của chính mình, và vé mở tài liệu này.",
   users: "Tài khoản và vai; chỉ ADMIN.",
+  devices: "Sổ thiết bị: board đã nhận, board chờ nhận, tin mới nhất và sự kiện của từng board.",
   audit: "Nhật ký ai đã làm gì; chỉ ADMIN đọc.",
   health: "Tình trạng của api và các dịch vụ nó cần.",
 };
@@ -191,7 +193,9 @@ export function configure(app: NestExpressApplication): void {
   }
   app.use(helmet());
   app.use(cookieParser());
-  app.enableCors({ origin: config.get("CORS_ORIGIN", { infer: true }), credentials: true });
+  const origins = config.get("CORS_ORIGIN", { infer: true }).split(",");
+  app.enableCors({ origin: origins, credentials: true });
+  app.useWebSocketAdapter(new FeedAdapter(app, origins));
   // Parsers registered here make Nest skip its own, so bodyFault sits right behind them.
   app.useBodyParser("json");
   app.useBodyParser("urlencoded", { extended: true });

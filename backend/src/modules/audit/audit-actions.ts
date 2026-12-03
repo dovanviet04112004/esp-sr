@@ -6,6 +6,9 @@ export const AUDIT_ACTIONS = {
   USER_PASSWORD: "user.password",
   USER_LOCKED: "user.locked",
   OWN_PASSWORD: "auth.password",
+  DEVICE_ADD: "device.add",
+  DEVICE_ACCEPT: "device.accept",
+  DEVICE_UPDATE: "device.update",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -14,6 +17,7 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
 export const AUDIT_SUBJECTS = {
   ROUTE: "route",
   USER: "user",
+  DEVICE: "device",
 } as const;
 
 export type AuditSubject = (typeof AUDIT_SUBJECTS)[keyof typeof AUDIT_SUBJECTS];
