@@ -2198,3 +2198,16 @@ không phải lệnh trên các phiên Cửa 3. Đo bằng script chẩn đoán 
 - `percentile` gập thắng hàng đang chạy ở cùng số nhận nhầm (186 so với 180). Ở ngưỡng chọn trên `val` cả ba hàng cùng
   172 / 1 trên Cửa 3; `percentile` gập chọn ngưỡng chặt hơn, nhận nhầm 0 và nhận 13 câu ngoài bộ trên `val`, so với 1
   và 17.
+
+**Đối chứng của QAT: học tiếp float** (`cache/scripts/ctc_float_ft.py`, 13:28–13:43). Mạng float của run sản phẩm học
+tiếp đúng như QAT học đồ thị của nó (pool của bản dựng v9, cùng seed rút lô, cùng che, 2 000 bước, tốc độ học 3·10⁻⁵
+giảm cosin về 10⁻⁶) nhưng không lượng tử giả; rồi chấm float và hàng `percentile` gập của nó.
+
+| Mạng sản phẩm | Lỗi đơn vị `val` | Lỗi đơn vị `test` | Cửa 3 ở 1/150, float | Cửa 3 ở 1/150, int8 |
+|---|---|---|---|---|
+| không học tiếp | 0,345 | 0,379; `percentile` gập 0,387 | 183 | 186 |
+| học tiếp float trên v9 | 0,340 | 0,370; `percentile` gập 0,378 | **173** | **171** |
+| QAT trên v9 | 0,347 (int8) | 0,374 (int8) | — | 176 |
+
+- Học tiếp trên v9, float hay int8, hạ lỗi đơn vị trên câu mô phỏng và làm mất 10–15 lệnh trên phiên thu thật: cái hại
+  của QAT ở §17 không do int8. Phần int8 của QAT vẫn có ích: hơn học tiếp float rồi lượng tử 0,004 lỗi đơn vị và 5 lệnh.
