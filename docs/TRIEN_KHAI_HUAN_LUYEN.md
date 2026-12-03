@@ -109,7 +109,34 @@ Môi trường dựng đúng theo `ml/uv.lock`, kể cả bản torch, để k�
 
 ### 4.6 API job
 
-Tạo job (lệnh, commit, tham số), đọc trạng thái và log, huỷ job. `host/` dùng API này để tự chạy chuỗi khi đủ mẫu.
+Các thao tác job mà trang web đã có, gọi được bằng token thay cho đăng nhập và bấm tay. Sau API vẫn là hàng đợi và máy GPU
+hiện có. Token theo dự án, cùng cơ chế với API Kho âm thanh (§4.3).
+
+| Thao tác | Vào | Ra |
+|---|---|---|
+| Tạo job | Lệnh, commit (sha hay tên nhánh, chốt thành sha lúc tạo), danh sách `TÊN=giá trị` | Số job. Từ chối khi lệnh không có trong `server_goals.json` của commit ấy, hay tên tham số không phải chữ hoa |
+| Xem job | Số job | Trạng thái (chờ, đang chạy, xong, lỗi, đã huỷ), lúc tạo, bắt đầu, kết thúc, mã thoát, lệnh, commit, tham số, các thư mục run mới |
+| Đọc log | Số job, vị trí đã đọc | Phần log từ vị trí ấy |
+| Huỷ | Số job | Gửi SIGINT; quá thời gian chờ mà chưa dừng thì buộc dừng |
+| Liệt kê | Lọc theo trạng thái, theo lệnh | Danh sách job, mới nhất trước |
+| Lấy `repo.diff` | Số job | Diff của job, khi lệnh có sửa file trong repo |
+
+Thư mục run mới là các thư mục mà job tạo dưới `artifacts/`, lấy bằng cách so danh sách thư mục trước và sau khi job
+chạy; bên gọi dựa vào đó để biết model vừa học nằm ở đâu.
+
+Ví dụ:
+
+```
+POST /api/projects/ESP_SR/jobs   (kèm token)
+  lệnh wake-train, commit main, tham số ["SET=train.epochs=5"]
+→ job 51
+
+GET /api/jobs/51
+→ xong, run mới: wake/runs/20261203_ab12cd_ef34
+```
+
+Đường dẫn trong ví dụ chỉ để minh hoạ; nền tảng đặt theo quy ước của mình. Nối nhiều job thành chuỗi và báo khi job xong
+do bên gọi lo: máy phát triển và `host/` tạo job kế tiếp sau khi hỏi thấy job trước đã xong.
 
 ## 5. Danh mục lệnh
 
