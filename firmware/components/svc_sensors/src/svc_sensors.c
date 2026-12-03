@@ -62,7 +62,7 @@ static void read_gps(sensors_gps_t *gps)
 {
     drv_gps_fix_t fix;
     drv_gps_poll(&fix);
-    if (fix.has_time) { sys_time_offer(fix.utc_s, esp_timer_get_time()); }
+    if (fix.has_time) { sys_time_offer((int64_t)fix.utc_s * MS_PER_S, fix.utc_heard_us, "GPS"); }
     *gps = (sensors_gps_t){
         .has_fix = fix.has_fix,
         .lat_e7 = fix.lat_e7,
