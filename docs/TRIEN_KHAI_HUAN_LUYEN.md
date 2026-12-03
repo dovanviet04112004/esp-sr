@@ -177,9 +177,7 @@ Nguyên tắc:
 | Nền tảng | Trang huấn luyện âm thanh của ESP_SR, hàng đợi job | Đồng bộ repo, máy GPU `ai-audio` trực tuyến, API Kho âm thanh (P8-10), đọc danh mục lệnh từ repo, API job |
 | Board | OTA ảnh model (KẾ HOẠCH §7.6); bộ lệnh đổi bằng chữ qua `down/commands`; gửi `.WAV` theo khúc qua MQTT, giữ trên thẻ tới khi có `down/ack` (KẾ HOẠCH §3.19) | Trang web thu mẫu, topic MQTT cho mẫu |
 
-## 8. Việc tiếp theo
-
-### 8.1 Chạy thử đầu tiên
+## 8. Chạy thử đầu tiên
 
 1. `make server-data SEND=1` ở máy phát triển: gửi dữ liệu.
 2. `make server-data` trên máy chủ: kiểm dữ liệu đã đủ.
@@ -187,15 +185,3 @@ Nguyên tắc:
 4. `make wake-features`, rồi một lượt `wake-train` ngắn.
 5. `make wake-ptq` cho cả hai chip, so kết quả với máy phát triển.
 6. `make wake-deploy`: ra file `.espdl`.
-
-### 8.2 Việc của repo
-
-- `server_goals.json` và test của nó (KẾ HOẠCH §4.4.2), khi có khuôn `esp-sr.json` của nền tảng.
-- `make server-data SEND=1` gọi API Kho âm thanh, khi API đã chốt; KẾ HOẠCH §4.4.2 sửa cùng lúc.
-
-### 8.3 Cần vào KẾ HOẠCH trước khi viết code
-
-- Firmware: trang web thu mẫu trên board, topic MQTT cho mẫu (`contracts/mqtt_topics.yaml`).
-- `host/`: nhận mẫu, ghi bảng kê, gọi API tải lên và API job, gửi `down/ota`.
-- ml: lệnh nhận mẫu (kiểm bằng chuyển tiếng thành chữ, xếp theo người nói), lệnh chỉnh ngưỡng hay học lại, lệnh đóng ảnh
-  model cho một board.
