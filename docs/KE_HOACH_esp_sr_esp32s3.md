@@ -4134,15 +4134,23 @@ ghim bản, Phosphor, Inter, next-intl, TanStack Query, socket.io-client. Khác 
 ```
 frontend/
 ├── Dockerfile                        # build → node:24-alpine, chạy server standalone
-├── .env.example  ├── package.json  ├── next.config.ts  ├── tsconfig.json
+├── .env.example  ├── .dockerignore  ├── package.json  ├── next.config.ts  ├── tsconfig.json  ├── postcss.config.mjs
+├── proxy.ts                          # next-intl: địa chỉ trần về /vi
+├── i18n/{routing.ts, request.ts, navigation.ts}
 ├── messages/{vi.json, en.json}       # mọi chữ hiện ra, không chữ cứng trong component
+├── public/{manifest.webmanifest, logo.svg, favicon.ico, icon-192.png, icon-512.png, icon-maskable.png, apple-touch-icon.png}
+├── lib/{nav.ts, theme.ts, env.ts, cn.ts}   # nav.ts: bảng mục điều hướng của mọi vai, cho thanh bên lẫn thanh tab
 ├── lib/{api.ts, socket.ts, fault.ts, format.ts, generated/}   # generated/ sinh từ contracts/
 ├── components/
-│   ├── ui/                           # chỉ thứ Kumo không có, như face attendance
+│   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
+│   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx}   # chỉ thứ Kumo không có, như face attendance
 │   ├── devices/  ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   └── jobs/{log-stream.tsx, progress.tsx}
-└── app/[locale]/
-    ├── (auth)/login/page.tsx
+└── app/
+    ├── globals.css  ├── providers.tsx
+    └── [locale]/
+    ├── layout.tsx  ├── page.tsx  ├── error.tsx  ├── not-found.tsx  ├── [...rest]/page.tsx
+    ├── (auth)/{layout.tsx, login/page.tsx}
     └── (dashboard)/
         ├── layout.tsx  ├── overview/page.tsx
         ├── devices/{page.tsx, [id]/page.tsx}
@@ -4151,7 +4159,8 @@ frontend/
         ├── speakers/page.tsx  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
         ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/page.tsx
         ├── releases/{page.tsx, [id]/page.tsx}  ├── rules/page.tsx  ├── notifications/page.tsx
-        └── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
+        ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
+        └── me/page.tsx               # giao diện, ngôn ngữ của người đang dùng: ô thứ năm của thanh tab `USER`
 ```
 
 ### 4.12 `worker/` — Python, việc tính toán của hệ web (§10.8, §10.9)
