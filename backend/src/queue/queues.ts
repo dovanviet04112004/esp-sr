@@ -1,0 +1,16 @@
+/** Every queue of the api and its job names, declared once (KEHOACH 10.2): short work only; training runs from the
+ *  job table the worker reads. */
+export const QUEUE = {
+  notify: "notify",
+  rules: "rules",
+} as const;
+
+export type QueueName = (typeof QUEUE)[keyof typeof QUEUE];
+
+/** Every job name; a processor reads it from the job. */
+export const JOB = {
+  deliver: "deliver",
+  sweep: "sweep",
+} as const;
+
+export type JobName = (typeof JOB)[keyof typeof JOB];
