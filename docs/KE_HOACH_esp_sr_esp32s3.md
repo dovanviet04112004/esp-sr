@@ -4105,11 +4105,15 @@ backend/
     │   ├── dto/error-body.dto.ts     # khuôn lỗi duy nhất: statusCode, message là mã, fields, path, ts
     │   ├── filters/all-exceptions.filter.ts   # mọi lỗi ra ErrorBody; lỗi lạ chỉ ra INTERNAL_ERROR
     │   ├── decorators/api-docs.decorator.ts   # ApiErrors: mỗi mã lỗi của thao tác một dòng trong Swagger
-    │   ├── guards/{jwt-auth, roles, scope}.guard.ts   # scope: USER chỉ chạm board và mẫu của mình (§10.4)
+    │   ├── decorators/{public, roles, scoped, viewer, audited}.decorator.ts   # khai trên route, guard và Swagger đọc lại
+    │   ├── guards/{jwt-auth, roles, scope}.guard.ts   # toàn cục, mặc định phải đăng nhập; scope: USER chỉ chạm board
+    │   │                             #   và mẫu của mình (§10.4), ngoài tầm thì như không có
     │   ├── interceptors/audit.interceptor.ts   # mỗi lần ghi một dòng AuditLog
     │   └── storage/minio.service.ts  # URL ký có hạn, tải lên, sha256
     ├── modules/
-    │   ├── auth/  ├── users/  ├── sites/
+    │   ├── auth/                     # đăng nhập, phiên làm mới xoay vòng, khoá khi sai nhiều, vé mở tài liệu API
+    │   ├── users/                    # tài khoản và vai, chỉ ADMIN; đổi vai, khoá, đặt lại mật khẩu cắt mọi phiên
+    │   ├── sites/
     │   ├── devices/                  # sổ thiết bị, chờ nhận, snapshot, telemetry gộp
     │   ├── captures/                 # lần chụp, khung, ghi chú của board C: đọc, lọc, URL ký
     │   ├── sensors/                  # chuỗi số đo và vị trí của board C
@@ -4125,7 +4129,8 @@ backend/
     │   ├── models/                   # sổ model, ảnh model theo chip
     │   ├── releases/                 # bản phát hành, rollout, down/ota
     │   ├── rules/                    # luật nhắc: xét sự kiện, lịch
-    │   ├── notifications/  ├── audit/  ├── realtime/   # socket.io
+    │   ├── notifications/  ├── realtime/   # socket.io
+    │   ├── audit/                    # ghi AuditLog, đọc lại cho ADMIN
     │   ├── search/                   # GET /search: chỉ đọc, không giữ bảng, qua guard phạm vi (§10.12)
     │   └── health/                   # GET /health: Postgres, Redis, MinIO
     ├── queue/{queue.module.ts, queues.ts, processors/}   # BullMQ: thông báo, lịch luật
@@ -4165,6 +4170,7 @@ frontend/
 ├── public/{manifest.webmanifest, logo.svg, favicon.ico, icon-192.png, icon-512.png, icon-maskable.png, apple-touch-icon.png}
 ├── lib/{nav.ts, theme.ts, env.ts, cn.ts}   # nav.ts: bảng mục điều hướng của mọi vai, cho thanh bên lẫn thanh tab
 ├── lib/{api.ts, socket.ts, fault.ts, format.ts, generated/}   # generated/ sinh từ contracts/
+├── lib/auth.ts                       # phiên: access token chỉ trong bộ nhớ, cookie làm mới mở lại phiên khi tải trang
 ├── components/
 │   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
 │   ├── nav/{section-bar.tsx, breadcrumb.tsx}   # thanh tab phụ của một mục; vệt điều hướng của thanh trên
@@ -5484,8 +5490,15 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 
 ### 10.14 Bảo mật và riêng tư
 
-- Đăng nhập JWT ngắn hạn cộng cookie làm mới, vai và phạm vi ở mọi route, giới hạn tần suất đăng nhập, như face attendance
-  §7.2, §9.4.
+- **Đăng nhập** như face attendance §7.2, §9.4, §9.23, không MFA ở demo:
+  - access JWT ngắn hạn (`JWT_ACCESS_TTL`, 15 phút) chỉ nằm trong bộ nhớ trình duyệt; refresh dài hạn trong cookie
+    httpOnly, SameSite strict, đường `/api/auth`, xoay vòng mỗi lần làm mới; một refresh cũ dùng lại thì phiên ấy đóng;
+  - sai mật khẩu nhiều lần thì khoá theo email và theo địa chỉ IP; email lạ và mật khẩu sai nhận cùng một câu trả lời;
+  - đổi vai, khoá tài khoản hay đặt lại mật khẩu cắt ngay mọi phiên và mọi access token của người ấy;
+  - guard toàn cục: route không khai `@Public()` thì phải đăng nhập, và vai, phạm vi xét ở mọi route; `USER` chạm thứ
+    ngoài phạm vi thì nhận 404 như thứ không tồn tại;
+  - cookie `secure` bật bằng `COOKIE_SECURE` khi có TLS (máy chủ công ty); LAN demo chạy HTTP. ADMIN đầu tiên do
+    `prisma/seed.ts` tạo từ biến môi trường, không có mật khẩu mặc định.
 - Board ở pha máy chủ xác thực qua `api` như face attendance §7.3–§7.4: EMQX hỏi `POST /mqtt/auth`, vé thiết bị là JWT,
   client ID bằng username; tài khoản `svc-*` ở bảng nội bộ. Pha demo giữ `users.csv` (§4.7).
 - Tiếng người là dữ liệu cá nhân: chỉ lưu khi người nói có phiếu đồng ý còn hiệu lực; xoá theo yêu cầu xoá cả object
