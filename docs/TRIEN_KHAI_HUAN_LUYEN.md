@@ -90,7 +90,7 @@ Máy `ai-audio` trực tuyến và nhận job.
 
 | Thao tác | Mô tả |
 |---|---|
-| Xác thực | Token theo dự án. Token phát triển đọc và ghi `data/`, `artifacts/`. Token của `host/` chỉ ghi thư mục mẫu của board và đọc `artifacts/` |
+| Xác thực | Tài khoản web, gửi kèm mỗi lần gọi (HTTP Basic) hay qua một endpoint đăng nhập riêng cho API, không qua form của trang web. Quyền như trên web: thành viên "Kỹ sư" của dự án ESP_SR đọc và ghi `data/`, `artifacts/`. Máy phát triển dùng tài khoản của người phát triển; `host/` dùng một tài khoản dịch vụ riêng (ví dụ `esp-sr-host`), chỉ là thành viên dự án ESP_SR |
 | Liệt kê | Đường dẫn, cỡ, sha256 của các file dưới một thư mục |
 | Tải lên | Theo đường dẫn tương đối, theo từng khúc, gửi tiếp được khi đứt mạng. File chỉ vào chỗ sau khi khớp sha256. File đã có không bị ghi đè bằng nội dung khác. Đường dẫn ra ngoài thư mục dự án bị từ chối |
 | Tải xuống | File trong `data/` và `artifacts/` theo đường dẫn, kèm sha256 |
@@ -109,8 +109,8 @@ Môi trường dựng đúng theo `ml/uv.lock`, kể cả bản torch, để k�
 
 ### 4.6 API job
 
-Các thao tác job mà trang web đã có, gọi được bằng token thay cho đăng nhập và bấm tay. Sau API vẫn là hàng đợi và máy GPU
-hiện có. Token theo dự án, cùng cơ chế với API Kho âm thanh (§4.3).
+Các thao tác job mà trang web đã có, gọi được từ chương trình thay cho bấm tay. Sau API vẫn là hàng đợi và máy GPU hiện
+có. Xác thực và quyền như API Kho âm thanh (§4.3).
 
 | Thao tác | Vào | Ra |
 |---|---|---|
@@ -127,7 +127,7 @@ chạy; bên gọi dựa vào đó để biết model vừa học nằm ở đâ
 Ví dụ:
 
 ```
-POST /api/projects/ESP_SR/jobs   (kèm token)
+POST /api/projects/ESP_SR/jobs   (kèm tài khoản)
   lệnh wake-train, commit main, tham số ["SET=train.epochs=5"]
 → job 51
 
@@ -185,7 +185,8 @@ split và dữ liệu của nó vào `configs/common/server.yaml` trước khi c
 Nguyên tắc:
 
 - **Thu bằng mic của board**, điện thoại chỉ là giao diện: mẫu đi qua đúng mic và AFE như lúc board chạy thật.
-- **Board chỉ nói MQTT.** Board không giữ token của API, nên thêm board không phải cấp khoá mới; token nằm ở `host/`.
+- **Board chỉ nói MQTT.** Board không giữ tài khoản của API, nên thêm board không phải cấp tài khoản mới; tài khoản dịch
+  vụ nằm ở `host/`.
 - **Lệnh mới là chữ.** Thêm "bật quạt" chỉ cần gửi bộ lệnh mới qua `down/commands`, không học lại. Mẫu người dùng dùng
   để kiểm board đã nhận được câu ấy chưa, để chỉnh ngưỡng, và để góp vào dữ liệu chung cho lượt học sau. Bộ lệnh chưa
   mang ngưỡng riêng cho từng câu; thêm thì phải đổi hợp đồng `command_set`.
