@@ -15,18 +15,19 @@ extern "C" {
 
 typedef struct {
     bool has_fix;
-    int32_t lat_e7;      // degrees times 1e7, north positive
-    int32_t lon_e7;      // degrees times 1e7, east positive
-    uint8_t satellites;  // in use, from GGA
-    uint8_t in_view;     // each system's latest GSV total, summed
-    bool antenna_open;   // the receiver's own TXT says nothing is on the antenna pin
-    bool has_time;       // the latest RMC carried a date and time
-    uint32_t utc_s;      // that RMC's second, Unix time
-    bool has_hdop;       // the latest GGA carried an HDOP
-    uint16_t hdop_e1;    // its HDOP times 10
-    bool has_quality;    // the latest GGA carried a fix quality
-    uint8_t fix_quality; // 0 none, 1 GPS, 2 differential, 6 estimated
-    char mode;           // RMC field 12: A, D, E, N; 0 when absent
+    int32_t lat_e7;       // degrees times 1e7, north positive
+    int32_t lon_e7;       // degrees times 1e7, east positive
+    uint8_t satellites;   // in use, from GGA
+    uint8_t in_view;      // each system's latest GSV total, summed
+    bool antenna_open;    // the receiver's own TXT says nothing is on the antenna pin
+    bool has_time;        // the latest RMC carried a date and time
+    uint32_t utc_s;       // that RMC's second, Unix time
+    bool has_hdop;        // the latest GGA carried an HDOP
+    uint16_t hdop_e1;     // its HDOP times 10
+    bool has_quality;     // the latest GGA carried a fix quality
+    uint8_t fix_quality;  // 0 none, 1 GPS, 2 differential, 6 estimated
+    char mode;            // RMC field 12: A, D, E, N; 0 when absent
+    int64_t utc_heard_us; // esp_timer when that RMC ended; drv_gps_poll fills it
 } drv_gps_fix_t;
 
 typedef struct {
@@ -38,8 +39,9 @@ typedef struct {
     char line[DRV_GPS_NMEA_LINE_MAX_BYTES];
     uint8_t length;
     bool overflowed;
-    uint32_t sentences; // passed their checksum
-    uint32_t rejected;  // failed it, or ran over the line
+    uint32_t sentences;        // passed their checksum
+    uint32_t rejected;         // failed it, or ran over the line
+    uint32_t bytes_since_time; // fed after the RMC that last set fix.has_time
     drv_gps_nmea_system_t systems[DRV_GPS_NMEA_SYSTEMS_MAX];
     drv_gps_fix_t fix;
 } drv_gps_nmea_t;

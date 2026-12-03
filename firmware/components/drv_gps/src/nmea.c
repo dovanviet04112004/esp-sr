@@ -180,6 +180,7 @@ static void read_sentence(drv_gps_nmea_t *nmea, char *line)
     const char *type = talker + TALKER_BYTES;
     if (strcmp(type, "RMC") == 0) {
         read_rmc(fix, fields, count);
+        if (fix->has_time) { nmea->bytes_since_time = 0; }
     } else if (strcmp(type, "GGA") == 0) {
         read_gga(fix, fields, count);
     } else if (strcmp(type, "GSV") == 0 && count > GSV_IN_VIEW) {
@@ -196,6 +197,7 @@ void drv_gps_nmea_reset(drv_gps_nmea_t *nmea)
 
 bool drv_gps_nmea_feed(drv_gps_nmea_t *nmea, uint8_t byte)
 {
+    if (nmea->bytes_since_time < UINT32_MAX) { nmea->bytes_since_time++; }
     if (byte == '$') {
         nmea->length = 0;
         nmea->overflowed = false;

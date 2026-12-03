@@ -143,6 +143,22 @@ static void test_empty_gga_fields_and_an_old_rmc_report_nothing(void)
     assert(nmea.fix.mode == '\0');
 }
 
+static void test_bytes_after_a_timed_rmc_count_from_its_end(void)
+{
+    drv_gps_nmea_t nmea;
+    drv_gps_nmea_reset(&nmea);
+    const char *gga = "$GNGGA,,,,,,0,00,,,,,,,*78\r\n";
+    assert(feed(&nmea, "$GNRMC,072746.000,V,,,,,,,131126,,,N*55\r\n") == 1);
+    assert(nmea.bytes_since_time == 1);
+    assert(feed(&nmea, gga) == 1);
+    assert(nmea.bytes_since_time == 1 + strlen(gga));
+    // Negative control: an RMC without a time leaves the count running from the last timed one.
+    const char *untimed = "$GNRMC,,V,,,,,,,,,,N*4D\r\n";
+    assert(feed(&nmea, untimed) == 1);
+    assert(!nmea.fix.has_time);
+    assert(nmea.bytes_since_time == 1 + strlen(gga) + strlen(untimed));
+}
+
 int main(void)
 {
     test_a_receiver_without_a_fix_says_so();
@@ -155,6 +171,7 @@ int main(void)
     test_satellites_in_view_add_up_over_systems();
     test_gga_gives_hdop_and_quality_and_rmc_its_mode();
     test_empty_gga_fields_and_an_old_rmc_report_nothing();
+    test_bytes_after_a_timed_rmc_count_from_its_end();
     puts("nmea: all passed");
     return 0;
 }

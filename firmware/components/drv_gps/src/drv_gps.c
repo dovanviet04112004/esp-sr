@@ -4,9 +4,12 @@
 
 #include "app_config.h"
 #include "driver/uart.h"
+#include "esp_timer.h"
 
 #define GPS_UART UART_NUM_1
 #define GPS_BAUD 9600
+#define BITS_PER_BYTE 10 // start, 8 data, stop
+#define US_PER_S 1000000LL
 #define RX_BUFFER_BYTES 1024
 #define READ_CHUNK_BYTES 128
 
@@ -45,6 +48,10 @@ void drv_gps_poll(drv_gps_fix_t *fix)
             drv_gps_nmea_feed(&s_nmea, chunk[i]);
         }
     }
+    const int64_t read_us = esp_timer_get_time();
     *fix = s_nmea.fix;
+    // Bytes heard after the RMC each took a character time: back from the read to when it ended
+    // (KEHOACH 3.19).
+    fix->utc_heard_us = read_us - (int64_t)s_nmea.bytes_since_time * BITS_PER_BYTE * US_PER_S / GPS_BAUD;
     s_nmea.fix.has_time = false;
 }

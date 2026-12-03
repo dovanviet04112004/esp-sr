@@ -17,7 +17,7 @@ extern "C" {
 esp_err_t drv_gps_init(void);
 
 /** Read what arrived and give the latest fix; has_time starts over after each call, so it means an RMC with
- *  a time came since the last one.
+ *  a time came since the last one, which ended at utc_heard_us: the read less the bytes heard after it.
  *  @ctx do_task | non-blocking
  */
 void drv_gps_poll(drv_gps_fix_t *fix);
