@@ -4,9 +4,9 @@ name: backend
 on:
   workflow_dispatch:
   push:
-    paths: ["backend/**", "contracts/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "contracts/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", ".github/workflows/backend.yml"]
   pull_request:
-    paths: ["backend/**", "contracts/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "contracts/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read
@@ -59,6 +59,19 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The generated TypeScript compiles with this tsc and zod, and judges payloads as the schemas do (KEHOACH 10.15).
+      - name: Generated TypeScript
+        working-directory: .
+        run: |
+          pip install pyyaml==6.0.2
+          python -m unittest tools.tests.test_gen_contracts.TypeScriptEmitterTests tools.tests.test_gen_contracts.GeneratedTsTests 2>&1 | tee ts-tests.log
+          # A skip here means tsc went missing, which must not pass as green.
+          ! grep -q "skipped" ts-tests.log
 
       # Neither npm ci nor migrate deploy generates the client that tsc imports.
       - name: Generate Prisma client
