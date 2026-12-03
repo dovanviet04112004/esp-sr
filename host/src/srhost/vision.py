@@ -186,18 +186,25 @@ def draw_boxes(picture: Path, payload: dict, out: Path) -> None:
 Ack = Callable[[str, int, int], None]
 
 
-def captured_utc(capture: dict, rx_utc: str) -> str | None:
-    """When the board took a capture: its GPS clock, else the time its record came; None from another run."""
+CAPTURED_BY_BOARD = "board"
+CAPTURED_FROM_RECEIPT = "received"
+CAPTURED_UNKNOWN = "unknown"
+
+
+def captured_utc(capture: dict, rx_utc: str) -> tuple[str | None, str]:
+    """When the board took a capture and from what: its clock, else the time its record came in the same run; a run
+    that never had a clock leaves it unknown (KEHOACH 3.19)."""
     if "utcMs" in capture:
-        return datetime.fromtimestamp(capture["utcMs"] / MS_PER_S, UTC).isoformat(timespec="milliseconds")
+        taken = datetime.fromtimestamp(capture["utcMs"] / MS_PER_S, UTC)
+        return taken.isoformat(timespec="milliseconds"), CAPTURED_BY_BOARD
     if capture["sentBoot"] != capture["boot"]:
-        return None
+        return None, CAPTURED_UNKNOWN
     try:
         received = datetime.fromisoformat(rx_utc)
     except ValueError:
-        return None
+        return None, CAPTURED_UNKNOWN
     taken = received - timedelta(milliseconds=capture["sentUptimeMs"] - capture["uptimeMs"])
-    return taken.isoformat(timespec="milliseconds")
+    return taken.isoformat(timespec="milliseconds"), CAPTURED_FROM_RECEIPT
 
 
 def ack_through(receiver: Receiver) -> Ack:
@@ -290,7 +297,8 @@ class Assembler:
         )
         if new_boxes:
             self.keep_boxes(device, found)
-        entry = {**payload, "capturedUtc": captured_utc(capture, rx_utc), "files": self.files_of(device, stem)}
+        when, source = captured_utc(capture, rx_utc)
+        entry = {**payload, "capturedUtc": when, "capturedFrom": source, "files": self.files_of(device, stem)}
         path = self.folder(device) / f"{stem}{RECORD_SUFFIX}.json"
         write_whole(path, json.dumps(entry, ensure_ascii=False, indent=1).encode("utf-8"))
         self._waiting.add((device, boot, seq))

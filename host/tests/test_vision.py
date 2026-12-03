@@ -377,6 +377,7 @@ def test_a_record_with_all_its_parts_is_kept_and_acked(tmp_path: Path) -> None:
     assert entry["sensors"]["gps"]["hasFix"] is True
     assert entry["files"] == ["B7_000002_full.jpg", "B7_000002.wav"]
     assert entry["capturedUtc"] == "2026-11-11T12:00:04.000+00:00"
+    assert entry["capturedFrom"] == "received"
     assert acks == [(DEVICE, 7, 2)]
     assert lines == [
         f"{DEVICE} record B7_000002 JOURNAL: picture {len(PICTURE)} bytes, note {len(PICTURE)} bytes, acked: "
@@ -427,6 +428,7 @@ def test_a_record_with_the_board_clock_takes_its_time_from_it(tmp_path: Path) ->
     vision.keep(assembler, record(sentBoot=8, imageBytes=0, noteBytes=0, utcMs=1794554866250))
     entry = json.loads((tmp_path / DEVICE / "B7_000002_record.json").read_text(encoding="utf-8"))
     assert entry["capturedUtc"] == "2026-11-13T07:27:46.250+00:00"
+    assert entry["capturedFrom"] == "board"
 
 
 def test_a_record_from_an_earlier_run_has_no_capture_time(tmp_path: Path) -> None:
@@ -434,6 +436,7 @@ def test_a_record_from_an_earlier_run_has_no_capture_time(tmp_path: Path) -> Non
     vision.keep(assembler, record(sentBoot=8, imageBytes=0, noteBytes=0))
     entry = json.loads((tmp_path / DEVICE / "B7_000002_record.json").read_text(encoding="utf-8"))
     assert entry["capturedUtc"] is None
+    assert entry["capturedFrom"] == "unknown"
 
 
 def test_a_late_record_draws_its_boxes_on_the_full_picture(tmp_path: Path) -> None:
