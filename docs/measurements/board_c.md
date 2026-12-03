@@ -506,6 +506,17 @@ root (vết vị trí chỉ ở đó, không vào git). Giờ host là giờ WSL
   tạo trước khi có giờ GPS mang 1980-01-01.
 - Chưa đo: đứng yên ngoài trời, đi bộ.
 
+### 4.16 Giờ từ host và ảnh chụp lúc chưa có giờ (E15-T44, 03/12)
+
+Boot 270, firmware có `SET_TIME` và điền giờ, anten rút ra, `host-live` chưa chạy. Log ở `interim/camera/20261203/clock2/` của data
+root.
+- `cam shot PHOTO` ở uptime 69,1 s, board chưa có giờ: `B270/000001` lên thẻ và gửi đi không `utcMs`, chưa ai ack.
+- Bật `host-live`, nó gửi `SET_TIME` khi đọc `ONLINE`: `clock set from host` ở uptime 95,9 s; 0,5 s sau `B270/000001 dated`.
+- Trên thẻ: `.JSN` mang `utcMs` 1796291635885 (09:53:55.885 UTC, lúc ra lệnh chụp); `sd ls` cho `.JPG` và `.JSN` cùng
+  2026-12-03 16:53:54 giờ VN (FAT giữ giây chẵn).
+- Gửi bù ở uptime 129 s, `late`, có `utcMs`: host ghi `capturedUtc` 09:53:55.885, `capturedFrom` `board`.
+- Giờ host là giờ WSL, chậm hơn Windows ~0,6 s (§4.15): bản thử này board theo giờ ấy.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
