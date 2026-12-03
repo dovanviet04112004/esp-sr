@@ -943,7 +943,7 @@ broker-up: ## Start the bench MQTT broker (needs deploy/.env and deploy/emqx/use
 broker-down: ## Stop the bench MQTT broker
 	cd deploy && docker compose down
 
-.PHONY: web-up web-down web-build web-backup web-restore-drill backend-test
+.PHONY: web-up web-down web-build web-backup web-restore-drill backend-test web-seed
 web-up: ## Start the web system with the broker: profile web, images built from this tree (KEHOACH 10.13)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
 	cd deploy && docker compose --profile web up -d --build --wait
@@ -965,7 +965,12 @@ web-restore-drill: ## Restore the newest backup into a scratch database and comp
 backend-test: ## Run the api's e2e suites on the web profile's Postgres and Redis (needs backend/.env, KEHOACH 4.10)
 	@test -f backend/.env || { echo "copy backend/.env.example to backend/.env and fill it"; exit 1; }
 	cd deploy && docker compose --profile web up -d --wait postgres redis
-	cd backend && set -a && . ./.env && set +a && npm run test:e2e
+	cd backend && set -a && . ./.env && set +a && npx prisma migrate deploy && npm run test:e2e
+
+web-seed: ## Make the first ADMIN from SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD of backend/.env, once (KEHOACH 10.14)
+	@test -f backend/.env || { echo "copy backend/.env.example to backend/.env and fill it"; exit 1; }
+	cd deploy && docker compose --profile web up -d --wait postgres
+	cd backend && set -a && . ./.env && set +a && npx prisma migrate deploy && npx prisma db seed
 
 host-live: ## Show every board live, and keep board C's pictures and detect's result under the data root
 	cd host && uv run python -m srhost.live
