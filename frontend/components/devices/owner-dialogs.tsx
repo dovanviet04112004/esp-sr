@@ -1,0 +1,145 @@
+"use client";
+
+import { Banner, Input, LayerDialog, Select } from "@cloudflare/kumo";
+import { WarningCircleIcon } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+
+import { api } from "@/lib/api";
+import { DEVICE_KEYS, type DeviceRow } from "@/lib/socket";
+
+import { CHIP_NAME } from "./shared";
+
+const NOBODY = "";
+
+interface Owner {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/** Chip and board kind, set together; empty leaves the board's own value alone. */
+function ChipFields({ chip, board, onChip, onBoard }: { chip: string; board: string; onChip: (next: string) => void; onBoard: (next: string) => void }) {
+  const t = useTranslations("devices");
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <Select label={t("chip")} value={chip} onValueChange={(next) => onChip(String(next ?? ""))} items={{ "": t("chipUnknown"), ...CHIP_NAME }} className="w-full" />
+      <Input label={t("board")} description={t("boardHint")} value={board} onChange={(e) => onBoard(e.target.value)} />
+    </div>
+  );
+}
+
+function useOwnerItems(open: boolean): Record<string, string> {
+  const t = useTranslations("devices");
+  const owners = useQuery({ queryKey: ["devices", "owners"], queryFn: () => api<Owner[]>("/devices/owners"), enabled: open });
+  return { [NOBODY]: t("ownerNone"), ...Object.fromEntries((owners.data ?? []).map((one) => [one.id, `${one.name} · ${one.email}`])) };
+}
+
+/** Take the chosen waiting boards in at once, with one owner for the batch if they belong to one user. */
+export function AcceptDevices({
+  chosen,
+  open,
+  onOpenChange,
+  onDone,
+}: {
+  chosen: DeviceRow[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDone: () => void;
+}) {
+  const t = useTranslations("devices");
+  const common = useTranslations("common");
+  const cache = useQueryClient();
+  const items = useOwnerItems(open);
+  const [ownerId, setOwnerId] = useState(NOBODY);
+  const [chip, setChip] = useState("");
+  const [board, setBoard] = useState("");
+  const accept = useMutation({
+    mutationFn: () =>
+      api<DeviceRow[]>("/devices/accept", {
+        method: "POST",
+        json: {
+          deviceIds: chosen.map((one) => one.deviceId),
+          ...(ownerId ? { ownerId } : {}),
+          ...(chip ? { chip } : {}),
+          ...(board.trim() ? { board: board.trim() } : {}),
+        },
+      }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: ["devices"] });
+      onDone();
+      onOpenChange(false);
+    },
+  });
+  return (
+    <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={accept.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("acceptTitle", { count: chosen.length })}</LayerDialog.Title>
+        <LayerDialog.Description>{t("acceptLead")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            <p className="m-0 font-mono text-sm text-kumo-subtle">{chosen.map((one) => one.deviceId).join(", ")}</p>
+            <Select label={t("owner")} value={ownerId} onValueChange={(next) => setOwnerId(String(next ?? NOBODY))} items={items} className="w-full" />
+            <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} />
+            {accept.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("acceptFailed")} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={accept.isPending} onClick={() => accept.mutate()}>
+            {t("accept", { count: chosen.length })}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}
+
+/** Rename a board and set or clear its owner. */
+export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useTranslations("devices");
+  const common = useTranslations("common");
+  const cache = useQueryClient();
+  const items = useOwnerItems(open);
+  const [name, setName] = useState(device.name ?? "");
+  const [ownerId, setOwnerId] = useState(device.owner?.id ?? NOBODY);
+  const [chip, setChip] = useState(device.chip ?? "");
+  const [board, setBoard] = useState(device.board ?? "");
+  const save = useMutation({
+    mutationFn: () =>
+      api<DeviceRow>(`/devices/${device.deviceId}`, {
+        method: "PATCH",
+        json: {
+          name: name.trim() || null,
+          ownerId: ownerId || null,
+          ...(chip ? { chip } : {}),
+          ...(board.trim() ? { board: board.trim() } : {}),
+        },
+      }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: DEVICE_KEYS.one(device.deviceId) });
+      void cache.invalidateQueries({ queryKey: DEVICE_KEYS.list });
+      onOpenChange(false);
+    },
+  });
+  return (
+    <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={save.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("editTitle")}</LayerDialog.Title>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
+            <Select label={t("owner")} value={ownerId} onValueChange={(next) => setOwnerId(String(next ?? NOBODY))} items={items} className="w-full" />
+            <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} />
+            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("saveFailed")} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={save.isPending} onClick={() => save.mutate()}>
+            {t("save")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}

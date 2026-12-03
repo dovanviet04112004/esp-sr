@@ -13,6 +13,7 @@ import { TopBar } from "@/components/nav/top-bar";
 import { PageFoot } from "@/components/ui/bottom-bar";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { reopenSession, useSession } from "@/lib/auth";
+import { useLiveFeed } from "@/lib/socket";
 import { entriesFor, entryOf, type Role } from "@/lib/nav";
 import { rememberSidebar } from "@/lib/theme";
 
@@ -68,6 +69,7 @@ function Frame({ children, role }: { children: ReactNode; role: Role }) {
   const app = useTranslations("app");
   const here = usePathname();
   const rail = useRail();
+  useLiveFeed();
   const owner = entryOf(entriesFor(role), here);
   const tab = owner ? `${t(owner.key)} · ${app("name")}` : app("name");
 

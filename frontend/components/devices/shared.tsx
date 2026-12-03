@@ -1,0 +1,86 @@
+"use client";
+
+import { useFormatter, useNow, useTranslations } from "next-intl";
+
+import type { Column } from "@/components/tables/data-table";
+import { StatePill } from "@/components/ui/pill";
+import type { DeviceRow } from "@/lib/socket";
+
+// "Last heard" moves on by itself, as a clock on the wall does.
+const kNowTickMs = 30_000;
+const KIB = 1024;
+
+/** The chips a board can carry, and the label each reads as (KEHOACH 10.5). */
+export const CHIPS = ["esp32s3", "esp32s31"] as const;
+export const CHIP_NAME: Record<string, string> = { esp32s3: "ESP32-S3", esp32s31: "ESP32-S31" };
+
+export function ChipLabel({ chip, board }: { chip: string | null; board: string | null }) {
+  const t = useTranslations("devices");
+  if (!chip && !board) {
+    return <span className="text-kumo-subtle">{t("chipUnknown")}</span>;
+  }
+  return <span>{[chip ? (CHIP_NAME[chip] ?? chip) : null, board ? t("boardLabel", { board }) : null].filter(Boolean).join(" · ")}</span>;
+}
+
+export function OnlinePill({ online }: { online: boolean }) {
+  const t = useTranslations("devices");
+  return <StatePill tone={online ? "good" : "idle"}>{online ? t("online") : t("offline")}</StatePill>;
+}
+
+/** When the board was last heard, as "2 minutes ago". */
+export function useSeen(): (at: string | null) => string {
+  const t = useTranslations("devices");
+  const format = useFormatter();
+  const now = useNow({ updateInterval: kNowTickMs });
+  // The clock ticks every 30 s, so a report newer than it would read as "in 16 seconds".
+  return (at) => (at ? format.relativeTime(new Date(Math.min(Date.parse(at), now.getTime())), now) : t("never"));
+}
+
+export function kib(bytes: unknown): string {
+  return typeof bytes === "number" ? `${Math.round(bytes / KIB)} KiB` : "—";
+}
+
+export function numberOf(held: Record<string, unknown> | null, key: string): number | undefined {
+  const value = held?.[key];
+  return typeof value === "number" ? value : undefined;
+}
+
+/** A board names itself by its given name over its id, the id kept under it for whoever types it. */
+export function DeviceCell({ row }: { row: Pick<DeviceRow, "deviceId" | "name"> }) {
+  const t = useTranslations("devices");
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className={row.name ? "truncate font-medium" : "truncate font-mono font-medium"}>{row.name ?? row.deviceId}</span>
+      <span className={row.name ? "truncate font-mono text-sm text-kumo-subtle" : "truncate text-sm text-kumo-subtle"}>
+        {row.name ? row.deviceId : t("unnamed")}
+      </span>
+    </span>
+  );
+}
+
+export function useDeviceColumns(withOwner: boolean): Column<DeviceRow>[] {
+  const t = useTranslations("devices");
+  const seen = useSeen();
+  const columns: Column<DeviceRow>[] = [
+    { id: "device", header: t("colDevice"), priority: 1, cell: (row) => <DeviceCell row={row} />, card: (row) => row.name ?? row.deviceId },
+    { id: "state", header: t("colState"), priority: 1, cell: (row) => <OnlinePill online={row.online} /> },
+    { id: "chip", header: t("colChip"), priority: 2, cell: (row) => <ChipLabel chip={row.chip} board={row.board} /> },
+    { id: "seen", header: t("colSeen"), priority: 2, cell: (row) => seen(row.lastSeenAt) },
+    { id: "fw", header: t("colFw"), priority: 3, cell: (row) => <span className="font-mono">{row.fwVersion ?? "—"}</span> },
+    {
+      id: "signal",
+      header: t("colSignal"),
+      priority: 3,
+      numeric: true,
+      cell: (row) => {
+        const rssi = numberOf(row.heartbeat, "rssiDbm");
+        return rssi === undefined ? "—" : `${rssi} dBm`;
+      },
+    },
+    { id: "memory", header: t("colMemory"), priority: 3, numeric: true, cell: (row) => kib(numberOf(row.heartbeat, "heapInternalMin")) },
+  ];
+  if (withOwner) {
+    columns.splice(2, 0, { id: "owner", header: t("colOwner"), priority: 2, cell: (row) => row.owner?.name ?? t("ownerNone") });
+  }
+  return columns;
+}
