@@ -38,8 +38,9 @@ esp_err_t svc_outbox_init(const svc_outbox_config_t *cfg);
  */
 svc_outbox_kept_t svc_outbox_keep(record_t *rec);
 
-/** Take the acks in, then send one chunk or one record of the oldest pending capture when a session is up.
- *  @ctx nhin_task between captures and previews | blocking, a card read and an enqueue
+/** Take the acks in; once the clock is set, date one capture of this run that lacks utcMs; then send one
+ * chunk or one record of the oldest pending capture when a session is up.
+ *  @ctx nhin_task between captures and previews | blocking, a card read and write and an enqueue
  *  @ret how long nhin_task may wait for a request until the next step, in ms
  */
 uint32_t svc_outbox_step(void);

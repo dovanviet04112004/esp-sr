@@ -23,6 +23,8 @@
 #define DECIMAL 10
 #define US_PER_MS 1000
 #define US_PER_S 1000000
+#define MS_PER_S 1000
+#define SEQ_DIGITS 6
 
 typedef enum {
     PART_PICTURE = 0,
@@ -52,7 +54,15 @@ typedef struct {
     size_t chunk;
     bool online;
     int64_t scan_at_us;
+    bool dated;         // every capture of this run has utcMs
+    uint32_t dated_seq; // the last of them looked at
 } outbox_t;
+
+typedef struct {
+    uint32_t after;
+    uint32_t seq; // the smallest <seq>.JSN past after
+    bool found;
+} next_record_t;
 
 static const char *TAG = "svc_outbox";
 
@@ -318,6 +328,66 @@ static void send_next(void)
     finish();
 }
 
+static void next_record(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s)
+{
+    (void)bytes;
+    (void)modified_s;
+    next_record_t *next = ctx;
+    char *end = NULL;
+    const unsigned long seq = strtoul(name, &end, DECIMAL);
+    if (is_dir || end != name + SEQ_DIGITS || strcasecmp(end, ".JSN") != 0 || seq <= next->after) { return; }
+    if (!next->found || seq < next->seq) {
+        next->seq = (uint32_t)seq;
+        next->found = true;
+    }
+}
+
+static esp_err_t rewrite_card(void *ctx, const char *text, size_t bytes)
+{
+    return drv_sd_write(ctx, (const uint8_t *)text, bytes);
+}
+
+static void date_files(uint32_t seq, int64_t utc_ms)
+{
+    static const char *const EXTENSIONS[] = {"JSN", "JPG", "WAV"};
+    for (size_t i = 0; i < sizeof(EXTENSIONS) / sizeof(EXTENSIONS[0]); ++i) {
+        char path[PATH_BYTES];
+        file_of(s_cfg.boot, seq, EXTENSIONS[i], path, sizeof(path));
+        (void)drv_sd_set_time(path, (time_t)(utc_ms / MS_PER_S));
+    }
+}
+
+// A capture of an unset clock gets utcMs once the clock is set, so a later run's resend says when
+// (KEHOACH 3.19).
+static void date_next(void)
+{
+    int64_t now_ms = 0;
+    if (!sys_time_utc_ms(esp_timer_get_time(), &now_ms)) { return; }
+    char folder[PATH_BYTES], path[PATH_BYTES];
+    snprintf(folder, sizeof(folder), "IMG/B%" PRIu32, s_cfg.boot);
+    next_record_t next = {.after = s->dated_seq};
+    if (drv_sd_list(folder, next_record, &next) != ESP_OK || !next.found) {
+        s->dated = true;
+        return;
+    }
+    s->dated_seq = next.seq;
+    file_of(s_cfg.boot, next.seq, "JSN", path, sizeof(path));
+    size_t got = 0;
+    esp_err_t err = drv_sd_read(path, 0, (uint8_t *)s->text, NET_MQTT_RECORD_TEXT_BYTES, &got);
+    if (err == ESP_OK && got < NET_MQTT_RECORD_TEXT_BYTES) {
+        err = net_mqtt_parse_record(s->text, got, &s->record);
+    }
+    capture_t *capture = &s->record.capture;
+    if (err != ESP_OK || got >= NET_MQTT_RECORD_TEXT_BYTES || capture->has_utc_ms ||
+        capture->boot != s_cfg.boot) {
+        return;
+    }
+    capture->has_utc_ms = sys_time_utc_ms((int64_t)capture->uptime_ms * US_PER_MS, &capture->utc_ms);
+    err = net_mqtt_print_record(&s->record, rewrite_card, path);
+    if (err == ESP_OK) { date_files(next.seq, capture->utc_ms); }
+    ESP_LOGI(TAG, "B%" PRIu32 "/%06" PRIu32 " dated: %s", s_cfg.boot, next.seq, esp_err_to_name(err));
+}
+
 uint32_t svc_outbox_step(void)
 {
     take_acks();
@@ -329,6 +399,7 @@ uint32_t svc_outbox_step(void)
         s->scan_at_us = 0;
     }
     s->online = online;
+    if (!s->dated && !s->opened && drv_sd_ready()) { date_next(); }
     if (!online || !drv_sd_ready()) { return IDLE_WAIT_MS; }
     const int64_t now_us = esp_timer_get_time();
     if (s->next >= s->pending_count) {
