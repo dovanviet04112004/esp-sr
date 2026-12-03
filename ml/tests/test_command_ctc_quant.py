@@ -426,6 +426,38 @@ def test_a_deploy_names_the_board_sessions_its_runs_split_cut_into_train(tmp_pat
 
 
 @pytest.mark.parametrize("every_layer", [False, True])
+def test_the_folded_blends_give_what_the_net_gives_and_leave_it_as_it_was(every_layer: bool) -> None:
+    """Each bypass and combine drawn away from its 0.5 start, where b and 1 - b would swap unseen."""
+    cfg = load_yaml(ctc.CONFIG)
+    cfg["model"]["pitch_every_layer"] = every_layer
+    torch.manual_seed(0)
+    model = pitch_learnt(probe.draw_norm_scales(encoder.build(cfg), *cfg["probe"]["norm_scale"])).eval()
+    x = torch.randn(1, DIMS, 64)
+    with torch.no_grad():
+        for name, p in model.named_parameters():
+            if name.endswith(("bypass", "combine")):
+                p.uniform_(0.1, 0.9)
+        expected = model(x)
+        assert torch.allclose(quant.blend_folded(model)(x), expected, atol=1e-5)
+        assert torch.equal(model(x), expected)
+
+
+def test_a_folded_net_quantises_without_the_blends_subtractions(tmp_path: Path) -> None:
+    """Every Sub of the graph is a blend's, one a layer and one a stack; folded, none is left and every norm fuses."""
+    cfg = load_yaml(ctc.CONFIG)
+    torch.manual_seed(0)
+    model = probe.draw_norm_scales(encoder.build(cfg), *cfg["probe"]["norm_scale"]).eval()
+    rng = np.random.default_rng(7)
+    calib = [torch.from_numpy(rng.normal(size=(1, DIMS, 64)).astype(np.float32)) for _ in range(2)]
+    rungs = ptq_espdl.ladder(quant.LADDER) | {"equalization": None, "bias_correction": False, "calibration": "minmax"}
+    subs = {}
+    for name, net in (("plain", model), ("folded", quant.blend_folded(model))):
+        graph = quant.quantized(net, calib, tmp_path / name, rungs, cfg["esp_ppq_patches"])
+        subs[name] = sum(op.type == "Sub" for op in graph.operations.values())
+    assert subs == {"plain": sum(len(s.layers) + 1 for s in model.stacks), "folded": 0}
+
+
+@pytest.mark.parametrize("every_layer", [False, True])
 def test_the_copied_front_gives_the_net_what_the_front_gives(every_layer: bool) -> None:
     """The one mel channel copied ahead of the causal pad into a depthwise convolution: the same sums, and the same
     pitch to each layer that reads it."""

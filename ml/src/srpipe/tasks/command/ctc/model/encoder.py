@@ -139,6 +139,11 @@ class Layer(nn.Module):
             nn.init.zeros_(self.pitch.bias)
 
     def forward(self, x: Tensor, pitched: Tensor | None = None) -> Tensor:
+        x, y = self.inner(x, pitched)
+        return x + (y - x) * self.bypass
+
+    def inner(self, x: Tensor, pitched: Tensor | None = None) -> tuple[Tensor, Tensor]:
+        """The input with the pitch added, and the normed output the bypass blends into it."""
         if self.pitch is not None:
             x = x + self.pitch(pitched)
         y = x + self.ff1(x)
@@ -146,8 +151,7 @@ class Layer(nn.Module):
         y = y + self.conv1(y)
         y = y + self.ff2(y)
         y = y + self.conv2(y)
-        y = self.norm(y + self.ff3(y))
-        return x + (y - x) * self.bypass
+        return x, self.norm(y + self.ff3(y))
 
 
 def downsample(x: Tensor, rate: int) -> Tensor:
@@ -172,11 +176,15 @@ class Stack(nn.Module):
         self.combine = nn.Parameter(torch.full((1,), combine))
 
     def forward(self, x: Tensor, pitched: Tensor | None = None) -> Tensor:
+        return x + (self.inner(x, pitched) - x) * self.combine
+
+    def inner(self, x: Tensor, pitched: Tensor | None = None) -> Tensor:
+        """The layers' output repeated back to the input's frame rate, which the combine blends into it."""
         y = downsample(x, self.rate)
         slow_pitch = None if pitched is None else downsample(pitched, self.rate)
         for layer in self.layers:
             y = layer(y, slow_pitch)
-        return x + (upsample(y, self.rate) - x) * self.combine
+        return upsample(y, self.rate)
 
 
 class Front(nn.Module):

@@ -114,11 +114,49 @@ class CopiedFront(nn.Module):
         return f.proj(torch.cat([mel, self.pitched(x)], dim=1))
 
 
+class FoldedLayer(nn.Module):
+    """encoder.Layer whose bypass x + (y - x)·b runs as keep·x + y, keep = gain·(1 - b) and b·gain folded into the
+    scale of its last norm: the same sum, rounded twice in int8 where Sub, Mul and Add rounded it three times."""
+
+    def __init__(self, layer: encoder.Layer, gain: torch.Tensor) -> None:
+        super().__init__()
+        self.layer = layer
+        with torch.no_grad():
+            layer.norm.scale.mul_(layer.bypass * gain)
+        self.keep = nn.Parameter(gain * (1 - layer.bypass.detach()))
+
+    def forward(self, x: torch.Tensor, pitched: torch.Tensor | None = None) -> torch.Tensor:
+        x, y = self.layer.inner(x, pitched)
+        return x * self.keep + y
+
+
+class FoldedStack(nn.Module):
+    """encoder.Stack whose combine x + (y - x)·c runs as (1 - c)·x + y, c folded into its last layer."""
+
+    def __init__(self, stack: encoder.Stack) -> None:
+        super().__init__()
+        c, last = stack.combine.detach(), len(stack.layers) - 1
+        gains = [c if k == last else torch.ones_like(c) for k in range(len(stack.layers))]
+        stack.layers = nn.Sequential(*(FoldedLayer(layer, g) for layer, g in zip(stack.layers, gains, strict=True)))
+        self.stack, self.keep = stack, nn.Parameter(1 - c)
+
+    def forward(self, x: torch.Tensor, pitched: torch.Tensor | None = None) -> torch.Tensor:
+        return x * self.keep + self.stack.inner(x, pitched)
+
+
+def blend_folded(model: encoder.CtcNet) -> encoder.CtcNet:
+    """A copy of model whose stacks and layers blend as FoldedStack and FoldedLayer (KEHOACH 3.14)."""
+    model = copy.deepcopy(model)
+    model.stacks = nn.Sequential(*(FoldedStack(stack) for stack in model.stacks))
+    return model
+
+
 @dataclass(frozen=True)
 class Hearing:
     """The pitch a ladder hears its run on: the one the run learnt, the contract's as the chip computes it on build
     contract, or Kaldi's as the board gave it until 29/10, with the pitch dims gate.HOLDS names under hold folded at
-    their train mean; its front a CopiedFront, the rewrite for esp-dl that changes no sum (KEHOACH 3.14)."""
+    their train mean; its front a CopiedFront, the rewrite for esp-dl that changes no sum, and its blends folded, the
+    rewrite that rounds less in int8 (KEHOACH 3.14)."""
 
     kaldi: bool = False
     hold: str | None = None
@@ -141,7 +179,7 @@ class Hearing:
             net = replace(net, cfg=contract_cfg(net.cfg, paths, self.contract, locked))
         net = folded(net, gate.HOLDS[self.hold]) if self.hold else net
         net.model.front = CopiedFront(net.model.front)
-        return net
+        return replace(net, model=blend_folded(net.model))
 
     def held(self) -> tuple[int, ...]:
         return gate.HOLDS[self.hold] if self.hold else ()
