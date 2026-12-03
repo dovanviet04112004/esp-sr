@@ -4028,7 +4028,7 @@ deploy/
 ├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
     ├── emqx.conf                  # listener 1883, bảng user nội bộ, ACL, retained xuống đĩa
-    ├── acl.conf                   # mỗi deviceId chỉ nhánh của nó; srhost đọc mọi up/, gửi down/
+    ├── acl.conf                   # mỗi deviceId chỉ nhánh của nó; srhost và svc-api đọc mọi up/, gửi down/
     ├── users.csv.example          # ✅ tài khoản mẫu, mật khẩu giả
     ├── users.csv                  # ❌ gitignore — tài khoản thật: mỗi board một dòng, cộng srhost
     └── gen_certs.sh               # CA + cert broker cho mqtts ở prod; certs/ gitignore
@@ -4177,8 +4177,10 @@ frontend/
 │   ├── nav/{section-bar.tsx, breadcrumb.tsx}   # thanh tab phụ của một mục; vệt điều hướng của thanh trên
 │   ├── nav/account-menu.tsx          # menu tài khoản ở thanh trên: Tôi, đổi mật khẩu, giao diện, đăng xuất
 │   ├── search/global-search.tsx      # ô tìm kiếm và bảng lệnh: trang, rồi bản ghi từ GET /api/search
-│   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx, password-field.tsx}   # chỉ thứ Kumo không có,
+│   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx, password-field.tsx, failed.tsx, pill.tsx}   # chỉ
+│   │                                 #   thứ Kumo không có,
 │   │                                 #   như face attendance; password-field: hiện/ẩn, thước độ mạnh
+│   ├── tables/{data-table.tsx, card-list.tsx}   # bảng trên máy tính, thẻ trên điện thoại, chọn nhiều dòng (face attendance)
 │   ├── devices/  ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # khung vẽ đè lên ảnh lúc xem, theo width × height của detect
 │   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
@@ -5210,9 +5212,9 @@ của board qua `down/sample_result`.
 |---|---|---|
 | `User`, `Session` | email, tên, vai, mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo |
 | `Site`, `DeviceGroup` | tên; nhóm thiết bị theo nơi đặt | đích của rollout và phạm vi của luật nhắc |
-| `Device` | `deviceId` (khoá), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `siteId`, `lastSeenAt`, `online` | `chip`, `board`, `modelsVersion` đến từ `up/status` và `heartbeat` (§10.15) |
-| `DeviceSnapshot` | `heartbeat` và `sensors` mới nhất của mỗi board | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
-| `Telemetry` | `deviceId`, giờ, vài trường đã gộp mỗi phút | bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
+| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `siteId`, `lastSeenAt`, `online` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
+| `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
+| `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | giữ theo `EVENT_KEEP_DAYS` |
 | `Capture` | `deviceId`, `boot`, `captureSeq` (khoá cùng nhau), `mode` (`PHOTO`, `DETECT`, `JOURNAL`), `uptimeMs`, `utcMs` và nguồn giờ (`board`, `received`, `unknown`), `late`, khoá MinIO và sha256 của ảnh và của ghi chú, `noteMs`, chữ của ghi chú, cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, vị trí GPS lúc chụp | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; ảnh và ghi chú ở bucket `captures` |
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
@@ -5237,8 +5239,12 @@ lúc lùi bản.
 ### 10.6 Thiết bị
 
 - **Sổ thiết bị.** `ADMIN` hay `ENGINEER` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), chip, board, chủ
-  (một `USER`, nếu có) và nơi đặt. Board chưa có trong sổ mà vẫn nối broker thì hiện ở mục "chờ nhận", không nhận lệnh
-  nào cho tới khi được nhận.
+  (một `USER`, nếu có) và nơi đặt. Board chưa có trong sổ mà vẫn nối broker thành một dòng `PENDING` ở mục "chờ nhận":
+  trạng thái online và tin mới nhất của nó vẫn cập nhật để người nhận biết mình nhận gì, nhưng sự kiện và telemetry chưa
+  lưu, và nó không nhận lệnh nào cho tới khi được nhận thành `ACTIVE`. Nhiều board nhận một lần: chọn nhiều dòng ở "chờ
+  nhận" rồi nhận cả loạt với cùng chủ, chip và loại board; hay nhập một danh sách CSV (`deviceId`, tên, email chủ, chip,
+  board) để khai trước những board
+  chưa nối, mỗi dòng sai báo riêng lý do và không chặn các dòng khác.
 - **Trạng thái trực tiếp.** Module `mqtt` của `api` nghe mọi `up/` bằng tài khoản `svc-api`, kiểm schema bằng code sinh từ
   `contracts/` (§10.15), cập nhật `Device` và `DeviceSnapshot`, ghi `DeviceEvent`, gộp `telemetry`, và đẩy thay đổi tới
   web qua socket.io. Trạng thái online theo `up/status` và LWT, như `host/live.py`.
@@ -5467,6 +5473,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   của app trong tab về một mục là trang đăng nhập, nên Back từ đó rời site; đã đăng xuất thì Back sang trang cần đăng
   nhập đứng yên, đang đăng nhập thì Back về trang đăng nhập cũng đứng yên. Một dấu `sr_signed` (`in`, `out`) nhớ việc
   chủ động đăng xuất, để cookie làm mới còn sót không âm thầm mở lại phiên.
+- **Màn hình cập nhật trực tiếp, không cần tải lại** (face attendance §9.4). Tin của board tới web qua socket.io ở `/ws`;
+  mỗi socket chỉ nghe những board người ấy được thấy (`USER`: board của mình). Socket mất thì trang nói rõ và tự nối
+  lại; nối lại xong thì tải lại dữ liệu, vì tin gửi lúc socket đứt không bao giờ tới.
 - **Mạng yếu là trạng thái thường.** Mẫu thu bằng trình duyệt lúc mất mạng xếp hàng trong IndexedDB, mang `clientKey` do
   máy sinh; `api` gặp khoá trùng thì trả lại đúng mẫu đã có, không báo lỗi; trang nói rõ "đang chờ gửi". Mỗi mẫu trong
   hàng chỉ gửi bằng phiên của chính người đã thu.
