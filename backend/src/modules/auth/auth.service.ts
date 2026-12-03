@@ -104,10 +104,18 @@ export class AuthService {
     return this.sign(session.user, session.id, jti);
   }
 
-  /** Change one's own password; the other browsers sign out, this one keeps going on a new pair. */
-  async changePassword(userId: string, sessionId: string, current: string, next: string): Promise<IssuedTokens> {
+  /** Change one's own password; every browser signs out, this one too, as face attendance does (KEHOACH 10.14). */
+  async changePassword(userId: string, current: string, next: string, address?: string): Promise<void> {
     const user = await this.db.user.findUnique({ where: { id: userId } });
-    if (!user || !(await verifyPassword(current, user.passwordHash))) {
+    if (!user) {
+      throw new UnauthorizedException("SESSION_CLOSED");
+    }
+    // A held token must not become a free guesser of the password, so misses here count as at sign-in.
+    if ((await this.lockout.lockedFor(user.email)) > 0) {
+      throw new HttpException("AUTH_LOCKED", HttpStatus.TOO_MANY_REQUESTS);
+    }
+    if (!(await verifyPassword(current, user.passwordHash))) {
+      await this.lockout.missed(user.email, user.id, address);
       throw new UnauthorizedException("CREDENTIALS_REJECTED");
     }
     await this.db.user.update({ where: { id: userId }, data: { passwordHash: await hashPassword(next) } });
@@ -117,9 +125,7 @@ export class AuthService {
       action: AUDIT_ACTIONS.OWN_PASSWORD,
       subject: AUDIT_SUBJECTS.USER,
       subjectId: userId,
-      meta: { closedSessionOf: sessionId },
     });
-    return this.issue(user, {});
   }
 
   /** Sign one browser out, the others stay signed in. */

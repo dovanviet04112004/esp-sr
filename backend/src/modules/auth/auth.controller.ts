@@ -107,20 +107,22 @@ export class AuthController {
   }
 
   @Post("password")
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.NO_CONTENT)
   @AuditedInService()
   @ApiOperation({
     summary: "Đổi mật khẩu của chính mình",
-    description: "Mọi trình duyệt khác đăng xuất; trình duyệt này nhận cặp token mới.",
+    description: "Mọi trình duyệt của tài khoản đăng xuất, kể cả trình duyệt này; đăng nhập lại bằng mật khẩu mới.",
   })
-  @ApiOkResponse({ type: SessionView, description: "Đã đổi; cookie làm mới đã thay" })
-  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED)
+  @ApiNoContentResponse({ description: "Đã đổi; cookie làm mới đã xoá" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED, HttpStatus.TOO_MANY_REQUESTS)
   async changePassword(
     @Body() body: ChangePasswordDto,
     @CurrentViewer() viewer: Viewer,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<SessionView> {
-    return this.handOver(await this.auth.changePassword(viewer.userId, viewer.sessionId, body.current, body.next), res);
+  ): Promise<void> {
+    await this.auth.changePassword(viewer.userId, body.current, body.next, req.ip);
+    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
   }
 
   @Post("docs-pass")

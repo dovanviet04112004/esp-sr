@@ -201,6 +201,26 @@ describe("sign-in, roles and scope (e2e)", () => {
     assert.ok(rows >= 1);
   });
 
+  it("changes one's own password only against the current one, and signs every browser out, this one too", async () => {
+    const first = await login(accounts.stranger.email);
+    const second = await login(accounts.stranger.email);
+    const token = first.body.accessToken as string;
+    const call = () => request(app.getHttpServer()).post("/api/auth/password").set("Authorization", `Bearer ${token}`);
+    const wrong = await call().send({ current: "khong-phai-mat-khau", next: "mat-khau-moi-dai-hon" });
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.body.message, "CREDENTIALS_REJECTED");
+    const changed = await call().send({ current: PASSWORD, next: "mat-khau-moi-dai-hon" });
+    assert.equal(changed.status, 204);
+    assert.match(String(changed.headers["set-cookie"]), new RegExp(`${REFRESH_COOKIE}=;`));
+    for (const old of [token, second.body.accessToken as string]) {
+      const res = await request(app.getHttpServer()).get("/api/auth/me").set("Authorization", `Bearer ${old}`);
+      assert.equal(res.body.message, "SESSION_CLOSED");
+    }
+    assert.equal((await login(accounts.stranger.email)).status, 401);
+    assert.equal((await login(accounts.stranger.email, "mat-khau-moi-dai-hon")).status, 200);
+    assert.equal(await db.auditLog.count({ where: { action: "auth.password", subjectId: accounts.stranger.id } }), 1);
+  });
+
   it("opens an account and records who opened it; a taken email is a conflict", async () => {
     const email = `opened-${run}@test.local`;
     const made = await as("admin").post("/api/users").send({ email, name: "Người dùng", role: "USER", password: PASSWORD });
