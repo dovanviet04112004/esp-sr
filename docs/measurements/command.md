@@ -2171,3 +2171,30 @@ không phải lệnh trên các phiên Cửa 3. Đo bằng script chẩn đoán 
 - Bản nguyên ra đúng số của hàng đang deploy (0,3932, 157/209), nên code hôm nay tái tạo đúng mạng trên board.
 - Gập bớt 0,006 trong 0,014 lỗi đơn vị int8 thêm vào, và nhận thêm 6 lệnh ở 1/150. Int8 gập vượt float ở 1/150 một
   phần là may của phép đếm, nhưng không thước nào kém hơn quá 1 câu.
+
+**Thang S3 lượng tử lại với phép trộn gập, rồi QAT** (`cache/scripts/s3_ctc_requant.sh`, 12:00–13:16; thang cũ chép ở
+`cache/fold_ab/f438bd_int8_contract_v9_20261029`). Ngưỡng thang 300/50, 209 lệnh và 150 câu không phải lệnh:
+
+| Hàng | Lỗi đơn vị, cũ → gập | Nhận đúng / nhận nhầm, cũ → gập |
+|---|---|---|
+| float | 0,3791 | 161 / 5 |
+| `minmax` | 0,4405 → 0,4351 | 141 → 148 / 3 |
+| `percentile` | 0,3932 → 0,3870 | 157 → 160 / 3 |
+| `mse` | 0,4051 → 0,4081 | 152 → 150 / 4 |
+| `kl` | 0,4008 → 0,3983 | 136 → 143 / 3 |
+| `qat` (2 000 bước trên `percentile` gập, `val` 0,356 → 0,347) | 0,3742 | 157 / 5 |
+
+| Cửa 3, như chip quyết | `percentile` đang deploy | `percentile` gập | `qat` |
+|---|---|---|---|
+| Nhận đúng ở cùng số nhận nhầm 1 / 3 / 10 trên 150 | 180 / 185 / 186 | **186 / 187 / 187** | 176 / 178 / 178 |
+| Ngưỡng ảnh 100/0/70 | 172 / 1 | 175 / 1 | 168 / 1 |
+| Ngưỡng board B 300/10/65535 | 184 / 9 | 184 / 8 | 173 / 8 |
+| Ngưỡng chọn trên `val` (δ₁/δ₂/δ₃) | 100/0/70 | 200/0/60 | 100/0/80 |
+| Trên `val` ở ngưỡng ấy: lệnh kém nhất, chung, nhận nhầm, nhận câu ngoài bộ | 0,4, 0,773, 1, 17 | 0,4, 0,759, 0, 13 | 0,3, 0,801, 2, 15 |
+| Cửa 3 ở ngưỡng chọn trên `val` | 172 / 1 | 172 / 1 | 172 / 1 |
+
+- QAT hạ lỗi đơn vị xuống dưới float nhưng tách lệnh trên phiên board kém hơn: 176 ở 1/150, 10 lệnh dưới `percentile`
+  gập. QAT học trên câu mô phỏng của v9; phiên Cửa 3 là tiếng thu thật qua board.
+- `percentile` gập thắng hàng đang chạy ở cùng số nhận nhầm (186 so với 180). Ở ngưỡng chọn trên `val` cả ba hàng cùng
+  172 / 1 trên Cửa 3; `percentile` gập chọn ngưỡng chặt hơn, nhận nhầm 0 và nhận 13 câu ngoài bộ trên `val`, so với 1
+  và 17.
