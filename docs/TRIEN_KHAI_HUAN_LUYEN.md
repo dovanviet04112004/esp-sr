@@ -63,7 +63,7 @@ Job checkout đúng commit, dựng môi trường theo `ml/uv.lock`, chạy `mak
 đặc trưng qua mô phỏng board và AFE → học → lượng tử int8 → chấm → xuất `.espdl`, cho cả ESP32-S3 lẫn ESP32-S31: học
 float dùng chung, lượng tử chạy riêng cho mỗi chip (`SRPIPE_CHIP=esp32s31` cho S31).
 
-Huỷ job là SIGINT: lượt học dừng sau bước đang chạy và chạy tiếp bằng `RESUME=<run>`. Lệnh sửa file trong repo không tự
+Huỷ job là SIGINT gửi cho cả nhóm tiến trình (§4.4): lượt học dừng sau bước đang chạy và chạy tiếp bằng `RESUME=<run>`. Lệnh sửa file trong repo không tự
 commit; nền tảng lưu `repo.diff` của job.
 
 Việc cần board hay ESP-IDF, tổng hợp TTS, bộ căn chạy trong Docker và tải qua mạng chạy ở máy phát triển (§5).
@@ -95,13 +95,30 @@ Máy `ai-audio` trực tuyến và nhận job.
 | Tải lên | Theo đường dẫn tương đối, theo từng khúc, gửi tiếp được khi đứt mạng. File chỉ vào chỗ sau khi khớp sha256. File đã có không bị ghi đè bằng nội dung khác. Đường dẫn ra ngoài thư mục dự án bị từ chối |
 | Tải xuống | File trong `data/` và `artifacts/` theo đường dẫn, kèm sha256 |
 
-### 4.4 Danh mục lệnh và tham số
+### 4.4 Danh mục lệnh và khuôn chạy lệnh
 
-- Nền tảng đọc `ml/configs/common/server_goals.json` ở đúng commit của job. Khuôn file theo `ai/pipelines/esp-sr.json`
-  hiện tại của nền tảng.
-- Ô tham số nhập tự do dạng `TÊN=giá trị`, tên chữ hoa. Lệnh `make` chạy không qua shell.
-- Danh mục chỉ để hiện lệnh và chặn chạy nhầm. Ranh giới an toàn là môi trường job: không mạng ngoài, chỉ ghi `data/`,
-  `artifacts/` và thư mục của job.
+**Danh mục.** Nền tảng đọc `ml/configs/common/server_goals.json` ở đúng commit của job. Khuôn file theo
+`ai/pipelines/esp-sr.json` hiện tại của nền tảng, và cần ghi được:
+
+| Trường | Nội dung |
+|---|---|
+| Tên lệnh | Đúng như trong `Makefile`, từng lệnh một, không ký tự đại diện |
+| Mô tả | Một dòng cho menu, lấy từ chú thích `##` của lệnh trong `Makefile` |
+| Tham số gợi ý | Tuỳ chọn: tên các tham số thường dùng, để gợi ý trên web; tham số vẫn nhập tự do |
+| Cần GPU | Tuỳ chọn: lệnh chỉ chạy CPU (`test`, `screen`, `splits`…) không giữ máy GPU |
+
+Danh mục chỉ để hiện lệnh và chặn chạy nhầm. Ranh giới an toàn là môi trường job: không mạng ngoài, chỉ ghi `data/`,
+`artifacts/` và thư mục của job.
+
+**Khuôn chạy lệnh.**
+
+1. Chạy ở thư mục gốc của repo: `make <lệnh> TÊN=giá trị…`, mỗi đối số truyền thẳng, không qua shell. Ô tham số nhập tự
+   do dạng `TÊN=giá trị`, tên chữ hoa.
+2. Biến môi trường `SRPIPE_DATA_ROOT=/data/ext/esp-sr/data`; `ml/artifacts` trỏ tới `/data/ext/esp-sr/artifacts`.
+3. Mã thoát 0 là xong, khác 0 là lỗi. Log gồm cả stdout lẫn stderr.
+4. Huỷ job gửi SIGINT cho **cả nhóm tiến trình** của job (`kill -INT -<pgid>`), như Ctrl-C ở terminal. `make` chạy Python
+   ở tiến trình con: chỉ `make` nhận tín hiệu thì Python chạy tiếp hay bị giết mà không lưu trạng thái, và `RESUME=`
+   không chạy tiếp được.
 
 ### 4.5 Môi trường
 
@@ -140,8 +157,8 @@ do bên gọi lo: máy phát triển và `host/` tạo job kế tiếp sau khi h
 
 ## 5. Danh mục lệnh
 
-Bảng "Cho phép" là nội dung của `server_goals.json`. Test của repo kiểm mọi lệnh trong danh mục có ở `Makefile` và
-không lệnh nào thuộc bảng "Không cho phép".
+Bảng "Cho phép" là nội dung của `server_goals.json`; bảng viết gọn bằng `*`, file kê đủ từng lệnh. Test của repo kiểm
+mọi lệnh trong danh mục có ở `Makefile` và không lệnh nào thuộc bảng "Không cho phép".
 
 | Cho phép | Lệnh | Tham số thường dùng |
 |---|---|---|
