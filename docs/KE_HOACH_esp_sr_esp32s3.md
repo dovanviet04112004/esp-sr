@@ -4102,6 +4102,9 @@ backend/
     ├── config/env.schema.ts          # ★ zod — chỗ DUY NHẤT đọc process.env
     ├── common/
     │   ├── generated/                # ★ sinh từ contracts/ — commit, không sửa tay (§10.15)
+    │   ├── dto/error-body.dto.ts     # khuôn lỗi duy nhất: statusCode, message là mã, fields, path, ts
+    │   ├── filters/all-exceptions.filter.ts   # mọi lỗi ra ErrorBody; lỗi lạ chỉ ra INTERNAL_ERROR
+    │   ├── decorators/api-docs.decorator.ts   # ApiErrors: mỗi mã lỗi của thao tác một dòng trong Swagger
     │   ├── guards/{jwt-auth, roles, scope}.guard.ts
     │   ├── interceptors/audit.interceptor.ts   # mỗi lần ghi một dòng AuditLog
     │   └── storage/minio.service.ts  # URL ký có hạn, tải lên, sha256
@@ -4125,6 +4128,23 @@ backend/
     ├── queue/{queue.module.ts, queues.ts, processors/}   # BullMQ: thông báo, lịch luật
     └── database/{database.module.ts, prisma.service.ts, redis.service.ts}
 ```
+
+**Tài liệu API (Swagger).** Theo face attendance: mọi route có trong tài liệu ở `/api/docs`, bản JSON ở `/api/docs/json`,
+không route nào lọt.
+
+- Mỗi controller có `@ApiTags`; mỗi thẻ có một câu mô tả trong bảng thẻ ở `bootstrap.ts`.
+- Mỗi thao tác có `@ApiOperation` với `summary` một câu, thêm `description` khi có luật cần nói (giới hạn, trạng thái,
+  ai thấy gì); có kiểu trả về (`@ApiOkResponse`, `@ApiCreatedResponse`…) và mọi mã lỗi nó trả, khai bằng `@ApiErrors`.
+- Mỗi trường của DTO vào và ra có `@ApiProperty` với `description` và `example`; đơn vị nằm trong tên (CLAUDE.md §3).
+- Đầu mô tả mỗi thao tác tự ghi ai được gọi (công khai, hay những vai nào), đọc từ guard lúc dựng tài liệu, không viết tay.
+- Lỗi chỉ một khuôn `ErrorBody`; `message` là mã `UPPER_SNAKE`, không câu chữ (CLAUDE.md §3.1), web đổi mã thành câu. Lỗi
+  kiểm dữ liệu là `VALIDATION_FAILED` kèm `fields`, lỗi của bộ đọc body là `BODY_INVALID` hay `BODY_TOO_LARGE`.
+- **Chữ trong tài liệu viết tiếng Việt** (chủ repo, 03/12/2026): tiêu đề, mô tả, `summary`, `description` của thao tác,
+  thẻ và trường. Đây là ngoại lệ duy nhất của luật "chữ trong code tiếng Anh": tài liệu API là văn bản cho người đọc như
+  `docs/`. Tên định danh, tên thẻ, mã lỗi và comment vẫn tiếng Anh.
+- e2e kiểm chính tài liệu, có đối chứng âm: thao tác thiếu `summary` hay thẻ, lỗi không theo `ErrorBody`, trường thiếu mô
+  tả, hay chữ mô tả không phải tiếng Việt thì đỏ.
+- Ở máy chủ công ty tài liệu chỉ mở cho `ADMIN` và chỉ đọc, như face attendance (E16-T5); máy phát triển mở.
 
 ### 4.11 `frontend/` — Next.js, giao diện của hệ web (§10.12)
 
