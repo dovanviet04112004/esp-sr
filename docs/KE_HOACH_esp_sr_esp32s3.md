@@ -4113,8 +4113,7 @@ backend/
     ├── modules/
     │   ├── auth/                     # đăng nhập, phiên làm mới xoay vòng, khoá khi sai nhiều, vé mở tài liệu API
     │   ├── users/                    # tài khoản và vai, chỉ ADMIN; đổi vai, khoá, đặt lại mật khẩu cắt mọi phiên
-    │   ├── sites/
-    │   ├── devices/                  # sổ thiết bị, chờ nhận, snapshot, telemetry gộp
+    │   ├── devices/                  # sổ thiết bị, chờ nhận, nhóm board, snapshot, telemetry gộp
     │   ├── captures/                 # lần chụp, khung, ghi chú của board C: đọc, lọc, URL ký
     │   ├── sensors/                  # chuỗi số đo và vị trí của board C
     │   ├── mqtt/                     # ★ cầu MQTT: nghe up/, kiểm schema, phát down/; ghép khúc ảnh, ghi chú, mẫu
@@ -4180,8 +4179,10 @@ frontend/
 │   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx, password-field.tsx, failed.tsx, pill.tsx}   # chỉ
 │   │                                 #   thứ Kumo không có,
 │   │                                 #   như face attendance; password-field: hiện/ẩn, thước độ mạnh
+│   ├── ui/filter-bar.tsx             # tìm và lọc trên bảng, số đếm trong lựa chọn; tấm trượt trên điện thoại (face attendance)
 │   ├── tables/{data-table.tsx, card-list.tsx}   # bảng trên máy tính, thẻ trên điện thoại, chọn nhiều dòng (face attendance)
-│   ├── devices/  ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
+│   ├── devices/{shared.tsx, add-devices.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp thêm, nhận, sửa; thẻ một board
+│   ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # khung vẽ đè lên ảnh lúc xem, theo width × height của detect
 │   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
 │   └── jobs/{log-stream.tsx, progress.tsx}
@@ -4192,7 +4193,7 @@ frontend/
     ├── (auth)/{layout.tsx, login/page.tsx, change-password/page.tsx}   # đổi mật khẩu ở khung cửa, như face attendance
     └── (dashboard)/
         ├── layout.tsx  ├── overview/page.tsx
-        ├── devices/{page.tsx, map/page.tsx, pending/page.tsx, [id]/page.tsx}  ├── sites/page.tsx
+        ├── devices/{page.tsx, [id]/page.tsx}   # chờ nhận là một lựa chọn của bộ lọc, không phải trang
         ├── captures/{page.tsx, [id]/page.tsx}  ├── journal/page.tsx
         ├── record/page.tsx           # phiên thu, thiết kế cho điện thoại
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/page.tsx
@@ -5211,8 +5212,8 @@ của board qua `down/sample_result`.
 | Bảng | Trường chính | Ghi chú |
 |---|---|---|
 | `User`, `Session` | email, tên, vai, mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo |
-| `Site`, `DeviceGroup` | tên; nhóm thiết bị theo nơi đặt | đích của rollout và phạm vi của luật nhắc |
-| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `siteId`, `lastSeenAt`, `online` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
+| `DeviceGroup` | tên; các board của nhóm | đích của rollout và phạm vi của luật nhắc; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng. Chỗ đặt board nằm trong tên của nó |
+| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | giữ theo `EVENT_KEEP_DAYS` |
@@ -5238,13 +5239,13 @@ lúc lùi bản.
 
 ### 10.6 Thiết bị
 
-- **Sổ thiết bị.** `ADMIN` hay `ENGINEER` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), chip, board, chủ
-  (một `USER`, nếu có) và nơi đặt. Board chưa có trong sổ mà vẫn nối broker thành một dòng `PENDING` ở mục "chờ nhận":
-  trạng thái online và tin mới nhất của nó vẫn cập nhật để người nhận biết mình nhận gì, nhưng sự kiện và telemetry chưa
-  lưu, và nó không nhận lệnh nào cho tới khi được nhận thành `ACTIVE`. Nhiều board nhận một lần: chọn nhiều dòng ở "chờ
-  nhận" rồi nhận cả loạt với cùng chủ, chip và loại board; hay nhập một danh sách CSV (`deviceId`, tên, email chủ, chip,
-  board) để khai trước những board
-  chưa nối, mỗi dòng sai báo riêng lý do và không chặn các dòng khác.
+- **Sổ thiết bị.** `ADMIN` hay `ENGINEER` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), tên, chip,
+  board và chủ (một `USER`, nếu có). Board chưa có trong sổ mà vẫn nối broker thành một dòng `PENDING`, hiện trong danh
+  sách Thiết bị dưới lựa chọn "Chờ nhận" của bộ lọc: trạng thái online và tin mới nhất của nó vẫn cập nhật để người nhận
+  biết mình nhận gì, nhưng sự kiện và telemetry chưa lưu, và nó không nhận lệnh nào cho tới khi được nhận thành `ACTIVE`.
+  Nhiều board nhận một lần: lọc "Chờ nhận", chọn nhiều dòng rồi nhận cả loạt với cùng chủ, chip và loại board; hay nhập
+  một danh sách CSV (`deviceId`, tên, email chủ, chip, board) để khai trước những board chưa nối, mỗi dòng sai báo riêng
+  lý do và không chặn các dòng khác.
 - **Trạng thái trực tiếp.** Module `mqtt` của `api` nghe mọi `up/` bằng tài khoản `svc-api`, kiểm schema bằng code sinh từ
   `contracts/` (§10.15), cập nhật `Device` và `DeviceSnapshot`, ghi `DeviceEvent`, gộp `telemetry`, và đẩy thay đổi tới
   web qua socket.io. Trạng thái online theo `up/status` và LWT, như `host/live.py`.
@@ -5374,13 +5375,15 @@ ngay.
 
 **Kiến trúc thông tin: mục theo việc, tab phụ cho trang anh em** (chủ repo 03/12, theo face attendance §9.15). Hai trang
 cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
-trang là một việc khác hẳn thì là một mục riêng. Thanh bên của `ADMIN` có 13 mục cho 24 trang, không phải 24 dòng
-ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục trùng tên nó:
+trang là một việc khác hẳn thì là một mục riêng. Một trang lọc được thì trạng thái là lựa chọn của bộ lọc, không phải
+một tab: board chờ nhận là "Chờ nhận" trong bộ lọc của Thiết bị, như kiosk chờ duyệt ở face attendance. Thanh bên của
+`ADMIN` có 13 mục cho 21 trang, không phải 21 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
+trùng tên nó:
 
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
 |---|---|---|---|---|
 | Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, ảnh mới, mẫu chờ duyệt, job đang chạy, rollout dở |
-| Vận hành | Thiết bị | Danh sách (`/devices`) · Bản đồ (`/devices/map`) · Chờ nhận (`/devices/pending`) · Nơi đặt (`/sites`) | Danh sách, Bản đồ: mọi vai, `USER` chỉ board của mình; hai tab sau: `ADMIN`, `ENGINEER` | lọc theo chip, board, nơi đặt; board lạ chờ nhận; `Site`, `DeviceGroup` |
+| Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận) và chip, số đếm nằm trong lựa chọn; chọn nhiều dòng để nhận cả loạt hay gom nhóm (`DeviceGroup`) |
 | | Ảnh | Ảnh chụp (`/captures`) · Nhật ký (`/journal`) | mọi vai, `USER` chỉ ảnh của board mình | lưới ảnh lọc theo board, chế độ, lớp nhận diện, ngày; nhật ký: các lần `JOURNAL` theo thời gian, ảnh, ghi chú nghe được và chữ của nó. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/` |
 | | Phát hành | Bản phát hành (`/releases`) · Rollout (`/rollouts`) | `ADMIN`, `ENGINEER` | bản firmware và model; rollout đang chạy, kết quả từng board |
 | | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
@@ -5393,23 +5396,29 @@ ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một m
 | Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản và vai; nhật ký; service, GPU, ổ đĩa, hàng đợi job |
 | Cá nhân | Tôi | — (`/me`) | mọi vai | giao diện, ngôn ngữ của người đang dùng |
 
-Bốn luật đi kèm, như face attendance §9.15, đều đọc từ `lib/nav.ts`: tab lọc theo vai như mục, mục còn một tab thì không
+Năm luật đi kèm, như face attendance §9.15, đều đọc từ `lib/nav.ts`: tab lọc theo vai như mục, mục còn một tab thì không
 vẽ thanh tab phụ; mục trỏ tới tab đầu tiên vai ấy mở được và sáng lên ở bất kỳ tab nào của nó; một trang ở trên thanh bên
-hoặc trong thanh tab phụ, không ở cả hai; nhóm rỗng với vai đang xem thì ẩn, không làm mờ. Số đếm việc chờ nằm ngay trên
-mục: Mẫu (mẫu `review`), Thiết bị (board chờ nhận).
+hoặc trong thanh tab phụ, không ở cả hai; nhóm rỗng với vai đang xem thì ẩn, không làm mờ; **thanh bên, thanh tab dưới
+đáy và ô tìm kiếm chỉ có trang đã dựng**: bảng trên là đích, một trang vào `lib/nav.ts` trong chính task dựng nó, nên
+không link nào dẫn tới trang chưa có. Số đếm việc chờ nằm ngay trên mục: Mẫu (mẫu `review`), Thiết bị (board chờ nhận).
 
-**Mỗi thứ có đúng một trang "về nó", trang ấy có tab nội dung**, không rải mỗi khía cạnh một trang:
+**Mỗi thứ có đúng một trang "về nó"**, bố cục như trang một kiosk của face attendance: đầu trang mang tên, trạng thái
+và mã; cột chính là các thẻ, mỗi thẻ một khía cạnh, xếp dọc; cột phải là thẻ Thông tin (các trường của bản ghi) và thẻ
+Quản lý (sửa, gỡ). Khía cạnh mọi board đều có mà chưa gửi thì thẻ ấy nói một câu, không ẩn; thẻ của phần cứng chỉ board
+C có (cảm biến, ảnh) chỉ hiện ở board đã gửi nó. Tab gạch chân dưới đầu trang chỉ dùng
+khi các thẻ không còn vừa một trang, như trang một nhân viên của face attendance; không bao giờ một thanh tab trên một
+thẻ lẻ loi:
 
-| Trang một thứ | Tab nội dung |
-|---|---|
-| Một board (`/devices/[id]`) | Trạng thái (trực tiếp, telemetry) · Cảm biến (chuỗi số đo theo thời gian, GPS trên bản đồ) · Ảnh · Sự kiện · Bộ lệnh · Người nói · OTA · Luật |
-| Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); ghi chú nghe được và chữ của nó; số đo cảm biến lúc chụp, vị trí trên bản đồ; giờ và nguồn giờ |
-| Một người nói (`/speakers/[id]`) | Phiếu đồng ý · Mẫu · Board có giọng họ |
-| Một job (`/jobs/[id]`) | Nhật ký · Số đo · Kết quả |
-| Một model (`/models/[id]`) | Số đo int8 theo chip · Ảnh model · Board đang chạy |
-| Một bản phát hành (`/releases/[id]`) | Thông tin và chặn chip · Rollout của bản này |
+| Trang một thứ | Thẻ ở cột chính | Cột phải |
+|---|---|---|
+| Một board (`/devices/[id]`) | Sức khoẻ (`heartbeat`) · Đang nghe (`telemetry` trực tiếp) · Cảm biến (board C: số đo mới nhất; chuỗi 24 h và GPS trên bản đồ ở E16-T30) · Ảnh mới nhất (board C) · Sự kiện · Bộ lệnh · Người nói · OTA | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Quản lý (đổi tên, chủ, chip; gỡ khỏi sổ) · lệnh nhanh (chụp, nhận diện, đặt giờ) |
+| Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); ghi chú nghe được và chữ của nó | giờ và nguồn giờ; số đo cảm biến lúc chụp, vị trí trên bản đồ |
+| Một người nói (`/speakers/[id]`) | Mẫu · Board có giọng họ | Phiếu đồng ý |
+| Một job (`/jobs/[id]`) | Nhật ký · Số đo | Kết quả, lệnh và tham số |
+| Một model (`/models/[id]`) | Số đo int8 theo chip · Board đang chạy | Ảnh model |
+| Một bản phát hành (`/releases/[id]`) | Rollout của bản này | Thông tin và chặn chip |
 
-Tab đọc được thì ghi được ngay trên tab ấy: tab Bộ lệnh của một board có nút đổi bộ, tab Người nói có nút gửi lại.
+Thẻ đọc được thì ghi được ngay trên thẻ ấy: thẻ Bộ lệnh của một board có nút đổi bộ, thẻ Người nói có nút gửi lại.
 
 **Thanh trên** như face attendance §9.12: vệt điều hướng sát lề trái (mục, rồi tab, rồi tên của thứ đang mở); sát lề phải
 là **ô tìm kiếm**, chuông thông báo, menu tài khoản. Trên điện thoại vệt nhường chỗ cho ô tìm kiếm.
@@ -5421,7 +5430,7 @@ không giữ bảng nào, đi qua guard phạm vi như mọi module, vì tìm ki
 | Loại | Khớp theo | Ai thấy |
 |---|---|---|
 | Trang | tên trang theo ngôn ngữ đang dùng | trang vai ấy mở được |
-| Board | `deviceId`, tên, nơi đặt | `ADMIN`, `ENGINEER`; `USER` board của mình |
+| Board | `deviceId`, tên, chủ | `ADMIN`, `ENGINEER`; `USER` board của mình |
 | Câu | chữ của câu | `ADMIN`, `ENGINEER` |
 | Bộ lệnh | tên | `ADMIN`, `ENGINEER` |
 | Người nói | tên | `ADMIN`, `ENGINEER` |
@@ -5440,9 +5449,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 
 | Trang | Cột phải |
 |---|---|
-| Thiết bị · Danh sách | board offline lâu nhất và board chạy bản cũ hơn bản đã phát hành, vài dòng đầu, bấm mở board; công cụ: thêm board, xuất CSV theo bộ lọc đang áp |
+| Thiết bị | việc treo: board chờ nhận (`ADMIN`, `ENGINEER`), bấm là lọc "Chờ nhận"; board offline, lâu nhất trước, vài dòng đầu, bấm mở board; sau này board chạy bản cũ hơn bản đã phát hành |
 | Ảnh · Ảnh chụp | tổng của tập đang lọc: số lần chụp, số khung; việc treo: board còn ảnh chưa gửi bù, dẫn tới board |
-| Một board | bộ lệnh đang gán; firmware, ảnh model và ảnh thị giác đang chạy, bản mới có và nút nâng; lệnh nhanh (chụp, nhận diện, đặt giờ); thẻ cuối: gỡ board khỏi sổ |
+| Một board | thẻ Thông tin; thẻ Quản lý; về sau bộ lệnh đang gán, bản mới có và nút nâng, lệnh nhanh |
 | Thu mẫu | tiến độ phiên: số câu đạt trên số câu cần, câu bị đòi thu lại |
 | Mẫu · Chờ duyệt | điều cần biết: ngưỡng `accept_cer`, `reject_cer` đang dùng |
 | Câu và lệnh · Bộ lệnh | board đang dùng bộ đang chọn; công cụ: xuất khuôn `command_set`; điều cần biết: luật trùng chữ |
