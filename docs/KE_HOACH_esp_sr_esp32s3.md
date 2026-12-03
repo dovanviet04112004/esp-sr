@@ -4022,8 +4022,9 @@ deploy/
 │                                  #   redis, minio), profile cpu và gpu (asr, worker)
 ├── .env.example                   # EMQX_NODE_COOKIE, EMQX_DASHBOARD_PASSWORD, và biến của hệ web — giá trị giả
 ├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; TLS ở máy chủ công ty
-├── postgres/init.sql              # cơ sở dữ liệu, user api, user worker chỉ có quyền trên bảng job
-├── minio/init.sh                  # bucket samples, models, firmware, logs và chính sách của chúng
+├── postgres/roles.sh              # user worker: chỉ nối và đọc ghi bảng job; chạy lúc tạo volume và mỗi `make web-up`,
+│                                  #   không đổi gì khi đã có
+├── minio/init.sh                  # bucket samples, models, firmware, logs, backups; chạy bằng service một lần minio-init
 ├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
     ├── emqx.conf                  # listener 1883, bảng user nội bộ, ACL, retained xuống đĩa
