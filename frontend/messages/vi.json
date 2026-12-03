@@ -1,0 +1,95 @@
+{
+  "app": {
+    "name": "esp-sr",
+    "description": "Quản trị board, thu mẫu giọng, huấn luyện và cập nhật cho bộ nghe nói tiếng Việt trên ESP32"
+  },
+  "common": {
+    "close": "Đóng",
+    "cancel": "Huỷ",
+    "retry": "Thử lại"
+  },
+  "nav": {
+    "primary": "Điều hướng chính",
+    "skip": "Tới nội dung",
+    "more": "Thêm",
+    "close": "Đóng",
+    "groupToday": "Hôm nay",
+    "groupDevices": "Thiết bị",
+    "groupSamples": "Mẫu giọng",
+    "groupTraining": "Huấn luyện",
+    "groupShipping": "Phát hành",
+    "groupReminders": "Nhắc việc",
+    "groupSystem": "Hệ thống",
+    "groupMe": "Tài khoản",
+    "overview": "Tổng quan",
+    "overviewShort": "Trang chủ",
+    "devices": "Thiết bị",
+    "record": "Thu mẫu",
+    "recordShort": "Thu mẫu",
+    "samples": "Mẫu",
+    "phrases": "Câu cần dạy",
+    "commandSets": "Bộ lệnh",
+    "commandSetsShort": "Bộ lệnh",
+    "speakers": "Người nói",
+    "datasets": "Dữ liệu",
+    "jobs": "Job huấn luyện",
+    "jobsShort": "Job",
+    "models": "Model",
+    "releases": "Phát hành",
+    "rules": "Luật nhắc",
+    "rulesShort": "Nhắc việc",
+    "users": "Người dùng",
+    "audit": "Kiểm toán",
+    "system": "Hệ thống",
+    "me": "Tôi"
+  },
+  "roles": {
+    "ADMIN": "Quản trị",
+    "ENGINEER": "Kỹ sư",
+    "OPERATOR": "Vận hành",
+    "USER": "Người dùng"
+  },
+  "settings": {
+    "themeSystem": "Theo máy",
+    "themeLight": "Sáng",
+    "themeDark": "Tối",
+    "vi": "Tiếng Việt",
+    "en": "English"
+  },
+  "doors": {
+    "vi": "VI",
+    "en": "EN"
+  },
+  "login": {
+    "title": "Đăng nhập",
+    "lead": "Dùng tài khoản quản trị viên cấp cho bạn.",
+    "email": "Email",
+    "password": "Mật khẩu",
+    "submit": "Đăng nhập",
+    "wrong": "Email hoặc mật khẩu không đúng.",
+    "unavailable": "Chưa đăng nhập được: máy chủ không trả lời."
+  },
+  "overview": {
+    "title": "Tổng quan",
+    "lead": "Board đang online, mẫu chờ duyệt, job đang chạy và bản đang phát hành.",
+    "emptyTitle": "Chưa có board nào",
+    "emptyLead": "Board nối broker sẽ hiện ở đây cùng trạng thái trực tiếp."
+  },
+  "me": {
+    "title": "Tôi",
+    "lead": "Giao diện và ngôn ngữ của riêng bạn.",
+    "theme": "Giao diện",
+    "language": "Ngôn ngữ"
+  },
+  "notFound": {
+    "title": "Không có trang này",
+    "lead": "Địa chỉ này không dẫn tới trang nào của hệ.",
+    "home": "Về trang chủ"
+  },
+  "errorPage": {
+    "title": "Có lỗi",
+    "lead": "Trang này gặp lỗi khi mở. Thử lại, hoặc về trang chủ.",
+    "home": "Về trang chủ",
+    "reference": "Mã lỗi: {digest}"
+  }
+}

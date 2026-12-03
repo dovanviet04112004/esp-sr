@@ -1,0 +1,66 @@
+"use client";
+
+import { Sidebar as KumoSidebar } from "@cloudflare/kumo";
+import { useTranslations } from "next-intl";
+
+import { Link, usePathname } from "@/i18n/navigation";
+import { entriesFor, entryOf, homeFor, type Role } from "@/lib/nav";
+
+/** The brand mark on the axis Kumo centres the collapsed rail's icons on, open or shut. */
+export const kRailLogo = "shrink-0 ms-1";
+
+/** The wide screen's navigation, Cloudflare's grouped rail (KEHOACH 10.12). */
+export function Sidebar({ role }: { role: Role }) {
+  const t = useTranslations("nav");
+  const app = useTranslations("app");
+  const roleName = useTranslations("roles");
+  const here = usePathname();
+  const groups = entriesFor(role);
+  // A detail page belongs to the entry that owns it, so that entry stays lit.
+  const current = entryOf(groups, here)?.href;
+
+  return (
+    // The rail pins itself while the window scrolls; below md Kumo draws a sheet the tab bar replaces.
+    <KumoSidebar className="max-md:hidden md:sticky md:top-0 md:z-40 md:h-svh md:self-start">
+      <KumoSidebar.Header className="h-[calc(58px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)]">
+        <Link
+          href={homeFor(role)}
+          aria-label={app("name")}
+          className="flex min-w-0 flex-1 items-center rounded-md focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none"
+        >
+          <img src="/logo.svg" alt="" width={24} height={24} className={kRailLogo} />
+          <span className="min-w-0 ps-2 group-data-[state=collapsed]/sidebar:hidden">
+            <span className="block truncate text-base font-semibold">{app("name")}</span>
+            <span className="block truncate text-sm text-kumo-subtle">{roleName(role)}</span>
+          </span>
+        </Link>
+      </KumoSidebar.Header>
+
+      <KumoSidebar.Content>
+        {groups.map((group) => (
+          <KumoSidebar.Group key={group.key}>
+            <KumoSidebar.GroupLabel>{t(group.key)}</KumoSidebar.GroupLabel>
+            <KumoSidebar.Menu>
+              {group.entries.map((entry) => (
+                <KumoSidebar.MenuItem key={entry.href}>
+                  <KumoSidebar.MenuButton
+                    icon={entry.icon}
+                    href={entry.href}
+                    active={current === entry.href}
+                    tooltip={t(entry.key)}
+                  >
+                    <span className="flex-1 truncate">{t(entry.key)}</span>
+                  </KumoSidebar.MenuButton>
+                </KumoSidebar.MenuItem>
+              ))}
+            </KumoSidebar.Menu>
+          </KumoSidebar.Group>
+        ))}
+      </KumoSidebar.Content>
+
+      <KumoSidebar.Footer>
+        <KumoSidebar.Trigger />
+      </KumoSidebar.Footer>
+    </KumoSidebar>
+  );
+}

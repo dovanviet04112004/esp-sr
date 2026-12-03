@@ -1,0 +1,306 @@
+/* Kumo registers its tokens first, so Tailwind builds on them (KEHOACH 4.7). */
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles";
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* The content block's ceiling, centred under the top bar (KEHOACH 9.12). */
+  --width-shell: 87.5rem;
+  --width-read: 48rem;
+
+  /* Kumo's sheet curve, which every motion of the app shares (KEHOACH 9.21.6). */
+  --ease-kumo: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  /* Thin bars in the theme's own grey: Windows otherwise draws wide ones with arrow buttons. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-kumo-interact) transparent;
+  }
+
+  :root {
+    --motion-press: 120ms;
+    --motion-swap: 200ms;
+    --motion-page: 250ms;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body {
+    background: var(--color-kumo-canvas);
+    color: var(--text-color-kumo-default);
+  }
+
+  @media (display-mode: standalone) {
+    html,
+    body {
+      overscroll-behavior-y: none;
+    }
+  }
+
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "calt";
+  }
+
+  /* A finger needs 44 px, and iOS zooms into any field under 16 px (KEHOACH 9.21.2). */
+  @media (pointer: coarse) {
+    /* A Kumo tab and its scroll arrows fill a fixed-height track, so they keep its height. */
+    button:not([role="tab"], [data-kumo-part="overflow-control"]),
+    [role="button"],
+    [data-kumo-component="LinkButton"],
+    input:not([type="checkbox"], [type="radio"]),
+    select {
+      min-height: 2.75rem;
+    }
+
+    input,
+    select,
+    textarea {
+      font-size: 1rem;
+    }
+  }
+}
+
+/* Kumo sizes its fields with text utilities, which outrank @layer base, so the 16 px floor above reaches them only here. */
+@media (pointer: coarse) {
+  :is(input, select, textarea, [role="combobox"]):is(.text-xs, .text-sm, .text-base) {
+    font-size: 1rem;
+  }
+}
+
+/* A field's list is no wider than the field; a toolbar filter's rows carry a mark that lets it outgrow its button (KEHOACH 4.7). */
+[data-base-ui-portal] > [data-side] > [data-side]:has([role="listbox"]):not(:has([data-filter-option])) {
+  max-width: var(--anchor-width);
+}
+
+/* LayerDialog's phone sheet is the card holding Base UI's drawer content; its last button clears the home bar. */
+@media (width < 40rem) {
+  [data-swipe-direction] > :has(> [data-drawer-content]) {
+    padding-bottom: calc(0.375rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Kumo's dialogs carry no z-index, so the floating thumb actions step aside while one is open. */
+body:has([role="dialog"], [role="alertdialog"]) [data-thumb-actions] {
+  display: none;
+}
+
+/* The tab bar steps aside while the keyboard is up, so a bottom bar drops to the edge it left. */
+body:has(nav[data-typing]) [data-bottom-bar] {
+  bottom: env(safe-area-inset-bottom);
+}
+
+@utility motion-press {
+  transition-property: color, background-color, border-color, opacity, scale;
+  transition-duration: var(--motion-press);
+  transition-timing-function: var(--ease-kumo);
+
+  &:active {
+    scale: 0.97;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+
+    &:active {
+      scale: none;
+    }
+  }
+}
+
+/* A row or a panel arriving, and a skeleton giving way to what it stood for. */
+@utility motion-enter {
+  animation: motion-enter var(--motion-swap) var(--ease-kumo) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* A decided row fades, then closes its gap, so the list under it does not jump. */
+@utility motion-collapse {
+  overflow: hidden;
+  pointer-events: none;
+  animation: motion-collapse var(--motion-swap) var(--ease-kumo) forwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-duration: 1ms;
+  }
+}
+
+@keyframes motion-enter {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+@keyframes motion-collapse {
+  0% {
+    opacity: 1;
+    max-height: var(--motion-collapse-from, 8rem);
+  }
+  50% {
+    opacity: 0;
+    max-height: var(--motion-collapse-from, 8rem);
+  }
+  100% {
+    opacity: 0;
+    max-height: 0;
+    padding-block: 0;
+    margin-block: 0;
+    border-width: 0;
+  }
+}
+
+@keyframes motion-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes motion-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes motion-from-end {
+  from {
+    translate: 24px 0;
+  }
+}
+
+@keyframes motion-to-start {
+  to {
+    translate: -24px 0;
+  }
+}
+
+@keyframes motion-from-start {
+  from {
+    translate: -24px 0;
+  }
+}
+
+@keyframes motion-to-end {
+  to {
+    translate: 24px 0;
+  }
+}
+
+/* Only the content region moves between pages; the frame stands still (KEHOACH 9.21.6). */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+/* The bars get groups of their own, above the moving content that would otherwise paint over them. */
+::view-transition-group(top-bar),
+::view-transition-group(tab-bar),
+::view-transition-new(top-bar),
+::view-transition-new(tab-bar) {
+  animation: none;
+}
+
+::view-transition-old(top-bar),
+::view-transition-old(tab-bar) {
+  display: none;
+}
+
+::view-transition-group(.page-swap),
+::view-transition-group(.page-drill),
+::view-transition-group(.page-rise) {
+  animation-duration: var(--motion-page);
+  animation-timing-function: var(--ease-kumo);
+}
+
+::view-transition-old(.page-swap),
+::view-transition-old(.page-drill),
+::view-transition-old(.page-rise) {
+  animation: var(--motion-page) var(--ease-kumo) both motion-fade-out;
+}
+
+::view-transition-new(.page-swap),
+::view-transition-new(.page-drill),
+::view-transition-new(.page-rise) {
+  animation: var(--motion-page) var(--ease-kumo) both motion-fade-in;
+}
+
+@media (width < 48rem) {
+  ::view-transition-old(.page-drill) {
+    animation-name: motion-fade-out, motion-to-start;
+  }
+
+  ::view-transition-new(.page-drill) {
+    animation-name: motion-fade-in, motion-from-end;
+  }
+
+  ::view-transition-old(.page-rise) {
+    animation-name: motion-fade-out, motion-to-end;
+  }
+
+  ::view-transition-new(.page-rise) {
+    animation-name: motion-fade-in, motion-from-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* A letter goes to a bank, so the page it prints on carries no app around it. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  [data-print],
+  [data-print] * {
+    visibility: visible;
+  }
+
+  [data-print] {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    font-size: 12pt;
+    color: #000;
+  }
+
+  dialog {
+    position: static;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    background: #fff;
+    padding: 0;
+  }
+
+  dialog::backdrop {
+    display: none;
+  }
+}

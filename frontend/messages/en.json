@@ -1,0 +1,95 @@
+{
+  "app": {
+    "name": "esp-sr",
+    "description": "Boards, voice samples, training and updates for the Vietnamese listen-and-speak unit on ESP32"
+  },
+  "common": {
+    "close": "Close",
+    "cancel": "Cancel",
+    "retry": "Try again"
+  },
+  "nav": {
+    "primary": "Main navigation",
+    "skip": "Skip to content",
+    "more": "More",
+    "close": "Close",
+    "groupToday": "Today",
+    "groupDevices": "Devices",
+    "groupSamples": "Voice samples",
+    "groupTraining": "Training",
+    "groupShipping": "Releases",
+    "groupReminders": "Reminders",
+    "groupSystem": "System",
+    "groupMe": "Account",
+    "overview": "Overview",
+    "overviewShort": "Home",
+    "devices": "Devices",
+    "record": "Record",
+    "recordShort": "Record",
+    "samples": "Samples",
+    "phrases": "Phrases",
+    "commandSets": "Command sets",
+    "commandSetsShort": "Commands",
+    "speakers": "Speakers",
+    "datasets": "Datasets",
+    "jobs": "Training jobs",
+    "jobsShort": "Jobs",
+    "models": "Models",
+    "releases": "Releases",
+    "rules": "Reminder rules",
+    "rulesShort": "Reminders",
+    "users": "Users",
+    "audit": "Audit log",
+    "system": "System",
+    "me": "Me"
+  },
+  "roles": {
+    "ADMIN": "Admin",
+    "ENGINEER": "Engineer",
+    "OPERATOR": "Operator",
+    "USER": "User"
+  },
+  "settings": {
+    "themeSystem": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "vi": "Tiếng Việt",
+    "en": "English"
+  },
+  "doors": {
+    "vi": "VI",
+    "en": "EN"
+  },
+  "login": {
+    "title": "Sign in",
+    "lead": "Use the account your administrator gave you.",
+    "email": "Email",
+    "password": "Password",
+    "submit": "Sign in",
+    "wrong": "Wrong email or password.",
+    "unavailable": "Could not sign in: the server did not answer."
+  },
+  "overview": {
+    "title": "Overview",
+    "lead": "Boards online, samples to review, jobs running and releases rolling out.",
+    "emptyTitle": "No boards yet",
+    "emptyLead": "A board that joins the broker shows up here with its live state."
+  },
+  "me": {
+    "title": "Me",
+    "lead": "Your own look and language.",
+    "theme": "Theme",
+    "language": "Language"
+  },
+  "notFound": {
+    "title": "No such page",
+    "lead": "This address leads to no page of the system.",
+    "home": "Go home"
+  },
+  "errorPage": {
+    "title": "Something went wrong",
+    "lead": "This page failed to open. Try again, or go home.",
+    "home": "Go home",
+    "reference": "Error reference: {digest}"
+  }
+}
