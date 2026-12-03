@@ -52,7 +52,8 @@ class BoardError(RuntimeError):
 def windows(*command: str) -> str:
     """Text a Windows tool prints, or "" when it is missing or fails."""
     try:
-        done = subprocess.run(command, capture_output=True, check=False, timeout=15)
+        # A Windows tool run through WSL reads the stdin it inherits and swallows answers piped to the prompts.
+        done = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, check=False, timeout=15)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return done.stdout.decode(errors="replace") if done.returncode == 0 else ""
