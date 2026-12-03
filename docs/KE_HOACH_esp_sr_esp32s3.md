@@ -2850,10 +2850,11 @@ không mất gì, có mạng lại thì board gửi dần.
   gửi bù không vào, bước sau thử lại, không chờ như khúc trực tiếp.
 - Tìm mục: đọc `IMG/PND/` mỗi lần MQTT nối và mỗi lượt gửi lại, giữ trong RAM tối đa `outbox.batch` mục cũ nhất.
 - Giờ chụp: `capture` mang `boot` và `uptimeMs` lúc chụp, `sentBoot` và `sentUptimeMs` lúc gửi, và `utcMs` khi board đã có giờ
-  thật từ GPS (đoạn "Giờ thật" dưới đây). `svc_capture` đổi `uptimeMs` ra `utcMs` qua `sys_time` lúc chụp. Mục chụp trước lúc có
-  giờ mà gửi bù trong cùng lượt khởi động thì `svc_outbox` điền `utcMs` lúc gửi; `JSN` trên thẻ giữ nguyên. Host lấy giờ chụp từ
-  `utcMs` khi có; không có thì cùng một lượt khởi động host suy giờ chụp = giờ nhận − (`sentUptimeMs` − `uptimeMs`), khác lượt thì
-  chỉ biết thứ tự.
+  thật (đoạn "Giờ thật" dưới đây). `svc_capture` đổi `uptimeMs` ra `utcMs` qua `sys_time` lúc chụp. Mục chụp trước lúc có giờ: lần
+  đầu lượt khởi động có giờ, `svc_outbox` điền `utcMs` vào `JSN` của mọi mục của lượt ấy còn thiếu, mỗi bước một mục, và đặt ngày
+  giờ các file của mục bằng giờ chụp; gửi bù về sau, kể cả ở lượt khác, mang `utcMs` ấy. Host lấy giờ chụp từ `utcMs` khi có
+  (`capturedFrom` `board`); không có mà cùng lượt thì giờ nhận − (`sentUptimeMs` − `uptimeMs`) (`received`); khác lượt thì
+  `capturedUtc` rỗng, `capturedFrom` `unknown`: lượt ấy không bao giờ có giờ, trường hợp chủ repo chấp nhận 03/12.
 - Không có thẻ: không có mục, chỉ đường trực tiếp. Thẻ đầy: chưa làm, lời ghi hỏng thì mục chỉ đi trực tiếp 🔬.
 - Số ở `vision.yaml` mục `outbox`. Host lưu bản ghi thành `<stem>_record.json` cùng tên các file của mục.
 
@@ -2913,16 +2914,23 @@ với `JOURNAL` như `make detect`, rồi chờ đủ hai ảnh, khung, lời gh
   `SVC_FRONT_FLAG_DEAF` lên khung: phần ấy gồm trễ TX, tiếng vọng và hangover của `vad`. Bước điếc là bước `vad` không phán được, không phải
   bước im lặng: tiếng bíp dài hơn `utterance.gap_s` mà tính là im lặng thì câu đang nói bị chốt ngay giữa chừng (§5.4).
 
-**Giờ thật** chỉ lấy từ GPS, không SNTP (chủ repo 13/11), làm trước khi board đủ anten. Board không có pin RTC: mất nguồn là
-mất giờ, bật lại thì chờ GPS; chưa có giờ thì mọi thứ chạy như trước, chỉ thiếu `utcMs`.
+**Giờ thật** lấy từ hai nguồn, GPS và host (chủ repo 03/12); không SNTP. Board không có pin RTC, và không gắn thêm (chủ repo
+03/12): mất nguồn là mất giờ, bật lại thì có giờ khi nguồn đầu tiên tới; chưa có giờ thì mọi thứ chạy như trước, chỉ thiếu
+`utcMs`. Một lượt khởi động không nghe được GPS lẫn broker thì ảnh của nó không rõ giờ: trường hợp chấp nhận.
 - Một câu `RMC` cho giờ khi ô giờ và ô ngày đủ chữ số, đúng khoảng (giờ dưới 24, ngày có trong tháng), và năm từ `clock.year_min`
   của `vision.yaml` trở đi: năm sớm hơn là ngày mặc định của module chưa nghe vệ tinh. Không đòi cờ `A`, vì module có thể có giờ
   trước khi có vị trí 🔬.
-- `do_task` đọc UART mỗi nhịp 1 s, nên câu `RMC` mới nhất đã cũ từ một phần giây tới hơn một giây lúc đọc. Mỗi câu mới cho
-  `sys_time` một ứng viên độ lệch, giờ UTC trừ giờ máy (`esp_timer`), không lớn hơn độ lệch thật; `sys_time` nhận ứng viên đầu
-  ngay, rồi mỗi `clock.window_s` nhận ứng viên lớn nhất của khoảng ấy, nên task bị trễ không kéo giờ lùi, còn thạch anh trôi thì
-  được bám. Câu cũ không được đưa lại: GPS thôi gửi thì độ lệch đứng yên. Không có chân PPS nên giờ board chậm hơn UTC chừng
-  một tới hai giây 🔬, đủ cho giờ chụp.
+- GPS: `do_task` đọc UART mỗi nhịp 1 s, cùng nhịp module gửi `RMC`, nên lúc đọc câu mới nhất đã cũ từ 0 tới hơn 1 s, và cả một
+  cửa sổ có thể toàn câu cũ 1 s (`measurements/board_c.md` §4.15). `drv_gps` đếm số byte nghe được sau câu `RMC` có giờ, nên câu
+  ấy tới lúc đọc trừ số byte × 1,04 ms (9 600 baud, 10 bit một byte). Ứng viên độ lệch là giờ UTC của câu trừ lúc nó tới trên
+  `esp_timer`; module gửi `RMC` sau đầu giây, nên ứng viên không lớn hơn độ lệch thật. Không có chân PPS: chỉ có GPS thì giờ board
+  chậm hơn UTC đúng độ trễ gửi `RMC` của module 🔬.
+- Host: `SET_TIME` của `down/cmd` mang `utcMs`, giờ host lúc gửi. `live.py` gửi khi board báo `ONLINE` và mỗi `clock.window_s`
+  cho mỗi board đang online. `dieu_task` lấy lúc nhận lệnh trên `esp_timer`; ứng viên là `utcMs` trừ lúc nhận, cũng không lớn
+  hơn độ lệch thật, vì trễ mạng và hàng đợi chỉ làm nó nhỏ đi. Có broker thì giờ board lệch giờ host cỡ trễ mạng.
+- `sys_time` nhận ứng viên của hai nguồn như nhau: ứng viên đầu ngay, rồi mỗi `clock.window_s` ứng viên lớn nhất của khoảng
+  ấy, nên trễ không kéo giờ lùi, còn thạch anh trôi thì được bám. Nguồn thôi gửi thì độ lệch đứng yên. Hai task đưa ứng viên:
+  sau `settimeofday` task kiểm lại độ lệch, đổi rồi thì đặt lại, nên giờ hệ thống không giữ độ lệch cũ.
 - Mỗi lần nhận độ lệch, `sys_time` gọi `settimeofday`, nên FAT ghi ngày giờ file đúng. Ngày giờ file là giờ địa phương theo
   `device/tz` của NVS, vắng thì `clock.tz` của `vision.yaml`; mọi giờ trong JSON là UTC.
 - `up/sensors` mang `utcMs`, giờ board lúc đọc, khi đã có giờ, và đăng ngay lần đầu có.
@@ -3519,7 +3527,7 @@ firmware/
 │   ├── drv_ir/        [C]   L2  # cảm biến hồng ngoại, lọc rung
 │   ├── drv_i2c/       [C]   L2  # bus I2C, mỗi thiết bị một file
 │   ├── sys_storage/   [C]   L2  # NVS + LittleFS + mmap ảnh model + ghi khe khi cập nhật (§7.6); sở hữu storage_format.h
-│   ├── sys_time/      [C]   L2  # giờ thật từ GPS, settimeofday, múi giờ của FAT
+│   ├── sys_time/      [C]   L2  # giờ thật từ GPS và host, settimeofday, múi giờ của FAT
 │   ├── ai_engine/     [C++] L3  # esp-dl; src/core/ không biết tên model;
 │   │                            #   src/core/espdl/: espdl_ops.{cpp,hpp} đăng ký op riêng với esp-dl (§3.14);
 │   │                            #     ops/ mỗi op riêng một cặp espdl_<op>.{cpp,hpp}, một-một với
@@ -3903,7 +3911,7 @@ host/
 │   ├── config.py                  # ★ chỗ DUY NHẤT đọc biến môi trường của host/, kiểm lúc khởi động
 │   ├── mqtt_rx.py                 # đăng ký topic, kiểm schema, ghi jsonl theo phiên
 │   ├── stream_rx.py               # máy chủ TCP: nhận khung, phát hiện hở seq, ghi WAV từng kênh + json kèm
-│   ├── live.py                    # xem trực tiếp: hướng, cờ tiếng nói, mức, sự kiện kèm tên người nói
+│   ├── live.py                    # xem trực tiếp: hướng, cờ tiếng nói, mức, sự kiện kèm tên người nói; gửi SET_TIME (§3.19)
 │   ├── commands.py                # gửi bộ lệnh xuống down/commands của một board, in lỗi COMMANDS_* board báo về
 │   ├── speakers.py                # gửi danh sách người nói xuống down/speakers, đăng ký giọng, in up/speakers
 │   ├── settings.py                # gửi SET_CONFIG xuống down/cmd của một board, in lỗi CONFIG_* board báo về
@@ -4726,7 +4734,7 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/up/heartbeat` | lên | 0 | không | `heartbeat` | 30 s |
 | `sr/{deviceId}/up/telemetry` | lên | 0 | không | `telemetry` | 1 s, mỗi bản 10 mẫu 100 ms |
 | `sr/{deviceId}/up/event` | lên | 1 | không | `event` | khi có: thức, lệnh, từ chối, lỗi |
-| `sr/{deviceId}/down/cmd` | xuống | 1 | không | `device_cmd` | khi cần: `SET_CONFIG`, `SET_STREAM`, `SPEAK`, `CALIBRATE`, `REBOOT`, `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL`, `CAPTURE` |
+| `sr/{deviceId}/down/cmd` | xuống | 1 | không | `device_cmd` | khi cần: `SET_CONFIG`, `SET_STREAM`, `SPEAK`, `CALIBRATE`, `REBOOT`, `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL`, `CAPTURE`; `SET_TIME` khi board `ONLINE` và mỗi `clock.window_s` (§3.19) |
 | `sr/{deviceId}/down/commands` | xuống | 1 | **có** | `command_set` | khi đổi bộ lệnh; retained nên máy nối lại là có bản mới nhất |
 | `sr/{deviceId}/down/speakers` | xuống | 1 | **có** | `speaker_set` | khi đổi danh sách người nói (§3.17) |
 | `sr/{deviceId}/up/speakers` | lên | 1 | **có** | `speaker_roster` | lúc nối và sau mỗi thay đổi của danh sách hay của một lần đăng ký |
