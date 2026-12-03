@@ -1,8 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { LayerCard } from "@cloudflare/kumo";
+import { useFormatter } from "next-intl";
+import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/cn";
 
 const PHONE = "(max-width: 47.99rem)";
@@ -77,24 +80,159 @@ export function PageHeader({ title, description, meta, actions }: HeaderProps) {
 
 interface LayoutProps {
   children: ReactNode;
-  /** The right column: pending work, totals of the filtered set, tools, things to know (KEHOACH 10.12). */
+  /** What the list is read with: pending work, totals of the filtered set. */
   aside?: ReactNode;
+  /** Tools and things to know, under the aside. */
+  extra?: ReactNode;
 }
 
-/** Kumo's ResourceListPage body: the main column, and from a 1024 px content box Cloudflare's 380 px right column;
- *  narrower, the right column goes under the main one. */
-export function PageLayout({ children, aside }: LayoutProps) {
-  if (!aside) {
+/** How far the main column's opening toolbar pushes its first card down, so the right column
+ *  can start level with that card rather than with a row of buttons (KEHOACH 10.12).
+ */
+function useToolbarLead(main: HTMLDivElement | null): number {
+  const [lead, setLead] = useState(0);
+  useEffect(() => {
+    const first = main?.firstElementChild;
+    if (!(first instanceof HTMLElement) || !first.hasAttribute("data-toolbar")) {
+      setLead(0);
+      return;
+    }
+    const measure = () => setLead(first.offsetHeight + parseFloat(getComputedStyle(first).marginBottom));
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(first);
+    return () => watch.disconnect();
+  }, [main]);
+  return lead;
+}
+
+function useHeight(box: HTMLDivElement | null): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!box) {
+      return;
+    }
+    const measure = () => setHeight(box.offsetHeight);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [box]);
+  return height;
+}
+
+/** Kumo's ResourceListPage body: the main column and Cloudflare's right column (KEHOACH 10.12).
+ *  In a content box from 1024 px the right column is 380 px and sticky, never a scroll box of its own:
+ *  one that fits sticks under the top bar, a taller one sticks once its foot meets the screen's.
+ */
+export function PageLayout({ children, aside, extra }: LayoutProps) {
+  const [main, setMain] = useState<HTMLDivElement | null>(null);
+  const [column, setColumn] = useState<HTMLDivElement | null>(null);
+  const lead = useToolbarLead(main);
+  const tall = useHeight(column);
+  if (!aside && !extra) {
     return <div className="min-w-0">{children}</div>;
   }
+  // top only acts while the column is sticky, which the container query decides.
+  const pinned = {
+    "--aside-lead": `${lead}px`,
+    top: `min(calc(82px + env(safe-area-inset-top)), calc(100svh - ${tall}px - 24px))`,
+  } as CSSProperties;
   return (
     <div className="@container/page">
       <div className="flex flex-col gap-6 @5xl/page:flex-row @5xl/page:gap-8">
-        <div className="min-w-0 grow">{children}</div>
-        <div className={cn("flex h-fit w-full shrink-0 flex-col gap-4 @5xl/page:sticky @5xl/page:top-[82px] @5xl/page:w-[380px]")}>
+        <div ref={setMain} className="min-w-0 grow">
+          {children}
+        </div>
+        <div
+          ref={setColumn}
+          style={pinned}
+          className="flex h-fit w-full shrink-0 flex-col gap-4 *:shrink-0 @5xl/page:sticky @5xl/page:mt-(--aside-lead) @5xl/page:w-[380px]"
+        >
           {aside}
+          {extra}
         </div>
       </div>
     </div>
+  );
+}
+
+/** One card of the right column: a quiet heading strip over a lifted body. */
+export function AsideCard({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="justify-between">
+        <span>{title}</span>
+        {action}
+      </LayerCard.Secondary>
+      <LayerCard.Primary>{children}</LayerCard.Primary>
+    </LayerCard>
+  );
+}
+
+/** Label and value rows, the value right-aligned; a plain number is grouped for the locale. */
+export function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  const format = useFormatter();
+  return (
+    <dl className="-my-1 flex flex-col">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex items-baseline justify-between gap-4 border-b border-kumo-hairline py-2 last:border-0">
+          <dt className="shrink-0 text-kumo-subtle">{label}</dt>
+          <dd className="min-w-0 text-end break-words">{typeof value === "number" ? format.number(value) : value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+interface Stat {
+  key: string;
+  label: string;
+  value: ReactNode;
+  /** Acts on this page, such as opening the work it counts. */
+  onPick?: () => void;
+  /** Or opens where this is handled. */
+  href?: string;
+  active?: boolean;
+  tone?: "warning" | "danger";
+}
+
+const STAT_ROW = "flex min-h-9 w-full items-center justify-between gap-3 rounded-md px-2 text-start";
+const TONE_TEXT = { warning: "text-kumo-warning", danger: "text-kumo-danger" } as const;
+
+/** Counts that act: totals of the filtered set, or work that leads to its queue (KEHOACH 10.12).
+ *  A count per filter value belongs inside that filter's options, not here.
+ */
+export function StatList({ stats }: { stats: Stat[] }) {
+  const format = useFormatter();
+  return (
+    <ul className="-mx-2 -my-1 flex flex-col">
+      {stats.map((stat) => {
+        const body = (
+          <>
+            <span className="min-w-0 truncate">{stat.label}</span>
+            <span className={cn("shrink-0 font-medium tabular-nums", stat.tone && TONE_TEXT[stat.tone])}>
+              {typeof stat.value === "number" ? format.number(stat.value) : stat.value}
+            </span>
+          </>
+        );
+        const lit = cn(STAT_ROW, "hover:bg-kumo-tint", stat.active && "bg-kumo-tint font-medium");
+        return (
+          <li key={stat.key}>
+            {stat.href ? (
+              <Link href={stat.href} className={lit}>
+                {body}
+              </Link>
+            ) : stat.onPick ? (
+              <button type="button" onClick={stat.onPick} aria-pressed={stat.active} className={lit}>
+                {body}
+              </button>
+            ) : (
+              <div className={STAT_ROW}>{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

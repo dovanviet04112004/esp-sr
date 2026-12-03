@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { Link, usePathname } from "@/i18n/navigation";
 import { entriesFor, entryOf, homeFor, type Role } from "@/lib/nav";
+import { usePendingDevices } from "@/lib/socket";
 
 /** The brand mark on the axis Kumo centres the collapsed rail's icons on, open or shut. */
 export const kRailLogo = "shrink-0 ms-1";
@@ -18,6 +19,7 @@ export function Sidebar({ role }: { role: Role }) {
   const groups = entriesFor(role);
   // A detail page belongs to the entry that owns it, so that entry stays lit.
   const current = entryOf(groups, here)?.href;
+  const waiting = usePendingDevices(role !== "USER").data?.length ?? 0;
 
   return (
     // The rail pins itself while the window scrolls; below md Kumo draws a sheet the tab bar replaces.
@@ -50,6 +52,9 @@ export function Sidebar({ role }: { role: Role }) {
                     tooltip={t(entry.key)}
                   >
                     <span className="flex-1 truncate">{t(entry.key)}</span>
+                    {entry.badge === "pending" && waiting > 0 ? (
+                      <KumoSidebar.MenuBadge className="tabular-nums">{waiting}</KumoSidebar.MenuBadge>
+                    ) : null}
                   </KumoSidebar.MenuButton>
                 </KumoSidebar.MenuItem>
               ))}

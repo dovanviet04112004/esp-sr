@@ -1,6 +1,6 @@
 "use client";
 
-import { LayerDialog } from "@cloudflare/kumo";
+import { Badge, LayerDialog } from "@cloudflare/kumo";
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Link, usePathname } from "@/i18n/navigation";
 import { cn } from "@/lib/cn";
 import { entriesFor, entryOf, tabsFor, type NavEntry, type Role } from "@/lib/nav";
+import { usePendingDevices } from "@/lib/socket";
 
 const kPhone = "(max-width: 47.99rem)";
 const kTyped = "input:not([type=checkbox],[type=radio],[type=button],[type=submit]),textarea,[contenteditable=true]";
@@ -59,12 +60,23 @@ function tabClass(active: boolean): string {
   );
 }
 
-function Tab({ entry, active }: { entry: NavEntry; active: boolean }) {
+function Count({ waiting }: { waiting: number }) {
+  return (
+    <Badge variant="warning" className="pointer-events-none absolute -top-1.5 -right-3 px-1.5 tabular-nums">
+      {waiting}
+    </Badge>
+  );
+}
+
+function Tab({ entry, active, waiting }: { entry: NavEntry; active: boolean; waiting: number }) {
   const t = useTranslations("nav");
   const Icon = entry.icon;
   return (
     <Link href={entry.href} aria-current={active ? "page" : undefined} className={tabClass(active)}>
-      <Icon className="size-5" weight={active ? "fill" : "regular"} aria-hidden />
+      <span className="relative">
+        <Icon className="size-5" weight={active ? "fill" : "regular"} aria-hidden />
+        {entry.badge === "pending" && waiting > 0 ? <Count waiting={waiting} /> : null}
+      </span>
       <span className="max-w-full truncate">{t(entry.short)}</span>
     </Link>
   );
@@ -78,12 +90,13 @@ export function TabBar({ role }: { role: Role }) {
   const [open, setOpen] = useState(false);
   const typing = useTyping();
   const current = entryOf(entriesFor(role), here)?.href;
+  const waiting = usePendingDevices(role !== "USER").data?.length ?? 0;
 
   return (
     <>
       <nav aria-label={t("primary")} className={cn(kBar, typing && "hidden")}>
         {items.map((entry) => (
-          <Tab key={entry.href} entry={entry} active={current === entry.href} />
+          <Tab key={entry.href} entry={entry} active={current === entry.href} waiting={waiting} />
         ))}
         {rest.length > 0 ? (
           <button
@@ -120,6 +133,11 @@ export function TabBar({ role }: { role: Role }) {
                         >
                           <Icon className="size-4 text-kumo-subtle" aria-hidden />
                           <span className="flex-1">{t(entry.key)}</span>
+                          {entry.badge === "pending" && waiting > 0 ? (
+                            <Badge variant="warning" className="tabular-nums">
+                              {waiting}
+                            </Badge>
+                          ) : null}
                         </Link>
                       );
                     })}

@@ -1,7 +1,8 @@
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { io, type Socket } from "socket.io-client";
 
+import { api } from "./api";
 import { useSession } from "./auth";
 
 /** The api's socket path behind Traefik, and the namespace the board news comes on (KEHOACH 10.12). */
@@ -52,6 +53,11 @@ export const DEVICE_KEYS = {
 };
 
 const EVENTS_KEPT = 50;
+
+/** Boards waiting to be taken in, kept current by the socket; the menu's count and the device list share it. */
+export function usePendingDevices(staff: boolean) {
+  return useQuery({ queryKey: DEVICE_KEYS.pending, queryFn: () => api<DeviceRow[]>("/devices/pending"), enabled: staff });
+}
 
 let state: LinkState = "connecting";
 // A renewed token opens a new socket; whatever came between the two was missed too.

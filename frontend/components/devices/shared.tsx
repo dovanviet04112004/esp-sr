@@ -27,6 +27,17 @@ export function OnlinePill({ online }: { online: boolean }) {
   return <StatePill tone={online ? "good" : "idle"}>{online ? t("online") : t("offline")}</StatePill>;
 }
 
+/** Online or not, and "waiting" beside it while the registry has not taken the board in. */
+export function StatePills({ row }: { row: Pick<DeviceRow, "online" | "status"> }) {
+  const t = useTranslations("devices");
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {row.status === "PENDING" ? <StatePill tone="waiting">{t("statusPENDING")}</StatePill> : null}
+      <OnlinePill online={row.online} />
+    </span>
+  );
+}
+
 /** When the board was last heard, as "2 minutes ago". */
 export function useSeen(): (at: string | null) => string {
   const t = useTranslations("devices");
@@ -63,9 +74,18 @@ export function useDeviceColumns(withOwner: boolean): Column<DeviceRow>[] {
   const seen = useSeen();
   const columns: Column<DeviceRow>[] = [
     { id: "device", header: t("colDevice"), priority: 1, cell: (row) => <DeviceCell row={row} />, card: (row) => row.name ?? row.deviceId },
-    { id: "state", header: t("colState"), priority: 1, cell: (row) => <OnlinePill online={row.online} /> },
-    { id: "chip", header: t("colChip"), priority: 2, cell: (row) => <ChipLabel chip={row.chip} board={row.board} /> },
-    { id: "seen", header: t("colSeen"), priority: 2, cell: (row) => seen(row.lastSeenAt) },
+    { id: "state", header: t("colState"), priority: 1, cell: (row) => <StatePills row={row} /> },
+    {
+      id: "chip",
+      header: t("colChip"),
+      priority: 2,
+      cell: (row) => (
+        <span className="whitespace-nowrap">
+          <ChipLabel chip={row.chip} board={row.board} />
+        </span>
+      ),
+    },
+    { id: "seen", header: t("colSeen"), priority: 2, cell: (row) => <span className="whitespace-nowrap">{seen(row.lastSeenAt)}</span> },
     { id: "fw", header: t("colFw"), priority: 3, cell: (row) => <span className="font-mono">{row.fwVersion ?? "—"}</span> },
     {
       id: "signal",
@@ -80,7 +100,13 @@ export function useDeviceColumns(withOwner: boolean): Column<DeviceRow>[] {
     { id: "memory", header: t("colMemory"), priority: 3, numeric: true, cell: (row) => kib(numberOf(row.heartbeat, "heapInternalMin")) },
   ];
   if (withOwner) {
-    columns.splice(2, 0, { id: "owner", header: t("colOwner"), priority: 2, cell: (row) => row.owner?.name ?? t("ownerNone") });
+    columns.splice(2, 0, {
+      id: "owner",
+      header: t("colOwner"),
+      priority: 3,
+      truncate: true,
+      cell: (row) => (row.owner ? row.owner.name : <span className="text-kumo-subtle">{t("ownerNone")}</span>),
+    });
   }
   return columns;
 }

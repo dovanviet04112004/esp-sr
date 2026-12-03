@@ -1,18 +1,15 @@
 import type { Icon as IconType } from "@phosphor-icons/react";
 import {
-  BellRingingIcon,
   CpuIcon,
   DatabaseIcon,
   FileAudioIcon,
   FlaskIcon,
   ImagesIcon,
   GearIcon,
-  MicrophoneIcon,
   RocketLaunchIcon,
   SquaresFourIcon,
   TextAaIcon,
   UserCircleIcon,
-  UserSoundIcon,
 } from "@phosphor-icons/react";
 
 import type viMessages from "../messages/vi.json";
@@ -23,7 +20,7 @@ export type NavKey = keyof (typeof viMessages)["nav"];
 export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
-type SectionKey = "devices" | "captures" | "samples" | "language" | "data" | "training" | "shipping" | "system";
+type SectionKey = "captures" | "samples" | "language" | "data" | "training" | "shipping" | "system";
 
 export interface NavItem {
   href: string;
@@ -36,6 +33,8 @@ export interface NavItem {
   section?: SectionKey;
   /** On a phone the top bar carries it, so the tab bar and its sheet leave it out. */
   topBar?: boolean;
+  /** The count of work waiting behind this entry, shown on it (KEHOACH 10.12). */
+  badge?: "pending";
 }
 
 interface NavGroup {
@@ -49,7 +48,6 @@ interface Section {
 }
 
 const SECTIONS: Record<SectionKey, Section> = {
-  devices: { key: "devices", icon: CpuIcon },
   captures: { key: "captures", icon: ImagesIcon },
   samples: { key: "samples", icon: FileAudioIcon },
   language: { key: "language", icon: TextAaIcon },
@@ -65,6 +63,7 @@ export interface NavEntry {
   short: NavKey;
   icon: IconType;
   topBar: boolean;
+  badge?: NavItem["badge"];
   members: NavItem[];
 }
 
@@ -74,10 +73,10 @@ export interface EntryGroup {
 }
 
 const EVERYONE = ROLES;
-const STAFF: readonly Role[] = ["ADMIN", "ENGINEER"];
-const OWNER: readonly Role[] = ["ADMIN"];
 
-/** Entries by what somebody is doing, sibling pages as tabs of one entry (KEHOACH 10.12). */
+/** Entries by what somebody is doing, sibling pages as tabs of one entry (KEHOACH 10.12).
+ *  Only pages that exist: each task adds its rows from the plan's table, so no link leads nowhere.
+ */
 const NAV: NavGroup[] = [
   {
     key: "groupToday",
@@ -85,45 +84,7 @@ const NAV: NavGroup[] = [
   },
   {
     key: "groupOps",
-    items: [
-      { href: "/devices", key: "devicesList", icon: CpuIcon, roles: EVERYONE, section: "devices" },
-      { href: "/devices/map", key: "devicesMap", icon: CpuIcon, roles: EVERYONE, section: "devices" },
-      { href: "/devices/pending", key: "devicesPending", icon: CpuIcon, roles: STAFF, section: "devices" },
-      { href: "/sites", key: "sites", icon: CpuIcon, roles: STAFF, section: "devices" },
-      { href: "/captures", key: "capturesAll", icon: ImagesIcon, roles: EVERYONE, section: "captures" },
-      { href: "/journal", key: "journal", icon: ImagesIcon, roles: EVERYONE, section: "captures" },
-      { href: "/releases", key: "releasesList", icon: RocketLaunchIcon, roles: STAFF, section: "shipping" },
-      { href: "/rollouts", key: "rollouts", icon: RocketLaunchIcon, roles: STAFF, section: "shipping" },
-      { href: "/rules", key: "rules", short: "rulesShort", icon: BellRingingIcon, roles: EVERYONE },
-    ],
-  },
-  {
-    key: "groupSamples",
-    items: [
-      { href: "/record", key: "record", icon: MicrophoneIcon, roles: EVERYONE },
-      { href: "/samples/review", key: "samplesReview", icon: FileAudioIcon, roles: STAFF, section: "samples" },
-      { href: "/samples", key: "samplesAll", icon: FileAudioIcon, roles: STAFF, section: "samples" },
-      { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: STAFF, section: "language" },
-      { href: "/command-sets", key: "commandSets", icon: TextAaIcon, roles: STAFF, section: "language" },
-      { href: "/speakers", key: "speakers", icon: UserSoundIcon, roles: STAFF },
-    ],
-  },
-  {
-    key: "groupModels",
-    items: [
-      { href: "/datasets", key: "datasets", icon: DatabaseIcon, roles: STAFF, section: "data" },
-      { href: "/imports", key: "imports", icon: DatabaseIcon, roles: STAFF, section: "data" },
-      { href: "/jobs", key: "jobs", icon: FlaskIcon, roles: STAFF, section: "training" },
-      { href: "/models", key: "models", icon: FlaskIcon, roles: STAFF, section: "training" },
-    ],
-  },
-  {
-    key: "groupAdmin",
-    items: [
-      { href: "/users", key: "users", icon: GearIcon, roles: OWNER, section: "system" },
-      { href: "/audit", key: "audit", icon: GearIcon, roles: OWNER, section: "system" },
-      { href: "/system", key: "health", icon: GearIcon, roles: OWNER, section: "system" },
-    ],
+    items: [{ href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, badge: "pending" }],
   },
   {
     key: "groupMe",
@@ -155,6 +116,7 @@ export function entriesFor(role: Role): EntryGroup[] {
         short: item.short ?? section?.key ?? item.key,
         icon: section?.icon ?? item.icon,
         topBar: item.topBar ?? false,
+        badge: item.badge,
         members: [item],
       });
     }
