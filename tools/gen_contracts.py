@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate C headers and Python modules from contracts/ (KEHOACH 4.2).
+"""Generate C headers, Python modules and TypeScript from contracts/ (KEHOACH 4.2, 10.15).
 
 One entry point for every target so CI can regenerate and diff in one step. The output is a
 pure function of contracts/: running it twice must write identical bytes.
@@ -27,6 +27,8 @@ MQTT_INC = "firmware/components/net_mqtt/include"
 AFE_INC = "firmware/components/dsp_afe/include"
 ML_GEN = "ml/src/srpipe/generated"
 HOST_GEN = "host/src/srhost/generated"
+BACKEND_GEN = "backend/src/common/generated"
+FRONTEND_GEN = "frontend/lib/generated"
 
 UTF8_MAX_BYTES_PER_CHAR = 4
 C_INT_TYPES = [
@@ -1340,6 +1342,256 @@ def gen_payload_py() -> str:
     )
 
 
+# Every keyword the TypeScript emitter translates; any other would silently drop out of the zod check.
+TS_KEYWORDS = {
+    "$schema",
+    "$id",
+    "title",
+    "description",
+    "type",
+    "properties",
+    "required",
+    "additionalProperties",
+    "enum",
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "pattern",
+    "items",
+    "minItems",
+    "maxItems",
+    "$ref",
+    "allOf",
+}
+TS_SCALAR = {"string": "string", "integer": "number", "boolean": "boolean"}
+
+
+def camel(name: str) -> str:
+    p = pascal(name)
+    return p[:1].lower() + p[1:]
+
+
+def ts_name(name: str) -> str:
+    """The interface of a schema; the suffix keeps record and event off TypeScript's Record and the DOM's Event."""
+    return pascal(name) + "Payload"
+
+
+def ts_refuse_unknown(owner: str, node: dict) -> None:
+    unknown = sorted(set(node) - TS_KEYWORDS)
+    if unknown:
+        raise SystemExit(f"schema {owner}: TypeScript emitter has no translation for {', '.join(unknown)}")
+    for name, child in node.get("properties", {}).items():
+        ts_refuse_unknown(f"{owner}.{name}", child)
+    if "items" in node:
+        ts_refuse_unknown(f"{owner}[]", node["items"])
+
+
+def ts_type(node: dict, indent: str) -> str:
+    if "$ref" in node:
+        return ts_name(node["$ref"])
+    if "enum" in node:
+        return " | ".join(json.dumps(v) for v in node["enum"])
+    kind = node["type"]
+    if kind == "object":
+        return "{\n" + ts_fields(node, indent + "  ") + indent + "}"
+    if kind == "array":
+        item = ts_type(node["items"], indent)
+        return f"({item})[]" if " | " in item else f"{item}[]"
+    return TS_SCALAR[kind]
+
+
+def ts_fields(node: dict, indent: str) -> str:
+    rows = []
+    for f in fields_of(node):
+        if "description" in f.node:
+            rows.append(f"{indent}/** {f.node['description']} */\n")
+        rows.append(f"{indent}{f.json_name}{'' if f.required else '?'}: {ts_type(f.node, indent)};\n")
+    return "".join(rows)
+
+
+def zod_expr(node: dict, indent: str) -> str:
+    if "$ref" in node:
+        return f"{camel(node['$ref'])}Schema"
+    if "enum" in node:
+        values = node["enum"]
+        if all(isinstance(v, str) for v in values):
+            return "z.enum([" + ", ".join(json.dumps(v) for v in values) + "])"
+        literals = [f"z.literal({json.dumps(v)})" for v in values]
+        return literals[0] if len(literals) == 1 else "z.union([" + ", ".join(literals) + "])"
+    kind = node["type"]
+    out = {"string": "z.string()", "integer": "z.number().int()", "boolean": "z.boolean()"}.get(kind, "")
+    if kind == "string":
+        out += f".min({node['minLength']})" if "minLength" in node else ""
+        out += f".max({node['maxLength']})" if "maxLength" in node else ""
+        # JSON Schema patterns are ECMA-262 with Unicode semantics, the "u" flag.
+        out += f'.regex(new RegExp({json.dumps(node["pattern"])}, "u"))' if "pattern" in node else ""
+    elif kind == "integer":
+        out += f".min({node['minimum']})" if "minimum" in node else ""
+        out += f".max({node['maximum']})" if "maximum" in node else ""
+    elif kind == "array":
+        out = f"z.array({zod_expr(node['items'], indent)})"
+        out += f".min({node['minItems']})" if "minItems" in node else ""
+        out += f".max({node['maxItems']})" if "maxItems" in node else ""
+    elif kind == "object":
+        opener = "z.strictObject" if node.get("additionalProperties") is False else "z.object"
+        out = f"{opener}({{\n{zod_fields(node, indent + '  ')}{indent}}})"
+    return out
+
+
+def zod_fields(node: dict, indent: str) -> str:
+    return "".join(
+        f"{indent}{f.json_name}: {zod_expr(f.node, indent)}{'' if f.required else '.optional()'},\n"
+        for f in fields_of(node)
+    )
+
+
+def zod_conditions(owner: str, schema: dict) -> str:
+    """The allOf if/then rules as one superRefine: a field that takes a constant makes others required."""
+    rules = []
+    for clause in schema.get("allOf", []):
+        when = clause.get("if", {}).get("properties", {})
+        needs = clause.get("then", {}).get("required", [])
+        if set(clause) != {"if", "then"} or len(when) != 1 or "const" not in next(iter(when.values())) or not needs:
+            raise SystemExit(f"schema {owner}: allOf takes only if <field const> then required")
+        field, match = next(iter(when.items()))
+        names = ", ".join(json.dumps(n) for n in needs)
+        rules.append(
+            f"    if (value.{field} === {json.dumps(match['const'])}) {{\n"
+            f"      for (const name of [{names}] as const) {{\n"
+            "        if (value[name] === undefined) {\n"
+            f'          ctx.addIssue({{ code: "custom", path: [name], message: `${{name}} is required when {field} is '
+            f"{match['const']}` }});\n"
+            "        }\n"
+            "      }\n"
+            "    }\n"
+        )
+    return "\n  .superRefine((value, ctx) => {\n" + "".join(rules) + "  })" if rules else ""
+
+
+def gen_payload_ts(name: str, schema: dict, suffix: str) -> str:
+    ts_refuse_unknown(name, schema)
+    imports = "".join(
+        f'import {{ type {ts_name(r)}, {camel(r)}Schema }} from "./{r}{suffix}";\n' for r in sorted(refs_of(schema))
+    )
+    interface = f"/** {schema['description']} */\nexport interface {ts_name(name)} {{\n{ts_fields(schema, '  ')}}}\n"
+    body = zod_expr({k: v for k, v in schema.items() if k != "allOf"}, "")
+    # satisfies holds the validator and the interface to one shape at compile time.
+    check = f"\nexport const {camel(name)}Schema = {body}{zod_conditions(name, schema)} satisfies z.ZodType<{ts_name(name)}>;\n"
+    return (
+        banner(f"contracts/schema/{name}.schema.json", "//")
+        + '\nimport { z } from "zod";\n'
+        + (f"\n{imports}" if imports else "")
+        + "\n"
+        + interface
+        + check
+    )
+
+
+def gen_topics_ts(t: dict, suffix: str) -> str:
+    known = {name for name, _ in schemas()}
+    for x in t["topics"]:
+        if x["schema"] != "binary" and x["schema"] not in known:
+            raise SystemExit(f"mqtt_topics.yaml: topic {x['id']} names schema {x['schema']}, which does not exist")
+    used = sorted({x["schema"] for x in t["topics"] if x["schema"] != "binary"})
+    imports = "".join(f'import {{ {camel(s)}Schema }} from "./{s}{suffix}";\n' for s in used)
+    rows = "".join(
+        f'  {x["id"]}: {{ id: "{x["id"]}", path: "{x["path"]}", direction: "{x["direction"]}", qos: {x["qos"]}, '
+        f"retain: {str(x['retain']).lower()}, will: {str(x['will']).lower()}, "
+        f"schema: {'null' if x['schema'] == 'binary' else camel(x['schema']) + 'Schema'} }},\n"
+        for x in t["topics"]
+    )
+    ids = "".join(f'\n  | "{x["id"]}"' for x in t["topics"])
+    return banner("contracts/mqtt_topics.yaml", "//") + (
+        '\nimport type { ZodType } from "zod";\n\n'
+        + imports
+        + f"\nexport const DEVICE_ID_MAX = {t['device_id_max']};\n"
+        f"export const HEARTBEAT_INTERVAL_S = {t['heartbeat_interval_s']};\n"
+        f"export const TELEMETRY_PERIOD_MS = {t['telemetry_period_ms']};\n"
+        f"export const TELEMETRY_SAMPLES = {t['telemetry_samples']};\n\n"
+        f"export type TopicId ={ids};\n\n"
+        "export interface Topic {\n"
+        "  readonly id: TopicId;\n"
+        "  readonly path: string;\n"
+        '  readonly direction: "up" | "down";\n'
+        "  readonly qos: 0 | 1 | 2;\n"
+        "  readonly retain: boolean;\n"
+        "  readonly will: boolean;\n"
+        "  /** The validator of the payload; null for a stream of binary chunks (vision.ts). */\n"
+        "  readonly schema: ZodType | null;\n"
+        "}\n\n"
+        f"export const TOPICS = {{\n{rows}}} as const satisfies {{ readonly [K in TopicId]: Topic }};\n\n"
+        "/** The path of a topic for one board. */\n"
+        "export function buildTopic(id: TopicId, deviceId: string): string {\n"
+        '  return TOPICS[id].path.replace("{deviceId}", deviceId);\n'
+        "}\n\n"
+        "/** The subscription filter of a topic for every board. */\n"
+        "export function topicFilter(id: TopicId): string {\n"
+        '  return TOPICS[id].path.replace("{deviceId}", "+");\n'
+        "}\n\n"
+        "/** Which topic a received path is, and of which board; null when it is none. */\n"
+        "export function matchTopic(path: string): { topic: Topic; deviceId: string } | null {\n"
+        "  for (const topic of Object.values(TOPICS) as Topic[]) {\n"
+        '    const [prefix = "", suffix = ""] = topic.path.split("{deviceId}");\n'
+        "    if (path.startsWith(prefix) && path.endsWith(suffix) && path.length > prefix.length + suffix.length) {\n"
+        "      return { topic, deviceId: path.slice(prefix.length, path.length - suffix.length) };\n"
+        "    }\n"
+        "  }\n"
+        "  return null;\n"
+        "}\n"
+    )
+
+
+TS_READ = {"u8": "getUint8", "u16": "getUint16", "u32": "getUint32", "u64": "getBigUint64"}
+
+
+def gen_vision_ts(v: dict) -> str:
+    chunk = v["chunk"]
+    kinds = "".join(f"  {fl['name']}: {'bigint' if fl['type'] == 'u64' else 'number'};\n" for fl in v["fields"])
+    reads = "".join(
+        f"    {fl['name']}: view.{TS_READ[fl['type']]}({fl['offset']}{'' if fl['type'] == 'u8' else ', true'}),\n"
+        for fl in v["fields"]
+    )
+    return banner("contracts/vision.yaml", "//") + (
+        f'\nexport const COMMAND_PHOTO = "{v["commands"]["photo"]}";\n'
+        f'export const COMMAND_DETECT = "{v["commands"]["detect"]}";\n'
+        f'export const COMMAND_JOURNAL = "{v["commands"]["journal"]}";\n'
+        f"export const NOTE_MAX_S = {float(v['note']['max_s'])};\n"
+        f"export const SENSORS_REPORT_S = {v['sensors']['report_s']};\n"
+        f"export const CLOCK_WINDOW_S = {v['clock']['window_s']};\n"
+        f"export const PREVIEW_HOLD_MS = {v['camera']['preview_hold_ms']};\n"
+        f"export const CHUNK_MAGIC_U32 = 0x{v['magic_u32']:08x};\n"
+        f"export const CHUNK_VERSION = {v['version']};\n"
+        f"export const CHUNK_HEADER_BYTES = {chunk['header_bytes']};\n"
+        f"export const CHUNK_PAYLOAD_BYTES = {chunk['payload_bytes']};\n"
+        f"export const CHUNK_FLAG_PREVIEW = {chunk['flag_preview']};\n"
+        f"export const CHUNK_FLAG_FULL = {chunk['flag_full']};\n"
+        f"export const CHUNK_FLAG_LATE = {chunk['flag_late']};\n\n"
+        "/** The header at the start of every picture and note chunk, little-endian as the board writes it. */\n"
+        f"export interface ChunkHeader {{\n{kinds}}}\n\n"
+        "/** Read a chunk's header; null when the chunk is shorter than one. */\n"
+        "export function readChunkHeader(bytes: Uint8Array): ChunkHeader | null {\n"
+        "  if (bytes.byteLength < CHUNK_HEADER_BYTES) {\n"
+        "    return null;\n"
+        "  }\n"
+        "  const view = new DataView(bytes.buffer, bytes.byteOffset, CHUNK_HEADER_BYTES);\n"
+        f"  return {{\n{reads}  }};\n"
+        "}\n"
+    )
+
+
+def ts_outputs(root: str, suffix: str, t: dict, vision: dict) -> dict[str, str]:
+    """The TypeScript of every contract under root; suffix is ".js" for Node's ESM, "" for a bundler."""
+    files = {f"{root}/{name}.ts": gen_payload_ts(name, schema, suffix) for name, schema in schemas()}
+    files[f"{root}/topics.ts"] = gen_topics_ts(t, suffix)
+    files[f"{root}/vision.ts"] = gen_vision_ts(vision)
+    stems = [rel.rsplit("/", 1)[1].removesuffix(".ts") for rel in files]
+    files[f"{root}/index.ts"] = (
+        banner("contracts/", "//") + "\n" + "".join(f'export * from "./{stem}{suffix}";\n' for stem in sorted(stems))
+    )
+    return files
+
+
 def outputs() -> dict[str, str]:
     g = grid_values()
     a = array_values(g)
@@ -1379,6 +1631,8 @@ def outputs() -> dict[str, str]:
         f"{HOST_GEN}/vision.py": gen_vision_py(vision),
         f"{HOST_GEN}/topics.py": gen_topics_py(t),
         f"{HOST_GEN}/payload.py": gen_payload_py(),
+        **ts_outputs(BACKEND_GEN, ".js", t, vision),
+        **ts_outputs(FRONTEND_GEN, "", t, vision),
     }
 
 

@@ -1,4 +1,4 @@
-"""Check gen_contracts.py is deterministic, committed output is fresh, and the C it emits works."""
+"""Check gen_contracts.py is deterministic, committed output is fresh, and the C and TypeScript it emits work."""
 
 from __future__ import annotations
 
@@ -6,10 +6,12 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools import gen_contracts
 
@@ -66,6 +68,56 @@ int main(int argc, char **argv)
     return 0;
 }
 """
+
+
+TS_PROBE = r"""
+import { readFileSync } from "node:fs";
+
+import * as gen from "./gen/index.js";
+import { type DeviceCmdPayload, deviceCmdSchema } from "./gen/index.js";
+
+// A schema whose utcMs stops being a number makes this line a type error.
+const setTime: DeviceCmdPayload = { op: "SET_TIME", utcMs: 1764763200000 };
+
+interface Case {
+  schema: string;
+  value: unknown;
+}
+
+const input = JSON.parse(readFileSync(process.argv[2] ?? "", "utf8")) as { cases: Case[]; header: string };
+const validators = gen as unknown as Record<string, { safeParse(value: unknown): { success: boolean } }>;
+const event = gen.matchTopic(gen.buildTopic("event", "sr-3485188f7a70"));
+console.log(
+  JSON.stringify({
+    verdicts: input.cases.map((one) => validators[`${one.schema}Schema`]?.safeParse(one.value).success ?? null),
+    setTime: deviceCmdSchema.safeParse(setTime).success,
+    header: gen.readChunkHeader(Uint8Array.from(Buffer.from(input.header, "hex"))),
+    short: gen.readChunkHeader(new Uint8Array(gen.CHUNK_HEADER_BYTES - 1)),
+    event: event && { id: event.topic.id, deviceId: event.deviceId },
+    stranger: gen.matchTopic("other/sr-3485188f7a70/up/event"),
+    filter: gen.topicFilter("status"),
+  }),
+);
+"""
+
+TS_CONFIG = {
+    "compilerOptions": {
+        "module": "node16",
+        "moduleResolution": "node16",
+        "target": "ES2023",
+        "lib": ["ES2023"],
+        "strict": True,
+        "noUnusedLocals": True,
+        "skipLibCheck": True,
+        "types": ["node"],
+        "rootDir": ".",
+        "outDir": "out",
+    },
+    "include": ["probe.ts", "gen/*.ts"],
+}
+
+BACKEND_MODULES = REPO / "backend/node_modules"
+TSC = BACKEND_MODULES / ".bin/tsc"
 
 
 def find_cjson() -> Path | None:
@@ -201,6 +253,152 @@ class GeneratedCTests(unittest.TestCase):
         self.assertEqual(topic, "sr/sr-3485188f7a70/up/event")
         self.assertEqual(int(grid_hash), gen_contracts.grid_values()["grid_hash"])
         self.assertEqual(int(channels), 3)
+
+
+class TypeScriptEmitterTests(unittest.TestCase):
+    """What the TypeScript emitter cannot translate stops the run instead of vanishing from the zod check."""
+
+    def test_an_unknown_keyword_is_refused(self) -> None:
+        schema = {"description": "d", "type": "object", "properties": {"a": {"type": "string", "format": "email"}}}
+        with self.assertRaisesRegex(SystemExit, "format"):
+            gen_contracts.gen_payload_ts("x", schema, ".js")
+
+    def test_an_allof_that_is_not_if_const_then_required_is_refused(self) -> None:
+        schema = {"description": "d", "type": "object", "properties": {}, "allOf": [{"if": {}, "then": {}}]}
+        with self.assertRaisesRegex(SystemExit, "allOf"):
+            gen_contracts.gen_payload_ts("x", schema, ".js")
+
+    def test_interfaces_never_take_a_global_name(self) -> None:
+        names = {gen_contracts.ts_name(name) for name, _ in gen_contracts.schemas()}
+        self.assertIn("RecordPayload", names)
+        self.assertTrue(all(name.endswith("Payload") for name in names))
+
+    def test_node_imports_carry_js_and_bundler_imports_none(self) -> None:
+        out = gen_contracts.outputs()
+        self.assertIn('from "./capture.js";', out[f"{gen_contracts.BACKEND_GEN}/record.ts"])
+        self.assertIn('from "./capture";', out[f"{gen_contracts.FRONTEND_GEN}/record.ts"])
+
+
+def ts_files(contracts: Path) -> dict[str, str]:
+    with mock.patch.object(gen_contracts, "CONTRACTS", contracts):
+        return gen_contracts.ts_outputs("gen", ".js", gen_contracts.topic_values(), gen_contracts.vision_values())
+
+
+def compile_probe(root: Path, files: dict[str, str]) -> subprocess.CompletedProcess:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+    (root / "probe.ts").write_text(TS_PROBE, encoding="utf-8")
+    (root / "tsconfig.json").write_text(json.dumps(TS_CONFIG), encoding="utf-8")
+    (root / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    (root / "node_modules").symlink_to(BACKEND_MODULES, target_is_directory=True)
+    return subprocess.run([str(TSC), "-p", str(root)], capture_output=True, text=True)
+
+
+CAPTURE = {
+    "deviceId": "sr-30eda01e4630",
+    "boot": 270,
+    "captureSeq": 12,
+    "mode": "DETECT",
+    "uptimeMs": 81234,
+    "sentBoot": 270,
+    "sentUptimeMs": 90120,
+    "late": False,
+    "imageBytes": 287104,
+    "sent": True,
+    "saved": True,
+    "noteMs": 0,
+    "noteBytes": 0,
+    "noteDropped": 0,
+    "noteSaved": False,
+    "utcMs": 1764763200000,
+}
+BOX = {"name": "person", "scorePermille": 870, "x1": 40, "y1": 60, "x2": 300, "y2": 500}
+DETECTIONS = {**{k: CAPTURE[k] for k in ("deviceId", "boot", "captureSeq")}, "width": 384, "height": 512}
+DETECTIONS = {**DETECTIONS, "detectMs": 3020, "boxes": [BOX]}
+SAMPLE = {"doaDeg": 90, "doaConf": 200, "vad": True, "levelDbfs": -30, "gainDb": 6}
+TELEMETRY = {"deviceId": "sr-3485188f7a70", "seq": 1234, "state": "LISTEN", "samples": [SAMPLE] * 10}
+
+
+@unittest.skipIf(not TSC.exists() or shutil.which("node") is None, "needs node and backend/node_modules (npm ci)")
+class GeneratedTsTests(unittest.TestCase):
+    """The TypeScript backend/ and frontend/ import: it compiles, its validators judge payloads as the schemas do."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        built = compile_probe(cls.root, ts_files(gen_contracts.CONTRACTS))
+        if built.returncode != 0:
+            raise AssertionError(built.stdout + built.stderr)
+        vision = gen_contracts.vision_values()
+        cls.header = {"magic": vision["magic_u32"], "version": vision["version"], "index": 2, "count": 3}
+        cls.header |= {"flags": 6, "boot": 270, "seq": 4242, "total_bytes": 300000, "crc32": 0xDEADBEEF}
+        fmt = "<" + "".join(gen_contracts.STRUCT_FORMAT[f["type"]] for f in vision["fields"])
+        packed = struct.pack(fmt, *(cls.header[f["name"]] for f in vision["fields"]))
+        default = json.loads((REPO / "contracts/commands/default_vi.json").read_text(encoding="utf-8"))
+        cls.cases = [
+            ("commandSet", default, True),
+            ("commandSet", {"version": 1, "commands": [{"id": "x" * 40, "text": "bật đèn"}]}, False),
+            ("deviceCmd", {"op": "SET_TIME", "utcMs": 1764763200000}, True),
+            ("deviceCmd", {"op": "SET_TIME"}, False),
+            ("deviceCmd", {"op": "SELF_DESTRUCT"}, False),
+            ("deviceCmd", {"op": "REBOOT", "extra": 1}, False),
+            ("telemetry", TELEMETRY, True),
+            ("telemetry", {**TELEMETRY, "samples": [{**SAMPLE, "doaDeg": 200}]}, False),
+            ("telemetry", {**TELEMETRY, "samples": [SAMPLE] * 11}, False),
+            ("record", {"capture": CAPTURE, "detections": DETECTIONS}, True),
+            ("record", {"capture": {**CAPTURE, "mode": "VIDEO"}}, False),
+            ("detections", {**DETECTIONS, "boxes": [{**BOX, "name": "per\u0001son"}]}, False),
+            ("detections", {**DETECTIONS, "boxes": [{**BOX, "scorePermille": 1001}]}, False),
+        ]
+        cases = cls.root / "cases.json"
+        cases.write_text(
+            json.dumps({"cases": [{"schema": s, "value": v} for s, v, _ in cls.cases], "header": packed.hex()}),
+            encoding="utf-8",
+        )
+        ran = subprocess.run(["node", str(cls.root / "out/probe.js"), str(cases)], capture_output=True, text=True)
+        if ran.returncode != 0:
+            raise AssertionError(ran.stderr)
+        cls.result = json.loads(ran.stdout)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
+
+    def test_validators_judge_each_payload_as_its_schema_does(self) -> None:
+        for (schema, value, expected), verdict in zip(self.cases, self.result["verdicts"], strict=True):
+            with self.subTest(schema=schema, value=json.dumps(value, ensure_ascii=False)[:80]):
+                self.assertEqual(verdict, expected)
+
+    def test_a_typed_literal_passes_its_own_validator(self) -> None:
+        self.assertTrue(self.result["setTime"])
+
+    def test_the_chunk_header_reads_what_python_packs(self) -> None:
+        self.assertEqual(self.result["header"], self.header)
+        self.assertIsNone(self.result["short"])
+
+    def test_topics_build_match_and_filter(self) -> None:
+        self.assertEqual(self.result["event"], {"id": "event", "deviceId": "sr-3485188f7a70"})
+        self.assertIsNone(self.result["stranger"])
+        self.assertEqual(self.result["filter"], "sr/+/up/status")
+
+    def test_a_schema_with_one_field_changed_breaks_the_typecheck(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            contracts = Path(raw) / "contracts"
+            shutil.copytree(gen_contracts.CONTRACTS / "schema", contracts / "schema")
+            for name in ("mqtt_topics.yaml", "vision.yaml"):
+                shutil.copy(gen_contracts.CONTRACTS / name, contracts / name)
+            path = contracts / "schema/device_cmd.schema.json"
+            schema = json.loads(path.read_text(encoding="utf-8"))
+            schema["properties"]["utcMs"] = {"type": "string", "maxLength": 16}
+            path.write_text(json.dumps(schema), encoding="utf-8")
+            root = Path(raw) / "probe"
+            root.mkdir()
+            built = compile_probe(root, ts_files(contracts))
+        self.assertNotEqual(built.returncode, 0)
+        self.assertIn("probe.ts", built.stdout)
+        self.assertIn("not assignable to type 'string'", built.stdout)
 
 
 class ListenTests(unittest.TestCase):

@@ -101,7 +101,7 @@ help: ## List the targets by group
 ##@ Contracts and checks
 
 .PHONY: gen check lint test ci-status
-gen: ## Generate C headers and Python modules from contracts/
+gen: ## Generate C headers, Python modules and TypeScript (backend/, frontend/) from contracts/
 	python3 tools/gen_contracts.py
 
 check: gen ## Regenerate and fail if the committed output drifted
