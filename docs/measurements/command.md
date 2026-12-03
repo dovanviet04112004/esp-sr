@@ -2149,3 +2149,25 @@ chấm của đợt sàng trên mạng float nghe đúng cao độ nó học. Lu
 - Thanh điệu trên `val` không khá lên: thanh đúng ngang G1, và khi giữ cao độ thì tụt cỡ G2. Bài chủ repo nhận nhiều câu
   "tắt" hơn ở ngưỡng cố định, nhưng ngưỡng cố định còn chịu cỡ điểm (§15), nên đó không phải phép quyết.
 - `stream_rms_max` lúc học của B 49–59, G2 35–58: lối cao độ mỗi lớp không đẩy biên độ luồng ra ngoài khoảng của G.
+
+## 17. Phép trộn gập trước khi lượng tử (E11-T63, 03/12)
+
+Run sản phẩm `20261007_439d763-dirty_f438bd`, cao độ chip của hợp đồng v9, hàng `percentile` lượng tử hai lần ở cùng
+commit: một lần nguyên như mạng học, một lần với mười chỗ trộn `x + (y − x)·b` (bypass sáu lớp, combine bốn chồng) viết
+thành `(1 − b)·x + b·y`, `b` gộp vào RMSNorm (KẾ HOẠCH §3.14). Chấm như chip quyết, mô phỏng int8, 209 lệnh và 150 câu
+không phải lệnh trên các phiên Cửa 3. Đo bằng script chẩn đoán chạy một lần, `cache/logs/ctc_fold_ab_s3_20261203.log`.
+
+| int8 `percentile` | Nguyên (đang deploy) | Gập | Float |
+|---|---|---|---|
+| Phép `Sub` trong đồ thị | 10 | 0 | — |
+| Lỗi đơn vị, 2 000 câu thử | 0,3932 | **0,3870** | 0,379 |
+| Đúng nhất | 195 | 194 | 192 |
+| Nhận đúng / nhận nhầm, ngưỡng thang 300/50 | 157 / 4 | 160 / 3 | — |
+| Nhận đúng / nhận nhầm, ngưỡng ảnh 100/0/70 | 172 / 1 | 175 / 1 | 176 / 1 |
+| Nhận đúng / nhận nhầm, ngưỡng board B 300/10/65535 | 184 / 9 | 184 / 8 | 181 / 10 |
+| Nhận đúng ở cùng số nhận nhầm, tối đa 1/150 | 180 | **186** | 183 |
+| Như trên, tối đa 3/150 | 185 | 187 | 184 |
+
+- Bản nguyên ra đúng số của hàng đang deploy (0,3932, 157/209), nên code hôm nay tái tạo đúng mạng trên board.
+- Gập bớt 0,006 trong 0,014 lỗi đơn vị int8 thêm vào, và nhận thêm 6 lệnh ở 1/150. Int8 gập vượt float ở 1/150 một
+  phần là may của phép đếm, nhưng không thước nào kém hơn quá 1 câu.
