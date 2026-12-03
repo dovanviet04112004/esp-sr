@@ -2943,7 +2943,7 @@ với `JOURNAL` như `make detect`, rồi chờ đủ hai ảnh, khung, lời gh
 
 ```
 esp-sr/
-├── .github/workflows/{contracts.yml, ml.yml, firmware.yml, host.yml}
+├── .github/workflows/{contracts.yml, ml.yml, firmware.yml, host.yml, backend.yml, frontend.yml}
 │                   ★ CI chạy trên GitHub Actions của bản sao công khai; kết quả gắn ngược lên Gitea (§4.8)
 ├── .gitignore  ├── .gitattributes  ├── .editorconfig  ├── .pre-commit-config.yaml
 ├── ruff.toml                       # cấu hình ruff cho tools/; ml/ và host/ khai trong pyproject.toml riêng
@@ -4017,8 +4017,8 @@ chỉ in `up/speakers`. File danh sách mang tên người thật nên để ngo
 ```
 deploy/
 ├── docker-compose.yml             # emqx/emqx:6.3.1, container sr-emqx: 1883 ra LAN, dashboard 127.0.0.1:18084;
-│                                  #   cùng file mang hệ web của §10.13: traefik, web, api, postgres, redis, minio,
-│                                  #   profile cpu và gpu cho asr và worker
+│                                  #   cùng file mang hệ web của §10.13: profile web (traefik, web, api, postgres,
+│                                  #   redis, minio), profile cpu và gpu (asr, worker)
 ├── .env.example                   # EMQX_NODE_COOKIE, EMQX_DASHBOARD_PASSWORD, và biến của hệ web — giá trị giả
 ├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; TLS ở máy chủ công ty
 ├── postgres/init.sql              # cơ sở dữ liệu, user api, user worker chỉ có quyền trên bảng job
@@ -5192,9 +5192,13 @@ lúc lùi bản.
 ### 10.7 Thu mẫu: ba nguồn
 
 **Điện thoại là giao diện, board là micro.** Người dùng mở web trên điện thoại, chọn board, chọn câu, bấm **Thu** rồi
-**Xong**; web nhắc đọc to, nhỏ, xa, gần. Không có web server trong ESP32: nó tốn RAM nội, thứ mà vùng mượn của `detect`
-cần từng 2 KB (`measurements/board_c.md` §4), và mở thêm một cửa phải bảo vệ. Board chỉ làm đúng việc của nó: thu khi
-được bảo.
+**Xong**; web nhắc đọc to, nhỏ, xa, gần. Board chỉ làm đúng việc của nó: thu khi được bảo.
+
+**Web trên chính board** (cài Wi-Fi và BLE, cài đặt, thu và ngừng thu tại chỗ, nhận việc thu và lời đòi thu lại từ máy
+chủ) **không làm trên S3** (chủ repo 03/12): máy chủ web trên board tốn RAM nội, mà lúc `link up` khối liền lớn nhất chỉ
+còn 27 648 B trong khi vùng mượn của `detect` cần 32 768 B (`measurements/board_c.md` §4.15). Nó làm sau ở repo
+`esp-sr-s31` cho S31; hợp đồng giao việc và trả kết quả cho board thiết kế ở đó, web máy chủ nối vào khi có. S3 không
+có Bluetooth Classic, nên tai nghe Bluetooth chỉ thu được qua điện thoại (nguồn `browser`).
 
 | Nguồn | Đường đi | Ghi chú |
 |---|---|---|
@@ -5298,9 +5302,9 @@ ngay.
 
 ### 10.13 Docker: từ máy phát triển sang máy chủ công ty
 
-- **Một `docker-compose.yml`, ba profile.** Không profile: `traefik`, `web`, `api`, `postgres`, `redis`, `minio`, `emqx`.
-  `cpu`: thêm `asr` và `worker` chạy CPU. `gpu`: thêm `asr` và `worker` bản GPU (`deploy.resources.reservations.devices`
-  của NVIDIA). Demo trên máy phát triển chạy `cpu` hay `gpu` qua Docker Desktop với WSL2; máy chủ công ty chạy `gpu`.
+- **Một `docker-compose.yml`, ba profile.** Không profile chỉ có `emqx`, nên `make broker-up` vẫn chỉ bật broker cho
+  bàn thử. `web`: `traefik`, `web`, `api`, `postgres`, `redis`, `minio`. `cpu`: thêm `asr` và `worker` chạy CPU. `gpu`:
+  thêm `asr` và `worker` bản GPU (`deploy.resources.reservations.devices` của NVIDIA). Demo trên máy phát triển chạy `cpu` hay `gpu` qua Docker Desktop với WSL2; máy chủ công ty chạy `gpu`.
 - **Image `worker` dựng từ chính repo** ở một commit: `uv sync --frozen` theo `ml/uv.lock` (đủ extra mà danh mục lệnh
   cần), nên job chạy đúng code và đúng thư viện của commit ấy. Image `asr` mang model ASR đã tải sẵn: máy chủ không gọi
   mạng ngoài.
