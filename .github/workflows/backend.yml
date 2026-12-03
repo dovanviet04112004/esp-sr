@@ -47,6 +47,8 @@ jobs:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/esp_sr_ci
       REDIS_URL: redis://localhost:6379
       CORS_ORIGIN: http://localhost:3000
+      JWT_ACCESS_SECRET: ci-access-secret-of-at-least-32-characters
+      JWT_REFRESH_SECRET: ci-refresh-secret-of-at-least-32-characters
 
     steps:
       - uses: actions/checkout@v4
