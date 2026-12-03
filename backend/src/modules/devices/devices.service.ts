@@ -194,7 +194,7 @@ export class DevicesService {
     }
     const device = await this.db.device.update({
       where: { deviceId },
-      data: { name: patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board },
+      data: { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board },
       include: HELD,
     });
     await this.audit.record({
@@ -202,7 +202,7 @@ export class DevicesService {
       action: AUDIT_ACTIONS.DEVICE_UPDATE,
       subject: AUDIT_SUBJECTS.DEVICE,
       subjectId: deviceId,
-      meta: trail(before, { name: patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board }),
+      meta: trail(before, { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board }),
     });
     this.announce("device", device);
     return viewOf(device);

@@ -155,6 +155,20 @@ describe("device registry and the live feed (e2e)", () => {
     assert.equal(detail.body.events[0].kind, "COMMAND");
   });
 
+  it("names a board and clears the name again", async () => {
+    const named = await request(app.getHttpServer())
+      .patch(`/api/devices/${board}`)
+      .set("Authorization", `Bearer ${users.engineer.token}`)
+      .send({ name: "Phòng khách" });
+    assert.equal(named.body.name, "Phòng khách");
+    const cleared = await request(app.getHttpServer())
+      .patch(`/api/devices/${board}`)
+      .set("Authorization", `Bearer ${users.engineer.token}`)
+      .send({ name: null });
+    assert.equal(cleared.status, 200, cleared.text);
+    assert.equal(cleared.body.name, null);
+  });
+
   it("refuses a chip the model images are not built for, naming the field", async () => {
     const res = await as("engineer").post("/api/devices").send({ items: [{ deviceId: listed[1], chip: "esp32" }] });
     assert.equal(res.status, 400);

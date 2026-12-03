@@ -185,12 +185,12 @@ export class AcceptDevicesDto {
 }
 
 export class UpdateDeviceDto {
-  @ApiPropertyOptional({ maxLength: NAME_MAX, description: "Tên dễ nhớ mới", example: "Board C phòng ngủ" })
+  @ApiPropertyOptional({ maxLength: NAME_MAX, nullable: true, description: "Tên dễ nhớ mới; null bỏ tên, board hiện bằng mã", example: "Board C phòng ngủ" })
   @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(NAME_MAX)
-  name?: string;
+  name?: string | null;
 
   @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Chủ mới; null bỏ chủ", example: "5f0c2a7e-1d2b-4c3a-9e8f-1a2b3c4d5e6f" })
   @IsOptional()
