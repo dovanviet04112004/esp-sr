@@ -3559,6 +3559,7 @@ firmware/
 │   ├── net_wifi/      [C]   L3
 │   ├── net_mqtt/      [C]   L3  # include/gen_topics.h, gen_payload.h
 │   ├── net_stream/    [C]   L3  # TCP khách, đẩy khung theo khuôn contracts/stream
+│   ├── net_web/       [C]   L3  # máy chủ web trên board: cài đặt, thu mẫu tại chỗ; trang tĩnh nén ở www/ (§10.7)
 │   ├── net_ota/       [C]   L3  # tải ảnh qua HTTP(S) theo từng khúc vào khe của sys_storage, kiểm sha256 (§7.6)
 │   ├── svc_front/     [C]   L4  # thu + sach: drv_audio → dsp_afe (+ ns của ai_engine) → khung sạch
 │   ├── svc_listen/    [C]   L4  # nhan: mel → wake → command, bảng lệnh qua lang_vi
@@ -3670,7 +3671,7 @@ Mười hai luật. Luật 1–6 áp cho mọi component; 7–10 riêng cho tầ
 | L2 | `sys_storage` | hệ thống | C | `common`, `nvs_flash`, `esp_partition`, `littlefs` |
 | L2 | `sys_time` | hệ thống | C | `common`, `esp_timer` |
 | L3 | `ai_engine` | mô hình học | C++ | `common`, `dsp_spec`, `dsp_afe` (kiểu của khe `ns`), `sys_storage`, `esp-dl` |
-| L3 | `net_wifi` / `net_mqtt` / `net_stream` / `net_ota` | mạng | C | `common`, `sys_storage`, `esp_wifi` / `mqtt` `cjson` / `lwip` / `esp_https_ota` |
+| L3 | `net_wifi` / `net_mqtt` / `net_stream` / `net_ota` / `net_web` | mạng | C | `common`, `sys_storage`, `esp_wifi` / `mqtt` `cjson` / `lwip` / `esp_https_ota` / `esp_http_server` |
 | L4 | `svc_front` | ghép | C | `common`, `drv_audio`, `dsp_afe`, `ai_engine` |
 | L4 | `svc_listen` | ghép | C | `common`, `dsp_spec`, `lang_vi`, `ai_engine`, `sys_storage` |
 | L4 | `svc_speak` | ghép | C | `common`, `drv_audio`, `lang_vi`, `ai_engine`, `sys_storage` |
@@ -5194,11 +5195,21 @@ lúc lùi bản.
 **Điện thoại là giao diện, board là micro.** Người dùng mở web trên điện thoại, chọn board, chọn câu, bấm **Thu** rồi
 **Xong**; web nhắc đọc to, nhỏ, xa, gần. Board chỉ làm đúng việc của nó: thu khi được bảo.
 
-**Web trên chính board** (cài Wi-Fi và BLE, cài đặt, thu và ngừng thu tại chỗ, nhận việc thu và lời đòi thu lại từ máy
-chủ) **không làm trên S3** (chủ repo 03/12): máy chủ web trên board tốn RAM nội, mà lúc `link up` khối liền lớn nhất chỉ
-còn 27 648 B trong khi vùng mượn của `detect` cần 32 768 B (`measurements/board_c.md` §4.15). Nó làm sau ở repo
-`esp-sr-s31` cho S31; hợp đồng giao việc và trả kết quả cho board thiết kế ở đó, web máy chủ nối vào khi có. S3 không
-có Bluetooth Classic, nên tai nghe Bluetooth chỉ thu được qua điện thoại (nguồn `browser`).
+**Web trên chính board** (chủ repo 03/12): S3 làm ở repo này, S31 làm ở repo `esp-sr-s31`, nơi có thêm tai nghe
+Bluetooth (ADR-1002 của repo ấy). Điện thoại nối Wi-Fi của board (hay cùng mạng với board) và mở trang của nó:
+
+- **Cài đặt**: Wi-Fi (quét, chọn, mật khẩu; board chưa có Wi-Fi thì tự phát Wi-Fi riêng), broker, múi giờ, âm lượng,
+  ngưỡng `wake`, bật tắt cảm biến; xem RSSI, RAM, GPS, bản firmware và ảnh model. Có mã PIN; cài đặt sâu chỉ cho
+  `ADMIN`. S3 chỉ có BLE, nên mục Bluetooth trên S3 chỉ là cài Wi-Fi qua BLE; tai nghe Bluetooth trên S3 chỉ thu được
+  qua điện thoại (nguồn `browser`).
+- **Thu mẫu tại chỗ**, một chức năng riêng, không phải chuỗi ghi nhật ký của §3.19: trang hiện việc thu máy chủ giao
+  (`down/sample_plan`: câu, kiểu đọc, số lần), bấm **Thu** rồi **Ngừng** (trần `seconds`), board thu sau AFE qua
+  `svc_sample`, lưu thẻ, gửi `up/sample`; máy chủ kiểm rồi trả `down/sample_result`, trang hiện **đạt** hay **thu lại**
+  kèm lý do. Mất mạng tới máy chủ vẫn thu được: mẫu nằm trên thẻ, kết quả về khi có mạng lại.
+- Trang là file tĩnh nén trong flash, `net_web` phục vụ qua `esp_http_server` và một WebSocket, một kết nối mỗi lúc.
+  **Đo trước khi code** (E16-T24): lúc `link up` khối RAM nội liền lớn nhất chỉ còn 27 648 B trong khi vùng mượn của
+  `detect` cần 32 768 B (`measurements/board_c.md` §4.15), nên task, stack và bộ đệm của máy chủ web vào PSRAM hết mức
+  có thể, và `detect` đo lại.
 
 | Nguồn | Đường đi | Ghi chú |
 |---|---|---|
@@ -5339,7 +5350,8 @@ ngay.
 | `contracts/mqtt_topics.yaml` | thêm `sr/{deviceId}/up/sample`, khúc như `up/note` |
 | `contracts/schema/sample` | bản ghi của một mẫu: `sampleId`, `boot`, `uptimeMs`, `utcMs`, cỡ |
 | `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
-| firmware | `svc_sample`: thu N giây sau AFE vào WAV trên thẻ, gửi theo khúc, giữ tới ack; `dieu_task` nhận `RECORD_SAMPLE`; board B không thẻ thì chỉ gửi trực tiếp. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
+| `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained: việc thu của board, mỗi việc một câu, kiểu đọc, số lần) và `sr/{deviceId}/down/sample_result` (`sampleId`, đạt hay thu lại, lý do) cho web trên board |
+| firmware | `svc_sample`: thu N giây sau AFE vào WAV trên thẻ, gửi theo khúc, giữ tới ack; `dieu_task` nhận `RECORD_SAMPLE`; board B không thẻ thì chỉ gửi trực tiếp. `net_web`: máy chủ web trên board của §10.7. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
 
 Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
 
@@ -5349,7 +5361,7 @@ Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua mer
 |---|---|---|
 | 0 | khung repo, compose lõi, sinh TypeScript từ `contracts/`, đăng nhập, sổ thiết bị trực tiếp | đăng nhập được, board C hiện online với `heartbeat` và `sensors` mới nhất |
 | 1 | CSDL câu, người nói và phiếu, thu mẫu từ điện thoại (micro của điện thoại), kiểm mẫu bằng ASR | một phiên thu trên điện thoại ra mẫu `accepted` và `rejected` đúng |
-| 2 | `RECORD_SAMPLE` và `up/sample` trên board, thu mẫu bằng micro của board | phiên thu chọn board ra mẫu qua AFE, có `utcMs` |
+| 2 | `RECORD_SAMPLE` và `up/sample` trên board, thu mẫu bằng micro của board; web trên board S3: cài đặt, thu và ngừng, việc thu và đòi thu lại | phiên thu chọn board ra mẫu qua AFE, có `utcMs`; trên điện thoại nối board C, một câu bị đòi thu lại rồi đạt |
 | 3 | phiên bản dữ liệu, job `build`, `train`, `ptq`, `pack` qua `worker`, sổ model theo chip | một run `wake` học trên web, int8 cho cả S3 và S31, ảnh model |
 | 4 | phát hành và rollout OTA | một bản `MODELS` lên board C qua web, board báo bản mới |
 | 5 | luật nhắc, thông báo, kiểm toán, màn người dùng | luật "board offline 10 phút" bắn thông báo đúng một lần mỗi lần nguội |
