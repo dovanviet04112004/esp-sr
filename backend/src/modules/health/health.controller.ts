@@ -2,6 +2,7 @@ import { Controller, Get, HttpStatus, ServiceUnavailableException } from "@nestj
 import { ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
+import { Public } from "../../common/decorators/public.decorator.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
 
@@ -33,6 +34,7 @@ export class HealthView {
 
 /** The compose healthcheck and the move check wait on this (KEHOACH 10.13). */
 @ApiTags("health")
+@Public()
 @Controller("health")
 export class HealthController {
   constructor(

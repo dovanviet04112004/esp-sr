@@ -1,14 +1,48 @@
 import { z } from "zod";
 
-export const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  PORT: z.coerce.number().int().positive().default(3001),
-  DATABASE_URL: z.string().min(1),
-  REDIS_URL: z.string().min(1),
-  CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
-});
+// The one shape ttlToMs and jsonwebtoken read alike; a bare number is seconds to one and milliseconds to the other.
+const TOKEN_TTL = /^[1-9]\d*[smhd]$/;
 
-export type Env = z.infer<typeof envSchema>;
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    PORT: z.coerce.number().int().positive().default(3001),
+    DATABASE_URL: z.string().min(1),
+    REDIS_URL: z.string().min(1),
+    CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
+
+    JWT_ACCESS_SECRET: z.string().min(32),
+    JWT_REFRESH_SECRET: z.string().min(32),
+    JWT_ACCESS_TTL: z.string().regex(TOKEN_TTL, "JWT_ACCESS_TTL must be a whole number and one of s, m, h, d").default("15m"),
+    JWT_REFRESH_TTL: z.string().regex(TOKEN_TTL, "JWT_REFRESH_TTL must be a whole number and one of s, m, h, d").default("30d"),
+    // Only behind TLS: the LAN demo serves plain HTTP, where a secure cookie never comes back (KEHOACH 10.14).
+    COOKIE_SECURE: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((held) => held === "true"),
+    SESSIONS_PER_USER: z.coerce.number().int().positive().default(10),
+    LOGIN_LOCK_AFTER: z.coerce.number().int().min(3).max(100).default(10),
+    LOGIN_LOCK_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
+    LOGIN_IP_MISSES: z.coerce.number().int().min(3).default(50),
+    // Traefik stands in front, so the client's address is one hop back.
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(4).default(0),
+    API_DOCS: z.enum(["open", "admin", "off"]).optional(),
+    // Read only by prisma/seed.ts, which makes the first ADMIN from them.
+    SEED_ADMIN_EMAIL: z.email().optional(),
+    SEED_ADMIN_PASSWORD: z.string().min(10).max(128).optional(),
+  })
+  .superRefine((env, ctx) => {
+    // One secret under both kinds of token lets a refresh token pass as an access token.
+    if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+      ctx.addIssue({ code: "custom", path: ["JWT_REFRESH_SECRET"], message: "JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET" });
+    }
+  })
+  .transform((env) => ({
+    ...env,
+    API_DOCS: env.API_DOCS ?? (env.NODE_ENV === "production" ? ("admin" as const) : ("open" as const)),
+  }));
+
+export type Env = z.output<typeof envSchema>;
 
 /** The environment checked once at boot; the one place process.env is read (KEHOACH 4.10). */
 export function validateEnv(source: NodeJS.ProcessEnv = process.env): Env {

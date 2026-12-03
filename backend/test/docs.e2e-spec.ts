@@ -12,6 +12,8 @@ import { validateEnv } from "../src/config/env.schema.js";
 const METHODS = ["get", "post", "put", "patch", "delete"] as const;
 const ERROR_REF = "#/components/schemas/ErrorBody";
 const CODE = /^[A-Z0-9_]+$/;
+// Every operation opens by saying who may call it (KEHOACH 4.10).
+const CALLERS = /^\*\*(Công khai|Trình duyệt mang cookie|Vai: |Mọi vai đã đăng nhập)/;
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/iu;
 
 interface Answer {
@@ -22,6 +24,7 @@ interface Answer {
 interface Operation {
   summary?: string;
   description?: string;
+  security?: Record<string, string[]>[];
   tags?: string[];
   responses?: Record<string, Answer>;
 }
@@ -55,11 +58,15 @@ function faults(doc: ApiDoc): string[] {
       }
       const at = `${method.toUpperCase()} ${path}`;
       vietnamese(`${at} summary`, operation.summary);
+      if (!CALLERS.test(operation.description ?? "")) {
+        found.push(`${at}: no callers line`);
+      }
       if (!operation.tags?.length || !operation.tags.every((tag) => tags.has(tag))) {
         found.push(`${at}: tag missing or not declared`);
       }
       const answers = Object.entries(operation.responses ?? {});
-      if (!answers.some(([status, answer]) => status.startsWith("2") && answer.content)) {
+      // 204 says there is no body, so it needs no type.
+      if (!answers.some(([status, answer]) => status === "204" || (status.startsWith("2") && answer.content))) {
         found.push(`${at}: no typed success answer`);
       }
       for (const [status, answer] of answers) {
@@ -115,8 +122,13 @@ describe("api reference (e2e)", () => {
     assert.deepEqual(faults(doc), []);
   });
 
-  it("says who may call each operation", () => {
+  it("says who may call each operation, read off the guards", () => {
     assert.match(doc.paths["/api/health"]?.get?.description ?? "", /^\*\*Công khai: không cần đăng nhập\.\*\*/);
+    assert.match(doc.paths["/api/users"]?.get?.description ?? "", /^\*\*Vai: ADMIN\.\*\*/);
+    assert.match(doc.paths["/api/auth/me"]?.get?.description ?? "", /^\*\*Mọi vai đã đăng nhập\.\*\*/);
+    assert.match(doc.paths["/api/auth/refresh"]?.post?.description ?? "", /^\*\*Trình duyệt mang cookie làm mới\.\*\*/);
+    assert.deepEqual(doc.paths["/api/users"]?.get?.security, [{ bearer: [] }]);
+    assert.deepEqual(doc.paths["/api/health"]?.get?.security, []);
   });
 
   it("catches a reference that breaks each rule", () => {
@@ -125,6 +137,7 @@ describe("api reference (e2e)", () => {
     const unavailable = health?.responses?.["503"]?.content?.["application/json"];
     assert.ok(health && unavailable?.schema && unavailable.example);
     delete health.summary;
+    health.description = "Healthcheck, no callers line";
     health.tags = ["undeclared"];
     unavailable.schema.$ref = "#/components/schemas/HealthView";
     unavailable.example.statusCode = 400;
@@ -136,6 +149,7 @@ describe("api reference (e2e)", () => {
       "GET /api/health 503: example does not match",
       "GET /api/health 503: not ErrorBody",
       "GET /api/health summary: not Vietnamese",
+      "GET /api/health: no callers line",
       "GET /api/health: tag missing or not declared",
     ]);
   });

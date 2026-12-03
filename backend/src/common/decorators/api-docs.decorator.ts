@@ -9,13 +9,36 @@ interface ErrorDoc {
   fields?: string[];
 }
 
+/** The security schemes the reference declares; the reference builder sets them from the guards' metadata. */
+export const API_AUTH = {
+  user: "bearer",
+  refresh: "refresh",
+} as const;
+
 const ERRORS: Partial<Record<HttpStatus, ErrorDoc>> = {
   [HttpStatus.BAD_REQUEST]: {
     meaning: "VALIDATION_FAILED kèm các trường sai, BODY_INVALID khi body không đọc được, hay mã riêng của thao tác",
     code: "VALIDATION_FAILED",
     fields: ["phrase", "styles.2"],
   },
+  [HttpStatus.UNAUTHORIZED]: {
+    meaning: "Chưa đăng nhập (UNAUTHENTICATED), token hỏng (TOKEN_INVALID) hay phiên đã đóng (SESSION_CLOSED); ở đăng nhập là CREDENTIALS_REJECTED",
+    code: "UNAUTHENTICATED",
+  },
+  [HttpStatus.FORBIDDEN]: { meaning: "FORBIDDEN_ROLE: vai của người gọi không được làm việc này", code: "FORBIDDEN_ROLE" },
+  [HttpStatus.NOT_FOUND]: {
+    meaning: "Không có thứ mà đường dẫn chỉ tới, hay nó nằm ngoài phạm vi của người gọi: mã dạng <LOẠI>_NOT_FOUND",
+    code: "USER_NOT_FOUND",
+  },
+  [HttpStatus.CONFLICT]: {
+    meaning: "Trạng thái hiện tại không cho việc này: EMAIL_TAKEN, LAST_ADMIN, hay mã riêng của thao tác",
+    code: "EMAIL_TAKEN",
+  },
   [HttpStatus.PAYLOAD_TOO_LARGE]: { meaning: "BODY_TOO_LARGE: body vượt cỡ cho phép", code: "BODY_TOO_LARGE" },
+  [HttpStatus.TOO_MANY_REQUESTS]: {
+    meaning: "AUTH_LOCKED: email này sai quá nhiều lần, chờ rồi thử lại; RATE_LIMITED: địa chỉ này thử quá nhiều email",
+    code: "AUTH_LOCKED",
+  },
   [HttpStatus.SERVICE_UNAVAILABLE]: {
     meaning: "DEPENDENCY_DOWN: một dịch vụ api cần không trả lời",
     code: "DEPENDENCY_DOWN",

@@ -6,3 +6,69 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+/// Two staff roles and the end user (KEHOACH 10.4).
+enum Role {
+  ADMIN
+  ENGINEER
+  USER
+}
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  name         String
+  passwordHash String
+  role         Role       @default(USER)
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  sessions     Session[]
+  auditLogs    AuditLog[]
+  devices      Device[]
+}
+
+/// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
+model Session {
+  id         String    @id @default(uuid())
+  userId     String
+  tokenHash  String    @unique
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+/// Who did what to which thing; meta holds a patch's from and to (KEHOACH 10.5).
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  actorId     String?
+  action      String
+  subjectType String
+  subjectId   String
+  meta        Json?
+  ts          DateTime @default(now())
+  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([ts])
+  @@index([subjectType, subjectId, ts])
+  @@index([actorId, ts])
+}
+
+/// A board and its owner, the row USER's scope is read from; the registry fields arrive with E16-T6.
+model Device {
+  id        String   @id @default(uuid())
+  deviceId  String   @unique
+  ownerId   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  owner     User?    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+}

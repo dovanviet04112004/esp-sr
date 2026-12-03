@@ -5,27 +5,38 @@ import { fileURLToPath } from "node:url";
 import {
   BadRequestException,
   HttpStatus,
+  NotFoundException,
   PayloadTooLargeException,
   ValidationPipe,
   type INestApplication,
   type ValidationError,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { ModulesContainer } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule, type OpenAPIObject, type ResponseObject } from "@nestjs/swagger";
 import cookieParser from "cookie-parser";
 import type { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 
+import { API_AUTH } from "./common/decorators/api-docs.decorator.js";
+import { PUBLIC_KEY } from "./common/decorators/public.decorator.js";
+import { ROLES_KEY } from "./common/decorators/roles.decorator.js";
+import { SCOPED_KEY } from "./common/decorators/scoped.decorator.js";
 import type { ErrorBody } from "./common/dto/error-body.dto.js";
 import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter.js";
 import type { Env } from "./config/env.schema.js";
+import { AuthService } from "./modules/auth/auth.service.js";
+import { DOCS_COOKIE, DOCS_SESSION_TTL_S, REFRESH_COOKIE } from "./modules/auth/auth.types.js";
 
 export const API_PREFIX = "api";
 export const DOCS_PATH = `${API_PREFIX}/docs`;
 
 /** Every tag a controller may carry and what it groups, in Vietnamese like the rest of the reference (KEHOACH 4.10). */
 export const API_TAGS: Record<string, string> = {
+  auth: "Đăng nhập, phiên, mật khẩu của chính mình, và vé mở tài liệu này.",
+  users: "Tài khoản và vai; chỉ ADMIN.",
+  audit: "Nhật ký ai đã làm gì; chỉ ADMIN đọc.",
   health: "Tình trạng của api và các dịch vụ nó cần.",
 };
 
@@ -63,19 +74,61 @@ function packageVersion(): string {
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { version: string }).version : "0.0.0";
 }
 
-// Opens each operation's text with who may call it, and puts the operation's own path into its error examples.
-function annotated(document: OpenAPIObject): OpenAPIObject {
+interface Access {
+  open: boolean;
+  roles?: string[];
+  scoped: boolean;
+}
+
+// What the global guards will ask of each handler, keyed by the operationId Swagger derives: Class_method.
+function accessByOperation(app: INestApplication): Map<string, Access> {
+  const found = new Map<string, Access>();
+  const read = <T>(key: string, method: object, cls: object): T | undefined =>
+    (Reflect.getMetadata(key, method) ?? Reflect.getMetadata(key, cls)) as T | undefined;
+  for (const moduleRef of app.get(ModulesContainer).values()) {
+    for (const { metatype } of moduleRef.controllers.values()) {
+      const cls = metatype as unknown as { name: string; prototype: Record<string, object> };
+      for (const name of Object.getOwnPropertyNames(cls.prototype).filter((key) => key !== "constructor")) {
+        const method = cls.prototype[name] as object;
+        found.set(`${cls.name}_${name}`, {
+          open: read<boolean>(PUBLIC_KEY, method, cls) === true,
+          roles: read<string[]>(ROLES_KEY, method, cls),
+          scoped: read<object>(SCOPED_KEY, method, cls) !== undefined,
+        });
+      }
+    }
+  }
+  return found;
+}
+
+function callersOf(access: Access | undefined, cookie: boolean): string {
+  if (access?.open) {
+    return cookie ? "Trình duyệt mang cookie làm mới." : "Công khai: không cần đăng nhập.";
+  }
+  const who = access?.roles?.length ? `Vai: ${access.roles.join(", ")}.` : "Mọi vai đã đăng nhập.";
+  return access?.scoped ? `${who} USER chỉ với board của mình.` : who;
+}
+
+// Security and the callers line come from the guards' own metadata, so the reference cannot drift from them.
+function annotated(document: OpenAPIObject, access: Map<string, Access>): OpenAPIObject {
   for (const [path, item] of Object.entries(document.paths)) {
     for (const operation of [item.get, item.post, item.put, item.patch, item.delete]) {
       if (!operation) {
         continue;
       }
-      const callers = operation.security?.length ? "Cần đăng nhập." : "Công khai: không cần đăng nhập.";
+      const held = access.get(operation.operationId ?? "");
+      const cookie = path.endsWith("/auth/refresh");
+      operation.security = held?.open ? (cookie ? [{ [API_AUTH.refresh]: [] }] : []) : [{ [API_AUTH.user]: [] }];
+      const callers = callersOf(held, cookie);
       operation.description = operation.description ? `**${callers}**\n\n${operation.description}` : `**${callers}**`;
-      for (const [status, answer] of Object.entries(operation.responses)) {
-        const example = (answer as ResponseObject).content?.["application/json"]?.example as ErrorBody | undefined;
-        if (Number(status) >= 400 && example) {
-          example.path = path.replace(/\{[^}]+\}/g, "1");
+      for (const [status, held] of Object.entries(operation.responses)) {
+        const answer = held as ResponseObject;
+        const media = answer.content?.["application/json"];
+        const example = media?.example as ErrorBody | undefined;
+        // A controller's ApiErrors hands every operation the same response object, so each gets its own copy.
+        if (Number(status) >= 400 && media && example) {
+          const own = { ...example, path: path.replace(/\{[^}]+\}/g, "1") };
+          operation.responses[status] = { ...answer, content: { "application/json": { ...media, example: own } } };
         }
       }
     }
@@ -89,18 +142,53 @@ function apiDocument(app: INestApplication): OpenAPIObject {
     .setDescription(
       "Quản trị board, thu mẫu giọng, dữ liệu, huấn luyện, phát hành OTA và luật nhắc (KẾ HOẠCH §10). Mọi lỗi trả về " +
         "đúng một khuôn ErrorBody, trong đó message là mã UPPER_SNAKE để web đổi thành câu; api không gửi câu chữ. Đầu " +
-        "mô tả của mỗi thao tác ghi ai được gọi.",
+        "mô tả của mỗi thao tác ghi ai được gọi. Đăng nhập ở POST /api/auth/login rồi gửi access token trong header " +
+        "Authorization: Bearer.",
     )
     .setVersion(packageVersion())
+    .addBearerAuth({ type: "http", description: "Access token từ POST /api/auth/login hay /api/auth/refresh" }, API_AUTH.user)
+    .addCookieAuth(
+      REFRESH_COOKIE,
+      { type: "apiKey", description: "Cookie làm mới httpOnly, chỉ POST /api/auth/refresh đọc" },
+      API_AUTH.refresh,
+    )
     .build();
   built.tags = Object.entries(API_TAGS).map(([name, description]) => ({ name, description }));
-  return annotated(SwaggerModule.createDocument(app, built));
+  return annotated(SwaggerModule.createDocument(app, built), accessByOperation(app));
+}
+
+// Anything short of a standing reference session answers as a route that does not exist (KEHOACH 4.10).
+function docsGate(auth: AuthService, secure: boolean) {
+  const hidden = (next: NextFunction) => next(new NotFoundException("ROUTE_NOT_FOUND"));
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const pass = typeof req.query.pass === "string" ? req.query.pass : null;
+    if (pass !== null) {
+      void auth.openDocs(pass).then((session) => {
+        if (session === null) {
+          return hidden(next);
+        }
+        const cookie = { httpOnly: true, secure, sameSite: "strict" as const, path: `/${DOCS_PATH}` };
+        res.cookie(DOCS_COOKIE, session, { ...cookie, maxAge: DOCS_SESSION_TTL_S * 1000 });
+        res.redirect(303, `/${DOCS_PATH}`);
+      }, () => hidden(next));
+      return;
+    }
+    const session = (req.cookies as Record<string, string | undefined>)[DOCS_COOKIE];
+    if (!session) {
+      return hidden(next);
+    }
+    void auth.docsSessionStands(session).then((stands) => (stands ? next() : hidden(next)), () => hidden(next));
+  };
 }
 
 /** Everything the running api has, for main.ts and the e2e suites alike, so a test never runs a different app. */
 export function configure(app: NestExpressApplication): void {
   const config = app.get(ConfigService<Env, true>);
   app.setGlobalPrefix(API_PREFIX);
+  const hops = config.get("TRUST_PROXY_HOPS", { infer: true });
+  if (hops > 0) {
+    app.set("trust proxy", hops);
+  }
   app.use(helmet());
   app.use(cookieParser());
   app.enableCors({ origin: config.get("CORS_ORIGIN", { infer: true }), credentials: true });
@@ -119,8 +207,16 @@ export function configure(app: NestExpressApplication): void {
   );
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();
-  SwaggerModule.setup(DOCS_PATH, app, () => apiDocument(app), {
-    jsonDocumentUrl: `${DOCS_PATH}/json`,
-    yamlDocumentUrl: `${DOCS_PATH}/yaml`,
-  });
+  const docs = config.get("API_DOCS", { infer: true });
+  if (docs === "admin") {
+    app.use(`/${DOCS_PATH}`, docsGate(app.get(AuthService), config.get("COOKIE_SECURE", { infer: true })));
+  }
+  if (docs !== "off") {
+    SwaggerModule.setup(DOCS_PATH, app, () => apiDocument(app), {
+      jsonDocumentUrl: `${DOCS_PATH}/json`,
+      yamlDocumentUrl: `${DOCS_PATH}/yaml`,
+      // A reference opened on live data only reads; trying calls belongs to a developer's own stack.
+      swaggerOptions: docs === "admin" ? { supportedSubmitMethods: [] } : {},
+    });
+  }
 }
