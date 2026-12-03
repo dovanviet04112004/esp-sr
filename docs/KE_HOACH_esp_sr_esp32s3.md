@@ -4124,6 +4124,7 @@ backend/
     │   ├── releases/                 # bản phát hành, rollout, down/ota
     │   ├── rules/                    # luật nhắc: xét sự kiện, lịch
     │   ├── notifications/  ├── audit/  ├── realtime/   # socket.io
+    │   ├── search/                   # GET /search: chỉ đọc, không giữ bảng, qua guard phạm vi (§10.12)
     │   └── health/                   # GET /health: Postgres, Redis, MinIO
     ├── queue/{queue.module.ts, queues.ts, processors/}   # BullMQ: thông báo, lịch luật
     └── database/{database.module.ts, prisma.service.ts, redis.service.ts}
@@ -4164,6 +4165,8 @@ frontend/
 ├── lib/{api.ts, socket.ts, fault.ts, format.ts, generated/}   # generated/ sinh từ contracts/
 ├── components/
 │   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
+│   ├── nav/{section-bar.tsx, breadcrumb.tsx}   # thanh tab phụ của một mục; vệt điều hướng của thanh trên
+│   ├── search/global-search.tsx      # ô tìm kiếm và bảng lệnh: trang, rồi bản ghi từ GET /api/search
 │   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx}   # chỉ thứ Kumo không có, như face attendance
 │   ├── devices/  ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   └── jobs/{log-stream.tsx, progress.tsx}
@@ -4174,12 +4177,12 @@ frontend/
     ├── (auth)/{layout.tsx, login/page.tsx}
     └── (dashboard)/
         ├── layout.tsx  ├── overview/page.tsx
-        ├── devices/{page.tsx, [id]/page.tsx}
+        ├── devices/{page.tsx, pending/page.tsx, [id]/page.tsx}  ├── sites/page.tsx
         ├── record/page.tsx           # phiên thu, thiết kế cho điện thoại
-        ├── samples/page.tsx  ├── phrases/page.tsx  ├── command-sets/page.tsx
-        ├── speakers/page.tsx  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
-        ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/page.tsx
-        ├── releases/{page.tsx, [id]/page.tsx}  ├── rules/page.tsx  ├── notifications/page.tsx
+        ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/page.tsx
+        ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
+        ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
+        ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── rules/page.tsx  ├── notifications/page.tsx
         ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
         └── me/page.tsx               # giao diện, ngôn ngữ của người đang dùng: ô thứ năm của thanh tab `USER`
 ```
@@ -5335,20 +5338,80 @@ Theo face attendance §9.12, §9.15, §9.21: Kumo, chữ Inter, icon Phosphor, s
 trái, trang chủ là các thẻ việc cần làm. Màn thu mẫu thiết kế cho điện thoại trước: nút lớn, một câu một màn, kết quả hiện
 ngay.
 
-| Màn hình | Nội dung |
+**Kiến trúc thông tin: mục theo việc, tab phụ cho trang anh em** (chủ repo 03/12, theo face attendance §9.15). Hai trang
+cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
+trang là một việc khác hẳn thì là một mục riêng. Thanh bên của `ADMIN` có 12 mục cho 21 trang, không phải 21 dòng
+ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục trùng tên nó:
+
+| Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
+|---|---|---|---|---|
+| Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, mẫu chờ duyệt, job đang chạy, rollout dở |
+| Vận hành | Thiết bị | Danh sách (`/devices`) · Chờ nhận (`/devices/pending`) · Nơi đặt (`/sites`) | Danh sách: mọi vai, `USER` chỉ board của mình; hai tab sau: `ADMIN`, `ENGINEER` | lọc theo chip, board, nơi đặt; board lạ chờ nhận; `Site`, `DeviceGroup` |
+| | Phát hành | Bản phát hành (`/releases`) · Rollout (`/rollouts`) | `ADMIN`, `ENGINEER` | bản firmware và model; rollout đang chạy, kết quả từng board |
+| | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
+| Mẫu giọng | Thu mẫu | — (`/record`) | mọi vai | phiên thu, thiết kế cho điện thoại (§10.7) |
+| | Mẫu | Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) | `ADMIN`, `ENGINEER` | hộp `review` và sổ mọi mẫu là hai tab, hai mặc định; nghe, lọc theo câu, nguồn, người nói, trạng thái; duyệt hàng loạt |
+| | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) | `ADMIN`, `ENGINEER` | cùng trả lời "board phải hiểu gì": CSDL câu; bộ lệnh và board đang dùng nó |
+| | Người nói | — (`/speakers`) | `ADMIN`, `ENGINEER` | người nói, phiếu đồng ý, xoá giọng theo yêu cầu |
+| Mô hình | Dữ liệu | Phiên bản (`/datasets`) · Nhập kho (`/imports`) | `ADMIN`, `ENGINEER` | dữ liệu đóng băng, manifest; kho tải về |
+| | Huấn luyện | Job (`/jobs`) · Model (`/models`) | `ADMIN`, `ENGINEER` | tạo job từ danh mục lệnh, nhật ký trực tiếp, so run; sổ model theo nhánh và chip |
+| Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản và vai; nhật ký; service, GPU, ổ đĩa, hàng đợi job |
+| Cá nhân | Tôi | — (`/me`) | mọi vai | giao diện, ngôn ngữ của người đang dùng |
+
+Bốn luật đi kèm, như face attendance §9.15, đều đọc từ `lib/nav.ts`: tab lọc theo vai như mục, mục còn một tab thì không
+vẽ thanh tab phụ; mục trỏ tới tab đầu tiên vai ấy mở được và sáng lên ở bất kỳ tab nào của nó; một trang ở trên thanh bên
+hoặc trong thanh tab phụ, không ở cả hai; nhóm rỗng với vai đang xem thì ẩn, không làm mờ. Số đếm việc chờ nằm ngay trên
+mục: Mẫu (mẫu `review`), Thiết bị (board chờ nhận).
+
+**Mỗi thứ có đúng một trang "về nó", trang ấy có tab nội dung**, không rải mỗi khía cạnh một trang:
+
+| Trang một thứ | Tab nội dung |
 |---|---|
-| Tổng quan | board online / offline, mẫu chờ duyệt, job đang chạy, rollout dở, thông báo |
-| Thiết bị, chi tiết thiết bị | danh sách lọc theo chip, board, nơi đặt; trạng thái trực tiếp, biểu đồ telemetry, sự kiện, GPS, ảnh và ghi chú, bộ lệnh, người nói, lệnh, OTA, luật của board |
-| Thu mẫu | phiên thu trên điện thoại (§10.7) |
-| Mẫu | nghe, lọc theo câu, nguồn, người nói, trạng thái; duyệt hàng loạt |
-| Câu và bộ lệnh | CSDL câu; bộ lệnh, gán cho board |
-| Người nói và phiếu | người nói, phiếu đồng ý, xoá giọng theo yêu cầu |
-| Dữ liệu | nhập kho, phiên bản dữ liệu, manifest |
-| Huấn luyện | tạo job từ danh mục lệnh, chip, tham số; nhật ký trực tiếp; so sánh các run |
-| Model | sổ model theo nhánh và chip, số đo int8, ảnh model |
-| Phát hành | bản firmware và model, rollout, kết quả từng board |
-| Luật nhắc, Thông báo | §10.11 |
-| Tài khoản, Kiểm toán, Hệ thống | tài khoản và vai; nhật ký; sức khoẻ service, GPU, ổ đĩa, hàng đợi job |
+| Một board (`/devices/[id]`) | Trạng thái (trực tiếp, telemetry, GPS) · Sự kiện · Ảnh và ghi chú · Bộ lệnh · Người nói · OTA · Luật |
+| Một người nói (`/speakers/[id]`) | Phiếu đồng ý · Mẫu · Board có giọng họ |
+| Một job (`/jobs/[id]`) | Nhật ký · Số đo · Kết quả |
+| Một model (`/models/[id]`) | Số đo int8 theo chip · Ảnh model · Board đang chạy |
+| Một bản phát hành (`/releases/[id]`) | Thông tin và chặn chip · Rollout của bản này |
+
+Tab đọc được thì ghi được ngay trên tab ấy: tab Bộ lệnh của một board có nút đổi bộ, tab Người nói có nút gửi lại.
+
+**Thanh trên** như face attendance §9.12: vệt điều hướng sát lề trái (mục, rồi tab, rồi tên của thứ đang mở); sát lề phải
+là **ô tìm kiếm**, chuông thông báo, menu tài khoản. Trên điện thoại vệt nhường chỗ cho ô tìm kiếm.
+
+**Tìm kiếm toàn cục.** Một ô (`/` hay Ctrl K) mở bảng lệnh của Kumo, tìm mọi thứ người đang xem mở được, gập dấu (gõ
+"cau" ra "câu"). Trang tìm ngay ở trình duyệt; bản ghi tìm qua `GET /api/search` của module `search`, module chỉ đọc,
+không giữ bảng nào, đi qua guard phạm vi như mọi module, vì tìm kiếm là đường rò dữ liệu dễ quên nhất:
+
+| Loại | Khớp theo | Ai thấy |
+|---|---|---|
+| Trang | tên trang theo ngôn ngữ đang dùng | trang vai ấy mở được |
+| Board | `deviceId`, tên, nơi đặt | `ADMIN`, `ENGINEER`; `USER` board của mình |
+| Câu | chữ của câu | `ADMIN`, `ENGINEER` |
+| Bộ lệnh | tên | `ADMIN`, `ENGINEER` |
+| Người nói | tên | `ADMIN`, `ENGINEER` |
+| Mẫu | mã mẫu, chữ của câu | `ADMIN`, `ENGINEER`; `USER` mẫu của mình |
+| Job | mã, lệnh `make`, run | `ADMIN`, `ENGINEER` |
+| Model | nhánh, run, `modelsVersion` | `ADMIN`, `ENGINEER` |
+| Bản phát hành | phiên bản, chip, board | `ADMIN`, `ENGINEER` |
+
+Module nào thêm một loại bản ghi thì thêm loại ấy vào `search` trong cùng việc.
+
+**Cột phải** theo đúng luật của face attendance §9.12: chỉ khi khối nội dung rộng từ 1 024 px, rộng 380 px, không cuộn
+riêng, hẹp hơn thì xuống sau cột chính; chỉ chứa bốn loại thứ (việc treo của chính danh sách, dẫn thẳng tới chỗ xử lý ·
+tổng của cả tập đang lọc · công cụ phụ của cả danh sách · điều cần biết mà không biết thì làm sai); không chứa bộ lọc,
+không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì không có cột phải, bảng chiếm trọn bề ngang:
+
+| Trang | Cột phải |
+|---|---|
+| Thiết bị · Danh sách | board offline lâu nhất và board chạy bản cũ hơn bản đã phát hành, vài dòng đầu, bấm mở board; công cụ: thêm board, xuất CSV theo bộ lọc đang áp |
+| Một board | bộ lệnh đang gán; firmware và ảnh model đang chạy, bản mới có và nút nâng; lệnh nhanh (chụp, đặt giờ); thẻ cuối: gỡ board khỏi sổ |
+| Thu mẫu | tiến độ phiên: số câu đạt trên số câu cần, câu bị đòi thu lại |
+| Mẫu · Chờ duyệt | điều cần biết: ngưỡng `accept_cer`, `reject_cer` đang dùng |
+| Câu và lệnh · Bộ lệnh | board đang dùng bộ đang chọn; công cụ: xuất khuôn `command_set`; điều cần biết: luật trùng chữ |
+| Người nói | phiếu đồng ý sắp hết hạn; công cụ: thêm phiếu |
+| Huấn luyện · Job | job đang chạy và hàng chờ theo GPU, CPU; điều cần biết: `worker` vắng |
+| Phát hành · Rollout | board lỗi của rollout đang chạy |
+| Tổng quan, Dữ liệu, Model, Luật nhắc, Hệ thống | không có |
 
 **Máy tính và điện thoại là hai mô hình, không phải một cái thu nhỏ** (chủ repo 03/12: theo đúng luật của face attendance
 §9.12, §9.21). Luật mang sang nguyên, chỉ đổi tên mục cho hệ này:
@@ -5356,7 +5419,7 @@ ngay.
 | | Màn rộng (máy tính) | Màn hẹp (điện thoại) |
 |---|---|---|
 | Khung | năm tầng của dashboard Cloudflare: thanh bên, thanh trên, tab phụ, đầu trang, thân; khối nội dung tối đa 1 400 px (`--width-shell`), không trang nào tự bó hẹp hơn | không thanh bên; thanh trên gọn còn chuông và tài khoản |
-| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thu mẫu · Thiết bị · Nhắc việc · Tôi, đủ mọi màn của họ nên không có **Thêm**. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Job · Thêm. `ADMIN`: Trang chủ · Thiết bị · Job · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
+| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thu mẫu · Thiết bị · Nhắc việc · Tôi, đủ mọi màn của họ nên không có **Thêm**. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Huấn luyện · Thêm. `ADMIN`: Trang chủ · Thiết bị · Huấn luyện · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
 | Hành động chính | nút trong trang, bên phải đầu trang | **neo ở đáy, trong tầm ngón cái**; nút Thu và Xong của màn thu mẫu nằm ở đáy |
 | Bảng | nhiều cột | **mỗi dòng một thẻ** mang ba thông tin chính, chạm để mở; không cuộn ngang |
 | Bộ lọc | đúng một chỗ: thanh công cụ trên bảng, số đếm nằm trong chính lựa chọn ("Online · 3") | **tấm trượt lên từ đáy** (`LayerDialog`) |
