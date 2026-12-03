@@ -5311,6 +5311,33 @@ ngay.
 | Luật nhắc, Thông báo | §10.11 |
 | Người dùng, Kiểm toán, Hệ thống | vai; nhật ký; sức khoẻ service, GPU, ổ đĩa, hàng đợi job |
 
+**Máy tính và điện thoại là hai mô hình, không phải một cái thu nhỏ** (chủ repo 03/12: theo đúng luật của face attendance
+§9.12, §9.21). Luật mang sang nguyên, chỉ đổi tên mục cho hệ này:
+
+| | Màn rộng (máy tính) | Màn hẹp (điện thoại) |
+|---|---|---|
+| Khung | năm tầng của dashboard Cloudflare: thanh bên, thanh trên, tab phụ, đầu trang, thân; khối nội dung tối đa 1 400 px (`--width-shell`), không trang nào tự bó hẹp hơn | không thanh bên; thanh trên gọn còn chuông và tài khoản |
+| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thu mẫu · Thiết bị · Nhắc việc · Tôi. `ADMIN`, `ENGINEER`, `OPERATOR`: ô thứ năm là **Thêm**, mở phần còn lại |
+| Hành động chính | nút trong trang, bên phải đầu trang | **neo ở đáy, trong tầm ngón cái**; nút Thu và Xong của màn thu mẫu nằm ở đáy |
+| Bảng | nhiều cột | **mỗi dòng một thẻ** mang ba thông tin chính, chạm để mở; không cuộn ngang |
+| Bộ lọc | đúng một chỗ: thanh công cụ trên bảng, số đếm nằm trong chính lựa chọn ("Online · 3") | **tấm trượt lên từ đáy** (`LayerDialog`) |
+| Cột phải | chỉ khi khối nội dung rộng từ 1 024 px và chỉ cho bốn loại thứ của face attendance §9.12: việc treo của danh sách, tổng của tập đang lọc, công cụ phụ, điều cần biết | xuống **sau** cột chính |
+
+- **Đích chạm 44 × 44 px theo loại con trỏ**, không theo bề ngang màn: nút, ô nhập, ô chọn 44 px dưới `pointer-coarse`, 40
+  px với chuột. Hành động phá huỷ (xoá giọng, huỷ job, lùi bản) không nằm cạnh hành động thường dùng.
+- **Màn nào lên điện thoại, nói thẳng.** Mọi thứ của `USER` (thu mẫu, board của tôi, nhắc việc) thiết kế cho điện thoại
+  trước; xem thiết bị của `OPERATOR` dùng được trên điện thoại. Màn hỏng được dữ liệu ở quy mô lớn **chỉ có trên màn
+  rộng**: đóng băng dữ liệu, tạo job học, rollout OTA cho nhiều board, luật toàn hệ, xoá hàng loạt. Trên điện thoại chúng
+  hiện một câu nói rõ điều ấy, không vỡ âm thầm.
+- **Mạng yếu là trạng thái thường.** Mẫu thu bằng trình duyệt lúc mất mạng xếp hàng trong IndexedDB, mang `clientKey` do
+  máy sinh; `api` gặp khoá trùng thì trả lại đúng mẫu đã có, không báo lỗi; trang nói rõ "đang chờ gửi". Mỗi mẫu trong
+  hàng chỉ gửi bằng phiên của chính người đã thu.
+- **Cài lên màn hình chính như một ứng dụng** (PWA): manifest, không khung trắng lúc mở, đệm `safe-area`, `100dvh`,
+  bàn phím không đè ô đang gõ, thông báo đẩy. Chuyển động theo đường cong của Kumo với ba nhịp 120, 200, 250 ms; người dùng
+  bật giảm chuyển động thì tắt hết.
+- **Màn thu mẫu trên điện thoại**: một câu một màn, chữ câu mẫu lớn, kiểu đọc (to, nhỏ, xa, gần) ngay trên câu, mức âm
+  thanh trực tiếp trong lúc thu, nút Thu và Xong lớn ở đáy, nghe lại, rồi kết quả kiểm hiện ngay bên dưới.
+
 ### 10.13 Docker: từ máy phát triển sang máy chủ công ty
 
 - **Một `docker-compose.yml`, ba profile.** Không profile chỉ có `emqx`, nên `make broker-up` vẫn chỉ bật broker cho
