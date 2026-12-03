@@ -1,25 +1,29 @@
 """Watch the boards live: state, health, direction, voice flag, level, the speakers a board keeps, and events as they
 arrive with the speaker each command was checked against (KEHOACH 3.17, 4.6, 7.7).
 
-On a terminal each frame is written over the last, cropped to the window; piped, one line is printed per message.
-Board C's pictures and detect's boxes land under the data root as they arrive (srhost.vision).
+On a terminal each frame is written over the last; piped, one line a message. Board C's pictures and boxes land under
+the data root (srhost.vision); a board online gets this PC's clock as SET_TIME, then once a clock window (KEHOACH 3.19).
 Run: uv run python -m srhost.live [--device <deviceId>] [--jsonl <file>]
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import shutil
 import sys
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 
 from srhost.config import ConfigError, mqtt_config, record_config
+from srhost.generated import topics
+from srhost.generated.vision import CLOCK_WINDOW_S
 from srhost.mqtt_rx import JsonlLog, Message, Receiver
 from srhost.speakers import ENROL_COMMANDS
 from srhost.vision import IMAGES_DIR, Assembler, ack_through, describe_boxes, describe_record, keep, stem_of
@@ -43,6 +47,7 @@ HOME = "\x1b[H"
 ERASE_LINE = "\x1b[K"
 ERASE_BELOW = "\x1b[J"
 OFFLINE = "OFFLINE"
+ONLINE = "ONLINE"
 
 
 @dataclass
@@ -197,6 +202,45 @@ def describe_sample(telemetry: dict) -> str:
     )
 
 
+Publish = Callable[[str, str, int], None]
+
+
+def set_time_command(utc_ms: int) -> str:
+    """down/cmd that hands a board this PC's clock, Unix ms."""
+    return json.dumps({"op": "SET_TIME", "utcMs": utc_ms})
+
+
+class ClockSender:
+    """Sends SET_TIME to a board as it comes online, then once a clock window while it stays online; on_status runs
+    on the MQTT thread, tick on main."""
+
+    def __init__(self, publish: Publish, now_ms: Callable[[], int] | None = None) -> None:
+        self._publish = publish
+        self._now_ms = now_ms or (lambda: time.time_ns() // 1_000_000)
+        self._sent_monotonic: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def _send(self, device: str, now_monotonic: float) -> None:
+        spec = topics.BY_ID["cmd"]
+        self._publish(spec.build(device), set_time_command(self._now_ms()), spec.qos)
+        self._sent_monotonic[device] = now_monotonic
+
+    def on_status(self, device: str, state: str | None, now_monotonic: float | None = None) -> None:
+        now_monotonic = now_monotonic if now_monotonic is not None else time.monotonic()
+        with self._lock:
+            if state == ONLINE:
+                self._send(device, now_monotonic)
+            else:
+                self._sent_monotonic.pop(device, None)
+
+    def tick(self, now_monotonic: float | None = None) -> None:
+        now_monotonic = now_monotonic if now_monotonic is not None else time.monotonic()
+        with self._lock:
+            for device, sent in list(self._sent_monotonic.items()):
+                if now_monotonic - sent >= CLOCK_WINDOW_S:
+                    self._send(device, now_monotonic)
+
+
 class View:
     """Folds messages into per-device state and renders it; update runs on the MQTT thread, render on main."""
 
@@ -314,8 +358,12 @@ def main(argv: list[str] | None = None) -> int:
     view = View()
     sink = JsonlLog(args.jsonl) if args.jsonl else None
 
+    clock: ClockSender | None = None
+
     def on_message(message: Message) -> None:
         view.update(message)
+        if clock and message.kind == "status" and message.device and not message.rejected:
+            clock.on_status(message.device, message.payload.get("state"))
         if sink:
             sink(message)
         kept = keep(assembler, message)
@@ -327,6 +375,7 @@ def main(argv: list[str] | None = None) -> int:
 
     receiver = Receiver(cfg, on_message, args.device)
     assembler.ack = ack_through(receiver)
+    clock = ClockSender(receiver.publish)
     receiver.start()
     shown = ""
     down_since: float | None = None
@@ -334,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         print(CLEAR, end="", flush=True)
     try:
         while True:
+            clock.tick()
             if redraw:
                 up = receiver.connected.is_set()
                 down_since = None if up else (down_since or time.monotonic())

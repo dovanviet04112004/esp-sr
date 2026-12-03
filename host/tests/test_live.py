@@ -259,3 +259,38 @@ def test_the_header_says_how_long_the_broker_has_not_answered_and_then_what_to_t
     assert live.link_text(True, 0.0) == "connected"
     assert live.link_text(False, 3.0) == "connecting for 3 s"
     assert live.link_text(False, 6.0) == "connecting for 6 s - make broker-up?"
+
+
+def test_a_board_coming_online_gets_the_clock_then_once_a_window() -> None:
+    sent: list[tuple[str, str, int]] = []
+    clock = live.ClockSender(
+        lambda topic, payload, qos: sent.append((topic, payload, qos)), now_ms=lambda: 1796290000123
+    )
+    clock.on_status(DEVICE, "ONLINE", now_monotonic=100.0)
+    assert sent == [(f"sr/{DEVICE}/down/cmd", '{"op": "SET_TIME", "utcMs": 1796290000123}', 1)]
+    clock.tick(now_monotonic=100.0 + live.CLOCK_WINDOW_S - 1)
+    assert len(sent) == 1
+    clock.tick(now_monotonic=100.0 + live.CLOCK_WINDOW_S)
+    assert len(sent) == 2
+
+
+def test_a_board_gone_offline_gets_no_clock() -> None:
+    sent: list[tuple[str, str, int]] = []
+    clock = live.ClockSender(lambda topic, payload, qos: sent.append((topic, payload, qos)), now_ms=lambda: 1)
+    clock.on_status(DEVICE, "ONLINE", now_monotonic=0.0)
+    clock.on_status(DEVICE, "OFFLINE", now_monotonic=1.0)
+    clock.tick(now_monotonic=10.0 * live.CLOCK_WINDOW_S)
+    assert len(sent) == 1
+
+
+def test_set_time_passes_the_device_command_schema() -> None:
+    import jsonschema
+
+    from srhost.generated.payload import SCHEMAS
+
+    jsonschema.validate(json.loads(live.set_time_command(1796290000123)), SCHEMAS["device_cmd"])
+    try:
+        jsonschema.validate({"op": "SET_TIME"}, SCHEMAS["device_cmd"])
+    except jsonschema.ValidationError:
+        return
+    raise AssertionError("SET_TIME without utcMs passed")
