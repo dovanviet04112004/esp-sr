@@ -37,11 +37,11 @@ from srpipe.dsp.spec import swift_front
 from srpipe.export import update_lock
 from srpipe.generated import grid, listen
 from srpipe.scenes import device
-from srpipe.tasks.pitch import model
+from srpipe.tasks.pitch import BRANCH, model
 from srpipe.tasks.pitch.postproc import decode
 
 CONFIG = CONFIGS / "models" / "pitch.yaml"
-BRANCH = LADDER = "pitch"
+LADDER = BRANCH
 MODEL_FILE = "model.onnx"
 INT8_DIR, GRAPH_FILE, LADDER_FILE = int8_dir(), "graph.native", "ladder.yaml"
 CHUNK_HOPS = 256  # frames of one calibration or row tensor, 4.1 s
