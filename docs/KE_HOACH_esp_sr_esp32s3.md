@@ -4024,7 +4024,7 @@ deploy/
 ├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; TLS ở máy chủ công ty
 ├── postgres/roles.sh              # user worker: chỉ nối và đọc ghi bảng job; chạy lúc tạo volume và mỗi `make web-up`,
 │                                  #   không đổi gì khi đã có
-├── minio/init.sh                  # bucket samples, models, firmware, logs, backups; chạy bằng service một lần minio-init
+├── minio/init.sh                  # bucket samples, captures, models, firmware, logs, backups; chạy bằng service một lần minio-init
 ├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
     ├── emqx.conf                  # listener 1883, bảng user nội bộ, ACL, retained xuống đĩa
@@ -4111,6 +4111,8 @@ backend/
     ├── modules/
     │   ├── auth/  ├── users/  ├── sites/
     │   ├── devices/                  # sổ thiết bị, chờ nhận, snapshot, telemetry gộp
+    │   ├── captures/                 # lần chụp, khung, ghi chú của board C: đọc, lọc, URL ký
+    │   ├── sensors/                  # chuỗi số đo và vị trí của board C
     │   ├── mqtt/                     # ★ cầu MQTT: nghe up/, kiểm schema, phát down/; ghép khúc ảnh, ghi chú, mẫu
     │   ├── commands/                 # bộ lệnh, kiểm như host/commands.py
     │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board
@@ -4169,6 +4171,8 @@ frontend/
 │   ├── search/global-search.tsx      # ô tìm kiếm và bảng lệnh: trang, rồi bản ghi từ GET /api/search
 │   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx}   # chỉ thứ Kumo không có, như face attendance
 │   ├── devices/  ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
+│   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # khung vẽ đè lên ảnh lúc xem, theo width × height của detect
+│   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
 │   └── jobs/{log-stream.tsx, progress.tsx}
 └── app/
     ├── globals.css  ├── providers.tsx
@@ -4177,7 +4181,8 @@ frontend/
     ├── (auth)/{layout.tsx, login/page.tsx}
     └── (dashboard)/
         ├── layout.tsx  ├── overview/page.tsx
-        ├── devices/{page.tsx, pending/page.tsx, [id]/page.tsx}  ├── sites/page.tsx
+        ├── devices/{page.tsx, map/page.tsx, pending/page.tsx, [id]/page.tsx}  ├── sites/page.tsx
+        ├── captures/{page.tsx, [id]/page.tsx}  ├── journal/page.tsx
         ├── record/page.tsx           # phiên thu, thiết kế cho điện thoại
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/page.tsx
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
@@ -5112,6 +5117,7 @@ triển, rồi chuyển sang máy chủ GPU của công ty mà không sửa code
 | Thuộc hệ web | Không thuộc hệ web |
 |---|---|
 | Sổ thiết bị, trạng thái trực tiếp, sự kiện, lệnh xuống (`down/cmd`, bộ lệnh, danh sách người nói, `SET_TIME`) | Nhận dạng lời: toàn bộ chuỗi nghe vẫn chạy trên board (§9) |
+| Ảnh, nhận diện, nhật ký và cảm biến của board C: lần chụp, khung vẽ trên ảnh, ghi chú giọng và chữ của nó, chuỗi số đo, GPS trên bản đồ | |
 | Thu mẫu ba nguồn, phiếu đồng ý, kiểm mẫu, duyệt tay | Công cụ bàn thử của `host/` (`make host-live`, `ota`, `wifi`, `stream-record`…): vẫn ở `host/`, cho người phát triển |
 | Phiên bản dữ liệu, job huấn luyện, sổ model theo chip, đóng ảnh model | Nạp firmware qua cáp, đo trên chip, `make product` |
 | Phát hành firmware và ảnh model, rollout OTA, theo dõi kết quả | Tổng hợp TTS và cắt `spans`: vẫn chạy ở máy phát triển (§4.4.2) |
@@ -5178,7 +5184,7 @@ Ba vai (chủ repo 03/12): hai vai cho người của đội và một vai cho n
 |---|---|---|
 | `ADMIN` | mọi việc của `ENGINEER`, cộng: tài khoản và vai, cài đặt hệ thống, nhật ký kiểm toán, xoá giọng theo yêu cầu, luật nhắc có hành động gửi lệnh xuống board | toàn hệ |
 | `ENGINEER` | thiết bị và lệnh xuống, câu và bộ lệnh, người nói và phiếu, thu và duyệt mẫu, nhập kho, phiên bản dữ liệu, job huấn luyện, model, phát hành và rollout, luật nhắc chỉ thông báo hay tạo việc | toàn hệ trừ tài khoản, cài đặt và kiểm toán |
-| `USER` | board của mình: trạng thái, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ thông báo hay tạo việc | board và mẫu của mình |
+| `USER` | board của mình: trạng thái, cảm biến, ảnh và nhật ký, chụp và nhận diện, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ thông báo hay tạo việc | board và mẫu của mình |
 
 Luật: một hành động ghi nào cũng qua guard vai và guard phạm vi, và để lại một dòng kiểm toán (§10.14). `ADMIN` và
 `ENGINEER` thấy toàn hệ; `USER` chỉ thấy board mà `Device.ownerId` chỉ tới họ và mẫu của chính họ, và không bao giờ gửi
@@ -5199,6 +5205,9 @@ của board qua `down/sample_result`.
 | `DeviceSnapshot` | `heartbeat` và `sensors` mới nhất của mỗi board | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, giờ, vài trường đã gộp mỗi phút | bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | giữ theo `EVENT_KEEP_DAYS` |
+| `Capture` | `deviceId`, `boot`, `captureSeq` (khoá cùng nhau), `mode` (`PHOTO`, `DETECT`, `JOURNAL`), `uptimeMs`, `utcMs` và nguồn giờ (`board`, `received`, `unknown`), `late`, khoá MinIO và sha256 của ảnh và của ghi chú, `noteMs`, chữ của ghi chú, cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, vị trí GPS lúc chụp | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; ảnh và ghi chú ở bucket `captures` |
+| `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
+| `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `Phrase` | chữ, loại (`wake`, `command`), `commandId`, đơn vị `lang_vi` | CSDL câu cần dạy |
 | `CommandSet`, `CommandSetItem` | một bộ lệnh theo khuôn `command_set`, gán cho board | gửi `down/commands` (§7.3) |
 | `Speaker`, `Consent` | người nói và phiếu đồng ý: mục đích, ngày, phạm vi | không có phiếu thì không lưu mẫu (§1.4) |
@@ -5228,8 +5237,12 @@ lúc lùi bản.
   (`down/speakers`), `SET_CONFIG`, `CAPTURE`, `RECORD_SAMPLE` (§10.7), và `SET_TIME` khi board `ONLINE` và mỗi
   `clock.window_s` (§3.19). Luật kiểm của `host/commands.py` và `host/speakers.py` (trùng `id`, trùng chữ, quá 8 người,
   thiếu phiếu) được viết lại trong `api` và kiểm bằng chính các ca test của `host/tests/`, chép thành fixture.
-- **Ảnh và ghi chú của board C** (`up/image`, `up/note`, `up/record`) ghép khúc, kiểm crc32 và ack như `srhost.vision`,
-  vào MinIO, để màn hình thiết bị xem lại được.
+- **Ảnh, nhận diện, nhật ký và cảm biến của board C** (§3.19). Module `mqtt` thay `srhost.vision` ở sản phẩm: ghép khúc
+  `up/image` và `up/note` theo khuôn khúc của `vision.yaml`, kiểm crc32, trả `down/ack` để board thôi giữ bản trên thẻ,
+  đưa ảnh và ghi chú vào bucket `captures`. `up/record`, sống hay gửi bù từ thẻ khi có mạng lại, thành `Capture` kèm
+  `Detection` và số đo lúc chụp; `up/sensors` thành `SensorReading` và `DeviceSnapshot`. Ghi chú của lần `JOURNAL` sinh
+  một job `asr` như mẫu (§10.8), chữ của nó gắn vào `Capture` để tìm được. Web gửi `CAPTURE` (`PHOTO` hay `DETECT`) qua
+  `down/cmd` như `make detect`, và lần chụp mới tới web qua socket.io.
 
 ### 10.7 Thu mẫu: ba nguồn
 
@@ -5293,6 +5306,9 @@ phép so chữ. Không gọi dịch vụ ngoài miễn phí, vì tiếng ngườ
 - **Kết quả.** Run mới trong `ml/artifacts` được đăng ký thành `Model` kèm `config.resolved.yaml`, `split.lock`, số
   đo int8 của từng chip. Job `ptq` và `deploy` chạy một lần cho mỗi chip (`SRPIPE_CHIP=esp32s31` cho S31, ADR-0046).
 - **Đóng ảnh model** (`srpipe.export.pack_models`) theo chip và board, thành `ModelImage`, sẵn cho phát hành.
+- **Model `detect` (YOLO26n).** Repo không học nó (§3.18): web nhận `model.pt` và tên lớp do nơi học tải lên, chạy
+  `detect-import`, `detect-ptq`, `detect-eval` (cổng mAP trên tập val như `make`) và `detect-deploy` qua `worker`, rồi
+  đóng ảnh thị giác thành bản `VISION` (§10.10).
 - **Vòng của sản phẩm** (thu mẫu → kiểm → học → nạp lại) dựng trên các bước trên. Lệnh mới là chữ nên thêm lệnh chỉ cần
   gửi bộ lệnh mới; mẫu của người dùng trước hết dùng để kiểm và chỉnh ngưỡng; học lại theo một người chỉ làm khi số đo
   cho thấy chỉnh ngưỡng không đủ.
@@ -5306,6 +5322,7 @@ phép so chữ. Không gọi dịch vụ ngoài miễn phí, vì tiếng ngườ
 |---|---|---|---|
 | `FIRMWARE` | `make release` ở máy phát triển hay CI của mỗi repo (S3, S31): dựng ảnh ký (§7.6) rồi tải lên `api` | `PROJECT_VER`, đối lại với `esp_app_desc_t` trong ảnh | khoá gồm chip và board; `api` từ chối rollout tới board khác chip |
 | `MODELS` | job `pack` của web, hay `make models-release` ở máy phát triển | `img-<crc32 header>` như face attendance §7.7 | ảnh mang chip trong header; board kiểm lại lúc nạp |
+| `VISION` | ảnh thị giác của `detect` (§3.18) từ job trên web hay `make detect-deploy` ở máy phát triển | phiên bản model trong header 4 KB của ảnh | chỉ board có camera; tin retained `down/vision` mang URL ký, sha256, cỡ; board ghi `vision_0` rồi báo `up/vision` (E15-T8) |
 
 **Rollout.** `ADMIN` hay `ENGINEER` chọn một bản và một nhóm board. `api` phát URL tải có hạn cho từng board, gửi
 `down/ota` mang URL, sha256, cỡ, phiên bản, rồi theo `up/status` (`fw` mới, `last_ota_result`) để đánh dấu từng board
@@ -5322,6 +5339,8 @@ Một luật là: **phạm vi** (toàn hệ, nhóm board, hay board của một 
 | Sự kiện thiết bị | board `OFFLINE` quá N phút; `heartbeat` có `framesDropped`, `eventsDropped` tăng; RAM thấp nhất dưới ngưỡng; RSSI yếu; GPS mất vị trí; anten hở |
 | Lịch | mỗi sáng 8 giờ: board nào chưa gửi `heartbeat` hôm nay; mỗi thứ Hai: nhắc người dùng kiểm tra thiết bị |
 | Dữ liệu và job | mẫu chờ duyệt quá N giờ; job huấn luyện hỏng; rollout có board lỗi |
+| Ảnh và nhận diện | lần `DETECT` ra lớp được chọn (ví dụ `person`) với điểm từ ngưỡng; board còn ảnh chưa gửi bù quá N giờ |
+| Cảm biến | hồng ngoại thấy người trong khung giờ đã khai; nhiệt độ IMU hay một kênh ADC vượt ngưỡng; GPS rời vùng đã khai |
 
 | Hành động | Ai đặt được |
 |---|---|
@@ -5340,13 +5359,14 @@ ngay.
 
 **Kiến trúc thông tin: mục theo việc, tab phụ cho trang anh em** (chủ repo 03/12, theo face attendance §9.15). Hai trang
 cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
-trang là một việc khác hẳn thì là một mục riêng. Thanh bên của `ADMIN` có 12 mục cho 21 trang, không phải 21 dòng
+trang là một việc khác hẳn thì là một mục riêng. Thanh bên của `ADMIN` có 13 mục cho 24 trang, không phải 24 dòng
 ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục trùng tên nó:
 
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
 |---|---|---|---|---|
-| Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, mẫu chờ duyệt, job đang chạy, rollout dở |
-| Vận hành | Thiết bị | Danh sách (`/devices`) · Chờ nhận (`/devices/pending`) · Nơi đặt (`/sites`) | Danh sách: mọi vai, `USER` chỉ board của mình; hai tab sau: `ADMIN`, `ENGINEER` | lọc theo chip, board, nơi đặt; board lạ chờ nhận; `Site`, `DeviceGroup` |
+| Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, ảnh mới, mẫu chờ duyệt, job đang chạy, rollout dở |
+| Vận hành | Thiết bị | Danh sách (`/devices`) · Bản đồ (`/devices/map`) · Chờ nhận (`/devices/pending`) · Nơi đặt (`/sites`) | Danh sách, Bản đồ: mọi vai, `USER` chỉ board của mình; hai tab sau: `ADMIN`, `ENGINEER` | lọc theo chip, board, nơi đặt; board lạ chờ nhận; `Site`, `DeviceGroup` |
+| | Ảnh | Ảnh chụp (`/captures`) · Nhật ký (`/journal`) | mọi vai, `USER` chỉ ảnh của board mình | lưới ảnh lọc theo board, chế độ, lớp nhận diện, ngày; nhật ký: các lần `JOURNAL` theo thời gian, ảnh, ghi chú nghe được và chữ của nó. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/` |
 | | Phát hành | Bản phát hành (`/releases`) · Rollout (`/rollouts`) | `ADMIN`, `ENGINEER` | bản firmware và model; rollout đang chạy, kết quả từng board |
 | | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
 | Mẫu giọng | Thu mẫu | — (`/record`) | mọi vai | phiên thu, thiết kế cho điện thoại (§10.7) |
@@ -5367,7 +5387,8 @@ mục: Mẫu (mẫu `review`), Thiết bị (board chờ nhận).
 
 | Trang một thứ | Tab nội dung |
 |---|---|
-| Một board (`/devices/[id]`) | Trạng thái (trực tiếp, telemetry, GPS) · Sự kiện · Ảnh và ghi chú · Bộ lệnh · Người nói · OTA · Luật |
+| Một board (`/devices/[id]`) | Trạng thái (trực tiếp, telemetry) · Cảm biến (chuỗi số đo theo thời gian, GPS trên bản đồ) · Ảnh · Sự kiện · Bộ lệnh · Người nói · OTA · Luật |
+| Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); ghi chú nghe được và chữ của nó; số đo cảm biến lúc chụp, vị trí trên bản đồ; giờ và nguồn giờ |
 | Một người nói (`/speakers/[id]`) | Phiếu đồng ý · Mẫu · Board có giọng họ |
 | Một job (`/jobs/[id]`) | Nhật ký · Số đo · Kết quả |
 | Một model (`/models/[id]`) | Số đo int8 theo chip · Ảnh model · Board đang chạy |
@@ -5393,6 +5414,7 @@ không giữ bảng nào, đi qua guard phạm vi như mọi module, vì tìm ki
 | Job | mã, lệnh `make`, run | `ADMIN`, `ENGINEER` |
 | Model | nhánh, run, `modelsVersion` | `ADMIN`, `ENGINEER` |
 | Bản phát hành | phiên bản, chip, board | `ADMIN`, `ENGINEER` |
+| Ảnh | lớp nhận diện (tên tiếng Việt hay tiếng Anh), board, ngày, chữ của ghi chú | `ADMIN`, `ENGINEER`; `USER` ảnh của board mình |
 
 Module nào thêm một loại bản ghi thì thêm loại ấy vào `search` trong cùng việc.
 
@@ -5404,7 +5426,8 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | Trang | Cột phải |
 |---|---|
 | Thiết bị · Danh sách | board offline lâu nhất và board chạy bản cũ hơn bản đã phát hành, vài dòng đầu, bấm mở board; công cụ: thêm board, xuất CSV theo bộ lọc đang áp |
-| Một board | bộ lệnh đang gán; firmware và ảnh model đang chạy, bản mới có và nút nâng; lệnh nhanh (chụp, đặt giờ); thẻ cuối: gỡ board khỏi sổ |
+| Ảnh · Ảnh chụp | tổng của tập đang lọc: số lần chụp, số khung; việc treo: board còn ảnh chưa gửi bù, dẫn tới board |
+| Một board | bộ lệnh đang gán; firmware, ảnh model và ảnh thị giác đang chạy, bản mới có và nút nâng; lệnh nhanh (chụp, nhận diện, đặt giờ); thẻ cuối: gỡ board khỏi sổ |
 | Thu mẫu | tiến độ phiên: số câu đạt trên số câu cần, câu bị đòi thu lại |
 | Mẫu · Chờ duyệt | điều cần biết: ngưỡng `accept_cer`, `reject_cer` đang dùng |
 | Câu và lệnh · Bộ lệnh | board đang dùng bộ đang chọn; công cụ: xuất khuôn `command_set`; điều cần biết: luật trùng chữ |
@@ -5419,7 +5442,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | | Màn rộng (máy tính) | Màn hẹp (điện thoại) |
 |---|---|---|
 | Khung | năm tầng của dashboard Cloudflare: thanh bên, thanh trên, tab phụ, đầu trang, thân; khối nội dung tối đa 1 400 px (`--width-shell`), không trang nào tự bó hẹp hơn | không thanh bên; thanh trên gọn còn chuông và tài khoản |
-| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thu mẫu · Thiết bị · Nhắc việc · Tôi, đủ mọi màn của họ nên không có **Thêm**. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Huấn luyện · Thêm. `ADMIN`: Trang chủ · Thiết bị · Huấn luyện · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
+| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thiết bị · Ảnh · Thu mẫu · Nhắc việc, đủ mọi màn của họ nên không có **Thêm**; Tôi nằm ở nút tài khoản trên thanh trên, như face attendance §9.21.1. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Huấn luyện · Thêm. `ADMIN`: Trang chủ · Thiết bị · Huấn luyện · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
 | Hành động chính | nút trong trang, bên phải đầu trang | **neo ở đáy, trong tầm ngón cái**; nút Thu và Xong của màn thu mẫu nằm ở đáy |
 | Bảng | nhiều cột | **mỗi dòng một thẻ** mang ba thông tin chính, chạm để mở; không cuộn ngang |
 | Bộ lọc | đúng một chỗ: thanh công cụ trên bảng, số đếm nằm trong chính lựa chọn ("Online · 3") | **tấm trượt lên từ đáy** (`LayerDialog`) |
@@ -5468,7 +5491,10 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 - Tiếng người là dữ liệu cá nhân: chỉ lưu khi người nói có phiếu đồng ý còn hiệu lực; xoá theo yêu cầu xoá cả object
   MinIO, dòng `Sample` và mọi `Dataset` chưa đóng băng chứa nó, dataset đã đóng băng thì ghi rõ để không dùng nữa; không
   gửi tiếng ra dịch vụ ngoài; mẫu giọng nhận người nói không lên máy chủ huấn luyện (§3.17).
-- File tải về (firmware, ảnh model) qua URL ký có hạn của MinIO; firmware ký như §7.6.
+- Ảnh và ghi chú giọng của board C cũng là dữ liệu cá nhân (mặt người, tiếng người): chỉ nằm trên máy chủ công ty, xem qua
+  URL ký có hạn, `USER` chỉ thấy của board mình, xoá theo yêu cầu xoá cả object và dòng `Capture`, không vào dữ liệu học.
+  Bản đồ dùng lớp nền OpenStreetMap do trình duyệt tải; máy chủ không gọi ra ngoài.
+- File tải về (firmware, ảnh model, ảnh thị giác) qua URL ký có hạn của MinIO; firmware ký như §7.6.
 
 ### 10.15 Thay đổi phía hợp đồng và firmware
 
@@ -5478,6 +5504,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `contracts/schema/device_cmd` | thêm `RECORD_SAMPLE`: `sampleId`, `seconds`, `phraseId` |
 | `contracts/mqtt_topics.yaml` | thêm `sr/{deviceId}/up/sample`, khúc như `up/note` |
 | `contracts/schema/sample` | bản ghi của một mẫu: `sampleId`, `boot`, `uptimeMs`, `utcMs`, cỡ |
+| `contracts/mqtt_topics.yaml` | `down/vision` (retained) và `up/vision` của §3.18, nếu E15-T8 chưa thêm: web phát bản `VISION` qua chính hai topic ấy |
 | `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained: việc thu của board, mỗi việc một câu, kiểu đọc, số lần) và `sr/{deviceId}/down/sample_result` (`sampleId`, đạt hay thu lại, lý do) cho web trên board |
 | firmware | `svc_sample`: thu N giây sau AFE vào WAV trên thẻ, gửi theo khúc, giữ tới ack; `dieu_task` nhận `RECORD_SAMPLE`; board B không thẻ thì chỉ gửi trực tiếp. `net_web`: máy chủ web trên board của §10.7. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
@@ -5489,10 +5516,10 @@ Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua mer
 | Pha | Việc | Xong khi |
 |---|---|---|
 | 0 | khung repo, compose lõi, sinh TypeScript từ `contracts/`, đăng nhập, sổ thiết bị trực tiếp | đăng nhập được, board C hiện online với `heartbeat` và `sensors` mới nhất |
-| 1 | CSDL câu, người nói và phiếu, thu mẫu từ điện thoại (micro của điện thoại), kiểm mẫu bằng ASR | một phiên thu trên điện thoại ra mẫu `accepted` và `rejected` đúng |
+| 1 | CSDL câu, người nói và phiếu, thu mẫu từ điện thoại (micro của điện thoại), kiểm mẫu bằng ASR; ảnh, nhận diện, nhật ký và cảm biến của board C | một phiên thu trên điện thoại ra mẫu `accepted` và `rejected` đúng |
 | 2 | `RECORD_SAMPLE` và `up/sample` trên board, thu mẫu bằng micro của board; web trên board S3: cài đặt, thu và ngừng, việc thu và đòi thu lại | phiên thu chọn board ra mẫu qua AFE, có `utcMs`; trên điện thoại nối board C, một câu bị đòi thu lại rồi đạt |
 | 3 | phiên bản dữ liệu, job `build`, `train`, `ptq`, `pack` qua `worker`, sổ model theo chip | một run `wake` học trên web, int8 cho cả S3 và S31, ảnh model |
-| 4 | phát hành và rollout OTA | một bản `MODELS` lên board C qua web, board báo bản mới |
+| 4 | phát hành và rollout OTA, cả bản `VISION` của `detect` | một bản `MODELS` lên board C qua web, board báo bản mới |
 | 5 | luật nhắc, thông báo, kiểm toán, màn tài khoản | luật "board offline 10 phút" bắn thông báo đúng một lần mỗi lần nguội |
 | 6 | chuyển sang máy chủ GPU của công ty, xác thực board qua `api`, TLS, sao lưu | `make web-move-check` qua trên máy chủ; một job học chạy GPU ở đó |
 
