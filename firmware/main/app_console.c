@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "app_events.h"
 #include "app_wiring.h"
@@ -607,13 +608,18 @@ static esp_err_t register_cam(void)
 #define SD_CHUNK_BYTES 256
 #define SD_CAT_MAX_BYTES (64 * 1024) // a .JSN is a few KB; a picture would flood the serial line
 
-static void sd_entry(void *ctx, const char *name, size_t bytes, bool is_dir)
+static void sd_entry(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s)
 {
     (void)ctx;
+    char when[sizeof("2026-12-03 15:40:04")] = "-";
+    struct tm local = {0};
+    if (modified_s > 0 && localtime_r(&modified_s, &local) != NULL) {
+        strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &local);
+    }
     if (is_dir) {
-        printf("  %s/\n", name);
+        printf("  %s/ %s\n", name, when);
     } else {
-        printf("  %s %u B\n", name, (unsigned)bytes);
+        printf("  %s %u B %s\n", name, (unsigned)bytes, when);
     }
 }
 

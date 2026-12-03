@@ -260,7 +260,8 @@ static esp_err_t list_held(const char *path, drv_sd_entry_t each, void *ctx)
         const bool known =
             fits(snprintf(full, sizeof(full), "%s/%s", dir_path, entry->d_name), sizeof(full)) &&
             stat(full, &info) == 0;
-        each(ctx, entry->d_name, known ? (size_t)info.st_size : 0, entry->d_type == DT_DIR);
+        each(ctx, entry->d_name, known ? (size_t)info.st_size : 0, entry->d_type == DT_DIR,
+             known ? info.st_mtime : 0);
     }
     closedir(dir);
     return ESP_OK;

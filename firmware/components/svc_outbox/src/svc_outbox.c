@@ -163,10 +163,11 @@ static void add_pending(uint32_t boot, uint32_t seq)
     s->pending[at] = (pending_t){.boot = boot, .seq = seq};
 }
 
-static void each_mark(void *ctx, const char *name, size_t bytes, bool is_dir)
+static void each_mark(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s)
 {
     (void)ctx;
     (void)bytes;
+    (void)modified_s;
     char *end = NULL;
     if (is_dir || name[0] != 'B') { return; }
     const unsigned long boot = strtoul(name + 1, &end, DECIMAL);

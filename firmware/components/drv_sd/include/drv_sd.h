@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "esp_err.h"
 
@@ -80,9 +81,9 @@ esp_err_t drv_sd_size(const char *path, size_t *bytes);
  */
 esp_err_t drv_sd_remove(const char *path);
 
-typedef void (*drv_sd_entry_t)(void *ctx, const char *name, size_t bytes, bool is_dir);
+typedef void (*drv_sd_entry_t)(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s);
 
-/** Call each with every entry of a folder, its size, and whether it is a folder itself.
+/** Call each with every entry of a folder: size, last write as epoch seconds (0 unknown), whether a folder.
  *  @ctx console, nhin_task | blocking, a few ms an entry, m_sd held throughout | path is relative to
  * DRV_SD_ROOT, "" its root
  *  @ret ESP_OK | ESP_ERR_INVALID_STATE no card | ESP_ERR_INVALID_SIZE path too long | ESP_ERR_NOT_FOUND no
