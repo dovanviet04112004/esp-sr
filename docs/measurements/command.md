@@ -2123,3 +2123,29 @@ Run sản phẩm ra đúng số của §14, đo bằng script khác; G1 ra đún
   vẫn hơn lượt G tốt hơn 11 lệnh, quá n: chênh nằm ở công thức, không ở seed. `tone_flip places` của G2: thanh đúng
   0,743 rồi 0,831, G1 0,735 rồi 0,829.
 - Công thức của G khác run sản phẩm ở dữ liệu (v9 so với v8) và ở cao độ lúc học (của hợp đồng so với SwiftF0 float).
+
+## 16. Các biến thể của đợt sàng `ctc` (E11-T62, từ 03/12)
+
+Cùng công thức với G1, G2 ở §15: học từ đầu 40 000 bước trên `command/v9`, cao độ chip của hợp đồng, chấm bằng script
+chấm của đợt sàng trên mạng float nghe đúng cao độ nó học. Luật thắng ở KẾ HOẠCH §3.12, nhiễu n = 5 (§15): thắng khi nhận
+đúng ở 1/150 hơn lượt G tốt hơn (G2, 172) quá 5, tức từ 178 trở lên.
+
+| 209 lệnh, 150 câu không phải lệnh | G1 | G2 | B: cao độ vào mọi lớp |
+|---|---|---|---|
+| Run | `20261130_3a0f6bd_c89234` | `20261201_963931c_e04b5f` | `20261202_047be4b_e43be5` |
+| Lỗi đơn vị `val` / `test` | 0,344 / 0,375 | 0,338 / 0,371 | 0,352 / 0,380 |
+| Đúng nhất | 191 | 189 | 191 |
+| Nhận đúng / nhận nhầm, ngưỡng ảnh 100/0/70 | 159 / 0 | 167 / 0 | 169 / 0 |
+| Nhận đúng / nhận nhầm, ngưỡng board B 300/10/65535 | 163 / 7 | 171 / 7 | 176 / 7 |
+| Nhận đúng ở cùng số nhận nhầm, tối đa 1/150 | 167 / 1 | 172 / 1 | **176** / 1 |
+| Như trên, tối đa 3 và 10/150 | 168 / 2 | 172 / 1 | 176 / 2 |
+| `tone_flip places`: thanh đúng đầu / sau | 0,735 / 0,829 | 0,743 / 0,831 | 0,735 / 0,826 |
+| Như trên, giữ cao độ ở trung bình | 0,726 / 0,792 | 0,708 / 0,787 | 0,702 / 0,781 |
+| `tone_flip owner`, 142 câu của chủ repo: đúng (nhận) | 129 (92) | 126 (103) | 128 (114) |
+| Như trên, riêng 69 câu "tắt": đúng (nhận) | 59 (22) | 56 (35) | 58 (46) |
+
+- B hơn G2 4 lệnh và G1 9 lệnh ở 1/150, chưa quá n: theo luật §3.12, B **không thắng**. Lỗi đơn vị của B cao hơn cả hai
+  lượt G.
+- Thanh điệu trên `val` không khá lên: thanh đúng ngang G1, và khi giữ cao độ thì tụt cỡ G2. Bài chủ repo nhận nhiều câu
+  "tắt" hơn ở ngưỡng cố định, nhưng ngưỡng cố định còn chịu cỡ điểm (§15), nên đó không phải phép quyết.
+- `stream_rms_max` lúc học của B 49–59, G2 35–58: lối cao độ mỗi lớp không đẩy biên độ luồng ra ngoài khoảng của G.
