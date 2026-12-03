@@ -2099,7 +2099,11 @@ chập có số kênh không chia hết cho 16 chạy lại trên đường vect
 chập có trọng số lớn hơn cache dữ liệu tách theo kênh ra; test so số nguyên của bản xuất có và không có bản vá. Viết lại
 mạng trước khi lượng tử để chip chạy nhanh hơn thì phải ra cùng số nguyên với bản chưa viết lại khi lượng tử bằng chính
 các bậc của thang: bias correction của ESP-PPQ hiệu chỉnh theo khối op, nên thêm hay bớt op có thể đổi số nguyên dù phép
-tính không đổi. Viết lại nào không qua được phép so ấy thì làm ở bước xuất. Mô phỏng phải tính từng phép như
+tính không đổi. Viết lại nào không qua được phép so ấy thì làm ở bước xuất. Viết lại để int8 làm tròn ít lần hơn thì
+cố ý đổi số nguyên, nên phép so ấy không áp: nó vào khi thang của nhánh trên run sản phẩm không kém bản chưa viết lại.
+`ctc` có một phép như vậy: trộn `x + (y − x)·b` của bypass mỗi lớp và của combine mỗi chồng chạy thành
+`(1 − b)·x + b·y`, `b` gộp vào thang của RMSNorm cuối lớp (của combine thì vào lớp cuối của chồng), nên mỗi chỗ trộn
+bỏ phép `Sub` và một lần làm tròn. Mô phỏng phải tính từng phép như
 nhân esp-dl của S3, đến từng lần làm tròn float32, vì quyết định của chip phải bằng quyết định Python từng trường
 (§3.12). `RMSNormalization` là một chỗ ESP-PPQ tính khác: nó chia cho căn rồi làm tròn ở lượng tử đầu ra, còn esp-dl
 nhân số nguyên với `1/sqrtf` của bình phương trung bình đã nhân tỉ lệ hai lưới, nhân trọng số float rồi làm tròn nửa
@@ -2243,7 +2247,8 @@ nhánh sau int8, ghi vào `<run>/int8/ladder.yaml`, đồ thị của dòng ở 
 chuẩn tốt nhất của bậc 2 theo thước ấy. Với `command` `ctc`: đếm câu lệnh được nhận đúng trên phiên board ở `δ₁`
 `quant.reject` và `δ₂` `eval.margin`; cách nào kém cách đầu không quá `quant.gate_tie` câu, cỡ một sai số chuẩn của
 phép đếm trên 112 câu, coi như hoà, và giữa các cách hoà thì lỗi đơn vị trên 2 000 câu thử thấp nhất thắng, rồi ít câu
-nhận nhầm hơn.
+nhận nhầm hơn. Mọi lượt lượng tử `ctc` để deploy, ở cả hai chip, chạy luôn bậc 4 trên cách thắng ấy, không chờ bậc 3
+trượt (chủ repo, 03/12); hàng deploy là hàng tốt hơn theo cùng thước.
 
 Run chạy trên board bằng cao độ khác cao độ nó học (§3.11): mọi bước của thang, ngưỡng và deploy nhận cách nghe ấy;
 thống kê chuẩn hoá vẫn là của run, và mỗi cách nghe một thang riêng, tách khỏi thang trên cao độ lúc học.
@@ -2252,9 +2257,10 @@ thống kê chuẩn hoá vẫn là của run, và mỗi cách nghe một thang r
   có front khác bị từ chối. Cửa 3 tính cao độ ấy trên các phiên board. Thang ghi ở `<run>/int8_contract_<bản dựng>/`.
 - `KALDI=1`: bộ dò Kaldi của mục `kaldi_pitch`, như board chạy tới 29/10. Shard đọc từ bản dựng `simulate.mel_from` của
   run: cùng mục, cùng log-mel, cao độ Kaldi. Thang ghi ở `<run>/int8_kaldi_<chiều>/`.
-- `HOLD=<chiều>`: mạng vào thang đã gập chiều giữ vào trọng số: cột của chiều ấy trong phép chiếu `front.proj` về 0,
-  đúng bằng giữ nó ở trung bình lúc học, vì ba chiều cao độ chỉ vào mạng qua phép trung bình theo bước và phép chiếu
-  ấy. QAT học với chiều giữ ở trung bình, nên cột ấy ở 0 suốt lượt.
+- `HOLD=<chiều>`: mạng vào thang đã gập chiều giữ vào trọng số: cột của chiều ấy trong phép chiếu `front.proj`, và
+  với `model.pitch_every_layer` trong phép chiếu cao độ của mỗi lớp, về 0, đúng bằng giữ nó ở trung bình lúc học, vì
+  ba chiều cao độ chỉ vào mạng qua phép trung bình theo bước và các phép chiếu ấy. QAT học với chiều giữ ở trung bình,
+  nên các cột ấy ở 0 suốt lượt.
 
 Deploy ghi `listen_hash` của hợp đồng như mạng học thẳng trên front ấy.
 
