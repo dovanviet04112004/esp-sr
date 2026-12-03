@@ -965,7 +965,8 @@ web-restore-drill: ## Restore the newest backup into a scratch database and comp
 backend-test: ## Run the api's e2e suites on the web profile's Postgres and Redis (needs backend/.env, KEHOACH 4.10)
 	@test -f backend/.env || { echo "copy backend/.env.example to backend/.env and fill it"; exit 1; }
 	cd deploy && docker compose --profile web up -d --wait postgres redis
-	cd backend && set -a && . ./.env && set +a && npx prisma migrate deploy && npm run test:e2e
+	# The suites feed the bridge themselves; a live link would race the deployed api for svc-api's session.
+	cd backend && set -a && . ./.env && set +a && unset MQTT_URL && npx prisma migrate deploy && npm run test:e2e
 
 web-seed: ## Make the first ADMIN from SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD of backend/.env, once (KEHOACH 10.14)
 	@test -f backend/.env || { echo "copy backend/.env.example to backend/.env and fill it"; exit 1; }

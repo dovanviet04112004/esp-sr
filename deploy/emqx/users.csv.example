@@ -1,3 +1,4 @@
 user_id,password,is_superuser
 srhost,replace-me-host,false
+svc-api,replace-me-api,false
 sr-3485188f7a70,replace-me-board,false

@@ -110,6 +110,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      emqx:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: 3001
@@ -122,6 +124,10 @@ services:
       API_DOCS: ${API_DOCS:-admin}
       # Traefik is the one hop in front, so the address a login lock counts is the client's.
       TRUST_PROXY_HOPS: 1
+      # The api's bridge to the boards logs in as svc-api, whose acl reads every up/ and writes only down/ (KEHOACH 10.6).
+      MQTT_URL: mqtt://emqx:1883
+      MQTT_USERNAME: svc-api
+      MQTT_PASSWORD: ${MQTT_API_PASSWORD:?set MQTT_API_PASSWORD in deploy/.env, the svc-api line of emqx/users.csv}
     ports:
       - "127.0.0.1:3001:3001"
     healthcheck:

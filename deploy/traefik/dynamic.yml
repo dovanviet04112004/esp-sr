@@ -1,8 +1,14 @@
-# /api to the api, which keeps the prefix itself (backend/src/bootstrap.ts); everything else to the web.
+# /api and the /ws sockets to the api, which keeps the prefix itself (backend/src/bootstrap.ts); everything else to the web.
 http:
   routers:
     api:
       rule: "PathPrefix(`/api`)"
+      entryPoints: [web]
+      service: api
+      priority: 20
+    # socket.io's own path, served by the api (backend/src/modules/realtime/realtime.gateway.ts).
+    socket:
+      rule: "PathPrefix(`/ws`)"
       entryPoints: [web]
       service: api
       priority: 20
