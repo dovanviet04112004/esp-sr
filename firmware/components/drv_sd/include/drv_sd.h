@@ -81,6 +81,13 @@ esp_err_t drv_sd_size(const char *path, size_t *bytes);
  */
 esp_err_t drv_sd_remove(const char *path);
 
+/** Set one file's last write time, as FAT keeps it: local time in the zone sys_time set.
+ *  @ctx nhin_task | blocking, a few ms | path is relative to DRV_SD_ROOT
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no card | ESP_ERR_INVALID_SIZE path too long | ESP_ERR_NOT_FOUND |
+ * ESP_FAIL
+ */
+esp_err_t drv_sd_set_time(const char *path, time_t modified_s);
+
 typedef void (*drv_sd_entry_t)(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s);
 
 /** Call each with every entry of a folder: size, last write as epoch seconds (0 unknown), whether a folder.

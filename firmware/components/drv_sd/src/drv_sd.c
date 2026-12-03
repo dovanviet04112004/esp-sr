@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <utime.h>
 
 #include "app_config.h"
 #include "driver/sdspi_host.h"
@@ -243,6 +244,19 @@ esp_err_t drv_sd_remove(const char *path)
     esp_err_t err = take_card();
     if (err != ESP_OK) { return err; }
     err = remove(full) == 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
+    give_card();
+    return err;
+}
+
+esp_err_t drv_sd_set_time(const char *path, time_t modified_s)
+{
+    char full[PATH_MAX_BYTES];
+    const int length = snprintf(full, sizeof(full), DRV_SD_ROOT "/%s", path);
+    if (!fits(length, sizeof(full))) { return ESP_ERR_INVALID_SIZE; }
+    esp_err_t err = take_card();
+    if (err != ESP_OK) { return err; }
+    const struct utimbuf times = {.actime = modified_s, .modtime = modified_s};
+    err = utime(full, &times) == 0 ? ESP_OK : errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
     give_card();
     return err;
 }
