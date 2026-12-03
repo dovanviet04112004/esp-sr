@@ -6,7 +6,14 @@ import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
 
 import { useRouter } from "@/i18n/navigation";
-import { env } from "@/lib/env";
+import { ApiError, signIn } from "@/lib/api";
+
+// Literal keys, so a missing sentence breaks the build rather than the form.
+const REFUSALS = {
+  CREDENTIALS_REJECTED: "wrong",
+  AUTH_LOCKED: "locked",
+  RATE_LIMITED: "tooMany",
+} as const;
 
 /** Email and password against the api; the session it opens belongs to the auth module (KEHOACH 10.4). */
 export default function LoginPage() {
@@ -22,19 +29,11 @@ export default function LoginPage() {
     setBusy(true);
     setRefused(null);
     try {
-      const res = await fetch(`${env.NEXT_PUBLIC_API_URL}/auth/login`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      if (res.ok) {
-        router.replace("/overview");
-        return;
-      }
-      setRefused(t(res.status === 401 ? "wrong" : "unavailable"));
-    } catch {
-      setRefused(t("unavailable"));
+      await signIn(email, password);
+      router.replace("/overview");
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : "";
+      setRefused(t(code in REFUSALS ? REFUSALS[code as keyof typeof REFUSALS] : "unavailable"));
     } finally {
       setBusy(false);
     }

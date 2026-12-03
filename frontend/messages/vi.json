@@ -86,7 +86,9 @@
     "password": "Mật khẩu",
     "submit": "Đăng nhập",
     "wrong": "Email hoặc mật khẩu không đúng.",
-    "unavailable": "Chưa đăng nhập được: máy chủ không trả lời."
+    "unavailable": "Chưa đăng nhập được: máy chủ không trả lời.",
+    "locked": "Email này đã nhập sai mật khẩu quá nhiều lần. Thử lại sau ít phút.",
+    "tooMany": "Máy này đã thử đăng nhập quá nhiều lần. Thử lại sau."
   },
   "overview": {
     "title": "Tổng quan",
@@ -96,9 +98,23 @@
   },
   "me": {
     "title": "Tôi",
-    "lead": "Giao diện và ngôn ngữ của riêng bạn.",
+    "lead": "Tài khoản, giao diện và ngôn ngữ của riêng bạn.",
     "theme": "Giao diện",
-    "language": "Ngôn ngữ"
+    "language": "Ngôn ngữ",
+    "account": "Tài khoản",
+    "role": "Vai",
+    "signOut": "Đăng xuất",
+    "password": "Đổi mật khẩu",
+    "current": "Mật khẩu hiện tại",
+    "next": "Mật khẩu mới",
+    "save": "Đổi mật khẩu",
+    "changed": "Đã đổi mật khẩu. Các trình duyệt khác đã đăng xuất.",
+    "wrongCurrent": "Mật khẩu hiện tại không đúng.",
+    "tooShort": "Mật khẩu mới cần ít nhất 10 ký tự.",
+    "failed": "Chưa đổi được: máy chủ không trả lời.",
+    "name": "Tên",
+    "email": "Email",
+    "signOutLead": "Chỉ trình duyệt này đăng xuất; các máy khác vẫn đăng nhập."
   },
   "notFound": {
     "title": "Không có trang này",

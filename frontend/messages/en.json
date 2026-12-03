@@ -86,7 +86,9 @@
     "password": "Password",
     "submit": "Sign in",
     "wrong": "Wrong email or password.",
-    "unavailable": "Could not sign in: the server did not answer."
+    "unavailable": "Could not sign in: the server did not answer.",
+    "locked": "This email has had too many wrong passwords. Try again in a few minutes.",
+    "tooMany": "This machine has tried too many times. Try again later."
   },
   "overview": {
     "title": "Overview",
@@ -96,9 +98,23 @@
   },
   "me": {
     "title": "Me",
-    "lead": "Your own look and language.",
+    "lead": "Your own account, appearance and language.",
     "theme": "Theme",
-    "language": "Language"
+    "language": "Language",
+    "account": "Account",
+    "role": "Role",
+    "signOut": "Sign out",
+    "password": "Change password",
+    "current": "Current password",
+    "next": "New password",
+    "save": "Change password",
+    "changed": "Password changed. Other browsers are signed out.",
+    "wrongCurrent": "The current password is wrong.",
+    "tooShort": "The new password needs at least 10 characters.",
+    "failed": "Not changed: the server did not answer.",
+    "name": "Name",
+    "email": "Email",
+    "signOutLead": "Only this browser signs out; your other devices stay signed in."
   },
   "notFound": {
     "title": "No such page",

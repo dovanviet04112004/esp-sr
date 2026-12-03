@@ -1,9 +1,8 @@
 "use client";
 
 import { Sidebar as KumoSidebar } from "@cloudflare/kumo";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useSidebarSeed } from "@/app/providers";
 import { CrumbProvider } from "@/components/nav/breadcrumb";
@@ -12,8 +11,9 @@ import { Sidebar } from "@/components/nav/sidebar";
 import { TabBar } from "@/components/nav/tab-bar";
 import { TopBar } from "@/components/nav/top-bar";
 import { PageFoot } from "@/components/ui/bottom-bar";
-import { usePathname } from "@/i18n/navigation";
-import { entriesFor, entryOf, ROLES, type Role } from "@/lib/nav";
+import { usePathname, useRouter } from "@/i18n/navigation";
+import { reopenSession, useSession } from "@/lib/auth";
+import { entriesFor, entryOf, type Role } from "@/lib/nav";
 import { rememberSidebar } from "@/lib/theme";
 
 const kFrame = "bg-kumo-canvas [--sidebar-bg:var(--color-kumo-canvas)]";
@@ -49,18 +49,25 @@ function useRail(): Rail {
   return { open: desk && open, onOpenChange };
 }
 
-// No session yet and no data behind any page: ?as= previews a role's frame, the admin's by default.
-function usePreviewRole(): Role {
-  const asked = useSearchParams().get("as");
-  return ROLES.includes(asked as Role) ? (asked as Role) : "ADMIN";
+// A load tries the refresh cookie once; no session sends the reader to the sign-in door (KEHOACH 10.14).
+function useSignedInRole(): Role | null {
+  const session = useSession();
+  const router = useRouter();
+  useEffect(() => {
+    if (session.status === "unknown") {
+      void reopenSession();
+    } else if (session.status === "out") {
+      router.replace("/login");
+    }
+  }, [session.status, router]);
+  return session.user?.role ?? null;
 }
 
-function Frame({ children }: { children: ReactNode }) {
+function Frame({ children, role }: { children: ReactNode; role: Role }) {
   const t = useTranslations("nav");
   const app = useTranslations("app");
   const here = usePathname();
   const rail = useRail();
-  const role = usePreviewRole();
   const owner = entryOf(entriesFor(role), here);
   const tab = owner ? `${t(owner.key)} · ${app("name")}` : app("name");
 
@@ -89,11 +96,19 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
+function SignedIn({ children }: { children: ReactNode }) {
+  const role = useSignedInRole();
+  if (role === null) {
+    return <div className="min-h-svh bg-kumo-canvas" />;
+  }
+  return <Frame role={role}>{children}</Frame>;
+}
+
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={<div className="min-h-svh bg-kumo-canvas" />}>
       <CrumbProvider>
-        <Frame>{children}</Frame>
+        <SignedIn>{children}</SignedIn>
       </CrumbProvider>
     </Suspense>
   );

@@ -1,0 +1,67 @@
+import { holdSession, reopenSession, sessionNow } from "./auth";
+import { env } from "./env";
+
+/** An answer that was not 2xx: the api's code, never prose (KEHOACH 4.10). */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly fields: string[] = [],
+  ) {
+    super(code);
+  }
+}
+
+// An answer about the password given; renewing and sending it again would count one guess twice.
+const ANSWERED = new Set(["CREDENTIALS_REJECTED", "AUTH_LOCKED", "RATE_LIMITED"]);
+
+interface Call extends Omit<RequestInit, "body"> {
+  json?: unknown;
+}
+
+async function errorOf(res: Response): Promise<ApiError> {
+  try {
+    const body = (await res.json()) as { message?: string; fields?: string[] };
+    return new ApiError(res.status, body.message ?? "UNKNOWN", body.fields ?? []);
+  } catch {
+    return new ApiError(res.status, "UNKNOWN");
+  }
+}
+
+/** Call the api with the session's token; one 401 renews the session once and sends the call again. */
+export async function api<T>(path: string, call: Call = {}): Promise<T> {
+  const { json, headers, ...rest } = call;
+  const send = (token: string | null) =>
+    fetch(`${env.NEXT_PUBLIC_API_URL}${path}`, {
+      ...rest,
+      credentials: "include",
+      headers: {
+        ...(json === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
+      },
+      body: json === undefined ? undefined : JSON.stringify(json),
+    });
+  let res = await send(sessionNow().accessToken);
+  if (res.status === 401) {
+    const refused = await errorOf(res.clone());
+    const token = ANSWERED.has(refused.code) ? null : await reopenSession();
+    if (!token) {
+      throw refused;
+    }
+    res = await send(token);
+  }
+  if (!res.ok) {
+    throw await errorOf(res);
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+/** Sign in; the api sets the refresh cookie and the session starts here. */
+export async function signIn(email: string, password: string): Promise<void> {
+  const view = await api<{ accessToken: string; user: Parameters<typeof holdSession>[0]["user"] }>("/auth/login", {
+    method: "POST",
+    json: { email, password },
+  });
+  holdSession(view);
+}
