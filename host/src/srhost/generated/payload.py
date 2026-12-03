@@ -64,7 +64,7 @@ class Detections(TypedDict):
     detectMs: int
     boxes: list[DetectionsBoxesItem]
 
-DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE']
+DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME']
 
 
 class DeviceCmdStream(TypedDict):
@@ -85,6 +85,7 @@ class DeviceCmd(TypedDict):
     text: NotRequired[str]
     speakerId: NotRequired[str]
     captureMode: NotRequired[DeviceCmdCaptureMode]
+    utcMs: NotRequired[int]
 
 EventKind = Literal['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE']
 
@@ -274,8 +275,9 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/capture',
      'title': 'capture',
      'description': 'One capture of board C, any of its commands: its full picture and, for a journal entry, its '
-                    'voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has GPS '
-                    'time.',
+                    'voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has a '
+                    'clock, from GPS or the host, filled in later on the card when the clock came after the '
+                    'capture.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId',
@@ -365,7 +367,8 @@ SCHEMAS: dict[str, dict] = {
     'device_cmd': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/device_cmd',
      'title': 'device_cmd',
-     'description': 'One instruction from the host to a board.',
+     'description': "One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix "
+                    'ms (KEHOACH 3.19).',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
@@ -376,7 +379,8 @@ SCHEMAS: dict[str, dict] = {
                                     'REBOOT',
                                     'SPEAKER_ENROL',
                                     'SPEAKER_ENROL_CANCEL',
-                                    'CAPTURE']},
+                                    'CAPTURE',
+                                    'SET_TIME']},
                     'requestId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{1,16}$', 'maxLength': 16},
                     'key': {'type': 'string', 'pattern': '^[a-z0-9_]{1,15}/[a-z0-9_]{1,15}$', 'maxLength': 31},
                     'value': {'type': 'integer', 'minimum': -2147483648, 'maximum': 2147483647},
@@ -391,12 +395,14 @@ SCHEMAS: dict[str, dict] = {
                                               'durationS': {'type': 'integer', 'minimum': 1, 'maximum': 3600}}},
                     'text': {'type': 'string', 'minLength': 1, 'maxLength': 128},
                     'speakerId': {'type': 'string', 'pattern': '^spk_[0-9]{3}$', 'maxLength': 7},
-                    'captureMode': {'enum': ['PHOTO', 'DETECT', 'PREVIEW', 'JOURNAL']}},
+                    'captureMode': {'enum': ['PHOTO', 'DETECT', 'PREVIEW', 'JOURNAL']},
+                    'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991}},
      'allOf': [{'if': {'properties': {'op': {'const': 'SET_CONFIG'}}}, 'then': {'required': ['key', 'value']}},
                {'if': {'properties': {'op': {'const': 'SET_STREAM'}}}, 'then': {'required': ['stream']}},
                {'if': {'properties': {'op': {'const': 'SPEAK'}}}, 'then': {'required': ['text']}},
                {'if': {'properties': {'op': {'const': 'SPEAKER_ENROL'}}}, 'then': {'required': ['speakerId']}},
-               {'if': {'properties': {'op': {'const': 'CAPTURE'}}}, 'then': {'required': ['captureMode']}}]},
+               {'if': {'properties': {'op': {'const': 'CAPTURE'}}}, 'then': {'required': ['captureMode']}},
+               {'if': {'properties': {'op': {'const': 'SET_TIME'}}}, 'then': {'required': ['utcMs']}}]},
     'event': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/event',
      'title': 'event',
@@ -478,8 +484,8 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/sensors',
      'title': 'sensors',
      'description': "Board C's peripherals beside the camera. A device that failed at boot leaves its object out; "
-                    'utcMs is the Unix ms of the reading once the board has GPS time; gps carries hdopE1 and '
-                    'fixQuality when GGA has them, mode when RMC has it, all unfiltered.',
+                    'utcMs is the Unix ms of the reading once the board has a clock, from GPS or the host; gps '
+                    'carries hdopE1 and fixQuality when GGA has them, mode when RMC has it, all unfiltered.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId', 'boot', 'uptimeS', 'gps', 'ir'],

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/sensors",
   "title": "sensors",
-  "description": "Board C's peripherals beside the camera. A device that failed at boot leaves its object out; utcMs is the Unix ms of the reading once the board has GPS time; gps carries hdopE1 and fixQuality when GGA has them, mode when RMC has it, all unfiltered.",
+  "description": "Board C's peripherals beside the camera. A device that failed at boot leaves its object out; utcMs is the Unix ms of the reading once the board has a clock, from GPS or the host; gps carries hdopE1 and fixQuality when GGA has them, mode when RMC has it, all unfiltered.",
   "type": "object",
   "additionalProperties": false,
   "required": [

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/capture",
   "title": "capture",
-  "description": "One capture of board C, any of its commands: its full picture and, for a journal entry, its voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has GPS time.",
+  "description": "One capture of board C, any of its commands: its full picture and, for a journal entry, its voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has a clock, from GPS or the host, filled in later on the card when the clock came after the capture.",
   "type": "object",
   "additionalProperties": false,
   "required": ["deviceId", "boot", "captureSeq", "mode", "uptimeMs", "sentBoot", "sentUptimeMs", "late", "imageBytes", "sent", "saved", "noteMs", "noteBytes", "noteDropped", "noteSaved"],

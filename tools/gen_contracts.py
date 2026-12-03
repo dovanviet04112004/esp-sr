@@ -911,6 +911,7 @@ def gen_vision_py(v: dict) -> str:
         f"CHUNK_FLAG_FULL = {chunk['flag_full']}\n"
         f"CHUNK_FLAG_LATE = {chunk['flag_late']}\n"
         f"PREVIEW_HOLD_MS = {v['camera']['preview_hold_ms']}\n"
+        f"CLOCK_WINDOW_S = {v['clock']['window_s']}\n"
         f'CHUNK_HEADER = struct.Struct("{fmt}")\n'
         f"CHUNK_HEADER_FIELDS = {tuple(fl['name'] for fl in v['fields'])!r}\n"
     )

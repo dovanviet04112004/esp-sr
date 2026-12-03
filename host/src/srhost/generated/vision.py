@@ -16,5 +16,6 @@ CHUNK_FLAG_PREVIEW = 1
 CHUNK_FLAG_FULL = 2
 CHUNK_FLAG_LATE = 4
 PREVIEW_HOLD_MS = 5000
+CLOCK_WINDOW_S = 600
 CHUNK_HEADER = struct.Struct("<IHHHHIIII")
 CHUNK_HEADER_FIELDS = ('magic', 'version', 'index', 'count', 'flags', 'boot', 'seq', 'total_bytes', 'crc32')

@@ -554,7 +554,8 @@ typedef enum {
     DEVICE_CMD_OP_SPEAKER_ENROL = 5,
     DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL = 6,
     DEVICE_CMD_OP_CAPTURE = 7,
-    DEVICE_CMD_OP_COUNT = 8,
+    DEVICE_CMD_OP_SET_TIME = 8,
+    DEVICE_CMD_OP_COUNT = 9,
 } device_cmd_op_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -571,6 +572,7 @@ static inline const char *device_cmd_op_str(device_cmd_op_t v)
     case DEVICE_CMD_OP_SPEAKER_ENROL: return "SPEAKER_ENROL";
     case DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL: return "SPEAKER_ENROL_CANCEL";
     case DEVICE_CMD_OP_CAPTURE: return "CAPTURE";
+    case DEVICE_CMD_OP_SET_TIME: return "SET_TIME";
     default: return "";
     }
 }
@@ -590,6 +592,7 @@ static inline bool device_cmd_op_parse(const char *s, device_cmd_op_t *out)
     if (strcmp(s, "SPEAKER_ENROL") == 0) { *out = DEVICE_CMD_OP_SPEAKER_ENROL; return true; }
     if (strcmp(s, "SPEAKER_ENROL_CANCEL") == 0) { *out = DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL; return true; }
     if (strcmp(s, "CAPTURE") == 0) { *out = DEVICE_CMD_OP_CAPTURE; return true; }
+    if (strcmp(s, "SET_TIME") == 0) { *out = DEVICE_CMD_OP_SET_TIME; return true; }
     return false;
 }
 
@@ -712,6 +715,7 @@ typedef struct {
     char text[513];
     char speaker_id[8];
     device_cmd_capture_mode_t capture_mode;
+    int64_t utc_ms;
     bool has_request_id;
     bool has_key;
     bool has_value;
@@ -719,6 +723,7 @@ typedef struct {
     bool has_text;
     bool has_speaker_id;
     bool has_capture_mode;
+    bool has_utc_ms;
 } device_cmd_t;
 
 /** Fill out from a parsed device_cmd object, checking type, range, enum and size.
@@ -783,6 +788,14 @@ static inline bool device_cmd_from_json(const cJSON *root, device_cmd_t *out)
         if (!cJSON_IsString(item) || !device_cmd_capture_mode_parse(item->valuestring, &out->capture_mode)) { return false; }
         out->has_capture_mode = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "utcMs");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 9007199254740991.0) { return false; }
+        out->utc_ms = (int64_t) item->valuedouble;
+        out->has_utc_ms = true;
+    }
     return true;
 }
 
@@ -816,6 +829,9 @@ static inline cJSON *device_cmd_to_json(const device_cmd_t *in)
     }
     if (in->has_capture_mode) {
         cJSON_AddStringToObject(root, "captureMode", device_cmd_capture_mode_str(in->capture_mode));
+    }
+    if (in->has_utc_ms) {
+        cJSON_AddNumberToObject(root, "utcMs", (double) in->utc_ms);
     }
     return root;
 }
