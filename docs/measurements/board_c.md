@@ -476,6 +476,15 @@ ghép lúc chạy (§6).
 - `svc_note` ghi cả hop điếc vào `.WAV`: hop điếc chỉ không tính là nói hay im (KẾ HOẠCH §3.19), nên đuôi tiếng bíp lúc lời ghi chú
   vừa mở nằm ở đầu file.
 
+### 4.15 GPS có anten, trong phòng (E15-T39, E15-T40, 03/12)
+
+Boot 267, anten vừa gắn, board trong phòng; board khởi động lại lúc ~15:20 giờ VN khi `make wifi-point`. Xem `up/sensors` qua broker.
+- `antennaOpen` **false** ở mọi bản, từ lúc gắn anten.
+- Từ uptime ~60 s tới ~720 s: `inView` 9–20, `satellites` 0, `hdopE1` 255, `fixQuality` 0, `mode` `N`: **chưa có vị trí**.
+- Uptime 728 s đã có **`utcMs`**, tức giờ thật từ `RMC` dù chưa có vị trí; lúc đầu tiên có giờ không được ghi lại. Hai bản liền nhau:
+  `utcMs` trừ giờ host nhận là −753 ms và −419 ms, gồm cả trễ MQTT; `utcMs` tròn giây.
+- Chưa đo: giờ ra sau bao lâu, độ lệch qua ≥ 30 phút, ngày giờ file trên thẻ, `capture.utcMs`, vị trí (cần chỗ thấy trời).
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
