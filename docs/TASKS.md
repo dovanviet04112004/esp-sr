@@ -27,6 +27,7 @@ E1 nền repo ─┬─► E2 phần cứng, dàn micro ──┐
                                                       ▼
                                           E14 ôm về thành app ─► CỬA 5
                                           E15 nhận diện vật thể (sau E11, E13)
+                                          E16 hệ web: quản trị, thu mẫu, huấn luyện, OTA (sau E13)
 ```
 
 **Nguyên tắc**: nền và hợp đồng trước, module sau, app cuối — nhưng **đo ngay từ module đầu tiên**.
@@ -423,6 +424,39 @@ COCO. Board B không có camera; board C chụp bằng OV5640 (ADR-0044, KẾ HO
 | E15-T40 | `drv_gps`, `sys_time` | Giờ và vị trí GPS khi board đủ anten (và pin dự phòng của module nếu có). **03/12** (`board_c.md` §4.15): khởi động ấm có giờ sau 6,9 s; sau một lần mất nguồn có giờ và vị trí ở uptime 16 s (≤ ~2 phút sau khi có điện); đứng yên sát cửa sổ 31 phút, vị trí cách trung vị 50% 16,8 m, 95% 165,6 m, bước lớn nhất 115,8 m. Còn đứng yên ngoài trời, đi bộ, rồi chọn cách lọc. Vị trí hiện lấy thẳng từ mỗi `RMC` có cờ `A`, không lọc chất lượng, không chặn cú nhảy, không làm mượt; chọn cách lọc chỉ sau khi đo độ toả | Thời gian ra giờ đầu sau khi bật nguội và sau khi khởi động lại; độ lệch so với giờ PC; giờ qua một lần mất nguồn; vị trí thô lúc đứng yên ≥ 30 phút và lúc đi bộ (vết ở data root, không vào git): độ toả 50% và 95%, cú nhảy lớn nhất; số vào `board_c.md` | E15-T39, anten | — |
 | E15-T43 | `drv_gps`, `sys_time` | Giờ board lùi 1 s một lần trong 30 phút (boot 268, `board_c.md` §4.15): `do_task` đọc UART mỗi 1 s cùng nhịp `RMC` mỗi 1 s, nên một cửa sổ `clock.window_s` có thể toàn ứng viên cũ 1 s 🔬. Tìm cách giữ ứng viên tươi (đóng dấu giờ lúc câu tới, hay đọc thường hơn); đổi cách thì sửa KẾ HOẠCH §3.19 trước | Lượt ≥ 2 giờ không còn bước lùi 1 s; độ lệch so với giờ Windows (không qua WSL) đứng yên; số vào `board_c.md` | E15-T39 | — |
 | ~~E15-T44~~ | `sys_time`, `main`, `svc_outbox`, `drv_sd`, `host` | **Xong 03/12** (`board_c.md` §4.16): mọi ảnh chụp có giờ (chủ repo 03/12). Host gửi `SET_TIME` khi board `ONLINE` và mỗi `clock.window_s`, `sys_time` nhận nó như ứng viên của GPS; lượt chạy có giờ rồi thì `svc_outbox` điền `utcMs` vào `.JSN` và ngày giờ file của mục chụp lúc chưa có giờ; host ghi `capturedFrom` (`board`, `received`, `unknown`). Lượt không có GPS lẫn broker là không rõ giờ, chấp nhận, không gắn RTC | Test máy tính có đối chứng âm (`SET_TIME` thiếu `utcMs` bị schema từ chối; host gửi lại sau `CLOCK_WINDOW_S`, không gửi cho board offline); trên board C: ảnh chụp lúc chưa có giờ mang `utcMs`, ngày giờ file và `capturedFrom` `board` sau khi host gửi giờ | E15-T39 | — |
+
+---
+
+## E16 — Hệ web: quản trị, thu mẫu, huấn luyện, OTA
+
+KẾ HOẠCH §10, §4.10–§4.12, chủ repo yêu cầu 03/12. Kiến trúc và hạ tầng theo repo face attendance; mọi service chạy trong
+Docker, dựng demo ở máy phát triển rồi chuyển sang máy chủ GPU của công ty. Pha của §10.16 là thứ tự các nhóm task dưới.
+
+| ID | Task | Xong khi | Chặn bởi | V5 |
+|---|---|---|---|---|
+| E16-T1 | **Pha 0.** Khung `backend/` theo face attendance: NestJS 12 ESM, Prisma 7, `config/env.schema.ts`, `bootstrap.ts`, `/health`, e2e `node --test`; Dockerfile | `docker compose up api postgres redis` lên, `/health` 200; e2e mẫu xanh trên Postgres thật | E13-T5 | — |
+| E16-T2 | **Pha 0.** Khung `frontend/`: Next.js 16, Kumo ghim bản, Inter, Phosphor, next-intl vi/en, đăng nhập, thanh bên, trang Tổng quan rỗng; `output: standalone` | `web` chạy sau Traefik ở `/`, đổi vi/en, sáng tối | E16-T1 | — |
+| E16-T3 | **Pha 0.** `deploy/`: một compose cho emqx và hệ web, profile `cpu` và `gpu`, Traefik, `postgres/init.sql` (user `worker` chỉ quyền bảng job), `minio/init.sh`; `make web-up`, `make web-down`, `make web-build` | máy phát triển dựng cả hệ từ đầu bằng một lệnh; `.env.example` đủ mọi biến | E16-T1, E16-T2 | — |
+| E16-T4 | **Pha 0.** `tools/gen_contracts.py` phát TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng `vision.yaml` | `make check` không trôi; test của `tools/` có ca TypeScript với đối chứng âm (schema sai một trường thì kiểm kiểu đỏ) | E16-T1 | — |
+| E16-T5 | **Pha 0.** Đăng nhập và vai: JWT, cookie làm mới, `ADMIN` `ENGINEER` `OPERATOR` `USER`, guard phạm vi, `AuditLog` mỗi lần ghi | e2e: mỗi vai đúng quyền ở mỗi nhóm route, một ca vượt quyền bị chặn | E16-T1 | — |
+| E16-T6 | **Pha 0.** Module `mqtt` và sổ thiết bị: nghe mọi `up/` bằng `svc-api`, kiểm schema, `Device`, `DeviceSnapshot`, `DeviceEvent`, telemetry gộp mỗi phút, socket.io tới web; mục "chờ nhận" | board C hiện online trên web với `heartbeat`, `sensors` mới nhất; tắt board thì web đổi `OFFLINE` theo LWT | E16-T4, E16-T5 | — |
+| E16-T7 | **Pha 0.** Lệnh xuống từ `api`: bộ lệnh, danh sách người nói, `SET_CONFIG`, `CAPTURE`, `SET_TIME`; luật kiểm của `host/commands.py`, `host/speakers.py` viết lại, test bằng chính ca test của `host/tests/` | gửi bộ lệnh từ web, board dùng bộ mới; ca trùng chữ bị từ chối như `make commands` | E16-T6 | — |
+| E16-T8 | **Pha 1.** CSDL câu (`Phrase`), người nói và phiếu đồng ý, xoá giọng theo yêu cầu | không phiếu thì không lưu mẫu; xoá một người nói xoá object MinIO và dòng `Sample` của họ | E16-T5 | — |
+| E16-T9 | **Pha 1.** Service `asr`: `faster-whisper` với PhoWhisper hay Whisper large-v3-turbo, model đóng sẵn trong image; giấy phép ghi vào `docs/DU_LIEU.md` | trên 50 câu thu thật có nhãn: CER, thời gian mỗi câu ở CPU và GPU vào `docs/measurements/` 🔬 | E16-T3 | — |
+| E16-T10 | **Pha 1.** `worker/` khung: nhận job bằng `SKIP LOCKED`, nhật ký lên MinIO, huỷ = SIGINT cả nhóm tiến trình; job `asr`: sàng lọc `srpipe`, ASR, chuẩn hoá `lang_vi`, CER, `accepted` / `rejected` / `review` | test có đối chứng âm: câu đọc sai chữ bị `rejected`, câu đọc đúng `accepted`, file im lặng bị bỏ trước ASR | E16-T9 | — |
+| E16-T11 | **Pha 1.** Màn thu mẫu trên điện thoại với micro của trình duyệt (WAV 16 kHz trong trình duyệt), phiên thu, kịch bản kiểu đọc, kết quả trực tiếp; màn duyệt mẫu | một phiên thu trên điện thoại ra mẫu đúng trạng thái; tai nghe Bluetooth thu được như micro trong máy | E16-T8, E16-T10 | — |
+| E16-T12 | **Pha 2.** Hợp đồng `RECORD_SAMPLE`, `up/sample`, `sample`; `chip`, `board`, `modelsVersion` trong `status` và `heartbeat` (KẾ HOẠCH §10.15) | `make gen` và test hợp đồng có đối chứng âm; KẾ HOẠCH §3, §7.3 sửa trước | E16-T4 | — |
+| E16-T13 | **Pha 2.** Firmware `svc_sample`: thu N giây sau AFE, WAV trên thẻ, gửi theo khúc, giữ tới ack; `dieu_task` nhận `RECORD_SAMPLE`; board B không thẻ chỉ gửi trực tiếp. KẾ HOẠCH §5 và `FREERTOS.md` trước | trên board C: 20 lần thu từ web, 20 mẫu tới đủ, khớp sha256, có `utcMs`; RAM nội lúc `link up` và `detect` đo lại, vào `board_c.md` 🔬 | E16-T12 | — |
+| E16-T14 | **Pha 2.** Thu mẫu bằng micro của board trên web: chọn board trong phiên thu, ghép khúc `up/sample` vào MinIO | một phiên thu chọn board C ra mẫu `board` đã kiểm | E16-T11, E16-T13 | — |
+| E16-T15 | **Pha 3.** Nhập kho tải về (zip, thư mục trên máy chủ) với nguồn, giấy phép; job sàng lọc | nhập một kho nhỏ có giấy phép, file hỏng bị loại có lý do | E16-T10 | — |
+| E16-T16 | **Pha 3.** Phiên bản dữ liệu: đóng băng, manifest sha256, split theo người nói; job `build` đưa file xuống `/data/raw/app/<dataset>/` rồi chạy lệnh cắt split và dựng đặc trưng | dựng hai lần cùng dataset ra cùng sha256 đặc trưng; mẫu tổng hợp không vào tập thử | E16-T14, E16-T15 | — |
+| E16-T17 | **Pha 3.** Job `train`, `ptq`, `deploy`, `pack` từ danh mục `server_goals.json` (KẾ HOẠCH §4.4.2), chip chọn trên web; nhật ký, `PROGRESS`, `METRIC` trực tiếp; đăng ký `Model`, `ModelImage` theo chip | một run `wake` học trên web, int8 cho cả `esp32s3` và `esp32s31`, ảnh model cho board C; huỷ giữa chừng rồi `RESUME=` chạy tiếp | E16-T16, E4-T9 | — |
+| E16-T18 | **Pha 4.** Phát hành: tải lên bản `FIRMWARE` (`make release`) và `MODELS` (job `pack`, `make models-release`), kiểm phiên bản và chip | bản sai chip hay sai `PROJECT_VER` bị từ chối | E16-T17, E13-T9 | — |
+| E16-T19 | **Pha 4.** Rollout OTA: chọn bản và nhóm board, URL ký có hạn, `down/ota`, trạng thái từng board theo `up/status` | một bản `MODELS` lên board C từ web, board báo `modelsVersion` mới; rollout tới board S31 của bản S3 bị chặn | E16-T18 | — |
+| E16-T20 | **Pha 5.** Luật nhắc: sự kiện, lịch, dữ liệu và job; hành động thông báo, việc cần làm, lệnh xuống (chỉ `ADMIN`); nguội | e2e: "board offline 10 phút" bắn đúng một lần mỗi lần nguội; `USER` không đặt được hành động gửi lệnh | E16-T6, E16-T5 | — |
+| E16-T21 | **Pha 5.** Thông báo trong web và web push, màn người dùng, nhật ký kiểm toán, màn Hệ thống (service, GPU, ổ đĩa, hàng đợi job) | mỗi lần ghi có dòng kiểm toán; màn Hệ thống báo `worker` GPU vắng | E16-T20 | — |
+| E16-T22 | **Pha 6.** Chuyển sang máy chủ GPU của công ty: `make web-move-check`, sao lưu và khôi phục thử, image từ CI qua registry Gitea | trên máy chủ: kiểm chuyển máy qua, một job học chạy GPU, khôi phục thử khớp | E16-T17, E16-T19 | — |
+| E16-T23 | **Pha 6.** Board xác thực qua `api` như face attendance §7.3–§7.4: vé JWT, `POST /mqtt/auth`, client ID bằng username; TLS ở Traefik và `mqtts://` | board có vé hợp lệ nối được, vé sai hay client ID khác bị từ chối; `prod` chỉ `mqtts://` (E13-T10) | E16-T22, E13-T10 | — |
 
 ---
 
