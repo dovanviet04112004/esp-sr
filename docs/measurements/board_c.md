@@ -476,14 +476,27 @@ ghép lúc chạy (§6).
 - `svc_note` ghi cả hop điếc vào `.WAV`: hop điếc chỉ không tính là nói hay im (KẾ HOẠCH §3.19), nên đuôi tiếng bíp lúc lời ghi chú
   vừa mở nằm ở đầu file.
 
-### 4.15 GPS có anten, trong phòng (E15-T39, E15-T40, 03/12)
+### 4.15 GPS có anten, sát cửa sổ (E2-T15, E15-T39, E15-T40, 03/12)
 
-Boot 267, anten vừa gắn, board trong phòng; board khởi động lại lúc ~15:20 giờ VN khi `make wifi-point`. Xem `up/sensors` qua broker.
-- `antennaOpen` **false** ở mọi bản, từ lúc gắn anten.
-- Từ uptime ~60 s tới ~720 s: `inView` 9–20, `satellites` 0, `hdopE1` 255, `fixQuality` 0, `mode` `N`: **chưa có vị trí**.
-- Uptime 728 s đã có **`utcMs`**, tức giờ thật từ `RMC` dù chưa có vị trí; lúc đầu tiên có giờ không được ghi lại. Hai bản liền nhau:
-  `utcMs` trừ giờ host nhận là −753 ms và −419 ms, gồm cả trễ MQTT; `utcMs` tròn giây.
-- Chưa đo: giờ ra sau bao lâu, độ lệch qua ≥ 30 phút, ngày giờ file trên thẻ, `capture.utcMs`, vị trí (cần chỗ thấy trời).
+Anten gắn 03/12, `antennaOpen` **false** ở mọi bản từ đó. Log MQTT, nối tiếp và các bước ở `interim/camera/20261203/clock/` của data
+root (vết vị trí chỉ ở đó, không vào git). Giờ host là giờ WSL, chậm hơn Windows 575–675 ms lúc đo cuối lượt.
+
+- **Boot 267** (khởi động lại khi `make wifi-point`), anten trong phòng: uptime ~60 → 950 s `inView` 9–20, `satellites` 0,
+  `hdopE1` 255, `mode` `N`, không vị trí; uptime 728 s đã có `utcMs` dù chưa có vị trí (lúc có giờ đầu tiên không ghi lại).
+- **Boot 268**, khởi động lại bằng `restart` ở console, module GPS vẫn có điện (khởi động ấm): `sys_time: clock set from GPS` ở
+  **6,9 s** sau boot. `REBOOT` qua `down/cmd` không làm gì: firmware chỉ xử lý đăng ký giọng, `CAPTURE` và `SET_CONFIG`.
+- Vị trí đầu ở uptime **296 s**, khi anten đã ra sát cửa sổ (lúc dời anten không ghi lại). Từ đó 31 phút đứng yên, 227 bản có vị
+  trí, không lần mất vị trí nào quá 25 s; dùng 6–9 vệ tinh, thấy 10–26, `hdopE1` 174 → 23, `mode` luôn `A`.
+- Khoảng cách tới điểm trung vị: **50% 16,8 m, 95% 165,6 m, lớn nhất 198,6 m**. Bước giữa hai bản liền nhau: trung vị 2,1 m, lớn
+  nhất **115,8 m**. Vị trí trôi dần về Đông Nam tới 217 m so với vị trí đầu trong 9 phút rồi quay lại: trời chỉ thấy một phía cửa.
+- `utcMs` trừ giờ host nhận, 256 bản: trung vị −668 ms, 5% −1 633 ms, 95% +159 ms, khoảng −3 005 … +304 ms; trung vị 20 bản đầu
+  −277 ms, 20 bản cuối −1 344 ms. Trừ độ chậm của WSL, board chậm hơn giờ Windows khoảng 1,1–1,3 s, trong khoảng 1–2 s KẾ HOẠCH
+  §3.19 ước. Không tách được độ lệch tăng dần là do board hay do WSL trôi: độ chậm của WSL chỉ đo ở cuối.
+- `CAPTURE` `DETECT` ở uptime 30 s: `capture.utcMs` 08:40:04.258 UTC, 2,2 s sau lúc host chạy lệnh; `capturedUtc` của host lấy từ
+  đó. Lần chụp thứ hai, khi đã có vị trí, host ghi `B268_000002_place.json`.
+- `detect` 1 980 ms và 1 983 ms; `link up` RAM nội 50 435 B trống, khối lớn nhất 27 648 B; `detect` mượn 32 768 B mỗi lượt, không
+  có cảnh báo vùng mượn.
+- Chưa đo: ngày giờ file trên thẻ (`sd ls` chỉ in tên và cỡ), bật nguội, giờ qua một lần mất nguồn, đứng yên ngoài trời, đi bộ.
 
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
