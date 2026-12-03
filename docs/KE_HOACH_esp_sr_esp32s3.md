@@ -2940,7 +2940,7 @@ esp-sr/
     ├── FREERTOS.md                      # sổ kiểm lỗi đồng thời, soát lại mỗi khi thêm task
     ├── DU_LIEU.md                       # dữ liệu đã tải, giấy phép, số giờ, sha256
     ├── TRIEN_KHAI_EMQX.md               # đội server dựng broker EMQX, và những gì họ gửi lại (§4.7, §7.5)
-    ├── TRIEN_KHAI_HUAN_LUYEN.md         # hướng chạy chuỗi trên máy chủ huấn luyện, trạng thái, việc phía nền tảng (§4.4.2)
+    ├── TRIEN_KHAI_HUAN_LUYEN.md         # máy chủ huấn luyện: hướng, trạng thái, việc phía nền tảng, vòng học lại (§4.4.2)
     ├── adr/                             # quyết định có bảng đối chứng
     ├── bao_cao/                         # báo cáo tuần gửi mentor, một file tuan_<nn>.md mỗi tuần
     └── measurements/{budget.md, latency.md, ram.md, parity.md, mic_array.md, tts_engines.md, data_screen.md, wake.md,
@@ -3078,6 +3078,7 @@ ml/
 ├── configs/
 │   ├── common/{paths.yaml, hardware.yaml, tts.yaml, screen.yaml, extract.yaml}   # extract.yaml: cụm và kho ghim bản
 │   ├── common/chip.yaml   # chip ESP-PPQ lượng tử cho, mặc định esp32s3, SRPIPE_CHIP chọn khác: đích, thư mục int8, dcache
+│   ├── common/server_goals.json # danh mục lệnh make máy chủ huấn luyện chạy, nền tảng đọc ở commit của job (§4.4.2)
 │   ├── common/server.yaml # split, cấu hình mô phỏng, manifest phiên board và thư mục mà máy chủ huấn luyện cần (§4.4.2)
 │   │                                  #   của từng lần trích; tts.yaml: bộ TTS, bộ nghe kiểm và bộ căn
 │   │                                  #   mốc từng từ, ghim bản; screen.yaml: bố cục từng kho và ngưỡng sàng lọc (§1.2)
@@ -3385,14 +3386,20 @@ TTS — chạy ở máy phát triển, file âm thanh chúng sinh ra lên máy c
 `contracts/`, nên trên máy chủ chỉ ra `repo.diff` của job, commit ở máy phát triển; bản xuất cho S31 deploy trong repo
 `esp-sr-s31`.
 
+**Danh mục lệnh** nằm trong repo, ở `ml/configs/common/server_goals.json`, cùng khuôn với `ai/pipelines/esp-sr.json` của
+nền tảng. Nền tảng đọc nó ở đúng commit của job, nên thêm hay bỏ một lệnh là một commit của repo, không phải sửa nền
+tảng, và commit cũ chạy với đúng danh mục của nó. Danh mục chỉ kê lệnh của nhóm chạy ở máy chủ; một test kiểm mọi lệnh
+trong đó có ở `Makefile` và không lệnh nào thuộc nhóm không chạy ở máy chủ, đối chứng âm là một lệnh `fw-*` cố ý thêm
+vào. Danh mục chỉ để hiện lệnh và chặn chạy nhầm; ranh giới an toàn là môi trường job của nền tảng: không mạng ngoài,
+chỉ ghi `/data/ext/esp-sr/data`, `/data/ext/esp-sr/artifacts` và thư mục của job.
+
 Mọi lệnh chạy ở máy chủ giữ năm luật:
 1. Chỉ đọc file trong repo và dưới `SRPIPE_DATA_ROOT`, không mạng ngoài, không đường dẫn nào khác (§4.9). Một bước cần
    thứ khác thì thứ ấy phải thành file đầu vào trước: bảng đơn vị câu cho nhánh CTC nằm cạnh bản dựng (`units.json`),
    không liệt kê kho thô lúc học.
 2. Tham số chỉ qua biến make dạng `TÊN=giá trị`, tên chữ hoa (`RUN=`, `ROW=`, `SET=`, `RESUME=`, `SRPIPE_CHIP=`…), nên
-   danh mục lệnh của nền tảng nhận mọi lệnh ML trừ nhóm cần board, TTS, Docker hay mạng, không phải kê lại khi repo thêm
-   lệnh (`docs/TRIEN_KHAI_HUAN_LUYEN.md`). Số worker của bước dựng theo máy chạy nó: `SET="simulate.workers=N"`, không
-   sửa config.
+   ô tham số của nền tảng nhận tự do mà không phải biết từng lệnh. Số worker của bước dựng theo máy chạy nó:
+   `SET="simulate.workers=N"`, không sửa config.
 3. Huỷ job là SIGINT: lượt học dừng sau bước đang chạy, lệnh nào nhận `RESUME=` chạy tiếp được; bước dựng làm tiếp từ
    các shard đã xong.
 4. Học tất định: cùng seed cùng máy cho cùng trọng số. Hai máy GPU khác nhau chỉ cho kết quả gần nhau, nên so hai biến
