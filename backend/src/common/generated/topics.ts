@@ -1,0 +1,91 @@
+// GENERATED FILE - DO NOT EDIT.
+// Source: contracts/mqtt_topics.yaml
+// Regenerate: python3 tools/gen_contracts.py
+
+import type { ZodType } from "zod";
+
+import { ackSchema } from "./ack.js";
+import { commandSetSchema } from "./command_set.js";
+import { detectionsSchema } from "./detections.js";
+import { deviceCmdSchema } from "./device_cmd.js";
+import { eventSchema } from "./event.js";
+import { heartbeatSchema } from "./heartbeat.js";
+import { otaManifestSchema } from "./ota_manifest.js";
+import { recordSchema } from "./record.js";
+import { sensorsSchema } from "./sensors.js";
+import { speakerRosterSchema } from "./speaker_roster.js";
+import { speakerSetSchema } from "./speaker_set.js";
+import { statusSchema } from "./status.js";
+import { telemetrySchema } from "./telemetry.js";
+
+export const DEVICE_ID_MAX = 32;
+export const HEARTBEAT_INTERVAL_S = 30;
+export const TELEMETRY_PERIOD_MS = 1000;
+export const TELEMETRY_SAMPLES = 10;
+
+export type TopicId =
+  | "status"
+  | "heartbeat"
+  | "telemetry"
+  | "event"
+  | "cmd"
+  | "commands"
+  | "speakers"
+  | "roster"
+  | "image"
+  | "detections"
+  | "sensors"
+  | "note"
+  | "record"
+  | "ack"
+  | "ota";
+
+export interface Topic {
+  readonly id: TopicId;
+  readonly path: string;
+  readonly direction: "up" | "down";
+  readonly qos: 0 | 1 | 2;
+  readonly retain: boolean;
+  readonly will: boolean;
+  /** The validator of the payload; null for a stream of binary chunks (vision.ts). */
+  readonly schema: ZodType | null;
+}
+
+export const TOPICS = {
+  status: { id: "status", path: "sr/{deviceId}/up/status", direction: "up", qos: 1, retain: true, will: true, schema: statusSchema },
+  heartbeat: { id: "heartbeat", path: "sr/{deviceId}/up/heartbeat", direction: "up", qos: 0, retain: false, will: false, schema: heartbeatSchema },
+  telemetry: { id: "telemetry", path: "sr/{deviceId}/up/telemetry", direction: "up", qos: 0, retain: false, will: false, schema: telemetrySchema },
+  event: { id: "event", path: "sr/{deviceId}/up/event", direction: "up", qos: 1, retain: false, will: false, schema: eventSchema },
+  cmd: { id: "cmd", path: "sr/{deviceId}/down/cmd", direction: "down", qos: 1, retain: false, will: false, schema: deviceCmdSchema },
+  commands: { id: "commands", path: "sr/{deviceId}/down/commands", direction: "down", qos: 1, retain: true, will: false, schema: commandSetSchema },
+  speakers: { id: "speakers", path: "sr/{deviceId}/down/speakers", direction: "down", qos: 1, retain: true, will: false, schema: speakerSetSchema },
+  roster: { id: "roster", path: "sr/{deviceId}/up/speakers", direction: "up", qos: 1, retain: true, will: false, schema: speakerRosterSchema },
+  image: { id: "image", path: "sr/{deviceId}/up/image", direction: "up", qos: 1, retain: false, will: false, schema: null },
+  detections: { id: "detections", path: "sr/{deviceId}/up/detections", direction: "up", qos: 1, retain: false, will: false, schema: detectionsSchema },
+  sensors: { id: "sensors", path: "sr/{deviceId}/up/sensors", direction: "up", qos: 0, retain: false, will: false, schema: sensorsSchema },
+  note: { id: "note", path: "sr/{deviceId}/up/note", direction: "up", qos: 1, retain: false, will: false, schema: null },
+  record: { id: "record", path: "sr/{deviceId}/up/record", direction: "up", qos: 1, retain: false, will: false, schema: recordSchema },
+  ack: { id: "ack", path: "sr/{deviceId}/down/ack", direction: "down", qos: 1, retain: false, will: false, schema: ackSchema },
+  ota: { id: "ota", path: "sr/{deviceId}/down/ota", direction: "down", qos: 1, retain: false, will: false, schema: otaManifestSchema },
+} as const satisfies { readonly [K in TopicId]: Topic };
+
+/** The path of a topic for one board. */
+export function buildTopic(id: TopicId, deviceId: string): string {
+  return TOPICS[id].path.replace("{deviceId}", deviceId);
+}
+
+/** The subscription filter of a topic for every board. */
+export function topicFilter(id: TopicId): string {
+  return TOPICS[id].path.replace("{deviceId}", "+");
+}
+
+/** Which topic a received path is, and of which board; null when it is none. */
+export function matchTopic(path: string): { topic: Topic; deviceId: string } | null {
+  for (const topic of Object.values(TOPICS) as Topic[]) {
+    const [prefix = "", suffix = ""] = topic.path.split("{deviceId}");
+    if (path.startsWith(prefix) && path.endsWith(suffix) && path.length > prefix.length + suffix.length) {
+      return { topic, deviceId: path.slice(prefix.length, path.length - suffix.length) };
+    }
+  }
+  return null;
+}
