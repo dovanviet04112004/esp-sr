@@ -1,0 +1,10 @@
+# The web system's one door (KEHOACH 10.13): plain HTTP on the LAN demo; TLS joins at the company server.
+entryPoints:
+  web:
+    address: ":80"
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yml
+    watch: true
+log:
+  level: INFO

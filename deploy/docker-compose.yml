@@ -87,6 +87,31 @@ services:
       timeout: 5s
       retries: 12
 
+  web:
+    build: ../frontend
+    image: esp-sr-web:local
+    container_name: sr-web
+    profiles: [web]
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+  traefik:
+    image: traefik:v3.5
+    container_name: sr-traefik
+    profiles: [web]
+    restart: unless-stopped
+    depends_on:
+      - web
+      - api
+    ports:
+      # Open to the LAN so a phone on the same Wi-Fi reaches the web (KEHOACH 10.12).
+      - "${WEB_PORT:-8080}:80"
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+
 volumes:
   sr-emqx-data:
   sr-emqx-log:

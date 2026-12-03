@@ -1,0 +1,22 @@
+# /api to the api, which keeps the prefix itself (backend/src/bootstrap.ts); everything else to the web.
+http:
+  routers:
+    api:
+      rule: "PathPrefix(`/api`)"
+      entryPoints: [web]
+      service: api
+      priority: 20
+    web:
+      rule: "PathPrefix(`/`)"
+      entryPoints: [web]
+      service: web
+      priority: 10
+  services:
+    api:
+      loadBalancer:
+        servers:
+          - url: "http://api:3001"
+    web:
+      loadBalancer:
+        servers:
+          - url: "http://web:3000"
