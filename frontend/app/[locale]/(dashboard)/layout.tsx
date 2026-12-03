@@ -6,6 +6,8 @@ import { useTranslations } from "next-intl";
 import { Suspense, useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useSidebarSeed } from "@/app/providers";
+import { CrumbProvider } from "@/components/nav/breadcrumb";
+import { SectionBar } from "@/components/nav/section-bar";
 import { Sidebar } from "@/components/nav/sidebar";
 import { TabBar } from "@/components/nav/tab-bar";
 import { TopBar } from "@/components/nav/top-bar";
@@ -75,6 +77,7 @@ function Frame({ children }: { children: ReactNode }) {
       <Sidebar role={role} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar role={role} />
+        <SectionBar role={role} />
         <PageFoot>
           <main id="main" className="flex-1">
             <div className={kBlock}>{children}</div>
@@ -89,7 +92,9 @@ function Frame({ children }: { children: ReactNode }) {
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={<div className="min-h-svh bg-kumo-canvas" />}>
-      <Frame>{children}</Frame>
+      <CrumbProvider>
+        <Frame>{children}</Frame>
+      </CrumbProvider>
     </Suspense>
   );
 }

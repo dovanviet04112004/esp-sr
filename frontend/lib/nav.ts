@@ -6,33 +6,33 @@ import {
   FileAudioIcon,
   FlaskIcon,
   GearIcon,
-  ListChecksIcon,
   MicrophoneIcon,
-  PackageIcon,
   RocketLaunchIcon,
-  ScrollIcon,
   SquaresFourIcon,
   TextAaIcon,
   UserCircleIcon,
   UserSoundIcon,
-  UsersIcon,
 } from "@phosphor-icons/react";
 
 import type viMessages from "../messages/vi.json";
 
 // A renamed message breaks the build here, not the sidebar.
-type NavKey = keyof (typeof viMessages)["nav"];
+export type NavKey = keyof (typeof viMessages)["nav"];
 
 export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
-interface NavItem {
+type SectionKey = "devices" | "samples" | "language" | "data" | "training" | "shipping" | "system";
+
+export interface NavItem {
   href: string;
   key: NavKey;
   /** The tab bar's label, when the menu's is too long for a fifth of a phone. */
   short?: NavKey;
   icon: IconType;
   roles: readonly Role[];
+  /** Sibling pages of one sidebar entry, joined by the section bar (KEHOACH 10.12). */
+  section?: SectionKey;
 }
 
 interface NavGroup {
@@ -40,11 +40,27 @@ interface NavGroup {
   items: NavItem[];
 }
 
+interface Section {
+  key: NavKey;
+  icon: IconType;
+}
+
+const SECTIONS: Record<SectionKey, Section> = {
+  devices: { key: "devices", icon: CpuIcon },
+  samples: { key: "samples", icon: FileAudioIcon },
+  language: { key: "language", icon: TextAaIcon },
+  data: { key: "data", icon: DatabaseIcon },
+  training: { key: "training", icon: FlaskIcon },
+  shipping: { key: "releases", icon: RocketLaunchIcon },
+  system: { key: "system", icon: GearIcon },
+};
+
 export interface NavEntry {
   href: string;
   key: NavKey;
   short: NavKey;
   icon: IconType;
+  members: NavItem[];
 }
 
 export interface EntryGroup {
@@ -56,48 +72,49 @@ const EVERYONE = ROLES;
 const STAFF: readonly Role[] = ["ADMIN", "ENGINEER"];
 const OWNER: readonly Role[] = ["ADMIN"];
 
-/** Screens grouped by what somebody is doing (KEHOACH 10.12). */
+/** Entries by what somebody is doing, sibling pages as tabs of one entry (KEHOACH 10.12). */
 const NAV: NavGroup[] = [
   {
     key: "groupToday",
     items: [{ href: "/overview", key: "overview", short: "overviewShort", icon: SquaresFourIcon, roles: EVERYONE }],
   },
   {
-    key: "groupDevices",
-    items: [{ href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE }],
+    key: "groupOps",
+    items: [
+      { href: "/devices", key: "devicesList", icon: CpuIcon, roles: EVERYONE, section: "devices" },
+      { href: "/devices/pending", key: "devicesPending", icon: CpuIcon, roles: STAFF, section: "devices" },
+      { href: "/sites", key: "sites", icon: CpuIcon, roles: STAFF, section: "devices" },
+      { href: "/releases", key: "releasesList", icon: RocketLaunchIcon, roles: STAFF, section: "shipping" },
+      { href: "/rollouts", key: "rollouts", icon: RocketLaunchIcon, roles: STAFF, section: "shipping" },
+      { href: "/rules", key: "rules", short: "rulesShort", icon: BellRingingIcon, roles: EVERYONE },
+    ],
   },
   {
     key: "groupSamples",
     items: [
-      { href: "/record", key: "record", short: "recordShort", icon: MicrophoneIcon, roles: EVERYONE },
-      { href: "/samples", key: "samples", icon: FileAudioIcon, roles: STAFF },
-      { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: STAFF },
-      { href: "/command-sets", key: "commandSets", short: "commandSetsShort", icon: ListChecksIcon, roles: STAFF },
+      { href: "/record", key: "record", icon: MicrophoneIcon, roles: EVERYONE },
+      { href: "/samples/review", key: "samplesReview", icon: FileAudioIcon, roles: STAFF, section: "samples" },
+      { href: "/samples", key: "samplesAll", icon: FileAudioIcon, roles: STAFF, section: "samples" },
+      { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: STAFF, section: "language" },
+      { href: "/command-sets", key: "commandSets", icon: TextAaIcon, roles: STAFF, section: "language" },
       { href: "/speakers", key: "speakers", icon: UserSoundIcon, roles: STAFF },
     ],
   },
   {
-    key: "groupTraining",
+    key: "groupModels",
     items: [
-      { href: "/datasets", key: "datasets", icon: DatabaseIcon, roles: STAFF },
-      { href: "/jobs", key: "jobs", short: "jobsShort", icon: FlaskIcon, roles: STAFF },
-      { href: "/models", key: "models", icon: PackageIcon, roles: STAFF },
+      { href: "/datasets", key: "datasets", icon: DatabaseIcon, roles: STAFF, section: "data" },
+      { href: "/imports", key: "imports", icon: DatabaseIcon, roles: STAFF, section: "data" },
+      { href: "/jobs", key: "jobs", icon: FlaskIcon, roles: STAFF, section: "training" },
+      { href: "/models", key: "models", icon: FlaskIcon, roles: STAFF, section: "training" },
     ],
   },
   {
-    key: "groupShipping",
-    items: [{ href: "/releases", key: "releases", icon: RocketLaunchIcon, roles: STAFF }],
-  },
-  {
-    key: "groupReminders",
-    items: [{ href: "/rules", key: "rules", short: "rulesShort", icon: BellRingingIcon, roles: EVERYONE }],
-  },
-  {
-    key: "groupSystem",
+    key: "groupAdmin",
     items: [
-      { href: "/users", key: "users", icon: UsersIcon, roles: OWNER },
-      { href: "/audit", key: "audit", icon: ScrollIcon, roles: OWNER },
-      { href: "/system", key: "system", icon: GearIcon, roles: OWNER },
+      { href: "/users", key: "users", icon: GearIcon, roles: OWNER, section: "system" },
+      { href: "/audit", key: "audit", icon: GearIcon, roles: OWNER, section: "system" },
+      { href: "/system", key: "health", icon: GearIcon, roles: OWNER, section: "system" },
     ],
   },
   {
@@ -106,22 +123,91 @@ const NAV: NavGroup[] = [
   },
 ];
 
-/** The menu one role sees, empty groups left out. */
-export function entriesFor(role: Role): EntryGroup[] {
-  return NAV.map((group) => ({
-    key: group.key,
-    entries: group.items
-      .filter((item) => item.roles.includes(role))
-      .map(({ href, key, short, icon }) => ({ href, key, short: short ?? key, icon })),
-  })).filter((group) => group.entries.length > 0);
+/** The pages one role may open, grouped; an empty group is hidden, not greyed (KEHOACH 10.12). */
+function navFor(role: Role): NavGroup[] {
+  return NAV.map((group) => ({ ...group, items: group.items.filter((item) => item.roles.includes(role)) })).filter(
+    (group) => group.items.length > 0,
+  );
 }
 
-/** The entry a path belongs to: itself, or the entry whose page it lies under. */
+/** The sidebar's rows: a section collapses into its first page this role may open, so no page sits in both bars. */
+export function entriesFor(role: Role): EntryGroup[] {
+  return navFor(role).map((group) => {
+    const entries: NavEntry[] = [];
+    for (const item of group.items) {
+      const held = item.section ? entries.find((entry) => entry.members[0]?.section === item.section) : undefined;
+      if (held) {
+        held.members.push(item);
+        continue;
+      }
+      const section = item.section ? SECTIONS[item.section] : undefined;
+      entries.push({
+        href: item.href,
+        key: section?.key ?? item.key,
+        short: item.short ?? section?.key ?? item.key,
+        icon: section?.icon ?? item.icon,
+        members: [item],
+      });
+    }
+    return { key: group.key, entries };
+  });
+}
+
+const BY_DEPTH: NavItem[] = NAV.flatMap((group) => group.items).sort((a, b) => b.href.length - a.href.length);
+
+/** The page a path belongs to: itself, or the page whose record it shows. */
+export function ownerOf(path: string): NavItem | undefined {
+  return BY_DEPTH.find((item) => path === item.href || path.startsWith(`${item.href}/`));
+}
+
+/** The sidebar entry a path lights up, from any tab of its section or any record under it. */
 export function entryOf(groups: EntryGroup[], path: string): NavEntry | undefined {
+  const owner = ownerOf(path);
+  if (!owner) {
+    return undefined;
+  }
   return groups
     .flatMap((group) => group.entries)
-    .filter((entry) => path === entry.href || path.startsWith(`${entry.href}/`))
-    .sort((a, b) => b.href.length - a.href.length)[0];
+    .find((entry) =>
+      entry.members.some((member) => member.href === owner.href || (owner.section && member.section === owner.section)),
+    );
+}
+
+/** The tabs of the section bar on this page; none on a record, nor in a section this role opens one page of. */
+export function siblingsOf(role: Role, path: string): NavItem[] {
+  const owner = ownerOf(path);
+  if (!owner?.section || owner.href !== path) {
+    return [];
+  }
+  const members = navFor(role)
+    .flatMap((group) => group.items)
+    .filter((item) => item.section === owner.section);
+  return members.length > 1 ? members : [];
+}
+
+export interface Crumb {
+  key: NavKey;
+  href: string;
+}
+
+/** The entry, then the tab when the entry is a section, never a page this role cannot open. */
+export function trailFor(role: Role, path: string): Crumb[] {
+  const owner = ownerOf(path);
+  const entry = entryOf(entriesFor(role), path);
+  if (!owner || !entry) {
+    return [];
+  }
+  const trail: Crumb[] = [{ key: entry.key, href: entry.href }];
+  if (owner.section && entry.members.length > 1) {
+    trail.push({ key: owner.key, href: owner.href });
+  }
+  return trail;
+}
+
+/** A record's page ends the trail on the record's own name. */
+export function namesItself(path: string): boolean {
+  const owner = ownerOf(path);
+  return owner !== undefined && owner.href !== path;
 }
 
 /** Every role opens on the overview. */
