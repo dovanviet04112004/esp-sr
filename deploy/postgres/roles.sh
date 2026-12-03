@@ -1,0 +1,13 @@
+#!/bin/sh
+# The worker's own role (KEHOACH 10.2): it may connect and, once the job table exists, read and write that table alone.
+# Runs from docker-entrypoint-initdb.d on a fresh volume and from make web-up on every start; repeating it changes nothing.
+set -eu
+: "${POSTGRES_WORKER_PASSWORD:?set POSTGRES_WORKER_PASSWORD in deploy/.env}"
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+  -v worker_password="$POSTGRES_WORKER_PASSWORD" -v db="$POSTGRES_DB" <<'SQL'
+SELECT format('CREATE ROLE sr_worker LOGIN PASSWORD %L', :'worker_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sr_worker') \gexec
+SELECT format('ALTER ROLE sr_worker PASSWORD %L', :'worker_password') \gexec
+SELECT format('GRANT CONNECT ON DATABASE %I TO sr_worker', :'db') \gexec
+GRANT USAGE ON SCHEMA public TO sr_worker;
+SQL

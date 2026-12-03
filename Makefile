@@ -943,13 +943,24 @@ broker-up: ## Start the bench MQTT broker (needs deploy/.env and deploy/emqx/use
 broker-down: ## Stop the bench MQTT broker
 	cd deploy && docker compose down
 
-.PHONY: web-up web-down backend-test
+.PHONY: web-up web-down web-build web-backup web-restore-drill backend-test
 web-up: ## Start the web system with the broker: profile web, images built from this tree (KEHOACH 10.13)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
 	cd deploy && docker compose --profile web up -d --build --wait
+	cd deploy && docker compose --profile web exec -T postgres sh /docker-entrypoint-initdb.d/roles.sh
+	cd deploy && docker compose --profile web --profile init run --rm minio-init
 
 web-down: ## Stop the web system and the broker
 	cd deploy && docker compose --profile web down
+
+web-build: ## Build the web system's images from this tree without starting them
+	cd deploy && docker compose --profile web build
+
+web-backup: ## Dump Postgres and mirror MinIO into BACKUP_DIR of deploy/.env, keeping BACKUP_KEEP_DAYS (KEHOACH 10.13)
+	sh deploy/backup/backup.sh
+
+web-restore-drill: ## Restore the newest backup into a scratch database and compare it with the live one
+	sh deploy/backup/restore-drill.sh
 
 backend-test: ## Run the api's e2e suites on the web profile's Postgres and Redis (needs backend/.env, KEHOACH 4.10)
 	@test -f backend/.env || { echo "copy backend/.env.example to backend/.env and fill it"; exit 1; }

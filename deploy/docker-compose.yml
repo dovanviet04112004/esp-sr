@@ -41,8 +41,10 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in deploy/.env}
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deploy/.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_WORKER_PASSWORD: ${POSTGRES_WORKER_PASSWORD:?set POSTGRES_WORKER_PASSWORD in deploy/.env}
     volumes:
       - sr-pgdata:/var/lib/postgresql/data
+      - ./postgres/roles.sh:/docker-entrypoint-initdb.d/roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -61,6 +63,41 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  minio:
+    image: ${MINIO_IMAGE:?set MINIO_IMAGE in deploy/.env}
+    container_name: sr-minio
+    profiles: [web]
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    ports:
+      # Loopback only: the api hands out signed links, nothing reaches MinIO from outside (KEHOACH 10.14).
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in deploy/.env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in deploy/.env}
+    volumes:
+      - sr-minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One shot, run by make web-up after the stack is healthy: a container that exits makes compose --wait fail.
+  minio-init:
+    image: ${MINIO_IMAGE:?set MINIO_IMAGE in deploy/.env}
+    profiles: [init]
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["sh", "/init.sh"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - ./minio/init.sh:/init.sh:ro
 
   api:
     build: ../backend
@@ -116,3 +153,4 @@ volumes:
   sr-emqx-data:
   sr-emqx-log:
   sr-pgdata:
+  sr-minio-data:
