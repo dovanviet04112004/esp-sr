@@ -1,0 +1,8 @@
+// The web system's data (KEHOACH 10.5); each table arrives with the task that needs it.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
