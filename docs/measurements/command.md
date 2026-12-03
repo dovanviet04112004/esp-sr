@@ -2145,7 +2145,7 @@ chấm của đợt sàng trên mạng float nghe đúng cao độ nó học. Lu
 | Như trên, riêng 69 câu "tắt": đúng (nhận) | 59 (22) | 56 (35) | 58 (46) |
 
 - B hơn G2 4 lệnh và G1 9 lệnh ở 1/150, chưa quá n: theo luật §3.12, B **không thắng**. Lỗi đơn vị của B cao hơn cả hai
-  lượt G.
+  lượt G. Chủ repo vẫn giữ B cho lượt cuối của S31 (03/12, KẾ HOẠCH §3.12).
 - Thanh điệu trên `val` không khá lên: thanh đúng ngang G1, và khi giữ cao độ thì tụt cỡ G2. Bài chủ repo nhận nhiều câu
   "tắt" hơn ở ngưỡng cố định, nhưng ngưỡng cố định còn chịu cỡ điểm (§15), nên đó không phải phép quyết.
 - `stream_rms_max` lúc học của B 49–59, G2 35–58: lối cao độ mỗi lớp không đẩy biên độ luồng ra ngoài khoảng của G.
