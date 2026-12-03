@@ -6,7 +6,14 @@
   "common": {
     "close": "Close",
     "cancel": "Cancel",
-    "retry": "Try again"
+    "retry": "Try again",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "strength_tooShort": "Strength: too short",
+    "strength_weak": "Strength: weak",
+    "strength_fair": "Strength: fair",
+    "strength_good": "Strength: good",
+    "strength_strong": "Strength: strong"
   },
   "nav": {
     "primary": "Main navigation",
@@ -54,7 +61,12 @@
     "devicesMap": "Map",
     "captures": "Pictures",
     "capturesAll": "Captures",
-    "journal": "Journal"
+    "journal": "Journal",
+    "account": "Account",
+    "settings": "Settings",
+    "changePassword": "Change password",
+    "signOut": "Sign out",
+    "signingOut": "Signing out…"
   },
   "search": {
     "placeholder": "Search pages…",
@@ -73,7 +85,8 @@
     "themeLight": "Light",
     "themeDark": "Dark",
     "vi": "Tiếng Việt",
-    "en": "English"
+    "en": "English",
+    "themeTitle": "Appearance"
   },
   "doors": {
     "vi": "VI",
@@ -103,18 +116,11 @@
     "language": "Language",
     "account": "Account",
     "role": "Role",
-    "signOut": "Sign out",
-    "password": "Change password",
-    "current": "Current password",
-    "next": "New password",
-    "save": "Change password",
-    "changed": "Password changed. Other browsers are signed out.",
-    "wrongCurrent": "The current password is wrong.",
-    "tooShort": "The new password needs at least 10 characters.",
-    "failed": "Not changed: the server did not answer.",
     "name": "Name",
     "email": "Email",
-    "signOutLead": "Only this browser signs out; your other devices stay signed in."
+    "passwordTitle": "Password",
+    "passwordLead": "Changing the password signs out every device signed in.",
+    "passwordGo": "Change password"
   },
   "notFound": {
     "title": "No such page",
@@ -126,5 +132,24 @@
     "lead": "This page failed to open. Try again, or go home.",
     "home": "Go home",
     "reference": "Error reference: {digest}"
+  },
+  "changePassword": {
+    "title": "Change password",
+    "lead": "Change the password of the account signed in.",
+    "current": "Current password",
+    "next": "New password",
+    "hint": "At least {count, number} characters, different from the current one.",
+    "again": "New password again",
+    "mismatch": "The two entries differ",
+    "warn": "Afterwards every device signed in is signed out, this one too.",
+    "submit": "Change password",
+    "done": "Password changed",
+    "doneHint": "Every device has been signed out. Sign in again with the new password.",
+    "toLogin": "Go to sign-in",
+    "back": "Back to settings",
+    "wrongCurrent": "The current password is wrong.",
+    "locked": "Too many wrong passwords. Try again in a few minutes.",
+    "tooShort": "The new password is too short.",
+    "unavailable": "Not changed: the server did not answer."
   }
 }

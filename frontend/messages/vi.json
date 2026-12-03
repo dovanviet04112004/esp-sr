@@ -6,7 +6,14 @@
   "common": {
     "close": "Đóng",
     "cancel": "Huỷ",
-    "retry": "Thử lại"
+    "retry": "Thử lại",
+    "showPassword": "Hiện mật khẩu",
+    "hidePassword": "Ẩn mật khẩu",
+    "strength_tooShort": "Độ mạnh: quá ngắn",
+    "strength_weak": "Độ mạnh: yếu",
+    "strength_fair": "Độ mạnh: tạm được",
+    "strength_good": "Độ mạnh: khá",
+    "strength_strong": "Độ mạnh: mạnh"
   },
   "nav": {
     "primary": "Điều hướng chính",
@@ -54,7 +61,12 @@
     "devicesMap": "Bản đồ",
     "captures": "Ảnh",
     "capturesAll": "Ảnh chụp",
-    "journal": "Nhật ký"
+    "journal": "Nhật ký",
+    "account": "Tài khoản",
+    "settings": "Cài đặt",
+    "changePassword": "Đổi mật khẩu",
+    "signOut": "Đăng xuất",
+    "signingOut": "Đang đăng xuất…"
   },
   "search": {
     "placeholder": "Tìm trang…",
@@ -73,7 +85,8 @@
     "themeLight": "Sáng",
     "themeDark": "Tối",
     "vi": "Tiếng Việt",
-    "en": "English"
+    "en": "English",
+    "themeTitle": "Giao diện"
   },
   "doors": {
     "vi": "VI",
@@ -103,18 +116,11 @@
     "language": "Ngôn ngữ",
     "account": "Tài khoản",
     "role": "Vai",
-    "signOut": "Đăng xuất",
-    "password": "Đổi mật khẩu",
-    "current": "Mật khẩu hiện tại",
-    "next": "Mật khẩu mới",
-    "save": "Đổi mật khẩu",
-    "changed": "Đã đổi mật khẩu. Các trình duyệt khác đã đăng xuất.",
-    "wrongCurrent": "Mật khẩu hiện tại không đúng.",
-    "tooShort": "Mật khẩu mới cần ít nhất 10 ký tự.",
-    "failed": "Chưa đổi được: máy chủ không trả lời.",
     "name": "Tên",
     "email": "Email",
-    "signOutLead": "Chỉ trình duyệt này đăng xuất; các máy khác vẫn đăng nhập."
+    "passwordTitle": "Mật khẩu",
+    "passwordLead": "Đổi mật khẩu thì mọi thiết bị đang đăng nhập đều bị đăng xuất.",
+    "passwordGo": "Đổi mật khẩu"
   },
   "notFound": {
     "title": "Không có trang này",
@@ -126,5 +132,24 @@
     "lead": "Trang này gặp lỗi khi mở. Thử lại, hoặc về trang chủ.",
     "home": "Về trang chủ",
     "reference": "Mã lỗi: {digest}"
+  },
+  "changePassword": {
+    "title": "Đổi mật khẩu",
+    "lead": "Đổi mật khẩu cho tài khoản đang đăng nhập.",
+    "current": "Mật khẩu đang dùng",
+    "next": "Mật khẩu mới",
+    "hint": "Ít nhất {count, number} ký tự, khác mật khẩu đang dùng.",
+    "again": "Nhập lại mật khẩu mới",
+    "mismatch": "Hai lần nhập chưa giống nhau",
+    "warn": "Đổi xong thì mọi thiết bị đang đăng nhập đều bị đăng xuất, kể cả máy này.",
+    "submit": "Đổi mật khẩu",
+    "done": "Đã đổi mật khẩu",
+    "doneHint": "Mọi thiết bị đã bị đăng xuất. Đăng nhập lại bằng mật khẩu vừa đặt.",
+    "toLogin": "Về trang đăng nhập",
+    "back": "Quay lại cài đặt",
+    "wrongCurrent": "Mật khẩu đang dùng không đúng.",
+    "locked": "Đã nhập sai mật khẩu quá nhiều lần. Thử lại sau ít phút.",
+    "tooShort": "Mật khẩu mới chưa đủ dài.",
+    "unavailable": "Chưa đổi được: máy chủ không trả lời."
   }
 }

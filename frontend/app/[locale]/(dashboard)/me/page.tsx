@@ -1,77 +1,31 @@
 "use client";
 
-import { Banner, Button, Input, Tabs } from "@cloudflare/kumo";
-import { CheckCircleIcon, SignOutIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { Button, LinkButton, Tabs } from "@cloudflare/kumo";
+import { KeyIcon, SignOutIcon } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, useTransition, type FormEvent } from "react";
+import { useTransition } from "react";
 
+import { useSignOut } from "@/components/nav/account-menu";
 import { PageHeader } from "@/components/ui/page";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { routing, type Locale } from "@/i18n/routing";
-import { api, ApiError } from "@/lib/api";
-import { holdSession, signOut, useSession, type SessionUser } from "@/lib/auth";
+import { useSession } from "@/lib/auth";
 import { rememberLanguage } from "@/lib/theme";
 
 const kCard = "flex max-w-(--width-read) flex-col gap-6 rounded-lg bg-kumo-base p-6 ring ring-kumo-line";
-const PASSWORD_MIN = 10;
 
-type Outcome = "changed" | "wrongCurrent" | "tooShort" | "failed";
-
-function PasswordForm() {
-  const t = useTranslations("me");
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (next.length < PASSWORD_MIN) {
-      setOutcome("tooShort");
-      return;
-    }
-    setBusy(true);
-    try {
-      holdSession(await api<{ accessToken: string; user: SessionUser }>("/auth/password", { method: "POST", json: { current, next } }));
-      setCurrent("");
-      setNext("");
-      setOutcome("changed");
-    } catch (error) {
-      setOutcome(error instanceof ApiError && error.code === "CREDENTIALS_REJECTED" ? "wrongCurrent" : "failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      <p className="text-base font-medium">{t("password")}</p>
-      {outcome ? (
-        <Banner
-          variant={outcome === "changed" ? "default" : "error"}
-          icon={outcome === "changed" ? <CheckCircleIcon weight="fill" /> : <WarningCircleIcon weight="fill" />}
-          title={t(outcome)}
-        />
-      ) : null}
-      <Input label={t("current")} type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-      <Input label={t("next")} type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} />
-      <Button type="submit" variant="secondary" loading={busy} className="self-start">
-        {t("save")}
-      </Button>
-    </form>
-  );
-}
-
-/** The reader's own account and settings: the phone reaches it from the top bar's account button (KEHOACH 10.12). */
+/** The reader's own account and settings, as face attendance's settings page; the account menu opens it (KEHOACH 10.12). */
 export default function MePage() {
   const t = useTranslations("me");
+  const nav = useTranslations("nav");
   const names = useTranslations("settings");
   const roles = useTranslations("roles");
   const locale = useLocale();
   const here = usePathname();
   const router = useRouter();
   const { user } = useSession();
+  const out = useSignOut();
   const [, startMoving] = useTransition();
   return (
     <>
@@ -80,7 +34,7 @@ export default function MePage() {
         {user ? (
           <div className={kCard}>
             <p className="text-base font-medium">{t("account")}</p>
-            <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-base">
+            <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-base">
               <dt className="text-kumo-subtle">{t("name")}</dt>
               <dd className="m-0">{user.name}</dd>
               <dt className="text-kumo-subtle">{t("email")}</dt>
@@ -88,6 +42,18 @@ export default function MePage() {
               <dt className="text-kumo-subtle">{t("role")}</dt>
               <dd className="m-0">{roles(user.role)}</dd>
             </dl>
+            <div className="flex flex-col gap-3 border-t border-kumo-hairline pt-4">
+              <p className="text-base font-medium">{t("passwordTitle")}</p>
+              <p className="text-base text-kumo-subtle">{t("passwordLead")}</p>
+              <div className="flex flex-wrap gap-2">
+                <LinkButton href="/change-password" variant="secondary" icon={KeyIcon}>
+                  {t("passwordGo")}
+                </LinkButton>
+                <Button variant="secondary-destructive" icon={SignOutIcon} loading={out.leaving} onClick={out.start}>
+                  {nav("signOut")}
+                </Button>
+              </div>
+            </div>
           </div>
         ) : null}
         <div className={kCard}>
@@ -110,18 +76,6 @@ export default function MePage() {
               tabs={routing.locales.map((code) => ({ value: code, label: <span lang={code}>{names(code)}</span> }))}
             />
           </div>
-        </div>
-        <div className={kCard}>
-          <PasswordForm />
-        </div>
-        <div className={kCard}>
-          <div className="flex flex-col gap-2">
-            <p className="text-base font-medium">{t("signOut")}</p>
-            <p className="text-base text-kumo-subtle">{t("signOutLead")}</p>
-          </div>
-          <Button variant="secondary" icon={SignOutIcon} className="self-start" onClick={() => void signOut().then(() => router.replace("/login"))}>
-            {t("signOut")}
-          </Button>
         </div>
       </div>
     </>

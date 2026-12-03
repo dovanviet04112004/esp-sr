@@ -1,4 +1,4 @@
-import { holdSession, reopenSession, sessionNow } from "./auth";
+import { holdSession, markSignedIn, reopenSession, sessionNow } from "./auth";
 import { env } from "./env";
 
 /** An answer that was not 2xx: the api's code, never prose (KEHOACH 4.10). */
@@ -63,5 +63,6 @@ export async function signIn(email: string, password: string): Promise<void> {
     method: "POST",
     json: { email, password },
   });
+  markSignedIn();
   holdSession(view);
 }

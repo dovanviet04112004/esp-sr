@@ -2,10 +2,12 @@
 
 import { KumoLocaleProvider, LinkProvider, type LinkComponentProps } from "@cloudflare/kumo";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { createContext, forwardRef, useContext, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, forwardRef, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
 import { Link } from "@/i18n/navigation";
+import { followHistory, noteShown } from "@/lib/history";
 import { followSystem } from "@/lib/theme";
 
 const STALE_MS = 30_000;
@@ -37,6 +39,16 @@ const RouterLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(function Ro
   return <Link ref={ref} href={href ?? to ?? "/"} {...rest} />;
 });
 
+// The history guard needs the page on screen after every committed navigation, and Next's router for Back into a language.
+function HistoryFollower() {
+  const router = useRouter();
+  const path = usePathname();
+  const search = useSearchParams().toString();
+  useEffect(() => followHistory((url) => router.replace(url)), [router]);
+  useEffect(() => noteShown(), [path, search]);
+  return null;
+}
+
 export function Providers({ children, sidebarOpen }: { children: ReactNode; sidebarOpen: boolean }) {
   const [client] = useState(clientForSession);
   const common = useTranslations("common");
@@ -47,7 +59,12 @@ export function Providers({ children, sidebarOpen }: { children: ReactNode; side
     <QueryClientProvider client={client}>
       <KumoLocaleProvider translations={{ layerDialog: { close: common("close"), cancel: common("cancel") } }}>
         <LinkProvider component={RouterLink}>
-          <SidebarSeed.Provider value={sidebarOpen}>{children}</SidebarSeed.Provider>
+          <SidebarSeed.Provider value={sidebarOpen}>
+            <Suspense fallback={null}>
+              <HistoryFollower />
+            </Suspense>
+            {children}
+          </SidebarSeed.Provider>
         </LinkProvider>
       </KumoLocaleProvider>
     </QueryClientProvider>
