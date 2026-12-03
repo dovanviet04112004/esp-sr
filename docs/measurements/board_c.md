@@ -496,7 +496,15 @@ root (vết vị trí chỉ ở đó, không vào git). Giờ host là giờ WSL
   đó. Lần chụp thứ hai, khi đã có vị trí, host ghi `B268_000002_place.json`.
 - `detect` 1 980 ms và 1 983 ms; `link up` RAM nội 50 435 B trống, khối lớn nhất 27 648 B; `detect` mượn 32 768 B mỗi lượt, không
   có cảnh báo vùng mượn.
-- Chưa đo: ngày giờ file trên thẻ (`sd ls` chỉ in tên và cỡ), bật nguội, giờ qua một lần mất nguồn, đứng yên ngoài trời, đi bộ.
+- `sys_time` của boot 268 ở mỗi `clock.window_s` 600 s: `clock moved` +0, **−1000**, +0 ms. Bước lùi 1 s ở cửa sổ thứ hai khớp với
+  độ lệch đi từ −0,28 s xuống −1,34 s. Đọc UART mỗi 1 s cùng nhịp với `RMC` mỗi 1 s: khi suốt một cửa sổ lần đọc nào cũng rơi ngay
+  trước câu mới thì ứng viên lớn nhất cũ đúng 1 s, và giờ lùi 1 s 🔬 (E15-T43).
+- **Boot 269**, sau lần tắt nguồn để nạp `sd ls` mới: module mất nguồn rồi có lại từ lúc bật, qua ~1,5 phút chờ nạp và ghi. Bản
+  `up/sensors` đầu, ở uptime 16 s, đã có `utcMs` và vị trí (9 vệ tinh, `hdopE1` 65): giờ trở lại trong 16 s sau boot, vị trí có
+  trong ≤ ~2 phút sau khi có điện. Thời gian ra vị trí từ lúc bật nguội chính xác thì không tách được khỏi lúc nạp.
+- `sd ls` mới (`c3a0eeb9`) trên boot 269: hai lần chụp của boot 268 ghi lúc 15:40:10 và 15:46:38 giờ VN, khớp lúc chụp; thư mục
+  tạo trước khi có giờ GPS mang 1980-01-01.
+- Chưa đo: đứng yên ngoài trời, đi bộ.
 
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
