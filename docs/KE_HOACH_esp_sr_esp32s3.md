@@ -4105,7 +4105,7 @@ backend/
     │   ├── dto/error-body.dto.ts     # khuôn lỗi duy nhất: statusCode, message là mã, fields, path, ts
     │   ├── filters/all-exceptions.filter.ts   # mọi lỗi ra ErrorBody; lỗi lạ chỉ ra INTERNAL_ERROR
     │   ├── decorators/api-docs.decorator.ts   # ApiErrors: mỗi mã lỗi của thao tác một dòng trong Swagger
-    │   ├── guards/{jwt-auth, roles, scope}.guard.ts
+    │   ├── guards/{jwt-auth, roles, scope}.guard.ts   # scope: USER chỉ chạm board và mẫu của mình (§10.4)
     │   ├── interceptors/audit.interceptor.ts   # mỗi lần ghi một dòng AuditLog
     │   └── storage/minio.service.ts  # URL ký có hạn, tải lên, sha256
     ├── modules/
@@ -5169,22 +5169,29 @@ chạy nằm cùng chỗ với model nó sinh ra. BullMQ vẫn dùng cho việc 
 
 ### 10.4 Vai trò
 
+Ba vai (chủ repo 03/12): hai vai cho người của đội và một vai cho người dùng cuối.
+
 | Vai | Được làm | Thấy |
 |---|---|---|
-| `ADMIN` | mọi thứ: người dùng, vai, thiết bị, luật chung, phát hành, cài đặt hệ thống, xoá dữ liệu theo yêu cầu | toàn hệ |
-| `ENGINEER` | câu và bộ lệnh, thu và duyệt mẫu, nhập kho, phiên bản dữ liệu, job huấn luyện, model, soạn bản phát hành | toàn hệ trừ người dùng và cài đặt |
-| `OPERATOR` | thiết bị, lệnh xuống, rollout một bản đã phát hành, luật cho nhóm thiết bị được giao | thiết bị được giao |
-| `USER` | board của mình: trạng thái, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ gửi thông báo | board và mẫu của mình |
+| `ADMIN` | mọi việc của `ENGINEER`, cộng: tài khoản và vai, cài đặt hệ thống, nhật ký kiểm toán, xoá giọng theo yêu cầu, luật nhắc có hành động gửi lệnh xuống board | toàn hệ |
+| `ENGINEER` | thiết bị và lệnh xuống, câu và bộ lệnh, người nói và phiếu, thu và duyệt mẫu, nhập kho, phiên bản dữ liệu, job huấn luyện, model, phát hành và rollout, luật nhắc chỉ thông báo hay tạo việc | toàn hệ trừ tài khoản, cài đặt và kiểm toán |
+| `USER` | board của mình: trạng thái, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ thông báo hay tạo việc | board và mẫu của mình |
 
-Luật: một hành động ghi nào cũng qua guard vai và guard phạm vi, và để lại một dòng kiểm toán (§10.14). `USER` không
-bao giờ gửi lệnh tuỳ ý xuống board ngoài những việc màn hình của họ cho phép (thu mẫu, đổi bộ lệnh của board mình).
+Luật: một hành động ghi nào cũng qua guard vai và guard phạm vi, và để lại một dòng kiểm toán (§10.14). `ADMIN` và
+`ENGINEER` thấy toàn hệ; `USER` chỉ thấy board mà `Device.ownerId` chỉ tới họ và mẫu của chính họ, và không bao giờ gửi
+lệnh tuỳ ý xuống board ngoài những việc màn hình của họ cho phép (thu mẫu, đổi bộ lệnh của board mình).
+
+**Người dùng cuối dùng hai nơi.** Tài khoản `USER` do `ADMIN` tạo và gán board; với nó họ xem board của mình từ xa, thu
+mẫu và nhận nhắc việc trên hệ web. Đứng cạnh board, họ dùng web trên chính board (§10.7) cho cài đặt và thu mẫu tại chỗ
+mà không cần đăng nhập hệ web; mẫu thu ở đó về `api` qua `up/sample` như mọi mẫu `board`, và kết quả kiểm về lại trang
+của board qua `down/sample_result`.
 
 ### 10.5 Mô hình dữ liệu
 
 | Bảng | Trường chính | Ghi chú |
 |---|---|---|
 | `User`, `Session` | email, tên, vai, mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo |
-| `Site`, `DeviceGroup` | tên; nhóm thiết bị theo nơi đặt | phạm vi của `OPERATOR` và luật |
+| `Site`, `DeviceGroup` | tên; nhóm thiết bị theo nơi đặt | đích của rollout và phạm vi của luật nhắc |
 | `Device` | `deviceId` (khoá), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `siteId`, `lastSeenAt`, `online` | `chip`, `board`, `modelsVersion` đến từ `up/status` và `heartbeat` (§10.15) |
 | `DeviceSnapshot` | `heartbeat` và `sensors` mới nhất của mỗi board | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, giờ, vài trường đã gộp mỗi phút | bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
@@ -5208,8 +5215,9 @@ lúc lùi bản.
 
 ### 10.6 Thiết bị
 
-- **Sổ thiết bị.** `ADMIN` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), chip, board, chủ và nơi đặt. Board
-  chưa có trong sổ mà vẫn nối broker thì hiện ở mục "chờ nhận", không nhận lệnh nào cho tới khi được nhận.
+- **Sổ thiết bị.** `ADMIN` hay `ENGINEER` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), chip, board, chủ
+  (một `USER`, nếu có) và nơi đặt. Board chưa có trong sổ mà vẫn nối broker thì hiện ở mục "chờ nhận", không nhận lệnh
+  nào cho tới khi được nhận.
 - **Trạng thái trực tiếp.** Module `mqtt` của `api` nghe mọi `up/` bằng tài khoản `svc-api`, kiểm schema bằng code sinh từ
   `contracts/` (§10.15), cập nhật `Device` và `DeviceSnapshot`, ghi `DeviceEvent`, gộp `telemetry`, và đẩy thay đổi tới
   web qua socket.io. Trạng thái online theo `up/status` và LWT, như `host/live.py`.
@@ -5222,8 +5230,9 @@ lúc lùi bản.
 
 ### 10.7 Thu mẫu: ba nguồn
 
-**Điện thoại là giao diện, board là micro.** Người dùng mở web trên điện thoại, chọn board, chọn câu, bấm **Thu** rồi
-**Xong**; web nhắc đọc to, nhỏ, xa, gần. Board chỉ làm đúng việc của nó: thu khi được bảo.
+**Điện thoại là giao diện, board là micro.** Người dùng (hay kỹ sư) mở hệ web trên điện thoại, chọn board, chọn câu, bấm
+**Thu** rồi **Xong**; web nhắc đọc to, nhỏ, xa, gần. Đứng cạnh board thì cùng việc ấy làm được trên web của chính board
+(dưới đây), không cần đăng nhập hệ web. Board chỉ làm đúng việc của nó: thu khi được bảo.
 
 **Web trên chính board** (chủ repo 03/12): S3 làm ở repo này, S31 làm ở repo `esp-sr-s31`, nơi có thêm tai nghe
 Bluetooth (ADR-1002 của repo ấy). Điện thoại nối Wi-Fi của board (hay cùng mạng với board) và mở trang của nó:
@@ -5295,7 +5304,7 @@ phép so chữ. Không gọi dịch vụ ngoài miễn phí, vì tiếng ngườ
 | `FIRMWARE` | `make release` ở máy phát triển hay CI của mỗi repo (S3, S31): dựng ảnh ký (§7.6) rồi tải lên `api` | `PROJECT_VER`, đối lại với `esp_app_desc_t` trong ảnh | khoá gồm chip và board; `api` từ chối rollout tới board khác chip |
 | `MODELS` | job `pack` của web, hay `make models-release` ở máy phát triển | `img-<crc32 header>` như face attendance §7.7 | ảnh mang chip trong header; board kiểm lại lúc nạp |
 
-**Rollout.** `ADMIN` hay `OPERATOR` chọn một bản và một nhóm board. `api` phát URL tải có hạn cho từng board, gửi
+**Rollout.** `ADMIN` hay `ENGINEER` chọn một bản và một nhóm board. `api` phát URL tải có hạn cho từng board, gửi
 `down/ota` mang URL, sha256, cỡ, phiên bản, rồi theo `up/status` (`fw` mới, `last_ota_result`) để đánh dấu từng board
 `pending`, `downloading`, `done`, `failed`, `rolled_back`. App cứu hộ của board tải và kiểm như §7.6. Bản `MODELS` mang
 `minFwVersion`: board chạy firmware cũ hơn không được mời.
@@ -5313,9 +5322,9 @@ Một luật là: **phạm vi** (toàn hệ, nhóm board, hay board của một 
 
 | Hành động | Ai đặt được |
 |---|---|
-| Thông báo trong web, web push | mọi vai, trong phạm vi của mình |
-| Tạo việc cần làm ("kiểm tra thiết bị X") | `ADMIN`, `OPERATOR`, `USER` cho board của mình |
-| Gửi lệnh xuống board (chụp, đổi cấu hình) | chỉ `ADMIN` |
+| Thông báo trong web, web push | mọi vai; `USER` chỉ cho board của mình |
+| Tạo việc cần làm ("kiểm tra thiết bị X") | `ADMIN`, `ENGINEER`; `USER` cho board của mình |
+| Gửi lệnh xuống board (chụp, đổi cấu hình) | chỉ `ADMIN`: một luật chạy không người trông, lệnh sai lặp lại trên mọi board của phạm vi |
 
 `api` xét luật sự kiện ngay khi một tin MQTT tới, còn luật lịch chạy bằng job lặp của BullMQ. Mỗi lần bắn ghi
 `RuleFire` và một dòng kiểm toán; luật hỏng không chặn cầu MQTT.
@@ -5339,7 +5348,7 @@ ngay.
 | Model | sổ model theo nhánh và chip, số đo int8, ảnh model |
 | Phát hành | bản firmware và model, rollout, kết quả từng board |
 | Luật nhắc, Thông báo | §10.11 |
-| Người dùng, Kiểm toán, Hệ thống | vai; nhật ký; sức khoẻ service, GPU, ổ đĩa, hàng đợi job |
+| Tài khoản, Kiểm toán, Hệ thống | tài khoản và vai; nhật ký; sức khoẻ service, GPU, ổ đĩa, hàng đợi job |
 
 **Máy tính và điện thoại là hai mô hình, không phải một cái thu nhỏ** (chủ repo 03/12: theo đúng luật của face attendance
 §9.12, §9.21). Luật mang sang nguyên, chỉ đổi tên mục cho hệ này:
@@ -5347,7 +5356,7 @@ ngay.
 | | Màn rộng (máy tính) | Màn hẹp (điện thoại) |
 |---|---|---|
 | Khung | năm tầng của dashboard Cloudflare: thanh bên, thanh trên, tab phụ, đầu trang, thân; khối nội dung tối đa 1 400 px (`--width-shell`), không trang nào tự bó hẹp hơn | không thanh bên; thanh trên gọn còn chuông và tài khoản |
-| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thu mẫu · Thiết bị · Nhắc việc · Tôi. `ADMIN`, `ENGINEER`, `OPERATOR`: ô thứ năm là **Thêm**, mở phần còn lại |
+| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thu mẫu · Thiết bị · Nhắc việc · Tôi, đủ mọi màn của họ nên không có **Thêm**. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Job · Thêm. `ADMIN`: Trang chủ · Thiết bị · Job · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
 | Hành động chính | nút trong trang, bên phải đầu trang | **neo ở đáy, trong tầm ngón cái**; nút Thu và Xong của màn thu mẫu nằm ở đáy |
 | Bảng | nhiều cột | **mỗi dòng một thẻ** mang ba thông tin chính, chạm để mở; không cuộn ngang |
 | Bộ lọc | đúng một chỗ: thanh công cụ trên bảng, số đếm nằm trong chính lựa chọn ("Online · 3") | **tấm trượt lên từ đáy** (`LayerDialog`) |
@@ -5355,10 +5364,10 @@ ngay.
 
 - **Đích chạm 44 × 44 px theo loại con trỏ**, không theo bề ngang màn: nút, ô nhập, ô chọn 44 px dưới `pointer-coarse`, 40
   px với chuột. Hành động phá huỷ (xoá giọng, huỷ job, lùi bản) không nằm cạnh hành động thường dùng.
-- **Màn nào lên điện thoại, nói thẳng.** Mọi thứ của `USER` (thu mẫu, board của tôi, nhắc việc) thiết kế cho điện thoại
-  trước; xem thiết bị của `OPERATOR` dùng được trên điện thoại. Màn hỏng được dữ liệu ở quy mô lớn **chỉ có trên màn
-  rộng**: đóng băng dữ liệu, tạo job học, rollout OTA cho nhiều board, luật toàn hệ, xoá hàng loạt. Trên điện thoại chúng
-  hiện một câu nói rõ điều ấy, không vỡ âm thầm.
+- **Màn nào lên điện thoại, nói thẳng.** Thu mẫu, thiết bị và nhắc việc thiết kế cho điện thoại trước: đó là mọi màn của
+  `USER`, và kỹ sư dùng chúng khi đứng cạnh board. Màn hỏng được dữ liệu ở quy mô lớn **chỉ có trên màn rộng**: đóng
+  băng dữ liệu, tạo job học, rollout OTA cho nhiều board, luật toàn hệ, xoá hàng loạt. Trên điện thoại chúng hiện một câu
+  nói rõ điều ấy, không vỡ âm thầm.
 - **Mạng yếu là trạng thái thường.** Mẫu thu bằng trình duyệt lúc mất mạng xếp hàng trong IndexedDB, mang `clientKey` do
   máy sinh; `api` gặp khoá trùng thì trả lại đúng mẫu đã có, không báo lỗi; trang nói rõ "đang chờ gửi". Mỗi mẫu trong
   hàng chỉ gửi bằng phiên của chính người đã thu.
@@ -5421,7 +5430,7 @@ Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua mer
 | 2 | `RECORD_SAMPLE` và `up/sample` trên board, thu mẫu bằng micro của board; web trên board S3: cài đặt, thu và ngừng, việc thu và đòi thu lại | phiên thu chọn board ra mẫu qua AFE, có `utcMs`; trên điện thoại nối board C, một câu bị đòi thu lại rồi đạt |
 | 3 | phiên bản dữ liệu, job `build`, `train`, `ptq`, `pack` qua `worker`, sổ model theo chip | một run `wake` học trên web, int8 cho cả S3 và S31, ảnh model |
 | 4 | phát hành và rollout OTA | một bản `MODELS` lên board C qua web, board báo bản mới |
-| 5 | luật nhắc, thông báo, kiểm toán, màn người dùng | luật "board offline 10 phút" bắn thông báo đúng một lần mỗi lần nguội |
+| 5 | luật nhắc, thông báo, kiểm toán, màn tài khoản | luật "board offline 10 phút" bắn thông báo đúng một lần mỗi lần nguội |
 | 6 | chuyển sang máy chủ GPU của công ty, xác thực board qua `api`, TLS, sao lưu | `make web-move-check` qua trên máy chủ; một job học chạy GPU ở đó |
 
 Backlog chi tiết là epic E16 của `docs/TASKS.md`.
