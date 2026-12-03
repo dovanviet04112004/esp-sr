@@ -1788,6 +1788,15 @@ hai điều sau đúng:
 Run sản phẩm `20261007_439d763-dirty_f438bd` chấm cùng thước, trên cao độ của hợp đồng v9. Lượt học cuối của S31 phải hơn
 nó ở cùng số nhận nhầm, không chỉ hơn G1, G2.
 
+**Lượt chẩn đoán D1** (chủ repo, 03/12). Học tiếp run sản phẩm trên `command/v9`, float hay QAT, hạ lỗi đơn vị trên câu
+mô phỏng mà làm mất 10–15 lệnh trên phiên thu thật (`measurements/command.md` §17): có thứ trong bản dựng v9 làm mạng
+khái quát kém sang tiếng thật. Bản dựng ấy khác bản run sản phẩm học ở hai chỗ: cao độ lúc học (của hợp đồng, int8 chạy
+luồng, so với SwiftF0 float cả phiên của `pitch_source`) và lượt mô phỏng phòng, nhiễu chạy lại. D1 học như G1 trên split
+`command/v9_swiftf0`: file split chép nguyên byte từ v9, log-mel nối cứng từ bản dựng v9 (`simulate.mel_from: v9`, chỉ
+nối khi mô phỏng lại ra trùng từng bit), cao độ SwiftF0 float cả phiên như run sản phẩm. Chấm cùng thước trên cao độ
+hợp đồng v9. Ra gần run sản phẩm thì thủ phạm là cao độ lúc học, và lượt cuối của S31 học trên cao độ ấy; ra gần G1, G2
+thì thủ phạm là lượt mô phỏng của bản dựng v9.
+
 Các biến thể thắng gộp vào lượt học cuối của S31 trên `command/v9_esp32s31_ulunas` (KẾ HOẠCH S31 §3.9). B vào lượt ấy theo
 quyết định của chủ repo (03/12) dù chưa thắng theo luật trên: ở 1 trên 150 câu nó hơn G2 4 câu, chưa quá n, nhưng không kém
 lượt G nào ở cùng số nhận nhầm và chỉ thêm mỗi lớp một phép chiếu 1×1 từ ba chiều cao độ (`measurements/command.md` §16).
