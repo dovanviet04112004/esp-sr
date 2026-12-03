@@ -50,7 +50,11 @@
     "health": "Health",
     "groupOps": "Operations",
     "groupModels": "Models",
-    "groupAdmin": "Administration"
+    "groupAdmin": "Administration",
+    "devicesMap": "Map",
+    "captures": "Pictures",
+    "capturesAll": "Captures",
+    "journal": "Journal"
   },
   "search": {
     "placeholder": "Search pages…",

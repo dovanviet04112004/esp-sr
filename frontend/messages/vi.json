@@ -50,7 +50,11 @@
     "health": "Sức khoẻ",
     "groupOps": "Vận hành",
     "groupModels": "Mô hình",
-    "groupAdmin": "Quản trị"
+    "groupAdmin": "Quản trị",
+    "devicesMap": "Bản đồ",
+    "captures": "Ảnh",
+    "capturesAll": "Ảnh chụp",
+    "journal": "Nhật ký"
   },
   "search": {
     "placeholder": "Tìm trang…",

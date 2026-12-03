@@ -5,6 +5,7 @@ import {
   DatabaseIcon,
   FileAudioIcon,
   FlaskIcon,
+  ImagesIcon,
   GearIcon,
   MicrophoneIcon,
   RocketLaunchIcon,
@@ -22,7 +23,7 @@ export type NavKey = keyof (typeof viMessages)["nav"];
 export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
-type SectionKey = "devices" | "samples" | "language" | "data" | "training" | "shipping" | "system";
+type SectionKey = "devices" | "captures" | "samples" | "language" | "data" | "training" | "shipping" | "system";
 
 export interface NavItem {
   href: string;
@@ -33,6 +34,8 @@ export interface NavItem {
   roles: readonly Role[];
   /** Sibling pages of one sidebar entry, joined by the section bar (KEHOACH 10.12). */
   section?: SectionKey;
+  /** On a phone the top bar carries it, so the tab bar and its sheet leave it out. */
+  topBar?: boolean;
 }
 
 interface NavGroup {
@@ -47,6 +50,7 @@ interface Section {
 
 const SECTIONS: Record<SectionKey, Section> = {
   devices: { key: "devices", icon: CpuIcon },
+  captures: { key: "captures", icon: ImagesIcon },
   samples: { key: "samples", icon: FileAudioIcon },
   language: { key: "language", icon: TextAaIcon },
   data: { key: "data", icon: DatabaseIcon },
@@ -60,6 +64,7 @@ export interface NavEntry {
   key: NavKey;
   short: NavKey;
   icon: IconType;
+  topBar: boolean;
   members: NavItem[];
 }
 
@@ -82,8 +87,11 @@ const NAV: NavGroup[] = [
     key: "groupOps",
     items: [
       { href: "/devices", key: "devicesList", icon: CpuIcon, roles: EVERYONE, section: "devices" },
+      { href: "/devices/map", key: "devicesMap", icon: CpuIcon, roles: EVERYONE, section: "devices" },
       { href: "/devices/pending", key: "devicesPending", icon: CpuIcon, roles: STAFF, section: "devices" },
       { href: "/sites", key: "sites", icon: CpuIcon, roles: STAFF, section: "devices" },
+      { href: "/captures", key: "capturesAll", icon: ImagesIcon, roles: EVERYONE, section: "captures" },
+      { href: "/journal", key: "journal", icon: ImagesIcon, roles: EVERYONE, section: "captures" },
       { href: "/releases", key: "releasesList", icon: RocketLaunchIcon, roles: STAFF, section: "shipping" },
       { href: "/rollouts", key: "rollouts", icon: RocketLaunchIcon, roles: STAFF, section: "shipping" },
       { href: "/rules", key: "rules", short: "rulesShort", icon: BellRingingIcon, roles: EVERYONE },
@@ -119,7 +127,7 @@ const NAV: NavGroup[] = [
   },
   {
     key: "groupMe",
-    items: [{ href: "/me", key: "me", icon: UserCircleIcon, roles: EVERYONE }],
+    items: [{ href: "/me", key: "me", icon: UserCircleIcon, roles: EVERYONE, topBar: true }],
   },
 ];
 
@@ -146,6 +154,7 @@ export function entriesFor(role: Role): EntryGroup[] {
         key: section?.key ?? item.key,
         short: item.short ?? section?.key ?? item.key,
         icon: section?.icon ?? item.icon,
+        topBar: item.topBar ?? false,
         members: [item],
       });
     }
@@ -217,7 +226,7 @@ export function homeFor(_role: Role): string {
 
 // At most five slots, and a user's five are all their screens (KEHOACH 10.12): staff trade the fifth for "More".
 const TABS: Record<Role, string[]> = {
-  USER: ["/overview", "/record", "/devices", "/rules", "/me"],
+  USER: ["/overview", "/devices", "/captures", "/record", "/rules"],
   ENGINEER: ["/overview", "/record", "/devices", "/jobs"],
   ADMIN: ["/overview", "/devices", "/jobs", "/releases"],
 };
@@ -229,7 +238,7 @@ export interface TabLayout {
 }
 
 export function tabsFor(role: Role): TabLayout {
-  const groups = entriesFor(role);
+  const groups = entriesFor(role).map((group) => ({ ...group, entries: group.entries.filter((entry) => !entry.topBar) }));
   const flat = groups.flatMap((group) => group.entries);
   const items = TABS[role].map((href) => flat.find((entry) => entry.href === href)).filter((e): e is NavEntry => !!e);
   const taken = new Set(items.map((entry) => entry.href));
