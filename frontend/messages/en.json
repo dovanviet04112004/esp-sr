@@ -183,8 +183,6 @@
   "devices": {
     "title": "Devices",
     "lead": "Your boards; news arrives at once, no reload.",
-    "pendingTitle": "Waiting",
-    "pendingLead": "Boards on the broker that are not in the registry yet. Pick one or more and take them in at once.",
     "colDevice": "Board",
     "colState": "State",
     "colFw": "Firmware",

@@ -183,8 +183,6 @@
   "devices": {
     "title": "Thiết bị",
     "lead": "Các board của bạn; tin mới tới ngay, không cần tải lại.",
-    "pendingTitle": "Chờ nhận",
-    "pendingLead": "Board đã nối broker nhưng chưa có trong sổ. Chọn một hay nhiều board rồi nhận cả loạt.",
     "colDevice": "Board",
     "colState": "Trạng thái",
     "colFw": "Firmware",
