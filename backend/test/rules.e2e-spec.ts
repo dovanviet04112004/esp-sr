@@ -145,6 +145,33 @@ describe("reminder rules and the notifications they send (e2e)", () => {
     assert.deepEqual([done.body.todo, done.body.unread], [0, 0]);
   });
 
+  it("fires on a heartbeat short of RAM, and on a failed OTA once for one firmware", async () => {
+    const ram = await rule("owner", { scope: "DEVICE", deviceId: mine, trigger: "RAM_LOW", params: { kib: 40 }, cooldownMin: 30 });
+    assert.equal(ram.status, 200, ram.text);
+    const beat = (minBytes: number) => ({
+      deviceId: mine,
+      fw: "0.1.2",
+      uptimeS: 100,
+      heapInternalFree: 90_000,
+      heapInternalMin: minBytes,
+      dmaOverflows: 0,
+      framesDropped: 0,
+      cleanDropped: 0,
+      eventsDropped: 0,
+    });
+    await mqtt.ingest(`sr/${mine}/up/heartbeat`, Buffer.from(JSON.stringify(beat(60 * 1024))), false, new Date());
+    assert.equal(await toldOf(ram.body.id), 0);
+    await mqtt.ingest(`sr/${mine}/up/heartbeat`, Buffer.from(JSON.stringify(beat(30 * 1024))), false, new Date());
+    assert.equal(await toldOf(ram.body.id), 1);
+    const ota = await rule("engineer", { scope: "DEVICE", deviceId: mine, trigger: "OTA_FAILED", params: {}, cooldownMin: 1 });
+    const status = (fw: string, lastOtaResult: string) => Buffer.from(JSON.stringify({ deviceId: mine, state: "ONLINE", fw, lastOtaResult }));
+    await mqtt.ingest(`sr/${mine}/up/status`, status("0.1.2", "SHA256_MISMATCH"), false, new Date());
+    await mqtt.ingest(`sr/${mine}/up/status`, status("0.1.2", "SHA256_MISMATCH"), false, new Date(Date.now() + 5 * MS_PER_MIN));
+    assert.equal(await toldOf(ota.body.id), 1, "the same failure reported on the next start fires no more");
+    await mqtt.ingest(`sr/${mine}/up/status`, status("0.1.3", "ROLLED_BACK"), false, new Date());
+    assert.equal(await toldOf(ota.body.id), 2);
+  });
+
   it("fires on a detection of the chosen class, and on a failed job once", async () => {
     const person = await rule("engineer", { scope: "OWNER", ownerId: users.owner.id, trigger: "DETECTION", params: { className: "person", minScore: 0.5 } });
     assert.equal(person.status, 200, person.text);

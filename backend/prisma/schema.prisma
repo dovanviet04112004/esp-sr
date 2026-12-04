@@ -727,6 +727,9 @@ enum RuleScope {
 /// What fires a rule; each kind has its own parameters, checked by the rules module's schema of that kind.
 enum RuleTrigger {
   DEVICE_OFFLINE
+  DROPS_ABOVE
+  RAM_LOW
+  RSSI_WEAK
   GPS_LOST
   ANTENNA_OPEN
   TEMP_ABOVE
@@ -734,7 +737,9 @@ enum RuleTrigger {
   IR_ACTIVE
   GEOFENCE_EXIT
   DETECTION
+  CAPTURE_STUCK
   JOB_FAILED
+  OTA_FAILED
   SAMPLES_WAITING
   DAILY_SILENT
 }
