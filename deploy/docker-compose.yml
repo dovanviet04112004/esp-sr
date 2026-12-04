@@ -152,6 +152,8 @@ services:
       EVENT_KEEP_DAYS: ${EVENT_KEEP_DAYS:-90}
       SENSOR_KEEP_DAYS: ${SENSOR_KEEP_DAYS:-90}
       KEEP_SWEEP_SECONDS: ${KEEP_SWEEP_SECONDS:-3600}
+      # How often the reminder rules nothing arrives to wake are judged (KEHOACH 10.11).
+      RULES_SWEEP_SECONDS: ${RULES_SWEEP_SECONDS:-60}
       # The shares of a frozen dataset's speakers in val and test when its form leaves them empty (KEHOACH 10.9).
       DATASET_VAL_SHARE: ${DATASET_VAL_SHARE:-0.1}
       DATASET_TEST_SHARE: ${DATASET_TEST_SHARE:-0.2}

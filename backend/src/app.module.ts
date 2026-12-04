@@ -10,6 +10,8 @@ import { ClaimsModule } from "./modules/claims/claims.module.js";
 import { CommandsModule } from "./modules/commands/commands.module.js";
 import { DatasetsModule } from "./modules/datasets/datasets.module.js";
 import { DevicesModule } from "./modules/devices/devices.module.js";
+import { NotificationsModule } from "./modules/notifications/notifications.module.js";
+import { RulesModule } from "./modules/rules/rules.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { MqttModule } from "./modules/mqtt/mqtt.module.js";
 import { PhrasesModule } from "./modules/phrases/phrases.module.js";
@@ -45,6 +47,8 @@ import { QueueModule } from "./queue/queue.module.js";
     SamplesModule,
     RecordingModule,
     DatasetsModule,
+    NotificationsModule,
+    RulesModule,
     SearchModule,
     JobsModule,
     ReleasesModule,

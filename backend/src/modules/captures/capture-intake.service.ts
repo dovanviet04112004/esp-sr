@@ -15,6 +15,8 @@ import { MqttService } from "../mqtt/mqtt.service.js";
 export const CAPTURE_BUCKET = "captures";
 /** The bus event a newly stored capture with a voice note travels on, carrying its id, for the transcribe queue. */
 export const NOTE_STORED = "capture.note_stored";
+/** A capture written for the first time, with its detections, for the rules that watch them (KEHOACH 10.11). */
+export const CAPTURE_STORED = "capture.stored";
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
 const SUFFIX = { IMAGE: "jpg", NOTE: "wav" } as const;
@@ -146,7 +148,7 @@ export class CaptureIntake {
     const written = await this.write(name, payload, record.receivedAt, image, note);
     await this.mqtt.send("ack", board.deviceId, { boot: payload.capture.boot, captureSeq: payload.capture.captureSeq });
     if (written && note) {
-      this.bus.emit(NOTE_STORED, written);
+      this.bus.emit(NOTE_STORED, written.id);
     }
     if (written) {
       this.bus.emit(BOARD_FEED, {
@@ -154,19 +156,22 @@ export class CaptureIntake {
         deviceId: board.deviceId,
         ownerId: board.ownerId,
         active: true,
-        body: { id: written },
+        body: { id: written.id },
       } satisfies BoardFeed);
+    }
+    if (written?.made) {
+      this.bus.emit(CAPTURE_STORED, written.id);
     }
   }
 
-  /** The capture's id when this call wrote or improved it; null when the capture is already held as it is. */
+  /** The capture this call wrote, or improved with a board clock; null when it is already held as it is. */
   private write(
     name: CaptureName,
     payload: RecordPayload,
     receivedAt: Date,
     image: CaptureArrival | null,
     note: CaptureArrival | null,
-  ): Promise<string | null> {
+  ): Promise<{ id: string; made: boolean } | null> {
     const { capture, detections, sensors } = payload;
     const key = { ...name, uptimeMs: BigInt(capture.uptimeMs) };
     const time = takenAt(capture, receivedAt);
@@ -178,7 +183,7 @@ export class CaptureIntake {
           return null;
         }
         await tx.capture.update({ where: { id: held.id }, data: { takenAt: time.at, clock: time.clock, listedAt: time.at } });
-        return held.id;
+        return { id: held.id, made: false };
       }
       const fix = sensors?.gps.hasFix ? { latE7: sensors.gps.latE7, lonE7: sensors.gps.lonE7 } : {};
       const created = await tx.capture.create({
@@ -207,7 +212,7 @@ export class CaptureIntake {
         },
         select: { id: true },
       });
-      return created.id;
+      return { id: created.id, made: true };
     });
   }
 }

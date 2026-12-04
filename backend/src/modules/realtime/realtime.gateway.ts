@@ -11,6 +11,7 @@ import type { Env } from "../../config/env.schema.js";
 import { AuthService } from "../auth/auth.service.js";
 import { JWT_ALGORITHM, SESSIONS_CUT, type AccessClaims, type SessionsCut } from "../auth/auth.types.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
+import { USER_FEED, type UserFeed } from "../notifications/notifications.service.js";
 
 /** The path Traefik sends to the api for sockets (KEHOACH 10.2). */
 export const SOCKET_PATH = "/ws";
@@ -87,6 +88,17 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       const staff = STAFF.has(watcher.role);
       if (staff || (news.active && news.ownerId === watcher.userId)) {
         this.server?.to(id).emit(news.feed, { deviceId: news.deviceId, body: news.body });
+      }
+    }
+  }
+
+  /** A person's own news goes to that person's sockets and nobody else's. */
+  @OnEvent(USER_FEED)
+  publishToUser(news: UserFeed): void {
+    const now = Date.now();
+    for (const [id, watcher] of this.watchers) {
+      if (watcher.userId === news.userId && this.alive(id, watcher, now)) {
+        this.server?.to(id).emit(news.feed, news.body);
       }
     }
   }

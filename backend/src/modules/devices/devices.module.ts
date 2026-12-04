@@ -7,6 +7,6 @@ import { DevicesService } from "./devices.service.js";
 @Module({
   controllers: [DevicesController],
   providers: [DevicesService, BoardOps],
-  exports: [DevicesService],
+  exports: [DevicesService, BoardOps],
 })
 export class DevicesModule {}
