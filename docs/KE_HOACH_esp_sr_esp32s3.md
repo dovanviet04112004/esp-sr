@@ -2961,7 +2961,7 @@ esp-sr/
 ├── deploy/        Docker Compose: broker MQTT và cả hệ web — chỉ hạ tầng chạy, không chứa CI
 ├── hardware/      README.md · datasheets/INDEX.md · giá đỡ dàn micro (file in 3D nguồn)
 ├── tools/         script ngang khối: gen_contracts · check_comments · check_layers
-│                   · check_purity · budget; tests/ kiểm chính các script ấy
+│                   · check_purity · budget · places_vn; tests/ kiểm chính các script ấy
 └── docs/
     ├── KE_HOACH_esp_sr_esp32s3.md       # kiến trúc — nguồn sự thật
     ├── tong_quan_version_5.md           # lý do và bậc thang thuật toán
@@ -3038,6 +3038,8 @@ contracts/
 ├── stream/frame.yaml              # khuôn nhị phân một khung của luồng tiếng TCP (§7.4)
 ├── commands/default_vi.json       # bộ lệnh mặc định, hợp lệ theo command_set.schema.json
 ├── responses/vi.json              # id câu trả lời → chữ cho synth, tên mẩu cho ghép mẩu
+├── places_vn.json                 # tỉnh, phường/xã và mã theo danh mục hành chính hai cấp từ 01/7/2025 (§10.5),
+│                                  #   kèm nguồn ghim và giấy phép; tools/places_vn.py làm mới
 ├── golden/                        # ✅ COMMIT — Python sinh, C kiểm
 │   └── <khối>/{case_000.gold, …, tolerance.yaml}
 ├── models.lock.json               # model đang deploy: file, sha256, run_id, nguồn dữ liệu
@@ -3061,6 +3063,7 @@ contracts/
 | `schema/` | `firmware/components/net_mqtt/include/gen_payload.h` | `svc_report`, `svc_dialog`, `main` |
 | `schema/` | `host/src/srhost/generated/payload.py` | `host` |
 | `mqtt_topics.yaml` | `net_mqtt/include/gen_topics.h`, `host/src/srhost/generated/topics.py` | `net_mqtt`, `host` |
+| `places_vn.json` | `backend/src/common/generated/places.ts`, `frontend/lib/generated/places.ts`, cả hai ngoài `index.ts` | `api` kiểm mã và gọi tên địa chỉ; ô địa chỉ của web nạp nó lười, chỉ khi mở form |
 
 **`gen_payload.h` nằm ở `net_mqtt`, không ở `common`.** Payload dựng bằng cJSON, và `common` phải là
 header thuần để `dsp_spec` với `dsp_afe` dịch được trên máy tính mà không kéo theo thư viện JSON.
@@ -4070,6 +4073,7 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | Tiếng bíp: tần số, số tiếng, độ dài, mức | `contracts/tones.yaml` | `gen_tones.h` |
 | Cỡ ảnh, chất lượng JPEG, số khung chờ phơi sáng, khuôn khúc ảnh, id của hai lệnh ảnh, năm sớm nhất và khoảng nhận giờ GPS, múi giờ mặc định | `contracts/vision.yaml` | `gen_vision.h` · `srhost.generated.vision` |
 | Model đang deploy, sha256 | `contracts/models.lock.json` | đọc file |
+| Danh mục hành chính: tỉnh, phường/xã, mã, nguồn ghim | `contracts/places_vn.json`, làm mới bằng `tools/places_vn.py` | `places.ts` sinh cho `api` và web |
 | Bộ lệnh mặc định, câu trả lời | `contracts/commands/`, `contracts/responses/` | nướng vào LittleFS |
 | Ngưỡng khớp golden | `contracts/golden/<khối>/tolerance.yaml` | đọc file |
 | Hệ số hiệu chuẩn từng board | NVS `calib/*` (§6.2) | `sys_storage` — **số đo**, không phải hằng số |
@@ -4105,6 +4109,7 @@ backend/
     │   ├── dto/error-body.dto.ts     # khuôn lỗi duy nhất: statusCode, message là mã, fields, path, ts
     │   ├── dto/{pagination, cursor}.dto.ts   # skip/take có trần, con trỏ (khoá, id), đếm có trần (§10.12)
     │   ├── local-day.ts              # một ngày của bộ lọc theo APP_TIMEZONE thành hai mốc UTC (§10.12)
+    │   ├── places.ts                 # mã tỉnh, phường/xã thành tên và địa chỉ đầy đủ, kiểm xã thuộc tỉnh (§10.5)
     │   ├── filters/all-exceptions.filter.ts   # mọi lỗi ra ErrorBody; lỗi lạ chỉ ra INTERNAL_ERROR
     │   ├── decorators/api-docs.decorator.ts   # ApiErrors: mỗi mã lỗi của thao tác một dòng trong Swagger
     │   ├── decorators/{public, roles, scoped, viewer, audited}.decorator.ts   # khai trên route, guard và Swagger đọc lại
@@ -4186,6 +4191,7 @@ frontend/
 │   ├── ui/filter-bar.tsx             # tìm và lọc trên bảng, số đếm trong lựa chọn; tấm trượt trên điện thoại (face attendance)
 │   ├── ui/{date-field.tsx, optional.tsx}   # ô ngày: lịch của Kumo trên máy tính, bánh xe ngày của máy trên điện thoại
 │   ├── ui/notify.ts                  # thông báo nổi: mọi thao tác kết thúc bằng "xong" hay câu lỗi
+│   ├── ui/contact-fields.tsx         # số điện thoại, email, địa chỉ: một bộ ô cho Tài khoản, Tôi và Nhận máy (§10.5)
 │   ├── tables/{data-table.tsx, card-list.tsx}   # bảng trên máy tính, thẻ trên điện thoại, chọn nhiều dòng (face attendance)
 │   ├── devices/{shared.tsx, add-devices.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp thêm, nhận, sửa; thẻ một board
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
@@ -5221,7 +5227,7 @@ của board qua `down/sample_result`.
 
 | Bảng | Trường chính | Ghi chú |
 |---|---|---|
-| `User`, `Session` | tên, vai, `email`, `phone`, `address`, mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo. Tên đăng nhập là `email` hay `phone`: mỗi tài khoản có ít nhất một, không cái nào trùng giữa hai tài khoản. Người dùng cuối có thể không có email (chủ repo 04/12: nông dân), nên `USER` luôn có `phone` và `email` không bắt buộc; `address` không bắt buộc. `phone` lưu một dạng: bỏ dấu cách, chấm, gạch, ngoặc; `+84` thành `0` |
+| `User`, `Session` | tên, vai, `email`, `phone`, địa chỉ (`provinceCode`, `wardCode`, `addressLine`), mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo. Tên đăng nhập là `email` hay `phone`: mỗi tài khoản có ít nhất một, không cái nào trùng giữa hai tài khoản. Người dùng cuối có thể không có email (chủ repo 04/12: nông dân), nên `USER` luôn có `phone` và `email` không bắt buộc. `phone` lưu một dạng: bỏ dấu cách, chấm, gạch, ngoặc; `+84` thành `0`. Địa chỉ không bắt buộc, nhưng đã ghi thì theo danh mục hành chính hai cấp từ 01/7/2025 (Quyết định 19/2025/QĐ-TTg, `contracts/places_vn.json`): mã tỉnh 2 số, mã phường/xã 5 số thuộc đúng tỉnh ấy, cả hai cùng có; `addressLine` (số nhà, đường, thôn, ấp) chỉ đi kèm hai mã ấy. Tên tỉnh, xã gọi từ mã lúc hiện, nên danh mục đổi tên thì địa chỉ đổi theo |
 | `DeviceGroup` | tên; các board của nhóm | đích của rollout và phạm vi của luật nhắc; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng. Chỗ đặt board nằm trong tên của nó |
 | `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
@@ -5432,6 +5438,9 @@ trùng tên nó:
 | | Huấn luyện | Job (`/jobs`) · Model (`/models`) | `ADMIN`, `ENGINEER` | tạo job từ danh mục lệnh, nhật ký trực tiếp, so run; sổ model theo nhánh và chip |
 | Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản, vai và liên hệ, tìm theo tên, email, số điện thoại; nhật ký; service, GPU, ổ đĩa, hàng đợi job |
 | Cá nhân | Tôi | — (`/me`) | mọi vai | tên và liên hệ của chính mình (số điện thoại, email, địa chỉ), giao diện, ngôn ngữ |
+
+**Địa chỉ nhập theo danh mục** ở mọi form có nó (Nhận máy, Tài khoản, Tôi): chọn tỉnh/thành, rồi phường/xã của tỉnh
+ấy, gõ để lọc kể cả không dấu, rồi một dòng số nhà, đường, thôn, ấp. Không có ô huyện: cấp huyện đã bỏ từ 01/7/2025.
 
 Ngoài khung, cạnh trang đăng nhập, có trang **Nhận máy** (`/claim?code=…`, §10.6): ai cầm link cũng mở được, một cột
 như cửa đăng nhập. Nó hiện mã board của link, rồi theo người đang mở: đã đăng nhập bằng `USER` thì một nút thêm board
