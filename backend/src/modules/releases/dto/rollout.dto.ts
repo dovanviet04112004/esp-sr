@@ -13,11 +13,11 @@ const DEVICE_EXAMPLE = "sr-30eda01e4630";
 export const ROLLOUT_STATES = ["DONE", "WAITING", "EXPIRED", "UPDATING", "ROLLED_BACK", "FAILED", "INTERRUPTED"] as const;
 export type RolloutState = (typeof ROLLOUT_STATES)[number];
 
-/** What the Rollout tab filters by: still moving, finished, or ended without the release. */
+/** How an offer of a release stands for a board: still moving, finished, or ended without the release. */
 export const ROLLOUT_SHOWS = ["active", "done", "failed"] as const;
 export type RolloutShow = (typeof ROLLOUT_SHOWS)[number];
 
-/** What a release's board list filters by: the ones an offer can go to now, then as the Rollout tab. */
+/** What a release's board list filters by: the ones an offer can go to now, then how its offer stands. */
 export const RELEASE_BOARD_SHOWS = ["offerable", ...ROLLOUT_SHOWS] as const;
 export type ReleaseBoardShow = (typeof RELEASE_BOARD_SHOWS)[number];
 
@@ -121,25 +121,6 @@ class RolloutBoardFields {
   modelsVersion!: string | null;
 }
 
-export class RolloutRowView extends RolloutBoardFields {
-  @ApiPropertyOptional({ nullable: true, description: "Chip board báo", example: "esp32s3" })
-  chip!: string | null;
-
-  @ApiPropertyOptional({ nullable: true, description: "Loại board", example: "C" })
-  board!: string | null;
-
-  @ApiProperty({ type: OfferView, description: "Lời mời gần nhất tới board" })
-  offer!: OfferView;
-}
-
-export class RolloutPageView {
-  @ApiProperty({ type: [RolloutRowView], description: "Các board của trang, mời gần nhất trước" })
-  rows!: RolloutRowView[];
-
-  @ApiProperty({ description: "Số board khớp bộ lọc", example: 3 })
-  total!: number;
-}
-
 export class RolloutCountsView {
   @ApiProperty({ description: "Mọi board đã được mời", example: 9 })
   all!: number;
@@ -152,19 +133,6 @@ export class RolloutCountsView {
 
   @ApiProperty({ description: "Lỗi: EXPIRED, ROLLED_BACK, FAILED, INTERRUPTED", example: 1 })
   failed!: number;
-}
-
-export class ListRolloutsDto extends OffsetPageDto {
-  @ApiPropertyOptional({ maxLength: SEARCH_MAX, description: "Tìm trong mã board, tên board (không phân biệt dấu) và phiên bản được mời", example: "sr-30ed" })
-  @IsOptional()
-  @IsString()
-  @MaxLength(SEARCH_MAX)
-  search?: string;
-
-  @ApiPropertyOptional({ enum: ROLLOUT_SHOWS, description: "active: đang chạy; done: xong; failed: kết thúc mà chưa lên bản", example: "failed" })
-  @IsOptional()
-  @IsIn(ROLLOUT_SHOWS)
-  show?: RolloutShow;
 }
 
 export class ReleaseBoardRowView extends RolloutBoardFields {
@@ -226,7 +194,14 @@ export class BoardUpdateView {
   @ApiPropertyOptional({ type: OfferView, nullable: true, description: "Lời mời gần nhất tới board, trống khi chưa có" })
   offer!: OfferView | null;
 
-  @ApiProperty({ type: [NewestReleaseView], description: "Bản FIRMWARE rồi bản MODELS mới nhất cho chip và board của nó, loại nào chưa có bản thì vắng" })
+  @ApiPropertyOptional({
+    type: OfferReleaseBriefView,
+    nullable: true,
+    description: "Bước board tự cài sau lời mời đang chạy, khi lần bấm Cập nhật còn dở; trống khi lời mời ấy là bước cuối",
+  })
+  next!: OfferReleaseBriefView | null;
+
+  @ApiProperty({ type: [NewestReleaseView], description: "Bản FIRMWARE, MODELS rồi VISION mới nhất cho chip và board của nó, loại nào chưa có bản thì vắng" })
   newest!: NewestReleaseView[];
 }
 
@@ -240,14 +215,16 @@ export class ReleaseLinkDto {
   sig!: string;
 }
 
-export class UpdateTargetDto {
-  @ApiProperty({ enum: CHIPS, description: "Chip của đích", example: "esp32s3" })
+export class UpdateFleetDto {
+  @ApiPropertyOptional({ enum: CHIPS, description: "Chỉ board của chip này; để trống là mọi chip", example: "esp32s3" })
+  @IsOptional()
   @IsIn(CHIPS)
-  chip!: string;
+  chip?: string;
 
-  @ApiProperty({ description: "Loại board của đích, như B hay C", example: "C" })
+  @ApiPropertyOptional({ description: "Chỉ board của loại này, như B hay C; để trống là mọi loại", example: "C" })
+  @IsOptional()
   @Matches(BOARD)
-  board!: string;
+  board?: string;
 }
 
 export class FleetBoardView {
@@ -261,6 +238,14 @@ export class FleetBoardView {
   step!: OfferReleaseBriefView;
 }
 
+export class FleetReleaseView extends OfferReleaseBriefView {
+  @ApiProperty({ format: "date-time", description: "Lúc api nhận bản, giờ UTC", example: "2026-12-04T09:15:42.120Z" })
+  createdAt!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Ghi chú máy gửi kèm", example: "Sửa lỗi nối lại Wi-Fi" })
+  note!: string | null;
+}
+
 export class FleetTargetView {
   @ApiProperty({ enum: CHIPS, description: "Chip của đích", example: "esp32s3" })
   chip!: string;
@@ -268,14 +253,14 @@ export class FleetTargetView {
   @ApiProperty({ description: "Loại board của đích", example: "C" })
   board!: string;
 
-  @ApiPropertyOptional({ type: OfferReleaseBriefView, nullable: true, description: "Bản firmware mới nhất của đích, trống khi chưa có" })
-  firmware!: OfferReleaseBriefView | null;
+  @ApiPropertyOptional({ type: FleetReleaseView, nullable: true, description: "Bản firmware mới nhất của đích, trống khi chưa có" })
+  firmware!: FleetReleaseView | null;
 
-  @ApiPropertyOptional({ type: OfferReleaseBriefView, nullable: true, description: "Ảnh model mới nhất của đích, trống khi chưa có" })
-  models!: OfferReleaseBriefView | null;
+  @ApiPropertyOptional({ type: FleetReleaseView, nullable: true, description: "Ảnh model mới nhất của đích, trống khi chưa có" })
+  models!: FleetReleaseView | null;
 
-  @ApiPropertyOptional({ type: OfferReleaseBriefView, nullable: true, description: "Ảnh thị giác mới nhất của đích, chỉ đích có camera; trống khi chưa có" })
-  vision!: OfferReleaseBriefView | null;
+  @ApiPropertyOptional({ type: FleetReleaseView, nullable: true, description: "Ảnh thị giác mới nhất của đích, chỉ đích có camera; trống khi chưa có" })
+  vision!: FleetReleaseView | null;
 
   @ApiProperty({ description: "Số board đã nhận của đích", example: 12 })
   boards!: number;

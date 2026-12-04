@@ -31,8 +31,11 @@ const BOARD_DOC = { description: "Loại board, như B hay C", example: "C" } as
 // A batch past this goes in more than one request.
 export const BATCH_MAX = 500;
 // The states the list filters by; online and offline only mean something for a board in the registry.
-export const SHOWS = ["online", "offline", "pending"] as const;
+export const SHOWS = ["online", "offline", "pending", "update"] as const;
 export type Show = (typeof SHOWS)[number];
+/** A board row's update label (KEHOACH 10.10): behind the newest, moving to it, or stopped by a failed attempt. */
+export const BOARD_UPDATES = ["BEHIND", "UPDATING", "FAILED"] as const;
+export type BoardUpdate = (typeof BOARD_UPDATES)[number];
 const SEARCH_MAX = 64;
 
 export class DeviceOwnerView {
@@ -119,6 +122,17 @@ export class DeviceView {
 
   @ApiPropertyOptional({ nullable: true, description: "Mã board từ chối bộ lệnh, kèm mã lệnh nếu có", example: "COMMANDS_INVALID:mo_den" })
   commandsRefusal!: string | null;
+
+  @ApiPropertyOptional({
+    enum: BOARD_UPDATES,
+    enumName: "BoardUpdate",
+    nullable: true,
+    description:
+      "Nhãn cập nhật của board trong sổ: BEHIND chưa chạy bản mới nhất của chip và board của nó; UPDATING đang cập nhật; FAILED lần " +
+      "cập nhật gần nhất lỗi hay bị quay về; trống khi board chạy mọi bản mới nhất, chưa có bản nào, hay board chờ nhận",
+    example: "BEHIND",
+  })
+  update!: BoardUpdate | null;
 }
 
 export class DeviceEventView {
@@ -268,7 +282,13 @@ export class ListDevicesDto extends OffsetPageDto {
   @MaxLength(SEARCH_MAX)
   search?: string;
 
-  @ApiPropertyOptional({ enum: SHOWS, description: "online, offline: board trong sổ; pending: board chờ nhận, chỉ ADMIN, ENGINEER thấy", example: "online" })
+  @ApiPropertyOptional({
+    enum: SHOWS,
+    description:
+      "online, offline: board trong sổ; pending: board chờ nhận, chỉ ADMIN, ENGINEER thấy; update: board trong sổ chưa chạy bản mới nhất " +
+      "của chip và board của nó",
+    example: "online",
+  })
   @IsOptional()
   @IsIn(SHOWS)
   show?: Show;
@@ -315,6 +335,9 @@ export class DeviceCountsView {
 
   @ApiProperty({ description: "Board chờ nhận; luôn 0 với USER", example: 3 })
   pending!: number;
+
+  @ApiProperty({ description: "Board trong sổ chưa chạy bản mới nhất của chip và board của nó (lọc update)", example: 2 })
+  update!: number;
 
   @ApiProperty({ type: ChipCountsView, description: "Số board theo chip đã khai" })
   chips!: ChipCountsView;

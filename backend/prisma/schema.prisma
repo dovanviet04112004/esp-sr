@@ -106,6 +106,10 @@ model Device {
   otaReportFw      String?
   otaReportResult  String?
   otaReportAt      DateTime?
+  /// An Update press still being carried out: when, by whom, and the step after the one offered
+  otaPressedAt     DateTime?
+  otaPressedById   String?
+  otaNextReleaseId String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   owner            User?            @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)

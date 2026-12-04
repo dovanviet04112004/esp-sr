@@ -152,7 +152,7 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     assert.deepEqual(again.body.refused, [{ deviceId: boards.s3a, code: "OTA_IN_PROGRESS" }]);
     assert.equal(offersTo(boards.s3a).length, 1);
     assert.equal((await as("user").post(`/api/releases/${releases.firmware.id}/offer`).send({ deviceIds: [boards.s3b] })).status, 403);
-    assert.equal((await as("user").get("/api/rollouts")).status, 403);
+    assert.equal((await as("user").get("/api/rollouts/fleet")).status, 403);
   });
 
   it("serves the offered file whole on its signed link, and nothing on a link altered or meant for another board", async () => {
@@ -218,15 +218,21 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     assert.equal(offersTo(boards.s3b).length, before + 1, "a live link is not offered again");
   });
 
-  it("lists each board's newest offer and a release's boards, filtered and counted", async () => {
-    const active = await as("engineer").get(`/api/rollouts?show=active&search=${run}`);
-    assert.equal(active.status, 200, active.text);
+  it("lists a release's boards, filtered and counted, and labels each board row by how it stands", async () => {
+    const listed = await as("engineer").get(`/api/devices?search=${run}`);
+    assert.equal(listed.status, 200, listed.text);
+    const labels = Object.fromEntries((listed.body.rows as { deviceId: string; update: string | null }[]).map((one) => [one.deviceId, one.update]));
     assert.deepEqual(
-      (active.body.rows as { deviceId: string }[]).map((one) => one.deviceId).sort(),
-      [boards.s3a, boards.s3b].sort(),
+      [labels[boards.s3a], labels[boards.s3b], labels[boards.off], labels[boards.pending]],
+      ["UPDATING", "UPDATING", "BEHIND", null],
+      "s3a waits on the models, s3b in the recovery app; a board not taken in has no label",
     );
-    const counts = await as("engineer").get("/api/rollouts/counts");
-    assert.ok(counts.body.all >= 2);
+    const behind = await as("engineer").get(`/api/devices?show=update&search=${run}`);
+    assert.deepEqual(
+      (behind.body.rows as { deviceId: string }[]).map((one) => one.deviceId).sort(),
+      [boards.s3a, boards.s3b, boards.s31, boards.off].sort(),
+    );
+    assert.ok((await as("engineer").get("/api/devices/counts")).body.update >= 4);
     const offerable = await as("engineer").get(`/api/releases/${releases.firmware.id}/boards?show=offerable`);
     assert.equal(offerable.status, 200, offerable.text);
     assert.deepEqual(offerable.body.rows, [], "s3a runs it, s3b is busy, the rest are offline or not taken in");
@@ -316,6 +322,58 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     } finally {
       await db.deviceSnapshot.deleteMany({ where: { deviceId: cam } });
       await db.device.deleteMany({ where: { deviceId: cam } });
+    }
+  });
+
+  it("carries one Update press on to the next step once the board reports the one ahead installed", async () => {
+    const fresh = `sr-t19f-${run}`;
+    await db.device.create({
+      data: { deviceId: fresh, status: "ACTIVE", online: true, chip: "esp32s3", board, fwVersion: "0.1.0", modelsVersion: "img-00000000" },
+    });
+    const kinds = () => offersTo(fresh).map((one) => one.kind);
+    try {
+      const pressed = await as("engineer").post(`/api/rollouts/${fresh}/update`);
+      assert.deepEqual(pressed.body, { offered: [fresh], refused: [] });
+      const card = (await as("engineer").get(`/api/rollouts/${fresh}`)).body as { next: { kind: string } | null };
+      assert.equal(card.next?.kind, "MODELS", "the card says what the board takes after the firmware");
+      await status(fresh, { fw: "recovery-0.1.0", lastOtaResult: "NONE" });
+      assert.deepEqual(kinds(), ["FIRMWARE"], "nothing more goes while the board is in the recovery app");
+      const installed = { fw: "0.2.0", models: "img-00000000", lastOtaResult: "OK" };
+      await Promise.all([status(fresh, installed), status(fresh, installed)]);
+      assert.deepEqual(kinds(), ["FIRMWARE", "MODELS"], "the models follow the firmware without a second press, once for two statuses");
+      const audit = await db.auditLog.findFirst({ where: { action: "release.offer", subjectId: fresh }, orderBy: { ts: "desc" } });
+      assert.equal(audit?.actorId, users.engineer.id, "the follow-up carries the presser's name");
+      await status(fresh, { fw: "recovery-0.2.0", lastOtaResult: "NONE" });
+      await status(fresh, { fw: "0.2.0", models: `img-${run}`, lastOtaResult: "OK" });
+      assert.deepEqual(kinds(), ["FIRMWARE", "MODELS", "VISION"]);
+      await status(fresh, { fw: "0.2.0", models: `img-${run}`, vision: `vis-${run}`, lastOtaResult: "OK" });
+      assert.equal((await stateOf(fresh)).state, "DONE");
+      const done = await db.device.findUniqueOrThrow({ where: { deviceId: fresh } });
+      assert.deepEqual([done.otaPressedAt, done.otaNextReleaseId], [null, null], "the press ends with the newest of each kind");
+      assert.equal(offersTo(fresh).length, 3);
+    } finally {
+      await db.deviceSnapshot.deleteMany({ where: { deviceId: fresh } });
+      await db.device.deleteMany({ where: { deviceId: fresh } });
+    }
+  });
+
+  it("ends a press when its step ends short of the release", async () => {
+    const stuck = `sr-t19x-${run}`;
+    await db.device.create({
+      data: { deviceId: stuck, status: "ACTIVE", online: true, chip: "esp32s3", board, fwVersion: "0.1.0", modelsVersion: "img-00000000" },
+    });
+    try {
+      assert.deepEqual((await as("engineer").post(`/api/rollouts/${stuck}/update`)).body.offered, [stuck]);
+      await status(stuck, { fw: "0.1.0", lastOtaResult: "FETCH_FAILED" });
+      assert.equal((await stateOf(stuck)).state, "FAILED");
+      const row = (await as("engineer").get(`/api/devices?search=${stuck}`)).body.rows[0] as { update: string };
+      assert.equal(row.update, "FAILED");
+      const ended = await db.device.findUniqueOrThrow({ where: { deviceId: stuck } });
+      assert.equal(ended.otaPressedAt, null);
+      assert.deepEqual(offersTo(stuck).map((one) => one.kind), ["FIRMWARE"], "no models follow a firmware that did not go on");
+    } finally {
+      await db.deviceSnapshot.deleteMany({ where: { deviceId: stuck } });
+      await db.device.deleteMany({ where: { deviceId: stuck } });
     }
   });
 

@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
-import { Prisma, type Device, type DeviceSnapshot, type User } from "@prisma/client";
+import { Prisma, type Device, type DeviceSnapshot, type Release, type User } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { EventPayload } from "../../common/generated/event.js";
@@ -12,16 +13,19 @@ import type { TelemetryPayload } from "../../common/generated/telemetry.js";
 import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { deviceScope } from "../../common/guards/scope.guard.js";
+import type { Env } from "../../config/env.schema.js";
 import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
 import { accountOf, normalPhone, signInName } from "../auth/auth.types.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
+import { newestByTarget, targetKey, updateOf } from "../releases/rollouts.service.js";
 import {
   CHIPS,
   type AcceptDevicesDto,
   type AddDevicesDto,
   type AddDevicesView,
+  type BoardUpdate,
   type DeviceCountsView,
   type DeviceDetailView,
   type DeviceOwnerView,
@@ -36,6 +40,7 @@ import { BOARD_FEED, type BoardFeed } from "./devices.feed.js";
 
 const EVENTS_SHOWN = 12;
 const MS_PER_MINUTE = 60_000;
+const MS_PER_S = 1000;
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
 
@@ -56,17 +61,20 @@ type Held = Device & {
   owner: Pick<User, "id" | "name" | "email" | "phone"> | null;
   snapshot: DeviceSnapshot | null;
   commandSet: { id: string; name: string; updatedAt: Date } | null;
+  otaRelease: Pick<Release, "kind" | "version"> | null;
 };
 
 const HELD = {
   owner: { select: { id: true, name: true, email: true, phone: true } },
   snapshot: true,
   commandSet: { select: { id: true, name: true, updatedAt: true } },
+  otaRelease: { select: { kind: true, version: true } },
 } as const;
 // A board refuses a command set with an ERROR event whose code carries this prefix (host/commands.py).
 const REFUSAL_PREFIX = "COMMANDS_";
 
-const SHOWN: Record<Show, Prisma.DeviceWhereInput> = {
+// update is read in SQL against the newest releases, so it has no fixed filter here.
+const SHOWN: Record<Exclude<Show, "update">, Prisma.DeviceWhereInput> = {
   online: { status: "ACTIVE", online: true },
   offline: { status: "ACTIVE", online: false },
   pending: { status: "PENDING" },
@@ -77,7 +85,7 @@ function reachOf(owner: Pick<User, "id" | "name" | "email" | "phone">): DeviceOw
   return { id: owner.id, name: owner.name, email: owner.email, phone: owner.email ? null : owner.phone };
 }
 
-function viewOf(device: Held): DeviceView {
+function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
   return {
     deviceId: device.deviceId,
     name: device.name,
@@ -98,16 +106,23 @@ function viewOf(device: Held): DeviceView {
     commandsSentAt: device.commandsSentAt?.toISOString() ?? null,
     commandsBehind: device.commandSet !== null && (device.commandsSentAt === null || device.commandsSentAt < device.commandSet.updatedAt),
     commandsRefusal: device.commandsRefusal,
+    update,
   };
 }
 
 @Injectable()
 export class DevicesService {
+  private readonly log = new Logger(DevicesService.name);
+  private readonly otaWaitMs: number;
+
   constructor(
     private readonly db: PrismaService,
     private readonly bus: EventEmitter2,
     private readonly audit: AuditService,
-  ) {}
+    config: ConfigService<Env, true>,
+  ) {
+    this.otaWaitMs = config.get("OTA_WAIT_SECONDS", { infer: true }) * MS_PER_S;
+  }
 
   /** One page of the boards this viewer may see, waiting ones first, matched and filtered in SQL (KEHOACH 10.12). */
   async list(viewer: Viewer, query: ListDevicesDto): Promise<Page<DeviceView>> {
@@ -116,7 +131,7 @@ export class DevicesService {
     const where: Prisma.DeviceWhereInput = {
       AND: [
         this.seen(viewer),
-        query.show ? SHOWN[query.show] : {},
+        query.show === "update" ? { id: { in: await this.behind() } } : query.show ? SHOWN[query.show] : {},
         query.chip ? { chip: query.chip } : {},
         query.commandSetId ? { commandSetId: query.commandSetId } : {},
         named ? { deviceId: { in: named } } : {},
@@ -131,17 +146,16 @@ export class DevicesService {
       this.db.device.findMany({ where, orderBy, skip: query.skip, take: query.take, include: HELD }),
       this.db.device.count({ where, take: COUNT_CEILING + 1 }),
     ]);
-    return { rows: rows.map(viewOf), ...countedTo(found) };
+    return { rows: await this.views(rows), ...countedTo(found) };
   }
 
   /** How many boards stand in each state and on each chip, for the filter's choices and the menu's waiting count. */
   async counts(viewer: Viewer): Promise<DeviceCountsView> {
-    const grouped = await this.db.device.groupBy({
-      by: ["status", "online", "chip"],
-      where: this.seen(viewer),
-      _count: { _all: true },
-    });
-    const counts: DeviceCountsView = { all: 0, online: 0, offline: 0, pending: 0, chips: { esp32s3: 0, esp32s31: 0 } };
+    const [grouped, update] = await Promise.all([
+      this.db.device.groupBy({ by: ["status", "online", "chip"], where: this.seen(viewer), _count: { _all: true } }),
+      this.behind().then((ids) => this.db.device.count({ where: { AND: [this.seen(viewer), { id: { in: ids } }] } })),
+    ]);
+    const counts: DeviceCountsView = { all: 0, online: 0, offline: 0, pending: 0, update, chips: { esp32s3: 0, esp32s31: 0 } };
     for (const row of grouped) {
       const many = row._count._all;
       counts.all += many;
@@ -174,8 +188,9 @@ export class DevicesService {
       orderBy: { id: "desc" },
       take: EVENTS_SHOWN,
     });
+    const [view] = await this.views([device]);
     return {
-      ...viewOf(device),
+      ...view,
       telemetry: (device.snapshot?.telemetry as object | null) ?? null,
       heartbeatAt: device.snapshot?.heartbeatAt?.toISOString() ?? null,
       sensorsAt: device.snapshot?.sensorsAt?.toISOString() ?? null,
@@ -261,7 +276,7 @@ export class DevicesService {
       });
       this.announce("device", device);
     }
-    return devices.map(viewOf);
+    return this.views(devices);
   }
 
   async update(deviceId: string, patch: UpdateDeviceDto, viewer: Viewer): Promise<DeviceView> {
@@ -285,7 +300,8 @@ export class DevicesService {
       meta: trail(before, { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board }),
     });
     this.announce("device", device);
-    return viewOf(device);
+    const [view] = await this.views([device]);
+    return view;
   }
 
   /** Give many boards one owner, chip or board kind at once; only boards in the registry move, each audited. */
@@ -395,6 +411,26 @@ export class DevicesService {
     }
   }
 
+  /** Each board's view with its update label, read against the newest release of each kind for its chip and board. */
+  private async views(devices: Held[]): Promise<DeviceView[]> {
+    const newest = devices.some((one) => one.status === "ACTIVE") ? await newestByTarget(this.db) : new Map();
+    const now = Date.now();
+    return devices.map((device) => viewOf(device, updateOf(device, device.otaRelease, newest.get(targetKey(device)) ?? {}, now, this.otaWaitMs)));
+  }
+
+  // Boards taken in that run something older than the newest release of some kind for their chip and board (KEHOACH 10.10).
+  private async behind(): Promise<string[]> {
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      WITH newest AS (
+        SELECT DISTINCT ON ("kind", "chip", "board") "kind", "chip", "board", "version"
+          FROM "Release" ORDER BY "kind", "chip", "board", "createdAt" DESC, "id" DESC)
+      SELECT DISTINCT d."id" FROM "Device" d JOIN newest n ON n."chip" = d."chip" AND n."board" = d."board"
+       WHERE d."status" = 'ACTIVE'
+         AND n."version" IS DISTINCT FROM
+             CASE n."kind" WHEN 'FIRMWARE' THEN d."fwVersion" WHEN 'MODELS' THEN d."modelsVersion" ELSE d."visionVersion" END`;
+    return rows.map((one) => one.id);
+  }
+
   // A USER sees only boards taken into the registry and given to them (KEHOACH 10.4).
   private seen(viewer: Viewer): Prisma.DeviceWhereInput {
     return viewer.role === "USER" ? { status: "ACTIVE", ...deviceScope(viewer) } : {};
@@ -445,8 +481,12 @@ export class DevicesService {
         "gainDbSum" = "Telemetry"."gainDbSum" + EXCLUDED."gainDbSum"`;
   }
 
+  // The label needs the newest releases, so the row goes out once they are read; a failed read loses this one news.
   private announce(feed: "device", device: Held): void {
-    this.publish(feed, device, viewOf(device));
+    this.views([device]).then(
+      ([view]) => this.publish(feed, device, view),
+      (error: Error) => this.log.warn(`news of ${device.deviceId} not sent: ${error.message}`),
+    );
   }
 
   private publish(feed: BoardFeed["feed"], device: Held, body: unknown): void {

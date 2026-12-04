@@ -22,23 +22,22 @@ import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service
 import { RedisService } from "../../database/redis.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS, type AuditAction } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
+import type { BoardUpdate } from "../devices/dto/device.dto.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 import {
   RELEASE_BOARD_SHOWS,
   type BoardUpdateView,
+  type FleetReleaseView,
   type FleetTargetView,
   type ListReleaseBoardsDto,
-  type ListRolloutsDto,
   type NewestReleaseView,
   type OfferResultView,
   type OfferView,
   type ReleaseBoardCountsView,
   type ReleaseBoardRowView,
   type ReleaseBoardShow,
-  type RolloutCountsView,
-  type RolloutRowView,
   type RolloutShow,
   type RolloutState,
 } from "./dto/rollout.dto.js";
@@ -73,21 +72,70 @@ type Offered = Pick<
 type Target = Pick<Release, "id" | "kind" | "version">;
 type Held = Device & { otaRelease: Release | null; otaOfferedBy: { id: string; name: string } | null };
 type Newest = Partial<Record<Release["kind"], Release>>;
+type Running = Pick<Device, "fwVersion" | "modelsVersion" | "visionVersion">;
 // Firmware first: a models or vision image may need the firmware that comes with it (KEHOACH 10.10).
 const STEP_ORDER = ["FIRMWARE", "MODELS", "VISION"] as const;
 
-/** The release that brings a board one step on: the newest firmware, then the newest models, then the newest vision image. */
-function stepOf(device: Pick<Device, "fwVersion" | "modelsVersion" | "visionVersion">, newest: Newest): Release | null {
-  for (const release of STEP_ORDER.map((kind) => newest[kind])) {
-    if (release && !runs(device, release)) {
-      return release;
-    }
+/** An Update press being carried out: when, by whom, and the step after the one offered (KEHOACH 10.10). */
+interface Press {
+  pressedAt: Date | null;
+  pressedById: string | null;
+  nextReleaseId: string | null;
+}
+const NO_PRESS: Press = { pressedAt: null, pressedById: null, nextReleaseId: null };
+const NO_PRESS_FIELDS = { otaPressedAt: null, otaPressedById: null, otaNextReleaseId: null } as const;
+
+function pressOf(device: Device): Press {
+  return { pressedAt: device.otaPressedAt, pressedById: device.otaPressedById, nextReleaseId: device.otaNextReleaseId };
+}
+
+/** The releases that bring a board to the newest of its chip and board, in the order they go. */
+function stepsOf<R extends Pick<Release, "kind" | "version">>(device: Running, newest: Partial<Record<Release["kind"], R>>): R[] {
+  return STEP_ORDER.flatMap((kind) => {
+    const release = newest[kind];
+    return release && !runs(device, release) ? [release] : [];
+  });
+}
+
+/** The key of a chip and board in newestByTarget's map. */
+export function targetKey(one: { chip: string | null; board: string | null }): string {
+  return `${one.chip ?? ""}/${one.board ?? ""}`;
+}
+
+/** The newest release of each kind for every chip and board, keyed by targetKey. */
+export async function newestByTarget(db: PrismaService): Promise<Map<string, Newest>> {
+  const rows = await db.$queryRaw<Release[]>`
+    SELECT DISTINCT ON ("kind", "chip", "board") * FROM "Release" ORDER BY "kind", "chip", "board", "createdAt" DESC, "id" DESC`;
+  const out = new Map<string, Newest>();
+  for (const release of rows) {
+    out.set(targetKey(release), { ...out.get(targetKey(release)), [release.kind]: release });
   }
-  return null;
+  return out;
+}
+
+/** A board row's update label: moving now, stopped by a failed attempt, behind, or null when it runs the newest of each kind. */
+export function updateOf(
+  device: Offered & Pick<Device, "status">,
+  offered: Pick<Release, "kind" | "version"> | null,
+  newest: Partial<Record<Release["kind"], Pick<Release, "kind" | "version">>>,
+  nowMs: number,
+  waitMs: number,
+): BoardUpdate | null {
+  if (device.status !== "ACTIVE") {
+    return null;
+  }
+  const offer = offered && device.otaOfferedAt && device.otaLinkExpiresAt ? offerState(device, offered, nowMs, waitMs) : null;
+  if (offer?.state === "UPDATING" || (offer?.state === "WAITING" && offer.busy)) {
+    return "UPDATING";
+  }
+  if (stepsOf(device, newest).length === 0) {
+    return null;
+  }
+  return offer?.state === "FAILED" || offer?.state === "ROLLED_BACK" ? "FAILED" : "BEHIND";
 }
 
 /** Whether the board runs the release: fw for firmware, the models image for models, the vision image for vision. */
-function runs(device: Pick<Device, "fwVersion" | "modelsVersion" | "visionVersion">, release: Pick<Release, "kind" | "version">): boolean {
+function runs(device: Running, release: Pick<Release, "kind" | "version">): boolean {
   const held: Record<Release["kind"], string | null> = { FIRMWARE: device.fwVersion, MODELS: device.modelsVersion, VISION: device.visionVersion };
   return held[release.kind] === release.version;
 }
@@ -184,20 +232,26 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     return this.offerEach(open.map((device) => ({ device, release })), viewer.userId);
   }
 
-  /** Bring every board of a chip and board one step on: the newest firmware first, then the newest models (KEHOACH 10.10). */
-  async updateTarget(chip: string, board: string, viewer: Viewer): Promise<OfferResultView> {
+  /** Press Update for every board taken in, or those of one chip and board: each starts on its own path (KEHOACH 10.10). */
+  async updateFleet(viewer: Viewer, chip?: string, board?: string): Promise<OfferResultView> {
     if (!this.baseUrl) {
       throw new ForbiddenException("OTA_OFF");
     }
-    const newest = await this.newestOf(chip, board);
-    const pairs = (await this.targetDevices(chip, board)).flatMap((device) => {
-      const step = stepOf(device, newest);
-      return step ? [{ device, release: step }] : [];
+    const newest = await newestByTarget(this.db);
+    const devices = await this.db.device.findMany({
+      where: { status: "ACTIVE", chip: chip ?? { not: null }, board: board ?? { not: null } },
+      orderBy: { deviceId: "asc" },
+      include: HELD_WITH,
+    });
+    const pressedAt = new Date();
+    const pairs = devices.flatMap((device) => {
+      const [release, next] = stepsOf(device, newest.get(targetKey(device)) ?? {});
+      return release ? [{ device, release, press: { pressedAt, pressedById: viewer.userId, nextReleaseId: next?.id ?? null } }] : [];
     });
     return this.offerEach(pairs, viewer.userId);
   }
 
-  /** Bring one board one step on, as its Cập nhật card asks. */
+  /** Press Update for one board: its first step now, each next one once the board reports the one ahead installed. */
   async updateBoard(deviceId: string, viewer: Viewer): Promise<OfferResultView> {
     if (!this.baseUrl) {
       throw new ForbiddenException("OTA_OFF");
@@ -206,14 +260,15 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     if (!device) {
       throw new NotFoundException("DEVICE_NOT_FOUND");
     }
-    const step = device.chip && device.board ? stepOf(device, await this.newestOf(device.chip, device.board)) : null;
-    if (!step) {
+    const [release, next] = device.chip && device.board ? stepsOf(device, await this.newestOf(device.chip, device.board)) : [];
+    if (!release) {
       return { offered: [], refused: [{ deviceId, code: "RELEASE_ALREADY_RUNNING" }] };
     }
-    return this.offerEach([{ device, release: step }], viewer.userId);
+    const press = { pressedAt: new Date(), pressedById: viewer.userId, nextReleaseId: next?.id ?? null };
+    return this.offerEach([{ device, release, press }], viewer.userId);
   }
 
-  /** Each chip and board that has releases: its newest firmware and models, and how its boards stand against them. */
+  /** Each chip and board that has releases: its newest of each kind, and how its boards stand against them. */
   async fleet(): Promise<FleetTargetView[]> {
     const targets = await this.db.release.findMany({ distinct: ["chip", "board"], select: { chip: true, board: true }, orderBy: [{ chip: "asc" }, { board: "asc" }] });
     const now = Date.now();
@@ -224,9 +279,9 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
       const view: FleetTargetView = {
         chip,
         board,
-        firmware: newest.FIRMWARE ? briefOf(newest.FIRMWARE) : null,
-        models: newest.MODELS ? briefOf(newest.MODELS) : null,
-        vision: newest.VISION ? briefOf(newest.VISION) : null,
+        firmware: newest.FIRMWARE ? fleetReleaseOf(newest.FIRMWARE) : null,
+        models: newest.MODELS ? fleetReleaseOf(newest.MODELS) : null,
+        vision: newest.VISION ? fleetReleaseOf(newest.VISION) : null,
         boards: devices.length,
         current: 0,
         behind: 0,
@@ -237,7 +292,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
         behindBoards: [],
       };
       for (const device of devices) {
-        const step = stepOf(device, newest);
+        const [step] = stepsOf(device, newest);
         if (!step) {
           view.current += 1;
           continue;
@@ -263,7 +318,8 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     return out;
   }
 
-  /** A board's newest offer and the newest release of each kind for its chip and board, with whether each may go now. */
+  /** A board's newest offer, the step an Update press still holds after it, and the newest release of each kind for its
+   *  chip and board, with whether each may go now. */
   async board(deviceId: string): Promise<BoardUpdateView> {
     const device = await this.db.device.findUnique({ where: { deviceId }, include: HELD_WITH });
     if (!device) {
@@ -272,53 +328,18 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     const now = Date.now();
     const newest: NewestReleaseView[] = [];
     if (device.chip && device.board) {
-      for (const kind of STEP_ORDER) {
-        const release = await this.db.release.findFirst({
-          where: { kind, chip: device.chip, board: device.board },
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      const found = await this.newestOf(device.chip, device.board);
+      for (const release of STEP_ORDER.flatMap((kind) => found[kind] ?? [])) {
+        newest.push({
+          release: briefOf(release),
+          createdAt: release.createdAt.toISOString(),
+          note: release.note,
+          refusal: this.refusal(device, release, now),
         });
-        if (release) {
-          newest.push({
-            release: { id: release.id, kind: release.kind, version: release.version },
-            createdAt: release.createdAt.toISOString(),
-            note: release.note,
-            refusal: this.refusal(device, release, now),
-          });
-        }
       }
     }
-    return { enabled: this.baseUrl !== undefined, offer: this.offerOf(device, now), newest };
-  }
-
-  /** Each board's newest offer, newest first, filtered by how it stands; the states are read here, not stored. */
-  async list(query: ListRolloutsDto): Promise<{ rows: RolloutRowView[]; total: number }> {
-    const now = Date.now();
-    const rows = (await this.offered(query.search))
-      .map((device) => ({ device, offer: this.offerOf(device, now) }))
-      .filter((one): one is { device: Held; offer: OfferView } => one.offer !== null)
-      .filter((one) => !query.show || GROUP[one.offer.state] === query.show);
-    return {
-      rows: rows.slice(query.skip, query.skip + query.take).map(({ device, offer }) => ({
-        ...this.boardFields(device),
-        chip: device.chip,
-        board: device.board,
-        offer,
-      })),
-      total: rows.length,
-    };
-  }
-
-  async counts(): Promise<RolloutCountsView> {
-    const now = Date.now();
-    const counts: RolloutCountsView = { all: 0, active: 0, done: 0, failed: 0 };
-    for (const device of await this.offered()) {
-      const offer = this.offerOf(device, now);
-      if (offer) {
-        counts.all += 1;
-        counts[GROUP[offer.state]] += 1;
-      }
-    }
-    return counts;
+    const next = device.otaNextReleaseId ? await this.db.release.findUnique({ where: { id: device.otaNextReleaseId } }) : null;
+    return { enabled: this.baseUrl !== undefined, offer: this.offerOf(device, now), next: next ? briefOf(next) : null, newest };
   }
 
   /** The boards of a release's chip and board, each with its offer of this release and whether it may be offered now. */
@@ -371,7 +392,41 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
       await this.reofferStale({ deviceId: message.deviceId }).catch((error: Error) =>
         this.log.error(`re-offer to ${message.deviceId} failed: ${error.message}`),
       );
+      return;
     }
+    await this.followUp(message).catch((error: Error) => this.log.error(`the next update step of ${message.deviceId} failed: ${error.message}`));
+  }
+
+  /** Carry an Update press on once the board reports the step offered installed: offer the next step of the path found
+   *  again from what it runs. A step that ended short of its release ends the press (KEHOACH 10.10). */
+  private async followUp(message: BoardMessage<StatusPayload>): Promise<void> {
+    const held = await this.db.device.findUnique({ where: { deviceId: message.deviceId }, include: HELD_WITH });
+    if (!held?.otaPressedAt || !held.otaRelease || !held.chip || !held.board) {
+      return;
+    }
+    // The devices module stores this status on its own, maybe after this read, so the versions come from the status.
+    const { fw, models, vision } = message.payload;
+    const device = { ...held, online: true, fwVersion: fw ?? held.fwVersion, modelsVersion: models ?? held.modelsVersion, visionVersion: vision ?? held.visionVersion };
+    const now = Date.now();
+    const state = this.offerOf(device, now)?.state;
+    if (state === "WAITING" || state === "UPDATING") {
+      return;
+    }
+    // Cleared ahead of the send, so two statuses in a row never carry one press on twice.
+    const cleared = await this.db.device.updateMany({
+      where: { id: device.id, otaPressedAt: held.otaPressedAt },
+      data: { otaPressedAt: null, otaPressedById: null, otaNextReleaseId: null },
+    });
+    if (cleared.count === 0 || state !== "DONE") {
+      return;
+    }
+    const [release, next] = stepsOf(device, await this.newestOf(held.chip, held.board));
+    const ended = { ...device, ...NO_PRESS_FIELDS };
+    if (!release || this.refusal(ended, release, now) !== null) {
+      return;
+    }
+    const press = { pressedAt: held.otaPressedAt, pressedById: held.otaPressedById, nextReleaseId: next?.id ?? null };
+    await this.send(release, ended, held.otaPressedById ?? undefined, AUDIT_ACTIONS.RELEASE_OFFER, press);
   }
 
   // Of several api instances one re-offers a minute's boards: the lock lives one second less than the minute.
@@ -408,18 +463,18 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   // Each pair goes when its board may take it now; one that cannot comes back with the reason.
-  private async offerEach(pairs: { device: Held; release: Release }[], actorId: string): Promise<OfferResultView> {
+  private async offerEach(pairs: { device: Held; release: Release; press?: Press }[], actorId: string): Promise<OfferResultView> {
     const now = Date.now();
     const offered: string[] = [];
     const refused: OfferResultView["refused"] = [];
-    for (const { device, release } of pairs) {
+    for (const { device, release, press } of pairs) {
       const code = this.refusal(device, release, now);
       if (code) {
         refused.push({ deviceId: device.deviceId, code });
         continue;
       }
       try {
-        if (await this.send(release, device, actorId, AUDIT_ACTIONS.RELEASE_OFFER)) {
+        if (await this.send(release, device, actorId, AUDIT_ACTIONS.RELEASE_OFFER, press)) {
           offered.push(device.deviceId);
         } else {
           refused.push({ deviceId: device.deviceId, code: "OTA_IN_PROGRESS" });
@@ -441,7 +496,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     });
     for (const device of stale) {
       if (device.otaRelease && !runs(device, device.otaRelease)) {
-        await this.send(device.otaRelease, device, undefined, AUDIT_ACTIONS.RELEASE_REOFFER);
+        await this.send(device.otaRelease, device, undefined, AUDIT_ACTIONS.RELEASE_REOFFER, pressOf(device));
       }
     }
   }
@@ -468,7 +523,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
 
   /** Take the board's one offer slot, then publish down/ota; false when another offer took it first. The write is
    *  conditioned on the offer read, so two presses at once cannot both send, and a publish that fails gives the slot back. */
-  private async send(release: Release, device: Device, actorId: string | undefined, action: AuditAction): Promise<boolean> {
+  private async send(release: Release, device: Device, actorId: string | undefined, action: AuditAction, press = NO_PRESS): Promise<boolean> {
     const now = Date.now();
     const offeredAt = new Date(now);
     const linkExpiresAt = new Date(this.links.expiry(now) * MS_PER_S);
@@ -482,6 +537,9 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
         otaReportFw: null,
         otaReportResult: null,
         otaReportAt: null,
+        otaPressedAt: press.pressedAt,
+        otaPressedById: press.pressedById,
+        otaNextReleaseId: press.nextReleaseId,
       },
     });
     if (taken.count === 0) {
@@ -506,6 +564,9 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
           otaReportFw: device.otaReportFw,
           otaReportResult: device.otaReportResult,
           otaReportAt: device.otaReportAt,
+          otaPressedAt: device.otaPressedAt,
+          otaPressedById: device.otaPressedById,
+          otaNextReleaseId: device.otaNextReleaseId,
         },
       });
       throw error;
@@ -540,22 +601,12 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     return { deviceId: device.deviceId, name: device.name, online: device.online, fwVersion: device.fwVersion, modelsVersion: device.modelsVersion };
   }
 
-  // Boards holding an offer, newest offer first, matched in SQL; a fleet's offers are few enough to state in memory.
-  private async offered(search?: string): Promise<Held[]> {
-    const ids = search?.trim() ? await this.matching(search.trim(), true) : null;
-    return this.db.device.findMany({
-      where: { otaReleaseId: { not: null }, ...(ids ? { id: { in: ids } } : {}) },
-      orderBy: [{ otaOfferedAt: "desc" }, { deviceId: "asc" }],
-      include: HELD_WITH,
-    });
-  }
-
   private async targetRows(releaseId: string, search?: string): Promise<ReleaseBoardRowView[]> {
     const release = await this.db.release.findUnique({ where: { id: releaseId } });
     if (!release) {
       throw new NotFoundException("RELEASE_NOT_FOUND");
     }
-    const ids = search?.trim() ? await this.matching(search.trim(), false) : null;
+    const ids = search?.trim() ? await this.matching(search.trim()) : null;
     const devices = await this.db.device.findMany({
       where: { chip: release.chip, board: release.board, status: "ACTIVE", ...(ids ? { id: { in: ids } } : {}) },
       orderBy: { deviceId: "asc" },
@@ -568,13 +619,11 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     });
   }
 
-  private async matching(term: string, withVersion: boolean): Promise<string[]> {
-    const version = withVersion ? Prisma.sql`OR ${codeHas(Prisma.sql`coalesce(r."version", '')`, term)}` : Prisma.empty;
+  private async matching(term: string): Promise<string[]> {
     const found = await this.db.$queryRaw<{ id: string }[]>`
-      SELECT d."id" FROM "Device" d LEFT JOIN "Release" r ON r."id" = d."otaReleaseId"
+      SELECT d."id" FROM "Device" d
        WHERE ${codeHas(Prisma.sql`d."deviceId"`, term)}
-          OR ${foldedHas(Prisma.sql`coalesce(d."name", '')`, term)}
-          ${version}`;
+          OR ${foldedHas(Prisma.sql`coalesce(d."name", '')`, term)}`;
     return found.map((one) => one.id);
   }
 
@@ -590,6 +639,10 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
 
 function briefOf(release: Target): OfferView["release"] {
   return { id: release.id, kind: release.kind, version: release.version };
+}
+
+function fleetReleaseOf(release: Release): FleetReleaseView {
+  return { ...briefOf(release), createdAt: release.createdAt.toISOString(), note: release.note };
 }
 
 // Done is running the release, offered or not; the other groups read this release's offer.

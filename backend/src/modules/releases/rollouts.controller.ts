@@ -11,15 +11,12 @@ import {
   BoardUpdateView,
   FleetTargetView,
   ListReleaseBoardsDto,
-  ListRolloutsDto,
   OfferReleaseDto,
   OfferResultView,
   ReleaseBoardCountsView,
   ReleaseBoardPageView,
   ReleaseLinkDto,
-  RolloutCountsView,
-  RolloutPageView,
-  UpdateTargetDto,
+  UpdateFleetDto,
 } from "./dto/rollout.dto.js";
 import { RolloutsService } from "./rollouts.service.js";
 
@@ -92,7 +89,7 @@ export class ReleaseRolloutController {
   }
 }
 
-/** The Rollout tab and a board's Cập nhật card (KEHOACH 10.10, 10.12). */
+/** The device list's Bản mới nhất card and a board's Cập nhật card (KEHOACH 10.10, 10.12). */
 @ApiTags("rollouts")
 @ApiErrors(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN)
 @Roles("ADMIN", "ENGINEER")
@@ -100,17 +97,9 @@ export class ReleaseRolloutController {
 export class RolloutsController {
   constructor(private readonly rollouts: RolloutsService) {}
 
-  @Get()
-  @ApiOperation({ summary: "Lời mời gần nhất của từng board, mời gần nhất trước: tìm theo board và phiên bản, lọc theo trạng thái", description: STATES })
-  @ApiOkResponse({ type: RolloutPageView, description: "Một trang board đã được mời" })
-  @ApiErrors(HttpStatus.BAD_REQUEST)
-  list(@Query() query: ListRolloutsDto): Promise<RolloutPageView> {
-    return this.rollouts.list(query);
-  }
-
   @Get("fleet")
   @ApiOperation({
-    summary: "Thẻ Bản cập nhật: mỗi chip và board có bản phát hành, bản firmware và ảnh model mới nhất, và board của nó đứng đâu so với chúng",
+    summary: "Thẻ Bản mới nhất: mỗi chip và board có bản phát hành, bản mới nhất của từng loại kèm ghi chú, và board của nó đứng đâu so với chúng",
   })
   @ApiOkResponse({ type: [FleetTargetView], description: "Mỗi đích một mục, theo chip rồi board" })
   fleet(): Promise<FleetTargetView[]> {
@@ -121,26 +110,21 @@ export class RolloutsController {
   @HttpCode(HttpStatus.OK)
   @AuditedInService()
   @ApiOperation({
-    summary: "Đưa mọi board của một chip và board lên một bước: firmware mới nhất nếu chưa chạy, không thì ảnh model mới nhất",
-    description: `Board đã chạy cả hai bản mới nhất không được nhắc tới. ${REFUSALS}`,
+    summary: "Cập nhật cả đội: mọi board đã nhận, hay chỉ board của một chip và board, lên bản mới nhất của từng loại",
+    description:
+      "Như bấm Cập nhật ở từng board: api mời bước đầu (firmware mới nhất nếu chưa chạy, rồi ảnh model, rồi ảnh thị giác) và tự mời " +
+      `bước kế khi board báo đã lên bước trước. Board đã chạy mọi bản mới nhất không được nhắc tới. ${REFUSALS}`,
   })
   @ApiOkResponse({ type: OfferResultView, description: "Board đã mời và board không mời được kèm mã" })
   @ApiErrors(HttpStatus.BAD_REQUEST)
-  updateTarget(@Body() body: UpdateTargetDto, @CurrentViewer() viewer: Viewer): Promise<OfferResultView> {
-    return this.rollouts.updateTarget(body.chip, body.board, viewer);
-  }
-
-  @Get("counts")
-  @ApiOperation({ summary: "Số board đã được mời theo trạng thái: đang chạy, xong, lỗi" })
-  @ApiOkResponse({ type: RolloutCountsView, description: "Số đếm trên mọi lời mời gần nhất" })
-  counts(): Promise<RolloutCountsView> {
-    return this.rollouts.counts();
+  updateFleet(@Body() body: UpdateFleetDto, @CurrentViewer() viewer: Viewer): Promise<OfferResultView> {
+    return this.rollouts.updateFleet(viewer, body.chip, body.board);
   }
 
   @Get(":deviceId")
   @ApiParam(DEVICE_PARAM)
   @ApiOperation({
-    summary: "Thẻ Cập nhật của một board: lời mời gần nhất và bản FIRMWARE, MODELS mới nhất cho chip và board của nó",
+    summary: "Thẻ Cập nhật của một board: lời mời gần nhất, bước board tự cài sau nó, và bản mới nhất của từng loại cho chip và board của nó",
     description: `Mỗi bản kèm lý do chưa mời được, trống khi mời được. ${STATES}`,
   })
   @ApiOkResponse({ type: BoardUpdateView, description: "Tình trạng cập nhật của board" })
@@ -154,8 +138,10 @@ export class RolloutsController {
   @AuditedInService()
   @ApiParam(DEVICE_PARAM)
   @ApiOperation({
-    summary: "Đưa một board lên một bước: firmware mới nhất của chip và board ấy nếu chưa chạy, không thì ảnh model mới nhất",
-    description: `Board đã chạy cả hai bản mới nhất thì RELEASE_ALREADY_RUNNING ở refused. ${REFUSALS}`,
+    summary: "Cập nhật một board lên bản mới nhất của từng loại: bước đầu mời ngay, mỗi bước kế mời khi board báo đã lên bước trước",
+    description:
+      "Thứ tự: firmware mới nhất của chip và board ấy nếu chưa chạy, rồi ảnh model, rồi ảnh thị giác. Bước kết thúc mà chưa lên bản thì dừng. " +
+      `Board đã chạy mọi bản mới nhất thì RELEASE_ALREADY_RUNNING ở refused. ${REFUSALS}`,
   })
   @ApiOkResponse({ type: OfferResultView, description: "Board đã mời, hay lý do nó chưa mời được" })
   @ApiErrors(HttpStatus.NOT_FOUND)
