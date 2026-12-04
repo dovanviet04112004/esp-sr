@@ -1,0 +1,23 @@
+# The job worker: its catalogue against the Makefile and its make runner (KEHOACH 4.12); the job-table tests need the web profile's Postgres and skip here.
+name: worker
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ["worker/**", "ml/configs/common/server_goals.json", "Makefile", ".github/workflows/worker.yml"]
+  pull_request:
+    paths: ["worker/**", "ml/configs/common/server_goals.json", "Makefile", ".github/workflows/worker.yml"]
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v3
+
+      - name: Test
+        run: |
+          cd worker
+          uv sync --frozen
+          uv run pytest
