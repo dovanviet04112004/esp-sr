@@ -6,6 +6,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
@@ -332,4 +333,34 @@ export class UpdateDevicesDto {
 export class UpdatedDevicesView {
   @ApiProperty({ type: [String], description: "Mã các board đã đổi; mã không có trong sổ thì không có ở đây", example: ["sr-30eda01e4630"] })
   updated!: string[];
+}
+
+// The two orders the web gives a camera; PREVIEW streams frames and JOURNAL waits for a spoken note (KEHOACH 3.19).
+export const CAPTURE_MODES = ["PHOTO", "DETECT"] as const;
+export type CaptureMode = (typeof CAPTURE_MODES)[number];
+
+export class CaptureDto {
+  @ApiProperty({ enum: CAPTURE_MODES, description: "PHOTO chụp một ảnh; DETECT chụp rồi chạy nhận diện trên board", example: "DETECT" })
+  @IsIn(CAPTURE_MODES)
+  mode!: CaptureMode;
+}
+
+export class SetConfigDto {
+  @ApiProperty({ maxLength: 31, description: "Khoá dạng vùng/khoá của device_cmd; board hiện nhận afe/ns_engine (KẾ HOẠCH §7.3)", example: "afe/ns_engine" })
+  @IsString()
+  @MaxLength(31)
+  key!: string;
+
+  @ApiProperty({ description: "Giá trị số nguyên; khoá nào nhận giá trị nào do board quyết, không nhận thì nó báo CONFIG_REFUSED", example: 1 })
+  @IsInt()
+  value!: number;
+}
+
+export class SentView {
+  @ApiProperty({
+    format: "date-time",
+    description: "Lúc api gửi lệnh lên broker, giờ UTC; board không trả lời lệnh đã nhận, chỉ báo lỗi bằng up/event",
+    example: "2026-12-04T09:15:42.120Z",
+  })
+  sentAt!: string;
 }

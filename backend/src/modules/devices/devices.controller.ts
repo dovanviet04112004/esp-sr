@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from "@nestjs/common";
-import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApiAcceptedResponse, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
@@ -7,17 +7,21 @@ import { Roles } from "../../common/decorators/roles.decorator.js";
 import { Scoped } from "../../common/decorators/scoped.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
+import { BoardOps } from "./board-ops.service.js";
 import { DevicesService } from "./devices.service.js";
 import {
   AcceptDevicesDto,
   AddDevicesDto,
   AddDevicesView,
+  CaptureDto,
   DeviceCountsView,
   DeviceDetailView,
   DeviceOwnerView,
   DevicePageView,
   DeviceView,
   ListDevicesDto,
+  SentView,
+  SetConfigDto,
   UpdateDeviceDto,
   UpdateDevicesDto,
   UpdatedDevicesView,
@@ -27,7 +31,10 @@ import {
 @ApiErrors(HttpStatus.UNAUTHORIZED)
 @Controller("devices")
 export class DevicesController {
-  constructor(private readonly devices: DevicesService) {}
+  constructor(
+    private readonly devices: DevicesService,
+    private readonly ops: BoardOps,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -120,5 +127,51 @@ export class DevicesController {
     @CurrentViewer() viewer: Viewer,
   ): Promise<DeviceView> {
     return this.devices.update(deviceId, body, viewer);
+  }
+
+  @Post(":deviceId/capture")
+  @Scoped("device", "deviceId")
+  @AuditedInService()
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: "Bảo board chụp một ảnh, hay chụp rồi nhận diện",
+    description:
+      "USER chỉ ra lệnh được cho board của mình. Board offline trả DEVICE_OFFLINE: down/cmd không giữ lại để gửi sau. Board không có " +
+      "camera bỏ qua lệnh; camera đang bận thì board báo ERROR VISION_BUSY ở sự kiện.",
+  })
+  @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
+  capture(@Param("deviceId") deviceId: string, @Body() body: CaptureDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
+    return this.ops.capture(deviceId, body.mode, viewer);
+  }
+
+  @Post(":deviceId/time")
+  @Roles("ADMIN", "ENGINEER")
+  @AuditedInService()
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: "Gửi giờ của máy chủ xuống board ngay",
+    description: "api tự gửi SET_TIME khi board online và mỗi clock.window_s của contracts/vision.yaml; lệnh này gửi thêm một lần (KẾ HOẠCH §3.19).",
+  })
+  @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
+  @ApiErrors(HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
+  setTime(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<SentView> {
+    return this.ops.setTime(deviceId, viewer);
+  }
+
+  @Post(":deviceId/config")
+  @Roles("ADMIN", "ENGINEER")
+  @AuditedInService()
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: "Đổi một cài đặt của board bằng SET_CONFIG",
+    description:
+      "Khoá sai khuôn của device_cmd trả VALIDATION_FAILED. Board áp dụng rồi ghi NVS, không trả lời; khoá hay giá trị nó không nhận " +
+      "thì nó báo ERROR CONFIG_REFUSED, NVS không ghi được thì CONFIG_NOT_SAVED, ở sự kiện.",
+  })
+  @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
+  setConfig(@Param("deviceId") deviceId: string, @Body() body: SetConfigDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
+    return this.ops.setConfig(deviceId, body.key, body.value, viewer);
   }
 }
