@@ -18,6 +18,7 @@ import { ReleasesModule } from "./modules/releases/releases.module.js";
 import { JobsModule } from "./modules/jobs/jobs.module.js";
 import { SamplesModule } from "./modules/samples/samples.module.js";
 import { SearchModule } from "./modules/search/search.module.js";
+import { SensorsModule } from "./modules/sensors/sensors.module.js";
 import { SpeakersModule } from "./modules/speakers/speakers.module.js";
 import { SystemModule } from "./modules/system/system.module.js";
 import { UsersModule } from "./modules/users/users.module.js";
@@ -35,6 +36,7 @@ import { QueueModule } from "./queue/queue.module.js";
     MqttModule,
     DevicesModule,
     CapturesModule,
+    SensorsModule,
     CommandsModule,
     ClaimsModule,
     SpeakersModule,

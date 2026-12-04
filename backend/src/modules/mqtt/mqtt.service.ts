@@ -37,6 +37,7 @@ function isFileTopic(id: BoardTopic): id is FileTopic {
 @Injectable()
 export class MqttService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(MqttService.name);
+  private readonly refusals = new Map<string, number>();
   private client?: MqttClient;
   // A packet id names a message only on the connection that carried it.
   private link = 0;
@@ -92,6 +93,11 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
     return this.client?.connected ?? false;
   }
 
+  /** How many messages of a topic were refused as off their schema since the api started. */
+  refused(topic: string): number {
+    return this.refusals.get(topic) ?? 0;
+  }
+
   /** Validate one received message and hand it to the bus; what the client callback and the e2e suites both call.
    *  @return false when the message should stay with the broker to be delivered again */
   async ingest(path: string, raw: Buffer, retained: boolean, receivedAt = new Date(), link = this.link): Promise<boolean> {
@@ -106,6 +112,7 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
     const decoded = this.decode(match.topic, raw);
     if ("reason" in decoded) {
       this.log.warn(`${match.topic.id} from ${match.deviceId} refused: ${decoded.reason}`);
+      this.refusals.set(match.topic.id, (this.refusals.get(match.topic.id) ?? 0) + 1);
       return true;
     }
     const message: BoardMessage = {

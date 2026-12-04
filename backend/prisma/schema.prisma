@@ -128,6 +128,7 @@ model Device {
   arrivals         CaptureArrival[]
   recordings       RecordingSession[]
   samples          Sample[]
+  readings         SensorReading[]
 
   @@index([ownerId])
   @@index([status])
@@ -604,4 +605,28 @@ model Sample {
   @@index([speakerId])
   @@index([phraseId])
   @@index([sessionId])
+}
+
+/// One up/sensors report of a board taken in, every report_s of contracts/vision.yaml, timed by its arrival (KEHOACH 10.5).
+model SensorReading {
+  id          BigInt   @id @default(autoincrement())
+  deviceId    String
+  at          DateTime
+  hasFix      Boolean?
+  latE7       Int?
+  lonE7       Int?
+  satellites  Int?
+  inView      Int?
+  hdopE1      Int?
+  antennaOpen Boolean?
+  irActive    Boolean?
+  /// Hits the IR sensor counted since the board started, as up/sensors carries them
+  irHits      BigInt?
+  accelMg     Int[]
+  gyroDpsE1   Int[]
+  tempCE1     Int?
+  adcMv       Int[]
+  device      Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@index([deviceId, at])
 }
