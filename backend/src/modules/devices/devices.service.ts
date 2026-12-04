@@ -39,14 +39,15 @@ const MS_PER_MINUTE = 60_000;
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
 
-type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | "modelsVersion" | "chip" | "board">;
+type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | "modelsVersion" | "visionVersion" | "chip" | "board">;
 
 /** What a status or heartbeat says of the board itself; a value the board reports wins over one typed by hand (KEHOACH 10.5). */
-function reported(payload: { chip?: string; board?: string; models?: string }): Touched {
+function reported(payload: { chip?: string; board?: string; models?: string; vision?: string }): Touched {
   return {
     ...(payload.chip ? { chip: payload.chip } : {}),
     ...(payload.board ? { board: payload.board } : {}),
     ...(payload.models ? { modelsVersion: payload.models } : {}),
+    ...(payload.vision ? { visionVersion: payload.vision } : {}),
   };
 }
 type Snapped = Omit<Prisma.DeviceSnapshotUncheckedCreateInput, "deviceId">;
@@ -87,6 +88,7 @@ function viewOf(device: Held): DeviceView {
     lastSeenAt: device.lastSeenAt?.toISOString() ?? null,
     fwVersion: device.fwVersion,
     modelsVersion: device.modelsVersion,
+    visionVersion: device.visionVersion,
     owner: device.owner && reachOf(device.owner),
     heartbeat: (device.snapshot?.heartbeat as object | null) ?? null,
     sensors: (device.snapshot?.sensors as object | null) ?? null,

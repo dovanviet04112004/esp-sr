@@ -20,13 +20,13 @@ import { MinioService } from "../src/common/storage/minio.service.js";
 import { envSchema, validateEnv, type Env } from "../src/config/env.schema.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { hashPassword } from "../src/modules/auth/password.js";
-import { MODELS_LAYOUT } from "../src/modules/releases/release-image.js";
+import { MODELS_LAYOUT, VISION_LAYOUT } from "../src/modules/releases/release-image.js";
 
 const PASSWORD = "mot-mat-khau-thu-dai";
 const MAX_BYTES = 64 * 1024;
 // ESP_CHIP_ID_* of ESP-IDF's esp_app_format.h.
 const CHIP_ID = { esp32s3: 0x0009, esp32s31: 0x0020, esp32c3: 0x0005 } as const;
-const BUCKETS: Record<ReleaseKind, string> = { FIRMWARE: "firmware", MODELS: "models" };
+const BUCKETS: Record<ReleaseKind, string> = { FIRMWARE: "firmware", MODELS: "models", VISION: "models" };
 const STORAGE_FORMAT = join(process.cwd(), "..", "firmware", "components", "sys_storage", "include", "storage_format.h");
 const RUN_PATH = "/repo/ml/artifacts/wake/runs/20261204_t18m";
 
@@ -95,6 +95,24 @@ function modelsImage(entries: { name: string; kind: number; flags?: number }[]):
     at += padded.length;
   });
   return Buffer.concat([header, ...parts]);
+}
+
+/** A vision image as srpipe.tasks.detect packs it: the 4 KB SRVI header, then the .espdl at 0x1000. */
+function visionImage(classes: string[]): Buffer {
+  const espdl = randomBytes(900);
+  const header = Buffer.alloc(VISION_LAYOUT.headerBytes);
+  header.writeUInt32LE(VISION_LAYOUT.magic, 0);
+  header.writeUInt32LE(VISION_LAYOUT.formatVer, 4);
+  header.write("yolo-t39", 8, "ascii");
+  header.writeUInt16LE(512, 0x28);
+  header.writeUInt16LE(classes.length, 0x2a);
+  header.writeUInt16LE(250, 0x2c);
+  header.writeUInt16LE(32, 0x2e);
+  header.writeUInt32LE(VISION_LAYOUT.headerBytes, 0x30);
+  header.writeUInt32LE(espdl.length, 0x34);
+  sha256(espdl).copy(header, 0x38);
+  classes.forEach((name, at) => header.write(name, 0x80 + at * VISION_LAYOUT.classBytes, "utf8"));
+  return Buffer.concat([header, espdl]);
 }
 
 function modelsVersion(image: Buffer): string {
@@ -388,6 +406,29 @@ describe("releases (e2e)", () => {
     );
     const row = await db.release.findUniqueOrThrow({ where: { id: made.body.release.id as string } });
     assert.ok((await stored("models", row.objectKey)).equals(image));
+  });
+
+  it("names a vision image by the crc32 of its header, keeps its classes, and refuses one altered or of another kind", async () => {
+    const image = visionImage(["người", "xe đạp", "con chó"]);
+    const version = `vis-${crc32(image.subarray(0, VISION_LAYOUT.headerBytes)).toString(16).padStart(8, "0")}`;
+    const made = await send({ kind: "VISION", chip: "esp32s3", board, minFwVersion: "0.1.0" }, image);
+    assert.equal(made.status, 201, made.text);
+    assert.equal(made.body.release.version, version);
+    assert.equal(made.body.release.minFwVersion, "0.1.0");
+    assert.deepEqual(made.body.release.contents.vision, {
+      formatVer: 1,
+      name: "yolo-t39",
+      inputSize: 512,
+      scorePermille: 250,
+      topK: 32,
+      classes: ["người", "xe đạp", "con chó"],
+    });
+    const row = await db.release.findUniqueOrThrow({ where: { id: made.body.release.id as string } });
+    assert.ok((await stored("models", row.objectKey)).equals(image));
+    const altered = await send({ kind: "VISION", chip: "esp32s3", board }, flipped(visionImage(["người"]), VISION_LAYOUT.headerBytes + 5));
+    assert.equal(altered.body.message, "RELEASE_IMAGE_CORRUPT", "a model off its header's sha256 would leave detect off");
+    const models = await send({ kind: "VISION", chip: "esp32s3", board }, modelsImage([{ name: "wake", kind: 1 }]));
+    assert.equal(models.body.message, "RELEASE_NOT_VISION_IMAGE");
   });
 
   it("keeps reading to staff, answers an unknown id as missing, and refuses a file past RELEASE_MAX_BYTES", async () => {

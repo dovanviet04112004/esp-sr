@@ -57,6 +57,26 @@ const ENTRY_KIND_AT = 56;
 const ENTRY_FLAGS_AT = 60;
 const KIND_NAMES = new Map<number, string>(Object.entries(MODELS_LAYOUT.kinds).map(([name, code]) => [code, name]));
 
+/** storage_vision_header_t of sys_storage/include/storage_format.h (KEHOACH 6.3): the 4 KB header of the vision image. */
+export const VISION_LAYOUT = {
+  magic: 0x49565253,
+  formatVer: 1,
+  headerBytes: 4096,
+  versionBytes: 32,
+  maxClasses: 120,
+  classBytes: 32,
+} as const;
+const VISION_FORMAT_AT = 4;
+const VISION_NAME_AT = 8;
+const VISION_SIZE_AT = 0x28;
+const VISION_CLASSES_AT = 0x2a;
+const VISION_SCORE_AT = 0x2c;
+const VISION_TOP_K_AT = 0x2e;
+const VISION_ESPDL_OFFSET_AT = 0x30;
+const VISION_ESPDL_SIZE_AT = 0x34;
+const VISION_SHA_AT = 0x38;
+const VISION_NAMES_AT = 0x80;
+
 export interface FirmwareContents {
   projectName: string;
   idfVersion: string;
@@ -78,10 +98,21 @@ export interface ModelsContents {
   entries: ModelEntry[];
 }
 
-/** One of the two is set, by the release's kind; kept as it is in Release.contents. */
+export interface VisionContents {
+  formatVer: number;
+  /** The model's own name in the header, as the training run set it. */
+  name: string;
+  inputSize: number;
+  scorePermille: number;
+  topK: number;
+  classes: string[];
+}
+
+/** One of the three is set, by the release's kind; kept as it is in Release.contents. */
 export interface ReleaseContents {
   firmware: FirmwareContents | null;
   models: ModelsContents | null;
+  vision?: VisionContents | null;
 }
 
 export interface Inspected {
@@ -219,8 +250,45 @@ function modelsOf(blob: Buffer): Omit<Inspected, "sha256" | "sizeBytes"> {
   };
 }
 
+function visionOf(blob: Buffer): Omit<Inspected, "sha256" | "sizeBytes"> {
+  if (blob.length <= VISION_LAYOUT.headerBytes || blob.readUInt32LE(0) !== VISION_LAYOUT.magic) {
+    throw refused("RELEASE_NOT_VISION_IMAGE");
+  }
+  const classes = blob.readUInt16LE(VISION_CLASSES_AT);
+  const offset = blob.readUInt32LE(VISION_ESPDL_OFFSET_AT);
+  const sizeBytes = blob.readUInt32LE(VISION_ESPDL_SIZE_AT);
+  const inside = offset >= VISION_LAYOUT.headerBytes && sizeBytes > 0 && offset + sizeBytes <= blob.length;
+  if (blob.readUInt32LE(VISION_FORMAT_AT) !== VISION_LAYOUT.formatVer || !inside || classes === 0 || classes > VISION_LAYOUT.maxClasses) {
+    throw refused("RELEASE_IMAGE_CORRUPT");
+  }
+  // detect refuses a model whose bytes do not match the header, so the board would run without one (KEHOACH 3.18).
+  const sha256 = blob.subarray(VISION_SHA_AT, VISION_SHA_AT + SHA256_BYTES);
+  if (!sha256.equals(sha256Of(blob.subarray(offset, offset + sizeBytes)))) {
+    throw refused("RELEASE_IMAGE_CORRUPT");
+  }
+  const header = blob.subarray(0, VISION_LAYOUT.headerBytes);
+  return {
+    // The header holds the model's sha256, so its crc32 names the whole image, as the board names it (KEHOACH 3.18).
+    version: checkedVersion(`vis-${hex32(crc32(header))}`),
+    contents: {
+      firmware: null,
+      models: null,
+      vision: {
+        formatVer: VISION_LAYOUT.formatVer,
+        name: textAt(blob, { at: VISION_NAME_AT, bytes: VISION_LAYOUT.versionBytes }),
+        inputSize: blob.readUInt16LE(VISION_SIZE_AT),
+        scorePermille: blob.readUInt16LE(VISION_SCORE_AT),
+        topK: blob.readUInt16LE(VISION_TOP_K_AT),
+        classes: Array.from({ length: classes }, (_, index) =>
+          textAt(blob, { at: VISION_NAMES_AT + index * VISION_LAYOUT.classBytes, bytes: VISION_LAYOUT.classBytes }),
+        ),
+      },
+    },
+  };
+}
+
 /** What a file says it is, checked against the kind and chip its sender declared; a refusal names the first fault. */
 export function inspect(kind: ReleaseKind, chip: Chip, blob: Buffer): Inspected {
-  const read = kind === "FIRMWARE" ? firmwareOf(blob, chip) : modelsOf(blob);
+  const read = kind === "FIRMWARE" ? firmwareOf(blob, chip) : kind === "MODELS" ? modelsOf(blob) : visionOf(blob);
   return { ...read, sha256: sha256Of(blob).toString("hex"), sizeBytes: blob.length };
 }

@@ -62,7 +62,7 @@ export class OfferReleaseBriefView {
   @ApiProperty({ format: "uuid", description: "Mã bản phát hành", example: RELEASE_ID_EXAMPLE })
   id!: string;
 
-  @ApiProperty({ enum: ReleaseKind, enumName: "ReleaseKind", description: "Loại bản: FIRMWARE là ảnh app, MODELS là ảnh model", example: "FIRMWARE" })
+  @ApiProperty({ enum: ReleaseKind, enumName: "ReleaseKind", description: "Loại bản: FIRMWARE là ảnh app, MODELS là ảnh model tiếng nói, VISION là ảnh thị giác", example: "FIRMWARE" })
   kind!: ReleaseKind;
 
   @ApiProperty({ description: "Phiên bản của bản", example: "0.1.1" })
@@ -257,7 +257,7 @@ export class FleetBoardView {
   @ApiPropertyOptional({ nullable: true, description: "Tên dễ nhớ của board", example: "Board C phòng khách" })
   name!: string | null;
 
-  @ApiProperty({ type: OfferReleaseBriefView, description: "Bản board sẽ được mời: firmware mới nhất nếu chưa chạy, không thì ảnh model mới nhất" })
+  @ApiProperty({ type: OfferReleaseBriefView, description: "Bản board sẽ được mời: firmware mới nhất nếu chưa chạy, rồi ảnh model, rồi ảnh thị giác" })
   step!: OfferReleaseBriefView;
 }
 
@@ -274,10 +274,13 @@ export class FleetTargetView {
   @ApiPropertyOptional({ type: OfferReleaseBriefView, nullable: true, description: "Ảnh model mới nhất của đích, trống khi chưa có" })
   models!: OfferReleaseBriefView | null;
 
+  @ApiPropertyOptional({ type: OfferReleaseBriefView, nullable: true, description: "Ảnh thị giác mới nhất của đích, chỉ đích có camera; trống khi chưa có" })
+  vision!: OfferReleaseBriefView | null;
+
   @ApiProperty({ description: "Số board đã nhận của đích", example: 12 })
   boards!: number;
 
-  @ApiProperty({ description: "Số board chạy cả firmware và ảnh model mới nhất", example: 9 })
+  @ApiProperty({ description: "Số board chạy mọi bản mới nhất của đích: firmware, ảnh model, ảnh thị giác", example: 9 })
   current!: number;
 
   @ApiProperty({ description: "Số board chưa lên và mời được ngay", example: 2 })

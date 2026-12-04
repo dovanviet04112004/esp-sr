@@ -17,7 +17,8 @@ import type { ListReleasesDto, PublishReleaseDto, ReleaseCountsView, ReleasePubl
 import { inspect, type ReleaseContents } from "./release-image.js";
 
 // The buckets deploy/minio/init.sh makes for firmware and model images (KEHOACH 10.2).
-export const RELEASE_BUCKETS: Record<ReleaseKind, string> = { FIRMWARE: "firmware", MODELS: "models" };
+// The vision image is a model too, so it shares the models bucket.
+export const RELEASE_BUCKETS: Record<ReleaseKind, string> = { FIRMWARE: "firmware", MODELS: "models", VISION: "models" };
 const KEY_PREFIX = "releases";
 const UNIQUE_VIOLATION = "P2002";
 const HELD = {
@@ -101,7 +102,7 @@ export class ReleasesService {
   /** How many releases each kind and each chip has, for the filter's choices. */
   async counts(): Promise<ReleaseCountsView> {
     const grouped = await this.db.release.groupBy({ by: ["kind", "chip"], _count: { _all: true } });
-    const counts: ReleaseCountsView = { all: 0, FIRMWARE: 0, MODELS: 0, esp32s3: 0, esp32s31: 0 };
+    const counts: ReleaseCountsView = { all: 0, FIRMWARE: 0, MODELS: 0, VISION: 0, esp32s3: 0, esp32s31: 0 };
     for (const row of grouped) {
       counts.all += row._count._all;
       counts[row.kind] += row._count._all;
@@ -126,21 +127,25 @@ export class ReleasesService {
     if (releases.length === 0) {
       return new Map();
     }
-    const [firmware, models] = await Promise.all([
+    const [firmware, models, vision] = await Promise.all([
       this.db.device.groupBy({ by: ["chip", "board", "fwVersion"], where: { status: "ACTIVE" }, _count: { _all: true } }),
       this.db.device.groupBy({ by: ["chip", "board", "modelsVersion"], where: { status: "ACTIVE" }, _count: { _all: true } }),
+      this.db.device.groupBy({ by: ["chip", "board", "visionVersion"], where: { status: "ACTIVE" }, _count: { _all: true } }),
     ]);
     const key = (chip: string | null, board: string | null, version: string | null) => `${chip}|${board}|${version}`;
-    const fw = new Map(firmware.map((one) => [key(one.chip, one.board, one.fwVersion), one._count._all]));
-    const md = new Map(models.map((one) => [key(one.chip, one.board, one.modelsVersion), one._count._all]));
-    return new Map(releases.map((one) => [one.id, (one.kind === "MODELS" ? md : fw).get(key(one.chip, one.board, one.version)) ?? 0]));
+    const byKind: Record<ReleaseKind, Map<string, number>> = {
+      FIRMWARE: new Map(firmware.map((one) => [key(one.chip, one.board, one.fwVersion), one._count._all])),
+      MODELS: new Map(models.map((one) => [key(one.chip, one.board, one.modelsVersion), one._count._all])),
+      VISION: new Map(vision.map((one) => [key(one.chip, one.board, one.visionVersion), one._count._all])),
+    };
+    return new Map(releases.map((one) => [one.id, byKind[one.kind].get(key(one.chip, one.board, one.version)) ?? 0]));
   }
 
   /** Check a machine's file, keep it in MinIO and register it under that machine; the row names the file only once the
    *  file is there, and a file this target holds already answers with its release (KEHOACH 10.10). */
   async publish(query: PublishReleaseDto, body: Readable, machine: string): Promise<ReleasePublishView> {
     const blob = await this.bytesOf(body);
-    if (query.kind !== "MODELS" && query.minFwVersion !== undefined) {
+    if (query.kind === "FIRMWARE" && query.minFwVersion !== undefined) {
       throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["minFwVersion"] });
     }
     const image = inspect(query.kind, query.chip, blob);

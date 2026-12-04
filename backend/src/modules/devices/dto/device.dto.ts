@@ -85,6 +85,9 @@ export class DeviceView {
   @ApiPropertyOptional({ nullable: true, description: "Bản ảnh model board báo trong heartbeat", example: "img-3fa2c1d0" })
   modelsVersion!: string | null;
 
+  @ApiPropertyOptional({ nullable: true, description: "Ảnh thị giác board có camera báo: vis-<crc32 header>", example: "vis-1a2b3c4d" })
+  visionVersion!: string | null;
+
   @ApiPropertyOptional({ type: DeviceOwnerView, nullable: true, description: "Người dùng cuối sở hữu board, nếu có" })
   owner!: DeviceOwnerView | null;
 

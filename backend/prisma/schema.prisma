@@ -87,6 +87,8 @@ model Device {
   board            String?
   fwVersion        String?
   modelsVersion    String?
+  /// vis-<crc32 of the vision header> a camera board reports (KEHOACH 3.18)
+  visionVersion    String?
   online           Boolean          @default(false)
   lastSeenAt       DateTime?
   ownerId          String?
@@ -279,6 +281,7 @@ model Worker {
 enum ReleaseKind {
   FIRMWARE
   MODELS
+  VISION
 }
 
 /// One image a machine sent for OTA, never edited (KEHOACH 10.10); its file lives in MinIO under objectKey.

@@ -68,15 +68,17 @@ const FLEET_NAMES = 20;
 
 type Offered = Pick<
   Device,
-  "fwVersion" | "modelsVersion" | "otaOfferedAt" | "otaLinkExpiresAt" | "otaReportFw" | "otaReportResult" | "otaReportAt"
+  "fwVersion" | "modelsVersion" | "visionVersion" | "otaOfferedAt" | "otaLinkExpiresAt" | "otaReportFw" | "otaReportResult" | "otaReportAt"
 >;
 type Target = Pick<Release, "id" | "kind" | "version">;
 type Held = Device & { otaRelease: Release | null; otaOfferedBy: { id: string; name: string } | null };
-type Newest = Partial<Record<"FIRMWARE" | "MODELS", Release>>;
+type Newest = Partial<Record<Release["kind"], Release>>;
+// Firmware first: a models or vision image may need the firmware that comes with it (KEHOACH 10.10).
+const STEP_ORDER = ["FIRMWARE", "MODELS", "VISION"] as const;
 
-/** The release that brings a board one step on: the newest firmware when it runs another, else the newest models. */
-function stepOf(device: Pick<Device, "fwVersion" | "modelsVersion">, newest: Newest): Release | null {
-  for (const release of [newest.FIRMWARE, newest.MODELS]) {
+/** The release that brings a board one step on: the newest firmware, then the newest models, then the newest vision image. */
+function stepOf(device: Pick<Device, "fwVersion" | "modelsVersion" | "visionVersion">, newest: Newest): Release | null {
+  for (const release of STEP_ORDER.map((kind) => newest[kind])) {
     if (release && !runs(device, release)) {
       return release;
     }
@@ -84,9 +86,10 @@ function stepOf(device: Pick<Device, "fwVersion" | "modelsVersion">, newest: New
   return null;
 }
 
-/** Whether the board runs the release: fw for firmware, the models image for models. */
-function runs(device: Pick<Device, "fwVersion" | "modelsVersion">, release: Pick<Release, "kind" | "version">): boolean {
-  return (release.kind === "MODELS" ? device.modelsVersion : device.fwVersion) === release.version;
+/** Whether the board runs the release: fw for firmware, the models image for models, the vision image for vision. */
+function runs(device: Pick<Device, "fwVersion" | "modelsVersion" | "visionVersion">, release: Pick<Release, "kind" | "version">): boolean {
+  const held: Record<Release["kind"], string | null> = { FIRMWARE: device.fwVersion, MODELS: device.modelsVersion, VISION: device.visionVersion };
+  return held[release.kind] === release.version;
 }
 
 // MAJOR.MINOR.PATCH order; a version that cannot be read, such as recovery-0.1.0, meets no floor.
@@ -223,6 +226,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
         board,
         firmware: newest.FIRMWARE ? briefOf(newest.FIRMWARE) : null,
         models: newest.MODELS ? briefOf(newest.MODELS) : null,
+        vision: newest.VISION ? briefOf(newest.VISION) : null,
         boards: devices.length,
         current: 0,
         behind: 0,
@@ -268,7 +272,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     const now = Date.now();
     const newest: NewestReleaseView[] = [];
     if (device.chip && device.board) {
-      for (const kind of ["FIRMWARE", "MODELS"] as const) {
+      for (const kind of STEP_ORDER) {
         const release = await this.db.release.findFirst({
           where: { kind, chip: device.chip, board: device.board },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -393,12 +397,10 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   private async newestOf(chip: string, board: string): Promise<Newest> {
-    const [firmware, models] = await Promise.all(
-      (["FIRMWARE", "MODELS"] as const).map((kind) =>
-        this.db.release.findFirst({ where: { kind, chip, board }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }),
-      ),
+    const found = await Promise.all(
+      STEP_ORDER.map((kind) => this.db.release.findFirst({ where: { kind, chip, board }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] })),
     );
-    return { FIRMWARE: firmware ?? undefined, MODELS: models ?? undefined };
+    return Object.fromEntries(STEP_ORDER.flatMap((kind, at) => (found[at] ? [[kind, found[at]]] : []))) as Newest;
   }
 
   private targetDevices(chip: string, board: string): Promise<Held[]> {
@@ -455,7 +457,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     if (runs(device, release)) {
       return "RELEASE_ALREADY_RUNNING";
     }
-    if (release.kind === "MODELS" && release.minFwVersion && !atLeast(device.fwVersion, release.minFwVersion)) {
+    if (release.kind !== "FIRMWARE" && release.minFwVersion && !atLeast(device.fwVersion, release.minFwVersion)) {
       return "RELEASE_NEEDS_FIRMWARE";
     }
     if (this.offerOf(device, nowMs)?.busy) {

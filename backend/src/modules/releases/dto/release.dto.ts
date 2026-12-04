@@ -15,7 +15,7 @@ const COMMIT = /^[0-9a-f]{40}$/;
 const KIND_DOC = {
   enum: ReleaseKind,
   enumName: "ReleaseKind",
-  description: "FIRMWARE: ảnh app ESP-IDF cho khe ota_0; MODELS: ảnh model SRMD cho khe models_0",
+  description: "FIRMWARE: ảnh app ESP-IDF cho khe ota_0; MODELS: ảnh model SRMD cho khe models_0; VISION: ảnh thị giác SRVI cho khe vision_0",
   example: "FIRMWARE",
 } as const;
 const SHA256_EXAMPLE = "98911f5fc38f6101c3e7a2b4d5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e";
@@ -53,7 +53,7 @@ export class PublishReleaseDto {
   version?: string;
 
   @ApiPropertyOptional({
-    description: "Chỉ với MODELS: bản firmware thấp nhất chạy được ảnh này, dạng MAJOR.MINOR.PATCH; board chạy bản cũ hơn không được mời",
+    description: "Chỉ với MODELS và VISION: bản firmware thấp nhất chạy được ảnh này, dạng MAJOR.MINOR.PATCH; board chạy bản cũ hơn không được mời",
     example: "0.1.0",
   })
   @IsOptional()
@@ -130,7 +130,7 @@ export class ReleaseRowView {
   @ApiProperty({ description: "Loại board bản dành cho", example: "C" })
   board!: string;
 
-  @ApiProperty({ description: "Phiên bản: PROJECT_VER của firmware, hay img-<crc32 của header> của ảnh model", example: "0.1.0" })
+  @ApiProperty({ description: "Phiên bản: PROJECT_VER của firmware, img-<crc32 header> của ảnh model, vis-<crc32 header> của ảnh thị giác", example: "0.1.0" })
   version!: string;
 
   @ApiProperty({ description: "Cỡ tệp, tính bằng byte", example: 2560000 })
@@ -139,7 +139,7 @@ export class ReleaseRowView {
   @ApiProperty({ description: "sha256 của cả tệp, chữ hex thường", example: SHA256_EXAMPLE })
   sha256!: string;
 
-  @ApiPropertyOptional({ nullable: true, description: "Với MODELS: bản firmware thấp nhất chạy được ảnh", example: "0.1.0" })
+  @ApiPropertyOptional({ nullable: true, description: "Với MODELS và VISION: bản firmware thấp nhất chạy được ảnh", example: "0.1.0" })
   minFwVersion!: string | null;
 
   @ApiPropertyOptional({ nullable: true, description: "Ghi chú máy gửi kèm", example: "Sửa lỗi nối lại Wi-Fi" })
@@ -206,12 +206,35 @@ export class ModelsContentsView {
   entries!: ModelEntryView[];
 }
 
+export class VisionContentsView {
+  @ApiProperty({ description: "format_ver của header ảnh thị giác", example: 1 })
+  formatVer!: number;
+
+  @ApiProperty({ description: "Tên model ghi trong header, do lượt huấn luyện đặt", example: "yolo26n-coco-s512" })
+  name!: string;
+
+  @ApiProperty({ description: "Cạnh ảnh vào S của đầu vào S×S, điểm ảnh", example: 512 })
+  inputSize!: number;
+
+  @ApiProperty({ description: "Điểm thấp nhất một khung được giữ, phần nghìn", example: 250 })
+  scorePermille!: number;
+
+  @ApiProperty({ description: "Số khung giữ lại mỗi ảnh, điểm cao trước", example: 32 })
+  topK!: number;
+
+  @ApiProperty({ type: [String], description: "Tên các lớp theo thứ tự kênh của mạng", example: ["person", "bicycle"] })
+  classes!: string[];
+}
+
 export class ReleaseContentsView {
   @ApiPropertyOptional({ type: FirmwareContentsView, nullable: true, description: "Với FIRMWARE: những gì ảnh app tự khai" })
   firmware!: FirmwareContentsView | null;
 
   @ApiPropertyOptional({ type: ModelsContentsView, nullable: true, description: "Với MODELS: header và các mục của ảnh model" })
   models!: ModelsContentsView | null;
+
+  @ApiPropertyOptional({ type: VisionContentsView, nullable: true, description: "Với VISION: header của ảnh thị giác và tên các lớp" })
+  vision?: VisionContentsView | null;
 }
 
 export class ReleaseView extends ReleaseRowView {
@@ -247,6 +270,9 @@ export class ReleaseCountsView {
 
   @ApiProperty({ description: "Số bản ảnh model", example: 7 })
   MODELS!: number;
+
+  @ApiProperty({ description: "Số bản ảnh thị giác", example: 1 })
+  VISION!: number;
 
   @ApiProperty({ description: "Số bản cho ESP32-S3", example: 10 })
   esp32s3!: number;

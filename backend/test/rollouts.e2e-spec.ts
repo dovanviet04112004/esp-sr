@@ -41,6 +41,7 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
   };
   const users = {} as Record<Who, { id: string; token: string }>;
   const releases = {} as Record<"firmware" | "models" | "s31", Release>;
+  const extra: Release[] = [];
   const blob = randomBytes(3000);
   const sent: { deviceId: string; payload: OtaManifestPayload }[] = [];
 
@@ -114,10 +115,10 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: Object.values(boards) } } });
     await db.device.deleteMany({ where: { deviceId: { in: Object.values(boards) } } });
     await db.auditLog.deleteMany({ where: { OR: [{ actorId: { in: ids } }, { subjectId: { in: Object.values(boards) } }] } });
-    for (const release of Object.values(releases)) {
-      await minio.remove(release.kind === "MODELS" ? "models" : "firmware", [release.objectKey]);
+    for (const release of [...Object.values(releases), ...extra]) {
+      await minio.remove(release.kind === "FIRMWARE" ? "firmware" : "models", [release.objectKey]);
     }
-    await db.release.deleteMany({ where: { id: { in: Object.values(releases).map((one) => one.id) } } });
+    await db.release.deleteMany({ where: { id: { in: [...Object.values(releases), ...extra].map((one) => one.id) } } });
     await db.user.deleteMany({ where: { id: { in: ids } } });
     await app.close();
   });
@@ -278,12 +279,53 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     assert.equal((await as("user").post("/api/rollouts/update").send({ chip: "esp32s3", board })).status, 403);
   });
 
+  it("moves a camera board running the newest firmware and models on to the newest vision image", async () => {
+    const cam = `sr-t19c-${run}`;
+    const id = randomUUID();
+    const objectKey = `releases/${id}.bin`;
+    await minio.store("models", objectKey, blob);
+    const vision = await db.release.create({
+      data: {
+        id,
+        kind: "VISION",
+        chip: "esp32s3",
+        board,
+        version: `vis-${run}`,
+        objectKey,
+        sha256: createHash("sha256").update(blob).digest("hex"),
+        sizeBytes: blob.length,
+        minFwVersion: "0.2.0",
+        contents: {},
+        machine: "t19",
+        commit: "0".repeat(40),
+      },
+    });
+    extra.push(vision);
+    await db.device.create({
+      data: { deviceId: cam, status: "ACTIVE", online: true, chip: "esp32s3", board, fwVersion: "0.2.0", modelsVersion: `img-${run}` },
+    });
+    try {
+      const fleet = (await as("engineer").get("/api/rollouts/fleet")).body as { board: string; vision: { version: string } | null }[];
+      assert.equal(fleet.find((one) => one.board === board)?.vision?.version, `vis-${run}`);
+      const moved = await as("engineer").post(`/api/rollouts/${cam}/update`);
+      assert.deepEqual(moved.body, { offered: [cam], refused: [] });
+      assert.equal(offersTo(cam).at(-1)?.kind, "VISION");
+      await status(cam, { fw: "0.2.0", models: `img-${run}`, vision: `vis-${run}`, lastOtaResult: "OK" });
+      assert.equal((await stateOf(cam)).state, "DONE", "the board reports the vision image it now runs");
+      assert.equal((await as("engineer").get(`/api/releases/${vision.id}`)).body.running, 1);
+    } finally {
+      await db.deviceSnapshot.deleteMany({ where: { deviceId: cam } });
+      await db.device.deleteMany({ where: { deviceId: cam } });
+    }
+  });
+
   it("states an offer as KEHOACH 10.10's table reads it", () => {
     const firmware = { kind: "FIRMWARE" as const, version: "0.2.0" };
     const now = Date.now();
     const base = {
       fwVersion: "0.1.0",
       modelsVersion: "img-00000000",
+      visionVersion: null,
       otaOfferedAt: new Date(now - 60_000),
       otaLinkExpiresAt: new Date(now + 60_000),
       otaReportFw: null,
