@@ -448,7 +448,9 @@
     "groupRemoveAsk": "Nhóm mất, {count, plural, other {# board}} của nó vẫn ở trong sổ.",
     "groupRemoveNote": "Board không bị đổi gì; chỉ cái tên gom chúng lại mất đi.",
     "trackShot": "Lần chụp lúc {at}: bấm để mở",
-    "trackShotsStill": "{count, plural, other {# lần chụp}} ở chỗ này: mở Nhật ký của board"
+    "trackShotsStill": "{count, plural, other {# lần chụp}} ở chỗ này: mở Nhật ký của board",
+    "boardCode_SAMPLE_UNSUPPORTED": "board không thu mẫu được",
+    "boardCode_SAMPLE_FAIL": "board không ghi được mẫu ra thẻ"
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -612,7 +614,9 @@
     "NOTIFICATION_NOT_FOUND": "Không thấy thông báo này.",
     "GROUP_NAME_TAKEN": "Đã có nhóm mang tên này.",
     "GROUP_IN_USE": "Còn luật nhắc dùng nhóm này, chưa xoá được.",
-    "GROUP_NOT_FOUND": "Không thấy nhóm này."
+    "GROUP_NOT_FOUND": "Không thấy nhóm này.",
+    "SESSION_NOT_BOARD": "Phiên này thu bằng micro của trình duyệt, không qua board.",
+    "BOARD_BUSY": "Board đang thu một mẫu khác; chờ xong rồi bấm lại."
   },
   "users": {
     "title": "Tài khoản",
@@ -1488,7 +1492,35 @@
     "slotState_PENDING": "Đang kiểm",
     "slotState_ACCEPTED": "Đạt",
     "slotState_REJECTED": "Bị bỏ, cần thu lại",
-    "slotState_REVIEW": "Chờ người duyệt"
+    "slotState_REVIEW": "Chờ người duyệt",
+    "source": "Thu bằng",
+    "sourcePhone": "Micro của máy này",
+    "sourcePhoneHint": "Trình duyệt thu rồi gửi lên; mẫu chỉ vào tập học, không vào tập thử của board.",
+    "sourceBoardOnline": "{board} · đang nối",
+    "sourceBoardOffline": "{board} · mất nối",
+    "sourceBoardHint": "Board thu bằng micro của nó, đúng tiếng bộ nhận dạng nghe. Đứng cạnh board, bấm Thu trên điện thoại rồi đọc sau hai tiếng bíp.",
+    "throughBoard": "Thu bằng micro của {board}",
+    "boardOnline": "Đang nối",
+    "boardGone": "Mất nối",
+    "boardOffline": "Board đang mất nối",
+    "boardOfflineHint": "Kiểm nguồn và Wi-Fi của board; board nối lại thì bấm Thu được ngay.",
+    "boardFailed": "Lần thu vừa rồi không thành",
+    "boardAgain": "Thu lại",
+    "boardRecording": "Board đang thu…",
+    "boardSending": "Đang gửi mẫu…",
+    "boardListening": "Đọc câu sau hai tiếng bíp",
+    "boardClock": "{seconds}/{most} giây",
+    "boardWaiting": "Board đang gửi mẫu về…",
+    "boardReady": "Bấm Thu, chờ board kêu hai tiếng bíp rồi đọc câu. Board tự dừng khi bạn đọc xong.",
+    "boardReason_VISION_BUSY": "Board đang bận chụp ảnh hay ghi nhật ký; chờ vài giây rồi thu lại.",
+    "boardReason_SAMPLE_UNSUPPORTED": "Board này không thu mẫu được: nó không có thẻ nhớ và camera.",
+    "boardReason_SAMPLE_FAIL": "Board không ghi được mẫu ra thẻ nhớ; kiểm thẻ rồi thu lại.",
+    "boardReason_BROKER_DOWN": "Máy chủ chưa nối broker MQTT nên lệnh không tới board.",
+    "boardReason_SLOT_TAKEN": "Mẫu tới muộn khi ô đã có mẫu khác, nên không giữ.",
+    "boardReason_CONSENT_MISSING": "Người nói không còn phiếu đồng ý, nên mẫu không được giữ.",
+    "boardReason_WAV_INVALID": "Tệp board gửi không đúng khuôn WAV.",
+    "boardReason_MISSED": "Board chưa gửi mẫu về kịp. Kiểm board còn nối không rồi thu lại; mẫu tới muộn vẫn được giữ nếu ô còn trống.",
+    "boardReasonOther": "Board báo lỗi {code}."
   },
   "samples": {
     "allTitle": "Tất cả mẫu",

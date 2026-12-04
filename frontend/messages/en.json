@@ -448,7 +448,9 @@
     "groupRemoveAsk": "The group goes; its {count, plural, one {# board stays} other {# boards stay}} in the registry.",
     "groupRemoveNote": "No board changes; only the name gathering them goes.",
     "trackShot": "Capture at {at}: press to open",
-    "trackShotsStill": "{count, plural, one {# capture} other {# captures}} at this place: open the board's journal"
+    "trackShotsStill": "{count, plural, one {# capture} other {# captures}} at this place: open the board's journal",
+    "boardCode_SAMPLE_UNSUPPORTED": "the board cannot record samples",
+    "boardCode_SAMPLE_FAIL": "the board could not write the sample to its card"
   },
   "commands": {
     "title": "Command sets",
@@ -612,7 +614,9 @@
     "NOTIFICATION_NOT_FOUND": "This notification was not found.",
     "GROUP_NAME_TAKEN": "A group already has this name.",
     "GROUP_IN_USE": "Reminder rules still watch this group, so it cannot go yet.",
-    "GROUP_NOT_FOUND": "This group was not found."
+    "GROUP_NOT_FOUND": "This group was not found.",
+    "SESSION_NOT_BOARD": "This session records with the browser's microphone, not through a board.",
+    "BOARD_BUSY": "The board is recording another sample; wait for it and press again."
   },
   "users": {
     "title": "Accounts",
@@ -1488,7 +1492,35 @@
     "slotState_PENDING": "Being checked",
     "slotState_ACCEPTED": "Accepted",
     "slotState_REJECTED": "Rejected, read again",
-    "slotState_REVIEW": "Waiting for a person"
+    "slotState_REVIEW": "Waiting for a person",
+    "source": "Record with",
+    "sourcePhone": "This device's microphone",
+    "sourcePhoneHint": "The browser records and uploads; these samples go to training only, never to the board's test set.",
+    "sourceBoardOnline": "{board} · connected",
+    "sourceBoardOffline": "{board} · offline",
+    "sourceBoardHint": "The board records through its own microphone, the sound its recogniser hears. Stand by the board, press Record on the phone and read after two beeps.",
+    "throughBoard": "Recording with the microphone of {board}",
+    "boardOnline": "Connected",
+    "boardGone": "Offline",
+    "boardOffline": "The board is offline",
+    "boardOfflineHint": "Check the board's power and Wi-Fi; once it is back, Record works at once.",
+    "boardFailed": "The last take did not come through",
+    "boardAgain": "Record again",
+    "boardRecording": "The board is recording…",
+    "boardSending": "Sending the sample…",
+    "boardListening": "Read after the two beeps",
+    "boardClock": "{seconds}/{most} s",
+    "boardWaiting": "The board is sending the sample…",
+    "boardReady": "Press Record, wait for the board's two beeps, then read. The board stops when you finish.",
+    "boardReason_VISION_BUSY": "The board is busy with a picture or a journal entry; wait a few seconds and record again.",
+    "boardReason_SAMPLE_UNSUPPORTED": "This board cannot record samples: it has no card and camera.",
+    "boardReason_SAMPLE_FAIL": "The board could not write the sample to its card; check the card and record again.",
+    "boardReason_BROKER_DOWN": "The server is not connected to the MQTT broker, so the order never reached the board.",
+    "boardReason_SLOT_TAKEN": "The sample came late, after another filled the slot, so it was not kept.",
+    "boardReason_CONSENT_MISSING": "The speaker has no valid consent any more, so the sample was not kept.",
+    "boardReason_WAV_INVALID": "The board's file is not the expected WAV.",
+    "boardReason_MISSED": "The board did not send the sample in time. Check it is still connected and record again; a late sample is still kept while its slot is free.",
+    "boardReasonOther": "The board reported {code}."
   },
   "samples": {
     "allTitle": "All samples",

@@ -434,7 +434,7 @@ export function EventsCard({ device }: { device: DeviceDetail }) {
 type Order = { path: "capture"; mode: "PHOTO" | "JOURNAL" } | { path: "time" };
 
 /** Whether the board's kind carries a camera, so picture orders mean something to it. */
-export function hasCamera(device: DeviceDetail): boolean {
+export function hasCamera(device: Pick<DeviceDetail, "board">): boolean {
   return device.board === kCameraBoard;
 }
 

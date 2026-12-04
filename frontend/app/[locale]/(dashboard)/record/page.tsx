@@ -7,6 +7,8 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useState } from "react";
 
 import { mediaUrl } from "@/components/captures/shared";
+import { hasCamera } from "@/components/devices/device-cards";
+import { BoardRecorder } from "@/components/recording/board-recorder";
 import { Recorder } from "@/components/recording/recorder";
 import {
   SampleStatusPill,
@@ -21,18 +23,24 @@ import {
 import { Failed } from "@/components/ui/failed";
 import { useNotify } from "@/components/ui/notify";
 import { PageHeader } from "@/components/ui/page";
+import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
-import { SAMPLE_KEYS, type Page } from "@/lib/socket";
+import { SAMPLE_KEYS, type DeviceRow, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const DEFAULTS = { session: "", speaker: "" };
-const KINDS = ["", "WAKE", "COMMAND"] as const;
+// Every phrase, or the phone's microphone: a value of its own, so the Select shows it as chosen, not as a hint.
+const ALL = "ALL";
+const PHONE = "PHONE";
+const KINDS = [ALL, "WAKE", "COMMAND"] as const;
 // Phrases one session may ask, as the api bounds it.
 const kPhrasesMax = 50;
 const kOpenShown = 5;
+// Boards a session may record through; a picker, so a page of them is enough (KEHOACH 10.7).
+const kBoardsTake = 200;
 const kPercent = 100;
 // A slot holding a sample accepted, waiting for a person or still being checked takes no other.
 const BUSY = new Set(["ACCEPTED", "REVIEW", "PENDING"]);
@@ -61,17 +69,30 @@ function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: stri
   const faultOf = useFault();
   const words = useSampleWords();
   const [chosen, setChosen] = useState(speakerId);
-  const [kind, setKind] = useState<(typeof KINDS)[number]>("");
+  const [kind, setKind] = useState<(typeof KINDS)[number]>(ALL);
+  const [source, setSource] = useState(PHONE);
   const speakers = useQuery({ queryKey: ["speakers", "list", "consent=VALID"], queryFn: () => api<Page<SpeakerRow>>("/speakers?consent=VALID&take=100") });
   const phrases = useQuery({
     queryKey: ["phrases", "list", "active=true"],
     queryFn: () => api<Page<PhraseRow>>(`/phrases?active=true&take=${kPhrasesMax}`),
   });
   const open = useQuery({ queryKey: SAMPLE_KEYS.sessions("open=true"), queryFn: () => api<Page<SessionRow>>(`/recording/sessions?open=true&take=${kOpenShown}`) });
-  const picked = (phrases.data?.rows ?? []).filter((one) => !kind || one.kind === kind);
+  // Only a board with a camera has the card path a sample travels on (KEHOACH 3.19); online ones first.
+  const boards = useQuery({
+    queryKey: ["devices", "record-pick"],
+    queryFn: async () =>
+      (await api<Page<DeviceRow>>(`/devices?take=${kBoardsTake}`)).rows
+        .filter((one) => one.status === "ACTIVE" && hasCamera(one))
+        .sort((a, b) => Number(b.online) - Number(a.online) || (a.name ?? a.deviceId).localeCompare(b.name ?? b.deviceId)),
+  });
+  const picked = (phrases.data?.rows ?? []).filter((one) => kind === ALL || one.kind === kind);
   const speaker = chosen || speakers.data?.rows[0]?.id || "";
   const start = useMutation({
-    mutationFn: () => api<SessionDetail>("/recording/sessions", { method: "POST", json: { speakerId: speaker, phraseIds: picked.map((one) => one.id) } }),
+    mutationFn: () =>
+      api<SessionDetail>("/recording/sessions", {
+        method: "POST",
+        json: { speakerId: speaker, phraseIds: picked.map((one) => one.id), ...(source !== PHONE ? { deviceId: source } : {}) },
+      }),
     onSuccess: (session) => onOpened(session.id),
   });
 
@@ -103,13 +124,26 @@ function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: stri
               <Select
                 label={t("phrases")}
                 value={kind}
-                onValueChange={(next) => setKind((next as (typeof KINDS)[number] | null) ?? "")}
-                items={{ "": t("phrasesAll"), WAKE: t("phrasesWake"), COMMAND: t("phrasesCommand") }}
+                onValueChange={(next) => setKind((next as (typeof KINDS)[number] | null) ?? ALL)}
+                items={{ [ALL]: t("phrasesAll"), WAKE: t("phrasesWake"), COMMAND: t("phrasesCommand") }}
                 className="w-full"
               />
               <p className="m-0 text-sm text-pretty text-kumo-subtle">
                 {picked.length === 0 ? t("phrasesNone") : t("phrasesPicked", { count: picked.length, list: picked.slice(0, 4).map((one) => one.text).join(", ") })}
               </p>
+              <Select
+                label={t("source")}
+                value={source}
+                onValueChange={(next) => setSource(String(next ?? PHONE))}
+                items={{
+                  [PHONE]: t("sourcePhone"),
+                  ...Object.fromEntries(
+                    (boards.data ?? []).map((one) => [one.deviceId, t(one.online ? "sourceBoardOnline" : "sourceBoardOffline", { board: one.name ?? one.deviceId })]),
+                  ),
+                }}
+                className="w-full"
+              />
+              <p className="m-0 text-sm text-pretty text-kumo-subtle">{source !== PHONE ? t("sourceBoardHint") : t("sourcePhoneHint")}</p>
               {start.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(start.error)} /> : null}
               <Button variant="primary" icon={ArrowRightIcon} className="self-start" loading={start.isPending} disabled={!speaker || picked.length === 0} onClick={() => start.mutate()}>
                 {t("begin")}
@@ -158,7 +192,9 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
   const free = (held?.slots ?? []).filter((slot) => !slot.sample || !BUSY.has(slot.sample.status));
   const current = held?.slots.find((slot) => slotKey(slot) === picked && (!slot.sample || !BUSY.has(slot.sample.status))) ?? free[0] ?? null;
   const phraseOf = new Map((held?.phrases ?? []).map((one) => [one.id, one]));
-  const last = (held?.slots ?? []).map((slot) => slot.sample).find((sample) => sample?.id === lastId) ?? null;
+  // A board's sample arrives over the socket, so its last take is the take the api says it recorded.
+  const lastSampleId = held?.source === "BOARD" ? (held.boardTake?.state === "RECORDED" ? held.boardTake.sampleId : null) : lastId;
+  const last = (held?.slots ?? []).map((slot) => slot.sample).find((sample) => sample?.id === lastSampleId) ?? null;
 
   const send = useMutation({
     mutationFn: ({ slot, wav }: { slot: SessionSlot; wav: Blob }) =>
@@ -189,7 +225,15 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="font-medium">{words.speaker(held.speaker)}</span>
+        <span className="flex min-w-0 flex-col">
+          <span className="font-medium">{words.speaker(held.speaker)}</span>
+          {held.device ? (
+            <span className="flex flex-wrap items-center gap-2 text-sm text-kumo-subtle">
+              {t("throughBoard", { board: held.device.name ?? held.device.deviceId })}
+              <StatePill tone={held.device.online ? "good" : "idle"}>{held.device.online ? t("boardOnline") : t("boardGone")}</StatePill>
+            </span>
+          ) : null}
+        </span>
         {open ? (
           <Button variant="secondary" size="sm" icon={StopCircleIcon} loading={close.isPending} onClick={() => close.mutate()}>
             {t("close")}
@@ -216,9 +260,15 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
             {again ? (
               <Banner variant="alert" icon={<WarningCircleIcon weight="fill" />} title={t("readAgain")} description={[words.reason(again.reason), again.heard ? t("heard", { heard: again.heard }) : null].filter(Boolean).join(" · ")} />
             ) : null}
-            <Recorder maxSeconds={held.maxSeconds} disabled={send.isPending} onTake={(wav) => send.mutate({ slot: current, wav })} />
-            {send.isPending ? <span className="text-sm text-kumo-subtle">{t("sending")}</span> : null}
-            {send.isError ? <span className="text-sm text-kumo-danger">{faultOf(send.error)}</span> : null}
+            {held.device ? (
+              <BoardRecorder sessionId={held.id} slot={current} device={held.device} take={held.boardTake} />
+            ) : (
+              <>
+                <Recorder maxSeconds={held.maxSeconds} disabled={send.isPending} onTake={(wav) => send.mutate({ slot: current, wav })} />
+                {send.isPending ? <span className="text-sm text-kumo-subtle">{t("sending")}</span> : null}
+                {send.isError ? <span className="text-sm text-kumo-danger">{faultOf(send.error)}</span> : null}
+              </>
+            )}
           </LayerCard.Primary>
         </LayerCard>
       ) : (
