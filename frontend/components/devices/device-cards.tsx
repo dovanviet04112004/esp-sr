@@ -21,7 +21,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 
 import { SendSet } from "@/components/commands/send-set";
-import { Track, type Place } from "@/components/sensors/map";
+import { Track, type Place, type Shot } from "@/components/sensors/map";
 import { Series } from "@/components/sensors/series";
 import { Link } from "@/i18n/navigation";
 
@@ -217,6 +217,7 @@ interface SensorSeries {
   bucketS: number;
   points: { at: string; tempC: number | null; irHits: number | null; irActive: number | null; adcMv: (number | null)[]; satellites: number | null; antennaOpen: boolean | null }[];
   track: (Place & { at: string })[];
+  shots: Shot[];
 }
 
 // The series is read again once a minute at most while reports keep coming, never by a timer of its own.
@@ -276,7 +277,7 @@ export function SensorsCard({ device }: { device: DeviceDetail }) {
           </div>
           <div className="flex flex-col gap-2">
             <span className="text-sm font-medium">{t("trackTitle", { hours: kSeriesHours })}</span>
-            <Track track={held.track} />
+            <Track track={held.track} shots={held.shots} capturesHref={`/captures?deviceId=${device.deviceId}`} />
           </div>
         </div>
       )}

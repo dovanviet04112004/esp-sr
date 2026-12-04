@@ -446,7 +446,9 @@
     "groupInUse": "Reminder rules still watch this group: delete or change them first.",
     "groupRemoveTitle": "Delete group {name}?",
     "groupRemoveAsk": "The group goes; its {count, plural, one {# board stays} other {# boards stay}} in the registry.",
-    "groupRemoveNote": "No board changes; only the name gathering them goes."
+    "groupRemoveNote": "No board changes; only the name gathering them goes.",
+    "trackShot": "Capture at {at}: press to open",
+    "trackShotsStill": "{count, plural, one {# capture} other {# captures}} at this place: open the board's journal"
   },
   "commands": {
     "title": "Command sets",
@@ -744,7 +746,10 @@
     "table_DeviceEvent": "Board events",
     "table_SensorReading": "Sensor readings",
     "tableLine": "kept {days} days · {months, plural, one {# month} other {# months}} from {oldest}",
-    "tableNextMissing": "No next month"
+    "tableNextMissing": "No next month",
+    "refusedTitle": "Messages refused",
+    "refusedNone": "No board has sent a message off its schema since the api started",
+    "refusedTopic": "{topic} {count}"
   },
   "auditActions": {
     "release_upload": "Upload a build",

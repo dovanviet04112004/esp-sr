@@ -446,7 +446,9 @@
     "groupInUse": "Còn luật nhắc dùng nhóm này: xoá hay đổi các luật ấy trước.",
     "groupRemoveTitle": "Xoá nhóm {name}?",
     "groupRemoveAsk": "Nhóm mất, {count, plural, other {# board}} của nó vẫn ở trong sổ.",
-    "groupRemoveNote": "Board không bị đổi gì; chỉ cái tên gom chúng lại mất đi."
+    "groupRemoveNote": "Board không bị đổi gì; chỉ cái tên gom chúng lại mất đi.",
+    "trackShot": "Lần chụp lúc {at}: bấm để mở",
+    "trackShotsStill": "{count, plural, other {# lần chụp}} ở chỗ này: mở Nhật ký của board"
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -744,7 +746,10 @@
     "table_DeviceEvent": "Sự kiện của board",
     "table_SensorReading": "Số đo cảm biến",
     "tableLine": "giữ {days} ngày · {months, plural, other {# tháng}} từ {oldest}",
-    "tableNextMissing": "Thiếu tháng sau"
+    "tableNextMissing": "Thiếu tháng sau",
+    "refusedTitle": "Tin sai khuôn đã bỏ",
+    "refusedNone": "Từ lúc api chạy, board chưa gửi tin sai khuôn nào",
+    "refusedTopic": "{topic} {count}"
   },
   "auditActions": {
     "release_upload": "Tải lên bản phát hành",

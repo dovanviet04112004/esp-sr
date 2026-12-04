@@ -1,7 +1,9 @@
 "use client";
 
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
+
+import { Link, useRouter } from "@/i18n/navigation";
 
 const W = 480;
 const H = 200;
@@ -18,6 +20,14 @@ export interface Place {
   lon: number;
 }
 
+/** Where a capture was taken, which opens it. */
+export interface Shot extends Place {
+  id: string;
+  at: string;
+}
+
+const SHOT_SIZE = 9;
+
 function metresBetween(a: Place, b: Place): number {
   const x = (b.lon - a.lon) * DEG * Math.cos(((a.lat + b.lat) / 2) * DEG);
   const y = (b.lat - a.lat) * DEG;
@@ -25,15 +35,18 @@ function metresBetween(a: Place, b: Place): number {
 }
 
 /** Where a board was over a window, drawn here from its own fixes with a scale, never on tiles fetched from outside: a
- *  map service would learn every board's place on each view. The person opens OpenStreetMap only by pressing the link. */
-export function Track({ track }: { track: Place[] }) {
+ *  map service would learn every board's place on each view. The person opens OpenStreetMap only by pressing the link.
+ *  Its captures with a place sit on it as squares, each opening its capture. */
+export function Track({ track, shots = [], capturesHref }: { track: Place[]; shots?: Shot[]; capturesHref?: string }) {
   const t = useTranslations("devices");
-  const last = track.at(-1);
+  const format = useFormatter();
+  const router = useRouter();
+  const last = track.at(-1) ?? shots.at(-1);
   if (!last) {
     return <p className="m-0 text-sm text-kumo-subtle">{t("trackNone")}</p>;
   }
-  const lats = track.map((one) => one.lat);
-  const lons = track.map((one) => one.lon);
+  const lats = [...track, ...shots].map((one) => one.lat);
+  const lons = [...track, ...shots].map((one) => one.lon);
   const south = Math.min(...lats);
   const north = Math.max(...lats);
   const west = Math.min(...lons);
@@ -50,6 +63,11 @@ export function Track({ track }: { track: Place[] }) {
     return (
       <div className="flex flex-col gap-1">
         <p className="m-0 text-sm">{t("trackStill", { place: `${last.lat.toFixed(6)}, ${last.lon.toFixed(6)}`, metres: Math.round(spanM) })}</p>
+        {shots.length > 0 && capturesHref ? (
+          <Link href={capturesHref} className="self-start text-sm text-kumo-link hover:underline">
+            {t("trackShotsStill", { count: shots.length })}
+          </Link>
+        ) : null}
         {link}
       </div>
     );
@@ -69,7 +87,28 @@ export function Track({ track }: { track: Place[] }) {
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full rounded-lg bg-kumo-tint text-kumo-link" role="img" aria-label={t("trackLabel", { count: track.length })}>
         <polyline points={track.map((one) => `${x(one).toFixed(1)},${y(one).toFixed(1)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth={2} strokeLinejoin="round" />
         <circle cx={x(track[0])} cy={y(track[0])} r={4} stroke="currentColor" strokeWidth={2} className="fill-kumo-base" />
-        <circle cx={x(last)} cy={y(last)} r={6} fill="currentColor" strokeWidth={2} className="stroke-kumo-base" />
+        {track.length > 0 ? (
+          <circle cx={x(track[track.length - 1])} cy={y(track[track.length - 1])} r={6} fill="currentColor" strokeWidth={2} className="stroke-kumo-base" />
+        ) : null}
+        {shots.map((one) => (
+          <rect
+            key={one.id}
+            role="link"
+            tabIndex={0}
+            aria-label={t("trackShot", { at: format.dateTime(new Date(one.at), { dateStyle: "short", timeStyle: "short" }) })}
+            x={x(one) - SHOT_SIZE / 2}
+            y={y(one) - SHOT_SIZE / 2}
+            width={SHOT_SIZE}
+            height={SHOT_SIZE}
+            rx={2}
+            strokeWidth={2}
+            className="cursor-pointer fill-kumo-base stroke-current text-kumo-warning focus-visible:outline-none"
+            onClick={() => router.push(`/captures/${one.id}`)}
+            onKeyDown={(event) => (event.key === "Enter" ? router.push(`/captures/${one.id}`) : undefined)}
+          >
+            <title>{t("trackShot", { at: format.dateTime(new Date(one.at), { dateStyle: "short", timeStyle: "short" }) })}</title>
+          </rect>
+        ))}
         <line x1={PAD} x2={PAD + barW} y1={H - 10} y2={H - 10} stroke="currentColor" strokeWidth={2} className="text-kumo-default" />
         <text x={PAD + barW + 6} y={H - 6} fill="currentColor" className="text-xs text-kumo-subtle tabular-nums">
           {barM >= 1000 ? `${barM / 1000} km` : `${barM} m`}

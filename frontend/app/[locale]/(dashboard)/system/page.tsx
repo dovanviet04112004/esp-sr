@@ -67,6 +67,7 @@ interface Boards {
 interface Health {
   checkedAt: string;
   services: Service[];
+  refused: { topic: string; count: number }[];
   workers: Worker[] | null;
   workerLostS: number;
   queue: Queue | null;
@@ -221,6 +222,17 @@ function ServicesCard({ health }: { health: Health | undefined }) {
               <StatePill tone={SERVICE_TONE[one.state]}>{t(`state_${one.state}`)}</StatePill>
             </Row>
           ))}
+          <Row>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate">{t("refusedTitle")}</span>
+              <span className="truncate text-sm text-kumo-subtle">
+                {health.refused.length === 0 ? t("refusedNone") : health.refused.map((one) => t("refusedTopic", one)).join(" · ")}
+              </span>
+            </span>
+            <span className={cn("shrink-0 font-medium tabular-nums", health.refused.length > 0 && "text-kumo-warning")}>
+              {health.refused.reduce((sum, one) => sum + one.count, 0)}
+            </span>
+          </Row>
         </Rows>
       )}
     </Card>
