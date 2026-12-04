@@ -5476,15 +5476,19 @@ chữ được, và bản thu vào được tập học như một kho tải v�
 - **Hai service, không model nào mới.** `asr` chạy PhoWhisper-large đã ghim ở mục `asr_fast` của
   `ml/configs/common/tts.yaml`, bản CTranslate2 int8, qua faster-whisper với `word_timestamps` và bộ lọc VAD: WAV vào,
   chữ, đoạn và mốc từng từ ra. `align` chạy bộ căn của §3.11 (mục `align` của `tts.yaml`: Montreal Forced Aligner,
-  `vietnamese_mfa` 3.0.0, đúng image và bản `make spans` dùng): WAV và chữ đã biết vào, mốc từng từ ra. Mốc của `asr` là
-  mốc chú ý của Whisper, đủ cho phụ đề; mốc vào tập học là mốc căn.
+  `vietnamese_mfa` 3.0.0, đúng image và model `make spans` dùng, model chép từ cache của nó): cả bản ghi và chữ của từng dòng
+  vào, chuẩn hoá bằng chính `srpipe.lang.normalize`, căn một lần, mốc từng từ ra theo dòng. Mốc từ của Whisper sụp được
+  (`measurements/tts_engines.md` §7: 11/14 từ một ghi chú cùng một mốc), nên Whisper chỉ cho chữ và cách chia dòng; mốc là
+  mốc căn.
 - **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2): `api` đọc WAV từ MinIO, gửi
-  `asr`, ghi `transcript` với `source` `ASR`. Mẫu có câu mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api`
+  `asr`, rồi gửi chữ các dòng sang `align` và thay mốc từ bằng mốc căn, ghi `transcript` với `source` `ASR`. `align` từ
+  chối (chữ không khớp tiếng, như Whisper bịa câu) hay không chạy thì giữ mốc của Whisper. Mẫu có câu mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api`
   gửi câu mẫu và tiếng sang `align`, `source` thành `PHRASE`. Lời ghi chú không có câu mẫu giữ mốc của `asr` tới khi
   người sửa.
 - **Người sửa.** Khung xem của Nhật ký và trang một mẫu phát tiếng cùng phụ đề: đoạn đang phát sáng lên, bấm một đoạn thì
-  tua tới đó. `ADMIN`, `ENGINEER` sửa chữ từng đoạn; lưu thì `api` gửi đúng khoảng tiếng của đoạn ấy và chữ mới sang
-  `align`, mốc mới thay mốc cũ, `source` thành `PERSON`. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
+  tua tới đó. `ADMIN`, `ENGINEER` sửa chữ từng dòng trong một hộp; lưu thì `api` gửi cả bản ghi và chữ mọi dòng sang
+  `align`, mốc mới thay mốc cũ, `source` thành `PERSON`; `align` từ chối thì không lưu gì (`ALIGN_FAILED`), vì chữ ấy không
+  khớp tiếng. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
 - **Vào tập học.** Chỉ bản thu có phiếu đồng ý cho mục đích học (§1.4; lời ghi chú theo phiếu của cả nhà chủ board,
   §10.14) được chọn vào một `Dataset` (§10.9). Chữ `PHRASE` và `PERSON` là nhãn; chữ `ASR` chưa ai sửa chỉ vào tập học khi
   người đóng băng bật, ghi trong manifest, và không bao giờ vào tập thử. Job `build` ghi bản thu như một kho của `raw/`:

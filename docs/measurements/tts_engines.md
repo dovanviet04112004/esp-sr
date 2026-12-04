@@ -171,3 +171,18 @@ PhoWhisper cho bản thử, vì bộ nghe ấy hay sai trên cụm ngắn đứn
 
 Từ lô 4 GPU đã đầy. Trên cả bộ, mẩu tham chiếu parquet dài hơn làm lô 8 đẩy GPU tới 3,95 GB trên 4 GB và mỗi mẩu mất
 3,1 s, gấp đôi, vì card đầy tràn sang RAM chung. Nên `run.py` của bộ chạy lô 4.
+
+## 7. Mốc từ của bộ nghe và của bộ căn trên lời ghi chú thật (04/12, E16-T39)
+
+Service `asr` (PhoWhisper-large CTranslate2 int8 của `asr_fast`, CPU, `word_timestamps`, lọc VAD) nghe 7 lời ghi chú thật của
+board C (2,5–12 s); service `align` (MFA `vietnamese_mfa` 3.0.0, đúng bộ của `make spans`) căn lại chính chữ ấy vào tiếng.
+
+| Lời ghi chú | `asr` | `align` |
+|---|---|---|
+| 10,8 s, 14 từ | 11/14 từ cùng một mốc 1 870 ms: mốc chú ý của Whisper sụp | 14 từ trải 470–9 030 ms theo nhịp nói |
+| 2,5 s, 25 từ | Whisper bịa một câu dài không có trong tiếng | từ chối (`ALIGN_FAILED`): không xếp nổi 25 âm tiết vào 2,5 s |
+| 5,9 s | không ra lời nào | — |
+
+Mỗi lần căn mất ~15 s trên CPU, phần lớn là MFA khởi động, gần như không đổi theo độ dài ghi chú ngắn. Kết luận: mốc từ của
+Whisper không đủ tin kể cả cho phụ đề; chữ của `asr` cần căn lại bằng `align` ngay sau khi nghe, và lần căn hỏng là dấu hiệu
+chữ không khớp tiếng (KẾ HOẠCH §10.8).
