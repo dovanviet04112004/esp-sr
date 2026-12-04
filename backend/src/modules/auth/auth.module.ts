@@ -8,6 +8,7 @@ import { ScopeGuard } from "../../common/guards/scope.guard.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { LoginLockout } from "./login-lockout.service.js";
+import { SessionCookie } from "./session-cookie.js";
 
 /** Sign-in, sessions and the three global guards, which run in the order listed (KEHOACH 10.14). */
 @Module({
@@ -16,10 +17,11 @@ import { LoginLockout } from "./login-lockout.service.js";
   providers: [
     AuthService,
     LoginLockout,
+    SessionCookie,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: ScopeGuard },
   ],
-  exports: [AuthService],
+  exports: [AuthService, SessionCookie],
 })
 export class AuthModule {}

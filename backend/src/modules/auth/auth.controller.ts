@@ -13,7 +13,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
-import type { CookieOptions, Request, Response } from "express";
+import type { Request, Response } from "express";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService, NotAudited } from "../../common/decorators/audited.decorator.js";
@@ -22,15 +22,10 @@ import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import { actedAs } from "../../common/interceptors/audit.interceptor.js";
 import type { Env } from "../../config/env.schema.js";
-import { AuthService, type IssuedTokens, type SignedInFrom } from "./auth.service.js";
-import { JWT_ALGORITHM, REFRESH_COOKIE, REFRESH_PATH, ttlToMs, type RefreshClaims } from "./auth.types.js";
+import { AuthService } from "./auth.service.js";
+import { JWT_ALGORITHM, REFRESH_COOKIE, type RefreshClaims } from "./auth.types.js";
 import { ChangePasswordDto, DocsPassView, LoginDto, MeView, SessionView } from "./dto/auth.dto.js";
-
-const USER_AGENT_MAX = 256;
-
-function fromOf(req: Request): SignedInFrom {
-  return { userAgent: req.headers["user-agent"]?.slice(0, USER_AGENT_MAX), ip: req.ip };
-}
+import { fromOf, SessionCookie } from "./session-cookie.js";
 
 @ApiTags("auth")
 @Controller("auth")
@@ -39,6 +34,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env, true>,
+    private readonly cookie: SessionCookie,
   ) {}
 
   @Post("login")
@@ -55,7 +51,7 @@ export class AuthController {
   async login(@Body() body: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<SessionView> {
     const tokens = await this.auth.signIn(body.email, body.password, fromOf(req));
     actedAs(req, tokens.user.id);
-    return this.handOver(tokens, res);
+    return this.cookie.give(tokens, res);
   }
 
   @Post("refresh")
@@ -81,11 +77,11 @@ export class AuthController {
         algorithms: [JWT_ALGORITHM],
       });
     } catch {
-      res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
+      this.cookie.clear(res);
       throw new UnauthorizedException("SESSION_CLOSED");
     }
     const tokens = await this.auth.rotate(claims);
-    res.status(HttpStatus.OK).json(this.handOver(tokens, res));
+    res.status(HttpStatus.OK).json(this.cookie.give(tokens, res));
   }
 
   @Post("logout")
@@ -95,7 +91,7 @@ export class AuthController {
   @ApiErrors(HttpStatus.UNAUTHORIZED)
   async logout(@CurrentViewer() viewer: Viewer, @Res({ passthrough: true }) res: Response): Promise<void> {
     await this.auth.signOut(viewer.sessionId);
-    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
+    this.cookie.clear(res);
   }
 
   @Get("me")
@@ -122,7 +118,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
     await this.auth.changePassword(viewer.userId, body.current, body.next, req.ip);
-    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
+    this.cookie.clear(res);
   }
 
   @Post("docs-pass")
@@ -139,22 +135,5 @@ export class AuthController {
       throw new NotFoundException("ROUTE_NOT_FOUND");
     }
     return this.auth.issueDocsPass(viewer.userId);
-  }
-
-  private handOver(tokens: IssuedTokens, res: Response): SessionView {
-    res.cookie(REFRESH_COOKIE, tokens.refreshToken, {
-      ...this.cookieOptions(),
-      maxAge: ttlToMs(this.config.get("JWT_REFRESH_TTL", { infer: true })),
-    });
-    return { accessToken: tokens.accessToken, user: tokens.user };
-  }
-
-  private cookieOptions(): CookieOptions {
-    return {
-      httpOnly: true,
-      secure: this.config.get("COOKIE_SECURE", { infer: true }),
-      sameSite: "strict",
-      path: REFRESH_PATH,
-    };
   }
 }
