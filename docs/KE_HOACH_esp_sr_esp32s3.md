@@ -4145,6 +4145,7 @@ backend/
     │   │                             #   và mẫu của mình (§10.4), ngoài tầm thì như không có
     │   ├── guards/publisher.guard.ts # chỉ route publisher: vé máy so với sha256 của RELEASE_PUBLISHERS, ra tên máy
     │   ├── interceptors/audit.interceptor.ts   # mỗi lần ghi một dòng AuditLog
+    │   ├── speech.client.ts          # gọi service asr (/check) và align (/align) cho ghi chú và mẫu (§10.8)
     │   ├── storage/minio.service.ts  # tải lên, đọc cả object hay một đoạn byte
     │   └── storage/signed-link.ts    # URL ký có hạn tới route của chính api: HMAC trên đường và hạn (§10.14)
     ├── modules/
@@ -4231,6 +4232,7 @@ frontend/
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
 │   ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   ├── recording/transcript.tsx      # phụ đề có mốc giây theo máy phát: đoạn đang phát sáng, bấm để tua, sửa (§10.8)
+│   ├── samples/shared.tsx            # kiểu, nhãn trạng thái, kiểu đọc và lý do của mẫu, người nói, câu (§10.7, §10.8)
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # lưới lần chụp, thẻ Ảnh mới nhất; khung vẽ đè lên ảnh lúc xem,
 │   │                                 #   theo width × height của detect
 │   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
