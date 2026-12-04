@@ -4116,6 +4116,7 @@ backend/
     │   ├── auth/                     # đăng nhập, phiên làm mới xoay vòng, khoá khi sai nhiều, vé mở tài liệu API
     │   ├── users/                    # tài khoản và vai, chỉ ADMIN; đổi vai, khoá, đặt lại mật khẩu cắt mọi phiên
     │   ├── devices/                  # sổ thiết bị, chờ nhận, nhóm board, snapshot, telemetry gộp
+    │   ├── claims/                   # link nhận máy: trả lời up/claim, xem, nhận, đăng ký sau link (§10.6)
     │   ├── captures/                 # lần chụp, khung, ghi chú của board C: đọc, lọc, URL ký
     │   ├── sensors/                  # chuỗi số đo và vị trí của board C
     │   ├── mqtt/                     # ★ cầu MQTT: nghe up/, kiểm schema, phát down/; ghép khúc ảnh, ghi chú, mẫu
@@ -4197,6 +4198,7 @@ frontend/
     └── [locale]/
     ├── layout.tsx  ├── page.tsx  ├── error.tsx  ├── not-found.tsx  ├── [...rest]/page.tsx
     ├── (auth)/{layout.tsx, login/page.tsx, change-password/page.tsx}   # đổi mật khẩu ở khung cửa, như face attendance
+    ├── (auth)/claim/page.tsx         # nhận máy từ một link: tạo tài khoản hay đăng nhập, rồi board về tài khoản ấy
     └── (dashboard)/
         ├── layout.tsx  ├── overview/page.tsx
         ├── devices/{page.tsx, [id]/page.tsx}   # chờ nhận là một lựa chọn của bộ lọc, không phải trang
@@ -4905,6 +4907,8 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/up/record` | lên | 1 | không | `record` | mỗi lần chụp, sau ảnh và lời ghi chú; bản gửi bù mang `late` (§3.19) |
 | `sr/{deviceId}/down/ack` | xuống | 1 | không | `ack` | server đã lưu đủ một lần chụp; board xoá `PND` của nó (§3.19) |
 | `sr/{deviceId}/down/ota` | xuống | 1 | không | `ota_manifest` | E13 |
+| `sr/{deviceId}/up/claim` | lên | 1 | không | `claim_ask` | khi người đang mở trang của board bấm "Liên kết tài khoản" (§10.6) |
+| `sr/{deviceId}/down/claim` | xuống | 1 | không | `claim_offer` | trả lời `up/claim`: link nhận máy dùng một lần và hạn của nó, hay "đã có chủ" |
 
 | Payload | Nội dung | Cỡ ước |
 |---|---|---|
@@ -5270,6 +5274,20 @@ lúc lùi bản.
   `api` ghi mã ấy vào `commandsRefusal` (kèm lệnh nếu có) và web hiện ngay. Sửa một bộ thì các board đang dùng nó thành
   "chưa có bản mới" cho tới khi gửi lại; trang của bộ có nút gửi bản mới tới mọi board ấy. Gửi đi từ ba chỗ: thẻ Bộ lệnh
   của một board, trang của bộ, và thao tác hàng loạt trên danh sách Thiết bị.
+- **Nhận máy: người dùng cuối tự lấy board về tài khoản của mình** (chủ repo chọn 04/12). Một board có đúng một chủ, một
+  tài khoản `USER` giữ được nhiều board. Bằng chứng "tôi đang cầm board này" đến từ chính board, không từ mã in sẵn:
+  1. Người dùng mở trang của board (§10.7) để cài Wi-Fi, rồi bấm **Liên kết tài khoản**. Board gửi `up/claim`.
+  2. `api` trả `down/claim`. Board chưa có chủ thì nhận một **link nhận máy** dùng một lần, hạn `CLAIM_CODE_MINUTES`
+     (10 phút), trang của board hiện link ấy và mã QR của nó; mỗi lần xin làm link cũ của board ấy hết hiệu lực. Board đã
+     có chủ thì nhận `OWNED` và trang nói board đã liên kết, không nói với ai.
+  3. Link mở trang **Nhận máy** của hệ web. Chưa có tài khoản thì tạo ngay ở đó (tên, email, mật khẩu): **đăng ký chỉ
+     tồn tại sau một link còn hiệu lực**, nên hệ không có cửa đăng ký mở. Có rồi thì đăng nhập.
+  4. Xác nhận: board thành `ACTIVE` (đang `PENDING` thì coi như được nhận), chủ là tài khoản ấy; link bị tiêu ngay lúc
+     đó. Chỉ vai `USER` làm chủ board; `ADMIN`, `ENGINEER` mở link thì được chỉ sang trang Thiết bị.
+
+  Trong lúc firmware chưa có trang của board (E16-T36), `ADMIN` hay `ENGINEER` tạo đúng loại link ấy từ trang một board
+  chưa có chủ (hạn `CLAIM_LINK_HOURS`, 72 giờ) và gửi cho người nhận máy. Đường gán tay vẫn nguyên: `ADMIN`, `ENGINEER`
+  đặt hay bỏ chủ của mọi board bất cứ lúc nào; bỏ chủ rồi thì board xin được link mới.
 - **Ảnh, nhận diện, nhật ký và cảm biến của board C** (§3.19). Module `mqtt` thay `srhost.vision` ở sản phẩm: ghép khúc
   `up/image` và `up/note` theo khuôn khúc của `vision.yaml`, kiểm crc32, trả `down/ack` để board thôi giữ bản trên thẻ,
   đưa ảnh và ghi chú vào bucket `captures`. `up/record`, sống hay gửi bù từ thẻ khi có mạng lại, thành `Capture` kèm
@@ -5412,6 +5430,11 @@ trùng tên nó:
 | | Huấn luyện | Job (`/jobs`) · Model (`/models`) | `ADMIN`, `ENGINEER` | tạo job từ danh mục lệnh, nhật ký trực tiếp, so run; sổ model theo nhánh và chip |
 | Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản và vai; nhật ký; service, GPU, ổ đĩa, hàng đợi job |
 | Cá nhân | Tôi | — (`/me`) | mọi vai | giao diện, ngôn ngữ của người đang dùng |
+
+Ngoài khung, cạnh trang đăng nhập, có trang **Nhận máy** (`/claim?code=…`, §10.6): ai cầm link cũng mở được, một cột
+như cửa đăng nhập. Nó hiện mã board của link, rồi theo người đang mở: đã đăng nhập bằng `USER` thì một nút thêm board
+vào tài khoản ấy; chưa đăng nhập thì hai tab Tạo tài khoản và Đã có tài khoản; `ADMIN`, `ENGINEER` thì một câu chỉ sang
+trang Thiết bị. Link hỏng nói rõ cách lấy link mới.
 
 Năm luật đi kèm, như face attendance §9.15, đều đọc từ `lib/nav.ts`: tab lọc theo vai như mục, mục còn một tab thì không
 vẽ thanh tab phụ; mục trỏ tới tab đầu tiên vai ấy mở được và sáng lên ở bất kỳ tab nào của nó; một trang ở trên thanh bên
@@ -5575,6 +5598,11 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
     ngoài phạm vi thì nhận 404 như thứ không tồn tại;
   - cookie `secure` bật bằng `COOKIE_SECURE` khi có TLS (máy chủ công ty); LAN demo chạy HTTP. ADMIN đầu tiên do
     `prisma/seed.ts` tạo từ biến môi trường, không có mật khẩu mặc định.
+- **Link nhận máy** (§10.6): mã 32 byte ngẫu nhiên, `api` chỉ giữ sha256 của nó trong Redis kèm hạn; tiêu bằng một lệnh
+  nguyên tử, nên hai người bấm cùng lúc chỉ một người được; mã lạ, hết hạn và đã dùng nhận cùng `CLAIM_INVALID`. Mỗi địa
+  chỉ IP thử sai quá `LOGIN_IP_MISSES` lần thì bị chặn một lúc như cửa đăng nhập; một board xin link dồn dập chỉ được trả
+  lời mỗi `CLAIM_ASK_SECONDS`. Trang Nhận máy chỉ hiện mã board, không hiện gì về chủ cũ hay tài khoản khác; email đã có
+  tài khoản thì báo để người ấy đăng nhập, và một link chỉ chịu vài lần đăng ký hỏng rồi hết hiệu lực.
 - Board ở pha máy chủ xác thực qua `api` như face attendance §7.3–§7.4: EMQX hỏi `POST /mqtt/auth`, vé thiết bị là JWT,
   client ID bằng username; tài khoản `svc-*` ở bảng nội bộ. Pha demo giữ `users.csv` (§4.7).
 - Tiếng người là dữ liệu cá nhân: chỉ lưu khi người nói có phiếu đồng ý còn hiệu lực; xoá theo yêu cầu xoá cả object
@@ -5595,8 +5623,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `contracts/schema/sample` | bản ghi của một mẫu: `sampleId`, `boot`, `uptimeMs`, `utcMs`, cỡ |
 | `contracts/mqtt_topics.yaml` | `down/vision` (retained) và `up/vision` của §3.18, nếu E15-T8 chưa thêm: web phát bản `VISION` qua chính hai topic ấy |
 | `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
+| `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/claim` (`claim_ask`: board xin link nhận máy) và `sr/{deviceId}/down/claim` (`claim_offer`: `OFFERED` kèm `url`, `expiresInS`, hay `OWNED`) của §10.6 |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained: việc thu của board, mỗi việc một câu, kiểu đọc, số lần) và `sr/{deviceId}/down/sample_result` (`sampleId`, đạt hay thu lại, lý do) cho web trên board |
-| firmware | `svc_sample`: thu N giây sau AFE vào WAV trên thẻ, gửi theo khúc, giữ tới ack; `dieu_task` nhận `RECORD_SAMPLE`; board B không thẻ thì chỉ gửi trực tiếp. `net_web`: máy chủ web trên board của §10.7. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
+| firmware | `svc_sample`: thu N giây sau AFE vào WAV trên thẻ, gửi theo khúc, giữ tới ack; `dieu_task` nhận `RECORD_SAMPLE`; board B không thẻ thì chỉ gửi trực tiếp. `net_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` và mã QR của nó (trình duyệt vẽ QR, board không vẽ). KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
 
 Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
 
