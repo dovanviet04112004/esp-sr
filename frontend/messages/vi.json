@@ -693,7 +693,7 @@
   },
   "releases": {
     "title": "Bản phát hành",
-    "lead": "Ảnh firmware và ảnh model do máy gửi lên: lượt huấn luyện xong bước phát hành, hay make release ở máy phát triển. Mới nhất lên trước.",
+    "lead": "Ảnh firmware, ảnh model và ảnh thị giác do máy gửi lên: lượt huấn luyện xong bước phát hành, hay make release ở máy phát triển. Mới nhất lên trước.",
     "searchHint": "Tìm phiên bản, board, máy, run, ghi chú, đầu sha256 hay commit",
     "kind": "Loại",
     "kindAll": "Mọi loại",
@@ -755,7 +755,9 @@
     "visionInput": "Ảnh vào",
     "visionInputSize": "{size} × {size} điểm ảnh",
     "visionScore": "Điểm thấp nhất giữ khung",
-    "visionTopK": "Số khung tối đa mỗi ảnh"
+    "visionTopK": "Số khung tối đa mỗi ảnh",
+    "sourceMake_VISION": "make vision-release",
+    "chipGuardVision": "Chặn sai chip: header ảnh thị giác không ghi chip, nên chip là chip máy gửi khai; chỉ board cùng chip và loại board nhận được bản này."
   },
   "claim": {
     "title": "Nhận board",

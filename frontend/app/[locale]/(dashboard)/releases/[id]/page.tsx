@@ -114,7 +114,11 @@ export default function ReleasePage() {
                   ]}
                 />
                 <p className="m-0 text-sm text-pretty text-kumo-subtle">
-                  {held.kind === "FIRMWARE" ? t("chipGuardFirmware", { chip: CHIP_NAME[held.chip] ?? held.chip }) : t("chipGuardModels")}
+                  {held.kind === "FIRMWARE"
+                    ? t("chipGuardFirmware", { chip: CHIP_NAME[held.chip] ?? held.chip })
+                    : held.kind === "VISION"
+                      ? t("chipGuardVision")
+                      : t("chipGuardModels")}
                 </p>
               </div>
             ) : (

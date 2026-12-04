@@ -693,7 +693,7 @@
   },
   "releases": {
     "title": "Builds",
-    "lead": "Firmware and models images machines sent: a training run that finished its release step, or make release on a development machine. Newest first.",
+    "lead": "Firmware, models and vision images machines send: a training run's release step, or make release on a developer's machine. Newest first.",
     "searchHint": "Search version, board, machine, run, note, or the start of a sha256 or commit",
     "kind": "Kind",
     "kindAll": "All kinds",
@@ -755,7 +755,9 @@
     "visionInput": "Input",
     "visionInputSize": "{size} × {size} pixels",
     "visionScore": "Lowest score a box keeps",
-    "visionTopK": "Boxes kept a picture"
+    "visionTopK": "Boxes kept a picture",
+    "sourceMake_VISION": "make vision-release",
+    "chipGuardVision": "Chip guard: a vision header names no chip, so the declared chip stands; only boards of this chip and board kind receive it."
   },
   "claim": {
     "title": "Take a board",
