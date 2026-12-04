@@ -141,6 +141,12 @@ services:
       ASR_URL: ${ASR_URL:-http://asr:8000}
       # The align service beside it: while it is down words keep the asr service's times and a correction is refused.
       ALIGN_URL: ${ALIGN_URL:-http://align:8000}
+      # What a recording session asks of each phrase, and the CER bounds a sample is ranked by (KEHOACH 10.7, 10.8).
+      SAMPLE_STYLES: ${SAMPLE_STYLES:-NORMAL,LOUD,SOFT,FAR,NEAR}
+      SAMPLE_TAKES: ${SAMPLE_TAKES:-1}
+      SAMPLE_MAX_SECONDS: ${SAMPLE_MAX_SECONDS:-10}
+      SAMPLE_ACCEPT_CER: ${SAMPLE_ACCEPT_CER:-0.2}
+      SAMPLE_REJECT_CER: ${SAMPLE_REJECT_CER:-0.5}
     ports:
       - "127.0.0.1:3001:3001"
     healthcheck:
@@ -183,6 +189,8 @@ services:
       context: ../worker/asr
       additional_contexts:
         model: ${ASR_MODEL_SRC:-../worker/asr}
+        srpipe: ../ml/src/srpipe
+        langvi: ../firmware/components/lang_vi/include
     image: sr-asr:local
     environment:
       ASR_MODEL_NAME: ${ASR_MODEL_NAME:-unset}

@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 
+import { SpeechClient } from "../../common/speech.client.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import { SignedLinks } from "../../common/storage/signed-link.js";
 import type { Env } from "../../config/env.schema.js";
@@ -16,6 +17,7 @@ import { TranscribeService } from "./transcribe.service.js";
     CaptureIntake,
     CapturesService,
     TranscribeService,
+    SpeechClient,
     MinioService,
     {
       provide: SignedLinks,

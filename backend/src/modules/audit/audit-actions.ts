@@ -31,6 +31,18 @@ export const AUDIT_ACTIONS = {
   RELEASE_REOFFER: "release.reoffer",
   CAPTURE_DELETE: "capture.delete",
   TRANSCRIPT_EDIT: "transcript.edit",
+  PHRASE_CREATE: "phrase.create",
+  PHRASE_UPDATE: "phrase.update",
+  PHRASE_DELETE: "phrase.delete",
+  PHRASE_IMPORT: "phrase.import",
+  SPEAKER_CREATE: "speaker.create",
+  SPEAKER_UPDATE: "speaker.update",
+  SPEAKER_ERASE: "speaker.erase",
+  CONSENT_ADD: "consent.add",
+  CONSENT_REVOKE: "consent.revoke",
+  SESSION_OPEN: "session.open",
+  SESSION_CLOSE: "session.close",
+  SAMPLE_REVIEW: "sample.review",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -45,6 +57,10 @@ export const AUDIT_SUBJECTS = {
   CHAIN: "chain",
   RELEASE: "release",
   CAPTURE: "capture",
+  PHRASE: "phrase",
+  SPEAKER: "speaker",
+  SESSION: "session",
+  SAMPLE: "sample",
 } as const;
 
 export type AuditSubject = (typeof AUDIT_SUBJECTS)[keyof typeof AUDIT_SUBJECTS];

@@ -78,6 +78,21 @@ export class MinioService {
     await this.ready().removeObjects(bucket, keys);
   }
 
+  /** Remove every object whose key opens with prefix, as a speaker's erasure needs (KEHOACH 1.4); answers how many. */
+  async removePrefix(bucket: string, prefix: string): Promise<number> {
+    const client = this.ready();
+    const keys: string[] = [];
+    for await (const one of client.listObjectsV2(bucket, prefix, true) as AsyncIterable<{ name?: string }>) {
+      if (one.name) {
+        keys.push(one.name);
+      }
+    }
+    if (keys.length > 0) {
+      await client.removeObjects(bucket, keys);
+    }
+    return keys.length;
+  }
+
   private ready(): Client {
     if (!this.client) {
       throw new ServiceUnavailableException("DEPENDENCY_DOWN");

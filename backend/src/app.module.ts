@@ -11,9 +11,12 @@ import { CommandsModule } from "./modules/commands/commands.module.js";
 import { DevicesModule } from "./modules/devices/devices.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { MqttModule } from "./modules/mqtt/mqtt.module.js";
+import { PhrasesModule } from "./modules/phrases/phrases.module.js";
 import { RealtimeModule } from "./modules/realtime/realtime.module.js";
+import { RecordingModule } from "./modules/recording/recording.module.js";
 import { ReleasesModule } from "./modules/releases/releases.module.js";
 import { JobsModule } from "./modules/jobs/jobs.module.js";
+import { SamplesModule } from "./modules/samples/samples.module.js";
 import { SearchModule } from "./modules/search/search.module.js";
 import { SpeakersModule } from "./modules/speakers/speakers.module.js";
 import { SystemModule } from "./modules/system/system.module.js";
@@ -35,6 +38,9 @@ import { QueueModule } from "./queue/queue.module.js";
     CommandsModule,
     ClaimsModule,
     SpeakersModule,
+    PhrasesModule,
+    SamplesModule,
+    RecordingModule,
     SearchModule,
     JobsModule,
     ReleasesModule,

@@ -41,7 +41,12 @@ export const API_TAGS: Record<string, string> = {
   devices: "Sổ thiết bị: board đã nhận, board chờ nhận, tin mới nhất và sự kiện của từng board.",
   captures: "Ảnh và nhật ký của board C: lần chụp, khung nhận diện, lời ghi chú, số đo cảm biến lúc chụp, ảnh qua đường ký có hạn.",
   commands: "Bộ lệnh board hiểu: tạo, sửa theo luật trùng mã, trùng câu, và gửi xuống board qua down/commands.",
-  speakers: "Người nói của một board: danh sách xuống board qua down/speakers, bật tắt kiểm giọng (KẾ HOẠCH §3.17).",
+  speakers:
+    "Người nói: sổ người đọc mẫu với mã spk_NNN và phiếu đồng ý, xoá giọng theo yêu cầu; và danh sách người nói của một board " +
+    "xuống qua down/speakers, bật tắt kiểm giọng (KẾ HOẠCH §1.4, §3.17).",
+  phrases: "Câu cần dạy: câu đánh thức và câu lệnh người nói được nhắc đọc trong phiên thu; nhập từ một bộ lệnh.",
+  recording: "Phiên thu: người nói có phiếu, các câu và kiểu đọc, tải mẫu WAV từ micro của trình duyệt (KẾ HOẠCH §10.7).",
+  samples: "Mẫu đã thu: kiểm bằng ASR và CER so với câu mẫu, nghe qua đường ký có hạn, duyệt mẫu chờ (KẾ HOẠCH §10.8).",
   claims: "Nhận máy: link dùng một lần board xin qua up/claim hay quản trị tạo, để người dùng cuối nhận board về tài khoản.",
   audit: "Nhật ký ai đã làm gì; chỉ ADMIN đọc.",
   jobs: "Job cho worker: lệnh make của danh mục, chạy trên máy còn sống, nhật ký, huỷ; chỉ ADMIN và ENGINEER.",

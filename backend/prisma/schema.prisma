@@ -16,25 +16,30 @@ enum Role {
 
 /// Signs in by email or phone, at least one, each unique; a USER always has a phone (KEHOACH 10.5).
 model User {
-  id           String     @id @default(uuid())
-  email        String?    @unique
-  phone        String?    @unique
+  id           String             @id @default(uuid())
+  email        String?            @unique
+  phone        String?            @unique
   provinceCode String?
   wardCode     String?
   addressLine  String?
   name         String
   passwordHash String
-  role         Role       @default(USER)
-  active       Boolean    @default(true)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  role         Role               @default(USER)
+  active       Boolean            @default(true)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
   sessions     Session[]
   auditLogs    AuditLog[]
-  devices      Device[]   @relation("DeviceOwner")
-  otaOffers    Device[]   @relation("OtaOffers")
+  devices      Device[]           @relation("DeviceOwner")
+  otaOffers    Device[]           @relation("OtaOffers")
   jobs         Job[]
   chains       Chain[]
   releases     Release[]
+  phrases      Phrase[]           @relation("PhrasesMade")
+  speakers     Speaker[]          @relation("SpeakersMade")
+  consents     Consent[]          @relation("ConsentsRecorded")
+  recordings   RecordingSession[] @relation("SessionsOpened")
+  reviews      Sample[]           @relation("SamplesReviewed")
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -78,10 +83,10 @@ enum DeviceStatus {
 
 /// A board in the registry; USER's scope is read from ownerId.
 model Device {
-  id               String           @id @default(uuid())
-  deviceId         String           @unique
+  id               String             @id @default(uuid())
+  deviceId         String             @unique
   name             String?
-  status           DeviceStatus     @default(PENDING)
+  status           DeviceStatus       @default(PENDING)
   /// esp32s3 or esp32s31, set by hand until the board reports it (KEHOACH 10.5)
   chip             String?
   board            String?
@@ -89,7 +94,7 @@ model Device {
   modelsVersion    String?
   /// vis-<crc32 of the vision header> a camera board reports (KEHOACH 3.18)
   visionVersion    String?
-  online           Boolean          @default(false)
+  online           Boolean            @default(false)
   lastSeenAt       DateTime?
   ownerId          String?
   /// The command set last sent on down/commands, its version (Unix s of the send) and the board's refusal code, if any
@@ -110,17 +115,19 @@ model Device {
   otaPressedAt     DateTime?
   otaPressedById   String?
   otaNextReleaseId String?
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
-  owner            User?            @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  otaRelease       Release?         @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
-  otaOfferedBy     User?            @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
-  commandSet       CommandSet?      @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  owner            User?              @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  otaRelease       Release?           @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
+  otaOfferedBy     User?              @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
+  commandSet       CommandSet?        @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
   snapshot         DeviceSnapshot?
   events           DeviceEvent[]
   telemetry        Telemetry[]
   captures         Capture[]
   arrivals         CaptureArrival[]
+  recordings       RecordingSession[]
+  samples          Sample[]
 
   @@index([ownerId])
   @@index([status])
@@ -432,4 +439,169 @@ model CaptureArrival {
 
   @@id([deviceId, boot, captureSeq, kind])
   @@index([kind, deviceId])
+}
+
+/// What a phrase teaches: the wake word, or one command of a command set (KEHOACH 10.5).
+enum PhraseKind {
+  WAKE
+  COMMAND
+}
+
+/// A sentence a speaker is asked to read; one with samples is switched off, never deleted, so they keep their label.
+model Phrase {
+  id          String     @id @default(uuid())
+  text        String
+  kind        PhraseKind
+  /// The command id a COMMAND phrase stands for, as command sets name it
+  commandId   String?
+  active      Boolean    @default(true)
+  createdById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  createdBy   User?      @relation("PhrasesMade", fields: [createdById], references: [id], onDelete: SetNull)
+  samples     Sample[]
+
+  @@unique([kind, text])
+  @@index([active, kind])
+}
+
+/// The accent a speaker reads with, as the corpora split Vietnamese.
+enum SpeakerRegion {
+  BAC
+  TRUNG
+  NAM
+}
+
+/// A person who reads samples; files carry only the code, never the name (KEHOACH 1.4).
+model Speaker {
+  id          String             @id @default(uuid())
+  /// spk_NNN, given in order from Speaker_code_seq and never given again
+  code        String             @unique
+  /// Null once the voice is erased on request
+  name        String?
+  region      SpeakerRegion?
+  birthYear   Int?
+  note        String?
+  erasedAt    DateTime?
+  createdById String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  createdBy   User?              @relation("SpeakersMade", fields: [createdById], references: [id], onDelete: SetNull)
+  consents    Consent[]
+  sessions    RecordingSession[]
+  samples     Sample[]
+}
+
+/// What a consent lets the recordings serve (KEHOACH 1.4): learning, testing, telling speakers apart.
+enum ConsentPurpose {
+  TRAINING
+  EVALUATION
+  SPEAKER_ID
+}
+
+/// A signed consent; it holds from signedOn until expiresOn, if any, or until revoked.
+model Consent {
+  id           String           @id @default(uuid())
+  speakerId    String
+  purposes     ConsentPurpose[]
+  scope        String
+  signedOn     DateTime         @db.Date
+  expiresOn    DateTime?        @db.Date
+  revokedAt    DateTime?
+  recordedById String?
+  createdAt    DateTime         @default(now())
+  speaker      Speaker          @relation(fields: [speakerId], references: [id], onDelete: Restrict)
+  recordedBy   User?            @relation("ConsentsRecorded", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([speakerId])
+}
+
+enum RecordingSource {
+  BROWSER
+  BOARD
+}
+
+/// How a sample is read, as the session prompts it (KEHOACH 10.7).
+enum SampleStyle {
+  NORMAL
+  LOUD
+  SOFT
+  FAR
+  NEAR
+}
+
+/// One recording session: its phrases in order, the styles and takes it asks of each (KEHOACH 10.7).
+model RecordingSession {
+  id         String          @id @default(uuid())
+  speakerId  String
+  source     RecordingSource
+  deviceId   String?
+  phraseIds  String[]
+  styles     SampleStyle[]
+  takes      Int
+  openedById String?
+  openedAt   DateTime        @default(now())
+  closedAt   DateTime?
+  speaker    Speaker         @relation(fields: [speakerId], references: [id], onDelete: Restrict)
+  device     Device?         @relation(fields: [deviceId], references: [deviceId], onDelete: SetNull)
+  openedBy   User?           @relation("SessionsOpened", fields: [openedById], references: [id], onDelete: SetNull)
+  samples    Sample[]
+
+  @@index([speakerId])
+  @@index([openedAt])
+}
+
+enum SampleSource {
+  BOARD
+  BROWSER
+  IMPORT
+}
+
+/// PENDING until checked; REVIEW waits for a person (KEHOACH 10.8).
+enum SampleStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  REVIEW
+}
+
+/// One recording of one phrase, in the samples bucket under the speaker's code (KEHOACH 10.5, 10.8).
+model Sample {
+  id           String            @id @default(uuid())
+  source       SampleSource
+  sessionId    String?
+  deviceId     String?
+  speakerId    String
+  phraseId     String?
+  /// The command a board recognised, for a sample sent with one
+  commandId    String?
+  style        SampleStyle?
+  take         Int               @default(1)
+  objectKey    String            @unique
+  sha256       String
+  sizeBytes    Int
+  durationMs   Int
+  rateHz       Int
+  channels     Int
+  transcript   Json?
+  /// What the asr service heard, normalised as the phrase is
+  heard        String?
+  cer          Float?
+  status       SampleStatus      @default(PENDING)
+  /// NOTHING_HEARD, WRONG_WORDS, or PERSON when a reviewer turned it down
+  reason       String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  session      RecordingSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  device       Device?           @relation(fields: [deviceId], references: [deviceId], onDelete: SetNull)
+  speaker      Speaker           @relation(fields: [speakerId], references: [id], onDelete: Restrict)
+  phrase       Phrase?           @relation(fields: [phraseId], references: [id], onDelete: Restrict)
+  reviewedBy   User?             @relation("SamplesReviewed", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([speakerId])
+  @@index([phraseId])
+  @@index([sessionId])
 }

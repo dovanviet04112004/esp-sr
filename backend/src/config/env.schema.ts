@@ -53,6 +53,20 @@ export const envSchema = z
     ALIGN_URL: z.preprocess((held) => held || undefined, z.string().url().optional()),
     // How long one alignment may take; the aligner reads the whole recording, ~15 s for a 30 s note on a laptop CPU.
     ALIGN_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(3600).default(180),
+    // A sample longer than this is refused on upload: a phrase is said in a few seconds (KEHOACH 10.7).
+    SAMPLE_MAX_SECONDS: z.coerce.number().int().min(2).max(60).default(10),
+    // The reading styles a recording session asks of each phrase, in this order, and the takes of each.
+    SAMPLE_STYLES: z
+      .string()
+      .regex(/^(NORMAL|LOUD|SOFT|FAR|NEAR)(,(NORMAL|LOUD|SOFT|FAR|NEAR))*$/)
+      .default("NORMAL,LOUD,SOFT,FAR,NEAR"),
+    SAMPLE_TAKES: z.coerce.number().int().min(1).max(10).default(1),
+    // A sample's CER up to the first is accepted, from the second rejected, between waits for a person (KEHOACH 10.8);
+    // both stand until labelled samples are scored.
+    SAMPLE_ACCEPT_CER: z.coerce.number().min(0).max(1).default(0.2),
+    SAMPLE_REJECT_CER: z.coerce.number().min(0).max(1).default(0.5),
+    // A sample's audio link opens for one to two of these windows.
+    SAMPLE_LINK_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
     CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
     // The server clock is UTC, so this decides where a day in a filter begins and ends (KEHOACH 10.12).
     APP_TIMEZONE: z
@@ -105,6 +119,9 @@ export const envSchema = z
     }
     if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
       ctx.addIssue({ code: "custom", path: ["JWT_REFRESH_SECRET"], message: "JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET" });
+    }
+    if (env.SAMPLE_ACCEPT_CER >= env.SAMPLE_REJECT_CER) {
+      ctx.addIssue({ code: "custom", path: ["SAMPLE_REJECT_CER"], message: "SAMPLE_REJECT_CER must be above SAMPLE_ACCEPT_CER" });
     }
   })
   .transform((env) => ({
