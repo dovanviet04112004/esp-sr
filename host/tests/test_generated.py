@@ -129,7 +129,9 @@ def test_a_capture_event_must_say_what_it_kept() -> None:
 def test_a_capture_command_must_name_its_mode() -> None:
     with pytest.raises(jsonschema.ValidationError, match="captureMode"):
         validator("device_cmd").validate({"op": "CAPTURE"})
-    validator("device_cmd").validate({"op": "CAPTURE", "captureMode": "DETECT"})
+    validator("device_cmd").validate({"op": "CAPTURE", "captureMode": "PHOTO"})
+    with pytest.raises(jsonschema.ValidationError, match="captureMode"):
+        validator("device_cmd").validate({"op": "CAPTURE", "captureMode": "DETECT"})
 
 
 def test_topics_build_and_match_back() -> None:

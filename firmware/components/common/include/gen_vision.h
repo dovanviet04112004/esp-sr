@@ -8,7 +8,6 @@
 #include <stdint.h>
 
 #define GEN_VISION_COMMAND_PHOTO "chup_anh"
-#define GEN_VISION_COMMAND_DETECT "nhan_dien"
 #define GEN_VISION_COMMAND_JOURNAL "ghi_nhat_ki"
 #define GEN_VISION_FULL_WIDTH 2560
 #define GEN_VISION_FULL_HEIGHT 1920

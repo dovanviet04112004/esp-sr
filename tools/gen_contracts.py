@@ -827,7 +827,6 @@ def gen_vision_h(v: dict) -> str:
     camera, detect, chunk = v["camera"], v["detect"], v["chunk"]
     out = [banner("contracts/vision.yaml", "//"), "#pragma once\n", "#include <stddef.h>", "#include <stdint.h>\n"]
     out.append(f'#define GEN_VISION_COMMAND_PHOTO "{v["commands"]["photo"]}"')
-    out.append(f'#define GEN_VISION_COMMAND_DETECT "{v["commands"]["detect"]}"')
     out.append(f'#define GEN_VISION_COMMAND_JOURNAL "{v["commands"]["journal"]}"')
     out.append(f"#define GEN_VISION_FULL_WIDTH {camera['full_width']}")
     out.append(f"#define GEN_VISION_FULL_HEIGHT {camera['full_height']}")
@@ -902,7 +901,6 @@ def gen_vision_py(v: dict) -> str:
     return banner("contracts/vision.yaml", "#") + (
         "\nimport struct\n\n"
         f'COMMAND_PHOTO = "{v["commands"]["photo"]}"\n'
-        f'COMMAND_DETECT = "{v["commands"]["detect"]}"\n'
         f'COMMAND_JOURNAL = "{v["commands"]["journal"]}"\n'
         f"NOTE_MAX_S = {float(v['note']['max_s'])}\n"
         f"CHUNK_MAGIC_U32 = 0x{v['magic_u32']:08x}\n"
@@ -1554,7 +1552,6 @@ def gen_vision_ts(v: dict) -> str:
     )
     return banner("contracts/vision.yaml", "//") + (
         f'\nexport const COMMAND_PHOTO = "{v["commands"]["photo"]}";\n'
-        f'export const COMMAND_DETECT = "{v["commands"]["detect"]}";\n'
         f'export const COMMAND_JOURNAL = "{v["commands"]["journal"]}";\n'
         f"export const NOTE_MAX_S = {float(v['note']['max_s'])};\n"
         f"export const SENSORS_REPORT_S = {v['sensors']['report_s']};\n"

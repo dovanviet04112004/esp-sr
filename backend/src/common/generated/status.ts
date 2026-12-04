@@ -9,10 +9,18 @@ export interface StatusPayload {
   deviceId: string;
   state: "ONLINE" | "OFFLINE";
   fw?: string;
+  chip?: string;
+  board?: string;
+  models?: string;
+  lastOtaResult?: "NONE" | "OK" | "NO_LINK" | "FETCH_FAILED" | "SIZE_MISMATCH" | "SHA256_MISMATCH" | "IMAGE_INVALID" | "WRITE_FAILED" | "ROLLED_BACK" | "REFUSED";
 }
 
 export const statusSchema = z.strictObject({
   deviceId: z.string().max(32).regex(new RegExp("^[A-Za-z0-9_-]{4,32}$", "u")),
   state: z.enum(["ONLINE", "OFFLINE"]),
   fw: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
+  chip: z.string().max(13).regex(new RegExp("^esp32[a-z0-9]{0,8}$", "u")).optional(),
+  board: z.string().max(1).regex(new RegExp("^[A-Z]$", "u")).optional(),
+  models: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
+  lastOtaResult: z.enum(["NONE", "OK", "NO_LINK", "FETCH_FAILED", "SIZE_MISMATCH", "SHA256_MISMATCH", "IMAGE_INVALID", "WRITE_FAILED", "ROLLED_BACK", "REFUSED"]).optional(),
 }) satisfies z.ZodType<StatusPayload>;

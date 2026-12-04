@@ -18,7 +18,7 @@ export interface DeviceCmdPayload {
   };
   text?: string;
   speakerId?: string;
-  captureMode?: "PHOTO" | "DETECT" | "PREVIEW" | "JOURNAL";
+  captureMode?: "PHOTO" | "PREVIEW" | "JOURNAL";
   utcMs?: number;
 }
 
@@ -35,7 +35,7 @@ export const deviceCmdSchema = z.strictObject({
   }).optional(),
   text: z.string().min(1).max(128).optional(),
   speakerId: z.string().max(7).regex(new RegExp("^spk_[0-9]{3}$", "u")).optional(),
-  captureMode: z.enum(["PHOTO", "DETECT", "PREVIEW", "JOURNAL"]).optional(),
+  captureMode: z.enum(["PHOTO", "PREVIEW", "JOURNAL"]).optional(),
   utcMs: z.number().int().min(0).max(9007199254740991).optional(),
 })
   .superRefine((value, ctx) => {

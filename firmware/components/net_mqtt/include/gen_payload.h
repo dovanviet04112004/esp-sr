@@ -796,10 +796,9 @@ static inline cJSON *device_cmd_stream_to_json(const device_cmd_stream_t *in)
 
 typedef enum {
     DEVICE_CMD_CAPTURE_MODE_PHOTO = 0,
-    DEVICE_CMD_CAPTURE_MODE_DETECT = 1,
-    DEVICE_CMD_CAPTURE_MODE_PREVIEW = 2,
-    DEVICE_CMD_CAPTURE_MODE_JOURNAL = 3,
-    DEVICE_CMD_CAPTURE_MODE_COUNT = 4,
+    DEVICE_CMD_CAPTURE_MODE_PREVIEW = 1,
+    DEVICE_CMD_CAPTURE_MODE_JOURNAL = 2,
+    DEVICE_CMD_CAPTURE_MODE_COUNT = 3,
 } device_cmd_capture_mode_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -809,7 +808,6 @@ static inline const char *device_cmd_capture_mode_str(device_cmd_capture_mode_t 
 {
     switch (v) {
     case DEVICE_CMD_CAPTURE_MODE_PHOTO: return "PHOTO";
-    case DEVICE_CMD_CAPTURE_MODE_DETECT: return "DETECT";
     case DEVICE_CMD_CAPTURE_MODE_PREVIEW: return "PREVIEW";
     case DEVICE_CMD_CAPTURE_MODE_JOURNAL: return "JOURNAL";
     default: return "";
@@ -824,7 +822,6 @@ static inline bool device_cmd_capture_mode_parse(const char *s, device_cmd_captu
 {
     if (s == NULL || out == NULL) { return false; }
     if (strcmp(s, "PHOTO") == 0) { *out = DEVICE_CMD_CAPTURE_MODE_PHOTO; return true; }
-    if (strcmp(s, "DETECT") == 0) { *out = DEVICE_CMD_CAPTURE_MODE_DETECT; return true; }
     if (strcmp(s, "PREVIEW") == 0) { *out = DEVICE_CMD_CAPTURE_MODE_PREVIEW; return true; }
     if (strcmp(s, "JOURNAL") == 0) { *out = DEVICE_CMD_CAPTURE_MODE_JOURNAL; return true; }
     return false;
@@ -1215,10 +1212,84 @@ static inline cJSON *event_to_json(const event_t *in)
     return root;
 }
 
+typedef enum {
+    HEARTBEAT_RESET_REASON_UNKNOWN = 0,
+    HEARTBEAT_RESET_REASON_POWERON = 1,
+    HEARTBEAT_RESET_REASON_EXT = 2,
+    HEARTBEAT_RESET_REASON_SW = 3,
+    HEARTBEAT_RESET_REASON_PANIC = 4,
+    HEARTBEAT_RESET_REASON_INT_WDT = 5,
+    HEARTBEAT_RESET_REASON_TASK_WDT = 6,
+    HEARTBEAT_RESET_REASON_WDT = 7,
+    HEARTBEAT_RESET_REASON_DEEPSLEEP = 8,
+    HEARTBEAT_RESET_REASON_BROWNOUT = 9,
+    HEARTBEAT_RESET_REASON_SDIO = 10,
+    HEARTBEAT_RESET_REASON_USB = 11,
+    HEARTBEAT_RESET_REASON_JTAG = 12,
+    HEARTBEAT_RESET_REASON_EFUSE = 13,
+    HEARTBEAT_RESET_REASON_PWR_GLITCH = 14,
+    HEARTBEAT_RESET_REASON_CPU_LOCKUP = 15,
+    HEARTBEAT_RESET_REASON_COUNT = 16,
+} heartbeat_reset_reason_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *heartbeat_reset_reason_str(heartbeat_reset_reason_t v)
+{
+    switch (v) {
+    case HEARTBEAT_RESET_REASON_UNKNOWN: return "UNKNOWN";
+    case HEARTBEAT_RESET_REASON_POWERON: return "POWERON";
+    case HEARTBEAT_RESET_REASON_EXT: return "EXT";
+    case HEARTBEAT_RESET_REASON_SW: return "SW";
+    case HEARTBEAT_RESET_REASON_PANIC: return "PANIC";
+    case HEARTBEAT_RESET_REASON_INT_WDT: return "INT_WDT";
+    case HEARTBEAT_RESET_REASON_TASK_WDT: return "TASK_WDT";
+    case HEARTBEAT_RESET_REASON_WDT: return "WDT";
+    case HEARTBEAT_RESET_REASON_DEEPSLEEP: return "DEEPSLEEP";
+    case HEARTBEAT_RESET_REASON_BROWNOUT: return "BROWNOUT";
+    case HEARTBEAT_RESET_REASON_SDIO: return "SDIO";
+    case HEARTBEAT_RESET_REASON_USB: return "USB";
+    case HEARTBEAT_RESET_REASON_JTAG: return "JTAG";
+    case HEARTBEAT_RESET_REASON_EFUSE: return "EFUSE";
+    case HEARTBEAT_RESET_REASON_PWR_GLITCH: return "PWR_GLITCH";
+    case HEARTBEAT_RESET_REASON_CPU_LOCKUP: return "CPU_LOCKUP";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool heartbeat_reset_reason_parse(const char *s, heartbeat_reset_reason_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "UNKNOWN") == 0) { *out = HEARTBEAT_RESET_REASON_UNKNOWN; return true; }
+    if (strcmp(s, "POWERON") == 0) { *out = HEARTBEAT_RESET_REASON_POWERON; return true; }
+    if (strcmp(s, "EXT") == 0) { *out = HEARTBEAT_RESET_REASON_EXT; return true; }
+    if (strcmp(s, "SW") == 0) { *out = HEARTBEAT_RESET_REASON_SW; return true; }
+    if (strcmp(s, "PANIC") == 0) { *out = HEARTBEAT_RESET_REASON_PANIC; return true; }
+    if (strcmp(s, "INT_WDT") == 0) { *out = HEARTBEAT_RESET_REASON_INT_WDT; return true; }
+    if (strcmp(s, "TASK_WDT") == 0) { *out = HEARTBEAT_RESET_REASON_TASK_WDT; return true; }
+    if (strcmp(s, "WDT") == 0) { *out = HEARTBEAT_RESET_REASON_WDT; return true; }
+    if (strcmp(s, "DEEPSLEEP") == 0) { *out = HEARTBEAT_RESET_REASON_DEEPSLEEP; return true; }
+    if (strcmp(s, "BROWNOUT") == 0) { *out = HEARTBEAT_RESET_REASON_BROWNOUT; return true; }
+    if (strcmp(s, "SDIO") == 0) { *out = HEARTBEAT_RESET_REASON_SDIO; return true; }
+    if (strcmp(s, "USB") == 0) { *out = HEARTBEAT_RESET_REASON_USB; return true; }
+    if (strcmp(s, "JTAG") == 0) { *out = HEARTBEAT_RESET_REASON_JTAG; return true; }
+    if (strcmp(s, "EFUSE") == 0) { *out = HEARTBEAT_RESET_REASON_EFUSE; return true; }
+    if (strcmp(s, "PWR_GLITCH") == 0) { *out = HEARTBEAT_RESET_REASON_PWR_GLITCH; return true; }
+    if (strcmp(s, "CPU_LOCKUP") == 0) { *out = HEARTBEAT_RESET_REASON_CPU_LOCKUP; return true; }
+    return false;
+}
+
 typedef struct {
     char device_id[33];
     char fw[33];
     char models[33];
+    char chip[14];
+    char board[2];
     uint32_t uptime_s;
     uint32_t heap_internal_free;
     uint32_t heap_internal_min;
@@ -1234,8 +1305,13 @@ typedef struct {
     int8_t rssi_dbm;
     uint8_t core_load_pct[2];
     uint8_t core_load_pct_count;
+    int8_t chip_temp_c;
+    heartbeat_reset_reason_t reset_reason;
+    uint32_t i2s_read_errors;
     uint32_t ts;
     bool has_models;
+    bool has_chip;
+    bool has_board;
     bool has_heap_psram_free;
     bool has_heap_psram_min;
     bool has_stream_dropped;
@@ -1243,6 +1319,9 @@ typedef struct {
     bool has_json_arena_peak;
     bool has_rssi_dbm;
     bool has_core_load_pct;
+    bool has_chip_temp_c;
+    bool has_reset_reason;
+    bool has_i2s_read_errors;
     bool has_ts;
 } heartbeat_t;
 
@@ -1273,6 +1352,20 @@ static inline bool heartbeat_from_json(const cJSON *root, heartbeat_t *out)
         if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->models)) { return false; }
         strcpy(out->models, item->valuestring);
         out->has_models = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "chip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->chip)) { return false; }
+        strcpy(out->chip, item->valuestring);
+        out->has_chip = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "board");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->board)) { return false; }
+        strcpy(out->board, item->valuestring);
+        out->has_board = true;
     }
     item = cJSON_GetObjectItemCaseSensitive(root, "uptimeS");
     if (item == NULL) { return false; }
@@ -1385,6 +1478,28 @@ static inline bool heartbeat_from_json(const cJSON *root, heartbeat_t *out)
         }
         out->has_core_load_pct = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "chipTempC");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < -40.0 || item->valuedouble > 125.0) { return false; }
+        out->chip_temp_c = (int8_t) item->valuedouble;
+        out->has_chip_temp_c = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "resetReason");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !heartbeat_reset_reason_parse(item->valuestring, &out->reset_reason)) { return false; }
+        out->has_reset_reason = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "i2sReadErrors");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->i2s_read_errors = (uint32_t) item->valuedouble;
+        out->has_i2s_read_errors = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "ts");
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
@@ -1409,6 +1524,12 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
     cJSON_AddStringToObject(root, "fw", in->fw);
     if (in->has_models) {
         cJSON_AddStringToObject(root, "models", in->models);
+    }
+    if (in->has_chip) {
+        cJSON_AddStringToObject(root, "chip", in->chip);
+    }
+    if (in->has_board) {
+        cJSON_AddStringToObject(root, "board", in->board);
     }
     cJSON_AddNumberToObject(root, "uptimeS", (double) in->uptime_s);
     cJSON_AddNumberToObject(root, "heapInternalFree", (double) in->heap_internal_free);
@@ -1440,6 +1561,15 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
         for (int i = 0; core_load_pct_arr != NULL && i < in->core_load_pct_count; i++) {
             cJSON_AddItemToArray(core_load_pct_arr, cJSON_CreateNumber((double) in->core_load_pct[i]));
         }
+    }
+    if (in->has_chip_temp_c) {
+        cJSON_AddNumberToObject(root, "chipTempC", (double) in->chip_temp_c);
+    }
+    if (in->has_reset_reason) {
+        cJSON_AddStringToObject(root, "resetReason", heartbeat_reset_reason_str(in->reset_reason));
+    }
+    if (in->has_i2s_read_errors) {
+        cJSON_AddNumberToObject(root, "i2sReadErrors", (double) in->i2s_read_errors);
     }
     if (in->has_ts) {
         cJSON_AddNumberToObject(root, "ts", (double) in->ts);
@@ -2358,11 +2488,73 @@ static inline bool status_state_parse(const char *s, status_state_t *out)
     return false;
 }
 
+typedef enum {
+    STATUS_LAST_OTA_RESULT_NONE = 0,
+    STATUS_LAST_OTA_RESULT_OK = 1,
+    STATUS_LAST_OTA_RESULT_NO_LINK = 2,
+    STATUS_LAST_OTA_RESULT_FETCH_FAILED = 3,
+    STATUS_LAST_OTA_RESULT_SIZE_MISMATCH = 4,
+    STATUS_LAST_OTA_RESULT_SHA256_MISMATCH = 5,
+    STATUS_LAST_OTA_RESULT_IMAGE_INVALID = 6,
+    STATUS_LAST_OTA_RESULT_WRITE_FAILED = 7,
+    STATUS_LAST_OTA_RESULT_ROLLED_BACK = 8,
+    STATUS_LAST_OTA_RESULT_REFUSED = 9,
+    STATUS_LAST_OTA_RESULT_COUNT = 10,
+} status_last_ota_result_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *status_last_ota_result_str(status_last_ota_result_t v)
+{
+    switch (v) {
+    case STATUS_LAST_OTA_RESULT_NONE: return "NONE";
+    case STATUS_LAST_OTA_RESULT_OK: return "OK";
+    case STATUS_LAST_OTA_RESULT_NO_LINK: return "NO_LINK";
+    case STATUS_LAST_OTA_RESULT_FETCH_FAILED: return "FETCH_FAILED";
+    case STATUS_LAST_OTA_RESULT_SIZE_MISMATCH: return "SIZE_MISMATCH";
+    case STATUS_LAST_OTA_RESULT_SHA256_MISMATCH: return "SHA256_MISMATCH";
+    case STATUS_LAST_OTA_RESULT_IMAGE_INVALID: return "IMAGE_INVALID";
+    case STATUS_LAST_OTA_RESULT_WRITE_FAILED: return "WRITE_FAILED";
+    case STATUS_LAST_OTA_RESULT_ROLLED_BACK: return "ROLLED_BACK";
+    case STATUS_LAST_OTA_RESULT_REFUSED: return "REFUSED";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool status_last_ota_result_parse(const char *s, status_last_ota_result_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "NONE") == 0) { *out = STATUS_LAST_OTA_RESULT_NONE; return true; }
+    if (strcmp(s, "OK") == 0) { *out = STATUS_LAST_OTA_RESULT_OK; return true; }
+    if (strcmp(s, "NO_LINK") == 0) { *out = STATUS_LAST_OTA_RESULT_NO_LINK; return true; }
+    if (strcmp(s, "FETCH_FAILED") == 0) { *out = STATUS_LAST_OTA_RESULT_FETCH_FAILED; return true; }
+    if (strcmp(s, "SIZE_MISMATCH") == 0) { *out = STATUS_LAST_OTA_RESULT_SIZE_MISMATCH; return true; }
+    if (strcmp(s, "SHA256_MISMATCH") == 0) { *out = STATUS_LAST_OTA_RESULT_SHA256_MISMATCH; return true; }
+    if (strcmp(s, "IMAGE_INVALID") == 0) { *out = STATUS_LAST_OTA_RESULT_IMAGE_INVALID; return true; }
+    if (strcmp(s, "WRITE_FAILED") == 0) { *out = STATUS_LAST_OTA_RESULT_WRITE_FAILED; return true; }
+    if (strcmp(s, "ROLLED_BACK") == 0) { *out = STATUS_LAST_OTA_RESULT_ROLLED_BACK; return true; }
+    if (strcmp(s, "REFUSED") == 0) { *out = STATUS_LAST_OTA_RESULT_REFUSED; return true; }
+    return false;
+}
+
 typedef struct {
     char device_id[33];
     status_state_t state;
     char fw[33];
+    char chip[14];
+    char board[2];
+    char models[33];
+    status_last_ota_result_t last_ota_result;
     bool has_fw;
+    bool has_chip;
+    bool has_board;
+    bool has_models;
+    bool has_last_ota_result;
 } status_t;
 
 /** Fill out from a parsed status object, checking type, range, enum and size.
@@ -2392,6 +2584,33 @@ static inline bool status_from_json(const cJSON *root, status_t *out)
         strcpy(out->fw, item->valuestring);
         out->has_fw = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "chip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->chip)) { return false; }
+        strcpy(out->chip, item->valuestring);
+        out->has_chip = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "board");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->board)) { return false; }
+        strcpy(out->board, item->valuestring);
+        out->has_board = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "models");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->models)) { return false; }
+        strcpy(out->models, item->valuestring);
+        out->has_models = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "lastOtaResult");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !status_last_ota_result_parse(item->valuestring, &out->last_ota_result)) { return false; }
+        out->has_last_ota_result = true;
+    }
     return true;
 }
 
@@ -2408,6 +2627,18 @@ static inline cJSON *status_to_json(const status_t *in)
     cJSON_AddStringToObject(root, "state", status_state_str(in->state));
     if (in->has_fw) {
         cJSON_AddStringToObject(root, "fw", in->fw);
+    }
+    if (in->has_chip) {
+        cJSON_AddStringToObject(root, "chip", in->chip);
+    }
+    if (in->has_board) {
+        cJSON_AddStringToObject(root, "board", in->board);
+    }
+    if (in->has_models) {
+        cJSON_AddStringToObject(root, "models", in->models);
+    }
+    if (in->has_last_ota_result) {
+        cJSON_AddStringToObject(root, "lastOtaResult", status_last_ota_result_str(in->last_ota_result));
     }
     return root;
 }

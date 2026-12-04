@@ -3,7 +3,6 @@
 version: 1
 commands:
   photo: chup_anh
-  detect: nhan_dien
   journal: ghi_nhat_ki
 camera:
   full_width: 2560 # every capture's one frame, sent home and fed to detect: the whole 4:3 array (KEHOACH 3.19)

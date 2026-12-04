@@ -9,6 +9,8 @@ export interface HeartbeatPayload {
   deviceId: string;
   fw: string;
   models?: string;
+  chip?: string;
+  board?: string;
   uptimeS: number;
   heapInternalFree: number;
   heapInternalMin: number;
@@ -23,6 +25,9 @@ export interface HeartbeatPayload {
   jsonArenaPeak?: number;
   rssiDbm?: number;
   coreLoadPct?: number[];
+  chipTempC?: number;
+  resetReason?: "UNKNOWN" | "POWERON" | "EXT" | "SW" | "PANIC" | "INT_WDT" | "TASK_WDT" | "WDT" | "DEEPSLEEP" | "BROWNOUT" | "SDIO" | "USB" | "JTAG" | "EFUSE" | "PWR_GLITCH" | "CPU_LOCKUP";
+  i2sReadErrors?: number;
   ts?: number;
 }
 
@@ -30,6 +35,8 @@ export const heartbeatSchema = z.strictObject({
   deviceId: z.string().max(32).regex(new RegExp("^[A-Za-z0-9_-]{4,32}$", "u")),
   fw: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")),
   models: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
+  chip: z.string().max(13).regex(new RegExp("^esp32[a-z0-9]{0,8}$", "u")).optional(),
+  board: z.string().max(1).regex(new RegExp("^[A-Z]$", "u")).optional(),
   uptimeS: z.number().int().min(0).max(4294967295),
   heapInternalFree: z.number().int().min(0).max(4294967295),
   heapInternalMin: z.number().int().min(0).max(4294967295),
@@ -44,5 +51,8 @@ export const heartbeatSchema = z.strictObject({
   jsonArenaPeak: z.number().int().min(0).max(262144).optional(),
   rssiDbm: z.number().int().min(-127).max(0).optional(),
   coreLoadPct: z.array(z.number().int().min(0).max(100)).max(2).optional(),
+  chipTempC: z.number().int().min(-40).max(125).optional(),
+  resetReason: z.enum(["UNKNOWN", "POWERON", "EXT", "SW", "PANIC", "INT_WDT", "TASK_WDT", "WDT", "DEEPSLEEP", "BROWNOUT", "SDIO", "USB", "JTAG", "EFUSE", "PWR_GLITCH", "CPU_LOCKUP"]).optional(),
+  i2sReadErrors: z.number().int().min(0).max(4294967295).optional(),
   ts: z.number().int().min(0).max(4294967295).optional(),
 }) satisfies z.ZodType<HeartbeatPayload>;

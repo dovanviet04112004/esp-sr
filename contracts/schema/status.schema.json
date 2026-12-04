@@ -25,6 +25,35 @@
       "type": "string",
       "pattern": "^[0-9A-Za-z._+-]{1,32}$",
       "maxLength": 32
+    },
+    "chip": {
+      "type": "string",
+      "pattern": "^esp32[a-z0-9]{0,8}$",
+      "maxLength": 13
+    },
+    "board": {
+      "type": "string",
+      "pattern": "^[A-Z]$",
+      "maxLength": 1
+    },
+    "models": {
+      "type": "string",
+      "pattern": "^[0-9A-Za-z._+-]{1,32}$",
+      "maxLength": 32
+    },
+    "lastOtaResult": {
+      "enum": [
+        "NONE",
+        "OK",
+        "NO_LINK",
+        "FETCH_FAILED",
+        "SIZE_MISMATCH",
+        "SHA256_MISMATCH",
+        "IMAGE_INVALID",
+        "WRITE_FAILED",
+        "ROLLED_BACK",
+        "REFUSED"
+      ]
     }
   }
 }

@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 
-/** One capture of board C, any of its commands: its full picture and, for a journal entry, its voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has a clock, from GPS or the host, filled in later on the card when the clock came after the capture. */
+/** One capture of board C, any of its commands: its full picture and, for a journal entry, its voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has a clock, from GPS or the host, filled in later on the card when the clock came after the capture. Every capture runs detect; mode DETECT is a PHOTO, left on a card by firmware that ran detect on request only. */
 export interface CapturePayload {
   deviceId: string;
   boot: number;

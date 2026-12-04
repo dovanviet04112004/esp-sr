@@ -32,6 +32,16 @@
       "pattern": "^[0-9A-Za-z._+-]{1,32}$",
       "maxLength": 32
     },
+    "chip": {
+      "type": "string",
+      "pattern": "^esp32[a-z0-9]{0,8}$",
+      "maxLength": 13
+    },
+    "board": {
+      "type": "string",
+      "pattern": "^[A-Z]$",
+      "maxLength": 1
+    },
     "uptimeS": {
       "type": "integer",
       "minimum": 0,
@@ -105,6 +115,36 @@
         "minimum": 0,
         "maximum": 100
       }
+    },
+    "chipTempC": {
+      "type": "integer",
+      "minimum": -40,
+      "maximum": 125
+    },
+    "resetReason": {
+      "enum": [
+        "UNKNOWN",
+        "POWERON",
+        "EXT",
+        "SW",
+        "PANIC",
+        "INT_WDT",
+        "TASK_WDT",
+        "WDT",
+        "DEEPSLEEP",
+        "BROWNOUT",
+        "SDIO",
+        "USB",
+        "JTAG",
+        "EFUSE",
+        "PWR_GLITCH",
+        "CPU_LOCKUP"
+      ]
+    },
+    "i2sReadErrors": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
     },
     "ts": {
       "type": "integer",

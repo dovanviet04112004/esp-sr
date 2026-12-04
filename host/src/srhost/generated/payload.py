@@ -86,7 +86,7 @@ class DeviceCmdStream(TypedDict):
     port: NotRequired[int]
     durationS: NotRequired[int]
 
-DeviceCmdCaptureMode = Literal['PHOTO', 'DETECT', 'PREVIEW', 'JOURNAL']
+DeviceCmdCaptureMode = Literal['PHOTO', 'PREVIEW', 'JOURNAL']
 
 
 class DeviceCmd(TypedDict):
@@ -121,12 +121,15 @@ class Event(TypedDict):
     saved: NotRequired[bool]
     ts: NotRequired[int]
 
+HeartbeatResetReason = Literal['UNKNOWN', 'POWERON', 'EXT', 'SW', 'PANIC', 'INT_WDT', 'TASK_WDT', 'WDT', 'DEEPSLEEP', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'EFUSE', 'PWR_GLITCH', 'CPU_LOCKUP']
 
 
 class Heartbeat(TypedDict):
     deviceId: str
     fw: str
     models: NotRequired[str]
+    chip: NotRequired[str]
+    board: NotRequired[str]
     uptimeS: int
     heapInternalFree: int
     heapInternalMin: int
@@ -141,6 +144,9 @@ class Heartbeat(TypedDict):
     jsonArenaPeak: NotRequired[int]
     rssiDbm: NotRequired[int]
     coreLoadPct: NotRequired[list[int]]
+    chipTempC: NotRequired[int]
+    resetReason: NotRequired[HeartbeatResetReason]
+    i2sReadErrors: NotRequired[int]
     ts: NotRequired[int]
 
 OtaManifestKind = Literal['FIRMWARE', 'MODELS']
@@ -246,12 +252,17 @@ class SpeakerSet(TypedDict):
     speakers: list[SpeakerSetSpeakersItem]
 
 StatusState = Literal['ONLINE', 'OFFLINE']
+StatusLastOtaResult = Literal['NONE', 'OK', 'NO_LINK', 'FETCH_FAILED', 'SIZE_MISMATCH', 'SHA256_MISMATCH', 'IMAGE_INVALID', 'WRITE_FAILED', 'ROLLED_BACK', 'REFUSED']
 
 
 class Status(TypedDict):
     deviceId: str
     state: StatusState
     fw: NotRequired[str]
+    chip: NotRequired[str]
+    board: NotRequired[str]
+    models: NotRequired[str]
+    lastOtaResult: NotRequired[StatusLastOtaResult]
 
 TelemetryState = Literal['LISTEN', 'COMMAND', 'REPLY']
 
@@ -290,7 +301,8 @@ SCHEMAS: dict[str, dict] = {
      'description': 'One capture of board C, any of its commands: its full picture and, for a journal entry, its '
                     'voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has a '
                     'clock, from GPS or the host, filled in later on the card when the clock came after the '
-                    'capture.',
+                    'capture. Every capture runs detect; mode DETECT is a PHOTO, left on a card by firmware that '
+                    'ran detect on request only.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId',
@@ -430,7 +442,7 @@ SCHEMAS: dict[str, dict] = {
                                               'durationS': {'type': 'integer', 'minimum': 1, 'maximum': 3600}}},
                     'text': {'type': 'string', 'minLength': 1, 'maxLength': 128},
                     'speakerId': {'type': 'string', 'pattern': '^spk_[0-9]{3}$', 'maxLength': 7},
-                    'captureMode': {'enum': ['PHOTO', 'DETECT', 'PREVIEW', 'JOURNAL']},
+                    'captureMode': {'enum': ['PHOTO', 'PREVIEW', 'JOURNAL']},
                     'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991}},
      'allOf': [{'if': {'properties': {'op': {'const': 'SET_CONFIG'}}}, 'then': {'required': ['key', 'value']}},
                {'if': {'properties': {'op': {'const': 'SET_STREAM'}}}, 'then': {'required': ['stream']}},
@@ -486,6 +498,8 @@ SCHEMAS: dict[str, dict] = {
      'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
                     'fw': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
                     'models': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
+                    'chip': {'type': 'string', 'pattern': '^esp32[a-z0-9]{0,8}$', 'maxLength': 13},
+                    'board': {'type': 'string', 'pattern': '^[A-Z]$', 'maxLength': 1},
                     'uptimeS': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'heapInternalFree': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'heapInternalMin': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
@@ -502,6 +516,24 @@ SCHEMAS: dict[str, dict] = {
                     'coreLoadPct': {'type': 'array',
                                     'maxItems': 2,
                                     'items': {'type': 'integer', 'minimum': 0, 'maximum': 100}},
+                    'chipTempC': {'type': 'integer', 'minimum': -40, 'maximum': 125},
+                    'resetReason': {'enum': ['UNKNOWN',
+                                             'POWERON',
+                                             'EXT',
+                                             'SW',
+                                             'PANIC',
+                                             'INT_WDT',
+                                             'TASK_WDT',
+                                             'WDT',
+                                             'DEEPSLEEP',
+                                             'BROWNOUT',
+                                             'SDIO',
+                                             'USB',
+                                             'JTAG',
+                                             'EFUSE',
+                                             'PWR_GLITCH',
+                                             'CPU_LOCKUP']},
+                    'i2sReadErrors': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'ts': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295}}},
     'ota_manifest': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/ota_manifest',
@@ -661,7 +693,20 @@ SCHEMAS: dict[str, dict] = {
      'required': ['deviceId', 'state'],
      'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
                     'state': {'enum': ['ONLINE', 'OFFLINE']},
-                    'fw': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32}}},
+                    'fw': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
+                    'chip': {'type': 'string', 'pattern': '^esp32[a-z0-9]{0,8}$', 'maxLength': 13},
+                    'board': {'type': 'string', 'pattern': '^[A-Z]$', 'maxLength': 1},
+                    'models': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
+                    'lastOtaResult': {'enum': ['NONE',
+                                               'OK',
+                                               'NO_LINK',
+                                               'FETCH_FAILED',
+                                               'SIZE_MISMATCH',
+                                               'SHA256_MISMATCH',
+                                               'IMAGE_INVALID',
+                                               'WRITE_FAILED',
+                                               'ROLLED_BACK',
+                                               'REFUSED']}}},
     'telemetry': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/telemetry',
      'title': 'telemetry',

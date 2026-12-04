@@ -3,7 +3,6 @@
 // Regenerate: python3 tools/gen_contracts.py
 
 export const COMMAND_PHOTO = "chup_anh";
-export const COMMAND_DETECT = "nhan_dien";
 export const COMMAND_JOURNAL = "ghi_nhat_ki";
 export const NOTE_MAX_S = 30.0;
 export const SENSORS_REPORT_S = 10;
