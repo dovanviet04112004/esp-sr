@@ -5516,10 +5516,12 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   (`measurements/tts_engines.md` §7: 11/14 từ một ghi chú cùng một mốc), nên Whisper chỉ cho chữ và cách chia dòng; mốc là
   mốc căn.
 - **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2): `api` đọc WAV từ MinIO, gửi
-  `asr`, rồi gửi chữ các dòng sang `align` và thay mốc từ bằng mốc căn, ghi `transcript` với `source` `ASR`. `align` từ
-  chối (chữ không khớp tiếng, như Whisper bịa câu) hay không chạy thì giữ mốc của Whisper. Mẫu có câu mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api`
-  gửi câu mẫu và tiếng sang `align`, `source` thành `PHRASE`. Lời ghi chú không có câu mẫu giữ mốc của `asr` tới khi
-  người sửa.
+  `asr`, rồi gửi chữ các dòng sang `align` và thay mốc từ bằng mốc căn, ghi `transcript` với `source` `ASR`, `model` là
+  model nghe và model căn nối bằng `|`. `align` từ chối (chữ không khớp tiếng, như Whisper bịa câu) hay không chạy thì giữ
+  mốc của Whisper. Lượt quét của hàng `transcribe` căn lại khi `align` có mặt: lời ghi chú `ASR` mà `model` chưa có `|` vào
+  hàng lần nữa chỉ để căn, không nghe lại; `align` từ chối thì `model` ghi thêm `|unaligned` để không hỏi lại. Mẫu có câu
+  mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api` gửi câu mẫu và tiếng sang `align`, `source` thành `PHRASE`.
+  Lời ghi chú không có câu mẫu giữ chữ của `asr` tới khi người sửa.
 - **Người sửa.** Khung xem của Nhật ký và trang một mẫu phát tiếng cùng phụ đề: đoạn đang phát sáng lên, bấm một đoạn thì
   tua tới đó. `ADMIN`, `ENGINEER` sửa chữ từng dòng trong một hộp; lưu thì `api` gửi cả bản ghi và chữ mọi dòng sang
   `align`, mốc mới thay mốc cũ, `source` thành `PERSON`; `align` từ chối thì không lưu gì (`ALIGN_FAILED`), vì chữ ấy không
