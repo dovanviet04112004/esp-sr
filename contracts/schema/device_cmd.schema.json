@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/device_cmd",
   "title": "device_cmd",
-  "description": "One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix ms (KEHOACH 3.19).",
+  "description": "One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix ms (KEHOACH 3.19). RECORD_SAMPLE records one sample through the board's microphone after the AFE, until the reader stops or seconds pass, under the api's sampleId (KEHOACH 10.7).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -19,7 +19,8 @@
         "SPEAKER_ENROL",
         "SPEAKER_ENROL_CANCEL",
         "CAPTURE",
-        "SET_TIME"
+        "SET_TIME",
+        "RECORD_SAMPLE"
       ]
     },
     "requestId": {
@@ -87,6 +88,16 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991
+    },
+    "sampleId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{1,36}$",
+      "maxLength": 36
+    },
+    "seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30
     }
   },
   "allOf": [
@@ -172,6 +183,21 @@
       "then": {
         "required": [
           "utcMs"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "RECORD_SAMPLE"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "sampleId",
+          "seconds"
         ]
       }
     }

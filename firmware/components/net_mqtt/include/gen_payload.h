@@ -63,7 +63,8 @@ typedef enum {
     CAPTURE_MODE_PHOTO = 0,
     CAPTURE_MODE_DETECT = 1,
     CAPTURE_MODE_JOURNAL = 2,
-    CAPTURE_MODE_COUNT = 3,
+    CAPTURE_MODE_SAMPLE = 3,
+    CAPTURE_MODE_COUNT = 4,
 } capture_mode_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -75,6 +76,7 @@ static inline const char *capture_mode_str(capture_mode_t v)
     case CAPTURE_MODE_PHOTO: return "PHOTO";
     case CAPTURE_MODE_DETECT: return "DETECT";
     case CAPTURE_MODE_JOURNAL: return "JOURNAL";
+    case CAPTURE_MODE_SAMPLE: return "SAMPLE";
     default: return "";
     }
 }
@@ -89,6 +91,7 @@ static inline bool capture_mode_parse(const char *s, capture_mode_t *out)
     if (strcmp(s, "PHOTO") == 0) { *out = CAPTURE_MODE_PHOTO; return true; }
     if (strcmp(s, "DETECT") == 0) { *out = CAPTURE_MODE_DETECT; return true; }
     if (strcmp(s, "JOURNAL") == 0) { *out = CAPTURE_MODE_JOURNAL; return true; }
+    if (strcmp(s, "SAMPLE") == 0) { *out = CAPTURE_MODE_SAMPLE; return true; }
     return false;
 }
 
@@ -109,7 +112,9 @@ typedef struct {
     uint32_t note_dropped;
     bool note_saved;
     int64_t utc_ms;
+    char sample_id[37];
     bool has_utc_ms;
+    bool has_sample_id;
 } capture_t;
 
 /** Fill out from a parsed capture object, checking type, range, enum and size.
@@ -227,6 +232,13 @@ static inline bool capture_from_json(const cJSON *root, capture_t *out)
         out->utc_ms = (int64_t) item->valuedouble;
         out->has_utc_ms = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "sampleId");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->sample_id)) { return false; }
+        strcpy(out->sample_id, item->valuestring);
+        out->has_sample_id = true;
+    }
     return true;
 }
 
@@ -256,6 +268,9 @@ static inline cJSON *capture_to_json(const capture_t *in)
     cJSON_AddBoolToObject(root, "noteSaved", in->note_saved);
     if (in->has_utc_ms) {
         cJSON_AddNumberToObject(root, "utcMs", (double) in->utc_ms);
+    }
+    if (in->has_sample_id) {
+        cJSON_AddStringToObject(root, "sampleId", in->sample_id);
     }
     return root;
 }
@@ -679,7 +694,8 @@ typedef enum {
     DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL = 6,
     DEVICE_CMD_OP_CAPTURE = 7,
     DEVICE_CMD_OP_SET_TIME = 8,
-    DEVICE_CMD_OP_COUNT = 9,
+    DEVICE_CMD_OP_RECORD_SAMPLE = 9,
+    DEVICE_CMD_OP_COUNT = 10,
 } device_cmd_op_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -697,6 +713,7 @@ static inline const char *device_cmd_op_str(device_cmd_op_t v)
     case DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL: return "SPEAKER_ENROL_CANCEL";
     case DEVICE_CMD_OP_CAPTURE: return "CAPTURE";
     case DEVICE_CMD_OP_SET_TIME: return "SET_TIME";
+    case DEVICE_CMD_OP_RECORD_SAMPLE: return "RECORD_SAMPLE";
     default: return "";
     }
 }
@@ -717,6 +734,7 @@ static inline bool device_cmd_op_parse(const char *s, device_cmd_op_t *out)
     if (strcmp(s, "SPEAKER_ENROL_CANCEL") == 0) { *out = DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL; return true; }
     if (strcmp(s, "CAPTURE") == 0) { *out = DEVICE_CMD_OP_CAPTURE; return true; }
     if (strcmp(s, "SET_TIME") == 0) { *out = DEVICE_CMD_OP_SET_TIME; return true; }
+    if (strcmp(s, "RECORD_SAMPLE") == 0) { *out = DEVICE_CMD_OP_RECORD_SAMPLE; return true; }
     return false;
 }
 
@@ -837,6 +855,8 @@ typedef struct {
     char speaker_id[8];
     device_cmd_capture_mode_t capture_mode;
     int64_t utc_ms;
+    char sample_id[37];
+    uint8_t seconds;
     bool has_request_id;
     bool has_key;
     bool has_value;
@@ -845,6 +865,8 @@ typedef struct {
     bool has_speaker_id;
     bool has_capture_mode;
     bool has_utc_ms;
+    bool has_sample_id;
+    bool has_seconds;
 } device_cmd_t;
 
 /** Fill out from a parsed device_cmd object, checking type, range, enum and size.
@@ -917,6 +939,21 @@ static inline bool device_cmd_from_json(const cJSON *root, device_cmd_t *out)
         out->utc_ms = (int64_t) item->valuedouble;
         out->has_utc_ms = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "sampleId");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->sample_id)) { return false; }
+        strcpy(out->sample_id, item->valuestring);
+        out->has_sample_id = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "seconds");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 30.0) { return false; }
+        out->seconds = (uint8_t) item->valuedouble;
+        out->has_seconds = true;
+    }
     return true;
 }
 
@@ -953,6 +990,12 @@ static inline cJSON *device_cmd_to_json(const device_cmd_t *in)
     }
     if (in->has_utc_ms) {
         cJSON_AddNumberToObject(root, "utcMs", (double) in->utc_ms);
+    }
+    if (in->has_sample_id) {
+        cJSON_AddStringToObject(root, "sampleId", in->sample_id);
+    }
+    if (in->has_seconds) {
+        cJSON_AddNumberToObject(root, "seconds", (double) in->seconds);
     }
     return root;
 }

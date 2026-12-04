@@ -9,7 +9,7 @@ class Ack(TypedDict):
     boot: int
     captureSeq: int
 
-CaptureMode = Literal['PHOTO', 'DETECT', 'JOURNAL']
+CaptureMode = Literal['PHOTO', 'DETECT', 'JOURNAL', 'SAMPLE']
 
 
 class Capture(TypedDict):
@@ -29,6 +29,7 @@ class Capture(TypedDict):
     noteDropped: int
     noteSaved: bool
     utcMs: NotRequired[int]
+    sampleId: NotRequired[str]
 
 
 
@@ -77,7 +78,7 @@ class Detections(TypedDict):
     detectMs: int
     boxes: list[DetectionsBoxesItem]
 
-DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME']
+DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME', 'RECORD_SAMPLE']
 
 
 class DeviceCmdStream(TypedDict):
@@ -99,6 +100,8 @@ class DeviceCmd(TypedDict):
     speakerId: NotRequired[str]
     captureMode: NotRequired[DeviceCmdCaptureMode]
     utcMs: NotRequired[int]
+    sampleId: NotRequired[str]
+    seconds: NotRequired[int]
 
 EventKind = Literal['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE']
 
@@ -329,7 +332,8 @@ SCHEMAS: dict[str, dict] = {
                     'voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has a '
                     'clock, from GPS or the host, filled in later on the card when the clock came after the '
                     'capture. Every capture runs detect; mode DETECT is a PHOTO, left on a card by firmware that '
-                    'ran detect on request only.',
+                    "ran detect on request only. Mode SAMPLE is a sample recorded on the web's RECORD_SAMPLE: no "
+                    "picture, its WAV the note, sampleId the api's (KEHOACH 3.19).",
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId',
@@ -350,7 +354,7 @@ SCHEMAS: dict[str, dict] = {
      'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
                     'boot': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'captureSeq': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
-                    'mode': {'enum': ['PHOTO', 'DETECT', 'JOURNAL']},
+                    'mode': {'enum': ['PHOTO', 'DETECT', 'JOURNAL', 'SAMPLE']},
                     'uptimeMs': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'sentBoot': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'sentUptimeMs': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
@@ -362,7 +366,8 @@ SCHEMAS: dict[str, dict] = {
                     'noteBytes': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'noteDropped': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'noteSaved': {'type': 'boolean'},
-                    'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991}}},
+                    'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991},
+                    'sampleId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36}}},
     'claim_ask': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/claim_ask',
      'title': 'claim_ask',
@@ -442,7 +447,8 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/device_cmd',
      'title': 'device_cmd',
      'description': "One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix "
-                    'ms (KEHOACH 3.19).',
+                    "ms (KEHOACH 3.19). RECORD_SAMPLE records one sample through the board's microphone after the "
+                    "AFE, until the reader stops or seconds pass, under the api's sampleId (KEHOACH 10.7).",
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
@@ -454,7 +460,8 @@ SCHEMAS: dict[str, dict] = {
                                     'SPEAKER_ENROL',
                                     'SPEAKER_ENROL_CANCEL',
                                     'CAPTURE',
-                                    'SET_TIME']},
+                                    'SET_TIME',
+                                    'RECORD_SAMPLE']},
                     'requestId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{1,16}$', 'maxLength': 16},
                     'key': {'type': 'string', 'pattern': '^[a-z0-9_]{1,15}/[a-z0-9_]{1,15}$', 'maxLength': 31},
                     'value': {'type': 'integer', 'minimum': -2147483648, 'maximum': 2147483647},
@@ -470,13 +477,17 @@ SCHEMAS: dict[str, dict] = {
                     'text': {'type': 'string', 'minLength': 1, 'maxLength': 128},
                     'speakerId': {'type': 'string', 'pattern': '^spk_[0-9]{3}$', 'maxLength': 7},
                     'captureMode': {'enum': ['PHOTO', 'PREVIEW', 'JOURNAL']},
-                    'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991}},
+                    'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991},
+                    'sampleId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36},
+                    'seconds': {'type': 'integer', 'minimum': 1, 'maximum': 30}},
      'allOf': [{'if': {'properties': {'op': {'const': 'SET_CONFIG'}}}, 'then': {'required': ['key', 'value']}},
                {'if': {'properties': {'op': {'const': 'SET_STREAM'}}}, 'then': {'required': ['stream']}},
                {'if': {'properties': {'op': {'const': 'SPEAK'}}}, 'then': {'required': ['text']}},
                {'if': {'properties': {'op': {'const': 'SPEAKER_ENROL'}}}, 'then': {'required': ['speakerId']}},
                {'if': {'properties': {'op': {'const': 'CAPTURE'}}}, 'then': {'required': ['captureMode']}},
-               {'if': {'properties': {'op': {'const': 'SET_TIME'}}}, 'then': {'required': ['utcMs']}}]},
+               {'if': {'properties': {'op': {'const': 'SET_TIME'}}}, 'then': {'required': ['utcMs']}},
+               {'if': {'properties': {'op': {'const': 'RECORD_SAMPLE'}}},
+                'then': {'required': ['sampleId', 'seconds']}}]},
     'event': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/event',
      'title': 'event',

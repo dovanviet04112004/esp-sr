@@ -134,6 +134,15 @@ def test_a_capture_command_must_name_its_mode() -> None:
         validator("device_cmd").validate({"op": "CAPTURE", "captureMode": "DETECT"})
 
 
+def test_a_sample_command_must_name_its_take_and_length() -> None:
+    sample = {"op": "RECORD_SAMPLE", "sampleId": "0b6f2c1e-4a7d-4c9b-9e3f-2d1a5b7c8e90", "seconds": 10}
+    validator("device_cmd").validate(sample)
+    with pytest.raises(jsonschema.ValidationError, match="seconds"):
+        validator("device_cmd").validate({"op": "RECORD_SAMPLE", "sampleId": sample["sampleId"]})
+    with pytest.raises(jsonschema.ValidationError, match="30"):
+        validator("device_cmd").validate({**sample, "seconds": 31})
+
+
 def test_topics_build_and_match_back() -> None:
     for t in topics.TOPICS:
         path = t.build("sr-3485188f7a70")

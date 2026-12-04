@@ -318,6 +318,7 @@ DETECTIONS = {**{k: CAPTURE[k] for k in ("deviceId", "boot", "captureSeq")}, "wi
 DETECTIONS = {**DETECTIONS, "detectMs": 3020, "boxes": [BOX]}
 SAMPLE = {"doaDeg": 90, "doaConf": 200, "vad": True, "levelDbfs": -30, "gainDb": 6}
 TELEMETRY = {"deviceId": "sr-3485188f7a70", "seq": 1234, "state": "LISTEN", "samples": [SAMPLE] * 10}
+TAKE = "0b6f2c1e-4a7d-4c9b-9e3f-2d1a5b7c8e90"
 
 
 @unittest.skipIf(not TSC.exists() or shutil.which("node") is None, "needs node and backend/node_modules (npm ci)")
@@ -342,6 +343,17 @@ class GeneratedTsTests(unittest.TestCase):
             ("commandSet", {"version": 1, "commands": [{"id": "x" * 40, "text": "bật đèn"}]}, False),
             ("deviceCmd", {"op": "SET_TIME", "utcMs": 1764763200000}, True),
             ("deviceCmd", {"op": "SET_TIME"}, False),
+            (
+                "deviceCmd",
+                {"op": "RECORD_SAMPLE", "sampleId": TAKE, "seconds": 10},
+                True,
+            ),
+            (
+                "deviceCmd",
+                {"op": "RECORD_SAMPLE", "sampleId": TAKE, "seconds": 31},
+                False,
+            ),
+            ("deviceCmd", {"op": "RECORD_SAMPLE", "seconds": 10}, False),
             ("deviceCmd", {"op": "SELF_DESTRUCT"}, False),
             ("deviceCmd", {"op": "REBOOT", "extra": 1}, False),
             ("telemetry", TELEMETRY, True),
@@ -349,6 +361,12 @@ class GeneratedTsTests(unittest.TestCase):
             ("telemetry", {**TELEMETRY, "samples": [SAMPLE] * 11}, False),
             ("record", {"capture": CAPTURE, "detections": DETECTIONS}, True),
             ("record", {"capture": {**CAPTURE, "mode": "VIDEO"}}, False),
+            (
+                "record",
+                {"capture": {**CAPTURE, "mode": "SAMPLE", "sampleId": TAKE}},
+                True,
+            ),
+            ("record", {"capture": {**CAPTURE, "mode": "SAMPLE", "sampleId": "bad id/"}}, False),
             ("detections", {**DETECTIONS, "boxes": [{**BOX, "name": "per\u0001son"}]}, False),
             ("detections", {**DETECTIONS, "boxes": [{**BOX, "scorePermille": 1001}]}, False),
         ]
