@@ -12,8 +12,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 RUNS = "ml/artifacts/*/runs/*"
-# A job runs as make typed at a terminal: the worker's own make, if any, must not pass on its level or flags.
-OUTER_MAKE = {"MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEOVERRIDES", "MAKE_TERMOUT", "MAKE_TERMERR"}
+# A job runs as make typed at a terminal: the worker's make, uv virtualenv and WORKER_ settings stay out.
+OUTER = {
+    "MAKEFLAGS",
+    "MAKELEVEL",
+    "MFLAGS",
+    "MAKEOVERRIDES",
+    "MAKE_TERMOUT",
+    "MAKE_TERMERR",
+    "UV",
+    "UV_RUN_RECURSION_DEPTH",
+    "VIRTUAL_ENV",
+}
+OWN_PREFIX = "WORKER_"
 
 
 @dataclass(frozen=True)
@@ -25,6 +36,18 @@ class Outcome:
 def runs(repo: Path) -> set[str]:
     """Run folders under ml/artifacts, relative to it, to tell which ones a job made."""
     return {str(path.relative_to(repo / "ml" / "artifacts")) for path in repo.glob(RUNS) if path.is_dir()}
+
+
+def job_env(env: Mapping[str, str]) -> dict[str, str]:
+    """The machine's environment for a job: no outer make, no worker virtualenv on PATH, no WORKER_ settings."""
+    kept = {key: value for key, value in env.items() if key not in OUTER and not key.startswith(OWN_PREFIX)}
+    venv = env.get("VIRTUAL_ENV")
+    if venv and "PATH" in kept:
+        own_bin = os.path.normpath(os.path.join(venv, "bin"))
+        kept["PATH"] = os.pathsep.join(
+            part for part in kept["PATH"].split(os.pathsep) if os.path.normpath(part) != own_bin
+        )
+    return kept
 
 
 def run(
@@ -41,7 +64,7 @@ def run(
     child = subprocess.Popen(
         argv,
         cwd=cwd,
-        env={key: value for key, value in env.items() if key not in OUTER_MAKE},
+        env=job_env(env),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

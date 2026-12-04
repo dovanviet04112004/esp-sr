@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -15,6 +16,8 @@ fail:
 \t@echo nope; exit 3
 slow:
 	@python3 slow.py
+env:
+\t@python3 -c "import os; print(os.environ.get('VIRTUAL_ENV', '-'), os.environ.get('WORKER_MINIO_SECRET_KEY', '-'))"
 """
 
 
@@ -60,6 +63,27 @@ def test_a_cancel_interrupts_the_python_under_make_not_only_make(tmp_path: Path)
     assert outcome.cancelled and outcome.exit_code != 0
     assert (tmp_path / "interrupted").read_text() == "yes", "the child got SIGINT and could save its state"
     assert time.monotonic() - started < 10
+
+
+def test_a_goal_gets_the_machines_python_not_the_workers_and_no_worker_settings(tmp_path: Path) -> None:
+    lines = setup(tmp_path)
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python3").write_text("#!/bin/sh\necho worker-venv\n")
+    (venv / "bin" / "python3").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{venv / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "VIRTUAL_ENV": str(venv),
+        "WORKER_MINIO_SECRET_KEY": "secret",
+    }
+    unfiltered = subprocess.run(
+        ["make", "-s", "env"], cwd=tmp_path, env=env, capture_output=True, text=True, check=True
+    )
+    assert unfiltered.stdout.strip() == "worker-venv", "negative control: the fake venv is first on PATH"
+    outcome = run_make.run(["make", "env"], tmp_path, env, lines.append, lambda: True, 0.05, 5)
+    assert outcome == run_make.Outcome(0, False)
+    assert [line.strip() for line in lines] == ["- -"]
 
 
 def test_new_runs_are_told_apart_from_old_ones(tmp_path: Path) -> None:
