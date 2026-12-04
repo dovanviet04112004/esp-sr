@@ -3047,6 +3047,7 @@ contracts/
 │   ├── capture.schema.json        #   tóm tắt một lần chụp của board C (§3.19)
 │   ├── record.schema.json         #   bản ghi một lần chụp: capture, detections, sensors qua $ref (§3.19)
 │   ├── ack.schema.json            #   server đã lưu đủ một lần chụp (§3.19)
+│   ├── transcript.schema.json     #   chữ có mốc giây của một bản thu, giữa api và worker — không phải payload MQTT
 │   └── responses.schema.json      #   khuôn của responses/vi.json — không phải payload MQTT
 ├── mqtt_topics.yaml               # topic + QoS + retained + chiều + schema
 ├── stream/frame.yaml              # khuôn nhị phân một khung của luồng tiếng TCP (§7.4)
@@ -4231,6 +4232,7 @@ frontend/
 │   ├── devices/{shared.tsx, add-devices.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp thêm, nhận, sửa; thẻ một board
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
 │   ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
+│   ├── recording/transcript.tsx      # phụ đề có mốc giây theo máy phát: đoạn đang phát sáng, bấm để tua, sửa (§10.8)
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # lưới lần chụp, thẻ Ảnh mới nhất; khung vẽ đè lên ảnh lúc xem,
 │   │                                 #   theo width × height của detect
 │   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
@@ -4278,8 +4280,11 @@ worker/
 │   │                                 #   make models-release; make release-token tạo vé (§10.10)
 │   └── register.py                   # đọc run mới trong ml/artifacts, trả về cho api
 ├── asr/
-│   ├── Dockerfile                    # faster-whisper + model đã tải sẵn trong image, không gọi mạng lúc chạy
-│   └── server.py                     # POST /transcribe: WAV vào, chữ và độ tin ra
+│   ├── Dockerfile                    # faster-whisper + PhoWhisper CTranslate2 int8 sẵn trong image, không gọi mạng lúc chạy
+│   └── server.py                     # POST /transcribe: WAV vào; chữ, đoạn, mốc từng từ ra theo khuôn transcript (§10.8)
+├── align/
+│   ├── Dockerfile                    # trên image Montreal Forced Aligner mà make spans dùng, model vietnamese_mfa sẵn
+│   └── server.py                     # POST /align: WAV và chữ vào, mốc từng từ ra (§3.11, §10.8)
 └── tests/
 ```
 
@@ -5238,10 +5243,10 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
  board S3 / S31 ──MQTT──► emqx ◄──svc-api──► api (NestJS) ◄──REST, socket.io──► web (Next.js) ◄── trình duyệt,
   INMP441, AFE              │                  │   │   │                                          điện thoại
   down/ota ◄── HTTP ────────┼──────────────────┘   │   └──► postgres (metadata, job, luật, kiểm toán)
-                            │                      ├──────► redis (cache, BullMQ: thông báo, lịch luật)
+                            │                      ├──────► redis (cache, BullMQ: thông báo, lịch luật, chữ có mốc)
                             │                      └──────► minio (mẫu âm thanh, ảnh model, firmware, nhật ký job)
                             │
-                  worker (Python, uv, srpipe) ◄── bảng job trong postgres ──► asr (chuyển tiếng thành chữ)
+                  worker (Python, uv, srpipe) ◄── bảng job trong postgres     api ──► asr, align (chữ có mốc giây)
                     │  make <lệnh> của ml/, SRPIPE_CHIP=…
                     └► /data: kho dữ liệu (raw/, interim/, processed/) và ml/artifacts
 ```
@@ -5255,7 +5260,8 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
 | `redis` | redis:7-alpine | 6379 nội bộ | cache, BullMQ của `api` | không |
 | `minio` | quay.io/minio/minio, ghim bản | 9000 nội bộ | mọi file: mẫu, ảnh model, firmware, nhật ký | không |
 | `emqx` | emqx/emqx:6.3.1 (đang có, §4.7) | 1883 ra LAN | broker | không |
-| `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành chữ cho mẫu | GPU ở máy chủ, CPU int8 ở demo |
+| `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành chữ có mốc giây cho mẫu và lời ghi chú (§10.8) | GPU ở máy chủ, CPU int8 ở demo |
+| `align` | dựng từ `worker/align/` | 8000 nội bộ | căn chữ đã biết vào tiếng: câu mẫu, chữ người sửa (§10.8) | không |
 | `worker` | dựng từ `worker/` | — | chạy job: dựng dữ liệu, học, lượng tử, chấm, đóng ảnh | profile `gpu` hay `cpu` |
 
 **Ai giữ cơ sở dữ liệu.** Chỉ `api` ghi các bảng nghiệp vụ. `worker` chỉ đọc job của nó và ghi đúng các cột trạng thái,
@@ -5266,7 +5272,7 @@ kiểm và ghi (§10.10). Nhờ vậy mọi luật nghiệp vụ, quyền và ki
 **Vì sao job là một bảng Postgres, không phải BullMQ.** Hàng đợi BullMQ sống ở Redis và có thư viện tốt cho Node, còn job
 huấn luyện chạy bằng Python và kéo dài hàng giờ. Bảng `job` với `SELECT … FOR UPDATE SKIP LOCKED` cho Python nhận việc
 mà không cần thư viện hàng đợi thứ hai; job sống qua lần khởi động lại của Redis; và lịch sử job, tham số, commit, máy
-chạy nằm cùng chỗ với model nó sinh ra. BullMQ vẫn dùng cho việc ngắn của `api`: thông báo, lịch của luật nhắc.
+chạy nằm cùng chỗ với model nó sinh ra. BullMQ vẫn dùng cho việc ngắn của `api`: thông báo, lịch của luật nhắc, chữ có mốc của bản thu (§10.8).
 
 ### 10.3 Chọn công nghệ
 
@@ -5311,7 +5317,7 @@ của board qua `down/sample_result`.
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | giữ theo `EVENT_KEEP_DAYS` |
-| `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `UNKNOWN`), `listedAt` (giờ chụp, không rõ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú, cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `sensors` của bản ghi và vị trí GPS lúc chụp | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi có job `asr` |
+| `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `UNKNOWN`), `listedAt` (giờ chụp, không rõ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú và `transcript` có mốc giây của nó (§10.8), cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `sensors` của bản ghi và vị trí GPS lúc chụp | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi hàng `transcribe` xong |
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; toạ độ trong ảnh `width` × `height` của lần chụp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
 | `CaptureArrival` | `deviceId`, `boot`, `captureSeq`, loại (`IMAGE`, `NOTE`, `RECORD`); khoá MinIO, sha256 và cỡ của tệp, hay bản ghi và `uptimeMs` của nó; giờ nhận | những gì board đã gửi dưới một tên, mỗi loại bản mới nhất: tệp tới trước bản ghi, hay bản ghi tới trước tệp, nằm đây tới khi đủ (§10.6). Bản ghi chưa có `Capture` cùng khoá là board còn gửi bù |
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
@@ -5319,7 +5325,7 @@ của board qua `down/sample_result`.
 | `CommandSet`, `CommandSetItem` | tên (duy nhất), ghi chú, sửa lúc; mỗi lệnh: thứ tự, `commandId`, chữ, `response` | một bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3); bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
 | `Speaker`, `Consent` | người nói và phiếu đồng ý: mục đích, ngày, phạm vi; người nói của một board giữ `deviceId`, mã `spk_NNN`, tên, dấu giọng máy chủ tính và `modelId` của nó (§3.17) | không có phiếu thì không lưu mẫu (§1.4); riêng tiếng lệnh lúc học giọng đi theo phiếu của cả nhà (§10.14) |
 | `RecordingSession` | người nói, board hay trình duyệt, kịch bản nhắc, giờ | một lần thu trên điện thoại |
-| `Sample` | nguồn (`board`, `browser`, `import`), `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc, khoá MinIO, sha256, độ dài, tần số, số kênh, chữ ASR, CER, trạng thái (`pending`, `accepted`, `rejected`, `review`), lý do | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
+| `Sample` | nguồn (`board`, `browser`, `import`), `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc, khoá MinIO, sha256, độ dài, tần số, số kênh, chữ có mốc giây `transcript` (§10.8), CER, trạng thái (`pending`, `accepted`, `rejected`, `review`), lý do | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
 | `ImportBatch` | nguồn, giấy phép, đường dẫn, số file, trạng thái | nhập kho tải về |
 | `Dataset`, `DatasetItem` | phiên bản, manifest (sha256 từng file), đóng băng lúc, split theo người nói | dữ liệu đã đóng băng không sửa |
 | `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái (`WAITING`, `QUEUED`, `RUNNING`, `CANCELLING`, `DONE`, `FAILED`, `CANCELLED`), tiến độ, máy chạy, lần cuối báo sống, mã thoát, lý do, khoá nhật ký, run sinh ra; với bước của chuỗi: `chainId`, thứ tự bước, ra run hay nhận run, ra bảng hàng int8, bước phát hành, tên giá trị còn chờ | `worker` chỉ đọc và ghi bảng này, `Chain` và `Worker`; `WAITING` chỉ có ở bước chuỗi chờ người chọn giá trị (§10.9) |
@@ -5399,8 +5405,9 @@ lúc lùi bản.
   4. Board chưa nhận (`PENDING`) hay chưa có trong sổ: không lưu, không ack, như sự kiện và telemetry; mục nằm trên thẻ
      tới khi board được nhận.
 
-  `up/sensors` thành `SensorReading` và `DeviceSnapshot` (E16-T30). Ghi chú của lần `JOURNAL` sinh một job `asr` như mẫu
-  (§10.8), chữ của nó gắn vào `Capture` để tìm được; trước khi có job ấy (E16-T9) chữ để trống và web nói chưa có. Web
+  `up/sensors` thành `SensorReading` và `DeviceSnapshot` (E16-T30). Ghi chú của lần `JOURNAL` vào hàng `transcribe`
+  như mẫu (§10.8): chữ có mốc giây gắn vào `Capture`, để tìm và nghe theo phụ đề; trước khi `asr` trả lời chữ để trống và
+  web nói chưa có. Web
   gửi `CAPTURE` (`PHOTO` hay `JOURNAL`) qua `down/cmd` như `make photo` và `make journal`, và lần chụp mới tới web qua
   socket.io.
 
@@ -5455,10 +5462,39 @@ Mỗi mẫu mới sinh một job `asr` ngắn:
 "LLM" trong yêu cầu ban đầu chính là bước chuyển tiếng thành chữ này: quyết định "có đọc đúng câu không" chỉ cần ASR và
 phép so chữ. Không gọi dịch vụ ngoài miễn phí, vì tiếng người dùng không được rời máy chủ công ty.
 
+**Chữ có mốc giây cho mọi bản thu** (chủ repo 04/12). Mọi bản thu web giữ có chữ gán đúng giây, như phụ đề: mẫu của phiên
+thu (`wake`, `command`, nguồn `board` hay `browser`) và lời ghi chú của lần `JOURNAL` (§10.6). Có mốc thì nghe lại theo
+chữ được, và bản thu vào được tập học như một kho tải về sau `make spans` (§1.2): tiếng thu qua board là nguồn duy nhất
+đúng miền thiết bị (§1), và `command` đã học trên lời nói thường có mốc từ (ViMD, LSVSC).
+
+- **Khuôn** `contracts/schema/transcript.schema.json`, `api` (TypeScript) và `worker` (Python) sinh từ đó: `text`;
+  `segments[]`, mỗi đoạn `startMs`, `endMs`, `text` và `words[]` (`startMs`, `endMs`, `word`); `source` là `asr` (chữ máy
+  nghe), `phrase` (câu mẫu căn vào tiếng) hay `person` (người đã sửa); `model` là model sinh chữ và mốc, ghim bản.
+  `Sample` và `Capture` giữ nó ở cột `transcript`; `noteText` của `Capture` là `text` của nó, để tìm.
+- **Hai service, không model nào mới.** `asr` chạy PhoWhisper-large đã ghim ở mục `asr_fast` của
+  `ml/configs/common/tts.yaml`, bản CTranslate2 int8, qua faster-whisper với `word_timestamps` và bộ lọc VAD: WAV vào,
+  chữ, đoạn và mốc từng từ ra. `align` chạy bộ căn của §3.11 (mục `align` của `tts.yaml`: Montreal Forced Aligner,
+  `vietnamese_mfa` 3.0.0, đúng image và bản `make spans` dùng): WAV và chữ đã biết vào, mốc từng từ ra. Mốc của `asr` là
+  mốc chú ý của Whisper, đủ cho phụ đề; mốc vào tập học là mốc căn.
+- **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2): `api` đọc WAV từ MinIO, gửi
+  `asr`, ghi `transcript` với `source` `asr`. Mẫu có câu mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api`
+  gửi câu mẫu và tiếng sang `align`, `source` thành `phrase`. Lời ghi chú không có câu mẫu giữ mốc của `asr` tới khi
+  người sửa.
+- **Người sửa.** Khung xem của Nhật ký và trang một mẫu phát tiếng cùng phụ đề: đoạn đang phát sáng lên, bấm một đoạn thì
+  tua tới đó. `ADMIN`, `ENGINEER` sửa chữ từng đoạn; lưu thì `api` gửi đúng khoảng tiếng của đoạn ấy và chữ mới sang
+  `align`, mốc mới thay mốc cũ, `source` thành `person`. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
+- **Vào tập học.** Chỉ bản thu có phiếu đồng ý cho mục đích học (§1.4; lời ghi chú theo phiếu của cả nhà chủ board,
+  §10.14) được chọn vào một `Dataset` (§10.9). Chữ `phrase` và `person` là nhãn; chữ `asr` chưa ai sửa chỉ vào tập học khi
+  người đóng băng bật, ghi trong manifest, và không bao giờ vào tập thử. Job `build` ghi bản thu như một kho của `raw/`:
+  FLAC 16 kHz một kênh ở `raw/app/<dataset>/` và `raw/app/<dataset>.tsv` mang người nói, chữ và mốc từng từ. Layout
+  `app` của `screen.yaml` cắt bản thu dài hơn `max_s` bằng `runs()` của `srpipe/core/spans.py` trên mốc có sẵn, như
+  `spans` cắt trên mốc vừa căn, nên không căn lại; mẫu ngắn giữ nguyên.
+
 ### 10.9 Dữ liệu và huấn luyện trên web
 
-- **Phiên bản dữ liệu.** `ENGINEER` chọn mẫu đã `accepted` và các kho đã nhập, web đóng băng thành một `Dataset`: manifest
-  sha256 từng file ở MinIO, split theo người nói (§1.3), tiếng tổng hợp không vào tập thử. Dataset đã đóng băng không sửa;
+- **Phiên bản dữ liệu.** `ENGINEER` chọn mẫu đã `accepted`, lời ghi chú có phiếu đồng ý và các kho đã nhập, web đóng băng
+  thành một `Dataset`: manifest sha256 từng file ở MinIO kèm chữ có mốc giây và nguồn chữ của nó (§10.8), split theo người
+  nói (§1.3), tiếng tổng hợp và chữ `asr` chưa ai sửa không vào tập thử. Dataset đã đóng băng không sửa;
   muốn khác thì tạo bản mới.
 - **Đưa dữ liệu tới `worker`.** Job `build` chép đúng các file của manifest từ MinIO xuống `/data/raw/app/<dataset>/`
   (bỏ qua file đã có cùng sha256), rồi chạy lệnh cắt split và dựng đặc trưng của `ml/`. Kho lớn tải về nằm sẵn ở
@@ -5631,7 +5667,7 @@ trùng tên nó:
 |---|---|---|---|---|
 | Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, ảnh mới, mẫu chờ duyệt, job đang chạy, rollout dở |
 | Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận) và chip, số đếm nằm trong lựa chọn; chọn nhiều dòng để nhận cả loạt hay gom nhóm (`DeviceGroup`) |
-| | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, chữ trong một ô tự cuộn sau vài dòng, nút Xem hết, vì một lời 30 s là cả đoạn văn; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
+| | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, dưới nó phụ đề có mốc giây (§10.8) trong một ô tự cuộn sau vài dòng, đoạn đang phát sáng lên và ô cuộn theo, bấm một đoạn thì tua tới đó, nút Xem hết, vì một lời 30 s là cả đoạn văn; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
 | | Phát hành | Bản phát hành (`/releases`) · Rollout (`/rollouts`) | `ADMIN`, `ENGINEER` | bản firmware và model do máy gửi (§10.10), chỉ đọc, không nút tải lên: mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`. Tab Rollout: lời mời gần nhất của từng board (bản, trạng thái §10.10 kèm mã lỗi, lúc mời, người mời), lọc theo trạng thái (đang chạy, xong, lỗi) với số đếm trong lựa chọn, tìm theo board và phiên bản |
 | | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
 | Mẫu giọng | Thu mẫu | — (`/record`) | mọi vai | phiên thu, thiết kế cho điện thoại (§10.7) |
@@ -5667,7 +5703,7 @@ thẻ lẻ loi:
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
 | Một board (`/devices/[id]`) | ba tab gạch chân: Tình trạng (Sức khoẻ; Đang nghe chỉ khi có `telemetry`; Cảm biến của board C, chuỗi 24 h và GPS trên bản đồ ở E16-T30; Nhật ký gần nhất: dải sáu lần chụp mới nhất của board, mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board) · Lệnh và giọng (Bộ lệnh, Người nói) · Sự kiện (12 sự kiện mới nhất). Với `ADMIN`, `ENGINEER`, thẻ Cập nhật đứng đầu tab Tình trạng: bản `FIRMWARE` và bản `MODELS` mới nhất cho chip và board của nó, mỗi bản một nút Cập nhật hay câu nói vì sao chưa mời được, và trạng thái lời mời gần nhất (§10.10) | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
-| Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); lời ghi chú nghe được và chữ của nó, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (GPS, hồng ngoại, nhiệt độ IMU, ADC), vị trí trên bản đồ |
+| Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); lời ghi chú nghe được và phụ đề có mốc giây của nó như khung xem, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (GPS, hồng ngoại, nhiệt độ IMU, ADC), vị trí trên bản đồ |
 | Một người nói (`/speakers/[id]`) | Mẫu · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
 | Một lượt huấn luyện (`/training/[id]`) | Các bước tên tiếng Việt (Dựng đặc trưng, Học, Lượng tử int8, Chọn ngưỡng, Xuất .espdl) với trạng thái và thời gian; bảng hàng int8 (ngưỡng, bắt đúng, báo nhầm mỗi giờ…) để xem, có nút chọn chỉ khi chuỗi không cố định hàng; nhật ký của một bước mở khi bấm; với chuỗi có bước phát hành, thẻ Bản phát hành: các bản chuỗi ra hay gặp lại, mỗi bản dẫn tới trang của nó, trước khi có thì một câu | Thông tin (mô hình, máy, chip, hàng int8, run, người tạo, giờ, chạy lại từ lượt nào) · Thao tác: huỷ; chạy lại từ bước hỏng |
