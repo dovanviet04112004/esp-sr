@@ -2752,12 +2752,13 @@ nên không dùng (ADR-0038, `measurements/detect.md` §10). Ngoài lượt `det
 Board C có camera, thẻ SD, loa, GPS, cảm biến hồng ngoại và hai thiết bị I2C (§2.1). Mọi ngoại vi đều có driver (ADR-0044);
 board B không có các khối này, Kconfig `APP_CAMERA_ENABLE` và `APP_SENSORS_ENABLE` tắt chúng.
 
-**Hai lệnh nói.** "chụp ảnh" chụp ảnh đầy đủ, lưu thẻ, đẩy ảnh về host. "nhận diện" chụp đúng một ảnh đầy đủ như thế, chạy `detect`
-(§3.18) trên chính ảnh ấy, gửi khung rồi gửi và lưu ảnh.
+**Hai lệnh nói, hai loại lần chụp (chủ repo 04/12).** "chụp ảnh" chụp một ảnh đầy đủ, chạy `detect` (§3.18) trên chính ảnh ấy,
+gửi khung rồi gửi và lưu ảnh: không có lệnh nhận diện riêng. "ghi nhật ký" làm đúng như thế cùng một lời ghi chú (dưới). Lần chụp nào
+cũng mang lần đọc cảm biến mới nhất, nên máy chủ giữ hai loại: `PHOTO` là ảnh, khung và cảm biến; `JOURNAL` thêm tiếng.
 Id của hai lệnh, số của luồng ảnh và nhịp của ngoại vi nằm ở `contracts/vision.yaml`. Host chụp được không cần nói, qua `CAPTURE` của `device_cmd`.
 
 **Một khung cho cả hai việc (chủ repo 12/11).** OV5640 tự nén JPEG; cỡ và chất lượng nằm ở `vision.yaml`.
-- Mọi lần chụp lấy một khung đầy đủ 2560 × 1920, cả mảng 4:3. "nhận diện" giải chính khung ấy về RGB888 512 × 384 (1:5,
+- Mọi lần chụp lấy một khung đầy đủ 2560 × 1920, cả mảng 4:3, rồi giải chính khung ấy về RGB888 512 × 384 (1:5,
   `esp_new_jpeg`), xoay thành 384 × 512, đúng chiều cao ô 512 của mạng nên letterbox không thu thêm. Khung và ảnh vì thế cùng một
   lúc: hai khung cách nhau ~2 s thì người hay vật đã dời, khung lệch khỏi ảnh gửi về. Sensor chạy một cỡ, nên không đổi cỡ, không quy
   đổi phơi sáng giữa hai cỡ, và bước chống nhấp nháy 50 Hz tính một lần lúc dựng, theo hệ số PLL đọc từ cảm biến.
@@ -2808,7 +2809,7 @@ không xoay được nếu không nén lại, nên mang cờ EXIF orientation 6 
 1. `dieu_task` thấy `COMMAND` mang id ở `vision.yaml` thì đẩy yêu cầu vào `q_vision`. Lệnh đã qua kiểm người nói nếu kiểm bật.
 2. `nhin_task` đánh thức sensor, bật đèn GPIO 42, chờ phơi sáng và độ lợi đứng yên, chọn chất lượng theo khung chờ cuối, chụp một
    khung đầy đủ, tắt đèn, cho sensor nghỉ ngay để chuỗi nghe lấy lại băng thông PSRAM. Chèn cờ EXIF vào khung.
-3. Với "nhận diện": giải JPEG về 512 × 384 và xoay bằng `esp_new_jpeg` thành RGB888 384 × 512, `ai_engine_detect_run` lên trên
+3. Giải JPEG về 512 × 384 và xoay bằng `esp_new_jpeg` thành RGB888 384 × 512, `ai_engine_detect_run` lên trên
    chuỗi nghe (§3.18), gửi thẳng `up/detections`. Khung đi trước ảnh: người dùng chờ khung, và lúc giải JPEG outbox còn trống, nên
    PSRAM tạm của hai việc không cộng dồn.
 4. Gửi ảnh theo khúc mang cờ `full` cùng `seq` (§7.3): ảnh lớn hơn trần outbox 128 KB nên `nhin_task` chờ từng phần được xác nhận.
@@ -2825,22 +2826,22 @@ lệnh của nó. Một lệnh ảnh chen vào thì tắt ngay. Host giữ khung
 Host lưu ảnh đầy đủ `<stem>_full.jpg`, khung `<stem>.json` và ảnh đã vẽ khung cùng tên vật `<stem>_full_boxes.jpg` ở data root;
 ảnh vẽ đúng chiều, không còn cờ EXIF. Khung đặt lên ảnh theo tỉ lệ chiều cao, canh giữa theo chiều ngang.
 
-**Thử nhanh không cần tiếng nói.** `make detect` (`srhost.vision --capture DETECT --once`) gửi `CAPTURE` tới board duy nhất đang `ONLINE` (trạng thái giữ lại của broker), hay tới `DEVICE=<deviceId>` khi có nhiều board, chờ khung và ảnh đầy đủ về, in nơi ảnh đã vẽ khung được lưu rồi thoát, không cần `make host-live`. Board từ chối bằng một sự kiện `ERROR` (`VISION_BUSY`, `CAMERA_FAIL`) thì dừng ngay với mã ấy; quá 30 s chưa đủ thì báo thiếu gì. Cùng cờ `--once` với `PHOTO` chỉ chờ ảnh đầy đủ. In thời gian xong, nó còn chờ bản ghi tới 5 s để
+**Thử nhanh không cần tiếng nói.** `make photo` (`srhost.vision --capture PHOTO --once`) gửi `CAPTURE` tới board duy nhất đang `ONLINE` (trạng thái giữ lại của broker), hay tới `DEVICE=<deviceId>` khi có nhiều board, chờ khung và ảnh đầy đủ về, in nơi ảnh đã vẽ khung được lưu rồi thoát, không cần `make host-live`. Board từ chối bằng một sự kiện `ERROR` (`VISION_BUSY`, `CAMERA_FAIL`) thì dừng ngay với mã ấy; quá 30 s chưa đủ thì báo thiếu gì. In thời gian xong, nó còn chờ bản ghi tới 5 s để
 gửi `down/ack`, không thì board gửi bù cả lần chụp sau `outbox.retry_s`.
 
 Không có thẻ thì vẫn đẩy ảnh, sự kiện ghi `saved: false`. Mất MQTT thì mục ở lại thẻ và đi sau (bản ghi và gửi bù, dưới). Đang chạy mà có
 lệnh mới thì từ chối ngay với mã `VISION_BUSY` và tiếng trầm, không xếp hàng: `nhin_task` giữ yêu cầu trong `q_vision` tới hết ảnh
-(§5.3), nên "nhận diện" còn bận lúc gửi và ghi ảnh sau khi khung đã về, 0,6–1,4 s (`measurements/board_c.md` §4.11).
+(§5.3), nên lần chụp còn bận lúc gửi và ghi ảnh sau khi khung đã về, 0,6–1,4 s (`measurements/board_c.md` §4.11).
 
 Tiếng dài báo ảnh đã tới ít nhất một nơi. Ảnh gửi được thì tiếng đi trước lúc ghi thẻ; không gửi được thì ghi thẻ trước rồi mới chọn tiếng,
-cả hai hỏng là tiếng trầm. Với "chụp ảnh", tiếng đi theo ảnh. Với "nhận diện", tiếng đi ngay sau `detect` khi khung gửi được,
-dài nếu `detect` chạy, trầm nếu không; khung không gửi được mà `detect` chạy thì tiếng chờ ảnh, như "chụp ảnh". Ảnh hỏng
+cả hai hỏng là tiếng trầm. Với "chụp ảnh", tiếng đi ngay sau `detect` khi khung gửi được,
+dài nếu `detect` chạy, trầm nếu không; khung không gửi được mà `detect` chạy thì tiếng chờ ảnh. Ảnh hỏng
 sau khi đã có tiếng thì không thêm tiếng: camera hỏng thì có `CAMERA_FAIL`, gửi hỏng thì ảnh còn ở thẻ. `DETECT_FAIL` chỉ khi `detect` không chạy; gửi khung hỏng là việc của MQTT, bản QoS 1 còn nằm ở outbox.
 Không có đệm (`svc_vision_init` hỏng) hay không có camera thì `nhin_task` vẫn chạy và từ chối từng yêu cầu bằng `CAMERA_FAIL`, board vẫn nghe.
 
-**Bản ghi, thẻ và gửi bù (chủ repo 11/11).** Mỗi lần chụp, ở cả ba lệnh, là một mục trên thẻ và một bản ghi gửi lên: mất mạng
+**Bản ghi, thẻ và gửi bù (chủ repo 11/11).** Mỗi lần chụp, ở cả hai lệnh, là một mục trên thẻ và một bản ghi gửi lên: mất mạng
 không mất gì, có mạng lại thì board gửi dần.
-- Mỗi component một việc: `svc_capture` (L5, §4.5.4) nối một lần chụp của "chụp ảnh", "nhận diện" hay "ghi nhật ký"; `svc_vision` chụp,
+- Mỗi component một việc: `svc_capture` (L5, §4.5.4) nối một lần chụp của "chụp ảnh" hay "ghi nhật ký"; `svc_vision` chụp,
   `detect` và gửi; `svc_note` ghi lời ghi chú; `svc_outbox` (L4) giữ mục trên thẻ và gửi bù. `svc_vision_step` trả mọi yêu cầu chụp cho
   `nhin_task`, task gọi `svc_capture_keep` rồi `svc_vision_done`, nên `q_vision` đầy suốt lần chụp (§5.3). Tiếng báo như ở trên.
 - Bản ghi là một đối tượng JSON ba khoá: `capture` (lệnh, `seq`, cỡ, `sent` và `saved` của ảnh đầy đủ, lời ghi chú khi có, `uptimeMs`
@@ -2889,7 +2890,7 @@ gọi file. Đèn GPIO 42 sáng khi còn một bên giữ: camera lúc chụp, `
    cỡ lúc xong. Đoạn ghi dừng khi người nói im `note.end_silence_s` sau tiếng nói đầu, khi chưa ai nói sau `note.start_s`, hay khi đủ
    `note.max_s`. Hop điếc, tức lúc loa đang phát tiếng bíp của chính nó, không tính là nói hay im. Xong thì `ghi_task` phát một tiếng ngắn,
    lúc ấy, dù ảnh còn đang chụp, và gửi kết quả vào `q_note_done`.
-3. Cùng lúc, `svc_capture` gọi `svc_vision_shoot` như "nhận diện": một ảnh đầy đủ và `detect` trên nó, không tiếng giữa chừng.
+3. Cùng lúc, `svc_capture` gọi `svc_vision_shoot` như "chụp ảnh": một ảnh đầy đủ và `detect` trên nó, không tiếng giữa chừng.
    Lượt `detect` chạy với ưu tiên trên `nhan_task` ~2 s: `nhan_task` thôi chép, `q_clean` (3 s) giữ hop, rồi chép bù vào `sb_note`. Lượt ghi ảnh
    đầy đủ lên thẻ (~0,8 s) giữ `m_sd`; `ghi_task` chờ, `sb_note` (3 s) đỡ. Đầy thì hop bị bỏ và hiện ở `noteDropped`.
 4. Ảnh xong, `svc_capture` chờ `q_note_done`, tới `note.max_s` cộng 10 s. Rồi `svc_note_send` đọc lại `.WAV` từ thẻ và gửi `up/note` theo
@@ -2900,7 +2901,7 @@ gọi file. Đèn GPIO 42 sáng khi còn một bên giữ: camera lúc chụp, `
 Không có thẻ thì không có lời ghi chú (`noteSaved: false`, cỡ 0) và không có mục: 30 s là 960 KB, không giữ được trong PSRAM. Host lưu
 `<stem>.wav` và `<stem>_record.json`.
 Lời ghi chú là tiếng người, dữ liệu cá nhân (§1.4): chỉ nằm ở thẻ và data root, không bao giờ vào git. `make journal` gửi `CAPTURE`
-với `JOURNAL` như `make detect`, rồi chờ đủ hai ảnh, khung, lời ghi chú và bản ghi, thêm `note.max_s` vào hạn chờ.
+với `JOURNAL` như `make photo`, rồi chờ đủ hai ảnh, khung, lời ghi chú và bản ghi, thêm `note.max_s` vào hạn chờ.
 
 **Đọc thẻ và phát thử qua console.** `sd ls <thư mục>` liệt kê tên, cỡ và giờ ghi cuối theo múi giờ của FAT, `sd cat <file>` in một file, để đọc `.JSN` mà không rút thẻ. `play <file>` phát một WAV PCM 16 kHz, một kênh, 16 bit trên thẻ ra loa qua `q_speak`, để đo khử vang trên tiếng nói (E10-T9). `noi_task` vẫn là người duy nhất ghi TX: `svc_speak` đọc file qua `drv_sd_read` mà `main` cắm vào khi có thẻ, nên không phụ thuộc `drv_sd`. Console và `noi_task` đi qua `m_sd` như hai task của nhật ký (§5.3). `cam shot PHOTO|DETECT|JOURNAL` đưa một yêu cầu chụp vào `q_vision` như lệnh nói, để thử đường thẻ và gửi bù khi không có broker; nó dùng lại bảng đối số của `cam`, không lấy thêm RAM nội.
 
@@ -3442,7 +3443,11 @@ chỉ ghi `/data/ext/esp-sr/data`, `/data/ext/esp-sr/artifacts` và thư mục c
 Cùng file kê các **chuỗi học** (§10.9): tên, nhóm, một dòng mô tả, tham số hay dùng, và các bước theo thứ tự, mỗi bước
 là một lệnh của danh mục. Một bước có thể ra run (`"run": "makes"`, nhiều nhất một bước mỗi chuỗi), nhận run của bước ấy
 (`"run": "takes"`, chỉ sau bước ra run), hay cần một giá trị người chọn (`"needs": ["ROW"]`, tên nằm trong tham số của
-chuỗi). Chuỗi bắt đầu từ dựng đặc trưng, không từ cắt split: `splits` đổi split đã commit (§1.3), nên nó là một lệnh lẻ
+chuỗi). Chuỗi còn khai mô hình nó học (khoá của `contracts/models.lock.json`), các giá trị nó cố định cho mọi bước
+(`"fixed"`, như hàng int8 `ROW=` nó xuất), bước ra bảng hàng int8 (`"ladder": true`), bước ghi `firmware/`
+(`"deploys": true`) và bước phát hành (`"release": true`, chỉ sau một bước `"deploys"`: `worker` gửi ảnh nó đóng lên
+`api`, §10.9). Lệnh tự gửi lên hệ web (`release`, `models-release`) không vào danh mục.
+Chuỗi bắt đầu từ dựng đặc trưng, không từ cắt split: `splits` đổi split đã commit (§1.3), nên nó là một lệnh lẻ
 có chủ đích. Test của danh mục kiểm thêm mỗi bước là lệnh của danh mục và luật ra trước nhận, đối chứng âm là một bước
 không có trong danh mục.
 
@@ -3532,6 +3537,8 @@ firmware/
 │   ├── app_tasks.{c,h}               # ★ bảng task tĩnh §5.2, nơi DUY NHẤT tạo task
 │   ├── app_wiring.{c,h}              # ★ nơi DUY NHẤT tạo hàng đợi, đệm, cờ §5.3
 │   ├── app_console.{c,h}             # NVS, hiệu chuẩn, mở luồng tiếng qua USB; Kconfig tắt ở prod
+│   ├── app_health.{c,h}              # nhiệt độ chip, lý do khởi động lại, tải từng nhân, phiên bản ảnh model cho
+│   │                                 #   heartbeat và status (§7.3)
 │   └── app_ota.{c,h}                 # APP_OTA_ENABLE: down/ota thành yêu cầu ở NVS rồi khởi động vào app cứu hộ;
 │                                     #   xác nhận firmware mới sau khi tự kiểm (§7.6)
 │
@@ -3888,7 +3895,7 @@ và `bench_afe` dùng kênh này.
 | `COMPILER_STACK_CHECK_MODE` | `NORM` | `NONE` | `NONE` | `NORM` |
 | `LOG_DEFAULT_LEVEL` / `LOG_MAXIMUM_LEVEL` | `DEBUG` / `VERBOSE` | `INFO` / `INFO` | `WARN` / `WARN` | `INFO` |
 | `HEAP_POISONING` | `LIGHT` | `NONE` | `NONE` | `COMPREHENSIVE` |
-| `FREERTOS_USE_TRACE_FACILITY` + `GENERATE_RUN_TIME_STATS` | y / n | **y / y** | n / n | y / n |
+| `FREERTOS_USE_TRACE_FACILITY` + `GENERATE_RUN_TIME_STATS` | y / y | **y / y** | y / y | y / y |
 | `SR_PROFILING` (Kconfig riêng) | n | **y** | n | n |
 | `NET_MQTT_REQUIRE_TLS` | n | n | **y** | n |
 | `NET_STREAM_ENABLE` | y | y | **n** | y |
@@ -4133,19 +4140,23 @@ backend/
     │   ├── places.ts                 # mã tỉnh, phường/xã thành tên và địa chỉ đầy đủ, kiểm xã thuộc tỉnh (§10.5)
     │   ├── filters/all-exceptions.filter.ts   # mọi lỗi ra ErrorBody; lỗi lạ chỉ ra INTERNAL_ERROR
     │   ├── decorators/api-docs.decorator.ts   # ApiErrors: mỗi mã lỗi của thao tác một dòng trong Swagger
-    │   ├── decorators/{public, roles, scoped, viewer, audited}.decorator.ts   # khai trên route, guard và Swagger đọc lại
+    │   ├── decorators/{public, roles, scoped, viewer, audited, publisher}.decorator.ts   # khai trên route, guard và
+    │   │                             #   Swagger đọc lại; publisher: route chỉ mở cho vé máy phát hành (§10.10)
     │   ├── guards/{jwt-auth, roles, scope}.guard.ts   # toàn cục, mặc định phải đăng nhập; scope: USER chỉ chạm board
     │   │                             #   và mẫu của mình (§10.4), ngoài tầm thì như không có
+    │   ├── guards/publisher.guard.ts # chỉ route publisher: vé máy so với sha256 của RELEASE_PUBLISHERS, ra tên máy
     │   ├── interceptors/audit.interceptor.ts   # mỗi lần ghi một dòng AuditLog
-    │   └── storage/minio.service.ts  # URL ký có hạn, tải lên, sha256
+    │   ├── storage/minio.service.ts  # tải lên, đọc cả object hay một đoạn byte
+    │   └── storage/signed-link.ts    # URL ký có hạn tới route của chính api: HMAC trên đường và hạn (§10.14)
     ├── modules/
     │   ├── auth/                     # đăng nhập, phiên làm mới xoay vòng, khoá khi sai nhiều, vé mở tài liệu API
     │   ├── users/                    # tài khoản và vai, chỉ ADMIN; đổi vai, khoá, đặt lại mật khẩu cắt mọi phiên
     │   ├── devices/                  # sổ thiết bị, chờ nhận, nhóm board, snapshot, telemetry gộp
     │   ├── claims/                   # link nhận máy: trả lời up/claim, xem, nhận, đăng ký sau link (§10.6)
-    │   ├── captures/                 # lần chụp, khung, ghi chú của board C: đọc, lọc, URL ký
+    │   ├── captures/                 # lần chụp của board C: capture-intake nhận tệp và bản ghi từ mqtt, ghi bucket
+    │   │                             #   captures và Capture rồi mới ack (§10.6); đọc, lọc, đếm, ảnh và ghi chú qua URL ký
     │   ├── sensors/                  # chuỗi số đo và vị trí của board C
-    │   ├── mqtt/                     # ★ cầu MQTT: nghe up/, kiểm schema, phát down/; ghép khúc ảnh, ghi chú, mẫu
+    │   ├── mqtt/                     # ★ cầu MQTT: nghe up/, kiểm schema, phát down/; chunks.ts ghép khúc ảnh, ghi chú, mẫu
     │   ├── commands/                 # bộ lệnh, kiểm như host/commands.py
     │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board
     │   ├── phrases/                  # CSDL câu cần dạy
@@ -4156,11 +4167,13 @@ backend/
     │   ├── jobs/                     # ★ bảng job và chuỗi học cho worker: tạo, huỷ, nhật ký, tiến độ; chuỗi: giá trị
     │   │                             #   chờ, chạy lại từ bước hỏng (§10.9)
     │   ├── models/                   # sổ model, ảnh model theo chip
-    │   ├── releases/                 # bản phát hành, rollout, down/ota
+    │   ├── releases/                 # bản phát hành máy gửi (kiểm ảnh, nguồn, nối chuỗi học), đọc; rollout, down/ota
     │   ├── rules/                    # luật nhắc: xét sự kiện, lịch
     │   ├── notifications/  ├── realtime/   # socket.io
     │   ├── audit/                    # ghi AuditLog, đọc lại cho ADMIN
     │   ├── search/                   # GET /search: chỉ đọc, không giữ bảng, qua guard phạm vi (§10.12)
+    │   ├── system/                   # GET /system/health của trang Sức khoẻ: dịch vụ và độ trễ, máy chạy job, hàng đợi,
+    │   │                             #   ổ đĩa theo số đo của MinIO, board; chỉ đọc, chỉ ADMIN (§10.12)
     │   └── health/                   # GET /health: Postgres, Redis, MinIO
     ├── queue/{queue.module.ts, queues.ts, processors/}   # BullMQ: thông báo, lịch luật
     └── database/{database.module.ts, prisma.service.ts, redis.service.ts}   # prisma.service: tìm trên chữ gập dấu
@@ -4218,9 +4231,12 @@ frontend/
 │   ├── devices/{shared.tsx, add-devices.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp thêm, nhận, sửa; thẻ một board
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
 │   ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
-│   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # khung vẽ đè lên ảnh lúc xem, theo width × height của detect
+│   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # lưới lần chụp, thẻ Ảnh mới nhất; khung vẽ đè lên ảnh lúc xem,
+│   │                                 #   theo width × height của detect
+│   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
 │   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
-│   └── jobs/{log-stream.tsx, progress.tsx, workers.tsx}   # nhật ký chạy dòng; trạng thái và thời gian; máy đang chạy
+│   ├── releases/shared.tsx           # kiểu, cỡ, chip và board của một bản phát hành (§10.10)
+│   └── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
 └── app/
     ├── globals.css  ├── providers.tsx
     └── [locale]/
@@ -4230,11 +4246,11 @@ frontend/
     └── (dashboard)/
         ├── layout.tsx  ├── overview/page.tsx
         ├── devices/{page.tsx, [id]/page.tsx}   # chờ nhận là một lựa chọn của bộ lọc, không phải trang
-        ├── captures/{page.tsx, [id]/page.tsx}  ├── journal/page.tsx
+        ├── captures/{page.tsx, [id]/page.tsx}   # mục Nhật ký: mọi lần chụp, cả hai loại, một danh sách (§10.12)
         ├── record/page.tsx           # phiên thu, thiết kế cho điện thoại
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
-        ├── chains/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
+        ├── training/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
         ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── rules/page.tsx  ├── notifications/page.tsx
         ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
         └── me/page.tsx               # giao diện, ngôn ngữ của người đang dùng: ô thứ năm của thanh tab `USER`
@@ -4257,6 +4273,8 @@ worker/
 │   ├── storage.py                    # MinIO: kéo manifest, đẩy nhật ký và kết quả
 │   ├── materialize.py                # đưa file của một Dataset xuống /data/raw/app/<dataset>/ theo sha256
 │   ├── check.py                      # kiểm mẫu: sàng lọc srpipe, gọi asr, chuẩn hoá lang_vi, CER
+│   ├── release.py                    # gửi ảnh lên api bằng vé của máy: ảnh bước phát hành khai, hay của make release,
+│   │                                 #   make models-release; make release-token tạo vé (§10.10)
 │   └── register.py                   # đọc run mới trong ml/artifacts, trả về cho api
 ├── asr/
 │   ├── Dockerfile                    # faster-whisper + model đã tải sẵn trong image, không gọi mạng lúc chạy
@@ -4311,11 +4329,11 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `phu_task` | `ai_engine` | 1 | 1 | 4 KB | chỉ khi `AI_ENGINE_CORES_TWO`; `ai_engine_helper_serve` chờ phần việc tới 100 ms | làm phần 1 của op riêng `ai_engine` mà task chạy mạng giao qua `s_split`, rồi báo xong (§5.1, ADR-0027); hết hạn chờ thì nạp watchdog |
 | `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu nhận bộ lệnh mới từ `q_cmdset`, đổi bảng lệnh, đưa cho `ai_engine_command_prepare`, ghi `set.json` (§5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen` (§3.19) |
 | `xac_task` | `svc_listen` | 0 | 3 | 8 KB | `q_verify`, `q_spk`, `q_spkset` | xác minh người nói của đường chip (§3.17): đặc trưng b0, mạng, điểm với mọi mẫu giọng → `COMMAND` hay `REJECT` vào `q_event_up`, trả ô qua `q_verify_free`; đổi danh sách người nói và đăng ký theo `q_spkset`, `q_spk`, huỷ lần đăng ký quá hạn mỗi vòng chờ 100 ms, ghi NVS qua `sys_storage`, ghi bản trạng thái vào `q_roster`. Ngăn xếp ở RAM nội vì nó ghi flash |
-| `dieu_task` | `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C | `q_dialog`, `q_cmd` | hiện chỉ đổi `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` của `q_cmd` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); trạng thái `DAP`, câu trả lời ra `q_speak` và `q_event_up` có từ E14-T4 |
+| `dieu_task` | `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C: nó không chạm flash | `q_dialog`, `q_cmd` | đổi lệnh của `q_cmd`: `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `CAPTURE` và lệnh nói về ảnh vào `q_vision`; `SET_CONFIG` kiểm khoá, báo `svc_front` đổi bản, giá trị cần giữ qua `q_config` cho `net_task` ghi; `SET_TIME` cho `sys_time`. `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); trạng thái `DAP`, câu trả lời ra `q_speak` và `q_event_up` có từ E14-T4 |
 | `noi_task` | `svc_speak` | 0 | 5 | 8 KB, ở PSRAM trên board C | `q_speak` | dựng trọn câu vào PSRAM rồi đẩy xuống TX; giương `SPEAKING` suốt lúc phát |
 | `gui_task` | `svc_report` | 0 | 4 | 4 KB, ở PSRAM trên board C | nhịp 100 ms | lấy mẫu `s_afe_stats`, gộp 10 mẫu thành một `telemetry` mỗi giây; phát `q_event_up`; `heartbeat` mỗi 30 s; đăng `up/speakers` khi `q_roster` có bản mới hay khi MQTT nối lại |
 | `luong_task` | `svc_report` | 0 | 3 | 4 KB, ở PSRAM trên board C | `sb_stream` | đẩy khung qua `net_stream`; TCP nghẽn thì bỏ khung, đếm; không bao giờ chặn người ghi |
-| `net_task` | `net_wifi` | 0 | 3 | 4 KB | một lần lúc boot | chờ link **tới khi có**, rồi nối MQTT; xong thì tự xoá |
+| `net_task` | `net_wifi`, `app_ota` | 0 | 3 | 4 KB, RAM nội cả trên board C: nó ghi flash | lúc boot; rồi `q_config`, chờ tới 1 s mỗi vòng, và `q_ota` | chờ link **tới khi có**, rồi nối MQTT. Sau đó ở lại làm mọi lần ghi flash mà máy chủ gây ra, vì ghi flash tắt cache và task có ngăn xếp ở PSRAM thì IDF assert: ghi giá trị `SET_CONFIG` từ `q_config`; nhận yêu cầu OTA từ `q_ota`, ghi vào NVS rồi khởi động vào app cứu hộ (§7.6); xác nhận firmware mới khi `WIFI_OK`, `MQTT_OK`, `MODELS_OK` cùng bật. Ngăn xếp ấy cấp sẵn từ trước, nên giữ task lại không tốn thêm RAM nội; đưa việc ghi về `dieu_task` thì RAM nội lúc nối mạng mất 8–9 KB và vùng mượn của `detect` tụt (`measurements/board_c.md` §4.17) |
 | `nhin_task` | `svc_vision`, `svc_capture`, `svc_note`, `svc_outbox` | 0 | 1; 11 trong lượt `detect` | 16 KB **ở PSRAM** | `q_vision` | chụp, lưu thẻ, đẩy ảnh, `detect` (`svc_vision`); nối một lần chụp (`svc_capture`), gửi lời ghi chú đã ghi (`svc_note_send`), giữ mục trên thẻ và gửi bù lúc rảnh (`svc_outbox`) (§3.19); không ghi flash nên ngăn xếp ở PSRAM được; chỉ có ở board C |
 | `ghi_task` | `svc_note` | 0 | 2 | 4 KB **ở PSRAM** | `q_note`, `sb_note` | ghi lời ghi chú của mục nhật ký ra thẻ trong lúc `nhin_task` chụp, kết quả vào `q_note_done` (§3.19); như `nhin_task`, không đăng ký watchdog: một lời ghi chú giữ task tới `note.max_s`; không ghi flash nên ngăn xếp ở PSRAM được; điểm đầy cao nhất của `sb_note` in ở log mỗi lời ghi chú, hop bỏ ở `noteDropped` của `up/journal`; chỉ có ở board C |
 | `do_task` | `svc_sensors` | 0 | 2 | 4 KB **ở PSRAM** | nhịp 1 s | đọc GPS, hồng ngoại, I2C, đưa giờ của câu `RMC` mới cho `sys_time` (§3.19), đăng `up/sensors`; chỉ có ở board C |
@@ -4369,11 +4387,12 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_spk` | Queue depth 2, `app_speaker_request_t`: `SET` cả danh sách, `ENROL` một `id` hay `ENROL_CANCEL` (§3.17), ở PSRAM | 2 × 1 084 B | console, `dieu_task` | `xac_task` | không chờ: console báo bận, `dieu_task` ra `ERROR SPEAKERS_REFUSED` | trạng thái của khối (danh sách, mẫu giọng, cờ, tổng đang đăng ký) chỉ một task chạm, nên không cần khoá |
 | `q_spkset` | Queue depth 1, `net_mqtt_speakers_t` từ `down/speakers`: kết quả phân tích và `app_speaker_set_t`, ở PSRAM | 1 076 B | task esp-mqtt | `xac_task` | ghi đè: bản mới thay bản chờ; payload rỗng, tức bản retained bị xoá, không vào hàng | như `q_cmdset`: danh sách retained tới lúc nối lại không chen hàng với yêu cầu của console; bản sai khuôn vẫn vào hàng để `xac_task` ra `ERROR SPEAKERS_INVALID` |
 | `q_roster` | Queue depth 1, `app_speaker_state_t`, ở PSRAM | 1 092 B | `xac_task`, ghi đè | `gui_task`, console, `xQueuePeek` | ghi đè | bản trạng thái mới nhất của danh sách người nói; người đọc chỉ nhìn, không lấy đi, không ai chờ trên nó |
-| `q_ota` | Queue depth 1, `sys_storage_ota_request_t` đổi từ `ota_manifest_t` của `down/ota`; chỉ bản dựng có `APP_OTA_ENABLE` và app cứu hộ (§7.6) | ~330 B | task esp-mqtt, ghi đè | `dieu_task`; ở app cứu hộ, task của `app_main` | ghi đè: yêu cầu mới thay yêu cầu chờ; bản sai khuôn không vào hàng, tăng `ota_dropped` của `net_mqtt` | callback chỉ phân tích; người đọc ghi yêu cầu vào NVS qua `sys_storage`, rồi `dieu_task` khởi động vào app cứu hộ, còn app cứu hộ tải luôn |
+| `q_ota` | Queue depth 1, `sys_storage_ota_request_t` đổi từ `ota_manifest_t` của `down/ota`; chỉ bản dựng có `APP_OTA_ENABLE` và app cứu hộ (§7.6) | ~330 B | task esp-mqtt, ghi đè | `net_task`; ở app cứu hộ, task của `app_main` | ghi đè: yêu cầu mới thay yêu cầu chờ; bản sai khuôn không vào hàng, tăng `ota_dropped` của `net_mqtt` | callback chỉ phân tích; người đọc ghi yêu cầu vào NVS qua `sys_storage`, rồi `net_task` khởi động vào app cứu hộ, còn app cứu hộ tải luôn |
+| `q_config` | Queue depth 2, `app_config_save_t` {namespace, khoá, giá trị `uint8_t`} của `SET_CONFIG`, bộ nhớ ở PSRAM | 2 × 12 B | `dieu_task`, timeout 0 | `net_task` | không chờ: `dieu_task` ra `ERROR CONFIG_NOT_SAVED`; bản mới vẫn chạy tới lần khởi động sau, như khi NVS ghi hỏng | ghi flash cần ngăn xếp ở RAM nội, mà `dieu_task` ở PSRAM trên board C; hai lần `SET_CONFIG` liền nhau vẫn vào hàng trong lúc `net_task` đang ghi |
 | `s_diverting` | `atomic_bool` trong `svc_listen` | 1 B | `xac_task` | `nhan_task` | — ghi đè | kiểm người nói bật hay đang đăng ký: không thì `nhan_task` không chép, không gửi; một người ghi, một người đọc, một byte |
 | `s_enrolling` | `atomic_bool` trong `svc_listen` | 1 B | `xac_task` | `nhan_task` | — ghi đè | đang đăng ký giọng: ảnh có `wake` thì mọi câu vẫn mở cửa sổ (§5.4); một người ghi, một người đọc, một byte |
 | `s_rearm_gen` | `_Atomic uint32_t` trong `svc_listen` | 4 B | `xac_task` khi lệnh thành `SPEAKER`, `SPEAKER_UNENROLLED`, `SPEAKER_BUSY`; `nhan_task` khi hết ô xác minh (`SPEAKER_BUSY`) | `nhan_task`, `atomic_exchange` trong `svc_listen_feed` | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | thế hệ `LENH` của cửa sổ bị chặn vì người nói, 0 khi cửa sổ mở ở `NGHE`: chỉ cửa sổ của lần thức hiện tại mở lại `LENH`, một lần thử (ADR-0041) |
-| `s_ns_engine` | `_Atomic uint8_t` trong `svc_front` | 1 B | `dieu_task` khi `SET_CONFIG afe/ns_engine` (§7.3) | `sach_task`, đọc mỗi khung trong `svc_front_step`, đổi bản bằng `dsp_afe_set_ns` khi khác bản đang cắm (§3.9) | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | một người ghi, một người đọc, một byte; NVS ghi ở `dieu_task` (nhân 0), `sach_task` không chạm flash |
+| `s_ns_engine` | `_Atomic uint8_t` trong `svc_front` | 1 B | `dieu_task` khi `SET_CONFIG afe/ns_engine` (§7.3) | `sach_task`, đọc mỗi khung trong `svc_front_step`, đổi bản bằng `dsp_afe_set_ns` khi khác bản đang cắm (§3.9) | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | một người ghi, một người đọc, một byte; NVS ghi ở `net_task` qua `q_config` (nhân 0), `sach_task` không chạm flash |
 | `s_split` | một phần việc trong `ai_engine` (`espdl_split_two.cpp`), chỉ khi `AI_ENGINE_CORES_TWO`: con trỏ hàm, ngữ cảnh, trạng thái nguyên tử; thông báo task tới `phu_task` | ~16 B | task chạy mạng | `phu_task` | không bao giờ đầy, mỗi lần một phần việc. Task khác đang giữ nó thì op chạy cả hai phần ở chỗ. Task giao xong phần 0 mà `phu_task` chưa nhận phần 1 thì tự làm phần ấy | trạng thái nguyên tử thay khoá: task giao không chờ `phu_task` bắt đầu, chỉ chờ phần nó đã nhận, lâu nhất phần ấy cộng một khung của `sach` |
 | `s_latest` | `portMUX_TYPE` + `sensors_t` trong `svc_sensors`, chỉ có khi `APP_SENSORS_ENABLE` | ~100 B | `do_task`, mỗi lần đọc | `nhin_task` qua `svc_sensors_latest` | — ghi đè | số đo là **mức**: mục nhật ký cần lần đọc mới nhất, không cần chuỗi. Chép dưới spinlock, ~100 byte, không gọi gì bên trong |
 | `s_clock` | `portMUX_TYPE` + độ lệch giờ UTC − giờ máy, ứng viên lớn nhất và đầu khoảng của `clock.window_s`, trong `sys_time` | ~40 B | `do_task` qua `sys_time_offer` | `do_task`, `nhin_task` qua `sys_time_utc_ms` | — ghi đè | độ lệch là **mức**: giờ chụp cần độ lệch mới nhất. Vài phép gán dưới spinlock; `settimeofday` gọi sau khi nhả khoá |
@@ -4544,7 +4563,7 @@ lần như vậy soát lại `docs/FREERTOS.md` từ đầu.
 | 9 | **Ghi flash đóng băng nhân kia.** Chiều sâu DMA của I2S phải dài hơn lần ghi flash lâu nhất có thể xảy ra lúc đang nghe | xoá một sector flash làm tắt cache cả hai nhân hàng chục tới hàng trăm ms 🔬; ISR I2S ở IRAM vẫn chạy, nhưng `thu_task` thì không |
 | 10 | Chỉ ghi flash khi đổi cấu hình, đổi bộ lệnh, hiệu chuẩn; **không bao giờ theo nhịp**. OTA dừng chuỗi nghe và giương `OTA_RUNNING` — khung mất lúc ấy được khai báo, không tính vào Cửa 5 | luật 9 |
 | 11 | Mỗi task mới có một dòng ở `bench_mem` (watermark) và ở `heartbeat` (điểm cao nhất của hàng đợi nó đọc) | không đo thì không biết nó có đủ chỗ không |
-| 12 | Tải từng nhân đo bằng `FREERTOS_GENERATE_RUN_TIME_STATS` ở profile `bench`, không đo ở `dev` | `-Og` và poisoning làm số sai |
+| 12 | Tải từng nhân đo bằng `FREERTOS_GENERATE_RUN_TIME_STATS`; mọi profile bật nó để `heartbeat` luôn báo tải (E13-T14), nhưng **số vào báo cáo chỉ lấy ở `bench`**, không lấy ở `dev` | `-Og` và poisoning làm số sai |
 
 Luật 9 cộng luật 10 là lý do chiều sâu DMA RX đặt 8 khối × 256 mẫu = **128 ms** (§6.5), và là một phép
 kiểm riêng ở E14-T7: ghi NVS liên tục trong lúc nghe, đếm khung mất.
@@ -4591,24 +4610,28 @@ nvs,        data, nvs,      0x9000,    0x6000,
 otadata,    data, ota,      0xF000,    0x2000,
 phy_init,   data, phy,      0x11000,   0x1000,
 nvs_keys,   data, nvs_keys, 0x12000,   0x1000,   encrypted
-ota_0,      app,  ota_0,    0x20000,   0x300000,        # 3 MiB    firmware, khe duy nhất
-models_0,   data, 0x40,     0x320000,  0x900000,        # 9 MiB    wake + command + pitch + speaker; ns, synth khi tới lượt
+ota_0,      app,  ota_0,    0x20000,   0x300000,        # 3 MiB    firmware sản phẩm, khe app duy nhất
+models_0,   data, 0x40,     0x320000,  0x800000,        # 8 MiB    wake + command + pitch + speaker b0 + ns; synth khi tới lượt
+factory,    app,  factory,  0xB20000,  0x100000,        # 1 MiB    app cứu hộ của OTA (§7.6, ADR-0051)
 vision_0,   data, 0x43,     0xC20000,  0x340000,        # 3,25 MiB ảnh thị giác của detect (§3.18)
 storage,    data, littlefs, 0xF60000,  0x80000,         # 0,5 MiB  bộ lệnh, câu trả lời
 coredump,   data, coredump, 0xFE0000,  0x10000,
 # còn trống: 0xFF0000 → 0x1000000 (64 KB)
 ```
 
-**Một khe model tiếng nói 9 MiB, một khe thị giác, một khe app** (ADR-0028, ADR-0030). Ảnh model tiếng nói nặng
-5,17 MiB với b0 và 8,91 MiB với b3, nên với b3 `models_0` chỉ còn ~0,09 MiB: `ns` (337 KB với NSNet-16k L, ADR-0014)
-hay `synth` vào thì phải về b0 hoặc xếp lại bảng. `vision_0` mang ảnh thị giác (§6.3), ghi qua Wi-Fi hay
+**Một khe model tiếng nói 8 MiB, một khe thị giác, một khe app, một khe app cứu hộ** (ADR-0028, ADR-0030, ADR-0051).
+Ảnh model tiếng nói nặng ~5,3–5,7 MiB với speaker b0 và `ns`, nên còn ~2,3 MiB cho `synth`; speaker b3 (ảnh 8,91 MiB)
+không vừa, quay lại b3 là đổi bảng. Khe `factory` 1 MiB lấy từ đuôi của `models_0` 9 MiB cũ, nên `models_0`, `vision_0`,
+`storage`, `nvs` giữ nguyên offset và ảnh đang có trên board vẫn đọc được. `vision_0` mang ảnh thị giác (§6.3), ghi qua Wi-Fi hay
 `make vision-flash`, không đụng ảnh tiếng nói. `storage` chứa `set.json` (5,5 KB với bộ 64 lệnh) và `vi.json` (0,7 KB):
 0,5 MiB là 128 khối LittleFS 4 KB, đủ cho bản tạm của lần thay bộ lệnh. `nvs`, `nvs_keys`, `coredump` không dời, nên
 ngưỡng và mẫu giọng còn nguyên khi bảng đổi; `storage` dời từ 0xE20000, nên lần nạp đầu với bảng này ghi lại ảnh
-LittleFS, và bộ lệnh lấy lại từ tin retained của broker (§6.4). Cái giá:
-- không có khe `factory` cho app cứu hộ, nên bản dựng S3 chưa cập nhật qua Wi-Fi (§7.6); thêm khe ấy, ~1 MiB, là bớt
-  đúng từng ấy của `models_0`;
-- `synth` ghép mẩu (E12-T2) đặt mẩu tiếng trong phần dư của `models_0` hay trong `storage` khi tới lượt.
+LittleFS, và bộ lệnh lấy lại từ tin retained của broker (§6.4). `synth` ghép mẩu (E12-T2) đặt mẩu tiếng trong phần
+dư của `models_0` hay trong `storage` khi tới lượt.
+
+Nạp USB ghi firmware sản phẩm vào `ota_0` và app cứu hộ vào `factory` tường minh: với khe `factory` trong bảng, `idf.py`
+coi `factory` là khe khởi động mặc định. `otadata` không ghi; board có `otadata` trống khởi động `factory`, app cứu hộ
+không thấy yêu cầu nào thì đặt khởi động về `ota_0` rồi khởi động lại (§7.6).
 
 **Slot app 3 MB** vì esp-dl chiếm ~860 KB flash khi link (số của repo face attendance, cùng chip); cộng
 Wi-Fi, MQTT, TLS, ảnh dựng 2,12 MB đo (28/10). `idf.py size` trong CI báo biên còn lại.
@@ -4641,8 +4664,8 @@ Bảng phân vùng không đi qua OTA được: đổi bảng là nạp lại qu
 | `kws` | `wake_th` (u16, ‰), `wake_seed` (u16, ‰), `cmd_reject` (u16), `cmd_margin` (u16), `cmd_syllable` (u16), `cmd_seeds` (blob 3 × u16) | | `wake_th` gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` của `svc_listen`; `wake_seed` giữ ngưỡng đã gieo, cùng luật với `cmd_seeds` dưới đây; ba khoá lệnh mang nghĩa của đường đang dựng (§3.12): `δ₁`, `δ₂`, `δ₃` của `ctc` theo phần nghìn nat mỗi khung, hay xác suất thấp nhất và khoảng nhất–nhì của `kws`, ‰, đường không dùng `δ₃`. Chúng gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` (`δ₃` 65 535 là không trần); `cmd_seeds` giữ bộ ba đã gieo: lúc boot, bộ gợi ý khác nó, hay một trong ba khoá vắng, thì ghi lại cả ba, nên model mới mang ngưỡng chọn cho nó tới board, khoá bị xoá (app thử `svc_listen` xoá chúng) không rơi về `Kconfig`, còn giá trị `SET_CONFIG` ghi giữ tới khi bộ gợi ý đổi |
 | `model` | `version` (str), `sha256` (blob 32 B) | | ảnh đang nằm ở `models_0` (§6.1) |
 | `speaker` | `chip`, `server` (u8), `roster` (blob `storage_speaker_roster_t`, 1 128 B), `tpl0` … `tpl7` (blob, 4 B một chiều của embedding) | | `chip`, `server`: cờ kiểm người nói của hai đường (§3.17), vắng là tắt; `roster`: danh sách người nói của đường chip, khuôn số `format` 1 (khuôn khác thì như chưa có danh sách), `version` của nó, mỗi ô `id`, `name` và 4 byte đầu sha256 của mục `speaker` lúc người ấy đăng ký (0 khi chưa có mẫu; khác mục đang nạp thì mẫu không dùng); `tpl<k>`: mẫu giọng của người ở ô `k`, độ dài 1; xoá người là xoá luôn `tpl<k>` của họ (§1.4). Đổi danh sách ghi theo thứ tự: xoá `tpl<k>` của người bị bỏ, ghi `chip`, rồi `roster` sau cùng, nên mất điện giữa chừng thì `version` cũ còn đó và bản retained được áp lại; lúc khởi động, ô trống thì `tpl<k>` của nó bị xoá, nên mẫu của người đã xoá không sót lại. Khoá `tpl`, `tpl_model` của khuôn một người bị xoá lúc khởi động |
-| `sys` | `boot_count` (u32), `seed_ver` (u32), `last_ota_result` (u8), `fw_valid` (u8) | | `last_ota_result`: kết quả lần cập nhật gần nhất (§7.6) |
-| `ota` | `kind` (u8: 1 firmware, 2 model), `url` (str), `sha256` (blob 32 B), `size` (u32), `version` (str) | | yêu cầu cập nhật mà app cứu hộ đọc; xoá khi xong (§7.6) |
+| `sys` | `boot_count` (u32), `seed_ver` (u32), `last_ota_result` (u8), `fw_valid` (u8) | | `last_ota_result`: kết quả lần cập nhật gần nhất, một `storage_ota_result_t`: `NONE`, `OK`, `NO_LINK`, `FETCH_FAILED`, `SIZE_MISMATCH`, `SHA256_MISMATCH`, `IMAGE_INVALID`, `WRITE_FAILED`, `ROLLED_BACK`, `REFUSED`, cùng thứ tự với `lastOtaResult` của `status` (§7.6) |
+| `ota` | `kind` (u8: 1 firmware, 2 model), `url` (str), `sha256` (blob 32 B), `size` (u32), `version` (str), `partial` (u8) | | yêu cầu cập nhật mà app cứu hộ đọc; xoá khi xong (§7.6). `partial`: mỗi bit `1 << kind` là một khe đã bị xoá để ghi mà chưa ghi xong đúng; đặt trước khi xoá khe, bỏ khi khe đóng đúng hay khi firmware sản phẩm chạy lành, nên còn qua mất điện |
 
 **`pcm_shift`** là số bit dịch khi đổi mẫu 24 bit của micro sang `int16` (E2-T5). Cắt thẳng 8 bit thấp
 đặt nền ồn của micro sát bước lượng tử `int16`; dịch ít hơn là thêm gain số, đổi lấy trần mức vào. Chọn
@@ -4933,7 +4956,7 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/up/speakers` | lên | 1 | **có** | `speaker_roster` | lúc nối và sau mỗi thay đổi của danh sách hay của một lần đăng ký |
 | `sr/{deviceId}/up/voice` | lên | 1 | không | `voice` | khi cờ `speaker/server` bật: một lần mỗi lệnh `command` nhận (§3.17) |
 | `sr/{deviceId}/up/image` | lên | 1 | không | nhị phân, `contracts/vision.yaml` | mỗi lần chụp, theo khúc (§3.19) |
-| `sr/{deviceId}/up/detections` | lên | 1 | không | `detections` | mỗi lần "nhận diện" |
+| `sr/{deviceId}/up/detections` | lên | 1 | không | `detections` | mỗi lần chụp |
 | `sr/{deviceId}/up/sensors` | lên | 0 | không | `sensors` | khi đổi và mỗi 10 s |
 | `sr/{deviceId}/up/note` | lên | 1 | không | nhị phân, `contracts/vision.yaml` | mỗi lần "ghi nhật ký": lời ghi chú `.WAV` theo khúc (§3.19) |
 | `sr/{deviceId}/up/record` | lên | 1 | không | `record` | mỗi lần chụp, sau ảnh và lời ghi chú; bản gửi bù mang `late` (§3.19) |
@@ -4944,7 +4967,8 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 
 | Payload | Nội dung | Cỡ ước |
 |---|---|---|
-| `heartbeat` | uptime, heap nội và PSRAM còn / thấp nhất, `frames_dropped`, `clean_dropped`, `events_dropped`, điểm cao nhất `q_clean`, điểm cao nhất vùng nhớ JSON của `net_mqtt` (`FREERTOS.md` 6.3), tải từng nhân (ở `bench`), RSSI, phiên bản firmware và model | ~420 B |
+| `status` | `state`, phiên bản firmware `fw`, `chip` (tên target của IDF, `CONFIG_IDF_TARGET`: `esp32s3`, `esp32s31`), `board`, phiên bản ảnh model `models`, kết quả lần OTA cuối `lastOtaResult` (NVS `sys/last_ota_result`, §7.6); app cứu hộ báo cùng khuôn với `fw` là `recovery-<phiên bản>` | ~160 B |
+| `heartbeat` | uptime, heap nội và PSRAM còn / thấp nhất, `frames_dropped`, `clean_dropped`, `events_dropped`, điểm cao nhất `q_clean`, điểm cao nhất vùng nhớ JSON của `net_mqtt` (`FREERTOS.md` 6.3), tải từng nhân ở mọi profile, nhiệt độ chip từ cảm biến trong ESP32-S3, lý do khởi động lại lần trước, số lần đọc I2S lỗi, RSSI, phiên bản firmware, `chip` như `status`, `board` và phiên bản ảnh model `models` | ~480 B |
 | `telemetry` | 10 × {hướng, độ tin, cờ tiếng nói, mức, gain}, trạng thái hội thoại | ~350 B |
 | `sensors` | `gps` (có `hdopE1`, `fixQuality` khi `GGA` mang chúng, `mode` khi `RMC` mang nó), `ir`, và `motion`, `adc` khi thiết bị ấy chạy; thiết bị hỏng lúc boot thì vắng khối của nó; `utcMs` khi board đã có giờ GPS | ~310 B |
 | `event` | loại, `seq` khung, điểm, lệnh, khoảng cách với lệnh thứ hai, lý do từ chối; khi kiểm người nói, `speakerPermille`, `speakerId`, lúc đăng ký `enrolCount`; khi đổi bộ lệnh hỏng, `ERROR` với `COMMANDS_INVALID` (kèm `commandId` của dòng `lang_vi` không đọc được), `COMMANDS_REFUSED` hay `COMMANDS_NOT_SAVED`; khi đổi danh sách người nói hỏng, `ERROR` mã `SPEAKERS_*` hay `SPEAKER_UNKNOWN` (§3.17) | ~180 B |
@@ -4958,9 +4982,9 @@ Callback của esp-mqtt chỉ phân tích payload rồi bỏ vào `q_cmd`, `q_cm
 dài, không ghi flash trong callback.
 
 `SET_CONFIG` nhận khoá `afe/ns_engine` (0 là sàn, 1 là mạng đã dựng, §3.9), gửi bằng `make settings DEVICE=<deviceId>
-KEY=afe/ns_engine VALUE=<0|1>`: `dieu_task` ghi NVS rồi báo `svc_front`, và `sach_task` đổi bản ở khung sau. Khoá khác hay
-giá trị ngoài 0, 1 ra `ERROR CONFIG_REFUSED`, NVS không nhận thì `ERROR CONFIG_NOT_SAVED` và giá trị vẫn dùng tới lần khởi
-động sau. Các khoá còn lại của §6.2 tới ở E13-T7.
+KEY=afe/ns_engine VALUE=<0|1>`: `dieu_task` báo `svc_front` và đưa giá trị qua `q_config` cho `net_task` ghi NVS (§5.2),
+`sach_task` đổi bản ở khung sau. Khoá khác hay giá trị ngoài 0, 1 ra `ERROR CONFIG_REFUSED`; `q_config` đầy hay NVS không
+nhận thì `ERROR CONFIG_NOT_SAVED` và giá trị vẫn dùng tới lần khởi động sau. Các khoá còn lại của §6.2 tới ở E13-T7.
 
 **Gửi lại tin QoS 1.** esp-mqtt gửi lại tin chưa được xác nhận sau `session.message_retransmit_timeout`, mặc định của thư viện là 1 s. Chuỗi nghe (ưu tiên 10) giành CPU của `mqtt_task` (ưu tiên 5) ~1,1 s sau mỗi lượt `detect`, tới 3 s ở mức tồi nhất (`q_clean` của board C, §5.3), nên xác nhận đến muộn và `detections`, `event` hay khúc ảnh đi hai lần (đo 09/11: 3 bản trùng trong 5 lượt). `NET_MQTT_RETRANSMIT_MS` đặt 5 000 ms, trên 3 s ấy và dưới 30 s hết hạn của outbox. Máy nhận vẫn phải chịu được bản trùng (§7.7): gửi lại lúc nối lại là việc bình thường.
 
@@ -5028,39 +5052,63 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
 `sys_storage`; không model, không chuỗi nghe. Nó nối broker bằng tài khoản của máy, báo `up/status` với `fw` là
 `recovery-<phiên bản>`, và nhận `down/ota` khi đang chờ: firmware mới hỏng thì host vẫn gửi được bản sửa.
 
-1. Firmware sản phẩm nhận `down/ota` theo schema `ota_manifest` (hàng `q_ota`, §5.3). Nó ghi yêu cầu vào NVS `ota`
-   (§6.2): `kind`, URL, sha256, cỡ, phiên bản. Rồi nó đặt khởi động là `factory` và khởi động lại.
+1. Firmware sản phẩm nhận `down/ota` theo schema `ota_manifest` (hàng `q_ota`, §5.3). `net_task` ghi yêu cầu vào NVS `ota`
+   (§6.2): `kind`, URL, sha256, cỡ, phiên bản. Rồi nó xoá `otadata`, nên bootloader khởi động `factory`, và khởi động lại.
+   `esp_ota_set_boot_partition` cũng xoá đúng như thế, nhưng trước đó kiểm lại chữ ký RSA-3072 của app cứu hộ, cần hơn
+   4 KB ngăn xếp RAM nội (§5.2). Bỏ phép kiểm ấy không mở thêm đường nào: app cứu hộ chỉ nạp qua USB, và bootloader kiểm
+   hash của ảnh ở mỗi lần khởi động, hỏng thì khởi động `ota_0`, còn lần cập nhật ấy hết hạn chờ ở host.
 2. App cứu hộ đọc yêu cầu và nối Wi-Fi bằng `wifi/` của NVS. Nó tải ảnh qua `net_ota` vào khe của `kind`: `FIRMWARE` là
    `ota_0`, `MODELS` là `models_0`. Ghi theo từng khúc lúc tải; mọi lần ghi flash đi qua `sys_storage` (CLAUDE.md §4.1).
+   Nó chỉ xoá khe khi máy chủ đã trả 200 với đúng cỡ của yêu cầu, nên lần nối hỏng hay link sai để khe nguyên.
    Lúc app cứu hộ chạy không gì đọc hai khe ấy, nên không cần dừng chuỗi nghe hay giương `OTA_RUNNING`.
 3. sha256 và cỡ phải khớp yêu cầu. Ảnh app còn phải đúng chữ ký: bản dựng ký ảnh app bằng RSA-3072 kiểu Secure Boot V2,
    chưa đốt eFuse. Chữ ký được kiểm lúc cập nhật: `esp_ota_end` và `esp_image_verify` của app cứu hộ kiểm ảnh mới bằng
    khoá công khai trong chữ ký của chính app cứu hộ, nên app cứu hộ ký cùng khoá. Bootloader không kiểm lúc khởi động:
    kiểu RSA chỉ có phép kiểm ấy khi bật Secure Boot phần cứng, nên ảnh nạp qua USB vẫn chạy. Khoá riêng nằm ngoài repo;
    `sdkconfig.secrets` bật `SECURE_BOOT_BUILD_SIGNED_BINARIES` và trỏ tới khoá, bản dựng không có file ấy ra ảnh không ký.
-4. Khớp thì app cứu hộ ghi `sys/last_ota_result` và đặt khởi động về `ota_0`. Yêu cầu `FIRMWARE` còn giữ tới khi
-   firmware sản phẩm xác nhận (bước 5); yêu cầu `MODELS` xoá ngay. Không khớp hay tải hỏng thì app cứu hộ thử lại
-   `NET_OTA_RETRIES` lần, cách nhau `NET_OTA_RETRY_S` giây. Vẫn hỏng thì nó ghi kết quả và xoá yêu cầu, rồi khởi động về
-   `ota_0` nếu firmware ở đó còn đúng. Nếu `ota_0` đã ghi dở thì nó ở lại chờ `down/ota` mới.
+4. Khớp thì app cứu hộ ghi `sys/last_ota_result` là `OK` và đặt khởi động về `ota_0`. Yêu cầu `FIRMWARE` còn giữ tới khi
+   firmware sản phẩm xác nhận (bước 5); yêu cầu `MODELS` xoá ngay. Hỏng thì app cứu hộ ghi kết quả của lần thử và tách hai loại:
+   - **Lỗi nội dung:** sha256 hay cỡ sai, ảnh app sai chữ ký, ghi flash hỏng, máy chủ trả 4xx (`REFUSED`: link sai hay hết
+     hạn). Thử lại tới `NET_OTA_RETRIES` lần, cách nhau `NET_OTA_RETRY_S` giây; vẫn hỏng thì xoá yêu cầu, khởi động về
+     `ota_0` nếu firmware ở đó còn đúng, không thì ở lại chờ `down/ota` mới.
+   - **Lỗi mạng:** Wi-Fi không lên (`NO_LINK`), không nối được, đứt giữa chừng, máy chủ trả 5xx (`FETCH_FAILED`). Ảnh trên
+     máy chủ vẫn đúng. Không khe nào ghi dở thì sau `NET_OTA_RETRIES` lần app cứu hộ xoá yêu cầu và trả máy về `ota_0` với
+     firmware và model cũ còn nguyên, máy chủ mời lại sau (§10.10). Có khe ghi dở (NVS `ota/partial`, §6.2: đặt trước khi xoá
+     khe, nên còn qua mất điện) thì không còn gì để quay về, nên nó thử mãi, giãn cách từ `NET_OTA_RETRY_S` gấp đôi mỗi lần
+     tới `NET_OTA_RETRY_MAX_S`, cho tới khi mạng về.
+   Giữa hai lần thử app cứu hộ vẫn nhận `down/ota`: yêu cầu mới thay yêu cầu đang thử, như khi máy chủ mời lại bằng link mới.
 5. **Rollback:** firmware mới khởi động ở trạng thái chờ xác nhận. `main/app_ota.c` chỉ xác nhận sau khi Wi-Fi và MQTT
    nối được và ảnh model nạp xong, rồi xoá yêu cầu. Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`.
    App cứu hộ thấy `ota_0` bị bỏ thì ghi kết quả `ROLLED_BACK`, xoá yêu cầu và chờ `down/ota` mới. Hết
    `NET_OTA_APP_RETRY_S` giây (mặc định 300) mà không có `down/ota`, nó khởi động lại `ota_0` nếu ảnh ở đó còn đúng.
    Firmware chỉ thiếu mạng lúc khởi động (Wi-Fi mất, board mới nạp USB chưa có Wi-Fi) thì tự lành và xác nhận khi có
    mạng. Firmware hỏng thật thì lặp chậm, mỗi vòng app cứu hộ lại nhận `down/ota` trong chừng ấy giây. Ở mỗi lần khởi
-   động lại khi firmware còn chưa xác nhận, máy mất chừng ấy giây không nghe lệnh.
-6. Ảnh model ghi đè `models_0` không có bản cũ để quay về. `ai_engine_load` kiểm sha256 từng mục, nên ảnh ghi dở không
-   bao giờ được nạp, và máy chạy thiếu model ấy tới khi cập nhật lại thành công.
+   động lại khi firmware còn chưa xác nhận, máy mất chừng ấy giây không nghe lệnh. Lần khởi động lại do bật nguồn hay nút
+   reset (`esp_reset_reason` là `POWERON` hay `EXT`) không phải lỗi của firmware: app cứu hộ khởi động lại `ota_0` ngay,
+   không ghi `ROLLED_BACK`, không xoá yêu cầu.
+6. Ảnh model ghi đè `models_0` không có bản cũ để quay về. Khe ghi dở mà mạng hỏng thì app cứu hộ thử mãi như bước 4;
+   hỏng vì nội dung thì máy chạy thiếu model, vì `ai_engine_load` kiểm sha256 từng mục và không nạp ảnh ghi dở, tới khi
+   cập nhật lại thành công.
+
+**Mất điện, mất mạng (chủ repo 04/12).** Face attendance có hai khe firmware và hai khe model nên máy vẫn chạy bản cũ lúc tải;
+bảng S3 không đủ chỗ (ADR-0050, ADR-0051), nên app cứu hộ gánh việc ấy. Mất điện ở bước nào thì bật lại vẫn vào app cứu hộ,
+vì `otadata` đã xoá ở bước 1, và yêu cầu còn ở NVS nên nó tải lại từ đầu; mất điện lúc firmware mới chạy thử thì nó thử lại
+ngay (bước 5); mất mạng như bước 4. `api` suy trạng thái từng board như face (§10.10): đang cập nhật khi board báo
+`recovery-<phiên bản>`, bị ngắt giữa chừng khi board quay về bản cũ sau lời mời mà không có kết quả mới, lỗi kèm lý do theo
+`lastOtaResult`, bị quay về khi `ROLLED_BACK`; board nằm ở app cứu hộ quá hạn thì `api` mời lại bằng link mới (E16-T19).
 
 URL `https://` tải qua TLS, `http://` tải thường; ảnh app đằng nào cũng phải đúng chữ ký. `make ota DEVICE=<deviceId>
 BIN=<file>` của `host` phục vụ file và gửi `down/ota`, rồi in `up/status` sau lần khởi động mới.
 
 App cứu hộ phải vừa khe `factory` 1 MiB kể cả phần đệm tới mốc 64 KiB và 4 KiB chữ ký của ảnh ký, nên nó dựng gọn: `-Os`,
 assert im lặng, không SoftAP, log từ `WARN`, không IPv6. Bộ cert đủ của IDF giữ nguyên để URL `https://` nào cũng tin được.
-`make recovery` dựng lại `sdkconfig` từ defaults mỗi lần.
+`make recovery` dựng lại `sdkconfig` khi defaults đổi; OTA không bao giờ thay app cứu hộ, nên đổi nó là một lần nạp qua cáp, `make recovery-flash` chỉ ghi khe `factory`. `make product` cũng gọi nó và ghi app cứu hộ vào `factory` mỗi lần,
+vì app thử để lại bảng của chính nó, phủ lên vùng của khe `factory`.
 
-Kconfig `SYS_STORAGE_OTA` và `APP_OTA_ENABLE` bật cơ chế, mặc định tắt. Bảng §6.1 của S3 chưa có khe `factory`, nên bản
-dựng S3 chưa bật. Fork S31 bật nó với bảng của mình (KẾ HOẠCH S31 §6, ADR-1003).
+Kconfig `SYS_STORAGE_OTA` và `APP_OTA_ENABLE` bật cơ chế, mặc định tắt ở Kconfig. Firmware sản phẩm S3 bật nó trong
+`sdkconfig.defaults`, vì bảng §6.1 có khe `factory` (ADR-0051, chủ repo 04/12); app thử không bật. Fork S31 bật nó với
+bảng của mình (KẾ HOẠCH S31 §6, ADR-1003). Hai repo ký bằng chung một khoá nằm ngoài repo, đường dẫn ở
+`sdkconfig.secrets`; mất khoá thì mọi board ký bằng nó chỉ cập nhật lại được bằng USB.
 
 Model thị giác có khe riêng `vision_0` và đường riêng qua Wi-Fi do firmware sản phẩm ghi (§3.18): ghi theo từng khúc lúc
 tải, kiểm sha256 trên phần đã ghi, header sau cùng. Lúc ghi khe, chuỗi nghe dừng và `OTA_RUNNING` giương (§5.5 luật 10).
@@ -5070,7 +5118,7 @@ tải, kiểm sha256 trên phần đã ghi, header sau cùng. Lúc ghi khe, chu�
 Ba vai — xem, chấm, thu — ở §4.6. `host/` đọc schema và khuôn khung từ code sinh, nên đổi hợp đồng ở
 `contracts/` là đổi cả hai đầu trong một lần `make gen`.
 
-Ba điều `Receiver` (`srhost.mqtt_rx`) phải chịu được, vì cả `make host-live`, `make detect` và `make vision-live` dựa vào nó:
+Ba điều `Receiver` (`srhost.mqtt_rx`) phải chịu được, vì cả `make host-live`, `make photo` và `make vision-live` dựa vào nó:
 
 - **Tin đến hai lần.** QoS 1 là ít nhất một lần: esp-mqtt trên board gửi lại tin chưa được xác nhận sau 1 s, mà chuỗi nghe đuổi kịp sau một lượt
   `detect` (~1,1 s, §3.18) giành CPU của `mqtt_task`, nên `detections` hay `event` đến hai lần (đo 05/11: cách nhau 1,3 s). `Receiver` bỏ bản giống hệt
@@ -5209,7 +5257,8 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
 
 **Ai giữ cơ sở dữ liệu.** Chỉ `api` ghi các bảng nghiệp vụ. `worker` chỉ đọc job của nó và ghi đúng các cột trạng thái,
 tiến độ và kết quả của job ấy, qua một tài khoản Postgres chỉ có quyền trên bảng job; file kết quả nó đưa vào MinIO và
-`ml/artifacts`, rồi `api` đăng ký chúng khi job xong. Nhờ vậy mọi luật nghiệp vụ, quyền và kiểm toán nằm một chỗ.
+`ml/artifacts`, rồi `api` đăng ký chúng khi job xong; ảnh phát hành thì nó gửi thẳng tới `api` bằng vé của máy, để `api`
+kiểm và ghi (§10.10). Nhờ vậy mọi luật nghiệp vụ, quyền và kiểm toán nằm một chỗ.
 
 **Vì sao job là một bảng Postgres, không phải BullMQ.** Hàng đợi BullMQ sống ở Redis và có thư viện tốt cho Node, còn job
 huấn luyện chạy bằng Python và kéo dài hàng giờ. Bảng `job` với `SELECT … FOR UPDATE SKIP LOCKED` cho Python nhận việc
@@ -5238,7 +5287,7 @@ Ba vai (chủ repo 03/12): hai vai cho người của đội và một vai cho n
 |---|---|---|
 | `ADMIN` | mọi việc của `ENGINEER`, cộng: tài khoản và vai, cài đặt hệ thống, nhật ký kiểm toán, xoá giọng theo yêu cầu, luật nhắc có hành động gửi lệnh xuống board | toàn hệ |
 | `ENGINEER` | thiết bị và lệnh xuống, câu và bộ lệnh, người nói và phiếu, thu và duyệt mẫu, nhập kho, phiên bản dữ liệu, job huấn luyện, model, phát hành và rollout, luật nhắc chỉ thông báo hay tạo việc | toàn hệ trừ tài khoản, cài đặt và kiểm toán |
-| `USER` | board của mình: trạng thái, cảm biến, ảnh và nhật ký, chụp và nhận diện, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ thông báo hay tạo việc | board và mẫu của mình |
+| `USER` | board của mình: trạng thái, cảm biến, ảnh và nhật ký, chụp ảnh và ghi nhật ký, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ thông báo hay tạo việc | board và mẫu của mình |
 
 Luật: một hành động ghi nào cũng qua guard vai và guard phạm vi, và để lại một dòng kiểm toán (§10.14). `ADMIN` và
 `ENGINEER` thấy toàn hệ; `USER` chỉ thấy board mà `Device.ownerId` chỉ tới họ và mẫu của chính họ, và không bao giờ gửi
@@ -5259,8 +5308,9 @@ của board qua `down/sample_result`.
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | giữ theo `EVENT_KEEP_DAYS` |
-| `Capture` | `deviceId`, `boot`, `captureSeq` (khoá cùng nhau), `mode` (`PHOTO`, `DETECT`, `JOURNAL`), `uptimeMs`, `utcMs` và nguồn giờ (`board`, `received`, `unknown`), `late`, khoá MinIO và sha256 của ảnh và của ghi chú, `noteMs`, chữ của ghi chú, cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, vị trí GPS lúc chụp | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; ảnh và ghi chú ở bucket `captures` |
-| `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
+| `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `UNKNOWN`), `listedAt` (giờ chụp, không rõ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú, cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `sensors` của bản ghi và vị trí GPS lúc chụp | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi có job `asr` |
+| `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; toạ độ trong ảnh `width` × `height` của lần chụp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
+| `CaptureArrival` | `deviceId`, `boot`, `captureSeq`, loại (`IMAGE`, `NOTE`, `RECORD`); khoá MinIO, sha256 và cỡ của tệp, hay bản ghi và `uptimeMs` của nó; giờ nhận | những gì board đã gửi dưới một tên, mỗi loại bản mới nhất: tệp tới trước bản ghi, hay bản ghi tới trước tệp, nằm đây tới khi đủ (§10.6). Bản ghi chưa có `Capture` cùng khoá là board còn gửi bù |
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `Phrase` | chữ, loại (`wake`, `command`), `commandId`, đơn vị `lang_vi` | CSDL câu cần dạy |
 | `CommandSet`, `CommandSetItem` | tên (duy nhất), ghi chú, sửa lúc; mỗi lệnh: thứ tự, `commandId`, chữ, `response` | một bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3); bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
@@ -5269,11 +5319,11 @@ của board qua `down/sample_result`.
 | `Sample` | nguồn (`board`, `browser`, `import`), `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc, khoá MinIO, sha256, độ dài, tần số, số kênh, chữ ASR, CER, trạng thái (`pending`, `accepted`, `rejected`, `review`), lý do | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
 | `ImportBatch` | nguồn, giấy phép, đường dẫn, số file, trạng thái | nhập kho tải về |
 | `Dataset`, `DatasetItem` | phiên bản, manifest (sha256 từng file), đóng băng lúc, split theo người nói | dữ liệu đã đóng băng không sửa |
-| `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái (`WAITING`, `QUEUED`, `RUNNING`, `CANCELLING`, `DONE`, `FAILED`, `CANCELLED`), tiến độ, máy chạy, lần cuối báo sống, mã thoát, lý do, khoá nhật ký, run sinh ra; với bước của chuỗi: `chainId`, thứ tự bước, ra run hay nhận run, tên giá trị còn chờ | `worker` chỉ đọc và ghi bảng này, `Chain` và `Worker`; `WAITING` chỉ có ở bước chuỗi chờ người chọn giá trị (§10.9) |
-| `Chain` | tên chuỗi trong danh mục, nhóm, tham số `TÊN=giá trị` chung, cần GPU, trạng thái (như `Job`), máy được ghim, đường dẫn run của chuỗi, chạy lại từ chuỗi nào, người tạo, giờ tạo, bắt đầu, kết thúc | một lượt chạy chuỗi học (§10.9); các bước là các dòng `Job` của nó; chuỗi đã chạy không sửa, chạy lại là chuỗi mới |
-| `Worker` | tên máy, có GPU, commit đang chạy, danh mục của commit ấy (lệnh: tên, nhóm, mô tả, GPU, tham số; chuỗi: tên, nhóm, mô tả, tham số, các bước), lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh, và chuỗi có tên, trong danh mục của một máy còn sống |
+| `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái (`WAITING`, `QUEUED`, `RUNNING`, `CANCELLING`, `DONE`, `FAILED`, `CANCELLED`), tiến độ, máy chạy, lần cuối báo sống, mã thoát, lý do, khoá nhật ký, run sinh ra; với bước của chuỗi: `chainId`, thứ tự bước, ra run hay nhận run, ra bảng hàng int8, bước phát hành, tên giá trị còn chờ | `worker` chỉ đọc và ghi bảng này, `Chain` và `Worker`; `WAITING` chỉ có ở bước chuỗi chờ người chọn giá trị (§10.9) |
+| `Chain` | tên chuỗi trong danh mục, nhóm, tham số `TÊN=giá trị` chung, cần GPU, trạng thái (như `Job`), máy được ghim, đường dẫn run của chuỗi, các hàng int8 của bước `ladder`, chạy lại từ chuỗi nào, người tạo, giờ tạo, bắt đầu, kết thúc; các bản phát hành bước phát hành của nó ra hay gặp lại (`ChainRelease`: chuỗi, bản) | một lượt chạy chuỗi học (§10.9); các bước là các dòng `Job` của nó; chuỗi đã chạy không sửa, chạy lại là chuỗi mới |
+| `Worker` | tên máy, có GPU, commit đang chạy, danh mục của commit ấy (lệnh: tên, nhóm, mô tả, GPU, tham số; chuỗi: tên, nhóm, mô tả, mô hình, ô của form, các bước), bản model của mỗi mô hình trong `models.lock.json` ở commit ấy, lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh, và chuỗi có tên, trong danh mục của một máy còn sống |
 | `Model`, `ModelImage` | nhánh, run, hàng int8, chip, số đo; ảnh model theo chip và board, sha256, `modelsVersion` | sổ model |
-| `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`), chip, board, phiên bản, khoá file, sha256, `minFwVersion`; thiết bị, trạng thái | §10.10 |
+| `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`), chip, board, phiên bản, khoá file, sha256, cỡ, `minFwVersion` (chỉ `MODELS`), nội dung đọc từ header của tệp, ghi chú; nguồn: máy gửi (tên của vé trong `RELEASE_PUBLISHERS`), commit dựng ra tệp, chuỗi học gửi nó và run của chuỗi ấy (chép lúc nhận), người tải với hai bản tải tay trước khi chỉ máy được gửi; thiết bị, trạng thái | §10.10; (loại, chip, board, sha256) không trùng, (loại, chip, board, phiên bản) không trùng; bản đã nhận không sửa |
 | `Rule`, `RuleFire` | phạm vi, chủ, điều kiện, hành động, nguội; mỗi lần bắn | §10.11 |
 | `Notification` | người nhận, loại, mức, đã đọc | |
 | `AuditLog` | ai, làm gì, trên gì, trước và sau | mọi lần ghi |
@@ -5328,12 +5378,28 @@ lúc lùi bản.
   nói của trang board hiện danh sách ấy: kiểm giọng bật hay tắt, mỗi người có dấu giọng chưa. Quản trị và chủ board bật, tắt
   kiểm giọng, đổi tên, bỏ một người (bỏ là board xoá dấu giọng của họ ngay); `version` là giờ Unix lúc gửi, nâng quá bản board
   đang giữ như bộ lệnh. Khi học giọng bật, thẻ ấy thêm các nhóm giọng máy chủ gom từ tiếng lệnh để nghe lại, đặt tên, xoá.
-- **Ảnh, nhận diện, nhật ký và cảm biến của board C** (§3.19). Module `mqtt` thay `srhost.vision` ở sản phẩm: ghép khúc
-  `up/image` và `up/note` theo khuôn khúc của `vision.yaml`, kiểm crc32, trả `down/ack` để board thôi giữ bản trên thẻ,
-  đưa ảnh và ghi chú vào bucket `captures`. `up/record`, sống hay gửi bù từ thẻ khi có mạng lại, thành `Capture` kèm
-  `Detection` và số đo lúc chụp; `up/sensors` thành `SensorReading` và `DeviceSnapshot`. Ghi chú của lần `JOURNAL` sinh
-  một job `asr` như mẫu (§10.8), chữ của nó gắn vào `Capture` để tìm được. Web gửi `CAPTURE` (`PHOTO` hay `DETECT`) qua
-  `down/cmd` như `make detect`, và lần chụp mới tới web qua socket.io.
+- **Ảnh, nhận diện, nhật ký và cảm biến của board C** (§3.19). Một lần chụp có đúng hai loại (chủ repo 04/12): `PHOTO`
+  là ảnh, khung của `detect` và số đo cảm biến lúc chụp; `JOURNAL` thêm lời ghi chú. Bản ghi `DETECT` mà firmware cũ để
+  lại trên thẻ là một `PHOTO`, không bao giờ bị từ chối, vì bản ghi bị từ chối thì board gửi lại mãi. Module `mqtt` thay
+  `srhost.vision` ở sản phẩm, mọi tin của một board xử lý lần lượt như mọi tin khác của nó:
+  1. Ghép khúc `up/image` cờ `full` và `up/note` theo khuôn khúc của `vision.yaml`, trong bộ nhớ của `api`. Khúc sai
+     magic, phiên bản hay crc32, hay của tệp lớn hơn `CAPTURE_FILE_MAX_BYTES`, bị bỏ và ghi log; khúc `preview` không lưu.
+     Tệp ghép xong mà không đúng `total_bytes` thì bỏ. Khúc dở quá một phút thì quên: board gửi lại cả lần chụp sau
+     `outbox.retry_s`.
+  2. Tệp đủ khúc vào bucket `captures` dưới `<deviceId>/<sha256>.jpg` hay `.wav`, nên tên `boot`, `captureSeq` cấp lại
+     sau khi mất NVS không ghi đè ảnh cũ. `CaptureArrival` nhớ tệp mới nhất của mỗi tên, và cả `up/record`.
+  3. Khi tên đã có bản ghi và mọi phần bản ghi khai đã tới đúng cỡ (ảnh khi `imageBytes` lớn hơn 0, ghi chú khi
+     `noteBytes` lớn hơn 0), `api` ghi `Capture` cùng `Detection` và `sensors` của bản ghi trong một giao dịch, rồi mới gửi
+     `down/ack` {`boot`, `captureSeq`}. Tệp hay bản ghi tới trước đều được: phần tới sau làm đủ thì ack lúc ấy. Bản gửi bù
+     trùng không thêm dòng nào, chỉ được ack lại, như host. Khúc hỏng thì không có `Capture` và không ack: board giữ mục
+     trên thẻ và gửi lại.
+  4. Board chưa nhận (`PENDING`) hay chưa có trong sổ: không lưu, không ack, như sự kiện và telemetry; mục nằm trên thẻ
+     tới khi board được nhận.
+
+  `up/sensors` thành `SensorReading` và `DeviceSnapshot` (E16-T30). Ghi chú của lần `JOURNAL` sinh một job `asr` như mẫu
+  (§10.8), chữ của nó gắn vào `Capture` để tìm được; trước khi có job ấy (E16-T9) chữ để trống và web nói chưa có. Web
+  gửi `CAPTURE` (`PHOTO` hay `JOURNAL`) qua `down/cmd` như `make photo` và `make journal`, và lần chụp mới tới web qua
+  socket.io.
 
 ### 10.7 Thu mẫu: ba nguồn
 
@@ -5402,11 +5468,30 @@ phép so chữ. Không gọi dịch vụ ngoài miễn phí, vì tiếng ngườ
   người nhập trên trang chuỗi; nhập sẵn lúc tạo thì chuỗi chạy thẳng tới `.espdl`. Một bước lỗi hay bị huỷ thì các bước
   sau thành `CANCELLED` (`CHAIN_STOPPED`) và chuỗi dừng. **Chạy lại từ bước hỏng** tạo chuỗi mới gồm bước ấy và các bước
   sau, ghim cùng máy, mang theo run đã có: PTQ lỗi không bắt học lại mấy giờ.
+- **Người dùng nghĩ theo mô hình, không theo lệnh; chuỗi cố định** (chủ repo 04/12): trang Huấn luyện là mỗi mô hình
+  một khối ba cột — bản đang trên board, dữ liệu học (split mà config của mô hình chỉ, số mẩu và giờ của tập học, kiểm,
+  thử đọc từ bảng của `SPLIT.md`), lượt gần nhất. Nút Huấn luyện lại chạy chuỗi đúng như danh mục chốt và chỉ hỏi chip
+  (danh sách của `configs/common/chip.yaml`): số bước học theo config của mô hình, hàng int8 là `"fixed"` của chuỗi, hôm
+  nay là hàng mà `models.lock.json` đang deploy (wake `kl`, command `percentile`). Chip khác chip mặc định thêm
+  `SRPIPE_CHIP=` cho mọi bước và bỏ các bước `"deploys"`, vì chúng ghi `firmware/` của repo S3; bản xuất S31 deploy ở
+  `esp-sr-s31` (§4.4.2). Kỹ
+  sư thử biến thể bằng lệnh lẻ ở tab Nâng cao; biến thể thắng thì sửa chuỗi trong danh mục, một commit. Sau bước
+  `ladder`, `worker` đọc `<run>/int8/ladder.yaml` (`int8_<chip>/` với chip khác S3, ADR-0046) và ghi các hàng vào chuỗi
+  để trang lượt học hiện số của từng hàng. Bước chờ giá trị chỉ xảy ra với chuỗi không cố định giá trị ấy; khi ấy bảng
+  hàng có nút chọn. Bản đang trên board của mỗi mô hình là dòng của nó trong `models.lock.json` ở commit của máy.
 - **Nhật ký và tiến độ.** `worker` đẩy từng dòng log lên MinIO theo khúc và ghi tiến độ vào `Job`; dòng `PROGRESS` và
   `METRIC` (như CadPro) thành thanh tiến độ và biểu đồ trên web.
 - **Kết quả.** Run mới trong `ml/artifacts` được đăng ký thành `Model` kèm `config.resolved.yaml`, `split.lock`, số
   đo int8 của từng chip. Job `ptq` và `deploy` chạy một lần cho mỗi chip (`SRPIPE_CHIP=esp32s31` cho S31, ADR-0046).
-- **Đóng ảnh model** (`srpipe.export.pack_models`) theo chip và board, thành `ModelImage`, sẵn cho phát hành.
+- **Bước phát hành** (chủ repo 04/12): chuỗi `wake` và `command` kết thúc bằng `models-pack` (`"release": true`), sau bước
+  `"deploys"`, trên cùng máy. Nó đóng `contracts/models.lock.json` vừa deploy thành ảnh model của từng board (B, C; mạng
+  `ns` theo lớp của board, §4.5.8) dưới `ml/artifacts/release/` bằng `srpipe.export.pack_models`, và in cho mỗi ảnh một
+  dòng `RELEASE kind=MODELS chip=… board=… min_fw=… file=…`. Bước thoát 0 thì `worker` gửi từng ảnh các dòng ấy khai lên
+  `api` bằng vé của máy (§10.10), kèm chuỗi và commit của job; `api` chép run của chuỗi vào bản, và ảnh đã là bản của
+  đúng đích ấy thì nối chuỗi với bản ấy. Bước không khai ảnh nào, hay `api` từ chối một ảnh, thì bước lỗi
+  (`RELEASE_FAILED`, mã của `api` ở nhật ký); chạy lại từ bước hỏng chỉ đóng và gửi lại. Chip khác chip mặc định bỏ bước
+  này cùng các bước `"deploys"`, vì ảnh đóng từ `firmware/models/` của repo S3; danh mục từ chối chuỗi có bước phát hành
+  đứng trước mọi bước `"deploys"`. Trang lượt học hiện các bản chuỗi ra, dẫn tới trang của từng bản.
 - **Model `detect` (YOLO26n).** Repo không học nó (§3.18): web nhận `model.pt` và tên lớp do nơi học tải lên, chạy
   `detect-import`, `detect-ptq`, `detect-eval` (cổng mAP trên tập val như `make`) và `detect-deploy` qua `worker`, rồi
   đóng ảnh thị giác thành bản `VISION` (§10.10).
@@ -5421,9 +5506,39 @@ phép so chữ. Không gọi dịch vụ ngoài miễn phí, vì tiếng ngườ
 
 | Loại | Ai đưa lên | Phiên bản | Chặn sai chip |
 |---|---|---|---|
-| `FIRMWARE` | `make release` ở máy phát triển hay CI của mỗi repo (S3, S31): dựng ảnh ký (§7.6) rồi tải lên `api` | `PROJECT_VER`, đối lại với `esp_app_desc_t` trong ảnh | khoá gồm chip và board; `api` từ chối rollout tới board khác chip |
-| `MODELS` | job `pack` của web, hay `make models-release` ở máy phát triển | `img-<crc32 header>` như face attendance §7.7 | ảnh mang chip trong header; board kiểm lại lúc nạp |
+| `FIRMWARE` | `make release BOARD=<board>` (B hay C) ở máy phát triển hay CI của mỗi repo (S3, S31): dựng đúng ảnh `make product` nạp cho board ấy (profile `bench` với lớp của board, §4.5.8), ký (§7.6), rồi gửi lên `api` bằng vé của máy | `PROJECT_VER` dạng MAJOR.MINOR.PATCH, để `minFwVersion` so được; đối lại với `esp_app_desc_t` trong ảnh | khoá gồm chip và board; lúc nhận `api` đọc chip id trong header ảnh app (`ESP_CHIP_ID_*`) và từ chối ảnh dựng cho chip khác chip máy khai; `api` từ chối rollout tới board khác chip |
+| `MODELS` | bước `models-pack` cuối chuỗi học (§10.9), hay `make models-release BOARD=<board>` ở máy phát triển | `img-<crc32 header>` như face attendance §7.7: CRC-32 (zlib) của 1 024 B header của ảnh, 8 chữ số hex thường; board tính lúc khởi động và báo ở `models` | header khuôn 12 không ghi chip, nên chip là chip máy khai (chip mặc định của `configs/common/chip.yaml`) và `api` không kiểm được; chặn bằng header cần thêm trường chip vào `storage_model_header_t` (đổi khuôn, §6.3) |
 | `VISION` | ảnh thị giác của `detect` (§3.18) từ job trên web hay `make detect-deploy` ở máy phát triển | phiên bản model trong header 4 KB của ảnh | chỉ board có camera; tin retained `down/vision` mang URL ký, sha256, cỡ; board ghi `vision_0` rồi báo `up/vision` (E15-T8) |
+
+**Chỉ máy đưa bản lên** (chủ repo 04/12). Web không có đường tải lên: danh sách và trang một bản chỉ đọc, và nói bản từ
+đâu ra (§10.12). Mỗi máy được phát hành — máy phát triển, máy chủ GPU, CI — giữ một **vé riêng**: 32 byte ngẫu nhiên viết
+hex, ở `WORKER_API_TOKEN` của `worker/.env`, cạnh `WORKER_API_URL` (CI: secret cùng tên). `api` chỉ giữ sha256 của từng
+vé kèm tên máy, ở `RELEASE_PUBLISHERS` (`tên:sha256`, cách nhau dấu phẩy), so trong thời gian hằng: như vé phát hành của
+face attendance §7.7, nhưng mỗi máy một vé để biết máy nào gửi; tên là `WORKER_NAME` của máy ấy. `make release-token`
+chạy trên chính máy ấy tạo vé một lần, ghi vào `worker/.env` và in dòng cần thêm vào `RELEASE_PUBLISHERS`; vé không rời
+máy, chỉ sha256 đi tới `api`. `POST /releases` chỉ nhận vé máy: thiếu vé, vé lạ, hay phiên đăng nhập của bất kỳ ai, kể cả
+`ADMIN`, đều nhận `PUBLISH_TOKEN_REJECTED` (401); `RELEASE_PUBLISHERS` rỗng thì `PUBLISHING_OFF` (403). Mỗi lần gửi để
+lại một dòng kiểm toán `release.publish` mang tên máy (`meta.machine`), không người làm. Vé không vào môi trường của job:
+`worker` lọc mọi biến `WORKER_*` khỏi `make` (§10.9).
+
+**Nhận bản.** Tệp đi nguyên thân yêu cầu (`application/octet-stream`); loại, chip, board, commit dựng ra tệp, và khi có
+thì phiên bản khai, `minFwVersion`, ghi chú, chuỗi học ở query. Ảnh app phải có magic `0xE9`, `esp_app_desc_t`, checksum
+và sha256 nối sau ảnh khớp; ảnh model phải mở bằng `SRMD` và mọi mục nằm trong tệp, khớp sha256 header ghi, vì một mục
+hỏng nạp thành model vắng mà không còn ảnh cũ để quay về (§7.6). Phiên bản khai khác phiên bản trong tệp thì
+`RELEASE_VERSION_MISMATCH`; tệp quá `RELEASE_MAX_BYTES` (mặc định 8 MiB, `models_0` của S3) bị từ chối. `api` cất tệp vào
+bucket `firmware` hay `models` dưới `releases/<id>.bin` rồi mới ghi dòng `Release`, kèm máy, commit, và với bản từ chuỗi
+học thì chuỗi ấy cùng run của nó. Đích của một bản là (loại, chip, board), và **một tệp cho một đích chỉ là một bản**: gửi
+lại đúng tệp ấy cho đúng đích thì `api` trả bản đã có (`existing`) và nối chuỗi học kèm theo với bản ấy, không báo lỗi;
+tệp giống hệt cho đích khác là bản riêng của đích ấy. Mỗi đích chỉ có một tệp cho một phiên bản (`RELEASE_VERSION_TAKEN`),
+vì board báo phiên bản chứ không báo sha256. Chuỗi học kèm theo phải ghim vào chính máy gửi (`CHAIN_OTHER_MACHINE`), vì
+chỉ máy ấy giữ run của chuỗi.
+
+**`make release BOARD=<board>`** gửi ảnh kèm `PROJECT_VER` khai, để `api` đối lại với ảnh. Nó từ chối khi `firmware/` hay
+`contracts/` còn thay đổi chưa commit (trừ `firmware/models/` và `models.lock.json`, vốn không vào ảnh app), vì bản ghi
+commit dựng ra nó; khi `sdkconfig.secrets` không bật ký; và khi `espsecure verify-signature` không nhận ảnh bằng khoá ở
+đó, vì app cứu hộ của board từ chối ảnh ký sai khoá (§7.6). Ảnh mang giờ dựng, nên dựng lại cùng `PROJECT_VER` ra tệp
+khác và nhận `RELEASE_VERSION_TAKEN`: tăng `PROJECT_VER` trong một commit. `make models-release BOARD=<board>` đóng ảnh
+model như bước `models-pack` (§10.9) rồi gửi với `minFwVersion` là `PROJECT_VER` của commit, hay `MIN_FW=`.
 
 **Rollout.** `ADMIN` hay `ENGINEER` chọn một bản và một nhóm board. `api` phát URL tải có hạn cho từng board, gửi
 `down/ota` mang URL, sha256, cỡ, phiên bản, rồi theo `up/status` (`fw` mới, `last_ota_result`) để đánh dấu từng board
@@ -5440,7 +5555,7 @@ Một luật là: **phạm vi** (toàn hệ, nhóm board, hay board của một 
 | Sự kiện thiết bị | board `OFFLINE` quá N phút; `heartbeat` có `framesDropped`, `eventsDropped` tăng; RAM thấp nhất dưới ngưỡng; RSSI yếu; GPS mất vị trí; anten hở |
 | Lịch | mỗi sáng 8 giờ: board nào chưa gửi `heartbeat` hôm nay; mỗi thứ Hai: nhắc người dùng kiểm tra thiết bị |
 | Dữ liệu và job | mẫu chờ duyệt quá N giờ; job huấn luyện hỏng; rollout có board lỗi |
-| Ảnh và nhận diện | lần `DETECT` ra lớp được chọn (ví dụ `person`) với điểm từ ngưỡng; board còn ảnh chưa gửi bù quá N giờ |
+| Ảnh và nhận diện | một lần chụp ra lớp được chọn (ví dụ `person`) với điểm từ ngưỡng; board còn ảnh chưa gửi bù quá N giờ |
 | Cảm biến | hồng ngoại thấy người trong khung giờ đã khai; nhiệt độ IMU hay một kênh ADC vượt ngưỡng; GPS rời vùng đã khai |
 
 | Hành động | Ai đặt được |
@@ -5462,23 +5577,23 @@ ngay.
 cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
 trang là một việc khác hẳn thì là một mục riêng. Một trang lọc được thì trạng thái là lựa chọn của bộ lọc, không phải
 một tab: board chờ nhận là "Chờ nhận" trong bộ lọc của Thiết bị, như kiosk chờ duyệt ở face attendance. Thanh bên của
-`ADMIN` có 13 mục cho 22 trang, không phải 22 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
+`ADMIN` có 13 mục cho 21 trang, không phải 21 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
 trùng tên nó:
 
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
 |---|---|---|---|---|
 | Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, ảnh mới, mẫu chờ duyệt, job đang chạy, rollout dở |
 | Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận) và chip, số đếm nằm trong lựa chọn; chọn nhiều dòng để nhận cả loạt hay gom nhóm (`DeviceGroup`) |
-| | Ảnh | Ảnh chụp (`/captures`) · Nhật ký (`/journal`) | mọi vai, `USER` chỉ ảnh của board mình | lưới ảnh lọc theo board, chế độ, lớp nhận diện, ngày; nhật ký: các lần `JOURNAL` theo thời gian, ảnh, ghi chú nghe được và chữ của nó. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/` |
-| | Phát hành | Bản phát hành (`/releases`) · Rollout (`/rollouts`) | `ADMIN`, `ENGINEER` | bản firmware và model; rollout đang chạy, kết quả từng board |
+| | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình | một lưới mọi lần chụp, cả hai loại, mới trước: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
+| | Phát hành | Bản phát hành (`/releases`) · Rollout (`/rollouts`) | `ADMIN`, `ENGINEER` | bản firmware và model do máy gửi (§10.10), chỉ đọc, không nút tải lên: mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`; rollout đang chạy, kết quả từng board |
 | | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
 | Mẫu giọng | Thu mẫu | — (`/record`) | mọi vai | phiên thu, thiết kế cho điện thoại (§10.7) |
 | | Mẫu | Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) | `ADMIN`, `ENGINEER` | hộp `review` và sổ mọi mẫu là hai tab, hai mặc định; nghe, lọc theo câu, nguồn, người nói, trạng thái; duyệt hàng loạt |
 | | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) | `ADMIN`, `ENGINEER` | cùng trả lời "board phải hiểu gì": CSDL câu; bộ lệnh và board đang dùng nó |
 | | Người nói | — (`/speakers`) | `ADMIN`, `ENGINEER` | người nói, phiếu đồng ý, xoá giọng theo yêu cầu |
 | Mô hình | Dữ liệu | Phiên bản (`/datasets`) · Nhập kho (`/imports`) | `ADMIN`, `ENGINEER` | dữ liệu đóng băng, manifest; kho tải về |
-| | Huấn luyện | Chuỗi học (`/chains`) · Job (`/jobs`) · Model (`/models`) | `ADMIN`, `ENGINEER` | chạy cả chuỗi của một nhánh, từng bước và nhật ký của nó; chạy một lệnh lẻ của danh mục, nhật ký trực tiếp; sổ model theo nhánh và chip |
-| Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản, vai và liên hệ, tìm theo tên, email, số điện thoại; nhật ký; service, GPU, ổ đĩa, hàng đợi job |
+| | Huấn luyện | Huấn luyện (`/training`) · Nâng cao (`/jobs`) · Model (`/models`) | `ADMIN`, `ENGINEER` | mỗi mô hình một thẻ: bản đang trên board, lượt học gần nhất, nút Huấn luyện lại chạy chuỗi đã chốt, không hỏi gì; các lượt học gần đây. Nâng cao: một lệnh make lẻ của danh mục cho kỹ sư, nhật ký trực tiếp. Sổ model theo nhánh và chip |
+| Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản, vai và liên hệ, tìm theo tên, email, số điện thoại; nhật ký; Sức khoẻ: mỗi thẻ một trạng thái tốt hay xấu, tự đọc lại vài giây một lần, không nút làm mới — dịch vụ `api` cần (Postgres, Redis, MinIO, cầu MQTT) và độ trễ phép thử, máy chạy job (GPU vắng là xấu; vắng theo `WORKER_LOST_SECONDS`), hàng đợi job, ổ của MinIO theo số đo của chính MinIO (sắp đầy dưới `DISK_FREE_MIN_PCT`) và cỡ cơ sở dữ liệu, board online |
 | Cá nhân | Tôi | — (`/me`) | mọi vai | tên và liên hệ của chính mình (số điện thoại, email, địa chỉ), giao diện, ngôn ngữ |
 
 **Địa chỉ nhập theo danh mục** ở mọi form có nó (Nhận máy, Tài khoản, Tôi): chọn tỉnh/thành, rồi phường/xã của tỉnh
@@ -5504,14 +5619,14 @@ thẻ lẻ loi:
 
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
-| Một board (`/devices/[id]`) | ba tab gạch chân: Tình trạng (Sức khoẻ; Đang nghe chỉ khi có `telemetry`; Cảm biến của board C, chuỗi 24 h và GPS trên bản đồ ở E16-T30; Ảnh mới nhất) · Lệnh và giọng (Bộ lệnh, Người nói) · Sự kiện (12 sự kiện mới nhất); OTA vào tab Tình trạng khi có | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp, nhận diện, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
-| Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); ghi chú nghe được và chữ của nó | giờ và nguồn giờ; số đo cảm biến lúc chụp, vị trí trên bản đồ |
+| Một board (`/devices/[id]`) | ba tab gạch chân: Tình trạng (Sức khoẻ; Đang nghe chỉ khi có `telemetry`; Cảm biến của board C, chuỗi 24 h và GPS trên bản đồ ở E16-T30; Ảnh mới nhất: lần chụp mới nhất của bất kỳ loại nào, với khung, loại và dấu loa khi có lời ghi chú, dẫn tới trang của nó và tới Nhật ký lọc theo board) · Lệnh và giọng (Bộ lệnh, Người nói) · Sự kiện (12 sự kiện mới nhất); OTA vào tab Tình trạng khi có | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
+| Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); lời ghi chú nghe được và chữ của nó, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (GPS, hồng ngoại, nhiệt độ IMU, ADC), vị trí trên bản đồ |
 | Một người nói (`/speakers/[id]`) | Mẫu · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
-| Một chuỗi (`/chains/[id]`) | Các bước: mỗi dòng một bước (lệnh, trạng thái, thời gian, mở job của nó), bước `WAITING` có ô nhập giá trị ngay trên dòng · Nhật ký của bước đang chạy hay bước cuối | Thông tin (máy, run, tham số, người tạo, giờ, chạy lại từ chuỗi nào) · Thao tác: huỷ chuỗi; chạy lại từ bước hỏng |
+| Một lượt huấn luyện (`/training/[id]`) | Các bước tên tiếng Việt (Dựng đặc trưng, Học, Lượng tử int8, Chọn ngưỡng, Xuất .espdl) với trạng thái và thời gian; bảng hàng int8 (ngưỡng, bắt đúng, báo nhầm mỗi giờ…) để xem, có nút chọn chỉ khi chuỗi không cố định hàng; nhật ký của một bước mở khi bấm; với chuỗi có bước phát hành, thẻ Bản phát hành: các bản chuỗi ra hay gặp lại, mỗi bản dẫn tới trang của nó, trước khi có thì một câu | Thông tin (mô hình, máy, chip, hàng int8, run, người tạo, giờ, chạy lại từ lượt nào) · Thao tác: huỷ; chạy lại từ bước hỏng |
 | Một job (`/jobs/[id]`) | Nhật ký · Số đo | Kết quả, lệnh và tham số; chuỗi chứa nó và bước thứ mấy |
 | Một model (`/models/[id]`) | Số đo int8 theo chip · Board đang chạy | Ảnh model |
-| Một bản phát hành (`/releases/[id]`) | Rollout của bản này | Thông tin và chặn chip |
+| Một bản phát hành (`/releases/[id]`) | Nội dung đọc từ header của tệp (firmware: dự án, ESP-IDF, lúc dựng, chữ ký; ảnh model: khuôn, `grid_hash`, các mục) · Rollout của bản này | Thông tin, gồm nguồn (lượt huấn luyện dẫn tới trang của nó và run, hay `make release`, `make models-release` trên máy nào), máy và commit; chặn sai chip |
 
 Thẻ đọc được thì ghi được ngay trên thẻ ấy: thẻ Bộ lệnh của một board có nút đổi bộ, thẻ Người nói có nút gửi lại.
 
@@ -5554,10 +5669,10 @@ không giữ bảng nào, đi qua guard phạm vi như mọi module, vì tìm ki
 | Người nói | tên | `ADMIN`, `ENGINEER` |
 | Mẫu | mã mẫu, chữ của câu | `ADMIN`, `ENGINEER`; `USER` mẫu của mình |
 | Job | mã, lệnh `make`, run | `ADMIN`, `ENGINEER` |
-| Chuỗi học | mã, tên chuỗi, run | `ADMIN`, `ENGINEER` |
+| Lượt huấn luyện | mã, mô hình, run | `ADMIN`, `ENGINEER` |
 | Model | nhánh, run, `modelsVersion` | `ADMIN`, `ENGINEER` |
 | Bản phát hành | phiên bản, chip, board | `ADMIN`, `ENGINEER` |
-| Ảnh | lớp nhận diện (tên tiếng Việt hay tiếng Anh), board, ngày, chữ của ghi chú | `ADMIN`, `ENGINEER`; `USER` ảnh của board mình |
+| Nhật ký | lớp nhận diện (tên tiếng Việt hay tiếng Anh), board, ngày, chữ của ghi chú | `ADMIN`, `ENGINEER`; `USER` lần chụp của board mình |
 
 Module nào thêm một loại bản ghi thì thêm loại ấy vào `search` trong cùng việc.
 
@@ -5570,7 +5685,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 |---|---|
 | Tổng quan | thẻ Thiết bị: số board online, offline, chờ nhận, mỗi số dẫn tới danh sách đã lọc đúng số ấy |
 | Thiết bị | việc treo: board chờ nhận (`ADMIN`, `ENGINEER`), bấm là lọc "Chờ nhận"; board offline, lâu nhất trước, vài dòng đầu, bấm mở board; sau này board chạy bản cũ hơn bản đã phát hành |
-| Ảnh · Ảnh chụp | tổng của tập đang lọc: số lần chụp, số khung; việc treo: board còn ảnh chưa gửi bù, dẫn tới board |
+| Nhật ký | tổng của tập đang lọc: số lần chụp, số khung; việc treo: board còn ảnh chưa gửi bù (bản ghi đã tới, ảnh hay ghi chú chưa), dẫn tới board |
 | Một board | thẻ Thông tin; thẻ Quản lý; về sau bộ lệnh đang gán, bản mới có và nút nâng, lệnh nhanh |
 | Thu mẫu | tiến độ phiên: số câu đạt trên số câu cần, câu bị đòi thu lại |
 | Mẫu · Chờ duyệt | điều cần biết: ngưỡng `accept_cer`, `reject_cer` đang dùng |
@@ -5586,7 +5701,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | | Màn rộng (máy tính) | Màn hẹp (điện thoại) |
 |---|---|---|
 | Khung | năm tầng của dashboard Cloudflare: thanh bên, thanh trên, tab phụ, đầu trang, thân; khối nội dung tối đa 1 400 px (`--width-shell`), không trang nào tự bó hẹp hơn | không thanh bên; thanh trên gọn còn chuông và tài khoản |
-| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thiết bị · Ảnh · Thu mẫu · Nhắc việc, đủ mọi màn của họ nên không có **Thêm**; Tôi nằm ở nút tài khoản trên thanh trên, như face attendance §9.21.1. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Huấn luyện · Thêm. `ADMIN`: Trang chủ · Thiết bị · Huấn luyện · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
+| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thiết bị · Nhật ký · Thu mẫu · Nhắc việc, đủ mọi màn của họ nên không có **Thêm**; Tôi nằm ở nút tài khoản trên thanh trên, như face attendance §9.21.1. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Huấn luyện · Thêm. `ADMIN`: Trang chủ · Thiết bị · Huấn luyện · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
 | Hành động chính | nút trong trang, bên phải đầu trang | **neo ở đáy, trong tầm ngón cái**; nút Thu và Xong của màn thu mẫu nằm ở đáy |
 | Bảng | nhiều cột | **mỗi dòng một thẻ** mang ba thông tin chính, chạm để mở; không cuộn ngang |
 | Bộ lọc | đúng một chỗ: thanh công cụ trên bảng, số đếm nằm trong chính lựa chọn ("Online · 3") | **tấm trượt lên từ đáy** (`LayerDialog`) |
@@ -5650,6 +5765,11 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
     nhập ấy và theo địa chỉ IP; tên lạ và mật khẩu sai nhận cùng một câu trả lời;
   - đổi vai, khoá tài khoản hay đặt lại mật khẩu cắt ngay mọi phiên và mọi access token của người ấy; tự đổi mật khẩu
     cũng đóng mọi phiên, kể cả trình duyệt đang dùng, rồi người ấy đăng nhập lại bằng mật khẩu mới;
+  - **một trình duyệt giữ một phiên** (lỗi chủ repo báo 04/12: tab admin cũ hiện board của admin dưới tài khoản USER vừa
+    đăng nhập ở tab khác): đăng nhập hay đăng xuất ở một tab thì các tab khác bỏ ngay dữ liệu đã đọc của tài khoản cũ và
+    mở lại theo cookie; mọi dữ liệu đã tải gắn với tài khoản đọc nó, đổi tài khoản là xoá; một thao tác bấm dưới tài
+    khoản cũ không bao giờ gửi lại dưới tài khoản mới (`ACCOUNT_CHANGED`); tab đang ẩn chờ được hiện mới làm mới cookie,
+    để hai tab không xoay cùng một refresh;
   - guard toàn cục: route không khai `@Public()` thì phải đăng nhập, và vai, phạm vi xét ở mọi route; `USER` chạm thứ
     ngoài phạm vi thì nhận 404 như thứ không tồn tại;
   - cookie `secure` bật bằng `COOKIE_SECURE` khi có TLS (máy chủ công ty); LAN demo chạy HTTP. ADMIN đầu tiên do
@@ -5672,14 +5792,22 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   gửi tiếng ra dịch vụ ngoài; mẫu giọng nhận người nói không lên máy chủ huấn luyện (§3.17).
 - Ảnh và ghi chú giọng của board C cũng là dữ liệu cá nhân (mặt người, tiếng người): chỉ nằm trên máy chủ công ty, xem qua
   URL ký có hạn, `USER` chỉ thấy của board mình, xoá theo yêu cầu xoá cả object và dòng `Capture`, không vào dữ liệu học.
-  Bản đồ dùng lớp nền OpenStreetMap do trình duyệt tải; máy chủ không gọi ra ngoài.
+  MinIO chỉ ở loopback, nên URL ký trỏ vào route của chính `api` (`/api/captures/<id>/image`, `/note`): chữ ký HMAC-SHA256
+  trên đường và hạn, khoá dẫn từ `JWT_ACCESS_SECRET` cho riêng việc này; `api` chỉ phát URL cho lần chụp người gọi được
+  thấy. Hạn rơi vào mốc tròn của `CAPTURE_LINK_SECONDS`, nên một ảnh giữ cùng URL suốt khung ấy và trình duyệt dùng lại
+  bản đã tải thay vì tải lại mỗi lần danh sách đọc lại. Bản đồ dùng lớp nền OpenStreetMap do trình duyệt tải; máy chủ
+  không gọi ra ngoài.
+- **Vé máy phát hành** (§10.10): mỗi máy một vé 32 byte; `api` chỉ giữ sha256 kèm tên máy và so trong thời gian hằng;
+  phiên của người không mở `POST /releases`. Vé nằm trong `worker/.env` của máy ấy, không vào môi trường của job, không
+  vào log hay câu trả lời. Lộ vé thì bỏ dòng của nó khỏi `RELEASE_PUBLISHERS` và khởi động lại `api`, rồi trên máy ấy xoá
+  dòng `WORKER_API_TOKEN` và chạy lại `make release-token`.
 - File tải về (firmware, ảnh model, ảnh thị giác) qua URL ký có hạn của MinIO; firmware ký như §7.6.
 
 ### 10.15 Thay đổi phía hợp đồng và firmware
 
 | Chỗ | Thay đổi |
 |---|---|
-| `contracts/schema/status` và `heartbeat` | thêm `chip`, `board`, `modelsVersion` |
+| `contracts/schema/status` và `heartbeat` | thêm `chip`, `board`, phiên bản ảnh model `models` (`img-<crc32>`, §10.10; `heartbeat` có sẵn trường ấy); `status` thêm `lastOtaResult` |
 | `contracts/schema/device_cmd` | thêm `RECORD_SAMPLE`: `sampleId`, `seconds`, `phraseId` |
 | `contracts/mqtt_topics.yaml` | thêm `sr/{deviceId}/up/sample`, khúc như `up/note` |
 | `contracts/schema/sample` | bản ghi của một mẫu: `sampleId`, `boot`, `uptimeMs`, `utcMs`, cỡ; loại (`session`, `command`), `commandId` và `seq` của lệnh khi là tiếng lệnh lúc học giọng (§3.17) |
