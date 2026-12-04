@@ -5686,6 +5686,8 @@ model như bước `models-pack` (§10.9) rồi gửi với `minFwVersion` là `
   `FIRMWARE`, `MODELS`, `VISION` mới nhất của đích ấy, mỗi dòng dẫn tới trang của bản; dưới là số board chạy bản cũ hơn,
   đang cập nhật, offline của mọi đích, ghi chú của bản mới nhất, và một nút **Cập nhật cả đội (N)**; hộp xác nhận nêu từng
   board với bước đầu của nó. `POST /rollouts/update` (chip và board tuỳ chọn, để trống là mọi đích) mời mọi board mời được.
+  Danh sách đang lọc theo một nhóm thì thẻ chỉ tính board của nhóm ấy (`GET /rollouts/fleet?groupId=`) và nút thành **Cập
+  nhật cả nhóm (N)** (`groupId` của `POST /rollouts/update`): rollout theo nhóm đi qua đúng thẻ này, không thêm chỗ bấm thứ tư.
 - **Thẻ Cập nhật** của một board, đầu tab Tình trạng: một câu nói board làm gì khi được mời, rồi "Board đang chạy bản mới
   nhất", hay "Có bản cập nhật: Firmware 0.1.3 · Ảnh model img-…" kèm ghi chú và nút Cập nhật
   (`POST /rollouts/:deviceId/update`); cuối thẻ là dải trạng thái của lời mời gần nhất, cả khi đã xong.
