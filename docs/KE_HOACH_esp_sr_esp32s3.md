@@ -5212,8 +5212,8 @@ Luật: một hành động ghi nào cũng qua guard vai và guard phạm vi, v�
 `ENGINEER` thấy toàn hệ; `USER` chỉ thấy board mà `Device.ownerId` chỉ tới họ và mẫu của chính họ, và không bao giờ gửi
 lệnh tuỳ ý xuống board ngoài những việc màn hình của họ cho phép (thu mẫu, đổi bộ lệnh của board mình).
 
-**Người dùng cuối dùng hai nơi.** Tài khoản `USER` do `ADMIN` tạo và gán board; với nó họ xem board của mình từ xa, thu
-mẫu và nhận nhắc việc trên hệ web. Đứng cạnh board, họ dùng web trên chính board (§10.7) cho cài đặt và thu mẫu tại chỗ
+**Người dùng cuối dùng hai nơi.** Tài khoản `USER` do chính người ấy tạo qua link nhận máy (§10.6), hay do `ADMIN` tạo
+và gán board; với nó họ xem board của mình từ xa, thu mẫu và nhận nhắc việc trên hệ web. Đứng cạnh board, họ dùng web trên chính board (§10.7) cho cài đặt và thu mẫu tại chỗ
 mà không cần đăng nhập hệ web; mẫu thu ở đó về `api` qua `up/sample` như mọi mẫu `board`, và kết quả kiểm về lại trang
 của board qua `down/sample_result`.
 
@@ -5221,7 +5221,7 @@ của board qua `down/sample_result`.
 
 | Bảng | Trường chính | Ghi chú |
 |---|---|---|
-| `User`, `Session` | email, tên, vai, mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo |
+| `User`, `Session` | tên, vai, `email`, `phone`, `address`, mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo. Tên đăng nhập là `email` hay `phone`: mỗi tài khoản có ít nhất một, không cái nào trùng giữa hai tài khoản. Người dùng cuối có thể không có email (chủ repo 04/12: nông dân), nên `USER` luôn có `phone` và `email` không bắt buộc; `address` không bắt buộc. `phone` lưu một dạng: bỏ dấu cách, chấm, gạch, ngoặc; `+84` thành `0` |
 | `DeviceGroup` | tên; các board của nhóm | đích của rollout và phạm vi của luật nhắc; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng. Chỗ đặt board nằm trong tên của nó |
 | `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
@@ -5280,8 +5280,10 @@ lúc lùi bản.
   2. `api` trả `down/claim`. Board chưa có chủ thì nhận một **link nhận máy** dùng một lần, hạn `CLAIM_CODE_MINUTES`
      (10 phút), trang của board hiện link ấy và mã QR của nó; mỗi lần xin làm link cũ của board ấy hết hiệu lực. Board đã
      có chủ thì nhận `OWNED` và trang nói board đã liên kết, không nói với ai.
-  3. Link mở trang **Nhận máy** của hệ web. Chưa có tài khoản thì tạo ngay ở đó (tên, email, mật khẩu): **đăng ký chỉ
-     tồn tại sau một link còn hiệu lực**, nên hệ không có cửa đăng ký mở. Có rồi thì đăng nhập.
+  3. Link mở trang **Nhận máy** của hệ web. Chưa có tài khoản thì tạo ngay ở đó (tên, số điện thoại, mật khẩu; email và
+     địa chỉ không bắt buộc): **đăng ký chỉ tồn tại sau một link còn hiệu lực**, nên hệ không có cửa đăng ký mở. Có rồi
+     thì đăng nhập bằng email hay số điện thoại, và một lần bấm ấy nhận luôn board: board thứ hai trở đi về cùng tài
+     khoản như thế.
   4. Xác nhận: board thành `ACTIVE` (đang `PENDING` thì coi như được nhận), chủ là tài khoản ấy; link bị tiêu ngay lúc
      đó. Chỉ vai `USER` làm chủ board; `ADMIN`, `ENGINEER` mở link thì được chỉ sang trang Thiết bị.
 
@@ -5428,8 +5430,8 @@ trùng tên nó:
 | | Người nói | — (`/speakers`) | `ADMIN`, `ENGINEER` | người nói, phiếu đồng ý, xoá giọng theo yêu cầu |
 | Mô hình | Dữ liệu | Phiên bản (`/datasets`) · Nhập kho (`/imports`) | `ADMIN`, `ENGINEER` | dữ liệu đóng băng, manifest; kho tải về |
 | | Huấn luyện | Job (`/jobs`) · Model (`/models`) | `ADMIN`, `ENGINEER` | tạo job từ danh mục lệnh, nhật ký trực tiếp, so run; sổ model theo nhánh và chip |
-| Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản và vai; nhật ký; service, GPU, ổ đĩa, hàng đợi job |
-| Cá nhân | Tôi | — (`/me`) | mọi vai | giao diện, ngôn ngữ của người đang dùng |
+| Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản, vai và liên hệ, tìm theo tên, email, số điện thoại; nhật ký; service, GPU, ổ đĩa, hàng đợi job |
+| Cá nhân | Tôi | — (`/me`) | mọi vai | tên và liên hệ của chính mình (số điện thoại, email, địa chỉ), giao diện, ngôn ngữ |
 
 Ngoài khung, cạnh trang đăng nhập, có trang **Nhận máy** (`/claim?code=…`, §10.6): ai cầm link cũng mở được, một cột
 như cửa đăng nhập. Nó hiện mã board của link, rồi theo người đang mở: đã đăng nhập bằng `USER` thì một nút thêm board
@@ -5591,7 +5593,8 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 - **Đăng nhập** như face attendance §7.2, §9.4, §9.23, không MFA ở demo:
   - access JWT ngắn hạn (`JWT_ACCESS_TTL`, 15 phút) chỉ nằm trong bộ nhớ trình duyệt; refresh dài hạn trong cookie
     httpOnly, SameSite strict, đường `/api/auth`, xoay vòng mỗi lần làm mới; một refresh cũ dùng lại thì phiên ấy đóng;
-  - sai mật khẩu nhiều lần thì khoá theo email và theo địa chỉ IP; email lạ và mật khẩu sai nhận cùng một câu trả lời;
+  - tên đăng nhập là email hay số điện thoại (§10.5), một ô cho cả hai; sai mật khẩu nhiều lần thì khoá theo tên đăng
+    nhập ấy và theo địa chỉ IP; tên lạ và mật khẩu sai nhận cùng một câu trả lời;
   - đổi vai, khoá tài khoản hay đặt lại mật khẩu cắt ngay mọi phiên và mọi access token của người ấy; tự đổi mật khẩu
     cũng đóng mọi phiên, kể cả trình duyệt đang dùng, rồi người ấy đăng nhập lại bằng mật khẩu mới;
   - guard toàn cục: route không khai `@Public()` thì phải đăng nhập, và vai, phạm vi xét ở mọi route; `USER` chạm thứ
@@ -5601,8 +5604,11 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 - **Link nhận máy** (§10.6): mã 32 byte ngẫu nhiên, `api` chỉ giữ sha256 của nó trong Redis kèm hạn; tiêu bằng một lệnh
   nguyên tử, nên hai người bấm cùng lúc chỉ một người được; mã lạ, hết hạn và đã dùng nhận cùng `CLAIM_INVALID`. Mỗi địa
   chỉ IP thử sai quá `LOGIN_IP_MISSES` lần thì bị chặn một lúc như cửa đăng nhập; một board xin link dồn dập chỉ được trả
-  lời mỗi `CLAIM_ASK_SECONDS`. Trang Nhận máy chỉ hiện mã board, không hiện gì về chủ cũ hay tài khoản khác; email đã có
-  tài khoản thì báo để người ấy đăng nhập, và một link chỉ chịu vài lần đăng ký hỏng rồi hết hiệu lực.
+  lời mỗi `CLAIM_ASK_SECONDS`. Trang Nhận máy chỉ hiện mã board, không hiện gì về chủ cũ hay tài khoản khác; email hay
+  số điện thoại đã có tài khoản thì báo để người ấy đăng nhập, và một link chỉ chịu vài lần đăng ký hỏng rồi hết hiệu lực.
+- Số điện thoại, email và địa chỉ của một tài khoản là dữ liệu cá nhân: `ADMIN` và chính người ấy xem đủ; `ENGINEER` chỉ
+  thấy tên và một cách liên lạc (email, không có thì số điện thoại) của chủ board để hỗ trợ; địa chỉ không hiện ở trang
+  nào khác. Nhật ký kiểm toán giữ tên đăng nhập như giữ email, ghi địa chỉ đổi mà không ghi nó.
 - Board ở pha máy chủ xác thực qua `api` như face attendance §7.3–§7.4: EMQX hỏi `POST /mqtt/auth`, vé thiết bị là JWT,
   client ID bằng username; tài khoản `svc-*` ở bảng nội bộ. Pha demo giữ `users.csv` (§4.7).
 - Tiếng người là dữ liệu cá nhân: chỉ lưu khi người nói có phiếu đồng ý còn hiệu lực; xoá theo yêu cầu xoá cả object
