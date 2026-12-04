@@ -406,7 +406,20 @@
     "showUpdate": "Có bản cập nhật",
     "update_BEHIND": "Có bản cập nhật",
     "update_UPDATING": "Đang cập nhật…",
-    "update_FAILED": "Cập nhật lỗi"
+    "update_FAILED": "Cập nhật lỗi",
+    "seriesTitle": "{hours} giờ qua",
+    "seriesNone": "Chưa có số đo nào trong {hours} giờ qua.",
+    "seriesTemp": "Nhiệt độ (°C)",
+    "seriesIr": "Hồng ngoại bắt được",
+    "seriesHits": "{count, plural, other {# lần}}",
+    "seriesAdc": "ADC kênh {channel} (mV)",
+    "seriesSatellites": "Vệ tinh GPS",
+    "antennaOpenSeen": "Anten GPS từng hở trong lúc này",
+    "trackTitle": "Vị trí {hours} giờ qua",
+    "trackNone": "Chưa bắt được GPS trong lúc này.",
+    "trackOpen": "Mở trên OpenStreetMap",
+    "trackLabel": "Đường đi theo {count, plural, other {# vị trí}} có GPS",
+    "trackStill": "Đứng yên tại {place} (xê dịch {metres} m)"
   },
   "commands": {
     "title": "Bộ lệnh",

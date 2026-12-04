@@ -16,11 +16,13 @@ import {
   WarningCircleIcon,
   WaveformIcon,
 } from "@phosphor-icons/react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 
 import { SendSet } from "@/components/commands/send-set";
+import { Track, type Place } from "@/components/sensors/map";
+import { Series } from "@/components/sensors/series";
 import { Link } from "@/i18n/navigation";
 
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -209,11 +211,75 @@ export function SoundCard({ device }: { device: DeviceDetail }) {
 }
 
 /** Board C's sensors as last reported: GPS, infrared, IMU temperature, ADC channels. */
+interface SensorSeries {
+  from: string;
+  to: string;
+  bucketS: number;
+  points: { at: string; tempC: number | null; irHits: number | null; irActive: number | null; adcMv: (number | null)[]; satellites: number | null; antennaOpen: boolean | null }[];
+  track: (Place & { at: string })[];
+}
+
+// The series is read again once a minute at most while reports keep coming, never by a timer of its own.
+const kSeriesMinuteMs = 60_000;
+const kSeriesHours = 24;
+
+/** The board's latest sensors report, then its last 24 h: temperature, infrared hits, the ADC channels that read
+ *  anything, and where it was with a fix (KEHOACH 10.6). */
 export function SensorsCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("devices");
+  const minute = device.sensorsAt ? Math.floor(Date.parse(device.sensorsAt) / kSeriesMinuteMs) : 0;
+  const series = useQuery({
+    queryKey: ["devices", "sensors", device.deviceId, minute],
+    queryFn: () => api<SensorSeries>(`/devices/${device.deviceId}/sensors?hours=${kSeriesHours}`),
+    placeholderData: (previous) => previous,
+  });
+  const held = series.data;
+  const fromMs = held ? Date.parse(held.from) : 0;
+  const toMs = held ? Date.parse(held.to) : 0;
+  const pick = (value: (one: SensorSeries["points"][number]) => number | null) => (held?.points ?? []).map((one) => ({ atMs: Date.parse(one.at), value: value(one) }));
+  const channels = [0, 1, 2, 3].filter((at) => (held?.points ?? []).some((one) => (one.adcMv[at] ?? 0) !== 0));
+  const antennaOpen = (held?.points ?? []).some((one) => one.antennaOpen === true);
   return (
     <BoardCard title={t("sensorsTitle")} at={device.sensorsAt}>
       <SensorFacts sensors={device.sensors} />
+      {!held ? (
+        <SkeletonLine minWidth={40} maxWidth={80} />
+      ) : held.points.length === 0 ? (
+        <p className="m-0 text-sm text-kumo-subtle">{t("seriesNone", { hours: kSeriesHours })}</p>
+      ) : (
+        <div className="flex flex-col gap-4 border-t border-kumo-hairline pt-3">
+          <span className="text-sm font-medium text-kumo-subtle">{t("seriesTitle", { hours: kSeriesHours })}</span>
+          {antennaOpen ? <StatePill tone="bad">{t("antennaOpenSeen")}</StatePill> : null}
+          <div className="grid gap-4 @lg/card:grid-cols-2">
+            <Series title={t("seriesTemp")} points={pick((one) => one.tempC)} fromMs={fromMs} toMs={toMs} value={(v) => `${v.toFixed(1)}°C`} tick={(v) => v.toFixed(1)} />
+            <Series
+              title={t("seriesIr")}
+              points={pick((one) => one.irHits)}
+              fromMs={fromMs}
+              toMs={toMs}
+              bars
+              value={(v) => t("seriesHits", { count: Math.round(v) })}
+              tick={(v) => String(Math.round(v))}
+            />
+            {channels.map((at) => (
+              <Series
+                key={at}
+                title={t("seriesAdc", { channel: at + 1 })}
+                points={pick((one) => one.adcMv[at] ?? null)}
+                fromMs={fromMs}
+                toMs={toMs}
+                value={(v) => `${Math.round(v)} mV`}
+                tick={(v) => String(Math.round(v))}
+              />
+            ))}
+            <Series title={t("seriesSatellites")} points={pick((one) => one.satellites)} fromMs={fromMs} toMs={toMs} value={(v) => String(Math.round(v))} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium">{t("trackTitle", { hours: kSeriesHours })}</span>
+            <Track track={held.track} />
+          </div>
+        </div>
+      )}
     </BoardCard>
   );
 }

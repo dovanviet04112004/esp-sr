@@ -406,7 +406,20 @@
     "showUpdate": "Update available",
     "update_BEHIND": "Update available",
     "update_UPDATING": "Updating…",
-    "update_FAILED": "Update failed"
+    "update_FAILED": "Update failed",
+    "seriesTitle": "Last {hours} hours",
+    "seriesNone": "No reading in the last {hours} hours.",
+    "seriesTemp": "Temperature (°C)",
+    "seriesIr": "Infrared hits",
+    "seriesHits": "{count, plural, one {# hit} other {# hits}}",
+    "seriesAdc": "ADC channel {channel} (mV)",
+    "seriesSatellites": "GPS satellites",
+    "antennaOpenSeen": "The GPS antenna was open at times",
+    "trackTitle": "Place over the last {hours} hours",
+    "trackNone": "No GPS fix in this window.",
+    "trackOpen": "Open on OpenStreetMap",
+    "trackLabel": "Track of {count, plural, one {# place} other {# places}} with a fix",
+    "trackStill": "Stayed at {place} (drift {metres} m)"
   },
   "commands": {
     "title": "Command sets",
