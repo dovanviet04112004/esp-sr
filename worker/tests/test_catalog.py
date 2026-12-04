@@ -20,6 +20,7 @@ def repo_with(tmp_path: Path, goals: list[dict], chains: list[dict] | None = Non
     target = tmp_path / catalog.CATALOGUE
     target.parent.mkdir(parents=True)
     target.write_text(json.dumps({"version": 1, "goals": goals, "chains": chains or []}))
+    (tmp_path / catalog.CHIPS).write_text("default: esp32s3\nchips:\n  esp32s3: {int8_dir: int8}\n")
     return tmp_path
 
 
@@ -32,9 +33,35 @@ def test_the_repo_catalogue_loads_with_a_description_for_every_goal() -> None:
 def test_the_repo_chains_make_their_run_before_taking_it_and_wait_for_a_row_to_deploy() -> None:
     chains = catalog.load_chains(REPO_ROOT, catalog.load(REPO_ROOT))
     wake = chains["wake"]
+    deployed = catalog.load_models(REPO_ROOT)[wake.model]
+    assert wake.fixed == (f"ROW={deployed['row']}",), "the chain deploys the row the board runs"
+    assert any(step.ladder for step in wake.steps)
+    files = wake.data["files"]
+    assert wake.chips["default"] in wake.chips["names"] and len(wake.chips["names"]) > 1
+    assert [step.goal for step in wake.steps if step.deploys] == ["wake-deploy"], "S3 only: it writes firmware/"
+    for chain in chains.values():
+        goals = [step.goal for step in chain.steps]
+        assert [step.goal for step in chain.steps if step.release] == ["models-pack"], chain.chain
+        assert goals.index("models-pack") > max(at for at, step in enumerate(chain.steps) if step.deploys)
+    assert wake.data["split"].startswith("wake/") and sum(one["clips"] for one in files) > 0
     assert [step.run for step in wake.steps].index("makes") < [step.run for step in wake.steps].index("takes")
     assert all("ROW" in step.needs for step in wake.steps if step.goal.endswith("-deploy"))
     assert all(chain.description for chain in chains.values())
+
+
+def test_a_chains_data_is_the_split_its_config_names_with_the_table_of_its_split_md(tmp_path: Path) -> None:
+    (tmp_path / "wake.yaml").write_text("train:\n  split: s1\n")
+    (tmp_path / "splits/s1").mkdir(parents=True)
+    (tmp_path / "splits/s1/SPLIT.md").write_text(
+        "| File | Mẩu | Giờ |\n|---|---|---|\n| `train_pos.txt` | 12 | 0.25 |\n"
+    )
+    held = {"config": "wake.yaml", "key": "train.split", "splits": "splits"}
+    assert catalog.split_data(tmp_path, held) == {
+        "split": "splits/s1",
+        "files": [{"file": "train_pos.txt", "clips": 12, "hours": 0.25}],
+    }
+    with pytest.raises(catalog.CatalogueError, match="has no"):
+        catalog.split_data(tmp_path, {**held, "key": "train.version"})
 
 
 TWO = [
@@ -50,6 +77,9 @@ TWO = [
         ([{"goal": "test", "run": "takes"}, {"goal": "wake-train", "run": "makes"}], "before any step makes"),
         ([{"goal": "wake-train", "run": "makes"}, {"goal": "test", "run": "makes"}], "second step"),
         ([{"goal": "test", "needs": ["ROW"]}], "beyond its parameters"),
+        ([{"goal": "test", "ladder": True}], "ladder of a run"),
+        ([{"goal": "test", "release": True}, {"goal": "wake-train", "deploys": True}], "releases before"),
+        ([{"goal": "test", "deploys": True, "release": True}], "releases before"),
     ],
 )
 def test_a_chain_that_breaks_its_rules_is_refused(tmp_path: Path, steps: list[dict], complaint: str) -> None:
@@ -59,10 +89,34 @@ def test_a_chain_that_breaks_its_rules_is_refused(tmp_path: Path, steps: list[di
         catalog.load_chains(repo, catalog.load(repo))
 
 
+def test_a_chain_fixes_only_values_of_its_own_parameters(tmp_path: Path) -> None:
+    chain = {
+        "chain": "wake",
+        "group": "wake",
+        "description": "Wake",
+        "params": ["ROW"],
+        "steps": [{"goal": "wake-train"}],
+    }
+    repo = repo_with(tmp_path, TWO, [{**chain, "fixed": ["ROW=kl"]}])
+    assert catalog.load_chains(repo, catalog.load(repo))["wake"].fixed == ("ROW=kl",)
+    for fixed in (["SET=train.steps=5"], ["ROW="]):
+        loose = repo_with(tmp_path / fixed[0][:3], TWO, [{**chain, "fixed": fixed}])
+        with pytest.raises(catalog.CatalogueError, match="fixes a value"):
+            catalog.load_chains(loose, catalog.load(loose))
+
+
 def test_a_goal_that_reaches_a_board_is_refused(tmp_path: Path) -> None:
     repo = repo_with(tmp_path, [{"goal": "fw-dev", "group": "check", "gpu": False, "params": []}])
     with pytest.raises(catalog.CatalogueError, match="board"):
         catalog.load(repo)
+
+
+@pytest.mark.parametrize("goal", ["release", "models-release", "release-token"])
+def test_a_goal_that_sends_to_the_web_itself_is_refused(tmp_path: Path, goal: str) -> None:
+    repo = repo_with(tmp_path, [{"goal": goal, "group": "release", "gpu": False, "params": []}])
+    with pytest.raises(catalog.CatalogueError, match="web stack"):
+        catalog.load(repo)
+    assert "models-pack" in catalog.load(REPO_ROOT), "the pack the worker sends is a goal like any other"
 
 
 def test_a_goal_the_makefile_does_not_describe_is_refused(tmp_path: Path) -> None:

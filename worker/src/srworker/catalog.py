@@ -4,19 +4,29 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+import yaml
+
 CATALOGUE = Path("ml/configs/common/server_goals.json")
+MODELS_LOCK = Path("contracts/models.lock.json")
+CHIPS = Path("ml/configs/common/chip.yaml")
+# What a training card shows of the model the repo deploys: its run, its int8 row and its word if any.
+LOCK_SHOWN = ("run", "row", "word")
 DESCRIBED = re.compile(r"^([a-z][a-z0-9-]*):[^#\n]*##[ \t]*(.+)$", re.M)
 NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 CHAIN_NAME = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 MAKES, TAKES = "makes", "takes"
-# Goals that reach a board, flash, the web stack or the broker never run as jobs (KEHOACH 4.4.2).
+# A row of the table srpipe's split builders write into SPLIT.md: | `file` | clips | hours | ...
+SPLIT_ROW = re.compile(r"^\| `([^`]+)` \| (\d+) \| ([\d.]+) \|", re.M)
+FIXED = re.compile(r"^[A-Z][A-Z0-9_]*=[^\n]{1,200}$")
+# Goals that reach a board, flash, the web stack or the broker never run as jobs; a release step sends through the
+# worker itself, never through make (KEHOACH 4.4.2, 10.9).
 BARRED = re.compile(
     r"^(fw-|board-|flash|monitor|wifi|models-flash|storage-flash|nvs-|product|capture-|calib-|bench-board|vision-flash|"
     r"web-|broker-|backend-test|host-live|ota|speakers|speaker-enrol|speaker-name|speaker-forget|session|stream-record|"
-    r"commands|settings|detect$|journal|vision-live|worker)"
+    r"commands|settings|detect$|journal|vision-live|worker|release|models-release)"
 )
 
 
@@ -71,9 +81,19 @@ class Step:
     goal: str
     run: str | None
     needs: tuple[str, ...]
+    ladder: bool = False
+    deploys: bool = False
+    release: bool = False
 
     def as_row(self) -> dict:
-        return {"goal": self.goal, "run": self.run, "needs": list(self.needs)}
+        return {
+            "goal": self.goal,
+            "run": self.run,
+            "needs": list(self.needs),
+            "ladder": self.ladder,
+            "deploys": self.deploys,
+            "release": self.release,
+        }
 
 
 @dataclass(frozen=True)
@@ -83,15 +103,50 @@ class Chain:
     description: str
     params: tuple[str, ...]
     steps: tuple[Step, ...]
+    model: str = ""
+    fixed: tuple[str, ...] = ()
+    data: dict = field(default_factory=dict)
+    chips: dict = field(default_factory=dict)
 
     def as_row(self) -> dict:
         return {
             "chain": self.chain,
             "group": self.group,
             "description": self.description,
+            "model": self.model,
             "params": list(self.params),
+            "fixed": list(self.fixed),
+            "data": self.data,
+            "chips": self.chips,
             "steps": [step.as_row() for step in self.steps],
         }
+
+
+def split_data(repo: Path, held: dict) -> dict:
+    """The split a chain trains on at repo, as its model config names it, with clips and hours of each file."""
+    value = yaml.safe_load((repo / held["config"]).read_text(encoding="utf-8"))
+    for part in held["key"].split("."):
+        if not isinstance(value, dict) or part not in value:
+            raise CatalogueError(f"{held['config']} has no {held['key']}")
+        value = value[part]
+    folder = repo / held["splits"] / str(value)
+    table = (folder / "SPLIT.md").read_text(encoding="utf-8") if (folder / "SPLIT.md").is_file() else ""
+    files = [
+        {"file": name, "clips": int(clips), "hours": float(hours)} for name, clips, hours in SPLIT_ROW.findall(table)
+    ]
+    return {"split": f"{Path(held['splits']).name}/{value}", "files": files}
+
+
+def load_chips(repo: Path) -> dict:
+    """The chips ESP-PPQ quantises for at repo (ADR-0046): the default, every name, and each one's int8 folder."""
+    held = yaml.safe_load((repo / CHIPS).read_text(encoding="utf-8"))
+    return {"default": held["default"], "int8_dirs": {name: row["int8_dir"] for name, row in held["chips"].items()}}
+
+
+def load_models(repo: Path) -> dict[str, dict]:
+    """The model each branch deploys at repo, as models.lock.json names it: run, int8 row, word."""
+    held = json.loads((repo / MODELS_LOCK).read_text(encoding="utf-8"))["models"]
+    return {name: {key: row[key] for key in LOCK_SHOWN if key in row} for name, row in held.items()}
 
 
 def load_chains(repo: Path, goals: dict[str, Goal]) -> dict[str, Chain]:
@@ -105,7 +160,17 @@ def load_chains(repo: Path, goals: dict[str, Goal]) -> dict[str, Chain]:
         params = tuple(row["params"])
         if not all(NAME.match(param) for param in params):
             raise CatalogueError(f"chain {name} suggests parameters that are not upper case: {list(params)}")
-        steps = tuple(Step(step["goal"], step.get("run"), tuple(step.get("needs", []))) for step in row["steps"])
+        steps = tuple(
+            Step(
+                step["goal"],
+                step.get("run"),
+                tuple(step.get("needs", [])),
+                bool(step.get("ladder", False)),
+                bool(step.get("deploys", False)),
+                bool(step.get("release", False)),
+            )
+            for step in row["steps"]
+        )
         made = False
         for step in steps:
             if step.goal not in goals:
@@ -119,7 +184,20 @@ def load_chains(repo: Path, goals: dict[str, Goal]) -> dict[str, Chain]:
             made = made or step.run == MAKES
         if not steps:
             raise CatalogueError(f"chain {name} has no steps")
-        chains[name] = Chain(name, row["group"], row["description"].strip(), params, steps)
+        if any(step.ladder and step.run != TAKES for step in steps):
+            raise CatalogueError(f"chain {name}: a step reads a ladder of a run it does not take")
+        first_deploy = next((at for at, step in enumerate(steps) if step.deploys), len(steps))
+        if any(step.release for step in steps[: first_deploy + 1]):
+            raise CatalogueError(f"chain {name}: a step releases before any step deploys what it would pack")
+        fixed = tuple(row.get("fixed", []))
+        if any(not FIXED.match(param) or param.partition("=")[0] not in params for param in fixed):
+            raise CatalogueError(f"chain {name} fixes a value that is not NAME=value of its parameters: {list(fixed)}")
+        data = split_data(repo, row["data"]) if "data" in row else {}
+        chips = load_chips(repo)
+        chosen = {"default": chips["default"], "names": sorted(chips["int8_dirs"])}
+        chains[name] = Chain(
+            name, row["group"], row["description"].strip(), params, steps, row.get("model", ""), fixed, data, chosen
+        )
     return chains
 
 

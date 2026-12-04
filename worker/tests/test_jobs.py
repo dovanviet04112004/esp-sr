@@ -82,10 +82,13 @@ def test_a_worker_reports_its_catalogue(conn) -> None:
     goals = catalog.load(REPO_ROOT)
     chains = catalog.load_chains(REPO_ROOT, goals)
     try:
-        jobs.announce(conn, name, True, "abc", goals, chains)
-        held = conn.execute('SELECT "gpu", "goals", "chains" FROM "Worker" WHERE "name" = %s', (name,)).fetchone()
+        jobs.announce(conn, name, True, "abc", goals, chains, catalog.load_models(REPO_ROOT))
+        held = conn.execute(
+            'SELECT "gpu", "goals", "chains", "models" FROM "Worker" WHERE "name" = %s', (name,)
+        ).fetchone()
         assert held[0] is True and {row["goal"] for row in held[1]} == set(goals)
         assert {row["chain"] for row in held[2]} == set(chains)
+        assert held[3]["wake"]["run"]
     finally:
         conn.execute('DELETE FROM "Worker" WHERE "name" = %s', (name,))
 
@@ -94,7 +97,14 @@ def test_a_worker_reports_its_catalogue(conn) -> None:
 def chained(conn):
     ids: list[str] = []
 
-    def chain(goals: list[str], gpu: bool = False, makes: int = -1, takes: tuple[int, ...] = ()) -> list[str]:
+    def chain(
+        goals: list[str],
+        gpu: bool = False,
+        makes: int = -1,
+        takes: tuple[int, ...] = (),
+        ladder: int = -1,
+        release: int = -1,
+    ) -> list[str]:
         chain_id = str(uuid.uuid4())
         conn.execute(
             'INSERT INTO "Chain" ("id", "chain", "group", "gpu") VALUES (%s, %s, %s, %s)',
@@ -104,9 +114,9 @@ def chained(conn):
         steps = [str(uuid.uuid4()) for _ in goals]
         for at, (job_id, goal) in enumerate(zip(steps, goals, strict=True)):
             conn.execute(
-                'INSERT INTO "Job" ("id", "goal", "group", "chainId", "step", "makesRun", "takesRun")'
-                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (job_id, goal, "test", chain_id, at, at == makes, at in takes),
+                'INSERT INTO "Job" ("id", "goal", "group", "chainId", "step", "makesRun", "takesRun", "makesLadder",'
+                ' "makesRelease") VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)',
+                (job_id, goal, "test", chain_id, at, at == makes, at in takes, at == ladder, at == release),
             )
         return [chain_id, *steps]
 
@@ -159,6 +169,25 @@ def test_the_run_a_step_made_goes_to_the_steps_that_take_it(conn, chained) -> No
     assert [row[2] for row in step_rows(conn, chain_id)[1:]] == [[], ["RUN=/repo/ml/artifacts/wake/runs/r1"]]
 
 
+def test_the_ladder_a_step_read_is_kept_on_its_chain(conn, chained) -> None:
+    goals = [f"t10-{uuid.uuid4().hex[:6]}" for _ in range(2)]
+    chain_id, *_ = chained(goals, ladder=0)
+    taken = jobs.claim(conn, "w1", "abc", False, goals)
+    assert taken.makes_ladder
+    rows = [{"row": "kl", "choosable": True, "figures": {"threshold_permille": 790}}]
+    jobs.finish(conn, taken, "DONE", 0, 1, [], ladder=rows)
+    assert conn.execute('SELECT "ladder" FROM "Chain" WHERE "id" = %s', (chain_id,)).fetchone()[0] == rows
+
+
+def test_a_release_step_is_claimed_as_one_so_the_worker_sends_what_it_packs(conn, chained) -> None:
+    goals = [f"t10-{uuid.uuid4().hex[:6]}" for _ in range(2)]
+    chained(goals, release=1)
+    first = jobs.claim(conn, "w1", "abc", False, goals)
+    assert not first.makes_release, "negative control: the step before it"
+    jobs.finish(conn, first, "DONE", 0, 1, [])
+    assert jobs.claim(conn, "w1", "abc", False, goals).makes_release
+
+
 def test_a_broken_step_stops_the_steps_after_it(conn, chained) -> None:
     goals = [f"t10-{uuid.uuid4().hex[:6]}" for _ in range(3)]
     chain_id, *_ = chained(goals)
@@ -177,7 +206,7 @@ def test_the_worker_role_runs_a_chain_but_cannot_rename_it(chained) -> None:
     chain_id, *_ = chained(goals, makes=0, takes=(1,))
     with psycopg.connect(ROLE_URL, autocommit=True) as role:
         taken = jobs.claim(role, "w1", "abc", False, goals)
-        jobs.finish(role, taken, "DONE", 0, 1, ["wake/runs/r1"], run="/repo/ml/artifacts/wake/runs/r1")
+        jobs.finish(role, taken, "DONE", 0, 1, ["wake/runs/r1"], run="/repo/ml/artifacts/wake/runs/r1", ladder=[])
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             role.execute("""UPDATE "Chain" SET "chain" = 'other' WHERE "id" = %s""", (chain_id,))
 

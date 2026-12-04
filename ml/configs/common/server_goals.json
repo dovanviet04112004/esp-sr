@@ -51,6 +51,7 @@
     {"goal": "detect-ptq", "group": "detect", "gpu": true, "params": ["RUN", "SPLIT", "LIMIT", "SRPIPE_CHIP"]},
     {"goal": "detect-eval", "group": "detect", "gpu": true, "params": ["RUN", "SPLIT", "LIMIT", "SRPIPE_CHIP"]},
     {"goal": "detect-deploy", "group": "detect", "gpu": false, "params": ["RUN", "SPLIT", "LIMIT", "SRPIPE_CHIP"]},
+    {"goal": "models-pack", "group": "release", "gpu": false, "params": ["BOARD"]},
     {"goal": "eval-vad", "group": "eval", "gpu": false, "params": []},
     {"goal": "eval-agc", "group": "eval", "gpu": false, "params": []},
     {"goal": "eval-ns", "group": "eval", "gpu": false, "params": []},
@@ -62,26 +63,34 @@
     {
       "chain": "wake",
       "group": "wake",
-      "description": "Wake from its split to the .espdl of one int8 row: features, train, PTQ, deploy",
+      "description": "Wake from its split to a models release: features, train, PTQ, deploy one int8 row, pack each board's image",
+      "model": "wake",
+      "data": {"config": "ml/configs/models/wake.yaml", "key": "train.split", "splits": "ml/data/splits/wake"},
       "params": ["SET", "ROW", "CALIBRATIONS", "SRPIPE_CHIP"],
+      "fixed": ["ROW=kl"],
       "steps": [
         {"goal": "wake-features"},
         {"goal": "wake-train", "run": "makes"},
-        {"goal": "wake-ptq", "run": "takes"},
-        {"goal": "wake-deploy", "run": "takes", "needs": ["ROW"]}
+        {"goal": "wake-ptq", "run": "takes", "ladder": true},
+        {"goal": "wake-deploy", "run": "takes", "needs": ["ROW"], "deploys": true},
+        {"goal": "models-pack", "release": true}
       ]
     },
     {
       "chain": "command",
       "group": "command",
-      "description": "The command CTC from its split to the .espdl of one int8 row: features, train, PTQ, thresholds, deploy",
+      "description": "The command CTC from its split to a models release: features, train, PTQ, thresholds, deploy, pack",
+      "model": "command",
+      "data": {"config": "ml/configs/models/command_ctc.yaml", "key": "split.version", "splits": "ml/data/splits/command"},
       "params": ["SET", "ROW", "CONTRACT", "HOLD", "SRPIPE_CHIP"],
+      "fixed": ["ROW=percentile"],
       "steps": [
         {"goal": "ctc-features"},
         {"goal": "ctc-train", "run": "makes"},
-        {"goal": "ctc-ptq", "run": "takes"},
+        {"goal": "ctc-ptq", "run": "takes", "ladder": true},
         {"goal": "ctc-thresholds", "run": "takes", "needs": ["ROW"]},
-        {"goal": "ctc-deploy", "run": "takes", "needs": ["ROW"]}
+        {"goal": "ctc-deploy", "run": "takes", "needs": ["ROW"], "deploys": true},
+        {"goal": "models-pack", "release": true}
       ]
     }
   ]

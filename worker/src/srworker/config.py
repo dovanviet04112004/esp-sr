@@ -3,18 +3,29 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REQUIRED = ("WORKER_DATABASE_URL", "WORKER_MINIO_ENDPOINT", "WORKER_MINIO_ACCESS_KEY", "WORKER_MINIO_SECRET_KEY")
+API_REQUIRED = ("WORKER_API_URL", "WORKER_API_TOKEN")
+TOKEN = re.compile(r"^[0-9a-f]{64}$")
 TRUE = {"1", "true", "yes"}
 
 
 class ConfigError(RuntimeError):
     """A variable the worker cannot start without is missing or malformed."""
+
+
+@dataclass(frozen=True)
+class Api:
+    """Where the api answers and this machine's release token, which never reaches a job (KEHOACH 10.10)."""
+
+    url: str
+    token: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -31,6 +42,7 @@ class Config:
     poll_s: float
     beat_s: float
     cancel_grace_s: float
+    api: Api
 
 
 def _seconds(env: Mapping[str, str], key: str, default: float) -> float:
@@ -42,6 +54,32 @@ def _seconds(env: Mapping[str, str], key: str, default: float) -> float:
     if value <= 0:
         raise ConfigError(f"{key} must be above zero")
     return value
+
+
+def machine_name(env: Mapping[str, str] = os.environ) -> str:
+    """How this machine shows in the Worker table, and the name its release token stands for."""
+    return env.get("WORKER_NAME") or socket.gethostname()
+
+
+def own_token(env: Mapping[str, str] = os.environ) -> str | None:
+    """This machine's release token when worker/.env holds one; one of another shape stops at once."""
+    token = env.get("WORKER_API_TOKEN") or None
+    if token is not None and not TOKEN.match(token):
+        raise ConfigError("WORKER_API_TOKEN must be the 64 hex characters make release-token wrote")
+    return token
+
+
+def load_api(env: Mapping[str, str] = os.environ) -> Api:
+    """The api and this machine's release token, for the worker and make release alike; malformed stops at once."""
+    missing = [key for key in API_REQUIRED if not env.get(key)]
+    if missing:
+        raise ConfigError(
+            f"set {', '.join(missing)} in worker/.env (see worker/.env.example; make release-token writes the token)"
+        )
+    url = env["WORKER_API_URL"].rstrip("/")
+    if not url.startswith(("http://", "https://")):
+        raise ConfigError("WORKER_API_URL is the api's address with its /api prefix, such as http://127.0.0.1:8080/api")
+    return Api(url, own_token(env) or "")
 
 
 def load(env: Mapping[str, str] = os.environ) -> Config:
@@ -56,10 +94,11 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         minio_secret_key=env["WORKER_MINIO_SECRET_KEY"],
         minio_secure=env.get("WORKER_MINIO_SECURE", "").lower() in TRUE,
         log_bucket=env.get("WORKER_LOG_BUCKET", "logs"),
-        name=env.get("WORKER_NAME") or socket.gethostname(),
+        name=machine_name(env),
         gpu=env.get("WORKER_GPU", "").lower() in TRUE,
         repo_root=Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT),
         poll_s=_seconds(env, "WORKER_POLL_S", 5.0),
         beat_s=_seconds(env, "WORKER_BEAT_S", 5.0),
         cancel_grace_s=_seconds(env, "WORKER_CANCEL_GRACE_S", 60.0),
+        api=load_api(env),
     )

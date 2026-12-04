@@ -86,6 +86,25 @@ def test_a_goal_gets_the_machines_python_not_the_workers_and_no_worker_settings(
     assert [line.strip() for line in lines] == ["- -"]
 
 
+LADDER = """rows:
+  float: {unit_error_rate: 0.36, best_right: 170/209}
+  kl: {calibration: kl, threshold_permille: 790, val_recall: 0.91, int16_ops: []}
+"""
+
+
+def test_a_ladder_gives_its_rows_with_the_float_reference_not_choosable(tmp_path: Path) -> None:
+    (tmp_path / "int8").mkdir()
+    (tmp_path / "int8" / "ladder.yaml").write_text(LADDER)
+    chips = {"default": "esp32s3", "int8_dirs": {"esp32s3": "int8", "esp32s31": "int8_esp32s31"}}
+    rows = run_make.ladder_rows([f"RUN={tmp_path}", "ROW=kl"], chips)
+    assert rows == [
+        {"row": "float", "choosable": False, "figures": {"unit_error_rate": 0.36, "best_right": "170/209"}},
+        {"row": "kl", "choosable": True, "figures": {"threshold_permille": 790, "val_recall": 0.91}},
+    ]
+    assert run_make.ladder_rows([f"RUN={tmp_path}", "SRPIPE_CHIP=esp32s31"], chips) == [], "S31 rows: int8_esp32s31"
+    assert run_make.ladder_rows(["ROW=kl"], chips) == []
+
+
 def test_new_runs_are_told_apart_from_old_ones(tmp_path: Path) -> None:
     (tmp_path / "ml/artifacts/wake/runs/old").mkdir(parents=True)
     before = run_make.runs(tmp_path)

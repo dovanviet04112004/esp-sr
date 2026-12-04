@@ -11,7 +11,7 @@ import time
 
 import psycopg
 
-from srworker import catalog, config, jobs, run_make
+from srworker import catalog, config, jobs, release, run_make
 from srworker.storage import LogSink
 
 log = logging.getLogger("srworker")
@@ -30,6 +30,13 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
         return False
     log.info("job %s: make %s %s", job.id, job.goal, " ".join(job.params))
     sink = LogSink(cfg, job.id)
+    named: list[str] = []
+
+    def write(line: str) -> None:
+        sink.write(line)
+        if job.makes_release and line.startswith(release.PREFIX):
+            named.append(line)
+
     try:
         argv = catalog.argv(goals[job.goal], job.params)
     except catalog.ParamError as error:
@@ -43,7 +50,7 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
         sink.flush()
         return jobs.beat(conn, job.id, sink.chunks) != "CANCELLING"
 
-    outcome = run_make.run(argv, cfg.repo_root, os.environ, sink.write, keep_going, cfg.beat_s, cfg.cancel_grace_s)
+    outcome = run_make.run(argv, cfg.repo_root, os.environ, write, keep_going, cfg.beat_s, cfg.cancel_grace_s)
     sink.flush()
     made = sorted(run_make.runs(cfg.repo_root) - before)
     status = "CANCELLED" if outcome.cancelled else "DONE" if outcome.exit_code == 0 else "FAILED"
@@ -53,7 +60,17 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
         status, reason = "FAILED", "RUN_UNCLEAR"
         sink.write(f"the chain takes one new run from this step; it made {len(made)}\n")
         sink.flush()
-    jobs.finish(conn, job, status, outcome.exit_code, sink.chunks, made, reason, run)
+    if job.makes_release and status == "DONE":
+        refused = release.send_declared(cfg.api, named, cfg.repo_root, commit, job.chain_id, sink.write)
+        sink.flush()
+        if refused:
+            status, reason = "FAILED", refused
+    ladder = (
+        run_make.ladder_rows(job.params, catalog.load_chips(cfg.repo_root))
+        if job.makes_ladder and status == "DONE"
+        else None
+    )
+    jobs.finish(conn, job, status, outcome.exit_code, sink.chunks, made, reason, run, ladder)
     log.info("job %s: %s, exit %s, %d new runs", job.id, status, outcome.exit_code, len(made))
     return True
 
@@ -64,6 +81,7 @@ def main() -> int:
         cfg = config.load()
         goals = catalog.load(cfg.repo_root)
         chains = catalog.load_chains(cfg.repo_root, goals)
+        models = catalog.load_models(cfg.repo_root)
     except (config.ConfigError, catalog.CatalogueError) as error:
         log.error("%s", error)
         return 2
@@ -80,7 +98,7 @@ def main() -> int:
     with psycopg.connect(cfg.database_url, autocommit=True) as conn:
         log.info("%s at %s, %d goals, %d chains, gpu=%s", cfg.name, commit[:8], len(goals), len(chains), cfg.gpu)
         while not stopping:
-            jobs.announce(conn, cfg.name, cfg.gpu, commit, goals, chains)
+            jobs.announce(conn, cfg.name, cfg.gpu, commit, goals, chains, models)
             if not take_one(conn, cfg, goals, commit):
                 time.sleep(cfg.poll_s)
     return 0

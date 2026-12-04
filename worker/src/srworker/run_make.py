@@ -11,6 +11,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 RUNS = "ml/artifacts/*/runs/*"
 # A job runs as make typed at a terminal: the worker's make, uv virtualenv and WORKER_ settings stay out.
 OUTER = {
@@ -41,6 +43,33 @@ def runs(repo: Path) -> set[str]:
 def run_made(repo: Path, made: list[str]) -> str | None:
     """The one run a chain's step made, as an absolute path for RUN=; None when it made none or several."""
     return str(repo / "ml" / "artifacts" / made[0]) if len(made) == 1 else None
+
+
+def ladder_rows(params: list[str], chips: dict) -> list[dict]:
+    """The int8 rows a PTQ step wrote under its RUN=, in its chip's int8 folder of chip.yaml; a row with a
+    calibration is one a person may pick, the float row is the reference beside them (KEHOACH 10.9)."""
+    given = dict(param.split("=", 1) for param in params if "=" in param)
+    run = given.get("RUN")
+    folder = chips["int8_dirs"].get(given.get("SRPIPE_CHIP", chips["default"]))
+    if not run or not folder:
+        return []
+    ladder = Path(run) / folder / "ladder.yaml"
+    if not ladder.is_file():
+        return []
+    rows = (yaml.safe_load(ladder.read_text(encoding="utf-8")) or {}).get("rows") or {}
+    return [
+        {
+            "row": name,
+            "choosable": "calibration" in figures,
+            "figures": {
+                key: value
+                for key, value in figures.items()
+                if key != "calibration" and isinstance(value, (int, float, str)) and not isinstance(value, bool)
+            },
+        }
+        for name, figures in rows.items()
+        if isinstance(figures, dict)
+    ]
 
 
 def job_env(env: Mapping[str, str]) -> dict[str, str]:

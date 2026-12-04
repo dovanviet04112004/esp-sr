@@ -23,10 +23,12 @@ UPDATE "Job" SET "status" = 'RUNNING', "host" = %(host)s, "commit" = %(commit)s,
     ORDER BY j."createdAt", j."step" NULLS FIRST, j."id"
     FOR UPDATE OF j SKIP LOCKED
     LIMIT 1)
-RETURNING "id", "goal", "params", "chainId", "makesRun"
+RETURNING "id", "goal", "params", "chainId", "makesRun", "makesLadder", "makesRelease"
 """
 
 PIN = """UPDATE "Chain" SET "host" = %(host)s WHERE "id" = %(chain)s AND "host" IS NULL"""
+
+LADDER = """UPDATE "Chain" SET "ladder" = %(ladder)s WHERE "id" = %(chain)s"""
 
 HAND_RUN = """
 WITH chain AS (UPDATE "Chain" SET "run" = %(run)s WHERE "id" = %(chain)s)
@@ -48,10 +50,10 @@ UPDATE "Job" SET "status" = %(status)s, "exitCode" = %(exit_code)s, "reason" = %
 """
 
 ANNOUNCE = """
-INSERT INTO "Worker" ("name", "gpu", "commit", "goals", "chains", "beatAt")
-VALUES (%(name)s, %(gpu)s, %(commit)s, %(goals)s, %(chains)s, now())
+INSERT INTO "Worker" ("name", "gpu", "commit", "goals", "chains", "models", "beatAt")
+VALUES (%(name)s, %(gpu)s, %(commit)s, %(goals)s, %(chains)s, %(models)s, now())
 ON CONFLICT ("name") DO UPDATE SET "gpu" = EXCLUDED."gpu", "commit" = EXCLUDED."commit", "goals" = EXCLUDED."goals",
-       "chains" = EXCLUDED."chains", "beatAt" = EXCLUDED."beatAt"
+       "chains" = EXCLUDED."chains", "models" = EXCLUDED."models", "beatAt" = EXCLUDED."beatAt"
 """
 
 
@@ -62,6 +64,8 @@ class Claimed:
     params: list[str]
     chain_id: str | None = None
     makes_run: bool = False
+    makes_ladder: bool = False
+    makes_release: bool = False
 
 
 def claim(conn: psycopg.Connection, host: str, commit: str, gpu: bool, goals: list[str]) -> Claimed | None:
@@ -73,7 +77,7 @@ def claim(conn: psycopg.Connection, host: str, commit: str, gpu: bool, goals: li
         if row[3] is not None:
             conn.execute(PIN, {"host": host, "chain": row[3]})
             conn.execute("SELECT settle_chain(%s)", (row[3],))
-    return Claimed(row[0], row[1], list(row[2] or []), row[3], bool(row[4]))
+    return Claimed(row[0], row[1], list(row[2] or []), row[3], bool(row[4]), bool(row[5]), bool(row[6]))
 
 
 def beat(conn: psycopg.Connection, job_id: str, chunks: int, progress: float | None = None) -> str:
@@ -91,8 +95,9 @@ def finish(
     new_runs: list[str],
     reason: str | None = None,
     run: str | None = None,
+    ladder: list[dict] | None = None,
 ) -> None:
-    """Record how a job ended; a chain's step also hands its run on, or stops the steps after it."""
+    """Record how a job ended; a chain's step also hands its run or ladder on, or stops the steps after it."""
     with conn.transaction():
         conn.execute(
             FINISH,
@@ -109,6 +114,8 @@ def finish(
             return
         if run is not None:
             conn.execute(HAND_RUN, {"chain": job.chain_id, "run": run})
+        if ladder is not None:
+            conn.execute(LADDER, {"chain": job.chain_id, "ladder": Jsonb(ladder)})
         if status == "DONE":
             conn.execute("SELECT settle_chain(%s)", (job.chain_id,))
         else:
@@ -116,11 +123,18 @@ def finish(
 
 
 def announce(
-    conn: psycopg.Connection, name: str, gpu: bool, commit: str, goals: dict[str, Goal], chains: dict[str, Chain]
+    conn: psycopg.Connection,
+    name: str,
+    gpu: bool,
+    commit: str,
+    goals: dict[str, Goal],
+    chains: dict[str, Chain],
+    models: dict[str, dict] | None = None,
 ) -> None:
-    """Report this machine and its commit's catalogue; the api takes only goals and chains a live worker reported."""
+    """Report this machine, its catalogue and deployed models; the api takes only what a live worker reported."""
     rows = {
         "goals": Jsonb([goal.as_row() for goal in goals.values()]),
         "chains": Jsonb([chain.as_row() for chain in chains.values()]),
+        "models": Jsonb(models or {}),
     }
     conn.execute(ANNOUNCE, {"name": name, "gpu": gpu, "commit": commit, **rows})
