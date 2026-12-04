@@ -24,6 +24,11 @@ export interface DeviceRow {
   owner: { id: string; name: string; email: string } | null;
   heartbeat: Record<string, unknown> | null;
   sensors: Record<string, unknown> | null;
+  commandSet: { id: string; name: string } | null;
+  commandsVersion: number | null;
+  commandsSentAt: string | null;
+  commandsBehind: boolean;
+  commandsRefusal: string | null;
 }
 
 export interface DeviceEventRow {

@@ -1,11 +1,12 @@
 "use client";
 
 import { Button } from "@cloudflare/kumo";
-import { ArrowSquareOutIcon, CheckIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CheckIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
+import { SendSet, useCommandSets } from "@/components/commands/send-set";
 import { AddDevices } from "@/components/devices/add-devices";
 import { AcceptDevices, EditDevices } from "@/components/devices/owner-dialogs";
 import { CHIP_NAME, DeviceCell, useDeviceColumns, useSeen } from "@/components/devices/shared";
@@ -22,7 +23,7 @@ import { useUrlState } from "@/lib/url-state";
 const kPage = 50;
 // The right column names a few boards and leaves the rest to the filter.
 const kAsideRows = 5;
-const DEFAULTS = { q: "", show: "", chip: "" };
+const DEFAULTS = { q: "", show: "", chip: "", commandSetId: "" };
 
 function pageOf(filter: URLSearchParams, skip: number, take: number): Promise<Page<DeviceRow>> {
   const query = new URLSearchParams(filter);
@@ -55,6 +56,8 @@ function DevicesList() {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [taking, setTaking] = useState<DeviceRow[] | null>(null);
   const [editing, setEditing] = useState<DeviceRow[] | null>(null);
+  const [sendingTo, setSendingTo] = useState<string[] | null>(null);
+  const sets = useCommandSets(staff);
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -71,6 +74,9 @@ function DevicesList() {
   }
   if (url.chip) {
     filter.set("chip", url.chip);
+  }
+  if (url.commandSetId) {
+    filter.set("commandSetId", url.commandSetId);
   }
   const key = filter.toString();
   useEffect(() => setChosen(new Set()), [key]);
@@ -92,7 +98,7 @@ function DevicesList() {
   const rows = devices.data?.pages.flatMap((page) => page.rows);
   const first = devices.data?.pages[0];
   const tally = counts.data;
-  const filtered = url.q !== "" || url.show !== "" || url.chip !== "";
+  const filtered = url.q !== "" || url.show !== "" || url.chip !== "" || url.commandSetId !== "";
   const onlyWaiting = url.show === "pending" && url.q === "" && url.chip === "";
 
   const actionsOf = (row: DeviceRow): RowAction[] =>
@@ -170,6 +176,18 @@ function DevicesList() {
               items: { "": t("chipAll"), ...CHIP_NAME },
               counts: tally ? { "": tally.all, ...tally.chips } : undefined,
             },
+            ...(staff
+              ? [
+                  {
+                    key: "set",
+                    label: t("commandSet"),
+                    value: url.commandSetId,
+                    onChange: (next: string) => setUrl({ commandSetId: next }),
+                    items: { "": t("setAll"), ...Object.fromEntries((sets.data?.rows ?? []).map((one) => [one.id, one.name])) },
+                    searchable: true,
+                  },
+                ]
+              : []),
           ]}
         />
         <DataTable
@@ -191,11 +209,17 @@ function DevicesList() {
           onChosenChange={setChosen}
           bulk={(picked) => {
             const pending = picked.filter((row) => row.status === "PENDING");
+            const active = picked.filter((row) => row.status === "ACTIVE");
             return (
               <>
                 {pending.length > 0 ? (
                   <Button variant="primary" icon={CheckIcon} onClick={() => setTaking(pending)}>
                     {t("accept", { count: pending.length })}
+                  </Button>
+                ) : null}
+                {active.length > 0 ? (
+                  <Button variant="secondary" icon={PaperPlaneTiltIcon} onClick={() => setSendingTo(active.map((row) => row.deviceId))}>
+                    {t("sendSetMany", { count: active.length })}
                   </Button>
                 ) : null}
                 <Button variant="secondary" icon={PencilSimpleIcon} onClick={() => setEditing(picked)}>
@@ -226,6 +250,9 @@ function DevicesList() {
           onOpenChange={(open) => !open && setTaking(null)}
           onDone={() => setChosen(new Set())}
         />
+      ) : null}
+      {staff && sendingTo ? (
+        <SendSet deviceIds={sendingTo} open onOpenChange={(open) => !open && setSendingTo(null)} onDone={() => setChosen(new Set())} />
       ) : null}
       {staff && editing ? (
         <EditDevices chosen={editing} open onOpenChange={(open) => !open && setEditing(null)} onDone={() => setChosen(new Set())} />

@@ -7,7 +7,7 @@ import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { EventsCard, HealthCard, SensorsCard, SoundCard } from "@/components/devices/device-cards";
+import { CommandsCard, EventsCard, HealthCard, SensorsCard, SoundCard } from "@/components/devices/device-cards";
 import { AcceptDevices, EditDevice } from "@/components/devices/owner-dialogs";
 import { ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
@@ -103,6 +103,7 @@ export default function DevicePage() {
         {held ? (
           <div className="flex flex-col gap-6">
             <HealthCard device={held} />
+            {waiting ? null : <CommandsCard device={held} staff={staff} />}
             <SoundCard device={held} />
             {held.sensors ? <SensorsCard device={held} /> : null}
             <EventsCard device={held} />

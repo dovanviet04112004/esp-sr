@@ -1,9 +1,12 @@
 "use client";
 
-import { LayerCard } from "@cloudflare/kumo";
-import { HeartbeatIcon, PulseIcon, WaveformIcon } from "@phosphor-icons/react";
+import { Button, LayerCard } from "@cloudflare/kumo";
+import { HeartbeatIcon, ListBulletsIcon, PaperPlaneTiltIcon, PulseIcon, WaveformIcon } from "@phosphor-icons/react";
 import { useFormatter, useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+
+import { SendSet } from "@/components/commands/send-set";
+import { Link } from "@/i18n/navigation";
 
 import { Facts } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
@@ -214,6 +217,49 @@ export function SensorsCard({ device }: { device: DeviceDetail }) {
           [t("adc"), adc ? adc.join(" · ") : common("empty")],
         ]}
       />
+    </BoardCard>
+  );
+}
+
+// The board's refusal codes (host/commands.py); one it may add later reads as itself.
+const REFUSALS = new Set(["COMMANDS_INVALID", "COMMANDS_REFUSED", "COMMANDS_NOT_SAVED"]);
+
+/** The command set the board was sent, whether its latest edit reached it, and what the board said about it (KEHOACH 10.6). */
+export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: boolean }) {
+  const t = useTranslations("devices");
+  const c = useTranslations("commands");
+  const [sending, setSending] = useState(false);
+  const [code, line] = device.commandsRefusal?.split(":") ?? [];
+  return (
+    <BoardCard title={t("commandsTitle")} at={device.commandsSentAt}>
+      {device.commandSet ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={`/command-sets/${device.commandSet.id}`} className="font-medium text-kumo-link hover:underline">
+              {device.commandSet.name}
+            </Link>
+            {code ? <StatePill tone="bad">{c("refused")}</StatePill> : device.commandsBehind ? <StatePill tone="waiting">{c("behind")}</StatePill> : null}
+          </div>
+          {code ? (
+            <p className="m-0 text-pretty text-kumo-danger">
+              {REFUSALS.has(code) ? c(`refusal_${code}` as "refusal_COMMANDS_INVALID") : code}
+              {line ? ` · ${c("refusedLine", { id: line })}` : null}
+            </p>
+          ) : !device.online ? (
+            <p className="m-0 text-pretty text-kumo-subtle">{t("commandsOffline")}</p>
+          ) : null}
+        </div>
+      ) : (
+        <Quiet icon={<ListBulletsIcon size={16} className="shrink-0" aria-hidden />}>{t("noCommandSet")}</Quiet>
+      )}
+      {staff ? (
+        <>
+          <Button variant="secondary" size="sm" icon={PaperPlaneTiltIcon} className="self-start" onClick={() => setSending(true)}>
+            {device.commandSet ? t("changeSet") : t("pickSet")}
+          </Button>
+          {sending ? <SendSet deviceIds={[device.deviceId]} current={device.commandSet?.id} open onOpenChange={setSending} /> : null}
+        </>
+      ) : null}
     </BoardCard>
   );
 }

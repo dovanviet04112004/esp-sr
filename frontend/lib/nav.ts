@@ -73,6 +73,7 @@ export interface EntryGroup {
 }
 
 const EVERYONE = ROLES;
+const STAFF: readonly Role[] = ["ADMIN", "ENGINEER"];
 
 /** Entries by what somebody is doing, sibling pages as tabs of one entry (KEHOACH 10.12).
  *  Only pages that exist: each task adds its rows from the plan's table, so no link leads nowhere.
@@ -85,6 +86,10 @@ const NAV: NavGroup[] = [
   {
     key: "groupOps",
     items: [{ href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, badge: "pending" }],
+  },
+  {
+    key: "groupSamples",
+    items: [{ href: "/command-sets", key: "commandSets", icon: TextAaIcon, roles: STAFF, section: "language" }],
   },
   {
     key: "groupMe",

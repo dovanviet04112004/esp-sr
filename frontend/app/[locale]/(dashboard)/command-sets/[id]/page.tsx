@@ -1,0 +1,237 @@
+"use client";
+
+import { Banner, Button, Input, LayerCard, LayerDialog } from "@cloudflare/kumo";
+import { PaperPlaneTiltIcon, PencilSimpleIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useParams } from "next/navigation";
+import { useFormatter, useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+
+import { CommandEditor, editable, faultsOf, sendable, type CommandSetDetail, type EditedLine } from "@/components/commands/command-editor";
+import { DeviceCell, OnlinePill } from "@/components/devices/shared";
+import { useCrumb } from "@/components/nav/breadcrumb";
+import { Failed } from "@/components/ui/failed";
+import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
+import { StatePill } from "@/components/ui/pill";
+import { SkeletonLine } from "@/components/ui/skeleton";
+import { Link, useRouter } from "@/i18n/navigation";
+import { api, ApiError } from "@/lib/api";
+
+/** One command set: its lines edited in place, the boards that use it and their state (KEHOACH 10.12). */
+export default function CommandSetPage() {
+  const t = useTranslations("commands");
+  const common = useTranslations("common");
+  const format = useFormatter();
+  const router = useRouter();
+  const cache = useQueryClient();
+  const { id } = useParams<{ id: string }>();
+  const set = useQuery({ queryKey: ["command-sets", "one", id], queryFn: () => api<CommandSetDetail>(`/command-sets/${id}`) });
+  const held = set.data;
+  useCrumb(held?.name);
+  const [lines, setLines] = useState<EditedLine[] | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+
+  useEffect(() => {
+    if (held) {
+      setLines(editable(held.commands));
+    }
+  }, [held]);
+
+  const refresh = () => {
+    void cache.invalidateQueries({ queryKey: ["command-sets"] });
+    void cache.invalidateQueries({ queryKey: ["devices"] });
+  };
+  const save = useMutation({
+    mutationFn: () => api<CommandSetDetail>(`/command-sets/${id}`, { method: "PATCH", json: { commands: sendable(lines ?? []) } }),
+    onSuccess: refresh,
+  });
+  const resend = useMutation({ mutationFn: () => api<{ sent: string[] }>(`/command-sets/${id}/send-behind`, { method: "POST" }), onSuccess: refresh });
+  const remove = useMutation({
+    mutationFn: () => api<void>(`/command-sets/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: ["command-sets"] });
+      router.replace("/command-sets");
+    },
+  });
+
+  if (set.isError) {
+    return (
+      <>
+        <PageHeader title={t("title")} />
+        <Failed onRetry={() => void set.refetch()} />
+      </>
+    );
+  }
+
+  const dirty = held !== undefined && lines !== null && JSON.stringify(sendable(lines)) !== JSON.stringify(sendable(editable(held.commands)));
+  const refusal = save.error instanceof ApiError ? save.error : null;
+  const faults = refusal ? faultsOf(refusal.code, refusal.fields, (key) => t(key)) : {};
+  const resendFault = resend.error instanceof ApiError && resend.error.code === "BROKER_DOWN" ? t("brokerDown") : t("sendFailed");
+
+  return (
+    <>
+      <PageHeader
+        title={held?.name ?? t("title")}
+        description={held?.note ?? undefined}
+        meta={held && held.behindCount > 0 ? <StatePill tone="waiting">{t("behindCount", { count: held.behindCount })}</StatePill> : undefined}
+      />
+      <PageLayout
+        aside={
+          <>
+            <AsideCard title={t("factsTitle")}>
+              {held ? (
+                <Facts
+                  rows={[
+                    [t("commandCount"), held.commandCount],
+                    [t("deviceCount"), held.deviceCount],
+                    [t("updatedAt"), format.dateTime(new Date(held.updatedAt), "medium")],
+                  ]}
+                />
+              ) : (
+                <SkeletonLine minWidth={30} maxWidth={60} />
+              )}
+            </AsideCard>
+            {held && held.deviceCount > 0 ? (
+              <AsideCard title={t("usedBy", { count: held.deviceCount })}>
+                <div className="flex flex-col gap-3">
+                  <ul className="-mx-2 -my-1 flex flex-col">
+                    {held.devices.map((one) => (
+                      <li key={one.deviceId}>
+                        <Link
+                          href={`/devices/${one.deviceId}`}
+                          className="flex min-h-11 items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-kumo-tint"
+                        >
+                          <DeviceCell row={one} />
+                          <span className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                            {one.commandsRefusal ? <StatePill tone="bad">{t("refused")}</StatePill> : null}
+                            {one.behind ? <StatePill tone="waiting">{t("behind")}</StatePill> : null}
+                            <OnlinePill online={one.online} />
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                  {held.behindCount > 0 ? (
+                    <Button variant="primary" size="sm" icon={PaperPlaneTiltIcon} className="self-start" loading={resend.isPending} onClick={() => resend.mutate()}>
+                      {t("sendBehind", { count: held.behindCount })}
+                    </Button>
+                  ) : null}
+                  {resend.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={resendFault} /> : null}
+                  {held.deviceCount > held.devices.length ? (
+                    <Link href={`/devices?commandSetId=${id}`} className="text-sm text-kumo-link hover:underline">
+                      {t("seeBoards", { count: held.deviceCount })}
+                    </Link>
+                  ) : null}
+                </div>
+              </AsideCard>
+            ) : null}
+          </>
+        }
+        extra={
+          held ? (
+            <AsideCard title={t("careTitle")}>
+              <div className="flex flex-col gap-2">
+                <Button variant="secondary" icon={PencilSimpleIcon} className="w-full justify-start" onClick={() => setRenaming(true)}>
+                  {t("rename")}
+                </Button>
+                <Button
+                  variant="secondary-destructive"
+                  icon={TrashIcon}
+                  className="w-full justify-start"
+                  disabled={held.deviceCount > 0}
+                  onClick={() => setRemoving(true)}
+                >
+                  {t("delete")}
+                </Button>
+                {held.deviceCount > 0 ? <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("deleteInUse")}</p> : null}
+              </div>
+            </AsideCard>
+          ) : undefined
+        }
+      >
+        <LayerCard>
+          <LayerCard.Secondary className="justify-between">
+            <span>{t("linesTitle")}</span>
+            <span className="text-sm font-normal text-kumo-subtle">{t("linesRule")}</span>
+          </LayerCard.Secondary>
+          <LayerCard.Primary className="flex flex-col gap-4">
+            {lines ? (
+              <CommandEditor lines={lines} onChange={setLines} faults={faults} disabled={save.isPending} />
+            ) : (
+              <SkeletonLine minWidth={40} maxWidth={90} />
+            )}
+            {save.isError && Object.keys(faults).length === 0 ? (
+              <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("saveFailed")} />
+            ) : null}
+            {dirty ? (
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kumo-hairline pt-4">
+                <span className="me-auto text-sm text-kumo-subtle">{held && held.deviceCount > 0 ? t("saveThenSend") : t("unsaved")}</span>
+                <Button variant="secondary" disabled={save.isPending} onClick={() => held && setLines(editable(held.commands))}>
+                  {t("discard")}
+                </Button>
+                <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
+                  {t("save")}
+                </Button>
+              </div>
+            ) : null}
+          </LayerCard.Primary>
+        </LayerCard>
+      </PageLayout>
+
+      {held && renaming ? <RenameSet set={held} open onOpenChange={setRenaming} /> : null}
+      <LayerDialog.Alert open={removing} onOpenChange={setRemoving} dismissDisabled={remove.isPending}>
+        <LayerDialog.Content closeLabel={common("close")}>
+          <LayerDialog.Title>{t("deleteTitle", { name: held?.name ?? "" })}</LayerDialog.Title>
+          <LayerDialog.Description>{t("deleteWarn")}</LayerDialog.Description>
+          <LayerDialog.Body>
+            <div className="flex flex-col gap-3">
+              <p className="m-0 text-sm text-kumo-subtle">{t("deleteBody", { count: held?.commandCount ?? 0 })}</p>
+              {remove.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("deleteFailed")} /> : null}
+            </div>
+          </LayerDialog.Body>
+          <LayerDialog.Actions dismissLabel={common("cancel")}>
+            <LayerDialog.Actions.Primary variant="destructive" loading={remove.isPending} onClick={() => remove.mutate()}>
+              {t("delete")}
+            </LayerDialog.Actions.Primary>
+          </LayerDialog.Actions>
+        </LayerDialog.Content>
+      </LayerDialog.Alert>
+    </>
+  );
+}
+
+function RenameSet({ set, open, onOpenChange }: { set: CommandSetDetail; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useTranslations("commands");
+  const common = useTranslations("common");
+  const cache = useQueryClient();
+  const [name, setName] = useState(set.name);
+  const [note, setNote] = useState(set.note ?? "");
+  const save = useMutation({
+    mutationFn: () => api<CommandSetDetail>(`/command-sets/${set.id}`, { method: "PATCH", json: { name: name.trim(), note: note.trim() || null } }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: ["command-sets"] });
+      onOpenChange(false);
+    },
+  });
+  const fault = save.error instanceof ApiError && save.error.code === "COMMAND_SET_NAME_TAKEN" ? t("nameTaken") : t("saveFailed");
+  return (
+    <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={save.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("rename")}</LayerDialog.Title>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
+            <Input label={t("note")} value={note} onChange={(e) => setNote(e.target.value)} />
+            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={fault} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={save.isPending} disabled={!name.trim()} onClick={() => save.mutate()}>
+            {t("save")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}

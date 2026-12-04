@@ -1,0 +1,216 @@
+"use client";
+
+import { Banner, Button, Input, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
+import { PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useFormatter, useTranslations } from "next-intl";
+import { Suspense, useEffect, useState } from "react";
+
+import type { CommandSetDetail, CommandSetRow } from "@/components/commands/command-editor";
+import { useCommandSets } from "@/components/commands/send-set";
+import { DataTable, type Column } from "@/components/tables/data-table";
+import { FilterBar, useSettled } from "@/components/ui/filter-bar";
+import { PageHeader } from "@/components/ui/page";
+import { StatePill } from "@/components/ui/pill";
+import { useRouter } from "@/i18n/navigation";
+import { api, ApiError } from "@/lib/api";
+import { commandSetSchema } from "@/lib/generated/command_set";
+import type { Page } from "@/lib/socket";
+import { useUrlState } from "@/lib/url-state";
+
+const kPage = 50;
+const PASTE = "paste";
+const DEFAULTS = { q: "" };
+
+function CommandSetsList() {
+  const t = useTranslations("commands");
+  const format = useFormatter();
+  const router = useRouter();
+  const [url, setUrl] = useUrlState(DEFAULTS);
+  const [typed, setTyped] = useState(url.q);
+  const settled = useSettled(typed.trim());
+  const [adding, setAdding] = useState(false);
+
+  useEffect(() => {
+    if (settled !== url.q) {
+      setUrl({ q: settled });
+    }
+  }, [settled, url.q, setUrl]);
+
+  const sets = useInfiniteQuery({
+    queryKey: ["command-sets", "list", url.q],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams({ skip: String(pageParam), take: String(kPage) });
+      if (url.q) {
+        query.set("search", url.q);
+      }
+      return api<Page<CommandSetRow>>(`/command-sets?${query.toString()}`);
+    },
+    getNextPageParam: (last, pages) => {
+      const shown = pages.reduce((sum, one) => sum + one.rows.length, 0);
+      return shown < last.total ? shown : undefined;
+    },
+  });
+  const rows = sets.data?.pages.flatMap((page) => page.rows);
+  const first = sets.data?.pages[0];
+
+  const columns: Column<CommandSetRow>[] = [
+    {
+      id: "name",
+      header: t("name"),
+      priority: 1,
+      card: (row) => row.name,
+      cell: (row) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{row.name}</span>
+          <span className="truncate text-sm text-kumo-subtle">{row.note ?? t("noNote")}</span>
+        </span>
+      ),
+    },
+    { id: "commands", header: t("commandCount"), priority: 1, numeric: true, cell: (row) => format.number(row.commandCount) },
+    {
+      id: "devices",
+      header: t("deviceCount"),
+      priority: 2,
+      cell: (row) => (
+        <span className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
+          {format.number(row.deviceCount)}
+          {row.behindCount > 0 ? <StatePill tone="waiting">{t("behindCount", { count: row.behindCount })}</StatePill> : null}
+        </span>
+      ),
+    },
+    {
+      id: "updated",
+      header: t("updatedAt"),
+      priority: 3,
+      cell: (row) => <span className="whitespace-nowrap">{format.dateTime(new Date(row.updatedAt), "medium")}</span>,
+    },
+  ];
+
+  return (
+    <>
+      <PageHeader
+        title={t("title")}
+        description={t("lead")}
+        actions={
+          <Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>
+            {t("add")}
+          </Button>
+        }
+      />
+      <FilterBar search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }} />
+      <DataTable
+        id="command-sets"
+        columns={columns}
+        rows={rows}
+        keyOf={(row) => row.id}
+        pending={sets.isPending}
+        failed={sets.isError}
+        onRetry={() => void sets.refetch()}
+        empty={url.q ? t("noMatch") : t("empty")}
+        emptyHint={url.q ? t("noMatchHint") : t("emptyHint")}
+        cardLead="name"
+        cardTrailing="commands"
+        rowHref={(row) => `/command-sets/${row.id}`}
+        paging={
+          first
+            ? {
+                shown: rows?.length ?? 0,
+                total: first.total,
+                exact: first.totalIsExact,
+                onMore: sets.hasNextPage ? () => void sets.fetchNextPage() : undefined,
+                loading: sets.isFetchingNextPage,
+              }
+            : undefined
+        }
+      />
+      {adding ? <AddSet open onOpenChange={setAdding} onMade={(id) => router.push(`/command-sets/${id}`)} /> : null}
+    </>
+  );
+}
+
+/** Name a new set and start it from a copy of one already kept, or from a command_set file pasted in. */
+function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (open: boolean) => void; onMade: (id: string) => void }) {
+  const t = useTranslations("commands");
+  const common = useTranslations("common");
+  const cache = useQueryClient();
+  const sets = useCommandSets(open);
+  const [name, setName] = useState("");
+  const [from, setFrom] = useState("");
+  const [pasted, setPasted] = useState("");
+  const source = from || sets.data?.rows[0]?.id || PASTE;
+  const parsed = (() => {
+    try {
+      return commandSetSchema.shape.commands.safeParse((JSON.parse(pasted) as { commands?: unknown }).commands);
+    } catch {
+      return null;
+    }
+  })();
+  const make = useMutation({
+    mutationFn: async () => {
+      const commands =
+        source === PASTE ? parsed?.data : (await api<CommandSetDetail>(`/command-sets/${source}`)).commands.map(({ id, text, response }) => ({ id, text, ...(response ? { response } : {}) }));
+      return api<CommandSetDetail>("/command-sets", { method: "POST", json: { name: name.trim(), commands } });
+    },
+    onSuccess: (made) => {
+      void cache.invalidateQueries({ queryKey: ["command-sets"] });
+      onMade(made.id);
+    },
+  });
+  const fault =
+    make.error instanceof ApiError && make.error.code === "COMMAND_SET_NAME_TAKEN"
+      ? t("nameTaken")
+      : make.error instanceof ApiError && make.error.code === "COMMAND_REPEATED"
+        ? t("pastedRepeated")
+        : t("saveFailed");
+  const ready = name.trim() !== "" && (source !== PASTE || parsed?.success === true);
+  return (
+    <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={make.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("addTitle")}</LayerDialog.Title>
+        <LayerDialog.Description>{t("addLead")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
+            <Select
+              label={t("startFrom")}
+              value={source}
+              onValueChange={(next) => setFrom(String(next ?? ""))}
+              items={{
+                ...Object.fromEntries((sets.data?.rows ?? []).map((one) => [one.id, t("copyOf", { name: one.name })])),
+                [PASTE]: t("pasteJson"),
+              }}
+              className="w-full"
+            />
+            {source === PASTE ? (
+              <Textarea
+                label={t("json")}
+                description={pasted && !parsed?.success ? t("jsonBad") : t("jsonHint")}
+                rows={6}
+                className="font-mono"
+                value={pasted}
+                onChange={(e) => setPasted(e.target.value)}
+              />
+            ) : null}
+            {make.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={fault} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={make.isPending} disabled={!ready} onClick={() => make.mutate()}>
+            {t("addSubmit")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}
+
+/** The command sets boards may be sent, searched and paged by the api (KEHOACH 10.6, 10.12). */
+export default function CommandSetsPage() {
+  return (
+    <Suspense>
+      <CommandSetsList />
+    </Suspense>
+  );
+}
