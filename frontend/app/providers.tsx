@@ -8,6 +8,7 @@ import { createContext, forwardRef, Suspense, useContext, useEffect, useLayoutEf
 
 import { Link } from "@/i18n/navigation";
 import { followHistory, noteShown } from "@/lib/history";
+import { ROLES, type Role } from "@/lib/nav";
 import { followSystem } from "@/lib/theme";
 
 const STALE_MS = 30_000;
@@ -17,6 +18,13 @@ const SidebarSeed = createContext(true);
 /** The rail as the server read it from the cookie, so the first frame draws it where the reader left it. */
 export function useSidebarSeed(): boolean {
   return useContext(SidebarSeed);
+}
+
+const RoleSeed = createContext<Role | null>(null);
+
+/** The role this device held last, as the server read it from the cookie: what the waiting frame is laid out for. */
+export function useRoleSeed(): Role | null {
+  return useContext(RoleSeed);
 }
 
 function build(): QueryClient {
@@ -49,7 +57,7 @@ function HistoryFollower() {
   return null;
 }
 
-export function Providers({ children, sidebarOpen }: { children: ReactNode; sidebarOpen: boolean }) {
+export function Providers({ children, sidebarOpen, roleSeed }: { children: ReactNode; sidebarOpen: boolean; roleSeed?: string }) {
   const [client] = useState(clientForSession);
   const common = useTranslations("common");
 
@@ -60,10 +68,12 @@ export function Providers({ children, sidebarOpen }: { children: ReactNode; side
       <KumoLocaleProvider translations={{ layerDialog: { close: common("close"), cancel: common("cancel") } }}>
         <LinkProvider component={RouterLink}>
           <SidebarSeed.Provider value={sidebarOpen}>
-            <Suspense fallback={null}>
-              <HistoryFollower />
-            </Suspense>
-            {children}
+            <RoleSeed.Provider value={ROLES.find((role) => role === roleSeed) ?? null}>
+              <Suspense fallback={null}>
+                <HistoryFollower />
+              </Suspense>
+              {children}
+            </RoleSeed.Provider>
           </SidebarSeed.Provider>
         </LinkProvider>
       </KumoLocaleProvider>

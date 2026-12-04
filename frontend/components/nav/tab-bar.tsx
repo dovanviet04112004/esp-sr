@@ -5,6 +5,7 @@ import { DotsThreeIcon } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
+import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link, usePathname } from "@/i18n/navigation";
 import { cn } from "@/lib/cn";
 import { entriesFor, entryOf, tabsFor, type NavEntry, type Role } from "@/lib/nav";
@@ -79,6 +80,25 @@ function Tab({ entry, active, waiting }: { entry: NavEntry; active: boolean; wai
       </span>
       <span className="max-w-full truncate">{t(entry.short)}</span>
     </Link>
+  );
+}
+
+/** The bar's slots in skeleton, each icon and label on the line the real one takes. */
+export function TabBarLoading({ slots }: { slots: number }) {
+  if (slots === 0) {
+    return null;
+  }
+  return (
+    <nav inert className={kBar}>
+      {Array.from({ length: slots }, (_, at) => (
+        <span key={at} className={tabClass(false)}>
+          <SkeletonLine className="size-5 rounded-md" />
+          <span className="flex h-4 items-center">
+            <SkeletonLine className="h-2 w-10 rounded-full" />
+          </span>
+        </span>
+      ))}
+    </nav>
   );
 }
 

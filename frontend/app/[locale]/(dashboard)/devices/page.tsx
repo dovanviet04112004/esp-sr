@@ -1,44 +1,35 @@
 "use client";
 
 import { Button } from "@cloudflare/kumo";
-import { ArrowSquareOutIcon, CheckIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { ArrowSquareOutIcon, CheckCircleIcon, CheckIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { SendSet, useCommandSets } from "@/components/commands/send-set";
 import { AddDevices } from "@/components/devices/add-devices";
 import { AcceptDevices, EditDevices } from "@/components/devices/owner-dialogs";
-import { CHIP_NAME, DeviceCell, useDeviceColumns, useSeen } from "@/components/devices/shared";
+import { BoardLinks, CHIP_NAME, useDeviceColumns } from "@/components/devices/shared";
 import { DataTable, type RowAction } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { AsideCard, PageHeader, PageLayout } from "@/components/ui/page";
-import { StatePill } from "@/components/ui/pill";
-import { Link, useRouter } from "@/i18n/navigation";
+import { StatePill, type Tone } from "@/components/ui/pill";
+import { SkeletonLine } from "@/components/ui/skeleton";
+import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
-import { DEVICE_KEYS, useDeviceCounts, useLinkState, type DeviceRow, type Page } from "@/lib/socket";
+import { DEVICE_KEYS, FEW_DEVICES, useDeviceCounts, useFewDevices, useLinkState, type DeviceRow, type LinkState, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
-// The right column names a few boards and leaves the rest to the filter.
-const kAsideRows = 5;
 const DEFAULTS = { q: "", show: "", chip: "", commandSetId: "" };
+const LINK_TONE: Record<LinkState, Tone> = { connecting: "idle", live: "good", down: "waiting" };
 
 function pageOf(filter: URLSearchParams, skip: number, take: number): Promise<Page<DeviceRow>> {
   const query = new URLSearchParams(filter);
   query.set("skip", String(skip));
   query.set("take", String(take));
   return api<Page<DeviceRow>>(`/devices?${query.toString()}`);
-}
-
-/** A few boards of one filter for the right column, read like the list itself. */
-function useFew(show: string, enabled: boolean) {
-  return useQuery({
-    queryKey: DEVICE_KEYS.list(`aside:${show}`),
-    enabled,
-    queryFn: () => pageOf(new URLSearchParams({ show }), 0, kAsideRows),
-  });
 }
 
 /** The boards somebody may see, searched, filtered and paged by the api (KEHOACH 10.6, 10.12). */
@@ -48,7 +39,6 @@ function DevicesList() {
   const { user } = useSession();
   const staff = user?.role !== "USER";
   const link = useLinkState();
-  const seen = useSeen();
   const [url, setUrl] = useUrlState(DEFAULTS);
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
@@ -91,8 +81,8 @@ function DevicesList() {
     },
   });
   const counts = useDeviceCounts();
-  const waiting = useFew("pending", staff && (counts.data?.pending ?? 0) > 0);
-  const offline = useFew("offline", (counts.data?.offline ?? 0) > 0);
+  const waiting = useFewDevices("pending", staff);
+  const offline = useFewDevices("offline");
   const columns = useDeviceColumns(staff);
 
   const rows = devices.data?.pages.flatMap((page) => page.rows);
@@ -114,7 +104,7 @@ function DevicesList() {
       <PageHeader
         title={t("title")}
         description={staff ? t("leadStaff") : t("lead")}
-        meta={<StatePill tone={link === "live" ? "good" : "waiting"}>{link === "live" ? t("live") : t("reconnecting")}</StatePill>}
+        meta={<StatePill tone={LINK_TONE[link]}>{t(`link_${link}`)}</StatePill>}
         actions={
           staff ? (
             <Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>
@@ -126,30 +116,26 @@ function DevicesList() {
 
       <PageLayout
         aside={
-          staff && waiting.data && waiting.data.total > 0 ? (
-            <AsideCard title={t("waitingTitle", { count: waiting.data.total })}>
-              <div className="flex flex-col gap-3">
-                <BoardLinks rows={waiting.data.rows} seen={seen} />
+          staff ? (
+            <AsideCard title={waiting.data && waiting.data.total > 0 ? t("waitingTitle", { count: waiting.data.total }) : t("statusPENDING")}>
+              <Few held={waiting.data} clear={t("waitingNone")}>
                 <Button variant="secondary" size="sm" icon={CheckIcon} className="self-start" onClick={() => setUrl({ show: "pending" })}>
                   {t("waitingPick")}
                 </Button>
-              </div>
+              </Few>
             </AsideCard>
           ) : undefined
         }
         extra={
-          offline.data && offline.data.total > 0 ? (
-            <AsideCard title={t("offlineTitle")}>
-              <div className="flex flex-col gap-3">
-                <BoardLinks rows={offline.data.rows} seen={seen} />
-                {offline.data.total > kAsideRows ? (
-                  <Button variant="ghost" size="sm" className="self-start" onClick={() => setUrl({ show: "offline" })}>
-                    {t("offlineAll", { count: offline.data.total })}
-                  </Button>
-                ) : null}
-              </div>
-            </AsideCard>
-          ) : undefined
+          <AsideCard title={t("offlineTitle")}>
+            <Few held={offline.data} clear={t("offlineNone")}>
+              {offline.data && offline.data.total > FEW_DEVICES ? (
+                <Button variant="ghost" size="sm" className="self-start" onClick={() => setUrl({ show: "offline" })}>
+                  {t("offlineAll", { count: offline.data.total })}
+                </Button>
+              ) : null}
+            </Few>
+          </AsideCard>
         }
       >
         <FilterBar
@@ -261,22 +247,30 @@ function DevicesList() {
   );
 }
 
-/** A few boards of the right column, each opening its own page. */
-function BoardLinks({ rows, seen }: { rows: DeviceRow[]; seen: (at: string | null) => string }) {
+/** A card of the right column from its first frame: skeleton while it loads, the boards, or one line when none waits. */
+function Few({ held, clear, children }: { held: Page<DeviceRow> | undefined; clear: string; children?: ReactNode }) {
+  if (!held) {
+    return (
+      <div className="flex flex-col gap-3">
+        {Array.from({ length: 2 }, (_, at) => (
+          <SkeletonLine key={at} minWidth={45} maxWidth={85} />
+        ))}
+      </div>
+    );
+  }
+  if (held.total === 0) {
+    return (
+      <p className="m-0 flex items-center gap-2.5 text-kumo-subtle">
+        <CheckCircleIcon size={18} weight="fill" className="shrink-0 text-kumo-success" aria-hidden />
+        {clear}
+      </p>
+    );
+  }
   return (
-    <ul className="-mx-2 -my-1 flex flex-col">
-      {rows.map((row) => (
-        <li key={row.deviceId}>
-          <Link
-            href={`/devices/${row.deviceId}`}
-            className="flex min-h-11 items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-kumo-tint"
-          >
-            <DeviceCell row={row} />
-            <span className="shrink-0 text-sm text-kumo-subtle">{seen(row.lastSeenAt)}</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-3">
+      <BoardLinks rows={held.rows} />
+      {children}
+    </div>
   );
 }
 

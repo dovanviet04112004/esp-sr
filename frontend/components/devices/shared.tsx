@@ -4,6 +4,7 @@ import { useFormatter, useNow, useTranslations } from "next-intl";
 
 import type { Column } from "@/components/tables/data-table";
 import { StatePill } from "@/components/ui/pill";
+import { Link } from "@/i18n/navigation";
 import type { DeviceRow } from "@/lib/socket";
 
 // "Last heard" moves on by itself, as a clock on the wall does.
@@ -66,6 +67,23 @@ export function DeviceCell({ row }: { row: Pick<DeviceRow, "deviceId" | "name"> 
         {row.name ? row.deviceId : t("unnamed")}
       </span>
     </span>
+  );
+}
+
+/** A few boards as rows that each open their own page, with when each was last heard. */
+export function BoardLinks({ rows, className }: { rows: Pick<DeviceRow, "deviceId" | "name" | "lastSeenAt">[]; className?: string }) {
+  const seen = useSeen();
+  return (
+    <ul className={className ?? "-mx-2 -my-1 flex flex-col"}>
+      {rows.map((row) => (
+        <li key={row.deviceId}>
+          <Link href={`/devices/${row.deviceId}`} className="flex min-h-11 items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-kumo-tint">
+            <DeviceCell row={row} />
+            <span className="shrink-0 text-sm text-kumo-subtle">{seen(row.lastSeenAt)}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 

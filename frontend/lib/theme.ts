@@ -10,6 +10,8 @@ export const kSidebarCookie = "sidebar";
 
 export const kHomeCookie = "home";
 
+export const kRoleCookie = "role";
+
 const kLangCookie = "lang";
 
 export const kYearSeconds = 31_536_000;
@@ -91,7 +93,7 @@ export function rememberSidebar(open: boolean): void {
   document.cookie = `${kSidebarCookie}=${open ? "open" : "collapsed"}; path=/; max-age=${kYearSeconds}; samesite=lax`;
 }
 
-/** The home this device opened last, which "/" moves to on the server; a hint to draw, not a grant (KEHOACH 9.21.6). */
+/** The home this device opened last, which "/" moves to on the server; a hint to draw, not a grant (KEHOACH 10.12). */
 export function homeOf(raw: string | undefined): string | null {
   return raw !== undefined && kAppPath.test(raw) ? raw : null;
 }
@@ -117,4 +119,9 @@ export function rememberHome(path: string): void {
 
 export function forgetHome(): void {
   document.cookie = `${kHomeCookie}=; path=/; max-age=0; samesite=lax`;
+}
+
+/** The role this device held last, which the frame drawn while the session reopens is laid out for; a hint to draw, not a grant (KEHOACH 10.12). */
+export function rememberRole(role: string | null): void {
+  document.cookie = `${kRoleCookie}=${role ?? ""}; path=/; max-age=${role ? kYearSeconds : 0}; samesite=lax`;
 }

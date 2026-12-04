@@ -78,6 +78,18 @@ const kRereadMs = 2_000;
 
 const EVENTS_KEPT = 50;
 
+// The right column and the home cards name a few boards and leave the rest to the list's filter.
+export const FEW_DEVICES = 5;
+
+/** A few boards of one filter, read like the list itself, for a card that leads to that filter (KEHOACH 10.12). */
+export function useFewDevices(show: "pending" | "offline", enabled = true) {
+  return useQuery({
+    queryKey: DEVICE_KEYS.list(`few:${show}`),
+    enabled,
+    queryFn: () => api<Page<DeviceRow>>(`/devices?show=${show}&take=${FEW_DEVICES}`),
+  });
+}
+
 /** How many boards stand in each state and on each chip; the filter's choices and the menu's waiting count share it. */
 export function useDeviceCounts() {
   return useQuery({ queryKey: DEVICE_KEYS.counts, queryFn: () => api<DeviceCounts>("/devices/counts") });

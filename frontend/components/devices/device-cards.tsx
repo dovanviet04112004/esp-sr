@@ -10,6 +10,7 @@ import { Link } from "@/i18n/navigation";
 
 import { Facts } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
+import { SkeletonLine } from "@/components/ui/skeleton";
 import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
 import type { DeviceDetail } from "@/lib/socket";
@@ -51,6 +52,20 @@ function BoardCard({ title, at, children }: { title: string; at?: string | null;
         ) : null}
       </LayerCard.Secondary>
       <LayerCard.Primary className="@container/card flex flex-col gap-3">{children}</LayerCard.Primary>
+    </LayerCard>
+  );
+}
+
+/** A card of the board's page while the board is still being read: its title in place, its rows in skeleton (KEHOACH 10.12). */
+export function BoardCardLoading({ title, rows }: { title: string; rows: number }) {
+  return (
+    <LayerCard>
+      <LayerCard.Secondary>{title}</LayerCard.Secondary>
+      <LayerCard.Primary className="flex flex-col gap-3.5 py-4">
+        {Array.from({ length: rows }, (_, at) => (
+          <SkeletonLine key={at} minWidth={35} maxWidth={80} />
+        ))}
+      </LayerCard.Primary>
     </LayerCard>
   );
 }

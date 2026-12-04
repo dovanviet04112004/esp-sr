@@ -1,6 +1,7 @@
 "use client";
 
 import { LayerCard } from "@cloudflare/kumo";
+import { CheckCircleIcon } from "@phosphor-icons/react";
 import { useFormatter } from "next-intl";
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -182,6 +183,61 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+interface HomeCardLink {
+  label: string;
+  href?: string;
+  /** Opens the full list in place when no page holds it. */
+  onPick?: () => void;
+}
+
+// Link or button, 44 px under a finger as globals.css makes every button, yet the band keeps one height (KEHOACH 10.12).
+const HOME_LINK =
+  "shrink-0 font-normal text-kumo-link hover:underline pointer-coarse:-my-3 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center";
+
+/** Card anatomy of both home pages: a title strip with one link at its right, rows in the body. */
+export function HomeCard({
+  id,
+  title,
+  link,
+  truncate,
+  children,
+}: {
+  id?: string;
+  title: ReactNode;
+  link?: HomeCardLink;
+  /** Keeps the title on one line, clipping what does not fit. */
+  truncate?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <LayerCard id={id} className={id ? "scroll-mt-20" : undefined}>
+      <LayerCard.Secondary className="justify-between gap-3">
+        <span className={cn("flex min-w-0 items-center gap-2", truncate && "truncate")}>{title}</span>
+        {link?.href ? (
+          <Link href={link.href} className={HOME_LINK}>
+            {link.label}
+          </Link>
+        ) : link?.onPick ? (
+          <button type="button" onClick={link.onPick} className={HOME_LINK}>
+            {link.label}
+          </button>
+        ) : null}
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 p-0 pr-0">{children}</LayerCard.Primary>
+    </LayerCard>
+  );
+}
+
+/** The line a home card shows when nothing in it waits. */
+export function AllClear({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-2.5 px-4 py-3.5 text-kumo-subtle">
+      <CheckCircleIcon size={18} weight="fill" className="shrink-0 text-kumo-success" aria-hidden />
+      {children}
+    </p>
   );
 }
 

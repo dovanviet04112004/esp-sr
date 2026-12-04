@@ -1,8 +1,11 @@
 "use client";
 
+import { Button } from "@cloudflare/kumo";
+import { UserCircleIcon } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 
-import { GlobalSearch } from "@/components/search/global-search";
+import { GlobalSearch, SearchTrigger } from "@/components/search/global-search";
+import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { homeFor, type Role } from "@/lib/nav";
 import { AccountMenu } from "./account-menu";
@@ -12,6 +15,25 @@ import { Breadcrumb } from "./breadcrumb";
 const kBar =
   "sticky top-0 z-30 flex h-[calc(58px+env(safe-area-inset-top))] [view-transition-name:top-bar] items-center gap-2 border-b border-kumo-line bg-kumo-canvas px-4 pt-[env(safe-area-inset-top)]";
 const kSearch = "min-w-0 flex-1 md:w-72 md:flex-none lg:w-80";
+
+/** The bar while the session reopens: every control at its place and size, none of them live yet (KEHOACH 10.12). */
+export function TopBarLoading() {
+  const t = useTranslations("nav");
+  return (
+    <header inert className={kBar}>
+      <img src="/logo.svg" alt="" width={22} height={22} fetchPriority="high" className="block shrink-0 md:hidden" />
+      <div className="hidden min-w-0 flex-1 md:flex">
+        <SkeletonLine minWidth={12} maxWidth={20} />
+      </div>
+      <div className={kSearch}>
+        <SearchTrigger />
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button variant="ghost" shape="square" icon={UserCircleIcon} aria-label={t("account")} />
+      </div>
+    </header>
+  );
+}
 
 /** Kumo's product header: the trail at the left edge, search and the tools at the right; a phone gives the trail's place to search. */
 export function TopBar({ role }: { role: Role }) {

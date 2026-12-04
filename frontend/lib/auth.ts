@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { env } from "./env";
 import type { Role } from "./nav";
-import { kYearSeconds } from "./theme";
+import { kYearSeconds, rememberRole } from "./theme";
 
 const SIGNED_COOKIE = "sr_signed";
 
@@ -78,10 +78,12 @@ export function sessionNow(): Session {
 }
 
 export function holdSession(view: SessionView): void {
+  rememberRole(view.user.role);
   publish({ status: "in", accessToken: view.accessToken, user: view.user });
 }
 
 export function dropSession(): void {
+  rememberRole(null);
   publish({ status: "out", accessToken: null, user: null });
 }
 

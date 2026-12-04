@@ -204,6 +204,9 @@ export interface TabLayout {
   rest: EntryGroup[];
 }
 
+// The phone bar never holds more (KEHOACH 10.12); roles that disagree on the count are drawn with this many.
+const kTabSlots = 5;
+
 export function tabsFor(role: Role): TabLayout {
   const groups = entriesFor(role).map((group) => ({ ...group, entries: group.entries.filter((entry) => !entry.topBar) }));
   const flat = groups.flatMap((group) => group.entries);
@@ -213,4 +216,25 @@ export function tabsFor(role: Role): TabLayout {
     .map((group) => ({ key: group.key, entries: group.entries.filter((entry) => !taken.has(entry.href)) }))
     .filter((group) => group.entries.length > 0);
   return { items, rest };
+}
+
+function slotsOf({ items, rest }: TabLayout): number {
+  return items.length + (rest.length > 0 ? 1 : 0);
+}
+
+export interface Frame {
+  section: boolean;
+  slots: number;
+}
+
+/** The parts of the frame that depend on the account, for the frame drawn while the session reopens: exact for the
+ *  role this device held last, else what every role able to open the path shares, so it holds still (KEHOACH 10.12).
+ */
+export function frameAt(path: string, hint: Role | null): Frame {
+  const seats = hint ? [hint] : ROLES.filter((role) => ownerOf(path)?.roles.includes(role));
+  const slots = new Set(seats.map((role) => slotsOf(tabsFor(role))));
+  return {
+    section: seats.length > 0 && seats.every((role) => siblingsOf(role, path).length > 0),
+    slots: slots.size === 1 ? ([...slots][0] ?? kTabSlots) : kTabSlots,
+  };
 }

@@ -7,7 +7,7 @@ import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { CommandsCard, EventsCard, HealthCard, SensorsCard, SoundCard } from "@/components/devices/device-cards";
+import { BoardCardLoading, CommandsCard, EventsCard, HealthCard, SensorsCard, SoundCard } from "@/components/devices/device-cards";
 import { AcceptDevices, EditDevice } from "@/components/devices/owner-dialogs";
 import { ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
@@ -91,9 +91,9 @@ export default function DevicePage() {
           </AsideCard>
         }
         extra={
-          staff && held ? (
+          staff ? (
             <AsideCard title={t("careTitle")}>
-              <Button variant="secondary" icon={PencilSimpleIcon} className="w-full justify-start" onClick={() => setEditing(true)}>
+              <Button variant="secondary" icon={PencilSimpleIcon} className="w-full justify-start" disabled={!held} onClick={() => setEditing(true)}>
                 {t("edit")}
               </Button>
             </AsideCard>
@@ -109,7 +109,12 @@ export default function DevicePage() {
             <EventsCard device={held} />
           </div>
         ) : (
-          <SkeletonLine className="h-40 w-full" />
+          <div className="flex flex-col gap-6">
+            <BoardCardLoading title={t("healthTitle")} rows={4} />
+            <BoardCardLoading title={t("commandsTitle")} rows={2} />
+            <BoardCardLoading title={t("soundTitle")} rows={1} />
+            <BoardCardLoading title={t("eventsTitle")} rows={3} />
+          </div>
         )}
       </PageLayout>
 

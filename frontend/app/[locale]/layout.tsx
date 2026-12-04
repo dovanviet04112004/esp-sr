@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import "../globals.css";
 import { Providers } from "../providers";
 import { routing, type Locale } from "@/i18n/routing";
-import { isSidebarOpen, kLangScript, kModeScript, kSidebarCookie } from "@/lib/theme";
+import { isSidebarOpen, kLangScript, kModeScript, kRoleCookie, kSidebarCookie } from "@/lib/theme";
 
 const sans = Inter({ subsets: ["latin", "vietnamese"], variable: "--font-inter", display: "swap" });
 
@@ -50,7 +50,8 @@ export default async function LocaleLayout({ children, params }: LocaleParams & 
     notFound();
   }
   setRequestLocale(locale);
-  const sidebarOpen = isSidebarOpen((await cookies()).get(kSidebarCookie)?.value);
+  const jar = await cookies();
+  const sidebarOpen = isSidebarOpen(jar.get(kSidebarCookie)?.value);
   // data-mode belongs to lib/theme.ts alone, and extensions reach html and body first (KEHOACH 9.12).
   return (
     <html lang={locale} className={sans.variable} suppressHydrationWarning>
@@ -60,7 +61,9 @@ export default async function LocaleLayout({ children, params }: LocaleParams & 
       </head>
       <body className="min-h-svh font-sans text-base antialiased" suppressHydrationWarning>
         <NextIntlClientProvider>
-          <Providers sidebarOpen={sidebarOpen}>{children}</Providers>
+          <Providers sidebarOpen={sidebarOpen} roleSeed={jar.get(kRoleCookie)?.value}>
+            {children}
+          </Providers>
         </NextIntlClientProvider>
       </body>
     </html>
