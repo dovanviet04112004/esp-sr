@@ -1173,9 +1173,8 @@
     "sayINTERRUPTED": "Board khởi động lại mà chưa lên {kind} {version}: mất điện lúc tải, hay không vào được app cứu hộ. Mời lại để thử tiếp.",
     "updateMore": "và {count, plural, other {# board}} nữa",
     "updateOffline": "{count, plural, other {# board}} đang offline sẽ không được mời lần này; mời lại khi chúng online.",
-    "updateBoards": "Cập nhật {count, plural, other {# board}}",
     "offerAllTitle": "Mời bản {version}?",
-    "offerAllAsk": "Mời {count, plural, other {# board}} chưa chạy bản {version} lên bản này? Board khởi động vào app cứu hộ để tải, không nghe lệnh khoảng nửa phút.",
+    "offerAllAsk": "Mời {count, plural, other {# board}} chưa chạy bản {version} lên bản này?",
     "sayDONE": "Board đã lên {kind} {version}.",
     "latestTitle": "Bản mới nhất",
     "latestAll": "Mọi bản",
@@ -1200,6 +1199,8 @@
     "boardUpdating": "Đang cập nhật…",
     "boardOffline": "Board đang offline",
     "boardOff": "Máy chủ chưa đặt BOARD_API_URL nên chưa mời được bản nào.",
-    "boardNext": "Sau đó board tự cài {kind}."
+    "boardNext": "Sau đó board tự cài {kind}.",
+    "offerAllNote": "Mỗi board khởi động vào app cứu hộ, tải, kiểm chữ ký rồi khởi động lại, không nghe lệnh khoảng nửa phút. Board đang chạy bản mới hơn sẽ quay về bản này.",
+    "offerAllButton": "Mời {count, plural, other {# board}} lên bản này"
   }
 }

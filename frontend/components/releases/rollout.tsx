@@ -411,15 +411,18 @@ export function OfferAllButton({ releaseId, version, count }: { releaseId: strin
   return (
     <>
       <Button variant="primary" icon={ArrowsClockwiseIcon} onClick={() => setAsking(true)}>
-        {t("updateBoards", { count })}
+        {t("offerAllButton", { count })}
       </Button>
       <LayerDialog.Alert open={asking} onOpenChange={(open) => (open ? null : setAsking(false))} dismissDisabled={go.isPending}>
         <LayerDialog.Content closeLabel={common("close")}>
           <LayerDialog.Title>{t("offerAllTitle", { version })}</LayerDialog.Title>
           <LayerDialog.Description>{t("offerAllAsk", { count, version })}</LayerDialog.Description>
+          <LayerDialog.Body>
+            <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("offerAllNote")}</p>
+          </LayerDialog.Body>
           <LayerDialog.Actions dismissLabel={common("cancel")}>
             <LayerDialog.Actions.Primary loading={go.isPending} onClick={() => go.mutate()}>
-              {t("updateBoards", { count })}
+              {t("offerAllButton", { count })}
             </LayerDialog.Actions.Primary>
           </LayerDialog.Actions>
         </LayerDialog.Content>

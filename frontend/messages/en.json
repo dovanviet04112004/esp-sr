@@ -1173,9 +1173,8 @@
     "sayINTERRUPTED": "The board restarted without reaching {kind} {version}: power lost during the download, or the recovery app never ran. Offer again to retry.",
     "updateMore": "and {count, plural, one {# more board} other {# more boards}}",
     "updateOffline": "{count, plural, one {# board is} other {# boards are}} offline and not offered this time; offer again once online.",
-    "updateBoards": "Update {count, plural, one {# board} other {# boards}}",
     "offerAllTitle": "Offer {version}?",
-    "offerAllAsk": "Offer {version} to {count, plural, one {# board} other {# boards}} not running it? Each restarts into its recovery app to download it and hears no command for about half a minute.",
+    "offerAllAsk": "Offer this release to {count, plural, one {# board} other {# boards}} not running {version}?",
     "sayDONE": "The board is on {kind} {version}.",
     "latestTitle": "Newest releases",
     "latestAll": "All releases",
@@ -1200,6 +1199,8 @@
     "boardUpdating": "Updating…",
     "boardOffline": "The board is offline",
     "boardOff": "The server has no BOARD_API_URL, so nothing can be offered.",
-    "boardNext": "Then the board installs {kind} by itself."
+    "boardNext": "Then the board installs {kind} by itself.",
+    "offerAllNote": "Each board restarts into the recovery app, downloads, checks the signature and restarts, taking no commands for about half a minute. A board on a newer release goes back to this one.",
+    "offerAllButton": "Offer to {count, plural, one {# board} other {# boards}}"
   }
 }
