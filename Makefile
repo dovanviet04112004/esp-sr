@@ -968,6 +968,18 @@ backend-test: ## Run the api's e2e suites on the web profile's Postgres and Redi
 	# The suites feed the bridge themselves; a live link would race the deployed api for svc-api's session.
 	cd backend && set -a && . ./.env && set +a && unset MQTT_URL && npx prisma migrate deploy && npm run test:e2e
 
+.PHONY: worker worker-test
+worker: ## Run the job worker on this machine outside Docker, from worker/.env; Ctrl-C stops it after the job in hand (KEHOACH 4.12)
+	@test -f worker/.env || { echo "copy worker/.env.example to worker/.env and fill it"; exit 1; }
+	cd worker && set -a && . ./.env && set +a && uv run python -m srworker
+
+worker-test: ## Test the job worker: catalogue, make runner, and the job table on the web profile's Postgres
+	cd deploy && docker compose --profile web up -d --wait postgres
+	cd worker && set -a && . ../backend/.env && . ../deploy/.env && set +a && \
+	  WORKER_TEST_DATABASE_URL="$$DATABASE_URL" \
+	  WORKER_TEST_ROLE_URL="postgresql://sr_worker:$$POSTGRES_WORKER_PASSWORD@127.0.0.1:5433/$$POSTGRES_DB" \
+	  uv run pytest -q
+
 web-seed: ## Make the first ADMIN (SEED_ADMIN_* of backend/.env) and the default command set, each once (KEHOACH 10.5, 10.14)
 	@test -f backend/.env || { echo "copy backend/.env.example to backend/.env and fill it"; exit 1; }
 	cd deploy && docker compose --profile web up -d --wait postgres

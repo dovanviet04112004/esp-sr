@@ -1,0 +1,73 @@
+"""The make goals a worker may run: its commit's catalogue, each described by its ## comment (KEHOACH 4.4.2)."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+CATALOGUE = Path("ml/configs/common/server_goals.json")
+DESCRIBED = re.compile(r"^([a-z][a-z0-9-]*):[^#\n]*##[ \t]*(.+)$", re.M)
+NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
+# Goals that reach a board, flash, the web stack or the broker never run as jobs (KEHOACH 4.4.2).
+BARRED = re.compile(
+    r"^(fw-|board-|flash|monitor|wifi|models-flash|storage-flash|nvs-|product|capture-|calib-|bench-board|vision-flash|"
+    r"web-|broker-|backend-test|host-live|ota|speakers|speaker-enrol|speaker-name|speaker-forget|session|stream-record|"
+    r"commands|settings|detect$|journal|vision-live|worker)"
+)
+
+
+class CatalogueError(ValueError):
+    """The catalogue names a goal it may not, or one the Makefile does not describe."""
+
+
+class ParamError(ValueError):
+    """A job parameter is not NAME=value with an upper-case name."""
+
+
+@dataclass(frozen=True)
+class Goal:
+    goal: str
+    group: str
+    gpu: bool
+    params: tuple[str, ...]
+    description: str
+
+    def as_row(self) -> dict:
+        return {
+            "goal": self.goal,
+            "group": self.group,
+            "gpu": self.gpu,
+            "params": list(self.params),
+            "description": self.description,
+        }
+
+
+def load(repo: Path) -> dict[str, Goal]:
+    """Every goal of the catalogue at repo, by name; anything malformed stops the worker before it takes a job."""
+    held = json.loads((repo / CATALOGUE).read_text(encoding="utf-8"))
+    described = dict(DESCRIBED.findall((repo / "Makefile").read_text(encoding="utf-8")))
+    goals: dict[str, Goal] = {}
+    for row in held["goals"]:
+        name = row["goal"]
+        if BARRED.match(name):
+            raise CatalogueError(f"{name} reaches a board or the web stack and cannot be a job")
+        if name not in described:
+            raise CatalogueError(f"{name} has no ## comment in the Makefile")
+        if name in goals:
+            raise CatalogueError(f"{name} is listed twice")
+        loose = [param for param in row["params"] if not NAME.match(param)]
+        if loose:
+            raise CatalogueError(f"{name} suggests parameters that are not upper case: {loose}")
+        goals[name] = Goal(name, row["group"], bool(row["gpu"]), tuple(row["params"]), described[name].strip())
+    return goals
+
+
+def argv(goal: Goal, params: list[str]) -> list[str]:
+    """make and its arguments, each passed as it is and never through a shell."""
+    for param in params:
+        name, equals, _ = param.partition("=")
+        if not equals or not NAME.match(name):
+            raise ParamError(f"{param!r} is not NAME=value")
+    return ["make", goal.goal, *params]

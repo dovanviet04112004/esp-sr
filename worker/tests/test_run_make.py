@@ -1,0 +1,69 @@
+"""A make goal in its own process group: its output, its exit code, and a cancel that reaches its children."""
+
+from __future__ import annotations
+
+import os
+import time
+from pathlib import Path
+
+from srworker import run_make
+
+MAKEFILE = """ok:
+\t@echo hello
+\t@echo world
+fail:
+\t@echo nope; exit 3
+slow:
+	@python3 slow.py
+"""
+
+
+# The python under make that a cancel must reach: it notes the signal as a training run saves its state.
+SLOW = """import pathlib, signal, sys, time
+signal.signal(signal.SIGINT, lambda *_: (pathlib.Path("interrupted").write_text("yes"), sys.exit(130)))
+print("started", flush=True)
+time.sleep(60)
+"""
+
+
+def setup(tmp_path: Path) -> list[str]:
+    (tmp_path / "Makefile").write_text(MAKEFILE)
+    (tmp_path / "slow.py").write_text(SLOW)
+    return []
+
+
+def test_a_goal_that_ends_well_gives_its_lines_and_exit_zero(tmp_path: Path) -> None:
+    lines = setup(tmp_path)
+    outcome = run_make.run(["make", "ok"], tmp_path, os.environ, lines.append, lambda: True, 0.05, 5)
+    assert outcome == run_make.Outcome(0, False)
+    assert [line.strip() for line in lines] == ["hello", "world"]
+
+
+def test_a_failing_goal_reports_its_exit_code(tmp_path: Path) -> None:
+    lines = setup(tmp_path)
+    outcome = run_make.run(["make", "fail"], tmp_path, os.environ, lines.append, lambda: True, 0.05, 5)
+    assert outcome.exit_code != 0 and not outcome.cancelled
+
+
+def test_a_cancel_interrupts_the_python_under_make_not_only_make(tmp_path: Path) -> None:
+    lines = setup(tmp_path)
+    started = time.monotonic()
+    outcome = run_make.run(
+        ["make", "slow"],
+        tmp_path,
+        os.environ,
+        lines.append,
+        lambda: not any("started" in one for one in lines),
+        0.1,
+        10,
+    )
+    assert outcome.cancelled and outcome.exit_code != 0
+    assert (tmp_path / "interrupted").read_text() == "yes", "the child got SIGINT and could save its state"
+    assert time.monotonic() - started < 10
+
+
+def test_new_runs_are_told_apart_from_old_ones(tmp_path: Path) -> None:
+    (tmp_path / "ml/artifacts/wake/runs/old").mkdir(parents=True)
+    before = run_make.runs(tmp_path)
+    (tmp_path / "ml/artifacts/wake/runs/new").mkdir(parents=True)
+    assert sorted(run_make.runs(tmp_path) - before) == ["wake/runs/new"]
