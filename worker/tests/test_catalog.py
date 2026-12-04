@@ -140,3 +140,9 @@ def test_parameters_are_upper_case_names_with_a_value(tmp_path: Path) -> None:
     loose = repo_with(tmp_path / "loose", [{"goal": "wake-train", "group": "wake", "gpu": True, "params": ["run"]}])
     with pytest.raises(catalog.CatalogueError, match="upper case"):
         catalog.load(loose)
+
+
+def test_a_goal_that_copies_a_dataset_without_taking_its_folder_is_refused(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, [{"goal": "test", "group": "check", "gpu": False, "params": [], "dataset": True}])
+    with pytest.raises(catalog.CatalogueError, match="DATASET"):
+        catalog.load(repo)

@@ -9,11 +9,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REQUIRED = ("WORKER_DATABASE_URL", "WORKER_MINIO_ENDPOINT", "WORKER_MINIO_ACCESS_KEY", "WORKER_MINIO_SECRET_KEY")
 API_REQUIRED = ("WORKER_API_URL", "WORKER_API_TOKEN")
 TOKEN = re.compile(r"^[0-9a-f]{64}$")
 TRUE = {"1", "true", "yes"}
+DATA_ROOT_ENV = "SRPIPE_DATA_ROOT"
+ML_PATHS = Path("ml/configs/common/paths.yaml")
 
 
 class ConfigError(RuntimeError):
@@ -36,6 +40,7 @@ class Config:
     minio_secret_key: str
     minio_secure: bool
     log_bucket: str
+    raw_root: Path
     name: str
     gpu: bool
     repo_root: Path
@@ -54,6 +59,28 @@ def _seconds(env: Mapping[str, str], key: str, default: float) -> float:
     if value <= 0:
         raise ConfigError(f"{key} must be above zero")
     return value
+
+
+def _dotenv(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    pairs = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and key and not key.startswith("#"):
+            pairs[key.strip()] = value.strip()
+    return pairs
+
+
+def raw_root(repo: Path, env: Mapping[str, str] = os.environ) -> Path:
+    """raw/ under the data root as srpipe.core.config.data_paths finds it, where a job's make reads its corpora:
+    SRPIPE_DATA_ROOT of the environment, else of ml/.env, else data_root of paths.yaml, relative to ml/."""
+    paths = yaml.safe_load((repo / ML_PATHS).read_text(encoding="utf-8"))
+    ml = repo / "ml"
+    data_root = Path(env.get(DATA_ROOT_ENV) or _dotenv(ml / ".env").get(DATA_ROOT_ENV) or paths["data_root"])
+    data_root = data_root if data_root.is_absolute() else ml / data_root
+    raw = Path(str(paths["raw"]).replace("{data_root}", str(data_root)))
+    return raw if raw.is_absolute() else ml / raw
 
 
 def machine_name(env: Mapping[str, str] = os.environ) -> str:
@@ -94,6 +121,7 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         minio_secret_key=env["WORKER_MINIO_SECRET_KEY"],
         minio_secure=env.get("WORKER_MINIO_SECURE", "").lower() in TRUE,
         log_bucket=env.get("WORKER_LOG_BUCKET", "logs"),
+        raw_root=raw_root(Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT), env),
         name=machine_name(env),
         gpu=env.get("WORKER_GPU", "").lower() in TRUE,
         repo_root=Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT),

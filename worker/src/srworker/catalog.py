@@ -18,6 +18,8 @@ DESCRIBED = re.compile(r"^([a-z][a-z0-9-]*):[^#\n]*##[ \t]*(.+)$", re.M)
 NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 CHAIN_NAME = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 MAKES, TAKES = "makes", "takes"
+# The parameter naming the dataset a goal marked "dataset" reads; the worker copies it ahead of make (KEHOACH 10.9).
+DATASET = "DATASET"
 # A row of the table srpipe's split builders write into SPLIT.md: | `file` | clips | hours | ...
 SPLIT_ROW = re.compile(r"^\| `([^`]+)` \| (\d+) \| ([\d.]+) \|", re.M)
 FIXED = re.compile(r"^[A-Z][A-Z0-9_]*=[^\n]{1,200}$")
@@ -45,6 +47,7 @@ class Goal:
     gpu: bool
     params: tuple[str, ...]
     description: str
+    dataset: bool = False
 
     def as_row(self) -> dict:
         return {
@@ -53,6 +56,7 @@ class Goal:
             "gpu": self.gpu,
             "params": list(self.params),
             "description": self.description,
+            "dataset": self.dataset,
         }
 
 
@@ -72,7 +76,10 @@ def load(repo: Path) -> dict[str, Goal]:
         loose = [param for param in row["params"] if not NAME.match(param)]
         if loose:
             raise CatalogueError(f"{name} suggests parameters that are not upper case: {loose}")
-        goals[name] = Goal(name, row["group"], bool(row["gpu"]), tuple(row["params"]), described[name].strip())
+        dataset = bool(row.get("dataset", False))
+        if dataset and DATASET not in row["params"]:
+            raise CatalogueError(f"{name} copies a dataset but takes no {DATASET}=")
+        goals[name] = Goal(name, row["group"], bool(row["gpu"]), tuple(row["params"]), described[name].strip(), dataset)
     return goals
 
 

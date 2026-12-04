@@ -18,13 +18,15 @@ def log_key(job_id: str, chunk: int) -> str:
     return f"jobs/{job_id}/log-{chunk:06d}.txt"
 
 
+def client(cfg: Config) -> Minio:
+    return Minio(cfg.minio_endpoint, cfg.minio_access_key, cfg.minio_secret_key, secure=cfg.minio_secure)
+
+
 class LogSink:
     """Collects a job's output lines and puts them on MinIO a chunk at a time; written to by one reader thread."""
 
-    def __init__(self, cfg: Config, job_id: str, client: Minio | None = None) -> None:
-        self._client = client or Minio(
-            cfg.minio_endpoint, cfg.minio_access_key, cfg.minio_secret_key, secure=cfg.minio_secure
-        )
+    def __init__(self, cfg: Config, job_id: str, minio: Minio | None = None) -> None:
+        self._client = minio or client(cfg)
         self._bucket = cfg.log_bucket
         self._job = job_id
         self._held = bytearray()

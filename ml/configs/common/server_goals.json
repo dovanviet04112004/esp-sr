@@ -4,6 +4,7 @@
     {"goal": "test", "group": "check", "gpu": false, "params": []},
     {"goal": "screen", "group": "data", "gpu": false, "params": []},
     {"goal": "splits", "group": "data", "gpu": false, "params": []},
+    {"goal": "app-split", "group": "data", "gpu": false, "params": ["DATASET"], "dataset": true},
     {"goal": "wake-noise-split", "group": "data", "gpu": false, "params": []},
     {"goal": "ns-data", "group": "data", "gpu": false, "params": []},
     {"goal": "kws-split", "group": "data", "gpu": false, "params": []},
