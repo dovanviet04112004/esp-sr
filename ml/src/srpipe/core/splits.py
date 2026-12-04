@@ -21,9 +21,10 @@ ABSENT = "-"
 SECONDS_PER_HOUR = 3600.0
 CHECKSUM_LINE = re.compile(r"^- (\S+\.txt): ([0-9a-f]{64})\s*$")
 APP_ROLES = ("train", "val", "test")
-# A dataset row's source, as the web names it, and the origin its clips take in a split.
+# A dataset row's source as the web names it, and the origin its clips take in a split.
 APP_ORIGINS = {"BROWSER": "web", "BOARD": "board"}
-UNEDITED = "asr"
+# The web's name for words the asr service heard that no person has edited (KEHOACH 10.8).
+UNEDITED = "ASR"
 
 
 @dataclass(frozen=True)
@@ -188,17 +189,16 @@ def app_split(name: str, spec: dict, paths: dict[str, Path]) -> tuple[Path, list
     seconds: dict[str, float] = {}
     problems, left_out = [], 0
     for row in rows:
+        role = row["role"].lower()
         if row["source"] not in APP_ORIGINS:
             problems.append(f"{row['item']}: source {row['source']!r} is none of {sorted(APP_ORIGINS)}")
             continue
-        if row["text_source"] == UNEDITED and row["role"] != "train":
-            problems.append(f"{row['item']}: unedited ASR text in {row['role']}")
+        if row["text_source"] == UNEDITED and role != "train":
+            problems.append(f"{row['item']}: unedited ASR text in {role}")
         clips = corpus.app_clips(row, spec)
         left_out += not clips
         for item, _ in clips:
-            files.setdefault(f"{row['role']}.txt", []).append(
-                Row(item, row["speaker"], ABSENT, APP_ORIGINS[row["source"]])
-            )
+            files.setdefault(f"{role}.txt", []).append(Row(item, row["speaker"], ABSENT, APP_ORIGINS[row["source"]]))
             seconds[item] = clip_seconds(item, row["seconds"])
     table = "".join(
         f"| `{file}` | {len(kept)} | {hours(kept, seconds):.3f} | {len({row.spk for row in kept})} |\n"

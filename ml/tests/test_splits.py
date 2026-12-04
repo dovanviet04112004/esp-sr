@@ -158,8 +158,8 @@ def test_a_long_note_of_a_dataset_is_cut_at_its_word_times_into_runs_within_max_
     words = note_words()
     paths = app_paths(
         tmp_path,
-        app_row("spk_001/aa.wav", "spk_001", "train", "phrase", 2.0, []),
-        app_row("spk_002/bb.wav", "spk_002", "test", "person", 20.0, words),
+        app_row("spk_001/aa.wav", "spk_001", "TRAIN", "PHRASE", 2.0, []),
+        app_row("spk_002/bb.wav", "spk_002", "TEST", "PERSON", 20.0, words),
     )
     out, problems = splits.app_split("d_v1", APP_SPEC, paths)
     assert problems == []
@@ -178,14 +178,14 @@ def test_a_long_note_of_a_dataset_is_cut_at_its_word_times_into_runs_within_max_
 
 
 def test_unedited_asr_text_outside_train_breaks_a_dataset_split_and_passes_in_train(tmp_path: Path) -> None:
-    asr_in_test = app_paths(tmp_path / "a", app_row("spk_002/cc.wav", "spk_002", "test", "asr", 2.0, []))
+    asr_in_test = app_paths(tmp_path / "a", app_row("spk_002/cc.wav", "spk_002", "TEST", "ASR", 2.0, []))
     assert any("unedited ASR text in test" in p for p in splits.app_split("d_v1", APP_SPEC, asr_in_test)[1])
-    asr_in_train = app_paths(tmp_path / "b", app_row("spk_002/cc.wav", "spk_002", "train", "asr", 2.0, []))
+    asr_in_train = app_paths(tmp_path / "b", app_row("spk_002/cc.wav", "spk_002", "TRAIN", "ASR", 2.0, []))
     assert splits.app_split("d_v1", APP_SPEC, asr_in_train)[1] == []
 
 
 def test_a_long_recording_without_word_times_is_left_out_of_a_dataset_split(tmp_path: Path) -> None:
-    paths = app_paths(tmp_path, app_row("spk_001/dd.wav", "spk_001", "train", "phrase", 9.5, []))
+    paths = app_paths(tmp_path, app_row("spk_001/dd.wav", "spk_001", "TRAIN", "PHRASE", 9.5, []))
     out, problems = splits.app_split("d_v1", APP_SPEC, paths)
     assert problems == [] and splits.read_split(out / "train.txt") == []
     assert "1 longer recordings without word times left out" in (out / "SPLIT.md").read_text(encoding="utf-8")
