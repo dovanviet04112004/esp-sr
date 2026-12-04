@@ -3394,9 +3394,9 @@ notes: phi thương mại — ràng buộc lan sang model (§1.4)
 
 **Một dòng split** là TSV bốn cột `item  spk  room  origin`: `item` là đường dẫn so với `raw/` hoặc
 `interim/`, hay `<parquet>#<dòng>` với kho đóng gói parquet; dòng `synth` so với `interim/`, mọi dòng khác so với `raw/`; `spk` là mã người nói của kho hoặc `spk_NNN`, `-` với nhiễu; `room` là phòng thu với bản của
-board, `-` với kho công khai; `origin` là `public` | `board` | `synth` | `scene`. Một file tự đủ để kiểm
-luật mà không mở dữ liệu. `SPLIT.md` ghi luật, seed, lệnh sinh, và một dòng `- <file>: <sha256>` cho mỗi
-file của phiên bản.
+board, `-` với kho công khai; `origin` là `public` | `board` | `synth` | `scene` | `web` (bản thu trên trang thu mẫu của
+web, §10.7). Một file tự đủ để kiểm luật mà không mở dữ liệu. `SPLIT.md` ghi luật, seed, lệnh sinh, và một dòng
+`- <file>: <sha256>` cho mỗi file của phiên bản.
 
 `ml/tests/test_splits.py` chạy `srpipe/core/splits.py` trên mọi split đã commit; mỗi luật có một ca đối
 chứng âm cố ý vi phạm:
@@ -3445,7 +3445,9 @@ là một lệnh của danh mục. Một bước có thể ra run (`"run": "make
 chuỗi). Chuỗi còn khai mô hình nó học (khoá của `contracts/models.lock.json`), các giá trị nó cố định cho mọi bước
 (`"fixed"`, như hàng int8 `ROW=` nó xuất), bước ra bảng hàng int8 (`"ladder": true`), bước ghi `firmware/`
 (`"deploys": true`) và bước phát hành (`"release": true`, chỉ sau một bước `"deploys"`: `worker` gửi ảnh nó đóng lên
-`api`, §10.9). Lệnh tự gửi lên hệ web (`release`, `models-release`) không vào danh mục.
+`api`, §10.9). Lệnh tự gửi lên hệ web (`release`, `models-release`) không vào danh mục. Lệnh khai `"dataset": true`
+nhận `DATASET=<thư mục>` của một dataset web đã đóng băng: `worker` chép dataset ấy xuống `raw/app/` trước khi chạy nó,
+và `api` chỉ tạo job ấy từ trang dataset (§10.9).
 Chuỗi bắt đầu từ dựng đặc trưng, không từ cắt split: `splits` đổi split đã commit (§1.3), nên nó là một lệnh lẻ
 có chủ đích. Test của danh mục kiểm thêm mỗi bước là lệnh của danh mục và luật ra trước nhận, đối chứng âm là một bước
 không có trong danh mục.
@@ -4054,7 +4056,7 @@ deploy/
 ├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; TLS ở máy chủ công ty
 ├── postgres/roles.sh              # user worker: chỉ nối và đọc ghi bảng job; chạy lúc tạo volume và mỗi `make web-up`,
 │                                  #   không đổi gì khi đã có
-├── minio/init.sh                  # bucket samples, captures, models, firmware, logs, backups; chạy bằng service một lần minio-init
+├── minio/init.sh                  # bucket samples, captures, datasets, models, firmware, logs, backups; chạy bằng service một lần minio-init
 ├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
     ├── emqx.conf                  # listener 1883, bảng user nội bộ, ACL, retained xuống đĩa
@@ -4239,6 +4241,7 @@ frontend/
 │   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
 │   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
 │   ├── releases/shared.tsx           # kiểu, cỡ, chip và board của một bản phát hành (§10.10)
+│   ├── datasets/shared.tsx           # kiểu, nhãn vai, số bản thu, người nói và giờ của từng vai (§10.9)
 │   ├── releases/rollout.tsx          # thẻ Bản mới nhất, nhãn cập nhật của dòng board, thẻ Cập nhật của một board
 │   └── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
 └── app/
@@ -4253,7 +4256,7 @@ frontend/
         ├── captures/{page.tsx, [id]/page.tsx}   # mục Nhật ký: mọi lần chụp, cả hai loại, một danh sách (§10.12)
         ├── record/page.tsx           # phiên thu, thiết kế cho điện thoại
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
-        ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
+        ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, new/page.tsx, [id]/page.tsx}
         ├── training/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
         ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── rules/page.tsx  ├── notifications/page.tsx
         ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
@@ -4275,7 +4278,7 @@ worker/
 │   │                                 #   chỉ khi bước trước xong, trên máy của chuỗi; chuyển run sang bước nhận run
 │   ├── run_make.py                   # chạy make <lệnh> TÊN=giá trị trong nhóm tiến trình riêng; huỷ = SIGINT cả nhóm
 │   ├── storage.py                    # MinIO: kéo manifest, đẩy nhật ký và kết quả
-│   ├── materialize.py                # đưa file của một Dataset xuống /data/raw/app/<dataset>/ theo sha256
+│   ├── materialize.py                # chép tệp của một Dataset xuống raw/app/<dataset>/ theo sha256, ghi .tsv (§10.9)
 │   ├── check.py                      # kiểm mẫu: sàng lọc srpipe, gọi asr, chuẩn hoá lang_vi, CER
 │   ├── release.py                    # gửi ảnh lên api bằng vé của máy: ảnh bước phát hành khai, hay của make release,
 │   │                                 #   make models-release; make release-token tạo vé (§10.10)
@@ -5331,7 +5334,7 @@ của board qua `down/sample_result`.
 | `RecordingSession` | người nói, nguồn (`BROWSER`, `BOARD`), board khi nguồn là board, các câu, các kiểu đọc, số lần mỗi câu mỗi kiểu, người mở, lúc mở, lúc đóng | một lần thu trên điện thoại; kiểu đọc và số lần lấy từ cấu hình lúc mở rồi giữ trên phiên |
 | `Sample` | nguồn (`BOARD`, `BROWSER`, `IMPORT`), phiên, `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc (`NORMAL`, `LOUD`, `SOFT`, `FAR`, `NEAR`), khoá MinIO `<spk_NNN>/<phiên>/<mẫu>.wav`, sha256, độ dài, tần số, số kênh, chữ có mốc giây `transcript` (§10.8), chữ máy nghe đã chuẩn hoá, CER, trạng thái (`PENDING`, `ACCEPTED`, `REJECTED`, `REVIEW`), lý do (`NOTHING_HEARD`, `WRONG_WORDS`, `PERSON`), người duyệt | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
 | `ImportBatch` | nguồn, giấy phép, đường dẫn, số file, trạng thái | nhập kho tải về |
-| `Dataset`, `DatasetItem` | phiên bản, manifest (sha256 từng file), đóng băng lúc, split theo người nói | dữ liệu đã đóng băng không sửa |
+| `Dataset`, `DatasetItem` | tên, phiên bản, thư mục `<tên>_v<N>`, bộ lọc, tỉ lệ `val` và `test`, có cho chữ `ASR` vào `train` không, khoá, sha256 và cỡ của manifest, người tạo, giờ đóng băng, lúc rút và mã người nói làm rút; mỗi bản thu: mẫu, bucket, khoá, sha256, tệp ở `raw/app/`, người nói, nguồn, vai (`TRAIN`, `VAL`, `TEST`), nguồn chữ, chữ, mốc từng từ, độ dài | đóng băng lúc tạo, không sửa; xoá giọng chỉ đánh dấu rút (§10.9) |
 | `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái (`WAITING`, `QUEUED`, `RUNNING`, `CANCELLING`, `DONE`, `FAILED`, `CANCELLED`), tiến độ, máy chạy, lần cuối báo sống, mã thoát, lý do, khoá nhật ký, run sinh ra; với bước của chuỗi: `chainId`, thứ tự bước, ra run hay nhận run, ra bảng hàng int8, bước phát hành, tên giá trị còn chờ | `worker` chỉ đọc và ghi bảng này, `Chain` và `Worker`; `WAITING` chỉ có ở bước chuỗi chờ người chọn giá trị (§10.9) |
 | `Chain` | tên chuỗi trong danh mục, nhóm, tham số `TÊN=giá trị` chung, cần GPU, trạng thái (như `Job`), máy được ghim, đường dẫn run của chuỗi, các hàng int8 của bước `ladder`, chạy lại từ chuỗi nào, người tạo, giờ tạo, bắt đầu, kết thúc; các bản phát hành bước phát hành của nó ra hay gặp lại (`ChainRelease`: chuỗi, bản) | một lượt chạy chuỗi học (§10.9); các bước là các dòng `Job` của nó; chuỗi đã chạy không sửa, chạy lại là chuỗi mới |
 | `Worker` | tên máy, có GPU, commit đang chạy, danh mục của commit ấy (lệnh: tên, nhóm, mô tả, GPU, tham số; chuỗi: tên, nhóm, mô tả, mô hình, ô của form, các bước), bản model của mỗi mô hình trong `models.lock.json` ở commit ấy, lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh, và chuỗi có tên, trong danh mục của một máy còn sống |
@@ -5508,22 +5511,43 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   tua tới đó. `ADMIN`, `ENGINEER` sửa chữ từng dòng trong một hộp; lưu thì `api` gửi cả bản ghi và chữ mọi dòng sang
   `align`, mốc mới thay mốc cũ, `source` thành `PERSON`; `align` từ chối thì không lưu gì (`ALIGN_FAILED`), vì chữ ấy không
   khớp tiếng. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
-- **Vào tập học.** Chỉ bản thu có phiếu đồng ý cho mục đích học (§1.4; lời ghi chú theo phiếu của cả nhà chủ board,
-  §10.14) được chọn vào một `Dataset` (§10.9). Chữ `PHRASE` và `PERSON` là nhãn; chữ `ASR` chưa ai sửa chỉ vào tập học khi
-  người đóng băng bật, ghi trong manifest, và không bao giờ vào tập thử. Job `build` ghi bản thu như một kho của `raw/`:
-  FLAC 16 kHz một kênh ở `raw/app/<dataset>/` và `raw/app/<dataset>.tsv` mang người nói, chữ và mốc từng từ. Layout
-  `app` của `screen.yaml` cắt bản thu dài hơn `max_s` bằng `runs()` của `srpipe/core/spans.py` trên mốc có sẵn, như
-  `spans` cắt trên mốc vừa căn, nên không căn lại; mẫu ngắn giữ nguyên.
+- **Vào tập học.** Chỉ bản thu có phiếu đồng ý còn hiệu lực cho vai nó nhận (§1.4; lời ghi chú theo phiếu của cả nhà chủ
+  board, §10.14) được chọn vào một `Dataset` (§10.9). Nhãn của mẫu `ACCEPTED` là câu mẫu (`PHRASE`), hay chữ người đã sửa
+  (`PERSON`); chữ `ASR` chưa ai sửa chỉ vào `train` khi người đóng băng bật, ghi trong manifest, và không bao giờ vào `val`
+  hay `test`. Lần dựng chép bản thu thành một kho của `raw/`: tệp WAV đúng byte của MinIO ở `raw/app/<dataset>/` và
+  `raw/app/<dataset>.tsv` mang người nói, vai, nguồn, nguồn chữ, độ dài, chữ và mốc từng từ (§10.9). Layout `app` của
+  `screen.yaml` cắt bản thu dài hơn `max_s` bằng `runs()` của `srpipe/core/spans.py` trên mốc có sẵn, như `spans` cắt trên
+  mốc vừa căn, nên không căn lại; bản ngắn giữ nguyên, bản dài không có mốc thì bỏ.
 
 ### 10.9 Dữ liệu và huấn luyện trên web
 
-- **Phiên bản dữ liệu.** `ENGINEER` chọn mẫu đã `accepted`, lời ghi chú có phiếu đồng ý và các kho đã nhập, web đóng băng
-  thành một `Dataset`: manifest sha256 từng file ở MinIO kèm chữ có mốc giây và nguồn chữ của nó (§10.8), split theo người
-  nói (§1.3), tiếng tổng hợp và chữ `ASR` chưa ai sửa không vào tập thử. Dataset đã đóng băng không sửa;
-  muốn khác thì tạo bản mới.
-- **Đưa dữ liệu tới `worker`.** Job `build` chép đúng các file của manifest từ MinIO xuống `/data/raw/app/<dataset>/`
-  (bỏ qua file đã có cùng sha256), rồi chạy lệnh cắt split và dựng đặc trưng của `ml/`. Kho lớn tải về nằm sẵn ở
-  `/data/raw`, không qua MinIO.
+- **Phiên bản dữ liệu.** `ENGINEER` tạo một `Dataset` ở trang `/datasets/new` bằng bộ lọc trên mẫu `ACCEPTED` — loại
+  câu, câu, người nói, nguồn, khoảng ngày thu — cùng tỉ lệ người nói cho `val` và `test` (mặc định `DATASET_VAL_SHARE`,
+  `DATASET_TEST_SHARE` của `api`). Trang hiện trước số bản thu, người nói và giờ của từng vai, cùng số bản thu bị bỏ kèm
+  lý do. Bấm Đóng băng thì web chụp đúng tập ấy: không có bản nháp, dataset sinh ra đã đóng băng và không bao giờ sửa;
+  muốn khác thì tạo bản mới. Tên chữ thường; mỗi lần tạo cùng tên là phiên bản kế (`v1`, `v2`…), thư mục của nó
+  `<tên>_v<N>`. Lời ghi chú (§10.8) và kho đã nhập chọn được theo cùng đường, cùng luật vai và nguồn chữ.
+- **Chia theo người nói** (§1.3). Người nói xếp theo sha256 của `<tên>:<mã người nói>`; mỗi người lần lượt nhận vai đầu
+  tiên còn chỗ trong thứ tự `test`, `val`, `train` mà phiếu cho phép — `test` cần mục đích `EVALUATION`, `val` và
+  `train` cần `TRAINING` — hết chỗ thì `train`, hay `test` với người chỉ có phiếu thử. Số chỗ của `test`, `val` là tỉ lệ
+  nhân số người nói, làm tròn. Bản mới của cùng tên giữ vai của mọi người nói đã có ở bản trước và chỉ xếp người mới,
+  nên một người không bao giờ đổi phía giữa các bản; người mà phiếu nay không còn cho vai cũ thì bị bỏ, không dời. Bản
+  thu `ASR` của người nói ở `val`, `test` bị bỏ, không dời sang `train`; tiếng tổng hợp chỉ vào `train`.
+- **Manifest.** Một JSON ở bucket `datasets` (`<thư mục>/manifest.json`): luật chia và tỉ lệ, rồi mỗi bản thu một dòng
+  xếp theo tệp — tệp, bucket và khoá MinIO, sha256, người nói, nguồn, vai, nguồn chữ, chữ, mốc từng từ, độ dài. `Dataset`
+  giữ sha256 của nó, `DatasetItem` giữ từng dòng để web đếm và lọc. Xoá giọng (§10.14) đánh dấu mọi dataset chứa giọng
+  ấy là đã rút (`withdrawnAt` và mã người nói), huỷ lần dựng đang chờ của nó và không cho dựng nữa; trang dataset kể các
+  máy đã dựng nó, nơi bản chép ở `raw/app/` phải xoá tay. Lần dựng cũng bị từ chối khi phiếu của một người nói không còn
+  cho vai của họ (`CONSENT_MISSING`).
+- **Đưa dữ liệu tới `worker`.** Dựng là job `app-split DATASET=<thư mục>` của danh mục; lệnh ấy khai `"dataset": true`
+  nên chỉ tạo được từ trang dataset, không từ tab Nâng cao. Trước khi chạy `make`, `worker` (`materialize.py`) đọc
+  manifest và chép mỗi tệp từ MinIO xuống `raw/app/<thư mục>/<người nói>/<sha256>.wav` dưới `SRPIPE_DATA_ROOT`, giữ
+  nguyên byte: tên là sha256 của tệp, nên tệp đã có thì bỏ qua và kiểm lại được bất cứ lúc nào; tệp tải về lệch sha256
+  thì job lỗi (`SHA256_MISMATCH`), thiếu thì `OBJECT_MISSING`. Rồi `worker` ghi `raw/app/<thư mục>.tsv` từ manifest, xếp
+  theo tệp, nên dựng hai lần cùng dataset ra cùng byte. `make app-split` cắt split của dataset vào
+  `interim/app/<thư mục>/` (`train.txt`, `val.txt`, `test.txt`, `SPLIT.md`) bằng layout `app` và kiểm luật §1.3 cộng
+  luật chữ `ASR` chỉ ở `train`. Một nhánh dùng dataset bằng cách thêm nó vào split của nhánh: một phiên bản split mới,
+  commit như mọi split (§1.3); chuỗi học không tự lấy dataset mới. Kho lớn tải về nằm sẵn ở `/data/raw`, không qua MinIO.
 - **Job huấn luyện là lệnh `make` của repo**, đúng luật của §4.4.2: chỉ đọc repo và `SRPIPE_DATA_ROOT`, tham số `TÊN=giá
   trị`, SIGINT gửi cho cả nhóm tiến trình khi huỷ, học tất định. Danh mục lệnh được phép là
   `ml/configs/common/server_goals.json` (§4.4.2), nên web, máy chủ CadPro và máy phát triển chạy cùng một bộ lệnh. Job
@@ -5917,10 +5941,11 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   nhóm chưa đặt tên (chủ repo 04/12). Chủ board nghe và xoá được mọi câu của board mình, quản trị cũng vậy. Phiếu của một
   người cho cả nhà, gồm khách, có đủ với Nghị định 13/2023 không là việc pháp lý còn kiểm 🔬 (E11-T2).
 - Tiếng người là dữ liệu cá nhân: chỉ lưu khi người nói có phiếu đồng ý còn hiệu lực; xoá theo yêu cầu xoá cả object
-  MinIO, dòng `Sample` và mọi `Dataset` chưa đóng băng chứa nó, dataset đã đóng băng thì ghi rõ để không dùng nữa; không
-  gửi tiếng ra dịch vụ ngoài; mẫu giọng nhận người nói không lên máy chủ huấn luyện (§3.17).
+  MinIO và dòng `Sample`, và đánh dấu đã rút mọi `Dataset` chứa nó để không dựng nữa (§10.9); không gửi tiếng ra dịch vụ
+  ngoài; mẫu giọng nhận người nói không lên máy chủ huấn luyện (§3.17).
 - Ảnh và ghi chú giọng của board C cũng là dữ liệu cá nhân (mặt người, tiếng người): chỉ nằm trên máy chủ công ty, xem qua
-  URL ký có hạn, `USER` chỉ thấy của board mình, xoá theo yêu cầu xoá cả object và dòng `Capture`, không vào dữ liệu học.
+  URL ký có hạn, `USER` chỉ thấy của board mình, xoá theo yêu cầu xoá cả object và dòng `Capture`. Ảnh không vào dữ liệu
+  học; ghi chú giọng chỉ vào theo phiếu của cả nhà (§10.8).
   MinIO chỉ ở loopback, nên URL ký trỏ vào route của chính `api` (`/api/captures/<id>/image`, `/note`): chữ ký HMAC-SHA256
   trên đường và hạn, khoá dẫn từ `JWT_ACCESS_SECRET` cho riêng việc này; `api` chỉ phát URL cho lần chụp người gọi được
   thấy. Hạn rơi vào mốc tròn của `CAPTURE_LINK_SECONDS`, nên một ảnh giữ cùng URL suốt khung ấy và trình duyệt dùng lại
