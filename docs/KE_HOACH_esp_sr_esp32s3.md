@@ -4184,6 +4184,7 @@ frontend/
 │   ├── ui/filter-bar.tsx             # tìm và lọc trên bảng, số đếm trong lựa chọn; tấm trượt trên điện thoại (face attendance)
 │   ├── tables/{data-table.tsx, card-list.tsx}   # bảng trên máy tính, thẻ trên điện thoại, chọn nhiều dòng (face attendance)
 │   ├── devices/{shared.tsx, add-devices.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp thêm, nhận, sửa; thẻ một board
+│   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
 │   ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # khung vẽ đè lên ảnh lúc xem, theo width × height của detect
 │   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
@@ -4198,7 +4199,7 @@ frontend/
         ├── devices/{page.tsx, [id]/page.tsx}   # chờ nhận là một lựa chọn của bộ lọc, không phải trang
         ├── captures/{page.tsx, [id]/page.tsx}  ├── journal/page.tsx
         ├── record/page.tsx           # phiên thu, thiết kế cho điện thoại
-        ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/page.tsx
+        ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
         ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
         ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── rules/page.tsx  ├── notifications/page.tsx
@@ -5215,7 +5216,7 @@ của board qua `down/sample_result`.
 |---|---|---|
 | `User`, `Session` | email, tên, vai, mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo |
 | `DeviceGroup` | tên; các board của nhóm | đích của rollout và phạm vi của luật nhắc; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng. Chỗ đặt board nằm trong tên của nó |
-| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
+| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | giữ theo `EVENT_KEEP_DAYS` |
@@ -5223,7 +5224,7 @@ của board qua `down/sample_result`.
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `Phrase` | chữ, loại (`wake`, `command`), `commandId`, đơn vị `lang_vi` | CSDL câu cần dạy |
-| `CommandSet`, `CommandSetItem` | một bộ lệnh theo khuôn `command_set`, gán cho board | gửi `down/commands` (§7.3) |
+| `CommandSet`, `CommandSetItem` | tên (duy nhất), ghi chú, sửa lúc; mỗi lệnh: thứ tự, `commandId`, chữ, `response` | một bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3); bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
 | `Speaker`, `Consent` | người nói và phiếu đồng ý: mục đích, ngày, phạm vi | không có phiếu thì không lưu mẫu (§1.4) |
 | `RecordingSession` | người nói, board hay trình duyệt, kịch bản nhắc, giờ | một lần thu trên điện thoại |
 | `Sample` | nguồn (`board`, `browser`, `import`), `deviceId`, `speakerId`, `phraseId`, kiểu đọc, khoá MinIO, sha256, độ dài, tần số, số kênh, chữ ASR, CER, trạng thái (`pending`, `accepted`, `rejected`, `review`), lý do | một đoạn âm thanh |
@@ -5255,7 +5256,17 @@ lúc lùi bản.
 - **Lệnh xuống.** `api` thay `host/` ở sản phẩm cho mọi việc xuống board: bộ lệnh (`down/commands`), danh sách người nói
   (`down/speakers`), `SET_CONFIG`, `CAPTURE`, `RECORD_SAMPLE` (§10.7), và `SET_TIME` khi board `ONLINE` và mỗi
   `clock.window_s` (§3.19). Luật kiểm của `host/commands.py` và `host/speakers.py` (trùng `id`, trùng chữ, quá 8 người,
-  thiếu phiếu) được viết lại trong `api` và kiểm bằng chính các ca test của `host/tests/`, chép thành fixture.
+  thiếu phiếu) được viết lại trong `api` và kiểm bằng chính các ca test của `host/tests/`, chép thành fixture. Mọi tin
+  xuống qua một cửa của module `mqtt`, kiểm bằng schema sinh từ `contracts/` như tin lên; cầu tắt thì cửa ấy trả lỗi
+  `BROKER_DOWN`, không im lặng.
+- **Bộ lệnh của một board.** Bộ lệnh là bản ghi `CommandSet`; chữ của nó qua đúng luật của `host/commands.py`: schema
+  `command_set`, không hai lệnh trùng `id`, không hai lệnh trùng chữ sau khi chuẩn hoá NFC, gập hoa thường, gộp khoảng
+  trắng (khác dấu thanh là hai lệnh). Gửi một bộ tới một hay nhiều board là đăng retained lên `down/commands` của từng
+  board với `version` là giờ Unix lúc gửi, để bản retained board nhận lại khi nối lại không thành bộ mới; board offline
+  nhận khi nối lại. `Device` nhớ bộ, `version` và lúc gửi; board từ chối thì nó gửi `up/event` `ERROR` mã `COMMANDS_*`,
+  `api` ghi mã ấy vào `commandsRefusal` (kèm lệnh nếu có) và web hiện ngay. Sửa một bộ thì các board đang dùng nó thành
+  "chưa có bản mới" cho tới khi gửi lại; trang của bộ có nút gửi bản mới tới mọi board ấy. Gửi đi từ ba chỗ: thẻ Bộ lệnh
+  của một board, trang của bộ, và thao tác hàng loạt trên danh sách Thiết bị.
 - **Ảnh, nhận diện, nhật ký và cảm biến của board C** (§3.19). Module `mqtt` thay `srhost.vision` ở sản phẩm: ghép khúc
   `up/image` và `up/note` theo khuôn khúc của `vision.yaml`, kiểm crc32, trả `down/ack` để board thôi giữ bản trên thẻ,
   đưa ảnh và ghi chú vào bucket `captures`. `up/record`, sống hay gửi bù từ thẻ khi có mạng lại, thành `Capture` kèm
@@ -5417,6 +5428,7 @@ thẻ lẻ loi:
 | Một board (`/devices/[id]`) | Sức khoẻ (`heartbeat`) · Đang nghe (`telemetry` trực tiếp) · Cảm biến (board C: số đo mới nhất; chuỗi 24 h và GPS trên bản đồ ở E16-T30) · Ảnh mới nhất (board C) · Sự kiện · Bộ lệnh · Người nói · OTA | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Quản lý (đổi tên, chủ, chip; gỡ khỏi sổ) · lệnh nhanh (chụp, nhận diện, đặt giờ) |
 | Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); ghi chú nghe được và chữ của nó | giờ và nguồn giờ; số đo cảm biến lúc chụp, vị trí trên bản đồ |
 | Một người nói (`/speakers/[id]`) | Mẫu · Board có giọng họ | Phiếu đồng ý |
+| Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
 | Một job (`/jobs/[id]`) | Nhật ký · Số đo | Kết quả, lệnh và tham số |
 | Một model (`/models/[id]`) | Số đo int8 theo chip · Board đang chạy | Ảnh model |
 | Một bản phát hành (`/releases/[id]`) | Rollout của bản này | Thông tin và chặn chip |
