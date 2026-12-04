@@ -5633,7 +5633,11 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   đứng trước mọi bước `"deploys"`. Trang lượt học hiện các bản chuỗi ra, dẫn tới trang của từng bản.
 - **Model `detect` (YOLO26n).** Repo không học nó (§3.18): web nhận `model.pt` và tên lớp do nơi học tải lên, chạy
   `detect-import`, `detect-ptq`, `detect-eval` (cổng mAP trên tập val như `make`) và `detect-deploy` qua `worker`, rồi
-  đóng ảnh thị giác thành bản `VISION` (§10.10).
+  đóng ảnh thị giác thành bản `VISION` (§10.10). Đó là chuỗi `detect` của danh mục: `detect-import` (ra run, gói của
+  `detect.yaml` hay `SET="package=…"`), `detect-ptq` (GPU), `detect-eval` với `SPLIT=val` cố định, `detect-deploy`
+  (`"deploys"`: từ chối run trượt cổng mAP, nên bước lỗi, chuỗi dừng và không có bản), rồi `vision-pack` (`"release": true`):
+  đóng dòng `detect` của `models.lock.json` thành ảnh thị giác của mỗi board có camera (board C) dưới `ml/artifacts/release/`
+  và in dòng `RELEASE kind=VISION …` như `models-pack`. `make vision-release` dùng chính bước đóng ấy.
 - **Vòng của sản phẩm** (thu mẫu → kiểm → học → nạp lại) dựng trên các bước trên. Lệnh mới là chữ nên thêm lệnh chỉ cần
   gửi bộ lệnh mới; mẫu của người dùng trước hết dùng để kiểm và chỉnh ngưỡng; học lại theo một người chỉ làm khi số đo
   cho thấy chỉnh ngưỡng không đủ.
