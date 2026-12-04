@@ -121,9 +121,8 @@ void app_main(void)
         boot_app();
         return;
     }
-    start_link(asked, fw, sizeof(fw));
-    sys_storage_ota_request_t request;
-    if (sys_storage_ota_app_rolled_back()) {
+    const bool rolled_back = sys_storage_ota_app_rolled_back();
+    if (rolled_back) {
         const esp_reset_reason_t why = esp_reset_reason();
         // Power or the reset button cut the trial short, not the firmware: try it at once (KEHOACH 7.6).
         if (why == ESP_RST_POWERON || why == ESP_RST_EXT) { boot_app(); }
@@ -131,9 +130,13 @@ void app_main(void)
                  CONFIG_NET_OTA_APP_RETRY_S);
         sys_storage_ota_result_set(STORAGE_OTA_RESULT_ROLLED_BACK);
         sys_storage_ota_request_clear();
-    } else if (sys_storage_ota_request_get(&request) == ESP_OK) {
+    }
+    // The status report reads the result here, so ROLLED_BACK is kept ahead of it (KEHOACH 10.10).
+    start_link(asked, fw, sizeof(fw));
+    sys_storage_ota_request_t request;
+    if (!rolled_back && sys_storage_ota_request_get(&request) == ESP_OK) {
         serve(asked, &request);
-    } else if (sys_storage_ota_app_sound()) {
+    } else if (!rolled_back && sys_storage_ota_app_sound()) {
         boot_app();
     }
     for (;;) {

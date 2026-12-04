@@ -25,7 +25,8 @@ typedef struct {
 
 typedef struct sys_storage_ota_writer sys_storage_ota_writer_t;
 
-/** Hold request in NVS ota for the recovery app, in place of any held; its kind goes in last.
+/** Hold request in NVS ota for the recovery app, in place of any held; its kind goes in last, and
+ *  sys/last_ota_result reads NONE until an attempt on it ends (KEHOACH 7.6, 10.10).
  *  @ctx task | blocking on NVS, takes m_storage
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG kind, url or size out of range | an NVS error
  */
@@ -47,7 +48,7 @@ esp_err_t sys_storage_ota_request_clear(void);
  */
 esp_err_t sys_storage_ota_result_set(storage_ota_result_t result);
 
-/** The result the last update left in NVS sys/last_ota_result, STORAGE_OTA_RESULT_NONE when none did.
+/** The result the latest attempt on the held request left in NVS sys/last_ota_result, NONE when none did.
  *  @ctx task | blocking on NVS, takes m_storage
  */
 storage_ota_result_t sys_storage_ota_result_get(void);

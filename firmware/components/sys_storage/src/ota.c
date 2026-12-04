@@ -47,8 +47,9 @@ esp_err_t sys_storage_ota_request_set(const sys_storage_ota_request_t *request)
     }
     esp_err_t err = sys_storage_erase(STORAGE_NS_OTA, STORAGE_KEY_OTA_KIND);
     if (err == ESP_OK || err == ESP_ERR_NOT_FOUND) {
-        err = sys_storage_set_str(STORAGE_NS_OTA, STORAGE_KEY_OTA_URL, request->url);
+        err = sys_storage_ota_result_set(STORAGE_OTA_RESULT_NONE);
     }
+    if (err == ESP_OK) { err = sys_storage_set_str(STORAGE_NS_OTA, STORAGE_KEY_OTA_URL, request->url); }
     if (err == ESP_OK) {
         err = sys_storage_set_blob(STORAGE_NS_OTA, STORAGE_KEY_OTA_SHA256, request->sha256,
                                    sizeof(request->sha256));
