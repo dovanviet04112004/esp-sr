@@ -7,7 +7,7 @@ import { kYearSeconds, rememberRole } from "./theme";
 const SIGNED_COOKIE = "sr_signed";
 
 /** The pages a signed-out reader may stand on; Back onto any other stays put (KEHOACH 10.12). */
-export const SIGNED_OUT_PAGES: ReadonlySet<string> = new Set(["login", "change-password"]);
+export const SIGNED_OUT_PAGES: ReadonlySet<string> = new Set(["login", "change-password", "claim"]);
 
 type Mark = "in" | "out";
 

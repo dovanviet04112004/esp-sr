@@ -3,7 +3,7 @@
 import { Banner, Input, LayerDialog, Select } from "@cloudflare/kumo";
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -241,6 +241,84 @@ export function EditDevices({
         <LayerDialog.Actions dismissLabel={common("cancel")}>
           <LayerDialog.Actions.Primary loading={save.isPending} disabled={unchanged} onClick={() => save.mutate()}>
             {t("editManySubmit", { count: chosen.length })}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}
+
+interface ClaimLinkView {
+  url: string;
+  expiresAt: string;
+}
+
+async function copied(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Plain HTTP on the LAN has no clipboard API; a selected box still copies.
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.setAttribute("readonly", "");
+    box.className = "fixed opacity-0";
+    document.body.append(box);
+    box.select();
+    const done = document.execCommand("copy");
+    box.remove();
+    return done;
+  }
+}
+
+/** A one-use claim link for whoever receives a board with no owner, made only on a press: a new one stops the last (KEHOACH 10.6). */
+export function ClaimLink({ device, open, onOpenChange }: { device: DeviceRow; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useTranslations("devices");
+  const common = useTranslations("common");
+  const format = useFormatter();
+  const faultOf = useFault();
+  const notify = useNotify();
+  const make = useMutation({
+    mutationFn: () => api<ClaimLinkView>("/claims/link", { method: "POST", json: { deviceId: device.deviceId } }),
+    onError: shownInline,
+  });
+  const made = make.data;
+  const copy = async (url: string) => {
+    if (await copied(url)) {
+      notify.done(t("claimLinkCopied"));
+    } else {
+      notify.failed(t("claimLinkCopyFailed"));
+    }
+  };
+  return (
+    <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={make.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("claimLinkTitle")}</LayerDialog.Title>
+        <LayerDialog.Description>{t("claimLinkLead")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-3">
+            {made ? (
+              <>
+                <Input
+                  label={t("claimLinkTitle")}
+                  readOnly
+                  value={made.url}
+                  onFocus={(event) => event.currentTarget.select()}
+                  className="w-full font-mono text-sm"
+                />
+                <p className="m-0 text-sm text-kumo-subtle">
+                  {t("claimLinkExpires", { at: format.dateTime(new Date(made.expiresAt), { dateStyle: "medium", timeStyle: "short" }) })}
+                </p>
+              </>
+            ) : (
+              <p className="m-0 text-sm text-kumo-subtle">{t("claimLinkReplace")}</p>
+            )}
+            {make.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(make.error)} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={made ? common("close") : common("cancel")}>
+          <LayerDialog.Actions.Primary loading={make.isPending} onClick={() => (made ? void copy(made.url) : make.mutate())}>
+            {made ? t("claimLinkCopy") : t("claimLinkMake")}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
       </LayerDialog.Content>

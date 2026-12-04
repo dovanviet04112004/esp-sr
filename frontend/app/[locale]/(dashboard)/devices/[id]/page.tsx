@@ -1,14 +1,14 @@
 "use client";
 
 import { Button } from "@cloudflare/kumo";
-import { CheckIcon, PencilSimpleIcon } from "@phosphor-icons/react";
+import { CheckIcon, LinkSimpleIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { BoardCardLoading, CommandsCard, EventsCard, HealthCard, SensorsCard, SoundCard } from "@/components/devices/device-cards";
-import { AcceptDevices, EditDevice } from "@/components/devices/owner-dialogs";
+import { AcceptDevices, ClaimLink, EditDevice } from "@/components/devices/owner-dialogs";
 import { ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { Failed } from "@/components/ui/failed";
@@ -31,6 +31,7 @@ export default function DevicePage() {
   const seen = useSeen();
   const [editing, setEditing] = useState(false);
   const [taking, setTaking] = useState(false);
+  const [linking, setLinking] = useState(false);
   const device = useQuery({ queryKey: DEVICE_KEYS.one(id), queryFn: () => api<DeviceDetail>(`/devices/${id}`) });
   const held = device.data;
   useCrumb(held ? (held.name ?? held.deviceId) : undefined);
@@ -93,9 +94,16 @@ export default function DevicePage() {
         extra={
           staff ? (
             <AsideCard title={t("careTitle")}>
-              <Button variant="secondary" icon={PencilSimpleIcon} className="w-full justify-start" disabled={!held} onClick={() => setEditing(true)}>
-                {t("edit")}
-              </Button>
+              <div className="flex flex-col gap-2">
+                <Button variant="secondary" icon={PencilSimpleIcon} className="w-full justify-start" disabled={!held} onClick={() => setEditing(true)}>
+                  {t("edit")}
+                </Button>
+                {held && !held.owner ? (
+                  <Button variant="secondary" icon={LinkSimpleIcon} className="w-full justify-start" onClick={() => setLinking(true)}>
+                    {t("claimLink")}
+                  </Button>
+                ) : null}
+              </div>
             </AsideCard>
           ) : undefined
         }
@@ -119,6 +127,7 @@ export default function DevicePage() {
       </PageLayout>
 
       {editing && held ? <EditDevice device={held} open={editing} onOpenChange={setEditing} /> : null}
+      {linking && held ? <ClaimLink device={held} open onOpenChange={setLinking} /> : null}
       {staff && held ? <AcceptDevices chosen={[held]} open={taking} onOpenChange={setTaking} onDone={() => undefined} /> : null}
     </>
   );
