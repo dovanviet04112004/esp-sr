@@ -585,6 +585,12 @@ và app cứu hộ nạp bằng `make product` cùng ngày.
 Lần 1 cho thấy một lời mời gửi đúng lúc board đang nối lại thì rơi mất mà `api` vẫn tưởng board online; trạng thái `INTERRUPTED`
 và nút mời lại là đường ra, không cần sửa gì thêm.
 
+App cứu hộ mới (loại `VISION`, kết quả về `NONE` khi ghi yêu cầu, `ROLLED_BACK` ghi trước khi báo) nạp cáp bằng
+`make recovery-flash`, rồi `FIRMWARE 0.1.2` bằng nút Cập nhật của trang board (`POST /rollouts/:deviceId/update`, bước kế
+tiếp do `api` chọn): 21:47:24 bấm; 21:47:25 khởi động `factory`; 21:47:36 web `UPDATING`; 21:47:50 `App version: 0.1.2`;
+21:47:57 MQTT; 21:47:58 `new firmware confirmed`, web `DONE`. **34 s**, như lần với app cứu hộ cũ: bộ ghi khe mới không làm
+chậm đường `FIRMWARE`.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
