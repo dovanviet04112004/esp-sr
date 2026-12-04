@@ -137,6 +137,8 @@ services:
       RELEASE_PUBLISHERS: ${RELEASE_PUBLISHERS:-}
       # Where a board fetches an update image: the LAN address of this machine's Traefik, then /api; empty turns OTA off.
       BOARD_API_URL: ${BOARD_API_URL:-}
+      # The asr service of the cpu profile; a recording waits in the transcribe queue while it is down (KEHOACH 10.8).
+      ASR_URL: ${ASR_URL:-http://asr:8000}
     ports:
       - "127.0.0.1:3001:3001"
     healthcheck:
@@ -169,6 +171,25 @@ services:
     volumes:
       - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+
+  # The words of every recording, timed to the second (KEHOACH 10.8); make speech-up builds it with the CTranslate2
+  # PhoWhisper of ml/configs/common/tts.yaml asr_fast and starts it, on the CPU.
+  asr:
+    profiles: [cpu]
+    container_name: sr-asr
+    build:
+      context: ../worker/asr
+      additional_contexts:
+        model: ${ASR_MODEL_SRC:-../worker/asr}
+    image: sr-asr:local
+    environment:
+      ASR_MODEL_NAME: ${ASR_MODEL_NAME:-unset}
+      ASR_DEVICE: cpu
+      ASR_COMPUTE_TYPE: int8
+      ASR_BEAM_SIZE: 5
+      # A recording longer than this is refused: a journal note is 30 s, a sample a few.
+      ASR_MAX_SECONDS: 600
+    restart: unless-stopped
 
 volumes:
   sr-emqx-data:
