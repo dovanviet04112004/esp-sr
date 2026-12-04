@@ -49,6 +49,10 @@ export const AUDIT_ACTIONS = {
   RULE_UPDATE: "rule.update",
   RULE_DELETE: "rule.delete",
   RULE_FIRE: "rule.fire",
+  GROUP_CREATE: "group.create",
+  GROUP_UPDATE: "group.update",
+  GROUP_DELETE: "group.delete",
+  GROUP_MEMBERS: "group.members",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -69,6 +73,7 @@ export const AUDIT_SUBJECTS = {
   SAMPLE: "sample",
   DATASET: "dataset",
   RULE: "rule",
+  GROUP: "group",
 } as const;
 
 export type AuditSubject = (typeof AUDIT_SUBJECTS)[keyof typeof AUDIT_SUBJECTS];

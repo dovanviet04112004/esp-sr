@@ -134,6 +134,7 @@ export class DevicesService {
         query.show === "update" ? { id: { in: await this.behind() } } : query.show ? SHOWN[query.show] : {},
         query.chip ? { chip: query.chip } : {},
         query.commandSetId ? { commandSetId: query.commandSetId } : {},
+        query.group ? { groups: { some: { groupId: query.group } } } : {},
         named ? { deviceId: { in: named } } : {},
       ],
     };

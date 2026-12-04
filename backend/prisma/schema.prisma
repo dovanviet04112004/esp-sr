@@ -44,6 +44,7 @@ model User {
   rulesMade    Rule[]             @relation("RulesMade")
   rulesWatched Rule[]             @relation("RulesWatching")
   notices      Notification[]
+  groupsMade   DeviceGroup[]      @relation("GroupsMade")
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -87,10 +88,10 @@ enum DeviceStatus {
 
 /// A board in the registry; USER's scope is read from ownerId.
 model Device {
-  id               String             @id @default(uuid())
-  deviceId         String             @unique
+  id               String              @id @default(uuid())
+  deviceId         String              @unique
   name             String?
-  status           DeviceStatus       @default(PENDING)
+  status           DeviceStatus        @default(PENDING)
   /// esp32s3 or esp32s31, set by hand until the board reports it (KEHOACH 10.5)
   chip             String?
   board            String?
@@ -98,7 +99,7 @@ model Device {
   modelsVersion    String?
   /// vis-<crc32 of the vision header> a camera board reports (KEHOACH 3.18)
   visionVersion    String?
-  online           Boolean            @default(false)
+  online           Boolean             @default(false)
   lastSeenAt       DateTime?
   ownerId          String?
   /// The command set last sent on down/commands, its version (Unix s of the send) and the board's refusal code, if any
@@ -119,12 +120,12 @@ model Device {
   otaPressedAt     DateTime?
   otaPressedById   String?
   otaNextReleaseId String?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
-  owner            User?              @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  otaRelease       Release?           @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
-  otaOfferedBy     User?              @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
-  commandSet       CommandSet?        @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  owner            User?               @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  otaRelease       Release?            @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
+  otaOfferedBy     User?               @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
+  commandSet       CommandSet?         @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
   snapshot         DeviceSnapshot?
   events           DeviceEvent[]
   telemetry        Telemetry[]
@@ -134,6 +135,7 @@ model Device {
   samples          Sample[]
   readings         SensorReading[]
   rules            Rule[]
+  groups           DeviceGroupMember[]
 
   @@index([ownerId])
   @@index([status])
@@ -717,6 +719,7 @@ model SensorReading {
 /// Who a reminder rule watches (KEHOACH 10.11): every board, one person's boards, or one board.
 enum RuleScope {
   ALL
+  GROUP
   OWNER
   DEVICE
 }
@@ -749,7 +752,8 @@ model Rule {
   name          String
   active        Boolean        @default(true)
   scope         RuleScope
-  /// OWNER: whose boards; DEVICE: which board
+  /// GROUP: which group; OWNER: whose boards; DEVICE: which board
+  groupId       String?
   ownerId       String?
   deviceId      String?
   trigger       RuleTrigger
@@ -762,6 +766,7 @@ model Rule {
   createdBy     User           @relation("RulesMade", fields: [createdById], references: [id], onDelete: Cascade)
   owner         User?          @relation("RulesWatching", fields: [ownerId], references: [id], onDelete: Cascade)
   device        Device?        @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  group         DeviceGroup?   @relation(fields: [groupId], references: [id], onDelete: Restrict)
   fires         RuleFire[]
   notifications Notification[]
 
@@ -810,4 +815,28 @@ model Notification {
 
   @@index([userId, createdAt, id])
   @@index([userId, readAt])
+}
+
+/// Boards gathered under one name by picking rows on the device list (KEHOACH 10.5): a rollout's target, a rule's scope.
+model DeviceGroup {
+  id          String              @id @default(uuid())
+  name        String              @unique
+  createdById String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  createdBy   User?               @relation("GroupsMade", fields: [createdById], references: [id], onDelete: SetNull)
+  members     DeviceGroupMember[]
+  rules       Rule[]
+}
+
+/// A board in a group; a board may sit in several.
+model DeviceGroupMember {
+  groupId  String
+  deviceId String
+  addedAt  DateTime    @default(now())
+  group    DeviceGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  device   Device      @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@id([groupId, deviceId])
+  @@index([deviceId])
 }

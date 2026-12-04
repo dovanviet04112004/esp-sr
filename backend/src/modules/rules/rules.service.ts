@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { Prisma, type Rule, type RuleAction, type RuleScope } from "@prisma/client";
+import { Prisma, type Rule, type RuleAction } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -13,6 +13,7 @@ const FIRES_SHOWN = 20;
 const HELD = {
   createdBy: { select: { id: true, name: true } },
   owner: { select: { id: true, name: true } },
+  group: { select: { id: true, name: true } },
 } as const;
 
 type Held = Prisma.RuleGetPayload<{ include: typeof HELD }>;
@@ -23,6 +24,7 @@ function viewOf(rule: Held, lastFiredAt: Date | null): RuleView {
     name: rule.name,
     active: rule.active,
     scope: rule.scope,
+    group: rule.group,
     owner: rule.owner,
     deviceId: rule.deviceId,
     trigger: rule.trigger,
@@ -77,7 +79,7 @@ export class RulesService {
   async create(viewer: Viewer, body: CreateRuleDto): Promise<RuleDetailView> {
     const params = this.checked(body.trigger, body.params);
     this.allowAction(viewer, body.action, body.trigger);
-    const target = await this.target(viewer, body.scope, body.trigger, body.ownerId, body.deviceId);
+    const target = await this.target(viewer, body);
     const made = await this.db.rule.create({
       data: {
         name: body.name,
@@ -161,34 +163,38 @@ export class RulesService {
 
   private async target(
     viewer: Viewer,
-    scope: RuleScope,
-    trigger: Rule["trigger"],
-    ownerId: string | undefined,
-    deviceId: string | undefined,
-  ): Promise<{ ownerId: string | null; deviceId: string | null }> {
+    { scope, trigger, groupId, ownerId, deviceId }: Pick<CreateRuleDto, "scope" | "trigger" | "groupId" | "ownerId" | "deviceId">,
+  ): Promise<{ groupId: string | null; ownerId: string | null; deviceId: string | null }> {
     const staff = viewer.role !== "USER";
+    const none = { groupId: null, ownerId: null, deviceId: null };
     if (BOARDLESS_TRIGGERS.includes(trigger) && scope !== "ALL") {
       throw new BadRequestException("SCOPE_NOT_ALLOWED");
     }
+    if ((scope === "ALL" || scope === "GROUP") && !staff) {
+      throw new ForbiddenException("SCOPE_NOT_ALLOWED");
+    }
     if (scope === "ALL") {
-      if (!staff) {
-        throw new ForbiddenException("SCOPE_NOT_ALLOWED");
+      return none;
+    }
+    if (scope === "GROUP") {
+      if (!groupId || (await this.db.deviceGroup.count({ where: { id: groupId } })) === 0) {
+        throw new NotFoundException("GROUP_NOT_FOUND");
       }
-      return { ownerId: null, deviceId: null };
+      return { ...none, groupId };
     }
     if (scope === "OWNER") {
       const owner = staff ? ownerId : viewer.userId;
       if (!owner || (await this.db.user.count({ where: { id: owner } })) === 0) {
         throw new NotFoundException("OWNER_NOT_FOUND");
       }
-      return { ownerId: owner, deviceId: null };
+      return { ...none, ownerId: owner };
     }
     const device = deviceId ? await this.db.device.findUnique({ where: { deviceId }, select: { ownerId: true, status: true } }) : null;
     // Another person's board answers as missing to an end user, as it does everywhere (KEHOACH 10.4).
     if (!device || device.status !== "ACTIVE" || (!staff && device.ownerId !== viewer.userId)) {
       throw new NotFoundException("DEVICE_NOT_FOUND");
     }
-    return { ownerId: null, deviceId: deviceId ?? null };
+    return { ...none, deviceId: deviceId ?? null };
   }
 
   private async visible(viewer: Viewer, id: string): Promise<Held> {

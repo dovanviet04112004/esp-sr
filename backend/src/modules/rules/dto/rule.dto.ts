@@ -28,9 +28,19 @@ export class CreateRuleDto {
   @MaxLength(NAME_MAX)
   name!: string;
 
-  @ApiProperty({ enum: RuleScope, enumName: "RuleScope", description: "ALL: mọi board (chỉ ADMIN, ENGINEER); OWNER: board của một người; DEVICE: một board", example: "DEVICE" })
+  @ApiProperty({
+    enum: RuleScope,
+    enumName: "RuleScope",
+    description: "ALL: mọi board; GROUP: một nhóm board (hai phạm vi này chỉ ADMIN, ENGINEER); OWNER: board của một người; DEVICE: một board",
+    example: "DEVICE",
+  })
   @IsEnum(RuleScope)
   scope!: RuleScope;
+
+  @ApiPropertyOptional({ format: "uuid", description: "Với GROUP: mã nhóm board", example: ID_EXAMPLE })
+  @IsOptional()
+  @IsUUID()
+  groupId?: string;
 
   @ApiPropertyOptional({ format: "uuid", description: "Với OWNER: người có các board ấy; USER luôn là chính mình", example: ID_EXAMPLE })
   @IsOptional()
@@ -108,6 +118,14 @@ export class RulePersonView {
   name!: string;
 }
 
+export class RuleGroupView {
+  @ApiProperty({ format: "uuid", description: "Mã nhóm", example: ID_EXAMPLE })
+  id!: string;
+
+  @ApiProperty({ description: "Tên nhóm", example: "Kho phía sau" })
+  name!: string;
+}
+
 export class RuleFireView {
   @ApiProperty({ description: "Đối tượng: mã board, job, hàng mẫu hay board trong một ngày", example: "sr-30eda01e4630" })
   subject!: string;
@@ -134,6 +152,9 @@ export class RuleView {
 
   @ApiProperty({ enum: RuleScope, enumName: "RuleScope", description: "Phạm vi", example: "DEVICE" })
   scope!: RuleScope;
+
+  @ApiPropertyOptional({ type: RuleGroupView, nullable: true, description: "Với GROUP: nhóm board" })
+  group!: RuleGroupView | null;
 
   @ApiPropertyOptional({ type: RulePersonView, nullable: true, description: "Với OWNER: người có các board" })
   owner!: RulePersonView | null;

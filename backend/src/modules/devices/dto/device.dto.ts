@@ -302,6 +302,11 @@ export class ListDevicesDto extends OffsetPageDto {
   @IsOptional()
   @IsUUID()
   commandSetId?: string;
+
+  @ApiPropertyOptional({ format: "uuid", description: "Chỉ board trong nhóm này (KẾ HOẠCH §10.5)", example: "2c4e6a8b-0d1f-4a3c-8e5b-7d9f1b3c5e7a" })
+  @IsOptional()
+  @IsUUID()
+  group?: string;
 }
 
 export class DevicePageView {

@@ -234,14 +234,25 @@ export class RuleEngine implements OnApplicationBootstrap, OnModuleDestroy {
       where: {
         active: true,
         trigger: { in: triggers },
-        OR: [{ scope: "ALL" }, { scope: "DEVICE", deviceId: board.deviceId }, ...(board.ownerId ? [{ scope: "OWNER" as const, ownerId: board.ownerId }] : [])],
+        OR: [
+          { scope: "ALL" },
+          { scope: "DEVICE", deviceId: board.deviceId },
+          { scope: "GROUP", group: { members: { some: { deviceId: board.deviceId } } } },
+          ...(board.ownerId ? [{ scope: "OWNER" as const, ownerId: board.ownerId }] : []),
+        ],
       },
     });
   }
 
   private boardsOf(rule: Rule, extra: Prisma.DeviceWhereInput): Promise<Pick<Device, "deviceId" | "lastSeenAt">[]> {
     const scope: Prisma.DeviceWhereInput =
-      rule.scope === "ALL" ? {} : rule.scope === "OWNER" ? { ownerId: rule.ownerId ?? "" } : { deviceId: rule.deviceId ?? "" };
+      rule.scope === "ALL"
+        ? {}
+        : rule.scope === "GROUP"
+          ? { groups: { some: { groupId: rule.groupId ?? "" } } }
+          : rule.scope === "OWNER"
+            ? { ownerId: rule.ownerId ?? "" }
+            : { deviceId: rule.deviceId ?? "" };
     return this.db.device.findMany({ where: { status: "ACTIVE", ...scope, ...extra }, select: { deviceId: true, lastSeenAt: true } });
   }
 
