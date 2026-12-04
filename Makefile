@@ -1087,6 +1087,8 @@ speaker-forget: ## Have the board drop one person's voiceprint and keep them on 
 
 # The boards the S3 product is built for, each with its own layer (KEHOACH 2.1, 4.5.8).
 RELEASE_BOARDS := B C
+# The boards with a camera, the only ones a vision image goes to (KEHOACH 2.1).
+VISION_BOARDS := C
 RELEASE_DIR := ml/artifacts/release
 # chip.yaml's default chip names a release's chip; the S31 fork's says esp32s31.
 RELEASE_CHIP := $(shell sed -n 's/^default: *//p' ml/configs/common/chip.yaml)
@@ -1114,11 +1116,21 @@ models-release: ## Pack the lock's models for BOARD and send them to the web sys
 	$(SEND_RELEASE) send MODELS $(RELEASE_CHIP) $(BOARD) $(CURDIR)/$(RELEASE_DIR)/models_$(BOARD).bin \
 	  --commit $$(git rev-parse HEAD) --min-fw $(or $(MIN_FW),$(FW_VERSION)) $(if $(NOTE),--note "$(NOTE)")
 
-vision-release: ## Pack the lock's detect row into the vision image and send it to the web system as a VISION release [MIN_FW=] [NOTE=]
-	@$(call release_board,vision-release)
+vision-pack: ## Pack the lock's detect row into each camera board's vision image under ml/artifacts/release, a RELEASE line each [BOARD=C]
+ifeq ($(BOARD),)
+	@for board in $(VISION_BOARDS); do $(MAKE) --no-print-directory vision-pack BOARD=$$board || exit 1; done
+else
+	@$(call release_board,vision-pack)
+	@[ -n "$(filter $(BOARD),$(VISION_BOARDS))" ] || { echo "vision-pack: board $(BOARD) has no camera; the vision boards are $(VISION_BOARDS)"; exit 1; }
 	$(DETECT).pack $(VISION_DIR)
 	@mkdir -p $(RELEASE_DIR)
 	cat $(VISION_DIR)/vision.header.bin $(VISION_DIR)/vision.espdl.bin > $(RELEASE_DIR)/vision_$(BOARD).bin
+	@echo "RELEASE kind=VISION chip=$(RELEASE_CHIP) board=$(BOARD) min_fw=$(FW_VERSION) file=$(RELEASE_DIR)/vision_$(BOARD).bin"
+endif
+
+vision-release: ## Pack the lock's detect row into the vision image and send it to the web system as a VISION release [MIN_FW=] [NOTE=]
+	@$(call release_board,vision-release)
+	$(MAKE) --no-print-directory vision-pack BOARD=$(BOARD)
 	$(SEND_RELEASE) send VISION $(RELEASE_CHIP) $(BOARD) $(CURDIR)/$(RELEASE_DIR)/vision_$(BOARD).bin \
 	  --commit $$(git rev-parse HEAD) --min-fw $(or $(MIN_FW),$(FW_VERSION)) $(if $(NOTE),--note "$(NOTE)")
 

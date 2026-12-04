@@ -39,10 +39,17 @@ def test_the_repo_chains_make_their_run_before_taking_it_and_wait_for_a_row_to_d
     files = wake.data["files"]
     assert wake.chips["default"] in wake.chips["names"] and len(wake.chips["names"]) > 1
     assert [step.goal for step in wake.steps if step.deploys] == ["wake-deploy"], "S3 only: it writes firmware/"
+    packs = {"wake": "models-pack", "command": "models-pack", "detect": "vision-pack"}
+    assert set(chains) == set(packs)
     for chain in chains.values():
         goals = [step.goal for step in chain.steps]
-        assert [step.goal for step in chain.steps if step.release] == ["models-pack"], chain.chain
-        assert goals.index("models-pack") > max(at for at, step in enumerate(chain.steps) if step.deploys)
+        assert [step.goal for step in chain.steps if step.release] == [packs[chain.chain]], chain.chain
+        assert goals.index(packs[chain.chain]) > max(at for at, step in enumerate(chain.steps) if step.deploys)
+    detect = chains["detect"]
+    assert detect.fixed == ("SPLIT=val",), "the mAP gate reads the int8 score on val"
+    assert [step.goal for step in detect.steps if step.deploys] == ["detect-deploy"], "a run off the gate stops here"
+    detect_goals = [step.goal for step in detect.steps]
+    assert detect_goals.index("detect-eval") < detect_goals.index("detect-deploy")
     assert wake.data["split"].startswith("wake/") and sum(one["clips"] for one in files) > 0
     assert [step.run for step in wake.steps].index("makes") < [step.run for step in wake.steps].index("takes")
     assert all("ROW" in step.needs for step in wake.steps if step.goal.endswith("-deploy"))

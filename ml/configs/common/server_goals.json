@@ -53,6 +53,7 @@
     {"goal": "detect-eval", "group": "detect", "gpu": true, "params": ["RUN", "SPLIT", "LIMIT", "SRPIPE_CHIP"]},
     {"goal": "detect-deploy", "group": "detect", "gpu": false, "params": ["RUN", "SPLIT", "LIMIT", "SRPIPE_CHIP"]},
     {"goal": "models-pack", "group": "release", "gpu": false, "params": ["BOARD"]},
+    {"goal": "vision-pack", "group": "release", "gpu": false, "params": ["BOARD"]},
     {"goal": "eval-vad", "group": "eval", "gpu": false, "params": []},
     {"goal": "eval-agc", "group": "eval", "gpu": false, "params": []},
     {"goal": "eval-ns", "group": "eval", "gpu": false, "params": []},
@@ -92,6 +93,21 @@
         {"goal": "ctc-thresholds", "run": "takes", "needs": ["ROW"]},
         {"goal": "ctc-deploy", "run": "takes", "needs": ["ROW"], "deploys": true},
         {"goal": "models-pack", "release": true}
+      ]
+    },
+    {
+      "chain": "detect",
+      "group": "detect",
+      "description": "Detect from a server's YOLO26 package to a vision release: import, PTQ, the val mAP gate, deploy, pack board C's image",
+      "model": "detect",
+      "params": ["SET", "SPLIT", "SRPIPE_CHIP"],
+      "fixed": ["SPLIT=val"],
+      "steps": [
+        {"goal": "detect-import", "run": "makes"},
+        {"goal": "detect-ptq", "run": "takes"},
+        {"goal": "detect-eval", "run": "takes"},
+        {"goal": "detect-deploy", "run": "takes", "deploys": true},
+        {"goal": "vision-pack", "release": true}
       ]
     }
   ]
