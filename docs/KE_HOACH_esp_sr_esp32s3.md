@@ -4175,10 +4175,11 @@ backend/
     │   ├── audit/                    # ghi AuditLog, đọc lại cho ADMIN
     │   ├── search/                   # GET /search: chỉ đọc, không giữ bảng, qua guard phạm vi (§10.12)
     │   ├── system/                   # GET /system/health của trang Sức khoẻ: dịch vụ và độ trễ, máy chạy job, hàng đợi,
-    │   │                             #   ổ đĩa theo số đo của MinIO, board; chỉ đọc, chỉ ADMIN (§10.12)
+    │   │                             #   ổ đĩa theo số đo của MinIO, bảng lớn dần, board; chỉ đọc, chỉ ADMIN (§10.12)
     │   └── health/                   # GET /health: Postgres, Redis, MinIO
     ├── queue/{queue.module.ts, queues.ts, processors/}   # BullMQ: thông báo, lịch luật
-    └── database/{database.module.ts, prisma.service.ts, redis.service.ts}   # prisma.service: tìm trên chữ gập dấu
+    ├── database/{database.module.ts, prisma.service.ts, redis.service.ts}   # prisma.service: tìm trên chữ gập dấu
+    └── database/partitions.service.ts   # bảng lớn dần (§10.5): tạo trước phân vùng tháng, bỏ tháng hết hạn, xoá dòng quá hạn
 ```
 
 **Tài liệu API (Swagger).** Theo face attendance: mọi route có trong tài liệu ở `/api/docs`, bản JSON ở `/api/docs/json`,
@@ -5322,8 +5323,8 @@ của board qua `down/sample_result`.
 | `DeviceGroup` | tên; các board của nhóm | đích của rollout và phạm vi của luật nhắc; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng. Chỗ đặt board nằm trong tên của nó |
 | `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
-| `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng; `telemetry` 1 s không lưu nguyên |
-| `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | giữ theo `EVENT_KEEP_DAYS` |
+| `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng, giữ theo `TELEMETRY_KEEP_DAYS`; `telemetry` 1 s không lưu nguyên |
+| `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
 | `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `UNKNOWN`), `listedAt` (giờ chụp, không rõ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú và `transcript` có mốc giây của nó (§10.8), cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `sensors` của bản ghi và vị trí GPS lúc chụp | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi hàng `transcribe` xong |
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; toạ độ trong ảnh `width` × `height` của lần chụp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
 | `CaptureArrival` | `deviceId`, `boot`, `captureSeq`, loại (`IMAGE`, `NOTE`, `RECORD`); khoá MinIO, sha256 và cỡ của tệp, hay bản ghi và `uptimeMs` của nó; giờ nhận | những gì board đã gửi dưới một tên, mỗi loại bản mới nhất: tệp tới trước bản ghi, hay bản ghi tới trước tệp, nằm đây tới khi đủ (§10.6). Bản ghi chưa có `Capture` cùng khoá là board còn gửi bù |
@@ -5346,6 +5347,15 @@ của board qua `down/sample_result`.
 
 Lược đồ do Prisma giữ; đổi lược đồ theo luật "nở rồi co" của face attendance §9.22.3, để bản cũ chạy được trên lược đồ mới
 lúc lùi bản.
+
+**Bảng lớn dần.** `Telemetry`, `DeviceEvent` và `SensorReading` thêm dòng theo nhịp của mọi board, nên mỗi bảng chia phân
+vùng theo tháng của cột giờ (`minute`, `receivedAt`, `at`; tháng theo UTC), mỗi tháng một bảng con `<bảng>_pYYYYMM`; khoá
+chính mang cột giờ, như Postgres đòi. Không có phân vùng mặc định: dòng của một tháng chưa có phân vùng bị từ chối và cầu
+MQTT gửi lại, chứ không lẫn vào một chỗ phải dọn tay. Một job lặp của BullMQ (`KEEP_SWEEP_SECONDS`, và một lần lúc `api`
+khởi động) tạo trước phân vùng của tháng này và tháng sau, bỏ hẳn phân vùng có tháng đã hết trước mốc giữ, và xoá dòng quá
+hạn ở phân vùng giáp mốc; mốc giữ của từng bảng là `TELEMETRY_KEEP_DAYS`, `EVENT_KEEP_DAYS`, `SENSOR_KEEP_DAYS`. Trang Sức
+khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng, và báo đỏ khi phân vùng tháng sau chưa có. Bỏ cả tháng là
+`DROP TABLE`, không để lại khoảng chết phải `VACUUM`.
 
 ### 10.6 Thiết bị
 
