@@ -6,5 +6,7 @@ import { validateEnv } from "./env.schema.js";
 export const configModule = ConfigModule.forRoot({
   isGlobal: true,
   cache: true,
+  // The process environment is the one source: compose and the make goals load backend/.env, and a goal may unset a key.
+  ignoreEnvFile: true,
   validate: validateEnv,
 });
