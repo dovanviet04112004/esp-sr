@@ -41,6 +41,8 @@ interface Actor {
 const SUBJECT_PAGE: Record<string, (id: string) => string> = {
   device: (id) => `/devices/${id}`,
   command_set: (id) => `/command-sets/${id}`,
+  job: (id) => `/jobs/${id}`,
+  chain: (id) => `/chains/${id}`,
 };
 
 const kPage = 50;

@@ -4,10 +4,12 @@ import {
   DatabaseIcon,
   FileAudioIcon,
   FlaskIcon,
+  FlowArrowIcon,
   ImagesIcon,
   GearIcon,
   RocketLaunchIcon,
   SquaresFourIcon,
+  TerminalWindowIcon,
   TextAaIcon,
   UserCircleIcon,
 } from "@phosphor-icons/react";
@@ -91,6 +93,13 @@ const NAV: NavGroup[] = [
   {
     key: "groupSamples",
     items: [{ href: "/command-sets", key: "commandSets", icon: TextAaIcon, roles: STAFF, section: "language" }],
+  },
+  {
+    key: "groupModels",
+    items: [
+      { href: "/chains", key: "chains", icon: FlowArrowIcon, roles: STAFF, section: "training" },
+      { href: "/jobs", key: "jobs", icon: TerminalWindowIcon, roles: STAFF, section: "training" },
+    ],
   },
   {
     key: "groupAdmin",
@@ -202,8 +211,8 @@ export function homeFor(_role: Role): string {
 // At most five slots, and a user's five are all their screens (KEHOACH 10.12): staff trade the fifth for "More".
 const TABS: Record<Role, string[]> = {
   USER: ["/overview", "/devices", "/captures", "/record", "/rules"],
-  ENGINEER: ["/overview", "/record", "/devices", "/jobs"],
-  ADMIN: ["/overview", "/devices", "/jobs", "/releases"],
+  ENGINEER: ["/overview", "/record", "/devices", "/chains"],
+  ADMIN: ["/overview", "/devices", "/chains", "/releases"],
 };
 
 export interface TabLayout {
