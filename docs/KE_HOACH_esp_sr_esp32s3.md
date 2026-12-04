@@ -4103,6 +4103,7 @@ backend/
     ├── common/
     │   ├── generated/                # ★ sinh từ contracts/ — commit, không sửa tay (§10.15)
     │   ├── dto/error-body.dto.ts     # khuôn lỗi duy nhất: statusCode, message là mã, fields, path, ts
+    │   ├── dto/{pagination, cursor}.dto.ts   # skip/take có trần, con trỏ (khoá, id), đếm có trần (§10.12)
     │   ├── filters/all-exceptions.filter.ts   # mọi lỗi ra ErrorBody; lỗi lạ chỉ ra INTERNAL_ERROR
     │   ├── decorators/api-docs.decorator.ts   # ApiErrors: mỗi mã lỗi của thao tác một dòng trong Swagger
     │   ├── decorators/{public, roles, scoped, viewer, audited}.decorator.ts   # khai trên route, guard và Swagger đọc lại
@@ -4133,7 +4134,7 @@ backend/
     │   ├── search/                   # GET /search: chỉ đọc, không giữ bảng, qua guard phạm vi (§10.12)
     │   └── health/                   # GET /health: Postgres, Redis, MinIO
     ├── queue/{queue.module.ts, queues.ts, processors/}   # BullMQ: thông báo, lịch luật
-    └── database/{database.module.ts, prisma.service.ts, redis.service.ts}
+    └── database/{database.module.ts, prisma.service.ts, redis.service.ts}   # prisma.service: tìm trên chữ gập dấu
 ```
 
 **Tài liệu API (Swagger).** Theo face attendance: mọi route có trong tài liệu ở `/api/docs`, bản JSON ở `/api/docs/json`,
@@ -4171,6 +4172,7 @@ frontend/
 ├── lib/{api.ts, socket.ts, fault.ts, format.ts, generated/}   # generated/ sinh từ contracts/
 ├── lib/auth.ts                       # phiên: access token chỉ trong bộ nhớ, cookie làm mới mở lại phiên khi tải trang
 ├── lib/history.ts                    # gác nút Back theo đăng nhập, gấp lịch sử của tab khi đăng xuất
+├── lib/url-state.ts                  # tìm, lọc, sắp của một danh sách nằm trên đường dẫn (§10.12)
 ├── components/
 │   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
 │   ├── nav/{section-bar.tsx, breadcrumb.tsx}   # thanh tab phụ của một mục; vệt điều hướng của thanh trên
@@ -5243,7 +5245,8 @@ lúc lùi bản.
   board và chủ (một `USER`, nếu có). Board chưa có trong sổ mà vẫn nối broker thành một dòng `PENDING`, hiện trong danh
   sách Thiết bị dưới lựa chọn "Chờ nhận" của bộ lọc: trạng thái online và tin mới nhất của nó vẫn cập nhật để người nhận
   biết mình nhận gì, nhưng sự kiện và telemetry chưa lưu, và nó không nhận lệnh nào cho tới khi được nhận thành `ACTIVE`.
-  Nhiều board nhận một lần: lọc "Chờ nhận", chọn nhiều dòng rồi nhận cả loạt với cùng chủ, chip và loại board; hay nhập
+  Nhiều board nhận một lần: lọc "Chờ nhận", chọn nhiều dòng rồi nhận cả loạt với cùng chủ, chip và loại board; board đã
+  trong sổ cũng chọn nhiều dòng để đổi chủ, chip, loại board cả loạt (`POST /devices/update-many`); hay nhập
   một danh sách CSV (`deviceId`, tên, email chủ, chip, board) để khai trước những board chưa nối, mỗi dòng sai báo riêng
   lý do và không chặn các dòng khác.
 - **Trạng thái trực tiếp.** Module `mqtt` của `api` nghe mọi `up/` bằng tài khoản `svc-api`, kiểm schema bằng code sinh từ
@@ -5419,6 +5422,26 @@ thẻ lẻ loi:
 | Một bản phát hành (`/releases/[id]`) | Rollout của bản này | Thông tin và chặn chip |
 
 Thẻ đọc được thì ghi được ngay trên thẻ ấy: thẻ Bộ lệnh của một board có nút đổi bộ, thẻ Người nói có nút gửi lại.
+
+**Danh sách chịu được nhiều bản ghi** (face attendance §9.9, §9.12). Hệ phải trông được hàng trăm board và hàng chục
+nghìn mẫu, nên mọi danh sách qua **phép thử năm nghìn dòng**: giữa 5 000 dòng, người dùng tìm ra một dòng trong hai thao
+tác. Danh sách không qua phép thử là chưa xong, kể cả khi hôm nay nó mới có ba dòng:
+
+- **Tìm, lọc, sắp chạy ở `api`**, không ở trình duyệt. Tìm theo mã và tên trên chữ đã gập dấu (`f_unaccent(lower(x))`,
+  gõ "phong" ra "Phòng"); `%` và `_` gõ vào chỉ khớp chính nó. Sắp chỉ khi endpoint nhận `sort` từ một danh sách cho
+  phép; sắp trên những dòng đã tải là nói dối khi trang mới hiện 50 trên 5 000.
+- **Phân trang ở `api`**, trả `{ rows, total, totalIsExact, next }`. Danh sách nông sắp theo một khoá ổn định (board) đi
+  bằng `skip`, `take` có trần `MAX_OFFSET`; danh sách dài theo thời gian (sự kiện, mẫu, ảnh, job) đi bằng con trỏ trên
+  cặp `(khoá, id)`. Đếm dừng ở `COUNT_CEILING` và nói là đếm chưa hết. Web hiện "Tải thêm" kèm tổng, không bao giờ cắt
+  im lặng, không bao giờ tải cả bảng.
+- **Số đếm theo lựa chọn** của bộ lọc từ một route `counts` gộp bằng `groupBy`; số chờ trên mục của thanh bên đọc
+  cùng route ấy.
+- **Tìm, lọc, sắp nằm trên đường dẫn** (`lib/url-state.ts`): Back từ một bản ghi trả về đúng góc nhìn đang lọc, và
+  một đường dẫn gửi cho người khác mở ra đúng góc nhìn ấy.
+- **Chọn nhiều dòng** ở mọi danh sách có thao tác hàng loạt: thanh thao tác hiện số đã chọn; web gửi mã, `api` giải
+  chúng trong phạm vi người gọi, tối đa `BATCH_MAX` mỗi lần, ghi kiểm toán từng bản ghi và trả về những mã đã làm.
+- **Cập nhật trực tiếp không phá trang đang xem**: tin của board vá dòng đã tải tại chỗ; thay đổi làm một dòng đổi
+  nhóm lọc thì đọc lại danh sách và số đếm, gom trong một nhịp ngắn, không đọc lại theo từng tin.
 
 **Thanh trên** như face attendance §9.12: vệt điều hướng sát lề trái (mục, rồi tab, rồi tên của thứ đang mở); sát lề phải
 là **ô tìm kiếm**, chuông thông báo, menu tài khoản. Trên điện thoại vệt nhường chỗ cho ô tìm kiếm.
