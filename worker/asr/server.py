@@ -1,6 +1,10 @@
 """The asr service of KEHOACH 10.8: POST /transcribe takes a 16 kHz mono WAV and answers its transcript, timed to the
-millisecond as contracts/schema/transcript.schema.json lays it out; GET /health answers once the model is loaded."""
+millisecond as contracts/schema/transcript.schema.json lays it out; POST /check takes a sample and the phrase it should
+say and answers the transcript, both texts as lang_vi reads them, and the CER between them; GET /health answers once the
+model is loaded."""
 
+import base64
+import contextlib
 import io
 import json
 import os
@@ -10,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import soundfile as sf
 from faster_whisper import WhisperModel
+from srpipe.lang.normalize import LangError, normalize
 
 FS_HZ = 16000
 MS_PER_S = 1000
@@ -44,6 +49,28 @@ def ms(seconds: float) -> int:
 
 def printable(text: str) -> str:
     return "".join(ch for ch in text if ch >= " ").strip()
+
+
+def normalized(text: str) -> str:
+    """The text as lang_vi reads it: NFC, lower case, numbers spoken, no punctuation; a word it refuses is left out."""
+    out: list[str] = []
+    for word in text.split():
+        with contextlib.suppress(LangError):
+            out += normalize(word).split()
+    return " ".join(out)
+
+
+def cer(heard: str, said: str) -> float:
+    """Character edit distance from said to heard over the length of said, spaces counted."""
+    if not said:
+        return 1.0 if heard else 0.0
+    previous = list(range(len(said) + 1))
+    for row, got in enumerate(heard, 1):
+        current = [row]
+        for column, want in enumerate(said, 1):
+            current.append(min(previous[column] + 1, current[column - 1] + 1, previous[column - 1] + (got != want)))
+        previous = current
+    return previous[-1] / len(said)
 
 
 def transcript(model: WhisperModel, name: str, beam: int, wav: bytes, max_s: float) -> dict:
@@ -84,6 +111,8 @@ def main() -> None:
     lock = threading.Lock()
     beam, max_s = int(cfg["ASR_BEAM_SIZE"]), float(cfg["ASR_MAX_SECONDS"])
     body_max = int(max_s * FS_HZ * 2) + 4096
+    # /check carries the WAV in base64, a third longer, with its phrase beside it.
+    check_max = body_max * 4 // 3 + 4096
 
     class Handler(BaseHTTPRequestHandler):
         def answer(self, status: int, body: dict) -> None:
@@ -101,21 +130,36 @@ def main() -> None:
                 self.answer(404, {"message": "ROUTE_NOT_FOUND"})
 
         def do_POST(self) -> None:
-            if self.path != "/transcribe":
+            if self.path not in ("/transcribe", "/check"):
                 self.answer(404, {"message": "ROUTE_NOT_FOUND"})
                 return
             size = int(self.headers.get("Content-Length") or 0)
-            if size <= 0 or size > body_max:
+            if size <= 0 or size > (body_max if self.path == "/transcribe" else check_max):
                 self.answer(413 if size > 0 else 400, {"message": "BODY_TOO_LARGE" if size > 0 else "BODY_INVALID"})
                 return
-            wav = self.rfile.read(size)
+            body = self.rfile.read(size)
+            expected = None
+            if self.path == "/check":
+                try:
+                    asked = json.loads(body)
+                    body, expected = base64.b64decode(asked["wav"], validate=True), str(asked["expected"])
+                except (ValueError, KeyError, TypeError):
+                    self.answer(400, {"message": "BODY_INVALID"})
+                    return
             try:
                 with lock:
-                    self.answer(200, transcript(model, cfg["ASR_MODEL_NAME"], beam, wav, max_s))
+                    heard = transcript(model, cfg["ASR_MODEL_NAME"], beam, body, max_s)
             except ValueError as error:
                 self.answer(400, {"message": str(error)})
+                return
             except sf.LibsndfileError:
                 self.answer(400, {"message": "WAV_INVALID"})
+                return
+            if expected is None:
+                self.answer(200, heard)
+                return
+            text, said = normalized(heard["text"]), normalized(expected)
+            self.answer(200, {"transcript": heard, "heard": text, "said": said, "cer": round(cer(text, said), 4)})
 
         def log_message(self, format: str, *args: object) -> None:
             sys.stderr.write(f"asr: {self.address_string()} {format % args}\n")
