@@ -38,6 +38,11 @@ def runs(repo: Path) -> set[str]:
     return {str(path.relative_to(repo / "ml" / "artifacts")) for path in repo.glob(RUNS) if path.is_dir()}
 
 
+def run_made(repo: Path, made: list[str]) -> str | None:
+    """The one run a chain's step made, as an absolute path for RUN=; None when it made none or several."""
+    return str(repo / "ml" / "artifacts" / made[0]) if len(made) == 1 else None
+
+
 def job_env(env: Mapping[str, str]) -> dict[str, str]:
     """The machine's environment for a job: no outer make, no worker virtualenv on PATH, no WORKER_ settings."""
     kept = {key: value for key, value in env.items() if key not in OUTER and not key.startswith(OWN_PREFIX)}

@@ -1,4 +1,4 @@
-"""The worker's loop: report the machine, take a job, run it, rest; SIGINT stops after the job (KEHOACH 4.12)."""
+"""The worker's loop: report the machine, take a job or a chain's next step, run it; SIGINT stops after it."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
     except catalog.ParamError as error:
         sink.write(f"{error}\n")
         sink.flush()
-        jobs.finish(conn, job.id, "FAILED", None, sink.chunks, [], "PARAMS_INVALID")
+        jobs.finish(conn, job, "FAILED", None, sink.chunks, [], "PARAMS_INVALID")
         return True
     before = run_make.runs(cfg.repo_root)
 
@@ -47,7 +47,13 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
     sink.flush()
     made = sorted(run_make.runs(cfg.repo_root) - before)
     status = "CANCELLED" if outcome.cancelled else "DONE" if outcome.exit_code == 0 else "FAILED"
-    jobs.finish(conn, job.id, status, outcome.exit_code, sink.chunks, made, None if status == "DONE" else status)
+    reason = None if status == "DONE" else status
+    run = run_make.run_made(cfg.repo_root, made) if job.makes_run and status == "DONE" else None
+    if job.makes_run and status == "DONE" and run is None:
+        status, reason = "FAILED", "RUN_UNCLEAR"
+        sink.write(f"the chain takes one new run from this step; it made {len(made)}\n")
+        sink.flush()
+    jobs.finish(conn, job, status, outcome.exit_code, sink.chunks, made, reason, run)
     log.info("job %s: %s, exit %s, %d new runs", job.id, status, outcome.exit_code, len(made))
     return True
 
@@ -57,6 +63,7 @@ def main() -> int:
     try:
         cfg = config.load()
         goals = catalog.load(cfg.repo_root)
+        chains = catalog.load_chains(cfg.repo_root, goals)
     except (config.ConfigError, catalog.CatalogueError) as error:
         log.error("%s", error)
         return 2
@@ -71,9 +78,9 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     commit = commit_of(cfg.repo_root)
     with psycopg.connect(cfg.database_url, autocommit=True) as conn:
-        log.info("%s at %s, %d goals, gpu=%s", cfg.name, commit[:8], len(goals), cfg.gpu)
+        log.info("%s at %s, %d goals, %d chains, gpu=%s", cfg.name, commit[:8], len(goals), len(chains), cfg.gpu)
         while not stopping:
-            jobs.announce(conn, cfg.name, cfg.gpu, commit, goals)
+            jobs.announce(conn, cfg.name, cfg.gpu, commit, goals, chains)
             if not take_one(conn, cfg, goals, commit):
                 time.sleep(cfg.poll_s)
     return 0
