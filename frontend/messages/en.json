@@ -1131,6 +1131,7 @@
     "factClock": "Time from",
     "clockBOARD": "The board's clock",
     "clockRECEIVED": "When its record came",
+    "clockRUN": "From a timed capture of the same run",
     "clockUNKNOWN": "Unknown",
     "factReceived": "Reached the server",
     "factLate": "Sent late from the card",

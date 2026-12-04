@@ -1131,6 +1131,7 @@
     "factClock": "Giờ lấy từ",
     "clockBOARD": "Đồng hồ của board",
     "clockRECEIVED": "Lúc bản ghi về",
+    "clockRUN": "Suy từ lần chụp có giờ cùng lượt",
     "clockUNKNOWN": "Không rõ",
     "factReceived": "Về máy chủ",
     "factLate": "Gửi bù từ thẻ",

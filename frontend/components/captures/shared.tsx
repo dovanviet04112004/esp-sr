@@ -11,7 +11,7 @@ import type { TranscriptPayload } from "@/lib/generated/transcript";
 import type { Page } from "@/lib/socket";
 
 export type CaptureMode = "PHOTO" | "JOURNAL";
-export type CaptureClock = "BOARD" | "RECEIVED" | "UNKNOWN";
+export type CaptureClock = "BOARD" | "RECEIVED" | "RUN" | "UNKNOWN";
 
 export interface CaptureBox {
   name: string;
