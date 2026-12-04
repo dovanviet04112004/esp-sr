@@ -333,7 +333,28 @@
     "claimLinkCopy": "Copy link",
     "claimLinkCopied": "Claim link copied",
     "ownerContact": "Owner's email or phone",
-    "claimLinkCopyFailed": "The browser would not copy; select the link and copy it by hand."
+    "claimLinkCopyFailed": "The browser would not copy; select the link and copy it by hand.",
+    "quickTitle": "Quick orders",
+    "quickPhoto": "Take a picture",
+    "quickDetect": "Picture and detect",
+    "quickTime": "Send the server's clock",
+    "quickOffline": "The board is offline: orders reach only a connected board.",
+    "sentPhoto": "Asked the board for a picture",
+    "sentDetect": "Asked the board for a picture and a detection",
+    "sentTime": "Sent the server's clock to the board",
+    "sentHint": "The board answers in the Events card.",
+    "configEdit": "Change a setting",
+    "configTitle": "Change a board setting",
+    "configLead": "The board applies it and writes NVS without answering. A key or value it does not take shows as an error in the Events card.",
+    "configKey": "Key",
+    "configKeyHint": "Written area/key. Boards take afe/ns_engine today: 0 the OM-LSA floor, 1 the build's ns net.",
+    "configKeyInvalid": "Not an area/key: lower case, digits, underscores.",
+    "configValue": "Value",
+    "configSubmit": "Send",
+    "sentConfig": "Sent {key} = {value} to the board",
+    "boardCode_CONFIG_REFUSED": "the board does not take this key or value",
+    "boardCode_CONFIG_NOT_SAVED": "the board uses the new value but could not write NVS",
+    "boardCode_VISION_BUSY": "the camera is busy"
   },
   "commands": {
     "title": "Command sets",
@@ -439,7 +460,8 @@
     "CLAIM_INVALID": "The claim link expired, was used, or the board has an owner.",
     "CLAIM_TAKEN": "The board just got an owner another way.",
     "DEVICE_OWNED": "The board has an owner: change it on the board's page.",
-    "PHONE_TAKEN": "This phone number already has an account."
+    "PHONE_TAKEN": "This phone number already has an account.",
+    "DEVICE_OFFLINE": "The board is offline; orders reach only a connected board."
   },
   "users": {
     "title": "Accounts",
@@ -530,7 +552,10 @@
     "command_set_delete": "Command set deleted",
     "command_set_send": "Command set sent to a board",
     "device_claim": "Took a board by link",
-    "device_claim_link": "Made a claim link"
+    "device_claim_link": "Made a claim link",
+    "device_capture": "Asked a board for a picture",
+    "device_set_time": "Sent a board the clock",
+    "device_set_config": "Changed a board setting"
   },
   "claim": {
     "title": "Take a board",

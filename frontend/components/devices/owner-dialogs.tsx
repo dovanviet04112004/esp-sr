@@ -7,7 +7,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { shownInline, useNotify } from "@/components/ui/notify";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { reachOf } from "@/lib/format";
 import { DEVICE_KEYS, type DeviceRow } from "@/lib/socket";
@@ -319,6 +319,64 @@ export function ClaimLink({ device, open, onOpenChange }: { device: DeviceRow; o
         <LayerDialog.Actions dismissLabel={made ? common("close") : common("cancel")}>
           <LayerDialog.Actions.Primary loading={make.isPending} onClick={() => (made ? void copy(made.url) : make.mutate())}>
             {made ? t("claimLinkCopy") : t("claimLinkMake")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}
+
+/** SET_CONFIG of one key: the board applies and keeps it without a word, and reports a refusal as an event (KEHOACH 7.3). */
+export function SetConfig({ device, open, onOpenChange }: { device: DeviceRow; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useTranslations("devices");
+  const common = useTranslations("common");
+  const notify = useNotify();
+  const faultOf = useFault();
+  const [key, setKey] = useState("");
+  const [value, setValue] = useState("");
+  const number = Number(value);
+  const ready = key.trim() !== "" && value.trim() !== "" && Number.isInteger(number);
+  const send = useMutation({
+    mutationFn: () => api<{ sentAt: string }>(`/devices/${device.deviceId}/config`, { method: "POST", json: { key: key.trim(), value: number } }),
+    onSuccess: () => {
+      notify.done(t("sentConfig", { key: key.trim(), value: number }), t("sentHint"));
+      onOpenChange(false);
+    },
+    onError: shownInline,
+  });
+  const refused = send.error instanceof ApiError && send.error.code === "VALIDATION_FAILED" ? send.error.fields : [];
+  return (
+    <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={send.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("configTitle")}</LayerDialog.Title>
+        <LayerDialog.Description>{t("configLead")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            <Input
+              label={t("configKey")}
+              description={t("configKeyHint")}
+              error={refused.includes("key") ? t("configKeyInvalid") : undefined}
+              autoCapitalize="none"
+              spellCheck={false}
+              className="w-full font-mono"
+              value={key}
+              onChange={(event) => setKey(event.target.value)}
+            />
+            <Input
+              label={t("configValue")}
+              type="number"
+              inputMode="numeric"
+              step={1}
+              className="w-full"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+            {send.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(send.error)} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={send.isPending} disabled={!ready || !device.online} onClick={() => send.mutate()}>
+            {t("configSubmit")}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
       </LayerDialog.Content>

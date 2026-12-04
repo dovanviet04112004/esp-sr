@@ -1,16 +1,28 @@
 "use client";
 
 import { Button, LayerCard } from "@cloudflare/kumo";
-import { HeartbeatIcon, ListBulletsIcon, PaperPlaneTiltIcon, PulseIcon, WaveformIcon } from "@phosphor-icons/react";
+import {
+  CameraIcon,
+  ClockIcon,
+  HeartbeatIcon,
+  ListBulletsIcon,
+  PaperPlaneTiltIcon,
+  PulseIcon,
+  ScanIcon,
+  WaveformIcon,
+} from "@phosphor-icons/react";
+import { useMutation } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 
 import { SendSet } from "@/components/commands/send-set";
 import { Link } from "@/i18n/navigation";
 
-import { Facts } from "@/components/ui/page";
+import { useNotify } from "@/components/ui/notify";
+import { AsideCard, Facts } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
+import { api } from "@/lib/api";
 import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
 import type { DeviceDetail } from "@/lib/socket";
@@ -24,6 +36,8 @@ const kDayS = 86_400;
 const kE7 = 1e7;
 const kE1 = 10;
 const kOsmZoom = 17;
+// The kind of board that carries a camera (KEHOACH 2.1); others drop a capture order without a word.
+const kCameraBoard = "C";
 
 type Held = Record<string, unknown> | null;
 
@@ -284,6 +298,7 @@ export function EventsCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("devices");
   const format = useFormatter();
   const kinds = new Set(["WAKE", "COMMAND", "REJECT", "ERROR", "CAPTURE"]);
+  const codeText = (code: string) => (t.has(`boardCode_${code}` as never) ? t(`boardCode_${code}` as never) : t("eventCode", { code }));
   return (
     <BoardCard title={t("eventsTitle")}>
       {device.events.length === 0 ? (
@@ -298,7 +313,7 @@ export function EventsCard({ device }: { device: DeviceDetail }) {
             const what = [
               typeof event.payload.commandId === "string" ? event.payload.commandId : null,
               typeof event.payload.speakerId === "string" ? t("eventSpeaker", { id: event.payload.speakerId }) : null,
-              typeof event.payload.code === "string" || typeof event.payload.code === "number" ? t("eventCode", { code: String(event.payload.code) }) : null,
+              typeof event.payload.code === "string" || typeof event.payload.code === "number" ? codeText(String(event.payload.code)) : null,
               score === undefined ? null : t("eventScore", { score }),
             ].filter(Boolean);
             return (
@@ -314,5 +329,50 @@ export function EventsCard({ device }: { device: DeviceDetail }) {
         </ul>
       )}
     </BoardCard>
+  );
+}
+
+type Order = { path: "capture"; mode: "PHOTO" | "DETECT" } | { path: "time" };
+
+/** Orders the board takes at once: a picture or a detection on a camera board, the server's clock for staff (KEHOACH 10.12). */
+export function QuickCard({ device, staff }: { device: DeviceDetail; staff: boolean }) {
+  const t = useTranslations("devices");
+  const notify = useNotify();
+  const camera = device.board === kCameraBoard;
+  const give = useMutation({
+    mutationFn: (order: Order) =>
+      api<{ sentAt: string }>(`/devices/${device.deviceId}/${order.path}`, {
+        method: "POST",
+        json: order.path === "capture" ? { mode: order.mode } : undefined,
+      }),
+    onSuccess: (_sent, order) =>
+      notify.done(order.path === "time" ? t("sentTime") : t(order.mode === "PHOTO" ? "sentPhoto" : "sentDetect"), t("sentHint")),
+    onError: notify.failed,
+  });
+  if (!camera && !staff) {
+    return null;
+  }
+  const busy = (order: Order) => give.isPending && JSON.stringify(give.variables) === JSON.stringify(order);
+  const button = (order: Order, icon: typeof CameraIcon, label: string) => (
+    <Button
+      variant="secondary"
+      icon={icon}
+      className="w-full justify-start"
+      disabled={!device.online || give.isPending}
+      loading={busy(order)}
+      onClick={() => give.mutate(order)}
+    >
+      {label}
+    </Button>
+  );
+  return (
+    <AsideCard title={t("quickTitle")}>
+      <div className="flex flex-col gap-2">
+        {camera ? button({ path: "capture", mode: "PHOTO" }, CameraIcon, t("quickPhoto")) : null}
+        {camera ? button({ path: "capture", mode: "DETECT" }, ScanIcon, t("quickDetect")) : null}
+        {staff ? button({ path: "time" }, ClockIcon, t("quickTime")) : null}
+        {device.online ? null : <p className="m-0 text-sm text-kumo-subtle">{t("quickOffline")}</p>}
+      </div>
+    </AsideCard>
   );
 }

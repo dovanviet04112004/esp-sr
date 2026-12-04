@@ -333,7 +333,28 @@
     "claimLinkCopy": "Sao chép link",
     "claimLinkCopied": "Đã sao chép link nhận máy",
     "ownerContact": "Email hay số điện thoại của chủ",
-    "claimLinkCopyFailed": "Trình duyệt không cho sao chép; chọn link rồi sao chép tay."
+    "claimLinkCopyFailed": "Trình duyệt không cho sao chép; chọn link rồi sao chép tay.",
+    "quickTitle": "Lệnh nhanh",
+    "quickPhoto": "Chụp ảnh",
+    "quickDetect": "Chụp và nhận diện",
+    "quickTime": "Gửi giờ máy chủ",
+    "quickOffline": "Board offline: lệnh chỉ tới được board đang nối.",
+    "sentPhoto": "Đã bảo board chụp ảnh",
+    "sentDetect": "Đã bảo board chụp và nhận diện",
+    "sentTime": "Đã gửi giờ máy chủ tới board",
+    "sentHint": "Board báo lại ở thẻ Sự kiện.",
+    "configEdit": "Đổi cài đặt",
+    "configTitle": "Đổi cài đặt board",
+    "configLead": "Board áp dụng rồi ghi NVS, không trả lời. Khoá hay giá trị nó không nhận thì nó báo lỗi ở thẻ Sự kiện.",
+    "configKey": "Khoá",
+    "configKeyHint": "Dạng vùng/khoá. Board hiện nhận afe/ns_engine: 0 sàn OM-LSA, 1 mạng ns của bản dựng.",
+    "configKeyInvalid": "Khoá chưa đúng dạng vùng/khoá: chữ thường, số, gạch dưới.",
+    "configValue": "Giá trị",
+    "configSubmit": "Gửi",
+    "sentConfig": "Đã gửi {key} = {value} tới board",
+    "boardCode_CONFIG_REFUSED": "board không nhận khoá hay giá trị này",
+    "boardCode_CONFIG_NOT_SAVED": "board dùng giá trị mới nhưng chưa ghi được NVS",
+    "boardCode_VISION_BUSY": "camera đang bận"
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -439,7 +460,8 @@
     "CLAIM_INVALID": "Link nhận máy đã hết hạn, đã dùng, hoặc board đã có chủ.",
     "CLAIM_TAKEN": "Board vừa có chủ bằng đường khác.",
     "DEVICE_OWNED": "Board đã có chủ: đổi chủ ở trang của board.",
-    "PHONE_TAKEN": "Số điện thoại này đã có tài khoản."
+    "PHONE_TAKEN": "Số điện thoại này đã có tài khoản.",
+    "DEVICE_OFFLINE": "Board đang offline; lệnh chỉ tới được board đang nối."
   },
   "users": {
     "title": "Tài khoản",
@@ -530,7 +552,10 @@
     "command_set_delete": "Xoá bộ lệnh",
     "command_set_send": "Gửi bộ lệnh tới board",
     "device_claim": "Nhận board qua link",
-    "device_claim_link": "Tạo link nhận máy"
+    "device_claim_link": "Tạo link nhận máy",
+    "device_capture": "Bảo board chụp",
+    "device_set_time": "Gửi giờ tới board",
+    "device_set_config": "Đổi cài đặt board"
   },
   "claim": {
     "title": "Nhận board",
