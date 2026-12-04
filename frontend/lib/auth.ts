@@ -59,15 +59,47 @@ export interface Session {
   user: SessionUser | null;
 }
 
-let current: Session = { status: "unknown", accessToken: null, user: null };
+const UNKNOWN: Session = { status: "unknown", accessToken: null, user: null };
+let current: Session = UNKNOWN;
 const listeners = new Set<() => void>();
+const forgetters = new Set<() => void>();
 
-function publish(next: Session): void {
+const kAccountChannel = "sr-account";
+const otherTabs = typeof window === "undefined" || typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(kAccountChannel);
+
+function accountOf(session: Session): string | null {
+  return session.user?.id ?? null;
+}
+
+function publish(next: Session, announce: boolean): void {
+  const was = accountOf(current);
   current = next;
+  const now = accountOf(next);
+  if (was !== null && was !== now) {
+    for (const forget of forgetters) {
+      forget();
+    }
+  }
+  if (announce && was !== now) {
+    otherTabs?.postMessage(now);
+  }
   for (const listener of listeners) {
     listener();
   }
 }
+
+/** Run forget whenever this tab stops holding an account: a sign-out, or another account taking the browser; returns the unsubscribe. */
+export function whenAccountLeft(forget: () => void): () => void {
+  forgetters.add(forget);
+  return () => forgetters.delete(forget);
+}
+
+// A tab still showing an account the browser no longer holds drops it; the frame then reopens what the cookie holds.
+otherTabs?.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+  if ((typeof data === "string" || data === null) && current.status === "in" && accountOf(current) !== data) {
+    publish(UNKNOWN, false);
+  }
+});
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -83,14 +115,24 @@ export function sessionNow(): Session {
   return current;
 }
 
-export function holdSession(view: SessionView): void {
+function hold(view: SessionView, announce: boolean): void {
   rememberRole(view.user.role);
-  publish({ status: "in", accessToken: view.accessToken, user: view.user });
+  publish({ status: "in", accessToken: view.accessToken, user: view.user }, announce);
 }
 
-export function dropSession(): void {
+function drop(announce: boolean): void {
   rememberRole(null);
-  publish({ status: "out", accessToken: null, user: null });
+  publish({ status: "out", accessToken: null, user: null }, announce);
+}
+
+/** Hold the session a sign-in, a sign-up or an own edit returned; the other tabs hear when the account is a new one. */
+export function holdSession(view: SessionView): void {
+  hold(view, true);
+}
+
+/** End the session here; the browser's other tabs drop theirs and reopen whatever the cookie still holds. */
+export function dropSession(): void {
+  drop(true);
 }
 
 let renewing: Promise<string | null> | null = null;
@@ -100,23 +142,44 @@ async function renew(): Promise<string | null> {
     const res = await fetch(`${env.NEXT_PUBLIC_API_URL}/auth/refresh`, { method: "POST", credentials: "include" });
     if (res.status === 200) {
       const view = (await res.json()) as SessionView;
-      holdSession(view);
+      hold(view, false);
       return view.accessToken;
     }
   } catch {
     // A lost network reads as signed out: a stale "in" would leave the frame waiting on a token that never comes.
   }
-  dropSession();
+  drop(false);
   return null;
 }
 
-/** Trade the refresh cookie for a session; callers racing here share one request; never after a sign-out on purpose. */
-export function reopenSession(): Promise<string | null> {
-  if (signedOutHere()) {
-    dropSession();
-    return Promise.resolve(null);
+function whenShown(): Promise<void> {
+  if (document.visibilityState !== "hidden") {
+    return Promise.resolve();
   }
-  renewing ??= renew().finally(() => {
+  return new Promise((shown) => {
+    const look = () => {
+      if (document.visibilityState !== "hidden") {
+        document.removeEventListener("visibilitychange", look);
+        shown();
+      }
+    };
+    document.addEventListener("visibilitychange", look);
+  });
+}
+
+async function reopen(): Promise<string | null> {
+  // Tabs trading one refresh cookie at once replay it and close the session (KEHOACH 10.14): only a shown tab trades.
+  await whenShown();
+  if (signedOutHere()) {
+    drop(false);
+    return null;
+  }
+  return renew();
+}
+
+/** Trade the refresh cookie for a session once the tab is shown; callers racing here share one request; never after a sign-out on purpose. */
+export function reopenSession(): Promise<string | null> {
+  renewing ??= reopen().finally(() => {
     renewing = null;
   });
   return renewing;

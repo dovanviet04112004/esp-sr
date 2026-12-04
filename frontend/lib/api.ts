@@ -15,6 +15,8 @@ export class ApiError extends Error {
 // An answer about the password given; renewing and sending it again would count one guess twice.
 const ANSWERED = new Set(["CREDENTIALS_REJECTED", "AUTH_LOCKED", "RATE_LIMITED"]);
 
+const ACCOUNT_CHANGED = "ACCOUNT_CHANGED";
+
 interface Call extends Omit<RequestInit, "body"> {
   json?: unknown;
 }
@@ -42,12 +44,17 @@ export async function api<T>(path: string, call: Call = {}): Promise<T> {
       },
       body: json === undefined ? undefined : JSON.stringify(json),
     });
-  let res = await send(sessionNow().accessToken);
+  const sender = sessionNow();
+  let res = await send(sender.accessToken);
   if (res.status === 401) {
     const refused = await errorOf(res.clone());
     const token = ANSWERED.has(refused.code) ? null : await reopenSession();
     if (!token) {
       throw refused;
+    }
+    // The cookie may now hold another account, and a call made as one account is never sent as another.
+    if (sender.user !== null && sessionNow().user?.id !== sender.user.id) {
+      throw new ApiError(res.status, ACCOUNT_CHANGED);
     }
     res = await send(token);
   }

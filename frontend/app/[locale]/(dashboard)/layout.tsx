@@ -171,15 +171,18 @@ function SignedIn({ children }: { children: ReactNode }) {
   if (!session.user) {
     return <Opening />;
   }
-  return <Frame role={session.user.role}>{children}</Frame>;
+  // Keyed by account: every read and record name mount again on the cache an account change emptied.
+  return (
+    <CrumbProvider key={session.user.id}>
+      <Frame role={session.user.role}>{children}</Frame>
+    </CrumbProvider>
+  );
 }
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={<div className="min-h-svh bg-kumo-canvas" />}>
-      <CrumbProvider>
-        <SignedIn>{children}</SignedIn>
-      </CrumbProvider>
+      <SignedIn>{children}</SignedIn>
     </Suspense>
   );
 }

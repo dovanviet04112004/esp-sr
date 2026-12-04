@@ -8,6 +8,7 @@ import { createContext, forwardRef, Suspense, useContext, useEffect, useLayoutEf
 
 import { toasts, useNotify } from "@/components/ui/notify";
 import { Link } from "@/i18n/navigation";
+import { whenAccountLeft } from "@/lib/auth";
 import { followHistory, noteShown } from "@/lib/history";
 import { ROLES, type Role } from "@/lib/nav";
 import { followSystem } from "@/lib/theme";
@@ -79,6 +80,19 @@ export function Providers({ children, sidebarOpen, roleSeed }: { children: React
   }, [failed]);
 
   useLayoutEffect(() => followSystem(), []);
+
+  useEffect(() => whenAccountLeft(() => client.clear()), [client]);
+
+  // A page put back from the back-forward cache returns with the memory it left with, token and reads included.
+  useEffect(() => {
+    const revisit = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener("pageshow", revisit);
+    return () => window.removeEventListener("pageshow", revisit);
+  }, []);
 
   return (
     <QueryClientProvider client={client}>

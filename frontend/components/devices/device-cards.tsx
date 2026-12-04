@@ -9,8 +9,8 @@ import {
   ListBulletsIcon,
   PaperPlaneTiltIcon,
   PencilSimpleIcon,
+  NotebookIcon,
   PulseIcon,
-  ScanIcon,
   TrashIcon,
   UsersThreeIcon,
   WarningCircleIcon,
@@ -108,7 +108,10 @@ function Quiet({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   );
 }
 
-/** What the last heartbeat said: how long it has run, its link, memory and what it had to drop. */
+// A restart nobody asked for: a crash, a hang the watchdog caught, or the supply sagging.
+const BAD_RESETS = new Set(["PANIC", "INT_WDT", "TASK_WDT", "WDT", "BROWNOUT", "PWR_GLITCH", "CPU_LOCKUP"]);
+
+/** What the last heartbeat said: how long it has run, why it last restarted, its heat, load, link, memory, drops. */
 export function HealthCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("devices");
   const common = useTranslations("common");
@@ -121,6 +124,8 @@ export function HealthCard({ device }: { device: DeviceDetail }) {
   const uptime = numberOf(hb, "uptimeS");
   const rssi = numberOf(hb, "rssiDbm");
   const load = numbersOf(hb, "coreLoadPct");
+  const temp = numberOf(hb, "chipTempC");
+  const reset = typeof hb?.resetReason === "string" ? hb.resetReason : null;
   const ran =
     uptime === undefined
       ? common("empty")
@@ -133,15 +138,29 @@ export function HealthCard({ device }: { device: DeviceDetail }) {
         <TwoColumns
           left={[
             [t("uptime"), ran],
-            [t("rssi"), rssi === undefined ? common("empty") : t("dbm", { value: rssi })],
+            [
+              t("lastReset"),
+              reset === null ? (
+                common("empty")
+              ) : BAD_RESETS.has(reset) ? (
+                <StatePill key="r" tone="bad">
+                  {t(`reset_${reset}` as never)}
+                </StatePill>
+              ) : (
+                t(`reset_${reset}` as never)
+              ),
+            ],
+            [t("chipTemp"), temp === undefined ? common("empty") : format.number(temp, { style: "unit", unit: "celsius" })],
             [t("coreLoad"), load ? load.map((one) => `${one}%`).join(" · ") : common("empty")],
-            [t("dropped"), t("droppedValue", { frames: numberOf(hb, "framesDropped") ?? 0, events: numberOf(hb, "eventsDropped") ?? 0 })],
+            [t("rssi"), rssi === undefined ? common("empty") : t("dbm", { value: rssi })],
           ]}
           right={[
             [t("heapNow"), kib("heapInternalFree")],
             [t("heapMin"), kib("heapInternalMin")],
             [t("psram"), kib("heapPsramFree")],
             [t("psramMin"), kib("heapPsramMin")],
+            [t("dropped"), t("droppedValue", { frames: numberOf(hb, "framesDropped") ?? 0, events: numberOf(hb, "eventsDropped") ?? 0 })],
+            [t("micReadErrors"), numberOf(hb, "i2sReadErrors") ?? common("empty")],
           ]}
         />
       ) : (
@@ -192,9 +211,18 @@ export function SoundCard({ device }: { device: DeviceDetail }) {
 /** Board C's sensors as last reported: GPS, infrared, IMU temperature, ADC channels. */
 export function SensorsCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("devices");
+  return (
+    <BoardCard title={t("sensorsTitle")} at={device.sensorsAt}>
+      <SensorFacts sensors={device.sensors} />
+    </BoardCard>
+  );
+}
+
+/** One sensors report as two columns of facts, as the board page and a capture's page show it. */
+export function SensorFacts({ sensors }: { sensors: Record<string, unknown> | null }) {
+  const t = useTranslations("devices");
   const common = useTranslations("common");
   const format = useFormatter();
-  const sensors = device.sensors;
   const gps = objectOf(sensors, "gps");
   const ir = objectOf(sensors, "ir");
   const temp = numberOf(objectOf(sensors, "motion"), "tempCE1");
@@ -204,55 +232,53 @@ export function SensorsCard({ device }: { device: DeviceDetail }) {
   const fix = gps?.hasFix === true && lat !== undefined && lon !== undefined;
   const place = fix ? `${(lat / kE7).toFixed(6)}, ${(lon / kE7).toFixed(6)}` : null;
   return (
-    <BoardCard title={t("sensorsTitle")} at={device.sensorsAt}>
-      <TwoColumns
-        left={[
-          [
-            t("gps"),
-            place ? (
-              <a
-                key="gps"
-                href={`https://www.openstreetmap.org/?mlat=${lat! / kE7}&mlon=${lon! / kE7}#map=${kOsmZoom}/${lat! / kE7}/${lon! / kE7}`}
-                target="_blank"
-                rel="noreferrer"
-                className="text-kumo-link hover:underline"
-              >
-                {place}
-              </a>
-            ) : gps ? (
-              t("gpsNone")
-            ) : (
-              common("empty")
-            ),
-          ],
-          [
-            t("satellites"),
-            gps ? t("satellitesValue", { used: numberOf(gps, "satellites") ?? 0, seen: numberOf(gps, "inView") ?? 0 }) : common("empty"),
-          ],
-          [
-            t("antenna"),
-            gps?.antennaOpen === true ? (
-              <StatePill key="antenna" tone="bad">
-                {t("antennaOpen")}
-              </StatePill>
-            ) : gps ? (
-              t("antennaOk")
-            ) : (
-              common("empty")
-            ),
-          ],
-        ]}
-        right={[
-          [t("ir"), ir ? (ir.active === true ? t("irActive") : t("irIdle")) : common("empty")],
-          [t("irHits"), numberOf(ir, "hits") ?? common("empty")],
-          [
-            t("imuTemp"),
-            temp === undefined ? common("empty") : format.number(temp / kE1, { style: "unit", unit: "celsius", maximumFractionDigits: 1 }),
-          ],
-          [t("adc"), adc ? adc.join(" · ") : common("empty")],
-        ]}
-      />
-    </BoardCard>
+    <TwoColumns
+      left={[
+        [
+          t("gps"),
+          place ? (
+            <a
+              key="gps"
+              href={`https://www.openstreetmap.org/?mlat=${lat! / kE7}&mlon=${lon! / kE7}#map=${kOsmZoom}/${lat! / kE7}/${lon! / kE7}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-kumo-link hover:underline"
+            >
+              {place}
+            </a>
+          ) : gps ? (
+            t("gpsNone")
+          ) : (
+            common("empty")
+          ),
+        ],
+        [
+          t("satellites"),
+          gps ? t("satellitesValue", { used: numberOf(gps, "satellites") ?? 0, seen: numberOf(gps, "inView") ?? 0 }) : common("empty"),
+        ],
+        [
+          t("antenna"),
+          gps?.antennaOpen === true ? (
+            <StatePill key="antenna" tone="bad">
+              {t("antennaOpen")}
+            </StatePill>
+          ) : gps ? (
+            t("antennaOk")
+          ) : (
+            common("empty")
+          ),
+        ],
+      ]}
+      right={[
+        [t("ir"), ir ? (ir.active === true ? t("irActive") : t("irIdle")) : common("empty")],
+        [t("irHits"), numberOf(ir, "hits") ?? common("empty")],
+        [
+          t("imuTemp"),
+          temp === undefined ? common("empty") : format.number(temp / kE1, { style: "unit", unit: "celsius", maximumFractionDigits: 1 }),
+        ],
+        [t("adc"), adc ? adc.join(" · ") : common("empty")],
+      ]}
+    />
   );
 }
 
@@ -338,14 +364,14 @@ export function EventsCard({ device }: { device: DeviceDetail }) {
   );
 }
 
-type Order = { path: "capture"; mode: "PHOTO" | "DETECT" } | { path: "time" };
+type Order = { path: "capture"; mode: "PHOTO" | "JOURNAL" } | { path: "time" };
 
 /** Whether the board's kind carries a camera, so picture orders mean something to it. */
 export function hasCamera(device: DeviceDetail): boolean {
   return device.board === kCameraBoard;
 }
 
-/** Orders the board takes at once, one row of buttons: a picture or a detection on a camera board, the clock for staff (KEHOACH 10.12). */
+/** Orders the board takes at once, one row of buttons: a picture or a journal entry on a camera board, the clock for staff (KEHOACH 10.12). */
 export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: boolean }) {
   const t = useTranslations("devices");
   const notify = useNotify();
@@ -357,7 +383,7 @@ export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: bo
         json: order.path === "capture" ? { mode: order.mode } : undefined,
       }),
     onSuccess: (_sent, order) =>
-      notify.done(order.path === "time" ? t("sentTime") : t(order.mode === "PHOTO" ? "sentPhoto" : "sentDetect"), t("sentHint")),
+      notify.done(order.path === "time" ? t("sentTime") : t(order.mode === "PHOTO" ? "sentPhoto" : "sentJournal"), t("sentHint")),
     onError: notify.failed,
   });
   if (!camera && !staff) {
@@ -381,7 +407,7 @@ export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: bo
     <div className="flex flex-col gap-2">
       <div className="grid grid-cols-3 gap-2">
         {camera ? button({ path: "capture", mode: "PHOTO" }, CameraIcon, t("quickPhoto")) : null}
-        {camera ? button({ path: "capture", mode: "DETECT" }, ScanIcon, t("quickDetect")) : null}
+        {camera ? button({ path: "capture", mode: "JOURNAL" }, NotebookIcon, t("quickJournal")) : null}
         {staff ? button({ path: "time" }, ClockIcon, t("quickTime")) : null}
       </div>
       {device.online ? null : <p className="m-0 text-sm text-kumo-subtle">{t("quickOffline")}</p>}

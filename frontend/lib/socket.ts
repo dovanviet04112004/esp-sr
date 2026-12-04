@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { io, type Socket } from "socket.io-client";
 
 import { api } from "./api";
-import { useSession } from "./auth";
+import { useSession, whenAccountLeft } from "./auth";
 
 /** The api's socket path behind Traefik, and the namespace the board news comes on (KEHOACH 10.12). */
 const SOCKET_PATH = "/ws";
@@ -78,6 +78,14 @@ export const DEVICE_KEYS = {
 // News that moves a row between filters, or names a board no loaded page holds, reads the lists again at most this often.
 const kRereadMs = 2_000;
 
+/** The query keys the Ảnh pages and the board's latest-picture card read; a new capture rereads them all (KEHOACH 10.12). */
+export const CAPTURE_KEYS = {
+  all: ["captures"] as const,
+  list: (filter: string) => ["captures", "list", filter] as const,
+  counts: (filter: string) => ["captures", "counts", filter] as const,
+  one: (id: string) => ["captures", "one", id] as const,
+};
+
 const EVENTS_KEPT = 12;
 
 // The right column and the home cards name a few boards and leave the rest to the list's filter.
@@ -124,8 +132,26 @@ export function useLinkState(): LinkState {
 type Listed = Page<DeviceRow> | InfiniteData<Page<DeviceRow>>;
 
 let reread: ReturnType<typeof setTimeout> | undefined;
+let capturesReread: ReturnType<typeof setTimeout> | undefined;
 // Each board's registry state and link as the last news gave them; a heartbeat that changes neither moves no row.
 const standing = new Map<string, string>();
+
+whenAccountLeft(() => {
+  clearTimeout(reread);
+  reread = undefined;
+  clearTimeout(capturesReread);
+  capturesReread = undefined;
+  standing.clear();
+  everLive = false;
+});
+
+// A capture is a new row at the top of every list it belongs to, so the lists and counts are read again, gathered.
+function onCapture(cache: QueryClient): void {
+  capturesReread ??= setTimeout(() => {
+    capturesReread = undefined;
+    void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
+  }, kRereadMs);
+}
 
 function rereadSoon(cache: QueryClient): void {
   reread ??= setTimeout(() => {
@@ -192,6 +218,7 @@ export function useLiveFeed(): void {
       // News sent while the socket was down never arrives, so what is on screen is read again.
       if (everLive) {
         void cache.invalidateQueries({ queryKey: ["devices"] });
+        void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
       }
       everLive = true;
     });
@@ -200,6 +227,7 @@ export function useLiveFeed(): void {
     socket.on("device", (news: News<DeviceRow>) => onDevice(cache, news));
     socket.on("telemetry", (news: News<Record<string, unknown>>) => onTelemetry(cache, news));
     socket.on("event", (news: News<Record<string, unknown>>) => onEvent(cache, news));
+    socket.on("capture", () => onCapture(cache));
     return () => {
       socket.close();
     };

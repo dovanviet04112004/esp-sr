@@ -1,11 +1,10 @@
 import type { Icon as IconType } from "@phosphor-icons/react";
 import {
+  CameraIcon,
   CpuIcon,
   DatabaseIcon,
   FileAudioIcon,
   FlaskIcon,
-  FlowArrowIcon,
-  ImagesIcon,
   GearIcon,
   RocketLaunchIcon,
   SquaresFourIcon,
@@ -22,7 +21,7 @@ export type NavKey = keyof (typeof viMessages)["nav"];
 export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
-type SectionKey = "captures" | "samples" | "language" | "data" | "training" | "shipping" | "system";
+type SectionKey = "samples" | "language" | "data" | "training" | "shipping" | "system";
 
 export interface NavItem {
   href: string;
@@ -50,7 +49,6 @@ interface Section {
 }
 
 const SECTIONS: Record<SectionKey, Section> = {
-  captures: { key: "captures", icon: ImagesIcon },
   samples: { key: "samples", icon: FileAudioIcon },
   language: { key: "language", icon: TextAaIcon },
   data: { key: "data", icon: DatabaseIcon },
@@ -88,7 +86,11 @@ const NAV: NavGroup[] = [
   },
   {
     key: "groupOps",
-    items: [{ href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, badge: "pending" }],
+    items: [
+      { href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, badge: "pending" },
+      { href: "/captures", key: "captures", icon: CameraIcon, roles: EVERYONE },
+      { href: "/releases", key: "releasesList", icon: RocketLaunchIcon, roles: STAFF, section: "shipping" },
+    ],
   },
   {
     key: "groupSamples",
@@ -97,8 +99,8 @@ const NAV: NavGroup[] = [
   {
     key: "groupModels",
     items: [
-      { href: "/chains", key: "chains", icon: FlowArrowIcon, roles: STAFF, section: "training" },
-      { href: "/jobs", key: "jobs", icon: TerminalWindowIcon, roles: STAFF, section: "training" },
+      { href: "/training", key: "training", icon: FlaskIcon, roles: STAFF, section: "training" },
+      { href: "/jobs", key: "advanced", icon: TerminalWindowIcon, roles: STAFF, section: "training" },
     ],
   },
   {
@@ -106,6 +108,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/users", key: "users", icon: GearIcon, roles: OWNER, section: "system" },
       { href: "/audit", key: "audit", icon: GearIcon, roles: OWNER, section: "system" },
+      { href: "/system", key: "health", icon: GearIcon, roles: OWNER, section: "system" },
     ],
   },
   {
@@ -191,7 +194,8 @@ export function trailFor(role: Role, path: string): Crumb[] {
     return [];
   }
   const trail: Crumb[] = [{ key: entry.key, href: entry.href }];
-  if (owner.section && entry.members.length > 1) {
+  // A tab named as its entry, as Huấn luyện's first one, would only repeat the crumb before it.
+  if (owner.section && entry.members.length > 1 && owner.key !== entry.key) {
     trail.push({ key: owner.key, href: owner.href });
   }
   return trail;
@@ -211,8 +215,8 @@ export function homeFor(_role: Role): string {
 // At most five slots, and a user's five are all their screens (KEHOACH 10.12): staff trade the fifth for "More".
 const TABS: Record<Role, string[]> = {
   USER: ["/overview", "/devices", "/captures", "/record", "/rules"],
-  ENGINEER: ["/overview", "/record", "/devices", "/chains"],
-  ADMIN: ["/overview", "/devices", "/chains", "/releases"],
+  ENGINEER: ["/overview", "/record", "/devices", "/training"],
+  ADMIN: ["/overview", "/devices", "/training", "/releases"],
 };
 
 export interface TabLayout {

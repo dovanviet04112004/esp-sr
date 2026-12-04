@@ -7,6 +7,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense, useState } from "react";
 
+import { LatestCaptureCard } from "@/components/captures/capture-grid";
 import {
   BoardCardLoading,
   CommandsCard,
@@ -149,6 +150,7 @@ function Device() {
                 <HealthCard device={held} />
                 {held.telemetry ? <SoundCard device={held} /> : null}
                 {held.sensors ? <SensorsCard device={held} /> : null}
+                <LatestCaptureCard deviceId={held.deviceId} camera={hasCamera(held)} />
               </>
             ) : null}
             {tab === "commands" ? (

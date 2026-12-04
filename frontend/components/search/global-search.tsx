@@ -2,17 +2,28 @@
 
 import { Button, CommandPalette } from "@cloudflare/kumo";
 import type { Icon as IconType } from "@phosphor-icons/react";
-import { ArrowRightIcon, CpuIcon, ListBulletsIcon, MagnifyingGlassIcon, UserIcon } from "@phosphor-icons/react";
+import {
+  ArrowRightIcon,
+  CpuIcon,
+  FlaskIcon,
+  ImagesIcon,
+  ListBulletsIcon,
+  MagnifyingGlassIcon,
+  TerminalWindowIcon,
+  UserIcon,
+} from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 
+import { useClassesMatching, useClassName } from "@/components/captures/shared";
+import { useModelName } from "@/components/jobs/progress";
 import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { fold } from "@/lib/format";
 import { entriesFor, type Role } from "@/lib/nav";
 
-const KINDS = ["board", "commandSet", "account"] as const;
+const KINDS = ["board", "commandSet", "account", "job", "trainingRun", "capture"] as const;
 
 type HitKind = (typeof KINDS)[number];
 
@@ -22,6 +33,9 @@ interface Hit {
   title: string;
   detail: string;
   href: string;
+  at?: string;
+  chain?: { chain: string; step: number; steps: number };
+  capture?: { mode: "PHOTO" | "JOURNAL"; labels: string[] };
 }
 
 interface Reply {
@@ -48,6 +62,9 @@ const FACE: Record<HitKind, IconType> = {
   board: CpuIcon,
   commandSet: ListBulletsIcon,
   account: UserIcon,
+  job: TerminalWindowIcon,
+  trainingRun: FlaskIcon,
+  capture: ImagesIcon,
 };
 
 // Literal keys, not a built string: a missing translation has to break the build (CLAUDE.md 3.1).
@@ -55,6 +72,9 @@ const KIND_KEY = {
   board: "kindBoard",
   commandSet: "kindCommandSet",
   account: "kindAccount",
+  job: "kindJob",
+  trainingRun: "kindTrainingRun",
+  capture: "kindCapture",
 } as const;
 
 // A slash belongs to whatever is being typed into, not to the search box.
@@ -84,6 +104,12 @@ export function SearchTrigger({ onOpen }: { onOpen?: () => void }) {
 export function GlobalSearch({ role }: { role: Role }) {
   const t = useTranslations("search");
   const nav = useTranslations("nav");
+  const jobs = useTranslations("jobs");
+  const format = useFormatter();
+  const modelName = useModelName();
+  const captures = useTranslations("captures");
+  const nameOf = useClassName();
+  const matching = useClassesMatching();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
@@ -112,7 +138,11 @@ export function GlobalSearch({ role }: { role: Role }) {
   const found = useQuery({
     queryKey: ["search", term],
     enabled: open && term.length >= kMinLength,
-    queryFn: () => api<Reply>(`/search?q=${encodeURIComponent(term)}`),
+    queryFn: () => {
+      // The api holds no label table, so the classes whose Vietnamese label matches travel with the term (KEHOACH 10.12).
+      const labels = matching(term);
+      return api<Reply>(`/search?q=${encodeURIComponent(term)}${labels.length > 0 ? `&labels=${encodeURIComponent(labels.join(","))}` : ""}`);
+    },
   });
   const loading = wanted.length >= kMinLength && (wanted !== term || found.isFetching);
 
@@ -124,12 +154,27 @@ export function GlobalSearch({ role }: { role: Role }) {
         id: `page:${member.href}`,
         title: nav(member.key),
         // A tab's own name says little alone, so its entry rides along: "Phiên bản" of "Dữ liệu".
-        detail: entry.members.length > 1 ? nav(entry.key) : null,
+        detail: entry.members.length > 1 && member.key !== entry.key ? nav(entry.key) : null,
         href: member.href,
         icon: entry.icon,
       }))
       .filter((page) => needle === "" || fold(`${page.title} ${page.detail ?? ""}`).includes(needle));
     const reply = term.length >= kMinLength ? found.data : undefined;
+    const shown = (hit: Hit): Pick<Found, "title" | "detail"> => {
+      const day = hit.at ? format.dateTime(new Date(hit.at), { dateStyle: "short", timeStyle: "short" }) : null;
+      if (hit.kind === "trainingRun") {
+        return { title: modelName(hit.title), detail: [day, hit.detail].filter(Boolean).join(" · ") };
+      }
+      if (hit.kind === "capture" && hit.capture) {
+        const kind = hit.capture.mode === "JOURNAL" ? captures("modeJOURNAL") : null;
+        return { title: hit.title, detail: [day, kind, hit.capture.labels.map(nameOf).join(", ")].filter(Boolean).join(" · ") };
+      }
+      if (hit.kind === "job") {
+        const step = hit.chain ? jobs("ofChain", { chain: modelName(hit.chain.chain), step: hit.chain.step + 1, steps: hit.chain.steps }) : null;
+        return { title: hit.title, detail: [step, day, hit.detail].filter(Boolean).join(" · ") };
+      }
+      return { title: hit.title, detail: hit.detail || null };
+    };
     return [
       { id: "pages", label: t("pages"), items: pages },
       ...KINDS.map((kind) => {
@@ -140,13 +185,13 @@ export function GlobalSearch({ role }: { role: Role }) {
           items: [
             ...(reply?.hits ?? [])
               .filter((hit) => hit.kind === kind)
-              .map((hit) => ({ id: `${kind}:${hit.id}`, title: hit.title, detail: hit.detail || null, href: hit.href, icon: FACE[kind] })),
+              .map((hit) => ({ id: `${kind}:${hit.id}`, ...shown(hit), href: hit.href, icon: FACE[kind] })),
             ...(more ? [{ id: `more:${kind}`, title: t("seeAll"), detail: null, href: more.href, icon: MagnifyingGlassIcon, more: true }] : []),
           ],
         };
       }),
     ].filter((pile) => pile.items.length > 0);
-  }, [typed, term, found.data, role, nav, t]);
+  }, [typed, term, found.data, role, nav, t, jobs, format, modelName, captures, nameOf]);
 
   function go(item: Found): void {
     setOpen(false);

@@ -103,7 +103,7 @@ export default function JobPage() {
                     ? ([
                         [
                           t("chain"),
-                          <Link key="ch" href={`/chains/${held.chain.id}`} className="text-kumo-link hover:underline">
+                          <Link key="ch" href={`/training/${held.chain.id}`} className="text-kumo-link hover:underline">
                             {t("ofChain", { chain: held.chain.chain, step: held.chain.step + 1, steps: held.chain.steps })}
                           </Link>,
                         ],

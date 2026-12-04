@@ -42,10 +42,17 @@ const SUBJECT_PAGE: Record<string, (id: string) => string> = {
   device: (id) => `/devices/${id}`,
   command_set: (id) => `/command-sets/${id}`,
   job: (id) => `/jobs/${id}`,
-  chain: (id) => `/chains/${id}`,
+  chain: (id) => `/training/${id}`,
+  release: (id) => `/releases/${id}`,
 };
 
 const kPage = 50;
+
+/** The machine a row was written for when no account acted, as a release a machine sent (KEHOACH 10.10). */
+function machineOf(entry: Entry): string | null {
+  const machine = entry.meta?.machine;
+  return entry.actor === null && typeof machine === "string" ? machine : null;
+}
 // The people who act are staff, and few: the picker opens with all of them up to the api's largest page.
 const kActorsShown = 200;
 const DEFAULTS = { from: "", to: "", action: "", subjectType: "", subjectId: "", actorId: "" };
@@ -140,7 +147,12 @@ function Trail() {
       id: "actor",
       header: t("actor"),
       priority: 2,
-      cell: (row) => (row.actor ? <PersonCell name={row.actor.name} code={reachOf(row.actor)} /> : <PersonCell name={t("system")} />),
+      cell: (row) =>
+        row.actor ? (
+          <PersonCell name={row.actor.name} code={reachOf(row.actor)} />
+        ) : (
+          <PersonCell name={machineOf(row) ? t("machine", { name: machineOf(row) ?? "" }) : t("system")} />
+        ),
     },
   ];
 
@@ -217,7 +229,7 @@ function Trail() {
                     [t("at"), format.dateTime(new Date(open.ts), { dateStyle: "medium", timeStyle: "medium" })],
                     [t("action"), <span key="action" className="font-mono text-sm">{open.action}</span>],
                     [t("subject"), `${subjectName(open.subjectType)} · ${open.subjectName ?? open.subjectId}`],
-                    [t("actor"), open.actor ? `${open.actor.name} · ${reachOf(open.actor)}` : t("system")],
+                    [t("actor"), open.actor ? `${open.actor.name} · ${reachOf(open.actor)}` : machineOf(open) ? t("machine", { name: machineOf(open) ?? "" }) : t("system")],
                   ]}
                 />
                 <div className="flex flex-col gap-1.5">

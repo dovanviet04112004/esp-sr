@@ -103,13 +103,57 @@ export interface ChainStep {
   needs: string[];
   makesRun: boolean;
   takesRun: boolean;
+  makesLadder: boolean;
+  makesRelease: boolean;
   exitCode: number | null;
   reason: string | null;
   startedAt: string | null;
   finishedAt: string | null;
 }
 
+export interface LadderRow {
+  row: string;
+  choosable: boolean;
+  figures: Record<string, number | string>;
+}
+
+/** A release a chain's release step sent: made by it, or found already kept. */
+export interface ChainRelease {
+  id: string;
+  kind: "FIRMWARE" | "MODELS";
+  chip: string;
+  board: string;
+  version: string;
+  madeHere: boolean;
+}
+
 export interface ChainDetail extends Chain {
   stepRows: ChainStep[];
   retryOfId: string | null;
+  ladder: LadderRow[];
+  releases: ChainRelease[];
+}
+
+const STEP_KINDS = ["features", "train", "ptq", "thresholds", "deploy", "pack"] as const;
+
+/** A chain step's name in the reader's language, from the kind its goal ends in; the goal itself otherwise. */
+export function useStepName(): (goal: string) => string {
+  const t = useTranslations("training");
+  return (goal) => {
+    const kind = STEP_KINDS.find((one) => goal.endsWith(`-${one}`));
+    return kind ? t(`step_${kind}`) : goal;
+  };
+}
+
+/** A model's name in the reader's language, as the training cards show it; its catalogue key otherwise. */
+export function useModelName(): (model: string) => string {
+  const t = useTranslations("training");
+  return (model) => (t.has(`model_${model}`) ? t(`model_${model}` as never) : model);
+}
+
+/** The day a run was made, from the date its folder name starts with (ml/artifacts/<branch>/runs/YYYYMMDD_...). */
+export function runDay(run: string): Date | null {
+  const name = run.split("/").at(-1) ?? "";
+  const day = /^(\d{4})(\d{2})(\d{2})_/.exec(name);
+  return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : null;
 }
