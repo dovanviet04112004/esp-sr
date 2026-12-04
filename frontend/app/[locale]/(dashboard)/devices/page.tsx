@@ -1,87 +1,107 @@
 "use client";
 
 import { Button } from "@cloudflare/kumo";
-import { ArrowSquareOutIcon, CheckIcon, PlusIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { ArrowSquareOutIcon, CheckIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import { AddDevices } from "@/components/devices/add-devices";
-import { AcceptDevices } from "@/components/devices/owner-dialogs";
-import { CHIP_NAME, CHIPS, DeviceCell, useDeviceColumns, useSeen } from "@/components/devices/shared";
+import { AcceptDevices, EditDevices } from "@/components/devices/owner-dialogs";
+import { CHIP_NAME, DeviceCell, useDeviceColumns, useSeen } from "@/components/devices/shared";
 import { DataTable, type RowAction } from "@/components/tables/data-table";
-import { FilterBar } from "@/components/ui/filter-bar";
+import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { AsideCard, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { Link, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
-import { fold } from "@/lib/format";
-import { DEVICE_KEYS, useLinkState, usePendingDevices, type DeviceRow } from "@/lib/socket";
+import { DEVICE_KEYS, useDeviceCounts, useLinkState, type DeviceRow, type Page } from "@/lib/socket";
+import { useUrlState } from "@/lib/url-state";
 
-type Show = "" | "online" | "offline" | "pending";
-
-const SHOWN: Record<Exclude<Show, "">, (row: DeviceRow) => boolean> = {
-  online: (row) => row.status === "ACTIVE" && row.online,
-  offline: (row) => row.status === "ACTIVE" && !row.online,
-  pending: (row) => row.status === "PENDING",
-};
+const kPage = 50;
 // The right column names a few boards and leaves the rest to the filter.
 const kAsideRows = 5;
+const DEFAULTS = { q: "", show: "", chip: "" };
 
-function matches(row: DeviceRow, typed: string): boolean {
-  return [row.deviceId, row.name, row.owner?.name, row.owner?.email].some((one) => one && fold(one).includes(typed));
+function pageOf(filter: URLSearchParams, skip: number, take: number): Promise<Page<DeviceRow>> {
+  const query = new URLSearchParams(filter);
+  query.set("skip", String(skip));
+  query.set("take", String(take));
+  return api<Page<DeviceRow>>(`/devices?${query.toString()}`);
 }
 
-function countBy<K extends string>(rows: DeviceRow[], keys: readonly K[], test: (row: DeviceRow, key: K) => boolean): Record<K, number> {
-  return Object.fromEntries(keys.map((key) => [key, rows.filter((row) => test(row, key)).length])) as Record<K, number>;
+/** A few boards of one filter for the right column, read like the list itself. */
+function useFew(show: string, enabled: boolean) {
+  return useQuery({
+    queryKey: DEVICE_KEYS.list(`aside:${show}`),
+    enabled,
+    queryFn: () => pageOf(new URLSearchParams({ show }), 0, kAsideRows),
+  });
 }
 
-/** The boards somebody may see, the waiting ones under their own filter, kept current by the socket (KEHOACH 10.6, 10.12). */
-export default function DevicesPage() {
+/** The boards somebody may see, searched, filtered and paged by the api (KEHOACH 10.6, 10.12). */
+function DevicesList() {
   const t = useTranslations("devices");
   const router = useRouter();
   const { user } = useSession();
   const staff = user?.role !== "USER";
   const link = useLinkState();
   const seen = useSeen();
+  const [url, setUrl] = useUrlState(DEFAULTS);
+  const [typed, setTyped] = useState(url.q);
+  const settled = useSettled(typed.trim());
   const [adding, setAdding] = useState(false);
-  const [typed, setTyped] = useState("");
-  const [show, setShow] = useState<Show>("");
-  const [chip, setChip] = useState("");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [taking, setTaking] = useState<DeviceRow[] | null>(null);
-  const active = useQuery({ queryKey: DEVICE_KEYS.list, queryFn: () => api<DeviceRow[]>("/devices") });
-  const waiting = usePendingDevices(staff);
+  const [editing, setEditing] = useState<DeviceRow[] | null>(null);
+
+  useEffect(() => {
+    if (settled !== url.q) {
+      setUrl({ q: settled });
+    }
+  }, [settled, url.q, setUrl]);
+
+  const filter = new URLSearchParams();
+  if (url.q) {
+    filter.set("search", url.q);
+  }
+  if (url.show) {
+    filter.set("show", url.show);
+  }
+  if (url.chip) {
+    filter.set("chip", url.chip);
+  }
+  const key = filter.toString();
+  useEffect(() => setChosen(new Set()), [key]);
+
+  const devices = useInfiniteQuery({
+    queryKey: DEVICE_KEYS.list(key),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => pageOf(new URLSearchParams(key), pageParam, kPage),
+    getNextPageParam: (last, pages) => {
+      const shown = pages.reduce((sum, one) => sum + one.rows.length, 0);
+      return shown < last.total ? shown : undefined;
+    },
+  });
+  const counts = useDeviceCounts();
+  const waiting = useFew("pending", staff && (counts.data?.pending ?? 0) > 0);
+  const offline = useFew("offline", (counts.data?.offline ?? 0) > 0);
   const columns = useDeviceColumns(staff);
 
-  const all = useMemo(() => [...(active.data ?? []), ...(waiting.data ?? [])], [active.data, waiting.data]);
-  const searched = useMemo(() => {
-    const folded = fold(typed.trim());
-    return folded ? all.filter((row) => matches(row, folded)) : all;
-  }, [all, typed]);
-  const ofChip = chip ? searched.filter((row) => row.chip === chip) : searched;
-  const rows = show ? ofChip.filter(SHOWN[show]) : ofChip;
-  const showCounts = { "": ofChip.length, ...countBy(ofChip, ["online", "offline", "pending"] as const, (row, key) => SHOWN[key](row)) };
-  const shownByShow = show ? searched.filter(SHOWN[show]) : searched;
-  const chipCounts = { "": shownByShow.length, ...countBy(shownByShow, CHIPS, (row, key) => row.chip === key) };
-
-  const pending = waiting.data ?? [];
-  const offline = (active.data ?? [])
-    .filter((row) => !row.online)
-    .sort((a, b) => (a.lastSeenAt ?? "").localeCompare(b.lastSeenAt ?? ""))
-    .slice(0, kAsideRows);
-  const picking = staff && show === "pending";
-  const filtered = typed.trim() !== "" || show !== "" || chip !== "";
-  const onlyWaiting = show === "pending" && typed.trim() === "" && chip === "";
+  const rows = devices.data?.pages.flatMap((page) => page.rows);
+  const first = devices.data?.pages[0];
+  const tally = counts.data;
+  const filtered = url.q !== "" || url.show !== "" || url.chip !== "";
+  const onlyWaiting = url.show === "pending" && url.q === "" && url.chip === "";
 
   const actionsOf = (row: DeviceRow): RowAction[] =>
-    row.status === "PENDING" && staff
+    row.status === "PENDING"
       ? [
           { key: "accept", label: t("acceptOne"), icon: CheckIcon, onSelect: () => setTaking([row]) },
           { key: "open", label: t("open"), icon: ArrowSquareOutIcon, onSelect: () => router.push(`/devices/${row.deviceId}`) },
         ]
-      : [];
+      : [{ key: "edit", label: t("edit"), icon: PencilSimpleIcon, onSelect: () => setEditing([row]) }];
 
   return (
     <>
@@ -100,11 +120,11 @@ export default function DevicesPage() {
 
       <PageLayout
         aside={
-          staff && pending.length > 0 ? (
-            <AsideCard title={t("waitingTitle", { count: pending.length })}>
+          staff && waiting.data && waiting.data.total > 0 ? (
+            <AsideCard title={t("waitingTitle", { count: waiting.data.total })}>
               <div className="flex flex-col gap-3">
-                <BoardLinks rows={pending.slice(0, kAsideRows)} seen={seen} />
-                <Button variant="secondary" size="sm" icon={CheckIcon} className="self-start" onClick={() => setShow("pending")}>
+                <BoardLinks rows={waiting.data.rows} seen={seen} />
+                <Button variant="secondary" size="sm" icon={CheckIcon} className="self-start" onClick={() => setUrl({ show: "pending" })}>
                   {t("waitingPick")}
                 </Button>
               </div>
@@ -112,9 +132,16 @@ export default function DevicesPage() {
           ) : undefined
         }
         extra={
-          offline.length > 0 ? (
+          offline.data && offline.data.total > 0 ? (
             <AsideCard title={t("offlineTitle")}>
-              <BoardLinks rows={offline} seen={seen} />
+              <div className="flex flex-col gap-3">
+                <BoardLinks rows={offline.data.rows} seen={seen} />
+                {offline.data.total > kAsideRows ? (
+                  <Button variant="ghost" size="sm" className="self-start" onClick={() => setUrl({ show: "offline" })}>
+                    {t("offlineAll", { count: offline.data.total })}
+                  </Button>
+                ) : null}
+              </div>
             </AsideCard>
           ) : undefined
         }
@@ -125,56 +152,67 @@ export default function DevicesPage() {
             {
               key: "show",
               label: t("colState"),
-              value: show,
-              onChange: (next) => {
-                setShow(next as Show);
-                setChosen(new Set());
-              },
+              value: url.show,
+              onChange: (next) => setUrl({ show: next }),
               items: {
                 "": t("showAll"),
                 online: t("online"),
                 offline: t("offline"),
                 ...(staff ? { pending: t("statusPENDING") } : {}),
               },
-              counts: showCounts,
+              counts: tally ? { "": tally.all, online: tally.online, offline: tally.offline, pending: tally.pending } : undefined,
             },
             {
               key: "chip",
               label: t("chip"),
-              value: chip,
-              onChange: setChip,
+              value: url.chip,
+              onChange: (next) => setUrl({ chip: next }),
               items: { "": t("chipAll"), ...CHIP_NAME },
-              counts: chipCounts,
+              counts: tally ? { "": tally.all, ...tally.chips } : undefined,
             },
           ]}
         />
         <DataTable
           id="devices"
           columns={columns}
-          rows={active.data ? rows : undefined}
+          rows={rows}
           keyOf={(row) => row.deviceId}
-          pending={active.isPending}
-          failed={active.isError || waiting.isError}
-          onRetry={() => {
-            void active.refetch();
-            void waiting.refetch();
-          }}
+          pending={devices.isPending}
+          failed={devices.isError}
+          onRetry={() => void devices.refetch()}
           empty={onlyWaiting ? t("pendingEmpty") : filtered ? t("noMatch") : t("empty")}
           emptyHint={onlyWaiting ? t("pendingEmptyHint") : filtered ? t("noMatchHint") : staff ? t("emptyHint") : t("emptyHintUser")}
           cardLead="device"
           cardTrailing="state"
           rowHref={(row) => `/devices/${row.deviceId}`}
           rowActions={staff ? actionsOf : undefined}
-          selectable={picking}
-          chosen={picking ? chosen : undefined}
-          onChosenChange={picking ? setChosen : undefined}
-          bulk={
-            picking
-              ? (picked) => (
-                  <Button variant="primary" icon={CheckIcon} onClick={() => setTaking(picked)}>
-                    {t("accept", { count: picked.length })}
+          selectable={staff}
+          chosen={chosen}
+          onChosenChange={setChosen}
+          bulk={(picked) => {
+            const pending = picked.filter((row) => row.status === "PENDING");
+            return (
+              <>
+                {pending.length > 0 ? (
+                  <Button variant="primary" icon={CheckIcon} onClick={() => setTaking(pending)}>
+                    {t("accept", { count: pending.length })}
                   </Button>
-                )
+                ) : null}
+                <Button variant="secondary" icon={PencilSimpleIcon} onClick={() => setEditing(picked)}>
+                  {t("editMany", { count: picked.length })}
+                </Button>
+              </>
+            );
+          }}
+          paging={
+            first
+              ? {
+                  shown: rows?.length ?? 0,
+                  total: first.total,
+                  exact: first.totalIsExact,
+                  onMore: devices.hasNextPage ? () => void devices.fetchNextPage() : undefined,
+                  loading: devices.isFetchingNextPage,
+                }
               : undefined
           }
         />
@@ -188,6 +226,9 @@ export default function DevicesPage() {
           onOpenChange={(open) => !open && setTaking(null)}
           onDone={() => setChosen(new Set())}
         />
+      ) : null}
+      {staff && editing ? (
+        <EditDevices chosen={editing} open onOpenChange={(open) => !open && setEditing(null)} onDone={() => setChosen(new Set())} />
       ) : null}
     </>
   );
@@ -209,5 +250,13 @@ function BoardLinks({ rows, seen }: { rows: DeviceRow[]; seen: (at: string | nul
         </li>
       ))}
     </ul>
+  );
+}
+
+export default function DevicesPage() {
+  return (
+    <Suspense>
+      <DevicesList />
+    </Suspense>
   );
 }

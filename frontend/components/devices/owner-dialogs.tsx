@@ -12,6 +12,8 @@ import { DEVICE_KEYS, type DeviceRow } from "@/lib/socket";
 import { CHIP_NAME } from "./shared";
 
 const NOBODY = "";
+// The owner choice that leaves each board's owner as it is, beside "nobody" which clears it.
+const KEEP = "keep";
 
 interface Owner {
   id: string;
@@ -20,11 +22,30 @@ interface Owner {
 }
 
 /** Chip and board kind, set together; empty leaves the board's own value alone. */
-function ChipFields({ chip, board, onChip, onBoard }: { chip: string; board: string; onChip: (next: string) => void; onBoard: (next: string) => void }) {
+function ChipFields({
+  chip,
+  board,
+  onChip,
+  onBoard,
+  blank,
+}: {
+  chip: string;
+  board: string;
+  onChip: (next: string) => void;
+  onBoard: (next: string) => void;
+  /** What the empty chip choice reads as. */
+  blank?: string;
+}) {
   const t = useTranslations("devices");
   return (
-    <div className="grid grid-cols-2 gap-3">
-      <Select label={t("chip")} value={chip} onValueChange={(next) => onChip(String(next ?? ""))} items={{ "": t("chipUnknown"), ...CHIP_NAME }} className="w-full" />
+    <div className="grid items-start gap-3 sm:grid-cols-2">
+      <Select
+        label={t("chip")}
+        value={chip}
+        onValueChange={(next) => onChip(String(next ?? ""))}
+        items={{ "": blank ?? t("chipUnknown"), ...CHIP_NAME }}
+        className="w-full"
+      />
       <Input label={t("board")} description={t("boardHint")} value={board} onChange={(e) => onBoard(e.target.value)} />
     </div>
   );
@@ -79,7 +100,7 @@ export function AcceptDevices({
         <LayerDialog.Description>{t("acceptLead")}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
-            <p className="m-0 font-mono text-sm text-kumo-subtle">{chosen.map((one) => one.deviceId).join(", ")}</p>
+            <p className="m-0 line-clamp-3 font-mono text-sm text-kumo-subtle">{chosen.map((one) => one.deviceId).join(", ")}</p>
             <Select label={t("owner")} value={ownerId} onValueChange={(next) => setOwnerId(String(next ?? NOBODY))} items={items} className="w-full" />
             <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} />
             {accept.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("acceptFailed")} /> : null}
@@ -118,7 +139,8 @@ export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; 
       }),
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: DEVICE_KEYS.one(device.deviceId) });
-      void cache.invalidateQueries({ queryKey: DEVICE_KEYS.list });
+      void cache.invalidateQueries({ queryKey: DEVICE_KEYS.lists });
+      void cache.invalidateQueries({ queryKey: DEVICE_KEYS.counts });
       onOpenChange(false);
     },
   });
@@ -137,6 +159,72 @@ export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; 
         <LayerDialog.Actions dismissLabel={common("cancel")}>
           <LayerDialog.Actions.Primary loading={save.isPending} onClick={() => save.mutate()}>
             {t("save")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}
+
+/** Give the chosen boards one owner, chip or board kind; a field left as it is changes nothing (KEHOACH 10.6). */
+export function EditDevices({
+  chosen,
+  open,
+  onOpenChange,
+  onDone,
+}: {
+  chosen: DeviceRow[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDone: () => void;
+}) {
+  const t = useTranslations("devices");
+  const common = useTranslations("common");
+  const cache = useQueryClient();
+  const owners = useOwnerItems(open);
+  const [ownerId, setOwnerId] = useState(KEEP);
+  const [chip, setChip] = useState("");
+  const [board, setBoard] = useState("");
+  const unchanged = ownerId === KEEP && !chip && !board.trim();
+  const save = useMutation({
+    mutationFn: () =>
+      api<{ updated: string[] }>("/devices/update-many", {
+        method: "POST",
+        json: {
+          deviceIds: chosen.map((one) => one.deviceId),
+          ...(ownerId === KEEP ? {} : { ownerId: ownerId || null }),
+          ...(chip ? { chip } : {}),
+          ...(board.trim() ? { board: board.trim() } : {}),
+        },
+      }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: ["devices"] });
+      onDone();
+      onOpenChange(false);
+    },
+  });
+  return (
+    <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={save.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("editManyTitle", { count: chosen.length })}</LayerDialog.Title>
+        <LayerDialog.Description>{t("editManyLead")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            <p className="m-0 line-clamp-3 font-mono text-sm text-kumo-subtle">{chosen.map((one) => one.deviceId).join(", ")}</p>
+            <Select
+              label={t("owner")}
+              value={ownerId}
+              onValueChange={(next) => setOwnerId(String(next ?? KEEP))}
+              items={{ [KEEP]: t("keepAsIs"), ...owners }}
+              className="w-full"
+            />
+            <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} blank={t("keepAsIs")} />
+            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("saveFailed")} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={save.isPending} disabled={unchanged} onClick={() => save.mutate()}>
+            {t("editManySubmit", { count: chosen.length })}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
       </LayerDialog.Content>

@@ -26,7 +26,9 @@
     "empty": "—",
     "filters": "Bộ lọc",
     "search": "Tìm",
-    "noMatch": "Không có gì khớp"
+    "noMatch": "Không có gì khớp",
+    "showingOf": "Đang hiện {shown, number} trong {total, number}",
+    "showingOfAtLeast": "Đang hiện {shown, number} trong hơn {total, number}"
   },
   "nav": {
     "primary": "Điều hướng chính",
@@ -287,6 +289,12 @@
     "careTitle": "Quản lý",
     "registry": "Sổ",
     "noHeartbeatOffline": "Board đang offline và chưa gửi heartbeat nào; số đo hiện khi nó nối lại.",
-    "noTelemetryOffline": "Board đang offline; âm thanh nó nghe hiện khi nó nối lại."
+    "noTelemetryOffline": "Board đang offline; âm thanh nó nghe hiện khi nó nối lại.",
+    "editMany": "Đổi chủ, chip · {count, number}",
+    "editManyTitle": "Đổi {count, number} board cùng lúc",
+    "editManyLead": "Ô nào để \"Giữ như cũ\" thì mỗi board giữ giá trị của nó; mỗi board đổi được ghi vào nhật ký kiểm toán.",
+    "editManySubmit": "Lưu cho {count, number} board",
+    "keepAsIs": "Giữ như cũ",
+    "offlineAll": "Xem cả {count, number} board offline"
   }
 }

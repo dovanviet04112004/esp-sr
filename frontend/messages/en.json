@@ -26,7 +26,9 @@
     "empty": "—",
     "filters": "Filters",
     "search": "Search",
-    "noMatch": "Nothing matches"
+    "noMatch": "Nothing matches",
+    "showingOf": "Showing {shown, number} of {total, number}",
+    "showingOfAtLeast": "Showing {shown, number} of more than {total, number}"
   },
   "nav": {
     "primary": "Main navigation",
@@ -287,6 +289,12 @@
     "careTitle": "Manage",
     "registry": "Registry",
     "noHeartbeatOffline": "The board is offline and has sent no heartbeat; its numbers show once it reconnects.",
-    "noTelemetryOffline": "The board is offline; what it hears shows once it reconnects."
+    "noTelemetryOffline": "The board is offline; what it hears shows once it reconnects.",
+    "editMany": "Owner, chip · {count, number}",
+    "editManyTitle": "Change {count, number} boards at once",
+    "editManyLead": "A field left at \"Keep as is\" leaves each board's own value; every change is written to the audit log.",
+    "editManySubmit": "Save for {count, number} boards",
+    "keepAsIs": "Keep as is",
+    "offlineAll": "See all {count, number} offline boards"
   }
 }

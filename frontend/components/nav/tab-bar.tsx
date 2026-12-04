@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { Link, usePathname } from "@/i18n/navigation";
 import { cn } from "@/lib/cn";
 import { entriesFor, entryOf, tabsFor, type NavEntry, type Role } from "@/lib/nav";
-import { usePendingDevices } from "@/lib/socket";
+import { useDeviceCounts } from "@/lib/socket";
 
 const kPhone = "(max-width: 47.99rem)";
 const kTyped = "input:not([type=checkbox],[type=radio],[type=button],[type=submit]),textarea,[contenteditable=true]";
@@ -90,7 +90,8 @@ export function TabBar({ role }: { role: Role }) {
   const [open, setOpen] = useState(false);
   const typing = useTyping();
   const current = entryOf(entriesFor(role), here)?.href;
-  const waiting = usePendingDevices(role !== "USER").data?.length ?? 0;
+  const counts = useDeviceCounts();
+  const waiting = role === "USER" ? 0 : (counts.data?.pending ?? 0);
 
   return (
     <>

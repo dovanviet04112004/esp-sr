@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { io, type Socket } from "socket.io-client";
 
@@ -40,6 +40,22 @@ export interface DeviceDetail extends DeviceRow {
   events: DeviceEventRow[];
 }
 
+/** One page of a list as the api answers it (KEHOACH 10.12). */
+export interface Page<T> {
+  rows: T[];
+  total: number;
+  totalIsExact?: boolean;
+  next?: string | null;
+}
+
+export interface DeviceCounts {
+  all: number;
+  online: number;
+  offline: number;
+  pending: number;
+  chips: Record<"esp32s3" | "esp32s31", number>;
+}
+
 interface News<T> {
   deviceId: string;
   body: T;
@@ -47,16 +63,19 @@ interface News<T> {
 
 /** The query keys the device pages read, so the socket updates exactly what is on screen. */
 export const DEVICE_KEYS = {
-  list: ["devices", "list"] as const,
-  pending: ["devices", "pending"] as const,
+  lists: ["devices", "list"] as const,
+  list: (filter: string) => ["devices", "list", filter] as const,
+  counts: ["devices", "counts"] as const,
   one: (deviceId: string) => ["devices", "one", deviceId] as const,
 };
+// News that moves a row between filters, or names a board no loaded page holds, reads the lists again at most this often.
+const kRereadMs = 2_000;
 
 const EVENTS_KEPT = 50;
 
-/** Boards waiting to be taken in, kept current by the socket; the menu's count and the device list share it. */
-export function usePendingDevices(staff: boolean) {
-  return useQuery({ queryKey: DEVICE_KEYS.pending, queryFn: () => api<DeviceRow[]>("/devices/pending"), enabled: staff });
+/** How many boards stand in each state and on each chip; the filter's choices and the menu's waiting count share it. */
+export function useDeviceCounts() {
+  return useQuery({ queryKey: DEVICE_KEYS.counts, queryFn: () => api<DeviceCounts>("/devices/counts") });
 }
 
 let state: LinkState = "connecting";
@@ -83,18 +102,49 @@ export function useLinkState(): LinkState {
   );
 }
 
-function place(rows: DeviceRow[] | undefined, row: DeviceRow, keep: boolean): DeviceRow[] | undefined {
-  if (!rows) {
-    return rows;
+type Listed = Page<DeviceRow> | InfiniteData<Page<DeviceRow>>;
+
+let reread: ReturnType<typeof setTimeout> | undefined;
+// Each board's registry state and link as the last news gave them; a heartbeat that changes neither moves no row.
+const standing = new Map<string, string>();
+
+function rereadSoon(cache: QueryClient): void {
+  reread ??= setTimeout(() => {
+    reread = undefined;
+    void cache.invalidateQueries({ queryKey: DEVICE_KEYS.lists });
+    void cache.invalidateQueries({ queryKey: DEVICE_KEYS.counts });
+  }, kRereadMs);
+}
+
+/** The row in place wherever a loaded page holds it; whether any did, and whether it kept its state and link. */
+function patch(held: Listed | undefined, row: DeviceRow, seen: { found: boolean; moved: boolean }): Listed | undefined {
+  const swap = (page: Page<DeviceRow>): Page<DeviceRow> => ({
+    ...page,
+    rows: page.rows.map((one) => {
+      if (one.deviceId !== row.deviceId) {
+        return one;
+      }
+      seen.found = true;
+      seen.moved ||= one.status !== row.status || one.online !== row.online;
+      return row;
+    }),
+  });
+  if (!held) {
+    return held;
   }
-  const rest = rows.filter((one) => one.deviceId !== row.deviceId);
-  return keep ? [row, ...rest].sort((a, b) => Number(b.online) - Number(a.online) || a.deviceId.localeCompare(b.deviceId)) : rest;
+  return "pages" in held ? { ...held, pages: held.pages.map(swap) } : swap(held);
 }
 
 function onDevice(cache: QueryClient, { body }: News<DeviceRow>): void {
-  cache.setQueryData<DeviceRow[]>(DEVICE_KEYS.list, (rows) => place(rows, body, body.status === "ACTIVE"));
-  cache.setQueryData<DeviceRow[]>(DEVICE_KEYS.pending, (rows) => place(rows, body, body.status === "PENDING"));
+  const seen = { found: false, moved: false };
+  cache.setQueriesData<Listed>({ queryKey: DEVICE_KEYS.lists }, (held) => patch(held, body, seen));
   cache.setQueryData<DeviceDetail>(DEVICE_KEYS.one(body.deviceId), (held) => (held ? { ...held, ...body } : held));
+  const now = `${body.status}:${String(body.online)}`;
+  const was = standing.get(body.deviceId);
+  standing.set(body.deviceId, now);
+  if (seen.moved || (!seen.found && was !== now)) {
+    rereadSoon(cache);
+  }
 }
 
 function onTelemetry(cache: QueryClient, { deviceId, body }: News<Record<string, unknown>>): void {
