@@ -76,8 +76,8 @@ def store(items: list[dict]) -> FakeMinio:
 def two_items() -> list[dict]:
     words = [{"startMs": 120, "endMs": 480, "word": "Vừng"}, {"startMs": 500, "endMs": 900, "word": "ơi\t"}]
     return [
-        item("spk_002", b"b", "test", "Vừng  ơi", words),
-        item("spk_001", b"a", "train", "Bật\tđèn", []),
+        item("spk_002", b"b", "TEST", "Vừng  ơi", words),
+        item("spk_001", b"a", "TRAIN", "Bật\tđèn", []),
     ]
 
 
