@@ -1,41 +1,101 @@
 "use client";
 
-import { CheckCircleIcon } from "@phosphor-icons/react";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Banner, Button, LayerDialog } from "@cloudflare/kumo";
+import { CheckSquareIcon, HourglassIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { CaptureGrid } from "@/components/captures/capture-grid";
+import { CaptureViewer } from "@/components/captures/capture-viewer";
 import { useClassName, useClassesMatching, type CaptureCounts, type CapturePage } from "@/components/captures/shared";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
-import { AsideCard, PageHeader, PageLayout, StatList } from "@/components/ui/page";
+import { BottomBar } from "@/components/ui/bottom-bar";
+import { shownInline, useNotify } from "@/components/ui/notify";
+import { PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill, type Tone } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
+import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
+import { useFault } from "@/lib/fault";
 import { CAPTURE_KEYS, useLinkState, type LinkState } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 40;
-const DEFAULTS = { q: "", deviceId: "", kind: "", label: "", from: "", to: "" };
+const DEFAULTS = { q: "", deviceId: "", kind: "", label: "", from: "", to: "", open: "" };
 const LINK_TONE: Record<LinkState, Tone> = { connecting: "idle", live: "good", down: "waiting" };
 
 function upperFirst(text: string): string {
   return text.charAt(0).toLocaleUpperCase() + text.slice(1);
 }
 
-/** Every capture somebody may see as a grid of pictures, searched, filtered and paged by the api (KEHOACH 10.12). */
+/** ADMIN's confirmation before captures go for good: how many, and that the board will not send them again (KEHOACH 10.6). */
+function DeleteCaptures({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
+  const t = useTranslations("captures");
+  const common = useTranslations("common");
+  const notify = useNotify();
+  const faultOf = useFault();
+  const cache = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => api<{ deleted: number }>("/captures/delete", { method: "POST", json: { ids } }),
+    onSuccess: (done) => {
+      void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
+      notify.done(t("deleted", { count: done.deleted }));
+      onDone();
+    },
+    onError: shownInline,
+  });
+  return (
+    <LayerDialog.Alert
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          remove.reset();
+          onClose();
+        }
+      }}
+      dismissDisabled={remove.isPending}
+    >
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("deleteTitle", { count: ids.length })}</LayerDialog.Title>
+        <LayerDialog.Description>{t("deleteWarn")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          {remove.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(remove.error)} /> : <span />}
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary variant="destructive" loading={remove.isPending} onClick={() => remove.mutate()}>
+            {t("deleteButton", { count: ids.length })}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Alert>
+  );
+}
+
+/** Every capture somebody may see, by day, searched, filtered and paged by the api; one opens over the list and ‹ ›
+ *  walks the set; ADMIN marks many and deletes them (KEHOACH 10.12). */
 function CapturesList() {
   const t = useTranslations("captures");
+  const table = useTranslations("common");
   const devices = useTranslations("devices");
   const { user } = useSession();
   const staff = user?.role !== "USER";
+  const admin = user?.role === "ADMIN";
   const link = useLinkState();
   const nameOf = useClassName();
   const matching = useClassesMatching();
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
   const [url, setUrl] = useUrlState(DEFAULTS);
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
+  const [choosing, setChoosing] = useState(false);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
+  const pushed = useRef(false);
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -61,7 +121,11 @@ function CapturesList() {
       query.set("mode", url.kind);
     }
     return query.toString();
-  }, [url, matching]);
+  }, [url.q, url.deviceId, url.label, url.from, url.to, url.kind, matching]);
+
+  useEffect(() => {
+    setChosen(new Set());
+  }, [filter]);
 
   const captures = useInfiniteQuery({
     queryKey: CAPTURE_KEYS.list(filter),
@@ -82,10 +146,10 @@ function CapturesList() {
     placeholderData: keepPreviousData,
   });
 
-  const rows = captures.data?.pages.flatMap((page) => page.rows);
+  const rows = captures.data?.pages.flatMap((page) => page.rows) ?? [];
   const first = captures.data?.pages[0];
   const tally = counts.data;
-  const filtered = Object.entries(url).some(([, value]) => value !== "");
+  const filtered = Object.entries(url).some(([key, value]) => key !== "open" && value !== "");
   const boards = Object.fromEntries((tally?.devices ?? []).map((one) => [one.deviceId, one.name ?? one.deviceId]));
   if (url.deviceId && !boards[url.deviceId]) {
     boards[url.deviceId] = url.deviceId;
@@ -99,6 +163,46 @@ function CapturesList() {
     labels[url.label] = upperFirst(nameOf(url.label));
   }
 
+  // Opening adds a history entry, so Back closes the viewer; ‹ › only replace it.
+  function open(id: string): void {
+    const next = new URLSearchParams(params.toString());
+    next.set("open", id);
+    pushed.current = true;
+    router.push(`${pathname}?${next.toString()}`, { scroll: false });
+  }
+  function close(): void {
+    if (pushed.current) {
+      pushed.current = false;
+      router.back();
+    } else {
+      setUrl({ open: "" });
+    }
+  }
+  const at = url.open ? rows.findIndex((row) => row.id === url.open) : -1;
+  const older = (): void => {
+    const next = rows[at + 1];
+    if (next) {
+      setUrl({ open: next.id });
+    } else if (captures.hasNextPage) {
+      void captures.fetchNextPage().then((done) => {
+        const loaded = done.data?.pages.flatMap((page) => page.rows) ?? [];
+        const after = loaded[at + 1];
+        if (after) {
+          setUrl({ open: after.id });
+        }
+      });
+    }
+  };
+  const newer = at > 0 ? () => setUrl({ open: rows[at - 1]?.id ?? "" }) : undefined;
+
+  function toggle(id: string): void {
+    const next = new Set(chosen);
+    if (!next.delete(id)) {
+      next.add(id);
+    }
+    setChosen(next);
+  }
+
   return (
     <>
       <PageHeader
@@ -107,103 +211,139 @@ function CapturesList() {
         meta={<StatePill tone={LINK_TONE[link]}>{devices(`link_${link}`)}</StatePill>}
       />
 
-      <PageLayout
-        aside={
-          <AsideCard title={t("totalsTitle")}>
-            {tally ? (
-              <StatList
-                stats={[
-                  { key: "captures", label: t("totalCaptures"), value: tally.total },
-                  { key: "boxes", label: t("totalBoxes"), value: tally.boxes },
-                ]}
-              />
-            ) : (
-              <div className="flex flex-col gap-3">
-                <SkeletonLine minWidth={50} maxWidth={90} />
-                <SkeletonLine minWidth={50} maxWidth={90} />
-              </div>
-            )}
-          </AsideCard>
-        }
-        extra={
-          <AsideCard title={t("waitingTitle")}>
-            {!tally ? (
-              <SkeletonLine minWidth={45} maxWidth={85} />
-            ) : tally.waiting.length === 0 ? (
-              <p className="m-0 flex items-center gap-2.5 text-kumo-subtle">
-                <CheckCircleIcon size={18} weight="fill" className="shrink-0 text-kumo-success" aria-hidden />
-                {t("waitingNone")}
-              </p>
-            ) : (
-              <div className="flex flex-col gap-2">
-                <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("waitingHint")}</p>
-                <StatList
-                  stats={tally.waiting.map((one) => ({
-                    key: one.deviceId,
-                    label: one.name ?? one.deviceId,
-                    value: t("waitingCount", { count: one.count }),
-                    href: `/devices/${one.deviceId}`,
-                  }))}
-                />
-              </div>
-            )}
-          </AsideCard>
-        }
-      >
-        <FilterBar
-          search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
-          range={{ from: url.from, to: url.to, onFrom: (next) => setUrl({ from: next }), onTo: (next) => setUrl({ to: next }) }}
-          filters={[
-            {
-              key: "deviceId",
-              label: t("filterBoard"),
-              value: url.deviceId,
-              onChange: (next) => setUrl({ deviceId: next }),
-              items: { "": t("boardAll"), ...boards },
-              counts: tally
-                ? { "": tally.devices.reduce((sum, one) => sum + one.count, 0), ...Object.fromEntries(tally.devices.map((one) => [one.deviceId, one.count])) }
-                : undefined,
-              searchable: true,
-            },
-            {
-              key: "kind",
-              label: t("filterMode"),
-              value: url.kind,
-              onChange: (next) => setUrl({ kind: next }),
-              items: { "": t("modeAll"), PHOTO: t("modePHOTO"), JOURNAL: t("modeJOURNAL") },
-              counts: tally ? { "": tally.modes.PHOTO + tally.modes.JOURNAL, ...tally.modes } : undefined,
-            },
-            {
-              key: "label",
-              label: t("filterLabel"),
-              value: url.label,
-              onChange: (next) => setUrl({ label: next }),
-              items: { "": t("labelAll"), ...labels },
-              counts: tally ? tally.labels : undefined,
-              searchable: true,
-            },
-          ]}
-        />
-        <CaptureGrid
-          rows={rows}
-          pending={captures.isPending}
-          failed={captures.isError}
-          onRetry={() => void captures.refetch()}
-          empty={filtered ? t("noMatch") : t("empty")}
-          emptyHint={filtered ? t("noMatchHint") : t("emptyHint")}
-          paging={
-            first
-              ? {
-                  shown: rows?.length ?? 0,
-                  total: first.total,
-                  exact: first.totalIsExact,
-                  onMore: captures.hasNextPage ? () => void captures.fetchNextPage() : undefined,
-                  loading: captures.isFetchingNextPage,
-                }
-              : undefined
-          }
-        />
+      <PageLayout>
+        <div className="flex flex-col gap-3">
+          <FilterBar
+            search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
+            range={{ from: url.from, to: url.to, onFrom: (next) => setUrl({ from: next }), onTo: (next) => setUrl({ to: next }) }}
+            filters={[
+              {
+                key: "deviceId",
+                label: t("filterBoard"),
+                value: url.deviceId,
+                onChange: (next) => setUrl({ deviceId: next }),
+                items: { "": t("boardAll"), ...boards },
+                counts: tally
+                  ? { "": tally.devices.reduce((sum, one) => sum + one.count, 0), ...Object.fromEntries(tally.devices.map((one) => [one.deviceId, one.count])) }
+                  : undefined,
+                searchable: true,
+              },
+              {
+                key: "kind",
+                label: t("filterMode"),
+                value: url.kind,
+                onChange: (next) => setUrl({ kind: next }),
+                items: { "": t("modeAll"), PHOTO: t("modePHOTO"), JOURNAL: t("modeJOURNAL") },
+                counts: tally ? { "": tally.modes.PHOTO + tally.modes.JOURNAL, ...tally.modes } : undefined,
+              },
+              {
+                key: "label",
+                label: t("filterLabel"),
+                value: url.label,
+                onChange: (next) => setUrl({ label: next }),
+                items: { "": t("labelAll"), ...labels },
+                counts: tally ? tally.labels : undefined,
+                searchable: true,
+              },
+            ]}
+          />
+          {tally && tally.waiting.length > 0 ? (
+            <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-kumo-tint px-3 py-2 text-sm">
+              <HourglassIcon size={16} className="shrink-0 text-kumo-subtle" aria-hidden />
+              <span>{t("waitingHint")}</span>
+              {tally.waiting.map((one) => (
+                <Link key={one.deviceId} href={`/devices/${one.deviceId}`} className="text-kumo-link hover:underline">
+                  {`${one.name ?? one.deviceId} (${t("waitingCount", { count: one.count })})`}
+                </Link>
+              ))}
+            </p>
+          ) : null}
+          <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+            <span className="text-sm text-kumo-subtle tabular-nums">
+              {tally ? t("tally", { captures: tally.total, boxes: tally.boxes }) : <SkeletonLine minWidth={30} maxWidth={50} />}
+            </span>
+            {admin && rows.length > 0 ? (
+              <Button
+                variant={choosing ? "primary" : "secondary"}
+                size="sm"
+                icon={<CheckSquareIcon />}
+                onClick={() => {
+                  setChoosing(!choosing);
+                  setChosen(new Set());
+                }}
+              >
+                {choosing ? t("chooseDone") : t("choose")}
+              </Button>
+            ) : null}
+          </div>
+          <CaptureGrid
+            rows={captures.data ? rows : undefined}
+            pending={captures.isPending}
+            failed={captures.isError}
+            onRetry={() => void captures.refetch()}
+            empty={filtered ? t("noMatch") : t("empty")}
+            emptyHint={filtered ? t("noMatchHint") : t("emptyHint")}
+            onOpen={open}
+            chosen={choosing ? chosen : undefined}
+            onToggle={choosing ? toggle : undefined}
+            paging={
+              first
+                ? {
+                    shown: rows.length,
+                    total: first.total,
+                    exact: first.totalIsExact,
+                    onMore: captures.hasNextPage ? () => void captures.fetchNextPage() : undefined,
+                    loading: captures.isFetchingNextPage,
+                  }
+                : undefined
+            }
+          />
+        </div>
       </PageLayout>
+
+      {choosing ? (
+        <BottomBar pinned className="justify-between">
+          <span className="font-medium tabular-nums">{chosen.size > 0 ? table("chosen", { count: chosen.size }) : t("chooseHint")}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            {rows.length > 0 && chosen.size < rows.length ? (
+              <Button variant="ghost" size="sm" onClick={() => setChosen(new Set(rows.map((row) => row.id)))}>
+                {t("chooseLoaded", { count: rows.length })}
+              </Button>
+            ) : null}
+            {chosen.size > 0 ? (
+              <Button variant="ghost" size="sm" onClick={() => setChosen(new Set())}>
+                {table("unchoose")}
+              </Button>
+            ) : null}
+            <Button variant="destructive" size="sm" icon={<TrashIcon />} disabled={chosen.size === 0} onClick={() => setDeleting(true)}>
+              {t("deleteButton", { count: chosen.size })}
+            </Button>
+          </span>
+        </BottomBar>
+      ) : null}
+      {url.open ? (
+        <CaptureViewer
+          key={url.open}
+          id={url.open}
+          row={at >= 0 ? rows[at] : undefined}
+          at={at >= 0 ? at + 1 : undefined}
+          total={first?.total}
+          onPrevious={newer}
+          onNext={at >= 0 && (at + 1 < rows.length || captures.hasNextPage) ? older : undefined}
+          onClose={close}
+        />
+      ) : null}
+      {deleting ? (
+        <DeleteCaptures
+          ids={[...chosen]}
+          onClose={() => setDeleting(false)}
+          onDone={() => {
+            setDeleting(false);
+            setChosen(new Set());
+            setChoosing(false);
+          }}
+        />
+      ) : null}
     </>
   );
 }

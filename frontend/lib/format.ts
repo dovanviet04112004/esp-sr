@@ -8,7 +8,7 @@ export function fold(text: string): string {
 const dayParts = new Intl.DateTimeFormat("en-CA", { timeZone: env.NEXT_PUBLIC_APP_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" });
 
 /** The app's calendar day an instant falls on, `YYYY-MM-DD`, whatever zone the browser is in. */
-function dayOf(at: Date | string | number): string {
+export function dayOf(at: Date | string | number): string {
   return dayParts.format(new Date(at));
 }
 
