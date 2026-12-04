@@ -153,6 +153,9 @@ export class CaptureIntake {
       return;
     }
     const written = await this.write(name, payload, record.receivedAt, image, note);
+    if (written) {
+      await this.dateRuns(board.deviceId);
+    }
     await this.mqtt.send("ack", board.deviceId, { boot: payload.capture.boot, captureSeq: payload.capture.captureSeq });
     if (written && note) {
       this.bus.emit(NOTE_STORED, written.id);
@@ -192,6 +195,44 @@ export class CaptureIntake {
       parts.push(chunk);
     }
     return Buffer.concat(parts);
+  }
+
+  // A run that never had a clock (KEHOACH 10.5): a timed capture of the same run dates the rest through uptimeMs, a board
+  // clock first; with none, the run sits just before the earliest timed capture of a later run, keeping its spacing.
+  private async dateRuns(deviceId: string): Promise<void> {
+    const loose = await this.db.capture.findMany({
+      where: { deviceId, clock: { in: ["UNKNOWN", "RUN"] } },
+      select: { id: true, boot: true, uptimeMs: true, clock: true, takenAt: true, listedAt: true, receivedAt: true },
+    });
+    for (const boot of new Set(loose.map((one) => one.boot))) {
+      const run = loose.filter((one) => one.boot === boot);
+      const anchor = await this.db.capture.findFirst({
+        where: { deviceId, boot, clock: { in: ["BOARD", "RECEIVED"] }, takenAt: { not: null } },
+        orderBy: [{ clock: "asc" }, { uptimeMs: "asc" }],
+        select: { takenAt: true, uptimeMs: true },
+      });
+      if (anchor?.takenAt) {
+        for (const one of run) {
+          const at = new Date(anchor.takenAt.getTime() + Number(one.uptimeMs - anchor.uptimeMs));
+          if (one.clock !== "RUN" || one.takenAt?.getTime() !== at.getTime()) {
+            await this.db.capture.update({ where: { id: one.id }, data: { takenAt: at, clock: "RUN", listedAt: at } });
+          }
+        }
+        continue;
+      }
+      const later = await this.db.capture.findFirst({
+        where: { deviceId, boot: { gt: boot }, takenAt: { not: null } },
+        orderBy: { takenAt: "asc" },
+        select: { takenAt: true },
+      });
+      const last = run.reduce((most, one) => (one.uptimeMs > most ? one.uptimeMs : most), 0n);
+      for (const one of run) {
+        const at = later?.takenAt ? new Date(later.takenAt.getTime() - 1 - Number(last - one.uptimeMs)) : one.receivedAt;
+        if (one.listedAt.getTime() !== at.getTime()) {
+          await this.db.capture.update({ where: { id: one.id }, data: { listedAt: at } });
+        }
+      }
+    }
   }
 
   /** The capture this call wrote, or improved with a board clock; null when it is already held as it is. */

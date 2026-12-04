@@ -125,12 +125,12 @@ export class CaptureView {
   @ApiProperty({
     enum: CaptureClock,
     enumName: "CaptureClock",
-    description: "Giờ chụp lấy từ đâu: BOARD là đồng hồ của board, RECEIVED suy từ lúc bản ghi tới, UNKNOWN là không rõ (KẾ HOẠCH §3.19)",
+    description: "Giờ chụp lấy từ đâu: BOARD là đồng hồ của board, RECEIVED suy từ lúc bản ghi tới, RUN suy từ một lần chụp có giờ cùng lượt khởi động, UNKNOWN là không rõ (KẾ HOẠCH §3.19, §10.5)",
     example: "BOARD",
   })
   clock!: CaptureClock;
 
-  @ApiProperty({ format: "date-time", description: "Giờ chụp, không rõ thì lúc bản ghi tới: thứ tự của danh sách", example: "2026-12-04T08:26:29.500Z" })
+  @ApiProperty({ format: "date-time", description: "Giờ chụp; không rõ thì ngay trước lần chụp có giờ sớm nhất của một lượt sau, hay lúc bản ghi tới: thứ tự của danh sách", example: "2026-12-04T08:26:29.500Z" })
   listedAt!: string;
 
   @ApiProperty({ format: "date-time", description: "Lúc bản ghi đầu tiên của lần chụp tới api, UTC", example: "2026-12-04T08:26:31.910Z" })

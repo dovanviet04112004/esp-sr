@@ -366,6 +366,8 @@ enum CaptureMode {
 enum CaptureClock {
   BOARD
   RECEIVED
+  /// From a timed capture of the same run, through uptimeMs
+  RUN
   UNKNOWN
 }
 

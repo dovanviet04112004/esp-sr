@@ -311,15 +311,47 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       assert.equal(held[0]?.late, false, "late says how the first record came");
     });
 
-    it("leaves the time unknown for a record from an earlier run, and lists it by when it came", async () => {
-      const name = fresh();
-      await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq, sentBoot: 8, imageBytes: 0 }, { detections: undefined }), RX);
+    it("leaves the time unknown for a record from an earlier run that has no timed capture, and lists it by when it came", async () => {
+      const name = { boot: 40, seq: fresh().seq };
+      await up(boards.mine, "record", recordOf(boards.mine, { boot: name.boot, captureSeq: name.seq, sentBoot: 41, imageBytes: 0 }, { detections: undefined }), RX);
       const [held] = (await capturesOf(boards.mine)).filter((one) => one.captureSeq === BigInt(name.seq));
       assert.equal(held?.clock, "UNKNOWN");
       assert.equal(held?.takenAt, null);
       assert.equal(held?.listedAt.toISOString(), RX.toISOString());
       assert.equal(held?.imageKey, null);
       assert.equal(held?.width, null);
+    });
+
+    it("places a run with no clock just before the next timed run, then dates it from a timed capture of its own", async () => {
+      const bare = (boot: number, captureSeq: number, uptimeMs: number, change: Partial<RecordPayload["capture"]> = {}) =>
+        recordOf(boards.mine, { boot, captureSeq, uptimeMs, sentBoot: boot + 1, sentUptimeMs: 5_000, imageBytes: 0, ...change }, { detections: undefined });
+      const ofRun = async (boot: number) =>
+        (await db.capture.findMany({ where: { deviceId: boards.mine, boot: BigInt(boot) }, orderBy: { uptimeMs: "asc" } })).map((one) => [
+          one.clock,
+          one.takenAt?.toISOString() ?? null,
+          one.listedAt.toISOString(),
+        ]);
+      await up(boards.mine, "record", bare(30, 1, 10_000), RX);
+      await up(boards.mine, "record", bare(30, 2, 20_000), RX);
+      assert.deepEqual(await ofRun(30), [
+        ["UNKNOWN", null, RX.toISOString()],
+        ["UNKNOWN", null, RX.toISOString()],
+      ]);
+      await up(boards.mine, "record", bare(31, 1, 4_000, { sentBoot: 31, utcMs: Date.parse("2026-11-12T08:00:00.000Z") }), RX);
+      assert.deepEqual(
+        await ofRun(30),
+        [
+          ["UNKNOWN", null, "2026-11-12T07:59:49.999Z"],
+          ["UNKNOWN", null, "2026-11-12T07:59:59.999Z"],
+        ],
+        "just before the later run's first timed capture, as far apart as their uptime",
+      );
+      await up(boards.mine, "record", bare(30, 3, 30_000, { utcMs: Date.parse("2026-11-11T21:00:30.000Z") }), RX);
+      assert.deepEqual(await ofRun(30), [
+        ["RUN", "2026-11-11T21:00:10.000Z", "2026-11-11T21:00:10.000Z"],
+        ["RUN", "2026-11-11T21:00:20.000Z", "2026-11-11T21:00:20.000Z"],
+        ["BOARD", "2026-11-11T21:00:30.000Z", "2026-11-11T21:00:30.000Z"],
+      ]);
     });
 
     it("stores a DETECT that older firmware left on its card as a PHOTO, never refusing it", async () => {
