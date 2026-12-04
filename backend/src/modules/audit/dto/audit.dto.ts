@@ -1,39 +1,45 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { Type } from "class-transformer";
-import { IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from "class-validator";
+import { IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 
-export const AUDIT_PAGE_MAX = 100;
+import { CursorPageDto } from "../../../common/dto/pagination.dto.js";
+import { AUDIT_ACTIONS, AUDIT_SUBJECTS, type AuditAction, type AuditSubject } from "../audit-actions.js";
 
-export class AuditQueryDto {
+const SUBJECTS = Object.values(AUDIT_SUBJECTS);
+const ACTIONS = Object.values(AUDIT_ACTIONS);
+const ID_MAX = 128;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export class AuditQueryDto extends CursorPageDto {
   @ApiPropertyOptional({ format: "uuid", description: "Chỉ các dòng của người này", example: "5f0c2a7e-1d2b-4c3a-9e8f-1a2b3c4d5e6f" })
   @IsOptional()
   @IsUUID()
   actorId?: string;
 
-  @ApiPropertyOptional({ description: "Chỉ các dòng về loại thứ này", example: "user" })
+  @ApiPropertyOptional({ enum: SUBJECTS, enumName: "AuditSubject", description: "Chỉ các dòng về loại thứ này", example: "device" })
   @IsOptional()
-  @IsString()
-  @MaxLength(32)
-  subjectType?: string;
+  @IsIn(SUBJECTS)
+  subjectType?: AuditSubject;
 
-  @ApiPropertyOptional({ description: "Chỉ các dòng về đúng thứ này, cùng với subjectType", example: "5f0c2a7e-1d2b-4c3a-9e8f-1a2b3c4d5e6f" })
+  @ApiPropertyOptional({ maxLength: ID_MAX, description: "Chỉ các dòng về đúng thứ mang mã này, như một mã board", example: "sr-30eda01e4630" })
   @IsOptional()
   @IsString()
-  @MaxLength(128)
+  @MaxLength(ID_MAX)
   subjectId?: string;
 
-  @ApiPropertyOptional({ description: "Trang sau: next của trang trước; bỏ trống là trang mới nhất", example: "1024" })
+  @ApiPropertyOptional({ enum: ACTIONS, enumName: "AuditAction", description: "Chỉ các dòng của việc này", example: "device.accept" })
   @IsOptional()
-  @Matches(/^\d{1,19}$/)
-  before?: string;
+  @IsIn(ACTIONS)
+  action?: AuditAction;
 
-  @ApiPropertyOptional({ minimum: 1, maximum: AUDIT_PAGE_MAX, default: 50, description: "Số dòng mỗi trang", example: 50 })
+  @ApiPropertyOptional({ description: "Ngày đầu, theo múi giờ của hệ", example: "2026-12-01" })
   @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(AUDIT_PAGE_MAX)
-  limit?: number;
+  @Matches(ISO_DAY)
+  from?: string;
+
+  @ApiPropertyOptional({ description: "Ngày cuối, tính cả ngày ấy, theo múi giờ của hệ", example: "2026-12-04" })
+  @IsOptional()
+  @Matches(ISO_DAY)
+  to?: string;
 }
 
 export class AuditActorView {
@@ -63,6 +69,9 @@ export class AuditView {
   @ApiProperty({ description: "Mã của thứ bị tác động", example: "5f0c2a7e-1d2b-4c3a-9e8f-1a2b3c4d5e6f" })
   subjectId!: string;
 
+  @ApiPropertyOptional({ nullable: true, description: "Tên của thứ ấy khi nó còn: email của tài khoản, tên của bộ lệnh", example: "kysu@example.com" })
+  subjectName!: string | null;
+
   @ApiPropertyOptional({
     type: "object",
     additionalProperties: true,
@@ -78,8 +87,22 @@ export class AuditView {
 
 export class AuditPageView {
   @ApiProperty({ type: [AuditView], description: "Các dòng, mới nhất trước" })
-  items!: AuditView[];
+  rows!: AuditView[];
 
-  @ApiPropertyOptional({ nullable: true, description: "Giá trị before cho trang sau; trống khi đã hết", example: "974" })
+  @ApiProperty({ description: "Số dòng khớp bộ lọc, dừng ở trần đếm", example: 240 })
+  total!: number;
+
+  @ApiProperty({ description: "false khi số đếm đã chạm trần", example: true })
+  totalIsExact!: boolean;
+
+  @ApiPropertyOptional({ nullable: true, description: "Giá trị cursor cho trang sau; trống khi đã hết", example: "eyJzb3J0VmFsdWUiOiIyMDI2In0" })
   next!: string | null;
+}
+
+export class AuditVocabularyView {
+  @ApiProperty({ type: [String], description: "Mọi việc một dòng có thể mang, để dựng bộ lọc", example: ["device.accept", "user.update"] })
+  actions!: string[];
+
+  @ApiProperty({ type: [String], description: "Mọi loại thứ một dòng có thể nói về", example: ["device", "user"] })
+  subjects!: string[];
 }

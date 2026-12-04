@@ -10,6 +10,19 @@ export const envSchema = z
     DATABASE_URL: z.string().min(1),
     REDIS_URL: z.string().min(1),
     CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
+    // The server clock is UTC, so this decides where a day in a filter begins and ends (KEHOACH 10.12).
+    APP_TIMEZONE: z
+      .string()
+      .min(1)
+      .default("Asia/Ho_Chi_Minh")
+      .refine((zone) => {
+        try {
+          new Intl.DateTimeFormat("en", { timeZone: zone });
+          return true;
+        } catch {
+          return false;
+        }
+      }, "APP_TIMEZONE must be an IANA zone name"),
 
     JWT_ACCESS_SECRET: z.string().min(32),
     JWT_REFRESH_SECRET: z.string().min(32),

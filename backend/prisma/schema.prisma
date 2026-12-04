@@ -56,7 +56,7 @@ model AuditLog {
   ts          DateTime @default(now())
   actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
-  @@index([ts])
+  @@index([ts, id])
   @@index([subjectType, subjectId, ts])
   @@index([actorId, ts])
 }
