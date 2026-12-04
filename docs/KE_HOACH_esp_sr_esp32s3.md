@@ -2538,6 +2538,19 @@ gửi cùng hai yêu cầu, nên màn hình của board sau này chỉ là thêm
 | Lối ra | sau mỗi thay đổi, `xac_task` ghi bản trạng thái vào `q_roster`; `gui_task` đăng `up/speakers` (retained, `speaker_roster`): `version`, `check`, mỗi người `id`, `name`, có mẫu giọng chưa; người đang đăng ký và số lệnh đã thu. Lỗi lên `ERROR`: `SPEAKERS_INVALID` (sai khuôn, trùng `id`), `SPEAKERS_REFUSED` (ảnh không có `speaker`, hay hàng đợi đầy), `SPEAKERS_NOT_SAVED` (ghi NVS hỏng), `SPEAKER_UNKNOWN` (`ENROL` một `id` không có trong danh sách) |
 | Host | `make speakers DEVICE=… SET=<file>`: file theo khuôn `speaker_set`, mỗi người thêm `consent` là mã phiếu đồng ý; `srhost.speakers` từ chối người thiếu phiếu, bỏ `consent`, đóng `version`, gửi retained rồi in `up/speakers`. `make speaker-enrol DEVICE=… ID=spk_NNN [SET=<file>]` gửi `SPEAKER_ENROL`, rồi nhắc lần lượt lệnh cần nói, mỗi lệnh của bộ `SET` một lần (mặc định `contracts/commands/default_vi.json`, bộ nướng sẵn), tới đủ `enrol_commands` của `contracts/speaker.yaml`. Theo `up/event`: board giữ một lệnh thì in số đã giữ cùng lệnh nó nghe, rồi nhắc lệnh đầu tiên của bộ mà board chưa nghe, nên một lệnh nghe nhầm không làm lời nhắc trôi lệch; `REJECT` khác không in, vì tiếng nói quanh board cũng ra `REJECT` mỗi vài giây và chen lẫn lời nhắc. Lệnh chờ tới 180 s, bằng hạn của board. Chưa đủ lệnh mà hết giờ, bị Ctrl+C, hay `up/speakers` báo board đã thôi đăng ký, thì nó gửi `SPEAKER_ENROL_CANCEL` rồi báo số lệnh đã giữ. Vì vậy không lần đăng ký nào sống lâu hơn lệnh make mở nó. `make host-live` in tên người cạnh `speakerId` của mỗi sự kiện, lấy từ `up/speakers`. Hai lệnh sửa từng người mà không mở file, cùng đọc file danh sách `ROSTER` (mặc định `host/speakers/home_vi.json`): `make speaker-name DEVICE=… ID=spk_NNN NAME=… [CONSENT=…]` đổi tên người ấy, hay thêm người ấy khi có `CONSENT`, ghi lại file rồi gửi như `make speakers`; `make speaker-forget DEVICE=… ID=spk_NNN` gửi danh sách thiếu người ấy rồi gửi lại cả file, nên board xoá mẫu giọng mà vẫn giữ người ấy để đăng ký lại. File danh sách mang tên người nên nằm ngoài git, trừ `host/speakers/example_vi.json` |
 
+**Học giọng từ câu lệnh** (chủ repo chốt 04/12): người trong nhà không phải ghi danh trên board. Board gửi tiếng các lệnh họ
+nói hằng ngày, máy chủ tách theo giọng, người ta đặt tên từng nhóm, máy chủ tính dấu giọng rồi đẩy xuống. `ENROL` trên board
+vẫn còn làm lối vào dự phòng.
+
+| Điểm | Chốt |
+|---|---|
+| Bật | cờ `learn` của danh sách người nói, chủ board hay quản trị bật trên web kèm phiếu đồng ý của cả nhà (§10.14); tắt thì board thôi gửi |
+| Board gửi | mỗi lệnh `command` nhận được khi `learn` bật, `svc_listen` chép cửa sổ xác minh (24 000 mẫu sau AFE, đúng tiếng khối này đọc) như lúc kiểm, rồi gửi lên là một mẫu `board` loại `command` qua `up/sample` (§10.7), kèm `commandId`, `seq`, `utcMs`; `check` tắt vẫn gửi |
+| Máy chủ tính | `worker` tính embedding đơn vị của từng câu bằng đúng đường chip: đặc trưng bản soi gương theo `speaker.yaml`, mô phỏng ESP-PPQ của ảnh `speaker` board đang chạy (`model_id`); gom các câu của một board thành nhóm theo cosine, ngưỡng đo trên tiếng thu qua board 🔬 |
+| Đặt tên | web hiện các nhóm của board: số câu, lệnh nào, lúc nào, nghe lại từng câu; chủ board hay quản trị đặt tên một nhóm thành một người `spk_NNN` (kèm phiếu) hay gộp vào người đã có |
+| Dấu giọng | tổng các embedding đơn vị của người ấy, chuẩn hoá về độ dài 1, đúng phép của `ai_engine_speaker_voiceprint`; máy chủ gửi trong danh sách người nói (`voiceprint`, `modelId`), board cài vào ô của người ấy như vừa đăng ký xong. Dấu giọng của ảnh khác (`modelId` khác `ai_engine_speaker_model_id`) thì board bỏ qua và báo `SPEAKERS_REFUSED` |
+| Đổi model | ảnh `speaker` mới thì máy chủ tính lại mọi dấu giọng của board từ tiếng đã giữ rồi gửi lại, không ai phải nói lại |
+
 **`contracts/speaker.yaml`** định cửa sổ và khâu đặc trưng của b0, như `listen.yaml` định của `command`. `speaker_hash`
 là 4 byte đầu sha256 của tệp ấy viết thành JSON khoá xếp thứ tự. `speaker-import` và `speaker-deploy` từ chối run có
 cấu hình đặc trưng khác tệp ấy. Firmware biên dịch với băm trong `gen_speaker.h`; ảnh mang băm khác thì nhánh `speaker`
@@ -5238,9 +5251,9 @@ của board qua `down/sample_result`.
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `Phrase` | chữ, loại (`wake`, `command`), `commandId`, đơn vị `lang_vi` | CSDL câu cần dạy |
 | `CommandSet`, `CommandSetItem` | tên (duy nhất), ghi chú, sửa lúc; mỗi lệnh: thứ tự, `commandId`, chữ, `response` | một bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3); bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
-| `Speaker`, `Consent` | người nói và phiếu đồng ý: mục đích, ngày, phạm vi | không có phiếu thì không lưu mẫu (§1.4) |
+| `Speaker`, `Consent` | người nói và phiếu đồng ý: mục đích, ngày, phạm vi; người nói của một board giữ `deviceId`, mã `spk_NNN`, tên, dấu giọng máy chủ tính và `modelId` của nó (§3.17) | không có phiếu thì không lưu mẫu (§1.4); riêng tiếng lệnh lúc học giọng đi theo phiếu của cả nhà (§10.14) |
 | `RecordingSession` | người nói, board hay trình duyệt, kịch bản nhắc, giờ | một lần thu trên điện thoại |
-| `Sample` | nguồn (`board`, `browser`, `import`), `deviceId`, `speakerId`, `phraseId`, kiểu đọc, khoá MinIO, sha256, độ dài, tần số, số kênh, chữ ASR, CER, trạng thái (`pending`, `accepted`, `rejected`, `review`), lý do | một đoạn âm thanh |
+| `Sample` | nguồn (`board`, `browser`, `import`), `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc, khoá MinIO, sha256, độ dài, tần số, số kênh, chữ ASR, CER, trạng thái (`pending`, `accepted`, `rejected`, `review`), lý do | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
 | `ImportBatch` | nguồn, giấy phép, đường dẫn, số file, trạng thái | nhập kho tải về |
 | `Dataset`, `DatasetItem` | phiên bản, manifest (sha256 từng file), đóng băng lúc, split theo người nói | dữ liệu đã đóng băng không sửa |
 | `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái, tiến độ, máy chạy, mã thoát, khoá nhật ký, run sinh ra | bảng duy nhất `worker` đọc và ghi |
@@ -5296,6 +5309,10 @@ lúc lùi bản.
   Trong lúc firmware chưa có trang của board (E16-T36), `ADMIN` hay `ENGINEER` tạo đúng loại link ấy từ trang một board
   chưa có chủ (hạn `CLAIM_LINK_HOURS`, 72 giờ) và gửi cho người nhận máy. Đường gán tay vẫn nguyên: `ADMIN`, `ENGINEER`
   đặt hay bỏ chủ của mọi board bất cứ lúc nào; bỏ chủ rồi thì board xin được link mới.
+- **Người nói của một board** (§3.17). `api` nghe `up/speakers` (bản danh sách board giữ) và gửi `down/speakers`. Thẻ Người
+  nói của trang board hiện danh sách ấy: kiểm giọng bật hay tắt, mỗi người có dấu giọng chưa. Quản trị và chủ board bật, tắt
+  kiểm giọng, đổi tên, bỏ một người (bỏ là board xoá dấu giọng của họ ngay); `version` là giờ Unix lúc gửi, nâng quá bản board
+  đang giữ như bộ lệnh. Khi học giọng bật, thẻ ấy thêm các nhóm giọng máy chủ gom từ tiếng lệnh để nghe lại, đặt tên, xoá.
 - **Ảnh, nhận diện, nhật ký và cảm biến của board C** (§3.19). Module `mqtt` thay `srhost.vision` ở sản phẩm: ghép khúc
   `up/image` và `up/note` theo khuôn khúc của `vision.yaml`, kiểm crc32, trả `down/ack` để board thôi giữ bản trên thẻ,
   đưa ảnh và ghi chú vào bucket `captures`. `up/record`, sống hay gửi bù từ thẻ khi có mạng lại, thành `Capture` kèm
@@ -5620,6 +5637,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   nào khác. Nhật ký kiểm toán giữ tên đăng nhập như giữ email, ghi địa chỉ đổi mà không ghi nó.
 - Board ở pha máy chủ xác thực qua `api` như face attendance §7.3–§7.4: EMQX hỏi `POST /mqtt/auth`, vé thiết bị là JWT,
   client ID bằng username; tài khoản `svc-*` ở bảng nội bộ. Pha demo giữ `users.csv` (§4.7).
+- Tiếng lệnh lúc học giọng (§3.17): chỉ gửi khi chủ board bật học giọng kèm phiếu cho cả nhà; giữ tới khi xoá tay, kể cả
+  nhóm chưa đặt tên (chủ repo 04/12). Chủ board nghe và xoá được mọi câu của board mình, quản trị cũng vậy. Phiếu của một
+  người cho cả nhà, gồm khách, có đủ với Nghị định 13/2023 không là việc pháp lý còn kiểm 🔬 (E11-T2).
 - Tiếng người là dữ liệu cá nhân: chỉ lưu khi người nói có phiếu đồng ý còn hiệu lực; xoá theo yêu cầu xoá cả object
   MinIO, dòng `Sample` và mọi `Dataset` chưa đóng băng chứa nó, dataset đã đóng băng thì ghi rõ để không dùng nữa; không
   gửi tiếng ra dịch vụ ngoài; mẫu giọng nhận người nói không lên máy chủ huấn luyện (§3.17).
@@ -5635,12 +5655,13 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `contracts/schema/status` và `heartbeat` | thêm `chip`, `board`, `modelsVersion` |
 | `contracts/schema/device_cmd` | thêm `RECORD_SAMPLE`: `sampleId`, `seconds`, `phraseId` |
 | `contracts/mqtt_topics.yaml` | thêm `sr/{deviceId}/up/sample`, khúc như `up/note` |
-| `contracts/schema/sample` | bản ghi của một mẫu: `sampleId`, `boot`, `uptimeMs`, `utcMs`, cỡ |
+| `contracts/schema/sample` | bản ghi của một mẫu: `sampleId`, `boot`, `uptimeMs`, `utcMs`, cỡ; loại (`session`, `command`), `commandId` và `seq` của lệnh khi là tiếng lệnh lúc học giọng (§3.17) |
+| `contracts/schema/speaker_set`, `speaker_roster` | cờ `learn`; mỗi người thêm `voiceprint` (float32 base64, `ai_engine_speaker_dims()` số) và `modelId` của ảnh tính ra nó; roster báo lại `learn` |
 | `contracts/mqtt_topics.yaml` | `down/vision` (retained) và `up/vision` của §3.18, nếu E15-T8 chưa thêm: web phát bản `VISION` qua chính hai topic ấy |
 | `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/claim` (`claim_ask`: board xin link nhận máy) và `sr/{deviceId}/down/claim` (`claim_offer`: `OFFERED` kèm `url`, `expiresInS`, hay `OWNED`) của §10.6 |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained: việc thu của board, mỗi việc một câu, kiểu đọc, số lần) và `sr/{deviceId}/down/sample_result` (`sampleId`, đạt hay thu lại, lý do) cho web trên board |
-| firmware | `svc_sample`: thu N giây sau AFE vào WAV trên thẻ, gửi theo khúc, giữ tới ack; `dieu_task` nhận `RECORD_SAMPLE`; board B không thẻ thì chỉ gửi trực tiếp. `net_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` và mã QR của nó (trình duyệt vẽ QR, board không vẽ). KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
+| firmware | `svc_sample`: thu N giây sau AFE vào WAV trên thẻ, gửi theo khúc, giữ tới ack; `dieu_task` nhận `RECORD_SAMPLE`; board B không thẻ thì chỉ gửi trực tiếp. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được đi qua cùng đường ấy; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `net_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` và mã QR của nó (trình duyệt vẽ QR, board không vẽ). KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
 
 Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
 
