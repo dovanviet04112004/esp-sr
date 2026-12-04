@@ -41,9 +41,19 @@ const LOUD = { suppressErrors: false } as const;
 type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | "modelsVersion">;
 type Snapped = Omit<Prisma.DeviceSnapshotUncheckedCreateInput, "deviceId">;
 
-type Held = Device & { owner: Pick<User, "id" | "name" | "email"> | null; snapshot: DeviceSnapshot | null };
+type Held = Device & {
+  owner: Pick<User, "id" | "name" | "email"> | null;
+  snapshot: DeviceSnapshot | null;
+  commandSet: { id: string; name: string; updatedAt: Date } | null;
+};
 
-const HELD = { owner: { select: { id: true, name: true, email: true } }, snapshot: true } as const;
+const HELD = {
+  owner: { select: { id: true, name: true, email: true } },
+  snapshot: true,
+  commandSet: { select: { id: true, name: true, updatedAt: true } },
+} as const;
+// A board refuses a command set with an ERROR event whose code carries this prefix (host/commands.py).
+const REFUSAL_PREFIX = "COMMANDS_";
 
 const SHOWN: Record<Show, Prisma.DeviceWhereInput> = {
   online: { status: "ACTIVE", online: true },
@@ -65,6 +75,11 @@ function viewOf(device: Held): DeviceView {
     owner: device.owner,
     heartbeat: (device.snapshot?.heartbeat as object | null) ?? null,
     sensors: (device.snapshot?.sensors as object | null) ?? null,
+    commandSet: device.commandSet ? { id: device.commandSet.id, name: device.commandSet.name } : null,
+    commandsVersion: device.commandsVersion,
+    commandsSentAt: device.commandsSentAt?.toISOString() ?? null,
+    commandsBehind: device.commandSet !== null && (device.commandsSentAt === null || device.commandsSentAt < device.commandSet.updatedAt),
+    commandsRefusal: device.commandsRefusal,
   };
 }
 
@@ -85,6 +100,7 @@ export class DevicesService {
         this.seen(viewer),
         query.show ? SHOWN[query.show] : {},
         query.chip ? { chip: query.chip } : {},
+        query.commandSetId ? { commandSetId: query.commandSetId } : {},
         named ? { deviceId: { in: named } } : {},
       ],
     };
@@ -319,7 +335,15 @@ export class DevicesService {
     if (device.status !== "ACTIVE") {
       return;
     }
-    const { seq, kind, commandId, speakerId } = message.payload;
+    const { seq, kind, commandId, speakerId, code } = message.payload;
+    if (kind === "ERROR" && code?.startsWith(REFUSAL_PREFIX)) {
+      const refused = await this.db.device.update({
+        where: { deviceId: message.deviceId },
+        data: { commandsRefusal: commandId ? `${code}:${commandId}` : code },
+        include: HELD,
+      });
+      this.announce("device", refused);
+    }
     await this.db.deviceEvent.create({
       data: {
         deviceId: message.deviceId,
@@ -332,6 +356,14 @@ export class DevicesService {
       },
     });
     this.publish("event", device, message.payload);
+  }
+
+  /** Tell the sockets a board's row changed after a write made elsewhere, such as a command set sent to it. */
+  async republish(deviceId: string): Promise<void> {
+    const device = await this.db.device.findUnique({ where: { deviceId }, include: HELD });
+    if (device) {
+      this.announce("device", device);
+    }
   }
 
   // A USER sees only boards taken into the registry and given to them (KEHOACH 10.4).

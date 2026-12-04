@@ -9,6 +9,10 @@ export const AUDIT_ACTIONS = {
   DEVICE_ADD: "device.add",
   DEVICE_ACCEPT: "device.accept",
   DEVICE_UPDATE: "device.update",
+  COMMAND_SET_CREATE: "command_set.create",
+  COMMAND_SET_UPDATE: "command_set.update",
+  COMMAND_SET_DELETE: "command_set.delete",
+  COMMAND_SET_SEND: "command_set.send",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -18,6 +22,7 @@ export const AUDIT_SUBJECTS = {
   ROUTE: "route",
   USER: "user",
   DEVICE: "device",
+  COMMAND_SET: "command_set",
 } as const;
 
 export type AuditSubject = (typeof AUDIT_SUBJECTS)[keyof typeof AUDIT_SUBJECTS];

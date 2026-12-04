@@ -1,11 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger, ServiceUnavailableException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import mqtt, { type IClientOptions, type IPublishPacket, type MqttClient } from "mqtt";
 
-import { matchTopic, topicFilter, TOPICS, type Topic } from "../../common/generated/topics.js";
+import { buildTopic, matchTopic, topicFilter, TOPICS, type Topic } from "../../common/generated/topics.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { BOARD_EVENT, type BoardMessage, type BoardTopic } from "./mqtt.events.js";
@@ -20,6 +20,9 @@ const RETRY_CEILING_MS = 30_000;
 const DEFERRED = new Error("acknowledged after the handler");
 
 type Acker = { _sendPacket(packet: { cmd: "puback"; messageId: number; reasonCode: number }): void };
+
+/** The down topics the api sends on; each is checked against its contract before it leaves. */
+export type DownTopic = "commands" | "cmd";
 
 function isBoardTopic(id: string): id is BoardTopic {
   return id in BOARD_EVENT;
@@ -102,6 +105,20 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
       retained,
     };
     return this.deliver(message, match.topic, link);
+  }
+
+  /** Publish one message to a board on a down topic, with the topic's QoS and retain flag (KEHOACH 10.6).
+   *  @throws ServiceUnavailableException BROKER_DOWN while the bridge is off or not connected */
+  async send(id: DownTopic, deviceId: string, payload: unknown): Promise<void> {
+    const topic = TOPICS[id];
+    const checked = topic.schema.safeParse(payload);
+    if (!checked.success) {
+      throw new Error(`${id} for ${deviceId} is off its schema: ${checked.error.issues.map((one) => one.message).join("; ")}`);
+    }
+    if (!this.client?.connected) {
+      throw new ServiceUnavailableException("BROKER_DOWN");
+    }
+    await this.client.publishAsync(buildTopic(id, deviceId), JSON.stringify(checked.data), { qos: topic.qos, retain: topic.retain });
   }
 
   private async subscribeUp(client: MqttClient): Promise<void> {

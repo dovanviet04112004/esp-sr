@@ -5,6 +5,7 @@ import { configModule } from "./config/configuration.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { AuditModule } from "./modules/audit/audit.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
+import { CommandsModule } from "./modules/commands/commands.module.js";
 import { DevicesModule } from "./modules/devices/devices.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { MqttModule } from "./modules/mqtt/mqtt.module.js";
@@ -23,6 +24,7 @@ import { QueueModule } from "./queue/queue.module.js";
     UsersModule,
     MqttModule,
     DevicesModule,
+    CommandsModule,
     RealtimeModule,
     HealthModule,
   ],

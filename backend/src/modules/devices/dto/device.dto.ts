@@ -45,6 +45,14 @@ export class DeviceOwnerView {
   email!: string;
 }
 
+export class DeviceCommandSetView {
+  @ApiProperty({ format: "uuid", description: "Mã bộ lệnh", example: "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b" })
+  id!: string;
+
+  @ApiProperty({ description: "Tên bộ lệnh", example: "Mặc định" })
+  name!: string;
+}
+
 export class DeviceView {
   @ApiProperty({ description: "Mã board, cũng là tên đăng nhập broker của nó", example: "sr-30eda01e4630" })
   deviceId!: string;
@@ -81,6 +89,21 @@ export class DeviceView {
 
   @ApiPropertyOptional({ type: "object", additionalProperties: true, nullable: true, description: "sensors mới nhất của board C, đúng như board gửi" })
   sensors!: object | null;
+
+  @ApiPropertyOptional({ type: DeviceCommandSetView, nullable: true, description: "Bộ lệnh đã gửi tới board, nếu có" })
+  commandSet!: DeviceCommandSetView | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "version của bộ lệnh đã gửi: giờ Unix lúc gửi, tính bằng giây", example: 1796350000 })
+  commandsVersion!: number | null;
+
+  @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lúc gửi bộ lệnh, giờ UTC", example: "2026-12-04T09:15:42.120Z" })
+  commandsSentAt!: string | null;
+
+  @ApiProperty({ description: "Bộ đã sửa sau lần gửi, board chưa có bản mới", example: false })
+  commandsBehind!: boolean;
+
+  @ApiPropertyOptional({ nullable: true, description: "Mã board từ chối bộ lệnh, kèm mã lệnh nếu có", example: "COMMANDS_INVALID:mo_den" })
+  commandsRefusal!: string | null;
 }
 
 export class DeviceEventView {
@@ -230,6 +253,11 @@ export class ListDevicesDto extends OffsetPageDto {
   @IsOptional()
   @IsIn(CHIPS)
   chip?: string;
+
+  @ApiPropertyOptional({ format: "uuid", description: "Chỉ board đang dùng bộ lệnh này", example: "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b" })
+  @IsOptional()
+  @IsUUID()
+  commandSetId?: string;
 }
 
 export class DevicePageView {
