@@ -134,10 +134,10 @@ export class DevicesController {
   @AuditedInService()
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
-    summary: "Bảo board chụp một ảnh, hay chụp rồi nhận diện",
+    summary: "Bảo board chụp một ảnh, hay ghi một mục nhật ký có lời ghi chú; ảnh nào board cũng nhận diện",
     description:
       "USER chỉ ra lệnh được cho board của mình. Board offline trả DEVICE_OFFLINE: down/cmd không giữ lại để gửi sau. Board không có " +
-      "camera bỏ qua lệnh; camera đang bận thì board báo ERROR VISION_BUSY ở sự kiện.",
+      "camera bỏ qua lệnh; camera đang bận thì board báo ERROR VISION_BUSY ở sự kiện. Lần chụp về trang Ảnh khi đủ phần (KẾ HOẠCH §10.6).",
   })
   @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)

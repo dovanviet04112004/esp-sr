@@ -5,15 +5,18 @@ import { configModule } from "./config/configuration.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { AuditModule } from "./modules/audit/audit.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
+import { CapturesModule } from "./modules/captures/captures.module.js";
 import { ClaimsModule } from "./modules/claims/claims.module.js";
 import { CommandsModule } from "./modules/commands/commands.module.js";
 import { DevicesModule } from "./modules/devices/devices.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { MqttModule } from "./modules/mqtt/mqtt.module.js";
 import { RealtimeModule } from "./modules/realtime/realtime.module.js";
+import { ReleasesModule } from "./modules/releases/releases.module.js";
 import { JobsModule } from "./modules/jobs/jobs.module.js";
 import { SearchModule } from "./modules/search/search.module.js";
 import { SpeakersModule } from "./modules/speakers/speakers.module.js";
+import { SystemModule } from "./modules/system/system.module.js";
 import { UsersModule } from "./modules/users/users.module.js";
 import { QueueModule } from "./queue/queue.module.js";
 
@@ -28,12 +31,15 @@ import { QueueModule } from "./queue/queue.module.js";
     UsersModule,
     MqttModule,
     DevicesModule,
+    CapturesModule,
     CommandsModule,
     ClaimsModule,
     SpeakersModule,
     SearchModule,
     JobsModule,
+    ReleasesModule,
     RealtimeModule,
+    SystemModule,
     HealthModule,
   ],
 })

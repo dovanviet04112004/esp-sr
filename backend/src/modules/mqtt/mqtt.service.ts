@@ -8,7 +8,8 @@ import mqtt, { type IClientOptions, type IPublishPacket, type MqttClient } from 
 import { buildTopic, matchTopic, topicFilter, TOPICS, type Topic } from "../../common/generated/topics.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
-import { BOARD_EVENT, type BoardMessage, type BoardTopic } from "./mqtt.events.js";
+import { ChunkError, ChunkJoiner, kept, parseChunk, type FileTopic, type Joined } from "./chunks.js";
+import { BOARD_EVENT, type BoardFile, type BoardMessage, type BoardTopic } from "./mqtt.events.js";
 
 const RECONNECT_MS = 5000;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -22,10 +23,14 @@ const DEFERRED = new Error("acknowledged after the handler");
 type Acker = { _sendPacket(packet: { cmd: "puback"; messageId: number; reasonCode: number }): void };
 
 /** The down topics the api sends on; each is checked against its contract before it leaves. */
-export type DownTopic = "commands" | "cmd" | "claim_offer" | "speakers";
+export type DownTopic = "commands" | "cmd" | "claim_offer" | "speakers" | "ack";
 
 function isBoardTopic(id: string): id is BoardTopic {
   return id in BOARD_EVENT;
+}
+
+function isFileTopic(id: BoardTopic): id is FileTopic {
+  return id === "image" || id === "note";
 }
 
 /** The bridge between the boards and the api: every up topic it handles, validated, onto the bus (KEHOACH 10.6). */
@@ -37,12 +42,15 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
   private link = 0;
   private closing = false;
   private readonly lanes = new Map<string, Promise<void>>();
+  private readonly chunks: ChunkJoiner;
 
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly bus: EventEmitter2,
     private readonly db: PrismaService,
-  ) {}
+  ) {
+    this.chunks = new ChunkJoiner(config.get("CAPTURE_FILE_MAX_BYTES", { infer: true }));
+  }
 
   onModuleInit(): void {
     const url = this.config.get("MQTT_URL", { infer: true });
@@ -92,6 +100,9 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
       this.log.warn(`no handler for ${path}`);
       return true;
     }
+    if (isFileTopic(match.topic.id)) {
+      return this.ingestChunk(match.topic.id, match.deviceId, raw, retained, receivedAt, link);
+    }
     const decoded = this.decode(match.topic, raw);
     if ("reason" in decoded) {
       this.log.warn(`${match.topic.id} from ${match.deviceId} refused: ${decoded.reason}`);
@@ -119,6 +130,34 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
       throw new ServiceUnavailableException("BROKER_DOWN");
     }
     await this.client.publishAsync(buildTopic(id, deviceId), JSON.stringify(checked.data), { qos: topic.qos, retain: topic.retain });
+  }
+
+  // A chunk is acknowledged once it is held; the capture itself is acked on down/ack only when stored (KEHOACH 10.6).
+  private async ingestChunk(topic: FileTopic, deviceId: string, raw: Buffer, retained: boolean, receivedAt: Date, link: number): Promise<boolean> {
+    let joined: Joined;
+    try {
+      const { header, data } = parseChunk(raw);
+      if (!kept(topic, header)) {
+        return true;
+      }
+      joined = this.chunks.add(deviceId, topic, header, data);
+    } catch (error) {
+      if (error instanceof ChunkError) {
+        this.log.warn(`${topic} from ${deviceId} refused: ${error.message}`);
+        return true;
+      }
+      throw error;
+    }
+    if (!joined.file) {
+      return true;
+    }
+    const { boot, seq, flags } = joined.header;
+    const message: BoardMessage<BoardFile> = { topic, deviceId, payload: { boot, seq, flags, bytes: joined.file }, receivedAt, retained };
+    const delivered = await this.deliver(message, TOPICS[topic], link);
+    if (delivered) {
+      this.chunks.forget(joined.key);
+    }
+    return delivered;
   }
 
   private async subscribeUp(client: MqttClient): Promise<void> {

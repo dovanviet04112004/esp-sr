@@ -58,7 +58,7 @@ export class ChainsController {
   @ApiOperation({
     summary: "Chạy một chuỗi học",
     description:
-      "Chuỗi phải nằm trong danh mục của một máy còn sống, không thì CHAIN_UNAVAILABLE. Các bước chạy lần lượt trên máy nhận bước đầu; bước cần giá trị chưa có (như ROW=) chờ ở WAITING.",
+      "Chuỗi phải nằm trong danh mục của một máy còn sống, không thì CHAIN_UNAVAILABLE; chip lạ trả CHIP_UNKNOWN. Các bước chạy lần lượt trên máy nhận bước đầu; bước cần giá trị chưa có (như ROW=) chờ ở WAITING. Chip khác chip mặc định bỏ các bước deploy.",
   })
   @ApiCreatedResponse({ type: ChainDetailView, description: "Chuỗi vừa xếp và các bước của nó" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)

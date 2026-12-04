@@ -21,6 +21,7 @@ import helmet from "helmet";
 
 import { API_AUTH } from "./common/decorators/api-docs.decorator.js";
 import { PUBLIC_KEY } from "./common/decorators/public.decorator.js";
+import { PUBLISHER_KEY } from "./common/decorators/publisher.decorator.js";
 import { ROLES_KEY } from "./common/decorators/roles.decorator.js";
 import { SCOPED_KEY } from "./common/decorators/scoped.decorator.js";
 import type { ErrorBody } from "./common/dto/error-body.dto.js";
@@ -38,13 +39,18 @@ export const API_TAGS: Record<string, string> = {
   auth: "Đăng nhập, phiên, mật khẩu của chính mình, và vé mở tài liệu này.",
   users: "Tài khoản và vai; chỉ ADMIN.",
   devices: "Sổ thiết bị: board đã nhận, board chờ nhận, tin mới nhất và sự kiện của từng board.",
+  captures: "Ảnh và nhật ký của board C: lần chụp, khung nhận diện, lời ghi chú, số đo cảm biến lúc chụp, ảnh qua đường ký có hạn.",
   commands: "Bộ lệnh board hiểu: tạo, sửa theo luật trùng mã, trùng câu, và gửi xuống board qua down/commands.",
   speakers: "Người nói của một board: danh sách xuống board qua down/speakers, bật tắt kiểm giọng (KẾ HOẠCH §3.17).",
   claims: "Nhận máy: link dùng một lần board xin qua up/claim hay quản trị tạo, để người dùng cuối nhận board về tài khoản.",
   audit: "Nhật ký ai đã làm gì; chỉ ADMIN đọc.",
   jobs: "Job cho worker: lệnh make của danh mục, chạy trên máy còn sống, nhật ký, huỷ; chỉ ADMIN và ENGINEER.",
   chains: "Chuỗi học: các lệnh make của một nhánh chạy lần lượt trên một máy, giá trị chờ, chạy lại từ bước hỏng; chỉ ADMIN và ENGINEER.",
-  search: "Ô tìm kiếm của thanh trên: board, bộ lệnh, tài khoản trong phạm vi của người gọi, mỗi loại tối đa năm.",
+  releases:
+    "Bản phát hành: máy gửi ảnh firmware và ảnh model bằng vé của nó, api kiểm chip, phiên bản và mã băm từ chính tệp; " +
+    "ADMIN và ENGINEER xem danh sách và từng bản.",
+  search: "Ô tìm kiếm của thanh trên: board, bộ lệnh, tài khoản, job, lượt huấn luyện, ảnh trong phạm vi của người gọi, mỗi loại tối đa năm.",
+  system: "Trang Sức khoẻ của mục Hệ thống: dịch vụ api cần, máy chạy job, hàng đợi job, ổ đĩa và board; chỉ ADMIN, chỉ đọc.",
   health: "Tình trạng của api và các dịch vụ nó cần.",
 };
 
@@ -84,6 +90,7 @@ function packageVersion(): string {
 
 interface Access {
   open: boolean;
+  publisher: boolean;
   roles?: string[];
   scoped: boolean;
 }
@@ -100,6 +107,7 @@ function accessByOperation(app: INestApplication): Map<string, Access> {
         const method = cls.prototype[name] as object;
         found.set(`${cls.name}_${name}`, {
           open: read<boolean>(PUBLIC_KEY, method, cls) === true,
+          publisher: read<boolean>(PUBLISHER_KEY, method, cls) === true,
           roles: read<string[]>(ROLES_KEY, method, cls),
           scoped: read<object>(SCOPED_KEY, method, cls) !== undefined,
         });
@@ -110,6 +118,9 @@ function accessByOperation(app: INestApplication): Map<string, Access> {
 }
 
 function callersOf(access: Access | undefined, cookie: boolean): string {
+  if (access?.publisher) {
+    return "Máy giữ vé phát hành của RELEASE_PUBLISHERS; phiên đăng nhập của người không mở được.";
+  }
   if (access?.open) {
     return cookie ? "Trình duyệt mang cookie làm mới." : "Công khai: không cần đăng nhập.";
   }
@@ -126,7 +137,13 @@ function annotated(document: OpenAPIObject, access: Map<string, Access>): OpenAP
       }
       const held = access.get(operation.operationId ?? "");
       const cookie = path.endsWith("/auth/refresh");
-      operation.security = held?.open ? (cookie ? [{ [API_AUTH.refresh]: [] }] : []) : [{ [API_AUTH.user]: [] }];
+      operation.security = held?.publisher
+        ? [{ [API_AUTH.publisher]: [] }]
+        : held?.open
+          ? cookie
+            ? [{ [API_AUTH.refresh]: [] }]
+            : []
+          : [{ [API_AUTH.user]: [] }];
       const callers = callersOf(held, cookie);
       operation.description = operation.description ? `**${callers}**\n\n${operation.description}` : `**${callers}**`;
       for (const [status, held] of Object.entries(operation.responses)) {
@@ -155,6 +172,7 @@ function apiDocument(app: INestApplication): OpenAPIObject {
     )
     .setVersion(packageVersion())
     .addBearerAuth({ type: "http", description: "Access token từ POST /api/auth/login hay /api/auth/refresh" }, API_AUTH.user)
+    .addBearerAuth({ type: "http", description: "Vé của một máy phát hành: WORKER_API_TOKEN của máy ấy (KẾ HOẠCH §10.10)" }, API_AUTH.publisher)
     .addCookieAuth(
       REFRESH_COOKIE,
       { type: "apiKey", description: "Cookie làm mới httpOnly, chỉ POST /api/auth/refresh đọc" },

@@ -1,0 +1,29 @@
+import { Controller, Get, HttpStatus } from "@nestjs/common";
+import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
+
+import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
+import { Roles } from "../../common/decorators/roles.decorator.js";
+import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import { SystemHealthView } from "./dto/system.dto.js";
+import { PROBE_TIMEOUT_MS, SystemService } from "./system.service.js";
+
+@ApiTags("system")
+@Roles("ADMIN")
+@ApiErrors(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN)
+@Controller("system")
+export class SystemController {
+  constructor(private readonly system: SystemService) {}
+
+  @Get("health")
+  @ApiOperation({
+    summary: "Sức khoẻ của hệ: dịch vụ api cần, máy chạy job, hàng đợi job, ổ đĩa và board",
+    description:
+      `Chỉ đọc. Mỗi phép thử và mỗi lần đọc có ${PROBE_TIMEOUT_MS / 1000} giây; dịch vụ không trả lời thì DOWN và phần đọc ` +
+      "từ nó là null, thao tác vẫn trả 200. Máy thôi báo quá WORKER_LOST_SECONDS là vắng. Ổ đĩa là ổ của MinIO, theo số đo " +
+      "của chính MinIO.",
+  })
+  @ApiOkResponse({ type: SystemHealthView, description: "Tình trạng của hệ lúc đọc" })
+  health(@CurrentViewer() viewer: Viewer): Promise<SystemHealthView> {
+    return this.system.health(viewer);
+  }
+}

@@ -125,6 +125,18 @@ describe("device registry and the live feed (e2e)", () => {
     assert.equal(await db.deviceEvent.count({ where: { deviceId: board } }), 0);
   });
 
+  it("takes the chip, board and models a board reports over the ones typed in, and keeps its health fields", async () => {
+    await send("heartbeat", { ...heartbeat(), chip: "esp32s3", board: "C", chipTempC: 47, resetReason: "PANIC", i2sReadErrors: 2, coreLoadPct: [61, 34] });
+    await send("status", { deviceId: board, state: "ONLINE", fw: "1.4.3", chip: "esp32s3", board: "C", models: "img-0badc0de", lastOtaResult: "OK" });
+    const device = await db.device.findUnique({ where: { deviceId: board }, include: { snapshot: true } });
+    assert.deepEqual([device?.chip, device?.board, device?.fwVersion, device?.modelsVersion], ["esp32s3", "C", "1.4.3", "img-0badc0de"]);
+    assert.equal((device?.snapshot?.heartbeat as { chipTempC?: number } | null)?.chipTempC, 47);
+    assert.equal((device?.snapshot?.status as { lastOtaResult?: string } | null)?.lastOtaResult, "OK");
+    assert.equal(await send("heartbeat", { ...heartbeat(), resetReason: "SOMETIMES" }), true, "a reason off the contract is dropped");
+    const kept = await db.deviceSnapshot.findUnique({ where: { deviceId: board } });
+    assert.equal((kept?.heartbeat as { resetReason?: string } | null)?.resetReason, "PANIC");
+  });
+
   it("takes a batch of waiting boards in at once and gives them an owner", async () => {
     const res = await as("engineer")
       .post("/api/devices/accept")

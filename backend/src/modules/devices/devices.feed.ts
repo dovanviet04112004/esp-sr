@@ -2,7 +2,7 @@
 export const BOARD_FEED = "feed.board";
 
 export interface BoardFeed {
-  feed: "device" | "telemetry" | "event";
+  feed: "device" | "telemetry" | "event" | "capture";
   deviceId: string;
   ownerId: string | null;
   /** A PENDING board's news goes to staff only. */

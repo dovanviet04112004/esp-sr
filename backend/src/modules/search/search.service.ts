@@ -1,9 +1,10 @@
 import { Injectable } from "@nestjs/common";
-import { Prisma, type Role } from "@prisma/client";
+import { Prisma, type CaptureMode, type Role } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { codeHas, codeLeads, foldedHas, foldedLeads, PrismaService } from "../../database/prisma.service.js";
 import { normalPhone } from "../auth/auth.types.js";
+import { CapturesService } from "../captures/captures.service.js";
 import type { HitKind } from "./dto/search.dto.js";
 
 export interface Hit {
@@ -12,6 +13,9 @@ export interface Hit {
   title: string;
   detail: string;
   href: string;
+  at?: string;
+  chain?: { chain: string; step: number; steps: number };
+  capture?: { mode: CaptureMode; labels: string[] };
 }
 
 export interface Found {
@@ -49,12 +53,19 @@ function seeAll(ids: string[], href: string): string | null {
   return ids.length > kPerKind ? href : null;
 }
 
+function runFolder(run: string): string {
+  return run.split("/").at(-1) ?? run;
+}
+
 /** Records the top-bar search shows under Pages, each kind narrowed as its own list narrows it (KEHOACH 10.12). */
 @Injectable()
 export class SearchService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly captures: CapturesService,
+  ) {}
 
-  async find(viewer: Viewer, typed: string): Promise<Found> {
+  async find(viewer: Viewer, typed: string, labels: string[] = []): Promise<Found> {
     const term = typed.trim().normalize("NFC");
     if (term.length < kMinLength) {
       return { hits: [], more: [] };
@@ -63,6 +74,9 @@ export class SearchService {
       ["board", this.boards(viewer, term)],
       ["commandSet", this.commandSets(viewer, term)],
       ["account", this.accounts(viewer, term)],
+      ["job", this.jobs(viewer, term)],
+      ["trainingRun", this.trainingRuns(viewer, term)],
+      ["capture", this.capturesOf(viewer, term, labels)],
     ];
     const done = await Promise.all(piles.map(async ([kind, pile]) => [kind, await pile] as const));
     return {
@@ -150,6 +164,84 @@ export class SearchService {
         href: `/users?q=${encodeURIComponent(row.email ?? row.phone ?? row.name)}`,
       })),
       more: seeAll(ids, `/users?q=${encodeURIComponent(term)}`),
+    };
+  }
+
+  private async jobs(viewer: Viewer, term: string): Promise<Pile> {
+    if (!STAFF.includes(viewer.role)) {
+      return NONE;
+    }
+    const id = Prisma.sql`j."id"`;
+    const goal = Prisma.sql`j."goal"`;
+    const ids = await this.ranked(Prisma.sql`
+      SELECT j."id", (CASE WHEN ${anyOf([codeLeads(id, term), codeLeads(goal, term)])} THEN 0 ELSE 1 END) AS "rank"
+        FROM "Job" j
+       WHERE ${anyOf([codeLeads(id, term), codeHas(goal, term), codeHas(Prisma.sql`array_to_string(j."newRuns", ' ')`, term)])}
+       ORDER BY "rank", j."createdAt" DESC, j."id" DESC`);
+    const rows = await this.db.job.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        goal: true,
+        newRuns: true,
+        step: true,
+        createdAt: true,
+        chain: { select: { chain: true, _count: { select: { jobs: true } } } },
+      },
+    });
+    return {
+      hits: inOrder(ids, rows).map((row) => ({
+        kind: "job",
+        id: row.id,
+        title: row.goal,
+        detail: row.newRuns.map(runFolder).join(" · "),
+        href: `/jobs/${row.id}`,
+        at: row.createdAt.toISOString(),
+        ...(row.chain && row.step !== null ? { chain: { chain: row.chain.chain, step: row.step, steps: row.chain._count.jobs } } : {}),
+      })),
+      more: seeAll(ids, `/jobs?q=${encodeURIComponent(term)}`),
+    };
+  }
+
+  private async trainingRuns(viewer: Viewer, term: string): Promise<Pile> {
+    if (!STAFF.includes(viewer.role)) {
+      return NONE;
+    }
+    const id = Prisma.sql`c."id"`;
+    const model = Prisma.sql`c."chain"`;
+    const ids = await this.ranked(Prisma.sql`
+      SELECT c."id", (CASE WHEN ${anyOf([codeLeads(id, term), codeLeads(model, term)])} THEN 0 ELSE 1 END) AS "rank"
+        FROM "Chain" c
+       WHERE ${anyOf([codeLeads(id, term), codeHas(model, term), codeHas(Prisma.sql`coalesce(c."run", '')`, term)])}
+       ORDER BY "rank", c."createdAt" DESC, c."id" DESC`);
+    const rows = await this.db.chain.findMany({ where: { id: { in: ids } }, select: { id: true, chain: true, run: true, createdAt: true } });
+    return {
+      hits: inOrder(ids, rows).map((row) => ({
+        kind: "trainingRun",
+        id: row.id,
+        title: row.chain,
+        detail: row.run ? runFolder(row.run) : "",
+        href: `/training/${row.id}`,
+        at: row.createdAt.toISOString(),
+      })),
+      more: seeAll(ids, `/training?q=${encodeURIComponent(term)}`),
+    };
+  }
+
+  // The Ảnh list's own search, so a hit here is a row there (KEHOACH 10.12).
+  private async capturesOf(viewer: Viewer, term: string, labels: string[]): Promise<Pile> {
+    const page = await this.captures.list(viewer, { search: term, labels, take: kPerKind + 1 });
+    return {
+      hits: page.rows.slice(0, kPerKind).map((row) => ({
+        kind: "capture",
+        id: row.id,
+        title: row.device.name ?? row.device.deviceId,
+        detail: row.device.name ? row.device.deviceId : "",
+        href: `/captures/${row.id}`,
+        at: row.listedAt,
+        capture: { mode: row.mode, labels: [...new Set(row.boxes.map((box) => box.name))] },
+      })),
+      more: page.rows.length > kPerKind ? `/captures?q=${encodeURIComponent(term)}` : null,
     };
   }
 }

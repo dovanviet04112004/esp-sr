@@ -1,0 +1,256 @@
+import { ApiProperty, ApiPropertyOptional, IntersectionType } from "@nestjs/swagger";
+import { CaptureClock, CaptureMode } from "@prisma/client";
+import { Transform } from "class-transformer";
+import { ArrayMaxSize, IsArray, IsEnum, IsOptional, IsString, Matches, MaxLength } from "class-validator";
+
+import { CursorPageDto } from "../../../common/dto/pagination.dto.js";
+import { DEVICE_ID } from "../../devices/dto/device.dto.js";
+
+const SEARCH_MAX = 64;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+// A class name as detections.schema.json allows one, less the comma a list of them is sent with.
+export const LABEL = /^[^\u0000-\u001f,]{1,31}$/;
+// The web sends the names whose Vietnamese label holds the typed text; a model with more classes is cut here.
+const LABELS_MAX = 100;
+
+function listOf({ value }: { value: unknown }): unknown {
+  return typeof value === "string" ? value.split(",").filter((one) => one !== "") : value;
+}
+
+export class CaptureFilterDto {
+  @ApiPropertyOptional({
+    maxLength: SEARCH_MAX,
+    description:
+      "Tìm trong mã và tên board, tên lớp nhận diện (tiếng Anh, như person), chữ của ghi chú, và ngày gõ như 4/12, 4/12/2026 hay " +
+      "2026-12-04; không phân biệt dấu và hoa thường",
+    example: "phong khach",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(SEARCH_MAX)
+  search?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    description:
+      "Tên lớp, cách nhau bằng dấu phẩy, mà web thấy nhãn tiếng Việt của chúng khớp chữ tìm: lần chụp có một trong các lớp ấy cũng khớp. " +
+      "api không giữ bảng nhãn (KẾ HOẠCH §10.12)",
+    example: "person,teddy bear",
+  })
+  @IsOptional()
+  @Transform(listOf)
+  @IsArray()
+  @ArrayMaxSize(LABELS_MAX)
+  @Matches(LABEL, { each: true })
+  labels?: string[];
+
+  @ApiPropertyOptional({ description: "Chỉ lần chụp của board này", example: "sr-30eda01e4630" })
+  @IsOptional()
+  @Matches(DEVICE_ID)
+  deviceId?: string;
+
+  @ApiPropertyOptional({ enum: CaptureMode, enumName: "CaptureMode", description: "PHOTO: ảnh; JOURNAL: mục nhật ký có lời ghi chú", example: "JOURNAL" })
+  @IsOptional()
+  @IsEnum(CaptureMode)
+  mode?: CaptureMode;
+
+  @ApiPropertyOptional({ description: "Chỉ lần chụp có ít nhất một khung của lớp này, tên tiếng Anh như model đặt", example: "person" })
+  @IsOptional()
+  @Matches(LABEL)
+  label?: string;
+
+  @ApiPropertyOptional({ description: "Ngày đầu, theo múi giờ của hệ, đọc trên giờ chụp (không rõ thì giờ nhận)", example: "2026-12-01" })
+  @IsOptional()
+  @Matches(ISO_DAY)
+  from?: string;
+
+  @ApiPropertyOptional({ description: "Ngày cuối, tính cả ngày ấy, theo múi giờ của hệ", example: "2026-12-04" })
+  @IsOptional()
+  @Matches(ISO_DAY)
+  to?: string;
+}
+
+export class ListCapturesDto extends IntersectionType(CursorPageDto, CaptureFilterDto) {}
+
+export class CaptureBoxView {
+  @ApiProperty({ description: "Tên lớp như model đặt, tiếng Anh; web đổi sang tiếng Việt", example: "person" })
+  name!: string;
+
+  @ApiProperty({ minimum: 0, maximum: 1000, description: "Điểm của khung, phần nghìn", example: 812 })
+  scorePermille!: number;
+
+  @ApiProperty({ description: "Góc thứ nhất, điểm ảnh trong ảnh width × height mà detect chạy; hai góc có thể đảo nhau", example: 40 })
+  x1!: number;
+
+  @ApiProperty({ description: "Góc thứ nhất, điểm ảnh theo chiều dọc", example: 120 })
+  y1!: number;
+
+  @ApiProperty({ description: "Góc thứ hai, điểm ảnh theo chiều ngang", example: 210 })
+  x2!: number;
+
+  @ApiProperty({ description: "Góc thứ hai, điểm ảnh theo chiều dọc", example: 480 })
+  y2!: number;
+}
+
+export class CaptureDeviceView {
+  @ApiProperty({ description: "Mã board đã chụp", example: "sr-30eda01e4630" })
+  deviceId!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên dễ nhớ của board, nếu có", example: "Board C phòng khách" })
+  name!: string | null;
+}
+
+export class CaptureView {
+  @ApiProperty({ format: "uuid", description: "Mã lần chụp", example: "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b" })
+  id!: string;
+
+  @ApiProperty({ type: CaptureDeviceView, description: "Board đã chụp" })
+  device!: CaptureDeviceView;
+
+  @ApiProperty({ description: "Lượt khởi động của board lúc chụp", example: 286 })
+  boot!: number;
+
+  @ApiProperty({ description: "Số thứ tự của lần chụp trong lượt khởi động ấy", example: 2 })
+  captureSeq!: number;
+
+  @ApiProperty({ enum: CaptureMode, enumName: "CaptureMode", description: "PHOTO: ảnh; JOURNAL: mục nhật ký có lời ghi chú", example: "PHOTO" })
+  mode!: CaptureMode;
+
+  @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Giờ chụp, UTC; null khi lượt khởi động ấy chưa từng có giờ", example: "2026-12-04T08:26:29.500Z" })
+  takenAt!: string | null;
+
+  @ApiProperty({
+    enum: CaptureClock,
+    enumName: "CaptureClock",
+    description: "Giờ chụp lấy từ đâu: BOARD là đồng hồ của board, RECEIVED suy từ lúc bản ghi tới, UNKNOWN là không rõ (KẾ HOẠCH §3.19)",
+    example: "BOARD",
+  })
+  clock!: CaptureClock;
+
+  @ApiProperty({ format: "date-time", description: "Giờ chụp, không rõ thì lúc bản ghi tới: thứ tự của danh sách", example: "2026-12-04T08:26:29.500Z" })
+  listedAt!: string;
+
+  @ApiProperty({ format: "date-time", description: "Lúc bản ghi đầu tiên của lần chụp tới api, UTC", example: "2026-12-04T08:26:31.910Z" })
+  receivedAt!: string;
+
+  @ApiProperty({ description: "Lần chụp tới từ thẻ sau khi mất mạng, không tới ngay lúc chụp", example: false })
+  late!: boolean;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: "Đường tới ảnh đầy đủ sau gốc của api, mang chữ ký có hạn, mở được không cần token; null khi lần chụp không có ảnh",
+    example: "/captures/0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b/image?exp=1796360400&sig=Qm9hcmQgQw",
+  })
+  imageLink!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Đường tới lời ghi chú WAV, như imageLink; null khi không có ghi chú", example: null })
+  noteLink!: string | null;
+
+  @ApiProperty({ description: "Độ dài lời ghi chú, ms; 0 khi không có", example: 4200 })
+  noteMs!: number;
+
+  @ApiPropertyOptional({ nullable: true, description: "Chữ của lời ghi chú; null khi chưa có job asr chuyển nó thành chữ", example: null })
+  noteText!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Bề ngang của ảnh detect chạy trên đó, điểm ảnh; null khi detect không chạy", example: 384 })
+  width!: number | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Chiều cao của ảnh ấy, điểm ảnh", example: 512 })
+  height!: number | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "detect mất bao lâu trên board, ms", example: 1840 })
+  detectMs!: number | null;
+
+  @ApiProperty({ type: [CaptureBoxView], description: "Các khung detect tìm thấy, điểm cao trước" })
+  boxes!: CaptureBoxView[];
+}
+
+export class CaptureDetailView extends CaptureView {
+  @ApiProperty({ description: "Cỡ ảnh đầy đủ, byte; 0 khi không có ảnh", example: 162169 })
+  imageBytes!: number;
+
+  @ApiProperty({ description: "Cỡ lời ghi chú, byte; 0 khi không có", example: 134444 })
+  noteBytes!: number;
+
+  @ApiProperty({ description: "Số hop tiếng bị bỏ lúc ghi lời ghi chú vì thẻ chậm", example: 0 })
+  noteDropped!: number;
+
+  @ApiPropertyOptional({
+    type: "object",
+    additionalProperties: true,
+    nullable: true,
+    description: "Lần đọc cảm biến mới nhất lúc chụp, đúng như bản ghi mang (khuôn sensors): GPS, hồng ngoại, IMU, ADC",
+  })
+  sensors!: object | null;
+}
+
+export class CapturePageView {
+  @ApiProperty({ type: [CaptureView], description: "Một trang lần chụp, mới trước" })
+  rows!: CaptureView[];
+
+  @ApiProperty({ description: "Số lần chụp khớp bộ lọc", example: 16 })
+  total!: number;
+
+  @ApiProperty({ description: "false khi đếm dừng ở trần và tổng thật lớn hơn", example: true })
+  totalIsExact!: boolean;
+
+  @ApiPropertyOptional({ nullable: true, description: "Con trỏ của trang sau; null khi hết", example: null })
+  next!: string | null;
+}
+
+export class CaptureModeCountsView {
+  @ApiProperty({ description: "Số ảnh", example: 14 })
+  PHOTO!: number;
+
+  @ApiProperty({ description: "Số mục nhật ký", example: 2 })
+  JOURNAL!: number;
+}
+
+export class CaptureBoardCountView {
+  @ApiProperty({ description: "Mã board", example: "sr-30eda01e4630" })
+  deviceId!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên dễ nhớ của board, nếu có", example: "Board C phòng khách" })
+  name!: string | null;
+
+  @ApiProperty({ description: "Số lần chụp, hay số bản ghi còn chờ ảnh", example: 3 })
+  count!: number;
+}
+
+export class CaptureCountsView {
+  @ApiProperty({ description: "Số lần chụp khớp mọi bộ lọc", example: 16 })
+  total!: number;
+
+  @ApiProperty({ description: "Số khung trong các lần chụp ấy", example: 41 })
+  boxes!: number;
+
+  @ApiProperty({ type: CaptureModeCountsView, description: "Số lần chụp mỗi loại, theo các bộ lọc khác" })
+  modes!: CaptureModeCountsView;
+
+  @ApiProperty({
+    type: "object",
+    additionalProperties: { type: "integer" },
+    description: "Số lần chụp có lớp ấy, theo các bộ lọc khác; chỉ lớp đã gặp",
+    example: { person: 9, cup: 2 },
+  })
+  labels!: Record<string, number>;
+
+  @ApiProperty({ type: [CaptureBoardCountView], description: "Board có lần chụp, theo các bộ lọc khác, nhiều trước" })
+  devices!: CaptureBoardCountView[];
+
+  @ApiProperty({
+    type: [CaptureBoardCountView],
+    description: "Board có bản ghi đã tới mà ảnh hay ghi chú chưa đủ, board còn gửi bù: việc treo của danh sách",
+  })
+  waiting!: CaptureBoardCountView[];
+}
+
+export class CaptureMediaDto {
+  @ApiProperty({ description: "Hạn của đường, giờ Unix tính bằng giây", example: 1796360400 })
+  @Matches(/^\d{1,12}$/)
+  exp!: string;
+
+  @ApiProperty({ description: "Chữ ký HMAC của đường và hạn, base64url", example: "Qm9hcmQgQw" })
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  sig!: string;
+}

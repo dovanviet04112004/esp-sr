@@ -1,3 +1,5 @@
+import type { Readable } from "node:stream";
+
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Client } from "minio";
@@ -47,6 +49,29 @@ export class MinioService {
 
   async put(bucket: string, key: string, body: string): Promise<void> {
     await this.ready().putObject(bucket, key, Buffer.from(body, "utf8"));
+  }
+
+  /** Keep a file as its bytes; a store that does not take it answers DEPENDENCY_DOWN. */
+  async store(bucket: string, key: string, bytes: Buffer): Promise<void> {
+    const client = this.ready();
+    try {
+      await client.putObject(bucket, key, bytes, bytes.length);
+    } catch {
+      throw new ServiceUnavailableException("DEPENDENCY_DOWN");
+    }
+  }
+
+  /** A stream of one object, or of `length` bytes from `offset`; null when it is not there. */
+  async read(bucket: string, key: string, offset = 0, length?: number): Promise<Readable | null> {
+    const client = this.ready();
+    try {
+      return offset === 0 && length === undefined ? await client.getObject(bucket, key) : await client.getPartialObject(bucket, key, offset, length);
+    } catch (error) {
+      if ((error as { code?: string }).code === "NoSuchKey") {
+        return null;
+      }
+      throw new ServiceUnavailableException("DEPENDENCY_DOWN");
+    }
   }
 
   async remove(bucket: string, keys: string[]): Promise<void> {

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { Prisma, type Chain, type Job, type JobStatus } from "@prisma/client";
+import { Prisma, type Chain, type Job, type JobStatus, type Release } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
@@ -7,7 +7,7 @@ import type { Page } from "../../common/dto/pagination.dto.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
-import type { ChainDetailView, ChainOfferView, ChainView, CreateChainDto, GiveValuesDto, ListChainsDto } from "./dto/chain.dto.js";
+import type { ChainDetailView, ChainOfferView, ChainReleaseView, ChainView, CreateChainDto, GiveValuesDto, ListChainsDto } from "./dto/chain.dto.js";
 import type { JobCountsView } from "./dto/job.dto.js";
 import { JobsService, STATUSES } from "./jobs.service.js";
 
@@ -18,9 +18,15 @@ interface ChainRow {
   chain: string;
   group: string;
   description: string;
+  model?: string;
   params: string[];
-  steps: { goal: string; run: "makes" | "takes" | null; needs: string[] }[];
+  fixed?: string[];
+  data?: { split: string; files: { file: string; clips: number; hours: number }[] };
+  steps: { goal: string; run: "makes" | "takes" | null; needs: string[]; ladder?: boolean; deploys?: boolean; release?: boolean }[];
+  chips?: { default: string; names: string[] };
 }
+
+type DeployedRow = { run: string; row?: string; word?: string };
 
 interface GoalRow {
   goal: string;
@@ -28,14 +34,44 @@ interface GoalRow {
   gpu: boolean;
 }
 
-type StepRow = Pick<Job, "id" | "step" | "goal" | "group" | "gpu" | "status" | "params" | "needs" | "makesRun" | "takesRun" | "exitCode" | "reason" | "startedAt" | "finishedAt">;
+type StepRow = Pick<
+  Job,
+  "id" | "step" | "goal" | "group" | "gpu" | "status" | "params" | "needs" | "makesRun" | "takesRun" | "makesLadder" | "makesRelease" | "exitCode" | "reason" | "startedAt" | "finishedAt"
+>;
 type Held = Chain & { createdBy: { id: string; name: string } | null; jobs: StepRow[] };
+type Sent = { release: Pick<Release, "id" | "kind" | "chip" | "board" | "version" | "chainId"> };
+type Detailed = Held & { releases: Sent[] };
 
 const HELD = {
   createdBy: { select: { id: true, name: true } },
   jobs: {
     orderBy: { step: "asc" },
-    select: { id: true, step: true, goal: true, group: true, gpu: true, status: true, params: true, needs: true, makesRun: true, takesRun: true, exitCode: true, reason: true, startedAt: true, finishedAt: true },
+    select: {
+      id: true,
+      step: true,
+      goal: true,
+      group: true,
+      gpu: true,
+      status: true,
+      params: true,
+      needs: true,
+      makesRun: true,
+      takesRun: true,
+      makesLadder: true,
+      makesRelease: true,
+      exitCode: true,
+      reason: true,
+      startedAt: true,
+      finishedAt: true,
+    },
+  },
+} as const satisfies Prisma.ChainInclude;
+
+const DETAILED = {
+  ...HELD,
+  releases: {
+    orderBy: [{ createdAt: "asc" }, { releaseId: "asc" }],
+    select: { release: { select: { id: true, kind: true, chip: true, board: true, version: true, chainId: true } } },
   },
 } as const satisfies Prisma.ChainInclude;
 
@@ -69,10 +105,16 @@ function viewOf(chain: Held): ChainView {
   };
 }
 
-function detailOf(chain: Held): ChainDetailView {
+function releaseOf(chainId: string, { release }: Sent): ChainReleaseView {
+  return { id: release.id, kind: release.kind, chip: release.chip, board: release.board, version: release.version, madeHere: release.chainId === chainId };
+}
+
+function detailOf(chain: Detailed): ChainDetailView {
   return {
     ...viewOf(chain),
     retryOfId: chain.retryOfId,
+    releases: chain.releases.map((one) => releaseOf(chain.id, one)),
+    ladder: Array.isArray(chain.ladder) ? (chain.ladder as unknown as ChainDetailView["ladder"]) : [],
     stepRows: chain.jobs.map((one) => ({
       id: one.id,
       step: one.step ?? 0,
@@ -83,6 +125,8 @@ function detailOf(chain: Held): ChainDetailView {
       needs: one.needs,
       makesRun: one.makesRun,
       takesRun: one.takesRun,
+      makesLadder: one.makesLadder,
+      makesRelease: one.makesRelease,
       exitCode: one.exitCode,
       reason: one.reason,
       startedAt: at(one.startedAt),
@@ -105,9 +149,32 @@ export class ChainsService {
     const byChain = new Map<string, ChainOfferView>();
     for (const worker of await this.jobs.liveWorkers()) {
       const goals = new Map((worker.goals as unknown as GoalRow[]).map((row) => [row.goal, row]));
+      const deployed = (worker.models ?? {}) as unknown as Record<string, DeployedRow>;
       for (const row of worker.chains as unknown as ChainRow[]) {
-        const steps = row.steps.map((step) => ({ goal: step.goal, gpu: goals.get(step.goal)?.gpu ?? false, run: step.run ?? null, needs: step.needs ?? [] }));
-        const held = byChain.get(row.chain) ?? { ...row, params: [...row.params], gpu: steps.some((step) => step.gpu), steps, workers: [] };
+        const steps = row.steps.map((step) => ({
+          goal: step.goal,
+          gpu: goals.get(step.goal)?.gpu ?? false,
+          run: step.run ?? null,
+          needs: step.needs ?? [],
+          ladder: step.ladder ?? false,
+          deploys: step.deploys ?? false,
+          release: step.release ?? false,
+        }));
+        const model = row.model ?? row.chain;
+        const held = byChain.get(row.chain) ?? {
+          chain: row.chain,
+          group: row.group,
+          description: row.description,
+          model,
+          params: [...row.params],
+          fixed: row.fixed ?? [],
+          data: row.data?.split ? row.data : null,
+          chips: row.chips ?? { default: "esp32s3", names: ["esp32s3"] },
+          deployed: deployed[model] ?? null,
+          gpu: steps.some((step) => step.gpu),
+          steps,
+          workers: [],
+        };
         if (steps.every((step) => goals.has(step.goal)) && (worker.gpu || !held.gpu)) {
           held.workers.push(worker.name);
         }
@@ -123,7 +190,9 @@ export class ChainsService {
     const where: Prisma.ChainWhereInput = {
       AND: [
         query.status ? { status: query.status } : {},
-        term ? { OR: [{ chain: { contains: term, mode: "insensitive" } }, { run: { contains: term, mode: "insensitive" } }] } : {},
+        term
+          ? { OR: [{ chain: { contains: term, mode: "insensitive" } }, { run: { contains: term, mode: "insensitive" } }, { id: { startsWith: term.toLowerCase() } }] }
+          : {},
       ],
     };
     const [rows, found] = await Promise.all([
@@ -148,18 +217,25 @@ export class ChainsService {
     return detailOf(await this.found(id));
   }
 
-  /** Queue every step of a chain a live worker offers; a step waits for the values it needs that params do not give. */
+  /** Queue every step of a chain a live worker offers with its fixed values; a step waits for a needed value still missing. */
   async create(body: CreateChainDto, viewer: Viewer): Promise<ChainDetailView> {
     const offer = (await this.catalogue()).find((one) => one.chain === body.chain);
     if (!offer) {
       throw new ConflictException("CHAIN_UNAVAILABLE");
     }
-    const params = body.params ?? [];
+    const chip = body.chip ?? offer.chips.default;
+    if (!offer.chips.names.includes(chip)) {
+      throw new ConflictException("CHIP_UNKNOWN");
+    }
+    const ownChip = chip === offer.chips.default;
+    const params = merged(offer.fixed, [...(body.params ?? []), ...(ownChip ? [] : [`SRPIPE_CHIP=${chip}`])]);
     const given = new Set(params.map(nameOf));
+    // A release packs firmware/models/, which only a deploy for the default chip writes (KEHOACH 10.9).
+    const steps = offer.steps.filter((step) => ownChip || !(step.deploys || step.release));
     const groups = new Map((await this.jobs.goals()).map((goal) => [goal.goal, goal.group]));
     const id = await this.db.$transaction(async (tx) => {
       const chain = await tx.chain.create({ data: { chain: offer.chain, group: offer.group, params, gpu: offer.gpu, createdById: viewer.userId } });
-      for (const [step, row] of offer.steps.entries()) {
+      for (const [step, row] of steps.entries()) {
         const needs = row.needs.filter((name) => !given.has(name));
         await tx.job.create({
           data: {
@@ -171,6 +247,8 @@ export class ChainsService {
             step,
             makesRun: row.run === "makes",
             takesRun: row.run === "takes",
+            makesLadder: row.ladder,
+            makesRelease: row.release,
             needs,
             status: needs.length > 0 ? "WAITING" : "QUEUED",
             createdById: viewer.userId,
@@ -257,6 +335,8 @@ export class ChainsService {
             step,
             makesRun: row.makesRun,
             takesRun: row.takesRun,
+            makesLadder: row.makesLadder,
+            makesRelease: row.makesRelease,
             needs: row.needs,
             status: row.needs.length > 0 ? "WAITING" : "QUEUED",
             createdById: viewer.userId,
@@ -270,8 +350,8 @@ export class ChainsService {
     return detailOf(await this.found(next));
   }
 
-  private async found(id: string): Promise<Held> {
-    const chain = await this.db.chain.findUnique({ where: { id }, include: HELD });
+  private async found(id: string): Promise<Detailed> {
+    const chain = await this.db.chain.findUnique({ where: { id }, include: DETAILED });
     if (!chain) {
       throw new NotFoundException("CHAIN_NOT_FOUND");
     }

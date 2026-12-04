@@ -30,7 +30,7 @@ export class CreateJobDto {
 }
 
 export class ListJobsDto extends OffsetPageDto {
-  @ApiPropertyOptional({ maxLength: SEARCH_MAX, description: "Tìm trong tên lệnh", example: "wake" })
+  @ApiPropertyOptional({ maxLength: SEARCH_MAX, description: "Tìm trong tên lệnh, hay đầu mã job", example: "wake" })
   @IsOptional()
   @IsString()
   @MaxLength(SEARCH_MAX)

@@ -13,6 +13,7 @@ interface ErrorDoc {
 export const API_AUTH = {
   user: "bearer",
   refresh: "refresh",
+  publisher: "publisher",
 } as const;
 
 const ERRORS: Partial<Record<HttpStatus, ErrorDoc>> = {
@@ -22,10 +23,15 @@ const ERRORS: Partial<Record<HttpStatus, ErrorDoc>> = {
     fields: ["phrase", "styles.2"],
   },
   [HttpStatus.UNAUTHORIZED]: {
-    meaning: "Chưa đăng nhập (UNAUTHENTICATED), token hỏng (TOKEN_INVALID) hay phiên đã đóng (SESSION_CLOSED); ở đăng nhập là CREDENTIALS_REJECTED",
+    meaning:
+      "Chưa đăng nhập (UNAUTHENTICATED), token hỏng (TOKEN_INVALID) hay phiên đã đóng (SESSION_CLOSED); ở đăng nhập là CREDENTIALS_REJECTED; " +
+      "ở route của máy phát hành là PUBLISH_TOKEN_REJECTED",
     code: "UNAUTHENTICATED",
   },
-  [HttpStatus.FORBIDDEN]: { meaning: "FORBIDDEN_ROLE: vai của người gọi không được làm việc này", code: "FORBIDDEN_ROLE" },
+  [HttpStatus.FORBIDDEN]: {
+    meaning: "FORBIDDEN_ROLE: vai của người gọi không được làm việc này; ở route của máy phát hành, PUBLISHING_OFF khi api chưa khai máy nào",
+    code: "FORBIDDEN_ROLE",
+  },
   [HttpStatus.NOT_FOUND]: {
     meaning: "Không có thứ mà đường dẫn chỉ tới, hay nó nằm ngoài phạm vi của người gọi: mã dạng <LOẠI>_NOT_FOUND",
     code: "USER_NOT_FOUND",

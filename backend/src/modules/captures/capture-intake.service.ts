@@ -1,0 +1,208 @@
+import { createHash } from "node:crypto";
+
+import { Injectable, Logger } from "@nestjs/common";
+import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
+import { Prisma, type CaptureArrival, type CaptureClock, type CaptureMode, type Device } from "@prisma/client";
+
+import type { RecordPayload } from "../../common/generated/record.js";
+import { MinioService } from "../../common/storage/minio.service.js";
+import { PrismaService } from "../../database/prisma.service.js";
+import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
+import { BOARD_EVENT, type BoardFile, type BoardMessage } from "../mqtt/mqtt.events.js";
+import { MqttService } from "../mqtt/mqtt.service.js";
+
+// The bucket deploy/minio/init.sh makes for board C's pictures and voice notes (KEHOACH 10.6).
+export const CAPTURE_BUCKET = "captures";
+// A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
+const LOUD = { suppressErrors: false } as const;
+const SUFFIX = { IMAGE: "jpg", NOTE: "wav" } as const;
+
+type FileKind = keyof typeof SUFFIX;
+type Board = Pick<Device, "deviceId" | "ownerId">;
+type CaptureName = { deviceId: string; boot: bigint; captureSeq: bigint };
+type Capture = RecordPayload["capture"];
+
+/** When the board took a capture and from what: its clock, else its record's arrival in the same run; a run that
+ *  never had a clock leaves it unknown (KEHOACH 3.19). */
+export function takenAt(capture: Capture, receivedAt: Date): { at: Date | null; clock: CaptureClock } {
+  if (capture.utcMs !== undefined) {
+    return { at: new Date(capture.utcMs), clock: "BOARD" };
+  }
+  if (capture.sentBoot !== capture.boot) {
+    return { at: null, clock: "UNKNOWN" };
+  }
+  return { at: new Date(receivedAt.getTime() - (capture.sentUptimeMs - capture.uptimeMs)), clock: "RECEIVED" };
+}
+
+/** Every picture runs detect, so a DETECT that firmware left on its card is a PHOTO (KEHOACH 10.6). */
+export function modeOf(mode: Capture["mode"]): CaptureMode {
+  return mode === "JOURNAL" ? "JOURNAL" : "PHOTO";
+}
+
+/** The deviceIds a record names, at its top and in each part, as srhost.mqtt_rx reads them. */
+function named(payload: RecordPayload): string[] {
+  return [payload.capture.deviceId, payload.detections?.deviceId, payload.sensors?.deviceId].filter((one): one is string => one !== undefined);
+}
+
+/** Board C's captures in from the bridge: whole files into the captures bucket, records into Capture rows, and down/ack
+ *  once a capture's every part is kept (KEHOACH 10.6). One board's messages come here one at a time.
+ */
+@Injectable()
+export class CaptureIntake {
+  private readonly log = new Logger(CaptureIntake.name);
+
+  constructor(
+    private readonly db: PrismaService,
+    private readonly minio: MinioService,
+    private readonly mqtt: MqttService,
+    private readonly bus: EventEmitter2,
+  ) {}
+
+  @OnEvent(BOARD_EVENT.image, LOUD)
+  onImage(message: BoardMessage<BoardFile>): Promise<void> {
+    return this.keepFile(message, "IMAGE");
+  }
+
+  @OnEvent(BOARD_EVENT.note, LOUD)
+  onNote(message: BoardMessage<BoardFile>): Promise<void> {
+    return this.keepFile(message, "NOTE");
+  }
+
+  @OnEvent(BOARD_EVENT.record, LOUD)
+  async onRecord(message: BoardMessage<RecordPayload>): Promise<void> {
+    const others = named(message.payload).filter((one) => one !== message.deviceId);
+    if (others.length > 0) {
+      this.log.warn(`record from ${message.deviceId} names ${others.join(", ")}: refused`);
+      return;
+    }
+    const board = await this.board(message.deviceId);
+    if (!board) {
+      return;
+    }
+    const { capture } = message.payload;
+    const name: CaptureName = { deviceId: board.deviceId, boot: BigInt(capture.boot), captureSeq: BigInt(capture.captureSeq) };
+    const held = {
+      record: message.payload as unknown as Prisma.InputJsonValue,
+      uptimeMs: BigInt(capture.uptimeMs),
+      objectKey: null,
+      sha256: null,
+      bytes: null,
+      receivedAt: message.receivedAt,
+    };
+    await this.db.captureArrival.upsert({
+      where: { deviceId_boot_captureSeq_kind: { ...name, kind: "RECORD" } },
+      create: { ...name, kind: "RECORD", ...held },
+      update: held,
+    });
+    await this.settle(board, name, "record");
+  }
+
+  private async keepFile(message: BoardMessage<BoardFile>, kind: FileKind): Promise<void> {
+    const board = await this.board(message.deviceId);
+    if (!board) {
+      return;
+    }
+    const { boot, seq, bytes } = message.payload;
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    // Keyed by content, so a name handed out again after a lost NVS never overwrites an older capture's file.
+    const objectKey = `${board.deviceId}/${sha256}.${SUFFIX[kind]}`;
+    await this.minio.store(CAPTURE_BUCKET, objectKey, bytes);
+    const name: CaptureName = { deviceId: board.deviceId, boot: BigInt(boot), captureSeq: BigInt(seq) };
+    const held = { objectKey, sha256, bytes: bytes.length, record: Prisma.DbNull, uptimeMs: null, receivedAt: message.receivedAt };
+    await this.db.captureArrival.upsert({
+      where: { deviceId_boot_captureSeq_kind: { ...name, kind } },
+      create: { ...name, kind, ...held },
+      update: held,
+    });
+    await this.settle(board, name, "file");
+  }
+
+  // Only a board taken into the registry keeps captures; another's stay on its card, unacked (KEHOACH 10.6).
+  private board(deviceId: string): Promise<Board | null> {
+    return this.db.device.findFirst({ where: { deviceId, status: "ACTIVE" }, select: { deviceId: true, ownerId: true } });
+  }
+
+  // A record is acked each time it comes, a resend too, since the board drops its pending mark only on an ack; a file
+  // acks only the record it completes, as srhost.vision does.
+  private async settle(board: Board, name: CaptureName, by: "record" | "file"): Promise<void> {
+    const arrivals = await this.db.captureArrival.findMany({ where: name });
+    const record = arrivals.find((one) => one.kind === "RECORD");
+    if (!record?.record || record.uptimeMs === null) {
+      return;
+    }
+    const payload = record.record as unknown as RecordPayload;
+    if (by === "file" && (await this.db.capture.count({ where: { ...name, uptimeMs: record.uptimeMs } })) > 0) {
+      return;
+    }
+    const partOf = (kind: FileKind, bytes: number): CaptureArrival | null | undefined =>
+      bytes === 0 ? null : arrivals.find((one) => one.kind === kind && one.bytes === bytes);
+    const image = partOf("IMAGE", payload.capture.imageBytes);
+    const note = partOf("NOTE", payload.capture.noteBytes);
+    if (image === undefined || note === undefined) {
+      return;
+    }
+    const written = await this.write(name, payload, record.receivedAt, image, note);
+    await this.mqtt.send("ack", board.deviceId, { boot: payload.capture.boot, captureSeq: payload.capture.captureSeq });
+    if (written) {
+      this.bus.emit(BOARD_FEED, {
+        feed: "capture",
+        deviceId: board.deviceId,
+        ownerId: board.ownerId,
+        active: true,
+        body: { id: written },
+      } satisfies BoardFeed);
+    }
+  }
+
+  /** The capture's id when this call wrote or improved it; null when the capture is already held as it is. */
+  private write(
+    name: CaptureName,
+    payload: RecordPayload,
+    receivedAt: Date,
+    image: CaptureArrival | null,
+    note: CaptureArrival | null,
+  ): Promise<string | null> {
+    const { capture, detections, sensors } = payload;
+    const key = { ...name, uptimeMs: BigInt(capture.uptimeMs) };
+    const time = takenAt(capture, receivedAt);
+    return this.db.$transaction(async (tx) => {
+      const held = await tx.capture.findUnique({ where: { deviceId_boot_captureSeq_uptimeMs: key }, select: { id: true, clock: true } });
+      if (held) {
+        // The card fills in utcMs once the board learns the time, so a resend may carry a clock the first record lacked.
+        if (held.clock === "BOARD" || time.clock !== "BOARD" || !time.at) {
+          return null;
+        }
+        await tx.capture.update({ where: { id: held.id }, data: { takenAt: time.at, clock: time.clock, listedAt: time.at } });
+        return held.id;
+      }
+      const fix = sensors?.gps.hasFix ? { latE7: sensors.gps.latE7, lonE7: sensors.gps.lonE7 } : {};
+      const created = await tx.capture.create({
+        data: {
+          ...key,
+          mode: modeOf(capture.mode),
+          takenAt: time.at,
+          clock: time.clock,
+          listedAt: time.at ?? receivedAt,
+          late: capture.late,
+          imageBytes: capture.imageBytes,
+          imageKey: image?.objectKey ?? null,
+          imageSha256: image?.sha256 ?? null,
+          noteBytes: capture.noteBytes,
+          noteMs: capture.noteMs,
+          noteDropped: capture.noteDropped,
+          noteKey: note?.objectKey ?? null,
+          noteSha256: note?.sha256 ?? null,
+          width: detections?.width ?? null,
+          height: detections?.height ?? null,
+          detectMs: detections?.detectMs ?? null,
+          sensors: sensors ? (sensors as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+          ...fix,
+          receivedAt,
+          detections: { create: (detections?.boxes ?? []).map((box) => ({ ...box })) },
+        },
+        select: { id: true },
+      });
+      return created.id;
+    });
+  }
+}

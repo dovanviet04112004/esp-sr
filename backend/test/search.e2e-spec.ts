@@ -19,7 +19,15 @@ const MANY = 6;
 
 type Who = "admin" | "engineer" | "owner" | "other";
 interface Reply {
-  hits: { kind: string; id: string; title: string; detail: string; href: string }[];
+  hits: {
+    kind: string;
+    id: string;
+    title: string;
+    detail: string;
+    href: string;
+    at?: string;
+    chain?: { chain: string; step: number; steps: number };
+  }[];
   more: { kind: string; href: string }[];
 }
 
@@ -30,6 +38,10 @@ describe("the top bar's record search (e2e)", () => {
   const users = {} as Record<Who, { id: string; token: string }>;
   const boards: string[] = [];
   const setIds: string[] = [];
+  const jobIds: string[] = [];
+  const chainIds: string[] = [];
+  const model = `t28model${run}`;
+  const runFolder = `20261204_t28${run}_1f2e3d`;
 
   const find = async (who: Who, q: string): Promise<Reply> => {
     const res = await request(app.getHttpServer()).get(`/api/search?q=${encodeURIComponent(q)}`).set("Authorization", `Bearer ${users[who].token}`);
@@ -69,10 +81,25 @@ describe("the top bar's record search (e2e)", () => {
     await db.device.create({ data: { deviceId: foreign, name: `Phòng khách ${run} lạ`, status: "ACTIVE", ownerId: users.other.id } });
     const set = await db.commandSet.create({ data: { name: `Câu lệnh bếp ${run}` } });
     setIds.push(set.id);
+    // Made finished, so the worker running beside the suite never claims them.
+    const done = { group: "t28", status: "DONE" } as const;
+    const chain = await db.chain.create({ data: { ...done, chain: model, run: `/repo/ml/artifacts/${model}/runs/${runFolder}` } });
+    chainIds.push(chain.id);
+    for (const [step, name] of ["features", "train"].entries()) {
+      const newRuns = name === "train" ? [`${model}/runs/${runFolder}`] : [];
+      const job = await db.job.create({ data: { ...done, goal: `${model}-${name}`, chainId: chain.id, step, newRuns } });
+      jobIds.push(job.id);
+    }
+    for (let at = 0; at < MANY; at += 1) {
+      jobIds.push((await db.job.create({ data: { ...done, goal: `t28many${run}-check-${at}` } })).id);
+      chainIds.push((await db.chain.create({ data: { ...done, chain: `t28many${run}` } })).id);
+    }
   });
 
   after(async () => {
     const ids = Object.values(users).map((one) => one.id);
+    await db.job.deleteMany({ where: { id: { in: jobIds } } });
+    await db.chain.deleteMany({ where: { id: { in: chainIds } } });
     await db.device.deleteMany({ where: { deviceId: { in: boards } } });
     await db.commandSet.deleteMany({ where: { id: { in: setIds } } });
     await db.auditLog.deleteMany({ where: { actorId: { in: ids } } });
@@ -106,5 +133,56 @@ describe("the top bar's record search (e2e)", () => {
     assert.deepEqual(ofKind(mine, "board").map((hit) => hit.id), [`sr-t28o0-${run}`]);
     assert.equal(ofKind(mine, "board")[0]?.detail, `sr-t28o0-${run}`, "a user is not shown owners");
     assert.deepEqual(await find("owner", "p"), { hits: [], more: [] });
+  });
+
+  it("finds a job by its goal, the head of its id and the run it made, with its step of a training run", async () => {
+    const [features, train] = jobIds;
+    const byGoal = await find("engineer", `${model}-train`);
+    assert.deepEqual(
+      ofKind(byGoal, "job").map(({ kind, id, title, detail, href, chain }) => ({ kind, id, title, detail, href, chain })),
+      [{ kind: "job", id: train, title: `${model}-train`, detail: runFolder, href: `/jobs/${train}`, chain: { chain: model, step: 1, steps: 2 } }],
+    );
+    assert.ok(!Number.isNaN(Date.parse(ofKind(byGoal, "job")[0]?.at ?? "")), "a job carries when it was made");
+    const byId = await find("admin", features!.slice(0, 13).toUpperCase());
+    assert.deepEqual(ofKind(byId, "job").map((hit) => hit.id), [features]);
+    assert.equal(ofKind(byId, "job")[0]?.detail, "", "a step that made no run shows none");
+    const byRun = await find("engineer", runFolder);
+    assert.deepEqual(ofKind(byRun, "job").map((hit) => hit.id), [train]);
+  });
+
+  it("finds a training run by the head of its id, its model and its run path", async () => {
+    const [chain] = chainIds;
+    const byModel = await find("engineer", model);
+    assert.deepEqual(
+      ofKind(byModel, "trainingRun").map(({ kind, id, title, detail, href }) => ({ kind, id, title, detail, href })),
+      [{ kind: "trainingRun", id: chain, title: model, detail: runFolder, href: `/training/${chain}` }],
+    );
+    assert.ok(!Number.isNaN(Date.parse(ofKind(byModel, "trainingRun")[0]?.at ?? "")), "a training run carries its date");
+    assert.equal(ofKind(byModel, "job").length, 2, "both steps hold the model in their goal");
+    const byId = await find("admin", chain!.slice(0, 13));
+    assert.deepEqual(ofKind(byId, "trainingRun").map((hit) => hit.id), [chain]);
+    const byPath = await find("engineer", `artifacts/${model}/runs`);
+    assert.deepEqual(ofKind(byPath, "trainingRun").map((hit) => hit.id), [chain]);
+  });
+
+  it("caps jobs and training runs at five each and offers their lists with the term", async () => {
+    const term = `t28many${run}`;
+    const staff = await find("admin", term);
+    assert.equal(ofKind(staff, "job").length, 5);
+    assert.equal(ofKind(staff, "trainingRun").length, 5);
+    assert.ok(ofKind(staff, "job").every((hit) => hit.chain === undefined), "a job outside a training run names no step");
+    assert.deepEqual(staff.more, [
+      { kind: "job", href: `/jobs?q=${encodeURIComponent(term)}` },
+      { kind: "trainingRun", href: `/training?q=${encodeURIComponent(term)}` },
+    ]);
+  });
+
+  it("finds a USER no job or training run, and a term matching nothing finds none", async () => {
+    for (const term of [model, runFolder, `t28many${run}`]) {
+      const user = await find("owner", term);
+      assert.deepEqual([...ofKind(user, "job"), ...ofKind(user, "trainingRun")], [], `jobs and training runs are staff's: ${term}`);
+      assert.deepEqual(user.more, [], `no list offered to a USER: ${term}`);
+    }
+    assert.deepEqual(await find("engineer", `t28none${run}`), { hits: [], more: [] });
   });
 });

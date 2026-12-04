@@ -73,16 +73,18 @@ describe("orders to one board on down/cmd and the server's clock (e2e)", () => {
   });
 
   it("sends a capture to an online board for staff and for its owner, and logs each", async () => {
-    const staff = await as("engineer").post(`/api/devices/${boards.online}/capture`).send({ mode: "DETECT" });
+    const staff = await as("engineer").post(`/api/devices/${boards.online}/capture`).send({ mode: "JOURNAL" });
     assert.equal(staff.status, 202, staff.text);
     const owner = await as("owner").post(`/api/devices/${boards.online}/capture`).send({ mode: "PHOTO" });
     assert.equal(owner.status, 202, owner.text);
     assert.deepEqual(orders(boards.online), [
-      { op: "CAPTURE", captureMode: "DETECT" },
+      { op: "CAPTURE", captureMode: "JOURNAL" },
       { op: "CAPTURE", captureMode: "PHOTO" },
     ]);
     assert.equal(await db.auditLog.count({ where: { action: "device.capture", subjectId: boards.online } }), 2);
-    assert.equal((await as("owner").post(`/api/devices/${boards.online}/capture`).send({ mode: "PREVIEW" })).status, 400);
+    for (const mode of ["PREVIEW", "DETECT"]) {
+      assert.equal((await as("owner").post(`/api/devices/${boards.online}/capture`).send({ mode })).status, 400, mode);
+    }
   });
 
   it("refuses an offline board, and answers another owner's board as missing", async () => {

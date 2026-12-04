@@ -13,7 +13,7 @@ const METHODS = ["get", "post", "put", "patch", "delete"] as const;
 const ERROR_REF = "#/components/schemas/ErrorBody";
 const CODE = /^[A-Z0-9_]+$/;
 // Every operation opens by saying who may call it (KEHOACH 4.10).
-const CALLERS = /^\*\*(Công khai|Trình duyệt mang cookie|Vai: |Mọi vai đã đăng nhập)/;
+const CALLERS = /^\*\*(Công khai|Trình duyệt mang cookie|Vai: |Mọi vai đã đăng nhập|Máy giữ vé phát hành)/;
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/iu;
 
 interface Answer {
@@ -129,6 +129,9 @@ describe("api reference (e2e)", () => {
     assert.match(doc.paths["/api/auth/refresh"]?.post?.description ?? "", /^\*\*Trình duyệt mang cookie làm mới\.\*\*/);
     assert.deepEqual(doc.paths["/api/users"]?.get?.security, [{ bearer: [] }]);
     assert.deepEqual(doc.paths["/api/health"]?.get?.security, []);
+    assert.match(doc.paths["/api/releases"]?.post?.description ?? "", /^\*\*Máy giữ vé phát hành của RELEASE_PUBLISHERS/);
+    assert.deepEqual(doc.paths["/api/releases"]?.post?.security, [{ publisher: [] }], "a machine's token, never a session");
+    assert.deepEqual(doc.paths["/api/releases"]?.get?.security, [{ bearer: [] }]);
   });
 
   it("catches a reference that breaks each rule", () => {

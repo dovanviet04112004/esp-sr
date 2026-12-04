@@ -346,12 +346,16 @@ export class UpdatedDevicesView {
   updated!: string[];
 }
 
-// The two orders the web gives a camera; PREVIEW streams frames and JOURNAL waits for a spoken note (KEHOACH 3.19).
-export const CAPTURE_MODES = ["PHOTO", "DETECT"] as const;
+// The two orders the web gives a camera; PREVIEW only streams frames to focus the lens by (KEHOACH 3.19, 10.6).
+export const CAPTURE_MODES = ["PHOTO", "JOURNAL"] as const;
 export type CaptureMode = (typeof CAPTURE_MODES)[number];
 
 export class CaptureDto {
-  @ApiProperty({ enum: CAPTURE_MODES, description: "PHOTO chụp một ảnh; DETECT chụp rồi chạy nhận diện trên board", example: "DETECT" })
+  @ApiProperty({
+    enum: CAPTURE_MODES,
+    description: "PHOTO chụp một ảnh và nhận diện trên chính ảnh ấy; JOURNAL làm như thế cùng một lời ghi chú nói sau tiếng bíp",
+    example: "PHOTO",
+  })
   @IsIn(CAPTURE_MODES)
   mode!: CaptureMode;
 }

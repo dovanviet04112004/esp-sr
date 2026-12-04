@@ -35,6 +35,8 @@ describe("chains of make goals on one worker (e2e)", () => {
   const workers = { live: `t10-live-${run}`, gone: `t10-gone-${run}` };
   const goal = (name: string) => `${name}-${run}`;
   const chainName = `wake-${run}`;
+  // Named so it stays out of the first test's filter on the run's suffix.
+  const releasing = `release-${run}-chain`;
   const made: string[] = [];
 
   const as = (who: Who) => ({
@@ -65,15 +67,27 @@ describe("chains of make goals on one worker (e2e)", () => {
       const res = await request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password: PASSWORD });
       users[who] = { id: user.id, token: res.body.accessToken as string };
     }
-    const goals = ["features", "train", "deploy"].map((name) => ({ goal: goal(name), group: "wake", description: name, gpu: name === "train", params: ["ROW"] }));
+    const goals = ["features", "train", "deploy", "pack"].map((name) => ({ goal: goal(name), group: "wake", description: name, gpu: name === "train", params: ["ROW"] }));
     const chain = {
       chain: chainName,
       group: "wake",
       description: "Wake to the .espdl of one row",
+      model: chainName,
       params: ["SET", "ROW"],
-      steps: [{ goal: goal("features") }, { goal: goal("train"), run: "makes" }, { goal: goal("deploy"), run: "takes", needs: ["ROW"] }],
+      steps: [{ goal: goal("features") }, { goal: goal("train"), run: "makes" }, { goal: goal("deploy"), run: "takes", needs: ["ROW"], ladder: true, deploys: true }],
+      chips: { default: "esp32s3", names: ["esp32s3", "esp32s31"] },
     };
-    await db.worker.create({ data: { name: workers.live, gpu: true, commit: "abc", goals, chains: [chain], beatAt: new Date() } });
+    const models = { [chainName]: { run: "20261113_8ac386e_ffbc12", row: "kl", word: "vừng ơi" } };
+    const data = { split: "wake/vung1", files: [{ file: "train_pos.txt", clips: 1676, hours: 0.6 }] };
+    const fixedChain = { ...chain, chain: `fixed-${run}`, fixed: ["ROW=kl"], data };
+    const releasingChain = {
+      ...fixedChain,
+      chain: releasing,
+      steps: [{ goal: goal("features") }, { goal: goal("deploy"), deploys: true }, { goal: goal("pack"), release: true }],
+    };
+    await db.worker.create({
+      data: { name: workers.live, gpu: true, commit: "abc", goals, chains: [chain, fixedChain, releasingChain], models, beatAt: new Date() },
+    });
     await db.worker.create({
       data: { name: workers.gone, gpu: true, commit: "abc", goals, chains: [{ ...chain, chain: `old-${run}` }], beatAt: new Date(Date.now() - MS_PER_HOUR) },
     });
@@ -89,10 +103,42 @@ describe("chains of make goals on one worker (e2e)", () => {
   });
 
   it("offers a live worker's chains and queues each step, the deploy waiting for its row", async () => {
-    const offered = ((await as("engineer").get("/api/chains/catalogue")).body as { chain: string; gpu: boolean; workers: string[] }[]).filter((one) =>
-      one.chain.endsWith(run),
+    const offered = (
+      (await as("engineer").get("/api/chains/catalogue")).body as { chain: string; gpu: boolean; workers: string[]; deployed: unknown; fixed: string[]; data: unknown }[]
+    ).filter((one) => one.chain.endsWith(run));
+    assert.deepEqual(
+      offered.map((one) => [one.chain, one.gpu, one.workers, one.fixed]),
+      [
+        [`fixed-${run}`, true, [workers.live], ["ROW=kl"]],
+        [chainName, true, [workers.live], []],
+      ],
     );
-    assert.deepEqual(offered.map((one) => [one.chain, one.gpu, one.workers]), [[chainName, true, [workers.live]]]);
+    assert.deepEqual(offered[0]?.deployed, { run: "20261113_8ac386e_ffbc12", row: "kl", word: "vừng ơi" }, "the card shows what the board runs");
+    assert.deepEqual(
+      offered.map((one) => one.data),
+      [{ split: "wake/vung1", files: [{ file: "train_pos.txt", clips: 1676, hours: 0.6 }] }, null],
+      "the card shows what the model learns from",
+    );
+    const fixed = await as("engineer").post("/api/chains").send({ chain: `fixed-${run}` });
+    assert.equal(fixed.status, 201, fixed.text);
+    made.push(fixed.body.id as string);
+    assert.deepEqual(
+      (fixed.body.stepRows as Step[]).map((one) => [one.status, one.params]),
+      [["QUEUED", ["ROW=kl"]], ["QUEUED", ["ROW=kl"]], ["QUEUED", ["ROW=kl"]]],
+      "a fixed chain asks nobody anything",
+    );
+    const other = await as("engineer").post("/api/chains").send({ chain: `fixed-${run}`, chip: "esp32s31" });
+    assert.equal(other.status, 201, other.text);
+    made.push(other.body.id as string);
+    assert.deepEqual(
+      (other.body.stepRows as Step[]).map((one) => [one.goal, one.params]),
+      [
+        [goal("features"), ["ROW=kl", "SRPIPE_CHIP=esp32s31"]],
+        [goal("train"), ["ROW=kl", "SRPIPE_CHIP=esp32s31"]],
+      ],
+      "another chip never deploys into this repo's firmware",
+    );
+    assert.equal((await as("engineer").post("/api/chains").send({ chain: `fixed-${run}`, chip: "esp32p4" })).body.message, "CHIP_UNKNOWN");
     const gone = await as("engineer").post("/api/chains").send({ chain: `old-${run}` });
     assert.equal(gone.status, 409);
     assert.equal(gone.body.message, "CHAIN_UNAVAILABLE");
@@ -101,6 +147,13 @@ describe("chains of make goals on one worker (e2e)", () => {
     assert.equal(chain.status, "QUEUED");
     assert.deepEqual(chain.stepRows.map((one) => [one.status, one.needs]), [["QUEUED", []], ["QUEUED", []], ["WAITING", ["ROW"]]]);
     assert.equal(await db.auditLog.count({ where: { action: "chain.create", subjectId: chain.id } }), 1);
+    const byId = (await as("engineer").get(`/api/chains?search=${chain.id.slice(0, 8)}`)).body as { rows: { id: string }[] };
+    assert.deepEqual(byId.rows.map((one) => one.id), [chain.id], "the search's 'see all' link finds a run by its id");
+    const rows = [{ row: "kl", choosable: true, figures: { threshold_permille: 790 } }];
+    await db.chain.update({ where: { id: chain.id }, data: { ladder: rows } });
+    const read = (await as("engineer").get(`/api/chains/${chain.id}`)).body as { ladder: unknown; stepRows: { makesLadder: boolean }[] };
+    assert.deepEqual(read.ladder, rows, "the int8 rows a person picks from");
+    assert.deepEqual(read.stepRows.map((one) => one.makesLadder), [false, false, true]);
   });
 
   it("takes the value a step waits for and refuses one nobody waits for", async () => {
@@ -148,6 +201,38 @@ describe("chains of make goals on one worker (e2e)", () => {
     assert.equal((await as("engineer").get(`/api/chains/${chain.id}`)).body.status, "FAILED");
     const job = await as("engineer").get(`/api/jobs/${chain.stepRows[1]!.id}`);
     assert.deepEqual(job.body.chain, { id: chain.id, chain: chainName, step: 1, steps: 3 });
+  });
+
+  it("marks the release step for the worker and drops it with the deploy for another chip", async () => {
+    const offer = ((await as("engineer").get("/api/chains/catalogue")).body as { chain: string; steps: { release: boolean }[] }[]).find((one) => one.chain === releasing);
+    assert.deepEqual(offer?.steps.map((one) => one.release), [false, false, true]);
+    const own = await as("engineer").post("/api/chains").send({ chain: releasing });
+    assert.equal(own.status, 201, own.text);
+    made.push(own.body.id as string);
+    assert.deepEqual(
+      (own.body.stepRows as (Step & { makesRelease: boolean })[]).map((one) => [one.goal, one.makesRelease]),
+      [
+        [goal("features"), false],
+        [goal("deploy"), false],
+        [goal("pack"), true],
+      ],
+    );
+    assert.deepEqual(own.body.releases, [], "nothing sent before the step ran");
+    const other = await as("engineer").post("/api/chains").send({ chain: releasing, chip: "esp32s31" });
+    assert.equal(other.status, 201, other.text);
+    made.push(other.body.id as string);
+    assert.deepEqual((other.body.stepRows as Step[]).map((one) => one.goal), [goal("features")], "it packs firmware/models/ of this repo's chip");
+    const step = (own.body.stepRows as Step[])[1]!;
+    await db.job.updateMany({ where: { chainId: own.body.id as string, step: { lt: 2 } }, data: { status: "DONE", host: workers.live } });
+    await db.job.update({ where: { id: step.id }, data: { status: "FAILED", reason: "FAILED" } });
+    await settle(own.body.id as string);
+    const again = await as("engineer").post(`/api/chains/${own.body.id as string}/retry`);
+    assert.equal(again.status, 201, again.text);
+    made.push(again.body.id as string);
+    assert.deepEqual((again.body.stepRows as (Step & { makesRelease: boolean })[]).map((one) => [one.goal, one.makesRelease]), [
+      [goal("deploy"), false],
+      [goal("pack"), true],
+    ]);
   });
 
   it("keeps chains to staff", async () => {

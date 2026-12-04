@@ -2,6 +2,7 @@ import { z } from "zod";
 
 // The one shape ttlToMs and jsonwebtoken read alike; a bare number is seconds to one and milliseconds to the other.
 const TOKEN_TTL = /^[1-9]\d*[smhd]$/;
+const PUBLISHER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:[0-9a-f]{64}$/;
 
 export const envSchema = z
   .object({
@@ -13,8 +14,27 @@ export const envSchema = z
     MINIO_URL: z.preprocess((held) => held || undefined, z.string().url().optional()),
     MINIO_ACCESS_KEY: z.string().optional(),
     MINIO_SECRET_KEY: z.string().optional(),
+    // The largest release file taken: models_0 of the S3, the biggest slot an OTA writes (KEHOACH 6.1).
+    RELEASE_MAX_BYTES: z.coerce.number().int().positive().default(8_388_608),
+    // The machines that send releases, name:sha256 of each one's WORKER_API_TOKEN; none turns sending off (KEHOACH 10.10).
+    RELEASE_PUBLISHERS: z
+      .string()
+      .default("")
+      .transform((held) => held.split(",").map((one) => one.trim()).filter((one) => one !== ""))
+      .refine((pairs) => pairs.every((one) => PUBLISHER.test(one)), "RELEASE_PUBLISHERS holds name:sha256 pairs, comma-separated")
+      .transform((pairs) => pairs.map((one) => ({ name: one.slice(0, one.lastIndexOf(":")), digest: one.slice(one.lastIndexOf(":") + 1) })))
+      .refine(
+        (rows) => new Set(rows.map((one) => one.name)).size === rows.length && new Set(rows.map((one) => one.digest)).size === rows.length,
+        "RELEASE_PUBLISHERS names each machine and each token once",
+      ),
     // A RUNNING job whose worker has not beaten for this long is failed as WORKER_LOST; a worker silent this long is gone.
     WORKER_LOST_SECONDS: z.coerce.number().int().min(10).max(3600).default(120),
+    // The Sức khoẻ page calls MinIO's disk nearly full below this share free (KEHOACH 10.12).
+    DISK_FREE_MIN_PCT: z.coerce.number().int().min(1).max(90).default(10),
+    // A capture's picture or voice note claiming more is refused chunk by chunk: a 30 s note is ~0.96 MB (KEHOACH 10.6).
+    CAPTURE_FILE_MAX_BYTES: z.coerce.number().int().min(65_536).default(4_194_304),
+    // A signed link to a capture's picture or note lasts from one to two of these windows (KEHOACH 10.14).
+    CAPTURE_LINK_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
     CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
     // The server clock is UTC, so this decides where a day in a filter begins and ends (KEHOACH 10.12).
     APP_TIMEZONE: z

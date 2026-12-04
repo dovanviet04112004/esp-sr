@@ -39,7 +39,16 @@ const MS_PER_MINUTE = 60_000;
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
 
-type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | "modelsVersion">;
+type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | "modelsVersion" | "chip" | "board">;
+
+/** What a status or heartbeat says of the board itself; a value the board reports wins over one typed by hand (KEHOACH 10.5). */
+function reported(payload: { chip?: string; board?: string; models?: string }): Touched {
+  return {
+    ...(payload.chip ? { chip: payload.chip } : {}),
+    ...(payload.board ? { board: payload.board } : {}),
+    ...(payload.models ? { modelsVersion: payload.models } : {}),
+  };
+}
 type Snapped = Omit<Prisma.DeviceSnapshotUncheckedCreateInput, "deviceId">;
 
 type Held = Device & {
@@ -308,15 +317,15 @@ export class DevicesService {
   async onStatus(message: BoardMessage<StatusPayload>): Promise<void> {
     const online = message.payload.state === "ONLINE";
     // The broker's kept copy at start says how the board stood, not that it spoke now.
-    const device = await this.touch(message, { online, ...(message.payload.fw ? { fwVersion: message.payload.fw } : {}) }, online && !message.retained);
+    const fw = message.payload.fw ? { fwVersion: message.payload.fw } : {};
+    const device = await this.touch(message, { online, ...fw, ...(online ? reported(message.payload) : {}) }, online && !message.retained);
     await this.snap(message.deviceId, { status: message.payload as unknown as Prisma.InputJsonValue, statusAt: message.receivedAt });
     this.announce("device", device);
   }
 
   @OnEvent(BOARD_EVENT.heartbeat, LOUD)
   async onHeartbeat(message: BoardMessage<HeartbeatPayload>): Promise<void> {
-    const { fw, models } = message.payload;
-    const device = await this.touch(message, { online: true, fwVersion: fw, ...(models ? { modelsVersion: models } : {}) });
+    const device = await this.touch(message, { online: true, fwVersion: message.payload.fw, ...reported(message.payload) });
     await this.snap(message.deviceId, { heartbeat: message.payload as unknown as Prisma.InputJsonValue, heartbeatAt: message.receivedAt });
     this.announce("device", device);
   }

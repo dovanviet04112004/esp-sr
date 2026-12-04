@@ -109,7 +109,7 @@ export class JobsService {
       AND: [
         query.status ? { status: query.status } : {},
         query.group ? { group: query.group } : {},
-        term ? { goal: { contains: term, mode: "insensitive" } } : {},
+        term ? { OR: [{ goal: { contains: term, mode: "insensitive" } }, { id: { startsWith: term.toLowerCase() } }] } : {},
       ],
     };
     const [rows, found] = await Promise.all([

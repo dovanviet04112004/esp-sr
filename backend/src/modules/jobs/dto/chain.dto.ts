@@ -1,10 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { JobStatus } from "@prisma/client";
+import { JobStatus, ReleaseKind } from "@prisma/client";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsOptional, IsString, Matches, MaxLength } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 
 const CHAIN = /^[a-z][a-z0-9-]{0,63}$/;
+const CHIP = /^[a-z][a-z0-9]{0,31}$/;
 // RUN= is the chain's own: the step that makes the run hands it to the steps that take it (KEHOACH 10.9).
 const CHAIN_PARAM = /^(?!RUN=)[A-Z][A-Z0-9_]*=[^\n]{0,200}$/;
 const PARAMS_MAX = 16;
@@ -15,6 +16,14 @@ export class CreateChainDto {
   @ApiProperty({ description: "Tên chuỗi trong danh mục ml/configs/common/server_goals.json của một máy đang chạy", example: "wake" })
   @Matches(CHAIN)
   chain!: string;
+
+  @ApiPropertyOptional({
+    description: "Chip lượng tử cho, một tên của ml/configs/common/chip.yaml; mặc định là chip mặc định ở đó. Chip khác bỏ các bước deploy, vì chúng ghi firmware/ của repo này",
+    example: "esp32s31",
+  })
+  @IsOptional()
+  @Matches(CHIP)
+  chip?: string;
 
   @ApiPropertyOptional({
     type: [String],
@@ -45,7 +54,7 @@ export class GiveValuesDto {
 }
 
 export class ListChainsDto extends OffsetPageDto {
-  @ApiPropertyOptional({ maxLength: SEARCH_MAX, description: "Tìm trong tên chuỗi và đường dẫn run", example: "wake" })
+  @ApiPropertyOptional({ maxLength: SEARCH_MAX, description: "Tìm trong tên chuỗi, đường dẫn run, hay đầu mã", example: "wake" })
   @IsOptional()
   @IsString()
   @MaxLength(SEARCH_MAX)
@@ -69,6 +78,53 @@ export class ChainStepRowView {
 
   @ApiProperty({ type: [String], description: "Tên giá trị người phải chọn trước khi bước chạy", example: ["ROW"] })
   needs!: string[];
+
+  @ApiProperty({ description: "Bước ra bảng hàng int8 trong ladder.yaml của run", example: false })
+  ladder!: boolean;
+
+  @ApiProperty({ description: "Bước ghi firmware/ của repo, chỉ chạy với chip mặc định", example: false })
+  deploys!: boolean;
+
+  @ApiProperty({ description: "Bước đóng ảnh model rồi worker gửi lên api thành bản phát hành, chỉ chạy với chip mặc định", example: false })
+  release!: boolean;
+}
+
+export class ChainChipsView {
+  @ApiProperty({ description: "Chip mặc định của chip.yaml", example: "esp32s3" })
+  default!: string;
+
+  @ApiProperty({ type: [String], description: "Mọi chip ESP-PPQ lượng tử được", example: ["esp32s3", "esp32s31"] })
+  names!: string[];
+}
+
+class SplitFileView {
+  @ApiProperty({ description: "File danh sách mẩu của split", example: "train_neg.txt" })
+  file!: string;
+
+  @ApiProperty({ description: "Số mẩu", example: 59939 })
+  clips!: number;
+
+  @ApiProperty({ description: "Số giờ âm thanh", example: 100.03 })
+  hours!: number;
+}
+
+export class ChainDataView {
+  @ApiProperty({ description: "Split mô hình học, như config của nó chỉ", example: "wake/vung1" })
+  split!: string;
+
+  @ApiProperty({ type: [SplitFileView], description: "Từng file của split theo bảng trong SPLIT.md" })
+  files!: SplitFileView[];
+}
+
+export class DeployedModelView {
+  @ApiProperty({ description: "Run của model đang khoá trong contracts/models.lock.json", example: "20261113_8ac386e_ffbc12" })
+  run!: string;
+
+  @ApiPropertyOptional({ description: "Hàng int8 đã deploy", example: "kl" })
+  row?: string;
+
+  @ApiPropertyOptional({ description: "Từ đánh thức của model, nếu có", example: "vừng ơi" })
+  word?: string;
 }
 
 export class ChainOfferView {
@@ -80,6 +136,21 @@ export class ChainOfferView {
 
   @ApiProperty({ description: "Mô tả một dòng trong danh mục", example: "Wake from its split to the .espdl of one int8 row" })
   description!: string;
+
+  @ApiProperty({ description: "Mô hình chuỗi học, khoá của contracts/models.lock.json", example: "wake" })
+  model!: string;
+
+  @ApiProperty({ type: [String], description: "Giá trị TÊN=giá trị chuỗi cố định cho mọi bước, như hàng int8 nó xuất", example: ["ROW=kl"] })
+  fixed!: string[];
+
+  @ApiPropertyOptional({ type: ChainDataView, nullable: true, description: "Dữ liệu chuỗi học: split và số mẩu, số giờ của từng file" })
+  data!: ChainDataView | null;
+
+  @ApiProperty({ type: ChainChipsView, description: "Các chip chọn được khi huấn luyện" })
+  chips!: ChainChipsView;
+
+  @ApiPropertyOptional({ type: DeployedModelView, nullable: true, description: "Bản model của mô hình này đang khoá trong repo, tức bản nạp lên board" })
+  deployed!: DeployedModelView | null;
 
   @ApiProperty({ type: [String], description: "Tên tham số hay dùng", example: ["SET", "ROW"] })
   params!: string[];
@@ -188,10 +259,16 @@ export class ChainStepView {
   @ApiProperty({ description: "Bước nhận run của chuỗi", example: true })
   takesRun!: boolean;
 
+  @ApiProperty({ description: "Bước ra bảng hàng int8", example: false })
+  makesLadder!: boolean;
+
+  @ApiProperty({ description: "Bước đóng ảnh model mà worker gửi lên thành bản phát hành", example: false })
+  makesRelease!: boolean;
+
   @ApiPropertyOptional({ nullable: true, description: "Mã thoát của make", example: 0 })
   exitCode!: number | null;
 
-  @ApiPropertyOptional({ nullable: true, description: "Vì sao không xong: FAILED, CANCELLED, CHAIN_STOPPED, RUN_UNCLEAR, WORKER_LOST", example: null })
+  @ApiPropertyOptional({ nullable: true, description: "Vì sao không xong: FAILED, CANCELLED, CHAIN_STOPPED, RUN_UNCLEAR, RELEASE_FAILED, WORKER_LOST", example: null })
   reason!: string | null;
 
   @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lúc máy nhận bước", example: "2026-12-04T09:15:45.000Z" })
@@ -201,12 +278,49 @@ export class ChainStepView {
   finishedAt!: string | null;
 }
 
+export class LadderRowView {
+  @ApiProperty({ description: "Tên hàng, giá trị của ROW=", example: "kl" })
+  row!: string;
+
+  @ApiProperty({ description: "Hàng chọn được; hàng float chỉ để so", example: true })
+  choosable!: boolean;
+
+  @ApiProperty({ description: "Các số của hàng trong ladder.yaml", example: { threshold_permille: 790, val_recall: 0.9118, val_fa_per_hour: 2.99 } })
+  figures!: Record<string, number | string>;
+}
+
+export class ChainReleaseView {
+  @ApiProperty({ format: "uuid", description: "Mã bản phát hành", example: "3c1e9f2a-5b7d-4e8f-a1b2-c3d4e5f6a7b8" })
+  id!: string;
+
+  @ApiProperty({ enum: ReleaseKind, enumName: "ReleaseKind", description: "Loại bản", example: "MODELS" })
+  kind!: ReleaseKind;
+
+  @ApiProperty({ description: "Chip bản dành cho", example: "esp32s3" })
+  chip!: string;
+
+  @ApiProperty({ description: "Loại board bản dành cho", example: "C" })
+  board!: string;
+
+  @ApiProperty({ description: "Phiên bản của bản", example: "img-3662f803" })
+  version!: string;
+
+  @ApiProperty({ description: "true khi chính lượt này ra bản; false khi tệp nó đóng đã là bản ấy từ trước", example: true })
+  madeHere!: boolean;
+}
+
 export class ChainDetailView extends ChainView {
   @ApiProperty({ type: [ChainStepView], description: "Các bước theo thứ tự" })
   stepRows!: ChainStepView[];
 
+  @ApiProperty({ type: [LadderRowView], description: "Các hàng int8 bước lượng tử ghi ra; rỗng khi bước ấy chưa xong" })
+  ladder!: LadderRowView[];
+
   @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Chuỗi hỏng mà chuỗi này chạy lại từ bước hỏng", example: null })
   retryOfId!: string | null;
+
+  @ApiProperty({ type: [ChainReleaseView], description: "Các bản bước phát hành của chuỗi đã gửi, theo thứ tự gửi; rỗng khi bước ấy chưa xong" })
+  releases!: ChainReleaseView[];
 }
 
 export class ChainPageView {

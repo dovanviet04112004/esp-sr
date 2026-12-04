@@ -33,6 +33,7 @@ model User {
   devices      Device[]
   jobs         Job[]
   chains       Chain[]
+  releases     Release[]
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -76,16 +77,16 @@ enum DeviceStatus {
 
 /// A board in the registry; USER's scope is read from ownerId.
 model Device {
-  id              String          @id @default(uuid())
-  deviceId        String          @unique
+  id              String           @id @default(uuid())
+  deviceId        String           @unique
   name            String?
-  status          DeviceStatus    @default(PENDING)
+  status          DeviceStatus     @default(PENDING)
   /// esp32s3 or esp32s31, set by hand until the board reports it (KEHOACH 10.5)
   chip            String?
   board           String?
   fwVersion       String?
   modelsVersion   String?
-  online          Boolean         @default(false)
+  online          Boolean          @default(false)
   lastSeenAt      DateTime?
   ownerId         String?
   /// The command set last sent on down/commands, its version (Unix s of the send) and the board's refusal code, if any
@@ -93,13 +94,15 @@ model Device {
   commandsVersion Int?
   commandsSentAt  DateTime?
   commandsRefusal String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  owner           User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  commandSet      CommandSet?     @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  owner           User?            @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  commandSet      CommandSet?      @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
   snapshot        DeviceSnapshot?
   events          DeviceEvent[]
   telemetry       Telemetry[]
+  captures        Capture[]
+  arrivals        CaptureArrival[]
 
   @@index([ownerId])
   @@index([status])
@@ -185,33 +188,36 @@ enum JobStatus {
 }
 
 /// One make goal of ml/configs/common/server_goals.json run by a worker (KEHOACH 10.9); the worker writes only its outcome columns.
-/// A chain's step also holds its place, whether it makes or takes the chain's run, and the values it still waits for.
+/// A chain's step also holds its place, whether it makes or takes the chain's run, reads its ladder, sends its release,
+/// and the values it still waits for.
 model Job {
-  id          String    @id @default(uuid())
-  goal        String
-  group       String
-  params      String[]  @default([])
-  gpu         Boolean   @default(false)
-  status      JobStatus @default(QUEUED)
-  progress    Float?
-  host        String?
-  commit      String?
-  beatAt      DateTime?
-  exitCode    Int?
-  reason      String?
-  logChunks   Int       @default(0)
-  newRuns     String[]  @default([])
-  createdById String?
-  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt   DateTime  @default(now())
-  startedAt   DateTime?
-  finishedAt  DateTime?
-  chainId     String?
-  chain       Chain?    @relation(fields: [chainId], references: [id], onDelete: Cascade)
-  step        Int?
-  makesRun    Boolean   @default(false)
-  takesRun    Boolean   @default(false)
-  needs       String[]  @default([])
+  id           String    @id @default(uuid())
+  goal         String
+  group        String
+  params       String[]  @default([])
+  gpu          Boolean   @default(false)
+  status       JobStatus @default(QUEUED)
+  progress     Float?
+  host         String?
+  commit       String?
+  beatAt       DateTime?
+  exitCode     Int?
+  reason       String?
+  logChunks    Int       @default(0)
+  newRuns      String[]  @default([])
+  createdById  String?
+  createdBy    User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime  @default(now())
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  chainId      String?
+  chain        Chain?    @relation(fields: [chainId], references: [id], onDelete: Cascade)
+  step         Int?
+  makesRun     Boolean   @default(false)
+  takesRun     Boolean   @default(false)
+  makesLadder  Boolean   @default(false)
+  makesRelease Boolean   @default(false)
+  needs        String[]  @default([])
 
   @@index([status, createdAt])
   @@index([chainId, step])
@@ -220,23 +226,27 @@ model Job {
 /// One run of a catalogue chain: its steps run in order on the one machine that took the first (KEHOACH 10.9).
 /// Never edited once run; running again from a broken step makes a new chain pointing back at this one.
 model Chain {
-  id          String    @id @default(uuid())
-  chain       String
-  group       String
-  params      String[]  @default([])
-  gpu         Boolean   @default(false)
-  status      JobStatus @default(QUEUED)
-  host        String?
-  run         String?
-  retryOfId   String?
-  retryOf     Chain?    @relation("ChainRetry", fields: [retryOfId], references: [id], onDelete: SetNull)
-  retries     Chain[]   @relation("ChainRetry")
-  createdById String?
-  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt   DateTime  @default(now())
-  startedAt   DateTime?
-  finishedAt  DateTime?
-  jobs        Job[]
+  id           String         @id @default(uuid())
+  chain        String
+  group        String
+  params       String[]       @default([])
+  gpu          Boolean        @default(false)
+  status       JobStatus      @default(QUEUED)
+  host         String?
+  run          String?
+  ladder       Json?
+  retryOfId    String?
+  retryOf      Chain?         @relation("ChainRetry", fields: [retryOfId], references: [id], onDelete: SetNull)
+  retries      Chain[]        @relation("ChainRetry")
+  createdById  String?
+  createdBy    User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime       @default(now())
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  jobs         Job[]
+  /// What its release step sent: the releases it made and those whose file it found kept already
+  releases     ChainRelease[]
+  madeReleases Release[]
 
   @@index([status, createdAt])
 }
@@ -248,5 +258,155 @@ model Worker {
   commit String
   goals  Json
   chains Json     @default("[]")
+  models Json     @default("{}")
   beatAt DateTime
+}
+
+/// The kinds of contracts/schema/ota_manifest.schema.json: FIRMWARE goes to ota_0, MODELS to models_0 (KEHOACH 7.6).
+enum ReleaseKind {
+  FIRMWARE
+  MODELS
+}
+
+/// One image a machine sent for OTA, never edited (KEHOACH 10.10); its file lives in MinIO under objectKey.
+/// A file is one release per target (kind, chip, board), and a version names one file per target, as a board reports it.
+model Release {
+  id           String         @id @default(uuid())
+  kind         ReleaseKind
+  chip         String
+  board        String
+  version      String
+  objectKey    String         @unique
+  sha256       String
+  sizeBytes    Int
+  /// MODELS only: a board on older firmware is not offered it
+  minFwVersion String?
+  /// What the image's own header says it holds, read when it came
+  contents     Json
+  note         String?
+  /// The machine whose token sent it and the commit it was built from; null only on the hand uploads before machines
+  machine      String?
+  commit       String?
+  /// The training chain whose release step made it, and that chain's run as it stood then
+  chainId      String?
+  chain        Chain?         @relation(fields: [chainId], references: [id], onDelete: SetNull)
+  run          String?
+  /// The person who uploaded one of the two releases taken by hand before only machines sent them
+  createdById  String?
+  createdBy    User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime       @default(now())
+  chains       ChainRelease[]
+
+  @@unique([kind, chip, board, version])
+  @@unique([kind, chip, board, sha256])
+  @@index([createdAt, id])
+  @@index([chainId])
+}
+
+/// A chain's release step sent this release, whether it made it or found its file kept already (KEHOACH 10.9).
+model ChainRelease {
+  chainId   String
+  releaseId String
+  createdAt DateTime @default(now())
+  chain     Chain    @relation(fields: [chainId], references: [id], onDelete: Cascade)
+  release   Release  @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+
+  @@id([chainId, releaseId])
+  @@index([releaseId])
+}
+
+/// Board C's two kinds of capture: every picture runs detect, a journal entry adds a voice note (KEHOACH 10.6).
+enum CaptureMode {
+  PHOTO
+  JOURNAL
+}
+
+/// Where a capture's time came from: the board's clock, its record's arrival in the same run, or neither (KEHOACH 3.19).
+enum CaptureClock {
+  BOARD
+  RECEIVED
+  UNKNOWN
+}
+
+/// One capture of board C, written once every part its record names is in the captures bucket (KEHOACH 10.5, 10.6).
+/// A card resend carries the same four key values; a name handed out again after a lost NVS differs in uptimeMs.
+model Capture {
+  id          String       @id @default(uuid())
+  deviceId    String
+  boot        BigInt
+  captureSeq  BigInt
+  uptimeMs    BigInt
+  mode        CaptureMode
+  takenAt     DateTime?
+  clock       CaptureClock
+  /// takenAt, else when the record came: the list's order and the day a filter reads
+  listedAt    DateTime
+  late        Boolean
+  imageBytes  Int
+  imageKey    String?
+  imageSha256 String?
+  noteBytes   Int
+  noteMs      Int
+  noteDropped Int
+  noteKey     String?
+  noteSha256  String?
+  /// The note's words; null until a job asr writes them (KEHOACH 10.8)
+  noteText    String?
+  /// The picture detect ran on, which the boxes' pixels belong to; null when detect did not run
+  width       Int?
+  height      Int?
+  detectMs    Int?
+  sensors     Json?
+  latE7       Int?
+  lonE7       Int?
+  receivedAt  DateTime
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  device      Device       @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  detections  Detection[]
+
+  @@unique([deviceId, boot, captureSeq, uptimeMs])
+  @@index([listedAt, id])
+  @@index([deviceId, listedAt, id])
+}
+
+/// One box detect found, in the width x height pixels of its capture.
+model Detection {
+  id            BigInt  @id @default(autoincrement())
+  captureId     String
+  name          String
+  scorePermille Int
+  x1            Int
+  y1            Int
+  x2            Int
+  y2            Int
+  capture       Capture @relation(fields: [captureId], references: [id], onDelete: Cascade)
+
+  @@index([captureId])
+  @@index([name, captureId])
+}
+
+enum CaptureArrivalKind {
+  IMAGE
+  NOTE
+  RECORD
+}
+
+/// The newest of each part a board sent under one capture name: a whole file in the captures bucket, or the record
+/// with the uptimeMs it names; a Capture is written from them once the record's parts are all here (KEHOACH 10.6).
+model CaptureArrival {
+  deviceId   String
+  boot       BigInt
+  captureSeq BigInt
+  kind       CaptureArrivalKind
+  objectKey  String?
+  sha256     String?
+  bytes      Int?
+  record     Json?
+  uptimeMs   BigInt?
+  receivedAt DateTime
+  device     Device             @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@id([deviceId, boot, captureSeq, kind])
+  @@index([kind, deviceId])
 }

@@ -9,6 +9,9 @@ export const BOARD_EVENT = {
   sensors: "board.sensors",
   claim_ask: "board.claim_ask",
   roster: "board.roster",
+  image: "board.image",
+  note: "board.note",
+  record: "board.record",
 } as const satisfies Partial<Record<TopicId, string>>;
 
 export type BoardTopic = keyof typeof BOARD_EVENT;
@@ -20,4 +23,12 @@ export interface BoardMessage<T = unknown> {
   payload: T;
   receivedAt: Date;
   retained: boolean;
+}
+
+/** The payload of up/image and up/note on the bus: one whole file, every chunk's crc32 checked (KEHOACH 10.6). */
+export interface BoardFile {
+  boot: number;
+  seq: number;
+  flags: number;
+  bytes: Buffer;
 }
