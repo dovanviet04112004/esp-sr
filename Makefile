@@ -976,11 +976,20 @@ ASR_SPEC = cd ml && uv run python -c "from srpipe.core.config import data_paths,
   from srpipe.tts.engines import fast_model; tts = load_yaml(CONFIG); spec = tts['asr_fast']; \
   print(fast_model(tts, data_paths()['cache']), spec['model'] + '+' + spec['quantization'])"
 
+# The forced aligner of tts.yaml align, the one make spans uses: image, acoustic model, dictionary, their version, and
+# the cache folder make spans downloaded the models into. The service names itself mfa-<image tag>+<acoustic>@<version>,
+# short enough to sit beside the asr model in a transcript's 128-character model field.
+ALIGN_SPEC = cd ml && uv run python -c "from srpipe.core.config import data_paths, load_yaml; from srpipe.tts import CONFIG; \
+  a = load_yaml(CONFIG)['align']; print(a['image'], a['acoustic'], a['dictionary'], a['version'], \
+  data_paths()['cache'] / 'mfa' / a['version'])"
+
 .PHONY: speech-up
-speech-up: ## Build and start the asr service beside the web, on the CPU: every recording's words timed to the second (KEHOACH 10.8)
+speech-up: ## Build and start the asr and align services beside the web, on the CPU: every recording's words timed (KEHOACH 10.8)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
-	@set -- $$($(ASR_SPEC)); test -f "$$1/model.bin" || { echo "no CTranslate2 model at $$1"; exit 1; }; \
-	  cd deploy && ASR_MODEL_SRC="$$1" ASR_MODEL_NAME="$$2" docker compose --profile cpu up -d --build --wait asr
+	@set -- $$($(ASR_SPEC)) $$($(ALIGN_SPEC)); test -f "$$1/model.bin" || { echo "no CTranslate2 model at $$1"; exit 1; }; \
+	  test -f "$$7/pretrained_models/acoustic/$$4.zip" || { echo "no aligner models at $$7: run make spans once"; exit 1; }; \
+	  cd deploy && ASR_MODEL_SRC="$$1" ASR_MODEL_NAME="$$2" ALIGN_IMAGE="$$3" ALIGN_ACOUSTIC="$$4" ALIGN_DICTIONARY="$$5" \
+	  ALIGN_MODELS_SRC="$$7" ALIGN_MODEL_NAME="mfa-$${3##*:}+$$4@$$6" docker compose --profile cpu up -d --build --wait asr align
 
 web-up: ## Start the web system with the broker: profile web, images built from this tree (KEHOACH 10.13)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }

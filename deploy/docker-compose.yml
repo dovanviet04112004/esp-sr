@@ -139,6 +139,8 @@ services:
       BOARD_API_URL: ${BOARD_API_URL:-}
       # The asr service of the cpu profile; a recording waits in the transcribe queue while it is down (KEHOACH 10.8).
       ASR_URL: ${ASR_URL:-http://asr:8000}
+      # The align service beside it: while it is down words keep the asr service's times and a correction is refused.
+      ALIGN_URL: ${ALIGN_URL:-http://align:8000}
     ports:
       - "127.0.0.1:3001:3001"
     healthcheck:
@@ -189,6 +191,29 @@ services:
       ASR_BEAM_SIZE: 5
       # A recording longer than this is refused: a journal note is 30 s, a sample a few.
       ASR_MAX_SECONDS: 600
+    restart: unless-stopped
+
+  # Known words timed in a recording, a person's correction or a sample's phrase (KEHOACH 10.8): the Montreal Forced
+  # Aligner and models of ml/configs/common/tts.yaml align, which make speech-up passes in.
+  align:
+    profiles: [cpu]
+    container_name: sr-align
+    build:
+      context: ../worker/align
+      additional_contexts:
+        models: ${ALIGN_MODELS_SRC:-../worker/align}
+        srpipe: ../ml/src/srpipe
+        langvi: ../firmware/components/lang_vi/include
+      args:
+        ALIGN_IMAGE: ${ALIGN_IMAGE:-unset}
+        ALIGN_ACOUSTIC: ${ALIGN_ACOUSTIC:-unset}
+        ALIGN_DICTIONARY: ${ALIGN_DICTIONARY:-unset}
+    image: sr-align:local
+    environment:
+      ALIGN_MODEL_NAME: ${ALIGN_MODEL_NAME:-unset}
+      ALIGN_TIMEOUT_S: 180
+      # A request carries the WAV in base64: 8 MB holds about three minutes of 16 kHz speech.
+      ALIGN_MAX_BYTES: 8000000
     restart: unless-stopped
 
 volumes:
