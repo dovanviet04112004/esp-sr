@@ -16,6 +16,8 @@ import {
   ValidateNested,
 } from "class-validator";
 
+import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
+
 // The deviceId pattern of contracts/schema/status.schema.json: the broker's username for that board.
 export const DEVICE_ID = /^[A-Za-z0-9_-]{4,32}$/;
 const NAME_MAX = 64;
@@ -27,6 +29,10 @@ const CHIP_DOC = { enum: CHIPS, description: "Chip của board: esp32s3 hay esp3
 const BOARD_DOC = { description: "Loại board, như B hay C", example: "C" } as const;
 // A batch past this goes in more than one request.
 export const BATCH_MAX = 500;
+// The states the list filters by; online and offline only mean something for a board in the registry.
+export const SHOWS = ["online", "offline", "pending"] as const;
+export type Show = (typeof SHOWS)[number];
+const SEARCH_MAX = 64;
 
 export class DeviceOwnerView {
   @ApiProperty({ format: "uuid", description: "Mã tài khoản chủ board", example: "5f0c2a7e-1d2b-4c3a-9e8f-1a2b3c4d5e6f" })
@@ -206,4 +212,87 @@ export class UpdateDeviceDto {
   @IsOptional()
   @Matches(BOARD)
   board?: string;
+}
+
+export class ListDevicesDto extends OffsetPageDto {
+  @ApiPropertyOptional({ maxLength: SEARCH_MAX, description: "Tìm trong mã board, tên, tên hay email của chủ; không phân biệt dấu và hoa thường", example: "phong khach" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(SEARCH_MAX)
+  search?: string;
+
+  @ApiPropertyOptional({ enum: SHOWS, description: "online, offline: board trong sổ; pending: board chờ nhận, chỉ ADMIN, ENGINEER thấy", example: "online" })
+  @IsOptional()
+  @IsIn(SHOWS)
+  show?: Show;
+
+  @ApiPropertyOptional(CHIP_DOC)
+  @IsOptional()
+  @IsIn(CHIPS)
+  chip?: string;
+}
+
+export class DevicePageView {
+  @ApiProperty({ type: [DeviceView], description: "Các board của trang này" })
+  rows!: DeviceView[];
+
+  @ApiProperty({ description: "Số board khớp bộ lọc, dừng ở trần đếm", example: 128 })
+  total!: number;
+
+  @ApiProperty({ description: "false khi số đếm đã chạm trần và tổng thật còn lớn hơn", example: true })
+  totalIsExact!: boolean;
+}
+
+export class ChipCountsView {
+  @ApiProperty({ description: "Số board ESP32-S3", example: 12 })
+  esp32s3!: number;
+
+  @ApiProperty({ description: "Số board ESP32-S31", example: 3 })
+  esp32s31!: number;
+}
+
+export class DeviceCountsView {
+  @ApiProperty({ description: "Mọi board người gọi được thấy, kể cả board chờ nhận", example: 18 })
+  all!: number;
+
+  @ApiProperty({ description: "Board trong sổ đang online", example: 9 })
+  online!: number;
+
+  @ApiProperty({ description: "Board trong sổ đang offline", example: 6 })
+  offline!: number;
+
+  @ApiProperty({ description: "Board chờ nhận; luôn 0 với USER", example: 3 })
+  pending!: number;
+
+  @ApiProperty({ type: ChipCountsView, description: "Số board theo chip đã khai" })
+  chips!: ChipCountsView;
+}
+
+export class UpdateDevicesDto {
+  @ApiProperty({ type: [String], description: "Mã các board đổi cùng lúc", example: ["sr-30eda01e4630", "sr-3485188f7a70"] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(BATCH_MAX)
+  @Matches(DEVICE_ID, { each: true })
+  deviceIds!: string[];
+
+  @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Chủ mới của cả loạt; null bỏ chủ; không gửi thì giữ chủ cũ", example: "5f0c2a7e-1d2b-4c3a-9e8f-1a2b3c4d5e6f" })
+  @IsOptional()
+  @IsUUID()
+  ownerId?: string | null;
+
+  @ApiPropertyOptional(CHIP_DOC)
+  @IsOptional()
+  @IsIn(CHIPS)
+  chip?: string;
+
+  @ApiPropertyOptional(BOARD_DOC)
+  @IsOptional()
+  @Matches(BOARD)
+  board?: string;
+}
+
+export class UpdatedDevicesView {
+  @ApiProperty({ type: [String], description: "Mã các board đã đổi; mã không có trong sổ thì không có ở đây", example: ["sr-30eda01e4630"] })
+  updated!: string[];
 }

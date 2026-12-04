@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
@@ -6,15 +6,21 @@ import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { Scoped } from "../../common/decorators/scoped.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import type { Page } from "../../common/dto/pagination.dto.js";
 import { DevicesService } from "./devices.service.js";
 import {
   AcceptDevicesDto,
   AddDevicesDto,
   AddDevicesView,
+  DeviceCountsView,
   DeviceDetailView,
   DeviceOwnerView,
+  DevicePageView,
   DeviceView,
+  ListDevicesDto,
   UpdateDeviceDto,
+  UpdateDevicesDto,
+  UpdatedDevicesView,
 } from "./dto/device.dto.js";
 
 @ApiTags("devices")
@@ -25,24 +31,21 @@ export class DevicesController {
 
   @Get()
   @ApiOperation({
-    summary: "Sổ thiết bị: các board đã nhận, đang online trước",
-    description: "Kèm heartbeat và sensors mới nhất của mỗi board. USER chỉ thấy board của mình.",
+    summary: "Sổ thiết bị theo trang: tìm, lọc theo trạng thái và chip, board chờ nhận trước",
+    description:
+      "Kèm heartbeat và sensors mới nhất của mỗi board. Lọc offline thì board offline lâu nhất trước. USER chỉ thấy board trong sổ của mình; lọc pending với USER ra rỗng.",
   })
-  @ApiOkResponse({ type: [DeviceView], description: "Các board người gọi được thấy" })
-  list(@CurrentViewer() viewer: Viewer): Promise<DeviceView[]> {
-    return this.devices.list(viewer);
+  @ApiOkResponse({ type: DevicePageView, description: "Một trang board và tổng số khớp bộ lọc" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  list(@Query() query: ListDevicesDto, @CurrentViewer() viewer: Viewer): Promise<Page<DeviceView>> {
+    return this.devices.list(viewer, query);
   }
 
-  @Get("pending")
-  @Roles("ADMIN", "ENGINEER")
-  @ApiOperation({
-    summary: "Board chờ nhận: đã nối broker nhưng chưa có trong sổ",
-    description: "Trạng thái và tin mới nhất của chúng vẫn cập nhật, để người nhận biết mình nhận gì (KẾ HOẠCH §10.6).",
-  })
-  @ApiOkResponse({ type: [DeviceView], description: "Các board chờ nhận, nghe thấy gần nhất trước" })
-  @ApiErrors(HttpStatus.FORBIDDEN)
-  pending(): Promise<DeviceView[]> {
-    return this.devices.pending();
+  @Get("counts")
+  @ApiOperation({ summary: "Số board theo trạng thái và theo chip, cho các lựa chọn của bộ lọc và số chờ nhận trên thanh bên" })
+  @ApiOkResponse({ type: DeviceCountsView, description: "Số đếm trong phạm vi người gọi được thấy" })
+  counts(@CurrentViewer() viewer: Viewer): Promise<DeviceCountsView> {
+    return this.devices.counts(viewer);
   }
 
   @Get("owners")
@@ -77,6 +80,20 @@ export class DevicesController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.FORBIDDEN)
   accept(@Body() body: AcceptDevicesDto, @CurrentViewer() viewer: Viewer): Promise<DeviceView[]> {
     return this.devices.accept(body, viewer);
+  }
+
+  @Post("update-many")
+  @Roles("ADMIN", "ENGINEER")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Đổi chủ, chip hay loại board của nhiều board cùng lúc",
+    description: "Trường không gửi thì giữ nguyên; không gửi trường nào thì trả NOTHING_TO_CHANGE. Mỗi board một dòng kiểm toán.",
+  })
+  @ApiOkResponse({ type: UpdatedDevicesView, description: "Mã các board đã đổi" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.FORBIDDEN)
+  updateMany(@Body() body: UpdateDevicesDto, @CurrentViewer() viewer: Viewer): Promise<UpdatedDevicesView> {
+    return this.devices.updateMany(body, viewer);
   }
 
   @Get(":deviceId")

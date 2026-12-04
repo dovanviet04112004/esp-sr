@@ -8,20 +8,28 @@ import type { HeartbeatPayload } from "../../common/generated/heartbeat.js";
 import type { SensorsPayload } from "../../common/generated/sensors.js";
 import type { StatusPayload } from "../../common/generated/status.js";
 import type { TelemetryPayload } from "../../common/generated/telemetry.js";
+import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
+import type { Page } from "../../common/dto/pagination.dto.js";
 import { deviceScope } from "../../common/guards/scope.guard.js";
-import { PrismaService } from "../../database/prisma.service.js";
+import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
 import { normalEmail } from "../auth/auth.types.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
-import type {
-  AcceptDevicesDto,
-  AddDevicesDto,
-  AddDevicesView,
-  DeviceDetailView,
-  DeviceOwnerView,
-  DeviceView,
-  UpdateDeviceDto,
+import {
+  CHIPS,
+  type AcceptDevicesDto,
+  type AddDevicesDto,
+  type AddDevicesView,
+  type DeviceCountsView,
+  type DeviceDetailView,
+  type DeviceOwnerView,
+  type DeviceView,
+  type ListDevicesDto,
+  type Show,
+  type UpdateDeviceDto,
+  type UpdateDevicesDto,
+  type UpdatedDevicesView,
 } from "./dto/device.dto.js";
 import { BOARD_FEED, type BoardFeed } from "./devices.feed.js";
 
@@ -36,6 +44,12 @@ type Snapped = Omit<Prisma.DeviceSnapshotUncheckedCreateInput, "deviceId">;
 type Held = Device & { owner: Pick<User, "id" | "name" | "email"> | null; snapshot: DeviceSnapshot | null };
 
 const HELD = { owner: { select: { id: true, name: true, email: true } }, snapshot: true } as const;
+
+const SHOWN: Record<Show, Prisma.DeviceWhereInput> = {
+  online: { status: "ACTIVE", online: true },
+  offline: { status: "ACTIVE", online: false },
+  pending: { status: "PENDING" },
+};
 
 function viewOf(device: Held): DeviceView {
   return {
@@ -62,18 +76,48 @@ export class DevicesService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(viewer: Viewer): Promise<DeviceView[]> {
-    const devices = await this.db.device.findMany({
-      where: { status: "ACTIVE", ...deviceScope(viewer) },
-      orderBy: [{ online: "desc" }, { deviceId: "asc" }],
-      include: HELD,
-    });
-    return devices.map(viewOf);
+  /** One page of the boards this viewer may see, waiting ones first, matched and filtered in SQL (KEHOACH 10.12). */
+  async list(viewer: Viewer, query: ListDevicesDto): Promise<Page<DeviceView>> {
+    const term = query.search?.trim();
+    const named = term ? await this.named(term) : null;
+    const where: Prisma.DeviceWhereInput = {
+      AND: [
+        this.seen(viewer),
+        query.show ? SHOWN[query.show] : {},
+        query.chip ? { chip: query.chip } : {},
+        named ? { deviceId: { in: named } } : {},
+      ],
+    };
+    // Offline longest first under that filter, so the boards to go and look at lead.
+    const orderBy: Prisma.DeviceOrderByWithRelationInput[] =
+      query.show === "offline"
+        ? [{ lastSeenAt: { sort: "asc", nulls: "first" } }, { deviceId: "asc" }]
+        : [{ status: "asc" }, { deviceId: "asc" }];
+    const [rows, found] = await Promise.all([
+      this.db.device.findMany({ where, orderBy, skip: query.skip, take: query.take, include: HELD }),
+      this.db.device.count({ where, take: COUNT_CEILING + 1 }),
+    ]);
+    return { rows: rows.map(viewOf), ...countedTo(found) };
   }
 
-  async pending(): Promise<DeviceView[]> {
-    const devices = await this.db.device.findMany({ where: { status: "PENDING" }, orderBy: { lastSeenAt: "desc" }, include: HELD });
-    return devices.map(viewOf);
+  /** How many boards stand in each state and on each chip, for the filter's choices and the menu's waiting count. */
+  async counts(viewer: Viewer): Promise<DeviceCountsView> {
+    const grouped = await this.db.device.groupBy({
+      by: ["status", "online", "chip"],
+      where: this.seen(viewer),
+      _count: { _all: true },
+    });
+    const counts: DeviceCountsView = { all: 0, online: 0, offline: 0, pending: 0, chips: { esp32s3: 0, esp32s31: 0 } };
+    for (const row of grouped) {
+      const many = row._count._all;
+      counts.all += many;
+      counts[row.status === "PENDING" ? "pending" : row.online ? "online" : "offline"] += many;
+      const chip = CHIPS.find((one) => one === row.chip);
+      if (chip) {
+        counts.chips[chip] += many;
+      }
+    }
+    return counts;
   }
 
   /** The accounts a board can be given to: open USER accounts. */
@@ -208,6 +252,33 @@ export class DevicesService {
     return viewOf(device);
   }
 
+  /** Give many boards one owner, chip or board kind at once; only boards in the registry move, each audited. */
+  async updateMany(body: UpdateDevicesDto, viewer: Viewer): Promise<UpdatedDevicesView> {
+    const patch = { ownerId: body.ownerId, chip: body.chip, board: body.board };
+    if (Object.values(patch).every((value) => value === undefined)) {
+      throw new BadRequestException("NOTHING_TO_CHANGE");
+    }
+    if (body.ownerId && !(await this.db.user.count({ where: { id: body.ownerId, role: "USER", active: true } }))) {
+      throw new BadRequestException("OWNER_NOT_FOUND");
+    }
+    const before = await this.db.device.findMany({ where: { deviceId: { in: body.deviceIds }, ...this.seen(viewer) } });
+    const ids = before.map((one) => one.deviceId);
+    await this.db.device.updateMany({ where: { deviceId: { in: ids } }, data: patch });
+    const after = await this.db.device.findMany({ where: { deviceId: { in: ids } }, include: HELD });
+    const was = new Map(before.map((one) => [one.deviceId, one]));
+    for (const device of after) {
+      await this.audit.record({
+        actorId: viewer.userId,
+        action: AUDIT_ACTIONS.DEVICE_UPDATE,
+        subject: AUDIT_SUBJECTS.DEVICE,
+        subjectId: device.deviceId,
+        meta: trail(was.get(device.deviceId) ?? {}, patch),
+      });
+      this.announce("device", device);
+    }
+    return { updated: after.map((one) => one.deviceId).sort() };
+  }
+
   @OnEvent(BOARD_EVENT.status, LOUD)
   async onStatus(message: BoardMessage<StatusPayload>): Promise<void> {
     const online = message.payload.state === "ONLINE";
@@ -261,6 +332,21 @@ export class DevicesService {
       },
     });
     this.publish("event", device, message.payload);
+  }
+
+  // A USER sees only boards taken into the registry and given to them (KEHOACH 10.4).
+  private seen(viewer: Viewer): Prisma.DeviceWhereInput {
+    return viewer.role === "USER" ? { status: "ACTIVE", ...deviceScope(viewer) } : {};
+  }
+
+  private async named(term: string): Promise<string[]> {
+    const rows = await this.db.$queryRaw<{ deviceId: string }[]>`
+      SELECT d."deviceId" FROM "Device" d LEFT JOIN "User" u ON u."id" = d."ownerId"
+       WHERE ${codeHas(Prisma.sql`d."deviceId"`, term)}
+          OR ${foldedHas(Prisma.sql`coalesce(d."name", '')`, term)}
+          OR ${foldedHas(Prisma.sql`coalesce(u."name", '')`, term)}
+          OR ${codeHas(Prisma.sql`coalesce(u."email", '')`, term)}`;
+    return rows.map((one) => one.deviceId);
   }
 
   // A board the registry has never seen arrives as PENDING, so a fresh board needs no typing to be found (KEHOACH 10.6).

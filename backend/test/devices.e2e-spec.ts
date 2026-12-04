@@ -35,6 +35,8 @@ describe("device registry and the live feed (e2e)", () => {
   const listed = [`sr-t6a-${run}`, `sr-t6b-${run}`];
   const users = {} as Record<Who, { id: string; email: string; token: string }>;
   const sockets: Socket[] = [];
+  const ids = async (who: Who, query: string) =>
+    ((await as(who).get(`/api/devices?${query}`)).body.rows as { deviceId: string }[]).map((one) => one.deviceId);
 
   const as = (who: Who) => ({
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
@@ -101,10 +103,9 @@ describe("device registry and the live feed (e2e)", () => {
     const row = await db.device.findUnique({ where: { deviceId: board } });
     assert.equal(row?.status, "PENDING");
     assert.equal(row?.online, true);
-    const pending = await as("engineer").get("/api/devices/pending");
-    assert.ok((pending.body as { deviceId: string }[]).some((one) => one.deviceId === board));
-    assert.ok(!(((await as("engineer").get("/api/devices")).body as { deviceId: string }[]).some((one) => one.deviceId === board)));
-    assert.equal((await as("owner").get("/api/devices/pending")).status, 403);
+    assert.ok((await ids("engineer", `show=pending&search=${board}`)).includes(board));
+    assert.ok(!(await ids("engineer", `show=online&search=${board}`)).includes(board));
+    assert.deepEqual(await ids("owner", `show=pending&search=${board}`), []);
   });
 
   it("refuses a report off its schema and changes nothing", async () => {
@@ -131,10 +132,8 @@ describe("device registry and the live feed (e2e)", () => {
     assert.equal(res.status, 200, res.text);
     const taken = (res.body as { status: string; chip: string; board: string }[])[0];
     assert.deepEqual([taken?.status, taken?.chip, taken?.board], ["ACTIVE", "esp32s3", "C"]);
-    const mine = (await as("owner").get("/api/devices")).body as { deviceId: string }[];
-    assert.ok(mine.some((one) => one.deviceId === board));
-    const theirs = (await as("stranger").get("/api/devices")).body as { deviceId: string }[];
-    assert.ok(!theirs.some((one) => one.deviceId === board));
+    assert.ok((await ids("owner", `search=${board}`)).includes(board));
+    assert.ok(!(await ids("stranger", `search=${board}`)).includes(board));
     assert.equal((await as("stranger").get(`/api/devices/${board}`)).body.message, "DEVICE_NOT_FOUND");
   });
 
@@ -199,6 +198,38 @@ describe("device registry and the live feed (e2e)", () => {
     const row = await db.device.findUnique({ where: { deviceId: listed[0] } });
     assert.equal(row?.status, "ACTIVE");
     assert.equal(row?.ownerId, users.owner.id);
+  });
+
+  it("finds a board by its name without marks, pages the list and counts it", async () => {
+    assert.deepEqual(await ids("engineer", `search=${encodeURIComponent(`phong khach ${run}`)}`), []);
+    await request(app.getHttpServer())
+      .patch(`/api/devices/${listed[0]}`)
+      .set("Authorization", `Bearer ${users.engineer.token}`)
+      .send({ name: `Phòng khách ${run}` });
+    assert.deepEqual(await ids("engineer", `search=${encodeURIComponent(`phong khach ${run}`)}`), [listed[0]]);
+    assert.deepEqual(await ids("engineer", `search=${encodeURIComponent(`%${run}`)}`), [], "a typed % matches only itself");
+    const first = await as("engineer").get(`/api/devices?search=${run}&take=1`);
+    assert.equal(first.body.rows.length, 1);
+    assert.equal(first.body.total, 2);
+    assert.equal(first.body.totalIsExact, true);
+    const second = await as("engineer").get(`/api/devices?search=${run}&take=1&skip=1`);
+    assert.notEqual(second.body.rows[0].deviceId, first.body.rows[0].deviceId);
+    const counts = (await as("owner").get("/api/devices/counts")).body as { all: number; pending: number };
+    assert.equal(counts.pending, 0);
+    assert.equal(counts.all, (await as("owner").get("/api/devices")).body.total);
+  });
+
+  it("gives many boards one chip at once, staff only and only boards that exist", async () => {
+    const res = await as("engineer")
+      .post("/api/devices/update-many")
+      .send({ deviceIds: [board, listed[0], `sr-none-${run}`], chip: "esp32s31" });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.body.updated, [board, listed[0]].sort());
+    const rows = await db.device.findMany({ where: { deviceId: { in: [board, listed[0]] } } });
+    assert.ok(rows.every((one) => one.chip === "esp32s31"));
+    assert.equal((await as("owner").post("/api/devices/update-many").send({ deviceIds: [board], chip: "esp32s3" })).status, 403);
+    const empty = await as("engineer").post("/api/devices/update-many").send({ deviceIds: [board] });
+    assert.equal(empty.body.message, "NOTHING_TO_CHANGE");
   });
 
   it("tells staff and the board's owner as reports arrive, and nobody else", async () => {

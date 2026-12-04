@@ -1,9 +1,13 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 
 import type { Env } from "../config/env.schema.js";
+
+// A typed % or _ matches only itself: each is escaped before it reaches LIKE.
+const LIKE_WILDCARDS = String.raw`([\\%_])`;
+const LIKE_AS_ITSELF = String.raw`\\\1`;
 
 /** The one Prisma connection, opened with the app and closed with it. */
 @Injectable()
@@ -19,4 +23,24 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   async onModuleDestroy(): Promise<void> {
     await this.$disconnect();
   }
+}
+
+/** Text as the search compares it: lower case with its marks folded away, so "phong" finds "Phòng" (KEHOACH 10.12). */
+export function folded(column: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`f_unaccent(lower(${column}))`;
+}
+
+function typed(term: string, fold: boolean): Prisma.Sql {
+  const text = Prisma.sql`${term.normalize("NFC")}::text`;
+  return Prisma.sql`regexp_replace(${fold ? folded(text) : text}, ${LIKE_WILDCARDS}::text, ${LIKE_AS_ITSELF}::text, 'g')`;
+}
+
+/** `column` holds the typed term anywhere, both folded. */
+export function foldedHas(column: Prisma.Sql, term: string): Prisma.Sql {
+  return Prisma.sql`${folded(column)} LIKE ('%' || ${typed(term, true)} || '%')`;
+}
+
+/** A code such as a deviceId or an email holds the typed term anywhere, case ignored. */
+export function codeHas(column: Prisma.Sql, term: string): Prisma.Sql {
+  return Prisma.sql`${column} ILIKE ('%' || ${typed(term, false)} || '%')`;
 }
