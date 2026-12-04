@@ -7,8 +7,9 @@ import { z } from "zod";
 import { type SamplePlanPayload, samplePlanSchema } from "./sample_plan.js";
 import { type SampleResultPayload, sampleResultSchema } from "./sample_result.js";
 
-/** What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH 10.7): whether it has a session with the server, the work as sample_plan holds it, the take that runs, the last take's fate on the board, and the newest results as sample_result holds them. */
+/** What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH 10.7): which board it is, whether it has a session with the server, the work as sample_plan holds it, the take that runs, the last take's fate on the board, and the newest results as sample_result holds them. */
 export interface WebStatePayload {
+  deviceId: string;
   online: boolean;
   plan?: SamplePlanPayload;
   recording?: {
@@ -26,6 +27,7 @@ export interface WebStatePayload {
 }
 
 export const webStateSchema = z.strictObject({
+  deviceId: z.string().max(32).regex(new RegExp("^[A-Za-z0-9_-]{4,32}$", "u")),
   online: z.boolean(),
   plan: samplePlanSchema.optional(),
   recording: z.strictObject({

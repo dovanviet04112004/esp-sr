@@ -3747,6 +3747,7 @@ static inline cJSON *web_state_done_to_json(const web_state_done_t *in)
 }
 
 typedef struct {
+    char device_id[33];
     bool online;
     sample_plan_t plan;
     web_state_recording_t recording;
@@ -3767,6 +3768,12 @@ static inline bool web_state_from_json(const cJSON *root, web_state_t *out)
     if (!cJSON_IsObject(root) || out == NULL) { return false; }
     memset(out, 0, sizeof(*out));
     const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "deviceId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->device_id)) { return false; }
+        strcpy(out->device_id, item->valuestring);
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "online");
     if (item == NULL) { return false; }
     if (item != NULL) {
@@ -3814,6 +3821,7 @@ static inline cJSON *web_state_to_json(const web_state_t *in)
     if (in == NULL) { return NULL; }
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "deviceId", in->device_id);
     cJSON_AddBoolToObject(root, "online", in->online);
     if (in->has_plan) {
         cJSON_AddItemToObject(root, "plan", sample_plan_to_json(&in->plan));

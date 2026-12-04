@@ -386,6 +386,7 @@ class WebStateDone(TypedDict):
 
 
 class WebState(TypedDict):
+    deviceId: str
     online: bool
     plan: NotRequired["SamplePlan"]
     recording: NotRequired[WebStateRecording]
@@ -984,13 +985,14 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/web_state',
      'title': 'web_state',
      'description': 'What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH '
-                    '10.7): whether it has a session with the server, the work as sample_plan holds it, the take '
-                    "that runs, the last take's fate on the board, and the newest results as sample_result holds "
-                    'them.',
+                    '10.7): which board it is, whether it has a session with the server, the work as sample_plan '
+                    "holds it, the take that runs, the last take's fate on the board, and the newest results as "
+                    'sample_result holds them.',
      'type': 'object',
      'additionalProperties': False,
-     'required': ['online', 'results'],
-     'properties': {'online': {'type': 'boolean'},
+     'required': ['deviceId', 'online', 'results'],
+     'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
+                    'online': {'type': 'boolean'},
                     'plan': {'$ref': 'sample_plan'},
                     'recording': {'type': 'object',
                                   'additionalProperties': False,

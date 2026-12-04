@@ -2,14 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/web_state",
   "title": "web_state",
-  "description": "What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH 10.7): whether it has a session with the server, the work as sample_plan holds it, the take that runs, the last take's fate on the board, and the newest results as sample_result holds them.",
+  "description": "What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH 10.7): which board it is, whether it has a session with the server, the work as sample_plan holds it, the take that runs, the last take's fate on the board, and the newest results as sample_result holds them.",
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "deviceId",
     "online",
     "results"
   ],
   "properties": {
+    "deviceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{4,32}$",
+      "maxLength": 32
+    },
     "online": {
       "type": "boolean"
     },

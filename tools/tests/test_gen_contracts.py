@@ -374,8 +374,25 @@ class GeneratedTsTests(unittest.TestCase):
             ("sampleResult", {"takeId": TAKE, "verdict": "MAYBE"}, False),
             ("webAction", {"op": "RECORD", "takeId": TAKE}, True),
             ("webAction", {"op": "RECORD"}, False),
-            ("webState", {"online": True, "plan": PLAN, "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}]}, True),
-            ("webState", {"online": True, "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}] * 9}, False),
+            (
+                "webState",
+                {
+                    "deviceId": "sr-30eda01e4630",
+                    "online": True,
+                    "plan": PLAN,
+                    "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}],
+                },
+                True,
+            ),
+            (
+                "webState",
+                {
+                    "deviceId": "sr-30eda01e4630",
+                    "online": True,
+                    "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}] * 9,
+                },
+                False,
+            ),
             ("detections", {**DETECTIONS, "boxes": [{**BOX, "name": "per\u0001son"}]}, False),
             ("detections", {**DETECTIONS, "boxes": [{**BOX, "scorePermille": 1001}]}, False),
         ]
