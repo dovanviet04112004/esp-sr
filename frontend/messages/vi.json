@@ -388,6 +388,11 @@
     "sendFailed": "Chưa gửi được: máy chủ không trả lời.",
     "brokerDown": "Chưa gửi được: api đang không nối broker MQTT.",
     "deleteBody": "Bộ này có {count, number} lệnh.",
-    "deleteFailed": "Chưa xoá được: còn board dùng bộ này, hay máy chủ không trả lời."
+    "deleteFailed": "Chưa xoá được: còn board dùng bộ này, hay máy chủ không trả lời.",
+    "repeatedIdAt": "Mã này trùng dòng {line, number}",
+    "repeatedTextAt": "Câu này trùng dòng {line, number}",
+    "fixFirst": "Sửa các ô báo đỏ rồi mới lưu được",
+    "fillFirst": "Còn dòng thiếu mã hay câu",
+    "jsonTied": "File có lệnh trùng mã hay trùng câu ở các dòng {lines}; sửa file rồi dán lại."
   }
 }

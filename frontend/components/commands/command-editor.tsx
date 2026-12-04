@@ -3,6 +3,7 @@
 import { Button, Input } from "@cloudflare/kumo";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
+import { useId, type ComponentProps } from "react";
 
 import { commandSetSchema } from "@/lib/generated/command_set";
 
@@ -51,6 +52,46 @@ export function sendable(lines: EditedLine[]): { id: string; text: string; respo
   return lines.map(({ id, text, response }) => ({ id: id.trim(), text: text.trim(), ...(response?.trim() ? { response: response.trim() } : {}) }));
 }
 
+// A line as the board compares lines, spelled as the api's command-rules.ts spells it; the api stays the judge.
+function normalised(line: string): string {
+  return line.normalize("NFC").toLowerCase().split(/\s+/u).filter(Boolean).join(" ");
+}
+
+type SayHere = (key: "repeatedIdAt" | "repeatedTextAt" | "badField", values?: { line: number }) => string;
+
+/** What is wrong with the lines as they stand, found while typing so nothing waits for Save (KEHOACH 10.6):
+ *  an id or a line an earlier or later row already holds, named by that row's number, and a code off its pattern.
+ */
+export function faultsIn(lines: CommandLine[], say: SayHere): Faults {
+  const faults: Faults = {};
+  const note = (at: number, field: "id" | "text" | "response", message: string) => {
+    faults[at] = { ...faults[at], [field]: message };
+  };
+  const ids = lines.map((one) => one.id.trim());
+  const texts = lines.map((one) => normalised(one.text));
+  lines.forEach((line, at) => {
+    const sameId = ids[at] ? ids.findIndex((one, other) => other !== at && one === ids[at]) : -1;
+    const sameText = texts[at] ? texts.findIndex((one, other) => other !== at && one === texts[at]) : -1;
+    if (ids[at] && !LINE.id.safeParse(ids[at]).success) {
+      note(at, "id", say("badField"));
+    } else if (sameId >= 0) {
+      note(at, "id", say("repeatedIdAt", { line: sameId + 1 }));
+    }
+    if (sameText >= 0) {
+      note(at, "text", say("repeatedTextAt", { line: sameText + 1 }));
+    }
+    if (line.response?.trim() && !LINE.id.safeParse(line.response.trim()).success) {
+      note(at, "response", say("badField"));
+    }
+  });
+  return faults;
+}
+
+/** Whether every line has the id and the words a command needs. */
+export function complete(lines: CommandLine[]): boolean {
+  return lines.every((one) => one.id.trim() !== "" && one.text.trim() !== "");
+}
+
 /** Which line and field each path of an api refusal names, such as commands.3.text. */
 export function faultsOf(code: string, fields: string[], say: (key: "repeatedId" | "repeatedText" | "badField") => string): Faults {
   const faults: Faults = {};
@@ -63,6 +104,24 @@ export function faultsOf(code: string, fields: string[], say: (key: "repeatedId"
     faults[Number(at)] = { ...faults[Number(at)], [field]: message };
   }
   return faults;
+}
+
+/** One field of a row: named for assistive tech though the grid shows no label, its fault spelled under it.
+ *  Kumo's own `error` gives an unlabelled input an empty aria-labelledby, which takes its name away.
+ */
+function Cell({ label, fault, ...input }: { label: string; fault?: string } & ComponentProps<typeof Input>) {
+  const id = useId();
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs text-kumo-subtle sm:hidden">{label}</span>
+      <Input aria-label={label} aria-invalid={fault ? true : undefined} aria-describedby={fault ? id : undefined} variant={fault ? "error" : "default"} {...input} />
+      {fault ? (
+        <p id={id} className="m-0 text-sm text-pretty text-kumo-danger">
+          {fault}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 /** The commands of a set as rows to edit in place: id, line and reply, reorder, drop, add (KEHOACH 10.12). */
@@ -107,37 +166,34 @@ export function CommandEditor({
           <li key={line.key} className="flex items-start gap-2 border-b border-kumo-hairline pb-3 last:border-0">
             <span className="w-6 shrink-0 pt-2 text-sm text-kumo-subtle tabular-nums">{at + 1}</span>
             <div className={kFields}>
-              <span className="text-xs text-kumo-subtle sm:hidden">{t("id")}</span>
-              <Input
-                aria-label={t("id")}
+              <Cell
+                label={t("id")}
+                fault={faults[at]?.id}
                 placeholder={t("idHint")}
                 className="w-full font-mono"
                 maxLength={ID_MAX}
                 value={line.id}
                 disabled={disabled}
-                error={faults[at]?.id}
                 onChange={(e) => edit(at, { id: e.target.value.toLowerCase() })}
               />
-              <span className="text-xs text-kumo-subtle sm:hidden">{t("text")}</span>
-              <Input
-                aria-label={t("text")}
+              <Cell
+                label={t("text")}
+                fault={faults[at]?.text}
                 placeholder={t("textHint")}
                 className="w-full"
                 maxLength={TEXT_MAX}
                 value={line.text}
                 disabled={disabled}
-                error={faults[at]?.text}
                 onChange={(e) => edit(at, { text: e.target.value })}
               />
-              <span className="text-xs text-kumo-subtle sm:hidden">{t("response")}</span>
-              <Input
-                aria-label={t("response")}
+              <Cell
+                label={t("response")}
+                fault={faults[at]?.response}
                 placeholder={t("responseHint")}
                 className="w-full font-mono"
                 maxLength={ID_MAX}
                 value={line.response ?? ""}
                 disabled={disabled}
-                error={faults[at]?.response}
                 onChange={(e) => edit(at, { response: e.target.value || null })}
               />
             </div>

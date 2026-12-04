@@ -388,6 +388,11 @@
     "sendFailed": "Not sent: the server did not answer.",
     "brokerDown": "Not sent: the api is not connected to the MQTT broker.",
     "deleteBody": "This set holds {count, number} commands.",
-    "deleteFailed": "Not deleted: a board still uses the set, or the server did not answer."
+    "deleteFailed": "Not deleted: a board still uses the set, or the server did not answer.",
+    "repeatedIdAt": "Line {line, number} has this id",
+    "repeatedTextAt": "Line {line, number} has this line",
+    "fixFirst": "Fix the fields marked red before saving",
+    "fillFirst": "A line still lacks its id or its words",
+    "jsonTied": "The file repeats an id or a line at commands {lines}; fix it and paste again."
   }
 }

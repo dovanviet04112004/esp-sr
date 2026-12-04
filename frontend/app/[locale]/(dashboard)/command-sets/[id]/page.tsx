@@ -7,7 +7,16 @@ import { useParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
-import { CommandEditor, editable, faultsOf, sendable, type CommandSetDetail, type EditedLine } from "@/components/commands/command-editor";
+import {
+  CommandEditor,
+  complete,
+  editable,
+  faultsIn,
+  faultsOf,
+  sendable,
+  type CommandSetDetail,
+  type EditedLine,
+} from "@/components/commands/command-editor";
 import { DeviceCell, OnlinePill } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { Failed } from "@/components/ui/failed";
@@ -66,7 +75,11 @@ export default function CommandSetPage() {
 
   const dirty = held !== undefined && lines !== null && JSON.stringify(sendable(lines)) !== JSON.stringify(sendable(editable(held.commands)));
   const refusal = save.error instanceof ApiError ? save.error : null;
-  const faults = refusal ? faultsOf(refusal.code, refusal.fields, (key) => t(key)) : {};
+  const typed = lines ? faultsIn(lines, (key, values) => t(key, values)) : {};
+  const wrong = Object.keys(typed).length > 0;
+  const unfinished = lines !== null && !complete(lines);
+  // The api's own refusal shows only for what the check while typing could not see.
+  const faults = wrong || !refusal ? typed : faultsOf(refusal.code, refusal.fields, (key) => t(key));
   const resendFault = resend.error instanceof ApiError && resend.error.code === "BROKER_DOWN" ? t("brokerDown") : t("sendFailed");
 
   return (
@@ -157,7 +170,15 @@ export default function CommandSetPage() {
           </LayerCard.Secondary>
           <LayerCard.Primary className="flex flex-col gap-4">
             {lines ? (
-              <CommandEditor lines={lines} onChange={setLines} faults={faults} disabled={save.isPending} />
+              <CommandEditor
+                lines={lines}
+                onChange={(next) => {
+                  setLines(next);
+                  save.reset();
+                }}
+                faults={faults}
+                disabled={save.isPending}
+              />
             ) : (
               <SkeletonLine minWidth={40} maxWidth={90} />
             )}
@@ -166,11 +187,13 @@ export default function CommandSetPage() {
             ) : null}
             {dirty ? (
               <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kumo-hairline pt-4">
-                <span className="me-auto text-sm text-kumo-subtle">{held && held.deviceCount > 0 ? t("saveThenSend") : t("unsaved")}</span>
+                <span className={wrong || unfinished ? "me-auto text-sm text-kumo-danger" : "me-auto text-sm text-kumo-subtle"}>
+                  {wrong ? t("fixFirst") : unfinished ? t("fillFirst") : held && held.deviceCount > 0 ? t("saveThenSend") : t("unsaved")}
+                </span>
                 <Button variant="secondary" disabled={save.isPending} onClick={() => held && setLines(editable(held.commands))}>
                   {t("discard")}
                 </Button>
-                <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
+                <Button variant="primary" loading={save.isPending} disabled={wrong || unfinished} onClick={() => save.mutate()}>
                   {t("save")}
                 </Button>
               </div>

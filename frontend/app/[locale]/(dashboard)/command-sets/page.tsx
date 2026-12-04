@@ -6,7 +6,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
-import type { CommandSetDetail, CommandSetRow } from "@/components/commands/command-editor";
+import { faultsIn, type CommandSetDetail, type CommandSetRow } from "@/components/commands/command-editor";
 import { useCommandSets } from "@/components/commands/send-set";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
@@ -164,7 +164,11 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
       : make.error instanceof ApiError && make.error.code === "COMMAND_REPEATED"
         ? t("pastedRepeated")
         : t("saveFailed");
-  const ready = name.trim() !== "" && (source !== PASTE || parsed?.success === true);
+  // Lines of a pasted file that tie with another, found before the api is asked.
+  const tied = parsed?.success
+    ? Object.keys(faultsIn(parsed.data.map((one) => ({ ...one, response: one.response ?? null })), () => "")).map((at) => Number(at) + 1)
+    : [];
+  const ready = name.trim() !== "" && (source !== PASTE || (parsed?.success === true && tied.length === 0));
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={make.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
@@ -186,7 +190,7 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
             {source === PASTE ? (
               <Textarea
                 label={t("json")}
-                description={pasted && !parsed?.success ? t("jsonBad") : t("jsonHint")}
+                description={pasted && !parsed?.success ? t("jsonBad") : tied.length > 0 ? t("jsonTied", { lines: tied.join(", ") }) : t("jsonHint")}
                 rows={6}
                 className="font-mono"
                 value={pasted}
