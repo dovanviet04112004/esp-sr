@@ -22,6 +22,7 @@ import {
 import { AcceptDevices, ClaimLink, EditDevice, SetConfig } from "@/components/devices/owner-dialogs";
 import { ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
+import { UpdateCard } from "@/components/releases/rollout";
 import { Failed } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
@@ -147,6 +148,7 @@ function Device() {
           <div className="flex flex-col gap-6">
             {tab === "status" ? (
               <>
+                {staff && !waiting ? <UpdateCard deviceId={held.deviceId} /> : null}
                 <HealthCard device={held} />
                 {held.telemetry ? <SoundCard device={held} /> : null}
                 {held.sensors ? <SensorsCard device={held} /> : null}

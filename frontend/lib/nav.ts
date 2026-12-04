@@ -1,5 +1,6 @@
 import type { Icon as IconType } from "@phosphor-icons/react";
 import {
+  ArrowsClockwiseIcon,
   CameraIcon,
   CpuIcon,
   DatabaseIcon,
@@ -90,6 +91,7 @@ const NAV: NavGroup[] = [
       { href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, badge: "pending" },
       { href: "/captures", key: "captures", icon: CameraIcon, roles: EVERYONE },
       { href: "/releases", key: "releasesList", icon: RocketLaunchIcon, roles: STAFF, section: "shipping" },
+      { href: "/rollouts", key: "rollouts", icon: ArrowsClockwiseIcon, roles: STAFF, section: "shipping" },
     ],
   },
   {

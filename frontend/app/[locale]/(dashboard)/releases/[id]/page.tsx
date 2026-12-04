@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 
 import { CHIP_NAME } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
+import { ReleaseRollout } from "@/components/releases/rollout";
 import { RELEASE_KEYS, ReleaseSource, ReleaseTarget, shortCommit, useBytes, type ModelEntry, type Release } from "@/components/releases/shared";
 import { Failed } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
@@ -148,6 +149,11 @@ export default function ReleasePage() {
             {held && !firmware && !models ? <p className="m-0 text-kumo-subtle">{common("noData")}</p> : null}
           </LayerCard.Primary>
         </LayerCard>
+        {held ? (
+          <div className="mt-6">
+            <ReleaseRollout releaseId={held.id} kind={held.kind} />
+          </div>
+        ) : null}
       </PageLayout>
     </>
   );

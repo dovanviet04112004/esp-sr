@@ -86,6 +86,15 @@ export const CAPTURE_KEYS = {
   one: (id: string) => ["captures", "one", id] as const,
 };
 
+/** The query keys the Rollout tab, a board's Cập nhật card and a release's Rollout card read; rollout news rereads them all. */
+export const ROLLOUT_KEYS = {
+  all: ["rollouts"] as const,
+  list: (filter: string) => ["rollouts", "list", filter] as const,
+  counts: ["rollouts", "counts"] as const,
+  board: (deviceId: string) => ["rollouts", "board", deviceId] as const,
+  ofRelease: (releaseId: string, filter: string) => ["rollouts", "release", releaseId, filter] as const,
+};
+
 const EVENTS_KEPT = 12;
 
 // The right column and the home cards name a few boards and leave the rest to the list's filter.
@@ -133,6 +142,7 @@ type Listed = Page<DeviceRow> | InfiniteData<Page<DeviceRow>>;
 
 let reread: ReturnType<typeof setTimeout> | undefined;
 let capturesReread: ReturnType<typeof setTimeout> | undefined;
+let rolloutsReread: ReturnType<typeof setTimeout> | undefined;
 // Each board's registry state and link as the last news gave them; a heartbeat that changes neither moves no row.
 const standing = new Map<string, string>();
 
@@ -141,6 +151,8 @@ whenAccountLeft(() => {
   reread = undefined;
   clearTimeout(capturesReread);
   capturesReread = undefined;
+  clearTimeout(rolloutsReread);
+  rolloutsReread = undefined;
   standing.clear();
   everLive = false;
 });
@@ -150,6 +162,14 @@ function onCapture(cache: QueryClient): void {
   capturesReread ??= setTimeout(() => {
     capturesReread = undefined;
     void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
+  }, kRereadMs);
+}
+
+// An offer or a board's report after one moves what the rollout views state, read again, gathered.
+function onRollout(cache: QueryClient): void {
+  rolloutsReread ??= setTimeout(() => {
+    rolloutsReread = undefined;
+    void cache.invalidateQueries({ queryKey: ROLLOUT_KEYS.all });
   }, kRereadMs);
 }
 
@@ -219,6 +239,7 @@ export function useLiveFeed(): void {
       if (everLive) {
         void cache.invalidateQueries({ queryKey: ["devices"] });
         void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
+        void cache.invalidateQueries({ queryKey: ROLLOUT_KEYS.all });
       }
       everLive = true;
     });
@@ -228,6 +249,7 @@ export function useLiveFeed(): void {
     socket.on("telemetry", (news: News<Record<string, unknown>>) => onTelemetry(cache, news));
     socket.on("event", (news: News<Record<string, unknown>>) => onEvent(cache, news));
     socket.on("capture", () => onCapture(cache));
+    socket.on("rollout", () => onRollout(cache));
     return () => {
       socket.close();
     };
