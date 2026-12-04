@@ -4236,7 +4236,7 @@ frontend/
 │   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
 │   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
 │   ├── releases/shared.tsx           # kiểu, cỡ, chip và board của một bản phát hành (§10.10)
-│   ├── releases/rollout.tsx          # thẻ Bản cập nhật của danh sách board, thẻ Cập nhật của một board và của một bản
+│   ├── releases/rollout.tsx          # thẻ Bản mới nhất, nhãn cập nhật của dòng board, thẻ Cập nhật của một board
 │   └── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
 └── app/
     ├── globals.css  ├── providers.tsx
@@ -4252,7 +4252,7 @@ frontend/
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
         ├── training/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
-        ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── rules/page.tsx  ├── notifications/page.tsx
+        ├── releases/{page.tsx, [id]/page.tsx}  ├── rules/page.tsx  ├── notifications/page.tsx
         ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
         └── me/page.tsx               # giao diện, ngôn ngữ của người đang dùng: ô thứ năm của thanh tab `USER`
 ```
@@ -5590,29 +5590,38 @@ commit dựng ra nó; khi `sdkconfig.secrets` không bật ký; và khi `espsecu
 khác và nhận `RELEASE_VERSION_TAKEN`: tăng `PROJECT_VER` trong một commit. `make models-release BOARD=<board>` đóng ảnh
 model như bước `models-pack` (§10.9) rồi gửi với `minFwVersion` là `PROJECT_VER` của commit, hay `MIN_FW=`.
 
-**Rollout** (chủ repo 04/12, như face attendance §7.7: một nút cho cả đội, một nút cho một máy). `ADMIN` hay `ENGINEER`
-bấm ở ba chỗ, và chỉ ba chỗ:
+**Rollout** (chủ repo 04/12, như face attendance §7.7: một nút cho cả đội, một nút cho một máy, cả hai nằm ở Thiết bị).
+`ADMIN` hay `ENGINEER` bấm ở ba chỗ, và chỉ ba chỗ:
 
-- **Thẻ Bản cập nhật** ở cột phải của danh sách Thiết bị: mỗi đích (chip và board, như ESP32-S3 · board C) một khối, ghi
-  bản `FIRMWARE`, `MODELS` và `VISION` mới nhất của đích ấy, số board chưa lên, đang cập nhật, offline, và một nút
-  **Cập nhật N board**; hộp xác nhận nêu bản và tên board. `POST /rollouts/update` với chip và board: `api` tự chọn cho
-  từng board đã nhận của đích bước kế tiếp — firmware mới nhất nếu chưa chạy, không thì ảnh model mới nhất, không thì ảnh
-  thị giác mới nhất — và mời board nào mời được. Firmware đi trước vì ảnh model và ảnh thị giác có thể cần firmware mới.
-- **Thẻ Cập nhật** của một board: một dòng (đang chạy bản mới nhất, hay có bản mới) và một nút Cập nhật cho bước kế tiếp
-  ấy (`POST /rollouts/:deviceId/update`); dải trạng thái chỉ hiện khi lời mời đang chạy hay kết thúc mà chưa lên bản.
-- **Trang một bản**: một dòng đếm board của đích (đang chạy bản này, chưa lên, đang cập nhật, lỗi) và nút mời bản ấy tới
-  mọi board mời được (`POST /releases/:id/offer-all`), kể cả khi nó không phải bản mới nhất.
+- **Thẻ Bản mới nhất** ở cột phải của danh sách Thiết bị: mỗi đích (chip và board, như ESP32-S3 · board C) vài dòng bản
+  `FIRMWARE`, `MODELS`, `VISION` mới nhất của đích ấy, mỗi dòng dẫn tới trang của bản; dưới là số board chạy bản cũ hơn,
+  đang cập nhật, offline của mọi đích, ghi chú của bản mới nhất, và một nút **Cập nhật cả đội (N)**; hộp xác nhận nêu từng
+  board với bước đầu của nó. `POST /rollouts/update` (chip và board tuỳ chọn, để trống là mọi đích) mời mọi board mời được.
+- **Thẻ Cập nhật** của một board, đầu tab Tình trạng: một câu nói board làm gì khi được mời, rồi "Board đang chạy bản mới
+  nhất", hay "Có bản cập nhật: Firmware 0.1.3 · Ảnh model img-…" kèm ghi chú và nút Cập nhật
+  (`POST /rollouts/:deviceId/update`); cuối thẻ là dải trạng thái của lời mời gần nhất, cả khi đã xong.
+- **Trang một bản**: số board đang chạy bản ấy ở thẻ Thông tin, và nút mời bản ấy tới mọi board mời được
+  (`POST /releases/:id/offer-all`), kể cả khi nó không phải bản mới nhất: đó là đường quay về bản cũ.
 
-Tab **Tiến độ cập nhật** của mục Phát hành liệt kê lời mời gần nhất của từng board, lọc theo trạng thái: chỗ soi khi có
-nhiều board. `POST /releases/:id/offer` nhận một lô board nêu tên (tối đa `BATCH_MAX`) cho công cụ và e2e; mọi đường mời
+**Một lần bấm Cập nhật đưa board lên đủ** (như face attendance §7.7). `api` tính đường của board: firmware mới nhất nếu
+chưa chạy, rồi ảnh model mới nhất, rồi ảnh thị giác mới nhất, vì ảnh model và ảnh thị giác có thể cần firmware mới. Nó mời
+bước đầu và ghi lần bấm lên `Device`: lúc bấm, người bấm, và bước kế để thẻ nói "sau đó board tự cài …". Khi `up/status`
+cho thấy board đã lên bước ấy, `api` tính lại đường từ bản board đang chạy và mời bước kế, mang tên người bấm; lần bấm
+được xoá trước khi gửi, có điều kiện trên lúc bấm, nên hai status liền nhau không mời hai lần. Bước kết thúc mà chưa lên
+bản (`FAILED`, `ROLLED_BACK`, `INTERRUPTED`, `EXPIRED`) dừng lần bấm. Mời một bản nêu tên (trang một bản) không kèm lần bấm.
+
+**Tiến độ nằm ở danh sách Thiết bị**, không ở trang riêng: cột **Bản chạy** ghi firmware của board kèm nhãn Có bản cập
+nhật, Đang cập nhật…, hay Cập nhật lỗi, và bộ lọc trạng thái có lựa chọn **Có bản cập nhật** (`show=update`) với số đếm
+trong lựa chọn. `api` so bản board báo với bản mới nhất của đích ngay trong SQL, nên lọc và đếm đúng cả với 5 000 board.
+`POST /releases/:id/offer` nhận một lô board nêu tên (tối đa `BATCH_MAX`) cho công cụ và e2e; mọi đường mời
 trả số board đã mời cùng mã từ chối của từng board còn lại. Board chỉ được mời khi nó đã nhận (`DEVICE_NOT_ACTIVE`), đang online (`DEVICE_OFFLINE`, vì `down/ota`
 không giữ lại), đúng chip và board của bản (`RELEASE_WRONG_TARGET`: bản S3 không tới board S31), chưa chạy đúng bản ấy
 (`RELEASE_ALREADY_RUNNING`), với bản `MODELS` đang chạy firmware từ `minFwVersion` trở lên (`RELEASE_NEEDS_FIRMWARE`), và
 không đang cập nhật (`OTA_IN_PROGRESS`). Board đang ở app cứu hộ được mời bản `FIRMWARE`: đó là đường sửa firmware hỏng.
 
-**Lời mời.** Mỗi board giữ lời mời mới nhất trên `Device`: bản, lúc mời, người mời, hạn link, và báo cuối của board sau
-lời mời. `api` ghi lời mời có điều kiện trên lời mời cũ rồi mới gửi `down/ota`, nên hai lần bấm cùng lúc chỉ một lần đi;
-gửi hỏng thì trả lại lời mời cũ. Mỗi lời mời một dòng kiểm toán `release.offer` mang người mời.
+**Lời mời.** Mỗi board giữ lời mời mới nhất trên `Device`: bản, lúc mời, người mời, hạn link, báo cuối của board sau
+lời mời, và lần bấm Cập nhật còn dở. `api` ghi lời mời có điều kiện trên lời mời cũ rồi mới gửi `down/ota`, nên hai lần
+bấm cùng lúc chỉ một lần đi; gửi hỏng thì trả lại lời mời cũ. Mỗi lời mời một dòng kiểm toán `release.offer` mang người mời.
 
 **Link tải.** `<BOARD_API_URL>/releases/<id>/image/<deviceId>?exp=…&sig=…`, ký bằng `storage/signed-link.ts` như ảnh
 của Nhật ký (§10.14), mở được từ một tới hai cửa sổ `RELEASE_LINK_SECONDS` (mặc định 3 600 s). Route công khai, chỉ mở
@@ -5677,15 +5686,15 @@ ngay.
 cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
 trang là một việc khác hẳn thì là một mục riêng. Một trang lọc được thì trạng thái là lựa chọn của bộ lọc, không phải
 một tab: board chờ nhận là "Chờ nhận" trong bộ lọc của Thiết bị, như kiosk chờ duyệt ở face attendance. Thanh bên của
-`ADMIN` có 13 mục cho 21 trang, không phải 21 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
+`ADMIN` có 13 mục cho 20 trang, không phải 20 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
 trùng tên nó:
 
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
 |---|---|---|---|---|
-| Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, ảnh mới, mẫu chờ duyệt, job đang chạy; với `ADMIN`, `ENGINEER`, thẻ Bản cập nhật: mỗi chip và board còn board chưa lên một dòng "x/y chưa lên", bấm sang Bản phát hành; vắng khi chưa có bản nào |
-| Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận) và chip, số đếm nằm trong lựa chọn; chọn nhiều dòng để nhận cả loạt hay gom nhóm (`DeviceGroup`) |
+| Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, ảnh mới, mẫu chờ duyệt, job đang chạy |
+| Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận, có bản cập nhật) và chip, số đếm nằm trong lựa chọn; cột Bản chạy kèm nhãn cập nhật (§10.10); chọn nhiều dòng để nhận cả loạt hay gom nhóm (`DeviceGroup`) |
 | | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, dưới nó phụ đề có mốc giây (§10.8) trong một ô tự cuộn sau vài dòng, đoạn đang phát sáng lên và ô cuộn theo, bấm một đoạn thì tua tới đó, nút Xem hết, vì một lời 30 s là cả đoạn văn; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
-| | Phát hành | Bản phát hành (`/releases`) · Tiến độ cập nhật (`/rollouts`) | `ADMIN`, `ENGINEER` | đầu trang Bản phát hành là các thẻ đích như thẻ Bản cập nhật, mỗi chip và board một thẻ, để trang mở ra bằng việc cần làm; dưới là bản firmware và model do máy gửi (§10.10), chỉ đọc, không nút tải lên, cột Đang chạy đếm board chạy đúng bản ấy: mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`. Tab Tiến độ cập nhật: lời mời gần nhất của từng board (bản, trạng thái §10.10 kèm mã lỗi, lúc mời, người mời), lọc theo trạng thái (đang chạy, xong, lỗi) với số đếm trong lựa chọn, tìm theo board và phiên bản |
+| | Phát hành | — (`/releases`) | `ADMIN`, `ENGINEER` | sổ mọi bản firmware, ảnh model, ảnh thị giác do máy gửi (§10.10), mới trước, chỉ đọc, không nút tải lên; tìm theo phiên bản, board, máy, ghi chú, commit, lọc theo loại và chip; cột Đang chạy đếm board chạy đúng bản ấy; mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`, `make vision-release`. Cập nhật board không nằm ở đây mà ở Thiết bị (§10.10) |
 | | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
 | Mẫu giọng | Thu mẫu | — (`/record`) | mọi vai | phiên thu, thiết kế cho điện thoại (§10.7) |
 | | Mẫu | Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) | `ADMIN`, `ENGINEER` | hộp `review` và sổ mọi mẫu là hai tab, hai mặc định; nghe, lọc theo câu, nguồn, người nói, trạng thái; duyệt hàng loạt |
@@ -5719,14 +5728,14 @@ thẻ lẻ loi:
 
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
-| Một board (`/devices/[id]`) | ba tab gạch chân: Tình trạng (Sức khoẻ; Đang nghe chỉ khi có `telemetry`; Cảm biến của board C, chuỗi 24 h và GPS trên bản đồ ở E16-T30; Nhật ký gần nhất: dải sáu lần chụp mới nhất của board, mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board) · Lệnh và giọng (Bộ lệnh, Người nói) · Sự kiện (12 sự kiện mới nhất). Với `ADMIN`, `ENGINEER`, thẻ Cập nhật đứng đầu tab Tình trạng: một dòng (đang chạy bản mới nhất, hay có bản mới và bản đang chạy), một nút Cập nhật hay câu nói vì sao chưa mời được, và dải trạng thái chỉ khi lời mời gần nhất đang chạy hay chưa lên bản (§10.10) | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
+| Một board (`/devices/[id]`) | ba tab gạch chân: Tình trạng (Sức khoẻ; Đang nghe chỉ khi có `telemetry`; Cảm biến của board C, chuỗi 24 h và GPS trên bản đồ ở E16-T30; Nhật ký gần nhất: dải sáu lần chụp mới nhất của board, mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board) · Lệnh và giọng (Bộ lệnh, Người nói) · Sự kiện (12 sự kiện mới nhất). Với `ADMIN`, `ENGINEER`, thẻ Cập nhật đứng đầu tab Tình trạng (§10.10): một câu board làm gì khi được mời; đang chạy bản mới nhất, hay có bản cập nhật kèm ghi chú, nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được; dải trạng thái của lời mời gần nhất, kèm bước board sẽ tự cài sau đó | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
 | Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); lời ghi chú nghe được và phụ đề có mốc giây của nó như khung xem, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (GPS, hồng ngoại, nhiệt độ IMU, ADC), vị trí trên bản đồ |
 | Một người nói (`/speakers/[id]`) | Mẫu · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
 | Một lượt huấn luyện (`/training/[id]`) | Các bước tên tiếng Việt (Dựng đặc trưng, Học, Lượng tử int8, Chọn ngưỡng, Xuất .espdl) với trạng thái và thời gian; bảng hàng int8 (ngưỡng, bắt đúng, báo nhầm mỗi giờ…) để xem, có nút chọn chỉ khi chuỗi không cố định hàng; nhật ký của một bước mở khi bấm; với chuỗi có bước phát hành, thẻ Bản phát hành: các bản chuỗi ra hay gặp lại, mỗi bản dẫn tới trang của nó, trước khi có thì một câu | Thông tin (mô hình, máy, chip, hàng int8, run, người tạo, giờ, chạy lại từ lượt nào) · Thao tác: huỷ; chạy lại từ bước hỏng |
 | Một job (`/jobs/[id]`) | Nhật ký · Số đo | Kết quả, lệnh và tham số; chuỗi chứa nó và bước thứ mấy |
 | Một model (`/models/[id]`) | Số đo int8 theo chip · Board đang chạy | Ảnh model |
-| Một bản phát hành (`/releases/[id]`) | Nội dung đọc từ header của tệp (firmware: dự án, ESP-IDF, lúc dựng, chữ ký; ảnh model: khuôn, `grid_hash`, các mục) · Cập nhật: một dòng đếm board của đích (đang chạy bản này, chưa lên, đang cập nhật, lỗi), nút mời bản này tới mọi board mời được, và link sang tab Tiến độ cập nhật lọc theo phiên bản | Thông tin, gồm nguồn (lượt huấn luyện dẫn tới trang của nó và run, hay `make release`, `make models-release` trên máy nào), máy và commit; chặn sai chip |
+| Một bản phát hành (`/releases/[id]`) | Nội dung đọc từ header của tệp (firmware: dự án, ESP-IDF, lúc dựng, chữ ký; ảnh model: khuôn, `grid_hash`, các mục; ảnh thị giác: model, cỡ ảnh vào, các lớp); nút đầu trang Cập nhật N board mời bản này tới mọi board của đích mời được, vắng khi không board nào | Thông tin, gồm số board đang chạy bản này, nguồn (lượt huấn luyện dẫn tới trang của nó và run, hay `make release`, `make models-release` trên máy nào), máy và commit; chặn sai chip |
 
 Thẻ đọc được thì ghi được ngay trên thẻ ấy: thẻ Bộ lệnh của một board có nút đổi bộ, thẻ Người nói có nút gửi lại.
 
@@ -5783,17 +5792,16 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 
 | Trang | Cột phải |
 |---|---|
-| Tổng quan | thẻ Thiết bị: số board online, offline, chờ nhận, mỗi số dẫn tới danh sách đã lọc đúng số ấy |
-| Thiết bị | việc treo: board chờ nhận (`ADMIN`, `ENGINEER`), bấm là lọc "Chờ nhận"; board offline, lâu nhất trước, vài dòng đầu, bấm mở board; thẻ Bản cập nhật (`ADMIN`, `ENGINEER`): mỗi chip và board một khối, thanh "x/y board đã lên", bản firmware và ảnh model mới nhất, số đang cập nhật, offline, lỗi, nút Cập nhật N board (§10.10) |
+| Tổng quan | thẻ Thiết bị: số board online, offline, chờ nhận và (`ADMIN`, `ENGINEER`) có bản cập nhật, mỗi số dẫn tới danh sách đã lọc đúng số ấy |
+| Thiết bị | việc treo: board chờ nhận (`ADMIN`, `ENGINEER`), bấm là lọc "Chờ nhận"; thẻ Bản mới nhất (`ADMIN`, `ENGINEER`, §10.10): bản mới nhất của mỗi chip và board, số board chạy bản cũ hơn, đang cập nhật, offline, ghi chú, nút Cập nhật cả đội (N); board offline, lâu nhất trước, vài dòng đầu, bấm mở board |
 | Nhật ký | không có cột phải (chủ repo 04/12): lưới lấy cả bề ngang; tổng của tập đang lọc nằm ở dòng trên lưới cạnh nút Chọn, số từng board nằm trong bộ lọc Board, board còn ảnh chưa gửi bù là một dòng nhắc trên lưới chỉ khi có |
-| Một board | thẻ Thông tin; thẻ Quản lý; về sau bộ lệnh đang gán, bản mới có và nút nâng, lệnh nhanh |
+| Một board | thẻ Thông tin; thẻ Thao tác: lệnh nhanh, rồi các việc quản lý |
 | Thu mẫu | tiến độ phiên: số câu đạt trên số câu cần, câu bị đòi thu lại |
 | Mẫu · Chờ duyệt | điều cần biết: ngưỡng `accept_cer`, `reject_cer` đang dùng |
 | Câu và lệnh · Bộ lệnh | board đang dùng bộ đang chọn; công cụ: xuất khuôn `command_set`; điều cần biết: luật trùng chữ |
 | Người nói | phiếu đồng ý sắp hết hạn; công cụ: thêm phiếu |
 | Huấn luyện · Job | job đang chạy và hàng chờ theo GPU, CPU; điều cần biết: `worker` vắng |
-| Phát hành · Tiến độ cập nhật | board lỗi của rollout (`FAILED`, `ROLLED_BACK`, `INTERRUPTED`, `EXPIRED`), vài board kèm mã, dẫn tới bộ lọc Lỗi |
-| Dữ liệu, Model, Luật nhắc, Hệ thống | không có |
+| Dữ liệu, Model, Phát hành, Luật nhắc, Hệ thống | không có |
 
 **Máy tính và điện thoại là hai mô hình, không phải một cái thu nhỏ** (chủ repo 03/12: theo đúng luật của face attendance
 §9.12, §9.21). Luật mang sang nguyên, chỉ đổi tên mục cho hệ này:
