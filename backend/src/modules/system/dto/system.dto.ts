@@ -107,12 +107,23 @@ export class StorageView {
   tables!: TableKeepView[] | null;
 }
 
+export class RefusedTopicView {
+  @ApiProperty({ description: "Topic của tin board gửi, như status, sensors, record", example: "sensors" })
+  topic!: string;
+
+  @ApiProperty({ description: "Số tin của topic ấy cầu MQTT bỏ vì sai khuôn từ lúc api chạy", example: 2 })
+  count!: number;
+}
+
 export class SystemHealthView {
   @ApiProperty({ format: "date-time", description: "Lúc api đọc các số này, giờ UTC", example: "2026-12-04T09:40:05.000Z" })
   checkedAt!: string;
 
   @ApiProperty({ type: [ServiceHealthView], description: "Từng dịch vụ api cần, theo thứ tự Postgres, Redis, MinIO, MQTT" })
   services!: ServiceHealthView[];
+
+  @ApiProperty({ type: [RefusedTopicView], description: "Tin board gửi mà cầu MQTT bỏ vì sai khuôn, theo topic, nhiều trước; trống là chưa bỏ tin nào" })
+  refused!: RefusedTopicView[];
 
   @ApiProperty({ type: [WorkerHealthView], nullable: true, description: "Máy chạy job đã từng báo, máy báo gần nhất trước; null khi Postgres không trả lời" })
   workers!: WorkerHealthView[] | null;

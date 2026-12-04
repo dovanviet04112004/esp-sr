@@ -98,6 +98,11 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
     return this.refusals.get(topic) ?? 0;
   }
 
+  /** Every topic with a refused message since the api started, the most refused first. */
+  refusedAll(): { topic: string; count: number }[] {
+    return [...this.refusals].map(([topic, count]) => ({ topic, count })).sort((a, b) => b.count - a.count || a.topic.localeCompare(b.topic));
+  }
+
   /** Validate one received message and hand it to the bus; what the client callback and the e2e suites both call.
    *  @return false when the message should stay with the broker to be delivered again */
   async ingest(path: string, raw: Buffer, retained: boolean, receivedAt = new Date(), link = this.link): Promise<boolean> {

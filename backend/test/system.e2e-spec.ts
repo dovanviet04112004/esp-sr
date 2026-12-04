@@ -147,7 +147,7 @@ describe("the Sức khoẻ page of the system section (e2e)", () => {
           },
         },
         { provide: RedisService, useValue: { quick: () => new Promise(() => {}) } },
-        { provide: MqttService, useValue: { connected: false } },
+        { provide: MqttService, useValue: { connected: false, refusedAll: () => [] } },
         { provide: DevicesService, useValue: { counts: async () => ({ all: 0, online: 0, offline: 0, pending: 0, chips: { esp32s3: 0, esp32s31: 0 } }) } },
         { provide: PartitionsService, useValue: { state: async () => [] } },
         { provide: JwtService, useValue: new JwtService() },

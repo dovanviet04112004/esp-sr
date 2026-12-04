@@ -50,6 +50,20 @@ export class SensorPlaceView {
   lon!: number;
 }
 
+export class SensorShotView {
+  @ApiProperty({ format: "uuid", description: "Mã lần chụp", example: "5e7a9c1e-3f5b-4d7f-9a1c-3e5f7a9c1e3f" })
+  id!: string;
+
+  @ApiProperty({ format: "date-time", description: "Giờ chụp, hay giờ nhận khi board chưa có giờ", example: AT_EXAMPLE })
+  at!: string;
+
+  @ApiProperty({ description: "Vĩ độ lúc chụp, độ", example: 20.973785 })
+  lat!: number;
+
+  @ApiProperty({ description: "Kinh độ lúc chụp, độ", example: 105.842067 })
+  lon!: number;
+}
+
 export class SensorSeriesView {
   @ApiProperty({ format: "date-time", description: "Đầu cửa sổ, giờ UTC", example: AT_EXAMPLE })
   from!: string;
@@ -65,4 +79,7 @@ export class SensorSeriesView {
 
   @ApiProperty({ type: [SensorPlaceView], description: "Vị trí đầu tiên có GPS bắt được của mỗi khoảng, theo thời gian" })
   track!: SensorPlaceView[];
+
+  @ApiProperty({ type: [SensorShotView], description: "Các lần chụp có vị trí trong cửa sổ, theo thời gian, nhiều nhất 200" })
+  shots!: SensorShotView[];
 }

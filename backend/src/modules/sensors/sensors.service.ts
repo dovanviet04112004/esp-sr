@@ -15,6 +15,7 @@ const BUCKETS = 288;
 // Never finer than report_s of contracts/vision.yaml: a bucket under it would hold no report.
 const BUCKET_MIN_S = 10;
 const ADC_CHANNELS = 4;
+const SHOTS_SHOWN = 200;
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
 
@@ -74,7 +75,7 @@ export class SensorsService {
     const from = new Date(to.getTime() - hours * S_PER_HOUR * MS_PER_S);
     const bucketS = Math.max(BUCKET_MIN_S, Math.round((hours * S_PER_HOUR) / BUCKETS));
     // The hit counter runs since the board started, so a restart inside a bucket would read as a fall.
-    const [buckets, places] = await Promise.all([
+    const [buckets, places, shots] = await Promise.all([
       this.db.$queryRaw<Bucket[]>`
         SELECT to_timestamp(floor(extract(epoch FROM "at") / ${bucketS}) * ${bucketS}) AS bucket,
                avg("tempCE1")::float8 AS temp,
@@ -93,6 +94,12 @@ export class SensorsService {
            WHERE "deviceId" = ${deviceId} AND "at" >= ${from} AND "hasFix" AND "latE7" IS NOT NULL AND "lonE7" IS NOT NULL
         ) fixes
          ORDER BY b, "at"`,
+      this.db.capture.findMany({
+        where: { deviceId, listedAt: { gte: from }, latE7: { not: null }, lonE7: { not: null } },
+        orderBy: [{ listedAt: "asc" }, { id: "asc" }],
+        take: SHOTS_SHOWN,
+        select: { id: true, listedAt: true, latE7: true, lonE7: true },
+      }),
     ]);
     return {
       from: from.toISOString(),
@@ -108,6 +115,7 @@ export class SensorsService {
         antennaOpen: one.open,
       })),
       track: places.map((one) => ({ at: one.at.toISOString(), lat: one.latE7 / E7, lon: one.lonE7 / E7 })),
+      shots: shots.map((one) => ({ id: one.id, at: one.listedAt.toISOString(), lat: (one.latE7 ?? 0) / E7, lon: (one.lonE7 ?? 0) / E7 })),
     };
   }
 }

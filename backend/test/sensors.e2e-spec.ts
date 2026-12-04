@@ -82,6 +82,7 @@ describe("board C's sensor series (e2e)", () => {
     assert.deepEqual(points.at(-1)?.tempC, 30, "tenths of a degree become degrees");
     assert.equal(points.at(-1)?.adcMv[0], 1650);
     assert.equal((res.body.track as unknown[]).length >= 1, true, "the places with a fix");
+    assert.deepEqual(res.body.shots, [], "no capture of the board has a place");
     assert.equal(await db.sensorReading.count({ where: { deviceId: board } }), 3);
   });
 
@@ -91,6 +92,7 @@ describe("board C's sensor series (e2e)", () => {
     const before = mqtt.refused("sensors");
     await report(board, 1, { gps: { hasFix: "yes" } });
     assert.equal(mqtt.refused("sensors"), before + 1);
+    assert.ok(mqtt.refusedAll().some((one) => one.topic === "sensors" && one.count === before + 1), "the health page reads the same count");
     assert.equal(await db.sensorReading.count({ where: { deviceId: board } }), 3);
   });
 
