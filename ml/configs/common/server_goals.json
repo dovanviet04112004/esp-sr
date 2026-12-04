@@ -57,5 +57,32 @@
     {"goal": "eval-doa", "group": "eval", "gpu": false, "params": []},
     {"goal": "eval-bss", "group": "eval", "gpu": false, "params": []},
     {"goal": "eval-pitch", "group": "eval", "gpu": false, "params": []}
+  ],
+  "chains": [
+    {
+      "chain": "wake",
+      "group": "wake",
+      "description": "Wake from its split to the .espdl of one int8 row: features, train, PTQ, deploy",
+      "params": ["SET", "ROW", "CALIBRATIONS", "SRPIPE_CHIP"],
+      "steps": [
+        {"goal": "wake-features"},
+        {"goal": "wake-train", "run": "makes"},
+        {"goal": "wake-ptq", "run": "takes"},
+        {"goal": "wake-deploy", "run": "takes", "needs": ["ROW"]}
+      ]
+    },
+    {
+      "chain": "command",
+      "group": "command",
+      "description": "The command CTC from its split to the .espdl of one int8 row: features, train, PTQ, thresholds, deploy",
+      "params": ["SET", "ROW", "CONTRACT", "HOLD", "SRPIPE_CHIP"],
+      "steps": [
+        {"goal": "ctc-features"},
+        {"goal": "ctc-train", "run": "makes"},
+        {"goal": "ctc-ptq", "run": "takes"},
+        {"goal": "ctc-thresholds", "run": "takes", "needs": ["ROW"]},
+        {"goal": "ctc-deploy", "run": "takes", "needs": ["ROW"]}
+      ]
+    }
   ]
 }
