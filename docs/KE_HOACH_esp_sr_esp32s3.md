@@ -4252,7 +4252,7 @@ frontend/
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
         ├── training/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
-        ├── releases/{page.tsx, [id]/page.tsx}  ├── rules/page.tsx  ├── notifications/page.tsx
+        ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── rules/page.tsx  ├── notifications/page.tsx
         ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
         └── me/page.tsx               # giao diện, ngôn ngữ của người đang dùng: ô thứ năm của thanh tab `USER`
 ```
@@ -5613,6 +5613,7 @@ bản (`FAILED`, `ROLLED_BACK`, `INTERRUPTED`, `EXPIRED`) dừng lần bấm. M�
 **Tiến độ nằm ở danh sách Thiết bị**, không ở trang riêng: cột **Bản chạy** ghi firmware của board kèm nhãn Có bản cập
 nhật, Đang cập nhật…, hay Cập nhật lỗi, và bộ lọc trạng thái có lựa chọn **Có bản cập nhật** (`show=update`) với số đếm
 trong lựa chọn. `api` so bản board báo với bản mới nhất của đích ngay trong SQL, nên lọc và đếm đúng cả với 5 000 board.
+Địa chỉ cũ `/rollouts` chỉ còn chuyển sang danh sách ấy đã lọc Có bản cập nhật, để link đã lưu vẫn mở đúng chỗ.
 `POST /releases/:id/offer` nhận một lô board nêu tên (tối đa `BATCH_MAX`) cho công cụ và e2e; mọi đường mời
 trả số board đã mời cùng mã từ chối của từng board còn lại. Board chỉ được mời khi nó đã nhận (`DEVICE_NOT_ACTIVE`), đang online (`DEVICE_OFFLINE`, vì `down/ota`
 không giữ lại), đúng chip và board của bản (`RELEASE_WRONG_TARGET`: bản S3 không tới board S31), chưa chạy đúng bản ấy
