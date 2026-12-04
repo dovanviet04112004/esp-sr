@@ -9,7 +9,6 @@ import { Test } from "@nestjs/testing";
 import type { Role } from "@prisma/client";
 import request from "supertest";
 
-import { AppModule } from "../src/app.module.js";
 import { configure } from "../src/bootstrap.js";
 import { commandSetSchema, type CommandSetPayload } from "../src/common/generated/command_set.js";
 import { validateEnv } from "../src/config/env.schema.js";
@@ -51,7 +50,11 @@ describe("command sets and down/commands (e2e)", () => {
     mqtt.ingest(`sr/${board}/up/event`, Buffer.from(JSON.stringify({ deviceId: board, seq: 7, ...payload })), false);
 
   before(async () => {
+    // With a broker up on this machine the bridge would carry the set, so it stays off as in CI (KEHOACH 10.6).
+    delete process.env.MQTT_URL;
     void validateEnv();
+    // ConfigModule reads the environment when app.module loads, so it loads after MQTT_URL is gone.
+    const { AppModule } = await import("../src/app.module.js");
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     configure(app);
