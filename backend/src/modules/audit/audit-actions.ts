@@ -15,6 +15,12 @@ export const AUDIT_ACTIONS = {
   DEVICE_SET_TIME: "device.set_time",
   DEVICE_SET_CONFIG: "device.set_config",
   DEVICE_SPEAKERS: "device.speakers",
+  JOB_CREATE: "job.create",
+  JOB_CANCEL: "job.cancel",
+  CHAIN_CREATE: "chain.create",
+  CHAIN_CANCEL: "chain.cancel",
+  CHAIN_VALUES: "chain.values",
+  CHAIN_RETRY: "chain.retry",
   COMMAND_SET_CREATE: "command_set.create",
   COMMAND_SET_UPDATE: "command_set.update",
   COMMAND_SET_DELETE: "command_set.delete",
@@ -29,6 +35,8 @@ export const AUDIT_SUBJECTS = {
   USER: "user",
   DEVICE: "device",
   COMMAND_SET: "command_set",
+  JOB: "job",
+  CHAIN: "chain",
 } as const;
 
 export type AuditSubject = (typeof AUDIT_SUBJECTS)[keyof typeof AUDIT_SUBJECTS];

@@ -1,0 +1,62 @@
+import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { Client } from "minio";
+
+import type { Env } from "../../config/env.schema.js";
+
+const HTTPS = "https:";
+
+/** The api's one door to MinIO (KEHOACH 10.2); without MINIO_URL every read answers DEPENDENCY_DOWN. */
+@Injectable()
+export class MinioService {
+  private readonly client: Client | null;
+
+  constructor(config: ConfigService<Env, true>) {
+    const url = config.get("MINIO_URL", { infer: true });
+    if (!url) {
+      this.client = null;
+      return;
+    }
+    const at = new URL(url);
+    this.client = new Client({
+      endPoint: at.hostname,
+      port: Number(at.port) || undefined,
+      useSSL: at.protocol === HTTPS,
+      accessKey: config.get("MINIO_ACCESS_KEY", { infer: true }) ?? "",
+      secretKey: config.get("MINIO_SECRET_KEY", { infer: true }) ?? "",
+    });
+  }
+
+  /** The whole text of one object, or null when it is not there. */
+  async text(bucket: string, key: string): Promise<string | null> {
+    const client = this.ready();
+    try {
+      const stream = await client.getObject(bucket, key);
+      const parts: Buffer[] = [];
+      for await (const part of stream) {
+        parts.push(part as Buffer);
+      }
+      return Buffer.concat(parts).toString("utf8");
+    } catch (error) {
+      if ((error as { code?: string }).code === "NoSuchKey") {
+        return null;
+      }
+      throw new ServiceUnavailableException("DEPENDENCY_DOWN");
+    }
+  }
+
+  async put(bucket: string, key: string, body: string): Promise<void> {
+    await this.ready().putObject(bucket, key, Buffer.from(body, "utf8"));
+  }
+
+  async remove(bucket: string, keys: string[]): Promise<void> {
+    await this.ready().removeObjects(bucket, keys);
+  }
+
+  private ready(): Client {
+    if (!this.client) {
+      throw new ServiceUnavailableException("DEPENDENCY_DOWN");
+    }
+    return this.client;
+  }
+}

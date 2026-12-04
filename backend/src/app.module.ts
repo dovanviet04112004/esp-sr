@@ -11,6 +11,7 @@ import { DevicesModule } from "./modules/devices/devices.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { MqttModule } from "./modules/mqtt/mqtt.module.js";
 import { RealtimeModule } from "./modules/realtime/realtime.module.js";
+import { JobsModule } from "./modules/jobs/jobs.module.js";
 import { SearchModule } from "./modules/search/search.module.js";
 import { SpeakersModule } from "./modules/speakers/speakers.module.js";
 import { UsersModule } from "./modules/users/users.module.js";
@@ -31,6 +32,7 @@ import { QueueModule } from "./queue/queue.module.js";
     ClaimsModule,
     SpeakersModule,
     SearchModule,
+    JobsModule,
     RealtimeModule,
     HealthModule,
   ],

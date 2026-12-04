@@ -9,6 +9,12 @@ export const envSchema = z
     PORT: z.coerce.number().int().positive().default(3001),
     DATABASE_URL: z.string().min(1),
     REDIS_URL: z.string().min(1),
+    // Object storage of job logs, samples and images (KEHOACH 10.2); unset, every route that reads it answers DEPENDENCY_DOWN.
+    MINIO_URL: z.preprocess((held) => held || undefined, z.string().url().optional()),
+    MINIO_ACCESS_KEY: z.string().optional(),
+    MINIO_SECRET_KEY: z.string().optional(),
+    // A RUNNING job whose worker has not beaten for this long is failed as WORKER_LOST; a worker silent this long is gone.
+    WORKER_LOST_SECONDS: z.coerce.number().int().min(10).max(3600).default(120),
     CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
     // The server clock is UTC, so this decides where a day in a filter begins and ends (KEHOACH 10.12).
     APP_TIMEZONE: z
