@@ -4236,6 +4236,7 @@ frontend/
 │   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
 │   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
 │   ├── releases/shared.tsx           # kiểu, cỡ, chip và board của một bản phát hành (§10.10)
+│   ├── releases/rollout.tsx          # thẻ Cập nhật của một board, thẻ Rollout của một bản, nhãn trạng thái lời mời
 │   └── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
 └── app/
     ├── globals.css  ├── providers.tsx
@@ -4664,7 +4665,7 @@ Bảng phân vùng không đi qua OTA được: đổi bảng là nạp lại qu
 | `kws` | `wake_th` (u16, ‰), `wake_seed` (u16, ‰), `cmd_reject` (u16), `cmd_margin` (u16), `cmd_syllable` (u16), `cmd_seeds` (blob 3 × u16) | | `wake_th` gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` của `svc_listen`; `wake_seed` giữ ngưỡng đã gieo, cùng luật với `cmd_seeds` dưới đây; ba khoá lệnh mang nghĩa của đường đang dựng (§3.12): `δ₁`, `δ₂`, `δ₃` của `ctc` theo phần nghìn nat mỗi khung, hay xác suất thấp nhất và khoảng nhất–nhì của `kws`, ‰, đường không dùng `δ₃`. Chúng gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` (`δ₃` 65 535 là không trần); `cmd_seeds` giữ bộ ba đã gieo: lúc boot, bộ gợi ý khác nó, hay một trong ba khoá vắng, thì ghi lại cả ba, nên model mới mang ngưỡng chọn cho nó tới board, khoá bị xoá (app thử `svc_listen` xoá chúng) không rơi về `Kconfig`, còn giá trị `SET_CONFIG` ghi giữ tới khi bộ gợi ý đổi |
 | `model` | `version` (str), `sha256` (blob 32 B) | | ảnh đang nằm ở `models_0` (§6.1) |
 | `speaker` | `chip`, `server` (u8), `roster` (blob `storage_speaker_roster_t`, 1 128 B), `tpl0` … `tpl7` (blob, 4 B một chiều của embedding) | | `chip`, `server`: cờ kiểm người nói của hai đường (§3.17), vắng là tắt; `roster`: danh sách người nói của đường chip, khuôn số `format` 1 (khuôn khác thì như chưa có danh sách), `version` của nó, mỗi ô `id`, `name` và 4 byte đầu sha256 của mục `speaker` lúc người ấy đăng ký (0 khi chưa có mẫu; khác mục đang nạp thì mẫu không dùng); `tpl<k>`: mẫu giọng của người ở ô `k`, độ dài 1; xoá người là xoá luôn `tpl<k>` của họ (§1.4). Đổi danh sách ghi theo thứ tự: xoá `tpl<k>` của người bị bỏ, ghi `chip`, rồi `roster` sau cùng, nên mất điện giữa chừng thì `version` cũ còn đó và bản retained được áp lại; lúc khởi động, ô trống thì `tpl<k>` của nó bị xoá, nên mẫu của người đã xoá không sót lại. Khoá `tpl`, `tpl_model` của khuôn một người bị xoá lúc khởi động |
-| `sys` | `boot_count` (u32), `seed_ver` (u32), `last_ota_result` (u8), `fw_valid` (u8) | | `last_ota_result`: kết quả lần cập nhật gần nhất, một `storage_ota_result_t`: `NONE`, `OK`, `NO_LINK`, `FETCH_FAILED`, `SIZE_MISMATCH`, `SHA256_MISMATCH`, `IMAGE_INVALID`, `WRITE_FAILED`, `ROLLED_BACK`, `REFUSED`, cùng thứ tự với `lastOtaResult` của `status` (§7.6) |
+| `sys` | `boot_count` (u32), `seed_ver` (u32), `last_ota_result` (u8), `fw_valid` (u8) | | `last_ota_result`: kết quả lần thử gần nhất của yêu cầu ở `ota/`, về `NONE` khi một yêu cầu mới được ghi, một `storage_ota_result_t`: `NONE`, `OK`, `NO_LINK`, `FETCH_FAILED`, `SIZE_MISMATCH`, `SHA256_MISMATCH`, `IMAGE_INVALID`, `WRITE_FAILED`, `ROLLED_BACK`, `REFUSED`, cùng thứ tự với `lastOtaResult` của `status` (§7.6) |
 | `ota` | `kind` (u8: 1 firmware, 2 model), `url` (str), `sha256` (blob 32 B), `size` (u32), `version` (str), `partial` (u8) | | yêu cầu cập nhật mà app cứu hộ đọc; xoá khi xong (§7.6). `partial`: mỗi bit `1 << kind` là một khe đã bị xoá để ghi mà chưa ghi xong đúng; đặt trước khi xoá khe, bỏ khi khe đóng đúng hay khi firmware sản phẩm chạy lành, nên còn qua mất điện |
 
 **`pcm_shift`** là số bit dịch khi đổi mẫu 24 bit của micro sang `int16` (E2-T5). Cắt thẳng 8 bit thấp
@@ -5053,7 +5054,8 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
 `recovery-<phiên bản>`, và nhận `down/ota` khi đang chờ: firmware mới hỏng thì host vẫn gửi được bản sửa.
 
 1. Firmware sản phẩm nhận `down/ota` theo schema `ota_manifest` (hàng `q_ota`, §5.3). `net_task` ghi yêu cầu vào NVS `ota`
-   (§6.2): `kind`, URL, sha256, cỡ, phiên bản. Rồi nó xoá `otadata`, nên bootloader khởi động `factory`, và khởi động lại.
+   (§6.2): `kind`, URL, sha256, cỡ, phiên bản; ghi yêu cầu cũng xoá `sys/last_ota_result` về `NONE`, nên kết quả board
+   báo luôn nói về yêu cầu gần nhất (§10.10). Rồi nó xoá `otadata`, nên bootloader khởi động `factory`, và khởi động lại.
    `esp_ota_set_boot_partition` cũng xoá đúng như thế, nhưng trước đó kiểm lại chữ ký RSA-3072 của app cứu hộ, cần hơn
    4 KB ngăn xếp RAM nội (§5.2). Bỏ phép kiểm ấy không mở thêm đường nào: app cứu hộ chỉ nạp qua USB, và bootloader kiểm
    hash của ảnh ở mỗi lần khởi động, hỏng thì khởi động `ota_0`, còn lần cập nhật ấy hết hạn chờ ở host.
@@ -5079,7 +5081,8 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
    Giữa hai lần thử app cứu hộ vẫn nhận `down/ota`: yêu cầu mới thay yêu cầu đang thử, như khi máy chủ mời lại bằng link mới.
 5. **Rollback:** firmware mới khởi động ở trạng thái chờ xác nhận. `main/app_ota.c` chỉ xác nhận sau khi Wi-Fi và MQTT
    nối được và ảnh model nạp xong, rồi xoá yêu cầu. Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`.
-   App cứu hộ thấy `ota_0` bị bỏ thì ghi kết quả `ROLLED_BACK`, xoá yêu cầu và chờ `down/ota` mới. Hết
+   App cứu hộ thấy `ota_0` bị bỏ thì ghi kết quả `ROLLED_BACK` trước khi nối MQTT, nên `up/status` của nó mang kết quả
+   ấy, rồi xoá yêu cầu và chờ `down/ota` mới. Hết
    `NET_OTA_APP_RETRY_S` giây (mặc định 300) mà không có `down/ota`, nó khởi động lại `ota_0` nếu ảnh ở đó còn đúng.
    Firmware chỉ thiếu mạng lúc khởi động (Wi-Fi mất, board mới nạp USB chưa có Wi-Fi) thì tự lành và xác nhận khi có
    mạng. Firmware hỏng thật thì lặp chậm, mỗi vòng app cứu hộ lại nhận `down/ota` trong chừng ấy giây. Ở mỗi lần khởi
@@ -5545,10 +5548,49 @@ commit dựng ra nó; khi `sdkconfig.secrets` không bật ký; và khi `espsecu
 khác và nhận `RELEASE_VERSION_TAKEN`: tăng `PROJECT_VER` trong một commit. `make models-release BOARD=<board>` đóng ảnh
 model như bước `models-pack` (§10.9) rồi gửi với `minFwVersion` là `PROJECT_VER` của commit, hay `MIN_FW=`.
 
-**Rollout.** `ADMIN` hay `ENGINEER` chọn một bản và một nhóm board. `api` phát URL tải có hạn cho từng board, gửi
-`down/ota` mang URL, sha256, cỡ, phiên bản, rồi theo `up/status` (`fw` mới, `last_ota_result`) để đánh dấu từng board
-`pending`, `downloading`, `done`, `failed`, `rolled_back`. App cứu hộ của board tải và kiểm như §7.6. Bản `MODELS` mang
-`minFwVersion`: board chạy firmware cũ hơn không được mời.
+**Rollout** (chủ repo 04/12, như face attendance §7.7). `ADMIN` hay `ENGINEER` mời một bản tới một nhóm board, ở ba chỗ:
+thẻ Cập nhật của một board (bản `FIRMWARE` và bản `MODELS` mới nhất của đúng chip và board ấy, mỗi bản một nút), thẻ
+Rollout trên trang một bản (board cùng đích, chọn nhiều dòng hay mọi board mời được), và tab Rollout (lời mời gần nhất
+của từng board). `POST /releases/:id/offer` nhận tối đa `BATCH_MAX` board và trả board đã mời cùng mã từ chối của từng
+board còn lại. Board chỉ được mời khi nó đã nhận (`DEVICE_NOT_ACTIVE`), đang online (`DEVICE_OFFLINE`, vì `down/ota`
+không giữ lại), đúng chip và board của bản (`RELEASE_WRONG_TARGET`: bản S3 không tới board S31), chưa chạy đúng bản ấy
+(`RELEASE_ALREADY_RUNNING`), với bản `MODELS` đang chạy firmware từ `minFwVersion` trở lên (`RELEASE_NEEDS_FIRMWARE`), và
+không đang cập nhật (`OTA_IN_PROGRESS`). Board đang ở app cứu hộ được mời bản `FIRMWARE`: đó là đường sửa firmware hỏng.
+
+**Lời mời.** Mỗi board giữ lời mời mới nhất trên `Device`: bản, lúc mời, người mời, hạn link, và báo cuối của board sau
+lời mời. `api` ghi lời mời có điều kiện trên lời mời cũ rồi mới gửi `down/ota`, nên hai lần bấm cùng lúc chỉ một lần đi;
+gửi hỏng thì trả lại lời mời cũ. Mỗi lời mời một dòng kiểm toán `release.offer` mang người mời.
+
+**Link tải.** `<BOARD_API_URL>/releases/<id>/image/<deviceId>?exp=…&sig=…`, ký bằng `storage/signed-link.ts` như ảnh
+của Nhật ký (§10.14), mở được từ một tới hai cửa sổ `RELEASE_LINK_SECONDS` (mặc định 3 600 s). Route công khai, chỉ mở
+khi chữ ký khớp, link còn hạn và bản ấy còn là lời mời của board ấy; `api` đọc tệp từ MinIO và gửi nguyên với
+`Content-Length`, vì app cứu hộ chỉ xoá khe khi cỡ khớp (§7.6). `BOARD_API_URL` là địa chỉ board tới được `api`, như
+`http://<IP LAN của máy chạy web>:8080/api`; người dùng mở web qua địa chỉ khác (`localhost`), nên đây là biến riêng.
+Không có nó thì không mời được (`OTA_OFF`).
+
+**Trạng thái của lời mời**, suy lúc đọc từ `Device` và chỉ từ các `up/status` `ONLINE` tới sau lời mời (bản broker giữ lại
+có từ trước). Dòng đầu tiên đúng là trạng thái:
+
+| Trạng thái | Khi |
+|---|---|
+| `DONE` Xong | board chạy đúng phiên bản của bản: `fw` với `FIRMWARE`, `models` với `MODELS` |
+| `WAITING` Đã mời | chưa có báo nào sau lời mời và link còn hạn; trong `OTA_WAIT_SECONDS` (mặc định 300) đầu tiên board coi như đang bận |
+| `EXPIRED` Hết hạn | chưa có báo nào sau lời mời và link đã hết hạn |
+| `UPDATING` Đang cập nhật | báo cuối từ app cứu hộ (`fw` là `recovery-<phiên bản>`), kết quả khác `ROLLED_BACK` |
+| `ROLLED_BACK` Bị quay về | báo cuối mang kết quả `ROLLED_BACK` |
+| `FAILED` Lỗi | báo cuối từ firmware sản phẩm mang một kết quả lỗi của §7.6, mã lỗi hiện kèm |
+| `INTERRUPTED` Bị ngắt | báo cuối từ firmware sản phẩm, chưa chạy bản, kết quả `NONE` hay `OK`: board quay về bản cũ mà không có kết quả mới |
+
+Board bận khi `WAITING` trong `OTA_WAIT_SECONDS`, hay `UPDATING` khi link còn hạn. Board quay về `ota_0` báo kết quả qua
+`up/status` lúc nối MQTT; board ghi yêu cầu mới thì kết quả về `NONE` (§7.6 bước 1), nên kết quả nó báo luôn nói về lời
+mời gần nhất. Board chạy firmware cũ hơn luật ấy có thể báo kết quả của lần cập nhật trước, và `api` đọc thành `FAILED`
+hay `INTERRUPTED` cho tới khi board lên firmware mới.
+
+**Mời lại.** Mỗi phút (một instance `api` qua khoá Redis) và mỗi lần board báo từ app cứu hộ, board online đang ở app cứu
+hộ mà link của lời mời đã hết hạn được gửi lại đúng bản ấy với link mới, dòng kiểm toán `release.reoffer` không người làm.
+App cứu hộ nhận `down/ota` giữa hai lần thử và yêu cầu mới thay yêu cầu cũ (§7.6), nên board đứng chờ vì link hết hạn hay
+vì firmware ở `ota_0` hỏng đi tiếp được mà không ai phải bấm. Lời mời đổi thì `api` báo `rollout` qua socket cho `ADMIN`,
+`ENGINEER`; web đọc lại thẻ và tab Rollout.
 
 ### 10.11 Luật nhắc
 
@@ -5590,7 +5632,7 @@ trùng tên nó:
 | Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, ảnh mới, mẫu chờ duyệt, job đang chạy, rollout dở |
 | Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận) và chip, số đếm nằm trong lựa chọn; chọn nhiều dòng để nhận cả loạt hay gom nhóm (`DeviceGroup`) |
 | | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, chữ trong một ô tự cuộn sau vài dòng, nút Xem hết, vì một lời 30 s là cả đoạn văn; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
-| | Phát hành | Bản phát hành (`/releases`) · Rollout (`/rollouts`) | `ADMIN`, `ENGINEER` | bản firmware và model do máy gửi (§10.10), chỉ đọc, không nút tải lên: mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`; rollout đang chạy, kết quả từng board |
+| | Phát hành | Bản phát hành (`/releases`) · Rollout (`/rollouts`) | `ADMIN`, `ENGINEER` | bản firmware và model do máy gửi (§10.10), chỉ đọc, không nút tải lên: mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`. Tab Rollout: lời mời gần nhất của từng board (bản, trạng thái §10.10 kèm mã lỗi, lúc mời, người mời), lọc theo trạng thái (đang chạy, xong, lỗi) với số đếm trong lựa chọn, tìm theo board và phiên bản |
 | | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
 | Mẫu giọng | Thu mẫu | — (`/record`) | mọi vai | phiên thu, thiết kế cho điện thoại (§10.7) |
 | | Mẫu | Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) | `ADMIN`, `ENGINEER` | hộp `review` và sổ mọi mẫu là hai tab, hai mặc định; nghe, lọc theo câu, nguồn, người nói, trạng thái; duyệt hàng loạt |
@@ -5624,14 +5666,14 @@ thẻ lẻ loi:
 
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
-| Một board (`/devices/[id]`) | ba tab gạch chân: Tình trạng (Sức khoẻ; Đang nghe chỉ khi có `telemetry`; Cảm biến của board C, chuỗi 24 h và GPS trên bản đồ ở E16-T30; Nhật ký gần nhất: dải sáu lần chụp mới nhất của board, mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board) · Lệnh và giọng (Bộ lệnh, Người nói) · Sự kiện (12 sự kiện mới nhất); OTA vào tab Tình trạng khi có | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
+| Một board (`/devices/[id]`) | ba tab gạch chân: Tình trạng (Sức khoẻ; Đang nghe chỉ khi có `telemetry`; Cảm biến của board C, chuỗi 24 h và GPS trên bản đồ ở E16-T30; Nhật ký gần nhất: dải sáu lần chụp mới nhất của board, mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board) · Lệnh và giọng (Bộ lệnh, Người nói) · Sự kiện (12 sự kiện mới nhất). Với `ADMIN`, `ENGINEER`, thẻ Cập nhật đứng đầu tab Tình trạng: bản `FIRMWARE` và bản `MODELS` mới nhất cho chip và board của nó, mỗi bản một nút Cập nhật hay câu nói vì sao chưa mời được, và trạng thái lời mời gần nhất (§10.10) | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
 | Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); lời ghi chú nghe được và chữ của nó, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (GPS, hồng ngoại, nhiệt độ IMU, ADC), vị trí trên bản đồ |
 | Một người nói (`/speakers/[id]`) | Mẫu · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
 | Một lượt huấn luyện (`/training/[id]`) | Các bước tên tiếng Việt (Dựng đặc trưng, Học, Lượng tử int8, Chọn ngưỡng, Xuất .espdl) với trạng thái và thời gian; bảng hàng int8 (ngưỡng, bắt đúng, báo nhầm mỗi giờ…) để xem, có nút chọn chỉ khi chuỗi không cố định hàng; nhật ký của một bước mở khi bấm; với chuỗi có bước phát hành, thẻ Bản phát hành: các bản chuỗi ra hay gặp lại, mỗi bản dẫn tới trang của nó, trước khi có thì một câu | Thông tin (mô hình, máy, chip, hàng int8, run, người tạo, giờ, chạy lại từ lượt nào) · Thao tác: huỷ; chạy lại từ bước hỏng |
 | Một job (`/jobs/[id]`) | Nhật ký · Số đo | Kết quả, lệnh và tham số; chuỗi chứa nó và bước thứ mấy |
 | Một model (`/models/[id]`) | Số đo int8 theo chip · Board đang chạy | Ảnh model |
-| Một bản phát hành (`/releases/[id]`) | Nội dung đọc từ header của tệp (firmware: dự án, ESP-IDF, lúc dựng, chữ ký; ảnh model: khuôn, `grid_hash`, các mục) · Rollout của bản này | Thông tin, gồm nguồn (lượt huấn luyện dẫn tới trang của nó và run, hay `make release`, `make models-release` trên máy nào), máy và commit; chặn sai chip |
+| Một bản phát hành (`/releases/[id]`) | Nội dung đọc từ header của tệp (firmware: dự án, ESP-IDF, lúc dựng, chữ ký; ảnh model: khuôn, `grid_hash`, các mục) · Rollout của bản này: board cùng chip và board với phiên bản đang chạy và trạng thái lời mời của bản này, lọc (mời được, đang chạy, xong, lỗi) và tìm; chọn nhiều dòng rồi Cập nhật trên thanh ghim, board không mời được nói lý do thay cho ô chọn | Thông tin, gồm nguồn (lượt huấn luyện dẫn tới trang của nó và run, hay `make release`, `make models-release` trên máy nào), máy và commit; chặn sai chip |
 
 Thẻ đọc được thì ghi được ngay trên thẻ ấy: thẻ Bộ lệnh của một board có nút đổi bộ, thẻ Người nói có nút gửi lại.
 
@@ -5697,7 +5739,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | Câu và lệnh · Bộ lệnh | board đang dùng bộ đang chọn; công cụ: xuất khuôn `command_set`; điều cần biết: luật trùng chữ |
 | Người nói | phiếu đồng ý sắp hết hạn; công cụ: thêm phiếu |
 | Huấn luyện · Job | job đang chạy và hàng chờ theo GPU, CPU; điều cần biết: `worker` vắng |
-| Phát hành · Rollout | board lỗi của rollout đang chạy |
+| Phát hành · Rollout | board lỗi của rollout (`FAILED`, `ROLLED_BACK`, `INTERRUPTED`, `EXPIRED`), vài board kèm mã, dẫn tới bộ lọc Lỗi |
 | Dữ liệu, Model, Luật nhắc, Hệ thống | không có |
 
 **Máy tính và điện thoại là hai mô hình, không phải một cái thu nhỏ** (chủ repo 03/12: theo đúng luật của face attendance
