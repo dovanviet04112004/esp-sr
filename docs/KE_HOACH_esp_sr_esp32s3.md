@@ -5401,6 +5401,11 @@ lúc lùi bản.
   gửi `CAPTURE` (`PHOTO` hay `JOURNAL`) qua `down/cmd` như `make photo` và `make journal`, và lần chụp mới tới web qua
   socket.io.
 
+  `ADMIN` xoá lần chụp theo lô (`POST /captures/delete`, tối đa `BATCH_MAX` mã): `api` tìm các mã trong phạm vi người gọi,
+  xoá `Capture` (kéo theo `Detection`) và `CaptureArrival` của cùng tên trong một giao dịch, ghi một dòng kiểm toán
+  `capture.delete` mang các mã, rồi xoá tệp ảnh, ghi chú khỏi `captures`; tệp nào MinIO không xoá được thì ghi log, dòng
+  đã mất nên tệp ấy không còn ai trỏ tới. Board không gửi lại vì mục đã được ack; tệp trên thẻ còn nguyên.
+
 ### 10.7 Thu mẫu: ba nguồn
 
 **Điện thoại là giao diện, board là micro.** Người dùng (hay kỹ sư) mở hệ web trên điện thoại, chọn board, chọn câu, bấm
@@ -5584,7 +5589,7 @@ trùng tên nó:
 |---|---|---|---|---|
 | Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, ảnh mới, mẫu chờ duyệt, job đang chạy, rollout dở |
 | Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận) và chip, số đếm nằm trong lựa chọn; chọn nhiều dòng để nhận cả loạt hay gom nhóm (`DeviceGroup`) |
-| | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình | một lưới mọi lần chụp, cả hai loại, mới trước: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
+| | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn, bật tắt khung, các lớp và điểm, cảm biến lúc chụp, lời ghi chú khi có; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
 | | Phát hành | Bản phát hành (`/releases`) · Rollout (`/rollouts`) | `ADMIN`, `ENGINEER` | bản firmware và model do máy gửi (§10.10), chỉ đọc, không nút tải lên: mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`; rollout đang chạy, kết quả từng board |
 | | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
 | Mẫu giọng | Thu mẫu | — (`/record`) | mọi vai | phiên thu, thiết kế cho điện thoại (§10.7) |
@@ -5685,7 +5690,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 |---|---|
 | Tổng quan | thẻ Thiết bị: số board online, offline, chờ nhận, mỗi số dẫn tới danh sách đã lọc đúng số ấy |
 | Thiết bị | việc treo: board chờ nhận (`ADMIN`, `ENGINEER`), bấm là lọc "Chờ nhận"; board offline, lâu nhất trước, vài dòng đầu, bấm mở board; sau này board chạy bản cũ hơn bản đã phát hành |
-| Nhật ký | tổng của tập đang lọc: số lần chụp, số khung; việc treo: board còn ảnh chưa gửi bù (bản ghi đã tới, ảnh hay ghi chú chưa), dẫn tới board |
+| Nhật ký | không có cột phải (chủ repo 04/12): lưới lấy cả bề ngang; tổng của tập đang lọc nằm ở dòng trên lưới cạnh nút Chọn, số từng board nằm trong bộ lọc Board, board còn ảnh chưa gửi bù là một dòng nhắc trên lưới chỉ khi có |
 | Một board | thẻ Thông tin; thẻ Quản lý; về sau bộ lệnh đang gán, bản mới có và nút nâng, lệnh nhanh |
 | Thu mẫu | tiến độ phiên: số câu đạt trên số câu cần, câu bị đòi thu lại |
 | Mẫu · Chờ duyệt | điều cần biết: ngưỡng `accept_cer`, `reject_cer` đang dùng |
