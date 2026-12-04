@@ -20,4 +20,5 @@ export * from "./speaker_set";
 export * from "./status";
 export * from "./telemetry";
 export * from "./topics";
+export * from "./transcript";
 export * from "./vision";

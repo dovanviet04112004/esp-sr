@@ -20,4 +20,5 @@ export * from "./speaker_set.js";
 export * from "./status.js";
 export * from "./telemetry.js";
 export * from "./topics.js";
+export * from "./transcript.js";
 export * from "./vision.js";

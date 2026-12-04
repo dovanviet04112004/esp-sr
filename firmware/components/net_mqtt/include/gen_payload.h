@@ -2815,6 +2815,238 @@ static inline cJSON *telemetry_to_json(const telemetry_t *in)
     return root;
 }
 
+typedef enum {
+    TRANSCRIPT_SOURCE_ASR = 0,
+    TRANSCRIPT_SOURCE_PHRASE = 1,
+    TRANSCRIPT_SOURCE_PERSON = 2,
+    TRANSCRIPT_SOURCE_COUNT = 3,
+} transcript_source_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *transcript_source_str(transcript_source_t v)
+{
+    switch (v) {
+    case TRANSCRIPT_SOURCE_ASR: return "ASR";
+    case TRANSCRIPT_SOURCE_PHRASE: return "PHRASE";
+    case TRANSCRIPT_SOURCE_PERSON: return "PERSON";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool transcript_source_parse(const char *s, transcript_source_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "ASR") == 0) { *out = TRANSCRIPT_SOURCE_ASR; return true; }
+    if (strcmp(s, "PHRASE") == 0) { *out = TRANSCRIPT_SOURCE_PHRASE; return true; }
+    if (strcmp(s, "PERSON") == 0) { *out = TRANSCRIPT_SOURCE_PERSON; return true; }
+    return false;
+}
+
+typedef struct {
+    uint32_t start_ms;
+    uint32_t end_ms;
+    char text[4097];
+} transcript_segments_item_t;
+
+/** Fill out from a parsed transcript_segments object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool transcript_segments_item_from_json(const cJSON *root, transcript_segments_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "startMs");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->start_ms = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "endMs");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->end_ms = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "text");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->text)) { return false; }
+        strcpy(out->text, item->valuestring);
+    }
+    return true;
+}
+
+/** Build the JSON object of one transcript_segments for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *transcript_segments_item_to_json(const transcript_segments_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddNumberToObject(root, "startMs", (double) in->start_ms);
+    cJSON_AddNumberToObject(root, "endMs", (double) in->end_ms);
+    cJSON_AddStringToObject(root, "text", in->text);
+    return root;
+}
+
+typedef struct {
+    uint32_t start_ms;
+    uint32_t end_ms;
+    char word[65];
+    uint8_t segment;
+} transcript_words_item_t;
+
+/** Fill out from a parsed transcript_words object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool transcript_words_item_from_json(const cJSON *root, transcript_words_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "startMs");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->start_ms = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "endMs");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->end_ms = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "word");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->word)) { return false; }
+        strcpy(out->word, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "segment");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 255.0) { return false; }
+        out->segment = (uint8_t) item->valuedouble;
+    }
+    return true;
+}
+
+/** Build the JSON object of one transcript_words for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *transcript_words_item_to_json(const transcript_words_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddNumberToObject(root, "startMs", (double) in->start_ms);
+    cJSON_AddNumberToObject(root, "endMs", (double) in->end_ms);
+    cJSON_AddStringToObject(root, "word", in->word);
+    cJSON_AddNumberToObject(root, "segment", (double) in->segment);
+    return root;
+}
+
+typedef struct {
+    char text[32001];
+    transcript_source_t source;
+    char model[129];
+    transcript_segments_item_t segments[256];
+    uint16_t segments_count;
+    transcript_words_item_t words[2048];
+    uint16_t words_count;
+} transcript_t;
+
+/** Fill out from a parsed transcript object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool transcript_from_json(const cJSON *root, transcript_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "text");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->text)) { return false; }
+        strcpy(out->text, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "source");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !transcript_source_parse(item->valuestring, &out->source)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "model");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->model)) { return false; }
+        strcpy(out->model, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "segments");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 256) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!transcript_segments_item_from_json(el, &out->segments[out->segments_count])) { return false; }
+            out->segments_count++;
+        }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "words");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 2048) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!transcript_words_item_from_json(el, &out->words[out->words_count])) { return false; }
+            out->words_count++;
+        }
+    }
+    return true;
+}
+
+/** Build the JSON object of one transcript for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *transcript_to_json(const transcript_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "text", in->text);
+    cJSON_AddStringToObject(root, "source", transcript_source_str(in->source));
+    cJSON_AddStringToObject(root, "model", in->model);
+    cJSON *segments_arr = cJSON_AddArrayToObject(root, "segments");
+    for (int i = 0; segments_arr != NULL && i < in->segments_count; i++) {
+        cJSON_AddItemToArray(segments_arr, transcript_segments_item_to_json(&in->segments[i]));
+    }
+    cJSON *words_arr = cJSON_AddArrayToObject(root, "words");
+    for (int i = 0; words_arr != NULL && i < in->words_count; i++) {
+        cJSON_AddItemToArray(words_arr, transcript_words_item_to_json(&in->words[i]));
+    }
+    return root;
+}
+
 #ifdef __cplusplus
 }
 #endif

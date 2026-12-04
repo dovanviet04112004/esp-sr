@@ -282,6 +282,31 @@ class Telemetry(TypedDict):
     state: TelemetryState
     samples: list[TelemetrySamplesItem]
 
+TranscriptSource = Literal['ASR', 'PHRASE', 'PERSON']
+
+
+class TranscriptSegmentsItem(TypedDict):
+    startMs: int
+    endMs: int
+    text: str
+
+
+
+class TranscriptWordsItem(TypedDict):
+    startMs: int
+    endMs: int
+    word: str
+    segment: int
+
+
+
+class Transcript(TypedDict):
+    text: str
+    source: TranscriptSource
+    model: str
+    segments: list[TranscriptSegmentsItem]
+    words: list[TranscriptWordsItem]
+
 
 # Every schema as parsed JSON, for host/ to validate what boards send (KEHOACH 7.7).
 SCHEMAS: dict[str, dict] = {
@@ -736,4 +761,44 @@ SCHEMAS: dict[str, dict] = {
                                                          'gainDb': {'type': 'integer',
                                                                     'minimum': -40,
                                                                     'maximum': 40}}}}}},
+    'transcript': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/transcript',
+     'title': 'transcript',
+     'description': "A recording's words timed to the millisecond, as subtitles: segments, and each word with the "
+                    'segment it belongs to.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['text', 'source', 'model', 'segments', 'words'],
+     'properties': {'text': {'type': 'string', 'maxLength': 8000},
+                    'source': {'enum': ['ASR', 'PHRASE', 'PERSON']},
+                    'model': {'type': 'string', 'pattern': '^[!-~]{1,128}$', 'maxLength': 128},
+                    'segments': {'type': 'array',
+                                 'maxItems': 256,
+                                 'items': {'type': 'object',
+                                           'additionalProperties': False,
+                                           'required': ['startMs', 'endMs', 'text'],
+                                           'properties': {'startMs': {'type': 'integer',
+                                                                      'minimum': 0,
+                                                                      'maximum': 4294967295},
+                                                          'endMs': {'type': 'integer',
+                                                                    'minimum': 0,
+                                                                    'maximum': 4294967295},
+                                                          'text': {'type': 'string', 'maxLength': 1024}}}},
+                    'words': {'type': 'array',
+                              'maxItems': 2048,
+                              'items': {'type': 'object',
+                                        'additionalProperties': False,
+                                        'required': ['startMs', 'endMs', 'word', 'segment'],
+                                        'properties': {'startMs': {'type': 'integer',
+                                                                   'minimum': 0,
+                                                                   'maximum': 4294967295},
+                                                       'endMs': {'type': 'integer',
+                                                                 'minimum': 0,
+                                                                 'maximum': 4294967295},
+                                                       'word': {'type': 'string',
+                                                                'pattern': '^[^\\u0000-\\u001f]{1,64}$',
+                                                                'maxLength': 64},
+                                                       'segment': {'type': 'integer',
+                                                                   'minimum': 0,
+                                                                   'maximum': 255}}}}}},
 }

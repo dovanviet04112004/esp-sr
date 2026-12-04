@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/transcript",
+  "title": "transcript",
+  "description": "A recording's words timed to the millisecond, as subtitles: segments, and each word with the segment it belongs to.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text", "source", "model", "segments", "words"],
+  "properties": {
+    "text": {"type": "string", "maxLength": 8000},
+    "source": {"enum": ["ASR", "PHRASE", "PERSON"]},
+    "model": {"type": "string", "pattern": "^[!-~]{1,128}$", "maxLength": 128},
+    "segments": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["startMs", "endMs", "text"],
+        "properties": {
+          "startMs": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+          "endMs": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+          "text": {"type": "string", "maxLength": 1024}
+        }
+      }
+    },
+    "words": {
+      "type": "array",
+      "maxItems": 2048,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["startMs", "endMs", "word", "segment"],
+        "properties": {
+          "startMs": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+          "endMs": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+          "word": {"type": "string", "pattern": "^[^\\u0000-\\u001f]{1,64}$", "maxLength": 64},
+          "segment": {"type": "integer", "minimum": 0, "maximum": 255}
+        }
+      }
+    }
+  }
+}
