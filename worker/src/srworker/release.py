@@ -25,7 +25,7 @@ from srworker import config
 PREFIX = "RELEASE "
 # The one way a step names what it releases: make models-pack prints a line per image (KEHOACH 10.9).
 LINE = re.compile(
-    r"^RELEASE kind=(FIRMWARE|MODELS) chip=([a-z0-9]+) board=([A-Za-z0-9_-]{1,16})"
+    r"^RELEASE kind=(FIRMWARE|MODELS|VISION) chip=([a-z0-9]+) board=([A-Za-z0-9_-]{1,16})"
     r"(?: min_fw=(\d+\.\d+\.\d+))? file=(\S+)$"
 )
 FAILED = "RELEASE_FAILED"
@@ -160,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     steps = parser.add_subparsers(dest="step", required=True)
     send = steps.add_parser("send", help="send one image as a release")
-    send.add_argument("kind", choices=["FIRMWARE", "MODELS"])
+    send.add_argument("kind", choices=["FIRMWARE", "MODELS", "VISION"])
     send.add_argument("chip")
     send.add_argument("board")
     send.add_argument("file", type=Path)

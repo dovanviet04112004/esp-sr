@@ -1085,7 +1085,7 @@ FW_DIRTY = git status --porcelain -- firmware contracts ':!firmware/models' ':!c
 release_board = [ -n "$(filter $(BOARD),$(RELEASE_BOARDS))" ] && [ -z "$(NS)$(MICS)" ] \
   || { echo "usage: make $(1) BOARD=<$(RELEASE_BOARDS)>, the board's own product build: no NS= or MICS="; exit 1; }
 
-.PHONY: models-pack models-release release release-token
+.PHONY: models-pack models-release vision-release release release-token
 models-pack: ## Pack contracts/models.lock.json into each board's models image under ml/artifacts/release, a RELEASE line each [BOARD=B|C]
 ifeq ($(BOARD),)
 	@for board in $(RELEASE_BOARDS); do $(MAKE) --no-print-directory models-pack BOARD=$$board || exit 1; done
@@ -1099,6 +1099,14 @@ models-release: ## Pack the lock's models for BOARD and send them to the web sys
 	@$(call release_board,models-release)
 	$(MAKE) --no-print-directory models-pack BOARD=$(BOARD)
 	$(SEND_RELEASE) send MODELS $(RELEASE_CHIP) $(BOARD) $(CURDIR)/$(RELEASE_DIR)/models_$(BOARD).bin \
+	  --commit $$(git rev-parse HEAD) --min-fw $(or $(MIN_FW),$(FW_VERSION)) $(if $(NOTE),--note "$(NOTE)")
+
+vision-release: ## Pack the lock's detect row into the vision image and send it to the web system as a VISION release [MIN_FW=] [NOTE=]
+	@$(call release_board,vision-release)
+	$(DETECT).pack $(VISION_DIR)
+	@mkdir -p $(RELEASE_DIR)
+	cat $(VISION_DIR)/vision.header.bin $(VISION_DIR)/vision.espdl.bin > $(RELEASE_DIR)/vision_$(BOARD).bin
+	$(SEND_RELEASE) send VISION $(RELEASE_CHIP) $(BOARD) $(CURDIR)/$(RELEASE_DIR)/vision_$(BOARD).bin \
 	  --commit $$(git rev-parse HEAD) --min-fw $(or $(MIN_FW),$(FW_VERSION)) $(if $(NOTE),--note "$(NOTE)")
 
 # The recovery app takes only images signed with its own key (KEHOACH 7.6), so the image is checked against that key first.
