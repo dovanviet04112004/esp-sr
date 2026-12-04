@@ -3431,9 +3431,10 @@ TTS — chạy ở máy phát triển, file âm thanh chúng sinh ra lên máy c
 `contracts/`, nên trên máy chủ chỉ ra `repo.diff` của job, commit ở máy phát triển; bản xuất cho S31 deploy trong repo
 `esp-sr-s31`.
 
-**Danh mục lệnh** nằm trong repo, ở `ml/configs/common/server_goals.json`, cùng khuôn với `ai/pipelines/esp-sr.json` của
-nền tảng. Nền tảng đọc nó ở đúng commit của job, nên thêm hay bỏ một lệnh là một commit của repo, không phải sửa nền
-tảng, và commit cũ chạy với đúng danh mục của nó. Danh mục chỉ kê lệnh của nhóm chạy ở máy chủ; một test kiểm mọi lệnh
+**Danh mục lệnh** nằm trong repo, ở `ml/configs/common/server_goals.json`, khuôn do repo quyết (chủ repo 04/12: hệ web
+của mình chạy chuỗi học, không chờ khuôn của nền tảng): mỗi lệnh một dòng gồm tên lệnh đúng như `Makefile`, nhóm, có cần
+GPU không, các tham số hay dùng; mô tả không chép mà đọc từ chú thích `##` của lệnh ấy trong `Makefile`. Nơi chạy đọc nó
+ở đúng commit của job, nên thêm hay bỏ một lệnh là một commit của repo, và commit cũ chạy với đúng danh mục của nó. Danh mục chỉ kê lệnh của nhóm chạy ở máy chủ; một test kiểm mọi lệnh
 trong đó có ở `Makefile` và không lệnh nào thuộc nhóm không chạy ở máy chủ, đối chứng âm là một lệnh `fw-*` cố ý thêm
 vào. Danh mục chỉ để hiện lệnh và chặn chạy nhầm; ranh giới an toàn là môi trường job của nền tảng: không mạng ngoài,
 chỉ ghi `/data/ext/esp-sr/data`, `/data/ext/esp-sr/artifacts` và thư mục của job.
@@ -4235,10 +4236,13 @@ frontend/
 
 ```
 worker/
-├── Dockerfile                        # cuda runtime + uv; uv sync --frozen theo ml/uv.lock; profile cpu dùng base CPU
+├── Dockerfile                        # cuda runtime + uv; uv sync --frozen theo ml/uv.lock; profile cpu dùng base CPU;
+│                                     #   chỉ dựng ở máy chủ: máy phát triển chạy `make worker` ngoài Docker, trong tmux
 ├── pyproject.toml  ├── uv.lock       # phụ thuộc path: ../ml (srpipe), ../host (srhost)
 ├── src/srworker/
+│   ├── __main__.py                   # vòng chính: báo máy, nhận job, chạy, nghỉ; SIGINT dừng êm sau job đang chạy
 │   ├── config.py                     # ★ chỗ DUY NHẤT đọc biến môi trường của worker/
+│   ├── catalog.py                    # danh mục lệnh: server_goals.json cộng mô tả `##` của Makefile ở commit đang chạy
 │   ├── jobs.py                       # nhận job bằng SELECT … FOR UPDATE SKIP LOCKED, chạy, ghi trạng thái
 │   ├── run_make.py                   # chạy make <lệnh> TÊN=giá trị trong nhóm tiến trình riêng; huỷ = SIGINT cả nhóm
 │   ├── storage.py                    # MinIO: kéo manifest, đẩy nhật ký và kết quả
@@ -5256,7 +5260,8 @@ của board qua `down/sample_result`.
 | `Sample` | nguồn (`board`, `browser`, `import`), `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc, khoá MinIO, sha256, độ dài, tần số, số kênh, chữ ASR, CER, trạng thái (`pending`, `accepted`, `rejected`, `review`), lý do | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
 | `ImportBatch` | nguồn, giấy phép, đường dẫn, số file, trạng thái | nhập kho tải về |
 | `Dataset`, `DatasetItem` | phiên bản, manifest (sha256 từng file), đóng băng lúc, split theo người nói | dữ liệu đã đóng băng không sửa |
-| `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái, tiến độ, máy chạy, mã thoát, khoá nhật ký, run sinh ra | bảng duy nhất `worker` đọc và ghi |
+| `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái (`QUEUED`, `RUNNING`, `CANCELLING`, `DONE`, `FAILED`, `CANCELLED`), tiến độ, máy chạy, lần cuối báo sống, mã thoát, khoá nhật ký, run sinh ra | `worker` chỉ đọc và ghi bảng này và `Worker` |
+| `Worker` | tên máy, có GPU, commit đang chạy, danh mục lệnh của commit ấy (tên, nhóm, mô tả, GPU, tham số), lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh trong danh mục của một máy còn sống |
 | `Model`, `ModelImage` | nhánh, run, hàng int8, chip, số đo; ảnh model theo chip và board, sha256, `modelsVersion` | sổ model |
 | `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`), chip, board, phiên bản, khoá file, sha256, `minFwVersion`; thiết bị, trạng thái | §10.10 |
 | `Rule`, `RuleFire` | phạm vi, chủ, điều kiện, hành động, nguội; mỗi lần bắn | §10.11 |
