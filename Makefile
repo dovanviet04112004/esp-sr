@@ -546,7 +546,7 @@ RECOVERY_DEFAULTS := firmware/recovery/sdkconfig.defaults firmware/recovery/sdkc
 .PHONY: recovery signing-key
 recovery: ## Build the recovery app of the factory slot into firmware/recovery/build (KEHOACH 7.6)
 	@$(call fresh_sdkconfig,firmware/recovery/$(RECOVERY_BUILD)/sdkconfig,$(RECOVERY_DEFAULTS))
-	cd firmware/recovery && $(RECOVERY_IDF) -B $(RECOVERY_BUILD) -D SDKCONFIG=$(RECOVERY_BUILD)/sdkconfig \
+	cd firmware/recovery && $(RECOVERY_IDF) -B $(RECOVERY_BUILD) -D IDF_TARGET=$(RECOVERY_CHIP) -D SDKCONFIG=$(RECOVERY_BUILD)/sdkconfig \
 	  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.$(RECOVERY_CHIP)$(if $(SECRETS),;../sdkconfig.secrets)" build
 
 signing-key: ## Make the RSA-3072 key that signs app images, outside the repo, never over an older one: KEY=<path>
