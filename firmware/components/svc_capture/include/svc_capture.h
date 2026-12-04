@@ -1,4 +1,4 @@
-/** One capture of "chụp ảnh", "nhận diện" or "ghi nhật ký": svc_vision's pictures, svc_note's voice note,
+/** One capture of "chụp ảnh" or "ghi nhật ký": svc_vision's picture and boxes, svc_note's voice note,
  * then the record svc_outbox sends and keeps (KEHOACH 3.19).
  *  @ctx nhin_task after init | one capture at a time
  */

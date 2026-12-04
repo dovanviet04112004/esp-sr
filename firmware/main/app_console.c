@@ -553,7 +553,6 @@ static int cam_shot(const char *mode_name)
 {
     static const char *const kModes[] = {
         [APP_VISION_PHOTO] = "PHOTO",
-        [APP_VISION_DETECT] = "DETECT",
         [APP_VISION_PREVIEW] = NULL,
         [APP_VISION_JOURNAL] = "JOURNAL",
     };
@@ -564,7 +563,7 @@ static int cam_shot(const char *mode_name)
         printf("cam shot %s: %s\n", mode_name, queued ? "queued" : "busy");
         return queued ? 0 : 1;
     }
-    printf("cam shot PHOTO|DETECT|JOURNAL\n");
+    printf("cam shot PHOTO|JOURNAL\n");
     return 1;
 }
 
@@ -591,7 +590,7 @@ static int cam_cmd(int argc, char **argv)
 static esp_err_t register_cam(void)
 {
     s_cam_args.action = arg_str1(NULL, NULL, "reg|shot", "a sensor register, or one capture as by voice");
-    s_cam_args.reg = arg_str1(NULL, NULL, "<reg|mode>", "register in hex, or PHOTO, DETECT, JOURNAL");
+    s_cam_args.reg = arg_str1(NULL, NULL, "<reg|mode>", "register in hex, or PHOTO, JOURNAL");
     s_cam_args.value = arg_str0(NULL, NULL, "<value>", "byte to write in hex; leave out to read");
     s_cam_args.end = arg_end(3);
     const esp_console_cmd_t cam = {

@@ -1,4 +1,5 @@
 #include "app_boot.h"
+#include "app_health.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -7,6 +8,7 @@
 #include <string.h>
 
 #include "ai_engine.h"
+#include "app_events.h"
 #include "app_wiring.h"
 #include "bsp_board.h"
 #include "drv_audio.h"
@@ -190,6 +192,7 @@ static void seed_thresholds(void)
     uint16_t wake = CONFIG_SVC_LISTEN_WAKE_PERMILLE;
     sys_storage_models_t models;
     if (sys_storage_map_models(MODEL_SLOT, &models) == ESP_OK) {
+        app_health_note_models((const uint8_t *)models.header);
         if (models.header->wake_th_permille != 0) { wake = models.header->wake_th_permille; }
         if (models.header->cmd_reject_permille != 0) {
             suggested[0] = models.header->cmd_reject_permille;
@@ -226,7 +229,9 @@ static void load_models(void)
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "no models in " STORAGE_MODEL_LABEL_SLOT0 " (%s), running without them",
                  esp_err_to_name(err));
+        return;
     }
+    xEventGroupSetBits(app_wiring()->system, APP_BIT_MODELS_OK);
 }
 
 svc_listen_commands_t app_boot_commands(const command_set_t *set, const char **texts, const char **ids)
@@ -358,6 +363,7 @@ esp_err_t app_boot(void)
 {
     ESP_RETURN_ON_ERROR(bsp_board_init(), TAG, "board");
     ESP_RETURN_ON_ERROR(sys_storage_init(), TAG, "storage");
+    app_health_init();
     log_heap("storage");
     ESP_RETURN_ON_ERROR(app_wiring_init(), TAG, "wiring");
     log_heap("wiring");

@@ -62,6 +62,7 @@
 #define STORAGE_KEY_OTA_SHA256 "sha256"               // blob STORAGE_OTA_SHA256_BYTES
 #define STORAGE_KEY_OTA_SIZE "size"                   // u32, bytes of the image
 #define STORAGE_KEY_OTA_VERSION "version"             // str
+#define STORAGE_KEY_OTA_PARTIAL "partial"             // u8, bit 1 << kind: a slot erased, not yet whole
 
 #define STORAGE_NVS_NAME_FITS(name) (sizeof(name) <= STORAGE_NVS_NAME_MAX_BYTES)
 _Static_assert(
@@ -127,12 +128,13 @@ typedef enum {
     STORAGE_OTA_RESULT_NONE = 0,
     STORAGE_OTA_RESULT_OK = 1,
     STORAGE_OTA_RESULT_NO_LINK = 2,       // Wi-Fi never came up
-    STORAGE_OTA_RESULT_FETCH_FAILED = 3,  // the server refused or the transfer broke
+    STORAGE_OTA_RESULT_FETCH_FAILED = 3,  // no transfer, or it broke: a 5xx, a dropped link
     STORAGE_OTA_RESULT_SIZE_MISMATCH = 4, // more or fewer bytes than the request said
     STORAGE_OTA_RESULT_SHA256_MISMATCH = 5,
     STORAGE_OTA_RESULT_IMAGE_INVALID = 6, // an app image unsound or not signed by our key
     STORAGE_OTA_RESULT_WRITE_FAILED = 7,
     STORAGE_OTA_RESULT_ROLLED_BACK = 8, // the new firmware never confirmed itself
+    STORAGE_OTA_RESULT_REFUSED = 9,     // a 4xx: the link is wrong or expired
 } storage_ota_result_t;                 // NVS sys/last_ota_result
 
 typedef enum {

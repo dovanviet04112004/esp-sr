@@ -15,7 +15,7 @@ extern "C" {
  */
 esp_err_t app_tasks_start(void);
 
-/** Log how many stack bytes each task has never touched; a finished one-shot task shows its last value.
+/** Log how many stack bytes each task has never touched.
  *  @ctx task | non-blocking
  */
 void app_tasks_log_watermarks(void);

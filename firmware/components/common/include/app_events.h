@@ -50,8 +50,7 @@ typedef enum {
 } app_event_kind_t;
 
 typedef enum {
-    APP_VISION_PHOTO = 0, // photograph, keep and send
-    APP_VISION_DETECT,    // and run detect on it
+    APP_VISION_PHOTO = 0, // photograph, run detect on it, keep and send
     APP_VISION_PREVIEW,   // frames to the host until these requests stop
     APP_VISION_JOURNAL,   // a voice note, then both pictures
 } app_vision_mode_t;

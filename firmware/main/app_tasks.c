@@ -9,6 +9,7 @@
 #include "app_boot.h"
 #include "app_err.h"
 #include "app_events.h"
+#include "app_health.h"
 #include "app_ota.h"
 #include "app_wiring.h"
 #include "drv_audio.h"
@@ -82,6 +83,7 @@ _Static_assert(APP_DETECT_PRIORITY > NHAN_PRIORITY, "detect runs above the liste
 #define GUI_PERIOD_MS 100
 #define CRED_POLL_MS 2000
 #define LINK_WAIT_MS 1000
+#define NET_SERVE_MS 1000
 #define HEARTBEAT_TICKS (GEN_TOPIC_HEARTBEAT_INTERVAL_S * 1000 / GUI_PERIOD_MS)
 #define US_PER_S 1000000
 #define US_PER_MS 1000
@@ -476,7 +478,6 @@ static app_vision_mode_t vision_mode(device_cmd_capture_mode_t mode)
 {
     static const app_vision_mode_t kModes[DEVICE_CMD_CAPTURE_MODE_COUNT] = {
         [DEVICE_CMD_CAPTURE_MODE_PHOTO] = APP_VISION_PHOTO,
-        [DEVICE_CMD_CAPTURE_MODE_DETECT] = APP_VISION_DETECT,
         [DEVICE_CMD_CAPTURE_MODE_PREVIEW] = APP_VISION_PREVIEW,
         [DEVICE_CMD_CAPTURE_MODE_JOURNAL] = APP_VISION_JOURNAL,
     };
@@ -497,11 +498,10 @@ static void act_on(const app_wiring_t *w, const app_event_t *heard)
     }
     beep(w, APP_TONE_COMMAND);
     if (strcmp(heard->command_id, GEN_VISION_COMMAND_PHOTO) == 0) { capture_for(w, APP_VISION_PHOTO); }
-    if (strcmp(heard->command_id, GEN_VISION_COMMAND_DETECT) == 0) { capture_for(w, APP_VISION_DETECT); }
     if (strcmp(heard->command_id, GEN_VISION_COMMAND_JOURNAL) == 0) { capture_for(w, APP_VISION_JOURNAL); }
 }
 
-// SET_CONFIG takes afe/ns_engine for now (KEHOACH 7.3): NVS first, then sach_task swaps on its next hop.
+// SET_CONFIG takes afe/ns_engine for now (KEHOACH 7.3); sach_task swaps on its next hop.
 static void set_config(const app_wiring_t *w, const device_cmd_t *cmd)
 {
     const bool ns_engine = cmd->has_key && cmd->has_value && strcmp(cmd->key, "afe/ns_engine") == 0;
@@ -509,9 +509,10 @@ static void set_config(const app_wiring_t *w, const device_cmd_t *cmd)
         raise_error(w, 0, APP_CODE_CONFIG_REFUSED, NULL);
         return;
     }
-    if (sys_storage_set_u8(STORAGE_NS_AFE, STORAGE_KEY_NS_ENGINE, (uint8_t)cmd->value) != ESP_OK) {
-        raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL);
-    }
+    const app_config_save_t save = {
+        .ns = STORAGE_NS_AFE, .key = STORAGE_KEY_NS_ENGINE, .value = (uint8_t)cmd->value};
+    // net_task saves it: a flash write from this PSRAM stack asserts (KEHOACH 5.2).
+    if (xQueueSend(w->config, &save, 0) != pdTRUE) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
     ESP_LOGI(TAG, "afe/ns_engine %d asked", (int)cmd->value);
 }
 
@@ -534,7 +535,6 @@ static void dieu_task(void *arg)
                 sys_time_offer(cmd.utc_ms, esp_timer_get_time(), "host");
             }
         }
-        app_ota_step(w->ota, w->system);
         esp_task_wdt_reset();
     }
 }
@@ -631,6 +631,9 @@ static void fill_heartbeat(const app_afe_stats_t *afe, heartbeat_t *hb)
 #endif
     hb->rssi_dbm = wifi.rssi_dbm;
     hb->has_rssi_dbm = wifi.rssi_dbm != 0;
+    hb->i2s_read_errors = audio.read_errors;
+    hb->has_i2s_read_errors = true;
+    app_health_fill(hb);
 }
 
 static void event_payload(const app_event_t *e, event_t *out)
@@ -797,20 +800,12 @@ static const task_spec_t kTasks[] = {
 
 static StaticTask_t s_tcb[TASK_COUNT];
 static TaskHandle_t s_handle[TASK_COUNT];
-static uint32_t s_final_free_bytes[TASK_COUNT];
-static volatile bool s_finished[TASK_COUNT];
 
-// Found by name: a one-shot task may finish ahead of its creator storing the handle.
-static void finish_oneshot(void)
+static void save_config(const app_wiring_t *w, const app_config_save_t *save)
 {
-    const char *self = pcTaskGetName(NULL);
-    for (size_t i = 0; i < TASK_COUNT; i++) {
-        if (strcmp(kTasks[i].name, self) == 0) {
-            s_final_free_bytes[i] = uxTaskGetStackHighWaterMark(NULL);
-            s_finished[i] = true;
-        }
-    }
-    vTaskDelete(NULL);
+    const esp_err_t err = sys_storage_set_u8(save->ns, save->key, save->value);
+    if (err != ESP_OK) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
+    ESP_LOGI(TAG, "%s/%s %u saved: %s", save->ns, save->key, (unsigned)save->value, esp_err_to_name(err));
 }
 
 static void net_task(void *arg)
@@ -840,6 +835,8 @@ static void net_task(void *arg)
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     }
+    status_t report;
+    app_health_status(&report);
     const net_mqtt_config_t mqtt = {.device_id = device_id,
                                     .fw_version = esp_app_get_description()->version,
                                     .system = w->system,
@@ -847,7 +844,8 @@ static void net_task(void *arg)
                                     .cmd = w->cmd,
                                     .spkset = w->speaker_sets,
                                     .ack = w->ack,
-                                    .ota = w->ota};
+                                    .ota = w->ota,
+                                    .report = &report};
     told = false;
     for (err = err == ESP_OK && named ? net_mqtt_start(&mqtt) : ESP_ERR_INVALID_STATE;
          err == ESP_ERR_NOT_FOUND; err = net_mqtt_start(&mqtt)) {
@@ -859,8 +857,12 @@ static void net_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(CRED_POLL_MS));
     }
     if (err != ESP_OK) { ESP_LOGE(TAG, "mqtt: %s, running without a broker", esp_err_to_name(err)); }
-    esp_task_wdt_delete(NULL);
-    finish_oneshot();
+    for (;;) {
+        app_config_save_t save;
+        if (xQueueReceive(w->config, &save, pdMS_TO_TICKS(NET_SERVE_MS)) == pdTRUE) { save_config(w, &save); }
+        app_ota_step(w->ota, w->system);
+        esp_task_wdt_reset();
+    }
 }
 
 esp_err_t app_tasks_start(void)
@@ -889,18 +891,9 @@ esp_err_t app_tasks_start(void)
 
 void app_tasks_log_watermarks(void)
 {
-    uint32_t free_bytes[TASK_COUNT];
-    bool finished[TASK_COUNT];
-    // No task of this core may finish between the flag and the read; logging waits for the resume.
-    vTaskSuspendAll();
     for (size_t i = 0; i < TASK_COUNT; i++) {
-        finished[i] = s_finished[i];
-        free_bytes[i] = finished[i] ? s_final_free_bytes[i] : uxTaskGetStackHighWaterMark(s_handle[i]);
-    }
-    xTaskResumeAll();
-    for (size_t i = 0; i < TASK_COUNT; i++) {
-        ESP_LOGI(TAG, "%-10s %5u of %5u B never used%s", kTasks[i].name, (unsigned)free_bytes[i],
-                 (unsigned)kTasks[i].stack_bytes, finished[i] ? " (finished)" : "");
+        ESP_LOGI(TAG, "%-10s %5u of %5u B never used", kTasks[i].name,
+                 (unsigned)uxTaskGetStackHighWaterMark(s_handle[i]), (unsigned)kTasks[i].stack_bytes);
     }
     ESP_LOGI(TAG, "%-10s %5u of %5u B never used", "main", (unsigned)uxTaskGetStackHighWaterMark(NULL),
              (unsigned)CONFIG_ESP_MAIN_TASK_STACK_SIZE);

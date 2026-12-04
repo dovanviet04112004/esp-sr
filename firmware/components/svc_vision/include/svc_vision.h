@@ -55,11 +55,11 @@ bool svc_vision_step(uint32_t wait_ms, svc_vision_capture_t *capture);
  */
 bool svc_vision_previewing(void);
 
-/** Shoot one full picture; with detect, run detect on it and send the boxes; then send it and keep it.
- *  @ctx nhin_task, from svc_vision_step to svc_vision_done | blocking, ~4 s, ~8 s with detect | with sounds,
+/** Shoot one full picture, run detect on it and send the boxes, then send the picture and keep it.
+ *  @ctx nhin_task, from svc_vision_step to svc_vision_done | blocking, ~8 s | with sounds,
  * the tone once the answer reached a place
  */
-svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool detect, bool sounds);
+svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool sounds);
 
 /** Let q_vision take the next request once the handed-back one is done.
  *  @ctx nhin_task | non-blocking

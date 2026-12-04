@@ -35,6 +35,7 @@ typedef struct {
     QueueHandle_t spkset;      // q_spkset, net_mqtt_speakers_t, depth 1, or NULL
     QueueHandle_t ack;         // q_ack, ack_t; NULL: not subscribed
     QueueHandle_t ota;         // q_ota, sys_storage_ota_request_t, depth 1, or NULL
+    const status_t *report;    // copied: chip, board, models, lastOtaResult; NULL: none
 } net_mqtt_config_t;
 
 typedef struct {

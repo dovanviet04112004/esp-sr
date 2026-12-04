@@ -38,7 +38,6 @@ static void beep(app_tone_t tone)
 
 static capture_mode_t mode_of(app_vision_mode_t mode)
 {
-    if (mode == APP_VISION_DETECT) { return CAPTURE_MODE_DETECT; }
     return mode == APP_VISION_JOURNAL ? CAPTURE_MODE_JOURNAL : CAPTURE_MODE_PHOTO;
 }
 
@@ -47,7 +46,7 @@ static svc_note_t journal(uint32_t seq, svc_vision_shot_t *shot)
     // The note and the picture at once: the picture shows the scene of the command (KEHOACH 3.19).
     const esp_err_t asked = svc_note_start(seq);
     if (asked != ESP_OK) { ESP_LOGW(TAG, "no note: %s", esp_err_to_name(asked)); }
-    *shot = svc_vision_shoot(seq, true, false);
+    *shot = svc_vision_shoot(seq, false);
     svc_note_t note = {.seq = seq};
     const esp_err_t heard = asked == ESP_OK ? svc_note_wait(seq, &note) : asked;
     if (heard != ESP_OK && asked == ESP_OK) { ESP_LOGW(TAG, "note: %s", esp_err_to_name(heard)); }
@@ -94,7 +93,7 @@ void svc_capture_keep(const svc_vision_capture_t *capture)
         note = journal(capture->seq, &shot);
         beep(note.saved && (shot.saved || shot.sent) ? APP_TONE_DONE : APP_TONE_FAIL);
     } else {
-        shot = svc_vision_shoot(capture->seq, capture->mode == APP_VISION_DETECT, true);
+        shot = svc_vision_shoot(capture->seq, true);
     }
     // Nothing came of it: no picture, boxes or note to keep or send later.
     if ((shot.bytes == 0 && note.bytes == 0 && shot.found == NULL) || s_record == NULL) { return; }

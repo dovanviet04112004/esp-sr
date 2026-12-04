@@ -35,6 +35,7 @@ typedef struct {
     uint32_t tx_underruns;
     uint32_t tx_backlog_hops; // read in a burst after a stall, no TX written
     uint32_t clipped_samples;
+    uint32_t read_errors; // reads that failed or came short: I2S stalled
 } drv_audio_stats_t;
 
 /** Configure I2S0 on the pins of app_config.h and start the DMA.

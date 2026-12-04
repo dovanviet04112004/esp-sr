@@ -33,6 +33,7 @@
 #define SPEAKER_SETS_DEPTH 1 // overwritten: a newer roster replaces the one waiting
 #define ROSTER_DEPTH 1       // overwritten, peeked: the latest state alone
 #define OTA_DEPTH 1
+#define SAVE_DEPTH 2
 #define STREAM_BUFFER_BYTES (CONFIG_SVC_REPORT_STREAM_BUFFER_KB * 1024)
 #define NOTE_HOPS ((size_t)(GEN_VISION_NOTE_BUFFER_S * GEN_GRID_FRAMES_PER_S) + 1)
 #define NOTE_BUFFER_BYTES (NOTE_HOPS * sizeof(app_note_hop_t))
@@ -54,9 +55,10 @@ static StaticQueue_t s_verify_q, s_verify_free_q, s_speaker_requests_q, s_speake
 #if CONFIG_APP_SPEAKER_ENABLE
 static StaticQueue_t s_speak_q;
 #endif
+// PSRAM on board C: internal RAM moves detect's loan in 2 KB steps (measurements/board_c.md §4).
+static EXT_RAM_BSS_ATTR StaticQueue_t s_config_q;
 #if CONFIG_APP_CAMERA_ENABLE
 static StaticQueue_t s_vision_q, s_note_q, s_note_done_q;
-// PSRAM on board C: internal RAM moves detect's loan in 2 KB steps (measurements/board_c.md §4).
 static EXT_RAM_BSS_ATTR StaticQueue_t s_ack_q;
 static StaticStreamBuffer_t s_note_sb;
 #endif
@@ -99,6 +101,7 @@ esp_err_t app_wiring_init(void)
         psram_queue(SPEAKER_REQUESTS_DEPTH, sizeof(app_speaker_request_t), &s_speaker_requests_q);
     s_wiring.speaker_sets = psram_queue(SPEAKER_SETS_DEPTH, sizeof(net_mqtt_speakers_t), &s_speaker_sets_q);
     s_wiring.roster = psram_queue(ROSTER_DEPTH, sizeof(app_speaker_state_t), &s_roster_q);
+    s_wiring.config = psram_queue(SAVE_DEPTH, sizeof(app_config_save_t), &s_config_q);
     s_wiring.system = xEventGroupCreateStatic(&s_system_eg);
     s_wiring.afe_stats = &s_afe_stats;
     s_wiring.afe_stats_lock = &s_afe_stats_lock;
@@ -134,7 +137,7 @@ esp_err_t app_wiring_init(void)
 #endif
     if (s_wiring.clean == NULL || s_wiring.dialog == NULL || s_wiring.cmd == NULL ||
         s_wiring.event_up == NULL || s_wiring.speaker_requests == NULL || s_wiring.speaker_sets == NULL ||
-        s_wiring.roster == NULL) {
+        s_wiring.roster == NULL || s_wiring.config == NULL) {
         return ESP_ERR_NO_MEM;
     }
     for (uint8_t slot = 0; slot < APP_FRAME_SLOTS; slot++) {

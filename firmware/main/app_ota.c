@@ -15,6 +15,8 @@ static void confirm_when_sound(EventGroupHandle_t system)
 {
     if (s_confirmed || (xEventGroupGetBits(system) & SOUND_BITS) != SOUND_BITS) { return; }
     s_confirmed = true;
+    // Running, with its models loaded: both slots are whole, whatever an update cut short left marked.
+    if (sys_storage_ota_partial_clear() != ESP_OK) { ESP_LOGW(TAG, "a stale partial mark stays"); }
     if (!sys_storage_ota_pending()) { return; }
     const esp_err_t err = sys_storage_ota_confirm();
     if (err != ESP_OK) {

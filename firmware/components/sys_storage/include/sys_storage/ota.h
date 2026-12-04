@@ -47,9 +47,14 @@ esp_err_t sys_storage_ota_request_clear(void);
  */
 esp_err_t sys_storage_ota_result_set(storage_ota_result_t result);
 
-/** Boot the factory slot's recovery app on the next start.
- *  @ctx task | blocking on flash | the caller restarts
- *  @ret ESP_OK | ESP_ERR_NOT_FOUND the table has no factory slot | an esp_ota error
+/** The result the last update left in NVS sys/last_ota_result, STORAGE_OTA_RESULT_NONE when none did.
+ *  @ctx task | blocking on NVS, takes m_storage
+ */
+storage_ota_result_t sys_storage_ota_result_get(void);
+
+/** Boot the factory slot's recovery app on the next start: blank otadata, not checking that app again.
+ *  @ctx task | blocking on flash, erases otadata | the caller restarts
+ *  @ret ESP_OK | ESP_ERR_NOT_FOUND the table has no factory or otadata slot | a flash error
  */
 esp_err_t sys_storage_ota_boot_recovery(void);
 
@@ -73,6 +78,16 @@ bool sys_storage_ota_app_rolled_back(void);
  *  @ctx any | non-blocking
  */
 bool sys_storage_ota_pending(void);
+
+/** Whether ota_0 or models_0 is erased for an update that never closed it whole; it outlives a power cut.
+ *  @ctx task | blocking on NVS, takes m_storage
+ */
+bool sys_storage_ota_partial(void);
+
+/** Forget every half-written mark: the caller runs whole, a firmware with its models loaded.
+ *  @ctx task | blocking on NVS only when a mark is there, takes m_storage
+ */
+esp_err_t sys_storage_ota_partial_clear(void);
 
 /** Confirm the running image, so the bootloader keeps booting it rather than the recovery app.
  *  @ctx task | blocking on flash | ESP_OK too when nothing waits

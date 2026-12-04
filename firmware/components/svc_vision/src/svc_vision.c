@@ -233,7 +233,7 @@ static esp_err_t shoot(drv_camera_frame_t *frame)
     return ESP_OK;
 }
 
-svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool detect, bool sounds)
+svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool sounds)
 {
     const int64_t started_us = esp_timer_get_time();
     drv_camera_frame_t frame = {0};
@@ -243,15 +243,12 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool detect, bool sounds)
         return shot;
     }
     const int64_t shot_us = esp_timer_get_time();
-    bool toned = false;
-    if (detect) {
-        bool reported = false;
-        const bool answered = detect_picture(&frame, seq, &reported);
-        shot.found = answered && s_found->capture_seq == seq ? s_found : NULL;
-        // Boxes unsent but found: the tone waits to learn whether the picture reaches a place (KEHOACH 3.19).
-        toned = sounds && (reported || !answered);
-        if (toned) { beep(answered ? APP_TONE_DONE : APP_TONE_FAIL); }
-    }
+    bool reported = false;
+    const bool answered = detect_picture(&frame, seq, &reported);
+    shot.found = answered && s_found->capture_seq == seq ? s_found : NULL;
+    // Boxes unsent but found: the tone waits to learn whether the picture reaches a place (KEHOACH 3.19).
+    bool toned = sounds && (reported || !answered);
+    if (toned) { beep(answered ? APP_TONE_DONE : APP_TONE_FAIL); }
     const int64_t detected_us = esp_timer_get_time();
     const esp_err_t sent = send_frame(&frame, seq, GEN_VISION_CHUNK_FLAG_FULL);
     if (sent != ESP_OK && sent != ESP_ERR_INVALID_STATE) {

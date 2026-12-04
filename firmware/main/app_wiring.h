@@ -46,6 +46,12 @@ typedef struct {
 } app_frame_slot_t;
 
 typedef struct {
+    const char *ns;  // a STORAGE_NS_* literal
+    const char *key; // a STORAGE_KEY_* literal
+    uint8_t value;
+} app_config_save_t;
+
+typedef struct {
     QueueHandle_t frame;            // q_frame: slot index, thu_task -> sach_task
     QueueHandle_t free_slots;       // q_free: slot index, sach_task -> thu_task
     app_frame_slot_t *pool;         // APP_FRAME_SLOTS, internal RAM
@@ -67,6 +73,7 @@ typedef struct {
     QueueHandle_t note_done;        // q_note_done: svc_note_t, PSRAM; NULL without a camera
     QueueHandle_t ack;              // q_ack: ack_t, PSRAM; NULL without a camera
     QueueHandle_t ota;              // q_ota: sys_storage_ota_request_t; NULL without OTA
+    QueueHandle_t config;           // q_config: app_config_save_t, PSRAM, dieu -> net_task
     EventGroupHandle_t system;      // eg_system: app_system_bit_t
     app_afe_stats_t *afe_stats;     // s_afe_stats, copied under afe_stats_lock only
     portMUX_TYPE *afe_stats_lock;

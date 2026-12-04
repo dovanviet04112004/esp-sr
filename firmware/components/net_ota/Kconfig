@@ -1,17 +1,27 @@
 menu "net_ota"
 
     config NET_OTA_RETRIES
-        int "Fetches of one request before the recovery app gives it up"
+        int "Failed fetches of one request before the recovery app gives it up"
         range 1 20
         default 3
         help
-            After this many failed fetches the recovery app records the result and clears the request. It boots
-            ota_0 when ota_0 still holds a sound image, and waits for a new down/ota otherwise (KEHOACH 7.6).
+            Content failures (sha256, size, signature, a 4xx) count, and so do network failures while no slot is
+            half written. Then the recovery app clears the request and boots ota_0 when it holds a sound image, or
+            waits for a new down/ota. Network failures while a slot is half written (NVS ota/partial) never count:
+            the image on the server is still good, so the recovery app tries until the network is back
+            (KEHOACH 7.6).
 
     config NET_OTA_RETRY_S
-        int "Seconds between two fetches of one request"
+        int "Seconds before the next fetch of one request"
         range 1 3600
         default 30
+
+    config NET_OTA_RETRY_MAX_S
+        int "Longest wait between fetches while the network fails"
+        range 1 86400
+        default 300
+        help
+            The wait doubles from NET_OTA_RETRY_S after each network failure up to this (KEHOACH 7.6).
 
     config NET_OTA_TIMEOUT_MS
         int "HTTP timeout of one read, milliseconds"

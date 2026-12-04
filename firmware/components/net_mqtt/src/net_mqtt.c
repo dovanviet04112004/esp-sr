@@ -60,6 +60,7 @@ static EventGroupHandle_t s_system;
 static volatile bool s_connected;
 static char s_device_id[GEN_TOPIC_DEVICE_ID_MAX + 1];
 static char s_fw[sizeof(((status_t *)NULL)->fw)];
+static status_t s_report;
 static char s_status_topic[GEN_TOPIC_MAX_LEN + 1];
 static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
@@ -156,7 +157,9 @@ esp_err_t net_mqtt_init(void)
 
 static esp_err_t status_json(status_state_t state, char *out, size_t cap)
 {
-    status_t status = {.state = state, .has_fw = true};
+    status_t status = s_report;
+    status.state = state;
+    status.has_fw = true;
     strlcpy(status.device_id, s_device_id, sizeof(status.device_id));
     strlcpy(status.fw, s_fw, sizeof(status.fw));
     cJSON *root = status_to_json(&status);
@@ -404,6 +407,7 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
     s_rx = GEN_TOPIC_NONE;
     strlcpy(s_device_id, cfg->device_id, sizeof(s_device_id));
     strlcpy(s_fw, cfg->fw_version, sizeof(s_fw));
+    s_report = cfg->report != NULL ? *cfg->report : (status_t){0};
     char user[USER_BYTES];
     if (sys_storage_get_str(STORAGE_NS_DEVICE, STORAGE_KEY_MQTT_USER, user, sizeof(user)) != ESP_OK) {
         strlcpy(user, s_device_id, sizeof(user));

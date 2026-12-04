@@ -100,11 +100,25 @@ esp_err_t sys_storage_ota_result_set(storage_ota_result_t result)
     return sys_storage_set_u8(STORAGE_NS_SYS, STORAGE_KEY_LAST_OTA_RESULT, (uint8_t)result);
 }
 
+storage_ota_result_t sys_storage_ota_result_get(void)
+{
+    uint8_t held = STORAGE_OTA_RESULT_NONE;
+    if (sys_storage_get_u8(STORAGE_NS_SYS, STORAGE_KEY_LAST_OTA_RESULT, &held) != ESP_OK ||
+        held > STORAGE_OTA_RESULT_REFUSED) {
+        return STORAGE_OTA_RESULT_NONE;
+    }
+    return (storage_ota_result_t)held;
+}
+
 esp_err_t sys_storage_ota_boot_recovery(void)
 {
     const esp_partition_t *factory =
         esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, NULL);
-    return factory == NULL ? ESP_ERR_NOT_FOUND : esp_ota_set_boot_partition(factory);
+    const esp_partition_t *otadata =
+        esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, NULL);
+    if (factory == NULL || otadata == NULL) { return ESP_ERR_NOT_FOUND; }
+    // esp_ota_set_boot_partition(factory) minus its RSA check of the recovery app (KEHOACH 7.6).
+    return esp_partition_erase_range(otadata, 0, otadata->size);
 }
 
 esp_err_t sys_storage_ota_boot_app(void)
@@ -141,6 +155,30 @@ esp_err_t sys_storage_ota_confirm(void)
     return sys_storage_ota_pending() ? esp_ota_mark_app_valid_cancel_rollback() : ESP_OK;
 }
 
+static uint8_t partial_bits(void)
+{
+    uint8_t bits = 0;
+    return sys_storage_get_u8(STORAGE_NS_OTA, STORAGE_KEY_OTA_PARTIAL, &bits) == ESP_OK ? bits : 0;
+}
+
+static esp_err_t mark_partial(storage_ota_kind_t kind, bool partial)
+{
+    const uint8_t bits = partial_bits();
+    const uint8_t mask = (uint8_t)(1u << kind);
+    const uint8_t next = partial ? (uint8_t)(bits | mask) : (uint8_t)(bits & ~mask);
+    return next == bits ? ESP_OK : sys_storage_set_u8(STORAGE_NS_OTA, STORAGE_KEY_OTA_PARTIAL, next);
+}
+
+bool sys_storage_ota_partial(void)
+{
+    return partial_bits() != 0;
+}
+
+esp_err_t sys_storage_ota_partial_clear(void)
+{
+    return partial_bits() == 0 ? ESP_OK : sys_storage_set_u8(STORAGE_NS_OTA, STORAGE_KEY_OTA_PARTIAL, 0);
+}
+
 esp_err_t sys_storage_ota_begin(storage_ota_kind_t kind, uint32_t size_bytes, sys_storage_ota_writer_t **out)
 {
     if (out == NULL || size_bytes == 0) { return ESP_ERR_INVALID_ARG; }
@@ -151,10 +189,14 @@ esp_err_t sys_storage_ota_begin(storage_ota_kind_t kind, uint32_t size_bytes, sy
     s_writer = (sys_storage_ota_writer_t){.kind = kind, .slot = slot, .size_bytes = size_bytes};
     s_writer.hash = psa_hash_operation_init();
     if (psa_hash_setup(&s_writer.hash, PSA_ALG_SHA_256) != PSA_SUCCESS) { return ESP_ERR_NO_MEM; }
-    esp_err_t err = kind == STORAGE_OTA_KIND_FIRMWARE
-                        ? esp_ota_begin(slot, size_bytes, &s_writer.app)
-                        : esp_partition_erase_range(
-                              slot, 0, (size_bytes + SECTOR_BYTES - 1) / SECTOR_BYTES * SECTOR_BYTES);
+    // The mark goes ahead of the erase: a power cut halfway still reads as nothing to go back to.
+    esp_err_t err = mark_partial(kind, true);
+    if (err == ESP_OK) {
+        err = kind == STORAGE_OTA_KIND_FIRMWARE
+                  ? esp_ota_begin(slot, size_bytes, &s_writer.app)
+                  : esp_partition_erase_range(slot, 0,
+                                              (size_bytes + SECTOR_BYTES - 1) / SECTOR_BYTES * SECTOR_BYTES);
+    }
     if (err != ESP_OK) {
         psa_hash_abort(&s_writer.hash);
         return err;
@@ -196,6 +238,9 @@ esp_err_t sys_storage_ota_end(sys_storage_ota_writer_t *writer,
         esp_ota_abort(writer->app);
     }
     writer->open = false;
+    if (err == ESP_OK && mark_partial(writer->kind, false) != ESP_OK) {
+        ESP_LOGW(TAG, "%s is whole but still marked partial", writer->slot->label);
+    }
     return err;
 }
 

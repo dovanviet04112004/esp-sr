@@ -10,6 +10,9 @@
 
 static const char *TAG = "net_ota";
 
+#define HTTP_CLIENT_ERROR 400
+#define HTTP_SERVER_ERROR 500
+
 static uint8_t s_chunk[CONFIG_NET_OTA_CHUNK_BYTES];
 
 static storage_ota_result_t result_of_end(esp_err_t err)
@@ -39,7 +42,7 @@ static storage_ota_result_t copy_body(esp_http_client_handle_t client,
         if (got <= 0) {
             ESP_LOGE(TAG, "transfer broke at %" PRIu32 " of %" PRIu32 " bytes", total, request->size_bytes);
             sys_storage_ota_abort(writer);
-            return got == 0 ? STORAGE_OTA_RESULT_SIZE_MISMATCH : STORAGE_OTA_RESULT_FETCH_FAILED;
+            return STORAGE_OTA_RESULT_FETCH_FAILED;
         }
         err = sys_storage_ota_write(writer, s_chunk, (size_t)got);
         if (err != ESP_OK) {
@@ -77,6 +80,9 @@ storage_ota_result_t net_ota_fetch(const sys_storage_ota_request_t *request)
         int status = esp_http_client_get_status_code(client);
         if (status != 200) {
             ESP_LOGE(TAG, "%s answered %d", request->url, status);
+            if (status >= HTTP_CLIENT_ERROR && status < HTTP_SERVER_ERROR) {
+                result = STORAGE_OTA_RESULT_REFUSED;
+            }
         } else if (length >= 0 && length != (int64_t)request->size_bytes) {
             ESP_LOGE(TAG, "%" PRId64 " bytes offered, %" PRIu32 " asked", length, request->size_bytes);
             result = STORAGE_OTA_RESULT_SIZE_MISMATCH;

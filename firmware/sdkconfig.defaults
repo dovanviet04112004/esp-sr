@@ -6,3 +6,11 @@ CONFIG_FREERTOS_UNICORE=n
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # The command entries contracts/models.lock.json holds are ctc's (ADR-0015).
 CONFIG_AI_ENGINE_COMMAND_BACKEND_CTC=y
+
+# The table carries a factory slot, so updates come over Wi-Fi through its recovery app (KEHOACH 7.6, ADR-0051).
+CONFIG_APP_OTA_ENABLE=y
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+# sdkconfig.secrets turns signing on with the key it names; a build without it gives unsigned images (KEHOACH 7.6).
+CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=n

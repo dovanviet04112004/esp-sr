@@ -153,8 +153,10 @@ esp_err_t drv_audio_read_frame(int16_t *interleaved, uint32_t *seq, uint32_t tim
         s_reading = true;
     }
     esp_err_t err = i2s_channel_read(s_rx, s_slots, bytes, &got, timeout_ms);
-    if (err != ESP_OK) { return err; }
-    if (got != bytes) { return ESP_ERR_INVALID_SIZE; }
+    if (err != ESP_OK || got != bytes) {
+        s_stats.read_errors++;
+        return err != ESP_OK ? err : ESP_ERR_INVALID_SIZE;
+    }
 
     const uint32_t overflows = atomic_load(&s_overflows);
     const uint32_t lost = overflows - s_overflows_seen;
