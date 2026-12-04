@@ -1731,7 +1731,21 @@
     "scope_GROUP": "One group of boards",
     "scopeGroup": "Group {name}",
     "group": "Group",
-    "groupPick": "Pick a group"
+    "groupPick": "Pick a group",
+    "p_count": "Dropped over (frames and events)",
+    "p_kib": "Internal RAM under (KiB)",
+    "p_dbm": "Signal under (dBm)",
+    "p_stuckHours": "Missing parts for over (hours)",
+    "trigger_DROPS_ABOVE": "Board drops frames or events",
+    "trigger_RAM_LOW": "Board low on RAM",
+    "trigger_RSSI_WEAK": "Weak Wi-Fi signal",
+    "trigger_CAPTURE_STUCK": "Capture stuck half sent",
+    "trigger_OTA_FAILED": "Update failed",
+    "summary_DROPS_ABOVE": "Over {count} frames and events dropped since start",
+    "summary_RAM_LOW": "Lowest internal RAM under {kib} KiB",
+    "summary_RSSI_WEAK": "Wi-Fi signal under {dbm} dBm",
+    "summary_CAPTURE_STUCK": "A capture missing parts over {hours} hours",
+    "summary_OTA_FAILED": "An update fails"
   },
   "notices": {
     "title": "Notifications",
@@ -1763,6 +1777,11 @@
     "line_DETECTION": "{board} saw {className} ({score}%)",
     "line_JOB_FAILED": "Job {goal} failed: {reason}",
     "line_SAMPLES_WAITING": "{count, plural, one {# sample} other {# samples}} waiting for review over {hours} hours",
-    "line_DAILY_SILENT": "{board} sent no heartbeat on {day}"
+    "line_DAILY_SILENT": "{board} sent no heartbeat on {day}",
+    "line_DROPS_ABOVE": "{board} dropped {total} frames and events since it started",
+    "line_RAM_LOW": "{board}: lowest internal RAM {minKib} KiB, under {kib} KiB",
+    "line_RSSI_WEAK": "{board}: Wi-Fi signal {rssiDbm} dBm, under {dbm} dBm",
+    "line_CAPTURE_STUCK": "{board} has {count, plural, one {# capture} other {# captures}} missing parts over {hours} hours",
+    "line_OTA_FAILED": "{board} failed an update ({result}), running {fw}"
   }
 }

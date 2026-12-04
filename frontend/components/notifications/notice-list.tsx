@@ -86,6 +86,13 @@ export function useNoticeLine(): (notice: Notice) => string {
       count: Number(detail.count ?? 0),
       hours: Number(detail.hours ?? 0),
       day: typeof detail.day === "string" ? format.dateTime(new Date(`${detail.day}T00:00:00`), { dateStyle: "short" }) : "",
+      total: Number(detail.total ?? 0),
+      minKib: Number(detail.minKib ?? 0),
+      kib: Number(detail.kib ?? 0),
+      rssiDbm: Number(detail.rssiDbm ?? 0),
+      dbm: Number(detail.dbm ?? 0),
+      result: String(detail.result ?? ""),
+      fw: String(detail.fw ?? ""),
     });
   };
 }

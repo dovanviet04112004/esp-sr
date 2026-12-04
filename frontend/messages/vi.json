@@ -1731,7 +1731,21 @@
     "scope_GROUP": "Một nhóm board",
     "scopeGroup": "Nhóm {name}",
     "group": "Nhóm",
-    "groupPick": "Chọn nhóm"
+    "groupPick": "Chọn nhóm",
+    "p_count": "Rơi quá (khung và sự kiện)",
+    "p_kib": "RAM trong thấp hơn (KiB)",
+    "p_dbm": "Sóng yếu hơn (dBm)",
+    "p_stuckHours": "Thiếu phần quá (giờ)",
+    "trigger_DROPS_ABOVE": "Board rơi khung, sự kiện",
+    "trigger_RAM_LOW": "RAM của board thấp",
+    "trigger_RSSI_WEAK": "Sóng Wi-Fi yếu",
+    "trigger_CAPTURE_STUCK": "Lần chụp kẹt chưa gửi đủ",
+    "trigger_OTA_FAILED": "Cập nhật lỗi",
+    "summary_DROPS_ABOVE": "Rơi quá {count} khung và sự kiện từ lúc khởi động",
+    "summary_RAM_LOW": "RAM trong thấp nhất dưới {kib} KiB",
+    "summary_RSSI_WEAK": "Sóng Wi-Fi dưới {dbm} dBm",
+    "summary_CAPTURE_STUCK": "Lần chụp còn thiếu phần quá {hours} giờ",
+    "summary_OTA_FAILED": "Một lần cập nhật lỗi"
   },
   "notices": {
     "title": "Thông báo",
@@ -1763,6 +1777,11 @@
     "line_DETECTION": "{board} chụp được {className} ({score}%)",
     "line_JOB_FAILED": "Job {goal} hỏng: {reason}",
     "line_SAMPLES_WAITING": "{count, plural, other {# mẫu}} chờ duyệt quá {hours} giờ",
-    "line_DAILY_SILENT": "{board} chưa gửi heartbeat ngày {day}"
+    "line_DAILY_SILENT": "{board} chưa gửi heartbeat ngày {day}",
+    "line_DROPS_ABOVE": "{board} đã rơi {total} khung và sự kiện từ lúc khởi động",
+    "line_RAM_LOW": "{board}: RAM trong thấp nhất {minKib} KiB, dưới {kib} KiB",
+    "line_RSSI_WEAK": "{board}: sóng Wi-Fi {rssiDbm} dBm, dưới {dbm} dBm",
+    "line_CAPTURE_STUCK": "{board} có {count, plural, other {# lần chụp}} thiếu phần quá {hours} giờ",
+    "line_OTA_FAILED": "{board} cập nhật lỗi ({result}), đang chạy {fw}"
   }
 }

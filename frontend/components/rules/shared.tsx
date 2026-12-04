@@ -6,6 +6,9 @@ import { useClassName } from "@/components/captures/shared";
 
 export const RULE_TRIGGERS = [
   "DEVICE_OFFLINE",
+  "DROPS_ABOVE",
+  "RAM_LOW",
+  "RSSI_WEAK",
   "GPS_LOST",
   "ANTENNA_OPEN",
   "TEMP_ABOVE",
@@ -13,7 +16,9 @@ export const RULE_TRIGGERS = [
   "IR_ACTIVE",
   "GEOFENCE_EXIT",
   "DETECTION",
+  "CAPTURE_STUCK",
   "JOB_FAILED",
+  "OTA_FAILED",
   "SAMPLES_WAITING",
   "DAILY_SILENT",
 ] as const;
@@ -56,6 +61,9 @@ export const RULE_KEYS = {
 /** The parameters a trigger starts with in the form, the ones the api asks for (KEHOACH 10.11). */
 export const PARAM_START: Record<RuleTrigger, RuleParams> = {
   DEVICE_OFFLINE: { minutes: 10 },
+  DROPS_ABOVE: { count: 100 },
+  RAM_LOW: { kib: 40 },
+  RSSI_WEAK: { dbm: -80 },
   GPS_LOST: {},
   ANTENNA_OPEN: {},
   TEMP_ABOVE: { celsius: 45 },
@@ -63,7 +71,9 @@ export const PARAM_START: Record<RuleTrigger, RuleParams> = {
   IR_ACTIVE: { from: "22:00", to: "06:00" },
   GEOFENCE_EXIT: { lat: 21.0285, lon: 105.8542, radiusM: 200 },
   DETECTION: { className: "person", minScore: 0.5 },
+  CAPTURE_STUCK: { hours: 6 },
   JOB_FAILED: {},
+  OTA_FAILED: {},
   SAMPLES_WAITING: { hours: 24 },
   DAILY_SILENT: { hour: 8 },
 };

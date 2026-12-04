@@ -63,6 +63,14 @@ function ParamFields({ trigger, params, onChange }: { trigger: RuleTrigger; para
   switch (trigger) {
     case "DEVICE_OFFLINE":
       return <NumberField label={t("p_minutes")} value={params.minutes} onChange={(next) => set("minutes", next)} step="1" />;
+    case "DROPS_ABOVE":
+      return <NumberField label={t("p_count")} value={params.count} onChange={(next) => set("count", next)} step="1" />;
+    case "RAM_LOW":
+      return <NumberField label={t("p_kib")} value={params.kib} onChange={(next) => set("kib", next)} step="1" />;
+    case "RSSI_WEAK":
+      return <NumberField label={t("p_dbm")} value={params.dbm} onChange={(next) => set("dbm", next)} step="1" />;
+    case "CAPTURE_STUCK":
+      return <NumberField label={t("p_stuckHours")} value={params.hours} onChange={(next) => set("hours", next)} step="1" />;
     case "TEMP_ABOVE":
       return <NumberField label={t("p_celsius")} value={params.celsius} onChange={(next) => set("celsius", next)} />;
     case "ADC_ABOVE":
