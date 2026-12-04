@@ -16,7 +16,8 @@
     "kind": {
       "enum": [
         "FIRMWARE",
-        "MODELS"
+        "MODELS",
+        "VISION"
       ]
     },
     "version": {

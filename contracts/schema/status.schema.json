@@ -41,6 +41,11 @@
       "pattern": "^[0-9A-Za-z._+-]{1,32}$",
       "maxLength": 32
     },
+    "vision": {
+      "type": "string",
+      "pattern": "^[0-9A-Za-z._+-]{1,32}$",
+      "maxLength": 32
+    },
     "lastOtaResult": {
       "enum": [
         "NONE",

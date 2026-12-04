@@ -128,6 +128,7 @@ class Heartbeat(TypedDict):
     deviceId: str
     fw: str
     models: NotRequired[str]
+    vision: NotRequired[str]
     chip: NotRequired[str]
     board: NotRequired[str]
     uptimeS: int
@@ -149,7 +150,7 @@ class Heartbeat(TypedDict):
     i2sReadErrors: NotRequired[int]
     ts: NotRequired[int]
 
-OtaManifestKind = Literal['FIRMWARE', 'MODELS']
+OtaManifestKind = Literal['FIRMWARE', 'MODELS', 'VISION']
 
 
 class OtaManifest(TypedDict):
@@ -262,6 +263,7 @@ class Status(TypedDict):
     chip: NotRequired[str]
     board: NotRequired[str]
     models: NotRequired[str]
+    vision: NotRequired[str]
     lastOtaResult: NotRequired[StatusLastOtaResult]
 
 TelemetryState = Literal['LISTEN', 'COMMAND', 'REPLY']
@@ -523,6 +525,7 @@ SCHEMAS: dict[str, dict] = {
      'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
                     'fw': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
                     'models': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
+                    'vision': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
                     'chip': {'type': 'string', 'pattern': '^esp32[a-z0-9]{0,8}$', 'maxLength': 13},
                     'board': {'type': 'string', 'pattern': '^[A-Z]$', 'maxLength': 1},
                     'uptimeS': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
@@ -567,7 +570,7 @@ SCHEMAS: dict[str, dict] = {
      'type': 'object',
      'additionalProperties': False,
      'required': ['kind', 'version', 'url', 'sha256', 'sizeBytes'],
-     'properties': {'kind': {'enum': ['FIRMWARE', 'MODELS']},
+     'properties': {'kind': {'enum': ['FIRMWARE', 'MODELS', 'VISION']},
                     'version': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
                     'url': {'type': 'string', 'pattern': '^https?://[!-~]{1,248}$', 'maxLength': 256},
                     'sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$', 'maxLength': 64},
@@ -722,6 +725,7 @@ SCHEMAS: dict[str, dict] = {
                     'chip': {'type': 'string', 'pattern': '^esp32[a-z0-9]{0,8}$', 'maxLength': 13},
                     'board': {'type': 'string', 'pattern': '^[A-Z]$', 'maxLength': 1},
                     'models': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
+                    'vision': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
                     'lastOtaResult': {'enum': ['NONE',
                                                'OK',
                                                'NO_LINK',

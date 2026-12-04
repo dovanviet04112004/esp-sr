@@ -12,6 +12,7 @@ export interface StatusPayload {
   chip?: string;
   board?: string;
   models?: string;
+  vision?: string;
   lastOtaResult?: "NONE" | "OK" | "NO_LINK" | "FETCH_FAILED" | "SIZE_MISMATCH" | "SHA256_MISMATCH" | "IMAGE_INVALID" | "WRITE_FAILED" | "ROLLED_BACK" | "REFUSED";
 }
 
@@ -22,5 +23,6 @@ export const statusSchema = z.strictObject({
   chip: z.string().max(13).regex(new RegExp("^esp32[a-z0-9]{0,8}$", "u")).optional(),
   board: z.string().max(1).regex(new RegExp("^[A-Z]$", "u")).optional(),
   models: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
+  vision: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
   lastOtaResult: z.enum(["NONE", "OK", "NO_LINK", "FETCH_FAILED", "SIZE_MISMATCH", "SHA256_MISMATCH", "IMAGE_INVALID", "WRITE_FAILED", "ROLLED_BACK", "REFUSED"]).optional(),
 }) satisfies z.ZodType<StatusPayload>;

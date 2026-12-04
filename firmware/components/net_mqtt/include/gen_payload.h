@@ -1288,6 +1288,7 @@ typedef struct {
     char device_id[33];
     char fw[33];
     char models[33];
+    char vision[33];
     char chip[14];
     char board[2];
     uint32_t uptime_s;
@@ -1310,6 +1311,7 @@ typedef struct {
     uint32_t i2s_read_errors;
     uint32_t ts;
     bool has_models;
+    bool has_vision;
     bool has_chip;
     bool has_board;
     bool has_heap_psram_free;
@@ -1352,6 +1354,13 @@ static inline bool heartbeat_from_json(const cJSON *root, heartbeat_t *out)
         if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->models)) { return false; }
         strcpy(out->models, item->valuestring);
         out->has_models = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "vision");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->vision)) { return false; }
+        strcpy(out->vision, item->valuestring);
+        out->has_vision = true;
     }
     item = cJSON_GetObjectItemCaseSensitive(root, "chip");
     if (item == NULL) { item = NULL; }
@@ -1525,6 +1534,9 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
     if (in->has_models) {
         cJSON_AddStringToObject(root, "models", in->models);
     }
+    if (in->has_vision) {
+        cJSON_AddStringToObject(root, "vision", in->vision);
+    }
     if (in->has_chip) {
         cJSON_AddStringToObject(root, "chip", in->chip);
     }
@@ -1580,7 +1592,8 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
 typedef enum {
     OTA_MANIFEST_KIND_FIRMWARE = 0,
     OTA_MANIFEST_KIND_MODELS = 1,
-    OTA_MANIFEST_KIND_COUNT = 2,
+    OTA_MANIFEST_KIND_VISION = 2,
+    OTA_MANIFEST_KIND_COUNT = 3,
 } ota_manifest_kind_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -1591,6 +1604,7 @@ static inline const char *ota_manifest_kind_str(ota_manifest_kind_t v)
     switch (v) {
     case OTA_MANIFEST_KIND_FIRMWARE: return "FIRMWARE";
     case OTA_MANIFEST_KIND_MODELS: return "MODELS";
+    case OTA_MANIFEST_KIND_VISION: return "VISION";
     default: return "";
     }
 }
@@ -1604,6 +1618,7 @@ static inline bool ota_manifest_kind_parse(const char *s, ota_manifest_kind_t *o
     if (s == NULL || out == NULL) { return false; }
     if (strcmp(s, "FIRMWARE") == 0) { *out = OTA_MANIFEST_KIND_FIRMWARE; return true; }
     if (strcmp(s, "MODELS") == 0) { *out = OTA_MANIFEST_KIND_MODELS; return true; }
+    if (strcmp(s, "VISION") == 0) { *out = OTA_MANIFEST_KIND_VISION; return true; }
     return false;
 }
 
@@ -2549,11 +2564,13 @@ typedef struct {
     char chip[14];
     char board[2];
     char models[33];
+    char vision[33];
     status_last_ota_result_t last_ota_result;
     bool has_fw;
     bool has_chip;
     bool has_board;
     bool has_models;
+    bool has_vision;
     bool has_last_ota_result;
 } status_t;
 
@@ -2605,6 +2622,13 @@ static inline bool status_from_json(const cJSON *root, status_t *out)
         strcpy(out->models, item->valuestring);
         out->has_models = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "vision");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->vision)) { return false; }
+        strcpy(out->vision, item->valuestring);
+        out->has_vision = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "lastOtaResult");
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
@@ -2636,6 +2660,9 @@ static inline cJSON *status_to_json(const status_t *in)
     }
     if (in->has_models) {
         cJSON_AddStringToObject(root, "models", in->models);
+    }
+    if (in->has_vision) {
+        cJSON_AddStringToObject(root, "vision", in->vision);
     }
     if (in->has_last_ota_result) {
         cJSON_AddStringToObject(root, "lastOtaResult", status_last_ota_result_str(in->last_ota_result));
