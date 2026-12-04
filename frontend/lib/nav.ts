@@ -6,11 +6,13 @@ import {
   FileAudioIcon,
   FlaskIcon,
   GearIcon,
+  MicrophoneIcon,
   RocketLaunchIcon,
   SquaresFourIcon,
   TerminalWindowIcon,
   TextAaIcon,
   UserCircleIcon,
+  UsersIcon,
 } from "@phosphor-icons/react";
 
 import type viMessages from "../messages/vi.json";
@@ -93,7 +95,14 @@ const NAV: NavGroup[] = [
   },
   {
     key: "groupSamples",
-    items: [{ href: "/command-sets", key: "commandSets", icon: TextAaIcon, roles: STAFF, section: "language" }],
+    items: [
+      { href: "/record", key: "record", icon: MicrophoneIcon, roles: STAFF },
+      { href: "/samples/review", key: "samplesReview", icon: FileAudioIcon, roles: STAFF, section: "samples" },
+      { href: "/samples", key: "samplesAll", icon: FileAudioIcon, roles: STAFF, section: "samples" },
+      { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: STAFF, section: "language" },
+      { href: "/command-sets", key: "commandSets", icon: TextAaIcon, roles: STAFF, section: "language" },
+      { href: "/speakers", key: "speakers", icon: UsersIcon, roles: STAFF },
+    ],
   },
   {
     key: "groupModels",
@@ -213,7 +222,7 @@ export function homeFor(_role: Role): string {
 
 // At most five slots, and a user's five are all their screens (KEHOACH 10.12): staff trade the fifth for "More".
 const TABS: Record<Role, string[]> = {
-  USER: ["/overview", "/devices", "/captures", "/record", "/rules"],
+  USER: ["/overview", "/devices", "/captures", "/rules"],
   ENGINEER: ["/overview", "/record", "/devices", "/training"],
   ADMIN: ["/overview", "/devices", "/training", "/releases"],
 };

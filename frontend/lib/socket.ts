@@ -82,6 +82,7 @@ export const DEVICE_KEYS = {
 };
 // News that moves a row between filters, or names a board no loaded page holds, reads the lists again at most this often.
 const kRereadMs = 2_000;
+const kSampleRereadMs = 300;
 
 /** The query keys the Ảnh pages and the board's latest-picture card read; a new capture rereads them all (KEHOACH 10.12). */
 export const CAPTURE_KEYS = {
@@ -89,6 +90,15 @@ export const CAPTURE_KEYS = {
   list: (filter: string) => ["captures", "list", filter] as const,
   counts: (filter: string) => ["captures", "counts", filter] as const,
   one: (id: string) => ["captures", "one", id] as const,
+};
+
+/** The query keys the sample pages and the recording page read; sample news rereads them all (KEHOACH 10.8). */
+export const SAMPLE_KEYS = {
+  all: ["samples"] as const,
+  list: (filter: string) => ["samples", "list", filter] as const,
+  counts: (filter: string) => ["samples", "counts", filter] as const,
+  session: (id: string) => ["samples", "session", id] as const,
+  sessions: (filter: string) => ["samples", "sessions", filter] as const,
 };
 
 /** The query keys the Bản mới nhất card, a board's Cập nhật card and a release's button read; rollout news rereads them all. */
@@ -147,6 +157,7 @@ type Listed = Page<DeviceRow> | InfiniteData<Page<DeviceRow>>;
 let reread: ReturnType<typeof setTimeout> | undefined;
 let capturesReread: ReturnType<typeof setTimeout> | undefined;
 let rolloutsReread: ReturnType<typeof setTimeout> | undefined;
+let samplesReread: ReturnType<typeof setTimeout> | undefined;
 // Each board's registry state and link as the last news gave them; a heartbeat that changes neither moves no row.
 const standing = new Map<string, string>();
 
@@ -157,6 +168,8 @@ whenAccountLeft(() => {
   capturesReread = undefined;
   clearTimeout(rolloutsReread);
   rolloutsReread = undefined;
+  clearTimeout(samplesReread);
+  samplesReread = undefined;
   standing.clear();
   everLive = false;
 });
@@ -177,6 +190,14 @@ function onRollout(cache: QueryClient): void {
     void cache.invalidateQueries({ queryKey: DEVICE_KEYS.lists });
     void cache.invalidateQueries({ queryKey: DEVICE_KEYS.counts });
   }, kRereadMs);
+}
+
+// A sample checked, reviewed or sent moves what a session and the lists show; a person waits on it, so the wait is short.
+function onSample(cache: QueryClient): void {
+  samplesReread ??= setTimeout(() => {
+    samplesReread = undefined;
+    void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all });
+  }, kSampleRereadMs);
 }
 
 function rereadSoon(cache: QueryClient): void {
@@ -246,6 +267,7 @@ export function useLiveFeed(): void {
         void cache.invalidateQueries({ queryKey: ["devices"] });
         void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
         void cache.invalidateQueries({ queryKey: ROLLOUT_KEYS.all });
+        void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all });
       }
       everLive = true;
     });
@@ -256,6 +278,7 @@ export function useLiveFeed(): void {
     socket.on("event", (news: News<Record<string, unknown>>) => onEvent(cache, news));
     socket.on("capture", () => onCapture(cache));
     socket.on("rollout", () => onRollout(cache));
+    socket.on("sample", () => onSample(cache));
     return () => {
       socket.close();
     };

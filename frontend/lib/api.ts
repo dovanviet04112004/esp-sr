@@ -19,6 +19,8 @@ const ACCOUNT_CHANGED = "ACCOUNT_CHANGED";
 
 interface Call extends Omit<RequestInit, "body"> {
   json?: unknown;
+  /** A file sent as the whole body under its own type, as a recorded sample goes. */
+  file?: Blob;
 }
 
 async function errorOf(res: Response): Promise<ApiError> {
@@ -32,17 +34,18 @@ async function errorOf(res: Response): Promise<ApiError> {
 
 /** Call the api with the session's token; one 401 renews the session once and sends the call again. */
 export async function api<T>(path: string, call: Call = {}): Promise<T> {
-  const { json, headers, ...rest } = call;
+  const { json, file, headers, ...rest } = call;
   const send = (token: string | null) =>
     fetch(`${env.NEXT_PUBLIC_API_URL}${path}`, {
       ...rest,
       credentials: "include",
       headers: {
         ...(json === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(file === undefined ? {} : { "Content-Type": file.type }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...headers,
       },
-      body: json === undefined ? undefined : JSON.stringify(json),
+      body: json !== undefined ? JSON.stringify(json) : file,
     });
   const sender = sessionNow();
   let res = await send(sender.accessToken);

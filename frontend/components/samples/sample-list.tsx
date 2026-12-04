@@ -1,0 +1,337 @@
+"use client";
+
+import { Button, LayerDialog } from "@cloudflare/kumo";
+import { CheckIcon, PauseIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFormatter, useTranslations } from "next-intl";
+import { useEffect, useRef, useState } from "react";
+
+import { mediaUrl } from "@/components/captures/shared";
+import { TranscriptPlayer } from "@/components/recording/transcript";
+import { DataTable, type Column } from "@/components/tables/data-table";
+import { FilterBar, useSettled } from "@/components/ui/filter-bar";
+import { useNotify } from "@/components/ui/notify";
+import { AsideCard, Facts, PageLayout } from "@/components/ui/page";
+import { api } from "@/lib/api";
+import { SAMPLE_KEYS, type Page } from "@/lib/socket";
+import { useUrlState } from "@/lib/url-state";
+
+import { SAMPLE_STATUSES, SAMPLE_STYLES, SampleStatusPill, useSampleWords, type SampleCounts, type SampleRow } from "./shared";
+
+const kPage = 50;
+const kPercent = 100;
+const DEFAULTS = { q: "", status: "", style: "", speakerId: "", phraseId: "", sessionId: "" };
+
+/** Accept or turn down samples; accepting one times it by its phrase on the server (KEHOACH 10.8). */
+function useReview(onDone?: () => void) {
+  const t = useTranslations("samples");
+  const notify = useNotify();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ids, decision }: { ids: string[]; decision: "ACCEPT" | "REJECT" }) =>
+      api<{ changed: number }>("/samples/review", { method: "POST", json: { ids, decision } }),
+    onSuccess: (done, asked) => {
+      notify.done(t(asked.decision === "ACCEPT" ? "accepted" : "rejected", { count: done.changed }));
+      void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all });
+      onDone?.();
+    },
+    onError: notify.failed,
+  });
+}
+
+/** The samples list of both tabs of Mẫu: every sample, or only those waiting for a person (review). */
+export function SampleList({ review }: { review: boolean }) {
+  const t = useTranslations("samples");
+  const format = useFormatter();
+  const words = useSampleWords();
+  const [url, setUrl] = useUrlState(DEFAULTS);
+  const [typed, setTyped] = useState(url.q);
+  const settled = useSettled(typed.trim());
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useState<SampleRow | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
+  const player = useRef<HTMLAudioElement | null>(null);
+  const judge = useReview(() => setChosen(new Set()));
+
+  useEffect(() => {
+    if (settled !== url.q) {
+      setUrl({ q: settled });
+    }
+  }, [settled, url.q, setUrl]);
+  useEffect(() => () => player.current?.pause(), []);
+
+  const facets = new URLSearchParams();
+  for (const name of ["speakerId", "phraseId", "sessionId", "style"] as const) {
+    if (url[name]) {
+      facets.set(name, url[name]);
+    }
+  }
+  if (url.q) {
+    facets.set("search", url.q);
+  }
+  const status = review ? "REVIEW" : url.status;
+  const filter = new URLSearchParams(facets);
+  if (status) {
+    filter.set("status", status);
+  }
+  const key = filter.toString();
+  useEffect(() => setChosen(new Set()), [key]);
+
+  const samples = useInfiniteQuery({
+    queryKey: SAMPLE_KEYS.list(key),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams(key);
+      query.set("skip", String(pageParam));
+      query.set("take", String(kPage));
+      return api<Page<SampleRow>>(`/samples?${query.toString()}`);
+    },
+    getNextPageParam: (last, pages) => {
+      const shown = pages.reduce((sum, one) => sum + one.rows.length, 0);
+      return shown < last.total ? shown : undefined;
+    },
+  });
+  const counts = useQuery({ queryKey: SAMPLE_KEYS.counts(facets.toString()), queryFn: () => api<SampleCounts>(`/samples/counts?${facets.toString()}`) });
+  const rows = samples.data?.pages.flatMap((page) => page.rows);
+  const first = samples.data?.pages[0];
+  const tally = counts.data;
+  const filtered = url.q !== "" || url.status !== "" || url.style !== "" || url.speakerId !== "" || url.phraseId !== "" || url.sessionId !== "";
+
+  function play(row: SampleRow): void {
+    player.current?.pause();
+    if (playing === row.id) {
+      setPlaying(null);
+      return;
+    }
+    const audio = new Audio(mediaUrl(row.audioLink));
+    audio.onended = () => setPlaying(null);
+    player.current = audio;
+    setPlaying(row.id);
+    void audio.play();
+  }
+
+  const columns: Column<SampleRow>[] = [
+    {
+      id: "play",
+      header: "",
+      priority: 1,
+      widthPx: 48,
+      cell: (row) => (
+        <Button
+          variant="ghost"
+          shape="square"
+          size="sm"
+          icon={playing === row.id ? PauseIcon : PlayIcon}
+          aria-label={t("play")}
+          onClick={(event) => {
+            event.stopPropagation();
+            play(row);
+          }}
+        />
+      ),
+    },
+    {
+      id: "sample",
+      header: t("sample"),
+      priority: 1,
+      card: (row) => row.phrase?.text ?? "—",
+      cell: (row) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{row.phrase?.text ?? "—"}</span>
+          <span className="truncate text-sm text-kumo-subtle">{[words.speaker(row.speaker), words.style(row.style)].join(" · ")}</span>
+        </span>
+      ),
+    },
+    {
+      id: "state",
+      header: t("state"),
+      priority: 1,
+      cell: (row) => (
+        <span className="flex flex-col items-start gap-1">
+          <SampleStatusPill status={row.status} />
+          {row.reason ? <span className="text-xs text-kumo-subtle">{words.reason(row.reason)}</span> : null}
+        </span>
+      ),
+    },
+    {
+      id: "heard",
+      header: t("heard"),
+      priority: 2,
+      cell: (row) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate">{row.heard || <span className="text-kumo-subtle">{t("heardNothing")}</span>}</span>
+          {row.cer !== null ? <span className="text-xs text-kumo-subtle tabular-nums">{t("cer", { cer: Math.round(row.cer * kPercent) })}</span> : null}
+        </span>
+      ),
+    },
+    {
+      id: "created",
+      header: t("created"),
+      priority: 3,
+      cell: (row) => <span className="whitespace-nowrap tabular-nums">{format.dateTime(new Date(row.createdAt), { dateStyle: "short", timeStyle: "short" })}</span>,
+    },
+  ];
+
+  const facetsNamed = [url.speakerId ? t("onlySpeaker") : null, url.phraseId ? t("onlyPhrase") : null, url.sessionId ? t("onlySession") : null].filter(Boolean);
+  const table = (
+    <>
+      <FilterBar
+        search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
+        filters={[
+          ...(review
+            ? []
+            : [
+                {
+                  key: "status",
+                  label: t("state"),
+                  value: url.status,
+                  onChange: (next: string) => setUrl({ status: next }),
+                  items: { "": t("statusAll"), ...Object.fromEntries(SAMPLE_STATUSES.map((one) => [one, t(`status_${one}`)])) },
+                  counts: tally ? { "": tally.all, ...Object.fromEntries(SAMPLE_STATUSES.map((one) => [one, tally[one]])) } : undefined,
+                },
+              ]),
+          {
+            key: "style",
+            label: t("style"),
+            value: url.style,
+            onChange: (next: string) => setUrl({ style: next }),
+            items: { "": t("styleAll"), ...Object.fromEntries(SAMPLE_STYLES.map((one) => [one, words.style(one)])) },
+          },
+        ]}
+      />
+      {facetsNamed.length > 0 ? (
+        <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-kumo-subtle">
+          {facetsNamed.join(" · ")}
+          <Button variant="ghost" size="sm" onClick={() => setUrl({ speakerId: "", phraseId: "", sessionId: "" })}>
+            {t("clearFacets")}
+          </Button>
+        </p>
+      ) : null}
+      <DataTable
+        id={review ? "samples-review" : "samples"}
+        columns={columns}
+        rows={rows}
+        keyOf={(row) => row.id}
+        pending={samples.isPending}
+        failed={samples.isError}
+        onRetry={() => void samples.refetch()}
+        empty={review ? t("reviewEmpty") : filtered ? t("noMatch") : t("empty")}
+        emptyHint={review ? t("reviewEmptyHint") : filtered ? t("noMatchHint") : t("emptyHint")}
+        cardLead="sample"
+        cardTrailing="state"
+        onRowClick={(row) => setOpen(row)}
+        selectable
+        chosen={chosen}
+        onChosenChange={setChosen}
+        bulk={(picked) => {
+          const ids = picked.filter((row) => row.status !== "PENDING").map((row) => row.id);
+          return (
+            <>
+              <Button variant="primary" icon={CheckIcon} loading={judge.isPending && judge.variables?.decision === "ACCEPT"} disabled={ids.length === 0} onClick={() => judge.mutate({ ids, decision: "ACCEPT" })}>
+                {t("acceptMany", { count: ids.length })}
+              </Button>
+              <Button variant="secondary-destructive" icon={XIcon} loading={judge.isPending && judge.variables?.decision === "REJECT"} disabled={ids.length === 0} onClick={() => judge.mutate({ ids, decision: "REJECT" })}>
+                {t("rejectMany", { count: ids.length })}
+              </Button>
+            </>
+          );
+        }}
+        paging={
+          first
+            ? {
+                shown: rows?.length ?? 0,
+                total: first.total,
+                exact: first.totalIsExact,
+                onMore: samples.hasNextPage ? () => void samples.fetchNextPage() : undefined,
+                loading: samples.isFetchingNextPage,
+              }
+            : undefined
+        }
+      />
+    </>
+  );
+
+  return (
+    <>
+      {review ? (
+        <PageLayout
+          aside={
+            <AsideCard title={t("rulesTitle")}>
+              {tally ? (
+                <p className="m-0 text-sm text-pretty">
+                  {t("rules", { accept: Math.round(tally.acceptCer * kPercent), reject: Math.round(tally.rejectCer * kPercent) })}
+                </p>
+              ) : null}
+            </AsideCard>
+          }
+        >
+          {table}
+        </PageLayout>
+      ) : (
+        table
+      )}
+      {open ? <SampleDialog sample={open} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+// One sample opened from the list: its words as subtitles over the player, its facts, and the two decisions.
+function SampleDialog({ sample, onClose }: { sample: SampleRow; onClose: () => void }) {
+  const t = useTranslations("samples");
+  const common = useTranslations("common");
+  const format = useFormatter();
+  const words = useSampleWords();
+  const judge = useReview(onClose);
+  return (
+    <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{sample.phrase?.text ?? t("sample")}</LayerDialog.Title>
+        <LayerDialog.Description>{[words.speaker(sample.speaker), words.style(sample.style)].join(" · ")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            {sample.transcript?.segments.length ? (
+              <TranscriptPlayer src={mediaUrl(sample.audioLink)} transcript={sample.transcript} label={t("play")} />
+            ) : (
+              <audio controls preload="metadata" src={mediaUrl(sample.audioLink)} className="h-10 w-full" aria-label={t("play")} />
+            )}
+            <Facts
+              rows={[
+                [t("state"), <SampleStatusPill key="s" status={sample.status} />],
+                ...(sample.reason ? ([[t("reason"), words.reason(sample.reason)]] as [string, string][]) : []),
+                [t("heard"), sample.heard || t("heardNothing")],
+                [t("cerLabel"), sample.cer === null ? "—" : t("cer", { cer: Math.round(sample.cer * kPercent) })],
+                [t("length"), t("seconds", { seconds: (sample.durationMs / 1000).toFixed(1) })],
+                [t("created"), format.dateTime(new Date(sample.createdAt), "medium")],
+                ...(sample.reviewedBy ? ([[t("reviewedBy"), sample.reviewedBy]] as [string, string][]) : []),
+              ]}
+            />
+            {sample.status === "REVIEW" ? (
+              <Button
+                variant="secondary-destructive"
+                icon={XIcon}
+                className="self-start"
+                loading={judge.isPending && judge.variables?.decision === "REJECT"}
+                onClick={() => judge.mutate({ ids: [sample.id], decision: "REJECT" })}
+              >
+                {t("reject")}
+              </Button>
+            ) : null}
+          </div>
+        </LayerDialog.Body>
+        {sample.status === "PENDING" ? null : (
+          <LayerDialog.Actions dismissLabel={common("close")}>
+            {sample.status === "ACCEPTED" ? (
+              <LayerDialog.Actions.Primary variant="destructive" loading={judge.isPending} onClick={() => judge.mutate({ ids: [sample.id], decision: "REJECT" })}>
+                {t("reject")}
+              </LayerDialog.Actions.Primary>
+            ) : (
+              <LayerDialog.Actions.Primary loading={judge.isPending && judge.variables?.decision === "ACCEPT"} onClick={() => judge.mutate({ ids: [sample.id], decision: "ACCEPT" })}>
+                {t("accept")}
+              </LayerDialog.Actions.Primary>
+            )}
+          </LayerDialog.Actions>
+        )}
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}
