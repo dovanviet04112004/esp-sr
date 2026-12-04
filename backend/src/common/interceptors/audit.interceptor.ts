@@ -1,7 +1,7 @@
 import { Injectable, type CallHandler, type ExecutionContext, type NestInterceptor } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
-import { tap, type Observable } from "rxjs";
+import { mergeMap, type Observable } from "rxjs";
 
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../../modules/audit/audit-actions.js";
 import { AuditService } from "../../modules/audit/audit.service.js";
@@ -36,15 +36,16 @@ export class AuditInterceptor implements NestInterceptor {
       return next.handle();
     }
     return next.handle().pipe(
-      tap(() => {
-        // Success only: a log of attempts answers a different question.
-        void this.audit.record({
+      // Success only, and written before the answer: a 2xx means the row is there. record never throws.
+      mergeMap(async (body: unknown) => {
+        await this.audit.record({
           actorId: req.user?.sub ?? req[ACTOR],
           action: AUDIT_ACTIONS.ROUTE_WRITE,
           subject: AUDIT_SUBJECTS.ROUTE,
           subjectId: (req.route as { path?: string } | undefined)?.path ?? req.path,
           meta: { method: req.method, params: req.params },
         });
+        return body;
       }),
     );
   }
