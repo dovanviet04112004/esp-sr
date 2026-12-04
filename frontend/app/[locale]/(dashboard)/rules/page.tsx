@@ -66,9 +66,11 @@ function Rules({ role }: { role: Role }) {
   const scopeOf = (rule: RuleRow) =>
     rule.scope === "ALL"
       ? t("scope_ALL")
-      : rule.scope === "OWNER"
-        ? t("scopeOwner", { name: rule.owner?.name ?? "—" })
-        : t("scopeDevice", { device: rule.deviceId ?? "—" });
+      : rule.scope === "GROUP"
+        ? t("scopeGroup", { name: rule.group?.name ?? "—" })
+        : rule.scope === "OWNER"
+          ? t("scopeOwner", { name: rule.owner?.name ?? "—" })
+          : t("scopeDevice", { device: rule.deviceId ?? "—" });
   const mine = (rule: RuleRow) => role === "ADMIN" || rule.createdBy.id === user?.id;
   const columns: Column<RuleRow>[] = [
     {

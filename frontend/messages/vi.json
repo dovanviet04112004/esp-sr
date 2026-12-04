@@ -419,7 +419,34 @@
     "trackNone": "Chưa bắt được GPS trong lúc này.",
     "trackOpen": "Mở trên OpenStreetMap",
     "trackLabel": "Đường đi theo {count, plural, other {# vị trí}} có GPS",
-    "trackStill": "Đứng yên tại {place} (xê dịch {metres} m)"
+    "trackStill": "Đứng yên tại {place} (xê dịch {metres} m)",
+    "group": "Nhóm",
+    "groupAll": "Mọi nhóm",
+    "groupAddMany": "Thêm {count, plural, other {# board}} vào nhóm",
+    "groupDropMany": "Bỏ {count, plural, other {# board}} khỏi {name}",
+    "groupAddTitle": "Thêm {count, plural, other {# board}} vào nhóm",
+    "groupAddLead": "Một board ở được nhiều nhóm. Nhóm là phạm vi của luật nhắc và đích của cập nhật.",
+    "groupWhich": "Vào nhóm nào",
+    "groupOld": "Nhóm đã có",
+    "groupNew": "Nhóm mới",
+    "groupName": "Tên nhóm",
+    "groupPick": "Chọn nhóm",
+    "groupItem": "{name} ({count, plural, other {# board}})",
+    "groupAddAct": "Thêm vào nhóm",
+    "groupAdded": "Đã thêm {count, plural, other {# board}} vào {name}",
+    "groupDropped": "Đã bỏ {count, plural, other {# board}} khỏi {name}",
+    "groupCard": "Nhóm {name}",
+    "groupBoards": "Số board",
+    "groupRules": "Luật nhắc dùng nhóm",
+    "groupRename": "Đổi tên nhóm",
+    "groupRenamed": "Đã đổi tên nhóm thành {name}",
+    "groupSave": "Lưu",
+    "groupRemove": "Xoá nhóm",
+    "groupRemoved": "Đã xoá nhóm {name}",
+    "groupInUse": "Còn luật nhắc dùng nhóm này: xoá hay đổi các luật ấy trước.",
+    "groupRemoveTitle": "Xoá nhóm {name}?",
+    "groupRemoveAsk": "Nhóm mất, {count, plural, other {# board}} của nó vẫn ở trong sổ.",
+    "groupRemoveNote": "Board không bị đổi gì; chỉ cái tên gom chúng lại mất đi."
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -580,7 +607,10 @@
     "PARAMS_INVALID": "Tham số của luật chưa đúng, xem lại các ô.",
     "RULE_NOT_FOUND": "Không thấy luật này.",
     "RULE_NOT_YOURS": "Chỉ người đặt luật, hay quản trị, sửa được luật này.",
-    "NOTIFICATION_NOT_FOUND": "Không thấy thông báo này."
+    "NOTIFICATION_NOT_FOUND": "Không thấy thông báo này.",
+    "GROUP_NAME_TAKEN": "Đã có nhóm mang tên này.",
+    "GROUP_IN_USE": "Còn luật nhắc dùng nhóm này, chưa xoá được.",
+    "GROUP_NOT_FOUND": "Không thấy nhóm này."
   },
   "users": {
     "title": "Tài khoản",
@@ -765,7 +795,11 @@
     "rule_create": "Đặt luật nhắc",
     "rule_update": "Sửa luật nhắc",
     "rule_delete": "Xoá luật nhắc",
-    "rule_fire": "Luật nhắc bắn"
+    "rule_fire": "Luật nhắc bắn",
+    "group_create": "Tạo nhóm board",
+    "group_update": "Đổi tên nhóm board",
+    "group_delete": "Xoá nhóm board",
+    "group_members": "Đổi board của nhóm"
   },
   "releases": {
     "title": "Bản phát hành",
@@ -1693,7 +1727,11 @@
     "scopeDevice": "Board {device}",
     "action_NOTIFY": "Báo cho tôi",
     "action_TODO": "Tạo việc cần làm",
-    "action_CAPTURE": "Chụp một ảnh"
+    "action_CAPTURE": "Chụp một ảnh",
+    "scope_GROUP": "Một nhóm board",
+    "scopeGroup": "Nhóm {name}",
+    "group": "Nhóm",
+    "groupPick": "Chọn nhóm"
   },
   "notices": {
     "title": "Thông báo",

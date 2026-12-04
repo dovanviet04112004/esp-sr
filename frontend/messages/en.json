@@ -419,7 +419,34 @@
     "trackNone": "No GPS fix in this window.",
     "trackOpen": "Open on OpenStreetMap",
     "trackLabel": "Track of {count, plural, one {# place} other {# places}} with a fix",
-    "trackStill": "Stayed at {place} (drift {metres} m)"
+    "trackStill": "Stayed at {place} (drift {metres} m)",
+    "group": "Group",
+    "groupAll": "All groups",
+    "groupAddMany": "Add {count, plural, one {# board} other {# boards}} to a group",
+    "groupDropMany": "Take {count, plural, one {# board} other {# boards}} out of {name}",
+    "groupAddTitle": "Add {count, plural, one {# board} other {# boards}} to a group",
+    "groupAddLead": "A board may sit in several groups. A group is a reminder rule's scope and an update's target.",
+    "groupWhich": "Which group",
+    "groupOld": "An existing group",
+    "groupNew": "A new group",
+    "groupName": "Group name",
+    "groupPick": "Pick a group",
+    "groupItem": "{name} ({count, plural, one {# board} other {# boards}})",
+    "groupAddAct": "Add to group",
+    "groupAdded": "Added {count, plural, one {# board} other {# boards}} to {name}",
+    "groupDropped": "Took {count, plural, one {# board} other {# boards}} out of {name}",
+    "groupCard": "Group {name}",
+    "groupBoards": "Boards",
+    "groupRules": "Rules watching it",
+    "groupRename": "Rename group",
+    "groupRenamed": "Renamed the group {name}",
+    "groupSave": "Save",
+    "groupRemove": "Delete group",
+    "groupRemoved": "Deleted group {name}",
+    "groupInUse": "Reminder rules still watch this group: delete or change them first.",
+    "groupRemoveTitle": "Delete group {name}?",
+    "groupRemoveAsk": "The group goes; its {count, plural, one {# board stays} other {# boards stay}} in the registry.",
+    "groupRemoveNote": "No board changes; only the name gathering them goes."
   },
   "commands": {
     "title": "Command sets",
@@ -580,7 +607,10 @@
     "PARAMS_INVALID": "The rule's settings are not right; check the fields.",
     "RULE_NOT_FOUND": "This rule was not found.",
     "RULE_NOT_YOURS": "Only the rule's owner, or an administrator, may change it.",
-    "NOTIFICATION_NOT_FOUND": "This notification was not found."
+    "NOTIFICATION_NOT_FOUND": "This notification was not found.",
+    "GROUP_NAME_TAKEN": "A group already has this name.",
+    "GROUP_IN_USE": "Reminder rules still watch this group, so it cannot go yet.",
+    "GROUP_NOT_FOUND": "This group was not found."
   },
   "users": {
     "title": "Accounts",
@@ -765,7 +795,11 @@
     "rule_create": "Reminder rule set",
     "rule_update": "Reminder rule edited",
     "rule_delete": "Reminder rule deleted",
-    "rule_fire": "Reminder rule fired"
+    "rule_fire": "Reminder rule fired",
+    "group_create": "Board group made",
+    "group_update": "Board group renamed",
+    "group_delete": "Board group deleted",
+    "group_members": "Board group's boards changed"
   },
   "releases": {
     "title": "Builds",
@@ -1693,7 +1727,11 @@
     "scopeDevice": "Board {device}",
     "action_NOTIFY": "Tell me",
     "action_TODO": "Make a to-do",
-    "action_CAPTURE": "Take a picture"
+    "action_CAPTURE": "Take a picture",
+    "scope_GROUP": "One group of boards",
+    "scopeGroup": "Group {name}",
+    "group": "Group",
+    "groupPick": "Pick a group"
   },
   "notices": {
     "title": "Notifications",

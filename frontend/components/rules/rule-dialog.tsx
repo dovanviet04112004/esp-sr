@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMessages, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 
+import { useGroups } from "@/components/devices/group-dialogs";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
 import type { Role } from "@/lib/nav";
@@ -134,6 +135,8 @@ export function RuleDialog({ role, rule, onClose }: { role: Role; rule?: RuleRow
   const [scope, setScope] = useState<RuleScope>(rule?.scope ?? "DEVICE");
   const [deviceId, setDeviceId] = useState(rule?.deviceId ?? "");
   const [ownerId, setOwnerId] = useState(rule?.owner?.id ?? "");
+  const [groupId, setGroupId] = useState(rule?.group?.id ?? "");
+  const groups = useGroups(staff && !rule);
   const [action, setAction] = useState<RuleAction>(rule?.action ?? "NOTIFY");
   const [cooldown, setCooldown] = useState(String(rule?.cooldownMin ?? COOLDOWN_START_MIN));
   const boardless = BOARDLESS.includes(trigger);
@@ -151,7 +154,7 @@ export function RuleDialog({ role, rule, onClose }: { role: Role; rule?: RuleRow
     }
     return Object.fromEntries([...seen].sort((a, b) => a[1].localeCompare(b[1])));
   }, [devices.data]);
-  const scopes: RuleScope[] = boardless ? ["ALL"] : staff ? ["DEVICE", "OWNER", "ALL"] : ["DEVICE", "OWNER"];
+  const scopes: RuleScope[] = boardless ? ["ALL"] : staff ? ["DEVICE", "GROUP", "OWNER", "ALL"] : ["DEVICE", "OWNER"];
   const shownScope = scopes.includes(scope) ? scope : scopes[0];
   const actions = RULE_ACTIONS.filter((one) => one !== "CAPTURE" || (role === "ADMIN" && !boardless));
   const save = useMutation({
@@ -169,6 +172,7 @@ export function RuleDialog({ role, rule, onClose }: { role: Role; rule?: RuleRow
           scope: shownScope,
           ...(shownScope === "DEVICE" ? { deviceId } : {}),
           ...(shownScope === "OWNER" && staff ? { ownerId } : {}),
+          ...(shownScope === "GROUP" ? { groupId } : {}),
           action,
           cooldownMin,
         },
@@ -186,7 +190,8 @@ export function RuleDialog({ role, rule, onClose }: { role: Role; rule?: RuleRow
     /^\d+$/.test(cooldown) &&
     Number(cooldown) >= 1 &&
     (rule !== undefined || shownScope !== "DEVICE" || deviceId !== "") &&
-    (rule !== undefined || shownScope !== "OWNER" || !staff || ownerId !== "");
+    (rule !== undefined || shownScope !== "OWNER" || !staff || ownerId !== "") &&
+    (rule !== undefined || shownScope !== "GROUP" || groupId !== "");
   return (
     <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())} dismissDisabled={save.isPending}>
       <LayerDialog.Content size="lg" closeLabel={common("close")}>
@@ -227,6 +232,15 @@ export function RuleDialog({ role, rule, onClose }: { role: Role; rule?: RuleRow
                     items={Object.fromEntries(
                       (devices.data ?? []).map((one) => [one.deviceId, one.name ? `${one.name} · ${one.deviceId}` : one.deviceId]),
                     )}
+                    className="w-full"
+                  />
+                ) : shownScope === "GROUP" ? (
+                  <Select
+                    label={t("group")}
+                    value={groupId}
+                    placeholder={t("groupPick")}
+                    onValueChange={(next) => setGroupId(String(next ?? ""))}
+                    items={Object.fromEntries((groups.data ?? []).map((one) => [one.id, one.name]))}
                     className="w-full"
                   />
                 ) : shownScope === "OWNER" && staff ? (

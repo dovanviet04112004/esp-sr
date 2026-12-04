@@ -22,7 +22,7 @@ export type RuleTrigger = (typeof RULE_TRIGGERS)[number];
 export const BOARDLESS: readonly RuleTrigger[] = ["JOB_FAILED", "SAMPLES_WAITING"];
 export const RULE_ACTIONS = ["NOTIFY", "TODO", "CAPTURE"] as const;
 export type RuleAction = (typeof RULE_ACTIONS)[number];
-export type RuleScope = "ALL" | "OWNER" | "DEVICE";
+export type RuleScope = "ALL" | "GROUP" | "OWNER" | "DEVICE";
 export type RuleParams = Record<string, number | string>;
 
 export interface RuleRow {
@@ -30,6 +30,7 @@ export interface RuleRow {
   name: string;
   active: boolean;
   scope: RuleScope;
+  group: { id: string; name: string } | null;
   owner: { id: string; name: string } | null;
   deviceId: string | null;
   trigger: RuleTrigger;
