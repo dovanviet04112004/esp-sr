@@ -90,11 +90,15 @@
     "opening": "Đang mở…"
   },
   "search": {
-    "placeholder": "Tìm trang…",
+    "placeholder": "Tìm trang, board, bộ lệnh…",
     "nothing": "Không có kết quả nào",
     "pages": "Trang",
     "walk": "Chọn",
-    "open": "Mở"
+    "open": "Mở",
+    "kindBoard": "Board",
+    "kindCommandSet": "Bộ lệnh",
+    "kindAccount": "Tài khoản",
+    "seeAll": "Xem tất cả kết quả"
   },
   "roles": {
     "ADMIN": "Quản trị",

@@ -2,13 +2,32 @@
 
 import { Button, CommandPalette } from "@cloudflare/kumo";
 import type { Icon as IconType } from "@phosphor-icons/react";
-import { ArrowRightIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, CpuIcon, ListBulletsIcon, MagnifyingGlassIcon, UserIcon } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 
 import { useRouter } from "@/i18n/navigation";
+import { api } from "@/lib/api";
 import { fold } from "@/lib/format";
 import { entriesFor, type Role } from "@/lib/nav";
+
+const KINDS = ["board", "commandSet", "account"] as const;
+
+type HitKind = (typeof KINDS)[number];
+
+interface Hit {
+  kind: HitKind;
+  id: string;
+  title: string;
+  detail: string;
+  href: string;
+}
+
+interface Reply {
+  hits: Hit[];
+  more: { kind: HitKind; href: string }[];
+}
 
 interface Found {
   id: string;
@@ -16,6 +35,7 @@ interface Found {
   detail: string | null;
   href: string;
   icon: IconType;
+  more?: boolean;
 }
 
 interface Pile {
@@ -24,8 +44,25 @@ interface Pile {
   items: Found[];
 }
 
+const FACE: Record<HitKind, IconType> = {
+  board: CpuIcon,
+  commandSet: ListBulletsIcon,
+  account: UserIcon,
+};
+
+// Literal keys, not a built string: a missing translation has to break the build (CLAUDE.md 3.1).
+const KIND_KEY = {
+  board: "kindBoard",
+  commandSet: "kindCommandSet",
+  account: "kindAccount",
+} as const;
+
 // A slash belongs to whatever is being typed into, not to the search box.
 const TYPED_IN = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+const kDebounceMs = 200;
+const kMinLength = 2;
+// The api refuses a longer term (SearchQueryDto).
+const kMaxLength = 64;
 
 /** The field-shaped button the top bar shows. */
 export function SearchTrigger({ onOpen }: { onOpen?: () => void }) {
@@ -43,13 +80,19 @@ export function SearchTrigger({ onOpen }: { onOpen?: () => void }) {
   );
 }
 
-/** Cloudflare's quick search over the pages this role can open; records join from GET /api/search (KEHOACH 10.12). */
+/** Cloudflare's quick search: the pages this role can open, then the records GET /api/search finds (KEHOACH 10.12). */
 export function GlobalSearch({ role }: { role: Role }) {
   const t = useTranslations("search");
   const nav = useTranslations("nav");
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  const [term, setTerm] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(typed.trim().slice(0, kMaxLength)), kDebounceMs);
+    return () => clearTimeout(timer);
+  }, [typed]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent): void {
@@ -65,6 +108,14 @@ export function GlobalSearch({ role }: { role: Role }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const wanted = typed.trim().slice(0, kMaxLength);
+  const found = useQuery({
+    queryKey: ["search", term],
+    enabled: open && term.length >= kMinLength,
+    queryFn: () => api<Reply>(`/search?q=${encodeURIComponent(term)}`),
+  });
+  const loading = wanted.length >= kMinLength && (wanted !== term || found.isFetching);
+
   const piles = useMemo<Pile[]>(() => {
     const needle = fold(typed.trim());
     const pages = entriesFor(role)
@@ -78,8 +129,24 @@ export function GlobalSearch({ role }: { role: Role }) {
         icon: entry.icon,
       }))
       .filter((page) => needle === "" || fold(`${page.title} ${page.detail ?? ""}`).includes(needle));
-    return [{ id: "pages", label: t("pages"), items: pages }].filter((pile) => pile.items.length > 0);
-  }, [typed, role, nav, t]);
+    const reply = term.length >= kMinLength ? found.data : undefined;
+    return [
+      { id: "pages", label: t("pages"), items: pages },
+      ...KINDS.map((kind) => {
+        const more = reply?.more.find((one) => one.kind === kind);
+        return {
+          id: kind,
+          label: t(KIND_KEY[kind]),
+          items: [
+            ...(reply?.hits ?? [])
+              .filter((hit) => hit.kind === kind)
+              .map((hit) => ({ id: `${kind}:${hit.id}`, title: hit.title, detail: hit.detail || null, href: hit.href, icon: FACE[kind] })),
+            ...(more ? [{ id: `more:${kind}`, title: t("seeAll"), detail: null, href: more.href, icon: MagnifyingGlassIcon, more: true }] : []),
+          ],
+        };
+      }),
+    ].filter((pile) => pile.items.length > 0);
+  }, [typed, term, found.data, role, nav, t]);
 
   function go(item: Found): void {
     setOpen(false);
@@ -127,7 +194,7 @@ export function GlobalSearch({ role }: { role: Role }) {
                         <span className="flex min-w-0 flex-1 items-center gap-3">
                           <Icon size={16} className="shrink-0 text-kumo-subtle" aria-hidden />
                           <span className="min-w-0">
-                            <span className="block truncate">{item.title}</span>
+                            <span className={item.more ? "block truncate text-kumo-subtle" : "block truncate"}>{item.title}</span>
                             {item.detail ? <span className="block truncate text-sm text-kumo-subtle">{item.detail}</span> : null}
                           </span>
                           <ArrowRightIcon size={14} className="ms-auto shrink-0 text-kumo-subtle" aria-hidden />
@@ -139,7 +206,7 @@ export function GlobalSearch({ role }: { role: Role }) {
               </CommandPalette.Group>
             )}
           </CommandPalette.Results>
-          <CommandPalette.Empty>{t("nothing")}</CommandPalette.Empty>
+          {loading ? <CommandPalette.Loading /> : <CommandPalette.Empty>{t("nothing")}</CommandPalette.Empty>}
         </CommandPalette.List>
         <div className="contents pointer-coarse:hidden">
           <CommandPalette.Footer>
