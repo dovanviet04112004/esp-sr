@@ -86,8 +86,13 @@ def test_an_image_message_keeps_its_bytes_and_stays_out_of_the_log() -> None:
 
 
 def test_a_capture_command_passes_its_own_schema() -> None:
-    command = json.loads(vision.capture_command("DETECT"))
+    command = json.loads(vision.capture_command("PHOTO"))
     assert mqtt_rx.schema_error("device_cmd", command) is None
+
+
+def test_a_capture_command_with_no_such_mode_fails_its_schema() -> None:
+    command = json.loads(vision.capture_command("DETECT"))
+    assert mqtt_rx.schema_error("device_cmd", command) is not None
 
 
 def test_boxes_land_beside_their_picture_and_read_as_one_line(tmp_path: Path) -> None:
@@ -291,9 +296,9 @@ def up(kind: str, payload: dict | bytes, device: str = DEVICE) -> mqtt_rx.Messag
 DETECTIONS = {k: v for k, v in BOXES.items() if k != "deviceId"}
 
 
-def test_a_detect_waits_for_the_picture_and_its_boxes_in_any_order(tmp_path: Path) -> None:
+def test_a_photo_waits_for_the_picture_and_its_boxes_in_any_order(tmp_path: Path) -> None:
     for first in ("image", "detections"):
-        shot = vision.OneShot(vision.Assembler(tmp_path / first), "DETECT", DEVICE)
+        shot = vision.OneShot(vision.Assembler(tmp_path / first), "PHOTO", DEVICE)
         messages = {
             "image": up("image", jpeg_chunk(contract.CHUNK_FLAG_FULL)),
             "detections": up("detections", DETECTIONS),
@@ -308,7 +313,7 @@ def test_a_detect_waits_for_the_picture_and_its_boxes_in_any_order(tmp_path: Pat
 
 
 def test_boxes_that_fail_to_draw_still_count_as_come(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    shot = vision.OneShot(vision.Assembler(tmp_path), "DETECT", DEVICE)
+    shot = vision.OneShot(vision.Assembler(tmp_path), "PHOTO", DEVICE)
     shot.handle(up("image", jpeg_chunk(contract.CHUNK_FLAG_FULL)))
 
     def broken(*_args: object) -> None:
@@ -468,7 +473,7 @@ def test_a_journal_waits_for_both_pictures_the_boxes_the_note_and_the_record(tmp
 
 
 def test_a_detect_knows_when_its_record_came_so_it_can_ack_it(tmp_path: Path) -> None:
-    shot = vision.OneShot(vision.Assembler(tmp_path), "DETECT", DEVICE)
+    shot = vision.OneShot(vision.Assembler(tmp_path), "PHOTO", DEVICE)
     shot.handle(record(late=True, imageBytes=0, noteBytes=0))
     assert not shot.recorded.is_set()
     shot.handle(record(imageBytes=0, noteBytes=0))
@@ -483,11 +488,13 @@ def test_what_the_card_sends_again_is_not_the_capture_asked_for(tmp_path: Path) 
     assert shot.missing() == "detections and full image and note and record"
 
 
-def test_a_photo_needs_the_full_picture_only(tmp_path: Path) -> None:
+def test_a_photo_needs_its_full_picture_and_boxes(tmp_path: Path) -> None:
     shot = vision.OneShot(vision.Assembler(tmp_path), "PHOTO", DEVICE)
     shot.handle(up("image", jpeg_chunk()))
     assert not shot.done.is_set()
     shot.handle(up("image", jpeg_chunk(contract.CHUNK_FLAG_FULL)))
+    assert shot.missing() == "detections"
+    shot.handle(up("detections", DETECTIONS))
     assert shot.done.is_set()
 
 
@@ -495,11 +502,11 @@ def test_a_chunk_that_is_refused_is_not_a_picture(tmp_path: Path) -> None:
     shot = vision.OneShot(vision.Assembler(tmp_path), "PHOTO", DEVICE)
     shot.handle(up("image", chunk(PICTURE, 0, 1, crc32=1, flags=contract.CHUNK_FLAG_FULL)))
     assert not shot.done.is_set()
-    assert shot.missing() == "full image"
+    assert shot.missing() == "detections and full image"
 
 
 def test_a_refusal_ends_the_wait_with_its_code(tmp_path: Path) -> None:
-    shot = vision.OneShot(vision.Assembler(tmp_path), "DETECT", DEVICE)
+    shot = vision.OneShot(vision.Assembler(tmp_path), "PHOTO", DEVICE)
     shot.handle(up("event", {"seq": 0, "kind": "ERROR", "code": "VISION_BUSY"}))
     assert shot.done.is_set()
     assert shot.problem == "the board answered ERROR VISION_BUSY"
@@ -513,7 +520,7 @@ def test_what_another_board_sends_is_not_this_ones_capture(tmp_path: Path) -> No
 
 
 def test_the_boards_online_are_those_whose_last_status_says_so(tmp_path: Path) -> None:
-    shot = vision.OneShot(vision.Assembler(tmp_path), "DETECT", None)
+    shot = vision.OneShot(vision.Assembler(tmp_path), "PHOTO", None)
     for device, state in (("sr-aaaa01", "ONLINE"), ("sr-bbbb01", "ONLINE"), ("sr-aaaa01", "OFFLINE")):
         shot.handle(up("status", {"state": state, "fw": "0.1.0"}, device=device))
     assert vision.sole_board(shot.online) == "sr-bbbb01"

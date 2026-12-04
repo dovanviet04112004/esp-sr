@@ -24,8 +24,9 @@ def app_image(version: str, body: bytes = b"\x00" * 64) -> bytes:
     return bytes(head) + body
 
 
-def status(state: str, fw: str | None = None) -> mqtt_rx.Message:
+def status(state: str, fw: str | None = None, result: str | None = None) -> mqtt_rx.Message:
     payload = {"deviceId": DEVICE, "state": state} | ({"fw": fw} if fw else {})
+    payload |= {"lastOtaResult": result} if result else {}
     return mqtt_rx.parse(f"sr/{DEVICE}/up/status", json.dumps(payload).encode())
 
 
@@ -65,8 +66,19 @@ def test_the_update_is_done_once_the_product_comes_back_after_the_recovery_app()
     for message in (status("OFFLINE"), status("ONLINE", "recovery-0.1.0"), status("OFFLINE")):
         progress.take(message)
     assert not progress.done and progress.recovery_fw == "recovery-0.1.0"
-    progress.take(status("ONLINE", "0.2.0"))
-    assert progress.done and progress.product_fw == "0.2.0"
+    progress.take(status("ONLINE", "0.2.0", "OK"))
+    assert progress.succeeded and progress.product_fw == "0.2.0"
+
+
+def test_negative_control_the_product_back_with_a_failed_result_is_no_update() -> None:
+    progress = ota.Progress()
+    for message in (status("ONLINE", "recovery-0.1.0"), status("ONLINE", "0.1.0", "FETCH_FAILED")):
+        progress.take(message)
+    manifest = {"kind": "MODELS", "version": "models-1", "sizeBytes": 10}
+    assert progress.done and not progress.succeeded
+    assert "without MODELS models-1 (10 B): FETCH_FAILED" in ota.report(DEVICE, manifest, progress, 60.0)[0]
+    progress.product_result = None
+    assert "no lastOtaResult" in ota.report(DEVICE, manifest, progress, 60.0)[0]
 
 
 def test_negative_control_the_product_online_before_any_recovery_app_is_not_the_update() -> None:

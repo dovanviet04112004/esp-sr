@@ -1,7 +1,7 @@
 """Keep what board C's camera sends: join up/image chunks into a JPEG and print up/detections (KEHOACH 3.19).
 
 Images land under the data root, never in the repo: a photo of a room is a person's data (KEHOACH 7.5).
-Run: uv run python -m srhost.vision [--device <deviceId>] [--capture PHOTO|DETECT [--once] | --live]
+Run: uv run python -m srhost.vision [--device <deviceId>] [--capture PHOTO|JOURNAL [--once] | --live]
 """
 
 from __future__ import annotations
@@ -503,8 +503,8 @@ def keep(assembler: Assembler, message: Message, feed: LiveFeed | None = None) -
 
 
 class OneShot:
-    """One capture asked from the command line: it waits for the full picture and, in DETECT, the boxes detect found
-    on it too, or a refusal."""
+    """One capture asked from the command line: it waits for the full picture and the boxes detect found on it, a
+    journal's note and record too, or a refusal."""
 
     def __init__(self, assembler: Assembler, mode: str, device: str | None) -> None:
         self.assembler = assembler
@@ -555,7 +555,7 @@ class OneShot:
 
     def needed(self) -> set[str]:
         detect = {"detections", "full image"}
-        return {"DETECT": detect, "JOURNAL": detect | {"note", "record"}}.get(self.mode, {"full image"})
+        return detect | {"note", "record"} if self.mode == "JOURNAL" else detect
 
     def wait_s(self) -> float:
         """How long the whole capture may take: a journal adds the longest note."""
@@ -636,7 +636,7 @@ def capture_command(mode: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--device", help="one deviceId; every board otherwise, or the one online with --once")
-    parser.add_argument("--capture", choices=("PHOTO", "DETECT", "JOURNAL"), help="ask --device for one capture first")
+    parser.add_argument("--capture", choices=("PHOTO", "JOURNAL"), help="ask --device for one capture first")
     parser.add_argument("--live", action="store_true", help="the board's preview frames on a local page")
     parser.add_argument("--once", action="store_true", help="with --capture: wait for what it brings, then exit")
     args = parser.parse_args(argv)

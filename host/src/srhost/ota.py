@@ -83,6 +83,7 @@ class Progress:
     staying_fw: str | None = None
     recovery_fw: str | None = None
     product_fw: str | None = None
+    product_result: str | None = None
     seen: list[str] = field(default_factory=list)
 
     def take(self, message: Message) -> None:
@@ -96,6 +97,7 @@ class Progress:
             self.recovery_fw = fw
         elif self.recovery_fw is not None:
             self.product_fw = fw
+            self.product_result = message.payload.get("lastOtaResult")
         else:
             self.staying_fw = fw
 
@@ -103,12 +105,21 @@ class Progress:
     def done(self) -> bool:
         return self.product_fw is not None
 
+    @property
+    def succeeded(self) -> bool:
+        """The product came back and says the recovery app took the image whole, as status lastOtaResult."""
+        return self.done and self.product_result == "OK"
+
 
 def report(device: str, manifest: dict, progress: Progress, waited_s: float) -> list[str]:
     """One line on where the update stands."""
     what = f"{manifest['kind']} {manifest['version']} ({manifest['sizeBytes']} B)"
-    if progress.done:
+    if progress.succeeded:
         return [f"{device} runs {progress.product_fw} again after taking {what} through {progress.recovery_fw}"]
+    if progress.done and progress.product_result is None:
+        return [f"{device} runs {progress.product_fw} again, but its status has no lastOtaResult to say {what} went in"]
+    if progress.done:
+        return [f"{device} came back to {progress.product_fw} without {what}: {progress.product_result}"]
     if progress.recovery_fw is not None:
         return [f"{device} is still in {progress.recovery_fw} after {waited_s:.0f} s: the fetch or a check failed"]
     if progress.offline:
@@ -182,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for line in report(args.device, manifest, progress, waited_s):
         print(line)
-    return 0 if progress.done else 1
+    return 0 if progress.succeeded else 1
 
 
 if __name__ == "__main__":
