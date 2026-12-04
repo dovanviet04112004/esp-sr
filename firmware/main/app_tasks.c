@@ -463,15 +463,32 @@ static void beep(const app_wiring_t *w, app_tone_t tone)
     }
 }
 
-static void capture_for(const app_wiring_t *w, app_vision_mode_t mode)
+static void ask_vision(const app_wiring_t *w, const app_vision_req_t *request)
 {
-    if (w->vision == NULL) { return; }
-    const app_vision_req_t request = {.mode = mode};
+    if (w->vision == NULL) {
+        if (request->mode == APP_VISION_SAMPLE) { raise_error(w, 0, APP_CODE_SAMPLE_UNSUPPORTED, NULL); }
+        return;
+    }
     // Zero timeout: a picture taken later shows the wrong scene, so a busy camera refuses (KEHOACH 5.3).
-    if (xQueueSend(w->vision, &request, 0) != pdTRUE && mode != APP_VISION_PREVIEW) {
+    if (xQueueSend(w->vision, request, 0) != pdTRUE && request->mode != APP_VISION_PREVIEW) {
         raise_error(w, 0, APP_CODE_VISION_BUSY, NULL);
         beep(w, APP_TONE_FAIL);
     }
+}
+
+static void capture_for(const app_wiring_t *w, app_vision_mode_t mode)
+{
+    const app_vision_req_t request = {.mode = mode};
+    ask_vision(w, &request);
+}
+
+_Static_assert(sizeof(((device_cmd_t *)0)->sample_id) == APP_SAMPLE_ID_BYTES, "sampleId of device_cmd");
+
+static void sample_for(const app_wiring_t *w, const device_cmd_t *cmd)
+{
+    app_vision_req_t request = {.mode = APP_VISION_SAMPLE, .seconds = cmd->seconds};
+    strlcpy(request.sample_id, cmd->sample_id, sizeof(request.sample_id));
+    ask_vision(w, &request);
 }
 
 static app_vision_mode_t vision_mode(device_cmd_capture_mode_t mode)
@@ -529,6 +546,8 @@ static void dieu_task(void *arg)
                 enrol_from(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_CAPTURE) {
                 capture_for(w, vision_mode(cmd.capture_mode));
+            } else if (cmd.op == DEVICE_CMD_OP_RECORD_SAMPLE && cmd.has_sample_id && cmd.has_seconds) {
+                sample_for(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_SET_CONFIG) {
                 set_config(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_SET_TIME && cmd.has_utc_ms) {

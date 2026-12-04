@@ -26,8 +26,10 @@ typedef struct {
 } svc_vision_config_t;
 
 typedef struct {
-    app_vision_mode_t mode; // PHOTO, DETECT or JOURNAL
-    uint32_t seq;           // names its pictures, note and record
+    app_vision_mode_t mode;              // PHOTO, JOURNAL or SAMPLE
+    uint32_t seq;                        // names its pictures, note and record
+    uint8_t seconds;                     // a SAMPLE's longest
+    char sample_id[APP_SAMPLE_ID_BYTES]; // a SAMPLE's, the api's take
 } svc_vision_capture_t;
 
 typedef struct {
@@ -44,7 +46,8 @@ typedef struct {
  */
 esp_err_t svc_vision_init(const svc_vision_config_t *cfg);
 
-/** Wait up to wait_ms for a request; a preview is held here, one frame a call, without waiting.
+/** Wait up to wait_ms for a request; a preview is held here, one frame a call, without waiting. A SAMPLE
+ * comes back with the camera down too: it takes no picture.
  *  @ctx nhin_task | blocking up to wait_ms | loop on it
  *  @ret true: a capture waits in q_vision as *capture; carry it out, then call svc_vision_done
  */

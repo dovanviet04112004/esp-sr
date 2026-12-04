@@ -86,10 +86,11 @@ static void wav_header(uint8_t *out, uint32_t pcm_bytes)
     put_le(out + 40, pcm_bytes, 4);
 }
 
-static bool over(const taken_t *taken, bool heard, uint32_t quiet)
+static bool over(const app_note_req_t *request, const taken_t *taken, bool heard, uint32_t quiet)
 {
-    return taken->hops >= s_max_hops || (!heard && taken->hops >= s_start_hops) ||
-           (heard && quiet >= s_end_hops);
+    // A soft or far reading may not trip the VAD, and those samples are the ones most needed (KEHOACH 3.19).
+    const bool unheard = !request->sample && !heard && taken->hops >= s_start_hops;
+    return taken->hops >= request->max_hops || unheard || (heard && quiet >= s_end_hops);
 }
 
 static bool append(size_t *filled, taken_t *taken, bool kept)
@@ -100,13 +101,13 @@ static bool append(size_t *filled, taken_t *taken, bool kept)
     return kept;
 }
 
-static bool take_hops(taken_t *taken, bool kept)
+static bool take_hops(const app_note_req_t *request, taken_t *taken, bool kept)
 {
     const int64_t give_up_us = esp_timer_get_time() + (int64_t)((GEN_VISION_NOTE_MAX_S + SLACK_S) * US_PER_S);
     bool heard = false;
     uint32_t quiet = 0, next_seq = 0;
     size_t filled = 0;
-    while (!over(taken, heard, quiet) && esp_timer_get_time() < give_up_us) {
+    while (!over(request, taken, heard, quiet) && esp_timer_get_time() < give_up_us) {
         if (xStreamBufferReceive(s_cfg.hops, s_hop, sizeof(*s_hop), pdMS_TO_TICKS(HOP_WAIT_MS)) !=
             sizeof(*s_hop)) {
             continue;
@@ -131,8 +132,9 @@ static bool take_hops(taken_t *taken, bool kept)
     return kept;
 }
 
-static void record(uint32_t seq, svc_note_t *note)
+static void record(const app_note_req_t *request, svc_note_t *note)
 {
+    const uint32_t seq = request->seq;
     *note = (svc_note_t){.seq = seq};
     s_seq = seq;
     s_saved_bytes = 0;
@@ -151,7 +153,7 @@ static void record(uint32_t seq, svc_note_t *note)
     xStreamBufferReset(s_cfg.hops);
     bsp_board_note_light(true);
     xEventGroupSetBits(s_cfg.system, APP_BIT_NOTE_ON);
-    const bool kept = take_hops(&taken, begun);
+    const bool kept = take_hops(request, &taken, begun);
     xEventGroupClearBits(s_cfg.system, APP_BIT_NOTE_ON);
     bsp_board_note_light(false);
     wav_header(header, taken.pcm_bytes);
@@ -161,10 +163,11 @@ static void record(uint32_t seq, svc_note_t *note)
     note->bytes = note->saved ? WAV_HEADER_BYTES + taken.pcm_bytes : 0;
     s_saved_bytes = note->bytes;
     ESP_LOGI(TAG,
-             "B%" PRIu32 "/%06" PRIu32 ": %" PRIu32 " hops, %" PRIu32 " missing, %" PRIu32
+             "B%" PRIu32 "/%06" PRIu32 " %s: %" PRIu32 " hops, %" PRIu32 " missing, %" PRIu32
              " at most waiting, %" PRIu32 " bytes, %s, %lld ms",
-             s_cfg.boot, seq, taken.hops, taken.dropped, taken.peak_hops, taken.pcm_bytes,
-             note->saved ? "kept" : "not kept", (esp_timer_get_time() - started_us) / US_PER_MS);
+             s_cfg.boot, seq, request->sample ? "sample" : "note", taken.hops, taken.dropped, taken.peak_hops,
+             taken.pcm_bytes, note->saved ? "kept" : "not kept",
+             (esp_timer_get_time() - started_us) / US_PER_MS);
 }
 
 static void beep(app_tone_t tone)
@@ -178,21 +181,26 @@ static void beep(app_tone_t tone)
 
 void svc_note_step(void)
 {
-    uint32_t seq = 0;
-    if (xQueueReceive(s_cfg.requests, &seq, pdMS_TO_TICKS(REQUEST_WAIT_MS)) != pdTRUE) { return; }
+    app_note_req_t request;
+    if (xQueueReceive(s_cfg.requests, &request, pdMS_TO_TICKS(REQUEST_WAIT_MS)) != pdTRUE) { return; }
     svc_note_t note;
-    record(seq, &note);
+    record(&request, &note);
     // At the note's end, though the pictures may still be under way (KEHOACH 3.19).
     beep(APP_TONE_WAKE);
     if (xQueueSend(s_cfg.results, &note, 0) != pdTRUE) {
-        ESP_LOGW(TAG, "q_note_done full, note %" PRIu32 " lost", seq);
+        ESP_LOGW(TAG, "q_note_done full, note %" PRIu32 " lost", request.seq);
     }
 }
 
-esp_err_t svc_note_start(uint32_t seq)
+esp_err_t svc_note_start(uint32_t seq, uint8_t sample_s)
 {
     if (s_cfg.requests == NULL) { return ESP_ERR_INVALID_STATE; }
-    return xQueueSend(s_cfg.requests, &seq, 0) == pdTRUE ? ESP_OK : ESP_ERR_INVALID_STATE;
+    const app_note_req_t request = {
+        .seq = seq,
+        .max_hops = sample_s > 0 ? (uint16_t)(sample_s * GEN_GRID_FRAMES_PER_S) : (uint16_t)s_max_hops,
+        .sample = sample_s > 0,
+    };
+    return xQueueSend(s_cfg.requests, &request, 0) == pdTRUE ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
 esp_err_t svc_note_wait(uint32_t seq, svc_note_t *note)

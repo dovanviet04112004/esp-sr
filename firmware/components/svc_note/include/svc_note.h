@@ -1,4 +1,5 @@
-/** A journal entry's voice note: cleaned hops from sb_note to a WAV on the card, then up/note (KEHOACH 3.19).
+/** A journal entry's voice note, or a sample for the web: cleaned hops from sb_note to a WAV on the card,
+ * then up/note (KEHOACH 3.19).
  *  @ctx ghi_task records, nhin_task starts, waits and sends | one note at a time
  */
 #pragma once
@@ -19,7 +20,7 @@ extern "C" {
 typedef struct {
     StreamBufferHandle_t hops; // sb_note: app_note_hop_t from nhan_task
     EventGroupHandle_t system; // eg_system: APP_BIT_NOTE_ON opens sb_note
-    QueueHandle_t requests;    // q_note: uint32_t seq, nhin_task to ghi_task
+    QueueHandle_t requests;    // q_note: app_note_req_t, nhin_task to ghi_task
     QueueHandle_t results;     // q_note_done: svc_note_t, ghi_task to nhin_task
     QueueHandle_t speak;       // q_speak: app_speak_req_t; NULL without a speaker
     uint32_t boot;             // names the notes of this run
@@ -46,11 +47,12 @@ esp_err_t svc_note_init(const svc_note_config_t *cfg);
  */
 void svc_note_step(void);
 
-/** Ask ghi_task for a note under seq, kept as IMG/B<boot>/<seq>.WAV.
+/** Ask ghi_task for a note under seq, kept as IMG/B<boot>/<seq>.WAV: a journal's with sample_s 0, else a
+ * sample of sample_s seconds at most that never ends for lack of speech.
  *  @ctx nhin_task | non-blocking
  *  @ret ESP_OK | ESP_ERR_INVALID_STATE no queue, or a request still waiting
  */
-esp_err_t svc_note_start(uint32_t seq);
+esp_err_t svc_note_start(uint32_t seq, uint8_t sample_s);
 
 /** Wait for the note under seq; results of an older note are passed over.
  *  @ctx nhin_task | blocking, note.max_s and 10 s at most | note says saved false when none came

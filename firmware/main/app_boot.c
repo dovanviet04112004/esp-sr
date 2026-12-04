@@ -353,6 +353,7 @@ static void start_vision(void)
     if (err != ESP_OK) { ESP_LOGE(TAG, "nothing sent again from the card: %s", esp_err_to_name(err)); }
     const svc_capture_config_t capture = {
         .speak = app_wiring()->speak,
+        .events = app_wiring()->event_up,
         .boot = cfg.boot,
 #if CONFIG_APP_SENSORS_ENABLE
         .sensors = svc_sensors_latest,

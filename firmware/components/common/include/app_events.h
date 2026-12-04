@@ -16,6 +16,7 @@ extern "C" {
 #define APP_EVT_CODE_MAX_BYTES 33
 #define APP_SPEAK_TEXT_MAX_BYTES 513
 #define APP_SPEAK_CLIP_BYTES 33      // a WAV's path on the card, 32 characters
+#define APP_SAMPLE_ID_BYTES 37       // device_cmd and capture sampleId, NUL included
 #define APP_SPEAKERS_MAX 8           // speaker_set.schema.json's maxItems
 #define APP_SPEAKER_ID_PREFIX "spk_" // speaker_set.schema.json's id: this prefix,
 #define APP_SPEAKER_ID_DIGITS 3      // then this many digits
@@ -53,6 +54,7 @@ typedef enum {
     APP_VISION_PHOTO = 0, // photograph, run detect on it, keep and send
     APP_VISION_PREVIEW,   // frames to the host until these requests stop
     APP_VISION_JOURNAL,   // a voice note, then both pictures
+    APP_VISION_SAMPLE,    // a sample for the web: a note without a picture
 } app_vision_mode_t;
 
 typedef enum {
@@ -68,7 +70,15 @@ typedef struct {
 
 typedef struct {
     app_vision_mode_t mode;
+    uint8_t seconds;                     // a SAMPLE's longest
+    char sample_id[APP_SAMPLE_ID_BYTES]; // a SAMPLE's, the api's take
 } app_vision_req_t;
+
+typedef struct {
+    uint32_t seq;      // the entry's
+    uint16_t max_hops; // the longest it records
+    bool sample;       // a sample ends on silence after speech only
+} app_note_req_t;
 
 typedef struct {
     app_event_kind_t kind;

@@ -329,13 +329,15 @@ bool svc_vision_step(uint32_t wait_ms, svc_vision_capture_t *capture)
     const TickType_t wait = s_previewing ? 0 : pdMS_TO_TICKS(wait_ms);
     // Peeked, not taken: the full queue is what refuses a second command during this picture (KEHOACH 5.3).
     if (xQueuePeek(s_cfg.requests, &request, wait) == pdTRUE) {
-        if (!s_ready) {
+        if (!s_ready && request.mode != APP_VISION_SAMPLE) {
             refuse(&request);
         } else if (request.mode == APP_VISION_PREVIEW) {
             hold_preview();
         } else {
             if (s_previewing) { end_preview(); }
-            *capture = (svc_vision_capture_t){.mode = request.mode, .seq = ++s_seq};
+            *capture =
+                (svc_vision_capture_t){.mode = request.mode, .seq = ++s_seq, .seconds = request.seconds};
+            strlcpy(capture->sample_id, request.sample_id, sizeof(capture->sample_id));
             return true;
         }
         xQueueReset(s_cfg.requests);

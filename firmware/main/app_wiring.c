@@ -118,7 +118,7 @@ esp_err_t app_wiring_init(void)
     s_psram_bytes += NOTE_BUFFER_BYTES + 1;
     s_wiring.note =
         xStreamBufferCreateStatic(NOTE_BUFFER_BYTES, sizeof(app_note_hop_t), note_storage, &s_note_sb);
-    s_wiring.note_start = psram_queue(NOTE_DEPTH, sizeof(uint32_t), &s_note_q);
+    s_wiring.note_start = psram_queue(NOTE_DEPTH, sizeof(app_note_req_t), &s_note_q);
     s_wiring.note_done = psram_queue(NOTE_DEPTH, sizeof(svc_note_t), &s_note_done_q);
     s_wiring.ack = psram_queue(ACK_DEPTH, sizeof(ack_t), &s_ack_q);
     if (s_wiring.note_start == NULL || s_wiring.note_done == NULL || s_wiring.ack == NULL) {

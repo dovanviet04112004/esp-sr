@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "app_err.h"
 #include "app_events.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -13,6 +14,9 @@
 #include "sys_time.h"
 
 #define US_PER_MS 1000
+
+_Static_assert(sizeof(((capture_t *)0)->sample_id) == APP_SAMPLE_ID_BYTES,
+               "sampleId of capture and q_vision");
 
 static const char *TAG = "svc_capture";
 
@@ -36,15 +40,29 @@ static void beep(app_tone_t tone)
     }
 }
 
+static void raise_error(const char *code)
+{
+    if (s_cfg.events == NULL) { return; }
+    app_event_t event = {.kind = APP_EVT_ERROR, .doa_deg = -1};
+    strlcpy(event.code, code, sizeof(event.code));
+    if (xQueueSend(s_cfg.events, &event, 0) != pdTRUE) { ESP_LOGW(TAG, "q_event_up full, %s lost", code); }
+}
+
 static capture_mode_t mode_of(app_vision_mode_t mode)
 {
-    return mode == APP_VISION_JOURNAL ? CAPTURE_MODE_JOURNAL : CAPTURE_MODE_PHOTO;
+    static const capture_mode_t kModes[] = {
+        [APP_VISION_PHOTO] = CAPTURE_MODE_PHOTO,
+        [APP_VISION_PREVIEW] = CAPTURE_MODE_PHOTO,
+        [APP_VISION_JOURNAL] = CAPTURE_MODE_JOURNAL,
+        [APP_VISION_SAMPLE] = CAPTURE_MODE_SAMPLE,
+    };
+    return kModes[mode];
 }
 
 static svc_note_t journal(uint32_t seq, svc_vision_shot_t *shot)
 {
     // The note and the picture at once: the picture shows the scene of the command (KEHOACH 3.19).
-    const esp_err_t asked = svc_note_start(seq);
+    const esp_err_t asked = svc_note_start(seq, 0);
     if (asked != ESP_OK) { ESP_LOGW(TAG, "no note: %s", esp_err_to_name(asked)); }
     *shot = svc_vision_shoot(seq, false);
     svc_note_t note = {.seq = seq};
@@ -55,6 +73,18 @@ static svc_note_t journal(uint32_t seq, svc_vision_shot_t *shot)
     if (sent != ESP_OK && sent != ESP_ERR_INVALID_STATE) {
         ESP_LOGW(TAG, "note not sent: %s", esp_err_to_name(sent));
     }
+    return note;
+}
+
+static svc_note_t sample(const svc_vision_capture_t *capture)
+{
+    // Two short beeps, as for a spoken command: the reader starts after them (KEHOACH 3.19).
+    beep(APP_TONE_COMMAND);
+    svc_note_t note = {.seq = capture->seq};
+    esp_err_t err = svc_note_start(capture->seq, capture->seconds);
+    if (err == ESP_OK) { err = svc_note_wait(capture->seq, &note); }
+    if (err == ESP_OK && note.saved) { err = svc_note_send(); }
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) { ESP_LOGW(TAG, "sample: %s", esp_err_to_name(err)); }
     return note;
 }
 
@@ -77,6 +107,10 @@ static void fill_record(const svc_vision_capture_t *capture, uint32_t started_ms
     };
     s_record->capture.has_utc_ms =
         sys_time_utc_ms((int64_t)started_ms * US_PER_MS, &s_record->capture.utc_ms);
+    if (capture->mode == APP_VISION_SAMPLE) {
+        strlcpy(s_record->capture.sample_id, capture->sample_id, sizeof(s_record->capture.sample_id));
+        s_record->capture.has_sample_id = true;
+    }
     if (shot->found != NULL) {
         s_record->detections = *shot->found;
         s_record->has_detections = true;
@@ -89,7 +123,11 @@ void svc_capture_keep(const svc_vision_capture_t *capture)
     const uint32_t started_ms = (uint32_t)(esp_timer_get_time() / US_PER_MS);
     svc_vision_shot_t shot = {0};
     svc_note_t note = {.seq = capture->seq};
-    if (capture->mode == APP_VISION_JOURNAL) {
+    if (capture->mode == APP_VISION_SAMPLE) {
+        note = sample(capture);
+        beep(note.saved ? APP_TONE_DONE : APP_TONE_FAIL);
+        if (!note.saved) { raise_error(APP_CODE_SAMPLE_FAIL); }
+    } else if (capture->mode == APP_VISION_JOURNAL) {
         note = journal(capture->seq, &shot);
         beep(note.saved && (shot.saved || shot.sent) ? APP_TONE_DONE : APP_TONE_FAIL);
     } else {
