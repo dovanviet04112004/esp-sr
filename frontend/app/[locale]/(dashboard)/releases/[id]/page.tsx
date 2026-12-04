@@ -8,13 +8,14 @@ import type { ReactNode } from "react";
 
 import { CHIP_NAME } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
-import { ReleaseRollout } from "@/components/releases/rollout";
+import { OfferAllButton, ReleaseBoardsCard, useReleaseBoards } from "@/components/releases/rollout";
 import { RELEASE_KEYS, ReleaseSource, ReleaseTarget, shortCommit, useBytes, type ModelEntry, type Release } from "@/components/releases/shared";
 import { Failed } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { useSession } from "@/lib/auth";
 
 const kFactRows = 11;
 const kShaShown = 16;
@@ -49,6 +50,8 @@ export default function ReleasePage() {
   const { id } = useParams<{ id: string }>();
   const release = useQuery({ queryKey: [...RELEASE_KEYS.one, id], queryFn: () => api<Release>(`/releases/${id}`) });
   const held = release.data;
+  const boards = useReleaseBoards(id);
+  const { user } = useSession();
   useCrumb(held?.version);
 
   if (release.isError) {
@@ -67,6 +70,11 @@ export default function ReleasePage() {
       <PageHeader
         title={held?.version ?? t("title")}
         description={held?.note ?? undefined}
+        actions={
+          held && user?.role !== "USER" && boards.data && boards.data.all > boards.data.done ? (
+            <OfferAllButton releaseId={held.id} version={held.version} count={boards.data.offerable} />
+          ) : undefined
+        }
         meta={
           held ? (
             <>
@@ -117,6 +125,8 @@ export default function ReleasePage() {
           </AsideCard>
         }
       >
+        <div className="flex flex-col gap-6">
+        {held ? <ReleaseBoardsCard releaseId={held.id} version={held.version} /> : null}
         <LayerCard>
           <LayerCard.Secondary className="justify-between">
             <span>{t("contentsTitle")}</span>
@@ -149,11 +159,7 @@ export default function ReleasePage() {
             {held && !firmware && !models ? <p className="m-0 text-kumo-subtle">{common("noData")}</p> : null}
           </LayerCard.Primary>
         </LayerCard>
-        {held ? (
-          <div className="mt-6">
-            <ReleaseRollout releaseId={held.id} kind={held.kind} />
-          </div>
-        ) : null}
+        </div>
       </PageLayout>
     </>
   );

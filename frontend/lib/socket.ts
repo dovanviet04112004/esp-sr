@@ -91,6 +91,7 @@ export const ROLLOUT_KEYS = {
   all: ["rollouts"] as const,
   list: (filter: string) => ["rollouts", "list", filter] as const,
   counts: ["rollouts", "counts"] as const,
+  fleet: ["rollouts", "fleet"] as const,
   board: (deviceId: string) => ["rollouts", "board", deviceId] as const,
   ofRelease: (releaseId: string, filter: string) => ["rollouts", "release", releaseId, filter] as const,
 };

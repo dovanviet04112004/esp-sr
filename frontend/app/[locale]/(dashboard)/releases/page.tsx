@@ -15,6 +15,7 @@ import {
   type ReleaseKind,
   type ReleaseRow,
 } from "@/components/releases/shared";
+import { FleetGrid } from "@/components/releases/rollout";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page";
@@ -93,6 +94,19 @@ function Releases() {
         </span>
       ),
     },
+    {
+      id: "running",
+      header: t("colRunning"),
+      priority: 1,
+      numeric: true,
+      card: (row) => (row.running > 0 ? t("runningBoards", { count: row.running }) : ""),
+      cell: (row) =>
+        row.running > 0 ? (
+          <span className="font-medium whitespace-nowrap text-kumo-success">{t("runningBoards", { count: row.running })}</span>
+        ) : (
+          <span className="text-kumo-subtle">—</span>
+        ),
+    },
     { id: "size", header: t("size"), priority: 3, numeric: true, cell: (row) => <span className="whitespace-nowrap">{bytes(row.sizeBytes)}</span> },
     {
       id: "created",
@@ -105,6 +119,7 @@ function Releases() {
   return (
     <>
       <PageHeader title={t("title")} description={t("lead")} />
+      <FleetGrid />
       <FilterBar
         search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
         filters={[

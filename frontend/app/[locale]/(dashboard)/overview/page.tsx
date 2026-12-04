@@ -5,6 +5,7 @@ import { useFormatter, useNow, useTranslations } from "next-intl";
 
 import { BoardLinks } from "@/components/devices/shared";
 import { Failed } from "@/components/ui/failed";
+import { FleetHomeCard } from "@/components/releases/rollout";
 import { AllClear, HomeCard, PageHeader, PageLayout } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
@@ -104,6 +105,7 @@ export default function OverviewPage() {
       <PageLayout aside={<FleetCard staff={staff} />}>
         <div className="flex flex-col gap-4">
           {staff ? <BoardsCard show="pending" title={t("waitingTitle")} clear={t("waitingClear")} /> : null}
+          {staff ? <FleetHomeCard /> : null}
           <BoardsCard show="offline" title={t("offlineTitle")} clear={t("offlineClear")} />
         </div>
       </PageLayout>

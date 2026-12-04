@@ -12,6 +12,7 @@ import { AcceptDevices, EditDevices } from "@/components/devices/owner-dialogs";
 import { BoardLinks, CHIP_NAME, useDeviceColumns } from "@/components/devices/shared";
 import { DataTable, type RowAction } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
+import { FleetAside } from "@/components/releases/rollout";
 import { AsideCard, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill, type Tone } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
@@ -117,13 +118,16 @@ function DevicesList() {
       <PageLayout
         aside={
           staff ? (
-            <AsideCard title={waiting.data && waiting.data.total > 0 ? t("waitingTitle", { count: waiting.data.total }) : t("statusPENDING")}>
-              <Few held={waiting.data} clear={t("waitingNone")}>
-                <Button variant="secondary" size="sm" icon={CheckIcon} className="self-start" onClick={() => setUrl({ show: "pending" })}>
-                  {t("waitingPick")}
-                </Button>
-              </Few>
-            </AsideCard>
+            <>
+              <AsideCard title={waiting.data && waiting.data.total > 0 ? t("waitingTitle", { count: waiting.data.total }) : t("statusPENDING")}>
+                <Few held={waiting.data} clear={t("waitingNone")}>
+                  <Button variant="secondary" size="sm" icon={CheckIcon} className="self-start" onClick={() => setUrl({ show: "pending" })}>
+                    {t("waitingPick")}
+                  </Button>
+                </Few>
+              </AsideCard>
+              <FleetAside staff={staff} />
+            </>
           ) : undefined
         }
         extra={

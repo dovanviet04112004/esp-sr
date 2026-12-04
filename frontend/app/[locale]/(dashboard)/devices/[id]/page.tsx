@@ -22,7 +22,7 @@ import {
 import { AcceptDevices, ClaimLink, EditDevice, SetConfig } from "@/components/devices/owner-dialogs";
 import { ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
-import { UpdateCard } from "@/components/releases/rollout";
+import { OfferBanner, UpdateBoardButton, useBoardUpdate, VersionMark } from "@/components/releases/rollout";
 import { Failed } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
@@ -53,6 +53,7 @@ function Device() {
   const [configuring, setConfiguring] = useState(false);
   const device = useQuery({ queryKey: DEVICE_KEYS.one(id), queryFn: () => api<DeviceDetail>(`/devices/${id}`) });
   const held = device.data;
+  const update = useBoardUpdate(id, staff && held?.status === "ACTIVE");
   useCrumb(held ? (held.name ?? held.deviceId) : undefined);
 
   if (device.isError) {
@@ -105,8 +106,20 @@ function Device() {
                   [t("registry"), <StatePill key="s" tone={waiting ? "waiting" : "good"}>{t(`status${held.status}`)}</StatePill>],
                   [t("owner"), held.owner ? held.owner.name : <span className="text-kumo-subtle">{t("ownerNone")}</span>],
                   [t("chip"), <ChipLabel key="c" chip={held.chip} board={held.board} />],
-                  [t("colFw"), <span key="f" className="font-mono text-sm">{held.fwVersion ?? common("empty")}</span>],
-                  [t("models"), <span key="m" className="font-mono text-sm">{held.modelsVersion ?? common("empty")}</span>],
+                  [
+                    t("colFw"),
+                    <span key="f" className="flex flex-wrap items-center justify-end gap-1.5">
+                      <span className="font-mono text-sm">{held.fwVersion ?? common("empty")}</span>
+                      <VersionMark update={update.data} kind="FIRMWARE" />
+                    </span>,
+                  ],
+                  [
+                    t("models"),
+                    <span key="m" className="flex flex-wrap items-center justify-end gap-1.5">
+                      <span className="font-mono text-sm">{held.modelsVersion ?? common("empty")}</span>
+                      <VersionMark update={update.data} kind="MODELS" />
+                    </span>,
+                  ],
                   [t("colSeen"), seen(held.lastSeenAt)],
                 ]}
               />
@@ -126,6 +139,7 @@ function Device() {
                 {held && quick ? <QuickOrders device={held} staff={staff} /> : null}
                 {staff ? (
                   <div className={quick ? "flex flex-col border-t border-kumo-hairline pt-2" : "flex flex-col"}>
+                    <UpdateBoardButton deviceId={id} update={update.data} />
                     <Button variant="ghost" size="sm" icon={PencilSimpleIcon} className="justify-start" disabled={!held} onClick={() => setEditing(true)}>
                       {t("edit")}
                     </Button>
@@ -148,7 +162,7 @@ function Device() {
           <div className="flex flex-col gap-6">
             {tab === "status" ? (
               <>
-                {staff && !waiting ? <UpdateCard deviceId={held.deviceId} /> : null}
+                <OfferBanner update={update.data} />
                 <HealthCard device={held} />
                 {held.telemetry ? <SoundCard device={held} /> : null}
                 {held.sensors ? <SensorsCard device={held} /> : null}

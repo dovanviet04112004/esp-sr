@@ -11,6 +11,8 @@ export type ReleaseKind = (typeof RELEASE_KINDS)[number];
 
 export interface ReleaseRow {
   id: string;
+  /** Boards taken in, of its chip and board, that run it by their last report. */
+  running: number;
   kind: ReleaseKind;
   chip: string;
   board: string;
