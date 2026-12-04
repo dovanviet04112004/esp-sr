@@ -17,7 +17,7 @@ import type { ListReleasesDto, PublishReleaseDto, ReleaseCountsView, ReleasePubl
 import { inspect, type ReleaseContents } from "./release-image.js";
 
 // The buckets deploy/minio/init.sh makes for firmware and model images (KEHOACH 10.2).
-const BUCKETS: Record<ReleaseKind, string> = { FIRMWARE: "firmware", MODELS: "models" };
+export const RELEASE_BUCKETS: Record<ReleaseKind, string> = { FIRMWARE: "firmware", MODELS: "models" };
 const KEY_PREFIX = "releases";
 const UNIQUE_VIOLATION = "P2002";
 const HELD = {
@@ -141,7 +141,7 @@ export class ReleasesService {
       throw new ConflictException("RELEASE_VERSION_TAKEN");
     }
     const id = randomUUID();
-    const bucket = BUCKETS[query.kind];
+    const bucket = RELEASE_BUCKETS[query.kind];
     const objectKey = `${KEY_PREFIX}/${id}.bin`;
     await this.minio.store(bucket, objectKey, blob);
     let release: Held;

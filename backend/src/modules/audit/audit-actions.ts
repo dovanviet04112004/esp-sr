@@ -27,6 +27,8 @@ export const AUDIT_ACTIONS = {
   COMMAND_SET_SEND: "command_set.send",
   RELEASE_UPLOAD: "release.upload",
   RELEASE_PUBLISH: "release.publish",
+  RELEASE_OFFER: "release.offer",
+  RELEASE_REOFFER: "release.reoffer",
   CAPTURE_DELETE: "capture.delete",
 } as const;
 

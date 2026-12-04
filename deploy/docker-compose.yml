@@ -135,6 +135,8 @@ services:
       MQTT_PASSWORD: ${MQTT_API_PASSWORD:?set MQTT_API_PASSWORD in deploy/.env, the svc-api line of emqx/users.csv}
       # The machines that send releases, by the sha256 of each one's token; empty turns sending off (KEHOACH 10.10).
       RELEASE_PUBLISHERS: ${RELEASE_PUBLISHERS:-}
+      # Where a board fetches an update image: the LAN address of this machine's Traefik, then /api; empty turns OTA off.
+      BOARD_API_URL: ${BOARD_API_URL:-}
     ports:
       - "127.0.0.1:3001:3001"
     healthcheck:

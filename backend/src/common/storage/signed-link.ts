@@ -19,8 +19,13 @@ export class SignedLinks {
 
   /** The path with its expiry and signature, good for one to two windows from now. */
   sign(path: string, nowMs = Date.now()): string {
-    const exp = (Math.floor(nowMs / MS_PER_S / this.windowS) + 2) * this.windowS;
+    const exp = this.expiry(nowMs);
     return `${path}?exp=${exp}&sig=${this.signature(path, exp)}`;
+  }
+
+  /** When a link signed at nowMs stops opening, in Unix seconds. */
+  expiry(nowMs = Date.now()): number {
+    return (Math.floor(nowMs / MS_PER_S / this.windowS) + 2) * this.windowS;
   }
 
   /** Seconds the link still opens for; 0 when it is expired or its signature is not this path's. */

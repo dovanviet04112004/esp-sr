@@ -35,6 +35,12 @@ export const envSchema = z
     CAPTURE_FILE_MAX_BYTES: z.coerce.number().int().min(65_536).default(4_194_304),
     // A signed link to a capture's picture or note lasts from one to two of these windows (KEHOACH 10.14).
     CAPTURE_LINK_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
+    // Where a board reaches the api for an update image, as http://<LAN IP>:8080/api; unset, no board is offered one (KEHOACH 10.10).
+    BOARD_API_URL: z.preprocess((held) => held || undefined, z.string().url().max(100).optional()),
+    // An update link opens for one to two of these windows; a board left in the recovery app past it is offered again.
+    RELEASE_LINK_SECONDS: z.coerce.number().int().min(300).max(86_400).default(3600),
+    // An offered board that has not answered counts as busy this long, and a second offer to it waits (KEHOACH 10.10).
+    OTA_WAIT_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
     CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
     // The server clock is UTC, so this decides where a day in a filter begins and ends (KEHOACH 10.12).
     APP_TIMEZONE: z
@@ -95,6 +101,7 @@ export const envSchema = z
     // A persistent session keeps QoS 1 messages across a restart; tests open a clean one each, so they never share it.
     MQTT_CLIENT_ID: env.MQTT_CLIENT_ID ?? (env.NODE_ENV === "test" ? undefined : "svc-api"),
     WEB_PUBLIC_URL: (env.WEB_PUBLIC_URL ?? env.CORS_ORIGIN.split(",")[0] ?? "").replace(/\/+$/, ""),
+    BOARD_API_URL: env.BOARD_API_URL?.replace(/\/+$/, ""),
   }));
 
 export type Env = z.output<typeof envSchema>;

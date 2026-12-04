@@ -1,0 +1,274 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { after, before, describe, it } from "node:test";
+
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { Test } from "@nestjs/testing";
+import type { Release, Role } from "@prisma/client";
+import request from "supertest";
+
+import { configure } from "../src/bootstrap.js";
+import { otaManifestSchema, type OtaManifestPayload } from "../src/common/generated/ota_manifest.js";
+import { MinioService } from "../src/common/storage/minio.service.js";
+import { validateEnv } from "../src/config/env.schema.js";
+import { PrismaService } from "../src/database/prisma.service.js";
+import { hashPassword } from "../src/modules/auth/password.js";
+import { MqttService } from "../src/modules/mqtt/mqtt.service.js";
+import { offerState } from "../src/modules/releases/rollouts.service.js";
+
+const PASSWORD = "mot-mat-khau-thu-dai";
+const BOARD_API_URL = "http://192.0.2.10:8080/api";
+const WAIT_MS = 300_000;
+// ota_manifest's url holds 256 characters.
+const URL_MAX = 256;
+
+type Who = "engineer" | "user";
+type Kind = "s3a" | "s3b" | "s31" | "off" | "pending";
+
+describe("OTA rollout: offers, signed image links and each board's state (e2e)", () => {
+  let app: NestExpressApplication;
+  let db: PrismaService;
+  let mqtt: MqttService;
+  let minio: MinioService;
+  const run = randomUUID().slice(0, 8);
+  const board = `t19${run}`;
+  const boards: Record<Kind, string> = {
+    s3a: `sr-t19a-${run}`,
+    s3b: `sr-t19b-${run}`,
+    s31: `sr-t19s-${run}`,
+    off: `sr-t19o-${run}`,
+    pending: `sr-t19p-${run}`,
+  };
+  const users = {} as Record<Who, { id: string; token: string }>;
+  const releases = {} as Record<"firmware" | "models" | "s31", Release>;
+  const blob = randomBytes(3000);
+  const sent: { deviceId: string; payload: OtaManifestPayload }[] = [];
+
+  const as = (who: Who) => ({
+    get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
+    post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
+  });
+  const offersTo = (deviceId: string) => sent.filter((one) => one.deviceId === deviceId).map((one) => one.payload);
+  const status = (deviceId: string, payload: Record<string, unknown>, retained = false) =>
+    mqtt.ingest(`sr/${deviceId}/up/status`, Buffer.from(JSON.stringify({ deviceId, state: "ONLINE", ...payload })), retained);
+  const stateOf = async (deviceId: string) => (await as("engineer").get(`/api/rollouts/${deviceId}`)).body.offer as { state: string; reason: string | null; busy: boolean };
+  // The signed path of the link, under the api's own /api root.
+  const pathOf = (url: string) => `/api${url.slice(BOARD_API_URL.length)}`;
+
+  before(async () => {
+    process.env.BOARD_API_URL = BOARD_API_URL;
+    void validateEnv();
+    // ConfigModule reads the environment when app.module loads, so it loads after BOARD_API_URL is set.
+    const { AppModule } = await import("../src/app.module.js");
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    configure(app);
+    await app.init();
+    db = app.get(PrismaService);
+    minio = app.get(MinioService);
+    mqtt = app.get(MqttService);
+    const send = mqtt.send.bind(mqtt);
+    mqtt.send = async (topic, deviceId, payload) => {
+      if (topic !== "ota") {
+        return send(topic, deviceId, payload);
+      }
+      sent.push({ deviceId, payload: otaManifestSchema.parse(payload) });
+    };
+    const hash = await hashPassword(PASSWORD);
+    for (const [who, role] of [["engineer", "ENGINEER"], ["user", "USER"]] as [Who, Role][]) {
+      const email = `${who}-t19-${run}@test.local`;
+      const phone = role === "USER" ? `08${randomBytes(4).readUInt32BE(0).toString().padStart(8, "0").slice(-8)}` : null;
+      const user = await db.user.create({ data: { email, phone, name: `${who} ${run}`, role, passwordHash: hash } });
+      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password: PASSWORD });
+      assert.equal(res.status, 200, res.text);
+      users[who] = { id: user.id, token: res.body.accessToken as string };
+    }
+    const sha256 = createHash("sha256").update(blob).digest("hex");
+    const made = [
+      ["firmware", "FIRMWARE", "esp32s3", "0.2.0", null],
+      ["models", "MODELS", "esp32s3", `img-${run}`, "0.2.0"],
+      ["s31", "FIRMWARE", "esp32s31", "0.2.0", null],
+    ] as const;
+    for (const [key, kind, chip, version, minFwVersion] of made) {
+      const id = randomUUID();
+      const objectKey = `releases/${id}.bin`;
+      await minio.store(kind === "MODELS" ? "models" : "firmware", objectKey, blob);
+      releases[key] = await db.release.create({
+        data: { id, kind, chip, board, version, objectKey, sha256, sizeBytes: blob.length, minFwVersion, contents: {}, machine: "t19", commit: "0".repeat(40) },
+      });
+    }
+    const facts = { board, fwVersion: "0.1.0", modelsVersion: "img-00000000" };
+    await db.device.createMany({
+      data: [
+        { deviceId: boards.s3a, status: "ACTIVE", online: true, chip: "esp32s3", ...facts },
+        { deviceId: boards.s3b, status: "ACTIVE", online: true, chip: "esp32s3", ...facts },
+        { deviceId: boards.s31, status: "ACTIVE", online: true, chip: "esp32s31", ...facts },
+        { deviceId: boards.off, status: "ACTIVE", online: false, chip: "esp32s3", ...facts },
+        { deviceId: boards.pending, status: "PENDING", online: true, chip: "esp32s3", ...facts },
+      ],
+    });
+  });
+
+  after(async () => {
+    const ids = Object.values(users).map((one) => one.id);
+    await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: Object.values(boards) } } });
+    await db.device.deleteMany({ where: { deviceId: { in: Object.values(boards) } } });
+    await db.auditLog.deleteMany({ where: { OR: [{ actorId: { in: ids } }, { subjectId: { in: Object.values(boards) } }] } });
+    for (const release of Object.values(releases)) {
+      await minio.remove(release.kind === "MODELS" ? "models" : "firmware", [release.objectKey]);
+    }
+    await db.release.deleteMany({ where: { id: { in: Object.values(releases).map((one) => one.id) } } });
+    await db.user.deleteMany({ where: { id: { in: ids } } });
+    await app.close();
+  });
+
+  it("offers a firmware only to boards of its chip and board, with a signed link, and says why each other one waits", async () => {
+    const wanted = [boards.s3a, boards.s31, boards.off, boards.pending, `sr-t19none-${run}`];
+    const res = await as("engineer").post(`/api/releases/${releases.firmware.id}/offer`).send({ deviceIds: wanted });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.body.offered, [boards.s3a]);
+    const codes = Object.fromEntries((res.body.refused as { deviceId: string; code: string }[]).map((one) => [one.deviceId, one.code]));
+    assert.deepEqual(codes, {
+      [boards.s31]: "RELEASE_WRONG_TARGET",
+      [boards.off]: "DEVICE_OFFLINE",
+      [boards.pending]: "DEVICE_NOT_ACTIVE",
+      [`sr-t19none-${run}`]: "DEVICE_NOT_FOUND",
+    });
+    assert.equal(offersTo(boards.s31).length, 0, "an S3 image never reaches an S31 board");
+    const [manifest] = offersTo(boards.s3a);
+    assert.equal(manifest.kind, "FIRMWARE");
+    assert.equal(manifest.version, "0.2.0");
+    assert.equal(manifest.sizeBytes, blob.length);
+    assert.match(manifest.url, new RegExp(`^${BOARD_API_URL}/releases/${releases.firmware.id}/image/${boards.s3a}\\?exp=\\d+&sig=`));
+    assert.ok(manifest.url.length <= URL_MAX);
+    const audit = await db.auditLog.findFirst({ where: { action: "release.offer", subjectId: boards.s3a } });
+    assert.equal(audit?.actorId, users.engineer.id);
+    assert.equal((await stateOf(boards.s3a)).state, "WAITING");
+  });
+
+  it("refuses a second offer to a board still busy with one, and keeps offers to staff", async () => {
+    const again = await as("engineer").post(`/api/releases/${releases.firmware.id}/offer`).send({ deviceIds: [boards.s3a] });
+    assert.deepEqual(again.body.refused, [{ deviceId: boards.s3a, code: "OTA_IN_PROGRESS" }]);
+    assert.equal(offersTo(boards.s3a).length, 1);
+    assert.equal((await as("user").post(`/api/releases/${releases.firmware.id}/offer`).send({ deviceIds: [boards.s3b] })).status, 403);
+    assert.equal((await as("user").get("/api/rollouts")).status, 403);
+  });
+
+  it("serves the offered file whole on its signed link, and nothing on a link altered or meant for another board", async () => {
+    const url = offersTo(boards.s3a)[0].url;
+    const res = await request(app.getHttpServer()).get(pathOf(url)).buffer(true).parse((stream, done) => {
+      const parts: Buffer[] = [];
+      stream.on("data", (part: Buffer) => parts.push(part));
+      stream.on("end", () => done(null, Buffer.concat(parts)));
+    });
+    assert.equal(res.status, 200);
+    assert.equal(Number(res.headers["content-length"]), blob.length);
+    assert.ok((res.body as Buffer).equals(blob));
+    const forged = `${url.slice(0, -1)}${url.endsWith("A") ? "B" : "A"}`;
+    assert.equal((await request(app.getHttpServer()).get(pathOf(forged))).status, 404);
+    const otherBoard = url.replace(`/image/${boards.s3a}?`, `/image/${boards.s3b}?`);
+    assert.equal((await request(app.getHttpServer()).get(pathOf(otherBoard))).status, 404);
+  });
+
+  it("reads the state from the statuses after the offer and never from the broker's kept copy", async () => {
+    await status(boards.s3a, { fw: "recovery-0.1.0", lastOtaResult: "NONE" });
+    const updating = await stateOf(boards.s3a);
+    assert.equal(updating.state, "UPDATING");
+    assert.equal(updating.busy, true);
+    await status(boards.s3a, { fw: "0.1.0", lastOtaResult: "SHA256_MISMATCH" }, true);
+    assert.equal((await stateOf(boards.s3a)).state, "UPDATING", "a retained status is from before the offer");
+    await status(boards.s3a, { fw: "0.1.0", lastOtaResult: "FETCH_FAILED" });
+    const failed = await stateOf(boards.s3a);
+    assert.equal(failed.state, "FAILED");
+    assert.equal(failed.reason, "FETCH_FAILED");
+    const retry = await as("engineer").post(`/api/releases/${releases.firmware.id}/offer`).send({ deviceIds: [boards.s3a] });
+    assert.deepEqual(retry.body.offered, [boards.s3a], "a failed offer may be made again");
+    await status(boards.s3a, { fw: "0.2.0", lastOtaResult: "OK" });
+    assert.equal((await stateOf(boards.s3a)).state, "DONE");
+  });
+
+  it("marks a firmware that never confirmed itself as rolled back", async () => {
+    assert.deepEqual((await as("engineer").post(`/api/releases/${releases.firmware.id}/offer`).send({ deviceIds: [boards.s3b] })).body.offered, [boards.s3b]);
+    await status(boards.s3b, { fw: "recovery-0.1.0", lastOtaResult: "ROLLED_BACK" });
+    assert.equal((await stateOf(boards.s3b)).state, "ROLLED_BACK");
+  });
+
+  it("offers models only to a board on firmware at least its floor", async () => {
+    const res = await as("engineer").post(`/api/releases/${releases.models.id}/offer`).send({ deviceIds: [boards.s3a, boards.s3b] });
+    assert.deepEqual(res.body.offered, [boards.s3a]);
+    assert.deepEqual(res.body.refused, [{ deviceId: boards.s3b, code: "RELEASE_NEEDS_FIRMWARE" }]);
+    assert.equal(offersTo(boards.s3a).at(-1)?.kind, "MODELS");
+  });
+
+  it("offers the same release again with a fresh link to a board waiting in the recovery app past its link", async () => {
+    await db.device.update({ where: { deviceId: boards.s3b }, data: { otaLinkExpiresAt: new Date(Date.now() - 1000) } });
+    const before = offersTo(boards.s3b).length;
+    await status(boards.s3b, { fw: "recovery-0.1.0", lastOtaResult: "REFUSED" });
+    const offers = offersTo(boards.s3b);
+    assert.equal(offers.length, before + 1);
+    assert.equal(offers.at(-1)?.kind, "FIRMWARE");
+    const audit = await db.auditLog.findFirst({ where: { action: "release.reoffer", subjectId: boards.s3b } });
+    assert.ok(audit, "the re-offer is audited");
+    assert.equal(audit.actorId, null);
+    assert.equal((await stateOf(boards.s3b)).state, "WAITING");
+    const live = await db.device.findUniqueOrThrow({ where: { deviceId: boards.s3b } });
+    assert.ok((live.otaLinkExpiresAt?.getTime() ?? 0) > Date.now());
+    await status(boards.s3b, { fw: "recovery-0.1.0", lastOtaResult: "NONE" });
+    assert.equal(offersTo(boards.s3b).length, before + 1, "a live link is not offered again");
+  });
+
+  it("lists each board's newest offer and a release's boards, filtered and counted", async () => {
+    const active = await as("engineer").get(`/api/rollouts?show=active&search=${run}`);
+    assert.equal(active.status, 200, active.text);
+    assert.deepEqual(
+      (active.body.rows as { deviceId: string }[]).map((one) => one.deviceId).sort(),
+      [boards.s3a, boards.s3b].sort(),
+    );
+    const counts = await as("engineer").get("/api/rollouts/counts");
+    assert.ok(counts.body.all >= 2);
+    const offerable = await as("engineer").get(`/api/releases/${releases.firmware.id}/boards?show=offerable`);
+    assert.equal(offerable.status, 200, offerable.text);
+    assert.deepEqual(offerable.body.rows, [], "s3a runs it, s3b is busy, the rest are offline or not taken in");
+    const all = await as("engineer").get(`/api/releases/${releases.firmware.id}/boards`);
+    assert.deepEqual(
+      (all.body.rows as { deviceId: string }[]).map((one) => one.deviceId),
+      [boards.off, boards.s3a, boards.s3b].sort(),
+      "only boards taken in, of the release's chip and board",
+    );
+    const boardCounts = await as("engineer").get(`/api/releases/${releases.firmware.id}/boards/counts`);
+    assert.deepEqual(boardCounts.body, { all: 3, offerable: 0, active: 1, done: 1, failed: 0 });
+    const card = await as("engineer").get(`/api/rollouts/${boards.off}`);
+    assert.equal(card.body.enabled, true);
+    assert.deepEqual(
+      (card.body.newest as { release: { kind: string }; refusal: string | null }[]).map((one) => [one.release.kind, one.refusal]),
+      [
+        ["FIRMWARE", "DEVICE_OFFLINE"],
+        ["MODELS", "RELEASE_NEEDS_FIRMWARE"],
+      ],
+    );
+  });
+
+  it("states an offer as KEHOACH 10.10's table reads it", () => {
+    const firmware = { kind: "FIRMWARE" as const, version: "0.2.0" };
+    const now = Date.now();
+    const base = {
+      fwVersion: "0.1.0",
+      modelsVersion: "img-00000000",
+      otaOfferedAt: new Date(now - 60_000),
+      otaLinkExpiresAt: new Date(now + 60_000),
+      otaReportFw: null,
+      otaReportResult: null,
+      otaReportAt: null,
+    };
+    const heard = { otaReportAt: new Date(now - 1000) };
+    assert.equal(offerState(base, firmware, now, WAIT_MS).state, "WAITING");
+    assert.equal(offerState(base, firmware, now, WAIT_MS).busy, true);
+    assert.equal(offerState({ ...base, otaOfferedAt: new Date(now - WAIT_MS - 1) }, firmware, now, WAIT_MS).busy, false);
+    assert.equal(offerState({ ...base, otaLinkExpiresAt: new Date(now - 1) }, firmware, now, WAIT_MS).state, "EXPIRED");
+    assert.equal(offerState({ ...base, ...heard, otaReportFw: "0.1.0", otaReportResult: "NONE" }, firmware, now, WAIT_MS).state, "INTERRUPTED");
+    assert.equal(offerState({ ...base, ...heard, otaReportFw: "0.1.0", otaReportResult: "OK" }, firmware, now, WAIT_MS).state, "INTERRUPTED");
+    assert.equal(offerState({ ...base, ...heard, otaReportFw: "0.1.0", otaReportResult: "ROLLED_BACK" }, firmware, now, WAIT_MS).state, "ROLLED_BACK");
+    assert.equal(offerState({ ...base, fwVersion: "0.2.0", ...heard, otaReportResult: "ROLLED_BACK" }, firmware, now, WAIT_MS).state, "DONE");
+    assert.equal(offerState({ ...base, modelsVersion: "img-1" }, { kind: "MODELS", version: "img-1" }, now, WAIT_MS).state, "DONE");
+  });
+});

@@ -30,7 +30,8 @@ model User {
   updatedAt    DateTime   @updatedAt
   sessions     Session[]
   auditLogs    AuditLog[]
-  devices      Device[]
+  devices      Device[]   @relation("DeviceOwner")
+  otaOffers    Device[]   @relation("OtaOffers")
   jobs         Job[]
   chains       Chain[]
   releases     Release[]
@@ -77,36 +78,48 @@ enum DeviceStatus {
 
 /// A board in the registry; USER's scope is read from ownerId.
 model Device {
-  id              String           @id @default(uuid())
-  deviceId        String           @unique
-  name            String?
-  status          DeviceStatus     @default(PENDING)
+  id               String           @id @default(uuid())
+  deviceId         String           @unique
+  name             String?
+  status           DeviceStatus     @default(PENDING)
   /// esp32s3 or esp32s31, set by hand until the board reports it (KEHOACH 10.5)
-  chip            String?
-  board           String?
-  fwVersion       String?
-  modelsVersion   String?
-  online          Boolean          @default(false)
-  lastSeenAt      DateTime?
-  ownerId         String?
+  chip             String?
+  board            String?
+  fwVersion        String?
+  modelsVersion    String?
+  online           Boolean          @default(false)
+  lastSeenAt       DateTime?
+  ownerId          String?
   /// The command set last sent on down/commands, its version (Unix s of the send) and the board's refusal code, if any
-  commandSetId    String?
-  commandsVersion Int?
-  commandsSentAt  DateTime?
-  commandsRefusal String?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-  owner           User?            @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  commandSet      CommandSet?      @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
-  snapshot        DeviceSnapshot?
-  events          DeviceEvent[]
-  telemetry       Telemetry[]
-  captures        Capture[]
-  arrivals        CaptureArrival[]
+  commandSetId     String?
+  commandsVersion  Int?
+  commandsSentAt   DateTime?
+  commandsRefusal  String?
+  /// The newest OTA offer to this board: the release, when and by whom, and when its download link expires (KEHOACH 10.10)
+  otaReleaseId     String?
+  otaOfferedAt     DateTime?
+  otaOfferedById   String?
+  otaLinkExpiresAt DateTime?
+  /// The board's newest up/status after that offer: its fw and lastOtaResult, and when it came
+  otaReportFw      String?
+  otaReportResult  String?
+  otaReportAt      DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  owner            User?            @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  otaRelease       Release?         @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
+  otaOfferedBy     User?            @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
+  commandSet       CommandSet?      @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
+  snapshot         DeviceSnapshot?
+  events           DeviceEvent[]
+  telemetry        Telemetry[]
+  captures         Capture[]
+  arrivals         CaptureArrival[]
 
   @@index([ownerId])
   @@index([status])
   @@index([commandSetId])
+  @@index([otaReleaseId])
 }
 
 /// A closed set of commands a board recognises, laid out as contracts/schema/command_set.schema.json (KEHOACH 10.6).
@@ -296,6 +309,7 @@ model Release {
   createdBy    User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
   createdAt    DateTime       @default(now())
   chains       ChainRelease[]
+  offers       Device[]
 
   @@unique([kind, chip, board, version])
   @@unique([kind, chip, board, sha256])

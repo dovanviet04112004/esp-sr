@@ -49,6 +49,9 @@ export const API_TAGS: Record<string, string> = {
   releases:
     "Bản phát hành: máy gửi ảnh firmware và ảnh model bằng vé của nó, api kiểm chip, phiên bản và mã băm từ chính tệp; " +
     "ADMIN và ENGINEER xem danh sách và từng bản.",
+  rollouts:
+    "Rollout OTA: mời một bản tới board cùng chip và board qua down/ota mang link tải ký có hạn, theo dõi từng board qua up/status; " +
+    "người dùng là ADMIN và ENGINEER, riêng link tải mở cho app cứu hộ của board.",
   search: "Ô tìm kiếm của thanh trên: board, bộ lệnh, tài khoản, job, lượt huấn luyện, ảnh trong phạm vi của người gọi, mỗi loại tối đa năm.",
   system: "Trang Sức khoẻ của mục Hệ thống: dịch vụ api cần, máy chạy job, hàng đợi job, ổ đĩa và board; chỉ ADMIN, chỉ đọc.",
   health: "Tình trạng của api và các dịch vụ nó cần.",
