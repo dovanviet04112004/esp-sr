@@ -5,7 +5,6 @@ import { useFormatter, useNow, useTranslations } from "next-intl";
 
 import { BoardLinks } from "@/components/devices/shared";
 import { Failed } from "@/components/ui/failed";
-import { FleetHomeCard } from "@/components/releases/rollout";
 import { AllClear, HomeCard, PageHeader, PageLayout } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
@@ -63,7 +62,10 @@ function FleetCard({ staff }: { staff: boolean }) {
         { key: "online", label: t("fleetOnline"), value: t("fleetOf", { count: held.online, total: held.online + held.offline }), href: "/devices?show=online", warn: false },
         { key: "offline", label: t("fleetOffline"), value: t("boards", { count: held.offline }), href: "/devices?show=offline", warn: held.offline > 0 },
         ...(staff
-          ? [{ key: "pending", label: t("fleetPending"), value: t("boards", { count: held.pending }), href: "/devices?show=pending", warn: held.pending > 0 }]
+          ? [
+              { key: "pending", label: t("fleetPending"), value: t("boards", { count: held.pending }), href: "/devices?show=pending", warn: held.pending > 0 },
+              { key: "update", label: t("fleetUpdate"), value: t("boards", { count: held.update }), href: "/devices?show=update", warn: false },
+            ]
           : []),
       ]
     : [];
@@ -105,7 +107,6 @@ export default function OverviewPage() {
       <PageLayout aside={<FleetCard staff={staff} />}>
         <div className="flex flex-col gap-4">
           {staff ? <BoardsCard show="pending" title={t("waitingTitle")} clear={t("waitingClear")} /> : null}
-          {staff ? <FleetHomeCard /> : null}
           <BoardsCard show="offline" title={t("offlineTitle")} clear={t("offlineClear")} />
         </div>
       </PageLayout>

@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 
 import { CHIP_NAME } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
-import { OfferAllButton, ReleaseBoardsCard, useReleaseBoards } from "@/components/releases/rollout";
+import { OfferAllButton, useReleaseBoards } from "@/components/releases/rollout";
 import { RELEASE_KEYS, ReleaseSource, ReleaseTarget, shortCommit, useBytes, type ModelEntry, type Release } from "@/components/releases/shared";
 import { Failed } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
@@ -73,7 +73,7 @@ export default function ReleasePage() {
         title={held?.version ?? t("title")}
         description={held?.note ?? undefined}
         actions={
-          held && user?.role !== "USER" && boards.data && boards.data.all > boards.data.done ? (
+          held && user?.role !== "USER" && boards.data && boards.data.offerable > 0 ? (
             <OfferAllButton releaseId={held.id} version={held.version} count={boards.data.offerable} />
           ) : undefined
         }
@@ -100,6 +100,7 @@ export default function ReleasePage() {
                     [t("board"), held.board],
                     [t("version"), <span key="v" className="font-mono">{held.version}</span>],
                     [t("size"), bytes(held.sizeBytes)],
+                    [t("colRunning"), held.running > 0 ? t("runningBoards", { count: held.running }) : <span key="n" className="text-kumo-subtle">{t("runningNone")}</span>],
                     [t("sha256"), <span key="s" className="font-mono text-sm break-all select-all">{held.sha256}</span>],
                     ...(held.kind !== "FIRMWARE" ? ([[t("minFw"), held.minFwVersion ?? t("minFwNone")]] as [string, string][]) : []),
                     [t("source"), <ReleaseSource key="o" release={held} />],
@@ -132,7 +133,6 @@ export default function ReleasePage() {
         }
       >
         <div className="flex flex-col gap-6">
-        {held ? <ReleaseBoardsCard releaseId={held.id} version={held.version} /> : null}
         <LayerCard>
           <LayerCard.Secondary className="justify-between">
             <span>{t("contentsTitle")}</span>

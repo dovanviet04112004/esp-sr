@@ -10,6 +10,8 @@ const SOCKET_PATH = "/ws";
 const NAMESPACE = "/feed";
 
 export type LinkState = "connecting" | "live" | "down";
+/** A board row's update label (KEHOACH 10.10): behind the newest, moving to it, or stopped by a failed attempt. */
+export type BoardUpdateLabel = "BEHIND" | "UPDATING" | "FAILED";
 
 export interface DeviceRow {
   deviceId: string;
@@ -31,6 +33,7 @@ export interface DeviceRow {
   commandsSentAt: string | null;
   commandsBehind: boolean;
   commandsRefusal: string | null;
+  update: BoardUpdateLabel | null;
 }
 
 export interface DeviceEventRow {
@@ -61,6 +64,7 @@ export interface DeviceCounts {
   online: number;
   offline: number;
   pending: number;
+  update: number;
   chips: Record<"esp32s3" | "esp32s31", number>;
 }
 
@@ -87,14 +91,12 @@ export const CAPTURE_KEYS = {
   one: (id: string) => ["captures", "one", id] as const,
 };
 
-/** The query keys the Rollout tab, a board's Cập nhật card and a release's Rollout card read; rollout news rereads them all. */
+/** The query keys the Bản mới nhất card, a board's Cập nhật card and a release's button read; rollout news rereads them all. */
 export const ROLLOUT_KEYS = {
   all: ["rollouts"] as const,
-  list: (filter: string) => ["rollouts", "list", filter] as const,
-  counts: ["rollouts", "counts"] as const,
   fleet: ["rollouts", "fleet"] as const,
   board: (deviceId: string) => ["rollouts", "board", deviceId] as const,
-  ofRelease: (releaseId: string, filter: string) => ["rollouts", "release", releaseId, filter] as const,
+  ofRelease: (releaseId: string) => ["rollouts", "release", releaseId] as const,
 };
 
 const EVENTS_KEPT = 12;
@@ -167,11 +169,13 @@ function onCapture(cache: QueryClient): void {
   }, kRereadMs);
 }
 
-// An offer or a board's report after one moves what the rollout views state, read again, gathered.
+// An offer or a board's report after one moves the rollout views and the rows' update labels, read again, gathered.
 function onRollout(cache: QueryClient): void {
   rolloutsReread ??= setTimeout(() => {
     rolloutsReread = undefined;
     void cache.invalidateQueries({ queryKey: ROLLOUT_KEYS.all });
+    void cache.invalidateQueries({ queryKey: DEVICE_KEYS.lists });
+    void cache.invalidateQueries({ queryKey: DEVICE_KEYS.counts });
   }, kRereadMs);
 }
 

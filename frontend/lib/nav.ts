@@ -1,6 +1,5 @@
 import type { Icon as IconType } from "@phosphor-icons/react";
 import {
-  ArrowsClockwiseIcon,
   CameraIcon,
   CpuIcon,
   DatabaseIcon,
@@ -22,7 +21,7 @@ export type NavKey = keyof (typeof viMessages)["nav"];
 export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
-type SectionKey = "samples" | "language" | "data" | "training" | "shipping" | "system";
+type SectionKey = "samples" | "language" | "data" | "training" | "system";
 
 export interface NavItem {
   href: string;
@@ -54,7 +53,6 @@ const SECTIONS: Record<SectionKey, Section> = {
   language: { key: "language", icon: TextAaIcon },
   data: { key: "data", icon: DatabaseIcon },
   training: { key: "training", icon: FlaskIcon },
-  shipping: { key: "releases", icon: RocketLaunchIcon },
   system: { key: "system", icon: GearIcon },
 };
 
@@ -90,8 +88,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, badge: "pending" },
       { href: "/captures", key: "captures", icon: CameraIcon, roles: EVERYONE },
-      { href: "/releases", key: "releasesList", icon: RocketLaunchIcon, roles: STAFF, section: "shipping" },
-      { href: "/rollouts", key: "rollouts", icon: ArrowsClockwiseIcon, roles: STAFF, section: "shipping" },
+      { href: "/releases", key: "releases", icon: RocketLaunchIcon, roles: STAFF },
     ],
   },
   {

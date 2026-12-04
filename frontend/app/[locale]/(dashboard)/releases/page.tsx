@@ -15,7 +15,6 @@ import {
   type ReleaseKind,
   type ReleaseRow,
 } from "@/components/releases/shared";
-import { FleetGrid } from "@/components/releases/rollout";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page";
@@ -119,7 +118,6 @@ function Releases() {
   return (
     <>
       <PageHeader title={t("title")} description={t("lead")} />
-      <FleetGrid />
       <FilterBar
         search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
         filters={[

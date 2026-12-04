@@ -12,7 +12,7 @@ import { AcceptDevices, EditDevices } from "@/components/devices/owner-dialogs";
 import { BoardLinks, CHIP_NAME, useDeviceColumns } from "@/components/devices/shared";
 import { DataTable, type RowAction } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
-import { FleetAside } from "@/components/releases/rollout";
+import { LatestReleasesCard } from "@/components/releases/rollout";
 import { AsideCard, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill, type Tone } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
@@ -126,7 +126,7 @@ function DevicesList() {
                   </Button>
                 </Few>
               </AsideCard>
-              <FleetAside staff={staff} />
+              <LatestReleasesCard />
             </>
           ) : undefined
         }
@@ -154,9 +154,9 @@ function DevicesList() {
                 "": t("showAll"),
                 online: t("online"),
                 offline: t("offline"),
-                ...(staff ? { pending: t("statusPENDING") } : {}),
+                ...(staff ? { pending: t("statusPENDING"), update: t("showUpdate") } : {}),
               },
-              counts: tally ? { "": tally.all, online: tally.online, offline: tally.offline, pending: tally.pending } : undefined,
+              counts: tally ? { "": tally.all, online: tally.online, offline: tally.offline, pending: tally.pending, update: tally.update } : undefined,
             },
             {
               key: "chip",

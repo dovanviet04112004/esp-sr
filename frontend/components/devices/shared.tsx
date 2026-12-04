@@ -3,9 +3,9 @@
 import { useFormatter, useNow, useTranslations } from "next-intl";
 
 import type { Column } from "@/components/tables/data-table";
-import { StatePill } from "@/components/ui/pill";
+import { StatePill, type Tone } from "@/components/ui/pill";
 import { Link } from "@/i18n/navigation";
-import type { DeviceRow } from "@/lib/socket";
+import type { BoardUpdateLabel, DeviceRow } from "@/lib/socket";
 
 // "Last heard" moves on by itself, as a clock on the wall does.
 const kNowTickMs = 30_000;
@@ -14,6 +14,7 @@ const KIB = 1024;
 /** The chips a board can carry, and the label each reads as (KEHOACH 10.5). */
 export const CHIPS = ["esp32s3", "esp32s31"] as const;
 export const CHIP_NAME: Record<string, string> = { esp32s3: "ESP32-S3", esp32s31: "ESP32-S31" };
+const UPDATE_TONE: Record<BoardUpdateLabel, Tone> = { BEHIND: "idle", UPDATING: "waiting", FAILED: "bad" };
 
 export function ChipLabel({ chip, board }: { chip: string | null; board: string | null }) {
   const t = useTranslations("devices");
@@ -23,18 +24,25 @@ export function ChipLabel({ chip, board }: { chip: string | null; board: string 
   return <span>{[chip ? (CHIP_NAME[chip] ?? chip) : null, board ? t("boardLabel", { board }) : null].filter(Boolean).join(" · ")}</span>;
 }
 
+/** A board's update label, as face attendance's kiosk list marks a kiosk behind or installing (KEHOACH 10.10). */
+export function UpdatePill({ label }: { label: BoardUpdateLabel }) {
+  const t = useTranslations("devices");
+  return <StatePill tone={UPDATE_TONE[label]}>{t(`update_${label}`)}</StatePill>;
+}
+
 export function OnlinePill({ online }: { online: boolean }) {
   const t = useTranslations("devices");
   return <StatePill tone={online ? "good" : "idle"}>{online ? t("online") : t("offline")}</StatePill>;
 }
 
-/** Online or not, and "waiting" beside it while the registry has not taken the board in. */
-export function StatePills({ row }: { row: Pick<DeviceRow, "online" | "status"> }) {
+/** Online or not, "waiting" beside it while the registry has not taken the board in, and for staff its update label. */
+export function StatePills({ row, staff = false }: { row: Pick<DeviceRow, "online" | "status" | "update">; staff?: boolean }) {
   const t = useTranslations("devices");
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {row.status === "PENDING" ? <StatePill tone="waiting">{t("statusPENDING")}</StatePill> : null}
       <OnlinePill online={row.online} />
+      {staff && row.update ? <UpdatePill label={row.update} /> : null}
     </span>
   );
 }
@@ -87,12 +95,12 @@ export function BoardLinks({ rows, className }: { rows: Pick<DeviceRow, "deviceI
   );
 }
 
-export function useDeviceColumns(withOwner: boolean): Column<DeviceRow>[] {
+export function useDeviceColumns(staff: boolean): Column<DeviceRow>[] {
   const t = useTranslations("devices");
   const seen = useSeen();
   const columns: Column<DeviceRow>[] = [
     { id: "device", header: t("colDevice"), priority: 1, cell: (row) => <DeviceCell row={row} />, card: (row) => row.name ?? row.deviceId },
-    { id: "state", header: t("colState"), priority: 1, cell: (row) => <StatePills row={row} /> },
+    { id: "state", header: t("colState"), priority: 1, cell: (row) => <StatePills row={row} staff={staff} /> },
     {
       id: "chip",
       header: t("colChip"),
@@ -117,7 +125,7 @@ export function useDeviceColumns(withOwner: boolean): Column<DeviceRow>[] {
     },
     { id: "memory", header: t("colMemory"), priority: 3, numeric: true, cell: (row) => kib(numberOf(row.heartbeat, "heapInternalMin")) },
   ];
-  if (withOwner) {
+  if (staff) {
     columns.splice(2, 0, {
       id: "owner",
       header: t("colOwner"),
