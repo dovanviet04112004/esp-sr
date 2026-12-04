@@ -186,3 +186,17 @@ board C (2,5–12 s); service `align` (MFA `vietnamese_mfa` 3.0.0, đúng bộ c
 Mỗi lần căn mất ~15 s trên CPU, phần lớn là MFA khởi động, gần như không đổi theo độ dài ghi chú ngắn. Kết luận: mốc từ của
 Whisper không đủ tin kể cả cho phụ đề; chữ của `asr` cần căn lại bằng `align` ngay sau khi nghe, và lần căn hỏng là dấu hiệu
 chữ không khớp tiếng (KẾ HOẠCH §10.8).
+
+Đo lại 04/12 tối với service `align` đúng bản chạy trên web (gom âm tiết về từ viết, cùng beam mặc định 10/40 như
+`make spans`), trên 5 lời ghi chú thật có chữ của `asr`:
+
+| Lời ghi chú | Từ `asr` | Kết quả `align` | Thời gian căn |
+|---|---|---|---|
+| 10,8 s | 14 | căn được: "học trò tiếp theo…" trải 470–5 300 ms cho 10 từ đầu | 15,6 s |
+| 4,3 s | 19 | căn được: "một hai ba bốn năm…" mỗi từ ~0,2 s nối nhau | 15,3 s |
+| 2,5 s | 25 | từ chối (MFA không căn được câu nào) | 16,2 s |
+| 7,0 s | 16 | từ chối | 13,2 s |
+| 7,1 s | 41 | từ chối | 12,9 s |
+
+2/5 căn được; 3/5 bị từ chối giữ mốc của Whisper. Hai trong ba ca từ chối có số từ không thể nói kịp (25 từ trong 2,5 s, 41 từ
+trong 7 s), nên chữ là Whisper bịa; ca 7,0 s / 16 từ chưa biết vì sao, cần người nghe lại (sửa chữ rồi căn lại sẽ trả lời).
