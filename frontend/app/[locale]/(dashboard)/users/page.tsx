@@ -7,6 +7,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
 import { DataTable, PersonCell, type Column, type RowAction } from "@/components/tables/data-table";
+import { addressGaps, contactBody, ContactFields, contactOf, contactPatch, NO_CONTACT, refusedFields, type Contact } from "@/components/ui/contact-fields";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { PageHeader } from "@/components/ui/page";
@@ -15,13 +16,19 @@ import { StatePill } from "@/components/ui/pill";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { useFault } from "@/lib/fault";
+import { namesOf } from "@/lib/format";
 import { ROLES, type Role } from "@/lib/nav";
 import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 interface Account {
   id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
+  provinceCode: string | null;
+  wardCode: string | null;
+  addressLine: string | null;
+  address: string | null;
   name: string;
   role: Role;
   active: boolean;
@@ -34,6 +41,11 @@ type Counts = Record<Role | "all" | "active" | "locked", number>;
 const kPage = 50;
 const DEFAULTS = { q: "", role: "", state: "" };
 const KEYS = { all: ["users"] as const, counts: ["users", "counts"] as const };
+// An end user signs in by phone; staff by either name; an address given is a whole one (KEHOACH 10.5).
+function reachable(role: Role, contact: Contact): boolean {
+  const named = role === "USER" ? contact.phone.trim() !== "" : contact.phone.trim() !== "" || contact.email.trim() !== "";
+  return named && addressGaps(contact).length === 0;
+}
 
 function Accounts() {
   const t = useTranslations("users");
@@ -91,7 +103,7 @@ function Accounts() {
     mutationFn: (one: Account) => api<Account>(`/users/${one.id}`, { method: "PATCH", json: { active: true } }),
     onSuccess: (one) => {
       void cache.invalidateQueries({ queryKey: KEYS.all });
-      notify.done(t("unlocked", { email: one.email }));
+      notify.done(t("unlocked", { who: one.name }));
     },
     onError: notify.failed,
   });
@@ -102,7 +114,7 @@ function Accounts() {
       header: t("account"),
       priority: 1,
       card: (row) => row.name,
-      cell: (row) => <PersonCell name={row.id === user?.id ? t("you", { name: row.name }) : row.name} code={row.email} />,
+      cell: (row) => <PersonCell name={row.id === user?.id ? t("you", { name: row.name }) : row.name} code={namesOf(row)} />,
     },
     { id: "role", header: t("role"), priority: 1, cell: (row) => <span className="whitespace-nowrap">{roleName(row.role)}</span> },
     {
@@ -206,20 +218,25 @@ function AddAccount({ open, onOpenChange }: { open: boolean; onOpenChange: (open
   const cache = useQueryClient();
   const notify = useNotify();
   const faultOf = useFault();
-  const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("USER");
+  const [contact, setContact] = useState(NO_CONTACT);
   const [password, setPassword] = useState("");
+  const endUser = role === "USER";
   const make = useMutation({
-    mutationFn: () => api<Account>("/users", { method: "POST", json: { email: email.trim(), name: name.trim(), role, password } }),
+    mutationFn: () =>
+      api<Account>("/users", {
+        method: "POST",
+        json: { name: name.trim(), role, password, ...contactBody(endUser ? contact : { ...contact, provinceCode: "", wardCode: "", addressLine: "" }) },
+      }),
     onSuccess: (made) => {
       void cache.invalidateQueries({ queryKey: KEYS.all });
-      notify.done(t("added", { email: made.email }), t("addedHint"));
+      notify.done(t("added", { who: made.name }), t("addedHint"));
       onOpenChange(false);
     },
     onError: shownInline,
   });
-  const ready = email.trim() !== "" && name.trim() !== "" && password.length >= PASSWORD_MIN;
+  const ready = name.trim() !== "" && reachable(role, contact) && password.length >= PASSWORD_MIN;
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={make.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
@@ -227,8 +244,7 @@ function AddAccount({ open, onOpenChange }: { open: boolean; onOpenChange: (open
         <LayerDialog.Description>{t("addLead")}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
-            <Input label={t("email")} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
+            <Input label={t("name")} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
             <Select
               label={t("role")}
               description={t(`roleHint_${role}`)}
@@ -237,6 +253,7 @@ function AddAccount({ open, onOpenChange }: { open: boolean; onOpenChange: (open
               items={Object.fromEntries(ROLES.map((one) => [one, roleName(one)]))}
               className="w-full"
             />
+            <ContactFields value={contact} onChange={setContact} endUser={endUser} address={endUser} refused={refusedFields(make.error)} />
             <PasswordField
               label={t("firstPassword")}
               description={t("passwordHint", { count: PASSWORD_MIN })}
@@ -268,12 +285,17 @@ function EditAccount({ account, self, open, onOpenChange }: { account: Account; 
   const faultOf = useFault();
   const [name, setName] = useState(account.name);
   const [role, setRole] = useState<Role>(account.role);
+  const held = contactOf(account);
+  const [contact, setContact] = useState(held);
   const save = useMutation({
     mutationFn: () =>
-      api<Account>(`/users/${account.id}`, { method: "PATCH", json: { name: name.trim(), ...(role === account.role ? {} : { role }) } }),
-    onSuccess: () => {
+      api<Account>(`/users/${account.id}`, {
+        method: "PATCH",
+        json: { name: name.trim(), ...(role === account.role ? {} : { role }), ...contactPatch(contact, held) },
+      }),
+    onSuccess: (saved) => {
       void cache.invalidateQueries({ queryKey: KEYS.all });
-      notify.done(t("saved", { email: account.email }));
+      notify.done(t("saved", { who: saved.name }));
       onOpenChange(false);
     },
     onError: shownInline,
@@ -282,7 +304,7 @@ function EditAccount({ account, self, open, onOpenChange }: { account: Account; 
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={save.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
         <LayerDialog.Title>{t("editTitle")}</LayerDialog.Title>
-        <LayerDialog.Description>{account.email}</LayerDialog.Description>
+        <LayerDialog.Description>{namesOf(account)}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
             <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
@@ -295,11 +317,18 @@ function EditAccount({ account, self, open, onOpenChange }: { account: Account; 
               items={Object.fromEntries(ROLES.map((one) => [one, roleName(one)]))}
               className="w-full"
             />
+            <ContactFields
+              value={contact}
+              onChange={setContact}
+              endUser={role === "USER"}
+              address={role === "USER" || held.wardCode !== ""}
+              refused={refusedFields(save.error)}
+            />
             {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={save.isPending} disabled={!name.trim()} onClick={() => save.mutate()}>
+          <LayerDialog.Actions.Primary loading={save.isPending} disabled={!name.trim() || !reachable(role, contact)} onClick={() => save.mutate()}>
             {t("save")}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
@@ -317,7 +346,7 @@ function ResetPassword({ account, open, onOpenChange }: { account: Account; open
   const reset = useMutation({
     mutationFn: () => api<void>(`/users/${account.id}/password`, { method: "POST", json: { password } }),
     onSuccess: () => {
-      notify.done(t("passwordSet", { email: account.email }), t("passwordSetHint"));
+      notify.done(t("passwordSet", { who: account.name }), t("passwordSetHint"));
       onOpenChange(false);
     },
     onError: shownInline,
@@ -326,7 +355,7 @@ function ResetPassword({ account, open, onOpenChange }: { account: Account; open
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={reset.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
         <LayerDialog.Title>{t("resetTitle")}</LayerDialog.Title>
-        <LayerDialog.Description>{t("resetLead", { email: account.email })}</LayerDialog.Description>
+        <LayerDialog.Description>{t("resetLead", { who: account.name })}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
             <PasswordField
@@ -361,7 +390,7 @@ function LockAccount({ account, onClose }: { account: Account | null; onClose: (
     mutationFn: (one: Account) => api<Account>(`/users/${one.id}`, { method: "PATCH", json: { active: false } }),
     onSuccess: (one) => {
       void cache.invalidateQueries({ queryKey: KEYS.all });
-      notify.done(t("locked", { email: one.email }));
+      notify.done(t("locked", { who: one.name }));
       onClose();
     },
     onError: shownInline,
@@ -378,7 +407,7 @@ function LockAccount({ account, onClose }: { account: Account | null; onClose: (
       dismissDisabled={lock.isPending}
     >
       <LayerDialog.Content closeLabel={common("close")}>
-        <LayerDialog.Title>{t("lockTitle", { email: account?.email ?? "" })}</LayerDialog.Title>
+        <LayerDialog.Title>{t("lockTitle", { who: account?.name ?? "" })}</LayerDialog.Title>
         <LayerDialog.Description>{t("lockWarn")}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-3">

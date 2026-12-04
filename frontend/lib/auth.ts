@@ -36,7 +36,13 @@ export function markSignedOut(): void {
 
 export interface SessionUser {
   id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
+  provinceCode: string | null;
+  wardCode: string | null;
+  addressLine: string | null;
+  /** Named by the api from the codes, line first. */
+  address: string | null;
   name: string;
   role: Role;
 }

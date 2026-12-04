@@ -10,6 +10,7 @@ import { DataTable, PersonCell, type Column } from "@/components/tables/data-tab
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { Facts, PageHeader } from "@/components/ui/page";
 import { api } from "@/lib/api";
+import { reachOf } from "@/lib/format";
 import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
@@ -21,7 +22,7 @@ interface Entry {
   subjectId: string;
   subjectName: string | null;
   meta: Record<string, unknown> | null;
-  actor: { id: string; email: string; name: string } | null;
+  actor: { id: string; email: string | null; phone: string | null; name: string } | null;
 }
 
 interface Vocabulary {
@@ -31,7 +32,8 @@ interface Vocabulary {
 
 interface Actor {
   id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
   name: string;
 }
 
@@ -136,7 +138,7 @@ function Trail() {
       id: "actor",
       header: t("actor"),
       priority: 2,
-      cell: (row) => (row.actor ? <PersonCell name={row.actor.name} code={row.actor.email} /> : <PersonCell name={t("system")} />),
+      cell: (row) => (row.actor ? <PersonCell name={row.actor.name} code={reachOf(row.actor)} /> : <PersonCell name={t("system")} />),
     },
   ];
 
@@ -172,7 +174,7 @@ function Trail() {
             value: url.actorId,
             searchable: true,
             onChange: (next) => setUrl({ actorId: next }),
-            items: { "": t("anyActor"), ...Object.fromEntries((actors.data?.rows ?? []).map((one) => [one.id, `${one.name} · ${one.email}`])) },
+            items: { "": t("anyActor"), ...Object.fromEntries((actors.data?.rows ?? []).map((one) => [one.id, `${one.name} · ${reachOf(one)}`])) },
           },
         ]}
       />
@@ -213,7 +215,7 @@ function Trail() {
                     [t("at"), format.dateTime(new Date(open.ts), { dateStyle: "medium", timeStyle: "medium" })],
                     [t("action"), <span key="action" className="font-mono text-sm">{open.action}</span>],
                     [t("subject"), `${subjectName(open.subjectType)} · ${open.subjectName ?? open.subjectId}`],
-                    [t("actor"), open.actor ? `${open.actor.name} · ${open.actor.email}` : t("system")],
+                    [t("actor"), open.actor ? `${open.actor.name} · ${reachOf(open.actor)}` : t("system")],
                   ]}
                 />
                 <div className="flex flex-col gap-1.5">

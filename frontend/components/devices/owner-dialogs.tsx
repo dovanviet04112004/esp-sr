@@ -9,6 +9,7 @@ import { useState } from "react";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
+import { reachOf } from "@/lib/format";
 import { DEVICE_KEYS, type DeviceRow } from "@/lib/socket";
 
 import { CHIP_NAME } from "./shared";
@@ -20,7 +21,8 @@ const KEEP = "keep";
 interface Owner {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
 }
 
 /** Chip and board kind, set together; empty leaves the board's own value alone. */
@@ -56,7 +58,7 @@ function ChipFields({
 function useOwnerItems(open: boolean): Record<string, string> {
   const t = useTranslations("devices");
   const owners = useQuery({ queryKey: ["devices", "owners"], queryFn: () => api<Owner[]>("/devices/owners"), enabled: open });
-  return { [NOBODY]: t("ownerNone"), ...Object.fromEntries((owners.data ?? []).map((one) => [one.id, `${one.name} · ${one.email}`])) };
+  return { [NOBODY]: t("ownerNone"), ...Object.fromEntries((owners.data ?? []).map((one) => [one.id, `${one.name} · ${reachOf(one)}`])) };
 }
 
 /** Take the chosen waiting boards in at once, with one owner for the batch if they belong to one user. */

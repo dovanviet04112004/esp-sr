@@ -19,7 +19,7 @@ const REFUSALS = {
 export default function LoginPage() {
   const t = useTranslations("login");
   const router = useRouter();
-  const [email, setEmail] = useState("");
+  const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -29,7 +29,7 @@ export default function LoginPage() {
     setBusy(true);
     setRefused(null);
     try {
-      await signIn(email, password);
+      await signIn(login, password);
       router.replace("/overview");
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "";
@@ -46,7 +46,16 @@ export default function LoginPage() {
         <p className="text-base text-pretty text-kumo-subtle">{t("lead")}</p>
       </div>
       {refused ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={refused} /> : null}
-      <Input size="lg" label={t("email")} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+      <Input
+        size="lg"
+        label={t("login")}
+        autoComplete="username"
+        autoCapitalize="none"
+        spellCheck={false}
+        required
+        value={login}
+        onChange={(e) => setLogin(e.target.value)}
+      />
       <Input
         size="lg"
         label={t("password")}

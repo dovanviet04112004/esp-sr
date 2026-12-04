@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 
 import { Link, useRouter } from "@/i18n/navigation";
 import { signOut, useSession } from "@/lib/auth";
+import { reachOf } from "@/lib/format";
 import { foldIntoSignIn } from "@/lib/history";
 import { applyTheme, asTheme, readTheme, THEMES, type Theme } from "@/lib/theme";
 
@@ -45,7 +46,7 @@ export function AccountMenu() {
         <DropdownMenu.Group>
           <DropdownMenu.Label className="flex min-w-0 flex-col gap-0.5">
             {user ? <span className="truncate font-medium text-kumo-default">{user.name}</span> : null}
-            {user ? <span className="truncate text-kumo-subtle">{user.email}</span> : null}
+            {user ? <span className="truncate text-kumo-subtle">{reachOf(user)}</span> : null}
             <span className="truncate text-kumo-subtle">{user ? roleName(user.role) : t("account")}</span>
           </DropdownMenu.Label>
           <DropdownMenu.Separator />

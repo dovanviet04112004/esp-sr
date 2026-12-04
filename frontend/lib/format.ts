@@ -36,3 +36,18 @@ export function stampOptions(at: Date | string | number): Stamp {
     ? { day: "numeric", month: "numeric", ...clock }
     : { day: "numeric", month: "numeric", year: "numeric", ...clock };
 }
+
+/** A phone as people read it: a 10-digit Vietnamese mobile as 0912 345 678, anything else as stored. */
+export function phoneShown(phone: string): string {
+  return /^0[0-9]{9}$/.test(phone) ? `${phone.slice(0, 4)} ${phone.slice(4, 7)} ${phone.slice(7)}` : phone;
+}
+
+/** How to reach a person: their email, else their phone (KEHOACH 10.14). */
+export function reachOf(person: { email: string | null; phone?: string | null }): string {
+  return person.email ?? (person.phone ? phoneShown(person.phone) : "");
+}
+
+/** Every sign-in name a person has, for staff who see them all. */
+export function namesOf(person: { email: string | null; phone: string | null }): string {
+  return [person.email, person.phone ? phoneShown(person.phone) : null].filter(Boolean).join(" · ");
+}

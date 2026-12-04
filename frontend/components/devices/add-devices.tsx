@@ -19,7 +19,7 @@ const BOARD = /^[A-Za-z0-9_-]{1,16}$/;
 interface Entry {
   deviceId: string;
   name?: string;
-  ownerEmail?: string;
+  owner?: string;
   chip?: string;
   board?: string;
 }
@@ -34,12 +34,12 @@ interface Outcome {
   refused: { deviceId: string; code: string }[];
 }
 
-// One line each: id, name, owner email, chip, board; a header line or a blank one is skipped.
+// One line each: id, name, the owner's email or phone, chip, board; a header line or a blank one is skipped.
 function linesOf(text: string): { entries: Entry[]; invalid: Invalid[] } {
   const entries: Entry[] = [];
   const invalid: Invalid[] = [];
   for (const line of text.split(/\r?\n/)) {
-    const [deviceId = "", name = "", ownerEmail = "", chip = "", board = ""] = line.split(",").map((part) => part.trim());
+    const [deviceId = "", name = "", owner = "", chip = "", board = ""] = line.split(",").map((part) => part.trim());
     if (deviceId === "" || deviceId.toLowerCase() === "deviceid") {
       continue;
     }
@@ -54,7 +54,7 @@ function linesOf(text: string): { entries: Entry[]; invalid: Invalid[] } {
     entries.push({
       deviceId,
       ...(name ? { name } : {}),
-      ...(ownerEmail ? { ownerEmail } : {}),
+      ...(owner ? { owner } : {}),
       ...(chip ? { chip: chip.toLowerCase() } : {}),
       ...(board ? { board } : {}),
     });
@@ -69,12 +69,12 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
   const cache = useQueryClient();
   const [deviceId, setDeviceId] = useState("");
   const [name, setName] = useState("");
-  const [ownerEmail, setOwnerEmail] = useState("");
+  const [owner, setOwner] = useState("");
   const [chip, setChip] = useState("");
   const [board, setBoard] = useState("");
   const [csv, setCsv] = useState("");
   const [outcome, setOutcome] = useState<(Outcome & { invalid: Invalid[] }) | null>(null);
-  const typed = [deviceId, name, ownerEmail, chip, board].map((part) => part.trim().replaceAll(",", " ")).join(",");
+  const typed = [deviceId, name, owner, chip, board].map((part) => part.trim().replaceAll(",", " ")).join(",");
   const one = deviceId.trim() ? linesOf(typed) : { entries: [], invalid: [] };
   const many = linesOf(csv);
   const entries = [...one.entries, ...many.entries];
@@ -87,7 +87,7 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
       setOutcome({ ...result, invalid });
       setDeviceId("");
       setName("");
-      setOwnerEmail("");
+      setOwner("");
       setChip("");
       setBoard("");
       setCsv("");
@@ -137,7 +137,7 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
             {add.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(add.error)} /> : null}
             <Input label={t("deviceId")} description={t("deviceIdHint")} className="font-mono" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} />
             <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
-            <Input label={t("ownerEmail")} type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} />
+            <Input label={t("ownerContact")} autoCapitalize="none" spellCheck={false} value={owner} onChange={(e) => setOwner(e.target.value)} />
             <div className="grid grid-cols-2 gap-3">
               <Select
                 label={t("chip")}

@@ -58,10 +58,10 @@ export async function api<T>(path: string, call: Call = {}): Promise<T> {
 }
 
 /** Sign in; the api sets the refresh cookie and the session starts here. */
-export async function signIn(email: string, password: string): Promise<void> {
+export async function signIn(login: string, password: string): Promise<void> {
   const view = await api<{ accessToken: string; user: Parameters<typeof holdSession>[0]["user"] }>("/auth/login", {
     method: "POST",
-    json: { email, password },
+    json: { login, password },
   });
   markSignedIn();
   holdSession(view);
