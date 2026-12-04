@@ -2,7 +2,7 @@
 
 import { Button, cn, LayerDialog, Switch } from "@cloudflare/kumo";
 import { CaretLeftIcon, CaretRightIcon, ScanIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
@@ -10,9 +10,10 @@ import { SensorFacts } from "@/components/devices/device-cards";
 import { StatePill } from "@/components/ui/pill";
 import { Link, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
+import { useSession } from "@/lib/auth";
 import { CAPTURE_KEYS } from "@/lib/socket";
 
-import { TranscriptPlayer } from "@/components/recording/transcript";
+import { TranscriptEditor, TranscriptPlayer } from "@/components/recording/transcript";
 
 import { BoxedPicture } from "./box-overlay";
 import { mediaUrl, PERMILLE, useClassName, useTakenAt, type CaptureDetail, type CaptureRow } from "./shared";
@@ -50,14 +51,29 @@ export function groupsOf(boxes: CaptureRow["boxes"]): ClassGroup[] {
   return [...groups.values()].sort((left, right) => right.best - left.best);
 }
 
-/** A voice note: a slim player, then its words in a box that scrolls past a few lines, so 30 s of speech stays tidy. */
-export function NoteBlock({ capture }: { capture: Pick<CaptureRow, "noteLink" | "noteText"> & { transcript?: CaptureDetail["transcript"] } }) {
+/** A voice note: a slim player, then its words in a box that scrolls past a few lines, so 30 s of speech stays tidy;
+ *  staff correct the words there (KEHOACH 10.8). */
+export function NoteBlock({
+  capture,
+}: {
+  capture: Pick<CaptureRow, "id" | "noteLink" | "noteText"> & { transcript?: CaptureDetail["transcript"] };
+}) {
   const t = useTranslations("captures");
+  const cache = useQueryClient();
+  const { user } = useSession();
   const [whole, setWhole] = useState(false);
   const text = capture.noteText?.trim() ?? "";
   const long = text.length > kNoteShortChars;
   if (capture.noteLink && capture.transcript?.segments.length) {
-    return <TranscriptPlayer src={mediaUrl(capture.noteLink)} transcript={capture.transcript} label={t("noteListen")} />;
+    const editor =
+      user && user.role !== "USER" ? (
+        <TranscriptEditor
+          transcript={capture.transcript}
+          path={`/captures/${capture.id}/transcript`}
+          onSaved={() => void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all })}
+        />
+      ) : undefined;
+    return <TranscriptPlayer src={mediaUrl(capture.noteLink)} transcript={capture.transcript} label={t("noteListen")} action={editor} />;
   }
   return (
     <div className="flex flex-col gap-2">

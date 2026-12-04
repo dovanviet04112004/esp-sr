@@ -534,7 +534,10 @@
     "RELEASE_NEEDS_FIRMWARE": "These models need newer firmware than the board runs; update the firmware first.",
     "OTA_IN_PROGRESS": "The board is updating; offer again once this update ends.",
     "DEVICE_NOT_ACTIVE": "The board is not taken in yet.",
-    "OFFER_FAILED": "The offer could not be sent to the board."
+    "OFFER_FAILED": "The offer could not be sent to the board.",
+    "ALIGN_FAILED": "The text does not match the speech in the recording, so nothing was saved. Listen again and correct it to what was said.",
+    "TRANSCRIPT_LINES_MISMATCH": "The subtitles changed elsewhere. Close this box and open it again to correct the new ones.",
+    "TRANSCRIPT_NOT_FOUND": "This note has no subtitles yet."
   },
   "users": {
     "title": "Accounts",
@@ -692,7 +695,8 @@
     "release_publish": "Machine sent a build",
     "release_offer": "Offered a board an update",
     "release_reoffer": "Server offered a board again",
-    "capture_delete": "Deleted captures"
+    "capture_delete": "Deleted captures",
+    "transcript_edit": "Corrected subtitles"
   },
   "releases": {
     "title": "Builds",
@@ -1056,7 +1060,12 @@
     "transcriptSource_ASR": "Words heard by the machine, may be wrong · press a line to play from it",
     "transcriptSource_PHRASE": "The phrase aligned to the audio · press a line to play from it",
     "transcriptSource_PERSON": "Words corrected by a person · press a line to play from it",
-    "noteTextNone": "The machine heard no words in this note."
+    "noteTextNone": "The machine heard no words in this note.",
+    "transcriptEdit": "Correct subtitles",
+    "transcriptEditLead": "Make each line read what was said. Saving aligns the whole recording to the new text again for each word's time; text that does not match the speech saves nothing.",
+    "transcriptLine": "Line at {at}",
+    "transcriptSaved": "Subtitles saved and timed again",
+    "transcriptSave": "Save and time again"
   },
   "detectClasses": {
     "person": "person",
