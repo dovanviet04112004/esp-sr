@@ -2667,17 +2667,15 @@ Nhờ vậy server đổi model mà không đụng các nhánh tiếng nói.
     §2).
   - Hai khe vision thì không vừa: `models_0` còn ~5,3 MiB, b0 dư 0,1 MiB, b3 không vào.
 
-**Đẩy xuống qua Wi-Fi.** Mạng dựng một lần lúc boot và giữ tới lần khởi động sau; sản phẩm không gỡ rồi dựng lại nó
-lúc chạy (CLAUDE.md §4.1, chủ repo chọn 03/11, E15-T17).
-1. Host phục vụ file ảnh thị giác qua HTTP và đăng tin retained `down/vision`: phiên bản, URL, sha256, cỡ.
-2. Board dừng nhận diện, giương `OTA_RUNNING`, dừng chuỗi nghe (§7.6), rồi xoá `vision_0` và ghi ảnh theo từng khúc
-   lúc tải, tính sha256 trên chính phần đã ghi. Ghi flash là việc của `sys_storage`. Không có bộ đệm ở PSRAM: mạng
-   đang giữ ~2,85 MB, phần còn lại không chứa nổi ảnh ~3 MB.
-3. Chỉ khi sha256 và cỡ khớp, board ghi header sau cùng rồi khởi động lại; lần boot ấy dựng mạng mới và báo
-   `up/vision`.
+**Đẩy xuống qua Wi-Fi** (chủ repo 04/12): ảnh thị giác đi đúng đường OTA của §7.6 như ảnh model tiếng nói, loại `VISION`
+của `down/ota`. Firmware sản phẩm ghi yêu cầu và khởi động vào app cứu hộ; app cứu hộ xoá `vision_0`, ghi ảnh theo từng
+khúc lúc tải trừ sector header, kiểm sha256 và cỡ của cả tệp, rồi mới ghi header 4 KB, và khởi động lại. Firmware sản
+phẩm không mang thêm HTTP client hay bộ đệm nào, nên RAM nội chật của board C không đổi; đổi lại board không nghe lệnh
+trong lúc tải, ~40 s với ảnh ~3 MB. Board báo phiên bản ảnh đang có ở `vision` của `status` và `heartbeat`:
+`vis-<crc32 của header 4 KB>` (8 chữ số hex thường), như `models` của ảnh tiếng nói, vì header mang sha256 của `.espdl`.
 
-Tải hỏng, sha256 sai hay mất điện lúc ghi thì `vision_0` không có header: nhận diện tắt, và tin retained kích tải lại ở
-lần khởi động sau. Lúc dựng có thêm đường USB, `make vision-flash`.
+Tải hỏng, sha256 sai hay mất điện lúc ghi thì `vision_0` không có header: nhận diện tắt, board vẫn nghe, và app cứu hộ
+thử lại như §7.6 (khe ghi dở thì thử mãi tới khi mạng về). Lúc dựng có thêm đường USB, `make vision-flash`.
 
 **Ảnh vào.** Camera của board C (§3.19) chụp ảnh, board trả `up/detections`: mỗi khung gồm lớp, điểm, toạ độ, cùng số ms.
 Board B không có camera nên không chạy `detect` trong sản phẩm; phép kiểm khớp mô phỏng chạy ở app thử.
@@ -4628,8 +4626,8 @@ coredump,   data, coredump, 0xFE0000,  0x10000,
 **Một khe model tiếng nói 8 MiB, một khe thị giác, một khe app, một khe app cứu hộ** (ADR-0028, ADR-0030, ADR-0051).
 Ảnh model tiếng nói nặng ~5,3–5,7 MiB với speaker b0 và `ns`, nên còn ~2,3 MiB cho `synth`; speaker b3 (ảnh 8,91 MiB)
 không vừa, quay lại b3 là đổi bảng. Khe `factory` 1 MiB lấy từ đuôi của `models_0` 9 MiB cũ, nên `models_0`, `vision_0`,
-`storage`, `nvs` giữ nguyên offset và ảnh đang có trên board vẫn đọc được. `vision_0` mang ảnh thị giác (§6.3), ghi qua Wi-Fi hay
-`make vision-flash`, không đụng ảnh tiếng nói. `storage` chứa `set.json` (5,5 KB với bộ 64 lệnh) và `vi.json` (0,7 KB):
+`storage`, `nvs` giữ nguyên offset và ảnh đang có trên board vẫn đọc được. `vision_0` mang ảnh thị giác (§6.3), ghi qua app cứu
+hộ (§7.6) hay `make vision-flash`, không đụng ảnh tiếng nói. `storage` chứa `set.json` (5,5 KB với bộ 64 lệnh) và `vi.json` (0,7 KB):
 0,5 MiB là 128 khối LittleFS 4 KB, đủ cho bản tạm của lần thay bộ lệnh. `nvs`, `nvs_keys`, `coredump` không dời, nên
 ngưỡng và mẫu giọng còn nguyên khi bảng đổi; `storage` dời từ 0xE20000, nên lần nạp đầu với bảng này ghi lại ảnh
 LittleFS, và bộ lệnh lấy lại từ tin retained của broker (§6.4). `synth` ghép mẩu (E12-T2) đặt mẩu tiếng trong phần
@@ -4652,8 +4650,8 @@ Wi-Fi, MQTT, TLS, ảnh dựng 2,12 MB đo (28/10). `idf.py size` trong CI báo 
   trong khe dò `models_0`.
 
 Hai bảng khác nhau, nên sau mọi app thử, `make product` ghi lại cả bảng phân vùng, ảnh model và `storage`. Khe
-`vision_0` thì không: app thử để header của nó hỏng, nhận diện tắt, và tin retained `down/vision` kích board tải
-lại model của server (§3.18); lúc dựng thì `make vision-flash`.
+`vision_0` thì không: app thử để header của nó hỏng, nhận diện tắt cho tới khi web mời lại bản `VISION` (§10.10) hay
+`make vision-flash`.
 
 Bảng phân vùng không đi qua OTA được: đổi bảng là nạp lại qua cổng CH340.
 
@@ -4973,8 +4971,8 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 
 | Payload | Nội dung | Cỡ ước |
 |---|---|---|
-| `status` | `state`, phiên bản firmware `fw`, `chip` (tên target của IDF, `CONFIG_IDF_TARGET`: `esp32s3`, `esp32s31`), `board`, phiên bản ảnh model `models`, kết quả lần OTA cuối `lastOtaResult` (NVS `sys/last_ota_result`, §7.6); app cứu hộ báo cùng khuôn với `fw` là `recovery-<phiên bản>` | ~160 B |
-| `heartbeat` | uptime, heap nội và PSRAM còn / thấp nhất, `frames_dropped`, `clean_dropped`, `events_dropped`, điểm cao nhất `q_clean`, điểm cao nhất vùng nhớ JSON của `net_mqtt` (`FREERTOS.md` 6.3), tải từng nhân ở mọi profile, nhiệt độ chip từ cảm biến trong ESP32-S3, lý do khởi động lại lần trước, số lần đọc I2S lỗi, RSSI, phiên bản firmware, `chip` như `status`, `board` và phiên bản ảnh model `models` | ~480 B |
+| `status` | `state`, phiên bản firmware `fw`, `chip` (tên target của IDF, `CONFIG_IDF_TARGET`: `esp32s3`, `esp32s31`), `board`, phiên bản ảnh model `models`, phiên bản ảnh thị giác `vision` (`vis-<crc32 header>`, §3.18) khi khe `vision_0` có ảnh, kết quả lần OTA cuối `lastOtaResult` (NVS `sys/last_ota_result`, §7.6); app cứu hộ báo cùng khuôn với `fw` là `recovery-<phiên bản>` | ~160 B |
+| `heartbeat` | uptime, heap nội và PSRAM còn / thấp nhất, `frames_dropped`, `clean_dropped`, `events_dropped`, điểm cao nhất `q_clean`, điểm cao nhất vùng nhớ JSON của `net_mqtt` (`FREERTOS.md` 6.3), tải từng nhân ở mọi profile, nhiệt độ chip từ cảm biến trong ESP32-S3, lý do khởi động lại lần trước, số lần đọc I2S lỗi, RSSI, phiên bản firmware, `chip` như `status`, `board`, phiên bản ảnh model `models` và ảnh thị giác `vision` | ~480 B |
 | `telemetry` | 10 × {hướng, độ tin, cờ tiếng nói, mức, gain}, trạng thái hội thoại | ~350 B |
 | `sensors` | `gps` (có `hdopE1`, `fixQuality` khi `GGA` mang chúng, `mode` khi `RMC` mang nó), `ir`, và `motion`, `adc` khi thiết bị ấy chạy; thiết bị hỏng lúc boot thì vắng khối của nó; `utcMs` khi board đã có giờ GPS | ~310 B |
 | `event` | loại, `seq` khung, điểm, lệnh, khoảng cách với lệnh thứ hai, lý do từ chối; khi kiểm người nói, `speakerPermille`, `speakerId`, lúc đăng ký `enrolCount`; khi đổi bộ lệnh hỏng, `ERROR` với `COMMANDS_INVALID` (kèm `commandId` của dòng `lang_vi` không đọc được), `COMMANDS_REFUSED` hay `COMMANDS_NOT_SAVED`; khi đổi danh sách người nói hỏng, `ERROR` mã `SPEAKERS_*` hay `SPEAKER_UNKNOWN` (§3.17) | ~180 B |
@@ -5065,7 +5063,7 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
    4 KB ngăn xếp RAM nội (§5.2). Bỏ phép kiểm ấy không mở thêm đường nào: app cứu hộ chỉ nạp qua USB, và bootloader kiểm
    hash của ảnh ở mỗi lần khởi động, hỏng thì khởi động `ota_0`, còn lần cập nhật ấy hết hạn chờ ở host.
 2. App cứu hộ đọc yêu cầu và nối Wi-Fi bằng `wifi/` của NVS. Nó tải ảnh qua `net_ota` vào khe của `kind`: `FIRMWARE` là
-   `ota_0`, `MODELS` là `models_0`. Ghi theo từng khúc lúc tải; mọi lần ghi flash đi qua `sys_storage` (CLAUDE.md §4.1).
+   `ota_0`, `MODELS` là `models_0`, `VISION` là `vision_0` (header ghi sau cùng, dưới đây). Ghi theo từng khúc lúc tải; mọi lần ghi flash đi qua `sys_storage` (CLAUDE.md §4.1).
    Nó chỉ xoá khe khi máy chủ đã trả 200 với đúng cỡ của yêu cầu, nên lần nối hỏng hay link sai để khe nguyên.
    Lúc app cứu hộ chạy không gì đọc hai khe ấy, nên không cần dừng chuỗi nghe hay giương `OTA_RUNNING`.
 3. sha256 và cỡ phải khớp yêu cầu. Ảnh app còn phải đúng chữ ký: bản dựng ký ảnh app bằng RSA-3072 kiểu Secure Boot V2,
@@ -5118,8 +5116,11 @@ Kconfig `SYS_STORAGE_OTA` và `APP_OTA_ENABLE` bật cơ chế, mặc định t�
 bảng của mình (KẾ HOẠCH S31 §6, ADR-1003). Hai repo ký bằng chung một khoá nằm ngoài repo, đường dẫn ở
 `sdkconfig.secrets`; mất khoá thì mọi board ký bằng nó chỉ cập nhật lại được bằng USB.
 
-Model thị giác có khe riêng `vision_0` và đường riêng qua Wi-Fi do firmware sản phẩm ghi (§3.18): ghi theo từng khúc lúc
-tải, kiểm sha256 trên phần đã ghi, header sau cùng. Lúc ghi khe, chuỗi nghe dừng và `OTA_RUNNING` giương (§5.5 luật 10).
+Ảnh thị giác (`VISION`, khe `vision_0`, §3.18) đi đúng đường trên như `MODELS`, chủ repo chọn 04/12: app cứu hộ giữ
+sector header 4 KB của tệp trong RAM, ghi phần còn lại theo từng khúc lúc tải, và chỉ ghi header khi sha256 và cỡ của
+cả tệp khớp, nên khe ghi dở không bao giờ có header và `detect` không nạp nó. Yêu cầu `VISION` xoá ngay khi xong như
+`MODELS`. App cứu hộ chỉ nạp qua USB, nên board đang mang app cứu hộ cũ hơn loại này cần một lần `make recovery-flash`
+trước khi nhận được ảnh thị giác qua Wi-Fi.
 
 ### 7.7 Máy tính nhận
 
@@ -5553,7 +5554,7 @@ chữ được, và bản thu vào được tập học như một kho tải v�
 |---|---|---|---|
 | `FIRMWARE` | `make release BOARD=<board>` (B hay C) ở máy phát triển hay CI của mỗi repo (S3, S31): dựng đúng ảnh `make product` nạp cho board ấy (profile `bench` với lớp của board, §4.5.8), ký (§7.6), rồi gửi lên `api` bằng vé của máy | `PROJECT_VER` dạng MAJOR.MINOR.PATCH, để `minFwVersion` so được; đối lại với `esp_app_desc_t` trong ảnh | khoá gồm chip và board; lúc nhận `api` đọc chip id trong header ảnh app (`ESP_CHIP_ID_*`) và từ chối ảnh dựng cho chip khác chip máy khai; `api` từ chối rollout tới board khác chip |
 | `MODELS` | bước `models-pack` cuối chuỗi học (§10.9), hay `make models-release BOARD=<board>` ở máy phát triển | `img-<crc32 header>` như face attendance §7.7: CRC-32 (zlib) của 1 024 B header của ảnh, 8 chữ số hex thường; board tính lúc khởi động và báo ở `models` | header khuôn 12 không ghi chip, nên chip là chip máy khai (chip mặc định của `configs/common/chip.yaml`) và `api` không kiểm được; chặn bằng header cần thêm trường chip vào `storage_model_header_t` (đổi khuôn, §6.3) |
-| `VISION` | ảnh thị giác của `detect` (§3.18) từ job trên web hay `make detect-deploy` ở máy phát triển | phiên bản model trong header 4 KB của ảnh | chỉ board có camera; tin retained `down/vision` mang URL ký, sha256, cỡ; board ghi `vision_0` rồi báo `up/vision` (E15-T8) |
+| `VISION` | ảnh thị giác của `detect` (§3.18): `make vision-release BOARD=C` đóng dòng `detect` của `models.lock.json` như `make vision-flash` rồi gửi, hay job trên web | `vis-<crc32 của header 4 KB>`, như board tính lúc khởi động và báo ở `vision` | chip là chip máy khai như `MODELS`; đích là chip và board, nên chỉ tới loại board có camera; đi `down/ota` loại `VISION` qua app cứu hộ (§7.6), board báo `vision` mới |
 
 **Chỉ máy đưa bản lên** (chủ repo 04/12). Web không có đường tải lên: danh sách và trang một bản chỉ đọc, và nói bản từ
 đâu ra (§10.12). Mỗi máy được phát hành — máy phát triển, máy chủ GPU, CI — giữ một **vé riêng**: 32 byte ngẫu nhiên viết
@@ -5589,9 +5590,10 @@ model như bước `models-pack` (§10.9) rồi gửi với `minFwVersion` là `
 bấm ở ba chỗ, và chỉ ba chỗ:
 
 - **Thẻ Bản cập nhật** ở cột phải của danh sách Thiết bị: mỗi đích (chip và board, như ESP32-S3 · board C) một khối, ghi
-  bản `FIRMWARE` và bản `MODELS` mới nhất của đích ấy, số board chưa lên, đang cập nhật, offline, và một nút **Cập nhật N
-  board**; hộp xác nhận nêu bản và tên board. `POST /rollouts/update` với chip và board: `api` tự chọn cho từng board đã
-  nhận của đích bước kế tiếp — firmware mới nhất nếu chưa chạy, không thì ảnh model mới nhất — và mời board nào mời được.
+  bản `FIRMWARE`, `MODELS` và `VISION` mới nhất của đích ấy, số board chưa lên, đang cập nhật, offline, và một nút
+  **Cập nhật N board**; hộp xác nhận nêu bản và tên board. `POST /rollouts/update` với chip và board: `api` tự chọn cho
+  từng board đã nhận của đích bước kế tiếp — firmware mới nhất nếu chưa chạy, không thì ảnh model mới nhất, không thì ảnh
+  thị giác mới nhất — và mời board nào mời được. Firmware đi trước vì ảnh model và ảnh thị giác có thể cần firmware mới.
 - **Thẻ Cập nhật** của một board: một dòng (đang chạy bản mới nhất, hay có bản mới) và một nút Cập nhật cho bước kế tiếp
   ấy (`POST /rollouts/:deviceId/update`); dải trạng thái chỉ hiện khi lời mời đang chạy hay kết thúc mà chưa lên bản.
 - **Trang một bản**: một dòng đếm board của đích (đang chạy bản này, chưa lên, đang cập nhật, lỗi) và nút mời bản ấy tới
@@ -5906,7 +5908,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `contracts/mqtt_topics.yaml` | thêm `sr/{deviceId}/up/sample`, khúc như `up/note` |
 | `contracts/schema/sample` | bản ghi của một mẫu: `sampleId`, `boot`, `uptimeMs`, `utcMs`, cỡ; loại (`session`, `command`), `commandId` và `seq` của lệnh khi là tiếng lệnh lúc học giọng (§3.17) |
 | `contracts/schema/speaker_set`, `speaker_roster` | cờ `learn`; mỗi người thêm `voiceprint` (float32 base64, `ai_engine_speaker_dims()` số) và `modelId` của ảnh tính ra nó; roster báo lại `learn` |
-| `contracts/mqtt_topics.yaml` | `down/vision` (retained) và `up/vision` của §3.18, nếu E15-T8 chưa thêm: web phát bản `VISION` qua chính hai topic ấy |
+| `contracts/schema/ota_manifest.schema.json` | loại `VISION` của `down/ota`, và `vision` của `status`, `heartbeat`: web phát bản `VISION` qua đúng đường OTA (§7.6, chủ repo 04/12) |
 | `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/claim` (`claim_ask`: board xin link nhận máy) và `sr/{deviceId}/down/claim` (`claim_offer`: `OFFERED` kèm `url`, `expiresInS`, hay `OWNED`) của §10.6 |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained: việc thu của board, mỗi việc một câu, kiểu đọc, số lần) và `sr/{deviceId}/down/sample_result` (`sampleId`, đạt hay thu lại, lý do) cho web trên board |
