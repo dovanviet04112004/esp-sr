@@ -947,7 +947,8 @@ broker-down: ## Stop the bench MQTT broker
 web-up: ## Start the web system with the broker: profile web, images built from this tree (KEHOACH 10.13)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
 	cd deploy && docker compose --profile web up -d --build --wait
-	cd deploy && docker compose --profile web exec -T postgres sh /docker-entrypoint-initdb.d/roles.sh
+# The repo's script on stdin: a single-file mount keeps the inode the container started with.
+	cd deploy && docker compose --profile web exec -T postgres sh -s < postgres/roles.sh
 	cd deploy && docker compose --profile web --profile init run --rm minio-init
 
 web-down: ## Stop the web system and the broker
