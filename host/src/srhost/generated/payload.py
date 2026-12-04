@@ -78,7 +78,7 @@ class Detections(TypedDict):
     detectMs: int
     boxes: list[DetectionsBoxesItem]
 
-DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME', 'RECORD_SAMPLE']
+DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME']
 
 
 class DeviceCmdStream(TypedDict):
@@ -100,8 +100,6 @@ class DeviceCmd(TypedDict):
     speakerId: NotRequired[str]
     captureMode: NotRequired[DeviceCmdCaptureMode]
     utcMs: NotRequired[int]
-    sampleId: NotRequired[str]
-    seconds: NotRequired[int]
 
 EventKind = Literal['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE']
 
@@ -227,6 +225,40 @@ class Responses(TypedDict):
 
 
 
+class SamplePlanPeopleItem(TypedDict):
+    code: str
+    name: str
+
+SamplePlanItemsItemStyle = Literal['NORMAL', 'LOUD', 'SOFT', 'FAR', 'NEAR']
+
+
+class SamplePlanItemsItem(TypedDict):
+    takeId: str
+    person: int
+    text: str
+    style: SamplePlanItemsItemStyle
+    take: int
+    again: bool
+
+
+
+class SamplePlan(TypedDict):
+    version: int
+    seconds: int
+    people: list[SamplePlanPeopleItem]
+    items: list[SamplePlanItemsItem]
+
+SampleResultVerdict = Literal['ACCEPTED', 'REJECTED', 'REVIEW', 'FAILED']
+
+
+class SampleResult(TypedDict):
+    takeId: str
+    verdict: SampleResultVerdict
+    reason: NotRequired[str]
+    heard: NotRequired[str]
+
+
+
 class SpeakerRosterSpeakersItem(TypedDict):
     id: str
     name: str
@@ -267,6 +299,7 @@ class Status(TypedDict):
     board: NotRequired[str]
     models: NotRequired[str]
     vision: NotRequired[str]
+    ip: NotRequired[str]
     lastOtaResult: NotRequired[StatusLastOtaResult]
 
 TelemetryState = Literal['LISTEN', 'COMMAND', 'REPLY']
@@ -312,6 +345,53 @@ class Transcript(TypedDict):
     segments: list[TranscriptSegmentsItem]
     words: list[TranscriptWordsItem]
 
+WebActionOp = Literal['RECORD', 'STOP']
+
+
+class WebAction(TypedDict):
+    op: WebActionOp
+    takeId: NotRequired[str]
+
+
+
+class WebError(TypedDict):
+    code: str
+
+
+
+class WebLogin(TypedDict):
+    pin: str
+
+
+
+class WebSession(TypedDict):
+    token: str
+    expiresInS: int
+
+
+
+class WebStateRecording(TypedDict):
+    takeId: str
+    elapsedMs: int
+    seconds: int
+
+
+
+class WebStateDone(TypedDict):
+    takeId: str
+    saved: bool
+    sent: bool
+    code: NotRequired[str]
+
+
+
+class WebState(TypedDict):
+    online: bool
+    plan: NotRequired["SamplePlan"]
+    recording: NotRequired[WebStateRecording]
+    done: NotRequired[WebStateDone]
+    results: list["SampleResult"]
+
 
 # Every schema as parsed JSON, for host/ to validate what boards send (KEHOACH 7.7).
 SCHEMAS: dict[str, dict] = {
@@ -332,8 +412,8 @@ SCHEMAS: dict[str, dict] = {
                     'voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has a '
                     'clock, from GPS or the host, filled in later on the card when the clock came after the '
                     'capture. Every capture runs detect; mode DETECT is a PHOTO, left on a card by firmware that '
-                    "ran detect on request only. Mode SAMPLE is a sample recorded on the web's RECORD_SAMPLE: no "
-                    "picture, its WAV the note, sampleId the api's (KEHOACH 3.19).",
+                    "ran detect on request only. Mode SAMPLE is a sample recorded on the board's own page: no "
+                    "picture, its WAV the note, sampleId the takeId of the board's work (KEHOACH 3.19, 10.7).",
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId',
@@ -447,8 +527,7 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/device_cmd',
      'title': 'device_cmd',
      'description': "One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix "
-                    "ms (KEHOACH 3.19). RECORD_SAMPLE records one sample through the board's microphone after the "
-                    "AFE, until the reader stops or seconds pass, under the api's sampleId (KEHOACH 10.7).",
+                    'ms (KEHOACH 3.19).',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
@@ -460,8 +539,7 @@ SCHEMAS: dict[str, dict] = {
                                     'SPEAKER_ENROL',
                                     'SPEAKER_ENROL_CANCEL',
                                     'CAPTURE',
-                                    'SET_TIME',
-                                    'RECORD_SAMPLE']},
+                                    'SET_TIME']},
                     'requestId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{1,16}$', 'maxLength': 16},
                     'key': {'type': 'string', 'pattern': '^[a-z0-9_]{1,15}/[a-z0-9_]{1,15}$', 'maxLength': 31},
                     'value': {'type': 'integer', 'minimum': -2147483648, 'maximum': 2147483647},
@@ -477,17 +555,13 @@ SCHEMAS: dict[str, dict] = {
                     'text': {'type': 'string', 'minLength': 1, 'maxLength': 128},
                     'speakerId': {'type': 'string', 'pattern': '^spk_[0-9]{3}$', 'maxLength': 7},
                     'captureMode': {'enum': ['PHOTO', 'PREVIEW', 'JOURNAL']},
-                    'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991},
-                    'sampleId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36},
-                    'seconds': {'type': 'integer', 'minimum': 1, 'maximum': 30}},
+                    'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991}},
      'allOf': [{'if': {'properties': {'op': {'const': 'SET_CONFIG'}}}, 'then': {'required': ['key', 'value']}},
                {'if': {'properties': {'op': {'const': 'SET_STREAM'}}}, 'then': {'required': ['stream']}},
                {'if': {'properties': {'op': {'const': 'SPEAK'}}}, 'then': {'required': ['text']}},
                {'if': {'properties': {'op': {'const': 'SPEAKER_ENROL'}}}, 'then': {'required': ['speakerId']}},
                {'if': {'properties': {'op': {'const': 'CAPTURE'}}}, 'then': {'required': ['captureMode']}},
-               {'if': {'properties': {'op': {'const': 'SET_TIME'}}}, 'then': {'required': ['utcMs']}},
-               {'if': {'properties': {'op': {'const': 'RECORD_SAMPLE'}}},
-                'then': {'required': ['sampleId', 'seconds']}}]},
+               {'if': {'properties': {'op': {'const': 'SET_TIME'}}}, 'then': {'required': ['utcMs']}}]},
     'event': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/event',
      'title': 'event',
@@ -676,6 +750,54 @@ SCHEMAS: dict[str, dict] = {
                                                            'text': {'type': 'string',
                                                                     'minLength': 1,
                                                                     'maxLength': 128}}}}}},
+    'sample_plan': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/sample_plan',
+     'title': 'sample_plan',
+     'description': "The recording work of a board's own page (KEHOACH 10.7): the people the web gave this board, "
+                    "and the next open slots of each one's session, item person indexing people. Retained; version "
+                    'grows with every send; no people is no work.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['version', 'seconds', 'people', 'items'],
+     'properties': {'version': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                    'seconds': {'type': 'integer', 'minimum': 1, 'maximum': 30},
+                    'people': {'type': 'array',
+                               'maxItems': 8,
+                               'items': {'type': 'object',
+                                         'additionalProperties': False,
+                                         'required': ['code', 'name'],
+                                         'properties': {'code': {'type': 'string',
+                                                                 'pattern': '^spk_[0-9]{3,5}$',
+                                                                 'maxLength': 9},
+                                                        'name': {'type': 'string',
+                                                                 'minLength': 1,
+                                                                 'maxLength': 32}}}},
+                    'items': {'type': 'array',
+                              'maxItems': 48,
+                              'items': {'type': 'object',
+                                        'additionalProperties': False,
+                                        'required': ['takeId', 'person', 'text', 'style', 'take', 'again'],
+                                        'properties': {'takeId': {'type': 'string',
+                                                                  'pattern': '^[A-Za-z0-9-]{1,36}$',
+                                                                  'maxLength': 36},
+                                                       'person': {'type': 'integer', 'minimum': 0, 'maximum': 7},
+                                                       'text': {'type': 'string', 'minLength': 1, 'maxLength': 48},
+                                                       'style': {'enum': ['NORMAL', 'LOUD', 'SOFT', 'FAR', 'NEAR']},
+                                                       'take': {'type': 'integer', 'minimum': 1, 'maximum': 10},
+                                                       'again': {'type': 'boolean'}}}}}},
+    'sample_result': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/sample_result',
+     'title': 'sample_result',
+     'description': 'How the server judged one sample a board recorded for its work (KEHOACH 10.7, 10.8): a '
+                    'verdict and a reason code, the words the checker heard cut to 48 characters; never a sentence '
+                    'for a reader.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['takeId', 'verdict'],
+     'properties': {'takeId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36},
+                    'verdict': {'enum': ['ACCEPTED', 'REJECTED', 'REVIEW', 'FAILED']},
+                    'reason': {'type': 'string', 'pattern': '^[A-Z0-9_]{1,32}$', 'maxLength': 32},
+                    'heard': {'type': 'string', 'maxLength': 48}}},
     'speaker_roster': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/speaker_roster',
      'title': 'speaker_roster',
@@ -726,7 +848,8 @@ SCHEMAS: dict[str, dict] = {
     'status': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/status',
      'title': 'status',
-     'description': 'Retained online state of a board; the broker publishes the OFFLINE copy as its will.',
+     'description': 'Retained online state of a board; the broker publishes the OFFLINE copy as its will; ip is '
+                    "where the board's own page answers on its network (KEHOACH 10.7).",
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId', 'state'],
@@ -737,6 +860,7 @@ SCHEMAS: dict[str, dict] = {
                     'board': {'type': 'string', 'pattern': '^[A-Z]$', 'maxLength': 1},
                     'models': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
                     'vision': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
+                    'ip': {'type': 'string', 'pattern': '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$', 'maxLength': 15},
                     'lastOtaResult': {'enum': ['NONE',
                                                'OK',
                                                'NO_LINK',
@@ -816,4 +940,78 @@ SCHEMAS: dict[str, dict] = {
                                                        'segment': {'type': 'integer',
                                                                    'minimum': 0,
                                                                    'maximum': 255}}}}}},
+    'web_action': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/web_action',
+     'title': 'web_action',
+     'description': "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work, or "
+                    'stop the take that runs.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['op'],
+     'properties': {'op': {'enum': ['RECORD', 'STOP']},
+                    'takeId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36}},
+     'allOf': [{'if': {'properties': {'op': {'const': 'RECORD'}}}, 'then': {'required': ['takeId']}}]},
+    'web_error': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/web_error',
+     'title': 'web_error',
+     'description': 'Why the board refused what its page asked (KEHOACH 10.7): PIN_UNSET, PIN_WRONG, PIN_LOCKED, '
+                    'TOKEN_EXPIRED, TAKE_UNKNOWN, VISION_BUSY, NOT_RECORDING, SAMPLE_FAIL; the page turns the code '
+                    'into words.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['code'],
+     'properties': {'code': {'type': 'string', 'pattern': '^[A-Z0-9_]{1,32}$', 'maxLength': 32}}},
+    'web_login': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/web_login',
+     'title': 'web_login',
+     'description': "The board's page asks the board for a session with the PIN the web set (KEHOACH 10.7): POST "
+                    '/api/login.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['pin'],
+     'properties': {'pin': {'type': 'string', 'pattern': '^[0-9]{6}$', 'maxLength': 6}}},
+    'web_session': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/web_session',
+     'title': 'web_session',
+     'description': "The board's answer to a right PIN (KEHOACH 10.7): the token GET /api/ws takes, and how long "
+                    'it lives unused.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['token', 'expiresInS'],
+     'properties': {'token': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
+                    'expiresInS': {'type': 'integer', 'minimum': 1, 'maximum': 86400}}},
+    'web_state': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/web_state',
+     'title': 'web_state',
+     'description': 'What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH '
+                    '10.7): whether it has a session with the server, the work as sample_plan holds it, the take '
+                    "that runs, the last take's fate on the board, and the newest results as sample_result holds "
+                    'them.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['online', 'results'],
+     'properties': {'online': {'type': 'boolean'},
+                    'plan': {'$ref': 'sample_plan'},
+                    'recording': {'type': 'object',
+                                  'additionalProperties': False,
+                                  'required': ['takeId', 'elapsedMs', 'seconds'],
+                                  'properties': {'takeId': {'type': 'string',
+                                                            'pattern': '^[A-Za-z0-9-]{1,36}$',
+                                                            'maxLength': 36},
+                                                 'elapsedMs': {'type': 'integer',
+                                                               'minimum': 0,
+                                                               'maximum': 4294967295},
+                                                 'seconds': {'type': 'integer', 'minimum': 1, 'maximum': 30}}},
+                    'done': {'type': 'object',
+                             'additionalProperties': False,
+                             'required': ['takeId', 'saved', 'sent'],
+                             'properties': {'takeId': {'type': 'string',
+                                                       'pattern': '^[A-Za-z0-9-]{1,36}$',
+                                                       'maxLength': 36},
+                                            'saved': {'type': 'boolean'},
+                                            'sent': {'type': 'boolean'},
+                                            'code': {'type': 'string',
+                                                     'pattern': '^[A-Z0-9_]{1,32}$',
+                                                     'maxLength': 32}}},
+                    'results': {'type': 'array', 'maxItems': 8, 'items': {'$ref': 'sample_result'}}}},
 }

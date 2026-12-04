@@ -14,6 +14,8 @@ import { eventSchema } from "./event";
 import { heartbeatSchema } from "./heartbeat";
 import { otaManifestSchema } from "./ota_manifest";
 import { recordSchema } from "./record";
+import { samplePlanSchema } from "./sample_plan";
+import { sampleResultSchema } from "./sample_result";
 import { sensorsSchema } from "./sensors";
 import { speakerRosterSchema } from "./speaker_roster";
 import { speakerSetSchema } from "./speaker_set";
@@ -42,7 +44,9 @@ export type TopicId =
   | "ack"
   | "ota"
   | "claim_ask"
-  | "claim_offer";
+  | "claim_offer"
+  | "sample_plan"
+  | "sample_result";
 
 export interface Topic {
   readonly id: TopicId;
@@ -73,6 +77,8 @@ export const TOPICS = {
   ota: { id: "ota", path: "sr/{deviceId}/down/ota", direction: "down", qos: 1, retain: false, will: false, schema: otaManifestSchema },
   claim_ask: { id: "claim_ask", path: "sr/{deviceId}/up/claim", direction: "up", qos: 1, retain: false, will: false, schema: claimAskSchema },
   claim_offer: { id: "claim_offer", path: "sr/{deviceId}/down/claim", direction: "down", qos: 1, retain: false, will: false, schema: claimOfferSchema },
+  sample_plan: { id: "sample_plan", path: "sr/{deviceId}/down/sample_plan", direction: "down", qos: 1, retain: true, will: false, schema: samplePlanSchema },
+  sample_result: { id: "sample_result", path: "sr/{deviceId}/down/sample_result", direction: "down", qos: 1, retain: false, will: false, schema: sampleResultSchema },
 } as const satisfies { readonly [K in TopicId]: Topic };
 
 /** The path of a topic for one board. */

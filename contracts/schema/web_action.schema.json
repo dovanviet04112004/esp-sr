@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/web_action",
+  "title": "web_action",
+  "description": "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work, or stop the take that runs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "op"
+  ],
+  "properties": {
+    "op": {
+      "enum": [
+        "RECORD",
+        "STOP"
+      ]
+    },
+    "takeId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{1,36}$",
+      "maxLength": 36
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "RECORD"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "takeId"
+        ]
+      }
+    }
+  ]
+}

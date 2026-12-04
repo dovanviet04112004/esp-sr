@@ -1097,7 +1097,10 @@ class PayloadC:
             return f"{owner}_{f.c_name}_t", ""
         if kind == "array":
             items = node["items"]
-            inner = f"{owner}_{f.c_name}_item_t" if items["type"] == "object" else c_int_type(items)
+            if "$ref" in items:
+                inner = f"{items['$ref']}_t"
+            else:
+                inner = f"{owner}_{f.c_name}_item_t" if items["type"] == "object" else c_int_type(items)
             return inner, f"[{node['maxItems']}]"
         raise SystemExit(f"{owner}.{f.json_name}: unsupported type {kind}")
 
@@ -1179,7 +1182,9 @@ class PayloadC:
                 body.append("        const cJSON *el = NULL;")
                 body.append("        cJSON_ArrayForEach(el, item) {")
                 dst = f"out->{f.c_name}[out->{f.c_name}_count]"
-                if items["type"] == "object":
+                if "$ref" in items:
+                    body.append(f"            if (!{items['$ref']}_from_json(el, &{dst})) {{ return false; }}")
+                elif items["type"] == "object":
                     body.append(f"            if (!{owner}_{f.c_name}_item_from_json(el, &{dst})) {{ return false; }}")
                 else:
                     body += self.parse_value(owner, elem, "el", dst, "            ")
@@ -1236,7 +1241,11 @@ class PayloadC:
                 items = f.node["items"]
                 body.append(f'{indent}cJSON *{f.c_name}_arr = cJSON_AddArrayToObject(root, "{f.json_name}");')
                 body.append(f"{indent}for (int i = 0; {f.c_name}_arr != NULL && i < in->{f.c_name}_count; i++) {{")
-                if items["type"] == "object":
+                if "$ref" in items:
+                    body.append(
+                        f"{indent}    cJSON_AddItemToArray({f.c_name}_arr, {items['$ref']}_to_json(&in->{f.c_name}[i]));"
+                    )
+                elif items["type"] == "object":
                     body.append(
                         f"{indent}    cJSON_AddItemToArray({f.c_name}_arr, {owner}_{f.c_name}_item_to_json(&in->{f.c_name}[i]));"
                     )

@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 
-/** Retained online state of a board; the broker publishes the OFFLINE copy as its will. */
+/** Retained online state of a board; the broker publishes the OFFLINE copy as its will; ip is where the board's own page answers on its network (KEHOACH 10.7). */
 export interface StatusPayload {
   deviceId: string;
   state: "ONLINE" | "OFFLINE";
@@ -13,6 +13,7 @@ export interface StatusPayload {
   board?: string;
   models?: string;
   vision?: string;
+  ip?: string;
   lastOtaResult?: "NONE" | "OK" | "NO_LINK" | "FETCH_FAILED" | "SIZE_MISMATCH" | "SHA256_MISMATCH" | "IMAGE_INVALID" | "WRITE_FAILED" | "ROLLED_BACK" | "REFUSED";
 }
 
@@ -24,5 +25,6 @@ export const statusSchema = z.strictObject({
   board: z.string().max(1).regex(new RegExp("^[A-Z]$", "u")).optional(),
   models: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
   vision: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
+  ip: z.string().max(15).regex(new RegExp("^[0-9]{1,3}(\\.[0-9]{1,3}){3}$", "u")).optional(),
   lastOtaResult: z.enum(["NONE", "OK", "NO_LINK", "FETCH_FAILED", "SIZE_MISMATCH", "SHA256_MISMATCH", "IMAGE_INVALID", "WRITE_FAILED", "ROLLED_BACK", "REFUSED"]).optional(),
 }) satisfies z.ZodType<StatusPayload>;

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/web_login",
+  "title": "web_login",
+  "description": "The board's page asks the board for a session with the PIN the web set (KEHOACH 10.7): POST /api/login.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "pin"
+  ],
+  "properties": {
+    "pin": {
+      "type": "string",
+      "pattern": "^[0-9]{6}$",
+      "maxLength": 6
+    }
+  }
+}

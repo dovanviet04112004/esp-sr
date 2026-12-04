@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/sample_plan",
+  "title": "sample_plan",
+  "description": "The recording work of a board's own page (KEHOACH 10.7): the people the web gave this board, and the next open slots of each one's session, item person indexing people. Retained; version grows with every send; no people is no work.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "seconds",
+    "people",
+    "items"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30
+    },
+    "people": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^spk_[0-9]{3,5}$",
+            "maxLength": 9
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          }
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 48,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "takeId",
+          "person",
+          "text",
+          "style",
+          "take",
+          "again"
+        ],
+        "properties": {
+          "takeId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,36}$",
+            "maxLength": 36
+          },
+          "person": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48
+          },
+          "style": {
+            "enum": [
+              "NORMAL",
+              "LOUD",
+              "SOFT",
+              "FAR",
+              "NEAR"
+            ]
+          },
+          "take": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "again": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

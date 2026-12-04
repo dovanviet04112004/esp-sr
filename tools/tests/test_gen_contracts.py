@@ -319,6 +319,12 @@ DETECTIONS = {**DETECTIONS, "detectMs": 3020, "boxes": [BOX]}
 SAMPLE = {"doaDeg": 90, "doaConf": 200, "vad": True, "levelDbfs": -30, "gainDb": 6}
 TELEMETRY = {"deviceId": "sr-3485188f7a70", "seq": 1234, "state": "LISTEN", "samples": [SAMPLE] * 10}
 TAKE = "0b6f2c1e-4a7d-4c9b-9e3f-2d1a5b7c8e90"
+PLAN = {
+    "version": 3,
+    "seconds": 10,
+    "people": [{"code": "spk_007", "name": "Nguyễn Thị Cúc"}],
+    "items": [{"takeId": TAKE, "person": 0, "text": "bật đèn phòng khách", "style": "FAR", "take": 1, "again": False}],
+}
 
 
 @unittest.skipIf(not TSC.exists() or shutil.which("node") is None, "needs node and backend/node_modules (npm ci)")
@@ -343,17 +349,7 @@ class GeneratedTsTests(unittest.TestCase):
             ("commandSet", {"version": 1, "commands": [{"id": "x" * 40, "text": "bật đèn"}]}, False),
             ("deviceCmd", {"op": "SET_TIME", "utcMs": 1764763200000}, True),
             ("deviceCmd", {"op": "SET_TIME"}, False),
-            (
-                "deviceCmd",
-                {"op": "RECORD_SAMPLE", "sampleId": TAKE, "seconds": 10},
-                True,
-            ),
-            (
-                "deviceCmd",
-                {"op": "RECORD_SAMPLE", "sampleId": TAKE, "seconds": 31},
-                False,
-            ),
-            ("deviceCmd", {"op": "RECORD_SAMPLE", "seconds": 10}, False),
+            ("deviceCmd", {"op": "RECORD_SAMPLE", "sampleId": TAKE, "seconds": 10}, False),
             ("deviceCmd", {"op": "SELF_DESTRUCT"}, False),
             ("deviceCmd", {"op": "REBOOT", "extra": 1}, False),
             ("telemetry", TELEMETRY, True),
@@ -367,6 +363,19 @@ class GeneratedTsTests(unittest.TestCase):
                 True,
             ),
             ("record", {"capture": {**CAPTURE, "mode": "SAMPLE", "sampleId": "bad id/"}}, False),
+            ("samplePlan", PLAN, True),
+            ("samplePlan", {**PLAN, "items": [{**PLAN["items"][0], "person": 8}]}, False),
+            ("samplePlan", {**PLAN, "items": [{**PLAN["items"][0], "text": "x" * 49}]}, False),
+            (
+                "sampleResult",
+                {"takeId": TAKE, "verdict": "REJECTED", "reason": "WRONG_WORDS", "heard": "bật quạt"},
+                True,
+            ),
+            ("sampleResult", {"takeId": TAKE, "verdict": "MAYBE"}, False),
+            ("webAction", {"op": "RECORD", "takeId": TAKE}, True),
+            ("webAction", {"op": "RECORD"}, False),
+            ("webState", {"online": True, "plan": PLAN, "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}]}, True),
+            ("webState", {"online": True, "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}] * 9}, False),
             ("detections", {**DETECTIONS, "boxes": [{**BOX, "name": "per\u0001son"}]}, False),
             ("detections", {**DETECTIONS, "boxes": [{**BOX, "scorePermille": 1001}]}, False),
         ]

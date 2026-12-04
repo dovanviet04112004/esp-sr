@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 #define GEN_TOPIC_DEVICE_ID_MAX 32
-#define GEN_TOPIC_MAX_LEN 49
+#define GEN_TOPIC_MAX_LEN 54
 #define GEN_TOPIC_HEARTBEAT_INTERVAL_S 30
 #define GEN_TOPIC_TELEMETRY_PERIOD_MS 1000
 #define GEN_TOPIC_TELEMETRY_SAMPLES 10
@@ -37,7 +37,9 @@ typedef enum {
     GEN_TOPIC_OTA = 14,
     GEN_TOPIC_CLAIM_ASK = 15,
     GEN_TOPIC_CLAIM_OFFER = 16,
-    GEN_TOPIC_COUNT = 17,
+    GEN_TOPIC_SAMPLE_PLAN = 17,
+    GEN_TOPIC_SAMPLE_RESULT = 18,
+    GEN_TOPIC_COUNT = 19,
     GEN_TOPIC_NONE = GEN_TOPIC_COUNT,
 } gen_topic_id_t;
 
@@ -68,6 +70,8 @@ static const gen_topic_info_t GEN_TOPIC_INFO[GEN_TOPIC_COUNT] = {
     [GEN_TOPIC_OTA] = {"sr/", "/down/ota", 1, false, false, false},
     [GEN_TOPIC_CLAIM_ASK] = {"sr/", "/up/claim", 1, false, true, false},
     [GEN_TOPIC_CLAIM_OFFER] = {"sr/", "/down/claim", 1, false, false, false},
+    [GEN_TOPIC_SAMPLE_PLAN] = {"sr/", "/down/sample_plan", 1, true, false, false},
+    [GEN_TOPIC_SAMPLE_RESULT] = {"sr/", "/down/sample_result", 1, false, false, false},
 };
 
 /** Write the NUL-terminated topic path of id for device_id into out.
@@ -241,6 +245,22 @@ static inline bool gen_topic_claim_ask(const char *device_id, char *out, size_t 
 static inline bool gen_topic_claim_offer(const char *device_id, char *out, size_t cap)
 {
     return gen_topic_build(GEN_TOPIC_CLAIM_OFFER, device_id, out, cap);
+}
+
+/** gen_topic_build fixed to GEN_TOPIC_SAMPLE_PLAN.
+ *  @ctx any | non-blocking | caller owns out
+ */
+static inline bool gen_topic_sample_plan(const char *device_id, char *out, size_t cap)
+{
+    return gen_topic_build(GEN_TOPIC_SAMPLE_PLAN, device_id, out, cap);
+}
+
+/** gen_topic_build fixed to GEN_TOPIC_SAMPLE_RESULT.
+ *  @ctx any | non-blocking | caller owns out
+ */
+static inline bool gen_topic_sample_result(const char *device_id, char *out, size_t cap)
+{
+    return gen_topic_build(GEN_TOPIC_SAMPLE_RESULT, device_id, out, cap);
 }
 
 #ifdef __cplusplus

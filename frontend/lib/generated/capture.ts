@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 
-/** One capture of board C, any of its commands: its full picture and, for a journal entry, its voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has a clock, from GPS or the host, filled in later on the card when the clock came after the capture. Every capture runs detect; mode DETECT is a PHOTO, left on a card by firmware that ran detect on request only. Mode SAMPLE is a sample recorded on the web's RECORD_SAMPLE: no picture, its WAV the note, sampleId the api's (KEHOACH 3.19). */
+/** One capture of board C, any of its commands: its full picture and, for a journal entry, its voice note, named by boot and seq; utcMs is the Unix ms of uptimeMs once the board has a clock, from GPS or the host, filled in later on the card when the clock came after the capture. Every capture runs detect; mode DETECT is a PHOTO, left on a card by firmware that ran detect on request only. Mode SAMPLE is a sample recorded on the board's own page: no picture, its WAV the note, sampleId the takeId of the board's work (KEHOACH 3.19, 10.7). */
 export interface CapturePayload {
   deviceId: string;
   boot: number;

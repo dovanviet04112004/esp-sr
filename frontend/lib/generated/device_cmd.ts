@@ -4,9 +4,9 @@
 
 import { z } from "zod";
 
-/** One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix ms (KEHOACH 3.19). RECORD_SAMPLE records one sample through the board's microphone after the AFE, until the reader stops or seconds pass, under the api's sampleId (KEHOACH 10.7). */
+/** One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix ms (KEHOACH 3.19). */
 export interface DeviceCmdPayload {
-  op: "SET_CONFIG" | "SET_STREAM" | "SPEAK" | "CALIBRATE" | "REBOOT" | "SPEAKER_ENROL" | "SPEAKER_ENROL_CANCEL" | "CAPTURE" | "SET_TIME" | "RECORD_SAMPLE";
+  op: "SET_CONFIG" | "SET_STREAM" | "SPEAK" | "CALIBRATE" | "REBOOT" | "SPEAKER_ENROL" | "SPEAKER_ENROL_CANCEL" | "CAPTURE" | "SET_TIME";
   requestId?: string;
   key?: string;
   value?: number;
@@ -20,12 +20,10 @@ export interface DeviceCmdPayload {
   speakerId?: string;
   captureMode?: "PHOTO" | "PREVIEW" | "JOURNAL";
   utcMs?: number;
-  sampleId?: string;
-  seconds?: number;
 }
 
 export const deviceCmdSchema = z.strictObject({
-  op: z.enum(["SET_CONFIG", "SET_STREAM", "SPEAK", "CALIBRATE", "REBOOT", "SPEAKER_ENROL", "SPEAKER_ENROL_CANCEL", "CAPTURE", "SET_TIME", "RECORD_SAMPLE"]),
+  op: z.enum(["SET_CONFIG", "SET_STREAM", "SPEAK", "CALIBRATE", "REBOOT", "SPEAKER_ENROL", "SPEAKER_ENROL_CANCEL", "CAPTURE", "SET_TIME"]),
   requestId: z.string().max(16).regex(new RegExp("^[A-Za-z0-9_-]{1,16}$", "u")).optional(),
   key: z.string().max(31).regex(new RegExp("^[a-z0-9_]{1,15}/[a-z0-9_]{1,15}$", "u")).optional(),
   value: z.number().int().min(-2147483648).max(2147483647).optional(),
@@ -39,8 +37,6 @@ export const deviceCmdSchema = z.strictObject({
   speakerId: z.string().max(7).regex(new RegExp("^spk_[0-9]{3}$", "u")).optional(),
   captureMode: z.enum(["PHOTO", "PREVIEW", "JOURNAL"]).optional(),
   utcMs: z.number().int().min(0).max(9007199254740991).optional(),
-  sampleId: z.string().max(36).regex(new RegExp("^[A-Za-z0-9-]{1,36}$", "u")).optional(),
-  seconds: z.number().int().min(1).max(30).optional(),
 })
   .superRefine((value, ctx) => {
     if (value.op === "SET_CONFIG") {
@@ -82,13 +78,6 @@ export const deviceCmdSchema = z.strictObject({
       for (const name of ["utcMs"] as const) {
         if (value[name] === undefined) {
           ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is SET_TIME` });
-        }
-      }
-    }
-    if (value.op === "RECORD_SAMPLE") {
-      for (const name of ["sampleId", "seconds"] as const) {
-        if (value[name] === undefined) {
-          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is RECORD_SAMPLE` });
         }
       }
     }

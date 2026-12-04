@@ -694,8 +694,7 @@ typedef enum {
     DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL = 6,
     DEVICE_CMD_OP_CAPTURE = 7,
     DEVICE_CMD_OP_SET_TIME = 8,
-    DEVICE_CMD_OP_RECORD_SAMPLE = 9,
-    DEVICE_CMD_OP_COUNT = 10,
+    DEVICE_CMD_OP_COUNT = 9,
 } device_cmd_op_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -713,7 +712,6 @@ static inline const char *device_cmd_op_str(device_cmd_op_t v)
     case DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL: return "SPEAKER_ENROL_CANCEL";
     case DEVICE_CMD_OP_CAPTURE: return "CAPTURE";
     case DEVICE_CMD_OP_SET_TIME: return "SET_TIME";
-    case DEVICE_CMD_OP_RECORD_SAMPLE: return "RECORD_SAMPLE";
     default: return "";
     }
 }
@@ -734,7 +732,6 @@ static inline bool device_cmd_op_parse(const char *s, device_cmd_op_t *out)
     if (strcmp(s, "SPEAKER_ENROL_CANCEL") == 0) { *out = DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL; return true; }
     if (strcmp(s, "CAPTURE") == 0) { *out = DEVICE_CMD_OP_CAPTURE; return true; }
     if (strcmp(s, "SET_TIME") == 0) { *out = DEVICE_CMD_OP_SET_TIME; return true; }
-    if (strcmp(s, "RECORD_SAMPLE") == 0) { *out = DEVICE_CMD_OP_RECORD_SAMPLE; return true; }
     return false;
 }
 
@@ -855,8 +852,6 @@ typedef struct {
     char speaker_id[8];
     device_cmd_capture_mode_t capture_mode;
     int64_t utc_ms;
-    char sample_id[37];
-    uint8_t seconds;
     bool has_request_id;
     bool has_key;
     bool has_value;
@@ -865,8 +860,6 @@ typedef struct {
     bool has_speaker_id;
     bool has_capture_mode;
     bool has_utc_ms;
-    bool has_sample_id;
-    bool has_seconds;
 } device_cmd_t;
 
 /** Fill out from a parsed device_cmd object, checking type, range, enum and size.
@@ -939,21 +932,6 @@ static inline bool device_cmd_from_json(const cJSON *root, device_cmd_t *out)
         out->utc_ms = (int64_t) item->valuedouble;
         out->has_utc_ms = true;
     }
-    item = cJSON_GetObjectItemCaseSensitive(root, "sampleId");
-    if (item == NULL) { item = NULL; }
-    if (item != NULL) {
-        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->sample_id)) { return false; }
-        strcpy(out->sample_id, item->valuestring);
-        out->has_sample_id = true;
-    }
-    item = cJSON_GetObjectItemCaseSensitive(root, "seconds");
-    if (item == NULL) { item = NULL; }
-    if (item != NULL) {
-        if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 1.0 || item->valuedouble > 30.0) { return false; }
-        out->seconds = (uint8_t) item->valuedouble;
-        out->has_seconds = true;
-    }
     return true;
 }
 
@@ -990,12 +968,6 @@ static inline cJSON *device_cmd_to_json(const device_cmd_t *in)
     }
     if (in->has_utc_ms) {
         cJSON_AddNumberToObject(root, "utcMs", (double) in->utc_ms);
-    }
-    if (in->has_sample_id) {
-        cJSON_AddStringToObject(root, "sampleId", in->sample_id);
-    }
-    if (in->has_seconds) {
-        cJSON_AddNumberToObject(root, "seconds", (double) in->seconds);
     }
     return root;
 }
@@ -2268,6 +2240,345 @@ static inline cJSON *responses_to_json(const responses_t *in)
 }
 
 typedef struct {
+    char code[10];
+    char name[129];
+} sample_plan_people_item_t;
+
+/** Fill out from a parsed sample_plan_people object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool sample_plan_people_item_from_json(const cJSON *root, sample_plan_people_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "code");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->code)) { return false; }
+        strcpy(out->code, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "name");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->name)) { return false; }
+        strcpy(out->name, item->valuestring);
+    }
+    return true;
+}
+
+/** Build the JSON object of one sample_plan_people for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *sample_plan_people_item_to_json(const sample_plan_people_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "code", in->code);
+    cJSON_AddStringToObject(root, "name", in->name);
+    return root;
+}
+
+typedef enum {
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_NORMAL = 0,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_LOUD = 1,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_SOFT = 2,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_FAR = 3,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_NEAR = 4,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_COUNT = 5,
+} sample_plan_items_item_style_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *sample_plan_items_item_style_str(sample_plan_items_item_style_t v)
+{
+    switch (v) {
+    case SAMPLE_PLAN_ITEMS_ITEM_STYLE_NORMAL: return "NORMAL";
+    case SAMPLE_PLAN_ITEMS_ITEM_STYLE_LOUD: return "LOUD";
+    case SAMPLE_PLAN_ITEMS_ITEM_STYLE_SOFT: return "SOFT";
+    case SAMPLE_PLAN_ITEMS_ITEM_STYLE_FAR: return "FAR";
+    case SAMPLE_PLAN_ITEMS_ITEM_STYLE_NEAR: return "NEAR";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool sample_plan_items_item_style_parse(const char *s, sample_plan_items_item_style_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "NORMAL") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_NORMAL; return true; }
+    if (strcmp(s, "LOUD") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_LOUD; return true; }
+    if (strcmp(s, "SOFT") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_SOFT; return true; }
+    if (strcmp(s, "FAR") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_FAR; return true; }
+    if (strcmp(s, "NEAR") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_NEAR; return true; }
+    return false;
+}
+
+typedef struct {
+    char take_id[37];
+    uint8_t person;
+    char text[193];
+    sample_plan_items_item_style_t style;
+    uint8_t take;
+    bool again;
+} sample_plan_items_item_t;
+
+/** Fill out from a parsed sample_plan object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool sample_plan_items_item_from_json(const cJSON *root, sample_plan_items_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "takeId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->take_id)) { return false; }
+        strcpy(out->take_id, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "person");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 7.0) { return false; }
+        out->person = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "text");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->text)) { return false; }
+        strcpy(out->text, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "style");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !sample_plan_items_item_style_parse(item->valuestring, &out->style)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "take");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 10.0) { return false; }
+        out->take = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "again");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->again = cJSON_IsTrue(item);
+    }
+    return true;
+}
+
+/** Build the JSON object of one sample_plan for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *sample_plan_items_item_to_json(const sample_plan_items_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "takeId", in->take_id);
+    cJSON_AddNumberToObject(root, "person", (double) in->person);
+    cJSON_AddStringToObject(root, "text", in->text);
+    cJSON_AddStringToObject(root, "style", sample_plan_items_item_style_str(in->style));
+    cJSON_AddNumberToObject(root, "take", (double) in->take);
+    cJSON_AddBoolToObject(root, "again", in->again);
+    return root;
+}
+
+typedef struct {
+    uint32_t version;
+    uint8_t seconds;
+    sample_plan_people_item_t people[8];
+    uint8_t people_count;
+    sample_plan_items_item_t items[48];
+    uint8_t items_count;
+} sample_plan_t;
+
+/** Fill out from a parsed sample_plan object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool sample_plan_from_json(const cJSON *root, sample_plan_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "version");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->version = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "seconds");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 30.0) { return false; }
+        out->seconds = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "people");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 8) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!sample_plan_people_item_from_json(el, &out->people[out->people_count])) { return false; }
+            out->people_count++;
+        }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "items");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 48) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!sample_plan_items_item_from_json(el, &out->items[out->items_count])) { return false; }
+            out->items_count++;
+        }
+    }
+    return true;
+}
+
+/** Build the JSON object of one sample_plan for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *sample_plan_to_json(const sample_plan_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddNumberToObject(root, "version", (double) in->version);
+    cJSON_AddNumberToObject(root, "seconds", (double) in->seconds);
+    cJSON *people_arr = cJSON_AddArrayToObject(root, "people");
+    for (int i = 0; people_arr != NULL && i < in->people_count; i++) {
+        cJSON_AddItemToArray(people_arr, sample_plan_people_item_to_json(&in->people[i]));
+    }
+    cJSON *items_arr = cJSON_AddArrayToObject(root, "items");
+    for (int i = 0; items_arr != NULL && i < in->items_count; i++) {
+        cJSON_AddItemToArray(items_arr, sample_plan_items_item_to_json(&in->items[i]));
+    }
+    return root;
+}
+
+typedef enum {
+    SAMPLE_RESULT_VERDICT_ACCEPTED = 0,
+    SAMPLE_RESULT_VERDICT_REJECTED = 1,
+    SAMPLE_RESULT_VERDICT_REVIEW = 2,
+    SAMPLE_RESULT_VERDICT_FAILED = 3,
+    SAMPLE_RESULT_VERDICT_COUNT = 4,
+} sample_result_verdict_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *sample_result_verdict_str(sample_result_verdict_t v)
+{
+    switch (v) {
+    case SAMPLE_RESULT_VERDICT_ACCEPTED: return "ACCEPTED";
+    case SAMPLE_RESULT_VERDICT_REJECTED: return "REJECTED";
+    case SAMPLE_RESULT_VERDICT_REVIEW: return "REVIEW";
+    case SAMPLE_RESULT_VERDICT_FAILED: return "FAILED";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool sample_result_verdict_parse(const char *s, sample_result_verdict_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "ACCEPTED") == 0) { *out = SAMPLE_RESULT_VERDICT_ACCEPTED; return true; }
+    if (strcmp(s, "REJECTED") == 0) { *out = SAMPLE_RESULT_VERDICT_REJECTED; return true; }
+    if (strcmp(s, "REVIEW") == 0) { *out = SAMPLE_RESULT_VERDICT_REVIEW; return true; }
+    if (strcmp(s, "FAILED") == 0) { *out = SAMPLE_RESULT_VERDICT_FAILED; return true; }
+    return false;
+}
+
+typedef struct {
+    char take_id[37];
+    sample_result_verdict_t verdict;
+    char reason[33];
+    char heard[193];
+    bool has_reason;
+    bool has_heard;
+} sample_result_t;
+
+/** Fill out from a parsed sample_result object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool sample_result_from_json(const cJSON *root, sample_result_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "takeId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->take_id)) { return false; }
+        strcpy(out->take_id, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "verdict");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !sample_result_verdict_parse(item->valuestring, &out->verdict)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "reason");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->reason)) { return false; }
+        strcpy(out->reason, item->valuestring);
+        out->has_reason = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "heard");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->heard)) { return false; }
+        strcpy(out->heard, item->valuestring);
+        out->has_heard = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one sample_result for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *sample_result_to_json(const sample_result_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "takeId", in->take_id);
+    cJSON_AddStringToObject(root, "verdict", sample_result_verdict_str(in->verdict));
+    if (in->has_reason) {
+        cJSON_AddStringToObject(root, "reason", in->reason);
+    }
+    if (in->has_heard) {
+        cJSON_AddStringToObject(root, "heard", in->heard);
+    }
+    return root;
+}
+
+typedef struct {
     char id[8];
     char name[125];
     bool enrolled;
@@ -2608,12 +2919,14 @@ typedef struct {
     char board[2];
     char models[33];
     char vision[33];
+    char ip[16];
     status_last_ota_result_t last_ota_result;
     bool has_fw;
     bool has_chip;
     bool has_board;
     bool has_models;
     bool has_vision;
+    bool has_ip;
     bool has_last_ota_result;
 } status_t;
 
@@ -2672,6 +2985,13 @@ static inline bool status_from_json(const cJSON *root, status_t *out)
         strcpy(out->vision, item->valuestring);
         out->has_vision = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "ip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->ip)) { return false; }
+        strcpy(out->ip, item->valuestring);
+        out->has_ip = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "lastOtaResult");
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
@@ -2706,6 +3026,9 @@ static inline cJSON *status_to_json(const status_t *in)
     }
     if (in->has_vision) {
         cJSON_AddStringToObject(root, "vision", in->vision);
+    }
+    if (in->has_ip) {
+        cJSON_AddStringToObject(root, "ip", in->ip);
     }
     if (in->has_last_ota_result) {
         cJSON_AddStringToObject(root, "lastOtaResult", status_last_ota_result_str(in->last_ota_result));
@@ -3113,6 +3436,397 @@ static inline cJSON *transcript_to_json(const transcript_t *in)
     cJSON *words_arr = cJSON_AddArrayToObject(root, "words");
     for (int i = 0; words_arr != NULL && i < in->words_count; i++) {
         cJSON_AddItemToArray(words_arr, transcript_words_item_to_json(&in->words[i]));
+    }
+    return root;
+}
+
+typedef enum {
+    WEB_ACTION_OP_RECORD = 0,
+    WEB_ACTION_OP_STOP = 1,
+    WEB_ACTION_OP_COUNT = 2,
+} web_action_op_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *web_action_op_str(web_action_op_t v)
+{
+    switch (v) {
+    case WEB_ACTION_OP_RECORD: return "RECORD";
+    case WEB_ACTION_OP_STOP: return "STOP";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool web_action_op_parse(const char *s, web_action_op_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "RECORD") == 0) { *out = WEB_ACTION_OP_RECORD; return true; }
+    if (strcmp(s, "STOP") == 0) { *out = WEB_ACTION_OP_STOP; return true; }
+    return false;
+}
+
+typedef struct {
+    web_action_op_t op;
+    char take_id[37];
+    bool has_take_id;
+} web_action_t;
+
+/** Fill out from a parsed web_action object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_action_from_json(const cJSON *root, web_action_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "op");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !web_action_op_parse(item->valuestring, &out->op)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "takeId");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->take_id)) { return false; }
+        strcpy(out->take_id, item->valuestring);
+        out->has_take_id = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_action for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_action_to_json(const web_action_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "op", web_action_op_str(in->op));
+    if (in->has_take_id) {
+        cJSON_AddStringToObject(root, "takeId", in->take_id);
+    }
+    return root;
+}
+
+typedef struct {
+    char code[33];
+} web_error_t;
+
+/** Fill out from a parsed web_error object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_error_from_json(const cJSON *root, web_error_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "code");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->code)) { return false; }
+        strcpy(out->code, item->valuestring);
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_error for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_error_to_json(const web_error_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "code", in->code);
+    return root;
+}
+
+typedef struct {
+    char pin[7];
+} web_login_t;
+
+/** Fill out from a parsed web_login object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_login_from_json(const cJSON *root, web_login_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "pin");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->pin)) { return false; }
+        strcpy(out->pin, item->valuestring);
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_login for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_login_to_json(const web_login_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "pin", in->pin);
+    return root;
+}
+
+typedef struct {
+    char token[33];
+    uint32_t expires_in_s;
+} web_session_t;
+
+/** Fill out from a parsed web_session object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_session_from_json(const cJSON *root, web_session_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "token");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->token)) { return false; }
+        strcpy(out->token, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "expiresInS");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 86400.0) { return false; }
+        out->expires_in_s = (uint32_t) item->valuedouble;
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_session for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_session_to_json(const web_session_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "token", in->token);
+    cJSON_AddNumberToObject(root, "expiresInS", (double) in->expires_in_s);
+    return root;
+}
+
+typedef struct {
+    char take_id[37];
+    uint32_t elapsed_ms;
+    uint8_t seconds;
+} web_state_recording_t;
+
+/** Fill out from a parsed web_state_recording object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_state_recording_from_json(const cJSON *root, web_state_recording_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "takeId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->take_id)) { return false; }
+        strcpy(out->take_id, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "elapsedMs");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->elapsed_ms = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "seconds");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 30.0) { return false; }
+        out->seconds = (uint8_t) item->valuedouble;
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_state_recording for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_state_recording_to_json(const web_state_recording_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "takeId", in->take_id);
+    cJSON_AddNumberToObject(root, "elapsedMs", (double) in->elapsed_ms);
+    cJSON_AddNumberToObject(root, "seconds", (double) in->seconds);
+    return root;
+}
+
+typedef struct {
+    char take_id[37];
+    bool saved;
+    bool sent;
+    char code[33];
+    bool has_code;
+} web_state_done_t;
+
+/** Fill out from a parsed web_state_done object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_state_done_from_json(const cJSON *root, web_state_done_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "takeId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->take_id)) { return false; }
+        strcpy(out->take_id, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "saved");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->saved = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "sent");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->sent = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "code");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->code)) { return false; }
+        strcpy(out->code, item->valuestring);
+        out->has_code = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_state_done for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_state_done_to_json(const web_state_done_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "takeId", in->take_id);
+    cJSON_AddBoolToObject(root, "saved", in->saved);
+    cJSON_AddBoolToObject(root, "sent", in->sent);
+    if (in->has_code) {
+        cJSON_AddStringToObject(root, "code", in->code);
+    }
+    return root;
+}
+
+typedef struct {
+    bool online;
+    sample_plan_t plan;
+    web_state_recording_t recording;
+    web_state_done_t done;
+    sample_result_t results[8];
+    uint8_t results_count;
+    bool has_plan;
+    bool has_recording;
+    bool has_done;
+} web_state_t;
+
+/** Fill out from a parsed web_state object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_state_from_json(const cJSON *root, web_state_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "online");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->online = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "plan");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!sample_plan_from_json(item, &out->plan)) { return false; }
+        out->has_plan = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "recording");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!web_state_recording_from_json(item, &out->recording)) { return false; }
+        out->has_recording = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "done");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!web_state_done_from_json(item, &out->done)) { return false; }
+        out->has_done = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "results");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 8) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!sample_result_from_json(el, &out->results[out->results_count])) { return false; }
+            out->results_count++;
+        }
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_state for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_state_to_json(const web_state_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddBoolToObject(root, "online", in->online);
+    if (in->has_plan) {
+        cJSON_AddItemToObject(root, "plan", sample_plan_to_json(&in->plan));
+    }
+    if (in->has_recording) {
+        cJSON_AddItemToObject(root, "recording", web_state_recording_to_json(&in->recording));
+    }
+    if (in->has_done) {
+        cJSON_AddItemToObject(root, "done", web_state_done_to_json(&in->done));
+    }
+    cJSON *results_arr = cJSON_AddArrayToObject(root, "results");
+    for (int i = 0; results_arr != NULL && i < in->results_count; i++) {
+        cJSON_AddItemToArray(results_arr, sample_result_to_json(&in->results[i]));
     }
     return root;
 }

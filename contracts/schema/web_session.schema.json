@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/web_session",
+  "title": "web_session",
+  "description": "The board's answer to a right PIN (KEHOACH 10.7): the token GET /api/ws takes, and how long it lives unused.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "token",
+    "expiresInS"
+  ],
+  "properties": {
+    "token": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "maxLength": 32
+    },
+    "expiresInS": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400
+    }
+  }
+}

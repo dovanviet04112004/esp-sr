@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/web_state",
+  "title": "web_state",
+  "description": "What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH 10.7): whether it has a session with the server, the work as sample_plan holds it, the take that runs, the last take's fate on the board, and the newest results as sample_result holds them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "online",
+    "results"
+  ],
+  "properties": {
+    "online": {
+      "type": "boolean"
+    },
+    "plan": {
+      "$ref": "sample_plan"
+    },
+    "recording": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "takeId",
+        "elapsedMs",
+        "seconds"
+      ],
+      "properties": {
+        "takeId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,36}$",
+          "maxLength": 36
+        },
+        "elapsedMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      }
+    },
+    "done": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "takeId",
+        "saved",
+        "sent"
+      ],
+      "properties": {
+        "takeId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,36}$",
+          "maxLength": 36
+        },
+        "saved": {
+          "type": "boolean"
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z0-9_]{1,32}$",
+          "maxLength": 32
+        }
+      }
+    },
+    "results": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "$ref": "sample_result"
+      }
+    }
+  }
+}
