@@ -24,6 +24,7 @@ export interface DeviceRow {
   owner: { id: string; name: string; email: string | null; phone: string | null } | null;
   heartbeat: Record<string, unknown> | null;
   sensors: Record<string, unknown> | null;
+  roster: Record<string, unknown> | null;
   commandSet: { id: string; name: string } | null;
   commandsVersion: number | null;
   commandsSentAt: string | null;
@@ -42,6 +43,7 @@ export interface DeviceDetail extends DeviceRow {
   telemetry: Record<string, unknown> | null;
   heartbeatAt: string | null;
   sensorsAt: string | null;
+  rosterAt: string | null;
   events: DeviceEventRow[];
 }
 
@@ -76,7 +78,7 @@ export const DEVICE_KEYS = {
 // News that moves a row between filters, or names a board no loaded page holds, reads the lists again at most this often.
 const kRereadMs = 2_000;
 
-const EVENTS_KEPT = 50;
+const EVENTS_KEPT = 12;
 
 // The right column and the home cards name a few boards and leave the rest to the list's filter.
 export const FEW_DEVICES = 5;

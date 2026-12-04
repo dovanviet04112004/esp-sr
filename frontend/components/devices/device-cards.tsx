@@ -1,14 +1,19 @@
 "use client";
 
-import { Button, LayerCard } from "@cloudflare/kumo";
+import { Banner, Button, DropdownMenu, Input, LayerCard, LayerDialog, Switch } from "@cloudflare/kumo";
 import {
   CameraIcon,
   ClockIcon,
+  DotsThreeIcon,
   HeartbeatIcon,
   ListBulletsIcon,
   PaperPlaneTiltIcon,
+  PencilSimpleIcon,
   PulseIcon,
   ScanIcon,
+  TrashIcon,
+  UsersThreeIcon,
+  WarningCircleIcon,
   WaveformIcon,
 } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
@@ -18,11 +23,12 @@ import { useState, type ReactNode } from "react";
 import { SendSet } from "@/components/commands/send-set";
 import { Link } from "@/i18n/navigation";
 
-import { useNotify } from "@/components/ui/notify";
-import { AsideCard, Facts } from "@/components/ui/page";
+import { shownInline, useNotify } from "@/components/ui/notify";
+import { Facts } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { useFault } from "@/lib/fault";
 import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
 import type { DeviceDetail } from "@/lib/socket";
@@ -334,11 +340,16 @@ export function EventsCard({ device }: { device: DeviceDetail }) {
 
 type Order = { path: "capture"; mode: "PHOTO" | "DETECT" } | { path: "time" };
 
-/** Orders the board takes at once: a picture or a detection on a camera board, the server's clock for staff (KEHOACH 10.12). */
-export function QuickCard({ device, staff }: { device: DeviceDetail; staff: boolean }) {
+/** Whether the board's kind carries a camera, so picture orders mean something to it. */
+export function hasCamera(device: DeviceDetail): boolean {
+  return device.board === kCameraBoard;
+}
+
+/** Orders the board takes at once, one row of buttons: a picture or a detection on a camera board, the clock for staff (KEHOACH 10.12). */
+export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: boolean }) {
   const t = useTranslations("devices");
   const notify = useNotify();
-  const camera = device.board === kCameraBoard;
+  const camera = hasCamera(device);
   const give = useMutation({
     mutationFn: (order: Order) =>
       api<{ sentAt: string }>(`/devices/${device.deviceId}/${order.path}`, {
@@ -356,23 +367,191 @@ export function QuickCard({ device, staff }: { device: DeviceDetail; staff: bool
   const button = (order: Order, icon: typeof CameraIcon, label: string) => (
     <Button
       variant="secondary"
+      size="sm"
       icon={icon}
-      className="w-full justify-start"
+      className="w-full min-w-0 justify-center"
       disabled={!device.online || give.isPending}
       loading={busy(order)}
       onClick={() => give.mutate(order)}
     >
-      {label}
+      <span className="truncate">{label}</span>
     </Button>
   );
   return (
-    <AsideCard title={t("quickTitle")}>
-      <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2">
+      <div className="grid grid-cols-3 gap-2">
         {camera ? button({ path: "capture", mode: "PHOTO" }, CameraIcon, t("quickPhoto")) : null}
         {camera ? button({ path: "capture", mode: "DETECT" }, ScanIcon, t("quickDetect")) : null}
         {staff ? button({ path: "time" }, ClockIcon, t("quickTime")) : null}
-        {device.online ? null : <p className="m-0 text-sm text-kumo-subtle">{t("quickOffline")}</p>}
       </div>
-    </AsideCard>
+      {device.online ? null : <p className="m-0 text-sm text-kumo-subtle">{t("quickOffline")}</p>}
+    </div>
+  );
+}
+
+interface Person {
+  id: string;
+  name: string;
+  enrolled: boolean;
+}
+
+interface Roster {
+  version: number;
+  check: boolean;
+  speakers: Person[];
+  enrollingId?: string;
+  enrolCount?: number;
+}
+
+function rosterOf(held: Record<string, unknown> | null): Roster | null {
+  return held && typeof held.version === "number" && typeof held.check === "boolean" && Array.isArray(held.speakers) ? (held as unknown as Roster) : null;
+}
+
+type Kept = { id: string; name: string }[];
+
+/** The people a board checks a command's voice against, and whether it checks (KEHOACH 3.17, 10.6). */
+export function SpeakersCard({ device }: { device: DeviceDetail }) {
+  const t = useTranslations("devices");
+  const notify = useNotify();
+  const roster = rosterOf(device.roster);
+  const [sent, setSent] = useState(0);
+  const [renaming, setRenaming] = useState<Person | null>(null);
+  const [removing, setRemoving] = useState<Person | null>(null);
+  const kept = (people: Person[]): Kept => people.map(({ id, name }) => ({ id, name }));
+  const send = useMutation({
+    mutationFn: (list: { check: boolean; speakers: Kept }) =>
+      api<{ version: number }>(`/devices/${device.deviceId}/speakers`, { method: "PUT", json: list }),
+    onSuccess: (done) => {
+      setSent(done.version);
+      notify.done(t("speakersSent"), t("speakersSentHint"));
+    },
+    onError: notify.failed,
+  });
+  if (!roster) {
+    return (
+      <BoardCard title={t("speakersTitle")}>
+        <Quiet icon={<UsersThreeIcon size={16} className="shrink-0" aria-hidden />}>{t("speakersNone")}</Quiet>
+      </BoardCard>
+    );
+  }
+  const waiting = sent > roster.version;
+  // Checking with nobody's voiceprint refuses every command (SPEAKER_UNENROLLED), so it is not offered.
+  const unusable = !roster.check && !roster.speakers.some((person) => person.enrolled);
+  return (
+    <BoardCard title={t("speakersTitle")} at={device.rosterAt}>
+      <div className="flex flex-col gap-1">
+        <Switch
+          label={t("speakersCheck")}
+          checked={roster.check}
+          disabled={send.isPending || waiting || unusable}
+          onCheckedChange={(check) => send.mutate({ check, speakers: kept(roster.speakers) })}
+        />
+        <p className="m-0 text-sm text-kumo-subtle">{unusable ? t("speakersCheckNobody") : t("speakersCheckHint")}</p>
+      </div>
+      {roster.speakers.length === 0 ? (
+        <p className="m-0 text-kumo-subtle">{t("speakersEmpty")}</p>
+      ) : (
+        <ul className="-my-1 m-0 flex list-none flex-col p-0">
+          {roster.speakers.map((person) => (
+            <li key={person.id} className="flex items-center gap-3 border-b border-kumo-hairline py-1.5 last:border-0">
+              <span className="min-w-0 flex-1 truncate">
+                <span className="font-medium">{person.name}</span>
+                <span className="ms-2 font-mono text-sm text-kumo-subtle">{person.id}</span>
+              </span>
+              {roster.enrollingId === person.id ? (
+                <StatePill tone="waiting">{t("speakerEnrolling", { count: roster.enrolCount ?? 0 })}</StatePill>
+              ) : (
+                <StatePill tone={person.enrolled ? "good" : "idle"}>{person.enrolled ? t("speakerEnrolled") : t("speakerNotEnrolled")}</StatePill>
+              )}
+              <DropdownMenu>
+                <DropdownMenu.Trigger
+                  render={<Button variant="ghost" size="sm" shape="square" icon={DotsThreeIcon} aria-label={t("speakerActions", { name: person.name })} disabled={waiting} />}
+                />
+                <DropdownMenu.Content align="end">
+                  <DropdownMenu.Item icon={PencilSimpleIcon} onClick={() => setRenaming(person)}>
+                    {t("speakerRename")}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item icon={TrashIcon} variant="danger" onClick={() => setRemoving(person)}>
+                    {t("speakerRemove")}
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu>
+            </li>
+          ))}
+        </ul>
+      )}
+      {waiting ? <p className="m-0 text-sm text-kumo-subtle">{t("speakersWaiting")}</p> : null}
+      {renaming ? (
+        <RenameSpeaker
+          person={renaming}
+          onClose={() => setRenaming(null)}
+          onSend={(name) => send.mutateAsync({ check: roster.check, speakers: kept(roster.speakers.map((one) => (one.id === renaming.id ? { ...one, name } : one))) })}
+        />
+      ) : null}
+      <RemoveSpeaker
+        person={removing}
+        onClose={() => setRemoving(null)}
+        onSend={(person) => send.mutateAsync({ check: roster.check, speakers: kept(roster.speakers.filter((one) => one.id !== person.id)) })}
+      />
+    </BoardCard>
+  );
+}
+
+function RenameSpeaker({ person, onClose, onSend }: { person: Person; onClose: () => void; onSend: (name: string) => Promise<unknown> }) {
+  const t = useTranslations("devices");
+  const common = useTranslations("common");
+  const faultOf = useFault();
+  const [name, setName] = useState(person.name);
+  const save = useMutation({ mutationFn: () => onSend(name.trim()), onSuccess: onClose, onError: shownInline });
+  return (
+    <LayerDialog.Root open onOpenChange={(open) => !open && onClose()} dismissDisabled={save.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("speakerRenameTitle")}</LayerDialog.Title>
+        <LayerDialog.Description>{person.id}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            <Input label={t("speakerName")} maxLength={31} className="w-full" value={name} onChange={(event) => setName(event.target.value)} />
+            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={save.isPending} disabled={!name.trim() || name.trim() === person.name} onClick={() => save.mutate()}>
+            {t("speakerRenameSubmit")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}
+
+function RemoveSpeaker({ person, onClose, onSend }: { person: Person | null; onClose: () => void; onSend: (person: Person) => Promise<unknown> }) {
+  const t = useTranslations("devices");
+  const common = useTranslations("common");
+  const faultOf = useFault();
+  const remove = useMutation({ mutationFn: (one: Person) => onSend(one), onSuccess: onClose, onError: shownInline });
+  return (
+    <LayerDialog.Alert
+      open={person !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          remove.reset();
+          onClose();
+        }
+      }}
+      dismissDisabled={remove.isPending}
+    >
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("speakerRemoveTitle", { name: person?.name ?? "" })}</LayerDialog.Title>
+        <LayerDialog.Description>{t("speakerRemoveWarn")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          {remove.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(remove.error)} /> : <span />}
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary variant="destructive" loading={remove.isPending} onClick={() => person && remove.mutate(person)}>
+            {t("speakerRemove")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Alert>
   );
 }

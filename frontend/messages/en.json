@@ -334,10 +334,9 @@
     "claimLinkCopied": "Claim link copied",
     "ownerContact": "Owner's email or phone",
     "claimLinkCopyFailed": "The browser would not copy; select the link and copy it by hand.",
-    "quickTitle": "Quick orders",
-    "quickPhoto": "Take a picture",
-    "quickDetect": "Picture and detect",
-    "quickTime": "Send the server's clock",
+    "quickPhoto": "Picture",
+    "quickDetect": "Detect",
+    "quickTime": "Set clock",
     "quickOffline": "The board is offline: orders reach only a connected board.",
     "sentPhoto": "Asked the board for a picture",
     "sentDetect": "Asked the board for a picture and a detection",
@@ -354,7 +353,31 @@
     "sentConfig": "Sent {key} = {value} to the board",
     "boardCode_CONFIG_REFUSED": "the board does not take this key or value",
     "boardCode_CONFIG_NOT_SAVED": "the board uses the new value but could not write NVS",
-    "boardCode_VISION_BUSY": "the camera is busy"
+    "boardCode_VISION_BUSY": "the camera is busy",
+    "speakersTitle": "Speakers",
+    "speakersNone": "The board has not reported a speaker list: its model image may have no speaker block.",
+    "speakersCheck": "Voice check",
+    "speakersCheckHint": "When on, the board obeys only the voices of people with a voiceprint.",
+    "speakersEmpty": "Nobody on the list yet.",
+    "speakerEnrolled": "Has a voiceprint",
+    "speakerNotEnrolled": "No voiceprint yet",
+    "speakerEnrolling": "Enrolling: {count, number} sentences",
+    "speakerActions": "Actions for {name}",
+    "speakerRename": "Rename",
+    "speakerRenameTitle": "Rename a speaker",
+    "speakerRenameSubmit": "Save",
+    "speakerName": "Name",
+    "speakerRemove": "Remove from the board",
+    "speakerRemoveTitle": "Remove {name} from the board?",
+    "speakerRemoveWarn": "The board deletes this person's voiceprint at once. Checking their voice again needs a new voiceprint.",
+    "speakersSent": "Speaker list sent",
+    "speakersSentHint": "The board reports back once applied, on reconnecting if it is offline.",
+    "speakersWaiting": "Waiting for the board to apply the list just sent…",
+    "speakersCheckNobody": "Nobody has a voiceprint yet, so it cannot be switched on: the board would refuse every command.",
+    "tabStatus": "Status",
+    "tabCommands": "Commands and voices",
+    "tabEvents": "Events",
+    "actionsTitle": "Actions"
   },
   "commands": {
     "title": "Command sets",
@@ -461,7 +484,9 @@
     "CLAIM_TAKEN": "The board just got an owner another way.",
     "DEVICE_OWNED": "The board has an owner: change it on the board's page.",
     "PHONE_TAKEN": "This phone number already has an account.",
-    "DEVICE_OFFLINE": "The board is offline; orders reach only a connected board."
+    "DEVICE_OFFLINE": "The board is offline; orders reach only a connected board.",
+    "SPEAKER_NEW": "New people join the list only through a named voice group.",
+    "SPEAKERS_UNKNOWN": "The board has not reported a speaker list."
   },
   "users": {
     "title": "Accounts",
@@ -555,7 +580,8 @@
     "device_claim_link": "Made a claim link",
     "device_capture": "Asked a board for a picture",
     "device_set_time": "Sent a board the clock",
-    "device_set_config": "Changed a board setting"
+    "device_set_config": "Changed a board setting",
+    "device_speakers": "Sent a speaker list"
   },
   "claim": {
     "title": "Take a board",

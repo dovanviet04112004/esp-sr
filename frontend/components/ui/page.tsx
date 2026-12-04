@@ -1,9 +1,9 @@
 "use client";
 
-import { LayerCard } from "@cloudflare/kumo";
+import { LayerCard, Tabs, type TabsItem } from "@cloudflare/kumo";
 import { CheckCircleIcon } from "@phosphor-icons/react";
 import { useFormatter } from "next-intl";
-import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { Link } from "@/i18n/navigation";
@@ -55,13 +55,17 @@ interface HeaderProps {
   meta?: ReactNode;
   /** The primary action last, at most one secondary action beside it. */
   actions?: ReactNode;
+  /** Underline tabs of a record whose cards outgrow a page, as face attendance's employee page (KEHOACH 10.12). */
+  tabs?: TabsItem[];
+  tab?: string;
+  onTab?: (value: string) => void;
 }
 
 /** Kumo's PageHeader block; on a phone the actions leave the header for the thumb (KEHOACH 10.12). */
-export function PageHeader({ title, description, meta, actions }: HeaderProps) {
+export function PageHeader({ title, description, meta, actions, tabs, tab, onTab }: HeaderProps) {
   const phone = usePhone();
   return (
-    <header className="mb-4 flex flex-col gap-2 sm:mb-6 xl:mb-8">
+    <header className={cn("flex flex-col gap-2", tabs ? "mb-4 sm:mb-6" : "mb-4 sm:mb-6 xl:mb-8")}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -75,7 +79,42 @@ export function PageHeader({ title, description, meta, actions }: HeaderProps) {
         {actions && !phone ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
         {actions && phone ? <ThumbActions>{actions}</ThumbActions> : null}
       </div>
+      {tabs ? <TabStrip tabs={tabs} tab={tab} onTab={onTab} /> : null}
     </header>
+  );
+}
+
+/** Underline tabs that scroll sideways when they outgrow the page, fading the edge that hides more. */
+function TabStrip({ tabs, tab, onTab }: { tabs: TabsItem[]; tab?: string; onTab?: (value: string) => void }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+
+  useEffect(() => {
+    const held = strip.current;
+    if (!held) {
+      return;
+    }
+    const check = () => setMore(held.scrollLeft + held.clientWidth < held.scrollWidth - 1);
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(held);
+    held.addEventListener("scroll", check, { passive: true });
+    return () => {
+      watch.disconnect();
+      held.removeEventListener("scroll", check);
+    };
+  }, [tabs]);
+
+  return (
+    <div
+      ref={strip}
+      className={cn(
+        "mt-2 overflow-x-auto border-b border-kumo-line [scrollbar-width:none]",
+        more && "[mask-image:linear-gradient(to_right,black_calc(100%-48px),transparent)]",
+      )}
+    >
+      <Tabs variant="underline" tabs={tabs} value={tab} onValueChange={onTab} />
+    </div>
   );
 }
 

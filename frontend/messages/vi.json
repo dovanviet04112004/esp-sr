@@ -334,10 +334,9 @@
     "claimLinkCopied": "Đã sao chép link nhận máy",
     "ownerContact": "Email hay số điện thoại của chủ",
     "claimLinkCopyFailed": "Trình duyệt không cho sao chép; chọn link rồi sao chép tay.",
-    "quickTitle": "Lệnh nhanh",
     "quickPhoto": "Chụp ảnh",
-    "quickDetect": "Chụp và nhận diện",
-    "quickTime": "Gửi giờ máy chủ",
+    "quickDetect": "Nhận diện",
+    "quickTime": "Đặt giờ",
     "quickOffline": "Board offline: lệnh chỉ tới được board đang nối.",
     "sentPhoto": "Đã bảo board chụp ảnh",
     "sentDetect": "Đã bảo board chụp và nhận diện",
@@ -354,7 +353,31 @@
     "sentConfig": "Đã gửi {key} = {value} tới board",
     "boardCode_CONFIG_REFUSED": "board không nhận khoá hay giá trị này",
     "boardCode_CONFIG_NOT_SAVED": "board dùng giá trị mới nhưng chưa ghi được NVS",
-    "boardCode_VISION_BUSY": "camera đang bận"
+    "boardCode_VISION_BUSY": "camera đang bận",
+    "speakersTitle": "Người nói",
+    "speakersNone": "Board chưa báo danh sách người nói: ảnh model của nó có thể không có khối nhận người nói.",
+    "speakersCheck": "Kiểm giọng",
+    "speakersCheckHint": "Bật thì board chỉ làm theo giọng của người đã có dấu giọng.",
+    "speakersEmpty": "Chưa có ai trong danh sách.",
+    "speakerEnrolled": "Có dấu giọng",
+    "speakerNotEnrolled": "Chưa có dấu giọng",
+    "speakerEnrolling": "Đang ghi danh: {count, number} câu",
+    "speakerActions": "Thao tác với {name}",
+    "speakerRename": "Đổi tên",
+    "speakerRenameTitle": "Đổi tên người nói",
+    "speakerRenameSubmit": "Lưu",
+    "speakerName": "Tên",
+    "speakerRemove": "Bỏ khỏi board",
+    "speakerRemoveTitle": "Bỏ {name} khỏi board?",
+    "speakerRemoveWarn": "Board xoá dấu giọng của người này ngay. Muốn kiểm giọng họ lại thì phải có dấu giọng mới.",
+    "speakersSent": "Đã gửi danh sách người nói",
+    "speakersSentHint": "Board báo lại khi áp dụng xong, kể cả lúc nó nối lại nếu đang offline.",
+    "speakersWaiting": "Đang chờ board áp dụng danh sách vừa gửi…",
+    "speakersCheckNobody": "Chưa ai có dấu giọng nên chưa bật được: bật lúc này board sẽ từ chối mọi lệnh.",
+    "tabStatus": "Tình trạng",
+    "tabCommands": "Lệnh và giọng",
+    "tabEvents": "Sự kiện",
+    "actionsTitle": "Thao tác"
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -461,7 +484,9 @@
     "CLAIM_TAKEN": "Board vừa có chủ bằng đường khác.",
     "DEVICE_OWNED": "Board đã có chủ: đổi chủ ở trang của board.",
     "PHONE_TAKEN": "Số điện thoại này đã có tài khoản.",
-    "DEVICE_OFFLINE": "Board đang offline; lệnh chỉ tới được board đang nối."
+    "DEVICE_OFFLINE": "Board đang offline; lệnh chỉ tới được board đang nối.",
+    "SPEAKER_NEW": "Người mới chỉ vào danh sách qua nhóm giọng đã đặt tên.",
+    "SPEAKERS_UNKNOWN": "Board chưa báo danh sách người nói."
   },
   "users": {
     "title": "Tài khoản",
@@ -555,7 +580,8 @@
     "device_claim_link": "Tạo link nhận máy",
     "device_capture": "Bảo board chụp",
     "device_set_time": "Gửi giờ tới board",
-    "device_set_config": "Đổi cài đặt board"
+    "device_set_config": "Đổi cài đặt board",
+    "device_speakers": "Gửi danh sách người nói"
   },
   "claim": {
     "title": "Nhận board",
