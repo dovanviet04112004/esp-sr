@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { api } from "@/lib/api";
+import { useFault } from "@/lib/fault";
 
 import { CHIP_NAME, CHIPS } from "./shared";
 
@@ -78,6 +79,7 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
   const entries = [...one.entries, ...many.entries];
   const invalid = [...one.invalid, ...many.invalid];
 
+  const faultOf = useFault();
   const add = useMutation({
     mutationFn: () => api<Outcome>("/devices", { method: "POST", json: { items: entries } }),
     onSuccess: (result) => {
@@ -130,7 +132,7 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
                 }
               />
             ) : null}
-            {add.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("addFailed")} /> : null}
+            {add.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(add.error)} /> : null}
             <Input label={t("deviceId")} description={t("deviceIdHint")} className="font-mono" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} />
             <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
             <Input label={t("ownerEmail")} type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} />

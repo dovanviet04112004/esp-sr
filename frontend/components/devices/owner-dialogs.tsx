@@ -6,7 +6,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
+import { useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
+import { useFault } from "@/lib/fault";
 import { DEVICE_KEYS, type DeviceRow } from "@/lib/socket";
 
 import { CHIP_NAME } from "./shared";
@@ -72,6 +74,8 @@ export function AcceptDevices({
   const t = useTranslations("devices");
   const common = useTranslations("common");
   const cache = useQueryClient();
+  const notify = useNotify();
+  const faultOf = useFault();
   const items = useOwnerItems(open);
   const [ownerId, setOwnerId] = useState(NOBODY);
   const [chip, setChip] = useState("");
@@ -87,8 +91,9 @@ export function AcceptDevices({
           ...(board.trim() ? { board: board.trim() } : {}),
         },
       }),
-    onSuccess: () => {
+    onSuccess: (taken) => {
       void cache.invalidateQueries({ queryKey: ["devices"] });
+      notify.done(t("accepted", { count: taken.length }));
       onDone();
       onOpenChange(false);
     },
@@ -103,7 +108,7 @@ export function AcceptDevices({
             <p className="m-0 line-clamp-3 font-mono text-sm text-kumo-subtle">{chosen.map((one) => one.deviceId).join(", ")}</p>
             <Select label={t("owner")} value={ownerId} onValueChange={(next) => setOwnerId(String(next ?? NOBODY))} items={items} className="w-full" />
             <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} />
-            {accept.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("acceptFailed")} /> : null}
+            {accept.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(accept.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
@@ -121,6 +126,8 @@ export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; 
   const t = useTranslations("devices");
   const common = useTranslations("common");
   const cache = useQueryClient();
+  const notify = useNotify();
+  const faultOf = useFault();
   const items = useOwnerItems(open);
   const [name, setName] = useState(device.name ?? "");
   const [ownerId, setOwnerId] = useState(device.owner?.id ?? NOBODY);
@@ -141,6 +148,7 @@ export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; 
       void cache.invalidateQueries({ queryKey: DEVICE_KEYS.one(device.deviceId) });
       void cache.invalidateQueries({ queryKey: DEVICE_KEYS.lists });
       void cache.invalidateQueries({ queryKey: DEVICE_KEYS.counts });
+      notify.done(t("saved"));
       onOpenChange(false);
     },
   });
@@ -153,7 +161,7 @@ export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; 
             <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
             <Select label={t("owner")} value={ownerId} onValueChange={(next) => setOwnerId(String(next ?? NOBODY))} items={items} className="w-full" />
             <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} />
-            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("saveFailed")} /> : null}
+            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
@@ -181,6 +189,8 @@ export function EditDevices({
   const t = useTranslations("devices");
   const common = useTranslations("common");
   const cache = useQueryClient();
+  const notify = useNotify();
+  const faultOf = useFault();
   const owners = useOwnerItems(open);
   const [ownerId, setOwnerId] = useState(KEEP);
   const [chip, setChip] = useState("");
@@ -197,8 +207,9 @@ export function EditDevices({
           ...(board.trim() ? { board: board.trim() } : {}),
         },
       }),
-    onSuccess: () => {
+    onSuccess: (done) => {
       void cache.invalidateQueries({ queryKey: ["devices"] });
+      notify.done(t("savedMany", { count: done.updated.length }));
       onDone();
       onOpenChange(false);
     },
@@ -219,7 +230,7 @@ export function EditDevices({
               className="w-full"
             />
             <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} blank={t("keepAsIs")} />
-            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("saveFailed")} /> : null}
+            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>

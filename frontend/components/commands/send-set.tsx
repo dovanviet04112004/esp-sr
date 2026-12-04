@@ -6,7 +6,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { api, ApiError } from "@/lib/api";
+import { useNotify } from "@/components/ui/notify";
+import { api } from "@/lib/api";
+import { useFault } from "@/lib/fault";
 import type { Page } from "@/lib/socket";
 
 import type { CommandSetRow } from "./command-editor";
@@ -40,19 +42,21 @@ export function SendSet({
   const t = useTranslations("commands");
   const common = useTranslations("common");
   const cache = useQueryClient();
+  const notify = useNotify();
+  const faultOf = useFault();
   const sets = useCommandSets(open);
   const [picked, setPicked] = useState(current ?? "");
   const chosen = picked || sets.data?.rows[0]?.id || "";
   const send = useMutation({
     mutationFn: () => api<{ sent: string[] }>(`/command-sets/${chosen}/send`, { method: "POST", json: { deviceIds } }),
-    onSuccess: () => {
+    onSuccess: (done) => {
       void cache.invalidateQueries({ queryKey: ["devices"] });
       void cache.invalidateQueries({ queryKey: ["command-sets"] });
+      notify.done(t("sent", { count: done.sent.length }), t("sentHint"));
       onDone?.();
       onOpenChange(false);
     },
   });
-  const fault = send.error instanceof ApiError && send.error.code === "BROKER_DOWN" ? t("brokerDown") : t("sendFailed");
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={send.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
@@ -68,7 +72,7 @@ export function SendSet({
               items={Object.fromEntries((sets.data?.rows ?? []).map((one) => [one.id, t("setChoice", { name: one.name, count: one.commandCount })]))}
               className="w-full"
             />
-            {send.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={fault} /> : null}
+            {send.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(send.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>

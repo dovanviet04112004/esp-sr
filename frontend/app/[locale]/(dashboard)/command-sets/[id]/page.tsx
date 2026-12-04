@@ -24,7 +24,9 @@ import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link, useRouter } from "@/i18n/navigation";
+import { useNotify } from "@/components/ui/notify";
 import { api, ApiError } from "@/lib/api";
+import { useFault } from "@/lib/fault";
 
 /** One command set: its lines edited in place, the boards that use it and their state (KEHOACH 10.12). */
 export default function CommandSetPage() {
@@ -33,6 +35,8 @@ export default function CommandSetPage() {
   const format = useFormatter();
   const router = useRouter();
   const cache = useQueryClient();
+  const notify = useNotify();
+  const faultOf = useFault();
   const { id } = useParams<{ id: string }>();
   const set = useQuery({ queryKey: ["command-sets", "one", id], queryFn: () => api<CommandSetDetail>(`/command-sets/${id}`) });
   const held = set.data;
@@ -53,13 +57,23 @@ export default function CommandSetPage() {
   };
   const save = useMutation({
     mutationFn: () => api<CommandSetDetail>(`/command-sets/${id}`, { method: "PATCH", json: { commands: sendable(lines ?? []) } }),
-    onSuccess: refresh,
+    onSuccess: (saved) => {
+      refresh();
+      notify.done(t("saved"), saved.behindCount > 0 ? t("savedBehind", { count: saved.behindCount }) : undefined);
+    },
   });
-  const resend = useMutation({ mutationFn: () => api<{ sent: string[] }>(`/command-sets/${id}/send-behind`, { method: "POST" }), onSuccess: refresh });
+  const resend = useMutation({
+    mutationFn: () => api<{ sent: string[] }>(`/command-sets/${id}/send-behind`, { method: "POST" }),
+    onSuccess: (done) => {
+      refresh();
+      notify.done(t("sent", { count: done.sent.length }), t("sentHint"));
+    },
+  });
   const remove = useMutation({
     mutationFn: () => api<void>(`/command-sets/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: ["command-sets"] });
+      notify.done(t("deleted", { name: held?.name ?? "" }));
       router.replace("/command-sets");
     },
   });
@@ -80,7 +94,6 @@ export default function CommandSetPage() {
   const unfinished = lines !== null && !complete(lines);
   // The api's own refusal shows only for what the check while typing could not see.
   const faults = wrong || !refusal ? typed : faultsOf(refusal.code, refusal.fields, (key) => t(key));
-  const resendFault = resend.error instanceof ApiError && resend.error.code === "BROKER_DOWN" ? t("brokerDown") : t("sendFailed");
 
   return (
     <>
@@ -130,7 +143,7 @@ export default function CommandSetPage() {
                       {t("sendBehind", { count: held.behindCount })}
                     </Button>
                   ) : null}
-                  {resend.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={resendFault} /> : null}
+                  {resend.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(resend.error)} /> : null}
                   {held.deviceCount > held.devices.length ? (
                     <Link href={`/devices?commandSetId=${id}`} className="text-sm text-kumo-link hover:underline">
                       {t("seeBoards", { count: held.deviceCount })}
@@ -183,7 +196,7 @@ export default function CommandSetPage() {
               <SkeletonLine minWidth={40} maxWidth={90} />
             )}
             {save.isError && Object.keys(faults).length === 0 ? (
-              <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("saveFailed")} />
+              <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} />
             ) : null}
             {dirty ? (
               <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kumo-hairline pt-4">
@@ -210,7 +223,7 @@ export default function CommandSetPage() {
           <LayerDialog.Body>
             <div className="flex flex-col gap-3">
               <p className="m-0 text-sm text-kumo-subtle">{t("deleteBody", { count: held?.commandCount ?? 0 })}</p>
-              {remove.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("deleteFailed")} /> : null}
+              {remove.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(remove.error)} /> : null}
             </div>
           </LayerDialog.Body>
           <LayerDialog.Actions dismissLabel={common("cancel")}>
@@ -228,16 +241,18 @@ function RenameSet({ set, open, onOpenChange }: { set: CommandSetDetail; open: b
   const t = useTranslations("commands");
   const common = useTranslations("common");
   const cache = useQueryClient();
+  const notify = useNotify();
+  const faultOf = useFault();
   const [name, setName] = useState(set.name);
   const [note, setNote] = useState(set.note ?? "");
   const save = useMutation({
     mutationFn: () => api<CommandSetDetail>(`/command-sets/${set.id}`, { method: "PATCH", json: { name: name.trim(), note: note.trim() || null } }),
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: ["command-sets"] });
+      notify.done(t("renamed"));
       onOpenChange(false);
     },
   });
-  const fault = save.error instanceof ApiError && save.error.code === "COMMAND_SET_NAME_TAKEN" ? t("nameTaken") : t("saveFailed");
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={save.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
@@ -246,7 +261,7 @@ function RenameSet({ set, open, onOpenChange }: { set: CommandSetDetail; open: b
           <div className="flex flex-col gap-4">
             <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
             <Input label={t("note")} value={note} onChange={(e) => setNote(e.target.value)} />
-            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={fault} /> : null}
+            {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>

@@ -13,7 +13,9 @@ import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { useRouter } from "@/i18n/navigation";
-import { api, ApiError } from "@/lib/api";
+import { useNotify } from "@/components/ui/notify";
+import { api } from "@/lib/api";
+import { useFault } from "@/lib/fault";
 import { commandSetSchema } from "@/lib/generated/command_set";
 import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
@@ -135,6 +137,8 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
   const t = useTranslations("commands");
   const common = useTranslations("common");
   const cache = useQueryClient();
+  const notify = useNotify();
+  const faultOf = useFault();
   const sets = useCommandSets(open);
   const [name, setName] = useState("");
   const [from, setFrom] = useState("");
@@ -155,15 +159,10 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
     },
     onSuccess: (made) => {
       void cache.invalidateQueries({ queryKey: ["command-sets"] });
+      notify.done(t("created", { name: made.name }));
       onMade(made.id);
     },
   });
-  const fault =
-    make.error instanceof ApiError && make.error.code === "COMMAND_SET_NAME_TAKEN"
-      ? t("nameTaken")
-      : make.error instanceof ApiError && make.error.code === "COMMAND_REPEATED"
-        ? t("pastedRepeated")
-        : t("saveFailed");
   // Lines of a pasted file that tie with another, found before the api is asked.
   const tied = parsed?.success
     ? Object.keys(faultsIn(parsed.data.map((one) => ({ ...one, response: one.response ?? null })), () => "")).map((at) => Number(at) + 1)
@@ -197,7 +196,7 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
                 onChange={(e) => setPasted(e.target.value)}
               />
             ) : null}
-            {make.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={fault} /> : null}
+            {make.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(make.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>

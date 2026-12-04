@@ -1,11 +1,12 @@
 "use client";
 
-import { KumoLocaleProvider, LinkProvider, type LinkComponentProps } from "@cloudflare/kumo";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { KumoLocaleProvider, LinkProvider, Toasty, type LinkComponentProps } from "@cloudflare/kumo";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createContext, forwardRef, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
+import { toasts, useNotify } from "@/components/ui/notify";
 import { Link } from "@/i18n/navigation";
 import { followHistory, noteShown } from "@/lib/history";
 import { ROLES, type Role } from "@/lib/nav";
@@ -27,8 +28,20 @@ export function useRoleSeed(): Role | null {
   return useContext(RoleSeed);
 }
 
+let unhandled: (fell: unknown) => void = () => undefined;
+
 function build(): QueryClient {
-  return new QueryClient({ defaultOptions: { queries: { staleTime: STALE_MS, retry: 1, refetchOnWindowFocus: false } } });
+  return new QueryClient({
+    defaultOptions: { queries: { staleTime: STALE_MS, retry: 1, refetchOnWindowFocus: false } },
+    // A mutation that says nothing on failure still gets a toast (KEHOACH 10.12).
+    mutationCache: new MutationCache({
+      onError: (fell, _vars, _ctx, mutation) => {
+        if (!mutation.options.onError) {
+          unhandled(fell);
+        }
+      },
+    }),
+  });
 }
 
 let held: QueryClient | undefined;
@@ -60,6 +73,10 @@ function HistoryFollower() {
 export function Providers({ children, sidebarOpen, roleSeed }: { children: ReactNode; sidebarOpen: boolean; roleSeed?: string }) {
   const [client] = useState(clientForSession);
   const common = useTranslations("common");
+  const { failed } = useNotify();
+  useEffect(() => {
+    unhandled = failed;
+  }, [failed]);
 
   useLayoutEffect(() => followSystem(), []);
 
@@ -72,7 +89,7 @@ export function Providers({ children, sidebarOpen, roleSeed }: { children: React
               <Suspense fallback={null}>
                 <HistoryFollower />
               </Suspense>
-              {children}
+              <Toasty toastManager={toasts}>{children}</Toasty>
             </RoleSeed.Provider>
           </SidebarSeed.Provider>
         </LinkProvider>
