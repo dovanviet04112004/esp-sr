@@ -5,7 +5,7 @@ import { CheckIcon, LinkSimpleIcon, PencilSimpleIcon, SlidersHorizontalIcon } fr
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useState } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 
 import { LatestCaptureCard } from "@/components/captures/capture-grid";
 import {
@@ -120,6 +120,17 @@ function Device() {
                       <VersionMark update={update.data} kind="MODELS" />
                     </span>,
                   ],
+                  ...(hasCamera(held)
+                    ? ([
+                        [
+                          t("vision"),
+                          <span key="v" className="flex flex-wrap items-center justify-end gap-1.5">
+                            <span className="font-mono text-sm">{held.visionVersion ?? common("empty")}</span>
+                            <VersionMark update={update.data} kind="VISION" />
+                          </span>,
+                        ],
+                      ] as [string, ReactNode][])
+                    : []),
                   [t("colSeen"), seen(held.lastSeenAt)],
                 ]}
               />

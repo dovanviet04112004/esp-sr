@@ -402,7 +402,8 @@
     "tabStatus": "Tình trạng",
     "tabCommands": "Lệnh và giọng",
     "tabEvents": "Sự kiện",
-    "actionsTitle": "Thao tác"
+    "actionsTitle": "Thao tác",
+    "vision": "Ảnh thị giác"
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -747,7 +748,14 @@
     "entry_FRONT": "bảng front end",
     "entry_WEIGHTS": "trọng số mạng viết tay",
     "colRunning": "Đang chạy",
-    "runningBoards": "{count, plural, other {# board}}"
+    "runningBoards": "{count, plural, other {# board}}",
+    "kind_VISION": "Ảnh thị giác",
+    "classCount": "{count, plural, other {# lớp}}",
+    "visionName": "Tên model",
+    "visionInput": "Ảnh vào",
+    "visionInputSize": "{size} × {size} điểm ảnh",
+    "visionScore": "Điểm thấp nhất giữ khung",
+    "visionTopK": "Số khung tối đa mỗi ảnh"
   },
   "claim": {
     "title": "Nhận board",

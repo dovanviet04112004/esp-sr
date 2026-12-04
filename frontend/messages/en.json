@@ -402,7 +402,8 @@
     "tabStatus": "Status",
     "tabCommands": "Commands and voices",
     "tabEvents": "Events",
-    "actionsTitle": "Actions"
+    "actionsTitle": "Actions",
+    "vision": "Vision image"
   },
   "commands": {
     "title": "Command sets",
@@ -747,7 +748,14 @@
     "entry_FRONT": "front-end tables",
     "entry_WEIGHTS": "hand-written net weights",
     "colRunning": "Running",
-    "runningBoards": "{count, plural, one {# board} other {# boards}}"
+    "runningBoards": "{count, plural, one {# board} other {# boards}}",
+    "kind_VISION": "Vision image",
+    "classCount": "{count, plural, one {# class} other {# classes}}",
+    "visionName": "Model name",
+    "visionInput": "Input",
+    "visionInputSize": "{size} × {size} pixels",
+    "visionScore": "Lowest score a box keeps",
+    "visionTopK": "Boxes kept a picture"
   },
   "claim": {
     "title": "Take a board",

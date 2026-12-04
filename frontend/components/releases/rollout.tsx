@@ -57,6 +57,7 @@ export interface FleetTarget {
   board: string;
   firmware: ReleaseBrief | null;
   models: ReleaseBrief | null;
+  vision: ReleaseBrief | null;
   boards: number;
   current: number;
   behind: number;
@@ -158,7 +159,7 @@ function UpdateTargetDialog({ target, onClose }: { target: FleetTarget; onClose:
     },
     onError: notify.failed,
   });
-  const parts = [target.firmware, target.models]
+  const parts = [target.firmware, target.models, target.vision]
     .filter((one): one is ReleaseBrief => one !== null)
     .map((one) => `${r(`kind_${one.kind}`)} ${one.version}`)
     .join(" · ");
@@ -212,7 +213,7 @@ function TargetStanding({ target, staff }: { target: FleetTarget; staff: boolean
         indicatorClassName={target.current === target.boards ? "from-kumo-success via-kumo-success to-kumo-success" : undefined}
       />
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-        {[target.firmware, target.models]
+        {[target.firmware, target.models, target.vision]
           .filter((one): one is ReleaseBrief => one !== null)
           .map((one) => (
             <Link key={one.id} href={`/releases/${one.id}`} className="text-kumo-subtle hover:text-kumo-link hover:underline">

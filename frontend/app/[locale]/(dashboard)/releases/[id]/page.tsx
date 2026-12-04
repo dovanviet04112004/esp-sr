@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 
 const kFactRows = 11;
+const PERMILLE = 1000;
 const kShaShown = 16;
 
 function Entries({ entries }: { entries: ModelEntry[] }) {
@@ -65,6 +66,7 @@ export default function ReleasePage() {
 
   const firmware = held?.contents.firmware;
   const models = held?.contents.models;
+  const vision = held?.contents.vision;
   return (
     <>
       <PageHeader
@@ -99,7 +101,7 @@ export default function ReleasePage() {
                     [t("version"), <span key="v" className="font-mono">{held.version}</span>],
                     [t("size"), bytes(held.sizeBytes)],
                     [t("sha256"), <span key="s" className="font-mono text-sm break-all select-all">{held.sha256}</span>],
-                    ...(held.kind === "MODELS" ? ([[t("minFw"), held.minFwVersion ?? t("minFwNone")]] as [string, string][]) : []),
+                    ...(held.kind !== "FIRMWARE" ? ([[t("minFw"), held.minFwVersion ?? t("minFwNone")]] as [string, string][]) : []),
                     [t("source"), <ReleaseSource key="o" release={held} />],
                     ...(held.run
                       ? ([[t("run"), <span key="r" className="font-mono text-sm break-all" title={held.run}>{held.run.split("/").at(-1)}</span>]] as [string, ReactNode][])
@@ -131,6 +133,7 @@ export default function ReleasePage() {
           <LayerCard.Secondary className="justify-between">
             <span>{t("contentsTitle")}</span>
             {models ? <span className="text-sm font-normal text-kumo-subtle">{t("entryCount", { count: models.entries.length })}</span> : null}
+            {vision ? <span className="text-sm font-normal text-kumo-subtle">{t("classCount", { count: vision.classes.length })}</span> : null}
           </LayerCard.Secondary>
           <LayerCard.Primary className="flex flex-col gap-4">
             {!held ? <SkeletonLine minWidth={40} maxWidth={90} /> : null}
@@ -156,7 +159,26 @@ export default function ReleasePage() {
                 <Entries entries={models.entries} />
               </>
             ) : null}
-            {held && !firmware && !models ? <p className="m-0 text-kumo-subtle">{common("noData")}</p> : null}
+            {vision ? (
+              <>
+                <Facts
+                  rows={[
+                    [t("visionName"), <span key="n" className="font-mono">{vision.name}</span>],
+                    [t("visionInput"), t("visionInputSize", { size: vision.inputSize })],
+                    [t("visionScore"), format.number(vision.scorePermille / PERMILLE, { style: "percent" })],
+                    [t("visionTopK"), vision.topK],
+                  ]}
+                />
+                <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+                  {vision.classes.map((name, at) => (
+                    <li key={`${name}-${at}`} className="rounded-md bg-kumo-tint px-2 py-0.5 text-sm">
+                      {name}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {held && !firmware && !models && !vision ? <p className="m-0 text-kumo-subtle">{common("noData")}</p> : null}
           </LayerCard.Primary>
         </LayerCard>
         </div>

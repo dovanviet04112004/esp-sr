@@ -6,7 +6,7 @@ import { CHIP_NAME } from "@/components/devices/shared";
 import { runDay, useModelName } from "@/components/jobs/progress";
 import { Link } from "@/i18n/navigation";
 
-export const RELEASE_KINDS = ["FIRMWARE", "MODELS"] as const;
+export const RELEASE_KINDS = ["FIRMWARE", "MODELS", "VISION"] as const;
 export type ReleaseKind = (typeof RELEASE_KINDS)[number];
 
 export interface ReleaseRow {
@@ -39,10 +39,11 @@ export interface ModelEntry {
   inFlash: boolean;
 }
 
-/** What the file's own header said when the api took it; one of the two is set, by kind. */
+/** What the file's own header said when the api took it; one of the three is set, by kind. */
 export interface ReleaseContents {
   firmware: { projectName: string; idfVersion: string; builtAt: string; signed: boolean } | null;
   models: { formatVer: number; gridHash: string; entries: ModelEntry[] } | null;
+  vision?: { formatVer: number; name: string; inputSize: number; scorePermille: number; topK: number; classes: string[] } | null;
 }
 
 export interface Release extends ReleaseRow {

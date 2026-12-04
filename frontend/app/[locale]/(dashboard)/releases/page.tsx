@@ -129,7 +129,7 @@ function Releases() {
             value: url.kind,
             onChange: (next) => setUrl({ kind: next }),
             items: { "": t("kindAll"), ...Object.fromEntries(RELEASE_KINDS.map((one) => [one, t(`kind_${one}`)])) },
-            counts: tally ? { "": tally.all, FIRMWARE: tally.FIRMWARE, MODELS: tally.MODELS } : undefined,
+            counts: tally ? { "": tally.all, FIRMWARE: tally.FIRMWARE, MODELS: tally.MODELS, VISION: tally.VISION } : undefined,
           },
           {
             key: "chip",
