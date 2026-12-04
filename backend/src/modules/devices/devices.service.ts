@@ -6,6 +6,7 @@ import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { EventPayload } from "../../common/generated/event.js";
 import type { HeartbeatPayload } from "../../common/generated/heartbeat.js";
 import type { SensorsPayload } from "../../common/generated/sensors.js";
+import type { SpeakerRosterPayload } from "../../common/generated/speaker_roster.js";
 import type { StatusPayload } from "../../common/generated/status.js";
 import type { TelemetryPayload } from "../../common/generated/telemetry.js";
 import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
@@ -33,7 +34,7 @@ import {
 } from "./dto/device.dto.js";
 import { BOARD_FEED, type BoardFeed } from "./devices.feed.js";
 
-const EVENTS_SHOWN = 50;
+const EVENTS_SHOWN = 12;
 const MS_PER_MINUTE = 60_000;
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
@@ -80,6 +81,7 @@ function viewOf(device: Held): DeviceView {
     owner: device.owner && reachOf(device.owner),
     heartbeat: (device.snapshot?.heartbeat as object | null) ?? null,
     sensors: (device.snapshot?.sensors as object | null) ?? null,
+    roster: (device.snapshot?.roster as object | null) ?? null,
     commandSet: device.commandSet ? { id: device.commandSet.id, name: device.commandSet.name } : null,
     commandsVersion: device.commandsVersion,
     commandsSentAt: device.commandsSentAt?.toISOString() ?? null,
@@ -166,6 +168,7 @@ export class DevicesService {
       telemetry: (device.snapshot?.telemetry as object | null) ?? null,
       heartbeatAt: device.snapshot?.heartbeatAt?.toISOString() ?? null,
       sensorsAt: device.snapshot?.sensorsAt?.toISOString() ?? null,
+      rosterAt: device.snapshot?.rosterAt?.toISOString() ?? null,
       events: events.map((event) => ({
         id: event.id.toString(),
         kind: event.kind,
@@ -323,6 +326,15 @@ export class DevicesService {
     const device = await this.touch(message, { online: true });
     await this.snap(message.deviceId, { sensors: message.payload as unknown as Prisma.InputJsonValue, sensorsAt: message.receivedAt });
     this.announce("device", device);
+  }
+
+  // The broker's kept copy at start is the list the board holds, not a sign it spoke now.
+  @OnEvent(BOARD_EVENT.roster, LOUD)
+  async onRoster(message: BoardMessage<SpeakerRosterPayload>): Promise<void> {
+    const touched = await this.touch(message, {}, !message.retained);
+    await this.snap(message.deviceId, { roster: message.payload as unknown as Prisma.InputJsonValue, rosterAt: message.receivedAt });
+    const device = await this.db.device.findUnique({ where: { deviceId: touched.deviceId }, include: HELD });
+    this.announce("device", device ?? touched);
   }
 
   @OnEvent(BOARD_EVENT.telemetry, LOUD)

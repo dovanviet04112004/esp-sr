@@ -94,6 +94,14 @@ export class DeviceView {
   @ApiPropertyOptional({ type: "object", additionalProperties: true, nullable: true, description: "sensors mới nhất của board C, đúng như board gửi" })
   sensors!: object | null;
 
+  @ApiPropertyOptional({
+    type: "object",
+    additionalProperties: true,
+    nullable: true,
+    description: "Danh sách người nói board giữ, đúng như up/speakers: version, check, mỗi người có dấu giọng chưa (KẾ HOẠCH §3.17)",
+  })
+  roster!: object | null;
+
   @ApiPropertyOptional({ type: DeviceCommandSetView, nullable: true, description: "Bộ lệnh đã gửi tới board, nếu có" })
   commandSet!: DeviceCommandSetView | null;
 
@@ -133,6 +141,9 @@ export class DeviceDetailView extends DeviceView {
 
   @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lúc nhận sensors mới nhất", example: "2026-12-03T09:15:42.120Z" })
   sensorsAt!: string | null;
+
+  @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lúc nhận danh sách người nói mới nhất", example: "2026-12-03T09:15:42.120Z" })
+  rosterAt!: string | null;
 
   @ApiProperty({ type: [DeviceEventView], description: "Các sự kiện gần nhất, mới nhất trước" })
   events!: DeviceEventView[];

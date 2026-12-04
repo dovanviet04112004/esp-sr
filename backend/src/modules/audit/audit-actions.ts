@@ -14,6 +14,7 @@ export const AUDIT_ACTIONS = {
   DEVICE_CAPTURE: "device.capture",
   DEVICE_SET_TIME: "device.set_time",
   DEVICE_SET_CONFIG: "device.set_config",
+  DEVICE_SPEAKERS: "device.speakers",
   COMMAND_SET_CREATE: "command_set.create",
   COMMAND_SET_UPDATE: "command_set.update",
   COMMAND_SET_DELETE: "command_set.delete",

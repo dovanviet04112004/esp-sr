@@ -138,6 +138,8 @@ model DeviceSnapshot {
   sensorsAt   DateTime?
   telemetry   Json?
   telemetryAt DateTime?
+  roster      Json?
+  rosterAt    DateTime?
   device      Device    @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 }
 

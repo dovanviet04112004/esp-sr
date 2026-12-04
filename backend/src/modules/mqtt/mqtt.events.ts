@@ -8,6 +8,7 @@ export const BOARD_EVENT = {
   event: "board.event",
   sensors: "board.sensors",
   claim_ask: "board.claim_ask",
+  roster: "board.roster",
 } as const satisfies Partial<Record<TopicId, string>>;
 
 export type BoardTopic = keyof typeof BOARD_EVENT;
