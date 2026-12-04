@@ -112,6 +112,13 @@ export const ROLLOUT_KEYS = {
 const EVENTS_KEPT = 12;
 
 // The right column and the home cards name a few boards and leave the rest to the list's filter.
+/** The query keys of the bell and /notifications; a socket's notification news rereads them. */
+export const NOTICE_KEYS = {
+  all: ["notifications"] as const,
+  list: (tab: string) => ["notifications", "list", tab] as const,
+  counts: ["notifications", "counts"] as const,
+};
+
 export const FEW_DEVICES = 5;
 
 /** A few boards of one filter, read like the list itself, for a card that leads to that filter (KEHOACH 10.12). */
@@ -268,6 +275,7 @@ export function useLiveFeed(): void {
         void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
         void cache.invalidateQueries({ queryKey: ROLLOUT_KEYS.all });
         void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all });
+        void cache.invalidateQueries({ queryKey: NOTICE_KEYS.all });
       }
       everLive = true;
     });
@@ -279,6 +287,7 @@ export function useLiveFeed(): void {
     socket.on("capture", () => onCapture(cache));
     socket.on("rollout", () => onRollout(cache));
     socket.on("sample", () => onSample(cache));
+    socket.on("notification", () => void cache.invalidateQueries({ queryKey: NOTICE_KEYS.all }));
     return () => {
       socket.close();
     };

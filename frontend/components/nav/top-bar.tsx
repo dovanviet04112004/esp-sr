@@ -1,9 +1,10 @@
 "use client";
 
 import { Button } from "@cloudflare/kumo";
-import { UserCircleIcon } from "@phosphor-icons/react";
+import { BellIcon, UserCircleIcon } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 
+import { NoticeBell } from "@/components/notifications/bell";
 import { GlobalSearch, SearchTrigger } from "@/components/search/global-search";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
@@ -19,6 +20,7 @@ const kSearch = "min-w-0 flex-1 md:w-72 md:flex-none lg:w-80";
 /** The bar while the session reopens: every control at its place and size, none of them live yet (KEHOACH 10.12). */
 export function TopBarLoading() {
   const t = useTranslations("nav");
+  const notices = useTranslations("notices");
   return (
     <header inert className={kBar}>
       <img src="/logo.svg" alt="" width={22} height={22} fetchPriority="high" className="block shrink-0 md:hidden" />
@@ -29,6 +31,7 @@ export function TopBarLoading() {
         <SearchTrigger />
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        <Button variant="ghost" shape="square" icon={BellIcon} aria-label={notices("title")} />
         <Button variant="ghost" shape="square" icon={UserCircleIcon} aria-label={t("account")} />
       </div>
     </header>
@@ -54,6 +57,7 @@ export function TopBar({ role }: { role: Role }) {
         <GlobalSearch role={role} />
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        <NoticeBell />
         <AccountMenu />
       </div>
     </header>
