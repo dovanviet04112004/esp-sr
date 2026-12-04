@@ -517,6 +517,61 @@ root.
 - Gửi bù ở uptime 129 s, `late`, có `utcMs`: host ghi `capturedUtc` 09:53:55.885, `capturedFrom` `board`.
 - Giờ host là giờ WSL, chậm hơn Windows ~0,6 s (§4.15): bản thử này board theo giờ ấy.
 
+### 4.17 Ngăn xếp của `dieu_task` và vùng mượn của `detect` (E13-T9, 04/12)
+
+Bật OTA trên board C, `down/ota` tới `dieu_task` (ngăn xếp 4 KB ở PSRAM) làm IDF assert lúc ghi NVS; đưa ngăn xếp về RAM nội 4 KB
+thì `esp_ota_set_boot_partition(factory)` tràn khi kiểm chữ ký RSA-3072 của app cứu hộ, nên bản thử dùng 8 KB RAM nội. Log ở
+scratch của phiên, cùng board, cùng mạng `esp`:
+
+| `dieu_task` | Lúc `link up`: RAM nội trống, khối liền lớn nhất | Vùng mượn lúc chạy | Nhịp tim |
+|---|---|---|---|
+| 4 KB ở PSRAM, 2 boot | 49 503–50 611 B, 28 672–32 768 B | `pitch` đủ 14 272 B | — |
+| 8 KB ở RAM nội, 1 boot | 41 199 B, 24 576 B | `pitch` 12 736 / 14 272 B lúc nối mạng; `detect` 20 416 / 32 768 B | RAM nội thấp nhất 18 kB (trước đó 22–24 KiB, §4.11, §4.15) |
+
+- 8 KB RAM nội lấy đi ~8–9 KB RAM trống lúc nối mạng và 4–8 KB khối liền lớn nhất; vùng mượn của `detect` hụt 6 144 B so với
+  26 560 B của §4.11, ba bậc 2 KB. Hụt một bậc ở §7 đã làm một lượt `detect` từ 1 921–1 947 ms lên 2 007–2 016 ms.
+- Một lượt giải JPEG + `detect` + gửi khung trên bản 8 KB: 4 149 ms (3,95–4,05 s ở §4.11), một lượt, chưa tách phần của vùng mượn 🔬.
+- Ngăn xếp dùng: `dieu_task` 1 648 B (bản 4 KB) và 2 752 B (bản 8 KB) ngoài lần OTA; `net_task` 2 064–2 192 B lúc nối mạng.
+- Bản chốt (chủ repo 04/12, KẾ HOẠCH §5.2): `dieu_task` về 4 KB ở PSRAM, `net_task` ở lại sau khi nối mạng làm mọi lần ghi flash
+  (`SET_CONFIG`, yêu cầu OTA, xác nhận firmware mới), và chuyển sang app cứu hộ bằng cách xoá `otadata`, không kiểm lại chữ ký
+  (§7.6), nên không task nào thêm RAM nội.
+
+Bản chốt, lên board C qua OTA (`FIRMWARE` qua app cứu hộ, host báo thành công), boot đầu:
+- `link up`: RAM nội trống 49 455 B, khối liền lớn nhất 32 768 B, như bản 4 KB ở PSRAM; `pitch` mượn đủ, không cảnh báo vùng mượn.
+- `net_task` xác nhận firmware mới ở 10,4 s; ngăn xếp dùng: `dieu_task` 1 536 / 4 096 B ở PSRAM, `net_task` 2 224 / 4 096 B.
+- `SET_CONFIG afe/ns_engine 0`, đúng giá trị đang chạy: `dieu_task` nhận ở 31,2 s, `net_task` ghi NVS `ESP_OK` 1 ms sau, không assert.
+- Vùng mượn của `detect` lúc chạy chưa đo trên bản này: cần một lần chụp 🔬.
+
+### 4.18 OTA qua app cứu hộ (E13-T9, 04/12)
+
+Board C trên mạng `esp`, file phục vụ từ PC (cổng 8070, `make ota`), app cứu hộ ở `factory` là bản nạp cáp trước khi nó báo `chip` và
+`lastOtaResult`. Host xét thành công theo `lastOtaResult` của `status` sau khi sản phẩm quay lại.
+
+| Lần gửi | Kết quả |
+|---|---|
+| `MODELS` đúng, 5 425 984 B | `OK`; board báo `img-3662f803`, khớp ảnh trên PC |
+| `FIRMWARE` 2 560 000 B, ba lần | `OK`; firmware mới tự xác nhận 10,4 s sau khi khởi động; lần cuối do `net_task` của bản mới nhận yêu cầu |
+| `MODELS` khai sha256 sai | ba lần tải, mỗi lần `close slot: ESP_ERR_INVALID_CRC`; lần đầu xong 33,7 s sau khi app cứu hộ khởi động (~180 KB/s), lần sau cách 30 s; board về `0.1.0`, `SHA256_MISMATCH`, nạp lại đúng `img-3662f803`, đủ năm mạng |
+
+App cứu hộ của KẾ HOẠCH §7.6 bản 04/12 (lỗi mạng sau khi khe bị xoá thử mãi, giãn cách gấp đôi), nạp cáp bằng
+`make recovery-flash BOARD=C`, rồi:
+
+| Lần gửi | Kết quả |
+|---|---|
+| `FIRMWARE`, máy chủ file tắt 10 s sau khi app cứu hộ khởi động, bật lại sau ba lần hỏng | Tải đứt ở 753 664 / 2 560 000 B (`result 3`), rồi hai lần `ESP_ERR_HTTP_CONNECT`; cả ba "0 of 3 failures counted", chờ 30, 60, 120 s. Lần thứ tư tải xong, firmware mới xác nhận ở 10,4 s, host báo thành công, 4 phút 14 s sau lúc mất mạng, không ai gửi lại `down/ota` |
+| `FIRMWARE`, máy chủ file tắt từ đầu | Ba lần `ESP_ERR_HTTP_CONNECT`, "1, 2, 3 of 3 failures counted" vì khe còn nguyên; app cứu hộ bỏ, khởi động lại firmware đang có, nó xác nhận; host báo `FETCH_FAILED` sau 2 phút 20 s |
+| `FIRMWARE` phục vụ 25 KB/s, chủ repo rút điện ~1 phút sau khi tải, cắm lại ~5 phút sau | Bật lên vào thẳng app cứu hộ (`otadata` trống), yêu cầu còn trong NVS, tự tải lại từ đầu (16:18:19), tải xong vào firmware mới, xác nhận ở 10,35 s; host báo thành công |
+
+Bản app cứu hộ của ba lần trên giữ "khe đã bị xoá" trong RAM, nên mất điện rồi mạng lại hỏng quá ba lần thì nó vẫn bỏ cuộc với
+`ota_0` hỏng. Bản sau ghi dấu ấy vào NVS `ota/partial` (KẾ HOẠCH §6.2, §7.6), nạp cáp lần nữa, rồi:
+
+| Lần gửi | Kết quả |
+|---|---|
+| `FIRMWARE` sai chữ ký (một byte của chữ ký RSA lật, CRC của khối tính lại) | Ba lần `Secure boot signature verification failed`, `ESP_ERR_OTA_VALIDATE_FAILED` (`result 6`), "1, 2 of 3", rồi "3 failures counted: given up"; `ota_0` mang ảnh hỏng nên app cứu hộ ở lại chờ, host hết 200 s vẫn thấy `recovery-0.1.0`. Gửi ảnh đúng thì nó nhận ngay, firmware mới xác nhận ở 10,36 s, `link up` 49 455 B, khối 32 768 B |
+
+Chưa đo: mất điện rồi mạng hỏng quá ba lần với bản `ota/partial`; mất điện trong ~10 s chạy thử (cửa sổ quá hẹp để căn qua chat);
+firmware cố ý không tự xác nhận 🔬.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
