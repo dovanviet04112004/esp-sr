@@ -1322,7 +1322,11 @@
     "boardOff": "The server has no BOARD_API_URL, so nothing can be offered.",
     "boardNext": "Then the board installs {kind} by itself.",
     "offerAllNote": "Each board restarts into the recovery app, downloads, checks the signature and restarts, taking no commands for about half a minute. A board on a newer release goes back to this one.",
-    "offerAllButton": "Offer to {count, plural, one {# board} other {# boards}}"
+    "offerAllButton": "Offer to {count, plural, one {# board} other {# boards}}",
+    "updateGroup": "Update the whole group ({count, number})",
+    "updateGroupTitle": "Update the whole group {name}?",
+    "latestOfGroup": "Counting the boards of group {name} only.",
+    "latestGroupEmpty": "No board of this group is of a chip and board kind that has releases."
   },
   "phrases": {
     "title": "Phrases",

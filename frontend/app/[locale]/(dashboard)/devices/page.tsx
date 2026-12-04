@@ -144,7 +144,7 @@ function DevicesList() {
                   </Button>
                 </Few>
               </AsideCard>
-              <LatestReleasesCard />
+              <LatestReleasesCard group={group} />
             </>
           ) : undefined
         }

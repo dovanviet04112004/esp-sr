@@ -1322,7 +1322,11 @@
     "boardOff": "Máy chủ chưa đặt BOARD_API_URL nên chưa mời được bản nào.",
     "boardNext": "Sau đó board tự cài {kind}.",
     "offerAllNote": "Mỗi board khởi động vào app cứu hộ, tải, kiểm chữ ký rồi khởi động lại, không nghe lệnh khoảng nửa phút. Board đang chạy bản mới hơn sẽ quay về bản này.",
-    "offerAllButton": "Mời {count, plural, other {# board}} lên bản này"
+    "offerAllButton": "Mời {count, plural, other {# board}} lên bản này",
+    "updateGroup": "Cập nhật cả nhóm ({count, number})",
+    "updateGroupTitle": "Cập nhật cả nhóm {name}?",
+    "latestOfGroup": "Chỉ tính board của nhóm {name}.",
+    "latestGroupEmpty": "Nhóm này chưa có board nào thuộc chip và loại board đã có bản phát hành."
   },
   "phrases": {
     "title": "Câu cần dạy",
