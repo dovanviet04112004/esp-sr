@@ -1580,6 +1580,31 @@ def gen_vision_ts(v: dict) -> str:
     )
 
 
+def places_values() -> list[dict]:
+    return json.loads((CONTRACTS / "places_vn.json").read_text(encoding="utf-8"))["provinces"]
+
+
+def gen_places_ts(provinces: list[dict]) -> str:
+    """The catalogue as a module of its own, outside index.ts, so the web loads it only with an address form."""
+    rows = []
+    for province in provinces:
+        rows.append(
+            f"  {{ code: {json.dumps(province['code'])}, name: {json.dumps(province['name'], ensure_ascii=False)}, wards: [\n"
+        )
+        rows += [
+            f"    {{ code: {json.dumps(ward['code'])}, name: {json.dumps(ward['name'], ensure_ascii=False)} }},\n"
+            for ward in province["wards"]
+        ]
+        rows.append("  ] },\n")
+    return banner("contracts/places_vn.json", "//") + (
+        "\n/** One commune-level unit: a ward, a commune or a special zone (KEHOACH 10.5). */\n"
+        "export interface Ward {\n  code: string;\n  name: string;\n}\n\n"
+        "/** One province-level unit of the two-tier catalogue in force since 2025-07-01, its wards by code. */\n"
+        "export interface Province {\n  code: string;\n  name: string;\n  wards: readonly Ward[];\n}\n\n"
+        "export const PROVINCES: readonly Province[] = [\n" + "".join(rows) + "];\n"
+    )
+
+
 def ts_outputs(root: str, suffix: str, t: dict, vision: dict) -> dict[str, str]:
     """The TypeScript of every contract under root; suffix is ".js" for Node's ESM, "" for a bundler."""
     files = {f"{root}/{name}.ts": gen_payload_ts(name, schema, suffix) for name, schema in schemas()}
@@ -1603,6 +1628,7 @@ def outputs() -> dict[str, str]:
     listen = listen_values(g)
     speaker = speaker_values(g)
     vision = vision_values()
+    places = places_values()
     init = banner("contracts/", "#")
     return {
         f"{COMMON_INC}/gen_grid.h": gen_grid_h(g),
@@ -1633,6 +1659,8 @@ def outputs() -> dict[str, str]:
         f"{HOST_GEN}/payload.py": gen_payload_py(),
         **ts_outputs(BACKEND_GEN, ".js", t, vision),
         **ts_outputs(FRONTEND_GEN, "", t, vision),
+        f"{BACKEND_GEN}/places.ts": gen_places_ts(places),
+        f"{FRONTEND_GEN}/places.ts": gen_places_ts(places),
     }
 
 
