@@ -177,8 +177,9 @@ model DeviceSnapshot {
 }
 
 /// One up/event of an ACTIVE board.
+/// Partitioned by month of receivedAt, kept EVENT_KEEP_DAYS (KEHOACH 10.5); the month is part of the key, as Postgres wants.
 model DeviceEvent {
-  id         BigInt   @id @default(autoincrement())
+  id         BigInt   @default(autoincrement())
   deviceId   String
   seq        Int
   kind       String
@@ -188,10 +189,12 @@ model DeviceEvent {
   receivedAt DateTime @default(now())
   device     Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
+  @@id([id, receivedAt])
   @@index([deviceId, receivedAt])
 }
 
 /// One board's telemetry folded into one minute; each up/telemetry adds to the row (KEHOACH 10.5).
+/// Partitioned by month of minute, kept TELEMETRY_KEEP_DAYS.
 model Telemetry {
   deviceId      String
   minute        DateTime
@@ -682,8 +685,9 @@ model DatasetItem {
 }
 
 /// One up/sensors report of a board taken in, every report_s of contracts/vision.yaml, timed by its arrival (KEHOACH 10.5).
+/// Partitioned by month of at, kept SENSOR_KEEP_DAYS.
 model SensorReading {
-  id          BigInt   @id @default(autoincrement())
+  id          BigInt   @default(autoincrement())
   deviceId    String
   at          DateTime
   hasFix      Boolean?
@@ -702,5 +706,6 @@ model SensorReading {
   adcMv       Int[]
   device      Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
+  @@id([id, at])
   @@index([deviceId, at])
 }

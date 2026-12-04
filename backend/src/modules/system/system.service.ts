@@ -5,6 +5,7 @@ import type { JobStatus } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Env } from "../../config/env.schema.js";
+import { PartitionsService } from "../../database/partitions.service.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
 import { DevicesService } from "../devices/devices.service.js";
@@ -24,7 +25,7 @@ const METRICS_ISSUER = "prometheus";
 const METRICS_TOKEN_S = 60;
 const SAMPLE = /^([a-z_]+)\s+(\S+)$/;
 
-type Disk = Omit<StorageView, "databaseBytes" | "diskFreeMinPct">;
+type Disk = Omit<StorageView, "databaseBytes" | "diskFreeMinPct" | "tables">;
 
 /** The answer, or null when it failed or did not come within PROBE_TIMEOUT_MS. */
 async function within<T>(work: PromiseLike<T>): Promise<T | null> {
@@ -67,6 +68,7 @@ export class SystemService {
     private readonly redis: RedisService,
     private readonly mqtt: MqttService,
     private readonly devices: DevicesService,
+    private readonly partitions: PartitionsService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env, true>,
   ) {}
@@ -75,13 +77,14 @@ export class SystemService {
     const checkedAt = new Date();
     const lostS = this.config.get("WORKER_LOST_SECONDS", { infer: true });
     const lostBefore = new Date(checkedAt.getTime() - lostS * MS_PER_S);
-    const [services, workers, queue, boards, databaseBytes, disk] = await Promise.all([
+    const [services, workers, queue, boards, databaseBytes, disk, tables] = await Promise.all([
       this.services(),
       within(this.workers(lostBefore)),
       within(this.queue(lostBefore)),
       within(this.devices.counts(viewer)),
       within(this.databaseBytes()),
       this.disk(),
+      within(this.partitions.state(checkedAt)),
     ]);
     return {
       checkedAt: checkedAt.toISOString(),
@@ -89,7 +92,7 @@ export class SystemService {
       workers,
       workerLostS: lostS,
       queue,
-      storage: { databaseBytes, ...disk, diskFreeMinPct: this.config.get("DISK_FREE_MIN_PCT", { infer: true }) },
+      storage: { databaseBytes, ...disk, diskFreeMinPct: this.config.get("DISK_FREE_MIN_PCT", { infer: true }), tables },
       boards,
     };
   }

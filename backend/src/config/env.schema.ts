@@ -67,6 +67,12 @@ export const envSchema = z
     SAMPLE_REJECT_CER: z.coerce.number().min(0).max(1).default(0.5),
     // A sample's audio link opens for one to two of these windows.
     SAMPLE_LINK_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
+    // How long each growing table keeps its rows, and how often the job runs that drops whole expired months,
+    // deletes expired rows and makes next month's partitions ahead (KEHOACH 10.5).
+    TELEMETRY_KEEP_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+    EVENT_KEEP_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+    SENSOR_KEEP_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+    KEEP_SWEEP_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
     // The shares of a dataset's speakers that go to val and test when the form leaves them empty (KEHOACH 1.3, 10.9).
     DATASET_VAL_SHARE: z.coerce.number().min(0).max(0.5).default(0.1),
     DATASET_TEST_SHARE: z.coerce.number().min(0).max(1).default(0.2),

@@ -62,6 +62,23 @@ export class JobQueueView {
   running!: number;
 }
 
+export class TableKeepView {
+  @ApiProperty({ enum: ["Telemetry", "DeviceEvent", "SensorReading"], description: "Bảng lớn dần, chia phân vùng theo tháng (KẾ HOẠCH §10.5)", example: "SensorReading" })
+  table!: string;
+
+  @ApiProperty({ description: "Số ngày bảng giữ dòng (TELEMETRY_KEEP_DAYS, EVENT_KEEP_DAYS, SENSOR_KEEP_DAYS)", example: 90 })
+  keepDays!: number;
+
+  @ApiProperty({ description: "Số tháng đang có phân vùng, kể cả tháng sau", example: 4 })
+  months!: number;
+
+  @ApiProperty({ type: String, nullable: true, description: "Tháng cũ nhất còn giữ, YYYY-MM; null khi chưa có phân vùng nào", example: "2026-09" })
+  oldest!: string | null;
+
+  @ApiProperty({ description: "Phân vùng của tháng sau đã có; false là dòng của tháng sau sẽ bị từ chối", example: true })
+  nextMonth!: boolean;
+}
+
 export class StorageView {
   @ApiProperty({ type: Number, nullable: true, description: "Cỡ cơ sở dữ liệu Postgres, byte; null khi Postgres không trả lời", example: 26214400 })
   databaseBytes!: number | null;
@@ -85,6 +102,9 @@ export class StorageView {
 
   @ApiProperty({ description: "Còn trống dưới số phần trăm này thì ổ tính là sắp đầy (DISK_FREE_MIN_PCT)", example: 10 })
   diskFreeMinPct!: number;
+
+  @ApiProperty({ type: [TableKeepView], nullable: true, description: "Các bảng lớn dần: hạn giữ, số tháng, phân vùng tháng sau; null khi Postgres không trả lời" })
+  tables!: TableKeepView[] | null;
 }
 
 export class SystemHealthView {

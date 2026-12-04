@@ -12,6 +12,7 @@ import request from "supertest";
 import { AppModule } from "../src/app.module.js";
 import { configure } from "../src/bootstrap.js";
 import { validateEnv, type Env } from "../src/config/env.schema.js";
+import { PartitionsService } from "../src/database/partitions.service.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { RedisService } from "../src/database/redis.service.js";
 import { hashPassword } from "../src/modules/auth/password.js";
@@ -148,6 +149,7 @@ describe("the Sức khoẻ page of the system section (e2e)", () => {
         { provide: RedisService, useValue: { quick: () => new Promise(() => {}) } },
         { provide: MqttService, useValue: { connected: false } },
         { provide: DevicesService, useValue: { counts: async () => ({ all: 0, online: 0, offline: 0, pending: 0, chips: { esp32s3: 0, esp32s31: 0 } }) } },
+        { provide: PartitionsService, useValue: { state: async () => [] } },
         { provide: JwtService, useValue: new JwtService() },
         { provide: ConfigService, useValue: { get: (key: string) => config[key] } },
       ],
@@ -163,5 +165,6 @@ describe("the Sức khoẻ page of the system section (e2e)", () => {
     assert.deepEqual(body.queue, { waiting: 1, queued: 3, queuedGpu: 2, running: 2 }, "two of four live jobs belong to a silent machine");
     assert.equal(body.storage.databaseBytes, 4096);
     assert.equal(body.storage.diskTotalBytes, null, "no MINIO_URL, no disk figures");
+    assert.deepEqual(body.storage.tables, []);
   });
 });

@@ -5,6 +5,7 @@ export const QUEUE = {
   rules: "rules",
   transcribe: "transcribe",
   samples: "samples",
+  keep: "keep",
 } as const;
 
 export type QueueName = (typeof QUEUE)[keyof typeof QUEUE];
@@ -16,6 +17,7 @@ export const JOB = {
   note: "note",
   check: "check",
   phrase: "phrase",
+  retain: "retain",
 } as const;
 
 export type JobName = (typeof JOB)[keyof typeof JOB];

@@ -32,6 +32,7 @@ export type Queues = Record<QueueName, Queue>;
           [QUEUE.rules]: make(QUEUE.rules),
           [QUEUE.transcribe]: make(QUEUE.transcribe),
           [QUEUE.samples]: make(QUEUE.samples),
+          [QUEUE.keep]: make(QUEUE.keep),
         };
       },
     },
