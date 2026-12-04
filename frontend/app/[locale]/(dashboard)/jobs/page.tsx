@@ -25,6 +25,8 @@ interface Goal {
   description: string;
   gpu: boolean;
   params: string[];
+  /** A goal that copies a dataset runs only from that dataset's page (KEHOACH 10.9). */
+  dataset: boolean;
   workers: string[];
 }
 
@@ -179,7 +181,11 @@ function RunGoal({ open, onOpenChange, gpuLive }: { open: boolean; onOpenChange:
   const router = useRouter();
   const notify = useNotify();
   const faultOf = useFault();
-  const goals = useQuery({ queryKey: KEYS.goals, queryFn: () => api<Goal[]>("/jobs/goals") });
+  const goals = useQuery({
+    queryKey: KEYS.goals,
+    queryFn: () => api<Goal[]>("/jobs/goals"),
+    select: (rows) => rows.filter((one) => !one.dataset),
+  });
   const [picked, setPicked] = useState<Goal | null>(null);
   const [params, setParams] = useState("");
   const lines = useMemo(() => params.split("\n").map((one) => one.trim()).filter(Boolean), [params]);

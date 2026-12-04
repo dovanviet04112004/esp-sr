@@ -279,9 +279,9 @@ function EraseSpeaker({ speaker, onClose, onDone }: { speaker: SpeakerDetail; on
   const notify = useNotify();
   const router = useRouter();
   const erase = useMutation({
-    mutationFn: () => api<{ samples: number; files: number }>(`/speakers/${speaker.id}/erase`, { method: "POST" }),
+    mutationFn: () => api<{ samples: number; files: number; datasets: number }>(`/speakers/${speaker.id}/erase`, { method: "POST" }),
     onSuccess: (done) => {
-      notify.done(t("erased", { code: speaker.code, samples: done.samples }));
+      notify.done(t("erased", { code: speaker.code, samples: done.samples, datasets: done.datasets }));
       onDone();
       onClose();
       router.refresh();
