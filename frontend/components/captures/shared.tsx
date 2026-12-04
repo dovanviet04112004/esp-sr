@@ -7,6 +7,7 @@ import { useCallback } from "react";
 import { StatePill } from "@/components/ui/pill";
 import { env } from "@/lib/env";
 import { fold, stampOptions } from "@/lib/format";
+import type { TranscriptPayload } from "@/lib/generated/transcript";
 import type { Page } from "@/lib/socket";
 
 export type CaptureMode = "PHOTO" | "JOURNAL";
@@ -48,6 +49,8 @@ export interface CaptureDetail extends CaptureRow {
   noteBytes: number;
   noteDropped: number;
   sensors: Record<string, unknown> | null;
+  /** The note's words timed to the millisecond; null until the asr service hears it (KEHOACH 10.8). */
+  transcript: TranscriptPayload | null;
 }
 
 export interface BoardCount {

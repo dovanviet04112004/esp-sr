@@ -1037,7 +1037,12 @@
     "noteHeading": "Lời ghi chú · {seconds} giây",
     "noteWhole": "Xem hết",
     "noteFold": "Thu gọn",
-    "noteTextPending": "Chưa có chữ: máy chủ chưa chuyển lời này thành chữ."
+    "noteTextPending": "Chưa có chữ: máy chủ chưa chuyển lời này thành chữ.",
+    "transcriptPlayFrom": "Phát từ {at}",
+    "transcriptSource_ASR": "Chữ do máy nghe, có thể sai · bấm một dòng để nghe từ đó",
+    "transcriptSource_PHRASE": "Câu mẫu căn theo tiếng · bấm một dòng để nghe từ đó",
+    "transcriptSource_PERSON": "Chữ đã được người sửa · bấm một dòng để nghe từ đó",
+    "noteTextNone": "Máy không nghe ra lời nào trong ghi chú này."
   },
   "detectClasses": {
     "person": "người",

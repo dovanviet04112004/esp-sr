@@ -12,6 +12,8 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { CAPTURE_KEYS } from "@/lib/socket";
 
+import { TranscriptPlayer } from "@/components/recording/transcript";
+
 import { BoxedPicture } from "./box-overlay";
 import { mediaUrl, PERMILLE, useClassName, useTakenAt, type CaptureDetail, type CaptureRow } from "./shared";
 
@@ -49,11 +51,14 @@ export function groupsOf(boxes: CaptureRow["boxes"]): ClassGroup[] {
 }
 
 /** A voice note: a slim player, then its words in a box that scrolls past a few lines, so 30 s of speech stays tidy. */
-export function NoteBlock({ capture }: { capture: Pick<CaptureRow, "noteLink" | "noteText"> }) {
+export function NoteBlock({ capture }: { capture: Pick<CaptureRow, "noteLink" | "noteText"> & { transcript?: CaptureDetail["transcript"] } }) {
   const t = useTranslations("captures");
   const [whole, setWhole] = useState(false);
   const text = capture.noteText?.trim() ?? "";
   const long = text.length > kNoteShortChars;
+  if (capture.noteLink && capture.transcript?.segments.length) {
+    return <TranscriptPlayer src={mediaUrl(capture.noteLink)} transcript={capture.transcript} label={t("noteListen")} />;
+  }
   return (
     <div className="flex flex-col gap-2">
       {capture.noteLink ? (
@@ -76,7 +81,7 @@ export function NoteBlock({ capture }: { capture: Pick<CaptureRow, "noteLink" | 
           ) : null}
         </div>
       ) : (
-        <p className="m-0 text-sm text-kumo-subtle">{t("noteTextPending")}</p>
+        <p className="m-0 text-sm text-kumo-subtle">{capture.transcript ? t("noteTextNone") : t("noteTextPending")}</p>
       )}
     </div>
   );

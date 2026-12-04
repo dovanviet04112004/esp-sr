@@ -1037,7 +1037,12 @@
     "noteHeading": "Voice note · {seconds} s",
     "noteWhole": "Show all",
     "noteFold": "Show less",
-    "noteTextPending": "No words yet: the server has not turned this note into text."
+    "noteTextPending": "No words yet: the server has not turned this note into text.",
+    "transcriptPlayFrom": "Play from {at}",
+    "transcriptSource_ASR": "Words heard by the machine, may be wrong · press a line to play from it",
+    "transcriptSource_PHRASE": "The phrase aligned to the audio · press a line to play from it",
+    "transcriptSource_PERSON": "Words corrected by a person · press a line to play from it",
+    "noteTextNone": "The machine heard no words in this note."
   },
   "detectClasses": {
     "person": "person",
