@@ -31,6 +31,7 @@ model User {
   sessions     Session[]
   auditLogs    AuditLog[]
   devices      Device[]
+  jobs         Job[]
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -170,4 +171,47 @@ model Telemetry {
   device        Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
   @@id([deviceId, minute])
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  CANCELLING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+/// One make goal of ml/configs/common/server_goals.json run by a worker (KEHOACH 10.9); the worker writes only its outcome columns.
+model Job {
+  id          String    @id @default(uuid())
+  goal        String
+  group       String
+  params      String[]  @default([])
+  gpu         Boolean   @default(false)
+  status      JobStatus @default(QUEUED)
+  progress    Float?
+  host        String?
+  commit      String?
+  beatAt      DateTime?
+  exitCode    Int?
+  reason      String?
+  logChunks   Int       @default(0)
+  newRuns     String[]  @default([])
+  createdById String?
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+
+  @@index([status, createdAt])
+}
+
+/// A machine that runs jobs, as it last reported itself with the catalogue of its commit (KEHOACH 10.5).
+model Worker {
+  name   String   @id
+  gpu    Boolean
+  commit String
+  goals  Json
+  beatAt DateTime
 }

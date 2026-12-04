@@ -10,4 +10,12 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sr_worker') \gexec
 SELECT format('ALTER ROLE sr_worker PASSWORD %L', :'worker_password') \gexec
 SELECT format('GRANT CONNECT ON DATABASE %I TO sr_worker', :'db') \gexec
 GRANT USAGE ON SCHEMA public TO sr_worker;
+DO $$
+BEGIN
+  IF to_regclass('public."Job"') IS NOT NULL THEN
+    GRANT SELECT ON "Job" TO sr_worker;
+    GRANT UPDATE ("status", "progress", "host", "commit", "beatAt", "exitCode", "reason", "logChunks", "newRuns", "startedAt", "finishedAt") ON "Job" TO sr_worker;
+    GRANT SELECT, INSERT, UPDATE ON "Worker" TO sr_worker;
+  END IF;
+END $$;
 SQL
