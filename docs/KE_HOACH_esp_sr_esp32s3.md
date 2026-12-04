@@ -4104,6 +4104,7 @@ backend/
     │   ├── generated/                # ★ sinh từ contracts/ — commit, không sửa tay (§10.15)
     │   ├── dto/error-body.dto.ts     # khuôn lỗi duy nhất: statusCode, message là mã, fields, path, ts
     │   ├── dto/{pagination, cursor}.dto.ts   # skip/take có trần, con trỏ (khoá, id), đếm có trần (§10.12)
+    │   ├── local-day.ts              # một ngày của bộ lọc theo APP_TIMEZONE thành hai mốc UTC (§10.12)
     │   ├── filters/all-exceptions.filter.ts   # mọi lỗi ra ErrorBody; lỗi lạ chỉ ra INTERNAL_ERROR
     │   ├── decorators/api-docs.decorator.ts   # ApiErrors: mỗi mã lỗi của thao tác một dòng trong Swagger
     │   ├── decorators/{public, roles, scoped, viewer, audited}.decorator.ts   # khai trên route, guard và Swagger đọc lại
@@ -4182,6 +4183,8 @@ frontend/
 │   │                                 #   thứ Kumo không có,
 │   │                                 #   như face attendance; password-field: hiện/ẩn, thước độ mạnh
 │   ├── ui/filter-bar.tsx             # tìm và lọc trên bảng, số đếm trong lựa chọn; tấm trượt trên điện thoại (face attendance)
+│   ├── ui/{date-field.tsx, optional.tsx}   # ô ngày: lịch của Kumo trên máy tính, bánh xe ngày của máy trên điện thoại
+│   ├── ui/notify.ts                  # thông báo nổi: mọi thao tác kết thúc bằng "xong" hay câu lỗi
 │   ├── tables/{data-table.tsx, card-list.tsx}   # bảng trên máy tính, thẻ trên điện thoại, chọn nhiều dòng (face attendance)
 │   ├── devices/{shared.tsx, add-devices.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp thêm, nhận, sửa; thẻ một board
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
@@ -5448,6 +5451,9 @@ tác. Danh sách không qua phép thử là chưa xong, kể cả khi hôm nay n
   im lặng, không bao giờ tải cả bảng.
 - **Số đếm theo lựa chọn** của bộ lọc từ một route `counts` gộp bằng `groupBy`; số chờ trên mục của thanh bên đọc
   cùng route ấy.
+- **Ngày trong bộ lọc là ngày theo múi giờ của hệ** (`APP_TIMEZONE`, mặc định `Asia/Ho_Chi_Minh`), không theo UTC:
+  đồng hồ máy chủ là UTC, còn "hôm nay" của người xem thì không. `api` đổi một ngày thành hai mốc UTC ở đúng một chỗ
+  (`common/local-day.ts`).
 - **Tìm, lọc, sắp nằm trên đường dẫn** (`lib/url-state.ts`): Back từ một bản ghi trả về đúng góc nhìn đang lọc, và
   một đường dẫn gửi cho người khác mở ra đúng góc nhìn ấy.
 - **Chọn nhiều dòng** ở mọi danh sách có thao tác hàng loạt: thanh thao tác hiện số đã chọn; web gửi mã, `api` giải
@@ -5521,6 +5527,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 - **Màn hình cập nhật trực tiếp, không cần tải lại** (face attendance §9.4). Tin của board tới web qua socket.io ở `/ws`;
   mỗi socket chỉ nghe những board người ấy được thấy (`USER`: board của mình). Socket mất thì trang nói rõ và tự nối
   lại; nối lại xong thì tải lại dữ liệu, vì tin gửi lúc socket đứt không bao giờ tới.
+- **Mọi thao tác kết thúc bằng một trong hai câu** (face attendance §9.12): thông báo nổi nói đã xong gì, hay câu lỗi
+  ngay trong hộp đang mở. `api` chỉ trả mã lỗi; `lib/fault.ts` là chỗ duy nhất đổi mã thành câu, theo ngôn ngữ đang
+  dùng. Một ô đang báo lỗi vẫn giữ tên của nó cho trình đọc màn hình.
 - **Lúc tải không có khung trắng và bố cục không nhảy** (face attendance §9.21.6). Trong lúc phiên mở lại, khung app vẽ
   bằng skeleton đúng như sẽ có: thanh bên, thanh trên, thanh tab đáy cùng kích thước bản thật; CSS chọn kiểu điện thoại
   hay máy tính, và cookie `role` nhớ vai lần trước chỉ để vẽ cho đúng số ô, quyền vẫn do token. Phiên mở xong thì chỉ
