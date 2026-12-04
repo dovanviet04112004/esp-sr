@@ -5739,13 +5739,18 @@ Một luật là: **phạm vi** (toàn hệ, nhóm board, hay board của một 
 | Loại | Họ | Tham số | Xét lúc |
 |---|---|---|---|
 | `DEVICE_OFFLINE` | thiết bị | số phút | quét |
+| `DROPS_ABOVE` | thiết bị | số khung và sự kiện rơi từ lúc khởi động | `heartbeat` |
+| `RAM_LOW` | thiết bị | KiB RAM trong thấp nhất | `heartbeat` |
+| `RSSI_WEAK` | thiết bị | dBm | `heartbeat` |
 | `GPS_LOST`, `ANTENNA_OPEN` | thiết bị | — | `up/sensors` |
 | `TEMP_ABOVE` | cảm biến | °C | `up/sensors` |
 | `ADC_ABOVE` | cảm biến | kênh, mV | `up/sensors` |
 | `IR_ACTIVE` | cảm biến | khung giờ theo `APP_TIMEZONE` | `up/sensors` |
 | `GEOFENCE_EXIT` | cảm biến | tâm, bán kính m | `up/sensors` |
 | `DETECTION` | ảnh | lớp, điểm tối thiểu | lần chụp đủ phần |
+| `CAPTURE_STUCK` | ảnh | số giờ một lần chụp còn thiếu phần | quét |
 | `JOB_FAILED` | dữ liệu và job | — | quét |
+| `OTA_FAILED` | dữ liệu và job | — | `up/status` mang `lastOtaResult` lỗi |
 | `SAMPLES_WAITING` | dữ liệu và job | số giờ | quét |
 | `DAILY_SILENT` | lịch | giờ trong ngày | quét |
 
@@ -5755,7 +5760,9 @@ Một luật là: **phạm vi** (toàn hệ, nhóm board, hay board của một 
 - **Hành động**: `NOTIFY` gửi thông báo cho người đặt luật; `TODO` gửi một thông báo cần làm, nằm ở tab Cần làm tới khi
   người bấm Xong; `CAPTURE` gửi lệnh chụp xuống board vừa bắn luật, chỉ `ADMIN` đặt được (`ACTION_NOT_ALLOWED`).
 - **Nguội** tính theo phút cho từng cặp luật và đối tượng: board, job, hay ngày; một cặp bắn nhiều nhất một lần mỗi khoảng
-  nguội, nên "board offline 10 phút" còn offline thì nhắc lại sau mỗi khoảng nguội chứ không mỗi lần quét.
+  nguội, nên "board offline 10 phút" còn offline thì nhắc lại sau mỗi khoảng nguội chứ không mỗi lần quét. Việc xảy ra
+  một lần thì bắn một lần, bất kể nguội: một job hỏng, một ngày im lặng, một kết quả OTA lỗi của một bản firmware.
+  Bộ đếm rơi của `heartbeat` cộng dồn từ lúc khởi động, nên `DROPS_ABOVE` so tổng ấy với ngưỡng thay vì so hai tin.
 - **Quét** là job lặp của BullMQ mỗi `RULES_SWEEP_SECONDS`, một lịch cho mọi tiến trình `api`. Luật xét theo tin tới chạy
   sau khi tin đã ghi; lỗi của luật chỉ ghi log.
 - **Thông báo** là bảng `Notification`: người nhận, loại (`RULE`), mức (`INFO`, `TODO`), luật và đối tượng, chữ do web
