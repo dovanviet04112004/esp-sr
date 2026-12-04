@@ -5484,6 +5484,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 
 | Trang | Cột phải |
 |---|---|
+| Tổng quan | thẻ Thiết bị: số board online, offline, chờ nhận, mỗi số dẫn tới danh sách đã lọc đúng số ấy |
 | Thiết bị | việc treo: board chờ nhận (`ADMIN`, `ENGINEER`), bấm là lọc "Chờ nhận"; board offline, lâu nhất trước, vài dòng đầu, bấm mở board; sau này board chạy bản cũ hơn bản đã phát hành |
 | Ảnh · Ảnh chụp | tổng của tập đang lọc: số lần chụp, số khung; việc treo: board còn ảnh chưa gửi bù, dẫn tới board |
 | Một board | thẻ Thông tin; thẻ Quản lý; về sau bộ lệnh đang gán, bản mới có và nút nâng, lệnh nhanh |
@@ -5493,7 +5494,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | Người nói | phiếu đồng ý sắp hết hạn; công cụ: thêm phiếu |
 | Huấn luyện · Job | job đang chạy và hàng chờ theo GPU, CPU; điều cần biết: `worker` vắng |
 | Phát hành · Rollout | board lỗi của rollout đang chạy |
-| Tổng quan, Dữ liệu, Model, Luật nhắc, Hệ thống | không có |
+| Dữ liệu, Model, Luật nhắc, Hệ thống | không có |
 
 **Máy tính và điện thoại là hai mô hình, không phải một cái thu nhỏ** (chủ repo 03/12: theo đúng luật của face attendance
 §9.12, §9.21). Luật mang sang nguyên, chỉ đổi tên mục cho hệ này:
@@ -5520,6 +5521,11 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 - **Màn hình cập nhật trực tiếp, không cần tải lại** (face attendance §9.4). Tin của board tới web qua socket.io ở `/ws`;
   mỗi socket chỉ nghe những board người ấy được thấy (`USER`: board của mình). Socket mất thì trang nói rõ và tự nối
   lại; nối lại xong thì tải lại dữ liệu, vì tin gửi lúc socket đứt không bao giờ tới.
+- **Lúc tải không có khung trắng và bố cục không nhảy** (face attendance §9.21.6). Trong lúc phiên mở lại, khung app vẽ
+  bằng skeleton đúng như sẽ có: thanh bên, thanh trên, thanh tab đáy cùng kích thước bản thật; CSS chọn kiểu điện thoại
+  hay máy tính, và cookie `role` nhớ vai lần trước chỉ để vẽ cho đúng số ô, quyền vẫn do token. Phiên mở xong thì chỉ
+  phần nội dung đổi. Trong một trang, cột phải có mặt từ khung hình đầu: lúc chờ là skeleton, không có gì treo thì thẻ
+  nói một câu, không biến mất; các phần của trang hỏi dữ liệu song song, không phần nào chờ phần khác về rồi mới hiện.
 - **Mạng yếu là trạng thái thường.** Mẫu thu bằng trình duyệt lúc mất mạng xếp hàng trong IndexedDB, mang `clientKey` do
   máy sinh; `api` gặp khoá trùng thì trả lại đúng mẫu đã có, không báo lỗi; trang nói rõ "đang chờ gửi". Mỗi mẫu trong
   hàng chỉ gửi bằng phiên của chính người đã thu.
