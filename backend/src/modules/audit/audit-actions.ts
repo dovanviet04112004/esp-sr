@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = {
   COMMAND_SET_SEND: "command_set.send",
   RELEASE_UPLOAD: "release.upload",
   RELEASE_PUBLISH: "release.publish",
+  CAPTURE_DELETE: "capture.delete",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -40,6 +41,7 @@ export const AUDIT_SUBJECTS = {
   JOB: "job",
   CHAIN: "chain",
   RELEASE: "release",
+  CAPTURE: "capture",
 } as const;
 
 export type AuditSubject = (typeof AUDIT_SUBJECTS)[keyof typeof AUDIT_SUBJECTS];

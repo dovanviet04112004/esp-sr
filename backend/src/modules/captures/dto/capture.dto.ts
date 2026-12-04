@@ -1,10 +1,10 @@
 import { ApiProperty, ApiPropertyOptional, IntersectionType } from "@nestjs/swagger";
 import { CaptureClock, CaptureMode } from "@prisma/client";
 import { Transform } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsEnum, IsOptional, IsString, Matches, MaxLength } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 
 import { CursorPageDto } from "../../../common/dto/pagination.dto.js";
-import { DEVICE_ID } from "../../devices/dto/device.dto.js";
+import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
 
 const SEARCH_MAX = 64;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -253,4 +253,18 @@ export class CaptureMediaDto {
   @ApiProperty({ description: "Chữ ký HMAC của đường và hạn, base64url", example: "Qm9hcmQgQw" })
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   sig!: string;
+}
+
+export class DeleteCapturesDto {
+  @ApiProperty({ type: [String], description: "Mã các lần chụp cần xoá hẳn, tối đa 500 một lô", example: ["5b1f2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d"] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(BATCH_MAX)
+  @IsUUID("all", { each: true })
+  ids!: string[];
+}
+
+export class DeletedCapturesView {
+  @ApiProperty({ description: "Số lần chụp đã xoá; mã ngoài phạm vi hay đã mất thì không tính", example: 3 })
+  deleted!: number;
 }

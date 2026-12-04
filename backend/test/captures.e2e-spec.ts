@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomInt, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { Readable } from "node:stream";
 import { crc32 } from "node:zlib";
@@ -37,7 +37,7 @@ const PICTURE = Buffer.from(Array.from({ length: 768 }, (_, at) => at % 256));
 const NOTE = Buffer.from(Array.from({ length: 500 }, (_, at) => (at * 7) % 256));
 const RX = new Date("2026-11-11T12:00:10.000Z");
 
-type Who = "engineer" | "owner" | "other";
+type Who = "admin" | "engineer" | "owner" | "other";
 
 /** One chunk of contracts/vision.yaml, as net_mqtt_publish_chunks lays it out; change breaks one field on purpose. */
 function chunk(data: Buffer, index: number, count: number, change: Partial<ChunkHeader> = {}): Buffer {
@@ -145,6 +145,7 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
 
   const as = (who: Who) => ({
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
+    post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
   });
   const up = (deviceId: string, topic: "image" | "note" | "record", body: Buffer | RecordPayload, receivedAt = new Date()) =>
     mqtt.ingest(`sr/${deviceId}/up/${topic}`, Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)), false, receivedAt);
@@ -171,13 +172,18 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
     minio.store = async (bucket, key, bytes) => {
       objects.set(`${bucket}/${key}`, Buffer.from(bytes));
     };
+    minio.remove = async (bucket, keys) => {
+      for (const key of keys) {
+        objects.delete(`${bucket}/${key}`);
+      }
+    };
     minio.read = async (bucket, key, offset = 0, length) => {
       const held = objects.get(`${bucket}/${key}`);
       return held ? Readable.from([held.subarray(offset, length === undefined ? undefined : offset + length)]) : null;
     };
     app.get(EventEmitter2).on(BOARD_FEED, (news: BoardFeed) => feeds.push(news));
     const hash = await hashPassword(PASSWORD);
-    const roles: Record<Who, Role> = { engineer: "ENGINEER", owner: "USER", other: "USER" };
+    const roles: Record<Who, Role> = { admin: "ADMIN", engineer: "ENGINEER", owner: "USER", other: "USER" };
     for (const [who, role] of Object.entries(roles) as [Who, Role][]) {
       const email = `${who}-cap-${run}@test.local`;
       const phone = role === "USER" ? `09${String(randomInt(1e8)).padStart(8, "0")}` : null;
@@ -357,6 +363,46 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       const name = fresh();
       await up(boards.mine, "image", chunk(PICTURE, 0, 1, { seq: name.seq, flags: CHUNK_FLAG_PREVIEW }));
       assert.equal(await db.captureArrival.count({ where: { deviceId: boards.mine, captureSeq: BigInt(name.seq) } }), 0);
+    });
+  });
+
+  describe("delete", () => {
+    const photo = async (picture: Buffer) => {
+      const name = fresh();
+      await up(boards.mine, "image", chunk(picture, 0, 1, { seq: name.seq }));
+      await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq, imageBytes: picture.length }), RX);
+      const [held] = (await capturesOf(boards.mine)).filter((one) => one.captureSeq === BigInt(name.seq));
+      assert.ok(held);
+      return { held, name };
+    };
+
+    it("lets only ADMIN delete a batch for good: rows, boxes, arrivals, a file another capture shares stays", async () => {
+      const { held, name } = await photo(PICTURE);
+      await photo(PICTURE);
+      for (const who of ["engineer", "owner"] as const) {
+        const refused = await as(who).post("/api/captures/delete").send({ ids: [held.id] });
+        assert.equal(refused.status, 403, `${who} may not delete`);
+      }
+      assert.ok(await db.capture.findUnique({ where: { id: held.id } }), "a refused delete keeps the capture");
+      const res = await as("admin").post("/api/captures/delete").send({ ids: [held.id, randomUUID()] });
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.body, { deleted: 1 });
+      assert.equal(await db.capture.findUnique({ where: { id: held.id } }), null);
+      assert.equal(await db.detection.count({ where: { captureId: held.id } }), 0);
+      assert.equal(await db.captureArrival.count({ where: { deviceId: boards.mine, boot: 7n, captureSeq: BigInt(name.seq) } }), 0);
+      assert.ok(objects.has(`captures/${held.imageKey}`), "the same picture kept by another capture keeps its file");
+      const row = await db.auditLog.findFirst({ where: { action: "capture.delete", subjectId: held.id } });
+      assert.deepEqual((row?.meta as { ids: string[] } | undefined)?.ids, [held.id]);
+      assert.ok(feeds.some((one) => one.feed === "capture" && one.deviceId === boards.mine));
+    });
+
+    it("removes the file of a picture no capture holds any more", async () => {
+      const only = randomBytes(PICTURE.length);
+      const { held } = await photo(only);
+      assert.ok(objects.has(`captures/${held.imageKey}`));
+      const res = await as("admin").post("/api/captures/delete").send({ ids: [held.id] });
+      assert.deepEqual(res.body, { deleted: 1 });
+      assert.ok(!objects.has(`captures/${held.imageKey}`));
     });
   });
 

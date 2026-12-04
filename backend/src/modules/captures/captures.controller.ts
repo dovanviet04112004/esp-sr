@@ -1,9 +1,11 @@
-import { Controller, Get, Headers, HttpStatus, Param, Query, Res, StreamableFile } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Post, Query, Res, StreamableFile } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
+import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Public } from "../../common/decorators/public.decorator.js";
+import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { CapturesService, type CaptureFile } from "./captures.service.js";
@@ -14,6 +16,8 @@ import {
   CaptureMediaDto,
   CapturePageView,
   CaptureView,
+  DeleteCapturesDto,
+  DeletedCapturesView,
   ListCapturesDto,
 } from "./dto/capture.dto.js";
 
@@ -46,6 +50,22 @@ export class CapturesController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED)
   counts(@Query() query: CaptureFilterDto, @CurrentViewer() viewer: Viewer): Promise<CaptureCountsView> {
     return this.captures.counts(viewer, query);
+  }
+
+  @Post("delete")
+  @Roles("ADMIN")
+  @HttpCode(HttpStatus.OK)
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Xoá hẳn một lô lần chụp: dòng, khung nhận diện, phần đã tới và tệp ảnh, lời ghi chú",
+    description:
+      "Chỉ ADMIN. Mã ngoài phạm vi hay đã mất thì bỏ qua và không tính. Một dòng kiểm toán capture.delete mang các mã. Board không " +
+      "gửi lại vì mỗi lần chụp đã được ack; tệp trên thẻ của board còn nguyên.",
+  })
+  @ApiOkResponse({ type: DeletedCapturesView, description: "Số lần chụp đã xoá" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN)
+  remove(@Body() body: DeleteCapturesDto, @CurrentViewer() viewer: Viewer): Promise<DeletedCapturesView> {
+    return this.captures.remove(viewer, body.ids);
   }
 
   @Get(":id")

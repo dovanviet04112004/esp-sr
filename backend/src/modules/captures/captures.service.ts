@@ -1,7 +1,8 @@
 import type { Readable } from "node:stream";
 
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Prisma, type Capture, type CaptureMode, type Detection, type Device } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
@@ -12,6 +13,9 @@ import { MinioService } from "../../common/storage/minio.service.js";
 import { SignedLinks } from "../../common/storage/signed-link.js";
 import type { Env } from "../../config/env.schema.js";
 import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
+import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
+import { AuditService } from "../audit/audit.service.js";
+import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { CAPTURE_BUCKET } from "./capture-intake.service.js";
 import type {
   CaptureBoardCountView,
@@ -19,6 +23,7 @@ import type {
   CaptureDetailView,
   CaptureFilterDto,
   CaptureView,
+  DeletedCapturesView,
   ListCapturesDto,
 } from "./dto/capture.dto.js";
 
@@ -94,11 +99,15 @@ function rangeOf(header: string | undefined, bytes: number): { start: number; en
 /** Board C's captures as people read them: a list, its counts, one capture, and its files through signed links (KEHOACH 10.12). */
 @Injectable()
 export class CapturesService {
+  private readonly log = new Logger(CapturesService.name);
+
   constructor(
     private readonly db: PrismaService,
     private readonly minio: MinioService,
     private readonly links: SignedLinks,
     private readonly config: ConfigService<Env, true>,
+    private readonly audit: AuditService,
+    private readonly bus: EventEmitter2,
   ) {}
 
   /** One page of the captures this viewer may see, newest first, matched and filtered in SQL. */
@@ -170,6 +179,43 @@ export class CapturesService {
     };
   }
 
+  /** Delete for good the captures among ids this viewer may see: rows, boxes and arrivals at once, then the files no row
+   *  points at any more (KEHOACH 10.6). The board never sends them again, since each was acked. */
+  async remove(viewer: Viewer, ids: string[]): Promise<DeletedCapturesView> {
+    const found = await this.db.capture.findMany({
+      where: { id: { in: ids }, device: this.seen(viewer) },
+      select: { id: true, deviceId: true, boot: true, captureSeq: true, imageKey: true, noteKey: true, device: { select: { ownerId: true } } },
+    });
+    if (found.length === 0) {
+      return { deleted: 0 };
+    }
+    const gone = found.map((one) => one.id);
+    await this.db.$transaction([
+      this.db.capture.deleteMany({ where: { id: { in: gone } } }),
+      this.db.captureArrival.deleteMany({
+        where: { OR: found.map((one) => ({ deviceId: one.deviceId, boot: one.boot, captureSeq: one.captureSeq })) },
+      }),
+    ]);
+    await this.audit.record({
+      actorId: viewer.userId,
+      action: AUDIT_ACTIONS.CAPTURE_DELETE,
+      subject: AUDIT_SUBJECTS.CAPTURE,
+      subjectId: gone[0],
+      meta: { count: gone.length, ids: gone },
+    });
+    await this.dropFiles(found.flatMap((one) => [one.imageKey, one.noteKey]).filter((key): key is string => key !== null));
+    for (const board of new Map(found.map((one) => [one.deviceId, one.device.ownerId])).entries()) {
+      this.bus.emit(BOARD_FEED, {
+        feed: "capture",
+        deviceId: board[0],
+        ownerId: board[1],
+        active: true,
+        body: { removed: gone },
+      } satisfies BoardFeed);
+    }
+    return { deleted: gone.length };
+  }
+
   /** A capture's picture or note, all of it or the byte range asked, when the link's signature opens it.
    *  @return the stream and its headers, with the seconds a browser may keep it */
   async open(id: string, file: CaptureFile, exp: string, sig: string, range?: string): Promise<Media & { keepS: number }> {
@@ -200,6 +246,24 @@ export class CapturesService {
   }
 
   // A USER sees the captures of boards taken in and given to them, as their device list shows (KEHOACH 10.4).
+  // Files are named by their sha256, so a same picture kept by another capture keeps its file.
+  private async dropFiles(keys: string[]): Promise<void> {
+    if (keys.length === 0) {
+      return;
+    }
+    const [captures, arrivals] = await Promise.all([
+      this.db.capture.findMany({ where: { OR: [{ imageKey: { in: keys } }, { noteKey: { in: keys } }] }, select: { imageKey: true, noteKey: true } }),
+      this.db.captureArrival.findMany({ where: { objectKey: { in: keys } }, select: { objectKey: true } }),
+    ]);
+    const kept = new Set([...captures.flatMap((one) => [one.imageKey, one.noteKey]), ...arrivals.map((one) => one.objectKey)]);
+    const unused = [...new Set(keys)].filter((key) => !kept.has(key));
+    try {
+      await this.minio.remove(CAPTURE_BUCKET, unused);
+    } catch (err) {
+      this.log.warn(`capture files left in MinIO: ${unused.length}: ${String(err)}`);
+    }
+  }
+
   private seen(viewer: Viewer): Prisma.DeviceWhereInput {
     return viewer.role === "USER" ? { ownerId: viewer.userId, status: "ACTIVE" } : {};
   }
