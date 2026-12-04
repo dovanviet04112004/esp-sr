@@ -15,6 +15,7 @@ export const JOB = {
   deliver: "deliver",
   sweep: "sweep",
   note: "note",
+  realign: "realign",
   check: "check",
   phrase: "phrase",
   retain: "retain",

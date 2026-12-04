@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
+import type { Prisma } from "@prisma/client";
 import type { Queue } from "bullmq";
 import request from "supertest";
 
@@ -272,5 +273,28 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
     assert.equal(held.noteText, null);
     assert.equal(held.failed, "TRANSCRIPT_INVALID");
     assert.equal(calls.bad, 1, "an answer off the contract is not asked for again");
+  });
+
+  it("aligns again a note heard while the aligner was away, and marks one it refuses so it is not asked twice", async () => {
+    const refusedText = `${HEARD.text} ${NOT_SAID}`;
+    const unheard = { ...HEARD, segments: [{ ...HEARD.segments[0], text: refusedText }], text: refusedText };
+    await db.capture.update({ where: { id: ids.good }, data: { transcript: HEARD as unknown as Prisma.InputJsonValue } });
+    await db.capture.update({ where: { id: ids.bad }, data: { transcript: unheard as unknown as Prisma.InputJsonValue } });
+    await app.get(TranscribeService).sweep();
+    const modelOf = async (id: string) =>
+      ((await db.capture.findUniqueOrThrow({ where: { id }, select: { transcript: true } })).transcript as unknown as TranscriptPayload).model;
+    for (let waited = 0; waited < WAIT_MS && !((await modelOf(ids.good)).includes("|") && (await modelOf(ids.bad)).includes("|")); waited += POLL_MS) {
+      await sleep(POLL_MS);
+    }
+    const good = (await db.capture.findUniqueOrThrow({ where: { id: ids.good }, select: { transcript: true } })).transcript;
+    assert.deepEqual(good, { ...HEARD, ...timedBy(HEARD, alignedOf([HEARD.text])), model: `${HEARD.model}|${ALIGN_MODEL}` }, "Whisper's words, the aligner's times");
+    const bad = (await db.capture.findUniqueOrThrow({ where: { id: ids.bad }, select: { transcript: true } })).transcript as unknown as TranscriptPayload;
+    assert.equal(bad.model, `${HEARD.model}|unaligned`);
+    assert.deepEqual(bad.words, HEARD.words, "a refused note keeps Whisper's times");
+    const asked = calls.good;
+    await app.get(TranscribeService).sweep();
+    await sleep(POLL_MS * 5);
+    assert.equal(calls.good, asked, "aligning again never hears the note again");
+    assert.equal(await modelOf(ids.bad), `${HEARD.model}|unaligned`, "a marked note is not asked again");
   });
 });

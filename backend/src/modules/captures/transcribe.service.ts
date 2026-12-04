@@ -30,6 +30,10 @@ import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { CAPTURE_BUCKET, NOTE_STORED } from "./capture-intake.service.js";
 
 const MS_PER_S = 1000;
+// A transcript's model names the hearing model, then the aligning one after this mark (KEHOACH 10.8).
+const MODEL_JOIN = "|";
+// Put in the aligner's place when it refused the words, so the sweep does not ask again.
+const UNALIGNED = "unaligned";
 // A sweep queues this many notes at most; the rest wait for the next one.
 const SWEEP_BATCH = 200;
 
@@ -74,7 +78,7 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
       this.log.warn("no ASR_URL: notes stay without words");
       return;
     }
-    this.worker = new Worker<NoteJob>(QUEUE.transcribe, (job) => this.hear(job), {
+    this.worker = new Worker<NoteJob>(QUEUE.transcribe, (job) => (job.name === JOB.realign ? this.realign(job) : this.hear(job)), {
       connection: this.redis.client,
       prefix: this.prefix,
       concurrency: 1,
@@ -100,15 +104,20 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     if (!this.asrUrl) {
       return;
     }
-    const held = await this.queue.getJob(captureId);
-    // A failed job keeps its id, so it is cleared for the note to be tried again.
+    await this.enqueue(JOB.note, captureId, captureId);
+  }
+
+  // The job id names the note, so one waiting already is not queued twice; a failed one keeps its id and is cleared.
+  private async enqueue(name: string, captureId: string, jobId: string): Promise<void> {
+    const held = await this.queue.getJob(jobId);
     if (held && (await held.isFailed())) {
       await held.remove();
     }
-    await this.queue.add(JOB.note, { captureId } satisfies NoteJob, { jobId: captureId });
+    await this.queue.add(name, { captureId } satisfies NoteJob, { jobId });
   }
 
-  /** Queue every note still without words, the newest first, as many as one sweep takes. */
+  /** Queue every note still without words, the newest first, as many as one sweep takes; with an aligner, also every note
+   *  whose words kept Whisper's times because it was heard while the aligner was away (KEHOACH 10.8). */
   async sweep(): Promise<void> {
     try {
       const notes = await this.db.capture.findMany({
@@ -119,6 +128,22 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
       });
       for (const note of notes) {
         await this.ask(note.id);
+      }
+      if (!this.speech.aligns) {
+        return;
+      }
+      const unaligned = await this.db.capture.findMany({
+        where: {
+          noteKey: { not: null },
+          transcript: { path: ["source"], equals: "ASR" },
+          NOT: { transcript: { path: ["model"], string_contains: MODEL_JOIN } },
+        },
+        orderBy: { listedAt: "desc" },
+        take: SWEEP_BATCH,
+        select: { id: true },
+      });
+      for (const note of unaligned) {
+        await this.enqueue(JOB.realign, note.id, `${JOB.realign}-${note.id}`);
       }
     } catch (error) {
       this.log.warn(`sweep of notes without words failed: ${(error as Error).message}`);
@@ -217,6 +242,28 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     this.tell(capture);
   }
 
+  /** Align a note's words heard while the aligner was away; its words stay, only their times change. A refusal marks the
+   *  model so the note is not asked again; an aligner that is down fails the job, and a later sweep queues it again. */
+  private async realign(job: Job<NoteJob>): Promise<void> {
+    const capture = await this.db.capture.findUnique({
+      where: { id: job.data.captureId },
+      select: { id: true, deviceId: true, noteKey: true, transcript: true, device: { select: { ownerId: true } } },
+    });
+    const heard = capture?.transcript as TranscriptPayload | null | undefined;
+    if (!capture?.noteKey || !heard || heard.source !== "ASR" || heard.model.includes(MODEL_JOIN)) {
+      return;
+    }
+    const stream = await this.minio.read(CAPTURE_BUCKET, capture.noteKey);
+    if (!stream) {
+      throw new UnrecoverableError("NOTE_MISSING");
+    }
+    const aligned = await this.speech.align(await bytesOf(stream), heard.segments.map((line) => line.text));
+    const timedAgain = aligned ? transcriptSchema.safeParse({ ...timed(heard, aligned), model: `${heard.model}${MODEL_JOIN}${aligned.model}` }) : null;
+    const transcript = timedAgain?.success ? timedAgain.data : { ...heard, model: `${heard.model}${MODEL_JOIN}${UNALIGNED}` };
+    await this.db.capture.update({ where: { id: capture.id }, data: { transcript: transcript as unknown as Prisma.InputJsonValue } });
+    this.tell(capture);
+  }
+
   // Whisper's word times can collapse onto one moment (measurements/tts_engines.md §7), so the aligner's replace them;
   // when it refuses the text, as for a sentence Whisper made up, or is not there, Whisper's stay.
   private async retimed(wav: Buffer, heard: TranscriptPayload): Promise<TranscriptPayload | null> {
@@ -225,7 +272,7 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     }
     try {
       const aligned = await this.speech.align(wav, heard.segments.map((line) => line.text));
-      const checked = aligned ? transcriptSchema.safeParse({ ...timed(heard, aligned), model: `${heard.model}|${aligned.model}` }) : null;
+      const checked = aligned ? transcriptSchema.safeParse({ ...timed(heard, aligned), model: `${heard.model}${MODEL_JOIN}${aligned.model}` }) : null;
       return checked?.success ? checked.data : null;
     } catch (error) {
       this.log.warn(`words keep the asr times: ${(error as Error).message}`);
