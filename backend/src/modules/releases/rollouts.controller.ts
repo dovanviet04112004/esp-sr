@@ -9,6 +9,7 @@ import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import {
   BoardUpdateView,
+  FleetTargetView,
   ListReleaseBoardsDto,
   ListRolloutsDto,
   OfferReleaseDto,
@@ -18,12 +19,17 @@ import {
   ReleaseLinkDto,
   RolloutCountsView,
   RolloutPageView,
+  UpdateTargetDto,
 } from "./dto/rollout.dto.js";
 import { RolloutsService } from "./rollouts.service.js";
 
 const RELEASE_PARAM = { name: "id", description: "Mã bản phát hành", example: "3c1e9f2a-5b7d-4e8f-a1b2-c3d4e5f6a7b8" } as const;
 const DEVICE_PARAM = { name: "deviceId", description: "Mã board", example: "sr-30eda01e4630" } as const;
 const BINARY = { schema: { type: "string", format: "binary" } } as const;
+const REFUSALS =
+  "DEVICE_NOT_ACTIVE, DEVICE_OFFLINE, RELEASE_WRONG_TARGET (bản cho chip hay board khác), RELEASE_ALREADY_RUNNING, RELEASE_NEEDS_FIRMWARE " +
+  "(MODELS cần firmware từ minFwVersion), OTA_IN_PROGRESS, BROKER_DOWN. api không có BOARD_API_URL thì OTA_OFF. Mỗi board được mời một " +
+  "dòng kiểm toán release.offer.";
 const STATES =
   "Trạng thái suy lúc đọc từ up/status board gửi sau lời mời (KẾ HOẠCH §10.10): DONE, WAITING, EXPIRED, UPDATING, ROLLED_BACK, FAILED kèm mã, INTERRUPTED.";
 
@@ -63,14 +69,26 @@ export class ReleaseRolloutController {
   @ApiOperation({
     summary: "Mời một bản tới một lô board: api gửi down/ota mang link tải ký có hạn tới từng board mời được",
     description:
-      "Board không mời được nằm trong refused kèm mã: DEVICE_NOT_FOUND, DEVICE_NOT_ACTIVE, DEVICE_OFFLINE, RELEASE_WRONG_TARGET (bản cho chip " +
-      "hay board khác), RELEASE_ALREADY_RUNNING, RELEASE_NEEDS_FIRMWARE (MODELS cần firmware từ minFwVersion), OTA_IN_PROGRESS, BROKER_DOWN. " +
-      "api không có BOARD_API_URL thì OTA_OFF. Mỗi board được mời một dòng kiểm toán release.offer.",
+      `Board không mời được nằm trong refused kèm mã: DEVICE_NOT_FOUND, ${REFUSALS}`,
   })
   @ApiOkResponse({ type: OfferResultView, description: "Board đã mời và board bị từ chối" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
   offer(@Param("id", ParseUUIDPipe) id: string, @Body() body: OfferReleaseDto, @CurrentViewer() viewer: Viewer): Promise<OfferResultView> {
     return this.rollouts.offer(id, body.deviceIds, viewer);
+  }
+
+  @Post(":id/offer-all")
+  @HttpCode(HttpStatus.OK)
+  @AuditedInService()
+  @ApiParam(RELEASE_PARAM)
+  @ApiOperation({
+    summary: "Mời một bản tới mọi board đã nhận cùng chip và board mời được ngay, như nút của trang một bản",
+    description: `Board không mời được không nằm trong refused; mã của board mời mà hỏng giữa chừng có ở refused. ${REFUSALS}`,
+  })
+  @ApiOkResponse({ type: OfferResultView, description: "Board đã mời và board hỏng lúc mời" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
+  offerAll(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<OfferResultView> {
+    return this.rollouts.offerAll(id, viewer);
   }
 }
 
@@ -90,6 +108,28 @@ export class RolloutsController {
     return this.rollouts.list(query);
   }
 
+  @Get("fleet")
+  @ApiOperation({
+    summary: "Thẻ Bản cập nhật: mỗi chip và board có bản phát hành, bản firmware và ảnh model mới nhất, và board của nó đứng đâu so với chúng",
+  })
+  @ApiOkResponse({ type: [FleetTargetView], description: "Mỗi đích một mục, theo chip rồi board" })
+  fleet(): Promise<FleetTargetView[]> {
+    return this.rollouts.fleet();
+  }
+
+  @Post("update")
+  @HttpCode(HttpStatus.OK)
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Đưa mọi board của một chip và board lên một bước: firmware mới nhất nếu chưa chạy, không thì ảnh model mới nhất",
+    description: `Board đã chạy cả hai bản mới nhất không được nhắc tới. ${REFUSALS}`,
+  })
+  @ApiOkResponse({ type: OfferResultView, description: "Board đã mời và board không mời được kèm mã" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  updateTarget(@Body() body: UpdateTargetDto, @CurrentViewer() viewer: Viewer): Promise<OfferResultView> {
+    return this.rollouts.updateTarget(body.chip, body.board, viewer);
+  }
+
   @Get("counts")
   @ApiOperation({ summary: "Số board đã được mời theo trạng thái: đang chạy, xong, lỗi" })
   @ApiOkResponse({ type: RolloutCountsView, description: "Số đếm trên mọi lời mời gần nhất" })
@@ -107,6 +147,20 @@ export class RolloutsController {
   @ApiErrors(HttpStatus.NOT_FOUND)
   board(@Param("deviceId") deviceId: string): Promise<BoardUpdateView> {
     return this.rollouts.board(deviceId);
+  }
+
+  @Post(":deviceId/update")
+  @HttpCode(HttpStatus.OK)
+  @AuditedInService()
+  @ApiParam(DEVICE_PARAM)
+  @ApiOperation({
+    summary: "Đưa một board lên một bước: firmware mới nhất của chip và board ấy nếu chưa chạy, không thì ảnh model mới nhất",
+    description: `Board đã chạy cả hai bản mới nhất thì RELEASE_ALREADY_RUNNING ở refused. ${REFUSALS}`,
+  })
+  @ApiOkResponse({ type: OfferResultView, description: "Board đã mời, hay lý do nó chưa mời được" })
+  @ApiErrors(HttpStatus.NOT_FOUND)
+  updateBoard(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<OfferResultView> {
+    return this.rollouts.updateBoard(deviceId, viewer);
   }
 }
 

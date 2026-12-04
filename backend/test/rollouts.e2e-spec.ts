@@ -248,6 +248,36 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     );
   });
 
+  it("sums up each target and brings its boards one step on, one board or all of them", async () => {
+    const before = await as("engineer").get("/api/rollouts/fleet");
+    assert.equal(before.status, 200, before.text);
+    const mine = (before.body as { chip: string; board: string }[]).find((one) => one.chip === "esp32s3" && one.board === board) as Record<string, unknown>;
+    assert.deepEqual(
+      { firmware: (mine.firmware as { version: string }).version, models: (mine.models as { version: string }).version },
+      { firmware: "0.2.0", models: `img-${run}` },
+    );
+    assert.deepEqual([mine.boards, mine.current, mine.behind, mine.updating, mine.offline], [3, 0, 0, 2, 1]);
+    assert.equal((await as("engineer").get(`/api/releases/${releases.firmware.id}`)).body.running, 1, "s3a runs the firmware");
+    const busy = await as("engineer").post(`/api/rollouts/${boards.s3a}/update`);
+    assert.deepEqual(busy.body.refused, [{ deviceId: boards.s3a, code: "OTA_IN_PROGRESS" }]);
+    const stale = { otaOfferedAt: new Date(Date.now() - 2 * WAIT_MS), otaLinkExpiresAt: new Date(Date.now() - 1000), otaReportAt: null };
+    await db.device.updateMany({ where: { deviceId: { in: [boards.s3a, boards.s3b] } }, data: stale });
+    const one = await as("engineer").post(`/api/rollouts/${boards.s3a}/update`);
+    assert.deepEqual(one.body, { offered: [boards.s3a], refused: [] });
+    assert.equal(offersTo(boards.s3a).at(-1)?.kind, "MODELS", "s3a runs the newest firmware, so its step is the models");
+    const all = await as("engineer").post("/api/rollouts/update").send({ chip: "esp32s3", board });
+    assert.equal(all.status, 200, all.text);
+    assert.deepEqual(all.body.offered, [boards.s3b]);
+    assert.deepEqual(
+      Object.fromEntries((all.body.refused as { deviceId: string; code: string }[]).map((r) => [r.deviceId, r.code])),
+      { [boards.off]: "DEVICE_OFFLINE", [boards.s3a]: "OTA_IN_PROGRESS" },
+    );
+    assert.equal(offersTo(boards.s3b).at(-1)?.kind, "FIRMWARE");
+    const s31 = await as("engineer").post(`/api/releases/${releases.s31.id}/offer-all`);
+    assert.deepEqual(s31.body, { offered: [boards.s31], refused: [] }, "the S31 release reaches the S31 board alone");
+    assert.equal((await as("user").post("/api/rollouts/update").send({ chip: "esp32s3", board })).status, 403);
+  });
+
   it("states an offer as KEHOACH 10.10's table reads it", () => {
     const firmware = { kind: "FIRMWARE" as const, version: "0.2.0" };
     const now = Date.now();

@@ -118,6 +118,9 @@ export class ReleaseRowView {
   @ApiProperty({ format: "uuid", description: "Mã bản phát hành", example: RELEASE_ID_EXAMPLE })
   id!: string;
 
+  @ApiProperty({ description: "Số board đã nhận cùng chip và board đang chạy đúng bản này, theo báo cuối của chúng", example: 3 })
+  running!: number;
+
   @ApiProperty(KIND_DOC)
   kind!: ReleaseKind;
 

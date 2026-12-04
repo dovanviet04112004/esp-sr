@@ -3,7 +3,7 @@ import { ReleaseKind } from "@prisma/client";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, Matches, MaxLength } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
-import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
+import { BATCH_MAX, BOARD, CHIPS, DEVICE_ID } from "../../devices/dto/device.dto.js";
 
 const SEARCH_MAX = 64;
 const RELEASE_ID_EXAMPLE = "3c1e9f2a-5b7d-4e8f-a1b2-c3d4e5f6a7b8";
@@ -238,4 +238,63 @@ export class ReleaseLinkDto {
   @ApiProperty({ description: "Chữ ký HMAC của đường và hạn, base64url", example: "Qm9hcmQgQw" })
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   sig!: string;
+}
+
+export class UpdateTargetDto {
+  @ApiProperty({ enum: CHIPS, description: "Chip của đích", example: "esp32s3" })
+  @IsIn(CHIPS)
+  chip!: string;
+
+  @ApiProperty({ description: "Loại board của đích, như B hay C", example: "C" })
+  @Matches(BOARD)
+  board!: string;
+}
+
+export class FleetBoardView {
+  @ApiProperty({ description: "Mã board", example: DEVICE_EXAMPLE })
+  deviceId!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên dễ nhớ của board", example: "Board C phòng khách" })
+  name!: string | null;
+
+  @ApiProperty({ type: OfferReleaseBriefView, description: "Bản board sẽ được mời: firmware mới nhất nếu chưa chạy, không thì ảnh model mới nhất" })
+  step!: OfferReleaseBriefView;
+}
+
+export class FleetTargetView {
+  @ApiProperty({ enum: CHIPS, description: "Chip của đích", example: "esp32s3" })
+  chip!: string;
+
+  @ApiProperty({ description: "Loại board của đích", example: "C" })
+  board!: string;
+
+  @ApiPropertyOptional({ type: OfferReleaseBriefView, nullable: true, description: "Bản firmware mới nhất của đích, trống khi chưa có" })
+  firmware!: OfferReleaseBriefView | null;
+
+  @ApiPropertyOptional({ type: OfferReleaseBriefView, nullable: true, description: "Ảnh model mới nhất của đích, trống khi chưa có" })
+  models!: OfferReleaseBriefView | null;
+
+  @ApiProperty({ description: "Số board đã nhận của đích", example: 12 })
+  boards!: number;
+
+  @ApiProperty({ description: "Số board chạy cả firmware và ảnh model mới nhất", example: 9 })
+  current!: number;
+
+  @ApiProperty({ description: "Số board chưa lên và mời được ngay", example: 2 })
+  behind!: number;
+
+  @ApiProperty({ description: "Số board chưa lên vì đang cập nhật", example: 1 })
+  updating!: number;
+
+  @ApiProperty({ description: "Số board chưa lên và đang offline nên chưa mời được", example: 0 })
+  offline!: number;
+
+  @ApiProperty({ description: "Số board chưa lên vì lý do khác, như ảnh model cần firmware mới hơn", example: 0 })
+  blocked!: number;
+
+  @ApiProperty({ description: "Số board có lời mời gần nhất kết thúc mà chưa lên bản (lỗi, bị quay về, bị ngắt, hết hạn)", example: 0 })
+  failed!: number;
+
+  @ApiProperty({ type: [FleetBoardView], description: "Tối đa 20 board mời được ngay, theo mã board, cho hộp xác nhận" })
+  behindBoards!: FleetBoardView[];
 }

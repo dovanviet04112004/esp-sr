@@ -29,9 +29,10 @@ type Held = Release & { createdBy: { id: string; name: string } | null; chain: {
 type Target = Pick<Release, "kind" | "chip" | "board">;
 type SentBy = { machine: string; commit: string; chainId: string | null };
 
-function rowOf(release: Held): ReleaseRowView {
+function rowOf(release: Held, running = 0): ReleaseRowView {
   return {
     id: release.id,
+    running,
     kind: release.kind,
     chip: release.chip,
     board: release.board,
@@ -49,8 +50,8 @@ function rowOf(release: Held): ReleaseRowView {
   };
 }
 
-function viewOf(release: Held): ReleaseView {
-  return { ...rowOf(release), contents: release.contents as unknown as ReleaseContents };
+function viewOf(release: Held, running = 0): ReleaseView {
+  return { ...rowOf(release, running), contents: release.contents as unknown as ReleaseContents };
 }
 
 @Injectable()
@@ -93,7 +94,8 @@ export class ReleasesService {
       }),
       this.db.release.count({ where, take: COUNT_CEILING + 1 }),
     ]);
-    return { rows: rows.map(rowOf), ...countedTo(found) };
+    const running = await this.runningOf(rows);
+    return { rows: rows.map((row) => rowOf(row, running.get(row.id))), ...countedTo(found) };
   }
 
   /** How many releases each kind and each chip has, for the filter's choices. */
@@ -116,7 +118,22 @@ export class ReleasesService {
     if (!release) {
       throw new NotFoundException("RELEASE_NOT_FOUND");
     }
-    return viewOf(release);
+    return viewOf(release, (await this.runningOf([release])).get(release.id));
+  }
+
+  // How many boards taken in run each release, by what their status and heartbeat last said (KEHOACH 10.10).
+  private async runningOf(releases: Pick<Release, "id" | "kind" | "chip" | "board" | "version">[]): Promise<Map<string, number>> {
+    if (releases.length === 0) {
+      return new Map();
+    }
+    const [firmware, models] = await Promise.all([
+      this.db.device.groupBy({ by: ["chip", "board", "fwVersion"], where: { status: "ACTIVE" }, _count: { _all: true } }),
+      this.db.device.groupBy({ by: ["chip", "board", "modelsVersion"], where: { status: "ACTIVE" }, _count: { _all: true } }),
+    ]);
+    const key = (chip: string | null, board: string | null, version: string | null) => `${chip}|${board}|${version}`;
+    const fw = new Map(firmware.map((one) => [key(one.chip, one.board, one.fwVersion), one._count._all]));
+    const md = new Map(models.map((one) => [key(one.chip, one.board, one.modelsVersion), one._count._all]));
+    return new Map(releases.map((one) => [one.id, (one.kind === "MODELS" ? md : fw).get(key(one.chip, one.board, one.version)) ?? 0]));
   }
 
   /** Check a machine's file, keep it in MinIO and register it under that machine; the row names the file only once the

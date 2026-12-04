@@ -28,6 +28,7 @@ import { MqttService } from "../mqtt/mqtt.service.js";
 import {
   RELEASE_BOARD_SHOWS,
   type BoardUpdateView,
+  type FleetTargetView,
   type ListReleaseBoardsDto,
   type ListRolloutsDto,
   type NewestReleaseView,
@@ -61,6 +62,9 @@ const GROUP: Record<RolloutState, RolloutShow> = {
 };
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 const OFFERED_BY = { select: { id: true, name: true } } as const;
+const HELD_WITH = { otaRelease: true, otaOfferedBy: OFFERED_BY } as const;
+// The boards behind that a fleet entry names, for its confirmation; the rest are counted.
+const FLEET_NAMES = 20;
 
 type Offered = Pick<
   Device,
@@ -68,6 +72,17 @@ type Offered = Pick<
 >;
 type Target = Pick<Release, "id" | "kind" | "version">;
 type Held = Device & { otaRelease: Release | null; otaOfferedBy: { id: string; name: string } | null };
+type Newest = Partial<Record<"FIRMWARE" | "MODELS", Release>>;
+
+/** The release that brings a board one step on: the newest firmware when it runs another, else the newest models. */
+function stepOf(device: Pick<Device, "fwVersion" | "modelsVersion">, newest: Newest): Release | null {
+  for (const release of [newest.FIRMWARE, newest.MODELS]) {
+    if (release && !runs(device, release)) {
+      return release;
+    }
+  }
+  return null;
+}
 
 /** Whether the board runs the release: fw for firmware, the models image for models. */
 function runs(device: Pick<Device, "fwVersion" | "modelsVersion">, release: Pick<Release, "kind" | "version">): boolean {
@@ -146,49 +161,107 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     clearInterval(this.timer);
   }
 
-  /** Offer release to each board that may take it now; the rest come back with the reason (KEHOACH 10.10). */
+  /** Offer release to each named board that may take it now; the rest come back with the reason (KEHOACH 10.10). */
   async offer(releaseId: string, deviceIds: string[], viewer: Viewer): Promise<OfferResultView> {
-    const release = await this.db.release.findUnique({ where: { id: releaseId } });
-    if (!release) {
-      throw new NotFoundException("RELEASE_NOT_FOUND");
-    }
+    const release = await this.releaseOf(releaseId);
+    const wanted = [...new Set(deviceIds)];
+    const devices = await this.db.device.findMany({ where: { deviceId: { in: wanted } }, include: HELD_WITH });
+    const byId = new Map(devices.map((one) => [one.deviceId, one]));
+    const missing = wanted.filter((one) => !byId.has(one)).map((deviceId) => ({ deviceId, code: "DEVICE_NOT_FOUND" }));
+    const done = await this.offerEach(devices.map((device) => ({ device, release })), viewer.userId);
+    return { offered: done.offered, refused: [...missing, ...done.refused] };
+  }
+
+  /** Offer release to every board of its chip and board that may take it now, as a release's page asks (KEHOACH 10.10). */
+  async offerAll(releaseId: string, viewer: Viewer): Promise<OfferResultView> {
+    const release = await this.releaseOf(releaseId);
+    const devices = await this.targetDevices(release.chip, release.board);
+    const now = Date.now();
+    const open = devices.filter((device) => this.refusal(device, release, now) === null);
+    return this.offerEach(open.map((device) => ({ device, release })), viewer.userId);
+  }
+
+  /** Bring every board of a chip and board one step on: the newest firmware first, then the newest models (KEHOACH 10.10). */
+  async updateTarget(chip: string, board: string, viewer: Viewer): Promise<OfferResultView> {
     if (!this.baseUrl) {
       throw new ForbiddenException("OTA_OFF");
     }
-    const wanted = [...new Set(deviceIds)];
-    const devices = await this.db.device.findMany({ where: { deviceId: { in: wanted } }, include: { otaRelease: true, otaOfferedBy: OFFERED_BY } });
-    const byId = new Map(devices.map((one) => [one.deviceId, one]));
-    const now = Date.now();
-    const offered: string[] = [];
-    const refused: OfferResultView["refused"] = [];
-    for (const deviceId of wanted) {
-      const device = byId.get(deviceId);
-      if (!device) {
-        refused.push({ deviceId, code: "DEVICE_NOT_FOUND" });
-        continue;
-      }
-      const code = this.refusal(device, release, now);
-      if (code) {
-        refused.push({ deviceId, code });
-        continue;
-      }
-      try {
-        if (await this.send(release, device, viewer.userId, AUDIT_ACTIONS.RELEASE_OFFER)) {
-          offered.push(deviceId);
-        } else {
-          refused.push({ deviceId, code: "OTA_IN_PROGRESS" });
-        }
-      } catch (error) {
-        this.log.error(`could not offer ${release.version} to ${deviceId}: ${(error as Error).message}`);
-        refused.push({ deviceId, code: error instanceof ServiceUnavailableException ? "BROKER_DOWN" : "OFFER_FAILED" });
-      }
+    const newest = await this.newestOf(chip, board);
+    const pairs = (await this.targetDevices(chip, board)).flatMap((device) => {
+      const step = stepOf(device, newest);
+      return step ? [{ device, release: step }] : [];
+    });
+    return this.offerEach(pairs, viewer.userId);
+  }
+
+  /** Bring one board one step on, as its Cập nhật card asks. */
+  async updateBoard(deviceId: string, viewer: Viewer): Promise<OfferResultView> {
+    if (!this.baseUrl) {
+      throw new ForbiddenException("OTA_OFF");
     }
-    return { offered, refused };
+    const device = await this.db.device.findUnique({ where: { deviceId }, include: HELD_WITH });
+    if (!device) {
+      throw new NotFoundException("DEVICE_NOT_FOUND");
+    }
+    const step = device.chip && device.board ? stepOf(device, await this.newestOf(device.chip, device.board)) : null;
+    if (!step) {
+      return { offered: [], refused: [{ deviceId, code: "RELEASE_ALREADY_RUNNING" }] };
+    }
+    return this.offerEach([{ device, release: step }], viewer.userId);
+  }
+
+  /** Each chip and board that has releases: its newest firmware and models, and how its boards stand against them. */
+  async fleet(): Promise<FleetTargetView[]> {
+    const targets = await this.db.release.findMany({ distinct: ["chip", "board"], select: { chip: true, board: true }, orderBy: [{ chip: "asc" }, { board: "asc" }] });
+    const now = Date.now();
+    const out: FleetTargetView[] = [];
+    for (const { chip, board } of targets) {
+      const newest = await this.newestOf(chip, board);
+      const devices = await this.targetDevices(chip, board);
+      const view: FleetTargetView = {
+        chip,
+        board,
+        firmware: newest.FIRMWARE ? briefOf(newest.FIRMWARE) : null,
+        models: newest.MODELS ? briefOf(newest.MODELS) : null,
+        boards: devices.length,
+        current: 0,
+        behind: 0,
+        updating: 0,
+        offline: 0,
+        failed: 0,
+        blocked: 0,
+        behindBoards: [],
+      };
+      for (const device of devices) {
+        const step = stepOf(device, newest);
+        if (!step) {
+          view.current += 1;
+          continue;
+        }
+        const offer = this.offerOf(device, now);
+        const code = this.refusal(device, step, now);
+        if (code === null) {
+          view.behind += 1;
+          if (view.behindBoards.length < FLEET_NAMES) {
+            view.behindBoards.push({ deviceId: device.deviceId, name: device.name, step: briefOf(step) });
+          }
+        } else if (code === "OTA_IN_PROGRESS") {
+          view.updating += 1;
+        } else if (code === "DEVICE_OFFLINE") {
+          view.offline += 1;
+        } else {
+          view.blocked += 1;
+        }
+        view.failed += offer && GROUP[offer.state] === "failed" ? 1 : 0;
+      }
+      out.push(view);
+    }
+    return out;
   }
 
   /** A board's newest offer and the newest release of each kind for its chip and board, with whether each may go now. */
   async board(deviceId: string): Promise<BoardUpdateView> {
-    const device = await this.db.device.findUnique({ where: { deviceId }, include: { otaRelease: true, otaOfferedBy: OFFERED_BY } });
+    const device = await this.db.device.findUnique({ where: { deviceId }, include: HELD_WITH });
     if (!device) {
       throw new NotFoundException("DEVICE_NOT_FOUND");
     }
@@ -308,12 +381,61 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     );
   }
 
+  private async releaseOf(id: string): Promise<Release> {
+    const release = await this.db.release.findUnique({ where: { id } });
+    if (!release) {
+      throw new NotFoundException("RELEASE_NOT_FOUND");
+    }
+    if (!this.baseUrl) {
+      throw new ForbiddenException("OTA_OFF");
+    }
+    return release;
+  }
+
+  private async newestOf(chip: string, board: string): Promise<Newest> {
+    const [firmware, models] = await Promise.all(
+      (["FIRMWARE", "MODELS"] as const).map((kind) =>
+        this.db.release.findFirst({ where: { kind, chip, board }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }),
+      ),
+    );
+    return { FIRMWARE: firmware ?? undefined, MODELS: models ?? undefined };
+  }
+
+  private targetDevices(chip: string, board: string): Promise<Held[]> {
+    return this.db.device.findMany({ where: { chip, board, status: "ACTIVE" }, orderBy: { deviceId: "asc" }, include: HELD_WITH });
+  }
+
+  // Each pair goes when its board may take it now; one that cannot comes back with the reason.
+  private async offerEach(pairs: { device: Held; release: Release }[], actorId: string): Promise<OfferResultView> {
+    const now = Date.now();
+    const offered: string[] = [];
+    const refused: OfferResultView["refused"] = [];
+    for (const { device, release } of pairs) {
+      const code = this.refusal(device, release, now);
+      if (code) {
+        refused.push({ deviceId: device.deviceId, code });
+        continue;
+      }
+      try {
+        if (await this.send(release, device, actorId, AUDIT_ACTIONS.RELEASE_OFFER)) {
+          offered.push(device.deviceId);
+        } else {
+          refused.push({ deviceId: device.deviceId, code: "OTA_IN_PROGRESS" });
+        }
+      } catch (error) {
+        this.log.error(`could not offer ${release.version} to ${device.deviceId}: ${(error as Error).message}`);
+        refused.push({ deviceId: device.deviceId, code: error instanceof ServiceUnavailableException ? "BROKER_DOWN" : "OFFER_FAILED" });
+      }
+    }
+    return { offered, refused };
+  }
+
   // A board waiting in the recovery app on an expired link gets the same release again with a fresh one. A status
   // from the recovery app says so itself, as the devices module records it in the same round.
   private async reofferStale(where: Prisma.DeviceWhereInput): Promise<void> {
     const stale = await this.db.device.findMany({
       where: { ...where, otaReleaseId: { not: null }, otaLinkExpiresAt: { lte: new Date() } },
-      include: { otaRelease: true, otaOfferedBy: OFFERED_BY },
+      include: HELD_WITH,
     });
     for (const device of stale) {
       if (device.otaRelease && !runs(device, device.otaRelease)) {
@@ -422,7 +544,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     return this.db.device.findMany({
       where: { otaReleaseId: { not: null }, ...(ids ? { id: { in: ids } } : {}) },
       orderBy: [{ otaOfferedAt: "desc" }, { deviceId: "asc" }],
-      include: { otaRelease: true, otaOfferedBy: OFFERED_BY },
+      include: HELD_WITH,
     });
   }
 
@@ -435,7 +557,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     const devices = await this.db.device.findMany({
       where: { chip: release.chip, board: release.board, status: "ACTIVE", ...(ids ? { id: { in: ids } } : {}) },
       orderBy: { deviceId: "asc" },
-      include: { otaRelease: true, otaOfferedBy: OFFERED_BY },
+      include: HELD_WITH,
     });
     const now = Date.now();
     return devices.map((device) => {
