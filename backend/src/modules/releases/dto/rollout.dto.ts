@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { ReleaseKind } from "@prisma/client";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, Matches, MaxLength } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 import { BATCH_MAX, BOARD, CHIPS, DEVICE_ID } from "../../devices/dto/device.dto.js";
@@ -215,6 +215,19 @@ export class ReleaseLinkDto {
   sig!: string;
 }
 
+const GROUP_DOC = {
+  format: "uuid",
+  description: "Chỉ board của nhóm này, như khi danh sách Thiết bị đang lọc theo nhóm (KẾ HOẠCH §10.10)",
+  example: "2c4e6a8b-0d1f-4a3c-8e5b-7d9f1b3c5e7a",
+} as const;
+
+export class FleetQueryDto {
+  @ApiPropertyOptional(GROUP_DOC)
+  @IsOptional()
+  @IsUUID()
+  groupId?: string;
+}
+
 export class UpdateFleetDto {
   @ApiPropertyOptional({ enum: CHIPS, description: "Chỉ board của chip này; để trống là mọi chip", example: "esp32s3" })
   @IsOptional()
@@ -225,6 +238,11 @@ export class UpdateFleetDto {
   @IsOptional()
   @Matches(BOARD)
   board?: string;
+
+  @ApiPropertyOptional(GROUP_DOC)
+  @IsOptional()
+  @IsUUID()
+  groupId?: string;
 }
 
 export class FleetBoardView {

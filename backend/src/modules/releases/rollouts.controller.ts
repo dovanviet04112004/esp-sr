@@ -9,6 +9,7 @@ import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import {
   BoardUpdateView,
+  FleetQueryDto,
   FleetTargetView,
   ListReleaseBoardsDto,
   OfferReleaseDto,
@@ -101,24 +102,25 @@ export class RolloutsController {
   @ApiOperation({
     summary: "Thẻ Bản mới nhất: mỗi chip và board có bản phát hành, bản mới nhất của từng loại kèm ghi chú, và board của nó đứng đâu so với chúng",
   })
-  @ApiOkResponse({ type: [FleetTargetView], description: "Mỗi đích một mục, theo chip rồi board" })
-  fleet(): Promise<FleetTargetView[]> {
-    return this.rollouts.fleet();
+  @ApiOkResponse({ type: [FleetTargetView], description: "Mỗi đích một mục, theo chip rồi board; với nhóm thì chỉ đích có board trong nhóm" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  fleet(@Query() query: FleetQueryDto): Promise<FleetTargetView[]> {
+    return this.rollouts.fleet(query.groupId);
   }
 
   @Post("update")
   @HttpCode(HttpStatus.OK)
   @AuditedInService()
   @ApiOperation({
-    summary: "Cập nhật cả đội: mọi board đã nhận, hay chỉ board của một chip và board, lên bản mới nhất của từng loại",
+    summary: "Cập nhật cả đội hay cả nhóm: mọi board đã nhận, hay chỉ board của một chip và board, của một nhóm, lên bản mới nhất của từng loại",
     description:
       "Như bấm Cập nhật ở từng board: api mời bước đầu (firmware mới nhất nếu chưa chạy, rồi ảnh model, rồi ảnh thị giác) và tự mời " +
-      `bước kế khi board báo đã lên bước trước. Board đã chạy mọi bản mới nhất không được nhắc tới. ${REFUSALS}`,
+      `bước kế khi board báo đã lên bước trước. Board đã chạy mọi bản mới nhất không được nhắc tới. Nhóm không còn thì GROUP_NOT_FOUND. ${REFUSALS}`,
   })
   @ApiOkResponse({ type: OfferResultView, description: "Board đã mời và board không mời được kèm mã" })
-  @ApiErrors(HttpStatus.BAD_REQUEST)
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
   updateFleet(@Body() body: UpdateFleetDto, @CurrentViewer() viewer: Viewer): Promise<OfferResultView> {
-    return this.rollouts.updateFleet(viewer, body.chip, body.board);
+    return this.rollouts.updateFleet(viewer, body);
   }
 
   @Get(":deviceId")

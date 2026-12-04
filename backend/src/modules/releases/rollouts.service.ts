@@ -182,6 +182,10 @@ export function offerState(
 }
 
 /** Offers of releases to boards, their states, and the files the offers link to (KEHOACH 10.10). */
+function inGroup(groupId: string | undefined): Prisma.DeviceWhereInput {
+  return groupId ? { groups: { some: { groupId } } } : {};
+}
+
 @Injectable()
 export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(RolloutsService.name);
@@ -232,14 +236,16 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     return this.offerEach(open.map((device) => ({ device, release })), viewer.userId);
   }
 
-  /** Press Update for every board taken in, or those of one chip and board: each starts on its own path (KEHOACH 10.10). */
-  async updateFleet(viewer: Viewer, chip?: string, board?: string): Promise<OfferResultView> {
+  /** Press Update for every board taken in, or those of one chip and board, or of one group: each starts on its own path
+   *  (KEHOACH 10.10). */
+  async updateFleet(viewer: Viewer, { chip, board, groupId }: { chip?: string; board?: string; groupId?: string }): Promise<OfferResultView> {
     if (!this.baseUrl) {
       throw new ForbiddenException("OTA_OFF");
     }
+    await this.groupExists(groupId);
     const newest = await newestByTarget(this.db);
     const devices = await this.db.device.findMany({
-      where: { status: "ACTIVE", chip: chip ?? { not: null }, board: board ?? { not: null } },
+      where: { status: "ACTIVE", chip: chip ?? { not: null }, board: board ?? { not: null }, ...inGroup(groupId) },
       orderBy: { deviceId: "asc" },
       include: HELD_WITH,
     });
@@ -268,14 +274,19 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     return this.offerEach([{ device, release, press }], viewer.userId);
   }
 
-  /** Each chip and board that has releases: its newest of each kind, and how its boards stand against them. */
-  async fleet(): Promise<FleetTargetView[]> {
+  /** Each chip and board that has releases: its newest of each kind, and how its boards stand against them; with a group,
+   *  only its boards, and only the targets it has boards of. */
+  async fleet(groupId?: string): Promise<FleetTargetView[]> {
+    await this.groupExists(groupId);
     const targets = await this.db.release.findMany({ distinct: ["chip", "board"], select: { chip: true, board: true }, orderBy: [{ chip: "asc" }, { board: "asc" }] });
     const now = Date.now();
     const out: FleetTargetView[] = [];
     for (const { chip, board } of targets) {
       const newest = await this.newestOf(chip, board);
-      const devices = await this.targetDevices(chip, board);
+      const devices = await this.targetDevices(chip, board, groupId);
+      if (groupId && devices.length === 0) {
+        continue;
+      }
       const view: FleetTargetView = {
         chip,
         board,
@@ -458,8 +469,14 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     return Object.fromEntries(STEP_ORDER.flatMap((kind, at) => (found[at] ? [[kind, found[at]]] : []))) as Newest;
   }
 
-  private targetDevices(chip: string, board: string): Promise<Held[]> {
-    return this.db.device.findMany({ where: { chip, board, status: "ACTIVE" }, orderBy: { deviceId: "asc" }, include: HELD_WITH });
+  private targetDevices(chip: string, board: string, groupId?: string): Promise<Held[]> {
+    return this.db.device.findMany({ where: { chip, board, status: "ACTIVE", ...inGroup(groupId) }, orderBy: { deviceId: "asc" }, include: HELD_WITH });
+  }
+
+  private async groupExists(groupId: string | undefined): Promise<void> {
+    if (groupId && (await this.db.deviceGroup.count({ where: { id: groupId } })) === 0) {
+      throw new NotFoundException("GROUP_NOT_FOUND");
+    }
   }
 
   // Each pair goes when its board may take it now; one that cannot comes back with the reason.
