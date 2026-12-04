@@ -6,7 +6,7 @@ IDF_EXPORT ?= $(HOME)/esp/esp-idf/export.sh
 IDF_GOALS := ai-unit ai-unit-cores ai-unit-gtcrn ai-unit-ulunas ai-unit-ctc ai-unit-pitch ai-unit-rnnt ai-unit-speaker ai-unit-wake bench-board board-c-check bss calib-flash \
   capture-flash capture-radio-off-flash espsr-compare flash fw-bench fw-bench-flash fw-dev fw-prod listen-unit \
   models-flash monitor nvs-restore nvs-save parity-board product session session-plan storage-flash vision-flash \
-  ai-unit-detect ai-kernels recovery signing-key
+  ai-unit-detect ai-kernels recovery recovery-flash signing-key release
 ifneq ($(and $(filter $(IDF_GOALS),$(MAKECMDGOALS)),$(if $(IDF_LOADED)$(shell command -v idf.py),,no idf.py)),)
 .PHONY: $(MAKECMDGOALS)
 $(firstword $(MAKECMDGOALS)):
@@ -41,6 +41,8 @@ ONLY_CHANGED := --extra-args=--skip-flashed
 ML := cd ml && uv run
 ML_CPU := cd ml && CUDA_VISIBLE_DEVICES= uv run
 
+# The chip's partition table, as ml/configs/common/chip.yaml names it: the S31 fork sets its own (ADR-1003).
+PARTITIONS_CSV ?= firmware/partitions.csv
 # Firmware profiles (KEHOACH 4.5.8); the bench broker password rides in only when the builder holds it (KEHOACH 4.5.2).
 SDKCONFIG_BASE := sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.afe
 SECRETS := $(if $(wildcard firmware/sdkconfig.secrets),;sdkconfig.secrets)
@@ -525,23 +527,25 @@ fw-bench: ## Build the bench profile, the only one numbers are reported from [MI
 
 # A test app leaves its own partition table on the board, so the product's goes back with the app, all in one esptool
 # call: a reset between them boots the test app, which writes its model slot over models_0. OTA data stays.
-fw-bench-flash: fw-bench ## Flash the bench app, its bootloader and partition table over the CH340; storage, set.json among it, stays
+fw-bench-flash: fw-bench recovery ## Flash the bench app to ota_0, the recovery app to factory, bootloader and table over the CH340; storage stays
 	cd firmware/$(BENCH_BUILD) && python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) write-flash \
-	  --skip-flashed $$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage)
+	  --skip-flashed $$(sed -n 1p flash_args) $(PRODUCT_APPS)
 
 fw-prod: ## Build the prod profile in build_prod, from its own sdkconfig
 	rm -f firmware/build_prod/sdkconfig
 	cd firmware && idf.py -B build_prod -D SDKCONFIG=build_prod/sdkconfig \
 	  -D SDKCONFIG_DEFAULTS="$(SDKCONFIG_BASE);sdkconfig.prod$(SECRETS)" build
 
-# The recovery app of a table with a factory slot (KEHOACH 7.6, ADR-0050); the S3 table has none yet, so this builds
-# only to keep the code sound. The signing key's path, when the builder holds one, rides in with sdkconfig.secrets.
+# The recovery app of the factory slot (KEHOACH 7.6, ADR-0050, ADR-0051). The signing key's path, when the builder
+# holds one, rides in with sdkconfig.secrets.
 RECOVERY_CHIP ?= esp32s3
 RECOVERY_IDF ?= idf.py
 RECOVERY_BUILD ?= build
+RECOVERY_DEFAULTS := firmware/recovery/sdkconfig.defaults firmware/recovery/sdkconfig.defaults.$(RECOVERY_CHIP) \
+  $(PARTITIONS_CSV) $(wildcard firmware/sdkconfig.secrets) $(wildcard firmware/components/*/Kconfig)
 .PHONY: recovery signing-key
 recovery: ## Build the recovery app of the factory slot into firmware/recovery/build (KEHOACH 7.6)
-	rm -f firmware/recovery/$(RECOVERY_BUILD)/sdkconfig
+	@$(call fresh_sdkconfig,firmware/recovery/$(RECOVERY_BUILD)/sdkconfig,$(RECOVERY_DEFAULTS))
 	cd firmware/recovery && $(RECOVERY_IDF) -B $(RECOVERY_BUILD) -D SDKCONFIG=$(RECOVERY_BUILD)/sdkconfig \
 	  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.$(RECOVERY_CHIP)$(if $(SECRETS),;../sdkconfig.secrets)" build
 
@@ -592,9 +596,13 @@ board-detach: ## Stop the board's bridge, which hands its COM port back to Windo
 	if tmux kill-session -t $(BRIDGE_SESSION) 2>/dev/null; then echo "the bridge$${serving:+ of board $$serving} stopped"; \
 	else echo "no bridge was running"; fi
 
-flash: ## Flash and monitor the dev profile over the CH340
+# Never idf.py flash on the product: its flash_args put the app at factory, 1 MiB, and the rest over vision_0.
+flash: recovery ## Flash and monitor the dev profile over the CH340: the app to ota_0, the recovery app to factory
 	@$(call fresh_sdkconfig,firmware/sdkconfig,$(FW_DEFAULTS) firmware/sdkconfig.dev)
-	cd firmware && $(IDF_DEV) -p $(PORT) flash $(ONLY_CHANGED) monitor
+	cd firmware && $(IDF_DEV) build
+	cd firmware/build && python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) write-flash \
+	  --skip-flashed $$(sed -n 1p flash_args) $(PRODUCT_APPS)
+	cd firmware && idf.py -p $(PORT) monitor
 
 monitor: ## Open the serial monitor on the CH340
 	cd firmware && idf.py -p $(PORT) monitor
@@ -610,13 +618,13 @@ models-flash: ## Pack every model of contracts/models.lock.json and write models
 	cd ml && PORT=$(PORT) BAUD=$(FLASH_BAUD) AFTER=$(AFTER) NS=$(CARRIED_NS) ./scripts/50_pack_and_flash.sh
 
 PRODUCT_PARTS = python $$IDF_PATH/components/partition_table/parttool.py --port $(PORT) --baud $(FLASH_BAUD) \
-  --partition-table-file firmware/partitions.csv
+  --partition-table-file $(PARTITIONS_CSV)
 # Writes FILE $(2) at partition $(1) where board B's flash differs, without erasing the partition first (KEHOACH 2.1).
 write_at = python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) --after $(or $(AFTER),hard-reset) \
   write-flash --skip-flashed \
   $$($(PRODUCT_PARTS) get_partition_info --partition-name $(1) --info offset) $(2)
 
-.PHONY: nvs-save nvs-restore storage-flash product
+.PHONY: nvs-save nvs-restore storage-flash product recovery-flash
 # NVS holds the roster, its voiceprints and the owner's thresholds; a test app that writes NVS runs between these
 # two. The copy holds voiceprints, a person's data (KEHOACH 1.4), so it never lands in the repo.
 nvs-save: ## Copy board B's NVS partition to FILE, a path outside the repo
@@ -642,6 +650,7 @@ product: ## Put the product back on board B after test apps: models, storage, th
 	$(if $(SPEAKER),$(MAKE) --no-print-directory speaker-use SPEAKER=$(SPEAKER))
 ifeq ($(BOARD),C)
 	$(MAKE) --no-print-directory fw-bench
+	$(MAKE) --no-print-directory recovery
 	$(ML) python -m srpipe.export.pack_models artifacts/models.bin --lock $(if $(CARRIED_NS),--ns $(CARRIED_NS))
 	$(DETECT).pack $(VISION_DIR)
 	@echo "hold the button, power-cycle the board, wait 2 s, release (KEHOACH 2.1)"
@@ -652,7 +661,7 @@ ifeq ($(BOARD),C)
 	  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
 	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
 	  write-flash --skip-flashed $$(sed -n 1p flash_args) \
-	  $$(sed 1d flash_args | grep -v -e ota_data -e storage) $$models ../../ml/artifacts/models.bin \
+	  $(PRODUCT_APPS) $$models ../../ml/artifacts/models.bin \
 	  $$vision $(VISION_DIR)/vision.bin $$storage storage.bin && exit 0; done; exit 1
 else
 	$(MAKE) --no-print-directory models-flash AFTER=no-reset
@@ -660,6 +669,24 @@ else
 	$(MAKE) --no-print-directory fw-bench-flash
 endif
 	cd host && uv run python -m srhost.boot --port "$(PORT)"
+
+recovery-flash: recovery ## Write only the recovery app to the factory slot over USB: OTA never replaces it (KEHOACH 7.6) [BOARD=C]
+ifeq ($(BOARD),C)
+	@echo "$(BOARD_C_LOADER)"
+	for try in $$(seq $(LOADER_TRIES)); do \
+	  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
+	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
+	  write-flash --skip-flashed $(call slot_offset,factory) firmware/recovery/$(RECOVERY_BUILD)/sr_recovery.bin && exit 0; \
+	done; exit 1
+else
+	python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) write-flash --skip-flashed \
+	  $(call slot_offset,factory) firmware/recovery/$(RECOVERY_BUILD)/sr_recovery.bin
+endif
+
+# With a factory slot idf.py names factory the boot app, so the product goes to ota_0 and the recovery app to factory.
+slot_offset = $(shell awk -F, '$$1 ~ /^$(1) *$$/ {gsub(/ /, "", $$4); print $$4}' $(PARTITIONS_CSV))
+PRODUCT_APPS = $$(sed 1d flash_args | grep -v -e ota_data -e storage -e esp_sr.bin) $(call slot_offset,ota_0) esp_sr.bin \
+  $(call slot_offset,factory) $(CURDIR)/firmware/recovery/$(RECOVERY_BUILD)/sr_recovery.bin
 
 board-c-check: ## Run every block of board C through test_apps/board_c; the product goes back with make product BOARD=C
 	@$(call fresh_sdkconfig,$(BOARD_C_APP)/sdkconfig,$(call app_defaults,$(BOARD_C_APP)) firmware/sdkconfig.board_c)
@@ -934,7 +961,7 @@ listen-unit: ## Run svc_listen on board B over every Gate 3 session, round by ro
 
 ##@ Broker and host
 
-.PHONY: broker-up broker-down host-live detect journal commands settings ota speakers speaker-enrol speaker-name speaker-forget
+.PHONY: broker-up broker-down host-live photo journal commands settings ota speakers speaker-enrol speaker-name speaker-forget
 broker-up: ## Start the bench MQTT broker (needs deploy/.env and deploy/emqx/users.csv)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
 	@test -f deploy/emqx/users.csv || { echo "copy deploy/emqx/users.csv.example to deploy/emqx/users.csv and fill it"; exit 1; }
@@ -989,8 +1016,8 @@ web-seed: ## Make the first ADMIN (SEED_ADMIN_* of backend/.env) and the default
 host-live: ## Show every board live, and keep board C's pictures and detect's result under the data root
 	cd host && uv run python -m srhost.live
 
-detect: ## Ask the one board online (or DEVICE=<deviceId>) for a "nhận diện" picture, no voice, and print where the boxes landed (KEHOACH 3.19)
-	cd host && uv run python -m srhost.vision $(if $(DEVICE),--device "$(DEVICE)") --capture DETECT --once
+photo: ## Ask the one board online (or DEVICE=<deviceId>) for a "chụp ảnh" picture, no voice, and print where the boxes landed (KEHOACH 3.19)
+	cd host && uv run python -m srhost.vision $(if $(DEVICE),--device "$(DEVICE)") --capture PHOTO --once
 
 journal: ## Ask the one board online (or DEVICE=<deviceId>) for a "ghi nhật ký" entry with no voice: speak the note after the beeps (KEHOACH 3.19)
 	cd host && uv run python -m srhost.vision $(if $(DEVICE),--device "$(DEVICE)") --capture JOURNAL --once
@@ -1031,6 +1058,55 @@ speaker-name: ## Rename one person of the roster file, or add them with CONSENT=
 
 speaker-forget: ## Have the board drop one person's voiceprint and keep them on the roster: DEVICE=<deviceId> ID=spk_NNN [ROSTER=<file>] (E11-T31)
 	cd host && uv run python -m srhost.speakers --device "$(DEVICE)" "$(abspath $(ROSTER))" --forget "$(ID)"
+
+##@ Releases (KEHOACH 10.10: machines send them to the web system with their own token, nobody uploads by hand)
+
+# The boards the S3 product is built for, each with its own layer (KEHOACH 2.1, 4.5.8).
+RELEASE_BOARDS := B C
+RELEASE_DIR := ml/artifacts/release
+# chip.yaml's default chip names a release's chip; the S31 fork's says esp32s31.
+RELEASE_CHIP := $(shell sed -n 's/^default: *//p' ml/configs/common/chip.yaml)
+FW_VERSION = $(shell sed -n 's/^set(PROJECT_VER "\(.*\)")$$/\1/p' firmware/CMakeLists.txt)
+# The api's address and this machine's token come from worker/.env, or from CI's secrets of the same names.
+SEND_RELEASE = cd worker && set -a && { [ ! -f .env ] || . ./.env; } && set +a && uv run python -m srworker.release
+# A release names the commit it was built from, so nothing that goes into the app image may differ from that commit.
+FW_DIRTY = git status --porcelain -- firmware contracts ':!firmware/models' ':!contracts/models.lock.json'
+release_board = [ -n "$(filter $(BOARD),$(RELEASE_BOARDS))" ] && [ -z "$(NS)$(MICS)" ] \
+  || { echo "usage: make $(1) BOARD=<$(RELEASE_BOARDS)>, the board's own product build: no NS= or MICS="; exit 1; }
+
+.PHONY: models-pack models-release release release-token
+models-pack: ## Pack contracts/models.lock.json into each board's models image under ml/artifacts/release, a RELEASE line each [BOARD=B|C]
+ifeq ($(BOARD),)
+	@for board in $(RELEASE_BOARDS); do $(MAKE) --no-print-directory models-pack BOARD=$$board || exit 1; done
+else
+	@$(call release_board,models-pack)
+	$(ML) python -m srpipe.export.pack_models $(CURDIR)/$(RELEASE_DIR)/models_$(BOARD).bin --lock $(if $(CARRIED_NS),--ns $(CARRIED_NS))
+	@echo "RELEASE kind=MODELS chip=$(RELEASE_CHIP) board=$(BOARD) min_fw=$(FW_VERSION) file=$(RELEASE_DIR)/models_$(BOARD).bin"
+endif
+
+models-release: ## Pack the lock's models for BOARD and send them to the web system as a MODELS release with this machine's token [MIN_FW=] [NOTE=]
+	@$(call release_board,models-release)
+	$(MAKE) --no-print-directory models-pack BOARD=$(BOARD)
+	$(SEND_RELEASE) send MODELS $(RELEASE_CHIP) $(BOARD) $(CURDIR)/$(RELEASE_DIR)/models_$(BOARD).bin \
+	  --commit $$(git rev-parse HEAD) --min-fw $(or $(MIN_FW),$(FW_VERSION)) $(if $(NOTE),--note "$(NOTE)")
+
+# The recovery app takes only images signed with its own key (KEHOACH 7.6), so the image is checked against that key first.
+release: ## Build BOARD's product image, signed, and send it to the web system as a FIRMWARE release with this machine's token [NOTE=]
+	@$(call release_board,release)
+	@[ -z "$$($(FW_DIRTY))" ] || { $(FW_DIRTY); echo "commit these first: a release names the commit its image was built from"; exit 1; }
+	@grep -qx 'CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y' firmware/sdkconfig.secrets 2>/dev/null \
+	  || { echo "firmware/sdkconfig.secrets does not sign app images, and boards take only signed ones (KEHOACH 7.6)"; exit 1; }
+	$(MAKE) --no-print-directory fw-bench BOARD=$(BOARD)
+	@key=$$(sed -n 's/^CONFIG_SECURE_BOOT_SIGNING_KEY="\(.*\)"$$/\1/p' firmware/sdkconfig.secrets); \
+	  case "$$key" in /*) ;; *) key=firmware/$$key;; esac; \
+	  espsecure verify-signature --version 2 --keyfile "$$key" firmware/$(BENCH_BUILD)/esp_sr.bin > /dev/null \
+	  || { echo "firmware/$(BENCH_BUILD)/esp_sr.bin is not signed with the key sdkconfig.secrets names"; exit 1; }
+	$(SEND_RELEASE) send FIRMWARE $(RELEASE_CHIP) $(BOARD) $(CURDIR)/firmware/$(BENCH_BUILD)/esp_sr.bin \
+	  --commit $$(git rev-parse HEAD) --version $(FW_VERSION) $(if $(NOTE),--note "$(NOTE)")
+
+release-token: ## Give this machine its token for sending releases, once, in worker/.env, and print its line for the api's RELEASE_PUBLISHERS
+	@test -f worker/.env || { echo "copy worker/.env.example to worker/.env and fill it first"; exit 1; }
+	@$(SEND_RELEASE) token .env
 
 ##@ Recording sessions (KEHOACH 4.6)
 
