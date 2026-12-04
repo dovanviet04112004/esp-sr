@@ -20,7 +20,7 @@ BEGIN
   IF to_regclass('public."Chain"') IS NOT NULL THEN
     GRANT UPDATE ("params") ON "Job" TO sr_worker;
     GRANT SELECT ON "Chain" TO sr_worker;
-    GRANT UPDATE ("status", "host", "run", "startedAt", "finishedAt") ON "Chain" TO sr_worker;
+    GRANT UPDATE ("status", "host", "run", "ladder", "startedAt", "finishedAt") ON "Chain" TO sr_worker;
   END IF;
 END $$;
 SQL
