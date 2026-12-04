@@ -12,12 +12,22 @@ function dayOf(at: Date | string | number): string {
   return dayParts.format(new Date(at));
 }
 
+export function todayIso(): string {
+  return dayOf(Date.now());
+}
+
+/** A `YYYY-MM-DD` day as an instant no zone moves onto the day before or after: noon UTC. */
+export function dayOnly(iso: string): Date {
+  const [year = 1970, month = 1, day = 1] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day, 12));
+}
+
 type Stamp = { hour: "2-digit"; minute: "2-digit"; second?: "2-digit"; day?: "numeric"; month?: "numeric"; year?: "numeric" };
 
 /** As much of an instant as a live row needs: the clock today, the date on another day, the year in another year. */
 export function stampOptions(at: Date | string | number): Stamp {
   const day = dayOf(at);
-  const today = dayOf(Date.now());
+  const today = todayIso();
   const clock = { hour: "2-digit", minute: "2-digit" } as const;
   if (day === today) {
     return clock;

@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { DateField } from "@/components/ui/date-field";
 import { cn } from "@/lib/cn";
 import { fold } from "@/lib/format";
 
@@ -62,6 +63,8 @@ interface Props {
   filters?: Filter[];
   /** Actions on the list as a whole, at the right end of the row. */
   extra?: ReactNode;
+  /** A date range: beside the toolbar on a desk, inside the filter sheet on a phone. */
+  range?: { from: string; to: string; onFrom: (next: string) => void; onTo: (next: string) => void };
 }
 
 interface Choice {
@@ -212,12 +215,12 @@ function FilterControl({ filter, inSheet }: { filter: Filter; inSheet: boolean }
 /** Kumo's Toolbar above a table: on a desk the widest layout that fits its box, on a phone the
  *  search with the rest in a sheet (KEHOACH 10.12). Filters apply as they change.
  */
-export function FilterBar({ search, filters = [], extra }: Props) {
+export function FilterBar({ search, filters = [], extra, range }: Props) {
   const common = useTranslations("common");
   const wide = useWide();
   const { box, bar, fit } = useFit(search !== undefined && filters.length > 0);
   const [open, setOpen] = useState(false);
-  const active = filters.filter((one) => one.value !== "").length;
+  const active = filters.filter((one) => one.value !== "").length + (range && (range.from || range.to) ? 1 : 0);
 
   const searchBox = search ? (
     <>
@@ -241,6 +244,17 @@ export function FilterBar({ search, filters = [], extra }: Props) {
   ) : null;
   const filterTools = filters.map((one) => <FilterControl key={one.key} filter={one} inSheet={false} />);
   const extraTools = extra ? <div className="ms-auto flex flex-wrap items-center gap-2">{extra}</div> : null;
+  const rangeTools = range ? (
+    <div className="flex items-center gap-2">
+      <div className="w-40">
+        <DateField label={common("from")} hideLabel required={false} value={range.from} max={range.to || undefined} onChange={range.onFrom} />
+      </div>
+      <span className="text-kumo-subtle">–</span>
+      <div className="w-40">
+        <DateField label={common("to")} hideLabel required={false} value={range.to} min={range.from || undefined} onChange={range.onTo} />
+      </div>
+    </div>
+  ) : null;
   const filterLabel = active > 0 ? `${common("filters")} · ${active}` : common("filters");
 
   return (
@@ -253,6 +267,7 @@ export function FilterBar({ search, filters = [], extra }: Props) {
               {filterTools}
             </Toolbar>
           ) : null}
+          {rangeTools}
           {extraTools}
         </div>
       ) : wide && fit === "split" ? (
@@ -265,12 +280,13 @@ export function FilterBar({ search, filters = [], extra }: Props) {
             <Toolbar ref={bar} className="w-max">
               {filterTools}
             </Toolbar>
+            {rangeTools}
           </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           {search ? <InputGroup className="min-w-0 flex-1 basis-48">{searchBox}</InputGroup> : null}
-          {filters.length > 0 ? (
+          {filters.length > 0 || range ? (
             <span className="relative shrink-0">
               <Button
                 variant="secondary"
@@ -302,6 +318,12 @@ export function FilterBar({ search, filters = [], extra }: Props) {
               {filters.map((one) => (
                 <FilterControl key={one.key} filter={one} inSheet />
               ))}
+              {range ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <DateField label={common("from")} required={false} value={range.from} max={range.to || undefined} onChange={range.onFrom} />
+                  <DateField label={common("to")} required={false} value={range.to} min={range.from || undefined} onChange={range.onTo} />
+                </div>
+              ) : null}
             </div>
           </LayerDialog.Body>
         </LayerDialog.Content>
