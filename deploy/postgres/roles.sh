@@ -1,5 +1,5 @@
 #!/bin/sh
-# The worker's own role (KEHOACH 10.2): it may connect and, once the job table exists, read and write that table alone.
+# The worker's own role (KEHOACH 10.2): it may connect and, once the job tables exist, read them and write their outcomes.
 # Runs from docker-entrypoint-initdb.d on a fresh volume and from make web-up on every start; repeating it changes nothing.
 set -eu
 : "${POSTGRES_WORKER_PASSWORD:?set POSTGRES_WORKER_PASSWORD in deploy/.env}"
@@ -16,6 +16,11 @@ BEGIN
     GRANT SELECT ON "Job" TO sr_worker;
     GRANT UPDATE ("status", "progress", "host", "commit", "beatAt", "exitCode", "reason", "logChunks", "newRuns", "startedAt", "finishedAt") ON "Job" TO sr_worker;
     GRANT SELECT, INSERT, UPDATE ON "Worker" TO sr_worker;
+  END IF;
+  IF to_regclass('public."Chain"') IS NOT NULL THEN
+    GRANT UPDATE ("params") ON "Job" TO sr_worker;
+    GRANT SELECT ON "Chain" TO sr_worker;
+    GRANT UPDATE ("status", "host", "run", "startedAt", "finishedAt") ON "Chain" TO sr_worker;
   END IF;
 END $$;
 SQL

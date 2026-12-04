@@ -32,6 +32,7 @@ model User {
   auditLogs    AuditLog[]
   devices      Device[]
   jobs         Job[]
+  chains       Chain[]
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -75,30 +76,30 @@ enum DeviceStatus {
 
 /// A board in the registry; USER's scope is read from ownerId.
 model Device {
-  id            String          @id @default(uuid())
-  deviceId      String          @unique
-  name          String?
-  status        DeviceStatus    @default(PENDING)
+  id              String          @id @default(uuid())
+  deviceId        String          @unique
+  name            String?
+  status          DeviceStatus    @default(PENDING)
   /// esp32s3 or esp32s31, set by hand until the board reports it (KEHOACH 10.5)
-  chip          String?
-  board         String?
-  fwVersion     String?
-  modelsVersion String?
-  online        Boolean         @default(false)
-  lastSeenAt    DateTime?
-  ownerId       String?
+  chip            String?
+  board           String?
+  fwVersion       String?
+  modelsVersion   String?
+  online          Boolean         @default(false)
+  lastSeenAt      DateTime?
+  ownerId         String?
   /// The command set last sent on down/commands, its version (Unix s of the send) and the board's refusal code, if any
   commandSetId    String?
   commandsVersion Int?
   commandsSentAt  DateTime?
   commandsRefusal String?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-  owner         User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  commandSet    CommandSet?     @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
-  snapshot      DeviceSnapshot?
-  events        DeviceEvent[]
-  telemetry     Telemetry[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  owner           User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  commandSet      CommandSet?     @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
+  snapshot        DeviceSnapshot?
+  events          DeviceEvent[]
+  telemetry       Telemetry[]
 
   @@index([ownerId])
   @@index([status])
@@ -146,15 +147,15 @@ model DeviceSnapshot {
 
 /// One up/event of an ACTIVE board.
 model DeviceEvent {
-  id          BigInt   @id @default(autoincrement())
-  deviceId    String
-  seq         Int
-  kind        String
-  commandId   String?
-  speakerId   String?
-  payload     Json
-  receivedAt  DateTime @default(now())
-  device      Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  id         BigInt   @id @default(autoincrement())
+  deviceId   String
+  seq        Int
+  kind       String
+  commandId  String?
+  speakerId  String?
+  payload    Json
+  receivedAt DateTime @default(now())
+  device     Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
   @@index([deviceId, receivedAt])
 }
@@ -174,6 +175,7 @@ model Telemetry {
 }
 
 enum JobStatus {
+  WAITING
   QUEUED
   RUNNING
   CANCELLING
@@ -183,6 +185,7 @@ enum JobStatus {
 }
 
 /// One make goal of ml/configs/common/server_goals.json run by a worker (KEHOACH 10.9); the worker writes only its outcome columns.
+/// A chain's step also holds its place, whether it makes or takes the chain's run, and the values it still waits for.
 model Job {
   id          String    @id @default(uuid())
   goal        String
@@ -203,6 +206,37 @@ model Job {
   createdAt   DateTime  @default(now())
   startedAt   DateTime?
   finishedAt  DateTime?
+  chainId     String?
+  chain       Chain?    @relation(fields: [chainId], references: [id], onDelete: Cascade)
+  step        Int?
+  makesRun    Boolean   @default(false)
+  takesRun    Boolean   @default(false)
+  needs       String[]  @default([])
+
+  @@index([status, createdAt])
+  @@index([chainId, step])
+}
+
+/// One run of a catalogue chain: its steps run in order on the one machine that took the first (KEHOACH 10.9).
+/// Never edited once run; running again from a broken step makes a new chain pointing back at this one.
+model Chain {
+  id          String    @id @default(uuid())
+  chain       String
+  group       String
+  params      String[]  @default([])
+  gpu         Boolean   @default(false)
+  status      JobStatus @default(QUEUED)
+  host        String?
+  run         String?
+  retryOfId   String?
+  retryOf     Chain?    @relation("ChainRetry", fields: [retryOfId], references: [id], onDelete: SetNull)
+  retries     Chain[]   @relation("ChainRetry")
+  createdById String?
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  jobs        Job[]
 
   @@index([status, createdAt])
 }
@@ -213,5 +247,6 @@ model Worker {
   gpu    Boolean
   commit String
   goals  Json
+  chains Json     @default("[]")
   beatAt DateTime
 }
