@@ -3439,6 +3439,13 @@ trong đó có ở `Makefile` và không lệnh nào thuộc nhóm không chạy
 vào. Danh mục chỉ để hiện lệnh và chặn chạy nhầm; ranh giới an toàn là môi trường job của nền tảng: không mạng ngoài,
 chỉ ghi `/data/ext/esp-sr/data`, `/data/ext/esp-sr/artifacts` và thư mục của job.
 
+Cùng file kê các **chuỗi học** (§10.9): tên, nhóm, một dòng mô tả, tham số hay dùng, và các bước theo thứ tự, mỗi bước
+là một lệnh của danh mục. Một bước có thể ra run (`"run": "makes"`, nhiều nhất một bước mỗi chuỗi), nhận run của bước ấy
+(`"run": "takes"`, chỉ sau bước ra run), hay cần một giá trị người chọn (`"needs": ["ROW"]`, tên nằm trong tham số của
+chuỗi). Chuỗi bắt đầu từ dựng đặc trưng, không từ cắt split: `splits` đổi split đã commit (§1.3), nên nó là một lệnh lẻ
+có chủ đích. Test của danh mục kiểm thêm mỗi bước là lệnh của danh mục và luật ra trước nhận, đối chứng âm là một bước
+không có trong danh mục.
+
 Mọi lệnh chạy ở máy chủ giữ năm luật:
 1. Chỉ đọc file trong repo và dưới `SRPIPE_DATA_ROOT`, không mạng ngoài, không đường dẫn nào khác (§4.9). Một bước cần
    thứ khác thì thứ ấy phải thành file đầu vào trước: bảng đơn vị câu cho nhánh CTC nằm cạnh bản dựng (`units.json`),
@@ -4146,7 +4153,8 @@ backend/
     │   ├── samples/                  # mẫu, duyệt, xoá theo yêu cầu
     │   ├── imports/                  # nhập kho tải về
     │   ├── datasets/                 # đóng băng, manifest
-    │   ├── jobs/                     # ★ bảng job cho worker: tạo, huỷ, nhật ký, tiến độ
+    │   ├── jobs/                     # ★ bảng job và chuỗi học cho worker: tạo, huỷ, nhật ký, tiến độ; chuỗi: giá trị
+    │   │                             #   chờ, chạy lại từ bước hỏng (§10.9)
     │   ├── models/                   # sổ model, ảnh model theo chip
     │   ├── releases/                 # bản phát hành, rollout, down/ota
     │   ├── rules/                    # luật nhắc: xét sự kiện, lịch
@@ -4212,7 +4220,7 @@ frontend/
 │   ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # khung vẽ đè lên ảnh lúc xem, theo width × height của detect
 │   ├── sensors/{series.tsx, map.tsx}  # chuỗi số đo; bản đồ vị trí của board và lần chụp
-│   └── jobs/{log-stream.tsx, progress.tsx}
+│   └── jobs/{log-stream.tsx, progress.tsx, workers.tsx}   # nhật ký chạy dòng; trạng thái và thời gian; máy đang chạy
 └── app/
     ├── globals.css  ├── providers.tsx
     └── [locale]/
@@ -4226,7 +4234,7 @@ frontend/
         ├── record/page.tsx           # phiên thu, thiết kế cho điện thoại
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, [id]/page.tsx}
-        ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
+        ├── chains/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
         ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── rules/page.tsx  ├── notifications/page.tsx
         ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
         └── me/page.tsx               # giao diện, ngôn ngữ của người đang dùng: ô thứ năm của thanh tab `USER`
@@ -4242,8 +4250,9 @@ worker/
 ├── src/srworker/
 │   ├── __main__.py                   # vòng chính: báo máy, nhận job, chạy, nghỉ; SIGINT dừng êm sau job đang chạy
 │   ├── config.py                     # ★ chỗ DUY NHẤT đọc biến môi trường của worker/
-│   ├── catalog.py                    # danh mục lệnh: server_goals.json cộng mô tả `##` của Makefile ở commit đang chạy
-│   ├── jobs.py                       # nhận job bằng SELECT … FOR UPDATE SKIP LOCKED, chạy, ghi trạng thái
+│   ├── catalog.py                    # danh mục lệnh và chuỗi: server_goals.json cộng mô tả `##` của Makefile
+│   ├── jobs.py                       # nhận job bằng SELECT … FOR UPDATE SKIP LOCKED, chạy, ghi trạng thái; bước chuỗi
+│   │                                 #   chỉ khi bước trước xong, trên máy của chuỗi; chuyển run sang bước nhận run
 │   ├── run_make.py                   # chạy make <lệnh> TÊN=giá trị trong nhóm tiến trình riêng; huỷ = SIGINT cả nhóm
 │   ├── storage.py                    # MinIO: kéo manifest, đẩy nhật ký và kết quả
 │   ├── materialize.py                # đưa file của một Dataset xuống /data/raw/app/<dataset>/ theo sha256
@@ -5260,8 +5269,9 @@ của board qua `down/sample_result`.
 | `Sample` | nguồn (`board`, `browser`, `import`), `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc, khoá MinIO, sha256, độ dài, tần số, số kênh, chữ ASR, CER, trạng thái (`pending`, `accepted`, `rejected`, `review`), lý do | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
 | `ImportBatch` | nguồn, giấy phép, đường dẫn, số file, trạng thái | nhập kho tải về |
 | `Dataset`, `DatasetItem` | phiên bản, manifest (sha256 từng file), đóng băng lúc, split theo người nói | dữ liệu đã đóng băng không sửa |
-| `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái (`QUEUED`, `RUNNING`, `CANCELLING`, `DONE`, `FAILED`, `CANCELLED`), tiến độ, máy chạy, lần cuối báo sống, mã thoát, khoá nhật ký, run sinh ra | `worker` chỉ đọc và ghi bảng này và `Worker` |
-| `Worker` | tên máy, có GPU, commit đang chạy, danh mục lệnh của commit ấy (tên, nhóm, mô tả, GPU, tham số), lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh trong danh mục của một máy còn sống |
+| `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái (`WAITING`, `QUEUED`, `RUNNING`, `CANCELLING`, `DONE`, `FAILED`, `CANCELLED`), tiến độ, máy chạy, lần cuối báo sống, mã thoát, lý do, khoá nhật ký, run sinh ra; với bước của chuỗi: `chainId`, thứ tự bước, ra run hay nhận run, tên giá trị còn chờ | `worker` chỉ đọc và ghi bảng này, `Chain` và `Worker`; `WAITING` chỉ có ở bước chuỗi chờ người chọn giá trị (§10.9) |
+| `Chain` | tên chuỗi trong danh mục, nhóm, tham số `TÊN=giá trị` chung, cần GPU, trạng thái (như `Job`), máy được ghim, đường dẫn run của chuỗi, chạy lại từ chuỗi nào, người tạo, giờ tạo, bắt đầu, kết thúc | một lượt chạy chuỗi học (§10.9); các bước là các dòng `Job` của nó; chuỗi đã chạy không sửa, chạy lại là chuỗi mới |
+| `Worker` | tên máy, có GPU, commit đang chạy, danh mục của commit ấy (lệnh: tên, nhóm, mô tả, GPU, tham số; chuỗi: tên, nhóm, mô tả, tham số, các bước), lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh, và chuỗi có tên, trong danh mục của một máy còn sống |
 | `Model`, `ModelImage` | nhánh, run, hàng int8, chip, số đo; ảnh model theo chip và board, sha256, `modelsVersion` | sổ model |
 | `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`), chip, board, phiên bản, khoá file, sha256, `minFwVersion`; thiết bị, trạng thái | §10.10 |
 | `Rule`, `RuleFire` | phạm vi, chủ, điều kiện, hành động, nguội; mỗi lần bắn | §10.11 |
@@ -5381,7 +5391,17 @@ phép so chữ. Không gọi dịch vụ ngoài miễn phí, vì tiếng ngườ
   `/data/raw`, không qua MinIO.
 - **Job huấn luyện là lệnh `make` của repo**, đúng luật của §4.4.2: chỉ đọc repo và `SRPIPE_DATA_ROOT`, tham số `TÊN=giá
   trị`, SIGINT gửi cho cả nhóm tiến trình khi huỷ, học tất định. Danh mục lệnh được phép là
-  `ml/configs/common/server_goals.json` (§4.4.2), nên web, máy chủ CadPro và máy phát triển chạy cùng một bộ lệnh.
+  `ml/configs/common/server_goals.json` (§4.4.2), nên web, máy chủ CadPro và máy phát triển chạy cùng một bộ lệnh. Job
+  chạy trong môi trường của máy như lệnh gõ ở terminal: không mang virtualenv hay biến `WORKER_*` của `worker`.
+- **Chuỗi học** (chủ repo 04/12): một lần bấm chạy cả nhánh từ dựng đặc trưng tới `.espdl`, mỗi bước là một job có nhật
+  ký riêng. Bước sau chỉ được nhận khi mọi bước trước đã `DONE`. Cả chuỗi chạy trên **một máy**, máy nhận bước đầu, vì
+  đặc trưng và run nằm trên đĩa của máy ấy; máy ấy phải có mọi lệnh của chuỗi trong danh mục và có GPU nếu một bước cần.
+  Bước ra run xong thì `worker` ghi đường dẫn run ấy vào chuỗi và thêm `RUN=<run>` cho các bước nhận run; ra không đúng
+  một run mới thì bước ấy lỗi (`RUN_UNCLEAR`), không đoán. Bước cần giá trị người chọn — hàng int8 `ROW=` của
+  `ctc-thresholds` và `*-deploy`, chọn theo số sau int8 trên tập thu qua board (§1.3) — ở trạng thái `WAITING` tới khi
+  người nhập trên trang chuỗi; nhập sẵn lúc tạo thì chuỗi chạy thẳng tới `.espdl`. Một bước lỗi hay bị huỷ thì các bước
+  sau thành `CANCELLED` (`CHAIN_STOPPED`) và chuỗi dừng. **Chạy lại từ bước hỏng** tạo chuỗi mới gồm bước ấy và các bước
+  sau, ghim cùng máy, mang theo run đã có: PTQ lỗi không bắt học lại mấy giờ.
 - **Nhật ký và tiến độ.** `worker` đẩy từng dòng log lên MinIO theo khúc và ghi tiến độ vào `Job`; dòng `PROGRESS` và
   `METRIC` (như CadPro) thành thanh tiến độ và biểu đồ trên web.
 - **Kết quả.** Run mới trong `ml/artifacts` được đăng ký thành `Model` kèm `config.resolved.yaml`, `split.lock`, số
@@ -5442,7 +5462,7 @@ ngay.
 cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
 trang là một việc khác hẳn thì là một mục riêng. Một trang lọc được thì trạng thái là lựa chọn của bộ lọc, không phải
 một tab: board chờ nhận là "Chờ nhận" trong bộ lọc của Thiết bị, như kiosk chờ duyệt ở face attendance. Thanh bên của
-`ADMIN` có 13 mục cho 21 trang, không phải 21 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
+`ADMIN` có 13 mục cho 22 trang, không phải 22 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
 trùng tên nó:
 
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
@@ -5457,7 +5477,7 @@ trùng tên nó:
 | | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) | `ADMIN`, `ENGINEER` | cùng trả lời "board phải hiểu gì": CSDL câu; bộ lệnh và board đang dùng nó |
 | | Người nói | — (`/speakers`) | `ADMIN`, `ENGINEER` | người nói, phiếu đồng ý, xoá giọng theo yêu cầu |
 | Mô hình | Dữ liệu | Phiên bản (`/datasets`) · Nhập kho (`/imports`) | `ADMIN`, `ENGINEER` | dữ liệu đóng băng, manifest; kho tải về |
-| | Huấn luyện | Job (`/jobs`) · Model (`/models`) | `ADMIN`, `ENGINEER` | tạo job từ danh mục lệnh, nhật ký trực tiếp, so run; sổ model theo nhánh và chip |
+| | Huấn luyện | Chuỗi học (`/chains`) · Job (`/jobs`) · Model (`/models`) | `ADMIN`, `ENGINEER` | chạy cả chuỗi của một nhánh, từng bước và nhật ký của nó; chạy một lệnh lẻ của danh mục, nhật ký trực tiếp; sổ model theo nhánh và chip |
 | Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản, vai và liên hệ, tìm theo tên, email, số điện thoại; nhật ký; service, GPU, ổ đĩa, hàng đợi job |
 | Cá nhân | Tôi | — (`/me`) | mọi vai | tên và liên hệ của chính mình (số điện thoại, email, địa chỉ), giao diện, ngôn ngữ |
 
@@ -5488,7 +5508,8 @@ thẻ lẻ loi:
 | Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); ghi chú nghe được và chữ của nó | giờ và nguồn giờ; số đo cảm biến lúc chụp, vị trí trên bản đồ |
 | Một người nói (`/speakers/[id]`) | Mẫu · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
-| Một job (`/jobs/[id]`) | Nhật ký · Số đo | Kết quả, lệnh và tham số |
+| Một chuỗi (`/chains/[id]`) | Các bước: mỗi dòng một bước (lệnh, trạng thái, thời gian, mở job của nó), bước `WAITING` có ô nhập giá trị ngay trên dòng · Nhật ký của bước đang chạy hay bước cuối | Thông tin (máy, run, tham số, người tạo, giờ, chạy lại từ chuỗi nào) · Thao tác: huỷ chuỗi; chạy lại từ bước hỏng |
+| Một job (`/jobs/[id]`) | Nhật ký · Số đo | Kết quả, lệnh và tham số; chuỗi chứa nó và bước thứ mấy |
 | Một model (`/models/[id]`) | Số đo int8 theo chip · Board đang chạy | Ảnh model |
 | Một bản phát hành (`/releases/[id]`) | Rollout của bản này | Thông tin và chặn chip |
 
@@ -5533,6 +5554,7 @@ không giữ bảng nào, đi qua guard phạm vi như mọi module, vì tìm ki
 | Người nói | tên | `ADMIN`, `ENGINEER` |
 | Mẫu | mã mẫu, chữ của câu | `ADMIN`, `ENGINEER`; `USER` mẫu của mình |
 | Job | mã, lệnh `make`, run | `ADMIN`, `ENGINEER` |
+| Chuỗi học | mã, tên chuỗi, run | `ADMIN`, `ENGINEER` |
 | Model | nhánh, run, `modelsVersion` | `ADMIN`, `ENGINEER` |
 | Bản phát hành | phiên bản, chip, board | `ADMIN`, `ENGINEER` |
 | Ảnh | lớp nhận diện (tên tiếng Việt hay tiếng Anh), board, ngày, chữ của ghi chú | `ADMIN`, `ENGINEER`; `USER` ảnh của board mình |
