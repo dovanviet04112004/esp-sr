@@ -61,6 +61,8 @@ export const envSchema = z
       .regex(/^(NORMAL|LOUD|SOFT|FAR|NEAR)(,(NORMAL|LOUD|SOFT|FAR|NEAR))*$/)
       .default("NORMAL,LOUD,SOFT,FAR,NEAR"),
     SAMPLE_TAKES: z.coerce.number().int().min(1).max(10).default(1),
+    // Past a take's seconds, how long a board has to send its sample before the take counts as missed (KEHOACH 10.7).
+    SAMPLE_BOARD_SLACK_SECONDS: z.coerce.number().int().min(5).max(600).default(30),
     // A sample's CER up to the first is accepted, from the second rejected, between waits for a person (KEHOACH 10.8);
     // both stand until labelled samples are scored.
     SAMPLE_ACCEPT_CER: z.coerce.number().min(0).max(1).default(0.2),

@@ -5,6 +5,7 @@ import { SpeechClient } from "../../common/speech.client.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import { SignedLinks } from "../../common/storage/signed-link.js";
 import type { Env } from "../../config/env.schema.js";
+import { RecordingModule } from "../recording/recording.module.js";
 import { CaptureIntake } from "./capture-intake.service.js";
 import { CapturesController } from "./captures.controller.js";
 import { CapturesService } from "./captures.service.js";
@@ -12,6 +13,7 @@ import { TranscribeService } from "./transcribe.service.js";
 
 /** Board C's captures: in from the MQTT bridge, out to the Ảnh pages and the search (KEHOACH 10.6, 10.12). */
 @Module({
+  imports: [RecordingModule],
   controllers: [CapturesController],
   providers: [
     CaptureIntake,

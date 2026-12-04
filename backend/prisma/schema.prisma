@@ -39,6 +39,7 @@ model User {
   speakers     Speaker[]          @relation("SpeakersMade")
   consents     Consent[]          @relation("ConsentsRecorded")
   recordings   RecordingSession[] @relation("SessionsOpened")
+  boardTakes   BoardTake[]        @relation("BoardTakesAsked")
   reviews      Sample[]           @relation("SamplesReviewed")
   datasets     Dataset[]          @relation("DatasetsMade")
   rulesMade    Rule[]             @relation("RulesMade")
@@ -133,6 +134,7 @@ model Device {
   arrivals         CaptureArrival[]
   recordings       RecordingSession[]
   samples          Sample[]
+  boardTakes       BoardTake[]
   readings         SensorReading[]
   rules            Rule[]
   groups           DeviceGroupMember[]
@@ -460,17 +462,18 @@ enum PhraseKind {
 
 /// A sentence a speaker is asked to read; one with samples is switched off, never deleted, so they keep their label.
 model Phrase {
-  id          String     @id @default(uuid())
+  id          String      @id @default(uuid())
   text        String
   kind        PhraseKind
   /// The command id a COMMAND phrase stands for, as command sets name it
   commandId   String?
-  active      Boolean    @default(true)
+  active      Boolean     @default(true)
   createdById String?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-  createdBy   User?      @relation("PhrasesMade", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  createdBy   User?       @relation("PhrasesMade", fields: [createdById], references: [id], onDelete: SetNull)
   samples     Sample[]
+  boardTakes  BoardTake[]
 
   @@unique([kind, text])
   @@index([active, kind])
@@ -532,6 +535,39 @@ enum RecordingSource {
   BOARD
 }
 
+/// One press of Thu in a session recorded through a board (KEHOACH 10.7); its id is RECORD_SAMPLE's sampleId.
+model BoardTake {
+  id        String           @id @default(uuid())
+  sessionId String
+  deviceId  String
+  phraseId  String
+  style     SampleStyle
+  take      Int
+  seconds   Int
+  state     BoardTakeState   @default(ASKED)
+  /// The board's ERROR code, or why a sample that came late was not kept
+  reason    String?
+  sampleId  String?          @unique
+  askedById String?
+  askedAt   DateTime         @default(now())
+  doneAt    DateTime?
+  session   RecordingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  device    Device           @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  phrase    Phrase           @relation(fields: [phraseId], references: [id], onDelete: Restrict)
+  sample    Sample?          @relation(fields: [sampleId], references: [id], onDelete: SetNull)
+  askedBy   User?            @relation("BoardTakesAsked", fields: [askedById], references: [id], onDelete: SetNull)
+
+  @@index([sessionId, askedAt])
+  @@index([deviceId, state])
+}
+
+/// ASKED until the sample comes (RECORDED) or the board answers ERROR (FAILED); an ASKED past its time is missed.
+enum BoardTakeState {
+  ASKED
+  RECORDED
+  FAILED
+}
+
 /// How a sample is read, as the session prompts it (KEHOACH 10.7).
 enum SampleStyle {
   NORMAL
@@ -557,6 +593,7 @@ model RecordingSession {
   device     Device?         @relation(fields: [deviceId], references: [deviceId], onDelete: SetNull)
   openedBy   User?           @relation("SessionsOpened", fields: [openedById], references: [id], onDelete: SetNull)
   samples    Sample[]
+  boardTakes BoardTake[]
 
   @@index([speakerId])
   @@index([openedAt])
@@ -611,6 +648,7 @@ model Sample {
   phrase       Phrase?           @relation(fields: [phraseId], references: [id], onDelete: Restrict)
   reviewedBy   User?             @relation("SamplesReviewed", fields: [reviewedById], references: [id], onDelete: SetNull)
   datasetItems DatasetItem[]
+  boardTake    BoardTake?
 
   @@index([status, createdAt])
   @@index([speakerId])

@@ -1,9 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { RecordingSource, SampleStyle } from "@prisma/client";
+import { BoardTakeState, RecordingSource, SampleStyle } from "@prisma/client";
 import { Transform, Type } from "class-transformer";
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsUUID, Max, Min } from "class-validator";
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsUUID, Matches, Max, Min } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
+import { DEVICE_ID } from "../../devices/dto/device.dto.js";
 import { SamplePhraseView, SampleSpeakerView, SampleView } from "../../samples/dto/sample.dto.js";
 
 // The most phrases one session asks for, so a phone shows its list whole.
@@ -29,6 +30,11 @@ export class OpenSessionDto {
   @ArrayUnique()
   @IsUUID("all", { each: true })
   phraseIds?: string[];
+
+  @ApiPropertyOptional({ description: "Board thu mẫu bằng micro của nó; trống là micro của trình duyệt", example: "sr-30eda01e4630" })
+  @IsOptional()
+  @Matches(DEVICE_ID)
+  deviceId?: string;
 }
 
 export class ListSessionsDto extends OffsetPageDto {
@@ -59,6 +65,57 @@ export class UploadSampleDto {
   @Min(1)
   @Max(TAKES_MAX)
   take!: number;
+}
+
+/** What a missed take is called: ASKED past its seconds and SAMPLE_BOARD_SLACK_SECONDS, worked out when read. */
+export const TAKE_MISSED = "MISSED";
+export type TakeShown = BoardTakeState | typeof TAKE_MISSED;
+
+export class BoardTakeView {
+  @ApiProperty({ format: "uuid", description: "Mã lần thu, cũng là sampleId của RECORD_SAMPLE", example: ID_EXAMPLE })
+  id!: string;
+
+  @ApiProperty({ format: "uuid", description: "Câu của ô", example: ID_EXAMPLE })
+  phraseId!: string;
+
+  @ApiProperty({ enum: SampleStyle, enumName: "SampleStyle", description: "Kiểu đọc của ô", example: "NORMAL" })
+  style!: SampleStyle;
+
+  @ApiProperty({ description: "Lần thu của ô, từ 1", example: 1 })
+  take!: number;
+
+  @ApiProperty({ description: "Board thu lâu nhất bao nhiêu giây; nó dừng sớm khi người đọc dứt câu", example: 10 })
+  seconds!: number;
+
+  @ApiProperty({
+    enum: [...Object.values(BoardTakeState), TAKE_MISSED],
+    description: "ASKED: board đang thu hay đang gửi; RECORDED: mẫu đã tới; FAILED: board báo lỗi; MISSED: quá hạn mà chưa có mẫu",
+    example: "ASKED",
+  })
+  state!: TakeShown;
+
+  @ApiPropertyOptional({ nullable: true, description: "Mã lỗi board báo, hay lý do mẫu tới muộn không được giữ", example: "VISION_BUSY" })
+  reason!: string | null;
+
+  @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Mẫu lần thu này ra", example: null })
+  sampleId!: string | null;
+
+  @ApiProperty({ format: "date-time", description: "Lúc bấm Thu, giờ UTC", example: "2026-12-05T02:15:00.000Z" })
+  askedAt!: string;
+
+  @ApiProperty({ format: "date-time", description: "Quá lúc này mà chưa có mẫu thì lần thu là lỡ", example: "2026-12-05T02:15:40.000Z" })
+  expiresAt!: string;
+}
+
+export class SessionDeviceView {
+  @ApiProperty({ description: "Mã board", example: "sr-30eda01e4630" })
+  deviceId!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên đặt cho board", example: "Board kho" })
+  name!: string | null;
+
+  @ApiProperty({ description: "Board có đang nối không", example: true })
+  online!: boolean;
 }
 
 export class SessionSlotView {
@@ -116,6 +173,12 @@ export class SessionView extends SessionRowView {
 
   @ApiProperty({ type: [SessionSlotView], description: "Mọi ô theo thứ tự nhắc: câu, rồi kiểu, rồi lần" })
   slots!: SessionSlotView[];
+
+  @ApiPropertyOptional({ type: SessionDeviceView, nullable: true, description: "Board thu của phiên; null với micro của trình duyệt" })
+  device!: SessionDeviceView | null;
+
+  @ApiPropertyOptional({ type: BoardTakeView, nullable: true, description: "Lần bấm Thu mới nhất của phiên thu qua board; null khi chưa có" })
+  boardTake!: BoardTakeView | null;
 }
 
 export class SessionPageView {

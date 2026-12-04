@@ -10,6 +10,7 @@ import { PrismaService } from "../../database/prisma.service.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { BOARD_EVENT, type BoardFile, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
+import { BoardTakesService } from "../recording/board-takes.service.js";
 
 // The bucket deploy/minio/init.sh makes for board C's pictures and voice notes (KEHOACH 10.6).
 export const CAPTURE_BUCKET = "captures";
@@ -49,7 +50,8 @@ function named(payload: RecordPayload): string[] {
 }
 
 /** Board C's captures in from the bridge: whole files into the captures bucket, records into Capture rows, and down/ack
- *  once a capture's every part is kept (KEHOACH 10.6). One board's messages come here one at a time.
+ *  once a capture's every part is kept (KEHOACH 10.6); a SAMPLE record goes to its take instead (KEHOACH 10.7). One
+ *  board's messages come here one at a time.
  */
 @Injectable()
 export class CaptureIntake {
@@ -60,6 +62,7 @@ export class CaptureIntake {
     private readonly minio: MinioService,
     private readonly mqtt: MqttService,
     private readonly bus: EventEmitter2,
+    private readonly takes: BoardTakesService,
   ) {}
 
   @OnEvent(BOARD_EVENT.image, LOUD)
@@ -145,6 +148,10 @@ export class CaptureIntake {
     if (image === undefined || note === undefined) {
       return;
     }
+    if (payload.capture.mode === "SAMPLE") {
+      await this.keepSample(board, name, payload, note);
+      return;
+    }
     const written = await this.write(name, payload, record.receivedAt, image, note);
     await this.mqtt.send("ack", board.deviceId, { boot: payload.capture.boot, captureSeq: payload.capture.captureSeq });
     if (written && note) {
@@ -162,6 +169,29 @@ export class CaptureIntake {
     if (written?.made) {
       this.bus.emit(CAPTURE_STORED, written.id);
     }
+  }
+
+  // A board sample becomes a Sample of its take, never a capture; its WAV leaves this bucket so erasure reaches every copy.
+  private async keepSample(board: Board, name: CaptureName, payload: RecordPayload, note: CaptureArrival | null): Promise<void> {
+    const file = note?.objectKey ? await this.bytesOf(note.objectKey) : null;
+    await this.takes.keep(board.deviceId, payload, file);
+    if (note?.objectKey) {
+      await this.minio.remove(CAPTURE_BUCKET, [note.objectKey]);
+    }
+    await this.db.captureArrival.deleteMany({ where: name });
+    await this.mqtt.send("ack", board.deviceId, { boot: payload.capture.boot, captureSeq: payload.capture.captureSeq });
+  }
+
+  private async bytesOf(objectKey: string): Promise<Buffer | null> {
+    const stream = await this.minio.read(CAPTURE_BUCKET, objectKey);
+    if (!stream) {
+      return null;
+    }
+    const parts: Buffer[] = [];
+    for await (const chunk of stream as AsyncIterable<Buffer>) {
+      parts.push(chunk);
+    }
+    return Buffer.concat(parts);
   }
 
   /** The capture this call wrote, or improved with a board clock; null when it is already held as it is. */
