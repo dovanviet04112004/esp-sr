@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Post, Query, Res, StreamableFile } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Post, Put, Query, Res, StreamableFile } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 
@@ -9,6 +9,7 @@ import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { CapturesService, type CaptureFile } from "./captures.service.js";
+import { TranscribeService } from "./transcribe.service.js";
 import {
   CaptureCountsView,
   CaptureDetailView,
@@ -18,7 +19,9 @@ import {
   CaptureView,
   DeleteCapturesDto,
   DeletedCapturesView,
+  EditTranscriptDto,
   ListCapturesDto,
+  TranscriptView,
 } from "./dto/capture.dto.js";
 
 const BINARY = { schema: { type: "string", format: "binary" } } as const;
@@ -26,7 +29,10 @@ const BINARY = { schema: { type: "string", format: "binary" } } as const;
 @ApiTags("captures")
 @Controller("captures")
 export class CapturesController {
-  constructor(private readonly captures: CapturesService) {}
+  constructor(
+    private readonly captures: CapturesService,
+    private readonly transcribe: TranscribeService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -77,6 +83,29 @@ export class CapturesController {
   @ApiErrors(HttpStatus.UNAUTHORIZED, HttpStatus.NOT_FOUND)
   detail(@Param("id") id: string, @CurrentViewer() viewer: Viewer): Promise<CaptureDetailView> {
     return this.captures.detail(viewer, id);
+  }
+
+  @Put(":id/transcript")
+  @Roles("ADMIN", "ENGINEER")
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Sửa phụ đề của một lời ghi chú: chữ đúng của từng dòng, rồi cả bản ghi được căn lại để lấy mốc từng từ",
+    description:
+      "Chỉ ADMIN, ENGINEER. Gửi đủ số dòng của bản chữ, theo thứ tự; số dòng khác thì TRANSCRIPT_LINES_MISMATCH. api gửi bản ghi và chữ " +
+      "mọi dòng sang dịch vụ align, mốc mới thay mốc cũ, source thành PERSON. Chữ không khớp tiếng thì ALIGN_FAILED và không lưu gì; " +
+      "align không chạy thì DEPENDENCY_DOWN. Mỗi lần lưu một dòng kiểm toán transcript.edit (KẾ HOẠCH §10.8).",
+  })
+  @ApiOkResponse({ type: TranscriptView, description: "Bản chữ mới với mốc từng từ" })
+  @ApiErrors(
+    HttpStatus.BAD_REQUEST,
+    HttpStatus.UNAUTHORIZED,
+    HttpStatus.FORBIDDEN,
+    HttpStatus.NOT_FOUND,
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    HttpStatus.SERVICE_UNAVAILABLE,
+  )
+  editTranscript(@Param("id") id: string, @Body() body: EditTranscriptDto, @CurrentViewer() viewer: Viewer): Promise<TranscriptView> {
+    return this.transcribe.edit(viewer, id, body.texts);
   }
 
   @Get(":id/image")

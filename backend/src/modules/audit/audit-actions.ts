@@ -30,6 +30,7 @@ export const AUDIT_ACTIONS = {
   RELEASE_OFFER: "release.offer",
   RELEASE_REOFFER: "release.reoffer",
   CAPTURE_DELETE: "capture.delete",
+  TRANSCRIPT_EDIT: "transcript.edit",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

@@ -41,6 +41,10 @@ const ERRORS: Partial<Record<HttpStatus, ErrorDoc>> = {
     code: "EMAIL_TAKEN",
   },
   [HttpStatus.PAYLOAD_TOO_LARGE]: { meaning: "BODY_TOO_LARGE: body vượt cỡ cho phép", code: "BODY_TOO_LARGE" },
+  [HttpStatus.UNPROCESSABLE_ENTITY]: {
+    meaning: "Đúng khuôn mà không dùng được: ALIGN_FAILED khi chữ không khớp tiếng của bản ghi, hay mã riêng của thao tác",
+    code: "ALIGN_FAILED",
+  },
   [HttpStatus.TOO_MANY_REQUESTS]: {
     meaning: "AUTH_LOCKED: tên đăng nhập này sai quá nhiều lần, chờ rồi thử lại; RATE_LIMITED: địa chỉ này thử quá nhiều tên",
     code: "AUTH_LOCKED",

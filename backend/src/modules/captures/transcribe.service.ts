@@ -1,18 +1,31 @@
 import type { Readable } from "node:stream";
 
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
 import { Prisma } from "@prisma/client";
 import { UnrecoverableError, Worker, type Job, type Queue } from "bullmq";
 
-import { transcriptSchema } from "../../common/generated/transcript.js";
+import type { Viewer } from "../../common/decorators/viewer.decorator.js";
+import { transcriptSchema, type TranscriptPayload } from "../../common/generated/transcript.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
 import { QUEUE_TOKEN, type Queues } from "../../queue/queue.module.js";
 import { JOB, QUEUE } from "../../queue/queues.js";
+import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
+import { AuditService } from "../audit/audit.service.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { CAPTURE_BUCKET, NOTE_STORED } from "./capture-intake.service.js";
 
@@ -24,13 +37,31 @@ interface NoteJob {
   captureId: string;
 }
 
-/** The transcribe queue of KEHOACH 10.8 for journal notes: each note's WAV goes to the asr service, and its words, timed to
- *  the millisecond, come back onto the capture. One note at a time, as the service runs one. */
+/** The align service's answer: each line's written words with their times, in the order the lines went. */
+interface Aligned {
+  model: string;
+  lines: { words: { startMs: number; endMs: number; word: string }[] }[];
+}
+
+/** The transcript with the aligner's words and each line's bounds from its own; a line without a word keeps its bounds. */
+function timed(transcript: TranscriptPayload, aligned: Aligned): TranscriptPayload {
+  const segments = transcript.segments.map((line, at) => {
+    const words = aligned.lines[at]?.words ?? [];
+    return words.length > 0 ? { ...line, startMs: words[0].startMs, endMs: words[words.length - 1].endMs } : line;
+  });
+  const words = aligned.lines.flatMap((line, segment) => line.words.map((word) => ({ ...word, segment })));
+  return { ...transcript, segments, words };
+}
+
+/** The transcribe queue of KEHOACH 10.8 for journal notes: each note's WAV goes to the asr service for its words, then to
+ *  the align service for their times, onto the capture. One note at a time, as the service runs one. */
 @Injectable()
 export class TranscribeService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(TranscribeService.name);
   private readonly asrUrl: string | undefined;
   private readonly timeoutMs: number;
+  private readonly alignUrl: string | undefined;
+  private readonly alignTimeoutMs: number;
   private readonly sweepMs: number;
   private readonly prefix: string;
   private worker: Worker<NoteJob> | undefined;
@@ -41,11 +72,14 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     private readonly minio: MinioService,
     private readonly redis: RedisService,
     private readonly bus: EventEmitter2,
+    private readonly audit: AuditService,
     @Inject(QUEUE_TOKEN) private readonly queues: Queues,
     config: ConfigService<Env, true>,
   ) {
     this.asrUrl = config.get("ASR_URL", { infer: true });
     this.timeoutMs = config.get("ASR_TIMEOUT_SECONDS", { infer: true }) * MS_PER_S;
+    this.alignUrl = config.get("ALIGN_URL", { infer: true });
+    this.alignTimeoutMs = config.get("ALIGN_TIMEOUT_SECONDS", { infer: true }) * MS_PER_S;
     this.sweepMs = config.get("TRANSCRIBE_SWEEP_SECONDS", { infer: true }) * MS_PER_S;
     this.prefix = config.get("QUEUE_PREFIX", { infer: true });
   }
@@ -110,6 +144,80 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     }
   }
 
+  /** Put a person's text of each line on a note: the whole recording is aligned to it again, and the times and source
+   *  PERSON replace the old ones; nothing is kept when the aligner finds the text is not what was said (KEHOACH 10.8). */
+  async edit(viewer: Viewer, captureId: string, texts: string[]): Promise<TranscriptPayload> {
+    const capture = await this.db.capture.findUnique({
+      where: { id: captureId },
+      select: { id: true, deviceId: true, noteKey: true, transcript: true, device: { select: { ownerId: true } } },
+    });
+    const held = transcriptSchema.safeParse(capture?.transcript);
+    if (!capture?.noteKey || !held.success) {
+      throw new NotFoundException("TRANSCRIPT_NOT_FOUND");
+    }
+    if (texts.length !== held.data.segments.length) {
+      throw new BadRequestException("TRANSCRIPT_LINES_MISMATCH");
+    }
+    const lines = texts.map((text) => text.trim());
+    const stream = await this.minio.read(CAPTURE_BUCKET, capture.noteKey);
+    if (!stream) {
+      throw new NotFoundException("TRANSCRIPT_NOT_FOUND");
+    }
+    const aligned = await this.align(await bytesOf(stream), lines);
+    if (!aligned) {
+      throw new UnprocessableEntityException("ALIGN_FAILED");
+    }
+    const typed = { ...held.data, text: lines.join(" "), segments: held.data.segments.map((line, at) => ({ ...line, text: lines[at] })) };
+    const checked = transcriptSchema.safeParse({ ...timed(typed, aligned), source: "PERSON", model: aligned.model });
+    if (!checked.success) {
+      throw new UnprocessableEntityException("ALIGN_FAILED");
+    }
+    await this.db.capture.update({
+      where: { id: capture.id },
+      data: { transcript: checked.data as unknown as Prisma.InputJsonValue, noteText: checked.data.text },
+    });
+    await this.audit.record({
+      actorId: viewer.userId,
+      action: AUDIT_ACTIONS.TRANSCRIPT_EDIT,
+      subject: AUDIT_SUBJECTS.CAPTURE,
+      subjectId: capture.id,
+      meta: { lines: lines.filter((text, at) => text !== held.data.segments[at]?.text).length },
+    });
+    this.tell(capture);
+    return checked.data;
+  }
+
+  // The aligner's words for lines said in wav, or null when it finds them not said there; down or failing is 503.
+  private async align(wav: Buffer, lines: string[]): Promise<Aligned | null> {
+    if (!this.alignUrl) {
+      throw new ServiceUnavailableException("DEPENDENCY_DOWN");
+    }
+    const answer = await fetch(`${this.alignUrl}/align`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ wav: wav.toString("base64"), texts: lines }),
+      signal: AbortSignal.timeout(this.alignTimeoutMs),
+    }).catch(() => null);
+    if (answer?.status === 422 || answer?.status === 400) {
+      return null;
+    }
+    const body = answer?.ok ? ((await answer.json().catch(() => null)) as Aligned | null) : null;
+    if (!body || !Array.isArray(body.lines) || body.lines.length !== lines.length) {
+      throw new ServiceUnavailableException("DEPENDENCY_DOWN");
+    }
+    return body;
+  }
+
+  private tell(capture: { id: string; deviceId: string; device: { ownerId: string | null } }): void {
+    this.bus.emit(BOARD_FEED, {
+      feed: "capture",
+      deviceId: capture.deviceId,
+      ownerId: capture.device.ownerId,
+      active: true,
+      body: { id: capture.id },
+    } satisfies BoardFeed);
+  }
+
   private async hear(job: Job<NoteJob>): Promise<void> {
     const capture = await this.db.capture.findUnique({
       where: { id: job.data.captureId },
@@ -122,10 +230,11 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     if (!stream) {
       throw new UnrecoverableError("NOTE_MISSING");
     }
+    const wav = await bytesOf(stream);
     const answer = await fetch(`${this.asrUrl}/transcribe`, {
       method: "POST",
       headers: { "Content-Type": "audio/wav" },
-      body: new Uint8Array(await bytesOf(stream)),
+      body: new Uint8Array(wav),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     const body = (await answer.json().catch(() => null)) as unknown;
@@ -140,17 +249,28 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     if (!checked.success) {
       throw new UnrecoverableError("TRANSCRIPT_INVALID");
     }
+    const transcript = (await this.retimed(wav, checked.data)) ?? checked.data;
     await this.db.capture.update({
       where: { id: capture.id },
-      data: { transcript: checked.data as unknown as Prisma.InputJsonValue, noteText: checked.data.text },
+      data: { transcript: transcript as unknown as Prisma.InputJsonValue, noteText: transcript.text },
     });
-    this.bus.emit(BOARD_FEED, {
-      feed: "capture",
-      deviceId: capture.deviceId,
-      ownerId: capture.device.ownerId,
-      active: true,
-      body: { id: capture.id },
-    } satisfies BoardFeed);
+    this.tell(capture);
+  }
+
+  // Whisper's word times can collapse onto one moment (measurements/tts_engines.md §7), so the aligner's replace them;
+  // when it refuses the text, as for a sentence Whisper made up, or is not there, Whisper's stay.
+  private async retimed(wav: Buffer, heard: TranscriptPayload): Promise<TranscriptPayload | null> {
+    if (!this.alignUrl || heard.segments.length === 0) {
+      return null;
+    }
+    try {
+      const aligned = await this.align(wav, heard.segments.map((line) => line.text));
+      const checked = aligned ? transcriptSchema.safeParse({ ...timed(heard, aligned), model: `${heard.model}|${aligned.model}` }) : null;
+      return checked?.success ? checked.data : null;
+    } catch (error) {
+      this.log.warn(`words keep the asr times: ${(error as Error).message}`);
+      return null;
+    }
   }
 }
 

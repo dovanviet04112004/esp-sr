@@ -7,6 +7,9 @@ import { CursorPageDto } from "../../../common/dto/pagination.dto.js";
 import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
 
 const SEARCH_MAX = 64;
+// The bounds of contracts/schema/transcript.schema.json.
+const TRANSCRIPT_SEGMENTS_MAX = 256;
+const TRANSCRIPT_SEGMENT_TEXT_MAX = 1024;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 // A class name as detections.schema.json allows one, less the comma a list of them is sent with.
 export const LABEL = /^[^\u0000-\u001f,]{1,31}$/;
@@ -316,4 +319,19 @@ export class DeleteCapturesDto {
 export class DeletedCapturesView {
   @ApiProperty({ description: "Số lần chụp đã xoá; mã ngoài phạm vi hay đã mất thì không tính", example: 3 })
   deleted!: number;
+}
+
+export class EditTranscriptDto {
+  @ApiProperty({
+    type: [String],
+    description: "Chữ đúng của từng dòng phụ đề, theo thứ tự và đủ số dòng của bản chữ; cả bản ghi được căn lại theo chữ mới",
+    example: ["lúa phía đông đã trổ đều", "mai đặt bẫy chuột ở bờ bắc"],
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(TRANSCRIPT_SEGMENTS_MAX)
+  @IsString({ each: true })
+  @Matches(/\S/, { each: true, message: "each line holds at least one word" })
+  @MaxLength(TRANSCRIPT_SEGMENT_TEXT_MAX, { each: true })
+  texts!: string[];
 }

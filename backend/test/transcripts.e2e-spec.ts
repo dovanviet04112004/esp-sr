@@ -27,6 +27,13 @@ const WAIT_MS = 15_000;
 const POLL_MS = 100;
 
 type Note = "good" | "flaky" | "bad";
+type Line = { words: { startMs: number; endMs: number; word: string }[] };
+
+const ALIGN_MODEL = "mfa-v3.4.2+vietnamese_mfa@3.0.0";
+// A text with this word is not what the recording says, so the stand-in aligner refuses it, as the real one would.
+const NOT_SAID = "khong-noi";
+const WORD_MS = 300;
+const GAP_MS = 50;
 
 const HEARD: TranscriptPayload = {
   text: "lúa phía đông đã trổ đều",
@@ -43,18 +50,39 @@ const HEARD: TranscriptPayload = {
   ],
 };
 
+// Each written word of each line in turn, as worker/align answers: every word WORD_MS long from 400 ms on.
+function alignedOf(texts: string[]): Line[] {
+  let at = 400;
+  return texts.map((text) => ({
+    words: text.split(/\s+/).filter(Boolean).map((word) => {
+      at += WORD_MS;
+      return { startMs: at - WORD_MS, endMs: at - GAP_MS, word };
+    }),
+  }));
+}
+
+function timedBy(heard: TranscriptPayload, lines: Line[]): Pick<TranscriptPayload, "segments" | "words"> {
+  return {
+    segments: heard.segments.map((line, at) => ({ ...line, startMs: lines[at].words[0].startMs, endMs: lines[at].words.at(-1)?.endMs ?? 0 })),
+    words: lines.flatMap((line, segment) => line.words.map((word) => ({ ...word, segment }))),
+  };
+}
+
 describe("journal notes timed to the second through the transcribe queue (e2e)", () => {
   let app: NestExpressApplication;
   let db: PrismaService;
   let minio: MinioService;
   let queue: Queue;
   let asr: Server;
+  let align: Server;
+  let alignDown = false;
   const run = randomUUID().slice(0, 8);
   const deviceId = `sr-t39-${run}`;
   const wavs: Record<Note, Buffer> = { good: randomBytes(640), flaky: randomBytes(640), bad: randomBytes(640) };
   const ids = {} as Record<Note, string>;
   const calls: Record<Note, number> = { good: 0, flaky: 0, bad: 0 };
   let admin = { id: "", token: "" };
+  let owner = { id: "", token: "" };
 
   // A stand-in for worker/asr: right for the good note, down once for the flaky one, off the contract for the bad one.
   function answer(body: Buffer): { status: number; json: unknown } {
@@ -68,6 +96,22 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
     }
     return note === "bad" ? { status: 200, json: { ...HEARD, source: "ROBOT" } } : { status: 200, json: HEARD };
   }
+
+  // A stand-in for worker/align: the flaky note's text never fits it, and NOT_SAID never fits any recording.
+  function aligns(body: Buffer): { status: number; json: unknown } {
+    const asked = JSON.parse(body.toString()) as { wav: string; texts: string[] };
+    const wav = Buffer.from(asked.wav, "base64");
+    if (alignDown) {
+      return { status: 500, json: { message: "MFA_CRASHED" } };
+    }
+    if (wavs.flaky.equals(wav) || asked.texts.some((text) => text.includes(NOT_SAID))) {
+      return { status: 422, json: { message: "ALIGN_FAILED" } };
+    }
+    return { status: 200, json: { model: ALIGN_MODEL, lines: alignedOf(asked.texts) } };
+  }
+
+  const put = (id: string, token: string, texts: string[]) =>
+    request(app.getHttpServer()).put(`/api/captures/${id}/transcript`).set("Authorization", `Bearer ${token}`).send({ texts });
 
   async function settled(id: string): Promise<{ transcript: unknown; noteText: string | null; failed: string | null }> {
     for (let waited = 0; waited < WAIT_MS; waited += POLL_MS) {
@@ -93,6 +137,16 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
     });
     await new Promise<void>((resolve) => asr.listen(0, "127.0.0.1", resolve));
     process.env.ASR_URL = `http://127.0.0.1:${(asr.address() as AddressInfo).port}`;
+    align = createServer((req, res) => {
+      const parts: Buffer[] = [];
+      req.on("data", (part: Buffer) => parts.push(part));
+      req.on("end", () => {
+        const { status, json } = aligns(Buffer.concat(parts));
+        res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(json));
+      });
+    });
+    await new Promise<void>((resolve) => align.listen(0, "127.0.0.1", resolve));
+    process.env.ALIGN_URL = `http://127.0.0.1:${(align.address() as AddressInfo).port}`;
     process.env.QUEUE_PREFIX = `t39${run}`;
     void validateEnv();
     // ConfigModule reads the environment when app.module loads, so it loads after both are set.
@@ -108,7 +162,11 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
     const user = await db.user.create({ data: { email, name: `admin ${run}`, role: "ADMIN", passwordHash: await hashPassword(PASSWORD) } });
     const login = await request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password: PASSWORD });
     admin = { id: user.id, token: login.body.accessToken as string };
-    await db.device.create({ data: { deviceId, status: "ACTIVE", online: true, chip: "esp32s3", board: "C" } });
+    const ownerEmail = `owner-t39-${run}@test.local`;
+    const ownerUser = await db.user.create({ data: { email: ownerEmail, name: `owner ${run}`, role: "USER", passwordHash: await hashPassword(PASSWORD) } });
+    const ownerLogin = await request(app.getHttpServer()).post("/api/auth/login").send({ login: ownerEmail, password: PASSWORD });
+    owner = { id: ownerUser.id, token: ownerLogin.body.accessToken as string };
+    await db.device.create({ data: { deviceId, status: "ACTIVE", online: true, chip: "esp32s3", board: "C", ownerId: owner.id } });
     let seq = 0;
     for (const note of Object.keys(wavs) as Note[]) {
       const noteKey = `${deviceId}/${note}-${run}`;
@@ -142,30 +200,69 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
     await db.capture.deleteMany({ where: { deviceId } });
     await db.device.deleteMany({ where: { deviceId } });
     await minio.remove(CAPTURE_BUCKET, (Object.keys(wavs) as Note[]).map((note) => `${deviceId}/${note}-${run}`));
-    await db.auditLog.deleteMany({ where: { actorId: admin.id } });
-    await db.user.deleteMany({ where: { id: admin.id } });
+    await db.auditLog.deleteMany({ where: { actorId: { in: [admin.id, owner.id] } } });
+    await db.user.deleteMany({ where: { id: { in: [admin.id, owner.id] } } });
     await app.close();
     await new Promise((resolve) => asr.close(resolve));
+    await new Promise((resolve) => align.close(resolve));
   });
 
-  it("keeps a note's words and their times on the capture and serves them with its detail", async () => {
+  it("keeps a note's words on the capture, timed by the aligner, and serves them with its detail", async () => {
     await app.get(TranscribeService).ask(ids.good);
     const held = await settled(ids.good);
     assert.equal(held.failed, null);
-    assert.deepEqual(held.transcript, HEARD);
+    const timedHeard = { ...HEARD, ...timedBy(HEARD, alignedOf([HEARD.text])), model: `${HEARD.model}|${ALIGN_MODEL}` };
+    assert.deepEqual(held.transcript, timedHeard, "Whisper's text, the aligner's times, both models named");
     assert.equal(held.noteText, HEARD.text);
     const detail = await request(app.getHttpServer()).get(`/api/captures/${ids.good}`).set("Authorization", `Bearer ${admin.token}`);
     assert.equal(detail.status, 200, detail.text);
-    assert.deepEqual(detail.body.transcript, HEARD);
+    assert.deepEqual(detail.body.transcript, timedHeard);
   });
 
-  it("tries a note again while the asr service is down, and queues a waiting note once", async () => {
+  it("tries a note again while the asr service is down, queues a waiting note once, and keeps Whisper's times the aligner refuses", async () => {
     await app.get(TranscribeService).ask(ids.flaky);
     await app.get(TranscribeService).ask(ids.flaky);
     const held = await settled(ids.flaky);
     assert.equal(held.failed, null);
     assert.deepEqual(held.transcript, HEARD);
     assert.equal(calls.flaky, 2, "one refusal, one answer: the second ask joined the waiting job");
+  });
+
+  it("aligns a person's lines again and keeps them as PERSON, with an audit row", async () => {
+    const texts = ["lúa phía Tây đã trổ đều, 12 sào"];
+    const res = await put(ids.good, admin.token, texts);
+    assert.equal(res.status, 200, res.text);
+    const expected: TranscriptPayload = { ...HEARD, text: texts[0], segments: [{ ...HEARD.segments[0], text: texts[0] }], source: "PERSON", model: ALIGN_MODEL };
+    assert.deepEqual(res.body, { ...expected, ...timedBy(expected, alignedOf(texts)) });
+    const held = await db.capture.findUniqueOrThrow({ where: { id: ids.good }, select: { transcript: true, noteText: true } });
+    assert.deepEqual(held.transcript, res.body);
+    assert.equal(held.noteText, texts[0], "the search reads the corrected text");
+    const audit = await db.auditLog.findFirst({ where: { action: "transcript.edit", subjectId: ids.good } });
+    assert.equal(audit?.actorId, admin.id);
+  });
+
+  it("keeps nothing of a correction the aligner refuses or cannot take, nor of one with the wrong line count", async () => {
+    const before = (await db.capture.findUniqueOrThrow({ where: { id: ids.good }, select: { transcript: true } })).transcript;
+    const refused = await put(ids.good, admin.token, [`lúa ${NOT_SAID}`]);
+    assert.equal(refused.status, 422, refused.text);
+    assert.equal(refused.body.message, "ALIGN_FAILED");
+    alignDown = true;
+    const down = await put(ids.good, admin.token, ["lúa phía đông"]);
+    alignDown = false;
+    assert.equal(down.status, 503, down.text);
+    assert.equal(down.body.message, "DEPENDENCY_DOWN");
+    const counted = await put(ids.good, admin.token, ["một dòng", "hai dòng"]);
+    assert.equal(counted.status, 400, counted.text);
+    assert.equal(counted.body.message, "TRANSCRIPT_LINES_MISMATCH");
+    const blank = await put(ids.good, admin.token, ["   "]);
+    assert.equal(blank.status, 400, "a line of spaces is no text");
+    const after = (await db.capture.findUniqueOrThrow({ where: { id: ids.good }, select: { transcript: true } })).transcript;
+    assert.deepEqual(after, before);
+  });
+
+  it("lets only staff correct subtitles, the board's owner included", async () => {
+    const res = await put(ids.good, owner.token, ["lúa phía đông"]);
+    assert.equal(res.status, 403, res.text);
   });
 
   it("keeps nothing of an answer off the transcript contract", async () => {
