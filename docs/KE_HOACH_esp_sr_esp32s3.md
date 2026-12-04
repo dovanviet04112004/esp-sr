@@ -4244,7 +4244,9 @@ frontend/
 │   ├── releases/shared.tsx           # kiểu, cỡ, chip và board của một bản phát hành (§10.10)
 │   ├── datasets/shared.tsx           # kiểu, nhãn vai, số bản thu, người nói và giờ của từng vai (§10.9)
 │   ├── releases/rollout.tsx          # thẻ Bản mới nhất, nhãn cập nhật của dòng board, thẻ Cập nhật của một board
-│   └── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
+│   ├── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
+│   ├── notifications/{bell.tsx, notice-list.tsx}   # chuông ở thanh trên và danh sách thông báo dùng chung (§10.11)
+│   └── rules/{shared.tsx, rule-dialog.tsx}   # loại kích hoạt và chữ của chúng; hộp thêm, sửa một luật
 └── app/
     ├── globals.css  ├── providers.tsx
     └── [locale]/
@@ -5341,8 +5343,8 @@ của board qua `down/sample_result`.
 | `Worker` | tên máy, có GPU, commit đang chạy, danh mục của commit ấy (lệnh: tên, nhóm, mô tả, GPU, tham số; chuỗi: tên, nhóm, mô tả, mô hình, ô của form, các bước), bản model của mỗi mô hình trong `models.lock.json` ở commit ấy, lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh, và chuỗi có tên, trong danh mục của một máy còn sống |
 | `Model`, `ModelImage` | nhánh, run, hàng int8, chip, số đo; ảnh model theo chip và board, sha256, `modelsVersion` | sổ model |
 | `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`), chip, board, phiên bản, khoá file, sha256, cỡ, `minFwVersion` (chỉ `MODELS`), nội dung đọc từ header của tệp, ghi chú; nguồn: máy gửi (tên của vé trong `RELEASE_PUBLISHERS`), commit dựng ra tệp, chuỗi học gửi nó và run của chuỗi ấy (chép lúc nhận), người tải với hai bản tải tay trước khi chỉ máy được gửi; thiết bị, trạng thái | §10.10; (loại, chip, board, sha256) không trùng, (loại, chip, board, phiên bản) không trùng; bản đã nhận không sửa |
-| `Rule`, `RuleFire` | phạm vi, chủ, điều kiện, hành động, nguội; mỗi lần bắn | §10.11 |
-| `Notification` | người nhận, loại, mức, đã đọc | |
+| `Rule`, `RuleFire` | tên, bật tắt, phạm vi (`ALL`, `OWNER`, `DEVICE`) và chủ hay board của nó, loại kích hoạt và tham số, hành động (`NOTIFY`, `TODO`, `CAPTURE`), nguội (phút), người tạo; mỗi lần bắn: luật, khoá đối tượng, board, chi tiết, giờ | §10.11 |
+| `Notification` | người nhận, loại (`RULE`), mức (`INFO`, `TODO`), luật, board, chi tiết để web dựng chữ, đọc lúc, xong lúc | chuông và `/notifications` (§10.11) |
 | `AuditLog` | ai, làm gì, trên gì, trước và sau | mọi lần ghi |
 
 Lược đồ do Prisma giữ; đổi lược đồ theo luật "nở rồi co" của face attendance §9.22.3, để bản cũ chạy được trên lược đồ mới
@@ -5730,6 +5732,35 @@ Một luật là: **phạm vi** (toàn hệ, nhóm board, hay board của một 
 
 `api` xét luật sự kiện ngay khi một tin MQTT tới, còn luật lịch chạy bằng job lặp của BullMQ. Mỗi lần bắn ghi
 `RuleFire` và một dòng kiểm toán; luật hỏng không chặn cầu MQTT.
+
+**Bản đầu** (E16-T20) hiện thực mỗi họ kích hoạt ít nhất một loại, tham số của từng loại kiểm bằng schema của chính loại ấy:
+
+| Loại | Họ | Tham số | Xét lúc |
+|---|---|---|---|
+| `DEVICE_OFFLINE` | thiết bị | số phút | quét |
+| `GPS_LOST`, `ANTENNA_OPEN` | thiết bị | — | `up/sensors` |
+| `TEMP_ABOVE` | cảm biến | °C | `up/sensors` |
+| `ADC_ABOVE` | cảm biến | kênh, mV | `up/sensors` |
+| `IR_ACTIVE` | cảm biến | khung giờ theo `APP_TIMEZONE` | `up/sensors` |
+| `GEOFENCE_EXIT` | cảm biến | tâm, bán kính m | `up/sensors` |
+| `DETECTION` | ảnh | lớp, điểm tối thiểu | lần chụp đủ phần |
+| `JOB_FAILED` | dữ liệu và job | — | quét |
+| `SAMPLES_WAITING` | dữ liệu và job | số giờ | quét |
+| `DAILY_SILENT` | lịch | giờ trong ngày | quét |
+
+- **Phạm vi**: toàn hệ (`ALL`, chỉ `ADMIN`, `ENGINEER`), board của một người (`OWNER`; `USER` luôn là board của chính
+  mình), một board (`DEVICE`, `USER` chỉ board của mình). Nhóm board vào khi có `DeviceGroup`. Luật của dữ liệu và job
+  không có board nên chỉ ở `ALL`.
+- **Hành động**: `NOTIFY` gửi thông báo cho người đặt luật; `TODO` gửi một thông báo cần làm, nằm ở tab Cần làm tới khi
+  người bấm Xong; `CAPTURE` gửi lệnh chụp xuống board vừa bắn luật, chỉ `ADMIN` đặt được (`ACTION_NOT_ALLOWED`).
+- **Nguội** tính theo phút cho từng cặp luật và đối tượng: board, job, hay ngày; một cặp bắn nhiều nhất một lần mỗi khoảng
+  nguội, nên "board offline 10 phút" còn offline thì nhắc lại sau mỗi khoảng nguội chứ không mỗi lần quét.
+- **Quét** là job lặp của BullMQ mỗi `RULES_SWEEP_SECONDS`, một lịch cho mọi tiến trình `api`. Luật xét theo tin tới chạy
+  sau khi tin đã ghi; lỗi của luật chỉ ghi log.
+- **Thông báo** là bảng `Notification`: người nhận, loại (`RULE`), mức (`INFO`, `TODO`), luật và đối tượng, chữ do web
+  dựng từ loại và tham số, lúc đọc, lúc xong. Chuông ở thanh trên hiện số chưa đọc và ba tab Cần làm, Chưa đọc, Tất cả
+  như face attendance; trang `/notifications` là danh sách đủ, lọc theo ba tab ấy. Thông báo mới tới socket của đúng người
+  nhận. Web push vào sau.
 
 ### 10.12 Giao diện
 
