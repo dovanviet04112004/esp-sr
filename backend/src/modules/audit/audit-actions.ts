@@ -9,6 +9,8 @@ export const AUDIT_ACTIONS = {
   DEVICE_ADD: "device.add",
   DEVICE_ACCEPT: "device.accept",
   DEVICE_UPDATE: "device.update",
+  DEVICE_CLAIM_LINK: "device.claim_link",
+  DEVICE_CLAIM: "device.claim",
   COMMAND_SET_CREATE: "command_set.create",
   COMMAND_SET_UPDATE: "command_set.update",
   COMMAND_SET_DELETE: "command_set.delete",

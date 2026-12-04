@@ -39,6 +39,7 @@ export const API_TAGS: Record<string, string> = {
   users: "Tài khoản và vai; chỉ ADMIN.",
   devices: "Sổ thiết bị: board đã nhận, board chờ nhận, tin mới nhất và sự kiện của từng board.",
   commands: "Bộ lệnh board hiểu: tạo, sửa theo luật trùng mã, trùng câu, và gửi xuống board qua down/commands.",
+  claims: "Nhận máy: link dùng một lần board xin qua up/claim hay quản trị tạo, để người dùng cuối nhận board về tài khoản.",
   audit: "Nhật ký ai đã làm gì; chỉ ADMIN đọc.",
   health: "Tình trạng của api và các dịch vụ nó cần.",
 };

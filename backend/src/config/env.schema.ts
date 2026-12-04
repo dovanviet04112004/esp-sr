@@ -45,6 +45,11 @@ export const envSchema = z
     MQTT_USERNAME: z.string().min(1).default("svc-api"),
     MQTT_PASSWORD: z.string().min(1).optional(),
     MQTT_CLIENT_ID: z.string().min(1).optional(),
+    // Where people reach the web, which a claim link is built on; unset, the first CORS origin stands in (KEHOACH 10.6).
+    WEB_PUBLIC_URL: z.preprocess((held) => held || undefined, z.string().url().optional()),
+    CLAIM_CODE_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
+    CLAIM_LINK_HOURS: z.coerce.number().int().min(1).max(168).default(72),
+    CLAIM_ASK_SECONDS: z.coerce.number().int().min(1).max(300).default(5),
     // Read only by prisma/seed.ts, which makes the first ADMIN from them.
     SEED_ADMIN_EMAIL: z.email().optional(),
     SEED_ADMIN_PASSWORD: z.string().min(10).max(128).optional(),
@@ -63,6 +68,7 @@ export const envSchema = z
     API_DOCS: env.API_DOCS ?? (env.NODE_ENV === "production" ? ("admin" as const) : ("open" as const)),
     // A persistent session keeps QoS 1 messages across a restart; tests open a clean one each, so they never share it.
     MQTT_CLIENT_ID: env.MQTT_CLIENT_ID ?? (env.NODE_ENV === "test" ? undefined : "svc-api"),
+    WEB_PUBLIC_URL: (env.WEB_PUBLIC_URL ?? env.CORS_ORIGIN.split(",")[0] ?? "").replace(/\/+$/, ""),
   }));
 
 export type Env = z.output<typeof envSchema>;

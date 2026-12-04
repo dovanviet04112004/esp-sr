@@ -89,6 +89,12 @@ export class AuthService {
     return this.issue(user, from);
   }
 
+  /** Open a session for an account another door has just vouched for, such as a sign-up behind a claim link. */
+  async openFor(user: User, from: SignedInFrom): Promise<IssuedTokens> {
+    await this.makeRoom(user.id);
+    return this.issue(user, from);
+  }
+
   /** Trade a refresh token for a new pair; a jti its session no longer holds is a replay and ends that session. */
   async rotate(claims: RefreshClaims): Promise<IssuedTokens> {
     const session = await this.db.session.findUnique({ where: { id: claims.sid }, include: { user: true } });
