@@ -572,6 +572,19 @@ Bản app cứu hộ của ba lần trên giữ "khe đã bị xoá" trong RAM, 
 Chưa đo: mất điện rồi mạng hỏng quá ba lần với bản `ota/partial`; mất điện trong ~10 s chạy thử (cửa sổ quá hẹp để căn qua chat);
 firmware cố ý không tự xác nhận 🔬.
 
+**Rollout từ web lên board B** (E16-T19, 04/12, KẾ HOẠCH §10.10). Board B trên Wi-Fi nhà (2,4 GHz, RSSI −41 dBm), broker và
+web trên PC cùng mạng. Bản `FIRMWARE 0.1.1` gửi bằng `make release BOARD=B` (2 232 320 B, ký RSA-3072), mời qua
+`POST /releases/:id/offer`, link `<BOARD_API_URL>/releases/<id>/image/<deviceId>` do `api` phục vụ từ MinIO. Board chạy `0.1.0`
+và app cứu hộ nạp bằng `make product` cùng ngày.
+
+| Lần mời | Kết quả |
+|---|---|
+| 1, 20:35:33 | Mở cổng serial để ghi log làm board khởi động lại lúc 20:35:27; lời mời đi khi board chưa nối lại MQTT (phiên mới 20:35:35), `down/ota` mất. `up/status` sau đó mang `0.1.0`, kết quả `NONE`: `api` báo `INTERRUPTED` đúng bảng §10.10 |
+| 2, 20:35:59 | 20:36:00 firmware nhận yêu cầu, khởi động `factory`; 20:36:19 app cứu hộ nối MQTT, web `UPDATING`; 20:36:24 tải và kiểm chữ ký xong, khởi động `ota_0`; 20:36:25 `App version: 0.1.1`; 20:36:32 MQTT; 20:36:33 `new firmware confirmed`; 20:36:34 web `DONE`. **35 s** từ lúc mời tới lúc web báo xong, board không nghe lệnh ~33 s |
+
+Lần 1 cho thấy một lời mời gửi đúng lúc board đang nối lại thì rơi mất mà `api` vẫn tưởng board online; trạng thái `INTERRUPTED`
+và nút mời lại là đường ra, không cần sửa gì thêm.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
