@@ -32,6 +32,19 @@ class Capture(TypedDict):
 
 
 
+class ClaimAsk(TypedDict):
+    deviceId: str
+
+ClaimOfferState = Literal['OFFERED', 'OWNED']
+
+
+class ClaimOffer(TypedDict):
+    state: ClaimOfferState
+    url: NotRequired[str]
+    expiresInS: NotRequired[int]
+
+
+
 class CommandSetCommandsItem(TypedDict):
     id: str
     text: str
@@ -311,6 +324,28 @@ SCHEMAS: dict[str, dict] = {
                     'noteDropped': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'noteSaved': {'type': 'boolean'},
                     'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991}}},
+    'claim_ask': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/claim_ask',
+     'title': 'claim_ask',
+     'description': "A board asks for the link its owner-to-be opens to take it, when somebody on the board's own "
+                    'page asks (KEHOACH 10.6).',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['deviceId'],
+     'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32}}},
+    'claim_offer': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/claim_offer',
+     'title': 'claim_offer',
+     'description': "The server's answer to claim_ask: a one-use link and how long it stands, or OWNED when the "
+                    'board already has an owner (KEHOACH 10.6).',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['state'],
+     'properties': {'state': {'enum': ['OFFERED', 'OWNED']},
+                    'url': {'type': 'string', 'minLength': 1, 'maxLength': 255},
+                    'expiresInS': {'type': 'integer', 'minimum': 1, 'maximum': 604800}},
+     'allOf': [{'if': {'properties': {'state': {'const': 'OFFERED'}}, 'required': ['state']},
+                'then': {'required': ['url', 'expiresInS']}}]},
     'command_set': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/command_set',
      'title': 'command_set',

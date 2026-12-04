@@ -35,7 +35,9 @@ typedef enum {
     GEN_TOPIC_RECORD = 12,
     GEN_TOPIC_ACK = 13,
     GEN_TOPIC_OTA = 14,
-    GEN_TOPIC_COUNT = 15,
+    GEN_TOPIC_CLAIM_ASK = 15,
+    GEN_TOPIC_CLAIM_OFFER = 16,
+    GEN_TOPIC_COUNT = 17,
     GEN_TOPIC_NONE = GEN_TOPIC_COUNT,
 } gen_topic_id_t;
 
@@ -64,6 +66,8 @@ static const gen_topic_info_t GEN_TOPIC_INFO[GEN_TOPIC_COUNT] = {
     [GEN_TOPIC_RECORD] = {"sr/", "/up/record", 1, false, true, false},
     [GEN_TOPIC_ACK] = {"sr/", "/down/ack", 1, false, false, false},
     [GEN_TOPIC_OTA] = {"sr/", "/down/ota", 1, false, false, false},
+    [GEN_TOPIC_CLAIM_ASK] = {"sr/", "/up/claim", 1, false, true, false},
+    [GEN_TOPIC_CLAIM_OFFER] = {"sr/", "/down/claim", 1, false, false, false},
 };
 
 /** Write the NUL-terminated topic path of id for device_id into out.
@@ -221,6 +225,22 @@ static inline bool gen_topic_ack(const char *device_id, char *out, size_t cap)
 static inline bool gen_topic_ota(const char *device_id, char *out, size_t cap)
 {
     return gen_topic_build(GEN_TOPIC_OTA, device_id, out, cap);
+}
+
+/** gen_topic_build fixed to GEN_TOPIC_CLAIM_ASK.
+ *  @ctx any | non-blocking | caller owns out
+ */
+static inline bool gen_topic_claim_ask(const char *device_id, char *out, size_t cap)
+{
+    return gen_topic_build(GEN_TOPIC_CLAIM_ASK, device_id, out, cap);
+}
+
+/** gen_topic_build fixed to GEN_TOPIC_CLAIM_OFFER.
+ *  @ctx any | non-blocking | caller owns out
+ */
+static inline bool gen_topic_claim_offer(const char *device_id, char *out, size_t cap)
+{
+    return gen_topic_build(GEN_TOPIC_CLAIM_OFFER, device_id, out, cap);
 }
 
 #ifdef __cplusplus

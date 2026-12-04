@@ -4,6 +4,8 @@
 
 export * from "./ack";
 export * from "./capture";
+export * from "./claim_ask";
+export * from "./claim_offer";
 export * from "./command_set";
 export * from "./detections";
 export * from "./device_cmd";

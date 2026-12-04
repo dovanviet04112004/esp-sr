@@ -4,6 +4,8 @@
 
 export * from "./ack.js";
 export * from "./capture.js";
+export * from "./claim_ask.js";
+export * from "./claim_offer.js";
 export * from "./command_set.js";
 export * from "./detections.js";
 export * from "./device_cmd.js";

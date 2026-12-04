@@ -261,6 +261,130 @@ static inline cJSON *capture_to_json(const capture_t *in)
 }
 
 typedef struct {
+    char device_id[33];
+} claim_ask_t;
+
+/** Fill out from a parsed claim_ask object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool claim_ask_from_json(const cJSON *root, claim_ask_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "deviceId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->device_id)) { return false; }
+        strcpy(out->device_id, item->valuestring);
+    }
+    return true;
+}
+
+/** Build the JSON object of one claim_ask for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *claim_ask_to_json(const claim_ask_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "deviceId", in->device_id);
+    return root;
+}
+
+typedef enum {
+    CLAIM_OFFER_STATE_OFFERED = 0,
+    CLAIM_OFFER_STATE_OWNED = 1,
+    CLAIM_OFFER_STATE_COUNT = 2,
+} claim_offer_state_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *claim_offer_state_str(claim_offer_state_t v)
+{
+    switch (v) {
+    case CLAIM_OFFER_STATE_OFFERED: return "OFFERED";
+    case CLAIM_OFFER_STATE_OWNED: return "OWNED";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool claim_offer_state_parse(const char *s, claim_offer_state_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "OFFERED") == 0) { *out = CLAIM_OFFER_STATE_OFFERED; return true; }
+    if (strcmp(s, "OWNED") == 0) { *out = CLAIM_OFFER_STATE_OWNED; return true; }
+    return false;
+}
+
+typedef struct {
+    claim_offer_state_t state;
+    char url[1021];
+    uint32_t expires_in_s;
+    bool has_url;
+    bool has_expires_in_s;
+} claim_offer_t;
+
+/** Fill out from a parsed claim_offer object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool claim_offer_from_json(const cJSON *root, claim_offer_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "state");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !claim_offer_state_parse(item->valuestring, &out->state)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "url");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->url)) { return false; }
+        strcpy(out->url, item->valuestring);
+        out->has_url = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "expiresInS");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 604800.0) { return false; }
+        out->expires_in_s = (uint32_t) item->valuedouble;
+        out->has_expires_in_s = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one claim_offer for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *claim_offer_to_json(const claim_offer_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "state", claim_offer_state_str(in->state));
+    if (in->has_url) {
+        cJSON_AddStringToObject(root, "url", in->url);
+    }
+    if (in->has_expires_in_s) {
+        cJSON_AddNumberToObject(root, "expiresInS", (double) in->expires_in_s);
+    }
+    return root;
+}
+
+typedef struct {
     char id[33];
     char text[257];
     char response[33];

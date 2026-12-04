@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/claim_offer",
+  "title": "claim_offer",
+  "description": "The server's answer to claim_ask: a one-use link and how long it stands, or OWNED when the board already has an owner (KEHOACH 10.6).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["state"],
+  "properties": {
+    "state": {"enum": ["OFFERED", "OWNED"]},
+    "url": {"type": "string", "minLength": 1, "maxLength": 255},
+    "expiresInS": {"type": "integer", "minimum": 1, "maximum": 604800}
+  },
+  "allOf": [
+    {"if": {"properties": {"state": {"const": "OFFERED"}}, "required": ["state"]}, "then": {"required": ["url", "expiresInS"]}}
+  ]
+}

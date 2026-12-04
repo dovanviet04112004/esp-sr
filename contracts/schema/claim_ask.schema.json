@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/claim_ask",
+  "title": "claim_ask",
+  "description": "A board asks for the link its owner-to-be opens to take it, when somebody on the board's own page asks (KEHOACH 10.6).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["deviceId"],
+  "properties": {
+    "deviceId": {"type": "string", "pattern": "^[A-Za-z0-9_-]{4,32}$", "maxLength": 32}
+  }
+}

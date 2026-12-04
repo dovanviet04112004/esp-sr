@@ -40,6 +40,8 @@ TOPICS = (
     Topic("record", "sr/{deviceId}/up/record", "up", 1, False, "record", False),
     Topic("ack", "sr/{deviceId}/down/ack", "down", 1, False, "ack", False),
     Topic("ota", "sr/{deviceId}/down/ota", "down", 1, False, "ota_manifest", False),
+    Topic("claim_ask", "sr/{deviceId}/up/claim", "up", 1, False, "claim_ask", False),
+    Topic("claim_offer", "sr/{deviceId}/down/claim", "down", 1, False, "claim_offer", False),
 )
 BY_ID = {t.id: t for t in TOPICS}
 

@@ -21,3 +21,5 @@ topics:
   - {id: record, path: "sr/{deviceId}/up/record", direction: up, qos: 1, retain: false, schema: record}
   - {id: ack, path: "sr/{deviceId}/down/ack", direction: down, qos: 1, retain: false, schema: ack}
   - {id: ota, path: "sr/{deviceId}/down/ota", direction: down, qos: 1, retain: false, schema: ota_manifest}
+  - {id: claim_ask, path: "sr/{deviceId}/up/claim", direction: up, qos: 1, retain: false, schema: claim_ask}
+  - {id: claim_offer, path: "sr/{deviceId}/down/claim", direction: down, qos: 1, retain: false, schema: claim_offer}

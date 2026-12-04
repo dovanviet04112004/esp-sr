@@ -5,6 +5,8 @@
 import type { ZodType } from "zod";
 
 import { ackSchema } from "./ack.js";
+import { claimAskSchema } from "./claim_ask.js";
+import { claimOfferSchema } from "./claim_offer.js";
 import { commandSetSchema } from "./command_set.js";
 import { detectionsSchema } from "./detections.js";
 import { deviceCmdSchema } from "./device_cmd.js";
@@ -38,7 +40,9 @@ export type TopicId =
   | "note"
   | "record"
   | "ack"
-  | "ota";
+  | "ota"
+  | "claim_ask"
+  | "claim_offer";
 
 export interface Topic {
   readonly id: TopicId;
@@ -67,6 +71,8 @@ export const TOPICS = {
   record: { id: "record", path: "sr/{deviceId}/up/record", direction: "up", qos: 1, retain: false, will: false, schema: recordSchema },
   ack: { id: "ack", path: "sr/{deviceId}/down/ack", direction: "down", qos: 1, retain: false, will: false, schema: ackSchema },
   ota: { id: "ota", path: "sr/{deviceId}/down/ota", direction: "down", qos: 1, retain: false, will: false, schema: otaManifestSchema },
+  claim_ask: { id: "claim_ask", path: "sr/{deviceId}/up/claim", direction: "up", qos: 1, retain: false, will: false, schema: claimAskSchema },
+  claim_offer: { id: "claim_offer", path: "sr/{deviceId}/down/claim", direction: "down", qos: 1, retain: false, will: false, schema: claimOfferSchema },
 } as const satisfies { readonly [K in TopicId]: Topic };
 
 /** The path of a topic for one board. */
