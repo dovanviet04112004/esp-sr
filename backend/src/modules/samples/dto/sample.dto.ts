@@ -137,7 +137,7 @@ export class SampleView {
   @ApiPropertyOptional({ type: TranscriptView, nullable: true, description: "Chữ có mốc giây: của câu mẫu khi mẫu được nhận, không thì của máy nghe" })
   transcript!: TranscriptView | null;
 
-  @ApiProperty({ description: "Đường ký có hạn tới tệp WAV của mẫu, dưới /api", example: "/api/samples/9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a/audio?exp=1796360400&sig=Qm9h" })
+  @ApiProperty({ description: "Đường ký có hạn tới tệp WAV của mẫu, tính từ gốc của api như ảnh của Nhật ký", example: "/samples/9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a/audio?exp=1796360400&sig=Qm9h" })
   audioLink!: string;
 
   @ApiPropertyOptional({ nullable: true, description: "Tên người đã duyệt tay", example: null })

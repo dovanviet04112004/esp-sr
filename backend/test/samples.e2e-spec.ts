@@ -258,7 +258,7 @@ describe("phrases, speakers, recording sessions and checked samples (e2e)", () =
   it("serves a sample's WAV on its signed link only, and lets a person accept a sample left for review", async () => {
     const waiting = await db.sample.findFirstOrThrow({ where: { speakerId: speakerIds[0], status: "REVIEW" } });
     const detail = await as("engineer").get(`/api/samples/${waiting.id}`);
-    const link = detail.body.audioLink as string;
+    const link = `/api${detail.body.audioLink as string}`;
     const heard = await request(app.getHttpServer()).get(link).buffer(true);
     assert.equal(heard.status, 200);
     assert.equal(Number(heard.headers["content-length"]), waiting.sizeBytes);

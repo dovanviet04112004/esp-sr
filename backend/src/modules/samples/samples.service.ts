@@ -175,7 +175,7 @@ export class SamplesService {
       heard: sample.heard,
       cer: sample.cer,
       transcript: transcript.success ? transcript.data : null,
-      audioLink: `/api${this.links.sign(this.pathOf(sample.id))}`,
+      audioLink: this.links.sign(this.pathOf(sample.id)),
       reviewedBy: sample.reviewedBy?.name ?? null,
       createdAt: sample.createdAt.toISOString(),
     };
