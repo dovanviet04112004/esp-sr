@@ -8,11 +8,10 @@ import type { ReactNode } from "react";
 
 import { PagingRow, type Paging } from "@/components/tables/data-table";
 import { Failed } from "@/components/ui/failed";
-import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
-import { dayOf, dayOnly, stampOptions, todayIso } from "@/lib/format";
+import { dayOf, dayOnly, todayIso } from "@/lib/format";
 import { CAPTURE_KEYS } from "@/lib/socket";
 
 import { BoxedPicture } from "./box-overlay";
@@ -21,6 +20,7 @@ import { CapturePills, classesOf, useClassName, useTakenAt, type CapturePage, ty
 const kSkeletonTiles = 8;
 const kClassesShown = 3;
 const MS_PER_DAY = 86_400_000;
+const kLatestShown = 6;
 
 /** The classes of a capture as one line: the first few in the reader's language, then how many more. */
 export function ClassLine({ row }: { row: Pick<CaptureRow, "boxes" | "width"> }) {
@@ -220,17 +220,18 @@ export function CaptureGrid({
   );
 }
 
-/** The board page's Ảnh mới nhất: its newest capture with the boxes on it, shown once the board has sent one (KEHOACH 10.12). */
+/** The board page's Nhật ký gần nhất: its newest captures as a strip, each opening over the board's own journal, so
+ *  ‹ › walks on from there (KEHOACH 10.12). Shown once the board has sent one. */
 export function LatestCaptureCard({ deviceId, camera }: { deviceId: string; camera: boolean }) {
   const t = useTranslations("captures");
-  const format = useFormatter();
   const takenAt = useTakenAt();
   const latest = useQuery({
     queryKey: CAPTURE_KEYS.list(`latest:${deviceId}`),
-    queryFn: () => api<CapturePage>(`/captures?deviceId=${encodeURIComponent(deviceId)}&take=1`),
+    queryFn: () => api<CapturePage>(`/captures?deviceId=${encodeURIComponent(deviceId)}&take=${kLatestShown}`),
   });
-  const row = latest.data?.rows[0];
-  if (!row) {
+  const rows = latest.data?.rows ?? [];
+  const journal = `/captures?deviceId=${encodeURIComponent(deviceId)}`;
+  if (rows.length === 0) {
     return camera && latest.isPending ? (
       <Card title={t("latestTitle")}>
         <div className="flex flex-col gap-3 py-1">
@@ -243,46 +244,42 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId: string; came
   return (
     <Card
       title={t("latestTitle")}
-      at={
-        row.takenAt
-          ? t("takenAtShort", { time: format.dateTime(new Date(row.takenAt), { ...stampOptions(row.takenAt), second: "2-digit" }) })
-          : takenAt(row)
+      action={
+        <Link href={journal} className="inline-flex items-center gap-1.5 text-sm font-normal text-kumo-link hover:underline">
+          {t("allOfBoard", { count: latest.data?.total ?? rows.length })}
+          <ArrowRightIcon size={14} aria-hidden />
+        </Link>
       }
     >
-      <div className="grid gap-4 @lg/card:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
-        <Link href={`/captures/${row.id}`} className="block max-w-60 rounded-lg focus-visible:outline-2 focus-visible:outline-kumo-focus">
-          <BoxedPicture capture={row} labels={false} />
-        </Link>
-        <div className="flex min-w-0 flex-col gap-3">
-          <span className="flex flex-wrap items-center gap-2">
-            <StatePill tone="idle">{t(`mode${row.mode}`)}</StatePill>
-            <CapturePills row={row} />
-          </span>
-          <span className="flex min-w-0">
-            <ClassLine row={row} />
-          </span>
-          <div className="flex flex-col gap-1.5">
-            <Link href={`/captures/${row.id}`} className="inline-flex items-center gap-1.5 text-kumo-link hover:underline">
-              {t("openCapture")}
-              <ArrowRightIcon size={14} aria-hidden />
+      <ul className="m-0 grid list-none grid-cols-3 gap-1 p-0 @md/card:grid-cols-4 @xl/card:grid-cols-6">
+        {rows.map((row) => (
+          <li key={row.id} className="min-w-0">
+            <Link
+              href={`${journal}&open=${row.id}`}
+              className="flex h-full flex-col gap-1.5 rounded-lg p-1 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            >
+              <BoxedPicture capture={row} labels={false} />
+              <span className="flex min-w-0 items-center justify-between gap-2 px-0.5 text-sm">
+                <span className="font-medium tabular-nums">{takenAt(row)}</span>
+                <CapturePills row={row} />
+              </span>
+              <span className="flex min-w-0 px-0.5 text-sm text-kumo-subtle">
+                <ClassLine row={row} />
+              </span>
             </Link>
-            <Link href={`/captures?deviceId=${encodeURIComponent(deviceId)}`} className="inline-flex items-center gap-1.5 text-kumo-link hover:underline">
-              {t("allOfBoard", { count: latest.data?.total ?? 0 })}
-              <ArrowRightIcon size={14} aria-hidden />
-            </Link>
-          </div>
-        </div>
-      </div>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }
 
-function Card({ title, at, children }: { title: string; at?: string; children: ReactNode }) {
+function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <LayerCard>
       <LayerCard.Secondary className="justify-between">
         <span>{title}</span>
-        {at ? <span className="text-sm font-normal text-kumo-subtle tabular-nums">{at}</span> : null}
+        {action}
       </LayerCard.Secondary>
       <LayerCard.Primary className="@container/card flex flex-col gap-3">{children}</LayerCard.Primary>
     </LayerCard>

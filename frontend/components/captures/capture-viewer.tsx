@@ -1,13 +1,13 @@
 "use client";
 
-import { Button, LayerDialog, Switch } from "@cloudflare/kumo";
+import { Button, cn, LayerDialog, Switch } from "@cloudflare/kumo";
 import { CaretLeftIcon, CaretRightIcon, ScanIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 import { SensorFacts } from "@/components/devices/device-cards";
-import { Facts } from "@/components/ui/page";
+import { StatePill } from "@/components/ui/pill";
 import { Link, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { CAPTURE_KEYS } from "@/lib/socket";
@@ -16,6 +16,7 @@ import { BoxedPicture } from "./box-overlay";
 import { mediaUrl, PERMILLE, useClassName, useTakenAt, type CaptureDetail, type CaptureRow } from "./shared";
 
 const MS_PER_S = 1000;
+const kNoteShortChars = 240;
 
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -23,6 +24,61 @@ function Part({ title, children }: { title: string; children: React.ReactNode })
       <h3 className="m-0 text-sm font-semibold">{title}</h3>
       {children}
     </section>
+  );
+}
+
+interface ClassGroup {
+  name: string;
+  count: number;
+  best: number;
+}
+
+/** The boxes as one entry a class, how many and the best score, best first: three chairs read as ghế ×3. */
+export function groupsOf(boxes: CaptureRow["boxes"]): ClassGroup[] {
+  const groups = new Map<string, ClassGroup>();
+  for (const box of boxes) {
+    const held = groups.get(box.name);
+    if (held) {
+      held.count += 1;
+      held.best = Math.max(held.best, box.scorePermille);
+    } else {
+      groups.set(box.name, { name: box.name, count: 1, best: box.scorePermille });
+    }
+  }
+  return [...groups.values()].sort((left, right) => right.best - left.best);
+}
+
+/** A voice note: a slim player, then its words in a box that scrolls past a few lines, so 30 s of speech stays tidy. */
+export function NoteBlock({ capture }: { capture: Pick<CaptureRow, "noteLink" | "noteText"> }) {
+  const t = useTranslations("captures");
+  const [whole, setWhole] = useState(false);
+  const text = capture.noteText?.trim() ?? "";
+  const long = text.length > kNoteShortChars;
+  return (
+    <div className="flex flex-col gap-2">
+      {capture.noteLink ? (
+        <audio controls preload="metadata" src={mediaUrl(capture.noteLink)} className="h-10 w-full" aria-label={t("noteListen")} />
+      ) : null}
+      {text ? (
+        <div className="flex flex-col items-start gap-1">
+          <p
+            className={cn(
+              "m-0 w-full rounded-lg bg-kumo-tint px-3 py-2 leading-relaxed whitespace-pre-line text-pretty",
+              long && !whole && "max-h-32 overflow-y-auto",
+            )}
+          >
+            {text}
+          </p>
+          {long ? (
+            <Button variant="ghost" size="sm" onClick={() => setWhole(!whole)}>
+              {whole ? t("noteFold") : t("noteWhole")}
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="m-0 text-sm text-kumo-subtle">{t("noteTextPending")}</p>
+      )}
+    </div>
   );
 }
 
@@ -95,39 +151,52 @@ export function CaptureViewer({
       <LayerDialog.Content size="xl" closeLabel={common("close")}>
         <LayerDialog.Title>{takenAt(shown, "long")}</LayerDialog.Title>
         <LayerDialog.Description>
-          {`${shown.device.name ?? shown.device.deviceId} · ${t(`mode${shown.mode}`)}`}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Link href={`/devices/${shown.device.deviceId}`} className="text-kumo-link hover:underline">
+              {shown.device.name ?? shown.device.deviceId}
+            </Link>
+            <span aria-hidden>·</span>
+            <span>{t(`mode${shown.mode}`)}</span>
+            {shown.late ? <StatePill tone="idle">{t("late")}</StatePill> : null}
+          </span>
         </LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-2">
-              <Button variant="secondary" size="sm" icon={<CaretLeftIcon />} disabled={!onPrevious} onClick={onPrevious}>
-                {t("viewerNewer")}
-              </Button>
-              <span className="text-sm text-kumo-subtle tabular-nums">{at && total ? t("viewerAt", { at, total }) : null}</span>
-              <Button variant="secondary" size="sm" disabled={!onNext} onClick={onNext}>
-                {t("viewerOlder")}
-                <CaretRightIcon aria-hidden />
-              </Button>
-            </div>
             <div className="grid gap-5 sm:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
               <div className="flex min-w-0 flex-col gap-2">
-                <BoxedPicture capture={shown} boxes={boxes} />
-                {shown.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : null}
+                <div className="relative">
+                  <BoxedPicture capture={shown} boxes={boxes} />
+                  {onPrevious ? (
+                    <Button
+                      variant="secondary"
+                      shape="circle"
+                      size="lg"
+                      icon={<CaretLeftIcon weight="bold" />}
+                      aria-label={t("viewerNewer")}
+                      title={t("viewerNewer")}
+                      onClick={onPrevious}
+                      className="absolute top-1/2 left-2 -translate-y-1/2 shadow-md"
+                    />
+                  ) : null}
+                  {onNext ? (
+                    <Button
+                      variant="secondary"
+                      shape="circle"
+                      size="lg"
+                      icon={<CaretRightIcon weight="bold" />}
+                      aria-label={t("viewerOlder")}
+                      title={t("viewerOlder")}
+                      onClick={onNext}
+                      className="absolute top-1/2 right-2 -translate-y-1/2 shadow-md"
+                    />
+                  ) : null}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  {shown.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : <span />}
+                  {at && total ? <span className="text-sm text-kumo-subtle tabular-nums">{t("viewerAt", { at, total })}</span> : null}
+                </div>
               </div>
               <div className="flex min-w-0 flex-col gap-5">
-                <Facts
-                  rows={[
-                    [
-                      t("factBoard"),
-                      <Link key="board" href={`/devices/${shown.device.deviceId}`} className="text-kumo-link hover:underline">
-                        {shown.device.name ?? shown.device.deviceId}
-                      </Link>,
-                    ],
-                    [t("factMode"), t(`mode${shown.mode}`)],
-                    [t("factTaken"), takenAt(shown, "long")],
-                    [t("factLate"), shown.late ? t("lateYes") : t("lateNo")],
-                  ]}
-                />
                 <Part title={t("boxesTitle")}>
                   {shown.width === null ? (
                     <p className="m-0 flex items-center gap-2 text-kumo-subtle">
@@ -141,22 +210,19 @@ export function CaptureViewer({
                     </p>
                   ) : (
                     <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-                      {shown.boxes.map((box, index) => (
-                        <li key={index} className="rounded-md bg-kumo-tint px-2 py-0.5 text-sm">
-                          {nameOf(box.name)}{" "}
-                          <span className="text-kumo-subtle tabular-nums">{format.number(box.scorePermille / PERMILLE, { style: "percent" })}</span>
+                      {groupsOf(shown.boxes).map((group) => (
+                        <li key={group.name} className="rounded-md bg-kumo-tint px-2 py-0.5 text-sm">
+                          {nameOf(group.name)}
+                          {group.count > 1 ? <span className="tabular-nums">{` ×${group.count}`}</span> : null}{" "}
+                          <span className="text-kumo-subtle tabular-nums">{format.number(group.best / PERMILLE, { style: "percent" })}</span>
                         </li>
                       ))}
                     </ul>
                   )}
                 </Part>
                 {shown.noteLink ? (
-                  <Part title={t("noteTitle")}>
-                    <audio controls preload="metadata" src={mediaUrl(shown.noteLink)} className="w-full" aria-label={t("noteListen")} />
-                    <p className="m-0 text-sm text-kumo-subtle tabular-nums">
-                      {t("noteLength", { seconds: format.number(shown.noteMs / MS_PER_S, { maximumFractionDigits: 1 }) })}
-                    </p>
-                    {shown.noteText ? <p className="m-0 text-pretty">{shown.noteText}</p> : <p className="m-0 text-kumo-subtle">{t("noteTextNone")}</p>}
+                  <Part title={t("noteHeading", { seconds: format.number(shown.noteMs / MS_PER_S, { maximumFractionDigits: 1 }) })}>
+                    <NoteBlock capture={shown} />
                   </Part>
                 ) : null}
                 <Part title={t("sensorsTitle")}>

@@ -8,7 +8,8 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useState, type ReactNode } from "react";
 
 import { BoxedPicture } from "@/components/captures/box-overlay";
-import { CapturePills, mediaUrl, PERMILLE, useClassName, useTakenAt, type CaptureDetail } from "@/components/captures/shared";
+import { NoteBlock } from "@/components/captures/capture-viewer";
+import { CapturePills, PERMILLE, useClassName, useTakenAt, type CaptureDetail } from "@/components/captures/shared";
 import { SensorFacts } from "@/components/devices/device-cards";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { Failed } from "@/components/ui/failed";
@@ -159,15 +160,11 @@ function CaptureView() {
             </Section>
             {held.noteLink ? (
               <Section title={t("noteTitle")}>
-                <audio controls preload="metadata" src={mediaUrl(held.noteLink)} className="w-full" aria-label={t("noteListen")} />
                 <p className="m-0 text-sm text-kumo-subtle tabular-nums">
                   {t("noteLength", { seconds: format.number(held.noteMs / MS_PER_S, { maximumFractionDigits: 1 }) })}
                   {held.noteDropped > 0 ? ` · ${t("noteDropped", { count: held.noteDropped })}` : null}
                 </p>
-                <div className="flex flex-col gap-1 border-t border-kumo-hairline pt-3">
-                  <span className="font-medium">{t("noteTextTitle")}</span>
-                  {held.noteText ? <p className="m-0 text-pretty">{held.noteText}</p> : <p className="m-0 text-kumo-subtle">{t("noteTextNone")}</p>}
-                </div>
+                <NoteBlock capture={held} />
               </Section>
             ) : null}
           </div>
