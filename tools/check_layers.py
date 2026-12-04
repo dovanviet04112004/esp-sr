@@ -47,6 +47,7 @@ LAYERS: dict[str, int] = {
     "svc_note": 4,
     "svc_outbox": 4,
     "svc_sensors": 4,
+    "svc_web": 4,
     "svc_capture": 5,
     "svc_dialog": 5,
     "main": 6,

@@ -2901,7 +2901,7 @@ Không có thẻ thì không có lời ghi chú (`noteSaved: false`, cỡ 0) và
 Lời ghi chú là tiếng người, dữ liệu cá nhân (§1.4): chỉ nằm ở thẻ và data root, không bao giờ vào git. `make journal` gửi `CAPTURE`
 với `JOURNAL` như `make photo`, rồi chờ đủ hai ảnh, khung, lời ghi chú và bản ghi, thêm `note.max_s` vào hạn chờ.
 
-**Thu mẫu qua board** (§10.7, E16-T13, E16-T27). Người thu bấm **Thu** trên trang của board: `net_web` đẩy yêu cầu
+**Thu mẫu qua board** (§10.7, E16-T13, E16-T27). Người thu bấm **Thu** trên trang của board: `svc_web` đẩy yêu cầu
 `SAMPLE`, kèm `seconds` của việc thu và `takeId` của ô, vào `q_vision` với timeout 0; hàng đầy (đang chụp hay đang thu)
 thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nhật ký không ảnh, nên thẻ, gửi bù và ack không có code riêng:
 1. `svc_vision_step` trả yêu cầu `SAMPLE` cho `nhin_task` cả khi camera hỏng: mẫu không cần camera. `svc_capture` phát hai
@@ -2910,7 +2910,7 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
    `ghi_task` xoá nó lúc bắt đầu mỗi lần ghi) hay đủ `seconds`, không dừng theo VAD.
 2. Rồi như mục nhật ký: `svc_note_send` gửi `up/note`, bản ghi `capture` có `mode` `SAMPLE`, `sampleId` là `takeId`,
    `imageBytes` 0 và cảm biến; `svc_outbox` giữ mục trên thẻ tới `down/ack` và gửi bù khi có mạng lại. Tiếng cuối dài khi
-   mẫu tới được ít nhất một nơi, trầm nếu không. `svc_capture` báo `net_web` mẫu đã giữ và đã gửi chưa qua `q_web`.
+   mẫu tới được ít nhất một nơi, trầm nếu không. `svc_capture` báo `svc_web` mẫu đã giữ và đã gửi chưa qua `q_web`.
 3. Không có thẻ hay ghi thẻ hỏng thì không có mẫu, như lời ghi chú: board gửi `ERROR SAMPLE_FAIL`, không có bản ghi, và
    trang nhận đúng mã ấy.
 
@@ -3606,7 +3606,6 @@ firmware/
 │   ├── net_wifi/      [C]   L3
 │   ├── net_mqtt/      [C]   L3  # include/gen_topics.h, gen_payload.h
 │   ├── net_stream/    [C]   L3  # TCP khách, đẩy khung theo khuôn contracts/stream
-│   ├── net_web/       [C]   L3  # máy chủ web trên board: cài đặt, thu mẫu tại chỗ; trang tĩnh nén ở www/ (§10.7)
 │   ├── net_ota/       [C]   L3  # tải ảnh qua HTTP(S) theo từng khúc vào khe của sys_storage, kiểm sha256 (§7.6)
 │   ├── svc_front/     [C]   L4  # thu + sach: drv_audio → dsp_afe (+ ns của ai_engine) → khung sạch
 │   ├── svc_listen/    [C]   L4  # nhan: mel → wake → command, bảng lệnh qua lang_vi
@@ -3614,6 +3613,7 @@ firmware/
 │   ├── svc_report/    [C]   L4  # gui: số liệu → MQTT, khung → net_stream
 │   ├── svc_vision/    [C]   L4  # nhin: chụp, lưu thẻ, đẩy ảnh, detect (§3.19)
 │   ├── svc_note/      [C]   L4  # nhin: lời ghi chú, sb_note → .WAV trên thẻ → up/note (§3.19)
+│   ├── svc_web/       [C]   L4  # trang của board: esp_http_server, WebSocket, PIN, khuôn web_* (§10.7); trang ở www/
 │   ├── svc_outbox/    [C]   L4  # nhin: mục trên thẻ, up/record, gửi bù tới down/ack (§3.19)
 │   ├── svc_sensors/   [C]   L4  # do: GPS, hồng ngoại, I2C → up/sensors
 │   ├── svc_capture/   [C]   L5  # nhin: một lần chụp của ba lệnh, svc_vision, svc_note → svc_outbox (§3.19)
@@ -3718,7 +3718,7 @@ Mười hai luật. Luật 1–6 áp cho mọi component; 7–10 riêng cho tầ
 | L2 | `sys_storage` | hệ thống | C | `common`, `nvs_flash`, `esp_partition`, `littlefs` |
 | L2 | `sys_time` | hệ thống | C | `common`, `esp_timer` |
 | L3 | `ai_engine` | mô hình học | C++ | `common`, `dsp_spec`, `dsp_afe` (kiểu của khe `ns`), `sys_storage`, `esp-dl` |
-| L3 | `net_wifi` / `net_mqtt` / `net_stream` / `net_ota` / `net_web` | mạng | C | `common`, `sys_storage`, `esp_wifi` / `mqtt` `cjson` / `lwip` / `esp_https_ota` / `esp_http_server` |
+| L3 | `net_wifi` / `net_mqtt` / `net_stream` / `net_ota` | mạng | C | `common`, `sys_storage`, `esp_wifi` / `mqtt` `cjson` / `lwip` / `esp_https_ota` |
 | L4 | `svc_front` | ghép | C | `common`, `drv_audio`, `dsp_afe`, `ai_engine` |
 | L4 | `svc_listen` | ghép | C | `common`, `dsp_spec`, `lang_vi`, `ai_engine`, `sys_storage` |
 | L4 | `svc_speak` | ghép | C | `common`, `drv_audio`, `lang_vi`, `ai_engine`, `sys_storage` |
@@ -3727,6 +3727,7 @@ Mười hai luật. Luật 1–6 áp cho mọi component; 7–10 riêng cho tầ
 | L4 | `svc_note` | ghép | C | `common`, `bsp_board`, `drv_sd`, `net_mqtt` |
 | L4 | `svc_sensors` | ghép | C | `common`, `drv_gps`, `drv_ir`, `drv_i2c`, `sys_time`, `net_mqtt` |
 | L4 | `svc_outbox` | ghép | C | `common`, `drv_sd`, `sys_time`, `net_mqtt` |
+| L4 | `svc_web` | ghép | C | `common`, `sys_storage`, `net_mqtt` (khuôn `web_*`, `sample_plan`, `sample_result` sinh ở đó), `esp_http_server` |
 | L5 | `svc_capture` | ghép | C | `common`, `svc_note`, `svc_outbox`, `svc_vision`, `sys_time`, `net_mqtt` |
 | L5 | `svc_dialog` | ghép | C | `common`, `sys_storage` |
 | L6 | `main` | nối dây | C | tất cả |
@@ -4362,13 +4363,13 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `phu_task` | `ai_engine` | 1 | 1 | 4 KB | chỉ khi `AI_ENGINE_CORES_TWO`; `ai_engine_helper_serve` chờ phần việc tới 100 ms | làm phần 1 của op riêng `ai_engine` mà task chạy mạng giao qua `s_split`, rồi báo xong (§5.1, ADR-0027); hết hạn chờ thì nạp watchdog |
 | `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu nhận bộ lệnh mới từ `q_cmdset`, đổi bảng lệnh, đưa cho `ai_engine_command_prepare`, ghi `set.json` (§5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen` (§3.19) |
 | `xac_task` | `svc_listen` | 0 | 3 | 8 KB | `q_verify`, `q_spk`, `q_spkset` | xác minh người nói của đường chip (§3.17): đặc trưng b0, mạng, điểm với mọi mẫu giọng → `COMMAND` hay `REJECT` vào `q_event_up`, trả ô qua `q_verify_free`; đổi danh sách người nói và đăng ký theo `q_spkset`, `q_spk`, huỷ lần đăng ký quá hạn mỗi vòng chờ 100 ms, ghi NVS qua `sys_storage`, ghi bản trạng thái vào `q_roster`. Ngăn xếp ở RAM nội vì nó ghi flash |
-| `dieu_task` | `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C: nó không chạm flash | `q_dialog`, `q_cmd` | đổi lệnh của `q_cmd`: `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `CAPTURE` và lệnh nói về ảnh vào `q_vision`; `SET_CONFIG` kiểm khoá, báo `svc_front` đổi bản hay `net_web` đổi mã PIN, giá trị cần giữ qua `q_config` cho `net_task` ghi; `SET_TIME` cho `sys_time`. `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); trạng thái `DAP`, câu trả lời ra `q_speak` và `q_event_up` có từ E14-T4 |
+| `dieu_task` | `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C: nó không chạm flash | `q_dialog`, `q_cmd` | đổi lệnh của `q_cmd`: `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `CAPTURE` và lệnh nói về ảnh vào `q_vision`; `SET_CONFIG` kiểm khoá, báo `svc_front` đổi bản hay `svc_web` đổi mã PIN, giá trị cần giữ qua `q_config` cho `net_task` ghi; `SET_TIME` cho `sys_time`. `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); trạng thái `DAP`, câu trả lời ra `q_speak` và `q_event_up` có từ E14-T4 |
 | `noi_task` | `svc_speak` | 0 | 5 | 8 KB, ở PSRAM trên board C | `q_speak` | dựng trọn câu vào PSRAM rồi đẩy xuống TX; giương `SPEAKING` suốt lúc phát |
 | `gui_task` | `svc_report` | 0 | 4 | 4 KB, ở PSRAM trên board C | nhịp 100 ms | lấy mẫu `s_afe_stats`, gộp 10 mẫu thành một `telemetry` mỗi giây; phát `q_event_up`; `heartbeat` mỗi 30 s; đăng `up/speakers` khi `q_roster` có bản mới hay khi MQTT nối lại |
 | `luong_task` | `svc_report` | 0 | 3 | 4 KB, ở PSRAM trên board C | `sb_stream` | đẩy khung qua `net_stream`; TCP nghẽn thì bỏ khung, đếm; không bao giờ chặn người ghi |
 | `net_task` | `net_wifi`, `app_ota` | 0 | 3 | 4 KB, RAM nội cả trên board C: nó ghi flash | lúc boot; rồi `q_config`, chờ tới 1 s mỗi vòng, và `q_ota` | chờ link **tới khi có**, rồi nối MQTT. Sau đó ở lại làm mọi lần ghi flash mà máy chủ gây ra, vì ghi flash tắt cache và task có ngăn xếp ở PSRAM thì IDF assert: ghi giá trị `SET_CONFIG` từ `q_config`; nhận yêu cầu OTA từ `q_ota`, ghi vào NVS rồi khởi động vào app cứu hộ (§7.6); xác nhận firmware mới khi `WIFI_OK`, `MQTT_OK`, `MODELS_OK` cùng bật. Ngăn xếp ấy cấp sẵn từ trước, nên giữ task lại không tốn thêm RAM nội; đưa việc ghi về `dieu_task` thì RAM nội lúc nối mạng mất 8–9 KB và vùng mượn của `detect` tụt (`measurements/board_c.md` §4.17) |
-| `nhin_task` | `svc_vision`, `svc_capture`, `svc_note`, `svc_outbox` | 0 | 1; 11 trong lượt `detect` | 16 KB **ở PSRAM** | `q_vision` | chụp, lưu thẻ, đẩy ảnh, `detect` (`svc_vision`); nối một lần chụp hay một mẫu trang board yêu cầu (`svc_capture`), gửi lời ghi chú hay mẫu đã ghi (`svc_note_send`), báo kết quả mẫu cho `net_web` qua `q_web`, giữ mục trên thẻ và gửi bù lúc rảnh (`svc_outbox`) (§3.19); không ghi flash nên ngăn xếp ở PSRAM được; chỉ có ở board C |
-| `trang_task` | `net_web` | 0 | 2 | 4 KB **ở PSRAM** | `q_plan`, `q_result`, `q_web`, `eg_system`, chờ tới 200 ms | đẩy `web_state` qua WebSocket tới trang của board khi việc thu, lần đang thu hay kết quả đổi (§10.7); không ghi flash, mã PIN mới đi qua `q_config`; chỉ có khi `APP_WEB_ENABLE` |
+| `nhin_task` | `svc_vision`, `svc_capture`, `svc_note`, `svc_outbox` | 0 | 1; 11 trong lượt `detect` | 16 KB **ở PSRAM** | `q_vision` | chụp, lưu thẻ, đẩy ảnh, `detect` (`svc_vision`); nối một lần chụp hay một mẫu trang board yêu cầu (`svc_capture`), gửi lời ghi chú hay mẫu đã ghi (`svc_note_send`), báo kết quả mẫu cho `svc_web` qua `q_web`, giữ mục trên thẻ và gửi bù lúc rảnh (`svc_outbox`) (§3.19); không ghi flash nên ngăn xếp ở PSRAM được; chỉ có ở board C |
+| `trang_task` | `svc_web` | 0 | 2 | 4 KB **ở PSRAM** | `q_plan`, `q_result`, `q_web`, `eg_system`, chờ tới 200 ms | đẩy `web_state` qua WebSocket tới trang của board khi việc thu, lần đang thu hay kết quả đổi (§10.7); không ghi flash, mã PIN mới đi qua `q_config`; chỉ có khi `APP_WEB_ENABLE` |
 | `httpd` | `esp_http_server` | 0 | 5 | 6 KB **ở PSRAM** (`task_caps`) | thư viện tự tạo | phục vụ trang nén, `POST /api/login`, WebSocket `GET /api/ws`; đẩy yêu cầu `SAMPLE` vào `q_vision` (timeout 0), bật `NOTE_STOP`; một kết nối mỗi lúc; không chạm flash |
 | `ghi_task` | `svc_note` | 0 | 2 | 4 KB **ở PSRAM** | `q_note`, `sb_note` | ghi lời ghi chú của mục nhật ký ra thẻ trong lúc `nhin_task` chụp, hay mẫu thu qua board, kết quả vào `q_note_done` (§3.19); như `nhin_task`, không đăng ký watchdog: một lời ghi chú giữ task tới `note.max_s`; không ghi flash nên ngăn xếp ở PSRAM được; điểm đầy cao nhất của `sb_note` in ở log mỗi lời ghi chú, hop bỏ ở `noteDropped` của `up/journal`; chỉ có ở board C |
 | `do_task` | `svc_sensors` | 0 | 2 | 4 KB **ở PSRAM** | nhịp 1 s | đọc GPS, hồng ngoại, I2C, đưa giờ của câu `RMC` mới cho `sys_time` (§3.19), đăng `up/sensors`; chỉ có ở board C |
@@ -4410,7 +4411,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_dialog` | Queue depth 8, `app_event_t`, bộ nhớ ở PSRAM | 8 × 108 B | nơi chốt `COMMAND` (`nhan_task`, `xac_task`), timeout 0 | `dieu_task` | không chờ: bỏ, tăng `events_dropped` | `nhan_task` không được đứng chờ: sau lưng nó là đệm `q_clean` đang đầy dần |
 | `q_cmd` | Queue depth 4, `device_cmd_t` (sinh từ `contracts/`, chở cả chữ 512 B của `SPEAK`), bộ nhớ ở PSRAM | 4 × ~600 B | task của esp-mqtt | `dieu_task` | không chờ: bỏ, tăng `cmd_dropped` của `net_mqtt`, log; bản ngoài `device_cmd.schema.json` cũng vậy | callback esp-mqtt chỉ **phân tích** rồi bỏ vào đây; chờ ở callback là chặn cả đường MQTT |
 | `q_cmdset` | Queue depth 1, con trỏ tới một trong hai ô bộ lệnh của `net_mqtt` ở PSRAM, cấp lúc boot: bộ đã phân tích, kết quả phân tích, payload nguyên văn | 4 B + 2 × ~53 KB | task của esp-mqtt | `nhan_task` | bản mới thay bản chờ: task esp-mqtt rút bản chờ về rồi gửi bản mới; ô `nhan_task` đã nhận giữ nguyên tới lần nhận sau (`FREERTOS.md` 8.10); payload rỗng, tức bản retained bị xoá, không vào hàng | `nhan_task` tự chạy `lang_vi`, đổi bảng lệnh và gọi `ai_engine_command_prepare` **giữa hai câu**: khi không có cửa sổ nào mở hay chờ chấm và không câu nào đang chạy, ở mọi trạng thái; bộ trùng `version` với bộ đang dùng bị bỏ qua |
-| `q_vision` | Queue depth 1, `app_vision_req_t` {`mode`, `seconds`, `sampleId`}, bộ nhớ ở PSRAM | 1 × 44 B | `dieu_task`, `httpd` (`net_web`) | `nhin_task`, xem bằng `xQueuePeek`, chỉ xoá khi xong ảnh | không chờ: `dieu_task` ra `ERROR VISION_BUSY`, như `q_spk`; trang board nhận `VISION_BUSY` | lệnh ảnh người dùng vừa nói, hay lần Thu của trang board; xếp hàng thì ảnh chụp trễ, sai cảnh, nên yêu cầu nằm trong hàng suốt lần chụp và hàng đầy chính là "đang bận" |
+| `q_vision` | Queue depth 1, `app_vision_req_t` {`mode`, `seconds`, `sampleId`}, bộ nhớ ở PSRAM | 1 × 44 B | `dieu_task`, `httpd` (`svc_web`) | `nhin_task`, xem bằng `xQueuePeek`, chỉ xoá khi xong ảnh | không chờ: `dieu_task` ra `ERROR VISION_BUSY`, như `q_spk`; trang board nhận `VISION_BUSY` | lệnh ảnh người dùng vừa nói, hay lần Thu của trang board; xếp hàng thì ảnh chụp trễ, sai cảnh, nên yêu cầu nằm trong hàng suốt lần chụp và hàng đầy chính là "đang bận" |
 | `sb_note` | StreamBuffer ở PSRAM, bản ghi `app_note_hop_t`: `seq`, cờ `vad`, cờ điếc, một hop PCM; cỡ `note.buffer_s` của `vision.yaml`, chỉ có ở board C | 3 s, ~97 KB | `nhan_task`, chỉ khi `APP_BIT_NOTE_ON`, timeout 0 | `ghi_task` | không đủ chỗ cho cả bản ghi thì bỏ hop, tăng `note_dropped`; không bao giờ ghi nửa bản ghi | `nhan_task` không bao giờ chờ thẻ; một lượt ghi thẻ thường dưới 1 s, đệm 3 s đỡ được, lượt hiếm 5 s (`measurements/board_c.md` §4.8) làm lời ghi chú hở vài hop |
 | `q_note` | Queue depth 1, `app_note_req_t` {`seq` của mục, trần bằng hop, có phải mẫu}, bộ nhớ ở PSRAM | 8 B | `nhin_task` (`svc_note_start`), timeout 0 | `ghi_task` | không bao giờ đầy: `q_vision` cho một mục mỗi lúc, và `nhin_task` chờ kết quả trước mục sau; đầy thì mục ấy không có lời ghi chú, log | lời ghi chú bắt đầu cùng lúc với lần chụp đầu |
 | `q_note_done` | Queue depth 1, `svc_note_t`, bộ nhớ ở PSRAM | 16 B | `ghi_task`, timeout 0 | `nhin_task` (`svc_note_wait`), chờ tới `note.max_s` cộng 10 s | không bao giờ đầy: một kết quả cho một yêu cầu; quá hạn chờ thì mục đi tiếp với lời ghi chú `saved: false` | kết quả đi theo giá trị; tên file và cỡ `ghi_task` để lại cho `svc_note_send` có thứ tự nhờ hàng này |
@@ -5508,7 +5509,7 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
   lượng, ngưỡng `wake`, bật tắt cảm biến; xem RSSI, RAM, GPS, bản firmware và ảnh model. Cài đặt sâu chỉ cho `ADMIN`. S3 chỉ
   có BLE, nên mục Bluetooth trên S3 chỉ là cài Wi-Fi qua BLE; tai nghe Bluetooth trên S3 chỉ thu được qua điện thoại.
 - **Liên kết tài khoản** (E16-T36, §10.6).
-- Trang là file tĩnh trong flash, nén gzip lúc dựng firmware; `net_web` phục vụ nó qua `esp_http_server` và một WebSocket,
+- Trang là file tĩnh trong flash, nén gzip lúc dựng firmware; `svc_web` phục vụ nó qua `esp_http_server` và một WebSocket,
   một kết nối mỗi lúc. Lúc `link up` khối RAM nội liền lớn nhất chỉ còn 27 648 B trong khi vùng mượn của `detect` cần
   32 768 B (`measurements/board_c.md` §4.15), nên task của máy chủ web có ngăn xếp ở PSRAM (`task_caps`), bộ đệm ở PSRAM,
   và `detect` đo lại khi trang bật (E16-T24) 🔬.
@@ -6115,8 +6116,8 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/claim` (`claim_ask`: board xin link nhận máy) và `sr/{deviceId}/down/claim` (`claim_offer`: `OFFERED` kèm `url`, `expiresInS`, hay `OWNED`) của §10.6 |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained, `sample_plan`: `version`, `seconds`, tới 8 người, mỗi người tới 16 ô có `takeId`) và `sr/{deviceId}/down/sample_result` (`sample_result`: `takeId`, `verdict`, lý do, chữ máy nghe) (§10.7) |
-| `contracts/schema/web_*` | khuôn tin giữa trang của board và board (§10.7): `web_login`, `web_session`, `web_state` (trỏ `sample_plan`, `sample_result` bằng `$ref`), `web_action`, `web_error`; `tools/gen_contracts.py` sinh C cho `net_web` như các tin MQTT |
-| firmware | `svc_capture` và `svc_note` thêm loại mẫu: thu sau AFE tới khi trang bấm Dừng hay đủ `seconds`, WAV trên thẻ, gửi và giữ như mục nhật ký (§3.19); `net_mqtt` nhận `sample_plan`, `sample_result` vào `q_plan`, `q_result`; `status` mang `ip`; `SET_CONFIG` `web/pin`. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được gửi thẳng từ RAM qua `up/sample`; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `net_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` và mã QR của nó (trình duyệt vẽ QR, board không vẽ). KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
+| `contracts/schema/web_*` | khuôn tin giữa trang của board và board (§10.7): `web_login`, `web_session`, `web_state` (trỏ `sample_plan`, `sample_result` bằng `$ref`), `web_action`, `web_error`; `tools/gen_contracts.py` sinh C cho `svc_web` như các tin MQTT |
+| firmware | `svc_capture` và `svc_note` thêm loại mẫu: thu sau AFE tới khi trang bấm Dừng hay đủ `seconds`, WAV trên thẻ, gửi và giữ như mục nhật ký (§3.19); `net_mqtt` nhận `sample_plan`, `sample_result` vào `q_plan`, `q_result`; `status` mang `ip`; `SET_CONFIG` `web/pin`. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được gửi thẳng từ RAM qua `up/sample`; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `svc_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` và mã QR của nó (trình duyệt vẽ QR, board không vẽ). KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
 
 Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
 
