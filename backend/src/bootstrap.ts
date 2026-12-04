@@ -42,6 +42,7 @@ export const API_TAGS: Record<string, string> = {
   speakers: "Người nói của một board: danh sách xuống board qua down/speakers, bật tắt kiểm giọng (KẾ HOẠCH §3.17).",
   claims: "Nhận máy: link dùng một lần board xin qua up/claim hay quản trị tạo, để người dùng cuối nhận board về tài khoản.",
   audit: "Nhật ký ai đã làm gì; chỉ ADMIN đọc.",
+  search: "Ô tìm kiếm của thanh trên: board, bộ lệnh, tài khoản trong phạm vi của người gọi, mỗi loại tối đa năm.",
   health: "Tình trạng của api và các dịch vụ nó cần.",
 };
 

@@ -44,3 +44,14 @@ export function foldedHas(column: Prisma.Sql, term: string): Prisma.Sql {
 export function codeHas(column: Prisma.Sql, term: string): Prisma.Sql {
   return Prisma.sql`${column} ILIKE ('%' || ${typed(term, false)} || '%')`;
 }
+
+/** A word of the folded column opens with the term: what a search shows first. */
+export function foldedLeads(column: Prisma.Sql, term: string): Prisma.Sql {
+  const lead = typed(term, true);
+  return Prisma.sql`(${folded(column)} LIKE (${lead} || '%') OR ${folded(column)} LIKE ('% ' || ${lead} || '%'))`;
+}
+
+/** A code opens with the term, case ignored. */
+export function codeLeads(column: Prisma.Sql, term: string): Prisma.Sql {
+  return Prisma.sql`${column} ILIKE (${typed(term, false)} || '%')`;
+}
