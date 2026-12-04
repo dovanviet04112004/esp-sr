@@ -4300,6 +4300,7 @@ worker/
 │   ├── run_make.py                   # chạy make <lệnh> TÊN=giá trị trong nhóm tiến trình riêng; huỷ = SIGINT cả nhóm
 │   ├── storage.py                    # MinIO: kéo manifest, đẩy nhật ký và kết quả
 │   ├── materialize.py                # chép tệp của một Dataset xuống raw/app/<dataset>/ theo sha256, ghi .tsv (§10.9)
+│   ├── imports.py                    # giải zip của một lần nhập vào raw/import/<tên>/, đẩy bảng sàng lọc lên (§10.9)
 │   ├── check.py                      # kiểm mẫu: sàng lọc srpipe, gọi asr, chuẩn hoá lang_vi, CER
 │   ├── release.py                    # gửi ảnh lên api bằng vé của máy: ảnh bước phát hành khai, hay của make release,
 │   │                                 #   make models-release; make release-token tạo vé (§10.10)
@@ -5355,7 +5356,7 @@ của board qua `down/sample_result`.
 | `RecordingSession` | người nói, nguồn (`BROWSER`, `BOARD`), board khi nguồn là board, các câu, các kiểu đọc, số lần mỗi câu mỗi kiểu, người mở, lúc mở, lúc đóng | một lần thu trên điện thoại; kiểu đọc và số lần lấy từ cấu hình lúc mở rồi giữ trên phiên |
 | `BoardTake` | phiên, board, câu, kiểu, lần, `seconds`, trạng thái (`ASKED`, `RECORDED`, `FAILED`), mã lỗi, mẫu ra, người bấm, giờ bấm, giờ xong | một lần bấm Thu của phiên thu qua board (§10.7); `id` của nó là `sampleId` của `RECORD_SAMPLE`; `ASKED` quá `seconds` cộng `SAMPLE_BOARD_SLACK_SECONDS` là lỡ, tính lúc đọc |
 | `Sample` | nguồn (`BOARD`, `BROWSER`, `IMPORT`), phiên, `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc (`NORMAL`, `LOUD`, `SOFT`, `FAR`, `NEAR`), khoá MinIO `<spk_NNN>/<phiên>/<mẫu>.wav`, sha256, độ dài, tần số, số kênh, chữ có mốc giây `transcript` (§10.8), chữ máy nghe đã chuẩn hoá, CER, trạng thái (`PENDING`, `ACCEPTED`, `REJECTED`, `REVIEW`), lý do (`NOTHING_HEARD`, `WRONG_WORDS`, `PERSON`), người duyệt | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
-| `ImportBatch` | nguồn, giấy phép, đường dẫn, số file, trạng thái | nhập kho tải về |
+| `ImportBatch` | tên thư mục, loại (`SPEECH`, `NOISE`, `RIR`), nguồn, giấy phép, cách đưa lên (`UPLOAD`, `SERVER`), cỡ zip, job sàng lọc, số mẩu, giữ, loại, số theo lý do, mẩu bị loại đầu tiên kèm lý do, người tạo, giờ | nhập kho tải về (§10.9); trạng thái đọc từ job của nó, `UPLOADING` khi chờ zip |
 | `Dataset`, `DatasetItem` | tên, phiên bản, thư mục `<tên>_v<N>`, bộ lọc, tỉ lệ `val` và `test`, có cho chữ `ASR` vào `train` không, khoá, sha256 và cỡ của manifest, người tạo, giờ đóng băng, lúc rút và mã người nói làm rút; mỗi bản thu: mẫu, bucket, khoá, sha256, tệp ở `raw/app/`, người nói, nguồn, vai (`TRAIN`, `VAL`, `TEST`), nguồn chữ, chữ, mốc từng từ, độ dài | đóng băng lúc tạo, không sửa; xoá giọng chỉ đánh dấu rút (§10.9) |
 | `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái (`WAITING`, `QUEUED`, `RUNNING`, `CANCELLING`, `DONE`, `FAILED`, `CANCELLED`), tiến độ, máy chạy, lần cuối báo sống, mã thoát, lý do, khoá nhật ký, run sinh ra; với bước của chuỗi: `chainId`, thứ tự bước, ra run hay nhận run, ra bảng hàng int8, bước phát hành, tên giá trị còn chờ | `worker` chỉ đọc và ghi bảng này, `Chain` và `Worker`; `WAITING` chỉ có ở bước chuỗi chờ người chọn giá trị (§10.9) |
 | `Chain` | tên chuỗi trong danh mục, nhóm, tham số `TÊN=giá trị` chung, cần GPU, trạng thái (như `Job`), máy được ghim, đường dẫn run của chuỗi, các hàng int8 của bước `ladder`, chạy lại từ chuỗi nào, người tạo, giờ tạo, bắt đầu, kết thúc; các bản phát hành bước phát hành của nó ra hay gặp lại (`ChainRelease`: chuỗi, bản) | một lượt chạy chuỗi học (§10.9); các bước là các dòng `Job` của nó; chuỗi đã chạy không sửa, chạy lại là chuỗi mới |
@@ -5594,6 +5595,18 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   `interim/app/<thư mục>/` (`train.txt`, `val.txt`, `test.txt`, `SPLIT.md`) bằng layout `app` và kiểm luật §1.3 cộng
   luật chữ `ASR` chỉ ở `train`. Một nhánh dùng dataset bằng cách thêm nó vào split của nhánh: một phiên bản split mới,
   commit như mọi split (§1.3); chuỗi học không tự lấy dataset mới. Kho lớn tải về nằm sẵn ở `/data/raw`, không qua MinIO.
+- **Nhập kho** (`/imports`, E16-T15). `ADMIN`, `ENGINEER` ghi một lần nhập: tên thư mục (`^[a-z0-9_]{2,40}$`, không trùng),
+  loại (`SPEECH`, `NOISE`, `RIR`), nguồn và giấy phép (bắt buộc), rồi hoặc tải zip lên (tới `IMPORT_MAX_BYTES`, cất ở bucket
+  `imports` dưới `<tên>.zip`), hoặc nói thư mục đã chép sẵn vào `raw/import/<tên>/` của máy chủ. Mỗi lần nhập là một job
+  `import-screen IMPORT=<tên> KIND=<loại>` của danh mục; lệnh ấy khai `"import": true` nên chỉ tạo được từ trang Nhập kho.
+  Trước `make`, `worker` giải zip vào `raw/import/<tên>/` (từ chối đường tuyệt đối, `..`, liên kết, và tổng cỡ quá
+  `IMPORT_MAX_BYTES`; thư mục đã có thì không giải lại), không có zip thì thư mục phải có sẵn (`IMPORT_MISSING`); `worker`
+  và chỉ nó ghi `raw/import/`, như `raw/app/`. Kho có `metadata.tsv` (`file`, `text`, `speaker`) thì mỗi dòng là một mẩu,
+  không có thì mọi tệp âm thanh, chưa có chữ (layout `import`). `make import-screen` đo từng mẩu như `make screen` rồi xét
+  bằng luật của loại ở `screen.yaml` (`decode`, `silent`, `text`, `rate`, `duplicate` trong kho), ghi
+  `interim/screen/import/<tên>.tsv` (mẩu, giây, lý do; trống là giữ) và in tổng theo lý do. Job xong thì `worker` đẩy bảng
+  ấy lên `imports/<tên>/report.tsv`; `api` đọc nó lần đầu trang mở lần nhập đã xong, ghi số mẩu, giữ, loại, số theo lý do và
+  200 mẩu bị loại đầu tiên vào `ImportBatch`. Kho đã sàng chỉ vào dữ liệu học khi một split khai nó (§1.3), như mọi kho.
 - **Job huấn luyện là lệnh `make` của repo**, đúng luật của §4.4.2: chỉ đọc repo và `SRPIPE_DATA_ROOT`, tham số `TÊN=giá
   trị`, SIGINT gửi cho cả nhóm tiến trình khi huỷ, học tất định. Danh mục lệnh được phép là
   `ml/configs/common/server_goals.json` (§4.4.2), nên web, máy chủ CadPro và máy phát triển chạy cùng một bộ lệnh. Job
