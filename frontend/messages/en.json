@@ -699,7 +699,15 @@
     "objectsValue": "{size} · {count, plural, one {# file} other {# files}}",
     "boardsAllOnline": "All online",
     "boardsOffline": "{count, plural, other {# offline}}",
-    "boardsNone": "No boards yet"
+    "boardsNone": "No boards yet",
+    "tablesTitle": "Growing tables",
+    "tablesReady": "Next month ready",
+    "tablesMissing": "{count, plural, one {# table} other {# tables}} without next month",
+    "table_Telemetry": "Sound levels by minute",
+    "table_DeviceEvent": "Board events",
+    "table_SensorReading": "Sensor readings",
+    "tableLine": "kept {days} days · {months, plural, one {# month} other {# months}} from {oldest}",
+    "tableNextMissing": "No next month"
   },
   "auditActions": {
     "release_upload": "Upload a build",

@@ -699,7 +699,15 @@
     "objectsValue": "{size} · {count, plural, other {# file}}",
     "boardsAllOnline": "Đều online",
     "boardsOffline": "{count, plural, other {# offline}}",
-    "boardsNone": "Chưa có board"
+    "boardsNone": "Chưa có board",
+    "tablesTitle": "Bảng lớn dần",
+    "tablesReady": "Đủ phân vùng tháng sau",
+    "tablesMissing": "{count, plural, other {# bảng}} thiếu tháng sau",
+    "table_Telemetry": "Mức âm theo phút",
+    "table_DeviceEvent": "Sự kiện của board",
+    "table_SensorReading": "Số đo cảm biến",
+    "tableLine": "giữ {days} ngày · {months, plural, other {# tháng}} từ {oldest}",
+    "tableNextMissing": "Thiếu tháng sau"
   },
   "auditActions": {
     "release_upload": "Tải lên bản phát hành",

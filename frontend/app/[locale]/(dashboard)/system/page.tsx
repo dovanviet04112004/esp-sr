@@ -38,6 +38,15 @@ interface Queue {
   running: number;
 }
 
+/** A table split by month (KEHOACH 10.5): how long it keeps rows, the months it holds, whether next month is ready. */
+interface TableKeep {
+  table: "Telemetry" | "DeviceEvent" | "SensorReading";
+  keepDays: number;
+  months: number;
+  oldest: string | null;
+  nextMonth: boolean;
+}
+
 interface Storage {
   databaseBytes: number | null;
   diskTotalBytes: number | null;
@@ -45,6 +54,7 @@ interface Storage {
   objectsBytes: number | null;
   objectsCount: number | null;
   diskFreeMinPct: number;
+  tables: TableKeep[] | null;
 }
 
 interface Boards {
@@ -112,6 +122,7 @@ function problemsOf(health: Health): number {
     gpuLive(health) === false,
     stuck(health) !== null,
     freePct !== null && freePct < health.storage.diskFreeMinPct,
+    (health.storage.tables ?? []).some((one) => !one.nextMonth),
   ].filter(Boolean).length;
 }
 
@@ -375,6 +386,41 @@ function DiskCard({ health, className }: { health: Health | undefined; className
   );
 }
 
+/** The tables that grow with every board, each with its keep and months; red when next month's partition is missing. */
+function TablesCard({ health }: { health: Health | undefined }) {
+  const t = useTranslations("system");
+  const tables = health?.storage.tables;
+  const missing = tables?.filter((one) => !one.nextMonth).length ?? 0;
+  const verdict: Verdict | undefined = !tables
+    ? undefined
+    : missing > 0
+      ? { tone: "bad", label: t("tablesMissing", { count: missing }) }
+      : { tone: "good", label: t("tablesReady") };
+  return (
+    <Card title={t("tablesTitle")} verdict={verdict}>
+      {!health ? (
+        <Loading rows={3} />
+      ) : !tables ? (
+        <Quiet>{t("unread")}</Quiet>
+      ) : (
+        <Rows>
+          {tables.map((one) => (
+            <Row key={one.table}>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate">{t(`table_${one.table}`)}</span>
+                <span className="truncate text-sm text-kumo-subtle tabular-nums">
+                  {t("tableLine", { days: one.keepDays, months: one.months, oldest: one.oldest ?? "—" })}
+                </span>
+              </span>
+              {one.nextMonth ? null : <StatePill tone="bad">{t("tableNextMissing")}</StatePill>}
+            </Row>
+          ))}
+        </Rows>
+      )}
+    </Card>
+  );
+}
+
 /** The fleet as the overview counts it, each number leading to the list filtered to it. */
 function BoardsCard({ health }: { health: Health | undefined }) {
   const t = useTranslations("system");
@@ -449,6 +495,7 @@ export default function SystemPage() {
                 <QueueCard health={health} />
                 <DiskCard health={health} className="@2xl/system:col-span-2" />
                 <BoardsCard health={health} />
+                <TablesCard health={health} />
               </div>
             </div>
           )}
