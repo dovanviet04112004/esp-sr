@@ -79,7 +79,9 @@ export class JobsController {
   @AuditedInService()
   @ApiOperation({
     summary: "Xếp một lệnh make vào hàng job",
-    description: "Lệnh phải nằm trong danh mục của một máy còn sống, không thì GOAL_UNAVAILABLE. Lệnh cần GPU chờ máy có GPU.",
+    description:
+      "Lệnh phải nằm trong danh mục của một máy còn sống, không thì GOAL_UNAVAILABLE. Lệnh cần GPU chờ máy có GPU. " +
+      "Lệnh dựng dataset chỉ tạo từ trang dataset (GOAL_NEEDS_DATASET).",
   })
   @ApiCreatedResponse({ type: JobView, description: "Job vừa xếp, QUEUED" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)

@@ -40,6 +40,7 @@ model User {
   consents     Consent[]          @relation("ConsentsRecorded")
   recordings   RecordingSession[] @relation("SessionsOpened")
   reviews      Sample[]           @relation("SamplesReviewed")
+  datasets     Dataset[]          @relation("DatasetsMade")
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -600,11 +601,84 @@ model Sample {
   speaker      Speaker           @relation(fields: [speakerId], references: [id], onDelete: Restrict)
   phrase       Phrase?           @relation(fields: [phraseId], references: [id], onDelete: Restrict)
   reviewedBy   User?             @relation("SamplesReviewed", fields: [reviewedById], references: [id], onDelete: SetNull)
+  datasetItems DatasetItem[]
 
   @@index([status, createdAt])
   @@index([speakerId])
   @@index([phraseId])
   @@index([sessionId])
+}
+
+/// The side of a dataset's split a speaker and every recording of theirs sit on (KEHOACH 1.3, 10.9).
+enum DatasetRole {
+  TRAIN
+  VAL
+  TEST
+}
+
+/// Where a dataset recording's words come from (KEHOACH 10.8): the phrase read, a person's edit, the asr service unedited.
+enum TextSource {
+  PHRASE
+  PERSON
+  ASR
+}
+
+/// A dataset the web froze in one press from a filter over accepted samples, never edited (KEHOACH 10.9); its manifest
+/// lives in the datasets bucket under <name>_v<version>/manifest.json, and a worker copies it to raw/app/ of that name.
+model Dataset {
+  id               String        @id @default(uuid())
+  name             String
+  version          Int
+  note             String?
+  /// The filter it was frozen from: phrase kinds, phrases, speakers, sources and recording days
+  rule             Json
+  valShare         Float
+  testShare        Float
+  /// Whether unedited ASR text may enter train; it never enters val or test
+  allowAsr         Boolean       @default(false)
+  manifestKey      String
+  manifestSha256   String
+  manifestBytes    Int
+  /// Recordings, speakers and milliseconds of each role, counted when frozen
+  roles            Json
+  createdById      String?
+  createdAt        DateTime      @default(now())
+  /// Set when a voice in it was erased: never built again
+  withdrawnAt      DateTime?
+  withdrawnSpeaker String?
+  createdBy        User?         @relation("DatasetsMade", fields: [createdById], references: [id], onDelete: SetNull)
+  items            DatasetItem[]
+
+  @@unique([name, version])
+  @@index([createdAt, id])
+}
+
+/// One recording of a dataset, as its manifest holds it; the sample may be erased later, the row keeps what was frozen.
+model DatasetItem {
+  id         BigInt       @id @default(autoincrement())
+  datasetId  String
+  sampleId   String?
+  bucket     String
+  objectKey  String
+  sha256     String
+  bytes      Int
+  /// Under raw/app/<name>_v<version>/: <speaker>/<sha256>.wav
+  file       String
+  speaker    String
+  source     SampleSource
+  role       DatasetRole
+  textSource TextSource
+  text       String
+  /// Each word with its startMs and endMs, as contracts/schema/transcript.schema.json times them
+  words      Json
+  durationMs Int
+  dataset    Dataset      @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  sample     Sample?      @relation(fields: [sampleId], references: [id], onDelete: SetNull)
+
+  @@unique([datasetId, file])
+  @@index([datasetId, role, speaker])
+  @@index([speaker])
+  @@index([sampleId])
 }
 
 /// One up/sensors report of a board taken in, every report_s of contracts/vision.yaml, timed by its arrival (KEHOACH 10.5).

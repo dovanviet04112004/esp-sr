@@ -67,6 +67,9 @@ export const envSchema = z
     SAMPLE_REJECT_CER: z.coerce.number().min(0).max(1).default(0.5),
     // A sample's audio link opens for one to two of these windows.
     SAMPLE_LINK_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
+    // The shares of a dataset's speakers that go to val and test when the form leaves them empty (KEHOACH 1.3, 10.9).
+    DATASET_VAL_SHARE: z.coerce.number().min(0).max(0.5).default(0.1),
+    DATASET_TEST_SHARE: z.coerce.number().min(0).max(1).default(0.2),
     CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
     // The server clock is UTC, so this decides where a day in a filter begins and ends (KEHOACH 10.12).
     APP_TIMEZONE: z
@@ -122,6 +125,9 @@ export const envSchema = z
     }
     if (env.SAMPLE_ACCEPT_CER >= env.SAMPLE_REJECT_CER) {
       ctx.addIssue({ code: "custom", path: ["SAMPLE_REJECT_CER"], message: "SAMPLE_REJECT_CER must be above SAMPLE_ACCEPT_CER" });
+    }
+    if (env.DATASET_VAL_SHARE + env.DATASET_TEST_SHARE > 1) {
+      ctx.addIssue({ code: "custom", path: ["DATASET_TEST_SHARE"], message: "DATASET_VAL_SHARE and DATASET_TEST_SHARE add up to at most 1" });
     }
   })
   .transform((env) => ({

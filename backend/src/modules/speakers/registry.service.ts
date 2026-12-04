@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { Prisma, type Consent, type Speaker } from "@prisma/client";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import { Prisma, type Consent, type ConsentPurpose, type Speaker } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -25,6 +26,11 @@ import {
 
 /** The bucket samples live in, each under its speaker's code (KEHOACH 1.4, 10.5). */
 export const SAMPLE_BUCKET = "samples";
+/** Told once a voice is erased, awaited: each handler answers how many datasets holding it it withdrew (KEHOACH 10.9). */
+export const VOICE_ERASED = "speaker.voice_erased";
+export interface VoiceErased {
+  code: string;
+}
 const CODE_DIGITS = 3;
 const ISO_DAY_CHARS = 10;
 
@@ -39,15 +45,19 @@ function dayOf(date: Date | null): string | null {
   return date ? date.toISOString().slice(0, ISO_DAY_CHARS) : null;
 }
 
-/** A consent lets its speaker record when signed, not revoked, not past its end, and for learning or testing. */
+/** Whether a consent holds on day: signed by then, not past its end, not revoked. */
+function holds(consent: Consent, day: string): boolean {
+  const ends = dayOf(consent.expiresOn);
+  return !consent.revokedAt && (dayOf(consent.signedOn) ?? "") <= day && (ends === null || ends >= day);
+}
+
+/** A consent lets its speaker record when it holds and is for learning or testing. */
 function stateOf(consent: Consent, day: string): ConsentState {
   if (consent.revokedAt) {
     return "REVOKED";
   }
-  const signed = dayOf(consent.signedOn) ?? "";
-  const ends = dayOf(consent.expiresOn);
   const recordable = consent.purposes.some((one) => one === "TRAINING" || one === "EVALUATION");
-  return signed <= day && (ends === null || ends >= day) && recordable ? "VALID" : "EXPIRED";
+  return holds(consent, day) && recordable ? "VALID" : "EXPIRED";
 }
 
 // Of a speaker's consents, the best one says where they stand: one valid one is enough.
@@ -64,6 +74,7 @@ export class RegistryService {
     private readonly db: PrismaService,
     private readonly minio: MinioService,
     private readonly audit: AuditService,
+    private readonly bus: EventEmitter2,
     config: ConfigService<Env, true>,
   ) {
     this.zone = config.get("APP_TIMEZONE", { infer: true });
@@ -189,8 +200,19 @@ export class RegistryService {
     return consents.some((one) => stateOf(one, day) === "VALID");
   }
 
+  /** Each speaker's purposes of the consents holding today (KEHOACH 1.4); a speaker with none maps to an empty set. */
+  async purposesOf(speakerIds: string[]): Promise<Map<string, Set<ConsentPurpose>>> {
+    const consents = await this.db.consent.findMany({ where: { speakerId: { in: speakerIds }, revokedAt: null } });
+    const day = today(this.zone);
+    const held = new Map(speakerIds.map((id) => [id, new Set<ConsentPurpose>()]));
+    for (const consent of consents.filter((one) => holds(one, day))) {
+      consent.purposes.forEach((purpose) => held.get(consent.speakerId)?.add(purpose));
+    }
+    return held;
+  }
+
   /** Erase a voice on request: every sample and every file under the speaker's code, every consent revoked, the name
-   *  gone; the code stays taken, so no one else ever carries it (KEHOACH 1.4). */
+   *  gone, every dataset holding it withdrawn; the code stays taken, so no one else ever carries it (KEHOACH 1.4). */
   async erase(id: string, viewer: Viewer): Promise<ErasedSpeakerView> {
     const speaker = await this.live(id);
     const files = await this.minio.removePrefix(SAMPLE_BUCKET, `${speaker.code}/`);
@@ -201,14 +223,16 @@ export class RegistryService {
       this.db.recordingSession.updateMany({ where: { speakerId: id, closedAt: null }, data: { closedAt: now } }),
       this.db.speaker.update({ where: { id }, data: { name: null, note: null, birthYear: null, erasedAt: now } }),
     ]);
+    const answers = (await this.bus.emitAsync(VOICE_ERASED, { code: speaker.code } satisfies VoiceErased)) as number[];
+    const datasets = answers.reduce((sum, one) => sum + one, 0);
     await this.audit.record({
       actorId: viewer.userId,
       action: AUDIT_ACTIONS.SPEAKER_ERASE,
       subject: AUDIT_SUBJECTS.SPEAKER,
       subjectId: id,
-      meta: { code: speaker.code, samples: samples.count, files },
+      meta: { code: speaker.code, samples: samples.count, files, datasets },
     });
-    return { samples: samples.count, files };
+    return { samples: samples.count, files, datasets };
   }
 
   // A speaker whose voice is erased takes no change but none is needed: their row only keeps the code taken.

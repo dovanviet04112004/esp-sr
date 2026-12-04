@@ -117,10 +117,10 @@ export class RegistryController {
   @ApiOperation({
     summary: "Xoá giọng của một người nói theo yêu cầu: mọi mẫu, mọi tệp dưới mã của họ, rút mọi phiếu, xoá tên",
     description:
-      "Chỉ ADMIN; không lấy lại được. Mã spk_NNN giữ lại để không cấp cho ai khác. Một dòng kiểm toán speaker.erase mang số mẫu và số tệp " +
-      "đã xoá (KẾ HOẠCH §1.4).",
+      "Chỉ ADMIN; không lấy lại được. Mã spk_NNN giữ lại để không cấp cho ai khác. Mọi dataset chứa giọng ấy bị đánh dấu rút, " +
+      "lần dựng đang chờ của nó bị huỷ (KẾ HOẠCH §10.9). Một dòng kiểm toán speaker.erase mang số mẫu, số tệp và số dataset (KẾ HOẠCH §1.4).",
   })
-  @ApiOkResponse({ type: ErasedSpeakerView, description: "Số mẫu và số tệp đã xoá" })
+  @ApiOkResponse({ type: ErasedSpeakerView, description: "Số mẫu, số tệp đã xoá và số dataset đã rút" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
   erase(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<ErasedSpeakerView> {
     return this.registry.erase(id, viewer);

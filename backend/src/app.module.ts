@@ -8,6 +8,7 @@ import { AuthModule } from "./modules/auth/auth.module.js";
 import { CapturesModule } from "./modules/captures/captures.module.js";
 import { ClaimsModule } from "./modules/claims/claims.module.js";
 import { CommandsModule } from "./modules/commands/commands.module.js";
+import { DatasetsModule } from "./modules/datasets/datasets.module.js";
 import { DevicesModule } from "./modules/devices/devices.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { MqttModule } from "./modules/mqtt/mqtt.module.js";
@@ -43,6 +44,7 @@ import { QueueModule } from "./queue/queue.module.js";
     PhrasesModule,
     SamplesModule,
     RecordingModule,
+    DatasetsModule,
     SearchModule,
     JobsModule,
     ReleasesModule,

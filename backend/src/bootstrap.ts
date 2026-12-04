@@ -47,6 +47,9 @@ export const API_TAGS: Record<string, string> = {
   phrases: "Câu cần dạy: câu đánh thức và câu lệnh người nói được nhắc đọc trong phiên thu; nhập từ một bộ lệnh.",
   recording: "Phiên thu: người nói có phiếu, các câu và kiểu đọc, tải mẫu WAV từ micro của trình duyệt (KẾ HOẠCH §10.7).",
   samples: "Mẫu đã thu: kiểm bằng ASR và CER so với câu mẫu, nghe qua đường ký có hạn, duyệt mẫu chờ (KẾ HOẠCH §10.8).",
+  datasets:
+    "Dataset: đóng băng mẫu đã nhận thành một phiên bản chia theo người nói, manifest ở bucket datasets, dựng trên worker xuống " +
+    "raw/app/ (KẾ HOẠCH §10.9); chỉ ADMIN và ENGINEER.",
   claims: "Nhận máy: link dùng một lần board xin qua up/claim hay quản trị tạo, để người dùng cuối nhận board về tài khoản.",
   audit: "Nhật ký ai đã làm gì; chỉ ADMIN đọc.",
   jobs: "Job cho worker: lệnh make của danh mục, chạy trên máy còn sống, nhật ký, huỷ; chỉ ADMIN và ENGINEER.",

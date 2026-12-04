@@ -43,6 +43,8 @@ export const AUDIT_ACTIONS = {
   SESSION_OPEN: "session.open",
   SESSION_CLOSE: "session.close",
   SAMPLE_REVIEW: "sample.review",
+  DATASET_FREEZE: "dataset.freeze",
+  DATASET_BUILD: "dataset.build",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -61,6 +63,7 @@ export const AUDIT_SUBJECTS = {
   SPEAKER: "speaker",
   SESSION: "session",
   SAMPLE: "sample",
+  DATASET: "dataset",
 } as const;
 
 export type AuditSubject = (typeof AUDIT_SUBJECTS)[keyof typeof AUDIT_SUBJECTS];

@@ -226,4 +226,7 @@ export class ErasedSpeakerView {
 
   @ApiProperty({ description: "Số tệp đã xoá khỏi bucket samples", example: 40 })
   files!: number;
+
+  @ApiProperty({ description: "Số dataset chứa giọng ấy vừa bị đánh dấu rút, không dựng được nữa", example: 1 })
+  datasets!: number;
 }

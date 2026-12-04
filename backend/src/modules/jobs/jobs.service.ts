@@ -29,6 +29,7 @@ interface CatalogueRow {
   description: string;
   gpu: boolean;
   params: string[];
+  dataset?: boolean;
 }
 
 type Held = Job & {
@@ -81,7 +82,7 @@ export class JobsService {
     const byGoal = new Map<string, GoalView>();
     for (const worker of await this.liveWorkers()) {
       for (const row of worker.goals as unknown as CatalogueRow[]) {
-        const held = byGoal.get(row.goal) ?? { ...row, params: [...row.params], workers: [] };
+        const held = byGoal.get(row.goal) ?? { ...row, params: [...row.params], dataset: row.dataset ?? false, workers: [] };
         held.workers.push(worker.name);
         byGoal.set(row.goal, held);
       }
@@ -134,11 +135,15 @@ export class JobsService {
     return viewOf(await this.found(id));
   }
 
-  /** Queue a goal a live worker can run; a GPU goal waits for a machine with one. */
-  async create(body: CreateJobDto, viewer: Viewer): Promise<JobView> {
+  /** Queue a goal a live worker can run; a GPU goal waits for a machine with one. A goal that copies a dataset is
+   *  queued only by the datasets module, which checks the dataset first (KEHOACH 10.9). */
+  async create(body: CreateJobDto, viewer: Viewer, forDataset = false): Promise<JobView> {
     const goal = (await this.goals()).find((one) => one.goal === body.goal);
     if (!goal) {
       throw new ConflictException("GOAL_UNAVAILABLE");
+    }
+    if (goal.dataset !== forDataset) {
+      throw new ConflictException(goal.dataset ? "GOAL_NEEDS_DATASET" : "GOAL_UNAVAILABLE");
     }
     const job = await this.db.job.create({
       data: { goal: goal.goal, group: goal.group, gpu: goal.gpu, params: body.params ?? [], createdById: viewer.userId },
