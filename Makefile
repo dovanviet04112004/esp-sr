@@ -164,7 +164,7 @@ parity-board: ## Every golden case on board B: the default chain build, then the
 
 ##@ Data: screening, spans, splits
 
-.PHONY: screen screen-audit spans splits extract-pilot extract-recut
+.PHONY: screen screen-audit spans splits app-split extract-pilot extract-recut
 screen: ## Measure every clip of every corpus once, then list what the rules reject (E11-T16, data_screen.md)
 	$(ML) python -m srpipe.core.screen measure && uv run python -m srpipe.core.screen judge
 
@@ -176,6 +176,10 @@ spans: ## Cut a corpus's long rows at word bounds into training spans, aligner i
 
 splits: screen ## Cut the wake and command splits from screened clips into ml/data/splits (KEHOACH 1.3)
 	$(ML) python -m srpipe.tasks.wake.data split && uv run python -m srpipe.tasks.command.ctc.data
+
+app-split: ## Cut and check the split of a dataset the web froze, as a worker copied it to raw/app: DATASET=<name>_v<N> (KEHOACH 10.9)
+	@test -n "$(DATASET)" || { echo "DATASET=<name>_v<N> of a dataset the web froze"; exit 1; }
+	$(ML) python -m srpipe.core.splits $(DATASET)
 
 server-data: ## List what configs/common/server.yaml reads; SEND=1 rsyncs it to SRPIPE_SERVER_DATA and SRPIPE_SERVER_ARTIFACTS [DRY=1] (KEHOACH 4.4.2)
 	$(ML) python -m srpipe.scenes.inputs $(if $(SEND),--send) $(if $(DRY),--dry-run)

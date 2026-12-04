@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import functools
+import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -78,7 +79,39 @@ def spans(root: Path, raw: Path, spec: dict) -> Iterator[Clip]:
             yield Clip(row["item"], row["speaker"] or None, row["text"])
 
 
-LAYOUTS = {"common_voice": common_voice, "vivos": vivos, "parquet": parquet, "files": files, "spans": spans}
+def app_rows(tsv: Path) -> list[dict]:
+    """Rows of raw/app/<dataset>.tsv as the worker wrote it from a frozen dataset (KEHOACH 10.9): seconds as a float,
+    words as {word, start, end} in seconds."""
+    with tsv.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+    for row in rows:
+        row["seconds"] = float(row["seconds"])
+        row["words"] = [{"start": start, "end": end, "word": word} for start, end, word in json.loads(row["words"])]
+    return rows
+
+
+def app_clips(row: dict, spec: dict) -> list[tuple[str, str]]:
+    """Item and text of each clip a dataset row gives: the whole recording within max_s, else the runs of its own word
+    times as spans.runs cuts them; a longer recording without word times gives none."""
+    if row["seconds"] <= spec["max_s"]:
+        return [(row["item"], row["text"])]
+    if not row["words"]:
+        return []
+    # Imported here: spans imports this module.
+    from srpipe.core.spans import runs
+
+    cut = runs(row["words"], spec["max_s"], spec["min_gap_s"], spec["margin_s"], row["seconds"])
+    return [(f"{row['item']}@{start:.3f}-{end:.3f}", " ".join(said)) for start, end, said in cut]
+
+
+def app(root: Path, raw: Path, spec: dict) -> Iterator[Clip]:
+    """The clips of a dataset the web froze, read from raw/app/<dataset>.tsv beside its folder (KEHOACH 10.8)."""
+    for row in app_rows(root.parent / f"{root.name}.tsv"):
+        for item, text in app_clips(row, spec):
+            yield Clip(item, row["speaker"], text)
+
+
+LAYOUTS = {"common_voice": common_voice, "vivos": vivos, "parquet": parquet, "files": files, "spans": spans, "app": app}
 
 
 def clips(raw: Path, kind: str, name: str, spec: dict) -> list[Clip]:

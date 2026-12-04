@@ -25,6 +25,11 @@ corpora:                           # raw/<kind>/<name>, in this order: a duplica
     fsd50k: {layout: files}        # QUT and The Sounds of Home are hour-long files: the cuts of wake.yaml judge them
   rir:
     openslr28: {layout: files}
+app:                               # datasets the web froze, copied to raw/app/<dataset> by a worker (KEHOACH 10.9)
+  layout: app
+  max_s: 8.0                       # a longer recording is cut at its own word times, as vimd's spans are
+  min_gap_s: 0.1
+  margin_s: 0.15
 measure:
   frame_seconds: 0.032             # frame of the level percentiles and of the active time
   quiet_percentile: 10             # frame level of the pauses, the noise under speech

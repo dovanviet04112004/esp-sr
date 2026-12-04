@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from srpipe.core import config, splits
+from srpipe.core import config, corpus, splits
 
 
 def write_version(directory: Path, files: dict[str, list[str]]) -> Path:
@@ -124,3 +124,68 @@ def test_a_written_version_records_every_file_and_passes(tmp_path: Path) -> None
     assert splits.check_version(tmp_path / "v1") == []
     assert splits.read_split(tmp_path / "v1" / "train_a.txt") == rows["train_a.txt"]
     assert (tmp_path / "v1" / "SPLIT.md").read_text().startswith("# notes\n\n- train_a.txt: ")
+
+
+APP_SPEC = {"layout": "app", "max_s": 8.0, "min_gap_s": 0.1, "margin_s": 0.15}
+APP_HEADER = "item\tspeaker\trole\tsource\ttext_source\tseconds\ttext\twords\n"
+
+
+def app_row(file: str, speaker: str, role: str, text_source: str, seconds: float, words: list[tuple]) -> str:
+    said = " ".join(word for _, _, word in words) or "bật đèn"
+    timed = ",".join(f'[{start},{end},"{word}"]' for start, end, word in words)
+    return f"app/d_v1/{file}\t{speaker}\t{role}\tBROWSER\t{text_source}\t{seconds:.3f}\t{said}\t[{timed}]\n"
+
+
+def note_words() -> list[tuple]:
+    """Twenty words of 0.4 s, a 0.05 s pause between them and 0.6 s after every fifth, in a 20 s recording."""
+    out, at = [], 0.5
+    for k in range(20):
+        out.append((round(at, 3), round(at + 0.4, 3), f"w{k:02d}"))
+        at += 0.4 + (0.6 if k % 5 == 4 else 0.05)
+    return out
+
+
+def app_paths(tmp_path: Path, *rows: str) -> dict[str, Path]:
+    paths = {"raw": tmp_path / "raw", "interim": tmp_path / "interim"}
+    (paths["raw"] / "app").mkdir(parents=True)
+    (paths["raw"] / "app" / "d_v1.tsv").write_text(APP_HEADER + "".join(rows), encoding="utf-8")
+    return paths
+
+
+def test_a_long_note_of_a_dataset_is_cut_at_its_word_times_into_runs_within_max_s_with_their_words(
+    tmp_path: Path,
+) -> None:
+    words = note_words()
+    paths = app_paths(
+        tmp_path,
+        app_row("spk_001/aa.wav", "spk_001", "train", "phrase", 2.0, []),
+        app_row("spk_002/bb.wav", "spk_002", "test", "person", 20.0, words),
+    )
+    out, problems = splits.app_split("d_v1", APP_SPEC, paths)
+    assert problems == []
+    test = splits.read_split(out / "test.txt")
+    assert len(test) > 1 and all(row.spk == "spk_002" and row.origin == "web" for row in test)
+    rows = corpus.app_rows(paths["raw"] / "app" / "d_v1.tsv")
+    clips = corpus.app_clips(rows[1], APP_SPEC)
+    assert [item for item, _ in clips] == [row.item for row in test]
+    assert " ".join(text for _, text in clips).split() == [word for _, _, word in words], "every word, in order"
+    for item, text in clips:
+        start, end = (float(v) for v in item.partition("@")[2].split("-"))
+        spoken = [w for w in words if w[2] in text.split()]
+        assert spoken[-1][1] - spoken[0][0] <= APP_SPEC["max_s"]
+        assert end - start <= APP_SPEC["max_s"] + 2 * APP_SPEC["margin_s"]
+    assert splits.read_split(out / "train.txt") == [splits.Row("app/d_v1/spk_001/aa.wav", "spk_001", "-", "web")]
+
+
+def test_unedited_asr_text_outside_train_breaks_a_dataset_split_and_passes_in_train(tmp_path: Path) -> None:
+    asr_in_test = app_paths(tmp_path / "a", app_row("spk_002/cc.wav", "spk_002", "test", "asr", 2.0, []))
+    assert any("unedited ASR text in test" in p for p in splits.app_split("d_v1", APP_SPEC, asr_in_test)[1])
+    asr_in_train = app_paths(tmp_path / "b", app_row("spk_002/cc.wav", "spk_002", "train", "asr", 2.0, []))
+    assert splits.app_split("d_v1", APP_SPEC, asr_in_train)[1] == []
+
+
+def test_a_long_recording_without_word_times_is_left_out_of_a_dataset_split(tmp_path: Path) -> None:
+    paths = app_paths(tmp_path, app_row("spk_001/dd.wav", "spk_001", "train", "phrase", 9.5, []))
+    out, problems = splits.app_split("d_v1", APP_SPEC, paths)
+    assert problems == [] and splits.read_split(out / "train.txt") == []
+    assert "1 longer recordings without word times left out" in (out / "SPLIT.md").read_text(encoding="utf-8")

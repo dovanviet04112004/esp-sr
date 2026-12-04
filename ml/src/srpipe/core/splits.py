@@ -1,7 +1,9 @@
-"""Read split files and check the rules of KEHOACH 1.3 on each split version (KEHOACH 4.4.1)."""
+"""Read split files and check the rules of KEHOACH 1.3 on each split version (KEHOACH 4.4.1); cut the split of a
+dataset the web froze (KEHOACH 10.9). Usage: python -m srpipe.core.splits <dataset>"""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import re
 from dataclasses import dataclass
@@ -9,14 +11,19 @@ from pathlib import Path
 
 import numpy as np
 
-from srpipe.core import corpus
+from srpipe.core import corpus, screen
+from srpipe.core.config import data_paths, load_yaml
 
-ORIGINS = frozenset({"public", "board", "synth", "scene"})
+ORIGINS = frozenset({"public", "board", "synth", "scene", "web"})
 ROLES = frozenset({"train", "val", "calib", "test"})
 LEARNING_ROLES = frozenset({"train", "val", "calib"})
 ABSENT = "-"
 SECONDS_PER_HOUR = 3600.0
 CHECKSUM_LINE = re.compile(r"^- (\S+\.txt): ([0-9a-f]{64})\s*$")
+APP_ROLES = ("train", "val", "test")
+# A dataset row's source, as the web names it, and the origin its clips take in a split.
+APP_ORIGINS = {"BROWSER": "web", "BOARD": "board"}
+UNEDITED = "asr"
 
 
 @dataclass(frozen=True)
@@ -161,3 +168,67 @@ def check_version(directory: Path) -> list[str]:
         + _no_unseen_room(files)
         + _checksums(directory, list(files))
     )
+
+
+def clip_seconds(item: str, whole_s: float) -> float:
+    """Seconds of a clip: its span when it names one, else the whole recording's."""
+    _, _, span = item.partition("@")
+    if not span:
+        return whole_s
+    start, end = (float(v) for v in span.split("-"))
+    return end - start
+
+
+def app_split(name: str, spec: dict, paths: dict[str, Path]) -> tuple[Path, list[str]]:
+    """Write the split of the dataset name from raw/app/<name>.tsv into interim/app/<name>/, a file per role, each clip
+    in the role its speaker holds in the manifest; the folder and every broken rule, unedited ASR text outside train
+    and a source the web does not name among them."""
+    rows = corpus.app_rows(paths["raw"] / "app" / f"{name}.tsv")
+    files: dict[str, list[Row]] = {f"{role}.txt": [] for role in APP_ROLES}
+    seconds: dict[str, float] = {}
+    problems, left_out = [], 0
+    for row in rows:
+        if row["source"] not in APP_ORIGINS:
+            problems.append(f"{row['item']}: source {row['source']!r} is none of {sorted(APP_ORIGINS)}")
+            continue
+        if row["text_source"] == UNEDITED and row["role"] != "train":
+            problems.append(f"{row['item']}: unedited ASR text in {row['role']}")
+        clips = corpus.app_clips(row, spec)
+        left_out += not clips
+        for item, _ in clips:
+            files.setdefault(f"{row['role']}.txt", []).append(
+                Row(item, row["speaker"], ABSENT, APP_ORIGINS[row["source"]])
+            )
+            seconds[item] = clip_seconds(item, row["seconds"])
+    table = "".join(
+        f"| `{file}` | {len(kept)} | {hours(kept, seconds):.3f} | {len({row.spk for row in kept})} |\n"
+        for file, kept in files.items()
+    )
+    notes = (
+        f"# app/{name}\n\nCut by `make app-split DATASET={name}` from raw/app/{name}.tsv, the dataset the web froze "
+        f"(KEHOACH 10.9): each clip in the role its speaker holds in the manifest, a recording longer than "
+        f"{spec['max_s']} s cut at its own word times; {left_out} longer recordings without word times left out.\n\n"
+        f"| File | Clips | Hours | Speakers |\n|---|---|---|---|\n{table}"
+    )
+    out = paths["interim"] / "app" / name
+    write_version(out, files, notes)
+    return out, problems + check_version(out)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Cut and check the split of a dataset the web froze (KEHOACH 10.9).")
+    parser.add_argument("dataset", help="<name>_v<N>, as a worker copied it under raw/app")
+    args = parser.parse_args(argv)
+    paths = data_paths()
+    if not (paths["raw"] / "app" / f"{args.dataset}.tsv").is_file():
+        print(f"no raw/app/{args.dataset}.tsv: build the dataset from its page on the web, which copies it here")
+        return 1
+    out, problems = app_split(args.dataset, load_yaml(screen.CONFIG)["app"], paths)
+    print((out / "SPLIT.md").read_text(encoding="utf-8"), end="")
+    for problem in problems:
+        print(f"broken: {problem}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
