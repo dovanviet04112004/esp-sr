@@ -149,7 +149,7 @@ export class CaptureView {
   @ApiProperty({ description: "Độ dài lời ghi chú, ms; 0 khi không có", example: 4200 })
   noteMs!: number;
 
-  @ApiPropertyOptional({ nullable: true, description: "Chữ của lời ghi chú; null khi chưa có job asr chuyển nó thành chữ", example: null })
+  @ApiPropertyOptional({ nullable: true, description: "Chữ của lời ghi chú; null khi service asr chưa nghe nó", example: null })
   noteText!: string | null;
 
   @ApiPropertyOptional({ nullable: true, description: "Bề ngang của ảnh detect chạy trên đó, điểm ảnh; null khi detect không chạy", example: 384 })
@@ -163,6 +163,52 @@ export class CaptureView {
 
   @ApiProperty({ type: [CaptureBoxView], description: "Các khung detect tìm thấy, điểm cao trước" })
   boxes!: CaptureBoxView[];
+}
+
+export class TranscriptSegmentView {
+  @ApiProperty({ description: "Đầu đoạn, ms từ đầu bản thu", example: 1200 })
+  startMs!: number;
+
+  @ApiProperty({ description: "Cuối đoạn, ms từ đầu bản thu", example: 4350 })
+  endMs!: number;
+
+  @ApiProperty({ description: "Chữ của đoạn", example: "lúa phía đông đã trổ đều" })
+  text!: string;
+}
+
+export class TranscriptWordView {
+  @ApiProperty({ description: "Đầu từ, ms từ đầu bản thu", example: 1200 })
+  startMs!: number;
+
+  @ApiProperty({ description: "Cuối từ, ms từ đầu bản thu", example: 1480 })
+  endMs!: number;
+
+  @ApiProperty({ description: "Chữ của từ", example: "lúa" })
+  word!: string;
+
+  @ApiProperty({ description: "Thứ tự của đoạn chứa từ trong segments, đếm từ 0", example: 0 })
+  segment!: number;
+}
+
+export class TranscriptView {
+  @ApiProperty({ description: "Cả lời, các đoạn nối nhau", example: "lúa phía đông đã trổ đều" })
+  text!: string;
+
+  @ApiProperty({
+    enum: ["ASR", "PHRASE", "PERSON"],
+    description: "Chữ từ đâu: ASR là máy nghe, PHRASE là câu mẫu căn vào tiếng, PERSON là người đã sửa (KẾ HOẠCH §10.8)",
+    example: "ASR",
+  })
+  source!: "ASR" | "PHRASE" | "PERSON";
+
+  @ApiProperty({ description: "Model sinh chữ và mốc, ghim bản", example: "vinai/PhoWhisper-large@b9136a44b5f2ca664bd0b8f74baecf1715f6eeeb+int8_float16" })
+  model!: string;
+
+  @ApiProperty({ type: [TranscriptSegmentView], description: "Các đoạn theo thời gian, như dòng phụ đề" })
+  segments!: TranscriptSegmentView[];
+
+  @ApiProperty({ type: [TranscriptWordView], description: "Từng từ với mốc riêng và đoạn chứa nó" })
+  words!: TranscriptWordView[];
 }
 
 export class CaptureDetailView extends CaptureView {
@@ -182,6 +228,9 @@ export class CaptureDetailView extends CaptureView {
     description: "Lần đọc cảm biến mới nhất lúc chụp, đúng như bản ghi mang (khuôn sensors): GPS, hồng ngoại, IMU, ADC",
   })
   sensors!: object | null;
+
+  @ApiPropertyOptional({ type: TranscriptView, nullable: true, description: "Chữ của lời ghi chú có mốc giây, như phụ đề; null khi chưa có (KẾ HOẠCH §10.8)" })
+  transcript!: TranscriptView | null;
 }
 
 export class CapturePageView {

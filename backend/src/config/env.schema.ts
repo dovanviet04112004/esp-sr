@@ -41,6 +41,14 @@ export const envSchema = z
     RELEASE_LINK_SECONDS: z.coerce.number().int().min(300).max(86_400).default(3600),
     // An offered board that has not answered counts as busy this long, and a second offer to it waits (KEHOACH 10.10).
     OTA_WAIT_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+    // The Redis key prefix of every BullMQ queue; e2e suites take their own, so they never work the deployed api's queues.
+    QUEUE_PREFIX: z.string().regex(/^[a-z0-9_-]{1,32}$/).default("bull"),
+    // The asr service (KEHOACH 10.8); unset, no recording is sent to it and notes stay without words.
+    ASR_URL: z.preprocess((held) => held || undefined, z.string().url().optional()),
+    // How long one recording may take the asr service; a 30 s note takes about as long on a laptop CPU.
+    ASR_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(3600).default(900),
+    // Notes still without words are queued again this often, so an asr service that was down catches up.
+    TRANSCRIBE_SWEEP_SECONDS: z.coerce.number().int().min(60).max(86_400).default(600),
     CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
     // The server clock is UTC, so this decides where a day in a filter begins and ends (KEHOACH 10.12).
     APP_TIMEZONE: z

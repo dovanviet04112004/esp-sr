@@ -364,8 +364,10 @@ model Capture {
   noteDropped Int
   noteKey     String?
   noteSha256  String?
-  /// The note's words; null until a job asr writes them (KEHOACH 10.8)
+  /// The note's words, for search; null until the transcribe queue hears them (KEHOACH 10.8)
   noteText    String?
+  /// The note's words timed to the millisecond, as contracts/schema/transcript.schema.json lays them out
+  transcript  Json?
   /// The picture detect ran on, which the boxes' pixels belong to; null when detect did not run
   width       Int?
   height      Int?

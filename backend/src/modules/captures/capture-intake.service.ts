@@ -13,6 +13,8 @@ import { MqttService } from "../mqtt/mqtt.service.js";
 
 // The bucket deploy/minio/init.sh makes for board C's pictures and voice notes (KEHOACH 10.6).
 export const CAPTURE_BUCKET = "captures";
+/** The bus event a newly stored capture with a voice note travels on, carrying its id, for the transcribe queue. */
+export const NOTE_STORED = "capture.note_stored";
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
 const SUFFIX = { IMAGE: "jpg", NOTE: "wav" } as const;
@@ -143,6 +145,9 @@ export class CaptureIntake {
     }
     const written = await this.write(name, payload, record.receivedAt, image, note);
     await this.mqtt.send("ack", board.deviceId, { boot: payload.capture.boot, captureSeq: payload.capture.captureSeq });
+    if (written && note) {
+      this.bus.emit(NOTE_STORED, written);
+    }
     if (written) {
       this.bus.emit(BOARD_FEED, {
         feed: "capture",

@@ -21,6 +21,7 @@ import type {
   CaptureBoardCountView,
   CaptureCountsView,
   CaptureDetailView,
+  TranscriptView,
   CaptureFilterDto,
   CaptureView,
   DeletedCapturesView,
@@ -176,6 +177,7 @@ export class CapturesService {
       noteBytes: capture.noteBytes,
       noteDropped: capture.noteDropped,
       sensors: (capture.sensors as object | null) ?? null,
+      transcript: (capture.transcript as unknown as TranscriptView | null) ?? null,
     };
   }
 
