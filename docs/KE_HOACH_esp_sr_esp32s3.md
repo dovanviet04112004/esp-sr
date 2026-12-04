@@ -4232,7 +4232,8 @@ frontend/
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
 │   ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   ├── recording/transcript.tsx      # phụ đề có mốc giây theo máy phát: đoạn đang phát sáng, bấm để tua, sửa (§10.8)
-│   ├── samples/shared.tsx            # kiểu, nhãn trạng thái, kiểu đọc và lý do của mẫu, người nói, câu (§10.7, §10.8)
+│   ├── samples/{shared.tsx, consent-fields.tsx, sample-list.tsx}   # kiểu, nhãn của mẫu, người nói, câu; ô phiếu đồng ý;
+│   │                                 #   danh sách mẫu của hai tab Mẫu, nghe tại chỗ, nhận hay bỏ (§10.7, §10.8)
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # lưới lần chụp, thẻ Ảnh mới nhất; khung vẽ đè lên ảnh lúc xem,
 │   │                                 #   theo width × height của detect
 │   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
