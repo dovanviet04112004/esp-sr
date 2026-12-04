@@ -14,9 +14,14 @@ enum Role {
   USER
 }
 
+/// Signs in by email or phone, at least one, each unique; a USER always has a phone (KEHOACH 10.5).
 model User {
   id           String     @id @default(uuid())
-  email        String     @unique
+  email        String?    @unique
+  phone        String?    @unique
+  provinceCode String?
+  wardCode     String?
+  addressLine  String?
   name         String
   passwordHash String
   role         Role       @default(USER)

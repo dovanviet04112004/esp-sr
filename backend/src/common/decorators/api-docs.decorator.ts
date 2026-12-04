@@ -36,7 +36,7 @@ const ERRORS: Partial<Record<HttpStatus, ErrorDoc>> = {
   },
   [HttpStatus.PAYLOAD_TOO_LARGE]: { meaning: "BODY_TOO_LARGE: body vượt cỡ cho phép", code: "BODY_TOO_LARGE" },
   [HttpStatus.TOO_MANY_REQUESTS]: {
-    meaning: "AUTH_LOCKED: email này sai quá nhiều lần, chờ rồi thử lại; RATE_LIMITED: địa chỉ này thử quá nhiều email",
+    meaning: "AUTH_LOCKED: tên đăng nhập này sai quá nhiều lần, chờ rồi thử lại; RATE_LIMITED: địa chỉ này thử quá nhiều tên",
     code: "AUTH_LOCKED",
   },
   [HttpStatus.SERVICE_UNAVAILABLE]: {

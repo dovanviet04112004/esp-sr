@@ -42,7 +42,7 @@ export function trail(before: object, patch: object): Prisma.InputJsonObject {
 // A thing since deleted has no row to name it; its create and delete entries still carry the name it had.
 function namedIn(meta: Prisma.JsonValue): string | null {
   const held = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
-  const name = held.name ?? held.email;
+  const name = held.name ?? held.email ?? held.phone;
   return typeof name === "string" ? name : null;
 }
 
@@ -97,7 +97,7 @@ export class AuditService {
         where: resumed,
         take: query.take,
         orderBy: [{ ts: "desc" }, { id: "desc" }],
-        include: { actor: { select: { id: true, email: true, name: true } } },
+        include: { actor: { select: { id: true, email: true, phone: true, name: true } } },
       }),
       this.db.auditLog.count({ where, take: COUNT_CEILING + 1 }),
     ]);
@@ -129,11 +129,11 @@ export class AuditService {
     const userIds = idsOf(AUDIT_SUBJECTS.USER);
     const setIds = idsOf(AUDIT_SUBJECTS.COMMAND_SET);
     const [accounts, sets] = await Promise.all([
-      userIds.length ? this.db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } }) : [],
+      userIds.length ? this.db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true, phone: true } }) : [],
       setIds.length ? this.db.commandSet.findMany({ where: { id: { in: setIds } }, select: { id: true, name: true } }) : [],
     ]);
     return new Map([
-      ...accounts.map((one) => [`${AUDIT_SUBJECTS.USER}/${one.id}`, one.email] as const),
+      ...accounts.map((one) => [`${AUDIT_SUBJECTS.USER}/${one.id}`, one.email ?? one.phone ?? one.id] as const),
       ...sets.map((one) => [`${AUDIT_SUBJECTS.COMMAND_SET}/${one.id}`, one.name] as const),
     ]);
   }

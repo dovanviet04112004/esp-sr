@@ -67,7 +67,7 @@ describe("command sets and down/commands (e2e)", () => {
     for (const [who, role] of Object.entries(roles) as [Who, Role][]) {
       const email = `${who}-t7-${run}@test.local`;
       const user = await db.user.create({ data: { email, name: who, role, passwordHash: hash } });
-      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ email, password: PASSWORD });
+      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password: PASSWORD });
       users[who] = { id: user.id, token: res.body.accessToken as string };
     }
     await db.device.create({ data: { deviceId: board, status: "ACTIVE", ownerId: users.owner.id } });

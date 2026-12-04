@@ -5,7 +5,6 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
-  IsEmail,
   IsIn,
   IsOptional,
   IsString,
@@ -17,6 +16,7 @@ import {
 } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
+import { EMAIL_MAX } from "../../auth/dto/auth.dto.js";
 
 // The deviceId pattern of contracts/schema/status.schema.json: the broker's username for that board.
 export const DEVICE_ID = /^[A-Za-z0-9_-]{4,32}$/;
@@ -41,8 +41,11 @@ export class DeviceOwnerView {
   @ApiProperty({ description: "Tên của chủ board", example: "Nhà anh Ba" })
   name!: string;
 
-  @ApiProperty({ description: "Email của chủ board", example: "anhba@example.com" })
-  email!: string;
+  @ApiPropertyOptional({ nullable: true, description: "Email của chủ board, nếu có", example: "anhba@example.com" })
+  email!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Số điện thoại của chủ, chỉ khi họ không có email (KẾ HOẠCH §10.14)", example: "0912345678" })
+  phone!: string | null;
 }
 
 export class DeviceCommandSetView {
@@ -147,10 +150,12 @@ export class DeviceEntryDto {
   @MaxLength(NAME_MAX)
   name?: string;
 
-  @ApiPropertyOptional({ description: "Email của tài khoản USER sẽ sở hữu board", example: "anhba@example.com" })
+  @ApiPropertyOptional({ maxLength: EMAIL_MAX, description: "Email hay số điện thoại của tài khoản USER sẽ sở hữu board", example: "0912 345 678" })
   @IsOptional()
-  @IsEmail()
-  ownerEmail?: string;
+  @IsString()
+  @MinLength(3)
+  @MaxLength(EMAIL_MAX)
+  owner?: string;
 
   @ApiPropertyOptional(CHIP_DOC)
   @IsOptional()
@@ -177,7 +182,7 @@ export class RefusedEntryView {
   @ApiProperty({ description: "Mã board của dòng bị từ chối", example: "sr-30eda01e4630" })
   deviceId!: string;
 
-  @ApiProperty({ description: "Vì sao: OWNER_NOT_FOUND khi email chưa là tài khoản USER đang mở, DUPLICATE khi mã lặp trong lô", example: "OWNER_NOT_FOUND" })
+  @ApiProperty({ description: "Vì sao: OWNER_NOT_FOUND khi email hay số điện thoại chưa là tài khoản USER đang mở, DUPLICATE khi mã lặp trong lô", example: "OWNER_NOT_FOUND" })
   code!: string;
 }
 
@@ -238,7 +243,11 @@ export class UpdateDeviceDto {
 }
 
 export class ListDevicesDto extends OffsetPageDto {
-  @ApiPropertyOptional({ maxLength: SEARCH_MAX, description: "Tìm trong mã board, tên, tên hay email của chủ; không phân biệt dấu và hoa thường", example: "phong khach" })
+  @ApiPropertyOptional({
+    maxLength: SEARCH_MAX,
+    description: "Tìm trong mã board, tên, và tên, email hay số điện thoại của chủ; không phân biệt dấu và hoa thường",
+    example: "phong khach",
+  })
   @IsOptional()
   @IsString()
   @MaxLength(SEARCH_MAX)

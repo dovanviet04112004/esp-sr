@@ -6,7 +6,8 @@ import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
-import { CreateUserDto, ListUsersDto, SetPasswordDto, UpdateUserDto, UserCountsView, UserPageView, UserView } from "./dto/user.dto.js";
+import { MeView } from "../auth/dto/auth.dto.js";
+import { CreateUserDto, ListUsersDto, SetPasswordDto, UpdateOwnDto, UpdateUserDto, UserCountsView, UserPageView, UserView } from "./dto/user.dto.js";
 import { UsersService } from "./users.service.js";
 
 @ApiTags("users")
@@ -18,7 +19,7 @@ export class UsersController {
 
   @Get()
   @ApiOperation({
-    summary: "Tài khoản theo trang: tìm theo tên hay email, lọc theo vai và trạng thái, tài khoản đang mở trước",
+    summary: "Tài khoản theo trang: tìm theo tên, email hay số điện thoại, lọc theo vai và trạng thái, tài khoản đang mở trước",
     description: "Mỗi dòng kèm số board tài khoản ấy là chủ.",
   })
   @ApiOkResponse({ type: UserPageView, description: "Một trang tài khoản và tổng số khớp bộ lọc" })
@@ -36,18 +37,40 @@ export class UsersController {
 
   @Post()
   @AuditedInService()
-  @ApiOperation({ summary: "Mở một tài khoản", description: "Người dùng cuối là vai USER; board giao cho họ ở sổ thiết bị." })
+  @ApiOperation({
+    summary: "Mở một tài khoản",
+    description:
+      "Người dùng cuối là vai USER và luôn có số điện thoại; mọi tài khoản có ít nhất email hay số điện thoại (thiếu thì VALIDATION_FAILED, " +
+      "fields chỉ ô thiếu). Email hay số đã thuộc tài khoản khác trả EMAIL_TAKEN, PHONE_TAKEN.",
+  })
   @ApiCreatedResponse({ type: UserView, description: "Tài khoản vừa mở" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)
   create(@Body() body: CreateUserDto, @CurrentViewer() viewer: Viewer): Promise<UserView> {
     return this.users.create(body, viewer);
   }
 
+  @Patch("me")
+  @Roles("ADMIN", "ENGINEER", "USER")
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Sửa tên và liên hệ của chính mình",
+    description:
+      "Vai và khoá vẫn ở ADMIN. USER không bỏ được số điện thoại, và mỗi tài khoản giữ ít nhất email hay số điện thoại (VALIDATION_FAILED); " +
+      "email hay số đã thuộc tài khoản khác trả EMAIL_TAKEN, PHONE_TAKEN.",
+  })
+  @ApiOkResponse({ type: MeView, description: "Tài khoản sau khi sửa" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)
+  updateOwn(@Body() body: UpdateOwnDto, @CurrentViewer() viewer: Viewer): Promise<MeView> {
+    return this.users.updateOwn(viewer, body);
+  }
+
   @Patch(":id")
   @AuditedInService()
   @ApiOperation({
-    summary: "Đổi tên, vai, hay khoá và mở lại một tài khoản",
-    description: "Đổi vai hay khoá thì mọi phiên của người ấy đóng ngay; ADMIN đang mở cuối cùng không bị hạ vai hay khoá (LAST_ADMIN).",
+    summary: "Đổi tên, liên hệ, vai, hay khoá và mở lại một tài khoản",
+    description:
+      "Đổi vai hay khoá thì mọi phiên của người ấy đóng ngay; ADMIN đang mở cuối cùng không bị hạ vai hay khoá (LAST_ADMIN). " +
+      "Luật liên hệ như lúc mở tài khoản.",
   })
   @ApiOkResponse({ type: UserView, description: "Tài khoản sau khi đổi" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)

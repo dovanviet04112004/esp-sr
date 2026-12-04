@@ -6,6 +6,7 @@ import { EventEmitter2 } from "@nestjs/event-emitter";
 import { JwtService } from "@nestjs/jwt";
 import type { User } from "@prisma/client";
 
+import { addressOf } from "../../common/places.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
@@ -16,8 +17,9 @@ import {
   DOCS_PASS_TTL_S,
   DOCS_SESSION_TTL_S,
   JWT_ALGORITHM,
-  normalEmail,
+  accountOf,
   SESSIONS_CUT,
+  signInName,
   ttlToMs,
   type AccessClaims,
   type RefreshClaims,
@@ -32,13 +34,19 @@ const PASS_BYTES = 32;
 export interface IssuedTokens {
   accessToken: string;
   refreshToken: string;
-  user: Pick<User, "id" | "email" | "name" | "role">;
+  user: Pick<User, "id" | "email" | "phone" | "provinceCode" | "wardCode" | "addressLine" | "name" | "role"> & { address: string | null };
 }
 
 /** What the session row records about the browser it belongs to. */
 export interface SignedInFrom {
   userAgent?: string;
   ip?: string;
+}
+
+/** An account as its own session sees it, the address named from its codes. */
+export function seenAs(user: User): IssuedTokens["user"] {
+  const { id, email, phone, provinceCode, wardCode, addressLine, name, role } = user;
+  return { id, email, phone, provinceCode, wardCode, addressLine, name, role, address: addressOf(user) };
 }
 
 function fingerprint(jti: string): string {
@@ -59,22 +67,24 @@ export class AuthService {
     private readonly bus: EventEmitter2,
   ) {}
 
-  async signIn(email: string, password: string, from: SignedInFrom): Promise<IssuedTokens> {
-    // A spent address or a locked email costs no scrypt, known or not.
+  /** Trade an email or a phone and its password for a session (KEHOACH 10.14). */
+  async signIn(login: string, password: string, from: SignedInFrom): Promise<IssuedTokens> {
+    const name = signInName(login);
+    // A spent address or a locked name costs no scrypt, known or not.
     if (await this.lockout.addressSpent(from.ip)) {
       throw new HttpException("RATE_LIMITED", HttpStatus.TOO_MANY_REQUESTS);
     }
-    if ((await this.lockout.lockedFor(email)) > 0) {
+    if ((await this.lockout.lockedFor(name)) > 0) {
       throw new HttpException("AUTH_LOCKED", HttpStatus.TOO_MANY_REQUESTS);
     }
-    const user = await this.db.user.findUnique({ where: { email: normalEmail(email) } });
+    const user = await this.db.user.findUnique({ where: accountOf(name) });
     const ok = await verifyPassword(password, user?.passwordHash);
-    // An unknown address, a wrong password and a closed account answer alike: the caller has proved nothing yet.
+    // An unknown name, a wrong password and a closed account answer alike: the caller has proved nothing yet.
     if (!user || !ok || !user.active) {
-      await this.lockout.missed(email, user?.id ?? null, from.ip);
+      await this.lockout.missed(name, user?.id ?? null, from.ip);
       throw new UnauthorizedException("CREDENTIALS_REJECTED");
     }
-    await this.lockout.clear(email);
+    await this.lockout.clear(name);
     await this.makeRoom(user.id);
     return this.issue(user, from);
   }
@@ -115,11 +125,12 @@ export class AuthService {
       throw new UnauthorizedException("SESSION_CLOSED");
     }
     // A held token must not become a free guesser of the password, so misses here count as at sign-in.
-    if ((await this.lockout.lockedFor(user.email)) > 0) {
+    const name = user.email ?? user.phone ?? user.id;
+    if ((await this.lockout.lockedFor(name)) > 0) {
       throw new HttpException("AUTH_LOCKED", HttpStatus.TOO_MANY_REQUESTS);
     }
     if (!(await verifyPassword(current, user.passwordHash))) {
-      await this.lockout.missed(user.email, user.id, address);
+      await this.lockout.missed(name, user.id, address);
       throw new UnauthorizedException("CREDENTIALS_REJECTED");
     }
     await this.db.user.update({ where: { id: userId }, data: { passwordHash: await hashPassword(next) } });
@@ -200,12 +211,12 @@ export class AuthService {
   async me(userId: string): Promise<IssuedTokens["user"]> {
     const user = await this.db.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, name: true, role: true },
+      select: { id: true, email: true, phone: true, provinceCode: true, wardCode: true, addressLine: true, name: true, role: true },
     });
     if (!user) {
       throw new UnauthorizedException("SESSION_CLOSED");
     }
-    return user;
+    return { ...user, address: addressOf(user) };
   }
 
   private async isAdmin(userId: string): Promise<boolean> {
@@ -264,6 +275,6 @@ export class AuthService {
       expiresIn: this.config.get("JWT_REFRESH_TTL", { infer: true }) as `${number}${"s" | "m" | "h" | "d"}`,
       algorithm: JWT_ALGORITHM,
     });
-    return { accessToken, refreshToken, user: { id: user.id, email: user.email, name: user.name, role: user.role } };
+    return { accessToken, refreshToken, user: seenAs(user) };
   }
 }

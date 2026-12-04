@@ -14,7 +14,7 @@ import { deviceScope } from "../../common/guards/scope.guard.js";
 import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
-import { normalEmail } from "../auth/auth.types.js";
+import { accountOf, normalPhone, signInName } from "../auth/auth.types.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import {
   CHIPS,
@@ -42,13 +42,13 @@ type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | 
 type Snapped = Omit<Prisma.DeviceSnapshotUncheckedCreateInput, "deviceId">;
 
 type Held = Device & {
-  owner: Pick<User, "id" | "name" | "email"> | null;
+  owner: Pick<User, "id" | "name" | "email" | "phone"> | null;
   snapshot: DeviceSnapshot | null;
   commandSet: { id: string; name: string; updatedAt: Date } | null;
 };
 
 const HELD = {
-  owner: { select: { id: true, name: true, email: true } },
+  owner: { select: { id: true, name: true, email: true, phone: true } },
   snapshot: true,
   commandSet: { select: { id: true, name: true, updatedAt: true } },
 } as const;
@@ -61,6 +61,11 @@ const SHOWN: Record<Show, Prisma.DeviceWhereInput> = {
   pending: { status: "PENDING" },
 };
 
+// Staff see one way to reach an owner: the email, or the phone of someone without one (KEHOACH 10.14).
+function reachOf(owner: Pick<User, "id" | "name" | "email" | "phone">): DeviceOwnerView {
+  return { id: owner.id, name: owner.name, email: owner.email, phone: owner.email ? null : owner.phone };
+}
+
 function viewOf(device: Held): DeviceView {
   return {
     deviceId: device.deviceId,
@@ -72,7 +77,7 @@ function viewOf(device: Held): DeviceView {
     lastSeenAt: device.lastSeenAt?.toISOString() ?? null,
     fwVersion: device.fwVersion,
     modelsVersion: device.modelsVersion,
-    owner: device.owner,
+    owner: device.owner && reachOf(device.owner),
     heartbeat: (device.snapshot?.heartbeat as object | null) ?? null,
     sensors: (device.snapshot?.sensors as object | null) ?? null,
     commandSet: device.commandSet ? { id: device.commandSet.id, name: device.commandSet.name } : null,
@@ -137,12 +142,13 @@ export class DevicesService {
   }
 
   /** The accounts a board can be given to: open USER accounts. */
-  owners(): Promise<DeviceOwnerView[]> {
-    return this.db.user.findMany({
+  async owners(): Promise<DeviceOwnerView[]> {
+    const users = await this.db.user.findMany({
       where: { role: "USER", active: true },
-      orderBy: { email: "asc" },
-      select: { id: true, name: true, email: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: { id: true, name: true, email: true, phone: true },
     });
+    return users.map(reachOf);
   }
 
   async detail(deviceId: string): Promise<DeviceDetailView> {
@@ -173,20 +179,20 @@ export class DevicesService {
   async add(body: AddDevicesDto, viewer: Viewer): Promise<AddDevicesView> {
     const result: AddDevicesView = { added: [], refused: [] };
     const seen = new Set<string>();
-    const emails = [...new Set(body.items.flatMap((item) => (item.ownerEmail ? [normalEmail(item.ownerEmail)] : [])))];
+    const names = [...new Set(body.items.flatMap((item) => (item.owner ? [signInName(item.owner)] : [])))];
     const owners = await this.db.user.findMany({
-      where: { email: { in: emails }, role: "USER", active: true },
-      select: { id: true, email: true },
+      where: { OR: names.map(accountOf), role: "USER", active: true },
+      select: { id: true, email: true, phone: true },
     });
-    const ownerOf = new Map(owners.map((one) => [one.email, one.id]));
+    const ownerOf = new Map(owners.flatMap((one) => [...(one.email ? [[one.email, one.id] as const] : []), ...(one.phone ? [[one.phone, one.id] as const] : [])]));
     for (const item of body.items) {
       if (seen.has(item.deviceId)) {
         result.refused.push({ deviceId: item.deviceId, code: "DUPLICATE" });
         continue;
       }
       seen.add(item.deviceId);
-      const ownerId = item.ownerEmail ? ownerOf.get(normalEmail(item.ownerEmail)) : undefined;
-      if (item.ownerEmail && !ownerId) {
+      const ownerId = item.owner ? ownerOf.get(signInName(item.owner)) : undefined;
+      if (item.owner && !ownerId) {
         result.refused.push({ deviceId: item.deviceId, code: "OWNER_NOT_FOUND" });
         continue;
       }
@@ -377,7 +383,8 @@ export class DevicesService {
        WHERE ${codeHas(Prisma.sql`d."deviceId"`, term)}
           OR ${foldedHas(Prisma.sql`coalesce(d."name", '')`, term)}
           OR ${foldedHas(Prisma.sql`coalesce(u."name", '')`, term)}
-          OR ${codeHas(Prisma.sql`coalesce(u."email", '')`, term)}`;
+          OR ${codeHas(Prisma.sql`coalesce(u."email", '')`, term)}
+          OR ${normalPhone(term) ? codeHas(Prisma.sql`coalesce(u."phone", '')`, normalPhone(term)) : Prisma.sql`FALSE`}`;
     return rows.map((one) => one.deviceId);
   }
 

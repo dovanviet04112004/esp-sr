@@ -47,6 +47,35 @@ export function normalEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+const PHONE_SEPARATORS = /[\s.()-]/g;
+const VN_CODE = "+84";
+/** A phone as stored: a Vietnamese number from 0, or another country's from + and its code (KEHOACH 10.5). */
+export const PHONE = /^(0[0-9]{9,10}|\+[1-9][0-9]{7,14})$/;
+
+/** The one spelling of a phone, as normalEmail is for an address: separators gone, +84 written as 0. */
+export function normalPhone(phone: string): string {
+  const bare = phone.trim().replace(PHONE_SEPARATORS, "");
+  return bare.startsWith(VN_CODE) ? `0${bare.slice(VN_CODE.length)}` : bare;
+}
+
+/** What a sign-in box holds, spelled as stored: an address when it has an @, a phone otherwise. */
+export function signInName(typed: string): string {
+  return typed.includes("@") ? normalEmail(typed) : normalPhone(typed);
+}
+
+/** The account a spelled sign-in name finds; a normalised phone never holds an @. */
+export function accountOf(name: string): { email: string } | { phone: string } {
+  return name.includes("@") ? { email: name } : { phone: name };
+}
+
+/** The fields an account's contact lacks: a sign-in name at all, and a phone for an end user (KEHOACH 10.5). */
+export function contactGaps(role: Role, email: string | null, phone: string | null): string[] {
+  if (role === "USER" && !phone) {
+    return ["phone"];
+  }
+  return email || phone ? [] : ["email", "phone"];
+}
+
 const UNIT_MS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
 
 /** Milliseconds of a TTL as the env writes it, such as 15m; the env schema admits no other shape. */

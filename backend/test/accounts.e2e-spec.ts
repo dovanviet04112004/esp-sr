@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 
 import type { NestExpressApplication } from "@nestjs/platform-express";
@@ -31,7 +31,16 @@ describe("accounts and the audit trail as lists (e2e)", () => {
   const as = (who: Who) => ({
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
     patch: (path: string) => request(app.getHttpServer()).patch(path).set("Authorization", `Bearer ${users[who].token}`),
+    post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
   });
+  const mobile = () => `09${String(randomInt(1e8)).padStart(8, "0")}`;
+  const opened = async (body: object) => {
+    const res = await as("admin").post("/api/users").send({ name: `Nông dân ${run}`, password: PASSWORD, ...body });
+    if (res.status === 201) {
+      made.push(res.body.id as string);
+    }
+    return res;
+  };
   const emails = async (query: string) =>
     ((await as("admin").get(`/api/users?${query}`)).body.rows as { email: string }[]).map((one) => one.email);
   const dayOf = (at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
@@ -51,7 +60,7 @@ describe("accounts and the audit trail as lists (e2e)", () => {
     db = app.get(PrismaService);
     for (const [who, role] of [["admin", "ADMIN"], ["engineer", "ENGINEER"]] as [Who, Role][]) {
       const one = await account(who === "admin" ? "Quản Trị" : "Nguyễn Kỹ Sư", role);
-      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ email: one.email, password: PASSWORD });
+      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ login: one.email, password: PASSWORD });
       users[who] = { id: one.id, token: res.body.accessToken as string };
     }
   });
@@ -132,6 +141,55 @@ describe("accounts and the audit trail as lists (e2e)", () => {
     });
     const res = await as("admin").get(`/api/audit?subjectId=${thing}&action=command_set.delete`);
     assert.equal(res.body.rows[0].subjectName, `Bộ đã xoá ${run}`);
+  });
+
+  it("keeps a phone on every end user, an email only where given, and refuses an account nobody can sign in to", async () => {
+    const noPhone = await opened({ role: "USER", email: `khong-so-${run}@test.local` });
+    assert.equal(noPhone.status, 400);
+    assert.deepEqual(noPhone.body.fields, ["phone"]);
+    const nothing = await opened({ role: "ENGINEER" });
+    assert.deepEqual(nothing.body.fields, ["email", "phone"]);
+    const phone = mobile();
+    const typed = `+84 ${phone.slice(1, 4)} ${phone.slice(4, 7)} ${phone.slice(7)}`;
+    const elsewhere = await opened({ role: "USER", phone: typed, provinceCode: "79", wardCode: "28468" });
+    assert.deepEqual(elsewhere.body.fields, ["wardCode"], "a ward of another province is refused");
+    const lineOnly = await opened({ role: "USER", phone: typed, addressLine: "Ấp 3" });
+    assert.deepEqual(lineOnly.body.fields, ["provinceCode", "wardCode"], "a line alone is no address");
+    const farmer = await opened({ role: "USER", phone: typed, email: "", provinceCode: "82", wardCode: "28468", addressLine: "  Ấp 3  " });
+    assert.equal(farmer.status, 201, farmer.text);
+    assert.equal(farmer.body.phone, phone, "+84 and blanks fold into the stored spelling");
+    assert.equal(farmer.body.email, null);
+    assert.equal(farmer.body.address, "Ấp 3, Xã Tân Phú, Tỉnh Đồng Tháp", "the address is named from the catalogue");
+    const twice = await opened({ role: "USER", phone });
+    assert.equal(twice.status, 409);
+    assert.equal(twice.body.message, "PHONE_TAKEN");
+    const found = await as("admin").get(`/api/users?search=${encodeURIComponent(`${phone.slice(0, 4)} ${phone.slice(4, 7)}`)}`);
+    assert.deepEqual((found.body.rows as { id: string }[]).map((one) => one.id), [farmer.body.id]);
+    const cleared = await as("admin").patch(`/api/users/${farmer.body.id as string}`).send({ phone: null });
+    assert.equal(cleared.status, 400);
+    assert.deepEqual(cleared.body.fields, ["phone"], "an end user cannot lose the phone they sign in with");
+  });
+
+  it("signs an end user in by phone and lets them change their own contact, keeping the address out of the trail", async () => {
+    const phone = mobile();
+    const farmer = await opened({ role: "USER", phone });
+    const signed = await request(app.getHttpServer()).post("/api/auth/login").send({ login: `+84${phone.slice(1)}`, password: PASSWORD });
+    assert.equal(signed.status, 200, signed.text);
+    assert.equal(signed.body.user.phone, phone);
+    const token = signed.body.accessToken as string;
+    const own = await request(app.getHttpServer())
+      .patch("/api/users/me")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ provinceCode: "82", wardCode: "28468", addressLine: "Ấp 5", email: `nong.dan-${run}@test.local` });
+    assert.equal(own.status, 200, own.text);
+    assert.equal(own.body.address, "Ấp 5, Xã Tân Phú, Tỉnh Đồng Tháp");
+    const row = await db.auditLog.findFirst({ where: { action: "user.update", subjectId: farmer.body.id as string } });
+    assert.equal(row?.actorId, farmer.body.id);
+    assert.deepEqual((row?.meta as { address: unknown }).address, { from: null, to: "•••" });
+    const byEmail = await request(app.getHttpServer()).post("/api/auth/login").send({ login: `NONG.DAN-${run}@test.local`, password: PASSWORD });
+    assert.equal(byEmail.status, 200, "an email added later signs in too");
+    const role = await request(app.getHttpServer()).patch("/api/users/me").set("Authorization", `Bearer ${token}`).send({ role: "ADMIN" });
+    assert.equal(role.status, 400, "a role is not one's own to change");
   });
 
   it("lists what the trail can hold, and keeps accounts and the trail to ADMIN", async () => {

@@ -36,7 +36,7 @@ describe("the reference behind API_DOCS=admin (e2e)", () => {
     for (const role of ["ADMIN", "ENGINEER"] as const) {
       const email = `docs-${role.toLowerCase()}-${run}@test.local`;
       ids.push((await db.user.create({ data: { email, name: role, role, passwordHash: hash } })).id);
-      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ email, password: PASSWORD });
+      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password: PASSWORD });
       if (role === "ADMIN") {
         adminToken = res.body.accessToken as string;
       } else {

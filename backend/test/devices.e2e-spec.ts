@@ -82,7 +82,7 @@ describe("device registry and the live feed (e2e)", () => {
     for (const [who, role] of Object.entries(roles) as [Who, Role][]) {
       const email = `${who}-t6-${run}@test.local`;
       const user = await db.user.create({ data: { email, name: who, role, passwordHash: hash } });
-      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ email, password: PASSWORD });
+      const res = await request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password: PASSWORD });
       users[who] = { id: user.id, email, token: res.body.accessToken as string };
     }
   });
@@ -184,9 +184,9 @@ describe("device registry and the live feed (e2e)", () => {
   it("puts a list in the registry line by line and says why a line was refused", async () => {
     const res = await as("engineer").post("/api/devices").send({
       items: [
-        { deviceId: listed[0], name: "Board phòng khách", ownerEmail: users.owner.email },
+        { deviceId: listed[0], name: "Board phòng khách", owner: users.owner.email },
         { deviceId: listed[0], name: "Lặp lại" },
-        { deviceId: listed[1], ownerEmail: `nobody-${run}@test.local` },
+        { deviceId: listed[1], owner: `nobody-${run}@test.local` },
       ],
     });
     assert.equal(res.status, 200, res.text);

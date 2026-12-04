@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 
 import { Controller, Get, Param } from "@nestjs/common";
@@ -47,7 +47,7 @@ describe("sign-in, roles and scope (e2e)", () => {
   const devices = { own: `sr-own-${run}`, other: `sr-other-${run}` };
 
   const login = (email: string, password = PASSWORD) =>
-    request(app.getHttpServer()).post("/api/auth/login").send({ email, password });
+    request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password });
   const as = (who: keyof typeof accounts) => ({
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${accounts[who].token}`),
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${accounts[who].token}`),
@@ -178,13 +178,16 @@ describe("sign-in, roles and scope (e2e)", () => {
   it("ends a token at once when ADMIN changes its holder's role, and logs from and to", async () => {
     const victim = await login(accounts.engineer.email);
     const token = victim.body.accessToken as string;
-    const changed = await as("admin").patch(`/api/users/${accounts.engineer.id}`).send({ role: "USER" });
+    const phoneless = await as("admin").patch(`/api/users/${accounts.engineer.id}`).send({ role: "USER" });
+    assert.deepEqual(phoneless.body.fields, ["phone"], "an end user needs a phone to sign in with");
+    const phone = `09${String(randomInt(1e8)).padStart(8, "0")}`;
+    const changed = await as("admin").patch(`/api/users/${accounts.engineer.id}`).send({ role: "USER", phone });
     assert.equal(changed.status, 200, changed.text);
     const res = await request(app.getHttpServer()).get("/api/auth/me").set("Authorization", `Bearer ${token}`);
     assert.equal(res.status, 401);
     assert.equal(res.body.message, "SESSION_CLOSED");
     const row = await db.auditLog.findFirst({ where: { action: "user.update", subjectId: accounts.engineer.id } });
-    assert.deepEqual(row?.meta, { role: { from: "ENGINEER", to: "USER" } });
+    assert.deepEqual(row?.meta, { role: { from: "ENGINEER", to: "USER" }, phone: { from: null, to: phone } });
     assert.equal(row?.actorId, accounts.admin.id);
     await as("admin").patch(`/api/users/${accounts.engineer.id}`).send({ role: "ENGINEER" });
     accounts.engineer.token = (await login(accounts.engineer.email)).body.accessToken as string;
@@ -223,12 +226,13 @@ describe("sign-in, roles and scope (e2e)", () => {
 
   it("opens an account and records who opened it; a taken email is a conflict", async () => {
     const email = `opened-${run}@test.local`;
-    const made = await as("admin").post("/api/users").send({ email, name: "Người dùng", role: "USER", password: PASSWORD });
+    const phone = `09${String(randomInt(1e8)).padStart(8, "0")}`;
+    const made = await as("admin").post("/api/users").send({ email, phone, name: "Người dùng", role: "USER", password: PASSWORD });
     assert.equal(made.status, 201, made.text);
     try {
       const row = await db.auditLog.findFirst({ where: { action: "user.create", subjectId: made.body.id as string } });
       assert.equal(row?.actorId, accounts.admin.id);
-      const twice = await as("admin").post("/api/users").send({ email, name: "Lần hai", role: "USER", password: PASSWORD });
+      const twice = await as("admin").post("/api/users").send({ email, phone: `08${phone.slice(2)}`, name: "Lần hai", role: "USER", password: PASSWORD });
       assert.equal(twice.status, 409);
       assert.equal(twice.body.message, "EMAIL_TAKEN");
     } finally {

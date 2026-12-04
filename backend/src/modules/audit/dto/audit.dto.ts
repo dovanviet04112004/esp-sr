@@ -46,8 +46,11 @@ export class AuditActorView {
   @ApiProperty({ format: "uuid", description: "Mã tài khoản đã làm", example: "5f0c2a7e-1d2b-4c3a-9e8f-1a2b3c4d5e6f" })
   id!: string;
 
-  @ApiProperty({ description: "Email của tài khoản ấy", example: "admin@example.com" })
-  email!: string;
+  @ApiPropertyOptional({ nullable: true, description: "Email của tài khoản ấy, nếu có", example: "admin@example.com" })
+  email!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Số điện thoại của tài khoản ấy, nếu có", example: "0912345678" })
+  phone!: string | null;
 
   @ApiProperty({ description: "Tên hiển thị của tài khoản ấy", example: "Quản trị" })
   name!: string;
@@ -69,7 +72,7 @@ export class AuditView {
   @ApiProperty({ description: "Mã của thứ bị tác động", example: "5f0c2a7e-1d2b-4c3a-9e8f-1a2b3c4d5e6f" })
   subjectId!: string;
 
-  @ApiPropertyOptional({ nullable: true, description: "Tên của thứ ấy khi nó còn: email của tài khoản, tên của bộ lệnh", example: "kysu@example.com" })
+  @ApiPropertyOptional({ nullable: true, description: "Tên của thứ ấy khi nó còn: email hay số điện thoại của tài khoản, tên của bộ lệnh", example: "kysu@example.com" })
   subjectName!: string | null;
 
   @ApiPropertyOptional({

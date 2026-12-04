@@ -41,15 +41,15 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: "Đổi email và mật khẩu lấy access token",
+    summary: "Đổi email hay số điện thoại và mật khẩu lấy access token",
     description:
-      "Đặt thêm cookie làm mới httpOnly. Email lạ, mật khẩu sai và tài khoản đã khoá nhận cùng CREDENTIALS_REJECTED; sai " +
-      "nhiều lần thì email ấy bị khoá một lúc (AUTH_LOCKED), một địa chỉ thử quá nhiều email cũng vậy (RATE_LIMITED).",
+      "Đặt thêm cookie làm mới httpOnly. Tên đăng nhập lạ, mật khẩu sai và tài khoản đã khoá nhận cùng CREDENTIALS_REJECTED; " +
+      "sai nhiều lần thì tên ấy bị khoá một lúc (AUTH_LOCKED), một địa chỉ thử quá nhiều tên cũng vậy (RATE_LIMITED).",
   })
   @ApiOkResponse({ type: SessionView, description: "Đăng nhập được; cookie làm mới đã đặt" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED, HttpStatus.TOO_MANY_REQUESTS)
   async login(@Body() body: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<SessionView> {
-    const tokens = await this.auth.signIn(body.email, body.password, fromOf(req));
+    const tokens = await this.auth.signIn(body.login, body.password, fromOf(req));
     actedAs(req, tokens.user.id);
     return this.cookie.give(tokens, res);
   }
