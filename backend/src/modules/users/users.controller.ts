@@ -1,11 +1,12 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
 import { ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
-import { CreateUserDto, SetPasswordDto, UpdateUserDto, UserView } from "./dto/user.dto.js";
+import type { Page } from "../../common/dto/pagination.dto.js";
+import { CreateUserDto, ListUsersDto, SetPasswordDto, UpdateUserDto, UserCountsView, UserPageView, UserView } from "./dto/user.dto.js";
 import { UsersService } from "./users.service.js";
 
 @ApiTags("users")
@@ -16,10 +17,21 @@ export class UsersController {
   constructor(private readonly users: UsersService) {}
 
   @Get()
-  @ApiOperation({ summary: "Mọi tài khoản, tài khoản đang mở trước" })
-  @ApiOkResponse({ type: [UserView], description: "Danh sách tài khoản" })
-  list(): Promise<UserView[]> {
-    return this.users.list();
+  @ApiOperation({
+    summary: "Tài khoản theo trang: tìm theo tên hay email, lọc theo vai và trạng thái, tài khoản đang mở trước",
+    description: "Mỗi dòng kèm số board tài khoản ấy là chủ.",
+  })
+  @ApiOkResponse({ type: UserPageView, description: "Một trang tài khoản và tổng số khớp bộ lọc" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  list(@Query() query: ListUsersDto): Promise<Page<UserView>> {
+    return this.users.list(query);
+  }
+
+  @Get("counts")
+  @ApiOperation({ summary: "Số tài khoản theo vai và theo trạng thái, cho các lựa chọn của bộ lọc" })
+  @ApiOkResponse({ type: UserCountsView, description: "Số đếm trên mọi tài khoản" })
+  counts(): Promise<UserCountsView> {
+    return this.users.counts();
   }
 
   @Post()

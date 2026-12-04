@@ -2,17 +2,22 @@ import { ConflictException, Injectable, NotFoundException } from "@nestjs/common
 import { Prisma, type User } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
-import { PrismaService } from "../../database/prisma.service.js";
+import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
+import type { Page } from "../../common/dto/pagination.dto.js";
+import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
 import { AuthService } from "../auth/auth.service.js";
 import { normalEmail } from "../auth/auth.types.js";
 import { hashPassword } from "../auth/password.js";
-import type { CreateUserDto, SetPasswordDto, UpdateUserDto, UserView } from "./dto/user.dto.js";
+import type { CreateUserDto, ListUsersDto, SetPasswordDto, UpdateUserDto, UserCountsView, UserView } from "./dto/user.dto.js";
 
 const UNIQUE_VIOLATION = "P2002";
+const OWNED = { _count: { select: { devices: true } } } as const;
 
-function viewOf(user: User): UserView {
+type Held = User & { _count: { devices: number } };
+
+function viewOf(user: Held): UserView {
   return {
     id: user.id,
     email: user.email,
@@ -20,6 +25,7 @@ function viewOf(user: User): UserView {
     role: user.role,
     active: user.active,
     createdAt: user.createdAt.toISOString(),
+    deviceCount: user._count.devices,
   };
 }
 
@@ -31,9 +37,45 @@ export class UsersService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(): Promise<UserView[]> {
-    const users = await this.db.user.findMany({ orderBy: [{ active: "desc" }, { email: "asc" }] });
-    return users.map(viewOf);
+  /** One page of accounts, open ones first, matched and filtered in SQL (KEHOACH 10.12). */
+  async list(query: ListUsersDto): Promise<Page<UserView>> {
+    const term = query.search?.trim();
+    const named = term
+      ? (
+          await this.db.$queryRaw<{ id: string }[]>`
+            SELECT "id" FROM "User" WHERE ${foldedHas(Prisma.sql`"name"`, term)} OR ${codeHas(Prisma.sql`"email"`, term)}`
+        ).map((one) => one.id)
+      : null;
+    const where: Prisma.UserWhereInput = {
+      AND: [
+        query.role ? { role: query.role } : {},
+        query.state ? { active: query.state === "active" } : {},
+        named ? { id: { in: named } } : {},
+      ],
+    };
+    const [rows, found] = await Promise.all([
+      this.db.user.findMany({
+        where,
+        orderBy: [{ active: "desc" }, { email: "asc" }],
+        skip: query.skip,
+        take: query.take,
+        include: OWNED,
+      }),
+      this.db.user.count({ where, take: COUNT_CEILING + 1 }),
+    ]);
+    return { rows: rows.map(viewOf), ...countedTo(found) };
+  }
+
+  /** How many accounts hold each role and how many are open, for the filter's choices. */
+  async counts(): Promise<UserCountsView> {
+    const grouped = await this.db.user.groupBy({ by: ["role", "active"], _count: { _all: true } });
+    const counts: UserCountsView = { all: 0, ADMIN: 0, ENGINEER: 0, USER: 0, active: 0, locked: 0 };
+    for (const row of grouped) {
+      counts.all += row._count._all;
+      counts[row.role] += row._count._all;
+      counts[row.active ? "active" : "locked"] += row._count._all;
+    }
+    return counts;
   }
 
   async create(body: CreateUserDto, viewer: Viewer): Promise<UserView> {
@@ -45,6 +87,7 @@ export class UsersService {
           role: body.role,
           passwordHash: await hashPassword(body.password),
         },
+        include: OWNED,
       });
       await this.audit.record({
         actorId: viewer.userId,
@@ -71,6 +114,7 @@ export class UsersService {
     const user = await this.db.user.update({
       where: { id },
       data: { name: patch.name?.trim(), role: patch.role, active: patch.active },
+      include: OWNED,
     });
     // A token outlives its role: a new role or a lock takes effect now, not when the token runs out.
     if (user.role !== before.role || user.active !== before.active) {
