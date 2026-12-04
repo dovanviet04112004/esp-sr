@@ -5479,7 +5479,7 @@ thẻ lẻ loi:
 
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
-| Một board (`/devices/[id]`) | Sức khoẻ (`heartbeat`) · Đang nghe (`telemetry` trực tiếp) · Cảm biến (board C: số đo mới nhất; chuỗi 24 h và GPS trên bản đồ ở E16-T30) · Ảnh mới nhất (board C) · Sự kiện · Bộ lệnh · Người nói · OTA | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Quản lý (đổi tên, chủ, chip; gỡ khỏi sổ) · lệnh nhanh (chụp, nhận diện, đặt giờ) |
+| Một board (`/devices/[id]`) | ba tab gạch chân: Tình trạng (Sức khoẻ; Đang nghe chỉ khi có `telemetry`; Cảm biến của board C, chuỗi 24 h và GPS trên bản đồ ở E16-T30; Ảnh mới nhất) · Lệnh và giọng (Bộ lệnh, Người nói) · Sự kiện (12 sự kiện mới nhất); OTA vào tab Tình trạng khi có | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp, nhận diện, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
 | Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); ghi chú nghe được và chữ của nó | giờ và nguồn giờ; số đo cảm biến lúc chụp, vị trí trên bản đồ |
 | Một người nói (`/speakers/[id]`) | Mẫu · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
