@@ -501,8 +501,12 @@ esp_err_t net_mqtt_parse_ota(const char *text, size_t len, sys_storage_ota_reque
     json_end();
     if (!valid) { return s_stats.json_alloc_failures != failures ? ESP_ERR_NO_MEM : APP_ERR_OTA_INVALID; }
     memset(out, 0, sizeof(*out));
-    out->kind =
-        manifest.kind == OTA_MANIFEST_KIND_FIRMWARE ? STORAGE_OTA_KIND_FIRMWARE : STORAGE_OTA_KIND_MODELS;
+    static const storage_ota_kind_t kinds[OTA_MANIFEST_KIND_COUNT] = {
+        [OTA_MANIFEST_KIND_FIRMWARE] = STORAGE_OTA_KIND_FIRMWARE,
+        [OTA_MANIFEST_KIND_MODELS] = STORAGE_OTA_KIND_MODELS,
+        [OTA_MANIFEST_KIND_VISION] = STORAGE_OTA_KIND_VISION,
+    };
+    out->kind = kinds[manifest.kind];
     out->size_bytes = manifest.size_bytes;
     strlcpy(out->url, manifest.url, sizeof(out->url));
     strlcpy(out->version, manifest.version, sizeof(out->version));

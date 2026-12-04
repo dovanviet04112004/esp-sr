@@ -14,12 +14,17 @@ void app_health_init(void);
  */
 void app_health_note_models(const uint8_t *header);
 
-/** The status fields of this boot besides state and fw: chip, board, models, the last update's result.
+/** Note the vision image as KEHOACH 3.18 names it: vis-<CRC-32 of its STORAGE_VISION_HEADER_BYTES header>.
+ *  @ctx task | non-blocking | once in app_boot; header stays the caller's
+ */
+void app_health_note_vision(const uint8_t *header);
+
+/** The status fields of this boot besides state and fw: chip, board, models, vision, last update's result.
  *  @ctx task | blocking on NVS, takes m_storage
  */
 void app_health_status(status_t *out);
 
-/** The heartbeat's health fields: chip, board, models, chip temperature, reset reason, each core's load.
+/** The heartbeat's health fields: chip, board, models, vision, chip temperature, reset reason, core load.
  *  @ctx gui_task only | non-blocking | core load is the share since the previous call
  */
 void app_health_fill(heartbeat_t *hb);

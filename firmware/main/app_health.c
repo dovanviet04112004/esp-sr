@@ -42,6 +42,7 @@ static temperature_sensor_handle_t s_tsens;
 #endif
 static heartbeat_reset_reason_t s_reset = HEARTBEAT_RESET_REASON_UNKNOWN;
 static char s_models[sizeof(((status_t *)NULL)->models)];
+static char s_vision[sizeof(((status_t *)NULL)->vision)];
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
 static configRUN_TIME_COUNTER_TYPE s_idle[portNUM_PROCESSORS];
 static int64_t s_since_us;
@@ -92,6 +93,13 @@ void app_health_note_models(const uint8_t *header)
     ESP_LOGI(TAG, "models %s", s_models);
 }
 
+void app_health_note_vision(const uint8_t *header)
+{
+    const uint32_t crc = esp_rom_crc32_le(0, header, STORAGE_VISION_HEADER_BYTES);
+    snprintf(s_vision, sizeof(s_vision), "vis-%08" PRIx32, crc);
+    ESP_LOGI(TAG, "vision %s", s_vision);
+}
+
 void app_health_status(status_t *out)
 {
     memset(out, 0, sizeof(*out));
@@ -101,6 +109,8 @@ void app_health_status(status_t *out)
     out->has_board = out->board[0] != '\0';
     strlcpy(out->models, s_models, sizeof(out->models));
     out->has_models = s_models[0] != '\0';
+    strlcpy(out->vision, s_vision, sizeof(out->vision));
+    out->has_vision = s_vision[0] != '\0';
     out->last_ota_result = (status_last_ota_result_t)sys_storage_ota_result_get();
     out->has_last_ota_result = true;
 }
@@ -133,6 +143,8 @@ void app_health_fill(heartbeat_t *hb)
     hb->has_board = hb->board[0] != '\0';
     strlcpy(hb->models, s_models, sizeof(hb->models));
     hb->has_models = s_models[0] != '\0';
+    strlcpy(hb->vision, s_vision, sizeof(hb->vision));
+    hb->has_vision = s_vision[0] != '\0';
     hb->reset_reason = s_reset;
     hb->has_reset_reason = true;
 #if SOC_TEMP_SENSOR_SUPPORTED

@@ -3,6 +3,7 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_image_format.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -21,10 +22,31 @@ struct sys_storage_ota_writer {
     esp_ota_handle_t app;
     uint32_t size_bytes;
     uint32_t written;
+    uint8_t *head; // VISION: header sector, written once all checks out
     psa_hash_operation_t hash;
 };
 
 static sys_storage_ota_writer_t s_writer;
+
+static void release_head(sys_storage_ota_writer_t *writer)
+{
+    heap_caps_free(writer->head);
+    writer->head = NULL;
+}
+
+// The header sector's bytes stay in RAM; the rest go straight to the slot.
+static esp_err_t write_past_head(sys_storage_ota_writer_t *writer, const uint8_t *data, size_t bytes)
+{
+    size_t into_head = 0;
+    if (writer->written < STORAGE_VISION_HEADER_BYTES) {
+        into_head = STORAGE_VISION_HEADER_BYTES - writer->written;
+        into_head = into_head < bytes ? into_head : bytes;
+        memcpy(writer->head + writer->written, data, into_head);
+    }
+    if (into_head == bytes) { return ESP_OK; }
+    const size_t at = writer->written + into_head;
+    return esp_partition_write(writer->slot, at, data + into_head, bytes - into_head);
+}
 
 static const esp_partition_t *slot_of(storage_ota_kind_t kind)
 {
@@ -34,6 +56,10 @@ static const esp_partition_t *slot_of(storage_ota_kind_t kind)
     if (kind == STORAGE_OTA_KIND_MODELS) {
         return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY,
                                         STORAGE_MODEL_LABEL_SLOT0);
+    }
+    if (kind == STORAGE_OTA_KIND_VISION) {
+        return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY,
+                                        STORAGE_VISION_LABEL);
     }
     return NULL;
 }
@@ -187,9 +213,19 @@ esp_err_t sys_storage_ota_begin(storage_ota_kind_t kind, uint32_t size_bytes, sy
     const esp_partition_t *slot = slot_of(kind);
     if (slot == NULL) { return ESP_ERR_NOT_FOUND; }
     if (size_bytes > slot->size) { return ESP_ERR_INVALID_SIZE; }
+    if (kind == STORAGE_OTA_KIND_VISION && size_bytes <= STORAGE_VISION_HEADER_BYTES) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     s_writer = (sys_storage_ota_writer_t){.kind = kind, .slot = slot, .size_bytes = size_bytes};
+    if (kind == STORAGE_OTA_KIND_VISION) {
+        s_writer.head = heap_caps_calloc(1, STORAGE_VISION_HEADER_BYTES, MALLOC_CAP_8BIT);
+        if (s_writer.head == NULL) { return ESP_ERR_NO_MEM; }
+    }
     s_writer.hash = psa_hash_operation_init();
-    if (psa_hash_setup(&s_writer.hash, PSA_ALG_SHA_256) != PSA_SUCCESS) { return ESP_ERR_NO_MEM; }
+    if (psa_hash_setup(&s_writer.hash, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+        release_head(&s_writer);
+        return ESP_ERR_NO_MEM;
+    }
     // The mark goes ahead of the erase: a power cut halfway still reads as nothing to go back to.
     esp_err_t err = mark_partial(kind, true);
     if (err == ESP_OK) {
@@ -200,6 +236,7 @@ esp_err_t sys_storage_ota_begin(storage_ota_kind_t kind, uint32_t size_bytes, sy
     }
     if (err != ESP_OK) {
         psa_hash_abort(&s_writer.hash);
+        release_head(&s_writer);
         return err;
     }
     s_writer.open = true;
@@ -212,9 +249,14 @@ esp_err_t sys_storage_ota_write(sys_storage_ota_writer_t *writer, const void *da
 {
     if (writer != &s_writer || !writer->open || data == NULL) { return ESP_ERR_INVALID_ARG; }
     if (bytes > writer->size_bytes - writer->written) { return ESP_ERR_INVALID_SIZE; }
-    esp_err_t err = writer->kind == STORAGE_OTA_KIND_FIRMWARE
-                        ? esp_ota_write(writer->app, data, bytes)
-                        : esp_partition_write(writer->slot, writer->written, data, bytes);
+    esp_err_t err = ESP_OK;
+    if (writer->kind == STORAGE_OTA_KIND_FIRMWARE) {
+        err = esp_ota_write(writer->app, data, bytes);
+    } else if (writer->head != NULL) {
+        err = write_past_head(writer, data, bytes);
+    } else {
+        err = esp_partition_write(writer->slot, writer->written, data, bytes);
+    }
     if (err != ESP_OK) { return err; }
     if (psa_hash_update(&writer->hash, data, bytes) != PSA_SUCCESS) { return ESP_FAIL; }
     writer->written += (uint32_t)bytes;
@@ -238,6 +280,11 @@ esp_err_t sys_storage_ota_end(sys_storage_ota_writer_t *writer,
     } else if (writer->kind == STORAGE_OTA_KIND_FIRMWARE) {
         esp_ota_abort(writer->app);
     }
+    // The header goes in only now, so a vision slot cut short never reads as an image (KEHOACH 7.6).
+    if (err == ESP_OK && writer->head != NULL) {
+        err = esp_partition_write(writer->slot, 0, writer->head, STORAGE_VISION_HEADER_BYTES);
+    }
+    release_head(writer);
     writer->open = false;
     if (err == ESP_OK && mark_partial(writer->kind, false) != ESP_OK) {
         ESP_LOGW(TAG, "%s is whole but still marked partial", writer->slot->label);
@@ -250,5 +297,6 @@ void sys_storage_ota_abort(sys_storage_ota_writer_t *writer)
     if (writer != &s_writer || !writer->open) { return; }
     if (writer->kind == STORAGE_OTA_KIND_FIRMWARE) { esp_ota_abort(writer->app); }
     psa_hash_abort(&writer->hash);
+    release_head(writer);
     writer->open = false;
 }

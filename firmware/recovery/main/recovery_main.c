@@ -81,7 +81,7 @@ static bool fetched(QueueHandle_t asked, sys_storage_ota_request_t *request)
 static void serve(QueueHandle_t asked, sys_storage_ota_request_t *request)
 {
     if (fetched(asked, request)) {
-        if (request->kind == STORAGE_OTA_KIND_MODELS) { sys_storage_ota_request_clear(); }
+        if (request->kind != STORAGE_OTA_KIND_FIRMWARE) { sys_storage_ota_request_clear(); }
         boot_app();
         return;
     }

@@ -122,6 +122,7 @@ _Static_assert(sizeof(storage_speaker_roster_t) == 8 + APP_SPEAKERS_MAX * 140,
 typedef enum {
     STORAGE_OTA_KIND_FIRMWARE = 1, // into ota_0
     STORAGE_OTA_KIND_MODELS = 2,   // into models_0
+    STORAGE_OTA_KIND_VISION = 3,   // into vision_0, its header sector last
 } storage_ota_kind_t;
 
 typedef enum {

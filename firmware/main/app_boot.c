@@ -314,6 +314,11 @@ static void start_clock(void)
 static void start_vision(void)
 {
     start_clock();
+    sys_storage_vision_t vision;
+    if (sys_storage_map_vision(VISION_LABEL, &vision) == ESP_OK) {
+        app_health_note_vision((const uint8_t *)vision.header);
+        sys_storage_unmap_vision(&vision);
+    }
     esp_err_t err = ai_engine_detect_load(VISION_LABEL);
     if (err != ESP_OK) { ESP_LOGW(TAG, "no detect: %s", esp_err_to_name(err)); }
     log_heap("detect");
