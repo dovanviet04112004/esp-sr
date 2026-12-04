@@ -5468,8 +5468,9 @@ chữ được, và bản thu vào được tập học như một kho tải v�
 đúng miền thiết bị (§1), và `command` đã học trên lời nói thường có mốc từ (ViMD, LSVSC).
 
 - **Khuôn** `contracts/schema/transcript.schema.json`, `api` (TypeScript) và `worker` (Python) sinh từ đó: `text`;
-  `segments[]`, mỗi đoạn `startMs`, `endMs`, `text` và `words[]` (`startMs`, `endMs`, `word`); `source` là `asr` (chữ máy
-  nghe), `phrase` (câu mẫu căn vào tiếng) hay `person` (người đã sửa); `model` là model sinh chữ và mốc, ghim bản.
+  `segments[]` (`startMs`, `endMs`, `text`, tối đa 256) và `words[]` (`startMs`, `endMs`, `word`, `segment` là thứ tự
+  đoạn chứa từ, tối đa 2 048), hai mảng phẳng để mọi bộ sinh đọc được; `source` là `ASR` (chữ máy
+  nghe), `PHRASE` (câu mẫu căn vào tiếng) hay `PERSON` (người đã sửa); `model` là model sinh chữ và mốc, ghim bản.
   `Sample` và `Capture` giữ nó ở cột `transcript`; `noteText` của `Capture` là `text` của nó, để tìm.
 - **Hai service, không model nào mới.** `asr` chạy PhoWhisper-large đã ghim ở mục `asr_fast` của
   `ml/configs/common/tts.yaml`, bản CTranslate2 int8, qua faster-whisper với `word_timestamps` và bộ lọc VAD: WAV vào,
@@ -5477,14 +5478,14 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   `vietnamese_mfa` 3.0.0, đúng image và bản `make spans` dùng): WAV và chữ đã biết vào, mốc từng từ ra. Mốc của `asr` là
   mốc chú ý của Whisper, đủ cho phụ đề; mốc vào tập học là mốc căn.
 - **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2): `api` đọc WAV từ MinIO, gửi
-  `asr`, ghi `transcript` với `source` `asr`. Mẫu có câu mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api`
-  gửi câu mẫu và tiếng sang `align`, `source` thành `phrase`. Lời ghi chú không có câu mẫu giữ mốc của `asr` tới khi
+  `asr`, ghi `transcript` với `source` `ASR`. Mẫu có câu mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api`
+  gửi câu mẫu và tiếng sang `align`, `source` thành `PHRASE`. Lời ghi chú không có câu mẫu giữ mốc của `asr` tới khi
   người sửa.
 - **Người sửa.** Khung xem của Nhật ký và trang một mẫu phát tiếng cùng phụ đề: đoạn đang phát sáng lên, bấm một đoạn thì
   tua tới đó. `ADMIN`, `ENGINEER` sửa chữ từng đoạn; lưu thì `api` gửi đúng khoảng tiếng của đoạn ấy và chữ mới sang
-  `align`, mốc mới thay mốc cũ, `source` thành `person`. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
+  `align`, mốc mới thay mốc cũ, `source` thành `PERSON`. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
 - **Vào tập học.** Chỉ bản thu có phiếu đồng ý cho mục đích học (§1.4; lời ghi chú theo phiếu của cả nhà chủ board,
-  §10.14) được chọn vào một `Dataset` (§10.9). Chữ `phrase` và `person` là nhãn; chữ `asr` chưa ai sửa chỉ vào tập học khi
+  §10.14) được chọn vào một `Dataset` (§10.9). Chữ `PHRASE` và `PERSON` là nhãn; chữ `ASR` chưa ai sửa chỉ vào tập học khi
   người đóng băng bật, ghi trong manifest, và không bao giờ vào tập thử. Job `build` ghi bản thu như một kho của `raw/`:
   FLAC 16 kHz một kênh ở `raw/app/<dataset>/` và `raw/app/<dataset>.tsv` mang người nói, chữ và mốc từng từ. Layout
   `app` của `screen.yaml` cắt bản thu dài hơn `max_s` bằng `runs()` của `srpipe/core/spans.py` trên mốc có sẵn, như
@@ -5494,7 +5495,7 @@ chữ được, và bản thu vào được tập học như một kho tải v�
 
 - **Phiên bản dữ liệu.** `ENGINEER` chọn mẫu đã `accepted`, lời ghi chú có phiếu đồng ý và các kho đã nhập, web đóng băng
   thành một `Dataset`: manifest sha256 từng file ở MinIO kèm chữ có mốc giây và nguồn chữ của nó (§10.8), split theo người
-  nói (§1.3), tiếng tổng hợp và chữ `asr` chưa ai sửa không vào tập thử. Dataset đã đóng băng không sửa;
+  nói (§1.3), tiếng tổng hợp và chữ `ASR` chưa ai sửa không vào tập thử. Dataset đã đóng băng không sửa;
   muốn khác thì tạo bản mới.
 - **Đưa dữ liệu tới `worker`.** Job `build` chép đúng các file của manifest từ MinIO xuống `/data/raw/app/<dataset>/`
   (bỏ qua file đã có cùng sha256), rồi chạy lệnh cắt split và dựng đặc trưng của `ml/`. Kho lớn tải về nằm sẵn ở
