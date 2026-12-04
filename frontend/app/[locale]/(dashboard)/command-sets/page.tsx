@@ -13,7 +13,7 @@ import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { useRouter } from "@/i18n/navigation";
-import { useNotify } from "@/components/ui/notify";
+import { shownInline, useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { commandSetSchema } from "@/lib/generated/command_set";
@@ -162,6 +162,7 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
       notify.done(t("created", { name: made.name }));
       onMade(made.id);
     },
+    onError: shownInline,
   });
   // Lines of a pasted file that tie with another, found before the api is asked.
   const tied = parsed?.success

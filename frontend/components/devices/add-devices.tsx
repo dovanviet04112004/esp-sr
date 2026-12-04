@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 
 import { CHIP_NAME, CHIPS } from "./shared";
+import { shownInline } from "@/components/ui/notify";
 
 // The deviceId pattern of contracts/schema/status.schema.json: a board's broker username.
 const DEVICE_ID = /^[A-Za-z0-9_-]{4,32}$/;
@@ -92,6 +93,7 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
       setCsv("");
       void cache.invalidateQueries({ queryKey: ["devices"] });
     },
+    onError: shownInline,
   });
 
   function close(next: boolean) {

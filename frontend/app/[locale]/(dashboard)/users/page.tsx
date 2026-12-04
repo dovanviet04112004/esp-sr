@@ -8,7 +8,7 @@ import { Suspense, useEffect, useState } from "react";
 
 import { DataTable, PersonCell, type Column, type RowAction } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
-import { useNotify } from "@/components/ui/notify";
+import { shownInline, useNotify } from "@/components/ui/notify";
 import { PageHeader } from "@/components/ui/page";
 import { PASSWORD_MIN, PasswordField } from "@/components/ui/password-field";
 import { StatePill } from "@/components/ui/pill";
@@ -217,6 +217,7 @@ function AddAccount({ open, onOpenChange }: { open: boolean; onOpenChange: (open
       notify.done(t("added", { email: made.email }), t("addedHint"));
       onOpenChange(false);
     },
+    onError: shownInline,
   });
   const ready = email.trim() !== "" && name.trim() !== "" && password.length >= PASSWORD_MIN;
   return (
@@ -275,6 +276,7 @@ function EditAccount({ account, self, open, onOpenChange }: { account: Account; 
       notify.done(t("saved", { email: account.email }));
       onOpenChange(false);
     },
+    onError: shownInline,
   });
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={save.isPending}>
@@ -318,6 +320,7 @@ function ResetPassword({ account, open, onOpenChange }: { account: Account; open
       notify.done(t("passwordSet", { email: account.email }), t("passwordSetHint"));
       onOpenChange(false);
     },
+    onError: shownInline,
   });
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={reset.isPending}>
@@ -361,6 +364,7 @@ function LockAccount({ account, onClose }: { account: Account | null; onClose: (
       notify.done(t("locked", { email: one.email }));
       onClose();
     },
+    onError: shownInline,
   });
   return (
     <LayerDialog.Alert

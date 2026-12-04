@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { useNotify } from "@/components/ui/notify";
+import { shownInline, useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import type { Page } from "@/lib/socket";
@@ -56,6 +56,7 @@ export function SendSet({
       onDone?.();
       onOpenChange(false);
     },
+    onError: shownInline,
   });
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={send.isPending}>

@@ -24,7 +24,7 @@ import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link, useRouter } from "@/i18n/navigation";
-import { useNotify } from "@/components/ui/notify";
+import { shownInline, useNotify } from "@/components/ui/notify";
 import { api, ApiError } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 
@@ -61,6 +61,7 @@ export default function CommandSetPage() {
       refresh();
       notify.done(t("saved"), saved.behindCount > 0 ? t("savedBehind", { count: saved.behindCount }) : undefined);
     },
+    onError: shownInline,
   });
   const resend = useMutation({
     mutationFn: () => api<{ sent: string[] }>(`/command-sets/${id}/send-behind`, { method: "POST" }),
@@ -68,6 +69,7 @@ export default function CommandSetPage() {
       refresh();
       notify.done(t("sent", { count: done.sent.length }), t("sentHint"));
     },
+    onError: shownInline,
   });
   const remove = useMutation({
     mutationFn: () => api<void>(`/command-sets/${id}`, { method: "DELETE" }),
@@ -76,6 +78,7 @@ export default function CommandSetPage() {
       notify.done(t("deleted", { name: held?.name ?? "" }));
       router.replace("/command-sets");
     },
+    onError: shownInline,
   });
 
   if (set.isError) {
@@ -252,6 +255,7 @@ function RenameSet({ set, open, onOpenChange }: { set: CommandSetDetail; open: b
       notify.done(t("renamed"));
       onOpenChange(false);
     },
+    onError: shownInline,
   });
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={save.isPending}>

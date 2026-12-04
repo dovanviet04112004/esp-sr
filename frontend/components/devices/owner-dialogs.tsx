@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { useNotify } from "@/components/ui/notify";
+import { shownInline, useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { DEVICE_KEYS, type DeviceRow } from "@/lib/socket";
@@ -97,6 +97,7 @@ export function AcceptDevices({
       onDone();
       onOpenChange(false);
     },
+    onError: shownInline,
   });
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={accept.isPending}>
@@ -151,6 +152,7 @@ export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; 
       notify.done(t("saved"));
       onOpenChange(false);
     },
+    onError: shownInline,
   });
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={save.isPending}>
@@ -213,6 +215,7 @@ export function EditDevices({
       onDone();
       onOpenChange(false);
     },
+    onError: shownInline,
   });
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={save.isPending}>
