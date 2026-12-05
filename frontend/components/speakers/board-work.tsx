@@ -77,7 +77,7 @@ export function SpeakerBoardWork({ speakerId, canRecord }: { speakerId: string; 
             {rows.map((one) => (
               <li key={one.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline px-4 py-2 last:border-0">
                 <span className="flex min-w-0 items-center gap-2">
-                  <Link href={`/devices/${one.device?.deviceId ?? ""}?tab=commands`} className="truncate font-medium text-kumo-link hover:underline">
+                  <Link href={`/devices/${one.device?.deviceId ?? ""}`} className="truncate font-medium text-kumo-link hover:underline">
                     {one.device?.name ?? one.device?.deviceId}
                   </Link>
                   <StatePill tone={one.device?.online ? "good" : "idle"}>{one.device?.online ? t("online") : t("offline")}</StatePill>

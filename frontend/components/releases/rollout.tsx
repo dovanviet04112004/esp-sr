@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, LayerCard, LayerDialog, Loader } from "@cloudflare/kumo";
-import { ArrowsClockwiseIcon, CheckCircleIcon, InfoIcon, NotepadIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
+import { ArrowsClockwiseIcon, CheckCircleIcon, NotepadIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
@@ -293,7 +293,6 @@ function useOfferSentence(): (offer: Offer) => string {
  *  brings the board onto all of it, and how the newest offer stands (KEHOACH 10.10). */
 export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("rollouts");
-  const targetName = useTargetName();
   const partName = usePartName();
   const refusalWord = useRefusalWord();
   const sentence = useOfferSentence();
@@ -322,14 +321,13 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
         ? t("boardRetry")
         : t("boardUpdate");
 
-  let body: ReactNode;
-  if (!held) {
-    body = <SkeletonLine minWidth={27} maxWidth={53} />;
-  } else if (held.newest.length === 0) {
-    body = <Plain>{t("boardNone", { target: device.chip && device.board ? targetName(device.chip, device.board) : "—" })}</Plain>;
-  } else if (waiting.length === 0) {
-    body = <Plain>{t("boardCurrent")}</Plain>;
-  } else {
+  const broke = offer?.state === "FAILED" || offer?.state === "ROLLED_BACK";
+  // Only when there is something to do: a board on the newest release shows its versions in Thông tin (KEHOACH 10.12).
+  if (!held || (waiting.length === 0 && !going && !broke)) {
+    return null;
+  }
+  let body: ReactNode = null;
+  if (waiting.length > 0) {
     body = (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="flex min-w-0 grow basis-60 flex-col gap-1">
@@ -351,7 +349,6 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
     );
   }
 
-  const broke = offer?.state === "FAILED" || offer?.state === "ROLLED_BACK";
   const told = offer ? [sentence(offer), held?.next && going ? t("boardNext", { kind: partName(held.next) }) : null].filter(Boolean).join(" ") : null;
   return (
     <LayerCard>
@@ -379,15 +376,6 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
         ) : null}
       </LayerCard.Primary>
     </LayerCard>
-  );
-}
-
-function Plain({ children }: { children: ReactNode }) {
-  return (
-    <p className="m-0 flex items-center gap-2">
-      <InfoIcon size={16} className="shrink-0 text-kumo-subtle" aria-hidden />
-      {children}
-    </p>
   );
 }
 

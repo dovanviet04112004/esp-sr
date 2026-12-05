@@ -3,7 +3,7 @@
 import { Button } from "@cloudflare/kumo";
 import { CheckIcon, LinkSimpleIcon, PencilSimpleIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense, useState, type ReactNode } from "react";
 
@@ -30,23 +30,16 @@ import { Failed } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
-import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { DEVICE_KEYS, type DeviceDetail } from "@/lib/socket";
 
 const kFactRows = 6;
-// Facets of one board, as face attendance's employee page splits a record whose cards outgrow a page (KEHOACH 10.12).
-const TABS = ["status", "commands", "settings", "events"] as const;
-type Tab = (typeof TABS)[number];
-const TAB_KEY = { status: "tabStatus", commands: "tabCommands", settings: "tabSettings", events: "tabEvents" } as const;
 
 function Device() {
   const t = useTranslations("devices");
   const common = useTranslations("common");
   const { id } = useParams<{ id: string }>();
-  const search = useSearchParams();
-  const router = useRouter();
   const { user } = useSession();
   const staff = user?.role !== "USER";
   const seen = useSeen();
@@ -68,10 +61,6 @@ function Device() {
   }
 
   const waiting = held?.status === "PENDING";
-  const shown = TABS.filter((one) => (one !== "commands" && one !== "settings") || !waiting);
-  const asked = search.get("tab") as Tab | null;
-  const tab: Tab = asked && shown.includes(asked) ? asked : "status";
-  const pick = (next: string) => router.replace(next === "status" ? `/devices/${id}` : `/devices/${id}?tab=${next}`, { scroll: false });
   const quick = held !== undefined && (staff || hasCamera(held));
 
   return (
@@ -94,9 +83,6 @@ function Device() {
             </Button>
           ) : undefined
         }
-        tabs={shown.map((one) => ({ value: one, label: t(TAB_KEY[one]) }))}
-        tab={tab}
-        onTab={pick}
       />
 
       <PageLayout
@@ -159,24 +145,16 @@ function Device() {
       >
         {held ? (
           <div className="flex flex-col gap-6">
-            {tab === "status" ? (
-              <>
-                {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
-                {staff ? <HealthCard device={held} /> : null}
-                {held.telemetry ? <SoundCard device={held} /> : null}
-                {held.sensors ? <SensorsCard device={held} /> : null}
-                <LatestCaptureCard deviceId={held.deviceId} camera={hasCamera(held)} />
-              </>
-            ) : null}
-            {tab === "commands" ? (
-              <>
-                <CommandsCard device={held} staff={staff} />
-                <SpeakersCard device={held} />
-                {held.status === "ACTIVE" && hasCamera(held) ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} /> : null}
-              </>
-            ) : null}
-            {tab === "settings" ? <BoardSettingsCard device={held} /> : null}
-            {tab === "events" ? <EventsCard device={held} /> : null}
+            {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
+            <LatestCaptureCard deviceId={held.deviceId} camera={hasCamera(held)} />
+            {waiting ? null : <CommandsCard device={held} staff={staff} />}
+            {waiting ? null : <SpeakersCard device={held} />}
+            {held.status === "ACTIVE" && hasCamera(held) ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} /> : null}
+            {waiting ? null : <BoardSettingsCard device={held} />}
+            {staff ? <HealthCard device={held} /> : null}
+            {held.telemetry ? <SoundCard device={held} /> : null}
+            {held.sensors ? <SensorsCard device={held} /> : null}
+            <EventsCard device={held} />
           </div>
         ) : (
           <div className="flex flex-col gap-6">
@@ -194,7 +172,8 @@ function Device() {
   );
 }
 
-/** One board, as face attendance's kiosk page: its facets under underline tabs, its record and orders on the right (KEHOACH 10.12). */
+/** One board, as face attendance's kiosk page: one page of cards in the order they are used, its record and orders on the
+ *  right (KEHOACH 10.12). */
 export default function DevicePage() {
   return (
     <Suspense>
