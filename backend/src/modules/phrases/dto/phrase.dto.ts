@@ -1,8 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { PhraseKind } from "@prisma/client";
 import { Transform } from "class-transformer";
-import { IsBoolean, IsEnum, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 
+import { BATCH_MAX } from "../../../common/dto/batch.dto.js";
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 
 const SEARCH_MAX = 64;
@@ -11,6 +12,9 @@ export const PHRASE_TEXT_MAX = 120;
 // A command id as contracts/schema/command_set.schema.json allows one.
 export const COMMAND_ID = /^[a-z0-9_]{1,32}$/;
 const ID_EXAMPLE = "4b1c2d3e-5f60-4718-9a2b-3c4d5e6f7a8b";
+
+export const PHRASE_SORTS = ["text", "fewest"] as const;
+export type PhraseSort = (typeof PHRASE_SORTS)[number];
 
 const squeezed = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim().replace(/\s+/g, " ") : value);
 const asFlag = ({ value }: { value: unknown }) => (value === "true" ? true : value === "false" ? false : value);
@@ -32,6 +36,11 @@ export class ListPhrasesDto extends OffsetPageDto {
   @Transform(asFlag)
   @IsBoolean()
   active?: boolean;
+
+  @ApiPropertyOptional({ enum: PHRASE_SORTS, description: "text: theo loại rồi theo chữ (mặc định); fewest: câu ít mẫu được nhận trước", example: "fewest" })
+  @IsOptional()
+  @IsIn(PHRASE_SORTS)
+  sort?: PhraseSort;
 }
 
 export class CreatePhraseDto {
@@ -70,6 +79,20 @@ export class UpdatePhraseDto {
   @IsOptional()
   @IsBoolean()
   active?: boolean;
+}
+
+export class CreateManyPhrasesDto {
+  @ApiProperty({ type: [String], description: `Các câu, mỗi phần tử một câu như dán mỗi dòng một câu; dòng trống bỏ qua, tới ${BATCH_MAX} câu`, example: ["bật quạt", "tắt quạt"] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(BATCH_MAX)
+  @IsString({ each: true })
+  @MaxLength(PHRASE_TEXT_MAX, { each: true })
+  texts!: string[];
+
+  @ApiProperty({ enum: PhraseKind, enumName: "PhraseKind", description: "Loại của mọi câu trong lô", example: "COMMAND" })
+  @IsEnum(PhraseKind)
+  kind!: PhraseKind;
 }
 
 export class ImportPhrasesDto {
@@ -130,7 +153,7 @@ export class PhraseCountsView {
 }
 
 export class ImportedPhrasesView {
-  @ApiProperty({ description: "Số câu lệnh mới thêm", example: 8 })
+  @ApiProperty({ description: "Số câu mới thêm", example: 8 })
   added!: number;
 
   @ApiProperty({ description: "Số câu đã có, giữ nguyên", example: 4 })

@@ -5,6 +5,7 @@ import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import { BatchView, eachOf, IdsDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { ChainsService } from "./chains.service.js";
 import { ChainDetailView, ChainOfferView, ChainPageView, ChainView, CreateChainDto, GiveValuesDto, ListChainsDto } from "./dto/chain.dto.js";
@@ -105,5 +106,18 @@ export class ChainsController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
   retry(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<ChainDetailView> {
     return this.chains.retry(id, viewer);
+  }
+
+  @Post("cancel-many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Huỷ nhiều lượt huấn luyện",
+    description: "Như huỷ từng lượt: các bước còn chờ huỷ, bước đang chạy dừng; lượt đã xong bỏ qua. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  cancelMany(@Body() body: IdsDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.chains.cancel(id, viewer));
   }
 }

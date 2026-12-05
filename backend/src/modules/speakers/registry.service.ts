@@ -224,6 +224,20 @@ export class RegistryService {
     return this.get(id);
   }
 
+  /** Revoke every consent a speaker still holds, each through revokeConsent (KEHOACH 10.12). */
+  async revokeAll(id: string, viewer: Viewer): Promise<void> {
+    const speaker = await this.db.speaker.findUnique({ where: { id }, select: { consents: { where: { revokedAt: null }, select: { id: true } } } });
+    if (!speaker) {
+      throw new NotFoundException("SPEAKER_NOT_FOUND");
+    }
+    if (speaker.consents.length === 0) {
+      throw new ConflictException("CONSENT_NONE");
+    }
+    for (const consent of speaker.consents) {
+      await this.revokeConsent(id, consent.id, viewer);
+    }
+  }
+
   /** Put somebody who signed up on a board's page in the registry, with the consent they ticked there (KEHOACH 10.7). */
   async signUp(tx: Prisma.TransactionClient, fields: SignUp): Promise<Speaker> {
     const code = await nextCode(tx);

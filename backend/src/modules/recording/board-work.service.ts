@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OnEvent } from "@nestjs/event-emitter";
-import type { BoardTake, BoardWork, PhraseKind, Prisma, SampleStyle, Speaker } from "@prisma/client";
+import { Prisma, type BoardTake, type BoardWork, type PhraseKind, type SampleStyle, type Speaker } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -14,7 +14,7 @@ import type { SamplePlanPayload } from "../../common/generated/sample_plan.js";
 import type { SampleResultPayload } from "../../common/generated/sample_result.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import type { Env } from "../../config/env.schema.js";
-import { PrismaService } from "../../database/prisma.service.js";
+import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { DEVICE_HANDED_OVER } from "../devices/devices.feed.js";
@@ -200,7 +200,10 @@ export class BoardWorkService {
 
   /** The work given to boards, newest first: open or closed, of one board or of all. */
   async works(query: ListWorkDto): Promise<Page<WorkView>> {
+    const term = query.search?.trim();
+    const matched = term ? await this.matchingWorks(term) : null;
     const where: Prisma.BoardWorkWhereInput = {
+      ...(matched ? { id: { in: matched } } : {}),
       ...(query.open === undefined ? {} : { closedAt: query.open ? null : { not: null } }),
       ...(query.deviceId ? { deviceId: query.deviceId } : {}),
       ...(query.deviceIds ? { deviceId: { in: query.deviceIds } } : {}),
@@ -210,6 +213,15 @@ export class BoardWorkService {
       this.db.boardWork.count({ where }),
     ]);
     return { rows: await this.workViews(rows), total };
+  }
+
+  private async matchingWorks(term: string): Promise<string[]> {
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT w."id" FROM "BoardWork" w JOIN "Device" d ON d."deviceId" = w."deviceId"
+       WHERE ${foldedHas(Prisma.sql`coalesce(d."name", '')`, term)} OR ${codeHas(Prisma.sql`w."deviceId"`, term)}
+          OR EXISTS (SELECT 1 FROM "RecordingSession" s JOIN "Speaker" p ON p."id" = s."speakerId"
+                      WHERE s."workId" = w."id" AND (${foldedHas(Prisma.sql`coalesce(p."name", '')`, term)} OR ${codeHas(Prisma.sql`p."code"`, term)}))`;
+    return rows.map((one) => one.id);
   }
 
   /** One work with everyone who signed up for it, their consent and how far each one is. */

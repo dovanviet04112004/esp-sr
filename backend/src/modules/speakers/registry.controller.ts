@@ -5,6 +5,7 @@ import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import { BatchView, eachOf, IdsDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import {
   ConsentDto,
@@ -124,5 +125,32 @@ export class RegistryController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
   erase(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<ErasedSpeakerView> {
     return this.registry.erase(id, viewer);
+  }
+
+  @Post("revoke-many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Rút mọi phiếu còn hiệu lực của nhiều người thu",
+    description: "Mẫu đã thu vẫn giữ tới khi xoá giọng; người ấy rời việc thu trên mọi board. Một dòng kiểm toán consent.revoke mỗi phiếu. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  revokeMany(@Body() body: IdsDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.registry.revokeAll(id, viewer));
+  }
+
+  @Post("erase-many")
+  @Roles("ADMIN")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Xoá giọng của nhiều người thu",
+    description: "Như xoá giọng từng người: mọi mẫu, mọi tệp, mọi phiếu, tên; mã giữ lại. Chỉ ADMIN. Một dòng kiểm toán speaker.erase mỗi người. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  eraseMany(@Body() body: IdsDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.registry.erase(id, viewer));
   }
 }

@@ -5,8 +5,10 @@ import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import { BatchView, eachOf, IdsDto, IdsStateDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import {
+  CreateManyPhrasesDto,
   CreatePhraseDto,
   ImportedPhrasesView,
   ImportPhrasesDto,
@@ -87,5 +89,44 @@ export class PhrasesController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
   remove(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<void> {
     return this.phrases.remove(id, viewer);
+  }
+
+  @Post("many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Thêm nhiều câu cùng loại một lần",
+    description: "Mỗi dòng của texts là một câu; câu đã có cùng chữ và loại thì giữ nguyên. Một dòng kiểm toán phrase.create mỗi câu mới. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: ImportedPhrasesView, description: "Số câu thêm mới, số câu đã có" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  many(@Body() body: CreateManyPhrasesDto, @CurrentViewer() viewer: Viewer): Promise<ImportedPhrasesView> {
+    return this.phrases.createMany(body, viewer);
+  }
+
+  @Post("state-many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Bật hay tắt nhiều câu",
+    description: "Câu tắt không vào việc thu mới; mẫu cũ giữ nguyên. Một dòng kiểm toán phrase.update mỗi câu. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  stateMany(@Body() body: IdsStateDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.phrases.update(id, { active: body.active }, viewer));
+  }
+
+  @Post("delete-many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Xoá nhiều câu chưa có mẫu",
+    description: "Câu đã có mẫu không xoá được (PHRASE_HAS_SAMPLES), chỉ tắt. Một dòng kiểm toán phrase.delete mỗi câu. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  deleteMany(@Body() body: IdsDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.phrases.remove(id, viewer));
   }
 }

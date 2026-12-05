@@ -5,6 +5,7 @@ import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import { BatchView, eachOf, IdsDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { BoardWorkService } from "./board-work.service.js";
 import { GiveWorkDto, GiveWorkView, ListWorkDto, WorkDetailView, WorkPageView, WorkView } from "./dto/recording.dto.js";
@@ -69,5 +70,18 @@ export class WorkController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
   close(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<WorkView> {
     return this.work.closeWork(id, viewer);
+  }
+
+  @Post("close-many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Huỷ nhiều việc thu",
+    description: "Như huỷ từng việc: các phần việc còn mở đóng, mẫu đã thu giữ, board nhận việc rỗng; việc đã đóng bỏ qua (WORK_CLOSED). Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  closeMany(@Body() body: IdsDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.work.closeWork(id, viewer));
   }
 }

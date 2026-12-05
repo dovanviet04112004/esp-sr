@@ -1,8 +1,9 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import { BatchView, eachOf, IdsDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { ListNotificationsDto, NotificationCountsView, NotificationPageView, type NotificationView } from "./dto/notification.dto.js";
 import { NotificationsService } from "./notifications.service.js";
@@ -56,5 +57,29 @@ export class NotificationsController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
   done(@CurrentViewer() viewer: Viewer, @Param("id", ParseUUIDPipe) id: string): Promise<NotificationCountsView> {
     return this.notifications.done(viewer, id);
+  }
+
+  @Post("read-many")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Đánh dấu đã đọc nhiều thông báo",
+    description: "Chỉ thông báo của chính mình; cái không phải của mình bỏ qua. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  readMany(@Body() body: IdsDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.notifications.read(viewer, id));
+  }
+
+  @Post("done-many")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Đánh dấu xong nhiều việc cần làm",
+    description: "Chỉ thông báo của chính mình; cái không phải của mình bỏ qua. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  doneMany(@Body() body: IdsDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.notifications.done(viewer, id));
   }
 }

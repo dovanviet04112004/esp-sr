@@ -7,6 +7,7 @@ import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
 import type {
+  CreateManyPhrasesDto,
   CreatePhraseDto,
   ImportedPhrasesView,
   ImportPhrasesDto,
@@ -34,6 +35,9 @@ export class PhrasesService {
       ...(query.active === undefined ? {} : { active: query.active }),
       ...(matched ? { id: { in: matched } } : {}),
     };
+    if (query.sort === "fewest") {
+      return this.fewestFirst(where, query.skip, query.take);
+    }
     const [rows, total] = await Promise.all([
       this.db.phrase.findMany({
         where,
@@ -122,6 +126,23 @@ export class PhrasesService {
     });
   }
 
+  /** Many phrases of one kind, one per line, each through create; a line already there is kept (KEHOACH 10.12). */
+  async createMany(body: CreateManyPhrasesDto, viewer: Viewer): Promise<ImportedPhrasesView> {
+    const texts = [...new Set(body.texts.map((one) => one.trim().replace(/\s+/g, " ")).filter((one) => one.length > 0))];
+    let added = 0;
+    for (const text of texts) {
+      try {
+        await this.create({ text, kind: body.kind }, viewer);
+        added += 1;
+      } catch (error) {
+        if (!(error instanceof ConflictException)) {
+          throw error;
+        }
+      }
+    }
+    return { added, kept: texts.length - added };
+  }
+
   /** Every command of a command set as a COMMAND phrase; a phrase already there with that text is kept as it is. */
   async importSet(body: ImportPhrasesDto, viewer: Viewer): Promise<ImportedPhrasesView> {
     const set = await this.db.commandSet.findUnique({ where: { id: body.commandSetId }, include: { items: { orderBy: { position: "asc" } } } });
@@ -159,6 +180,24 @@ export class PhrasesService {
       accepted: acceptedOf.get(one.id) ?? 0,
       createdAt: one.createdAt.toISOString(),
     }));
+  }
+
+  private async fewestFirst(where: Prisma.PhraseWhereInput, skip: number, take: number): Promise<Page<PhraseView>> {
+    const [all, total] = await Promise.all([this.db.phrase.findMany({ where, select: { id: true, kind: true, text: true } }), this.db.phrase.count({ where })]);
+    const accepted = await this.db.sample.groupBy({
+      by: ["phraseId"],
+      where: { phraseId: { in: all.map((one) => one.id) }, status: "ACCEPTED" },
+      _count: { _all: true },
+    });
+    const acceptedOf = new Map(accepted.map((one) => [one.phraseId, one._count._all]));
+    const order = all
+      .sort((a, b) => (acceptedOf.get(a.id) ?? 0) - (acceptedOf.get(b.id) ?? 0) || a.kind.localeCompare(b.kind) || a.text.localeCompare(b.text, "vi"))
+      .slice(skip, skip + take)
+      .map((one) => one.id);
+    const rows = await this.db.phrase.findMany({ where: { id: { in: order } }, include: { _count: { select: { samples: true } } } });
+    const position = new Map(order.map((id, index) => [id, index]));
+    rows.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0));
+    return { rows: await this.views(rows), total };
   }
 
   private async matching(term: string): Promise<string[]> {

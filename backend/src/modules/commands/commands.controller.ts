@@ -5,6 +5,7 @@ import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import { BatchView, eachOf, IdsDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { CommandsService } from "./commands.service.js";
 import {
@@ -105,5 +106,18 @@ export class CommandsController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.SERVICE_UNAVAILABLE)
   sendBehind(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<SentView> {
     return this.commands.sendBehind(id, viewer);
+  }
+
+  @Post("delete-many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Xoá nhiều bộ lệnh không board nào dùng",
+    description: "Bộ còn board dùng bỏ qua (COMMAND_SET_IN_USE). Một dòng kiểm toán mỗi bộ. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  deleteMany(@Body() body: IdsDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.commands.remove(id, viewer));
   }
 }

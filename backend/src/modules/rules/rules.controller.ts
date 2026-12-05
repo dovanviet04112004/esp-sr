@@ -4,6 +4,7 @@ import { ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import { BatchView, eachOf, IdsDto, IdsStateDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { CreateRuleDto, ListRulesDto, RuleDetailView, RulePageView, type RuleView, UpdateRuleDto } from "./dto/rule.dto.js";
 import { RulesService } from "./rules.service.js";
@@ -68,5 +69,31 @@ export class RulesController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND)
   remove(@CurrentViewer() viewer: Viewer, @Param("id", ParseUUIDPipe) id: string): Promise<void> {
     return this.rules.remove(viewer, id);
+  }
+
+  @Post("state-many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Bật hay tắt nhiều luật",
+    description: "Chỉ luật của mình, hay mọi luật với ADMIN. Một dòng kiểm toán rule.update mỗi luật. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  stateMany(@Body() body: IdsStateDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.rules.update(viewer, id, { active: body.active }));
+  }
+
+  @Post("delete-many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Xoá nhiều luật",
+    description: "Chỉ luật của mình, hay mọi luật với ADMIN; thông báo đã gửi vẫn còn. Một dòng kiểm toán rule.delete mỗi luật. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  deleteMany(@Body() body: IdsDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => this.rules.remove(viewer, id));
   }
 }

@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { RecordingSource, SampleStyle, SpeakerGender, SpeakerRegion } from "@prisma/client";
 import { Transform, Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
@@ -267,7 +267,15 @@ export class GiveWorkView {
   skipped!: number;
 }
 
+const WORK_SEARCH_MAX = 64;
+
 export class ListWorkDto extends OffsetPageDto {
+  @ApiPropertyOptional({ maxLength: WORK_SEARCH_MAX, description: "Tìm theo tên hay mã board và tên hay mã người đã ghi tên, không phân biệt dấu", example: "bep" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(WORK_SEARCH_MAX)
+  search?: string;
+
   @ApiPropertyOptional({ description: "true: chỉ việc còn mở; false: chỉ việc đã đóng", example: true })
   @IsOptional()
   @Transform(asFlag)

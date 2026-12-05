@@ -1,10 +1,11 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
+import { Body, ConflictException, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
 import { ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import { BatchView, eachOf, IdsStateDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { MeView } from "../auth/dto/auth.dto.js";
 import { CreateUserDto, ListUsersDto, SetPasswordDto, UpdateOwnDto, UpdateUserDto, UserCountsView, UserPageView, UserView } from "./dto/user.dto.js";
@@ -94,5 +95,18 @@ export class UsersController {
     @CurrentViewer() viewer: Viewer,
   ): Promise<void> {
     return this.users.setPassword(id, body, viewer);
+  }
+
+  @Post("state-many")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Khoá hay mở khoá nhiều tài khoản",
+    description: "Không khoá chính mình (USER_SELF); luôn còn ít nhất một ADMIN mở. Khoá thì mọi phiên của người ấy đóng ngay. Một dòng kiểm toán user.update mỗi tài khoản. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+  })
+  @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  stateMany(@Body() body: IdsStateDto, @CurrentViewer() viewer: Viewer): Promise<BatchView> {
+    return eachOf(body.ids, (id) => (id === viewer.userId ? Promise.reject(new ConflictException("USER_SELF")) : this.users.update(id, { active: body.active }, viewer)));
   }
 }

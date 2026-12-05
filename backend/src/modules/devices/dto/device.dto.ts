@@ -33,7 +33,8 @@ export const BOARD = /^[A-Za-z0-9_-]{1,16}$/;
 const CHIP_DOC = { enum: CHIPS, description: "Chip của board: esp32s3 hay esp32s31", example: "esp32s3" } as const;
 const BOARD_DOC = { description: "Loại board, như B hay C", example: "C" } as const;
 // A batch past this goes in more than one request.
-export const BATCH_MAX = 500;
+export { BATCH_MAX } from "../../../common/dto/batch.dto.js";
+import { BATCH_MAX } from "../../../common/dto/batch.dto.js";
 // The states the list filters by; online and offline only mean something for a board in the registry.
 export const SHOWS = ["online", "offline", "pending", "update"] as const;
 export type Show = (typeof SHOWS)[number];
