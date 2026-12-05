@@ -65,7 +65,8 @@ services:
       retries: 20
 
   minio:
-    image: ${MINIO_IMAGE:?set MINIO_IMAGE in deploy/.env}
+    build: ./minio
+    image: esp-sr-minio:local
     container_name: sr-minio
     profiles: [web]
     restart: unless-stopped
@@ -87,7 +88,8 @@ services:
 
   # One shot, run by make web-up after the stack is healthy: a container that exits makes compose --wait fail.
   minio-init:
-    image: ${MINIO_IMAGE:?set MINIO_IMAGE in deploy/.env}
+    image: esp-sr-minio:local
+    pull_policy: never
     profiles: [init]
     depends_on:
       minio:

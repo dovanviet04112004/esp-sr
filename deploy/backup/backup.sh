@@ -9,8 +9,7 @@ keep="${BACKUP_KEEP_DAYS:-14}"
 out="$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$out"
 docker compose --profile web exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > "$out/postgres.dump"
-docker run --rm --network esp-sr_default -v "$out:/out" -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
-  --entrypoint sh "$MINIO_IMAGE" -c \
+docker compose --profile web --profile init run --rm --no-deps -T -v "$out:/out" --entrypoint sh minio-init -c \
   'mkdir -p /out/minio && mc alias set sr http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mirror --quiet sr /out/minio'
 sums="$(cd "$out" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum)"
 # Written last and never renamed (a folder Docker Desktop mounted turns unreadable in WSL when renamed on /mnt):
