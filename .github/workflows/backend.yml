@@ -58,13 +58,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Samples, captures, datasets and job logs live in MinIO (KEHOACH 10.2). The stack's own image and init.sh, so CI
-      # has the same buckets; a service cannot take MinIO's server argument, hence a step.
+      # Samples, captures, datasets and job logs live in MinIO (KEHOACH 10.2); the stack's init.sh makes the same buckets.
+      # MinIO's own images refuse the pull (E16-T44): Bitnami's last build, as root for a bare /data.
       - name: Start MinIO
         working-directory: .
         run: |
-          image=$(sed -n 's/^MINIO_IMAGE=//p' deploy/.env.example)
-          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER="$MINIO_ACCESS_KEY" \
+          image=bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
+          docker run -d --name minio -p 9000:9000 --user 0 --entrypoint minio -e MINIO_ROOT_USER="$MINIO_ACCESS_KEY" \
             -e MINIO_ROOT_PASSWORD="$MINIO_SECRET_KEY" "$image" server /data
           for _ in $(seq 1 60); do docker exec minio mc ready local && break; sleep 1; done
           docker cp deploy/minio/init.sh minio:/init.sh
