@@ -17,6 +17,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { CHIP_NAME } from "@/components/devices/shared";
+import { JobMetrics } from "@/components/jobs/job-record";
 import { LadderTable } from "@/components/jobs/ladder";
 import { LogStream } from "@/components/jobs/log-stream";
 import {
@@ -299,6 +300,7 @@ export function TrainingRun({ id, onOpen, children }: { id: string; onOpen: (id:
                         {logged?.id === step.id ? (
                           <div className="flex flex-col gap-2 ps-8">
                             <LogStream key={step.id} jobId={step.id} going={stillGoing(step)} />
+                            <JobMetrics jobId={step.id} going={stillGoing(step)} />
                             <Link href={`/jobs/${step.id}`} className="self-end text-sm text-kumo-link hover:underline">
                               {t("openJob")}
                             </Link>

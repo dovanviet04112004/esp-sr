@@ -1051,7 +1051,10 @@
     "reason_ZIP_CORRUPT": "the zip is broken",
     "reason_ZIP_TARGET_TAKEN": "the target folder exists already",
     "reason_IMPORT_MISSING": "the corpus was never uploaded and is not on the machine",
-    "reason_IMPORT_REPORT_MISSING": "the screening left no result table"
+    "reason_IMPORT_REPORT_MISSING": "the screening left no result table",
+    "metricsTitle": "Measures",
+    "metricAt": "{value} at step {step}",
+    "metricStep": "step {step}"
   },
   "training": {
     "title": "Training",

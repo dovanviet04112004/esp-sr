@@ -1051,7 +1051,10 @@
     "reason_ZIP_CORRUPT": "zip hỏng",
     "reason_ZIP_TARGET_TAKEN": "thư mục đích đã có",
     "reason_IMPORT_MISSING": "kho chưa tải zip lên, cũng chưa có sẵn trên máy",
-    "reason_IMPORT_REPORT_MISSING": "sàng lọc không để lại bảng kết quả"
+    "reason_IMPORT_REPORT_MISSING": "sàng lọc không để lại bảng kết quả",
+    "metricsTitle": "Số đo",
+    "metricAt": "{value} ở bước {step}",
+    "metricStep": "bước {step}"
   },
   "training": {
     "title": "Huấn luyện",
