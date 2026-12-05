@@ -353,6 +353,17 @@ PAGE = {
     },
 }
 
+KNOWN = {"ssid": "Nhà Ba", "secure": True}
+INFO = {
+    "netmask": "255.255.255.0",
+    "gateway": "192.168.1.1",
+    "dns": "192.168.1.1",
+    "channel": 6,
+    "bssid": "a4:c1:38:0b:2e:7f",
+    "security": "WPA2",
+}
+HEADSET = {"address": "a4:c1:38:0b:2e:7f", "name": "Tai nghe Lan", "paired": True, "connected": False}
+
 
 @unittest.skipIf(not TSC.exists() or shutil.which("node") is None, "needs node and backend/node_modules (npm ci)")
 class GeneratedTsTests(unittest.TestCase):
@@ -403,6 +414,14 @@ class GeneratedTsTests(unittest.TestCase):
             ("webAction", {"op": "RECORD"}, False),
             ("webAction", {"op": "JOIN", "ssid": "Nhà Ba", "password": "mat khau 8", "token": "0" * 32}, True),
             ("webAction", {"op": "JOIN", "password": "mat khau 8"}, False),
+            ("webAction", {"op": "FORGET"}, False),
+            ("webAction", {"op": "BT_PAIR", "address": "a4:c1:38:0b:2e:7f"}, True),
+            ("webAction", {"op": "BT_PAIR", "address": "a4:c1:38"}, False),
+            ("webState", {**PAGE, "wifi": {**PAGE["wifi"], "known": [KNOWN], "info": INFO}}, True),
+            ("webState", {**PAGE, "wifi": {**PAGE["wifi"], "known": [KNOWN] * 6}}, False),
+            ("webState", {**PAGE, "wifi": {**PAGE["wifi"], "info": {**INFO, "security": "WPA9"}}}, False),
+            ("webState", {**PAGE, "headset": {"searching": True, "devices": [HEADSET]}}, True),
+            ("webState", {**PAGE, "headset": {"searching": False, "devices": [{**HEADSET, "address": "x"}]}}, False),
             ("webAction", {"op": "SET", "key": "VOLUME", "value": 1001}, False),
             ("webState", {**PAGE, "wifi": {**PAGE["wifi"], "failed": "SLOW"}}, False),
             ("webState", {**PAGE, "networks": [{"ssid": "Nhà Ba", "rssiDbm": -40, "secure": True}] * 17}, False),

@@ -159,6 +159,18 @@ def test_a_join_or_a_setting_of_the_boards_page_must_say_what_it_sets() -> None:
         validator("web_action").validate({"op": "SET", "key": "VOLUME", "value": 50, "token": "not-a-token"})
 
 
+def test_a_forget_or_a_headset_op_of_the_boards_page_must_name_its_target() -> None:
+    validator("web_action").validate({"op": "FORGET", "ssid": "Nhà Ba"})
+    validator("web_action").validate({"op": "BT_SEARCH"})
+    validator("web_action").validate({"op": "BT_PAIR", "address": "a4:c1:38:0b:2e:7f"})
+    with pytest.raises(jsonschema.ValidationError, match="ssid"):
+        validator("web_action").validate({"op": "FORGET"})
+    with pytest.raises(jsonschema.ValidationError, match="address"):
+        validator("web_action").validate({"op": "BT_FORGET"})
+    with pytest.raises(jsonschema.ValidationError, match="does not match"):
+        validator("web_action").validate({"op": "BT_PAIR", "address": "A4-C1-38-0B-2E-7F"})
+
+
 def test_topics_build_and_match_back() -> None:
     for t in topics.TOPICS:
         path = t.build("sr-3485188f7a70")

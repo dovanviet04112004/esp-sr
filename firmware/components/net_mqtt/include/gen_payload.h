@@ -3445,9 +3445,13 @@ typedef enum {
     WEB_ACTION_OP_STOP = 1,
     WEB_ACTION_OP_SCAN = 2,
     WEB_ACTION_OP_JOIN = 3,
-    WEB_ACTION_OP_CLAIM = 4,
-    WEB_ACTION_OP_SET = 5,
-    WEB_ACTION_OP_COUNT = 6,
+    WEB_ACTION_OP_FORGET = 4,
+    WEB_ACTION_OP_CLAIM = 5,
+    WEB_ACTION_OP_SET = 6,
+    WEB_ACTION_OP_BT_SEARCH = 7,
+    WEB_ACTION_OP_BT_PAIR = 8,
+    WEB_ACTION_OP_BT_FORGET = 9,
+    WEB_ACTION_OP_COUNT = 10,
 } web_action_op_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -3460,8 +3464,12 @@ static inline const char *web_action_op_str(web_action_op_t v)
     case WEB_ACTION_OP_STOP: return "STOP";
     case WEB_ACTION_OP_SCAN: return "SCAN";
     case WEB_ACTION_OP_JOIN: return "JOIN";
+    case WEB_ACTION_OP_FORGET: return "FORGET";
     case WEB_ACTION_OP_CLAIM: return "CLAIM";
     case WEB_ACTION_OP_SET: return "SET";
+    case WEB_ACTION_OP_BT_SEARCH: return "BT_SEARCH";
+    case WEB_ACTION_OP_BT_PAIR: return "BT_PAIR";
+    case WEB_ACTION_OP_BT_FORGET: return "BT_FORGET";
     default: return "";
     }
 }
@@ -3477,8 +3485,12 @@ static inline bool web_action_op_parse(const char *s, web_action_op_t *out)
     if (strcmp(s, "STOP") == 0) { *out = WEB_ACTION_OP_STOP; return true; }
     if (strcmp(s, "SCAN") == 0) { *out = WEB_ACTION_OP_SCAN; return true; }
     if (strcmp(s, "JOIN") == 0) { *out = WEB_ACTION_OP_JOIN; return true; }
+    if (strcmp(s, "FORGET") == 0) { *out = WEB_ACTION_OP_FORGET; return true; }
     if (strcmp(s, "CLAIM") == 0) { *out = WEB_ACTION_OP_CLAIM; return true; }
     if (strcmp(s, "SET") == 0) { *out = WEB_ACTION_OP_SET; return true; }
+    if (strcmp(s, "BT_SEARCH") == 0) { *out = WEB_ACTION_OP_BT_SEARCH; return true; }
+    if (strcmp(s, "BT_PAIR") == 0) { *out = WEB_ACTION_OP_BT_PAIR; return true; }
+    if (strcmp(s, "BT_FORGET") == 0) { *out = WEB_ACTION_OP_BT_FORGET; return true; }
     return false;
 }
 
@@ -3520,12 +3532,14 @@ typedef struct {
     char password[65];
     web_action_key_t key;
     uint16_t value;
+    char address[18];
     bool has_take_id;
     bool has_token;
     bool has_ssid;
     bool has_password;
     bool has_key;
     bool has_value;
+    bool has_address;
 } web_action_t;
 
 /** Fill out from a parsed web_action object, checking type, range, enum and size.
@@ -3584,6 +3598,13 @@ static inline bool web_action_from_json(const cJSON *root, web_action_t *out)
         out->value = (uint16_t) item->valuedouble;
         out->has_value = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "address");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->address)) { return false; }
+        strcpy(out->address, item->valuestring);
+        out->has_address = true;
+    }
     return true;
 }
 
@@ -3614,6 +3635,9 @@ static inline cJSON *web_action_to_json(const web_action_t *in)
     }
     if (in->has_value) {
         cJSON_AddNumberToObject(root, "value", (double) in->value);
+    }
+    if (in->has_address) {
+        cJSON_AddStringToObject(root, "address", in->address);
     }
     return root;
 }
@@ -3883,6 +3907,173 @@ static inline bool web_state_wifi_failed_parse(const char *s, web_state_wifi_fai
 
 typedef struct {
     char ssid[129];
+    bool secure;
+} web_state_wifi_known_item_t;
+
+/** Fill out from a parsed web_state_wifi_known object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_state_wifi_known_item_from_json(const cJSON *root, web_state_wifi_known_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "ssid");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->ssid)) { return false; }
+        strcpy(out->ssid, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "secure");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->secure = cJSON_IsTrue(item);
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_state_wifi_known for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_state_wifi_known_item_to_json(const web_state_wifi_known_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "ssid", in->ssid);
+    cJSON_AddBoolToObject(root, "secure", in->secure);
+    return root;
+}
+
+typedef enum {
+    WEB_STATE_WIFI_INFO_SECURITY_OPEN = 0,
+    WEB_STATE_WIFI_INFO_SECURITY_WEP = 1,
+    WEB_STATE_WIFI_INFO_SECURITY_WPA = 2,
+    WEB_STATE_WIFI_INFO_SECURITY_WPA2 = 3,
+    WEB_STATE_WIFI_INFO_SECURITY_WPA3 = 4,
+    WEB_STATE_WIFI_INFO_SECURITY_WPA2_WPA3 = 5,
+    WEB_STATE_WIFI_INFO_SECURITY_OTHER = 6,
+    WEB_STATE_WIFI_INFO_SECURITY_COUNT = 7,
+} web_state_wifi_info_security_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *web_state_wifi_info_security_str(web_state_wifi_info_security_t v)
+{
+    switch (v) {
+    case WEB_STATE_WIFI_INFO_SECURITY_OPEN: return "OPEN";
+    case WEB_STATE_WIFI_INFO_SECURITY_WEP: return "WEP";
+    case WEB_STATE_WIFI_INFO_SECURITY_WPA: return "WPA";
+    case WEB_STATE_WIFI_INFO_SECURITY_WPA2: return "WPA2";
+    case WEB_STATE_WIFI_INFO_SECURITY_WPA3: return "WPA3";
+    case WEB_STATE_WIFI_INFO_SECURITY_WPA2_WPA3: return "WPA2_WPA3";
+    case WEB_STATE_WIFI_INFO_SECURITY_OTHER: return "OTHER";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool web_state_wifi_info_security_parse(const char *s, web_state_wifi_info_security_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "OPEN") == 0) { *out = WEB_STATE_WIFI_INFO_SECURITY_OPEN; return true; }
+    if (strcmp(s, "WEP") == 0) { *out = WEB_STATE_WIFI_INFO_SECURITY_WEP; return true; }
+    if (strcmp(s, "WPA") == 0) { *out = WEB_STATE_WIFI_INFO_SECURITY_WPA; return true; }
+    if (strcmp(s, "WPA2") == 0) { *out = WEB_STATE_WIFI_INFO_SECURITY_WPA2; return true; }
+    if (strcmp(s, "WPA3") == 0) { *out = WEB_STATE_WIFI_INFO_SECURITY_WPA3; return true; }
+    if (strcmp(s, "WPA2_WPA3") == 0) { *out = WEB_STATE_WIFI_INFO_SECURITY_WPA2_WPA3; return true; }
+    if (strcmp(s, "OTHER") == 0) { *out = WEB_STATE_WIFI_INFO_SECURITY_OTHER; return true; }
+    return false;
+}
+
+typedef struct {
+    char netmask[16];
+    char gateway[16];
+    char dns[16];
+    uint8_t channel;
+    char bssid[18];
+    web_state_wifi_info_security_t security;
+    bool has_dns;
+} web_state_wifi_info_t;
+
+/** Fill out from a parsed web_state_wifi_info object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_state_wifi_info_from_json(const cJSON *root, web_state_wifi_info_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "netmask");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->netmask)) { return false; }
+        strcpy(out->netmask, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "gateway");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->gateway)) { return false; }
+        strcpy(out->gateway, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "dns");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->dns)) { return false; }
+        strcpy(out->dns, item->valuestring);
+        out->has_dns = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "channel");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 14.0) { return false; }
+        out->channel = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "bssid");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->bssid)) { return false; }
+        strcpy(out->bssid, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "security");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !web_state_wifi_info_security_parse(item->valuestring, &out->security)) { return false; }
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_state_wifi_info for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_state_wifi_info_to_json(const web_state_wifi_info_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "netmask", in->netmask);
+    cJSON_AddStringToObject(root, "gateway", in->gateway);
+    if (in->has_dns) {
+        cJSON_AddStringToObject(root, "dns", in->dns);
+    }
+    cJSON_AddNumberToObject(root, "channel", (double) in->channel);
+    cJSON_AddStringToObject(root, "bssid", in->bssid);
+    cJSON_AddStringToObject(root, "security", web_state_wifi_info_security_str(in->security));
+    return root;
+}
+
+typedef struct {
+    char ssid[129];
     bool joined;
     char ip[16];
     int8_t rssi_dbm;
@@ -3892,12 +4083,17 @@ typedef struct {
     bool scanning;
     char trying[129];
     web_state_wifi_failed_t failed;
+    web_state_wifi_known_item_t known[5];
+    uint8_t known_count;
+    web_state_wifi_info_t info;
     bool has_ip;
     bool has_rssi_dbm;
     bool has_ap_ssid;
     bool has_ap_off_in_s;
     bool has_trying;
     bool has_failed;
+    bool has_known;
+    bool has_info;
 } web_state_wifi_t;
 
 /** Fill out from a parsed web_state_wifi object, checking type, range, enum and size.
@@ -3976,6 +4172,24 @@ static inline bool web_state_wifi_from_json(const cJSON *root, web_state_wifi_t 
         if (!cJSON_IsString(item) || !web_state_wifi_failed_parse(item->valuestring, &out->failed)) { return false; }
         out->has_failed = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "known");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 5) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!web_state_wifi_known_item_from_json(el, &out->known[out->known_count])) { return false; }
+            out->known_count++;
+        }
+        out->has_known = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "info");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!web_state_wifi_info_from_json(item, &out->info)) { return false; }
+        out->has_info = true;
+    }
     return true;
 }
 
@@ -4009,6 +4223,15 @@ static inline cJSON *web_state_wifi_to_json(const web_state_wifi_t *in)
     }
     if (in->has_failed) {
         cJSON_AddStringToObject(root, "failed", web_state_wifi_failed_str(in->failed));
+    }
+    if (in->has_known) {
+        cJSON *known_arr = cJSON_AddArrayToObject(root, "known");
+        for (int i = 0; known_arr != NULL && i < in->known_count; i++) {
+            cJSON_AddItemToArray(known_arr, web_state_wifi_known_item_to_json(&in->known[i]));
+        }
+    }
+    if (in->has_info) {
+        cJSON_AddItemToObject(root, "info", web_state_wifi_info_to_json(&in->info));
     }
     return root;
 }
@@ -4337,6 +4560,117 @@ static inline cJSON *web_state_status_to_json(const web_state_status_t *in)
 }
 
 typedef struct {
+    char address[18];
+    char name[129];
+    bool paired;
+    bool connected;
+} web_state_headset_devices_item_t;
+
+/** Fill out from a parsed web_state_headset_devices object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_state_headset_devices_item_from_json(const cJSON *root, web_state_headset_devices_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "address");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->address)) { return false; }
+        strcpy(out->address, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "name");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->name)) { return false; }
+        strcpy(out->name, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "paired");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->paired = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "connected");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->connected = cJSON_IsTrue(item);
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_state_headset_devices for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_state_headset_devices_item_to_json(const web_state_headset_devices_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "address", in->address);
+    cJSON_AddStringToObject(root, "name", in->name);
+    cJSON_AddBoolToObject(root, "paired", in->paired);
+    cJSON_AddBoolToObject(root, "connected", in->connected);
+    return root;
+}
+
+typedef struct {
+    bool searching;
+    web_state_headset_devices_item_t devices[8];
+    uint8_t devices_count;
+} web_state_headset_t;
+
+/** Fill out from a parsed web_state_headset object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_state_headset_from_json(const cJSON *root, web_state_headset_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "searching");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->searching = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 8) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!web_state_headset_devices_item_from_json(el, &out->devices[out->devices_count])) { return false; }
+            out->devices_count++;
+        }
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_state_headset for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_state_headset_to_json(const web_state_headset_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddBoolToObject(root, "searching", in->searching);
+    cJSON *devices_arr = cJSON_AddArrayToObject(root, "devices");
+    for (int i = 0; devices_arr != NULL && i < in->devices_count; i++) {
+        cJSON_AddItemToArray(devices_arr, web_state_headset_devices_item_to_json(&in->devices[i]));
+    }
+    return root;
+}
+
+typedef struct {
     char device_id[33];
     bool online;
     sample_plan_t plan;
@@ -4351,11 +4685,13 @@ typedef struct {
     web_state_claim_t claim;
     web_state_settings_t settings;
     web_state_status_t status;
+    web_state_headset_t headset;
     bool has_plan;
     bool has_recording;
     bool has_done;
     bool has_networks;
     bool has_claim;
+    bool has_headset;
 } web_state_t;
 
 /** Fill out from a parsed web_state object, checking type, range, enum and size.
@@ -4447,6 +4783,12 @@ static inline bool web_state_from_json(const cJSON *root, web_state_t *out)
     if (item != NULL) {
         if (!web_state_status_from_json(item, &out->status)) { return false; }
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "headset");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!web_state_headset_from_json(item, &out->headset)) { return false; }
+        out->has_headset = true;
+    }
     return true;
 }
 
@@ -4487,6 +4829,9 @@ static inline cJSON *web_state_to_json(const web_state_t *in)
     }
     cJSON_AddItemToObject(root, "settings", web_state_settings_to_json(&in->settings));
     cJSON_AddItemToObject(root, "status", web_state_status_to_json(&in->status));
+    if (in->has_headset) {
+        cJSON_AddItemToObject(root, "headset", web_state_headset_to_json(&in->headset));
+    }
     return root;
 }
 

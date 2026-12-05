@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/web_action",
   "title": "web_action",
-  "description": "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs, scan for Wi-Fi, join a network, ask for the claim link, or change one setting. Once the board has a settings password, every op but RECORD and STOP carries the token of web_session.",
+  "description": "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs; scan for Wi-Fi, join a network or forget a remembered one; ask for the claim link; change one setting; and on an S31 board search for, pair or forget a Bluetooth headset. Once the board has a settings password, every op but RECORD and STOP carries the token of web_session.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,8 +15,12 @@
         "STOP",
         "SCAN",
         "JOIN",
+        "FORGET",
         "CLAIM",
-        "SET"
+        "SET",
+        "BT_SEARCH",
+        "BT_PAIR",
+        "BT_FORGET"
       ]
     },
     "takeId": {
@@ -49,6 +53,11 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 1000
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$",
+      "maxLength": 17
     }
   },
   "allOf": [
@@ -84,6 +93,20 @@
       "if": {
         "properties": {
           "op": {
+            "const": "FORGET"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ssid"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
             "const": "SET"
           }
         }
@@ -92,6 +115,34 @@
         "required": [
           "key",
           "value"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "BT_PAIR"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "address"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "BT_FORGET"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "address"
         ]
       }
     }

@@ -345,7 +345,7 @@ class Transcript(TypedDict):
     segments: list[TranscriptSegmentsItem]
     words: list[TranscriptWordsItem]
 
-WebActionOp = Literal['RECORD', 'STOP', 'SCAN', 'JOIN', 'CLAIM', 'SET']
+WebActionOp = Literal['RECORD', 'STOP', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_FORGET']
 WebActionKey = Literal['WAKE_TH', 'VOLUME']
 
 
@@ -357,6 +357,7 @@ class WebAction(TypedDict):
     password: NotRequired[str]
     key: NotRequired[WebActionKey]
     value: NotRequired[int]
+    address: NotRequired[str]
 
 
 
@@ -392,6 +393,23 @@ class WebStateDone(TypedDict):
 WebStateWifiFailed = Literal['WRONG_PASSWORD', 'NO_NETWORK', 'TIMEOUT']
 
 
+class WebStateWifiKnownItem(TypedDict):
+    ssid: str
+    secure: bool
+
+WebStateWifiInfoSecurity = Literal['OPEN', 'WEP', 'WPA', 'WPA2', 'WPA3', 'WPA2_WPA3', 'OTHER']
+
+
+class WebStateWifiInfo(TypedDict):
+    netmask: str
+    gateway: str
+    dns: NotRequired[str]
+    channel: int
+    bssid: str
+    security: WebStateWifiInfoSecurity
+
+
+
 class WebStateWifi(TypedDict):
     ssid: str
     joined: bool
@@ -403,6 +421,8 @@ class WebStateWifi(TypedDict):
     scanning: bool
     trying: NotRequired[str]
     failed: NotRequired[WebStateWifiFailed]
+    known: NotRequired[list[WebStateWifiKnownItem]]
+    info: NotRequired[WebStateWifiInfo]
 
 
 
@@ -442,6 +462,20 @@ class WebStateStatus(TypedDict):
 
 
 
+class WebStateHeadsetDevicesItem(TypedDict):
+    address: str
+    name: str
+    paired: bool
+    connected: bool
+
+
+
+class WebStateHeadset(TypedDict):
+    searching: bool
+    devices: list[WebStateHeadsetDevicesItem]
+
+
+
 class WebState(TypedDict):
     deviceId: str
     online: bool
@@ -455,6 +489,7 @@ class WebState(TypedDict):
     claim: NotRequired[WebStateClaim]
     settings: WebStateSettings
     status: WebStateStatus
+    headset: NotRequired[WebStateHeadset]
 
 
 # Every schema as parsed JSON, for host/ to validate what boards send (KEHOACH 7.7).
@@ -1008,28 +1043,42 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/web_action',
      'title': 'web_action',
      'description': "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or "
-                    'stop the take that runs, scan for Wi-Fi, join a network, ask for the claim link, or change '
-                    'one setting. Once the board has a settings password, every op but RECORD and STOP carries the '
-                    'token of web_session.',
+                    'stop the take that runs; scan for Wi-Fi, join a network or forget a remembered one; ask for '
+                    'the claim link; change one setting; and on an S31 board search for, pair or forget a '
+                    'Bluetooth headset. Once the board has a settings password, every op but RECORD and STOP '
+                    'carries the token of web_session.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
-     'properties': {'op': {'enum': ['RECORD', 'STOP', 'SCAN', 'JOIN', 'CLAIM', 'SET']},
+     'properties': {'op': {'enum': ['RECORD',
+                                    'STOP',
+                                    'SCAN',
+                                    'JOIN',
+                                    'FORGET',
+                                    'CLAIM',
+                                    'SET',
+                                    'BT_SEARCH',
+                                    'BT_PAIR',
+                                    'BT_FORGET']},
                     'takeId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36},
                     'token': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
                     'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
                     'password': {'type': 'string', 'pattern': '^[ -~]{0,64}$', 'maxLength': 64},
                     'key': {'enum': ['WAKE_TH', 'VOLUME']},
-                    'value': {'type': 'integer', 'minimum': 0, 'maximum': 1000}},
+                    'value': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
+                    'address': {'type': 'string', 'pattern': '^([0-9a-f]{2}:){5}[0-9a-f]{2}$', 'maxLength': 17}},
      'allOf': [{'if': {'properties': {'op': {'const': 'RECORD'}}}, 'then': {'required': ['takeId']}},
                {'if': {'properties': {'op': {'const': 'JOIN'}}}, 'then': {'required': ['ssid']}},
-               {'if': {'properties': {'op': {'const': 'SET'}}}, 'then': {'required': ['key', 'value']}}]},
+               {'if': {'properties': {'op': {'const': 'FORGET'}}}, 'then': {'required': ['ssid']}},
+               {'if': {'properties': {'op': {'const': 'SET'}}}, 'then': {'required': ['key', 'value']}},
+               {'if': {'properties': {'op': {'const': 'BT_PAIR'}}}, 'then': {'required': ['address']}},
+               {'if': {'properties': {'op': {'const': 'BT_FORGET'}}}, 'then': {'required': ['address']}}]},
     'web_error': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/web_error',
      'title': 'web_error',
      'description': 'Why the board refused what its page asked (KEHOACH 10.7): PIN_UNSET, PIN_WRONG, PIN_LOCKED, '
                     'TOKEN_EXPIRED, TAKE_UNKNOWN, VISION_BUSY, NOT_RECORDING, SAMPLE_FAIL, BOARD_BUSY, '
-                    'SET_REFUSED, CLAIM_OFFLINE; the page turns the code into words.',
+                    'SET_REFUSED, CLAIM_OFFLINE, NO_BLUETOOTH; the page turns the code into words.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['code'],
@@ -1059,8 +1108,10 @@ SCHEMAS: dict[str, dict] = {
      'description': 'What the board pushes to its page over the WebSocket whenever one part changes and every 5 s '
                     '(KEHOACH 10.7): which board it is, whether it has a session with the server and a settings '
                     "password, the work as sample_plan holds it, the take that runs, the last take's fate on the "
-                    'board, the newest results as sample_result holds them, its Wi-Fi and the networks it last '
-                    'heard, the claim link it was given, its settings with their bounds, and its status.',
+                    'board, the newest results as sample_result holds them, its Wi-Fi with the networks it '
+                    'remembers and the details of the one it holds, the networks it last heard, the claim link it '
+                    'was given, its settings with their bounds, its status, and on an S31 board its Bluetooth '
+                    'headsets.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId', 'online', 'pinSet', 'results', 'wifi', 'settings', 'status'],
@@ -1104,7 +1155,45 @@ SCHEMAS: dict[str, dict] = {
                                             'apOffInS': {'type': 'integer', 'minimum': 0, 'maximum': 3600},
                                             'scanning': {'type': 'boolean'},
                                             'trying': {'type': 'string', 'minLength': 1, 'maxLength': 32},
-                                            'failed': {'enum': ['WRONG_PASSWORD', 'NO_NETWORK', 'TIMEOUT']}}},
+                                            'failed': {'enum': ['WRONG_PASSWORD', 'NO_NETWORK', 'TIMEOUT']},
+                                            'known': {'type': 'array',
+                                                      'maxItems': 5,
+                                                      'items': {'type': 'object',
+                                                                'additionalProperties': False,
+                                                                'required': ['ssid', 'secure'],
+                                                                'properties': {'ssid': {'type': 'string',
+                                                                                        'minLength': 1,
+                                                                                        'maxLength': 32},
+                                                                               'secure': {'type': 'boolean'}}}},
+                                            'info': {'type': 'object',
+                                                     'additionalProperties': False,
+                                                     'required': ['netmask',
+                                                                  'gateway',
+                                                                  'channel',
+                                                                  'bssid',
+                                                                  'security'],
+                                                     'properties': {'netmask': {'type': 'string',
+                                                                                'pattern': '^[0-9.]{7,15}$',
+                                                                                'maxLength': 15},
+                                                                    'gateway': {'type': 'string',
+                                                                                'pattern': '^[0-9.]{7,15}$',
+                                                                                'maxLength': 15},
+                                                                    'dns': {'type': 'string',
+                                                                            'pattern': '^[0-9.]{7,15}$',
+                                                                            'maxLength': 15},
+                                                                    'channel': {'type': 'integer',
+                                                                                'minimum': 1,
+                                                                                'maximum': 14},
+                                                                    'bssid': {'type': 'string',
+                                                                              'pattern': '^([0-9a-f]{2}:){5}[0-9a-f]{2}$',
+                                                                              'maxLength': 17},
+                                                                    'security': {'enum': ['OPEN',
+                                                                                          'WEP',
+                                                                                          'WPA',
+                                                                                          'WPA2',
+                                                                                          'WPA3',
+                                                                                          'WPA2_WPA3',
+                                                                                          'OTHER']}}}}},
                     'networks': {'type': 'array',
                                  'maxItems': 16,
                                  'items': {'type': 'object',
@@ -1151,5 +1240,24 @@ SCHEMAS: dict[str, dict] = {
                                                                        'maximum': 4294967295},
                                               'psramFreeBytes': {'type': 'integer',
                                                                  'minimum': 0,
-                                                                 'maximum': 4294967295}}}}},
+                                                                 'maximum': 4294967295}}},
+                    'headset': {'type': 'object',
+                                'additionalProperties': False,
+                                'required': ['searching', 'devices'],
+                                'properties': {'searching': {'type': 'boolean'},
+                                               'devices': {'type': 'array',
+                                                           'maxItems': 8,
+                                                           'items': {'type': 'object',
+                                                                     'additionalProperties': False,
+                                                                     'required': ['address',
+                                                                                  'name',
+                                                                                  'paired',
+                                                                                  'connected'],
+                                                                     'properties': {'address': {'type': 'string',
+                                                                                                'pattern': '^([0-9a-f]{2}:){5}[0-9a-f]{2}$',
+                                                                                                'maxLength': 17},
+                                                                                    'name': {'type': 'string',
+                                                                                             'maxLength': 32},
+                                                                                    'paired': {'type': 'boolean'},
+                                                                                    'connected': {'type': 'boolean'}}}}}}}},
 }
