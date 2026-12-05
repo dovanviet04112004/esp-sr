@@ -1458,7 +1458,7 @@
   "record": {
     "title": "Record",
     "lead": "The recording work open on boards. Recorders stand by the board, open its page on a phone, sign up with their name and record each phrase.",
-    "progress": "{done}/{total} slots",
+    "progress": "{done}/{total} recordings",
     "progressLabel": "Recorded",
     "close": "Close session",
     "finished": "Every phrase is recorded",

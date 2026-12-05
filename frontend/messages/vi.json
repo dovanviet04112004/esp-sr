@@ -1458,7 +1458,7 @@
   "record": {
     "title": "Thu mẫu",
     "lead": "Các việc thu đang mở trên các board. Người thu đứng cạnh board, mở trang của board trên điện thoại, ghi tên mình rồi thu từng câu.",
-    "progress": "{done}/{total} ô",
+    "progress": "{done}/{total} lần thu",
     "progressLabel": "Đã thu",
     "close": "Đóng phiên",
     "finished": "Đã thu đủ mọi câu",
