@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, LayerCard, LayerDialog, Select } from "@cloudflare/kumo";
-import { ArrowRightIcon, PlayIcon, StopIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, PlayIcon, StopIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -18,6 +18,7 @@ import {
   type Chain,
   type ChainDetail,
 } from "@/components/jobs/progress";
+import { PackagePicker, UploadPackage } from "@/components/jobs/detect-packages";
 import { TrainingRun } from "@/components/jobs/training-run";
 import { useLiveWorkers, type Worker } from "@/components/jobs/workers";
 import { BatchButton } from "@/components/tables/batch";
@@ -43,6 +44,8 @@ interface Model {
   deployed: { run: string; row?: string; word?: string } | null;
   data: { split: string; files: { file: string; clips: number; hours: number }[] } | null;
   chips: { default: string; names: string[] };
+  /** The package kind the chain reads, as "detect"; empty when it reads none. */
+  package: string;
   workers: string[];
 }
 
@@ -380,12 +383,18 @@ function TrainAgain({
   const notify = useNotify();
   const faultOf = useFault();
   const [chip, setChip] = useState(model.chips.default);
+  const [pack, setPack] = useState("");
+  const [uploading, setUploading] = useState(false);
   const ownChip = chip === model.chips.default;
   const steps = model.steps.filter((step) => ownChip || !step.deploys);
   const machines = live.filter((one) => model.workers.includes(one.name));
   const row = model.fixed.find((one) => one.startsWith("ROW="))?.slice("ROW=".length);
   const start = useMutation({
-    mutationFn: () => api<ChainDetail>("/chains", { method: "POST", json: { chain: model.chain, chip } }),
+    mutationFn: () =>
+      api<ChainDetail>("/chains", {
+        method: "POST",
+        json: { chain: model.chain, chip, ...(model.package && pack ? { params: [`SET=package=${model.package}/${pack}`] } : {}) },
+      }),
     onSuccess: (chain) => {
       notify.done(t("started", { model: modelName(model.model) }));
       onOpenChange(false);
@@ -407,6 +416,14 @@ function TrainAgain({
               items={Object.fromEntries(model.chips.names.map((name) => [name, CHIP_NAME[name] ?? name]))}
               className="w-full"
             />
+            {model.package ? (
+              <div className="flex flex-col gap-2">
+                <PackagePicker value={pack} onChange={setPack} />
+                <Button variant="ghost" size="sm" icon={UploadSimpleIcon} className="self-start" onClick={() => setUploading(true)}>
+                  {t("packageUpload")}
+                </Button>
+              </div>
+            ) : null}
             <ol className="m-0 flex list-none flex-col gap-1 p-0">
               {steps.map((step, at) => (
                 <li key={step.goal} className="flex items-center gap-3">
@@ -423,6 +440,7 @@ function TrainAgain({
               ]}
             />
             {start.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(start.error)} /> : null}
+            {uploading ? <UploadPackage onClose={() => setUploading(false)} onDone={setPack} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>

@@ -67,6 +67,45 @@ export async function api<T>(path: string, call: Call = {}): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+/** Send one large file as the whole body and report how much went, as fetch cannot (KEHOACH 10.9); one 401 renews the
+ *  session and sends it again, as api does.
+ *  @param onShare the share sent so far, 0 to 1
+ */
+export function sendFile<T>(path: string, file: File, contentType: string, onShare: (share: number) => void): Promise<T> {
+  const attempt = (token: string | null, renewed: boolean): Promise<T> =>
+    new Promise<T>((done, failed) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${env.NEXT_PUBLIC_API_URL}${path}`);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader("Content-Type", contentType);
+      if (token) {
+        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      }
+      xhr.upload.onprogress = (event) => (event.lengthComputable ? onShare(event.loaded / event.total) : undefined);
+      xhr.onerror = () => failed(new TypeError("NETWORK_UNREACHABLE"));
+      xhr.onload = () => {
+        const body = (() => {
+          try {
+            return JSON.parse(xhr.responseText) as { message?: string; fields?: string[] };
+          } catch {
+            return {};
+          }
+        })();
+        if (xhr.status === 401 && !renewed) {
+          void reopenSession().then((next) => (next ? attempt(next, true).then(done, failed) : failed(new ApiError(401, body.message ?? "UNKNOWN"))));
+          return;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          done(body as T);
+          return;
+        }
+        failed(new ApiError(xhr.status, body.message ?? "UNKNOWN", body.fields ?? []));
+      };
+      xhr.send(file);
+    });
+  return attempt(sessionNow().accessToken, false);
+}
+
 /** Sign in; the api sets the refresh cookie and the session starts here. */
 export async function signIn(login: string, password: string): Promise<void> {
   const view = await api<{ accessToken: string; user: Parameters<typeof holdSession>[0]["user"] }>("/auth/login", {

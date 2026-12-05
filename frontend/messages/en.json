@@ -619,7 +619,12 @@
     "CONSENT_NONE": "This person has no consent left to revoke",
     "WORK_CLOSED": "This recording work is already closed",
     "WORK_NOT_FOUND": "This recording work was not found",
-    "USER_SELF": "You cannot lock your own account"
+    "USER_SELF": "You cannot lock your own account",
+    "PACKAGE_NOT_ZIP": "This file is not a zip that can be read",
+    "PACKAGE_LAYOUT": "The zip needs model.pt and the data/ folder at its root, with train and val images and labels",
+    "PACKAGE_UNSAFE": "The zip has paths leading out, links, encrypted members, or unpacks too large",
+    "PACKAGE_NAMES": "The class names in data/data.yaml cannot be read",
+    "PACKAGE_TAKEN": "A package of this name exists; choose another name"
   },
   "users": {
     "title": "Accounts",
@@ -704,7 +709,8 @@
     "subject_job": "Job",
     "subject_chain": "Training run",
     "machine": "machine {name}",
-    "subject_work": "Recording work"
+    "subject_work": "Recording work",
+    "subject_package": "Detect package"
   },
   "system": {
     "title": "Health",
@@ -825,7 +831,8 @@
     "device_wifi": "Changed a board's Wi-Fi from afar",
     "work_give": "Give recording work to boards",
     "work_close": "Cancel recording work",
-    "speaker_sign_up": "Sign up on a board"
+    "speaker_sign_up": "Sign up on a board",
+    "package_upload": "Upload a detect package"
   },
   "releases": {
     "title": "Builds",
@@ -1021,7 +1028,15 @@
     "cancelManyTitle": "Cancel {count, plural, one {# job} other {# jobs}}?",
     "cancelManyWarn": "Waiting jobs end now; running ones are asked to stop and their worker interrupts make. Half-done results are not kept.",
     "cancelledMany": "Cancelled {count, plural, one {# job} other {# jobs}}",
-    "cancelNone": "Every chosen job has finished or is stopping."
+    "cancelNone": "Every chosen job has finished or is stopping.",
+    "reason_PACKAGE_MISSING": "the package was never uploaded and is not on the machine",
+    "reason_PACKAGE_CONFLICT": "the machine has a folder of the package's name that is not the upload",
+    "reason_SHA256_MISMATCH": "a downloaded file differs from its recorded hash",
+    "reason_OBJECT_MISSING": "a file is no longer in storage",
+    "reason_DATASET_MISSING": "the dataset version's manifest is missing",
+    "reason_ZIP_UNSAFE": "the zip has paths leading out, links, or unpacks too large",
+    "reason_ZIP_CORRUPT": "the zip is broken",
+    "reason_ZIP_TARGET_TAKEN": "the target folder exists already"
   },
   "training": {
     "title": "Training",
@@ -1112,7 +1127,23 @@
     "cancelManyTitle": "Cancel {count, plural, one {# training run} other {# training runs}}?",
     "cancelManyWarn": "The running step is asked to stop and the steps not started are cancelled. Half-done results are not kept.",
     "cancelledMany": "Cancelled {count, plural, one {# training run} other {# training runs}}",
-    "cancelNone": "Every chosen run has finished or is stopping."
+    "cancelNone": "Every chosen run has finished or is stopping.",
+    "package": "Package",
+    "packageOwn": "The package detect.yaml names",
+    "packageItem": "{name} · {classes, plural, one {# class} other {# classes}} · {val, plural, one {# val image} other {# val images}} · {at}",
+    "packageUpload": "Upload a package",
+    "packageUploadTitle": "Upload a detect package",
+    "packageUploadLead": "One zip with model.pt and the data/ folder at its root (images, YOLO labels, data.yaml naming the classes), as the training place hands it over.",
+    "packagePick": "Choose a zip",
+    "packageOther": "Choose another file",
+    "packageName": "Package name",
+    "packageNameHint": "Lower-case letters, digits and underscores; it stays once uploaded.",
+    "packageNameBad": "Only lower-case letters without marks, digits and underscores, 2 to 40 of them.",
+    "packageSending": "Sending",
+    "packageSend": "Upload",
+    "packageUploaded": "Package {name} taken: {classes, plural, one {# class} other {# classes}}",
+    "step_import": "Take the package",
+    "step_eval": "Score mAP on val"
   },
   "captures": {
     "title": "Journal",

@@ -619,7 +619,12 @@
     "CONSENT_NONE": "Người này không còn phiếu nào để rút",
     "WORK_CLOSED": "Việc thu này đã đóng",
     "WORK_NOT_FOUND": "Không tìm thấy việc thu này",
-    "USER_SELF": "Không tự khoá tài khoản của chính mình"
+    "USER_SELF": "Không tự khoá tài khoản của chính mình",
+    "PACKAGE_NOT_ZIP": "Tệp này không phải zip đọc được",
+    "PACKAGE_LAYOUT": "Zip phải có model.pt và thư mục data/ ở gốc, kèm ảnh và nhãn của train và val",
+    "PACKAGE_UNSAFE": "Zip có đường dẫn ra ngoài thư mục, liên kết, mục mã hoá, hay giải ra quá lớn",
+    "PACKAGE_NAMES": "Không đọc được tên lớp trong data/data.yaml",
+    "PACKAGE_TAKEN": "Đã có gói tên này; đặt tên khác"
   },
   "users": {
     "title": "Tài khoản",
@@ -704,7 +709,8 @@
     "subject_job": "Job",
     "subject_chain": "Lượt huấn luyện",
     "machine": "máy {name}",
-    "subject_work": "Việc thu"
+    "subject_work": "Việc thu",
+    "subject_package": "Gói detect"
   },
   "system": {
     "title": "Sức khoẻ",
@@ -825,7 +831,8 @@
     "device_wifi": "Đổi Wi-Fi của board từ xa",
     "work_give": "Giao việc thu cho board",
     "work_close": "Huỷ việc thu",
-    "speaker_sign_up": "Tự ghi tên trên board"
+    "speaker_sign_up": "Tự ghi tên trên board",
+    "package_upload": "Tải gói detect lên"
   },
   "releases": {
     "title": "Bản phát hành",
@@ -1021,7 +1028,15 @@
     "cancelManyTitle": "Huỷ {count, plural, other {# job}}?",
     "cancelManyWarn": "Job đang chờ kết thúc ngay; job đang chạy được yêu cầu dừng và máy học ngắt lệnh make của nó. Kết quả dở dang không giữ.",
     "cancelledMany": "Đã huỷ {count, plural, other {# job}}",
-    "cancelNone": "Các job đã chọn đều đã xong hay đang dừng."
+    "cancelNone": "Các job đã chọn đều đã xong hay đang dừng.",
+    "reason_PACKAGE_MISSING": "gói chưa tải lên, cũng chưa có sẵn trên máy",
+    "reason_PACKAGE_CONFLICT": "trên máy đã có thư mục cùng tên gói mà không phải gói đã tải",
+    "reason_SHA256_MISMATCH": "tệp tải về khác mã băm đã ghi",
+    "reason_OBJECT_MISSING": "tệp không còn trong kho",
+    "reason_DATASET_MISSING": "không thấy manifest của phiên bản dữ liệu",
+    "reason_ZIP_UNSAFE": "zip có đường dẫn ra ngoài, liên kết hay giải ra quá lớn",
+    "reason_ZIP_CORRUPT": "zip hỏng",
+    "reason_ZIP_TARGET_TAKEN": "thư mục đích đã có"
   },
   "training": {
     "title": "Huấn luyện",
@@ -1112,7 +1127,23 @@
     "cancelManyTitle": "Huỷ {count, plural, other {# lượt huấn luyện}}?",
     "cancelManyWarn": "Bước đang chạy được yêu cầu dừng, các bước chưa chạy huỷ luôn. Kết quả dở dang không giữ.",
     "cancelledMany": "Đã huỷ {count, plural, other {# lượt huấn luyện}}",
-    "cancelNone": "Các lượt đã chọn đều đã xong hay đang dừng."
+    "cancelNone": "Các lượt đã chọn đều đã xong hay đang dừng.",
+    "package": "Gói",
+    "packageOwn": "Gói có sẵn của cấu hình (detect.yaml)",
+    "packageItem": "{name} · {classes, plural, other {# lớp}} · {val, plural, other {# ảnh val}} · {at}",
+    "packageUpload": "Tải gói lên",
+    "packageUploadTitle": "Tải gói detect lên",
+    "packageUploadLead": "Một tệp zip mà gốc có model.pt và thư mục data/ (ảnh, nhãn khuôn YOLO, data.yaml ghi tên lớp), như nơi học giao.",
+    "packagePick": "Chọn tệp zip",
+    "packageOther": "Chọn tệp khác",
+    "packageName": "Tên gói",
+    "packageNameHint": "Chữ thường không dấu, số và gạch dưới; giữ nguyên sau khi tải.",
+    "packageNameBad": "Chỉ chữ thường không dấu, số và gạch dưới, từ 2 tới 40 ký tự.",
+    "packageSending": "Đang gửi",
+    "packageSend": "Tải lên",
+    "packageUploaded": "Đã nhận gói {name}: {classes, plural, other {# lớp}}",
+    "step_import": "Nhận gói",
+    "step_eval": "Chấm mAP trên val"
   },
   "captures": {
     "title": "Nhật ký",
