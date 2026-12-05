@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
+import { BoardCard } from "@/components/devices/device-cards";
 import { useSampleWords, type SessionRow } from "@/components/samples/shared";
 import { AssignToBoard, useRecorders, type Recorder } from "@/components/speakers/assign-dialog";
 import { Failed } from "@/components/ui/failed";
@@ -114,88 +115,86 @@ export function BoardRecordersCard({ deviceId, board, staff }: { deviceId: strin
   const [giving, setGiving] = useState<string[] | "list" | null>(null);
   const [removing, setRemoving] = useState<Recorder | null>(null);
   const rows = recorders.data ?? [];
+  const busy = rows.filter((one) => one.sessionId !== null).length;
+  const summary = !recorders.data ? undefined : rows.length === 0 ? t("summaryNone") : t("summaryPeople", { count: rows.length, busy });
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="justify-between">
-        <span>{rows.length > 0 ? t("boardTitleCount", { count: rows.length }) : t("boardTitle")}</span>
-        {staff ? (
-          <Button variant="ghost" size="sm" icon={MicrophoneIcon} onClick={() => setGiving("list")}>
+    <BoardCard
+      title={t("boardTitle")}
+      summary={summary}
+      action={
+        staff ? (
+          <Button variant="secondary" size="sm" icon={MicrophoneIcon} onClick={() => setGiving("list")}>
             {t("assignHere")}
           </Button>
-        ) : null}
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="flex flex-col p-0">
-        {recorders.isError ? (
-          <div className="p-4">
-            <Failed onRetry={() => void recorders.refetch()} />
-          </div>
-        ) : !recorders.data ? (
-          <div className="p-4">
-            <SkeletonLine minWidth={30} maxWidth={60} />
-          </div>
-        ) : rows.length === 0 ? (
-          <p className="m-0 p-4 text-pretty text-kumo-subtle">{staff ? t("boardNone") : t("boardNoneOwner")}</p>
-        ) : (
-          <ul className="m-0 flex list-none flex-col p-0">
-            {rows.map((one) => {
-              const name = words.speaker(one.speaker);
-              return (
-                <li key={one.speaker.id} className="flex items-center gap-3 border-b border-kumo-hairline px-4 py-2 last:border-0">
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    {staff ? (
-                      <Link href={`/speakers/${one.speaker.id}`} className="truncate font-medium text-kumo-link hover:underline">
-                        {name}
-                      </Link>
-                    ) : (
-                      <span className="truncate font-medium">{name}</span>
-                    )}
-                    <span className="text-sm text-kumo-subtle tabular-nums">
-                      {one.sessionId
-                        ? one.nextStyle
-                          ? t("progressAt", { done: one.done, total: one.total, style: words.style(one.nextStyle) })
-                          : t("progress", { done: one.done, total: one.total })
-                        : t("noWork")}
-                    </span>
-                  </span>
-                  {one.consent !== "VALID" ? <StatePill tone="bad">{t("consentMissing")}</StatePill> : null}
+        ) : undefined
+      }
+    >
+      {recorders.isError ? (
+        <Failed onRetry={() => void recorders.refetch()} />
+      ) : !recorders.data ? (
+        <SkeletonLine minWidth={30} maxWidth={60} />
+      ) : rows.length === 0 ? (
+        <p className="m-0 text-pretty text-kumo-subtle">{staff ? t("boardNone") : t("boardNoneOwner")}</p>
+      ) : (
+        <ul className="-my-1 m-0 flex list-none flex-col p-0">
+          {rows.map((one) => {
+            const name = words.speaker(one.speaker);
+            return (
+              <li key={one.speaker.id} className="flex items-center gap-3 border-b border-kumo-hairline py-2 last:border-0">
+                <span className="flex min-w-0 flex-1 flex-col">
                   {staff ? (
-                    <DropdownMenu>
-                      <DropdownMenu.Trigger render={<Button variant="ghost" size="sm" shape="square" icon={DotsThreeIcon} aria-label={t("rowActions", { name })} />} />
-                      <DropdownMenu.Content align="end">
-                        {free(one) ? (
-                          <DropdownMenu.Item icon={MicrophoneIcon} onClick={() => setGiving([one.speaker.id])}>
-                            {t("assignRow")}
-                          </DropdownMenu.Item>
-                        ) : null}
-                        {one.sessionId ? (
-                          <DropdownMenu.Item icon={ArrowRightIcon} onClick={() => router.push(`/record?session=${one.sessionId}`)}>
-                            {t("see")}
-                          </DropdownMenu.Item>
-                        ) : null}
-                        {one.sessionId ? (
-                          <DropdownMenu.Item icon={XIcon} onClick={() => one.sessionId && cancel.mutate({ sessionId: one.sessionId, name })}>
-                            {t("cancel")}
-                          </DropdownMenu.Item>
-                        ) : null}
-                        <DropdownMenu.Item icon={UserMinusIcon} variant="danger" onClick={() => setRemoving(one)}>
-                          {t("takeOff")}
+                    <Link href={`/speakers/${one.speaker.id}`} className="truncate font-medium text-kumo-link hover:underline">
+                      {name}
+                    </Link>
+                  ) : (
+                    <span className="truncate font-medium">{name}</span>
+                  )}
+                  <span className="text-sm text-kumo-subtle tabular-nums">
+                    {one.sessionId
+                      ? one.nextStyle
+                        ? t("progressAt", { done: one.done, total: one.total, style: words.style(one.nextStyle) })
+                        : t("progress", { done: one.done, total: one.total })
+                      : t("noWork")}
+                  </span>
+                </span>
+                {one.consent !== "VALID" ? <StatePill tone="bad">{t("consentMissing")}</StatePill> : null}
+                {staff ? (
+                  <DropdownMenu>
+                    <DropdownMenu.Trigger render={<Button variant="ghost" size="sm" shape="square" icon={DotsThreeIcon} aria-label={t("rowActions", { name })} />} />
+                    <DropdownMenu.Content align="end">
+                      {free(one) ? (
+                        <DropdownMenu.Item icon={MicrophoneIcon} onClick={() => setGiving([one.speaker.id])}>
+                          {t("assignRow")}
                         </DropdownMenu.Item>
-                      </DropdownMenu.Content>
-                    </DropdownMenu>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        <p className="m-0 border-t border-kumo-hairline px-4 py-2.5 text-sm text-pretty text-kumo-subtle">{t("boardHint")}</p>
-      </LayerCard.Primary>
+                      ) : null}
+                      {one.sessionId ? (
+                        <DropdownMenu.Item icon={ArrowRightIcon} onClick={() => router.push(`/record?session=${one.sessionId}`)}>
+                          {t("see")}
+                        </DropdownMenu.Item>
+                      ) : null}
+                      {one.sessionId ? (
+                        <DropdownMenu.Item icon={XIcon} onClick={() => one.sessionId && cancel.mutate({ sessionId: one.sessionId, name })}>
+                          {t("cancel")}
+                        </DropdownMenu.Item>
+                      ) : null}
+                      <DropdownMenu.Item icon={UserMinusIcon} variant="danger" onClick={() => setRemoving(one)}>
+                        {t("takeOff")}
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("boardHint")}</p>
       {giving !== null ? <AssignToBoard deviceId={deviceId} speakerIds={giving === "list" ? undefined : giving} onClose={() => setGiving(null)} /> : null}
       <TakeOff
         who={removing ? { deviceId, speakerId: removing.speaker.id, name: words.speaker(removing.speaker), board } : null}
         onClose={() => setRemoving(null)}
       />
-    </LayerCard>
+    </BoardCard>
   );
 }
 

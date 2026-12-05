@@ -10,6 +10,7 @@ import { Suspense, useState, type ReactNode } from "react";
 import { LatestCaptureCard } from "@/components/captures/capture-grid";
 import {
   BoardCardLoading,
+  BoardSections,
   CommandsCard,
   EventsCard,
   hasCamera,
@@ -145,16 +146,18 @@ function Device() {
       >
         {held ? (
           <div className="flex flex-col gap-6">
-            {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
             <LatestCaptureCard deviceId={held.deviceId} camera={hasCamera(held)} />
-            {waiting ? null : <CommandsCard device={held} staff={staff} />}
-            {waiting ? null : <SpeakersCard device={held} />}
-            {held.status === "ACTIVE" && hasCamera(held) ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} /> : null}
-            {waiting ? null : <BoardSettingsCard device={held} />}
-            {staff ? <HealthCard device={held} /> : null}
-            {held.telemetry ? <SoundCard device={held} /> : null}
-            {held.sensors ? <SensorsCard device={held} /> : null}
-            <EventsCard device={held} />
+            <BoardSections>
+              {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
+              {waiting ? null : <CommandsCard device={held} staff={staff} />}
+              {waiting ? null : <SpeakersCard device={held} />}
+              {held.status === "ACTIVE" && hasCamera(held) ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} /> : null}
+              {waiting ? null : <BoardSettingsCard device={held} />}
+              <EventsCard device={held} />
+              {staff ? <HealthCard device={held} /> : null}
+              {held.telemetry ? <SoundCard device={held} /> : null}
+              {held.sensors ? <SensorsCard device={held} /> : null}
+            </BoardSections>
           </div>
         ) : (
           <div className="flex flex-col gap-6">

@@ -1,11 +1,12 @@
 "use client";
 
-import { Banner, Button, LayerCard, LayerDialog, Loader } from "@cloudflare/kumo";
+import { Banner, Button, LayerDialog, Loader } from "@cloudflare/kumo";
 import { ArrowsClockwiseIcon, CheckCircleIcon, NotepadIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 
+import { BoardCard } from "@/components/devices/device-cards";
 import { CHIP_NAME } from "@/components/devices/shared";
 import type { ReleaseKind } from "@/components/releases/shared";
 import { useNotify } from "@/components/ui/notify";
@@ -350,10 +351,14 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
   }
 
   const told = offer ? [sentence(offer), held?.next && going ? t("boardNext", { kind: partName(held.next) }) : null].filter(Boolean).join(" ") : null;
+  const summary = going
+    ? t("boardUpdating")
+    : broke
+      ? t("boardBroke")
+      : t("boardNewer", { parts: waiting.map((one) => partName(one.release)).join(" · ") });
   return (
-    <LayerCard>
-      <LayerCard.Secondary>{t("boardTitle")}</LayerCard.Secondary>
-      <LayerCard.Primary className="flex flex-col gap-4">
+    <BoardCard title={t("boardTitle")} summary={summary}>
+      <div className="flex flex-col gap-4">
         <p className="m-0 text-pretty text-kumo-subtle">{t("boardLead")}</p>
         {body}
         {offer && told ? (
@@ -374,8 +379,8 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
             className="text-pretty"
           />
         ) : null}
-      </LayerCard.Primary>
-    </LayerCard>
+      </div>
+    </BoardCard>
   );
 }
 

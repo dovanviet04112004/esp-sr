@@ -1,8 +1,9 @@
 "use client";
 
-import { Banner, Button, DropdownMenu, Input, LayerCard, LayerDialog, Switch } from "@cloudflare/kumo";
+import { Banner, Button, Collapsible, DropdownMenu, Input, LayerCard, LayerDialog, Switch } from "@cloudflare/kumo";
 import {
   CameraIcon,
+  CaretDownIcon,
   ClockIcon,
   DotsThreeIcon,
   HeartbeatIcon,
@@ -18,7 +19,7 @@ import {
 } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 
 import { SendSet } from "@/components/commands/send-set";
 import { Link } from "@/i18n/navigation";
@@ -28,6 +29,7 @@ import { Facts } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { useFault } from "@/lib/fault";
 import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
@@ -57,19 +59,73 @@ function numbersOf(held: Held, key: string): number[] | null {
   return Array.isArray(value) && value.every((one) => typeof one === "number") ? (value as number[]) : null;
 }
 
-/** A card of one board's page: a title strip that may carry when its numbers were heard, over two columns of facts. */
-function BoardCard({ title, at, children }: { title: string; at?: string | null; children: ReactNode }) {
+const Folded = createContext(false);
+
+/** The board page's facets as one short list, like iPhone's Settings: each card inside becomes a row with its title and a
+ *  one-line summary that opens its body in place (KEHOACH 10.12). */
+export function BoardSections({ children }: { children: ReactNode }) {
+  return (
+    <LayerCard className="overflow-hidden p-0">
+      <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline p-0">
+        <Folded.Provider value>{children}</Folded.Provider>
+      </ul>
+    </LayerCard>
+  );
+}
+
+/** A card of one board's page: a title strip that may carry when its numbers were heard and an action, over its body; inside
+ *  BoardSections a row with the title and summary that opens the body, the time and the action at its top. */
+export function BoardCard({
+  title,
+  summary,
+  at,
+  action,
+  children,
+}: {
+  title: string;
+  summary?: ReactNode;
+  at?: string | null;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   const t = useTranslations("devices");
   const format = useFormatter();
+  const folded = useContext(Folded);
+  const [open, setOpen] = useState(false);
+  const heard = at ? (
+    <span className="text-sm font-normal text-kumo-subtle tabular-nums">
+      {t("heardAt", { time: format.dateTime(new Date(at), { ...stampOptions(at), second: "2-digit" }) })}
+    </span>
+  ) : null;
+  if (folded) {
+    return (
+      <li>
+        <Collapsible.Root open={open} onOpenChange={setOpen}>
+          <Collapsible.Trigger className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-medium">{title}</span>
+              {summary ? <span className="truncate text-sm text-kumo-subtle">{summary}</span> : null}
+            </span>
+            <CaretDownIcon size={16} className={cn("shrink-0 text-kumo-subtle transition-transform", open && "rotate-180")} aria-hidden />
+          </Collapsible.Trigger>
+          <Collapsible.Panel className="@container/card flex flex-col gap-3 px-4 pt-1 pb-4">
+            {heard || action ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {heard ?? <span />}
+                {action}
+              </div>
+            ) : null}
+            {children}
+          </Collapsible.Panel>
+        </Collapsible.Root>
+      </li>
+    );
+  }
   return (
     <LayerCard>
       <LayerCard.Secondary className="justify-between">
         <span>{title}</span>
-        {at ? (
-          <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-            {t("heardAt", { time: format.dateTime(new Date(at), { ...stampOptions(at), second: "2-digit" }) })}
-          </span>
-        ) : null}
+        {action ?? heard}
       </LayerCard.Secondary>
       <LayerCard.Primary className="@container/card flex flex-col gap-3">{children}</LayerCard.Primary>
     </LayerCard>
@@ -132,8 +188,18 @@ export function HealthCard({ device }: { device: DeviceDetail }) {
       : uptime >= 2 * kDayS
         ? format.number(uptime / kDayS, { style: "unit", unit: "day", unitDisplay: "long", maximumFractionDigits: 1 })
         : format.number(uptime / kHourS, { style: "unit", unit: "hour", unitDisplay: "long", maximumFractionDigits: 1 });
+  const summary = hb
+    ? [
+        reset !== null && BAD_RESETS.has(reset) ? t("summaryCrashed") : null,
+        uptime === undefined ? null : t("summaryRan", { ran }),
+        temp === undefined ? null : format.number(temp, { style: "unit", unit: "celsius" }),
+        t("summaryHeap", { heap: kib("heapInternalFree") }),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : t("summaryNoHeartbeat");
   return (
-    <BoardCard title={t("healthTitle")} at={device.heartbeatAt}>
+    <BoardCard title={t("healthTitle")} summary={summary} at={device.heartbeatAt}>
       {hb ? (
         <TwoColumns
           left={[
@@ -183,8 +249,11 @@ export function SoundCard({ device }: { device: DeviceDetail }) {
   const doa = numberOf(last, "doaDeg");
   const level = numberOf(last, "levelDbfs");
   const gain = numberOf(last, "gainDb");
+  const summary = last
+    ? [state ? t(`state_${state}`) : null, level === undefined ? null : t("dbfs", { value: level })].filter(Boolean).join(" · ")
+    : t("summaryNoTelemetry");
   return (
-    <BoardCard title={t("soundTitle")}>
+    <BoardCard title={t("soundTitle")} summary={summary}>
       {last ? (
         <>
           {state ? <StatePill tone={state === "LISTEN" ? "idle" : "good"}>{t(`state_${state}`)}</StatePill> : null}
@@ -211,8 +280,16 @@ export function SoundCard({ device }: { device: DeviceDetail }) {
 /** Board C's sensors as its latest report gave them, in words: no chart and no drawn map (KEHOACH 10.12). */
 export function SensorsCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("devices");
+  const gps = objectOf(device.sensors, "gps");
+  const ir = objectOf(device.sensors, "ir");
+  const summary = [
+    ir ? (ir.active === true ? t("irActive") : t("irIdle")) : null,
+    gps ? t("summarySatellites", { used: numberOf(gps, "satellites") ?? 0 }) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <BoardCard title={t("sensorsTitle")} at={device.sensorsAt}>
+    <BoardCard title={t("sensorsTitle")} summary={summary} at={device.sensorsAt}>
       <SensorFacts sensors={device.sensors} />
     </BoardCard>
   );
@@ -291,8 +368,11 @@ export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: b
   const c = useTranslations("commands");
   const [sending, setSending] = useState(false);
   const [code, line] = device.commandsRefusal?.split(":") ?? [];
+  const summary = device.commandSet
+    ? [device.commandSet.name, code ? c("refused") : device.commandsBehind ? c("behind") : null].filter(Boolean).join(" · ")
+    : t("noCommandSet");
   return (
-    <BoardCard title={t("commandsTitle")} at={device.commandsSentAt}>
+    <BoardCard title={t("commandsTitle")} summary={summary} at={device.commandsSentAt}>
       {device.commandSet ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -331,8 +411,12 @@ export function EventsCard({ device }: { device: DeviceDetail }) {
   const format = useFormatter();
   const kinds = new Set(["WAKE", "COMMAND", "REJECT", "ERROR", "CAPTURE"]);
   const codeText = (code: string) => (t.has(`boardCode_${code}` as never) ? t(`boardCode_${code}` as never) : t("eventCode", { code }));
+  const newest = device.events[0];
+  const summary = newest
+    ? `${format.dateTime(new Date(newest.receivedAt), stampOptions(new Date(newest.receivedAt)))} · ${kinds.has(newest.kind) ? t(`event_${newest.kind}`) : newest.kind}`
+    : t("noEvents");
   return (
-    <BoardCard title={t("eventsTitle")}>
+    <BoardCard title={t("eventsTitle")} summary={summary}>
       {device.events.length === 0 ? (
         <Quiet icon={<PulseIcon size={16} className="shrink-0" aria-hidden />}>
           {device.status === "PENDING" ? t("noEventsPending") : t("noEvents")}
@@ -455,7 +539,7 @@ export function SpeakersCard({ device }: { device: DeviceDetail }) {
   });
   if (!roster) {
     return (
-      <BoardCard title={t("speakersTitle")}>
+      <BoardCard title={t("speakersTitle")} summary={t("speakersNone")}>
         <Quiet icon={<UsersThreeIcon size={16} className="shrink-0" aria-hidden />}>{t("speakersNone")}</Quiet>
       </BoardCard>
     );
@@ -463,8 +547,9 @@ export function SpeakersCard({ device }: { device: DeviceDetail }) {
   const waiting = sent > roster.version;
   // Checking with nobody's voiceprint refuses every command (SPEAKER_UNENROLLED), so it is not offered.
   const unusable = !roster.check && !roster.speakers.some((person) => person.enrolled);
+  const summary = [roster.check ? t("summaryCheckOn") : t("summaryCheckOff"), t("summaryPeople", { count: roster.speakers.length })].join(" · ");
   return (
-    <BoardCard title={t("speakersTitle")} at={device.rosterAt}>
+    <BoardCard title={t("speakersTitle")} summary={summary} at={device.rosterAt}>
       <div className="flex flex-col gap-1">
         <Switch
           label={t("speakersCheck")}

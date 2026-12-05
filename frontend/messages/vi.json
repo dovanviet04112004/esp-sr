@@ -431,7 +431,16 @@
     "groupRemoveTitle": "Xoá nhóm {name}?",
     "groupRemoveAsk": "Nhóm mất, {count, plural, other {# board}} của nó vẫn ở trong sổ.",
     "groupRemoveNote": "Board không bị đổi gì; chỉ cái tên gom chúng lại mất đi.",
-    "boardCode_SAMPLE_FAIL": "board không ghi được mẫu ra thẻ"
+    "boardCode_SAMPLE_FAIL": "board không ghi được mẫu ra thẻ",
+    "summaryCrashed": "Lần khởi động lại trước vì lỗi",
+    "summaryRan": "Chạy {ran}",
+    "summaryHeap": "RAM nội còn {heap}",
+    "summaryNoHeartbeat": "Chưa có nhịp tim",
+    "summaryNoTelemetry": "Board không đang gửi",
+    "summarySatellites": "{used, plural, other {# vệ tinh}}",
+    "summaryCheckOn": "Kiểm giọng bật",
+    "summaryCheckOff": "Kiểm giọng tắt",
+    "summaryPeople": "{count, plural, =0 {chưa có ai} other {# người}}"
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -1311,7 +1320,8 @@
     "updateGroup": "Cập nhật cả nhóm ({count, number})",
     "updateGroupTitle": "Cập nhật cả nhóm {name}?",
     "latestOfGroup": "Chỉ tính board của nhóm {name}.",
-    "latestGroupEmpty": "Nhóm này chưa có board nào thuộc chip và loại board đã có bản phát hành."
+    "latestGroupEmpty": "Nhóm này chưa có board nào thuộc chip và loại board đã có bản phát hành.",
+    "boardBroke": "Lần cập nhật trước chưa xong"
   },
   "phrases": {
     "title": "Câu cần dạy",
@@ -1851,7 +1861,9 @@
     "assignAnyTitle": "Giao thu",
     "toPhrases": "Thêm câu ở trang Câu cần dạy",
     "peopleEmpty": "Chưa ai có phiếu đồng ý còn hiệu lực.",
-    "toSpeakers": "Thêm người nói"
+    "toSpeakers": "Thêm người nói",
+    "summaryNone": "Chưa ai được giao thu",
+    "summaryPeople": "{count, plural, other {# người}} · {busy, plural, =0 {không ai đang thu} other {# đang thu}}"
   },
   "boardSettings": {
     "title": "Cài đặt board",
@@ -1898,6 +1910,9 @@
     "lastJOINBUSY": "Board đang bận đổi mạng khi nhận “{ssid}”. Thử lại sau ít phút.",
     "lastFORGETREFUSED": "Không quên được “{ssid}” từ xa: board đang dùng mạng này.",
     "lastFORGETBUSY": "Board đang bận đổi mạng khi được bảo quên “{ssid}”. Thử lại sau ít phút.",
-    "lastOther": "Lệnh Wi-Fi cho “{ssid}”: {result}."
+    "lastOther": "Lệnh Wi-Fi cho “{ssid}”: {result}.",
+    "summaryVolume": "Âm lượng {value}%",
+    "summaryWifi": "Wi-Fi {ssid}",
+    "summaryNoWifi": "Chưa nối Wi-Fi"
   }
 }

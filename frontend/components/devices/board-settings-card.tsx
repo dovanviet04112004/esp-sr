@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, Input, LayerCard, LayerDialog } from "@cloudflare/kumo";
+import { Banner, Button, Input, LayerDialog } from "@cloudflare/kumo";
 import {
   ArrowClockwiseIcon,
   CheckIcon,
@@ -17,6 +17,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
+import { BoardCard } from "@/components/devices/device-cards";
 import { useNotify } from "@/components/ui/notify";
 import { Facts } from "@/components/ui/page";
 import { api } from "@/lib/api";
@@ -64,10 +65,15 @@ export function BoardSettingsCard({ device }: { device: DeviceDetail }) {
   const offline = !device.online;
   const [joining, setJoining] = useState<{ ssid: string; secure: boolean; typed: boolean } | null>(null);
   const [forgetting, setForgetting] = useState<string | null>(null);
+  const summary = [
+    typeof device.volumePercent === "number" ? t("summaryVolume", { value: device.volumePercent }) : null,
+    device.board !== kPageBoard || wifi === null ? null : wifi.joined && wifi.ssid ? t("summaryWifi", { ssid: wifi.ssid }) : t("summaryNoWifi"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <LayerCard>
-      <LayerCard.Secondary>{t("title")}</LayerCard.Secondary>
-      <LayerCard.Primary className="flex flex-col gap-5">
+    <BoardCard title={t("title")} summary={summary}>
+      <div className="flex flex-col gap-5">
         {offline ? <Banner variant="alert" icon={<WarningCircleIcon weight="fill" />} title={t("offline")} /> : null}
         <Volume device={device} disabled={offline} />
         {device.board === kPageBoard ? (
@@ -99,10 +105,10 @@ export function BoardSettingsCard({ device }: { device: DeviceDetail }) {
             <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("wifiHint")}</p>
           </section>
         ) : null}
-      </LayerCard.Primary>
+      </div>
       {joining ? <JoinDialog deviceId={device.deviceId} chosen={joining} remembered={(wifi?.known ?? []).some((one) => one.ssid === joining.ssid)} onClose={() => setJoining(null)} /> : null}
       <ForgetDialog deviceId={device.deviceId} ssid={forgetting} onClose={() => setForgetting(null)} />
-    </LayerCard>
+    </BoardCard>
   );
 }
 

@@ -431,7 +431,16 @@
     "groupRemoveTitle": "Delete group {name}?",
     "groupRemoveAsk": "The group goes; its {count, plural, one {# board stays} other {# boards stay}} in the registry.",
     "groupRemoveNote": "No board changes; only the name gathering them goes.",
-    "boardCode_SAMPLE_FAIL": "the board could not write the sample to its card"
+    "boardCode_SAMPLE_FAIL": "the board could not write the sample to its card",
+    "summaryCrashed": "Last restart was a fault",
+    "summaryRan": "Up {ran}",
+    "summaryHeap": "{heap} internal RAM free",
+    "summaryNoHeartbeat": "No heartbeat yet",
+    "summaryNoTelemetry": "Not streaming",
+    "summarySatellites": "{used, plural, one {# satellite} other {# satellites}}",
+    "summaryCheckOn": "Voice check on",
+    "summaryCheckOff": "Voice check off",
+    "summaryPeople": "{count, plural, =0 {nobody yet} one {# person} other {# people}}"
   },
   "commands": {
     "title": "Command sets",
@@ -1311,7 +1320,8 @@
     "updateGroup": "Update the whole group ({count, number})",
     "updateGroupTitle": "Update the whole group {name}?",
     "latestOfGroup": "Counting the boards of group {name} only.",
-    "latestGroupEmpty": "No board of this group is of a chip and board kind that has releases."
+    "latestGroupEmpty": "No board of this group is of a chip and board kind that has releases.",
+    "boardBroke": "The last update did not finish"
   },
   "phrases": {
     "title": "Phrases",
@@ -1851,7 +1861,9 @@
     "assignAnyTitle": "Give recording work",
     "toPhrases": "Add phrases on the Phrases page",
     "peopleEmpty": "Nobody has a valid consent yet.",
-    "toSpeakers": "Add speakers"
+    "toSpeakers": "Add speakers",
+    "summaryNone": "Nobody given work yet",
+    "summaryPeople": "{count, plural, one {# person} other {# people}} · {busy, plural, =0 {nobody recording} other {# recording}}"
   },
   "boardSettings": {
     "title": "Board settings",
@@ -1898,6 +1910,9 @@
     "lastJOINBUSY": "The board was busy changing networks when “{ssid}” came. Try again in a few minutes.",
     "lastFORGETREFUSED": "Cannot forget “{ssid}” from afar: the board is using it.",
     "lastFORGETBUSY": "The board was busy changing networks when asked to forget “{ssid}”. Try again in a few minutes.",
-    "lastOther": "Wi-Fi order for “{ssid}”: {result}."
+    "lastOther": "Wi-Fi order for “{ssid}”: {result}.",
+    "summaryVolume": "Volume {value}%",
+    "summaryWifi": "Wi-Fi {ssid}",
+    "summaryNoWifi": "No Wi-Fi"
   }
 }
