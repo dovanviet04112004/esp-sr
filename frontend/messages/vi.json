@@ -166,7 +166,7 @@
   },
   "errorPage": {
     "title": "Có lỗi",
-    "lead": "Trang này gặp lỗi khi mở. Thử lại, hoặc về trang chủ.",
+    "lead": "Trang này gặp lỗi khi mở; thử lại hoặc về trang chủ.",
     "home": "Về trang chủ",
     "reference": "Mã lỗi: {digest}"
   },
@@ -446,7 +446,7 @@
   },
   "commands": {
     "title": "Bộ lệnh",
-    "lead": "Câu người dùng nói để board làm việc; mỗi bộ gửi tới một hay nhiều board.",
+    "lead": "Câu board hiểu; mỗi bộ gửi tới một hay nhiều board.",
     "add": "Thêm bộ lệnh",
     "addTitle": "Thêm bộ lệnh",
     "addLead": "Đặt tên, rồi bắt đầu từ bản chép của một bộ có sẵn hay dán một file command_set.",
@@ -512,7 +512,7 @@
     "deleteBody": "Bộ này có {count, number} lệnh.",
     "repeatedIdAt": "Mã này trùng dòng {line, number}",
     "repeatedTextAt": "Câu này trùng dòng {line, number}",
-    "fixFirst": "Sửa các ô báo đỏ rồi mới lưu được",
+    "fixFirst": "Sửa các chỗ báo đỏ rồi mới lưu được",
     "fillFirst": "Còn dòng thiếu mã hay câu",
     "jsonTied": "File có lệnh trùng mã hay trùng câu ở các dòng {lines}; sửa file rồi dán lại.",
     "sent": "Đã gửi tới {count, number} board",
@@ -526,7 +526,8 @@
     "removeManyTitle": "Xoá {count, plural, other {# bộ lệnh}}?",
     "removeManyWarn": "Các bộ không board nào dùng xoá hẳn, không lấy lại được.{kept, plural, =0 {} other { # bộ còn board dùng được giữ.}}",
     "removedMany": "Đã xoá {count, plural, other {# bộ lệnh}}",
-    "removeNoneFree": "Bộ đã chọn đều còn board dùng; gửi bộ khác cho các board ấy trước khi xoá."
+    "removeNoneFree": "Bộ đã chọn đều còn board dùng; gửi bộ khác cho các board ấy trước khi xoá.",
+    "fold": "Thu gọn lệnh này"
   },
   "errors": {
     "RELEASE_NOT_FOUND": "Không có bản phát hành này.",
@@ -536,7 +537,7 @@
     "INTERNAL_ERROR": "Máy chủ gặp lỗi. Thử lại; nếu còn thì báo quản trị viên.",
     "DEPENDENCY_DOWN": "Một dịch vụ máy chủ cần đang không trả lời. Thử lại sau ít phút.",
     "RATE_LIMITED": "Thao tác quá nhanh. Chờ một lát rồi thử lại.",
-    "VALIDATION_FAILED": "Có ô chưa đúng. Xem lại các ô vừa nhập.",
+    "VALIDATION_FAILED": "Có chỗ nhập chưa đúng, xem lại những gì vừa nhập.",
     "FORBIDDEN_ROLE": "Vai của bạn không làm được việc này.",
     "UNAUTHENTICATED": "Phiên đã hết. Đăng nhập lại.",
     "SESSION_CLOSED": "Phiên đã bị đóng. Đăng nhập lại.",
@@ -605,7 +606,7 @@
     "ACTION_NOT_ALLOWED": "Chỉ quản trị đặt được luật gửi lệnh xuống board.",
     "ACTION_NEEDS_BOARD": "Luật về job và mẫu không có board để gửi lệnh.",
     "SCOPE_NOT_ALLOWED": "Phạm vi này không dành cho loại luật hay vai của bạn.",
-    "PARAMS_INVALID": "Tham số của luật chưa đúng, xem lại các ô.",
+    "PARAMS_INVALID": "Tham số của luật chưa đúng, xem lại.",
     "RULE_NOT_FOUND": "Không thấy luật này.",
     "RULE_NOT_YOURS": "Chỉ người đặt luật, hay quản trị, sửa được luật này.",
     "NOTIFICATION_NOT_FOUND": "Không thấy thông báo này.",
@@ -622,7 +623,7 @@
   },
   "users": {
     "title": "Tài khoản",
-    "lead": "Ai đăng nhập được vào hệ và với vai nào. Người dùng cuối là vai Người dùng, chỉ thấy board của mình, và đăng nhập bằng số điện thoại hay email.",
+    "lead": "Ai đăng nhập được vào hệ và với vai nào.",
     "add": "Thêm tài khoản",
     "addTitle": "Thêm tài khoản",
     "addLead": "Đặt mật khẩu đầu tiên rồi đưa cho người ấy; họ tự đổi sau khi đăng nhập.",
@@ -678,7 +679,7 @@
   },
   "audit": {
     "title": "Nhật ký kiểm toán",
-    "lead": "Ai đổi cái gì, lúc nào. Mới nhất lên trước.",
+    "lead": "Ai đổi cái gì và lúc nào, mới nhất trước.",
     "at": "Thời điểm",
     "action": "Việc",
     "subject": "Đối tượng",
@@ -707,7 +708,7 @@
   },
   "system": {
     "title": "Sức khoẻ",
-    "lead": "Dịch vụ api cần, máy chạy job, hàng đợi, ổ đĩa và board; tự đọc lại mỗi {seconds, number} giây.",
+    "lead": "Dịch vụ, máy chạy job, hàng đợi và ổ đĩa; tự đọc lại mỗi {seconds, number} giây.",
     "allGood": "Mọi thứ ổn",
     "problems": "{count, plural, other {# chỗ cần xem}}",
     "checkedAt": "Đọc lúc {time}",
@@ -828,7 +829,7 @@
   },
   "releases": {
     "title": "Bản phát hành",
-    "lead": "Ảnh firmware, ảnh model và ảnh thị giác do máy gửi lên: lượt huấn luyện xong bước phát hành, hay make release ở máy phát triển. Mới nhất lên trước.",
+    "lead": "Bản firmware và ảnh model do máy gửi lên, mới nhất trước.",
     "searchHint": "Tìm phiên bản, board, máy, run, ghi chú, đầu sha256 hay commit",
     "kind": "Loại",
     "kindAll": "Mọi loại",
@@ -897,7 +898,7 @@
   },
   "claim": {
     "title": "Nhận board",
-    "lead": "Link này trao board dưới đây cho một tài khoản. Một tài khoản giữ được nhiều board; board về tài khoản nào thì chỉ tài khoản ấy thấy nó.",
+    "lead": "Link này trao board dưới đây cho một tài khoản.",
     "newAccount": "Tạo tài khoản",
     "haveAccount": "Đã có tài khoản",
     "name": "Tên của bạn",
@@ -952,7 +953,7 @@
   },
   "jobs": {
     "title": "Lệnh nâng cao",
-    "lead": "Một lệnh make lẻ của danh mục, cho kỹ sư cần chạy riêng một bước: test, sàng lọc, chấm. Học cả mô hình ở tab Huấn luyện.",
+    "lead": "Chạy riêng một bước như test, sàng lọc hay chấm.",
     "run": "Chạy lệnh",
     "runTitle": "Chạy một lệnh",
     "runLead": "Chọn lệnh trong danh mục của máy đang chạy, rồi thêm tham số TÊN=giá trị nếu cần.",
@@ -1024,7 +1025,7 @@
   },
   "training": {
     "title": "Huấn luyện",
-    "lead": "Học lại một mô hình trên máy có GPU theo chuỗi đã chốt: dựng đặc trưng, học, lượng tử int8, xuất .espdl, rồi đóng ảnh model thành bản phát hành.",
+    "lead": "Học lại một mô hình trên máy GPU, ra bản phát hành.",
     "onBoard": "Trên board",
     "onBoardValue": "{day} · hàng {row}",
     "onBoardNone": "Chưa có bản nào",
@@ -1115,7 +1116,7 @@
   },
   "captures": {
     "title": "Nhật ký",
-    "lead": "Mọi lần chụp của các board có camera, mới trước: ảnh, khung nhận diện, số đo cảm biến, và lời ghi chú khi có.",
+    "lead": "Mọi lần chụp của board có camera, mới nhất trước.",
     "leadUser": "Mọi lần chụp của board bạn, mới trước: ảnh, khung nhận diện, số đo cảm biến, và lời ghi chú khi có.",
     "searchHint": "Tìm board, vật, ghi chú, ngày như 4/12",
     "filterBoard": "Board",
@@ -1356,7 +1357,7 @@
   },
   "phrases": {
     "title": "Câu cần dạy",
-    "lead": "Câu đánh thức và câu lệnh người nói được nhắc đọc trong phiên thu; câu đã có mẫu chỉ tắt được, không xoá.",
+    "lead": "Câu người thu được nhắc đọc; câu đã có mẫu chỉ tắt được.",
     "add": "Thêm câu",
     "addTitle": "Thêm câu cần dạy",
     "addLead": "Viết đúng như người nói sẽ đọc; câu lệnh mang mã lệnh của bộ lệnh để mẫu gắn đúng lệnh.",
@@ -1550,12 +1551,12 @@
     "more": "Tải thêm ({shown, number}/{total, number})",
     "personLoading": "Người thu",
     "personLead": "Mẫu của người này",
-    "slotsHint": "Bấm một ô có màu để nghe mẫu và xem máy nghe ra gì.",
+    "slotsHint": "Bấm một lần đọc có màu để nghe mẫu và xem máy nghe ra gì.",
     "openPerson": "Xem người thu",
-    "sampleTitle": "Mẫu của ô này",
+    "sampleTitle": "Mẫu của lần đọc này",
     "searchHint": "Tìm theo tên board hay tên người đã ghi tên",
     "openNoMatch": "Không có việc nào khớp",
-    "openNoMatchHint": "Đổi chữ tìm, hay xoá ô tìm để xem mọi việc đang mở.",
+    "openNoMatchHint": "Đổi chữ tìm, hay xoá chữ tìm để xem mọi việc đang mở.",
     "closeMany": "Huỷ {count, plural, other {# việc thu}}",
     "closeManyTitle": "Huỷ {count, plural, other {# việc thu}}?",
     "closeManyWarn": "Board nhận việc rỗng và người đang thu dừng lại; mẫu đã thu vẫn giữ.",
@@ -1636,7 +1637,7 @@
   },
   "datasets": {
     "title": "Phiên bản dữ liệu",
-    "lead": "Mẫu đã nhận đóng băng thành từng phiên bản chia theo người nói, rồi dựng trên máy học.",
+    "lead": "Mẫu đã nhận, đóng băng thành từng phiên bản để học.",
     "create": "Tạo phiên bản",
     "searchHint": "Tìm theo tên, ghi chú",
     "state": "Trạng thái",
@@ -1737,7 +1738,7 @@
   },
   "rules": {
     "title": "Luật nhắc",
-    "lead": "Khi board offline, cảm biến vượt ngưỡng, ảnh có người hay job hỏng, web báo cho người đặt luật.",
+    "lead": "Báo cho bạn khi board mất mạng, cảm biến vượt ngưỡng hay job hỏng.",
     "leadMine": "Khi board của bạn offline, cảm biến vượt ngưỡng hay ảnh có người, web báo cho bạn.",
     "add": "Thêm luật",
     "addTitle": "Thêm luật nhắc",
@@ -1992,7 +1993,7 @@
   "give": {
     "crumb": "Giao thu",
     "title": "Giao thu",
-    "lead": "Chọn các board ở bảng, chọn thu gì ở cột phải, rồi bấm Giao thu. Người thu tự ghi tên trên trang của board; không cần chọn người ở đây.",
+    "lead": "Chọn board ở bảng, chọn thu gì, rồi bấm Giao thu.",
     "colWork": "Việc thu",
     "hasWork": "Đang có việc · {count, plural, =0 {chưa ai ghi tên} other {# người}}",
     "noWork": "Chưa có việc",
@@ -2003,7 +2004,7 @@
     "chosenEvery": "Đã chọn cả {count, plural, other {# board}}",
     "chosen": "Đã chọn {count, plural, other {# board}}",
     "giveTo": "{count, plural, =0 {Giao thu} other {Giao thu cho # board}}",
-    "pickHint": "Tích các board cần thu ở bảng trên; ô ở đầu bảng chọn cả trang.",
+    "pickHint": "Tích các board cần thu ở danh sách trên.",
     "whatTitle": "Thu gì",
     "phrases": "Thu câu nào",
     "phrasesCount": "{count, plural, other {# câu}}",

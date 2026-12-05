@@ -170,6 +170,10 @@ function GiveWork() {
     id: "work",
     header: t("colWork"),
     priority: 1,
+    card: (row) => {
+      const open = works.data?.get(row.deviceId);
+      return open ? t("hasWork", { count: open.people }) : works.data ? t("noWork") : "…";
+    },
     cell: (row) => {
       const open = works.data?.get(row.deviceId);
       return open ? (
@@ -251,7 +255,7 @@ function GiveWork() {
           empty={filtered ? devicesT("noMatch") : t("empty")}
           emptyHint={filtered ? devicesT("noMatchHint") : t("emptyHint")}
           cardLead="device"
-          cardTrailing="work"
+          cardTrailing="state"
           selectable
           chosen={chosen}
           onChosenChange={(next) => {

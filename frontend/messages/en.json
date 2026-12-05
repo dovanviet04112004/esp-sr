@@ -166,7 +166,7 @@
   },
   "errorPage": {
     "title": "Something went wrong",
-    "lead": "This page failed to open. Try again, or go home.",
+    "lead": "This page failed to open; try again or go home.",
     "home": "Go home",
     "reference": "Error reference: {digest}"
   },
@@ -446,7 +446,7 @@
   },
   "commands": {
     "title": "Command sets",
-    "lead": "What people say to make a board act; each set goes to one or many boards.",
+    "lead": "What boards understand; each set goes to one or more boards.",
     "add": "Add a command set",
     "addTitle": "Add a command set",
     "addLead": "Name it, then start from a copy of a set or paste a command_set file.",
@@ -512,7 +512,7 @@
     "deleteBody": "This set holds {count, number} commands.",
     "repeatedIdAt": "Line {line, number} has this id",
     "repeatedTextAt": "Line {line, number} has this line",
-    "fixFirst": "Fix the fields marked red before saving",
+    "fixFirst": "Fix the places marked red before saving",
     "fillFirst": "A line still lacks its id or its words",
     "jsonTied": "The file repeats an id or a line at commands {lines}; fix it and paste again.",
     "sent": "Sent to {count, plural, one {# board} other {# boards}}",
@@ -526,7 +526,8 @@
     "removeManyTitle": "Delete {count, plural, one {# command set} other {# command sets}}?",
     "removeManyWarn": "Sets no board uses go for good.{kept, plural, =0 {} one { # set still in use stays.} other { # sets still in use stay.}}",
     "removedMany": "Deleted {count, plural, one {# command set} other {# command sets}}",
-    "removeNoneFree": "Every chosen set is still in use; send those boards another set before deleting."
+    "removeNoneFree": "Every chosen set is still in use; send those boards another set before deleting.",
+    "fold": "Fold this command"
   },
   "errors": {
     "RELEASE_NOT_FOUND": "There is no such build.",
@@ -536,7 +537,7 @@
     "INTERNAL_ERROR": "The server hit an error. Try again; if it stays, tell an administrator.",
     "DEPENDENCY_DOWN": "A service the server needs is not answering. Try again in a few minutes.",
     "RATE_LIMITED": "Too many tries. Wait a moment and try again.",
-    "VALIDATION_FAILED": "A field is not right. Check what was entered.",
+    "VALIDATION_FAILED": "Something entered is not right; check what you just typed.",
     "FORBIDDEN_ROLE": "Your role cannot do this.",
     "UNAUTHENTICATED": "The session has ended. Sign in again.",
     "SESSION_CLOSED": "The session was closed. Sign in again.",
@@ -605,7 +606,7 @@
     "ACTION_NOT_ALLOWED": "Only an administrator may set a rule that sends orders to a board.",
     "ACTION_NEEDS_BOARD": "A rule about jobs and samples has no board to order.",
     "SCOPE_NOT_ALLOWED": "This scope is not open to this kind of rule or to your role.",
-    "PARAMS_INVALID": "The rule's settings are not right; check the fields.",
+    "PARAMS_INVALID": "The rule's settings are not right; check them.",
     "RULE_NOT_FOUND": "This rule was not found.",
     "RULE_NOT_YOURS": "Only the rule's owner, or an administrator, may change it.",
     "NOTIFICATION_NOT_FOUND": "This notification was not found.",
@@ -622,7 +623,7 @@
   },
   "users": {
     "title": "Accounts",
-    "lead": "Who can sign in, and as what. End users hold the User role, see only their own boards, and sign in by phone or email.",
+    "lead": "Who can sign in, and with which role.",
     "add": "Add an account",
     "addTitle": "Add an account",
     "addLead": "Set a first password and hand it over; they change it after signing in.",
@@ -678,7 +679,7 @@
   },
   "audit": {
     "title": "Audit trail",
-    "lead": "Who changed what, and when. Newest first.",
+    "lead": "Who changed what and when, newest first.",
     "at": "When",
     "action": "Action",
     "subject": "Subject",
@@ -707,7 +708,7 @@
   },
   "system": {
     "title": "Health",
-    "lead": "Services the api needs, job machines, the queue, disk and boards; read again every {seconds, number} seconds.",
+    "lead": "Services, job machines, the queue and the disks; read again every {seconds, number} seconds.",
     "allGood": "All good",
     "problems": "{count, plural, one {# thing to look at} other {# things to look at}}",
     "checkedAt": "Read at {time}",
@@ -828,7 +829,7 @@
   },
   "releases": {
     "title": "Builds",
-    "lead": "Firmware, models and vision images machines send: a training run's release step, or make release on a developer's machine. Newest first.",
+    "lead": "Firmware and model images machines sent, newest first.",
     "searchHint": "Search version, board, machine, run, note, or the start of a sha256 or commit",
     "kind": "Kind",
     "kindAll": "All kinds",
@@ -897,7 +898,7 @@
   },
   "claim": {
     "title": "Take a board",
-    "lead": "This link gives the board below to an account. One account can hold many boards; only the account a board belongs to sees it.",
+    "lead": "This link hands the board below to one account.",
     "newAccount": "New account",
     "haveAccount": "I have an account",
     "name": "Your name",
@@ -952,7 +953,7 @@
   },
   "jobs": {
     "title": "Advanced goals",
-    "lead": "One make goal of the catalogue, for engineers running a single step: tests, screening, scoring. Train a whole model on the Training tab.",
+    "lead": "Run one step on its own, such as a test, a screening or a score.",
     "run": "Run a goal",
     "runTitle": "Run a goal",
     "runLead": "Pick a goal from a running machine's catalogue, then add NAME=value parameters if needed.",
@@ -1024,7 +1025,7 @@
   },
   "training": {
     "title": "Training",
-    "lead": "Train a model again on a GPU machine with its fixed chain: features, training, int8 quantisation, the .espdl, then a models image as a build.",
+    "lead": "Train a model again on a GPU machine, ending in a release.",
     "onBoard": "On the board",
     "onBoardValue": "{day} · row {row}",
     "onBoardNone": "No build yet",
@@ -1115,7 +1116,7 @@
   },
   "captures": {
     "title": "Journal",
-    "lead": "Every capture of the camera boards, newest first: picture, detected boxes, sensors, and the voice note when there is one.",
+    "lead": "Every capture of the boards with a camera, newest first.",
     "leadUser": "Every capture of your boards, newest first: picture, detected boxes, sensors, and the voice note when there is one.",
     "searchHint": "Search board, object, note, a day like 4/12",
     "filterBoard": "Board",
@@ -1356,7 +1357,7 @@
   },
   "phrases": {
     "title": "Phrases",
-    "lead": "The wake and command phrases speakers are asked to read; a phrase with samples can only be switched off, not deleted.",
+    "lead": "What recorders are asked to read; a phrase with samples can only be turned off.",
     "add": "Add phrase",
     "addTitle": "Add a phrase",
     "addLead": "Write it as the speaker will say it; a command phrase carries the command id so its samples carry the command.",
@@ -1550,9 +1551,9 @@
     "more": "Load more ({shown, number}/{total, number})",
     "personLoading": "Recorder",
     "personLead": "This person's samples",
-    "slotsHint": "Press a coloured slot to hear its sample and what the machine heard.",
+    "slotsHint": "Press a coloured reading to hear the sample and what the machine heard.",
     "openPerson": "See the recorder",
-    "sampleTitle": "This slot's sample",
+    "sampleTitle": "Sample of this reading",
     "searchHint": "Search by board name or by a person who signed up",
     "openNoMatch": "No work matches",
     "openNoMatchHint": "Change the search, or clear it to see all open work.",
@@ -1636,7 +1637,7 @@
   },
   "datasets": {
     "title": "Dataset versions",
-    "lead": "Accepted samples frozen into versions split by speaker, then built on a training machine.",
+    "lead": "Accepted samples, frozen into versions to train on.",
     "create": "New version",
     "searchHint": "Search by name or note",
     "state": "State",
@@ -1737,7 +1738,7 @@
   },
   "rules": {
     "title": "Reminder rules",
-    "lead": "When a board goes offline, a sensor passes a mark, a picture holds a person or a job fails, the web tells the rule's owner.",
+    "lead": "Tells you when a board drops off, a sensor crosses a line or a job fails.",
     "leadMine": "When your board goes offline, a sensor passes a mark or a picture holds a person, the web tells you.",
     "add": "Add rule",
     "addTitle": "Add a reminder rule",
@@ -1992,7 +1993,7 @@
   "give": {
     "crumb": "Give work",
     "title": "Give recording work",
-    "lead": "Pick boards in the table, pick what to record on the right, then press Give work. Recorders sign themselves up on the board's page; nobody is picked here.",
+    "lead": "Pick boards in the table, pick what to record, then press Give.",
     "colWork": "Recording work",
     "hasWork": "Has work · {count, plural, =0 {nobody signed up} one {# person} other {# people}}",
     "noWork": "No work",
@@ -2003,7 +2004,7 @@
     "chosenEvery": "All {count, plural, one {# board} other {# boards}} picked",
     "chosen": "{count, plural, one {# board} other {# boards}} picked",
     "giveTo": "{count, plural, =0 {Give work} one {Give work to # board} other {Give work to # boards}}",
-    "pickHint": "Tick the boards to record on in the table above; the box at the head of the table picks the whole page.",
+    "pickHint": "Tick the boards to record in the list above.",
     "whatTitle": "What to record",
     "phrases": "Which phrases",
     "phrasesCount": "{count, plural, one {# phrase} other {# phrases}}",
