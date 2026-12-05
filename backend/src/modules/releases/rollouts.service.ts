@@ -532,7 +532,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     if (device.chip !== release.chip || device.board !== release.board) {
       return "RELEASE_WRONG_TARGET";
     }
-    if (runs(device, release)) {
+    if (!behind(device, release)) {
       return "RELEASE_ALREADY_RUNNING";
     }
     if (release.kind !== "FIRMWARE" && release.minFwVersion && !atLeast(device.fwVersion, release.minFwVersion)) {

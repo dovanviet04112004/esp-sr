@@ -298,6 +298,12 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
       assert.equal(row.update, null, "0.9.1 is ahead of the newest release, not behind it");
       const listed = (await as("engineer").get(`/api/devices?show=update&search=${ahead}`)).body.rows as unknown[];
       assert.equal(listed.length, 0);
+      const card = (await as("engineer").get(`/api/rollouts/${ahead}`)).body as { newest: { release: { kind: string }; refusal: string | null }[] };
+      assert.deepEqual(
+        card.newest.filter((one) => one.release.kind === "FIRMWARE").map((one) => one.refusal),
+        ["RELEASE_ALREADY_RUNNING"],
+        "the card offers no firmware older than the board's",
+      );
     } finally {
       await db.device.delete({ where: { deviceId: ahead } });
     }
