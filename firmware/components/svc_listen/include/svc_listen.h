@@ -60,6 +60,12 @@ typedef struct {
  */
 esp_err_t svc_listen_init(const svc_listen_config_t *cfg);
 
+/** Ask for a new wake threshold; nhan_task takes it at its next hop (KEHOACH 5.3, 7.3).
+ *  @ctx any | non-blocking, one atomic store
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG permille 0 or past 1000
+ */
+esp_err_t svc_listen_request_wake(uint16_t permille);
+
 /** Read a command set into the spare table, prepare it and listen with it; the old one stays on failure.
  *  @ctx nhan_task | blocking: lang_vi about 1.2 ms a command, then prepare | while svc_listen_busy is false
  *  @param unreadable set to the index of the first line lang_vi cannot read

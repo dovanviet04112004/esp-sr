@@ -153,7 +153,8 @@ static atomic_bool s_diverting;
 // An enrolment running: xac_task writes it, nhan_task reads it to open windows with no wake (KEHOACH 5.4).
 static atomic_bool s_enrolling;
 // A command turned down for its speaker: reject_as sets it, svc_listen_feed takes it (FREERTOS.md 8.16).
-static _Atomic uint32_t s_rearm_gen; // LENH generation a speaker reject reopens, 0 none
+static _Atomic uint32_t s_rearm_gen;  // LENH generation a speaker reject reopens, 0 none
+static _Atomic uint16_t s_wake_asked; // dieu_task's wake threshold for nhan_task, 0 none
 
 static void *take(size_t bytes)
 {
@@ -351,6 +352,13 @@ static esp_err_t build_lexicon(const svc_listen_commands_t *c, table_t *t, uint1
     return ESP_OK;
 }
 
+static void set_wake_th(uint16_t permille)
+{
+    s.wake_th = permille;
+    s.repeat_th =
+        CONFIG_SVC_LISTEN_WAKE_REPEAT_PERMILLE < permille ? CONFIG_SVC_LISTEN_WAKE_REPEAT_PERMILLE : permille;
+}
+
 esp_err_t svc_listen_init(const svc_listen_config_t *cfg)
 {
     if (s.ready) { return ESP_ERR_INVALID_STATE; }
@@ -389,9 +397,7 @@ esp_err_t svc_listen_init(const svc_listen_config_t *cfg)
     s.margin = cfg->margin_permille;
     s.syllable = cfg->syllable_permille;
     s.wake = ai_engine_has(AI_ENGINE_MODEL_WAKE);
-    s.wake_th = cfg->wake_permille;
-    s.repeat_th = CONFIG_SVC_LISTEN_WAKE_REPEAT_PERMILLE < s.wake_th ? CONFIG_SVC_LISTEN_WAKE_REPEAT_PERMILLE
-                                                                     : s.wake_th;
+    set_wake_th(cfg->wake_permille);
     s.mark_th = s.wake_th;
     s.tries = CONFIG_SVC_LISTEN_COMMAND_TRIES;
     s.armed = true;
@@ -405,6 +411,13 @@ esp_err_t svc_listen_init(const svc_listen_config_t *cfg)
                              ((uint64_t)MS_PER_S * GEN_GRID_HOP_SAMPLES));
     s.spk.enrol_window_us = (int64_t)cfg->enrol_window_s * US_PER_S;
     s.ready = true;
+    return ESP_OK;
+}
+
+esp_err_t svc_listen_request_wake(uint16_t permille)
+{
+    if (permille == 0 || permille > PERMILLE_MAX) { return ESP_ERR_INVALID_ARG; }
+    atomic_store(&s_wake_asked, permille);
     return ESP_OK;
 }
 
@@ -803,6 +816,8 @@ esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, 
     s.next_seq = seq + 1;
     const uint32_t rearm_gen = atomic_exchange(&s_rearm_gen, 0);
     if (rearm_gen != 0) { rearm(seq, rearm_gen); }
+    const uint16_t wake_asked = atomic_exchange(&s_wake_asked, 0);
+    if (wake_asked != 0) { set_wake_th(wake_asked); }
     const size_t slot = seq % RING_HOPS;
     if (s.pcm_ring != NULL) { memcpy(s.pcm_ring[slot], pcm, sizeof(s.pcm_ring[slot])); }
     to_float(pcm, s.hop);
