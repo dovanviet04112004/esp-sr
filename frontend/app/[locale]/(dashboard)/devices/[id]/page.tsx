@@ -103,17 +103,21 @@ function Device() {
           <AsideCard title={t("factsTitle")}>
             {held ? (
               <Facts
-                rows={[
-                  [t("registry"), <StatePill key="s" tone={waiting ? "waiting" : "good"}>{t(`status${held.status}`)}</StatePill>],
-                  [t("owner"), held.owner ? held.owner.name : <span className="text-kumo-subtle">{t("ownerNone")}</span>],
-                  [t("chip"), <ChipLabel key="c" chip={held.chip} board={held.board} />],
-                  [t("colFw"), <span key="f" className="font-mono text-sm">{held.fwVersion ?? common("empty")}</span>],
-                  [t("models"), <span key="m" className="font-mono text-sm">{held.modelsVersion ?? common("empty")}</span>],
-                  ...(hasCamera(held)
-                    ? ([[t("vision"), <span key="v" className="font-mono text-sm">{held.visionVersion ?? common("empty")}</span>]] as [string, ReactNode][])
-                    : []),
-                  [t("colSeen"), seen(held.lastSeenAt)],
-                ]}
+                rows={
+                  staff
+                    ? [
+                        [t("registry"), <StatePill key="s" tone={waiting ? "waiting" : "good"}>{t(`status${held.status}`)}</StatePill>],
+                        [t("owner"), held.owner ? held.owner.name : <span className="text-kumo-subtle">{t("ownerNone")}</span>],
+                        [t("chip"), <ChipLabel key="c" chip={held.chip} board={held.board} />],
+                        [t("colFw"), <span key="f" className="font-mono text-sm">{held.fwVersion ?? common("empty")}</span>],
+                        [t("models"), <span key="m" className="font-mono text-sm">{held.modelsVersion ?? common("empty")}</span>],
+                        ...(hasCamera(held)
+                          ? ([[t("vision"), <span key="v" className="font-mono text-sm">{held.visionVersion ?? common("empty")}</span>]] as [string, ReactNode][])
+                          : []),
+                        [t("colSeen"), seen(held.lastSeenAt)],
+                      ]
+                    : [[t("colSeen"), seen(held.lastSeenAt)]]
+                }
               />
             ) : (
               <div className="flex flex-col gap-3">
@@ -157,7 +161,7 @@ function Device() {
             {tab === "status" ? (
               <>
                 {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
-                <HealthCard device={held} />
+                {staff ? <HealthCard device={held} /> : null}
                 {held.telemetry ? <SoundCard device={held} /> : null}
                 {held.sensors ? <SensorsCard device={held} /> : null}
                 <LatestCaptureCard deviceId={held.deviceId} camera={hasCamera(held)} />

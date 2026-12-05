@@ -125,14 +125,16 @@ export function useDeviceColumns(staff: boolean): Column<DeviceRow>[] {
     },
     { id: "memory", header: t("colMemory"), priority: 3, numeric: true, cell: (row) => kib(numberOf(row.heartbeat, "heapInternalMin")) },
   ];
-  if (staff) {
-    columns.splice(2, 0, {
-      id: "owner",
-      header: t("colOwner"),
-      priority: 3,
-      truncate: true,
-      cell: (row) => (row.owner ? row.owner.name : <span className="text-kumo-subtle">{t("ownerNone")}</span>),
-    });
+  if (!staff) {
+    // A USER sees no technical part of a board (KEHOACH 10.4).
+    return columns.filter((one) => one.id === "device" || one.id === "state" || one.id === "seen");
   }
+  columns.splice(2, 0, {
+    id: "owner",
+    header: t("colOwner"),
+    priority: 3,
+    truncate: true,
+    cell: (row) => (row.owner ? row.owner.name : <span className="text-kumo-subtle">{t("ownerNone")}</span>),
+  });
   return columns;
 }

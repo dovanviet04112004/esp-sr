@@ -176,16 +176,16 @@ function DevicesList() {
               },
               counts: tally ? { "": tally.all, online: tally.online, offline: tally.offline, pending: tally.pending, update: tally.update } : undefined,
             },
-            {
-              key: "chip",
-              label: t("chip"),
-              value: url.chip,
-              onChange: (next) => setUrl({ chip: next }),
-              items: { "": t("chipAll"), ...CHIP_NAME },
-              counts: tally ? { "": tally.all, ...tally.chips } : undefined,
-            },
             ...(staff
               ? [
+                  {
+                    key: "chip",
+                    label: t("chip"),
+                    value: url.chip,
+                    onChange: (next: string) => setUrl({ chip: next }),
+                    items: { "": t("chipAll"), ...CHIP_NAME },
+                    counts: tally ? { "": tally.all, ...tally.chips } : undefined,
+                  },
                   {
                     key: "set",
                     label: t("commandSet"),

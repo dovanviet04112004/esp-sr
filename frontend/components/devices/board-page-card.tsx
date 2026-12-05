@@ -1,13 +1,15 @@
 "use client";
 
-import { Button } from "@cloudflare/kumo";
-import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
+import { Button, LinkButton } from "@cloudflare/kumo";
+import { ArrowSquareOutIcon, ArrowsClockwiseIcon } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 
 import { useNotify } from "@/components/ui/notify";
 import { AsideCard, Facts } from "@/components/ui/page";
 import { api } from "@/lib/api";
+import { useSession } from "@/lib/auth";
 import { DEVICE_KEYS, type DeviceDetail } from "@/lib/socket";
 
 interface WebPin {
@@ -29,25 +31,27 @@ export function BoardPageCard({ device }: { device: DeviceDetail }) {
     },
     onError: notify.failed,
   });
-  const address = device.ip ? `http://${device.ip}/` : null;
+  const { user } = useSession();
+  const staff = user?.role !== "USER";
+  const address = device.ip && device.online ? `http://${device.ip}/` : null;
   const owned = device.owner !== null;
   return (
     <AsideCard title={t("pageTitle")}>
       <div className="flex flex-col gap-3">
+        {address ? (
+          <LinkButton href={address} target="_blank" rel="noreferrer" variant="secondary" icon={ArrowSquareOutIcon} className="justify-center">
+            {t("pageOpen")}
+          </LinkButton>
+        ) : (
+          <Button variant="secondary" icon={ArrowSquareOutIcon} className="justify-center" disabled>
+            {t("pageNoAddress")}
+          </Button>
+        )}
         <Facts
           rows={[
-            [
-              t("pageAddress"),
-              address && device.online ? (
-                <a key="a" href={address} target="_blank" rel="noreferrer" className="font-mono text-sm text-kumo-link hover:underline">
-                  {address}
-                </a>
-              ) : (
-                <span key="a" className="text-kumo-subtle">
-                  {t("pageNoAddress")}
-                </span>
-              ),
-            ],
+            ...(staff && address
+              ? ([[t("pageAddress"), <span key="a" className="font-mono text-sm">{address}</span>]] as [string, ReactNode][])
+              : []),
             [
               t("pagePassword"),
               device.webPin ? (
