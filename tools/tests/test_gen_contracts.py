@@ -39,6 +39,39 @@ static char *read_all(FILE *f)
     return buf;
 }
 
+static int pieces;
+static int fail_at = -1;
+
+static bool to_stdout(void *ctx, const char *text, size_t bytes, bool last)
+{
+    (void) ctx;
+    (void) last;
+    if (pieces++ == fail_at) { return false; }
+    return fwrite(text, 1, bytes, stdout) == bytes;
+}
+
+// w, f: web_state written through 7 bytes, f failing the second flush; i: wifi_state; x: web_state by cJSON.
+static int written(char mode, cJSON *in)
+{
+    static web_state_t web;
+    static wifi_state_t wifi;
+    char small[7];
+    gen_json_out_t out = {.buf = small, .cap = sizeof(small), .flush = to_stdout};
+    if (mode == 'f') { fail_at = 1; }
+    if (mode == 'i') {
+        if (!wifi_state_from_json(in, &wifi)) { return 3; }
+        wifi_state_write(&wifi, &out);
+    } else {
+        if (!web_state_from_json(in, &web)) { return 3; }
+        if (mode == 'x') {
+            fputs(cJSON_PrintUnformatted(web_state_to_json(&web)), stdout);
+            return 0;
+        }
+        web_state_write(&web, &out);
+    }
+    return gen_json_end(&out) ? 0 : 7;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) { return 2; }
@@ -56,6 +89,8 @@ int main(int argc, char **argv)
         static device_cmd_t d;
         if (!device_cmd_from_json(in, &d)) { return 3; }
         text = cJSON_PrintUnformatted(device_cmd_to_json(&d));
+    } else if (strchr("wfix", argv[1][0]) != NULL) {
+        return written(argv[1][0], in);
     } else if (argv[1][0] == 'p') {
         char topic[GEN_TOPIC_MAX_LEN + 1];
         if (!gen_topic_event("sr-3485188f7a70", topic, sizeof(topic))) { return 4; }
@@ -246,6 +281,45 @@ class GeneratedCTests(unittest.TestCase):
         bad = {"deviceId": "sr-3485188f7a70", "seq": 1, "state": "LISTEN", "samples": [sample] * 11}
         self.assertEqual(self.run_probe("t", bad).returncode, 3)
 
+    def test_a_page_state_written_through_a_tiny_buffer_matches_cjson(self) -> None:
+        state = self.page_state()
+        written = self.run_probe("w", state)
+        self.assertEqual(written.returncode, 0, written.stderr)
+        self.assertEqual(json.loads(written.stdout), state)
+        self.assertEqual(written.stdout, self.run_probe("x", state).stdout, "byte for byte what cJSON prints")
+
+    def test_the_largest_page_state_the_schema_allows_is_written_whole(self) -> None:
+        loaded = dict(gen_contracts.schemas())
+        state = largest(loaded["web_state"], loaded)
+        written = self.run_probe("w", state)
+        self.assertEqual(written.returncode, 0, written.stderr)
+        self.assertEqual(json.loads(written.stdout), state)
+        self.assertEqual(len(written.stdout), gen_contracts.text_max(loaded["web_state"], loaded))
+
+    def test_the_largest_wifi_state_meets_its_generated_bound(self) -> None:
+        loaded = dict(gen_contracts.schemas())
+        state = largest(loaded["wifi_state"], loaded)
+        written = self.run_probe("i", state)
+        self.assertEqual(written.returncode, 0, written.stderr)
+        self.assertEqual(json.loads(written.stdout), state)
+        self.assertEqual(len(written.stdout), gen_contracts.text_max(loaded["wifi_state"], loaded))
+
+    def test_a_failed_flush_stops_the_writing(self) -> None:
+        failed = self.run_probe("f", self.page_state())
+        self.assertEqual(failed.returncode, 7)
+        self.assertEqual(len(failed.stdout), 7, "only the piece ahead of the failure went out")
+
+    def page_state(self) -> dict:
+        return {
+            "deviceId": "sr-30eda01e4630",
+            "online": True,
+            "pinSet": False,
+            "results": [],
+            "wifi": {"ssid": 'nh\u00e0 "B\u1ea3y"\\\n', "joined": True, "ap": False, "scanning": False, "rssiDbm": -61},
+            "settings": {"volume": 70, "volumeMin": 20},
+            "status": {"fw": "0.1.2"},
+        }
+
     def test_topics_build_and_match(self) -> None:
         result = self.run_probe("p")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -253,6 +327,25 @@ class GeneratedCTests(unittest.TestCase):
         self.assertEqual(topic, "sr/sr-3485188f7a70/up/event")
         self.assertEqual(int(grid_hash), gen_contracts.grid_values()["grid_hash"])
         self.assertEqual(int(channels), 3)
+
+
+def largest(node: dict, loaded: dict[str, dict]) -> object:
+    """The instance of node whose written text is longest: every field, item and byte the schema allows."""
+    if "$ref" in node:
+        return largest(loaded[node["$ref"]], loaded)
+    if "enum" in node:
+        return max(node["enum"], key=lambda one: len(one.encode()))
+    kind = node["type"]
+    if kind == "string":
+        ascii_only = gen_contracts.string_bytes(node) == node["maxLength"]
+        return ("a" if ascii_only else "\U0001f600") * node["maxLength"]
+    if kind == "integer":
+        return max((node["minimum"], node["maximum"]), key=lambda one: len(str(one)))
+    if kind == "boolean":
+        return False
+    if kind == "array":
+        return [largest(node["items"], loaded)] * node["maxItems"]
+    return {key: largest(value, loaded) for key, value in node["properties"].items()}
 
 
 class TypeScriptEmitterTests(unittest.TestCase):

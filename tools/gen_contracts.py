@@ -1052,6 +1052,138 @@ def fields_of(node: dict) -> list[Field]:
     return [Field(k, snake(k), v, k in required) for k, v in node.get("properties", {}).items()]
 
 
+JSON_WRITER_C = r"""
+/** Where a generated _write puts JSON: text fills buf, flush takes it whenever buf is full and once more at
+ *  gen_json_end with last set; a flush that returns false stops the rest. Nothing is allocated.
+ */
+typedef struct {
+    char *buf;
+    size_t cap;
+    size_t used;
+    bool (*flush)(void *ctx, const char *text, size_t bytes, bool last);
+    void *ctx;
+    bool failed;
+} gen_json_out_t;
+
+/** Append bytes, handing a full buffer to out->flush first.
+ *  @ctx the writer's task | blocking as long as out->flush | nothing once a flush failed
+ */
+static inline void gen_json_put(gen_json_out_t *out, const char *text, size_t bytes)
+{
+    while (bytes > 0 && !out->failed) {
+        if (out->used == out->cap) {
+            out->failed = !out->flush(out->ctx, out->buf, out->used, false);
+            out->used = 0;
+            continue;
+        }
+        const size_t room = out->cap - out->used;
+        const size_t n = bytes < room ? bytes : room;
+        memcpy(out->buf + out->used, text, n);
+        out->used += n;
+        text += n;
+        bytes -= n;
+    }
+}
+
+/** Hand what buf holds to out->flush as the last piece.
+ *  @ctx the writer's task | blocking as long as out->flush
+ *  @ret false when this flush or an earlier one failed
+ */
+static inline bool gen_json_end(gen_json_out_t *out)
+{
+    if (!out->failed) { out->failed = !out->flush(out->ctx, out->buf, out->used, true); }
+    out->used = 0;
+    return !out->failed;
+}
+
+/** Append a JSON string: quote, backslash and control bytes escaped as cJSON does, other bytes as they are.
+ *  @ctx the writer's task | blocking as long as out->flush
+ */
+static inline void gen_json_text(gen_json_out_t *out, const char *s)
+{
+    static const char hex[] = "0123456789abcdef";
+    gen_json_put(out, "\"", 1);
+    const char *run = s;
+    for (; *s != '\0'; s++) {
+        const unsigned char c = (unsigned char) *s;
+        if (c >= 0x20 && c != '"' && c != '\\') { continue; }
+        gen_json_put(out, run, (size_t) (s - run));
+        char esc[6] = {'\\', 'u', '0', '0', hex[c >> 4], hex[c & 0xF]};
+        size_t n = 2;
+        switch (c) {
+        case '"': esc[1] = '"'; break;
+        case '\\': esc[1] = '\\'; break;
+        case '\b': esc[1] = 'b'; break;
+        case '\f': esc[1] = 'f'; break;
+        case '\n': esc[1] = 'n'; break;
+        case '\r': esc[1] = 'r'; break;
+        case '\t': esc[1] = 't'; break;
+        default: n = sizeof(esc); break;
+        }
+        gen_json_put(out, esc, n);
+        run = s + 1;
+    }
+    gen_json_put(out, run, (size_t) (s - run));
+    gen_json_put(out, "\"", 1);
+}
+
+/** Append an integer in decimal, without printf.
+ *  @ctx the writer's task | blocking as long as out->flush
+ */
+static inline void gen_json_int(gen_json_out_t *out, int64_t v)
+{
+    char digits[21];
+    size_t at = sizeof(digits);
+    uint64_t u = v < 0 ? (uint64_t) 0 - (uint64_t) v : (uint64_t) v;
+    do {
+        digits[--at] = (char) ('0' + u % 10);
+        u /= 10;
+    } while (u != 0);
+    if (v < 0) { digits[--at] = '-'; }
+    gen_json_put(out, digits + at, sizeof(digits) - at);
+}
+
+/** Append true or false.
+ *  @ctx the writer's task | blocking as long as out->flush
+ */
+static inline void gen_json_bool(gen_json_out_t *out, bool v)
+{
+    gen_json_put(out, v ? "true" : "false", v ? 4 : 5);
+}
+
+/** Append the key of the next member, after a comma unless it is the first.
+ *  @ctx the writer's task | blocking as long as out->flush
+ */
+static inline void gen_json_key(gen_json_out_t *out, bool *first, const char *key)
+{
+    if (!*first) { gen_json_put(out, ",", 1); }
+    *first = false;
+    gen_json_text(out, key);
+    gen_json_put(out, ":", 1);
+}
+"""
+
+
+def text_max(node: dict, loaded: dict[str, dict]) -> int:
+    """Longest text a generated _write prints for node, every string at its byte limit and none escaped."""
+    if "$ref" in node:
+        return text_max(loaded[node["$ref"]], loaded)
+    if "enum" in node:
+        return 2 + max(len(v.encode()) for v in node["enum"])
+    kind = node["type"]
+    if kind == "string":
+        return 2 + string_bytes(node)
+    if kind == "integer":
+        return max(len(str(node["minimum"])), len(str(node["maximum"])))
+    if kind == "boolean":
+        return len("false")
+    if kind == "array":
+        most = node["maxItems"]
+        return 2 + most * text_max(node["items"], loaded) + max(most - 1, 0)
+    fs = fields_of(node)
+    return 2 + sum(len(f.json_name.encode()) + 3 + text_max(f.node, loaded) for f in fs) + max(len(fs) - 1, 0)
+
+
 class PayloadC:
     """Emit C structs plus cJSON parse and build functions for one schema tree."""
 
@@ -1117,6 +1249,7 @@ class PayloadC:
         self.struct(owner, node)
         self.from_json(owner, node)
         self.to_json(owner, node)
+        self.write(owner, node)
 
     def struct(self, owner: str, node: dict) -> None:
         self.out.append("typedef struct {")
@@ -1262,6 +1395,63 @@ class PayloadC:
         body += ["    return root;", "}\n"]
         self.out += body
 
+    def write_value(self, owner: str, f: Field, src: str, indent: str) -> list[str]:
+        node = f.node
+        if "$ref" in node:
+            return [f"{indent}{node['$ref']}_write(&{src}, out);"]
+        if "enum" in node:
+            return [f"{indent}gen_json_text(out, {owner}_{f.c_name}_str({src}));"]
+        kind = node["type"]
+        if kind == "string":
+            return [f"{indent}gen_json_text(out, {src});"]
+        if kind == "integer":
+            return [f"{indent}gen_json_int(out, (int64_t) {src});"]
+        if kind == "boolean":
+            return [f"{indent}gen_json_bool(out, {src});"]
+        if kind == "object":
+            return [f"{indent}{owner}_{f.c_name}_write(&{src}, out);"]
+        raise SystemExit(f"{owner}.{f.json_name}: unsupported type {kind}")
+
+    def write(self, owner: str, node: dict) -> None:
+        body = [
+            f"/** Print one {owner.split('_item')[0]} as {owner}_to_json would, straight from the struct into out.",
+            " *  @ctx the writer's task | blocking as long as out->flush | allocates nothing",
+            " */",
+            f"static inline void {owner}_write(const {owner}_t *in, gen_json_out_t *out)",
+            "{",
+        ]
+        fs = fields_of(node)
+        if not fs:
+            self.out += [*body, "    (void) in;", '    gen_json_put(out, "{}", 2);', "}\n"]
+            return
+        body += ["    bool first = true;", '    gen_json_put(out, "{", 1);']
+        for f in fs:
+            indent = "    "
+            if not f.required:
+                body.append(f"    if (in->has_{f.c_name}) {{")
+                indent = "        "
+            body.append(f'{indent}gen_json_key(out, &first, "{f.json_name}");')
+            if f.node.get("type") == "array":
+                items = f.node["items"]
+                body.append(f'{indent}gen_json_put(out, "[", 1);')
+                body.append(f"{indent}for (int i = 0; i < in->{f.c_name}_count; i++) {{")
+                body.append(f'{indent}    if (i > 0) {{ gen_json_put(out, ",", 1); }}')
+                if "$ref" in items:
+                    body.append(f"{indent}    {items['$ref']}_write(&in->{f.c_name}[i], out);")
+                elif items["type"] == "object":
+                    body.append(f"{indent}    {owner}_{f.c_name}_item_write(&in->{f.c_name}[i], out);")
+                else:
+                    elem = Field(f.json_name, f.c_name, items, True)
+                    body += self.write_value(owner, elem, f"in->{f.c_name}[i]", indent + "    ")
+                body.append(f"{indent}}}")
+                body.append(f'{indent}gen_json_put(out, "]", 1);')
+            else:
+                body += self.write_value(owner, f, f"in->{f.c_name}", indent)
+            if not f.required:
+                body.append("    }")
+        body += ['    gen_json_put(out, "}", 1);', "}\n"]
+        self.out += body
+
 
 def refs_of(node: object) -> set[str]:
     """Names of the schemas a schema tree points at with $ref."""
@@ -1297,11 +1487,14 @@ def schemas() -> list[tuple[str, dict]]:
 
 def gen_payload_h() -> str:
     gen = PayloadC()
-    for name, schema in schemas():
+    ordered = schemas()
+    loaded = dict(ordered)
+    for name, schema in ordered:
         gen.declare(name, schema)
+        gen.out.append(f"#define GEN_{name.upper()}_TEXT_MAX_BYTES {text_max(schema, loaded)} // no string escaped\n")
     head = [banner("contracts/schema/*.schema.json", "//"), "#pragma once\n"]
-    head += ["#include <stdbool.h>", "#include <stdint.h>", "#include <string.h>\n", '#include "cJSON.h"\n']
-    head += ["#ifdef __cplusplus", 'extern "C" {', "#endif\n"]
+    head += ["#include <stdbool.h>", "#include <stddef.h>", "#include <stdint.h>", "#include <string.h>\n"]
+    head += ['#include "cJSON.h"\n', "#ifdef __cplusplus", 'extern "C" {', "#endif", JSON_WRITER_C]
     return "\n".join(head + gen.out + ["#ifdef __cplusplus", "}", "#endif"]) + "\n"
 
 

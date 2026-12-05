@@ -5,6 +5,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -13,6 +14,115 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** Where a generated _write puts JSON: text fills buf, flush takes it whenever buf is full and once more at
+ *  gen_json_end with last set; a flush that returns false stops the rest. Nothing is allocated.
+ */
+typedef struct {
+    char *buf;
+    size_t cap;
+    size_t used;
+    bool (*flush)(void *ctx, const char *text, size_t bytes, bool last);
+    void *ctx;
+    bool failed;
+} gen_json_out_t;
+
+/** Append bytes, handing a full buffer to out->flush first.
+ *  @ctx the writer's task | blocking as long as out->flush | nothing once a flush failed
+ */
+static inline void gen_json_put(gen_json_out_t *out, const char *text, size_t bytes)
+{
+    while (bytes > 0 && !out->failed) {
+        if (out->used == out->cap) {
+            out->failed = !out->flush(out->ctx, out->buf, out->used, false);
+            out->used = 0;
+            continue;
+        }
+        const size_t room = out->cap - out->used;
+        const size_t n = bytes < room ? bytes : room;
+        memcpy(out->buf + out->used, text, n);
+        out->used += n;
+        text += n;
+        bytes -= n;
+    }
+}
+
+/** Hand what buf holds to out->flush as the last piece.
+ *  @ctx the writer's task | blocking as long as out->flush
+ *  @ret false when this flush or an earlier one failed
+ */
+static inline bool gen_json_end(gen_json_out_t *out)
+{
+    if (!out->failed) { out->failed = !out->flush(out->ctx, out->buf, out->used, true); }
+    out->used = 0;
+    return !out->failed;
+}
+
+/** Append a JSON string: quote, backslash and control bytes escaped as cJSON does, other bytes as they are.
+ *  @ctx the writer's task | blocking as long as out->flush
+ */
+static inline void gen_json_text(gen_json_out_t *out, const char *s)
+{
+    static const char hex[] = "0123456789abcdef";
+    gen_json_put(out, "\"", 1);
+    const char *run = s;
+    for (; *s != '\0'; s++) {
+        const unsigned char c = (unsigned char) *s;
+        if (c >= 0x20 && c != '"' && c != '\\') { continue; }
+        gen_json_put(out, run, (size_t) (s - run));
+        char esc[6] = {'\\', 'u', '0', '0', hex[c >> 4], hex[c & 0xF]};
+        size_t n = 2;
+        switch (c) {
+        case '"': esc[1] = '"'; break;
+        case '\\': esc[1] = '\\'; break;
+        case '\b': esc[1] = 'b'; break;
+        case '\f': esc[1] = 'f'; break;
+        case '\n': esc[1] = 'n'; break;
+        case '\r': esc[1] = 'r'; break;
+        case '\t': esc[1] = 't'; break;
+        default: n = sizeof(esc); break;
+        }
+        gen_json_put(out, esc, n);
+        run = s + 1;
+    }
+    gen_json_put(out, run, (size_t) (s - run));
+    gen_json_put(out, "\"", 1);
+}
+
+/** Append an integer in decimal, without printf.
+ *  @ctx the writer's task | blocking as long as out->flush
+ */
+static inline void gen_json_int(gen_json_out_t *out, int64_t v)
+{
+    char digits[21];
+    size_t at = sizeof(digits);
+    uint64_t u = v < 0 ? (uint64_t) 0 - (uint64_t) v : (uint64_t) v;
+    do {
+        digits[--at] = (char) ('0' + u % 10);
+        u /= 10;
+    } while (u != 0);
+    if (v < 0) { digits[--at] = '-'; }
+    gen_json_put(out, digits + at, sizeof(digits) - at);
+}
+
+/** Append true or false.
+ *  @ctx the writer's task | blocking as long as out->flush
+ */
+static inline void gen_json_bool(gen_json_out_t *out, bool v)
+{
+    gen_json_put(out, v ? "true" : "false", v ? 4 : 5);
+}
+
+/** Append the key of the next member, after a comma unless it is the first.
+ *  @ctx the writer's task | blocking as long as out->flush
+ */
+static inline void gen_json_key(gen_json_out_t *out, bool *first, const char *key)
+{
+    if (!*first) { gen_json_put(out, ",", 1); }
+    *first = false;
+    gen_json_text(out, key);
+    gen_json_put(out, ":", 1);
+}
 
 typedef struct {
     uint32_t boot;
@@ -58,6 +168,22 @@ static inline cJSON *ack_to_json(const ack_t *in)
     cJSON_AddNumberToObject(root, "captureSeq", (double) in->capture_seq);
     return root;
 }
+
+/** Print one ack as ack_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void ack_write(const ack_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "boot");
+    gen_json_int(out, (int64_t) in->boot);
+    gen_json_key(out, &first, "captureSeq");
+    gen_json_int(out, (int64_t) in->capture_seq);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_ACK_TEXT_MAX_BYTES 43 // no string escaped
 
 typedef enum {
     CAPTURE_MODE_PHOTO = 0,
@@ -275,6 +401,56 @@ static inline cJSON *capture_to_json(const capture_t *in)
     return root;
 }
 
+/** Print one capture as capture_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void capture_write(const capture_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "boot");
+    gen_json_int(out, (int64_t) in->boot);
+    gen_json_key(out, &first, "captureSeq");
+    gen_json_int(out, (int64_t) in->capture_seq);
+    gen_json_key(out, &first, "mode");
+    gen_json_text(out, capture_mode_str(in->mode));
+    gen_json_key(out, &first, "uptimeMs");
+    gen_json_int(out, (int64_t) in->uptime_ms);
+    gen_json_key(out, &first, "sentBoot");
+    gen_json_int(out, (int64_t) in->sent_boot);
+    gen_json_key(out, &first, "sentUptimeMs");
+    gen_json_int(out, (int64_t) in->sent_uptime_ms);
+    gen_json_key(out, &first, "late");
+    gen_json_bool(out, in->late);
+    gen_json_key(out, &first, "imageBytes");
+    gen_json_int(out, (int64_t) in->image_bytes);
+    gen_json_key(out, &first, "sent");
+    gen_json_bool(out, in->sent);
+    gen_json_key(out, &first, "saved");
+    gen_json_bool(out, in->saved);
+    gen_json_key(out, &first, "noteMs");
+    gen_json_int(out, (int64_t) in->note_ms);
+    gen_json_key(out, &first, "noteBytes");
+    gen_json_int(out, (int64_t) in->note_bytes);
+    gen_json_key(out, &first, "noteDropped");
+    gen_json_int(out, (int64_t) in->note_dropped);
+    gen_json_key(out, &first, "noteSaved");
+    gen_json_bool(out, in->note_saved);
+    if (in->has_utc_ms) {
+        gen_json_key(out, &first, "utcMs");
+        gen_json_int(out, (int64_t) in->utc_ms);
+    }
+    if (in->has_sample_id) {
+        gen_json_key(out, &first, "sampleId");
+        gen_json_text(out, in->sample_id);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_CAPTURE_TEXT_MAX_BYTES 401 // no string escaped
+
 typedef struct {
     char device_id[33];
 } claim_ask_t;
@@ -309,6 +485,20 @@ static inline cJSON *claim_ask_to_json(const claim_ask_t *in)
     cJSON_AddStringToObject(root, "deviceId", in->device_id);
     return root;
 }
+
+/** Print one claim_ask as claim_ask_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void claim_ask_write(const claim_ask_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_CLAIM_ASK_TEXT_MAX_BYTES 47 // no string escaped
 
 typedef enum {
     CLAIM_OFFER_STATE_OFFERED = 0,
@@ -399,6 +589,28 @@ static inline cJSON *claim_offer_to_json(const claim_offer_t *in)
     return root;
 }
 
+/** Print one claim_offer as claim_offer_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void claim_offer_write(const claim_offer_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "state");
+    gen_json_text(out, claim_offer_state_str(in->state));
+    if (in->has_url) {
+        gen_json_key(out, &first, "url");
+        gen_json_text(out, in->url);
+    }
+    if (in->has_expires_in_s) {
+        gen_json_key(out, &first, "expiresInS");
+        gen_json_int(out, (int64_t) in->expires_in_s);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_CLAIM_OFFER_TEXT_MAX_BYTES 1068 // no string escaped
+
 typedef struct {
     char id[33];
     char text[257];
@@ -454,6 +666,24 @@ static inline cJSON *command_set_commands_item_to_json(const command_set_command
     return root;
 }
 
+/** Print one command_set_commands as command_set_commands_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void command_set_commands_item_write(const command_set_commands_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "id");
+    gen_json_text(out, in->id);
+    gen_json_key(out, &first, "text");
+    gen_json_text(out, in->text);
+    if (in->has_response) {
+        gen_json_key(out, &first, "response");
+        gen_json_text(out, in->response);
+    }
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     uint32_t version;
     command_set_commands_item_t commands[64];
@@ -506,6 +736,27 @@ static inline cJSON *command_set_to_json(const command_set_t *in)
     }
     return root;
 }
+
+/** Print one command_set as command_set_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void command_set_write(const command_set_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "version");
+    gen_json_int(out, (int64_t) in->version);
+    gen_json_key(out, &first, "commands");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->commands_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        command_set_commands_item_write(&in->commands[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_COMMAND_SET_TEXT_MAX_BYTES 22691 // no string escaped
 
 typedef struct {
     char name[32];
@@ -585,6 +836,28 @@ static inline cJSON *detections_boxes_item_to_json(const detections_boxes_item_t
     cJSON_AddNumberToObject(root, "x2", (double) in->x2);
     cJSON_AddNumberToObject(root, "y2", (double) in->y2);
     return root;
+}
+
+/** Print one detections_boxes as detections_boxes_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void detections_boxes_item_write(const detections_boxes_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "name");
+    gen_json_text(out, in->name);
+    gen_json_key(out, &first, "scorePermille");
+    gen_json_int(out, (int64_t) in->score_permille);
+    gen_json_key(out, &first, "x1");
+    gen_json_int(out, (int64_t) in->x1);
+    gen_json_key(out, &first, "y1");
+    gen_json_int(out, (int64_t) in->y1);
+    gen_json_key(out, &first, "x2");
+    gen_json_int(out, (int64_t) in->x2);
+    gen_json_key(out, &first, "y2");
+    gen_json_int(out, (int64_t) in->y2);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -683,6 +956,37 @@ static inline cJSON *detections_to_json(const detections_t *in)
     }
     return root;
 }
+
+/** Print one detections as detections_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void detections_write(const detections_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "boot");
+    gen_json_int(out, (int64_t) in->boot);
+    gen_json_key(out, &first, "captureSeq");
+    gen_json_int(out, (int64_t) in->capture_seq);
+    gen_json_key(out, &first, "width");
+    gen_json_int(out, (int64_t) in->width);
+    gen_json_key(out, &first, "height");
+    gen_json_int(out, (int64_t) in->height);
+    gen_json_key(out, &first, "detectMs");
+    gen_json_int(out, (int64_t) in->detect_ms);
+    gen_json_key(out, &first, "boxes");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->boxes_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        detections_boxes_item_write(&in->boxes[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_DETECTIONS_TEXT_MAX_BYTES 3606 // no string escaped
 
 typedef enum {
     DEVICE_CMD_OP_SET_CONFIG = 0,
@@ -816,6 +1120,30 @@ static inline cJSON *device_cmd_stream_to_json(const device_cmd_stream_t *in)
         cJSON_AddNumberToObject(root, "durationS", (double) in->duration_s);
     }
     return root;
+}
+
+/** Print one device_cmd_stream as device_cmd_stream_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void device_cmd_stream_write(const device_cmd_stream_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "mode");
+    gen_json_int(out, (int64_t) in->mode);
+    if (in->has_host) {
+        gen_json_key(out, &first, "host");
+        gen_json_text(out, in->host);
+    }
+    if (in->has_port) {
+        gen_json_key(out, &first, "port");
+        gen_json_int(out, (int64_t) in->port);
+    }
+    if (in->has_duration_s) {
+        gen_json_key(out, &first, "durationS");
+        gen_json_int(out, (int64_t) in->duration_s);
+    }
+    gen_json_put(out, "}", 1);
 }
 
 typedef enum {
@@ -1004,6 +1332,60 @@ static inline cJSON *device_cmd_to_json(const device_cmd_t *in)
     }
     return root;
 }
+
+/** Print one device_cmd as device_cmd_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void device_cmd_write(const device_cmd_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "op");
+    gen_json_text(out, device_cmd_op_str(in->op));
+    if (in->has_request_id) {
+        gen_json_key(out, &first, "requestId");
+        gen_json_text(out, in->request_id);
+    }
+    if (in->has_key) {
+        gen_json_key(out, &first, "key");
+        gen_json_text(out, in->key);
+    }
+    if (in->has_value) {
+        gen_json_key(out, &first, "value");
+        gen_json_int(out, (int64_t) in->value);
+    }
+    if (in->has_stream) {
+        gen_json_key(out, &first, "stream");
+        device_cmd_stream_write(&in->stream, out);
+    }
+    if (in->has_text) {
+        gen_json_key(out, &first, "text");
+        gen_json_text(out, in->text);
+    }
+    if (in->has_speaker_id) {
+        gen_json_key(out, &first, "speakerId");
+        gen_json_text(out, in->speaker_id);
+    }
+    if (in->has_capture_mode) {
+        gen_json_key(out, &first, "captureMode");
+        gen_json_text(out, device_cmd_capture_mode_str(in->capture_mode));
+    }
+    if (in->has_utc_ms) {
+        gen_json_key(out, &first, "utcMs");
+        gen_json_int(out, (int64_t) in->utc_ms);
+    }
+    if (in->has_ssid) {
+        gen_json_key(out, &first, "ssid");
+        gen_json_text(out, in->ssid);
+    }
+    if (in->has_password) {
+        gen_json_key(out, &first, "password");
+        gen_json_text(out, in->password);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_DEVICE_CMD_TEXT_MAX_BYTES 1053 // no string escaped
 
 typedef enum {
     EVENT_KIND_WAKE = 0,
@@ -1259,6 +1641,76 @@ static inline cJSON *event_to_json(const event_t *in)
     }
     return root;
 }
+
+/** Print one event as event_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void event_write(const event_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "seq");
+    gen_json_int(out, (int64_t) in->seq);
+    gen_json_key(out, &first, "kind");
+    gen_json_text(out, event_kind_str(in->kind));
+    if (in->has_score_permille) {
+        gen_json_key(out, &first, "scorePermille");
+        gen_json_int(out, (int64_t) in->score_permille);
+    }
+    if (in->has_margin_permille) {
+        gen_json_key(out, &first, "marginPermille");
+        gen_json_int(out, (int64_t) in->margin_permille);
+    }
+    if (in->has_command_id) {
+        gen_json_key(out, &first, "commandId");
+        gen_json_text(out, in->command_id);
+    }
+    if (in->has_code) {
+        gen_json_key(out, &first, "code");
+        gen_json_text(out, in->code);
+    }
+    if (in->has_doa_deg) {
+        gen_json_key(out, &first, "doaDeg");
+        gen_json_int(out, (int64_t) in->doa_deg);
+    }
+    if (in->has_speaker_permille) {
+        gen_json_key(out, &first, "speakerPermille");
+        gen_json_int(out, (int64_t) in->speaker_permille);
+    }
+    if (in->has_speaker_id) {
+        gen_json_key(out, &first, "speakerId");
+        gen_json_text(out, in->speaker_id);
+    }
+    if (in->has_enrol_count) {
+        gen_json_key(out, &first, "enrolCount");
+        gen_json_int(out, (int64_t) in->enrol_count);
+    }
+    if (in->has_boot) {
+        gen_json_key(out, &first, "boot");
+        gen_json_int(out, (int64_t) in->boot);
+    }
+    if (in->has_capture_seq) {
+        gen_json_key(out, &first, "captureSeq");
+        gen_json_int(out, (int64_t) in->capture_seq);
+    }
+    if (in->has_image_bytes) {
+        gen_json_key(out, &first, "imageBytes");
+        gen_json_int(out, (int64_t) in->image_bytes);
+    }
+    if (in->has_saved) {
+        gen_json_key(out, &first, "saved");
+        gen_json_bool(out, in->saved);
+    }
+    if (in->has_ts) {
+        gen_json_key(out, &first, "ts");
+        gen_json_int(out, (int64_t) in->ts);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_EVENT_TEXT_MAX_BYTES 385 // no string escaped
 
 typedef enum {
     HEARTBEAT_RESET_REASON_UNKNOWN = 0,
@@ -1650,6 +2102,105 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
     return root;
 }
 
+/** Print one heartbeat as heartbeat_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "fw");
+    gen_json_text(out, in->fw);
+    if (in->has_models) {
+        gen_json_key(out, &first, "models");
+        gen_json_text(out, in->models);
+    }
+    if (in->has_vision) {
+        gen_json_key(out, &first, "vision");
+        gen_json_text(out, in->vision);
+    }
+    if (in->has_chip) {
+        gen_json_key(out, &first, "chip");
+        gen_json_text(out, in->chip);
+    }
+    if (in->has_board) {
+        gen_json_key(out, &first, "board");
+        gen_json_text(out, in->board);
+    }
+    gen_json_key(out, &first, "uptimeS");
+    gen_json_int(out, (int64_t) in->uptime_s);
+    gen_json_key(out, &first, "heapInternalFree");
+    gen_json_int(out, (int64_t) in->heap_internal_free);
+    gen_json_key(out, &first, "heapInternalMin");
+    gen_json_int(out, (int64_t) in->heap_internal_min);
+    if (in->has_heap_psram_free) {
+        gen_json_key(out, &first, "heapPsramFree");
+        gen_json_int(out, (int64_t) in->heap_psram_free);
+    }
+    if (in->has_heap_psram_min) {
+        gen_json_key(out, &first, "heapPsramMin");
+        gen_json_int(out, (int64_t) in->heap_psram_min);
+    }
+    gen_json_key(out, &first, "dmaOverflows");
+    gen_json_int(out, (int64_t) in->dma_overflows);
+    gen_json_key(out, &first, "framesDropped");
+    gen_json_int(out, (int64_t) in->frames_dropped);
+    gen_json_key(out, &first, "cleanDropped");
+    gen_json_int(out, (int64_t) in->clean_dropped);
+    gen_json_key(out, &first, "eventsDropped");
+    gen_json_int(out, (int64_t) in->events_dropped);
+    if (in->has_stream_dropped) {
+        gen_json_key(out, &first, "streamDropped");
+        gen_json_int(out, (int64_t) in->stream_dropped);
+    }
+    if (in->has_q_clean_peak) {
+        gen_json_key(out, &first, "qCleanPeak");
+        gen_json_int(out, (int64_t) in->q_clean_peak);
+    }
+    if (in->has_json_arena_peak) {
+        gen_json_key(out, &first, "jsonArenaPeak");
+        gen_json_int(out, (int64_t) in->json_arena_peak);
+    }
+    if (in->has_rssi_dbm) {
+        gen_json_key(out, &first, "rssiDbm");
+        gen_json_int(out, (int64_t) in->rssi_dbm);
+    }
+    if (in->has_core_load_pct) {
+        gen_json_key(out, &first, "coreLoadPct");
+        gen_json_put(out, "[", 1);
+        for (int i = 0; i < in->core_load_pct_count; i++) {
+            if (i > 0) { gen_json_put(out, ",", 1); }
+            gen_json_int(out, (int64_t) in->core_load_pct[i]);
+        }
+        gen_json_put(out, "]", 1);
+    }
+    if (in->has_chip_temp_c) {
+        gen_json_key(out, &first, "chipTempC");
+        gen_json_int(out, (int64_t) in->chip_temp_c);
+    }
+    if (in->has_reset_reason) {
+        gen_json_key(out, &first, "resetReason");
+        gen_json_text(out, heartbeat_reset_reason_str(in->reset_reason));
+    }
+    if (in->has_i2s_read_errors) {
+        gen_json_key(out, &first, "i2sReadErrors");
+        gen_json_int(out, (int64_t) in->i2s_read_errors);
+    }
+    if (in->has_ts) {
+        gen_json_key(out, &first, "ts");
+        gen_json_int(out, (int64_t) in->ts);
+    }
+    if (in->has_volume_percent) {
+        gen_json_key(out, &first, "volumePercent");
+        gen_json_int(out, (int64_t) in->volume_percent);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_HEARTBEAT_TEXT_MAX_BYTES 663 // no string escaped
+
 typedef enum {
     OTA_MANIFEST_KIND_FIRMWARE = 0,
     OTA_MANIFEST_KIND_MODELS = 1,
@@ -1749,6 +2300,28 @@ static inline cJSON *ota_manifest_to_json(const ota_manifest_t *in)
     cJSON_AddNumberToObject(root, "sizeBytes", (double) in->size_bytes);
     return root;
 }
+
+/** Print one ota_manifest as ota_manifest_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void ota_manifest_write(const ota_manifest_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "kind");
+    gen_json_text(out, ota_manifest_kind_str(in->kind));
+    gen_json_key(out, &first, "version");
+    gen_json_text(out, in->version);
+    gen_json_key(out, &first, "url");
+    gen_json_text(out, in->url);
+    gen_json_key(out, &first, "sha256");
+    gen_json_text(out, in->sha256);
+    gen_json_key(out, &first, "sizeBytes");
+    gen_json_int(out, (int64_t) in->size_bytes);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_OTA_MANIFEST_TEXT_MAX_BYTES 428 // no string escaped
 
 typedef struct {
     bool has_fix;
@@ -1867,6 +2440,40 @@ static inline cJSON *sensors_gps_to_json(const sensors_gps_t *in)
     return root;
 }
 
+/** Print one sensors_gps as sensors_gps_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sensors_gps_write(const sensors_gps_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "hasFix");
+    gen_json_bool(out, in->has_fix);
+    gen_json_key(out, &first, "latE7");
+    gen_json_int(out, (int64_t) in->lat_e7);
+    gen_json_key(out, &first, "lonE7");
+    gen_json_int(out, (int64_t) in->lon_e7);
+    gen_json_key(out, &first, "satellites");
+    gen_json_int(out, (int64_t) in->satellites);
+    gen_json_key(out, &first, "inView");
+    gen_json_int(out, (int64_t) in->in_view);
+    gen_json_key(out, &first, "antennaOpen");
+    gen_json_bool(out, in->antenna_open);
+    if (in->has_hdop_e1) {
+        gen_json_key(out, &first, "hdopE1");
+        gen_json_int(out, (int64_t) in->hdop_e1);
+    }
+    if (in->has_fix_quality) {
+        gen_json_key(out, &first, "fixQuality");
+        gen_json_int(out, (int64_t) in->fix_quality);
+    }
+    if (in->has_mode) {
+        gen_json_key(out, &first, "mode");
+        gen_json_text(out, in->mode);
+    }
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     bool active;
     uint32_t hits;
@@ -1909,6 +2516,20 @@ static inline cJSON *sensors_ir_to_json(const sensors_ir_t *in)
     cJSON_AddBoolToObject(root, "active", in->active);
     cJSON_AddNumberToObject(root, "hits", (double) in->hits);
     return root;
+}
+
+/** Print one sensors_ir as sensors_ir_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sensors_ir_write(const sensors_ir_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "active");
+    gen_json_bool(out, in->active);
+    gen_json_key(out, &first, "hits");
+    gen_json_int(out, (int64_t) in->hits);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -1985,6 +2606,32 @@ static inline cJSON *sensors_motion_to_json(const sensors_motion_t *in)
     return root;
 }
 
+/** Print one sensors_motion as sensors_motion_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sensors_motion_write(const sensors_motion_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "accelMg");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->accel_mg_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        gen_json_int(out, (int64_t) in->accel_mg[i]);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "gyroDpsE1");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->gyro_dps_e1_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        gen_json_int(out, (int64_t) in->gyro_dps_e1[i]);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "tempCE1");
+    gen_json_int(out, (int64_t) in->temp_ce1);
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     int16_t channels_mv[4];
     uint8_t channels_mv_count;
@@ -2029,6 +2676,23 @@ static inline cJSON *sensors_adc_to_json(const sensors_adc_t *in)
         cJSON_AddItemToArray(channels_mv_arr, cJSON_CreateNumber((double) in->channels_mv[i]));
     }
     return root;
+}
+
+/** Print one sensors_adc as sensors_adc_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sensors_adc_write(const sensors_adc_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "channelsMv");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->channels_mv_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        gen_json_int(out, (int64_t) in->channels_mv[i]);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -2133,6 +2797,40 @@ static inline cJSON *sensors_to_json(const sensors_t *in)
     return root;
 }
 
+/** Print one sensors as sensors_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sensors_write(const sensors_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "boot");
+    gen_json_int(out, (int64_t) in->boot);
+    gen_json_key(out, &first, "uptimeS");
+    gen_json_int(out, (int64_t) in->uptime_s);
+    if (in->has_utc_ms) {
+        gen_json_key(out, &first, "utcMs");
+        gen_json_int(out, (int64_t) in->utc_ms);
+    }
+    gen_json_key(out, &first, "gps");
+    sensors_gps_write(&in->gps, out);
+    gen_json_key(out, &first, "ir");
+    sensors_ir_write(&in->ir, out);
+    if (in->has_motion) {
+        gen_json_key(out, &first, "motion");
+        sensors_motion_write(&in->motion, out);
+    }
+    if (in->has_adc) {
+        gen_json_key(out, &first, "adc");
+        sensors_adc_write(&in->adc, out);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_SENSORS_TEXT_MAX_BYTES 450 // no string escaped
+
 typedef struct {
     capture_t capture;
     detections_t detections;
@@ -2189,6 +2887,28 @@ static inline cJSON *record_to_json(const record_t *in)
     return root;
 }
 
+/** Print one record as record_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void record_write(const record_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "capture");
+    capture_write(&in->capture, out);
+    if (in->has_detections) {
+        gen_json_key(out, &first, "detections");
+        detections_write(&in->detections, out);
+    }
+    if (in->has_sensors) {
+        gen_json_key(out, &first, "sensors");
+        sensors_write(&in->sensors, out);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_RECORD_TEXT_MAX_BYTES 4494 // no string escaped
+
 typedef struct {
     char id[33];
     char text[513];
@@ -2230,6 +2950,20 @@ static inline cJSON *responses_responses_item_to_json(const responses_responses_
     cJSON_AddStringToObject(root, "id", in->id);
     cJSON_AddStringToObject(root, "text", in->text);
     return root;
+}
+
+/** Print one responses_responses as responses_responses_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void responses_responses_item_write(const responses_responses_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "id");
+    gen_json_text(out, in->id);
+    gen_json_key(out, &first, "text");
+    gen_json_text(out, in->text);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -2285,6 +3019,27 @@ static inline cJSON *responses_to_json(const responses_t *in)
     return root;
 }
 
+/** Print one responses as responses_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void responses_write(const responses_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "version");
+    gen_json_int(out, (int64_t) in->version);
+    gen_json_key(out, &first, "responses");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->responses_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        responses_responses_item_write(&in->responses[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_RESPONSES_TEXT_MAX_BYTES 36132 // no string escaped
+
 typedef struct {
     char code[10];
     char name[129];
@@ -2326,6 +3081,20 @@ static inline cJSON *sample_plan_people_item_to_json(const sample_plan_people_it
     cJSON_AddStringToObject(root, "code", in->code);
     cJSON_AddStringToObject(root, "name", in->name);
     return root;
+}
+
+/** Print one sample_plan_people as sample_plan_people_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sample_plan_people_item_write(const sample_plan_people_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "code");
+    gen_json_text(out, in->code);
+    gen_json_key(out, &first, "name");
+    gen_json_text(out, in->name);
+    gen_json_put(out, "}", 1);
 }
 
 typedef enum {
@@ -2443,6 +3212,28 @@ static inline cJSON *sample_plan_items_item_to_json(const sample_plan_items_item
     return root;
 }
 
+/** Print one sample_plan as sample_plan_items_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sample_plan_items_item_write(const sample_plan_items_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "takeId");
+    gen_json_text(out, in->take_id);
+    gen_json_key(out, &first, "person");
+    gen_json_int(out, (int64_t) in->person);
+    gen_json_key(out, &first, "text");
+    gen_json_text(out, in->text);
+    gen_json_key(out, &first, "style");
+    gen_json_text(out, sample_plan_items_item_style_str(in->style));
+    gen_json_key(out, &first, "take");
+    gen_json_int(out, (int64_t) in->take);
+    gen_json_key(out, &first, "again");
+    gen_json_bool(out, in->again);
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     uint32_t version;
     uint8_t seconds;
@@ -2521,6 +3312,36 @@ static inline cJSON *sample_plan_to_json(const sample_plan_t *in)
     }
     return root;
 }
+
+/** Print one sample_plan as sample_plan_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sample_plan_write(const sample_plan_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "version");
+    gen_json_int(out, (int64_t) in->version);
+    gen_json_key(out, &first, "seconds");
+    gen_json_int(out, (int64_t) in->seconds);
+    gen_json_key(out, &first, "people");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->people_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        sample_plan_people_item_write(&in->people[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "items");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->items_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        sample_plan_items_item_write(&in->items[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_SAMPLE_PLAN_TEXT_MAX_BYTES 15920 // no string escaped
 
 typedef enum {
     SAMPLE_RESULT_VERDICT_ACCEPTED = 0,
@@ -2624,6 +3445,30 @@ static inline cJSON *sample_result_to_json(const sample_result_t *in)
     return root;
 }
 
+/** Print one sample_result as sample_result_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sample_result_write(const sample_result_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "takeId");
+    gen_json_text(out, in->take_id);
+    gen_json_key(out, &first, "verdict");
+    gen_json_text(out, sample_result_verdict_str(in->verdict));
+    if (in->has_reason) {
+        gen_json_key(out, &first, "reason");
+        gen_json_text(out, in->reason);
+    }
+    if (in->has_heard) {
+        gen_json_key(out, &first, "heard");
+        gen_json_text(out, in->heard);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_SAMPLE_RESULT_TEXT_MAX_BYTES 317 // no string escaped
+
 typedef struct {
     char id[8];
     char name[125];
@@ -2673,6 +3518,22 @@ static inline cJSON *speaker_roster_speakers_item_to_json(const speaker_roster_s
     cJSON_AddStringToObject(root, "name", in->name);
     cJSON_AddBoolToObject(root, "enrolled", in->enrolled);
     return root;
+}
+
+/** Print one speaker_roster_speakers as speaker_roster_speakers_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void speaker_roster_speakers_item_write(const speaker_roster_speakers_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "id");
+    gen_json_text(out, in->id);
+    gen_json_key(out, &first, "name");
+    gen_json_text(out, in->name);
+    gen_json_key(out, &first, "enrolled");
+    gen_json_bool(out, in->enrolled);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -2769,6 +3630,39 @@ static inline cJSON *speaker_roster_to_json(const speaker_roster_t *in)
     return root;
 }
 
+/** Print one speaker_roster as speaker_roster_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void speaker_roster_write(const speaker_roster_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "version");
+    gen_json_int(out, (int64_t) in->version);
+    gen_json_key(out, &first, "check");
+    gen_json_bool(out, in->check);
+    gen_json_key(out, &first, "speakers");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->speakers_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        speaker_roster_speakers_item_write(&in->speakers[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    if (in->has_enrolling_id) {
+        gen_json_key(out, &first, "enrollingId");
+        gen_json_text(out, in->enrolling_id);
+    }
+    if (in->has_enrol_count) {
+        gen_json_key(out, &first, "enrolCount");
+        gen_json_int(out, (int64_t) in->enrol_count);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_SPEAKER_ROSTER_TEXT_MAX_BYTES 1480 // no string escaped
+
 typedef struct {
     char id[8];
     char name[125];
@@ -2810,6 +3704,20 @@ static inline cJSON *speaker_set_speakers_item_to_json(const speaker_set_speaker
     cJSON_AddStringToObject(root, "id", in->id);
     cJSON_AddStringToObject(root, "name", in->name);
     return root;
+}
+
+/** Print one speaker_set_speakers as speaker_set_speakers_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void speaker_set_speakers_item_write(const speaker_set_speakers_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "id");
+    gen_json_text(out, in->id);
+    gen_json_key(out, &first, "name");
+    gen_json_text(out, in->name);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -2872,6 +3780,29 @@ static inline cJSON *speaker_set_to_json(const speaker_set_t *in)
     }
     return root;
 }
+
+/** Print one speaker_set as speaker_set_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void speaker_set_write(const speaker_set_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "version");
+    gen_json_int(out, (int64_t) in->version);
+    gen_json_key(out, &first, "check");
+    gen_json_bool(out, in->check);
+    gen_json_key(out, &first, "speakers");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->speakers_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        speaker_set_speakers_item_write(&in->speakers[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_SPEAKER_SET_TEXT_MAX_BYTES 1257 // no string escaped
 
 typedef enum {
     STATUS_STATE_ONLINE = 0,
@@ -3082,6 +4013,50 @@ static inline cJSON *status_to_json(const status_t *in)
     return root;
 }
 
+/** Print one status as status_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void status_write(const status_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "state");
+    gen_json_text(out, status_state_str(in->state));
+    if (in->has_fw) {
+        gen_json_key(out, &first, "fw");
+        gen_json_text(out, in->fw);
+    }
+    if (in->has_chip) {
+        gen_json_key(out, &first, "chip");
+        gen_json_text(out, in->chip);
+    }
+    if (in->has_board) {
+        gen_json_key(out, &first, "board");
+        gen_json_text(out, in->board);
+    }
+    if (in->has_models) {
+        gen_json_key(out, &first, "models");
+        gen_json_text(out, in->models);
+    }
+    if (in->has_vision) {
+        gen_json_key(out, &first, "vision");
+        gen_json_text(out, in->vision);
+    }
+    if (in->has_ip) {
+        gen_json_key(out, &first, "ip");
+        gen_json_text(out, in->ip);
+    }
+    if (in->has_last_ota_result) {
+        gen_json_key(out, &first, "lastOtaResult");
+        gen_json_text(out, status_last_ota_result_str(in->last_ota_result));
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_STATUS_TEXT_MAX_BYTES 285 // no string escaped
+
 typedef enum {
     TELEMETRY_STATE_LISTEN = 0,
     TELEMETRY_STATE_COMMAND = 1,
@@ -3186,6 +4161,26 @@ static inline cJSON *telemetry_samples_item_to_json(const telemetry_samples_item
     return root;
 }
 
+/** Print one telemetry_samples as telemetry_samples_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void telemetry_samples_item_write(const telemetry_samples_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "doaDeg");
+    gen_json_int(out, (int64_t) in->doa_deg);
+    gen_json_key(out, &first, "doaConf");
+    gen_json_int(out, (int64_t) in->doa_conf);
+    gen_json_key(out, &first, "vad");
+    gen_json_bool(out, in->vad);
+    gen_json_key(out, &first, "levelDbfs");
+    gen_json_int(out, (int64_t) in->level_dbfs);
+    gen_json_key(out, &first, "gainDb");
+    gen_json_int(out, (int64_t) in->gain_db);
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     char device_id[33];
     uint32_t seq;
@@ -3253,6 +4248,31 @@ static inline cJSON *telemetry_to_json(const telemetry_t *in)
     }
     return root;
 }
+
+/** Print one telemetry as telemetry_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void telemetry_write(const telemetry_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "seq");
+    gen_json_int(out, (int64_t) in->seq);
+    gen_json_key(out, &first, "state");
+    gen_json_text(out, telemetry_state_str(in->state));
+    gen_json_key(out, &first, "samples");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->samples_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        telemetry_samples_item_write(&in->samples[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_TELEMETRY_TEXT_MAX_BYTES 804 // no string escaped
 
 typedef enum {
     TRANSCRIPT_SOURCE_ASR = 0,
@@ -3340,6 +4360,22 @@ static inline cJSON *transcript_segments_item_to_json(const transcript_segments_
     return root;
 }
 
+/** Print one transcript_segments as transcript_segments_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void transcript_segments_item_write(const transcript_segments_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "startMs");
+    gen_json_int(out, (int64_t) in->start_ms);
+    gen_json_key(out, &first, "endMs");
+    gen_json_int(out, (int64_t) in->end_ms);
+    gen_json_key(out, &first, "text");
+    gen_json_text(out, in->text);
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     uint32_t start_ms;
     uint32_t end_ms;
@@ -3400,6 +4436,24 @@ static inline cJSON *transcript_words_item_to_json(const transcript_words_item_t
     cJSON_AddStringToObject(root, "word", in->word);
     cJSON_AddNumberToObject(root, "segment", (double) in->segment);
     return root;
+}
+
+/** Print one transcript_words as transcript_words_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void transcript_words_item_write(const transcript_words_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "startMs");
+    gen_json_int(out, (int64_t) in->start_ms);
+    gen_json_key(out, &first, "endMs");
+    gen_json_int(out, (int64_t) in->end_ms);
+    gen_json_key(out, &first, "word");
+    gen_json_text(out, in->word);
+    gen_json_key(out, &first, "segment");
+    gen_json_int(out, (int64_t) in->segment);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -3485,6 +4539,38 @@ static inline cJSON *transcript_to_json(const transcript_t *in)
     }
     return root;
 }
+
+/** Print one transcript as transcript_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void transcript_write(const transcript_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "text");
+    gen_json_text(out, in->text);
+    gen_json_key(out, &first, "source");
+    gen_json_text(out, transcript_source_str(in->source));
+    gen_json_key(out, &first, "model");
+    gen_json_text(out, in->model);
+    gen_json_key(out, &first, "segments");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->segments_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        transcript_segments_item_write(&in->segments[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "words");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->words_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        transcript_words_item_write(&in->words[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_TRANSCRIPT_TEXT_MAX_BYTES 1360319 // no string escaped
 
 typedef enum {
     WEB_ACTION_OP_RECORD = 0,
@@ -3685,6 +4771,48 @@ static inline cJSON *web_action_to_json(const web_action_t *in)
     return root;
 }
 
+/** Print one web_action as web_action_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_action_write(const web_action_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "op");
+    gen_json_text(out, web_action_op_str(in->op));
+    if (in->has_take_id) {
+        gen_json_key(out, &first, "takeId");
+        gen_json_text(out, in->take_id);
+    }
+    if (in->has_token) {
+        gen_json_key(out, &first, "token");
+        gen_json_text(out, in->token);
+    }
+    if (in->has_ssid) {
+        gen_json_key(out, &first, "ssid");
+        gen_json_text(out, in->ssid);
+    }
+    if (in->has_password) {
+        gen_json_key(out, &first, "password");
+        gen_json_text(out, in->password);
+    }
+    if (in->has_key) {
+        gen_json_key(out, &first, "key");
+        gen_json_text(out, web_action_key_str(in->key));
+    }
+    if (in->has_value) {
+        gen_json_key(out, &first, "value");
+        gen_json_int(out, (int64_t) in->value);
+    }
+    if (in->has_address) {
+        gen_json_key(out, &first, "address");
+        gen_json_text(out, in->address);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_WEB_ACTION_TEXT_MAX_BYTES 382 // no string escaped
+
 typedef struct {
     char code[33];
 } web_error_t;
@@ -3720,6 +4848,20 @@ static inline cJSON *web_error_to_json(const web_error_t *in)
     return root;
 }
 
+/** Print one web_error as web_error_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_error_write(const web_error_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "code");
+    gen_json_text(out, in->code);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_WEB_ERROR_TEXT_MAX_BYTES 43 // no string escaped
+
 typedef struct {
     char pin[7];
 } web_login_t;
@@ -3754,6 +4896,20 @@ static inline cJSON *web_login_to_json(const web_login_t *in)
     cJSON_AddStringToObject(root, "pin", in->pin);
     return root;
 }
+
+/** Print one web_login as web_login_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_login_write(const web_login_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "pin");
+    gen_json_text(out, in->pin);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_WEB_LOGIN_TEXT_MAX_BYTES 16 // no string escaped
 
 typedef struct {
     char token[33];
@@ -3798,6 +4954,22 @@ static inline cJSON *web_session_to_json(const web_session_t *in)
     cJSON_AddNumberToObject(root, "expiresInS", (double) in->expires_in_s);
     return root;
 }
+
+/** Print one web_session as web_session_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_session_write(const web_session_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "token");
+    gen_json_text(out, in->token);
+    gen_json_key(out, &first, "expiresInS");
+    gen_json_int(out, (int64_t) in->expires_in_s);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_WEB_SESSION_TEXT_MAX_BYTES 63 // no string escaped
 
 typedef struct {
     char take_id[37];
@@ -3850,6 +5022,22 @@ static inline cJSON *web_state_recording_to_json(const web_state_recording_t *in
     cJSON_AddNumberToObject(root, "elapsedMs", (double) in->elapsed_ms);
     cJSON_AddNumberToObject(root, "seconds", (double) in->seconds);
     return root;
+}
+
+/** Print one web_state_recording as web_state_recording_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_recording_write(const web_state_recording_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "takeId");
+    gen_json_text(out, in->take_id);
+    gen_json_key(out, &first, "elapsedMs");
+    gen_json_int(out, (int64_t) in->elapsed_ms);
+    gen_json_key(out, &first, "seconds");
+    gen_json_int(out, (int64_t) in->seconds);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -3913,6 +5101,26 @@ static inline cJSON *web_state_done_to_json(const web_state_done_t *in)
         cJSON_AddStringToObject(root, "code", in->code);
     }
     return root;
+}
+
+/** Print one web_state_done as web_state_done_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_done_write(const web_state_done_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "takeId");
+    gen_json_text(out, in->take_id);
+    gen_json_key(out, &first, "saved");
+    gen_json_bool(out, in->saved);
+    gen_json_key(out, &first, "sent");
+    gen_json_bool(out, in->sent);
+    if (in->has_code) {
+        gen_json_key(out, &first, "code");
+        gen_json_text(out, in->code);
+    }
+    gen_json_put(out, "}", 1);
 }
 
 typedef enum {
@@ -3989,6 +5197,20 @@ static inline cJSON *web_state_wifi_known_item_to_json(const web_state_wifi_know
     cJSON_AddStringToObject(root, "ssid", in->ssid);
     cJSON_AddBoolToObject(root, "secure", in->secure);
     return root;
+}
+
+/** Print one web_state_wifi_known as web_state_wifi_known_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_wifi_known_item_write(const web_state_wifi_known_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "ssid");
+    gen_json_text(out, in->ssid);
+    gen_json_key(out, &first, "secure");
+    gen_json_bool(out, in->secure);
+    gen_json_put(out, "}", 1);
 }
 
 typedef enum {
@@ -4113,6 +5335,30 @@ static inline cJSON *web_state_wifi_info_to_json(const web_state_wifi_info_t *in
     cJSON_AddStringToObject(root, "bssid", in->bssid);
     cJSON_AddStringToObject(root, "security", web_state_wifi_info_security_str(in->security));
     return root;
+}
+
+/** Print one web_state_wifi_info as web_state_wifi_info_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_wifi_info_write(const web_state_wifi_info_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "netmask");
+    gen_json_text(out, in->netmask);
+    gen_json_key(out, &first, "gateway");
+    gen_json_text(out, in->gateway);
+    if (in->has_dns) {
+        gen_json_key(out, &first, "dns");
+        gen_json_text(out, in->dns);
+    }
+    gen_json_key(out, &first, "channel");
+    gen_json_int(out, (int64_t) in->channel);
+    gen_json_key(out, &first, "bssid");
+    gen_json_text(out, in->bssid);
+    gen_json_key(out, &first, "security");
+    gen_json_text(out, web_state_wifi_info_security_str(in->security));
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -4279,6 +5525,61 @@ static inline cJSON *web_state_wifi_to_json(const web_state_wifi_t *in)
     return root;
 }
 
+/** Print one web_state_wifi as web_state_wifi_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_wifi_write(const web_state_wifi_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "ssid");
+    gen_json_text(out, in->ssid);
+    gen_json_key(out, &first, "joined");
+    gen_json_bool(out, in->joined);
+    if (in->has_ip) {
+        gen_json_key(out, &first, "ip");
+        gen_json_text(out, in->ip);
+    }
+    if (in->has_rssi_dbm) {
+        gen_json_key(out, &first, "rssiDbm");
+        gen_json_int(out, (int64_t) in->rssi_dbm);
+    }
+    gen_json_key(out, &first, "ap");
+    gen_json_bool(out, in->ap);
+    if (in->has_ap_ssid) {
+        gen_json_key(out, &first, "apSsid");
+        gen_json_text(out, in->ap_ssid);
+    }
+    if (in->has_ap_off_in_s) {
+        gen_json_key(out, &first, "apOffInS");
+        gen_json_int(out, (int64_t) in->ap_off_in_s);
+    }
+    gen_json_key(out, &first, "scanning");
+    gen_json_bool(out, in->scanning);
+    if (in->has_trying) {
+        gen_json_key(out, &first, "trying");
+        gen_json_text(out, in->trying);
+    }
+    if (in->has_failed) {
+        gen_json_key(out, &first, "failed");
+        gen_json_text(out, web_state_wifi_failed_str(in->failed));
+    }
+    if (in->has_known) {
+        gen_json_key(out, &first, "known");
+        gen_json_put(out, "[", 1);
+        for (int i = 0; i < in->known_count; i++) {
+            if (i > 0) { gen_json_put(out, ",", 1); }
+            web_state_wifi_known_item_write(&in->known[i], out);
+        }
+        gen_json_put(out, "]", 1);
+    }
+    if (in->has_info) {
+        gen_json_key(out, &first, "info");
+        web_state_wifi_info_write(&in->info, out);
+    }
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     char ssid[129];
     int8_t rssi_dbm;
@@ -4329,6 +5630,22 @@ static inline cJSON *web_state_networks_item_to_json(const web_state_networks_it
     cJSON_AddNumberToObject(root, "rssiDbm", (double) in->rssi_dbm);
     cJSON_AddBoolToObject(root, "secure", in->secure);
     return root;
+}
+
+/** Print one web_state_networks as web_state_networks_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_networks_item_write(const web_state_networks_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "ssid");
+    gen_json_text(out, in->ssid);
+    gen_json_key(out, &first, "rssiDbm");
+    gen_json_int(out, (int64_t) in->rssi_dbm);
+    gen_json_key(out, &first, "secure");
+    gen_json_bool(out, in->secure);
+    gen_json_put(out, "}", 1);
 }
 
 typedef enum {
@@ -4426,6 +5743,26 @@ static inline cJSON *web_state_claim_to_json(const web_state_claim_t *in)
     return root;
 }
 
+/** Print one web_state_claim as web_state_claim_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_claim_write(const web_state_claim_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "state");
+    gen_json_text(out, web_state_claim_state_str(in->state));
+    if (in->has_url) {
+        gen_json_key(out, &first, "url");
+        gen_json_text(out, in->url);
+    }
+    if (in->has_expires_in_s) {
+        gen_json_key(out, &first, "expiresInS");
+        gen_json_int(out, (int64_t) in->expires_in_s);
+    }
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     uint8_t volume;
     uint8_t volume_min;
@@ -4471,6 +5808,20 @@ static inline cJSON *web_state_settings_to_json(const web_state_settings_t *in)
     return root;
 }
 
+/** Print one web_state_settings as web_state_settings_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_settings_write(const web_state_settings_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "volume");
+    gen_json_int(out, (int64_t) in->volume);
+    gen_json_key(out, &first, "volumeMin");
+    gen_json_int(out, (int64_t) in->volume_min);
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     char fw[129];
 } web_state_status_t;
@@ -4504,6 +5855,18 @@ static inline cJSON *web_state_status_to_json(const web_state_status_t *in)
     if (root == NULL) { return NULL; }
     cJSON_AddStringToObject(root, "fw", in->fw);
     return root;
+}
+
+/** Print one web_state_status as web_state_status_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_status_write(const web_state_status_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "fw");
+    gen_json_text(out, in->fw);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -4565,6 +5928,24 @@ static inline cJSON *web_state_headset_devices_item_to_json(const web_state_head
     return root;
 }
 
+/** Print one web_state_headset_devices as web_state_headset_devices_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_headset_devices_item_write(const web_state_headset_devices_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "address");
+    gen_json_text(out, in->address);
+    gen_json_key(out, &first, "name");
+    gen_json_text(out, in->name);
+    gen_json_key(out, &first, "paired");
+    gen_json_bool(out, in->paired);
+    gen_json_key(out, &first, "connected");
+    gen_json_bool(out, in->connected);
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     bool searching;
     web_state_headset_devices_item_t devices[8];
@@ -4615,6 +5996,25 @@ static inline cJSON *web_state_headset_to_json(const web_state_headset_t *in)
         cJSON_AddItemToArray(devices_arr, web_state_headset_devices_item_to_json(&in->devices[i]));
     }
     return root;
+}
+
+/** Print one web_state_headset as web_state_headset_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_headset_write(const web_state_headset_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "searching");
+    gen_json_bool(out, in->searching);
+    gen_json_key(out, &first, "devices");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->devices_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        web_state_headset_devices_item_write(&in->devices[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -4782,6 +6182,66 @@ static inline cJSON *web_state_to_json(const web_state_t *in)
     return root;
 }
 
+/** Print one web_state as web_state_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_write(const web_state_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "online");
+    gen_json_bool(out, in->online);
+    if (in->has_plan) {
+        gen_json_key(out, &first, "plan");
+        sample_plan_write(&in->plan, out);
+    }
+    if (in->has_recording) {
+        gen_json_key(out, &first, "recording");
+        web_state_recording_write(&in->recording, out);
+    }
+    if (in->has_done) {
+        gen_json_key(out, &first, "done");
+        web_state_done_write(&in->done, out);
+    }
+    gen_json_key(out, &first, "results");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->results_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        sample_result_write(&in->results[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "pinSet");
+    gen_json_bool(out, in->pin_set);
+    gen_json_key(out, &first, "wifi");
+    web_state_wifi_write(&in->wifi, out);
+    if (in->has_networks) {
+        gen_json_key(out, &first, "networks");
+        gen_json_put(out, "[", 1);
+        for (int i = 0; i < in->networks_count; i++) {
+            if (i > 0) { gen_json_put(out, ",", 1); }
+            web_state_networks_item_write(&in->networks[i], out);
+        }
+        gen_json_put(out, "]", 1);
+    }
+    if (in->has_claim) {
+        gen_json_key(out, &first, "claim");
+        web_state_claim_write(&in->claim, out);
+    }
+    gen_json_key(out, &first, "settings");
+    web_state_settings_write(&in->settings, out);
+    gen_json_key(out, &first, "status");
+    web_state_status_write(&in->status, out);
+    if (in->has_headset) {
+        gen_json_key(out, &first, "headset");
+        web_state_headset_write(&in->headset, out);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_WEB_STATE_TEXT_MAX_BYTES 25842 // no string escaped
+
 typedef enum {
     WIFI_STATE_INFO_SECURITY_OPEN = 0,
     WIFI_STATE_INFO_SECURITY_WEP = 1,
@@ -4906,6 +6366,30 @@ static inline cJSON *wifi_state_info_to_json(const wifi_state_info_t *in)
     return root;
 }
 
+/** Print one wifi_state_info as wifi_state_info_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void wifi_state_info_write(const wifi_state_info_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "netmask");
+    gen_json_text(out, in->netmask);
+    gen_json_key(out, &first, "gateway");
+    gen_json_text(out, in->gateway);
+    if (in->has_dns) {
+        gen_json_key(out, &first, "dns");
+        gen_json_text(out, in->dns);
+    }
+    gen_json_key(out, &first, "channel");
+    gen_json_int(out, (int64_t) in->channel);
+    gen_json_key(out, &first, "bssid");
+    gen_json_text(out, in->bssid);
+    gen_json_key(out, &first, "security");
+    gen_json_text(out, wifi_state_info_security_str(in->security));
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     char ssid[129];
     bool secure;
@@ -4947,6 +6431,20 @@ static inline cJSON *wifi_state_known_item_to_json(const wifi_state_known_item_t
     cJSON_AddStringToObject(root, "ssid", in->ssid);
     cJSON_AddBoolToObject(root, "secure", in->secure);
     return root;
+}
+
+/** Print one wifi_state_known as wifi_state_known_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void wifi_state_known_item_write(const wifi_state_known_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "ssid");
+    gen_json_text(out, in->ssid);
+    gen_json_key(out, &first, "secure");
+    gen_json_bool(out, in->secure);
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -4999,6 +6497,22 @@ static inline cJSON *wifi_state_networks_item_to_json(const wifi_state_networks_
     cJSON_AddNumberToObject(root, "rssiDbm", (double) in->rssi_dbm);
     cJSON_AddBoolToObject(root, "secure", in->secure);
     return root;
+}
+
+/** Print one wifi_state_networks as wifi_state_networks_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void wifi_state_networks_item_write(const wifi_state_networks_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "ssid");
+    gen_json_text(out, in->ssid);
+    gen_json_key(out, &first, "rssiDbm");
+    gen_json_int(out, (int64_t) in->rssi_dbm);
+    gen_json_key(out, &first, "secure");
+    gen_json_bool(out, in->secure);
+    gen_json_put(out, "}", 1);
 }
 
 typedef enum {
@@ -5123,6 +6637,22 @@ static inline cJSON *wifi_state_last_to_json(const wifi_state_last_t *in)
     cJSON_AddStringToObject(root, "ssid", in->ssid);
     cJSON_AddStringToObject(root, "result", wifi_state_last_result_str(in->result));
     return root;
+}
+
+/** Print one wifi_state_last as wifi_state_last_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void wifi_state_last_write(const wifi_state_last_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "op");
+    gen_json_text(out, wifi_state_last_op_str(in->op));
+    gen_json_key(out, &first, "ssid");
+    gen_json_text(out, in->ssid);
+    gen_json_key(out, &first, "result");
+    gen_json_text(out, wifi_state_last_result_str(in->result));
+    gen_json_put(out, "}", 1);
 }
 
 typedef struct {
@@ -5268,6 +6798,58 @@ static inline cJSON *wifi_state_to_json(const wifi_state_t *in)
     }
     return root;
 }
+
+/** Print one wifi_state as wifi_state_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void wifi_state_write(const wifi_state_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "joined");
+    gen_json_bool(out, in->joined);
+    if (in->has_ssid) {
+        gen_json_key(out, &first, "ssid");
+        gen_json_text(out, in->ssid);
+    }
+    if (in->has_ip) {
+        gen_json_key(out, &first, "ip");
+        gen_json_text(out, in->ip);
+    }
+    if (in->has_rssi_dbm) {
+        gen_json_key(out, &first, "rssiDbm");
+        gen_json_int(out, (int64_t) in->rssi_dbm);
+    }
+    if (in->has_info) {
+        gen_json_key(out, &first, "info");
+        wifi_state_info_write(&in->info, out);
+    }
+    gen_json_key(out, &first, "known");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->known_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        wifi_state_known_item_write(&in->known[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "networks");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->networks_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        wifi_state_networks_item_write(&in->networks[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "scanning");
+    gen_json_bool(out, in->scanning);
+    if (in->has_last) {
+        gen_json_key(out, &first, "last");
+        wifi_state_last_write(&in->last, out);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_WIFI_STATE_TEXT_MAX_BYTES 4113 // no string escaped
 
 #ifdef __cplusplus
 }
