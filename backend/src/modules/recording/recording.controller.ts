@@ -9,7 +9,17 @@ import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decor
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { SampleView } from "../samples/dto/sample.dto.js";
 import { BoardWorkService } from "./board-work.service.js";
-import { AssignDto, AssignView, ListSessionsDto, OpenSessionDto, SessionPageView, SessionRowView, SessionView, UploadSampleDto } from "./dto/recording.dto.js";
+import {
+  AssignDto,
+  AssignView,
+  ListSessionsDto,
+  OpenSessionDto,
+  SessionDefaultsView,
+  SessionPageView,
+  SessionRowView,
+  SessionView,
+  UploadSampleDto,
+} from "./dto/recording.dto.js";
 import { RecordingService } from "./recording.service.js";
 
 const SESSION_PARAM = { name: "id", description: "Mã phiên thu", example: "3e2d1c0b-9a8f-4e7d-8c6b-5a4f3e2d1c0b" } as const;
@@ -32,13 +42,23 @@ export class RecordingController {
     return this.recording.list(query);
   }
 
+  @Get("defaults")
+  @ApiOperation({
+    summary: "Kiểu đọc và số lần mặc định của một phiên thu, để hộp chọn điền sẵn",
+    description: "SAMPLE_STYLES và SAMPLE_TAKES của api (KẾ HOẠCH §10.7); phiên nào cũng chọn được kiểu và số lần của riêng nó.",
+  })
+  @ApiOkResponse({ type: SessionDefaultsView, description: "Kiểu đọc theo thứ tự thu và số lần" })
+  defaults(): SessionDefaultsView {
+    return this.recording.defaults();
+  }
+
   @Post()
   @AuditedInService()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: "Mở một phiên thu cho một người nói có phiếu còn hiệu lực",
     description:
-      "Không phiếu thì CONSENT_MISSING (KẾ HOẠCH §1.4). Kiểu đọc và số lần lấy từ SAMPLE_STYLES, SAMPLE_TAKES của api lúc mở. Không có câu " +
+      "Không phiếu thì CONSENT_MISSING (KẾ HOẠCH §1.4). Kiểu đọc và số lần là styles, takes của thân, bỏ trống thì SAMPLE_STYLES, SAMPLE_TAKES. Không có câu " +
       "nào còn dùng thì PHRASES_NONE. Phiên này thu bằng micro của trình duyệt; phiên trên board do Giao thu trên board mở. Một dòng kiểm " +
       "toán session.open.",
   })

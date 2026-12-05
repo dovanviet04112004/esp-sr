@@ -223,6 +223,7 @@ describe("phrases, speakers, recording sessions and checked samples (e2e)", () =
       ["NORMAL", "NORMAL", "FAR", "FAR"],
       "every phrase in one style before the next",
     );
+    assert.deepEqual((await as("engineer").get("/api/recording/sessions/defaults")).body, { styles: ["NORMAL", "FAR"], takes: 1 });
     const picked = await as("engineer").post("/api/recording/sessions").send({ speakerId, phraseIds: phraseIds.slice(0, 1), styles: ["LOW_PITCH"], takes: 3 });
     assert.deepEqual([picked.status, picked.body.styles, picked.body.takes, picked.body.total], [200, ["LOW_PITCH"], 3, 3], picked.text);
     assert.equal((await as("engineer").post(`/api/recording/sessions/${picked.body.id as string}/close`)).status, 200);

@@ -297,3 +297,11 @@ export class RecorderView {
   @ApiProperty({ description: "Lúc vào danh sách của board, ISO 8601" })
   addedAt!: string;
 }
+
+export class SessionDefaultsView {
+  @ApiProperty({ enum: SampleStyle, enumName: "SampleStyle", isArray: true, description: "Kiểu đọc mặc định theo thứ tự thu, SAMPLE_STYLES", example: ["NORMAL", "LOUD", "SOFT", "FAR", "NEAR"] })
+  styles!: SampleStyle[];
+
+  @ApiProperty({ description: "Số lần mặc định mỗi câu mỗi kiểu, SAMPLE_TAKES", example: 1 })
+  takes!: number;
+}

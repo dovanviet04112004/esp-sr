@@ -16,7 +16,7 @@ import type { SampleView } from "../samples/dto/sample.dto.js";
 import { SAMPLE_WITH, SamplesService, type HeldSample } from "../samples/samples.service.js";
 import { RegistryService, SAMPLE_BUCKET } from "../speakers/registry.service.js";
 import { BoardWorkService } from "./board-work.service.js";
-import type { ListSessionsDto, OpenSessionDto, SessionRowView, SessionSlotView, SessionView, UploadSampleDto } from "./dto/recording.dto.js";
+import type { ListSessionsDto, OpenSessionDto, SessionDefaultsView, SessionRowView, SessionSlotView, SessionView, UploadSampleDto } from "./dto/recording.dto.js";
 import { readWav } from "./wav.js";
 
 const MS_PER_S = 1000;
@@ -55,6 +55,11 @@ export class RecordingService {
     this.styles = config.get("SAMPLE_STYLES", { infer: true }).split(",") as SampleStyle[];
     this.takes = config.get("SAMPLE_TAKES", { infer: true });
     this.maxMs = config.get("SAMPLE_MAX_SECONDS", { infer: true }) * MS_PER_S;
+  }
+
+  /** The styles and takes a session asks when its opener picks none. */
+  defaults(): SessionDefaultsView {
+    return { styles: this.styles, takes: this.takes };
   }
 
   async open(body: OpenSessionDto, viewer: Viewer): Promise<SessionView> {
