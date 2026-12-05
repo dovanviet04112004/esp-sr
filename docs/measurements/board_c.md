@@ -591,6 +591,32 @@ tiếp do `api` chọn): 21:47:24 bấm; 21:47:25 khởi động `factory`; 21:4
 21:47:57 MQTT; 21:47:58 `new firmware confirmed`, web `DONE`. **34 s**, như lần với app cứu hộ cũ: bộ ghi khe mới không làm
 chậm đường `FIRMWARE`.
 
+### 4.19 Trang của board làm hết PSRAM, và `sb_stream` 320 KB (E16-T24, 05/12)
+
+Firmware có trang của board (`svc_web`, `net_wifi` có Wi-Fi riêng), board C trên mạng `esp`, nạp qua `make ota`, log qua cầu RFC 2217.
+
+| Bước của `app_boot` | Boot 300, `sb_stream` 512 KB | Boot 302, `sb_stream` 320 KB |
+|---|---|---|
+| sau `wiring` | 7 550 156 B | 7 754 956 B |
+| sau `detect` | 1 214 676 B | 1 419 476 B |
+| sau `vision` | 188 664 B | 393 464 B |
+| sau `sensors` | 184 812 B | 389 612 B |
+
+- Boot 300, lúc đứng yên: `heapPsramFree` 9 636 B, thấp nhất 8 568 B (225 464 B ở §4.11). `cam shot PHOTO` ra
+  `JPEG_DEC: JPEG allocate memory failed`, `svc_vision: detect: ESP_FAIL`, `picture not sent: ESP_ERR_NO_MEM`; mỗi lần gửi bù
+  một mục trên thẻ là một tràng `outbox_enqueue: Memory exhausted` mỗi ~50 ms, rồi `No PING_RESP` và phiên MQTT rớt.
+- Trang giữ PSRAM suốt đời board (`sizeof` đọc từ ELF bằng gdb): hai vùng JSON thêm cho `trang_task` và `httpd` 81 920 B;
+  `svc_web` 75 980 B (trạng thái trang 16 368 B, bản chép việc thu 12 644 B, lời liên kết 1 036 B, `web_state_t` 20 796 B,
+  chữ in 24 576 B, mạng quét 560 B); `net_mqtt` nhận việc thu 29 028 B (chữ 16 384 B, bản chép 12 644 B); `q_plan`
+  12 644 B: ~200 KB, gần đúng phần PSRAM lúc đứng yên mất đi.
+- Boot 302 (`sb_stream` 320 KB, bước `wiring` lấy lại 204 800 B): `cam shot PHOTO` ra `B302/000001` 145 352 B ở mức 20,
+  chụp 2 382 ms, chặng `detect` 4 185 ms (3,95–4,05 s ở §4.11), gửi 1 178 ms, ghi thẻ 691 ms; ảnh và bản ghi đều gửi, không
+  còn `outbox_enqueue`. Vùng mượn của `detect` 24 512 / 32 768 B (26 560 B ở §4.11), `pitch` 12 224 / 14 272 B.
+- Nhịp tim sau đó, uptime 158 s: PSRAM trống 213 896 B, thấp nhất 184 176 B; RAM nội 47 691 B, thấp nhất 28 611 B;
+  `jsonArenaPeak` 7 760 B. Trang mở (WebSocket): PSRAM 216 880–217 632 B, RAM nội 47 727–48 111 B.
+- `web_state` lớn nhất theo schema (việc thu 48 ô, chữ 4 byte mỗi ký tự, tính 🔬): cây cJSON 57 312 B, quá vùng 40 960 B;
+  chữ in 34 659 B, quá đệm 24 576 B. Việc thu thật nhỏ hơn nhiều, nhưng trang lớn nhất không in được (E16-T43).
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
