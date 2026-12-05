@@ -4256,7 +4256,6 @@ frontend/
 │   ├── devices/{shared.tsx, add-devices.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp thêm, nhận, sửa; thẻ một board
 │   ├── devices/group-dialogs.tsx     # thêm board vào nhóm, thẻ nhóm đang lọc: đổi tên, xoá (§10.5)
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
-│   ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   ├── speakers/{assign-dialog.tsx, board-work.tsx}   # Giao thu trên board: board, câu, ai lên ai bị bỏ; việc thu đang
 │   │                                 #   mở trên board của một người; người thu của một board (§10.7)
 │   ├── devices/board-page-card.tsx   # thẻ Trang của board: địa chỉ, mật khẩu cài đặt, đổi mật khẩu (§10.7)
@@ -5395,9 +5394,9 @@ của board qua `down/sample_result`.
 | `Phrase` | chữ, loại (`WAKE`, `COMMAND`), `commandId` (lệnh của bộ lệnh, chỉ với `COMMAND`), còn dùng hay đã tắt | CSDL câu cần dạy; câu đã có mẫu thì chỉ tắt, không xoá, để mẫu giữ nhãn. Đơn vị `lang_vi` của câu tính lúc dựng dữ liệu (§10.9), không lưu ở đây |
 | `CommandSet`, `CommandSetItem` | tên (duy nhất), ghi chú, sửa lúc; mỗi lệnh: thứ tự, `commandId`, chữ, `response` | một bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3); bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
 | `Speaker`, `Consent` | người nói: mã `spk_NNN` cấp theo thứ tự, không dùng lại; tên thật; vùng giọng (`BAC`, `TRUNG`, `NAM`); năm sinh và ghi chú, không bắt buộc; lúc xoá giọng. Phiếu: các mục đích (`TRAINING` học, `EVALUATION` thử, `SPEAKER_ID` nhận người nói), phạm vi bằng lời, ngày ký, ngày hết hạn (không bắt buộc), lúc rút, người ghi. Người nói của một board (§3.17) là roster board báo, ở `DeviceSnapshot` | không có phiếu `TRAINING` hay `EVALUATION` còn hiệu lực (chưa rút, chưa hết hạn) thì không mở được phiên thu và không lưu được mẫu (§1.4); riêng tiếng lệnh lúc học giọng đi theo phiếu của cả nhà (§10.14). Xoá giọng (`ADMIN`) xoá mọi `Sample` và mọi tệp dưới `<spk_NNN>/` của bucket `samples`, rút mọi phiếu, xoá tên; mã giữ lại để không cấp cho người khác |
-| `RecordingSession` | người nói, nguồn (`BROWSER`, `BOARD`), board khi nguồn là board, các câu, các kiểu đọc, số lần mỗi câu mỗi kiểu, người mở, lúc mở, lúc đóng | một lần thu trên điện thoại, hay việc thu của một người trên một board do Giao thu trên board tạo (§10.7); kiểu đọc và số lần lấy từ cấu hình lúc mở rồi giữ trên phiên |
+| `RecordingSession` | người nói, nguồn (`BOARD`; `BROWSER` chỉ còn ở công cụ và e2e), board khi nguồn là board, các câu, các kiểu đọc, số lần mỗi câu mỗi kiểu, người mở, lúc mở, lúc đóng | việc thu của một người trên một board do Giao thu tạo (§10.7); kiểu đọc và số lần là những gì người giao chọn, mặc định từ cấu hình |
 | `BoardTake` | phiên, board, câu, kiểu, lần, `seconds`, trạng thái (`PLANNED`, `RECORDED`, `FAILED`), mã khi không giữ được mẫu, mẫu ra, lúc đưa vào việc thu, lúc xong | một ô của phiên đã đưa xuống board trong `sample_plan` (§10.7); `id` của nó là `takeId`, board mang lại nó trong `sampleId` của bản ghi `SAMPLE` |
-| `Sample` | nguồn (`BOARD`, `BROWSER`, `IMPORT`), phiên, `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc (`NORMAL`, `LOUD`, `SOFT`, `LOW_PITCH`, `HIGH_PITCH`, `FAR`, `NEAR`), khoá MinIO `<spk_NNN>/<phiên>/<mẫu>.wav`, sha256, độ dài, tần số, số kênh, chữ có mốc giây `transcript` (§10.8), chữ máy nghe đã chuẩn hoá, CER, trạng thái (`PENDING`, `ACCEPTED`, `REJECTED`, `REVIEW`), lý do (`NOTHING_HEARD`, `WRONG_WORDS`, `PERSON`), người duyệt | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
+| `Sample` | nguồn (`BOARD`, `IMPORT`; `BROWSER` chỉ còn ở công cụ và e2e), phiên, `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc (`NORMAL`, `LOUD`, `SOFT`, `LOW_PITCH`, `HIGH_PITCH`, `FAR`, `NEAR`), khoá MinIO `<spk_NNN>/<phiên>/<mẫu>.wav`, sha256, độ dài, tần số, số kênh, chữ có mốc giây `transcript` (§10.8), chữ máy nghe đã chuẩn hoá, CER, trạng thái (`PENDING`, `ACCEPTED`, `REJECTED`, `REVIEW`), lý do (`NOTHING_HEARD`, `WRONG_WORDS`, `PERSON`), người duyệt | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
 | `ImportBatch` | tên thư mục, loại (`SPEECH`, `NOISE`, `RIR`), nguồn, giấy phép, cách đưa lên (`UPLOAD`, `SERVER`), cỡ zip, job sàng lọc, số mẩu, giữ, loại, số theo lý do, mẩu bị loại đầu tiên kèm lý do, người tạo, giờ | nhập kho tải về (§10.9); trạng thái đọc từ job của nó, `UPLOADING` khi chờ zip |
 | `Dataset`, `DatasetItem` | tên, phiên bản, thư mục `<tên>_v<N>`, bộ lọc, tỉ lệ `val` và `test`, có cho chữ `ASR` vào `train` không, khoá, sha256 và cỡ của manifest, người tạo, giờ đóng băng, lúc rút và mã người nói làm rút; mỗi bản thu: mẫu, bucket, khoá, sha256, tệp ở `raw/app/`, người nói, nguồn, vai (`TRAIN`, `VAL`, `TEST`), nguồn chữ, chữ, mốc từng từ, độ dài | đóng băng lúc tạo, không sửa; xoá giọng chỉ đánh dấu rút (§10.9) |
 | `Job` | loại (`asr`, `build`, `train`, `ptq`, `eval`, `pack`), lệnh `make`, tham số `TÊN=giá trị`, chip, commit, cần GPU, trạng thái (`WAITING`, `QUEUED`, `RUNNING`, `CANCELLING`, `DONE`, `FAILED`, `CANCELLED`), tiến độ, máy chạy, lần cuối báo sống, mã thoát, lý do, khoá nhật ký, run sinh ra; với bước của chuỗi: `chainId`, thứ tự bước, ra run hay nhận run, ra bảng hàng int8, bước phát hành, tên giá trị còn chờ | `worker` chỉ đọc và ghi bảng này, `Chain` và `Worker`; `WAITING` chỉ có ở bước chuỗi chờ người chọn giá trị (§10.9) |
@@ -5509,13 +5508,14 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   `capture.delete` mang các mã, rồi xoá tệp ảnh, ghi chú khỏi `captures`; tệp nào MinIO không xoá được thì ghi log, dòng
   đã mất nên tệp ấy không còn ai trỏ tới. Board không gửi lại vì mục đã được ack; tệp trên thẻ còn nguyên.
 
-### 10.7 Thu mẫu: ba nguồn
+### 10.7 Thu mẫu: qua board, và kho nhập
 
 **Hệ web giao việc xuống, người thu đứng ở board** (chủ repo 05/12, như "Gán vào kiosk" của face attendance). Board là
 micro: người thu đứng cạnh board, mở trang của chính board trên điện thoại, chọn tên mình rồi bấm **Thu** và **Dừng**.
 Hệ web không bấm Thu thay họ: nó giao việc thu cho nhiều người trên nhiều board cùng lúc, gửi việc xuống từng board, báo
 chủ board, và theo dõi tiến độ. Thu bằng micro của board là nguồn chính, vì model được chọn bằng số trên tập thu qua board
-(CLAUDE.md §4.3); micro của điện thoại (nguồn `browser`) là nguồn phụ trên trang Thu mẫu của hệ web.
+(CLAUDE.md §4.3). Không thu trên điện thoại (chủ repo 05/12): mọi mẫu giọng thu qua micro của board; trang Thu mẫu của
+hệ web là nơi giao thu và theo dõi việc thu.
 
 **Giao thu trên board** (E16-T25). `ADMIN`, `ENGINEER` mở hộp **Giao thu** từ thẻ Người thu trên board này (board cố định),
 từ danh sách Người nói với nhiều người đã chọn, hay từ trang một người (chọn board có camera, board C). Hộp nói trước ai
@@ -5670,10 +5670,9 @@ máy chủ); lần thử mạng hỏng vì `WRONG_PASSWORD`, `NO_NETWORK` hay `T
 | Nguồn | Đường đi | Ghi chú |
 |---|---|---|
 | `board` | việc thu hệ web giao (`down/sample_plan`); người thu bấm Thu và Dừng trên trang của board; board thu **sau AFE**, đúng tín hiệu bộ nhận dạng nghe, mono 16 kHz, tới khi bấm Dừng hay đủ `seconds`; mẫu đi như mục nhật ký không ảnh: `up/note` theo khúc có crc32, bản ghi `SAMPLE` ở `up/record` mang `takeId`, giữ trên thẻ tới `down/ack` (§3.19); kết quả về `down/sample_result`. Chỉ board có thẻ và camera (board C) thu được | nguồn chính để học và chấm: chọn model bằng số trên tập thu qua board (CLAUDE.md §4.3) |
-| `browser` | Web Audio trên điện thoại hay máy tính, micro nào cũng được (trong máy, tai nghe Bluetooth), đổi ra WAV 16 kHz mono 16 bit ngay trong trình duyệt, tải lên `api` | khác đường micro của board: chỉ vào tập học, không vào tập thử của board |
 | `import` | `ADMIN`, `ENGINEER` tải zip lên, hay nhập một thư mục đã chép vào `/data/raw` của máy chủ; mỗi lần nhập ghi nguồn và giấy phép | kho tải về; đi qua `srpipe` sàng lọc (`screen`) trước khi vào dữ liệu (§10.9) |
 
-Một phiên thu, trên board hay trên điện thoại, là một người nói (có phiếu đồng ý) với danh sách câu từ CSDL, các kiểu đọc
+Một phiên thu trên board là một người nói (có phiếu đồng ý) với danh sách câu từ CSDL, các kiểu đọc
 và số lần người giao chọn; đủ số mẫu mỗi câu thì phiên đóng. Bảy kiểu đọc: `NORMAL`, `LOUD`, `SOFT`, `LOW_PITCH` (trầm),
 `HIGH_PITCH` (bổng), `FAR`, `NEAR`; mặc định khai ở cấu hình của web, không trong code: `SAMPLE_STYLES` (mặc định
 `NORMAL,LOUD,SOFT,FAR,NEAR`) và `SAMPLE_TAKES` của `api`. Một ô của phiên (câu, kiểu, lần) đã đầy khi có mẫu
@@ -5687,15 +5686,10 @@ chưa có mẫu thì `api` chép WAV từ bucket `captures` sang `samples` dư�
 để tiếng người chỉ nằm một chỗ mà xoá giọng tới được, rồi `down/ack`. `takeId` lạ (như mẫu `console`) hay lần thu đã có
 mẫu thì chỉ ack.
 
-**Micro của trình duyệt.** Trang Thu mẫu của hệ web: chọn người nói (có phiếu), câu, kiểu đọc và số lần như hộp Giao thu,
-rồi mỗi câu Thu, Xong, nghe lại, kết quả kiểm hiện ngay qua socket.io (chữ ASR, nhận hay bỏ, lý do), rồi câu sau; ô xếp theo
-kiểu đọc trước như trên board. Trang mở `getUserMedia` không khử ồn,
-không tự chỉnh mức (đúng tiếng micro thu), lấy mẫu qua Web Audio, hạ về 16 kHz một kênh 16 bit và đóng WAV ngay trong
-trình duyệt (`recording/wav.ts`), rồi gửi nguyên thân `audio/wav` tới `POST /recording/sessions/:id/samples` cùng câu, kiểu
-và lần. `api` từ chối tệp không phải WAV 16 kHz một kênh 16 bit hay dài quá `SAMPLE_MAX_SECONDS`, và mẫu của người nói không
-còn phiếu. Trình duyệt chỉ cho micro ở ngữ cảnh an toàn: máy tính mở `localhost` được ngay, điện thoại cần HTTPS (máy chủ
-công ty, §10.14); ở LAN demo, Chrome trên điện thoại bật cờ `unsafely-treat-insecure-origin-as-secure` cho địa chỉ của
-web. Trang Thu mẫu cũng mở được phiên của một board để xem tiến độ; phiên ấy không có nút Thu trên hệ web.
+**Trang Thu mẫu của hệ web.** Nút **Giao thu** (hộp như ở thẻ Người thu, chọn board trước) và các việc thu đang mở trên mọi
+board, mới trước: người, board, kiểu đọc đang tới và tiến độ; mở một việc thì thấy từng ô (câu, kiểu, lần) với mẫu và kết
+quả kiểm, nghe lại được. Hệ web không thu: `POST /recording/sessions` và `POST /recording/sessions/:id/samples` (WAV 16 kHz
+một kênh 16 bit, không quá `SAMPLE_MAX_SECONDS`, người nói còn phiếu) chỉ còn cho công cụ và e2e, không có trên web.
 
 ### 10.8 Kiểm mẫu
 
@@ -5718,7 +5712,7 @@ lý do của mẫu bị bỏ tay là `PERSON`. Mỗi lần duyệt một dòng k
 phép so chữ. Không gọi dịch vụ ngoài miễn phí, vì tiếng người dùng không được rời máy chủ công ty.
 
 **Chữ có mốc giây cho mọi bản thu** (chủ repo 04/12). Mọi bản thu web giữ có chữ gán đúng giây, như phụ đề: mẫu của phiên
-thu (`wake`, `command`, nguồn `board` hay `browser`) và lời ghi chú của lần `JOURNAL` (§10.6). Có mốc thì nghe lại theo
+thu (`wake`, `command`, nguồn `board`) và lời ghi chú của lần `JOURNAL` (§10.6). Có mốc thì nghe lại theo
 chữ được, và bản thu vào được tập học như một kho tải về sau `make spans` (§1.2): tiếng thu qua board là nguồn duy nhất
 đúng miền thiết bị (§1), và `command` đã học trên lời nói thường có mốc từ (ViMD, LSVSC).
 
@@ -6032,7 +6026,7 @@ trùng tên nó:
 | | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, dưới nó phụ đề có mốc giây (§10.8) trong một ô tự cuộn sau vài dòng, đoạn đang phát sáng lên và ô cuộn theo, bấm một đoạn thì tua tới đó, nút Xem hết, vì một lời 30 s là cả đoạn văn; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
 | | Phát hành | — (`/releases`) | `ADMIN`, `ENGINEER` | sổ mọi bản firmware, ảnh model, ảnh thị giác do máy gửi (§10.10), mới trước, chỉ đọc, không nút tải lên; tìm theo phiên bản, board, máy, ghi chú, commit, lọc theo loại và chip; cột Đang chạy đếm board chạy đúng bản ấy; mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`, `make vision-release`. Cập nhật board không nằm ở đây mà ở Thiết bị (§10.10) |
 | | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
-| Mẫu giọng | Thu mẫu | — (`/record`) | `ADMIN`, `ENGINEER` (người thu đứng ở board thu trên trang của board, E16-T27) | phiên thu bằng micro của điện thoại, thiết kế cho điện thoại; các phiên đang mở, cả phiên trên board để xem tiến độ (§10.7) |
+| Mẫu giọng | Thu mẫu | — (`/record`) | `ADMIN`, `ENGINEER` (người thu đứng ở board thu trên trang của board, E16-T27) | Giao thu, và các việc thu đang mở trên board với tiến độ từng việc (§10.7) |
 | | Mẫu | Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) | `ADMIN`, `ENGINEER` | hộp `review` và sổ mọi mẫu là hai tab, hai mặc định; nghe, lọc theo câu, nguồn, người nói, trạng thái; duyệt hàng loạt |
 | | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) | `ADMIN`, `ENGINEER` | cùng trả lời "board phải hiểu gì": CSDL câu; bộ lệnh và board đang dùng nó |
 | | Người nói | — (`/speakers`) | `ADMIN`, `ENGINEER` | người nói, phiếu đồng ý, xoá giọng theo yêu cầu; chọn nhiều người để **Giao thu trên board** (§10.7) |
@@ -6178,8 +6172,6 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 - **Cài lên màn hình chính như một ứng dụng** (PWA): manifest, không khung trắng lúc mở, đệm `safe-area`, `100dvh`,
   bàn phím không đè ô đang gõ, thông báo đẩy. Chuyển động theo đường cong của Kumo với ba nhịp 120, 200, 250 ms; người dùng
   bật giảm chuyển động thì tắt hết.
-- **Màn thu mẫu trên điện thoại**: một câu một màn, chữ câu mẫu lớn, kiểu đọc (to, nhỏ, xa, gần) ngay trên câu, mức âm
-  thanh trực tiếp trong lúc thu, nút Thu và Xong lớn ở đáy, nghe lại, rồi kết quả kiểm hiện ngay bên dưới.
 
 ### 10.13 Docker: từ máy phát triển sang máy chủ công ty
 
