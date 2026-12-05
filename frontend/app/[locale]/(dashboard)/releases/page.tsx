@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
 import { CHIP_NAME, CHIPS } from "@/components/devices/shared";
+import { ReleaseRecord } from "@/components/releases/release-record";
 import {
   RELEASE_KEYS,
   RELEASE_KINDS,
@@ -17,7 +18,7 @@ import {
 } from "@/components/releases/shared";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
-import { PageHeader } from "@/components/ui/page";
+import { PageHeader, RecordDialog } from "@/components/ui/page";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { Page } from "@/lib/socket";
@@ -26,7 +27,7 @@ import { useUrlState } from "@/lib/url-state";
 type Counts = Record<"all" | ReleaseKind | (typeof CHIPS)[number], number>;
 
 const kPage = 50;
-const DEFAULTS = { q: "", kind: "", chip: "" };
+const DEFAULTS = { q: "", kind: "", chip: "", release: "" };
 
 function Releases() {
   const t = useTranslations("releases");
@@ -151,7 +152,7 @@ function Releases() {
         emptyHint={key ? t("noMatchHint") : t("emptyHint")}
         cardLead="version"
         cardTrailing="kind"
-        rowHref={(row) => `/releases/${row.id}`}
+        onRowClick={(row) => setUrl({ release: row.id })}
         paging={
           first
             ? {
@@ -164,6 +165,9 @@ function Releases() {
             : undefined
         }
       />
+      {url.release ? (
+        <ReleaseRecord id={url.release}>{(parts) => <RecordDialog parts={parts} onClose={() => setUrl({ release: "" })} />}</ReleaseRecord>
+      ) : null}
     </>
   );
 }

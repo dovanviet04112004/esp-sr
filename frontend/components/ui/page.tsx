@@ -1,11 +1,13 @@
 "use client";
 
-import { LayerCard, Tabs, type TabsItem } from "@cloudflare/kumo";
+import { LayerCard, LayerDialog, Tabs, type TabsItem } from "@cloudflare/kumo";
 import { CheckCircleIcon } from "@phosphor-icons/react";
-import { useFormatter } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { useCrumb } from "@/components/nav/breadcrumb";
+import { Failed } from "@/components/ui/failed";
 import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/cn";
 
@@ -194,6 +196,54 @@ export function PageLayout({ children, aside, extra }: LayoutProps) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** What one record shows wherever it opens: its head, and its cards with the facts column (KEHOACH 10.12). */
+export interface RecordParts {
+  title: string;
+  description?: string;
+  meta?: ReactNode;
+  actions?: ReactNode;
+  /** The record's own name in the trail, once loaded. */
+  crumb?: string;
+  /** Set when the record failed to load; the frame offers this retry in place of the body. */
+  onRetry?: () => void;
+  body: ReactNode;
+}
+
+/** A record on its own page, kept for links from notifications and search (KEHOACH 10.12). */
+export function RecordPage({ parts }: { parts: RecordParts }) {
+  useCrumb(parts.crumb);
+  return (
+    <>
+      <PageHeader title={parts.title} description={parts.description} meta={parts.meta} actions={parts.actions} />
+      {parts.onRetry ? <Failed onRetry={parts.onRetry} /> : parts.body}
+    </>
+  );
+}
+
+/** The same record over its list, a sheet from the bottom on a phone; closing it leaves the list as it was (KEHOACH 10.12). */
+export function RecordDialog({ parts, onClose }: { parts: RecordParts; onClose: () => void }) {
+  const common = useTranslations("common");
+  return (
+    <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())}>
+      <LayerDialog.Content size="xl" closeLabel={common("close")}>
+        <LayerDialog.Title>{parts.title}</LayerDialog.Title>
+        {parts.description ? <LayerDialog.Description>{parts.description}</LayerDialog.Description> : null}
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4 pt-1">
+            {parts.meta || parts.actions ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {parts.meta}
+                {parts.actions ? <span className="ms-auto flex flex-wrap items-center gap-2">{parts.actions}</span> : null}
+              </div>
+            ) : null}
+            {parts.onRetry ? <Failed onRetry={parts.onRetry} /> : parts.body}
+          </div>
+        </LayerDialog.Body>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
   );
 }
 

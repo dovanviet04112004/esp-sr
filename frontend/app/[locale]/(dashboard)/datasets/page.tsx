@@ -6,6 +6,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
+import { DatasetRecord } from "@/components/datasets/dataset-record";
 import {
   BuildPill,
   DATASET_KEYS,
@@ -17,14 +18,14 @@ import {
 } from "@/components/datasets/shared";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
-import { PageHeader } from "@/components/ui/page";
+import { PageHeader, RecordDialog } from "@/components/ui/page";
 import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
-const DEFAULTS = { q: "", state: "" };
+const DEFAULTS = { q: "", state: "", dataset: "" };
 
 function Datasets() {
   const t = useTranslations("datasets");
@@ -185,7 +186,7 @@ function Datasets() {
         emptyHint={filtered ? t("noMatchHint") : t("emptyHint")}
         cardLead="dataset"
         cardTrailing="state"
-        rowHref={(row) => `/datasets/${row.id}`}
+        onRowClick={(row) => setUrl({ dataset: row.id })}
         paging={
           first
             ? {
@@ -198,6 +199,9 @@ function Datasets() {
             : undefined
         }
       />
+      {url.dataset ? (
+        <DatasetRecord id={url.dataset}>{(parts) => <RecordDialog parts={parts} onClose={() => setUrl({ dataset: "" })} />}</DatasetRecord>
+      ) : null}
     </>
   );
 }

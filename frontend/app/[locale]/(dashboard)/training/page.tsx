@@ -18,16 +18,16 @@ import {
   type Chain,
   type ChainDetail,
 } from "@/components/jobs/progress";
+import { TrainingRun } from "@/components/jobs/training-run";
 import { useLiveWorkers, type Worker } from "@/components/jobs/workers";
 import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { Failed } from "@/components/ui/failed";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
-import { Facts, PageHeader, PageLayout } from "@/components/ui/page";
+import { Facts, PageHeader, PageLayout, RecordDialog } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
-import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import type { Page } from "@/lib/socket";
@@ -55,7 +55,7 @@ const kPage = 50;
 const kRereadMs = 5_000;
 const kCardSkeletons = 2;
 const SETS = ["train", "val", "test"] as const;
-const DEFAULTS = { q: "", status: "" };
+const DEFAULTS = { q: "", status: "", run: "" };
 const KEYS = { list: ["chains", "list"] as const, counts: ["chains", "counts"] as const, models: ["chains", "catalogue"] as const };
 
 /** Clips and hours of a split's files, summed by the set each file's name starts with. */
@@ -78,9 +78,20 @@ function Panel({ label, value, detail }: { label: string; value: ReactNode; deta
 }
 
 /** One model: what the board runs, what it learns from, its latest run, and the button to train it again. */
-function ModelBlock({ model, latest, now, onTrain }: { model: Model; latest: Chain | undefined; now: number; onTrain: () => void }) {
+function ModelBlock({
+  model,
+  latest,
+  now,
+  onTrain,
+  onWatch,
+}: {
+  model: Model;
+  latest: Chain | undefined;
+  now: number;
+  onTrain: () => void;
+  onWatch: (id: string) => void;
+}) {
   const t = useTranslations("training");
-  const router = useRouter();
   const format = useFormatter();
   const ranFor = useRanFor();
   const modelName = useModelName();
@@ -97,7 +108,7 @@ function ModelBlock({ model, latest, now, onTrain }: { model: Model; latest: Cha
           {model.deployed?.word ? <span className="ms-2 font-normal text-kumo-subtle">“{model.deployed.word}”</span> : null}
         </span>
         {going && latest ? (
-          <Button size="sm" variant="secondary" icon={ArrowRightIcon} onClick={() => router.push(`/training/${latest.id}`)}>
+          <Button size="sm" variant="secondary" icon={ArrowRightIcon} onClick={() => onWatch(latest.id)}>
             {t("watch")}
           </Button>
         ) : (
@@ -148,7 +159,6 @@ function Training() {
   const ranFor = useRanFor();
   const modelName = useModelName();
   const stepName = useStepName();
-  const router = useRouter();
   const [url, setUrl] = useUrlState(DEFAULTS);
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
@@ -259,7 +269,16 @@ function Training() {
           ) : models.data.length === 0 ? (
             <Banner variant="default" icon={<WarningCircleIcon weight="fill" />} title={t("noWorker")} description={t("noWorkerHint")} />
           ) : (
-            models.data.map((model) => <ModelBlock key={model.chain} model={model} latest={latestOf(model.chain)} now={now} onTrain={() => setTraining(model)} />)
+            models.data.map((model) => (
+              <ModelBlock
+                key={model.chain}
+                model={model}
+                latest={latestOf(model.chain)}
+                now={now}
+                onTrain={() => setTraining(model)}
+                onWatch={(run) => setUrl({ run })}
+              />
+            ))
           )}
         </div>
         <section className="mt-4 flex flex-col gap-3">
@@ -289,7 +308,7 @@ function Training() {
                 pending={runs.isPending}
                 failed={runs.isError}
                 onRetry={() => void runs.refetch()}
-                onRowClick={(row) => router.push(`/training/${row.id}`)}
+                onRowClick={(row) => setUrl({ run: row.id })}
                 selectable
                 chosen={chosen}
                 onChosenChange={setChosen}
@@ -330,18 +349,34 @@ function Training() {
           )}
         </section>
       </PageLayout>
-      {training ? <TrainAgain model={training} live={live ?? []} onOpenChange={(open) => (open ? null : setTraining(null))} /> : null}
+      {training ? (
+        <TrainAgain model={training} live={live ?? []} onOpenChange={(open) => (open ? null : setTraining(null))} onStarted={(run) => setUrl({ run })} />
+      ) : null}
+      {url.run ? (
+        <TrainingRun id={url.run} onOpen={(run) => setUrl({ run })}>
+          {(parts) => <RecordDialog parts={parts} onClose={() => setUrl({ run: "" })} />}
+        </TrainingRun>
+      ) : null}
     </>
   );
 }
 
 /** Train a model again with its chain as the catalogue fixes it; only the chip is chosen (KEHOACH 10.9). */
-function TrainAgain({ model, live, onOpenChange }: { model: Model; live: Worker[]; onOpenChange: (open: boolean) => void }) {
+function TrainAgain({
+  model,
+  live,
+  onOpenChange,
+  onStarted,
+}: {
+  model: Model;
+  live: Worker[];
+  onOpenChange: (open: boolean) => void;
+  onStarted: (id: string) => void;
+}) {
   const t = useTranslations("training");
   const common = useTranslations("common");
   const modelName = useModelName();
   const stepName = useStepName();
-  const router = useRouter();
   const notify = useNotify();
   const faultOf = useFault();
   const [chip, setChip] = useState(model.chips.default);
@@ -354,7 +389,7 @@ function TrainAgain({ model, live, onOpenChange }: { model: Model; live: Worker[
     onSuccess: (chain) => {
       notify.done(t("started", { model: modelName(model.model) }));
       onOpenChange(false);
-      router.push(`/training/${chain.id}`);
+      onStarted(chain.id);
     },
     onError: shownInline,
   });

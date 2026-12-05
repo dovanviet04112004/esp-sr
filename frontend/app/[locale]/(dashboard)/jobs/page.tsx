@@ -6,14 +6,14 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useMemo, useState } from "react";
 
+import { JobRecord } from "@/components/jobs/job-record";
 import { JOB_STATUSES, JobStatePill, stillGoing, useRanFor, type Job } from "@/components/jobs/progress";
 import { useLiveWorkers, WorkersCard } from "@/components/jobs/workers";
 import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
-import { PageHeader, PageLayout } from "@/components/ui/page";
-import { useRouter } from "@/i18n/navigation";
+import { PageHeader, PageLayout, RecordDialog } from "@/components/ui/page";
 import { api, ApiError } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { fold } from "@/lib/format";
@@ -38,14 +38,13 @@ interface Counts {
 
 const kPage = 50;
 const kRereadMs = 5_000;
-const DEFAULTS = { q: "", status: "" };
+const DEFAULTS = { q: "", status: "", job: "" };
 const KEYS = { list: ["jobs", "list"] as const, counts: ["jobs", "counts"] as const, goals: ["jobs", "goals"] as const };
 
 function Jobs() {
   const t = useTranslations("jobs");
   const format = useFormatter();
   const ranFor = useRanFor();
-  const router = useRouter();
   const [url, setUrl] = useUrlState(DEFAULTS);
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
@@ -153,7 +152,7 @@ function Jobs() {
           pending={jobs.isPending}
           failed={jobs.isError}
           onRetry={() => void jobs.refetch()}
-          onRowClick={(row) => router.push(`/jobs/${row.id}`)}
+          onRowClick={(row) => setUrl({ job: row.id })}
           selectable
           chosen={chosen}
           onChosenChange={setChosen}
@@ -192,16 +191,30 @@ function Jobs() {
           }
         />
       </PageLayout>
-      {adding ? <RunGoal open onOpenChange={setAdding} gpuLive={(live ?? []).some((one) => one.gpu)} /> : null}
+      {adding ? <RunGoal open onOpenChange={setAdding} gpuLive={(live ?? []).some((one) => one.gpu)} onQueued={(job) => setUrl({ job })} /> : null}
+      {url.job ? (
+        <JobRecord id={url.job} onOpen={(job) => setUrl({ job })}>
+          {(parts) => <RecordDialog parts={parts} onClose={() => setUrl({ job: "" })} />}
+        </JobRecord>
+      ) : null}
     </>
   );
 }
 
 /** Queue one goal of a live worker's catalogue with its NAME=value parameters, one per line. */
-function RunGoal({ open, onOpenChange, gpuLive }: { open: boolean; onOpenChange: (open: boolean) => void; gpuLive: boolean }) {
+function RunGoal({
+  open,
+  onOpenChange,
+  gpuLive,
+  onQueued,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  gpuLive: boolean;
+  onQueued: (id: string) => void;
+}) {
   const t = useTranslations("jobs");
   const common = useTranslations("common");
-  const router = useRouter();
   const notify = useNotify();
   const faultOf = useFault();
   const goals = useQuery({
@@ -217,7 +230,7 @@ function RunGoal({ open, onOpenChange, gpuLive }: { open: boolean; onOpenChange:
     onSuccess: (job) => {
       notify.done(t("queued", { goal: job.goal }));
       onOpenChange(false);
-      router.push(`/jobs/${job.id}`);
+      onQueued(job.id);
     },
     onError: shownInline,
   });

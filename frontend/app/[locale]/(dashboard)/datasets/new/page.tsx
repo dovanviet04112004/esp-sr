@@ -236,7 +236,7 @@ function NewDataset() {
     onSuccess: (made) => {
       void cache.invalidateQueries({ queryKey: DATASET_KEYS.all });
       notify.done(t("frozen", { folder: made.folder }));
-      router.push(`/datasets/${made.id}`);
+      router.push(`/datasets?dataset=${made.id}`);
     },
     onError: shownInline,
   });
