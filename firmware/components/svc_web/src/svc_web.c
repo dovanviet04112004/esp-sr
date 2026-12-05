@@ -76,6 +76,8 @@ typedef struct {
     int64_t claim_at_us; // asked at while ASKING, gone at while OFFERED
     char claim_url[sizeof(((claim_offer_t *)NULL)->url)];
     svc_web_settings_t settings;
+    svc_web_headset_t headset;
+    bool has_headset;
     int ws_fd; // the page's WebSocket; -1 when none
     bool dirty;
 } page_t;
@@ -230,7 +232,7 @@ static const sample_plan_items_item_t *find_item(const char *take_id)
 
 static const char *start_take(const char *take_id)
 {
-    if (find_item(take_id) == NULL) { return "TAKE_UNKNOWN"; }
+    if (s_cfg.vision == NULL || find_item(take_id) == NULL) { return "TAKE_UNKNOWN"; }
     if (s->take_id[0] != '\0') { return "VISION_BUSY"; }
     app_vision_req_t request = {.mode = APP_VISION_SAMPLE, .seconds = s->plan.seconds};
     strlcpy(request.sample_id, take_id, sizeof(request.sample_id));
@@ -318,6 +320,32 @@ static const char *ask_claim(int64_t now)
     return NULL;
 }
 
+static bool parse_address(const char *text, uint8_t *out)
+{
+    unsigned parts[6];
+    if (sscanf(text, "%2x:%2x:%2x:%2x:%2x:%2x", &parts[0], &parts[1], &parts[2], &parts[3], &parts[4],
+               &parts[5]) != 6) {
+        return false;
+    }
+    for (size_t i = 0; i < 6; i++) {
+        out[i] = (uint8_t)parts[i];
+    }
+    return true;
+}
+
+static const char *ask_headset(const web_action_t *action)
+{
+    if (s_cfg.bt == NULL) { return "NO_BLUETOOTH"; }
+    app_bt_req_t request = {.op = action->op == WEB_ACTION_OP_BT_PAIR     ? APP_BT_PAIR
+                                  : action->op == WEB_ACTION_OP_BT_FORGET ? APP_BT_FORGET
+                                                                          : APP_BT_SEARCH};
+    if (request.op != APP_BT_SEARCH &&
+        (!action->has_address || !parse_address(action->address, request.address))) {
+        return "SET_REFUSED";
+    }
+    return xQueueSend(s_cfg.bt, &request, 0) == pdTRUE ? NULL : "BOARD_BUSY";
+}
+
 // The page's settings take the server's path: dieu_task applies them, net_task writes them (KEHOACH 7.3).
 static const char *ask_setting(const web_action_t *action, const svc_web_settings_t *bounds)
 {
@@ -355,7 +383,7 @@ static const char *act(int fd, const web_action_t *action)
     case WEB_ACTION_OP_FORGET: return ask_wifi(action);
     case WEB_ACTION_OP_CLAIM: return ask_claim(now);
     case WEB_ACTION_OP_SET: return ask_setting(action, &bounds);
-    default: return "NO_BLUETOOTH";
+    default: return ask_headset(action);
     }
 }
 
@@ -410,9 +438,8 @@ static void copy_or_empty(char *out, size_t cap, const char *text)
 
 esp_err_t svc_web_init(const svc_web_config_t *cfg)
 {
-    if (cfg == NULL || cfg->vision == NULL || cfg->system == NULL || cfg->plan == NULL ||
-        cfg->result == NULL || cfg->done == NULL || cfg->wifi == NULL || cfg->cmd == NULL ||
-        cfg->claim == NULL) {
+    if (cfg == NULL || cfg->system == NULL || cfg->plan == NULL || cfg->result == NULL || cfg->done == NULL ||
+        cfg->wifi == NULL || cfg->cmd == NULL || cfg->claim == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     if (s_server != NULL) { return ESP_ERR_INVALID_STATE; }
@@ -475,6 +502,16 @@ void svc_web_note_setting(svc_web_setting_t setting, uint16_t value)
     if (s == NULL || !lock()) { return; }
     if (setting == SVC_WEB_WAKE_TH) { s->settings.wake_permille = value; }
     if (setting == SVC_WEB_VOLUME) { s->settings.volume_percent = (uint8_t)value; }
+    s->dirty = true;
+    unlock();
+}
+
+void svc_web_note_headset(const svc_web_headset_t *headset)
+{
+    if (s == NULL || headset == NULL || !lock()) { return; }
+    s->headset = *headset;
+    if (s->headset.count > SVC_WEB_HEADSETS_MAX) { s->headset.count = SVC_WEB_HEADSETS_MAX; }
+    s->has_headset = true;
     s->dirty = true;
     unlock();
 }
@@ -663,6 +700,23 @@ static void fill_claim(int64_t now)
     s_state->claim.expires_in_s = offered ? seconds_until(s->claim_at_us, now) : 0;
 }
 
+static void fill_headset(void)
+{
+    s_state->has_headset = s->has_headset;
+    if (!s->has_headset) { return; }
+    s_state->headset.searching = s->headset.searching;
+    s_state->headset.devices_count = s->headset.count;
+    for (uint8_t i = 0; i < s->headset.count; i++) {
+        const svc_web_headset_device_t *in = &s->headset.devices[i];
+        web_state_headset_devices_item_t *out = &s_state->headset.devices[i];
+        snprintf(out->address, sizeof(out->address), "%02x:%02x:%02x:%02x:%02x:%02x", in->address[0],
+                 in->address[1], in->address[2], in->address[3], in->address[4], in->address[5]);
+        strlcpy(out->name, in->name, sizeof(out->name));
+        out->paired = in->paired;
+        out->connected = in->connected;
+    }
+}
+
 static void fill_status(int64_t now)
 {
     web_state_status_t *out = &s_state->status;
@@ -713,6 +767,7 @@ static void fill_state(int64_t now)
         .volume = s->settings.volume_percent,
         .volume_min = s->settings.volume_min_percent,
     };
+    fill_headset();
     fill_status(now);
 }
 

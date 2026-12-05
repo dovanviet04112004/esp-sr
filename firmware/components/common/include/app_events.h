@@ -101,6 +101,17 @@ typedef struct {
     char password[APP_WIFI_PASSWORD_BYTES + 1];
 } app_wifi_req_t;
 
+typedef enum {
+    APP_BT_SEARCH = 0,
+    APP_BT_PAIR,
+    APP_BT_FORGET,
+} app_bt_op_t;
+
+typedef struct {
+    app_bt_op_t op;
+    uint8_t address[6]; // PAIR and FORGET; most significant byte first
+} app_bt_req_t;
+
 typedef struct {
     app_event_kind_t kind;
     uint32_t seq; // frame seq the decision rests on

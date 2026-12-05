@@ -48,13 +48,13 @@ menu "esp-sr application"
 
     config APP_WEB_ENABLE
         bool "The board's own page: first run, its recording work, settings"
-        depends on APP_CAMERA_ENABLE
-        default y
+        default y if APP_CAMERA_ENABLE
         help
-            KEHOACH 10.7. The page records on the card path of a journal
-            entry, so it needs the camera board. Off means svc_web builds
-            empty, the page's queues are not made, trang_task never runs and
-            the board never raises its own Wi-Fi.
+            KEHOACH 10.7. Recording rides the card path of a journal entry,
+            so only a camera board records; one without still gets the first
+            run and the settings. Off means svc_web builds empty, the page's
+            queues are not made, trang_task never runs and the board never
+            raises its own Wi-Fi.
 
     config APP_WAKE_MIN_PERMILLE
         int "Lowest wake threshold the page or SET_CONFIG may set"

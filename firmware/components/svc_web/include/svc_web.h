@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -18,6 +19,8 @@ extern "C" {
 #endif
 
 #define SVC_WEB_PIN_MAX 999999 // six digits; 0 is no PIN
+#define SVC_WEB_HEADSETS_MAX 8
+#define SVC_WEB_HEADSET_NAME_BYTES 32
 
 typedef enum {
     SVC_WEB_WAKE_TH = 0, // kws/wake_th, permille
@@ -34,7 +37,20 @@ typedef struct {
 } svc_web_settings_t;
 
 typedef struct {
-    QueueHandle_t vision;      // q_vision: app_vision_req_t of a take
+    uint8_t address[6]; // most significant byte first
+    char name[SVC_WEB_HEADSET_NAME_BYTES + 1];
+    bool paired;
+    bool connected;
+} svc_web_headset_device_t;
+
+typedef struct {
+    bool searching;
+    uint8_t count;
+    svc_web_headset_device_t devices[SVC_WEB_HEADSETS_MAX];
+} svc_web_headset_t;
+
+typedef struct {
+    QueueHandle_t vision;      // q_vision: app_vision_req_t; NULL: cannot record
     EventGroupHandle_t system; // eg_system: MQTT_OK, NOTE_ON, NOTE_STOP
     QueueHandle_t plan;        // q_plan: sample_plan_t, overwritten
     QueueHandle_t result;      // q_result: sample_result_t
@@ -43,6 +59,7 @@ typedef struct {
     QueueHandle_t wifi;        // q_wifi: app_wifi_req_t for net_task
     QueueHandle_t cmd;         // q_cmd: device_cmd_t, the page's SET_CONFIG for dieu_task
     QueueHandle_t claim;       // q_claim: claim_offer_t, overwritten
+    QueueHandle_t bt;          // q_bt: app_bt_req_t; NULL without Bluetooth
     const char *device_id;     // copied: the page's title
     const char *fw;            // copied: status
     const char *models;        // copied; NULL or empty when no model image
@@ -72,6 +89,12 @@ void svc_web_set_pin(uint32_t pin);
  *  @ctx any | non-blocking, m_web up to 100 ms
  */
 void svc_web_note_setting(svc_web_setting_t setting, uint16_t value);
+
+/** The Bluetooth devices the board knows and whether it searches, for the page; the first call makes the
+ *  page show its Bluetooth row.
+ *  @ctx any | non-blocking, m_web up to 100 ms | headset copied
+ */
+void svc_web_note_headset(const svc_web_headset_t *headset);
 
 #ifdef __cplusplus
 }
