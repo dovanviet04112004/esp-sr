@@ -276,7 +276,16 @@ static bool printable_ascii(const char *text)
 
 static const char *ask_wifi(const web_action_t *action)
 {
-    app_wifi_req_t request = {.op = action->op == WEB_ACTION_OP_JOIN ? APP_WIFI_JOIN : APP_WIFI_SCAN};
+    app_wifi_req_t request = {.op = action->op == WEB_ACTION_OP_JOIN     ? APP_WIFI_JOIN
+                                    : action->op == WEB_ACTION_OP_FORGET ? APP_WIFI_FORGET
+                                                                         : APP_WIFI_SCAN};
+    if (request.op == APP_WIFI_FORGET) {
+        const size_t ssid_bytes = strlen(action->ssid);
+        if (!action->has_ssid || ssid_bytes == 0 || ssid_bytes > APP_WIFI_SSID_BYTES) {
+            return "SET_REFUSED";
+        }
+        strlcpy(request.ssid, action->ssid, sizeof(request.ssid));
+    }
     if (request.op == APP_WIFI_JOIN) {
         const size_t ssid_bytes = strlen(action->ssid);
         const size_t password_bytes = action->has_password ? strlen(action->password) : 0;
@@ -342,9 +351,11 @@ static const char *act(int fd, const web_action_t *action)
     if (code != NULL || take) { return code; }
     switch (action->op) {
     case WEB_ACTION_OP_SCAN:
-    case WEB_ACTION_OP_JOIN: return ask_wifi(action);
+    case WEB_ACTION_OP_JOIN:
+    case WEB_ACTION_OP_FORGET: return ask_wifi(action);
     case WEB_ACTION_OP_CLAIM: return ask_claim(now);
-    default: return ask_setting(action, &bounds);
+    case WEB_ACTION_OP_SET: return ask_setting(action, &bounds);
+    default: return "NO_BLUETOOTH";
     }
 }
 
@@ -586,6 +597,47 @@ static void fill_wifi(web_state_wifi_t *out, int64_t now)
                                                                 : WEB_STATE_WIFI_FAILED_TIMEOUT;
 }
 
+static web_state_wifi_info_security_t security_of(net_wifi_security_t security)
+{
+    switch (security) {
+    case NET_WIFI_SECURITY_OPEN: return WEB_STATE_WIFI_INFO_SECURITY_OPEN;
+    case NET_WIFI_SECURITY_WEP: return WEB_STATE_WIFI_INFO_SECURITY_WEP;
+    case NET_WIFI_SECURITY_WPA: return WEB_STATE_WIFI_INFO_SECURITY_WPA;
+    case NET_WIFI_SECURITY_WPA2: return WEB_STATE_WIFI_INFO_SECURITY_WPA2;
+    case NET_WIFI_SECURITY_WPA3: return WEB_STATE_WIFI_INFO_SECURITY_WPA3;
+    case NET_WIFI_SECURITY_WPA2_WPA3: return WEB_STATE_WIFI_INFO_SECURITY_WPA2_WPA3;
+    default: return WEB_STATE_WIFI_INFO_SECURITY_OTHER;
+    }
+}
+
+static void print_ip(char *out, size_t cap, uint32_t addr)
+{
+    const esp_ip4_addr_t ip = {.addr = addr};
+    snprintf(out, cap, IPSTR, IP2STR(&ip));
+}
+
+static void fill_known(web_state_wifi_t *out)
+{
+    const size_t count = net_wifi_known(s_networks, STORAGE_WIFI_KNOWN_MAX);
+    for (size_t i = 0; i < count; i++) {
+        strlcpy(out->known[i].ssid, s_networks[i].ssid, sizeof(out->known[i].ssid));
+        out->known[i].secure = s_networks[i].secure;
+    }
+    out->known_count = (uint8_t)count;
+    out->has_known = count > 0;
+    net_wifi_info_t info;
+    out->has_info = s_wifi.joined && net_wifi_info(&info);
+    if (!out->has_info) { return; }
+    print_ip(out->info.netmask, sizeof(out->info.netmask), info.netmask);
+    print_ip(out->info.gateway, sizeof(out->info.gateway), info.gateway);
+    out->info.has_dns = info.dns != 0;
+    print_ip(out->info.dns, sizeof(out->info.dns), info.dns);
+    out->info.channel = info.channel;
+    snprintf(out->info.bssid, sizeof(out->info.bssid), "%02x:%02x:%02x:%02x:%02x:%02x", info.bssid[0],
+             info.bssid[1], info.bssid[2], info.bssid[3], info.bssid[4], info.bssid[5]);
+    out->info.security = security_of(info.security);
+}
+
 static void fill_networks(void)
 {
     const size_t count = net_wifi_networks(s_networks, NET_WIFI_NETWORKS_MAX);
@@ -650,6 +702,7 @@ static void fill_state(int64_t now)
     memcpy(s_state->results, s->results, s->results_count * sizeof(s->results[0]));
     s_state->results_count = s->results_count;
     fill_wifi(&s_state->wifi, now);
+    fill_known(&s_state->wifi);
     fill_networks();
     fill_claim(now);
     s_state->settings = (web_state_settings_t){

@@ -92,6 +92,7 @@ typedef struct {
 typedef enum {
     APP_WIFI_SCAN = 0,
     APP_WIFI_JOIN, // saved only once it joins (KEHOACH 7.2)
+    APP_WIFI_FORGET,
 } app_wifi_op_t;
 
 typedef struct {

@@ -11,6 +11,7 @@
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "storage_format.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -54,10 +55,24 @@ typedef struct {
     bool secure;
 } net_wifi_network_t;
 
+typedef enum {
+    NET_WIFI_SECURITY_OPEN = 0,
+    NET_WIFI_SECURITY_WEP,
+    NET_WIFI_SECURITY_WPA,
+    NET_WIFI_SECURITY_WPA2,
+    NET_WIFI_SECURITY_WPA3,
+    NET_WIFI_SECURITY_WPA2_WPA3,
+    NET_WIFI_SECURITY_OTHER,
+} net_wifi_security_t;
+
 typedef struct {
-    char ssid[NET_WIFI_SSID_BYTES + 1];
-    char password[NET_WIFI_PASSWORD_BYTES + 1];
-} net_wifi_join_t;
+    uint32_t netmask; // IPv4, network order, like the addresses below
+    uint32_t gateway;
+    uint32_t dns; // 0 when the network gave none
+    uint8_t channel;
+    uint8_t bssid[6];
+    net_wifi_security_t security;
+} net_wifi_info_t;
 
 /** Create netif, the default event loop and the driver in station mode; credentials stay in RAM.
  *  @ctx task | blocking ~100 ms | once; APP_BIT_WIFI_OK of system follows the link from then on
@@ -72,17 +87,25 @@ esp_err_t net_wifi_init(EventGroupHandle_t system, const char *hostname);
  */
 esp_err_t net_wifi_enable_setup(const char *ap_ssid);
 
-/** Load NVS wifi/ssid and wifi/pass into the driver and start joining; returns without waiting for a link.
+/** Read the remembered networks (NVS wifi/known, its head from wifi/ssid and wifi/pass) and start joining
+ *  the newest; returns without waiting for a link. A wifi/ssid the list lacks goes to its head.
  *  @ctx task | blocking briefly, reads NVS | net_task; a second call rejoins with fresh values
- *  @ret ESP_OK | ESP_ERR_NOT_FOUND no wifi/ssid | ESP_ERR_INVALID_STATE init not done | an esp_wifi error
+ *  @ret ESP_OK | ESP_ERR_NOT_FOUND no network remembered | ESP_ERR_INVALID_STATE init not done | an IDF error
  */
 esp_err_t net_wifi_apply(void);
 
 /** Leave the network held and join this one for up to NET_WIFI_TRY_S; net_wifi_tend gives the outcome.
  *  @ctx task | non-blocking | net_task; the password is kept only until the try ends
+ *  @param password empty for an open network or a remembered one, which takes its saved password
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG bad lengths | ESP_ERR_INVALID_STATE no init, or a try runs
  */
 esp_err_t net_wifi_try(const char *ssid, const char *password);
+
+/** Drop a remembered network; dropping the one in use moves the station to the next, or to none.
+ *  @ctx task | non-blocking | net_task; net_wifi_tend then hands the shorter list over for NVS
+ *  @ret ESP_OK | ESP_ERR_NOT_FOUND not remembered | ESP_ERR_INVALID_STATE no init, or a try runs
+ */
+esp_err_t net_wifi_forget(const char *ssid);
 
 /** Ask for a scan: it starts once the station is not busy joining; its networks replace the last ones.
  *  @ctx task | non-blocking | net_task
@@ -90,12 +113,12 @@ esp_err_t net_wifi_try(const char *ssid, const char *password);
  */
 esp_err_t net_wifi_scan(void);
 
-/** One turn of the setup machine: scan results, the try's outcome, the own Wi-Fi up or down.
- *  @ctx task | blocking briefly, reads NVS after a failed try | net_task, every loop
- *  @param saved the network to write to NVS when a try joined; the caller wipes it after
- *  @ret true when saved holds a network that joined
+/** One turn: scan results, the try's outcome, the next remembered network after two failures, the own
+ *  Wi-Fi up or down, and NVS wifi/known, wifi/ssid, wifi/pass rewritten after a join or a forget.
+ *  @ctx net_task only, every loop: it writes flash, so never from a stack in PSRAM | blocking while it writes
+ *  @ret ESP_OK | the NVS error of a write that failed, retried at the next change
  */
-bool net_wifi_tend(net_wifi_join_t *saved);
+esp_err_t net_wifi_tend(void);
 
 /** Keep the radio awake (WIFI_PS_NONE) while on, for the audio stream; modem sleep again when off.
  *  @ctx task | non-blocking
@@ -118,6 +141,18 @@ void net_wifi_state(net_wifi_state_t *out);
  *  @ret the count copied, at most max
  */
 size_t net_wifi_networks(net_wifi_network_t *out, size_t max);
+
+/** Remembered networks, newest first; rssi_dbm is 0, secure tells a saved password.
+ *  @ctx task | non-blocking, copies under a spinlock
+ *  @ret the count copied, at most max
+ */
+size_t net_wifi_known(net_wifi_network_t *out, size_t max);
+
+/** Details of the network the station holds, for the page's (i).
+ *  @ctx task | non-blocking
+ *  @ret false when not joined
+ */
+bool net_wifi_info(net_wifi_info_t *out);
 
 #ifdef __cplusplus
 }

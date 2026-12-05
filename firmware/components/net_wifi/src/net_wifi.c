@@ -17,7 +17,7 @@
 #define BACKOFF_MIN_MS 1000 // KEHOACH 7.2: 1 s doubling up to 30 s, never giving up
 #define BACKOFF_MAX_MS 30000
 #define TRY_RETRY_MS 1000
-#define TRY_FAILS_MAX 2 // the same failure twice ends a try
+#define FAILS_MAX 2 // one failure twice ends a try or moves on
 #define TRY_KICK_MS 200
 #define SCAN_WAIT_S 10 // a scan the station keeps refusing is dropped
 #define SCAN_RECORDS_MAX 32
@@ -35,11 +35,15 @@ typedef struct {
     net_wifi_state_t view;
     net_wifi_network_t networks[NET_WIFI_NETWORKS_MAX];
     size_t network_count;
-    bool has_saved; // a wifi/ssid is loaded: the station rejoins it
+    net_wifi_network_t known[STORAGE_WIFI_KNOWN_MAX]; // names only, for the page
+    size_t known_count;
+    bool has_saved; // a network is remembered: the station rejoins it
     bool try_joined;
     net_wifi_fail_t try_fail;
     uint8_t handshake_fails;
     uint8_t missing_fails;
+    uint8_t held_fails; // failures in a row of the held network
+    bool joined_now;    // an address came since the last tend
     bool scan_done;
     bool scan_wanted;
     int64_t unjoined_since_us; // 0 while joined
@@ -56,12 +60,15 @@ static bool s_ready;
 static bool s_started;
 static char s_ap_ssid[NET_WIFI_SSID_BYTES + 1];
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
-static shared_t *s;                 // s_lock: sys_evt writes; net_task, trang_task read
-static net_wifi_join_t s_try;       // net_task only
-static int64_t s_try_until_us;      // net_task only; 0 when no try runs
-static int64_t s_scan_asked_us;     // net_task only
-static int64_t s_rssi_at_us;        // net_task only
-static wifi_ap_record_t *s_records; // net_task only, made at the first scan
+static shared_t *s;                   // s_lock: sys_evt writes; net_task, trang_task read
+static storage_wifi_known_t *s_known; // net_task only: newest first, passwords included
+static uint8_t s_held;                // net_task only: the remembered network in the station
+static bool s_known_dirty;            // net_task only: the list differs from NVS
+static storage_wifi_net_t s_try;      // net_task only, wiped when the try ends
+static int64_t s_try_until_us;        // net_task only; 0 when no try runs
+static int64_t s_scan_asked_us;       // net_task only
+static int64_t s_rssi_at_us;          // net_task only
+static wifi_ap_record_t *s_records;   // net_task only, made at the first scan
 
 static void join(void *arg)
 {
@@ -107,7 +114,8 @@ static void on_drop(uint16_t reason)
     const bool saved = s->has_saved;
     if (trying && fail == NET_WIFI_FAIL_WRONG_PASSWORD) { s->handshake_fails++; }
     if (trying && fail == NET_WIFI_FAIL_NO_NETWORK) { s->missing_fails++; }
-    const bool ended = trying && (s->handshake_fails >= TRY_FAILS_MAX || s->missing_fails >= TRY_FAILS_MAX);
+    if (!trying && fail != NET_WIFI_FAIL_NONE && s->held_fails < UINT8_MAX) { s->held_fails++; }
+    const bool ended = trying && (s->handshake_fails >= FAILS_MAX || s->missing_fails >= FAILS_MAX);
     if (ended && s->try_fail == NET_WIFI_FAIL_NONE) { s->try_fail = fail; }
     portEXIT_CRITICAL(&s_lock);
     if (trying) {
@@ -153,6 +161,8 @@ static void on_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data
         s->view.ip = event->ip_info.ip.addr;
         s->view.rssi_dbm = ap.rssi;
         s->unjoined_since_us = 0;
+        s->held_fails = 0;
+        s->joined_now = true;
         if (s->view.trying) { s->try_joined = true; }
         portEXIT_CRITICAL(&s_lock);
         xEventGroupSetBits(s_system, APP_BIT_WIFI_OK);
@@ -173,7 +183,9 @@ esp_err_t net_wifi_init(EventGroupHandle_t system, const char *hostname)
     s_system = system;
     s = heap_caps_calloc_prefer(1, sizeof(*s), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
                                 MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (s == NULL) { return ESP_ERR_NO_MEM; }
+    s_known = heap_caps_calloc_prefer(1, sizeof(*s_known), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (s == NULL || s_known == NULL) { return ESP_ERR_NO_MEM; }
     s->unjoined_since_us = esp_timer_get_time();
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif");
     const esp_err_t loop = esp_event_loop_create_default();
@@ -226,10 +238,10 @@ static esp_err_t load(const char *ssid, const char *password)
 }
 
 // Started radios join on STA_START; a running one gets a nudge, as a drop it left may raise no event.
-static esp_err_t start_or_kick(void)
+static esp_err_t start_or_kick(uint32_t delay_ms)
 {
     if (s_started) {
-        retry_in(TRY_KICK_MS);
+        retry_in(delay_ms);
         return ESP_OK;
     }
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "start");
@@ -237,32 +249,97 @@ static esp_err_t start_or_kick(void)
     return ESP_OK;
 }
 
+static int find_known(const char *ssid)
+{
+    for (uint8_t i = 0; i < s_known->count; i++) {
+        if (strcmp(s_known->nets[i].ssid, ssid) == 0) { return i; }
+    }
+    return -1;
+}
+
+// The page sees names and whether a password is kept; the passwords stay with net_task.
+static void publish_known(void)
+{
+    portENTER_CRITICAL(&s_lock);
+    for (uint8_t i = 0; i < s_known->count; i++) {
+        strlcpy(s->known[i].ssid, s_known->nets[i].ssid, sizeof(s->known[i].ssid));
+        s->known[i].rssi_dbm = 0;
+        s->known[i].secure = s_known->nets[i].pass[0] != '\0';
+    }
+    s->known_count = s_known->count;
+    s->has_saved = s_known->count > 0;
+    if (!s->view.trying) {
+        strlcpy(s->view.ssid, s_known->count > 0 ? s_known->nets[s_held].ssid : "", sizeof(s->view.ssid));
+    }
+    portEXIT_CRITICAL(&s_lock);
+}
+
+// Newest first: the network goes to the head, the oldest falls off past STORAGE_WIFI_KNOWN_MAX.
+static void remember(const char *ssid, const char *password)
+{
+    const int at = find_known(ssid);
+    const uint8_t keep = at >= 0                                   ? (uint8_t)at
+                         : s_known->count < STORAGE_WIFI_KNOWN_MAX ? s_known->count
+                                                                   : STORAGE_WIFI_KNOWN_MAX - 1;
+    memmove(&s_known->nets[1], &s_known->nets[0], keep * sizeof(s_known->nets[0]));
+    strlcpy(s_known->nets[0].ssid, ssid, sizeof(s_known->nets[0].ssid));
+    strlcpy(s_known->nets[0].pass, password, sizeof(s_known->nets[0].pass));
+    if (at < 0 && s_known->count < STORAGE_WIFI_KNOWN_MAX) { s_known->count++; }
+    s_known->format = STORAGE_WIFI_KNOWN_FORMAT;
+    s_held = 0;
+    s_known_dirty = true;
+    publish_known();
+}
+
+static void read_known(void)
+{
+    if (sys_storage_get_blob(STORAGE_NS_WIFI, STORAGE_KEY_WIFI_KNOWN, s_known, sizeof(*s_known)) != ESP_OK ||
+        s_known->format != STORAGE_WIFI_KNOWN_FORMAT || s_known->count > STORAGE_WIFI_KNOWN_MAX) {
+        memset(s_known, 0, sizeof(*s_known));
+        s_known->format = STORAGE_WIFI_KNOWN_FORMAT;
+    }
+    for (uint8_t i = 0; i < s_known->count; i++) {
+        s_known->nets[i].ssid[sizeof(s_known->nets[i].ssid) - 1] = '\0';
+        s_known->nets[i].pass[sizeof(s_known->nets[i].pass) - 1] = '\0';
+    }
+}
+
+static esp_err_t join_held(uint32_t delay_ms)
+{
+    const storage_wifi_net_t *net = &s_known->nets[s_held];
+    ESP_RETURN_ON_ERROR(load(net->ssid, net->pass), TAG, "config");
+    publish_known();
+    ESP_LOGI(TAG, "joining %s (%u of %u remembered)", net->ssid, (unsigned)s_held + 1,
+             (unsigned)s_known->count);
+    return start_or_kick(delay_ms);
+}
+
 esp_err_t net_wifi_apply(void)
 {
     if (!s_ready) { return ESP_ERR_INVALID_STATE; }
-    char ssid[NET_WIFI_SSID_BYTES + 1];
-    char pass[NET_WIFI_PASSWORD_BYTES + 1];
-    esp_err_t err = sys_storage_get_str(STORAGE_NS_WIFI, STORAGE_KEY_SSID, ssid, sizeof(ssid));
-    if (err != ESP_OK) { return err; }
-    err = sys_storage_get_str(STORAGE_NS_WIFI, STORAGE_KEY_PASS, pass, sizeof(pass));
-    if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) { return err; }
-    if (err == ESP_ERR_NOT_FOUND) { pass[0] = '\0'; }
-    err = load(ssid, pass);
-    memset(pass, 0, sizeof(pass));
-    ESP_RETURN_ON_ERROR(err, TAG, "config");
-    portENTER_CRITICAL(&s_lock);
-    s->has_saved = true;
-    if (!s->view.trying) { strlcpy(s->view.ssid, ssid, sizeof(s->view.ssid)); }
-    portEXIT_CRITICAL(&s_lock);
+    read_known();
+    storage_wifi_net_t head = {0};
+    esp_err_t err = sys_storage_get_str(STORAGE_NS_WIFI, STORAGE_KEY_SSID, head.ssid, sizeof(head.ssid));
+    if (err == ESP_OK) {
+        err = sys_storage_get_str(STORAGE_NS_WIFI, STORAGE_KEY_PASS, head.pass, sizeof(head.pass));
+        if (err == ESP_ERR_NOT_FOUND) { head.pass[0] = '\0'; }
+        const int at = find_known(head.ssid);
+        if (at != 0 || strcmp(s_known->nets[0].pass, head.pass) != 0) { remember(head.ssid, head.pass); }
+    }
+    memset(&head, 0, sizeof(head));
+    s_held = 0;
+    publish_known();
+    if (s_known->count == 0) { return ESP_ERR_NOT_FOUND; }
     s_backoff_ms = BACKOFF_MIN_MS;
-    ESP_LOGI(TAG, "joining %s", ssid);
-    return start_or_kick();
+    return join_held(TRY_KICK_MS);
 }
 
 esp_err_t net_wifi_try(const char *ssid, const char *password)
 {
     if (!s_ready || s_try_until_us != 0) { return ESP_ERR_INVALID_STATE; }
     if (ssid == NULL || password == NULL) { return ESP_ERR_INVALID_ARG; }
+    const int known = find_known(ssid);
+    if (password[0] == '\0' && known >= 0) { password = s_known->nets[known].pass; }
     const size_t ssid_bytes = strlen(ssid);
     const size_t password_bytes = strlen(password);
     if (ssid_bytes == 0 || ssid_bytes > NET_WIFI_SSID_BYTES || password_bytes > NET_WIFI_PASSWORD_BYTES ||
@@ -279,16 +356,48 @@ esp_err_t net_wifi_try(const char *ssid, const char *password)
     s->missing_fails = 0;
     portEXIT_CRITICAL(&s_lock);
     strlcpy(s_try.ssid, ssid, sizeof(s_try.ssid));
-    strlcpy(s_try.password, password, sizeof(s_try.password));
+    strlcpy(s_try.pass, password, sizeof(s_try.pass));
     s_try_until_us = esp_timer_get_time() + (int64_t)CONFIG_NET_WIFI_TRY_S * US_PER_S;
     esp_err_t err = load(ssid, password);
-    if (err == ESP_OK) { err = start_or_kick(); }
+    if (err == ESP_OK) { err = start_or_kick(TRY_KICK_MS); }
     ESP_LOGI(TAG, "trying %s: %s", ssid, esp_err_to_name(err));
     if (err != ESP_OK) {
         portENTER_CRITICAL(&s_lock);
         s->try_fail = NET_WIFI_FAIL_TIMEOUT;
         portEXIT_CRITICAL(&s_lock);
     }
+    return ESP_OK;
+}
+
+static void forget_station(void)
+{
+    esp_timer_stop(s_retry_timer);
+    esp_wifi_disconnect();
+    wifi_config_t none = {0};
+    esp_wifi_set_config(WIFI_IF_STA, &none);
+}
+
+esp_err_t net_wifi_forget(const char *ssid)
+{
+    if (!s_ready || s_try_until_us != 0) { return ESP_ERR_INVALID_STATE; }
+    if (ssid == NULL) { return ESP_ERR_INVALID_ARG; }
+    const int at = find_known(ssid);
+    if (at < 0) { return ESP_ERR_NOT_FOUND; }
+    memmove(&s_known->nets[at], &s_known->nets[at + 1], (s_known->count - at - 1) * sizeof(s_known->nets[0]));
+    s_known->count--;
+    memset(&s_known->nets[s_known->count], 0, sizeof(s_known->nets[0]));
+    s_known_dirty = true;
+    ESP_LOGI(TAG, "forgot %s, %u remembered", ssid, (unsigned)s_known->count);
+    const bool held = at == s_held;
+    if (at < s_held) { s_held--; }
+    if (!held) {
+        publish_known();
+        return ESP_OK;
+    }
+    s_held = 0;
+    if (s_known->count > 0) { return join_held(TRY_KICK_MS); }
+    forget_station();
+    publish_known();
     return ESP_OK;
 }
 
@@ -402,39 +511,56 @@ static void refresh_rssi(int64_t now)
     portEXIT_CRITICAL(&s_lock);
 }
 
-static void forget_station(void)
+static void end_try(int64_t now)
 {
-    esp_timer_stop(s_retry_timer);
-    esp_wifi_disconnect();
-    wifi_config_t none = {0};
-    esp_wifi_set_config(WIFI_IF_STA, &none);
-    portENTER_CRITICAL(&s_lock);
-    s->has_saved = false;
-    s->view.ssid[0] = '\0';
-    portEXIT_CRITICAL(&s_lock);
-}
-
-static bool end_try(int64_t now, net_wifi_join_t *saved)
-{
-    if (s_try_until_us == 0) { return false; }
+    if (s_try_until_us == 0) { return; }
     portENTER_CRITICAL(&s_lock);
     const bool joined = s->try_joined;
     net_wifi_fail_t fail = s->try_fail;
     portEXIT_CRITICAL(&s_lock);
-    if (!joined && fail == NET_WIFI_FAIL_NONE && now < s_try_until_us) { return false; }
+    if (!joined && fail == NET_WIFI_FAIL_NONE && now < s_try_until_us) { return; }
     if (!joined && fail == NET_WIFI_FAIL_NONE) { fail = NET_WIFI_FAIL_TIMEOUT; }
     s_try_until_us = 0;
-    if (joined) { *saved = s_try; }
-    memset(&s_try, 0, sizeof(s_try));
     portENTER_CRITICAL(&s_lock);
     s->view.trying = false;
     s->view.failed = joined ? NET_WIFI_FAIL_NONE : fail;
-    s->has_saved = s->has_saved || joined;
+    s->joined_now = false;
     portEXIT_CRITICAL(&s_lock);
-    if (joined) { return true; }
-    ESP_LOGW(TAG, "try failed (%d), back to the saved network", (int)fail);
-    if (net_wifi_apply() == ESP_ERR_NOT_FOUND) { forget_station(); }
-    return false;
+    if (joined) {
+        remember(s_try.ssid, s_try.pass);
+        ESP_LOGI(TAG, "joined %s, remembered first", s_try.ssid);
+    } else {
+        ESP_LOGW(TAG, "try of %s failed (%d), back to the remembered network", s_try.ssid, (int)fail);
+    }
+    memset(&s_try, 0, sizeof(s_try));
+    if (joined) { return; }
+    if (s_known->count > 0) {
+        join_held(TRY_KICK_MS);
+        return;
+    }
+    forget_station();
+    publish_known();
+}
+
+// Two failures in a row of the network held pass the station to the next one remembered (KEHOACH 7.2).
+static void follow_held(void)
+{
+    portENTER_CRITICAL(&s_lock);
+    const bool joined_now = s->joined_now;
+    const bool stuck = s->held_fails >= FAILS_MAX;
+    s->joined_now = false;
+    if (stuck) { s->held_fails = 0; }
+    portEXIT_CRITICAL(&s_lock);
+    if (s_try_until_us != 0 || s_known->count == 0) { return; }
+    if (joined_now && s_held != 0) {
+        const storage_wifi_net_t held = s_known->nets[s_held];
+        remember(held.ssid, held.pass);
+        return;
+    }
+    if (stuck && s_known->count > 1) {
+        s_held = (uint8_t)((s_held + 1) % s_known->count);
+        join_held(s_backoff_ms);
+    }
 }
 
 static void ap_start(void)
@@ -502,15 +628,37 @@ static void tend_ap(int64_t now)
     if (ap_on && joined && off_at != 0 && now >= off_at) { ap_stop(); }
 }
 
-bool net_wifi_tend(net_wifi_join_t *saved)
+// The list first, then its head where the console, the recovery app and older firmware read it (KEHOACH 6.2).
+static esp_err_t save_known(void)
 {
-    if (!s_ready || saved == NULL) { return false; }
+    esp_err_t err = sys_storage_set_blob(STORAGE_NS_WIFI, STORAGE_KEY_WIFI_KNOWN, s_known, sizeof(*s_known));
+    const storage_wifi_net_t *head = &s_known->nets[0];
+    if (err == ESP_OK && s_known->count == 0) {
+        err = sys_storage_erase(STORAGE_NS_WIFI, STORAGE_KEY_SSID);
+        if (err == ESP_OK) { err = sys_storage_erase(STORAGE_NS_WIFI, STORAGE_KEY_PASS); }
+    } else if (err == ESP_OK) {
+        err = sys_storage_set_str(STORAGE_NS_WIFI, STORAGE_KEY_SSID, head->ssid);
+        if (err == ESP_OK) {
+            err = head->pass[0] != '\0' ? sys_storage_set_str(STORAGE_NS_WIFI, STORAGE_KEY_PASS, head->pass)
+                                        : sys_storage_erase(STORAGE_NS_WIFI, STORAGE_KEY_PASS);
+        }
+    }
+    ESP_LOGI(TAG, "%u remembered networks kept: %s", (unsigned)s_known->count, esp_err_to_name(err));
+    return err;
+}
+
+esp_err_t net_wifi_tend(void)
+{
+    if (!s_ready) { return ESP_ERR_INVALID_STATE; }
     const int64_t now = esp_timer_get_time();
     take_scan(now);
     refresh_rssi(now);
-    const bool joined = end_try(now, saved);
+    end_try(now);
+    follow_held();
     tend_ap(now);
-    return joined;
+    if (!s_known_dirty) { return ESP_OK; }
+    s_known_dirty = false;
+    return save_known();
 }
 
 esp_err_t net_wifi_set_low_latency(bool on)
@@ -547,4 +695,49 @@ size_t net_wifi_networks(net_wifi_network_t *out, size_t max)
     memcpy(out, s->networks, count * sizeof(*out));
     portEXIT_CRITICAL(&s_lock);
     return count;
+}
+
+size_t net_wifi_known(net_wifi_network_t *out, size_t max)
+{
+    if (s == NULL) { return 0; }
+    portENTER_CRITICAL(&s_lock);
+    const size_t count = s->known_count < max ? s->known_count : max;
+    memcpy(out, s->known, count * sizeof(*out));
+    portEXIT_CRITICAL(&s_lock);
+    return count;
+}
+
+static net_wifi_security_t security_of(wifi_auth_mode_t mode)
+{
+    switch (mode) {
+    case WIFI_AUTH_OPEN: return NET_WIFI_SECURITY_OPEN;
+    case WIFI_AUTH_WEP: return NET_WIFI_SECURITY_WEP;
+    case WIFI_AUTH_WPA_PSK: return NET_WIFI_SECURITY_WPA;
+    case WIFI_AUTH_WPA2_PSK:
+    case WIFI_AUTH_WPA_WPA2_PSK: return NET_WIFI_SECURITY_WPA2;
+    case WIFI_AUTH_WPA3_PSK: return NET_WIFI_SECURITY_WPA3;
+    case WIFI_AUTH_WPA2_WPA3_PSK: return NET_WIFI_SECURITY_WPA2_WPA3;
+    default: return NET_WIFI_SECURITY_OTHER;
+    }
+}
+
+bool net_wifi_info(net_wifi_info_t *out)
+{
+    esp_netif_ip_info_t ip;
+    wifi_ap_record_t ap = {0};
+    if (s_netif == NULL || esp_netif_get_ip_info(s_netif, &ip) != ESP_OK || ip.ip.addr == 0 ||
+        esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
+        return false;
+    }
+    esp_netif_dns_info_t dns = {0};
+    const bool has_dns = esp_netif_get_dns_info(s_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK;
+    *out = (net_wifi_info_t){
+        .netmask = ip.netmask.addr,
+        .gateway = ip.gw.addr,
+        .dns = has_dns ? dns.ip.u_addr.ip4.addr : 0,
+        .channel = ap.primary,
+        .security = security_of(ap.authmode),
+    };
+    memcpy(out->bssid, ap.bssid, sizeof(out->bssid));
+    return true;
 }

@@ -953,34 +953,20 @@ static void serve_page_wifi(const app_wiring_t *w)
 {
     app_wifi_req_t request;
     if (xQueueReceive(w->wifi, &request, 0) != pdTRUE) { return; }
-    const esp_err_t err =
-        request.op == APP_WIFI_JOIN ? net_wifi_try(request.ssid, request.password) : net_wifi_scan();
+    const esp_err_t err = request.op == APP_WIFI_JOIN     ? net_wifi_try(request.ssid, request.password)
+                          : request.op == APP_WIFI_FORGET ? net_wifi_forget(request.ssid)
+                                                          : net_wifi_scan();
     memset(&request, 0, sizeof(request));
     if (err != ESP_OK) { ESP_LOGW(TAG, "the page's Wi-Fi ask: %s", esp_err_to_name(err)); }
 }
 #endif
-
-// Written only once the network gave an address, so a typo never strands the board (KEHOACH 7.2).
-static void keep_network(const app_wiring_t *w, const net_wifi_join_t *joined)
-{
-    esp_err_t err = sys_storage_set_str(STORAGE_NS_WIFI, STORAGE_KEY_SSID, joined->ssid);
-    if (err == ESP_OK) {
-        err = joined->password[0] != '\0'
-                  ? sys_storage_set_str(STORAGE_NS_WIFI, STORAGE_KEY_PASS, joined->password)
-                  : sys_storage_erase(STORAGE_NS_WIFI, STORAGE_KEY_PASS);
-    }
-    ESP_LOGI(TAG, "wifi %s kept: %s", joined->ssid, esp_err_to_name(err));
-    if (err != ESP_OK) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
-}
 
 static void tend_wifi(const app_wiring_t *w, int64_t now, int64_t *poll_at)
 {
 #if CONFIG_APP_WEB_ENABLE
     serve_page_wifi(w);
 #endif
-    net_wifi_join_t joined;
-    if (net_wifi_tend(&joined)) { keep_network(w, &joined); }
-    memset(&joined, 0, sizeof(joined));
+    if (net_wifi_tend() != ESP_OK) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
     net_wifi_state_t state;
     net_wifi_state(&state);
     if (state.ssid[0] != '\0' || state.trying || now < *poll_at) { return; }
