@@ -41,6 +41,7 @@ class Config:
     minio_secure: bool
     log_bucket: str
     raw_root: Path
+    interim_root: Path
     name: str
     gpu: bool
     repo_root: Path
@@ -72,15 +73,24 @@ def _dotenv(path: Path) -> dict[str, str]:
     return pairs
 
 
-def raw_root(repo: Path, env: Mapping[str, str] = os.environ) -> Path:
-    """raw/ under the data root as srpipe.core.config.data_paths finds it, where a job's make reads its corpora:
-    SRPIPE_DATA_ROOT of the environment, else of ml/.env, else data_root of paths.yaml, relative to ml/."""
+def _data_path(repo: Path, key: str, env: Mapping[str, str]) -> Path:
     paths = yaml.safe_load((repo / ML_PATHS).read_text(encoding="utf-8"))
     ml = repo / "ml"
     data_root = Path(env.get(DATA_ROOT_ENV) or _dotenv(ml / ".env").get(DATA_ROOT_ENV) or paths["data_root"])
     data_root = data_root if data_root.is_absolute() else ml / data_root
-    raw = Path(str(paths["raw"]).replace("{data_root}", str(data_root)))
-    return raw if raw.is_absolute() else ml / raw
+    held = Path(str(paths[key]).replace("{data_root}", str(data_root)))
+    return held if held.is_absolute() else ml / held
+
+
+def raw_root(repo: Path, env: Mapping[str, str] = os.environ) -> Path:
+    """raw/ under the data root as srpipe.core.config.data_paths finds it, where a job's make reads its corpora:
+    SRPIPE_DATA_ROOT of the environment, else of ml/.env, else data_root of paths.yaml, relative to ml/."""
+    return _data_path(repo, "raw", env)
+
+
+def interim_root(repo: Path, env: Mapping[str, str] = os.environ) -> Path:
+    """interim/ under the same data root, where detect-import reads a package (KEHOACH 3.18, 10.9)."""
+    return _data_path(repo, "interim", env)
 
 
 def machine_name(env: Mapping[str, str] = os.environ) -> str:
@@ -122,6 +132,7 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         minio_secure=env.get("WORKER_MINIO_SECURE", "").lower() in TRUE,
         log_bucket=env.get("WORKER_LOG_BUCKET", "logs"),
         raw_root=raw_root(Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT), env),
+        interim_root=interim_root(Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT), env),
         name=machine_name(env),
         gpu=env.get("WORKER_GPU", "").lower() in TRUE,
         repo_root=Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT),

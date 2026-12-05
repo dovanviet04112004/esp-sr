@@ -11,7 +11,7 @@ import time
 
 import psycopg
 
-from srworker import catalog, config, jobs, release, run_make
+from srworker import catalog, config, jobs, packages, release, run_make
 from srworker.materialize import MaterializeError, dataset_of, materialize
 from srworker.storage import LogSink, client
 
@@ -62,6 +62,14 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
         if copied is None:
             sink.flush()
             jobs.finish(conn, job, "CANCELLED", None, sink.chunks, [], "CANCELLED")
+            return True
+    if goals[job.goal].package:
+        try:
+            packages.fetch(client(cfg), job.params, cfg.interim_root, sink.write)
+        except packages.PackageError as error:
+            sink.write(f"{error}\n")
+            sink.flush()
+            jobs.finish(conn, job, "FAILED", None, sink.chunks, [], error.reason)
             return True
     outcome = run_make.run(argv, cfg.repo_root, os.environ, write, keep_going, cfg.beat_s, cfg.cancel_grace_s)
     sink.flush()

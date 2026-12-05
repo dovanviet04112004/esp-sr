@@ -48,7 +48,7 @@
     {"goal": "pitch-deploy", "group": "pitch", "gpu": false, "params": ["RUN", "ROW", "FILES", "SRPIPE_CHIP"]},
     {"goal": "pitch-timing", "group": "pitch", "gpu": false, "params": ["RUN", "ROW", "FILES", "SRPIPE_CHIP"]},
     {"goal": "pitch-same-int8", "group": "pitch", "gpu": false, "params": ["RUN", "ROW", "FILES", "SRPIPE_CHIP"]},
-    {"goal": "detect-import", "group": "detect", "gpu": false, "params": ["RUN", "SPLIT", "LIMIT", "SRPIPE_CHIP"]},
+    {"goal": "detect-import", "group": "detect", "gpu": false, "params": ["SET", "SRPIPE_CHIP"], "package": "detect"},
     {"goal": "detect-ptq", "group": "detect", "gpu": true, "params": ["RUN", "SPLIT", "LIMIT", "SRPIPE_CHIP"]},
     {"goal": "detect-eval", "group": "detect", "gpu": true, "params": ["RUN", "SPLIT", "LIMIT", "SRPIPE_CHIP"]},
     {"goal": "detect-deploy", "group": "detect", "gpu": false, "params": ["RUN", "SPLIT", "LIMIT", "SRPIPE_CHIP"]},

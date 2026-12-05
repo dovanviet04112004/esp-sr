@@ -20,6 +20,8 @@ CHAIN_NAME = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 MAKES, TAKES = "makes", "takes"
 # The parameter naming the dataset a goal marked "dataset" reads; the worker copies it ahead of make (KEHOACH 10.9).
 DATASET = "DATASET"
+# What a goal marked "package" reads: a detect package, fetched ahead of make when SET= names an uploaded one.
+PACKAGE_KINDS = ("detect",)
 # A row of the table srpipe's split builders write into SPLIT.md: | `file` | clips | hours | ...
 SPLIT_ROW = re.compile(r"^\| `([^`]+)` \| (\d+) \| ([\d.]+) \|", re.M)
 FIXED = re.compile(r"^[A-Z][A-Z0-9_]*=[^\n]{1,200}$")
@@ -48,6 +50,7 @@ class Goal:
     params: tuple[str, ...]
     description: str
     dataset: bool = False
+    package: str = ""
 
     def as_row(self) -> dict:
         return {
@@ -57,6 +60,7 @@ class Goal:
             "params": list(self.params),
             "description": self.description,
             "dataset": self.dataset,
+            "package": self.package,
         }
 
 
@@ -79,7 +83,12 @@ def load(repo: Path) -> dict[str, Goal]:
         dataset = bool(row.get("dataset", False))
         if dataset and DATASET not in row["params"]:
             raise CatalogueError(f"{name} copies a dataset but takes no {DATASET}=")
-        goals[name] = Goal(name, row["group"], bool(row["gpu"]), tuple(row["params"]), described[name].strip(), dataset)
+        package = str(row.get("package", ""))
+        if package and package not in PACKAGE_KINDS:
+            raise CatalogueError(f"{name} reads a package of kind {package}, none of {PACKAGE_KINDS}")
+        goals[name] = Goal(
+            name, row["group"], bool(row["gpu"]), tuple(row["params"]), described[name].strip(), dataset, package
+        )
     return goals
 
 
@@ -114,6 +123,7 @@ class Chain:
     fixed: tuple[str, ...] = ()
     data: dict = field(default_factory=dict)
     chips: dict = field(default_factory=dict)
+    package: str = ""
 
     def as_row(self) -> dict:
         return {
@@ -125,6 +135,7 @@ class Chain:
             "fixed": list(self.fixed),
             "data": self.data,
             "chips": self.chips,
+            "package": self.package,
             "steps": [step.as_row() for step in self.steps],
         }
 
@@ -202,8 +213,20 @@ def load_chains(repo: Path, goals: dict[str, Goal]) -> dict[str, Chain]:
         data = split_data(repo, row["data"]) if "data" in row else {}
         chips = load_chips(repo)
         chosen = {"default": chips["default"], "names": sorted(chips["int8_dirs"])}
+        package = next((goals[step.goal].package for step in steps if goals[step.goal].package), "")
+        if package and "SET" not in params:
+            raise CatalogueError(f"chain {name} reads a {package} package but takes no SET= to name it")
         chains[name] = Chain(
-            name, row["group"], row["description"].strip(), params, steps, row.get("model", ""), fixed, data, chosen
+            name,
+            row["group"],
+            row["description"].strip(),
+            params,
+            steps,
+            row.get("model", ""),
+            fixed,
+            data,
+            chosen,
+            package,
         )
     return chains
 
