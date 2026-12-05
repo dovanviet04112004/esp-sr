@@ -649,6 +649,27 @@ Board C trên mạng `esp`, lệnh từ `api` thật (`POST /devices/:id/volume`
 - `NO_SERVER` (mạng cho địa chỉ mà không tới broker) chưa thử được: cần một mạng như thế ở chỗ đặt board 🔬.
 - Mật khẩu không có trong dòng kiểm toán (`device.wifi` chỉ ghi tên mạng); e2e kiểm cùng điều ấy.
 
+### 4.22 Trang của board in trạng thái thẳng từ struct (E16-T43, 05/12)
+
+Firmware 7cbbde75 (`web_state_write` thành khung WebSocket phân mảnh 2 KB, ba vùng JSON, `httpd` dùng vùng 4 KB cho mượn),
+board C trên mạng `esp`, nạp qua `make ota`, số từ nhịp tim.
+
+| | Bản 05/12 (§4.19) | Bản ngay trước (cài đặt từ xa, mDNS) | Bản này |
+|---|---|---|---|
+| PSRAM trống lúc đứng yên | 213 896 B, uptime 158 s | 202 768 B, uptime 2 721 s | 326 948 B, uptime 98 s |
+| PSRAM thấp nhất | 184 176 B | 172 764 B | 297 708 B |
+| RAM nội trống | 47 691 B | 45 271 B | 45 311 B |
+
+- Hơn bản 05/12 113 052 B, hơn bản ngay trước 124 180 B; `jsonAllocFailures` 0. `jsonArenaPeak` 24 080 B là lúc `esp-mqtt` đọc
+  việc thu thử 9 476 B dưới đây.
+- Việc thu thử 48 ô, 8 người (gửi thẳng `down/sample_plan`, không retained, rồi gửi việc rỗng): trạng thái trang 9 291 B tới đủ qua
+  5 khung, chậm nhất 125 ms từ khung đầu tới khung cuối. Trong lúc ấy 50 lần `STOP` trong 3 s ra 12 lời `NOT_RECORDING` (lời sau
+  đè lời trước còn chờ, mỗi bước của `trang_task` gửi một), không thông điệp nào hỏng, socket còn mở.
+- `up/wifi` vẫn tới sau boot, in bằng `wifi_state_write` vào đệm `GEN_WIFI_STATE_TEXT_MAX_BYTES` 4 113 B.
+- Trạng thái thường của trang (16 mạng quét, không việc thu) là ~1,4 KB, vừa một khung.
+- Một trang board mở ở máy khác nối lại sau 2 s và chiếm socket, nên hai trang cùng mở giành nhau ~3 s một lần (trang ở màn Lần
+  đầu còn quét lại mỗi lần nối). Thấy lúc đo: socket của bài đo bị đóng ở 3,1 s, log board không có lỗi nào.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
