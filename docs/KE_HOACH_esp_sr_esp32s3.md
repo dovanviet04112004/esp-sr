@@ -4407,7 +4407,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_free` | Queue depth 8, chỉ số ô `uint8_t`, nạp sẵn cả 8 ô lúc boot | 8 B | `sach_task` trả ô đã xử lý xong | `thu_task` lấy ô trước khi đọc DMA | `thu_task` **không chờ**: hết ô thì bỏ khung, tăng `frames_dropped` — con số của Cửa 5 | một ô chỉ có một chủ tại một lúc; thiếu hàng này thì `thu_task` ghi đè ô `sach_task` đang đọc ngay khi `q_frame` vừa có chỗ |
 | `q_clean` | Queue depth **128** (~2 s), board C **192** (~3 s, chứa một lượt `detect` ở trên `nhan_task`), `dsp_afe_frame_t` ~530 B, bộ nhớ ở **PSRAM** | ~68 KB, ~102 KB | `sach_task` | `nhan_task` | `sach_task` không chờ: bỏ khung, tăng `clean_dropped`; `nhan_task` thấy hở `seq` thì đặt lại STFT và bộ dò cao độ của `svc_listen` (cả trạng thái `wake` khi có), câu đang mở thành `REJECT FRAME_GAP` (§5.4) | đây là chỗ "nạp và lấy không cùng nhịp" của TỔNG QUAN §4.3; điểm cao nhất xuất ra `heartbeat` |
 | `s_afe_stats` | `portMUX_TYPE` + một struct (mức, hướng, cờ, gain, bộ đếm) | ~64 B | `sach_task` | `gui_task` | — ghi đè | số liệu là **mức**, không phải chuỗi sự kiện: `gui_task` chỉ cần giá trị mới nhất mỗi 100 ms. Chép dưới spinlock, vài chục byte, không gọi gì bên trong |
-| `sb_stream` | StreamBuffer ở PSRAM, **chỉ tồn tại khi** `NET_STREAM_ENABLE`; cỡ `SVC_REPORT_STREAM_BUFFER_KB` | 512 KB: ~5 s ở `mode` 5, ~8 s ở `mode` 2 | `sach_task` | `luong_task` | ghi với timeout 0; không đủ chỗ cho **cả khung** thì bỏ cả khung, đếm; không bao giờ ghi nửa khung | một người ghi, một người đọc — đúng hợp đồng của stream buffer. Đường tới máy nhận khựng 0,4–0,8 s vài lần mỗi 10 phút trên board B (`latency.md` §4), quá 64 KB |
+| `sb_stream` | StreamBuffer ở PSRAM, **chỉ tồn tại khi** `NET_STREAM_ENABLE`; cỡ `SVC_REPORT_STREAM_BUFFER_KB` | ~5 s ở `mode` rộng nhất của board: 512 KB trên board B (`mode` 5, ba kênh), 320 KB trên board C (`mode` 10 và 11, hai kênh, `sdkconfig.board_c`) | `sach_task` | `luong_task` | ghi với timeout 0; không đủ chỗ cho **cả khung** thì bỏ cả khung, đếm; không bao giờ ghi nửa khung | một người ghi, một người đọc — đúng hợp đồng của stream buffer. Đường tới máy nhận khựng 0,4–0,8 s vài lần mỗi 10 phút trên board B (`latency.md` §4), quá 64 KB |
 | `q_dialog` | Queue depth 8, `app_event_t`, bộ nhớ ở PSRAM | 8 × 108 B | nơi chốt `COMMAND` (`nhan_task`, `xac_task`), timeout 0 | `dieu_task` | không chờ: bỏ, tăng `events_dropped` | `nhan_task` không được đứng chờ: sau lưng nó là đệm `q_clean` đang đầy dần |
 | `q_cmd` | Queue depth 4, `device_cmd_t` (sinh từ `contracts/`, chở cả chữ 512 B của `SPEAK`), bộ nhớ ở PSRAM | 4 × ~600 B | task của esp-mqtt; `httpd` (`svc_web`) với `SET_CONFIG` của trang, timeout 0 | `dieu_task` | không chờ: bỏ, tăng `cmd_dropped` của `net_mqtt`, log; bản ngoài `device_cmd.schema.json` cũng vậy | callback esp-mqtt chỉ **phân tích** rồi bỏ vào đây; chờ ở callback là chặn cả đường MQTT |
 | `q_cmdset` | Queue depth 1, con trỏ tới một trong hai ô bộ lệnh của `net_mqtt` ở PSRAM, cấp lúc boot: bộ đã phân tích, kết quả phân tích, payload nguyên văn | 4 B + 2 × ~53 KB | task của esp-mqtt | `nhan_task` | bản mới thay bản chờ: task esp-mqtt rút bản chờ về rồi gửi bản mới; ô `nhan_task` đã nhận giữ nguyên tới lần nhận sau (`FREERTOS.md` 8.10); payload rỗng, tức bản retained bị xoá, không vào hàng | `nhan_task` tự chạy `lang_vi`, đổi bảng lệnh và gọi `ai_engine_command_prepare` **giữa hai câu**: khi không có cửa sổ nào mở hay chờ chấm và không câu nào đang chạy, ở mọi trạng thái; bộ trùng `version` với bộ đang dùng bị bỏ qua |
@@ -4922,7 +4922,7 @@ Board B, profile `bench`, lúc đã nghe: sản phẩm với b0 ở `measurement
 
 | Khoản | PSRAM |
 |---|---|
-| Hàng đợi (§5.3), `q_clean` 2 s, `sb_stream` 512 KB (chỉ khi `NET_STREAM_ENABLE`, không có ở `prod`) | 603 KB đo |
+| Hàng đợi (§5.3), `q_clean` 2 s, `sb_stream` 512 KB (chỉ khi `NET_STREAM_ENABLE`, không có ở `prod`; 320 KB ở board C) | 603 KB đo |
 | `net_mqtt`: ba vùng JSON 3 × 40 KB, hai ô bộ lệnh của `q_cmdset` 2 × ~53 KB | ~0,23 MB tính 🔬; đo 344 KB khi `command_set.schema.json` còn 301 mục |
 | Outbox của esp-mqtt trên board C (`MQTT_OUTBOX_DATA_ON_EXTERNAL_MEMORY`, `sdkconfig.board_c`): một ảnh đang gửi, tới `IMAGE_OUTBOX_MAX_BYTES` 128 KB cộng một khúc | ảnh đầy đủ tới ~144 KB lúc gửi, tính 🔬 |
 | Ảnh model chép vào PSRAM: chỉ bảng chuẩn hoá của `command_ctc`; mạng của nó đọc thẳng từ flash (ADR-0028) | ~1 KB; 3 370 KB khi còn chép (đo) |
@@ -4942,7 +4942,8 @@ Board B, profile `bench`, lúc đã nghe: sản phẩm với b0 ở `measurement
 **Trọng số `command_ctc` đọc thẳng từ flash** (ADR-0028) để tensor của b3 vừa PSRAM; bước mạng chậm đi bao nhiêu đo
 trên board B 🔬 (b0 chậm 3,8% khi để ở flash, `measurements/latency.md` §25). Phần chưa có vẫn chưa chắc vừa phần còn
 lại; khi tới lượt chúng, thứ tự gỡ là bỏ `speaker` khỏi ảnh của bản dựng không cần nó, rồi bỏ `sb_stream` (512 KB),
-vốn không có ở `prod`.
+vốn không có ở `prod`. Board C đã đi nửa bước ấy: `sb_stream` của nó giữ 5 s ở hai kênh, kênh nhiều nhất của một micro,
+tức 320 KB, để một lượt `detect` (~190 KB tạm, §3.19) còn chỗ cạnh trang board (§10.7).
 
 **Không đủ PSRAM lúc dựng một mạng** thì esp-dl chỉ log rồi để tensor NULL, và lượt chạy đầu sẽ panic ngay trong `app_boot`. `EspdlNet::build` kiểm
 mọi tensor vào, ra và trả `ESP_ERR_NO_MEM`: mạng ấy vắng mặt, board vẫn boot và vẫn nghe. `detect` với b3 là trường hợp đã biết (`ram.md` §5).
