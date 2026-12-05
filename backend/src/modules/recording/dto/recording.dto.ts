@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { RecordingSource, SampleStyle } from "@prisma/client";
+import { RecordingSource, SampleStyle, SpeakerGender, SpeakerRegion } from "@prisma/client";
 import { Transform, Type } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from "class-validator";
 
@@ -177,51 +177,48 @@ export class SessionPageView {
 }
 
 // Which phrases the work takes: every active one, or those of one kind.
-export const ASSIGN_PHRASES = ["ALL", "WAKE", "COMMAND"] as const;
-export type AssignPhrases = (typeof ASSIGN_PHRASES)[number];
+export const WORK_PHRASES = ["ALL", "WAKE", "COMMAND"] as const;
+export type WorkPhrases = (typeof WORK_PHRASES)[number];
 
-export class AssignDto extends SessionStylesDto {
-  @ApiProperty({ type: [String], description: `Người nói được giao, 1 tới ${BATCH_MAX}; trống chỉ khi dryRun, để xem câu sẽ thu`, example: [ID_EXAMPLE] })
+export class GiveWorkDto extends SessionStylesDto {
+  @ApiProperty({ type: [String], description: `Các board nhận việc, 1 tới ${BATCH_MAX}`, example: ["sr-30eda01e4630"] })
   @IsArray()
+  @ArrayMinSize(1)
   @ArrayMaxSize(BATCH_MAX)
   @ArrayUnique()
-  @IsUUID("all", { each: true })
-  speakerIds!: string[];
+  @Matches(DEVICE_ID, { each: true })
+  deviceIds!: string[];
 
-  @ApiProperty({ description: "Board có camera nơi họ đứng thu, trên trang của chính board", example: "sr-30eda01e4630" })
-  @Matches(DEVICE_ID)
-  deviceId!: string;
-
-  @ApiPropertyOptional({ enum: ASSIGN_PHRASES, description: "Câu của việc thu: mọi câu còn dùng, chỉ câu đánh thức, hay chỉ câu lệnh", example: "ALL" })
+  @ApiPropertyOptional({ enum: WORK_PHRASES, description: "Câu của việc thu: mọi câu còn dùng, chỉ câu đánh thức, hay chỉ câu lệnh", example: "ALL" })
   @IsOptional()
-  @IsIn(ASSIGN_PHRASES)
-  phrases?: AssignPhrases;
+  @IsIn(WORK_PHRASES)
+  phrases?: WorkPhrases;
 
-  @ApiPropertyOptional({ description: "true: chỉ xem trước ai lên board, ai bị bỏ, không giao gì", example: true })
+  @ApiPropertyOptional({ description: "true: chỉ xem trước board nào nhận, board nào bị thay việc, board nào bị bỏ; không giao gì", example: true })
   @IsOptional()
   @Transform(asFlag)
   @IsBoolean()
   dryRun?: boolean;
 }
 
-export class AssignedPersonView {
-  @ApiProperty({ format: "uuid", description: "Người nói", example: ID_EXAMPLE })
-  speakerId!: string;
+export class GivenBoardView {
+  @ApiProperty({ description: "Mã board", example: "sr-30eda01e4630" })
+  deviceId!: string;
 
-  @ApiProperty({ description: "Mã spk_NNN", example: "spk_007" })
-  code!: string;
-
-  @ApiPropertyOptional({ nullable: true, description: "Tên thật; null khi giọng đã xoá", example: "Nguyễn Thị Cúc" })
+  @ApiPropertyOptional({ nullable: true, description: "Tên đặt cho board", example: "Board C phòng khách" })
   name!: string | null;
 
-  @ApiPropertyOptional({ nullable: true, description: "Vì sao người ấy không lên board: CONSENT_MISSING, ALREADY_ON_BOARD, SPEAKER_NOT_FOUND; null khi lên", example: null })
+  @ApiPropertyOptional({ nullable: true, description: "Vì sao board không nhận việc: DEVICE_NOT_FOUND, BOARD_NO_PAGE; null khi nhận", example: null })
   reason!: string | null;
 
-  @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Phiên thu trên board của người ấy; null khi xem trước hay bị bỏ", example: null })
-  sessionId!: string | null;
+  @ApiProperty({ description: "Board đang có việc thu chưa xong, việc mới sẽ thay nó", example: false })
+  replaces!: boolean;
+
+  @ApiProperty({ description: "Số người đã ghi tên trên board, còn phiếu, được mở phần việc ngay", example: 2 })
+  people!: number;
 }
 
-export class AssignExamplesView {
+export class WorkExamplesView {
   @ApiProperty({ type: [String], description: "Vài câu đánh thức sẽ thu", example: ["vừng ơi", "trợ lý"] })
   wake!: string[];
 
@@ -229,10 +226,7 @@ export class AssignExamplesView {
   commands!: string[];
 }
 
-export class AssignView {
-  @ApiProperty({ description: "Board của việc thu", example: "sr-30eda01e4630" })
-  deviceId!: string;
-
+export class GiveWorkView {
   @ApiProperty({ description: "Số câu mỗi người đọc", example: 26 })
   phrases!: number;
 
@@ -242,8 +236,8 @@ export class AssignView {
   @ApiProperty({ description: "Trong đó số câu lệnh", example: 24 })
   commands!: number;
 
-  @ApiProperty({ type: [String], description: "Kiểu đọc mỗi câu theo thứ tự thu: các kiểu đã chọn, hay SAMPLE_STYLES", example: ["NORMAL", "LOUD", "FAR"] })
-  styles!: string[];
+  @ApiProperty({ enum: SampleStyle, enumName: "SampleStyle", isArray: true, description: "Kiểu đọc theo thứ tự thu: các kiểu đã chọn, hay SAMPLE_STYLES", example: ["NORMAL", "LOUD", "FAR"] })
+  styles!: SampleStyle[];
 
   @ApiProperty({ description: "Số lần mỗi câu mỗi kiểu: số đã chọn, hay SAMPLE_TAKES", example: 2 })
   takes!: number;
@@ -254,14 +248,76 @@ export class AssignView {
   @ApiProperty({ description: "Số giây chừng chừng mỗi người bỏ ra, 10 giây một lần thu", example: 2600 })
   perPersonSeconds!: number;
 
-  @ApiProperty({ type: AssignExamplesView, description: "Vài câu ví dụ mỗi loại" })
-  examples!: AssignExamplesView;
+  @ApiProperty({ type: WorkExamplesView, description: "Vài câu ví dụ mỗi loại" })
+  examples!: WorkExamplesView;
 
-  @ApiProperty({ type: [AssignedPersonView], description: "Người lên board, theo thứ tự đã chọn" })
-  assigned!: AssignedPersonView[];
+  @ApiProperty({ type: [GivenBoardView], description: "Từng board đã chọn, theo thứ tự đã chọn" })
+  boards!: GivenBoardView[];
 
-  @ApiProperty({ type: [AssignedPersonView], description: "Người bị bỏ, kèm lý do" })
-  skipped!: AssignedPersonView[];
+  @ApiProperty({ description: "Số board nhận việc", example: 12 })
+  given!: number;
+
+  @ApiProperty({ description: "Trong đó số board đang có việc chưa xong, bị thay", example: 2 })
+  replaced!: number;
+
+  @ApiProperty({ description: "Số board bị bỏ", example: 1 })
+  skipped!: number;
+}
+
+export class ListWorkDto extends OffsetPageDto {
+  @ApiPropertyOptional({ description: "true: chỉ việc còn mở; false: chỉ việc đã đóng", example: true })
+  @IsOptional()
+  @Transform(asFlag)
+  @IsBoolean()
+  open?: boolean;
+
+  @ApiPropertyOptional({ description: "Chỉ việc của board này", example: "sr-30eda01e4630" })
+  @IsOptional()
+  @Matches(DEVICE_ID)
+  deviceId?: string;
+}
+
+export class WorkView {
+  @ApiProperty({ format: "uuid", description: "Mã việc thu", example: ID_EXAMPLE })
+  id!: string;
+
+  @ApiProperty({ type: SessionDeviceView, description: "Board của việc" })
+  device!: SessionDeviceView;
+
+  @ApiProperty({ description: "Số câu mỗi người đọc", example: 26 })
+  phrases!: number;
+
+  @ApiProperty({ enum: SampleStyle, enumName: "SampleStyle", isArray: true, description: "Kiểu đọc theo thứ tự thu", example: ["NORMAL", "LOUD", "FAR"] })
+  styles!: SampleStyle[];
+
+  @ApiProperty({ description: "Số lần mỗi câu mỗi kiểu", example: 2 })
+  takes!: number;
+
+  @ApiProperty({ description: "Số người đã ghi tên và có phần trong việc này", example: 3 })
+  people!: number;
+
+  @ApiProperty({ description: "Số ô đã có mẫu được nhận hay chờ duyệt, cộng mọi người", example: 140 })
+  done!: number;
+
+  @ApiProperty({ description: "Số ô của mọi người: người × câu × kiểu × lần", example: 780 })
+  total!: number;
+
+  @ApiProperty({ format: "date-time", description: "Lúc giao, giờ UTC", example: "2026-12-05T02:15:00.000Z" })
+  openedAt!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên người giao", example: "Kỹ sư Một" })
+  openedBy!: string | null;
+
+  @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lúc đóng, giờ UTC; null khi còn mở", example: null })
+  closedAt!: string | null;
+}
+
+export class WorkPageView {
+  @ApiProperty({ type: [WorkView], description: "Các việc của trang, mới giao trước" })
+  rows!: WorkView[];
+
+  @ApiProperty({ description: "Số việc khớp bộ lọc", example: 4 })
+  total!: number;
 }
 
 export class RecorderSpeakerView {
@@ -273,6 +329,12 @@ export class RecorderSpeakerView {
 
   @ApiPropertyOptional({ nullable: true, description: "Tên; trống khi giọng đã bị xoá theo yêu cầu", example: "Nguyễn Thị Cúc" })
   name!: string | null;
+
+  @ApiPropertyOptional({ enum: SpeakerGender, enumName: "SpeakerGender", nullable: true, description: "Giọng nam hay nữ", example: "FEMALE" })
+  gender!: SpeakerGender | null;
+
+  @ApiPropertyOptional({ enum: SpeakerRegion, enumName: "SpeakerRegion", nullable: true, description: "Vùng giọng", example: "NAM" })
+  region!: SpeakerRegion | null;
 }
 
 export class RecorderView {
@@ -282,20 +344,56 @@ export class RecorderView {
   @ApiProperty({ enum: ["VALID", "MISSING"], description: "Phiếu TRAINING hay EVALUATION còn hiệu lực không" })
   consent!: "VALID" | "MISSING";
 
-  @ApiPropertyOptional({ nullable: true, description: "Việc thu đang mở của người này trên board, nếu có" })
+  @ApiPropertyOptional({ nullable: true, description: "Phần việc đang mở của người này trên board, nếu có" })
   sessionId!: string | null;
 
-  @ApiProperty({ description: "Số ô đã có mẫu giữ trong việc đang mở", example: 12 })
+  @ApiProperty({ description: "Số ô đã có mẫu giữ trong phần việc ấy", example: 12 })
   done!: number;
 
-  @ApiProperty({ description: "Số ô của việc đang mở, 0 khi không có", example: 260 })
+  @ApiProperty({ description: "Số ô của phần việc ấy, 0 khi không có", example: 260 })
   total!: number;
 
-  @ApiPropertyOptional({ enum: SampleStyle, enumName: "SampleStyle", nullable: true, description: "Kiểu đọc người ấy đang tới trong việc đang mở; null khi không có việc", example: "FAR" })
+  @ApiPropertyOptional({ enum: SampleStyle, enumName: "SampleStyle", nullable: true, description: "Kiểu đọc người ấy đang tới; null khi không có việc", example: "FAR" })
   nextStyle!: SampleStyle | null;
 
   @ApiProperty({ description: "Lúc vào danh sách của board, ISO 8601" })
   addedAt!: string;
+}
+
+export class WorkPersonView {
+  @ApiProperty({ type: RecorderSpeakerView, description: "Người thu" })
+  speaker!: RecorderSpeakerView;
+
+  @ApiProperty({ enum: ["VALID", "MISSING"], description: "Phiếu TRAINING hay EVALUATION còn hiệu lực không" })
+  consent!: "VALID" | "MISSING";
+
+  @ApiProperty({ format: "uuid", description: "Phần việc của người ấy, một phiên thu", example: ID_EXAMPLE })
+  sessionId!: string;
+
+  @ApiProperty({ description: "Số ô đã có mẫu giữ", example: 12 })
+  done!: number;
+
+  @ApiProperty({ description: "Số ô của phần việc", example: 260 })
+  total!: number;
+
+  @ApiPropertyOptional({ enum: SampleStyle, enumName: "SampleStyle", nullable: true, description: "Kiểu đọc người ấy đang tới; null khi xong", example: "FAR" })
+  nextStyle!: SampleStyle | null;
+
+  @ApiProperty({ description: "Phần việc còn mở không", example: true })
+  open!: boolean;
+}
+
+export class WorkDetailView extends WorkView {
+  @ApiProperty({ type: [WorkPersonView], description: "Người đã ghi tên, ai vào trước đứng trước" })
+  recorders!: WorkPersonView[];
+}
+
+export class BoardRecordersView {
+  @ApiPropertyOptional({ type: WorkView, nullable: true, description: "Việc thu đang mở của board; null khi không có" })
+  work!: WorkView | null;
+
+  @ApiProperty({ type: [RecorderView], description: "Người thu của board, ai vào trước đứng trước" })
+  people!: RecorderView[];
 }
 
 export class SessionDefaultsView {

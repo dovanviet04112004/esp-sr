@@ -8,10 +8,7 @@ import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { SampleView } from "../samples/dto/sample.dto.js";
-import { BoardWorkService } from "./board-work.service.js";
 import {
-  AssignDto,
-  AssignView,
   ListSessionsDto,
   OpenSessionDto,
   SessionDefaultsView,
@@ -29,10 +26,7 @@ const SESSION_PARAM = { name: "id", description: "Mã phiên thu", example: "3e2
 @Roles("ADMIN", "ENGINEER")
 @Controller("recording/sessions")
 export class RecordingController {
-  constructor(
-    private readonly recording: RecordingService,
-    private readonly work: BoardWorkService,
-  ) {}
+  constructor(private readonly recording: RecordingService) {}
 
   @Get()
   @ApiOperation({ summary: "Các phiên thu theo trang, mới mở trước: lọc theo người nói và còn mở", description: "Mỗi phiên kèm số ô đã đầy trên số ô." })
@@ -59,30 +53,13 @@ export class RecordingController {
     summary: "Mở một phiên thu cho một người nói có phiếu còn hiệu lực",
     description:
       "Không phiếu thì CONSENT_MISSING (KẾ HOẠCH §1.4). Kiểu đọc và số lần là styles, takes của thân, bỏ trống thì SAMPLE_STYLES, SAMPLE_TAKES. Không có câu " +
-      "nào còn dùng thì PHRASES_NONE. Phiên này thu bằng micro của trình duyệt; phiên trên board do Giao thu trên board mở. Một dòng kiểm " +
+      "nào còn dùng thì PHRASES_NONE. Phiên này thu bằng micro của trình duyệt, chỉ cho công cụ và e2e; phiên trên board mở khi người thu ghi tên trên trang của board. Một dòng kiểm " +
       "toán session.open.",
   })
   @ApiOkResponse({ type: SessionView, description: "Phiên vừa mở với mọi ô của nó" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
   open(@Body() body: OpenSessionDto, @CurrentViewer() viewer: Viewer): Promise<SessionView> {
     return this.recording.open(body, viewer);
-  }
-
-  @Post("assign")
-  @AuditedInService()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: "Giao thu trên board: mỗi người được chọn một phiên thu trên board ấy, việc thu xuống board, chủ board được báo",
-    description:
-      "Như gán người vào kiosk của face attendance (KẾ HOẠCH §10.7): người không có phiếu còn hiệu lực bị bỏ (CONSENT_MISSING), người đã có " +
-      "việc chưa xong trên board ấy bị bỏ (ALREADY_ON_BOARD), người không có trong sổ bị bỏ (SPEAKER_NOT_FOUND). dryRun chỉ xem trước. Board " +
-      "không có trong sổ thì DEVICE_NOT_FOUND; loại board không có trang thu mẫu (RECORDING_BOARDS) thì BOARD_NO_PAGE; không câu nào còn " +
-      "dùng thì PHRASES_NONE. Một dòng kiểm toán session.assign.",
-  })
-  @ApiOkResponse({ type: AssignView, description: "Ai lên board, ai bị bỏ và vì sao" })
-  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
-  assign(@Body() body: AssignDto, @CurrentViewer() viewer: Viewer): Promise<AssignView> {
-    return this.work.assign(body, viewer);
   }
 
   @Get(":id")

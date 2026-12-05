@@ -8,11 +8,13 @@ import { BoardWorkService } from "./board-work.service.js";
 import { RecordersController } from "./recorders.controller.js";
 import { RecordingController } from "./recording.controller.js";
 import { RecordingService } from "./recording.service.js";
+import { WorkController } from "./work.controller.js";
 
-/** Recording sessions, the samples a browser sends into them, and the work given to boards (KEHOACH 10.7). */
+/** Recording sessions, the samples a browser sends into them, the work given to boards and the people who sign up on
+ *  a board's page to record it (KEHOACH 10.7). */
 @Module({
   imports: [SamplesModule, SpeakersModule, NotificationsModule],
-  controllers: [RecordingController, RecordersController],
+  controllers: [RecordingController, WorkController, RecordersController],
   providers: [RecordingService, BoardWorkService, MinioService],
   exports: [BoardWorkService],
 })

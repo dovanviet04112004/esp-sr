@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { EventEmitter2 } from "@nestjs/event-emitter";
-import { Prisma, type Consent, type ConsentPurpose, type Speaker } from "@prisma/client";
+import { Prisma, type Consent, type ConsentPurpose, type Speaker, type SpeakerGender, type SpeakerRegion } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -33,7 +33,17 @@ export const CONSENT_REVOKED = "speaker.consent_revoked";
 export interface VoiceErased {
   code: string;
 }
+/** The scope of a consent ticked on a board's own page; the web and the page show the one sentence it stands for (KEHOACH 10.7). */
+export const BOARD_PAGE_SCOPE = "BOARD_PAGE";
+/** Who signs up on a board's page, as they say it of themselves. */
+export interface SignUp {
+  name: string;
+  gender: SpeakerGender;
+  region: SpeakerRegion;
+  birthYear: number | null;
+}
 const CODE_DIGITS = 3;
+const BOARD_PURPOSES: ConsentPurpose[] = ["TRAINING", "EVALUATION"];
 const ISO_DAY_CHARS = 10;
 
 type Held = Consent & { recordedBy: { name: string } | null };
@@ -88,7 +98,11 @@ export class RegistryService {
     const states = query.consent ? await this.states() : null;
     const inState = states ? [...states].filter(([, state]) => state === query.consent).map(([id]) => id) : null;
     const ids = named && inState ? named.filter((id) => inState.includes(id)) : (named ?? inState);
-    const where: Prisma.SpeakerWhereInput = ids ? { id: { in: ids } } : {};
+    const where: Prisma.SpeakerWhereInput = {
+      ...(ids ? { id: { in: ids } } : {}),
+      ...(query.gender ? { gender: query.gender } : {}),
+      ...(query.region ? { region: query.region } : {}),
+    };
     const [rows, total] = await Promise.all([
       this.db.speaker.findMany({ where, orderBy: { code: "desc" }, skip: query.skip, take: query.take }),
       this.db.speaker.count({ where }),
@@ -129,12 +143,12 @@ export class RegistryService {
 
   /** Put a speaker in the registry with the consent they signed; the code comes from the sequence, so it is never reused. */
   async create(body: CreateSpeakerDto, viewer: Viewer): Promise<SpeakerView> {
-    const [{ next }] = await this.db.$queryRaw<{ next: bigint }[]>`SELECT nextval('"Speaker_code_seq"') AS next`;
-    const code = `spk_${String(next).padStart(CODE_DIGITS, "0")}`;
+    const code = await nextCode(this.db);
     const speaker = await this.db.speaker.create({
       data: {
         code,
         name: body.name,
+        gender: body.gender ?? null,
         region: body.region ?? null,
         birthYear: body.birthYear ?? null,
         note: body.note?.trim() || null,
@@ -154,7 +168,7 @@ export class RegistryService {
 
   async update(id: string, body: UpdateSpeakerDto, viewer: Viewer): Promise<SpeakerView> {
     const before = await this.live(id);
-    const patch = { name: body.name, region: body.region, birthYear: body.birthYear, note: body.note === undefined ? undefined : body.note.trim() || null };
+    const patch = { name: body.name, gender: body.gender, region: body.region, birthYear: body.birthYear, note: body.note === undefined ? undefined : body.note.trim() || null };
     await this.db.speaker.update({ where: { id }, data: patch });
     await this.audit.record({
       actorId: viewer.userId,
@@ -196,9 +210,20 @@ export class RegistryService {
     return this.get(id);
   }
 
+  /** Put somebody who signed up on a board's page in the registry, with the consent they ticked there (KEHOACH 10.7). */
+  async signUp(tx: Prisma.TransactionClient, fields: SignUp): Promise<Speaker> {
+    const code = await nextCode(tx);
+    return tx.speaker.create({ data: { code, ...fields, consents: { create: this.boardConsent() } } });
+  }
+
+  /** The consent ticked again on a board's page by somebody whose last one no longer holds. */
+  async consentAgain(tx: Prisma.TransactionClient, speakerId: string): Promise<void> {
+    await tx.consent.create({ data: { speakerId, ...this.boardConsent() } });
+  }
+
   /** Whether a speaker may record today: a valid consent for learning or testing (KEHOACH 1.4). */
-  async mayRecord(speakerId: string): Promise<boolean> {
-    const consents = await this.db.consent.findMany({ where: { speakerId, revokedAt: null } });
+  async mayRecord(speakerId: string, client: Prisma.TransactionClient = this.db): Promise<boolean> {
+    const consents = await client.consent.findMany({ where: { speakerId, revokedAt: null } });
     const day = today(this.zone);
     return consents.some((one) => stateOf(one, day) === "VALID");
   }
@@ -263,6 +288,7 @@ export class RegistryService {
       id: one.id,
       code: one.code,
       name: one.name,
+      gender: one.gender,
       region: one.region,
       birthYear: one.birthYear,
       consent: states.get(one.id) ?? "NONE",
@@ -286,6 +312,11 @@ export class RegistryService {
     return new Map([...held].map(([id, states]) => [id, bestOf(states)]));
   }
 
+  // Ticked today on the page, for learning and testing, with no end: the page offers no other terms.
+  private boardConsent(): Pick<Consent, "purposes" | "scope" | "signedOn" | "expiresOn"> {
+    return { purposes: BOARD_PURPOSES, scope: BOARD_PAGE_SCOPE, signedOn: new Date(`${today(this.zone)}T00:00:00.000Z`), expiresOn: null };
+  }
+
   private consentView(consent: Held, day: string): ConsentView {
     return {
       id: consent.id,
@@ -305,6 +336,12 @@ export class RegistryService {
        WHERE ${foldedHas(Prisma.sql`coalesce(s."name", '')`, term)} OR ${codeHas(Prisma.sql`s."code"`, term)}`;
     return rows.map((one) => one.id);
   }
+}
+
+// The code comes from the sequence, so it is never given twice, not even after an erase.
+async function nextCode(client: Prisma.TransactionClient): Promise<string> {
+  const [{ next }] = await client.$queryRaw<{ next: bigint }[]>`SELECT nextval('"Speaker_code_seq"') AS next`;
+  return `spk_${String(next).padStart(CODE_DIGITS, "0")}`;
 }
 
 function consentData(body: ConsentDto): Pick<Consent, "purposes" | "scope" | "signedOn" | "expiresOn"> {

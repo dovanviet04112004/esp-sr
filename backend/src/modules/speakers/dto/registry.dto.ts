@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { ConsentPurpose, SpeakerRegion } from "@prisma/client";
+import { ConsentPurpose, SpeakerGender, SpeakerRegion } from "@prisma/client";
 import { Transform, Type } from "class-transformer";
 import {
   ArrayMinSize,
@@ -66,6 +66,11 @@ export class ConsentDto {
 }
 
 class SpeakerFields {
+  @ApiPropertyOptional({ enum: SpeakerGender, enumName: "SpeakerGender", description: "Giọng nam (MALE) hay nữ (FEMALE)", example: "FEMALE" })
+  @IsOptional()
+  @IsEnum(SpeakerGender)
+  gender?: SpeakerGender;
+
   @ApiPropertyOptional({ enum: SpeakerRegion, enumName: "SpeakerRegion", description: "Vùng giọng: BAC, TRUNG, NAM", example: "BAC" })
   @IsOptional()
   @IsEnum(SpeakerRegion)
@@ -121,6 +126,16 @@ export class ListSpeakersDto extends OffsetPageDto {
   @IsOptional()
   @IsIn(CONSENT_STATES)
   consent?: ConsentState;
+
+  @ApiPropertyOptional({ enum: SpeakerGender, enumName: "SpeakerGender", description: "Chỉ giọng nam hay chỉ giọng nữ", example: "FEMALE" })
+  @IsOptional()
+  @IsEnum(SpeakerGender)
+  gender?: SpeakerGender;
+
+  @ApiPropertyOptional({ enum: SpeakerRegion, enumName: "SpeakerRegion", description: "Chỉ giọng vùng này", example: "NAM" })
+  @IsOptional()
+  @IsEnum(SpeakerRegion)
+  region?: SpeakerRegion;
 }
 
 export class ConsentView {
@@ -159,11 +174,15 @@ export class SpeakerRowView {
   @ApiPropertyOptional({ nullable: true, description: "Tên thật; null khi giọng đã xoá theo yêu cầu", example: "Nguyễn Văn An" })
   name!: string | null;
 
+  @ApiPropertyOptional({ enum: SpeakerGender, enumName: "SpeakerGender", nullable: true, description: "Giọng nam hay nữ", example: "FEMALE" })
+  gender!: SpeakerGender | null;
+
   @ApiPropertyOptional({ enum: SpeakerRegion, enumName: "SpeakerRegion", nullable: true, description: "Vùng giọng", example: "BAC" })
   region!: SpeakerRegion | null;
 
   @ApiPropertyOptional({ nullable: true, description: "Năm sinh", example: 1990 })
   birthYear!: number | null;
+
 
   @ApiProperty({ enum: CONSENT_STATES, description: "Phiếu tốt nhất của người nói đứng đâu hôm nay", example: "VALID" })
   consent!: ConsentState;

@@ -7,7 +7,7 @@ import { Roles } from "../../common/decorators/roles.decorator.js";
 import { Scoped } from "../../common/decorators/scoped.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import { BoardWorkService } from "./board-work.service.js";
-import { RecorderView } from "./dto/recording.dto.js";
+import { BoardRecordersView } from "./dto/recording.dto.js";
 
 const DEVICE_PARAM = { name: "deviceId", description: "Mã board", example: "sr-30eda01e4630" } as const;
 
@@ -22,12 +22,14 @@ export class RecordersController {
   @Scoped("device", "deviceId")
   @ApiParam(DEVICE_PARAM)
   @ApiOperation({
-    summary: "Người thu của một board: phiếu còn hạn không, việc đang thu và tiến độ",
-    description: "Quản trị, kỹ sư và chủ board (chỉ xem). Người đã bị xoá giọng không hiện (KẾ HOẠCH §10.7).",
+    summary: "Việc thu đang mở của một board và người thu của nó: giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ",
+    description:
+      "Quản trị, kỹ sư và chủ board (chỉ xem). Người thu vào danh sách khi tự ghi tên trên trang của board; người đã bị xoá giọng " +
+      "không hiện (KẾ HOẠCH §10.7).",
   })
-  @ApiOkResponse({ type: [RecorderView], description: "Người thu, ai vào trước đứng trước" })
+  @ApiOkResponse({ type: BoardRecordersView, description: "Việc đang mở, hay null; người thu, ai vào trước đứng trước" })
   @ApiErrors(HttpStatus.NOT_FOUND)
-  list(@Param("deviceId") deviceId: string): Promise<RecorderView[]> {
+  list(@Param("deviceId") deviceId: string): Promise<BoardRecordersView> {
     return this.work.recorders(deviceId);
   }
 

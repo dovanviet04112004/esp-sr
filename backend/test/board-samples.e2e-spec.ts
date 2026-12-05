@@ -12,6 +12,8 @@ import request from "supertest";
 import { configure } from "../src/bootstrap.js";
 import type { DeviceCmdPayload } from "../src/common/generated/device_cmd.js";
 import type { RecordPayload } from "../src/common/generated/record.js";
+import type { RecorderAnswerPayload } from "../src/common/generated/recorder_answer.js";
+import type { RecorderAskPayload } from "../src/common/generated/recorder_ask.js";
 import type { SamplePlanPayload } from "../src/common/generated/sample_plan.js";
 import type { SampleResultPayload } from "../src/common/generated/sample_result.js";
 import { CHUNK_HEADER_BYTES, CHUNK_MAGIC_U32, CHUNK_VERSION } from "../src/common/generated/vision.js";
@@ -103,6 +105,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   const run = randomUUID().slice(0, 8);
   const board = `sr-smp-${run}`;
   const boardB = `sr-smb-${run}`;
+  const boardFull = `sr-smf-${run}`;
   const users = {} as Record<Who, { id: string; token: string }>;
   const sent: { topic: string; deviceId: string; payload: unknown }[] = [];
   const objects = new Map<string, Buffer>();
@@ -123,8 +126,23 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   const orders = (deviceId: string) =>
     sent.filter((one) => one.topic === "cmd" && one.deviceId === deviceId).map((one) => one.payload as DeviceCmdPayload);
   const acks = () => sent.filter((one) => one.topic === "ack").map((one) => one.payload as { boot: number; captureSeq: number });
-  const up = (deviceId: string, topic: "note" | "record" | "status", body: Buffer | object) =>
-    mqtt.ingest(`sr/${deviceId}/up/${topic}`, Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)), false, new Date());
+  const up = (deviceId: string, topic: "note" | "record" | "status" | "recorder", body: Buffer | object, retained = false) =>
+    mqtt.ingest(`sr/${deviceId}/up/${topic}`, Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)), retained, new Date());
+  const answers = (deviceId: string) =>
+    sent.filter((one) => one.topic === "recorder_answer" && one.deviceId === deviceId).map((one) => one.payload as RecorderAnswerPayload);
+  // Somebody at the board signs up on its page; the board passes the ask on as svc_web builds it.
+  const signUp = async (deviceId: string, ask: Partial<RecorderAskPayload> & { name: string }) => {
+    await up(deviceId, "recorder", { gender: "FEMALE", region: "NAM", consent: true, ...ask });
+    const answer = answers(deviceId).at(-1);
+    assert.ok(answer, `an answer to ${ask.name}`);
+    if (answer.code) {
+      const made = await db.speaker.findUniqueOrThrow({ where: { code: answer.code }, select: { id: true, code: true } });
+      if (!speakers.some((one) => one.id === made.id)) {
+        speakers.push(made);
+      }
+    }
+    return answer;
+  };
   // The board's side of one take: the WAV on up/note, then the record, as svc_capture sends them.
   const record = async (takeId: string, file: Buffer) => {
     const name = (seq += 1);
@@ -183,20 +201,9 @@ describe("recording work given to boards and done on their own page (e2e)", () =
       data: [
         { deviceId: board, status: "ACTIVE", online: true, chip: "esp32s3", board: "C", ownerId: users.owner.id },
         { deviceId: boardB, status: "ACTIVE", online: true, chip: "esp32s3", board: "B" },
+        { deviceId: boardFull, status: "ACTIVE", online: true, chip: "esp32s3", board: "C" },
       ],
     });
-    const consent = { purposes: ["TRAINING", "EVALUATION"], scope: "Thu câu qua board" };
-    for (const [name, signedOn, expiresOn] of [
-      [`An ${run}`, "2026-01-01", undefined],
-      [`Bình ${run}`, "2026-01-01", undefined],
-      [`Cúc ${run}`, "2020-01-01", "2021-01-01"],
-    ] as const) {
-      const made = await as("engineer")
-        .post("/api/speakers")
-        .send({ name, region: "NAM", consent: { ...consent, signedOn, ...(expiresOn ? { expiresOn } : {}) } });
-      assert.equal(made.status, 200, made.text);
-      speakers.push({ id: made.body.id as string, code: made.body.code as string });
-    }
     for (const [text, kind] of [
       [`trợ lý ${run}`, "WAKE"],
       [`bật đèn ${run}`, "COMMAND"],
@@ -216,7 +223,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   after(async () => {
     await db.phrase.updateMany({ where: { id: { in: shelved } }, data: { active: true } });
     const ids = speakers.map((one) => one.id);
-    await db.boardTake.deleteMany({ where: { deviceId: board } });
+    await db.boardTake.deleteMany({ where: { deviceId: { in: [board, boardFull] } } });
     await db.sample.deleteMany({ where: { speakerId: { in: ids } } });
     await db.recordingSession.deleteMany({ where: { speakerId: { in: ids } } });
     await db.consent.deleteMany({ where: { speakerId: { in: ids } } });
@@ -227,24 +234,25 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: [board, boardB] } } });
     const people = Object.values(users).map((one) => one.id);
     await db.notification.deleteMany({ where: { userId: { in: people } } });
-    await db.device.deleteMany({ where: { deviceId: { in: [board, boardB] } } });
-    await db.auditLog.deleteMany({ where: { actorId: { in: people } } });
+    await db.device.deleteMany({ where: { deviceId: { in: [board, boardB, boardFull] } } });
+    await db.auditLog.deleteMany({ where: { OR: [{ actorId: { in: people } }, { subjectId: { in: ids } }] } });
     await db.user.deleteMany({ where: { id: { in: people } } });
     await app.close();
   });
 
-  it("gives people with a valid consent work on a board, leaves out the others with why, and tells the board and its owner", async () => {
-    const all = speakers.map((one) => one.id);
-    const preview = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: all, deviceId: board, dryRun: true });
+  it("gives work to many boards at once: what each person reads, which boards take it, which are left out and why", async () => {
+    const missing = `sr-smx-${run}`;
+    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, missing], dryRun: true });
     assert.equal(preview.status, 200, preview.text);
     assert.deepEqual(
-      (preview.body.assigned as { code: string }[]).map((one) => one.code),
-      [speakers[0].code, speakers[1].code],
+      (preview.body.boards as { deviceId: string; reason: string | null; replaces: boolean }[]).map((one) => [one.deviceId, one.reason, one.replaces]),
+      [
+        [board, null, false],
+        [boardB, "BOARD_NO_PAGE", false],
+        [missing, "DEVICE_NOT_FOUND", false],
+      ],
     );
-    assert.deepEqual(
-      (preview.body.skipped as { code: string; reason: string }[]).map((one) => [one.code, one.reason]),
-      [[speakers[2].code, "CONSENT_MISSING"]],
-    );
+    assert.deepEqual([preview.body.given, preview.body.replaced, preview.body.skipped], [1, 0, 2]);
     assert.deepEqual(
       [preview.body.phrases, (preview.body.styles as string[]).length, preview.body.takes, preview.body.perPerson],
       [2, 2, 1, 4],
@@ -252,53 +260,78 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     );
     assert.equal(preview.body.wake + preview.body.commands, preview.body.phrases);
     assert.equal(plans().length, 0, "a preview gives nothing");
-    const empty = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: [], deviceId: board, dryRun: true });
-    assert.equal(empty.status, 200, empty.text);
-    assert.equal(empty.body.phrases, preview.body.phrases, "the phrases show before anyone is picked");
-    const nobody = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: [], deviceId: board });
-    assert.deepEqual([nobody.status, nobody.body.message, nobody.body.fields], [400, "VALIDATION_FAILED", ["speakerIds"]]);
-    const chosen = await as("engineer")
-      .post("/api/recording/sessions/assign")
-      .send({ speakerIds: all, deviceId: board, dryRun: true, styles: ["HIGH_PITCH", "NEAR"], takes: 2 });
+    const chosen = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, styles: ["HIGH_PITCH", "NEAR"], takes: 2 });
     assert.deepEqual(
       [chosen.body.styles, chosen.body.takes, chosen.body.perPerson, chosen.body.perPersonSeconds],
       [["HIGH_PITCH", "NEAR"], 2, 8, 80],
       "the styles and takes picked, two phrases × two styles × two takes",
     );
-    const unknown = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: all, deviceId: board, dryRun: true, styles: ["SHOUT"] });
-    assert.equal(unknown.status, 400);
+    assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, styles: ["SHOUT"] })).status, 400);
+    assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [] })).status, 400, "no board, nothing to give");
+    assert.equal((await as("owner").post("/api/recording/work").send({ deviceIds: [board] })).status, 403, "an owner gives no work");
 
-    const given = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: all, deviceId: board });
+    const given = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, boardFull] });
     assert.equal(given.status, 200, given.text);
+    assert.equal(given.body.given, 2);
     const plan = plans().at(-1);
     assert.ok(plan);
+    assert.deepEqual(plan.work, { phrases: 2, styles: 2, takes: 1 }, "the page can invite sign-ups before anyone has");
+    assert.deepEqual([plan.people, plan.items], [[], []]);
+    assert.equal(sent.filter((one) => one.topic === "sample_plan" && one.deviceId === boardB).length, 0, "a board that cannot record gets nothing");
+    assert.equal(await db.notification.count({ where: { userId: users.owner.id, kind: "SAMPLE_REQUEST" } }), 1, "the owner hears of it");
+    const open = await as("engineer").get(`/api/recording/work?open=true&deviceId=${board}`);
+    assert.equal(open.status, 200, open.text);
     assert.deepEqual(
-      plan.people.map((one) => one.code),
-      [speakers[0].code, speakers[1].code],
+      (open.body.rows as { device: { deviceId: string }; people: number; phrases: number }[]).map((one) => [one.device.deviceId, one.people, one.phrases]),
+      [[board, 0, 2]],
     );
-    assert.equal(plan.items.length, 8, "four open slots of each person");
+  });
+
+  it("signs people up on the board's page: a new name is a new speaker with the consent ticked, the same one again is the same person", async () => {
+    const lan = await signUp(board, { name: `  Lan   ${run} `, gender: "FEMALE", region: "NAM", birthYear: 1990 });
+    assert.equal(lan.state, "ADDED");
+    const made = await db.speaker.findUniqueOrThrow({ where: { code: lan.code }, include: { consents: true } });
+    assert.deepEqual([made.name, made.gender, made.region, made.birthYear, made.createdById], [`Lan ${run}`, "FEMALE", "NAM", 1990, null]);
     assert.deepEqual(
-      plan.items.filter((one) => one.person === 0).map((one) => one.style),
+      made.consents.map((one) => [one.scope, [...one.purposes].sort(), one.recordedById, one.expiresOn]),
+      [["BOARD_PAGE", ["EVALUATION", "TRAINING"], null, null]],
+      "the consent ticked on the page, for learning and testing, with no end",
+    );
+    const plan = plans().at(-1);
+    assert.ok(plan);
+    assert.deepEqual(plan.people.map((one) => one.code), [lan.code]);
+    assert.deepEqual(
+      plan.items.map((one) => one.style),
       ["NORMAL", "NORMAL", "FAR", "FAR"],
       "every phrase in one style before the next, so a person moves only when the style changes",
     );
     assert.equal(plan.seconds, 8);
-    assert.deepEqual([...new Set(plan.items.map((one) => one.person))], [0, 1]);
-    assert.equal(await db.notification.count({ where: { userId: users.owner.id, kind: "SAMPLE_REQUEST" } }), 1, "the owner hears of it");
 
-    const again = await as("engineer")
-      .post("/api/recording/sessions/assign")
-      .send({ speakerIds: [speakers[0].id], deviceId: board });
-    assert.deepEqual(
-      (again.body.skipped as { reason: string }[]).map((one) => one.reason),
-      ["ALREADY_ON_BOARD"],
-    );
-    const noPage = await as("engineer")
-      .post("/api/recording/sessions/assign")
-      .send({ speakerIds: [speakers[0].id], deviceId: boardB });
-    assert.equal(noPage.status, 409);
-    assert.equal(noPage.body.message, "BOARD_NO_PAGE");
-    assert.equal((await as("owner").post("/api/recording/sessions/assign").send({ speakerIds: all, deviceId: board })).status, 403);
+    const again = await signUp(board, { name: `lan ${run}`, gender: "FEMALE", region: "NAM" });
+    assert.deepEqual(again, { state: "ADDED", code: lan.code }, "case and spaces aside, the same person");
+    assert.equal(await db.speaker.count({ where: { name: { startsWith: "Lan " }, code: { not: lan.code }, id: { in: speakers.map((one) => one.id) } } }), 0);
+    const other = await signUp(board, { name: `Lan ${run}`, gender: "FEMALE", region: "BAC" });
+    assert.equal(other.state, "ADDED");
+    assert.notEqual(other.code, lan.code, "another region is somebody else");
+    const minh = await signUp(board, { name: `Minh ${run}`, gender: "MALE", region: "BAC" });
+    assert.equal(minh.state, "ADDED");
+    assert.deepEqual(plans().at(-1)?.people.map((one) => one.code), [lan.code, other.code, minh.code]);
+
+    assert.deepEqual(await signUp(board, { name: `Hoa ${run}`, consent: false }), { state: "REFUSED" }, "no consent, no sign-up");
+    assert.deepEqual(await signUp(board, { name: "   " }), { state: "REFUSED" });
+    assert.deepEqual(await signUp(board, { name: `Hoa ${run}`, birthYear: 2099 }), { state: "REFUSED" });
+    assert.deepEqual(await signUp(boardB, { name: `Hoa ${run}` }), { state: "NO_WORK" }, "a board that cannot record has no work");
+    const before = answers(board).length;
+    await up(board, "recorder", { name: `Hoa ${run}`, gender: "FEMALE", region: "NAM", consent: true }, true);
+    assert.equal(answers(board).length, before, "a kept copy is an old ask, not answered");
+
+    for (let at = 0; at < 8; at++) {
+      assert.equal((await signUp(boardFull, { name: `Người ${at} ${run}` })).state, "ADDED");
+    }
+    assert.deepEqual(await signUp(boardFull, { name: `Người 9 ${run}` }), { state: "FULL" }, "eight people at a time, as sample_plan holds");
+    const men = await as("engineer").get(`/api/speakers?gender=MALE&search=${run}`);
+    assert.equal(men.status, 200, men.text);
+    assert.deepEqual((men.body.rows as { code: string }[]).map((one) => one.code), [minh.code], "the registry filters by voice");
   });
 
   it("keeps a sample the board's page recorded for a slot, judges it down to the page, and opens the slot again", async () => {
@@ -308,7 +341,8 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     const file = wav(1.2);
     const name = await record(first.takeId, file);
     const sample = await db.sample.findFirstOrThrow({ where: { deviceId: board } });
-    assert.deepEqual([sample.source, sample.speakerId, sample.durationMs], ["BOARD", speakers[0].id, 1200]);
+    assert.deepEqual([sample.source, sample.durationMs], ["BOARD", 1200]);
+    assert.equal((await db.speaker.findUniqueOrThrow({ where: { id: sample.speakerId } })).code, before.people[first.person]?.code);
     assert.ok(objects.get(`samples/${sample.objectKey}`)?.equals(file));
     assert.deepEqual(
       [...objects.keys()].filter((key) => key.startsWith("captures/")),
@@ -341,16 +375,17 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal(await db.sample.count({ where: { deviceId: board } }), 1);
   });
 
-  it("takes a person off a board's work once their consent is revoked", async () => {
-    const consent = await db.consent.findFirstOrThrow({ where: { speakerId: speakers[1].id } });
-    const revoked = await as("engineer").post(`/api/speakers/${speakers[1].id}/consents/${consent.id}/revoke`);
+  it("takes a person off a board's work once their consent is revoked, and back once they tick it again", async () => {
+    const minh = plans().at(-1)?.people.find((one) => one.name.startsWith("Minh"));
+    assert.ok(minh);
+    const speaker = await db.speaker.findUniqueOrThrow({ where: { code: minh.code } });
+    const consent = await db.consent.findFirstOrThrow({ where: { speakerId: speaker.id } });
+    const revoked = await as("engineer").post(`/api/speakers/${speaker.id}/consents/${consent.id}/revoke`);
     assert.equal(revoked.status, 200, revoked.text);
-    assert.deepEqual(
-      plans()
-        .at(-1)
-        ?.people.map((one) => one.code),
-      [speakers[0].code],
-    );
+    assert.ok(!plans().at(-1)?.people.some((one) => one.code === minh.code), "off the page's work");
+    assert.deepEqual(await signUp(board, { name: `Minh ${run}`, gender: "MALE", region: "BAC" }), { state: "ADDED", code: minh.code });
+    assert.ok(plans().at(-1)?.people.some((one) => one.code === minh.code), "ticked again, back on it");
+    assert.equal(await db.consent.count({ where: { speakerId: speaker.id, revokedAt: null } }), 1, "a new consent, the revoked one stays revoked");
   });
 
   it("gives the board's settings a password once the board is online, and a new one to its owner on request", async () => {
@@ -442,31 +477,54 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal((await as("owner").get(`/api/devices/${handed}`)).status, 404, "the last owner no longer reaches the board");
   });
 
-  it("keeps a board's recorders: work given adds them, consentless ones stay out, taking one off ends their work, a hand-over clears them", async () => {
-    const listed = (who: Who) => as(who).get(`/api/devices/${board}/recorders`);
+  it("keeps a board's recorders: new work replaces the last and reaches them, taking one off ends their part, closing the work empties the page", async () => {
+    type Listed = { work: { id: string; people: number } | null; people: { speaker: { code: string; gender: string | null }; sessionId: string | null; nextStyle: string | null; consent: string }[] };
+    const listed = async (who: Who) => as(who).get(`/api/devices/${board}/recorders`);
     const before = await listed("engineer");
     assert.equal(before.status, 200, before.text);
-    assert.ok((before.body as { speaker: { code: string } }[]).some((one) => one.speaker.code === speakers[1].code), "work given put them on the list");
+    const held = before.body as Listed;
+    assert.ok(held.work && held.work.people >= 3);
+    assert.ok(held.people.some((one) => one.speaker.code === speakers[0]?.code && one.speaker.gender === "FEMALE"), "sign-ups put them on the list");
+    const first = held.people.find((one) => one.speaker.code === speakers[0]?.code);
+    assert.ok(first?.sessionId && ["NORMAL", "FAR"].includes(first.nextStyle ?? ""), "the card says which style a person is at");
     assert.equal((await listed("owner")).status, 200, "the owner reads the list");
     assert.equal((await listed("other")).status, 404);
-    const consentless = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: [speakers[2].id], deviceId: board });
-    assert.deepEqual((consentless.body.skipped as { reason: string }[]).map((one) => one.reason), ["CONSENT_MISSING"]);
-    assert.ok(!((await listed("engineer")).body as { speaker: { code: string } }[]).some((one) => one.speaker.code === speakers[2].code), "no work, no place on the list");
-    assert.equal((await as("owner").post("/api/recording/sessions/assign").send({ speakerIds: [speakers[1].id], deviceId: board })).status, 403, "the owner only looks");
-    const first = ((await listed("engineer")).body as { speaker: { code: string }; sessionId: string | null; nextStyle: string | null }[]).find((one) => one.speaker.code === speakers[0].code);
-    assert.ok(first?.sessionId && ["NORMAL", "FAR"].includes(first.nextStyle ?? ""), "the card says which style a person is at");
+    const detail = await as("engineer").get(`/api/recording/work/${held.work.id}`);
+    assert.equal(detail.status, 200, detail.text);
+    assert.equal((detail.body.recorders as unknown[]).length, held.work.people);
 
-    const off = await as("engineer").delete(`/api/devices/${board}/recorders/${speakers[1].id}`);
+    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, phrases: "WAKE" });
+    assert.deepEqual((preview.body.boards as { replaces: boolean; people: number }[]).map((one) => one.replaces), [true], "the board's open work will be replaced");
+    const ready = (preview.body.boards as { people: number }[])[0]?.people ?? 0;
+    const replaced = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], phrases: "WAKE" });
+    assert.equal(replaced.status, 200, replaced.text);
+    assert.equal((await db.boardWork.findUniqueOrThrow({ where: { id: held.work.id } })).closedAt !== null, true, "the last work closed");
+    const now = (await listed("engineer")).body as Listed;
+    assert.ok(now.work && now.work.id !== held.work.id);
+    assert.equal(now.work.people, ready, "everyone signed up with a valid consent has a part of the new work");
+    assert.deepEqual(plans().at(-1)?.work, { phrases: 1, styles: 2, takes: 1 });
+
+    const off = await as("engineer").delete(`/api/devices/${board}/recorders/${speakers[0]?.id}`);
     assert.equal(off.status, 204, off.text);
-    assert.equal(await db.recordingSession.count({ where: { deviceId: board, speakerId: speakers[1].id, closedAt: null } }), 0, "their work there ended");
-    assert.equal((await as("engineer").delete(`/api/devices/${board}/recorders/${speakers[1].id}`)).status, 404);
+    assert.equal(await db.recordingSession.count({ where: { deviceId: board, speakerId: speakers[0]?.id, closedAt: null } }), 0, "their part there ended");
+    assert.equal((await as("engineer").delete(`/api/devices/${board}/recorders/${speakers[0]?.id}`)).status, 404);
+    const part = await db.recordingSession.findFirstOrThrow({ where: { workId: now.work.id, closedAt: null } });
+    await db.recordingSession.update({ where: { id: part.id }, data: { closedAt: new Date() } });
+    const done = await db.speaker.findUniqueOrThrow({ where: { id: part.speakerId } });
+    assert.ok(done.name && done.gender && done.region);
+    assert.deepEqual(await signUp(board, { name: done.name, gender: done.gender, region: done.region }), { state: "DONE", code: done.code }, "a closed part stays closed");
 
-    const back = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: [speakers[1].id], deviceId: board });
-    assert.deepEqual((back.body.skipped as { reason: string }[]).map((one) => one.reason), ["CONSENT_MISSING"], "a revoked consent keeps them off");
-    const kept = ((await listed("engineer")).body as { speaker: { code: string }; consent: string }[]).find((one) => one.speaker.code === speakers[0].code);
-    assert.equal(kept?.consent, "VALID");
+    const closed = await as("engineer").post(`/api/recording/work/${now.work.id}/close`);
+    assert.equal(closed.status, 200, closed.text);
+    assert.equal((await as("engineer").post(`/api/recording/work/${now.work.id}/close`)).status, 409);
+    const empty = plans().at(-1);
+    assert.deepEqual([empty?.work, empty?.people], [undefined, []], "no work, nobody on the page");
+    assert.deepEqual(await signUp(board, { name: `Hoa ${run}` }), { state: "NO_WORK" });
+
+    assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [board] })).status, 200);
     assert.equal((await as("engineer").patch(`/api/devices/${board}`).send({ ownerId: users.other.id })).status, 200);
-    assert.deepEqual((await listed("engineer")).body, [], "the hand-over cleared the list");
+    const cleared = (await listed("engineer")).body as Listed;
+    assert.deepEqual([cleared.work, cleared.people], [null, []], "the hand-over closed the work and cleared the list");
     assert.equal(await db.recordingSession.count({ where: { deviceId: board, source: "BOARD", closedAt: null } }), 0);
   });
 });

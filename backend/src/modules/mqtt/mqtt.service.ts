@@ -23,7 +23,7 @@ const DEFERRED = new Error("acknowledged after the handler");
 type Acker = { _sendPacket(packet: { cmd: "puback"; messageId: number; reasonCode: number }): void };
 
 /** The down topics the api sends on; each is checked against its contract before it leaves. */
-export type DownTopic = "commands" | "cmd" | "claim_offer" | "speakers" | "ack" | "ota" | "sample_plan" | "sample_result";
+export type DownTopic = "commands" | "cmd" | "claim_offer" | "recorder_answer" | "speakers" | "ack" | "ota" | "sample_plan" | "sample_result";
 
 function isBoardTopic(id: string): id is BoardTopic {
   return id in BOARD_EVENT;

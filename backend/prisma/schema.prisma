@@ -45,6 +45,8 @@ model User {
   rulesWatched Rule[]             @relation("RulesWatching")
   notices      Notification[]
   groupsMade   DeviceGroup[]      @relation("GroupsMade")
+  worksGiven   BoardWork[]        @relation("WorksGiven")
+  worksClosed  BoardWork[]        @relation("WorksClosed")
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -132,6 +134,7 @@ model Device {
   owner            User?               @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   owners           DeviceOwnership[]
   recorders        DeviceRecorder[]
+  works            BoardWork[]
   otaRelease       Release?            @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
   otaOfferedBy     User?               @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
   commandSet       CommandSet?         @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
@@ -518,6 +521,12 @@ enum SpeakerRegion {
   NAM
 }
 
+/// Whether a voice is a man's or a woman's, as people say it of themselves when they sign up (KEHOACH 10.7).
+enum SpeakerGender {
+  MALE
+  FEMALE
+}
+
 /// A person who reads samples; files carry only the code, never the name (KEHOACH 1.4).
 model Speaker {
   id          String             @id @default(uuid())
@@ -525,6 +534,7 @@ model Speaker {
   code        String             @unique
   /// Null once the voice is erased on request
   name        String?
+  gender      SpeakerGender?
   region      SpeakerRegion?
   birthYear   Int?
   note        String?
@@ -623,12 +633,34 @@ enum SampleStyle {
   NEAR
 }
 
+/// The recording work of one board (KEHOACH 10.7): what everyone who signs up on it reads; one open at a time per board.
+model BoardWork {
+  id         String             @id @default(uuid())
+  deviceId   String
+  phraseIds  String[]
+  styles     SampleStyle[]
+  takes      Int
+  openedById String?
+  openedAt   DateTime           @default(now())
+  closedAt   DateTime?
+  closedById String?
+  device     Device             @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  openedBy   User?              @relation("WorksGiven", fields: [openedById], references: [id], onDelete: SetNull)
+  closedBy   User?              @relation("WorksClosed", fields: [closedById], references: [id], onDelete: SetNull)
+  sessions   RecordingSession[]
+
+  @@index([deviceId, closedAt])
+  @@index([closedAt, openedAt])
+}
+
 /// One recording session: its phrases in order, the styles and takes it asks of each (KEHOACH 10.7).
 model RecordingSession {
   id         String          @id @default(uuid())
   speakerId  String
   source     RecordingSource
   deviceId   String?
+  /// The board work this session is one person's part of
+  workId     String?
   phraseIds  String[]
   styles     SampleStyle[]
   takes      Int
@@ -637,12 +669,14 @@ model RecordingSession {
   closedAt   DateTime?
   speaker    Speaker         @relation(fields: [speakerId], references: [id], onDelete: Restrict)
   device     Device?         @relation(fields: [deviceId], references: [deviceId], onDelete: SetNull)
+  work       BoardWork?      @relation(fields: [workId], references: [id], onDelete: SetNull)
   openedBy   User?           @relation("SessionsOpened", fields: [openedById], references: [id], onDelete: SetNull)
   samples    Sample[]
   boardTakes BoardTake[]
 
   @@index([speakerId])
   @@index([openedAt])
+  @@index([workId])
 }
 
 enum SampleSource {

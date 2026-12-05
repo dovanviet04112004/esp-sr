@@ -8,6 +8,7 @@ export const BOARD_EVENT = {
   event: "board.event",
   sensors: "board.sensors",
   claim_ask: "board.claim_ask",
+  recorder_ask: "board.recorder_ask",
   roster: "board.roster",
   image: "board.image",
   note: "board.note",
