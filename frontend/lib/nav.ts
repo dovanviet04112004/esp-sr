@@ -24,7 +24,7 @@ export type NavKey = keyof (typeof viMessages)["nav"];
 export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
-type SectionKey = "samples" | "language" | "data" | "training" | "system";
+type SectionKey = "recording" | "language" | "data" | "training" | "system";
 
 export interface NavItem {
   href: string;
@@ -52,7 +52,7 @@ interface Section {
 }
 
 const SECTIONS: Record<SectionKey, Section> = {
-  samples: { key: "samples", icon: FileAudioIcon },
+  recording: { key: "record", icon: MicrophoneIcon },
   language: { key: "language", icon: TextAaIcon },
   data: { key: "data", icon: DatabaseIcon },
   training: { key: "training", icon: FlaskIcon },
@@ -98,12 +98,12 @@ const NAV: NavGroup[] = [
   {
     key: "groupSamples",
     items: [
-      { href: "/record", key: "record", icon: MicrophoneIcon, roles: STAFF },
-      { href: "/samples/review", key: "samplesReview", icon: FileAudioIcon, roles: STAFF, section: "samples" },
-      { href: "/samples", key: "samplesAll", icon: FileAudioIcon, roles: STAFF, section: "samples" },
+      { href: "/record", key: "recordWork", icon: MicrophoneIcon, roles: STAFF, section: "recording" },
+      { href: "/samples/review", key: "samplesReview", icon: FileAudioIcon, roles: STAFF, section: "recording" },
+      { href: "/samples", key: "samplesAll", icon: FileAudioIcon, roles: STAFF, section: "recording" },
+      { href: "/speakers", key: "speakers", icon: UsersIcon, roles: STAFF, section: "recording" },
       { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: STAFF, section: "language" },
       { href: "/command-sets", key: "commandSets", icon: TextAaIcon, roles: STAFF, section: "language" },
-      { href: "/speakers", key: "speakers", icon: UsersIcon, roles: STAFF },
     ],
   },
   {
