@@ -13,6 +13,8 @@ export * from "./event.js";
 export * from "./heartbeat.js";
 export * from "./ota_manifest.js";
 export * from "./record.js";
+export * from "./recorder_answer.js";
+export * from "./recorder_ask.js";
 export * from "./responses.js";
 export * from "./sample_plan.js";
 export * from "./sample_result.js";

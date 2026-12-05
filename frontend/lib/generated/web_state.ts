@@ -7,7 +7,7 @@ import { z } from "zod";
 import { type SamplePlanPayload, samplePlanSchema } from "./sample_plan";
 import { type SampleResultPayload, sampleResultSchema } from "./sample_result";
 
-/** What the board pushes to its page over the WebSocket whenever one part changes and every 5 s (KEHOACH 10.7): which board it is, whether it has a session with the server and a settings password, the work as sample_plan holds it, the take that runs, the last take's fate on the board, the newest results as sample_result holds them, its Wi-Fi with the networks it remembers and the details of the one it holds, the networks it last heard, the claim link it was given, its volume with its floor, its firmware version, and on an S31 board its Bluetooth headsets. */
+/** What the board pushes to its page over the WebSocket whenever one part changes and every 5 s (KEHOACH 10.7): which board it is, whether it has a session with the server and a settings password, the work as sample_plan holds it, the take that runs, the last take's fate on the board, the newest results as sample_result holds them, its Wi-Fi with the networks it remembers and the details of the one it holds, the networks it last heard, the claim link it was given, how the last sign-up went, its volume with its floor, its firmware version, and on an S31 board its Bluetooth headsets. */
 export interface WebStatePayload {
   deviceId: string;
   online: boolean;
@@ -58,6 +58,10 @@ export interface WebStatePayload {
     state: "ASKING" | "OFFERED" | "OWNED" | "FAILED";
     url?: string;
     expiresInS?: number;
+  };
+  signUp?: {
+    state: "ASKING" | "ADDED" | "DONE" | "FULL" | "NO_WORK" | "REFUSED" | "FAILED";
+    code?: string;
   };
   settings: {
     volume: number;
@@ -127,6 +131,10 @@ export const webStateSchema = z.strictObject({
     state: z.enum(["ASKING", "OFFERED", "OWNED", "FAILED"]),
     url: z.string().min(1).max(255).optional(),
     expiresInS: z.number().int().min(0).max(604800).optional(),
+  }).optional(),
+  signUp: z.strictObject({
+    state: z.enum(["ASKING", "ADDED", "DONE", "FULL", "NO_WORK", "REFUSED", "FAILED"]),
+    code: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")).optional(),
   }).optional(),
   settings: z.strictObject({
     volume: z.number().int().min(0).max(100),

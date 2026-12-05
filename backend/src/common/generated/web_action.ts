@@ -4,9 +4,9 @@
 
 import { z } from "zod";
 
-/** What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs; scan for Wi-Fi, join a network or forget a remembered one; ask for the claim link; change one setting; and on an S31 board search for, pair or forget a Bluetooth headset. Once the board has a settings password, every op but RECORD and STOP carries the token of web_session. */
+/** What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs; sign somebody up to record the board's work; scan for Wi-Fi, join a network or forget a remembered one; ask for the claim link; change one setting; and on an S31 board search for, pair or forget a Bluetooth headset. Once the board has a settings password, every op but RECORD, STOP and SIGN_UP carries the token of web_session. */
 export interface WebActionPayload {
-  op: "RECORD" | "STOP" | "SCAN" | "JOIN" | "FORGET" | "CLAIM" | "SET" | "BT_SEARCH" | "BT_PAIR" | "BT_FORGET";
+  op: "RECORD" | "STOP" | "SIGN_UP" | "SCAN" | "JOIN" | "FORGET" | "CLAIM" | "SET" | "BT_SEARCH" | "BT_PAIR" | "BT_FORGET";
   takeId?: string;
   token?: string;
   ssid?: string;
@@ -14,10 +14,15 @@ export interface WebActionPayload {
   key?: "VOLUME";
   value?: number;
   address?: string;
+  name?: string;
+  gender?: "MALE" | "FEMALE";
+  region?: "BAC" | "TRUNG" | "NAM";
+  birthYear?: number;
+  consent?: boolean;
 }
 
 export const webActionSchema = z.strictObject({
-  op: z.enum(["RECORD", "STOP", "SCAN", "JOIN", "FORGET", "CLAIM", "SET", "BT_SEARCH", "BT_PAIR", "BT_FORGET"]),
+  op: z.enum(["RECORD", "STOP", "SIGN_UP", "SCAN", "JOIN", "FORGET", "CLAIM", "SET", "BT_SEARCH", "BT_PAIR", "BT_FORGET"]),
   takeId: z.string().max(36).regex(new RegExp("^[A-Za-z0-9-]{1,36}$", "u")).optional(),
   token: z.string().max(32).regex(new RegExp("^[0-9a-f]{32}$", "u")).optional(),
   ssid: z.string().min(1).max(32).optional(),
@@ -25,12 +30,24 @@ export const webActionSchema = z.strictObject({
   key: z.enum(["VOLUME"]).optional(),
   value: z.number().int().min(0).max(100).optional(),
   address: z.string().max(17).regex(new RegExp("^([0-9a-f]{2}:){5}[0-9a-f]{2}$", "u")).optional(),
+  name: z.string().min(1).max(32).optional(),
+  gender: z.enum(["MALE", "FEMALE"]).optional(),
+  region: z.enum(["BAC", "TRUNG", "NAM"]).optional(),
+  birthYear: z.number().int().min(1900).max(2100).optional(),
+  consent: z.boolean().optional(),
 })
   .superRefine((value, ctx) => {
     if (value.op === "RECORD") {
       for (const name of ["takeId"] as const) {
         if (value[name] === undefined) {
           ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is RECORD` });
+        }
+      }
+    }
+    if (value.op === "SIGN_UP") {
+      for (const name of ["name", "gender", "region", "consent"] as const) {
+        if (value[name] === undefined) {
+          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is SIGN_UP` });
         }
       }
     }

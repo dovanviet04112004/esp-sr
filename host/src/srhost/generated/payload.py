@@ -214,6 +214,24 @@ class Record(TypedDict):
     detections: NotRequired["Detections"]
     sensors: NotRequired["Sensors"]
 
+RecorderAnswerState = Literal['ADDED', 'DONE', 'FULL', 'NO_WORK', 'REFUSED']
+
+
+class RecorderAnswer(TypedDict):
+    state: RecorderAnswerState
+    code: NotRequired[str]
+
+RecorderAskGender = Literal['MALE', 'FEMALE']
+RecorderAskRegion = Literal['BAC', 'TRUNG', 'NAM']
+
+
+class RecorderAsk(TypedDict):
+    name: str
+    gender: RecorderAskGender
+    region: RecorderAskRegion
+    birthYear: NotRequired[int]
+    consent: bool
+
 
 
 class ResponsesResponsesItem(TypedDict):
@@ -225,6 +243,13 @@ class ResponsesResponsesItem(TypedDict):
 class Responses(TypedDict):
     version: int
     responses: list[ResponsesResponsesItem]
+
+
+
+class SamplePlanWork(TypedDict):
+    phrases: int
+    styles: int
+    takes: int
 
 
 
@@ -248,6 +273,7 @@ class SamplePlanItemsItem(TypedDict):
 class SamplePlan(TypedDict):
     version: int
     seconds: int
+    work: NotRequired[SamplePlanWork]
     people: list[SamplePlanPeopleItem]
     items: list[SamplePlanItemsItem]
 
@@ -348,8 +374,10 @@ class Transcript(TypedDict):
     segments: list[TranscriptSegmentsItem]
     words: list[TranscriptWordsItem]
 
-WebActionOp = Literal['RECORD', 'STOP', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_FORGET']
+WebActionOp = Literal['RECORD', 'STOP', 'SIGN_UP', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_FORGET']
 WebActionKey = Literal['VOLUME']
+WebActionGender = Literal['MALE', 'FEMALE']
+WebActionRegion = Literal['BAC', 'TRUNG', 'NAM']
 
 
 class WebAction(TypedDict):
@@ -361,6 +389,11 @@ class WebAction(TypedDict):
     key: NotRequired[WebActionKey]
     value: NotRequired[int]
     address: NotRequired[str]
+    name: NotRequired[str]
+    gender: NotRequired[WebActionGender]
+    region: NotRequired[WebActionRegion]
+    birthYear: NotRequired[int]
+    consent: NotRequired[bool]
 
 
 
@@ -442,6 +475,13 @@ class WebStateClaim(TypedDict):
     url: NotRequired[str]
     expiresInS: NotRequired[int]
 
+WebStateSignUpState = Literal['ASKING', 'ADDED', 'DONE', 'FULL', 'NO_WORK', 'REFUSED', 'FAILED']
+
+
+class WebStateSignUp(TypedDict):
+    state: WebStateSignUpState
+    code: NotRequired[str]
+
 
 
 class WebStateSettings(TypedDict):
@@ -480,6 +520,7 @@ class WebState(TypedDict):
     wifi: WebStateWifi
     networks: NotRequired[list[WebStateNetworksItem]]
     claim: NotRequired[WebStateClaim]
+    signUp: NotRequired[WebStateSignUp]
     settings: WebStateSettings
     status: WebStateStatus
     headset: NotRequired[WebStateHeadset]
@@ -879,6 +920,34 @@ SCHEMAS: dict[str, dict] = {
      'properties': {'capture': {'$ref': 'capture'},
                     'detections': {'$ref': 'detections'},
                     'sensors': {'$ref': 'sensors'}}},
+    'recorder_answer': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/recorder_answer',
+     'title': 'recorder_answer',
+     'description': "The server's answer to recorder_ask (KEHOACH 10.7): ADDED with the person's code once they "
+                    "are on the board's work, DONE when their part of this work is closed, FULL when eight people "
+                    'are on it, NO_WORK when the board has none, REFUSED when the ask breaks the rules; never a '
+                    'sentence for a reader.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['state'],
+     'properties': {'state': {'enum': ['ADDED', 'DONE', 'FULL', 'NO_WORK', 'REFUSED']},
+                    'code': {'type': 'string', 'pattern': '^spk_[0-9]{3,5}$', 'maxLength': 9}},
+     'allOf': [{'if': {'properties': {'state': {'const': 'ADDED'}}, 'required': ['state']},
+                'then': {'required': ['code']}}]},
+    'recorder_ask': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/recorder_ask',
+     'title': 'recorder_ask',
+     'description': "Somebody standing at a board signs up on its own page to record the board's work (KEHOACH "
+                    '10.7): their name, a male or female voice, the region they speak with, their birth year when '
+                    'given, and whether they ticked the consent; the server answers with recorder_answer.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['name', 'gender', 'region', 'consent'],
+     'properties': {'name': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+                    'gender': {'enum': ['MALE', 'FEMALE']},
+                    'region': {'enum': ['BAC', 'TRUNG', 'NAM']},
+                    'birthYear': {'type': 'integer', 'minimum': 1900, 'maximum': 2100},
+                    'consent': {'type': 'boolean'}}},
     'responses': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/responses',
      'title': 'responses',
@@ -902,14 +971,20 @@ SCHEMAS: dict[str, dict] = {
     'sample_plan': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/sample_plan',
      'title': 'sample_plan',
-     'description': "The recording work of a board's own page (KEHOACH 10.7): the people the web gave this board, "
-                    "and the next open slots of each one's session, item person indexing people. Retained; version "
-                    'grows with every send; no people is no work.',
+     'description': "The recording work of a board's own page (KEHOACH 10.7): what each person records when the "
+                    "board has work, the people on it, and the next open slots of each one's session, item person "
+                    'indexing people. Retained; version grows with every send; no work is no work.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['version', 'seconds', 'people', 'items'],
      'properties': {'version': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'seconds': {'type': 'integer', 'minimum': 1, 'maximum': 30},
+                    'work': {'type': 'object',
+                             'additionalProperties': False,
+                             'required': ['phrases', 'styles', 'takes'],
+                             'properties': {'phrases': {'type': 'integer', 'minimum': 1, 'maximum': 10000},
+                                            'styles': {'type': 'integer', 'minimum': 1, 'maximum': 7},
+                                            'takes': {'type': 'integer', 'minimum': 1, 'maximum': 10}}},
                     'people': {'type': 'array',
                                'maxItems': 8,
                                'items': {'type': 'object',
@@ -1099,15 +1174,16 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/web_action',
      'title': 'web_action',
      'description': "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or "
-                    'stop the take that runs; scan for Wi-Fi, join a network or forget a remembered one; ask for '
-                    'the claim link; change one setting; and on an S31 board search for, pair or forget a '
-                    'Bluetooth headset. Once the board has a settings password, every op but RECORD and STOP '
-                    'carries the token of web_session.',
+                    "stop the take that runs; sign somebody up to record the board's work; scan for Wi-Fi, join a "
+                    'network or forget a remembered one; ask for the claim link; change one setting; and on an S31 '
+                    'board search for, pair or forget a Bluetooth headset. Once the board has a settings password, '
+                    'every op but RECORD, STOP and SIGN_UP carries the token of web_session.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
      'properties': {'op': {'enum': ['RECORD',
                                     'STOP',
+                                    'SIGN_UP',
                                     'SCAN',
                                     'JOIN',
                                     'FORGET',
@@ -1122,8 +1198,15 @@ SCHEMAS: dict[str, dict] = {
                     'password': {'type': 'string', 'pattern': '^[ -~]{0,64}$', 'maxLength': 64},
                     'key': {'enum': ['VOLUME']},
                     'value': {'type': 'integer', 'minimum': 0, 'maximum': 100},
-                    'address': {'type': 'string', 'pattern': '^([0-9a-f]{2}:){5}[0-9a-f]{2}$', 'maxLength': 17}},
+                    'address': {'type': 'string', 'pattern': '^([0-9a-f]{2}:){5}[0-9a-f]{2}$', 'maxLength': 17},
+                    'name': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+                    'gender': {'enum': ['MALE', 'FEMALE']},
+                    'region': {'enum': ['BAC', 'TRUNG', 'NAM']},
+                    'birthYear': {'type': 'integer', 'minimum': 1900, 'maximum': 2100},
+                    'consent': {'type': 'boolean'}},
      'allOf': [{'if': {'properties': {'op': {'const': 'RECORD'}}}, 'then': {'required': ['takeId']}},
+               {'if': {'properties': {'op': {'const': 'SIGN_UP'}}},
+                'then': {'required': ['name', 'gender', 'region', 'consent']}},
                {'if': {'properties': {'op': {'const': 'JOIN'}}}, 'then': {'required': ['ssid']}},
                {'if': {'properties': {'op': {'const': 'FORGET'}}}, 'then': {'required': ['ssid']}},
                {'if': {'properties': {'op': {'const': 'SET'}}}, 'then': {'required': ['key', 'value']}},
@@ -1134,8 +1217,9 @@ SCHEMAS: dict[str, dict] = {
      'title': 'web_error',
      'description': 'Why the board refused what its page asked (KEHOACH 10.7): PIN_UNSET, PIN_WRONG, PIN_LOCKED, '
                     'TOKEN_EXPIRED, TAKE_UNKNOWN, VISION_BUSY, NOT_RECORDING, SAMPLE_FAIL, BOARD_BUSY, '
-                    'SET_REFUSED, CLAIM_OFFLINE, NO_BLUETOOTH, and PAGE_TAKEN to a page whose socket another page '
-                    'took, which then stays away until asked back; the page turns the code into words.',
+                    'SET_REFUSED, CLAIM_OFFLINE, SIGN_UP_OFFLINE, NO_BLUETOOTH, and PAGE_TAKEN to a page whose '
+                    'socket another page took, which then stays away until asked back; the page turns the code '
+                    'into words.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['code'],
@@ -1167,8 +1251,8 @@ SCHEMAS: dict[str, dict] = {
                     "password, the work as sample_plan holds it, the take that runs, the last take's fate on the "
                     'board, the newest results as sample_result holds them, its Wi-Fi with the networks it '
                     'remembers and the details of the one it holds, the networks it last heard, the claim link it '
-                    'was given, its volume with its floor, its firmware version, and on an S31 board its Bluetooth '
-                    'headsets.',
+                    'was given, how the last sign-up went, its volume with its floor, its firmware version, and on '
+                    'an S31 board its Bluetooth headsets.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId', 'online', 'pinSet', 'results', 'wifi', 'settings', 'status'],
@@ -1269,6 +1353,19 @@ SCHEMAS: dict[str, dict] = {
                               'properties': {'state': {'enum': ['ASKING', 'OFFERED', 'OWNED', 'FAILED']},
                                              'url': {'type': 'string', 'minLength': 1, 'maxLength': 255},
                                              'expiresInS': {'type': 'integer', 'minimum': 0, 'maximum': 604800}}},
+                    'signUp': {'type': 'object',
+                               'additionalProperties': False,
+                               'required': ['state'],
+                               'properties': {'state': {'enum': ['ASKING',
+                                                                 'ADDED',
+                                                                 'DONE',
+                                                                 'FULL',
+                                                                 'NO_WORK',
+                                                                 'REFUSED',
+                                                                 'FAILED']},
+                                              'code': {'type': 'string',
+                                                       'pattern': '^spk_[0-9]{3,5}$',
+                                                       'maxLength': 9}}},
                     'settings': {'type': 'object',
                                  'additionalProperties': False,
                                  'required': ['volume', 'volumeMin'],

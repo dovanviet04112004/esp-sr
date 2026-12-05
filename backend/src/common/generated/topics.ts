@@ -14,6 +14,8 @@ import { eventSchema } from "./event.js";
 import { heartbeatSchema } from "./heartbeat.js";
 import { otaManifestSchema } from "./ota_manifest.js";
 import { recordSchema } from "./record.js";
+import { recorderAnswerSchema } from "./recorder_answer.js";
+import { recorderAskSchema } from "./recorder_ask.js";
 import { samplePlanSchema } from "./sample_plan.js";
 import { sampleResultSchema } from "./sample_result.js";
 import { sensorsSchema } from "./sensors.js";
@@ -46,6 +48,8 @@ export type TopicId =
   | "ota"
   | "claim_ask"
   | "claim_offer"
+  | "recorder_ask"
+  | "recorder_answer"
   | "sample_plan"
   | "sample_result"
   | "wifi";
@@ -79,6 +83,8 @@ export const TOPICS = {
   ota: { id: "ota", path: "sr/{deviceId}/down/ota", direction: "down", qos: 1, retain: false, will: false, schema: otaManifestSchema },
   claim_ask: { id: "claim_ask", path: "sr/{deviceId}/up/claim", direction: "up", qos: 1, retain: false, will: false, schema: claimAskSchema },
   claim_offer: { id: "claim_offer", path: "sr/{deviceId}/down/claim", direction: "down", qos: 1, retain: false, will: false, schema: claimOfferSchema },
+  recorder_ask: { id: "recorder_ask", path: "sr/{deviceId}/up/recorder", direction: "up", qos: 1, retain: false, will: false, schema: recorderAskSchema },
+  recorder_answer: { id: "recorder_answer", path: "sr/{deviceId}/down/recorder", direction: "down", qos: 1, retain: false, will: false, schema: recorderAnswerSchema },
   sample_plan: { id: "sample_plan", path: "sr/{deviceId}/down/sample_plan", direction: "down", qos: 1, retain: true, will: false, schema: samplePlanSchema },
   sample_result: { id: "sample_result", path: "sr/{deviceId}/down/sample_result", direction: "down", qos: 1, retain: false, will: false, schema: sampleResultSchema },
   wifi: { id: "wifi", path: "sr/{deviceId}/up/wifi", direction: "up", qos: 1, retain: true, will: false, schema: wifiStateSchema },

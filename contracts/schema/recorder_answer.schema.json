@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/recorder_answer",
+  "title": "recorder_answer",
+  "description": "The server's answer to recorder_ask (KEHOACH 10.7): ADDED with the person's code once they are on the board's work, DONE when their part of this work is closed, FULL when eight people are on it, NO_WORK when the board has none, REFUSED when the ask breaks the rules; never a sentence for a reader.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "state"
+  ],
+  "properties": {
+    "state": {
+      "enum": [
+        "ADDED",
+        "DONE",
+        "FULL",
+        "NO_WORK",
+        "REFUSED"
+      ]
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^spk_[0-9]{3,5}$",
+      "maxLength": 9
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "ADDED"
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "then": {
+        "required": [
+          "code"
+        ]
+      }
+    }
+  ]
+}

@@ -13,6 +13,8 @@ export * from "./event";
 export * from "./heartbeat";
 export * from "./ota_manifest";
 export * from "./record";
+export * from "./recorder_answer";
+export * from "./recorder_ask";
 export * from "./responses";
 export * from "./sample_plan";
 export * from "./sample_result";

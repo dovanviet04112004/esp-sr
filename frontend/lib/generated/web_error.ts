@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 
-/** Why the board refused what its page asked (KEHOACH 10.7): PIN_UNSET, PIN_WRONG, PIN_LOCKED, TOKEN_EXPIRED, TAKE_UNKNOWN, VISION_BUSY, NOT_RECORDING, SAMPLE_FAIL, BOARD_BUSY, SET_REFUSED, CLAIM_OFFLINE, NO_BLUETOOTH, and PAGE_TAKEN to a page whose socket another page took, which then stays away until asked back; the page turns the code into words. */
+/** Why the board refused what its page asked (KEHOACH 10.7): PIN_UNSET, PIN_WRONG, PIN_LOCKED, TOKEN_EXPIRED, TAKE_UNKNOWN, VISION_BUSY, NOT_RECORDING, SAMPLE_FAIL, BOARD_BUSY, SET_REFUSED, CLAIM_OFFLINE, SIGN_UP_OFFLINE, NO_BLUETOOTH, and PAGE_TAKEN to a page whose socket another page took, which then stays away until asked back; the page turns the code into words. */
 export interface WebErrorPayload {
   code: string;
 }

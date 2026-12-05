@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/recorder_ask",
+  "title": "recorder_ask",
+  "description": "Somebody standing at a board signs up on its own page to record the board's work (KEHOACH 10.7): their name, a male or female voice, the region they speak with, their birth year when given, and whether they ticked the consent; the server answers with recorder_answer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "gender",
+    "region",
+    "consent"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "gender": {
+      "enum": [
+        "MALE",
+        "FEMALE"
+      ]
+    },
+    "region": {
+      "enum": [
+        "BAC",
+        "TRUNG",
+        "NAM"
+      ]
+    },
+    "birthYear": {
+      "type": "integer",
+      "minimum": 1900,
+      "maximum": 2100
+    },
+    "consent": {
+      "type": "boolean"
+    }
+  }
+}

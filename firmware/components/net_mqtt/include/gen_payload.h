@@ -2909,6 +2909,266 @@ static inline void record_write(const record_t *in, gen_json_out_t *out)
 
 #define GEN_RECORD_TEXT_MAX_BYTES 4494 // no string escaped
 
+typedef enum {
+    RECORDER_ANSWER_STATE_ADDED = 0,
+    RECORDER_ANSWER_STATE_DONE = 1,
+    RECORDER_ANSWER_STATE_FULL = 2,
+    RECORDER_ANSWER_STATE_NO_WORK = 3,
+    RECORDER_ANSWER_STATE_REFUSED = 4,
+    RECORDER_ANSWER_STATE_COUNT = 5,
+} recorder_answer_state_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *recorder_answer_state_str(recorder_answer_state_t v)
+{
+    switch (v) {
+    case RECORDER_ANSWER_STATE_ADDED: return "ADDED";
+    case RECORDER_ANSWER_STATE_DONE: return "DONE";
+    case RECORDER_ANSWER_STATE_FULL: return "FULL";
+    case RECORDER_ANSWER_STATE_NO_WORK: return "NO_WORK";
+    case RECORDER_ANSWER_STATE_REFUSED: return "REFUSED";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool recorder_answer_state_parse(const char *s, recorder_answer_state_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "ADDED") == 0) { *out = RECORDER_ANSWER_STATE_ADDED; return true; }
+    if (strcmp(s, "DONE") == 0) { *out = RECORDER_ANSWER_STATE_DONE; return true; }
+    if (strcmp(s, "FULL") == 0) { *out = RECORDER_ANSWER_STATE_FULL; return true; }
+    if (strcmp(s, "NO_WORK") == 0) { *out = RECORDER_ANSWER_STATE_NO_WORK; return true; }
+    if (strcmp(s, "REFUSED") == 0) { *out = RECORDER_ANSWER_STATE_REFUSED; return true; }
+    return false;
+}
+
+typedef struct {
+    recorder_answer_state_t state;
+    char code[10];
+    bool has_code;
+} recorder_answer_t;
+
+/** Fill out from a parsed recorder_answer object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool recorder_answer_from_json(const cJSON *root, recorder_answer_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "state");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !recorder_answer_state_parse(item->valuestring, &out->state)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "code");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->code)) { return false; }
+        strcpy(out->code, item->valuestring);
+        out->has_code = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one recorder_answer for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *recorder_answer_to_json(const recorder_answer_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "state", recorder_answer_state_str(in->state));
+    if (in->has_code) {
+        cJSON_AddStringToObject(root, "code", in->code);
+    }
+    return root;
+}
+
+/** Print one recorder_answer as recorder_answer_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void recorder_answer_write(const recorder_answer_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "state");
+    gen_json_text(out, recorder_answer_state_str(in->state));
+    if (in->has_code) {
+        gen_json_key(out, &first, "code");
+        gen_json_text(out, in->code);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_RECORDER_ANSWER_TEXT_MAX_BYTES 38 // no string escaped
+
+typedef enum {
+    RECORDER_ASK_GENDER_MALE = 0,
+    RECORDER_ASK_GENDER_FEMALE = 1,
+    RECORDER_ASK_GENDER_COUNT = 2,
+} recorder_ask_gender_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *recorder_ask_gender_str(recorder_ask_gender_t v)
+{
+    switch (v) {
+    case RECORDER_ASK_GENDER_MALE: return "MALE";
+    case RECORDER_ASK_GENDER_FEMALE: return "FEMALE";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool recorder_ask_gender_parse(const char *s, recorder_ask_gender_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "MALE") == 0) { *out = RECORDER_ASK_GENDER_MALE; return true; }
+    if (strcmp(s, "FEMALE") == 0) { *out = RECORDER_ASK_GENDER_FEMALE; return true; }
+    return false;
+}
+
+typedef enum {
+    RECORDER_ASK_REGION_BAC = 0,
+    RECORDER_ASK_REGION_TRUNG = 1,
+    RECORDER_ASK_REGION_NAM = 2,
+    RECORDER_ASK_REGION_COUNT = 3,
+} recorder_ask_region_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *recorder_ask_region_str(recorder_ask_region_t v)
+{
+    switch (v) {
+    case RECORDER_ASK_REGION_BAC: return "BAC";
+    case RECORDER_ASK_REGION_TRUNG: return "TRUNG";
+    case RECORDER_ASK_REGION_NAM: return "NAM";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool recorder_ask_region_parse(const char *s, recorder_ask_region_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "BAC") == 0) { *out = RECORDER_ASK_REGION_BAC; return true; }
+    if (strcmp(s, "TRUNG") == 0) { *out = RECORDER_ASK_REGION_TRUNG; return true; }
+    if (strcmp(s, "NAM") == 0) { *out = RECORDER_ASK_REGION_NAM; return true; }
+    return false;
+}
+
+typedef struct {
+    char name[129];
+    recorder_ask_gender_t gender;
+    recorder_ask_region_t region;
+    uint16_t birth_year;
+    bool consent;
+    bool has_birth_year;
+} recorder_ask_t;
+
+/** Fill out from a parsed recorder_ask object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool recorder_ask_from_json(const cJSON *root, recorder_ask_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "name");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->name)) { return false; }
+        strcpy(out->name, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "gender");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !recorder_ask_gender_parse(item->valuestring, &out->gender)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "region");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !recorder_ask_region_parse(item->valuestring, &out->region)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "birthYear");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1900.0 || item->valuedouble > 2100.0) { return false; }
+        out->birth_year = (uint16_t) item->valuedouble;
+        out->has_birth_year = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "consent");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->consent = cJSON_IsTrue(item);
+    }
+    return true;
+}
+
+/** Build the JSON object of one recorder_ask for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *recorder_ask_to_json(const recorder_ask_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "name", in->name);
+    cJSON_AddStringToObject(root, "gender", recorder_ask_gender_str(in->gender));
+    cJSON_AddStringToObject(root, "region", recorder_ask_region_str(in->region));
+    if (in->has_birth_year) {
+        cJSON_AddNumberToObject(root, "birthYear", (double) in->birth_year);
+    }
+    cJSON_AddBoolToObject(root, "consent", in->consent);
+    return root;
+}
+
+/** Print one recorder_ask as recorder_ask_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void recorder_ask_write(const recorder_ask_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "name");
+    gen_json_text(out, in->name);
+    gen_json_key(out, &first, "gender");
+    gen_json_text(out, recorder_ask_gender_str(in->gender));
+    gen_json_key(out, &first, "region");
+    gen_json_text(out, recorder_ask_region_str(in->region));
+    if (in->has_birth_year) {
+        gen_json_key(out, &first, "birthYear");
+        gen_json_int(out, (int64_t) in->birth_year);
+    }
+    gen_json_key(out, &first, "consent");
+    gen_json_bool(out, in->consent);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_RECORDER_ASK_TEXT_MAX_BYTES 207 // no string escaped
+
 typedef struct {
     char id[33];
     char text[513];
@@ -3039,6 +3299,76 @@ static inline void responses_write(const responses_t *in, gen_json_out_t *out)
 }
 
 #define GEN_RESPONSES_TEXT_MAX_BYTES 36132 // no string escaped
+
+typedef struct {
+    uint16_t phrases;
+    uint8_t styles;
+    uint8_t takes;
+} sample_plan_work_t;
+
+/** Fill out from a parsed sample_plan_work object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool sample_plan_work_from_json(const cJSON *root, sample_plan_work_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "phrases");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 10000.0) { return false; }
+        out->phrases = (uint16_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "styles");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 7.0) { return false; }
+        out->styles = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "takes");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 10.0) { return false; }
+        out->takes = (uint8_t) item->valuedouble;
+    }
+    return true;
+}
+
+/** Build the JSON object of one sample_plan_work for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *sample_plan_work_to_json(const sample_plan_work_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddNumberToObject(root, "phrases", (double) in->phrases);
+    cJSON_AddNumberToObject(root, "styles", (double) in->styles);
+    cJSON_AddNumberToObject(root, "takes", (double) in->takes);
+    return root;
+}
+
+/** Print one sample_plan_work as sample_plan_work_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sample_plan_work_write(const sample_plan_work_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "phrases");
+    gen_json_int(out, (int64_t) in->phrases);
+    gen_json_key(out, &first, "styles");
+    gen_json_int(out, (int64_t) in->styles);
+    gen_json_key(out, &first, "takes");
+    gen_json_int(out, (int64_t) in->takes);
+    gen_json_put(out, "}", 1);
+}
 
 typedef struct {
     char code[10];
@@ -3243,10 +3573,12 @@ static inline void sample_plan_items_item_write(const sample_plan_items_item_t *
 typedef struct {
     uint32_t version;
     uint8_t seconds;
+    sample_plan_work_t work;
     sample_plan_people_item_t people[8];
     uint8_t people_count;
     sample_plan_items_item_t items[48];
     uint8_t items_count;
+    bool has_work;
 } sample_plan_t;
 
 /** Fill out from a parsed sample_plan object, checking type, range, enum and size.
@@ -3271,6 +3603,12 @@ static inline bool sample_plan_from_json(const cJSON *root, sample_plan_t *out)
         if (!cJSON_IsNumber(item)) { return false; }
         if (item->valuedouble < 1.0 || item->valuedouble > 30.0) { return false; }
         out->seconds = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "work");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!sample_plan_work_from_json(item, &out->work)) { return false; }
+        out->has_work = true;
     }
     item = cJSON_GetObjectItemCaseSensitive(root, "people");
     if (item == NULL) { return false; }
@@ -3308,6 +3646,9 @@ static inline cJSON *sample_plan_to_json(const sample_plan_t *in)
     if (root == NULL) { return NULL; }
     cJSON_AddNumberToObject(root, "version", (double) in->version);
     cJSON_AddNumberToObject(root, "seconds", (double) in->seconds);
+    if (in->has_work) {
+        cJSON_AddItemToObject(root, "work", sample_plan_work_to_json(&in->work));
+    }
     cJSON *people_arr = cJSON_AddArrayToObject(root, "people");
     for (int i = 0; people_arr != NULL && i < in->people_count; i++) {
         cJSON_AddItemToArray(people_arr, sample_plan_people_item_to_json(&in->people[i]));
@@ -3330,6 +3671,10 @@ static inline void sample_plan_write(const sample_plan_t *in, gen_json_out_t *ou
     gen_json_int(out, (int64_t) in->version);
     gen_json_key(out, &first, "seconds");
     gen_json_int(out, (int64_t) in->seconds);
+    if (in->has_work) {
+        gen_json_key(out, &first, "work");
+        sample_plan_work_write(&in->work, out);
+    }
     gen_json_key(out, &first, "people");
     gen_json_put(out, "[", 1);
     for (int i = 0; i < in->people_count; i++) {
@@ -3347,7 +3692,7 @@ static inline void sample_plan_write(const sample_plan_t *in, gen_json_out_t *ou
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_SAMPLE_PLAN_TEXT_MAX_BYTES 16112 // no string escaped
+#define GEN_SAMPLE_PLAN_TEXT_MAX_BYTES 16159 // no string escaped
 
 typedef enum {
     SAMPLE_RESULT_VERDICT_ACCEPTED = 0,
@@ -4581,15 +4926,16 @@ static inline void transcript_write(const transcript_t *in, gen_json_out_t *out)
 typedef enum {
     WEB_ACTION_OP_RECORD = 0,
     WEB_ACTION_OP_STOP = 1,
-    WEB_ACTION_OP_SCAN = 2,
-    WEB_ACTION_OP_JOIN = 3,
-    WEB_ACTION_OP_FORGET = 4,
-    WEB_ACTION_OP_CLAIM = 5,
-    WEB_ACTION_OP_SET = 6,
-    WEB_ACTION_OP_BT_SEARCH = 7,
-    WEB_ACTION_OP_BT_PAIR = 8,
-    WEB_ACTION_OP_BT_FORGET = 9,
-    WEB_ACTION_OP_COUNT = 10,
+    WEB_ACTION_OP_SIGN_UP = 2,
+    WEB_ACTION_OP_SCAN = 3,
+    WEB_ACTION_OP_JOIN = 4,
+    WEB_ACTION_OP_FORGET = 5,
+    WEB_ACTION_OP_CLAIM = 6,
+    WEB_ACTION_OP_SET = 7,
+    WEB_ACTION_OP_BT_SEARCH = 8,
+    WEB_ACTION_OP_BT_PAIR = 9,
+    WEB_ACTION_OP_BT_FORGET = 10,
+    WEB_ACTION_OP_COUNT = 11,
 } web_action_op_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -4600,6 +4946,7 @@ static inline const char *web_action_op_str(web_action_op_t v)
     switch (v) {
     case WEB_ACTION_OP_RECORD: return "RECORD";
     case WEB_ACTION_OP_STOP: return "STOP";
+    case WEB_ACTION_OP_SIGN_UP: return "SIGN_UP";
     case WEB_ACTION_OP_SCAN: return "SCAN";
     case WEB_ACTION_OP_JOIN: return "JOIN";
     case WEB_ACTION_OP_FORGET: return "FORGET";
@@ -4621,6 +4968,7 @@ static inline bool web_action_op_parse(const char *s, web_action_op_t *out)
     if (s == NULL || out == NULL) { return false; }
     if (strcmp(s, "RECORD") == 0) { *out = WEB_ACTION_OP_RECORD; return true; }
     if (strcmp(s, "STOP") == 0) { *out = WEB_ACTION_OP_STOP; return true; }
+    if (strcmp(s, "SIGN_UP") == 0) { *out = WEB_ACTION_OP_SIGN_UP; return true; }
     if (strcmp(s, "SCAN") == 0) { *out = WEB_ACTION_OP_SCAN; return true; }
     if (strcmp(s, "JOIN") == 0) { *out = WEB_ACTION_OP_JOIN; return true; }
     if (strcmp(s, "FORGET") == 0) { *out = WEB_ACTION_OP_FORGET; return true; }
@@ -4659,6 +5007,69 @@ static inline bool web_action_key_parse(const char *s, web_action_key_t *out)
     return false;
 }
 
+typedef enum {
+    WEB_ACTION_GENDER_MALE = 0,
+    WEB_ACTION_GENDER_FEMALE = 1,
+    WEB_ACTION_GENDER_COUNT = 2,
+} web_action_gender_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *web_action_gender_str(web_action_gender_t v)
+{
+    switch (v) {
+    case WEB_ACTION_GENDER_MALE: return "MALE";
+    case WEB_ACTION_GENDER_FEMALE: return "FEMALE";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool web_action_gender_parse(const char *s, web_action_gender_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "MALE") == 0) { *out = WEB_ACTION_GENDER_MALE; return true; }
+    if (strcmp(s, "FEMALE") == 0) { *out = WEB_ACTION_GENDER_FEMALE; return true; }
+    return false;
+}
+
+typedef enum {
+    WEB_ACTION_REGION_BAC = 0,
+    WEB_ACTION_REGION_TRUNG = 1,
+    WEB_ACTION_REGION_NAM = 2,
+    WEB_ACTION_REGION_COUNT = 3,
+} web_action_region_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *web_action_region_str(web_action_region_t v)
+{
+    switch (v) {
+    case WEB_ACTION_REGION_BAC: return "BAC";
+    case WEB_ACTION_REGION_TRUNG: return "TRUNG";
+    case WEB_ACTION_REGION_NAM: return "NAM";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool web_action_region_parse(const char *s, web_action_region_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "BAC") == 0) { *out = WEB_ACTION_REGION_BAC; return true; }
+    if (strcmp(s, "TRUNG") == 0) { *out = WEB_ACTION_REGION_TRUNG; return true; }
+    if (strcmp(s, "NAM") == 0) { *out = WEB_ACTION_REGION_NAM; return true; }
+    return false;
+}
+
 typedef struct {
     web_action_op_t op;
     char take_id[37];
@@ -4668,6 +5079,11 @@ typedef struct {
     web_action_key_t key;
     uint8_t value;
     char address[18];
+    char name[129];
+    web_action_gender_t gender;
+    web_action_region_t region;
+    uint16_t birth_year;
+    bool consent;
     bool has_take_id;
     bool has_token;
     bool has_ssid;
@@ -4675,6 +5091,11 @@ typedef struct {
     bool has_key;
     bool has_value;
     bool has_address;
+    bool has_name;
+    bool has_gender;
+    bool has_region;
+    bool has_birth_year;
+    bool has_consent;
 } web_action_t;
 
 /** Fill out from a parsed web_action object, checking type, range, enum and size.
@@ -4740,6 +5161,40 @@ static inline bool web_action_from_json(const cJSON *root, web_action_t *out)
         strcpy(out->address, item->valuestring);
         out->has_address = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "name");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->name)) { return false; }
+        strcpy(out->name, item->valuestring);
+        out->has_name = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "gender");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !web_action_gender_parse(item->valuestring, &out->gender)) { return false; }
+        out->has_gender = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "region");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !web_action_region_parse(item->valuestring, &out->region)) { return false; }
+        out->has_region = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "birthYear");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1900.0 || item->valuedouble > 2100.0) { return false; }
+        out->birth_year = (uint16_t) item->valuedouble;
+        out->has_birth_year = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "consent");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->consent = cJSON_IsTrue(item);
+        out->has_consent = true;
+    }
     return true;
 }
 
@@ -4773,6 +5228,21 @@ static inline cJSON *web_action_to_json(const web_action_t *in)
     }
     if (in->has_address) {
         cJSON_AddStringToObject(root, "address", in->address);
+    }
+    if (in->has_name) {
+        cJSON_AddStringToObject(root, "name", in->name);
+    }
+    if (in->has_gender) {
+        cJSON_AddStringToObject(root, "gender", web_action_gender_str(in->gender));
+    }
+    if (in->has_region) {
+        cJSON_AddStringToObject(root, "region", web_action_region_str(in->region));
+    }
+    if (in->has_birth_year) {
+        cJSON_AddNumberToObject(root, "birthYear", (double) in->birth_year);
+    }
+    if (in->has_consent) {
+        cJSON_AddBoolToObject(root, "consent", in->consent);
     }
     return root;
 }
@@ -4814,10 +5284,30 @@ static inline void web_action_write(const web_action_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "address");
         gen_json_text(out, in->address);
     }
+    if (in->has_name) {
+        gen_json_key(out, &first, "name");
+        gen_json_text(out, in->name);
+    }
+    if (in->has_gender) {
+        gen_json_key(out, &first, "gender");
+        gen_json_text(out, web_action_gender_str(in->gender));
+    }
+    if (in->has_region) {
+        gen_json_key(out, &first, "region");
+        gen_json_text(out, web_action_region_str(in->region));
+    }
+    if (in->has_birth_year) {
+        gen_json_key(out, &first, "birthYear");
+        gen_json_int(out, (int64_t) in->birth_year);
+    }
+    if (in->has_consent) {
+        gen_json_key(out, &first, "consent");
+        gen_json_bool(out, in->consent);
+    }
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_WEB_ACTION_TEXT_MAX_BYTES 382 // no string escaped
+#define GEN_WEB_ACTION_TEXT_MAX_BYTES 588 // no string escaped
 
 typedef struct {
     char code[33];
@@ -5769,6 +6259,113 @@ static inline void web_state_claim_write(const web_state_claim_t *in, gen_json_o
     gen_json_put(out, "}", 1);
 }
 
+typedef enum {
+    WEB_STATE_SIGN_UP_STATE_ASKING = 0,
+    WEB_STATE_SIGN_UP_STATE_ADDED = 1,
+    WEB_STATE_SIGN_UP_STATE_DONE = 2,
+    WEB_STATE_SIGN_UP_STATE_FULL = 3,
+    WEB_STATE_SIGN_UP_STATE_NO_WORK = 4,
+    WEB_STATE_SIGN_UP_STATE_REFUSED = 5,
+    WEB_STATE_SIGN_UP_STATE_FAILED = 6,
+    WEB_STATE_SIGN_UP_STATE_COUNT = 7,
+} web_state_sign_up_state_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *web_state_sign_up_state_str(web_state_sign_up_state_t v)
+{
+    switch (v) {
+    case WEB_STATE_SIGN_UP_STATE_ASKING: return "ASKING";
+    case WEB_STATE_SIGN_UP_STATE_ADDED: return "ADDED";
+    case WEB_STATE_SIGN_UP_STATE_DONE: return "DONE";
+    case WEB_STATE_SIGN_UP_STATE_FULL: return "FULL";
+    case WEB_STATE_SIGN_UP_STATE_NO_WORK: return "NO_WORK";
+    case WEB_STATE_SIGN_UP_STATE_REFUSED: return "REFUSED";
+    case WEB_STATE_SIGN_UP_STATE_FAILED: return "FAILED";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool web_state_sign_up_state_parse(const char *s, web_state_sign_up_state_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "ASKING") == 0) { *out = WEB_STATE_SIGN_UP_STATE_ASKING; return true; }
+    if (strcmp(s, "ADDED") == 0) { *out = WEB_STATE_SIGN_UP_STATE_ADDED; return true; }
+    if (strcmp(s, "DONE") == 0) { *out = WEB_STATE_SIGN_UP_STATE_DONE; return true; }
+    if (strcmp(s, "FULL") == 0) { *out = WEB_STATE_SIGN_UP_STATE_FULL; return true; }
+    if (strcmp(s, "NO_WORK") == 0) { *out = WEB_STATE_SIGN_UP_STATE_NO_WORK; return true; }
+    if (strcmp(s, "REFUSED") == 0) { *out = WEB_STATE_SIGN_UP_STATE_REFUSED; return true; }
+    if (strcmp(s, "FAILED") == 0) { *out = WEB_STATE_SIGN_UP_STATE_FAILED; return true; }
+    return false;
+}
+
+typedef struct {
+    web_state_sign_up_state_t state;
+    char code[10];
+    bool has_code;
+} web_state_sign_up_t;
+
+/** Fill out from a parsed web_state_sign_up object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool web_state_sign_up_from_json(const cJSON *root, web_state_sign_up_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "state");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !web_state_sign_up_state_parse(item->valuestring, &out->state)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "code");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->code)) { return false; }
+        strcpy(out->code, item->valuestring);
+        out->has_code = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one web_state_sign_up for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *web_state_sign_up_to_json(const web_state_sign_up_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "state", web_state_sign_up_state_str(in->state));
+    if (in->has_code) {
+        cJSON_AddStringToObject(root, "code", in->code);
+    }
+    return root;
+}
+
+/** Print one web_state_sign_up as web_state_sign_up_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void web_state_sign_up_write(const web_state_sign_up_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "state");
+    gen_json_text(out, web_state_sign_up_state_str(in->state));
+    if (in->has_code) {
+        gen_json_key(out, &first, "code");
+        gen_json_text(out, in->code);
+    }
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     uint8_t volume;
     uint8_t volume_min;
@@ -6036,6 +6633,7 @@ typedef struct {
     web_state_networks_item_t networks[16];
     uint8_t networks_count;
     web_state_claim_t claim;
+    web_state_sign_up_t sign_up;
     web_state_settings_t settings;
     web_state_status_t status;
     web_state_headset_t headset;
@@ -6044,6 +6642,7 @@ typedef struct {
     bool has_done;
     bool has_networks;
     bool has_claim;
+    bool has_sign_up;
     bool has_headset;
 } web_state_t;
 
@@ -6126,6 +6725,12 @@ static inline bool web_state_from_json(const cJSON *root, web_state_t *out)
         if (!web_state_claim_from_json(item, &out->claim)) { return false; }
         out->has_claim = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "signUp");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!web_state_sign_up_from_json(item, &out->sign_up)) { return false; }
+        out->has_sign_up = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "settings");
     if (item == NULL) { return false; }
     if (item != NULL) {
@@ -6179,6 +6784,9 @@ static inline cJSON *web_state_to_json(const web_state_t *in)
     }
     if (in->has_claim) {
         cJSON_AddItemToObject(root, "claim", web_state_claim_to_json(&in->claim));
+    }
+    if (in->has_sign_up) {
+        cJSON_AddItemToObject(root, "signUp", web_state_sign_up_to_json(&in->sign_up));
     }
     cJSON_AddItemToObject(root, "settings", web_state_settings_to_json(&in->settings));
     cJSON_AddItemToObject(root, "status", web_state_status_to_json(&in->status));
@@ -6235,6 +6843,10 @@ static inline void web_state_write(const web_state_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "claim");
         web_state_claim_write(&in->claim, out);
     }
+    if (in->has_sign_up) {
+        gen_json_key(out, &first, "signUp");
+        web_state_sign_up_write(&in->sign_up, out);
+    }
     gen_json_key(out, &first, "settings");
     web_state_settings_write(&in->settings, out);
     gen_json_key(out, &first, "status");
@@ -6246,7 +6858,7 @@ static inline void web_state_write(const web_state_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_WEB_STATE_TEXT_MAX_BYTES 26034 // no string escaped
+#define GEN_WEB_STATE_TEXT_MAX_BYTES 26129 // no string escaped
 
 typedef enum {
     WIFI_STATE_INFO_SECURITY_OPEN = 0,
