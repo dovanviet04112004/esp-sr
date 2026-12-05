@@ -157,7 +157,6 @@ function Device() {
             {tab === "status" ? (
               <>
                 {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
-                {staff && held.status === "ACTIVE" && hasCamera(held) ? <BoardWaitingCard deviceId={held.deviceId} /> : null}
                 <HealthCard device={held} />
                 {held.telemetry ? <SoundCard device={held} /> : null}
                 {held.sensors ? <SensorsCard device={held} /> : null}
@@ -168,6 +167,7 @@ function Device() {
               <>
                 <CommandsCard device={held} staff={staff} />
                 <SpeakersCard device={held} />
+                {staff && held.status === "ACTIVE" && hasCamera(held) ? <BoardWaitingCard deviceId={held.deviceId} /> : null}
               </>
             ) : null}
             {tab === "events" ? <EventsCard device={held} /> : null}
