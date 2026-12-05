@@ -4248,7 +4248,8 @@ frontend/
 │   ├── search/global-search.tsx      # ô tìm kiếm và bảng lệnh: trang, rồi bản ghi từ GET /api/search
 │   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx, password-field.tsx, failed.tsx, pill.tsx}   # chỉ
 │   │                                 #   thứ Kumo không có,
-│   │                                 #   như face attendance; password-field: hiện/ẩn, thước độ mạnh
+│   │                                 #   như face attendance; password-field: hiện/ẩn, thước độ mạnh; page: khung trang
+│   │                                 #   và khung một bản ghi, ở trang riêng hay ở hộp mở tại chỗ (§10.12)
 │   ├── ui/filter-bar.tsx             # tìm và lọc trên bảng, số đếm trong lựa chọn; tấm trượt trên điện thoại (face attendance)
 │   ├── ui/{date-field.tsx, optional.tsx}   # ô ngày: lịch của Kumo trên máy tính, bánh xe ngày của máy trên điện thoại
 │   ├── ui/notify.ts                  # thông báo nổi: mọi thao tác kết thúc bằng "xong" hay câu lỗi
@@ -4271,8 +4272,11 @@ frontend/
 │   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
 │   ├── releases/shared.tsx           # kiểu, cỡ, chip và board của một bản phát hành (§10.10)
 │   ├── datasets/shared.tsx           # kiểu, nhãn vai, số bản thu, người nói và giờ của từng vai (§10.9)
+│   ├── datasets/dataset-record.tsx   # một phiên bản dữ liệu: ở trang riêng và ở hộp mở tại chỗ (§10.9, §10.12)
 │   ├── releases/rollout.tsx          # thẻ Bản mới nhất, nhãn cập nhật của dòng board, thẻ Cập nhật của một board
+│   ├── releases/release-record.tsx   # một bản phát hành: ở trang riêng và ở hộp mở tại chỗ (§10.10, §10.12)
 │   ├── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
+│   ├── jobs/{job-record.tsx, training-run.tsx}   # một job, một lượt huấn luyện: ở trang riêng và ở hộp mở tại chỗ (§10.12)
 │   ├── notifications/{bell.tsx, notice-list.tsx}   # chuông ở thanh trên và danh sách thông báo dùng chung (§10.11)
 │   └── rules/{shared.tsx, rule-dialog.tsx}   # loại kích hoạt và chữ của chúng; hộp thêm, sửa một luật
 └── app/
