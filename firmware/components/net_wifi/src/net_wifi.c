@@ -12,6 +12,7 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "mdns.h"
 #include "sys_storage.h"
 
 #define BACKOFF_MIN_MS 1000 // KEHOACH 7.2: 1 s doubling up to 30 s, never giving up
@@ -221,6 +222,10 @@ esp_err_t net_wifi_enable_setup(const char *ap_ssid)
     portENTER_CRITICAL(&s_lock);
     strlcpy(s->view.ap_ssid, ap_ssid, sizeof(s->view.ap_ssid));
     portEXIT_CRITICAL(&s_lock);
+    // The own Wi-Fi's name is also the board's .local name, the one on its label (KEHOACH 7.2).
+    esp_err_t named = mdns_init();
+    if (named == ESP_OK) { named = mdns_hostname_set(ap_ssid); }
+    if (named != ESP_OK) { ESP_LOGW(TAG, "no .local name: %s", esp_err_to_name(named)); }
     return ESP_OK;
 }
 

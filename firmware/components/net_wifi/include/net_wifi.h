@@ -81,7 +81,7 @@ typedef struct {
  */
 esp_err_t net_wifi_init(EventGroupHandle_t system, const char *hostname);
 
-/** Let the board raise its own open Wi-Fi ap_ssid while it has no network; net_wifi_tend raises it.
+/** Raise the board's own open Wi-Fi ap_ssid while it has no network; answer ap_ssid.local over mDNS.
  *  @ctx task | non-blocking | net_task, after net_wifi_init; boards without a page never call it
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG empty or over 32 bytes | ESP_ERR_INVALID_STATE init not done
  */
