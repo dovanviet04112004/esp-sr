@@ -170,3 +170,9 @@ def test_a_pitch_source_run_can_be_heard_through_the_boards_pitch_or_kaldis() ->
     assert config.on_contract_pitch({"pitch_source": {"source": "swiftf0"}})["listen"]["pitch"] == front["pitch"]
     kaldi = config.on_kaldi_pitch(swift)["listen"]
     assert kaldi["pitch"] == dict(listen.KALDI_PITCH) and kaldi["features"] == front["features"]
+
+
+def test_a_history_row_becomes_one_metric_line_and_progress_reads_done_of_total() -> None:
+    row = {"step": 500, "loss": 0.1234567, "lr": 1e-3, "recall": float("nan"), "Bad-Name": 1.0, "note": "x", "kept": 7}
+    assert logger.metric_line(row) == "METRIC step=500 loss=0.123457 lr=0.001 kept=7"
+    assert logger.progress_line(500, 20000) == "PROGRESS 500/20000"

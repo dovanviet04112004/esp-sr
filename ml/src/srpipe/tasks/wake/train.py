@@ -20,7 +20,7 @@ from torch import nn
 from torch.nn import functional
 
 from srpipe.core.config import apply_overrides, data_paths, device_of, load_yaml
-from srpipe.core.logger import row_line
+from srpipe.core.logger import metric_line, progress_line, row_line
 from srpipe.core.run_dir import create_run_dir
 from srpipe.core.seed import seed_everything
 from srpipe.dsp.spec.mel import hz_to_mel, mel_to_hz
@@ -403,6 +403,7 @@ def train(
             losses, side = [], []
             history.append(row)
             print(row_line(row), flush=True)
+            print(metric_line(row), progress_line(step, spec["steps"]), sep="\n", flush=True)
             if run:
                 checkpoint(run, step).parent.mkdir(parents=True, exist_ok=True)
                 torch.save(model.state_dict(), checkpoint(run, step))
