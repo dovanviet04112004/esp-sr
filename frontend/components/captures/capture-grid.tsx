@@ -89,7 +89,7 @@ function CaptureTile({
         ) : null}
         <span className="flex min-w-0 flex-col gap-0.5 px-0.5">
           <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span className="font-medium tabular-nums">{time}</span>
+            <span className="font-medium whitespace-nowrap tabular-nums">{time}</span>
             <CapturePills row={row} />
           </span>
           {showBoard ? <span className="truncate text-sm text-kumo-subtle">{row.device.name ?? row.device.deviceId}</span> : null}
@@ -259,8 +259,8 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId: string; came
               className="flex h-full flex-col gap-1.5 rounded-lg p-1 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
             >
               <BoxedPicture capture={row} labels={false} />
-              <span className="flex min-w-0 items-center justify-between gap-2 px-0.5 text-sm">
-                <span className="font-medium tabular-nums">{takenAt(row)}</span>
+              <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-sm">
+                <span className="font-medium whitespace-nowrap tabular-nums">{takenAt(row)}</span>
                 <CapturePills row={row} />
               </span>
               <span className="flex min-w-0 px-0.5 text-sm text-kumo-subtle">
