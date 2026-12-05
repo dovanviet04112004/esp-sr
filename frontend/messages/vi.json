@@ -1979,14 +1979,9 @@
   "recordingTabs": {
     "title": "Thu mẫu",
     "give": "Giao thu",
-    "label": "Các phần của Thu mẫu",
     "work": "Việc thu",
-    "workCount": "{count, plural, =0 {Chưa có việc} other {# board đang thu}}",
     "review": "Chờ duyệt",
-    "reviewCount": "{count, plural, =0 {Không mẫu nào} other {# mẫu}}",
     "all": "Tất cả mẫu",
-    "allCount": "{count, number} mẫu",
-    "people": "Người thu",
-    "peopleCount": "{count, number} người"
+    "people": "Người thu"
   }
 }

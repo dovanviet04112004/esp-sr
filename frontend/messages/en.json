@@ -1979,14 +1979,9 @@
   "recordingTabs": {
     "title": "Recording",
     "give": "Give work",
-    "label": "Parts of recording",
     "work": "Work",
-    "workCount": "{count, plural, =0 {No work} one {# board recording} other {# boards recording}}",
     "review": "To review",
-    "reviewCount": "{count, plural, =0 {Nothing waiting} one {# sample} other {# samples}}",
     "all": "All samples",
-    "allCount": "{count, plural, one {# sample} other {# samples}}",
-    "people": "Recorders",
-    "peopleCount": "{count, plural, one {# person} other {# people}}"
+    "people": "Recorders"
   }
 }
