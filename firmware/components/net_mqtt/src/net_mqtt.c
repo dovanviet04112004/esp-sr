@@ -67,7 +67,7 @@ static char s_status_topic[GEN_TOPIC_MAX_LEN + 1];
 static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
 
-static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota, s_plan, s_result;
+static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota, s_plan, s_result, s_claim;
 static net_mqtt_commands_t *s_commands;    // COMMANDS_SLOTS in PSRAM
 static net_mqtt_commands_t *s_filling;     // esp-mqtt task only: the slot a payload goes into
 static net_mqtt_commands_t *s_sent;        // esp-mqtt task only: the slot queued last
@@ -233,6 +233,7 @@ static void on_connected(void)
     subscribe(GEN_TOPIC_OTA, s_ota);
     subscribe(GEN_TOPIC_SAMPLE_PLAN, s_plan);
     subscribe(GEN_TOPIC_SAMPLE_RESULT, s_result);
+    subscribe(GEN_TOPIC_CLAIM_OFFER, s_claim);
     xEventGroupSetBits(s_system, APP_BIT_MQTT_OK);
     ESP_LOGI(TAG, "session up, %s ONLINE", s_status_topic);
 }
@@ -246,7 +247,8 @@ static gen_topic_id_t taken_topic(const esp_mqtt_event_handle_t e)
         (id == GEN_TOPIC_COMMANDS && s_cmdset != NULL) || (id == GEN_TOPIC_CMD && s_cmd != NULL) ||
         (id == GEN_TOPIC_SPEAKERS && s_spkset != NULL) || (id == GEN_TOPIC_ACK && s_ack != NULL) ||
         (id == GEN_TOPIC_OTA && s_ota != NULL) || (id == GEN_TOPIC_SAMPLE_PLAN && s_plan != NULL) ||
-        (id == GEN_TOPIC_SAMPLE_RESULT && s_result != NULL);
+        (id == GEN_TOPIC_SAMPLE_RESULT && s_result != NULL) ||
+        (id == GEN_TOPIC_CLAIM_OFFER && s_claim != NULL);
     return wanted ? id : GEN_TOPIC_NONE;
 }
 
@@ -342,6 +344,22 @@ static void take_result(void)
     }
 }
 
+// Each ask voids the last link (KEHOACH 10.6), so only the latest answer matters.
+static void take_claim(void)
+{
+    claim_offer_t offer;
+    cJSON *root = s_rx_text.fits ? cJSON_ParseWithLength(s_rx_text.text, s_rx_text.bytes) : NULL;
+    const bool valid = root != NULL && claim_offer_from_json(root, &offer);
+    cJSON_Delete(root);
+    json_end();
+    if (!valid) {
+        s_stats.claim_dropped++;
+        ESP_LOGW(TAG, "down/claim dropped: outside claim_offer.schema.json");
+        return;
+    }
+    xQueueOverwrite(s_claim, &offer);
+}
+
 static void to_app_set(const speaker_set_t *in, app_speaker_set_t *out)
 {
     memset(out, 0, sizeof(*out));
@@ -379,6 +397,7 @@ static void begin_rx(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_CMD:
     case GEN_TOPIC_ACK:
     case GEN_TOPIC_SAMPLE_RESULT:
+    case GEN_TOPIC_CLAIM_OFFER:
     case GEN_TOPIC_OTA: s_rx_text = (rx_text_t){.text = s_cmd_text, .cap = NET_MQTT_CMD_TEXT_BYTES}; break;
     case GEN_TOPIC_SAMPLE_PLAN:
         s_rx_text = (rx_text_t){.text = s_plan_text, .cap = NET_MQTT_PLAN_TEXT_BYTES};
@@ -412,6 +431,7 @@ static void on_data(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_OTA: take_ota(); break;
     case GEN_TOPIC_SAMPLE_PLAN: take_plan(); break;
     case GEN_TOPIC_SAMPLE_RESULT: take_result(); break;
+    case GEN_TOPIC_CLAIM_OFFER: take_claim(); break;
     default: take_speakers(); break;
     }
     s_rx = GEN_TOPIC_NONE;
@@ -460,6 +480,7 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
     s_ota = cfg->ota;
     s_plan = cfg->plan;
     s_result = cfg->result;
+    s_claim = cfg->claim;
     s_rx = GEN_TOPIC_NONE;
     strlcpy(s_device_id, cfg->device_id, sizeof(s_device_id));
     strlcpy(s_fw, cfg->fw_version, sizeof(s_fw));
@@ -509,6 +530,14 @@ esp_err_t net_mqtt_publish_heartbeat(heartbeat_t *hb)
     hb->json_arena_peak = s_arena_peak;
     hb->has_json_arena_peak = true;
     return send_payload(heartbeat_to_json(hb), GEN_TOPIC_HEARTBEAT, false);
+}
+
+esp_err_t net_mqtt_ask_claim(void)
+{
+    if (s_client == NULL || !s_connected) { return ESP_ERR_INVALID_STATE; }
+    claim_ask_t ask = {0};
+    strlcpy(ask.device_id, s_device_id, sizeof(ask.device_id));
+    return send_payload(claim_ask_to_json(&ask), GEN_TOPIC_CLAIM_ASK, false);
 }
 
 esp_err_t net_mqtt_publish_roster(speaker_roster_t *roster)

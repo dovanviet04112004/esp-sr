@@ -38,6 +38,7 @@ typedef struct {
     QueueHandle_t ota;         // q_ota, sys_storage_ota_request_t, depth 1, or NULL
     QueueHandle_t plan;        // q_plan, sample_plan_t, overwritten, or NULL
     QueueHandle_t result;      // q_result, sample_result_t; NULL: not subscribed
+    QueueHandle_t claim;       // q_claim, claim_offer_t, overwritten, or NULL
     const status_t *report;    // copied: chip, board, models, lastOtaResult; NULL: none
 } net_mqtt_config_t;
 
@@ -78,6 +79,7 @@ typedef struct {
     uint32_t ota_dropped;      // a down/ota outside the contract
     uint32_t plan_dropped;     // a down/sample_plan outside the contract or too long
     uint32_t result_dropped;   // q_result full, or outside the contract
+    uint32_t claim_dropped;    // a down/claim outside the contract
     uint32_t json_alloc_failures;
     uint32_t json_arena_peak; // bytes, highest of the two arenas
 } net_mqtt_stats_t;
@@ -95,6 +97,12 @@ esp_err_t net_mqtt_init(void);
  *  @ret ESP_OK | ESP_ERR_NOT_FOUND no URI | ESP_ERR_NOT_SUPPORTED not mqtts under REQUIRE_TLS | ESP_FAIL
  */
 esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg);
+
+/** Ask the server for the claim link of this board (KEHOACH 10.6); the answer comes to cfg.claim.
+ *  @ctx task | non-blocking, never waits on the network
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM arena or outbox full
+ */
+esp_err_t net_mqtt_ask_claim(void);
 
 /** Queue one heartbeat; deviceId and jsonArenaPeak are filled here.
  *  @ctx task | non-blocking, never waits on the network | caller keeps hb
