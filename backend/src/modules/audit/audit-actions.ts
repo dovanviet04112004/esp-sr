@@ -30,6 +30,8 @@ export const AUDIT_ACTIONS = {
   RELEASE_UPLOAD: "release.upload",
   RELEASE_PUBLISH: "release.publish",
   PACKAGE_UPLOAD: "package.upload",
+  IMPORT_CREATE: "import.create",
+  IMPORT_UPLOAD: "import.upload",
   RELEASE_OFFER: "release.offer",
   RELEASE_REOFFER: "release.reoffer",
   CAPTURE_DELETE: "capture.delete",
@@ -83,6 +85,7 @@ export const AUDIT_SUBJECTS = {
   SAMPLE: "sample",
   DATASET: "dataset",
   PACKAGE: "package",
+  IMPORT: "import",
   RULE: "rule",
   GROUP: "group",
 } as const;

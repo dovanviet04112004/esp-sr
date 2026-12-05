@@ -30,7 +30,11 @@ interface CatalogueRow {
   gpu: boolean;
   params: string[];
   dataset?: boolean;
+  import?: boolean;
 }
+
+/** Where a job is asked from: the Nâng cao tab, a dataset's page, or the import page (KEHOACH 10.9). */
+export type JobAsker = "page" | "dataset" | "import";
 
 type Held = Job & {
   createdBy: { id: string; name: string } | null;
@@ -82,7 +86,13 @@ export class JobsService {
     const byGoal = new Map<string, GoalView>();
     for (const worker of await this.liveWorkers()) {
       for (const row of worker.goals as unknown as CatalogueRow[]) {
-        const held = byGoal.get(row.goal) ?? { ...row, params: [...row.params], dataset: row.dataset ?? false, workers: [] };
+        const held = byGoal.get(row.goal) ?? {
+          ...row,
+          params: [...row.params],
+          dataset: row.dataset ?? false,
+          import: row.import ?? false,
+          workers: [],
+        };
         held.workers.push(worker.name);
         byGoal.set(row.goal, held);
       }
@@ -136,14 +146,16 @@ export class JobsService {
   }
 
   /** Queue a goal a live worker can run; a GPU goal waits for a machine with one. A goal that copies a dataset is
-   *  queued only by the datasets module, which checks the dataset first (KEHOACH 10.9). */
-  async create(body: CreateJobDto, viewer: Viewer, forDataset = false): Promise<JobView> {
+   *  queued only by the datasets module, and one that screens an import only by the imports module, each checking its
+   *  record first (KEHOACH 10.9). */
+  async create(body: CreateJobDto, viewer: Viewer, asker: JobAsker = "page"): Promise<JobView> {
     const goal = (await this.goals()).find((one) => one.goal === body.goal);
     if (!goal) {
       throw new ConflictException("GOAL_UNAVAILABLE");
     }
-    if (goal.dataset !== forDataset) {
-      throw new ConflictException(goal.dataset ? "GOAL_NEEDS_DATASET" : "GOAL_UNAVAILABLE");
+    const owner: JobAsker = goal.dataset ? "dataset" : goal.import ? "import" : "page";
+    if (owner !== asker) {
+      throw new ConflictException(owner === "dataset" ? "GOAL_NEEDS_DATASET" : owner === "import" ? "GOAL_NEEDS_IMPORT" : "GOAL_UNAVAILABLE");
     }
     const job = await this.db.job.create({
       data: { goal: goal.goal, group: goal.group, gpu: goal.gpu, params: body.params ?? [], createdById: viewer.userId },

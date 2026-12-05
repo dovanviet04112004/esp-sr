@@ -431,7 +431,7 @@ export class DatasetsService {
       throw new ConflictException("CONSENT_MISSING");
     }
     const folder = folderOf(held.name, held.version);
-    const job = await this.jobs.create({ goal: BUILD_GOAL, params: [`${BUILD_PARAM}${folder}`] }, viewer, true);
+    const job = await this.jobs.create({ goal: BUILD_GOAL, params: [`${BUILD_PARAM}${folder}`] }, viewer, "dataset");
     await this.audit.record({
       actorId: viewer.userId,
       action: AUDIT_ACTIONS.DATASET_BUILD,

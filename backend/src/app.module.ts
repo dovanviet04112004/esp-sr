@@ -17,6 +17,7 @@ import { MqttModule } from "./modules/mqtt/mqtt.module.js";
 import { PhrasesModule } from "./modules/phrases/phrases.module.js";
 import { RealtimeModule } from "./modules/realtime/realtime.module.js";
 import { RecordingModule } from "./modules/recording/recording.module.js";
+import { ImportsModule } from "./modules/imports/imports.module.js";
 import { PackagesModule } from "./modules/packages/packages.module.js";
 import { ReleasesModule } from "./modules/releases/releases.module.js";
 import { JobsModule } from "./modules/jobs/jobs.module.js";
@@ -49,6 +50,7 @@ import { QueueModule } from "./queue/queue.module.js";
     RecordingModule,
     DatasetsModule,
     PackagesModule,
+    ImportsModule,
     NotificationsModule,
     RulesModule,
     SearchModule,

@@ -27,6 +27,7 @@ const MODE_TYPE = 0o170000;
 const MODE_LINK = 0o120000;
 const ATTR_SHIFT = 16;
 const HOST_SHIFT = 8;
+const WINDOWS_DRIVE = /^[A-Za-z]:/;
 
 /** One member of a zip as its central directory lists it. */
 export interface ZipEntry {
@@ -214,4 +215,18 @@ export async function zipEntryBytes(minio: MinioService, bucket: string, key: st
     }
   }
   throw new NotZipError(`${entry.name} is packed with method ${entry.method}`);
+}
+
+/** Whether a member could land outside the folder it is unpacked in, hides behind a link or a password, or whether all
+ *  of them inflate past maxUnpackedBytes; such a zip is never unpacked (KEHOACH 10.9). */
+export function unsafeEntries(entries: ZipEntry[], maxUnpackedBytes: number): boolean {
+  let unpacked = 0;
+  for (const entry of entries) {
+    const name = entry.name;
+    if (name.startsWith("/") || WINDOWS_DRIVE.test(name) || name.includes("\\") || name.split("/").includes("..") || entry.link || entry.encrypted) {
+      return true;
+    }
+    unpacked += entry.sizeBytes;
+  }
+  return unpacked > maxUnpackedBytes;
 }

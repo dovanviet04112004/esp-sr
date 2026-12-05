@@ -180,6 +180,9 @@ export class GoalView {
   @ApiProperty({ description: "Lệnh dựng một dataset: chỉ tạo từ trang dataset, worker chép dataset trước khi chạy", example: false })
   dataset!: boolean;
 
+  @ApiProperty({ description: "Lệnh sàng lọc một lần nhập kho: chỉ tạo từ trang Nhập kho, worker giải kho trước khi chạy", example: false })
+  import!: boolean;
+
   @ApiProperty({ type: [String], description: "Máy đang sống chạy được lệnh này", example: ["dev-pc"] })
   workers!: string[];
 }

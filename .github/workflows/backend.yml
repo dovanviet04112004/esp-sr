@@ -56,6 +56,7 @@ jobs:
       MINIO_SECRET_KEY: ci-minio-secret-of-some-length
       # A package past 4 MiB is refused, so the e2e tries the ceilings without a file of gigabytes.
       PACKAGE_MAX_BYTES: "4194304"
+      IMPORT_MAX_BYTES: "4194304"
 
     steps:
       - uses: actions/checkout@v4

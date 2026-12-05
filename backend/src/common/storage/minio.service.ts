@@ -1,12 +1,50 @@
-import type { Readable } from "node:stream";
+import { createHash } from "node:crypto";
+import { Transform, type Readable } from "node:stream";
 
-import { HttpException, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { HttpException, Injectable, PayloadTooLargeException, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Client } from "minio";
 
 import type { Env } from "../../config/env.schema.js";
 
 const HTTPS = "https:";
+
+/** A request body on its way to MinIO, counted and hashed as it passes. */
+export interface Metered {
+  body: Transform;
+  sizeBytes(): number;
+  sha256(): string;
+  /** Stop reading the source after a refusal, draining what is still coming so the answer reaches the sender. */
+  release(): void;
+}
+
+/** Pass source through, counting and hashing it, and fail with BODY_TOO_LARGE past maxBytes (KEHOACH 10.9). */
+export function metered(source: Readable, maxBytes: number): Metered {
+  const hash = createHash("sha256");
+  let sizeBytes = 0;
+  const body = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      sizeBytes += chunk.byteLength;
+      if (sizeBytes > maxBytes) {
+        done(new PayloadTooLargeException("BODY_TOO_LARGE"));
+        return;
+      }
+      hash.update(chunk);
+      done(null, chunk);
+    },
+  });
+  source.on("error", (error) => body.destroy(error));
+  source.pipe(body);
+  return {
+    body,
+    sizeBytes: () => sizeBytes,
+    sha256: () => hash.copy().digest("hex"),
+    release: () => {
+      source.unpipe(body);
+      source.resume();
+    },
+  };
+}
 
 /** The api's one door to MinIO (KEHOACH 10.2); without MINIO_URL every read answers DEPENDENCY_DOWN. */
 @Injectable()

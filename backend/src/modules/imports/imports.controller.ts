@@ -1,0 +1,102 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
+import { ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
+import type { Request } from "express";
+
+import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
+import { AuditedInService } from "../../common/decorators/audited.decorator.js";
+import { Roles } from "../../common/decorators/roles.decorator.js";
+import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import type { Page } from "../../common/dto/pagination.dto.js";
+import { CreateImportDto, ImportCountsView, ImportDetailView, ImportPageView, ImportView, ListImportsDto } from "./dto/import.dto.js";
+import { ImportsService } from "./imports.service.js";
+
+const IMPORT_PARAM = { name: "id", description: "Mã lần nhập", example: "8e1d2c3b-4a5f-4e6d-9c8b-7a6f5e4d3c2b" } as const;
+const ZIP_BODY = {
+  schema: { type: "string", format: "binary" },
+  description: "Chính tệp zip của kho, gửi nguyên như application/zip, tối đa IMPORT_MAX_BYTES",
+} as const;
+
+/** Corpora downloaded elsewhere, imported with their source and licence and screened by a worker (KEHOACH 10.9). */
+@ApiTags("imports")
+@ApiErrors(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN)
+@Roles("ADMIN", "ENGINEER")
+@Controller("imports")
+export class ImportsController {
+  constructor(private readonly imports: ImportsService) {}
+
+  @Get()
+  @ApiOperation({ summary: "Các lần nhập kho theo trang, mới trước: tìm theo tên, nguồn, giấy phép; lọc theo loại và trạng thái" })
+  @ApiOkResponse({ type: ImportPageView, description: "Một trang lần nhập và tổng số khớp bộ lọc" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  list(@Query() query: ListImportsDto): Promise<Page<ImportView>> {
+    return this.imports.list(query);
+  }
+
+  @Get("counts")
+  @ApiOperation({ summary: "Số lần nhập theo loại và theo trạng thái, cho các lựa chọn của bộ lọc" })
+  @ApiOkResponse({ type: ImportCountsView, description: "Số đếm trên mọi lần nhập" })
+  counts(): Promise<ImportCountsView> {
+    return this.imports.counts();
+  }
+
+  @Get(":id")
+  @ApiParam(IMPORT_PARAM)
+  @ApiOperation({
+    summary: "Một lần nhập: nguồn, giấy phép, zip, job sàng lọc; khi xong thì số mẩu giữ, loại theo lý do và các mẩu bị loại đầu tiên",
+    description: "Lần đầu mở sau khi job xong, api đọc bảng sàng lọc imports/<tên>/report.tsv vào lần nhập (KẾ HOẠCH §10.9).",
+  })
+  @ApiOkResponse({ type: ImportDetailView, description: "Lần nhập" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
+  get(@Param("id", ParseUUIDPipe) id: string): Promise<ImportDetailView> {
+    return this.imports.get(id);
+  }
+
+  @Post()
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Ghi một lần nhập kho: tên thư mục, loại, nguồn, giấy phép và cách đưa lên",
+    description:
+      "SERVER: thư mục đã chép sẵn vào raw/import/<tên>/ của máy chủ, job import-screen xếp ngay. UPLOAD: lần nhập chờ zip ở " +
+      "POST /imports/:id/zip. Tên đã có thì IMPORT_TAKEN. Không máy nào đang chạy import-screen thì lần nhập ở UNQUEUED, xếp lại sau " +
+      "bằng POST /imports/:id/screen. Một dòng kiểm toán import.create.",
+  })
+  @ApiCreatedResponse({ type: ImportDetailView, description: "Lần nhập vừa ghi" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)
+  create(@Body() body: CreateImportDto, @CurrentViewer() viewer: Viewer): Promise<ImportDetailView> {
+    return this.imports.create(body, viewer);
+  }
+
+  @Post(":id/zip")
+  @ApiParam(IMPORT_PARAM)
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiConsumes("application/zip")
+  @ApiBody(ZIP_BODY)
+  @ApiOperation({
+    summary: "Tải zip của một lần nhập UPLOAD lên, rồi xếp job sàng lọc",
+    description:
+      "Thân request đi thẳng sang bucket imports theo dòng, không giữ cả tệp trong bộ nhớ; quá IMPORT_MAX_BYTES thì BODY_TOO_LARGE. " +
+      "Rồi api đọc mục lục của zip: không phải zip thì IMPORT_NOT_ZIP; đường tuyệt đối, .., liên kết, mục mã hoá hay tổng cỡ khi giải quá " +
+      "IMPORT_MAX_BYTES thì IMPORT_UNSAFE; không có tệp .wav, .flac, .mp3 nào thì IMPORT_EMPTY. Zip bị từ chối không để lại gì. Lần nhập " +
+      "SERVER thì IMPORT_NOT_UPLOAD, đã có zip thì IMPORT_HAS_ZIP, không có thì IMPORT_NOT_FOUND. Một dòng kiểm toán import.upload.",
+  })
+  @ApiOkResponse({ type: ImportDetailView, description: "Lần nhập với zip đã nhận" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.PAYLOAD_TOO_LARGE, HttpStatus.SERVICE_UNAVAILABLE)
+  upload(@Param("id", ParseUUIDPipe) id: string, @Req() req: Request, @CurrentViewer() viewer: Viewer): Promise<ImportDetailView> {
+    const declared = req.headers["content-length"];
+    return this.imports.upload(id, req, declared === undefined ? null : Number(declared), viewer);
+  }
+
+  @Post(":id/screen")
+  @ApiParam(IMPORT_PARAM)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Xếp lại job sàng lọc của một lần nhập chưa có job, hay có job trước hỏng hoặc bị huỷ",
+    description: "Còn chờ zip thì IMPORT_NO_ZIP, job đang chờ hay chạy thì IMPORT_SCREENING, không máy nào chạy import-screen thì GOAL_UNAVAILABLE.",
+  })
+  @ApiOkResponse({ type: ImportDetailView, description: "Lần nhập với job mới" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  screen(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<ImportDetailView> {
+    return this.imports.screen(id, viewer);
+  }
+}

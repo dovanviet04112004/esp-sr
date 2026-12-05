@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { Transform, type Readable } from "node:stream";
+import { randomUUID } from "node:crypto";
+import type { Readable } from "node:stream";
 
 import { BadRequestException, ConflictException, Injectable, PayloadTooLargeException, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -7,8 +7,8 @@ import { Prisma } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
-import { MinioService } from "../../common/storage/minio.service.js";
-import { NotZipError, zipEntryBytes, zipIndex, type ZipEntry } from "../../common/storage/zip-index.js";
+import { metered, MinioService } from "../../common/storage/minio.service.js";
+import { NotZipError, unsafeEntries, zipEntryBytes, zipIndex, type ZipEntry } from "../../common/storage/zip-index.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
@@ -23,7 +23,6 @@ const YAML_MAX_BYTES = 1_048_576;
 // A directory this large lists over a million files, past any split a package carries.
 const DIRECTORY_MAX_BYTES = 134_217_728;
 const NEEDED_SPLITS = ["train", "val"] as const;
-const WINDOWS_DRIVE = /^[A-Za-z]:/;
 
 type Held = Prisma.DetectPackageGetPayload<{ include: { createdBy: { select: { name: true } } } }>;
 
@@ -123,18 +122,6 @@ export function classNamesOf(yaml: string): string[] | null {
   return byIndex.size > 0 && list.length === 0 && ordered.every((one): one is string => one !== undefined) ? ordered : null;
 }
 
-function unsafeIn(entries: ZipEntry[], maxBytes: number): boolean {
-  let unpacked = 0;
-  for (const entry of entries) {
-    const name = entry.name;
-    if (name.startsWith("/") || WINDOWS_DRIVE.test(name) || name.includes("\\") || name.split("/").includes("..") || entry.link || entry.encrypted) {
-      return true;
-    }
-    unpacked += entry.sizeBytes;
-  }
-  return unpacked > maxBytes;
-}
-
 function filesUnder(entries: ZipEntry[], prefix: string): number {
   return entries.filter((entry) => !entry.directory && entry.name.startsWith(prefix) && entry.name.length > prefix.length).length;
 }
@@ -187,29 +174,15 @@ export class PackagesService {
     }
     const id = randomUUID();
     const key = `${PACKAGE_PREFIX}/${id}.zip`;
-    const hash = createHash("sha256");
-    let sizeBytes = 0;
-    const counted = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        sizeBytes += chunk.byteLength;
-        if (sizeBytes > maxBytes) {
-          done(new PayloadTooLargeException("BODY_TOO_LARGE"));
-          return;
-        }
-        hash.update(chunk);
-        done(null, chunk);
-      },
-    });
-    body.on("error", (error) => counted.destroy(error));
-    body.pipe(counted);
+    const sent = metered(body, maxBytes);
     try {
-      await this.minio.storeStream(PACKAGE_BUCKET, key, counted, declaredBytes ?? undefined);
+      await this.minio.storeStream(PACKAGE_BUCKET, key, sent.body, declaredBytes ?? undefined);
     } catch (error) {
-      body.unpipe(counted);
-      body.resume();
+      sent.release();
       await this.drop(key);
       throw error;
     }
+    const sizeBytes = sent.sizeBytes();
     let made: Held;
     let checked: Checked;
     try {
@@ -220,7 +193,7 @@ export class PackagesService {
             id,
             name,
             objectKey: key,
-            sha256: hash.digest("hex"),
+            sha256: sent.sha256(),
             sizeBytes: BigInt(sizeBytes),
             unpackedBytes: BigInt(checked.unpackedBytes),
             classes: checked.classes,
@@ -260,7 +233,7 @@ export class PackagesService {
       }
       throw error;
     }
-    if (unsafeIn(entries, maxBytes)) {
+    if (unsafeEntries(entries, maxBytes)) {
       throw new BadRequestException("PACKAGE_UNSAFE");
     }
     const files = entries.filter((entry) => !entry.directory);
