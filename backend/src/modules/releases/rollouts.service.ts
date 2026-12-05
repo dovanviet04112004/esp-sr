@@ -429,9 +429,9 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     if (state === "WAITING" || state === "UPDATING") {
       return;
     }
-    // Cleared ahead of the send, so two statuses in a row never carry one press on twice.
+    // Cleared ahead of the send, and only on the offer read: the next step's offer carries the same press on.
     const cleared = await this.db.device.updateMany({
-      where: { id: device.id, otaPressedAt: held.otaPressedAt },
+      where: { id: device.id, otaPressedAt: held.otaPressedAt, otaOfferedAt: held.otaOfferedAt },
       data: { otaPressedAt: null, otaPressedById: null, otaNextReleaseId: null },
     });
     if (cleared.count === 0 || state !== "DONE") {
