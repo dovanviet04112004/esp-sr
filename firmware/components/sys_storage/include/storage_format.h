@@ -25,6 +25,7 @@
 
 #define STORAGE_KEY_SSID "ssid"                       // str
 #define STORAGE_KEY_PASS "pass"                       // str
+#define STORAGE_KEY_WIFI_KNOWN "known"                // blob storage_wifi_known_t
 #define STORAGE_KEY_SERIAL "serial"                   // str
 #define STORAGE_KEY_MQTT_URI "mqtt_uri"               // str, scheme included
 #define STORAGE_KEY_MQTT_USER "mqtt_user"             // str
@@ -83,6 +84,27 @@ _Static_assert(
 #define STORAGE_CALIB_BAL_VERSION 1
 #define STORAGE_CALIB_BAL_BYTES (GEN_GRID_N_BINS * 2 * (int)sizeof(float)) // re, im per bin
 #define STORAGE_MODEL_SHA256_BYTES 32
+
+#define STORAGE_WIFI_KNOWN_FORMAT 1
+#define STORAGE_WIFI_KNOWN_MAX 5
+#define STORAGE_WIFI_SSID_BYTES 33 // 802.11's 32 bytes and the terminator
+#define STORAGE_WIFI_PASS_BYTES 65 // WPA2's 64 characters and the terminator
+
+typedef struct {
+    char ssid[STORAGE_WIFI_SSID_BYTES];
+    char pass[STORAGE_WIFI_PASS_BYTES]; // empty for an open network
+} storage_wifi_net_t;
+
+typedef struct {
+    uint8_t format; // STORAGE_WIFI_KNOWN_FORMAT; any other reads as no list
+    uint8_t count;
+    uint8_t reserved[2];
+    storage_wifi_net_t nets[STORAGE_WIFI_KNOWN_MAX]; // newest first; [0] is wifi/ssid
+} storage_wifi_known_t;
+
+_Static_assert(sizeof(storage_wifi_net_t) == 98, "a remembered network is 98 bytes (KEHOACH 6.2)");
+_Static_assert(sizeof(storage_wifi_known_t) == 4 + STORAGE_WIFI_KNOWN_MAX * 98,
+               "the remembered networks are 494 bytes (KEHOACH 6.2)");
 
 #define STORAGE_SPEAKER_ROSTER_FORMAT 1
 

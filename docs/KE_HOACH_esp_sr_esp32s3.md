@@ -4702,7 +4702,7 @@ Bảng phân vùng không đi qua OTA được: đổi bảng là nạp lại qu
 
 | Namespace | Key | Kiểu | Ghi chú |
 |---|---|---|---|
-| `wifi` | `ssid`, `pass` | str | ghi qua console ở `dev`/`bench`; ở board có trang (§10.7) qua trang ấy, chỉ sau khi board nối được mạng ấy (§7.2) |
+| `wifi` | `ssid`, `pass` (str), `known` (blob `storage_wifi_known_t`, 494 B) | | `known`: tới 5 mạng đã nhớ, mới nhất trước, khuôn số `format` 1 (khuôn khác thì như chưa có danh sách); `ssid`, `pass` luôn là mạng đầu danh sách, để console, app cứu hộ và firmware cũ đọc như cũ (§7.2). Ghi qua console ở `dev`/`bench`; ở board có trang (§10.7) qua trang ấy, chỉ sau khi board nối được mạng ấy, và chỉ `net_task` ghi |
 | `device` | `serial`, `mqtt_uri`, `mqtt_user`, `mqtt_pass`, `stream_host`, `stream_port`, `tz` | str / u16 | vắng `serial` thì dựng từ eFuse MAC: `sr-` + 12 hex thường (board B: `sr-3485188f7a70`); `mqtt_uri` mang cả scheme; vắng thì lùi về `Kconfig` của `net_mqtt`; `tz` là múi giờ POSIX của ngày giờ file trên thẻ, vắng thì `clock.tz` của `vision.yaml` (§3.19) |
 | `calib` | `bal` (blob 257 × 2 float), `bal_ver` (u32), `bal_at` (u32 epoch), `aec_delay` (u32, mẫu), `pcm_shift` (u8) | | kết quả của `test_apps/calib`; **đo trên từng board**, không phải hằng số |
 | `afe` | `ns_floor_db` (i8, sàn của mọi bản khe `ns`, §3.9), `agc_target_dbfs` (i8), `vad_mode` (u8), `ns_engine` (u8: 0 sàn, 1 mạng đã dựng, §3.9) | | gieo từ `contracts/afe.yaml`, đổi bằng `SET_CONFIG` |
