@@ -4159,6 +4159,7 @@ backend/
     │   ├── generated/                # ★ sinh từ contracts/ — commit, không sửa tay (§10.15)
     │   ├── dto/error-body.dto.ts     # khuôn lỗi duy nhất: statusCode, message là mã, fields, path, ts
     │   ├── dto/{pagination, cursor}.dto.ts   # skip/take có trần, con trỏ (khoá, id), đếm có trần (§10.12)
+    │   ├── dto/batch.dto.ts          # lô mã của thao tác hàng loạt, tới BATCH_MAX; số làm được và số bỏ qua (§10.12)
     │   ├── local-day.ts              # một ngày của bộ lọc theo APP_TIMEZONE thành hai mốc UTC (§10.12)
     │   ├── places.ts                 # mã tỉnh, phường/xã thành tên và địa chỉ đầy đủ, kiểm xã thuộc tỉnh (§10.5)
     │   ├── filters/all-exceptions.filter.ts   # mọi lỗi ra ErrorBody; lỗi lạ chỉ ra INTERNAL_ERROR
@@ -6072,6 +6073,13 @@ Ngoài khung, cạnh trang đăng nhập, có trang **Nhận máy** (`/claim?cod
 như cửa đăng nhập. Nó hiện mã board của link, rồi theo người đang mở: đã đăng nhập bằng `USER` thì một nút thêm board
 vào tài khoản ấy; chưa đăng nhập thì hai tab Tạo tài khoản và Đã có tài khoản; `ADMIN`, `ENGINEER` thì một câu chỉ sang
 trang Thiết bị. Link hỏng nói rõ cách lấy link mới.
+
+**Mọi danh sách chọn được nhiều dòng** (chủ repo 05/12: trang nào cũng cần): thao tác áp được lên nhiều bản ghi thì có ở
+thanh chọn của bảng, gửi `POST …/<việc>-many` với các mã (tối đa `BATCH_MAX`), `api` làm từng mã trong phạm vi người gọi
+bằng đúng hàm đơn lẻ, mỗi mã một dòng kiểm toán, trả số làm được và số bỏ qua kèm lý do; thao tác không lấy lại được hỏi
+lại kèm số bản ghi. Câu cần dạy: bật, tắt, xoá; Người thu: rút phiếu, xoá giọng; Việc thu: huỷ việc; Luật nhắc: bật, tắt,
+xoá; Bộ lệnh: xoá bộ không board nào dùng; Tài khoản: khoá, mở khoá; Job và Huấn luyện: huỷ; Thông báo: đã đọc, xong.
+Bản phát hành, phiên bản dữ liệu và nhật ký kiểm toán không có, vì chúng đóng băng hay chỉ đọc.
 
 Năm luật đi kèm, như face attendance §9.15, đều đọc từ `lib/nav.ts`: tab lọc theo vai như mục, mục còn một tab thì không
 vẽ thanh tab phụ; mục trỏ tới tab đầu tiên vai ấy mở được và sáng lên ở bất kỳ tab nào của nó; một trang ở trên thanh bên
