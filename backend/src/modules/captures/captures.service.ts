@@ -167,7 +167,7 @@ export class CapturesService {
   }
 
   async detail(viewer: Viewer, id: string): Promise<CaptureDetailView> {
-    const capture = await this.db.capture.findFirst({ where: { id, device: this.seen(viewer) }, include: HELD });
+    const capture = await this.db.capture.findFirst({ where: { id, ...this.seen(viewer) }, include: HELD });
     if (!capture) {
       throw new NotFoundException("CAPTURE_NOT_FOUND");
     }
@@ -185,8 +185,8 @@ export class CapturesService {
    *  points at any more (KEHOACH 10.6). The board never sends them again, since each was acked. */
   async remove(viewer: Viewer, ids: string[]): Promise<DeletedCapturesView> {
     const found = await this.db.capture.findMany({
-      where: { id: { in: ids }, device: this.seen(viewer) },
-      select: { id: true, deviceId: true, boot: true, captureSeq: true, imageKey: true, noteKey: true, device: { select: { ownerId: true } } },
+      where: { id: { in: ids }, ...this.seen(viewer) },
+      select: { id: true, deviceId: true, boot: true, captureSeq: true, imageKey: true, noteKey: true, ownerId: true },
     });
     if (found.length === 0) {
       return { deleted: 0 };
@@ -206,11 +206,11 @@ export class CapturesService {
       meta: { count: gone.length, ids: gone },
     });
     await this.dropFiles(found.flatMap((one) => [one.imageKey, one.noteKey]).filter((key): key is string => key !== null));
-    for (const board of new Map(found.map((one) => [one.deviceId, one.device.ownerId])).entries()) {
+    for (const one of new Map(found.map((capture) => [`${capture.deviceId} ${capture.ownerId ?? ""}`, capture])).values()) {
       this.bus.emit(BOARD_FEED, {
         feed: "capture",
-        deviceId: board[0],
-        ownerId: board[1],
+        deviceId: one.deviceId,
+        ownerId: one.ownerId,
         active: true,
         body: { removed: gone },
       } satisfies BoardFeed);
@@ -266,12 +266,13 @@ export class CapturesService {
     }
   }
 
-  private seen(viewer: Viewer): Prisma.DeviceWhereInput {
-    return viewer.role === "USER" ? { ownerId: viewer.userId, status: "ACTIVE" } : {};
+  // A USER sees the captures taken while a board was theirs, whoever holds it now (KEHOACH 10.7).
+  private seen(viewer: Viewer): Prisma.CaptureWhereInput {
+    return viewer.role === "USER" ? { ownerId: viewer.userId } : {};
   }
 
   private scope(viewer: Viewer): Prisma.Sql {
-    return viewer.role === "USER" ? Prisma.sql`d."ownerId" = ${viewer.userId} AND d."status" = 'ACTIVE'` : Prisma.sql`TRUE`;
+    return viewer.role === "USER" ? Prisma.sql`c."ownerId" = ${viewer.userId}` : Prisma.sql`TRUE`;
   }
 
   private where(viewer: Viewer, query: CaptureFilterDto, facet?: Facet): Prisma.Sql {
@@ -327,7 +328,7 @@ export class CapturesService {
     const rows = await this.db.$queryRaw<{ key: string; name: string | null; n: bigint }[]>`
       SELECT a."deviceId" AS "key", d."name", count(*) AS "n"
         FROM "CaptureArrival" a JOIN "Device" d ON d."deviceId" = a."deviceId"
-       WHERE a."kind" = 'RECORD' AND ${this.scope(viewer)}
+       WHERE a."kind" = 'RECORD' AND ${viewer.role === "USER" ? Prisma.sql`d."ownerId" = ${viewer.userId}` : Prisma.sql`TRUE`}
          AND NOT EXISTS (
            SELECT 1 FROM "Capture" c
             WHERE c."deviceId" = a."deviceId" AND c."boot" = a."boot" AND c."captureSeq" = a."captureSeq" AND c."uptimeMs" = a."uptimeMs")

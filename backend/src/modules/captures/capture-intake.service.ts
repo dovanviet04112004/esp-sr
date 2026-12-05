@@ -164,7 +164,7 @@ export class CaptureIntake {
       this.bus.emit(BOARD_FEED, {
         feed: "capture",
         deviceId: board.deviceId,
-        ownerId: board.ownerId,
+        ownerId: written.ownerId,
         active: true,
         body: { id: written.id },
       } satisfies BoardFeed);
@@ -242,24 +242,36 @@ export class CaptureIntake {
     receivedAt: Date,
     image: CaptureArrival | null,
     note: CaptureArrival | null,
-  ): Promise<{ id: string; made: boolean } | null> {
+  ): Promise<{ id: string; made: boolean; ownerId: string | null } | null> {
     const { capture, detections, sensors } = payload;
     const key = { ...name, uptimeMs: BigInt(capture.uptimeMs) };
     const time = takenAt(capture, receivedAt);
     return this.db.$transaction(async (tx) => {
-      const held = await tx.capture.findUnique({ where: { deviceId_boot_captureSeq_uptimeMs: key }, select: { id: true, clock: true } });
+      const held = await tx.capture.findUnique({ where: { deviceId_boot_captureSeq_uptimeMs: key }, select: { id: true, clock: true, ownerId: true } });
       if (held) {
         // The card fills in utcMs once the board learns the time, so a resend may carry a clock the first record lacked.
         if (held.clock === "BOARD" || time.clock !== "BOARD" || !time.at) {
           return null;
         }
         await tx.capture.update({ where: { id: held.id }, data: { takenAt: time.at, clock: time.clock, listedAt: time.at } });
-        return { id: held.id, made: false };
+        return { id: held.id, made: false, ownerId: held.ownerId };
       }
       const fix = sensors?.gps.hasFix ? { latE7: sensors.gps.latE7, lonE7: sensors.gps.lonE7 } : {};
+      // A capture sent late from the card goes to whoever owned the board when it was taken (KEHOACH 10.7); a board
+      // never handed over has had its owner all along.
+      const owned =
+        (await tx.deviceOwnership.findFirst({
+          where: { deviceId: name.deviceId, since: { lte: time.at ?? receivedAt } },
+          orderBy: { since: "desc" },
+          select: { ownerId: true },
+        })) ??
+        ((await tx.deviceOwnership.count({ where: { deviceId: name.deviceId } })) === 0
+          ? await tx.device.findUnique({ where: { deviceId: name.deviceId }, select: { ownerId: true } })
+          : null);
       const created = await tx.capture.create({
         data: {
           ...key,
+          ownerId: owned?.ownerId ?? null,
           mode: modeOf(capture.mode),
           takenAt: time.at,
           clock: time.clock,
@@ -281,9 +293,9 @@ export class CaptureIntake {
           receivedAt,
           detections: { create: (detections?.boxes ?? []).map((box) => ({ ...box })) },
         },
-        select: { id: true },
+        select: { id: true, ownerId: true },
       });
-      return { id: created.id, made: true };
+      return { id: created.id, made: true, ownerId: created.ownerId };
     });
   }
 }

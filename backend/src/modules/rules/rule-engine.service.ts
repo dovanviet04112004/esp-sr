@@ -309,7 +309,8 @@ export class RuleEngine implements OnApplicationBootstrap, OnModuleDestroy {
     return this.db.device.findFirst({ where: { deviceId, status: "ACTIVE" }, select: { deviceId: true, ownerId: true } });
   }
 
-  // The active rules of these triggers whose scope takes in the board.
+  // The active rules of these triggers whose scope takes in the board. A USER's rule answers only for a board they own
+  // now, so a board handed on stops telling, or photographing for, its last owner (KEHOACH 10.7).
   private rulesFor(board: Board, triggers: RuleTrigger[]): Promise<Rule[]> {
     return this.db.rule.findMany({
       where: {
@@ -321,11 +322,12 @@ export class RuleEngine implements OnApplicationBootstrap, OnModuleDestroy {
           { scope: "GROUP", group: { members: { some: { deviceId: board.deviceId } } } },
           ...(board.ownerId ? [{ scope: "OWNER" as const, ownerId: board.ownerId }] : []),
         ],
+        AND: [{ OR: [{ createdBy: { role: { not: "USER" } } }, ...(board.ownerId ? [{ createdById: board.ownerId }] : [])] }],
       },
     });
   }
 
-  private boardsOf(rule: Rule, extra: Prisma.DeviceWhereInput): Promise<Pick<Device, "deviceId" | "lastSeenAt">[]> {
+  private async boardsOf(rule: Rule, extra: Prisma.DeviceWhereInput): Promise<Pick<Device, "deviceId" | "lastSeenAt">[]> {
     const scope: Prisma.DeviceWhereInput =
       rule.scope === "ALL"
         ? {}
@@ -334,7 +336,12 @@ export class RuleEngine implements OnApplicationBootstrap, OnModuleDestroy {
           : rule.scope === "OWNER"
             ? { ownerId: rule.ownerId ?? "" }
             : { deviceId: rule.deviceId ?? "" };
-    return this.db.device.findMany({ where: { status: "ACTIVE", ...scope, ...extra }, select: { deviceId: true, lastSeenAt: true } });
+    const maker = await this.db.user.findUnique({ where: { id: rule.createdById }, select: { role: true } });
+    const theirs: Prisma.DeviceWhereInput = maker?.role === "USER" ? { ownerId: rule.createdById } : {};
+    return this.db.device.findMany({
+      where: { status: "ACTIVE", AND: [scope, theirs, extra] },
+      select: { deviceId: true, lastSeenAt: true },
+    });
   }
 
   /** Fire a rule for a subject unless it fired within its cooldown, or ever, for a subject that happens once. */

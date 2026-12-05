@@ -110,8 +110,8 @@ export class DevicesController {
   })
   @ApiOkResponse({ type: DeviceDetailView, description: "Board và tin mới nhất của nó" })
   @ApiErrors(HttpStatus.NOT_FOUND)
-  detail(@Param("deviceId") deviceId: string): Promise<DeviceDetailView> {
-    return this.devices.detail(deviceId);
+  detail(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<DeviceDetailView> {
+    return this.devices.detail(deviceId, viewer);
   }
 
   @Patch(":deviceId")

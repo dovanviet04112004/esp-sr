@@ -11,6 +11,6 @@ import { SpeakersService } from "./speakers.service.js";
 @Module({
   controllers: [SpeakersController, RegistryController],
   providers: [SpeakersService, RegistryService, MinioService],
-  exports: [RegistryService],
+  exports: [RegistryService, SpeakersService],
 })
 export class SpeakersModule {}

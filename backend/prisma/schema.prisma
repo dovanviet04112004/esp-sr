@@ -130,6 +130,7 @@ model Device {
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
   owner            User?               @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  owners           DeviceOwnership[]
   otaRelease       Release?            @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
   otaOfferedBy     User?               @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
   commandSet       CommandSet?         @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
@@ -201,10 +202,24 @@ model DeviceEvent {
   speakerId  String?
   payload    Json
   receivedAt DateTime @default(now())
+  /// The board's owner when the record came; a USER sees only records that carry them (KEHOACH 10.7)
+  ownerId    String?
   device     Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
   @@id([id, receivedAt])
   @@index([deviceId, receivedAt])
+}
+
+/// Who owned a board from since on, null for no owner; a capture sent late from the card goes to the owner of the moment it
+/// was taken (KEHOACH 10.7).
+model DeviceOwnership {
+  id       String   @id @default(uuid())
+  deviceId String
+  ownerId  String?
+  since    DateTime @default(now())
+  device   Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@index([deviceId, since])
 }
 
 /// One board's telemetry folded into one minute; each up/telemetry adds to the row (KEHOACH 10.5).
@@ -217,6 +232,8 @@ model Telemetry {
   levelDbfsSum  Int
   levelDbfsPeak Int
   gainDbSum     Int
+  /// The board's owner when the record came; a USER sees only records that carry them (KEHOACH 10.7)
+  ownerId       String?
   device        Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
   @@id([deviceId, minute])
@@ -411,6 +428,8 @@ model Capture {
   latE7       Int?
   lonE7       Int?
   receivedAt  DateTime
+  /// The board's owner when the record came; a USER sees only records that carry them (KEHOACH 10.7)
+  ownerId     String?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   device      Device       @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
@@ -419,6 +438,7 @@ model Capture {
   @@unique([deviceId, boot, captureSeq, uptimeMs])
   @@index([listedAt, id])
   @@index([deviceId, listedAt, id])
+  @@index([ownerId, listedAt, id])
 }
 
 /// One box detect found, in the width x height pixels of its capture.
@@ -754,6 +774,8 @@ model SensorReading {
   gyroDpsE1   Int[]
   tempCE1     Int?
   adcMv       Int[]
+  /// The board's owner when the record came; a USER sees only records that carry them (KEHOACH 10.7)
+  ownerId     String?
   device      Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
   @@id([id, at])

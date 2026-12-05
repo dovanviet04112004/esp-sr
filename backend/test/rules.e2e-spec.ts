@@ -29,6 +29,7 @@ describe("reminder rules and the notifications they send (e2e)", () => {
   const run = randomUUID().slice(0, 8);
   const mine = `sr-t20a-${run}`;
   const theirs = `sr-t20b-${run}`;
+  const handed = `sr-t20h-${run}`;
   const users = {} as Record<Who, { id: string; token: string }>;
   const jobIds: string[] = [];
 
@@ -67,10 +68,10 @@ describe("reminder rules and the notifications they send (e2e)", () => {
     const ids = Object.values(users).map((one) => one.id);
     await db.rule.deleteMany({ where: { createdById: { in: ids } } });
     await db.job.deleteMany({ where: { id: { in: jobIds } } });
-    await db.sensorReading.deleteMany({ where: { deviceId: { in: [mine, theirs] } } });
-    await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: [mine, theirs] } } });
-    await db.capture.deleteMany({ where: { deviceId: { in: [mine, theirs] } } });
-    await db.device.deleteMany({ where: { deviceId: { in: [mine, theirs] } } });
+    await db.sensorReading.deleteMany({ where: { deviceId: { in: [mine, theirs, handed] } } });
+    await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: [mine, theirs, handed] } } });
+    await db.capture.deleteMany({ where: { deviceId: { in: [mine, theirs, handed] } } });
+    await db.device.deleteMany({ where: { deviceId: { in: [mine, theirs, handed] } } });
     await db.auditLog.deleteMany({ where: { actorId: { in: ids } } });
     await db.user.deleteMany({ where: { id: { in: ids } } });
     await app.close();
@@ -203,5 +204,15 @@ describe("reminder rules and the notifications they send (e2e)", () => {
     // Other suites fail jobs of their own meanwhile, so only this job's notices count.
     const told = await db.notification.count({ where: { ruleId: failing.body.id, detail: { path: ["jobId"], equals: job.id } } });
     assert.equal(told, 1, "a failed job is told once, whatever the cooldown");
+  });
+
+  it("stops a USER's rule on a board once the board is someone else's", async () => {
+    await db.device.create({ data: { deviceId: handed, status: "ACTIVE", online: true, chip: "esp32s3", board: "C", ownerId: users.owner.id } });
+    const hot = await rule("owner", { scope: "DEVICE", deviceId: handed, trigger: "TEMP_ABOVE", params: { celsius: 40 }, action: "TODO", cooldownMin: 30 });
+    assert.equal(hot.status, 200, hot.text);
+    await db.device.update({ where: { deviceId: handed }, data: { ownerId: users.other.id } });
+    const report = { deviceId: handed, boot: 1, uptimeS: 60, ir: { active: false, hits: 0 }, motion: { accelMg: [0, 0, 1000], gyroDpsE1: [0, 0, 0], tempCE1: 480 } };
+    await mqtt.ingest(`sr/${handed}/up/sensors`, Buffer.from(JSON.stringify(report)), false, new Date());
+    assert.equal(await toldOf(hot.body.id), 0, "the last owner hears nothing of the next owner's board");
   });
 });

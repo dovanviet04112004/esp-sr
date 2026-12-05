@@ -91,6 +91,11 @@ function sampleRecord(deviceId: string, seq: number, sampleId: string, file: Buf
   };
 }
 
+function journalRecord(deviceId: string, seq: number, file: Buffer, utcMs: number): RecordPayload {
+  const { sampleId: _, ...capture } = sampleRecord(deviceId, seq, "", file).capture;
+  return { capture: { ...capture, mode: "JOURNAL", utcMs } };
+}
+
 describe("recording work given to boards and done on their own page (e2e)", () => {
   let app: NestExpressApplication;
   let db: PrismaService;
@@ -374,5 +379,40 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal(taken.status, 200, taken.text);
     assert.equal((await db.device.findUniqueOrThrow({ where: { deviceId: lone } })).webPin, null);
     assert.deepEqual(pinsOf().at(-1), { op: "SET_CONFIG", key: "web/pin", value: 0 }, "the owner gone, the board's page is the first run again");
+  });
+
+  it("hands a board over: each owner keeps what it did for them, a late capture goes to whoever held it then, its voices go", async () => {
+    const handed = `sr-smh-${run}`;
+    await db.device.create({ data: { deviceId: handed, status: "ACTIVE", board: "C" } });
+    const journal = async (seqNo: number, utcMs: number) => {
+      const file = wav(1);
+      await up(handed, "note", noteChunk(file, seqNo));
+      await up(handed, "record", journalRecord(handed, seqNo, file, utcMs));
+    };
+    const idOf = async (seqNo: number) =>
+      (await db.capture.findFirstOrThrow({ where: { deviceId: handed, captureSeq: BigInt(seqNo) }, select: { id: true } })).id;
+    const listed = async (who: Who) => {
+      const page = await as(who).get(`/api/captures?deviceId=${handed}`);
+      assert.equal(page.status, 200, page.text);
+      return (page.body.rows as { id: string }[]).map((one) => one.id).sort();
+    };
+
+    assert.equal((await as("engineer").patch(`/api/devices/${handed}`).send({ ownerId: users.owner.id })).status, 200);
+    const whileA = Date.now();
+    await journal(901, whileA);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal((await as("engineer").patch(`/api/devices/${handed}`).send({ ownerId: users.other.id })).status, 200);
+    await journal(902, Date.now());
+    await journal(903, whileA + 1);
+    await mqtt.ingest(`sr/${handed}/up/event`, Buffer.from(JSON.stringify({ deviceId: handed, seq: 1, kind: "WAKE", scorePermille: 900 })), false);
+
+    assert.deepEqual(await listed("owner"), [await idOf(901), await idOf(903)].sort(), "A keeps A's captures, the late one too");
+    assert.deepEqual(await listed("other"), [await idOf(902)], "B sees only what came under B");
+    const voices = sent.filter((one) => one.topic === "speakers" && one.deviceId === handed).map((one) => one.payload as { check: boolean; speakers: unknown[] });
+    assert.ok(voices.length >= 2 && voices.every((one) => one.speakers.length === 0 && !one.check), "each hand-over drops the board's voices");
+    const detail = await as("other").get(`/api/devices/${handed}`);
+    assert.equal(detail.status, 200, detail.text);
+    assert.equal((detail.body.events as unknown[]).length, 1);
+    assert.equal((await as("owner").get(`/api/devices/${handed}`)).status, 404, "the last owner no longer reaches the board");
   });
 });

@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { OnEvent } from "@nestjs/event-emitter";
+import { Prisma } from "@prisma/client";
 
+import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { SensorsPayload } from "../../common/generated/sensors.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
@@ -40,7 +42,7 @@ export class SensorsService {
   // A board not taken in keeps only its latest report, in the snapshot the devices module writes.
   @OnEvent(BOARD_EVENT.sensors, LOUD)
   async onSensors(message: BoardMessage<SensorsPayload>): Promise<void> {
-    const device = await this.db.device.findUnique({ where: { deviceId: message.deviceId }, select: { status: true } });
+    const device = await this.db.device.findUnique({ where: { deviceId: message.deviceId }, select: { status: true, ownerId: true } });
     if (device?.status !== "ACTIVE") {
       return;
     }
@@ -49,6 +51,7 @@ export class SensorsService {
       data: {
         deviceId: message.deviceId,
         at: message.receivedAt,
+        ownerId: device.ownerId,
         hasFix: gps?.hasFix ?? null,
         latE7: gps?.latE7 ?? null,
         lonE7: gps?.lonE7 ?? null,
@@ -67,13 +70,15 @@ export class SensorsService {
   }
 
   /** The last hours of a board's reports in buckets of about a 288th of the window, and where it was with a fix. */
-  async series(deviceId: string, hours: number): Promise<SensorSeriesView> {
+  async series(deviceId: string, hours: number, viewer: Viewer): Promise<SensorSeriesView> {
     if ((await this.db.device.count({ where: { deviceId } })) === 0) {
       throw new NotFoundException("DEVICE_NOT_FOUND");
     }
     const to = new Date();
     const from = new Date(to.getTime() - hours * S_PER_HOUR * MS_PER_S);
     const bucketS = Math.max(BUCKET_MIN_S, Math.round((hours * S_PER_HOUR) / BUCKETS));
+    // A USER reads only what the board reported while it was theirs (KEHOACH 10.7).
+    const mine = viewer.role === "USER" ? Prisma.sql`AND "ownerId" = ${viewer.userId}` : Prisma.empty;
     // The hit counter runs since the board started, so a restart inside a bucket would read as a fall.
     const [buckets, places, shots] = await Promise.all([
       this.db.$queryRaw<Bucket[]>`
@@ -85,17 +90,17 @@ export class SensorsService {
                max("satellites") AS sats,
                bool_or("antennaOpen") AS open
           FROM "SensorReading"
-         WHERE "deviceId" = ${deviceId} AND "at" >= ${from}
+         WHERE "deviceId" = ${deviceId} AND "at" >= ${from} ${mine}
          GROUP BY 1 ORDER BY 1`,
       this.db.$queryRaw<{ at: Date; latE7: number; lonE7: number }[]>`
         SELECT DISTINCT ON (b) "at", "latE7", "lonE7" FROM (
           SELECT floor(extract(epoch FROM "at") / ${bucketS}) AS b, "at", "latE7", "lonE7"
             FROM "SensorReading"
-           WHERE "deviceId" = ${deviceId} AND "at" >= ${from} AND "hasFix" AND "latE7" IS NOT NULL AND "lonE7" IS NOT NULL
+           WHERE "deviceId" = ${deviceId} AND "at" >= ${from} AND "hasFix" AND "latE7" IS NOT NULL AND "lonE7" IS NOT NULL ${mine}
         ) fixes
          ORDER BY b, "at"`,
       this.db.capture.findMany({
-        where: { deviceId, listedAt: { gte: from }, latE7: { not: null }, lonE7: { not: null } },
+        where: { deviceId, listedAt: { gte: from }, latE7: { not: null }, lonE7: { not: null }, ...(viewer.role === "USER" ? { ownerId: viewer.userId } : {}) },
         orderBy: [{ listedAt: "asc" }, { id: "asc" }],
         take: SHOTS_SHOWN,
         select: { id: true, listedAt: true, latE7: true, lonE7: true },

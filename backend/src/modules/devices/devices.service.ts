@@ -184,13 +184,13 @@ export class DevicesService {
     return users.map(reachOf);
   }
 
-  async detail(deviceId: string): Promise<DeviceDetailView> {
+  async detail(deviceId: string, viewer: Viewer): Promise<DeviceDetailView> {
     const device = await this.db.device.findUnique({ where: { deviceId }, include: HELD });
     if (!device) {
       throw new NotFoundException("DEVICE_NOT_FOUND");
     }
     const events = await this.db.deviceEvent.findMany({
-      where: { deviceId },
+      where: { deviceId, ...(viewer.role === "USER" ? { ownerId: viewer.userId } : {}) },
       orderBy: { id: "desc" },
       take: EVENTS_SHOWN,
     });
@@ -247,7 +247,7 @@ export class DevicesService {
       });
       result.added.push(device.deviceId);
       this.announce("device", device);
-      await this.ops.syncPin(device.deviceId, { handedOver: (was?.ownerId ?? null) !== device.ownerId });
+      await ((was?.ownerId ?? null) !== device.ownerId ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
     }
     await this.audit.record({
       actorId: viewer.userId,
@@ -264,6 +264,8 @@ export class DevicesService {
     if (body.ownerId && !(await this.db.user.count({ where: { id: body.ownerId, role: "USER", active: true } }))) {
       throw new BadRequestException("OWNER_NOT_FOUND");
     }
+    const waiting = await this.db.device.findMany({ where: { deviceId: { in: body.deviceIds }, status: "PENDING" }, select: { deviceId: true } });
+    const taken = new Set(waiting.map((one) => one.deviceId));
     await this.db.device.updateMany({
       where: { deviceId: { in: body.deviceIds }, status: "PENDING" },
       data: {
@@ -283,7 +285,7 @@ export class DevicesService {
         meta: { ownerId: device.ownerId, chip: device.chip, board: device.board },
       });
       this.announce("device", device);
-      await this.ops.syncPin(device.deviceId);
+      await (taken.has(device.deviceId) && device.ownerId ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
     }
     return this.views(devices);
   }
@@ -309,7 +311,7 @@ export class DevicesService {
       meta: trail(before, { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board }),
     });
     this.announce("device", device);
-    await this.ops.syncPin(deviceId, { handedOver: before.ownerId !== device.ownerId });
+    await (before.ownerId !== device.ownerId ? this.ops.handOver(deviceId) : this.ops.syncPin(deviceId));
     const [view] = await this.views([device]);
     return view;
   }
@@ -337,7 +339,7 @@ export class DevicesService {
         meta: trail(was.get(device.deviceId) ?? {}, patch),
       });
       this.announce("device", device);
-      await this.ops.syncPin(device.deviceId, { handedOver: was.get(device.deviceId)?.ownerId !== device.ownerId });
+      await (was.get(device.deviceId)?.ownerId !== device.ownerId ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
     }
     return { updated: after.map((one) => one.deviceId).sort() };
   }
@@ -410,6 +412,7 @@ export class DevicesService {
         speakerId: speakerId ?? null,
         payload: message.payload as unknown as Prisma.InputJsonValue,
         receivedAt: message.receivedAt,
+        ownerId: device.ownerId,
       },
     });
     this.publish("event", device, message.payload);
@@ -483,8 +486,9 @@ export class DevicesService {
     const levelPeak = Math.max(...samples.map((one) => one.levelDbfs));
     const gainSum = samples.reduce((sum, one) => sum + one.gainDb, 0);
     await this.db.$executeRaw`
-      INSERT INTO "Telemetry" ("deviceId", "minute", "samples", "voicedSamples", "levelDbfsSum", "levelDbfsPeak", "gainDbSum")
-      VALUES (${message.deviceId}, ${minute}, ${samples.length}, ${voiced}, ${levelSum}, ${levelPeak}, ${gainSum})
+      INSERT INTO "Telemetry" ("deviceId", "minute", "samples", "voicedSamples", "levelDbfsSum", "levelDbfsPeak", "gainDbSum", "ownerId")
+      VALUES (${message.deviceId}, ${minute}, ${samples.length}, ${voiced}, ${levelSum}, ${levelPeak}, ${gainSum},
+        (SELECT "ownerId" FROM "Device" WHERE "deviceId" = ${message.deviceId}))
       ON CONFLICT ("deviceId", "minute") DO UPDATE SET
         "samples" = "Telemetry"."samples" + EXCLUDED."samples",
         "voicedSamples" = "Telemetry"."voicedSamples" + EXCLUDED."voicedSamples",

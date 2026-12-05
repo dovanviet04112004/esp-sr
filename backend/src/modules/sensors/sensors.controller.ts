@@ -3,6 +3,7 @@ import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger"
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { Scoped } from "../../common/decorators/scoped.decorator.js";
+import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import { SensorSeriesDto, SensorSeriesView } from "./dto/sensors.dto.js";
 import { SensorsService } from "./sensors.service.js";
 
@@ -23,7 +24,7 @@ export class SensorsController {
   })
   @ApiOkResponse({ type: SensorSeriesView, description: "Chuỗi theo khoảng và đường đi" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
-  series(@Param("deviceId") deviceId: string, @Query() query: SensorSeriesDto): Promise<SensorSeriesView> {
-    return this.sensors.series(deviceId, query.hours);
+  series(@Param("deviceId") deviceId: string, @Query() query: SensorSeriesDto, @CurrentViewer() viewer: Viewer): Promise<SensorSeriesView> {
+    return this.sensors.series(deviceId, query.hours, viewer);
   }
 }

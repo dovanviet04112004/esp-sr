@@ -155,7 +155,7 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
   async edit(viewer: Viewer, captureId: string, texts: string[]): Promise<TranscriptPayload> {
     const capture = await this.db.capture.findUnique({
       where: { id: captureId },
-      select: { id: true, deviceId: true, noteKey: true, transcript: true, device: { select: { ownerId: true } } },
+      select: { id: true, deviceId: true, noteKey: true, transcript: true, ownerId: true },
     });
     const held = transcriptSchema.safeParse(capture?.transcript);
     if (!capture?.noteKey || !held.success) {
@@ -193,11 +193,11 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     return checked.data;
   }
 
-  private tell(capture: { id: string; deviceId: string; device: { ownerId: string | null } }): void {
+  private tell(capture: { id: string; deviceId: string; ownerId: string | null }): void {
     this.bus.emit(BOARD_FEED, {
       feed: "capture",
       deviceId: capture.deviceId,
-      ownerId: capture.device.ownerId,
+      ownerId: capture.ownerId,
       active: true,
       body: { id: capture.id },
     } satisfies BoardFeed);
@@ -206,7 +206,7 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
   private async hear(job: Job<NoteJob>): Promise<void> {
     const capture = await this.db.capture.findUnique({
       where: { id: job.data.captureId },
-      select: { id: true, deviceId: true, noteKey: true, device: { select: { ownerId: true } } },
+      select: { id: true, deviceId: true, noteKey: true, ownerId: true },
     });
     if (!capture?.noteKey) {
       return;
@@ -247,7 +247,7 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
   private async realign(job: Job<NoteJob>): Promise<void> {
     const capture = await this.db.capture.findUnique({
       where: { id: job.data.captureId },
-      select: { id: true, deviceId: true, noteKey: true, transcript: true, device: { select: { ownerId: true } } },
+      select: { id: true, deviceId: true, noteKey: true, transcript: true, ownerId: true },
     });
     const heard = capture?.transcript as TranscriptPayload | null | undefined;
     if (!capture?.noteKey || !heard || heard.source !== "ASR" || heard.model.includes(MODEL_JOIN)) {

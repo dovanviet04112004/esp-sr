@@ -207,7 +207,7 @@ export class ClaimsService {
       meta: { ownerId: userId },
     });
     await this.devices.republish(deviceId);
-    await this.ops.syncPin(deviceId);
+    await this.ops.handOver(deviceId);
   }
 
   private async strike(hash: string, deviceId: string): Promise<void> {

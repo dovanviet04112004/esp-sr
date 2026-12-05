@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { speakerRosterSchema } from "../../common/generated/speaker_roster.js";
@@ -15,6 +16,8 @@ const VERSION_MAX = speakerSetSchema.shape.version.maxValue ?? Number.MAX_SAFE_I
 /** The speaker list of one board, sent retained on down/speakers from the list the board last reported (KEHOACH 3.17, 10.6). */
 @Injectable()
 export class SpeakersService {
+  private readonly log = new Logger(SpeakersService.name);
+
   constructor(
     private readonly db: PrismaService,
     private readonly mqtt: MqttService,
@@ -53,5 +56,22 @@ export class SpeakersService {
       meta: { version: list.version, check: list.check, kept: ids, removed: [...known].filter((id) => !ids.includes(id)) },
     });
     return { version: list.version, sentAt: new Date().toISOString() };
+  }
+
+  /** A board handed to someone else drops every voice it holds and stops checking voices (KEHOACH 10.7); a board away
+   *  takes the list kept on down/speakers when it comes back. */
+  async forget(deviceId: string): Promise<void> {
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { snapshot: { select: { roster: true } } } });
+    if (!device) {
+      return;
+    }
+    const held = speakerRosterSchema.safeParse(device.snapshot?.roster);
+    const list: SpeakerSetPayload = { version: nextVersion(Date.now(), held.success ? held.data.version : null, VERSION_MAX), check: false, speakers: [] };
+    await this.db.deviceSnapshot.updateMany({ where: { deviceId }, data: { roster: Prisma.DbNull, rosterAt: null } });
+    try {
+      await this.mqtt.send("speakers", deviceId, list);
+    } catch (error) {
+      this.log.warn(`voices of ${deviceId} not dropped: ${(error as Error).message}`);
+    }
   }
 }
