@@ -27,9 +27,13 @@ const HEADER_SLACK_BYTES = 4096;
 const HOLDING = new Set(["ACCEPTED", "REVIEW", "PENDING"]);
 const FILLED = new Set(["ACCEPTED", "REVIEW"]);
 
-type Opened = RecordingSession & { speaker: { id: string; code: string; name: string | null }; openedBy: { name: string } | null };
-const SESSION_WITH = { speaker: { select: { id: true, code: true, name: true } }, openedBy: { select: { name: true } } } as const;
 const DEVICE_SHOWN = { deviceId: true, name: true, online: true } as const;
+type Opened = RecordingSession & {
+  speaker: { id: string; code: string; name: string | null };
+  openedBy: { name: string } | null;
+  device: { deviceId: string; name: string | null; online: boolean } | null;
+};
+const SESSION_WITH = { speaker: { select: { id: true, code: true, name: true } }, openedBy: { select: { name: true } }, device: { select: DEVICE_SHOWN } } as const;
 
 /** Recording sessions (KEHOACH 10.7): a speaker with a valid consent, phrases, styles and takes; each sample comes in as a
  *  WAV made in the browser, or from the session's board through BoardWorkService, and goes to the samples queue. */
@@ -95,6 +99,8 @@ export class RecordingService {
     const where: Prisma.RecordingSessionWhereInput = {
       ...(query.speakerId ? { speakerId: query.speakerId } : {}),
       ...(query.open === undefined ? {} : { closedAt: query.open ? null : { not: null } }),
+      ...(query.deviceId ? { deviceId: query.deviceId } : {}),
+      ...(query.source ? { source: query.source } : {}),
     };
     const [rows, total] = await Promise.all([
       this.db.recordingSession.findMany({ where, orderBy: [{ openedAt: "desc" }, { id: "desc" }], skip: query.skip, take: query.take, include: SESSION_WITH }),
@@ -116,10 +122,9 @@ export class RecordingService {
     if (!session) {
       throw new NotFoundException("SESSION_NOT_FOUND");
     }
-    const [phrases, samples, device] = await Promise.all([
+    const [phrases, samples] = await Promise.all([
       this.db.phrase.findMany({ where: { id: { in: session.phraseIds } }, select: { id: true, text: true, kind: true } }),
       this.db.sample.findMany({ where: { sessionId: id }, orderBy: { createdAt: "desc" }, include: SAMPLE_WITH }),
-      session.deviceId ? this.db.device.findUnique({ where: { deviceId: session.deviceId }, select: DEVICE_SHOWN }) : null,
     ]);
     const latest = new Map<string, HeldSample>();
     for (const sample of samples) {
@@ -144,7 +149,6 @@ export class RecordingService {
       takes: session.takes,
       maxSeconds: this.maxMs / MS_PER_S,
       slots,
-      device,
     };
   }
 
@@ -235,6 +239,7 @@ export class RecordingService {
       openedAt: session.openedAt.toISOString(),
       closedAt: session.closedAt?.toISOString() ?? null,
       openedBy: session.openedBy?.name ?? null,
+      device: session.device,
     };
   }
 

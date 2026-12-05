@@ -44,6 +44,16 @@ export class ListSessionsDto extends OffsetPageDto {
   @Transform(asFlag)
   @IsBoolean()
   open?: boolean;
+
+  @ApiPropertyOptional({ description: "Chỉ phiên thu trên board này (KẾ HOẠCH §10.7)", example: "sr-30eda01e4630" })
+  @IsOptional()
+  @Matches(DEVICE_ID)
+  deviceId?: string;
+
+  @ApiPropertyOptional({ enum: RecordingSource, enumName: "RecordingSource", description: "Chỉ phiên của nguồn này", example: "BOARD" })
+  @IsOptional()
+  @IsEnum(RecordingSource)
+  source?: RecordingSource;
 }
 
 export class UploadSampleDto {
@@ -63,17 +73,6 @@ export class UploadSampleDto {
   take!: number;
 }
 
-export class SessionDeviceView {
-  @ApiProperty({ description: "Mã board", example: "sr-30eda01e4630" })
-  deviceId!: string;
-
-  @ApiPropertyOptional({ nullable: true, description: "Tên đặt cho board", example: "Board kho" })
-  name!: string | null;
-
-  @ApiProperty({ description: "Board có đang nối không", example: true })
-  online!: boolean;
-}
-
 export class SessionSlotView {
   @ApiProperty({ format: "uuid", description: "Câu của ô", example: ID_EXAMPLE })
   phraseId!: string;
@@ -86,6 +85,17 @@ export class SessionSlotView {
 
   @ApiPropertyOptional({ type: SampleView, nullable: true, description: "Mẫu mới nhất của ô; null khi chưa thu" })
   sample!: SampleView | null;
+}
+
+export class SessionDeviceView {
+  @ApiProperty({ description: "Mã board", example: "sr-30eda01e4630" })
+  deviceId!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên đặt cho board", example: "Board kho" })
+  name!: string | null;
+
+  @ApiProperty({ description: "Board có đang nối không", example: true })
+  online!: boolean;
 }
 
 export class SessionRowView {
@@ -112,6 +122,9 @@ export class SessionRowView {
 
   @ApiPropertyOptional({ nullable: true, description: "Tên người mở phiên", example: "Kỹ sư Một" })
   openedBy!: string | null;
+
+  @ApiPropertyOptional({ type: SessionDeviceView, nullable: true, description: "Board của phiên thu trên board; null với micro của trình duyệt" })
+  device!: SessionDeviceView | null;
 }
 
 export class SessionView extends SessionRowView {
@@ -129,10 +142,6 @@ export class SessionView extends SessionRowView {
 
   @ApiProperty({ type: [SessionSlotView], description: "Mọi ô theo thứ tự nhắc: câu, rồi kiểu, rồi lần" })
   slots!: SessionSlotView[];
-
-  @ApiPropertyOptional({ type: SessionDeviceView, nullable: true, description: "Board thu của phiên; null với micro của trình duyệt" })
-  device!: SessionDeviceView | null;
-
 }
 
 export class SessionPageView {
