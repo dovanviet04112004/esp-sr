@@ -5843,6 +5843,9 @@ khác và nhận `RELEASE_VERSION_TAKEN`: tăng `PROJECT_VER` trong một commit
 model như bước `models-pack` (§10.9) rồi gửi với `minFwVersion` là `PROJECT_VER` của commit, hay `MIN_FW=`.
 
 **Rollout** (chủ repo 04/12, như face attendance §7.7: một nút cho cả đội, một nút cho một máy, cả hai nằm ở Thiết bị).
+Một board **cũ hơn** một bản khi: firmware so theo số `X.Y.Z`, nên board chạy bản mới hơn bản phát hành mới nhất (dựng
+tay rồi nạp qua cáp hay `make ota`) không bao giờ bị mời hạ bản (05/12: board C chạy 0.1.2 bị mời 0.1.0); ảnh model và ảnh
+thị giác mang mã nội dung, không thứ tự, nên khác bản mới nhất là cũ hơn.
 `ADMIN` hay `ENGINEER` bấm ở ba chỗ, và chỉ ba chỗ:
 
 - **Thẻ Bản mới nhất** ở cột phải của danh sách Thiết bị: mỗi đích (chip và board, như ESP32-S3 · board C) vài dòng bản
