@@ -142,6 +142,7 @@ giữ; cột "Cách kiểm" là thứ chạy để xác nhận.
 | 8.34 | `trang_task` đọc nửa trạng thái mạng lúc `sys_evt` đang ghi | `s_wifi` chép dưới spinlock cả hai phía, không gọi gì bên trong; bản ghi quét của driver đọc ở `net_task` rồi mới chép vào dưới khoá | đọc `net_wifi` | ⏳ |
 | 8.35 | Đổi độ nhạy gọi hay âm lượng giữa một bước của `nhan_task` hay một khối của `noi_task` | `s_wake_th`, `s_volume` là biến nguyên tử, `dieu_task` ghi, task dùng đọc ở đầu bước hay khối; các ngưỡng phụ của `wake` dựng lại trong `nhan_task`; giá trị từ trang và từ máy chủ cùng qua `q_cmd` tới `dieu_task`, lần sau thắng | đọc `svc_listen`, `svc_speak`, `set_config` | ⏳ |
 | 8.36 | DNS của Wi-Fi riêng chặn `trang_task`, hay còn mở khi Wi-Fi riêng tắt | socket UDP không chặn, mở khi `net_wifi_state` báo Wi-Fi riêng bật, đóng khi tắt, chỉ `trang_task` chạm nó; mỗi bước đọc hết gói đang chờ rồi trả về | đọc `captive_dns.c`; trên board C điện thoại Android và iOS nối Wi-Fi riêng thấy trang tự bật | ⏳ |
+| 8.37 | Task `mdns` của thư viện lấy RAM nội của `detect`, hay trả lời giữa lúc Wi-Fi đổi mạng | `espressif/mdns` tạo task ngăn xếp ở PSRAM, cấp bộ nhớ ở PSRAM (`MDNS_TASK_CREATE_FROM_SPIRAM`, `MDNS_MEMORY_ALLOC_SPIRAM`), ưu tiên 1 ở nhân 0; nó tự theo sự kiện IP của netif mặc định, không task nào của dự án gọi vào nó sau `net_wifi_enable_setup`; không chạm flash | đọc `sdkconfig.board_c`, `net_wifi_enable_setup`; trên board C RAM nội lúc nối mạng trước và sau khi bật | ⏳ |
 
 ## 9. Khoá
 
