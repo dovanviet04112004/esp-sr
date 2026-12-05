@@ -5500,8 +5500,16 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
 (ADR-1002 của repo ấy). Điện thoại nối Wi-Fi của board hay cùng mạng với board, mở `http://<ip>/`; hệ web hiện địa chỉ
 ấy ở thẻ Trang của board của trang board, từ `ip` của `up/status`.
 
-- **Vào trang**: mã PIN 6 số. Hệ web đặt mã và hiện nó ở thẻ Trang của board cho quản trị và chủ board; đổi mã gửi
-  `SET_CONFIG` `web/pin`, board giữ ở NVS. Board chưa có mã thì trang chỉ nói cách đặt mã, không mở gì.
+- **Vào trang**: tab **Thu mẫu** mở ngay, không hỏi gì (chủ repo 05/12): board chỉ thu câu hệ web đã giao, và kêu hai
+  tiếng, sáng đèn trước mỗi lần thu, nên người đứng cạnh luôn biết. Tab **Cài đặt** hỏi mã PIN 6 số: `api` đặt mã khi
+  board có chủ và hiện nó ở thẻ Trang của board cho quản trị và chủ board; đổi mã gửi `SET_CONFIG` `web/pin`, board giữ ở
+  NVS.
+- **Lần đầu** (E16-T26, E16-T36, chủ repo 05/12): board chưa có Wi-Fi thì phát Wi-Fi riêng `esp-sr-<4 ký tự cuối của mã
+  board>`, mở, chỉ trong lúc chưa có Wi-Fi, và trả mọi tên miền về chính nó, nên điện thoại nối vào là trang tự bật lên.
+  Board chưa có chủ nên trang không hỏi PIN: bước 1 Wi-Fi (quét, chọn, mật khẩu), board nối mạng nhà và trang báo địa chỉ
+  mới; bước 2 **Liên kết tài khoản** (§10.6): link nhận máy và mã QR; người dùng nối điện thoại lại Wi-Fi nhà, mở link, tạo
+  tài khoản bằng số điện thoại hay đăng nhập; board có chủ thì `api` đặt mã PIN của Cài đặt. Wi-Fi riêng tắt một phút sau khi
+  board nối được mạng nhà.
 - **Thu mẫu** (E16-T27): danh sách người chờ thu từ `sample_plan`; người thu chọn tên mình, trang hiện ô kế tiếp: câu to,
   lời nhắc kiểu đọc, lần. Bấm **Thu**: board kêu hai tiếng rồi thu sau AFE; bấm **Dừng** khi đọc xong, tới `seconds` thì
   tự dừng (§3.19). Mẫu đi như mục nhật ký không ảnh, `sampleId` là `takeId`; trang hiện đang gửi, đang kiểm, rồi **đạt**
@@ -5522,10 +5530,10 @@ cho mọi bên đọc ghi nó (`tools/gen_contracts.py`), như mọi tin MQTT; k
 | Chặng | Đường | Tin |
 |---|---|---|
 | Máy chủ ↔ board | chỉ MQTT (§7.3): máy chủ không gọi HTTP vào board, board không mở đường nào khác về máy chủ | xuống: `sample_plan` (retained), `sample_result`, `ack`, `SET_CONFIG` `web/pin`; lên: `note` (khúc WAV), `record` (`SAMPLE`, `sampleId` là `takeId`), `status` (`ip`), `event` (`ERROR` `SAMPLE_FAIL`) |
-| Trang của board ↔ board | HTTP và một WebSocket trên LAN; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `POST /api/login` thân `web_login` (`pin`), trả `web_session` (`token`, hạn); `GET /api/ws?token=` mở WebSocket: board đẩy `web_state` (việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, board có nối máy chủ không) mỗi khi một trong chúng đổi; trang gửi `web_action` (`RECORD` với `takeId`, `STOP`). Lỗi là `web_error` (`code`) |
+| Trang của board ↔ board | HTTP và một WebSocket trên LAN; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `GET /api/ws` mở WebSocket, không cần mã: board đẩy `web_state` (mã board, việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, board có nối máy chủ không) mỗi khi một trong chúng đổi; trang gửi `web_action` (`RECORD` với `takeId`, `STOP`). `POST /api/login` thân `web_login` (`pin`) trả `web_session` (`token`, hạn) chỉ để mở Cài đặt; lệnh cài đặt mang token ấy (E16-T26). Lỗi là `web_error` (`code`) |
 
 Mã lỗi và trạng thái là một bảng chung: lý do của `sample_result` như §10.8; mã của trang board: `PIN_UNSET` (board chưa có
-mã), `PIN_WRONG`, `PIN_LOCKED` (sai 5 lần, khoá 5 phút), `TOKEN_EXPIRED` (30 phút không dùng), `TAKE_UNKNOWN` (`takeId` không
+mã), `PIN_WRONG`, `PIN_LOCKED` (sai 5 lần, khoá 5 phút), `TOKEN_EXPIRED` (phiên Cài đặt 30 phút không dùng), `TAKE_UNKNOWN` (`takeId` không
 có trong việc thu đang giữ), `VISION_BUSY` (board đang chụp hay đang thu), `NOT_RECORDING`, `SAMPLE_FAIL` (không có thẻ hay
 ghi thẻ hỏng). Hệ web và trang board đổi mã ra câu tiếng Việt; tin không bao giờ mang chữ cho người đọc.
 
