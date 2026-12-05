@@ -3,7 +3,7 @@ import { PhraseKind, SampleSource, SampleStatus, SampleStyle } from "@prisma/cli
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
-import { BATCH_MAX } from "../../devices/dto/device.dto.js";
+import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
 import { TranscriptView } from "../../captures/dto/capture.dto.js";
 
 const SEARCH_MAX = 64;
@@ -43,6 +43,11 @@ export class SampleFilterDto {
   @IsOptional()
   @IsEnum(SampleSource)
   source?: SampleSource;
+
+  @ApiPropertyOptional({ description: "Chỉ mẫu thu qua board này", example: "sr-30eda01e4630" })
+  @IsOptional()
+  @Matches(DEVICE_ID)
+  deviceId?: string;
 }
 
 export class ListSamplesDto extends IntersectionType(OffsetPageDto, SampleFilterDto) {

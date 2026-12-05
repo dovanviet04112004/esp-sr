@@ -210,6 +210,7 @@ export class SamplesService {
       ...(query.sessionId ? { sessionId: query.sessionId } : {}),
       ...(query.style ? { style: query.style } : {}),
       ...(query.source ? { source: query.source } : {}),
+      ...(query.deviceId ? { deviceId: query.deviceId } : {}),
       ...(status ? { status } : {}),
       ...(matched ? { id: { in: matched } } : {}),
     };

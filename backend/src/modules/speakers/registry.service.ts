@@ -110,11 +110,25 @@ export class RegistryService {
     return { rows: await this.rows(rows), total };
   }
 
+  /** How many people stand in each consent state, and the voices of those not erased, so the list shows what it lacks. */
   async counts(): Promise<SpeakerCountsView> {
-    const counts: SpeakerCountsView = { all: 0, VALID: 0, EXPIRED: 0, REVOKED: 0, NONE: 0 };
+    const counts: SpeakerCountsView = {
+      all: 0,
+      VALID: 0,
+      EXPIRED: 0,
+      REVOKED: 0,
+      NONE: 0,
+      gender: { MALE: 0, FEMALE: 0, unknown: 0 },
+      region: { BAC: 0, TRUNG: 0, NAM: 0, unknown: 0 },
+    };
     for (const state of (await this.states()).values()) {
       counts.all += 1;
       counts[state] += 1;
+    }
+    const voices = await this.db.speaker.groupBy({ by: ["gender", "region"], where: { erasedAt: null }, _count: { _all: true } });
+    for (const one of voices) {
+      counts.gender[one.gender ?? "unknown"] += one._count._all;
+      counts.region[one.region ?? "unknown"] += one._count._all;
     }
     return counts;
   }

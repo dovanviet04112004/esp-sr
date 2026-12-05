@@ -222,6 +222,31 @@ export class SpeakerPageView {
   total!: number;
 }
 
+export class GenderCountsView {
+  @ApiProperty({ description: "Giọng nam", example: 12 })
+  MALE!: number;
+
+  @ApiProperty({ description: "Giọng nữ", example: 18 })
+  FEMALE!: number;
+
+  @ApiProperty({ description: "Chưa ghi giọng", example: 2 })
+  unknown!: number;
+}
+
+export class RegionCountsView {
+  @ApiProperty({ description: "Miền Bắc", example: 10 })
+  BAC!: number;
+
+  @ApiProperty({ description: "Miền Trung", example: 5 })
+  TRUNG!: number;
+
+  @ApiProperty({ description: "Miền Nam", example: 15 })
+  NAM!: number;
+
+  @ApiProperty({ description: "Chưa ghi vùng", example: 2 })
+  unknown!: number;
+}
+
 export class SpeakerCountsView {
   @ApiProperty({ description: "Mọi người nói trong sổ", example: 12 })
   all!: number;
@@ -237,6 +262,12 @@ export class SpeakerCountsView {
 
   @ApiProperty({ description: "Chưa có phiếu", example: 1 })
   NONE!: number;
+
+  @ApiProperty({ type: GenderCountsView, description: "Người chưa bị xoá giọng theo giọng nam, nữ, chưa ghi" })
+  gender!: GenderCountsView;
+
+  @ApiProperty({ type: RegionCountsView, description: "Người chưa bị xoá giọng theo vùng giọng, chưa ghi" })
+  region!: RegionCountsView;
 }
 
 export class ErasedSpeakerView {

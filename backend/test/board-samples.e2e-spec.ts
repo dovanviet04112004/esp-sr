@@ -253,22 +253,24 @@ describe("recording work given to boards and done on their own page (e2e)", () =
       ],
     );
     assert.deepEqual([preview.body.given, preview.body.replaced, preview.body.skipped], [1, 0, 2]);
+    // Other suites may add phrases while this one runs: the sums must hold whatever the count.
+    assert.ok(preview.body.phrases >= 2);
     assert.deepEqual(
-      [preview.body.phrases, (preview.body.styles as string[]).length, preview.body.takes, preview.body.perPerson],
-      [2, 2, 1, 4],
-      "two phrases, two styles, one take: four takes each",
+      [(preview.body.styles as string[]).length, preview.body.takes, preview.body.perPerson],
+      [2, 1, preview.body.phrases * 2],
+      "every phrase in two styles, one take each",
     );
     assert.equal(preview.body.wake + preview.body.commands, preview.body.phrases);
     assert.equal(plans().length, 0, "a preview gives nothing");
     const chosen = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, styles: ["HIGH_PITCH", "NEAR"], takes: 2 });
     assert.deepEqual(
       [chosen.body.styles, chosen.body.takes, chosen.body.perPerson, chosen.body.perPersonSeconds],
-      [["HIGH_PITCH", "NEAR"], 2, 8, 80],
-      "the styles and takes picked, two phrases × two styles × two takes",
+      [["HIGH_PITCH", "NEAR"], 2, chosen.body.phrases * 4, chosen.body.phrases * 40],
+      "the styles and takes picked: every phrase × two styles × two takes, ten seconds a take",
     );
     assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, styles: ["SHOUT"] })).status, 400);
     const bare = await as("engineer").post("/api/recording/work").send({ deviceIds: [], dryRun: true });
-    assert.deepEqual([bare.status, bare.body.phrases, bare.body.given], [200, 2, 0], "what each person reads shows before any board is picked");
+    assert.deepEqual([bare.status, bare.body.phrases >= 2, bare.body.given], [200, true, 0], "what each person reads shows before any board is picked");
     const nothing = await as("engineer").post("/api/recording/work").send({ deviceIds: [] });
     assert.deepEqual([nothing.status, nothing.body.message, nothing.body.fields], [400, "VALIDATION_FAILED", ["deviceIds"]], "no board, nothing to give");
     const recording = await as("engineer").get(`/api/devices?recording=true&search=${run}`);
@@ -285,7 +287,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal(given.body.given, 2);
     const plan = plans().at(-1);
     assert.ok(plan);
-    assert.deepEqual(plan.work, { phrases: 2, styles: 2, takes: 1 }, "the page can invite sign-ups before anyone has");
+    assert.deepEqual(plan.work, { phrases: given.body.phrases, styles: 2, takes: 1 }, "the page can invite sign-ups before anyone has");
     assert.deepEqual([plan.people, plan.items], [[], []]);
     assert.equal(sent.filter((one) => one.topic === "sample_plan" && one.deviceId === boardB).length, 0, "a board that cannot record gets nothing");
     assert.equal(await db.notification.count({ where: { userId: users.owner.id, kind: "SAMPLE_REQUEST" } }), 1, "the owner hears of it");
@@ -313,9 +315,12 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     const plan = plans().at(-1);
     assert.ok(plan);
     assert.deepEqual(plan.people.map((one) => one.code), [lan.code]);
+    const styles = plan.items.map((one) => one.style);
+    const order = ["NORMAL", "FAR"];
+    assert.ok(styles.includes("NORMAL") && styles.includes("FAR"));
     assert.deepEqual(
-      plan.items.map((one) => one.style),
-      ["NORMAL", "NORMAL", "FAR", "FAR"],
+      styles,
+      [...styles].sort((a, b) => order.indexOf(a) - order.indexOf(b)),
       "every phrase in one style before the next, so a person moves only when the style changes",
     );
     assert.equal(plan.seconds, 8);
@@ -345,6 +350,9 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     const men = await as("engineer").get(`/api/speakers?gender=MALE&search=${run}`);
     assert.equal(men.status, 200, men.text);
     assert.deepEqual((men.body.rows as { code: string }[]).map((one) => one.code), [minh.code], "the registry filters by voice");
+    const counted = await as("engineer").get("/api/speakers/counts");
+    assert.equal(counted.status, 200, counted.text);
+    assert.ok(counted.body.gender.MALE >= 1 && counted.body.gender.FEMALE >= 10 && counted.body.region.BAC >= 2, "people counted by voice and region");
   });
 
   it("keeps a sample the board's page recorded for a slot, judges it down to the page, and opens the slot again", async () => {
@@ -383,6 +391,9 @@ describe("recording work given to boards and done on their own page (e2e)", () =
 
     await record(first.takeId, file);
     assert.equal(await db.sample.count({ where: { deviceId: board } }), 1, "a resend keeps nothing more");
+    const ofBoard = await as("engineer").get(`/api/samples?deviceId=${board}`);
+    assert.deepEqual([ofBoard.status, ofBoard.body.total], [200, 1], "samples filter by the board that recorded them");
+    assert.equal((await as("engineer").get(`/api/samples?deviceId=${boardB}`)).body.total, 0);
     const strayed = await record("console", wav(0.5));
     assert.deepEqual(acks().at(-1), { boot: BOOT, captureSeq: strayed }, "what no slot waits for is acked all the same");
     assert.equal(await db.sample.count({ where: { deviceId: board } }), 1);
@@ -516,7 +527,9 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     const now = (await listed("engineer")).body as Listed;
     assert.ok(now.work && now.work.id !== held.work.id);
     assert.equal(now.work.people, ready, "everyone signed up with a valid consent has a part of the new work");
-    assert.deepEqual(plans().at(-1)?.work, { phrases: 1, styles: 2, takes: 1 });
+    const wakeWork = await db.boardWork.findFirstOrThrow({ where: { deviceId: board, closedAt: null } });
+    assert.ok(wakeWork.phraseIds.includes(phraseIds[0] ?? "") && !wakeWork.phraseIds.includes(phraseIds[1] ?? ""), "wake words only");
+    assert.deepEqual(plans().at(-1)?.work, { phrases: wakeWork.phraseIds.length, styles: 2, takes: 1 });
 
     const off = await as("engineer").delete(`/api/devices/${board}/recorders/${speakers[0]?.id}`);
     assert.equal(off.status, 204, off.text);
