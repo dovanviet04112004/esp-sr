@@ -1,21 +1,24 @@
 "use client";
 
-import { Banner, Checkbox, LayerDialog, Radio, Select } from "@cloudflare/kumo";
+import { Banner, Checkbox, Input, LayerDialog, Radio, Select } from "@cloudflare/kumo";
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { hasCamera } from "@/components/devices/device-cards";
-import { useSampleWords, type SampleStyle } from "@/components/samples/shared";
+import { StylePicker, TakesPicker, useSampleWords, type SampleStyle, type SpeakerRow } from "@/components/samples/shared";
+import { useSettled } from "@/components/ui/filter-bar";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { SAMPLE_KEYS, type DeviceRow, type Page } from "@/lib/socket";
 
-// Boards a person may be given work on: a picker, so one page of them is enough.
+// Boards a person may be given work on, and people to pick: pickers, so one page of each is enough.
 const kBoardsTake = 200;
+const kPeopleTake = 50;
+const kSecondsPerMinute = 60;
 const PHRASES = ["ALL", "WAKE", "COMMAND"] as const;
 type Phrases = (typeof PHRASES)[number];
 
@@ -35,6 +38,7 @@ interface Assigned {
   styles: SampleStyle[];
   takes: number;
   perPerson: number;
+  perPersonSeconds: number;
   examples: { wake: string[]; commands: string[] };
   assigned: AssignPerson[];
   skipped: AssignPerson[];
@@ -47,6 +51,7 @@ export interface Recorder {
   sessionId: string | null;
   done: number;
   total: number;
+  nextStyle: SampleStyle | null;
   addedAt: string;
 }
 
@@ -72,8 +77,8 @@ export function useRecordingBoards(enabled = true) {
 
 const free = (one: Recorder) => one.consent === "VALID" && one.sessionId === null;
 
-/** Giao thu trên board: the chosen people get work on a board and record it on the board's own page, as face attendance
- *  assigns people to a kiosk (KEHOACH 10.7). It says first which phrases, read how, how many takes, and who is left out. */
+/** Giao thu: who records on a board, which phrases, read in which styles and how many takes, said in full before
+ *  anything is given (KEHOACH 10.7). Opened from a board it picks people; from the speakers list they are given. */
 export function AssignToBoard({
   speakerIds: given,
   deviceId: fixedBoard,
@@ -94,24 +99,29 @@ export function AssignToBoard({
   const boards = useRecordingBoards();
   const [chosen, setChosen] = useState(fixedBoard ?? "");
   const [phrases, setPhrases] = useState<Phrases>("ALL");
-  const [unpicked, setUnpicked] = useState<string[]>([]);
+  const [styles, setStyles] = useState<SampleStyle[] | null>(null);
+  const [takes, setTakes] = useState<number | null>(null);
+  const [picked, setPicked] = useState<string[] | null>(null);
   const board = chosen || boards.data?.[0]?.deviceId || "";
   const recorders = useRecorders(board, given === undefined);
-  const listed = given === undefined ? (recorders.data ?? []) : [];
-  const speakerIds = given ?? listed.filter((one) => free(one) && !unpicked.includes(one.speaker.id)).map((one) => one.speaker.id);
-  const boardName = (id: string) => {
-    const one = boards.data?.find((row) => row.deviceId === id);
-    return one?.name ?? id;
-  };
-  // The counts of every choice come from one preview of all phrases; who goes does not depend on the choice.
+  const speakerIds = given ?? picked ?? (recorders.data ?? []).filter(free).map((one) => one.speaker.id);
+  const boardName = (id: string) => boards.data?.find((row) => row.deviceId === id)?.name ?? id;
+  // The counts of every choice and the defaults come from one preview of all phrases; who goes does not depend on them.
   const preview = useQuery({
     queryKey: ["recording", "assign-preview", board, speakerIds.join(",")],
     enabled: board !== "",
     retry: false,
     queryFn: () => api<Assigned>("/recording/sessions/assign", { method: "POST", json: { speakerIds, deviceId: board, phrases: "ALL", dryRun: true } }),
   });
+  const seen = preview.data;
+  const pickedStyles = styles ?? seen?.styles ?? [];
+  const pickedTakes = takes ?? seen?.takes ?? 1;
   const give = useMutation({
-    mutationFn: () => api<Assigned>("/recording/sessions/assign", { method: "POST", json: { speakerIds, deviceId: board, phrases } }),
+    mutationFn: () =>
+      api<Assigned>("/recording/sessions/assign", {
+        method: "POST",
+        json: { speakerIds, deviceId: board, phrases, styles: pickedStyles, takes: pickedTakes },
+      }),
     onSuccess: (done) => {
       void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all });
       notify.done(t("given", { count: done.assigned.length, board: boardName(done.deviceId) }), t("givenHint"));
@@ -120,13 +130,14 @@ export function AssignToBoard({
     },
     onError: shownInline,
   });
-  const seen = preview.data;
   const will = seen?.assigned ?? [];
   const left = seen?.skipped ?? [];
   const who = (one: { name: string | null; code: string }) => one.name ?? one.code;
   const countOf = (one: Phrases) => (!seen ? 0 : one === "WAKE" ? seen.wake : one === "COMMAND" ? seen.commands : seen.phrases);
   const count = countOf(phrases);
-  const sample = (texts: string[], total: number) => texts.map((one) => `“${one}”`).join(", ") + (total > texts.length ? ", …" : "");
+  const total = count * pickedStyles.length * pickedTakes;
+  const secondsPerTake = seen && seen.perPerson > 0 ? seen.perPersonSeconds / seen.perPerson : 0;
+  const sample = (texts: string[], all: number) => texts.map((one) => `“${one}”`).join(", ") + (all > texts.length ? ", …" : "");
   const examplesOf = (one: Phrases) =>
     !seen ? undefined : one === "WAKE" ? sample(seen.examples.wake, seen.wake) : one === "COMMAND" ? sample(seen.examples.commands, seen.commands) : t("phrasesBoth");
 
@@ -136,7 +147,7 @@ export function AssignToBoard({
         <LayerDialog.Title>{fixedBoard ? t("assignHereTitle", { board: boardName(board) }) : t("assignTitle", { count: speakerIds.length })}</LayerDialog.Title>
         <LayerDialog.Description>{t("assignLead")}</LayerDialog.Description>
         <LayerDialog.Body>
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-6">
             {boards.data && boards.data.length === 0 ? (
               <Banner variant="alert" icon={<WarningCircleIcon weight="fill" />} title={t("noBoards")} description={t("noBoardsHint")} />
             ) : fixedBoard === undefined ? (
@@ -151,37 +162,7 @@ export function AssignToBoard({
               />
             ) : null}
 
-            {given === undefined ? (
-              <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-                <legend className="mb-2 p-0 font-medium">{t("people")}</legend>
-                {!recorders.data ? (
-                  <SkeletonLine minWidth={30} maxWidth={60} />
-                ) : listed.length === 0 || !listed.some(free) ? (
-                  <p className="m-0 text-pretty text-kumo-subtle">{listed.length === 0 ? t("peopleNone") : t("peopleNoneFree")}</p>
-                ) : null}
-                {listed.length > 0 ? (
-                  <ul className="m-0 flex max-h-56 list-none flex-col overflow-y-auto rounded-lg border border-kumo-hairline p-0">
-                    {listed.map((one) => (
-                      <li key={one.speaker.id} className="flex items-center justify-between gap-3 border-b border-kumo-hairline px-3 py-2 last:border-0">
-                        <Checkbox
-                          label={words.speaker(one.speaker)}
-                          checked={free(one) && !unpicked.includes(one.speaker.id)}
-                          disabled={!free(one)}
-                          onCheckedChange={(on) =>
-                            setUnpicked((now) => (on ? now.filter((id) => id !== one.speaker.id) : [...now, one.speaker.id]))
-                          }
-                        />
-                        {!free(one) ? (
-                          <span className="shrink-0 text-sm text-kumo-subtle tabular-nums">
-                            {one.consent !== "VALID" ? t("consentMissing") : t("busy", { done: one.done, total: one.total })}
-                          </span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </fieldset>
-            ) : null}
+            {given === undefined ? <PeoplePicker recorders={recorders.data} picked={speakerIds} onChange={setPicked} /> : null}
 
             <Radio.Group legend={t("phrases")} appearance="card" value={phrases} onValueChange={(next) => setPhrases(next as Phrases)}>
               {PHRASES.map((one) => (
@@ -195,13 +176,26 @@ export function AssignToBoard({
               ))}
             </Radio.Group>
 
+            {seen ? <StylePicker picked={pickedStyles} onChange={setStyles} /> : <SkeletonLine minWidth={40} maxWidth={80} />}
+            {seen ? <TakesPicker takes={pickedTakes} onChange={setTakes} /> : null}
+
             {seen ? (
               <div className="flex flex-col gap-1 rounded-lg bg-kumo-tint px-3 py-2.5">
                 <span className="font-medium">{t("each")}</span>
-                <span className="tabular-nums">{t("eachSum", { phrases: count, styles: seen.styles.length, takes: seen.takes, total: count * seen.styles.length * seen.takes })}</span>
-                <span className="text-sm text-pretty text-kumo-subtle">
-                  {t("eachStyles", { styles: seen.styles.map((one) => words.style(one).toLowerCase()).join(", ") })}
+                <span className="tabular-nums">
+                  {t("eachSum", {
+                    phrases: count,
+                    styles: pickedStyles.length,
+                    takes: pickedTakes,
+                    total,
+                    minutes: Math.max(1, Math.round((total * secondsPerTake) / kSecondsPerMinute)),
+                  })}
                 </span>
+                {pickedStyles.length > 0 ? (
+                  <span className="text-sm text-pretty text-kumo-subtle">
+                    {t("eachOrder", { order: pickedStyles.map((one) => words.style(one)).join(" → ") })}
+                  </span>
+                ) : null}
               </div>
             ) : null}
 
@@ -226,11 +220,73 @@ export function AssignToBoard({
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={give.isPending} disabled={will.length === 0 || !board || count === 0} onClick={() => give.mutate()}>
+          <LayerDialog.Actions.Primary
+            loading={give.isPending}
+            disabled={will.length === 0 || !board || count === 0 || pickedStyles.length === 0}
+            onClick={() => give.mutate()}
+          >
             {t("give", { count: will.length })}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
       </LayerDialog.Content>
     </LayerDialog.Root>
+  );
+}
+
+/** Ai thu: people with a valid consent, searched on the server; those who recorded on this board come first, and those
+ *  with work open here show why they cannot take more. */
+function PeoplePicker({
+  recorders,
+  picked,
+  onChange,
+}: {
+  recorders: Recorder[] | undefined;
+  picked: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const t = useTranslations("boardWork");
+  const words = useSampleWords();
+  const [typed, setTyped] = useState("");
+  const settled = useSettled(typed.trim());
+  const people = useQuery({
+    queryKey: ["speakers", "list", `consent=VALID&search=${settled}&pick`],
+    queryFn: () => api<Page<SpeakerRow>>(`/speakers?consent=VALID&take=${kPeopleTake}${settled ? `&search=${encodeURIComponent(settled)}` : ""}`),
+  });
+  const here = new Map((recorders ?? []).map((one) => [one.speaker.id, one]));
+  const rows = [...(people.data?.rows ?? [])].sort((a, b) => Number(here.has(b.id)) - Number(here.has(a.id)));
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+      <legend className="mb-2 p-0 font-medium">{t("people")}</legend>
+      <Input aria-label={t("peopleSearch")} placeholder={t("peopleSearch")} value={typed} onChange={(event) => setTyped(event.target.value)} />
+      <ul className="m-0 flex max-h-56 list-none flex-col overflow-y-auto rounded-lg border border-kumo-hairline p-0">
+        {!people.data ? (
+          <li className="p-3">
+            <SkeletonLine minWidth={30} maxWidth={60} />
+          </li>
+        ) : rows.length === 0 ? (
+          <li className="p-3 text-sm text-pretty text-kumo-subtle">{t("peopleNone")}</li>
+        ) : (
+          rows.map((one) => {
+            const mine = here.get(one.id);
+            const busy = mine !== undefined && mine.sessionId !== null;
+            return (
+              <li key={one.id} className="flex items-center justify-between gap-3 border-b border-kumo-hairline px-3 py-2 last:border-0">
+                <Checkbox
+                  label={words.speaker(one)}
+                  checked={!busy && picked.includes(one.id)}
+                  disabled={busy}
+                  onCheckedChange={(on) => onChange(on ? [...picked, one.id] : picked.filter((id) => id !== one.id))}
+                />
+                {busy ? (
+                  <span className="shrink-0 text-sm text-kumo-subtle tabular-nums">{t("busy", { done: mine.done, total: mine.total })}</span>
+                ) : mine ? (
+                  <span className="shrink-0 text-sm text-kumo-subtle">{t("recordedHere")}</span>
+                ) : null}
+              </li>
+            );
+          })
+        )}
+      </ul>
+    </fieldset>
   );
 }

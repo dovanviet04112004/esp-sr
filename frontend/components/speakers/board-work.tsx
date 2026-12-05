@@ -1,15 +1,14 @@
 "use client";
 
-import { Banner, Button, Checkbox, DropdownMenu, Input, LayerCard, LayerDialog } from "@cloudflare/kumo";
-import { ArrowRightIcon, CpuIcon, DotsThreeIcon, MicrophoneIcon, UserMinusIcon, UserPlusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { Banner, Button, DropdownMenu, LayerCard, LayerDialog } from "@cloudflare/kumo";
+import { ArrowRightIcon, CpuIcon, DotsThreeIcon, MicrophoneIcon, UserMinusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { useSampleWords, type SessionRow, type SpeakerRow } from "@/components/samples/shared";
+import { useSampleWords, type SessionRow } from "@/components/samples/shared";
 import { AssignToBoard, useRecorders, type Recorder } from "@/components/speakers/assign-dialog";
 import { Failed } from "@/components/ui/failed";
-import { useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
@@ -18,9 +17,8 @@ import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { SAMPLE_KEYS, type Page } from "@/lib/socket";
 
-// Open work of one person: a handful of boards at most, so one page holds it; people to add are picked from one page.
+// Open work of one person: a handful of boards at most, so one page holds it.
 const kWorkTake = 20;
-const kPeopleTake = 50;
 
 function useTakeOff() {
   const t = useTranslations("boardWork");
@@ -111,15 +109,14 @@ export function SpeakerBoardWork({ speakerId, canRecord }: { speakerId: string; 
 
 const free = (one: Recorder) => one.consent === "VALID" && one.sessionId === null;
 
-/** Người thu trên board này: the people recorded on a board, their consent and how far their work is; staff add people, give
- *  them work, cancel it and take them off, the owner only looks (KEHOACH 10.7). */
+/** Người thu trên board này: the people given work on a board, their consent, the style they are at and how far they are;
+ *  staff give work, which is how people join, cancel it and take them off; the owner only looks (KEHOACH 10.7). */
 export function BoardRecordersCard({ deviceId, board, staff }: { deviceId: string; board: string; staff: boolean }) {
   const t = useTranslations("boardWork");
   const words = useSampleWords();
   const router = useRouter();
   const recorders = useRecorders(deviceId);
   const cancel = useCancelWork();
-  const [adding, setAdding] = useState(false);
   const [giving, setGiving] = useState<string[] | "list" | null>(null);
   const [removing, setRemoving] = useState<Recorder | null>(null);
   const rows = recorders.data ?? [];
@@ -128,14 +125,9 @@ export function BoardRecordersCard({ deviceId, board, staff }: { deviceId: strin
       <LayerCard.Secondary className="justify-between">
         <span>{rows.length > 0 ? t("boardTitleCount", { count: rows.length }) : t("boardTitle")}</span>
         {staff ? (
-          <span className="flex items-center gap-1">
-            <Button variant="ghost" size="sm" icon={UserPlusIcon} onClick={() => setAdding(true)}>
-              {t("add")}
-            </Button>
-            <Button variant="ghost" size="sm" icon={MicrophoneIcon} disabled={!rows.some(free)} onClick={() => setGiving("list")}>
-              {t("assignHere")}
-            </Button>
-          </span>
+          <Button variant="ghost" size="sm" icon={MicrophoneIcon} onClick={() => setGiving("list")}>
+            {t("assignHere")}
+          </Button>
         ) : null}
       </LayerCard.Secondary>
       <LayerCard.Primary className="flex flex-col p-0">
@@ -164,7 +156,11 @@ export function BoardRecordersCard({ deviceId, board, staff }: { deviceId: strin
                       <span className="truncate font-medium">{name}</span>
                     )}
                     <span className="text-sm text-kumo-subtle tabular-nums">
-                      {one.sessionId ? t("progress", { done: one.done, total: one.total }) : t("noWork")}
+                      {one.sessionId
+                        ? one.nextStyle
+                          ? t("progressAt", { done: one.done, total: one.total, style: words.style(one.nextStyle) })
+                          : t("progress", { done: one.done, total: one.total })
+                        : t("noWork")}
                     </span>
                   </span>
                   {one.consent !== "VALID" ? <StatePill tone="bad">{t("consentMissing")}</StatePill> : null}
@@ -200,78 +196,12 @@ export function BoardRecordersCard({ deviceId, board, staff }: { deviceId: strin
         )}
         <p className="m-0 border-t border-kumo-hairline px-4 py-2.5 text-sm text-pretty text-kumo-subtle">{t("boardHint")}</p>
       </LayerCard.Primary>
-      {adding ? <AddRecorders deviceId={deviceId} board={board} listed={rows} onClose={() => setAdding(false)} /> : null}
       {giving !== null ? <AssignToBoard deviceId={deviceId} speakerIds={giving === "list" ? undefined : giving} onClose={() => setGiving(null)} /> : null}
       <TakeOff
         who={removing ? { deviceId, speakerId: removing.speaker.id, name: words.speaker(removing.speaker), board } : null}
         onClose={() => setRemoving(null)}
       />
     </LayerCard>
-  );
-}
-
-/** Thêm người thu: people with a valid consent, searched on the server; those already on the board show ticked. */
-function AddRecorders({ deviceId, board, listed, onClose }: { deviceId: string; board: string; listed: Recorder[]; onClose: () => void }) {
-  const t = useTranslations("boardWork");
-  const common = useTranslations("common");
-  const faultOf = useFault();
-  const notify = useNotify();
-  const cache = useQueryClient();
-  const [typed, setTyped] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-  const settled = useSettled(typed.trim());
-  const people = useQuery({
-    queryKey: ["speakers", "list", `consent=VALID&search=${settled}&pick`],
-    queryFn: () => api<Page<SpeakerRow>>(`/speakers?consent=VALID&take=${kPeopleTake}${settled ? `&search=${encodeURIComponent(settled)}` : ""}`),
-  });
-  const on = new Set(listed.map((one) => one.speaker.id));
-  const add = useMutation({
-    mutationFn: () => api<{ added: string[]; skipped: { speakerId: string; reason: string }[] }>(`/devices/${encodeURIComponent(deviceId)}/recorders`, { method: "POST", json: { speakerIds: picked } }),
-    onSuccess: (done) => {
-      void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.recorders(deviceId) });
-      notify.done(t("added", { count: done.added.length, board }), done.skipped.length > 0 ? t("addedSkipped", { count: done.skipped.length }) : t("addedHint"));
-      onClose();
-    },
-    onError: shownInline,
-  });
-  return (
-    <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())} dismissDisabled={add.isPending}>
-      <LayerDialog.Content closeLabel={common("close")}>
-        <LayerDialog.Title>{t("addTitle", { board })}</LayerDialog.Title>
-        <LayerDialog.Description>{t("addLead")}</LayerDialog.Description>
-        <LayerDialog.Body>
-          <div className="flex flex-col gap-2">
-            <Input label={t("addSearch")} placeholder={t("addSearchHint")} value={typed} onChange={(event) => setTyped(event.target.value)} />
-            <ul className="m-0 flex max-h-64 list-none flex-col overflow-y-auto rounded-lg border border-kumo-hairline p-0">
-              {(people.data?.rows ?? []).map((one) => (
-                <li key={one.id} className="flex items-center justify-between gap-3 border-b border-kumo-hairline px-3 py-2 last:border-0">
-                  <Checkbox
-                    label={`${one.name ?? one.code} · ${one.code}`}
-                    checked={on.has(one.id) || picked.includes(one.id)}
-                    disabled={on.has(one.id)}
-                    onCheckedChange={(next) => setPicked((now) => (next ? [...now, one.id] : now.filter((id) => id !== one.id)))}
-                  />
-                  {on.has(one.id) ? <span className="shrink-0 text-sm text-kumo-subtle">{t("alreadyOn")}</span> : null}
-                </li>
-              ))}
-              {!people.data ? (
-                <li className="p-3">
-                  <SkeletonLine minWidth={30} maxWidth={60} />
-                </li>
-              ) : people.data.rows.length === 0 ? (
-                <li className="p-3 text-sm text-pretty text-kumo-subtle">{t("addNone")}</li>
-              ) : null}
-            </ul>
-            {add.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(add.error)} /> : null}
-          </div>
-        </LayerDialog.Body>
-        <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={add.isPending} disabled={picked.length === 0} onClick={() => add.mutate()}>
-            {t("addDo", { count: picked.length })}
-          </LayerDialog.Actions.Primary>
-        </LayerDialog.Actions>
-      </LayerDialog.Content>
-    </LayerDialog.Root>
   );
 }
 

@@ -10,8 +10,11 @@ import { mediaUrl } from "@/components/captures/shared";
 import { Recorder } from "@/components/recording/recorder";
 import {
   SampleStatusPill,
+  StylePicker,
+  TakesPicker,
   useSampleWords,
   type PhraseRow,
+  type SampleStyle,
   type SampleRow,
   type SessionDetail,
   type SessionRow,
@@ -65,6 +68,12 @@ function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: stri
   const words = useSampleWords();
   const [chosen, setChosen] = useState(speakerId);
   const [kind, setKind] = useState<(typeof KINDS)[number]>(ALL);
+  const [styles, setStyles] = useState<SampleStyle[] | null>(null);
+  const [takes, setTakes] = useState<number | null>(null);
+  const defaults = useQuery({
+    queryKey: ["recording", "defaults"],
+    queryFn: () => api<{ styles: SampleStyle[]; takes: number }>("/recording/sessions/defaults"),
+  });
   const speakers = useQuery({ queryKey: ["speakers", "list", "consent=VALID"], queryFn: () => api<Page<SpeakerRow>>("/speakers?consent=VALID&take=100") });
   const phrases = useQuery({
     queryKey: ["phrases", "list", "active=true"],
@@ -73,11 +82,13 @@ function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: stri
   const open = useQuery({ queryKey: SAMPLE_KEYS.sessions("open=true"), queryFn: () => api<Page<SessionRow>>(`/recording/sessions?open=true&take=${kOpenShown}`) });
   const picked = (phrases.data?.rows ?? []).filter((one) => kind === ALL || one.kind === kind);
   const speaker = chosen || speakers.data?.rows[0]?.id || "";
+  const pickedStyles = styles ?? defaults.data?.styles ?? [];
+  const pickedTakes = takes ?? defaults.data?.takes ?? 1;
   const start = useMutation({
     mutationFn: () =>
       api<SessionDetail>("/recording/sessions", {
         method: "POST",
-        json: { speakerId: speaker, phraseIds: picked.map((one) => one.id) },
+        json: { speakerId: speaker, phraseIds: picked.map((one) => one.id), styles: pickedStyles, takes: pickedTakes },
       }),
     onSuccess: (session) => onOpened(session.id),
   });
@@ -87,9 +98,9 @@ function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: stri
       <LayerCard>
         <LayerCard.Secondary>{t("newTitle")}</LayerCard.Secondary>
         <LayerCard.Primary className="flex flex-col gap-4">
-          {speakers.isError || phrases.isError ? (
-            <Failed onRetry={() => void Promise.all([speakers.refetch(), phrases.refetch()])} />
-          ) : !speakers.data || !phrases.data ? (
+          {speakers.isError || phrases.isError || defaults.isError ? (
+            <Failed onRetry={() => void Promise.all([speakers.refetch(), phrases.refetch(), defaults.refetch()])} />
+          ) : !speakers.data || !phrases.data || !defaults.data ? (
             <SkeletonLine minWidth={40} maxWidth={80} />
           ) : speakers.data.rows.length === 0 ? (
             <p className="m-0 text-pretty text-kumo-subtle">
@@ -117,8 +128,13 @@ function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: stri
               <p className="m-0 text-sm text-pretty text-kumo-subtle">
                 {picked.length === 0 ? t("phrasesNone") : t("phrasesPicked", { count: picked.length, list: picked.slice(0, 4).map((one) => one.text).join(", ") })}
               </p>
+              <StylePicker picked={pickedStyles} onChange={setStyles} />
+              <TakesPicker takes={pickedTakes} onChange={setTakes} />
+              <p className="m-0 rounded-lg bg-kumo-tint px-3 py-2.5 tabular-nums">
+                {t("sum", { phrases: picked.length, styles: pickedStyles.length, takes: pickedTakes, total: picked.length * pickedStyles.length * pickedTakes })}
+              </p>
               {start.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(start.error)} /> : null}
-              <Button variant="primary" icon={ArrowRightIcon} className="self-start" loading={start.isPending} disabled={!speaker || picked.length === 0} onClick={() => start.mutate()}>
+              <Button variant="primary" icon={ArrowRightIcon} className="self-start" loading={start.isPending} disabled={!speaker || picked.length === 0 || pickedStyles.length === 0} onClick={() => start.mutate()}>
                 {t("begin")}
               </Button>
             </>

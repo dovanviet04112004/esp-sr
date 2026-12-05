@@ -1,5 +1,6 @@
 "use client";
 
+import { Checkbox, Radio } from "@cloudflare/kumo";
 import { useTranslations } from "next-intl";
 
 import { StatePill, type Tone } from "@/components/ui/pill";
@@ -7,8 +8,12 @@ import type { TranscriptPayload } from "@/lib/generated/transcript";
 
 export const SAMPLE_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "REVIEW"] as const;
 export type SampleStatus = (typeof SAMPLE_STATUSES)[number];
-export const SAMPLE_STYLES = ["NORMAL", "LOUD", "SOFT", "FAR", "NEAR"] as const;
+export const SAMPLE_STYLES = ["NORMAL", "LOUD", "SOFT", "LOW_PITCH", "HIGH_PITCH", "FAR", "NEAR"] as const;
 export type SampleStyle = (typeof SAMPLE_STYLES)[number];
+// The voice styles keep a person about a metre away; the distance styles move them (KEHOACH 10.7).
+const VOICE_STYLES: readonly SampleStyle[] = ["NORMAL", "LOUD", "SOFT", "LOW_PITCH", "HIGH_PITCH"];
+const DISTANCE_STYLES: readonly SampleStyle[] = ["NEAR", "FAR"];
+export const TAKE_CHOICES = [1, 2, 3] as const;
 export type PhraseKind = "WAKE" | "COMMAND";
 export const CONSENT_STATES = ["VALID", "EXPIRED", "REVOKED", "NONE"] as const;
 export type ConsentState = (typeof CONSENT_STATES)[number];
@@ -153,4 +158,53 @@ export function useSampleWords() {
     reason: (reason: string | null) => (reason && t.has(`reason_${reason}` as never) ? t(`reason_${reason}` as never) : (reason ?? "")),
     speaker: (speaker: { code: string; name: string | null }) => (speaker.name ? `${speaker.name} · ${speaker.code}` : speaker.code),
   };
+}
+
+/** Đọc kiểu nào: each style with how to read and how far to stand, voice styles first, then distances; picked keeps
+ *  SAMPLE_STYLES's order so slots go style by style in that order. */
+export function StylePicker({ picked, onChange }: { picked: SampleStyle[]; onChange: (next: SampleStyle[]) => void }) {
+  const t = useTranslations("samples");
+  const toggle = (style: SampleStyle, on: boolean) =>
+    onChange(SAMPLE_STYLES.filter((one) => (one === style ? on : picked.includes(one))));
+  const group = (title: string, styles: readonly SampleStyle[]) => (
+    <div className="flex flex-col gap-1">
+      <span className="text-sm font-medium text-kumo-subtle">{title}</span>
+      <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline p-0">
+        {styles.map((style) => (
+          <li key={style} className="px-3 py-2">
+            <Checkbox
+              checked={picked.includes(style)}
+              onCheckedChange={(on) => toggle(style, on === true)}
+              label={
+                <span className="flex flex-col">
+                  <span className="font-medium">{t(`style_${style}`)}</span>
+                  <span className="text-sm text-pretty text-kumo-subtle">{t(`styleHow_${style}`)}</span>
+                </span>
+              }
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+      <legend className="mb-1 p-0 font-medium">{t("stylesPick")}</legend>
+      {group(t("stylesVoice"), VOICE_STYLES)}
+      {group(t("stylesDistance"), DISTANCE_STYLES)}
+      <p className="m-0 text-sm text-pretty text-kumo-subtle">{picked.length === 0 ? t("stylesNone") : t("stylesOrder")}</p>
+    </fieldset>
+  );
+}
+
+/** Mỗi câu mỗi kiểu đọc mấy lần: one, two or three takes. */
+export function TakesPicker({ takes, onChange }: { takes: number; onChange: (next: number) => void }) {
+  const t = useTranslations("samples");
+  return (
+    <Radio.Group legend={t("takesPick")} orientation="horizontal" value={String(takes)} onValueChange={(next) => onChange(Number(next))}>
+      {TAKE_CHOICES.map((one) => (
+        <Radio.Item key={one} value={String(one)} label={t("takesCount", { count: one })} />
+      ))}
+    </Radio.Group>
+  );
 }
