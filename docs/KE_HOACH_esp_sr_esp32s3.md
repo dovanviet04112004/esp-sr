@@ -3603,7 +3603,7 @@ firmware/
 │   │                            #   Kconfig AI_ENGINE_NS_BACKEND chọn một thư mục ns*, AI_ENGINE_COMMAND_BACKEND
 │   │                            #   một thư mục command_*, AI_ENGINE_CORES một espdl_split_*, AI_ENGINE_KERNELS các
 │   │                            #   .S hay các .c cùng thư mục impl/ của chúng vào danh sách nguồn
-│   ├── net_wifi/      [C]   L3
+│   ├── net_wifi/      [C]   L3  # station; Wi-Fi riêng lúc cài, quét, thử mạng rồi mới lưu (§7.2); Kconfig giờ của chúng
 │   ├── net_mqtt/      [C]   L3  # include/gen_topics.h, gen_payload.h
 │   ├── net_stream/    [C]   L3  # TCP khách, đẩy khung theo khuôn contracts/stream
 │   ├── net_ota/       [C]   L3  # tải ảnh qua HTTP(S) theo từng khúc vào khe của sys_storage, kiểm sha256 (§7.6)
@@ -3613,7 +3613,8 @@ firmware/
 │   ├── svc_report/    [C]   L4  # gui: số liệu → MQTT, khung → net_stream
 │   ├── svc_vision/    [C]   L4  # nhin: chụp, lưu thẻ, đẩy ảnh, detect (§3.19)
 │   ├── svc_note/      [C]   L4  # nhin: lời ghi chú, sb_note → .WAV trên thẻ → up/note (§3.19)
-│   ├── svc_web/       [C]   L4  # trang của board: esp_http_server, WebSocket, PIN, khuôn web_* (§10.7); trang ở www/
+│   ├── svc_web/       [C]   L4  # trang của board: esp_http_server, WebSocket, mật khẩu cài đặt, khuôn web_* (§10.7);
+│   │                            #   src/captive_dns.c trả lời DNS của Wi-Fi riêng; trang ở www/
 │   ├── svc_outbox/    [C]   L4  # nhin: mục trên thẻ, up/record, gửi bù tới down/ack (§3.19)
 │   ├── svc_sensors/   [C]   L4  # do: GPS, hồng ngoại, I2C → up/sensors
 │   ├── svc_capture/   [C]   L5  # nhin: một lần chụp của ba lệnh, svc_vision, svc_note → svc_outbox (§3.19)
@@ -4367,10 +4368,10 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `noi_task` | `svc_speak` | 0 | 5 | 8 KB, ở PSRAM trên board C | `q_speak` | dựng trọn câu vào PSRAM rồi đẩy xuống TX; giương `SPEAKING` suốt lúc phát |
 | `gui_task` | `svc_report` | 0 | 4 | 4 KB, ở PSRAM trên board C | nhịp 100 ms | lấy mẫu `s_afe_stats`, gộp 10 mẫu thành một `telemetry` mỗi giây; phát `q_event_up`; `heartbeat` mỗi 30 s; đăng `up/speakers` khi `q_roster` có bản mới hay khi MQTT nối lại |
 | `luong_task` | `svc_report` | 0 | 3 | 4 KB, ở PSRAM trên board C | `sb_stream` | đẩy khung qua `net_stream`; TCP nghẽn thì bỏ khung, đếm; không bao giờ chặn người ghi |
-| `net_task` | `net_wifi`, `app_ota` | 0 | 3 | 4 KB, RAM nội cả trên board C: nó ghi flash | lúc boot; rồi `q_config`, chờ tới 1 s mỗi vòng, và `q_ota` | chờ link **tới khi có**, rồi nối MQTT. Sau đó ở lại làm mọi lần ghi flash mà máy chủ gây ra, vì ghi flash tắt cache và task có ngăn xếp ở PSRAM thì IDF assert: ghi giá trị `SET_CONFIG` từ `q_config`; nhận yêu cầu OTA từ `q_ota`, ghi vào NVS rồi khởi động vào app cứu hộ (§7.6); xác nhận firmware mới khi `WIFI_OK`, `MQTT_OK`, `MODELS_OK` cùng bật. Ngăn xếp ấy cấp sẵn từ trước, nên giữ task lại không tốn thêm RAM nội; đưa việc ghi về `dieu_task` thì RAM nội lúc nối mạng mất 8–9 KB và vùng mượn của `detect` tụt (`measurements/board_c.md` §4.17) |
+| `net_task` | `net_wifi`, `app_ota` | 0 | 3 | 4 KB, RAM nội cả trên board C: nó ghi flash | lúc boot; rồi `q_config` chờ tới 200 ms mỗi vòng, `q_wifi`, `q_ota` | khởi Wi-Fi, rồi trang của board khi có (`APP_WEB_ENABLE`), trước khi có mạng vì Wi-Fi riêng cần trang, rồi nạp mạng đã lưu. Mỗi vòng: `net_wifi_tend` lái Wi-Fi riêng và lần thử mạng (§7.2); mạng trang gửi qua `q_wifi` nối được thì ghi `wifi/ssid`, `wifi/pass`; bắt đầu lần quét trang xin; chưa có mạng nào thì đọc lại NVS mỗi 2 s cho `wifi set` của console; nối MQTT một lần khi có địa chỉ đầu tiên. Ở lại làm mọi lần ghi flash mà máy chủ hay trang gây ra, vì ghi flash tắt cache và task có ngăn xếp ở PSRAM thì IDF assert: ghi giá trị `SET_CONFIG` từ `q_config`; nhận yêu cầu OTA từ `q_ota`, ghi vào NVS rồi khởi động vào app cứu hộ (§7.6); xác nhận firmware mới khi `WIFI_OK`, `MQTT_OK`, `MODELS_OK` cùng bật. Ngăn xếp ấy cấp sẵn từ trước, nên giữ task lại không tốn thêm RAM nội; đưa việc ghi về `dieu_task` thì RAM nội lúc nối mạng mất 8–9 KB và vùng mượn của `detect` tụt (`measurements/board_c.md` §4.17) |
 | `nhin_task` | `svc_vision`, `svc_capture`, `svc_note`, `svc_outbox` | 0 | 1; 11 trong lượt `detect` | 16 KB **ở PSRAM** | `q_vision` | chụp, lưu thẻ, đẩy ảnh, `detect` (`svc_vision`); nối một lần chụp hay một mẫu trang board yêu cầu (`svc_capture`), gửi lời ghi chú hay mẫu đã ghi (`svc_note_send`), báo kết quả mẫu cho `svc_web` qua `q_web`, giữ mục trên thẻ và gửi bù lúc rảnh (`svc_outbox`) (§3.19); không ghi flash nên ngăn xếp ở PSRAM được; chỉ có ở board C |
-| `trang_task` | `svc_web` | 0 | 2 | 4 KB **ở PSRAM** | `q_plan`, `q_result`, `q_web`, `eg_system`, chờ tới 200 ms | đẩy `web_state` qua WebSocket tới trang của board khi việc thu, lần đang thu hay kết quả đổi (§10.7); không ghi flash, mã PIN mới đi qua `q_config`; chỉ có khi `APP_WEB_ENABLE` |
-| `httpd` | `esp_http_server` | 0 | 5 | 6 KB **ở PSRAM** (`task_caps`) | thư viện tự tạo | phục vụ trang nén, `POST /api/login`, WebSocket `GET /api/ws`; đẩy yêu cầu `SAMPLE` vào `q_vision` (timeout 0), bật `NOTE_STOP`; một trang mỗi lúc (trang mới chiếm WebSocket), tối đa 3 socket; không chạm flash; được tạo trong `net_task` khi có địa chỉ |
+| `trang_task` | `svc_web` | 0 | 2 | 4 KB **ở PSRAM** | `q_plan`, `q_result`, `q_web`, `q_claim`, `eg_system`, chờ tới 200 ms, 20 ms khi Wi-Fi riêng bật | đẩy `web_state` qua WebSocket tới trang của board khi việc thu, lần đang thu, kết quả, mạng, lần liên kết hay giá trị cài đặt đổi, và mỗi 5 s cho tình trạng (§10.7); khi Wi-Fi riêng bật thì trả lời DNS (UDP 53) mọi tên về `192.168.4.1`; không ghi flash, mật khẩu cài đặt và giá trị cài đặt đi qua `q_config`; chỉ có khi `APP_WEB_ENABLE` |
+| `httpd` | `esp_http_server` | 0 | 5 | 6 KB **ở PSRAM** (`task_caps`) | thư viện tự tạo | phục vụ trang nén, `POST /api/login`, WebSocket `GET /api/ws`; khi Wi-Fi riêng bật, đường lạ trả 302 về `http://192.168.4.1/`; đẩy yêu cầu `SAMPLE` vào `q_vision`, `SCAN` và `JOIN` vào `q_wifi`, `SET_CONFIG` của trang vào `q_cmd` (cả ba timeout 0), bật `NOTE_STOP`, gửi `up/claim` vào hộp thư esp-mqtt không chờ; một trang mỗi lúc (trang mới chiếm WebSocket), tối đa 4 socket; không chạm flash; được tạo trong `net_task` ngay sau `net_wifi_init`, trước khi có mạng |
 | `ghi_task` | `svc_note` | 0 | 2 | 4 KB **ở PSRAM** | `q_note`, `sb_note` | ghi lời ghi chú của mục nhật ký ra thẻ trong lúc `nhin_task` chụp, hay mẫu thu qua board, kết quả vào `q_note_done` (§3.19); như `nhin_task`, không đăng ký watchdog: một lời ghi chú giữ task tới `note.max_s`; không ghi flash nên ngăn xếp ở PSRAM được; điểm đầy cao nhất của `sb_note` in ở log mỗi lời ghi chú, hop bỏ ở `noteDropped` của `up/journal`; chỉ có ở board C |
 | `do_task` | `svc_sensors` | 0 | 2 | 4 KB **ở PSRAM** | nhịp 1 s | đọc GPS, hồng ngoại, I2C, đưa giờ của câu `RMC` mới cho `sys_time` (§3.19), đăng `up/sensors`; chỉ có ở board C |
 | `mqtt_task` | esp-mqtt | 0 | 5 | 6 KB **ở PSRAM** | esp-mqtt tự tạo | gửi nhận, TLS ở `prod` |
@@ -4409,7 +4410,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `s_afe_stats` | `portMUX_TYPE` + một struct (mức, hướng, cờ, gain, bộ đếm) | ~64 B | `sach_task` | `gui_task` | — ghi đè | số liệu là **mức**, không phải chuỗi sự kiện: `gui_task` chỉ cần giá trị mới nhất mỗi 100 ms. Chép dưới spinlock, vài chục byte, không gọi gì bên trong |
 | `sb_stream` | StreamBuffer ở PSRAM, **chỉ tồn tại khi** `NET_STREAM_ENABLE`; cỡ `SVC_REPORT_STREAM_BUFFER_KB` | 512 KB: ~5 s ở `mode` 5, ~8 s ở `mode` 2 | `sach_task` | `luong_task` | ghi với timeout 0; không đủ chỗ cho **cả khung** thì bỏ cả khung, đếm; không bao giờ ghi nửa khung | một người ghi, một người đọc — đúng hợp đồng của stream buffer. Đường tới máy nhận khựng 0,4–0,8 s vài lần mỗi 10 phút trên board B (`latency.md` §4), quá 64 KB |
 | `q_dialog` | Queue depth 8, `app_event_t`, bộ nhớ ở PSRAM | 8 × 108 B | nơi chốt `COMMAND` (`nhan_task`, `xac_task`), timeout 0 | `dieu_task` | không chờ: bỏ, tăng `events_dropped` | `nhan_task` không được đứng chờ: sau lưng nó là đệm `q_clean` đang đầy dần |
-| `q_cmd` | Queue depth 4, `device_cmd_t` (sinh từ `contracts/`, chở cả chữ 512 B của `SPEAK`), bộ nhớ ở PSRAM | 4 × ~600 B | task của esp-mqtt | `dieu_task` | không chờ: bỏ, tăng `cmd_dropped` của `net_mqtt`, log; bản ngoài `device_cmd.schema.json` cũng vậy | callback esp-mqtt chỉ **phân tích** rồi bỏ vào đây; chờ ở callback là chặn cả đường MQTT |
+| `q_cmd` | Queue depth 4, `device_cmd_t` (sinh từ `contracts/`, chở cả chữ 512 B của `SPEAK`), bộ nhớ ở PSRAM | 4 × ~600 B | task của esp-mqtt; `httpd` (`svc_web`) với `SET_CONFIG` của trang, timeout 0 | `dieu_task` | không chờ: bỏ, tăng `cmd_dropped` của `net_mqtt`, log; bản ngoài `device_cmd.schema.json` cũng vậy | callback esp-mqtt chỉ **phân tích** rồi bỏ vào đây; chờ ở callback là chặn cả đường MQTT |
 | `q_cmdset` | Queue depth 1, con trỏ tới một trong hai ô bộ lệnh của `net_mqtt` ở PSRAM, cấp lúc boot: bộ đã phân tích, kết quả phân tích, payload nguyên văn | 4 B + 2 × ~53 KB | task của esp-mqtt | `nhan_task` | bản mới thay bản chờ: task esp-mqtt rút bản chờ về rồi gửi bản mới; ô `nhan_task` đã nhận giữ nguyên tới lần nhận sau (`FREERTOS.md` 8.10); payload rỗng, tức bản retained bị xoá, không vào hàng | `nhan_task` tự chạy `lang_vi`, đổi bảng lệnh và gọi `ai_engine_command_prepare` **giữa hai câu**: khi không có cửa sổ nào mở hay chờ chấm và không câu nào đang chạy, ở mọi trạng thái; bộ trùng `version` với bộ đang dùng bị bỏ qua |
 | `q_vision` | Queue depth 1, `app_vision_req_t` {`mode`, `seconds`, `sampleId`}, bộ nhớ ở PSRAM | 1 × 44 B | `dieu_task`, `httpd` (`svc_web`) | `nhin_task`, xem bằng `xQueuePeek`, chỉ xoá khi xong ảnh | không chờ: `dieu_task` ra `ERROR VISION_BUSY`, như `q_spk`; trang board nhận `VISION_BUSY` | lệnh ảnh người dùng vừa nói, hay lần Thu của trang board; xếp hàng thì ảnh chụp trễ, sai cảnh, nên yêu cầu nằm trong hàng suốt lần chụp và hàng đầy chính là "đang bận" |
 | `sb_note` | StreamBuffer ở PSRAM, bản ghi `app_note_hop_t`: `seq`, cờ `vad`, cờ điếc, một hop PCM; cỡ `note.buffer_s` của `vision.yaml`, chỉ có ở board C | 3 s, ~97 KB | `nhan_task`, chỉ khi `APP_BIT_NOTE_ON`, timeout 0 | `ghi_task` | không đủ chỗ cho cả bản ghi thì bỏ hop, tăng `note_dropped`; không bao giờ ghi nửa bản ghi | `nhan_task` không bao giờ chờ thẻ; một lượt ghi thẻ thường dưới 1 s, đệm 3 s đỡ được, lượt hiếm 5 s (`measurements/board_c.md` §4.8) làm lời ghi chú hở vài hop |
@@ -4419,6 +4420,8 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_plan` | Queue depth 1, `sample_plan_t` từ `down/sample_plan`, ghi đè, bộ nhớ ở PSRAM | ~10 KB | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, `xQueuePeek` | không bao giờ đầy: bản mới đè bản cũ, chỉ bản mới nhất có nghĩa | việc thu retained; trang luôn thấy bản cuối |
 | `q_result` | Queue depth 8, `sample_result_t` từ `down/sample_result`, bộ nhớ ở PSRAM | 8 × ~300 B | task của esp-mqtt, timeout 0 | `trang_task` | bỏ, tăng `result_dropped` của `net_mqtt`: trang thiếu một kết quả, việc thu gửi lại vẫn đúng | kết quả kiểm từng mẫu cho trang |
 | `q_web` | Queue depth 4, `app_sample_done_t` {`takeId`, giữ trên thẻ, đã gửi}, bộ nhớ ở PSRAM | 4 × 40 B | `nhin_task` (`svc_capture`), timeout 0 | `trang_task` | bỏ, log: trang vẫn thấy kết quả khi `sample_result` về | mẫu vừa thu đã giữ hay đã gửi chưa |
+| `q_wifi` | Queue depth 1, `app_wifi_req_t` {`SCAN` hay `JOIN`, `ssid`, `pass`}, bộ nhớ ở PSRAM | ~100 B | `httpd` (`svc_web`), timeout 0 | `net_task`, timeout 0 mỗi vòng | trang nhận `BOARD_BUSY`; `net_wifi` cũng từ chối quét hay thử mới khi một lần thử đang chạy | chỉ `net_task` lái lần thử mạng và ghi `wifi/*` (ngăn xếp RAM nội); một lần thử chiếm station tới 20 s, nên một yêu cầu mỗi lúc; `net_task` xoá mật khẩu khỏi ô ngay sau khi dùng |
+| `q_claim` | Queue depth 1, `claim_offer_t` từ `down/claim`, ghi đè, bộ nhớ ở PSRAM | ~270 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | mỗi lần xin làm link cũ hết hiệu lực (§10.6), nên chỉ lời trả lời mới nhất có nghĩa |
 | `q_speak` | Queue depth 4, `app_speak_req_t` (tiếng, câu, hoặc đường dẫn một `play`), bộ nhớ ở PSRAM | 4 × ~580 B | `dieu_task`, `nhin_task`, `ghi_task`, console | `noi_task` | bỏ, log | |
 | `q_event_up` | Queue depth 16, `app_event_t`, bộ nhớ ở PSRAM | 16 × 108 B | `nhan_task`, `xac_task`, `dieu_task`, `nhin_task` | `gui_task` | bỏ, tăng `events_dropped` | **người phát sự kiện không bao giờ publish**: publish QoS 1 chờ PUBACK, và `nhan_task` đứng chờ mạng là đệm 1 s đầy dần |
 | `q_verify` | Queue depth 2, chỉ số ô `uint8_t`; hai ô của `svc_listen` ở PSRAM, mỗi ô 24 000 mẫu `int16` cùng quyết định `COMMAND`, cấp lúc boot khi ảnh có `speaker` | 2 × ~47 KB | `nhan_task` | `xac_task` | không bao giờ đầy: chỉ ô lấy được từ `q_verify_free` mới được gửi | không chép tiếng hai lần; một ô chỉ có một chủ tại một lúc, như `q_frame` |
@@ -4427,18 +4430,21 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_spkset` | Queue depth 1, `net_mqtt_speakers_t` từ `down/speakers`: kết quả phân tích và `app_speaker_set_t`, ở PSRAM | 1 076 B | task esp-mqtt | `xac_task` | ghi đè: bản mới thay bản chờ; payload rỗng, tức bản retained bị xoá, không vào hàng | như `q_cmdset`: danh sách retained tới lúc nối lại không chen hàng với yêu cầu của console; bản sai khuôn vẫn vào hàng để `xac_task` ra `ERROR SPEAKERS_INVALID` |
 | `q_roster` | Queue depth 1, `app_speaker_state_t`, ở PSRAM | 1 092 B | `xac_task`, ghi đè | `gui_task`, console, `xQueuePeek` | ghi đè | bản trạng thái mới nhất của danh sách người nói; người đọc chỉ nhìn, không lấy đi, không ai chờ trên nó |
 | `q_ota` | Queue depth 1, `sys_storage_ota_request_t` đổi từ `ota_manifest_t` của `down/ota`; chỉ bản dựng có `APP_OTA_ENABLE` và app cứu hộ (§7.6) | ~330 B | task esp-mqtt, ghi đè | `net_task`; ở app cứu hộ, task của `app_main` | ghi đè: yêu cầu mới thay yêu cầu chờ; bản sai khuôn không vào hàng, tăng `ota_dropped` của `net_mqtt` | callback chỉ phân tích; người đọc ghi yêu cầu vào NVS qua `sys_storage`, rồi `net_task` khởi động vào app cứu hộ, còn app cứu hộ tải luôn |
-| `q_config` | Queue depth 2, `app_config_save_t` {namespace, khoá, giá trị `uint8_t`} của `SET_CONFIG`, bộ nhớ ở PSRAM | 2 × 12 B | `dieu_task`, timeout 0 | `net_task` | không chờ: `dieu_task` ra `ERROR CONFIG_NOT_SAVED`; bản mới vẫn chạy tới lần khởi động sau, như khi NVS ghi hỏng | ghi flash cần ngăn xếp ở RAM nội, mà `dieu_task` ở PSRAM trên board C; hai lần `SET_CONFIG` liền nhau vẫn vào hàng trong lúc `net_task` đang ghi |
+| `q_config` | Queue depth 2, `app_config_save_t` {namespace, khoá, giá trị `uint32_t`, cỡ 1, 2 hay 4 B} của `SET_CONFIG`, bộ nhớ ở PSRAM | 2 × 16 B | `dieu_task`, timeout 0 | `net_task` | không chờ: `dieu_task` ra `ERROR CONFIG_NOT_SAVED`; bản mới vẫn chạy tới lần khởi động sau, như khi NVS ghi hỏng | ghi flash cần ngăn xếp ở RAM nội, mà `dieu_task` ở PSRAM trên board C; hai lần `SET_CONFIG` liền nhau vẫn vào hàng trong lúc `net_task` đang ghi |
 | `s_diverting` | `atomic_bool` trong `svc_listen` | 1 B | `xac_task` | `nhan_task` | — ghi đè | kiểm người nói bật hay đang đăng ký: không thì `nhan_task` không chép, không gửi; một người ghi, một người đọc, một byte |
 | `s_enrolling` | `atomic_bool` trong `svc_listen` | 1 B | `xac_task` | `nhan_task` | — ghi đè | đang đăng ký giọng: ảnh có `wake` thì mọi câu vẫn mở cửa sổ (§5.4); một người ghi, một người đọc, một byte |
 | `s_rearm_gen` | `_Atomic uint32_t` trong `svc_listen` | 4 B | `xac_task` khi lệnh thành `SPEAKER`, `SPEAKER_UNENROLLED`, `SPEAKER_BUSY`; `nhan_task` khi hết ô xác minh (`SPEAKER_BUSY`) | `nhan_task`, `atomic_exchange` trong `svc_listen_feed` | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | thế hệ `LENH` của cửa sổ bị chặn vì người nói, 0 khi cửa sổ mở ở `NGHE`: chỉ cửa sổ của lần thức hiện tại mở lại `LENH`, một lần thử (ADR-0041) |
 | `s_ns_engine` | `_Atomic uint8_t` trong `svc_front` | 1 B | `dieu_task` khi `SET_CONFIG afe/ns_engine` (§7.3) | `sach_task`, đọc mỗi khung trong `svc_front_step`, đổi bản bằng `dsp_afe_set_ns` khi khác bản đang cắm (§3.9) | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | một người ghi, một người đọc, một byte; NVS ghi ở `net_task` qua `q_config` (nhân 0), `sach_task` không chạm flash |
+| `s_wake_th` | `_Atomic uint16_t` trong `svc_listen` | 2 B | `dieu_task` khi `SET_CONFIG kws/wake_th` (`svc_listen_request_wake`) | `nhan_task`, đọc mỗi bước trong `svc_listen_feed`, dựng lại các ngưỡng của `wake` khi khác ngưỡng đang dùng | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | như `s_ns_engine`: một người ghi, một người đọc; NVS ghi ở `net_task` qua `q_config` |
+| `s_volume` | `_Atomic uint8_t` trong `svc_speak` | 1 B | `dieu_task` khi `SET_CONFIG speak/volume` (`svc_speak_set_volume`) | `noi_task`, đọc mỗi khối trước khi ghi TX | — ghi đè | một người ghi, một người đọc, một byte |
+| `s_wifi` | `portMUX_TYPE` + trạng thái mạng và 16 mạng của lần quét cuối, trong `net_wifi`, ở PSRAM | ~900 B | `sys_evt` (sự kiện của driver), `net_task` (`net_wifi_tend`, lần thử, Wi-Fi riêng) | `trang_task` qua `net_wifi_state`, `net_wifi_networks`; `gui_task` qua `net_wifi_stats` | — ghi đè | trạng thái là **mức**: trang cần bản mới nhất. Chép dưới spinlock, không gọi gì bên trong; bản ghi quét của driver đọc ở `net_task`, ngoài khoá |
 | `s_split` | một phần việc trong `ai_engine` (`espdl_split_two.cpp`), chỉ khi `AI_ENGINE_CORES_TWO`: con trỏ hàm, ngữ cảnh, trạng thái nguyên tử; thông báo task tới `phu_task` | ~16 B | task chạy mạng | `phu_task` | không bao giờ đầy, mỗi lần một phần việc. Task khác đang giữ nó thì op chạy cả hai phần ở chỗ. Task giao xong phần 0 mà `phu_task` chưa nhận phần 1 thì tự làm phần ấy | trạng thái nguyên tử thay khoá: task giao không chờ `phu_task` bắt đầu, chỉ chờ phần nó đã nhận, lâu nhất phần ấy cộng một khung của `sach` |
 | `s_latest` | `portMUX_TYPE` + `sensors_t` trong `svc_sensors`, chỉ có khi `APP_SENSORS_ENABLE` | ~100 B | `do_task`, mỗi lần đọc | `nhin_task` qua `svc_sensors_latest` | — ghi đè | số đo là **mức**: mục nhật ký cần lần đọc mới nhất, không cần chuỗi. Chép dưới spinlock, ~100 byte, không gọi gì bên trong |
 | `s_clock` | `portMUX_TYPE` + độ lệch giờ UTC − giờ máy, ứng viên lớn nhất và đầu khoảng của `clock.window_s`, trong `sys_time` | ~40 B | `do_task` qua `sys_time_offer` | `do_task`, `nhin_task` qua `sys_time_utc_ms` | — ghi đè | độ lệch là **mức**: giờ chụp cần độ lệch mới nhất. Vài phép gán dưới spinlock; `settimeofday` gọi sau khi nhả khoá |
 | `eg_system` | EventGroup | 4 B | mọi task | mọi task | — | bit `WIFI_OK` `MQTT_OK` `TIME_OK` `MODELS_OK` `STREAM_ON` `SPEAKING` `CALIBRATING` `OTA_RUNNING` `NOTE_ON` `NOTE_STOP` |
 | `m_storage` | Mutex, nội bộ `sys_storage` | — | mọi đường ghi NVS và LittleFS | — | chờ có hạn 200 ms | khoá lá, không lấy khoá nào khác bên trong |
 | `m_sd` | Mutex, nội bộ `drv_sd` | — | mọi lời gọi file của `drv_sd` (`nhin_task`, `ghi_task`; `noi_task` khi `play`, console khi `sd`) | — | chờ có hạn 10 s, quá thì lời gọi ra `ESP_ERR_TIMEOUT` | khoá lá, giữ trong một lần mở, ghi hay đọc, đóng; lần giữ lâu nhất là ghi ảnh đầy đủ, ~0,8 s, một lần 4,6 s (`measurements/board_c.md` §4.9) |
-| `m_web` | Mutex, nội bộ `svc_web` | — | `httpd` (đăng nhập, Thu, Dừng, mở và đóng WebSocket), `trang_task` (việc thu, kết quả, đẩy `web_state`), `dieu_task` (mã PIN mới) | — | chờ có hạn 100 ms; quá thì trang nhận `VISION_BUSY`, lần đẩy bỏ qua tới bước sau | khoá lá: phiên, mã PIN và số lần sai, việc thu đang giữ, lần đang thu, 8 kết quả; gửi WebSocket sau khi nhả khoá |
+| `m_web` | Mutex, nội bộ `svc_web` | — | `httpd` (đăng nhập, Thu, Dừng, việc của Cài đặt và Liên kết tài khoản, mở và đóng WebSocket), `trang_task` (việc thu, kết quả, lời trả lời của `down/claim`, đẩy `web_state`), `dieu_task` (mật khẩu cài đặt mới, giá trị cài đặt mới) | — | chờ có hạn 100 ms; quá thì trang nhận `BOARD_BUSY`, lần đẩy bỏ qua tới bước sau | khoá lá: phiên, mật khẩu cài đặt và số lần sai, việc thu đang giữ, lần đang thu, 8 kết quả, lần liên kết, giá trị cài đặt; gửi WebSocket và đọc `s_wifi` sau khi nhả khoá |
 
 **Task ở nhân 1 không lấy mutex nào.** Thứ duy nhất `thu` và `sach` chạm chung với nhân 0 là `s_afe_stats` dưới
 spinlock (vài chục byte) và hàng đợi với timeout 0. Một mutex dùng chung với nhân 0 là một lần đảo
@@ -4697,16 +4703,17 @@ Bảng phân vùng không đi qua OTA được: đổi bảng là nạp lại qu
 
 | Namespace | Key | Kiểu | Ghi chú |
 |---|---|---|---|
-| `wifi` | `ssid`, `pass` | str | ghi qua console ở `dev`/`bench`, qua SoftAP ở E13 |
+| `wifi` | `ssid`, `pass` | str | ghi qua console ở `dev`/`bench`; ở board có trang (§10.7) qua trang ấy, chỉ sau khi board nối được mạng ấy (§7.2) |
 | `device` | `serial`, `mqtt_uri`, `mqtt_user`, `mqtt_pass`, `stream_host`, `stream_port`, `tz` | str / u16 | vắng `serial` thì dựng từ eFuse MAC: `sr-` + 12 hex thường (board B: `sr-3485188f7a70`); `mqtt_uri` mang cả scheme; vắng thì lùi về `Kconfig` của `net_mqtt`; `tz` là múi giờ POSIX của ngày giờ file trên thẻ, vắng thì `clock.tz` của `vision.yaml` (§3.19) |
 | `calib` | `bal` (blob 257 × 2 float), `bal_ver` (u32), `bal_at` (u32 epoch), `aec_delay` (u32, mẫu), `pcm_shift` (u8) | | kết quả của `test_apps/calib`; **đo trên từng board**, không phải hằng số |
 | `afe` | `ns_floor_db` (i8, sàn của mọi bản khe `ns`, §3.9), `agc_target_dbfs` (i8), `vad_mode` (u8), `ns_engine` (u8: 0 sàn, 1 mạng đã dựng, §3.9) | | gieo từ `contracts/afe.yaml`, đổi bằng `SET_CONFIG` |
-| `kws` | `wake_th` (u16, ‰), `wake_seed` (u16, ‰), `cmd_reject` (u16), `cmd_margin` (u16), `cmd_syllable` (u16), `cmd_seeds` (blob 3 × u16) | | `wake_th` gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` của `svc_listen`; `wake_seed` giữ ngưỡng đã gieo, cùng luật với `cmd_seeds` dưới đây; ba khoá lệnh mang nghĩa của đường đang dựng (§3.12): `δ₁`, `δ₂`, `δ₃` của `ctc` theo phần nghìn nat mỗi khung, hay xác suất thấp nhất và khoảng nhất–nhì của `kws`, ‰, đường không dùng `δ₃`. Chúng gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` (`δ₃` 65 535 là không trần); `cmd_seeds` giữ bộ ba đã gieo: lúc boot, bộ gợi ý khác nó, hay một trong ba khoá vắng, thì ghi lại cả ba, nên model mới mang ngưỡng chọn cho nó tới board, khoá bị xoá (app thử `svc_listen` xoá chúng) không rơi về `Kconfig`, còn giá trị `SET_CONFIG` ghi giữ tới khi bộ gợi ý đổi |
+| `kws` | `wake_th` (u16, ‰), `wake_seed` (u16, ‰), `cmd_reject` (u16), `cmd_margin` (u16), `cmd_syllable` (u16), `cmd_seeds` (blob 3 × u16) | | `wake_th` gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` của `svc_listen`; `wake_seed` giữ ngưỡng đã gieo, cùng luật với `cmd_seeds` dưới đây; ba khoá lệnh mang nghĩa của đường đang dựng (§3.12): `δ₁`, `δ₂`, `δ₃` của `ctc` theo phần nghìn nat mỗi khung, hay xác suất thấp nhất và khoảng nhất–nhì của `kws`, ‰, đường không dùng `δ₃`. Chúng gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` (`δ₃` 65 535 là không trần); `cmd_seeds` giữ bộ ba đã gieo: lúc boot, bộ gợi ý khác nó, hay một trong ba khoá vắng, thì ghi lại cả ba, nên model mới mang ngưỡng chọn cho nó tới board, khoá bị xoá (app thử `svc_listen` xoá chúng) không rơi về `Kconfig`, còn giá trị `SET_CONFIG` ghi giữ tới khi bộ gợi ý đổi. `wake_th` cũng đổi lúc chạy bằng trang của board hay `SET_CONFIG` `kws/wake_th`, trong `APP_WAKE_MIN_PERMILLE`…`APP_WAKE_MAX_PERMILLE` (§7.3), và giữ như thế tới khi ảnh model mới gieo ngưỡng khác |
 | `model` | `version` (str), `sha256` (blob 32 B) | | ảnh đang nằm ở `models_0` (§6.1) |
 | `speaker` | `chip`, `server` (u8), `roster` (blob `storage_speaker_roster_t`, 1 128 B), `tpl0` … `tpl7` (blob, 4 B một chiều của embedding) | | `chip`, `server`: cờ kiểm người nói của hai đường (§3.17), vắng là tắt; `roster`: danh sách người nói của đường chip, khuôn số `format` 1 (khuôn khác thì như chưa có danh sách), `version` của nó, mỗi ô `id`, `name` và 4 byte đầu sha256 của mục `speaker` lúc người ấy đăng ký (0 khi chưa có mẫu; khác mục đang nạp thì mẫu không dùng); `tpl<k>`: mẫu giọng của người ở ô `k`, độ dài 1; xoá người là xoá luôn `tpl<k>` của họ (§1.4). Đổi danh sách ghi theo thứ tự: xoá `tpl<k>` của người bị bỏ, ghi `chip`, rồi `roster` sau cùng, nên mất điện giữa chừng thì `version` cũ còn đó và bản retained được áp lại; lúc khởi động, ô trống thì `tpl<k>` của nó bị xoá, nên mẫu của người đã xoá không sót lại. Khoá `tpl`, `tpl_model` của khuôn một người bị xoá lúc khởi động |
 | `sys` | `boot_count` (u32), `seed_ver` (u32), `last_ota_result` (u8), `fw_valid` (u8) | | `last_ota_result`: kết quả lần thử gần nhất của yêu cầu ở `ota/`, về `NONE` khi một yêu cầu mới được ghi, một `storage_ota_result_t`: `NONE`, `OK`, `NO_LINK`, `FETCH_FAILED`, `SIZE_MISMATCH`, `SHA256_MISMATCH`, `IMAGE_INVALID`, `WRITE_FAILED`, `ROLLED_BACK`, `REFUSED`, cùng thứ tự với `lastOtaResult` của `status` (§7.6) |
 | `ota` | `kind` (u8: 1 firmware, 2 model, 3 ảnh thị giác), `url` (str), `sha256` (blob 32 B), `size` (u32), `version` (str), `partial` (u8) | | yêu cầu cập nhật mà app cứu hộ đọc; xoá khi xong (§7.6). `partial`: mỗi bit `1 << kind` là một khe đã bị xoá để ghi mà chưa ghi xong đúng; đặt trước khi xoá khe, bỏ khi khe đóng đúng hay khi firmware sản phẩm chạy lành, nên còn qua mất điện |
-| `web` | `pin` (u32) | | mã PIN 6 số của trang của board (§10.7), `SET_CONFIG` `web/pin` ghi qua `net_task`; vắng hay 0 thì trang không mở gì |
+| `web` | `pin` (u32) | | mật khẩu cài đặt 6 số của trang của board (§10.7), `SET_CONFIG` `web/pin` ghi qua `net_task`; vắng hay 0 là board chưa vào sổ: trang chỉ có các bước Lần đầu |
+| `speak` | `volume` (u8, %) | | âm lượng của loa, `APP_VOLUME_MIN_PERCENT`…100, vắng là 100; đổi bằng trang của board hay `SET_CONFIG` `speak/volume` (§7.3) |
 
 **`pcm_shift`** là số bit dịch khi đổi mẫu 24 bit của micro sang `int16` (E2-T5). Cắt thẳng 8 bit thấp
 đặt nền ồn của micro sát bước lượng tử `int16`; dịch ít hơn là thêm gain số, đổi lấy trần mức vào. Chọn
@@ -4974,9 +4981,11 @@ số mỗi khúc chạy dòng thì không, và `ns` NSNet-16k L đọc 337 KB tr
 
 | Mục | Chốt | Vì sao |
 |---|---|---|
-| Chế độ | station | máy nối vào mạng có sẵn |
-| Cấp thông tin | `dev`/`bench`: console qua CH340 (`wifi set`), gọi bằng `make wifi` (`srhost.wifi`): mặc định mạng Windows đang dùng và khoá Windows đã lưu cho mạng ấy, khoá hỏi không hiện chữ; mạng mà bản quét Wi-Fi của Windows chỉ thấy ở 5 hay 6 GHz bị từ chối trước khi chạm board, vì ESP32-S3 chỉ có sóng 2,4 GHz, và không làm mặc định; xong thì trỏ `device/mqtt_uri` và `device/stream_host` về địa chỉ của máy tính trên mạng ấy. Khoá không ra màn hình, file hay log. Sau này: SoftAP bằng `espressif/network_provisioning` (E13) | không dùng BLE: bật Bluetooth tốn RAM nội mà §6.5 không còn. Đổi mạng là đổi cả địa chỉ của broker và máy nhận luồng, nên một lệnh làm cả hai |
+| Chế độ | station; thêm Wi-Fi riêng (AP cùng station) chỉ lúc cài, ở board có trang (§10.7) | máy nối vào mạng có sẵn; Wi-Fi riêng chỉ để người dùng chọn mạng ấy |
+| Cấp thông tin | `dev`/`bench`: console qua CH340 (`wifi set`), gọi bằng `make wifi` (`srhost.wifi`): mặc định mạng Windows đang dùng và khoá Windows đã lưu cho mạng ấy, khoá hỏi không hiện chữ; mạng mà bản quét Wi-Fi của Windows chỉ thấy ở 5 hay 6 GHz bị từ chối trước khi chạm board, vì ESP32-S3 chỉ có sóng 2,4 GHz, và không làm mặc định; xong thì trỏ `device/mqtt_uri` và `device/stream_host` về địa chỉ của máy tính trên mạng ấy. Khoá không ra màn hình, file hay log. Sản phẩm: trang của board qua Wi-Fi riêng (§10.7, E16-T26); `espressif/network_provisioning` không dùng vì nó cần app riêng trên điện thoại | không dùng BLE: bật Bluetooth tốn RAM nội mà §6.5 không còn. Đổi mạng là đổi cả địa chỉ của broker và máy nhận luồng, nên một lệnh làm cả hai |
 | Máy tính đổi địa chỉ | `make wifi-point` (`srhost.wifi --point`): giữ mạng board đã lưu, khởi động lại tới khi board có địa chỉ, trỏ `device/mqtt_uri` và `device/stream_host` về địa chỉ của máy tính trên mạng ấy, rồi chờ phiên MQTT lên; broker chưa chạy thì dựng lên trước bằng `make broker-up`. Không hỏi tên mạng hay khoá, không đụng `wifi/ssid`, `wifi/pass`. Máy tính không có địa chỉ trên mạng của board thì dừng và nói hai bên đang ở mạng nào | hotspot `esp` đổi dải địa chỉ giữa các ngày, máy tính vẫn là .251; board giữ địa chỉ cũ trong NVS, gọi nhầm broker và `session down` mãi. `make wifi` hỏi lại khoá không cần thiết |
+| Wi-Fi riêng | `esp-sr-<4 ký tự cuối của mã board>`, mở, kênh 1 tới khi station nối, tối đa `NET_WIFI_AP_STATIONS` (2) máy, `192.168.4.1/24`, DHCP mang option 114 trỏ `http://192.168.4.1/` (RFC 8910); bật khi lúc boot chưa có `wifi/ssid`, hay station không có địa chỉ `NET_WIFI_SETUP_AFTER_S` (300 s) liền; tắt `NET_WIFI_AP_LINGER_S` (60 s) sau khi station có địa chỉ; trong lúc ấy station vẫn nối lại mạng đã lưu | mở để người dùng không phải gõ gì trước khi thấy trang; nó chỉ sống lúc cài, mật khẩu Wi-Fi nhà đi qua nó một lần, rủi ro chấp nhận như mọi trang cài kiểu này. 300 s dài hơn một lần router khởi động lại, nên board chỉ phát Wi-Fi riêng khi mạng nhà đổi hay mất lâu; 60 s để trang kịp báo địa chỉ mới và lấy link nhận máy trước khi điện thoại về Wi-Fi nhà |
+| Đổi mạng | thử trước, lưu sau: `net_task` nạp mạng trang chọn vào station, chờ địa chỉ tới `NET_WIFI_TRY_S` (20 s); có thì ghi `wifi/ssid`, `wifi/pass`; không thì nạp lại mạng đã lưu và báo `WRONG_PASSWORD` (bắt tay hỏng), `NO_NETWORK` (không thấy mạng) hay `TIMEOUT`. Quét trả tới 16 mạng có tên, mỗi tên một lần với tín hiệu mạnh nhất, mạnh trước | gõ sai mật khẩu không làm board mất mạng đang chạy; board đặt xa không ai cầm cáp |
 | Nối lại | lùi dần 1 → 30 s, **không bỏ cuộc** | máy đặt trong phòng phải tự về khi router khởi động lại |
 | Tiết kiệm điện | `WIFI_PS_MIN_MODEM` mặc định; `WIFI_PS_NONE` khi luồng tiếng mở | luồng tiếng cần thông lượng đều; số liệu thì không |
 | Nhiễu nguồn | đo nền ồn của micro khi Wi-Fi phát và khi tắt (E2-T4) | cụm phát của Wi-Fi làm gợn nguồn; micro số chịu tốt hơn micro analog nhưng vẫn phải đo |
@@ -5005,7 +5014,7 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/up/record` | lên | 1 | không | `record` | mỗi lần chụp, sau ảnh và lời ghi chú; bản gửi bù mang `late` (§3.19) |
 | `sr/{deviceId}/down/ack` | xuống | 1 | không | `ack` | server đã lưu đủ một lần chụp; board xoá `PND` của nó (§3.19) |
 | `sr/{deviceId}/down/ota` | xuống | 1 | không | `ota_manifest` | E13 |
-| `sr/{deviceId}/up/claim` | lên | 1 | không | `claim_ask` | khi người đang mở trang của board bấm "Liên kết tài khoản" (§10.6) |
+| `sr/{deviceId}/up/claim` | lên | 1 | không | `claim_ask` | khi trang của board chưa có mật khẩu cài đặt tới bước Liên kết tài khoản, hay người dùng bấm thử lại (§10.6, §10.7) |
 | `sr/{deviceId}/down/claim` | xuống | 1 | không | `claim_offer` | trả lời `up/claim`: link nhận máy dùng một lần và hạn của nó, hay "đã có chủ" |
 
 | Payload | Nội dung | Cỡ ước |
@@ -5024,10 +5033,13 @@ lệnh, ≤ 120 KB, trên `up/voice`; topic ấy vào `contracts/mqtt_topics.yam
 Callback của esp-mqtt chỉ phân tích payload rồi bỏ vào `q_cmd`, `q_cmdset` hoặc `q_spkset` (§5.3); không làm việc
 dài, không ghi flash trong callback.
 
-`SET_CONFIG` nhận khoá `afe/ns_engine` (0 là sàn, 1 là mạng đã dựng, §3.9), gửi bằng `make settings DEVICE=<deviceId>
-KEY=afe/ns_engine VALUE=<0|1>`: `dieu_task` báo `svc_front` và đưa giá trị qua `q_config` cho `net_task` ghi NVS (§5.2),
-`sach_task` đổi bản ở khung sau. Khoá khác hay giá trị ngoài 0, 1 ra `ERROR CONFIG_REFUSED`; `q_config` đầy hay NVS không
-nhận thì `ERROR CONFIG_NOT_SAVED` và giá trị vẫn dùng tới lần khởi động sau. Các khoá còn lại của §6.2 tới ở E13-T7.
+`SET_CONFIG` nhận bốn khoá, từ máy chủ (`make settings DEVICE=<deviceId> KEY=<khoá> VALUE=<số>`, mật khẩu cài đặt từ
+`api`) hay từ trang của board (§10.7), cùng một đường: `afe/ns_engine` (0 là sàn, 1 là mạng đã dựng, §3.9; `sach_task`
+đổi bản ở khung sau), `web/pin` (0…999999), `kws/wake_th` (‰, `APP_WAKE_MIN_PERMILLE`…`APP_WAKE_MAX_PERMILLE`, `nhan_task`
+dùng từ bước sau) và `speak/volume` (%, `APP_VOLUME_MIN_PERCENT`…100, `noi_task` dùng từ khối sau). `dieu_task` báo khối
+liên quan, báo `svc_web` giá trị mới, và đưa giá trị qua `q_config` cho `net_task` ghi NVS (§5.2). Khoá khác hay giá trị
+ngoài khoảng ra `ERROR CONFIG_REFUSED`; `q_config` đầy hay NVS không nhận thì `ERROR CONFIG_NOT_SAVED` và giá trị vẫn
+dùng tới lần khởi động sau. Các khoá còn lại của §6.2 tới ở E13-T7.
 
 **Gửi lại tin QoS 1.** esp-mqtt gửi lại tin chưa được xác nhận sau `session.message_retransmit_timeout`, mặc định của thư viện là 1 s. Chuỗi nghe (ưu tiên 10) giành CPU của `mqtt_task` (ưu tiên 5) ~1,1 s sau mỗi lượt `detect`, tới 3 s ở mức tồi nhất (`q_clean` của board C, §5.3), nên xác nhận đến muộn và `detections`, `event` hay khúc ảnh đi hai lần (đo 09/11: 3 bản trùng trong 5 lượt). `NET_MQTT_RETRANSMIT_MS` đặt 5 000 ms, trên 3 s ấy và dưới 30 s hết hạn của outbox. Máy nhận vẫn phải chịu được bản trùng (§7.7): gửi lại lúc nối lại là việc bình thường.
 
@@ -5501,32 +5513,45 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
 (ADR-1002 của repo ấy). Điện thoại nối Wi-Fi của board hay cùng mạng với board, mở `http://<ip>/`; hệ web hiện địa chỉ
 ấy ở thẻ Trang của board của trang board, từ `ip` của `up/status`.
 
-- **Vào trang**: tab **Thu mẫu** mở ngay, không hỏi gì (chủ repo 05/12): board chỉ thu câu hệ web đã giao, và kêu hai
-  tiếng, sáng đèn trước mỗi lần thu, nên người đứng cạnh luôn biết. Tab **Cài đặt** hỏi **mật khẩu cài đặt** 6 số (trong
-  code và hợp đồng gọi là PIN, `web/pin`): `api` đặt nó khi board có chủ và hiện nó ở thẻ Trang của board cho quản trị và
-  chủ board; đổi mật khẩu gửi `SET_CONFIG` `web/pin`, board giữ ở NVS. Giao diện không dùng chữ PIN.
+- **Vào trang**: board đã có mật khẩu cài đặt thì trang có hai tab. **Thu mẫu** mở ngay, không hỏi gì (chủ repo 05/12):
+  board chỉ thu câu hệ web đã giao, và kêu hai tiếng, sáng đèn trước mỗi lần thu, nên người đứng cạnh luôn biết.
+  **Cài đặt** hỏi **mật khẩu cài đặt** 6 số (trong code và hợp đồng gọi là PIN, `web/pin`): `api` đặt nó khi board vào
+  sổ (`ACTIVE`: được nhận hay được duyệt) và hiện nó ở thẻ Trang của board cho quản trị và chủ board; đổi mật khẩu gửi
+  `SET_CONFIG` `web/pin`, board giữ ở NVS. Giao diện không dùng chữ PIN. Board chưa có mật khẩu, tức chưa vào sổ, thì
+  trang chỉ có các bước Lần đầu.
 - **Lần đầu** (E16-T26, E16-T36, chủ repo 05/12): board chưa có Wi-Fi thì phát Wi-Fi riêng `esp-sr-<4 ký tự cuối của mã
-  board>`, mở, chỉ trong lúc chưa có Wi-Fi, và trả mọi tên miền về chính nó, nên điện thoại nối vào là trang tự bật lên.
-  Board chưa có chủ nên trang không hỏi mật khẩu cài đặt: bước 1 Wi-Fi (quét, chọn, mật khẩu), board nối mạng nhà và trang
-  báo địa chỉ mới; bước 2 **Liên kết tài khoản** (§10.6): một nút mở link nhận máy, không QR. Link chỉ mở được khi điện
-  thoại có Internet, Wi-Fi riêng của board thì không: Wi-Fi riêng tắt một phút sau khi board nối được mạng nhà, điện thoại
-  tự về Wi-Fi nhà, trang giữ nút và địa chỉ mới khi mất kết nối với board; trang mở qua Wi-Fi riêng nói vậy ngay dưới nút.
-  Người dùng bấm, tạo tài khoản bằng số điện thoại hay đăng nhập; board có chủ thì `api` đặt mật khẩu cài đặt. Board chưa có
-  chủ thì trang mở qua mạng nhà cũng vào thẳng bước 2.
+  board>` (§7.2), mở, và trả mọi tên miền về chính nó, nên điện thoại nối vào là trang tự bật lên. Board chưa có mật khẩu
+  cài đặt nên trang không hỏi gì: bước 1 Wi-Fi (board tự quét, người dùng chọn mạng và gõ mật khẩu, mạng ẩn thì gõ cả
+  tên), board thử rồi mới lưu (§7.2), nối được thì trang báo địa chỉ mới; bước 2 **Liên kết tài khoản** (§10.6): trang
+  xin link ngay khi board nối được máy chủ, rồi hiện một nút mở link nhận máy, không QR. Link chỉ mở được khi điện thoại
+  có Internet, Wi-Fi riêng của board thì không: Wi-Fi riêng tắt một phút sau khi board nối được mạng nhà, điện thoại tự
+  về Wi-Fi nhà, trang giữ nút và địa chỉ mới khi mất kết nối với board; trang mở qua Wi-Fi riêng nói vậy ngay dưới nút,
+  kèm số giây còn lại. Người dùng bấm, tạo tài khoản bằng số điện thoại hay đăng nhập; board vào sổ thì `api` đặt mật
+  khẩu cài đặt và trang chuyển sang hai tab. Board chưa có mật khẩu thì trang mở qua mạng nhà cũng vào thẳng bước 2.
 - **Thu mẫu** (E16-T27): danh sách người chờ thu từ `sample_plan`; người thu chọn tên mình, trang hiện ô kế tiếp: câu to,
   lời nhắc kiểu đọc, lần. Bấm **Thu**: board kêu hai tiếng rồi thu sau AFE; bấm **Dừng** khi đọc xong, tới `seconds` thì
   tự dừng (§3.19). Mẫu đi như mục nhật ký không ảnh, `sampleId` là `takeId`; trang hiện đang gửi, đang kiểm, rồi **đạt**
   hay **thu lại** kèm lý do khi `sample_result` về, rồi ô kế tiếp. Mất mạng tới máy chủ vẫn thu được: mẫu nằm trên thẻ và
   đi khi có mạng lại, kết quả về sau.
-- **Cài đặt** (E16-T26): Wi-Fi (quét, chọn, mật khẩu; board chưa có Wi-Fi thì tự phát Wi-Fi riêng), broker, múi giờ, âm
-  lượng, ngưỡng `wake`, bật tắt cảm biến; xem RSSI, RAM, GPS, bản firmware và ảnh model. Cài đặt sâu chỉ cho `ADMIN`.
+- **Cài đặt** (E16-T26), sau mật khẩu cài đặt, phiên 30 phút gia hạn mỗi lần dùng: **Wi-Fi** (mạng đang nối, tín hiệu,
+  địa chỉ; đổi mạng như bước 1, board thử 20 s rồi mới lưu, không được thì về mạng cũ), **âm lượng** của loa (thử bằng
+  một tiếng kêu), **độ nhạy gọi** là ngưỡng `wake` kèm giá trị ảnh model gieo để trả về, và **tình trạng**: mã board, bản
+  firmware, ảnh model, ảnh thị giác, nối máy chủ chưa, thời gian chạy, RAM nội còn và khối lớn nhất, PSRAM còn. Âm lượng
+  và độ nhạy đi đúng đường `SET_CONFIG` của máy chủ (§7.3): trang gửi, `dieu_task` áp dụng, `net_task` ghi, nên hai nơi
+  đổi một giá trị như nhau. Không lên trang (tự quyết 05/12): broker, vì đổi sai là board mất đường về máy chủ mà không
+  ai cầm cáp sửa được, nên chỉ đổi bằng console (`make wifi-point`, §7.2); múi giờ, vì nó chỉ đặt ngày giờ file trên thẻ,
+  theo `clock.tz`; bật tắt cảm biến, vì chúng bật lúc dựng (`APP_SENSORS_ENABLE`).
   **Bluetooth chỉ có ở S31** (chủ repo 05/12): ghép tai nghe ở trang của board S31, làm ở repo `esp-sr-s31`. S3 không dùng
   Bluetooth: trang của board S3 không có mục ấy, `BT_ENABLED` tắt (§6.5).
-- **Liên kết tài khoản** (E16-T36, §10.6).
+- **Liên kết tài khoản** (E16-T36, §10.6): bước 2 của Lần đầu. Trang xin khi board nối máy chủ, `svc_web` gửi `up/claim`;
+  `down/claim` trả link và hạn, hay `OWNED`; không lời trả lời nào trong 15 s thì trang báo và cho thử lại; link hết hạn
+  thì trang xin link mới. Board chưa nối máy chủ thì trang chờ, không gửi.
 - Trang là file tĩnh trong flash, nén gzip lúc dựng firmware; `svc_web` phục vụ nó qua `esp_http_server` và một WebSocket,
   một kết nối mỗi lúc. Lúc `link up` khối RAM nội liền lớn nhất chỉ còn 27 648 B trong khi vùng mượn của `detect` cần
   32 768 B (`measurements/board_c.md` §4.15), nên task của máy chủ web có ngăn xếp ở PSRAM (`task_caps`), bộ đệm ở PSRAM,
-  và `detect` đo lại khi trang bật (E16-T24) 🔬.
+  và `detect` đo lại khi trang bật (E16-T24) 🔬. Khi Wi-Fi riêng bật, `trang_task` trả lời DNS (UDP 53) mọi tên về
+  `192.168.4.1`, `AAAA` không bản ghi để điện thoại dùng IPv4, còn `httpd` trả 302 về `http://192.168.4.1/` cho mọi đường
+  lạ, nên phép kiểm mạng của Android, iOS, Windows thấy trang.
 
 **Giao tiếp: hai chặng, cả hai theo `contracts/`** (chủ repo 05/12). Mỗi tin có schema ở `contracts/schema/` và code sinh
 cho mọi bên đọc ghi nó (`tools/gen_contracts.py`), như mọi tin MQTT; không bên nào tự định nghĩa lại một khuôn.
@@ -5534,12 +5559,14 @@ cho mọi bên đọc ghi nó (`tools/gen_contracts.py`), như mọi tin MQTT; k
 | Chặng | Đường | Tin |
 |---|---|---|
 | Máy chủ ↔ board | chỉ MQTT (§7.3): máy chủ không gọi HTTP vào board, board không mở đường nào khác về máy chủ | xuống: `sample_plan` (retained), `sample_result`, `ack`, `SET_CONFIG` `web/pin`; lên: `note` (khúc WAV), `record` (`SAMPLE`, `sampleId` là `takeId`), `status` (`ip`), `event` (`ERROR` `SAMPLE_FAIL`) |
-| Trang của board ↔ board | HTTP và một WebSocket trên LAN; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `GET /api/ws` mở WebSocket, không cần mã: board đẩy `web_state` (mã board, việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, board có nối máy chủ không) mỗi khi một trong chúng đổi; trang gửi `web_action` (`RECORD` với `takeId`, `STOP`). `POST /api/login` thân `web_login` (`pin`) trả `web_session` (`token`, hạn) chỉ để mở Cài đặt; lệnh cài đặt mang token ấy (E16-T26). Lỗi là `web_error` (`code`) |
+| Trang của board ↔ board | HTTP và một WebSocket trên LAN hay Wi-Fi riêng; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `GET /api/ws` mở WebSocket, không cần mã: board đẩy `web_state` mỗi khi một phần đổi và mỗi 5 s: mã board, board có nối máy chủ không, board có mật khẩu cài đặt chưa, việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, mạng (Wi-Fi đang nối hay đang thử, địa chỉ, tín hiệu, lần thử hỏng vì sao, Wi-Fi riêng và số giây tới lúc tắt), 16 mạng của lần quét cuối, lần liên kết (`ASKING`, `OFFERED` kèm link và số giây còn, `OWNED`, `FAILED`), giá trị cài đặt cùng khoảng của chúng, tình trạng. Trang gửi `web_action`: `RECORD` với `takeId`, `STOP`, `SCAN`, `JOIN` với `ssid`, `pass`, `CLAIM`, `SET` với `key` (`WAKE_TH`, `VOLUME`) và `value`. Board có mật khẩu cài đặt thì mọi việc trừ `RECORD`, `STOP` mang `token` của `web_session`: `POST /api/login` thân `web_login` (`pin`) trả `web_session` (`token`, hạn). Lỗi là `web_error` (`code`) |
 
 Mã lỗi và trạng thái là một bảng chung: lý do của `sample_result` như §10.8; mã của trang board: `PIN_UNSET` (board chưa có
-mã), `PIN_WRONG`, `PIN_LOCKED` (sai 5 lần, khoá 5 phút), `TOKEN_EXPIRED` (phiên Cài đặt 30 phút không dùng), `TAKE_UNKNOWN` (`takeId` không
-có trong việc thu đang giữ), `VISION_BUSY` (board đang chụp hay đang thu), `NOT_RECORDING`, `SAMPLE_FAIL` (không có thẻ hay
-ghi thẻ hỏng). Hệ web và trang board đổi mã ra câu tiếng Việt; tin không bao giờ mang chữ cho người đọc.
+mã), `PIN_WRONG`, `PIN_LOCKED` (sai 5 lần, khoá 5 phút), `TOKEN_EXPIRED` (việc cần mật khẩu cài đặt mà không có
+`token`, `token` sai, hay phiên 30 phút không dùng), `TAKE_UNKNOWN` (`takeId` không có trong việc thu đang giữ),
+`VISION_BUSY` (board đang chụp hay đang thu), `NOT_RECORDING`, `SAMPLE_FAIL` (không có thẻ hay ghi thẻ hỏng), `BOARD_BUSY`
+(board đang quét, đang thử mạng, hay hàng lệnh đầy), `SET_REFUSED` (giá trị ngoài khoảng), `CLAIM_OFFLINE` (board chưa nối
+máy chủ); lần thử mạng hỏng vì `WRONG_PASSWORD`, `NO_NETWORK` hay `TIMEOUT`. Hệ web và trang board đổi mã ra câu tiếng Việt; tin không bao giờ mang chữ cho người đọc.
 
 | Nguồn | Đường đi | Ghi chú |
 |---|---|---|
@@ -6130,7 +6157,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/claim` (`claim_ask`: board xin link nhận máy) và `sr/{deviceId}/down/claim` (`claim_offer`: `OFFERED` kèm `url`, `expiresInS`, hay `OWNED`) của §10.6 |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained, `sample_plan`: `version`, `seconds`, tới 8 người, mỗi người tới 16 ô có `takeId`) và `sr/{deviceId}/down/sample_result` (`sample_result`: `takeId`, `verdict`, lý do, chữ máy nghe) (§10.7) |
-| `contracts/schema/web_*` | khuôn tin giữa trang của board và board (§10.7): `web_login`, `web_session`, `web_state` (trỏ `sample_plan`, `sample_result` bằng `$ref`), `web_action`, `web_error`; `tools/gen_contracts.py` sinh C cho `svc_web` như các tin MQTT |
+| `contracts/schema/web_*` | khuôn tin giữa trang của board và board (§10.7): `web_login`, `web_session`, `web_state` (trỏ `sample_plan`, `sample_result` bằng `$ref`; khối mạng, mạng quét được, lần liên kết, cài đặt, tình trạng), `web_action` (sáu việc, `token` cho việc của Cài đặt và Liên kết tài khoản), `web_error`; `tools/gen_contracts.py` sinh C cho `svc_web` như các tin MQTT |
 | firmware | `svc_capture` và `svc_note` thêm loại mẫu: thu sau AFE tới khi trang bấm Dừng hay đủ `seconds`, WAV trên thẻ, gửi và giữ như mục nhật ký (§3.19); `net_mqtt` nhận `sample_plan`, `sample_result` vào `q_plan`, `q_result`; `status` mang `ip`; `SET_CONFIG` `web/pin`. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được gửi thẳng từ RAM qua `up/sample`; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `svc_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` thành nút mở link, không QR. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
 
 Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
