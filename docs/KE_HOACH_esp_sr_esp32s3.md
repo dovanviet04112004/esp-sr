@@ -5906,8 +5906,8 @@ nhất của đích ngay trong SQL, nên lọc và đếm đúng cả với 5 00
 sách ấy đã lọc Có bản cập nhật, để link đã lưu vẫn mở đúng chỗ.
 `POST /releases/:id/offer` nhận một lô board nêu tên (tối đa `BATCH_MAX`) cho công cụ và e2e; mọi đường mời
 trả số board đã mời cùng mã từ chối của từng board còn lại. Board chỉ được mời khi nó đã nhận (`DEVICE_NOT_ACTIVE`), đang online (`DEVICE_OFFLINE`, vì `down/ota`
-không giữ lại), đúng chip và board của bản (`RELEASE_WRONG_TARGET`: bản S3 không tới board S31), chưa chạy đúng bản ấy
-(`RELEASE_ALREADY_RUNNING`), với bản `MODELS` đang chạy firmware từ `minFwVersion` trở lên (`RELEASE_NEEDS_FIRMWARE`), và
+không giữ lại), đúng chip và board của bản (`RELEASE_WRONG_TARGET`: bản S3 không tới board S31), chưa chạy bản ấy, và với
+`FIRMWARE` chưa chạy bản mới hơn theo X.Y.Z, nên không board nào được mời về firmware cũ (`RELEASE_ALREADY_RUNNING`), với bản `MODELS` đang chạy firmware từ `minFwVersion` trở lên (`RELEASE_NEEDS_FIRMWARE`), và
 không đang cập nhật (`OTA_IN_PROGRESS`). Board đang ở app cứu hộ được mời bản `FIRMWARE`: đó là đường sửa firmware hỏng.
 
 **Lời mời.** Mỗi board giữ lời mời mới nhất trên `Device`: bản, lúc mời, người mời, hạn link, báo cuối của board sau
