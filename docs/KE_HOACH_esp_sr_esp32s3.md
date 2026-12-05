@@ -4184,7 +4184,7 @@ backend/
     │   ├── commands/                 # bộ lệnh, kiểm như host/commands.py
     │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board
     │   ├── phrases/                  # CSDL câu cần dạy
-    │   ├── recording/                # phiên thu, tải lên từ trình duyệt; giao thu trên board, việc thu, kết quả, mẫu của board; người thu của board
+    │   ├── recording/                # phiên thu, tải lên từ trình duyệt; việc thu giao cho nhiều board, người thu tự ghi tên trên board, kết quả, mẫu của board
     │   ├── samples/                  # mẫu, duyệt, xoá theo yêu cầu
     │   ├── imports/                  # nhập kho tải về
     │   ├── datasets/                 # đóng băng, manifest
