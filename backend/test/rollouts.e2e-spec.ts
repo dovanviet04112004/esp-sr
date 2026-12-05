@@ -304,6 +304,9 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
         ["RELEASE_ALREADY_RUNNING"],
         "the card offers no firmware older than the board's",
       );
+      const older = await db.release.findFirstOrThrow({ where: { kind: "FIRMWARE", chip: "esp32s3", board }, orderBy: { createdAt: "desc" } });
+      const back = await as("engineer").post(`/api/releases/${older.id}/offer`).send({ deviceIds: [ahead] });
+      assert.deepEqual(back.body, { offered: [ahead], refused: [] }, "a release offered on its own page still takes a board back");
     } finally {
       await db.device.delete({ where: { deviceId: ahead } });
     }

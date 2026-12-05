@@ -351,7 +351,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
           release: briefOf(release),
           createdAt: release.createdAt.toISOString(),
           note: release.note,
-          refusal: this.refusal(device, release, now),
+          refusal: this.refusal(device, release, now, true),
         });
       }
     }
@@ -524,15 +524,16 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     }
   }
 
-  // Why release may not go to device now, or null; the order puts the reason a person can act on first.
-  private refusal(device: Held, release: Release, nowMs: number): string | null {
+  // Why release may not go to device now, or null; the order puts the reason a person can act on first. newerOnly: the
+  // board's Update card, which never shows firmware older than the board's; a release offered on its own page may go back.
+  private refusal(device: Held, release: Release, nowMs: number, newerOnly = false): string | null {
     if (device.status !== "ACTIVE") {
       return "DEVICE_NOT_ACTIVE";
     }
     if (device.chip !== release.chip || device.board !== release.board) {
       return "RELEASE_WRONG_TARGET";
     }
-    if (!behind(device, release)) {
+    if (newerOnly ? !behind(device, release) : runs(device, release)) {
       return "RELEASE_ALREADY_RUNNING";
     }
     if (release.kind !== "FIRMWARE" && release.minFwVersion && !atLeast(device.fwVersion, release.minFwVersion)) {
