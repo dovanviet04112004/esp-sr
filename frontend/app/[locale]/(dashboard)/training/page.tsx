@@ -52,13 +52,15 @@ interface Model {
 interface Counts {
   all: number;
   byStatus: Record<string, number>;
+  byChain: Record<string, number>;
 }
 
 const kPage = 50;
 const kRereadMs = 5_000;
 const kCardSkeletons = 2;
 const SETS = ["train", "val", "test"] as const;
-const DEFAULTS = { q: "", status: "", run: "" };
+const DEFAULTS = { q: "", status: "", run: "", model: "" };
+const kTrainedShown = 3;
 const KEYS = { list: ["chains", "list"] as const, counts: ["chains", "counts"] as const, models: ["chains", "catalogue"] as const };
 
 /** Clips and hours of a split's files, summed by the set each file's name starts with. */
@@ -87,12 +89,14 @@ function ModelBlock({
   now,
   onTrain,
   onWatch,
+  onAll,
 }: {
   model: Model;
   latest: Chain | undefined;
   now: number;
   onTrain: () => void;
   onWatch: (id: string) => void;
+  onAll: () => void;
 }) {
   const t = useTranslations("training");
   const format = useFormatter();
@@ -150,8 +154,53 @@ function ModelBlock({
               : undefined
           }
         />
+        <Trained model={model} onWatch={onWatch} onAll={onAll} />
       </LayerCard.Primary>
     </LayerCard>
+  );
+}
+
+/** A model's trained versions, its chain's finished runs, newest first; each opens its run in place (KEHOACH 10.12). */
+function Trained({ model, onWatch, onAll }: { model: Model; onWatch: (id: string) => void; onAll: () => void }) {
+  const t = useTranslations("training");
+  const format = useFormatter();
+  const done = useQuery({
+    queryKey: [...KEYS.list, `chain=${model.chain}&status=DONE&trained`],
+    queryFn: () => api<Page<Chain>>(`/chains?chain=${encodeURIComponent(model.chain)}&status=DONE&take=${kTrainedShown}`),
+  });
+  const rows = done.data?.rows ?? [];
+  if (rows.length === 0) {
+    return null;
+  }
+  const valueOf = (params: string[], name: string) => params.find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1);
+  return (
+    <div className="flex min-w-0 flex-col gap-1 md:col-span-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-sm text-kumo-subtle">{t("trained")}</span>
+        {(done.data?.total ?? 0) > rows.length ? (
+          <Button size="sm" variant="ghost" onClick={onAll}>
+            {t("trainedAll", { count: done.data?.total ?? 0 })}
+          </Button>
+        ) : null}
+      </div>
+      <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline p-0">
+        {rows.map((one) => {
+          const chip = valueOf(one.params, "SRPIPE_CHIP") ?? model.chips.default;
+          const row = valueOf(one.params, "ROW");
+          return (
+            <li key={one.id}>
+              <button type="button" className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-start hover:bg-kumo-tint" onClick={() => onWatch(one.id)}>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-medium">{format.dateTime(new Date(one.finishedAt ?? one.createdAt), { dateStyle: "medium", timeStyle: "short" })}</span>
+                  <span className="truncate text-sm text-kumo-subtle">{[CHIP_NAME[chip] ?? chip, row ? t("onBoardRow", { row }) : null, one.run?.split("/").at(-1)].filter(Boolean).join(" · ")}</span>
+                </span>
+                <ArrowRightIcon size={16} className="shrink-0 text-kumo-subtle" aria-hidden />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -181,7 +230,9 @@ function Training() {
   }, []);
 
   const models = useQuery({ queryKey: KEYS.models, queryFn: () => api<Model[]>("/chains/catalogue"), refetchInterval: kRereadMs });
-  const key = new URLSearchParams(Object.entries({ search: url.q, status: url.status }).filter(([, value]) => value !== "")).toString();
+  const key = new URLSearchParams(
+    Object.entries({ search: url.q, status: url.status, chain: url.model }).filter(([, value]) => value !== ""),
+  ).toString();
   const runs = useInfiniteQuery({
     queryKey: [...KEYS.list, key],
     initialPageParam: 0,
@@ -280,6 +331,7 @@ function Training() {
                 now={now}
                 onTrain={() => setTraining(model)}
                 onWatch={(run) => setUrl({ run })}
+                onAll={() => setUrl({ model: model.chain, status: "DONE" })}
               />
             ))
           )}
@@ -300,6 +352,14 @@ function Training() {
                     onChange: (next) => setUrl({ status: next }),
                     items: { "": jobs("statusAll"), ...Object.fromEntries(JOB_STATUSES.map((one) => [one, jobs(`status_${one}`)])) },
                     counts: counts.data ? { "": counts.data.all, ...counts.data.byStatus } : undefined,
+                  },
+                  {
+                    key: "model",
+                    label: t("model"),
+                    value: url.model,
+                    onChange: (next) => setUrl({ model: next }),
+                    items: { "": t("modelAll"), ...Object.fromEntries((models.data ?? []).map((one) => [one.chain, modelName(one.model)])) },
+                    counts: counts.data ? { "": counts.data.all, ...counts.data.byChain } : undefined,
                   },
                 ]}
               />

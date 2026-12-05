@@ -1161,7 +1161,10 @@
     "packageSend": "Tải lên",
     "packageUploaded": "Đã nhận gói {name}: {classes, plural, other {# lớp}}",
     "step_import": "Nhận gói",
-    "step_eval": "Chấm mAP trên val"
+    "step_eval": "Chấm mAP trên val",
+    "trained": "Các bản đã học",
+    "trainedAll": "Xem cả {count}",
+    "modelAll": "Mọi mô hình"
   },
   "captures": {
     "title": "Nhật ký",

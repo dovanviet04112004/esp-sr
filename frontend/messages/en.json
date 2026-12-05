@@ -1161,7 +1161,10 @@
     "packageSend": "Upload",
     "packageUploaded": "Package {name} taken: {classes, plural, one {# class} other {# classes}}",
     "step_import": "Take the package",
-    "step_eval": "Score mAP on val"
+    "step_eval": "Score mAP on val",
+    "trained": "Trained versions",
+    "trainedAll": "See all {count}",
+    "modelAll": "Every model"
   },
   "captures": {
     "title": "Journal",
