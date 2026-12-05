@@ -127,6 +127,14 @@ export interface SessionDetail extends SessionRow {
   slots: SessionSlot[];
 }
 
+/** A work's samples by what the check made of them (KEHOACH 10.8). */
+export interface Verdicts {
+  accepted: number;
+  rejected: number;
+  review: number;
+  checking: number;
+}
+
 /** One board's recording work (KEHOACH 10.7): what each person reads, how many signed up, how far they all are. */
 export interface WorkRow {
   id: string;
@@ -137,6 +145,7 @@ export interface WorkRow {
   people: number;
   done: number;
   total: number;
+  verdicts: Verdicts;
   openedAt: string;
   openedBy: string | null;
   closedAt: string | null;
@@ -158,6 +167,7 @@ export interface WorkPerson {
   done: number;
   total: number;
   nextStyle: SampleStyle | null;
+  verdicts: Verdicts;
   open: boolean;
 }
 
