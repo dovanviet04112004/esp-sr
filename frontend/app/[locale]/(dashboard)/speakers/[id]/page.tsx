@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, Input, LayerCard, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
-import { FileAudioIcon, MicrophoneIcon, PencilSimpleIcon, PlusIcon, TrashIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react";
+import { FileAudioIcon, PencilSimpleIcon, PlusIcon, TrashIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -9,8 +9,7 @@ import { useState } from "react";
 
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { consentBody, ConsentFields, consentReady, emptyConsent, type ConsentDraft } from "@/components/samples/consent-fields";
-import { ConsentPill, localDay, REGIONS, SPEAKER_KEYS, type Region, type SpeakerDetail } from "@/components/samples/shared";
-import { AssignToBoard } from "@/components/speakers/assign-dialog";
+import { ConsentPill, GENDERS, localDay, REGIONS, SPEAKER_KEYS, type Gender, type Region, type SpeakerDetail } from "@/components/samples/shared";
 import { SpeakerBoardWork } from "@/components/speakers/board-work";
 import { Failed } from "@/components/ui/failed";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -22,8 +21,10 @@ import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { useFault } from "@/lib/fault";
 
-const kFactRows = 5;
+const kFactRows = 6;
 const NONE = "";
+// The consent somebody ticked on a board's page; the page shows the same sentence (KEHOACH 10.7).
+const BOARD_PAGE_SCOPE = "BOARD_PAGE";
 
 /** One speaker, as face attendance's employee page: consents and samples in the main column, the record and its
  *  actions on the right; erasing the voice is ADMIN's (KEHOACH 1.4, 10.12). */
@@ -37,7 +38,6 @@ export default function SpeakerPage() {
   const [editing, setEditing] = useState(false);
   const [signing, setSigning] = useState(false);
   const [erasing, setErasing] = useState(false);
-  const [giving, setGiving] = useState(false);
   const speaker = useQuery({ queryKey: SPEAKER_KEYS.one(id), queryFn: () => api<SpeakerDetail>(`/speakers/${id}`) });
   const held = speaker.data;
   useCrumb(held ? (held.name ?? held.code) : undefined);
@@ -68,13 +68,6 @@ export default function SpeakerPage() {
         title={held ? (held.name ?? t("erasedName")) : t("title")}
         description={held ? <span className="font-mono text-base">{held.code}</span> : undefined}
         meta={held ? <ConsentPill state={held.consent} /> : undefined}
-        actions={
-          held && held.consent === "VALID" ? (
-            <Button variant="primary" icon={MicrophoneIcon} onClick={() => setGiving(true)}>
-              {t("record")}
-            </Button>
-          ) : undefined
-        }
       />
       <PageLayout
         aside={
@@ -83,7 +76,8 @@ export default function SpeakerPage() {
               <Facts
                 rows={[
                   [t("code"), <span key="c" className="font-mono">{held.code}</span>],
-                  [t("region"), held.region ? t(`region_${held.region}`) : "—"],
+                  [t("gender"), held.gender ? t(`gender_${held.gender}`) : "—"],
+                  [t("region"), held.region ? t(`regionOf_${held.region}`) : "—"],
                   [t("birthYear"), held.birthYear ? String(held.birthYear) : "—"],
                   [t("note"), held.note ?? "—"],
                   [t("added"), format.dateTime(new Date(held.createdAt), "medium")],
@@ -120,8 +114,7 @@ export default function SpeakerPage() {
         }
       >
         <div className="flex flex-col gap-6">
-          {held && !erased ? <SpeakerBoardWork speakerId={held.id} canRecord={held.consent === "VALID"} /> : null}
-          {giving && held ? <AssignToBoard speakerIds={[held.id]} onClose={() => setGiving(false)} /> : null}
+          {held && !erased ? <SpeakerBoardWork speakerId={held.id} /> : null}
           <LayerCard>
             <LayerCard.Secondary>{t("samplesTitle")}</LayerCard.Secondary>
             <LayerCard.Primary className="flex flex-col gap-3">
@@ -158,13 +151,13 @@ export default function SpeakerPage() {
                           <ConsentPill state={one.state} />
                           <span className="text-sm">{one.purposes.map((purpose) => t(`purpose_${purpose}`)).join(" · ")}</span>
                         </span>
-                        <span className="text-sm text-pretty">{one.scope}</span>
+                        <span className="text-sm text-pretty">{one.scope === BOARD_PAGE_SCOPE ? t("scopeBoardPage") : one.scope}</span>
                         <span className="text-sm text-kumo-subtle">
                           {t("consentDates", {
                             signed: format.dateTime(new Date(one.signedOn), { dateStyle: "short" }),
                             ends: one.expiresOn ? format.dateTime(new Date(one.expiresOn), { dateStyle: "short" }) : t("noEnd"),
                           })}
-                          {one.recordedBy ? ` · ${t("recordedBy", { name: one.recordedBy })}` : null}
+                          {one.recordedBy ? ` · ${t("recordedBy", { name: one.recordedBy })}` : one.scope === BOARD_PAGE_SCOPE ? ` · ${t("tickedOnBoard")}` : null}
                         </span>
                       </span>
                       {one.revokedAt === null && !erased ? (
@@ -194,6 +187,7 @@ function EditSpeaker({ speaker, onClose, onDone }: { speaker: SpeakerDetail; onC
   const faultOf = useFault();
   const optional = useOptional();
   const [name, setName] = useState(speaker.name ?? "");
+  const [gender, setGender] = useState<Gender | typeof NONE>(speaker.gender ?? NONE);
   const [region, setRegion] = useState<Region | typeof NONE>(speaker.region ?? NONE);
   const [birthYear, setBirthYear] = useState(speaker.birthYear ? String(speaker.birthYear) : "");
   const [note, setNote] = useState(speaker.note ?? "");
@@ -201,7 +195,7 @@ function EditSpeaker({ speaker, onClose, onDone }: { speaker: SpeakerDetail; onC
     mutationFn: () =>
       api<SpeakerDetail>(`/speakers/${speaker.id}`, {
         method: "PATCH",
-        json: { name: name.trim(), ...(region ? { region } : {}), ...(birthYear ? { birthYear: Number(birthYear) } : {}), note: note.trim() },
+        json: { name: name.trim(), ...(gender ? { gender } : {}), ...(region ? { region } : {}), ...(birthYear ? { birthYear: Number(birthYear) } : {}), note: note.trim() },
       }),
     onSuccess: () => {
       notify.done(t("saved"));
@@ -217,7 +211,14 @@ function EditSpeaker({ speaker, onClose, onDone }: { speaker: SpeakerDetail; onC
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
             <Input label={t("name")} value={name} onChange={(event) => setName(event.target.value)} />
-            <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
+            <div className="grid gap-4 sm:grid-cols-3 sm:items-start">
+              <Select
+                label={optional(t("gender"))}
+                value={gender}
+                onValueChange={(next) => setGender((next as Gender | null) ?? NONE)}
+                items={{ [NONE]: t("regionNone"), ...Object.fromEntries(GENDERS.map((one) => [one, t(`gender_${one}`)])) }}
+                className="w-full"
+              />
               <Select
                 label={optional(t("region"))}
                 value={region}

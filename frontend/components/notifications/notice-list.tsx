@@ -65,7 +65,9 @@ export function useNoticeLine(): (notice: Notice) => string {
     const board = notice.device ? (notice.device.name ?? notice.device.deviceId) : "";
     const time = (at: unknown) => (typeof at === "string" ? format.dateTime(new Date(at), { dateStyle: "short", timeStyle: "short" }) : "—");
     if (notice.kind === "SAMPLE_REQUEST") {
-      return t("line_SAMPLE_REQUEST", { board, people: Number(detail.people ?? 0), phrases: Number(detail.phrases ?? 0) });
+      return typeof detail.perPerson === "number"
+        ? t("line_SAMPLE_REQUEST_WORK", { board, perPerson: detail.perPerson })
+        : t("line_SAMPLE_REQUEST", { board, people: Number(detail.people ?? 0), phrases: Number(detail.phrases ?? 0) });
     }
     if (!notice.rule) {
       return t("ruleGone", { board });

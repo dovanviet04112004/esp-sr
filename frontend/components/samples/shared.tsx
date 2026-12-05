@@ -12,7 +12,7 @@ export const SAMPLE_STYLES = ["NORMAL", "LOUD", "SOFT", "LOW_PITCH", "HIGH_PITCH
 export type SampleStyle = (typeof SAMPLE_STYLES)[number];
 // The voice styles keep a person about a metre away; the distance styles move them (KEHOACH 10.7).
 const VOICE_STYLES: readonly SampleStyle[] = ["NORMAL", "LOUD", "SOFT", "LOW_PITCH", "HIGH_PITCH"];
-const DISTANCE_STYLES: readonly SampleStyle[] = ["NEAR", "FAR"];
+const DISTANCE_STYLES: readonly SampleStyle[] = ["FAR", "NEAR"];
 export const TAKE_CHOICES = [1, 2, 3] as const;
 export type PhraseKind = "WAKE" | "COMMAND";
 export const CONSENT_STATES = ["VALID", "EXPIRED", "REVOKED", "NONE"] as const;
@@ -21,6 +21,8 @@ export const CONSENT_PURPOSES = ["TRAINING", "EVALUATION", "SPEAKER_ID"] as cons
 export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
 export const REGIONS = ["BAC", "TRUNG", "NAM"] as const;
 export type Region = (typeof REGIONS)[number];
+export const GENDERS = ["MALE", "FEMALE"] as const;
+export type Gender = (typeof GENDERS)[number];
 
 export interface PhraseRow {
   id: string;
@@ -37,6 +39,7 @@ export interface SpeakerRow {
   id: string;
   code: string;
   name: string | null;
+  gender: Gender | null;
   region: Region | null;
   birthYear: number | null;
   consent: ConsentState;
@@ -123,6 +126,44 @@ export interface SessionDetail extends SessionRow {
   slots: SessionSlot[];
 }
 
+/** One board's recording work (KEHOACH 10.7): what each person reads, how many signed up, how far they all are. */
+export interface WorkRow {
+  id: string;
+  device: SessionDevice;
+  phrases: number;
+  styles: SampleStyle[];
+  takes: number;
+  people: number;
+  done: number;
+  total: number;
+  openedAt: string;
+  openedBy: string | null;
+  closedAt: string | null;
+}
+
+/** Somebody who signed up on a board, as their voice and their part of the board's work. */
+export interface WorkSpeaker {
+  id: string;
+  code: string;
+  name: string | null;
+  gender: Gender | null;
+  region: Region | null;
+}
+
+export interface WorkPerson {
+  speaker: WorkSpeaker;
+  consent: "VALID" | "MISSING";
+  sessionId: string;
+  done: number;
+  total: number;
+  nextStyle: SampleStyle | null;
+  open: boolean;
+}
+
+export interface WorkDetail extends WorkRow {
+  recorders: WorkPerson[];
+}
+
 /** The query keys of the speaker pages; a change to a speaker rereads them all. */
 export const SPEAKER_KEYS = {
   all: ["speakers"] as const,
@@ -148,6 +189,13 @@ export function SampleStatusPill({ status }: { status: SampleStatus }) {
 export function ConsentPill({ state }: { state: ConsentState }) {
   const t = useTranslations("speakers");
   return <StatePill tone={CONSENT_TONE[state]}>{t(`consent_${state}`)}</StatePill>;
+}
+
+/** A voice in words, as "Giọng nữ · miền Nam"; what was never said is left out. */
+export function useVoice() {
+  const t = useTranslations("speakers");
+  return (one: { gender: Gender | null; region: Region | null }) =>
+    [one.gender ? t(`gender_${one.gender}`) : null, one.region ? t(`regionOf_${one.region}`) : null].filter(Boolean).join(" · ");
 }
 
 /** Words for a sample's style, the reason it was turned down, and a speaker named by both name and code. */

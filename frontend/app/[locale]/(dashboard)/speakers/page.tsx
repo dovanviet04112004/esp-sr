@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, Input, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
-import { CpuIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
@@ -10,15 +10,17 @@ import { consentBody, ConsentFields, consentReady, emptyConsent, type ConsentDra
 import {
   CONSENT_STATES,
   ConsentPill,
+  GENDERS,
   localDay,
   REGIONS,
   SPEAKER_KEYS,
+  useVoice,
   type ConsentState,
+  type Gender,
   type Region,
   type SpeakerDetail,
   type SpeakerRow,
 } from "@/components/samples/shared";
-import { AssignToBoard } from "@/components/speakers/assign-dialog";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -31,7 +33,7 @@ import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
-const DEFAULTS = { q: "", consent: "" };
+const DEFAULTS = { q: "", consent: "", gender: "", region: "" };
 const NONE = "";
 
 function SpeakersList() {
@@ -41,8 +43,7 @@ function SpeakersList() {
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
   const [adding, setAdding] = useState(false);
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [giving, setGiving] = useState<string[] | null>(null);
+  const voice = useVoice();
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -56,6 +57,12 @@ function SpeakersList() {
   }
   if (url.consent) {
     filter.set("consent", url.consent);
+  }
+  if (url.gender) {
+    filter.set("gender", url.gender);
+  }
+  if (url.region) {
+    filter.set("region", url.region);
   }
   const key = filter.toString();
   const speakers = useInfiniteQuery({
@@ -76,7 +83,7 @@ function SpeakersList() {
   const rows = speakers.data?.pages.flatMap((page) => page.rows);
   const first = speakers.data?.pages[0];
   const tally = counts.data;
-  const filtered = url.q !== "" || url.consent !== "";
+  const filtered = url.q !== "" || url.consent !== "" || url.gender !== "" || url.region !== "";
 
   const columns: Column<SpeakerRow>[] = [
     {
@@ -92,7 +99,7 @@ function SpeakersList() {
       ),
     },
     { id: "consent", header: t("consent"), priority: 1, cell: (row) => <ConsentPill state={row.consent} /> },
-    { id: "region", header: t("region"), priority: 2, cell: (row) => (row.region ? t(`region_${row.region}`) : "—") },
+    { id: "voice", header: t("voice"), priority: 2, cell: (row) => voice(row) || "—" },
     {
       id: "samples",
       header: t("samples"),
@@ -125,6 +132,20 @@ function SpeakersList() {
             items: { "": t("consentAll"), ...Object.fromEntries(CONSENT_STATES.map((state) => [state, t(`consent_${state}`)])) },
             counts: tally ? { "": tally.all, ...Object.fromEntries(CONSENT_STATES.map((state) => [state, tally[state]])) } : undefined,
           },
+          {
+            key: "gender",
+            label: t("gender"),
+            value: url.gender,
+            onChange: (next) => setUrl({ gender: next }),
+            items: { "": t("genderAll"), ...Object.fromEntries(GENDERS.map((one) => [one, t(`gender_${one}`)])) },
+          },
+          {
+            key: "region",
+            label: t("region"),
+            value: url.region,
+            onChange: (next) => setUrl({ region: next }),
+            items: { "": t("regionAll"), ...Object.fromEntries(REGIONS.map((one) => [one, t(`regionOf_${one}`)])) },
+          },
         ]}
       />
       <DataTable
@@ -140,14 +161,6 @@ function SpeakersList() {
         cardLead="speaker"
         cardTrailing="consent"
         rowHref={(row) => `/speakers/${row.id}`}
-        selectable
-        chosen={chosen}
-        onChosenChange={setChosen}
-        bulk={(picked) => (
-          <Button variant="primary" icon={CpuIcon} onClick={() => setGiving(picked.map((row) => row.id))}>
-            {t("assignMany", { count: picked.length })}
-          </Button>
-        )}
         paging={
           first
             ? {
@@ -161,7 +174,6 @@ function SpeakersList() {
         }
       />
       {adding ? <AddSpeaker onClose={() => setAdding(false)} onMade={(id) => router.push(`/speakers/${id}`)} /> : null}
-      {giving ? <AssignToBoard speakerIds={giving} onClose={() => setGiving(null)} onDone={() => setChosen(new Set())} /> : null}
     </>
   );
 }
@@ -175,6 +187,7 @@ function AddSpeaker({ onClose, onMade }: { onClose: () => void; onMade: (id: str
   const faultOf = useFault();
   const optional = useOptional();
   const [name, setName] = useState("");
+  const [gender, setGender] = useState<Gender | typeof NONE>(NONE);
   const [region, setRegion] = useState<Region | typeof NONE>(NONE);
   const [birthYear, setBirthYear] = useState("");
   const [note, setNote] = useState("");
@@ -185,6 +198,7 @@ function AddSpeaker({ onClose, onMade }: { onClose: () => void; onMade: (id: str
         method: "POST",
         json: {
           name: name.trim(),
+          ...(gender ? { gender } : {}),
           ...(region ? { region } : {}),
           ...(birthYear ? { birthYear: Number(birthYear) } : {}),
           ...(note.trim() ? { note: note.trim() } : {}),
@@ -207,7 +221,14 @@ function AddSpeaker({ onClose, onMade }: { onClose: () => void; onMade: (id: str
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
             <Input label={t("name")} value={name} onChange={(event) => setName(event.target.value)} />
-            <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
+            <div className="grid gap-4 sm:grid-cols-3 sm:items-start">
+              <Select
+                label={optional(t("gender"))}
+                value={gender}
+                onValueChange={(next) => setGender((next as Gender | null) ?? NONE)}
+                items={{ [NONE]: t("regionNone"), ...Object.fromEntries(GENDERS.map((one) => [one, t(`gender_${one}`)])) }}
+                className="w-full"
+              />
               <Select
                 label={optional(t("region"))}
                 value={region}

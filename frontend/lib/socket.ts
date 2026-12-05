@@ -105,6 +105,8 @@ export const SAMPLE_KEYS = {
   session: (id: string) => ["samples", "session", id] as const,
   sessions: (filter: string) => ["samples", "sessions", filter] as const,
   recorders: (deviceId: string) => ["samples", "recorders", deviceId] as const,
+  works: (filter: string) => ["samples", "works", filter] as const,
+  work: (id: string) => ["samples", "work", id] as const,
 };
 
 /** The query keys the Bản mới nhất card, a board's Cập nhật card and a release's button read; rollout news rereads them all. */
