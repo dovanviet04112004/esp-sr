@@ -4,13 +4,13 @@ import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 
 import { SampleList } from "@/components/samples/sample-list";
-import { PageHeader } from "@/components/ui/page";
+import { RecordingHead } from "@/components/recording/recording-tabs";
 
 function AllSamples() {
   const t = useTranslations("samples");
   return (
     <>
-      <PageHeader title={t("allTitle")} description={t("allLead")} />
+      <RecordingHead lead={t("allLead")} />
       <SampleList review={false} />
     </>
   );

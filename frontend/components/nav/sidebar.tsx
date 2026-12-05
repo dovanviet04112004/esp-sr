@@ -5,8 +5,8 @@ import { useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
 
 import { Link, usePathname } from "@/i18n/navigation";
-import { entriesFor, entryOf, homeFor, type Role } from "@/lib/nav";
-import { useDeviceCounts } from "@/lib/socket";
+import { entriesFor, entryOf, homeFor, type NavEntry, type Role } from "@/lib/nav";
+import { useDeviceCounts, useReviewCount } from "@/lib/socket";
 
 /** The brand mark on the axis Kumo centres the collapsed rail's icons on, open or shut. */
 export const kRailLogo = "shrink-0 ms-1";
@@ -41,6 +41,8 @@ export function Sidebar({ role }: { role: Role }) {
   const current = entryOf(groups, here)?.href;
   const counts = useDeviceCounts();
   const waiting = role === "USER" ? 0 : (counts.data?.pending ?? 0);
+  const review = useReviewCount(role !== "USER").data ?? 0;
+  const countOf = (entry: NavEntry) => (entry.badge === "pending" ? waiting : entry.badge === "review" ? review : 0);
 
   return (
     // The rail pins itself while the window scrolls; below md Kumo draws a sheet the tab bar replaces.
@@ -73,9 +75,7 @@ export function Sidebar({ role }: { role: Role }) {
                     tooltip={t(entry.key)}
                   >
                     <span className="flex-1 truncate">{t(entry.key)}</span>
-                    {entry.badge === "pending" && waiting > 0 ? (
-                      <KumoSidebar.MenuBadge className="tabular-nums">{waiting}</KumoSidebar.MenuBadge>
-                    ) : null}
+                    {countOf(entry) > 0 ? <KumoSidebar.MenuBadge className="tabular-nums">{countOf(entry)}</KumoSidebar.MenuBadge> : null}
                   </KumoSidebar.MenuButton>
                 </KumoSidebar.MenuItem>
               ))}

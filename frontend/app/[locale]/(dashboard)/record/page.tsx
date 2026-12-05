@@ -1,12 +1,13 @@
 "use client";
 
 import { Banner, Button, cn, Collapsible, LayerCard, LayerDialog, Meter } from "@cloudflare/kumo";
-import { CaretDownIcon, CheckCircleIcon, MicrophoneIcon, StopCircleIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CheckCircleIcon, StopCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useState } from "react";
 
 import { mediaUrl } from "@/components/captures/shared";
+import { RecordingHead } from "@/components/recording/recording-tabs";
 import {
   SampleStatusPill,
   useSampleWords,
@@ -22,7 +23,7 @@ import {
 import { CloseWork, useWorkSize } from "@/components/speakers/board-work";
 import { Failed } from "@/components/ui/failed";
 import { useNotify } from "@/components/ui/notify";
-import { AsideCard, PageHeader, PageLayout } from "@/components/ui/page";
+import { AsideCard, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -39,19 +40,10 @@ const percentOf = (done: number, total: number) => (total === 0 ? 0 : Math.round
 
 function Record() {
   const t = useTranslations("record");
-  const router = useRouter();
   const [url, setUrl] = useUrlState(DEFAULTS);
   return (
     <>
-      <PageHeader
-        title={t("title")}
-        description={t("lead")}
-        actions={
-          <Button variant="primary" icon={MicrophoneIcon} onClick={() => router.push("/record/give")}>
-            {t("give")}
-          </Button>
-        }
-      />
+      <RecordingHead lead={t("lead")} />
       <OpenWork onPerson={(session) => setUrl({ session })} />
       {url.session ? <PersonSamples id={url.session} onClose={() => setUrl({ session: "" })} /> : null}
     </>

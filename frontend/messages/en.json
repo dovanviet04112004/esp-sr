@@ -1379,7 +1379,7 @@
   },
   "speakers": {
     "title": "Recorders",
-    "lead": "The people who read samples, each with a spk_NNN code. Recorders sign themselves up on the board's page; without a valid consent nothing is recorded (KEHOACH §1.4).",
+    "lead": "The people who signed up to record on boards, their voice and their consent.",
     "add": "Add a person",
     "addTitle": "Add a recorder with a paper consent",
     "addLead": "Recorders usually sign themselves up on the board's page. Here, add only people who signed a consent on paper. Sample files carry only the spk_NNN code, never the name.",
@@ -1453,11 +1453,13 @@
     "regionOf_TRUNG": "Centre",
     "regionOf_NAM": "South",
     "scopeBoardPage": "I agree that my reading voice is used to teach and test the command listener. I may ask for my voice to be erased at any time.",
-    "tickedOnBoard": "ticked on the board's page"
+    "tickedOnBoard": "ticked on the board's page",
+    "balanceTitle": "Voice balance",
+    "balanceHint": "No voice given: {gender, number}; no region given: {region, number}. Press a bar to filter the list."
   },
   "record": {
     "title": "Record",
-    "lead": "The recording work open on boards. Recorders stand by the board, open its page on a phone, sign up with their name and record each phrase.",
+    "lead": "Open a board to see who is recording and how each person's samples came out.",
     "progress": "{done}/{total} recordings",
     "progressLabel": "Recorded",
     "close": "Stop this part",
@@ -1508,9 +1510,9 @@
   },
   "samples": {
     "allTitle": "All samples",
-    "allLead": "Every sample, newest first: hear it in place, see what the machine heard, accept or reject many at once.",
+    "allLead": "Every sample recorded, newest first. Press ▷ to hear one in place.",
     "reviewTitle": "Waiting",
-    "reviewLead": "Samples the machine was unsure of: hear them, then accept or reject. An accepted one takes its phrase as its text.",
+    "reviewLead": "Samples the machine is unsure of: hear them and accept or turn them down.",
     "sample": "Sample",
     "state": "State",
     "statusAll": "Every state",
@@ -1570,7 +1572,14 @@
     "stylesNone": "Pick at least one style.",
     "takesPick": "Takes of each phrase in each style",
     "takesCount": "{count, plural, one {# take} other {# takes}}",
-    "stylesWhere": "Normal, Loud, Soft, Low and High: about 1 m from the board. Far: about 2 m. Near: a hand span. Every phrase in one style before the next."
+    "stylesWhere": "Normal, Loud, Soft, Low and High: about 1 m from the board. Far: about 2 m. Near: a hand span. Every phrase in one style before the next.",
+    "board": "Board",
+    "boardAll": "Every board",
+    "oneByOne": "One by one",
+    "oneByOneLeft": "{count, number} left",
+    "oneByOneHeard": "The machine heard “{heard}”",
+    "oneByOneAgain": "Play again",
+    "keySpace": "Space"
   },
   "datasets": {
     "title": "Dataset versions",
@@ -1966,5 +1975,18 @@
     "nonePicked": "No board picked",
     "clear": "Clear",
     "eachSize": "{phrases, plural, one {# phrase} other {# phrases}} × {styles, plural, one {# style} other {# styles}} × {takes, plural, one {# take} other {# takes}}"
+  },
+  "recordingTabs": {
+    "title": "Recording",
+    "give": "Give work",
+    "label": "Parts of recording",
+    "work": "Work",
+    "workCount": "{count, plural, =0 {No work} one {# board recording} other {# boards recording}}",
+    "review": "To review",
+    "reviewCount": "{count, plural, =0 {Nothing waiting} one {# sample} other {# samples}}",
+    "all": "All samples",
+    "allCount": "{count, plural, one {# sample} other {# samples}}",
+    "people": "Recorders",
+    "peopleCount": "{count, plural, one {# person} other {# people}}"
   }
 }

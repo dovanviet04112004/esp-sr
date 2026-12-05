@@ -38,7 +38,7 @@ export interface NavItem {
   /** On a phone the top bar carries it, so the tab bar and its sheet leave it out. */
   topBar?: boolean;
   /** The count of work waiting behind this entry, shown on it (KEHOACH 10.12). */
-  badge?: "pending";
+  badge?: "pending" | "review";
 }
 
 interface NavGroup {
@@ -49,10 +49,12 @@ interface NavGroup {
 interface Section {
   key: NavKey;
   icon: IconType;
+  /** Its pages lead with large tiles of their own instead of the section bar (KEHOACH 10.12). */
+  tiles?: boolean;
 }
 
 const SECTIONS: Record<SectionKey, Section> = {
-  recording: { key: "record", icon: MicrophoneIcon },
+  recording: { key: "record", icon: MicrophoneIcon, tiles: true },
   language: { key: "language", icon: TextAaIcon },
   data: { key: "data", icon: DatabaseIcon },
   training: { key: "training", icon: FlaskIcon },
@@ -98,7 +100,7 @@ const NAV: NavGroup[] = [
   {
     key: "groupSamples",
     items: [
-      { href: "/record", key: "recordWork", icon: MicrophoneIcon, roles: STAFF, section: "recording" },
+      { href: "/record", key: "recordWork", icon: MicrophoneIcon, roles: STAFF, section: "recording", badge: "review" },
       { href: "/samples/review", key: "samplesReview", icon: FileAudioIcon, roles: STAFF, section: "recording" },
       { href: "/samples", key: "samplesAll", icon: FileAudioIcon, roles: STAFF, section: "recording" },
       { href: "/speakers", key: "speakers", icon: UsersIcon, roles: STAFF, section: "recording" },
@@ -183,7 +185,7 @@ export function entryOf(groups: EntryGroup[], path: string): NavEntry | undefine
 /** The tabs of the section bar on this page; none on a record, nor in a section this role opens one page of. */
 export function siblingsOf(role: Role, path: string): NavItem[] {
   const owner = ownerOf(path);
-  if (!owner?.section || owner.href !== path) {
+  if (!owner?.section || owner.href !== path || SECTIONS[owner.section].tiles) {
     return [];
   }
   const members = navFor(role)

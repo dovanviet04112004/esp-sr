@@ -143,6 +143,11 @@ export function useDeviceCounts() {
   return useQuery({ queryKey: DEVICE_KEYS.counts, queryFn: () => api<DeviceCounts>("/devices/counts") });
 }
 
+/** How many samples wait for a person: the number on Thu mẫu's entry and on its Chờ duyệt tile (KEHOACH 10.12). */
+export function useReviewCount(enabled = true) {
+  return useQuery({ queryKey: SAMPLE_KEYS.counts(""), enabled, queryFn: () => api<{ REVIEW: number }>("/samples/counts"), select: (counts) => counts.REVIEW });
+}
+
 let state: LinkState = "connecting";
 // A renewed token opens a new socket; whatever came between the two was missed too.
 let everLive = false;

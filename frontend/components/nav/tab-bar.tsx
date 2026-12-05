@@ -9,7 +9,7 @@ import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link, usePathname } from "@/i18n/navigation";
 import { cn } from "@/lib/cn";
 import { entriesFor, entryOf, tabsFor, type NavEntry, type Role } from "@/lib/nav";
-import { useDeviceCounts } from "@/lib/socket";
+import { useDeviceCounts, useReviewCount } from "@/lib/socket";
 
 const kPhone = "(max-width: 47.99rem)";
 const kTyped = "input:not([type=checkbox],[type=radio],[type=button],[type=submit]),textarea,[contenteditable=true]";
@@ -76,7 +76,7 @@ function Tab({ entry, active, waiting }: { entry: NavEntry; active: boolean; wai
     <Link href={entry.href} aria-current={active ? "page" : undefined} className={tabClass(active)}>
       <span className="relative">
         <Icon className="size-5" weight={active ? "fill" : "regular"} aria-hidden />
-        {entry.badge === "pending" && waiting > 0 ? <Count waiting={waiting} /> : null}
+        {waiting > 0 ? <Count waiting={waiting} /> : null}
       </span>
       <span className="max-w-full truncate">{t(entry.short)}</span>
     </Link>
@@ -112,12 +112,14 @@ export function TabBar({ role }: { role: Role }) {
   const current = entryOf(entriesFor(role), here)?.href;
   const counts = useDeviceCounts();
   const waiting = role === "USER" ? 0 : (counts.data?.pending ?? 0);
+  const review = useReviewCount(role !== "USER").data ?? 0;
+  const countOf = (entry: NavEntry) => (entry.badge === "pending" ? waiting : entry.badge === "review" ? review : 0);
 
   return (
     <>
       <nav aria-label={t("primary")} className={cn(kBar, typing && "hidden")}>
         {items.map((entry) => (
-          <Tab key={entry.href} entry={entry} active={current === entry.href} waiting={waiting} />
+          <Tab key={entry.href} entry={entry} active={current === entry.href} waiting={countOf(entry)} />
         ))}
         {rest.length > 0 ? (
           <button
@@ -154,9 +156,9 @@ export function TabBar({ role }: { role: Role }) {
                         >
                           <Icon className="size-4 text-kumo-subtle" aria-hidden />
                           <span className="flex-1">{t(entry.key)}</span>
-                          {entry.badge === "pending" && waiting > 0 ? (
+                          {countOf(entry) > 0 ? (
                             <Badge variant="warning" className="tabular-nums">
-                              {waiting}
+                              {countOf(entry)}
                             </Badge>
                           ) : null}
                         </Link>

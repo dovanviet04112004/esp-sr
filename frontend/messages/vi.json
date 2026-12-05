@@ -1379,7 +1379,7 @@
   },
   "speakers": {
     "title": "Người thu",
-    "lead": "Người đọc mẫu, mỗi người một mã spk_NNN. Người thu tự ghi tên trên trang của board; không có phiếu đồng ý còn hiệu lực thì không thu được (KẾ HOẠCH §1.4).",
+    "lead": "Người đã ghi tên thu trên các board, giọng và phiếu đồng ý của họ.",
     "add": "Thêm người",
     "addTitle": "Thêm người thu bằng phiếu giấy",
     "addLead": "Người thu thường tự ghi tên trên trang của board. Ở đây chỉ ghi người đã ký phiếu đồng ý trên giấy. Tệp mẫu chỉ mang mã spk_NNN, không mang tên.",
@@ -1453,11 +1453,13 @@
     "regionOf_TRUNG": "Miền Trung",
     "regionOf_NAM": "Miền Nam",
     "scopeBoardPage": "Tôi đồng ý cho dùng giọng đọc của tôi để dạy và thử máy nghe lệnh. Tôi có thể xin xoá giọng bất cứ lúc nào.",
-    "tickedOnBoard": "tự tích trên trang của board"
+    "tickedOnBoard": "tự tích trên trang của board",
+    "balanceTitle": "Cân bằng giọng",
+    "balanceHint": "Chưa ghi giọng: {gender, number} người; chưa ghi vùng: {region, number} người. Bấm một thanh để lọc danh sách."
   },
   "record": {
     "title": "Thu mẫu",
-    "lead": "Các việc thu đang mở trên các board. Người thu đứng cạnh board, mở trang của board trên điện thoại, ghi tên mình rồi thu từng câu.",
+    "lead": "Bấm một board để xem ai đang thu và kết quả từng người.",
     "progress": "{done}/{total} lần thu",
     "progressLabel": "Đã thu",
     "close": "Dừng phần việc",
@@ -1508,9 +1510,9 @@
   },
   "samples": {
     "allTitle": "Tất cả mẫu",
-    "allLead": "Mọi mẫu đã thu, mới trước: nghe ngay trên dòng, xem máy nghe gì, nhận hay bỏ một lúc nhiều mẫu.",
+    "allLead": "Mọi mẫu đã thu, mới trước. Bấm ▷ để nghe tại chỗ.",
     "reviewTitle": "Chờ duyệt",
-    "reviewLead": "Mẫu máy chưa chắc: nghe rồi nhận hay bỏ. Nhận thì chữ của mẫu là câu mẫu.",
+    "reviewLead": "Mẫu máy chưa chắc: nghe rồi nhận hay bỏ.",
     "sample": "Mẫu",
     "state": "Trạng thái",
     "statusAll": "Mọi trạng thái",
@@ -1570,7 +1572,14 @@
     "stylesNone": "Chọn ít nhất một kiểu đọc.",
     "takesPick": "Mỗi câu mỗi kiểu đọc mấy lần",
     "takesCount": "{count, plural, other {# lần}}",
-    "stylesWhere": "Bình thường, To, Nhỏ, Trầm, Bổng: cách board khoảng 1 m. Xa: khoảng 2 m. Gần: một gang tay. Đọc hết một kiểu rồi mới sang kiểu kế."
+    "stylesWhere": "Bình thường, To, Nhỏ, Trầm, Bổng: cách board khoảng 1 m. Xa: khoảng 2 m. Gần: một gang tay. Đọc hết một kiểu rồi mới sang kiểu kế.",
+    "board": "Board",
+    "boardAll": "Mọi board",
+    "oneByOne": "Nghe lần lượt",
+    "oneByOneLeft": "Còn {count, number} mẫu",
+    "oneByOneHeard": "Máy nghe “{heard}”",
+    "oneByOneAgain": "Nghe lại",
+    "keySpace": "Space"
   },
   "datasets": {
     "title": "Phiên bản dữ liệu",
@@ -1966,5 +1975,18 @@
     "nonePicked": "Chưa chọn board nào",
     "clear": "Bỏ chọn",
     "eachSize": "{phrases, plural, other {# câu}} × {styles, plural, other {# kiểu}} × {takes, plural, other {# lần}}"
+  },
+  "recordingTabs": {
+    "title": "Thu mẫu",
+    "give": "Giao thu",
+    "label": "Các phần của Thu mẫu",
+    "work": "Việc thu",
+    "workCount": "{count, plural, =0 {Chưa có việc} other {# board đang thu}}",
+    "review": "Chờ duyệt",
+    "reviewCount": "{count, plural, =0 {Không mẫu nào} other {# mẫu}}",
+    "all": "Tất cả mẫu",
+    "allCount": "{count, number} mẫu",
+    "people": "Người thu",
+    "peopleCount": "{count, number} người"
   }
 }

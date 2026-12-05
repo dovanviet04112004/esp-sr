@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, LayerDialog } from "@cloudflare/kumo";
-import { CheckIcon, PauseIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
+import { Button, LayerCard, LayerDialog } from "@cloudflare/kumo";
+import { ArrowCounterClockwiseIcon, CheckIcon, PauseIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
@@ -13,14 +13,16 @@ import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
 import { AsideCard, Facts, PageLayout } from "@/components/ui/page";
 import { api } from "@/lib/api";
-import { SAMPLE_KEYS, type Page } from "@/lib/socket";
+import { SAMPLE_KEYS, type DeviceRow, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 import { SAMPLE_STATUSES, SAMPLE_STYLES, SampleStatusPill, useSampleWords, type SampleCounts, type SampleRow } from "./shared";
 
 const kPage = 50;
 const kPercent = 100;
-const DEFAULTS = { q: "", status: "", style: "", speakerId: "", phraseId: "", sessionId: "" };
+const DEFAULTS = { q: "", status: "", style: "", deviceId: "", speakerId: "", phraseId: "", sessionId: "" };
+// The boards a sample may come from: a picker of the recording boards, one page of them.
+const kBoardsShown = 200;
 
 /** Accept or turn down samples; accepting one times it by its phrase on the server (KEHOACH 10.8). */
 function useReview(onDone?: () => void) {
@@ -61,7 +63,7 @@ export function SampleList({ review }: { review: boolean }) {
   useEffect(() => () => player.current?.pause(), []);
 
   const facets = new URLSearchParams();
-  for (const name of ["speakerId", "phraseId", "sessionId", "style"] as const) {
+  for (const name of ["speakerId", "phraseId", "sessionId", "style", "deviceId"] as const) {
     if (url[name]) {
       facets.set(name, url[name]);
     }
@@ -95,7 +97,11 @@ export function SampleList({ review }: { review: boolean }) {
   const rows = samples.data?.pages.flatMap((page) => page.rows);
   const first = samples.data?.pages[0];
   const tally = counts.data;
-  const filtered = url.q !== "" || url.status !== "" || url.style !== "" || url.speakerId !== "" || url.phraseId !== "" || url.sessionId !== "";
+  const filtered = url.q !== "" || url.status !== "" || url.style !== "" || url.deviceId !== "" || url.speakerId !== "" || url.phraseId !== "" || url.sessionId !== "";
+  const boards = useQuery({
+    queryKey: ["devices", "recording-boards"],
+    queryFn: async () => (await api<Page<DeviceRow>>(`/devices?recording=true&take=${kBoardsShown}`)).rows,
+  });
 
   function play(row: SampleRow): void {
     player.current?.pause();
@@ -175,6 +181,7 @@ export function SampleList({ review }: { review: boolean }) {
   const facetsNamed = [url.speakerId ? t("onlySpeaker") : null, url.phraseId ? t("onlyPhrase") : null, url.sessionId ? t("onlySession") : null].filter(Boolean);
   const table = (
     <>
+      {review && rows ? <OneByOne rows={rows} /> : null}
       <FilterBar
         search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
         filters={[
@@ -196,6 +203,14 @@ export function SampleList({ review }: { review: boolean }) {
             value: url.style,
             onChange: (next: string) => setUrl({ style: next }),
             items: { "": t("styleAll"), ...Object.fromEntries(SAMPLE_STYLES.map((one) => [one, words.style(one)])) },
+          },
+          {
+            key: "board",
+            label: t("board"),
+            value: url.deviceId,
+            onChange: (next: string) => setUrl({ deviceId: next }),
+            items: { "": t("boardAll"), ...Object.fromEntries((boards.data ?? []).map((one) => [one.deviceId, one.name ?? one.deviceId])) },
+            searchable: true,
           },
         ]}
       />
@@ -272,6 +287,107 @@ export function SampleList({ review }: { review: boolean }) {
       )}
       {open ? <SampleDialog sample={open} onClose={() => setOpen(null)} /> : null}
     </>
+  );
+}
+
+/** Nghe lần lượt: the first waiting sample plays by itself, N accepts, B turns it down, space plays it again, and the next
+ *  one comes up without a click more (KEHOACH 10.8). Decisions here are quiet: the queue moving is the answer. */
+function OneByOne({ rows }: { rows: SampleRow[] }) {
+  const t = useTranslations("samples");
+  const words = useSampleWords();
+  const notify = useNotify();
+  const cache = useQueryClient();
+  const [decided, setDecided] = useState<ReadonlySet<string>>(new Set());
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const queue = rows.filter((one) => one.status === "REVIEW" && !decided.has(one.id));
+  const current = queue[0];
+  const judge = useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: "ACCEPT" | "REJECT" }) =>
+      api<{ changed: number }>("/samples/review", { method: "POST", json: { ids: [id], decision } }),
+    onSuccess: () => void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all }),
+    onError: (error, asked) => {
+      setDecided((held) => new Set([...held].filter((id) => id !== asked.id)));
+      notify.failed(error);
+    },
+  });
+  const play = () => {
+    if (!audio.current) {
+      return;
+    }
+    audio.current.currentTime = 0;
+    void audio.current.play().catch(() => undefined);
+  };
+  const decide = (decision: "ACCEPT" | "REJECT") => {
+    if (!current) {
+      return;
+    }
+    setDecided((held) => new Set(held).add(current.id));
+    judge.mutate({ id: current.id, decision });
+  };
+
+  useEffect(() => {
+    if (!current) {
+      return undefined;
+    }
+    const next = new Audio(mediaUrl(current.audioLink));
+    audio.current = next;
+    // A browser may hold the first sound back until the page is pressed once; the buttons play it then.
+    void next.play().catch(() => undefined);
+    return () => next.pause();
+  }, [current?.id, current?.audioLink]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+      if (typing || event.altKey || event.ctrlKey || event.metaKey || !current) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "n" || key === "b" || key === " ") {
+        event.preventDefault();
+        if (key === " ") {
+          play();
+        } else {
+          decide(key === "n" ? "ACCEPT" : "REJECT");
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  if (!current) {
+    return null;
+  }
+  return (
+    <LayerCard className="mb-4">
+      <LayerCard.Secondary className="justify-between">
+        <span>{t("oneByOne")}</span>
+        <span className="tabular-nums">{t("oneByOneLeft", { count: queue.length })}</span>
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="flex flex-col items-center gap-3 py-6 text-center">
+        <span className="text-sm text-kumo-subtle">{[words.speaker(current.speaker), words.style(current.style)].join(" · ")}</span>
+        <span className="text-2xl font-semibold text-balance">“{current.phrase?.text ?? "—"}”</span>
+        <span className="text-pretty">
+          {current.heard ? t("oneByOneHeard", { heard: current.heard }) : t("heardNothing")}
+          {current.cer !== null ? <span className="text-kumo-subtle tabular-nums"> · {t("cer", { cer: Math.round(current.cer * kPercent) })}</span> : null}
+        </span>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button variant="secondary" icon={ArrowCounterClockwiseIcon} onClick={play}>
+            {t("oneByOneAgain")}
+            <kbd className="ms-1 text-xs text-kumo-subtle pointer-coarse:hidden">{t("keySpace")}</kbd>
+          </Button>
+          <Button variant="secondary-destructive" icon={XIcon} onClick={() => decide("REJECT")}>
+            {t("reject")}
+            <kbd className="ms-1 text-xs pointer-coarse:hidden">B</kbd>
+          </Button>
+          <Button variant="primary" icon={CheckIcon} onClick={() => decide("ACCEPT")}>
+            {t("accept")}
+            <kbd className="ms-1 text-xs pointer-coarse:hidden">N</kbd>
+          </Button>
+        </div>
+      </LayerCard.Primary>
+    </LayerCard>
   );
 }
 
