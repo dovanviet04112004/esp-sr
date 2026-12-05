@@ -50,5 +50,6 @@ CONFIG_HM0360_SUPPORT=n
 CONFIG_MEGA_CCM_SUPPORT=n
 # The board's page pushes its recording work and results over one WebSocket (KEHOACH 10.7).
 CONFIG_HTTPD_WS_SUPPORT=y
+CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 # One microphone streams two channels at most: 320 KB holds 5 s of them and leaves detect its PSRAM (KEHOACH 6.6).
 CONFIG_SVC_REPORT_STREAM_BUFFER_KB=320

@@ -19,6 +19,11 @@
 #include "net_mqtt.h"
 #include "net_wifi.h"
 
+// IDF v6 calls no URI handler on a WebSocket handshake: the page's socket comes from its hook.
+#if !CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT
+#error "svc_web needs CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y"
+#endif
+
 #define STACK_BYTES 6144
 #define SERVER_PRIORITY 5
 #define SERVER_CORE 0
@@ -399,9 +404,13 @@ static bool open_socket(httpd_req_t *req)
     return true;
 }
 
+static esp_err_t on_handshake(httpd_req_t *req)
+{
+    return open_socket(req) ? ESP_OK : ESP_FAIL;
+}
+
 static esp_err_t on_socket(httpd_req_t *req)
 {
-    if (req->method == HTTP_GET) { return open_socket(req) ? ESP_OK : ESP_FAIL; }
     uint8_t body[ACTION_BYTES];
     httpd_ws_frame_t frame = {0};
     if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) { return ESP_FAIL; }
@@ -476,7 +485,11 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg)
     const httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = on_page},
         {.uri = "/api/login", .method = HTTP_POST, .handler = on_login},
-        {.uri = "/api/ws", .method = HTTP_GET, .handler = on_socket, .is_websocket = true},
+        {.uri = "/api/ws",
+         .method = HTTP_GET,
+         .handler = on_socket,
+         .is_websocket = true,
+         .ws_post_handshake_cb = on_handshake},
     };
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]) && err == ESP_OK; i++) {
         err = httpd_register_uri_handler(s_server, &routes[i]);
