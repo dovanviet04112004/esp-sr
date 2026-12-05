@@ -16,7 +16,7 @@ export interface SamplePlanPayload {
     takeId: string;
     person: number;
     text: string;
-    style: "NORMAL" | "LOUD" | "SOFT" | "FAR" | "NEAR";
+    style: "NORMAL" | "LOUD" | "SOFT" | "LOW_PITCH" | "HIGH_PITCH" | "FAR" | "NEAR";
     take: number;
     again: boolean;
   })[];
@@ -33,7 +33,7 @@ export const samplePlanSchema = z.strictObject({
     takeId: z.string().max(36).regex(new RegExp("^[A-Za-z0-9-]{1,36}$", "u")),
     person: z.number().int().min(0).max(7),
     text: z.string().min(1).max(48),
-    style: z.enum(["NORMAL", "LOUD", "SOFT", "FAR", "NEAR"]),
+    style: z.enum(["NORMAL", "LOUD", "SOFT", "LOW_PITCH", "HIGH_PITCH", "FAR", "NEAR"]),
     take: z.number().int().min(1).max(10),
     again: z.boolean(),
   })).max(48),

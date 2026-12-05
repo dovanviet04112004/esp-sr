@@ -3101,9 +3101,11 @@ typedef enum {
     SAMPLE_PLAN_ITEMS_ITEM_STYLE_NORMAL = 0,
     SAMPLE_PLAN_ITEMS_ITEM_STYLE_LOUD = 1,
     SAMPLE_PLAN_ITEMS_ITEM_STYLE_SOFT = 2,
-    SAMPLE_PLAN_ITEMS_ITEM_STYLE_FAR = 3,
-    SAMPLE_PLAN_ITEMS_ITEM_STYLE_NEAR = 4,
-    SAMPLE_PLAN_ITEMS_ITEM_STYLE_COUNT = 5,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_LOW_PITCH = 3,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_HIGH_PITCH = 4,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_FAR = 5,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_NEAR = 6,
+    SAMPLE_PLAN_ITEMS_ITEM_STYLE_COUNT = 7,
 } sample_plan_items_item_style_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -3115,6 +3117,8 @@ static inline const char *sample_plan_items_item_style_str(sample_plan_items_ite
     case SAMPLE_PLAN_ITEMS_ITEM_STYLE_NORMAL: return "NORMAL";
     case SAMPLE_PLAN_ITEMS_ITEM_STYLE_LOUD: return "LOUD";
     case SAMPLE_PLAN_ITEMS_ITEM_STYLE_SOFT: return "SOFT";
+    case SAMPLE_PLAN_ITEMS_ITEM_STYLE_LOW_PITCH: return "LOW_PITCH";
+    case SAMPLE_PLAN_ITEMS_ITEM_STYLE_HIGH_PITCH: return "HIGH_PITCH";
     case SAMPLE_PLAN_ITEMS_ITEM_STYLE_FAR: return "FAR";
     case SAMPLE_PLAN_ITEMS_ITEM_STYLE_NEAR: return "NEAR";
     default: return "";
@@ -3131,6 +3135,8 @@ static inline bool sample_plan_items_item_style_parse(const char *s, sample_plan
     if (strcmp(s, "NORMAL") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_NORMAL; return true; }
     if (strcmp(s, "LOUD") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_LOUD; return true; }
     if (strcmp(s, "SOFT") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_SOFT; return true; }
+    if (strcmp(s, "LOW_PITCH") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_LOW_PITCH; return true; }
+    if (strcmp(s, "HIGH_PITCH") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_HIGH_PITCH; return true; }
     if (strcmp(s, "FAR") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_FAR; return true; }
     if (strcmp(s, "NEAR") == 0) { *out = SAMPLE_PLAN_ITEMS_ITEM_STYLE_NEAR; return true; }
     return false;
@@ -3341,7 +3347,7 @@ static inline void sample_plan_write(const sample_plan_t *in, gen_json_out_t *ou
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_SAMPLE_PLAN_TEXT_MAX_BYTES 15920 // no string escaped
+#define GEN_SAMPLE_PLAN_TEXT_MAX_BYTES 16112 // no string escaped
 
 typedef enum {
     SAMPLE_RESULT_VERDICT_ACCEPTED = 0,
@@ -6240,7 +6246,7 @@ static inline void web_state_write(const web_state_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_WEB_STATE_TEXT_MAX_BYTES 25842 // no string escaped
+#define GEN_WEB_STATE_TEXT_MAX_BYTES 26034 // no string escaped
 
 typedef enum {
     WIFI_STATE_INFO_SECURITY_OPEN = 0,

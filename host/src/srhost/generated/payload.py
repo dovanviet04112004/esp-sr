@@ -232,7 +232,7 @@ class SamplePlanPeopleItem(TypedDict):
     code: str
     name: str
 
-SamplePlanItemsItemStyle = Literal['NORMAL', 'LOUD', 'SOFT', 'FAR', 'NEAR']
+SamplePlanItemsItemStyle = Literal['NORMAL', 'LOUD', 'SOFT', 'LOW_PITCH', 'HIGH_PITCH', 'FAR', 'NEAR']
 
 
 class SamplePlanItemsItem(TypedDict):
@@ -931,7 +931,13 @@ SCHEMAS: dict[str, dict] = {
                                                                   'maxLength': 36},
                                                        'person': {'type': 'integer', 'minimum': 0, 'maximum': 7},
                                                        'text': {'type': 'string', 'minLength': 1, 'maxLength': 48},
-                                                       'style': {'enum': ['NORMAL', 'LOUD', 'SOFT', 'FAR', 'NEAR']},
+                                                       'style': {'enum': ['NORMAL',
+                                                                          'LOUD',
+                                                                          'SOFT',
+                                                                          'LOW_PITCH',
+                                                                          'HIGH_PITCH',
+                                                                          'FAR',
+                                                                          'NEAR']},
                                                        'take': {'type': 'integer', 'minimum': 1, 'maximum': 10},
                                                        'again': {'type': 'boolean'}}}}}},
     'sample_result': {'$schema': 'https://json-schema.org/draft/2020-12/schema',

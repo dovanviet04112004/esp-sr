@@ -81,6 +81,8 @@
               "NORMAL",
               "LOUD",
               "SOFT",
+              "LOW_PITCH",
+              "HIGH_PITCH",
               "FAR",
               "NEAR"
             ]
