@@ -10,7 +10,7 @@ import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
-import type { CreateJobDto, GoalView, JobCountsView, JobLogView, JobView, ListJobsDto, WorkerView } from "./dto/job.dto.js";
+import type { CreateJobDto, GoalView, JobCountsView, JobLogView, JobMetricsView, JobView, ListJobsDto, WorkerView } from "./dto/job.dto.js";
 
 // The bucket deploy/minio/init.sh makes for logs, and the key srworker.storage.log_key writes each chunk under.
 const LOG_BUCKET = "logs";
@@ -203,6 +203,21 @@ export class JobsService {
       parts.push((await this.minio.text(LOG_BUCKET, logKey(id, chunk))) ?? "");
     }
     return { text: parts.join(""), next: Math.max(from, until), more: until < job.logChunks };
+  }
+
+  /** The measures the job's METRIC lines reported, as the worker keeps them in jobs/<id>/metrics.json (KEHOACH 10.9). */
+  async metrics(id: string): Promise<JobMetricsView> {
+    await this.found(id);
+    const text = await this.minio.text(LOG_BUCKET, `jobs/${id}/metrics.json`);
+    if (text === null) {
+      return { rows: [] };
+    }
+    try {
+      const rows = JSON.parse(text) as unknown;
+      return { rows: Array.isArray(rows) ? (rows as Record<string, number>[]) : [] };
+    } catch {
+      return { rows: [] };
+    }
   }
 
   private async found(id: string): Promise<Held> {

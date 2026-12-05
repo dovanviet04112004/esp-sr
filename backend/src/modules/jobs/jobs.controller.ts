@@ -13,6 +13,7 @@ import {
   JobCountsView,
   JobLogDto,
   JobLogView,
+  JobMetricsView,
   JobPageView,
   JobView,
   ListJobsDto,
@@ -74,6 +75,18 @@ export class JobsController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.SERVICE_UNAVAILABLE)
   log(@Param("id", ParseUUIDPipe) id: string, @Query() query: JobLogDto): Promise<JobLogView> {
     return this.jobs.log(id, query.from ?? 0);
+  }
+
+  @Get(":id/metrics")
+  @ApiParam(JOB_PARAM)
+  @ApiOperation({
+    summary: "Số đo job đã báo bằng các dòng METRIC, cho thẻ Số đo",
+    description: "Mỗi dòng METRIC một hàng, worker giữ tối đa 2 000 hàng (KẾ HOẠCH §10.9); MinIO không trả lời thì DEPENDENCY_DOWN.",
+  })
+  @ApiOkResponse({ type: JobMetricsView, description: "Các hàng số đo theo bước" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.SERVICE_UNAVAILABLE)
+  metrics(@Param("id", ParseUUIDPipe) id: string): Promise<JobMetricsView> {
+    return this.jobs.metrics(id);
   }
 
   @Post()

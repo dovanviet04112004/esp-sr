@@ -207,6 +207,16 @@ export class WorkerView {
   beatAt!: string;
 }
 
+export class JobMetricsView {
+  @ApiProperty({
+    type: "array",
+    items: { type: "object", additionalProperties: { type: "number" } },
+    description: "Mỗi dòng METRIC của nhật ký một hàng, step trước rồi các số đo theo tên; trống khi job chưa báo số đo nào",
+    example: [{ step: 500, loss: 0.123, recall: 0.97 }],
+  })
+  rows!: Record<string, number>[];
+}
+
 export class JobLogView {
   @ApiProperty({ description: "Nhật ký từ khúc from, nối liền", example: "epoch 1/5 loss 0.42\n" })
   text!: string;

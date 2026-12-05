@@ -137,4 +137,15 @@ describe("jobs for the workers (e2e)", () => {
     assert.deepEqual(first.body, { text: "dòng một\ndòng hai\n", next: 2, more: false });
     assert.deepEqual((await as("engineer").get(`/api/jobs/${id}/log?from=2`)).body, { text: "", next: 2, more: false });
   });
+
+  it("serves the measures the worker kept, none as an empty list", async () => {
+    const job = await queue(goal("quick"));
+    const id = job.body.id as string;
+    assert.deepEqual((await as("engineer").get(`/api/jobs/${id}/metrics`)).body, { rows: [] });
+    const key = `jobs/${id}/metrics.json`;
+    logKeys.push(key);
+    await minio.put("logs", key, JSON.stringify([{ step: 500, loss: 0.5 }, { step: 1000, loss: 0.25 }]));
+    assert.deepEqual((await as("engineer").get(`/api/jobs/${id}/metrics`)).body, { rows: [{ step: 500, loss: 0.5 }, { step: 1000, loss: 0.25 }] });
+    assert.equal((await as("user").get(`/api/jobs/${id}/metrics`)).status, 403);
+  });
 });
