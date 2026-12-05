@@ -1,0 +1,32 @@
+menu "net_wifi"
+
+    config NET_WIFI_SETUP_AFTER_S
+        int "Seconds without an address before a board with a page raises its own Wi-Fi"
+        range 60 3600
+        default 300
+        help
+            Longer than a router's restart, so the own Wi-Fi rises only when the home network changed or
+            has been gone a while (KEHOACH 7.2). A board with no saved network raises it at once.
+
+    config NET_WIFI_AP_LINGER_S
+        int "Seconds the own Wi-Fi stays up after the station has an address"
+        range 10 600
+        default 60
+        help
+            Time for the page to show the new address and fetch the claim link before the phone goes back
+            to the home network (KEHOACH 7.2, 10.7).
+
+    config NET_WIFI_TRY_S
+        int "Seconds a network chosen on the page has to give an address"
+        range 5 120
+        default 20
+        help
+            A network that does not join within this time is dropped and the saved one loaded again; it is
+            written to NVS only once it joined (KEHOACH 7.2).
+
+    config NET_WIFI_AP_STATIONS
+        int "Phones the own Wi-Fi takes at once"
+        range 1 4
+        default 2
+
+endmenu

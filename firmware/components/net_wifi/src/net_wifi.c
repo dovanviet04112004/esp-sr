@@ -1,11 +1,13 @@
 #include "net_wifi.h"
 
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "app_events.h"
 #include "esp_check.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
@@ -14,17 +16,52 @@
 
 #define BACKOFF_MIN_MS 1000 // KEHOACH 7.2: 1 s doubling up to 30 s, never giving up
 #define BACKOFF_MAX_MS 30000
+#define TRY_RETRY_MS 1000
+#define TRY_FAILS_MAX 2 // the same failure twice ends a try
+#define TRY_KICK_MS 200
+#define SCAN_WAIT_S 10 // a scan the station keeps refusing is dropped
+#define SCAN_RECORDS_MAX 32
+#define RSSI_EVERY_US 1000000
+#define AP_CHANNEL 1
+#define PASSWORD_MIN_BYTES 8
 #define US_PER_MS 1000
+#define US_PER_S 1000000
 
 static const char *TAG = "net_wifi";
+// DHCP option 114 (RFC 8910) points phones at the page; esp_netif keeps this pointer, not a copy.
+static char s_portal_uri[] = "http://192.168.4.1/";
+
+typedef struct {
+    net_wifi_state_t view;
+    net_wifi_network_t networks[NET_WIFI_NETWORKS_MAX];
+    size_t network_count;
+    bool has_saved; // a wifi/ssid is loaded: the station rejoins it
+    bool try_joined;
+    net_wifi_fail_t try_fail;
+    uint8_t handshake_fails;
+    uint8_t missing_fails;
+    bool scan_done;
+    bool scan_wanted;
+    int64_t unjoined_since_us; // 0 while joined
+} shared_t;
 
 static EventGroupHandle_t s_system;
 static esp_netif_t *s_netif;
+static esp_netif_t *s_ap_netif; // made the first time the own Wi-Fi rises
 static esp_timer_handle_t s_retry_timer;
 static uint32_t s_backoff_ms = BACKOFF_MIN_MS;
 static net_wifi_stats_t s_stats;
+static wifi_ps_type_t s_ps = WIFI_PS_MIN_MODEM;
 static bool s_ready;
 static bool s_started;
+static char s_ap_ssid[NET_WIFI_SSID_BYTES + 1];
+static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
+static shared_t *s;                 // s_lock: sys_evt writes; net_task, trang_task read
+static net_wifi_join_t s_try;       // net_task only
+static int64_t s_try_until_us;      // net_task only; 0 when no try runs
+static int64_t s_scan_asked_us;     // net_task only
+static int64_t s_rssi_at_us;        // net_task only
+static wifi_ap_record_t *s_records; // net_task only, made at the first scan
 
 static void join(void *arg)
 {
@@ -32,24 +69,72 @@ static void join(void *arg)
     if (err != ESP_OK) { ESP_LOGW(TAG, "connect: %s", esp_err_to_name(err)); }
 }
 
-static void retry_later(void)
+static void retry_in(uint32_t ms)
 {
     esp_timer_stop(s_retry_timer);
-    esp_timer_start_once(s_retry_timer, (uint64_t)s_backoff_ms * US_PER_MS);
+    esp_timer_start_once(s_retry_timer, (uint64_t)ms * US_PER_MS);
+}
+
+static void retry_later(void)
+{
+    retry_in(s_backoff_ms);
     s_backoff_ms = s_backoff_ms * 2 > BACKOFF_MAX_MS ? BACKOFF_MAX_MS : s_backoff_ms * 2;
+}
+
+static net_wifi_fail_t fail_of(uint16_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_MIC_FAILURE: return NET_WIFI_FAIL_WRONG_PASSWORD;
+    case WIFI_REASON_NO_AP_FOUND:
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD: return NET_WIFI_FAIL_NO_NETWORK;
+    default: return NET_WIFI_FAIL_NONE;
+    }
+}
+
+static void on_drop(uint16_t reason)
+{
+    const net_wifi_fail_t fail = fail_of(reason);
+    portENTER_CRITICAL(&s_lock);
+    s->view.joined = false;
+    s->view.ip = 0;
+    if (s->unjoined_since_us == 0) { s->unjoined_since_us = esp_timer_get_time(); }
+    const bool trying = s->view.trying;
+    const bool saved = s->has_saved;
+    if (trying && fail == NET_WIFI_FAIL_WRONG_PASSWORD) { s->handshake_fails++; }
+    if (trying && fail == NET_WIFI_FAIL_NO_NETWORK) { s->missing_fails++; }
+    const bool ended = trying && (s->handshake_fails >= TRY_FAILS_MAX || s->missing_fails >= TRY_FAILS_MAX);
+    if (ended && s->try_fail == NET_WIFI_FAIL_NONE) { s->try_fail = fail; }
+    portEXIT_CRITICAL(&s_lock);
+    if (trying) {
+        if (!ended) { retry_in(TRY_RETRY_MS); }
+        return;
+    }
+    ESP_LOGW(TAG, "down, reason %u, next try in %u ms", (unsigned)reason, (unsigned)s_backoff_ms);
+    if (saved) { retry_later(); }
 }
 
 static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (id == WIFI_EVENT_STA_START) {
-        join(NULL);
+        portENTER_CRITICAL(&s_lock);
+        const bool rejoins = s->has_saved || s->view.trying;
+        portEXIT_CRITICAL(&s_lock);
+        if (rejoins) { join(NULL); }
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *event = data;
         xEventGroupClearBits(s_system, APP_BIT_WIFI_OK);
         s_stats.disconnects++;
         s_stats.last_reason = event->reason;
-        ESP_LOGW(TAG, "down, reason %u, next try in %u ms", (unsigned)event->reason, (unsigned)s_backoff_ms);
-        retry_later();
+        on_drop(event->reason);
+    } else if (id == WIFI_EVENT_SCAN_DONE) {
+        portENTER_CRITICAL(&s_lock);
+        s->scan_done = true;
+        portEXIT_CRITICAL(&s_lock);
     }
 }
 
@@ -63,9 +148,21 @@ static void on_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data
         esp_wifi_sta_get_ap_info(&ap);
         ESP_LOGI(TAG, "up: " IPSTR ", rssi %d dBm, channel %u", IP2STR(&event->ip_info.ip), ap.rssi,
                  (unsigned)ap.primary);
+        portENTER_CRITICAL(&s_lock);
+        s->view.joined = true;
+        s->view.ip = event->ip_info.ip.addr;
+        s->view.rssi_dbm = ap.rssi;
+        s->unjoined_since_us = 0;
+        if (s->view.trying) { s->try_joined = true; }
+        portEXIT_CRITICAL(&s_lock);
         xEventGroupSetBits(s_system, APP_BIT_WIFI_OK);
     } else if (id == IP_EVENT_STA_LOST_IP) {
         xEventGroupClearBits(s_system, APP_BIT_WIFI_OK);
+        portENTER_CRITICAL(&s_lock);
+        s->view.joined = false;
+        s->view.ip = 0;
+        if (s->unjoined_since_us == 0) { s->unjoined_since_us = esp_timer_get_time(); }
+        portEXIT_CRITICAL(&s_lock);
     }
 }
 
@@ -74,6 +171,10 @@ esp_err_t net_wifi_init(EventGroupHandle_t system, const char *hostname)
     if (system == NULL) { return ESP_ERR_INVALID_ARG; }
     if (s_ready) { return ESP_ERR_INVALID_STATE; }
     s_system = system;
+    s = heap_caps_calloc_prefer(1, sizeof(*s), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (s == NULL) { return ESP_ERR_NO_MEM; }
+    s->unjoined_since_us = esp_timer_get_time();
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif");
     const esp_err_t loop = esp_event_loop_create_default();
     if (loop != ESP_OK && loop != ESP_ERR_INVALID_STATE) { return loop; }
@@ -93,42 +194,330 @@ esp_err_t net_wifi_init(EventGroupHandle_t system, const char *hostname)
     const esp_timer_create_args_t retry = {.callback = join, .name = "wifi_retry"};
     ESP_RETURN_ON_ERROR(esp_timer_create(&retry, &s_retry_timer), TAG, "timer");
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "mode");
-    ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_MIN_MODEM), TAG, "power save");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_ps(s_ps), TAG, "power save");
     s_ready = true;
+    return ESP_OK;
+}
+
+esp_err_t net_wifi_enable_setup(const char *ap_ssid)
+{
+    if (!s_ready) { return ESP_ERR_INVALID_STATE; }
+    if (ap_ssid == NULL || ap_ssid[0] == '\0' || strlen(ap_ssid) > NET_WIFI_SSID_BYTES) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    strlcpy(s_ap_ssid, ap_ssid, sizeof(s_ap_ssid));
+    portENTER_CRITICAL(&s_lock);
+    strlcpy(s->view.ap_ssid, ap_ssid, sizeof(s->view.ap_ssid));
+    portEXIT_CRITICAL(&s_lock);
+    return ESP_OK;
+}
+
+static esp_err_t load(const char *ssid, const char *password)
+{
+    esp_timer_stop(s_retry_timer);
+    if (s_started) { esp_wifi_disconnect(); }
+    wifi_config_t cfg = {0};
+    memcpy(cfg.sta.ssid, ssid, strlen(ssid));
+    memcpy(cfg.sta.password, password, strlen(password));
+    cfg.sta.threshold.authmode = password[0] != '\0' ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    const esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    memset(&cfg, 0, sizeof(cfg));
+    return err;
+}
+
+// Started radios join on STA_START; a running one gets a nudge, as a drop it left may raise no event.
+static esp_err_t start_or_kick(void)
+{
+    if (s_started) {
+        retry_in(TRY_KICK_MS);
+        return ESP_OK;
+    }
+    ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "start");
+    s_started = true;
     return ESP_OK;
 }
 
 esp_err_t net_wifi_apply(void)
 {
     if (!s_ready) { return ESP_ERR_INVALID_STATE; }
-    wifi_config_t cfg = {0};
-    char ssid[sizeof(cfg.sta.ssid) + 1];
-    char pass[sizeof(cfg.sta.password)];
+    char ssid[NET_WIFI_SSID_BYTES + 1];
+    char pass[NET_WIFI_PASSWORD_BYTES + 1];
     esp_err_t err = sys_storage_get_str(STORAGE_NS_WIFI, STORAGE_KEY_SSID, ssid, sizeof(ssid));
     if (err != ESP_OK) { return err; }
     err = sys_storage_get_str(STORAGE_NS_WIFI, STORAGE_KEY_PASS, pass, sizeof(pass));
     if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) { return err; }
-    memcpy(cfg.sta.ssid, ssid, strlen(ssid));
-    memcpy(cfg.sta.password, pass, strlen(pass));
-    cfg.sta.threshold.authmode = pass[0] != '\0' ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-    err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    if (err == ESP_ERR_NOT_FOUND) { pass[0] = '\0'; }
+    err = load(ssid, pass);
     memset(pass, 0, sizeof(pass));
-    memset(&cfg, 0, sizeof(cfg));
     ESP_RETURN_ON_ERROR(err, TAG, "config");
+    portENTER_CRITICAL(&s_lock);
+    s->has_saved = true;
+    if (!s->view.trying) { strlcpy(s->view.ssid, ssid, sizeof(s->view.ssid)); }
+    portEXIT_CRITICAL(&s_lock);
     s_backoff_ms = BACKOFF_MIN_MS;
     ESP_LOGI(TAG, "joining %s", ssid);
-    if (!s_started) {
-        ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "start");
-        s_started = true;
-        return ESP_OK;
+    return start_or_kick();
+}
+
+esp_err_t net_wifi_try(const char *ssid, const char *password)
+{
+    if (!s_ready || s_try_until_us != 0) { return ESP_ERR_INVALID_STATE; }
+    if (ssid == NULL || password == NULL) { return ESP_ERR_INVALID_ARG; }
+    const size_t ssid_bytes = strlen(ssid);
+    const size_t password_bytes = strlen(password);
+    if (ssid_bytes == 0 || ssid_bytes > NET_WIFI_SSID_BYTES || password_bytes > NET_WIFI_PASSWORD_BYTES ||
+        (password_bytes > 0 && password_bytes < PASSWORD_MIN_BYTES)) {
+        return ESP_ERR_INVALID_ARG;
     }
-    return esp_wifi_disconnect();
+    portENTER_CRITICAL(&s_lock);
+    s->view.trying = true;
+    s->view.failed = NET_WIFI_FAIL_NONE;
+    strlcpy(s->view.ssid, ssid, sizeof(s->view.ssid));
+    s->try_joined = false;
+    s->try_fail = NET_WIFI_FAIL_NONE;
+    s->handshake_fails = 0;
+    s->missing_fails = 0;
+    portEXIT_CRITICAL(&s_lock);
+    strlcpy(s_try.ssid, ssid, sizeof(s_try.ssid));
+    strlcpy(s_try.password, password, sizeof(s_try.password));
+    s_try_until_us = esp_timer_get_time() + (int64_t)CONFIG_NET_WIFI_TRY_S * US_PER_S;
+    esp_err_t err = load(ssid, password);
+    if (err == ESP_OK) { err = start_or_kick(); }
+    ESP_LOGI(TAG, "trying %s: %s", ssid, esp_err_to_name(err));
+    if (err != ESP_OK) {
+        portENTER_CRITICAL(&s_lock);
+        s->try_fail = NET_WIFI_FAIL_TIMEOUT;
+        portEXIT_CRITICAL(&s_lock);
+    }
+    return ESP_OK;
+}
+
+esp_err_t net_wifi_scan(void)
+{
+    if (!s_ready || !s_started || s_try_until_us != 0) { return ESP_ERR_INVALID_STATE; }
+    s_scan_asked_us = esp_timer_get_time();
+    portENTER_CRITICAL(&s_lock);
+    s->scan_wanted = true;
+    s->view.scanning = true;
+    portEXIT_CRITICAL(&s_lock);
+    return ESP_OK;
+}
+
+static bool continuation(uint8_t byte, uint8_t lo, uint8_t hi)
+{
+    return byte >= lo && byte <= hi;
+}
+
+// The page gets SSIDs as WebSocket text, which a browser drops whole on one byte that is not UTF-8.
+static bool printable_utf8(const uint8_t *text)
+{
+    size_t i = 0;
+    while (text[i] != 0) {
+        const uint8_t lead = text[i];
+        if (lead < 0x80) {
+            if (lead < 0x20 || lead == 0x7F) { return false; }
+            i++;
+            continue;
+        }
+        const size_t more = lead >= 0xC2 && lead <= 0xDF   ? 1
+                            : lead >= 0xE0 && lead <= 0xEF ? 2
+                            : lead >= 0xF0 && lead <= 0xF4 ? 3
+                                                           : 0;
+        if (more == 0) { return false; }
+        const uint8_t lo = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80;
+        const uint8_t hi = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
+        if (!continuation(text[i + 1], lo, hi)) { return false; }
+        for (size_t k = 2; k <= more; k++) {
+            if (!continuation(text[i + k], 0x80, 0xBF)) { return false; }
+        }
+        i += more + 1;
+    }
+    return i > 0;
+}
+
+static int stronger_first(const void *a, const void *b)
+{
+    return ((const wifi_ap_record_t *)b)->rssi - ((const wifi_ap_record_t *)a)->rssi;
+}
+
+static void read_scan(void)
+{
+    uint16_t count = SCAN_RECORDS_MAX;
+    if (s_records == NULL) {
+        s_records = heap_caps_calloc_prefer(SCAN_RECORDS_MAX, sizeof(*s_records), 2,
+                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
+    }
+    if (s_records == NULL || esp_wifi_scan_get_ap_records(&count, s_records) != ESP_OK) { count = 0; }
+    qsort(s_records, count, sizeof(*s_records), stronger_first);
+    portENTER_CRITICAL(&s_lock);
+    size_t kept = 0;
+    for (uint16_t i = 0; i < count && kept < NET_WIFI_NETWORKS_MAX; i++) {
+        const wifi_ap_record_t *one = &s_records[i];
+        bool seen = !printable_utf8(one->ssid);
+        for (size_t k = 0; k < kept && !seen; k++) {
+            seen = strcmp(s->networks[k].ssid, (const char *)one->ssid) == 0;
+        }
+        if (seen) { continue; }
+        net_wifi_network_t *slot = &s->networks[kept++];
+        strlcpy(slot->ssid, (const char *)one->ssid, sizeof(slot->ssid));
+        slot->rssi_dbm = one->rssi;
+        slot->secure = one->authmode != WIFI_AUTH_OPEN && one->authmode != WIFI_AUTH_OWE;
+    }
+    s->network_count = kept;
+    s->view.scanning = false;
+    portEXIT_CRITICAL(&s_lock);
+    ESP_LOGI(TAG, "scan: %u heard, %u named", (unsigned)count, (unsigned)kept);
+}
+
+static void take_scan(int64_t now)
+{
+    portENTER_CRITICAL(&s_lock);
+    const bool done = s->scan_done;
+    const bool wanted = s->scan_wanted;
+    s->scan_done = false;
+    portEXIT_CRITICAL(&s_lock);
+    if (done) {
+        read_scan();
+        return;
+    }
+    if (!wanted) { return; }
+    const wifi_scan_config_t scan = {.show_hidden = false};
+    const esp_err_t err = esp_wifi_scan_start(&scan, false);
+    if (err != ESP_OK && now - s_scan_asked_us < (int64_t)SCAN_WAIT_S * US_PER_S) { return; }
+    portENTER_CRITICAL(&s_lock);
+    s->scan_wanted = false;
+    s->view.scanning = err == ESP_OK;
+    portEXIT_CRITICAL(&s_lock);
+    if (err != ESP_OK) { ESP_LOGW(TAG, "scan refused: %s", esp_err_to_name(err)); }
+}
+
+static void refresh_rssi(int64_t now)
+{
+    if (now < s_rssi_at_us) { return; }
+    s_rssi_at_us = now + RSSI_EVERY_US;
+    wifi_ap_record_t ap = {0};
+    if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) { return; }
+    portENTER_CRITICAL(&s_lock);
+    s->view.rssi_dbm = ap.rssi;
+    portEXIT_CRITICAL(&s_lock);
+}
+
+static void forget_station(void)
+{
+    esp_timer_stop(s_retry_timer);
+    esp_wifi_disconnect();
+    wifi_config_t none = {0};
+    esp_wifi_set_config(WIFI_IF_STA, &none);
+    portENTER_CRITICAL(&s_lock);
+    s->has_saved = false;
+    s->view.ssid[0] = '\0';
+    portEXIT_CRITICAL(&s_lock);
+}
+
+static bool end_try(int64_t now, net_wifi_join_t *saved)
+{
+    if (s_try_until_us == 0) { return false; }
+    portENTER_CRITICAL(&s_lock);
+    const bool joined = s->try_joined;
+    net_wifi_fail_t fail = s->try_fail;
+    portEXIT_CRITICAL(&s_lock);
+    if (!joined && fail == NET_WIFI_FAIL_NONE && now < s_try_until_us) { return false; }
+    if (!joined && fail == NET_WIFI_FAIL_NONE) { fail = NET_WIFI_FAIL_TIMEOUT; }
+    s_try_until_us = 0;
+    if (joined) { *saved = s_try; }
+    memset(&s_try, 0, sizeof(s_try));
+    portENTER_CRITICAL(&s_lock);
+    s->view.trying = false;
+    s->view.failed = joined ? NET_WIFI_FAIL_NONE : fail;
+    s->has_saved = s->has_saved || joined;
+    portEXIT_CRITICAL(&s_lock);
+    if (joined) { return true; }
+    ESP_LOGW(TAG, "try failed (%d), back to the saved network", (int)fail);
+    if (net_wifi_apply() == ESP_ERR_NOT_FOUND) { forget_station(); }
+    return false;
+}
+
+static void ap_start(void)
+{
+    if (s_ap_netif == NULL) {
+        s_ap_netif = esp_netif_create_default_wifi_ap();
+        if (s_ap_netif == NULL) {
+            ESP_LOGE(TAG, "own Wi-Fi: no netif");
+            return;
+        }
+        const esp_err_t uri = esp_netif_dhcps_option(
+            s_ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI, s_portal_uri, strlen(s_portal_uri));
+        if (uri != ESP_OK) { ESP_LOGW(TAG, "DHCP portal option: %s", esp_err_to_name(uri)); }
+    }
+    wifi_config_t ap = {.ap = {.channel = AP_CHANNEL,
+                               .authmode = WIFI_AUTH_OPEN,
+                               .max_connection = CONFIG_NET_WIFI_AP_STATIONS}};
+    memcpy(ap.ap.ssid, s_ap_ssid, strlen(s_ap_ssid));
+    ap.ap.ssid_len = strlen(s_ap_ssid);
+    esp_err_t err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+    if (err == ESP_OK) { err = esp_wifi_set_config(WIFI_IF_AP, &ap); }
+    if (err == ESP_OK && !s_started) {
+        err = esp_wifi_start();
+        s_started = err == ESP_OK;
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "own Wi-Fi %s: %s", s_ap_ssid, esp_err_to_name(err));
+        return;
+    }
+    portENTER_CRITICAL(&s_lock);
+    s->view.ap_on = true;
+    s->view.ap_off_at_us = 0;
+    portEXIT_CRITICAL(&s_lock);
+    ESP_LOGI(TAG, "own Wi-Fi %s up, page at %s", s_ap_ssid, s_portal_uri);
+}
+
+static void ap_stop(void)
+{
+    const esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
+    esp_wifi_set_ps(s_ps);
+    portENTER_CRITICAL(&s_lock);
+    s->view.ap_on = err != ESP_OK;
+    s->view.ap_off_at_us = 0;
+    portEXIT_CRITICAL(&s_lock);
+    ESP_LOGI(TAG, "own Wi-Fi off: %s", esp_err_to_name(err));
+}
+
+static void tend_ap(int64_t now)
+{
+    if (s_ap_ssid[0] == '\0') { return; }
+    portENTER_CRITICAL(&s_lock);
+    const bool joined = s->view.joined;
+    const bool ap_on = s->view.ap_on;
+    const bool saved = s->has_saved;
+    const bool trying = s->view.trying;
+    const int64_t since = s->unjoined_since_us;
+    const int64_t off_at = s->view.ap_off_at_us;
+    if (ap_on && joined && off_at == 0) {
+        s->view.ap_off_at_us = now + (int64_t)CONFIG_NET_WIFI_AP_LINGER_S * US_PER_S;
+    }
+    if (ap_on && !joined) { s->view.ap_off_at_us = 0; }
+    portEXIT_CRITICAL(&s_lock);
+    const bool stale = since != 0 && now - since >= (int64_t)CONFIG_NET_WIFI_SETUP_AFTER_S * US_PER_S;
+    if (!ap_on && !joined && !trying && (!saved || stale)) { ap_start(); }
+    if (ap_on && joined && off_at != 0 && now >= off_at) { ap_stop(); }
+}
+
+bool net_wifi_tend(net_wifi_join_t *saved)
+{
+    if (!s_ready || saved == NULL) { return false; }
+    const int64_t now = esp_timer_get_time();
+    take_scan(now);
+    refresh_rssi(now);
+    const bool joined = end_try(now, saved);
+    tend_ap(now);
+    return joined;
 }
 
 esp_err_t net_wifi_set_low_latency(bool on)
 {
     if (!s_ready) { return ESP_ERR_INVALID_STATE; }
-    return esp_wifi_set_ps(on ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+    s_ps = on ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM;
+    return esp_wifi_set_ps(s_ps);
 }
 
 void net_wifi_stats(net_wifi_stats_t *out)
@@ -137,4 +526,25 @@ void net_wifi_stats(net_wifi_stats_t *out)
     out->backoff_ms = s_backoff_ms;
     wifi_ap_record_t ap = {0};
     out->rssi_dbm = esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+}
+
+void net_wifi_state(net_wifi_state_t *out)
+{
+    if (s == NULL) {
+        memset(out, 0, sizeof(*out));
+        return;
+    }
+    portENTER_CRITICAL(&s_lock);
+    *out = s->view;
+    portEXIT_CRITICAL(&s_lock);
+}
+
+size_t net_wifi_networks(net_wifi_network_t *out, size_t max)
+{
+    if (s == NULL) { return 0; }
+    portENTER_CRITICAL(&s_lock);
+    const size_t count = s->network_count < max ? s->network_count : max;
+    memcpy(out, s->networks, count * sizeof(*out));
+    portEXIT_CRITICAL(&s_lock);
+    return count;
 }
