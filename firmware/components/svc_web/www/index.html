@@ -455,6 +455,7 @@ let claimAskedAt = 0;
 let alertYes = null;
 let scanAsked = false;
 const lastStyle = new Map();
+const tookAt = new Map();
 let taken = false;
 let signFrom = null;
 let signSeen = false;
@@ -547,7 +548,7 @@ function onState(next) {
   setOnline(next.online);
   const plan = next.plan;
   if (plan) {
-    for (const item of plan.items) words.set(item.takeId, item);
+    for (const item of plan.items) words.set(item.takeId, { ...item, who: plan.people[item.person] ? plan.people[item.person].name : "" });
     for (const takeId of [...recorded]) if (!plan.items.some((item) => item.takeId === takeId)) recorded.delete(takeId);
   }
   if (next.done && next.done.takeId === pending) {
@@ -1101,16 +1102,16 @@ function renderRecording() {
     $("bar").style.width = Math.round((elapsed / running.seconds) * 100) + "%";
     $("clockLabel").textContent = "Đang thu";
     $("clockTime").textContent = Math.floor(elapsed) + "/" + running.seconds + " giây";
-    button.textContent = "Dừng";
+    button.textContent = "Dừng thu";
     button.className = "big stop";
     button.disabled = false;
-    $("hint").textContent = "Đọc câu, xong thì bấm Dừng. Tới " + running.seconds + " giây board tự dừng.";
+    $("hint").textContent = "Đọc câu, xong thì bấm Dừng thu. Tới " + running.seconds + " giây board tự dừng.";
   } else {
     show("clock", false);
     button.textContent = pending ? "…" : "Thu";
     button.className = "big";
     button.disabled = pending !== null;
-    $("hint").textContent = "Bấm Thu, nghe board kêu hai tiếng rồi đọc câu. Đọc xong thì bấm Dừng.";
+    $("hint").textContent = "Bấm Thu, nghe board kêu hai tiếng rồi đọc câu. Đọc xong thì bấm Dừng thu.";
   }
   button.dataset.take = running ? "" : item.takeId;
 }
@@ -1161,8 +1162,11 @@ function renderResults() {
     const text = document.createElement("span");
     text.textContent = item ? item.text : "Một mẫu";
     const why = document.createElement("small");
-    why.textContent = [item ? STYLE_SHORT[item.style] : null, one.reason ? reasonOf(one.reason) : null,
-      one.heard ? "máy nghe “" + one.heard + "”" : null].filter(Boolean).join(" · ");
+    const at = tookAt.get(one.takeId);
+    // Whose take, which style and take, and when this page pressed Thu: the result alone names none of them.
+    why.textContent = [item ? item.who : null, item ? STYLE_SHORT[item.style] : null, item ? "lần " + item.take : null,
+      at ? at.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : null,
+      one.reason ? reasonOf(one.reason) : null, one.heard ? "máy nghe “" + one.heard + "”" : null].filter(Boolean).join(" · ");
     what.append(text, why);
     const [label, tone] = VERDICT[one.verdict] || [one.verdict, "idle"];
     const pill = document.createElement("span");
@@ -1210,6 +1214,7 @@ $("record").addEventListener("click", () => {
     pending = takeId;
     const item = words.get(takeId);
     if (item) lastStyle.set(person, item.style);
+    tookAt.set(takeId, new Date());
     send({ op: "RECORD", takeId });
   } else {
     send({ op: "STOP" });
