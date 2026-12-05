@@ -28,6 +28,11 @@ typedef struct {
  */
 esp_err_t svc_speak_init(const svc_speak_config_t *cfg);
 
+/** Scale every sound from the next block on to percent of full level, past 100 kept at 100 (KEHOACH 7.3).
+ *  @ctx any | non-blocking, one atomic store
+ */
+void svc_speak_set_volume(uint8_t percent);
+
 /** Wait a while for one request and play it: a tone, or a clip, a 16 kHz mono 16-bit WAV read through
  * cfg.read.
  *  @ctx noi_task | blocking, as long as the sound | loop on it

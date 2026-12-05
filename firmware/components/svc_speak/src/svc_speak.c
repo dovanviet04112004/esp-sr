@@ -1,6 +1,7 @@
 #include "svc_speak.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -24,6 +25,7 @@
 #define WAV_PCM 1
 #define WAV_BITS 16
 #define CLIP_HOPS 2 // a card read per two hops: each read opens the file again
+#define PERCENT_FULL 100
 
 typedef struct {
     uint16_t hz;
@@ -42,6 +44,7 @@ static const char *TAG = "svc_speak";
 static QueueHandle_t s_requests;
 static svc_speak_read_t s_read;
 static uint32_t s_noise = 1;
+static _Atomic uint8_t s_volume = PERCENT_FULL; // dieu_task sets, noi_task reads
 
 esp_err_t svc_speak_init(const svc_speak_config_t *cfg)
 {
@@ -49,6 +52,20 @@ esp_err_t svc_speak_init(const svc_speak_config_t *cfg)
     s_requests = cfg->requests;
     s_read = cfg->read;
     return ESP_OK;
+}
+
+void svc_speak_set_volume(uint8_t percent)
+{
+    atomic_store(&s_volume, percent < PERCENT_FULL ? percent : PERCENT_FULL);
+}
+
+static esp_err_t write_scaled(int16_t *block, size_t count, bool full)
+{
+    const int32_t percent = full ? PERCENT_FULL : atomic_load(&s_volume);
+    for (size_t i = 0; percent < PERCENT_FULL && i < count; ++i) {
+        block[i] = (int16_t)(block[i] * percent / PERCENT_FULL);
+    }
+    return drv_audio_write(block, count, WRITE_TIMEOUT_MS);
 }
 
 static uint32_t samples_of(uint32_t ms)
@@ -70,7 +87,7 @@ static float envelope(uint32_t at, uint32_t total, uint32_t ramp)
     return edge < ramp ? (float)edge / (float)ramp : 1.0f;
 }
 
-static esp_err_t play_samples(const tone_t *tone, uint32_t total, bool sounding)
+static esp_err_t play_samples(const tone_t *tone, uint32_t total, bool sounding, bool full)
 {
     const float amplitude = INT16_FULL_SCALE * powf(10.0f, GEN_TONES_LEVEL_DBFS / DB_PER_DECADE);
     const float step = TWO_PI * (float)tone->hz / (float)GEN_GRID_SAMPLE_RATE_HZ;
@@ -85,7 +102,7 @@ static esp_err_t play_samples(const tone_t *tone, uint32_t total, bool sounding)
                 sounding ? amplitude * envelope(at, total, ramp) * wave(tone, step, at) : 0.0f;
             block[i] = (int16_t)value;
         }
-        const esp_err_t err = drv_audio_write(block, take, WRITE_TIMEOUT_MS);
+        const esp_err_t err = write_scaled(block, take, full);
         if (err != ESP_OK) { return err; }
         done += take;
     }
@@ -95,11 +112,13 @@ static esp_err_t play_samples(const tone_t *tone, uint32_t total, bool sounding)
 static void play_tone(app_tone_t id)
 {
     const tone_t *tone = &kTones[id];
+    // aec is measured at the contract's level, whatever the owner set the speaker to.
+    const bool full = id == APP_TONE_TEST;
     esp_err_t err = ESP_OK;
     for (uint8_t beep = 0; beep < tone->beeps && err == ESP_OK; ++beep) {
-        err = play_samples(tone, samples_of(tone->beep_ms), true);
+        err = play_samples(tone, samples_of(tone->beep_ms), true, full);
         if (err == ESP_OK && beep + 1 < tone->beeps) {
-            err = play_samples(tone, samples_of(tone->gap_ms), false);
+            err = play_samples(tone, samples_of(tone->gap_ms), false, full);
         }
     }
     if (err != ESP_OK) { ESP_LOGW(TAG, "tone %d: %s", (int)id, esp_err_to_name(err)); }
@@ -138,7 +157,7 @@ static esp_err_t play_clip(const char *path)
         const size_t want = pcm_bytes - done < sizeof(block) ? pcm_bytes - done : sizeof(block);
         err = s_read(path, WAV_HEADER_BYTES + done, (uint8_t *)block, want, &got);
         if (err != ESP_OK || got < sizeof(int16_t)) { break; }
-        err = drv_audio_write(block, got / sizeof(int16_t), WRITE_TIMEOUT_MS);
+        err = write_scaled(block, got / sizeof(int16_t), false);
     }
     return err;
 }
