@@ -4256,6 +4256,7 @@ frontend/
 │   ├── speakers/{assign-dialog.tsx, board-work.tsx}   # Giao thu trên board: board, câu, ai lên ai bị bỏ; việc thu đang
 │   │                                 #   mở trên board của một người, một board (§10.7)
 │   ├── devices/board-page-card.tsx   # thẻ Trang của board: địa chỉ, mật khẩu cài đặt, đổi mật khẩu (§10.7)
+│   ├── devices/board-settings-card.tsx   # thẻ Cài đặt board từ xa: âm lượng, Wi-Fi, cho chủ và quản trị (§10.6)
 │   ├── recording/transcript.tsx      # phụ đề có mốc giây theo máy phát: đoạn đang phát sáng, bấm để tua, sửa (§10.8)
 │   ├── samples/{shared.tsx, consent-fields.tsx, sample-list.tsx}   # kiểu, nhãn của mẫu, người nói, câu; ô phiếu đồng ý;
 │   │                                 #   danh sách mẫu của hai tab Mẫu, nghe tại chỗ, nhận hay bỏ (§10.7, §10.8)
