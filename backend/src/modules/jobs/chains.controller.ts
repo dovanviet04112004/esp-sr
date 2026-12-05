@@ -8,8 +8,16 @@ import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decor
 import { BatchView, eachOf, IdsDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { ChainsService } from "./chains.service.js";
-import { ChainDetailView, ChainOfferView, ChainPageView, ChainView, CreateChainDto, GiveValuesDto, ListChainsDto } from "./dto/chain.dto.js";
-import { JobCountsView } from "./dto/job.dto.js";
+import {
+  ChainCountsView,
+  ChainDetailView,
+  ChainOfferView,
+  ChainPageView,
+  ChainView,
+  CreateChainDto,
+  GiveValuesDto,
+  ListChainsDto,
+} from "./dto/chain.dto.js";
 
 const CHAIN_PARAM = { name: "id", description: "Mã chuỗi", example: "7a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d" } as const;
 
@@ -29,9 +37,9 @@ export class ChainsController {
   }
 
   @Get("counts")
-  @ApiOperation({ summary: "Số chuỗi theo trạng thái, cho các lựa chọn của bộ lọc" })
-  @ApiOkResponse({ type: JobCountsView, description: "Số đếm trên mọi chuỗi" })
-  counts(): Promise<JobCountsView> {
+  @ApiOperation({ summary: "Số lượt theo trạng thái và theo chuỗi, cho các lựa chọn của bộ lọc" })
+  @ApiOkResponse({ type: ChainCountsView, description: "Số đếm trên mọi lượt" })
+  counts(): Promise<ChainCountsView> {
     return this.chains.counts();
   }
 

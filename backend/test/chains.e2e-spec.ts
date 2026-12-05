@@ -235,6 +235,16 @@ describe("chains of make goals on one worker (e2e)", () => {
     ]);
   });
 
+  it("lists and counts the runs of one model, its finished ones being its trained models", async () => {
+    const listed = await as("engineer").get(`/api/chains?chain=${chainName}&take=200`);
+    assert.equal(listed.status, 200, listed.text);
+    const rows = listed.body.rows as { chain: string }[];
+    assert.ok(rows.length > 0 && rows.every((one) => one.chain === chainName));
+    const counts = await as("engineer").get("/api/chains/counts");
+    assert.equal(counts.body.byChain[chainName], listed.body.total);
+    assert.equal((await as("engineer").get("/api/chains?chain=Not_A_Chain")).status, 400);
+  });
+
   it("keeps chains to staff", async () => {
     assert.equal((await as("user").get("/api/chains")).status, 403);
     assert.equal((await as("user").post("/api/chains").send({ chain: chainName })).status, 403);

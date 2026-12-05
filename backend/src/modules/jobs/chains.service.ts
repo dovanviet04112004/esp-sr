@@ -7,8 +7,16 @@ import type { Page } from "../../common/dto/pagination.dto.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
-import type { ChainDetailView, ChainOfferView, ChainReleaseView, ChainView, CreateChainDto, GiveValuesDto, ListChainsDto } from "./dto/chain.dto.js";
-import type { JobCountsView } from "./dto/job.dto.js";
+import type {
+  ChainCountsView,
+  ChainDetailView,
+  ChainOfferView,
+  ChainReleaseView,
+  ChainView,
+  CreateChainDto,
+  GiveValuesDto,
+  ListChainsDto,
+} from "./dto/chain.dto.js";
 import { JobsService, STATUSES } from "./jobs.service.js";
 
 const ACTIVE: JobStatus[] = ["WAITING", "QUEUED", "RUNNING"];
@@ -192,6 +200,7 @@ export class ChainsService {
     const where: Prisma.ChainWhereInput = {
       AND: [
         query.status ? { status: query.status } : {},
+        query.chain ? { chain: query.chain } : {},
         term
           ? { OR: [{ chain: { contains: term, mode: "insensitive" } }, { run: { contains: term, mode: "insensitive" } }, { id: { startsWith: term.toLowerCase() } }] }
           : {},
@@ -204,14 +213,18 @@ export class ChainsService {
     return { rows: rows.map(viewOf), ...countedTo(found) };
   }
 
-  async counts(): Promise<JobCountsView> {
+  async counts(): Promise<ChainCountsView> {
     await this.jobs.sweep();
-    const grouped = await this.db.chain.groupBy({ by: ["status"], _count: { _all: true } });
+    const [grouped, byName] = await Promise.all([
+      this.db.chain.groupBy({ by: ["status"], _count: { _all: true } }),
+      this.db.chain.groupBy({ by: ["chain"], _count: { _all: true } }),
+    ]);
     const byStatus = Object.fromEntries(STATUSES.map((status) => [status, 0])) as Record<string, number>;
     for (const row of grouped) {
       byStatus[row.status] = row._count._all;
     }
-    return { all: Object.values(byStatus).reduce((sum, one) => sum + one, 0), byStatus };
+    const byChain = Object.fromEntries(byName.map((row) => [row.chain, row._count._all]));
+    return { all: Object.values(byStatus).reduce((sum, one) => sum + one, 0), byStatus, byChain };
   }
 
   async get(id: string): Promise<ChainDetailView> {

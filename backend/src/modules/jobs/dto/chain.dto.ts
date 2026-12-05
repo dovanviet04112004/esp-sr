@@ -64,6 +64,22 @@ export class ListChainsDto extends OffsetPageDto {
   @IsOptional()
   @IsEnum(JobStatus)
   status?: JobStatus;
+
+  @ApiPropertyOptional({ description: "Chỉ lượt của chuỗi này, tức của một mô hình; DONE cùng nó là các bản đã học của mô hình", example: "wake" })
+  @IsOptional()
+  @Matches(CHAIN)
+  chain?: string;
+}
+
+export class ChainCountsView {
+  @ApiProperty({ description: "Mọi lượt", example: 12 })
+  all!: number;
+
+  @ApiProperty({ description: "Số lượt theo từng trạng thái", example: { RUNNING: 1, DONE: 9, FAILED: 2 } })
+  byStatus!: Record<string, number>;
+
+  @ApiProperty({ description: "Số lượt theo chuỗi, tức theo mô hình", example: { wake: 7, command: 5 } })
+  byChain!: Record<string, number>;
 }
 
 export class ChainStepRowView {
