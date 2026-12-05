@@ -502,11 +502,13 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg)
 void svc_web_set_pin(uint32_t pin)
 {
     if (s == NULL || !lock()) { return; }
-    s->pin = pin;
-    s->tries = 0;
-    s->locked_until_us = 0;
-    s->token[0] = '\0';
-    s->dirty = true;
+    if (s->pin != pin) {
+        s->pin = pin;
+        s->tries = 0;
+        s->locked_until_us = 0;
+        s->token[0] = '\0';
+        s->dirty = true;
+    }
     unlock();
 }
 

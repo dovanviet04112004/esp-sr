@@ -80,7 +80,7 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg);
  */
 void svc_web_step(void);
 
-/** Open sessions with pin from now on, ending the sessions of the old one.
+/** Open sessions with pin from now on, ending the sessions of the old one; the pin it holds changes nothing.
  *  @ctx any | non-blocking, m_web up to 100 ms
  */
 void svc_web_set_pin(uint32_t pin);
