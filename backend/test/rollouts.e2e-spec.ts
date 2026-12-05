@@ -285,6 +285,24 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     assert.equal((await as("user").post("/api/rollouts/update").send({ chip: "esp32s3", board })).status, 403);
   });
 
+  it("never offers a board running firmware newer than every release a downgrade", async () => {
+    const ahead = `sr-t19ah-${run}`;
+    await db.device.create({
+      data: { deviceId: ahead, status: "ACTIVE", online: true, chip: "esp32s3", board, fwVersion: "0.9.1", modelsVersion: `img-${run}` },
+    });
+    try {
+      const press = await as("engineer").post(`/api/rollouts/${ahead}/update`);
+      assert.deepEqual(press.body, { offered: [], refused: [{ deviceId: ahead, code: "RELEASE_ALREADY_RUNNING" }] });
+      assert.equal(offersTo(ahead).length, 0);
+      const row = (await as("engineer").get(`/api/devices?search=${ahead}`)).body.rows[0] as { update: string | null };
+      assert.equal(row.update, null, "0.9.1 is ahead of the newest release, not behind it");
+      const listed = (await as("engineer").get(`/api/devices?show=update&search=${ahead}`)).body.rows as unknown[];
+      assert.equal(listed.length, 0);
+    } finally {
+      await db.device.delete({ where: { deviceId: ahead } });
+    }
+  });
+
   it("counts and updates only the boards of a group when the device list is filtered by it", async () => {
     const [inside, outside] = [`sr-t19g1-${run}`, `sr-t19g2-${run}`];
     const facts = { status: "ACTIVE" as const, online: true, chip: "esp32s3", board, fwVersion: "0.1.0", modelsVersion: "img-00000000" };

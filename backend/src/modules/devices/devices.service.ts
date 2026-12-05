@@ -448,8 +448,12 @@ export class DevicesService {
           FROM "Release" ORDER BY "kind", "chip", "board", "createdAt" DESC, "id" DESC)
       SELECT DISTINCT d."id" FROM "Device" d JOIN newest n ON n."chip" = d."chip" AND n."board" = d."board"
        WHERE d."status" = 'ACTIVE'
-         AND n."version" IS DISTINCT FROM
-             CASE n."kind" WHEN 'FIRMWARE' THEN d."fwVersion" WHEN 'MODELS' THEN d."modelsVersion" ELSE d."visionVersion" END`;
+         AND CASE n."kind"
+               WHEN 'FIRMWARE' THEN d."fwVersion" IS NULL OR d."fwVersion" !~ '^[0-9]+[.][0-9]+[.][0-9]+$'
+                 OR string_to_array(d."fwVersion", '.')::int[] < string_to_array(n."version", '.')::int[]
+               WHEN 'MODELS' THEN n."version" IS DISTINCT FROM d."modelsVersion"
+               ELSE n."version" IS DISTINCT FROM d."visionVersion"
+             END`;
     return rows.map((one) => one.id);
   }
 

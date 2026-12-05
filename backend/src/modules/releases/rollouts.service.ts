@@ -93,7 +93,7 @@ function pressOf(device: Device): Press {
 function stepsOf<R extends Pick<Release, "kind" | "version">>(device: Running, newest: Partial<Record<Release["kind"], R>>): R[] {
   return STEP_ORDER.flatMap((kind) => {
     const release = newest[kind];
-    return release && !runs(device, release) ? [release] : [];
+    return release && behind(device, release) ? [release] : [];
   });
 }
 
@@ -132,6 +132,12 @@ export function updateOf(
     return null;
   }
   return offer?.state === "FAILED" || offer?.state === "ROLLED_BACK" ? "FAILED" : "BEHIND";
+}
+
+/** Whether the board is older than the release (KEHOACH 10.10): firmware by its X.Y.Z, so a board ahead of every release
+ *  is never sent back; model and vision images by their content code, which has no order. */
+function behind(device: Running, release: Pick<Release, "kind" | "version">): boolean {
+  return release.kind === "FIRMWARE" ? !atLeast(device.fwVersion, release.version) : !runs(device, release);
 }
 
 /** Whether the board runs the release: fw for firmware, the models image for models, the vision image for vision. */
@@ -512,7 +518,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
       include: HELD_WITH,
     });
     for (const device of stale) {
-      if (device.otaRelease && !runs(device, device.otaRelease)) {
+      if (device.otaRelease && behind(device, device.otaRelease)) {
         await this.send(device.otaRelease, device, undefined, AUDIT_ACTIONS.RELEASE_REOFFER, pressOf(device));
       }
     }
