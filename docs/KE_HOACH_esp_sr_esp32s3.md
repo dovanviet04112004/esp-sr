@@ -6098,6 +6098,13 @@ C có (cảm biến, ảnh) chỉ hiện ở board đã gửi nó. Tab gạch ch
 khi các thẻ không còn vừa một trang, như trang một nhân viên của face attendance; không bao giờ một thanh tab trên một
 thẻ lẻ loi:
 
+**Bấm một dòng mở bản ghi ngay tại chỗ** (chủ repo 05/12: bấm một lượt huấn luyện mà sang trang khác thì khó thao tác):
+một hộp lớn trên chính danh sách, trên điện thoại là tấm trượt từ đáy, mang đủ thẻ đọc được và các thao tác thường dùng
+của bản ghi; đóng hộp là về đúng chỗ đang xem trong danh sách. Chỉ chỗ làm việc không gói được trong một hộp mới là trang
+riêng: Một board (nhiều thẻ, ảnh, lệnh nhanh), Một bộ lệnh (sửa nhiều dòng lệnh), Giao thu, tạo một phiên bản dữ liệu. Lượt
+huấn luyện, job, model, bản phát hành, phiên bản dữ liệu, lần chụp và người thu mở tại chỗ; đường dẫn trang riêng của chúng
+vẫn còn cho link từ chỗ khác (thông báo, tìm kiếm). Bảng dưới là nội dung của từng thứ, dù ở hộp hay ở trang:
+
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
 | Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải sáu lần chụp mới nhất của board, mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có camera (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, ai đã ghi tên với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng, Wi-Fi (§10.6) · Sự kiện (12 sự kiện mới nhất) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER` · Đang nghe chỉ khi có `telemetry` · Cảm biến của board C: chỉ số đo mới nhất bằng chữ (vị trí, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); vị trí là link mở OpenStreetMap khi người xem bấm, không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
