@@ -42,6 +42,8 @@ export const AUDIT_ACTIONS = {
   CONSENT_REVOKE: "consent.revoke",
   SESSION_OPEN: "session.open",
   SESSION_CLOSE: "session.close",
+  SESSION_ASSIGN: "session.assign",
+  DEVICE_WEB_PIN: "device.web_pin",
   SAMPLE_REVIEW: "sample.review",
   DATASET_FREEZE: "dataset.freeze",
   DATASET_BUILD: "dataset.build",

@@ -62,6 +62,9 @@ function rangeOf(range: string | undefined, bytes: number): Part | null {
 }
 
 /** Samples recorded in sessions: listed, heard through signed links, reviewed by a person (KEHOACH 10.8). */
+/** The bus event a sample's id travels on once the check or a person set its status. */
+export const SAMPLE_JUDGED = "sample.judged";
+
 @Injectable()
 export class SamplesService {
   private readonly acceptCer: number;
@@ -151,6 +154,9 @@ export class SamplesService {
     for (const sessionId of new Set(open.map((one) => one.sessionId))) {
       this.tell(sessionId);
     }
+    for (const id of ids) {
+      await this.judged(id);
+    }
     return { changed: ids.length };
   }
 
@@ -179,6 +185,11 @@ export class SamplesService {
       reviewedBy: sample.reviewedBy?.name ?? null,
       createdAt: sample.createdAt.toISOString(),
     };
+  }
+
+  /** Tell whoever waits on a sample's judgement, a board's page among them (KEHOACH 10.7), that it was given. */
+  async judged(sampleId: string): Promise<void> {
+    await this.bus.emitAsync(SAMPLE_JUDGED, sampleId);
   }
 
   /** Tell staff sockets a session's samples moved, so the recording page and the lists read them again. */

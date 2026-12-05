@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { Readable } from "node:stream";
 import { crc32 } from "node:zlib";
@@ -12,7 +12,9 @@ import request from "supertest";
 import { configure } from "../src/bootstrap.js";
 import type { DeviceCmdPayload } from "../src/common/generated/device_cmd.js";
 import type { RecordPayload } from "../src/common/generated/record.js";
-import { CHUNK_FLAG_LATE, CHUNK_HEADER_BYTES, CHUNK_MAGIC_U32, CHUNK_VERSION } from "../src/common/generated/vision.js";
+import type { SamplePlanPayload } from "../src/common/generated/sample_plan.js";
+import type { SampleResultPayload } from "../src/common/generated/sample_result.js";
+import { CHUNK_HEADER_BYTES, CHUNK_MAGIC_U32, CHUNK_VERSION } from "../src/common/generated/vision.js";
 import { MinioService } from "../src/common/storage/minio.service.js";
 import { validateEnv } from "../src/config/env.schema.js";
 import { PrismaService } from "../src/database/prisma.service.js";
@@ -26,7 +28,7 @@ const PASSWORD = "mot-mat-khau-thu-dai";
 const RATE_HZ = 16000;
 const BOOT = 9;
 
-type Who = "engineer";
+type Who = "engineer" | "owner" | "other";
 
 // What board C's svc_note writes: the canonical 44-byte header, 16 kHz, mono, 16 bit.
 function wav(seconds: number): Buffer {
@@ -51,13 +53,13 @@ function wav(seconds: number): Buffer {
 }
 
 /** One chunk of a whole file on up/note, as net_mqtt_publish_chunks lays it out. */
-function noteChunk(file: Buffer, seq: number, flags = 0): Buffer {
+function noteChunk(file: Buffer, seq: number): Buffer {
   const header = Buffer.alloc(CHUNK_HEADER_BYTES);
   header.writeUInt32LE(CHUNK_MAGIC_U32, 0);
   header.writeUInt16LE(CHUNK_VERSION, 4);
   header.writeUInt16LE(0, 6);
   header.writeUInt16LE(1, 8);
-  header.writeUInt16LE(flags, 10);
+  header.writeUInt16LE(0, 10);
   header.writeUInt32LE(BOOT, 12);
   header.writeUInt32LE(seq, 16);
   header.writeUInt32LE(file.length, 20);
@@ -65,7 +67,7 @@ function noteChunk(file: Buffer, seq: number, flags = 0): Buffer {
   return Buffer.concat([header, file]);
 }
 
-function sampleRecord(deviceId: string, seq: number, sampleId: string, file: Buffer | null, late = false): RecordPayload {
+function sampleRecord(deviceId: string, seq: number, sampleId: string, file: Buffer): RecordPayload {
   return {
     capture: {
       deviceId,
@@ -75,50 +77,52 @@ function sampleRecord(deviceId: string, seq: number, sampleId: string, file: Buf
       uptimeMs: 50_000 + seq,
       sentBoot: BOOT,
       sentUptimeMs: 53_000 + seq,
-      late,
+      late: false,
       imageBytes: 0,
       sent: false,
       saved: false,
-      noteMs: file ? Math.round(((file.length - 44) / (RATE_HZ * 2)) * 1000) : 0,
-      noteBytes: file?.length ?? 0,
+      noteMs: Math.round(((file.length - 44) / (RATE_HZ * 2)) * 1000),
+      noteBytes: file.length,
       noteDropped: 0,
-      noteSaved: file !== null,
+      noteSaved: true,
       utcMs: 1764900000000,
       sampleId,
     },
   };
 }
 
-describe("samples recorded through a board's microphone (e2e)", () => {
+describe("recording work given to boards and done on their own page (e2e)", () => {
   let app: NestExpressApplication;
   let db: PrismaService;
   let mqtt: MqttService;
   const run = randomUUID().slice(0, 8);
   const board = `sr-smp-${run}`;
+  const boardB = `sr-smb-${run}`;
   const users = {} as Record<Who, { id: string; token: string }>;
   const sent: { topic: string; deviceId: string; payload: unknown }[] = [];
   const objects = new Map<string, Buffer>();
   const asked: string[] = [];
-  let speakerId = "";
-  let speakerCode = "";
+  const speakers: { id: string; code: string }[] = [];
   const phraseIds: string[] = [];
+  const shelved: string[] = [];
   let seq = 200;
 
   const as = (who: Who) => ({
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
   });
-  const orders = () => sent.filter((one) => one.topic === "cmd").map((one) => one.payload as DeviceCmdPayload);
+  const plans = () => sent.filter((one) => one.topic === "sample_plan" && one.deviceId === board).map((one) => one.payload as SamplePlanPayload);
+  const results = () => sent.filter((one) => one.topic === "sample_result").map((one) => one.payload as SampleResultPayload);
+  const orders = (deviceId: string) =>
+    sent.filter((one) => one.topic === "cmd" && one.deviceId === deviceId).map((one) => one.payload as DeviceCmdPayload);
   const acks = () => sent.filter((one) => one.topic === "ack").map((one) => one.payload as { boot: number; captureSeq: number });
-  const up = (topic: "note" | "record" | "event", body: Buffer | object) =>
-    mqtt.ingest(`sr/${board}/up/${topic}`, Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)), false, new Date());
+  const up = (deviceId: string, topic: "note" | "record" | "status", body: Buffer | object) =>
+    mqtt.ingest(`sr/${deviceId}/up/${topic}`, Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)), false, new Date());
   // The board's side of one take: the WAV on up/note, then the record, as svc_capture sends them.
-  const record = async (sampleId: string, file: Buffer | null, late = false) => {
+  const record = async (takeId: string, file: Buffer) => {
     const name = (seq += 1);
-    if (file) {
-      await up("note", noteChunk(file, name, late ? CHUNK_FLAG_LATE : 0));
-    }
-    await up("record", sampleRecord(board, name, sampleId, file, late));
+    await up(board, "note", noteChunk(file, name));
+    await up(board, "record", sampleRecord(board, name, takeId, file));
     return name;
   };
   const stubStore = (minio: MinioService) => {
@@ -137,11 +141,11 @@ describe("samples recorded through a board's microphone (e2e)", () => {
   };
 
   before(async () => {
-    process.env.QUEUE_PREFIX = `t14${run}`;
+    process.env.QUEUE_PREFIX = `t25${run}`;
     process.env.SAMPLE_STYLES = "NORMAL,FAR";
     process.env.SAMPLE_TAKES = "1";
     process.env.SAMPLE_MAX_SECONDS = "8";
-    process.env.SAMPLE_BOARD_SLACK_SECONDS = "20";
+    process.env.RECORDING_BOARDS = "C";
     void validateEnv();
     const { AppModule } = await import("../src/app.module.js");
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -160,142 +164,178 @@ describe("samples recorded through a board's microphone (e2e)", () => {
       asked.push(id);
     };
     const hash = await hashPassword(PASSWORD);
-    for (const [who, role] of [["engineer", "ENGINEER"]] as [Who, Role][]) {
+    const roles: Record<Who, Role> = { engineer: "ENGINEER", owner: "USER", other: "USER" };
+    for (const [who, role] of Object.entries(roles) as [Who, Role][]) {
       const email = `${who}-smp-${run}@test.local`;
-      const user = await db.user.create({ data: { email, name: `${who} ${run}`, role, passwordHash: hash } });
+      const phone = role === "USER" ? `08${randomBytes(4).readUInt32BE(0).toString().padStart(8, "0").slice(-8)}` : null;
+      const user = await db.user.create({ data: { email, phone, name: `${who} ${run}`, role, passwordHash: hash } });
       const login = await request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password: PASSWORD });
       users[who] = { id: user.id, token: login.body.accessToken as string };
     }
-    await db.device.create({ data: { deviceId: board, status: "ACTIVE", online: true, chip: "esp32s3", board: "C" } });
-    const consent = { purposes: ["TRAINING", "EVALUATION"], scope: "Thu câu qua board", signedOn: "2026-01-01" };
-    const speaker = await as("engineer")
-      .post("/api/speakers")
-      .send({ name: `Cúc ${run}`, region: "NAM", consent });
-    assert.equal(speaker.status, 200, speaker.text);
-    speakerId = speaker.body.id as string;
-    speakerCode = speaker.body.code as string;
-    for (const text of [`trợ lý ${run}`, `bật đèn ${run}`]) {
+    await db.device.createMany({
+      data: [
+        { deviceId: board, status: "ACTIVE", online: true, chip: "esp32s3", board: "C", ownerId: users.owner.id },
+        { deviceId: boardB, status: "ACTIVE", online: true, chip: "esp32s3", board: "B" },
+      ],
+    });
+    const consent = { purposes: ["TRAINING", "EVALUATION"], scope: "Thu câu qua board" };
+    for (const [name, signedOn, expiresOn] of [
+      [`An ${run}`, "2026-01-01", undefined],
+      [`Bình ${run}`, "2026-01-01", undefined],
+      [`Cúc ${run}`, "2020-01-01", "2021-01-01"],
+    ] as const) {
+      const made = await as("engineer")
+        .post("/api/speakers")
+        .send({ name, region: "NAM", consent: { ...consent, signedOn, ...(expiresOn ? { expiresOn } : {}) } });
+      assert.equal(made.status, 200, made.text);
+      speakers.push({ id: made.body.id as string, code: made.body.code as string });
+    }
+    for (const [text, kind] of [
+      [`trợ lý ${run}`, "WAKE"],
+      [`bật đèn ${run}`, "COMMAND"],
+    ] as const) {
       const made = await as("engineer")
         .post("/api/phrases")
-        .send({ text, kind: text.startsWith("trợ") ? "WAKE" : "COMMAND", ...(text.startsWith("bật") ? { commandId: `den_${run}` } : {}) });
+        .send({ text, kind, ...(kind === "COMMAND" ? { commandId: `den_${run}` } : {}) });
       assert.equal(made.status, 200, made.text);
       phraseIds.push(made.body.id as string);
     }
+    // The work takes every active phrase: the others of the database sit out this suite and come back after it.
+    const others = await db.phrase.findMany({ where: { active: true, id: { notIn: phraseIds } }, select: { id: true } });
+    shelved.push(...others.map((one) => one.id));
+    await db.phrase.updateMany({ where: { id: { in: shelved } }, data: { active: false } });
   });
 
   after(async () => {
+    await db.phrase.updateMany({ where: { id: { in: shelved } }, data: { active: true } });
+    const ids = speakers.map((one) => one.id);
     await db.boardTake.deleteMany({ where: { deviceId: board } });
-    await db.sample.deleteMany({ where: { speakerId } });
-    await db.recordingSession.deleteMany({ where: { speakerId } });
-    await db.consent.deleteMany({ where: { speakerId } });
-    await db.speaker.deleteMany({ where: { id: speakerId } });
+    await db.sample.deleteMany({ where: { speakerId: { in: ids } } });
+    await db.recordingSession.deleteMany({ where: { speakerId: { in: ids } } });
+    await db.consent.deleteMany({ where: { speakerId: { in: ids } } });
+    await db.speaker.deleteMany({ where: { id: { in: ids } } });
     await db.phrase.deleteMany({ where: { id: { in: phraseIds } } });
     await db.captureArrival.deleteMany({ where: { deviceId: board } });
-    await db.deviceEvent.deleteMany({ where: { deviceId: board } });
-    await db.device.deleteMany({ where: { deviceId: board } });
-    const ids = Object.values(users).map((one) => one.id);
-    await db.auditLog.deleteMany({ where: { actorId: { in: ids } } });
-    await db.user.deleteMany({ where: { id: { in: ids } } });
+    await db.deviceEvent.deleteMany({ where: { deviceId: { in: [board, boardB] } } });
+    await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: [board, boardB] } } });
+    const people = Object.values(users).map((one) => one.id);
+    await db.notification.deleteMany({ where: { userId: { in: people } } });
+    await db.device.deleteMany({ where: { deviceId: { in: [board, boardB] } } });
+    await db.auditLog.deleteMany({ where: { actorId: { in: people } } });
+    await db.user.deleteMany({ where: { id: { in: people } } });
     await app.close();
   });
 
-  let sessionId = "";
-
-  it("records a slot on the board and keeps its WAV as a BOARD sample of the take, out of the captures bucket", async () => {
-    const opened = await as("engineer").post("/api/recording/sessions").send({ speakerId, phraseIds, deviceId: board });
-    assert.equal(opened.status, 200, opened.text);
-    assert.equal(opened.body.source, "BOARD");
-    assert.deepEqual(opened.body.device, { deviceId: board, name: null, online: true });
-    sessionId = opened.body.id as string;
-    const slot = { phraseId: phraseIds[0], style: "NORMAL", take: 1 };
-    const take = await as("engineer").post(`/api/recording/sessions/${sessionId}/board-takes`).send(slot);
-    assert.equal(take.status, 200, take.text);
-    assert.equal(take.body.state, "ASKED");
-    assert.deepEqual(orders().at(-1), { op: "RECORD_SAMPLE", sampleId: take.body.id, seconds: 8 });
-    const busy = await as("engineer")
-      .post(`/api/recording/sessions/${sessionId}/board-takes`)
-      .send({ ...slot, style: "FAR" });
-    assert.equal(busy.status, 409);
-    assert.equal(busy.body.message, "BOARD_BUSY", "one take runs on a board at a time");
-
-    const file = wav(1.2);
-    const name = await record(take.body.id as string, file);
-    const sample = await db.sample.findFirstOrThrow({ where: { sessionId } });
+  it("gives people with a valid consent work on a board, leaves out the others with why, and tells the board and its owner", async () => {
+    const all = speakers.map((one) => one.id);
+    const preview = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: all, deviceId: board, dryRun: true });
+    assert.equal(preview.status, 200, preview.text);
     assert.deepEqual(
-      [sample.source, sample.deviceId, sample.phraseId, sample.style, sample.take, sample.sizeBytes, sample.durationMs],
-      ["BOARD", board, phraseIds[0], "NORMAL", 1, file.length, 1200],
+      (preview.body.assigned as { code: string }[]).map((one) => one.code),
+      [speakers[0].code, speakers[1].code],
     );
-    assert.equal(sample.objectKey, `${speakerCode}/${sessionId}/${sample.id}.wav`);
-    assert.ok(objects.get(`samples/${sample.objectKey}`)?.equals(file), "the WAV lands under the speaker's code");
+    assert.deepEqual(
+      (preview.body.skipped as { code: string; reason: string }[]).map((one) => [one.code, one.reason]),
+      [[speakers[2].code, "CONSENT_MISSING"]],
+    );
+    assert.equal(preview.body.phrases, 4, "two phrases, two styles, one take");
+    assert.equal(plans().length, 0, "a preview gives nothing");
+
+    const given = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: all, deviceId: board });
+    assert.equal(given.status, 200, given.text);
+    const plan = plans().at(-1);
+    assert.ok(plan);
+    assert.deepEqual(
+      plan.people.map((one) => one.code),
+      [speakers[0].code, speakers[1].code],
+    );
+    assert.equal(plan.items.length, 8, "four open slots of each person");
+    assert.equal(plan.seconds, 8);
+    assert.deepEqual([...new Set(plan.items.map((one) => one.person))], [0, 1]);
+    assert.equal(await db.notification.count({ where: { userId: users.owner.id, kind: "SAMPLE_REQUEST" } }), 1, "the owner hears of it");
+
+    const again = await as("engineer")
+      .post("/api/recording/sessions/assign")
+      .send({ speakerIds: [speakers[0].id], deviceId: board });
+    assert.deepEqual(
+      (again.body.skipped as { reason: string }[]).map((one) => one.reason),
+      ["ALREADY_ON_BOARD"],
+    );
+    const noPage = await as("engineer")
+      .post("/api/recording/sessions/assign")
+      .send({ speakerIds: [speakers[0].id], deviceId: boardB });
+    assert.equal(noPage.status, 409);
+    assert.equal(noPage.body.message, "BOARD_NO_PAGE");
+    assert.equal((await as("owner").post("/api/recording/sessions/assign").send({ speakerIds: all, deviceId: board })).status, 403);
+  });
+
+  it("keeps a sample the board's page recorded for a slot, judges it down to the page, and opens the slot again", async () => {
+    const before = plans().at(-1);
+    assert.ok(before);
+    const first = before.items[0];
+    const file = wav(1.2);
+    const name = await record(first.takeId, file);
+    const sample = await db.sample.findFirstOrThrow({ where: { deviceId: board } });
+    assert.deepEqual([sample.source, sample.speakerId, sample.durationMs], ["BOARD", speakers[0].id, 1200]);
+    assert.ok(objects.get(`samples/${sample.objectKey}`)?.equals(file));
     assert.deepEqual(
       [...objects.keys()].filter((key) => key.startsWith("captures/")),
       [],
       "the captures copy is gone",
     );
-    assert.equal(await db.captureArrival.count({ where: { deviceId: board } }), 0);
-    assert.equal(await db.capture.count({ where: { deviceId: board } }), 0, "a sample is never a capture");
     assert.deepEqual(acks().at(-1), { boot: BOOT, captureSeq: name });
-    assert.deepEqual(asked, [sample.id], "the sample goes to the check queue");
-    const read = await as("engineer").get(`/api/recording/sessions/${sessionId}`);
-    assert.equal(read.body.boardTake.state, "RECORDED");
-    assert.equal(read.body.boardTake.sampleId, sample.id);
-    assert.equal((read.body.slots as { sample: { id: string } | null }[])[0].sample?.id, sample.id);
-
-    const again = await record(take.body.id as string, file, true);
-    assert.equal(await db.sample.count({ where: { sessionId } }), 1, "a resend keeps nothing more");
-    assert.deepEqual(acks().at(-1), { boot: BOOT, captureSeq: again }, "and is acked so the board drops its mark");
-  });
-
-  it("fails a take on the board's ERROR, and refuses an offline board or a browser session", async () => {
-    const slot = { phraseId: phraseIds[1], style: "NORMAL", take: 1 };
-    const take = await as("engineer").post(`/api/recording/sessions/${sessionId}/board-takes`).send(slot);
-    assert.equal(take.status, 200, take.text);
-    await up("event", { deviceId: board, seq: 0, kind: "ERROR", code: "SAMPLE_UNSUPPORTED" });
-    const failed = await db.boardTake.findUniqueOrThrow({ where: { id: take.body.id as string } });
-    assert.deepEqual([failed.state, failed.reason], ["FAILED", "SAMPLE_UNSUPPORTED"]);
-    await up("event", { deviceId: board, seq: 0, kind: "ERROR", code: "SPEAKER_BUSY" });
-
-    await db.device.update({ where: { deviceId: board }, data: { online: false } });
-    const offline = await as("engineer").post(`/api/recording/sessions/${sessionId}/board-takes`).send(slot);
-    assert.equal(offline.status, 409);
-    assert.equal(offline.body.message, "DEVICE_OFFLINE");
-    await db.device.update({ where: { deviceId: board }, data: { online: true } });
-
-    const browser = await as("engineer").post("/api/recording/sessions").send({ speakerId, phraseIds });
-    const refused = await as("engineer").post(`/api/recording/sessions/${browser.body.id}/board-takes`).send(slot);
-    assert.equal(refused.status, 409);
-    assert.equal(refused.body.message, "SESSION_NOT_BOARD");
-    const unknown = await as("engineer")
-      .post("/api/recording/sessions")
-      .send({ speakerId, phraseIds, deviceId: `sr-none-${run}` });
-    assert.equal(unknown.status, 404);
-    assert.equal(unknown.body.message, "DEVICE_NOT_FOUND");
-  });
-
-  it("keeps a late sample of a missed take only while its slot is free, and acks what no take waits for", async () => {
-    const slot = { phraseId: phraseIds[1], style: "FAR", take: 1 };
-    const take = await as("engineer").post(`/api/recording/sessions/${sessionId}/board-takes`).send(slot);
-    assert.equal(take.status, 200, take.text);
-    await db.boardTake.updateMany({ where: { sessionId, id: { not: take.body.id as string } }, data: { askedAt: new Date(Date.now() - 120_000) } });
-    await db.boardTake.update({ where: { id: take.body.id as string }, data: { askedAt: new Date(Date.now() - 60_000) } });
-    const read = await as("engineer").get(`/api/recording/sessions/${sessionId}`);
-    assert.equal(read.body.boardTake.state, "MISSED", "past its seconds and the slack");
-
-    const retry = await as("engineer").post(`/api/recording/sessions/${sessionId}/board-takes`).send(slot);
-    assert.equal(retry.status, 200, "a missed take frees the board");
-    await record(retry.body.id as string, wav(0.8));
-    await record(take.body.id as string, wav(0.9), true);
-    const late = await db.boardTake.findUniqueOrThrow({ where: { id: take.body.id as string } });
-    assert.deepEqual([late.state, late.reason], ["FAILED", "SLOT_TAKEN"], "the slot holds the retake");
-    assert.equal(await db.sample.count({ where: { sessionId, phraseId: slot.phraseId, style: "FAR" } }), 1);
-
-    const before = await db.sample.count({ where: { sessionId } });
-    const name = await record("console", wav(0.5));
-    assert.equal(await db.sample.count({ where: { sessionId } }), before, "cam shot SAMPLE keeps nothing");
-    assert.deepEqual(acks().at(-1), { boot: BOOT, captureSeq: name });
-    assert.deepEqual(
-      [...objects.keys()].filter((key) => key.startsWith("captures/")),
-      [],
+    assert.deepEqual(asked, [sample.id]);
+    const afterKeep = plans().at(-1);
+    assert.ok(afterKeep && afterKeep.version > before.version);
+    assert.equal(
+      afterKeep.items.some((one) => one.takeId === first.takeId),
+      false,
+      "a slot being checked leaves the work",
     );
+
+    await db.sample.update({ where: { id: sample.id }, data: { status: "REJECTED", reason: "WRONG_WORDS", heard: "bật quạt" } });
+    await app.get(SamplesService).judged(sample.id);
+    assert.deepEqual(results().at(-1), { takeId: first.takeId, verdict: "REJECTED", reason: "WRONG_WORDS", heard: "bật quạt" });
+    const reopened = plans()
+      .at(-1)
+      ?.items.find((one) => one.again);
+    assert.ok(reopened, "the turned-down slot comes back marked to record again");
+    assert.notEqual(reopened.takeId, first.takeId, "with a take of its own");
+
+    await record(first.takeId, file);
+    assert.equal(await db.sample.count({ where: { deviceId: board } }), 1, "a resend keeps nothing more");
+    const strayed = await record("console", wav(0.5));
+    assert.deepEqual(acks().at(-1), { boot: BOOT, captureSeq: strayed }, "what no slot waits for is acked all the same");
+    assert.equal(await db.sample.count({ where: { deviceId: board } }), 1);
+  });
+
+  it("takes a person off a board's work once their consent is revoked", async () => {
+    const consent = await db.consent.findFirstOrThrow({ where: { speakerId: speakers[1].id } });
+    const revoked = await as("engineer").post(`/api/speakers/${speakers[1].id}/consents/${consent.id}/revoke`);
+    assert.equal(revoked.status, 200, revoked.text);
+    assert.deepEqual(
+      plans()
+        .at(-1)
+        ?.people.map((one) => one.code),
+      [speakers[0].code],
+    );
+  });
+
+  it("gives the board's settings a password once the board is online, and a new one to its owner on request", async () => {
+    await up(board, "status", { deviceId: board, state: "ONLINE", fw: "0.2.0", chip: "esp32s3", board: "C", ip: "192.168.1.23" });
+    const device = await db.device.findUniqueOrThrow({ where: { deviceId: board } });
+    assert.equal(device.ip, "192.168.1.23");
+    assert.match(device.webPin ?? "", /^\d{6}$/);
+    assert.deepEqual(orders(board).at(-1), { op: "SET_CONFIG", key: "web/pin", value: Number(device.webPin) });
+    assert.equal(device.webPinSent, true);
+
+    const renewed = await as("owner").post(`/api/devices/${board}/web-pin`);
+    assert.equal(renewed.status, 200, renewed.text);
+    assert.match(renewed.body.pin as string, /^\d{6}$/);
+    assert.equal(renewed.body.sent, true);
+    assert.deepEqual(orders(board).at(-1), { op: "SET_CONFIG", key: "web/pin", value: Number(renewed.body.pin) });
+    assert.equal((await as("other").post(`/api/devices/${board}/web-pin`)).status, 404, "another person's board answers as missing");
+    const shown = await as("owner").get(`/api/devices/${board}`);
+    assert.equal(shown.body.webPin, renewed.body.pin);
   });
 });

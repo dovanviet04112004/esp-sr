@@ -1,10 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { BoardTakeState, RecordingSource, SampleStyle } from "@prisma/client";
+import { RecordingSource, SampleStyle } from "@prisma/client";
 import { Transform, Type } from "class-transformer";
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsUUID, Matches, Max, Min } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
-import { DEVICE_ID } from "../../devices/dto/device.dto.js";
+import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
 import { SamplePhraseView, SampleSpeakerView, SampleView } from "../../samples/dto/sample.dto.js";
 
 // The most phrases one session asks for, so a phone shows its list whole.
@@ -31,10 +31,6 @@ export class OpenSessionDto {
   @IsUUID("all", { each: true })
   phraseIds?: string[];
 
-  @ApiPropertyOptional({ description: "Board thu mẫu bằng micro của nó; trống là micro của trình duyệt", example: "sr-30eda01e4630" })
-  @IsOptional()
-  @Matches(DEVICE_ID)
-  deviceId?: string;
 }
 
 export class ListSessionsDto extends OffsetPageDto {
@@ -65,46 +61,6 @@ export class UploadSampleDto {
   @Min(1)
   @Max(TAKES_MAX)
   take!: number;
-}
-
-/** What a missed take is called: ASKED past its seconds and SAMPLE_BOARD_SLACK_SECONDS, worked out when read. */
-export const TAKE_MISSED = "MISSED";
-export type TakeShown = BoardTakeState | typeof TAKE_MISSED;
-
-export class BoardTakeView {
-  @ApiProperty({ format: "uuid", description: "Mã lần thu, cũng là sampleId của RECORD_SAMPLE", example: ID_EXAMPLE })
-  id!: string;
-
-  @ApiProperty({ format: "uuid", description: "Câu của ô", example: ID_EXAMPLE })
-  phraseId!: string;
-
-  @ApiProperty({ enum: SampleStyle, enumName: "SampleStyle", description: "Kiểu đọc của ô", example: "NORMAL" })
-  style!: SampleStyle;
-
-  @ApiProperty({ description: "Lần thu của ô, từ 1", example: 1 })
-  take!: number;
-
-  @ApiProperty({ description: "Board thu lâu nhất bao nhiêu giây; nó dừng sớm khi người đọc dứt câu", example: 10 })
-  seconds!: number;
-
-  @ApiProperty({
-    enum: [...Object.values(BoardTakeState), TAKE_MISSED],
-    description: "ASKED: board đang thu hay đang gửi; RECORDED: mẫu đã tới; FAILED: board báo lỗi; MISSED: quá hạn mà chưa có mẫu",
-    example: "ASKED",
-  })
-  state!: TakeShown;
-
-  @ApiPropertyOptional({ nullable: true, description: "Mã lỗi board báo, hay lý do mẫu tới muộn không được giữ", example: "VISION_BUSY" })
-  reason!: string | null;
-
-  @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Mẫu lần thu này ra", example: null })
-  sampleId!: string | null;
-
-  @ApiProperty({ format: "date-time", description: "Lúc bấm Thu, giờ UTC", example: "2026-12-05T02:15:00.000Z" })
-  askedAt!: string;
-
-  @ApiProperty({ format: "date-time", description: "Quá lúc này mà chưa có mẫu thì lần thu là lỡ", example: "2026-12-05T02:15:40.000Z" })
-  expiresAt!: string;
 }
 
 export class SessionDeviceView {
@@ -177,8 +133,6 @@ export class SessionView extends SessionRowView {
   @ApiPropertyOptional({ type: SessionDeviceView, nullable: true, description: "Board thu của phiên; null với micro của trình duyệt" })
   device!: SessionDeviceView | null;
 
-  @ApiPropertyOptional({ type: BoardTakeView, nullable: true, description: "Lần bấm Thu mới nhất của phiên thu qua board; null khi chưa có" })
-  boardTake!: BoardTakeView | null;
 }
 
 export class SessionPageView {
@@ -187,4 +141,64 @@ export class SessionPageView {
 
   @ApiProperty({ description: "Số phiên khớp bộ lọc", example: 8 })
   total!: number;
+}
+
+// Which phrases the work takes: every active one, or those of one kind.
+export const ASSIGN_PHRASES = ["ALL", "WAKE", "COMMAND"] as const;
+export type AssignPhrases = (typeof ASSIGN_PHRASES)[number];
+
+export class AssignDto {
+  @ApiProperty({ type: [String], description: `Người nói được giao, 1 tới ${BATCH_MAX}`, example: [ID_EXAMPLE] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(BATCH_MAX)
+  @ArrayUnique()
+  @IsUUID("all", { each: true })
+  speakerIds!: string[];
+
+  @ApiProperty({ description: "Board có camera nơi họ đứng thu, trên trang của chính board", example: "sr-30eda01e4630" })
+  @Matches(DEVICE_ID)
+  deviceId!: string;
+
+  @ApiPropertyOptional({ enum: ASSIGN_PHRASES, description: "Câu của việc thu: mọi câu còn dùng, chỉ câu đánh thức, hay chỉ câu lệnh", example: "ALL" })
+  @IsOptional()
+  @IsIn(ASSIGN_PHRASES)
+  phrases?: AssignPhrases;
+
+  @ApiPropertyOptional({ description: "true: chỉ xem trước ai lên board, ai bị bỏ, không giao gì", example: true })
+  @IsOptional()
+  @Transform(asFlag)
+  @IsBoolean()
+  dryRun?: boolean;
+}
+
+export class AssignedPersonView {
+  @ApiProperty({ format: "uuid", description: "Người nói", example: ID_EXAMPLE })
+  speakerId!: string;
+
+  @ApiProperty({ description: "Mã spk_NNN", example: "spk_007" })
+  code!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên thật; null khi giọng đã xoá", example: "Nguyễn Thị Cúc" })
+  name!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Vì sao người ấy không lên board: CONSENT_MISSING, ALREADY_ON_BOARD, SPEAKER_NOT_FOUND; null khi lên", example: null })
+  reason!: string | null;
+
+  @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Phiên thu trên board của người ấy; null khi xem trước hay bị bỏ", example: null })
+  sessionId!: string | null;
+}
+
+export class AssignView {
+  @ApiProperty({ description: "Board của việc thu", example: "sr-30eda01e4630" })
+  deviceId!: string;
+
+  @ApiProperty({ description: "Số câu mỗi người đọc, mỗi câu mỗi kiểu đọc mỗi lần", example: 12 })
+  phrases!: number;
+
+  @ApiProperty({ type: [AssignedPersonView], description: "Người lên board, theo thứ tự đã chọn" })
+  assigned!: AssignedPersonView[];
+
+  @ApiProperty({ type: [AssignedPersonView], description: "Người bị bỏ, kèm lý do" })
+  skipped!: AssignedPersonView[];
 }

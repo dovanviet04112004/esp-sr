@@ -91,6 +91,15 @@ export class DeviceView {
   @ApiPropertyOptional({ nullable: true, description: "Ảnh thị giác board có camera báo: vis-<crc32 header>", example: "vis-1a2b3c4d" })
   visionVersion!: string | null;
 
+  @ApiPropertyOptional({ nullable: true, description: "Địa chỉ trang của chính board trên mạng nó nối, từ up/status (KẾ HOẠCH §10.7)", example: "192.168.1.23" })
+  ip!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Mã PIN 6 số của trang board; null với loại board không có trang", example: "042817" })
+  webPin!: string | null;
+
+  @ApiProperty({ description: "Board đã nhận mã PIN đang dùng chưa; chưa thì api gửi khi board online", example: true })
+  webPinSent!: boolean;
+
   @ApiPropertyOptional({ type: DeviceOwnerView, nullable: true, description: "Người dùng cuối sở hữu board, nếu có" })
   owner!: DeviceOwnerView | null;
 
@@ -400,6 +409,14 @@ export class SetConfigDto {
   @ApiProperty({ description: "Giá trị số nguyên; khoá nào nhận giá trị nào do board quyết, không nhận thì nó báo CONFIG_REFUSED", example: 1 })
   @IsInt()
   value!: number;
+}
+
+export class WebPinView {
+  @ApiProperty({ description: "Mã PIN mới của trang board", example: "042817" })
+  pin!: string;
+
+  @ApiProperty({ description: "Đã gửi tới board chưa; board offline thì api gửi khi nó online lại", example: true })
+  sent!: boolean;
 }
 
 export class SentView {

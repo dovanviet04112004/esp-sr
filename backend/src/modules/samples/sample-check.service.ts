@@ -109,6 +109,7 @@ export class SampleCheck implements OnApplicationBootstrap, OnModuleDestroy {
     });
     await this.closeWhenFull(sample.sessionId);
     this.samples.tell(sample.sessionId);
+    await this.samples.judged(sample.id);
   }
 
   // A person accepted the sample: its words are the phrase's, timed by the aligner when it can place them.

@@ -12,6 +12,7 @@ import { RedisService } from "../../database/redis.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { AuthService, type IssuedTokens, type SignedInFrom } from "../auth/auth.service.js";
+import { BoardOps } from "../devices/board-ops.service.js";
 import { DevicesService } from "../devices/devices.service.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
@@ -48,6 +49,7 @@ export class ClaimsService {
     private readonly config: ConfigService<Env, true>,
     private readonly mqtt: MqttService,
     private readonly devices: DevicesService,
+    private readonly ops: BoardOps,
     private readonly auth: AuthService,
     private readonly users: UsersService,
     private readonly audit: AuditService,
@@ -205,6 +207,7 @@ export class ClaimsService {
       meta: { ownerId: userId },
     });
     await this.devices.republish(deviceId);
+    await this.ops.ensurePin(deviceId);
   }
 
   private async strike(hash: string, deviceId: string): Promise<void> {

@@ -15,7 +15,7 @@ import { AuditService } from "../audit/audit.service.js";
 import type { SampleView } from "../samples/dto/sample.dto.js";
 import { SAMPLE_WITH, SamplesService, type HeldSample } from "../samples/samples.service.js";
 import { RegistryService, SAMPLE_BUCKET } from "../speakers/registry.service.js";
-import { takeView } from "./board-takes.service.js";
+import { BoardWorkService } from "./board-work.service.js";
 import type { ListSessionsDto, OpenSessionDto, SessionRowView, SessionSlotView, SessionView, UploadSampleDto } from "./dto/recording.dto.js";
 import { readWav } from "./wav.js";
 
@@ -31,15 +31,13 @@ type Opened = RecordingSession & { speaker: { id: string; code: string; name: st
 const SESSION_WITH = { speaker: { select: { id: true, code: true, name: true } }, openedBy: { select: { name: true } } } as const;
 const DEVICE_SHOWN = { deviceId: true, name: true, online: true } as const;
 
-/** Recording sessions on a phone (KEHOACH 10.7): a speaker with a valid consent, phrases, styles and takes; each sample
- *  comes in as a WAV made in the browser, or from the session's board (BoardTakesService), and goes to the samples queue
- *  to be checked. */
+/** Recording sessions (KEHOACH 10.7): a speaker with a valid consent, phrases, styles and takes; each sample comes in as a
+ *  WAV made in the browser, or from the session's board through BoardWorkService, and goes to the samples queue. */
 @Injectable()
 export class RecordingService {
   private readonly styles: SampleStyle[];
   private readonly takes: number;
   private readonly maxMs: number;
-  private readonly slackS: number;
 
   constructor(
     private readonly db: PrismaService,
@@ -47,12 +45,12 @@ export class RecordingService {
     private readonly audit: AuditService,
     private readonly registry: RegistryService,
     private readonly samples: SamplesService,
+    private readonly work: BoardWorkService,
     config: ConfigService<Env, true>,
   ) {
     this.styles = config.get("SAMPLE_STYLES", { infer: true }).split(",") as SampleStyle[];
     this.takes = config.get("SAMPLE_TAKES", { infer: true });
     this.maxMs = config.get("SAMPLE_MAX_SECONDS", { infer: true }) * MS_PER_S;
-    this.slackS = config.get("SAMPLE_BOARD_SLACK_SECONDS", { infer: true });
   }
 
   async open(body: OpenSessionDto, viewer: Viewer): Promise<SessionView> {
@@ -62,9 +60,6 @@ export class RecordingService {
     }
     if (!(await this.registry.mayRecord(speaker.id))) {
       throw new ConflictException("CONSENT_MISSING");
-    }
-    if (body.deviceId && (await this.db.device.count({ where: { deviceId: body.deviceId, status: "ACTIVE" } })) === 0) {
-      throw new NotFoundException("DEVICE_NOT_FOUND");
     }
     const phrases = body.phraseIds?.length
       ? await this.db.phrase.findMany({ where: { id: { in: body.phraseIds }, active: true } })
@@ -79,8 +74,7 @@ export class RecordingService {
     const session = await this.db.recordingSession.create({
       data: {
         speakerId: speaker.id,
-        source: body.deviceId ? "BOARD" : "BROWSER",
-        deviceId: body.deviceId ?? null,
+        source: "BROWSER",
         phraseIds: order,
         styles: this.styles,
         takes: this.takes,
@@ -92,7 +86,7 @@ export class RecordingService {
       action: AUDIT_ACTIONS.SESSION_OPEN,
       subject: AUDIT_SUBJECTS.SESSION,
       subjectId: session.id,
-      meta: { speaker: speaker.code, phrases: order.length, styles: this.styles, takes: this.takes, deviceId: body.deviceId ?? null },
+      meta: { speaker: speaker.code, phrases: order.length, styles: this.styles, takes: this.takes },
     });
     return this.get(session.id);
   }
@@ -122,11 +116,10 @@ export class RecordingService {
     if (!session) {
       throw new NotFoundException("SESSION_NOT_FOUND");
     }
-    const [phrases, samples, device, take] = await Promise.all([
+    const [phrases, samples, device] = await Promise.all([
       this.db.phrase.findMany({ where: { id: { in: session.phraseIds } }, select: { id: true, text: true, kind: true } }),
       this.db.sample.findMany({ where: { sessionId: id }, orderBy: { createdAt: "desc" }, include: SAMPLE_WITH }),
       session.deviceId ? this.db.device.findUnique({ where: { deviceId: session.deviceId }, select: DEVICE_SHOWN }) : null,
-      session.source === "BOARD" ? this.db.boardTake.findFirst({ where: { sessionId: id }, orderBy: { askedAt: "desc" } }) : null,
     ]);
     const latest = new Map<string, HeldSample>();
     for (const sample of samples) {
@@ -152,7 +145,6 @@ export class RecordingService {
       maxSeconds: this.maxMs / MS_PER_S,
       slots,
       device,
-      boardTake: take ? takeView(take, this.slackS) : null,
     };
   }
 
@@ -163,7 +155,11 @@ export class RecordingService {
       throw new ConflictException("SESSION_CLOSED");
     }
     await this.audit.record({ actorId: viewer.userId, action: AUDIT_ACTIONS.SESSION_CLOSE, subject: AUDIT_SUBJECTS.SESSION, subjectId: id });
-    return this.get(id);
+    const view = await this.get(id);
+    if (view.device) {
+      await this.work.publish(view.device.deviceId);
+    }
+    return view;
   }
 
   /** Keep one sample of a session's slot: a 16 kHz mono 16-bit WAV, under the speaker's code in the samples bucket, then
@@ -175,6 +171,9 @@ export class RecordingService {
     }
     if (session.closedAt) {
       throw new ConflictException("SESSION_CLOSED");
+    }
+    if (session.source !== "BROWSER") {
+      throw new ConflictException("SESSION_ON_BOARD");
     }
     if (!session.phraseIds.includes(slot.phraseId) || !session.styles.includes(slot.style) || slot.take > session.takes) {
       throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["phraseId", "style", "take"] });

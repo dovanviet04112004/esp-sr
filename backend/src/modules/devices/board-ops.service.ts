@@ -8,35 +8,51 @@ import {
   type OnModuleDestroy,
 } from "@nestjs/common";
 import { OnEvent } from "@nestjs/event-emitter";
+import { randomInt } from "node:crypto";
+
+import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { deviceCmdSchema, type DeviceCmdPayload } from "../../common/generated/device_cmd.js";
 import type { StatusPayload } from "../../common/generated/status.js";
 import { CLOCK_WINDOW_S } from "../../common/generated/vision.js";
+import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS, type AuditAction } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
-import type { CaptureMode, SentView } from "./dto/device.dto.js";
+import type { CaptureMode, SentView, WebPinView } from "./dto/device.dto.js";
 
 const MS_PER_S = 1000;
 const CLOCK_KEY = "clock:window";
+// Six digits the board's page asks for; 0 means no PIN to the board, so it is never drawn.
+const PIN_MIN = 1;
+const PIN_END = 1_000_000;
+const PIN_DIGITS = 6;
+
+function newPin(): string {
+  return String(randomInt(PIN_MIN, PIN_END)).padStart(PIN_DIGITS, "0");
+}
 
 /** One-off orders to a board on down/cmd, and the clock every online board is handed (KEHOACH 3.19, 10.6). */
 @Injectable()
 export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(BoardOps.name);
   private timer: NodeJS.Timeout | undefined;
+  private readonly pageBoards: Set<string>;
 
   constructor(
     private readonly db: PrismaService,
     private readonly redis: RedisService,
     private readonly mqtt: MqttService,
     private readonly audit: AuditService,
-  ) {}
+    config: ConfigService<Env, true>,
+  ) {
+    this.pageBoards = new Set(config.get("RECORDING_BOARDS", { infer: true }).split(","));
+  }
 
   onApplicationBootstrap(): void {
     this.timer = setInterval(() => void this.tick(), CLOCK_WINDOW_S * MS_PER_S);
@@ -52,7 +68,53 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
   async onStatus(message: BoardMessage<StatusPayload>): Promise<void> {
     if (message.payload.state === "ONLINE") {
       await this.handClock(message.deviceId);
+      await this.ensurePin(message.deviceId);
+      await this.sendPin(message.deviceId);
     }
+  }
+
+  /** Give a taken-in board whose kind has its own page a PIN when it has none, and hand it over once the board is online
+   *  (KEHOACH 10.7). */
+  async ensurePin(deviceId: string): Promise<void> {
+    const made = await this.db.device.updateMany({
+      where: { deviceId, status: "ACTIVE", webPin: null, board: { in: [...this.pageBoards] } },
+      data: { webPin: newPin(), webPinSent: false },
+    });
+    if (made.count > 0) {
+      await this.sendPin(deviceId);
+    }
+  }
+
+  /** A new PIN for the board's page, which ends the sessions opened with the old one. */
+  async renewPin(deviceId: string, viewer: Viewer): Promise<WebPinView> {
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, board: true } });
+    if (!device || device.status !== "ACTIVE") {
+      throw new NotFoundException("DEVICE_NOT_FOUND");
+    }
+    if (!device.board || !this.pageBoards.has(device.board)) {
+      throw new ConflictException("BOARD_NO_PAGE");
+    }
+    const pin = newPin();
+    await this.db.device.update({ where: { deviceId }, data: { webPin: pin, webPinSent: false } });
+    const sent = await this.sendPin(deviceId);
+    await this.audit.record({ actorId: viewer.userId, action: AUDIT_ACTIONS.DEVICE_WEB_PIN, subject: AUDIT_SUBJECTS.DEVICE, subjectId: deviceId, meta: { sent } });
+    return { pin, sent };
+  }
+
+  // The PIN goes as SET_CONFIG web/pin; down/cmd is not kept for an absent board, so it waits for the next ONLINE.
+  private async sendPin(deviceId: string): Promise<boolean> {
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { online: true, webPin: true, webPinSent: true } });
+    if (!device?.online || !device.webPin || device.webPinSent) {
+      return device?.webPinSent ?? false;
+    }
+    try {
+      await this.mqtt.send("cmd", deviceId, { op: "SET_CONFIG", key: "web/pin", value: Number(device.webPin) });
+    } catch (error) {
+      this.log.warn(`page PIN for ${deviceId} not sent: ${(error as Error).message}`);
+      return false;
+    }
+    await this.db.device.updateMany({ where: { deviceId, webPin: device.webPin }, data: { webPinSent: true } });
+    return true;
   }
 
   async capture(deviceId: string, mode: CaptureMode, viewer: Viewer): Promise<SentView> {

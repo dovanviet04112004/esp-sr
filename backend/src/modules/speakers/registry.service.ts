@@ -28,6 +28,8 @@ import {
 export const SAMPLE_BUCKET = "samples";
 /** Told once a voice is erased, awaited: each handler answers how many datasets holding it it withdrew (KEHOACH 10.9). */
 export const VOICE_ERASED = "speaker.voice_erased";
+/** Told with the speaker's id once one of their consents is revoked, for the work boards hold of them (KEHOACH 10.7). */
+export const CONSENT_REVOKED = "speaker.consent_revoked";
 export interface VoiceErased {
   code: string;
 }
@@ -190,6 +192,7 @@ export class RegistryService {
       subjectId: id,
       meta: { consentId },
     });
+    await this.bus.emitAsync(CONSENT_REVOKED, id);
     return this.get(id);
   }
 

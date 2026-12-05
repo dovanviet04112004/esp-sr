@@ -10,7 +10,7 @@ import { PrismaService } from "../../database/prisma.service.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { BOARD_EVENT, type BoardFile, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
-import { BoardTakesService } from "../recording/board-takes.service.js";
+import { BoardWorkService } from "../recording/board-work.service.js";
 
 // The bucket deploy/minio/init.sh makes for board C's pictures and voice notes (KEHOACH 10.6).
 export const CAPTURE_BUCKET = "captures";
@@ -62,7 +62,7 @@ export class CaptureIntake {
     private readonly minio: MinioService,
     private readonly mqtt: MqttService,
     private readonly bus: EventEmitter2,
-    private readonly takes: BoardTakesService,
+    private readonly work: BoardWorkService,
   ) {}
 
   @OnEvent(BOARD_EVENT.image, LOUD)
@@ -174,10 +174,10 @@ export class CaptureIntake {
     }
   }
 
-  // A board sample becomes a Sample of its take, never a capture; its WAV leaves this bucket so erasure reaches every copy.
+  // A board sample becomes a Sample of its slot, never a capture; its WAV leaves this bucket so erasure reaches every copy.
   private async keepSample(board: Board, name: CaptureName, payload: RecordPayload, note: CaptureArrival | null): Promise<void> {
     const file = note?.objectKey ? await this.bytesOf(note.objectKey) : null;
-    await this.takes.keep(board.deviceId, payload, file);
+    await this.work.keep(board.deviceId, payload, file);
     if (note?.objectKey) {
       await this.minio.remove(CAPTURE_BUCKET, [note.objectKey]);
     }

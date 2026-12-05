@@ -44,7 +44,7 @@ const MS_PER_S = 1000;
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
 
-type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | "modelsVersion" | "visionVersion" | "chip" | "board">;
+type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | "modelsVersion" | "visionVersion" | "chip" | "board" | "ip">;
 
 /** What a status or heartbeat says of the board itself; a value the board reports wins over one typed by hand (KEHOACH 10.5). */
 function reported(payload: { chip?: string; board?: string; models?: string; vision?: string }): Touched {
@@ -97,6 +97,9 @@ function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
     fwVersion: device.fwVersion,
     modelsVersion: device.modelsVersion,
     visionVersion: device.visionVersion,
+    ip: device.ip,
+    webPin: device.webPin,
+    webPinSent: device.webPinSent,
     owner: device.owner && reachOf(device.owner),
     heartbeat: (device.snapshot?.heartbeat as object | null) ?? null,
     sensors: (device.snapshot?.sensors as object | null) ?? null,
@@ -337,7 +340,8 @@ export class DevicesService {
     const online = message.payload.state === "ONLINE";
     // The broker's kept copy at start says how the board stood, not that it spoke now.
     const fw = message.payload.fw ? { fwVersion: message.payload.fw } : {};
-    const device = await this.touch(message, { online, ...fw, ...(online ? reported(message.payload) : {}) }, online && !message.retained);
+    const at = online && message.payload.ip ? { ip: message.payload.ip } : {};
+    const device = await this.touch(message, { online, ...fw, ...at, ...(online ? reported(message.payload) : {}) }, online && !message.retained);
     await this.snap(message.deviceId, { status: message.payload as unknown as Prisma.InputJsonValue, statusAt: message.receivedAt });
     this.announce("device", device);
   }

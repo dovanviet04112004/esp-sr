@@ -24,8 +24,7 @@ import {
   SetConfigDto,
   UpdateDeviceDto,
   UpdateDevicesDto,
-  UpdatedDevicesView,
-} from "./dto/device.dto.js";
+  UpdatedDevicesView, WebPinView } from "./dto/device.dto.js";
 
 @ApiTags("devices")
 @ApiErrors(HttpStatus.UNAUTHORIZED)
@@ -143,6 +142,22 @@ export class DevicesController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
   capture(@Param("deviceId") deviceId: string, @Body() body: CaptureDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
     return this.ops.capture(deviceId, body.mode, viewer);
+  }
+
+  @Post(":deviceId/web-pin")
+  @Scoped("device", "deviceId")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Đổi mã PIN của trang board: mã 6 số mới, phiên mở bằng mã cũ trên trang board kết thúc",
+    description:
+      "Quản trị, kỹ sư và chủ board. api gửi SET_CONFIG web/pin khi board online, không thì gửi khi board online lại. Loại board không có " +
+      "trang thu mẫu (RECORDING_BOARDS) thì BOARD_NO_PAGE (KẾ HOẠCH §10.7). Một dòng kiểm toán device.web_pin.",
+  })
+  @ApiOkResponse({ type: WebPinView, description: "Mã mới và đã tới board chưa" })
+  @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  renewPin(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<WebPinView> {
+    return this.ops.renewPin(deviceId, viewer);
   }
 
   @Post(":deviceId/time")

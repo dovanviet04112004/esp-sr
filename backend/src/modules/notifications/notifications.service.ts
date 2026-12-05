@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { EventEmitter2 } from "@nestjs/event-emitter";
-import type { NoticeLevel, Prisma } from "@prisma/client";
+import type { NoticeKind, NoticeLevel, Prisma } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -18,6 +18,8 @@ export interface UserFeed {
 
 export interface Telling {
   userId: string;
+  /** RULE when left out */
+  kind?: NoticeKind;
   level: NoticeLevel;
   ruleId: string | null;
   deviceId: string | null;
@@ -43,7 +45,7 @@ export class NotificationsService {
 
   /** Tell one person; their open sockets hear of it at once. */
   async tell(telling: Telling): Promise<string> {
-    const made = await this.db.notification.create({ data: { ...telling, kind: "RULE" }, select: { id: true } });
+    const made = await this.db.notification.create({ data: { ...telling, kind: telling.kind ?? "RULE" }, select: { id: true } });
     this.bus.emit(USER_FEED, { userId: telling.userId, feed: "notification", body: { id: made.id } } satisfies UserFeed);
     return made.id;
   }

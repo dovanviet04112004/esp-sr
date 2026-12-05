@@ -39,7 +39,6 @@ model User {
   speakers     Speaker[]          @relation("SpeakersMade")
   consents     Consent[]          @relation("ConsentsRecorded")
   recordings   RecordingSession[] @relation("SessionsOpened")
-  boardTakes   BoardTake[]        @relation("BoardTakesAsked")
   reviews      Sample[]           @relation("SamplesReviewed")
   datasets     Dataset[]          @relation("DatasetsMade")
   rulesMade    Rule[]             @relation("RulesMade")
@@ -101,6 +100,13 @@ model Device {
   /// vis-<crc32 of the vision header> a camera board reports (KEHOACH 3.18)
   visionVersion    String?
   online           Boolean             @default(false)
+  /// Where the board's own page answers, from up/status (KEHOACH 10.7)
+  ip               String?
+  /// The board page's six digits; webPinSent false until SET_CONFIG web/pin reached the board
+  webPin           String?
+  webPinSent       Boolean             @default(false)
+  /// The version of the last sample_plan sent
+  planVersion      Int                 @default(0)
   lastSeenAt       DateTime?
   ownerId          String?
   /// The command set last sent on down/commands, its version (Unix s of the send) and the board's refusal code, if any
@@ -537,7 +543,7 @@ enum RecordingSource {
   BOARD
 }
 
-/// One press of Thu in a session recorded through a board (KEHOACH 10.7); its id is RECORD_SAMPLE's sampleId.
+/// A slot of a session sent down in its board's sample_plan (KEHOACH 10.7); its id is the takeId the board brings back.
 model BoardTake {
   id        String           @id @default(uuid())
   sessionId String
@@ -546,26 +552,24 @@ model BoardTake {
   style     SampleStyle
   take      Int
   seconds   Int
-  state     BoardTakeState   @default(ASKED)
-  /// The board's ERROR code, or why a sample that came late was not kept
+  state     BoardTakeState   @default(PLANNED)
+  /// Why a sample that came for it was not kept
   reason    String?
   sampleId  String?          @unique
-  askedById String?
-  askedAt   DateTime         @default(now())
+  plannedAt DateTime         @default(now())
   doneAt    DateTime?
   session   RecordingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   device    Device           @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
   phrase    Phrase           @relation(fields: [phraseId], references: [id], onDelete: Restrict)
   sample    Sample?          @relation(fields: [sampleId], references: [id], onDelete: SetNull)
-  askedBy   User?            @relation("BoardTakesAsked", fields: [askedById], references: [id], onDelete: SetNull)
 
-  @@index([sessionId, askedAt])
+  @@index([sessionId, plannedAt])
   @@index([deviceId, state])
 }
 
-/// ASKED until the sample comes (RECORDED) or the board answers ERROR (FAILED); an ASKED past its time is missed.
+/// PLANNED while in the board's work; RECORDED once its sample is kept, FAILED when one came and could not be.
 enum BoardTakeState {
-  ASKED
+  PLANNED
   RECORDED
   FAILED
 }
@@ -835,6 +839,8 @@ model RuleFire {
 
 enum NoticeKind {
   RULE
+  /// Staff gave people work on a board this person owns (KEHOACH 10.7)
+  SAMPLE_REQUEST
 }
 
 /// TODO stays on the bell's Cần làm tab until its person marks it done.
