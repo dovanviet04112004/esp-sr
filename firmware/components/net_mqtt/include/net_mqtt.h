@@ -40,6 +40,7 @@ typedef struct {
     QueueHandle_t plan;        // q_plan, sample_plan_t, overwritten, or NULL
     QueueHandle_t result;      // q_result, sample_result_t; NULL: not subscribed
     QueueHandle_t claim;       // q_claim, claim_offer_t, overwritten, or NULL
+    QueueHandle_t recorder;    // q_signup, recorder_answer_t, overwritten, or NULL
     const status_t *report;    // copied: chip, board, models, lastOtaResult; NULL: none
 } net_mqtt_config_t;
 
@@ -81,6 +82,7 @@ typedef struct {
     uint32_t plan_dropped;     // a down/sample_plan outside the contract or too long
     uint32_t result_dropped;   // q_result full, or outside the contract
     uint32_t claim_dropped;    // a down/claim outside the contract
+    uint32_t recorder_dropped; // a down/recorder outside the contract
     uint32_t json_alloc_failures;
     uint32_t json_arena_peak; // bytes, highest of the boot arenas
 } net_mqtt_stats_t;
@@ -104,6 +106,13 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg);
  *  @ret ESP_OK | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM outbox full
  */
 esp_err_t net_mqtt_ask_claim(void);
+
+/** Ask the server to put somebody who signed up on the board's page on its work (KEHOACH 10.7).
+ *  @ctx task | non-blocking, never waits on the network | printed on the stack; the answer comes to
+ * cfg.recorder
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM outbox full
+ */
+esp_err_t net_mqtt_ask_recorder(const recorder_ask_t *ask);
 
 /** Queue one heartbeat; deviceId and jsonArenaPeak are filled here.
  *  @ctx task | non-blocking, never waits on the network | caller keeps hb

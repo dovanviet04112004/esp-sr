@@ -74,7 +74,7 @@ static char s_status_topic[GEN_TOPIC_MAX_LEN + 1];
 static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
 
-static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota, s_plan, s_result, s_claim;
+static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota, s_plan, s_result, s_claim, s_recorder;
 static net_mqtt_commands_t *s_commands;    // COMMANDS_SLOTS in PSRAM
 static net_mqtt_commands_t *s_filling;     // esp-mqtt task only: the slot a payload goes into
 static net_mqtt_commands_t *s_sent;        // esp-mqtt task only: the slot queued last
@@ -278,6 +278,7 @@ static void on_connected(void)
     subscribe(GEN_TOPIC_SAMPLE_PLAN, s_plan);
     subscribe(GEN_TOPIC_SAMPLE_RESULT, s_result);
     subscribe(GEN_TOPIC_CLAIM_OFFER, s_claim);
+    subscribe(GEN_TOPIC_RECORDER_ANSWER, s_recorder);
     xEventGroupSetBits(s_system, APP_BIT_MQTT_OK);
     ESP_LOGI(TAG, "session up, %s ONLINE", s_status_topic);
 }
@@ -292,7 +293,8 @@ static gen_topic_id_t taken_topic(const esp_mqtt_event_handle_t e)
         (id == GEN_TOPIC_SPEAKERS && s_spkset != NULL) || (id == GEN_TOPIC_ACK && s_ack != NULL) ||
         (id == GEN_TOPIC_OTA && s_ota != NULL) || (id == GEN_TOPIC_SAMPLE_PLAN && s_plan != NULL) ||
         (id == GEN_TOPIC_SAMPLE_RESULT && s_result != NULL) ||
-        (id == GEN_TOPIC_CLAIM_OFFER && s_claim != NULL);
+        (id == GEN_TOPIC_CLAIM_OFFER && s_claim != NULL) ||
+        (id == GEN_TOPIC_RECORDER_ANSWER && s_recorder != NULL);
     return wanted ? id : GEN_TOPIC_NONE;
 }
 
@@ -407,6 +409,22 @@ static void take_claim(void)
     xQueueOverwrite(s_claim, &offer);
 }
 
+// The page asks once at a time (KEHOACH 10.7), so only the latest answer matters.
+static void take_recorder(void)
+{
+    recorder_answer_t answer;
+    cJSON *root = s_rx_text.fits ? cJSON_ParseWithLength(s_rx_text.text, s_rx_text.bytes) : NULL;
+    const bool valid = root != NULL && recorder_answer_from_json(root, &answer);
+    cJSON_Delete(root);
+    json_end();
+    if (!valid) {
+        s_stats.recorder_dropped++;
+        ESP_LOGW(TAG, "down/recorder dropped: outside recorder_answer.schema.json");
+        return;
+    }
+    xQueueOverwrite(s_recorder, &answer);
+}
+
 static void to_app_set(const speaker_set_t *in, app_speaker_set_t *out)
 {
     memset(out, 0, sizeof(*out));
@@ -445,6 +463,7 @@ static void begin_rx(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_ACK:
     case GEN_TOPIC_SAMPLE_RESULT:
     case GEN_TOPIC_CLAIM_OFFER:
+    case GEN_TOPIC_RECORDER_ANSWER:
     case GEN_TOPIC_OTA: s_rx_text = (rx_text_t){.text = s_cmd_text, .cap = NET_MQTT_CMD_TEXT_BYTES}; break;
     case GEN_TOPIC_SAMPLE_PLAN:
         s_rx_text = (rx_text_t){.text = s_plan_text, .cap = NET_MQTT_PLAN_TEXT_BYTES};
@@ -479,6 +498,7 @@ static void on_data(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_SAMPLE_PLAN: take_plan(); break;
     case GEN_TOPIC_SAMPLE_RESULT: take_result(); break;
     case GEN_TOPIC_CLAIM_OFFER: take_claim(); break;
+    case GEN_TOPIC_RECORDER_ANSWER: take_recorder(); break;
     default: take_speakers(); break;
     }
     s_rx = GEN_TOPIC_NONE;
@@ -528,6 +548,7 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
     s_plan = cfg->plan;
     s_result = cfg->result;
     s_claim = cfg->claim;
+    s_recorder = cfg->recorder;
     s_rx = GEN_TOPIC_NONE;
     strlcpy(s_device_id, cfg->device_id, sizeof(s_device_id));
     strlcpy(s_fw, cfg->fw_version, sizeof(s_fw));
@@ -588,6 +609,17 @@ esp_err_t net_mqtt_ask_claim(void)
     whole_t whole = {.id = GEN_TOPIC_CLAIM_ASK};
     gen_json_out_t out = {.buf = text, .cap = sizeof(text), .flush = publish_whole, .ctx = &whole};
     claim_ask_write(&ask, &out);
+    return sent_whole(&out, &whole);
+}
+
+esp_err_t net_mqtt_ask_recorder(const recorder_ask_t *ask)
+{
+    if (ask == NULL) { return ESP_ERR_INVALID_ARG; }
+    if (s_client == NULL || !s_connected) { return ESP_ERR_INVALID_STATE; }
+    char text[GEN_RECORDER_ASK_TEXT_MAX_BYTES];
+    whole_t whole = {.id = GEN_TOPIC_RECORDER_ASK};
+    gen_json_out_t out = {.buf = text, .cap = sizeof(text), .flush = publish_whole, .ctx = &whole};
+    recorder_ask_write(ask, &out);
     return sent_whole(&out, &whole);
 }
 
