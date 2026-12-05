@@ -5823,7 +5823,8 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   (`^[a-z0-9_]{2,40}$`, không trùng, `IMPORT_TAKEN`), loại (`SPEECH`, `NOISE`, `RIR`), nguồn và giấy phép (bắt buộc), và cách
   đưa lên. `SERVER`: thư mục đã chép sẵn vào `raw/import/<tên>/` của máy chủ, job sàng lọc xếp ngay. `UPLOAD`: lần nhập ở
   trạng thái `UPLOADING` tới khi `POST /imports/:id/zip` nhận zip, như gói `detect`: thân request đi thẳng vào bucket
-  `imports` dưới `<tên>.zip` theo dòng, tới `IMPORT_MAX_BYTES` (`BODY_TOO_LARGE`), rồi mục lục được đọc bằng đoạn byte: không
+  `imports` dưới `<tên>/<mã lần tải>.zip` theo dòng, nên hai lần tải cùng lúc không đè nhau và lần nào ghi trước thì thắng
+  (`IMPORT_HAS_ZIP` cho lần kia), tới `IMPORT_MAX_BYTES` (`BODY_TOO_LARGE`), rồi mục lục được đọc bằng đoạn byte: không
   phải zip thì `IMPORT_NOT_ZIP`; đường tuyệt đối, `..`, liên kết, mục mã hoá hay tổng cỡ khi giải quá `IMPORT_MAX_BYTES` thì
   `IMPORT_UNSAFE`; không có tệp âm thanh nào (`.wav`, `.flac`, `.mp3`) thì `IMPORT_EMPTY`. Zip bị từ chối không để lại gì,
   lần nhập vẫn chờ zip khác; zip nhận thì `api` ghi cỡ và sha256 vào `ImportBatch`, một manifest `imports/<tên>.json` (khoá,
@@ -5837,7 +5838,8 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   (`decode`, `silent`, `text`, `rate`, `duplicate` trong kho), ghi `interim/screen/import/<tên>.tsv` (mẩu, giây, lý do; trống
   là giữ) và in tổng theo lý do. Job xong thì `worker` đẩy bảng ấy lên `imports/<tên>/report.tsv` (thiếu thì job lỗi,
   `IMPORT_REPORT_MISSING`); `api` đọc nó lần đầu trang mở lần nhập đã xong, ghi số mẩu, giữ, loại, số theo lý do và 200 mẩu
-  bị loại đầu tiên vào `ImportBatch`. Trạng thái một lần nhập là `UPLOADING` hay trạng thái job của nó. Trang Nhập kho là
+  bị loại đầu tiên vào `ImportBatch`. Trạng thái một lần nhập là `UPLOADING`, `UNQUEUED` khi kho đã sẵn mà job chưa xếp được (không máy nào đang chạy
+  `import-screen`), hay trạng thái job của nó; `POST /imports/:id/screen` xếp lại job khi chưa có hay job trước hỏng, bị huỷ. Trang Nhập kho là
   một danh sách như mọi danh sách (tìm theo tên, nguồn; lọc theo loại và trạng thái có số đếm); một dòng mở tại chỗ: nguồn,
   giấy phép, cỡ, job, và khi xong thì số mẩu giữ, loại theo từng lý do và các mẩu bị loại đầu tiên. Kho đã sàng chỉ vào dữ
   liệu học khi một split khai nó (§1.3), như mọi kho.
