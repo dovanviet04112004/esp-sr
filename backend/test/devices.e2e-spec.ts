@@ -57,11 +57,12 @@ describe("device registry and the live feed (e2e)", () => {
     eventsDropped: 0,
   });
 
-  function listen(who: Who): Promise<{ socket: Socket; heard: { feed: string; deviceId: string }[] }> {
+  type Heard = { feed: string; deviceId: string; body: Record<string, unknown> };
+  function listen(who: Who): Promise<{ socket: Socket; heard: Heard[] }> {
     const socket = io(`${base}/feed`, { path: SOCKET_PATH, auth: { token: users[who].token }, transports: ["websocket"] });
     sockets.push(socket);
-    const heard: { feed: string; deviceId: string }[] = [];
-    socket.onAny((feed: string, news: { deviceId: string }) => heard.push({ feed, deviceId: news.deviceId }));
+    const heard: Heard[] = [];
+    socket.onAny((feed: string, news: { deviceId: string; body: Record<string, unknown> }) => heard.push({ feed, deviceId: news.deviceId, body: news.body }));
     return new Promise((resolve, reject) => {
       socket.on("connect", () => resolve({ socket, heard }));
       socket.on("connect_error", reject);
@@ -164,6 +165,13 @@ describe("device registry and the live feed (e2e)", () => {
     const detail = await as("owner").get(`/api/devices/${board}`);
     assert.equal(detail.status, 200);
     assert.equal(detail.body.events[0].kind, "COMMAND");
+    const technical = ["chip", "fwVersion", "modelsVersion", "visionVersion", "heartbeat", "heartbeatAt", "telemetry", "update"];
+    assert.deepEqual(technical.map((key) => detail.body[key] ?? null), technical.map(() => null), "a USER gets no technical part of a board");
+    const staffView = await as("engineer").get(`/api/devices/${board}`);
+    assert.equal(staffView.body.fwVersion, "1.4.3");
+    assert.notEqual(staffView.body.telemetry, null);
+    const listed = (await as("owner").get(`/api/devices?search=${board}`)).body.rows as Record<string, unknown>[];
+    assert.deepEqual([listed[0]?.fwVersion, listed[0]?.heartbeat], [null, null]);
   });
 
   it("names a board and clears the name again", async () => {
@@ -255,6 +263,13 @@ describe("device registry and the live feed (e2e)", () => {
       assert.ok(heard.some((one) => one.feed === "device" && one.deviceId === board));
     }
     assert.ok(!stranger.heard.some((one) => one.deviceId === board));
+    const told = (heard: Heard[]) => heard.filter((one) => one.feed === "device" && one.deviceId === board).at(-1)?.body;
+    assert.equal(told(staff.heard)?.fwVersion, "1.4.2");
+    assert.equal(told(owner.heard)?.fwVersion, null, "the owner's news carries no version, health or update");
+    await send("telemetry", { deviceId: board, seq: 9, state: "LISTEN", samples: [sample(-30, true)] });
+    await new Promise((done) => setTimeout(done, QUIET_MS));
+    assert.ok(staff.heard.some((one) => one.feed === "telemetry" && one.deviceId === board));
+    assert.ok(!owner.heard.some((one) => one.feed === "telemetry"), "telemetry is for staff");
   });
 
   it("refuses a socket without a live ticket", async () => {

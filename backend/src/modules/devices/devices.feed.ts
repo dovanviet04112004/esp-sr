@@ -8,4 +8,6 @@ export interface BoardFeed {
   /** A PENDING board's news goes to staff only. */
   active: boolean;
   body: unknown;
+  /** What a USER owner hears instead of body, without the technical parts (KEHOACH 10.4); null for nothing. */
+  forOwner?: unknown;
 }

@@ -114,6 +114,11 @@ function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
   };
 }
 
+// What a USER sees of a board: its versions, chip, health and update stay with staff (KEHOACH 10.4).
+function plainView(view: DeviceView): DeviceView {
+  return { ...view, chip: null, fwVersion: null, modelsVersion: null, visionVersion: null, heartbeat: null, commandsRefusal: null, update: null };
+}
+
 @Injectable()
 export class DevicesService {
   private readonly log = new Logger(DevicesService.name);
@@ -152,7 +157,8 @@ export class DevicesService {
       this.db.device.findMany({ where, orderBy, skip: query.skip, take: query.take, include: HELD }),
       this.db.device.count({ where, take: COUNT_CEILING + 1 }),
     ]);
-    return { rows: await this.views(rows), ...countedTo(found) };
+    const views = await this.views(rows);
+    return { rows: viewer.role === "USER" ? views.map(plainView) : views, ...countedTo(found) };
   }
 
   /** How many boards stand in each state and on each chip, for the filter's choices and the menu's waiting count. */
@@ -195,10 +201,11 @@ export class DevicesService {
       take: EVENTS_SHOWN,
     });
     const [view] = await this.views([device]);
+    const user = viewer.role === "USER";
     return {
-      ...view,
-      telemetry: (device.snapshot?.telemetry as object | null) ?? null,
-      heartbeatAt: device.snapshot?.heartbeatAt?.toISOString() ?? null,
+      ...(user ? plainView(view) : view),
+      telemetry: user ? null : ((device.snapshot?.telemetry as object | null) ?? null),
+      heartbeatAt: user ? null : (device.snapshot?.heartbeatAt?.toISOString() ?? null),
       sensorsAt: device.snapshot?.sensorsAt?.toISOString() ?? null,
       rosterAt: device.snapshot?.rosterAt?.toISOString() ?? null,
       events: events.map((event) => ({
@@ -385,7 +392,7 @@ export class DevicesService {
     if (device.status === "ACTIVE" && message.payload.samples.length > 0) {
       await this.fold(message);
     }
-    this.publish("telemetry", device, message.payload);
+    this.publish("telemetry", device, message.payload, null);
   }
 
   @OnEvent(BOARD_EVENT.event, LOUD)
@@ -500,18 +507,19 @@ export class DevicesService {
   // The label needs the newest releases, so the row goes out once they are read; a failed read loses this one news.
   private announce(feed: "device", device: Held): void {
     this.views([device]).then(
-      ([view]) => this.publish(feed, device, view),
+      ([view]) => this.publish(feed, device, view, plainView(view)),
       (error: Error) => this.log.warn(`news of ${device.deviceId} not sent: ${error.message}`),
     );
   }
 
-  private publish(feed: BoardFeed["feed"], device: Held, body: unknown): void {
+  private publish(feed: BoardFeed["feed"], device: Held, body: unknown, forOwner?: unknown): void {
     this.bus.emit(BOARD_FEED, {
       feed,
       deviceId: device.deviceId,
       ownerId: device.ownerId,
       active: device.status === "ACTIVE",
       body,
+      forOwner,
     } satisfies BoardFeed);
   }
 }

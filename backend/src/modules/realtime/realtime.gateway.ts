@@ -85,9 +85,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       if (!this.alive(id, watcher, now)) {
         continue;
       }
-      const staff = STAFF.has(watcher.role);
-      if (staff || (news.active && news.ownerId === watcher.userId)) {
+      if (STAFF.has(watcher.role)) {
         this.server?.to(id).emit(news.feed, { deviceId: news.deviceId, body: news.body });
+      } else if (news.active && news.ownerId === watcher.userId && news.forOwner !== null) {
+        this.server?.to(id).emit(news.feed, { deviceId: news.deviceId, body: news.forOwner === undefined ? news.body : news.forOwner });
       }
     }
   }
