@@ -29,3 +29,4 @@ export * from "./web_error.js";
 export * from "./web_login.js";
 export * from "./web_session.js";
 export * from "./web_state.js";
+export * from "./wifi_state.js";

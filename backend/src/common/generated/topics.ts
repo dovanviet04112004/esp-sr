@@ -21,6 +21,7 @@ import { speakerRosterSchema } from "./speaker_roster.js";
 import { speakerSetSchema } from "./speaker_set.js";
 import { statusSchema } from "./status.js";
 import { telemetrySchema } from "./telemetry.js";
+import { wifiStateSchema } from "./wifi_state.js";
 
 export const DEVICE_ID_MAX = 32;
 export const HEARTBEAT_INTERVAL_S = 30;
@@ -46,7 +47,8 @@ export type TopicId =
   | "claim_ask"
   | "claim_offer"
   | "sample_plan"
-  | "sample_result";
+  | "sample_result"
+  | "wifi";
 
 export interface Topic {
   readonly id: TopicId;
@@ -79,6 +81,7 @@ export const TOPICS = {
   claim_offer: { id: "claim_offer", path: "sr/{deviceId}/down/claim", direction: "down", qos: 1, retain: false, will: false, schema: claimOfferSchema },
   sample_plan: { id: "sample_plan", path: "sr/{deviceId}/down/sample_plan", direction: "down", qos: 1, retain: true, will: false, schema: samplePlanSchema },
   sample_result: { id: "sample_result", path: "sr/{deviceId}/down/sample_result", direction: "down", qos: 1, retain: false, will: false, schema: sampleResultSchema },
+  wifi: { id: "wifi", path: "sr/{deviceId}/up/wifi", direction: "up", qos: 1, retain: true, will: false, schema: wifiStateSchema },
 } as const satisfies { readonly [K in TopicId]: Topic };
 
 /** The path of a topic for one board. */

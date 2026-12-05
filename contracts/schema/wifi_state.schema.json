@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/wifi_state",
+  "title": "wifi_state",
+  "description": "A board's Wi-Fi as it reports it on up/wifi when it connects, when its network changes, after each scan and after each Wi-Fi order from afar (KEHOACH 10.6): the network it holds with its details, the networks it remembers and last heard, and how the last order from afar ended. NO_SERVER: the network gave an address but no way to the broker, so the board went back to the one it had; REFUSED: forgetting the network in use.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "deviceId",
+    "joined",
+    "scanning",
+    "known",
+    "networks"
+  ],
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{4,32}$",
+      "maxLength": 32
+    },
+    "joined": {
+      "type": "boolean"
+    },
+    "ssid": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "ip": {
+      "type": "string",
+      "pattern": "^[0-9.]{7,15}$",
+      "maxLength": 15
+    },
+    "rssiDbm": {
+      "type": "integer",
+      "minimum": -128,
+      "maximum": 0
+    },
+    "info": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "netmask",
+        "gateway",
+        "channel",
+        "bssid",
+        "security"
+      ],
+      "properties": {
+        "netmask": {
+          "type": "string",
+          "pattern": "^[0-9.]{7,15}$",
+          "maxLength": 15
+        },
+        "gateway": {
+          "type": "string",
+          "pattern": "^[0-9.]{7,15}$",
+          "maxLength": 15
+        },
+        "dns": {
+          "type": "string",
+          "pattern": "^[0-9.]{7,15}$",
+          "maxLength": 15
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 14
+        },
+        "bssid": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$",
+          "maxLength": 17
+        },
+        "security": {
+          "enum": [
+            "OPEN",
+            "WEP",
+            "WPA",
+            "WPA2",
+            "WPA3",
+            "WPA2_WPA3",
+            "OTHER"
+          ]
+        }
+      }
+    },
+    "known": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ssid",
+          "secure"
+        ],
+        "properties": {
+          "ssid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "secure": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "networks": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ssid",
+          "rssiDbm",
+          "secure"
+        ],
+        "properties": {
+          "ssid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "rssiDbm": {
+            "type": "integer",
+            "minimum": -128,
+            "maximum": 0
+          },
+          "secure": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "scanning": {
+      "type": "boolean"
+    },
+    "last": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "op",
+        "ssid",
+        "result"
+      ],
+      "properties": {
+        "op": {
+          "enum": [
+            "JOIN",
+            "FORGET"
+          ]
+        },
+        "ssid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "result": {
+          "enum": [
+            "OK",
+            "WRONG_PASSWORD",
+            "NO_NETWORK",
+            "TIMEOUT",
+            "NO_SERVER",
+            "REFUSED",
+            "BUSY"
+          ]
+        }
+      }
+    }
+  }
+}

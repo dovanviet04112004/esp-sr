@@ -29,3 +29,4 @@ export * from "./web_error";
 export * from "./web_login";
 export * from "./web_session";
 export * from "./web_state";
+export * from "./wifi_state";

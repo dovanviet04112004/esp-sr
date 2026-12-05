@@ -144,6 +144,30 @@ def test_a_record_action_of_the_boards_page_must_name_its_take() -> None:
         validator("device_cmd").validate({"op": "RECORD_SAMPLE"})
 
 
+def test_a_wifi_order_from_afar_names_its_network_and_the_board_reports_how_it_ended() -> None:
+    validator("device_cmd").validate({"op": "WIFI_SCAN"})
+    validator("device_cmd").validate({"op": "WIFI_JOIN", "ssid": "Nhà Ba", "password": "mat khau 8"})
+    validator("device_cmd").validate({"op": "WIFI_FORGET", "ssid": "Nhà Ba"})
+    with pytest.raises(jsonschema.ValidationError, match="ssid"):
+        validator("device_cmd").validate({"op": "WIFI_JOIN", "password": "mat khau 8"})
+    with pytest.raises(jsonschema.ValidationError, match="does not match"):
+        validator("device_cmd").validate({"op": "WIFI_JOIN", "ssid": "Nhà Ba", "password": "mật khẩu"})
+    state = {
+        "deviceId": "sr-30eda01e4630",
+        "joined": True,
+        "ssid": "Nhà Ba",
+        "ip": "192.168.1.23",
+        "rssiDbm": -52,
+        "known": [{"ssid": "Nhà Ba", "secure": True}],
+        "networks": [{"ssid": "Quán", "rssiDbm": -70, "secure": False}],
+        "scanning": False,
+        "last": {"op": "JOIN", "ssid": "Nhà Mới", "result": "NO_SERVER"},
+    }
+    validator("wifi_state").validate(state)
+    with pytest.raises(jsonschema.ValidationError, match="SOMETIMES"):
+        validator("wifi_state").validate({**state, "last": {**state["last"], "result": "SOMETIMES"}})
+
+
 def test_a_join_or_a_setting_of_the_boards_page_must_say_what_it_sets() -> None:
     token = "0123456789abcdef0123456789abcdef"
     validator("web_action").validate({"op": "JOIN", "ssid": "Nhà Ba", "password": "mat khau 8", "token": token})

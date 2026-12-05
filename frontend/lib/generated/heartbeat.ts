@@ -30,6 +30,7 @@ export interface HeartbeatPayload {
   resetReason?: "UNKNOWN" | "POWERON" | "EXT" | "SW" | "PANIC" | "INT_WDT" | "TASK_WDT" | "WDT" | "DEEPSLEEP" | "BROWNOUT" | "SDIO" | "USB" | "JTAG" | "EFUSE" | "PWR_GLITCH" | "CPU_LOCKUP";
   i2sReadErrors?: number;
   ts?: number;
+  volumePercent?: number;
 }
 
 export const heartbeatSchema = z.strictObject({
@@ -57,4 +58,5 @@ export const heartbeatSchema = z.strictObject({
   resetReason: z.enum(["UNKNOWN", "POWERON", "EXT", "SW", "PANIC", "INT_WDT", "TASK_WDT", "WDT", "DEEPSLEEP", "BROWNOUT", "SDIO", "USB", "JTAG", "EFUSE", "PWR_GLITCH", "CPU_LOCKUP"]).optional(),
   i2sReadErrors: z.number().int().min(0).max(4294967295).optional(),
   ts: z.number().int().min(0).max(4294967295).optional(),
+  volumePercent: z.number().int().min(0).max(100).optional(),
 }) satisfies z.ZodType<HeartbeatPayload>;

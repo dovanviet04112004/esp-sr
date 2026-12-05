@@ -78,7 +78,7 @@ class Detections(TypedDict):
     detectMs: int
     boxes: list[DetectionsBoxesItem]
 
-DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME']
+DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME', 'WIFI_SCAN', 'WIFI_JOIN', 'WIFI_FORGET']
 
 
 class DeviceCmdStream(TypedDict):
@@ -100,6 +100,8 @@ class DeviceCmd(TypedDict):
     speakerId: NotRequired[str]
     captureMode: NotRequired[DeviceCmdCaptureMode]
     utcMs: NotRequired[int]
+    ssid: NotRequired[str]
+    password: NotRequired[str]
 
 EventKind = Literal['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE']
 
@@ -150,6 +152,7 @@ class Heartbeat(TypedDict):
     resetReason: NotRequired[HeartbeatResetReason]
     i2sReadErrors: NotRequired[int]
     ts: NotRequired[int]
+    volumePercent: NotRequired[int]
 
 OtaManifestKind = Literal['FIRMWARE', 'MODELS', 'VISION']
 
@@ -481,6 +484,53 @@ class WebState(TypedDict):
     status: WebStateStatus
     headset: NotRequired[WebStateHeadset]
 
+WifiStateInfoSecurity = Literal['OPEN', 'WEP', 'WPA', 'WPA2', 'WPA3', 'WPA2_WPA3', 'OTHER']
+
+
+class WifiStateInfo(TypedDict):
+    netmask: str
+    gateway: str
+    dns: NotRequired[str]
+    channel: int
+    bssid: str
+    security: WifiStateInfoSecurity
+
+
+
+class WifiStateKnownItem(TypedDict):
+    ssid: str
+    secure: bool
+
+
+
+class WifiStateNetworksItem(TypedDict):
+    ssid: str
+    rssiDbm: int
+    secure: bool
+
+WifiStateLastOp = Literal['JOIN', 'FORGET']
+WifiStateLastResult = Literal['OK', 'WRONG_PASSWORD', 'NO_NETWORK', 'TIMEOUT', 'NO_SERVER', 'REFUSED', 'BUSY']
+
+
+class WifiStateLast(TypedDict):
+    op: WifiStateLastOp
+    ssid: str
+    result: WifiStateLastResult
+
+
+
+class WifiState(TypedDict):
+    deviceId: str
+    joined: bool
+    ssid: NotRequired[str]
+    ip: NotRequired[str]
+    rssiDbm: NotRequired[int]
+    info: NotRequired[WifiStateInfo]
+    known: list[WifiStateKnownItem]
+    networks: list[WifiStateNetworksItem]
+    scanning: bool
+    last: NotRequired[WifiStateLast]
+
 
 # Every schema as parsed JSON, for host/ to validate what boards send (KEHOACH 7.7).
 SCHEMAS: dict[str, dict] = {
@@ -616,7 +666,9 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/device_cmd',
      'title': 'device_cmd',
      'description': "One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix "
-                    'ms (KEHOACH 3.19).',
+                    "ms (KEHOACH 3.19). WIFI_SCAN, WIFI_JOIN and WIFI_FORGET set the board's Wi-Fi from afar "
+                    "(KEHOACH 10.6); WIFI_JOIN's password, printable ASCII, empty for an open network or one it "
+                    'remembers, crosses the server once and is never kept.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
@@ -628,7 +680,10 @@ SCHEMAS: dict[str, dict] = {
                                     'SPEAKER_ENROL',
                                     'SPEAKER_ENROL_CANCEL',
                                     'CAPTURE',
-                                    'SET_TIME']},
+                                    'SET_TIME',
+                                    'WIFI_SCAN',
+                                    'WIFI_JOIN',
+                                    'WIFI_FORGET']},
                     'requestId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{1,16}$', 'maxLength': 16},
                     'key': {'type': 'string', 'pattern': '^[a-z0-9_]{1,15}/[a-z0-9_]{1,15}$', 'maxLength': 31},
                     'value': {'type': 'integer', 'minimum': -2147483648, 'maximum': 2147483647},
@@ -644,13 +699,17 @@ SCHEMAS: dict[str, dict] = {
                     'text': {'type': 'string', 'minLength': 1, 'maxLength': 128},
                     'speakerId': {'type': 'string', 'pattern': '^spk_[0-9]{3}$', 'maxLength': 7},
                     'captureMode': {'enum': ['PHOTO', 'PREVIEW', 'JOURNAL']},
-                    'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991}},
+                    'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991},
+                    'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+                    'password': {'type': 'string', 'pattern': '^[ -~]{0,64}$', 'maxLength': 64}},
      'allOf': [{'if': {'properties': {'op': {'const': 'SET_CONFIG'}}}, 'then': {'required': ['key', 'value']}},
                {'if': {'properties': {'op': {'const': 'SET_STREAM'}}}, 'then': {'required': ['stream']}},
                {'if': {'properties': {'op': {'const': 'SPEAK'}}}, 'then': {'required': ['text']}},
                {'if': {'properties': {'op': {'const': 'SPEAKER_ENROL'}}}, 'then': {'required': ['speakerId']}},
                {'if': {'properties': {'op': {'const': 'CAPTURE'}}}, 'then': {'required': ['captureMode']}},
-               {'if': {'properties': {'op': {'const': 'SET_TIME'}}}, 'then': {'required': ['utcMs']}}]},
+               {'if': {'properties': {'op': {'const': 'SET_TIME'}}}, 'then': {'required': ['utcMs']}},
+               {'if': {'properties': {'op': {'const': 'WIFI_JOIN'}}}, 'then': {'required': ['ssid']}},
+               {'if': {'properties': {'op': {'const': 'WIFI_FORGET'}}}, 'then': {'required': ['ssid']}}]},
     'event': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/event',
      'title': 'event',
@@ -736,7 +795,8 @@ SCHEMAS: dict[str, dict] = {
                                              'PWR_GLITCH',
                                              'CPU_LOCKUP']},
                     'i2sReadErrors': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
-                    'ts': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295}}},
+                    'ts': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                    'volumePercent': {'type': 'integer', 'minimum': 0, 'maximum': 100}}},
     'ota_manifest': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/ota_manifest',
      'title': 'ota_manifest',
@@ -1230,4 +1290,73 @@ SCHEMAS: dict[str, dict] = {
                                                                                              'maxLength': 32},
                                                                                     'paired': {'type': 'boolean'},
                                                                                     'connected': {'type': 'boolean'}}}}}}}},
+    'wifi_state': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/wifi_state',
+     'title': 'wifi_state',
+     'description': "A board's Wi-Fi as it reports it on up/wifi when it connects, when its network changes, after "
+                    'each scan and after each Wi-Fi order from afar (KEHOACH 10.6): the network it holds with its '
+                    'details, the networks it remembers and last heard, and how the last order from afar ended. '
+                    'NO_SERVER: the network gave an address but no way to the broker, so the board went back to '
+                    'the one it had; REFUSED: forgetting the network in use.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['deviceId', 'joined', 'scanning', 'known', 'networks'],
+     'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
+                    'joined': {'type': 'boolean'},
+                    'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+                    'ip': {'type': 'string', 'pattern': '^[0-9.]{7,15}$', 'maxLength': 15},
+                    'rssiDbm': {'type': 'integer', 'minimum': -128, 'maximum': 0},
+                    'info': {'type': 'object',
+                             'additionalProperties': False,
+                             'required': ['netmask', 'gateway', 'channel', 'bssid', 'security'],
+                             'properties': {'netmask': {'type': 'string',
+                                                        'pattern': '^[0-9.]{7,15}$',
+                                                        'maxLength': 15},
+                                            'gateway': {'type': 'string',
+                                                        'pattern': '^[0-9.]{7,15}$',
+                                                        'maxLength': 15},
+                                            'dns': {'type': 'string', 'pattern': '^[0-9.]{7,15}$', 'maxLength': 15},
+                                            'channel': {'type': 'integer', 'minimum': 1, 'maximum': 14},
+                                            'bssid': {'type': 'string',
+                                                      'pattern': '^([0-9a-f]{2}:){5}[0-9a-f]{2}$',
+                                                      'maxLength': 17},
+                                            'security': {'enum': ['OPEN',
+                                                                  'WEP',
+                                                                  'WPA',
+                                                                  'WPA2',
+                                                                  'WPA3',
+                                                                  'WPA2_WPA3',
+                                                                  'OTHER']}}},
+                    'known': {'type': 'array',
+                              'maxItems': 5,
+                              'items': {'type': 'object',
+                                        'additionalProperties': False,
+                                        'required': ['ssid', 'secure'],
+                                        'properties': {'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+                                                       'secure': {'type': 'boolean'}}}},
+                    'networks': {'type': 'array',
+                                 'maxItems': 16,
+                                 'items': {'type': 'object',
+                                           'additionalProperties': False,
+                                           'required': ['ssid', 'rssiDbm', 'secure'],
+                                           'properties': {'ssid': {'type': 'string',
+                                                                   'minLength': 1,
+                                                                   'maxLength': 32},
+                                                          'rssiDbm': {'type': 'integer',
+                                                                      'minimum': -128,
+                                                                      'maximum': 0},
+                                                          'secure': {'type': 'boolean'}}}},
+                    'scanning': {'type': 'boolean'},
+                    'last': {'type': 'object',
+                             'additionalProperties': False,
+                             'required': ['op', 'ssid', 'result'],
+                             'properties': {'op': {'enum': ['JOIN', 'FORGET']},
+                                            'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+                                            'result': {'enum': ['OK',
+                                                                'WRONG_PASSWORD',
+                                                                'NO_NETWORK',
+                                                                'TIMEOUT',
+                                                                'NO_SERVER',
+                                                                'REFUSED',
+                                                                'BUSY']}}}}},
 }

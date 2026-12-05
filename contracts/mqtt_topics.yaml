@@ -25,3 +25,4 @@ topics:
   - {id: claim_offer, path: "sr/{deviceId}/down/claim", direction: down, qos: 1, retain: false, schema: claim_offer}
   - {id: sample_plan, path: "sr/{deviceId}/down/sample_plan", direction: down, qos: 1, retain: true, schema: sample_plan}
   - {id: sample_result, path: "sr/{deviceId}/down/sample_result", direction: down, qos: 1, retain: false, schema: sample_result}
+  - {id: wifi, path: "sr/{deviceId}/up/wifi", direction: up, qos: 1, retain: true, schema: wifi_state}

@@ -4,9 +4,9 @@
 
 import { z } from "zod";
 
-/** One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix ms (KEHOACH 3.19). */
+/** One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix ms (KEHOACH 3.19). WIFI_SCAN, WIFI_JOIN and WIFI_FORGET set the board's Wi-Fi from afar (KEHOACH 10.6); WIFI_JOIN's password, printable ASCII, empty for an open network or one it remembers, crosses the server once and is never kept. */
 export interface DeviceCmdPayload {
-  op: "SET_CONFIG" | "SET_STREAM" | "SPEAK" | "CALIBRATE" | "REBOOT" | "SPEAKER_ENROL" | "SPEAKER_ENROL_CANCEL" | "CAPTURE" | "SET_TIME";
+  op: "SET_CONFIG" | "SET_STREAM" | "SPEAK" | "CALIBRATE" | "REBOOT" | "SPEAKER_ENROL" | "SPEAKER_ENROL_CANCEL" | "CAPTURE" | "SET_TIME" | "WIFI_SCAN" | "WIFI_JOIN" | "WIFI_FORGET";
   requestId?: string;
   key?: string;
   value?: number;
@@ -20,10 +20,12 @@ export interface DeviceCmdPayload {
   speakerId?: string;
   captureMode?: "PHOTO" | "PREVIEW" | "JOURNAL";
   utcMs?: number;
+  ssid?: string;
+  password?: string;
 }
 
 export const deviceCmdSchema = z.strictObject({
-  op: z.enum(["SET_CONFIG", "SET_STREAM", "SPEAK", "CALIBRATE", "REBOOT", "SPEAKER_ENROL", "SPEAKER_ENROL_CANCEL", "CAPTURE", "SET_TIME"]),
+  op: z.enum(["SET_CONFIG", "SET_STREAM", "SPEAK", "CALIBRATE", "REBOOT", "SPEAKER_ENROL", "SPEAKER_ENROL_CANCEL", "CAPTURE", "SET_TIME", "WIFI_SCAN", "WIFI_JOIN", "WIFI_FORGET"]),
   requestId: z.string().max(16).regex(new RegExp("^[A-Za-z0-9_-]{1,16}$", "u")).optional(),
   key: z.string().max(31).regex(new RegExp("^[a-z0-9_]{1,15}/[a-z0-9_]{1,15}$", "u")).optional(),
   value: z.number().int().min(-2147483648).max(2147483647).optional(),
@@ -37,6 +39,8 @@ export const deviceCmdSchema = z.strictObject({
   speakerId: z.string().max(7).regex(new RegExp("^spk_[0-9]{3}$", "u")).optional(),
   captureMode: z.enum(["PHOTO", "PREVIEW", "JOURNAL"]).optional(),
   utcMs: z.number().int().min(0).max(9007199254740991).optional(),
+  ssid: z.string().min(1).max(32).optional(),
+  password: z.string().max(64).regex(new RegExp("^[ -~]{0,64}$", "u")).optional(),
 })
   .superRefine((value, ctx) => {
     if (value.op === "SET_CONFIG") {
@@ -78,6 +82,20 @@ export const deviceCmdSchema = z.strictObject({
       for (const name of ["utcMs"] as const) {
         if (value[name] === undefined) {
           ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is SET_TIME` });
+        }
+      }
+    }
+    if (value.op === "WIFI_JOIN") {
+      for (const name of ["ssid"] as const) {
+        if (value[name] === undefined) {
+          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is WIFI_JOIN` });
+        }
+      }
+    }
+    if (value.op === "WIFI_FORGET") {
+      for (const name of ["ssid"] as const) {
+        if (value[name] === undefined) {
+          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is WIFI_FORGET` });
         }
       }
     }

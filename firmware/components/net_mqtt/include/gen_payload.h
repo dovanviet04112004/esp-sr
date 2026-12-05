@@ -694,7 +694,10 @@ typedef enum {
     DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL = 6,
     DEVICE_CMD_OP_CAPTURE = 7,
     DEVICE_CMD_OP_SET_TIME = 8,
-    DEVICE_CMD_OP_COUNT = 9,
+    DEVICE_CMD_OP_WIFI_SCAN = 9,
+    DEVICE_CMD_OP_WIFI_JOIN = 10,
+    DEVICE_CMD_OP_WIFI_FORGET = 11,
+    DEVICE_CMD_OP_COUNT = 12,
 } device_cmd_op_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -712,6 +715,9 @@ static inline const char *device_cmd_op_str(device_cmd_op_t v)
     case DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL: return "SPEAKER_ENROL_CANCEL";
     case DEVICE_CMD_OP_CAPTURE: return "CAPTURE";
     case DEVICE_CMD_OP_SET_TIME: return "SET_TIME";
+    case DEVICE_CMD_OP_WIFI_SCAN: return "WIFI_SCAN";
+    case DEVICE_CMD_OP_WIFI_JOIN: return "WIFI_JOIN";
+    case DEVICE_CMD_OP_WIFI_FORGET: return "WIFI_FORGET";
     default: return "";
     }
 }
@@ -732,6 +738,9 @@ static inline bool device_cmd_op_parse(const char *s, device_cmd_op_t *out)
     if (strcmp(s, "SPEAKER_ENROL_CANCEL") == 0) { *out = DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL; return true; }
     if (strcmp(s, "CAPTURE") == 0) { *out = DEVICE_CMD_OP_CAPTURE; return true; }
     if (strcmp(s, "SET_TIME") == 0) { *out = DEVICE_CMD_OP_SET_TIME; return true; }
+    if (strcmp(s, "WIFI_SCAN") == 0) { *out = DEVICE_CMD_OP_WIFI_SCAN; return true; }
+    if (strcmp(s, "WIFI_JOIN") == 0) { *out = DEVICE_CMD_OP_WIFI_JOIN; return true; }
+    if (strcmp(s, "WIFI_FORGET") == 0) { *out = DEVICE_CMD_OP_WIFI_FORGET; return true; }
     return false;
 }
 
@@ -852,6 +861,8 @@ typedef struct {
     char speaker_id[8];
     device_cmd_capture_mode_t capture_mode;
     int64_t utc_ms;
+    char ssid[129];
+    char password[65];
     bool has_request_id;
     bool has_key;
     bool has_value;
@@ -860,6 +871,8 @@ typedef struct {
     bool has_speaker_id;
     bool has_capture_mode;
     bool has_utc_ms;
+    bool has_ssid;
+    bool has_password;
 } device_cmd_t;
 
 /** Fill out from a parsed device_cmd object, checking type, range, enum and size.
@@ -932,6 +945,20 @@ static inline bool device_cmd_from_json(const cJSON *root, device_cmd_t *out)
         out->utc_ms = (int64_t) item->valuedouble;
         out->has_utc_ms = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "ssid");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->ssid)) { return false; }
+        strcpy(out->ssid, item->valuestring);
+        out->has_ssid = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "password");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->password)) { return false; }
+        strcpy(out->password, item->valuestring);
+        out->has_password = true;
+    }
     return true;
 }
 
@@ -968,6 +995,12 @@ static inline cJSON *device_cmd_to_json(const device_cmd_t *in)
     }
     if (in->has_utc_ms) {
         cJSON_AddNumberToObject(root, "utcMs", (double) in->utc_ms);
+    }
+    if (in->has_ssid) {
+        cJSON_AddStringToObject(root, "ssid", in->ssid);
+    }
+    if (in->has_password) {
+        cJSON_AddStringToObject(root, "password", in->password);
     }
     return root;
 }
@@ -1325,6 +1358,7 @@ typedef struct {
     heartbeat_reset_reason_t reset_reason;
     uint32_t i2s_read_errors;
     uint32_t ts;
+    uint8_t volume_percent;
     bool has_models;
     bool has_vision;
     bool has_chip;
@@ -1340,6 +1374,7 @@ typedef struct {
     bool has_reset_reason;
     bool has_i2s_read_errors;
     bool has_ts;
+    bool has_volume_percent;
 } heartbeat_t;
 
 /** Fill out from a parsed heartbeat object, checking type, range, enum and size.
@@ -1532,6 +1567,14 @@ static inline bool heartbeat_from_json(const cJSON *root, heartbeat_t *out)
         out->ts = (uint32_t) item->valuedouble;
         out->has_ts = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "volumePercent");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 100.0) { return false; }
+        out->volume_percent = (uint8_t) item->valuedouble;
+        out->has_volume_percent = true;
+    }
     return true;
 }
 
@@ -1600,6 +1643,9 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
     }
     if (in->has_ts) {
         cJSON_AddNumberToObject(root, "ts", (double) in->ts);
+    }
+    if (in->has_volume_percent) {
+        cJSON_AddNumberToObject(root, "volumePercent", (double) in->volume_percent);
     }
     return root;
 }
@@ -4732,6 +4778,493 @@ static inline cJSON *web_state_to_json(const web_state_t *in)
     cJSON_AddItemToObject(root, "status", web_state_status_to_json(&in->status));
     if (in->has_headset) {
         cJSON_AddItemToObject(root, "headset", web_state_headset_to_json(&in->headset));
+    }
+    return root;
+}
+
+typedef enum {
+    WIFI_STATE_INFO_SECURITY_OPEN = 0,
+    WIFI_STATE_INFO_SECURITY_WEP = 1,
+    WIFI_STATE_INFO_SECURITY_WPA = 2,
+    WIFI_STATE_INFO_SECURITY_WPA2 = 3,
+    WIFI_STATE_INFO_SECURITY_WPA3 = 4,
+    WIFI_STATE_INFO_SECURITY_WPA2_WPA3 = 5,
+    WIFI_STATE_INFO_SECURITY_OTHER = 6,
+    WIFI_STATE_INFO_SECURITY_COUNT = 7,
+} wifi_state_info_security_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *wifi_state_info_security_str(wifi_state_info_security_t v)
+{
+    switch (v) {
+    case WIFI_STATE_INFO_SECURITY_OPEN: return "OPEN";
+    case WIFI_STATE_INFO_SECURITY_WEP: return "WEP";
+    case WIFI_STATE_INFO_SECURITY_WPA: return "WPA";
+    case WIFI_STATE_INFO_SECURITY_WPA2: return "WPA2";
+    case WIFI_STATE_INFO_SECURITY_WPA3: return "WPA3";
+    case WIFI_STATE_INFO_SECURITY_WPA2_WPA3: return "WPA2_WPA3";
+    case WIFI_STATE_INFO_SECURITY_OTHER: return "OTHER";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool wifi_state_info_security_parse(const char *s, wifi_state_info_security_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "OPEN") == 0) { *out = WIFI_STATE_INFO_SECURITY_OPEN; return true; }
+    if (strcmp(s, "WEP") == 0) { *out = WIFI_STATE_INFO_SECURITY_WEP; return true; }
+    if (strcmp(s, "WPA") == 0) { *out = WIFI_STATE_INFO_SECURITY_WPA; return true; }
+    if (strcmp(s, "WPA2") == 0) { *out = WIFI_STATE_INFO_SECURITY_WPA2; return true; }
+    if (strcmp(s, "WPA3") == 0) { *out = WIFI_STATE_INFO_SECURITY_WPA3; return true; }
+    if (strcmp(s, "WPA2_WPA3") == 0) { *out = WIFI_STATE_INFO_SECURITY_WPA2_WPA3; return true; }
+    if (strcmp(s, "OTHER") == 0) { *out = WIFI_STATE_INFO_SECURITY_OTHER; return true; }
+    return false;
+}
+
+typedef struct {
+    char netmask[16];
+    char gateway[16];
+    char dns[16];
+    uint8_t channel;
+    char bssid[18];
+    wifi_state_info_security_t security;
+    bool has_dns;
+} wifi_state_info_t;
+
+/** Fill out from a parsed wifi_state_info object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool wifi_state_info_from_json(const cJSON *root, wifi_state_info_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "netmask");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->netmask)) { return false; }
+        strcpy(out->netmask, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "gateway");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->gateway)) { return false; }
+        strcpy(out->gateway, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "dns");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->dns)) { return false; }
+        strcpy(out->dns, item->valuestring);
+        out->has_dns = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "channel");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 14.0) { return false; }
+        out->channel = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "bssid");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->bssid)) { return false; }
+        strcpy(out->bssid, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "security");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !wifi_state_info_security_parse(item->valuestring, &out->security)) { return false; }
+    }
+    return true;
+}
+
+/** Build the JSON object of one wifi_state_info for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *wifi_state_info_to_json(const wifi_state_info_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "netmask", in->netmask);
+    cJSON_AddStringToObject(root, "gateway", in->gateway);
+    if (in->has_dns) {
+        cJSON_AddStringToObject(root, "dns", in->dns);
+    }
+    cJSON_AddNumberToObject(root, "channel", (double) in->channel);
+    cJSON_AddStringToObject(root, "bssid", in->bssid);
+    cJSON_AddStringToObject(root, "security", wifi_state_info_security_str(in->security));
+    return root;
+}
+
+typedef struct {
+    char ssid[129];
+    bool secure;
+} wifi_state_known_item_t;
+
+/** Fill out from a parsed wifi_state_known object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool wifi_state_known_item_from_json(const cJSON *root, wifi_state_known_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "ssid");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->ssid)) { return false; }
+        strcpy(out->ssid, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "secure");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->secure = cJSON_IsTrue(item);
+    }
+    return true;
+}
+
+/** Build the JSON object of one wifi_state_known for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *wifi_state_known_item_to_json(const wifi_state_known_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "ssid", in->ssid);
+    cJSON_AddBoolToObject(root, "secure", in->secure);
+    return root;
+}
+
+typedef struct {
+    char ssid[129];
+    int8_t rssi_dbm;
+    bool secure;
+} wifi_state_networks_item_t;
+
+/** Fill out from a parsed wifi_state_networks object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool wifi_state_networks_item_from_json(const cJSON *root, wifi_state_networks_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "ssid");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->ssid)) { return false; }
+        strcpy(out->ssid, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "rssiDbm");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < -128.0 || item->valuedouble > 0.0) { return false; }
+        out->rssi_dbm = (int8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "secure");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->secure = cJSON_IsTrue(item);
+    }
+    return true;
+}
+
+/** Build the JSON object of one wifi_state_networks for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *wifi_state_networks_item_to_json(const wifi_state_networks_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "ssid", in->ssid);
+    cJSON_AddNumberToObject(root, "rssiDbm", (double) in->rssi_dbm);
+    cJSON_AddBoolToObject(root, "secure", in->secure);
+    return root;
+}
+
+typedef enum {
+    WIFI_STATE_LAST_OP_JOIN = 0,
+    WIFI_STATE_LAST_OP_FORGET = 1,
+    WIFI_STATE_LAST_OP_COUNT = 2,
+} wifi_state_last_op_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *wifi_state_last_op_str(wifi_state_last_op_t v)
+{
+    switch (v) {
+    case WIFI_STATE_LAST_OP_JOIN: return "JOIN";
+    case WIFI_STATE_LAST_OP_FORGET: return "FORGET";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool wifi_state_last_op_parse(const char *s, wifi_state_last_op_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "JOIN") == 0) { *out = WIFI_STATE_LAST_OP_JOIN; return true; }
+    if (strcmp(s, "FORGET") == 0) { *out = WIFI_STATE_LAST_OP_FORGET; return true; }
+    return false;
+}
+
+typedef enum {
+    WIFI_STATE_LAST_RESULT_OK = 0,
+    WIFI_STATE_LAST_RESULT_WRONG_PASSWORD = 1,
+    WIFI_STATE_LAST_RESULT_NO_NETWORK = 2,
+    WIFI_STATE_LAST_RESULT_TIMEOUT = 3,
+    WIFI_STATE_LAST_RESULT_NO_SERVER = 4,
+    WIFI_STATE_LAST_RESULT_REFUSED = 5,
+    WIFI_STATE_LAST_RESULT_BUSY = 6,
+    WIFI_STATE_LAST_RESULT_COUNT = 7,
+} wifi_state_last_result_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *wifi_state_last_result_str(wifi_state_last_result_t v)
+{
+    switch (v) {
+    case WIFI_STATE_LAST_RESULT_OK: return "OK";
+    case WIFI_STATE_LAST_RESULT_WRONG_PASSWORD: return "WRONG_PASSWORD";
+    case WIFI_STATE_LAST_RESULT_NO_NETWORK: return "NO_NETWORK";
+    case WIFI_STATE_LAST_RESULT_TIMEOUT: return "TIMEOUT";
+    case WIFI_STATE_LAST_RESULT_NO_SERVER: return "NO_SERVER";
+    case WIFI_STATE_LAST_RESULT_REFUSED: return "REFUSED";
+    case WIFI_STATE_LAST_RESULT_BUSY: return "BUSY";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool wifi_state_last_result_parse(const char *s, wifi_state_last_result_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "OK") == 0) { *out = WIFI_STATE_LAST_RESULT_OK; return true; }
+    if (strcmp(s, "WRONG_PASSWORD") == 0) { *out = WIFI_STATE_LAST_RESULT_WRONG_PASSWORD; return true; }
+    if (strcmp(s, "NO_NETWORK") == 0) { *out = WIFI_STATE_LAST_RESULT_NO_NETWORK; return true; }
+    if (strcmp(s, "TIMEOUT") == 0) { *out = WIFI_STATE_LAST_RESULT_TIMEOUT; return true; }
+    if (strcmp(s, "NO_SERVER") == 0) { *out = WIFI_STATE_LAST_RESULT_NO_SERVER; return true; }
+    if (strcmp(s, "REFUSED") == 0) { *out = WIFI_STATE_LAST_RESULT_REFUSED; return true; }
+    if (strcmp(s, "BUSY") == 0) { *out = WIFI_STATE_LAST_RESULT_BUSY; return true; }
+    return false;
+}
+
+typedef struct {
+    wifi_state_last_op_t op;
+    char ssid[129];
+    wifi_state_last_result_t result;
+} wifi_state_last_t;
+
+/** Fill out from a parsed wifi_state_last object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool wifi_state_last_from_json(const cJSON *root, wifi_state_last_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "op");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !wifi_state_last_op_parse(item->valuestring, &out->op)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "ssid");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->ssid)) { return false; }
+        strcpy(out->ssid, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "result");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !wifi_state_last_result_parse(item->valuestring, &out->result)) { return false; }
+    }
+    return true;
+}
+
+/** Build the JSON object of one wifi_state_last for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *wifi_state_last_to_json(const wifi_state_last_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "op", wifi_state_last_op_str(in->op));
+    cJSON_AddStringToObject(root, "ssid", in->ssid);
+    cJSON_AddStringToObject(root, "result", wifi_state_last_result_str(in->result));
+    return root;
+}
+
+typedef struct {
+    char device_id[33];
+    bool joined;
+    char ssid[129];
+    char ip[16];
+    int8_t rssi_dbm;
+    wifi_state_info_t info;
+    wifi_state_known_item_t known[5];
+    uint8_t known_count;
+    wifi_state_networks_item_t networks[16];
+    uint8_t networks_count;
+    bool scanning;
+    wifi_state_last_t last;
+    bool has_ssid;
+    bool has_ip;
+    bool has_rssi_dbm;
+    bool has_info;
+    bool has_last;
+} wifi_state_t;
+
+/** Fill out from a parsed wifi_state object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool wifi_state_from_json(const cJSON *root, wifi_state_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "deviceId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->device_id)) { return false; }
+        strcpy(out->device_id, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "joined");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->joined = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "ssid");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->ssid)) { return false; }
+        strcpy(out->ssid, item->valuestring);
+        out->has_ssid = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "ip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->ip)) { return false; }
+        strcpy(out->ip, item->valuestring);
+        out->has_ip = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "rssiDbm");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < -128.0 || item->valuedouble > 0.0) { return false; }
+        out->rssi_dbm = (int8_t) item->valuedouble;
+        out->has_rssi_dbm = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "info");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!wifi_state_info_from_json(item, &out->info)) { return false; }
+        out->has_info = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "known");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 5) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!wifi_state_known_item_from_json(el, &out->known[out->known_count])) { return false; }
+            out->known_count++;
+        }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "networks");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 16) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!wifi_state_networks_item_from_json(el, &out->networks[out->networks_count])) { return false; }
+            out->networks_count++;
+        }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "scanning");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->scanning = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "last");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!wifi_state_last_from_json(item, &out->last)) { return false; }
+        out->has_last = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one wifi_state for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *wifi_state_to_json(const wifi_state_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "deviceId", in->device_id);
+    cJSON_AddBoolToObject(root, "joined", in->joined);
+    if (in->has_ssid) {
+        cJSON_AddStringToObject(root, "ssid", in->ssid);
+    }
+    if (in->has_ip) {
+        cJSON_AddStringToObject(root, "ip", in->ip);
+    }
+    if (in->has_rssi_dbm) {
+        cJSON_AddNumberToObject(root, "rssiDbm", (double) in->rssi_dbm);
+    }
+    if (in->has_info) {
+        cJSON_AddItemToObject(root, "info", wifi_state_info_to_json(&in->info));
+    }
+    cJSON *known_arr = cJSON_AddArrayToObject(root, "known");
+    for (int i = 0; known_arr != NULL && i < in->known_count; i++) {
+        cJSON_AddItemToArray(known_arr, wifi_state_known_item_to_json(&in->known[i]));
+    }
+    cJSON *networks_arr = cJSON_AddArrayToObject(root, "networks");
+    for (int i = 0; networks_arr != NULL && i < in->networks_count; i++) {
+        cJSON_AddItemToArray(networks_arr, wifi_state_networks_item_to_json(&in->networks[i]));
+    }
+    cJSON_AddBoolToObject(root, "scanning", in->scanning);
+    if (in->has_last) {
+        cJSON_AddItemToObject(root, "last", wifi_state_last_to_json(&in->last));
     }
     return root;
 }
