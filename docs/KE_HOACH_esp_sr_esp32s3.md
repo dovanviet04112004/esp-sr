@@ -4171,7 +4171,8 @@ backend/
     │   ├── guards/publisher.guard.ts # chỉ route publisher: vé máy so với sha256 của RELEASE_PUBLISHERS, ra tên máy
     │   ├── interceptors/audit.interceptor.ts   # mỗi lần ghi một dòng AuditLog
     │   ├── speech.client.ts          # gọi service asr (/check) và align (/align) cho ghi chú và mẫu (§10.8)
-    │   ├── storage/minio.service.ts  # tải lên, đọc cả object hay một đoạn byte
+    │   ├── storage/minio.service.ts  # tải lên, cả theo dòng; đọc cả object hay một đoạn byte
+    │   ├── storage/zip-index.ts      # đọc mục lục zip của một object bằng đoạn byte, cả zip64, không giải nén (§10.9)
     │   └── storage/signed-link.ts    # URL ký có hạn tới route của chính api: HMAC trên đường và hạn (§10.14)
     ├── modules/
     │   ├── auth/                     # đăng nhập, phiên làm mới xoay vòng, khoá khi sai nhiều, vé mở tài liệu API
@@ -4189,6 +4190,7 @@ backend/
     │   ├── samples/                  # mẫu, duyệt, xoá theo yêu cầu
     │   ├── imports/                  # nhập kho tải về
     │   ├── datasets/                 # đóng băng, manifest
+    │   ├── packages/                 # gói detect của nơi học: zip vào MinIO theo dòng, kiểm mục lục, tên lớp (§10.9)
     │   ├── jobs/                     # ★ bảng job và chuỗi học cho worker: tạo, huỷ, nhật ký, tiến độ; chuỗi: giá trị
     │   │                             #   chờ, chạy lại từ bước hỏng (§10.9)
     │   ├── models/                   # sổ model, ảnh model theo chip
@@ -4277,6 +4279,7 @@ frontend/
 │   ├── releases/release-record.tsx   # một bản phát hành: ở trang riêng và ở hộp mở tại chỗ (§10.10, §10.12)
 │   ├── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
 │   ├── jobs/{job-record.tsx, training-run.tsx}   # một job, một lượt huấn luyện: ở trang riêng và ở hộp mở tại chỗ (§10.12)
+│   ├── jobs/detect-packages.tsx      # gói detect: hộp tải zip lên có tiến độ, chọn gói khi học lại (§10.9)
 │   ├── notifications/{bell.tsx, notice-list.tsx}   # chuông ở thanh trên và danh sách thông báo dùng chung (§10.11)
 │   └── rules/{shared.tsx, rule-dialog.tsx}   # loại kích hoạt và chữ của chúng; hộp thêm, sửa một luật
 └── app/
@@ -4315,6 +4318,8 @@ worker/
 │   ├── storage.py                    # MinIO: kéo manifest, đẩy nhật ký và kết quả
 │   ├── materialize.py                # chép tệp của một Dataset xuống raw/app/<dataset>/ theo sha256, ghi .tsv (§10.9)
 │   ├── imports.py                    # giải zip của một lần nhập vào raw/import/<tên>/, đẩy bảng sàng lọc lên (§10.9)
+│   ├── packages.py                   # kéo gói detect đã tải lên web xuống interim/detect/<tên>/ trước detect-import
+│   ├── unzip.py                      # giải zip qua thư mục tạm: chặn đường tuyệt đối, .., liên kết, tổng cỡ quá trần
 │   ├── check.py                      # kiểm mẫu: sàng lọc srpipe, gọi asr, chuẩn hoá lang_vi, CER
 │   ├── release.py                    # gửi ảnh lên api bằng vé của máy: ảnh bước phát hành khai, hay của make release,
 │   │                                 #   make models-release; make release-token tạo vé (§10.10)
@@ -5415,6 +5420,7 @@ của board qua `down/sample_result`.
 | `Chain` | tên chuỗi trong danh mục, nhóm, tham số `TÊN=giá trị` chung, cần GPU, trạng thái (như `Job`), máy được ghim, đường dẫn run của chuỗi, các hàng int8 của bước `ladder`, chạy lại từ chuỗi nào, người tạo, giờ tạo, bắt đầu, kết thúc; các bản phát hành bước phát hành của nó ra hay gặp lại (`ChainRelease`: chuỗi, bản) | một lượt chạy chuỗi học (§10.9); các bước là các dòng `Job` của nó; chuỗi đã chạy không sửa, chạy lại là chuỗi mới |
 | `Worker` | tên máy, có GPU, commit đang chạy, danh mục của commit ấy (lệnh: tên, nhóm, mô tả, GPU, tham số; chuỗi: tên, nhóm, mô tả, mô hình, ô của form, các bước), bản model của mỗi mô hình trong `models.lock.json` ở commit ấy, lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh, và chuỗi có tên, trong danh mục của một máy còn sống |
 | `Model`, `ModelImage` | nhánh, run, hàng int8, chip, số đo; ảnh model theo chip và board, sha256, `modelsVersion` | sổ model |
+| `DetectPackage` | tên (`^[a-z0-9_]{2,40}$`, không trùng), khoá zip ở bucket `models`, sha256, cỡ zip, cỡ khi giải, tên lớp theo thứ tự của `data.yaml`, số ảnh của `train`, `val`, `test`, người tải, giờ | gói của nơi học cho chuỗi `detect` (§10.9); đã nhận không sửa, không xoá |
 | `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`), chip, board, phiên bản, khoá file, sha256, cỡ, `minFwVersion` (chỉ `MODELS`), nội dung đọc từ header của tệp, ghi chú; nguồn: máy gửi (tên của vé trong `RELEASE_PUBLISHERS`), commit dựng ra tệp, chuỗi học gửi nó và run của chuỗi ấy (chép lúc nhận), người tải với hai bản tải tay trước khi chỉ máy được gửi; thiết bị, trạng thái | §10.10; (loại, chip, board, sha256) không trùng, (loại, chip, board, phiên bản) không trùng; bản đã nhận không sửa |
 | `Rule`, `RuleFire` | tên, bật tắt, phạm vi (`ALL`, `GROUP`, `OWNER`, `DEVICE`) và nhóm, chủ hay board của nó, loại kích hoạt và tham số, hành động (`NOTIFY`, `TODO`, `CAPTURE`), nguội (phút), người tạo; mỗi lần bắn: luật, khoá đối tượng, board, chi tiết, giờ | §10.11 |
 | `Notification` | người nhận, loại (`RULE`), mức (`INFO`, `TODO`), luật, board, chi tiết để web dựng chữ, đọc lúc, xong lúc | chuông và `/notifications` (§10.11) |
@@ -5862,13 +5868,28 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   (`RELEASE_FAILED`, mã của `api` ở nhật ký); chạy lại từ bước hỏng chỉ đóng và gửi lại. Chip khác chip mặc định bỏ bước
   này cùng các bước `"deploys"`, vì ảnh đóng từ `firmware/models/` của repo S3; danh mục từ chối chuỗi có bước phát hành
   đứng trước mọi bước `"deploys"`. Trang lượt học hiện các bản chuỗi ra, dẫn tới trang của từng bản.
-- **Model `detect` (YOLO26n).** Repo không học nó (§3.18): web nhận `model.pt` và tên lớp do nơi học tải lên, chạy
-  `detect-import`, `detect-ptq`, `detect-eval` (cổng mAP trên tập val như `make`) và `detect-deploy` qua `worker`, rồi
-  đóng ảnh thị giác thành bản `VISION` (§10.10). Đó là chuỗi `detect` của danh mục: `detect-import` (ra run, gói của
-  `detect.yaml` hay `SET="package=…"`), `detect-ptq` (GPU), `detect-eval` với `SPLIT=val` cố định, `detect-deploy`
-  (`"deploys"`: từ chối run trượt cổng mAP, nên bước lỗi, chuỗi dừng và không có bản), rồi `vision-pack` (`"release": true`):
-  đóng dòng `detect` của `models.lock.json` thành ảnh thị giác của mỗi board có camera (board C) dưới `ml/artifacts/release/`
-  và in dòng `RELEASE kind=VISION …` như `models-pack`. `make vision-release` dùng chính bước đóng ấy.
+- **Model `detect` (YOLO26n).** Repo không học nó (§3.18): nơi học giao một gói như §3.18, `model.pt` và `data/` khuôn
+  YOLO có `data.yaml` mang tên lớp, đóng thành một tệp `.zip` mà gốc là `model.pt` và `data/`. `ADMIN`, `ENGINEER` tải
+  gói lên ở khối `detect` của tab Huấn luyện: hộp **Tải gói lên** nhận tệp, đặt tên gói (`^[a-z0-9_]{2,40}$`, không
+  trùng, gợi ý từ tên tệp), gửi nguyên tệp và hiện tiến độ. `POST /packages?name=` đẩy thân request thẳng sang MinIO theo
+  dòng (bucket `models`, khoá `packages/detect/<mã gói>.zip`), không giữ cả tệp trong bộ nhớ, tính sha256 trên đường đi
+  và dừng ở `PACKAGE_MAX_BYTES` (`BODY_TOO_LARGE`); thân request được nhận tới `REQUEST_TIMEOUT_S`. Rồi `api` đọc mục
+  lục của zip bằng các đoạn byte (cả zip64), không giải nén: không phải zip thì `PACKAGE_NOT_ZIP`; thiếu `model.pt`,
+  `data/data.yaml` hay ảnh và nhãn của `train` và `val` thì `PACKAGE_LAYOUT`; đường tuyệt đối, `..`, liên kết, mục mã
+  hoá, hay tổng cỡ khi giải quá `PACKAGE_MAX_BYTES` thì `PACKAGE_UNSAFE`; `names` của `data.yaml` (danh sách, hay bảng
+  số thứ tự sang tên) không đọc được thì `PACKAGE_NAMES`. Gói bị từ chối thì object vừa ghi bị xoá. Gói nhận thì `api`
+  ghi `DetectPackage`, một manifest `packages/detect/<tên>.json` (khoá zip, sha256, cỡ, tên lớp) cho `worker`, và một
+  dòng kiểm toán `package.upload`. Gói đã nhận không sửa, không xoá, để run nào cũng tìm lại được đúng gói của nó.
+- **Học lại `detect`** hỏi chip và gói: các gói đã tải, mới trước, hay gói của `detect.yaml` (thư mục có sẵn dưới
+  `interim/`, như gói COCO thử); gói chọn thành `SET="package=detect/<tên>"` của chuỗi. Lệnh `detect-import` khai
+  `"package": "detect"` trong danh mục, nên trước `make`, `worker` (`packages.py`) đọc manifest của gói ấy. Có manifest
+  thì nó tải zip về, so sha256 (`SHA256_MISMATCH`), giải vào `interim/detect/<tên>/` qua một thư mục tạm, chặn như kho
+  nhập (`unzip.py`), rồi ghi `.package.json` để lần sau thấy đúng sha256 thì không tải lại; không có manifest thì thư mục
+  phải có sẵn (`PACKAGE_MISSING`). Chuỗi `detect` của danh mục: `detect-import` (ra run), `detect-ptq` (GPU),
+  `detect-eval` với `SPLIT=val` cố định, `detect-deploy` (`"deploys"`: từ chối run trượt cổng mAP, nên bước lỗi, chuỗi
+  dừng và không có bản), rồi `vision-pack` (`"release": true`): đóng dòng `detect` của `models.lock.json` thành ảnh thị
+  giác của mỗi board có camera (board C) dưới `ml/artifacts/release/` và in dòng `RELEASE kind=VISION …` như
+  `models-pack`. `make vision-release` dùng chính bước đóng ấy.
 - **Vòng của sản phẩm** (thu mẫu → kiểm → học → nạp lại) dựng trên các bước trên. Lệnh mới là chữ nên thêm lệnh chỉ cần
   gửi bộ lệnh mới; mẫu của người dùng trước hết dùng để kiểm và chỉnh ngưỡng; học lại theo một người chỉ làm khi số đo
   cho thấy chỉnh ngưỡng không đủ.
