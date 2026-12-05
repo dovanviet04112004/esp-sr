@@ -144,6 +144,21 @@ def test_a_record_action_of_the_boards_page_must_name_its_take() -> None:
         validator("device_cmd").validate({"op": "RECORD_SAMPLE"})
 
 
+def test_a_join_or_a_setting_of_the_boards_page_must_say_what_it_sets() -> None:
+    token = "0123456789abcdef0123456789abcdef"
+    validator("web_action").validate({"op": "JOIN", "ssid": "Nhà Ba", "password": "mat khau 8", "token": token})
+    validator("web_action").validate({"op": "SET", "key": "WAKE_TH", "value": 820, "token": token})
+    validator("web_action").validate({"op": "CLAIM"})
+    with pytest.raises(jsonschema.ValidationError, match="ssid"):
+        validator("web_action").validate({"op": "JOIN", "password": "mat khau 8"})
+    with pytest.raises(jsonschema.ValidationError, match="value"):
+        validator("web_action").validate({"op": "SET", "key": "VOLUME"})
+    with pytest.raises(jsonschema.ValidationError, match="does not match"):
+        validator("web_action").validate({"op": "JOIN", "ssid": "Nhà Ba", "password": "mật khẩu"})
+    with pytest.raises(jsonschema.ValidationError, match="does not match"):
+        validator("web_action").validate({"op": "SET", "key": "VOLUME", "value": 50, "token": "not-a-token"})
+
+
 def test_topics_build_and_match_back() -> None:
     for t in topics.TOPICS:
         path = t.build("sr-3485188f7a70")

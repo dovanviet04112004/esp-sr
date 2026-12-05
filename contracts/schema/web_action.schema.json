@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/web_action",
   "title": "web_action",
-  "description": "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work, or stop the take that runs.",
+  "description": "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs, scan for Wi-Fi, join a network, ask for the claim link, or change one setting. Once the board has a settings password, every op but RECORD and STOP carries the token of web_session.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,13 +12,43 @@
     "op": {
       "enum": [
         "RECORD",
-        "STOP"
+        "STOP",
+        "SCAN",
+        "JOIN",
+        "CLAIM",
+        "SET"
       ]
     },
     "takeId": {
       "type": "string",
       "pattern": "^[A-Za-z0-9-]{1,36}$",
       "maxLength": 36
+    },
+    "token": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "maxLength": 32
+    },
+    "ssid": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "password": {
+      "type": "string",
+      "pattern": "^[ -~]{0,64}$",
+      "maxLength": 64
+    },
+    "key": {
+      "enum": [
+        "WAKE_TH",
+        "VOLUME"
+      ]
+    },
+    "value": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
     }
   },
   "allOf": [
@@ -33,6 +63,35 @@
       "then": {
         "required": [
           "takeId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "JOIN"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ssid"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "SET"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "key",
+          "value"
         ]
       }
     }

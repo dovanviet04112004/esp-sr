@@ -7,7 +7,7 @@ import { z } from "zod";
 import { type SamplePlanPayload, samplePlanSchema } from "./sample_plan.js";
 import { type SampleResultPayload, sampleResultSchema } from "./sample_result.js";
 
-/** What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH 10.7): which board it is, whether it has a session with the server, the work as sample_plan holds it, the take that runs, the last take's fate on the board, and the newest results as sample_result holds them. */
+/** What the board pushes to its page over the WebSocket whenever one part changes and every 5 s (KEHOACH 10.7): which board it is, whether it has a session with the server and a settings password, the work as sample_plan holds it, the take that runs, the last take's fate on the board, the newest results as sample_result holds them, its Wi-Fi and the networks it last heard, the claim link it was given, its settings with their bounds, and its status. */
 export interface WebStatePayload {
   deviceId: string;
   online: boolean;
@@ -24,6 +24,46 @@ export interface WebStatePayload {
     code?: string;
   };
   results: SampleResultPayload[];
+  pinSet: boolean;
+  wifi: {
+    ssid: string;
+    joined: boolean;
+    ip?: string;
+    rssiDbm?: number;
+    ap: boolean;
+    apSsid?: string;
+    apOffInS?: number;
+    scanning: boolean;
+    trying?: string;
+    failed?: "WRONG_PASSWORD" | "NO_NETWORK" | "TIMEOUT";
+  };
+  networks?: {
+    ssid: string;
+    rssiDbm: number;
+    secure: boolean;
+  }[];
+  claim?: {
+    state: "ASKING" | "OFFERED" | "OWNED" | "FAILED";
+    url?: string;
+    expiresInS?: number;
+  };
+  settings: {
+    wakeTh: number;
+    wakeSeed: number;
+    wakeMin: number;
+    wakeMax: number;
+    volume: number;
+    volumeMin: number;
+  };
+  status: {
+    fw: string;
+    models?: string;
+    vision?: string;
+    uptimeS: number;
+    internalFreeBytes: number;
+    internalLargestBytes: number;
+    psramFreeBytes: number;
+  };
 }
 
 export const webStateSchema = z.strictObject({
@@ -42,4 +82,44 @@ export const webStateSchema = z.strictObject({
     code: z.string().max(32).regex(new RegExp("^[A-Z0-9_]{1,32}$", "u")).optional(),
   }).optional(),
   results: z.array(sampleResultSchema).max(8),
+  pinSet: z.boolean(),
+  wifi: z.strictObject({
+    ssid: z.string().max(32),
+    joined: z.boolean(),
+    ip: z.string().max(15).regex(new RegExp("^[0-9.]{7,15}$", "u")).optional(),
+    rssiDbm: z.number().int().min(-128).max(0).optional(),
+    ap: z.boolean(),
+    apSsid: z.string().max(32).regex(new RegExp("^[A-Za-z0-9-]{1,32}$", "u")).optional(),
+    apOffInS: z.number().int().min(0).max(3600).optional(),
+    scanning: z.boolean(),
+    trying: z.string().min(1).max(32).optional(),
+    failed: z.enum(["WRONG_PASSWORD", "NO_NETWORK", "TIMEOUT"]).optional(),
+  }),
+  networks: z.array(z.strictObject({
+    ssid: z.string().min(1).max(32),
+    rssiDbm: z.number().int().min(-128).max(0),
+    secure: z.boolean(),
+  })).max(16).optional(),
+  claim: z.strictObject({
+    state: z.enum(["ASKING", "OFFERED", "OWNED", "FAILED"]),
+    url: z.string().min(1).max(255).optional(),
+    expiresInS: z.number().int().min(0).max(604800).optional(),
+  }).optional(),
+  settings: z.strictObject({
+    wakeTh: z.number().int().min(0).max(1000),
+    wakeSeed: z.number().int().min(0).max(1000),
+    wakeMin: z.number().int().min(0).max(1000),
+    wakeMax: z.number().int().min(0).max(1000),
+    volume: z.number().int().min(0).max(100),
+    volumeMin: z.number().int().min(0).max(100),
+  }),
+  status: z.strictObject({
+    fw: z.string().max(32),
+    models: z.string().max(32).optional(),
+    vision: z.string().max(32).optional(),
+    uptimeS: z.number().int().min(0).max(4294967295),
+    internalFreeBytes: z.number().int().min(0).max(4294967295),
+    internalLargestBytes: z.number().int().min(0).max(4294967295),
+    psramFreeBytes: z.number().int().min(0).max(4294967295),
+  }),
 }) satisfies z.ZodType<WebStatePayload>;

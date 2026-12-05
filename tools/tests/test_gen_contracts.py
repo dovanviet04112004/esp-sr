@@ -327,6 +327,33 @@ PLAN = {
 }
 
 
+# The board page's state with every block the contract requires (KEHOACH 10.7).
+PAGE = {
+    "deviceId": "sr-30eda01e4630",
+    "online": True,
+    "pinSet": False,
+    "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}],
+    "wifi": {
+        "ssid": "Nhà Ba",
+        "joined": True,
+        "ip": "192.168.1.23",
+        "rssiDbm": -52,
+        "ap": True,
+        "apSsid": "esp-sr-4630",
+        "apOffInS": 45,
+        "scanning": False,
+    },
+    "settings": {"wakeTh": 800, "wakeSeed": 800, "wakeMin": 500, "wakeMax": 980, "volume": 100, "volumeMin": 20},
+    "status": {
+        "fw": "0.2.0",
+        "uptimeS": 120,
+        "internalFreeBytes": 52000,
+        "internalLargestBytes": 27648,
+        "psramFreeBytes": 2200000,
+    },
+}
+
+
 @unittest.skipIf(not TSC.exists() or shutil.which("node") is None, "needs node and backend/node_modules (npm ci)")
 class GeneratedTsTests(unittest.TestCase):
     """The TypeScript backend/ and frontend/ import: it compiles, its validators judge payloads as the schemas do."""
@@ -374,23 +401,23 @@ class GeneratedTsTests(unittest.TestCase):
             ("sampleResult", {"takeId": TAKE, "verdict": "MAYBE"}, False),
             ("webAction", {"op": "RECORD", "takeId": TAKE}, True),
             ("webAction", {"op": "RECORD"}, False),
+            ("webAction", {"op": "JOIN", "ssid": "Nhà Ba", "password": "mat khau 8", "token": "0" * 32}, True),
+            ("webAction", {"op": "JOIN", "password": "mat khau 8"}, False),
+            ("webAction", {"op": "SET", "key": "VOLUME", "value": 1001}, False),
+            ("webState", {**PAGE, "wifi": {**PAGE["wifi"], "failed": "SLOW"}}, False),
+            ("webState", {**PAGE, "networks": [{"ssid": "Nhà Ba", "rssiDbm": -40, "secure": True}] * 17}, False),
             (
                 "webState",
                 {
-                    "deviceId": "sr-30eda01e4630",
-                    "online": True,
+                    **PAGE,
                     "plan": PLAN,
-                    "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}],
+                    "claim": {"state": "OFFERED", "url": "https://sr.example/claim/x", "expiresInS": 600},
                 },
                 True,
             ),
             (
                 "webState",
-                {
-                    "deviceId": "sr-30eda01e4630",
-                    "online": True,
-                    "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}] * 9,
-                },
+                {**PAGE, "results": [{"takeId": TAKE, "verdict": "ACCEPTED"}] * 9},
                 False,
             ),
             ("detections", {**DETECTIONS, "boxes": [{**BOX, "name": "per\u0001son"}]}, False),

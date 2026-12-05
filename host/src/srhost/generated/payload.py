@@ -345,12 +345,18 @@ class Transcript(TypedDict):
     segments: list[TranscriptSegmentsItem]
     words: list[TranscriptWordsItem]
 
-WebActionOp = Literal['RECORD', 'STOP']
+WebActionOp = Literal['RECORD', 'STOP', 'SCAN', 'JOIN', 'CLAIM', 'SET']
+WebActionKey = Literal['WAKE_TH', 'VOLUME']
 
 
 class WebAction(TypedDict):
     op: WebActionOp
     takeId: NotRequired[str]
+    token: NotRequired[str]
+    ssid: NotRequired[str]
+    password: NotRequired[str]
+    key: NotRequired[WebActionKey]
+    value: NotRequired[int]
 
 
 
@@ -383,6 +389,57 @@ class WebStateDone(TypedDict):
     sent: bool
     code: NotRequired[str]
 
+WebStateWifiFailed = Literal['WRONG_PASSWORD', 'NO_NETWORK', 'TIMEOUT']
+
+
+class WebStateWifi(TypedDict):
+    ssid: str
+    joined: bool
+    ip: NotRequired[str]
+    rssiDbm: NotRequired[int]
+    ap: bool
+    apSsid: NotRequired[str]
+    apOffInS: NotRequired[int]
+    scanning: bool
+    trying: NotRequired[str]
+    failed: NotRequired[WebStateWifiFailed]
+
+
+
+class WebStateNetworksItem(TypedDict):
+    ssid: str
+    rssiDbm: int
+    secure: bool
+
+WebStateClaimState = Literal['ASKING', 'OFFERED', 'OWNED', 'FAILED']
+
+
+class WebStateClaim(TypedDict):
+    state: WebStateClaimState
+    url: NotRequired[str]
+    expiresInS: NotRequired[int]
+
+
+
+class WebStateSettings(TypedDict):
+    wakeTh: int
+    wakeSeed: int
+    wakeMin: int
+    wakeMax: int
+    volume: int
+    volumeMin: int
+
+
+
+class WebStateStatus(TypedDict):
+    fw: str
+    models: NotRequired[str]
+    vision: NotRequired[str]
+    uptimeS: int
+    internalFreeBytes: int
+    internalLargestBytes: int
+    psramFreeBytes: int
+
 
 
 class WebState(TypedDict):
@@ -392,6 +449,12 @@ class WebState(TypedDict):
     recording: NotRequired[WebStateRecording]
     done: NotRequired[WebStateDone]
     results: list["SampleResult"]
+    pinSet: bool
+    wifi: WebStateWifi
+    networks: NotRequired[list[WebStateNetworksItem]]
+    claim: NotRequired[WebStateClaim]
+    settings: WebStateSettings
+    status: WebStateStatus
 
 
 # Every schema as parsed JSON, for host/ to validate what boards send (KEHOACH 7.7).
@@ -944,20 +1007,29 @@ SCHEMAS: dict[str, dict] = {
     'web_action': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/web_action',
      'title': 'web_action',
-     'description': "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work, or "
-                    'stop the take that runs.',
+     'description': "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or "
+                    'stop the take that runs, scan for Wi-Fi, join a network, ask for the claim link, or change '
+                    'one setting. Once the board has a settings password, every op but RECORD and STOP carries the '
+                    'token of web_session.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
-     'properties': {'op': {'enum': ['RECORD', 'STOP']},
-                    'takeId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36}},
-     'allOf': [{'if': {'properties': {'op': {'const': 'RECORD'}}}, 'then': {'required': ['takeId']}}]},
+     'properties': {'op': {'enum': ['RECORD', 'STOP', 'SCAN', 'JOIN', 'CLAIM', 'SET']},
+                    'takeId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36},
+                    'token': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
+                    'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+                    'password': {'type': 'string', 'pattern': '^[ -~]{0,64}$', 'maxLength': 64},
+                    'key': {'enum': ['WAKE_TH', 'VOLUME']},
+                    'value': {'type': 'integer', 'minimum': 0, 'maximum': 1000}},
+     'allOf': [{'if': {'properties': {'op': {'const': 'RECORD'}}}, 'then': {'required': ['takeId']}},
+               {'if': {'properties': {'op': {'const': 'JOIN'}}}, 'then': {'required': ['ssid']}},
+               {'if': {'properties': {'op': {'const': 'SET'}}}, 'then': {'required': ['key', 'value']}}]},
     'web_error': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/web_error',
      'title': 'web_error',
      'description': 'Why the board refused what its page asked (KEHOACH 10.7): PIN_UNSET, PIN_WRONG, PIN_LOCKED, '
-                    'TOKEN_EXPIRED, TAKE_UNKNOWN, VISION_BUSY, NOT_RECORDING, SAMPLE_FAIL; the page turns the code '
-                    'into words.',
+                    'TOKEN_EXPIRED, TAKE_UNKNOWN, VISION_BUSY, NOT_RECORDING, SAMPLE_FAIL, BOARD_BUSY, '
+                    'SET_REFUSED, CLAIM_OFFLINE; the page turns the code into words.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['code'],
@@ -984,13 +1056,14 @@ SCHEMAS: dict[str, dict] = {
     'web_state': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/web_state',
      'title': 'web_state',
-     'description': 'What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH '
-                    '10.7): which board it is, whether it has a session with the server, the work as sample_plan '
-                    "holds it, the take that runs, the last take's fate on the board, and the newest results as "
-                    'sample_result holds them.',
+     'description': 'What the board pushes to its page over the WebSocket whenever one part changes and every 5 s '
+                    '(KEHOACH 10.7): which board it is, whether it has a session with the server and a settings '
+                    "password, the work as sample_plan holds it, the take that runs, the last take's fate on the "
+                    'board, the newest results as sample_result holds them, its Wi-Fi and the networks it last '
+                    'heard, the claim link it was given, its settings with their bounds, and its status.',
      'type': 'object',
      'additionalProperties': False,
-     'required': ['deviceId', 'online', 'results'],
+     'required': ['deviceId', 'online', 'pinSet', 'results', 'wifi', 'settings', 'status'],
      'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
                     'online': {'type': 'boolean'},
                     'plan': {'$ref': 'sample_plan'},
@@ -1015,5 +1088,68 @@ SCHEMAS: dict[str, dict] = {
                                             'code': {'type': 'string',
                                                      'pattern': '^[A-Z0-9_]{1,32}$',
                                                      'maxLength': 32}}},
-                    'results': {'type': 'array', 'maxItems': 8, 'items': {'$ref': 'sample_result'}}}},
+                    'results': {'type': 'array', 'maxItems': 8, 'items': {'$ref': 'sample_result'}},
+                    'pinSet': {'type': 'boolean'},
+                    'wifi': {'type': 'object',
+                             'additionalProperties': False,
+                             'required': ['ssid', 'joined', 'ap', 'scanning'],
+                             'properties': {'ssid': {'type': 'string', 'maxLength': 32},
+                                            'joined': {'type': 'boolean'},
+                                            'ip': {'type': 'string', 'pattern': '^[0-9.]{7,15}$', 'maxLength': 15},
+                                            'rssiDbm': {'type': 'integer', 'minimum': -128, 'maximum': 0},
+                                            'ap': {'type': 'boolean'},
+                                            'apSsid': {'type': 'string',
+                                                       'pattern': '^[A-Za-z0-9-]{1,32}$',
+                                                       'maxLength': 32},
+                                            'apOffInS': {'type': 'integer', 'minimum': 0, 'maximum': 3600},
+                                            'scanning': {'type': 'boolean'},
+                                            'trying': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+                                            'failed': {'enum': ['WRONG_PASSWORD', 'NO_NETWORK', 'TIMEOUT']}}},
+                    'networks': {'type': 'array',
+                                 'maxItems': 16,
+                                 'items': {'type': 'object',
+                                           'additionalProperties': False,
+                                           'required': ['ssid', 'rssiDbm', 'secure'],
+                                           'properties': {'ssid': {'type': 'string',
+                                                                   'minLength': 1,
+                                                                   'maxLength': 32},
+                                                          'rssiDbm': {'type': 'integer',
+                                                                      'minimum': -128,
+                                                                      'maximum': 0},
+                                                          'secure': {'type': 'boolean'}}}},
+                    'claim': {'type': 'object',
+                              'additionalProperties': False,
+                              'required': ['state'],
+                              'properties': {'state': {'enum': ['ASKING', 'OFFERED', 'OWNED', 'FAILED']},
+                                             'url': {'type': 'string', 'minLength': 1, 'maxLength': 255},
+                                             'expiresInS': {'type': 'integer', 'minimum': 0, 'maximum': 604800}}},
+                    'settings': {'type': 'object',
+                                 'additionalProperties': False,
+                                 'required': ['wakeTh', 'wakeSeed', 'wakeMin', 'wakeMax', 'volume', 'volumeMin'],
+                                 'properties': {'wakeTh': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
+                                                'wakeSeed': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
+                                                'wakeMin': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
+                                                'wakeMax': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
+                                                'volume': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+                                                'volumeMin': {'type': 'integer', 'minimum': 0, 'maximum': 100}}},
+                    'status': {'type': 'object',
+                               'additionalProperties': False,
+                               'required': ['fw',
+                                            'uptimeS',
+                                            'internalFreeBytes',
+                                            'internalLargestBytes',
+                                            'psramFreeBytes'],
+                               'properties': {'fw': {'type': 'string', 'maxLength': 32},
+                                              'models': {'type': 'string', 'maxLength': 32},
+                                              'vision': {'type': 'string', 'maxLength': 32},
+                                              'uptimeS': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                                              'internalFreeBytes': {'type': 'integer',
+                                                                    'minimum': 0,
+                                                                    'maximum': 4294967295},
+                                              'internalLargestBytes': {'type': 'integer',
+                                                                       'minimum': 0,
+                                                                       'maximum': 4294967295},
+                                              'psramFreeBytes': {'type': 'integer',
+                                                                 'minimum': 0,
+                                                                 'maximum': 4294967295}}}}},
 }

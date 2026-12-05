@@ -2,13 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/web_state",
   "title": "web_state",
-  "description": "What the board pushes to its page over the WebSocket whenever one part changes (KEHOACH 10.7): which board it is, whether it has a session with the server, the work as sample_plan holds it, the take that runs, the last take's fate on the board, and the newest results as sample_result holds them.",
+  "description": "What the board pushes to its page over the WebSocket whenever one part changes and every 5 s (KEHOACH 10.7): which board it is, whether it has a session with the server and a settings password, the work as sample_plan holds it, the take that runs, the last take's fate on the board, the newest results as sample_result holds them, its Wi-Fi and the networks it last heard, the claim link it was given, its settings with their bounds, and its status.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "deviceId",
     "online",
-    "results"
+    "pinSet",
+    "results",
+    "wifi",
+    "settings",
+    "status"
   ],
   "properties": {
     "deviceId": {
@@ -80,6 +84,210 @@
       "maxItems": 8,
       "items": {
         "$ref": "sample_result"
+      }
+    },
+    "pinSet": {
+      "type": "boolean"
+    },
+    "wifi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ssid",
+        "joined",
+        "ap",
+        "scanning"
+      ],
+      "properties": {
+        "ssid": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "joined": {
+          "type": "boolean"
+        },
+        "ip": {
+          "type": "string",
+          "pattern": "^[0-9.]{7,15}$",
+          "maxLength": 15
+        },
+        "rssiDbm": {
+          "type": "integer",
+          "minimum": -128,
+          "maximum": 0
+        },
+        "ap": {
+          "type": "boolean"
+        },
+        "apSsid": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,32}$",
+          "maxLength": 32
+        },
+        "apOffInS": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "scanning": {
+          "type": "boolean"
+        },
+        "trying": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "failed": {
+          "enum": [
+            "WRONG_PASSWORD",
+            "NO_NETWORK",
+            "TIMEOUT"
+          ]
+        }
+      }
+    },
+    "networks": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ssid",
+          "rssiDbm",
+          "secure"
+        ],
+        "properties": {
+          "ssid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "rssiDbm": {
+            "type": "integer",
+            "minimum": -128,
+            "maximum": 0
+          },
+          "secure": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "ASKING",
+            "OFFERED",
+            "OWNED",
+            "FAILED"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "expiresInS": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 604800
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wakeTh",
+        "wakeSeed",
+        "wakeMin",
+        "wakeMax",
+        "volume",
+        "volumeMin"
+      ],
+      "properties": {
+        "wakeTh": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "wakeSeed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "wakeMin": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "wakeMax": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "volume": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "volumeMin": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fw",
+        "uptimeS",
+        "internalFreeBytes",
+        "internalLargestBytes",
+        "psramFreeBytes"
+      ],
+      "properties": {
+        "fw": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "models": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "vision": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "uptimeS": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "internalFreeBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "internalLargestBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "psramFreeBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
       }
     }
   }
