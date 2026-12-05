@@ -28,7 +28,6 @@
 #define LOCKED_S 300
 #define BODY_BYTES 256
 #define TOKEN_HEX 32
-#define QUERY_BYTES 64
 #define STATE_TEXT_BYTES 24576
 #define ERROR_TEXT_BYTES 64
 #define SESSION_TEXT_BYTES 96
@@ -211,48 +210,32 @@ static const char *stop_take(void)
     return NULL;
 }
 
+// No password here: the board takes only the web's work, and beeps ahead of each take (KEHOACH 10.7).
 static const char *act(int fd, const web_action_t *action)
 {
     if (!lock()) { return "VISION_BUSY"; }
-    const int64_t now = esp_timer_get_time();
-    const char *code = NULL;
-    if (fd != s->ws_fd || now >= s->token_until_us) {
-        code = "TOKEN_EXPIRED";
-    } else {
-        s->token_until_us = now + (int64_t)SESSION_S * US_PER_S;
-        code = action->op == WEB_ACTION_OP_RECORD ? start_take(action->take_id) : stop_take();
-    }
+    const char *code = fd != s->ws_fd                       ? "NOT_RECORDING"
+                       : action->op == WEB_ACTION_OP_RECORD ? start_take(action->take_id)
+                                                            : stop_take();
     unlock();
     return code;
 }
 
 static bool open_socket(httpd_req_t *req)
 {
-    char query[QUERY_BYTES], token[TOKEN_HEX + 1];
-    bool ok = httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-              httpd_query_key_value(query, "token", token, sizeof(token)) == ESP_OK;
-    if (!ok || !lock()) { return false; }
-    const int64_t now = esp_timer_get_time();
-    ok = s->token[0] != '\0' && strcmp(token, s->token) == 0 && now < s->token_until_us;
-    if (ok) {
-        const int old = s->ws_fd;
-        s->ws_fd = httpd_req_to_sockfd(req);
-        s->token_until_us = now + (int64_t)SESSION_S * US_PER_S;
-        s->dirty = true;
-        // One page at a time: a newer one takes over the socket (KEHOACH 10.7).
-        if (old >= 0 && old != s->ws_fd) { httpd_sess_trigger_close(s_server, old); }
-    }
+    if (!lock()) { return false; }
+    const int old = s->ws_fd;
+    s->ws_fd = httpd_req_to_sockfd(req);
+    s->dirty = true;
+    // One page at a time: a newer one takes over the socket (KEHOACH 10.7).
+    if (old >= 0 && old != s->ws_fd) { httpd_sess_trigger_close(s_server, old); }
     unlock();
-    return ok;
+    return true;
 }
 
 static esp_err_t on_socket(httpd_req_t *req)
 {
-    if (req->method == HTTP_GET) {
-        if (open_socket(req)) { return ESP_OK; }
-        send_ws_error(req, "TOKEN_EXPIRED");
-        return ESP_FAIL;
-    }
+    if (req->method == HTTP_GET) { return open_socket(req) ? ESP_OK : ESP_FAIL; }
     uint8_t body[BODY_BYTES];
     httpd_ws_frame_t frame = {0};
     if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) { return ESP_FAIL; }

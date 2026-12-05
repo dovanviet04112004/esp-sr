@@ -1,6 +1,6 @@
-/** The board's own page (KEHOACH 10.7): esp_http_server serves it, a PIN opens a session, one WebSocket
- * carries web_state out and web_action in, and a take of the board's work goes into q_vision as a journal
- * entry does.
+/** The board's own page (KEHOACH 10.7): esp_http_server serves it, one WebSocket carries web_state out and
+ * web_action in with no password, a take of the board's work goes into q_vision as a journal entry does, and
+ * the settings password (web/pin) opens a session for the settings.
  *  @ctx svc_web_init at boot, svc_web_step in trang_task; the handlers run in the httpd task
  */
 #pragma once
