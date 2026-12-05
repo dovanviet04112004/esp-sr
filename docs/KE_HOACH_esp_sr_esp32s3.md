@@ -5351,11 +5351,17 @@ Ba vai (chủ repo 03/12): hai vai cho người của đội và một vai cho n
 |---|---|---|
 | `ADMIN` | mọi việc của `ENGINEER`, cộng: tài khoản và vai, cài đặt hệ thống, nhật ký kiểm toán, xoá giọng theo yêu cầu, luật nhắc có hành động gửi lệnh xuống board | toàn hệ |
 | `ENGINEER` | thiết bị và lệnh xuống, câu và bộ lệnh, người nói và phiếu, thu và duyệt mẫu, nhập kho, phiên bản dữ liệu, job huấn luyện, model, phát hành và rollout, luật nhắc chỉ thông báo hay tạo việc | toàn hệ trừ tài khoản, cài đặt và kiểm toán |
-| `USER` | board của mình: trạng thái, cảm biến, ảnh và nhật ký, chụp ảnh và ghi nhật ký, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ thông báo hay tạo việc | board và mẫu của mình |
+| `USER` | board của mình: nối hay chưa, cảm biến, ảnh và nhật ký, chụp ảnh và ghi nhật ký, người nói của board, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ thông báo hay tạo việc; trên trang của board: Wi-Fi, Bluetooth (S31), âm lượng | board và mẫu của mình, không phần kỹ thuật |
 
 Luật: một hành động ghi nào cũng qua guard vai và guard phạm vi, và để lại một dòng kiểm toán (§10.14). `ADMIN` và
 `ENGINEER` thấy toàn hệ; `USER` chỉ thấy board mà `Device.ownerId` chỉ tới họ và mẫu của chính họ, và không bao giờ gửi
 lệnh tuỳ ý xuống board ngoài những việc màn hình của họ cho phép (thu mẫu, đổi bộ lệnh của board mình).
+
+**`USER` không thấy phần kỹ thuật** (chủ repo 05/12): ngưỡng model (`wake` và mọi `SET_CONFIG`), cập nhật firmware và
+model, phiên bản firmware, ảnh model, ảnh thị giác, chip, RAM và nhịp tim, mức âm thanh và độ lợi chỉ `ADMIN`, `ENGINEER`
+thấy và chỉnh, trên hệ web lẫn trang của board. Trang một board của `USER` chỉ có tên, nối hay chưa, lần cuối thấy, trang
+của board (địa chỉ, mật khẩu cài đặt), chụp ảnh, ảnh và nhật ký, cảm biến, người nói và sự kiện; `api` không gửi họ các
+trường kỹ thuật, nên giấu ở giao diện không phải là lớp chặn duy nhất.
 
 **Người dùng cuối dùng hai nơi.** Tài khoản `USER` do chính người ấy tạo qua link nhận máy (§10.6), hay do `ADMIN` tạo
 và gán board; với nó họ xem board của mình từ xa, thu mẫu và nhận nhắc việc trên hệ web. Đứng cạnh board, họ dùng web trên chính board (§10.7) cho cài đặt và thu mẫu tại chỗ
@@ -5572,15 +5578,16 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
   thì gửi, sai thì chấm rung và xoá. Lần đầu là hai nhóm **Bước 1 · Wi-Fi** và **Bước 2 · Liên kết tài khoản**.
 - **Cài đặt** (E16-T26), sau mật khẩu cài đặt, phiên 30 phút gia hạn mỗi lần dùng. Danh sách gốc như Cài đặt của iPhone,
   mỗi dòng một icon màu, tên, giá trị và dấu ›: **Wi-Fi** (mạng đang nối), **Bluetooth** chỉ ở S31, **âm lượng** là thanh
-  kéo ngay trong nhóm (thả tay thì board kêu một tiếng ở mức mới), **độ nhạy khi gọi** (ngưỡng `wake`; trang con có − + và
-  nút về mức ảnh model gieo), **giới thiệu** (mã board, bản firmware, ảnh model, ảnh thị giác, nối máy chủ chưa, thời gian
-  chạy, RAM nội còn, khối RAM nội lớn nhất, PSRAM còn) và **khoá cài đặt**. Trang Wi-Fi như iPhone: mạng đang nối có dấu ✓,
+  kéo ngay trong nhóm (thả tay thì board kêu một tiếng ở mức mới), **giới thiệu** (mã board, bản firmware, nối máy chủ
+  chưa) và **khoá cài đặt**. Trang là của người dùng cuối nên không có gì của kỹ sư (chủ repo 05/12): ngưỡng `wake` và
+  mọi ngưỡng model, cập nhật, ảnh model, RAM chỉ `ADMIN`, `ENGINEER` chỉnh và xem, trên hệ web (§10.4); board từ chối
+  mọi `SET` của trang ngoài âm lượng. Trang Wi-Fi như iPhone: mạng đang nối có dấu ✓,
   ổ khoá, icon sóng hình quạt và nút (i); nhóm **Mạng đã nhớ**; nhóm **Mạng** (các mạng quét được còn lại) có vòng xoay khi
   đang quét; dòng **Khác…** để gõ tên mạng ẩn. Bấm một mạng lạ có mật khẩu thì một tấm trượt lên, "Huỷ" bên trái, "Kết
   nối" bên phải, để nhập mật khẩu; mạng mở hay mạng đã nhớ thì nối ngay; nối hỏng thì một hộp thông báo nói vì sao. Nút (i)
   mở **thông tin mạng**: địa chỉ IP, mặt nạ mạng, router, DNS, kênh, BSSID, kiểu bảo mật, sóng, và **Quên mạng này** (§7.2).
-  Âm lượng và độ nhạy đi đúng đường `SET_CONFIG` của máy chủ (§7.3): trang gửi, `dieu_task` áp dụng, `net_task` ghi, nên
-  hai nơi đổi một giá trị như nhau. Không lên trang (tự quyết 05/12): broker, vì đổi sai là board mất đường về máy chủ mà không
+  Âm lượng đi đúng đường `SET_CONFIG` của máy chủ (§7.3): trang gửi, `dieu_task` áp dụng, `net_task` ghi, nên hai nơi đổi
+  một giá trị như nhau. Không lên trang (tự quyết 05/12): broker, vì đổi sai là board mất đường về máy chủ mà không
   ai cầm cáp sửa được, nên chỉ đổi bằng console (`make wifi-point`, §7.2); múi giờ, vì nó chỉ đặt ngày giờ file trên thẻ,
   theo `clock.tz`; bật tắt cảm biến, vì chúng bật lúc dựng (`APP_SENSORS_ENABLE`).
   **Bluetooth chỉ có ở S31** (chủ repo 05/12): ghép tai nghe ở trang của board S31, làm ở repo `esp-sr-s31`, cùng khuôn
