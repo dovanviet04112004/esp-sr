@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, DropdownMenu, LayerCard, LayerDialog } from "@cloudflare/kumo";
-import { ArrowRightIcon, CpuIcon, DotsThreeIcon, MicrophoneIcon, UserMinusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, DotsThreeIcon, MicrophoneIcon, UserMinusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -57,18 +57,13 @@ export function SpeakerBoardWork({ speakerId, canRecord }: { speakerId: string; 
     queryKey: SAMPLE_KEYS.sessions(`speakerId=${speakerId}&source=BOARD&open=true`),
     queryFn: () => api<Page<SessionRow>>(`/recording/sessions?speakerId=${speakerId}&source=BOARD&open=true&take=${kWorkTake}`),
   });
-  const [giving, setGiving] = useState(false);
   const [removing, setRemoving] = useState<SessionRow | null>(null);
   const rows = work.data?.rows ?? [];
   return (
     <LayerCard>
       <LayerCard.Secondary className="justify-between">
         <span>{t("speakerTitle")}</span>
-        {canRecord ? (
-          <Button variant="ghost" size="sm" icon={CpuIcon} onClick={() => setGiving(true)}>
-            {t("assignOne")}
-          </Button>
-        ) : null}
+
       </LayerCard.Secondary>
       <LayerCard.Primary className="p-0">
         {!work.data ? (
@@ -98,7 +93,6 @@ export function SpeakerBoardWork({ speakerId, canRecord }: { speakerId: string; 
           </ul>
         )}
       </LayerCard.Primary>
-      {giving ? <AssignToBoard speakerIds={[speakerId]} onClose={() => setGiving(false)} /> : null}
       <TakeOff
         who={removing ? { deviceId: removing.device?.deviceId ?? "", speakerId, name: words.speaker(removing.speaker), board: removing.device?.name ?? removing.device?.deviceId ?? "" } : null}
         onClose={() => setRemoving(null)}

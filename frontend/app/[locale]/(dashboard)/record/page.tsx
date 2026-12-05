@@ -1,202 +1,110 @@
 "use client";
 
-import { Banner, Button, cn, LayerCard, Meter, Select } from "@cloudflare/kumo";
-import { ArrowRightIcon, CheckCircleIcon, CpuIcon, StopCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { Banner, Button, cn, LayerCard, Meter } from "@cloudflare/kumo";
+import { CheckCircleIcon, CpuIcon, MicrophoneIcon, StopCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useState } from "react";
 
 import { mediaUrl } from "@/components/captures/shared";
-import { Recorder } from "@/components/recording/recorder";
-import {
-  SampleStatusPill,
-  StylePicker,
-  TakesPicker,
-  useSampleWords,
-  type PhraseRow,
-  type SampleStyle,
-  type SampleRow,
-  type SessionDetail,
-  type SessionRow,
-  type SessionSlot,
-  type SpeakerRow,
-} from "@/components/samples/shared";
+import { SampleStatusPill, useSampleWords, type SampleRow, type SessionDetail, type SessionRow, type SessionSlot } from "@/components/samples/shared";
+import { AssignToBoard } from "@/components/speakers/assign-dialog";
 import { Failed } from "@/components/ui/failed";
 import { useNotify } from "@/components/ui/notify";
 import { PageHeader } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
-import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
-import { useFault } from "@/lib/fault";
 import { SAMPLE_KEYS, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
-const DEFAULTS = { session: "", speaker: "" };
-// Every phrase: a value of its own, so the Select shows it as chosen, not as a hint.
-const ALL = "ALL";
-const KINDS = [ALL, "WAKE", "COMMAND"] as const;
-// Phrases one session may ask, as the api bounds it.
-const kPhrasesMax = 50;
-const kOpenShown = 5;
+const DEFAULTS = { session: "" };
+// Open work on every board: a few people at a time, so one page holds it.
+const kOpenShown = 50;
 const kPercent = 100;
-// A slot holding a sample accepted, waiting for a person or still being checked takes no other.
-const BUSY = new Set(["ACCEPTED", "REVIEW", "PENDING"]);
 
 const slotKey = (slot: Pick<SessionSlot, "phraseId" | "style" | "take">) => `${slot.phraseId}|${slot.style}|${slot.take}`;
 
 function Record() {
   const t = useTranslations("record");
   const [url, setUrl] = useUrlState(DEFAULTS);
+  const [giving, setGiving] = useState(false);
   return (
     <>
-      <PageHeader title={t("title")} description={url.session ? undefined : t("lead")} />
-      {url.session ? (
-        <Session id={url.session} onLeave={() => setUrl({ session: "" })} />
-      ) : (
-        <Start speakerId={url.speaker} onOpened={(id) => setUrl({ session: id, speaker: "" })} />
-      )}
+      <PageHeader
+        title={t("title")}
+        description={url.session ? undefined : t("lead")}
+        actions={
+          url.session ? undefined : (
+            <Button variant="primary" icon={MicrophoneIcon} onClick={() => setGiving(true)}>
+              {t("give")}
+            </Button>
+          )
+        }
+      />
+      {url.session ? <Session id={url.session} onLeave={() => setUrl({ session: "" })} /> : <OpenWork onOpen={(id) => setUrl({ session: id })} />}
+      {giving ? <AssignToBoard onClose={() => setGiving(false)} /> : null}
     </>
   );
 }
 
-/** Choose a speaker with a valid consent and the phrases, then open a session; or go back to one still open. */
-function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: string) => void }) {
+/** The work open on every board, newest first: who, on which board, how far (KEHOACH 10.7). */
+function OpenWork({ onOpen }: { onOpen: (id: string) => void }) {
   const t = useTranslations("record");
   const format = useFormatter();
-  const faultOf = useFault();
   const words = useSampleWords();
-  const [chosen, setChosen] = useState(speakerId);
-  const [kind, setKind] = useState<(typeof KINDS)[number]>(ALL);
-  const [styles, setStyles] = useState<SampleStyle[] | null>(null);
-  const [takes, setTakes] = useState<number | null>(null);
-  const defaults = useQuery({
-    queryKey: ["recording", "defaults"],
-    queryFn: () => api<{ styles: SampleStyle[]; takes: number }>("/recording/sessions/defaults"),
+  const open = useQuery({
+    queryKey: SAMPLE_KEYS.sessions("source=BOARD&open=true"),
+    queryFn: () => api<Page<SessionRow>>(`/recording/sessions?source=BOARD&open=true&take=${kOpenShown}`),
   });
-  const speakers = useQuery({ queryKey: ["speakers", "list", "consent=VALID"], queryFn: () => api<Page<SpeakerRow>>("/speakers?consent=VALID&take=100") });
-  const phrases = useQuery({
-    queryKey: ["phrases", "list", "active=true"],
-    queryFn: () => api<Page<PhraseRow>>(`/phrases?active=true&take=${kPhrasesMax}`),
-  });
-  const open = useQuery({ queryKey: SAMPLE_KEYS.sessions("open=true"), queryFn: () => api<Page<SessionRow>>(`/recording/sessions?open=true&take=${kOpenShown}`) });
-  const picked = (phrases.data?.rows ?? []).filter((one) => kind === ALL || one.kind === kind);
-  const speaker = chosen || speakers.data?.rows[0]?.id || "";
-  const pickedStyles = styles ?? defaults.data?.styles ?? [];
-  const pickedTakes = takes ?? defaults.data?.takes ?? 1;
-  const start = useMutation({
-    mutationFn: () =>
-      api<SessionDetail>("/recording/sessions", {
-        method: "POST",
-        json: { speakerId: speaker, phraseIds: picked.map((one) => one.id), styles: pickedStyles, takes: pickedTakes },
-      }),
-    onSuccess: (session) => onOpened(session.id),
-  });
-
+  const rows = open.data?.rows ?? [];
   return (
-    <div className="flex flex-col gap-6">
-      <LayerCard>
-        <LayerCard.Secondary>{t("newTitle")}</LayerCard.Secondary>
-        <LayerCard.Primary className="flex flex-col gap-4">
-          {speakers.isError || phrases.isError || defaults.isError ? (
-            <Failed onRetry={() => void Promise.all([speakers.refetch(), phrases.refetch(), defaults.refetch()])} />
-          ) : !speakers.data || !phrases.data || !defaults.data ? (
+    <LayerCard>
+      <LayerCard.Secondary>{open.data ? t("openCount", { count: open.data.total }) : t("openTitle")}</LayerCard.Secondary>
+      <LayerCard.Primary className="p-0">
+        {open.isError ? (
+          <div className="p-4">
+            <Failed onRetry={() => void open.refetch()} />
+          </div>
+        ) : !open.data ? (
+          <div className="p-4">
             <SkeletonLine minWidth={40} maxWidth={80} />
-          ) : speakers.data.rows.length === 0 ? (
-            <p className="m-0 text-pretty text-kumo-subtle">
-              {t("noSpeakers")}{" "}
-              <Link href="/speakers" className="text-kumo-link hover:underline">
-                {t("toSpeakers")}
-              </Link>
-            </p>
-          ) : (
-            <>
-              <Select
-                label={t("speaker")}
-                value={speaker}
-                onValueChange={(next) => setChosen(String(next ?? ""))}
-                items={Object.fromEntries(speakers.data.rows.map((one) => [one.id, words.speaker(one)]))}
-                className="w-full"
-              />
-              <Select
-                label={t("phrases")}
-                value={kind}
-                onValueChange={(next) => setKind((next as (typeof KINDS)[number] | null) ?? ALL)}
-                items={{ [ALL]: t("phrasesAll"), WAKE: t("phrasesWake"), COMMAND: t("phrasesCommand") }}
-                className="w-full"
-              />
-              <p className="m-0 text-sm text-pretty text-kumo-subtle">
-                {picked.length === 0 ? t("phrasesNone") : t("phrasesPicked", { count: picked.length, list: picked.slice(0, 4).map((one) => one.text).join(", ") })}
-              </p>
-              <StylePicker picked={pickedStyles} onChange={setStyles} />
-              <TakesPicker takes={pickedTakes} onChange={setTakes} />
-              <p className="m-0 rounded-lg bg-kumo-tint px-3 py-2.5 tabular-nums">
-                {t("sum", { phrases: picked.length, styles: pickedStyles.length, takes: pickedTakes, total: picked.length * pickedStyles.length * pickedTakes })}
-              </p>
-              {start.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(start.error)} /> : null}
-              <Button variant="primary" icon={ArrowRightIcon} className="self-start" loading={start.isPending} disabled={!speaker || picked.length === 0 || pickedStyles.length === 0} onClick={() => start.mutate()}>
-                {t("begin")}
-              </Button>
-            </>
-          )}
-        </LayerCard.Primary>
-      </LayerCard>
-      {open.data && open.data.rows.length > 0 ? (
-        <LayerCard>
-          <LayerCard.Secondary>{t("openTitle")}</LayerCard.Secondary>
-          <LayerCard.Primary className="p-0">
-            <ul className="m-0 flex list-none flex-col p-0">
-              {open.data.rows.map((one) => (
-                <li key={one.id} className="border-b border-kumo-hairline last:border-0">
-                  <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2 text-start hover:bg-kumo-tint" onClick={() => onOpened(one.id)}>
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate font-medium">{words.speaker(one.speaker)}</span>
-                      <span className="truncate text-sm text-kumo-subtle">
-                        {one.device ? t("onBoard", { board: one.device.name ?? one.device.deviceId }) : t("onPhone")} ·{" "}
-                        {format.dateTime(new Date(one.openedAt), { dateStyle: "short", timeStyle: "short" })}
-                      </span>
+          </div>
+        ) : rows.length === 0 ? (
+          <p className="m-0 p-4 text-pretty text-kumo-subtle">{t("openNone")}</p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col p-0">
+            {rows.map((one) => (
+              <li key={one.id} className="border-b border-kumo-hairline last:border-0">
+                <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2 text-start hover:bg-kumo-tint" onClick={() => onOpen(one.id)}>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate font-medium">{words.speaker(one.speaker)}</span>
+                    <span className="truncate text-sm text-kumo-subtle">
+                      {t("onBoard", { board: one.device?.name ?? one.device?.deviceId ?? "" })} ·{" "}
+                      {format.dateTime(new Date(one.openedAt), { dateStyle: "short", timeStyle: "short" })}
                     </span>
-                    <span className="shrink-0 text-sm tabular-nums">{t("progress", { done: one.done, total: one.total })}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </LayerCard.Primary>
-        </LayerCard>
-      ) : null}
-    </div>
+                  </span>
+                  <span className="shrink-0 text-sm tabular-nums">{t("progress", { done: one.done, total: one.total })}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </LayerCard.Primary>
+    </LayerCard>
   );
 }
 
-/** One session on a phone (KEHOACH 10.7): the slot to read now, large, with Thu and Xong; the result of the last take
- *  as it comes back over the socket; every slot below, so a rejected one is read again. */
+/** One person's work on a board: its progress, and every slot with the sample it holds and how that sample was judged. */
 function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
   const t = useTranslations("record");
   const words = useSampleWords();
   const notify = useNotify();
-  const faultOf = useFault();
   const cache = useQueryClient();
-  const [picked, setPicked] = useState<string | null>(null);
-  const [lastId, setLastId] = useState<string | null>(null);
+  const [shown, setShown] = useState<string | null>(null);
   const session = useQuery({ queryKey: SAMPLE_KEYS.session(id), queryFn: () => api<SessionDetail>(`/recording/sessions/${id}`) });
   const held = session.data;
   const open = held ? held.closedAt === null : false;
-  const byPhone = open && !held?.device;
-  const free = (held?.slots ?? []).filter((slot) => !slot.sample || !BUSY.has(slot.sample.status));
-  const current = byPhone ? (held?.slots.find((slot) => slotKey(slot) === picked && (!slot.sample || !BUSY.has(slot.sample.status))) ?? free[0] ?? null) : null;
-  const phraseOf = new Map((held?.phrases ?? []).map((one) => [one.id, one]));
-  const last = (held?.slots ?? []).map((slot) => slot.sample).find((sample) => sample?.id === lastId) ?? null;
-
-  const send = useMutation({
-    mutationFn: ({ slot, wav }: { slot: SessionSlot; wav: Blob }) =>
-      api<SampleRow>(`/recording/sessions/${id}/samples?phraseId=${slot.phraseId}&style=${slot.style}&take=${slot.take}`, { method: "POST", file: wav }),
-    onSuccess: (sample) => {
-      setLastId(sample.id);
-      setPicked(null);
-      void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.session(id) });
-    },
-    onError: (fell: unknown) => notify.failed(fell),
-  });
   const close = useMutation({
     mutationFn: () => api<SessionDetail>(`/recording/sessions/${id}/close`, { method: "POST" }),
     onSuccess: () => void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all }),
@@ -210,9 +118,7 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
     return <SkeletonLine minWidth={40} maxWidth={80} />;
   }
 
-  const phrase = current ? phraseOf.get(current.phraseId) : undefined;
-  const again = current?.sample?.status === "REJECTED" ? current.sample : null;
-  const index = current ? held.slots.findIndex((slot) => slotKey(slot) === slotKey(current)) + 1 : held.total;
+  const picked = held.slots.find((slot) => slotKey(slot) === shown)?.sample ?? null;
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -225,48 +131,24 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
             </span>
           ) : null}
         </span>
-        {open ? (
-          <Button variant="secondary" size="sm" icon={StopCircleIcon} loading={close.isPending} onClick={() => close.mutate()}>
-            {t("close")}
-          </Button>
-        ) : (
+        <span className="flex gap-2">
+          {open ? (
+            <Button variant="secondary" size="sm" icon={StopCircleIcon} loading={close.isPending} onClick={() => close.mutate()}>
+              {t("close")}
+            </Button>
+          ) : null}
           <Button variant="secondary" size="sm" onClick={onLeave}>
-            {t("another")}
+            {t("back")}
           </Button>
-        )}
+        </span>
       </div>
       <Meter label={t("progressLabel")} value={held.total === 0 ? 0 : (held.done / held.total) * kPercent} customValue={t("progress", { done: held.done, total: held.total })} />
-      {!open ? (
-        <Banner variant="default" icon={<CheckCircleIcon weight="fill" />} title={held.done === held.total ? t("finished") : t("closed")} description={t("closedHint")} />
-      ) : held.device ? (
-        <Banner
-          variant="default"
-          icon={<CpuIcon weight="fill" />}
-          title={t("atBoard")}
-          description={t("atBoardHint")}
-        />
-      ) : current && phrase ? (
-        <LayerCard>
-          <LayerCard.Secondary className="justify-between">
-            <span>{t("slotOf", { at: index, total: held.slots.length })}</span>
-            <span className="text-sm font-normal text-kumo-subtle">{held.takes > 1 ? t("take", { take: current.take, takes: held.takes }) : null}</span>
-          </LayerCard.Secondary>
-          <LayerCard.Primary className="flex flex-col items-center gap-5 py-8 text-center">
-            <span className="text-sm font-medium text-kumo-subtle">{t(`kind_${phrase.kind}`)}</span>
-            <p className="m-0 text-3xl font-semibold text-balance">{phrase.text}</p>
-            <p className="m-0 text-lg text-pretty">{t(`prompt_${current.style}`)}</p>
-            {again ? (
-              <Banner variant="alert" icon={<WarningCircleIcon weight="fill" />} title={t("readAgain")} description={[words.reason(again.reason), again.heard ? t("heard", { heard: again.heard }) : null].filter(Boolean).join(" · ")} />
-            ) : null}
-            <Recorder maxSeconds={held.maxSeconds} disabled={send.isPending} onTake={(wav) => send.mutate({ slot: current, wav })} />
-            {send.isPending ? <span className="text-sm text-kumo-subtle">{t("sending")}</span> : null}
-            {send.isError ? <span className="text-sm text-kumo-danger">{faultOf(send.error)}</span> : null}
-          </LayerCard.Primary>
-        </LayerCard>
+      {open ? (
+        <Banner variant="default" icon={<CpuIcon weight="fill" />} title={t("atBoard")} description={t("atBoardHint")} />
       ) : (
-        <Banner variant="default" icon={<CheckCircleIcon weight="fill" />} title={t("waiting")} description={t("waitingHint")} />
+        <Banner variant="default" icon={<CheckCircleIcon weight="fill" />} title={held.done === held.total ? t("finished") : t("closed")} description={t("closedHint")} />
       )}
-      {last ? <LastTake sample={last} /> : null}
+      {picked ? <SlotSample sample={picked} /> : null}
       <LayerCard>
         <LayerCard.Secondary>{t("slotsTitle")}</LayerCard.Secondary>
         <LayerCard.Primary className="p-0">
@@ -278,7 +160,7 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
                   {held.slots
                     .filter((slot) => slot.phraseId === one.id)
                     .map((slot) => (
-                      <SlotChip key={slotKey(slot)} slot={slot} current={current !== null && slotKey(slot) === slotKey(current)} onPick={byPhone ? () => setPicked(slotKey(slot)) : undefined} />
+                      <SlotChip key={slotKey(slot)} slot={slot} current={slotKey(slot) === shown} onPick={() => setShown(slotKey(slot))} />
                     ))}
                 </span>
               </li>
@@ -290,8 +172,8 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
   );
 }
 
-// A slot as a small button: its style and take, its state in colour, chosen to be read next when it is free.
-function SlotChip({ slot, current, onPick }: { slot: SessionSlot; current: boolean; onPick?: () => void }) {
+// A slot as a small button: its style and take, its state in colour; one holding a sample opens it above.
+function SlotChip({ slot, current, onPick }: { slot: SessionSlot; current: boolean; onPick: () => void }) {
   const t = useTranslations("record");
   const words = useSampleWords();
   const status = slot.sample?.status;
@@ -303,14 +185,13 @@ function SlotChip({ slot, current, onPick }: { slot: SessionSlot; current: boole
         : status === "REVIEW" || status === "PENDING"
           ? "border-kumo-warning text-kumo-warning"
           : "border-kumo-hairline text-kumo-subtle";
-  const free = !status || !BUSY.has(status);
   return (
     <button
       type="button"
-      disabled={!free || !onPick}
+      disabled={!slot.sample}
       onClick={onPick}
       title={status ? t(`slotState_${status}`) : t("slotFree")}
-      className={cn("min-h-8 rounded-full border px-2.5 text-xs font-medium", tone, current && "ring-2 ring-kumo-brand", free && onPick ? "hover:bg-kumo-tint" : "cursor-default")}
+      className={cn("min-h-8 rounded-full border px-2.5 text-xs font-medium", tone, current && "ring-2 ring-kumo-brand", slot.sample ? "hover:bg-kumo-tint" : "cursor-default")}
     >
       {words.style(slot.style)}
       {slot.take > 1 ? ` ${slot.take}` : ""}
@@ -318,14 +199,14 @@ function SlotChip({ slot, current, onPick }: { slot: SessionSlot; current: boole
   );
 }
 
-// The take just sent: checking, then its result, the words the machine heard, and a player to hear it back.
-function LastTake({ sample }: { sample: SampleRow }) {
+// The sample a slot holds: how it was judged, the words the machine heard, and a player to hear it back.
+function SlotSample({ sample }: { sample: SampleRow }) {
   const t = useTranslations("record");
   const words = useSampleWords();
   return (
     <LayerCard>
       <LayerCard.Secondary className="justify-between">
-        <span>{t("lastTitle")}</span>
+        <span>{t("sampleTitle")}</span>
         <SampleStatusPill status={sample.status} />
       </LayerCard.Secondary>
       <LayerCard.Primary className="flex flex-col gap-2">
@@ -346,7 +227,7 @@ function LastTake({ sample }: { sample: SampleRow }) {
   );
 }
 
-/** Thu mẫu: open a session for a speaker with a valid consent and read each phrase in each style (KEHOACH 10.7). */
+/** Thu mẫu: give recording work on the boards and follow it; every sample is recorded through a board (KEHOACH 10.7). */
 export default function RecordPage() {
   return (
     <Suspense>

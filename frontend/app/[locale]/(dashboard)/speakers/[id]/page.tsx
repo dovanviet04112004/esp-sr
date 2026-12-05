@@ -10,6 +10,7 @@ import { useState } from "react";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { consentBody, ConsentFields, consentReady, emptyConsent, type ConsentDraft } from "@/components/samples/consent-fields";
 import { ConsentPill, localDay, REGIONS, SPEAKER_KEYS, type Region, type SpeakerDetail } from "@/components/samples/shared";
+import { AssignToBoard } from "@/components/speakers/assign-dialog";
 import { SpeakerBoardWork } from "@/components/speakers/board-work";
 import { Failed } from "@/components/ui/failed";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -29,7 +30,6 @@ const NONE = "";
 export default function SpeakerPage() {
   const t = useTranslations("speakers");
   const format = useFormatter();
-  const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const { user } = useSession();
   const cache = useQueryClient();
@@ -37,6 +37,7 @@ export default function SpeakerPage() {
   const [editing, setEditing] = useState(false);
   const [signing, setSigning] = useState(false);
   const [erasing, setErasing] = useState(false);
+  const [giving, setGiving] = useState(false);
   const speaker = useQuery({ queryKey: SPEAKER_KEYS.one(id), queryFn: () => api<SpeakerDetail>(`/speakers/${id}`) });
   const held = speaker.data;
   useCrumb(held ? (held.name ?? held.code) : undefined);
@@ -69,7 +70,7 @@ export default function SpeakerPage() {
         meta={held ? <ConsentPill state={held.consent} /> : undefined}
         actions={
           held && held.consent === "VALID" ? (
-            <Button variant="primary" icon={MicrophoneIcon} onClick={() => router.push(`/record?speaker=${held.id}`)}>
+            <Button variant="primary" icon={MicrophoneIcon} onClick={() => setGiving(true)}>
               {t("record")}
             </Button>
           ) : undefined
@@ -120,6 +121,7 @@ export default function SpeakerPage() {
       >
         <div className="flex flex-col gap-6">
           {held && !erased ? <SpeakerBoardWork speakerId={held.id} canRecord={held.consent === "VALID"} /> : null}
+          {giving && held ? <AssignToBoard speakerIds={[held.id]} onClose={() => setGiving(false)} /> : null}
           <LayerCard>
             <LayerCard.Secondary>{t("samplesTitle")}</LayerCard.Secondary>
             <LayerCard.Primary className="flex flex-col gap-3">
