@@ -356,6 +356,7 @@ const CODE = {
   PIN_WRONG: "Sai mật khẩu cài đặt.",
   PIN_LOCKED: "Sai quá 5 lần. Thử lại sau 5 phút.",
   PIN_UNSET: "Board chưa có mật khẩu cài đặt.",
+  PAGE_TAKEN: "Mỗi lúc chỉ một máy mở được trang của board. Bấm Dùng ở đây để mở lại trên máy này; máy kia sẽ thôi.",
 };
 const REASON = {
   NOTHING_HEARD: "máy không nghe ra chữ nào", WRONG_WORDS: "đọc khác câu mẫu", PERSON: "người duyệt bỏ",
@@ -398,6 +399,7 @@ let apOffAt = 0;
 let claimAskedAt = 0;
 let alertYes = null;
 let scanAsked = false;
+let taken = false;
 
 function show(id, on) {
   $(id).classList.toggle("hidden", !on);
@@ -428,13 +430,16 @@ function connect() {
   socket = new WebSocket("ws://" + location.host + "/api/ws");
   socket.onmessage = (event) => {
     const body = JSON.parse(event.data);
-    if (body.code !== undefined && body.online === undefined) onError(body.code); else onState(body);
+    if (body.code === "PAGE_TAKEN") taken = true;
+    else if (body.code !== undefined && body.online === undefined) onError(body.code); else onState(body);
   };
   socket.onclose = () => {
     socket = null;
     setOnline(null);
     renderAway();
-    retry = setTimeout(connect, 2000);
+    // A page another took over stays away, or the two would take the socket from each other for ever.
+    if (taken) showAlert("Trang đang mở ở máy khác", CODE.PAGE_TAKEN, () => { taken = false; connect(); }, "Dùng ở đây");
+    else retry = setTimeout(connect, 2000);
   };
 }
 

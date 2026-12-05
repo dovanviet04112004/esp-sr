@@ -82,7 +82,8 @@ typedef struct {
     svc_web_settings_t settings;
     svc_web_headset_t headset;
     bool has_headset;
-    int ws_fd; // the page's WebSocket; -1 when none
+    int ws_fd;    // the page's WebSocket; -1 when none
+    int taken_fd; // a page taken over, still to be told; -1: none
     bool dirty;
     char refusal[sizeof(((web_error_t *)NULL)->code)]; // for trang_task to send
 } page_t;
@@ -433,8 +434,11 @@ static bool open_socket(httpd_req_t *req)
     const int old = s->ws_fd;
     s->ws_fd = fd;
     s->dirty = true;
-    // One page at a time: a newer one takes over the socket (KEHOACH 10.7).
-    if (old >= 0 && old != s->ws_fd) { httpd_sess_trigger_close(s_server, old); }
+    // One page at a time: a newer one takes the socket, and trang_task tells the older why (KEHOACH 10.7).
+    if (old >= 0 && old != fd) {
+        if (s->taken_fd >= 0) { httpd_sess_trigger_close(s_server, s->taken_fd); }
+        s->taken_fd = old;
+    }
     unlock();
     return true;
 }
@@ -472,6 +476,7 @@ static void on_close(httpd_handle_t server, int fd)
     (void)server;
     if (lock()) {
         if (s->ws_fd == fd) { s->ws_fd = -1; }
+        if (s->taken_fd == fd) { s->taken_fd = -1; }
         unlock();
     }
     close(fd);
@@ -506,6 +511,7 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg)
     s->pin = cfg->pin;
     s->settings = cfg->settings;
     s->ws_fd = -1;
+    s->taken_fd = -1;
     httpd_config_t server = HTTPD_DEFAULT_CONFIG();
     server.stack_size = STACK_BYTES;
     // PSRAM: internal RAM at link up is one block short of detect's loan (KEHOACH 10.7).
@@ -883,12 +889,18 @@ void svc_web_step(void)
     char refusal[sizeof(s->refusal)];
     strlcpy(refusal, s->refusal, sizeof(refusal));
     s->refusal[0] = '\0';
+    const int taken = s->taken_fd;
+    s->taken_fd = -1;
     const bool due = fd >= 0 && (s->dirty || ticking);
     if (due) {
         fill_state(now);
         s->dirty = false;
     }
     unlock();
+    if (taken >= 0) {
+        push(taken, "PAGE_TAKEN");
+        httpd_sess_trigger_close(s_server, taken);
+    }
     if (fd >= 0 && refusal[0] != '\0') { push(fd, refusal); }
     if (!due) { return; }
     s_pushed_us = now;
