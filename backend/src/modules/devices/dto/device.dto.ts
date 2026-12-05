@@ -1,10 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { DeviceStatus } from "@prisma/client";
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -329,6 +330,15 @@ export class ListDevicesDto extends OffsetPageDto {
   @IsOptional()
   @IsUUID()
   group?: string;
+
+  @ApiPropertyOptional({
+    description: "true: chỉ board thu mẫu được, đã trong sổ và có loại board trong RECORDING_BOARDS của api (KẾ HOẠCH §10.7)",
+    example: true,
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (value === "true" ? true : value === "false" ? false : value))
+  @IsBoolean()
+  recording?: boolean;
 }
 
 export class DevicePageView {

@@ -131,6 +131,7 @@ function plainView(view: DeviceView): DeviceView {
 export class DevicesService {
   private readonly log = new Logger(DevicesService.name);
   private readonly otaWaitMs: number;
+  private readonly recordingBoards: string[];
 
   constructor(
     private readonly db: PrismaService,
@@ -140,6 +141,7 @@ export class DevicesService {
     config: ConfigService<Env, true>,
   ) {
     this.otaWaitMs = config.get("OTA_WAIT_SECONDS", { infer: true }) * MS_PER_S;
+    this.recordingBoards = config.get("RECORDING_BOARDS", { infer: true }).split(",");
   }
 
   /** One page of the boards this viewer may see, waiting ones first, matched and filtered in SQL (KEHOACH 10.12). */
@@ -153,6 +155,7 @@ export class DevicesService {
         query.chip ? { chip: query.chip } : {},
         query.commandSetId ? { commandSetId: query.commandSetId } : {},
         query.group ? { groups: { some: { groupId: query.group } } } : {},
+        query.recording ? { status: "ACTIVE", board: { in: this.recordingBoards } } : {},
         named ? { deviceId: { in: named } } : {},
       ],
     };

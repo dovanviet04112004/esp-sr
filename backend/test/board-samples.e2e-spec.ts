@@ -267,7 +267,17 @@ describe("recording work given to boards and done on their own page (e2e)", () =
       "the styles and takes picked, two phrases × two styles × two takes",
     );
     assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, styles: ["SHOUT"] })).status, 400);
-    assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [] })).status, 400, "no board, nothing to give");
+    const bare = await as("engineer").post("/api/recording/work").send({ deviceIds: [], dryRun: true });
+    assert.deepEqual([bare.status, bare.body.phrases, bare.body.given], [200, 2, 0], "what each person reads shows before any board is picked");
+    const nothing = await as("engineer").post("/api/recording/work").send({ deviceIds: [] });
+    assert.deepEqual([nothing.status, nothing.body.message, nothing.body.fields], [400, "VALIDATION_FAILED", ["deviceIds"]], "no board, nothing to give");
+    const recording = await as("engineer").get(`/api/devices?recording=true&search=${run}`);
+    assert.equal(recording.status, 200, recording.text);
+    assert.deepEqual(
+      (recording.body.rows as { deviceId: string }[]).map((one) => one.deviceId).sort(),
+      [board, boardFull].sort(),
+      "only boards whose page records",
+    );
     assert.equal((await as("owner").post("/api/recording/work").send({ deviceIds: [board] })).status, 403, "an owner gives no work");
 
     const given = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, boardFull] });
@@ -285,6 +295,9 @@ describe("recording work given to boards and done on their own page (e2e)", () =
       (open.body.rows as { device: { deviceId: string }; people: number; phrases: number }[]).map((one) => [one.device.deviceId, one.people, one.phrases]),
       [[board, 0, 2]],
     );
+    const both = await as("engineer").get(`/api/recording/work?open=true&deviceIds=${board},${boardFull},${boardB}`);
+    assert.equal(both.status, 200, both.text);
+    assert.deepEqual((both.body.rows as { device: { deviceId: string } }[]).map((one) => one.device.deviceId).sort(), [board, boardFull].sort());
   });
 
   it("signs people up on the board's page: a new name is a new speaker with the consent ticked, the same one again is the same person", async () => {

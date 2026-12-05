@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OnEvent } from "@nestjs/event-emitter";
 import type { BoardTake, BoardWork, PhraseKind, Prisma, SampleStyle, Speaker } from "@prisma/client";
@@ -114,6 +114,9 @@ export class BoardWorkService {
   /** Give one piece of work to many boards: each board's last open work closes, its recorders with a valid consent get
    *  their part at once, and boards that are not in the registry or cannot record are left out. */
   async give(body: GiveWorkDto, viewer: Viewer): Promise<GiveWorkView> {
+    if (body.deviceIds.length === 0 && !body.dryRun) {
+      throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["deviceIds"] });
+    }
     const phrases = await this.phrasesOf(body.phrases ?? "ALL");
     if (phrases.length === 0) {
       throw new ConflictException("PHRASES_NONE");
@@ -198,6 +201,7 @@ export class BoardWorkService {
     const where: Prisma.BoardWorkWhereInput = {
       ...(query.open === undefined ? {} : { closedAt: query.open ? null : { not: null } }),
       ...(query.deviceId ? { deviceId: query.deviceId } : {}),
+      ...(query.deviceIds ? { deviceId: { in: query.deviceIds } } : {}),
     };
     const [rows, total] = await Promise.all([
       this.db.boardWork.findMany({ where, orderBy: [{ openedAt: "desc" }, { id: "desc" }], skip: query.skip, take: query.take, include: WORK_HELD }),

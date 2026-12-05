@@ -181,9 +181,12 @@ export const WORK_PHRASES = ["ALL", "WAKE", "COMMAND"] as const;
 export type WorkPhrases = (typeof WORK_PHRASES)[number];
 
 export class GiveWorkDto extends SessionStylesDto {
-  @ApiProperty({ type: [String], description: `Các board nhận việc, 1 tới ${BATCH_MAX}`, example: ["sr-30eda01e4630"] })
+  @ApiProperty({
+    type: [String],
+    description: `Các board nhận việc, tới ${BATCH_MAX}; trống chỉ khi dryRun, để xem mỗi người đọc bao nhiêu trước khi chọn board`,
+    example: ["sr-30eda01e4630"],
+  })
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(BATCH_MAX)
   @ArrayUnique()
   @Matches(DEVICE_ID, { each: true })
@@ -275,6 +278,18 @@ export class ListWorkDto extends OffsetPageDto {
   @IsOptional()
   @Matches(DEVICE_ID)
   deviceId?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    description: `Chỉ việc của các board này, mã cách nhau bằng dấu phẩy, tới ${BATCH_MAX} board`,
+    example: "sr-30eda01e4630,sr-30eda01e4631",
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === "string" ? value.split(",").filter(Boolean) : value))
+  @IsArray()
+  @ArrayMaxSize(BATCH_MAX)
+  @Matches(DEVICE_ID, { each: true })
+  deviceIds?: string[];
 }
 
 export class WorkView {
