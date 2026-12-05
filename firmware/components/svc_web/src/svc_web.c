@@ -90,8 +90,6 @@ typedef struct {
 static svc_web_config_t s_cfg;
 static char s_device_id[sizeof(((web_state_t *)NULL)->device_id)];
 static char s_fw[sizeof(((web_state_status_t *)NULL)->fw)];
-static char s_models[sizeof(((web_state_status_t *)NULL)->models)];
-static char s_vision[sizeof(((web_state_status_t *)NULL)->vision)];
 static httpd_handle_t s_server;
 static SemaphoreHandle_t m_web;
 static StaticSemaphore_t s_web_mutex;
@@ -354,14 +352,13 @@ static const char *ask_headset(const web_action_t *action)
 // The page's settings take the server's path: dieu_task applies them, net_task writes them (KEHOACH 7.3).
 static const char *ask_setting(const web_action_t *action, const svc_web_settings_t *bounds)
 {
-    const bool wake = action->key == WEB_ACTION_KEY_WAKE_TH;
-    const uint16_t lo = wake ? bounds->wake_min_permille : bounds->volume_min_percent;
-    const uint16_t hi = wake ? bounds->wake_max_permille : PERCENT_FULL;
+    const uint16_t lo = bounds->volume_min_percent;
+    const uint16_t hi = PERCENT_FULL;
     if (!action->has_key || !action->has_value || action->value < lo || action->value > hi) {
         return "SET_REFUSED";
     }
     device_cmd_t cmd = {.op = DEVICE_CMD_OP_SET_CONFIG, .has_key = true, .has_value = true};
-    strlcpy(cmd.key, wake ? "kws/wake_th" : "speak/volume", sizeof(cmd.key));
+    strlcpy(cmd.key, "speak/volume", sizeof(cmd.key));
     cmd.value = action->value;
     return xQueueSend(s_cfg.cmd, &cmd, 0) == pdTRUE ? NULL : "BOARD_BUSY";
 }
@@ -465,8 +462,6 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg)
     s_cfg = *cfg;
     copy_or_empty(s_device_id, sizeof(s_device_id), cfg->device_id);
     copy_or_empty(s_fw, sizeof(s_fw), cfg->fw);
-    copy_or_empty(s_models, sizeof(s_models), cfg->models);
-    copy_or_empty(s_vision, sizeof(s_vision), cfg->vision_image);
     m_web = xSemaphoreCreateMutexStatic(&s_web_mutex);
     s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_SPIRAM);
     s_plan_in = heap_caps_malloc(sizeof(*s_plan_in), MALLOC_CAP_SPIRAM);
@@ -525,7 +520,6 @@ void svc_web_set_pin(uint32_t pin)
 void svc_web_note_setting(svc_web_setting_t setting, uint16_t value)
 {
     if (s == NULL || !lock()) { return; }
-    if (setting == SVC_WEB_WAKE_TH) { s->settings.wake_permille = value; }
     if (setting == SVC_WEB_VOLUME) { s->settings.volume_percent = (uint8_t)value; }
     s->dirty = true;
     unlock();
@@ -742,18 +736,10 @@ static void fill_headset(void)
     }
 }
 
-static void fill_status(int64_t now)
+static void fill_status(void)
 {
     web_state_status_t *out = &s_state->status;
     strlcpy(out->fw, s_fw, sizeof(out->fw));
-    out->has_models = s_models[0] != '\0';
-    strlcpy(out->models, s_models, sizeof(out->models));
-    out->has_vision = s_vision[0] != '\0';
-    strlcpy(out->vision, s_vision, sizeof(out->vision));
-    out->uptime_s = (uint32_t)(now / US_PER_S);
-    out->internal_free_bytes = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-    out->internal_largest_bytes = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
-    out->psram_free_bytes = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
 }
 
 static void fill_state(int64_t now)
@@ -785,15 +771,11 @@ static void fill_state(int64_t now)
     fill_networks();
     fill_claim(now);
     s_state->settings = (web_state_settings_t){
-        .wake_th = s->settings.wake_permille,
-        .wake_seed = s->settings.wake_seed_permille,
-        .wake_min = s->settings.wake_min_permille,
-        .wake_max = s->settings.wake_max_permille,
         .volume = s->settings.volume_percent,
         .volume_min = s->settings.volume_min_percent,
     };
     fill_headset();
-    fill_status(now);
+    fill_status();
 }
 
 static void push(int fd)

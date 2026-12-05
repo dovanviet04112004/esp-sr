@@ -538,9 +538,6 @@ static bool take_wake(const device_cmd_t *cmd, app_config_save_t *save)
         svc_listen_request_wake((uint16_t)cmd->value) != ESP_OK) {
         return false;
     }
-#if CONFIG_APP_WEB_ENABLE
-    svc_web_note_setting(SVC_WEB_WAKE_TH, (uint16_t)cmd->value);
-#endif
     *save = (app_config_save_t){
         .ns = STORAGE_NS_KWS, .key = STORAGE_KEY_WAKE_TH, .value = (uint32_t)cmd->value, .bytes = 2};
     return true;
@@ -901,20 +898,14 @@ static void save_config(const app_wiring_t *w, const app_config_save_t *save)
 #if CONFIG_APP_WEB_ENABLE
 static svc_web_settings_t web_settings(void)
 {
-    svc_web_settings_t settings = {.wake_permille = CONFIG_SVC_LISTEN_WAKE_PERMILLE,
-                                   .wake_min_permille = CONFIG_APP_WAKE_MIN_PERMILLE,
-                                   .wake_max_permille = CONFIG_APP_WAKE_MAX_PERMILLE,
-                                   .volume_percent = VOLUME_FULL_PERCENT,
+    svc_web_settings_t settings = {.volume_percent = VOLUME_FULL_PERCENT,
                                    .volume_min_percent = CONFIG_APP_VOLUME_MIN_PERCENT};
-    (void)sys_storage_get_u16(STORAGE_NS_KWS, STORAGE_KEY_WAKE_TH, &settings.wake_permille);
-    settings.wake_seed_permille = settings.wake_permille;
-    (void)sys_storage_get_u16(STORAGE_NS_KWS, STORAGE_KEY_WAKE_SEED, &settings.wake_seed_permille);
     (void)sys_storage_get_u8(STORAGE_NS_SPEAK, STORAGE_KEY_VOLUME, &settings.volume_percent);
     return settings;
 }
 
 // Ahead of any address: the board's own Wi-Fi needs the page while it has no network (KEHOACH 7.2).
-static void start_web(const app_wiring_t *w, const char *device_id, const status_t *report)
+static void start_web(const app_wiring_t *w, const char *device_id)
 {
     uint32_t pin = 0;
     if (sys_storage_get_u32(STORAGE_NS_WEB, STORAGE_KEY_WEB_PIN, &pin) != ESP_OK) { pin = 0; }
@@ -930,8 +921,6 @@ static void start_web(const app_wiring_t *w, const char *device_id, const status
         .claim = w->claim,
         .device_id = device_id,
         .fw = esp_app_get_description()->version,
-        .models = report->has_models ? report->models : NULL,
-        .vision_image = report->has_vision ? report->vision : NULL,
         .pin = pin,
         .settings = web_settings(),
     };
@@ -1004,7 +993,7 @@ static void net_task(void *arg)
     app_health_status(&report);
     const esp_err_t up = net_wifi_init(w->system, named ? device_id : NULL);
 #if CONFIG_APP_WEB_ENABLE
-    if (up == ESP_OK) { start_web(w, named ? device_id : "", &report); }
+    if (up == ESP_OK) { start_web(w, named ? device_id : ""); }
 #endif
     const esp_err_t saved = up == ESP_OK ? net_wifi_apply() : up;
     if (saved == ESP_ERR_NOT_FOUND) { ESP_LOGW(TAG, "no wifi/ssid yet: the page or wifi set <ssid> <pass>"); }

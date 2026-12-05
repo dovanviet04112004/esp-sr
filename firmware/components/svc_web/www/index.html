@@ -11,14 +11,14 @@
   --bg: #f2f2f7; --cell: #ffffff; --press: #d1d1d6; --sep: rgba(60, 60, 67, .29); --text: #000000;
   --subtle: rgba(60, 60, 67, .6); --faint: rgba(60, 60, 67, .3); --tint: #007aff; --good: #34c759; --warn: #ff9500;
   --bad: #ff3b30; --fill: rgba(120, 120, 128, .16); --bar: rgba(249, 249, 249, .94); --note: #e5f0ff;
-  --purple: #5856d6; --gray: #8e8e93; --red: #ff3b30;
+  --gray: #8e8e93; --red: #ff3b30;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #000000; --cell: #1c1c1e; --press: #3a3a3c; --sep: rgba(84, 84, 88, .65); --text: #ffffff;
     --subtle: rgba(235, 235, 245, .6); --faint: rgba(235, 235, 245, .3); --tint: #0a84ff; --good: #30d158;
     --warn: #ff9f0a; --bad: #ff453a; --fill: rgba(120, 120, 128, .32); --bar: rgba(30, 30, 30, .94); --note: #0b2545;
-    --purple: #5e5ce6; --gray: #8e8e93; --red: #ff453a;
+    --gray: #8e8e93; --red: #ff453a;
   }
 }
 * { box-sizing: border-box; }
@@ -79,7 +79,7 @@ button.cell:active:not(:disabled) { background: var(--press); }
 .icon { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 29px; height: 29px;
   border-radius: 7px; color: #fff; }
 .icon svg { width: 19px; height: 19px; }
-.icon.blue { background: var(--tint); } .icon.purple { background: var(--purple); } .icon.gray { background: var(--gray); }
+.icon.blue { background: var(--tint); } .icon.gray { background: var(--gray); }
 .info { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 32px;
   margin: -6px -6px -6px 0; border: 0; border-radius: 50%; background: none; color: var(--tint); }
 .info svg { width: 22px; height: 22px; }
@@ -104,11 +104,6 @@ button.cell:active:not(:disabled) { background: var(--press); }
 .slider svg { flex-shrink: 0; width: 18px; height: 18px; }
 .slider svg.loud { width: 24px; height: 24px; }
 input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
-.stepper { display: flex; align-items: center; justify-content: center; gap: 22px; padding: 14px 0; }
-.stepper output { min-width: 96px; font-size: 34px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
-.stepper button { width: 54px; height: 54px; border: 0; border-radius: 50%; background: var(--fill); color: var(--tint);
-  font-size: 28px; }
-.stepper button:disabled { color: var(--faint); }
 .passcode { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 48px 16px 0; text-align: center; }
 .passcode h2 { margin: 0; font-size: 20px; font-weight: 600; }
 .dots { position: relative; display: flex; gap: 18px; padding: 10px; }
@@ -276,7 +271,6 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
     <p class="group-foot">Thả tay là board kêu một tiếng ở mức mới. Không tắt hẳn được: board kêu trước mỗi lần thu để người đứng cạnh biết.</p>
     <div class="space"></div>
     <div class="group icons">
-      <button id="rowWake" class="cell" type="button"><span class="icon purple"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="label">Độ nhạy khi gọi</span><span id="rowWakeValue" class="value"></span><svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="m1.5 1.5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="rowAbout" class="cell" type="button"><span class="icon gray"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="1.6" fill="currentColor"/><path d="M12 11v8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="label">Giới thiệu</span><span class="value"></span><svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="m1.5 1.5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
     <div class="space"></div>
@@ -290,23 +284,6 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
     <div class="space"></div>
     <div class="group"><button id="forget" class="cell danger" type="button">Quên mạng này</button></div>
     <p class="group-foot">Board không tự nối lại mạng đã quên; muốn dùng lại thì chọn nó và nhập mật khẩu.</p>
-  </section>
-
-  <section id="vWake" class="hidden" aria-label="Độ nhạy khi gọi">
-    <div class="space"></div>
-    <div class="group">
-      <div class="stepper">
-        <button id="wakeDown" type="button" aria-label="Giảm">−</button>
-        <output id="wakeText" aria-live="polite"></output>
-        <button id="wakeUp" type="button" aria-label="Tăng">+</button>
-      </div>
-    </div>
-    <p class="group-foot">Số cao: ít gọi nhầm nhưng phải gọi rõ hơn. Số thấp: dễ gọi hơn nhưng dễ tự thức vì tiếng khác.</p>
-    <div class="space"></div>
-    <div class="group">
-      <button id="wakeSeed" class="cell link" type="button"></button>
-      <button id="wakeSave" class="cell link strong" type="button">Lưu</button>
-    </div>
   </section>
 
   <section id="vAbout" class="hidden" aria-label="Giới thiệu"><div id="about"></div></section>
@@ -393,9 +370,9 @@ const WIFI_FAILED = {
   TIMEOUT: ["Không nối được", (name) => "“" + name + "” không cấp địa chỉ trong 20 giây. Thử lại hay chọn mạng khác."],
 };
 const SECURITY = { OPEN: "Mạng mở", WEP: "WEP", WPA: "WPA", WPA2: "WPA2", WPA3: "WPA3", WPA2_WPA3: "WPA2/WPA3", OTHER: "Khác" };
-const PARENT = { wifi: "set", info: "wifi", wake: "set", about: "set", bt: "set" };
+const PARENT = { wifi: "set", info: "wifi", about: "set", bt: "set" };
 const TITLE = { setup: "Cài đặt board", rec: "Thu mẫu", set: "Cài đặt", lock: "Cài đặt", wifi: "Wi-Fi", info: "",
-  wake: "Độ nhạy khi gọi", about: "Giới thiệu", bt: "Bluetooth" };
+  about: "Giới thiệu", bt: "Bluetooth" };
 const CLAIM_WAIT_MS = 15000;
 const SVG = "http://www.w3.org/2000/svg";
 // The Wi-Fi fan: the dot, then one arc more for each step of signal, as phones draw it.
@@ -417,7 +394,6 @@ let pending = null;
 let sheetNet = null;
 let joinAsked = null;
 let joinShown = null;
-let wakeDraft = null;
 let apOffAt = 0;
 let claimAskedAt = 0;
 let alertYes = null;
@@ -583,7 +559,7 @@ function render() {
   const at = route();
   const sub = parentOf(at) !== undefined;
   for (const [id, name] of [["vSetup", "setup"], ["vRec", "rec"], ["vLock", "lock"], ["vSet", "set"], ["vWifi", "wifi"],
-    ["vInfo", "info"], ["vWake", "wake"], ["vAbout", "about"], ["vBt", "bt"]]) show(id, at === name);
+    ["vInfo", "info"], ["vAbout", "about"], ["vBt", "bt"]]) show(id, at === name);
   show("tabbar", state.pinSet || hasWork());
   $("tabRec").setAttribute("aria-selected", String(tab === "rec"));
   $("tabSet").setAttribute("aria-selected", String(tab !== "rec"));
@@ -601,7 +577,6 @@ function render() {
   if (at === "rec") renderRecording();
   if (at === "set") renderRoot();
   if (at === "info") renderInfo();
-  if (at === "wake") renderWake();
   if (at === "about") renderAbout();
   if (at === "bt") renderBt();
   if (!scanAsked && (at === "setup" || at === "wifi")) scanAsked = send({ op: "SCAN" });
@@ -922,41 +897,14 @@ function renderRoot() {
   volume.max = "100";
   if (document.activeElement !== volume) volume.value = String(settings.volume);
   volume.setAttribute("aria-valuetext", volume.value + "%");
-  $("rowWakeValue").textContent = String(settings.wakeTh);
-}
-
-function renderWake() {
-  const settings = state.settings;
-  const wake = wakeDraft !== null ? wakeDraft : settings.wakeTh;
-  $("wakeText").textContent = String(wake);
-  $("wakeDown").disabled = wake <= settings.wakeMin;
-  $("wakeUp").disabled = wake >= settings.wakeMax;
-  $("wakeSave").disabled = wakeDraft === null || wakeDraft === settings.wakeTh;
-  $("wakeSeed").textContent = "Về mức của model (" + settings.wakeSeed + ")";
-  $("wakeSeed").disabled = wake === settings.wakeSeed;
-}
-
-function size(bytes) {
-  return bytes >= 1048576 ? (bytes / 1048576).toLocaleString("vi-VN", { maximumFractionDigits: 1 }) + " MB"
-    : Math.round(bytes / 1024).toLocaleString("vi-VN") + " KB";
-}
-
-function ran(seconds) {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  return hours >= 48 ? Math.floor(hours / 24) + " ngày" : hours > 0 ? hours + " giờ " + minutes + " phút" : minutes + " phút";
 }
 
 function renderAbout() {
   const status = state.status;
   const holder = $("about");
   holder.replaceChildren();
-  const head = [["Mã board", state.deviceId, true], ["Firmware", status.fw, true], ["Ảnh model", status.models || "—", true]];
-  if (status.vision) head.push(["Ảnh thị giác", status.vision, true]);
-  factsGroup(holder, head);
-  factsGroup(holder, [["Máy chủ", state.online ? "Đang nối" : "Chưa nối"], ["Chạy được", ran(status.uptimeS)]]);
-  factsGroup(holder, [["RAM nội còn", size(status.internalFreeBytes)],
-    ["Khối RAM nội lớn nhất", size(status.internalLargestBytes)], ["PSRAM còn", size(status.psramFreeBytes)]]);
+  factsGroup(holder, [["Mã board", state.deviceId, true], ["Firmware", status.fw, true],
+    ["Máy chủ", state.online ? "Đang nối" : "Chưa nối"]]);
 }
 
 function renderBt() {
@@ -1116,13 +1064,6 @@ async function login(pin) {
   render();
 }
 
-function stepWake(delta) {
-  const settings = state.settings;
-  const now = wakeDraft !== null ? wakeDraft : settings.wakeTh;
-  wakeDraft = Math.min(settings.wakeMax, Math.max(settings.wakeMin, Math.round((now + delta) / 10) * 10));
-  render();
-}
-
 $("record").addEventListener("click", () => {
   const takeId = $("record").dataset.take;
   quiet($("recMsg"));
@@ -1149,7 +1090,6 @@ $("tabSet").addEventListener("click", () => {
 $("back").addEventListener("click", () => go(parentOf(route()) || "set"));
 $("rowWifi").addEventListener("click", () => go("wifi"));
 $("rowBt").addEventListener("click", () => go("bt"));
-$("rowWake").addEventListener("click", () => { wakeDraft = null; go("wake"); });
 $("rowAbout").addEventListener("click", () => go("about"));
 $("lock").addEventListener("click", () => { forgetToken(); page = "set"; render(); });
 $("forget").addEventListener("click", () => showAlert("Quên mạng “" + infoSsid + "”?",
@@ -1184,13 +1124,6 @@ $("pin").addEventListener("input", () => {
 $("dots").addEventListener("click", () => $("pin").focus());
 $("volume").addEventListener("input", () => $("volume").setAttribute("aria-valuetext", $("volume").value + "%"));
 $("volume").addEventListener("change", () => { send({ op: "SET", key: "VOLUME", value: Number($("volume").value) }); });
-$("wakeDown").addEventListener("click", () => stepWake(-10));
-$("wakeUp").addEventListener("click", () => stepWake(10));
-$("wakeSeed").addEventListener("click", () => { wakeDraft = state.settings.wakeSeed; render(); });
-$("wakeSave").addEventListener("click", () => {
-  if (wakeDraft !== null && send({ op: "SET", key: "WAKE_TH", value: wakeDraft })) wakeDraft = null;
-  render();
-});
 setInterval(renderAway, 1000);
 connect();
 </script>

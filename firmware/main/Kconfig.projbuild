@@ -57,14 +57,14 @@ menu "esp-sr application"
             raises its own Wi-Fi.
 
     config APP_WAKE_MIN_PERMILLE
-        int "Lowest wake threshold the page or SET_CONFIG may set"
+        int "Lowest wake threshold SET_CONFIG may set"
         range 1 1000
         default 500
         help
             KEHOACH 7.3. Below this the board wakes at noise all day.
 
     config APP_WAKE_MAX_PERMILLE
-        int "Highest wake threshold the page or SET_CONFIG may set"
+        int "Highest wake threshold SET_CONFIG may set"
         range 1 1000
         default 980
         help

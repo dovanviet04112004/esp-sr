@@ -23,15 +23,10 @@ extern "C" {
 #define SVC_WEB_HEADSET_NAME_BYTES 32
 
 typedef enum {
-    SVC_WEB_WAKE_TH = 0, // kws/wake_th, permille
-    SVC_WEB_VOLUME,      // speak/volume, percent
+    SVC_WEB_VOLUME = 0, // speak/volume, percent; the page sets nothing else
 } svc_web_setting_t;
 
 typedef struct {
-    uint16_t wake_permille;
-    uint16_t wake_seed_permille; // the model image's own, to go back to
-    uint16_t wake_min_permille;
-    uint16_t wake_max_permille;
     uint8_t volume_percent;
     uint8_t volume_min_percent;
 } svc_web_settings_t;
@@ -62,8 +57,6 @@ typedef struct {
     QueueHandle_t bt;          // q_bt: app_bt_req_t; NULL without Bluetooth
     const char *device_id;     // copied: the page's title
     const char *fw;            // copied: status
-    const char *models;        // copied; NULL or empty when no model image
-    const char *vision_image;  // copied; NULL or empty when no vision image
     uint32_t pin;              // 0 until the web sets one
     svc_web_settings_t settings;
 } svc_web_config_t;
