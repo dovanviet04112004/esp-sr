@@ -13,7 +13,7 @@ import psycopg
 
 from srworker import catalog, config, imports, jobs, packages, release, run_make
 from srworker.materialize import MaterializeError, dataset_of, materialize
-from srworker.storage import LogSink, client
+from srworker.storage import LogSink, Measures, client
 
 log = logging.getLogger("srworker")
 
@@ -31,10 +31,12 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
         return False
     log.info("job %s: make %s %s", job.id, job.goal, " ".join(job.params))
     sink = LogSink(cfg, job.id)
+    measures = Measures(client(cfg), cfg.log_bucket, job.id)
     named: list[str] = []
 
     def write(line: str) -> None:
         sink.write(line)
+        measures.read(line)
         if job.makes_release and line.startswith(release.PREFIX):
             named.append(line)
 
@@ -49,7 +51,8 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
 
     def keep_going() -> bool:
         sink.flush()
-        return jobs.beat(conn, job.id, sink.chunks) != "CANCELLING"
+        measures.flush()
+        return jobs.beat(conn, job.id, sink.chunks, measures.progress) != "CANCELLING"
 
     if goals[job.goal].dataset:
         try:
@@ -81,6 +84,7 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
             return True
     outcome = run_make.run(argv, cfg.repo_root, os.environ, write, keep_going, cfg.beat_s, cfg.cancel_grace_s)
     sink.flush()
+    measures.flush()
     made = sorted(run_make.runs(cfg.repo_root) - before)
     status = "CANCELLED" if outcome.cancelled else "DONE" if outcome.exit_code == 0 else "FAILED"
     reason = None if status == "DONE" else status
