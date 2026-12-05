@@ -59,6 +59,11 @@ void svc_speak_set_volume(uint8_t percent)
     atomic_store(&s_volume, percent < PERCENT_FULL ? percent : PERCENT_FULL);
 }
 
+uint8_t svc_speak_volume(void)
+{
+    return atomic_load(&s_volume);
+}
+
 static esp_err_t write_scaled(int16_t *block, size_t count, bool full)
 {
     const int32_t percent = full ? PERCENT_FULL : atomic_load(&s_volume);

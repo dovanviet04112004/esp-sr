@@ -283,6 +283,9 @@ static void take_cmd(void)
         s_stats.cmd_dropped++;
         ESP_LOGW(TAG, "down/cmd dropped: %s", valid ? "q_cmd full" : "outside device_cmd.schema.json");
     }
+    // A WIFI_JOIN carries a home network's password: no copy stays here (KEHOACH 10.6).
+    memset(s_cmd_in, 0, sizeof(*s_cmd_in));
+    memset(s_rx_text.text, 0, s_rx_text.bytes);
 }
 
 // A full q_ack drops the ack: the board sends that capture again later (KEHOACH 5.3).
@@ -546,6 +549,14 @@ esp_err_t net_mqtt_publish_roster(speaker_roster_t *roster)
     if (s_client == NULL || !s_connected) { return ESP_ERR_INVALID_STATE; }
     strlcpy(roster->device_id, s_device_id, sizeof(roster->device_id));
     return send_payload(speaker_roster_to_json(roster), GEN_TOPIC_ROSTER, false);
+}
+
+esp_err_t net_mqtt_publish_wifi(wifi_state_t *state)
+{
+    if (state == NULL) { return ESP_ERR_INVALID_ARG; }
+    if (s_client == NULL || !s_connected) { return ESP_ERR_INVALID_STATE; }
+    strlcpy(state->device_id, s_device_id, sizeof(state->device_id));
+    return send_payload(wifi_state_to_json(state), GEN_TOPIC_WIFI, false);
 }
 
 esp_err_t net_mqtt_parse_command_set(const char *text, size_t len, command_set_t *out)

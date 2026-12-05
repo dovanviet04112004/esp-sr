@@ -44,6 +44,10 @@
 #include "sys_storage.h"
 #include "sys_time.h"
 
+#if CONFIG_APP_WEB_ENABLE
+#include "esp_netif_ip_addr.h"
+#endif
+
 #define CORE_FRAME 1    // hard 16 ms deadline; phu_task only below it (KEHOACH 5.1)
 #define CORE_BUFFERED 0 // Wi-Fi, lwIP and every task a queue shields
 
@@ -121,6 +125,21 @@ static int16_t s_drain[APP_FRAME_MAX_SAMPLES];
 static roster_copies_t *s_copies;
 #if CONFIG_APP_CAMERA_ENABLE
 static app_note_hop_t *s_note_hop; // nhan_task's, PSRAM
+#endif
+#if CONFIG_APP_WEB_ENABLE
+typedef struct {
+    bool active;
+    char ssid[APP_WIFI_SSID_BYTES + 1];
+    uint32_t connects; // broker sessions when the join began
+} afar_t;
+
+static afar_t s_afar;                      // net_task's: a join from afar under way
+static wifi_state_last_t s_afar_last;      // net_task's: how the last order from afar ended
+static bool s_has_afar_last;               // net_task's
+static wifi_state_t *s_wifi_now;           // net_task's, PSRAM
+static wifi_state_t *s_wifi_told;          // net_task's, PSRAM: what up/wifi carried last
+static uint32_t s_wifi_sessions;           // net_task's: broker sessions then
+static net_wifi_network_t *s_networks_out; // net_task's, PSRAM
 #endif
 
 static void count_in_stats(const app_wiring_t *w, uint32_t *field)
@@ -582,6 +601,26 @@ static void set_config(const app_wiring_t *w, const device_cmd_t *cmd)
     ESP_LOGI(TAG, "%s asked", cmd->key);
 }
 
+// The web's Wi-Fi orders take the page's path: net_task alone touches the radio (KEHOACH 7.2, 10.6).
+static void wifi_from_afar(const app_wiring_t *w, const device_cmd_t *cmd)
+{
+#if CONFIG_APP_WEB_ENABLE
+    app_wifi_req_t request = {.op = cmd->op == DEVICE_CMD_OP_WIFI_JOIN     ? APP_WIFI_JOIN
+                                    : cmd->op == DEVICE_CMD_OP_WIFI_FORGET ? APP_WIFI_FORGET
+                                                                           : APP_WIFI_SCAN,
+                              .from_afar = true};
+    if (cmd->has_ssid) { strlcpy(request.ssid, cmd->ssid, sizeof(request.ssid)); }
+    if (cmd->has_password) { strlcpy(request.password, cmd->password, sizeof(request.password)); }
+    if (xQueueSend(w->wifi, &request, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "q_wifi full: a Wi-Fi order from afar lost");
+    }
+    memset(&request, 0, sizeof(request));
+#else
+    (void)w;
+    ESP_LOGW(TAG, "Wi-Fi order %d from afar: this board has no page", (int)cmd->op);
+#endif
+}
+
 static void dieu_task(void *arg)
 {
     const app_wiring_t *w = arg;
@@ -599,7 +638,11 @@ static void dieu_task(void *arg)
                 set_config(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_SET_TIME && cmd.has_utc_ms) {
                 sys_time_offer(cmd.utc_ms, esp_timer_get_time(), "host");
+            } else if (cmd.op == DEVICE_CMD_OP_WIFI_SCAN || cmd.op == DEVICE_CMD_OP_WIFI_JOIN ||
+                       cmd.op == DEVICE_CMD_OP_WIFI_FORGET) {
+                wifi_from_afar(w, &cmd);
             }
+            memset(&cmd, 0, sizeof(cmd));
         }
         esp_task_wdt_reset();
     }
@@ -705,6 +748,10 @@ static void fill_heartbeat(const app_afe_stats_t *afe, heartbeat_t *hb)
 #if CONFIG_NET_STREAM_ENABLE
     hb->stream_dropped = svc_report_stream_dropped();
     hb->has_stream_dropped = true;
+#if CONFIG_APP_SPEAKER_ENABLE
+    hb->volume_percent = svc_speak_volume();
+    hb->has_volume_percent = true;
+#endif
 #endif
     hb->rssi_dbm = wifi.rssi_dbm;
     hb->has_rssi_dbm = wifi.rssi_dbm != 0;
@@ -938,24 +985,158 @@ static void start_web(const app_wiring_t *w, const char *device_id)
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 }
 
-static void serve_page_wifi(const app_wiring_t *w)
+static bool in_use(const char *ssid)
+{
+    net_wifi_state_t state;
+    net_wifi_state(&state);
+    return state.joined && strcmp(state.ssid, ssid) == 0;
+}
+
+static uint32_t mqtt_connects(void)
+{
+    net_mqtt_stats_t stats;
+    net_mqtt_stats(&stats);
+    return stats.connects;
+}
+
+static void tell_afar(app_wifi_op_t op, const char *ssid, wifi_state_last_result_t result)
+{
+    s_afar_last = (wifi_state_last_t){
+        .op = op == APP_WIFI_JOIN ? WIFI_STATE_LAST_OP_JOIN : WIFI_STATE_LAST_OP_FORGET, .result = result};
+    strlcpy(s_afar_last.ssid, ssid, sizeof(s_afar_last.ssid));
+    s_has_afar_last = true;
+}
+
+static void serve_wifi(const app_wiring_t *w)
 {
     app_wifi_req_t request;
     if (xQueueReceive(w->wifi, &request, 0) != pdTRUE) { return; }
-    const esp_err_t err = request.op == APP_WIFI_JOIN     ? net_wifi_try(request.ssid, request.password)
-                          : request.op == APP_WIFI_FORGET ? net_wifi_forget(request.ssid)
-                                                          : net_wifi_scan();
+    esp_err_t err = ESP_OK;
+    if (request.op == APP_WIFI_JOIN) {
+        err = net_wifi_try(request.ssid, request.password,
+                           request.from_afar ? CONFIG_NET_WIFI_REMOTE_KEEP_S : 0);
+    } else if (request.op == APP_WIFI_FORGET) {
+        // From afar the network in use stays: forgetting it there leaves the board unreachable (KEHOACH 7.2).
+        err = request.from_afar && in_use(request.ssid) ? ESP_ERR_NOT_ALLOWED : net_wifi_forget(request.ssid);
+    } else {
+        err = net_wifi_scan();
+    }
+    if (request.from_afar && request.op == APP_WIFI_JOIN && err == ESP_OK) {
+        s_afar = (afar_t){.active = true, .connects = mqtt_connects()};
+        strlcpy(s_afar.ssid, request.ssid, sizeof(s_afar.ssid));
+    } else if (request.from_afar && request.op != APP_WIFI_SCAN) {
+        tell_afar(request.op, request.ssid,
+                  err == ESP_OK || err == ESP_ERR_NOT_FOUND ? WIFI_STATE_LAST_RESULT_OK
+                  : err == ESP_ERR_INVALID_STATE            ? WIFI_STATE_LAST_RESULT_BUSY
+                                                            : WIFI_STATE_LAST_RESULT_REFUSED);
+    }
     memset(&request, 0, sizeof(request));
-    if (err != ESP_OK) { ESP_LOGW(TAG, "the page's Wi-Fi ask: %s", esp_err_to_name(err)); }
+    if (err != ESP_OK) { ESP_LOGW(TAG, "a Wi-Fi ask: %s", esp_err_to_name(err)); }
+}
+
+static wifi_state_last_result_t result_of(net_wifi_fail_t fail)
+{
+    switch (fail) {
+    case NET_WIFI_FAIL_NONE: return WIFI_STATE_LAST_RESULT_OK;
+    case NET_WIFI_FAIL_WRONG_PASSWORD: return WIFI_STATE_LAST_RESULT_WRONG_PASSWORD;
+    case NET_WIFI_FAIL_NO_NETWORK: return WIFI_STATE_LAST_RESULT_NO_NETWORK;
+    case NET_WIFI_FAIL_NO_SERVER: return WIFI_STATE_LAST_RESULT_NO_SERVER;
+    default: return WIFI_STATE_LAST_RESULT_TIMEOUT;
+    }
+}
+
+// A join from afar holds its new address until a broker session opens on it, the proof that keeps it.
+static void follow_afar(const app_wiring_t *w)
+{
+    if (!s_afar.active) { return; }
+    net_wifi_state_t state;
+    net_wifi_state(&state);
+    const bool session = (xEventGroupGetBits(w->system) & APP_BIT_MQTT_OK) != 0;
+    if (state.confirming && session && mqtt_connects() > s_afar.connects) { net_wifi_confirm(); }
+    if (state.trying) { return; }
+    tell_afar(APP_WIFI_JOIN, s_afar.ssid, result_of(state.failed));
+    s_afar.active = false;
+}
+
+static void print_ipv4(char *out, size_t cap, uint32_t addr)
+{
+    const esp_ip4_addr_t ip = {.addr = addr};
+    snprintf(out, cap, IPSTR, IP2STR(&ip));
+}
+
+static wifi_state_info_security_t security_of(net_wifi_security_t security)
+{
+    return security <= NET_WIFI_SECURITY_WPA2_WPA3 ? (wifi_state_info_security_t)security
+                                                   : WIFI_STATE_INFO_SECURITY_OTHER;
+}
+
+static void fill_wifi_state(wifi_state_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    net_wifi_state_t state;
+    net_wifi_state(&state);
+    out->joined = state.joined;
+    out->has_ssid = state.ssid[0] != '\0';
+    strlcpy(out->ssid, state.ssid, sizeof(out->ssid));
+    out->has_ip = state.joined && state.ip != 0;
+    if (out->has_ip) { print_ipv4(out->ip, sizeof(out->ip), state.ip); }
+    out->has_rssi_dbm = state.joined;
+    out->rssi_dbm = state.rssi_dbm;
+    out->scanning = state.scanning;
+    net_wifi_info_t info;
+    out->has_info = state.joined && net_wifi_info(&info);
+    if (out->has_info) {
+        print_ipv4(out->info.netmask, sizeof(out->info.netmask), info.netmask);
+        print_ipv4(out->info.gateway, sizeof(out->info.gateway), info.gateway);
+        out->info.has_dns = info.dns != 0;
+        print_ipv4(out->info.dns, sizeof(out->info.dns), info.dns);
+        out->info.channel = info.channel;
+        snprintf(out->info.bssid, sizeof(out->info.bssid), "%02x:%02x:%02x:%02x:%02x:%02x", info.bssid[0],
+                 info.bssid[1], info.bssid[2], info.bssid[3], info.bssid[4], info.bssid[5]);
+        out->info.security = security_of(info.security);
+    }
+    out->known_count = (uint8_t)net_wifi_known(s_networks_out, STORAGE_WIFI_KNOWN_MAX);
+    for (uint8_t i = 0; i < out->known_count; i++) {
+        strlcpy(out->known[i].ssid, s_networks_out[i].ssid, sizeof(out->known[i].ssid));
+        out->known[i].secure = s_networks_out[i].secure;
+    }
+    out->networks_count = (uint8_t)net_wifi_networks(s_networks_out, NET_WIFI_NETWORKS_MAX);
+    for (uint8_t i = 0; i < out->networks_count; i++) {
+        strlcpy(out->networks[i].ssid, s_networks_out[i].ssid, sizeof(out->networks[i].ssid));
+        out->networks[i].rssi_dbm = s_networks_out[i].rssi_dbm;
+        out->networks[i].secure = s_networks_out[i].secure;
+    }
+    out->has_last = s_has_afar_last;
+    out->last = s_afar_last;
+}
+
+// up/wifi goes on each change but the held network's signal, and once more on each new session.
+static void tell_wifi(const app_wiring_t *w)
+{
+    if ((xEventGroupGetBits(w->system) & APP_BIT_MQTT_OK) == 0) { return; }
+    fill_wifi_state(s_wifi_now);
+    const uint32_t sessions = mqtt_connects();
+    const int8_t rssi = s_wifi_now->rssi_dbm;
+    s_wifi_now->rssi_dbm = s_wifi_told->rssi_dbm;
+    const bool same = memcmp(s_wifi_now, s_wifi_told, sizeof(*s_wifi_now)) == 0;
+    s_wifi_now->rssi_dbm = rssi;
+    if (same && sessions == s_wifi_sessions) { return; }
+    if (net_mqtt_publish_wifi(s_wifi_now) != ESP_OK) { return; }
+    *s_wifi_told = *s_wifi_now;
+    s_wifi_sessions = sessions;
 }
 #endif
 
 static void tend_wifi(const app_wiring_t *w, int64_t now, int64_t *poll_at)
 {
 #if CONFIG_APP_WEB_ENABLE
-    serve_page_wifi(w);
+    serve_wifi(w);
+    follow_afar(w);
 #endif
     if (net_wifi_tend() != ESP_OK) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
+#if CONFIG_APP_WEB_ENABLE
+    tell_wifi(w);
+#endif
     net_wifi_state_t state;
     net_wifi_state(&state);
     if (state.ssid[0] != '\0' || state.trying || now < *poll_at) { return; }
@@ -1036,6 +1217,12 @@ esp_err_t app_tasks_start(void)
 #if CONFIG_APP_CAMERA_ENABLE
     s_note_hop = heap_caps_calloc(1, sizeof(*s_note_hop), MALLOC_CAP_SPIRAM);
     if (s_note_hop == NULL) { return ESP_ERR_NO_MEM; }
+#endif
+#if CONFIG_APP_WEB_ENABLE
+    s_wifi_now = heap_caps_calloc(1, sizeof(*s_wifi_now), MALLOC_CAP_SPIRAM);
+    s_wifi_told = heap_caps_calloc(1, sizeof(*s_wifi_told), MALLOC_CAP_SPIRAM);
+    s_networks_out = heap_caps_calloc(NET_WIFI_NETWORKS_MAX, sizeof(*s_networks_out), MALLOC_CAP_SPIRAM);
+    if (s_wifi_now == NULL || s_wifi_told == NULL || s_networks_out == NULL) { return ESP_ERR_NO_MEM; }
 #endif
     uint32_t total_bytes = 0;
     for (size_t i = 0; i < TASK_COUNT; i++) {

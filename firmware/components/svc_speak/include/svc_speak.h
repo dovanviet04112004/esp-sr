@@ -33,6 +33,11 @@ esp_err_t svc_speak_init(const svc_speak_config_t *cfg);
  */
 void svc_speak_set_volume(uint8_t percent);
 
+/** The volume in use, percent of full, for heartbeat.
+ *  @ctx any | non-blocking
+ */
+uint8_t svc_speak_volume(void);
+
 /** Wait a while for one request and play it: a tone, or a clip, a 16 kHz mono 16-bit WAV read through
  * cfg.read.
  *  @ctx noi_task | blocking, as long as the sound | loop on it

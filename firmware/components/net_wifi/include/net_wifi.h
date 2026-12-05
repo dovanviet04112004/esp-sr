@@ -34,6 +34,7 @@ typedef enum {
     NET_WIFI_FAIL_WRONG_PASSWORD, // the handshake failed twice
     NET_WIFI_FAIL_NO_NETWORK,     // nothing answered to the name twice
     NET_WIFI_FAIL_TIMEOUT,        // no address within NET_WIFI_TRY_S
+    NET_WIFI_FAIL_NO_SERVER,      // an address but no net_wifi_confirm in time
 } net_wifi_fail_t;
 
 typedef struct {
@@ -42,6 +43,7 @@ typedef struct {
     uint32_t ip; // IPv4, network order; 0 when not joined
     int8_t rssi_dbm;
     bool trying;
+    bool confirming;        // the try holds an address and waits for net_wifi_confirm
     net_wifi_fail_t failed; // of the latest try, until the next one starts
     bool scanning;
     bool ap_on;
@@ -97,9 +99,15 @@ esp_err_t net_wifi_apply(void);
 /** Leave the network held and join this one for up to NET_WIFI_TRY_S; net_wifi_tend gives the outcome.
  *  @ctx task | non-blocking | net_task; the password is kept only until the try ends
  *  @param password empty for an open network or a remembered one, which takes its saved password
+ *  @param confirm_s 0 keeps the network on an address; else it waits as long for net_wifi_confirm
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG bad lengths | ESP_ERR_INVALID_STATE no init, or a try runs
  */
-esp_err_t net_wifi_try(const char *ssid, const char *password);
+esp_err_t net_wifi_try(const char *ssid, const char *password, uint16_t confirm_s);
+
+/** Keep the network of a try that waits on confirming, once its caller saw the broker answer on it.
+ *  @ctx net_task | non-blocking | ahead of net_wifi_tend in the same loop
+ */
+void net_wifi_confirm(void);
 
 /** Drop a remembered network; dropping the one in use moves the station to the next, or to none.
  *  @ctx task | non-blocking | net_task; net_wifi_tend then hands the shorter list over for NVS

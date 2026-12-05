@@ -67,6 +67,9 @@ static uint8_t s_held;                // net_task only: the remembered network i
 static bool s_known_dirty;            // net_task only: the list differs from NVS
 static storage_wifi_net_t s_try;      // net_task only, wiped when the try ends
 static int64_t s_try_until_us;        // net_task only; 0 when no try runs
+static int64_t s_confirm_us;          // net_task only: wait for net_wifi_confirm; 0 none
+static int64_t s_confirm_until_us;    // net_task only; 0 until the try holds an address
+static bool s_confirmed;              // net_task only
 static int64_t s_scan_asked_us;       // net_task only
 static int64_t s_rssi_at_us;          // net_task only
 static wifi_ap_record_t *s_records;   // net_task only, made at the first scan
@@ -339,7 +342,7 @@ esp_err_t net_wifi_apply(void)
     return join_held(TRY_KICK_MS);
 }
 
-esp_err_t net_wifi_try(const char *ssid, const char *password)
+esp_err_t net_wifi_try(const char *ssid, const char *password, uint16_t confirm_s)
 {
     if (!s_ready || s_try_until_us != 0) { return ESP_ERR_INVALID_STATE; }
     if (ssid == NULL || password == NULL) { return ESP_ERR_INVALID_ARG; }
@@ -362,6 +365,9 @@ esp_err_t net_wifi_try(const char *ssid, const char *password)
     portEXIT_CRITICAL(&s_lock);
     strlcpy(s_try.ssid, ssid, sizeof(s_try.ssid));
     strlcpy(s_try.pass, password, sizeof(s_try.pass));
+    s_confirm_us = (int64_t)confirm_s * US_PER_S;
+    s_confirm_until_us = 0;
+    s_confirmed = false;
     s_try_until_us = esp_timer_get_time() + (int64_t)CONFIG_NET_WIFI_TRY_S * US_PER_S;
     esp_err_t err = load(ssid, password);
     if (err == ESP_OK) { err = start_or_kick(TRY_KICK_MS); }
@@ -372,6 +378,11 @@ esp_err_t net_wifi_try(const char *ssid, const char *password)
         portEXIT_CRITICAL(&s_lock);
     }
     return ESP_OK;
+}
+
+void net_wifi_confirm(void)
+{
+    if (s_try_until_us != 0) { s_confirmed = true; }
 }
 
 static void forget_station(void)
@@ -520,14 +531,26 @@ static void end_try(int64_t now)
 {
     if (s_try_until_us == 0) { return; }
     portENTER_CRITICAL(&s_lock);
-    const bool joined = s->try_joined;
+    bool joined = s->try_joined;
     net_wifi_fail_t fail = s->try_fail;
     portEXIT_CRITICAL(&s_lock);
     if (!joined && fail == NET_WIFI_FAIL_NONE && now < s_try_until_us) { return; }
     if (!joined && fail == NET_WIFI_FAIL_NONE) { fail = NET_WIFI_FAIL_TIMEOUT; }
+    // A try from afar keeps its network only once the caller saw the broker on it (KEHOACH 7.2).
+    if (joined && s_confirm_us > 0 && !s_confirmed) {
+        if (s_confirm_until_us == 0) { s_confirm_until_us = now + s_confirm_us; }
+        portENTER_CRITICAL(&s_lock);
+        s->view.confirming = now < s_confirm_until_us;
+        portEXIT_CRITICAL(&s_lock);
+        if (now < s_confirm_until_us) { return; }
+        joined = false;
+        fail = NET_WIFI_FAIL_NO_SERVER;
+    }
     s_try_until_us = 0;
+    s_confirm_us = 0;
     portENTER_CRITICAL(&s_lock);
     s->view.trying = false;
+    s->view.confirming = false;
     s->view.failed = joined ? NET_WIFI_FAIL_NONE : fail;
     s->joined_now = false;
     portEXIT_CRITICAL(&s_lock);

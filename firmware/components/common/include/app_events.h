@@ -97,6 +97,7 @@ typedef enum {
 
 typedef struct {
     app_wifi_op_t op;
+    bool from_afar; // down/cmd: kept once the broker answers (KEHOACH 7.2)
     char ssid[APP_WIFI_SSID_BYTES + 1];
     char password[APP_WIFI_PASSWORD_BYTES + 1];
 } app_wifi_req_t;

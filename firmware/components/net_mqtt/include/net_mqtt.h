@@ -122,6 +122,12 @@ esp_err_t net_mqtt_publish_event(event_t *ev);
  */
 esp_err_t net_mqtt_publish_roster(speaker_roster_t *roster);
 
+/** Queue the board's Wi-Fi on up/wifi, retained (KEHOACH 10.6); deviceId is filled here.
+ *  @ctx net_task | non-blocking, never waits on the network | caller keeps state
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM arena or outbox full
+ */
+esp_err_t net_mqtt_publish_wifi(wifi_state_t *state);
+
 /** Send what detect found in one capture now, without waiting for mqtt_task; deviceId is filled here.
  *  @ctx nhin_task | blocking on the network | caller keeps found
  *  @ret ESP_OK | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM arena full or the send failed

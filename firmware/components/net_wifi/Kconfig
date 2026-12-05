@@ -24,6 +24,14 @@ menu "net_wifi"
             A network that does not join within this time is dropped and the saved one loaded again; it is
             written to NVS only once it joined (KEHOACH 7.2).
 
+    config NET_WIFI_REMOTE_KEEP_S
+        int "Seconds a network joined from afar has to reach the broker"
+        range 20 300
+        default 60
+        help
+            A network chosen on the web, away from the board, is kept only once the board reaches the
+            broker on it; an address alone is not enough, as nobody stands by to fix it (KEHOACH 7.2).
+
     config NET_WIFI_AP_STATIONS
         int "Phones the own Wi-Fi takes at once"
         range 1 4
