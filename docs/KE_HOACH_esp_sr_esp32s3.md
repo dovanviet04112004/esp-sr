@@ -4077,7 +4077,7 @@ deploy/
 ├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; TLS ở máy chủ công ty
 ├── postgres/roles.sh              # user worker: chỉ nối và đọc ghi bảng job; chạy lúc tạo volume và mỗi `make web-up`,
 │                                  #   không đổi gì khi đã có
-├── minio/init.sh                  # bucket samples, captures, datasets, models, firmware, logs, backups; chạy bằng service một lần minio-init
+├── minio/init.sh                  # bucket samples, captures, datasets, imports, models, firmware, logs, backups; chạy bằng service một lần minio-init
 ├── minio/Dockerfile               # minio và mc dựng từ mã nguồn, ghim tag (§10.2)
 ├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
@@ -5819,18 +5819,28 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   `interim/app/<thư mục>/` (`train.txt`, `val.txt`, `test.txt`, `SPLIT.md`) bằng layout `app` và kiểm luật §1.3 cộng
   luật chữ `ASR` chỉ ở `train`. Một nhánh dùng dataset bằng cách thêm nó vào split của nhánh: một phiên bản split mới,
   commit như mọi split (§1.3); chuỗi học không tự lấy dataset mới. Kho lớn tải về nằm sẵn ở `/data/raw`, không qua MinIO.
-- **Nhập kho** (`/imports`, E16-T15). `ADMIN`, `ENGINEER` ghi một lần nhập: tên thư mục (`^[a-z0-9_]{2,40}$`, không trùng),
-  loại (`SPEECH`, `NOISE`, `RIR`), nguồn và giấy phép (bắt buộc), rồi hoặc tải zip lên (tới `IMPORT_MAX_BYTES`, cất ở bucket
-  `imports` dưới `<tên>.zip`), hoặc nói thư mục đã chép sẵn vào `raw/import/<tên>/` của máy chủ. Mỗi lần nhập là một job
-  `import-screen IMPORT=<tên> KIND=<loại>` của danh mục; lệnh ấy khai `"import": true` nên chỉ tạo được từ trang Nhập kho.
-  Trước `make`, `worker` giải zip vào `raw/import/<tên>/` (từ chối đường tuyệt đối, `..`, liên kết, và tổng cỡ quá
-  `IMPORT_MAX_BYTES`; thư mục đã có thì không giải lại), không có zip thì thư mục phải có sẵn (`IMPORT_MISSING`); `worker`
-  và chỉ nó ghi `raw/import/`, như `raw/app/`. Kho có `metadata.tsv` (`file`, `text`, `speaker`) thì mỗi dòng là một mẩu,
-  không có thì mọi tệp âm thanh, chưa có chữ (layout `import`). `make import-screen` đo từng mẩu như `make screen` rồi xét
-  bằng luật của loại ở `screen.yaml` (`decode`, `silent`, `text`, `rate`, `duplicate` trong kho), ghi
-  `interim/screen/import/<tên>.tsv` (mẩu, giây, lý do; trống là giữ) và in tổng theo lý do. Job xong thì `worker` đẩy bảng
-  ấy lên `imports/<tên>/report.tsv`; `api` đọc nó lần đầu trang mở lần nhập đã xong, ghi số mẩu, giữ, loại, số theo lý do và
-  200 mẩu bị loại đầu tiên vào `ImportBatch`. Kho đã sàng chỉ vào dữ liệu học khi một split khai nó (§1.3), như mọi kho.
+- **Nhập kho** (`/imports`, E16-T15). `ADMIN`, `ENGINEER` ghi một lần nhập (`POST /imports`): tên thư mục
+  (`^[a-z0-9_]{2,40}$`, không trùng, `IMPORT_TAKEN`), loại (`SPEECH`, `NOISE`, `RIR`), nguồn và giấy phép (bắt buộc), và cách
+  đưa lên. `SERVER`: thư mục đã chép sẵn vào `raw/import/<tên>/` của máy chủ, job sàng lọc xếp ngay. `UPLOAD`: lần nhập ở
+  trạng thái `UPLOADING` tới khi `POST /imports/:id/zip` nhận zip, như gói `detect`: thân request đi thẳng vào bucket
+  `imports` dưới `<tên>.zip` theo dòng, tới `IMPORT_MAX_BYTES` (`BODY_TOO_LARGE`), rồi mục lục được đọc bằng đoạn byte: không
+  phải zip thì `IMPORT_NOT_ZIP`; đường tuyệt đối, `..`, liên kết, mục mã hoá hay tổng cỡ khi giải quá `IMPORT_MAX_BYTES` thì
+  `IMPORT_UNSAFE`; không có tệp âm thanh nào (`.wav`, `.flac`, `.mp3`) thì `IMPORT_EMPTY`. Zip bị từ chối không để lại gì,
+  lần nhập vẫn chờ zip khác; zip nhận thì `api` ghi cỡ và sha256 vào `ImportBatch`, một manifest `imports/<tên>.json` (khoá,
+  sha256, cỡ zip và cỡ khi giải) cho `worker`, rồi xếp job. Mỗi lần nhập là một job `import-screen IMPORT=<tên> KIND=<loại>`
+  của danh mục; lệnh ấy khai `"import": true` nên chỉ tạo được từ trang Nhập kho (`GOAL_NEEDS_IMPORT` ở tab Nâng cao).
+  Trước `make`, `worker` (`imports.py`) giải zip vào `raw/import/<tên>/` sau khi so sha256 với manifest (`SHA256_MISMATCH`),
+  qua `unzip.py` với trần là cỡ khi giải của manifest; thư mục đã có thì không giải lại; không có manifest thì thư mục phải
+  có sẵn (`IMPORT_MISSING`). `worker` và chỉ nó ghi `raw/import/`, như `raw/app/`. Kho có `metadata.tsv` (`file`, `text`,
+  `speaker`; đường của `file` ra ngoài kho thì job lỗi) thì mỗi dòng là một mẩu, không có thì mọi tệp âm thanh, chưa có chữ
+  (layout `import`). `make import-screen` đo từng mẩu như `make screen` rồi xét bằng luật của loại ở `screen.yaml`
+  (`decode`, `silent`, `text`, `rate`, `duplicate` trong kho), ghi `interim/screen/import/<tên>.tsv` (mẩu, giây, lý do; trống
+  là giữ) và in tổng theo lý do. Job xong thì `worker` đẩy bảng ấy lên `imports/<tên>/report.tsv` (thiếu thì job lỗi,
+  `IMPORT_REPORT_MISSING`); `api` đọc nó lần đầu trang mở lần nhập đã xong, ghi số mẩu, giữ, loại, số theo lý do và 200 mẩu
+  bị loại đầu tiên vào `ImportBatch`. Trạng thái một lần nhập là `UPLOADING` hay trạng thái job của nó. Trang Nhập kho là
+  một danh sách như mọi danh sách (tìm theo tên, nguồn; lọc theo loại và trạng thái có số đếm); một dòng mở tại chỗ: nguồn,
+  giấy phép, cỡ, job, và khi xong thì số mẩu giữ, loại theo từng lý do và các mẩu bị loại đầu tiên. Kho đã sàng chỉ vào dữ
+  liệu học khi một split khai nó (§1.3), như mọi kho.
 - **Job huấn luyện là lệnh `make` của repo**, đúng luật của §4.4.2: chỉ đọc repo và `SRPIPE_DATA_ROOT`, tham số `TÊN=giá
   trị`, SIGINT gửi cho cả nhóm tiến trình khi huỷ, học tất định. Danh mục lệnh được phép là
   `ml/configs/common/server_goals.json` (§4.4.2), nên web, máy chủ CadPro và máy phát triển chạy cùng một bộ lệnh. Job
