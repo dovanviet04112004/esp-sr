@@ -70,6 +70,11 @@ button.cell:active:not(:disabled) { background: var(--press); }
 .cell.danger { justify-content: center; color: var(--red); }
 .cell.strong { font-weight: 600; }
 .cell:disabled { color: var(--faint); cursor: default; }
+.cell .hit { position: absolute; inset: 0; border: 0; background: none; }
+.cell .hit:active:not(:disabled) { background: var(--press); }
+.cell .hit ~ * { position: relative; pointer-events: none; }
+.cell .hit ~ .side .info { pointer-events: auto; }
+.cell:has(.hit:disabled) { color: var(--faint); }
 .chev { flex-shrink: 0; width: 8px; height: 13px; color: var(--faint); }
 .icon { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 29px; height: 29px;
   border-radius: 7px; color: #fff; }
@@ -187,8 +192,9 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
   </div>
 
   <section id="vSetup" class="hidden" aria-label="Cài đặt lần đầu">
-    <h2 class="group-title">Bước 1 · Wi-Fi</h2>
+    <h2 id="setupTitle" class="group-title">Bước 1 · Wi-Fi</h2>
     <div id="setupWifi"></div>
+    <p id="setupNote" class="group-foot hidden">Board chưa nối được mạng nào, nên ai đứng cạnh cũng chọn được mạng cho nó. Quên mạng và các cài đặt khác vẫn cần mật khẩu cài đặt.</p>
     <div id="claimPart" class="hidden">
       <h2 class="group-title">Bước 2 · Liên kết tài khoản</h2>
       <div class="group">
@@ -415,6 +421,7 @@ let wakeDraft = null;
 let apOffAt = 0;
 let claimAskedAt = 0;
 let alertYes = null;
+let scanAsked = false;
 
 function show(id, on) {
   $(id).classList.toggle("hidden", !on);
@@ -441,6 +448,7 @@ function reasonOf(code) {
 
 function connect() {
   clearTimeout(retry);
+  scanAsked = false;
   socket = new WebSocket("ws://" + location.host + "/api/ws");
   socket.onmessage = (event) => {
     const body = JSON.parse(event.data);
@@ -547,9 +555,24 @@ function itemsOf(index) {
   return state.plan.items.filter((item) => item.person === index && !recorded.has(item.takeId));
 }
 
+function stranded() {
+  return Boolean(state.wifi.ap) && !state.wifi.joined;
+}
+
+function parentOf(at) {
+  return at === "info" && (!state.pinSet || stranded()) ? "setup" : PARENT[at];
+}
+
+function hasWork() {
+  return Boolean(state.plan && state.plan.items.length > 0);
+}
+
 function route() {
-  if (!state.pinSet) return "setup";
+  const firstRun = page === "info" ? "info" : "setup";
+  if (!state.pinSet && !hasWork()) return firstRun;
   if (tab === "rec") return "rec";
+  if (!state.pinSet || stranded()) return firstRun;
+  if (page === "setup") page = "set";
   if (token === null) return "lock";
   if (page === "bt" && !state.headset) page = "set";
   return page;
@@ -558,17 +581,17 @@ function route() {
 function render() {
   if (!state) return;
   const at = route();
-  const sub = PARENT[at] !== undefined;
+  const sub = parentOf(at) !== undefined;
   for (const [id, name] of [["vSetup", "setup"], ["vRec", "rec"], ["vLock", "lock"], ["vSet", "set"], ["vWifi", "wifi"],
     ["vInfo", "info"], ["vWake", "wake"], ["vAbout", "about"], ["vBt", "bt"]]) show(id, at === name);
-  show("tabbar", state.pinSet);
+  show("tabbar", state.pinSet || hasWork());
   $("tabRec").setAttribute("aria-selected", String(tab === "rec"));
   $("tabSet").setAttribute("aria-selected", String(tab !== "rec"));
   show("hero", !sub);
   show("back", sub);
   $("nav").classList.toggle("flat", !sub);
   $("navTitle").textContent = sub ? (at === "info" ? infoSsid : TITLE[at]) : "";
-  $("backText").textContent = sub ? TITLE[PARENT[at]] : "";
+  $("backText").textContent = sub ? TITLE[parentOf(at)] : "";
   $("largeTitle").textContent = TITLE[at];
   const home = at === "setup" ? $("setupWifi") : $("wifiHome");
   if ($("wifiBlock").parentElement !== home) home.append($("wifiBlock"));
@@ -581,12 +604,13 @@ function render() {
   if (at === "wake") renderWake();
   if (at === "about") renderAbout();
   if (at === "bt") renderBt();
+  if (!scanAsked && (at === "setup" || at === "wifi")) scanAsked = send({ op: "SCAN" });
 }
 
 function go(next) {
   page = next;
   window.scrollTo(0, 0);
-  if (next === "wifi") send({ op: "SCAN" });
+  if (next === "wifi") scanAsked = send({ op: "SCAN" });
   render();
 }
 
@@ -671,6 +695,18 @@ function cell(tag, label, onClick) {
   return { row, lead, side };
 }
 
+// A row the whole of which is one button, beside an (i) of its own: a button may not hold another.
+function tapRow(label, onTap) {
+  const parts = cell("div", label);
+  const hit = document.createElement("button");
+  hit.type = "button";
+  hit.className = "hit";
+  hit.setAttribute("aria-label", label);
+  hit.onclick = onTap;
+  parts.row.prepend(hit);
+  return { ...parts, hit };
+}
+
 function factsGroup(holder, rows) {
   const gap = document.createElement("div");
   gap.className = "space";
@@ -692,6 +728,8 @@ function factsGroup(holder, rows) {
 }
 
 function renderSetup() {
+  show("setupTitle", !state.pinSet);
+  show("setupNote", state.pinSet && stranded());
   show("claimPart", state.wifi.joined);
   if (state.wifi.joined) renderClaim();
 }
@@ -774,11 +812,12 @@ function renderWifi() {
   } else if (held !== null) {
     const heard = (state.networks || []).find((one) => one.ssid === held);
     const kept = (wifi.known || []).find((one) => one.ssid === held);
-    const { row, lead, side } = cell("div", held);
+    const open = () => { infoSsid = held; go("info"); };
+    const { row, lead, side } = tapRow(held, open);
     lead.append(checkIcon());
     if ((heard && heard.secure) || (kept && kept.secure)) side.append(lockIcon());
     if (wifi.rssiDbm !== undefined) side.append(wifiIcon(wifi.rssiDbm));
-    if (state.pinSet) side.append(infoButton(() => { infoSsid = held; go("info"); }, "Thông tin mạng " + held));
+    side.append(infoButton(open, "Thông tin mạng " + held));
     cur.append(row);
   }
   const home = homeLink();
@@ -790,10 +829,10 @@ function renderWifi() {
   const knownList = $("knownList");
   knownList.replaceChildren();
   for (const one of others) {
-    const { row, side } = cell("button", one.ssid, () => join(one.ssid, ""));
+    const { row, side, hit } = tapRow(one.ssid, () => join(one.ssid, ""));
     if (one.secure) side.append(lockIcon());
     side.append(infoButton(() => { infoSsid = one.ssid; go("info"); }, "Thông tin mạng " + one.ssid));
-    row.disabled = trying;
+    hit.disabled = trying;
     knownList.append(row);
   }
   const above = held !== null || trying || others.length > 0;
@@ -864,7 +903,7 @@ function renderInfo() {
     factsGroup(holder, [["Bảo mật", entry && entry.secure ? "Có mật khẩu" : "Mạng mở"],
       ["Tình trạng", isHeld(infoSsid) ? "Đang nối" : "Đã nhớ, chưa nối"]]);
   }
-  show("forget", entry !== undefined);
+  show("forget", entry !== undefined && (!state.pinSet || token !== null));
 }
 
 function renderRoot() {
@@ -1105,9 +1144,9 @@ $("tabSet").addEventListener("click", () => {
   store.setItem("tab", tab);
   window.scrollTo(0, 0);
   render();
-  if (token === null) $("pin").focus();
+  if (route() === "lock") $("pin").focus();
 });
-$("back").addEventListener("click", () => go(PARENT[route()] || "set"));
+$("back").addEventListener("click", () => go(parentOf(route()) || "set"));
 $("rowWifi").addEventListener("click", () => go("wifi"));
 $("rowBt").addEventListener("click", () => go("bt"));
 $("rowWake").addEventListener("click", () => { wakeDraft = null; go("wake"); });

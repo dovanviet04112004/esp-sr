@@ -366,18 +366,28 @@ static const char *ask_setting(const web_action_t *action, const svc_web_setting
     return xQueueSend(s_cfg.cmd, &cmd, 0) == pdTRUE ? NULL : "BOARD_BUSY";
 }
 
+// With no network the board's Wi-Fi opens to whoever stands by it, PIN or not (KEHOACH 10.7).
+static bool open_to_all(const web_action_t *action)
+{
+    if (action->op != WEB_ACTION_OP_SCAN && action->op != WEB_ACTION_OP_JOIN) { return false; }
+    net_wifi_state_t link;
+    net_wifi_state(&link);
+    return link.ap_on && !link.joined;
+}
+
 // No password for Thu and Dừng: the board takes only the web's work, and beeps ahead of each take
 // (KEHOACH 10.7).
 static const char *act(int fd, const web_action_t *action)
 {
     const int64_t now = esp_timer_get_time();
+    const bool open = open_to_all(action);
     if (!lock()) { return "BOARD_BUSY"; }
     const bool own = fd == s->ws_fd;
     const bool take = action->op == WEB_ACTION_OP_RECORD || action->op == WEB_ACTION_OP_STOP;
     const char *code = !own                                 ? "BOARD_BUSY"
                        : action->op == WEB_ACTION_OP_RECORD ? start_take(action->take_id)
                        : action->op == WEB_ACTION_OP_STOP   ? stop_take()
-                       : !authorized(action, now)           ? "TOKEN_EXPIRED"
+                       : !open && !authorized(action, now)  ? "TOKEN_EXPIRED"
                                                             : NULL;
     const svc_web_settings_t bounds = s->settings;
     unlock();
