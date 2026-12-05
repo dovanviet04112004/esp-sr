@@ -176,6 +176,10 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
 .banner.bad { background: rgba(255, 59, 48, .14); } .banner.info { background: var(--note); }
 .result { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .result small { color: var(--subtle); font-size: 13px; }
+.segment { display: flex; flex: 1; gap: 2px; padding: 2px; border-radius: 9px; background: var(--fill); }
+.segment button { flex: 1; min-height: 40px; border: 0; border-radius: 7px; background: none; font-size: 15px; font-weight: 500; }
+.segment button[aria-checked="true"] { background: var(--cell); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); font-weight: 600; }
+.consent { flex: 1; min-width: 0; font-size: 15px; line-height: 1.35; text-wrap: pretty; }
 </style>
 </head>
 <body>
@@ -210,10 +214,18 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
 
   <section id="vRec" class="hidden" aria-label="Thu mẫu">
     <div id="whoPart">
-      <h2 class="group-title">Ai đang thu?</h2>
-      <div id="people" class="group"></div>
+      <div id="workPart" class="hidden">
+        <h2 class="group-title">Việc thu của board</h2>
+        <div class="group"><div class="cell column"><b id="workSize"></b>
+          <span class="hint">Board nhắc từng câu, kiểu đọc và chỗ đứng. Đọc hết một kiểu rồi mới sang kiểu kế.</span></div></div>
+        <h2 class="group-title">Ai đang thu?</h2>
+        <div id="people" class="group"></div>
+        <div class="space"></div>
+        <div class="group"><button id="signUp" class="cell link strong" type="button">Ghi tên để thu</button></div>
+        <p class="group-foot">Chưa có tên ở danh sách trên thì ghi tên một lần; lần sau chỉ cần chọn tên.</p>
+      </div>
       <div id="noWork" class="group hidden"><div class="cell column"><b>Chưa có việc thu nào</b>
-        <span class="hint">Việc thu được giao từ hệ web. Khi có việc, board kêu một tiếng và tên người thu hiện ở đây.</span></div></div>
+        <span class="hint">Việc thu được giao từ hệ web. Khi có việc, board kêu một tiếng; người thu ghi tên ở đây rồi thu.</span></div></div>
     </div>
     <div id="recPart" class="hidden">
       <h2 class="group-title">Đang thu</h2>
@@ -334,6 +346,26 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
   </form>
 </div>
 
+<div id="signSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="signTitle">
+  <form id="signForm" class="sheet-card">
+    <div class="sheet-bar"><button id="signCancel" type="button">Huỷ</button><b id="signTitle">Ghi tên để thu</b><button id="signSend" type="submit" disabled>Ghi tên</button></div>
+    <p class="sheet-lead">Ghi một lần; lần sau chỉ cần chọn tên ở danh sách.</p>
+    <div class="group">
+      <label class="cell field"><span>Tên</span><input id="signName" type="text" autocomplete="name" maxlength="32" placeholder="Như Nguyễn Thị Lan"></label>
+      <label class="cell field"><span>Năm sinh</span><input id="signYear" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="bday-year" placeholder="Không bắt buộc"></label>
+    </div>
+    <h2 class="group-title">Giọng</h2>
+    <div class="group"><div class="cell"><div id="signGender" class="segment" role="radiogroup" aria-label="Giọng">
+      <button type="button" role="radio" aria-checked="false" data-value="MALE">Giọng nam</button><button type="button" role="radio" aria-checked="false" data-value="FEMALE">Giọng nữ</button></div></div></div>
+    <h2 class="group-title">Giọng vùng</h2>
+    <div class="group"><div class="cell"><div id="signRegion" class="segment" role="radiogroup" aria-label="Giọng vùng">
+      <button type="button" role="radio" aria-checked="false" data-value="BAC">Miền Bắc</button><button type="button" role="radio" aria-checked="false" data-value="TRUNG">Miền Trung</button><button type="button" role="radio" aria-checked="false" data-value="NAM">Miền Nam</button></div></div></div>
+    <div class="space"></div>
+    <div class="group"><label class="cell"><span class="consent">Tôi đồng ý cho dùng giọng đọc của tôi để dạy và thử máy nghe lệnh. Tôi có thể xin xoá giọng bất cứ lúc nào.</span><input id="signConsent" class="toggle" type="checkbox"></label></div>
+    <p class="group-foot">Tên chỉ để chọn đúng người trên board và trên hệ web; tệp ghi âm chỉ mang mã, không mang tên.</p>
+  </form>
+</div>
+
 <div id="alert" class="alert hidden" role="alertdialog" aria-modal="true" aria-labelledby="alertTitle">
   <div class="alert-card">
     <b id="alertTitle"></b>
@@ -364,6 +396,7 @@ const CODE = {
   BOARD_BUSY: "Board đang bận việc khác. Chờ vài giây rồi thử lại.",
   SET_REFUSED: "Giá trị này không hợp lệ.",
   CLAIM_OFFLINE: "Board chưa nối được máy chủ. Chờ board nối mạng rồi thử lại.",
+  SIGN_UP_OFFLINE: "Board chưa nối được máy chủ nên chưa ghi tên được. Chờ board nối mạng rồi thử lại.",
   NO_BLUETOOTH: "Board này không có Bluetooth.",
   TOKEN_EXPIRED: "Phiên cài đặt đã hết. Nhập lại mật khẩu cài đặt.",
   PIN_WRONG: "Sai mật khẩu cài đặt.",
@@ -378,6 +411,13 @@ const REASON = {
 const VERDICT = {
   ACCEPTED: ["Đạt", "good"], REJECTED: ["Thu lại", "bad"], REVIEW: ["Chờ duyệt", "warn"], FAILED: ["Không giữ", "bad"],
 };
+const SIGNED = {
+  DONE: ["Bạn đã thu xong", "Bạn không còn câu nào phải thu trên board này. Cảm ơn bạn!"],
+  FULL: ["Board đã đủ người", "Board đang có 8 người thu. Chờ một người thu xong rồi ghi tên lại."],
+  NO_WORK: ["Board chưa có việc thu", "Khi hệ web giao việc, board kêu một tiếng; lúc ấy ghi tên lại."],
+  REFUSED: ["Chưa ghi được tên", "Kiểm lại tên (tối đa 32 chữ, không có dấu ngoặc kép) và năm sinh rồi thử lại."],
+  FAILED: ["Máy chủ chưa trả lời", "Board đã gửi tên nhưng chưa nghe máy chủ trả lời. Thử lại sau ít phút."],
+};
 const WIFI_FAILED = {
   WRONG_PASSWORD: ["Sai mật khẩu", (name) => "Mật khẩu của “" + name + "” không đúng."],
   NO_NETWORK: ["Không thấy mạng", (name) => "Board không bắt được “" + name + "”. Board chỉ bắt Wi-Fi 2,4 GHz; đặt board gần router hơn hay chọn mạng khác."],
@@ -388,6 +428,8 @@ const PARENT = { wifi: "set", info: "wifi", about: "set", bt: "set" };
 const TITLE = { setup: "Cài đặt board", rec: "Thu mẫu", set: "Cài đặt", lock: "Cài đặt", wifi: "Wi-Fi", info: "",
   about: "Giới thiệu", bt: "Bluetooth" };
 const CLAIM_WAIT_MS = 15000;
+// The board turns an unanswered sign-up FAILED after 15 s; the page waits a little longer for that word.
+const SIGN_UP_WAIT_MS = 20000;
 const SVG = "http://www.w3.org/2000/svg";
 // The Wi-Fi fan: the dot, then one arc more for each step of signal, as phones draw it.
 const WIFI_ARCS = ["M8.6 15.4a4.8 4.8 0 0 1 6.8 0", "M5.4 12.2a9.3 9.3 0 0 1 13.2 0", "M2.2 9a13.8 13.8 0 0 1 19.6 0"];
@@ -414,6 +456,9 @@ let alertYes = null;
 let scanAsked = false;
 const lastStyle = new Map();
 let taken = false;
+let signFrom = null;
+let signSeen = false;
+let signAt = 0;
 
 function show(id, on) {
   $(id).classList.toggle("hidden", !on);
@@ -459,8 +504,8 @@ function connect() {
 
 function send(action) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-  socket.send(JSON.stringify(state && state.pinSet && token && action.op !== "RECORD" && action.op !== "STOP"
-    ? { ...action, token } : action));
+  const tokenless = action.op === "RECORD" || action.op === "STOP" || action.op === "SIGN_UP";
+  socket.send(JSON.stringify(state && state.pinSet && token && !tokenless ? { ...action, token } : action));
   return true;
 }
 
@@ -485,6 +530,10 @@ function onError(code) {
     message($("recMsg"), CODE[code] || code, "bad");
   } else if (code === "CLAIM_OFFLINE") {
     claimAskedAt = 0;
+  } else if (signAt !== 0) {
+    signAt = 0;
+    fitSign();
+    showAlert("Chưa ghi được tên", CODE[code] || code);
   } else {
     joinAsked = null;
     showAlert("Không làm được", CODE[code] || code);
@@ -512,6 +561,7 @@ function onState(next) {
     }
   }
   followJoin(next.wifi);
+  followSignUp(next.signUp || null);
   apOffAt = next.wifi.apOffInS !== undefined ? Date.now() + next.wifi.apOffInS * 1000 : 0;
   if (!next.pinSet) forgetToken();
   if (page === "info" && !remembered(infoSsid) && !isHeld(infoSsid)) page = "wifi";
@@ -531,6 +581,57 @@ function followJoin(now) {
     const kept = now.joined && now.ssid !== name ? " Board vẫn ở “" + now.ssid + "”." : "";
     showAlert(title, text(name) + kept);
   }
+}
+
+// The answer to this page's ask: ASKING seen since, or a sign-up that differs from the one shown at the ask.
+function followSignUp(now) {
+  if (signAt === 0) return;
+  if (now && now.state === "ASKING") { signSeen = true; return; }
+  const late = Date.now() - signAt > SIGN_UP_WAIT_MS;
+  if (!late && (!now || (!signSeen && JSON.stringify(now) === signFrom))) return;
+  signAt = 0;
+  fitSign();
+  if (now && now.state === "ADDED" && now.code) {
+    person = now.code;
+    store.setItem("person", person);
+    show("signSheet", false);
+    quiet($("recMsg"));
+    return;
+  }
+  const [title, text] = SIGNED[now && !late ? now.state : "FAILED"] || SIGNED.FAILED;
+  if (now && now.state === "DONE") show("signSheet", false);
+  showAlert(title, text);
+}
+
+function picked(id) {
+  const on = $(id).querySelector('[aria-checked="true"]');
+  return on ? on.dataset.value : null;
+}
+
+function signYear() {
+  const typed = $("signYear").value.trim();
+  const year = Number(typed);
+  return typed === "" ? null : Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear() ? year : NaN;
+}
+
+function fitSign() {
+  const name = $("signName").value.trim();
+  const ready = name !== "" && !/["\\]/.test(name) && picked("signGender") && picked("signRegion") &&
+    !Number.isNaN(signYear()) && $("signConsent").checked;
+  $("signSend").disabled = !ready || signAt !== 0;
+  $("signSend").textContent = signAt !== 0 ? "Đang ghi…" : "Ghi tên";
+}
+
+function openSign() {
+  for (const id of ["signName", "signYear"]) $(id).value = "";
+  for (const id of ["signGender", "signRegion"]) {
+    for (const one of $(id).querySelectorAll("button")) one.setAttribute("aria-checked", "false");
+  }
+  $("signConsent").checked = false;
+  signAt = 0;
+  fitSign();
+  show("signSheet", true);
+  $("signName").focus();
 }
 
 function forgetToken() {
@@ -559,7 +660,7 @@ function parentOf(at) {
 }
 
 function hasWork() {
-  return Boolean(state.plan && state.plan.items.length > 0);
+  return Boolean(state.plan && state.plan.work);
 }
 
 function route() {
@@ -979,7 +1080,7 @@ function renderRecording() {
   }
   show("recPart", true);
   $("recWho").textContent = people[index].name;
-  $("recCount").textContent = "Còn " + items.length + " câu";
+  $("recCount").textContent = "Kiểu " + (STYLE_SHORT[item.style] || item.style).toLowerCase();
   $("recTake").textContent = "Lần " + item.take;
   $("phrase").textContent = item.text;
   const style = STYLE[item.style] || { where: "", how: "" };
@@ -1015,12 +1116,22 @@ function renderRecording() {
 }
 
 function renderPeople(people) {
+  const work = state.plan ? state.plan.work : null;
+  show("workPart", Boolean(work));
+  show("noWork", !work);
+  if (!work) return;
+  $("workSize").textContent = "Mỗi người đọc " + work.phrases + " câu × " + work.styles + " kiểu × " + work.takes + " lần = "
+    + work.phrases * work.styles * work.takes + " lần thu";
   const list = $("people");
   list.replaceChildren();
-  show("people", people.length > 0);
-  show("noWork", people.length === 0);
+  if (people.length === 0) {
+    const none = document.createElement("div");
+    none.className = "cell";
+    none.innerHTML = '<span class="hint">Chưa ai ghi tên. Bấm Ghi tên để thu ở dưới.</span>';
+    list.append(none);
+  }
   people.forEach((one, index) => {
-    const left = itemsOf(index).length;
+    const next = itemsOf(index)[0];
     const row = document.createElement("button");
     row.type = "button";
     row.className = "cell";
@@ -1029,7 +1140,7 @@ function renderPeople(people) {
     name.textContent = one.name;
     const count = document.createElement("span");
     count.className = "value";
-    count.textContent = left > 0 ? left + " câu" : "đã thu hết";
+    count.textContent = next ? "Kiểu " + (STYLE_SHORT[next.style] || next.style).toLowerCase() : "đã thu hết";
     row.append(name, count, chevron());
     row.onclick = () => { person = one.code; store.setItem("person", person); quiet($("recMsg")); render(); };
     list.append(row);
@@ -1144,6 +1255,30 @@ $("joinForm").addEventListener("submit", (event) => {
   $("password").value = "";
   show("sheet", false);
   join(ssid, password);
+});
+$("signUp").addEventListener("click", openSign);
+$("signCancel").addEventListener("click", () => { signAt = 0; show("signSheet", false); });
+for (const id of ["signGender", "signRegion"]) {
+  $(id).addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    for (const one of $(id).querySelectorAll("button")) one.setAttribute("aria-checked", String(one === button));
+    fitSign();
+  });
+}
+for (const id of ["signName", "signYear", "signConsent"]) $(id).addEventListener("input", fitSign);
+$("signConsent").addEventListener("change", fitSign);
+$("signForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  fitSign();
+  if ($("signSend").disabled) return;
+  const year = signYear();
+  const ask = { op: "SIGN_UP", name: $("signName").value.trim().replace(/\s+/g, " "), gender: picked("signGender"),
+    region: picked("signRegion"), consent: true, ...(year === null ? {} : { birthYear: year }) };
+  signFrom = JSON.stringify((state && state.signUp) || null);
+  signSeen = false;
+  if (send(ask)) signAt = Date.now();
+  fitSign();
 });
 $("claimRetry").addEventListener("click", () => { claimAskedAt = 0; if (send({ op: "CLAIM" })) claimAskedAt = Date.now(); });
 $("pin").addEventListener("input", () => {

@@ -54,6 +54,7 @@ typedef struct {
     QueueHandle_t wifi;        // q_wifi: app_wifi_req_t for net_task
     QueueHandle_t cmd;         // q_cmd: device_cmd_t, the page's SET_CONFIG for dieu_task
     QueueHandle_t claim;       // q_claim: claim_offer_t, overwritten
+    QueueHandle_t signup;      // q_signup: recorder_answer_t, overwritten
     QueueHandle_t bt;          // q_bt: app_bt_req_t; NULL without Bluetooth
     const char *device_id;     // copied: the page's title
     const char *fw;            // copied: status

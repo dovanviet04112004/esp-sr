@@ -966,6 +966,7 @@ static void start_web(const app_wiring_t *w, const char *device_id)
         .wifi = w->wifi,
         .cmd = w->cmd,
         .claim = w->claim,
+        .signup = w->signup,
         .device_id = device_id,
         .fw = esp_app_get_description()->version,
         .pin = pin,
@@ -1194,6 +1195,7 @@ static void net_task(void *arg)
                                     .plan = w->plan,
                                     .result = w->result,
                                     .claim = w->claim,
+                                    .recorder = w->signup,
                                     .report = &report};
     bool mqtt_started = false;
     int64_t wifi_poll_at = 0;

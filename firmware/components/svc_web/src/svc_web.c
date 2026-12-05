@@ -39,6 +39,8 @@
 #define TRIES_MAX 5
 #define LOCKED_S 300
 #define CLAIM_WAIT_S 15
+#define SIGN_UP_WAIT_S 15
+#define SIGN_UP_KEEP_S 30 // an answer stays for the page that asked, then goes
 #define BODY_BYTES 256
 #define ACTION_BYTES 512 // web_action with SSID, password, token
 #define FRAME_BYTES 2048 // one WebSocket fragment of web_state
@@ -51,6 +53,7 @@
 #define PASSWORD_MIN_BYTES 8
 #define PRINTABLE_FIRST 0x20
 #define PRINTABLE_LAST 0x7E
+#define ASCII_DEL 0x7F
 #define PERCENT_FULL 100
 #define US_PER_MS 1000
 #define US_PER_S 1000000
@@ -79,6 +82,10 @@ typedef struct {
     web_state_claim_state_t claim_state;
     int64_t claim_at_us; // asked at while ASKING, gone at while OFFERED
     char claim_url[sizeof(((claim_offer_t *)NULL)->url)];
+    bool has_sign_up;
+    web_state_sign_up_state_t sign_up_state;
+    int64_t sign_up_at_us; // asked at while ASKING, answered at after
+    char sign_up_code[sizeof(((recorder_answer_t *)NULL)->code)];
     svc_web_settings_t settings;
     svc_web_headset_t headset;
     bool has_headset;
@@ -346,6 +353,44 @@ static const char *ask_claim(int64_t now)
     return NULL;
 }
 
+// A name as people write it: printable, no quote or backslash, more than spaces (KEHOACH 10.7).
+static bool name_fits(const char *name)
+{
+    bool word = false;
+    for (const unsigned char *at = (const unsigned char *)name; *at != '\0'; at++) {
+        if (*at < PRINTABLE_FIRST || *at == ASCII_DEL || *at == '"' || *at == '\\') { return false; }
+        if (*at != ' ') { word = true; }
+    }
+    return word;
+}
+
+static const char *ask_sign_up(const web_action_t *action, int64_t now)
+{
+    recorder_ask_t ask = {
+        .consent = true, .has_birth_year = action->has_birth_year, .birth_year = action->birth_year};
+    const bool fits = action->has_name && action->has_gender && action->has_region && action->has_consent &&
+                      action->consent && name_fits(action->name) &&
+                      recorder_ask_gender_parse(web_action_gender_str(action->gender), &ask.gender) &&
+                      recorder_ask_region_parse(web_action_region_str(action->region), &ask.region);
+    if (!fits) { return "SET_REFUSED"; }
+    if ((xEventGroupGetBits(s_cfg.system) & APP_BIT_MQTT_OK) == 0) { return "SIGN_UP_OFFLINE"; }
+    if (!lock()) { return "BOARD_BUSY"; }
+    const bool asking = s->has_sign_up && s->sign_up_state == WEB_STATE_SIGN_UP_STATE_ASKING;
+    unlock();
+    if (asking) { return "BOARD_BUSY"; }
+    strlcpy(ask.name, action->name, sizeof(ask.name));
+    const esp_err_t err = net_mqtt_ask_recorder(&ask);
+    if (err != ESP_OK) { return err == ESP_ERR_INVALID_STATE ? "SIGN_UP_OFFLINE" : "BOARD_BUSY"; }
+    if (!lock()) { return NULL; }
+    s->has_sign_up = true;
+    s->sign_up_state = WEB_STATE_SIGN_UP_STATE_ASKING;
+    s->sign_up_at_us = now;
+    s->sign_up_code[0] = '\0';
+    s->dirty = true;
+    unlock();
+    return NULL;
+}
+
 static bool parse_address(const char *text, uint8_t *out)
 {
     unsigned parts[6];
@@ -395,8 +440,8 @@ static bool open_to_all(const web_action_t *action)
     return link.ap_on && !link.joined;
 }
 
-// No password for Thu and Dừng: the board takes only the web's work, and beeps ahead of each take
-// (KEHOACH 10.7).
+// No password for Thu, Dừng and signing up: the board takes only the web's work, and beeps ahead of each
+// take (KEHOACH 10.7).
 static const char *act(int fd, const web_action_t *action)
 {
     const int64_t now = esp_timer_get_time();
@@ -404,11 +449,12 @@ static const char *act(int fd, const web_action_t *action)
     if (!lock()) { return "BOARD_BUSY"; }
     const bool own = fd == s->ws_fd;
     const bool take = action->op == WEB_ACTION_OP_RECORD || action->op == WEB_ACTION_OP_STOP;
-    const char *code = !own                                 ? "BOARD_BUSY"
-                       : action->op == WEB_ACTION_OP_RECORD ? start_take(action->take_id)
-                       : action->op == WEB_ACTION_OP_STOP   ? stop_take()
-                       : !open && !authorized(action, now)  ? "TOKEN_EXPIRED"
-                                                            : NULL;
+    const bool tokenless = open || action->op == WEB_ACTION_OP_SIGN_UP;
+    const char *code = !own                                     ? "BOARD_BUSY"
+                       : action->op == WEB_ACTION_OP_RECORD     ? start_take(action->take_id)
+                       : action->op == WEB_ACTION_OP_STOP       ? stop_take()
+                       : !tokenless && !authorized(action, now) ? "TOKEN_EXPIRED"
+                                                                : NULL;
     const svc_web_settings_t bounds = s->settings;
     unlock();
     if (code != NULL || take) { return code; }
@@ -417,6 +463,7 @@ static const char *act(int fd, const web_action_t *action)
     case WEB_ACTION_OP_JOIN:
     case WEB_ACTION_OP_FORGET: return ask_wifi(action);
     case WEB_ACTION_OP_CLAIM: return ask_claim(now);
+    case WEB_ACTION_OP_SIGN_UP: return ask_sign_up(action, now);
     case WEB_ACTION_OP_SET: return ask_setting(action, &bounds);
     default: return ask_headset(action);
     }
@@ -490,7 +537,7 @@ static void copy_or_empty(char *out, size_t cap, const char *text)
 esp_err_t svc_web_init(const svc_web_config_t *cfg)
 {
     if (cfg == NULL || cfg->system == NULL || cfg->plan == NULL || cfg->result == NULL || cfg->done == NULL ||
-        cfg->wifi == NULL || cfg->cmd == NULL || cfg->claim == NULL) {
+        cfg->wifi == NULL || cfg->cmd == NULL || cfg->claim == NULL || cfg->signup == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     if (s_server != NULL) { return ESP_ERR_INVALID_STATE; }
@@ -582,10 +629,10 @@ static void beep(app_tone_t tone)
 
 static void take_plan(void)
 {
-    const bool had_work = s_state->has_plan && s_state->plan.items_count > 0;
+    const bool had_work = s_state->has_plan && s_state->plan.has_work;
     if (xQueueReceive(s_cfg.plan, &s_state->plan, 0) != pdTRUE) { return; }
     // One short tone when work arrives on a board that had none (KEHOACH 10.7).
-    if (!had_work && s_state->plan.items_count > 0) { beep(APP_TONE_WAKE); }
+    if (!had_work && s_state->plan.has_work) { beep(APP_TONE_WAKE); }
     s_state->has_plan = true;
     s->dirty = true;
 }
@@ -643,6 +690,34 @@ static void follow_claim(int64_t now)
     }
     if (s->claim_state == WEB_STATE_CLAIM_STATE_OFFERED && now >= s->claim_at_us) {
         s->has_claim = false;
+        s->dirty = true;
+    }
+}
+
+static void take_sign_up(const recorder_answer_t *answer, int64_t now)
+{
+    web_state_sign_up_state_t state;
+    const bool asking = s->has_sign_up && s->sign_up_state == WEB_STATE_SIGN_UP_STATE_ASKING;
+    if (!asking || !web_state_sign_up_state_parse(recorder_answer_state_str(answer->state), &state)) {
+        return;
+    }
+    s->sign_up_state = state;
+    s->sign_up_at_us = now;
+    strlcpy(s->sign_up_code, answer->has_code ? answer->code : "", sizeof(s->sign_up_code));
+    s->dirty = true;
+}
+
+// An ask unanswered becomes FAILED; an answer is dropped once the page that asked had its time with it.
+static void follow_sign_up(int64_t now)
+{
+    if (!s->has_sign_up) { return; }
+    const bool asking = s->sign_up_state == WEB_STATE_SIGN_UP_STATE_ASKING;
+    if (asking && now - s->sign_up_at_us > (int64_t)SIGN_UP_WAIT_S * US_PER_S) {
+        s->sign_up_state = WEB_STATE_SIGN_UP_STATE_FAILED;
+        s->sign_up_at_us = now;
+        s->dirty = true;
+    } else if (!asking && now - s->sign_up_at_us > (int64_t)SIGN_UP_KEEP_S * US_PER_S) {
+        s->has_sign_up = false;
         s->dirty = true;
     }
 }
@@ -754,6 +829,15 @@ static void fill_claim(int64_t now)
     s_state->claim.expires_in_s = offered ? seconds_until(s->claim_at_us, now) : 0;
 }
 
+static void fill_sign_up(void)
+{
+    s_state->has_sign_up = s->has_sign_up;
+    if (!s->has_sign_up) { return; }
+    s_state->sign_up.state = s->sign_up_state;
+    s_state->sign_up.has_code = s->sign_up_code[0] != '\0';
+    strlcpy(s_state->sign_up.code, s->sign_up_code, sizeof(s_state->sign_up.code));
+}
+
 static void fill_headset(void)
 {
     s_state->has_headset = s->has_headset;
@@ -808,6 +892,7 @@ static void fill_state(int64_t now)
     fill_known(&s_state->wifi);
     fill_networks();
     fill_claim(now);
+    fill_sign_up();
     s_state->settings = (web_state_settings_t){
         .volume = s->settings.volume_percent,
         .volume_min = s->settings.volume_min_percent,
@@ -871,6 +956,8 @@ void svc_web_step(void)
     const bool told = xQueueReceive(s_cfg.done, &done, wait) == pdTRUE;
     captive_dns_serve();
     const bool offered = xQueueReceive(s_cfg.claim, s_offer_in, 0) == pdTRUE;
+    recorder_answer_t answer;
+    const bool answered = xQueueReceive(s_cfg.signup, &answer, 0) == pdTRUE;
     sample_result_t result;
     if (!lock()) { return; }
     const int64_t now = esp_timer_get_time();
@@ -880,8 +967,10 @@ void svc_web_step(void)
     }
     take_plan();
     if (offered) { take_claim(s_offer_in, now); }
+    if (answered) { take_sign_up(&answer, now); }
     follow_take(now);
     follow_claim(now);
+    follow_sign_up(now);
     if (wifi_moved()) { s->dirty = true; }
     const bool ticking =
         (s->take_id[0] != '\0' && now - s_pushed_us >= TICK_US) || now - s_pushed_us >= STATUS_EVERY_US;

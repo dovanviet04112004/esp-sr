@@ -39,6 +39,7 @@
 #define DONE_DEPTH 4
 #define WIFI_DEPTH 1  // one try at a time (KEHOACH 5.3)
 #define CLAIM_DEPTH 1 // overwritten: each ask voids the last link
+#define SIGNUP_DEPTH 1
 #define STREAM_BUFFER_BYTES (CONFIG_SVC_REPORT_STREAM_BUFFER_KB * 1024)
 #define NOTE_HOPS ((size_t)(GEN_VISION_NOTE_BUFFER_S * GEN_GRID_FRAMES_PER_S) + 1)
 #define NOTE_BUFFER_BYTES (NOTE_HOPS * sizeof(app_note_hop_t))
@@ -68,7 +69,7 @@ static EXT_RAM_BSS_ATTR StaticQueue_t s_ack_q;
 static StaticStreamBuffer_t s_note_sb;
 #endif
 #if CONFIG_APP_WEB_ENABLE
-static EXT_RAM_BSS_ATTR StaticQueue_t s_plan_q, s_result_q, s_done_q, s_wifi_q, s_claim_q;
+static EXT_RAM_BSS_ATTR StaticQueue_t s_plan_q, s_result_q, s_done_q, s_wifi_q, s_claim_q, s_signup_q;
 #endif
 static StaticEventGroup_t s_system_eg;
 #if CONFIG_NET_STREAM_ENABLE
@@ -139,8 +140,9 @@ esp_err_t app_wiring_init(void)
     s_wiring.sample_done = psram_queue(DONE_DEPTH, sizeof(app_sample_done_t), &s_done_q);
     s_wiring.wifi = psram_queue(WIFI_DEPTH, sizeof(app_wifi_req_t), &s_wifi_q);
     s_wiring.claim = psram_queue(CLAIM_DEPTH, sizeof(claim_offer_t), &s_claim_q);
+    s_wiring.signup = psram_queue(SIGNUP_DEPTH, sizeof(recorder_answer_t), &s_signup_q);
     if (s_wiring.plan == NULL || s_wiring.result == NULL || s_wiring.sample_done == NULL ||
-        s_wiring.wifi == NULL || s_wiring.claim == NULL) {
+        s_wiring.wifi == NULL || s_wiring.claim == NULL || s_wiring.signup == NULL) {
         return ESP_ERR_NO_MEM;
     }
 #endif
