@@ -159,6 +159,10 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
   font-variant-numeric: tabular-nums; }
 .phrase { margin: 4px 0 0; font-size: 32px; font-weight: 700; line-height: 1.2; text-wrap: balance; }
 .prompt { margin: 0; font-size: 18px; text-wrap: pretty; }
+.style-tag { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 16px; border-radius: 12px;
+  background: var(--fill); }
+.style-tag b { font-size: 17px; }
+.style-tag span { color: var(--subtle); font-size: 15px; }
 .big { width: 96px; height: 96px; border: 0; border-radius: 50%; background: var(--bad); color: #fff; font-size: 19px;
   font-weight: 700; box-shadow: 0 0 0 4px var(--cell), 0 0 0 7px var(--faint); }
 .big.stop { border-radius: 24px; }
@@ -169,7 +173,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
 .hint { margin: 0; color: var(--subtle); font-size: 15px; text-wrap: pretty; }
 .banner { width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 15px; text-align: left; text-wrap: pretty; }
 .banner.good { background: rgba(52, 199, 89, .15); } .banner.warn { background: rgba(255, 149, 0, .15); }
-.banner.bad { background: rgba(255, 59, 48, .14); }
+.banner.bad { background: rgba(255, 59, 48, .14); } .banner.info { background: var(--note); }
 .result { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .result small { color: var(--subtle); font-size: 13px; }
 </style>
@@ -217,7 +221,9 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
         <div class="cell"><span id="recWho" class="label"></span><button id="change" class="text-button" type="button">Đổi người</button></div>
         <div class="rec">
           <div class="kicker"><span id="recCount"></span><span id="recTake"></span></div>
+          <div id="switch" class="banner info hidden"><b id="switchTitle"></b> <span id="switchText"></span></div>
           <div id="again" class="banner warn hidden"><b>Câu này cần thu lại</b></div>
+          <div class="style-tag"><b id="styleName"></b><span id="styleWhere"></span></div>
           <p id="phrase" class="phrase"></p>
           <p id="prompt" class="prompt"></p>
           <button id="record" class="big" type="button">Thu</button>
@@ -339,10 +345,17 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
 "use strict";
 // Words of the codes in web_error, sample_result and web_state (KEHOACH 10.7); the board never sends a sentence.
 const STYLE = {
-  NORMAL: "Đọc bình thường, như nói chuyện", LOUD: "Đọc to, như gọi từ phòng bên", SOFT: "Đọc nhỏ, gần như thì thầm",
-  FAR: "Đứng xa board khoảng 2 mét rồi đọc", NEAR: "Đứng gần, cách board khoảng một gang tay",
+  NORMAL: { where: "Đứng cách board khoảng 1 m", how: "Đọc như nói chuyện" },
+  LOUD: { where: "Đứng cách board khoảng 1 m", how: "Đọc to, như gọi người ở phòng bên" },
+  SOFT: { where: "Đứng cách board khoảng 1 m", how: "Đọc nhỏ, gần như thì thầm" },
+  LOW_PITCH: { where: "Đứng cách board khoảng 1 m", how: "Hạ giọng trầm xuống rồi đọc" },
+  HIGH_PITCH: { where: "Đứng cách board khoảng 1 m", how: "Nâng giọng cao lên rồi đọc" },
+  FAR: { where: "Lùi ra cách board khoảng 2 m", how: "Đọc bình thường" },
+  NEAR: { where: "Đứng sát, cách board một gang tay", how: "Đọc bình thường" },
 };
-const STYLE_SHORT = { NORMAL: "Bình thường", LOUD: "To", SOFT: "Nhỏ", FAR: "Xa", NEAR: "Gần" };
+const STYLE_SHORT = {
+  NORMAL: "Bình thường", LOUD: "To", SOFT: "Nhỏ", LOW_PITCH: "Trầm", HIGH_PITCH: "Bổng", FAR: "Xa", NEAR: "Gần",
+};
 const CODE = {
   TAKE_UNKNOWN: "Câu này không còn trong việc thu; danh sách vừa được cập nhật.",
   VISION_BUSY: "Board đang chụp ảnh hay đang thu. Chờ vài giây rồi bấm lại.",
@@ -399,6 +412,7 @@ let apOffAt = 0;
 let claimAskedAt = 0;
 let alertYes = null;
 let scanAsked = false;
+const lastStyle = new Map();
 let taken = false;
 
 function show(id, on) {
@@ -968,7 +982,16 @@ function renderRecording() {
   $("recCount").textContent = "Còn " + items.length + " câu";
   $("recTake").textContent = "Lần " + item.take;
   $("phrase").textContent = item.text;
-  $("prompt").textContent = STYLE[item.style] || item.style;
+  const style = STYLE[item.style] || { where: "", how: "" };
+  const name = STYLE_SHORT[item.style] || item.style;
+  $("styleName").textContent = "Kiểu " + name.toLowerCase();
+  $("styleWhere").textContent = style.where;
+  $("prompt").textContent = style.how;
+  // Slots go a style at a time: the first of a new style says where to stand before Thu.
+  const moved = !running && lastStyle.get(person) !== item.style;
+  show("switch", moved);
+  $("switchTitle").textContent = lastStyle.has(person) ? "Đổi sang kiểu " + name.toLowerCase() + "." : "Bắt đầu với kiểu " + name.toLowerCase() + ".";
+  $("switchText").textContent = style.where + ", rồi mới bấm Thu.";
   show("again", item.again);
   const button = $("record");
   if (running) {
@@ -1074,6 +1097,8 @@ $("record").addEventListener("click", () => {
   quiet($("recMsg"));
   if (takeId) {
     pending = takeId;
+    const item = words.get(takeId);
+    if (item) lastStyle.set(person, item.style);
     send({ op: "RECORD", takeId });
   } else {
     send({ op: "STOP" });
