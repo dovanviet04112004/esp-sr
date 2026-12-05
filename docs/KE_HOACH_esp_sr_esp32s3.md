@@ -5878,13 +5878,13 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   `data/data.yaml` hay ảnh và nhãn của `train` và `val` thì `PACKAGE_LAYOUT`; đường tuyệt đối, `..`, liên kết, mục mã
   hoá, hay tổng cỡ khi giải quá `PACKAGE_MAX_BYTES` thì `PACKAGE_UNSAFE`; `names` của `data.yaml` (danh sách, hay bảng
   số thứ tự sang tên) không đọc được thì `PACKAGE_NAMES`. Gói bị từ chối thì object vừa ghi bị xoá. Gói nhận thì `api`
-  ghi `DetectPackage`, một manifest `packages/detect/<tên>.json` (khoá zip, sha256, cỡ, tên lớp) cho `worker`, và một
+  ghi `DetectPackage`, một manifest `packages/detect/<tên>.json` (khoá zip, sha256, cỡ zip và cỡ khi giải, tên lớp) cho `worker`, và một
   dòng kiểm toán `package.upload`. Gói đã nhận không sửa, không xoá, để run nào cũng tìm lại được đúng gói của nó.
 - **Học lại `detect`** hỏi chip và gói: các gói đã tải, mới trước, hay gói của `detect.yaml` (thư mục có sẵn dưới
   `interim/`, như gói COCO thử); gói chọn thành `SET="package=detect/<tên>"` của chuỗi. Lệnh `detect-import` khai
   `"package": "detect"` trong danh mục, nên trước `make`, `worker` (`packages.py`) đọc manifest của gói ấy. Có manifest
   thì nó tải zip về, so sha256 (`SHA256_MISMATCH`), giải vào `interim/detect/<tên>/` qua một thư mục tạm, chặn như kho
-  nhập (`unzip.py`), rồi ghi `.package.json` để lần sau thấy đúng sha256 thì không tải lại; không có manifest thì thư mục
+  nhập (`unzip.py`) với trần là cỡ khi giải của manifest, rồi ghi `.package.json` để lần sau thấy đúng sha256 thì không tải lại; không có manifest thì thư mục
   phải có sẵn (`PACKAGE_MISSING`). Chuỗi `detect` của danh mục: `detect-import` (ra run), `detect-ptq` (GPU),
   `detect-eval` với `SPLIT=val` cố định, `detect-deploy` (`"deploys"`: từ chối run trượt cổng mAP, nên bước lỗi, chuỗi
   dừng và không có bản), rồi `vision-pack` (`"release": true`): đóng dòng `detect` của `models.lock.json` thành ảnh thị
