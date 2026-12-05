@@ -4180,7 +4180,7 @@ backend/
     │   ├── commands/                 # bộ lệnh, kiểm như host/commands.py
     │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board
     │   ├── phrases/                  # CSDL câu cần dạy
-    │   ├── recording/                # phiên thu, tải lên từ trình duyệt; giao thu trên board, việc thu, kết quả, mẫu của board
+    │   ├── recording/                # phiên thu, tải lên từ trình duyệt; giao thu trên board, việc thu, kết quả, mẫu của board; người thu của board
     │   ├── samples/                  # mẫu, duyệt, xoá theo yêu cầu
     │   ├── imports/                  # nhập kho tải về
     │   ├── datasets/                 # đóng băng, manifest
@@ -4254,7 +4254,7 @@ frontend/
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
 │   ├── recording/{recorder.tsx, wav.ts}   # wav.ts: Web Audio → WAV 16 kHz mono 16 bit
 │   ├── speakers/{assign-dialog.tsx, board-work.tsx}   # Giao thu trên board: board, câu, ai lên ai bị bỏ; việc thu đang
-│   │                                 #   mở trên board của một người, một board (§10.7)
+│   │                                 #   mở trên board của một người; người thu của một board (§10.7)
 │   ├── devices/board-page-card.tsx   # thẻ Trang của board: địa chỉ, mật khẩu cài đặt, đổi mật khẩu (§10.7)
 │   ├── devices/board-settings-card.tsx   # thẻ Cài đặt board từ xa: âm lượng, Wi-Fi, cho chủ và quản trị (§10.6)
 │   ├── recording/transcript.tsx      # phụ đề có mốc giây theo máy phát: đoạn đang phát sáng, bấm để tua, sửa (§10.8)
