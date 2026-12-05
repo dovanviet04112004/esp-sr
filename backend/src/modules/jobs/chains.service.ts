@@ -24,6 +24,7 @@ interface ChainRow {
   data?: { split: string; files: { file: string; clips: number; hours: number }[] };
   steps: { goal: string; run: "makes" | "takes" | null; needs: string[]; ladder?: boolean; deploys?: boolean; release?: boolean }[];
   chips?: { default: string; names: string[] };
+  package?: string;
 }
 
 type DeployedRow = { run: string; row?: string; word?: string };
@@ -170,6 +171,7 @@ export class ChainsService {
           fixed: row.fixed ?? [],
           data: row.data?.split ? row.data : null,
           chips: row.chips ?? { default: "esp32s3", names: ["esp32s3"] },
+          package: row.package ?? "",
           deployed: deployed[model] ?? null,
           gpu: steps.some((step) => step.gpu),
           steps,

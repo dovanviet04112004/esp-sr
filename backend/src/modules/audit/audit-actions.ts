@@ -29,6 +29,7 @@ export const AUDIT_ACTIONS = {
   COMMAND_SET_SEND: "command_set.send",
   RELEASE_UPLOAD: "release.upload",
   RELEASE_PUBLISH: "release.publish",
+  PACKAGE_UPLOAD: "package.upload",
   RELEASE_OFFER: "release.offer",
   RELEASE_REOFFER: "release.reoffer",
   CAPTURE_DELETE: "capture.delete",
@@ -81,6 +82,7 @@ export const AUDIT_SUBJECTS = {
   WORK: "work",
   SAMPLE: "sample",
   DATASET: "dataset",
+  PACKAGE: "package",
   RULE: "rule",
   GROUP: "group",
 } as const;

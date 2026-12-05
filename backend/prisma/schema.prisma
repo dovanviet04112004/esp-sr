@@ -47,6 +47,7 @@ model User {
   groupsMade   DeviceGroup[]      @relation("GroupsMade")
   worksGiven   BoardWork[]        @relation("WorksGiven")
   worksClosed  BoardWork[]        @relation("WorksClosed")
+  packages     DetectPackage[]    @relation("PackagesUploaded")
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -748,6 +749,26 @@ enum TextSource {
   PHRASE
   PERSON
   ASR
+}
+
+/// A detect package a training place uploaded as one zip, model.pt and data/ (KEHOACH 3.18, 10.9); its zip and the
+/// manifest the worker reads live in the models bucket, and it is never changed or deleted, so a run finds its package.
+model DetectPackage {
+  id            String   @id @default(uuid())
+  name          String   @unique
+  objectKey     String
+  sha256        String
+  sizeBytes     BigInt
+  unpackedBytes BigInt
+  /// In the order of data.yaml's names, the class ids the model was trained on
+  classes       String[]
+  /// Images of train, val and test, as {"train": n, "val": n, "test": n}
+  images        Json
+  createdById   String?
+  createdAt     DateTime @default(now())
+  createdBy     User?    @relation("PackagesUploaded", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([createdAt, id])
 }
 
 /// A dataset the web froze in one press from a filter over accepted samples, never edited (KEHOACH 10.9); its manifest

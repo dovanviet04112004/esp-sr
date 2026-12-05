@@ -54,6 +54,9 @@ export const API_TAGS: Record<string, string> = {
   datasets:
     "Dataset: đóng băng mẫu đã nhận thành một phiên bản chia theo người nói, manifest ở bucket datasets, dựng trên worker xuống " +
     "raw/app/ (KẾ HOẠCH §10.9); chỉ ADMIN và ENGINEER.",
+  packages:
+    "Gói detect: nơi học giao model.pt và data/ trong một tệp zip, api cất vào MinIO theo dòng và kiểm mục lục, worker giải xuống " +
+    "interim/detect/ trước detect-import (KẾ HOẠCH §10.9); chỉ ADMIN và ENGINEER.",
   claims: "Nhận máy: link dùng một lần board xin qua up/claim hay quản trị tạo, để người dùng cuối nhận board về tài khoản.",
   audit: "Nhật ký ai đã làm gì; chỉ ADMIN đọc.",
   jobs: "Job cho worker: lệnh make của danh mục, chạy trên máy còn sống, nhật ký, huỷ; chỉ ADMIN và ENGINEER.",

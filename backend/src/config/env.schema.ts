@@ -16,6 +16,10 @@ export const envSchema = z
     MINIO_SECRET_KEY: z.string().optional(),
     // The largest release file taken: models_0 of the S3, the biggest slot an OTA writes (KEHOACH 6.1).
     RELEASE_MAX_BYTES: z.coerce.number().int().positive().default(8_388_608),
+    // The largest detect package taken, zipped and unzipped alike, since its images barely compress (KEHOACH 10.9).
+    PACKAGE_MAX_BYTES: z.coerce.number().int().min(1_048_576).default(4_294_967_296),
+    // How long one request's body may keep arriving, so a package upload over a slow link finishes (KEHOACH 10.9).
+    REQUEST_TIMEOUT_S: z.coerce.number().int().min(60).max(86_400).default(1800),
     // The machines that send releases, name:sha256 of each one's WORKER_API_TOKEN; none turns sending off (KEHOACH 10.10).
     RELEASE_PUBLISHERS: z
       .string()

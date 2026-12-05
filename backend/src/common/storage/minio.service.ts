@@ -1,6 +1,6 @@
 import type { Readable } from "node:stream";
 
-import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { HttpException, Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Client } from "minio";
 
@@ -57,6 +57,32 @@ export class MinioService {
     try {
       await client.putObject(bucket, key, bytes, bytes.length);
     } catch {
+      throw new ServiceUnavailableException("DEPENDENCY_DOWN");
+    }
+  }
+
+  /** Keep a stream as an object without holding it in memory; a refusal the stream raises passes through as it is. */
+  async storeStream(bucket: string, key: string, body: Readable, sizeBytes?: number): Promise<void> {
+    const client = this.ready();
+    try {
+      await client.putObject(bucket, key, body, sizeBytes);
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new ServiceUnavailableException("DEPENDENCY_DOWN");
+    }
+  }
+
+  /** The size of one object in bytes, or null when it is not there. */
+  async sizeOf(bucket: string, key: string): Promise<number | null> {
+    const client = this.ready();
+    try {
+      return (await client.statObject(bucket, key)).size;
+    } catch (error) {
+      if ((error as { code?: string }).code === "NotFound" || (error as { code?: string }).code === "NoSuchKey") {
+        return null;
+      }
       throw new ServiceUnavailableException("DEPENDENCY_DOWN");
     }
   }

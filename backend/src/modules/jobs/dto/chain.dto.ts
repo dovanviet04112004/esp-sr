@@ -149,6 +149,9 @@ export class ChainOfferView {
   @ApiProperty({ type: ChainChipsView, description: "Các chip chọn được khi huấn luyện" })
   chips!: ChainChipsView;
 
+  @ApiProperty({ description: "Loại gói chuỗi đọc, chọn khi học lại và gửi thành SET=package=<loại>/<tên>; trống khi chuỗi không đọc gói", example: "detect" })
+  package!: string;
+
   @ApiPropertyOptional({ type: DeployedModelView, nullable: true, description: "Bản model của mô hình này đang khoá trong repo, tức bản nạp lên board" })
   deployed!: DeployedModelView | null;
 
