@@ -55,10 +55,10 @@ export const envSchema = z
     ALIGN_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(3600).default(180),
     // A sample longer than this is refused on upload: a phrase is said in a few seconds (KEHOACH 10.7).
     SAMPLE_MAX_SECONDS: z.coerce.number().int().min(2).max(60).default(10),
-    // The reading styles a recording session asks of each phrase, in this order, and the takes of each.
+    // The reading styles and takes a recording session asks by default; Giao thu and a browser session choose their own.
     SAMPLE_STYLES: z
       .string()
-      .regex(/^(NORMAL|LOUD|SOFT|FAR|NEAR)(,(NORMAL|LOUD|SOFT|FAR|NEAR))*$/)
+      .regex(/^(NORMAL|LOUD|SOFT|LOW_PITCH|HIGH_PITCH|FAR|NEAR)(,(NORMAL|LOUD|SOFT|LOW_PITCH|HIGH_PITCH|FAR|NEAR))*$/)
       .default("NORMAL,LOUD,SOFT,FAR,NEAR"),
     SAMPLE_TAKES: z.coerce.number().int().min(1).max(10).default(1),
     // The kinds of board whose own page records samples: the card path of a journal entry needs the camera board (KEHOACH 10.7).

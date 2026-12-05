@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe } from "@nestjs/common";
 import { ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
@@ -7,7 +7,7 @@ import { Roles } from "../../common/decorators/roles.decorator.js";
 import { Scoped } from "../../common/decorators/scoped.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import { BoardWorkService } from "./board-work.service.js";
-import { AddRecordersDto, RecordersAddedView, RecorderView } from "./dto/recording.dto.js";
+import { RecorderView } from "./dto/recording.dto.js";
 
 const DEVICE_PARAM = { name: "deviceId", description: "Mã board", example: "sr-30eda01e4630" } as const;
 
@@ -29,23 +29,6 @@ export class RecordersController {
   @ApiErrors(HttpStatus.NOT_FOUND)
   list(@Param("deviceId") deviceId: string): Promise<RecorderView[]> {
     return this.work.recorders(deviceId);
-  }
-
-  @Post(":deviceId/recorders")
-  @Roles("ADMIN", "ENGINEER")
-  @AuditedInService()
-  @HttpCode(HttpStatus.OK)
-  @ApiParam(DEVICE_PARAM)
-  @ApiOperation({
-    summary: "Thêm người vào danh sách người thu của board",
-    description:
-      "Chỉ người có phiếu TRAINING hay EVALUATION còn hiệu lực; người khác bị bỏ với lý do CONSENT_MISSING hay SPEAKER_NOT_FOUND. " +
-      "Board không có trang thì BOARD_NO_PAGE. Thêm chưa giao việc: giao thu là bước riêng. Một dòng kiểm toán device.recorders.",
-  })
-  @ApiOkResponse({ type: RecordersAddedView, description: "Ai đã thêm, ai bị bỏ và vì sao" })
-  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
-  add(@Param("deviceId") deviceId: string, @Body() body: AddRecordersDto, @CurrentViewer() viewer: Viewer): Promise<RecordersAddedView> {
-    return this.work.addRecorders(deviceId, body.speakerIds, viewer);
   }
 
   @Delete(":deviceId/recorders/:speakerId")

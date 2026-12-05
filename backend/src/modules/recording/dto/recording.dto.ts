@@ -10,11 +10,35 @@ import { SamplePhraseView, SampleSpeakerView, SampleView } from "../../samples/d
 // The most phrases one session asks for, so a phone shows its list whole.
 export const SESSION_PHRASES_MAX = 50;
 const TAKES_MAX = 10;
+const STYLES_MAX = Object.keys(SampleStyle).length;
 const ID_EXAMPLE = "3e2d1c0b-9a8f-4e7d-8c6b-5a4f3e2d1c0b";
+const STYLES_DOC =
+  "Kiểu đọc theo thứ tự thu, mỗi kiểu một vòng qua mọi câu: NORMAL, LOUD, SOFT, LOW_PITCH (trầm), HIGH_PITCH (bổng) cách board " +
+  "khoảng 1 m, FAR khoảng 2 m, NEAR một gang tay; bỏ trống là SAMPLE_STYLES của api";
+
+/** The reading styles and takes a session asks of each phrase, each defaulting to the api's SAMPLE_STYLES and SAMPLE_TAKES. */
+class SessionStylesDto {
+  @ApiPropertyOptional({ enum: SampleStyle, enumName: "SampleStyle", isArray: true, description: STYLES_DOC, example: ["NORMAL", "FAR"] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(STYLES_MAX)
+  @ArrayUnique()
+  @IsEnum(SampleStyle, { each: true })
+  styles?: SampleStyle[];
+
+  @ApiPropertyOptional({ minimum: 1, maximum: TAKES_MAX, description: "Số lần mỗi câu mỗi kiểu; bỏ trống là SAMPLE_TAKES của api", example: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(TAKES_MAX)
+  takes?: number;
+}
 
 const asFlag = ({ value }: { value: unknown }) => (value === "true" ? true : value === "false" ? false : value);
 
-export class OpenSessionDto {
+export class OpenSessionDto extends SessionStylesDto {
   @ApiProperty({ format: "uuid", description: "Người nói có phiếu còn hiệu lực", example: ID_EXAMPLE })
   @IsUUID()
   speakerId!: string;
@@ -156,7 +180,7 @@ export class SessionPageView {
 export const ASSIGN_PHRASES = ["ALL", "WAKE", "COMMAND"] as const;
 export type AssignPhrases = (typeof ASSIGN_PHRASES)[number];
 
-export class AssignDto {
+export class AssignDto extends SessionStylesDto {
   @ApiProperty({ type: [String], description: `Người nói được giao, 1 tới ${BATCH_MAX}; trống chỉ khi dryRun, để xem câu sẽ thu`, example: [ID_EXAMPLE] })
   @IsArray()
   @ArrayMaxSize(BATCH_MAX)
@@ -218,14 +242,17 @@ export class AssignView {
   @ApiProperty({ description: "Trong đó số câu lệnh", example: 24 })
   commands!: number;
 
-  @ApiProperty({ type: [String], description: "Kiểu đọc mỗi câu, theo SAMPLE_STYLES", example: ["NORMAL", "LOUD", "SOFT", "FAR", "NEAR"] })
+  @ApiProperty({ type: [String], description: "Kiểu đọc mỗi câu theo thứ tự thu: các kiểu đã chọn, hay SAMPLE_STYLES", example: ["NORMAL", "LOUD", "FAR"] })
   styles!: string[];
 
-  @ApiProperty({ description: "Số lần mỗi câu mỗi kiểu, SAMPLE_TAKES", example: 2 })
+  @ApiProperty({ description: "Số lần mỗi câu mỗi kiểu: số đã chọn, hay SAMPLE_TAKES", example: 2 })
   takes!: number;
 
   @ApiProperty({ description: "Số lần thu mỗi người: câu × kiểu × lần", example: 260 })
   perPerson!: number;
+
+  @ApiProperty({ description: "Số giây chừng chừng mỗi người bỏ ra, 10 giây một lần thu", example: 2600 })
+  perPersonSeconds!: number;
 
   @ApiProperty({ type: AssignExamplesView, description: "Vài câu ví dụ mỗi loại" })
   examples!: AssignExamplesView;
@@ -264,31 +291,9 @@ export class RecorderView {
   @ApiProperty({ description: "Số ô của việc đang mở, 0 khi không có", example: 260 })
   total!: number;
 
+  @ApiPropertyOptional({ enum: SampleStyle, enumName: "SampleStyle", nullable: true, description: "Kiểu đọc người ấy đang tới trong việc đang mở; null khi không có việc", example: "FAR" })
+  nextStyle!: SampleStyle | null;
+
   @ApiProperty({ description: "Lúc vào danh sách của board, ISO 8601" })
   addedAt!: string;
-}
-
-export class AddRecordersDto {
-  @ApiProperty({ type: [String], minItems: 1, maxItems: 50, description: "Người đọc mẫu cần thêm vào danh sách của board" })
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(50)
-  @IsUUID("4", { each: true })
-  speakerIds!: string[];
-}
-
-export class RecorderSkippedView {
-  @ApiProperty({ format: "uuid", description: "Người đọc mẫu không thêm được", example: ID_EXAMPLE })
-  speakerId!: string;
-
-  @ApiProperty({ enum: ["CONSENT_MISSING", "SPEAKER_NOT_FOUND"], description: "Vì sao không thêm được" })
-  reason!: string;
-}
-
-export class RecordersAddedView {
-  @ApiProperty({ type: [String], description: "Người đã thêm" })
-  added!: string[];
-
-  @ApiProperty({ type: [RecorderSkippedView], description: "Người không thêm được, kèm lý do" })
-  skipped!: RecorderSkippedView[];
 }

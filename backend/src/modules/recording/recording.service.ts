@@ -80,8 +80,8 @@ export class RecordingService {
         speakerId: speaker.id,
         source: "BROWSER",
         phraseIds: order,
-        styles: this.styles,
-        takes: this.takes,
+        styles: body.styles ?? this.styles,
+        takes: body.takes ?? this.takes,
         openedById: viewer.userId,
       },
     });
@@ -133,8 +133,8 @@ export class RecordingService {
         latest.set(key, sample);
       }
     }
-    const slots: SessionSlotView[] = session.phraseIds.flatMap((phraseId) =>
-      session.styles.flatMap((style) =>
+    const slots: SessionSlotView[] = session.styles.flatMap((style) =>
+      session.phraseIds.flatMap((phraseId) =>
         Array.from({ length: session.takes }, (_, at) => {
           const sample = latest.get(`${phraseId}|${style}|${at + 1}`);
           return { phraseId, style, take: at + 1, sample: sample ? this.samples.view(sample) : null };

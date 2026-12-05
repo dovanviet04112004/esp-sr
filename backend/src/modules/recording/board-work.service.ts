@@ -19,11 +19,13 @@ import { MqttService } from "../mqtt/mqtt.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { SAMPLE_JUDGED, SamplesService } from "../samples/samples.service.js";
 import { CONSENT_REVOKED, RegistryService, SAMPLE_BUCKET, VOICE_ERASED, type VoiceErased } from "../speakers/registry.service.js";
-import type { AssignDto, AssignedPersonView, AssignView, RecordersAddedView, RecorderView } from "./dto/recording.dto.js";
+import type { AssignDto, AssignedPersonView, AssignView, RecorderView } from "./dto/recording.dto.js";
 import { readWav, type WavFacts } from "./wav.js";
 
 // sample_plan.schema.json's bounds: people, items in all, characters of a phrase and of a name.
 const EXAMPLES = 3;
+// A take with its pause around it, for the minutes Giao thu says a person spends.
+const SECONDS_PER_TAKE = 10;
 const PEOPLE_MAX = 8;
 const ITEMS_MAX = 48;
 const ITEMS_PER_PERSON_MAX = 16;
@@ -121,14 +123,18 @@ export class BoardWorkService {
     const skipped = people.filter((one) => one.reason !== null);
     const wake = phrases.filter((one) => one.kind === "WAKE");
     const commands = phrases.filter((one) => one.kind === "COMMAND");
+    const styles = body.styles ?? this.styles;
+    const takes = body.takes ?? this.takes;
+    const perPerson = phrases.length * styles.length * takes;
     const view: AssignView = {
       deviceId: device.deviceId,
       phrases: phrases.length,
       wake: wake.length,
       commands: commands.length,
-      styles: this.styles,
-      takes: this.takes,
-      perPerson: phrases.length * this.styles.length * this.takes,
+      styles,
+      takes,
+      perPerson,
+      perPersonSeconds: perPerson * SECONDS_PER_TAKE,
       examples: { wake: wake.slice(0, EXAMPLES).map((one) => one.text), commands: commands.slice(0, EXAMPLES).map((one) => one.text) },
       assigned,
       skipped,
@@ -144,8 +150,8 @@ export class BoardWorkService {
           source: "BOARD",
           deviceId: device.deviceId,
           phraseIds,
-          styles: this.styles,
-          takes: this.takes,
+          styles,
+          takes,
           openedById: viewer.userId,
         },
       });
@@ -198,42 +204,19 @@ export class BoardWorkService {
     const views: RecorderView[] = [];
     for (const one of rows) {
       const session = open.find((work) => work.speakerId === one.speakerId);
+      const mine = session ? filled.filter((sample) => sample.sessionId === session.id) : [];
+      const perStyle = session ? session.phraseIds.length * session.takes : 0;
       views.push({
         speaker: one.speaker,
         consent: (await this.registry.mayRecord(one.speakerId)) ? "VALID" : "MISSING",
         sessionId: session?.id ?? null,
-        done: session ? filled.filter((sample) => sample.sessionId === session.id).length : 0,
-        total: session ? session.phraseIds.length * session.styles.length * session.takes : 0,
+        done: mine.length,
+        total: session ? perStyle * session.styles.length : 0,
+        nextStyle: session?.styles.find((style) => mine.filter((sample) => sample.style === style).length < perStyle) ?? null,
         addedAt: one.addedAt.toISOString(),
       });
     }
     return views;
-  }
-
-  /** Put people on a board's list of recorders: only those with a valid consent. */
-  async addRecorders(deviceId: string, speakerIds: string[], viewer: Viewer): Promise<RecordersAddedView> {
-    await this.boardOf(deviceId);
-    const speakers = new Map((await this.db.speaker.findMany({ where: { id: { in: speakerIds } } })).map((one) => [one.id, one]));
-    const added: string[] = [];
-    const skipped: RecordersAddedView["skipped"] = [];
-    for (const speakerId of new Set(speakerIds)) {
-      const speaker = speakers.get(speakerId);
-      const reason = !speaker || speaker.erasedAt ? "SPEAKER_NOT_FOUND" : !(await this.registry.mayRecord(speakerId)) ? "CONSENT_MISSING" : null;
-      if (reason) {
-        skipped.push({ speakerId, reason });
-      } else {
-        added.push(speakerId);
-      }
-    }
-    await this.db.deviceRecorder.createMany({ data: added.map((speakerId) => ({ deviceId, speakerId, addedById: viewer.userId })), skipDuplicates: true });
-    await this.audit.record({
-      actorId: viewer.userId,
-      action: AUDIT_ACTIONS.DEVICE_RECORDERS,
-      subject: AUDIT_SUBJECTS.DEVICE,
-      subjectId: deviceId,
-      meta: { added, skipped: skipped.length },
-    });
-    return { added, skipped };
   }
 
   /** Take a person off a board's list; their open work there closes, and the board gets its work again. */
@@ -259,16 +242,6 @@ export class BoardWorkService {
     await this.db.recordingSession.updateMany({ where: { deviceId, source: "BOARD", closedAt: null }, data: { closedAt: new Date() } });
     await this.db.deviceRecorder.deleteMany({ where: { deviceId } });
     await this.publish(deviceId);
-  }
-
-  private async boardOf(deviceId: string): Promise<void> {
-    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, board: true } });
-    if (!device || device.status !== "ACTIVE") {
-      throw new NotFoundException("DEVICE_NOT_FOUND");
-    }
-    if (!device.board || !this.boards.has(device.board)) {
-      throw new ConflictException("BOARD_NO_PAGE");
-    }
   }
 
   /** Send the board its work: its open sessions of people who still may record, each with the next open slots. */
@@ -465,8 +438,9 @@ export class BoardWorkService {
       }
     }
     const open: Planned[] = [];
-    for (const phraseId of session.phraseIds) {
-      for (const style of session.styles) {
+    // A style at a time across every phrase, so a person moves only when the style changes (KEHOACH 10.7).
+    for (const style of session.styles) {
+      for (const phraseId of session.phraseIds) {
         for (let take = 1; take <= session.takes && open.length < most; take++) {
           const status = newest.get(`${phraseId}|${style}|${take}`);
           if (!status || !HOLDING.includes(status)) {
