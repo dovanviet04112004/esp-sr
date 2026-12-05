@@ -1,9 +1,9 @@
-"""Screening of every clip under raw/, ahead of any use (KEHOACH 1.2, E11-T16).
+"""Screening of every clip under raw/, ahead of any use (KEHOACH 1.2, 10.9, E11-T16).
 
-measure decodes each clip of configs/common/screen.yaml once into interim/screen/measures/<kind>/<name>.tsv, again
-only when what measures it changes; judge rejects a clip by the first rule it breaks into interim/screen/rejects.tsv,
-read back by rejected(); audit has the TTS checker hear clips on both sides of each speech threshold.
-Run: python -m srpipe.core.screen {measure,judge,audit} [corpus ...]"""
+measure decodes each clip of configs/common/screen.yaml once into interim/screen/measures/<kind>/<name>.tsv; judge
+rejects a clip by the first rule it breaks into interim/screen/rejects.tsv, read back by rejected(); audit has the TTS
+checker hear clips by each speech threshold; import judges one web import into interim/screen/import/<name>.tsv.
+Run: python -m srpipe.core.screen {measure,judge,audit} [corpus ...] | import <name> --kind SPEECH|NOISE|RIR"""
 
 from __future__ import annotations
 
@@ -47,6 +47,8 @@ FIELDS = (
 )
 TEXT_FIELDS = ("item", "speaker", "pcm", "error")
 REJECT_FIELDS = ("item", "corpus", "reason", "seconds")
+IMPORT_FIELDS = ("item", "seconds", "reason")
+IMPORT_KINDS = ("speech", "noise", "rir")
 SECONDS_PER_HOUR = 3600.0
 
 
@@ -327,12 +329,41 @@ def rejected(interim: Path) -> dict[str, str]:
         return {row["item"]: row["reason"] for row in csv.DictReader(f, delimiter="\t")}
 
 
+def screen_import(cfg: dict, paths: dict[str, Path], name: str, kind: str, pool) -> list[str]:
+    """Measure raw/import/<name> and judge it by the kind's rules, a duplicate being a clip whose PCM repeats one kept
+    before it in the corpus; each clip into interim/screen/import/<name>.tsv, reason blank when kept; the totals."""
+    m, rules = cfg["measure"], cfg["judge"][kind]
+    clips = corpus.clips(paths["raw"], "import", name, {"layout": "import"})
+    tasks = [(paths["raw"], batch, m) for batch in batches(paths["raw"], clips, m["batch_clips"])]
+    measured = [{field: row.get(field) for field in FIELDS} for part in pool.imap(measure_batch, tasks) for row in part]
+    seen: set[str] = set()
+    rows, reasons = [], defaultdict(int)
+    for row in measured:
+        reason = broken(row, rules) or ("duplicate" if row["pcm"] in seen else None)
+        if reason is None:
+            seen.add(row["pcm"])
+        reasons[reason or "kept"] += 1
+        rows.append({"item": row["item"], "seconds": row["seconds"], "reason": reason})
+    write_tsv(paths["interim"] / "screen" / "import" / f"{name}.tsv", IMPORT_FIELDS, rows)
+    kept_count = reasons.pop("kept", 0)
+    lines = [f"import/{name} ({kind}): {len(rows)} clips, {kept_count} kept, {len(rows) - kept_count} rejected"]
+    lines += [f"  {reason}: {count}" for reason, count in sorted(reasons.items())]
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["measure", "judge", "audit"])
-    parser.add_argument("names", nargs="*", help="corpora to measure; all of screen.yaml when none")
+    parser.add_argument("step", choices=["measure", "judge", "audit", "import"])
+    parser.add_argument("names", nargs="*", help="corpora to measure, all of screen.yaml when none; the one to import")
+    parser.add_argument("--kind", type=str.lower, choices=IMPORT_KINDS, help="the imported corpus's kind")
     args = parser.parse_args(argv)
     cfg, paths = load_yaml(CONFIG), data_paths()
+    if args.step == "import":
+        if len(args.names) != 1 or args.kind is None:
+            parser.error("import takes one corpus name and --kind")
+        with Pool(cfg["processes"]) as pool:
+            print("\n".join(screen_import(cfg, paths, args.names[0], args.kind, pool)), flush=True)
+        return 0
     out = paths["interim"] / "screen" / "measures"
     if args.step == "measure":
         with Pool(cfg["processes"]) as pool:

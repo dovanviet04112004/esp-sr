@@ -5,6 +5,7 @@
     {"goal": "screen", "group": "data", "gpu": false, "params": []},
     {"goal": "splits", "group": "data", "gpu": false, "params": []},
     {"goal": "app-split", "group": "data", "gpu": false, "params": ["DATASET"], "dataset": true},
+    {"goal": "import-screen", "group": "data", "gpu": false, "params": ["IMPORT", "KIND"], "import": true},
     {"goal": "wake-noise-split", "group": "data", "gpu": false, "params": []},
     {"goal": "ns-data", "group": "data", "gpu": false, "params": []},
     {"goal": "kws-split", "group": "data", "gpu": false, "params": []},

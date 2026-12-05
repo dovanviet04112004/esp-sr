@@ -168,6 +168,9 @@ parity-board: ## Every golden case on board B: the default chain build, then the
 screen: ## Measure every clip of every corpus once, then list what the rules reject (E11-T16, data_screen.md)
 	$(ML) python -m srpipe.core.screen measure && uv run python -m srpipe.core.screen judge
 
+import-screen: ## Screen a corpus imported on the web, raw/import/<name>, by its kind's rules: IMPORT=<name> KIND=SPEECH|NOISE|RIR
+	$(ML) python -m srpipe.core.screen import $(IMPORT) --kind $(KIND)
+
 screen-audit: screen ## Hear clips in bins of each speech measure through PhoWhisper, to place the rules (data_screen.md)
 	$(ML) python -m srpipe.core.screen audit
 

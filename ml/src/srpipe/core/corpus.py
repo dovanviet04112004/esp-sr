@@ -10,7 +10,7 @@ import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pyarrow.parquet as pq
 
@@ -111,7 +111,34 @@ def app(root: Path, raw: Path, spec: dict) -> Iterator[Clip]:
             yield Clip(item, row["speaker"], text)
 
 
-LAYOUTS = {"common_voice": common_voice, "vivos": vivos, "parquet": parquet, "files": files, "spans": spans, "app": app}
+# What a corpus imported on the web lists of itself, when it lists anything (KEHOACH 10.9).
+IMPORT_LIST = "metadata.tsv"
+
+
+def imported(root: Path, raw: Path, spec: dict) -> Iterator[Clip]:
+    """A corpus imported on the web (KEHOACH 10.9): the rows of metadata.tsv (file, text, speaker) when it has one, else
+    every audio file under it, untranscribed. A row naming a file outside the corpus stops the read."""
+    listing = root / IMPORT_LIST
+    if not listing.exists():
+        yield from files(root, raw, spec)
+        return
+    with listing.open(encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
+            named = PurePosixPath(row["file"])
+            if named.is_absolute() or ".." in named.parts:
+                raise ValueError(f"{listing}: {row['file']} lies outside the corpus")
+            yield Clip(str((root / named).relative_to(raw)), row.get("speaker") or None, row.get("text") or None)
+
+
+LAYOUTS = {
+    "common_voice": common_voice,
+    "vivos": vivos,
+    "parquet": parquet,
+    "files": files,
+    "spans": spans,
+    "app": app,
+    "import": imported,
+}
 
 
 def clips(raw: Path, kind: str, name: str, spec: dict) -> list[Clip]:

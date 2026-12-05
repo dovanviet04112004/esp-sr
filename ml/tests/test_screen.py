@@ -237,3 +237,55 @@ def test_audit_bins_draw_each_measure_from_decodable_texted_and_audible_clips() 
     }
     assert all(len(group) == min(2, count) for count, group in picks.values())
     assert {r["item"][0] for r in picks[("span_db", 0)][1]} == {"n"}
+
+
+class InlinePool:
+    """Pool.imap in this process, so a test screens without spawning workers."""
+
+    def imap(self, func, tasks):
+        return map(func, tasks)
+
+
+def test_an_imported_corpus_is_judged_by_its_kind_and_a_repeat_is_a_duplicate(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    root = raw / "import" / "nha_toi"
+    root.mkdir(parents=True)
+    said = speech(2.0, 0.3, seed=1)
+    (root / "a.wav").write_bytes(wav_bytes(said))
+    (root / "b.wav").write_bytes(wav_bytes(said))
+    (root / "quiet.wav").write_bytes(wav_bytes(np.zeros(RATE)))
+    (root / "broken.wav").write_bytes(b"RIFF not a wave")
+    (root / "c.wav").write_bytes(wav_bytes(speech(2.0, 0.3, seed=2)))
+    (root / "metadata.tsv").write_text(
+        "file\ttext\tspeaker\na.wav\tbật đèn\tspk_1\nb.wav\tbật đèn\tspk_1\nquiet.wav\tbật đèn\tspk_2\n"
+        "broken.wav\ttắt đèn\tspk_2\nc.wav\t\tspk_3\n",
+        encoding="utf-8",
+    )
+    cfg = load_yaml(screen.CONFIG)
+    paths = {"raw": raw, "interim": tmp_path / "interim"}
+    lines = screen.screen_import(cfg, paths, "nha_toi", "speech", InlinePool())
+    with (tmp_path / "interim" / "screen" / "import" / "nha_toi.tsv").open(encoding="utf-8") as f:
+        reasons = {row["item"]: row["reason"] for row in csv.DictReader(f, delimiter="\t")}
+    assert reasons == {
+        "import/nha_toi/a.wav": "",
+        "import/nha_toi/b.wav": "duplicate",
+        "import/nha_toi/quiet.wav": "silent",
+        "import/nha_toi/broken.wav": "decode",
+        "import/nha_toi/c.wav": "text",
+    }
+    assert lines[0] == "import/nha_toi (speech): 5 clips, 1 kept, 4 rejected"
+    noise = screen.screen_import(cfg, paths, "nha_toi", "noise", InlinePool())
+    assert noise[0] == "import/nha_toi (noise): 5 clips, 2 kept, 3 rejected", "noise needs no text"
+
+
+def test_an_import_without_a_list_takes_every_audio_file_and_one_climbing_out_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "import" / "tieng_on"
+    (root / "phong").mkdir(parents=True)
+    (root / "phong" / "x.flac").write_bytes(b"")
+    (root / "ghi_chu.txt").write_text("not audio", encoding="utf-8")
+    assert corpus.clips(tmp_path, "import", "tieng_on", {"layout": "import"}) == [
+        corpus.Clip("import/tieng_on/phong/x.flac")
+    ]
+    (root / "metadata.tsv").write_text("file\ttext\tspeaker\n../../secret.wav\tx\ty\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="outside the corpus"):
+        corpus.clips(tmp_path, "import", "tieng_on", {"layout": "import"})
