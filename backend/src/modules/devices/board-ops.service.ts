@@ -68,31 +68,40 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
   async onStatus(message: BoardMessage<StatusPayload>): Promise<void> {
     if (message.payload.state === "ONLINE") {
       await this.handClock(message.deviceId);
-      await this.ensurePin(message.deviceId);
-      await this.sendPin(message.deviceId);
+      await this.syncPin(message.deviceId, { online: true });
     }
   }
 
-  /** Give a taken-in board whose kind has its own page a PIN when it has none, and hand it over once the board is online
-   *  (KEHOACH 10.7). */
-  async ensurePin(deviceId: string): Promise<void> {
-    const made = await this.db.device.updateMany({
-      where: { deviceId, status: "ACTIVE", webPin: null, board: { in: [...this.pageBoards] } },
+  /** Make the PIN of a board whose kind has a page follow its owner and tell the board (KEHOACH 10.7): one while it has an
+   *  owner, none without. online: the board has just said ONLINE, so it is told again even when it was told before;
+   *  handedOver: the owner changed, so an old PIN goes and the new owner gets one the last never saw. */
+  async syncPin(deviceId: string, { online = false, handedOver = false } = {}): Promise<void> {
+    const pageKinds = [...this.pageBoards];
+    if (handedOver) {
+      await this.db.device.updateMany({ where: { deviceId, webPin: { not: null } }, data: { webPin: null, webPinSent: false } });
+    }
+    await this.db.device.updateMany({
+      where: { deviceId, status: "ACTIVE", ownerId: { not: null }, webPin: null, board: { in: pageKinds } },
       data: { webPin: newPin(), webPinSent: false },
     });
-    if (made.count > 0) {
-      await this.sendPin(deviceId);
-    }
+    await this.db.device.updateMany({
+      where: { deviceId, webPin: { not: null }, OR: [{ ownerId: null }, { status: "PENDING" }, { board: null }, { board: { notIn: pageKinds } }] },
+      data: { webPin: null, webPinSent: false },
+    });
+    await this.sendPin(deviceId, online);
   }
 
   /** A new PIN for the board's page, which ends the sessions opened with the old one. */
   async renewPin(deviceId: string, viewer: Viewer): Promise<WebPinView> {
-    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, board: true } });
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, board: true, ownerId: true } });
     if (!device || device.status !== "ACTIVE") {
       throw new NotFoundException("DEVICE_NOT_FOUND");
     }
     if (!device.board || !this.pageBoards.has(device.board)) {
       throw new ConflictException("BOARD_NO_PAGE");
+    }
+    if (!device.ownerId) {
+      throw new ConflictException("BOARD_NO_OWNER");
     }
     const pin = newPin();
     await this.db.device.update({ where: { deviceId }, data: { webPin: pin, webPinSent: false } });
@@ -101,14 +110,21 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     return { pin, sent };
   }
 
-  // The PIN goes as SET_CONFIG web/pin; down/cmd is not kept for an absent board, so it waits for the next ONLINE.
-  private async sendPin(deviceId: string): Promise<boolean> {
-    const device = await this.db.device.findUnique({ where: { deviceId }, select: { online: true, webPin: true, webPinSent: true } });
-    if (!device?.online || !device.webPin || device.webPinSent) {
-      return device?.webPinSent ?? false;
+  // SET_CONFIG web/pin carries the PIN, 0 for none; down/cmd is not kept for an absent board, so it waits for the next
+  // ONLINE. That message, not the row's online flag another listener is still writing, says the board is there.
+  private async sendPin(deviceId: string, online = false): Promise<boolean> {
+    const device = await this.db.device.findUnique({
+      where: { deviceId },
+      select: { status: true, board: true, online: true, webPin: true, webPinSent: true },
+    });
+    if (!device || device.status !== "ACTIVE" || !device.board || !this.pageBoards.has(device.board)) {
+      return false;
+    }
+    if (!online && (!device.online || device.webPinSent)) {
+      return device.webPinSent;
     }
     try {
-      await this.mqtt.send("cmd", deviceId, { op: "SET_CONFIG", key: "web/pin", value: Number(device.webPin) });
+      await this.mqtt.send("cmd", deviceId, { op: "SET_CONFIG", key: "web/pin", value: device.webPin ? Number(device.webPin) : 0 });
     } catch (error) {
       this.log.warn(`page PIN for ${deviceId} not sent: ${(error as Error).message}`);
       return false;

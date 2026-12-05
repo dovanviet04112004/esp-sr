@@ -110,6 +110,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   const as = (who: Who) => ({
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
+    patch: (path: string) => request(app.getHttpServer()).patch(path).set("Authorization", `Bearer ${users[who].token}`),
   });
   const plans = () => sent.filter((one) => one.topic === "sample_plan" && one.deviceId === board).map((one) => one.payload as SamplePlanPayload);
   const results = () => sent.filter((one) => one.topic === "sample_result").map((one) => one.payload as SampleResultPayload);
@@ -337,5 +338,41 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal((await as("other").post(`/api/devices/${board}/web-pin`)).status, 404, "another person's board answers as missing");
     const shown = await as("owner").get(`/api/devices/${board}`);
     assert.equal(shown.body.webPin, renewed.body.pin);
+
+    const sent = orders(board).length;
+    await up(board, "status", { deviceId: board, state: "OFFLINE" });
+    await up(board, "status", { deviceId: board, state: "ONLINE", fw: "0.2.1", chip: "esp32s3", board: "C", ip: "192.168.1.23" });
+    const pins = orders(board).slice(sent).filter((one) => one.op === "SET_CONFIG");
+    assert.deepEqual(pins, [{ op: "SET_CONFIG", key: "web/pin", value: Number(renewed.body.pin) }], "a board back online gets its PIN once more");
+  });
+
+  it("keeps a board with no owner without a password, gives each new owner a new one, and takes it back with the owner", async () => {
+    const lone = `sr-sml-${run}`;
+    await db.device.create({ data: { deviceId: lone, status: "ACTIVE", board: "C" } });
+    const pinsOf = () => orders(lone).filter((one) => one.op === "SET_CONFIG");
+    await up(lone, "status", { deviceId: lone, state: "ONLINE", fw: "0.2.1", chip: "esp32s3", board: "C", ip: "192.168.1.24" });
+    assert.equal((await db.device.findUniqueOrThrow({ where: { deviceId: lone } })).webPin, null);
+    assert.deepEqual(pinsOf(), [{ op: "SET_CONFIG", key: "web/pin", value: 0 }], "no owner: the board is told it has no password");
+    const refused = await as("engineer").post(`/api/devices/${lone}/web-pin`);
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.message, "BOARD_NO_OWNER");
+
+    const given = await as("engineer").patch(`/api/devices/${lone}`).send({ ownerId: users.owner.id });
+    assert.equal(given.status, 200, given.text);
+    const owned = await db.device.findUniqueOrThrow({ where: { deviceId: lone } });
+    assert.match(owned.webPin ?? "", /^\d{6}$/);
+    assert.deepEqual(pinsOf().at(-1), { op: "SET_CONFIG", key: "web/pin", value: Number(owned.webPin) });
+
+    const handed = await as("engineer").patch(`/api/devices/${lone}`).send({ ownerId: users.other.id });
+    assert.equal(handed.status, 200, handed.text);
+    const second = await db.device.findUniqueOrThrow({ where: { deviceId: lone } });
+    assert.match(second.webPin ?? "", /^\d{6}$/);
+    assert.notEqual(second.webPin, owned.webPin, "a new owner gets a PIN the last one never saw");
+    assert.deepEqual(pinsOf().at(-1), { op: "SET_CONFIG", key: "web/pin", value: Number(second.webPin) });
+
+    const taken = await as("engineer").patch(`/api/devices/${lone}`).send({ ownerId: null });
+    assert.equal(taken.status, 200, taken.text);
+    assert.equal((await db.device.findUniqueOrThrow({ where: { deviceId: lone } })).webPin, null);
+    assert.deepEqual(pinsOf().at(-1), { op: "SET_CONFIG", key: "web/pin", value: 0 }, "the owner gone, the board's page is the first run again");
   });
 });

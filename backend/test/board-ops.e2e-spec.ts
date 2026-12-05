@@ -121,9 +121,8 @@ describe("orders to one board on down/cmd and the server's clock (e2e)", () => {
     await ask("OFFLINE");
     assert.equal(orders(board).length, before);
     await ask("ONLINE");
-    const handed = orders(board).slice(before);
-    assert.equal(handed.length, 1);
-    assert.equal(handed[0]?.op, "SET_TIME");
+    const handed = orders(board).slice(before).filter((one) => one.op === "SET_TIME");
+    assert.equal(handed.length, 1, "a board of a kind with a page gets its PIN too; the clock goes once");
     assert.ok(Math.abs((handed[0]?.utcMs ?? 0) - Date.now()) < CLOCK_SLACK_MS);
   });
 });

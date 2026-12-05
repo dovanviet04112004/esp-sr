@@ -36,6 +36,7 @@ import {
   type UpdateDevicesDto,
   type UpdatedDevicesView,
 } from "./dto/device.dto.js";
+import { BoardOps } from "./board-ops.service.js";
 import { BOARD_FEED, type BoardFeed } from "./devices.feed.js";
 
 const EVENTS_SHOWN = 12;
@@ -122,6 +123,7 @@ export class DevicesService {
     private readonly db: PrismaService,
     private readonly bus: EventEmitter2,
     private readonly audit: AuditService,
+    private readonly ops: BoardOps,
     config: ConfigService<Env, true>,
   ) {
     this.otaWaitMs = config.get("OTA_WAIT_SECONDS", { infer: true }) * MS_PER_S;
@@ -236,6 +238,7 @@ export class DevicesService {
         ...(item.chip ? { chip: item.chip } : {}),
         ...(item.board ? { board: item.board } : {}),
       };
+      const was = await this.db.device.findUnique({ where: { deviceId: item.deviceId }, select: { ownerId: true } });
       const device = await this.db.device.upsert({
         where: { deviceId: item.deviceId },
         create: { deviceId: item.deviceId, ...held },
@@ -244,6 +247,7 @@ export class DevicesService {
       });
       result.added.push(device.deviceId);
       this.announce("device", device);
+      await this.ops.syncPin(device.deviceId, { handedOver: (was?.ownerId ?? null) !== device.ownerId });
     }
     await this.audit.record({
       actorId: viewer.userId,
@@ -279,6 +283,7 @@ export class DevicesService {
         meta: { ownerId: device.ownerId, chip: device.chip, board: device.board },
       });
       this.announce("device", device);
+      await this.ops.syncPin(device.deviceId);
     }
     return this.views(devices);
   }
@@ -304,6 +309,7 @@ export class DevicesService {
       meta: trail(before, { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board }),
     });
     this.announce("device", device);
+    await this.ops.syncPin(deviceId, { handedOver: before.ownerId !== device.ownerId });
     const [view] = await this.views([device]);
     return view;
   }
@@ -331,6 +337,7 @@ export class DevicesService {
         meta: trail(was.get(device.deviceId) ?? {}, patch),
       });
       this.announce("device", device);
+      await this.ops.syncPin(device.deviceId, { handedOver: was.get(device.deviceId)?.ownerId !== device.ownerId });
     }
     return { updated: after.map((one) => one.deviceId).sort() };
   }

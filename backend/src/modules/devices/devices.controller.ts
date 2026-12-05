@@ -152,7 +152,8 @@ export class DevicesController {
     summary: "Đổi mã PIN của trang board: mã 6 số mới, phiên mở bằng mã cũ trên trang board kết thúc",
     description:
       "Quản trị, kỹ sư và chủ board. api gửi SET_CONFIG web/pin khi board online, không thì gửi khi board online lại. Loại board không có " +
-      "trang thu mẫu (RECORDING_BOARDS) thì BOARD_NO_PAGE (KẾ HOẠCH §10.7). Một dòng kiểm toán device.web_pin.",
+      "trang thu mẫu (RECORDING_BOARDS) thì BOARD_NO_PAGE; board chưa có chủ thì BOARD_NO_OWNER, vì mã chỉ có khi board có chủ " +
+      "(KẾ HOẠCH §10.7). Một dòng kiểm toán device.web_pin.",
   })
   @ApiOkResponse({ type: WebPinView, description: "Mã mới và đã tới board chưa" })
   @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
