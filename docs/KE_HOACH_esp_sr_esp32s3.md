@@ -5518,7 +5518,9 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
   board chỉ thu câu hệ web đã giao, và kêu hai tiếng, sáng đèn trước mỗi lần thu, nên người đứng cạnh luôn biết.
   **Cài đặt** hỏi **mật khẩu cài đặt** 6 số (trong code và hợp đồng gọi là PIN, `web/pin`): `api` đặt nó khi board vào
   sổ (`ACTIVE`: được nhận hay được duyệt) và hiện nó ở thẻ Trang của board cho quản trị và chủ board; đổi mật khẩu gửi
-  `SET_CONFIG` `web/pin`, board giữ ở NVS. Giao diện không dùng chữ PIN. Board chưa có mật khẩu, tức chưa vào sổ, thì
+  `SET_CONFIG` `web/pin`, board giữ ở NVS. `api` gửi lại mật khẩu mỗi lần board báo `ONLINE`: firmware chưa biết khoá ấy
+  thì từ chối, nên `api` không biết board đã giữ chưa (05/12, board C nạp bản mới vẫn chưa có mật khẩu). Nhận lại đúng
+  mật khẩu đang có thì board không xoá phiên Cài đặt đang mở, và NVS bỏ qua lần ghi trùng giá trị. Giao diện không dùng chữ PIN. Board chưa có mật khẩu, tức chưa vào sổ, thì
   trang chỉ có các bước Lần đầu.
 - **Lần đầu** (E16-T26, E16-T36, chủ repo 05/12): board chưa có Wi-Fi thì phát Wi-Fi riêng `esp-sr-<4 ký tự cuối của mã
   board>` (§7.2), mở, và trả mọi tên miền về chính nó, nên điện thoại nối vào là trang tự bật lên. Board chưa có mật khẩu
