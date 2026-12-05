@@ -5710,8 +5710,10 @@ chưa có mẫu thì `api` chép WAV từ bucket `captures` sang `samples` dư�
 mẫu thì chỉ ack.
 
 **Trang Thu mẫu của hệ web** (`/record`). Nút **Giao thu** mở trang Giao thu. Dưới là các việc thu đang mở, mỗi board một
-dòng gập, mới trước: board, việc (câu × kiểu × lần), số người đã ghi tên, tiến độ cộng của mọi người. Bấm dòng thì nó mở
-ngay tại chỗ: lúc giao, Huỷ việc thu, và từng người thu với giới, vùng, kiểu đọc đang tới, tiến độ; bấm một người mở một
+dòng gập, mới trước: board, việc (câu × kiểu × lần), số người đã ghi tên, tiến độ cộng của mọi người và số mẫu theo kết
+quả kiểm của `asr` (§10.8): đạt, phải thu lại, chờ người duyệt, đang kiểm (chủ repo 05/12: biết đúng được bao nhiêu).
+Bấm dòng thì nó mở ngay tại chỗ: lúc giao, Huỷ việc thu, và từng người thu với giới, vùng, kiểu đọc đang tới, tiến độ và
+các số ấy của riêng họ; bấm một người mở một
 hộp trên chính trang với từng ô (câu, kiểu, lần), mẫu và kết quả kiểm, nghe lại được. Không chuyển trang, không nút về
 danh sách (chủ repo 05/12: nhảy qua lại nhiều trang khó dùng); đường dẫn mang `?session=` mở thẳng hộp của người ấy. Hệ web không thu: `POST /recording/sessions` và `POST /recording/sessions/:id/samples` (WAV 16 kHz
 một kênh 16 bit, không quá `SAMPLE_MAX_SECONDS`, người nói còn phiếu) chỉ còn cho công cụ và e2e, không có trên web.
