@@ -173,7 +173,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
 .hint { margin: 0; color: var(--subtle); font-size: 15px; text-wrap: pretty; }
 .banner { width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 15px; text-align: left; text-wrap: pretty; }
 .banner.good { background: rgba(52, 199, 89, .15); } .banner.warn { background: rgba(255, 149, 0, .15); }
-.banner.bad { background: rgba(255, 59, 48, .14); } .banner.info { background: var(--note); }
+.banner.bad { background: rgba(255, 59, 48, .14); } .banner.note { background: var(--note); }
 .result { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .result small { color: var(--subtle); font-size: 13px; }
 .segment { display: flex; flex: 1; gap: 2px; padding: 2px; border-radius: 9px; background: var(--fill); }
@@ -233,7 +233,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
         <div class="cell"><span id="recWho" class="label"></span><button id="change" class="text-button" type="button">Đổi người</button></div>
         <div class="rec">
           <div class="kicker"><span id="recCount"></span><span id="recTake"></span></div>
-          <div id="switch" class="banner info hidden"><b id="switchTitle"></b> <span id="switchText"></span></div>
+          <div id="switch" class="banner note hidden"><b id="switchTitle"></b> <span id="switchText"></span></div>
           <div id="again" class="banner warn hidden"><b>Câu này cần thu lại</b></div>
           <div class="style-tag"><b id="styleName"></b><span id="styleWhere"></span></div>
           <p id="phrase" class="phrase"></p>
@@ -1080,7 +1080,7 @@ function renderRecording() {
   }
   show("recPart", true);
   $("recWho").textContent = people[index].name;
-  $("recCount").textContent = "Kiểu " + (STYLE_SHORT[item.style] || item.style).toLowerCase();
+  $("recCount").textContent = "";
   $("recTake").textContent = "Lần " + item.take;
   $("phrase").textContent = item.text;
   const style = STYLE[item.style] || { where: "", how: "" };
