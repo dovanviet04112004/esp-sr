@@ -1,50 +1,40 @@
 "use client";
 
-import { Banner, Button, cn, Input, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
-import { PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { cn } from "@cloudflare/kumo";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
-import { consentBody, ConsentFields, consentReady, emptyConsent, type ConsentDraft } from "@/components/samples/consent-fields";
 import {
   CONSENT_STATES,
   ConsentPill,
   GENDERS,
-  localDay,
   REGIONS,
   SPEAKER_KEYS,
   useVoice,
   type ConsentState,
   type Gender,
   type Region,
-  type SpeakerDetail,
   type SpeakerRow,
 } from "@/components/samples/shared";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
-import { shownInline, useNotify } from "@/components/ui/notify";
-import { useOptional } from "@/components/ui/optional";
 import { RecordingHead } from "@/components/recording/recording-tabs";
+import { SpeakerDialog } from "@/components/speakers/speaker-panel";
 import { AsideCard, PageLayout } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
-import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
-import { useFault } from "@/lib/fault";
 import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
-const DEFAULTS = { q: "", consent: "", gender: "", region: "" };
-const NONE = "";
+const DEFAULTS = { q: "", consent: "", gender: "", region: "", person: "" };
 
 function SpeakersList() {
   const t = useTranslations("speakers");
-  const router = useRouter();
   const [url, setUrl] = useUrlState(DEFAULTS);
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
-  const [adding, setAdding] = useState(false);
   const voice = useVoice();
 
   useEffect(() => {
@@ -116,11 +106,6 @@ function SpeakersList() {
     <>
       <RecordingHead
         lead={t("lead")}
-        actions={
-          <Button variant="secondary" icon={PlusIcon} onClick={() => setAdding(true)}>
-            {t("add")}
-          </Button>
-        }
       />
       <PageLayout
         aside={
@@ -186,7 +171,7 @@ function SpeakersList() {
           emptyHint={filtered ? t("noMatchHint") : t("emptyHint")}
           cardLead="speaker"
           cardTrailing="consent"
-          rowHref={(row) => `/speakers/${row.id}`}
+          onRowClick={(row) => setUrl({ person: row.id })}
           paging={
             first
               ? {
@@ -200,7 +185,7 @@ function SpeakersList() {
           }
         />
       </PageLayout>
-      {adding ? <AddSpeaker onClose={() => setAdding(false)} onMade={(id) => router.push(`/speakers/${id}`)} /> : null}
+      {url.person ? <SpeakerDialog id={url.person} onClose={() => setUrl({ person: "" })} /> : null}
     </>
   );
 }
@@ -234,82 +219,6 @@ function Balance({ rows, onPick }: { rows: { key: string; label: string; count: 
         </li>
       ))}
     </ul>
-  );
-}
-
-/** A person in the registry with the consent they signed; the code is given by the api (KEHOACH 1.4). */
-function AddSpeaker({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
-  const t = useTranslations("speakers");
-  const common = useTranslations("common");
-  const cache = useQueryClient();
-  const notify = useNotify();
-  const faultOf = useFault();
-  const optional = useOptional();
-  const [name, setName] = useState("");
-  const [gender, setGender] = useState<Gender | typeof NONE>(NONE);
-  const [region, setRegion] = useState<Region | typeof NONE>(NONE);
-  const [birthYear, setBirthYear] = useState("");
-  const [note, setNote] = useState("");
-  const [consent, setConsent] = useState<ConsentDraft>(() => emptyConsent(localDay()));
-  const make = useMutation({
-    mutationFn: () =>
-      api<SpeakerDetail>("/speakers", {
-        method: "POST",
-        json: {
-          name: name.trim(),
-          ...(gender ? { gender } : {}),
-          ...(region ? { region } : {}),
-          ...(birthYear ? { birthYear: Number(birthYear) } : {}),
-          ...(note.trim() ? { note: note.trim() } : {}),
-          consent: consentBody(consent),
-        },
-      }),
-    onSuccess: (made) => {
-      void cache.invalidateQueries({ queryKey: SPEAKER_KEYS.all });
-      notify.done(t("addedOne", { code: made.code }));
-      onMade(made.id);
-    },
-    onError: shownInline,
-  });
-  const ready = name.trim() !== "" && consentReady(consent) && (birthYear === "" || /^\d{4}$/.test(birthYear));
-  return (
-    <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())} dismissDisabled={make.isPending}>
-      <LayerDialog.Content closeLabel={common("close")}>
-        <LayerDialog.Title>{t("addTitle")}</LayerDialog.Title>
-        <LayerDialog.Description>{t("addLead")}</LayerDialog.Description>
-        <LayerDialog.Body>
-          <div className="flex flex-col gap-4">
-            <Input label={t("name")} value={name} onChange={(event) => setName(event.target.value)} />
-            <div className="grid gap-4 sm:grid-cols-3 sm:items-start">
-              <Select
-                label={optional(t("gender"))}
-                value={gender}
-                onValueChange={(next) => setGender((next as Gender | null) ?? NONE)}
-                items={{ [NONE]: t("regionNone"), ...Object.fromEntries(GENDERS.map((one) => [one, t(`gender_${one}`)])) }}
-                className="w-full"
-              />
-              <Select
-                label={optional(t("region"))}
-                value={region}
-                onValueChange={(next) => setRegion((next as Region | null) ?? NONE)}
-                items={{ [NONE]: t("regionNone"), ...Object.fromEntries(REGIONS.map((one) => [one, t(`region_${one}`)])) }}
-                className="w-full"
-              />
-              <Input label={optional(t("birthYear"))} inputMode="numeric" value={birthYear} onChange={(event) => setBirthYear(event.target.value.replace(/\D/g, "").slice(0, 4))} />
-            </div>
-            <Textarea label={optional(t("note"))} rows={2} value={note} onChange={(event) => setNote(event.target.value)} />
-            <h3 className="m-0 text-sm font-semibold">{t("consentTitle")}</h3>
-            <ConsentFields draft={consent} onChange={setConsent} />
-            {make.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(make.error)} /> : null}
-          </div>
-        </LayerDialog.Body>
-        <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={make.isPending} disabled={!ready} onClick={() => make.mutate()}>
-            {t("add")}
-          </LayerDialog.Actions.Primary>
-        </LayerDialog.Actions>
-      </LayerDialog.Content>
-    </LayerDialog.Root>
   );
 }
 

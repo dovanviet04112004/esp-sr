@@ -1380,10 +1380,6 @@
   "speakers": {
     "title": "Người thu",
     "lead": "Người đã ghi tên thu trên các board, giọng và phiếu đồng ý của họ.",
-    "add": "Thêm người",
-    "addTitle": "Thêm người thu bằng phiếu giấy",
-    "addLead": "Người thu thường tự ghi tên trên trang của board. Ở đây chỉ ghi người đã ký phiếu đồng ý trên giấy. Tệp mẫu chỉ mang mã spk_NNN, không mang tên.",
-    "addedOne": "Đã thêm người nói {code}",
     "speaker": "Người thu",
     "name": "Họ tên",
     "code": "Mã",
@@ -1455,7 +1451,9 @@
     "scopeBoardPage": "Tôi đồng ý cho dùng giọng đọc của tôi để dạy và thử máy nghe lệnh. Tôi có thể xin xoá giọng bất cứ lúc nào.",
     "tickedOnBoard": "tự tích trên trang của board",
     "balanceTitle": "Cân bằng giọng",
-    "balanceHint": "Chưa ghi giọng: {gender, number} người; chưa ghi vùng: {region, number} người. Bấm một thanh để lọc danh sách."
+    "balanceHint": "Chưa ghi giọng: {gender, number} người; chưa ghi vùng: {region, number} người. Bấm một thanh để lọc danh sách.",
+    "voiceNone": "Chưa ghi giọng",
+    "loading": "Đang tải…"
   },
   "record": {
     "title": "Thu mẫu",
@@ -1505,7 +1503,7 @@
     "personLoading": "Người thu",
     "personLead": "Mẫu của người này",
     "slotsHint": "Bấm một ô có màu để nghe mẫu và xem máy nghe ra gì.",
-    "openPerson": "Mở trang người thu",
+    "openPerson": "Xem người thu",
     "sampleTitle": "Mẫu của ô này"
   },
   "samples": {

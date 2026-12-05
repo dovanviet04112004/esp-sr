@@ -1380,10 +1380,6 @@
   "speakers": {
     "title": "Recorders",
     "lead": "The people who signed up to record on boards, their voice and their consent.",
-    "add": "Add a person",
-    "addTitle": "Add a recorder with a paper consent",
-    "addLead": "Recorders usually sign themselves up on the board's page. Here, add only people who signed a consent on paper. Sample files carry only the spk_NNN code, never the name.",
-    "addedOne": "Added speaker {code}",
     "speaker": "Recorder",
     "name": "Full name",
     "code": "Code",
@@ -1455,7 +1451,9 @@
     "scopeBoardPage": "I agree that my reading voice is used to teach and test the command listener. I may ask for my voice to be erased at any time.",
     "tickedOnBoard": "ticked on the board's page",
     "balanceTitle": "Voice balance",
-    "balanceHint": "No voice given: {gender, number}; no region given: {region, number}. Press a bar to filter the list."
+    "balanceHint": "No voice given: {gender, number}; no region given: {region, number}. Press a bar to filter the list.",
+    "voiceNone": "No voice given",
+    "loading": "Loading…"
   },
   "record": {
     "title": "Record",
@@ -1505,7 +1503,7 @@
     "personLoading": "Recorder",
     "personLead": "This person's samples",
     "slotsHint": "Press a coloured slot to hear its sample and what the machine heard.",
-    "openPerson": "Open the recorder's page",
+    "openPerson": "See the recorder",
     "sampleTitle": "This slot's sample"
   },
   "samples": {

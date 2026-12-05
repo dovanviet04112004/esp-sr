@@ -21,17 +21,18 @@ import {
   type WorkRow,
 } from "@/components/samples/shared";
 import { CloseWork, useWorkSize } from "@/components/speakers/board-work";
+import { SpeakerDialog } from "@/components/speakers/speaker-panel";
 import { Failed } from "@/components/ui/failed";
 import { useNotify } from "@/components/ui/notify";
 import { AsideCard, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
-import { Link, useRouter } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { SAMPLE_KEYS, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
-const DEFAULTS = { session: "" };
+const DEFAULTS = { session: "", person: "" };
 const kPage = 50;
 const kPercent = 100;
 
@@ -45,7 +46,8 @@ function Record() {
     <>
       <RecordingHead lead={t("lead")} />
       <OpenWork onPerson={(session) => setUrl({ session })} />
-      {url.session ? <PersonSamples id={url.session} onClose={() => setUrl({ session: "" })} /> : null}
+      {url.session ? <PersonSamples id={url.session} onClose={() => setUrl({ session: "" })} onPerson={(person) => setUrl({ session: "", person })} /> : null}
+      {url.person ? <SpeakerDialog id={url.person} onClose={() => setUrl({ person: "" })} /> : null}
     </>
   );
 }
@@ -224,13 +226,12 @@ function HowToRecord() {
 }
 
 /** One recorder's part in a dialog over the list: progress, what the check made of it, every slot with its sample. */
-function PersonSamples({ id, onClose }: { id: string; onClose: () => void }) {
+function PersonSamples({ id, onClose, onPerson }: { id: string; onClose: () => void; onPerson: (speakerId: string) => void }) {
   const t = useTranslations("record");
   const common = useTranslations("common");
   const words = useSampleWords();
   const notify = useNotify();
   const cache = useQueryClient();
-  const router = useRouter();
   const [shown, setShown] = useState<string | null>(null);
   const session = useQuery({ queryKey: SAMPLE_KEYS.session(id), queryFn: () => api<SessionDetail>(`/recording/sessions/${id}`) });
   const held = session.data;
@@ -287,7 +288,7 @@ function PersonSamples({ id, onClose }: { id: string; onClose: () => void }) {
           )}
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("close")}>
-          <LayerDialog.Actions.Primary disabled={!held} onClick={() => held && router.push(`/speakers/${held.speaker.id}`)}>
+          <LayerDialog.Actions.Primary disabled={!held} onClick={() => held && onPerson(held.speaker.id)}>
             {t("openPerson")}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
