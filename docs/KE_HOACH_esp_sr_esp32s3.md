@@ -5422,8 +5422,9 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   tài khoản `USER` giữ được nhiều board. Bằng chứng "tôi đang cầm board này" đến từ chính board, không từ mã in sẵn:
   1. Người dùng mở trang của board (§10.7) để cài Wi-Fi, rồi bấm **Liên kết tài khoản**. Board gửi `up/claim`.
   2. `api` trả `down/claim`. Board chưa có chủ thì nhận một **link nhận máy** dùng một lần, hạn `CLAIM_CODE_MINUTES`
-     (10 phút), trang của board hiện link ấy và mã QR của nó; mỗi lần xin làm link cũ của board ấy hết hiệu lực. Board đã
-     có chủ thì nhận `OWNED` và trang nói board đã liên kết, không nói với ai.
+     (10 phút), trang của board hiện link ấy thành một nút bấm: không QR, không mã phải gõ, vì người dùng đang cầm chính
+     điện thoại mở trang (chủ repo 05/12); mỗi lần xin làm link cũ của board ấy hết hiệu lực. Board đã có chủ thì nhận
+     `OWNED` và trang nói board đã liên kết, không nói với ai.
   3. Link mở trang **Nhận máy** của hệ web. Chưa có tài khoản thì tạo ngay ở đó (tên, số điện thoại, mật khẩu; email và
      địa chỉ không bắt buộc): **đăng ký chỉ tồn tại sau một link còn hiệu lực**, nên hệ không có cửa đăng ký mở. Có rồi
      thì đăng nhập bằng email hay số điện thoại, và một lần bấm ấy nhận luôn board: board thứ hai trở đi về cùng tài
@@ -5506,10 +5507,12 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
   chủ board; đổi mật khẩu gửi `SET_CONFIG` `web/pin`, board giữ ở NVS. Giao diện không dùng chữ PIN.
 - **Lần đầu** (E16-T26, E16-T36, chủ repo 05/12): board chưa có Wi-Fi thì phát Wi-Fi riêng `esp-sr-<4 ký tự cuối của mã
   board>`, mở, chỉ trong lúc chưa có Wi-Fi, và trả mọi tên miền về chính nó, nên điện thoại nối vào là trang tự bật lên.
-  Board chưa có chủ nên trang không hỏi PIN: bước 1 Wi-Fi (quét, chọn, mật khẩu), board nối mạng nhà và trang báo địa chỉ
-  mới; bước 2 **Liên kết tài khoản** (§10.6): link nhận máy và mã QR; người dùng nối điện thoại lại Wi-Fi nhà, mở link, tạo
-  tài khoản bằng số điện thoại hay đăng nhập; board có chủ thì `api` đặt mã PIN của Cài đặt. Wi-Fi riêng tắt một phút sau khi
-  board nối được mạng nhà.
+  Board chưa có chủ nên trang không hỏi mật khẩu cài đặt: bước 1 Wi-Fi (quét, chọn, mật khẩu), board nối mạng nhà và trang
+  báo địa chỉ mới; bước 2 **Liên kết tài khoản** (§10.6): một nút mở link nhận máy, không QR. Link chỉ mở được khi điện
+  thoại có Internet, Wi-Fi riêng của board thì không: Wi-Fi riêng tắt một phút sau khi board nối được mạng nhà, điện thoại
+  tự về Wi-Fi nhà, trang giữ nút và địa chỉ mới khi mất kết nối với board; trang mở qua Wi-Fi riêng nói vậy ngay dưới nút.
+  Người dùng bấm, tạo tài khoản bằng số điện thoại hay đăng nhập; board có chủ thì `api` đặt mật khẩu cài đặt. Board chưa có
+  chủ thì trang mở qua mạng nhà cũng vào thẳng bước 2.
 - **Thu mẫu** (E16-T27): danh sách người chờ thu từ `sample_plan`; người thu chọn tên mình, trang hiện ô kế tiếp: câu to,
   lời nhắc kiểu đọc, lần. Bấm **Thu**: board kêu hai tiếng rồi thu sau AFE; bấm **Dừng** khi đọc xong, tới `seconds` thì
   tự dừng (§3.19). Mẫu đi như mục nhật ký không ảnh, `sampleId` là `takeId`; trang hiện đang gửi, đang kiểm, rồi **đạt**
@@ -6128,7 +6131,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/claim` (`claim_ask`: board xin link nhận máy) và `sr/{deviceId}/down/claim` (`claim_offer`: `OFFERED` kèm `url`, `expiresInS`, hay `OWNED`) của §10.6 |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained, `sample_plan`: `version`, `seconds`, tới 8 người, mỗi người tới 16 ô có `takeId`) và `sr/{deviceId}/down/sample_result` (`sample_result`: `takeId`, `verdict`, lý do, chữ máy nghe) (§10.7) |
 | `contracts/schema/web_*` | khuôn tin giữa trang của board và board (§10.7): `web_login`, `web_session`, `web_state` (trỏ `sample_plan`, `sample_result` bằng `$ref`), `web_action`, `web_error`; `tools/gen_contracts.py` sinh C cho `svc_web` như các tin MQTT |
-| firmware | `svc_capture` và `svc_note` thêm loại mẫu: thu sau AFE tới khi trang bấm Dừng hay đủ `seconds`, WAV trên thẻ, gửi và giữ như mục nhật ký (§3.19); `net_mqtt` nhận `sample_plan`, `sample_result` vào `q_plan`, `q_result`; `status` mang `ip`; `SET_CONFIG` `web/pin`. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được gửi thẳng từ RAM qua `up/sample`; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `svc_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` và mã QR của nó (trình duyệt vẽ QR, board không vẽ). KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
+| firmware | `svc_capture` và `svc_note` thêm loại mẫu: thu sau AFE tới khi trang bấm Dừng hay đủ `seconds`, WAV trên thẻ, gửi và giữ như mục nhật ký (§3.19); `net_mqtt` nhận `sample_plan`, `sample_result` vào `q_plan`, `q_result`; `status` mang `ip`; `SET_CONFIG` `web/pin`. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được gửi thẳng từ RAM qua `up/sample`; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `svc_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` thành nút mở link, không QR. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
 
 Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
 
