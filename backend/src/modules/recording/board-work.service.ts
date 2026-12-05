@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OnEvent } from "@nestjs/event-emitter";
 import type { BoardTake, PhraseKind, SampleStyle } from "@prisma/client";
@@ -14,14 +14,16 @@ import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
+import { DEVICE_HANDED_OVER } from "../devices/devices.feed.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { SAMPLE_JUDGED, SamplesService } from "../samples/samples.service.js";
 import { CONSENT_REVOKED, RegistryService, SAMPLE_BUCKET, VOICE_ERASED, type VoiceErased } from "../speakers/registry.service.js";
-import type { AssignDto, AssignedPersonView, AssignView } from "./dto/recording.dto.js";
+import type { AssignDto, AssignedPersonView, AssignView, RecordersAddedView, RecorderView } from "./dto/recording.dto.js";
 import { readWav, type WavFacts } from "./wav.js";
 
 // sample_plan.schema.json's bounds: people, items in all, characters of a phrase and of a name.
+const EXAMPLES = 3;
 const PEOPLE_MAX = 8;
 const ITEMS_MAX = 48;
 const ITEMS_PER_PERSON_MAX = 16;
@@ -75,6 +77,9 @@ export class BoardWorkService {
 
   /** Give speakers work on a board: those without a valid consent, or with work on it still open, are left out. */
   async assign(body: AssignDto, viewer: Viewer): Promise<AssignView> {
+    if (body.speakerIds.length === 0 && !body.dryRun) {
+      throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["speakerIds"] });
+    }
     const device = await this.db.device.findUnique({ where: { deviceId: body.deviceId } });
     if (!device || device.status !== "ACTIVE") {
       throw new NotFoundException("DEVICE_NOT_FOUND");
@@ -114,7 +119,20 @@ export class BoardWorkService {
     }
     const assigned = people.filter((one) => one.reason === null);
     const skipped = people.filter((one) => one.reason !== null);
-    const view = { deviceId: device.deviceId, phrases: phrases.length * this.styles.length * this.takes, assigned, skipped };
+    const wake = phrases.filter((one) => one.kind === "WAKE");
+    const commands = phrases.filter((one) => one.kind === "COMMAND");
+    const view: AssignView = {
+      deviceId: device.deviceId,
+      phrases: phrases.length,
+      wake: wake.length,
+      commands: commands.length,
+      styles: this.styles,
+      takes: this.takes,
+      perPerson: phrases.length * this.styles.length * this.takes,
+      examples: { wake: wake.slice(0, EXAMPLES).map((one) => one.text), commands: commands.slice(0, EXAMPLES).map((one) => one.text) },
+      assigned,
+      skipped,
+    };
     if (body.dryRun || assigned.length === 0) {
       return view;
     }
@@ -133,6 +151,10 @@ export class BoardWorkService {
       });
       one.sessionId = session.id;
     }
+    await this.db.deviceRecorder.createMany({
+      data: assigned.map((one) => ({ deviceId: device.deviceId, speakerId: one.speakerId, addedById: viewer.userId })),
+      skipDuplicates: true,
+    });
     await this.audit.record({
       actorId: viewer.userId,
       action: AUDIT_ACTIONS.SESSION_ASSIGN,
@@ -155,6 +177,98 @@ export class BoardWorkService {
       this.samples.tell(one.sessionId);
     }
     return view;
+  }
+
+  /** The people recorded on a board, with their consent and the work they have open there (KEHOACH 10.7). */
+  async recorders(deviceId: string): Promise<RecorderView[]> {
+    const rows = await this.db.deviceRecorder.findMany({
+      where: { deviceId, speaker: { erasedAt: null } },
+      include: { speaker: { select: { id: true, code: true, name: true } } },
+      orderBy: [{ addedAt: "asc" }, { speakerId: "asc" }],
+    });
+    const open = await this.db.recordingSession.findMany({
+      where: { deviceId, source: "BOARD", closedAt: null },
+      select: { id: true, speakerId: true, phraseIds: true, styles: true, takes: true },
+    });
+    const filled = await this.db.sample.findMany({
+      where: { sessionId: { in: open.map((one) => one.id) }, status: { in: ["ACCEPTED", "REVIEW"] } },
+      select: { sessionId: true, phraseId: true, style: true, take: true },
+      distinct: ["sessionId", "phraseId", "style", "take"],
+    });
+    const views: RecorderView[] = [];
+    for (const one of rows) {
+      const session = open.find((work) => work.speakerId === one.speakerId);
+      views.push({
+        speaker: one.speaker,
+        consent: (await this.registry.mayRecord(one.speakerId)) ? "VALID" : "MISSING",
+        sessionId: session?.id ?? null,
+        done: session ? filled.filter((sample) => sample.sessionId === session.id).length : 0,
+        total: session ? session.phraseIds.length * session.styles.length * session.takes : 0,
+        addedAt: one.addedAt.toISOString(),
+      });
+    }
+    return views;
+  }
+
+  /** Put people on a board's list of recorders: only those with a valid consent. */
+  async addRecorders(deviceId: string, speakerIds: string[], viewer: Viewer): Promise<RecordersAddedView> {
+    await this.boardOf(deviceId);
+    const speakers = new Map((await this.db.speaker.findMany({ where: { id: { in: speakerIds } } })).map((one) => [one.id, one]));
+    const added: string[] = [];
+    const skipped: RecordersAddedView["skipped"] = [];
+    for (const speakerId of new Set(speakerIds)) {
+      const speaker = speakers.get(speakerId);
+      const reason = !speaker || speaker.erasedAt ? "SPEAKER_NOT_FOUND" : !(await this.registry.mayRecord(speakerId)) ? "CONSENT_MISSING" : null;
+      if (reason) {
+        skipped.push({ speakerId, reason });
+      } else {
+        added.push(speakerId);
+      }
+    }
+    await this.db.deviceRecorder.createMany({ data: added.map((speakerId) => ({ deviceId, speakerId, addedById: viewer.userId })), skipDuplicates: true });
+    await this.audit.record({
+      actorId: viewer.userId,
+      action: AUDIT_ACTIONS.DEVICE_RECORDERS,
+      subject: AUDIT_SUBJECTS.DEVICE,
+      subjectId: deviceId,
+      meta: { added, skipped: skipped.length },
+    });
+    return { added, skipped };
+  }
+
+  /** Take a person off a board's list; their open work there closes, and the board gets its work again. */
+  async removeRecorder(deviceId: string, speakerId: string, viewer: Viewer): Promise<void> {
+    const gone = await this.db.deviceRecorder.deleteMany({ where: { deviceId, speakerId } });
+    if (gone.count === 0) {
+      throw new NotFoundException("RECORDER_NOT_FOUND");
+    }
+    await this.db.recordingSession.updateMany({ where: { deviceId, speakerId, source: "BOARD", closedAt: null }, data: { closedAt: new Date() } });
+    await this.audit.record({
+      actorId: viewer.userId,
+      action: AUDIT_ACTIONS.DEVICE_RECORDERS,
+      subject: AUDIT_SUBJECTS.DEVICE,
+      subjectId: deviceId,
+      meta: { removed: [speakerId] },
+    });
+    await this.publish(deviceId);
+  }
+
+  /** A board changed hands: its recorders and their open work there leave with the last owner (KEHOACH 10.7). */
+  @OnEvent(DEVICE_HANDED_OVER)
+  async onHandedOver(deviceId: string): Promise<void> {
+    await this.db.recordingSession.updateMany({ where: { deviceId, source: "BOARD", closedAt: null }, data: { closedAt: new Date() } });
+    await this.db.deviceRecorder.deleteMany({ where: { deviceId } });
+    await this.publish(deviceId);
+  }
+
+  private async boardOf(deviceId: string): Promise<void> {
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, board: true } });
+    if (!device || device.status !== "ACTIVE") {
+      throw new NotFoundException("DEVICE_NOT_FOUND");
+    }
+    if (!device.board || !this.boards.has(device.board)) {
+      throw new ConflictException("BOARD_NO_PAGE");
+    }
   }
 
   /** Send the board its work: its open sessions of people who still may record, each with the next open slots. */

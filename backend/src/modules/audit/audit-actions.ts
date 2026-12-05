@@ -45,6 +45,7 @@ export const AUDIT_ACTIONS = {
   SESSION_OPEN: "session.open",
   SESSION_CLOSE: "session.close",
   SESSION_ASSIGN: "session.assign",
+  DEVICE_RECORDERS: "device.recorders",
   DEVICE_WEB_PIN: "device.web_pin",
   SAMPLE_REVIEW: "sample.review",
   DATASET_FREEZE: "dataset.freeze",

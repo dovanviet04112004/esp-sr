@@ -11,3 +11,6 @@ export interface BoardFeed {
   /** What a USER owner hears instead of body, without the technical parts (KEHOACH 10.4); null for nothing. */
   forOwner?: unknown;
 }
+
+/** The bus event of a board that changed hands (KEHOACH 10.7): its recorders and open recording work go with the owner. */
+export const DEVICE_HANDED_OVER = "device.handed_over";

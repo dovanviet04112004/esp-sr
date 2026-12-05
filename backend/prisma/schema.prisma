@@ -131,6 +131,7 @@ model Device {
   updatedAt        DateTime            @updatedAt
   owner            User?               @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   owners           DeviceOwnership[]
+  recorders        DeviceRecorder[]
   otaRelease       Release?            @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
   otaOfferedBy     User?               @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
   commandSet       CommandSet?         @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
@@ -535,6 +536,7 @@ model Speaker {
   consents    Consent[]
   sessions    RecordingSession[]
   samples     Sample[]
+  boards      DeviceRecorder[]
 }
 
 /// What a consent lets the recordings serve (KEHOACH 1.4): learning, testing, telling speakers apart.
@@ -564,6 +566,19 @@ model Consent {
 enum RecordingSource {
   BROWSER
   BOARD
+}
+
+/// A person recorded on a board (KEHOACH 10.7): a board has one owner and many recorders; a hand-over clears the list.
+model DeviceRecorder {
+  deviceId  String
+  speakerId String
+  addedById String?
+  addedAt   DateTime @default(now())
+  device    Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  speaker   Speaker  @relation(fields: [speakerId], references: [id], onDelete: Cascade)
+
+  @@id([deviceId, speakerId])
+  @@index([speakerId])
 }
 
 /// A slot of a session sent down in its board's sample_plan (KEHOACH 10.7); its id is the takeId the board brings back.

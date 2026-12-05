@@ -116,6 +116,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
     patch: (path: string) => request(app.getHttpServer()).patch(path).set("Authorization", `Bearer ${users[who].token}`),
+    delete: (path: string) => request(app.getHttpServer()).delete(path).set("Authorization", `Bearer ${users[who].token}`),
   });
   const plans = () => sent.filter((one) => one.topic === "sample_plan" && one.deviceId === board).map((one) => one.payload as SamplePlanPayload);
   const results = () => sent.filter((one) => one.topic === "sample_result").map((one) => one.payload as SampleResultPayload);
@@ -244,8 +245,18 @@ describe("recording work given to boards and done on their own page (e2e)", () =
       (preview.body.skipped as { code: string; reason: string }[]).map((one) => [one.code, one.reason]),
       [[speakers[2].code, "CONSENT_MISSING"]],
     );
-    assert.equal(preview.body.phrases, 4, "two phrases, two styles, one take");
+    assert.deepEqual(
+      [preview.body.phrases, (preview.body.styles as string[]).length, preview.body.takes, preview.body.perPerson],
+      [2, 2, 1, 4],
+      "two phrases, two styles, one take: four takes each",
+    );
+    assert.equal(preview.body.wake + preview.body.commands, preview.body.phrases);
     assert.equal(plans().length, 0, "a preview gives nothing");
+    const empty = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: [], deviceId: board, dryRun: true });
+    assert.equal(empty.status, 200, empty.text);
+    assert.equal(empty.body.phrases, preview.body.phrases, "the phrases show before anyone is picked");
+    const nobody = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: [], deviceId: board });
+    assert.deepEqual([nobody.status, nobody.body.message, nobody.body.fields], [400, "VALIDATION_FAILED", ["speakerIds"]]);
 
     const given = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: all, deviceId: board });
     assert.equal(given.status, 200, given.text);
@@ -414,5 +425,30 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal(detail.status, 200, detail.text);
     assert.equal((detail.body.events as unknown[]).length, 1);
     assert.equal((await as("owner").get(`/api/devices/${handed}`)).status, 404, "the last owner no longer reaches the board");
+  });
+
+  it("keeps a board's recorders: work given adds them, consentless ones stay out, taking one off ends their work, a hand-over clears them", async () => {
+    const listed = (who: Who) => as(who).get(`/api/devices/${board}/recorders`);
+    const before = await listed("engineer");
+    assert.equal(before.status, 200, before.text);
+    assert.ok((before.body as { speaker: { code: string } }[]).some((one) => one.speaker.code === speakers[1].code), "work given put them on the list");
+    assert.equal((await listed("owner")).status, 200, "the owner reads the list");
+    assert.equal((await listed("other")).status, 404);
+    const consentless = await as("engineer").post(`/api/devices/${board}/recorders`).send({ speakerIds: [speakers[2].id] });
+    assert.deepEqual(consentless.body, { added: [], skipped: [{ speakerId: speakers[2].id, reason: "CONSENT_MISSING" }] });
+    assert.equal((await as("owner").post(`/api/devices/${board}/recorders`).send({ speakerIds: [speakers[1].id] })).status, 403);
+
+    const off = await as("engineer").delete(`/api/devices/${board}/recorders/${speakers[1].id}`);
+    assert.equal(off.status, 204, off.text);
+    assert.equal(await db.recordingSession.count({ where: { deviceId: board, speakerId: speakers[1].id, closedAt: null } }), 0, "their work there ended");
+    assert.equal((await as("engineer").delete(`/api/devices/${board}/recorders/${speakers[1].id}`)).status, 404);
+
+    const back = await as("engineer").post("/api/recording/sessions/assign").send({ speakerIds: [speakers[1].id], deviceId: board });
+    assert.deepEqual((back.body.skipped as { reason: string }[]).map((one) => one.reason), ["CONSENT_MISSING"], "a revoked consent keeps them off");
+    const kept = ((await listed("engineer")).body as { speaker: { code: string }; consent: string }[]).find((one) => one.speaker.code === speakers[0].code);
+    assert.equal(kept?.consent, "VALID");
+    assert.equal((await as("engineer").patch(`/api/devices/${board}`).send({ ownerId: users.other.id })).status, 200);
+    assert.deepEqual((await listed("engineer")).body, [], "the hand-over cleared the list");
+    assert.equal(await db.recordingSession.count({ where: { deviceId: board, source: "BOARD", closedAt: null } }), 0);
   });
 });

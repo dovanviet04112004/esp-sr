@@ -157,9 +157,8 @@ export const ASSIGN_PHRASES = ["ALL", "WAKE", "COMMAND"] as const;
 export type AssignPhrases = (typeof ASSIGN_PHRASES)[number];
 
 export class AssignDto {
-  @ApiProperty({ type: [String], description: `Người nói được giao, 1 tới ${BATCH_MAX}`, example: [ID_EXAMPLE] })
+  @ApiProperty({ type: [String], description: `Người nói được giao, 1 tới ${BATCH_MAX}; trống chỉ khi dryRun, để xem câu sẽ thu`, example: [ID_EXAMPLE] })
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(BATCH_MAX)
   @ArrayUnique()
   @IsUUID("all", { each: true })
@@ -198,16 +197,98 @@ export class AssignedPersonView {
   sessionId!: string | null;
 }
 
+export class AssignExamplesView {
+  @ApiProperty({ type: [String], description: "Vài câu đánh thức sẽ thu", example: ["vừng ơi", "trợ lý"] })
+  wake!: string[];
+
+  @ApiProperty({ type: [String], description: "Vài câu lệnh sẽ thu", example: ["bật đèn", "tắt quạt"] })
+  commands!: string[];
+}
+
 export class AssignView {
   @ApiProperty({ description: "Board của việc thu", example: "sr-30eda01e4630" })
   deviceId!: string;
 
-  @ApiProperty({ description: "Số câu mỗi người đọc, mỗi câu mỗi kiểu đọc mỗi lần", example: 12 })
+  @ApiProperty({ description: "Số câu mỗi người đọc", example: 26 })
   phrases!: number;
+
+  @ApiProperty({ description: "Trong đó số câu đánh thức", example: 2 })
+  wake!: number;
+
+  @ApiProperty({ description: "Trong đó số câu lệnh", example: 24 })
+  commands!: number;
+
+  @ApiProperty({ type: [String], description: "Kiểu đọc mỗi câu, theo SAMPLE_STYLES", example: ["NORMAL", "LOUD", "SOFT", "FAR", "NEAR"] })
+  styles!: string[];
+
+  @ApiProperty({ description: "Số lần mỗi câu mỗi kiểu, SAMPLE_TAKES", example: 2 })
+  takes!: number;
+
+  @ApiProperty({ description: "Số lần thu mỗi người: câu × kiểu × lần", example: 260 })
+  perPerson!: number;
+
+  @ApiProperty({ type: AssignExamplesView, description: "Vài câu ví dụ mỗi loại" })
+  examples!: AssignExamplesView;
 
   @ApiProperty({ type: [AssignedPersonView], description: "Người lên board, theo thứ tự đã chọn" })
   assigned!: AssignedPersonView[];
 
   @ApiProperty({ type: [AssignedPersonView], description: "Người bị bỏ, kèm lý do" })
   skipped!: AssignedPersonView[];
+}
+
+export class RecorderSpeakerView {
+  @ApiProperty({ format: "uuid", description: "Người đọc mẫu", example: ID_EXAMPLE })
+  id!: string;
+
+  @ApiProperty({ description: "Mã người đọc mẫu", example: "spk_007" })
+  code!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên; trống khi giọng đã bị xoá theo yêu cầu", example: "Nguyễn Thị Cúc" })
+  name!: string | null;
+}
+
+export class RecorderView {
+  @ApiProperty({ type: RecorderSpeakerView, description: "Người thu" })
+  speaker!: RecorderSpeakerView;
+
+  @ApiProperty({ enum: ["VALID", "MISSING"], description: "Phiếu TRAINING hay EVALUATION còn hiệu lực không" })
+  consent!: "VALID" | "MISSING";
+
+  @ApiPropertyOptional({ nullable: true, description: "Việc thu đang mở của người này trên board, nếu có" })
+  sessionId!: string | null;
+
+  @ApiProperty({ description: "Số ô đã có mẫu giữ trong việc đang mở", example: 12 })
+  done!: number;
+
+  @ApiProperty({ description: "Số ô của việc đang mở, 0 khi không có", example: 260 })
+  total!: number;
+
+  @ApiProperty({ description: "Lúc vào danh sách của board, ISO 8601" })
+  addedAt!: string;
+}
+
+export class AddRecordersDto {
+  @ApiProperty({ type: [String], minItems: 1, maxItems: 50, description: "Người đọc mẫu cần thêm vào danh sách của board" })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @IsUUID("4", { each: true })
+  speakerIds!: string[];
+}
+
+export class RecorderSkippedView {
+  @ApiProperty({ format: "uuid", description: "Người đọc mẫu không thêm được", example: ID_EXAMPLE })
+  speakerId!: string;
+
+  @ApiProperty({ enum: ["CONSENT_MISSING", "SPEAKER_NOT_FOUND"], description: "Vì sao không thêm được" })
+  reason!: string;
+}
+
+export class RecordersAddedView {
+  @ApiProperty({ type: [String], description: "Người đã thêm" })
+  added!: string[];
+
+  @ApiProperty({ type: [RecorderSkippedView], description: "Người không thêm được, kèm lý do" })
+  skipped!: RecorderSkippedView[];
 }

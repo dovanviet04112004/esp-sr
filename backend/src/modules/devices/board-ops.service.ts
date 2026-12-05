@@ -7,7 +7,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from "@nestjs/common";
-import { OnEvent } from "@nestjs/event-emitter";
+import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
 import { randomInt } from "node:crypto";
 
 import { ConfigService } from "@nestjs/config";
@@ -25,6 +25,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 import { SpeakersService } from "../speakers/speakers.service.js";
+import { DEVICE_HANDED_OVER } from "./devices.feed.js";
 import type { CaptureMode, SentView, WebPinView } from "./dto/device.dto.js";
 
 const MS_PER_S = 1000;
@@ -51,6 +52,7 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly mqtt: MqttService,
     private readonly audit: AuditService,
     private readonly speakers: SpeakersService,
+    private readonly bus: EventEmitter2,
     config: ConfigService<Env, true>,
   ) {
     this.pageBoards = new Set(config.get("RECORDING_BOARDS", { infer: true }).split(","));
@@ -103,6 +105,7 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     await this.db.deviceOwnership.create({ data: { deviceId, ownerId: device.ownerId } });
     await this.syncPin(deviceId, { handedOver: true });
     await this.speakers.forget(deviceId);
+    await this.bus.emitAsync(DEVICE_HANDED_OVER, deviceId);
   }
 
   /** A new PIN for the board's page, which ends the sessions opened with the old one. */
