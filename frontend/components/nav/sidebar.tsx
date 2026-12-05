@@ -2,6 +2,7 @@
 
 import { Sidebar as KumoSidebar } from "@cloudflare/kumo";
 import { useTranslations } from "next-intl";
+import { useEffect, useRef } from "react";
 
 import { Link, usePathname } from "@/i18n/navigation";
 import { entriesFor, entryOf, homeFor, type Role } from "@/lib/nav";
@@ -10,8 +11,27 @@ import { useDeviceCounts } from "@/lib/socket";
 /** The brand mark on the axis Kumo centres the collapsed rail's icons on, open or shut. */
 export const kRailLogo = "shrink-0 ms-1";
 
+/** Keep a peeking rail open while the pointer leaves the window by its left edge, as a swipe along the screen's edge does:
+ *  Kumo shuts the peek on every leave and opens it on every return, which makes the rail flicker. Leaving inward shuts it.
+ */
+function useEdgeKeepsPeek() {
+  const rail = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const aside = rail.current;
+    if (!aside) return;
+    // React reads leaves when mouseout bubbles to its root; stopped here on the way down, this one never arrives.
+    const keep = (event: MouseEvent) => {
+      if (event.relatedTarget === null && event.clientX <= 0) event.stopPropagation();
+    };
+    aside.addEventListener("mouseout", keep, true);
+    return () => aside.removeEventListener("mouseout", keep, true);
+  }, []);
+  return rail;
+}
+
 /** The wide screen's navigation, Cloudflare's grouped rail (KEHOACH 10.12). */
 export function Sidebar({ role }: { role: Role }) {
+  const rail = useEdgeKeepsPeek();
   const t = useTranslations("nav");
   const app = useTranslations("app");
   const roleName = useTranslations("roles");
@@ -24,7 +44,7 @@ export function Sidebar({ role }: { role: Role }) {
 
   return (
     // The rail pins itself while the window scrolls; below md Kumo draws a sheet the tab bar replaces.
-    <KumoSidebar className="max-md:hidden md:sticky md:top-0 md:z-40 md:h-svh md:self-start">
+    <KumoSidebar ref={rail} className="max-md:hidden md:sticky md:top-0 md:z-40 md:h-svh md:self-start">
       <KumoSidebar.Header className="h-[calc(58px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)]">
         <Link
           href={homeFor(role)}
