@@ -617,6 +617,23 @@ Firmware có trang của board (`svc_web`, `net_wifi` có Wi-Fi riêng), board C
 - `web_state` lớn nhất theo schema (việc thu 48 ô, chữ 4 byte mỗi ký tự, tính 🔬): cây cJSON 57 312 B, quá vùng 40 960 B;
   chữ in 34 659 B, quá đệm 24 576 B. Việc thu thật nhỏ hơn nhiều, nhưng trang lớn nhất không in được (E16-T43).
 
+### 4.20 Tên `.local` qua mDNS (E16-T45, 05/12)
+
+`espressif/mdns` 1.15.1 trong `net_wifi_enable_setup`, task và bộ nhớ ở PSRAM (`sdkconfig.board_c`); board C trên mạng `esp`.
+
+| | Boot 302, chưa có mDNS | Boot 308, có mDNS |
+|---|---|---|
+| RAM nội lúc `link up`, khối liền lớn nhất | 44 971 B, 28 672 B | 42 391 B, 25 600 B |
+| Vùng mượn của `detect` / `pitch` | 24 512 / 12 224 B | 21 440 / 9 664 B |
+| Chặng `detect` của một lần chụp | 4 185 ms | 4 135 ms |
+
+- `.bss` của thư viện là 2 135 B ở RAM nội (`idf.py size-components`), gần hết phần hụt. Đưa nó sang PSRAM bằng linker fragment
+  (`extram_bss`, như lwIP) thì firmware dừng sau bước `sensors`, không tự xác nhận, và app cứu hộ báo `the new firmware never
+  confirmed itself`; bỏ fragment là chạy lại. Chưa tìm biến nào của mdns không được nằm ở PSRAM 🔬.
+- Windows trên cùng mạng phân giải `esp-sr-4630.local` ra `192.168.154.81` và mở trang (HTTP 200). iPhone và Android chưa thử 🔬.
+- Một lần chụp không thấy chậm đi; vùng mượn hụt 3 KB, ở §4.17 hụt một bậc 2 KB làm `detect` chậm ~80 ms, nên cần thêm lượt đo
+  `detectMs` 🔬.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
