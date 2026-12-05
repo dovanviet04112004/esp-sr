@@ -4260,7 +4260,7 @@ frontend/
 │   ├── devices/board-page-card.tsx   # thẻ Trang của board: địa chỉ, mật khẩu cài đặt, đổi mật khẩu (§10.7)
 │   ├── devices/board-settings-card.tsx   # thẻ Cài đặt board từ xa: âm lượng, Wi-Fi, cho chủ và quản trị (§10.6)
 │   ├── recording/transcript.tsx      # phụ đề có mốc giây theo máy phát: đoạn đang phát sáng, bấm để tua, sửa (§10.8)
-│   ├── recording/recording-tabs.tsx   # bốn ô đầu các trang Thu mẫu: tên tab, con số, ô đang mở (§10.12)
+│   ├── recording/recording-tabs.tsx   # đầu chung của các trang Thu mẫu: tiêu đề, Giao thu, tab gạch chân có số (§10.12)
 │   ├── samples/{shared.tsx, consent-fields.tsx, sample-list.tsx}   # kiểu, nhãn của mẫu, người nói, câu; ô phiếu đồng ý;
 │   │                                 #   danh sách mẫu của hai tab Mẫu, nghe tại chỗ, nhận hay bỏ (§10.7, §10.8)
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # lưới lần chụp, thẻ Ảnh mới nhất; khung vẽ đè lên ảnh lúc xem,
@@ -6077,9 +6077,10 @@ vẽ thanh tab phụ; mục trỏ tới tab đầu tiên vai ấy mở được 
 hoặc trong thanh tab phụ, không ở cả hai; nhóm rỗng với vai đang xem thì ẩn, không làm mờ; **thanh bên, thanh tab dưới
 đáy và ô tìm kiếm chỉ có trang đã dựng**: bảng trên là đích, một trang vào `lib/nav.ts` trong chính task dựng nó, nên
 không link nào dẫn tới trang chưa có. Số đếm việc chờ nằm ngay trên mục: Thu mẫu (mẫu `review`), Thiết bị (board chờ nhận).
-Riêng mục Thu mẫu không dùng thanh tab phụ (chủ repo 05/12: bốn tab nhỏ dồn một góc khó bấm): đầu cả bốn trang của nó là
-bốn ô lớn ngay trên nội dung, mỗi ô tên tab và một con số (board đang có việc, mẫu chờ duyệt, mọi mẫu, người thu), ô
-đang mở sáng lên; máy tính bốn ô một hàng, điện thoại hai hàng hai ô; tiêu đề trang là Thu mẫu và nút Giao thu ở cả bốn.
+Riêng mục Thu mẫu không dùng thanh tab phụ (chủ repo 05/12: bốn tab nhỏ dồn một góc khó bấm, mà bốn ô to thì trông thô):
+bốn trang của nó chung một đầu trang, tiêu đề Thu mẫu, nút Giao thu, và dưới tiêu đề là thanh tab gạch chân của
+`PageHeader` chạy hết bề ngang nội dung; cạnh tên mỗi tab một số nhỏ (board đang có việc, mẫu chờ duyệt, mọi mẫu, người
+thu), Chờ duyệt là nhãn cam khi có mẫu chờ; điện thoại cuộn thanh ấy sang ngang.
 
 **Mỗi thứ có đúng một trang "về nó"**, bố cục như trang một kiosk của face attendance: đầu trang mang tên, trạng thái
 và mã; cột chính là các thẻ, mỗi thẻ một khía cạnh, xếp dọc; cột phải là thẻ Thông tin (các trường của bản ghi) và thẻ
