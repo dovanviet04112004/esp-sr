@@ -45,14 +45,13 @@
     },
     "key": {
       "enum": [
-        "WAKE_TH",
         "VOLUME"
       ]
     },
     "value": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 1000
+      "maximum": 100
     },
     "address": {
       "type": "string",

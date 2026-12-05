@@ -11,7 +11,7 @@ export interface WebActionPayload {
   token?: string;
   ssid?: string;
   password?: string;
-  key?: "WAKE_TH" | "VOLUME";
+  key?: "VOLUME";
   value?: number;
   address?: string;
 }
@@ -22,8 +22,8 @@ export const webActionSchema = z.strictObject({
   token: z.string().max(32).regex(new RegExp("^[0-9a-f]{32}$", "u")).optional(),
   ssid: z.string().min(1).max(32).optional(),
   password: z.string().max(64).regex(new RegExp("^[ -~]{0,64}$", "u")).optional(),
-  key: z.enum(["WAKE_TH", "VOLUME"]).optional(),
-  value: z.number().int().min(0).max(1000).optional(),
+  key: z.enum(["VOLUME"]).optional(),
+  value: z.number().int().min(0).max(100).optional(),
   address: z.string().max(17).regex(new RegExp("^([0-9a-f]{2}:){5}[0-9a-f]{2}$", "u")).optional(),
 })
   .superRefine((value, ctx) => {

@@ -343,14 +343,8 @@ PAGE = {
         "apOffInS": 45,
         "scanning": False,
     },
-    "settings": {"wakeTh": 800, "wakeSeed": 800, "wakeMin": 500, "wakeMax": 980, "volume": 100, "volumeMin": 20},
-    "status": {
-        "fw": "0.2.0",
-        "uptimeS": 120,
-        "internalFreeBytes": 52000,
-        "internalLargestBytes": 27648,
-        "psramFreeBytes": 2200000,
-    },
+    "settings": {"volume": 100, "volumeMin": 20},
+    "status": {"fw": "0.2.0"},
 }
 
 KNOWN = {"ssid": "Nhà Ba", "secure": True}
@@ -422,7 +416,9 @@ class GeneratedTsTests(unittest.TestCase):
             ("webState", {**PAGE, "wifi": {**PAGE["wifi"], "info": {**INFO, "security": "WPA9"}}}, False),
             ("webState", {**PAGE, "headset": {"searching": True, "devices": [HEADSET]}}, True),
             ("webState", {**PAGE, "headset": {"searching": False, "devices": [{**HEADSET, "address": "x"}]}}, False),
-            ("webAction", {"op": "SET", "key": "VOLUME", "value": 1001}, False),
+            ("webAction", {"op": "SET", "key": "VOLUME", "value": 101}, False),
+            ("webAction", {"op": "SET", "key": "WAKE_TH", "value": 820}, False),
+            ("webState", {**PAGE, "settings": {**PAGE["settings"], "wakeTh": 800}}, False),
             ("webState", {**PAGE, "wifi": {**PAGE["wifi"], "failed": "SLOW"}}, False),
             ("webState", {**PAGE, "networks": [{"ssid": "Nhà Ba", "rssiDbm": -40, "secure": True}] * 17}, False),
             (

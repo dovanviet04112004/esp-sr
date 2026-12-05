@@ -7,7 +7,7 @@ import { z } from "zod";
 import { type SamplePlanPayload, samplePlanSchema } from "./sample_plan.js";
 import { type SampleResultPayload, sampleResultSchema } from "./sample_result.js";
 
-/** What the board pushes to its page over the WebSocket whenever one part changes and every 5 s (KEHOACH 10.7): which board it is, whether it has a session with the server and a settings password, the work as sample_plan holds it, the take that runs, the last take's fate on the board, the newest results as sample_result holds them, its Wi-Fi with the networks it remembers and the details of the one it holds, the networks it last heard, the claim link it was given, its settings with their bounds, its status, and on an S31 board its Bluetooth headsets. */
+/** What the board pushes to its page over the WebSocket whenever one part changes and every 5 s (KEHOACH 10.7): which board it is, whether it has a session with the server and a settings password, the work as sample_plan holds it, the take that runs, the last take's fate on the board, the newest results as sample_result holds them, its Wi-Fi with the networks it remembers and the details of the one it holds, the networks it last heard, the claim link it was given, its volume with its floor, its firmware version, and on an S31 board its Bluetooth headsets. */
 export interface WebStatePayload {
   deviceId: string;
   online: boolean;
@@ -60,21 +60,11 @@ export interface WebStatePayload {
     expiresInS?: number;
   };
   settings: {
-    wakeTh: number;
-    wakeSeed: number;
-    wakeMin: number;
-    wakeMax: number;
     volume: number;
     volumeMin: number;
   };
   status: {
     fw: string;
-    models?: string;
-    vision?: string;
-    uptimeS: number;
-    internalFreeBytes: number;
-    internalLargestBytes: number;
-    psramFreeBytes: number;
   };
   headset?: {
     searching: boolean;
@@ -139,21 +129,11 @@ export const webStateSchema = z.strictObject({
     expiresInS: z.number().int().min(0).max(604800).optional(),
   }).optional(),
   settings: z.strictObject({
-    wakeTh: z.number().int().min(0).max(1000),
-    wakeSeed: z.number().int().min(0).max(1000),
-    wakeMin: z.number().int().min(0).max(1000),
-    wakeMax: z.number().int().min(0).max(1000),
     volume: z.number().int().min(0).max(100),
     volumeMin: z.number().int().min(0).max(100),
   }),
   status: z.strictObject({
     fw: z.string().max(32),
-    models: z.string().max(32).optional(),
-    vision: z.string().max(32).optional(),
-    uptimeS: z.number().int().min(0).max(4294967295),
-    internalFreeBytes: z.number().int().min(0).max(4294967295),
-    internalLargestBytes: z.number().int().min(0).max(4294967295),
-    psramFreeBytes: z.number().int().min(0).max(4294967295),
   }),
   headset: z.strictObject({
     searching: z.boolean(),

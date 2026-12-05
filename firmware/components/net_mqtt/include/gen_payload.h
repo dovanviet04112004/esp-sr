@@ -3495,9 +3495,8 @@ static inline bool web_action_op_parse(const char *s, web_action_op_t *out)
 }
 
 typedef enum {
-    WEB_ACTION_KEY_WAKE_TH = 0,
-    WEB_ACTION_KEY_VOLUME = 1,
-    WEB_ACTION_KEY_COUNT = 2,
+    WEB_ACTION_KEY_VOLUME = 0,
+    WEB_ACTION_KEY_COUNT = 1,
 } web_action_key_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -3506,7 +3505,6 @@ typedef enum {
 static inline const char *web_action_key_str(web_action_key_t v)
 {
     switch (v) {
-    case WEB_ACTION_KEY_WAKE_TH: return "WAKE_TH";
     case WEB_ACTION_KEY_VOLUME: return "VOLUME";
     default: return "";
     }
@@ -3519,7 +3517,6 @@ static inline const char *web_action_key_str(web_action_key_t v)
 static inline bool web_action_key_parse(const char *s, web_action_key_t *out)
 {
     if (s == NULL || out == NULL) { return false; }
-    if (strcmp(s, "WAKE_TH") == 0) { *out = WEB_ACTION_KEY_WAKE_TH; return true; }
     if (strcmp(s, "VOLUME") == 0) { *out = WEB_ACTION_KEY_VOLUME; return true; }
     return false;
 }
@@ -3531,7 +3528,7 @@ typedef struct {
     char ssid[129];
     char password[65];
     web_action_key_t key;
-    uint16_t value;
+    uint8_t value;
     char address[18];
     bool has_take_id;
     bool has_token;
@@ -3594,8 +3591,8 @@ static inline bool web_action_from_json(const cJSON *root, web_action_t *out)
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
         if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 0.0 || item->valuedouble > 1000.0) { return false; }
-        out->value = (uint16_t) item->valuedouble;
+        if (item->valuedouble < 0.0 || item->valuedouble > 100.0) { return false; }
+        out->value = (uint8_t) item->valuedouble;
         out->has_value = true;
     }
     item = cJSON_GetObjectItemCaseSensitive(root, "address");
@@ -4384,10 +4381,6 @@ static inline cJSON *web_state_claim_to_json(const web_state_claim_t *in)
 }
 
 typedef struct {
-    uint16_t wake_th;
-    uint16_t wake_seed;
-    uint16_t wake_min;
-    uint16_t wake_max;
     uint8_t volume;
     uint8_t volume_min;
 } web_state_settings_t;
@@ -4401,34 +4394,6 @@ static inline bool web_state_settings_from_json(const cJSON *root, web_state_set
     if (!cJSON_IsObject(root) || out == NULL) { return false; }
     memset(out, 0, sizeof(*out));
     const cJSON *item = NULL;
-    item = cJSON_GetObjectItemCaseSensitive(root, "wakeTh");
-    if (item == NULL) { return false; }
-    if (item != NULL) {
-        if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 0.0 || item->valuedouble > 1000.0) { return false; }
-        out->wake_th = (uint16_t) item->valuedouble;
-    }
-    item = cJSON_GetObjectItemCaseSensitive(root, "wakeSeed");
-    if (item == NULL) { return false; }
-    if (item != NULL) {
-        if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 0.0 || item->valuedouble > 1000.0) { return false; }
-        out->wake_seed = (uint16_t) item->valuedouble;
-    }
-    item = cJSON_GetObjectItemCaseSensitive(root, "wakeMin");
-    if (item == NULL) { return false; }
-    if (item != NULL) {
-        if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 0.0 || item->valuedouble > 1000.0) { return false; }
-        out->wake_min = (uint16_t) item->valuedouble;
-    }
-    item = cJSON_GetObjectItemCaseSensitive(root, "wakeMax");
-    if (item == NULL) { return false; }
-    if (item != NULL) {
-        if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 0.0 || item->valuedouble > 1000.0) { return false; }
-        out->wake_max = (uint16_t) item->valuedouble;
-    }
     item = cJSON_GetObjectItemCaseSensitive(root, "volume");
     if (item == NULL) { return false; }
     if (item != NULL) {
@@ -4455,10 +4420,6 @@ static inline cJSON *web_state_settings_to_json(const web_state_settings_t *in)
     if (in == NULL) { return NULL; }
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) { return NULL; }
-    cJSON_AddNumberToObject(root, "wakeTh", (double) in->wake_th);
-    cJSON_AddNumberToObject(root, "wakeSeed", (double) in->wake_seed);
-    cJSON_AddNumberToObject(root, "wakeMin", (double) in->wake_min);
-    cJSON_AddNumberToObject(root, "wakeMax", (double) in->wake_max);
     cJSON_AddNumberToObject(root, "volume", (double) in->volume);
     cJSON_AddNumberToObject(root, "volumeMin", (double) in->volume_min);
     return root;
@@ -4466,14 +4427,6 @@ static inline cJSON *web_state_settings_to_json(const web_state_settings_t *in)
 
 typedef struct {
     char fw[129];
-    char models[129];
-    char vision[129];
-    uint32_t uptime_s;
-    uint32_t internal_free_bytes;
-    uint32_t internal_largest_bytes;
-    uint32_t psram_free_bytes;
-    bool has_models;
-    bool has_vision;
 } web_state_status_t;
 
 /** Fill out from a parsed web_state_status object, checking type, range, enum and size.
@@ -4491,48 +4444,6 @@ static inline bool web_state_status_from_json(const cJSON *root, web_state_statu
         if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->fw)) { return false; }
         strcpy(out->fw, item->valuestring);
     }
-    item = cJSON_GetObjectItemCaseSensitive(root, "models");
-    if (item == NULL) { item = NULL; }
-    if (item != NULL) {
-        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->models)) { return false; }
-        strcpy(out->models, item->valuestring);
-        out->has_models = true;
-    }
-    item = cJSON_GetObjectItemCaseSensitive(root, "vision");
-    if (item == NULL) { item = NULL; }
-    if (item != NULL) {
-        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->vision)) { return false; }
-        strcpy(out->vision, item->valuestring);
-        out->has_vision = true;
-    }
-    item = cJSON_GetObjectItemCaseSensitive(root, "uptimeS");
-    if (item == NULL) { return false; }
-    if (item != NULL) {
-        if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
-        out->uptime_s = (uint32_t) item->valuedouble;
-    }
-    item = cJSON_GetObjectItemCaseSensitive(root, "internalFreeBytes");
-    if (item == NULL) { return false; }
-    if (item != NULL) {
-        if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
-        out->internal_free_bytes = (uint32_t) item->valuedouble;
-    }
-    item = cJSON_GetObjectItemCaseSensitive(root, "internalLargestBytes");
-    if (item == NULL) { return false; }
-    if (item != NULL) {
-        if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
-        out->internal_largest_bytes = (uint32_t) item->valuedouble;
-    }
-    item = cJSON_GetObjectItemCaseSensitive(root, "psramFreeBytes");
-    if (item == NULL) { return false; }
-    if (item != NULL) {
-        if (!cJSON_IsNumber(item)) { return false; }
-        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
-        out->psram_free_bytes = (uint32_t) item->valuedouble;
-    }
     return true;
 }
 
@@ -4546,16 +4457,6 @@ static inline cJSON *web_state_status_to_json(const web_state_status_t *in)
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) { return NULL; }
     cJSON_AddStringToObject(root, "fw", in->fw);
-    if (in->has_models) {
-        cJSON_AddStringToObject(root, "models", in->models);
-    }
-    if (in->has_vision) {
-        cJSON_AddStringToObject(root, "vision", in->vision);
-    }
-    cJSON_AddNumberToObject(root, "uptimeS", (double) in->uptime_s);
-    cJSON_AddNumberToObject(root, "internalFreeBytes", (double) in->internal_free_bytes);
-    cJSON_AddNumberToObject(root, "internalLargestBytes", (double) in->internal_largest_bytes);
-    cJSON_AddNumberToObject(root, "psramFreeBytes", (double) in->psram_free_bytes);
     return root;
 }
 

@@ -346,7 +346,7 @@ class Transcript(TypedDict):
     words: list[TranscriptWordsItem]
 
 WebActionOp = Literal['RECORD', 'STOP', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_FORGET']
-WebActionKey = Literal['WAKE_TH', 'VOLUME']
+WebActionKey = Literal['VOLUME']
 
 
 class WebAction(TypedDict):
@@ -442,10 +442,6 @@ class WebStateClaim(TypedDict):
 
 
 class WebStateSettings(TypedDict):
-    wakeTh: int
-    wakeSeed: int
-    wakeMin: int
-    wakeMax: int
     volume: int
     volumeMin: int
 
@@ -453,12 +449,6 @@ class WebStateSettings(TypedDict):
 
 class WebStateStatus(TypedDict):
     fw: str
-    models: NotRequired[str]
-    vision: NotRequired[str]
-    uptimeS: int
-    internalFreeBytes: int
-    internalLargestBytes: int
-    psramFreeBytes: int
 
 
 
@@ -1064,8 +1054,8 @@ SCHEMAS: dict[str, dict] = {
                     'token': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
                     'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
                     'password': {'type': 'string', 'pattern': '^[ -~]{0,64}$', 'maxLength': 64},
-                    'key': {'enum': ['WAKE_TH', 'VOLUME']},
-                    'value': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
+                    'key': {'enum': ['VOLUME']},
+                    'value': {'type': 'integer', 'minimum': 0, 'maximum': 100},
                     'address': {'type': 'string', 'pattern': '^([0-9a-f]{2}:){5}[0-9a-f]{2}$', 'maxLength': 17}},
      'allOf': [{'if': {'properties': {'op': {'const': 'RECORD'}}}, 'then': {'required': ['takeId']}},
                {'if': {'properties': {'op': {'const': 'JOIN'}}}, 'then': {'required': ['ssid']}},
@@ -1110,7 +1100,7 @@ SCHEMAS: dict[str, dict] = {
                     "password, the work as sample_plan holds it, the take that runs, the last take's fate on the "
                     'board, the newest results as sample_result holds them, its Wi-Fi with the networks it '
                     'remembers and the details of the one it holds, the networks it last heard, the claim link it '
-                    'was given, its settings with their bounds, its status, and on an S31 board its Bluetooth '
+                    'was given, its volume with its floor, its firmware version, and on an S31 board its Bluetooth '
                     'headsets.',
      'type': 'object',
      'additionalProperties': False,
@@ -1214,33 +1204,13 @@ SCHEMAS: dict[str, dict] = {
                                              'expiresInS': {'type': 'integer', 'minimum': 0, 'maximum': 604800}}},
                     'settings': {'type': 'object',
                                  'additionalProperties': False,
-                                 'required': ['wakeTh', 'wakeSeed', 'wakeMin', 'wakeMax', 'volume', 'volumeMin'],
-                                 'properties': {'wakeTh': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
-                                                'wakeSeed': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
-                                                'wakeMin': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
-                                                'wakeMax': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
-                                                'volume': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+                                 'required': ['volume', 'volumeMin'],
+                                 'properties': {'volume': {'type': 'integer', 'minimum': 0, 'maximum': 100},
                                                 'volumeMin': {'type': 'integer', 'minimum': 0, 'maximum': 100}}},
                     'status': {'type': 'object',
                                'additionalProperties': False,
-                               'required': ['fw',
-                                            'uptimeS',
-                                            'internalFreeBytes',
-                                            'internalLargestBytes',
-                                            'psramFreeBytes'],
-                               'properties': {'fw': {'type': 'string', 'maxLength': 32},
-                                              'models': {'type': 'string', 'maxLength': 32},
-                                              'vision': {'type': 'string', 'maxLength': 32},
-                                              'uptimeS': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
-                                              'internalFreeBytes': {'type': 'integer',
-                                                                    'minimum': 0,
-                                                                    'maximum': 4294967295},
-                                              'internalLargestBytes': {'type': 'integer',
-                                                                       'minimum': 0,
-                                                                       'maximum': 4294967295},
-                                              'psramFreeBytes': {'type': 'integer',
-                                                                 'minimum': 0,
-                                                                 'maximum': 4294967295}}},
+                               'required': ['fw'],
+                               'properties': {'fw': {'type': 'string', 'maxLength': 32}}},
                     'headset': {'type': 'object',
                                 'additionalProperties': False,
                                 'required': ['searching', 'devices'],
