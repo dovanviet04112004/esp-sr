@@ -5501,9 +5501,9 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
 ấy ở thẻ Trang của board của trang board, từ `ip` của `up/status`.
 
 - **Vào trang**: tab **Thu mẫu** mở ngay, không hỏi gì (chủ repo 05/12): board chỉ thu câu hệ web đã giao, và kêu hai
-  tiếng, sáng đèn trước mỗi lần thu, nên người đứng cạnh luôn biết. Tab **Cài đặt** hỏi mã PIN 6 số: `api` đặt mã khi
-  board có chủ và hiện nó ở thẻ Trang của board cho quản trị và chủ board; đổi mã gửi `SET_CONFIG` `web/pin`, board giữ ở
-  NVS.
+  tiếng, sáng đèn trước mỗi lần thu, nên người đứng cạnh luôn biết. Tab **Cài đặt** hỏi **mật khẩu cài đặt** 6 số (trong
+  code và hợp đồng gọi là PIN, `web/pin`): `api` đặt nó khi board có chủ và hiện nó ở thẻ Trang của board cho quản trị và
+  chủ board; đổi mật khẩu gửi `SET_CONFIG` `web/pin`, board giữ ở NVS. Giao diện không dùng chữ PIN.
 - **Lần đầu** (E16-T26, E16-T36, chủ repo 05/12): board chưa có Wi-Fi thì phát Wi-Fi riêng `esp-sr-<4 ký tự cuối của mã
   board>`, mở, chỉ trong lúc chưa có Wi-Fi, và trả mọi tên miền về chính nó, nên điện thoại nối vào là trang tự bật lên.
   Board chưa có chủ nên trang không hỏi PIN: bước 1 Wi-Fi (quét, chọn, mật khẩu), board nối mạng nhà và trang báo địa chỉ
@@ -5516,8 +5516,9 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
   hay **thu lại** kèm lý do khi `sample_result` về, rồi ô kế tiếp. Mất mạng tới máy chủ vẫn thu được: mẫu nằm trên thẻ và
   đi khi có mạng lại, kết quả về sau.
 - **Cài đặt** (E16-T26): Wi-Fi (quét, chọn, mật khẩu; board chưa có Wi-Fi thì tự phát Wi-Fi riêng), broker, múi giờ, âm
-  lượng, ngưỡng `wake`, bật tắt cảm biến; xem RSSI, RAM, GPS, bản firmware và ảnh model. Cài đặt sâu chỉ cho `ADMIN`. S3 chỉ
-  có BLE, nên mục Bluetooth trên S3 chỉ là cài Wi-Fi qua BLE; tai nghe Bluetooth trên S3 chỉ thu được qua điện thoại.
+  lượng, ngưỡng `wake`, bật tắt cảm biến; xem RSSI, RAM, GPS, bản firmware và ảnh model. Cài đặt sâu chỉ cho `ADMIN`.
+  **Bluetooth chỉ có ở S31** (chủ repo 05/12): ghép tai nghe ở trang của board S31, làm ở repo `esp-sr-s31`. S3 không dùng
+  Bluetooth: trang của board S3 không có mục ấy, `BT_ENABLED` tắt (§6.5).
 - **Liên kết tài khoản** (E16-T36, §10.6).
 - Trang là file tĩnh trong flash, nén gzip lúc dựng firmware; `svc_web` phục vụ nó qua `esp_http_server` và một WebSocket,
   một kết nối mỗi lúc. Lúc `link up` khối RAM nội liền lớn nhất chỉ còn 27 648 B trong khi vùng mượn của `detect` cần
