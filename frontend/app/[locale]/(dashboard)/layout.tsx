@@ -88,7 +88,7 @@ function Opening() {
   const rail = useRail();
   const frame = frameAt(here, useRoleSeed());
   return (
-    <KumoSidebar.Provider className={kFrame} peekable {...rail}>
+    <KumoSidebar.Provider className={kFrame} {...rail}>
       <KumoSidebar className="max-md:hidden md:sticky md:top-0 md:z-40 md:h-svh md:self-start">
         <KumoSidebar.Header className="h-[calc(58px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)]">
           <img src="/logo.svg" alt="" width={24} height={24} fetchPriority="high" className={kRailLogo} />
@@ -131,7 +131,7 @@ function Frame({ children, role }: { children: ReactNode; role: Role }) {
 
   return (
     // Kumo's chrome is one colour with the page; cards and tables are the lifted surface.
-    <KumoSidebar.Provider className={kFrame} peekable {...rail}>
+    <KumoSidebar.Provider className={kFrame} {...rail}>
       <title>{tab}</title>
       <a
         href="#main"

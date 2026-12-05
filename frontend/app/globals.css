@@ -39,11 +39,10 @@
     color: var(--text-color-kumo-default);
   }
 
-  @media (display-mode: standalone) {
-    html,
-    body {
-      overscroll-behavior-y: none;
-    }
+  /* A swipe past the top or the bottom does not bounce the page under its pinned sidebar and bars. */
+  html,
+  body {
+    overscroll-behavior-y: none;
   }
 
   body {
