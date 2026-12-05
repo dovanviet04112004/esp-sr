@@ -15,7 +15,8 @@ interface WebPin {
   sent: boolean;
 }
 
-/** Trang của board: where its own page answers and the password of its settings, for staff and the owner (KEHOACH 10.7). */
+/** Trang của board: where its own page answers and the password of its settings, which exists only while the board has an
+ *  owner, for staff and the owner (KEHOACH 10.7). */
 export function BoardPageCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("boardWork");
   const cache = useQueryClient();
@@ -29,6 +30,7 @@ export function BoardPageCard({ device }: { device: DeviceDetail }) {
     onError: notify.failed,
   });
   const address = device.ip ? `http://${device.ip}/` : null;
+  const owned = device.owner !== null;
   return (
     <AsideCard title={t("pageTitle")}>
       <div className="flex flex-col gap-3">
@@ -55,16 +57,18 @@ export function BoardPageCard({ device }: { device: DeviceDetail }) {
                 </span>
               ) : (
                 <span key="p" className="text-kumo-subtle">
-                  {t("pinNone")}
+                  {owned ? t("pinNone") : t("pinNoOwner")}
                 </span>
               ),
             ],
           ]}
         />
-        <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("pageHint")}</p>
-        <Button variant="ghost" size="sm" icon={ArrowsClockwiseIcon} className="justify-start" loading={renew.isPending} onClick={() => renew.mutate()}>
-          {t("pinRenew")}
-        </Button>
+        <p className="m-0 text-sm text-pretty text-kumo-subtle">{owned ? t("pageHint") : t("pageHintNoOwner")}</p>
+        {owned && (
+          <Button variant="ghost" size="sm" icon={ArrowsClockwiseIcon} className="justify-start" loading={renew.isPending} onClick={() => renew.mutate()}>
+            {t("pinRenew")}
+          </Button>
+        )}
       </div>
     </AsideCard>
   );

@@ -600,6 +600,7 @@
     "GROUP_IN_USE": "Còn luật nhắc dùng nhóm này, chưa xoá được.",
     "GROUP_NOT_FOUND": "Không thấy nhóm này.",
     "BOARD_NO_PAGE": "Loại board này không có trang thu mẫu.",
+    "BOARD_NO_OWNER": "Board chưa có chủ nên chưa có mật khẩu cài đặt.",
     "SESSION_ON_BOARD": "Phiên này thu trên board, không nhận mẫu từ trình duyệt."
   },
   "users": {
@@ -1836,7 +1837,9 @@
     "pinOnBoard": "board đã nhận",
     "pinNotYet": "gửi khi board nối lại",
     "pinNone": "Chưa có",
+    "pinNoOwner": "Chưa có: board chưa có chủ",
     "pageHint": "Mở địa chỉ này trên điện thoại cùng Wi-Fi với board. Thu mẫu không cần mật khẩu; phần Cài đặt cần mật khẩu này.",
+    "pageHintNoOwner": "Board chưa có chủ nên trang của nó là các bước Lần đầu: Wi-Fi và Liên kết tài khoản. Mật khẩu cài đặt có khi người dùng nhận board hay quản trị gán chủ; việc thu web giao vẫn thu được ở đó.",
     "pinRenew": "Đổi mật khẩu cài đặt",
     "pinSent": "Mật khẩu cài đặt mới: {pin}, board đã nhận",
     "pinWaiting": "Mật khẩu cài đặt mới: {pin}; board nhận khi nối lại"

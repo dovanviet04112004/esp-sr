@@ -600,6 +600,7 @@
     "GROUP_IN_USE": "Reminder rules still watch this group, so it cannot go yet.",
     "GROUP_NOT_FOUND": "This group was not found.",
     "BOARD_NO_PAGE": "This kind of board has no recording page.",
+    "BOARD_NO_OWNER": "The board has no owner, so it has no settings password.",
     "SESSION_ON_BOARD": "This session records on a board, not from the browser."
   },
   "users": {
@@ -1836,7 +1837,9 @@
     "pinOnBoard": "on the board",
     "pinNotYet": "sent once the board is back",
     "pinNone": "None yet",
+    "pinNoOwner": "None: the board has no owner",
     "pageHint": "Open this address on a phone on the board's Wi-Fi. Recording needs no password; the settings need this one.",
+    "pageHintNoOwner": "With no owner the board's page is the first run: Wi-Fi and linking an account. The settings password comes when someone takes the board or staff give it an owner; work the web gives it can still be recorded there.",
     "pinRenew": "Change the settings password",
     "pinSent": "New settings password: {pin}, on the board",
     "pinWaiting": "New settings password: {pin}; the board gets it once back"
