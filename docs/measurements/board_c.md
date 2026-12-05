@@ -668,7 +668,9 @@ board C trên mạng `esp`, nạp qua `make ota`, số từ nhịp tim.
 - `up/wifi` vẫn tới sau boot, in bằng `wifi_state_write` vào đệm `GEN_WIFI_STATE_TEXT_MAX_BYTES` 4 113 B.
 - Trạng thái thường của trang (16 mạng quét, không việc thu) là ~1,4 KB, vừa một khung.
 - Một trang board mở ở máy khác nối lại sau 2 s và chiếm socket, nên hai trang cùng mở giành nhau ~3 s một lần (trang ở màn Lần
-  đầu còn quét lại mỗi lần nối). Thấy lúc đo: socket của bài đo bị đóng ở 3,1 s, log board không có lỗi nào.
+  đầu còn quét lại mỗi lần nối). Thấy lúc đo: socket của bài đo bị đóng ở 3,1 s, log board không có lỗi nào. Với `PAGE_TAKEN`
+  (dcb22cf4, E16-T50), hai điện thoại: máy sau chiếm, máy trước hiện "Trang đang mở ở máy khác" và đứng yên 8 s; Dùng ở đây trên
+  máy trước lấy lại, máy kia hiện thông báo.
 
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
