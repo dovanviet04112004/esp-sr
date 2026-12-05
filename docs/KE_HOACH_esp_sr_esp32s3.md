@@ -5553,10 +5553,14 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
     khẩu của board B.
   - Mọi lần đổi chủ (gắn, đổi, tháo), `api` gửi `down/speakers` rỗng: board xoá dấu giọng của người nhà chủ cũ hay của
     nhóm văn phòng, vì giọng là dữ liệu cá nhân (§1.4) (E16-T42).
-  - Dữ liệu trên hệ web theo người, không theo board (chủ repo hỏi 05/12): ảnh, nhật ký cùng lời ghi chú, khung, sự kiện,
-    cảm biến và telemetry mang `ownerId` của chủ lúc bản ghi tới máy chủ, và `USER` thấy đúng bản ghi mang mình. Đổi chủ A
-    sang B thì A vẫn xem những gì board làm thời A, B chỉ thấy từ lúc B nhận; trao qua lại vẫn đúng; bản ghi lúc board
-    chưa có chủ chỉ quản trị thấy (E16-T42).
+  - Dữ liệu trên hệ web theo người, không theo board (chủ repo hỏi 05/12): mỗi bản ghi mang `ownerId`, và `USER` thấy đúng
+    bản ghi mang mình. Ảnh và nhật ký cùng lời ghi chú, khung, cảm biến lúc chụp lấy chủ **lúc chụp** từ lịch sử chủ
+    (`DeviceOwnership`, một dòng mỗi lần đổi chủ), vì board gửi bù từ thẻ có khi sau lần trao; sự kiện, cảm biến và
+    telemetry tới ngay nên lấy chủ lúc tới. Đổi chủ A sang B thì A vẫn xem những gì board làm thời A, B chỉ thấy từ lúc B
+    nhận; trao qua lại vẫn đúng; bản ghi lúc board chưa có chủ chỉ quản trị thấy. Board chưa trao lần nào là của chủ hiện
+    tại từ đầu.
+  - Luật cảnh báo do `USER` đặt chỉ áp lên board họ đang làm chủ: board trao đi thì không còn báo, hay chụp ảnh, cho chủ cũ.
+  - Thẻ Người nói trên web bỏ danh sách cũ ngay lúc trao, chờ board báo danh sách mới (E16-T42).
 - **Thu mẫu** (E16-T27): danh sách người chờ thu từ `sample_plan`; người thu chọn tên mình, trang hiện ô kế tiếp: câu to,
   lời nhắc kiểu đọc, lần. Bấm **Thu**: board kêu hai tiếng rồi thu sau AFE; bấm **Dừng** khi đọc xong, tới `seconds` thì
   tự dừng (§3.19). Mẫu đi như mục nhật ký không ảnh, `sampleId` là `takeId`; trang hiện đang gửi, đang kiểm, rồi **đạt**
