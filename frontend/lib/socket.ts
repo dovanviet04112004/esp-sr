@@ -31,6 +31,8 @@ export interface DeviceRow {
   heartbeat: Record<string, unknown> | null;
   sensors: Record<string, unknown> | null;
   roster: Record<string, unknown> | null;
+  wifi: Record<string, unknown> | null;
+  volumePercent: number | null;
   commandSet: { id: string; name: string } | null;
   commandsVersion: number | null;
   commandsSentAt: string | null;

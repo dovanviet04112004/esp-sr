@@ -20,6 +20,7 @@ import {
   SpeakersCard,
 } from "@/components/devices/device-cards";
 import { BoardPageCard } from "@/components/devices/board-page-card";
+import { BoardSettingsCard } from "@/components/devices/board-settings-card";
 import { BoardWaitingCard } from "@/components/speakers/board-work";
 import { AcceptDevices, ClaimLink, EditDevice, SetConfig } from "@/components/devices/owner-dialogs";
 import { ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
@@ -36,9 +37,9 @@ import { DEVICE_KEYS, type DeviceDetail } from "@/lib/socket";
 
 const kFactRows = 6;
 // Facets of one board, as face attendance's employee page splits a record whose cards outgrow a page (KEHOACH 10.12).
-const TABS = ["status", "commands", "events"] as const;
+const TABS = ["status", "commands", "settings", "events"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_KEY = { status: "tabStatus", commands: "tabCommands", events: "tabEvents" } as const;
+const TAB_KEY = { status: "tabStatus", commands: "tabCommands", settings: "tabSettings", events: "tabEvents" } as const;
 
 function Device() {
   const t = useTranslations("devices");
@@ -67,7 +68,7 @@ function Device() {
   }
 
   const waiting = held?.status === "PENDING";
-  const shown = TABS.filter((one) => one !== "commands" || !waiting);
+  const shown = TABS.filter((one) => (one !== "commands" && one !== "settings") || !waiting);
   const asked = search.get("tab") as Tab | null;
   const tab: Tab = asked && shown.includes(asked) ? asked : "status";
   const pick = (next: string) => router.replace(next === "status" ? `/devices/${id}` : `/devices/${id}?tab=${next}`, { scroll: false });
@@ -174,6 +175,7 @@ function Device() {
                 {staff && held.status === "ACTIVE" && hasCamera(held) ? <BoardWaitingCard deviceId={held.deviceId} /> : null}
               </>
             ) : null}
+            {tab === "settings" ? <BoardSettingsCard device={held} /> : null}
             {tab === "events" ? <EventsCard device={held} /> : null}
           </div>
         ) : (

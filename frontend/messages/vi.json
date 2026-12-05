@@ -434,7 +434,8 @@
     "groupRemoveTitle": "Xoá nhóm {name}?",
     "groupRemoveAsk": "Nhóm mất, {count, plural, other {# board}} của nó vẫn ở trong sổ.",
     "groupRemoveNote": "Board không bị đổi gì; chỉ cái tên gom chúng lại mất đi.",
-    "boardCode_SAMPLE_FAIL": "board không ghi được mẫu ra thẻ"
+    "boardCode_SAMPLE_FAIL": "board không ghi được mẫu ra thẻ",
+    "tabSettings": "Cài đặt"
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -795,7 +796,9 @@
     "group_delete": "Xoá nhóm board",
     "group_members": "Đổi board của nhóm",
     "session_assign": "Giao thu trên board",
-    "device_web_pin": "Đổi mật khẩu cài đặt của board"
+    "device_web_pin": "Đổi mật khẩu cài đặt của board",
+    "device_volume": "Đổi âm lượng board",
+    "device_wifi": "Đổi Wi-Fi của board từ xa"
   },
   "releases": {
     "title": "Bản phát hành",
@@ -1844,5 +1847,52 @@
     "pinRenew": "Đổi mật khẩu cài đặt",
     "pinSent": "Mật khẩu cài đặt mới: {pin}, board đã nhận",
     "pinWaiting": "Mật khẩu cài đặt mới: {pin}; board nhận khi nối lại"
+  },
+  "boardSettings": {
+    "title": "Cài đặt board",
+    "offline": "Board đang offline: cài đặt gửi được khi board online lại.",
+    "volumeTitle": "Âm lượng loa",
+    "volumeUnknown": "Chưa biết",
+    "volumeHint": "Thả tay là board kêu một tiếng ở mức mới. Không tắt hẳn được: board kêu trước mỗi lần thu để người đứng cạnh biết.",
+    "volumeSent": "Đã gửi âm lượng mới tới board",
+    "wifiTitle": "Wi-Fi",
+    "wifiUnknown": "Board chưa báo Wi-Fi của nó. Bấm Quét lại khi board online.",
+    "wifiHint": "Board chỉ bắt được Wi-Fi 2,4 GHz. Nối mạng mới từ xa thì board thử mạng ấy và chỉ giữ khi nối được máy chủ; không được thì quay về mạng cũ.",
+    "scan": "Quét lại",
+    "scanning": "Đang quét…",
+    "scanSent": "Đã bảo board quét Wi-Fi",
+    "notJoined": "Board chưa nối mạng nào.",
+    "ip": "Địa chỉ IP",
+    "gateway": "Router",
+    "channel": "Kênh",
+    "signal": "Sóng",
+    "known": "Mạng đã nhớ",
+    "heard": "Mạng quanh board",
+    "heardNone": "Chưa thấy mạng nào. Bấm Quét lại.",
+    "secure": "Có mật khẩu",
+    "join": "Nối",
+    "forget": "Quên",
+    "other": "Mạng khác…",
+    "otherTitle": "Nối một mạng khác",
+    "joinTitle": "Nối “{ssid}”",
+    "joinLead": "Board thử mạng này tới 20 giây và chỉ giữ khi nối lại được máy chủ trong một phút; không được thì quay về mạng cũ.",
+    "ssid": "Tên mạng",
+    "password": "Mật khẩu Wi-Fi",
+    "passwordHint": "Bỏ trống nếu là mạng mở. Mật khẩu chỉ đi xuống board, máy chủ không lưu.",
+    "joinSent": "Đã gửi “{ssid}” tới board",
+    "joinSentHint": "Board đang thử mạng mới; kết quả hiện ở thẻ này sau ít giây.",
+    "forgetTitle": "Quên “{ssid}”?",
+    "forgetWarn": "Board không tự nối lại mạng này nữa; muốn dùng lại thì nối và nhập mật khẩu.",
+    "forgetSent": "Đã bảo board quên “{ssid}”",
+    "lastJOINOK": "Đã nối “{ssid}”.",
+    "lastFORGETOK": "Đã quên “{ssid}”.",
+    "lastJOINWRONG_PASSWORD": "Không nối được “{ssid}”: sai mật khẩu. Board giữ mạng cũ.",
+    "lastJOINNO_NETWORK": "Không nối được “{ssid}”: board không thấy mạng này. Board giữ mạng cũ.",
+    "lastJOINTIMEOUT": "Không nối được “{ssid}”: mạng không cấp địa chỉ kịp. Board giữ mạng cũ.",
+    "lastJOINNO_SERVER": "“{ssid}” nối được nhưng không ra tới máy chủ, nên board quay về mạng cũ.",
+    "lastJOINBUSY": "Board đang bận đổi mạng khi nhận “{ssid}”. Thử lại sau ít phút.",
+    "lastFORGETREFUSED": "Không quên được “{ssid}” từ xa: board đang dùng mạng này.",
+    "lastFORGETBUSY": "Board đang bận đổi mạng khi được bảo quên “{ssid}”. Thử lại sau ít phút.",
+    "lastOther": "Lệnh Wi-Fi cho “{ssid}”: {result}."
   }
 }
