@@ -4078,6 +4078,7 @@ deploy/
 ├── postgres/roles.sh              # user worker: chỉ nối và đọc ghi bảng job; chạy lúc tạo volume và mỗi `make web-up`,
 │                                  #   không đổi gì khi đã có
 ├── minio/init.sh                  # bucket samples, captures, datasets, models, firmware, logs, backups; chạy bằng service một lần minio-init
+├── minio/Dockerfile               # minio và mc dựng từ mã nguồn, ghim tag (§10.2)
 ├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
     ├── emqx.conf                  # listener 1883, bảng user nội bộ, ACL, retained xuống đĩa
@@ -5322,7 +5323,7 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
 | `api` | dựng từ `backend/` | 3001 nội bộ | REST, socket.io, cầu MQTT, luật, phát hành | không |
 | `postgres` | postgres:16-alpine | 5432 nội bộ | mọi dữ liệu có cấu trúc | không |
 | `redis` | redis:7-alpine | 6379 nội bộ | cache, BullMQ của `api` | không |
-| `minio` | quay.io/minio/minio, ghim bản; từ 05/12 cả quay.io lẫn Docker Hub không cho kéo image MinIO nữa: máy đã có image chạy tiếp, máy mới và CI cần nguồn khác (E16-T44); CI tạm dùng bản dựng cuối của Bitnami (`bitnamilegacy/minio`, ghim digest) | 9000 nội bộ | mọi file: mẫu, ảnh model, firmware, nhật ký | không |
+| `minio` | dựng từ mã nguồn ở `deploy/minio/Dockerfile`: `minio` RELEASE.2025-10-15T17-29-55Z và `mc` RELEASE.2025-08-13T08-35-41Z, ghim tag, AGPLv3, không sửa mã, chạy bằng root như image cũ nên volume dữ liệu giữ nguyên chủ. MinIO thôi phát image: từ 05/12 quay.io và Docker Hub không cho kéo nữa, còn bản dựng cuối của Bitnami (05/2025) cũ hơn bản đã ghi dữ liệu (RELEASE.2025-09-07) nên không hạ xuống được. `minio-init`, `make web-backup` và CI dùng đúng image ấy | 9000 nội bộ | mọi file: mẫu, ảnh model, firmware, nhật ký | không |
 | `emqx` | emqx/emqx:6.3.1 (đang có, §4.7) | 1883 ra LAN | broker | không |
 | `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành chữ có mốc giây cho mẫu và lời ghi chú (§10.8) | GPU ở máy chủ, CPU int8 ở demo |
 | `align` | dựng từ `worker/align/` | 8000 nội bộ | căn chữ đã biết vào tiếng: câu mẫu, chữ người sửa (§10.8) | không |
