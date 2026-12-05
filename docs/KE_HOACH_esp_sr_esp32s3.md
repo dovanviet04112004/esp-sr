@@ -5523,10 +5523,17 @@ board. Tiến độ của từng người hiện ở trang board (thẻ Thu mẫ
 cập nhật qua socket. Gỡ một người khỏi board là đóng phiên ấy.
 
 **Người thu của board** (E16-T48, chủ repo 05/12: một board một chủ, nhiều người thu). Mỗi board giữ một danh sách người
-đọc mẫu được thu trên nó (`DeviceRecorder`): `ADMIN`, `ENGINEER` thêm hay bớt ở thẻ Thu mẫu của trang board, chỉ người có
-phiếu `TRAINING` hay `EVALUATION` còn hiệu lực; chủ board thấy danh sách ấy. Giao thu trên board chỉ chọn trong danh sách của
-board, người ngoài danh sách bị bỏ với lý do `NOT_BOARD_RECORDER`; hộp Giao thu từ danh sách Người nói thêm luôn người được
-chọn vào danh sách của board. Đổi chủ (§10.7) xoá danh sách người thu của board cùng các phiên còn mở của nó, như giọng.
+đọc mẫu được thu trên nó (`DeviceRecorder`), có tên ở thẻ **Người thu trên board này** của tab Lệnh và giọng: mỗi người với
+phiếu còn hay hết hạn, việc đang thu và tiến độ. `ADMIN`, `ENGINEER` thêm người (chỉ người có phiếu `TRAINING` hay
+`EVALUATION` còn hiệu lực), giao thu cho người trong danh sách, gỡ một người (gỡ là đóng việc đang thu của người ấy trên
+board); chủ board chỉ xem. Giao thu từ danh sách Người nói thêm luôn người được giao vào danh sách của board; hộp Giao thu mở
+từ trang board chỉ chọn trong danh sách ấy. Đổi chủ (§10.7) xoá danh sách người thu của board cùng các việc còn mở của nó,
+như giọng.
+
+**Hộp Giao thu nói rõ thu gì** (chủ repo 05/12): bộ câu là tất cả, chỉ câu đánh thức (như "vừng ơi", "trợ lý"), hay chỉ câu
+lệnh (như "bật đèn"), mỗi lựa chọn kèm số câu và vài câu ví dụ; dưới đó là phép tính của mỗi người: số câu × số kiểu đọc
+(`SAMPLE_STYLES`: bình thường, to, nhỏ, xa, gần) × số lần (`SAMPLE_TAKES`) = số lần thu. Bản xem trước của `api` trả đủ các số
+ấy, không gộp thành một con số.
 
 **Việc thu của một board** (`down/sample_plan`, retained). `version` tăng mỗi lần gửi; `seconds` là trần một mẫu,
 `SAMPLE_MAX_SECONDS` trong trần 30 của hợp đồng; tối đa 8 người, mỗi người mang tên, mã `spk_NNN` và tối đa 16 ô còn trống
