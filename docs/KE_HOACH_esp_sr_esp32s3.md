@@ -5867,8 +5867,14 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   `ladder`, `worker` đọc `<run>/int8/ladder.yaml` (`int8_<chip>/` với chip khác S3, ADR-0046) và ghi các hàng vào chuỗi
   để trang lượt học hiện số của từng hàng. Bước chờ giá trị chỉ xảy ra với chuỗi không cố định giá trị ấy; khi ấy bảng
   hàng có nút chọn. Bản đang trên board của mỗi mô hình là dòng của nó trong `models.lock.json` ở commit của máy.
-- **Nhật ký và tiến độ.** `worker` đẩy từng dòng log lên MinIO theo khúc và ghi tiến độ vào `Job`; dòng `PROGRESS` và
-  `METRIC` (như CadPro) thành thanh tiến độ và biểu đồ trên web.
+- **Nhật ký và tiến độ.** `worker` đẩy từng dòng log lên MinIO theo khúc và ghi tiến độ vào `Job`. Một lệnh báo tiến độ
+  và số đo bằng hai khuôn dòng, in qua `srpipe.core.logger` ở đúng chỗ vòng học đã in một hàng lịch sử: `PROGRESS <đã>/<tổng>`
+  (như `PROGRESS 500/20000`) và `METRIC step=<n> <tên>=<số> …` (tên `^[a-z][a-z0-9_]{0,39}$`, như `METRIC step=500
+  loss=0.12 recall=0.97`). `worker` đọc chúng trong lúc đẩy log: `PROGRESS` thành cột `progress` ở nhịp báo sống kế tiếp,
+  `METRIC` thành một hàng của `jobs/<id>/metrics.json` ở bucket nhật ký, ghi lại ở mỗi lần đẩy khúc khi có hàng mới, tối đa
+  2 000 hàng (quá thì bỏ một hàng cách một hàng, giữ hàng cuối). `GET /jobs/:id/metrics` trả các hàng ấy; thẻ Số đo của
+  một job, ở trang và ở hộp mở tại chỗ, vẽ mỗi số đo một biểu đồ đường theo bước, con trỏ chỉ số của từng bước. Dòng
+  sai khuôn chỉ là một dòng log.
 - **Kết quả.** Run mới trong `ml/artifacts` được đăng ký thành `Model` kèm `config.resolved.yaml`, `split.lock`, số
   đo int8 của từng chip. Job `ptq` và `deploy` chạy một lần cho mỗi chip (`SRPIPE_CHIP=esp32s31` cho S31, ADR-0046).
 - **Bước phát hành** (chủ repo 04/12): chuỗi `wake` và `command` kết thúc bằng `models-pack` (`"release": true`), sau bước
