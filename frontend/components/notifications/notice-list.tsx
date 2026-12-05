@@ -25,7 +25,7 @@ export type NoticeTab = (typeof NOTICE_TABS)[number];
 
 export interface Notice {
   id: string;
-  kind: "RULE";
+  kind: "RULE" | "SAMPLE_REQUEST";
   level: "INFO" | "TODO";
   rule: { id: string; name: string; trigger: RuleTrigger } | null;
   device: { deviceId: string; name: string | null } | null;
@@ -64,6 +64,9 @@ export function useNoticeLine(): (notice: Notice) => string {
     const { detail } = notice;
     const board = notice.device ? (notice.device.name ?? notice.device.deviceId) : "";
     const time = (at: unknown) => (typeof at === "string" ? format.dateTime(new Date(at), { dateStyle: "short", timeStyle: "short" }) : "—");
+    if (notice.kind === "SAMPLE_REQUEST") {
+      return t("line_SAMPLE_REQUEST", { board, people: Number(detail.people ?? 0), phrases: Number(detail.phrases ?? 0) });
+    }
     if (!notice.rule) {
       return t("ruleGone", { board });
     }

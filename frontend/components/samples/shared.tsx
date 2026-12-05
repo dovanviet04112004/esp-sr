@@ -91,6 +91,13 @@ export interface SessionSlot {
   sample: SampleRow | null;
 }
 
+/** The board of a session recorded through one (KEHOACH 10.7). */
+export interface SessionDevice {
+  deviceId: string;
+  name: string | null;
+  online: boolean;
+}
+
 export interface SessionRow {
   id: string;
   speaker: { id: string; code: string; name: string | null };
@@ -100,27 +107,7 @@ export interface SessionRow {
   openedAt: string;
   closedAt: string | null;
   openedBy: string | null;
-}
-
-/** The board of a session recorded through one (KEHOACH 10.7). */
-export interface SessionDevice {
-  deviceId: string;
-  name: string | null;
-  online: boolean;
-}
-
-/** A press of Thu on a board session; MISSED is an ASKED past its time. */
-export interface BoardTakeRow {
-  id: string;
-  phraseId: string;
-  style: SampleStyle;
-  take: number;
-  seconds: number;
-  state: "ASKED" | "RECORDED" | "FAILED" | "MISSED";
-  reason: string | null;
-  sampleId: string | null;
-  askedAt: string;
-  expiresAt: string;
+  device: SessionDevice | null;
 }
 
 export interface SessionDetail extends SessionRow {
@@ -129,8 +116,6 @@ export interface SessionDetail extends SessionRow {
   takes: number;
   maxSeconds: number;
   slots: SessionSlot[];
-  device: SessionDevice | null;
-  boardTake: BoardTakeRow | null;
 }
 
 /** The query keys of the speaker pages; a change to a speaker rereads them all. */

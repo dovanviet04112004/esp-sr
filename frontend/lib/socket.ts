@@ -24,6 +24,9 @@ export interface DeviceRow {
   fwVersion: string | null;
   modelsVersion: string | null;
   visionVersion: string | null;
+  ip: string | null;
+  webPin: string | null;
+  webPinSent: boolean;
   owner: { id: string; name: string; email: string | null; phone: string | null } | null;
   heartbeat: Record<string, unknown> | null;
   sensors: Record<string, unknown> | null;

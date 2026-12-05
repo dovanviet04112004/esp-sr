@@ -1,14 +1,12 @@
 "use client";
 
 import { Banner, Button, cn, LayerCard, Meter, Select } from "@cloudflare/kumo";
-import { ArrowRightIcon, CheckCircleIcon, StopCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, CheckCircleIcon, CpuIcon, StopCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useState } from "react";
 
 import { mediaUrl } from "@/components/captures/shared";
-import { hasCamera } from "@/components/devices/device-cards";
-import { BoardRecorder } from "@/components/recording/board-recorder";
 import { Recorder } from "@/components/recording/recorder";
 import {
   SampleStatusPill,
@@ -28,19 +26,16 @@ import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
-import { SAMPLE_KEYS, type DeviceRow, type Page } from "@/lib/socket";
+import { SAMPLE_KEYS, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const DEFAULTS = { session: "", speaker: "" };
-// Every phrase, or the phone's microphone: a value of its own, so the Select shows it as chosen, not as a hint.
+// Every phrase: a value of its own, so the Select shows it as chosen, not as a hint.
 const ALL = "ALL";
-const PHONE = "PHONE";
 const KINDS = [ALL, "WAKE", "COMMAND"] as const;
 // Phrases one session may ask, as the api bounds it.
 const kPhrasesMax = 50;
 const kOpenShown = 5;
-// Boards a session may record through; a picker, so a page of them is enough (KEHOACH 10.7).
-const kBoardsTake = 200;
 const kPercent = 100;
 // A slot holding a sample accepted, waiting for a person or still being checked takes no other.
 const BUSY = new Set(["ACCEPTED", "REVIEW", "PENDING"]);
@@ -70,28 +65,19 @@ function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: stri
   const words = useSampleWords();
   const [chosen, setChosen] = useState(speakerId);
   const [kind, setKind] = useState<(typeof KINDS)[number]>(ALL);
-  const [source, setSource] = useState(PHONE);
   const speakers = useQuery({ queryKey: ["speakers", "list", "consent=VALID"], queryFn: () => api<Page<SpeakerRow>>("/speakers?consent=VALID&take=100") });
   const phrases = useQuery({
     queryKey: ["phrases", "list", "active=true"],
     queryFn: () => api<Page<PhraseRow>>(`/phrases?active=true&take=${kPhrasesMax}`),
   });
   const open = useQuery({ queryKey: SAMPLE_KEYS.sessions("open=true"), queryFn: () => api<Page<SessionRow>>(`/recording/sessions?open=true&take=${kOpenShown}`) });
-  // Only a board with a camera has the card path a sample travels on (KEHOACH 3.19); online ones first.
-  const boards = useQuery({
-    queryKey: ["devices", "record-pick"],
-    queryFn: async () =>
-      (await api<Page<DeviceRow>>(`/devices?take=${kBoardsTake}`)).rows
-        .filter((one) => one.status === "ACTIVE" && hasCamera(one))
-        .sort((a, b) => Number(b.online) - Number(a.online) || (a.name ?? a.deviceId).localeCompare(b.name ?? b.deviceId)),
-  });
   const picked = (phrases.data?.rows ?? []).filter((one) => kind === ALL || one.kind === kind);
   const speaker = chosen || speakers.data?.rows[0]?.id || "";
   const start = useMutation({
     mutationFn: () =>
       api<SessionDetail>("/recording/sessions", {
         method: "POST",
-        json: { speakerId: speaker, phraseIds: picked.map((one) => one.id), ...(source !== PHONE ? { deviceId: source } : {}) },
+        json: { speakerId: speaker, phraseIds: picked.map((one) => one.id) },
       }),
     onSuccess: (session) => onOpened(session.id),
   });
@@ -131,19 +117,6 @@ function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: stri
               <p className="m-0 text-sm text-pretty text-kumo-subtle">
                 {picked.length === 0 ? t("phrasesNone") : t("phrasesPicked", { count: picked.length, list: picked.slice(0, 4).map((one) => one.text).join(", ") })}
               </p>
-              <Select
-                label={t("source")}
-                value={source}
-                onValueChange={(next) => setSource(String(next ?? PHONE))}
-                items={{
-                  [PHONE]: t("sourcePhone"),
-                  ...Object.fromEntries(
-                    (boards.data ?? []).map((one) => [one.deviceId, t(one.online ? "sourceBoardOnline" : "sourceBoardOffline", { board: one.name ?? one.deviceId })]),
-                  ),
-                }}
-                className="w-full"
-              />
-              <p className="m-0 text-sm text-pretty text-kumo-subtle">{source !== PHONE ? t("sourceBoardHint") : t("sourcePhoneHint")}</p>
               {start.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(start.error)} /> : null}
               <Button variant="primary" icon={ArrowRightIcon} className="self-start" loading={start.isPending} disabled={!speaker || picked.length === 0} onClick={() => start.mutate()}>
                 {t("begin")}
@@ -162,7 +135,10 @@ function Start({ speakerId, onOpened }: { speakerId: string; onOpened: (id: stri
                   <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2 text-start hover:bg-kumo-tint" onClick={() => onOpened(one.id)}>
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate font-medium">{words.speaker(one.speaker)}</span>
-                      <span className="text-sm text-kumo-subtle">{format.dateTime(new Date(one.openedAt), { dateStyle: "short", timeStyle: "short" })}</span>
+                      <span className="truncate text-sm text-kumo-subtle">
+                        {one.device ? t("onBoard", { board: one.device.name ?? one.device.deviceId }) : t("onPhone")} ·{" "}
+                        {format.dateTime(new Date(one.openedAt), { dateStyle: "short", timeStyle: "short" })}
+                      </span>
                     </span>
                     <span className="shrink-0 text-sm tabular-nums">{t("progress", { done: one.done, total: one.total })}</span>
                   </button>
@@ -189,12 +165,11 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
   const session = useQuery({ queryKey: SAMPLE_KEYS.session(id), queryFn: () => api<SessionDetail>(`/recording/sessions/${id}`) });
   const held = session.data;
   const open = held ? held.closedAt === null : false;
+  const byPhone = open && !held?.device;
   const free = (held?.slots ?? []).filter((slot) => !slot.sample || !BUSY.has(slot.sample.status));
-  const current = held?.slots.find((slot) => slotKey(slot) === picked && (!slot.sample || !BUSY.has(slot.sample.status))) ?? free[0] ?? null;
+  const current = byPhone ? (held?.slots.find((slot) => slotKey(slot) === picked && (!slot.sample || !BUSY.has(slot.sample.status))) ?? free[0] ?? null) : null;
   const phraseOf = new Map((held?.phrases ?? []).map((one) => [one.id, one]));
-  // A board's sample arrives over the socket, so its last take is the take the api says it recorded.
-  const lastSampleId = held?.source === "BOARD" ? (held.boardTake?.state === "RECORDED" ? held.boardTake.sampleId : null) : lastId;
-  const last = (held?.slots ?? []).map((slot) => slot.sample).find((sample) => sample?.id === lastSampleId) ?? null;
+  const last = (held?.slots ?? []).map((slot) => slot.sample).find((sample) => sample?.id === lastId) ?? null;
 
   const send = useMutation({
     mutationFn: ({ slot, wav }: { slot: SessionSlot; wav: Blob }) =>
@@ -247,6 +222,13 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
       <Meter label={t("progressLabel")} value={held.total === 0 ? 0 : (held.done / held.total) * kPercent} customValue={t("progress", { done: held.done, total: held.total })} />
       {!open ? (
         <Banner variant="default" icon={<CheckCircleIcon weight="fill" />} title={held.done === held.total ? t("finished") : t("closed")} description={t("closedHint")} />
+      ) : held.device ? (
+        <Banner
+          variant="default"
+          icon={<CpuIcon weight="fill" />}
+          title={t("atBoard")}
+          description={t("atBoardHint")}
+        />
       ) : current && phrase ? (
         <LayerCard>
           <LayerCard.Secondary className="justify-between">
@@ -260,15 +242,9 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
             {again ? (
               <Banner variant="alert" icon={<WarningCircleIcon weight="fill" />} title={t("readAgain")} description={[words.reason(again.reason), again.heard ? t("heard", { heard: again.heard }) : null].filter(Boolean).join(" · ")} />
             ) : null}
-            {held.device ? (
-              <BoardRecorder sessionId={held.id} slot={current} device={held.device} take={held.boardTake} />
-            ) : (
-              <>
-                <Recorder maxSeconds={held.maxSeconds} disabled={send.isPending} onTake={(wav) => send.mutate({ slot: current, wav })} />
-                {send.isPending ? <span className="text-sm text-kumo-subtle">{t("sending")}</span> : null}
-                {send.isError ? <span className="text-sm text-kumo-danger">{faultOf(send.error)}</span> : null}
-              </>
-            )}
+            <Recorder maxSeconds={held.maxSeconds} disabled={send.isPending} onTake={(wav) => send.mutate({ slot: current, wav })} />
+            {send.isPending ? <span className="text-sm text-kumo-subtle">{t("sending")}</span> : null}
+            {send.isError ? <span className="text-sm text-kumo-danger">{faultOf(send.error)}</span> : null}
           </LayerCard.Primary>
         </LayerCard>
       ) : (
@@ -286,7 +262,7 @@ function Session({ id, onLeave }: { id: string; onLeave: () => void }) {
                   {held.slots
                     .filter((slot) => slot.phraseId === one.id)
                     .map((slot) => (
-                      <SlotChip key={slotKey(slot)} slot={slot} current={current !== null && slotKey(slot) === slotKey(current)} onPick={open ? () => setPicked(slotKey(slot)) : undefined} />
+                      <SlotChip key={slotKey(slot)} slot={slot} current={current !== null && slotKey(slot) === slotKey(current)} onPick={byPhone ? () => setPicked(slotKey(slot)) : undefined} />
                     ))}
                 </span>
               </li>

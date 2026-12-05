@@ -10,6 +10,7 @@ import { useState } from "react";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { consentBody, ConsentFields, consentReady, emptyConsent, type ConsentDraft } from "@/components/samples/consent-fields";
 import { ConsentPill, localDay, REGIONS, SPEAKER_KEYS, type Region, type SpeakerDetail } from "@/components/samples/shared";
+import { SpeakerBoardWork } from "@/components/speakers/board-work";
 import { Failed } from "@/components/ui/failed";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { useOptional } from "@/components/ui/optional";
@@ -118,6 +119,7 @@ export default function SpeakerPage() {
         }
       >
         <div className="flex flex-col gap-6">
+          {held && !erased ? <SpeakerBoardWork speakerId={held.id} canRecord={held.consent === "VALID"} /> : null}
           <LayerCard>
             <LayerCard.Secondary>{t("samplesTitle")}</LayerCard.Secondary>
             <LayerCard.Primary className="flex flex-col gap-3">

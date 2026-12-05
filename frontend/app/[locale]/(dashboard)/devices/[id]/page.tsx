@@ -19,6 +19,8 @@ import {
   SoundCard,
   SpeakersCard,
 } from "@/components/devices/device-cards";
+import { BoardPageCard } from "@/components/devices/board-page-card";
+import { BoardWaitingCard } from "@/components/speakers/board-work";
 import { AcceptDevices, ClaimLink, EditDevice, SetConfig } from "@/components/devices/owner-dialogs";
 import { ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
@@ -124,6 +126,8 @@ function Device() {
         }
         extra={
           quick || staff ? (
+            <>
+            {held && held.status === "ACTIVE" && hasCamera(held) ? <BoardPageCard device={held} /> : null}
             <AsideCard title={t("actionsTitle")}>
               <div className="flex flex-col gap-3">
                 {held && quick ? <QuickOrders device={held} staff={staff} /> : null}
@@ -144,6 +148,7 @@ function Device() {
                 ) : null}
               </div>
             </AsideCard>
+            </>
           ) : null
         }
       >
@@ -152,6 +157,7 @@ function Device() {
             {tab === "status" ? (
               <>
                 {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
+                {staff && held.status === "ACTIVE" && hasCamera(held) ? <BoardWaitingCard deviceId={held.deviceId} /> : null}
                 <HealthCard device={held} />
                 {held.telemetry ? <SoundCard device={held} /> : null}
                 {held.sensors ? <SensorsCard device={held} /> : null}

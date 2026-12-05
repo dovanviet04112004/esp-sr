@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, Input, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
-import { PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CpuIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
@@ -18,6 +18,7 @@ import {
   type SpeakerDetail,
   type SpeakerRow,
 } from "@/components/samples/shared";
+import { AssignToBoard } from "@/components/speakers/assign-dialog";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -40,6 +41,8 @@ function SpeakersList() {
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
   const [adding, setAdding] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [giving, setGiving] = useState<string[] | null>(null);
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -137,6 +140,14 @@ function SpeakersList() {
         cardLead="speaker"
         cardTrailing="consent"
         rowHref={(row) => `/speakers/${row.id}`}
+        selectable
+        chosen={chosen}
+        onChosenChange={setChosen}
+        bulk={(picked) => (
+          <Button variant="primary" icon={CpuIcon} onClick={() => setGiving(picked.map((row) => row.id))}>
+            {t("assignMany", { count: picked.length })}
+          </Button>
+        )}
         paging={
           first
             ? {
@@ -150,6 +161,7 @@ function SpeakersList() {
         }
       />
       {adding ? <AddSpeaker onClose={() => setAdding(false)} onMade={(id) => router.push(`/speakers/${id}`)} /> : null}
+      {giving ? <AssignToBoard speakerIds={giving} onClose={() => setGiving(null)} onDone={() => setChosen(new Set())} /> : null}
     </>
   );
 }
