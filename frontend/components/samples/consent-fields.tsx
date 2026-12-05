@@ -42,7 +42,7 @@ export function ConsentFields({ draft, onChange }: { draft: ConsentDraft; onChan
         ))}
       </Checkbox.Group>
       <Textarea label={t("scope")} description={t("scopeHint")} rows={2} value={draft.scope} onChange={(event) => onChange({ ...draft, scope: event.target.value })} />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
         <DateField label={t("signedOn")} value={draft.signedOn} onChange={(next) => onChange({ ...draft, signedOn: next })} />
         <DateField
           label={t("expiresOn")}

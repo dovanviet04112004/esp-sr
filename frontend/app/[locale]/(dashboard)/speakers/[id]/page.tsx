@@ -217,7 +217,7 @@ function EditSpeaker({ speaker, onClose, onDone }: { speaker: SpeakerDetail; onC
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
             <Input label={t("name")} value={name} onChange={(event) => setName(event.target.value)} />
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
               <Select
                 label={optional(t("region"))}
                 value={region}

@@ -138,7 +138,7 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
             <Input label={t("deviceId")} description={t("deviceIdHint")} className="font-mono" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} />
             <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
             <Input label={t("ownerContact")} autoCapitalize="none" spellCheck={false} value={owner} onChange={(e) => setOwner(e.target.value)} />
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 items-start gap-3">
               <Select
                 label={t("chip")}
                 value={chip}
