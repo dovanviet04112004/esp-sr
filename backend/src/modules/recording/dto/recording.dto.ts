@@ -292,6 +292,20 @@ export class ListWorkDto extends OffsetPageDto {
   deviceIds?: string[];
 }
 
+export class VerdictCountsView {
+  @ApiProperty({ description: "Số mẫu máy hay người đã nhận", example: 120 })
+  accepted!: number;
+
+  @ApiProperty({ description: "Số mẫu bị bỏ, phải thu lại", example: 8 })
+  rejected!: number;
+
+  @ApiProperty({ description: "Số mẫu máy chưa chắc, chờ người nghe", example: 5 })
+  review!: number;
+
+  @ApiProperty({ description: "Số mẫu máy đang kiểm", example: 1 })
+  checking!: number;
+}
+
 export class WorkView {
   @ApiProperty({ format: "uuid", description: "Mã việc thu", example: ID_EXAMPLE })
   id!: string;
@@ -316,6 +330,9 @@ export class WorkView {
 
   @ApiProperty({ description: "Số ô của mọi người: người × câu × kiểu × lần", example: 780 })
   total!: number;
+
+  @ApiProperty({ type: VerdictCountsView, description: "Mẫu của việc theo kết quả kiểm, cộng mọi người, kể cả mẫu đã bị bỏ rồi thu lại" })
+  verdicts!: VerdictCountsView;
 
   @ApiProperty({ format: "date-time", description: "Lúc giao, giờ UTC", example: "2026-12-05T02:15:00.000Z" })
   openedAt!: string;
@@ -393,6 +410,9 @@ export class WorkPersonView {
 
   @ApiPropertyOptional({ enum: SampleStyle, enumName: "SampleStyle", nullable: true, description: "Kiểu đọc người ấy đang tới; null khi xong", example: "FAR" })
   nextStyle!: SampleStyle | null;
+
+  @ApiProperty({ type: VerdictCountsView, description: "Mẫu của người ấy theo kết quả kiểm" })
+  verdicts!: VerdictCountsView;
 
   @ApiProperty({ description: "Phần việc còn mở không", example: true })
   open!: boolean;

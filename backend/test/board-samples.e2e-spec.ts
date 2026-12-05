@@ -505,6 +505,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     const detail = await as("engineer").get(`/api/recording/work/${held.work.id}`);
     assert.equal(detail.status, 200, detail.text);
     assert.equal((detail.body.recorders as unknown[]).length, held.work.people);
+    assert.deepEqual(detail.body.verdicts, { accepted: 0, rejected: 1, review: 0, checking: 0 }, "the sample turned down counts as one to record again");
 
     const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, phrases: "WAKE" });
     assert.deepEqual((preview.body.boards as { replaces: boolean; people: number }[]).map((one) => one.replaces), [true], "the board's open work will be replaced");

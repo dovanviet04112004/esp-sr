@@ -63,7 +63,9 @@ type Slot = { phraseId: string; style: SampleStyle; take: number };
 type Planned = Slot & { again: boolean };
 type Spec = Pick<BoardWork, "phraseIds" | "styles" | "takes">;
 type Part = { id: string } & Spec;
-type Progress = { done: number; total: number; nextStyle: SampleStyle | null };
+type Verdicts = { accepted: number; rejected: number; review: number; checking: number };
+type Progress = { done: number; total: number; nextStyle: SampleStyle | null; verdicts: Verdicts };
+const NO_PROGRESS: Progress = { done: 0, total: 0, nextStyle: null, verdicts: { accepted: 0, rejected: 0, review: 0, checking: 0 } };
 type HeldWork = Prisma.BoardWorkGetPayload<{ include: typeof WORK_HELD }>;
 type Joined = { answer: RecorderAnswerPayload; speaker?: Speaker; created?: boolean; sessionId?: string };
 
@@ -225,7 +227,7 @@ export class BoardWorkService {
     const progress = await this.progress(sessions);
     const recorders: WorkPersonView[] = [];
     for (const session of sessions) {
-      const shown = progress.get(session.id) ?? { done: 0, total: 0, nextStyle: null };
+      const shown = progress.get(session.id) ?? NO_PROGRESS;
       recorders.push({
         speaker: session.speaker,
         consent: (await this.registry.mayRecord(session.speakerId)) ? "VALID" : "MISSING",
@@ -276,7 +278,7 @@ export class BoardWorkService {
     const people: RecorderView[] = [];
     for (const one of rows) {
       const session = open.find((part) => part.speakerId === one.speakerId);
-      const shown = (session && progress.get(session.id)) ?? { done: 0, total: 0, nextStyle: null };
+      const { verdicts: _, ...shown } = (session && progress.get(session.id)) ?? NO_PROGRESS;
       people.push({
         speaker: one.speaker,
         consent: (await this.registry.mayRecord(one.speakerId)) ? "VALID" : "MISSING",
@@ -584,13 +586,17 @@ export class BoardWorkService {
     return same?.speaker ?? null;
   }
 
-  // Each part's slots holding a kept sample, and the style its reader is at (KEHOACH 10.7).
+  // Each part's slots holding a kept sample, the style its reader is at, and its samples by verdict (KEHOACH 10.7, 10.8).
   private async progress(parts: Part[]): Promise<Map<string, Progress>> {
-    const filled = await this.db.sample.findMany({
-      where: { sessionId: { in: parts.map((one) => one.id) }, status: { in: ["ACCEPTED", "REVIEW"] } },
-      select: { sessionId: true, phraseId: true, style: true, take: true },
-      distinct: ["sessionId", "phraseId", "style", "take"],
-    });
+    const ids = parts.map((one) => one.id);
+    const [filled, judged] = await Promise.all([
+      this.db.sample.findMany({
+        where: { sessionId: { in: ids }, status: { in: ["ACCEPTED", "REVIEW"] } },
+        select: { sessionId: true, phraseId: true, style: true, take: true },
+        distinct: ["sessionId", "phraseId", "style", "take"],
+      }),
+      this.db.sample.groupBy({ by: ["sessionId", "status"], where: { sessionId: { in: ids } }, _count: { _all: true } }),
+    ]);
     const styled = new Map<string, Map<SampleStyle | null, number>>();
     for (const one of filled) {
       const mine = styled.get(one.sessionId ?? "") ?? new Map<SampleStyle | null, number>();
@@ -601,10 +607,12 @@ export class BoardWorkService {
     for (const part of parts) {
       const mine = styled.get(part.id) ?? new Map<SampleStyle | null, number>();
       const perStyle = part.phraseIds.length * part.takes;
+      const of = (status: string) => judged.find((one) => one.sessionId === part.id && one.status === status)?._count._all ?? 0;
       shown.set(part.id, {
         done: [...mine.values()].reduce((sum, one) => sum + one, 0),
         total: perStyle * part.styles.length,
         nextStyle: part.styles.find((style) => (mine.get(style) ?? 0) < perStyle) ?? null,
+        verdicts: { accepted: of("ACCEPTED"), rejected: of("REJECTED"), review: of("REVIEW"), checking: of("PENDING") },
       });
     }
     return shown;
@@ -613,7 +621,7 @@ export class BoardWorkService {
   private async workViews(rows: HeldWork[]): Promise<WorkView[]> {
     const progress = await this.progress(rows.flatMap((one) => one.sessions));
     return rows.map((one) => {
-      const parts = one.sessions.map((session) => progress.get(session.id) ?? { done: 0, total: 0, nextStyle: null });
+      const parts = one.sessions.map((session) => progress.get(session.id) ?? NO_PROGRESS);
       return {
         id: one.id,
         device: one.device,
@@ -623,6 +631,12 @@ export class BoardWorkService {
         people: one.sessions.length,
         done: parts.reduce((sum, part) => sum + part.done, 0),
         total: parts.reduce((sum, part) => sum + part.total, 0),
+        verdicts: {
+          accepted: parts.reduce((sum, part) => sum + part.verdicts.accepted, 0),
+          rejected: parts.reduce((sum, part) => sum + part.verdicts.rejected, 0),
+          review: parts.reduce((sum, part) => sum + part.verdicts.review, 0),
+          checking: parts.reduce((sum, part) => sum + part.verdicts.checking, 0),
+        },
         openedAt: one.openedAt.toISOString(),
         openedBy: one.openedBy?.name ?? null,
         closedAt: one.closedAt?.toISOString() ?? null,
