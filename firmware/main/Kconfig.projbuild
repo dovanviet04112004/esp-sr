@@ -47,13 +47,36 @@ menu "esp-sr application"
             never created.
 
     config APP_WEB_ENABLE
-        bool "The board's own page: PIN, its recording work, Thu and Dừng"
+        bool "The board's own page: first run, its recording work, settings"
         depends on APP_CAMERA_ENABLE
         default y
         help
             KEHOACH 10.7. The page records on the card path of a journal
             entry, so it needs the camera board. Off means svc_web builds
-            empty, the page's queues are not made and trang_task never runs.
+            empty, the page's queues are not made, trang_task never runs and
+            the board never raises its own Wi-Fi.
+
+    config APP_WAKE_MIN_PERMILLE
+        int "Lowest wake threshold the page or SET_CONFIG may set"
+        range 1 1000
+        default 500
+        help
+            KEHOACH 7.3. Below this the board wakes at noise all day.
+
+    config APP_WAKE_MAX_PERMILLE
+        int "Highest wake threshold the page or SET_CONFIG may set"
+        range 1 1000
+        default 980
+        help
+            KEHOACH 7.3. Above this nobody wakes the board.
+
+    config APP_VOLUME_MIN_PERCENT
+        int "Lowest speaker volume the page or SET_CONFIG may set"
+        range 0 100
+        default 20
+        help
+            KEHOACH 7.3, 10.7. The two beeps ahead of every take tell the
+            people near the board it records, so they never go silent.
 
     config APP_SPEAKER_ENABLE
         bool "Speaker fitted: open I2S TX and run noi_task"

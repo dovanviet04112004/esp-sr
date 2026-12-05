@@ -17,6 +17,8 @@ extern "C" {
 #define APP_SPEAK_TEXT_MAX_BYTES 513
 #define APP_SPEAK_CLIP_BYTES 33      // a WAV's path on the card, 32 characters
 #define APP_SAMPLE_ID_BYTES 37       // device_cmd and capture sampleId, NUL included
+#define APP_WIFI_SSID_BYTES 32       // 802.11's longest SSID
+#define APP_WIFI_PASSWORD_BYTES 64   // WPA2's longest key
 #define APP_SPEAKERS_MAX 8           // speaker_set.schema.json's maxItems
 #define APP_SPEAKER_ID_PREFIX "spk_" // speaker_set.schema.json's id: this prefix,
 #define APP_SPEAKER_ID_DIGITS 3      // then this many digits
@@ -86,6 +88,17 @@ typedef struct {
     bool saved; // the card holds the WAV and its record
     bool sent;  // the WAV and the record reached the outbox
 } app_sample_done_t;
+
+typedef enum {
+    APP_WIFI_SCAN = 0,
+    APP_WIFI_JOIN, // saved only once it joins (KEHOACH 7.2)
+} app_wifi_op_t;
+
+typedef struct {
+    app_wifi_op_t op;
+    char ssid[APP_WIFI_SSID_BYTES + 1];
+    char password[APP_WIFI_PASSWORD_BYTES + 1];
+} app_wifi_req_t;
 
 typedef struct {
     app_event_kind_t kind;

@@ -7,33 +7,45 @@
 #include <unistd.h>
 
 #include "app_events.h"
+#include "captive_dns.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/semphr.h"
 #include "gen_payload.h"
 #include "net_mqtt.h"
+#include "net_wifi.h"
 
 #define STACK_BYTES 6144
 #define SERVER_PRIORITY 5
 #define SERVER_CORE 0
-#define SOCKETS_MAX 3 // the WebSocket and the requests loading the page
+#define SOCKETS_MAX 4 // the WebSocket, the page, and a phone's network checks
 #define LOCK_WAIT_MS 100
 #define STEP_WAIT_MS 200
-#define TICK_US 1000000 // a running take's clock moves on the page this often
+#define STEP_WAIT_AP_MS 20 // how long a phone's DNS query may wait for its answer
+#define TICK_US 1000000    // a running take's clock moves on the page this often
+#define STATUS_EVERY_US 5000000
 #define SESSION_S 1800
 #define TRIES_MAX 5
 #define LOCKED_S 300
+#define CLAIM_WAIT_S 15
 #define BODY_BYTES 256
+#define ACTION_BYTES 512 // web_action with SSID, password, token
 #define TOKEN_HEX 32
 #define STATE_TEXT_BYTES 24576
 #define ERROR_TEXT_BYTES 64
 #define SESSION_TEXT_BYTES 96
 #define PIN_TEXT_BYTES 12 // a u32 at its widest
+#define PORTAL_BYTES 32
 #define RESULTS_MAX 8
 #define TAKE_GRACE_S 30 // past seconds, a take svc_capture never ended
+#define PASSWORD_MIN_BYTES 8
+#define PRINTABLE_FIRST 0x20
+#define PRINTABLE_LAST 0x7E
+#define PERCENT_FULL 100
 #define US_PER_MS 1000
 #define US_PER_S 1000000
 
@@ -41,6 +53,7 @@ extern const uint8_t s_page_start[] asm("_binary_index_html_gz_start");
 extern const uint8_t s_page_end[] asm("_binary_index_html_gz_end");
 
 static const char *TAG = "svc_web";
+static const char *const kApKey = "WIFI_AP_DEF"; // esp_netif's key of the default AP
 
 typedef struct {
     sample_plan_t plan; // the work as q_plan last held it
@@ -58,19 +71,31 @@ typedef struct {
     uint32_t pin;
     uint8_t tries;
     int64_t locked_until_us;
+    bool has_claim;
+    web_state_claim_state_t claim_state;
+    int64_t claim_at_us; // asked at while ASKING, gone at while OFFERED
+    char claim_url[sizeof(((claim_offer_t *)NULL)->url)];
+    svc_web_settings_t settings;
     int ws_fd; // the page's WebSocket; -1 when none
     bool dirty;
 } page_t;
 
 static svc_web_config_t s_cfg;
 static char s_device_id[sizeof(((web_state_t *)NULL)->device_id)];
+static char s_fw[sizeof(((web_state_status_t *)NULL)->fw)];
+static char s_models[sizeof(((web_state_status_t *)NULL)->models)];
+static char s_vision[sizeof(((web_state_status_t *)NULL)->vision)];
 static httpd_handle_t s_server;
 static SemaphoreHandle_t m_web;
 static StaticSemaphore_t s_web_mutex;
-static page_t *s;                // PSRAM, under m_web
-static sample_plan_t *s_plan_in; // PSRAM, trang_task only
-static web_state_t *s_state;     // PSRAM, trang_task only
-static char *s_text;             // PSRAM, trang_task only
+static page_t *s;                      // PSRAM, under m_web
+static sample_plan_t *s_plan_in;       // PSRAM, trang_task only
+static claim_offer_t *s_offer_in;      // PSRAM, trang_task only
+static web_state_t *s_state;           // PSRAM, trang_task only
+static char *s_text;                   // PSRAM, trang_task only
+static net_wifi_state_t s_wifi;        // trang_task only: the link this step
+static net_wifi_state_t s_wifi_shown;  // trang_task only: the link the page last got
+static net_wifi_network_t *s_networks; // PSRAM, trang_task only
 static int64_t s_pushed_us;
 
 static bool lock(void)
@@ -113,6 +138,27 @@ static esp_err_t on_page(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     return httpd_resp_send(req, (const char *)s_page_start, s_page_end - s_page_start);
+}
+
+static bool ap_address(esp_netif_ip_info_t *out)
+{
+    esp_netif_t *ap = esp_netif_get_handle_from_ifkey(kApKey);
+    return ap != NULL && esp_netif_get_ip_info(ap, out) == ESP_OK && out->ip.addr != 0;
+}
+
+// While the own Wi-Fi is up, a phone's network check of any name lands here and goes on to the page.
+static esp_err_t on_missing(httpd_req_t *req, httpd_err_code_t error)
+{
+    net_wifi_state_t wifi;
+    net_wifi_state(&wifi);
+    esp_netif_ip_info_t ip;
+    if (!wifi.ap_on || !ap_address(&ip)) { return httpd_resp_send_err(req, error, NULL); }
+    char portal[PORTAL_BYTES];
+    snprintf(portal, sizeof(portal), "http://" IPSTR "/", IP2STR(&ip.ip));
+    httpd_resp_set_status(req, "302 Found");
+    httpd_resp_set_hdr(req, "Location", portal);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, NULL, 0);
 }
 
 static void new_token(char *out)
@@ -210,15 +256,96 @@ static const char *stop_take(void)
     return NULL;
 }
 
-// No password here: the board takes only the web's work, and beeps ahead of each take (KEHOACH 10.7).
+// A session slides: each op it carries gives it SESSION_S more.
+static bool authorized(const web_action_t *action, int64_t now)
+{
+    if (s->pin == 0) { return true; }
+    if (!action->has_token || s->token[0] == '\0' || now >= s->token_until_us) { return false; }
+    if (strcmp(action->token, s->token) != 0) { return false; }
+    s->token_until_us = now + (int64_t)SESSION_S * US_PER_S;
+    return true;
+}
+
+static bool printable_ascii(const char *text)
+{
+    for (; *text != '\0'; text++) {
+        if (*text < PRINTABLE_FIRST || *text > PRINTABLE_LAST) { return false; }
+    }
+    return true;
+}
+
+static const char *ask_wifi(const web_action_t *action)
+{
+    app_wifi_req_t request = {.op = action->op == WEB_ACTION_OP_JOIN ? APP_WIFI_JOIN : APP_WIFI_SCAN};
+    if (request.op == APP_WIFI_JOIN) {
+        const size_t ssid_bytes = strlen(action->ssid);
+        const size_t password_bytes = action->has_password ? strlen(action->password) : 0;
+        const bool fits = action->has_ssid && ssid_bytes > 0 && ssid_bytes <= APP_WIFI_SSID_BYTES &&
+                          password_bytes <= APP_WIFI_PASSWORD_BYTES &&
+                          (password_bytes == 0 || password_bytes >= PASSWORD_MIN_BYTES) &&
+                          (!action->has_password || printable_ascii(action->password));
+        if (!fits) { return "SET_REFUSED"; }
+        strlcpy(request.ssid, action->ssid, sizeof(request.ssid));
+        if (action->has_password) { strlcpy(request.password, action->password, sizeof(request.password)); }
+    }
+    // Zero timeout: one ask at a time, net_task takes it within a loop (KEHOACH 5.3).
+    const bool queued = xQueueSend(s_cfg.wifi, &request, 0) == pdTRUE;
+    memset(&request, 0, sizeof(request));
+    return queued ? NULL : "BOARD_BUSY";
+}
+
+static const char *ask_claim(int64_t now)
+{
+    if ((xEventGroupGetBits(s_cfg.system) & APP_BIT_MQTT_OK) == 0) { return "CLAIM_OFFLINE"; }
+    const esp_err_t err = net_mqtt_ask_claim();
+    if (err != ESP_OK) { return err == ESP_ERR_INVALID_STATE ? "CLAIM_OFFLINE" : "BOARD_BUSY"; }
+    if (!lock()) { return NULL; }
+    s->has_claim = true;
+    s->claim_state = WEB_STATE_CLAIM_STATE_ASKING;
+    s->claim_at_us = now;
+    s->claim_url[0] = '\0';
+    s->dirty = true;
+    unlock();
+    return NULL;
+}
+
+// The page's settings take the server's path: dieu_task applies them, net_task writes them (KEHOACH 7.3).
+static const char *ask_setting(const web_action_t *action, const svc_web_settings_t *bounds)
+{
+    const bool wake = action->key == WEB_ACTION_KEY_WAKE_TH;
+    const uint16_t lo = wake ? bounds->wake_min_permille : bounds->volume_min_percent;
+    const uint16_t hi = wake ? bounds->wake_max_permille : PERCENT_FULL;
+    if (!action->has_key || !action->has_value || action->value < lo || action->value > hi) {
+        return "SET_REFUSED";
+    }
+    device_cmd_t cmd = {.op = DEVICE_CMD_OP_SET_CONFIG, .has_key = true, .has_value = true};
+    strlcpy(cmd.key, wake ? "kws/wake_th" : "speak/volume", sizeof(cmd.key));
+    cmd.value = action->value;
+    return xQueueSend(s_cfg.cmd, &cmd, 0) == pdTRUE ? NULL : "BOARD_BUSY";
+}
+
+// No password for Thu and Dừng: the board takes only the web's work, and beeps ahead of each take
+// (KEHOACH 10.7).
 static const char *act(int fd, const web_action_t *action)
 {
-    if (!lock()) { return "VISION_BUSY"; }
-    const char *code = fd != s->ws_fd                       ? "NOT_RECORDING"
+    const int64_t now = esp_timer_get_time();
+    if (!lock()) { return "BOARD_BUSY"; }
+    const bool own = fd == s->ws_fd;
+    const bool take = action->op == WEB_ACTION_OP_RECORD || action->op == WEB_ACTION_OP_STOP;
+    const char *code = !own                                 ? "BOARD_BUSY"
                        : action->op == WEB_ACTION_OP_RECORD ? start_take(action->take_id)
-                                                            : stop_take();
+                       : action->op == WEB_ACTION_OP_STOP   ? stop_take()
+                       : !authorized(action, now)           ? "TOKEN_EXPIRED"
+                                                            : NULL;
+    const svc_web_settings_t bounds = s->settings;
     unlock();
-    return code;
+    if (code != NULL || take) { return code; }
+    switch (action->op) {
+    case WEB_ACTION_OP_SCAN:
+    case WEB_ACTION_OP_JOIN: return ask_wifi(action);
+    case WEB_ACTION_OP_CLAIM: return ask_claim(now);
+    default: return ask_setting(action, &bounds);
+    }
 }
 
 static bool open_socket(httpd_req_t *req)
@@ -236,18 +363,21 @@ static bool open_socket(httpd_req_t *req)
 static esp_err_t on_socket(httpd_req_t *req)
 {
     if (req->method == HTTP_GET) { return open_socket(req) ? ESP_OK : ESP_FAIL; }
-    uint8_t body[BODY_BYTES];
+    uint8_t body[ACTION_BYTES];
     httpd_ws_frame_t frame = {0};
     if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) { return ESP_FAIL; }
     if (frame.type != HTTPD_WS_TYPE_TEXT || frame.len >= sizeof(body)) { return ESP_OK; }
     frame.payload = body;
     if (httpd_ws_recv_frame(req, &frame, frame.len) != ESP_OK) { return ESP_FAIL; }
     web_action_t action;
-    if (net_mqtt_parse_web_action((const char *)body, frame.len, &action) != ESP_OK) {
+    const esp_err_t parsed = net_mqtt_parse_web_action((const char *)body, frame.len, &action);
+    memset(body, 0, sizeof(body));
+    if (parsed != ESP_OK) {
         ESP_LOGW(TAG, "a frame outside web_action, %u bytes", (unsigned)frame.len);
         return ESP_OK;
     }
     const char *code = act(httpd_req_to_sockfd(req), &action);
+    memset(&action, 0, sizeof(action));
     if (code != NULL) { send_ws_error(req, code); }
     return ESP_OK;
 }
@@ -262,22 +392,37 @@ static void on_close(httpd_handle_t server, int fd)
     close(fd);
 }
 
+static void copy_or_empty(char *out, size_t cap, const char *text)
+{
+    strlcpy(out, text != NULL ? text : "", cap);
+}
+
 esp_err_t svc_web_init(const svc_web_config_t *cfg)
 {
     if (cfg == NULL || cfg->vision == NULL || cfg->system == NULL || cfg->plan == NULL ||
-        cfg->result == NULL || cfg->done == NULL) {
+        cfg->result == NULL || cfg->done == NULL || cfg->wifi == NULL || cfg->cmd == NULL ||
+        cfg->claim == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     if (s_server != NULL) { return ESP_ERR_INVALID_STATE; }
     s_cfg = *cfg;
-    strlcpy(s_device_id, cfg->device_id != NULL ? cfg->device_id : "", sizeof(s_device_id));
+    copy_or_empty(s_device_id, sizeof(s_device_id), cfg->device_id);
+    copy_or_empty(s_fw, sizeof(s_fw), cfg->fw);
+    copy_or_empty(s_models, sizeof(s_models), cfg->models);
+    copy_or_empty(s_vision, sizeof(s_vision), cfg->vision_image);
     m_web = xSemaphoreCreateMutexStatic(&s_web_mutex);
     s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_SPIRAM);
     s_plan_in = heap_caps_malloc(sizeof(*s_plan_in), MALLOC_CAP_SPIRAM);
+    s_offer_in = heap_caps_malloc(sizeof(*s_offer_in), MALLOC_CAP_SPIRAM);
     s_state = heap_caps_malloc(sizeof(*s_state), MALLOC_CAP_SPIRAM);
     s_text = heap_caps_malloc(STATE_TEXT_BYTES, MALLOC_CAP_SPIRAM);
-    if (s == NULL || s_plan_in == NULL || s_state == NULL || s_text == NULL) { return ESP_ERR_NO_MEM; }
+    s_networks = heap_caps_malloc(NET_WIFI_NETWORKS_MAX * sizeof(*s_networks), MALLOC_CAP_SPIRAM);
+    if (s == NULL || s_plan_in == NULL || s_offer_in == NULL || s_state == NULL || s_text == NULL ||
+        s_networks == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
     s->pin = cfg->pin;
+    s->settings = cfg->settings;
     s->ws_fd = -1;
     httpd_config_t server = HTTPD_DEFAULT_CONFIG();
     server.stack_size = STACK_BYTES;
@@ -298,6 +443,7 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg)
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]) && err == ESP_OK; i++) {
         err = httpd_register_uri_handler(s_server, &routes[i]);
     }
+    if (err == ESP_OK) { err = httpd_register_err_handler(s_server, HTTPD_404_NOT_FOUND, on_missing); }
     ESP_LOGI(TAG, "page on port %d, %s", server.server_port, s->pin != 0 ? "PIN set" : "no PIN yet");
     return err;
 }
@@ -309,6 +455,16 @@ void svc_web_set_pin(uint32_t pin)
     s->tries = 0;
     s->locked_until_us = 0;
     s->token[0] = '\0';
+    s->dirty = true;
+    unlock();
+}
+
+void svc_web_note_setting(svc_web_setting_t setting, uint16_t value)
+{
+    if (s == NULL || !lock()) { return; }
+    if (setting == SVC_WEB_WAKE_TH) { s->settings.wake_permille = value; }
+    if (setting == SVC_WEB_VOLUME) { s->settings.volume_percent = (uint8_t)value; }
+    s->dirty = true;
     unlock();
 }
 
@@ -349,6 +505,16 @@ static void take_done(const app_sample_done_t *done)
     s->dirty = true;
 }
 
+static void take_claim(const claim_offer_t *offer, int64_t now)
+{
+    s->has_claim = true;
+    s->claim_state =
+        offer->state == CLAIM_OFFER_STATE_OWNED ? WEB_STATE_CLAIM_STATE_OWNED : WEB_STATE_CLAIM_STATE_OFFERED;
+    s->claim_at_us = now + (int64_t)offer->expires_in_s * US_PER_S;
+    strlcpy(s->claim_url, offer->has_url ? offer->url : "", sizeof(s->claim_url));
+    s->dirty = true;
+}
+
 static void follow_take(int64_t now)
 {
     if (s->take_id[0] == '\0') { return; }
@@ -364,11 +530,107 @@ static void follow_take(int64_t now)
     }
 }
 
+// A link past its time is dropped, and the page asks for a new one; an ask unanswered becomes FAILED.
+static void follow_claim(int64_t now)
+{
+    if (!s->has_claim) { return; }
+    const bool asking = s->claim_state == WEB_STATE_CLAIM_STATE_ASKING;
+    if (asking && now - s->claim_at_us > (int64_t)CLAIM_WAIT_S * US_PER_S) {
+        s->claim_state = WEB_STATE_CLAIM_STATE_FAILED;
+        s->dirty = true;
+    }
+    if (s->claim_state == WEB_STATE_CLAIM_STATE_OFFERED && now >= s->claim_at_us) {
+        s->has_claim = false;
+        s->dirty = true;
+    }
+}
+
+static bool wifi_moved(void)
+{
+    const bool moved = s_wifi.joined != s_wifi_shown.joined || s_wifi.ip != s_wifi_shown.ip ||
+                       s_wifi.trying != s_wifi_shown.trying || s_wifi.failed != s_wifi_shown.failed ||
+                       s_wifi.scanning != s_wifi_shown.scanning || s_wifi.ap_on != s_wifi_shown.ap_on ||
+                       s_wifi.ap_off_at_us != s_wifi_shown.ap_off_at_us ||
+                       strcmp(s_wifi.ssid, s_wifi_shown.ssid) != 0;
+    s_wifi_shown = s_wifi;
+    return moved;
+}
+
+static uint32_t seconds_until(int64_t at_us, int64_t now)
+{
+    return at_us > now ? (uint32_t)((at_us - now + US_PER_S - 1) / US_PER_S) : 0;
+}
+
+static void fill_wifi(web_state_wifi_t *out, int64_t now)
+{
+    strlcpy(out->ssid, s_wifi.ssid, sizeof(out->ssid));
+    out->joined = s_wifi.joined;
+    out->has_ip = s_wifi.joined && s_wifi.ip != 0;
+    if (out->has_ip) {
+        const esp_ip4_addr_t ip = {.addr = s_wifi.ip};
+        snprintf(out->ip, sizeof(out->ip), IPSTR, IP2STR(&ip));
+    }
+    out->has_rssi_dbm = s_wifi.joined;
+    out->rssi_dbm = s_wifi.rssi_dbm;
+    out->ap = s_wifi.ap_on;
+    out->has_ap_ssid = s_wifi.ap_on && s_wifi.ap_ssid[0] != '\0';
+    strlcpy(out->ap_ssid, s_wifi.ap_ssid, sizeof(out->ap_ssid));
+    out->has_ap_off_in_s = s_wifi.ap_on && s_wifi.ap_off_at_us != 0;
+    out->ap_off_in_s = (uint16_t)seconds_until(s_wifi.ap_off_at_us, now);
+    out->scanning = s_wifi.scanning;
+    out->has_trying = s_wifi.trying;
+    strlcpy(out->trying, s_wifi.trying ? s_wifi.ssid : "", sizeof(out->trying));
+    out->has_failed = s_wifi.failed != NET_WIFI_FAIL_NONE;
+    out->failed = s_wifi.failed == NET_WIFI_FAIL_WRONG_PASSWORD ? WEB_STATE_WIFI_FAILED_WRONG_PASSWORD
+                  : s_wifi.failed == NET_WIFI_FAIL_NO_NETWORK   ? WEB_STATE_WIFI_FAILED_NO_NETWORK
+                                                                : WEB_STATE_WIFI_FAILED_TIMEOUT;
+}
+
+static void fill_networks(void)
+{
+    const size_t count = net_wifi_networks(s_networks, NET_WIFI_NETWORKS_MAX);
+    for (size_t i = 0; i < count; i++) {
+        web_state_networks_item_t *one = &s_state->networks[i];
+        strlcpy(one->ssid, s_networks[i].ssid, sizeof(one->ssid));
+        one->rssi_dbm = s_networks[i].rssi_dbm;
+        one->secure = s_networks[i].secure;
+    }
+    s_state->networks_count = (uint8_t)count;
+    s_state->has_networks = count > 0;
+}
+
+static void fill_claim(int64_t now)
+{
+    s_state->has_claim = s->has_claim;
+    if (!s->has_claim) { return; }
+    s_state->claim.state = s->claim_state;
+    const bool offered = s->claim_state == WEB_STATE_CLAIM_STATE_OFFERED && s->claim_url[0] != '\0';
+    s_state->claim.has_url = offered;
+    strlcpy(s_state->claim.url, offered ? s->claim_url : "", sizeof(s_state->claim.url));
+    s_state->claim.has_expires_in_s = offered;
+    s_state->claim.expires_in_s = offered ? seconds_until(s->claim_at_us, now) : 0;
+}
+
+static void fill_status(int64_t now)
+{
+    web_state_status_t *out = &s_state->status;
+    strlcpy(out->fw, s_fw, sizeof(out->fw));
+    out->has_models = s_models[0] != '\0';
+    strlcpy(out->models, s_models, sizeof(out->models));
+    out->has_vision = s_vision[0] != '\0';
+    strlcpy(out->vision, s_vision, sizeof(out->vision));
+    out->uptime_s = (uint32_t)(now / US_PER_S);
+    out->internal_free_bytes = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    out->internal_largest_bytes = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    out->psram_free_bytes = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+}
+
 static void fill_state(int64_t now)
 {
     memset(s_state, 0, sizeof(*s_state));
     strlcpy(s_state->device_id, s_device_id, sizeof(s_state->device_id));
     s_state->online = (xEventGroupGetBits(s_cfg.system) & APP_BIT_MQTT_OK) != 0;
+    s_state->pin_set = s->pin != 0;
     s_state->has_plan = s->has_plan;
     if (s->has_plan) { s_state->plan = s->plan; }
     s_state->has_recording = s->take_id[0] != '\0';
@@ -387,6 +649,18 @@ static void fill_state(int64_t now)
     }
     memcpy(s_state->results, s->results, s->results_count * sizeof(s->results[0]));
     s_state->results_count = s->results_count;
+    fill_wifi(&s_state->wifi, now);
+    fill_networks();
+    fill_claim(now);
+    s_state->settings = (web_state_settings_t){
+        .wake_th = s->settings.wake_permille,
+        .wake_seed = s->settings.wake_seed_permille,
+        .wake_min = s->settings.wake_min_permille,
+        .wake_max = s->settings.wake_max_permille,
+        .volume = s->settings.volume_percent,
+        .volume_min = s->settings.volume_min_percent,
+    };
+    fill_status(now);
 }
 
 static void push(int fd)
@@ -403,14 +677,29 @@ static void push(int fd)
     }
 }
 
+static void tend_dns(void)
+{
+    esp_netif_ip_info_t ip;
+    if (s_wifi.ap_on && ap_address(&ip)) {
+        captive_dns_open(ip.ip.addr);
+    } else if (!s_wifi.ap_on) {
+        captive_dns_close();
+    }
+}
+
 void svc_web_step(void)
 {
     if (s == NULL) {
         vTaskDelay(pdMS_TO_TICKS(STEP_WAIT_MS));
         return;
     }
+    net_wifi_state(&s_wifi);
+    tend_dns();
     app_sample_done_t done;
-    const bool told = xQueueReceive(s_cfg.done, &done, pdMS_TO_TICKS(STEP_WAIT_MS)) == pdTRUE;
+    const TickType_t wait = pdMS_TO_TICKS(s_wifi.ap_on ? STEP_WAIT_AP_MS : STEP_WAIT_MS);
+    const bool told = xQueueReceive(s_cfg.done, &done, wait) == pdTRUE;
+    captive_dns_serve();
+    const bool offered = xQueueReceive(s_cfg.claim, s_offer_in, 0) == pdTRUE;
     sample_result_t result;
     if (!lock()) { return; }
     const int64_t now = esp_timer_get_time();
@@ -419,8 +708,12 @@ void svc_web_step(void)
         take_result(&result);
     }
     take_plan();
+    if (offered) { take_claim(s_offer_in, now); }
     follow_take(now);
-    const bool ticking = s->take_id[0] != '\0' && now - s_pushed_us >= TICK_US;
+    follow_claim(now);
+    if (wifi_moved()) { s->dirty = true; }
+    const bool ticking =
+        (s->take_id[0] != '\0' && now - s_pushed_us >= TICK_US) || now - s_pushed_us >= STATUS_EVERY_US;
     const int fd = s->ws_fd;
     const bool due = fd >= 0 && (s->dirty || ticking);
     if (due) {

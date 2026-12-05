@@ -10,13 +10,13 @@
 :root {
   --bg: #f7f7f8; --card: #ffffff; --strip: #f4f4f5; --line: #e4e4e7; --text: #18181b; --subtle: #71717a;
   --brand: #1d6ff2; --brand-press: #1559c7; --good: #15803d; --good-bg: #dcfce7; --warn: #a16207; --warn-bg: #fef3c7;
-  --bad: #b91c1c; --bad-bg: #fee2e2; --idle-bg: #f4f4f5; --focus: #93c5fd;
+  --bad: #b91c1c; --bad-bg: #fee2e2; --idle-bg: #f4f4f5; --focus: #93c5fd; --tint: #eff6ff;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0c0c0d; --card: #161618; --strip: #1d1d20; --line: #2c2c31; --text: #f4f4f5; --subtle: #a1a1aa;
     --brand: #3b82f6; --brand-press: #2563eb; --good: #4ade80; --good-bg: #0f2d1a; --warn: #fbbf24; --warn-bg: #33270a;
-    --bad: #f87171; --bad-bg: #3a1111; --idle-bg: #232327; --focus: #1e3a8a;
+    --bad: #f87171; --bad-bg: #3a1111; --idle-bg: #232327; --focus: #1e3a8a; --tint: #172033;
   }
 }
 * { box-sizing: border-box; }
@@ -30,8 +30,14 @@ header { position: sticky; top: 0; z-index: 2; display: flex; align-items: cente
 .brand b { font-size: 15px; font-weight: 600; }
 .brand span { overflow: hidden; color: var(--subtle); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: nowrap; text-overflow: ellipsis; }
+.tabs { position: sticky; top: calc(58px + env(safe-area-inset-top)); z-index: 1; display: flex; gap: 4px;
+  padding: 0 12px; background: var(--card); border-bottom: 1px solid var(--line); }
+.tabs button { flex: 1; min-height: 46px; border: 0; border-bottom: 2px solid transparent; background: none;
+  color: var(--subtle); font-weight: 600; }
+.tabs button[aria-selected="true"] { border-bottom-color: var(--brand); color: var(--text); }
 main { display: flex; flex-direction: column; gap: 16px; max-width: 560px; margin: 0 auto;
   padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+.stack { display: flex; flex-direction: column; gap: 16px; }
 .card { overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
 .strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 16px;
   background: var(--strip); border-bottom: 1px solid var(--line); color: var(--subtle); font-size: 14px; font-weight: 600; }
@@ -46,24 +52,59 @@ main { display: flex; flex-direction: column; gap: 16px; max-width: 560px; margi
 .warn { background: var(--warn-bg); color: var(--warn); }
 .bad { background: var(--bad-bg); color: var(--bad); }
 .idle { background: var(--idle-bg); color: var(--subtle); }
+.info { background: var(--tint); color: var(--text); }
 .banner { width: 100%; padding: 12px 14px; border-radius: 10px; font-size: 15px; text-align: left; text-wrap: pretty; }
 .banner b { display: block; margin-bottom: 2px; }
+.banner a { color: inherit; font-weight: 600; }
 button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-button:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-weight: 600; }
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-weight: 600;
+  text-decoration: none; }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 .btn.primary:active { background: var(--brand-press); }
 .btn.big { min-width: 184px; height: 64px; border-radius: 999px; font-size: 19px; }
+.btn.wide { width: 100%; }
 .btn.stop { background: var(--bad); border-color: var(--bad); color: #fff; }
 .btn:disabled { opacity: .55; cursor: default; }
 .link { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--brand); font-size: 14px; font-weight: 600; }
-.people button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
-  min-height: 60px; padding: 8px 16px; border: 0; border-bottom: 1px solid var(--line); background: none;
+.links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.rows button, .people button { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; min-height: 56px; padding: 8px 16px; border: 0; border-bottom: 1px solid var(--line); background: none;
   color: inherit; text-align: left; }
-.people button:last-child { border-bottom: 0; }
-.people button:active { background: var(--idle-bg); }
+.rows button:last-child, .people button:last-child { border-bottom: 0; }
+.rows button:active, .people button:active { background: var(--idle-bg); }
+.rows button[aria-pressed="true"] { background: var(--tint); }
+.rows .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows .side { display: inline-flex; flex-shrink: 0; align-items: center; gap: 8px; color: var(--subtle); }
 .people small { color: var(--subtle); font-size: 14px; }
+.wifi { flex-shrink: 0; width: 22px; height: 22px; }
+.wifi path { fill: none; stroke: var(--line); stroke-width: 2.4; stroke-linecap: round; }
+.wifi circle { fill: var(--line); }
+.wifi .on { stroke: var(--text); }
+.wifi circle.on { fill: var(--text); }
+.signal { display: inline-flex; align-items: center; gap: 6px; }
+.steps { display: flex; gap: 8px; }
+.steps span { flex: 1; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+  color: var(--subtle); font-size: 14px; font-weight: 600; text-align: center; }
+.steps span.now { border-color: var(--brand); color: var(--text); }
+.steps span.done { color: var(--good); }
+label.field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
+input[type="text"], input[type="password"], input[inputmode="numeric"] { width: 100%; min-height: 48px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font: inherit; font-size: 16px; }
+input.pin { font: 600 24px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .3em; text-align: center; }
+label.check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
+input[type="range"] { width: 100%; accent-color: var(--brand); }
+.stepper { display: flex; align-items: center; justify-content: center; gap: 16px; }
+.stepper output { min-width: 96px; font-size: 28px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper button { width: 52px; height: 52px; border: 1px solid var(--line); border-radius: 50%; background: var(--card);
+  color: var(--text); font-size: 24px; }
+.facts { margin: 0; padding: 0 16px; }
+.facts div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.facts div:last-child { border-bottom: 0; }
+.facts dt { color: var(--subtle); }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
 .kicker { display: flex; justify-content: space-between; width: 100%; color: var(--subtle); font-size: 14px;
   font-variant-numeric: tabular-nums; }
 .phrase { margin: 4px 0 0; font-size: 32px; font-weight: 700; line-height: 1.25; text-wrap: balance; }
@@ -83,47 +124,143 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--focus); out
 </head>
 <body>
 <header>
-  <div class="brand"><b>Trang của board</b><span id="board">—</span></div>
+  <div class="brand"><b id="title">Trang của board</b><span id="board">—</span></div>
   <span id="online" class="pill idle">Đang nối board…</span>
 </header>
+<nav id="tabs" class="tabs hidden" role="tablist">
+  <button id="tabRec" type="button" role="tab" aria-selected="true">Thu mẫu</button>
+  <button id="tabSet" type="button" role="tab" aria-selected="false">Cài đặt</button>
+</nav>
 <main>
-  <section id="whoCard" class="card hidden" aria-labelledby="whoTitle">
-    <h2 id="whoTitle" class="strip">Ai đang thu?</h2>
-    <div id="people" class="people"></div>
-    <div id="noWork" class="body hidden">
-      <b>Chưa có việc thu nào</b>
-      <p class="subtle">Việc thu được giao từ hệ web. Khi có việc, board kêu một tiếng và tên người thu hiện ở đây.</p>
-    </div>
-  </section>
-
-  <section id="recCard" class="card hidden" aria-live="polite">
-    <div class="strip"><span id="recWho"></span><button id="change" class="link" type="button">Đổi người</button></div>
-    <div class="body center">
-      <div class="kicker"><span id="recCount"></span><span id="recTake"></span></div>
-      <div id="again" class="banner warn hidden"><b>Câu này cần thu lại</b><span id="againWhy"></span></div>
-      <p id="phrase" class="phrase"></p>
-      <p id="prompt" class="prompt"></p>
-      <button id="record" class="btn primary big" type="button">Thu</button>
-      <div id="clock" class="clock hidden">
-        <div class="meter"><i id="bar"></i></div>
-        <div class="kicker"><span id="clockLabel"></span><span id="clockTime"></span></div>
+  <section id="setupView" class="stack hidden" aria-label="Cài đặt lần đầu">
+    <div class="steps"><span id="step1">1 · Wi-Fi</span><span id="step2">2 · Liên kết</span></div>
+    <div id="setupWifi"></div>
+    <section id="claimCard" class="card hidden" aria-labelledby="claimTitle">
+      <h2 id="claimTitle" class="strip">Liên kết tài khoản</h2>
+      <div class="body center">
+        <p id="claimText" class="subtle"></p>
+        <a id="claimLink" class="btn primary big hidden" href="#" rel="noreferrer">Liên kết tài khoản</a>
+        <p id="claimLeft" class="subtle hidden"></p>
+        <div id="claimAway" class="banner info hidden"></div>
+        <button id="claimRetry" class="btn hidden" type="button">Thử lại</button>
       </div>
-      <p id="hint" class="subtle">Bấm Thu, nghe board kêu hai tiếng rồi đọc câu. Đọc xong thì bấm Dừng.</p>
-      <div id="recMsg" class="banner hidden" role="status"></div>
+    </section>
+  </section>
+
+  <section id="recView" class="stack hidden" aria-label="Thu mẫu">
+    <section id="whoCard" class="card hidden" aria-labelledby="whoTitle">
+      <h2 id="whoTitle" class="strip">Ai đang thu?</h2>
+      <div id="people" class="people"></div>
+      <div id="noWork" class="body hidden">
+        <b>Chưa có việc thu nào</b>
+        <p class="subtle">Việc thu được giao từ hệ web. Khi có việc, board kêu một tiếng và tên người thu hiện ở đây.</p>
+      </div>
+    </section>
+
+    <section id="recCard" class="card hidden" aria-live="polite">
+      <div class="strip"><span id="recWho"></span><button id="change" class="link" type="button">Đổi người</button></div>
+      <div class="body center">
+        <div class="kicker"><span id="recCount"></span><span id="recTake"></span></div>
+        <div id="again" class="banner warn hidden"><b>Câu này cần thu lại</b><span id="againWhy"></span></div>
+        <p id="phrase" class="phrase"></p>
+        <p id="prompt" class="prompt"></p>
+        <button id="record" class="btn primary big" type="button">Thu</button>
+        <div id="clock" class="clock hidden">
+          <div class="meter"><i id="bar"></i></div>
+          <div class="kicker"><span id="clockLabel"></span><span id="clockTime"></span></div>
+        </div>
+        <p id="hint" class="subtle">Bấm Thu, nghe board kêu hai tiếng rồi đọc câu. Đọc xong thì bấm Dừng.</p>
+        <div id="recMsg" class="banner hidden" role="status"></div>
+      </div>
+    </section>
+
+    <section id="doneCard" class="card hidden">
+      <div class="strip"><span id="doneWho"></span><button id="change2" class="link" type="button">Đổi người</button></div>
+      <div class="body">
+        <b>Đã thu hết việc hiện có</b>
+        <p class="subtle">Kết quả kiểm về dần ở dưới. Câu nào cần thu lại sẽ hiện lại ở đây.</p>
+      </div>
+    </section>
+
+    <section id="resultsCard" class="card hidden" aria-labelledby="resultsTitle">
+      <h2 id="resultsTitle" class="strip">Kết quả gần đây</h2>
+      <ul id="results" class="results"></ul>
+    </section>
+  </section>
+
+  <section id="setView" class="stack hidden" aria-label="Cài đặt">
+    <section id="loginCard" class="card" aria-labelledby="loginTitle">
+      <h2 id="loginTitle" class="strip">Mật khẩu cài đặt</h2>
+      <form id="loginForm" class="body">
+        <p class="subtle">Mật khẩu cài đặt có 6 số, ở thẻ "Trang của board" trên hệ web; chủ board và quản trị xem được.</p>
+        <input id="pin" class="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"
+          aria-label="Mật khẩu cài đặt">
+        <div id="loginMsg" class="banner hidden" role="status"></div>
+        <button id="loginGo" class="btn primary wide" type="submit">Mở cài đặt</button>
+      </form>
+    </section>
+    <div id="settings" class="stack hidden">
+      <div id="settingsWifi"></div>
+      <section class="card" aria-labelledby="volumeTitle">
+        <h2 id="volumeTitle" class="strip"><span>Âm lượng</span><span id="volumeText"></span></h2>
+        <div class="body">
+          <input id="volume" type="range" step="10" aria-labelledby="volumeTitle">
+          <div class="kicker"><span>Nhỏ</span><span>To</span></div>
+          <p class="subtle">Thả tay là board kêu một tiếng ở mức mới. Không tắt hẳn được: board kêu trước mỗi lần thu để
+            người đứng cạnh biết.</p>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="wakeTitle">
+        <h2 id="wakeTitle" class="strip">Độ nhạy khi gọi board</h2>
+        <div class="body">
+          <div class="stepper">
+            <button id="wakeDown" type="button" aria-label="Giảm">−</button>
+            <output id="wakeText" aria-live="polite"></output>
+            <button id="wakeUp" type="button" aria-label="Tăng">+</button>
+          </div>
+          <p class="subtle">Số cao: ít gọi nhầm nhưng phải gọi rõ hơn. Số thấp: dễ gọi hơn nhưng dễ tự thức vì tiếng
+            khác.</p>
+          <div class="links"><button id="wakeSeed" class="link" type="button"></button>
+            <button id="wakeSave" class="btn primary" type="button">Lưu</button></div>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="statusTitle">
+        <h2 id="statusTitle" class="strip">Tình trạng</h2>
+        <dl id="status" class="facts"></dl>
+      </section>
+      <button id="lock" class="link" type="button">Khoá cài đặt</button>
     </div>
   </section>
 
-  <section id="doneCard" class="card hidden">
-    <div class="strip"><span id="doneWho"></span><button id="change2" class="link" type="button">Đổi người</button></div>
-    <div class="body">
-      <b>Đã thu hết việc hiện có</b>
-      <p class="subtle">Kết quả kiểm về dần ở dưới. Câu nào cần thu lại sẽ hiện lại ở đây.</p>
+  <section id="wifiCard" class="card" aria-labelledby="wifiTitle">
+    <h2 id="wifiTitle" class="strip"><span>Wi-Fi</span><span id="wifiPill" class="pill idle hidden"></span></h2>
+    <div id="wifiNow" class="body hidden">
+      <div id="wifiTrying" class="banner warn hidden" role="status"></div>
+      <dl id="wifiFacts" class="facts" style="padding: 0"></dl>
+      <div id="wifiAway" class="banner info hidden"></div>
+      <button id="wifiChange" class="link" type="button">Đổi Wi-Fi</button>
     </div>
-  </section>
-
-  <section id="resultsCard" class="card hidden" aria-labelledby="resultsTitle">
-    <h2 id="resultsTitle" class="strip">Kết quả gần đây</h2>
-    <ul id="results" class="results"></ul>
+    <div id="wifiPick" class="hidden">
+      <div class="body" style="padding-bottom: 0">
+        <p id="wifiLead" class="subtle"></p>
+        <div id="wifiMsg" class="banner hidden" role="status"></div>
+      </div>
+      <div id="nets" class="rows"></div>
+      <div class="body" style="padding-top: 4px">
+        <div class="links"><button id="rescan" class="link" type="button">Quét lại</button>
+          <button id="hiddenNet" class="link" type="button">Mạng ẩn: gõ tên</button></div>
+        <form id="joinForm" class="stack hidden">
+          <label id="ssidField" class="field hidden">Tên mạng<input id="ssid" type="text" autocomplete="off"
+              autocapitalize="off" spellcheck="false" maxlength="32"></label>
+          <p id="joinName" class="subtle"></p>
+          <label id="passField" class="field">Mật khẩu Wi-Fi<input id="password" type="password" autocomplete="off"
+              autocapitalize="off" spellcheck="false" maxlength="64"></label>
+          <label id="showField" class="check"><input id="showPass" type="checkbox">Hiện mật khẩu</label>
+          <button id="joinGo" class="btn primary wide" type="submit">Nối</button>
+          <button id="joinCancel" class="link" type="button">Huỷ</button>
+        </form>
+      </div>
+    </div>
   </section>
 </main>
 <script>
@@ -139,6 +276,13 @@ const CODE = {
   VISION_BUSY: "Board đang chụp ảnh hay đang thu. Chờ vài giây rồi bấm lại.",
   NOT_RECORDING: "Board không đang thu.",
   SAMPLE_FAIL: "Board không ghi được mẫu ra thẻ nhớ. Kiểm thẻ rồi thu lại.",
+  BOARD_BUSY: "Board đang bận việc khác. Chờ vài giây rồi thử lại.",
+  SET_REFUSED: "Giá trị này không hợp lệ.",
+  CLAIM_OFFLINE: "Board chưa nối được máy chủ. Chờ board nối mạng rồi thử lại.",
+  TOKEN_EXPIRED: "Phiên cài đặt đã hết. Nhập lại mật khẩu cài đặt.",
+  PIN_WRONG: "Sai mật khẩu cài đặt.",
+  PIN_LOCKED: "Sai quá 5 lần. Thử lại sau 5 phút.",
+  PIN_UNSET: "Board chưa có mật khẩu cài đặt.",
 };
 const REASON = {
   NOTHING_HEARD: "máy không nghe ra chữ nào", WRONG_WORDS: "đọc khác câu mẫu", PERSON: "người duyệt bỏ",
@@ -147,15 +291,32 @@ const REASON = {
 const VERDICT = {
   ACCEPTED: ["Đạt", "good"], REJECTED: ["Thu lại", "bad"], REVIEW: ["Chờ duyệt", "warn"], FAILED: ["Không giữ", "bad"],
 };
+const WIFI_FAILED = {
+  WRONG_PASSWORD: (name) => "Sai mật khẩu Wi-Fi của " + name + ".",
+  NO_NETWORK: (name) => "Không thấy mạng " + name + ". Board chỉ bắt được Wi-Fi 2,4 GHz; đứng gần router hơn hay chọn mạng khác.",
+  TIMEOUT: (name) => name + " không cấp địa chỉ trong 20 giây. Thử lại hay chọn mạng khác.",
+};
+const CLAIM_WAIT_MS = 15000;
 const $ = (id) => document.getElementById(id);
 const store = window.sessionStorage;
 let person = store.getItem("person");
+let token = store.getItem("token");
+let tab = store.getItem("tab") || "rec";
 let state = null;
 let socket = null;
 let retry = null;
 const words = new Map();
 const recorded = new Set();
 let pending = null;
+let picked = null;
+let manual = false;
+let choosing = false;
+let joinAsked = null;
+let joinShown = null;
+let wakeDraft = null;
+let apOffAt = 0;
+let claimAskedAt = 0;
+let shownView = null;
 
 function show(card) {
   for (const id of ["whoCard", "recCard", "doneCard"]) $(id).classList.toggle("hidden", id !== card);
@@ -172,6 +333,10 @@ function message(el, text, tone) {
   el.className = "banner " + tone;
 }
 
+function quiet(el) {
+  el.className = "banner hidden";
+}
+
 function reasonOf(code) {
   return REASON[code] || CODE[code] || code;
 }
@@ -186,21 +351,36 @@ function connect() {
   socket.onclose = () => {
     socket = null;
     setOnline(null);
+    renderAway();
     retry = setTimeout(connect, 2000);
   };
 }
 
 function send(action) {
-  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(action));
+  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+  socket.send(JSON.stringify(state && state.pinSet && token && action.op !== "RECORD" && action.op !== "STOP"
+    ? { ...action, token } : action));
+  return true;
 }
 
 function onError(code) {
-  pending = null;
-  message($("recMsg"), CODE[code] || code, "bad");
+  if (code === "TOKEN_EXPIRED") {
+    forgetToken();
+    message($("loginMsg"), CODE.TOKEN_EXPIRED, "warn");
+  } else if (pending !== null || code === "VISION_BUSY" || code === "NOT_RECORDING" || code === "TAKE_UNKNOWN") {
+    pending = null;
+    message($("recMsg"), CODE[code] || code, "bad");
+  } else if (code === "CLAIM_OFFLINE") {
+    claimAskedAt = 0;
+  } else {
+    joinAsked = null;
+    message($("wifiMsg"), CODE[code] || code, "bad");
+  }
   render();
 }
 
 function onState(next) {
+  const before = state;
   state = next;
   $("board").textContent = next.deviceId;
   setOnline(next.online);
@@ -219,7 +399,35 @@ function onState(next) {
       message($("recMsg"), CODE[next.done.code] || CODE.SAMPLE_FAIL, "bad");
     }
   }
+  followJoin(before ? before.wifi : null, next.wifi);
+  apOffAt = next.wifi.apOffInS !== undefined ? Date.now() + next.wifi.apOffInS * 1000 : 0;
+  if (!next.pinSet) forgetToken();
   render();
+}
+
+function followJoin(was, now) {
+  if (joinAsked !== null && now.trying) {
+    joinShown = joinAsked;
+    joinAsked = null;
+  }
+  if (joinShown === null || now.trying) return;
+  const name = joinShown;
+  joinShown = null;
+  if (now.failed && WIFI_FAILED[now.failed]) {
+    const kept = now.ssid !== "" && now.ssid !== name ? " Board vẫn ở mạng " + now.ssid + "." : "";
+    message($("wifiMsg"), WIFI_FAILED[now.failed](name) + kept, "bad");
+    choosing = true;
+  } else if (now.joined && now.ssid === name) {
+    quiet($("wifiMsg"));
+    choosing = false;
+    picked = null;
+    $("password").value = "";
+  }
+}
+
+function forgetToken() {
+  token = null;
+  store.removeItem("token");
 }
 
 function itemsOf(index) {
@@ -228,6 +436,278 @@ function itemsOf(index) {
 
 function render() {
   if (!state) return;
+  const setup = !state.pinSet;
+  const view = setup ? "setup" : tab;
+  $("tabs").classList.toggle("hidden", setup);
+  $("tabRec").setAttribute("aria-selected", String(view === "rec"));
+  $("tabSet").setAttribute("aria-selected", String(view === "set"));
+  $("setupView").classList.toggle("hidden", view !== "setup");
+  $("recView").classList.toggle("hidden", view !== "rec");
+  $("setView").classList.toggle("hidden", view !== "set");
+  $("title").textContent = setup ? "Cài đặt board" : "Trang của board";
+  if (view !== shownView) {
+    shownView = view;
+    (setup ? $("setupWifi") : $("settingsWifi")).append($("wifiCard"));
+    if (view !== "rec") choosing = setup && !state.wifi.joined;
+  }
+  if (view === "setup") renderSetup();
+  if (view === "rec") renderRecording();
+  if (view === "set") renderSettings();
+}
+
+function renderSetup() {
+  const wifi = state.wifi;
+  $("step1").className = wifi.joined ? "done" : "now";
+  $("step2").className = wifi.joined ? "now" : "";
+  renderWifi();
+  $("claimCard").classList.toggle("hidden", !wifi.joined);
+  if (wifi.joined) renderClaim();
+}
+
+function renderClaim() {
+  const claim = state.claim;
+  const link = $("claimLink");
+  const offered = claim && claim.state === "OFFERED" && claim.url;
+  link.classList.toggle("hidden", !offered);
+  $("claimRetry").classList.toggle("hidden", !(claim && claim.state === "FAILED"));
+  $("claimLeft").classList.toggle("hidden", !offered);
+  if (offered) {
+    link.href = claim.url;
+    $("claimLeft").textContent = "Link dùng được trong " + Math.max(1, Math.ceil(claim.expiresInS / 60)) + " phút.";
+  }
+  const text = !state.online ? "Board đang nối máy chủ. Bước này mở khi board vào được máy chủ."
+    : !claim || claim.state === "ASKING" ? "Đang xin link liên kết từ máy chủ…"
+    : claim.state === "OWNED" ? "Board này đã liên kết với một tài khoản. Chủ board xem mật khẩu cài đặt trên hệ web."
+    : claim.state === "FAILED" ? "Máy chủ chưa trả lời."
+    : "Bấm nút để mở trang đăng ký trên hệ web: tạo tài khoản bằng số điện thoại, hay đăng nhập nếu đã có, board về tài khoản ấy.";
+  $("claimText").textContent = text;
+  renderAway();
+  askClaim();
+}
+
+function askClaim() {
+  const claim = state.claim;
+  const live = claim && (claim.state === "ASKING" || claim.state === "OFFERED" || claim.state === "OWNED");
+  if (!state.online || live || (claim && claim.state === "FAILED")) return;
+  if (Date.now() - claimAskedAt < CLAIM_WAIT_MS) return;
+  if (send({ op: "CLAIM" })) claimAskedAt = Date.now();
+}
+
+function viaOwnWifi() {
+  return state && state.wifi.ip !== undefined && location.hostname !== state.wifi.ip;
+}
+
+function homeLink() {
+  return state && state.wifi.joined && state.wifi.ip ? "http://" + state.wifi.ip + "/" : null;
+}
+
+function renderAway() {
+  if (!state) return;
+  const home = homeLink();
+  const away = viaOwnWifi() && home !== null;
+  const left = apOffAt > 0 ? Math.max(0, Math.ceil((apOffAt - Date.now()) / 1000)) : null;
+  const offered = state.claim && state.claim.state === "OFFERED";
+  const back = left !== null && left > 0
+    ? "Wi-Fi của board tắt sau " + left + " giây, điện thoại sẽ tự về Wi-Fi nhà"
+    : "Nối điện thoại về Wi-Fi nhà";
+  const lines = !away ? null
+    : offered ? "Điện thoại đang nối Wi-Fi của board nên chưa có Internet. " + back
+      + (left !== null && left > 0 ? "; khi đó" : " rồi") + " bấm Liên kết tài khoản. Trang của board trên mạng nhà: "
+    : "Board đã vào mạng nhà. " + back + "; sau đó trang của board ở: ";
+  for (const id of ["claimAway", "wifiAway"]) {
+    const box = $(id);
+    box.classList.toggle("hidden", lines === null || (id === "wifiAway" && !state.pinSet && !$("claimCard").classList.contains("hidden")));
+    if (lines === null) continue;
+    box.replaceChildren(lines);
+    const a = document.createElement("a");
+    a.href = home;
+    a.textContent = home;
+    box.append(a);
+  }
+}
+
+// The Wi-Fi fan: the dot, then one arc more for each step of signal, as phones draw it.
+const WIFI_ARCS = ["M8.6 15.4a4.8 4.8 0 0 1 6.8 0", "M5.4 12.2a9.3 9.3 0 0 1 13.2 0", "M2.2 9a13.8 13.8 0 0 1 19.6 0"];
+const WIFI_WORDS = ["", "yếu", "vừa", "khá", "mạnh"];
+
+function wifiIcon(rssi) {
+  const level = rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -78 ? 2 : 1;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "wifi");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Sóng " + WIFI_WORDS[level]);
+  const dot = document.createElementNS(ns, "circle");
+  dot.setAttribute("cx", "12");
+  dot.setAttribute("cy", "19");
+  dot.setAttribute("r", "1.9");
+  dot.setAttribute("class", "on");
+  svg.append(dot);
+  WIFI_ARCS.forEach((d, at) => {
+    const arc = document.createElementNS(ns, "path");
+    arc.setAttribute("d", d);
+    if (at + 2 <= level) arc.setAttribute("class", "on");
+    svg.append(arc);
+  });
+  return svg;
+}
+
+function lock() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "14");
+  svg.setAttribute("height", "14");
+  svg.setAttribute("aria-label", "Có mật khẩu");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("fill", "currentColor");
+  path.setAttribute("d", "M5 7V5a3 3 0 0 1 6 0v2h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h1zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2z");
+  svg.append(path);
+  return svg;
+}
+
+function fact(list, label, value, mono) {
+  const row = document.createElement("div");
+  const dt = document.createElement("dt");
+  dt.textContent = label;
+  const dd = document.createElement("dd");
+  if (mono) dd.className = "mono";
+  if (value instanceof Node) dd.append(value); else dd.textContent = value;
+  row.append(dt, dd);
+  list.append(row);
+}
+
+function renderWifi() {
+  const wifi = state.wifi;
+  const trying = wifi.trying !== undefined;
+  const pill = $("wifiPill");
+  pill.classList.toggle("hidden", !(trying || wifi.joined));
+  pill.className = "pill " + (trying ? "warn" : "good") + (trying || wifi.joined ? "" : " hidden");
+  pill.textContent = trying ? "Đang nối" : "Đã nối";
+  const open = choosing || (!wifi.joined && !trying);
+  $("wifiNow").classList.toggle("hidden", open && !trying);
+  $("wifiPick").classList.toggle("hidden", !open || trying);
+  const facts = $("wifiFacts");
+  facts.replaceChildren();
+  const note = $("wifiTrying");
+  note.classList.toggle("hidden", !trying);
+  if (trying) {
+    note.replaceChildren();
+    const head = document.createElement("b");
+    head.textContent = "Đang nối " + wifi.trying + "…";
+    note.append(head, "Board thử tối đa 20 giây; không được thì " + (state.pinSet ? "quay về mạng cũ." : "trang cho chọn lại."));
+  } else if (wifi.joined) {
+    fact(facts, "Mạng", wifi.ssid);
+    const home = homeLink();
+    const a = document.createElement("a");
+    a.href = home;
+    a.textContent = home;
+    fact(facts, "Địa chỉ của board", a, true);
+    if (wifi.rssiDbm !== undefined) {
+      const strength = document.createElement("span");
+      strength.className = "signal";
+      strength.append(wifiIcon(wifi.rssiDbm), wifi.rssiDbm + " dBm");
+      fact(facts, "Sóng", strength);
+    }
+  }
+  $("wifiChange").classList.toggle("hidden", trying || !wifi.joined);
+  if (open && !trying) renderNetworks();
+}
+
+function renderNetworks() {
+  const wifi = state.wifi;
+  const nets = state.networks || [];
+  $("wifiLead").textContent = wifi.scanning ? "Đang quét Wi-Fi quanh board…"
+    : nets.length === 0 ? "Chưa thấy mạng nào. Bấm Quét lại, hay gõ tên mạng ẩn."
+    : state.pinSet ? "Chọn mạng mới cho board. Board thử 20 giây; không nối được thì quay về mạng cũ."
+    : "Chọn Wi-Fi nhà để board vào mạng. Board chỉ bắt được Wi-Fi 2,4 GHz.";
+  const list = $("nets");
+  list.replaceChildren();
+  for (const net of wifi.scanning ? [] : nets) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.setAttribute("aria-pressed", String(!manual && picked !== null && picked.ssid === net.ssid));
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = net.ssid;
+    const side = document.createElement("span");
+    side.className = "side";
+    if (net.secure) side.append(lock());
+    side.append(wifiIcon(net.rssiDbm));
+    row.append(name, side);
+    row.onclick = () => { manual = false; picked = net; renderJoin(true); render(); };
+    list.append(row);
+  }
+  $("rescan").disabled = wifi.scanning;
+  renderJoin(false);
+}
+
+function renderJoin(focus) {
+  const form = $("joinForm");
+  const shown = manual || picked !== null;
+  form.classList.toggle("hidden", !shown);
+  if (!shown) return;
+  $("ssidField").classList.toggle("hidden", !manual);
+  $("joinName").textContent = manual ? "" : "Nối board vào " + picked.ssid;
+  $("joinName").classList.toggle("hidden", manual);
+  const secure = manual || picked.secure;
+  $("passField").classList.toggle("hidden", !secure);
+  $("showField").classList.toggle("hidden", !secure);
+  $("joinGo").disabled = joinAsked !== null;
+  $("joinGo").textContent = joinAsked !== null ? "Đang gửi…" : "Nối";
+  if (focus) (manual ? $("ssid") : secure ? $("password") : $("joinGo")).focus();
+}
+
+function renderSettings() {
+  const signedIn = token !== null;
+  $("loginCard").classList.toggle("hidden", signedIn);
+  $("settings").classList.toggle("hidden", !signedIn);
+  if (!signedIn) return;
+  renderWifi();
+  renderAway();
+  const settings = state.settings;
+  const volume = $("volume");
+  volume.min = String(settings.volumeMin);
+  volume.max = "100";
+  if (document.activeElement !== volume) volume.value = String(settings.volume);
+  $("volumeText").textContent = volume.value + "%";
+  const wake = wakeDraft !== null ? wakeDraft : settings.wakeTh;
+  $("wakeText").textContent = String(wake);
+  $("wakeDown").disabled = wake <= settings.wakeMin;
+  $("wakeUp").disabled = wake >= settings.wakeMax;
+  $("wakeSave").disabled = wakeDraft === null || wakeDraft === settings.wakeTh;
+  $("wakeSeed").textContent = "Về mức của model (" + settings.wakeSeed + ")";
+  $("wakeSeed").classList.toggle("hidden", settings.wakeTh === settings.wakeSeed && wakeDraft === null);
+  renderStatus();
+}
+
+function size(bytes) {
+  return bytes >= 1048576 ? (bytes / 1048576).toLocaleString("vi-VN", { maximumFractionDigits: 1 }) + " MB"
+    : Math.round(bytes / 1024).toLocaleString("vi-VN") + " KB";
+}
+
+function ran(seconds) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours >= 48 ? Math.floor(hours / 24) + " ngày" : hours > 0 ? hours + " giờ " + minutes + " phút" : minutes + " phút";
+}
+
+function renderStatus() {
+  const status = state.status;
+  const list = $("status");
+  list.replaceChildren();
+  fact(list, "Mã board", state.deviceId, true);
+  fact(list, "Firmware", status.fw, true);
+  fact(list, "Ảnh model", status.models || "—", true);
+  if (status.vision) fact(list, "Ảnh thị giác", status.vision, true);
+  fact(list, "Máy chủ", state.online ? "Đang nối" : "Chưa nối");
+  fact(list, "Chạy được", ran(status.uptimeS));
+  fact(list, "RAM nội còn", size(status.internalFreeBytes));
+  fact(list, "Khối RAM nội lớn nhất", size(status.internalLargestBytes));
+  fact(list, "PSRAM còn", size(status.psramFreeBytes));
+}
+
+function renderRecording() {
   renderResults();
   const plan = state.plan;
   const people = plan ? plan.people : [];
@@ -288,7 +768,7 @@ function renderPeople(people) {
     const count = document.createElement("small");
     count.textContent = left > 0 ? left + " câu" : "đã thu hết";
     row.append(name, count);
-    row.onclick = () => { person = one.code; store.setItem("person", person); $("recMsg").className = "banner hidden"; render(); };
+    row.onclick = () => { person = one.code; store.setItem("person", person); quiet($("recMsg")); render(); };
     list.append(row);
   });
 }
@@ -316,9 +796,13 @@ function renderResults() {
   }
 }
 
+function bytesOf(text) {
+  return new TextEncoder().encode(text).length;
+}
+
 $("record").addEventListener("click", () => {
   const takeId = $("record").dataset.take;
-  $("recMsg").className = "banner hidden";
+  quiet($("recMsg"));
   if (takeId) {
     pending = takeId;
     send({ op: "RECORD", takeId });
@@ -330,6 +814,86 @@ $("record").addEventListener("click", () => {
 for (const id of ["change", "change2"]) {
   $(id).addEventListener("click", () => { person = null; store.removeItem("person"); render(); });
 }
+$("tabRec").addEventListener("click", () => { tab = "rec"; store.setItem("tab", tab); render(); });
+$("tabSet").addEventListener("click", () => { tab = "set"; store.setItem("tab", tab); render(); });
+$("wifiChange").addEventListener("click", () => {
+  choosing = true;
+  quiet($("wifiMsg"));
+  send({ op: "SCAN" });
+  render();
+});
+$("rescan").addEventListener("click", () => { quiet($("wifiMsg")); send({ op: "SCAN" }); });
+$("hiddenNet").addEventListener("click", () => { manual = true; picked = null; renderJoin(true); render(); });
+$("joinCancel").addEventListener("click", () => {
+  manual = false;
+  picked = null;
+  $("password").value = "";
+  if (state && state.wifi.joined) choosing = false;
+  render();
+});
+$("showPass").addEventListener("change", () => { $("password").type = $("showPass").checked ? "text" : "password"; });
+$("joinForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const ssid = manual ? $("ssid").value.trim() : picked ? picked.ssid : "";
+  const secure = manual || (picked && picked.secure);
+  const password = secure ? $("password").value : "";
+  if (ssid === "" || bytesOf(ssid) > 32) {
+    message($("wifiMsg"), "Tên mạng có từ 1 tới 32 byte.", "bad");
+    return;
+  }
+  if (secure && password !== "" && (password.length < 8 || password.length > 64 || /[^ -~]/.test(password))) {
+    message($("wifiMsg"), "Mật khẩu Wi-Fi có từ 8 tới 64 ký tự không dấu.", "bad");
+    return;
+  }
+  quiet($("wifiMsg"));
+  if (send(password ? { op: "JOIN", ssid, password } : { op: "JOIN", ssid })) joinAsked = ssid;
+  render();
+});
+$("claimRetry").addEventListener("click", () => { claimAskedAt = 0; if (send({ op: "CLAIM" })) claimAskedAt = Date.now(); });
+$("loginForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const pin = $("pin").value.trim();
+  if (!/^[0-9]{6}$/.test(pin)) {
+    message($("loginMsg"), "Mật khẩu cài đặt có đúng 6 số.", "bad");
+    return;
+  }
+  $("loginGo").disabled = true;
+  try {
+    const answer = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }) });
+    const body = await answer.json();
+    if (answer.ok && body.token) {
+      token = body.token;
+      store.setItem("token", token);
+      $("pin").value = "";
+      quiet($("loginMsg"));
+      send({ op: "SCAN" });
+    } else {
+      message($("loginMsg"), CODE[body.code] || "Không mở được cài đặt.", "bad");
+    }
+  } catch (failure) {
+    message($("loginMsg"), "Không nối được board. Kiểm Wi-Fi của điện thoại rồi thử lại.", "bad");
+  }
+  $("loginGo").disabled = false;
+  render();
+});
+$("lock").addEventListener("click", () => { forgetToken(); render(); });
+$("volume").addEventListener("input", () => { $("volumeText").textContent = $("volume").value + "%"; });
+$("volume").addEventListener("change", () => { send({ op: "SET", key: "VOLUME", value: Number($("volume").value) }); });
+function stepWake(delta) {
+  const settings = state.settings;
+  const now = wakeDraft !== null ? wakeDraft : settings.wakeTh;
+  wakeDraft = Math.min(settings.wakeMax, Math.max(settings.wakeMin, Math.round((now + delta) / 10) * 10));
+  render();
+}
+$("wakeDown").addEventListener("click", () => stepWake(-10));
+$("wakeUp").addEventListener("click", () => stepWake(10));
+$("wakeSeed").addEventListener("click", () => { wakeDraft = state.settings.wakeSeed; render(); });
+$("wakeSave").addEventListener("click", () => {
+  if (wakeDraft !== null && send({ op: "SET", key: "WAKE_TH", value: wakeDraft })) wakeDraft = null;
+  render();
+});
+setInterval(renderAway, 1000);
 connect();
 </script>
 </body>

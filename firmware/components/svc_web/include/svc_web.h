@@ -1,7 +1,8 @@
 /** The board's own page (KEHOACH 10.7): esp_http_server serves it, one WebSocket carries web_state out and
- * web_action in with no password, a take of the board's work goes into q_vision as a journal entry does, and
- * the settings password (web/pin) opens a session for the settings.
- *  @ctx svc_web_init at boot, svc_web_step in trang_task; the handlers run in the httpd task
+ *  web_action in; a take of the board's work goes into q_vision as a journal entry does, Wi-Fi asks go to
+ *  net_task, settings go to dieu_task as SET_CONFIG, and the settings password guards all but Thu and Dừng.
+ *  While the board's own Wi-Fi is up it answers DNS for every name and sends unknown paths to the page.
+ *  @ctx svc_web_init in net_task, svc_web_step in trang_task; the handlers run in the httpd task
  */
 #pragma once
 
@@ -18,6 +19,20 @@ extern "C" {
 
 #define SVC_WEB_PIN_MAX 999999 // six digits; 0 is no PIN
 
+typedef enum {
+    SVC_WEB_WAKE_TH = 0, // kws/wake_th, permille
+    SVC_WEB_VOLUME,      // speak/volume, percent
+} svc_web_setting_t;
+
+typedef struct {
+    uint16_t wake_permille;
+    uint16_t wake_seed_permille; // the model image's own, to go back to
+    uint16_t wake_min_permille;
+    uint16_t wake_max_permille;
+    uint8_t volume_percent;
+    uint8_t volume_min_percent;
+} svc_web_settings_t;
+
 typedef struct {
     QueueHandle_t vision;      // q_vision: app_vision_req_t of a take
     EventGroupHandle_t system; // eg_system: MQTT_OK, NOTE_ON, NOTE_STOP
@@ -25,20 +40,26 @@ typedef struct {
     QueueHandle_t result;      // q_result: sample_result_t
     QueueHandle_t done;        // q_web: app_sample_done_t
     QueueHandle_t speak;       // q_speak: app_speak_req_t; NULL without a speaker
+    QueueHandle_t wifi;        // q_wifi: app_wifi_req_t for net_task
+    QueueHandle_t cmd;         // q_cmd: device_cmd_t, the page's SET_CONFIG for dieu_task
+    QueueHandle_t claim;       // q_claim: claim_offer_t, overwritten
     const char *device_id;     // copied: the page's title
+    const char *fw;            // copied: status
+    const char *models;        // copied; NULL or empty when no model image
+    const char *vision_image;  // copied; NULL or empty when no vision image
     uint32_t pin;              // 0 until the web sets one
+    svc_web_settings_t settings;
 } svc_web_config_t;
 
 /** Take the page's buffers from PSRAM and start the server on port 80, its stack in PSRAM.
- *  @ctx net_task, once the board has an address | blocking briefly | once
- *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_INVALID_STATE a second call | ESP_ERR_NO_MEM | the server's
- * error
+ *  @ctx net_task, ahead of any address | blocking briefly | once
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_INVALID_STATE a second call | ESP_ERR_NO_MEM | httpd's
  */
 esp_err_t svc_web_init(const svc_web_config_t *cfg);
 
-/** Take what came on q_plan, q_result, q_web and the note bits, and push web_state to the page when it
- * differs.
- *  @ctx trang_task | blocking up to 200 ms | loop on it
+/** Take what came on the queues and the note bits, answer DNS while the own Wi-Fi is up, and push
+ *  web_state to the page when a part moved, and every 5 s.
+ *  @ctx trang_task | blocking up to 200 ms, 20 ms while the own Wi-Fi is up | loop on it
  */
 void svc_web_step(void);
 
@@ -46,6 +67,11 @@ void svc_web_step(void);
  *  @ctx any | non-blocking, m_web up to 100 ms
  */
 void svc_web_set_pin(uint32_t pin);
+
+/** The value a setting runs with now, once dieu_task applied it, for the page to show.
+ *  @ctx any | non-blocking, m_web up to 100 ms
+ */
+void svc_web_note_setting(svc_web_setting_t setting, uint16_t value);
 
 #ifdef __cplusplus
 }

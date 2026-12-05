@@ -391,6 +391,10 @@ esp_err_t app_boot(void)
 #endif
     };
     ESP_RETURN_ON_ERROR(svc_speak_init(&speak), TAG, "speak");
+    uint8_t volume = 0;
+    if (sys_storage_get_u8(STORAGE_NS_SPEAK, STORAGE_KEY_VOLUME, &volume) == ESP_OK) {
+        svc_speak_set_volume(volume);
+    }
 #endif
     seed_operating();
     seed_thresholds();

@@ -87,8 +87,11 @@ _Static_assert(APP_DETECT_PRIORITY > NHAN_PRIORITY, "detect runs above the liste
 #define DIEU_WAIT_MS 100
 #define GUI_PERIOD_MS 100
 #define CRED_POLL_MS 2000
-#define LINK_WAIT_MS 1000
-#define NET_SERVE_MS 1000
+#define NET_SERVE_MS 200 // the page's Wi-Fi asks wait at most this (KEHOACH 5.2)
+#define VOLUME_FULL_PERCENT 100
+#define AP_PREFIX "esp-sr-" // own Wi-Fi name, then the id's last 4 (KEHOACH 7.2)
+#define AP_SUFFIX_CHARS 4
+#define US_PER_MS 1000
 #define HEARTBEAT_TICKS (GEN_TOPIC_HEARTBEAT_INTERVAL_S * 1000 / GUI_PERIOD_MS)
 #define US_PER_S 1000000
 #define US_PER_MS 1000
@@ -529,13 +532,50 @@ static bool take_web_pin(const device_cmd_t *cmd, app_config_save_t *save)
 #endif
 }
 
-// SET_CONFIG takes afe/ns_engine and web/pin (KEHOACH 7.3, 10.7); sach_task swaps the ns on its next hop.
+static bool take_wake(const device_cmd_t *cmd, app_config_save_t *save)
+{
+    if (cmd->value < CONFIG_APP_WAKE_MIN_PERMILLE || cmd->value > CONFIG_APP_WAKE_MAX_PERMILLE ||
+        svc_listen_request_wake((uint16_t)cmd->value) != ESP_OK) {
+        return false;
+    }
+#if CONFIG_APP_WEB_ENABLE
+    svc_web_note_setting(SVC_WEB_WAKE_TH, (uint16_t)cmd->value);
+#endif
+    *save = (app_config_save_t){
+        .ns = STORAGE_NS_KWS, .key = STORAGE_KEY_WAKE_TH, .value = (uint32_t)cmd->value, .bytes = 2};
+    return true;
+}
+
+static bool take_volume(const app_wiring_t *w, const device_cmd_t *cmd, app_config_save_t *save)
+{
+#if CONFIG_APP_SPEAKER_ENABLE
+    if (cmd->value < CONFIG_APP_VOLUME_MIN_PERCENT || cmd->value > VOLUME_FULL_PERCENT) { return false; }
+    svc_speak_set_volume((uint8_t)cmd->value);
+#if CONFIG_APP_WEB_ENABLE
+    svc_web_note_setting(SVC_WEB_VOLUME, (uint16_t)cmd->value);
+#endif
+    // The new level sounds at once: the page's volume test is this tone (KEHOACH 10.7).
+    beep(w, APP_TONE_WAKE);
+    *save = (app_config_save_t){
+        .ns = STORAGE_NS_SPEAK, .key = STORAGE_KEY_VOLUME, .value = (uint32_t)cmd->value, .bytes = 1};
+    return true;
+#else
+    (void)w;
+    (void)cmd;
+    (void)save;
+    return false;
+#endif
+}
+
+// The server and the board's page send the same four keys (KEHOACH 7.3, 10.7).
 static void set_config(const app_wiring_t *w, const device_cmd_t *cmd)
 {
     const bool given = cmd->has_key && cmd->has_value;
     app_config_save_t save = {0};
     const bool taken = given && ((strcmp(cmd->key, "afe/ns_engine") == 0 && take_ns_engine(cmd, &save)) ||
-                                 (strcmp(cmd->key, "web/pin") == 0 && take_web_pin(cmd, &save)));
+                                 (strcmp(cmd->key, "web/pin") == 0 && take_web_pin(cmd, &save)) ||
+                                 (strcmp(cmd->key, "kws/wake_th") == 0 && take_wake(cmd, &save)) ||
+                                 (strcmp(cmd->key, "speak/volume") == 0 && take_volume(w, cmd, &save)));
     if (!taken) {
         raise_error(w, 0, APP_CODE_CONFIG_REFUSED, NULL);
         return;
@@ -850,15 +890,31 @@ static TaskHandle_t s_handle[TASK_COUNT];
 
 static void save_config(const app_wiring_t *w, const app_config_save_t *save)
 {
-    const esp_err_t err = save->bytes == sizeof(uint32_t)
-                              ? sys_storage_set_u32(save->ns, save->key, save->value)
-                              : sys_storage_set_u8(save->ns, save->key, (uint8_t)save->value);
+    const esp_err_t err =
+        save->bytes == sizeof(uint32_t)   ? sys_storage_set_u32(save->ns, save->key, save->value)
+        : save->bytes == sizeof(uint16_t) ? sys_storage_set_u16(save->ns, save->key, (uint16_t)save->value)
+                                          : sys_storage_set_u8(save->ns, save->key, (uint8_t)save->value);
     if (err != ESP_OK) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
     ESP_LOGI(TAG, "%s/%s %u saved: %s", save->ns, save->key, (unsigned)save->value, esp_err_to_name(err));
 }
 
 #if CONFIG_APP_WEB_ENABLE
-static void start_web(const app_wiring_t *w, const char *device_id)
+static svc_web_settings_t web_settings(void)
+{
+    svc_web_settings_t settings = {.wake_permille = CONFIG_SVC_LISTEN_WAKE_PERMILLE,
+                                   .wake_min_permille = CONFIG_APP_WAKE_MIN_PERMILLE,
+                                   .wake_max_permille = CONFIG_APP_WAKE_MAX_PERMILLE,
+                                   .volume_percent = VOLUME_FULL_PERCENT,
+                                   .volume_min_percent = CONFIG_APP_VOLUME_MIN_PERCENT};
+    (void)sys_storage_get_u16(STORAGE_NS_KWS, STORAGE_KEY_WAKE_TH, &settings.wake_permille);
+    settings.wake_seed_permille = settings.wake_permille;
+    (void)sys_storage_get_u16(STORAGE_NS_KWS, STORAGE_KEY_WAKE_SEED, &settings.wake_seed_permille);
+    (void)sys_storage_get_u8(STORAGE_NS_SPEAK, STORAGE_KEY_VOLUME, &settings.volume_percent);
+    return settings;
+}
+
+// Ahead of any address: the board's own Wi-Fi needs the page while it has no network (KEHOACH 7.2).
+static void start_web(const app_wiring_t *w, const char *device_id, const status_t *report)
 {
     uint32_t pin = 0;
     if (sys_storage_get_u32(STORAGE_NS_WEB, STORAGE_KEY_WEB_PIN, &pin) != ESP_OK) { pin = 0; }
@@ -869,16 +925,88 @@ static void start_web(const app_wiring_t *w, const char *device_id)
         .result = w->result,
         .done = w->sample_done,
         .speak = w->speak,
+        .wifi = w->wifi,
+        .cmd = w->cmd,
+        .claim = w->claim,
         .device_id = device_id,
+        .fw = esp_app_get_description()->version,
+        .models = report->has_models ? report->models : NULL,
+        .vision_image = report->has_vision ? report->vision : NULL,
         .pin = pin,
+        .settings = web_settings(),
     };
-    const esp_err_t err = svc_web_init(&web);
+    esp_err_t err = svc_web_init(&web);
+    if (err == ESP_OK) {
+        char ap_ssid[NET_WIFI_SSID_BYTES + 1];
+        const size_t named = strlen(device_id);
+        snprintf(ap_ssid, sizeof(ap_ssid), AP_PREFIX "%.*s", AP_SUFFIX_CHARS,
+                 named >= AP_SUFFIX_CHARS ? device_id + named - AP_SUFFIX_CHARS : device_id);
+        err = net_wifi_enable_setup(ap_ssid);
+    }
     if (err != ESP_OK) { ESP_LOGE(TAG, "no board page: %s", esp_err_to_name(err)); }
     ESP_LOGI(TAG, "board page: internal %u B free, %u B largest block",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 }
+
+static void serve_page_wifi(const app_wiring_t *w)
+{
+    app_wifi_req_t request;
+    if (xQueueReceive(w->wifi, &request, 0) != pdTRUE) { return; }
+    const esp_err_t err =
+        request.op == APP_WIFI_JOIN ? net_wifi_try(request.ssid, request.password) : net_wifi_scan();
+    memset(&request, 0, sizeof(request));
+    if (err != ESP_OK) { ESP_LOGW(TAG, "the page's Wi-Fi ask: %s", esp_err_to_name(err)); }
+}
 #endif
+
+// Written only once the network gave an address, so a typo never strands the board (KEHOACH 7.2).
+static void keep_network(const app_wiring_t *w, const net_wifi_join_t *joined)
+{
+    esp_err_t err = sys_storage_set_str(STORAGE_NS_WIFI, STORAGE_KEY_SSID, joined->ssid);
+    if (err == ESP_OK) {
+        err = joined->password[0] != '\0'
+                  ? sys_storage_set_str(STORAGE_NS_WIFI, STORAGE_KEY_PASS, joined->password)
+                  : sys_storage_erase(STORAGE_NS_WIFI, STORAGE_KEY_PASS);
+    }
+    ESP_LOGI(TAG, "wifi %s kept: %s", joined->ssid, esp_err_to_name(err));
+    if (err != ESP_OK) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
+}
+
+static void tend_wifi(const app_wiring_t *w, int64_t now, int64_t *poll_at)
+{
+#if CONFIG_APP_WEB_ENABLE
+    serve_page_wifi(w);
+#endif
+    net_wifi_join_t joined;
+    if (net_wifi_tend(&joined)) { keep_network(w, &joined); }
+    memset(&joined, 0, sizeof(joined));
+    net_wifi_state_t state;
+    net_wifi_state(&state);
+    if (state.ssid[0] != '\0' || state.trying || now < *poll_at) { return; }
+    // A network typed on the console is read here while none is saved (KEHOACH 7.2).
+    *poll_at = now + (int64_t)CRED_POLL_MS * US_PER_MS;
+    if (net_wifi_apply() == ESP_OK) { ESP_LOGI(TAG, "wifi/ssid found"); }
+}
+
+static bool start_mqtt(const net_mqtt_config_t *mqtt, bool named, int64_t now, int64_t *poll_at)
+{
+    if (now < *poll_at) { return false; }
+    if (*poll_at == 0) {
+        ESP_LOGI(TAG, "link up: internal %u B free, %u B largest block",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    }
+    const bool first = *poll_at == 0;
+    *poll_at = now + (int64_t)CRED_POLL_MS * US_PER_MS;
+    const esp_err_t err = named ? net_mqtt_start(mqtt) : ESP_ERR_INVALID_STATE;
+    if (err == ESP_ERR_NOT_FOUND) {
+        if (first) { ESP_LOGW(TAG, "no device/mqtt_uri yet: nvs set device mqtt_uri mqtt://<broker>:1883"); }
+        return false;
+    }
+    if (err != ESP_OK) { ESP_LOGE(TAG, "mqtt: %s, running without a broker", esp_err_to_name(err)); }
+    return true;
+}
 
 static void net_task(void *arg)
 {
@@ -886,32 +1014,17 @@ static void net_task(void *arg)
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
     char device_id[GEN_TOPIC_DEVICE_ID_MAX + 1];
     const bool named = sys_storage_device_id(device_id, sizeof(device_id)) == ESP_OK;
-    esp_err_t err = net_wifi_init(w->system, named ? device_id : NULL);
-    bool told = false;
-    for (err = err == ESP_OK ? net_wifi_apply() : err; err == ESP_ERR_NOT_FOUND; err = net_wifi_apply()) {
-        if (!told) {
-            ESP_LOGW(TAG, "no wifi/ssid yet: type wifi set <ssid> <pass> on the console");
-            told = true;
-        }
-        esp_task_wdt_reset();
-        vTaskDelay(pdMS_TO_TICKS(CRED_POLL_MS));
-    }
-    if (err != ESP_OK) { ESP_LOGE(TAG, "wifi: %s, running without a network", esp_err_to_name(err)); }
-    while (err == ESP_OK &&
-           (xEventGroupWaitBits(w->system, APP_BIT_WIFI_OK, pdFALSE, pdTRUE, pdMS_TO_TICKS(LINK_WAIT_MS)) &
-            APP_BIT_WIFI_OK) == 0) {
-        esp_task_wdt_reset();
-    }
-    if (err == ESP_OK) {
-        ESP_LOGI(TAG, "link up: internal %u B free, %u B largest block",
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
-    }
-#if CONFIG_APP_WEB_ENABLE
-    if (err == ESP_OK) { start_web(w, named ? device_id : ""); }
-#endif
     status_t report;
     app_health_status(&report);
+    const esp_err_t up = net_wifi_init(w->system, named ? device_id : NULL);
+#if CONFIG_APP_WEB_ENABLE
+    if (up == ESP_OK) { start_web(w, named ? device_id : "", &report); }
+#endif
+    const esp_err_t saved = up == ESP_OK ? net_wifi_apply() : up;
+    if (saved == ESP_ERR_NOT_FOUND) { ESP_LOGW(TAG, "no wifi/ssid yet: the page or wifi set <ssid> <pass>"); }
+    if (saved != ESP_OK && saved != ESP_ERR_NOT_FOUND) {
+        ESP_LOGE(TAG, "wifi: %s, running without a network", esp_err_to_name(saved));
+    }
     const net_mqtt_config_t mqtt = {.device_id = device_id,
                                     .fw_version = esp_app_get_description()->version,
                                     .system = w->system,
@@ -922,21 +1035,18 @@ static void net_task(void *arg)
                                     .ota = w->ota,
                                     .plan = w->plan,
                                     .result = w->result,
+                                    .claim = w->claim,
                                     .report = &report};
-    told = false;
-    for (err = err == ESP_OK && named ? net_mqtt_start(&mqtt) : ESP_ERR_INVALID_STATE;
-         err == ESP_ERR_NOT_FOUND; err = net_mqtt_start(&mqtt)) {
-        if (!told) {
-            ESP_LOGW(TAG, "no device/mqtt_uri yet: nvs set device mqtt_uri mqtt://<broker>:1883");
-            told = true;
-        }
-        esp_task_wdt_reset();
-        vTaskDelay(pdMS_TO_TICKS(CRED_POLL_MS));
-    }
-    if (err != ESP_OK) { ESP_LOGE(TAG, "mqtt: %s, running without a broker", esp_err_to_name(err)); }
+    bool mqtt_started = false;
+    int64_t wifi_poll_at = 0;
+    int64_t mqtt_poll_at = 0;
     for (;;) {
         app_config_save_t save;
         if (xQueueReceive(w->config, &save, pdMS_TO_TICKS(NET_SERVE_MS)) == pdTRUE) { save_config(w, &save); }
+        const int64_t now = esp_timer_get_time();
+        if (up == ESP_OK) { tend_wifi(w, now, &wifi_poll_at); }
+        const bool linked = (xEventGroupGetBits(w->system) & APP_BIT_WIFI_OK) != 0;
+        if (!mqtt_started && linked) { mqtt_started = start_mqtt(&mqtt, named, now, &mqtt_poll_at); }
         app_ota_step(w->ota, w->system);
         esp_task_wdt_reset();
     }

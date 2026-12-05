@@ -21,6 +21,7 @@
 #define STORAGE_NS_SPEAKER "speaker"
 #define STORAGE_NS_OTA "ota"
 #define STORAGE_NS_WEB "web"
+#define STORAGE_NS_SPEAK "speak"
 
 #define STORAGE_KEY_SSID "ssid"                       // str
 #define STORAGE_KEY_PASS "pass"                       // str
@@ -53,7 +54,8 @@
 #define STORAGE_KEY_LAST_OTA_RESULT "last_ota_result" // u8
 #define STORAGE_KEY_FW_VALID "fw_valid"               // u8
 #define STORAGE_KEY_SPK_CHIP "chip"                   // u8, chip path's speaker check on
-#define STORAGE_KEY_WEB_PIN "pin"                     // u32, 6 digits; 0: the board page opens nothing
+#define STORAGE_KEY_WEB_PIN "pin"                     // u32, 6 digits; 0: the page has only first run
+#define STORAGE_KEY_VOLUME "volume"                   // u8, percent of full level
 #define STORAGE_KEY_SPK_SERVER "server"               // u8, server path's on
 #define STORAGE_KEY_SPK_TPL "tpl"                     // blob, the one-person layout: erased at boot
 #define STORAGE_KEY_SPK_TPL_MODEL "tpl_model"         // u32, the one-person layout: erased at boot

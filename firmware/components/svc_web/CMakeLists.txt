@@ -1,13 +1,13 @@
 set(srcs "")
 if(CONFIG_APP_WEB_ENABLE)
-    list(APPEND srcs "src/svc_web.c")
+    list(APPEND srcs "src/svc_web.c" "src/captive_dns.c")
 endif()
 
 idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS "include"
     REQUIRES common
-    PRIV_REQUIRES esp_http_server esp_timer net_mqtt
+    PRIV_REQUIRES esp_http_server esp_netif esp_timer lwip net_mqtt net_wifi
 )
 
 if(CONFIG_APP_WEB_ENABLE)

@@ -49,7 +49,7 @@ typedef struct {
     const char *ns;  // a STORAGE_NS_* literal
     const char *key; // a STORAGE_KEY_* literal
     uint32_t value;
-    uint8_t bytes; // 1 or 4: the key's NVS type
+    uint8_t bytes; // 1, 2 or 4: the key's NVS type
 } app_config_save_t;
 
 typedef struct {
@@ -78,6 +78,8 @@ typedef struct {
     QueueHandle_t plan;             // q_plan: sample_plan_t, overwritten; NULL without the page
     QueueHandle_t result;           // q_result: sample_result_t, PSRAM; NULL without the page
     QueueHandle_t sample_done;      // q_web: app_sample_done_t, PSRAM; NULL without the page
+    QueueHandle_t wifi;             // q_wifi: app_wifi_req_t, PSRAM; NULL without the page
+    QueueHandle_t claim;            // q_claim: claim_offer_t; NULL without the page
     EventGroupHandle_t system;      // eg_system: app_system_bit_t
     app_afe_stats_t *afe_stats;     // s_afe_stats, copied under afe_stats_lock only
     portMUX_TYPE *afe_stats_lock;

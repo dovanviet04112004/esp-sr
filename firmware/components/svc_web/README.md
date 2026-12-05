@@ -1,17 +1,23 @@
 # `svc_web` — L4
 
 Trang của chính board C (KẾ HOẠCH §10.7): `esp_http_server` phục vụ trang nén trong flash, một WebSocket đẩy `web_state`
-ra và nhận `web_action` vào, không hỏi mật khẩu; mật khẩu cài đặt (`web/pin`) mở một phiên cho phần Cài đặt. Khuôn tin là
-`contracts/schema/web_*`, đọc ghi qua `net_mqtt`.
-Bấm **Thu** đẩy yêu cầu `SAMPLE` vào `q_vision` như một mục nhật ký không ảnh (KẾ HOẠCH §3.19); **Dừng** bật
-`APP_BIT_NOTE_STOP`. Component không tự tạo task: `trang_task` của `main` gọi `svc_web_step`, task của máy chủ là của
-thư viện.
+ra và nhận `web_action` vào. Khuôn tin là `contracts/schema/web_*`, đọc ghi qua `net_mqtt`. Component không tự tạo task:
+`trang_task` của `main` gọi `svc_web_step`, task của máy chủ là của thư viện.
 
-- Một trang mỗi lúc: trang mới chiếm WebSocket của trang cũ. Sai mật khẩu cài đặt 5 lần thì khoá 5 phút; phiên Cài đặt
-  hết hạn sau 30 phút không dùng.
-- Việc thu lấy từ `q_plan` (bản mới nhất), kết quả từ `q_result`, số phận lần thu trên board từ `q_web`
-  (`svc_capture`).
-- Ngăn xếp của máy chủ, trạng thái và bộ đệm JSON ở PSRAM; mã PIN mới đi qua `q_config` cho `net_task` ghi NVS.
+- **Thu** đẩy yêu cầu `SAMPLE` vào `q_vision` như một mục nhật ký không ảnh (KẾ HOẠCH §3.19); **Dừng** bật
+  `APP_BIT_NOTE_STOP`. Hai việc này không hỏi mật khẩu.
+- Board có mật khẩu cài đặt (`web/pin`) thì `SCAN`, `JOIN`, `CLAIM`, `SET` mang `token` của `POST /api/login`; phiên 30
+  phút, gia hạn mỗi lần dùng; sai 5 lần thì khoá 5 phút. Board chưa có mật khẩu thì trang chỉ có các bước Lần đầu.
+- `SCAN`, `JOIN` vào `q_wifi` cho `net_task`; `SET` thành `SET_CONFIG` vào `q_cmd` cho `dieu_task`, như máy chủ gửi;
+  `CLAIM` gửi `up/claim` qua `net_mqtt`, lời trả lời về `q_claim`.
+- Wi-Fi riêng bật thì `src/captive_dns.c` trả lời DNS (UDP 53) mọi tên về địa chỉ của board, còn đường lạ trả 302 về
+  trang, để điện thoại tự mở trang.
+- Một trang mỗi lúc: trang mới chiếm WebSocket của trang cũ; `web_state` đẩy khi một phần đổi và mỗi 5 s.
+- Việc thu lấy từ `q_plan` (bản mới nhất), kết quả từ `q_result`, số phận lần thu trên board từ `q_web` (`svc_capture`);
+  mạng và các mạng quét được đọc từ `net_wifi`.
+- Ngăn xếp của máy chủ, trạng thái và bộ đệm JSON ở PSRAM; mật khẩu cài đặt và giá trị cài đặt đi qua `q_config` cho
+  `net_task` ghi NVS.
 - Trang ở `www/index.html`, nén gzip lúc dựng.
-- Phụ thuộc: `common`, `net_mqtt` (khuôn `web_*`, `sample_plan`, `sample_result`), `esp_http_server`.
+- Phụ thuộc: `common`, `net_mqtt` (khuôn `web_*`, `sample_plan`, `sample_result`, `claim_offer`), `net_wifi`,
+  `esp_http_server`, `esp_netif`, `lwip`.
 - `APP_WEB_ENABLE` tắt (mặc định chỉ bật trên board C có camera) thì component rỗng.
