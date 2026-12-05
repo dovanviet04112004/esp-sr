@@ -10,8 +10,11 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Length,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
   ValidateNested,
 } from "class-validator";
@@ -116,6 +119,16 @@ export class DeviceView {
     description: "Danh sách người nói board giữ, đúng như up/speakers: version, check, mỗi người có dấu giọng chưa (KẾ HOẠCH §3.17)",
   })
   roster!: object | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      "Wi-Fi của board đúng như up/wifi: mạng đang nối và thông tin của nó, mạng đã nhớ, mạng nghe được, kết quả lệnh Wi-Fi từ xa gần nhất (KẾ HOẠCH §10.6)",
+  })
+  wifi!: object | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Âm lượng board đang chạy, phần trăm, theo heartbeat mới nhất", example: 80 })
+  volumePercent!: number | null;
 
   @ApiPropertyOptional({ type: DeviceCommandSetView, nullable: true, description: "Bộ lệnh đã gửi tới board, nếu có" })
   commandSet!: DeviceCommandSetView | null;
@@ -409,6 +422,38 @@ export class SetConfigDto {
   @ApiProperty({ description: "Giá trị số nguyên; khoá nào nhận giá trị nào do board quyết, không nhận thì nó báo CONFIG_REFUSED", example: 1 })
   @IsInt()
   value!: number;
+}
+
+export class SetVolumeDto {
+  @ApiProperty({ minimum: 0, maximum: 100, description: "Âm lượng, phần trăm; board giữ ở mức sàn APP_VOLUME_MIN_PERCENT nếu thấp hơn", example: 70 })
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  value!: number;
+}
+
+export class WifiJoinDto {
+  @ApiProperty({ minLength: 1, maxLength: 32, description: "Tên mạng Wi-Fi 2,4 GHz", example: "Nhà anh Ba" })
+  @IsString()
+  @Length(1, 32)
+  ssid!: string;
+
+  @ApiPropertyOptional({
+    maxLength: 64,
+    description: "Mật khẩu, chữ ASCII in được; bỏ trống cho mạng mở hay mạng board đã nhớ. api không lưu, không log, không ghi kiểm toán",
+    example: "matkhau123",
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[ -~]{0,64}$/)
+  password?: string;
+}
+
+export class WifiForgetDto {
+  @ApiProperty({ minLength: 1, maxLength: 32, description: "Tên mạng board đã nhớ; không được là mạng đang nối", example: "Nhà cũ" })
+  @IsString()
+  @Length(1, 32)
+  ssid!: string;
 }
 
 export class WebPinView {

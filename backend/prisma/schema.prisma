@@ -188,6 +188,9 @@ model DeviceSnapshot {
   telemetryAt DateTime?
   roster      Json?
   rosterAt    DateTime?
+  /// The board's Wi-Fi as up/wifi last told it (KEHOACH 10.6): held, remembered and heard networks, the last order from afar
+  wifi        Json?
+  wifiAt      DateTime?
   device      Device    @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 }
 

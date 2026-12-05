@@ -155,6 +155,25 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     return this.order(deviceId, { op: "SET_TIME", utcMs: Date.now() }, viewer, AUDIT_ACTIONS.DEVICE_SET_TIME, {});
   }
 
+  /** The owner's volume from afar, through the server's SET_CONFIG path (KEHOACH 10.6). */
+  async setVolume(deviceId: string, value: number, viewer: Viewer): Promise<SentView> {
+    return this.order(deviceId, { op: "SET_CONFIG", key: "speak/volume", value }, viewer, AUDIT_ACTIONS.DEVICE_VOLUME, { value });
+  }
+
+  /** A Wi-Fi order from afar to a board with a page; the password, if any, goes to the board alone, never to the audit. */
+  async wifi(deviceId: string, order: "SCAN" | "JOIN" | "FORGET", viewer: Viewer, ssid?: string, password?: string): Promise<SentView> {
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { board: true } });
+    if (!device) {
+      throw new NotFoundException("DEVICE_NOT_FOUND");
+    }
+    if (!device.board || !this.pageBoards.has(device.board)) {
+      throw new ConflictException("BOARD_NO_PAGE");
+    }
+    const command: DeviceCmdPayload =
+      order === "SCAN" ? { op: "WIFI_SCAN" } : order === "JOIN" ? { op: "WIFI_JOIN", ssid, ...(password ? { password } : {}) } : { op: "WIFI_FORGET", ssid };
+    return this.order(deviceId, command, viewer, AUDIT_ACTIONS.DEVICE_WIFI, { order, ...(ssid ? { ssid } : {}) });
+  }
+
   async setConfig(deviceId: string, key: string, value: number, viewer: Viewer): Promise<SentView> {
     return this.order(deviceId, { op: "SET_CONFIG", key, value }, viewer, AUDIT_ACTIONS.DEVICE_SET_CONFIG, { key, value });
   }

@@ -22,6 +22,9 @@ import {
   ListDevicesDto,
   SentView,
   SetConfigDto,
+  SetVolumeDto,
+  WifiForgetDto,
+  WifiJoinDto,
   UpdateDeviceDto,
   UpdateDevicesDto,
   UpdatedDevicesView, WebPinView } from "./dto/device.dto.js";
@@ -173,6 +176,67 @@ export class DevicesController {
   @ApiErrors(HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
   setTime(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<SentView> {
     return this.ops.setTime(deviceId, viewer);
+  }
+
+  @Post(":deviceId/volume")
+  @Scoped("device", "deviceId")
+  @AuditedInService()
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: "Đổi âm lượng của board từ xa",
+    description:
+      "Chủ board và quản trị. Gửi SET_CONFIG speak/volume; board áp dụng, kêu một tiếng ở mức mới và báo mức đang chạy ở volumePercent " +
+      "của heartbeat (KẾ HOẠCH §10.6). Board offline thì DEVICE_OFFLINE.",
+  })
+  @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
+  setVolume(@Param("deviceId") deviceId: string, @Body() body: SetVolumeDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
+    return this.ops.setVolume(deviceId, body.value, viewer);
+  }
+
+  @Post(":deviceId/wifi/scan")
+  @Scoped("device", "deviceId")
+  @AuditedInService()
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: "Bảo board quét Wi-Fi từ xa",
+    description: "Chủ board và quản trị, chỉ board có trang (RECORDING_BOARDS), không thì BOARD_NO_PAGE. Kết quả về up/wifi, đẩy qua socket (KẾ HOẠCH §10.6).",
+  })
+  @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
+  @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
+  wifiScan(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<SentView> {
+    return this.ops.wifi(deviceId, "SCAN", viewer);
+  }
+
+  @Post(":deviceId/wifi/join")
+  @Scoped("device", "deviceId")
+  @AuditedInService()
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: "Bảo board nối một mạng Wi-Fi khác, từ xa",
+    description:
+      "Chủ board và quản trị, chỉ board có trang. Board thử mạng mới và chỉ giữ khi nối lại được broker trong NET_WIFI_REMOTE_KEEP_S, " +
+      "không thì quay về mạng cũ; kết quả (OK, WRONG_PASSWORD, NO_NETWORK, TIMEOUT, NO_SERVER, BUSY) về last của up/wifi (KẾ HOẠCH §7.2, " +
+      "§10.6). Mật khẩu chỉ đi xuống board: không lưu, không log, dòng kiểm toán chỉ ghi tên mạng.",
+  })
+  @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
+  wifiJoin(@Param("deviceId") deviceId: string, @Body() body: WifiJoinDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
+    return this.ops.wifi(deviceId, "JOIN", viewer, body.ssid, body.password);
+  }
+
+  @Post(":deviceId/wifi/forget")
+  @Scoped("device", "deviceId")
+  @AuditedInService()
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: "Bảo board quên một mạng đã nhớ, từ xa",
+    description: "Chủ board và quản trị, chỉ board có trang. Mạng đang nối không quên được từ xa: board trả REFUSED ở last của up/wifi (KẾ HOẠCH §7.2).",
+  })
+  @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
+  wifiForget(@Param("deviceId") deviceId: string, @Body() body: WifiForgetDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
+    return this.ops.wifi(deviceId, "FORGET", viewer, body.ssid);
   }
 
   @Post(":deviceId/config")

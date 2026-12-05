@@ -31,6 +31,7 @@ describe("orders to one board on down/cmd and the server's clock (e2e)", () => {
   const sent: { topic: string; deviceId: string; payload: DeviceCmdPayload }[] = [];
 
   const as = (who: Who) => ({
+    get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
   });
   const orders = (deviceId: string) => sent.filter((one) => one.topic === "cmd" && one.deviceId === deviceId).map((one) => one.payload);
@@ -124,5 +125,52 @@ describe("orders to one board on down/cmd and the server's clock (e2e)", () => {
     const handed = orders(board).slice(before).filter((one) => one.op === "SET_TIME");
     assert.equal(handed.length, 1, "a board of a kind with a page gets its PIN too; the clock goes once");
     assert.ok(Math.abs((handed[0]?.utcMs ?? 0) - Date.now()) < CLOCK_SLACK_MS);
+  });
+
+  it("lets the owner set the volume and the Wi-Fi from afar, keeps the password out of the audit, and shows what the board told", async () => {
+    const before = orders(boards.online).length;
+    assert.equal((await as("owner").post(`/api/devices/${boards.online}/volume`).send({ value: 60 })).status, 202);
+    assert.equal((await as("owner").post(`/api/devices/${boards.online}/volume`).send({ value: 101 })).status, 400);
+    assert.equal((await as("owner").post(`/api/devices/${boards.online}/wifi/scan`)).status, 202);
+    const join = await as("owner").post(`/api/devices/${boards.online}/wifi/join`).send({ ssid: "Nhà Mới", password: "bi-mat-123" });
+    assert.equal(join.status, 202, join.text);
+    assert.equal((await as("owner").post(`/api/devices/${boards.online}/wifi/forget`).send({ ssid: "Nhà Cũ" })).status, 202);
+    assert.deepEqual(orders(boards.online).slice(before), [
+      { op: "SET_CONFIG", key: "speak/volume", value: 60 },
+      { op: "WIFI_SCAN" },
+      { op: "WIFI_JOIN", ssid: "Nhà Mới", password: "bi-mat-123" },
+      { op: "WIFI_FORGET", ssid: "Nhà Cũ" },
+    ]);
+    const trail = await db.auditLog.findMany({ where: { subjectId: boards.online, action: { in: ["device.volume", "device.wifi"] } } });
+    assert.equal(trail.length, 4);
+    assert.ok(!JSON.stringify(trail.map((one) => one.meta)).includes("bi-mat-123"), "the Wi-Fi password never reaches the audit");
+    assert.equal((await as("other").post(`/api/devices/${boards.online}/wifi/scan`)).status, 404, "another person's board answers as missing");
+    assert.equal((await as("owner").post(`/api/devices/${boards.offline}/wifi/scan`)).body.message, "BOARD_NO_PAGE");
+    assert.equal((await as("owner").post(`/api/devices/${boards.offline}/volume`).send({ value: 50 })).body.message, "DEVICE_OFFLINE");
+
+    const told = {
+      deviceId: boards.online,
+      joined: true,
+      ssid: "Nhà Ba",
+      ip: "192.168.1.23",
+      rssiDbm: -48,
+      known: [{ ssid: "Nhà Ba", secure: true }],
+      networks: [{ ssid: "Quán", rssiDbm: -70, secure: false }],
+      scanning: false,
+      last: { op: "JOIN", ssid: "Nhà Mới", result: "NO_SERVER" },
+    };
+    await mqtt.ingest(`sr/${boards.online}/up/wifi`, Buffer.from(JSON.stringify(told)), true, new Date());
+    await mqtt.ingest(
+      `sr/${boards.online}/up/heartbeat`,
+      Buffer.from(JSON.stringify({ deviceId: boards.online, fw: "0.1.2", uptimeS: 60, heapInternalFree: 40000, heapInternalMin: 20000,
+        dmaOverflows: 0, framesDropped: 0, cleanDropped: 0, eventsDropped: 0, volumePercent: 60 })),
+      false,
+      new Date(),
+    );
+    const seen = await as("owner").get(`/api/devices/${boards.online}`);
+    assert.equal(seen.status, 200, seen.text);
+    assert.deepEqual(seen.body.wifi, told);
+    assert.equal(seen.body.volumePercent, 60, "the owner sees the volume though the heartbeat is staff's");
+    assert.equal(seen.body.heartbeat, null);
   });
 });

@@ -10,6 +10,7 @@ import type { SensorsPayload } from "../../common/generated/sensors.js";
 import type { SpeakerRosterPayload } from "../../common/generated/speaker_roster.js";
 import type { StatusPayload } from "../../common/generated/status.js";
 import type { TelemetryPayload } from "../../common/generated/telemetry.js";
+import type { WifiStatePayload } from "../../common/generated/wifi_state.js";
 import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { deviceScope } from "../../common/guards/scope.guard.js";
@@ -86,6 +87,11 @@ function reachOf(owner: Pick<User, "id" | "name" | "email" | "phone">): DeviceOw
   return { id: owner.id, name: owner.name, email: owner.email, phone: owner.email ? null : owner.phone };
 }
 
+function numberIn(body: Prisma.JsonValue | undefined, key: string): number | null {
+  const value = body && typeof body === "object" && !Array.isArray(body) ? body[key] : undefined;
+  return typeof value === "number" ? value : null;
+}
+
 function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
   return {
     deviceId: device.deviceId,
@@ -105,6 +111,8 @@ function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
     heartbeat: (device.snapshot?.heartbeat as object | null) ?? null,
     sensors: (device.snapshot?.sensors as object | null) ?? null,
     roster: (device.snapshot?.roster as object | null) ?? null,
+    wifi: (device.snapshot?.wifi as object | null) ?? null,
+    volumePercent: numberIn(device.snapshot?.heartbeat, "volumePercent"),
     commandSet: device.commandSet ? { id: device.commandSet.id, name: device.commandSet.name } : null,
     commandsVersion: device.commandsVersion,
     commandsSentAt: device.commandsSentAt?.toISOString() ?? null,
@@ -381,6 +389,15 @@ export class DevicesService {
   async onRoster(message: BoardMessage<SpeakerRosterPayload>): Promise<void> {
     const touched = await this.touch(message, {}, !message.retained);
     await this.snap(message.deviceId, { roster: message.payload as unknown as Prisma.InputJsonValue, rosterAt: message.receivedAt });
+    const device = await this.db.device.findUnique({ where: { deviceId: touched.deviceId }, include: HELD });
+    this.announce("device", device ?? touched);
+  }
+
+  // Like the roster, the broker's kept copy at start is the board's Wi-Fi as it last told it, not a sign it spoke now.
+  @OnEvent(BOARD_EVENT.wifi, LOUD)
+  async onWifi(message: BoardMessage<WifiStatePayload>): Promise<void> {
+    const touched = await this.touch(message, {}, !message.retained);
+    await this.snap(message.deviceId, { wifi: message.payload as unknown as Prisma.InputJsonValue, wifiAt: message.receivedAt });
     const device = await this.db.device.findUnique({ where: { deviceId: touched.deviceId }, include: HELD });
     this.announce("device", device ?? touched);
   }
