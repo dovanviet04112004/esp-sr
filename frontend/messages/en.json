@@ -1853,7 +1853,11 @@
     "peopleSearch": "Search by name or code",
     "recordedHere": "recorded on this board",
     "eachOrder": "Reading order: {order}",
-    "progressAt": "At {style} · {done}/{total} recordings"
+    "progressAt": "At {style} · {done}/{total} recordings",
+    "assignAnyTitle": "Give recording work",
+    "toPhrases": "Add phrases on the Phrases page",
+    "peopleEmpty": "Nobody has a valid consent yet.",
+    "toSpeakers": "Add speakers"
   },
   "boardSettings": {
     "title": "Board settings",

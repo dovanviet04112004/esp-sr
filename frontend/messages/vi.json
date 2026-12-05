@@ -1853,7 +1853,11 @@
     "peopleSearch": "Tìm theo tên hay mã",
     "recordedHere": "đã thu ở board này",
     "eachOrder": "Thứ tự đọc: {order}",
-    "progressAt": "Đang ở kiểu {style} · {done}/{total} lần thu"
+    "progressAt": "Đang ở kiểu {style} · {done}/{total} lần thu",
+    "assignAnyTitle": "Giao thu",
+    "toPhrases": "Thêm câu ở trang Câu cần dạy",
+    "peopleEmpty": "Chưa ai có phiếu đồng ý còn hiệu lực.",
+    "toSpeakers": "Thêm người nói"
   },
   "boardSettings": {
     "title": "Cài đặt board",

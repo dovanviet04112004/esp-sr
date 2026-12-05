@@ -11,7 +11,8 @@ import { StylePicker, TakesPicker, useSampleWords, type SampleStyle, type Speake
 import { useSettled } from "@/components/ui/filter-bar";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { shownInline, useNotify } from "@/components/ui/notify";
-import { api } from "@/lib/api";
+import { Link } from "@/i18n/navigation";
+import { api, ApiError } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { SAMPLE_KEYS, type DeviceRow, type Page } from "@/lib/socket";
 
@@ -76,6 +77,7 @@ export function useRecordingBoards(enabled = true) {
 }
 
 const free = (one: Recorder) => one.consent === "VALID" && one.sessionId === null;
+const faultCode = (error: unknown) => (error instanceof ApiError ? error.code : null);
 
 /** Giao thu: who records on a board, which phrases, read in which styles and how many takes, said in full before
  *  anything is given (KEHOACH 10.7). Opened from a board it picks people; from the speakers list they are given. */
@@ -144,7 +146,9 @@ export function AssignToBoard({
   return (
     <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())} dismissDisabled={give.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
-        <LayerDialog.Title>{fixedBoard ? t("assignHereTitle", { board: boardName(board) }) : t("assignTitle", { count: speakerIds.length })}</LayerDialog.Title>
+        <LayerDialog.Title>
+          {fixedBoard ? t("assignHereTitle", { board: boardName(board) }) : given ? t("assignTitle", { count: given.length }) : t("assignAnyTitle")}
+        </LayerDialog.Title>
         <LayerDialog.Description>{t("assignLead")}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-6">
@@ -176,7 +180,7 @@ export function AssignToBoard({
               ))}
             </Radio.Group>
 
-            {seen ? <StylePicker picked={pickedStyles} onChange={setStyles} /> : <SkeletonLine minWidth={40} maxWidth={80} />}
+            {seen ? <StylePicker picked={pickedStyles} onChange={setStyles} /> : preview.isPending ? <SkeletonLine minWidth={40} maxWidth={80} /> : null}
             {seen ? <TakesPicker takes={pickedTakes} onChange={setTakes} /> : null}
 
             {seen ? (
@@ -199,7 +203,20 @@ export function AssignToBoard({
               </div>
             ) : null}
 
-            {preview.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(preview.error)} /> : null}
+            {preview.isError ? (
+              <Banner
+                variant="error"
+                icon={<WarningCircleIcon weight="fill" />}
+                title={faultOf(preview.error)}
+                description={
+                  faultCode(preview.error) === "PHRASES_NONE" ? (
+                    <Link href="/phrases" className="text-kumo-link hover:underline">
+                      {t("toPhrases")}
+                    </Link>
+                  ) : undefined
+                }
+              />
+            ) : null}
             {seen && speakerIds.length > 0 ? (
               <div className="flex flex-col gap-2">
                 <p className="m-0 text-pretty">{will.length > 0 ? t("willRecord", { count: will.length, board: boardName(board) }) : t("nobodyGoes")}</p>
@@ -264,7 +281,18 @@ function PeoplePicker({
             <SkeletonLine minWidth={30} maxWidth={60} />
           </li>
         ) : rows.length === 0 ? (
-          <li className="p-3 text-sm text-pretty text-kumo-subtle">{t("peopleNone")}</li>
+          <li className="p-3 text-sm text-pretty text-kumo-subtle">
+            {settled ? (
+              t("peopleNone")
+            ) : (
+              <>
+                {t("peopleEmpty")}{" "}
+                <Link href="/speakers" className="text-kumo-link hover:underline">
+                  {t("toSpeakers")}
+                </Link>
+              </>
+            )}
+          </li>
         ) : (
           rows.map((one) => {
             const mine = here.get(one.id);
