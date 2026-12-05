@@ -521,7 +521,12 @@
     "savedBehind": "{count, plural, one {# board} other {# boards}} using it lack the new edit: send it from the right column.",
     "renamed": "Command set renamed",
     "deleted": "Command set {name} deleted",
-    "created": "Command set {name} created"
+    "created": "Command set {name} created",
+    "removeMany": "Delete {count, plural, one {# set} other {# sets}}",
+    "removeManyTitle": "Delete {count, plural, one {# command set} other {# command sets}}?",
+    "removeManyWarn": "Sets no board uses go for good.{kept, plural, =0 {} one { # set still in use stays.} other { # sets still in use stay.}}",
+    "removedMany": "Deleted {count, plural, one {# command set} other {# command sets}}",
+    "removeNoneFree": "Every chosen set is still in use; send those boards another set before deleting."
   },
   "errors": {
     "RELEASE_NOT_FOUND": "There is no such build.",
@@ -609,7 +614,11 @@
     "GROUP_NOT_FOUND": "This group was not found.",
     "BOARD_NO_PAGE": "This kind of board has no recording page.",
     "BOARD_NO_OWNER": "The board has no owner, so it has no settings password.",
-    "SESSION_ON_BOARD": "This session records on a board, not from the browser."
+    "SESSION_ON_BOARD": "This session records on a board, not from the browser.",
+    "CONSENT_NONE": "This person has no consent left to revoke",
+    "WORK_CLOSED": "This recording work is already closed",
+    "WORK_NOT_FOUND": "This recording work was not found",
+    "USER_SELF": "You cannot lock your own account"
   },
   "users": {
     "title": "Accounts",
@@ -659,7 +668,13 @@
     "lockWarn": "This person can no longer sign in and every open session closes at once. It can be unlocked at any time.",
     "lockBoards": "{count, plural, =0 {This account owns no board.} one {This account owns # board; it keeps running, its owner just cannot look.} other {This account owns # boards; they keep running, their owner just cannot look.}}",
     "locked": "Account {who} locked",
-    "unlocked": "Account {who} unlocked"
+    "unlocked": "Account {who} unlocked",
+    "lockMany": "Lock {count, plural, one {# account} other {# accounts}}",
+    "lockManyTitle": "Lock {count, plural, one {# account} other {# accounts}}?",
+    "lockManyWarn": "They can no longer sign in and every open session ends now; their boards keep running. Your own account is never in the batch. They can be unlocked any time.",
+    "lockedMany": "Locked {count, plural, one {# account} other {# accounts}}",
+    "unlockMany": "Unlock {count, plural, one {# account} other {# accounts}}",
+    "unlockedMany": "Unlocked {count, plural, one {# account} other {# accounts}}"
   },
   "audit": {
     "title": "Audit trail",
@@ -1000,7 +1015,12 @@
     "ofChain": "Step {step} of {steps} of training run {chain}",
     "reason_CHAIN_STOPPED": "An earlier step of the chain did not finish, so this one did not run",
     "reason_RUN_UNCLEAR": "The training step did not make exactly one new run, so the chain could not tell which to hand on",
-    "reason_RELEASE_FAILED": "The machine could not send its images as builds; the step's log names the server's code"
+    "reason_RELEASE_FAILED": "The machine could not send its images as builds; the step's log names the server's code",
+    "cancelMany": "Cancel {count, plural, one {# job} other {# jobs}}",
+    "cancelManyTitle": "Cancel {count, plural, one {# job} other {# jobs}}?",
+    "cancelManyWarn": "Waiting jobs end now; running ones are asked to stop and their worker interrupts make. Half-done results are not kept.",
+    "cancelledMany": "Cancelled {count, plural, one {# job} other {# jobs}}",
+    "cancelNone": "Every chosen job has finished or is stopping."
   },
   "training": {
     "title": "Training",
@@ -1086,7 +1106,12 @@
     "step_pack": "Pack and release",
     "releasesTitle": "Builds",
     "releasesNone": "The Pack and release step sends each board's models image here once it has run.",
-    "releaseFound": "kept already"
+    "releaseFound": "kept already",
+    "cancelMany": "Cancel {count, plural, one {# run} other {# runs}}",
+    "cancelManyTitle": "Cancel {count, plural, one {# training run} other {# training runs}}?",
+    "cancelManyWarn": "The running step is asked to stop and the steps not started are cancelled. Half-done results are not kept.",
+    "cancelledMany": "Cancelled {count, plural, one {# training run} other {# training runs}}",
+    "cancelNone": "Every chosen run has finished or is stopping."
   },
   "captures": {
     "title": "Journal",
@@ -1375,7 +1400,22 @@
     "importSet": "Command set",
     "importGo": "Take phrases",
     "importNone": "No command set yet.",
-    "imported": "Added {added, plural, one {# phrase} other {# phrases}}{kept, plural, =0 {} other {, # already there}}"
+    "imported": "Added {added, plural, one {# phrase} other {# phrases}}{kept, plural, =0 {} other {, # already there}}",
+    "order": "Order",
+    "orderText": "By text",
+    "orderFewest": "Fewest accepted first",
+    "texts": "Phrases, one per line",
+    "textsHint": "Paste many lines to add many phrases at once; phrases already there stay as they are.",
+    "textsTooMany": "At most {max, number} phrases at once; split them up.",
+    "addMany": "Add {count, plural, one {# phrase} other {# phrases}}",
+    "turnOnMany": "Turn on {count, plural, one {# phrase} other {# phrases}}",
+    "turnOffMany": "Turn off {count, plural, one {# phrase} other {# phrases}}",
+    "turnedOnMany": "Turned on {count, plural, one {# phrase} other {# phrases}}",
+    "turnedOffMany": "Turned off {count, plural, one {# phrase} other {# phrases}}",
+    "removeMany": "Delete {count, plural, one {# phrase} other {# phrases}}",
+    "removeManyTitle": "Delete {count, plural, one {# phrase} other {# phrases}} without samples?",
+    "removeManyWarn": "Phrases without samples go for good and open sessions stop asking for them.{kept, plural, =0 {} one { # phrase with samples stays; it can only be turned off.} other { # phrases with samples stay; they can only be turned off.}}",
+    "removedMany": "Deleted {count, plural, one {# phrase} other {# phrases}}"
   },
   "speakers": {
     "title": "Recorders",
@@ -1453,7 +1493,15 @@
     "balanceTitle": "Voice balance",
     "balanceHint": "No voice given: {gender, number}; no region given: {region, number}. Press a bar to filter the list.",
     "voiceNone": "No voice given",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "revokeMany": "Revoke {count, plural, one {# person's consent} other {# people's consents}}",
+    "revokeManyTitle": "Revoke every consent of {count, plural, one {# person} other {# people}}?",
+    "revokeManyWarn": "They leave recording on every board and must agree again on a board to record more. Samples already kept stay until their voice is erased.",
+    "revokedMany": "Revoked the consents of {count, plural, one {# person} other {# people}}",
+    "eraseMany": "Erase {count, plural, one {# voice} other {# voices}}",
+    "eraseManyTitle": "Erase the voices of {count, plural, one {# person} other {# people}}?",
+    "eraseManyWarn": "Every sample and file of theirs goes for good, every consent is revoked and the names are removed; every dataset version holding these voices is withdrawn. The codes stay taken. This cannot be undone.",
+    "erasedMany": "Erased the voices of {count, plural, one {# person} other {# people}}"
   },
   "record": {
     "title": "Record",
@@ -1504,7 +1552,14 @@
     "personLead": "This person's samples",
     "slotsHint": "Press a coloured slot to hear its sample and what the machine heard.",
     "openPerson": "See the recorder",
-    "sampleTitle": "This slot's sample"
+    "sampleTitle": "This slot's sample",
+    "searchHint": "Search by board name or by a person who signed up",
+    "openNoMatch": "No work matches",
+    "openNoMatchHint": "Change the search, or clear it to see all open work.",
+    "closeMany": "Cancel {count, plural, one {# work} other {# works}}",
+    "closeManyTitle": "Cancel {count, plural, one {# recording work} other {# recording works}}?",
+    "closeManyWarn": "The boards get empty work and anyone recording stops; samples already recorded are kept.",
+    "closedMany": "Cancelled {count, plural, one {# recording work} other {# recording works}}"
   },
   "samples": {
     "allTitle": "All samples",
@@ -1787,7 +1842,15 @@
     "summary_RAM_LOW": "Lowest internal RAM under {kib} KiB",
     "summary_RSSI_WEAK": "Wi-Fi signal under {dbm} dBm",
     "summary_CAPTURE_STUCK": "A capture missing parts over {hours} hours",
-    "summary_OTA_FAILED": "An update fails"
+    "summary_OTA_FAILED": "An update fails",
+    "turnOnMany": "Turn on {count, plural, one {# rule} other {# rules}}",
+    "turnOffMany": "Turn off {count, plural, one {# rule} other {# rules}}",
+    "turnedOnMany": "Turned on {count, plural, one {# rule} other {# rules}}",
+    "turnedOffMany": "Turned off {count, plural, one {# rule} other {# rules}}",
+    "removeMany": "Delete {count, plural, one {# rule} other {# rules}}",
+    "removeManyTitle": "Delete {count, plural, one {# rule} other {# rules}}?",
+    "removeManyWarn": "The rules stop being checked and their firing history goes with them; notifications already sent stay in their readers' bells.",
+    "removedMany": "Deleted {count, plural, one {# rule} other {# rules}}"
   },
   "notices": {
     "title": "Notifications",
@@ -1826,7 +1889,11 @@
     "line_CAPTURE_STUCK": "{board} has {count, plural, one {# capture} other {# captures}} missing parts over {hours} hours",
     "line_OTA_FAILED": "{board} failed an update ({result}), running {fw}",
     "line_SAMPLE_REQUEST": "Recording work on {board}: {people, plural, one {# person} other {# people}}, {phrases, plural, one {# slot} other {# slots}} each",
-    "line_SAMPLE_REQUEST_WORK": "Recording work on {board}: {perPerson, plural, one {# recording} other {# recordings}} each. Recorders open the board's page, sign up and record."
+    "line_SAMPLE_REQUEST_WORK": "Recording work on {board}: {perPerson, plural, one {# recording} other {# recordings}} each. Recorders open the board's page, sign up and record.",
+    "doneMany": "Mark {count, plural, one {# task} other {# tasks}} done",
+    "doneManyDone": "Marked {count, plural, one {# task} other {# tasks}} done",
+    "readMany": "Mark {count, plural, one {# notification} other {# notifications}} read",
+    "readManyDone": "Marked {count, plural, one {# notification} other {# notifications}} read"
   },
   "boardWork": {
     "takenOff": "Took {name} off the board",
@@ -1981,5 +2048,8 @@
     "review": "To review",
     "all": "All samples",
     "people": "Recorders"
+  },
+  "batch": {
+    "left": "{count, plural, one {# row} other {# rows}} left: {reason}"
   }
 }

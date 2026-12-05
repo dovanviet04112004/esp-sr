@@ -521,7 +521,12 @@
     "savedBehind": "{count, number} board đang dùng bộ này chưa có bản mới: gửi lại ở cột bên phải.",
     "renamed": "Đã đổi tên bộ lệnh",
     "deleted": "Đã xoá bộ lệnh {name}",
-    "created": "Đã tạo bộ lệnh {name}"
+    "created": "Đã tạo bộ lệnh {name}",
+    "removeMany": "Xoá {count, plural, other {# bộ}}",
+    "removeManyTitle": "Xoá {count, plural, other {# bộ lệnh}}?",
+    "removeManyWarn": "Các bộ không board nào dùng xoá hẳn, không lấy lại được.{kept, plural, =0 {} other { # bộ còn board dùng được giữ.}}",
+    "removedMany": "Đã xoá {count, plural, other {# bộ lệnh}}",
+    "removeNoneFree": "Bộ đã chọn đều còn board dùng; gửi bộ khác cho các board ấy trước khi xoá."
   },
   "errors": {
     "RELEASE_NOT_FOUND": "Không có bản phát hành này.",
@@ -609,7 +614,11 @@
     "GROUP_NOT_FOUND": "Không thấy nhóm này.",
     "BOARD_NO_PAGE": "Loại board này không có trang thu mẫu.",
     "BOARD_NO_OWNER": "Board chưa có chủ nên chưa có mật khẩu cài đặt.",
-    "SESSION_ON_BOARD": "Phiên này thu trên board, không nhận mẫu từ trình duyệt."
+    "SESSION_ON_BOARD": "Phiên này thu trên board, không nhận mẫu từ trình duyệt.",
+    "CONSENT_NONE": "Người này không còn phiếu nào để rút",
+    "WORK_CLOSED": "Việc thu này đã đóng",
+    "WORK_NOT_FOUND": "Không tìm thấy việc thu này",
+    "USER_SELF": "Không tự khoá tài khoản của chính mình"
   },
   "users": {
     "title": "Tài khoản",
@@ -659,7 +668,13 @@
     "lockWarn": "Người này không đăng nhập được nữa và mọi phiên đang mở đóng ngay. Mở lại được bất cứ lúc nào.",
     "lockBoards": "{count, plural, =0 {Tài khoản này không giữ board nào.} other {Tài khoản này đang là chủ # board; board vẫn chạy, chỉ là chủ không vào xem được.}}",
     "locked": "Đã khoá tài khoản {who}",
-    "unlocked": "Đã mở lại tài khoản {who}"
+    "unlocked": "Đã mở lại tài khoản {who}",
+    "lockMany": "Khoá {count, plural, other {# tài khoản}}",
+    "lockManyTitle": "Khoá {count, plural, other {# tài khoản}}?",
+    "lockManyWarn": "Họ không đăng nhập được nữa và mọi phiên đang mở đóng ngay; board của họ vẫn chạy. Tài khoản của chính bạn không nằm trong lô. Mở lại được bất cứ lúc nào.",
+    "lockedMany": "Đã khoá {count, plural, other {# tài khoản}}",
+    "unlockMany": "Mở lại {count, plural, other {# tài khoản}}",
+    "unlockedMany": "Đã mở lại {count, plural, other {# tài khoản}}"
   },
   "audit": {
     "title": "Nhật ký kiểm toán",
@@ -1000,7 +1015,12 @@
     "ofChain": "Bước {step}/{steps} của lượt huấn luyện {chain}",
     "reason_CHAIN_STOPPED": "Một bước trước của chuỗi không xong, nên bước này không chạy",
     "reason_RUN_UNCLEAR": "Bước học không ra đúng một run mới, nên chuỗi không biết chuyển run nào",
-    "reason_RELEASE_FAILED": "Máy không gửi được ảnh thành bản phát hành; nhật ký của bước ghi mã máy chủ trả"
+    "reason_RELEASE_FAILED": "Máy không gửi được ảnh thành bản phát hành; nhật ký của bước ghi mã máy chủ trả",
+    "cancelMany": "Huỷ {count, plural, other {# job}}",
+    "cancelManyTitle": "Huỷ {count, plural, other {# job}}?",
+    "cancelManyWarn": "Job đang chờ kết thúc ngay; job đang chạy được yêu cầu dừng và máy học ngắt lệnh make của nó. Kết quả dở dang không giữ.",
+    "cancelledMany": "Đã huỷ {count, plural, other {# job}}",
+    "cancelNone": "Các job đã chọn đều đã xong hay đang dừng."
   },
   "training": {
     "title": "Huấn luyện",
@@ -1086,7 +1106,12 @@
     "step_pack": "Đóng ảnh, phát hành",
     "releasesTitle": "Bản phát hành",
     "releasesNone": "Bước Đóng ảnh, phát hành gửi ảnh model của từng board lên đây khi chạy xong.",
-    "releaseFound": "đã có từ trước"
+    "releaseFound": "đã có từ trước",
+    "cancelMany": "Huỷ {count, plural, other {# lượt}}",
+    "cancelManyTitle": "Huỷ {count, plural, other {# lượt huấn luyện}}?",
+    "cancelManyWarn": "Bước đang chạy được yêu cầu dừng, các bước chưa chạy huỷ luôn. Kết quả dở dang không giữ.",
+    "cancelledMany": "Đã huỷ {count, plural, other {# lượt huấn luyện}}",
+    "cancelNone": "Các lượt đã chọn đều đã xong hay đang dừng."
   },
   "captures": {
     "title": "Nhật ký",
@@ -1375,7 +1400,22 @@
     "importSet": "Bộ lệnh",
     "importGo": "Lấy câu",
     "importNone": "Chưa có bộ lệnh nào.",
-    "imported": "Đã thêm {added, plural, other {# câu}}{kept, plural, =0 {} other {, # câu đã có}}"
+    "imported": "Đã thêm {added, plural, other {# câu}}{kept, plural, =0 {} other {, # câu đã có}}",
+    "order": "Xếp",
+    "orderText": "Theo chữ",
+    "orderFewest": "Ít mẫu đạt trước",
+    "texts": "Câu, mỗi dòng một câu",
+    "textsHint": "Dán nhiều dòng để thêm nhiều câu một lần; câu đã có giữ nguyên.",
+    "textsTooMany": "Tối đa {max, number} câu một lần; chia làm nhiều lượt.",
+    "addMany": "Thêm {count, plural, other {# câu}}",
+    "turnOnMany": "Bật lại {count, plural, other {# câu}}",
+    "turnOffMany": "Tắt {count, plural, other {# câu}}",
+    "turnedOnMany": "Đã bật lại {count, plural, other {# câu}}",
+    "turnedOffMany": "Đã tắt {count, plural, other {# câu}}",
+    "removeMany": "Xoá {count, plural, other {# câu}}",
+    "removeManyTitle": "Xoá {count, plural, other {# câu}} chưa có mẫu?",
+    "removeManyWarn": "Câu chưa có mẫu xoá hẳn, phiên thu đang mở không nhắc chúng nữa.{kept, plural, =0 {} other { # câu đã có mẫu được giữ, chỉ tắt được.}}",
+    "removedMany": "Đã xoá {count, plural, other {# câu}}"
   },
   "speakers": {
     "title": "Người thu",
@@ -1453,7 +1493,15 @@
     "balanceTitle": "Cân bằng giọng",
     "balanceHint": "Chưa ghi giọng: {gender, number} người; chưa ghi vùng: {region, number} người. Bấm một thanh để lọc danh sách.",
     "voiceNone": "Chưa ghi giọng",
-    "loading": "Đang tải…"
+    "loading": "Đang tải…",
+    "revokeMany": "Rút phiếu {count, plural, other {# người}}",
+    "revokeManyTitle": "Rút mọi phiếu của {count, plural, other {# người}}?",
+    "revokeManyWarn": "Họ rời việc thu trên mọi board và phải đồng ý lại trên board mới thu tiếp. Mẫu đã thu giữ tới khi xoá giọng.",
+    "revokedMany": "Đã rút phiếu của {count, plural, other {# người}}",
+    "eraseMany": "Xoá giọng {count, plural, other {# người}}",
+    "eraseManyTitle": "Xoá giọng của {count, plural, other {# người}}?",
+    "eraseManyWarn": "Xoá hẳn mọi mẫu và tệp của họ, rút mọi phiếu và xoá tên; mọi phiên bản dữ liệu chứa các giọng này bị rút. Mã giữ lại để không cấp cho ai khác. Không lấy lại được.",
+    "erasedMany": "Đã xoá giọng của {count, plural, other {# người}}"
   },
   "record": {
     "title": "Thu mẫu",
@@ -1504,7 +1552,14 @@
     "personLead": "Mẫu của người này",
     "slotsHint": "Bấm một ô có màu để nghe mẫu và xem máy nghe ra gì.",
     "openPerson": "Xem người thu",
-    "sampleTitle": "Mẫu của ô này"
+    "sampleTitle": "Mẫu của ô này",
+    "searchHint": "Tìm theo tên board hay tên người đã ghi tên",
+    "openNoMatch": "Không có việc nào khớp",
+    "openNoMatchHint": "Đổi chữ tìm, hay xoá ô tìm để xem mọi việc đang mở.",
+    "closeMany": "Huỷ {count, plural, other {# việc thu}}",
+    "closeManyTitle": "Huỷ {count, plural, other {# việc thu}}?",
+    "closeManyWarn": "Board nhận việc rỗng và người đang thu dừng lại; mẫu đã thu vẫn giữ.",
+    "closedMany": "Đã huỷ {count, plural, other {# việc thu}}"
   },
   "samples": {
     "allTitle": "Tất cả mẫu",
@@ -1787,7 +1842,15 @@
     "summary_RAM_LOW": "RAM trong thấp nhất dưới {kib} KiB",
     "summary_RSSI_WEAK": "Sóng Wi-Fi dưới {dbm} dBm",
     "summary_CAPTURE_STUCK": "Lần chụp còn thiếu phần quá {hours} giờ",
-    "summary_OTA_FAILED": "Một lần cập nhật lỗi"
+    "summary_OTA_FAILED": "Một lần cập nhật lỗi",
+    "turnOnMany": "Bật {count, plural, other {# luật}}",
+    "turnOffMany": "Tắt {count, plural, other {# luật}}",
+    "turnedOnMany": "Đã bật {count, plural, other {# luật}}",
+    "turnedOffMany": "Đã tắt {count, plural, other {# luật}}",
+    "removeMany": "Xoá {count, plural, other {# luật}}",
+    "removeManyTitle": "Xoá {count, plural, other {# luật}}?",
+    "removeManyWarn": "Các luật thôi được xét và lịch sử bắn của chúng mất theo; thông báo đã gửi vẫn còn trong chuông của người nhận.",
+    "removedMany": "Đã xoá {count, plural, other {# luật}}"
   },
   "notices": {
     "title": "Thông báo",
@@ -1826,7 +1889,11 @@
     "line_CAPTURE_STUCK": "{board} có {count, plural, other {# lần chụp}} thiếu phần quá {hours} giờ",
     "line_OTA_FAILED": "{board} cập nhật lỗi ({result}), đang chạy {fw}",
     "line_SAMPLE_REQUEST": "Có việc thu mẫu trên {board}: {people, plural, other {# người}}, mỗi người {phrases, plural, other {# câu}}",
-    "line_SAMPLE_REQUEST_WORK": "Có việc thu mẫu trên {board}: mỗi người {perPerson, plural, other {# lần thu}}. Người thu mở trang của board, ghi tên rồi thu."
+    "line_SAMPLE_REQUEST_WORK": "Có việc thu mẫu trên {board}: mỗi người {perPerson, plural, other {# lần thu}}. Người thu mở trang của board, ghi tên rồi thu.",
+    "doneMany": "Xong {count, plural, other {# việc}}",
+    "doneManyDone": "Đã xong {count, plural, other {# việc}}",
+    "readMany": "Đánh dấu đã đọc {count, plural, other {# cái}}",
+    "readManyDone": "Đã đánh dấu đọc {count, plural, other {# thông báo}}"
   },
   "boardWork": {
     "takenOff": "Đã gỡ {name} khỏi board",
@@ -1981,5 +2048,8 @@
     "review": "Chờ duyệt",
     "all": "Tất cả mẫu",
     "people": "Người thu"
+  },
+  "batch": {
+    "left": "{count, plural, other {# dòng}} bỏ qua: {reason}"
   }
 }

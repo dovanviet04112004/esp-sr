@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, LayerCard, LayerDialog, Select } from "@cloudflare/kumo";
-import { ArrowRightIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, PlayIcon, StopIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -19,6 +19,7 @@ import {
   type ChainDetail,
 } from "@/components/jobs/progress";
 import { useLiveWorkers, type Worker } from "@/components/jobs/workers";
+import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { Failed } from "@/components/ui/failed";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
@@ -153,6 +154,7 @@ function Training() {
   const settled = useSettled(typed.trim());
   const [training, setTraining] = useState<Model | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -288,6 +290,27 @@ function Training() {
                 failed={runs.isError}
                 onRetry={() => void runs.refetch()}
                 onRowClick={(row) => router.push(`/training/${row.id}`)}
+                selectable
+                chosen={chosen}
+                onChosenChange={setChosen}
+                bulk={(picked) => {
+                  const going = picked.filter((row) => (row.status === "WAITING" || row.status === "QUEUED" || row.status === "RUNNING")).map((row) => row.id);
+                  return going.length > 0 ? (
+                    <BatchButton
+                      path="/chains/cancel-many"
+                      ids={going}
+                      variant="secondary-destructive"
+                      icon={StopIcon}
+                      label={t("cancelMany", { count: going.length })}
+                      confirm={{ title: t("cancelManyTitle", { count: going.length }), warn: t("cancelManyWarn"), action: t("cancelMany", { count: going.length }) }}
+                      invalidate={[["chains"], ["jobs"]]}
+                      said={(count) => t("cancelledMany", { count })}
+                      onDone={() => setChosen(new Set())}
+                    />
+                  ) : (
+                    <span className="text-sm text-kumo-subtle">{t("cancelNone")}</span>
+                  );
+                }}
                 empty={t("noMatch")}
                 cardLead="model"
                 cardTrailing="status"

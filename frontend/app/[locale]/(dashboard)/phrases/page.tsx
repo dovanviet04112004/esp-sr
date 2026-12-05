@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, Input, LayerDialog, Select } from "@cloudflare/kumo";
+import { Banner, Button, Input, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
 import { DownloadSimpleIcon, PencilSimpleIcon, PlusIcon, PowerIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
@@ -8,6 +8,7 @@ import { Suspense, useEffect, useState } from "react";
 
 import { useCommandSets } from "@/components/commands/send-set";
 import type { PhraseKind, PhraseRow } from "@/components/samples/shared";
+import { BATCH_MAX, BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column, type RowAction } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -19,7 +20,7 @@ import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
-const DEFAULTS = { q: "", kind: "", active: "" };
+const DEFAULTS = { q: "", kind: "", active: "", sort: "" };
 const PHRASE_KEYS = { all: ["phrases"] as const, list: (filter: string) => ["phrases", "list", filter] as const, counts: ["phrases", "counts"] as const };
 
 type Counts = Record<"all" | PhraseKind | "active" | "inactive", number>;
@@ -34,6 +35,7 @@ function PhrasesList() {
   const settled = useSettled(typed.trim());
   const [editing, setEditing] = useState<PhraseRow | "new" | null>(null);
   const [removing, setRemoving] = useState<PhraseRow | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -50,6 +52,9 @@ function PhrasesList() {
   }
   if (url.active) {
     filter.set("active", url.active);
+  }
+  if (url.sort) {
+    filter.set("sort", url.sort);
   }
   const key = filter.toString();
   const phrases = useInfiniteQuery({
@@ -153,6 +158,13 @@ function PhrasesList() {
               items: { "": t("useAll"), true: t("useOn"), false: t("useOff") },
               counts: tally ? { "": tally.all, true: tally.active, false: tally.inactive } : undefined,
             },
+            {
+              key: "sort",
+              label: t("order"),
+              value: url.sort,
+              onChange: (next) => setUrl({ sort: next }),
+              items: { "": t("orderText"), fewest: t("orderFewest") },
+            },
           ]}
         />
         <DataTable
@@ -169,6 +181,60 @@ function PhrasesList() {
           cardTrailing="kind"
           onRowClick={(row) => setEditing(row)}
           rowActions={actionsOf}
+          selectable
+          chosen={chosen}
+          onChosenChange={setChosen}
+          bulk={(picked) => {
+            const off = picked.filter((row) => !row.active).map((row) => row.id);
+            const on = picked.filter((row) => row.active).map((row) => row.id);
+            const bare = picked.filter((row) => row.samples === 0).map((row) => row.id);
+            const done = () => setChosen(new Set());
+            return (
+              <>
+                {off.length > 0 ? (
+                  <BatchButton
+                    path="/phrases/state-many"
+                    ids={off}
+                    extra={{ active: true }}
+                    icon={PowerIcon}
+                    label={t("turnOnMany", { count: off.length })}
+                    invalidate={[PHRASE_KEYS.all]}
+                    said={(count) => t("turnedOnMany", { count })}
+                    onDone={done}
+                  />
+                ) : null}
+                {on.length > 0 ? (
+                  <BatchButton
+                    path="/phrases/state-many"
+                    ids={on}
+                    extra={{ active: false }}
+                    icon={PowerIcon}
+                    label={t("turnOffMany", { count: on.length })}
+                    invalidate={[PHRASE_KEYS.all]}
+                    said={(count) => t("turnedOffMany", { count })}
+                    onDone={done}
+                  />
+                ) : null}
+                {bare.length > 0 ? (
+                  <BatchButton
+                    path="/phrases/delete-many"
+                    ids={bare}
+                    variant="secondary-destructive"
+                    icon={TrashIcon}
+                    label={t("removeMany", { count: bare.length })}
+                    confirm={{
+                      title: t("removeManyTitle", { count: bare.length }),
+                      warn: t("removeManyWarn", { kept: picked.length - bare.length }),
+                      action: t("removeMany", { count: bare.length }),
+                    }}
+                    invalidate={[PHRASE_KEYS.all]}
+                    said={(count) => t("removedMany", { count })}
+                    onDone={done}
+                  />
+                ) : null}
+              </>
+            );
+          }}
           paging={
             first
               ? {
@@ -237,16 +303,27 @@ function EditPhrase({ phrase, onClose, onDone }: { phrase: PhraseRow | null; onC
   const [kind, setKind] = useState<PhraseKind>(phrase?.kind ?? "COMMAND");
   const [commandId, setCommandId] = useState(phrase?.commandId ?? "");
   const locked = (phrase?.samples ?? 0) > 0;
+  const lines = phrase ? [text] : text.split("\n").map((one) => one.trim()).filter(Boolean);
+  const many = lines.length > 1;
+  const tooMany = lines.length > BATCH_MAX;
   const save = useMutation({
-    mutationFn: () =>
-      phrase
-        ? api<PhraseRow>(`/phrases/${phrase.id}`, {
-            method: "PATCH",
-            json: { ...(locked ? {} : { text }), ...(phrase.kind === "COMMAND" ? { commandId: commandId.trim() || null } : {}) },
-          })
-        : api<PhraseRow>("/phrases", { method: "POST", json: { text, kind, ...(kind === "COMMAND" && commandId.trim() ? { commandId: commandId.trim() } : {}) } }),
-    onSuccess: (saved) => {
-      notify.done(phrase ? t("saved", { text: saved.text }) : t("added", { text: saved.text }));
+    mutationFn: async () => {
+      if (phrase) {
+        const saved = await api<PhraseRow>(`/phrases/${phrase.id}`, {
+          method: "PATCH",
+          json: { ...(locked ? {} : { text }), ...(phrase.kind === "COMMAND" ? { commandId: commandId.trim() || null } : {}) },
+        });
+        return t("saved", { text: saved.text });
+      }
+      if (many) {
+        const made = await api<{ added: number; kept: number }>("/phrases/many", { method: "POST", json: { kind, texts: lines } });
+        return t("imported", { added: made.added, kept: made.kept });
+      }
+      const made = await api<PhraseRow>("/phrases", { method: "POST", json: { text: lines[0], kind, ...(kind === "COMMAND" && commandId.trim() ? { commandId: commandId.trim() } : {}) } });
+      return t("added", { text: made.text });
+    },
+    onSuccess: (said) => {
+      notify.done(said);
       onDone();
       onClose();
     },
@@ -259,7 +336,11 @@ function EditPhrase({ phrase, onClose, onDone }: { phrase: PhraseRow | null; onC
         <LayerDialog.Description>{locked ? t("lockedLead", { count: phrase?.samples ?? 0 }) : t("addLead")}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
-            <Input label={t("text")} value={text} disabled={locked} onChange={(event) => setText(event.target.value)} />
+            {phrase ? (
+              <Input label={t("text")} value={text} disabled={locked} onChange={(event) => setText(event.target.value)} />
+            ) : (
+              <Textarea label={t("texts")} description={tooMany ? t("textsTooMany", { max: BATCH_MAX }) : t("textsHint")} rows={4} value={text} onChange={(event) => setText(event.target.value)} />
+            )}
             {phrase ? null : (
               <Select
                 label={t("kind")}
@@ -269,15 +350,15 @@ function EditPhrase({ phrase, onClose, onDone }: { phrase: PhraseRow | null; onC
                 className="w-full"
               />
             )}
-            {(phrase?.kind ?? kind) === "COMMAND" ? (
+            {(phrase?.kind ?? kind) === "COMMAND" && !many ? (
               <Input label={t("commandId")} description={t("commandIdHint")} className="font-mono" value={commandId} onChange={(event) => setCommandId(event.target.value)} />
             ) : null}
             {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={save.isPending} disabled={text.trim() === ""} onClick={() => save.mutate()}>
-            {phrase ? t("save") : t("add")}
+          <LayerDialog.Actions.Primary loading={save.isPending} disabled={lines.length === 0 || tooMany} onClick={() => save.mutate()}>
+            {phrase ? t("save") : many ? t("addMany", { count: lines.length }) : t("add")}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
       </LayerDialog.Content>
@@ -316,8 +397,8 @@ function RemovePhrase({ phrase, onClose, onDone }: { phrase: PhraseRow; onClose:
   );
 }
 
-/** The phrases speakers are asked to read, as face attendance lists a register: search, filters with counts, a dialog
- *  to add or change one, and the command-set import beside the list (KEHOACH 10.12). */
+/** The phrases speakers are asked to read, as face attendance lists a register: search, filters with counts, many rows
+ *  switched or deleted at once, a dialog adding one or a pasted list, and the command-set import beside it (KEHOACH 10.12). */
 export default function PhrasesPage() {
   return (
     <Suspense>

@@ -1,10 +1,10 @@
 "use client";
 
-import { Banner, Button, cn, Collapsible, LayerCard, LayerDialog, Meter } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, cn, Collapsible, LayerCard, LayerDialog, Meter } from "@cloudflare/kumo";
 import { CaretDownIcon, CheckCircleIcon, StopCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import { mediaUrl } from "@/components/captures/shared";
 import { RecordingHead } from "@/components/recording/recording-tabs";
@@ -22,7 +22,9 @@ import {
 } from "@/components/samples/shared";
 import { CloseWork, useWorkSize } from "@/components/speakers/board-work";
 import { SpeakerDialog } from "@/components/speakers/speaker-panel";
+import { BatchButton } from "@/components/tables/batch";
 import { Failed } from "@/components/ui/failed";
+import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
 import { AsideCard, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
@@ -66,22 +68,69 @@ function useVerdictLine() {
       .join(" · ");
 }
 
-/** The work open on boards, one folding row a board, newest first; a row opens in place with the board's recorders. */
+/** The work open on boards, one folding row a board, newest first, searched by board or person; a row opens in place
+ *  with the board's recorders, and rows chosen together close at once (KEHOACH 10.12). */
 function OpenWork({ onPerson }: { onPerson: (session: string) => void }) {
   const t = useTranslations("record");
+  const common = useTranslations("common");
+  const [url, setUrl] = useUrlState({ q: "" });
+  const [typed, setTyped] = useState(url.q);
+  const settled = useSettled(typed.trim());
   const [closing, setClosing] = useState<WorkRow | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+
+  useEffect(() => {
+    if (settled !== url.q) {
+      setUrl({ q: settled });
+    }
+  }, [settled, url.q, setUrl]);
+
+  const filter = url.q ? `open=true&search=${encodeURIComponent(url.q)}` : "open=true";
   const works = useInfiniteQuery({
-    queryKey: SAMPLE_KEYS.works("open=true"),
+    queryKey: SAMPLE_KEYS.works(filter),
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => api<Page<WorkRow>>(`/recording/work?open=true&skip=${pageParam}&take=${kPage}`),
+    queryFn: ({ pageParam }) => api<Page<WorkRow>>(`/recording/work?${filter}&skip=${pageParam}&take=${kPage}`),
     getNextPageParam: (last, pages) => {
       const shown = pages.reduce((sum, one) => sum + one.rows.length, 0);
       return shown < last.total ? shown : undefined;
     },
   });
   const rows = works.data?.pages.flatMap((page) => page.rows);
+  const picked = (rows ?? []).filter((one) => chosen.has(one.id)).map((one) => one.id);
+  const toggle = (id: string) => setChosen((was) => {
+    const next = new Set(was);
+    if (!next.delete(id)) {
+      next.add(id);
+    }
+    return next;
+  });
   return (
     <PageLayout aside={<HowToRecord />}>
+      {url.q || (rows?.length ?? 0) > 0 ? <FilterBar search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }} /> : null}
+      {picked.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-kumo-tint px-3 py-2">
+          <span className="font-medium tabular-nums">{common("chosen", { count: picked.length })}</span>
+          {picked.length < (rows?.length ?? 0) ? (
+            <Button variant="ghost" size="sm" onClick={() => setChosen(new Set((rows ?? []).map((one) => one.id)))}>
+              {common("chooseAll")}
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={() => setChosen(new Set())}>
+            {common("unchoose")}
+          </Button>
+          <BatchButton
+            path="/recording/work/close-many"
+            ids={picked}
+            variant="secondary-destructive"
+            icon={XIcon}
+            label={t("closeMany", { count: picked.length })}
+            confirm={{ title: t("closeManyTitle", { count: picked.length }), warn: t("closeManyWarn"), action: t("closeMany", { count: picked.length }) }}
+            invalidate={[SAMPLE_KEYS.all]}
+            said={(count) => t("closedMany", { count })}
+            onDone={() => setChosen(new Set())}
+          />
+        </div>
+      ) : null}
       {works.isError ? (
         <Failed onRetry={() => void works.refetch()} />
       ) : !rows ? (
@@ -92,15 +141,15 @@ function OpenWork({ onPerson }: { onPerson: (session: string) => void }) {
         </LayerCard>
       ) : rows.length === 0 ? (
         <LayerCard className="flex flex-col gap-1 p-4">
-          <span className="font-medium">{t("openNone")}</span>
-          <span className="text-sm text-pretty text-kumo-subtle">{t("openNoneHint")}</span>
+          <span className="font-medium">{url.q ? t("openNoMatch") : t("openNone")}</span>
+          <span className="text-sm text-pretty text-kumo-subtle">{url.q ? t("openNoMatchHint") : t("openNoneHint")}</span>
         </LayerCard>
       ) : (
         <div className="flex flex-col gap-3">
           <LayerCard className="overflow-hidden p-0">
             <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline p-0">
               {rows.map((one) => (
-                <WorkItem key={one.id} work={one} onPerson={onPerson} onClose={() => setClosing(one)} />
+                <WorkItem key={one.id} work={one} chosen={chosen.has(one.id)} onChoose={() => toggle(one.id)} onPerson={onPerson} onClose={() => setClosing(one)} />
               ))}
             </ul>
           </LayerCard>
@@ -117,8 +166,21 @@ function OpenWork({ onPerson }: { onPerson: (session: string) => void }) {
 }
 
 // One board's work as a row: what each person reads, who signed up, how far and how well; open, its recorders.
-function WorkItem({ work, onPerson, onClose }: { work: WorkRow; onPerson: (session: string) => void; onClose: () => void }) {
+function WorkItem({
+  work,
+  chosen,
+  onChoose,
+  onPerson,
+  onClose,
+}: {
+  work: WorkRow;
+  chosen: boolean;
+  onChoose: () => void;
+  onPerson: (session: string) => void;
+  onClose: () => void;
+}) {
   const t = useTranslations("record");
+  const common = useTranslations("common");
   const format = useFormatter();
   const words = useSampleWords();
   const voice = useVoice();
@@ -128,8 +190,11 @@ function WorkItem({ work, onPerson, onClose }: { work: WorkRow; onPerson: (sessi
   const detail = useQuery({ queryKey: SAMPLE_KEYS.work(work.id), enabled: open, queryFn: () => api<WorkDetail>(`/recording/work/${work.id}`) });
   const percent = percentOf(work.done, work.total);
   return (
-    <li>
-      <Collapsible.Root open={open} onOpenChange={setOpen}>
+    <li className={cn("flex items-start", chosen && "bg-kumo-tint")}>
+      <span className="flex min-h-16 shrink-0 items-center ps-4">
+        <Checkbox checked={chosen} onCheckedChange={onChoose} aria-label={common("chooseRow")} />
+      </span>
+      <Collapsible.Root open={open} onOpenChange={setOpen} className="min-w-0 flex-1">
         <Collapsible.Trigger className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-start hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset">
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-2">

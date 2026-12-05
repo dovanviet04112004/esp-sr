@@ -8,6 +8,7 @@ import { Suspense, useEffect, useState } from "react";
 
 import { RuleDialog } from "@/components/rules/rule-dialog";
 import { RULE_KEYS, useTriggerLine, type RuleRow } from "@/components/rules/shared";
+import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column, type RowAction } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
@@ -35,6 +36,7 @@ function Rules({ role }: { role: Role }) {
   const settled = useSettled(typed.trim());
   const [editing, setEditing] = useState<RuleRow | "new" | null>(null);
   const [removing, setRemoving] = useState<RuleRow | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -155,6 +157,57 @@ function Rules({ role }: { role: Role }) {
         cardTrailing="state"
         onRowClick={(row) => (mine(row) ? setEditing(row) : undefined)}
         rowActions={actionsOf}
+        selectable
+        chosen={chosen}
+        onChosenChange={setChosen}
+        bulk={(picked) => {
+          const own = picked.filter(mine);
+          const off = own.filter((row) => !row.active).map((row) => row.id);
+          const on = own.filter((row) => row.active).map((row) => row.id);
+          const all = own.map((row) => row.id);
+          const done = () => setChosen(new Set());
+          return (
+            <>
+              {off.length > 0 ? (
+                <BatchButton
+                  path="/rules/state-many"
+                  ids={off}
+                  extra={{ active: true }}
+                  icon={PlayIcon}
+                  label={t("turnOnMany", { count: off.length })}
+                  invalidate={[RULE_KEYS.all]}
+                  said={(count) => t("turnedOnMany", { count })}
+                  onDone={done}
+                />
+              ) : null}
+              {on.length > 0 ? (
+                <BatchButton
+                  path="/rules/state-many"
+                  ids={on}
+                  extra={{ active: false }}
+                  icon={PauseIcon}
+                  label={t("turnOffMany", { count: on.length })}
+                  invalidate={[RULE_KEYS.all]}
+                  said={(count) => t("turnedOffMany", { count })}
+                  onDone={done}
+                />
+              ) : null}
+              {all.length > 0 ? (
+                <BatchButton
+                  path="/rules/delete-many"
+                  ids={all}
+                  variant="secondary-destructive"
+                  icon={TrashIcon}
+                  label={t("removeMany", { count: all.length })}
+                  confirm={{ title: t("removeManyTitle", { count: all.length }), warn: t("removeManyWarn"), action: t("removeMany", { count: all.length }) }}
+                  invalidate={[RULE_KEYS.all]}
+                  said={(count) => t("removedMany", { count })}
+                  onDone={done}
+                />
+              ) : null}
+            </>
+          );
+        }}
         paging={
           first
             ? {

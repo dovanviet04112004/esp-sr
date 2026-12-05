@@ -4,7 +4,7 @@ import { Button } from "@cloudflare/kumo";
 import { CheckIcon, ChecksIcon, EnvelopeOpenIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 
 import {
   NOTICE_TABS,
@@ -15,6 +15,7 @@ import {
   type Notice,
   type NoticeTab,
 } from "@/components/notifications/notice-list";
+import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column, type RowAction } from "@/components/tables/data-table";
 import { PageHeader } from "@/components/ui/page";
 import { useRouter } from "@/i18n/navigation";
@@ -31,6 +32,7 @@ function Notifications() {
   const counts = useNoticeCounts();
   const marks = useNoticeMarks();
   const [url, setUrl] = useUrlState({ tab: "" });
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const fallback: NoticeTab = (counts.data?.todo ?? 0) > 0 ? "todo" : "all";
   const tab = (NOTICE_TABS as readonly string[]).includes(url.tab) ? (url.tab as NoticeTab) : fallback;
   const notices = useInfiniteQuery({
@@ -115,6 +117,40 @@ function Notifications() {
           }
         }}
         rowActions={actionsOf}
+        selectable
+        chosen={chosen}
+        onChosenChange={setChosen}
+        bulk={(picked) => {
+          const todo = picked.filter((row) => row.level === "TODO" && row.doneAt === null).map((row) => row.id);
+          const unread = picked.filter((row) => row.readAt === null).map((row) => row.id);
+          const done = () => setChosen(new Set());
+          return (
+            <>
+              {todo.length > 0 ? (
+                <BatchButton
+                  path="/notifications/done-many"
+                  ids={todo}
+                  icon={CheckIcon}
+                  label={t("doneMany", { count: todo.length })}
+                  invalidate={[NOTICE_KEYS.all]}
+                  said={(count) => t("doneManyDone", { count })}
+                  onDone={done}
+                />
+              ) : null}
+              {unread.length > 0 ? (
+                <BatchButton
+                  path="/notifications/read-many"
+                  ids={unread}
+                  icon={EnvelopeOpenIcon}
+                  label={t("readMany", { count: unread.length })}
+                  invalidate={[NOTICE_KEYS.all]}
+                  said={(count) => t("readManyDone", { count })}
+                  onDone={done}
+                />
+              ) : null}
+            </>
+          );
+        }}
         paging={
           first
             ? {

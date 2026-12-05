@@ -1,13 +1,14 @@
 "use client";
 
 import { Banner, Button, Input, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
-import { PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { PlusIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
 import { faultsIn, type CommandSetDetail, type CommandSetRow } from "@/components/commands/command-editor";
 import { useCommandSets } from "@/components/commands/send-set";
+import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page";
@@ -56,6 +57,7 @@ function CommandSetsList() {
   });
   const rows = sets.data?.pages.flatMap((page) => page.rows);
   const first = sets.data?.pages[0];
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
   const columns: Column<CommandSetRow>[] = [
     {
@@ -115,6 +117,27 @@ function CommandSetsList() {
         cardLead="name"
         cardTrailing="commands"
         rowHref={(row) => `/command-sets/${row.id}`}
+        selectable
+        chosen={chosen}
+        onChosenChange={setChosen}
+        bulk={(picked) => {
+          const free = picked.filter((row) => row.deviceCount === 0).map((row) => row.id);
+          return free.length > 0 ? (
+            <BatchButton
+              path="/command-sets/delete-many"
+              ids={free}
+              variant="secondary-destructive"
+              icon={TrashIcon}
+              label={t("removeMany", { count: free.length })}
+              confirm={{ title: t("removeManyTitle", { count: free.length }), warn: t("removeManyWarn", { kept: picked.length - free.length }), action: t("removeMany", { count: free.length }) }}
+              invalidate={[["command-sets"]]}
+              said={(count) => t("removedMany", { count })}
+              onDone={() => setChosen(new Set())}
+            />
+          ) : (
+            <span className="text-sm text-kumo-subtle">{t("removeNoneFree")}</span>
+          );
+        }}
         paging={
           first
             ? {

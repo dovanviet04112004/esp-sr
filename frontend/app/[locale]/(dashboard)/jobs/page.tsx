@@ -1,13 +1,14 @@
 "use client";
 
 import { Banner, Button, Combobox, LayerDialog, Textarea } from "@cloudflare/kumo";
-import { PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { PlayIcon, StopIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useMemo, useState } from "react";
 
 import { JOB_STATUSES, JobStatePill, stillGoing, useRanFor, type Job } from "@/components/jobs/progress";
 import { useLiveWorkers, WorkersCard } from "@/components/jobs/workers";
+import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -50,6 +51,7 @@ function Jobs() {
   const settled = useSettled(typed.trim());
   const [adding, setAdding] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -152,6 +154,27 @@ function Jobs() {
           failed={jobs.isError}
           onRetry={() => void jobs.refetch()}
           onRowClick={(row) => router.push(`/jobs/${row.id}`)}
+          selectable
+          chosen={chosen}
+          onChosenChange={setChosen}
+          bulk={(picked) => {
+            const going = picked.filter((row) => (row.status === "WAITING" || row.status === "QUEUED" || row.status === "RUNNING")).map((row) => row.id);
+            return going.length > 0 ? (
+              <BatchButton
+                path="/jobs/cancel-many"
+                ids={going}
+                variant="secondary-destructive"
+                icon={StopIcon}
+                label={t("cancelMany", { count: going.length })}
+                confirm={{ title: t("cancelManyTitle", { count: going.length }), warn: t("cancelManyWarn"), action: t("cancelMany", { count: going.length }) }}
+                invalidate={[["jobs"]]}
+                said={(count) => t("cancelledMany", { count })}
+                onDone={() => setChosen(new Set())}
+              />
+            ) : (
+              <span className="text-sm text-kumo-subtle">{t("cancelNone")}</span>
+            );
+          }}
           empty={key ? t("noMatch") : t("empty")}
           emptyHint={key ? undefined : t("emptyHint")}
           cardLead="goal"

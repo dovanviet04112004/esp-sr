@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@cloudflare/kumo";
+import { ProhibitIcon, TrashIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
@@ -17,6 +18,7 @@ import {
   type Region,
   type SpeakerRow,
 } from "@/components/samples/shared";
+import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { RecordingHead } from "@/components/recording/recording-tabs";
@@ -24,7 +26,8 @@ import { SpeakerDialog } from "@/components/speakers/speaker-panel";
 import { AsideCard, PageLayout } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
-import type { Page } from "@/lib/socket";
+import { useSession } from "@/lib/auth";
+import { SAMPLE_KEYS, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
@@ -36,6 +39,8 @@ function SpeakersList() {
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
   const voice = useVoice();
+  const { user } = useSession();
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -172,6 +177,43 @@ function SpeakersList() {
           cardLead="speaker"
           cardTrailing="consent"
           onRowClick={(row) => setUrl({ person: row.id })}
+          selectable
+          chosen={chosen}
+          onChosenChange={setChosen}
+          bulk={(picked) => {
+            const holding = picked.filter((row) => row.consent === "VALID" || row.consent === "EXPIRED").map((row) => row.id);
+            const voices = picked.filter((row) => row.erasedAt === null).map((row) => row.id);
+            const done = () => setChosen(new Set());
+            return (
+              <>
+                {holding.length > 0 ? (
+                  <BatchButton
+                    path="/speakers/revoke-many"
+                    ids={holding}
+                    icon={ProhibitIcon}
+                    label={t("revokeMany", { count: holding.length })}
+                    confirm={{ title: t("revokeManyTitle", { count: holding.length }), warn: t("revokeManyWarn"), action: t("revokeMany", { count: holding.length }) }}
+                    invalidate={[SPEAKER_KEYS.all, SAMPLE_KEYS.all]}
+                    said={(count) => t("revokedMany", { count })}
+                    onDone={done}
+                  />
+                ) : null}
+                {user?.role === "ADMIN" && voices.length > 0 ? (
+                  <BatchButton
+                    path="/speakers/erase-many"
+                    ids={voices}
+                    variant="secondary-destructive"
+                    icon={TrashIcon}
+                    label={t("eraseMany", { count: voices.length })}
+                    confirm={{ title: t("eraseManyTitle", { count: voices.length }), warn: t("eraseManyWarn"), action: t("eraseMany", { count: voices.length }) }}
+                    invalidate={[SPEAKER_KEYS.all, SAMPLE_KEYS.all]}
+                    said={(count) => t("erasedMany", { count })}
+                    onDone={done}
+                  />
+                ) : null}
+              </>
+            );
+          }}
           paging={
             first
               ? {

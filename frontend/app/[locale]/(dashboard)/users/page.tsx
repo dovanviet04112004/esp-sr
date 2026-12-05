@@ -6,6 +6,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
+import { BatchButton } from "@/components/tables/batch";
 import { DataTable, PersonCell, type Column, type RowAction } from "@/components/tables/data-table";
 import { addressGaps, contactBody, ContactFields, contactOf, contactPatch, NO_CONTACT, refusedFields, type Contact } from "@/components/ui/contact-fields";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
@@ -61,6 +62,7 @@ function Accounts() {
   const [editing, setEditing] = useState<Account | null>(null);
   const [locking, setLocking] = useState<Account | null>(null);
   const [resetting, setResetting] = useState<Account | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -190,6 +192,44 @@ function Accounts() {
         cardAvatar={(row) => row.name}
         onRowClick={setEditing}
         rowActions={actionsOf}
+        selectable
+        chosen={chosen}
+        onChosenChange={setChosen}
+        bulk={(picked) => {
+          const open = picked.filter((row) => row.active && row.id !== user?.id).map((row) => row.id);
+          const shut = picked.filter((row) => !row.active).map((row) => row.id);
+          const done = () => setChosen(new Set());
+          return (
+            <>
+              {shut.length > 0 ? (
+                <BatchButton
+                  path="/users/state-many"
+                  ids={shut}
+                  extra={{ active: true }}
+                  icon={LockOpenIcon}
+                  label={t("unlockMany", { count: shut.length })}
+                  invalidate={[KEYS.all]}
+                  said={(count) => t("unlockedMany", { count })}
+                  onDone={done}
+                />
+              ) : null}
+              {open.length > 0 ? (
+                <BatchButton
+                  path="/users/state-many"
+                  ids={open}
+                  extra={{ active: false }}
+                  variant="secondary-destructive"
+                  icon={LockIcon}
+                  label={t("lockMany", { count: open.length })}
+                  confirm={{ title: t("lockManyTitle", { count: open.length }), warn: t("lockManyWarn"), action: t("lockMany", { count: open.length }) }}
+                  invalidate={[KEYS.all]}
+                  said={(count) => t("lockedMany", { count })}
+                  onDone={done}
+                />
+              ) : null}
+            </>
+          );
+        }}
         paging={
           first
             ? {
