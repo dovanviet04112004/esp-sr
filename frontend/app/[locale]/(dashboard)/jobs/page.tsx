@@ -26,8 +26,10 @@ interface Goal {
   description: string;
   gpu: boolean;
   params: string[];
-  /** A goal that copies a dataset runs only from that dataset's page (KEHOACH 10.9). */
+  /** A goal that copies a dataset runs only from that dataset's page, one that screens an import only from its own
+   *  page (KEHOACH 10.9). */
   dataset: boolean;
+  import: boolean;
   workers: string[];
 }
 
@@ -220,7 +222,7 @@ function RunGoal({
   const goals = useQuery({
     queryKey: KEYS.goals,
     queryFn: () => api<Goal[]>("/jobs/goals"),
-    select: (rows) => rows.filter((one) => !one.dataset),
+    select: (rows) => rows.filter((one) => !one.dataset && !one.import),
   });
   const [picked, setPicked] = useState<Goal | null>(null);
   const [params, setParams] = useState("");

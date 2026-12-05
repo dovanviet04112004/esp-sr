@@ -1,0 +1,461 @@
+"use client";
+
+import { Banner, Button, Input, LayerCard, LayerDialog, Meter, Select } from "@cloudflare/kumo";
+import { ArrowClockwiseIcon, FileZipIcon, PlusIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFormatter, useTranslations } from "next-intl";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+
+import { JobStatePill, type JobStatus } from "@/components/jobs/progress";
+import { DataTable, type Column } from "@/components/tables/data-table";
+import { FilterBar, useSettled } from "@/components/ui/filter-bar";
+import { shownInline, useNotify } from "@/components/ui/notify";
+import { AsideCard, Facts, PageHeader, PageLayout, RecordDialog, type RecordParts } from "@/components/ui/page";
+import { StatePill } from "@/components/ui/pill";
+import { SkeletonLine } from "@/components/ui/skeleton";
+import { Link } from "@/i18n/navigation";
+import { api, sendFile } from "@/lib/api";
+import { useFault } from "@/lib/fault";
+import type { Page } from "@/lib/socket";
+import { useUrlState } from "@/lib/url-state";
+
+type Kind = "SPEECH" | "NOISE" | "RIR";
+type Way = "UPLOAD" | "SERVER";
+type State = "UPLOADING" | "UNQUEUED" | JobStatus;
+
+interface ImportRow {
+  id: string;
+  name: string;
+  kind: Kind;
+  source: string;
+  license: string;
+  way: Way;
+  state: State;
+  sizeBytes: number | null;
+  sha256: string | null;
+  jobId: string | null;
+  clips: number | null;
+  kept: number | null;
+  reasons: Record<string, number> | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+interface ImportDetail extends ImportRow {
+  firstRejects: { item: string; seconds: number | null; reason: string }[];
+}
+
+interface Counts {
+  all: number;
+  byKind: Record<Kind, number>;
+  byState: Record<string, number>;
+}
+
+const KINDS: Kind[] = ["SPEECH", "NOISE", "RIR"];
+const STATES: State[] = ["UPLOADING", "UNQUEUED", "QUEUED", "RUNNING", "DONE", "FAILED", "CANCELLED"];
+// The api's rule for an import's name, which is its folder under raw/import/.
+const IMPORT_NAME = /^[a-z0-9_]{2,40}$/;
+const NAME_MAX = 40;
+const SHORT_SHA = 12;
+const kPage = 50;
+const kPercent = 100;
+const kRereadMs = 5_000;
+const BYTES_PER_MB = 1_048_576;
+const DEFAULTS = { q: "", kind: "", state: "", import: "" };
+const KEYS = { all: ["imports"] as const, list: (filter: string) => ["imports", "list", filter] as const, counts: ["imports", "counts"] as const };
+const GOING: State[] = ["QUEUED", "RUNNING", "CANCELLING", "WAITING"];
+
+function nameOf(text: string): string {
+  return text
+    .replace(/\.zip$/i, "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, NAME_MAX);
+}
+
+function ImportState({ state }: { state: State }) {
+  const t = useTranslations("imports");
+  if (state === "UPLOADING" || state === "UNQUEUED") {
+    return <StatePill tone="waiting">{t(`state_${state}`)}</StatePill>;
+  }
+  return <JobStatePill status={state} />;
+}
+
+/** The zip of an UPLOAD import, sent with how far it has gone; a refused one is said in words and another can follow. */
+function SendZip({ id, onSent }: { id: string; onSent: () => void }) {
+  const t = useTranslations("imports");
+  const format = useFormatter();
+  const faultOf = useFault();
+  const notify = useNotify();
+  const cache = useQueryClient();
+  const picker = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [share, setShare] = useState(0);
+  const send = useMutation({
+    mutationFn: (zip: File) => sendFile<ImportDetail>(`/imports/${id}/zip`, zip, "application/zip", setShare),
+    onSuccess: (held) => {
+      void cache.invalidateQueries({ queryKey: KEYS.all });
+      notify.done(t("zipTaken", { name: held.name }));
+      onSent();
+    },
+    onError: shownInline,
+  });
+  return (
+    <div className="flex flex-col gap-3">
+      <input
+        ref={picker}
+        type="file"
+        accept=".zip,application/zip"
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(event) => {
+          setFile(event.target.files?.[0] ?? null);
+          send.reset();
+        }}
+      />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="secondary" icon={FileZipIcon} disabled={send.isPending} onClick={() => picker.current?.click()}>
+          {file ? t("zipOther") : t("zipPick")}
+        </Button>
+        {file ? (
+          <span className="min-w-0 truncate text-sm text-kumo-subtle">
+            {file.name} · {format.number(file.size / BYTES_PER_MB, { maximumFractionDigits: 1 })} MB
+          </span>
+        ) : null}
+        {file ? (
+          <Button variant="primary" icon={UploadSimpleIcon} loading={send.isPending} onClick={() => send.mutate(file)}>
+            {t("zipSend")}
+          </Button>
+        ) : null}
+      </div>
+      {send.isPending ? <Meter label={t("zipSending")} value={Math.round(share * kPercent)} /> : null}
+      {send.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(send.error)} /> : null}
+    </div>
+  );
+}
+
+/** Record an import: name, kind, source and licence, and how it arrives; an upload's zip follows in the same dialog. */
+function NewImport({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
+  const t = useTranslations("imports");
+  const common = useTranslations("common");
+  const faultOf = useFault();
+  const notify = useNotify();
+  const cache = useQueryClient();
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<Kind>("NOISE");
+  const [source, setSource] = useState("");
+  const [license, setLicense] = useState("");
+  const [way, setWay] = useState<Way>("UPLOAD");
+  const named = IMPORT_NAME.test(name);
+  const make = useMutation({
+    mutationFn: () => api<ImportDetail>("/imports", { method: "POST", json: { name, kind, source, license, way } }),
+    onSuccess: (made) => {
+      void cache.invalidateQueries({ queryKey: KEYS.all });
+      notify.done(t("created", { name: made.name }));
+      onMade(made.id);
+      onClose();
+    },
+    onError: shownInline,
+  });
+  return (
+    <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())} dismissDisabled={make.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("newTitle")}</LayerDialog.Title>
+        <LayerDialog.Description>{t("newLead")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            <Input
+              label={t("name")}
+              description={name !== "" && !named ? t("nameBad") : t("nameHint")}
+              className="font-mono"
+              value={name}
+              onChange={(event) => setName(event.target.value.toLowerCase())}
+              onBlur={() => setName((held) => (IMPORT_NAME.test(held) ? held : nameOf(held)))}
+            />
+            <Select
+              label={t("kind")}
+              value={kind}
+              onValueChange={(next) => setKind((next as Kind | null) ?? "NOISE")}
+              items={Object.fromEntries(KINDS.map((one) => [one, t(`kind_${one}`)]))}
+              className="w-full"
+            />
+            <Input label={t("source")} description={t("sourceHint")} value={source} onChange={(event) => setSource(event.target.value)} />
+            <Input label={t("license")} description={t("licenseHint")} value={license} onChange={(event) => setLicense(event.target.value)} />
+            <Select
+              label={t("way")}
+              value={way}
+              onValueChange={(next) => setWay((next as Way | null) ?? "UPLOAD")}
+              items={{ UPLOAD: t("way_UPLOAD"), SERVER: t("way_SERVER") }}
+              className="w-full"
+            />
+            <p className="m-0 text-sm text-pretty text-kumo-subtle">{t(`wayHint_${way}`, { name: name || "…" })}</p>
+            {make.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(make.error)} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={make.isPending} disabled={!named || source.trim() === "" || license.trim() === ""} onClick={() => make.mutate()}>
+            {t("make")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+}
+
+/** One import over the list: where it came from, its zip and job, and once screened, what stays and why the rest went. */
+function ImportRecord({ id, children }: { id: string; children: (parts: RecordParts) => ReactNode }) {
+  const t = useTranslations("imports");
+  const common = useTranslations("common");
+  const format = useFormatter();
+  const notify = useNotify();
+  const cache = useQueryClient();
+  const held = useQuery({
+    queryKey: [...KEYS.all, "one", id],
+    queryFn: () => api<ImportDetail>(`/imports/${id}`),
+    refetchInterval: (query) => (query.state.data && GOING.includes(query.state.data.state) ? kRereadMs : false),
+  });
+  const again = useMutation({
+    mutationFn: () => api<ImportDetail>(`/imports/${id}/screen`, { method: "POST" }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: KEYS.all });
+      notify.done(t("queuedAgain"));
+    },
+    onError: notify.failed,
+  });
+  const one = held.data;
+  if (held.isError) {
+    return children({ title: t("title"), onRetry: () => void held.refetch(), body: null });
+  }
+  const folder = one ? `import/${one.name}/` : "";
+  const rejected = one?.clips != null && one.kept != null ? one.clips - one.kept : null;
+  return children({
+    title: one?.name ?? t("title"),
+    description: one ? t(`kind_${one.kind}`) : undefined,
+    meta: one ? <ImportState state={one.state} /> : undefined,
+    actions:
+      one && (one.state === "UNQUEUED" || one.state === "FAILED" || one.state === "CANCELLED") ? (
+        <Button variant="secondary" icon={ArrowClockwiseIcon} loading={again.isPending} onClick={() => again.mutate()}>
+          {t("screenAgain")}
+        </Button>
+      ) : undefined,
+    body: (
+      <PageLayout
+        aside={
+          <AsideCard title={t("factsTitle")}>
+            {one ? (
+              <Facts
+                rows={[
+                  [t("source"), <span key="s" className="break-all">{one.source}</span>],
+                  [t("license"), one.license],
+                  [t("way"), t(`way_${one.way}`)],
+                  [t("size"), one.sizeBytes === null ? common("empty") : `${format.number(one.sizeBytes / BYTES_PER_MB, { maximumFractionDigits: 1 })} MB`],
+                  [t("sha256"), one.sha256 ? <span key="h" className="font-mono text-sm" title={one.sha256}>{one.sha256.slice(0, SHORT_SHA)}</span> : common("empty")],
+                  [
+                    t("job"),
+                    one.jobId ? (
+                      <Link key="j" href={`/jobs?job=${one.jobId}`} className="text-kumo-link hover:underline">
+                        {t("jobOpen")}
+                      </Link>
+                    ) : (
+                      common("empty")
+                    ),
+                  ],
+                  [t("made"), `${format.dateTime(new Date(one.createdAt), { dateStyle: "short", timeStyle: "short" })}${one.createdBy ? ` · ${one.createdBy}` : ""}`],
+                ]}
+              />
+            ) : (
+              <SkeletonLine minWidth={40} maxWidth={80} />
+            )}
+          </AsideCard>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {one?.state === "UPLOADING" ? (
+            <LayerCard>
+              <LayerCard.Secondary>{t("zipTitle")}</LayerCard.Secondary>
+              <LayerCard.Primary>
+                <SendZip id={one.id} onSent={() => void held.refetch()} />
+              </LayerCard.Primary>
+            </LayerCard>
+          ) : null}
+          <LayerCard>
+            <LayerCard.Secondary>{t("screenTitle")}</LayerCard.Secondary>
+            <LayerCard.Primary className="flex flex-col gap-3">
+              {!one ? (
+                <SkeletonLine minWidth={40} maxWidth={80} />
+              ) : one.clips === null ? (
+                <p className="m-0 text-sm text-pretty text-kumo-subtle">{t(`screenNone_${GOING.includes(one.state) ? "going" : one.state === "UPLOADING" ? "zip" : "idle"}`)}</p>
+              ) : (
+                <>
+                  <p className="m-0 font-medium tabular-nums">{t("screenLine", { clips: one.clips, kept: one.kept ?? 0, rejected: rejected ?? 0 })}</p>
+                  {one.reasons && Object.keys(one.reasons).length > 0 ? (
+                    <Facts rows={Object.entries(one.reasons).map(([reason, count]) => [t.has(`reason_${reason}` as never) ? t(`reason_${reason}` as never) : reason, count])} />
+                  ) : null}
+                </>
+              )}
+            </LayerCard.Primary>
+          </LayerCard>
+          {one && one.firstRejects.length > 0 ? (
+            <LayerCard>
+              <LayerCard.Secondary>{t("rejectsTitle", { count: one.firstRejects.length })}</LayerCard.Secondary>
+              <LayerCard.Primary className="p-0">
+                <ul className="m-0 flex list-none flex-col p-0">
+                  {one.firstRejects.map((reject) => (
+                    <li key={reject.item} className="flex items-baseline justify-between gap-3 border-b border-kumo-hairline px-4 py-2 last:border-0">
+                      <span className="min-w-0 truncate font-mono text-sm" title={reject.item}>
+                        {reject.item.startsWith(folder) ? reject.item.slice(folder.length) : reject.item}
+                      </span>
+                      <span className="shrink-0 text-sm text-kumo-subtle">
+                        {t.has(`reason_${reject.reason}` as never) ? t(`reason_${reject.reason}` as never) : reject.reason}
+                        {reject.seconds === null ? "" : ` · ${format.number(reject.seconds, { maximumFractionDigits: 1 })} s`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </LayerCard.Primary>
+            </LayerCard>
+          ) : null}
+        </div>
+      </PageLayout>
+    ),
+  });
+}
+
+function Imports() {
+  const t = useTranslations("imports");
+  const jobs = useTranslations("jobs");
+  const format = useFormatter();
+  const [url, setUrl] = useUrlState(DEFAULTS);
+  const [typed, setTyped] = useState(url.q);
+  const settled = useSettled(typed.trim());
+  const [making, setMaking] = useState(false);
+
+  useEffect(() => {
+    if (settled !== url.q) {
+      setUrl({ q: settled });
+    }
+  }, [settled, url.q, setUrl]);
+
+  const key = new URLSearchParams(Object.entries({ search: url.q, kind: url.kind, state: url.state }).filter(([, value]) => value !== "")).toString();
+  const imports = useInfiniteQuery({
+    queryKey: KEYS.list(key),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams(key);
+      query.set("skip", String(pageParam));
+      query.set("take", String(kPage));
+      return api<Page<ImportRow>>(`/imports?${query.toString()}`);
+    },
+    getNextPageParam: (last, pages) => {
+      const shown = pages.reduce((sum, one) => sum + one.rows.length, 0);
+      return shown < last.total ? shown : undefined;
+    },
+    refetchInterval: (query) => (query.state.data?.pages.some((page) => page.rows.some((row) => GOING.includes(row.state))) ? kRereadMs : false),
+  });
+  const counts = useQuery({ queryKey: KEYS.counts, queryFn: () => api<Counts>("/imports/counts") });
+  const rows = imports.data?.pages.flatMap((page) => page.rows);
+  const first = imports.data?.pages[0];
+  const tally = counts.data;
+
+  const columns: Column<ImportRow>[] = [
+    {
+      id: "name",
+      header: t("name"),
+      priority: 1,
+      card: (row) => row.name,
+      cell: (row) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate font-mono font-medium">{row.name}</span>
+          <span className="truncate text-sm text-kumo-subtle">{row.source}</span>
+        </span>
+      ),
+    },
+    { id: "kind", header: t("kind"), priority: 2, cell: (row) => t(`kind_${row.kind}`) },
+    { id: "state", header: t("state"), priority: 1, cell: (row) => <ImportState state={row.state} /> },
+    {
+      id: "kept",
+      header: t("kept"),
+      priority: 2,
+      numeric: true,
+      cell: (row) => (row.clips === null ? <span className="text-kumo-subtle">—</span> : <span className="tabular-nums">{t("keptOf", { kept: row.kept ?? 0, clips: row.clips })}</span>),
+    },
+    { id: "made", header: t("made"), priority: 3, cell: (row) => <span className="whitespace-nowrap">{format.dateTime(new Date(row.createdAt), { dateStyle: "short" })}</span> },
+  ];
+
+  return (
+    <>
+      <PageHeader
+        title={t("title")}
+        description={t("lead")}
+        actions={
+          <Button variant="primary" icon={PlusIcon} onClick={() => setMaking(true)}>
+            {t("new")}
+          </Button>
+        }
+      />
+      <FilterBar
+        search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
+        filters={[
+          {
+            key: "kind",
+            label: t("kind"),
+            value: url.kind,
+            onChange: (next) => setUrl({ kind: next }),
+            items: { "": t("kindAll"), ...Object.fromEntries(KINDS.map((one) => [one, t(`kind_${one}`)])) },
+            counts: tally ? { "": tally.all, ...tally.byKind } : undefined,
+          },
+          {
+            key: "state",
+            label: t("state"),
+            value: url.state,
+            onChange: (next) => setUrl({ state: next }),
+            items: { "": t("stateAll"), ...Object.fromEntries(STATES.map((one) => [one, one === "UPLOADING" || one === "UNQUEUED" ? t(`state_${one}`) : jobs(`status_${one}`)])) },
+            counts: tally ? { "": tally.all, ...tally.byState } : undefined,
+          },
+        ]}
+      />
+      <DataTable
+        id="imports"
+        columns={columns}
+        rows={rows}
+        keyOf={(row) => row.id}
+        pending={imports.isPending}
+        failed={imports.isError}
+        onRetry={() => void imports.refetch()}
+        empty={key ? t("noMatch") : t("empty")}
+        emptyHint={key ? t("noMatchHint") : t("emptyHint")}
+        cardLead="name"
+        cardTrailing="state"
+        onRowClick={(row) => setUrl({ import: row.id })}
+        paging={
+          first
+            ? {
+                shown: rows?.length ?? 0,
+                total: first.total,
+                onMore: imports.hasNextPage ? () => void imports.fetchNextPage() : undefined,
+                loading: imports.isFetchingNextPage,
+              }
+            : undefined
+        }
+      />
+      {making ? <NewImport onClose={() => setMaking(false)} onMade={(id) => setUrl({ import: id })} /> : null}
+      {url.import ? (
+        <ImportRecord id={url.import}>{(parts) => <RecordDialog parts={parts} onClose={() => setUrl({ import: "" })} />}</ImportRecord>
+      ) : null}
+    </>
+  );
+}
+
+/** Corpora downloaded elsewhere, each with its source and licence, screened by a worker before any split may name it
+ *  (KEHOACH 10.9, 10.12). */
+export default function ImportsPage() {
+  return (
+    <Suspense>
+      <Imports />
+    </Suspense>
+  );
+}

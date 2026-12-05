@@ -112,6 +112,7 @@ const NAV: NavGroup[] = [
     key: "groupModels",
     items: [
       { href: "/datasets", key: "datasets", icon: DatabaseIcon, roles: STAFF, section: "data" },
+      { href: "/imports", key: "imports", icon: DatabaseIcon, roles: STAFF, section: "data" },
       { href: "/training", key: "training", icon: FlaskIcon, roles: STAFF, section: "training" },
       { href: "/jobs", key: "advanced", icon: TerminalWindowIcon, roles: STAFF, section: "training" },
     ],
