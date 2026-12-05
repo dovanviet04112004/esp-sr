@@ -21,6 +21,9 @@ const kSkeletonTiles = 8;
 const kClassesShown = 3;
 const MS_PER_DAY = 86_400_000;
 const kLatestShown = 6;
+// One row of the strip: three in a narrow card, four in a middle one, all six in a wide one.
+const kRowNarrow = 3;
+const kRowMedium = 4;
 
 /** The classes of a capture as one line: the first few in the reader's language, then how many more. */
 export function ClassLine({ row }: { row: Pick<CaptureRow, "boxes" | "width"> }) {
@@ -252,8 +255,8 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId: string; came
       }
     >
       <ul className="m-0 grid list-none grid-cols-3 gap-1 p-0 @md/card:grid-cols-4 @xl/card:grid-cols-6">
-        {rows.map((row) => (
-          <li key={row.id} className="min-w-0">
+        {rows.map((row, at) => (
+          <li key={row.id} className={cn("min-w-0", at >= kRowNarrow && "hidden", at >= kRowNarrow && at < kRowMedium && "@md/card:block", at >= kRowMedium && "@xl/card:block")}>
             <Link
               href={`${journal}&open=${row.id}`}
               className="flex h-full flex-col gap-1.5 rounded-lg p-1 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"

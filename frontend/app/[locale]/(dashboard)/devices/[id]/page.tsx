@@ -9,6 +9,7 @@ import { Suspense, useState, type ReactNode } from "react";
 
 import { LatestCaptureCard } from "@/components/captures/capture-grid";
 import {
+  BoardCard,
   BoardCardLoading,
   BoardSections,
   CommandsCard,
@@ -24,7 +25,7 @@ import { BoardPageCard } from "@/components/devices/board-page-card";
 import { BoardSettingsCard } from "@/components/devices/board-settings-card";
 import { BoardRecordersCard } from "@/components/speakers/board-work";
 import { AcceptDevices, ClaimLink, EditDevice, SetConfig } from "@/components/devices/owner-dialogs";
-import { ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
+import { CHIP_NAME, ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { BoardUpdateCard } from "@/components/releases/rollout";
 import { Failed } from "@/components/ui/failed";
@@ -63,6 +64,28 @@ function Device() {
 
   const waiting = held?.status === "PENDING";
   const quick = held !== undefined && (staff || hasCamera(held));
+  const factRows = (one: DeviceDetail): [string, ReactNode][] =>
+    staff
+      ? [
+          [t("registry"), <StatePill key="s" tone={waiting ? "waiting" : "good"}>{t(`status${one.status}`)}</StatePill>],
+          [t("owner"), one.owner ? one.owner.name : <span className="text-kumo-subtle">{t("ownerNone")}</span>],
+          [t("chip"), <ChipLabel key="c" chip={one.chip} board={one.board} />],
+          [t("colFw"), <span key="f" className="font-mono text-sm">{one.fwVersion ?? common("empty")}</span>],
+          [t("models"), <span key="m" className="font-mono text-sm">{one.modelsVersion ?? common("empty")}</span>],
+          ...(hasCamera(one) ? ([[t("vision"), <span key="v" className="font-mono text-sm">{one.visionVersion ?? common("empty")}</span>]] as [string, ReactNode][]) : []),
+          [t("colSeen"), seen(one.lastSeenAt)],
+        ]
+      : [[t("colSeen"), seen(one.lastSeenAt)]];
+  // The folded row's line: who holds it, what runs on it, when it was last heard.
+  const factsLine = (one: DeviceDetail) =>
+    [
+      staff ? (one.owner?.name ?? t("ownerNone")) : null,
+      staff && one.chip ? (CHIP_NAME[one.chip] ?? one.chip) : null,
+      staff ? one.fwVersion : null,
+      t("heardWhen", { when: seen(one.lastSeenAt) }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
   return (
     <>
@@ -88,33 +111,19 @@ function Device() {
 
       <PageLayout
         aside={
-          <AsideCard title={t("factsTitle")}>
-            {held ? (
-              <Facts
-                rows={
-                  staff
-                    ? [
-                        [t("registry"), <StatePill key="s" tone={waiting ? "waiting" : "good"}>{t(`status${held.status}`)}</StatePill>],
-                        [t("owner"), held.owner ? held.owner.name : <span className="text-kumo-subtle">{t("ownerNone")}</span>],
-                        [t("chip"), <ChipLabel key="c" chip={held.chip} board={held.board} />],
-                        [t("colFw"), <span key="f" className="font-mono text-sm">{held.fwVersion ?? common("empty")}</span>],
-                        [t("models"), <span key="m" className="font-mono text-sm">{held.modelsVersion ?? common("empty")}</span>],
-                        ...(hasCamera(held)
-                          ? ([[t("vision"), <span key="v" className="font-mono text-sm">{held.visionVersion ?? common("empty")}</span>]] as [string, ReactNode][])
-                          : []),
-                        [t("colSeen"), seen(held.lastSeenAt)],
-                      ]
-                    : [[t("colSeen"), seen(held.lastSeenAt)]]
-                }
-              />
-            ) : (
-              <div className="flex flex-col gap-3">
-                {Array.from({ length: kFactRows }, (_, at) => (
-                  <SkeletonLine key={at} minWidth={25} maxWidth={50} />
-                ))}
-              </div>
-            )}
-          </AsideCard>
+          <div className="hidden @5xl/page:block">
+            <AsideCard title={t("factsTitle")}>
+              {held ? (
+                <Facts rows={factRows(held)} />
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {Array.from({ length: kFactRows }, (_, at) => (
+                    <SkeletonLine key={at} minWidth={25} maxWidth={50} />
+                  ))}
+                </div>
+              )}
+            </AsideCard>
+          </div>
         }
         extra={
           quick || staff ? (
@@ -148,6 +157,9 @@ function Device() {
           <div className="flex flex-col gap-6">
             <LatestCaptureCard deviceId={held.deviceId} camera={hasCamera(held)} />
             <BoardSections>
+              <BoardCard title={t("factsTitle")} summary={factsLine(held)} className="@5xl/page:hidden">
+                <Facts rows={factRows(held)} />
+              </BoardCard>
               {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
               {waiting ? null : <CommandsCard device={held} staff={staff} />}
               {waiting ? null : <SpeakersCard device={held} />}

@@ -1,6 +1,7 @@
 "use client";
 
-import { Checkbox, Radio } from "@cloudflare/kumo";
+import { cn, Radio } from "@cloudflare/kumo";
+import { CheckIcon } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 
 import { StatePill, type Tone } from "@/components/ui/pill";
@@ -208,39 +209,40 @@ export function useSampleWords() {
   };
 }
 
-/** Đọc kiểu nào: each style with how to read and how far to stand, voice styles first, then distances; picked keeps
- *  SAMPLE_STYLES's order so slots go style by style in that order. */
+/** Đọc kiểu nào: the styles as toggles, voice styles then distances; picked keeps SAMPLE_STYLES's order so slots go style
+ *  by style in that order. How to read each one is the board's prompt, so here one line says where to stand. */
 export function StylePicker({ picked, onChange }: { picked: SampleStyle[]; onChange: (next: SampleStyle[]) => void }) {
   const t = useTranslations("samples");
-  const toggle = (style: SampleStyle, on: boolean) =>
-    onChange(SAMPLE_STYLES.filter((one) => (one === style ? on : picked.includes(one))));
-  const group = (title: string, styles: readonly SampleStyle[]) => (
-    <div className="flex flex-col gap-1">
-      <span className="text-sm font-medium text-kumo-subtle">{title}</span>
-      <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline p-0">
-        {styles.map((style) => (
-          <li key={style} className="px-3 py-2">
-            <Checkbox
-              checked={picked.includes(style)}
-              onCheckedChange={(on) => toggle(style, on === true)}
-              label={
-                <span className="flex flex-col">
-                  <span className="font-medium">{t(`style_${style}`)}</span>
-                  <span className="text-sm text-pretty text-kumo-subtle">{t(`styleHow_${style}`)}</span>
-                </span>
-              }
-            />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  const toggle = (style: SampleStyle) => onChange(SAMPLE_STYLES.filter((one) => (one === style ? !picked.includes(style) : picked.includes(one))));
+  const chips = (styles: readonly SampleStyle[]) =>
+    styles.map((style) => {
+      const on = picked.includes(style);
+      return (
+        <button
+          key={style}
+          type="button"
+          aria-pressed={on}
+          title={t(`styleHow_${style}`)}
+          onClick={() => toggle(style)}
+          className={cn(
+            "inline-flex min-h-9 items-center gap-1 rounded-full px-3 text-sm font-medium pointer-coarse:min-h-11",
+            on ? "bg-kumo-tint text-kumo-default ring-2 ring-kumo-brand" : "text-kumo-subtle ring-1 ring-kumo-line hover:bg-kumo-tint",
+          )}
+        >
+          {on ? <CheckIcon size={14} weight="bold" aria-hidden /> : null}
+          {t(`style_${style}`)}
+        </button>
+      );
+    });
   return (
-    <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+    <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
       <legend className="mb-1 p-0 font-medium">{t("stylesPick")}</legend>
-      {group(t("stylesVoice"), VOICE_STYLES)}
-      {group(t("stylesDistance"), DISTANCE_STYLES)}
-      <p className="m-0 text-sm text-pretty text-kumo-subtle">{picked.length === 0 ? t("stylesNone") : t("stylesOrder")}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {chips(VOICE_STYLES)}
+        <span className="mx-1 h-6 w-px bg-kumo-hairline" aria-hidden />
+        {chips(DISTANCE_STYLES)}
+      </div>
+      <p className="m-0 text-sm text-pretty text-kumo-subtle">{picked.length === 0 ? t("stylesNone") : t("stylesWhere")}</p>
     </fieldset>
   );
 }

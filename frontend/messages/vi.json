@@ -441,7 +441,8 @@
     "summarySatellites": "{used, plural, other {# vệ tinh}}",
     "summaryCheckOn": "Kiểm giọng bật",
     "summaryCheckOff": "Kiểm giọng tắt",
-    "summaryPeople": "{count, plural, =0 {chưa có ai} other {# người}}"
+    "summaryPeople": "{count, plural, =0 {chưa có ai} other {# người}}",
+    "heardWhen": "nghe {when}"
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -1500,9 +1501,9 @@
     "partClosed": "đã đóng",
     "consentMissing": "Hết phiếu đồng ý",
     "howTitle": "Cách thu mẫu",
-    "how1": "Bấm Giao thu, chọn các board và câu cần thu.",
-    "how2": "Người thu đứng cạnh board, mở trang của board trên điện thoại, bấm Ghi tên để thu: tên, giọng nam hay nữ, vùng, năm sinh, tích đồng ý.",
-    "how3": "Board nhắc từng câu, kiểu đọc và chỗ đứng. Máy tự nghe từng mẫu; mẫu máy chưa chắc chờ người nghe ở Mẫu chờ duyệt.",
+    "how1": "Bấm Giao thu, chọn board và câu cần thu.",
+    "how2": "Người thu mở trang của board trên điện thoại, bấm Ghi tên để thu.",
+    "how3": "Board nhắc từng câu và chỗ đứng; máy tự kiểm, mẫu chưa chắc chờ người nghe.",
     "reviewTitle": "Mẫu chờ người nghe",
     "reviewCount": "{count, plural, =0 {Không có mẫu nào chờ.} other {# mẫu chờ người nghe.}}",
     "reviewOpen": "Mở danh sách chờ duyệt"
@@ -1568,12 +1569,10 @@
     "styleHow_NEAR": "Đứng sát, cách micro một gang tay (khoảng 20 cm), đọc bình thường",
     "styleHow_FAR": "Lùi ra cách micro khoảng 2 m, đọc bình thường",
     "stylesPick": "Đọc kiểu nào",
-    "stylesVoice": "Giọng",
-    "stylesDistance": "Khoảng cách",
     "stylesNone": "Chọn ít nhất một kiểu đọc.",
-    "stylesOrder": "Người thu đọc hết mọi câu theo một kiểu rồi mới sang kiểu kế, nên chỉ đổi chỗ đứng khi đổi kiểu.",
     "takesPick": "Mỗi câu mỗi kiểu đọc mấy lần",
-    "takesCount": "{count, plural, other {# lần}}"
+    "takesCount": "{count, plural, other {# lần}}",
+    "stylesWhere": "Bình thường, To, Nhỏ, Trầm, Bổng: cách board khoảng 1 m. Xa: khoảng 2 m. Gần: một gang tay. Đọc hết một kiểu rồi mới sang kiểu kế."
   },
   "datasets": {
     "title": "Phiên bản dữ liệu",
@@ -1931,19 +1930,13 @@
     "chooseEvery": "Chọn cả {count, plural, other {# board}} khớp bộ lọc",
     "chosenEvery": "Đã chọn cả {count, plural, other {# board}}",
     "chosen": "Đã chọn {count, plural, other {# board}}",
-    "giveTo": "Giao thu cho {count, plural, other {# board}}",
+    "giveTo": "{count, plural, =0 {Giao thu} other {Giao thu cho # board}}",
     "pickHint": "Tích các board cần thu ở bảng trên; ô ở đầu bảng chọn cả trang.",
     "whatTitle": "Thu gì",
     "phrases": "Thu câu nào",
-    "phrases_ALL": "Cả câu đánh thức và câu lệnh",
-    "phrases_WAKE": "Chỉ câu đánh thức",
-    "phrases_COMMAND": "Chỉ câu lệnh",
     "phrasesCount": "{count, plural, other {# câu}}",
     "phrasesBoth": "Mọi câu còn dùng ở trang Câu cần dạy, cả hai loại.",
-    "each": "Mỗi người thu",
-    "eachSum": "{phrases, plural, other {# câu}} × {styles, plural, other {# kiểu}} × {takes, plural, other {# lần}} = {total, plural, other {# lần thu}} · khoảng {minutes, plural, other {# phút}}",
-    "eachOrder": "Thứ tự đọc: {order}",
-    "whoHint": "Ai thu thì tự ghi tên trên trang của board: tên, giọng nam hay nữ, giọng vùng, năm sinh và tích đồng ý. Người đã ghi tên trên board được giao phần việc ngay.",
+    "whoHint": "Ai thu thì tự ghi tên trên trang của board.",
     "toPhrases": "Sửa danh sách ở trang Câu và lệnh",
     "confirmTitle": "Giao thu cho {count, plural, other {# board}}?",
     "confirmLead": "Mỗi board nhận đúng việc này; người thu ghi tên trên trang của board rồi thu.",
@@ -1967,6 +1960,13 @@
     "wakeWord": "Câu đánh thức",
     "wakeExample": "Như “vừng ơi”",
     "addWake": "Thêm câu đánh thức",
-    "wakeAdded": "Đã thêm câu đánh thức “{text}”"
+    "wakeAdded": "Đã thêm câu đánh thức “{text}”",
+    "phrasesShort_ALL": "Cả hai loại",
+    "phrasesShort_WAKE": "Câu đánh thức",
+    "phrasesShort_COMMAND": "Câu lệnh",
+    "eachShort": "Mỗi người: {total, plural, other {# lần thu}} · khoảng {minutes, plural, other {# phút}}",
+    "nonePicked": "Chưa chọn board nào",
+    "clear": "Bỏ chọn",
+    "eachSize": "{phrases, plural, other {# câu}} × {styles, plural, other {# kiểu}} × {takes, plural, other {# lần}}"
   }
 }

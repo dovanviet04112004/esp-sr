@@ -441,7 +441,8 @@
     "summarySatellites": "{used, plural, one {# satellite} other {# satellites}}",
     "summaryCheckOn": "Voice check on",
     "summaryCheckOff": "Voice check off",
-    "summaryPeople": "{count, plural, =0 {nobody yet} one {# person} other {# people}}"
+    "summaryPeople": "{count, plural, =0 {nobody yet} one {# person} other {# people}}",
+    "heardWhen": "heard {when}"
   },
   "commands": {
     "title": "Command sets",
@@ -1500,9 +1501,9 @@
     "partClosed": "closed",
     "consentMissing": "No consent",
     "howTitle": "How recording works",
-    "how1": "Press Give work and pick the boards and the phrases to record.",
-    "how2": "Recorders stand by the board, open its page on a phone and press Sign up to record: name, male or female voice, region, birth year, consent.",
-    "how3": "The board prompts each phrase, style and where to stand. Each sample is checked by machine; those it is unsure of wait for a person in Samples to review.",
+    "how1": "Press Give work, pick the boards and phrases.",
+    "how2": "Recorders open the board's page on a phone and press Sign up to record.",
+    "how3": "The board prompts each phrase and where to stand; the machine checks each sample, unsure ones wait for a person.",
     "reviewTitle": "Samples waiting for a person",
     "reviewCount": "{count, plural, =0 {No sample is waiting.} one {# sample waits for a person.} other {# samples wait for a person.}}",
     "reviewOpen": "Open the review list"
@@ -1568,12 +1569,10 @@
     "styleHow_NEAR": "Close, a hand span (about 20 cm) from the microphone, read normally",
     "styleHow_FAR": "Step back about 2 m from the microphone, read normally",
     "stylesPick": "Which reading styles",
-    "stylesVoice": "Voice",
-    "stylesDistance": "Distance",
     "stylesNone": "Pick at least one style.",
-    "stylesOrder": "People read every phrase in one style before the next, so they only move when the style changes.",
     "takesPick": "Takes of each phrase in each style",
-    "takesCount": "{count, plural, one {# take} other {# takes}}"
+    "takesCount": "{count, plural, one {# take} other {# takes}}",
+    "stylesWhere": "Normal, Loud, Soft, Low and High: about 1 m from the board. Far: about 2 m. Near: a hand span. Every phrase in one style before the next."
   },
   "datasets": {
     "title": "Dataset versions",
@@ -1931,19 +1930,13 @@
     "chooseEvery": "Pick all {count, plural, one {# board} other {# boards}} matching the filter",
     "chosenEvery": "All {count, plural, one {# board} other {# boards}} picked",
     "chosen": "{count, plural, one {# board} other {# boards}} picked",
-    "giveTo": "Give work to {count, plural, one {# board} other {# boards}}",
+    "giveTo": "{count, plural, =0 {Give work} one {Give work to # board} other {Give work to # boards}}",
     "pickHint": "Tick the boards to record on in the table above; the box at the head of the table picks the whole page.",
     "whatTitle": "What to record",
     "phrases": "Which phrases",
-    "phrases_ALL": "Wake words and commands",
-    "phrases_WAKE": "Wake words only",
-    "phrases_COMMAND": "Commands only",
     "phrasesCount": "{count, plural, one {# phrase} other {# phrases}}",
     "phrasesBoth": "Every active phrase of the Phrases page, both kinds.",
-    "each": "Each person records",
-    "eachSum": "{phrases, plural, one {# phrase} other {# phrases}} × {styles, plural, one {# style} other {# styles}} × {takes, plural, one {# take} other {# takes}} = {total, plural, one {# recording} other {# recordings}} · about {minutes, plural, one {# minute} other {# minutes}}",
-    "eachOrder": "Reading order: {order}",
-    "whoHint": "Whoever records signs up on the board's page: name, male or female voice, region, birth year and a consent tick. People already signed up on a board get their part at once.",
+    "whoHint": "Whoever records signs up on the board's page.",
     "toPhrases": "Edit the list on the Phrases page",
     "confirmTitle": "Give work to {count, plural, one {# board} other {# boards}}?",
     "confirmLead": "Each board gets exactly this work; recorders sign up on the board's page and record.",
@@ -1967,6 +1960,13 @@
     "wakeWord": "Wake word",
     "wakeExample": "Such as “vừng ơi”",
     "addWake": "Add the wake word",
-    "wakeAdded": "Added the wake word “{text}”"
+    "wakeAdded": "Added the wake word “{text}”",
+    "phrasesShort_ALL": "Both kinds",
+    "phrasesShort_WAKE": "Wake words",
+    "phrasesShort_COMMAND": "Commands",
+    "eachShort": "Each person: {total, plural, one {# recording} other {# recordings}} · about {minutes, plural, one {# minute} other {# minutes}}",
+    "nonePicked": "No board picked",
+    "clear": "Clear",
+    "eachSize": "{phrases, plural, one {# phrase} other {# phrases}} × {styles, plural, one {# style} other {# styles}} × {takes, plural, one {# take} other {# takes}}"
   }
 }

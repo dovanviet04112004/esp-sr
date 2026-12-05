@@ -14,6 +14,7 @@ import { useGroups } from "@/components/devices/group-dialogs";
 import { useWorkSize } from "@/components/speakers/board-work";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
+import { BottomBar } from "@/components/ui/bottom-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { AsideCard, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
@@ -258,11 +259,6 @@ function GiveWork() {
             setEveryOne(false);
           }}
           chosenLabel={everyOne ? t("chosenEvery", { count: chosen.size }) : chosen.size > 0 ? t("chosen", { count: chosen.size }) : undefined}
-          bulk={() => (
-            <Button variant="primary" icon={MicrophoneIcon} disabled={!ready} onClick={() => setConfirming(true)}>
-              {t("giveTo", { count: chosen.size })}
-            </Button>
-          )}
           paging={
             first
               ? {
@@ -277,6 +273,12 @@ function GiveWork() {
         />
         {chosen.size === 0 ? <p className="mt-3 mb-0 text-sm text-pretty text-kumo-subtle">{t("pickHint")}</p> : null}
       </PageLayout>
+      <BottomBar pinned className="justify-between">
+        <span className="text-sm text-kumo-subtle tabular-nums">{chosen.size > 0 ? t("chosen", { count: chosen.size }) : t("nonePicked")}</span>
+        <Button variant="primary" icon={MicrophoneIcon} disabled={!ready || chosen.size === 0} onClick={() => setConfirming(true)}>
+          {t("giveTo", { count: chosen.size })}
+        </Button>
+      </BottomBar>
       {confirming ? <ConfirmGive deviceIds={[...chosen]} work={work} onClose={() => setConfirming(false)} /> : null}
     </>
   );
@@ -321,33 +323,29 @@ function WhatToRecord({
         </div>
       ) : (
         <div className="flex flex-col gap-5">
-          <Radio.Group legend={t("phrases")} appearance="card" value={work.phrases} onValueChange={(next) => onPhrases(next as Phrases)}>
-            {PHRASES.map((one) => (
-              <Radio.Item
-                key={one}
-                value={one}
-                disabled={countOf(seen, one) === 0}
-                label={`${t(`phrases_${one}`)} · ${t("phrasesCount", { count: countOf(seen, one) })}`}
-                description={examplesOf(seen, one)}
-              />
-            ))}
-          </Radio.Group>
+          <div className="flex flex-col gap-1">
+            <Radio.Group legend={t("phrases")} value={work.phrases} onValueChange={(next) => onPhrases(next as Phrases)}>
+              {PHRASES.map((one) => (
+                <Radio.Item
+                  key={one}
+                  value={one}
+                  disabled={countOf(seen, one) === 0}
+                  label={`${t(`phrasesShort_${one}`)} · ${t("phrasesCount", { count: countOf(seen, one) })}`}
+                />
+              ))}
+            </Radio.Group>
+            <span className="truncate text-sm text-kumo-subtle">{examplesOf(seen, work.phrases)}</span>
+          </div>
           <StylePicker picked={work.styles} onChange={onStyles} />
           <TakesPicker takes={work.takes} onChange={onTakes} />
-          <div className="flex flex-col gap-1 rounded-lg bg-kumo-tint px-3 py-2.5">
-            <span className="font-medium">{t("each")}</span>
-            <span className="tabular-nums">
-              {t("eachSum", {
-                phrases: count,
-                styles: work.styles.length,
-                takes: work.takes,
-                total,
-                minutes: Math.max(1, Math.round((total * secondsPerTake) / kSecondsPerMinute)),
-              })}
+          <div className="flex flex-col gap-0.5 rounded-lg bg-kumo-tint px-3 py-2">
+            <span className="font-medium tabular-nums">
+              {t("eachShort", { total, minutes: Math.max(1, Math.round((total * secondsPerTake) / kSecondsPerMinute)) })}
             </span>
-            {work.styles.length > 0 ? (
-              <span className="text-sm text-pretty text-kumo-subtle">{t("eachOrder", { order: work.styles.map((one) => words.style(one)).join(" → ") })}</span>
-            ) : null}
+            <span className="text-sm text-pretty text-kumo-subtle tabular-nums">
+              {t("eachSize", { phrases: count, styles: work.styles.length, takes: work.takes })}
+              {work.styles.length > 0 ? ` · ${work.styles.map((one) => words.style(one)).join(" → ")}` : ""}
+            </span>
           </div>
           <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("whoHint")}</p>
         </div>

@@ -80,12 +80,14 @@ export function BoardCard({
   summary,
   at,
   action,
+  className,
   children,
 }: {
   title: string;
   summary?: ReactNode;
   at?: string | null;
   action?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   const t = useTranslations("devices");
@@ -99,7 +101,7 @@ export function BoardCard({
   ) : null;
   if (folded) {
     return (
-      <li>
+      <li className={className}>
         <Collapsible.Root open={open} onOpenChange={setOpen}>
           <Collapsible.Trigger className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset">
             <span className="flex min-w-0 flex-1 flex-col">
@@ -122,7 +124,7 @@ export function BoardCard({
     );
   }
   return (
-    <LayerCard>
+    <LayerCard className={className}>
       <LayerCard.Secondary className="justify-between">
         <span>{title}</span>
         {action ?? heard}
