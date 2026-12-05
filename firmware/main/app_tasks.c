@@ -38,6 +38,9 @@
 #include "svc_sensors.h"
 #include "svc_speak.h"
 #include "svc_vision.h"
+#if CONFIG_APP_WEB_ENABLE
+#include "svc_web.h"
+#endif
 #include "sys_storage.h"
 #include "sys_time.h"
 
@@ -57,6 +60,7 @@
 #define NHIN_STACK_BYTES 16384
 #define DO_STACK_BYTES 4096
 #define GHI_STACK_BYTES 4096
+#define TRANG_STACK_BYTES 4096
 
 #define THU_PRIORITY 17
 #define SACH_PRIORITY 16
@@ -71,6 +75,7 @@
 #define NHIN_PRIORITY 1 // under every speech task: a picture waits (KEHOACH 3.18)
 #define DO_PRIORITY 2
 #define GHI_PRIORITY 2 // over nhin_task, shooting meanwhile (KEHOACH 5.2)
+#define TRANG_PRIORITY 2
 #define PHU_PRIORITY 1 // core 1's idle time, under thu and sach (KEHOACH 5.1)
 _Static_assert(APP_DETECT_PRIORITY > NHAN_PRIORITY, "detect runs above the listener (KEHOACH 3.18)");
 
@@ -463,32 +468,15 @@ static void beep(const app_wiring_t *w, app_tone_t tone)
     }
 }
 
-static void ask_vision(const app_wiring_t *w, const app_vision_req_t *request)
+static void capture_for(const app_wiring_t *w, app_vision_mode_t mode)
 {
-    if (w->vision == NULL) {
-        if (request->mode == APP_VISION_SAMPLE) { raise_error(w, 0, APP_CODE_SAMPLE_UNSUPPORTED, NULL); }
-        return;
-    }
+    if (w->vision == NULL) { return; }
+    const app_vision_req_t request = {.mode = mode};
     // Zero timeout: a picture taken later shows the wrong scene, so a busy camera refuses (KEHOACH 5.3).
-    if (xQueueSend(w->vision, request, 0) != pdTRUE && request->mode != APP_VISION_PREVIEW) {
+    if (xQueueSend(w->vision, &request, 0) != pdTRUE && mode != APP_VISION_PREVIEW) {
         raise_error(w, 0, APP_CODE_VISION_BUSY, NULL);
         beep(w, APP_TONE_FAIL);
     }
-}
-
-static void capture_for(const app_wiring_t *w, app_vision_mode_t mode)
-{
-    const app_vision_req_t request = {.mode = mode};
-    ask_vision(w, &request);
-}
-
-_Static_assert(sizeof(((device_cmd_t *)0)->sample_id) == APP_SAMPLE_ID_BYTES, "sampleId of device_cmd");
-
-static void sample_for(const app_wiring_t *w, const device_cmd_t *cmd)
-{
-    app_vision_req_t request = {.mode = APP_VISION_SAMPLE, .seconds = cmd->seconds};
-    strlcpy(request.sample_id, cmd->sample_id, sizeof(request.sample_id));
-    ask_vision(w, &request);
 }
 
 static app_vision_mode_t vision_mode(device_cmd_capture_mode_t mode)
@@ -518,19 +506,43 @@ static void act_on(const app_wiring_t *w, const app_event_t *heard)
     if (strcmp(heard->command_id, GEN_VISION_COMMAND_JOURNAL) == 0) { capture_for(w, APP_VISION_JOURNAL); }
 }
 
-// SET_CONFIG takes afe/ns_engine for now (KEHOACH 7.3); sach_task swaps on its next hop.
+static bool take_ns_engine(const device_cmd_t *cmd, app_config_save_t *save)
+{
+    if (cmd->value < 0 || svc_front_request_ns((uint8_t)cmd->value) != ESP_OK) { return false; }
+    *save = (app_config_save_t){
+        .ns = STORAGE_NS_AFE, .key = STORAGE_KEY_NS_ENGINE, .value = (uint32_t)cmd->value, .bytes = 1};
+    return true;
+}
+
+static bool take_web_pin(const device_cmd_t *cmd, app_config_save_t *save)
+{
+#if CONFIG_APP_WEB_ENABLE
+    if (cmd->value < 0 || cmd->value > SVC_WEB_PIN_MAX) { return false; }
+    svc_web_set_pin((uint32_t)cmd->value);
+    *save = (app_config_save_t){
+        .ns = STORAGE_NS_WEB, .key = STORAGE_KEY_WEB_PIN, .value = (uint32_t)cmd->value, .bytes = 4};
+    return true;
+#else
+    (void)cmd;
+    (void)save;
+    return false;
+#endif
+}
+
+// SET_CONFIG takes afe/ns_engine and web/pin (KEHOACH 7.3, 10.7); sach_task swaps the ns on its next hop.
 static void set_config(const app_wiring_t *w, const device_cmd_t *cmd)
 {
-    const bool ns_engine = cmd->has_key && cmd->has_value && strcmp(cmd->key, "afe/ns_engine") == 0;
-    if (!ns_engine || cmd->value < 0 || svc_front_request_ns((uint8_t)cmd->value) != ESP_OK) {
+    const bool given = cmd->has_key && cmd->has_value;
+    app_config_save_t save = {0};
+    const bool taken = given && ((strcmp(cmd->key, "afe/ns_engine") == 0 && take_ns_engine(cmd, &save)) ||
+                                 (strcmp(cmd->key, "web/pin") == 0 && take_web_pin(cmd, &save)));
+    if (!taken) {
         raise_error(w, 0, APP_CODE_CONFIG_REFUSED, NULL);
         return;
     }
-    const app_config_save_t save = {
-        .ns = STORAGE_NS_AFE, .key = STORAGE_KEY_NS_ENGINE, .value = (uint8_t)cmd->value};
     // net_task saves it: a flash write from this PSRAM stack asserts (KEHOACH 5.2).
     if (xQueueSend(w->config, &save, 0) != pdTRUE) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
-    ESP_LOGI(TAG, "afe/ns_engine %d asked", (int)cmd->value);
+    ESP_LOGI(TAG, "%s asked", cmd->key);
 }
 
 static void dieu_task(void *arg)
@@ -546,8 +558,6 @@ static void dieu_task(void *arg)
                 enrol_from(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_CAPTURE) {
                 capture_for(w, vision_mode(cmd.capture_mode));
-            } else if (cmd.op == DEVICE_CMD_OP_RECORD_SAMPLE && cmd.has_sample_id && cmd.has_seconds) {
-                sample_for(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_SET_CONFIG) {
                 set_config(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_SET_TIME && cmd.has_utc_ms) {
@@ -579,6 +589,17 @@ static void ghi_task(void *arg)
     (void)arg;
     for (;;) {
         svc_note_step();
+    }
+}
+#endif
+
+#if CONFIG_APP_WEB_ENABLE
+// Off the watchdog like nhin_task: it waits on the page's socket and its queues (KEHOACH 5.2).
+static void trang_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        svc_web_step();
     }
 }
 #endif
@@ -788,6 +809,10 @@ static EXT_RAM_BSS_ATTR StackType_t s_ghi_stack[GHI_STACK_BYTES] __attribute__((
 #if CONFIG_APP_SENSORS_ENABLE
 static EXT_RAM_BSS_ATTR StackType_t s_do_stack[DO_STACK_BYTES] __attribute__((aligned(portBYTE_ALIGNMENT)));
 #endif
+#if CONFIG_APP_WEB_ENABLE
+static EXT_RAM_BSS_ATTR StackType_t s_trang_stack[TRANG_STACK_BYTES]
+    __attribute__((aligned(portBYTE_ALIGNMENT)));
+#endif
 
 static const task_spec_t kTasks[] = {
     {thu_task, "thu_task", s_thu_stack, THU_STACK_BYTES, THU_PRIORITY, CORE_FRAME},
@@ -813,6 +838,9 @@ static const task_spec_t kTasks[] = {
 #if CONFIG_APP_SENSORS_ENABLE
     {do_task, "do_task", s_do_stack, DO_STACK_BYTES, DO_PRIORITY, CORE_BUFFERED},
 #endif
+#if CONFIG_APP_WEB_ENABLE
+    {trang_task, "trang_task", s_trang_stack, TRANG_STACK_BYTES, TRANG_PRIORITY, CORE_BUFFERED},
+#endif
 };
 
 #define TASK_COUNT (sizeof(kTasks) / sizeof(kTasks[0]))
@@ -822,10 +850,35 @@ static TaskHandle_t s_handle[TASK_COUNT];
 
 static void save_config(const app_wiring_t *w, const app_config_save_t *save)
 {
-    const esp_err_t err = sys_storage_set_u8(save->ns, save->key, save->value);
+    const esp_err_t err = save->bytes == sizeof(uint32_t)
+                              ? sys_storage_set_u32(save->ns, save->key, save->value)
+                              : sys_storage_set_u8(save->ns, save->key, (uint8_t)save->value);
     if (err != ESP_OK) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
     ESP_LOGI(TAG, "%s/%s %u saved: %s", save->ns, save->key, (unsigned)save->value, esp_err_to_name(err));
 }
+
+#if CONFIG_APP_WEB_ENABLE
+static void start_web(const app_wiring_t *w, const char *device_id)
+{
+    uint32_t pin = 0;
+    if (sys_storage_get_u32(STORAGE_NS_WEB, STORAGE_KEY_WEB_PIN, &pin) != ESP_OK) { pin = 0; }
+    const svc_web_config_t web = {
+        .vision = w->vision,
+        .system = w->system,
+        .plan = w->plan,
+        .result = w->result,
+        .done = w->sample_done,
+        .speak = w->speak,
+        .device_id = device_id,
+        .pin = pin,
+    };
+    const esp_err_t err = svc_web_init(&web);
+    if (err != ESP_OK) { ESP_LOGE(TAG, "no board page: %s", esp_err_to_name(err)); }
+    ESP_LOGI(TAG, "board page: internal %u B free, %u B largest block",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+}
+#endif
 
 static void net_task(void *arg)
 {
@@ -854,6 +907,9 @@ static void net_task(void *arg)
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     }
+#if CONFIG_APP_WEB_ENABLE
+    if (err == ESP_OK) { start_web(w, named ? device_id : ""); }
+#endif
     status_t report;
     app_health_status(&report);
     const net_mqtt_config_t mqtt = {.device_id = device_id,
@@ -864,6 +920,8 @@ static void net_task(void *arg)
                                     .spkset = w->speaker_sets,
                                     .ack = w->ack,
                                     .ota = w->ota,
+                                    .plan = w->plan,
+                                    .result = w->result,
                                     .report = &report};
     told = false;
     for (err = err == ESP_OK && named ? net_mqtt_start(&mqtt) : ESP_ERR_INVALID_STATE;

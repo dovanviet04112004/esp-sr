@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Trang của board</title>
+<style>
+:root {
+  --bg: #f7f7f8; --card: #ffffff; --strip: #f4f4f5; --line: #e4e4e7; --text: #18181b; --subtle: #71717a;
+  --brand: #1d6ff2; --brand-press: #1559c7; --good: #15803d; --good-bg: #dcfce7; --warn: #a16207; --warn-bg: #fef3c7;
+  --bad: #b91c1c; --bad-bg: #fee2e2; --idle-bg: #f4f4f5; --focus: #93c5fd;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c0c0d; --card: #161618; --strip: #1d1d20; --line: #2c2c31; --text: #f4f4f5; --subtle: #a1a1aa;
+    --brand: #3b82f6; --brand-press: #2563eb; --good: #4ade80; --good-bg: #0f2d1a; --warn: #fbbf24; --warn-bg: #33270a;
+    --bad: #f87171; --bad-bg: #3a1111; --idle-bg: #232327; --focus: #1e3a8a;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; min-height: 58px; padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--card);
+  border-bottom: 1px solid var(--line); }
+.brand { display: flex; flex-direction: column; min-width: 0; }
+.brand b { font-size: 15px; font-weight: 600; }
+.brand span { overflow: hidden; color: var(--subtle); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap; text-overflow: ellipsis; }
+main { display: flex; flex-direction: column; gap: 16px; max-width: 560px; margin: 0 auto;
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+.card { overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 16px;
+  background: var(--strip); border-bottom: 1px solid var(--line); color: var(--subtle); font-size: 14px; font-weight: 600; }
+.body { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.center { align-items: center; text-align: center; }
+.subtle { margin: 0; color: var(--subtle); font-size: 14px; text-wrap: pretty; }
+.hidden { display: none !important; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px;
+  font-weight: 600; white-space: nowrap; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.good { background: var(--good-bg); color: var(--good); }
+.warn { background: var(--warn-bg); color: var(--warn); }
+.bad { background: var(--bad-bg); color: var(--bad); }
+.idle { background: var(--idle-bg); color: var(--subtle); }
+.banner { width: 100%; padding: 12px 14px; border-radius: 10px; font-size: 15px; text-align: left; text-wrap: pretty; }
+.banner b { display: block; margin-bottom: 2px; }
+button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-weight: 600; }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn.primary:active { background: var(--brand-press); }
+.btn.big { min-width: 184px; height: 64px; border-radius: 999px; font-size: 19px; }
+.btn.stop { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn:disabled { opacity: .55; cursor: default; }
+.link { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--brand); font-size: 14px; font-weight: 600; }
+.pin { width: 100%; height: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card); color: var(--text); font: 600 28px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: .45em; text-align: center; }
+.people button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+  min-height: 60px; padding: 8px 16px; border: 0; border-bottom: 1px solid var(--line); background: none;
+  color: inherit; text-align: left; }
+.people button:last-child { border-bottom: 0; }
+.people button:active { background: var(--idle-bg); }
+.people small { color: var(--subtle); font-size: 14px; }
+.kicker { display: flex; justify-content: space-between; width: 100%; color: var(--subtle); font-size: 14px;
+  font-variant-numeric: tabular-nums; }
+.phrase { margin: 4px 0 0; font-size: 32px; font-weight: 700; line-height: 1.25; text-wrap: balance; }
+.prompt { margin: 0; font-size: 18px; text-wrap: pretty; }
+.clock { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 360px; }
+.meter { height: 8px; overflow: hidden; border-radius: 99px; background: var(--idle-bg); }
+.meter i { display: block; width: 0; height: 100%; background: var(--brand); transition: width .25s linear; }
+.recording .meter i { background: var(--bad); }
+.results { margin: 0; padding: 0; list-style: none; }
+.results li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 16px;
+  border-bottom: 1px solid var(--line); }
+.results li:last-child { border-bottom: 0; }
+.results span { min-width: 0; }
+.results small { display: block; color: var(--subtle); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><b>Trang của board</b><span id="board">—</span></div>
+  <span id="online" class="pill idle">Đang nối board…</span>
+</header>
+<main>
+  <section id="pinCard" class="card hidden" aria-labelledby="pinTitle">
+    <h2 id="pinTitle" class="strip">Nhập mã PIN</h2>
+    <form id="pinForm" class="body">
+      <p class="subtle">Mã 6 số của board, đặt ở trang board trên hệ web. Chưa có mã thì hỏi người quản lý board.</p>
+      <input id="pinInput" class="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"
+             aria-label="Mã PIN 6 số" required>
+      <div id="pinError" class="banner bad hidden" role="alert"></div>
+      <button id="pinGo" class="btn primary" type="submit">Vào</button>
+    </form>
+  </section>
+
+  <section id="whoCard" class="card hidden" aria-labelledby="whoTitle">
+    <h2 id="whoTitle" class="strip">Ai đang thu?</h2>
+    <div id="people" class="people"></div>
+    <div id="noWork" class="body hidden">
+      <b>Chưa có việc thu nào</b>
+      <p class="subtle">Việc thu được giao từ hệ web. Khi có việc, board kêu một tiếng và tên người thu hiện ở đây.</p>
+    </div>
+  </section>
+
+  <section id="recCard" class="card hidden" aria-live="polite">
+    <div class="strip"><span id="recWho"></span><button id="change" class="link" type="button">Đổi người</button></div>
+    <div class="body center">
+      <div class="kicker"><span id="recCount"></span><span id="recTake"></span></div>
+      <div id="again" class="banner warn hidden"><b>Câu này cần thu lại</b><span id="againWhy"></span></div>
+      <p id="phrase" class="phrase"></p>
+      <p id="prompt" class="prompt"></p>
+      <button id="record" class="btn primary big" type="button">Thu</button>
+      <div id="clock" class="clock hidden">
+        <div class="meter"><i id="bar"></i></div>
+        <div class="kicker"><span id="clockLabel"></span><span id="clockTime"></span></div>
+      </div>
+      <p id="hint" class="subtle">Bấm Thu, nghe board kêu hai tiếng rồi đọc câu. Đọc xong thì bấm Dừng.</p>
+      <div id="recMsg" class="banner hidden" role="status"></div>
+    </div>
+  </section>
+
+  <section id="doneCard" class="card hidden">
+    <div class="strip"><span id="doneWho"></span><button id="change2" class="link" type="button">Đổi người</button></div>
+    <div class="body">
+      <b>Đã thu hết việc hiện có</b>
+      <p class="subtle">Kết quả kiểm về dần ở dưới. Câu nào cần thu lại sẽ hiện lại ở đây.</p>
+    </div>
+  </section>
+
+  <section id="resultsCard" class="card hidden" aria-labelledby="resultsTitle">
+    <h2 id="resultsTitle" class="strip">Kết quả gần đây</h2>
+    <ul id="results" class="results"></ul>
+  </section>
+</main>
+<script>
+"use strict";
+// Words of the codes in web_error, sample_result and web_state (KEHOACH 10.7); the board never sends a sentence.
+const STYLE = {
+  NORMAL: "Đọc bình thường, như nói chuyện", LOUD: "Đọc to, như gọi từ phòng bên", SOFT: "Đọc nhỏ, gần như thì thầm",
+  FAR: "Đứng xa board khoảng 2 mét rồi đọc", NEAR: "Đứng gần, cách board khoảng một gang tay",
+};
+const STYLE_SHORT = { NORMAL: "Bình thường", LOUD: "To", SOFT: "Nhỏ", FAR: "Xa", NEAR: "Gần" };
+const CODE = {
+  PIN_UNSET: "Board chưa có mã PIN. Đặt mã ở trang board trên hệ web.",
+  PIN_WRONG: "Mã PIN không đúng.",
+  PIN_LOCKED: "Nhập sai quá nhiều lần. Thử lại sau 5 phút.",
+  TOKEN_EXPIRED: "Phiên đã hết hạn. Nhập lại mã PIN.",
+  TAKE_UNKNOWN: "Câu này không còn trong việc thu; danh sách vừa được cập nhật.",
+  VISION_BUSY: "Board đang chụp ảnh hay đang thu. Chờ vài giây rồi bấm lại.",
+  NOT_RECORDING: "Board không đang thu.",
+  SAMPLE_FAIL: "Board không ghi được mẫu ra thẻ nhớ. Kiểm thẻ rồi thu lại.",
+};
+const REASON = {
+  NOTHING_HEARD: "máy không nghe ra chữ nào", WRONG_WORDS: "đọc khác câu mẫu", PERSON: "người duyệt bỏ",
+  SLOT_TAKEN: "câu này đã có mẫu khác", CONSENT_MISSING: "người nói không còn phiếu đồng ý", WAV_INVALID: "tệp ghi âm hỏng",
+};
+const VERDICT = {
+  ACCEPTED: ["Đạt", "good"], REJECTED: ["Thu lại", "bad"], REVIEW: ["Chờ duyệt", "warn"], FAILED: ["Không giữ", "bad"],
+};
+const $ = (id) => document.getElementById(id);
+const store = window.sessionStorage;
+let token = store.getItem("token");
+let person = store.getItem("person");
+let state = null;
+let socket = null;
+let retry = null;
+const words = new Map();
+const recorded = new Set();
+let pending = null;
+
+function show(card) {
+  for (const id of ["pinCard", "whoCard", "recCard", "doneCard"]) $(id).classList.toggle("hidden", id !== card);
+}
+
+function setOnline(online) {
+  const pill = $("online");
+  pill.className = "pill " + (online === null ? "idle" : online ? "good" : "warn");
+  pill.textContent = online === null ? "Mất nối board" : online ? "Đang nối máy chủ" : "Chưa nối máy chủ";
+}
+
+function message(el, text, tone) {
+  el.textContent = text;
+  el.className = "banner " + tone;
+}
+
+function reasonOf(code) {
+  return REASON[code] || CODE[code] || code;
+}
+
+async function login(event) {
+  event.preventDefault();
+  const pin = $("pinInput").value.trim();
+  $("pinError").classList.add("hidden");
+  $("pinGo").disabled = true;
+  try {
+    const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.code || "PIN_WRONG");
+    token = body.token;
+    store.setItem("token", token);
+    $("pinInput").value = "";
+    connect();
+  } catch (fell) {
+    message($("pinError"), CODE[fell.message] || "Không tới được board. Kiểm Wi-Fi của điện thoại.", "bad");
+  } finally {
+    $("pinGo").disabled = false;
+  }
+}
+
+function connect() {
+  clearTimeout(retry);
+  if (!token) { show("pinCard"); return; }
+  socket = new WebSocket("ws://" + location.host + "/api/ws?token=" + encodeURIComponent(token));
+  socket.onmessage = (event) => {
+    const body = JSON.parse(event.data);
+    if (body.code !== undefined && body.online === undefined) onError(body.code); else onState(body);
+  };
+  socket.onclose = () => {
+    socket = null;
+    if (!token) return;
+    setOnline(null);
+    retry = setTimeout(connect, 2000);
+  };
+}
+
+function send(action) {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(action));
+}
+
+function onError(code) {
+  if (code === "TOKEN_EXPIRED") {
+    token = null;
+    store.removeItem("token");
+    if (socket) socket.close();
+    show("pinCard");
+    message($("pinError"), CODE[code], "bad");
+    return;
+  }
+  pending = null;
+  message($("recMsg"), CODE[code] || code, "bad");
+  render();
+}
+
+function onState(next) {
+  state = next;
+  $("board").textContent = next.deviceId;
+  setOnline(next.online);
+  const plan = next.plan;
+  if (plan) {
+    for (const item of plan.items) words.set(item.takeId, item);
+    for (const takeId of [...recorded]) if (!plan.items.some((item) => item.takeId === takeId)) recorded.delete(takeId);
+  }
+  if (next.done && next.done.takeId === pending) {
+    pending = null;
+    if (next.done.saved) {
+      recorded.add(next.done.takeId);
+      message($("recMsg"), next.done.sent ? "Đã gửi mẫu. Máy đang kiểm, kết quả hiện ở dưới."
+        : "Đã lưu mẫu trên thẻ nhớ; board gửi khi có mạng.", next.done.sent ? "good" : "warn");
+    } else {
+      message($("recMsg"), CODE[next.done.code] || CODE.SAMPLE_FAIL, "bad");
+    }
+  }
+  render();
+}
+
+function itemsOf(index) {
+  return state.plan.items.filter((item) => item.person === index && !recorded.has(item.takeId));
+}
+
+function render() {
+  if (!state) return;
+  renderResults();
+  const plan = state.plan;
+  const people = plan ? plan.people : [];
+  const index = people.findIndex((one) => one.code === person);
+  if (index < 0) {
+    renderPeople(people);
+    show("whoCard");
+    return;
+  }
+  const items = itemsOf(index);
+  const running = state.recording && words.has(state.recording.takeId) ? state.recording : null;
+  const item = running ? words.get(running.takeId) : items[0];
+  if (!item) {
+    $("doneWho").textContent = people[index].name;
+    show("doneCard");
+    return;
+  }
+  $("recWho").textContent = people[index].name;
+  $("recCount").textContent = "Còn " + items.length + " câu";
+  $("recTake").textContent = "Lần " + item.take;
+  $("phrase").textContent = item.text;
+  $("prompt").textContent = STYLE[item.style] || item.style;
+  $("again").classList.toggle("hidden", !item.again);
+  const button = $("record");
+  const clock = $("clock");
+  if (running) {
+    const elapsed = Math.min(running.elapsedMs / 1000, running.seconds);
+    clock.classList.remove("hidden");
+    clock.classList.add("recording");
+    $("bar").style.width = Math.round((elapsed / running.seconds) * 100) + "%";
+    $("clockLabel").textContent = "Đang thu";
+    $("clockTime").textContent = Math.floor(elapsed) + "/" + running.seconds + " giây";
+    button.textContent = "Dừng";
+    button.className = "btn stop big";
+    button.disabled = false;
+    $("hint").textContent = "Đọc câu, xong thì bấm Dừng. Tới " + running.seconds + " giây board tự dừng.";
+  } else {
+    clock.classList.add("hidden");
+    button.textContent = pending ? "Đang lưu…" : "Thu";
+    button.className = "btn primary big";
+    button.disabled = pending !== null;
+    $("hint").textContent = "Bấm Thu, nghe board kêu hai tiếng rồi đọc câu. Đọc xong thì bấm Dừng.";
+  }
+  button.dataset.take = running ? "" : item.takeId;
+  show("recCard");
+}
+
+function renderPeople(people) {
+  const list = $("people");
+  list.replaceChildren();
+  $("noWork").classList.toggle("hidden", people.length > 0);
+  people.forEach((one, index) => {
+    const left = itemsOf(index).length;
+    const row = document.createElement("button");
+    row.type = "button";
+    const name = document.createElement("span");
+    name.textContent = one.name;
+    const count = document.createElement("small");
+    count.textContent = left > 0 ? left + " câu" : "đã thu hết";
+    row.append(name, count);
+    row.onclick = () => { person = one.code; store.setItem("person", person); $("recMsg").className = "banner hidden"; render(); };
+    list.append(row);
+  });
+}
+
+function renderResults() {
+  const results = state.results || [];
+  $("resultsCard").classList.toggle("hidden", results.length === 0);
+  const list = $("results");
+  list.replaceChildren();
+  for (const one of results) {
+    const item = words.get(one.takeId);
+    const row = document.createElement("li");
+    const what = document.createElement("span");
+    what.textContent = item ? item.text : "Một mẫu";
+    const why = document.createElement("small");
+    why.textContent = [item ? STYLE_SHORT[item.style] : null, one.reason ? reasonOf(one.reason) : null,
+      one.heard ? "máy nghe “" + one.heard + "”" : null].filter(Boolean).join(" · ");
+    what.append(why);
+    const [label, tone] = VERDICT[one.verdict] || [one.verdict, "idle"];
+    const pill = document.createElement("span");
+    pill.className = "pill " + tone;
+    pill.textContent = label;
+    row.append(what, pill);
+    list.append(row);
+  }
+}
+
+$("pinForm").addEventListener("submit", login);
+$("record").addEventListener("click", () => {
+  const takeId = $("record").dataset.take;
+  $("recMsg").className = "banner hidden";
+  if (takeId) {
+    pending = takeId;
+    send({ op: "RECORD", takeId });
+  } else {
+    send({ op: "STOP" });
+  }
+  render();
+});
+for (const id of ["change", "change2"]) {
+  $(id).addEventListener("click", () => { person = null; store.removeItem("person"); render(); });
+}
+connect();
+</script>
+</body>
+</html>

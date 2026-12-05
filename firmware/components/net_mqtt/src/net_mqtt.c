@@ -7,6 +7,7 @@
 #include "app_events.h"
 #include "cJSON.h"
 #include "esp_heap_caps.h"
+#include "esp_netif.h"
 #include "esp_log.h"
 #include "esp_rom_crc.h"
 #include "freertos/task.h"
@@ -16,8 +17,9 @@
 #include "sdkconfig.h"
 #include "sys_storage.h"
 
-#define JSON_ARENAS 3 // gui_task, esp-mqtt and nhin_task can build at once
-#define STATUS_BYTES 160
+#define JSON_ARENAS 5 // gui, esp-mqtt, nhin, trang and httpd build at once
+#define STATUS_BYTES 384
+#define STA_NETIF_KEY "WIFI_STA_DEF"
 #define JSON_ALIGN 8     // cJSON nodes hold doubles
 #define PRINT_BYTES 4096 // detections: GEN_VISION_BOXES_MAX boxes
 #define URI_BYTES 128
@@ -65,13 +67,15 @@ static char s_status_topic[GEN_TOPIC_MAX_LEN + 1];
 static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
 
-static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota;
+static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota, s_plan, s_result;
 static net_mqtt_commands_t *s_commands;    // COMMANDS_SLOTS in PSRAM
 static net_mqtt_commands_t *s_filling;     // esp-mqtt task only: the slot a payload goes into
 static net_mqtt_commands_t *s_sent;        // esp-mqtt task only: the slot queued last
 static gen_topic_id_t s_rx;                // esp-mqtt task only: topic of the data events in flight
 static rx_text_t s_rx_text;                // esp-mqtt task only: where their pieces go
 static char *s_cmd_text, *s_speakers_text; // PSRAM, esp-mqtt task only
+static char *s_plan_text;                  // PSRAM, esp-mqtt task only
+static sample_plan_t *s_plan_in;           // PSRAM, esp-mqtt task only
 static uint8_t *s_chunk;                   // PSRAM, nhin_task only: header, then data
 static device_cmd_t *s_cmd_in;             // PSRAM, esp-mqtt task only
 static speaker_set_t *s_set_in;            // PSRAM, esp-mqtt task only
@@ -136,10 +140,13 @@ esp_err_t net_mqtt_init(void)
     s_cmd_in = heap_caps_malloc(sizeof(*s_cmd_in), MALLOC_CAP_SPIRAM);
     s_set_in = heap_caps_malloc(sizeof(*s_set_in), MALLOC_CAP_SPIRAM);
     s_speakers_in = heap_caps_malloc(sizeof(*s_speakers_in), MALLOC_CAP_SPIRAM);
+    s_plan_text = heap_caps_malloc(NET_MQTT_PLAN_TEXT_BYTES, MALLOC_CAP_SPIRAM);
+    s_plan_in = heap_caps_malloc(sizeof(*s_plan_in), MALLOC_CAP_SPIRAM);
     if (region == NULL || s_commands == NULL || s_cmd_text == NULL || s_speakers_text == NULL ||
-        s_cmd_in == NULL || s_set_in == NULL || s_speakers_in == NULL) {
-        void *const blocks[] = {region,   s_commands, s_cmd_text,   s_speakers_text,
-                                s_cmd_in, s_set_in,   s_speakers_in};
+        s_cmd_in == NULL || s_set_in == NULL || s_speakers_in == NULL || s_plan_text == NULL ||
+        s_plan_in == NULL) {
+        void *const blocks[] = {region,   s_commands,    s_cmd_text,  s_speakers_text, s_cmd_in,
+                                s_set_in, s_speakers_in, s_plan_text, s_plan_in};
         for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
             heap_caps_free(blocks[i]);
         }
@@ -160,6 +167,13 @@ static esp_err_t status_json(status_state_t state, char *out, size_t cap)
     status_t status = s_report;
     status.state = state;
     status.has_fw = true;
+    esp_netif_ip_info_t ip;
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey(STA_NETIF_KEY);
+    if (state == STATUS_STATE_ONLINE && sta != NULL && esp_netif_get_ip_info(sta, &ip) == ESP_OK &&
+        ip.ip.addr != 0) {
+        snprintf(status.ip, sizeof(status.ip), IPSTR, IP2STR(&ip.ip));
+        status.has_ip = true;
+    }
     strlcpy(status.device_id, s_device_id, sizeof(status.device_id));
     strlcpy(status.fw, s_fw, sizeof(status.fw));
     cJSON *root = status_to_json(&status);
@@ -217,6 +231,8 @@ static void on_connected(void)
     subscribe(GEN_TOPIC_SPEAKERS, s_spkset);
     subscribe(GEN_TOPIC_ACK, s_ack);
     subscribe(GEN_TOPIC_OTA, s_ota);
+    subscribe(GEN_TOPIC_SAMPLE_PLAN, s_plan);
+    subscribe(GEN_TOPIC_SAMPLE_RESULT, s_result);
     xEventGroupSetBits(s_system, APP_BIT_MQTT_OK);
     ESP_LOGI(TAG, "session up, %s ONLINE", s_status_topic);
 }
@@ -226,10 +242,11 @@ static gen_topic_id_t taken_topic(const esp_mqtt_event_handle_t e)
 {
     if (e->topic == NULL || e->total_data_len <= 0) { return GEN_TOPIC_NONE; }
     const gen_topic_id_t id = gen_topic_match(e->topic, (size_t)e->topic_len, s_device_id);
-    const bool wanted = (id == GEN_TOPIC_COMMANDS && s_cmdset != NULL) ||
-                        (id == GEN_TOPIC_CMD && s_cmd != NULL) ||
-                        (id == GEN_TOPIC_SPEAKERS && s_spkset != NULL) ||
-                        (id == GEN_TOPIC_ACK && s_ack != NULL) || (id == GEN_TOPIC_OTA && s_ota != NULL);
+    const bool wanted =
+        (id == GEN_TOPIC_COMMANDS && s_cmdset != NULL) || (id == GEN_TOPIC_CMD && s_cmd != NULL) ||
+        (id == GEN_TOPIC_SPEAKERS && s_spkset != NULL) || (id == GEN_TOPIC_ACK && s_ack != NULL) ||
+        (id == GEN_TOPIC_OTA && s_ota != NULL) || (id == GEN_TOPIC_SAMPLE_PLAN && s_plan != NULL) ||
+        (id == GEN_TOPIC_SAMPLE_RESULT && s_result != NULL);
     return wanted ? id : GEN_TOPIC_NONE;
 }
 
@@ -294,6 +311,37 @@ static void take_ota(void)
     xQueueOverwrite(s_ota, &request);
 }
 
+// Only the latest work matters to the board's page, as with a command set (KEHOACH 10.7).
+static void take_plan(void)
+{
+    cJSON *root = s_rx_text.fits ? cJSON_ParseWithLength(s_rx_text.text, s_rx_text.bytes) : NULL;
+    const bool valid = root != NULL && sample_plan_from_json(root, s_plan_in);
+    cJSON_Delete(root);
+    json_end();
+    if (!valid) {
+        s_stats.plan_dropped++;
+        ESP_LOGW(TAG, "down/sample_plan dropped: outside sample_plan.schema.json or past %d bytes",
+                 NET_MQTT_PLAN_TEXT_BYTES);
+        return;
+    }
+    xQueueOverwrite(s_plan, s_plan_in);
+}
+
+// A full q_result drops the result: the work sent after it still shows the slot as it stands (KEHOACH 5.3).
+static void take_result(void)
+{
+    sample_result_t result;
+    cJSON *root = s_rx_text.fits ? cJSON_ParseWithLength(s_rx_text.text, s_rx_text.bytes) : NULL;
+    const bool valid = root != NULL && sample_result_from_json(root, &result);
+    cJSON_Delete(root);
+    json_end();
+    if (!valid || xQueueSend(s_result, &result, 0) != pdTRUE) {
+        s_stats.result_dropped++;
+        ESP_LOGW(TAG, "down/sample_result dropped: %s",
+                 valid ? "q_result full" : "outside sample_result.schema.json");
+    }
+}
+
 static void to_app_set(const speaker_set_t *in, app_speaker_set_t *out)
 {
     memset(out, 0, sizeof(*out));
@@ -330,7 +378,11 @@ static void begin_rx(const esp_mqtt_event_handle_t e)
         break;
     case GEN_TOPIC_CMD:
     case GEN_TOPIC_ACK:
+    case GEN_TOPIC_SAMPLE_RESULT:
     case GEN_TOPIC_OTA: s_rx_text = (rx_text_t){.text = s_cmd_text, .cap = NET_MQTT_CMD_TEXT_BYTES}; break;
+    case GEN_TOPIC_SAMPLE_PLAN:
+        s_rx_text = (rx_text_t){.text = s_plan_text, .cap = NET_MQTT_PLAN_TEXT_BYTES};
+        break;
     case GEN_TOPIC_SPEAKERS:
         s_rx_text = (rx_text_t){.text = s_speakers_text, .cap = NET_MQTT_SPEAKERS_TEXT_BYTES};
         break;
@@ -358,6 +410,8 @@ static void on_data(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_CMD: take_cmd(); break;
     case GEN_TOPIC_ACK: take_ack(); break;
     case GEN_TOPIC_OTA: take_ota(); break;
+    case GEN_TOPIC_SAMPLE_PLAN: take_plan(); break;
+    case GEN_TOPIC_SAMPLE_RESULT: take_result(); break;
     default: take_speakers(); break;
     }
     s_rx = GEN_TOPIC_NONE;
@@ -404,6 +458,8 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
     s_spkset = cfg->spkset;
     s_ack = cfg->ack;
     s_ota = cfg->ota;
+    s_plan = cfg->plan;
+    s_result = cfg->result;
     s_rx = GEN_TOPIC_NONE;
     strlcpy(s_device_id, cfg->device_id, sizeof(s_device_id));
     strlcpy(s_fw, cfg->fw_version, sizeof(s_fw));
@@ -575,6 +631,58 @@ esp_err_t net_mqtt_parse_record(const char *text, size_t len, record_t *out)
     json_end();
     if (valid) { return ESP_OK; }
     return s_stats.json_alloc_failures != failures ? ESP_ERR_NO_MEM : APP_ERR_RECORD_INVALID;
+}
+
+static esp_err_t print_into(cJSON *root, char *out, size_t cap)
+{
+    const bool printed = root != NULL && cJSON_PrintPreallocated(root, out, (int)cap, false);
+    cJSON_Delete(root);
+    json_end();
+    return printed ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+esp_err_t net_mqtt_print_web_state(const web_state_t *state, char *out, size_t cap)
+{
+    if (state == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
+    return print_into(web_state_to_json(state), out, cap);
+}
+
+esp_err_t net_mqtt_print_web_session(const web_session_t *session, char *out, size_t cap)
+{
+    if (session == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
+    return print_into(web_session_to_json(session), out, cap);
+}
+
+esp_err_t net_mqtt_print_web_error(const char *code, char *out, size_t cap)
+{
+    if (code == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
+    web_error_t error = {0};
+    strlcpy(error.code, code, sizeof(error.code));
+    return print_into(web_error_to_json(&error), out, cap);
+}
+
+esp_err_t net_mqtt_parse_web_login(const char *text, size_t len, web_login_t *out)
+{
+    if (text == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
+    const uint32_t failures = s_stats.json_alloc_failures;
+    cJSON *root = cJSON_ParseWithLength(text, len);
+    const bool valid = root != NULL && web_login_from_json(root, out);
+    cJSON_Delete(root);
+    json_end();
+    if (valid) { return ESP_OK; }
+    return s_stats.json_alloc_failures != failures ? ESP_ERR_NO_MEM : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t net_mqtt_parse_web_action(const char *text, size_t len, web_action_t *out)
+{
+    if (text == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
+    const uint32_t failures = s_stats.json_alloc_failures;
+    cJSON *root = cJSON_ParseWithLength(text, len);
+    const bool valid = root != NULL && web_action_from_json(root, out);
+    cJSON_Delete(root);
+    json_end();
+    if (valid) { return ESP_OK; }
+    return s_stats.json_alloc_failures != failures ? ESP_ERR_NO_MEM : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t net_mqtt_publish_record(record_t *rec)

@@ -88,9 +88,10 @@ static void wav_header(uint8_t *out, uint32_t pcm_bytes)
 
 static bool over(const app_note_req_t *request, const taken_t *taken, bool heard, uint32_t quiet)
 {
-    // A soft or far reading may not trip the VAD, and those samples are the ones most needed (KEHOACH 3.19).
-    const bool unheard = !request->sample && !heard && taken->hops >= s_start_hops;
-    return taken->hops >= request->max_hops || unheard || (heard && quiet >= s_end_hops);
+    if (taken->hops >= request->max_hops) { return true; }
+    // The reader ends a sample with Dừng: a soft or far reading may not trip the VAD (KEHOACH 3.19).
+    if (request->sample) { return (xEventGroupGetBits(s_cfg.system) & APP_BIT_NOTE_STOP) != 0; }
+    return (!heard && taken->hops >= s_start_hops) || (heard && quiet >= s_end_hops);
 }
 
 static bool append(size_t *filled, taken_t *taken, bool kept)
@@ -151,6 +152,7 @@ static void record(const app_note_req_t *request, svc_note_t *note)
     const int64_t started_us = esp_timer_get_time();
     taken_t taken = {0};
     xStreamBufferReset(s_cfg.hops);
+    xEventGroupClearBits(s_cfg.system, APP_BIT_NOTE_STOP);
     bsp_board_note_light(true);
     xEventGroupSetBits(s_cfg.system, APP_BIT_NOTE_ON);
     const bool kept = take_hops(request, &taken, begun);

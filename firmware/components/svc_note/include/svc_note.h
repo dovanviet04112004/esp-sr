@@ -48,7 +48,7 @@ esp_err_t svc_note_init(const svc_note_config_t *cfg);
 void svc_note_step(void);
 
 /** Ask ghi_task for a note under seq, kept as IMG/B<boot>/<seq>.WAV: a journal's with sample_s 0, else a
- * sample of sample_s seconds at most that never ends for lack of speech.
+ * sample that runs until NOTE_STOP or sample_s seconds.
  *  @ctx nhin_task | non-blocking
  *  @ret ESP_OK | ESP_ERR_INVALID_STATE no queue, or a request still waiting
  */

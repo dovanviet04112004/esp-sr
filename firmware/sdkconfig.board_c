@@ -48,3 +48,5 @@ CONFIG_SC030IOT_SUPPORT=n
 CONFIG_HM1055_SUPPORT=n
 CONFIG_HM0360_SUPPORT=n
 CONFIG_MEGA_CCM_SUPPORT=n
+# The board's page pushes its recording work and results over one WebSocket (KEHOACH 10.7).
+CONFIG_HTTPD_WS_SUPPORT=y

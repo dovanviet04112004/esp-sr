@@ -46,6 +46,15 @@ menu "esp-sr application"
             drv_ir, drv_i2c and svc_sensors leave the build and do_task is
             never created.
 
+    config APP_WEB_ENABLE
+        bool "The board's own page: PIN, its recording work, Thu and Dừng"
+        depends on APP_CAMERA_ENABLE
+        default y
+        help
+            KEHOACH 10.7. The page records on the card path of a journal
+            entry, so it needs the camera board. Off means svc_web builds
+            empty, the page's queues are not made and trang_task never runs.
+
     config APP_SPEAKER_ENABLE
         bool "Speaker fitted: open I2S TX and run noi_task"
         default n

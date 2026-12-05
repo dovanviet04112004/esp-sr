@@ -25,6 +25,7 @@ extern "C" {
 #define NET_MQTT_CMD_TEXT_BYTES 1024       // device_cmd JSON: SPEAK's 128 characters, every field
 #define NET_MQTT_SPEAKERS_TEXT_BYTES 2048  // speaker_set JSON: 8 names of 31 escaped characters
 #define NET_MQTT_RECORD_TEXT_BYTES 5120    // record JSON: 32 boxes and every part
+#define NET_MQTT_PLAN_TEXT_BYTES 16384     // sample_plan JSON: 48 slots of 48 escaped characters
 
 typedef struct {
     const char *device_id;     // copied; also the client id and default username
@@ -35,6 +36,8 @@ typedef struct {
     QueueHandle_t spkset;      // q_spkset, net_mqtt_speakers_t, depth 1, or NULL
     QueueHandle_t ack;         // q_ack, ack_t; NULL: not subscribed
     QueueHandle_t ota;         // q_ota, sys_storage_ota_request_t, depth 1, or NULL
+    QueueHandle_t plan;        // q_plan, sample_plan_t, overwritten, or NULL
+    QueueHandle_t result;      // q_result, sample_result_t; NULL: not subscribed
     const status_t *report;    // copied: chip, board, models, lastOtaResult; NULL: none
 } net_mqtt_config_t;
 
@@ -73,6 +76,8 @@ typedef struct {
     uint32_t cmd_dropped;      // q_cmd full, or a down/cmd outside the contract
     uint32_t ack_dropped;      // q_ack full, or a down/ack outside the contract
     uint32_t ota_dropped;      // a down/ota outside the contract
+    uint32_t plan_dropped;     // a down/sample_plan outside the contract or too long
+    uint32_t result_dropped;   // q_result full, or outside the contract
     uint32_t json_alloc_failures;
     uint32_t json_arena_peak; // bytes, highest of the two arenas
 } net_mqtt_stats_t;
@@ -157,6 +162,22 @@ esp_err_t net_mqtt_chunks_init(void);
  * | ESP_ERR_NOT_FINISHED a late chunk met a full outbox | ESP_FAIL a preview chunk lost | fill's error
  */
 esp_err_t net_mqtt_publish_chunks(const net_mqtt_chunks_t *chunks);
+
+/** Print one body of the board's page (web_state, web_session or web_error) into out, through the caller's
+ * arena (KEHOACH 10.7).
+ *  @ctx svc_web's tasks | non-blocking | out belongs to the caller
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_NO_MEM arena full or out too small
+ */
+esp_err_t net_mqtt_print_web_state(const web_state_t *state, char *out, size_t cap);
+esp_err_t net_mqtt_print_web_session(const web_session_t *session, char *out, size_t cap);
+esp_err_t net_mqtt_print_web_error(const char *code, char *out, size_t cap);
+
+/** Parse a body the board's page sent, web_login or web_action, through the caller's arena (KEHOACH 10.7).
+ *  @ctx svc_web's tasks | non-blocking | text need not end in NUL
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG not JSON or outside its schema | ESP_ERR_NO_MEM arena full
+ */
+esp_err_t net_mqtt_parse_web_login(const char *text, size_t len, web_login_t *out);
+esp_err_t net_mqtt_parse_web_action(const char *text, size_t len, web_action_t *out);
 
 /** Parse a command set laid out as contracts/schema/command_set.schema.json, through the caller's arena.
  *  @ctx task | non-blocking | text need not end in NUL; out belongs to the caller, about 20 KB: not the stack

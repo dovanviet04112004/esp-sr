@@ -354,6 +354,7 @@ static void start_vision(void)
     const svc_capture_config_t capture = {
         .speak = app_wiring()->speak,
         .events = app_wiring()->event_up,
+        .done = app_wiring()->sample_done,
         .boot = cfg.boot,
 #if CONFIG_APP_SENSORS_ENABLE
         .sensors = svc_sensors_latest,

@@ -34,6 +34,9 @@
 #define ROSTER_DEPTH 1       // overwritten, peeked: the latest state alone
 #define OTA_DEPTH 1
 #define SAVE_DEPTH 2
+#define PLAN_DEPTH 1 // overwritten: the board's latest work alone
+#define RESULT_DEPTH 8
+#define DONE_DEPTH 4
 #define STREAM_BUFFER_BYTES (CONFIG_SVC_REPORT_STREAM_BUFFER_KB * 1024)
 #define NOTE_HOPS ((size_t)(GEN_VISION_NOTE_BUFFER_S * GEN_GRID_FRAMES_PER_S) + 1)
 #define NOTE_BUFFER_BYTES (NOTE_HOPS * sizeof(app_note_hop_t))
@@ -61,6 +64,9 @@ static EXT_RAM_BSS_ATTR StaticQueue_t s_config_q;
 static StaticQueue_t s_vision_q, s_note_q, s_note_done_q;
 static EXT_RAM_BSS_ATTR StaticQueue_t s_ack_q;
 static StaticStreamBuffer_t s_note_sb;
+#endif
+#if CONFIG_APP_WEB_ENABLE
+static EXT_RAM_BSS_ATTR StaticQueue_t s_plan_q, s_result_q, s_done_q;
 #endif
 static StaticEventGroup_t s_system_eg;
 #if CONFIG_NET_STREAM_ENABLE
@@ -122,6 +128,14 @@ esp_err_t app_wiring_init(void)
     s_wiring.note_done = psram_queue(NOTE_DEPTH, sizeof(svc_note_t), &s_note_done_q);
     s_wiring.ack = psram_queue(ACK_DEPTH, sizeof(ack_t), &s_ack_q);
     if (s_wiring.note_start == NULL || s_wiring.note_done == NULL || s_wiring.ack == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+#endif
+#if CONFIG_APP_WEB_ENABLE
+    s_wiring.plan = psram_queue(PLAN_DEPTH, sizeof(sample_plan_t), &s_plan_q);
+    s_wiring.result = psram_queue(RESULT_DEPTH, sizeof(sample_result_t), &s_result_q);
+    s_wiring.sample_done = psram_queue(DONE_DEPTH, sizeof(app_sample_done_t), &s_done_q);
+    if (s_wiring.plan == NULL || s_wiring.result == NULL || s_wiring.sample_done == NULL) {
         return ESP_ERR_NO_MEM;
     }
 #endif

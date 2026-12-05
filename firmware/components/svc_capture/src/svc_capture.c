@@ -76,7 +76,7 @@ static svc_note_t journal(uint32_t seq, svc_vision_shot_t *shot)
     return note;
 }
 
-static svc_note_t sample(const svc_vision_capture_t *capture)
+static svc_note_t sample(const svc_vision_capture_t *capture, bool *sent)
 {
     // Two short beeps, as for a spoken command: the reader starts after them (KEHOACH 3.19).
     beep(APP_TONE_COMMAND);
@@ -85,7 +85,16 @@ static svc_note_t sample(const svc_vision_capture_t *capture)
     if (err == ESP_OK) { err = svc_note_wait(capture->seq, &note); }
     if (err == ESP_OK && note.saved) { err = svc_note_send(); }
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) { ESP_LOGW(TAG, "sample: %s", esp_err_to_name(err)); }
+    *sent = err == ESP_OK && note.saved;
     return note;
+}
+
+static void tell_page(const svc_vision_capture_t *capture, bool saved, bool sent)
+{
+    if (s_cfg.done == NULL) { return; }
+    app_sample_done_t done = {.saved = saved, .sent = sent};
+    strlcpy(done.take_id, capture->sample_id, sizeof(done.take_id));
+    if (xQueueSend(s_cfg.done, &done, 0) != pdTRUE) { ESP_LOGW(TAG, "q_web full, %s lost", done.take_id); }
 }
 
 static void fill_record(const svc_vision_capture_t *capture, uint32_t started_ms,
@@ -123,10 +132,14 @@ void svc_capture_keep(const svc_vision_capture_t *capture)
     const uint32_t started_ms = (uint32_t)(esp_timer_get_time() / US_PER_MS);
     svc_vision_shot_t shot = {0};
     svc_note_t note = {.seq = capture->seq};
+    bool note_sent = false;
     if (capture->mode == APP_VISION_SAMPLE) {
-        note = sample(capture);
+        note = sample(capture, &note_sent);
         beep(note.saved ? APP_TONE_DONE : APP_TONE_FAIL);
-        if (!note.saved) { raise_error(APP_CODE_SAMPLE_FAIL); }
+        if (!note.saved) {
+            raise_error(APP_CODE_SAMPLE_FAIL);
+            tell_page(capture, false, false);
+        }
     } else if (capture->mode == APP_VISION_JOURNAL) {
         note = journal(capture->seq, &shot);
         beep(note.saved && (shot.saved || shot.sent) ? APP_TONE_DONE : APP_TONE_FAIL);
@@ -137,6 +150,7 @@ void svc_capture_keep(const svc_vision_capture_t *capture)
     if ((shot.bytes == 0 && note.bytes == 0 && shot.found == NULL) || s_record == NULL) { return; }
     fill_record(capture, started_ms, &shot, &note);
     const svc_outbox_kept_t kept = svc_outbox_keep(s_record);
+    if (capture->mode == APP_VISION_SAMPLE) { tell_page(capture, kept.saved, note_sent && kept.sent); }
     ESP_LOGI(TAG, "B%" PRIu32 "/%06" PRIu32 ": picture %s%s, note %" PRIu32 " B, record %s%s", s_cfg.boot,
              capture->seq, shot.sent ? "sent" : "not sent", shot.saved ? ", kept" : "", note.bytes,
              kept.sent ? "sent" : "not sent", kept.saved ? ", kept" : "");

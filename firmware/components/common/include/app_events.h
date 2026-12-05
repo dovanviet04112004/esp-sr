@@ -33,7 +33,8 @@ typedef enum {
     APP_BIT_SPEAKING = 1u << 5,
     APP_BIT_CALIBRATING = 1u << 6,
     APP_BIT_OTA_RUNNING = 1u << 7,
-    APP_BIT_NOTE_ON = 1u << 8, // nhan_task copies hops into sb_note
+    APP_BIT_NOTE_ON = 1u << 8,   // nhan_task copies hops into sb_note
+    APP_BIT_NOTE_STOP = 1u << 9, // the board's page pressed Dừng: the sample ends
 } app_system_bit_t;
 
 typedef enum {
@@ -71,14 +72,20 @@ typedef struct {
 typedef struct {
     app_vision_mode_t mode;
     uint8_t seconds;                     // a SAMPLE's longest
-    char sample_id[APP_SAMPLE_ID_BYTES]; // a SAMPLE's, the api's take
+    char sample_id[APP_SAMPLE_ID_BYTES]; // a SAMPLE's takeId of the board's work
 } app_vision_req_t;
 
 typedef struct {
     uint32_t seq;      // the entry's
     uint16_t max_hops; // the longest it records
-    bool sample;       // a sample ends on silence after speech only
+    bool sample;       // ends at Dừng or max_hops, never on speech
 } app_note_req_t;
+
+typedef struct {
+    char take_id[APP_SAMPLE_ID_BYTES];
+    bool saved; // the card holds the WAV and its record
+    bool sent;  // the WAV and the record reached the outbox
+} app_sample_done_t;
 
 typedef struct {
     app_event_kind_t kind;
