@@ -22,6 +22,8 @@ MAKES, TAKES = "makes", "takes"
 DATASET = "DATASET"
 # What a goal marked "package" reads: a detect package, fetched ahead of make when SET= names an uploaded one.
 PACKAGE_KINDS = ("detect",)
+# What a goal marked "import" takes: the corpus imported on the web and its kind (KEHOACH 10.9).
+IMPORT_PARAMS = ("IMPORT", "KIND")
 # A row of the table srpipe's split builders write into SPLIT.md: | `file` | clips | hours | ...
 SPLIT_ROW = re.compile(r"^\| `([^`]+)` \| (\d+) \| ([\d.]+) \|", re.M)
 FIXED = re.compile(r"^[A-Z][A-Z0-9_]*=[^\n]{1,200}$")
@@ -51,6 +53,7 @@ class Goal:
     description: str
     dataset: bool = False
     package: str = ""
+    imports: bool = False
 
     def as_row(self) -> dict:
         return {
@@ -61,6 +64,7 @@ class Goal:
             "description": self.description,
             "dataset": self.dataset,
             "package": self.package,
+            "import": self.imports,
         }
 
 
@@ -86,8 +90,18 @@ def load(repo: Path) -> dict[str, Goal]:
         package = str(row.get("package", ""))
         if package and package not in PACKAGE_KINDS:
             raise CatalogueError(f"{name} reads a package of kind {package}, none of {PACKAGE_KINDS}")
+        imports = bool(row.get("import", False))
+        if imports and not set(IMPORT_PARAMS) <= set(row["params"]):
+            raise CatalogueError(f"{name} screens an import but does not take {list(IMPORT_PARAMS)}")
         goals[name] = Goal(
-            name, row["group"], bool(row["gpu"]), tuple(row["params"]), described[name].strip(), dataset, package
+            name,
+            row["group"],
+            bool(row["gpu"]),
+            tuple(row["params"]),
+            described[name].strip(),
+            dataset,
+            package,
+            imports,
         )
     return goals
 

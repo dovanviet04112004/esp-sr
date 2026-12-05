@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from collections.abc import Callable
 from pathlib import Path
 
 from minio import Minio
-from minio.error import S3Error
 
+from srworker.storage import download, json_object
 from srworker.unzip import UnzipError, extract
 
 PACKAGE_BUCKET = "models"
@@ -19,8 +18,6 @@ MARKER = ".package.json"
 NAME = re.compile(r"^[a-z0-9_]{2,40}$")
 # One SET= value carries every --set of srpipe's detect tasks, space-separated, as the Makefile splits it.
 CHOSEN = re.compile(r"(?:^|\s)package=detect/(\S+)")
-MISSING = {"NoSuchKey", "NoSuchBucket"}
-CHUNK_BYTES = 1 << 20
 
 
 class PackageError(RuntimeError):
@@ -45,39 +42,6 @@ def chosen(params: list[str]) -> str | None:
     return None
 
 
-def _manifest(client: Minio, name: str) -> dict | None:
-    try:
-        response = client.get_object(PACKAGE_BUCKET, f"{PACKAGE_PREFIX}/{name}.json")
-    except S3Error as error:
-        if error.code in MISSING:
-            return None
-        raise
-    try:
-        return json.loads(response.read())
-    finally:
-        response.close()
-        response.release_conn()
-
-
-def _download(client: Minio, key: str, path: Path) -> str:
-    digest = hashlib.sha256()
-    try:
-        response = client.get_object(PACKAGE_BUCKET, key)
-    except S3Error as error:
-        if error.code in MISSING:
-            raise PackageError("OBJECT_MISSING", f"{PACKAGE_BUCKET}/{key} is not in MinIO") from error
-        raise
-    try:
-        with path.open("wb") as sink:
-            for chunk in response.stream(CHUNK_BYTES):
-                digest.update(chunk)
-                sink.write(chunk)
-    finally:
-        response.close()
-        response.release_conn()
-    return digest.hexdigest()
-
-
 def fetch(client: Minio, params: list[str], interim_root: Path, write: Callable[[str], None]) -> Path | None:
     """Put the uploaded package the job's SET= names under interim_root/detect/<name>/; the folder, or None when the job
     names none. A package with no manifest must already be there, as a folder placed by hand; one unpacked before at the
@@ -86,7 +50,7 @@ def fetch(client: Minio, params: list[str], interim_root: Path, write: Callable[
     if name is None:
         return None
     folder = interim_root / "detect" / name
-    manifest = _manifest(client, name)
+    manifest = json_object(client, PACKAGE_BUCKET, f"{PACKAGE_PREFIX}/{name}.json")
     if manifest is None:
         if folder.is_dir():
             write(f"package {name}: no upload of that name, the folder already under interim/ is read\n")
@@ -104,7 +68,10 @@ def fetch(client: Minio, params: list[str], interim_root: Path, write: Callable[
     zipped = folder.with_name(f".{name}.zip.part")
     try:
         write(f"package {name}: downloading {manifest['sizeBytes']} bytes\n")
-        if _download(client, manifest["key"], zipped) != manifest["sha256"]:
+        digest = download(client, PACKAGE_BUCKET, manifest["key"], zipped)
+        if digest is None:
+            raise PackageError("OBJECT_MISSING", f"{PACKAGE_BUCKET}/{manifest['key']} is not in MinIO")
+        if digest != manifest["sha256"]:
             raise PackageError("SHA256_MISMATCH", f"{manifest['key']} differs from its manifest")
         unpacked = extract(zipped, folder, int(manifest["unpackedBytes"]))
     except UnzipError as error:

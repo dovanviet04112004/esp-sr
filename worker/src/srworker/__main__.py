@@ -11,7 +11,7 @@ import time
 
 import psycopg
 
-from srworker import catalog, config, jobs, packages, release, run_make
+from srworker import catalog, config, imports, jobs, packages, release, run_make
 from srworker.materialize import MaterializeError, dataset_of, materialize
 from srworker.storage import LogSink, client
 
@@ -71,6 +71,14 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
             sink.flush()
             jobs.finish(conn, job, "FAILED", None, sink.chunks, [], error.reason)
             return True
+    if goals[job.goal].imports:
+        try:
+            imports.prepare(client(cfg), job.params, cfg.raw_root, sink.write)
+        except imports.ImportCorpusError as error:
+            sink.write(f"{error}\n")
+            sink.flush()
+            jobs.finish(conn, job, "FAILED", None, sink.chunks, [], error.reason)
+            return True
     outcome = run_make.run(argv, cfg.repo_root, os.environ, write, keep_going, cfg.beat_s, cfg.cancel_grace_s)
     sink.flush()
     made = sorted(run_make.runs(cfg.repo_root) - before)
@@ -80,6 +88,13 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
     if job.makes_run and status == "DONE" and run is None:
         status, reason = "FAILED", "RUN_UNCLEAR"
         sink.write(f"the chain takes one new run from this step; it made {len(made)}\n")
+        sink.flush()
+    if goals[job.goal].imports and status == "DONE":
+        try:
+            imports.publish(client(cfg), job.params, cfg.interim_root, sink.write)
+        except imports.ImportCorpusError as error:
+            sink.write(f"{error}\n")
+            status, reason = "FAILED", error.reason
         sink.flush()
     if job.makes_release and status == "DONE":
         refused = release.send_declared(cfg.api, named, cfg.repo_root, commit, job.chain_id, sink.write)

@@ -1,17 +1,23 @@
-"""Job logs on MinIO, kept as numbered chunks so the api can read on from where it stopped (KEHOACH 10.9)."""
+"""MinIO for the worker: job logs in numbered chunks the api reads on from, objects a job reads (KEHOACH 10.9)."""
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import threading
 import time
+from pathlib import Path
 
 from minio import Minio
+from minio.error import S3Error
 
 from srworker.config import Config
 
 CHUNK_BYTES = 64 * 1024
 FLUSH_S = 2.0
+DOWNLOAD_CHUNK_BYTES = 1 << 20
+MISSING = {"NoSuchKey", "NoSuchBucket"}
 
 
 def log_key(job_id: str, chunk: int) -> str:
@@ -20,6 +26,41 @@ def log_key(job_id: str, chunk: int) -> str:
 
 def client(cfg: Config) -> Minio:
     return Minio(cfg.minio_endpoint, cfg.minio_access_key, cfg.minio_secret_key, secure=cfg.minio_secure)
+
+
+def json_object(minio: Minio, bucket: str, key: str) -> dict | None:
+    """One JSON object, or None when it is not there."""
+    try:
+        response = minio.get_object(bucket, key)
+    except S3Error as error:
+        if error.code in MISSING:
+            return None
+        raise
+    try:
+        return json.loads(response.read())
+    finally:
+        response.close()
+        response.release_conn()
+
+
+def download(minio: Minio, bucket: str, key: str, path: Path) -> str | None:
+    """Copy one object to path a chunk at a time, never whole in memory; its sha256, or None when it is not there."""
+    try:
+        response = minio.get_object(bucket, key)
+    except S3Error as error:
+        if error.code in MISSING:
+            return None
+        raise
+    digest = hashlib.sha256()
+    try:
+        with path.open("wb") as sink:
+            for chunk in response.stream(DOWNLOAD_CHUNK_BYTES):
+                digest.update(chunk)
+                sink.write(chunk)
+    finally:
+        response.close()
+        response.release_conn()
+    return digest.hexdigest()
 
 
 class LogSink:
