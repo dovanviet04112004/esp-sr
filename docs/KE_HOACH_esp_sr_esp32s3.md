@@ -4992,6 +4992,7 @@ số mỗi khúc chạy dòng thì không, và `ns` NSNet-16k L đọc 337 KB tr
 | Tên trong mạng | `esp-sr-<4 ký tự cuối của mã board>.local` qua mDNS (`espressif/mdns`, khởi trong `net_wifi_enable_setup`, chỉ ở board có trang; task và bộ nhớ của nó ở PSRAM, `.bss` 2 KB ở RAM nội vì đưa sang PSRAM thì firmware treo lúc khởi mDNS, đo 05/12), trả lời ở mạng nhà lẫn ở Wi-Fi riêng; không quảng bá dịch vụ nào, chỉ tên | người dùng không biết IP (chủ repo 05/12) mà nhớ được tên in trên nhãn, đúng tên Wi-Fi riêng; lối chính vẫn là nút của hệ web (§10.7) vì Android không chắc hiểu `.local` |
 | Đổi mạng | thử trước, lưu sau: `net_task` nạp mạng trang chọn vào station, chờ địa chỉ tới `NET_WIFI_TRY_S` (20 s); có thì mạng ấy lên đầu danh sách mạng đã nhớ; không thì nạp lại mạng đang có và báo `WRONG_PASSWORD` (bắt tay hỏng), `NO_NETWORK` (không thấy mạng) hay `TIMEOUT`. `JOIN` một mạng đã nhớ không kèm mật khẩu dùng mật khẩu đã lưu. Quét trả tới 16 mạng có tên, mỗi tên một lần với tín hiệu mạnh nhất, mạnh trước | gõ sai mật khẩu không làm board mất mạng đang chạy; board đặt xa không ai cầm cáp |
 | Nhớ mạng | như điện thoại (chủ repo 05/12): tới `STORAGE_WIFI_KNOWN_MAX` (5) mạng ở `wifi/known`, mới nhất trước; `wifi/ssid`, `wifi/pass` luôn là mạng đầu. Station nối mạng đầu; một mạng hỏng hai lần liền (bắt tay hỏng hay không thấy) thì sang mạng kế, xoay vòng, lùi dần 1 → 30 s như mục Nối lại. Mạng nào nối được thì lên đầu, `net_task` ghi lại danh sách khi thứ tự đổi. `FORGET` bỏ một mạng; bỏ mạng đang nối thì board rời mạng ấy sang mạng kế, hết mạng thì Wi-Fi riêng bật ngay | board mang sang nhà khác, hay nhà có hai router, vẫn tự vào mạng đã biết; `ssid`, `pass` giữ chỗ cũ nên console, app cứu hộ và firmware cũ vẫn đọc được mạng chính |
+| Đổi mạng từ xa | `WIFI_JOIN` của `down/cmd` (chủ board và quản trị trên hệ web, §10.6) thử như trang chọn, nhưng chỉ giữ mạng mới khi **nối lại được broker** trong `NET_WIFI_REMOTE_KEEP_S` (60 s): có địa chỉ mà không tới broker thì nạp lại mạng cũ và báo `NO_SERVER`; `WIFI_FORGET` từ xa không quên mạng đang nối (`REFUSED`); kết quả về `up/wifi` khi board nối lại | người đổi từ xa không đứng cạnh board để sửa: một mạng có IP mà không ra Internet sẽ làm mất board nếu chỉ kiểm địa chỉ |
 | Nối lại | lùi dần 1 → 30 s, **không bỏ cuộc** | máy đặt trong phòng phải tự về khi router khởi động lại |
 | Tiết kiệm điện | `WIFI_PS_MIN_MODEM` mặc định; `WIFI_PS_NONE` khi luồng tiếng mở | luồng tiếng cần thông lượng đều; số liệu thì không |
 | Nhiễu nguồn | đo nền ồn của micro khi Wi-Fi phát và khi tắt (E2-T4) | cụm phát của Wi-Fi làm gợn nguồn; micro số chịu tốt hơn micro analog nhưng vẫn phải đo |
@@ -5006,7 +5007,8 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/up/heartbeat` | lên | 0 | không | `heartbeat` | 30 s |
 | `sr/{deviceId}/up/telemetry` | lên | 0 | không | `telemetry` | 1 s, mỗi bản 10 mẫu 100 ms |
 | `sr/{deviceId}/up/event` | lên | 1 | không | `event` | khi có: thức, lệnh, từ chối, lỗi |
-| `sr/{deviceId}/down/cmd` | xuống | 1 | không | `device_cmd` | khi cần: `SET_CONFIG`, `SET_STREAM`, `SPEAK`, `CALIBRATE`, `REBOOT`, `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL`, `CAPTURE`; `SET_TIME` khi board `ONLINE` và mỗi `clock.window_s` (§3.19) |
+| `sr/{deviceId}/down/cmd` | xuống | 1 | không | `device_cmd` | khi cần: `SET_CONFIG`, `SET_STREAM`, `SPEAK`, `CALIBRATE`, `REBOOT`, `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL`, `CAPTURE`, `WIFI_SCAN`, `WIFI_JOIN`, `WIFI_FORGET` (§10.6); `SET_TIME` khi board `ONLINE` và mỗi `clock.window_s` (§3.19) |
+| `sr/{deviceId}/up/wifi` | lên | 1 | **có** | `wifi_state` | lúc nối, khi mạng đổi, sau mỗi lần quét và mỗi lệnh Wi-Fi từ xa (§10.6); chỉ board có trang |
 | `sr/{deviceId}/down/sample_plan` | xuống | 1 | **có** | `sample_plan` | khi việc thu của board đổi (§10.7) |
 | `sr/{deviceId}/down/sample_result` | xuống | 1 | không | `sample_result` | khi một mẫu `BOARD` được kiểm, được duyệt hay không giữ được (§10.7) |
 | `sr/{deviceId}/down/commands` | xuống | 1 | **có** | `command_set` | khi đổi bộ lệnh; retained nên máy nối lại là có bản mới nhất |
@@ -5460,6 +5462,15 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   chưa có chủ (hạn `CLAIM_LINK_HOURS`, 72 giờ) và gửi cho người nhận máy. Đường gán tay vẫn nguyên: `ADMIN`, `ENGINEER`
   đặt hay bỏ chủ của mọi board bất cứ lúc nào; bỏ chủ rồi thì board mất mật khẩu cài đặt, trang về các bước Lần đầu, và
   board xin được link mới.
+- **Cài đặt board từ xa** (chủ repo 05/12): trang một board có thẻ **Cài đặt board** cho chủ và quản trị, dùng được ở bất cứ
+  đâu vì lệnh đi qua máy chủ; trang của board vẫn giữ lần đầu, liên kết tài khoản và thu mẫu, vốn cần đứng cạnh board.
+  - Âm lượng: thanh kéo, `SET_CONFIG speak/volume` (`POST /devices/:id/volume`); board báo mức đang chạy ở `volumePercent`
+    của `heartbeat`. Không có ngưỡng model (§10.4).
+  - Wi-Fi: mạng đang nối với sóng, mạng đã nhớ, mạng quét được, nút quét lại, nối mạng khác (hộp nhập mật khẩu), quên một
+    mạng không đang nối, thông tin mạng (IP, router, DNS, kênh, bảo mật). Lệnh `WIFI_SCAN`, `WIFI_JOIN`, `WIFI_FORGET`
+    (`POST /devices/:id/wifi/scan|join|forget`); board báo `up/wifi`, `api` giữ ở `DeviceSnapshot.wifi` và đẩy qua socket.
+    Đổi mạng từ xa chỉ được giữ khi board nối lại được broker (§7.2).
+  - Mật khẩu Wi-Fi qua `api` một lần: không log, không lưu, không vào kiểm toán; dòng kiểm toán chỉ ghi tên mạng.
 - **Người nói của một board** (§3.17). `api` nghe `up/speakers` (bản danh sách board giữ) và gửi `down/speakers`. Thẻ Người
   nói của trang board hiện danh sách ấy: kiểm giọng bật hay tắt, mỗi người có dấu giọng chưa. Quản trị và chủ board bật, tắt
   kiểm giọng, đổi tên, bỏ một người (bỏ là board xoá dấu giọng của họ ngay); `version` là giờ Unix lúc gửi, nâng quá bản board
@@ -5509,6 +5520,12 @@ board và ai bị bỏ, kèm lý do: `CONSENT_MISSING` (không phiếu `TRAINING
 board ấy; danh sách chờ thu của board là các phiên còn mở của nó. `api` gửi việc thu xuống board và một thông báo cho chủ
 board. Tiến độ của từng người hiện ở trang board (thẻ Thu mẫu ở tab Lệnh và giọng), trang người nói (thẻ Thu trên board) và trang Thu mẫu,
 cập nhật qua socket. Gỡ một người khỏi board là đóng phiên ấy.
+
+**Người thu của board** (E16-T48, chủ repo 05/12: một board một chủ, nhiều người thu). Mỗi board giữ một danh sách người
+đọc mẫu được thu trên nó (`DeviceRecorder`): `ADMIN`, `ENGINEER` thêm hay bớt ở thẻ Thu mẫu của trang board, chỉ người có
+phiếu `TRAINING` hay `EVALUATION` còn hiệu lực; chủ board thấy danh sách ấy. Giao thu trên board chỉ chọn trong danh sách của
+board, người ngoài danh sách bị bỏ với lý do `NOT_BOARD_RECORDER`; hộp Giao thu từ danh sách Người nói thêm luôn người được
+chọn vào danh sách của board. Đổi chủ (§10.7) xoá danh sách người thu của board cùng các phiên còn mở của nó, như giọng.
 
 **Việc thu của một board** (`down/sample_plan`, retained). `version` tăng mỗi lần gửi; `seconds` là trần một mẫu,
 `SAMPLE_MAX_SECONDS` trong trần 30 của hợp đồng; tối đa 8 người, mỗi người mang tên, mã `spk_NNN` và tối đa 16 ô còn trống
