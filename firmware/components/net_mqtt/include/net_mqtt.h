@@ -1,7 +1,8 @@
 /** MQTT to the broker of KEHOACH 7.3: retained status with an offline will, the up payloads, and parsed into
  *  their queues (KEHOACH 5.3) the command sets of down/commands, the instructions of down/cmd, the rosters
  * of down/speakers, the acks of down/ack and the update requests of down/ota.
- *  @ctx task | non-blocking once started | esp-mqtt owns its task; cJSON allocates from boot arenas
+ *  @ctx task | non-blocking once started | esp-mqtt owns its task; cJSON allocates from boot arenas or a lent
+ * area
  */
 #pragma once
 
@@ -81,7 +82,7 @@ typedef struct {
     uint32_t result_dropped;   // q_result full, or outside the contract
     uint32_t claim_dropped;    // a down/claim outside the contract
     uint32_t json_alloc_failures;
-    uint32_t json_arena_peak; // bytes, highest of the two arenas
+    uint32_t json_arena_peak; // bytes, highest of the boot arenas
 } net_mqtt_stats_t;
 
 /** Take the JSON arenas and the two command-set buffers from PSRAM and point cJSON at the arenas.
@@ -99,8 +100,8 @@ esp_err_t net_mqtt_init(void);
 esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg);
 
 /** Ask the server for the claim link of this board (KEHOACH 10.6); the answer comes to cfg.claim.
- *  @ctx task | non-blocking, never waits on the network
- *  @ret ESP_OK | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM arena or outbox full
+ *  @ctx task | non-blocking, never waits on the network | printed on the stack, no JSON arena
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM outbox full
  */
 esp_err_t net_mqtt_ask_claim(void);
 
@@ -123,8 +124,9 @@ esp_err_t net_mqtt_publish_event(event_t *ev);
 esp_err_t net_mqtt_publish_roster(speaker_roster_t *roster);
 
 /** Queue the board's Wi-Fi on up/wifi, retained (KEHOACH 10.6); deviceId is filled here.
- *  @ctx net_task | non-blocking, never waits on the network | caller keeps state
- *  @ret ESP_OK | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM arena or outbox full
+ *  @ctx net_task | non-blocking, never waits on the network | caller keeps state; printed by wifi_state_write
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no session | ESP_ERR_INVALID_SIZE text past
+ * GEN_WIFI_STATE_TEXT_MAX_BYTES | ESP_ERR_NO_MEM outbox full
  */
 esp_err_t net_mqtt_publish_wifi(wifi_state_t *state);
 
@@ -177,17 +179,15 @@ esp_err_t net_mqtt_chunks_init(void);
  */
 esp_err_t net_mqtt_publish_chunks(const net_mqtt_chunks_t *chunks);
 
-/** Print one body of the board's page (web_state, web_session or web_error) into out, through the caller's
- * arena (KEHOACH 10.7).
- *  @ctx svc_web's tasks | non-blocking | out belongs to the caller
- *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_NO_MEM arena full or out too small
+/** Give the calling task an area of its own for cJSON, used in place of the boot arenas until reboot.
+ *  @ctx task | non-blocking | area stays the caller's for good; one task may hold it, a second call by it is
+ * ESP_OK
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_INVALID_STATE another task holds the lent area
  */
-esp_err_t net_mqtt_print_web_state(const web_state_t *state, char *out, size_t cap);
-esp_err_t net_mqtt_print_web_session(const web_session_t *session, char *out, size_t cap);
-esp_err_t net_mqtt_print_web_error(const char *code, char *out, size_t cap);
+esp_err_t net_mqtt_json_lend(void *area, size_t bytes);
 
 /** Parse a body the board's page sent, web_login or web_action, through the caller's arena (KEHOACH 10.7).
- *  @ctx svc_web's tasks | non-blocking | text need not end in NUL
+ *  @ctx httpd, in the area svc_web lends | non-blocking | text need not end in NUL
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG not JSON or outside its schema | ESP_ERR_NO_MEM arena full
  */
 esp_err_t net_mqtt_parse_web_login(const char *text, size_t len, web_login_t *out);

@@ -1121,7 +1121,9 @@ static void tell_wifi(const app_wiring_t *w)
     const bool same = memcmp(s_wifi_now, s_wifi_told, sizeof(*s_wifi_now)) == 0;
     s_wifi_now->rssi_dbm = rssi;
     if (same && sessions == s_wifi_sessions) { return; }
-    if (net_mqtt_publish_wifi(s_wifi_now) != ESP_OK) { return; }
+    const esp_err_t err = net_mqtt_publish_wifi(s_wifi_now);
+    // A state past its printed bound never fits: it waits for the next change, not the next loop.
+    if (err != ESP_OK && err != ESP_ERR_INVALID_SIZE) { return; }
     *s_wifi_told = *s_wifi_now;
     s_wifi_sessions = sessions;
 }

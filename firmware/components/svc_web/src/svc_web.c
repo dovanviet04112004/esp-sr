@@ -2,6 +2,7 @@
 
 #include <inttypes.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -16,6 +17,7 @@
 #include "esp_timer.h"
 #include "freertos/semphr.h"
 #include "gen_payload.h"
+#include "lwip/sockets.h"
 #include "net_mqtt.h"
 #include "net_wifi.h"
 
@@ -39,11 +41,10 @@
 #define CLAIM_WAIT_S 15
 #define BODY_BYTES 256
 #define ACTION_BYTES 512 // web_action with SSID, password, token
+#define FRAME_BYTES 2048 // one WebSocket fragment of web_state
 #define TOKEN_HEX 32
-#define STATE_TEXT_BYTES 24576
-#define ERROR_TEXT_BYTES 64
-#define SESSION_TEXT_BYTES 96
-#define PIN_TEXT_BYTES 12 // a u32 at its widest
+#define JSON_AREA_BYTES 4096 // httpd's cJSON: web_login, web_action
+#define PIN_TEXT_BYTES 12    // a u32 at its widest
 #define PORTAL_BYTES 32
 #define RESULTS_MAX 8
 #define TAKE_GRACE_S 30 // past seconds, a take svc_capture never ended
@@ -61,8 +62,6 @@ static const char *TAG = "svc_web";
 static const char *const kApKey = "WIFI_AP_DEF"; // esp_netif's key of the default AP
 
 typedef struct {
-    sample_plan_t plan; // the work as q_plan last held it
-    bool has_plan;
     sample_result_t results[RESULTS_MAX]; // newest first
     uint8_t results_count;
     char take_id[APP_SAMPLE_ID_BYTES]; // the take that runs; empty when none
@@ -85,7 +84,13 @@ typedef struct {
     bool has_headset;
     int ws_fd; // the page's WebSocket; -1 when none
     bool dirty;
+    char refusal[sizeof(((web_error_t *)NULL)->code)]; // for trang_task to send
 } page_t;
+
+typedef struct {
+    int fd;
+    bool started;
+} frames_t;
 
 static svc_web_config_t s_cfg;
 static char s_device_id[sizeof(((web_state_t *)NULL)->device_id)];
@@ -94,10 +99,10 @@ static httpd_handle_t s_server;
 static SemaphoreHandle_t m_web;
 static StaticSemaphore_t s_web_mutex;
 static page_t *s;                      // PSRAM, under m_web
-static sample_plan_t *s_plan_in;       // PSRAM, trang_task only
 static claim_offer_t *s_offer_in;      // PSRAM, trang_task only
-static web_state_t *s_state;           // PSRAM, trang_task only
-static char *s_text;                   // PSRAM, trang_task only
+static web_state_t *s_state;           // PSRAM: plan under m_web, the rest trang_task's
+static char *s_frame;                  // PSRAM, trang_task only
+static uint8_t *s_json_area;           // PSRAM, httpd only, lent to net_mqtt
 static net_wifi_state_t s_wifi;        // trang_task only: the link this step
 static net_wifi_state_t s_wifi_shown;  // trang_task only: the link the page last got
 static net_wifi_network_t *s_networks; // PSRAM, trang_task only
@@ -113,28 +118,43 @@ static void unlock(void)
     xSemaphoreGive(m_web);
 }
 
-static esp_err_t send_json(httpd_req_t *req, const char *status, const char *text)
+static void json_headers(httpd_req_t *req, const char *status)
 {
     httpd_resp_set_status(req, status);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_sendstr(req, text);
+}
+
+// A generated writer's flush for an HTTP body: its buffer holds the whole body, sent at the end.
+static bool respond_whole(void *ctx, const char *text, size_t bytes, bool last)
+{
+    return last && httpd_resp_send(ctx, text, (ssize_t)bytes) == ESP_OK;
 }
 
 static esp_err_t send_error(httpd_req_t *req, const char *status, const char *code)
 {
-    char text[ERROR_TEXT_BYTES];
-    if (net_mqtt_print_web_error(code, text, sizeof(text)) != ESP_OK) { return httpd_resp_send_500(req); }
-    return send_json(req, status, text);
+    web_error_t error = {0};
+    strlcpy(error.code, code, sizeof(error.code));
+    char text[GEN_WEB_ERROR_TEXT_MAX_BYTES];
+    gen_json_out_t out = {.buf = text, .cap = sizeof(text), .flush = respond_whole, .ctx = req};
+    json_headers(req, status);
+    web_error_write(&error, &out);
+    return gen_json_end(&out) ? ESP_OK : ESP_FAIL;
 }
 
-static esp_err_t send_ws_error(httpd_req_t *req, const char *code)
+// Only trang_task sends on the WebSocket, so httpd leaves its refusal for it; a socket taken over is closing.
+static void refuse(int fd, const char *code)
 {
-    char text[ERROR_TEXT_BYTES];
-    esp_err_t err = net_mqtt_print_web_error(code, text, sizeof(text));
-    httpd_ws_frame_t frame = {.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)text, .len = strlen(text)};
-    if (err == ESP_OK) { err = httpd_ws_send_frame(req, &frame); }
-    return err;
+    if (!lock()) { return; }
+    if (fd == s->ws_fd) { strlcpy(s->refusal, code, sizeof(s->refusal)); }
+    unlock();
+}
+
+static void lend_json_area(void)
+{
+    if (net_mqtt_json_lend(s_json_area, JSON_AREA_BYTES) != ESP_OK) {
+        ESP_LOGW(TAG, "JSON area held by another task");
+    }
 }
 
 static esp_err_t on_page(httpd_req_t *req)
@@ -204,6 +224,7 @@ static esp_err_t on_login(httpd_req_t *req)
 {
     char body[BODY_BYTES];
     size_t got = 0;
+    lend_json_area();
     while (req->content_len < sizeof(body) && got < req->content_len) {
         const int n = httpd_req_recv(req, body + got, req->content_len - got);
         if (n <= 0) { return ESP_FAIL; }
@@ -218,17 +239,18 @@ static esp_err_t on_login(httpd_req_t *req)
     strlcpy(session.token, s->token, sizeof(session.token));
     unlock();
     if (code != NULL) { return send_error(req, status_of(code), code); }
-    char text[SESSION_TEXT_BYTES];
-    if (net_mqtt_print_web_session(&session, text, sizeof(text)) != ESP_OK) {
-        return httpd_resp_send_500(req);
-    }
-    return send_json(req, "200 OK", text);
+    char text[GEN_WEB_SESSION_TEXT_MAX_BYTES];
+    gen_json_out_t out = {.buf = text, .cap = sizeof(text), .flush = respond_whole, .ctx = req};
+    json_headers(req, "200 OK");
+    web_session_write(&session, &out);
+    return gen_json_end(&out) ? ESP_OK : ESP_FAIL;
 }
 
 static const sample_plan_items_item_t *find_item(const char *take_id)
 {
-    for (uint8_t i = 0; s->has_plan && i < s->plan.items_count; i++) {
-        if (strcmp(s->plan.items[i].take_id, take_id) == 0) { return &s->plan.items[i]; }
+    const sample_plan_t *plan = &s_state->plan;
+    for (uint8_t i = 0; s_state->has_plan && i < plan->items_count; i++) {
+        if (strcmp(plan->items[i].take_id, take_id) == 0) { return &plan->items[i]; }
     }
     return NULL;
 }
@@ -237,13 +259,13 @@ static const char *start_take(const char *take_id)
 {
     if (s_cfg.vision == NULL || find_item(take_id) == NULL) { return "TAKE_UNKNOWN"; }
     if (s->take_id[0] != '\0') { return "VISION_BUSY"; }
-    app_vision_req_t request = {.mode = APP_VISION_SAMPLE, .seconds = s->plan.seconds};
+    app_vision_req_t request = {.mode = APP_VISION_SAMPLE, .seconds = s_state->plan.seconds};
     strlcpy(request.sample_id, take_id, sizeof(request.sample_id));
     // Zero timeout: a board busy with a picture or a take refuses at once (KEHOACH 5.3).
     if (xQueueSend(s_cfg.vision, &request, 0) != pdTRUE) { return "VISION_BUSY"; }
     strlcpy(s->take_id, take_id, sizeof(s->take_id));
     s->take_started_us = esp_timer_get_time();
-    s->take_seconds = s->plan.seconds;
+    s->take_seconds = s_state->plan.seconds;
     s->stop_asked = false;
     s->has_done = false;
     s->dirty = true;
@@ -401,9 +423,15 @@ static const char *act(int fd, const web_action_t *action)
 
 static bool open_socket(httpd_req_t *req)
 {
+    const int fd = httpd_req_to_sockfd(req);
+    // No Nagle: each fragment of a state would wait for the page's delayed ACK of the last one.
+    const int on = 1;
+    if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on)) != 0) {
+        ESP_LOGW(TAG, "socket %d keeps Nagle", fd);
+    }
     if (!lock()) { return false; }
     const int old = s->ws_fd;
-    s->ws_fd = httpd_req_to_sockfd(req);
+    s->ws_fd = fd;
     s->dirty = true;
     // One page at a time: a newer one takes over the socket (KEHOACH 10.7).
     if (old >= 0 && old != s->ws_fd) { httpd_sess_trigger_close(s_server, old); }
@@ -420,6 +448,7 @@ static esp_err_t on_socket(httpd_req_t *req)
 {
     uint8_t body[ACTION_BYTES];
     httpd_ws_frame_t frame = {0};
+    lend_json_area();
     if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) { return ESP_FAIL; }
     if (frame.type != HTTPD_WS_TYPE_TEXT || frame.len >= sizeof(body)) { return ESP_OK; }
     frame.payload = body;
@@ -431,9 +460,10 @@ static esp_err_t on_socket(httpd_req_t *req)
         ESP_LOGW(TAG, "a frame outside web_action, %u bytes", (unsigned)frame.len);
         return ESP_OK;
     }
-    const char *code = act(httpd_req_to_sockfd(req), &action);
+    const int fd = httpd_req_to_sockfd(req);
+    const char *code = act(fd, &action);
     memset(&action, 0, sizeof(action));
-    if (code != NULL) { send_ws_error(req, code); }
+    if (code != NULL) { refuse(fd, code); }
     return ESP_OK;
 }
 
@@ -464,12 +494,12 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg)
     copy_or_empty(s_fw, sizeof(s_fw), cfg->fw);
     m_web = xSemaphoreCreateMutexStatic(&s_web_mutex);
     s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_SPIRAM);
-    s_plan_in = heap_caps_malloc(sizeof(*s_plan_in), MALLOC_CAP_SPIRAM);
     s_offer_in = heap_caps_malloc(sizeof(*s_offer_in), MALLOC_CAP_SPIRAM);
-    s_state = heap_caps_malloc(sizeof(*s_state), MALLOC_CAP_SPIRAM);
-    s_text = heap_caps_malloc(STATE_TEXT_BYTES, MALLOC_CAP_SPIRAM);
+    s_state = heap_caps_calloc(1, sizeof(*s_state), MALLOC_CAP_SPIRAM);
+    s_frame = heap_caps_malloc(FRAME_BYTES, MALLOC_CAP_SPIRAM);
+    s_json_area = heap_caps_malloc(JSON_AREA_BYTES, MALLOC_CAP_SPIRAM);
     s_networks = heap_caps_malloc(NET_WIFI_NETWORKS_MAX * sizeof(*s_networks), MALLOC_CAP_SPIRAM);
-    if (s == NULL || s_plan_in == NULL || s_offer_in == NULL || s_state == NULL || s_text == NULL ||
+    if (s == NULL || s_offer_in == NULL || s_state == NULL || s_frame == NULL || s_json_area == NULL ||
         s_networks == NULL) {
         return ESP_ERR_NO_MEM;
     }
@@ -546,12 +576,11 @@ static void beep(app_tone_t tone)
 
 static void take_plan(void)
 {
-    if (xQueuePeek(s_cfg.plan, s_plan_in, 0) != pdTRUE) { return; }
-    if (s->has_plan && s->plan.version == s_plan_in->version) { return; }
+    const bool had_work = s_state->has_plan && s_state->plan.items_count > 0;
+    if (xQueueReceive(s_cfg.plan, &s_state->plan, 0) != pdTRUE) { return; }
     // One short tone when work arrives on a board that had none (KEHOACH 10.7).
-    if ((!s->has_plan || s->plan.items_count == 0) && s_plan_in->items_count > 0) { beep(APP_TONE_WAKE); }
-    s->plan = *s_plan_in;
-    s->has_plan = true;
+    if (!had_work && s_state->plan.items_count > 0) { beep(APP_TONE_WAKE); }
+    s_state->has_plan = true;
     s->dirty = true;
 }
 
@@ -744,12 +773,15 @@ static void fill_status(void)
 
 static void fill_state(int64_t now)
 {
-    memset(s_state, 0, sizeof(*s_state));
+    // The plan in s_state is the page's one copy of the work, so a refill clears all but it.
+    const bool has_plan = s_state->has_plan;
+    const size_t plan_end = offsetof(web_state_t, plan) + sizeof(s_state->plan);
+    memset(s_state, 0, offsetof(web_state_t, plan));
+    memset((uint8_t *)s_state + plan_end, 0, sizeof(*s_state) - plan_end);
+    s_state->has_plan = has_plan;
     strlcpy(s_state->device_id, s_device_id, sizeof(s_state->device_id));
     s_state->online = (xEventGroupGetBits(s_cfg.system) & APP_BIT_MQTT_OK) != 0;
     s_state->pin_set = s->pin != 0;
-    s_state->has_plan = s->has_plan;
-    if (s->has_plan) { s_state->plan = s->plan; }
     s_state->has_recording = s->take_id[0] != '\0';
     if (s_state->has_recording) {
         strlcpy(s_state->recording.take_id, s->take_id, sizeof(s_state->recording.take_id));
@@ -778,15 +810,33 @@ static void fill_state(int64_t now)
     fill_status();
 }
 
-static void push(int fd)
+// A generated writer's flush: each buffer of text is one fragment of a single WebSocket message.
+static bool send_frame(void *ctx, const char *text, size_t bytes, bool last)
 {
-    if (net_mqtt_print_web_state(s_state, s_text, STATE_TEXT_BYTES) != ESP_OK) {
-        ESP_LOGW(TAG, "web_state not printed");
-        return;
-    }
+    frames_t *frames = ctx;
     httpd_ws_frame_t frame = {
-        .type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)s_text, .len = strlen(s_text)};
-    if (httpd_ws_send_frame_async(s_server, fd, &frame) != ESP_OK) {
+        .type = frames->started ? HTTPD_WS_TYPE_CONTINUE : HTTPD_WS_TYPE_TEXT,
+        .final = last,
+        .fragmented = frames->started || !last,
+        .payload = (uint8_t *)text,
+        .len = bytes,
+    };
+    frames->started = true;
+    return httpd_ws_send_frame_async(s_server, frames->fd, &frame) == ESP_OK;
+}
+
+static void push(int fd, const char *refusal)
+{
+    frames_t frames = {.fd = fd};
+    gen_json_out_t out = {.buf = s_frame, .cap = FRAME_BYTES, .flush = send_frame, .ctx = &frames};
+    if (refusal[0] != '\0') {
+        web_error_t error = {0};
+        strlcpy(error.code, refusal, sizeof(error.code));
+        web_error_write(&error, &out);
+    } else {
+        web_state_write(s_state, &out);
+    }
+    if (!gen_json_end(&out)) {
         ESP_LOGW(TAG, "page socket %d gone", fd);
         httpd_sess_trigger_close(s_server, fd);
     }
@@ -830,13 +880,17 @@ void svc_web_step(void)
     const bool ticking =
         (s->take_id[0] != '\0' && now - s_pushed_us >= TICK_US) || now - s_pushed_us >= STATUS_EVERY_US;
     const int fd = s->ws_fd;
+    char refusal[sizeof(s->refusal)];
+    strlcpy(refusal, s->refusal, sizeof(refusal));
+    s->refusal[0] = '\0';
     const bool due = fd >= 0 && (s->dirty || ticking);
     if (due) {
         fill_state(now);
         s->dirty = false;
     }
     unlock();
+    if (fd >= 0 && refusal[0] != '\0') { push(fd, refusal); }
     if (!due) { return; }
     s_pushed_us = now;
-    push(fd);
+    push(fd, "");
 }

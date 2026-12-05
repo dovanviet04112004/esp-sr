@@ -17,7 +17,7 @@
 #include "sdkconfig.h"
 #include "sys_storage.h"
 
-#define JSON_ARENAS 5 // gui, esp-mqtt, nhin, trang and httpd build at once
+#define JSON_ARENAS 3 // gui, esp-mqtt and nhin build at once; httpd lends
 #define STATUS_BYTES 384
 #define STA_NETIF_KEY "WIFI_STA_DEF"
 #define JSON_ALIGN 8     // cJSON nodes hold doubles
@@ -47,12 +47,19 @@ typedef struct {
 typedef struct {
     TaskHandle_t owner;
     uint8_t *base;
+    size_t cap;
     size_t used;
 } json_arena_t;
+
+typedef struct {
+    gen_topic_id_t id;
+    bool cut; // the text outgrew the writer's buffer
+} whole_t;
 
 static const char *TAG = "net_mqtt";
 
 static json_arena_t s_arena[JSON_ARENAS];
+static json_arena_t s_lent; // a task's own area, kept until reboot
 static portMUX_TYPE s_arena_lock = portMUX_INITIALIZER_UNLOCKED;
 static size_t s_arena_peak;
 static bool s_arena_ready;
@@ -78,6 +85,7 @@ static char *s_plan_text;                  // PSRAM, esp-mqtt task only
 static sample_plan_t *s_plan_in;           // PSRAM, esp-mqtt task only
 static uint8_t *s_chunk;                   // PSRAM, nhin_task only: header, then data
 static device_cmd_t *s_cmd_in;             // PSRAM, esp-mqtt task only
+static char *s_wifi_text;                  // PSRAM, net_task only
 static speaker_set_t *s_set_in;            // PSRAM, esp-mqtt task only
 static net_mqtt_speakers_t *s_speakers_in; // PSRAM, esp-mqtt task only
 
@@ -87,6 +95,7 @@ static json_arena_t *arena_of_caller(bool claim)
     const TaskHandle_t self = xTaskGetCurrentTaskHandle();
     json_arena_t *found = NULL;
     taskENTER_CRITICAL(&s_arena_lock);
+    if (s_lent.owner == self) { found = &s_lent; }
     for (size_t i = 0; i < JSON_ARENAS && found == NULL; i++) {
         if (s_arena[i].owner == self) { found = &s_arena[i]; }
     }
@@ -104,7 +113,7 @@ static void *json_malloc(size_t bytes)
 {
     json_arena_t *arena = arena_of_caller(true);
     const size_t need = (bytes + JSON_ALIGN - 1) & ~(size_t)(JSON_ALIGN - 1);
-    if (arena == NULL || arena->used + need > CONFIG_NET_MQTT_JSON_ARENA_BYTES) {
+    if (arena == NULL || arena->used + need > arena->cap) {
         s_stats.json_alloc_failures++;
         return NULL;
     }
@@ -125,8 +134,23 @@ static void json_end(void)
     if (arena == NULL) { return; }
     taskENTER_CRITICAL(&s_arena_lock);
     arena->used = 0;
-    arena->owner = NULL;
+    if (arena != &s_lent) { arena->owner = NULL; }
     taskEXIT_CRITICAL(&s_arena_lock);
+}
+
+esp_err_t net_mqtt_json_lend(void *area, size_t bytes)
+{
+    if (area == NULL || bytes == 0) { return ESP_ERR_INVALID_ARG; }
+    const TaskHandle_t self = xTaskGetCurrentTaskHandle();
+    esp_err_t err = ESP_OK;
+    taskENTER_CRITICAL(&s_arena_lock);
+    if (s_lent.owner == NULL) {
+        s_lent = (json_arena_t){.owner = self, .base = area, .cap = bytes};
+    } else if (s_lent.owner != self) {
+        err = ESP_ERR_INVALID_STATE;
+    }
+    taskEXIT_CRITICAL(&s_arena_lock);
+    return err;
 }
 
 esp_err_t net_mqtt_init(void)
@@ -142,11 +166,12 @@ esp_err_t net_mqtt_init(void)
     s_speakers_in = heap_caps_malloc(sizeof(*s_speakers_in), MALLOC_CAP_SPIRAM);
     s_plan_text = heap_caps_malloc(NET_MQTT_PLAN_TEXT_BYTES, MALLOC_CAP_SPIRAM);
     s_plan_in = heap_caps_malloc(sizeof(*s_plan_in), MALLOC_CAP_SPIRAM);
+    s_wifi_text = heap_caps_malloc(GEN_WIFI_STATE_TEXT_MAX_BYTES, MALLOC_CAP_SPIRAM);
     if (region == NULL || s_commands == NULL || s_cmd_text == NULL || s_speakers_text == NULL ||
         s_cmd_in == NULL || s_set_in == NULL || s_speakers_in == NULL || s_plan_text == NULL ||
-        s_plan_in == NULL) {
+        s_plan_in == NULL || s_wifi_text == NULL) {
         void *const blocks[] = {region,   s_commands,    s_cmd_text,  s_speakers_text, s_cmd_in,
-                                s_set_in, s_speakers_in, s_plan_text, s_plan_in};
+                                s_set_in, s_speakers_in, s_plan_text, s_plan_in,       s_wifi_text};
         for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
             heap_caps_free(blocks[i]);
         }
@@ -155,6 +180,7 @@ esp_err_t net_mqtt_init(void)
     }
     for (size_t i = 0; i < JSON_ARENAS; i++) {
         s_arena[i].base = region + i * CONFIG_NET_MQTT_JSON_ARENA_BYTES;
+        s_arena[i].cap = CONFIG_NET_MQTT_JSON_ARENA_BYTES;
     }
     cJSON_Hooks hooks = {.malloc_fn = json_malloc, .free_fn = json_free};
     cJSON_InitHooks(&hooks);
@@ -205,6 +231,24 @@ static esp_err_t send_text(cJSON *root, gen_topic_id_t id, bool at_once, size_t 
 static esp_err_t send_payload(cJSON *root, gen_topic_id_t id, bool at_once)
 {
     return send_text(root, id, at_once, PRINT_BYTES);
+}
+
+// A generated writer's flush: the text goes to the outbox only whole, never cut at the buffer's end.
+static bool publish_whole(void *ctx, const char *text, size_t bytes, bool last)
+{
+    whole_t *whole = ctx;
+    char topic[GEN_TOPIC_MAX_LEN + 1];
+    whole->cut = !last;
+    if (!last || !gen_topic_build(whole->id, s_device_id, topic, sizeof(topic))) { return false; }
+    const gen_topic_info_t *info = &GEN_TOPIC_INFO[whole->id];
+    return esp_mqtt_client_enqueue(s_client, topic, text, (int)bytes, info->qos, info->retain, true) >= 0;
+}
+
+static esp_err_t sent_whole(gen_json_out_t *out, const whole_t *whole)
+{
+    if (gen_json_end(out)) { return ESP_OK; }
+    s_stats.publish_failures++;
+    return whole->cut ? ESP_ERR_INVALID_SIZE : ESP_ERR_NO_MEM;
 }
 
 static void subscribe(gen_topic_id_t id, QueueHandle_t into)
@@ -540,7 +584,11 @@ esp_err_t net_mqtt_ask_claim(void)
     if (s_client == NULL || !s_connected) { return ESP_ERR_INVALID_STATE; }
     claim_ask_t ask = {0};
     strlcpy(ask.device_id, s_device_id, sizeof(ask.device_id));
-    return send_payload(claim_ask_to_json(&ask), GEN_TOPIC_CLAIM_ASK, false);
+    char text[GEN_CLAIM_ASK_TEXT_MAX_BYTES];
+    whole_t whole = {.id = GEN_TOPIC_CLAIM_ASK};
+    gen_json_out_t out = {.buf = text, .cap = sizeof(text), .flush = publish_whole, .ctx = &whole};
+    claim_ask_write(&ask, &out);
+    return sent_whole(&out, &whole);
 }
 
 esp_err_t net_mqtt_publish_roster(speaker_roster_t *roster)
@@ -556,7 +604,11 @@ esp_err_t net_mqtt_publish_wifi(wifi_state_t *state)
     if (state == NULL) { return ESP_ERR_INVALID_ARG; }
     if (s_client == NULL || !s_connected) { return ESP_ERR_INVALID_STATE; }
     strlcpy(state->device_id, s_device_id, sizeof(state->device_id));
-    return send_payload(wifi_state_to_json(state), GEN_TOPIC_WIFI, false);
+    whole_t whole = {.id = GEN_TOPIC_WIFI};
+    gen_json_out_t out = {
+        .buf = s_wifi_text, .cap = GEN_WIFI_STATE_TEXT_MAX_BYTES, .flush = publish_whole, .ctx = &whole};
+    wifi_state_write(state, &out);
+    return sent_whole(&out, &whole);
 }
 
 esp_err_t net_mqtt_parse_command_set(const char *text, size_t len, command_set_t *out)
@@ -671,34 +723,6 @@ esp_err_t net_mqtt_parse_record(const char *text, size_t len, record_t *out)
     json_end();
     if (valid) { return ESP_OK; }
     return s_stats.json_alloc_failures != failures ? ESP_ERR_NO_MEM : APP_ERR_RECORD_INVALID;
-}
-
-static esp_err_t print_into(cJSON *root, char *out, size_t cap)
-{
-    const bool printed = root != NULL && cJSON_PrintPreallocated(root, out, (int)cap, false);
-    cJSON_Delete(root);
-    json_end();
-    return printed ? ESP_OK : ESP_ERR_NO_MEM;
-}
-
-esp_err_t net_mqtt_print_web_state(const web_state_t *state, char *out, size_t cap)
-{
-    if (state == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
-    return print_into(web_state_to_json(state), out, cap);
-}
-
-esp_err_t net_mqtt_print_web_session(const web_session_t *session, char *out, size_t cap)
-{
-    if (session == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
-    return print_into(web_session_to_json(session), out, cap);
-}
-
-esp_err_t net_mqtt_print_web_error(const char *code, char *out, size_t cap)
-{
-    if (code == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
-    web_error_t error = {0};
-    strlcpy(error.code, code, sizeof(error.code));
-    return print_into(web_error_to_json(&error), out, cap);
 }
 
 esp_err_t net_mqtt_parse_web_login(const char *text, size_t len, web_login_t *out)
