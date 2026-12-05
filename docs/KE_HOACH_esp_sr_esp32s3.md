@@ -4712,7 +4712,7 @@ Bảng phân vùng không đi qua OTA được: đổi bảng là nạp lại qu
 | `speaker` | `chip`, `server` (u8), `roster` (blob `storage_speaker_roster_t`, 1 128 B), `tpl0` … `tpl7` (blob, 4 B một chiều của embedding) | | `chip`, `server`: cờ kiểm người nói của hai đường (§3.17), vắng là tắt; `roster`: danh sách người nói của đường chip, khuôn số `format` 1 (khuôn khác thì như chưa có danh sách), `version` của nó, mỗi ô `id`, `name` và 4 byte đầu sha256 của mục `speaker` lúc người ấy đăng ký (0 khi chưa có mẫu; khác mục đang nạp thì mẫu không dùng); `tpl<k>`: mẫu giọng của người ở ô `k`, độ dài 1; xoá người là xoá luôn `tpl<k>` của họ (§1.4). Đổi danh sách ghi theo thứ tự: xoá `tpl<k>` của người bị bỏ, ghi `chip`, rồi `roster` sau cùng, nên mất điện giữa chừng thì `version` cũ còn đó và bản retained được áp lại; lúc khởi động, ô trống thì `tpl<k>` của nó bị xoá, nên mẫu của người đã xoá không sót lại. Khoá `tpl`, `tpl_model` của khuôn một người bị xoá lúc khởi động |
 | `sys` | `boot_count` (u32), `seed_ver` (u32), `last_ota_result` (u8), `fw_valid` (u8) | | `last_ota_result`: kết quả lần thử gần nhất của yêu cầu ở `ota/`, về `NONE` khi một yêu cầu mới được ghi, một `storage_ota_result_t`: `NONE`, `OK`, `NO_LINK`, `FETCH_FAILED`, `SIZE_MISMATCH`, `SHA256_MISMATCH`, `IMAGE_INVALID`, `WRITE_FAILED`, `ROLLED_BACK`, `REFUSED`, cùng thứ tự với `lastOtaResult` của `status` (§7.6) |
 | `ota` | `kind` (u8: 1 firmware, 2 model, 3 ảnh thị giác), `url` (str), `sha256` (blob 32 B), `size` (u32), `version` (str), `partial` (u8) | | yêu cầu cập nhật mà app cứu hộ đọc; xoá khi xong (§7.6). `partial`: mỗi bit `1 << kind` là một khe đã bị xoá để ghi mà chưa ghi xong đúng; đặt trước khi xoá khe, bỏ khi khe đóng đúng hay khi firmware sản phẩm chạy lành, nên còn qua mất điện |
-| `web` | `pin` (u32) | | mật khẩu cài đặt 6 số của trang của board (§10.7), `SET_CONFIG` `web/pin` ghi qua `net_task`; vắng hay 0 là board chưa vào sổ: trang chỉ có các bước Lần đầu |
+| `web` | `pin` (u32) | | mật khẩu cài đặt 6 số của trang của board (§10.7), `SET_CONFIG` `web/pin` ghi qua `net_task`; vắng hay 0 là board chưa có chủ: trang là các bước Lần đầu |
 | `speak` | `volume` (u8, %) | | âm lượng của loa, `APP_VOLUME_MIN_PERCENT`…100, vắng là 100; đổi bằng trang của board hay `SET_CONFIG` `speak/volume` (§7.3) |
 
 **`pcm_shift`** là số bit dịch khi đổi mẫu 24 bit của micro sang `int16` (E2-T5). Cắt thẳng 8 bit thấp
@@ -4925,6 +4925,7 @@ Board B, profile `bench`, lúc đã nghe: sản phẩm với b0 ở `measurement
 | Hàng đợi (§5.3), `q_clean` 2 s, `sb_stream` 512 KB (chỉ khi `NET_STREAM_ENABLE`, không có ở `prod`; 320 KB ở board C) | 603 KB đo |
 | `net_mqtt`: ba vùng JSON 3 × 40 KB, hai ô bộ lệnh của `q_cmdset` 2 × ~53 KB | ~0,23 MB tính 🔬; đo 344 KB khi `command_set.schema.json` còn 301 mục |
 | Outbox của esp-mqtt trên board C (`MQTT_OUTBOX_DATA_ON_EXTERNAL_MEMORY`, `sdkconfig.board_c`): một ảnh đang gửi, tới `IMAGE_OUTBOX_MAX_BYTES` 128 KB cộng một khúc | ảnh đầy đủ tới ~144 KB lúc gửi, tính 🔬 |
+| Trang của board (§10.7), chỉ board có trang: trạng thái của `svc_web`, `web_state_t` và chữ in, việc thu ở `net_mqtt` và `q_plan`; bản 05/12 còn thêm hai vùng JSON cho `trang_task` và `httpd`, trái dòng trên | ~200 KB đo (`measurements/board_c.md` §4.19); E16-T43 in `web_state` không qua cây cJSON và bỏ hai vùng ấy cùng bản chép việc thu |
 | Ảnh model chép vào PSRAM: chỉ bảng chuẩn hoá của `command_ctc`; mạng của nó đọc thẳng từ flash (ADR-0028) | ~1 KB; 3 370 KB khi còn chép (đo) |
 | Tensor `command_ctc`, vùng chấm ctc (cây tiền tố tới 8 192 nút) | ~628 KB đo |
 | `svc_listen`: vòng 512 bước log-mel và cao độ, hai bảng lexicon | ~383 KB, đo 502 KB với 301 lệnh |
@@ -4985,7 +4986,7 @@ số mỗi khúc chạy dòng thì không, và `ns` NSNet-16k L đọc 337 KB tr
 | Chế độ | station; thêm Wi-Fi riêng (AP cùng station) chỉ lúc cài, ở board có trang (§10.7) | máy nối vào mạng có sẵn; Wi-Fi riêng chỉ để người dùng chọn mạng ấy |
 | Cấp thông tin | `dev`/`bench`: console qua CH340 (`wifi set`), gọi bằng `make wifi` (`srhost.wifi`): mặc định mạng Windows đang dùng và khoá Windows đã lưu cho mạng ấy, khoá hỏi không hiện chữ; mạng mà bản quét Wi-Fi của Windows chỉ thấy ở 5 hay 6 GHz bị từ chối trước khi chạm board, vì ESP32-S3 chỉ có sóng 2,4 GHz, và không làm mặc định; xong thì trỏ `device/mqtt_uri` và `device/stream_host` về địa chỉ của máy tính trên mạng ấy. Khoá không ra màn hình, file hay log. Sản phẩm: trang của board qua Wi-Fi riêng (§10.7, E16-T26); `espressif/network_provisioning` không dùng vì nó cần app riêng trên điện thoại | không dùng BLE: bật Bluetooth tốn RAM nội mà §6.5 không còn. Đổi mạng là đổi cả địa chỉ của broker và máy nhận luồng, nên một lệnh làm cả hai |
 | Máy tính đổi địa chỉ | `make wifi-point` (`srhost.wifi --point`): giữ mạng board đã lưu, khởi động lại tới khi board có địa chỉ, trỏ `device/mqtt_uri` và `device/stream_host` về địa chỉ của máy tính trên mạng ấy, rồi chờ phiên MQTT lên; broker chưa chạy thì dựng lên trước bằng `make broker-up`. Không hỏi tên mạng hay khoá, không đụng `wifi/ssid`, `wifi/pass`. Máy tính không có địa chỉ trên mạng của board thì dừng và nói hai bên đang ở mạng nào | hotspot `esp` đổi dải địa chỉ giữa các ngày, máy tính vẫn là .251; board giữ địa chỉ cũ trong NVS, gọi nhầm broker và `session down` mãi. `make wifi` hỏi lại khoá không cần thiết |
-| Wi-Fi riêng | `esp-sr-<4 ký tự cuối của mã board>`, mở, kênh 1 tới khi station nối, tối đa `NET_WIFI_AP_STATIONS` (2) máy, `192.168.4.1/24`, DHCP mang option 114 trỏ `http://192.168.4.1/` (RFC 8910); bật khi lúc boot chưa có `wifi/ssid`, hay station không có địa chỉ `NET_WIFI_SETUP_AFTER_S` (300 s) liền; tắt `NET_WIFI_AP_LINGER_S` (60 s) sau khi station có địa chỉ; trong lúc ấy station vẫn nối lại mạng đã lưu | mở để người dùng không phải gõ gì trước khi thấy trang; nó chỉ sống lúc cài, mật khẩu Wi-Fi nhà đi qua nó một lần, rủi ro chấp nhận như mọi trang cài kiểu này. 300 s dài hơn một lần router khởi động lại, nên board chỉ phát Wi-Fi riêng khi mạng nhà đổi hay mất lâu; 60 s để trang kịp báo địa chỉ mới và lấy link nhận máy trước khi điện thoại về Wi-Fi nhà |
+| Wi-Fi riêng | `esp-sr-<4 ký tự cuối của mã board>`, mở, kênh 1 tới khi station nối, tối đa `NET_WIFI_AP_STATIONS` (2) máy, `192.168.4.1/24`, DHCP mang option 114 trỏ `http://192.168.4.1/` (RFC 8910); bật khi lúc boot chưa có `wifi/ssid`, hay station không có địa chỉ `NET_WIFI_SETUP_AFTER_S` (300 s) liền; tắt `NET_WIFI_AP_LINGER_S` (60 s) sau khi station có địa chỉ; trong lúc ấy station vẫn nối lại mạng đã lưu | mở để người dùng không phải gõ gì trước khi thấy trang; nó chỉ sống lúc cài, mật khẩu Wi-Fi nhà đi qua nó một lần, rủi ro chấp nhận như mọi trang cài kiểu này; OWE ("Enhanced Open", mở mà mã hoá) thì IDF không có ở SoftAP (`esp_wifi_types_generic.h`). 300 s dài hơn một lần router khởi động lại, nên board chỉ phát Wi-Fi riêng khi mạng nhà đổi hay mất lâu; 60 s để trang kịp báo địa chỉ mới và lấy link nhận máy trước khi điện thoại về Wi-Fi nhà |
 | Đổi mạng | thử trước, lưu sau: `net_task` nạp mạng trang chọn vào station, chờ địa chỉ tới `NET_WIFI_TRY_S` (20 s); có thì mạng ấy lên đầu danh sách mạng đã nhớ; không thì nạp lại mạng đang có và báo `WRONG_PASSWORD` (bắt tay hỏng), `NO_NETWORK` (không thấy mạng) hay `TIMEOUT`. `JOIN` một mạng đã nhớ không kèm mật khẩu dùng mật khẩu đã lưu. Quét trả tới 16 mạng có tên, mỗi tên một lần với tín hiệu mạnh nhất, mạnh trước | gõ sai mật khẩu không làm board mất mạng đang chạy; board đặt xa không ai cầm cáp |
 | Nhớ mạng | như điện thoại (chủ repo 05/12): tới `STORAGE_WIFI_KNOWN_MAX` (5) mạng ở `wifi/known`, mới nhất trước; `wifi/ssid`, `wifi/pass` luôn là mạng đầu. Station nối mạng đầu; một mạng hỏng hai lần liền (bắt tay hỏng hay không thấy) thì sang mạng kế, xoay vòng, lùi dần 1 → 30 s như mục Nối lại. Mạng nào nối được thì lên đầu, `net_task` ghi lại danh sách khi thứ tự đổi. `FORGET` bỏ một mạng; bỏ mạng đang nối thì board rời mạng ấy sang mạng kế, hết mạng thì Wi-Fi riêng bật ngay | board mang sang nhà khác, hay nhà có hai router, vẫn tự vào mạng đã biết; `ssid`, `pass` giữ chỗ cũ nên console, app cứu hộ và firmware cũ vẫn đọc được mạng chính |
 | Nối lại | lùi dần 1 → 30 s, **không bỏ cuộc** | máy đặt trong phòng phải tự về khi router khởi động lại |
@@ -5448,7 +5449,8 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
 
   Trong lúc firmware chưa có trang của board (E16-T36), `ADMIN` hay `ENGINEER` tạo đúng loại link ấy từ trang một board
   chưa có chủ (hạn `CLAIM_LINK_HOURS`, 72 giờ) và gửi cho người nhận máy. Đường gán tay vẫn nguyên: `ADMIN`, `ENGINEER`
-  đặt hay bỏ chủ của mọi board bất cứ lúc nào; bỏ chủ rồi thì board xin được link mới.
+  đặt hay bỏ chủ của mọi board bất cứ lúc nào; bỏ chủ rồi thì board mất mật khẩu cài đặt, trang về các bước Lần đầu, và
+  board xin được link mới.
 - **Người nói của một board** (§3.17). `api` nghe `up/speakers` (bản danh sách board giữ) và gửi `down/speakers`. Thẻ Người
   nói của trang board hiện danh sách ấy: kiểm giọng bật hay tắt, mỗi người có dấu giọng chưa. Quản trị và chủ board bật, tắt
   kiểm giọng, đổi tên, bỏ một người (bỏ là board xoá dấu giọng của họ ngay); `version` là giờ Unix lúc gửi, nâng quá bản board
@@ -5517,12 +5519,15 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
 
 - **Vào trang**: board đã có mật khẩu cài đặt thì trang có hai tab. **Thu mẫu** mở ngay, không hỏi gì (chủ repo 05/12):
   board chỉ thu câu hệ web đã giao, và kêu hai tiếng, sáng đèn trước mỗi lần thu, nên người đứng cạnh luôn biết.
-  **Cài đặt** hỏi **mật khẩu cài đặt** 6 số (trong code và hợp đồng gọi là PIN, `web/pin`): `api` đặt nó khi board vào
-  sổ (`ACTIVE`: được nhận hay được duyệt) và hiện nó ở thẻ Trang của board cho quản trị và chủ board; đổi mật khẩu gửi
-  `SET_CONFIG` `web/pin`, board giữ ở NVS. `api` gửi lại mật khẩu mỗi lần board báo `ONLINE`: firmware chưa biết khoá ấy
-  thì từ chối, nên `api` không biết board đã giữ chưa (05/12, board C nạp bản mới vẫn chưa có mật khẩu). Nhận lại đúng
-  mật khẩu đang có thì board không xoá phiên Cài đặt đang mở, và NVS bỏ qua lần ghi trùng giá trị. Giao diện không dùng chữ PIN. Board chưa có mật khẩu, tức chưa vào sổ, thì
-  trang chỉ có các bước Lần đầu.
+  **Cài đặt** hỏi **mật khẩu cài đặt** 6 số (trong code và hợp đồng gọi là PIN, `web/pin`). Board có mật khẩu **chỉ khi có
+  chủ** (chủ repo 05/12): người dùng nhận board qua link hay quản trị gán chủ thì `api` đặt mật khẩu và hiện nó ở thẻ Trang
+  của board cho chủ và quản trị; bỏ chủ thì `api` xoá nó. Board chưa có chủ, kể cả board quản trị đã duyệt vào sổ, không có
+  mật khẩu, vì người cầm board không có chỗ nào xem. Đổi mật khẩu gửi `SET_CONFIG` `web/pin`, board giữ ở NVS. `api` gửi
+  mật khẩu đang giữ, hay 0 khi không có, mỗi lần chủ đổi và mỗi lần board báo `ONLINE`: firmware chưa biết khoá ấy thì từ
+  chối, nên `api` không biết board đã giữ chưa (05/12, board C nạp bản mới vẫn chưa có mật khẩu). Nhận lại đúng
+  mật khẩu đang có thì board không xoá phiên Cài đặt đang mở, và NVS bỏ qua lần ghi trùng giá trị. Giao diện không dùng
+  chữ PIN. Board không có mật khẩu thì trang là các bước Lần đầu; web đã giao việc thu thì trang thêm tab **Thu mẫu** cạnh
+  chúng, vì thu không cần mật khẩu, nên board chưa có chủ của văn phòng vẫn thu được.
 - **Lần đầu** (E16-T26, E16-T36, chủ repo 05/12): board chưa có Wi-Fi thì phát Wi-Fi riêng `esp-sr-<4 ký tự cuối của mã
   board>` (§7.2), mở, và trả mọi tên miền về chính nó, nên điện thoại nối vào là trang tự bật lên. Board chưa có mật khẩu
   cài đặt nên trang không hỏi gì: bước 1 Wi-Fi (board tự quét, người dùng chọn mạng và gõ mật khẩu, mạng ẩn thì gõ cả
@@ -5530,8 +5535,26 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
   xin link ngay khi board nối được máy chủ, rồi hiện một nút mở link nhận máy, không QR. Link chỉ mở được khi điện thoại
   có Internet, Wi-Fi riêng của board thì không: Wi-Fi riêng tắt một phút sau khi board nối được mạng nhà, điện thoại tự
   về Wi-Fi nhà, trang giữ nút và địa chỉ mới khi mất kết nối với board; trang mở qua Wi-Fi riêng nói vậy ngay dưới nút,
-  kèm số giây còn lại. Người dùng bấm, tạo tài khoản bằng số điện thoại hay đăng nhập; board vào sổ thì `api` đặt mật
-  khẩu cài đặt và trang chuyển sang hai tab. Board chưa có mật khẩu thì trang mở qua mạng nhà cũng vào thẳng bước 2.
+  kèm số giây còn lại. Người dùng bấm, tạo tài khoản bằng số điện thoại hay đăng nhập; board có chủ thì `api` đặt mật
+  khẩu cài đặt và trang chuyển sang hai tab. Board chưa có chủ thì trang mở qua mạng nhà cũng vào thẳng bước 2. Bấm
+  mạng đang nối hay nút (i) của nó mở thông tin mạng, như ở Cài đặt.
+- **Board mất mạng** (tự quyết 05/12): board đã có mạng mà `NET_WIFI_SETUP_AFTER_S` (5 phút) không nối được mạng nào thì
+  bật Wi-Fi riêng (§7.2) và vẫn thử lại các mạng đã nhớ. Board chưa có chủ thì trang là Lần đầu như trên. Board có chủ thì
+  tab Cài đặt mở thẳng phần Wi-Fi, không có nhãn Bước 1, không hỏi mật khẩu cài đặt: điện thoại đang nối
+  Wi-Fi riêng của board không lên được web để xem mật khẩu. Trong lúc board không có mạng, ai đứng cạnh cũng quét và nối
+  được mạng cho nó (board trả lời `SCAN`, `JOIN` không cần phiên), vì board không mạng thì không làm được gì và người đứng
+  cạnh là chủ hay người chủ nhờ; quên mạng và mọi cài đặt khác vẫn cần mật khẩu. Nối được thì Wi-Fi riêng tắt sau một
+  phút và trang về như thường.
+- **Đổi chủ** (tự quyết 05/12): đổi chủ là trao board, không phải reset. Board giữ mạng đang nối và các mạng đã nhớ,
+  vẫn chạy như thường; trang không bao giờ hiện mật khẩu Wi-Fi, chủ mới muốn thì tự quên mạng.
+  - Tháo chủ: `api` xoá mật khẩu cài đặt và gửi 0; trang về các bước Lần đầu với Bước 1 đã có mạng, để người khác nhận.
+  - Gắn chủ cho board chưa có chủ: `api` đặt mật khẩu mới và gửi; trang về hai tab.
+  - Đổi chủ A sang B: như tháo rồi gắn, nên mật khẩu đổi và phiên Cài đặt đang mở của A đóng; A không còn biết mật
+    khẩu của board B.
+  - Mọi lần đổi chủ (gắn, đổi, tháo), `api` gửi `down/speakers` rỗng: board xoá dấu giọng của người nhà chủ cũ hay của
+    nhóm văn phòng, vì giọng là dữ liệu cá nhân (§1.4) (E16-T42).
+  - Trên hệ web, chủ chỉ thấy ảnh, nhật ký, cảm biến và sự kiện của board từ lúc mình nhận nó (`Device.ownedSince`);
+    quản trị thấy hết (E16-T42).
 - **Thu mẫu** (E16-T27): danh sách người chờ thu từ `sample_plan`; người thu chọn tên mình, trang hiện ô kế tiếp: câu to,
   lời nhắc kiểu đọc, lần. Bấm **Thu**: board kêu hai tiếng rồi thu sau AFE; bấm **Dừng** khi đọc xong, tới `seconds` thì
   tự dừng (§3.19). Mẫu đi như mục nhật ký không ảnh, `sampleId` là `takeId`; trang hiện đang gửi, đang kiểm, rồi **đạt**
