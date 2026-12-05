@@ -634,6 +634,21 @@ Firmware có trang của board (`svc_web`, `net_wifi` có Wi-Fi riêng), board C
 - Một lần chụp không thấy chậm đi; vùng mượn hụt 3 KB, ở §4.17 hụt một bậc 2 KB làm `detect` chậm ~80 ms, nên cần thêm lượt đo
   `detectMs` 🔬.
 
+### 4.21 Cài đặt từ xa (E16-T47, 05/12)
+
+Board C trên mạng `esp`, lệnh từ `api` thật (`POST /devices/:id/volume`, `/wifi/scan|join|forget`) bằng tài khoản quản trị.
+
+| Lệnh | Board báo |
+|---|---|
+| Âm lượng 70 | `volumePercent` 70 ở nhịp tim sau đó |
+| Quét | 16 mạng ở `up/wifi`, `scanning` về `false` trong 9 s |
+| Quên `esp`, mạng đang nối | `last` = `FORGET esp REFUSED`, board ở lại `esp` |
+| Nối lại `esp`, mạng đã nhớ, không mật khẩu | rời mạng rồi nối lại, giữ sau khi phiên MQTT mới mở: `JOIN esp OK` |
+| Nối một mạng không có, mật khẩu 8 ký tự | `JOIN esp-sr-khong-co NO_NETWORK`, board về `esp` |
+
+- `NO_SERVER` (mạng cho địa chỉ mà không tới broker) chưa thử được: cần một mạng như thế ở chỗ đặt board 🔬.
+- Mật khẩu không có trong dòng kiểm toán (`device.wifi` chỉ ghi tên mạng); e2e kiểm cùng điều ấy.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
