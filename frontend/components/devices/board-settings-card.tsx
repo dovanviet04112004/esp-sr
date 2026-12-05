@@ -61,7 +61,7 @@ export function BoardSettingsCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("boardSettings");
   const { user } = useSession();
   const staff = user?.role !== "USER";
-  const wifi = device.wifi as Wifi | null;
+  const wifi = (device.wifi ?? null) as Wifi | null;
   const offline = !device.online;
   const [joining, setJoining] = useState<{ ssid: string; secure: boolean; typed: boolean } | null>(null);
   const [forgetting, setForgetting] = useState<string | null>(null);
