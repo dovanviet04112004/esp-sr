@@ -1,12 +1,12 @@
-# The web system's api: typecheck, e2e on a real Postgres and Redis, build (KEHOACH 4.10).
+# The web system's api: typecheck, e2e on a real Postgres, Redis and MinIO, build (KEHOACH 4.10).
 name: backend
 
 on:
   workflow_dispatch:
   push:
-    paths: ["backend/**", "contracts/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "contracts/**", "deploy/minio/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", ".github/workflows/backend.yml"]
   pull_request:
-    paths: ["backend/**", "contracts/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "contracts/**", "deploy/minio/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read
@@ -18,6 +18,8 @@ defaults:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    # The suites take about two minutes; a run that hangs is a bug, never six hours of waiting.
+    timeout-minutes: 20
 
     services:
       postgres:
@@ -49,9 +51,25 @@ jobs:
       CORS_ORIGIN: http://localhost:3000
       JWT_ACCESS_SECRET: ci-access-secret-of-at-least-32-characters
       JWT_REFRESH_SECRET: ci-refresh-secret-of-at-least-32-characters
+      MINIO_URL: http://localhost:9000
+      MINIO_ACCESS_KEY: ci-minio
+      MINIO_SECRET_KEY: ci-minio-secret-of-some-length
 
     steps:
       - uses: actions/checkout@v4
+
+      # Samples, captures, datasets and job logs live in MinIO (KEHOACH 10.2). The stack's own image and init.sh, so CI
+      # has the same buckets; a service cannot take MinIO's server argument, hence a step.
+      - name: Start MinIO
+        working-directory: .
+        run: |
+          image=$(sed -n 's/^MINIO_IMAGE=//p' deploy/.env.example)
+          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER="$MINIO_ACCESS_KEY" \
+            -e MINIO_ROOT_PASSWORD="$MINIO_SECRET_KEY" "$image" server /data
+          for _ in $(seq 1 60); do docker exec minio mc ready local && break; sleep 1; done
+          docker cp deploy/minio/init.sh minio:/init.sh
+          docker exec -e MINIO_ENDPOINT=http://localhost:9000 -e MINIO_ROOT_USER="$MINIO_ACCESS_KEY" \
+            -e MINIO_ROOT_PASSWORD="$MINIO_SECRET_KEY" minio sh /init.sh
 
       - uses: actions/setup-node@v4
         with:
