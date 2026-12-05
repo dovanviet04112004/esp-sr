@@ -21,7 +21,7 @@ import {
 } from "@/components/devices/device-cards";
 import { BoardPageCard } from "@/components/devices/board-page-card";
 import { BoardSettingsCard } from "@/components/devices/board-settings-card";
-import { BoardWaitingCard } from "@/components/speakers/board-work";
+import { BoardRecordersCard } from "@/components/speakers/board-work";
 import { AcceptDevices, ClaimLink, EditDevice, SetConfig } from "@/components/devices/owner-dialogs";
 import { ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
@@ -172,7 +172,7 @@ function Device() {
               <>
                 <CommandsCard device={held} staff={staff} />
                 <SpeakersCard device={held} />
-                {staff && held.status === "ACTIVE" && hasCamera(held) ? <BoardWaitingCard deviceId={held.deviceId} /> : null}
+                {held.status === "ACTIVE" && hasCamera(held) ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} /> : null}
               </>
             ) : null}
             {tab === "settings" ? <BoardSettingsCard device={held} /> : null}

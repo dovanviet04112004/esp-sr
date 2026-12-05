@@ -104,6 +104,7 @@ export const SAMPLE_KEYS = {
   counts: (filter: string) => ["samples", "counts", filter] as const,
   session: (id: string) => ["samples", "session", id] as const,
   sessions: (filter: string) => ["samples", "sessions", filter] as const,
+  recorders: (deviceId: string) => ["samples", "recorders", deviceId] as const,
 };
 
 /** The query keys the Bản mới nhất card, a board's Cập nhật card and a release's button read; rollout news rereads them all. */
