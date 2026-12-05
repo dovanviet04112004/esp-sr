@@ -518,6 +518,9 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       assert.deepEqual([...times].sort().reverse(), times);
       const rest = await as("owner").get(`/api/captures?deviceId=${boards.mine}&take=200&cursor=${page.body.next}`);
       assert.equal(rest.body.rows.length + 2, page.body.total);
+      assert.equal(rest.body.next, null, "no next page once every capture is shown");
+      const exact = await as("owner").get(`/api/captures?deviceId=${boards.mine}&take=${page.body.total}`);
+      assert.deepEqual([exact.body.rows.length, exact.body.next], [page.body.total, null], "a page holding the last capture has no next");
       const withPicture = [...page.body.rows, ...rest.body.rows].find((row: { imageLink: string | null }) => row.imageLink);
       const whole = await request(app.getHttpServer()).get(`/api${withPicture.imageLink}`).buffer(true).parse(binary);
       assert.equal(whole.status, 200);

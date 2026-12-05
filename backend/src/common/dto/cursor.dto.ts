@@ -78,11 +78,12 @@ export function resumeAfter(
   };
 }
 
+/** The cursor after a page, from rows fetched with take + 1: the extra row says another page exists; null when none. */
 export function nextCursor<T extends { id: number | bigint | string }>(
-  rows: T[],
+  fetched: T[],
   take: number,
   sortValueOf: (row: T) => Date | string,
 ): string | null {
-  const last = rows[rows.length - 1];
-  return rows.length === take && last ? encodeCursor(sortValueOf(last), last.id) : null;
+  const last = fetched[take - 1];
+  return fetched.length > take && last ? encodeCursor(sortValueOf(last), last.id) : null;
 }

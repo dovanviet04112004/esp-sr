@@ -120,18 +120,19 @@ export class CapturesService {
         SELECT c."id" FROM "Capture" c JOIN "Device" d ON d."deviceId" = c."deviceId"
          WHERE ${where} ${after}
          ORDER BY c."listedAt" DESC, c."id" DESC
-         LIMIT ${query.take}`,
+         LIMIT ${query.take + 1}`,
       this.db.$queryRaw<{ n: bigint }[]>`
         SELECT count(*) AS "n" FROM (
           SELECT 1 FROM "Capture" c JOIN "Device" d ON d."deviceId" = c."deviceId" WHERE ${where} LIMIT ${COUNT_CEILING + 1}
         ) t`,
     ]);
-    const rows = await this.load(found.map((row) => row.id));
+    // One row past the page says whether another page exists.
+    const rows = await this.load(found.slice(0, query.take).map((row) => row.id));
     const last = rows.at(-1);
     return {
       rows: rows.map((row) => this.viewOf(row)),
       ...countedTo(Number(counted[0]?.n ?? 0)),
-      next: rows.length === query.take && last ? encodeCursor(last.listedAt, last.id) : null,
+      next: found.length > query.take && last ? encodeCursor(last.listedAt, last.id) : null,
     };
   }
 

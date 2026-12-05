@@ -92,15 +92,16 @@ export class AuditService {
     const resumed: Prisma.AuditLogWhereInput = query.cursor
       ? { AND: [where, resumeAfter("ts", "desc", query.cursor, { id: "bigint" })] }
       : where;
-    const [rows, found] = await Promise.all([
+    const [fetched, found] = await Promise.all([
       this.db.auditLog.findMany({
         where: resumed,
-        take: query.take,
+        take: query.take + 1,
         orderBy: [{ ts: "desc" }, { id: "desc" }],
         include: { actor: { select: { id: true, email: true, phone: true, name: true } } },
       }),
       this.db.auditLog.count({ where, take: COUNT_CEILING + 1 }),
     ]);
+    const rows = fetched.slice(0, query.take);
     const names = await this.subjectNames(rows);
     return {
       rows: rows.map((row) => ({
@@ -114,7 +115,7 @@ export class AuditService {
         actor: row.actor,
       })),
       ...countedTo(found),
-      next: nextCursor(rows, query.take, (row) => row.ts),
+      next: nextCursor(fetched, query.take, (row) => row.ts),
     };
   }
 
