@@ -5553,8 +5553,10 @@ Board kêu một tiếng ngắn khi việc mới tới mà trước đó không 
     khẩu của board B.
   - Mọi lần đổi chủ (gắn, đổi, tháo), `api` gửi `down/speakers` rỗng: board xoá dấu giọng của người nhà chủ cũ hay của
     nhóm văn phòng, vì giọng là dữ liệu cá nhân (§1.4) (E16-T42).
-  - Trên hệ web, chủ chỉ thấy ảnh, nhật ký, cảm biến và sự kiện của board từ lúc mình nhận nó (`Device.ownedSince`);
-    quản trị thấy hết (E16-T42).
+  - Dữ liệu trên hệ web theo người, không theo board (chủ repo hỏi 05/12): ảnh, nhật ký cùng lời ghi chú, khung, sự kiện,
+    cảm biến và telemetry mang `ownerId` của chủ lúc bản ghi tới máy chủ, và `USER` thấy đúng bản ghi mang mình. Đổi chủ A
+    sang B thì A vẫn xem những gì board làm thời A, B chỉ thấy từ lúc B nhận; trao qua lại vẫn đúng; bản ghi lúc board
+    chưa có chủ chỉ quản trị thấy (E16-T42).
 - **Thu mẫu** (E16-T27): danh sách người chờ thu từ `sample_plan`; người thu chọn tên mình, trang hiện ô kế tiếp: câu to,
   lời nhắc kiểu đọc, lần. Bấm **Thu**: board kêu hai tiếng rồi thu sau AFE; bấm **Dừng** khi đọc xong, tới `seconds` thì
   tự dừng (§3.19). Mẫu đi như mục nhật ký không ảnh, `sampleId` là `takeId`; trang hiện đang gửi, đang kiểm, rồi **đạt**
