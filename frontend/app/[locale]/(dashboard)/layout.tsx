@@ -15,7 +15,7 @@ import { SkeletonLine } from "@/components/ui/skeleton";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { reopenSession, useSession } from "@/lib/auth";
 import { useLiveFeed } from "@/lib/socket";
-import { entriesFor, entryOf, frameAt, type Role } from "@/lib/nav";
+import { allows, entriesFor, entryOf, frameAt, homeFor, type Role } from "@/lib/nav";
 import { rememberSidebar } from "@/lib/theme";
 
 const kFrame = "bg-kumo-canvas [--sidebar-bg:var(--color-kumo-canvas)]";
@@ -158,17 +158,23 @@ function Frame({ children, role }: { children: ReactNode; role: Role }) {
 function SignedIn({ children }: { children: ReactNode }) {
   const session = useSession();
   const router = useRouter();
+  const here = usePathname();
+  const role = session.user?.role ?? null;
+  // A typed or stale address of a page this role does not open goes home rather than to a page of refusals.
+  const barred = role !== null && !allows(role, here);
   useEffect(() => {
     if (session.status === "unknown") {
       void reopenSession();
     } else if (session.status === "out") {
       router.replace("/login");
+    } else if (barred && role) {
+      router.replace(homeFor(role));
     }
-  }, [session.status, router]);
+  }, [session.status, router, barred, role]);
   if (session.status === "out") {
     return <div className="min-h-svh bg-kumo-canvas" />;
   }
-  if (!session.user) {
+  if (!session.user || barred) {
     return <Opening />;
   }
   // Keyed by account: every read and record name mount again on the cache an account change emptied.

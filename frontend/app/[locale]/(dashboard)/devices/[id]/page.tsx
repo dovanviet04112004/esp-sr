@@ -28,7 +28,7 @@ import { AcceptDevices, ClaimLink, EditDevice, SetConfig } from "@/components/de
 import { CHIP_NAME, ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { BoardUpdateCard } from "@/components/releases/rollout";
-import { Failed } from "@/components/ui/failed";
+import { Failed, isGone } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
@@ -51,13 +51,13 @@ function Device() {
   const [configuring, setConfiguring] = useState(false);
   const device = useQuery({ queryKey: DEVICE_KEYS.one(id), queryFn: () => api<DeviceDetail>(`/devices/${id}`) });
   const held = device.data;
-  useCrumb(held ? (held.name ?? held.deviceId) : undefined);
+  useCrumb(held ? (held.name ?? held.deviceId) : isGone(device.error) ? common("goneTitle") : device.isError ? id : undefined);
 
   if (device.isError) {
     return (
       <>
         <PageHeader title={id} />
-        <Failed onRetry={() => void device.refetch()} />
+        <Failed onRetry={() => void device.refetch()} error={device.error} back={{ href: "/devices", label: t("title") }} />
       </>
     );
   }

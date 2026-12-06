@@ -228,7 +228,7 @@ function ImportRecord({ id, children }: { id: string; children: (parts: RecordPa
   });
   const one = held.data;
   if (held.isError) {
-    return children({ title: t("title"), onRetry: () => void held.refetch(), body: null });
+    return children({ title: t("title"), onRetry: () => void held.refetch(), error: held.error, body: null });
   }
   const folder = one ? `import/${one.name}/` : "";
   const rejected = one?.clips != null && one.kept != null ? one.clips - one.kept : null;

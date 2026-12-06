@@ -19,7 +19,7 @@ import {
 } from "@/components/commands/command-editor";
 import { DeviceCell, OnlinePill } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
-import { Failed } from "@/components/ui/failed";
+import { Failed, isGone } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
@@ -40,7 +40,7 @@ export default function CommandSetPage() {
   const { id } = useParams<{ id: string }>();
   const set = useQuery({ queryKey: ["command-sets", "one", id], queryFn: () => api<CommandSetDetail>(`/command-sets/${id}`) });
   const held = set.data;
-  useCrumb(held?.name);
+  useCrumb(held?.name ?? (isGone(set.error) ? common("goneTitle") : undefined));
   const [lines, setLines] = useState<EditedLine[] | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -85,7 +85,7 @@ export default function CommandSetPage() {
     return (
       <>
         <PageHeader title={t("title")} />
-        <Failed onRetry={() => void set.refetch()} />
+        <Failed onRetry={() => void set.refetch()} error={set.error} />
       </>
     );
   }

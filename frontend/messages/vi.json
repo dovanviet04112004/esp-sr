@@ -37,7 +37,9 @@
     "pickDate": "Chọn ngày",
     "optional": "(không bắt buộc)",
     "earlier": "Tháng trước",
-    "later": "Tháng sau"
+    "later": "Tháng sau",
+    "goneTitle": "Không tìm thấy",
+    "goneHint": "Có thể đường dẫn sai, bản ghi đã bị xoá, hoặc nằm ngoài phạm vi bạn được xem."
   },
   "nav": {
     "primary": "Điều hướng chính",
@@ -2096,7 +2098,8 @@
     "summaryWifi": "Wi-Fi {ssid}",
     "summaryNoWifi": "Chưa nối Wi-Fi",
     "heldOffline": "Mạng board báo lần cuối; quét và đổi mạng được khi board online lại.",
-    "heardMore": "Xem thêm {count, number} mạng"
+    "heardMore": "Xem thêm {count, number} mạng",
+    "summaryVolumeUnknown": "Board chưa báo âm lượng"
   },
   "give": {
     "crumb": "Giao thu",

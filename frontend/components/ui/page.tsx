@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CS
 import { createPortal } from "react-dom";
 
 import { useCrumb } from "@/components/nav/breadcrumb";
-import { Failed } from "@/components/ui/failed";
+import { Failed, isGone } from "@/components/ui/failed";
 import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/cn";
 
@@ -209,16 +209,19 @@ export interface RecordParts {
   crumb?: string;
   /** Set when the record failed to load; the frame offers this retry in place of the body. */
   onRetry?: () => void;
+  /** What the failed read threw, so a record that is not there reads as such rather than as a retry. */
+  error?: unknown;
   body: ReactNode;
 }
 
 /** A record on its own page, kept for links from notifications and search (KEHOACH 10.12). */
 export function RecordPage({ parts }: { parts: RecordParts }) {
-  useCrumb(parts.crumb);
+  const common = useTranslations("common");
+  useCrumb(parts.crumb ?? (isGone(parts.error) ? common("goneTitle") : undefined));
   return (
     <>
       <PageHeader title={parts.title} description={parts.description} meta={parts.meta} actions={parts.actions} />
-      {parts.onRetry ? <Failed onRetry={parts.onRetry} /> : parts.body}
+      {parts.onRetry ? <Failed onRetry={parts.onRetry} error={parts.error} /> : parts.body}
     </>
   );
 }
@@ -239,7 +242,7 @@ export function RecordDialog({ parts, onClose }: { parts: RecordParts; onClose: 
                 {parts.actions ? <span className="ms-auto flex flex-wrap items-center gap-2">{parts.actions}</span> : null}
               </div>
             ) : null}
-            {parts.onRetry ? <Failed onRetry={parts.onRetry} /> : parts.body}
+            {parts.onRetry ? <Failed onRetry={parts.onRetry} error={parts.error} /> : parts.body}
           </div>
         </LayerDialog.Body>
       </LayerDialog.Content>

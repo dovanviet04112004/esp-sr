@@ -64,7 +64,7 @@ export function DatasetRecord({ id, children }: { id: string; children: (parts: 
   });
 
   if (dataset.isError) {
-    return children({ title: t("title"), onRetry: () => void dataset.refetch(), body: null });
+    return children({ title: t("title"), onRetry: () => void dataset.refetch(), error: dataset.error, body: null });
   }
 
   const withdrawn = held?.withdrawnAt != null;

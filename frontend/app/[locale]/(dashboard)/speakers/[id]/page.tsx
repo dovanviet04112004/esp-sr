@@ -11,7 +11,7 @@ import { useCrumb } from "@/components/nav/breadcrumb";
 import { ConsentPill, SPEAKER_KEYS, type SpeakerDetail } from "@/components/samples/shared";
 import { SpeakerBoardWork } from "@/components/speakers/board-work";
 import { ConsentList, EditSpeaker, EraseSpeaker } from "@/components/speakers/speaker-panel";
-import { Failed } from "@/components/ui/failed";
+import { Failed, isGone } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
@@ -25,6 +25,7 @@ const kFactRows = 6;
 export default function SpeakerPage() {
   const t = useTranslations("speakers");
   const format = useFormatter();
+  const common = useTranslations("common");
   const { id } = useParams<{ id: string }>();
   const { user } = useSession();
   const cache = useQueryClient();
@@ -32,14 +33,14 @@ export default function SpeakerPage() {
   const [erasing, setErasing] = useState(false);
   const speaker = useQuery({ queryKey: SPEAKER_KEYS.one(id), queryFn: () => api<SpeakerDetail>(`/speakers/${id}`) });
   const held = speaker.data;
-  useCrumb(held ? (held.name ?? held.code) : undefined);
+  useCrumb(held ? (held.name ?? held.code) : isGone(speaker.error) ? common("goneTitle") : undefined);
   const reread = () => void cache.invalidateQueries({ queryKey: SPEAKER_KEYS.all });
 
   if (speaker.isError) {
     return (
       <>
         <PageHeader title={t("title")} />
-        <Failed onRetry={() => void speaker.refetch()} />
+        <Failed onRetry={() => void speaker.refetch()} error={speaker.error} />
       </>
     );
   }

@@ -12,7 +12,7 @@ import { NoteBlock } from "@/components/captures/capture-viewer";
 import { CapturePills, PERMILLE, useClassName, useTakenAt, type CaptureDetail } from "@/components/captures/shared";
 import { SensorFacts } from "@/components/devices/device-cards";
 import { useCrumb } from "@/components/nav/breadcrumb";
-import { Failed } from "@/components/ui/failed";
+import { Failed, isGone } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
@@ -77,13 +77,13 @@ function CaptureView() {
   const capture = useQuery({ queryKey: CAPTURE_KEYS.one(id), queryFn: () => api<CaptureDetail>(`/captures/${id}`) });
   const held = capture.data;
   const title = held ? (held.takenAt ? t("titleOf", { time: takenAt(held, "long") }) : t("titleUnknown")) : undefined;
-  useCrumb(title);
+  useCrumb(title ?? (isGone(capture.error) ? common("goneTitle") : undefined));
 
   if (capture.isError) {
     return (
       <>
         <PageHeader title={t("detailTitle")} />
-        <Failed onRetry={() => void capture.refetch()} />
+        <Failed onRetry={() => void capture.refetch()} error={capture.error} />
       </>
     );
   }

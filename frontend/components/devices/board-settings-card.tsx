@@ -70,7 +70,7 @@ export function BoardSettingsCard({ device }: { device: DeviceDetail }) {
   const [joining, setJoining] = useState<{ ssid: string; secure: boolean; typed: boolean } | null>(null);
   const [forgetting, setForgetting] = useState<string | null>(null);
   const summary = [
-    typeof device.volumePercent === "number" ? t("summaryVolume", { value: device.volumePercent }) : null,
+    typeof device.volumePercent === "number" ? t("summaryVolume", { value: device.volumePercent }) : t("summaryVolumeUnknown"),
     device.board !== kPageBoard || wifi === null ? null : wifi.joined && wifi.ssid ? t("summaryWifi", { ssid: wifi.ssid }) : t("summaryNoWifi"),
   ]
     .filter(Boolean)

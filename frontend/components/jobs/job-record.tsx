@@ -176,7 +176,7 @@ export function JobRecord({ id, onOpen, children }: { id: string; onOpen: (id: s
   });
 
   if (job.isError) {
-    return children({ title: t("title"), onRetry: () => void job.refetch(), body: null });
+    return children({ title: t("title"), onRetry: () => void job.refetch(), error: job.error, body: null });
   }
 
   const stamp = (at: string | null) => (at ? format.dateTime(new Date(at), { dateStyle: "short", timeStyle: "medium" }) : common("empty"));

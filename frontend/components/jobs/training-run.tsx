@@ -186,7 +186,7 @@ export function TrainingRun({ id, onOpen, children }: { id: string; onOpen: (id:
   });
 
   if (chain.isError) {
-    return children({ title: t("title"), onRetry: () => void chain.refetch(), body: null });
+    return children({ title: t("title"), onRetry: () => void chain.refetch(), error: chain.error, body: null });
   }
 
   const stamp = (at: string | null) => (at ? format.dateTime(new Date(at), { dateStyle: "short", timeStyle: "short" }) : common("empty"));

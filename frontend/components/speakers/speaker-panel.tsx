@@ -94,7 +94,7 @@ export function SpeakerDialog({ id, onClose }: { id: string; onClose: () => void
           <LayerDialog.Description>{held ? voice(held) || t("voiceNone") : t("loading")}</LayerDialog.Description>
           <LayerDialog.Body>
             {speaker.isError ? (
-              <Failed onRetry={() => void speaker.refetch()} />
+              <Failed onRetry={() => void speaker.refetch()} error={speaker.error} />
             ) : !held ? (
               <SkeletonLine minWidth={40} maxWidth={80} />
             ) : (

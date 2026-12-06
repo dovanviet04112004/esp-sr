@@ -51,7 +51,7 @@ export function ReleaseRecord({ id, children }: { id: string; children: (parts: 
   const { user } = useSession();
 
   if (release.isError) {
-    return children({ title: t("title"), onRetry: () => void release.refetch(), body: null });
+    return children({ title: t("title"), onRetry: () => void release.refetch(), error: release.error, body: null });
   }
 
   const firmware = held?.contents.firmware;

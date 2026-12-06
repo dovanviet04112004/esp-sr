@@ -37,7 +37,9 @@
     "pickDate": "Pick a date",
     "optional": "(optional)",
     "earlier": "Previous month",
-    "later": "Next month"
+    "later": "Next month",
+    "goneTitle": "Not found",
+    "goneHint": "The link may be wrong, the record removed, or outside what you may see."
   },
   "nav": {
     "primary": "Main navigation",
@@ -2096,7 +2098,8 @@
     "summaryWifi": "Wi-Fi {ssid}",
     "summaryNoWifi": "No Wi-Fi",
     "heldOffline": "The network the board last reported; scanning and changing it work once the board is online.",
-    "heardMore": "Show {count, number} more"
+    "heardMore": "Show {count, number} more",
+    "summaryVolumeUnknown": "The board has not reported its volume"
   },
   "give": {
     "crumb": "Give work",

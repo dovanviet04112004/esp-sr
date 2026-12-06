@@ -225,6 +225,12 @@ export function namesItself(path: string): boolean {
   return owner !== undefined && owner.href !== path;
 }
 
+/** Whether a role opens a page; an address no entry owns is open to none, as face attendance's allows (KEHOACH 10.12). */
+export function allows(role: Role, path: string): boolean {
+  const owner = ownerOf(path);
+  return owner !== undefined && owner.roles.includes(role);
+}
+
 /** Every role opens on the overview. */
 export function homeFor(_role: Role): string {
   return "/overview";
