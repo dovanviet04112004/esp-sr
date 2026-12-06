@@ -44,6 +44,11 @@ export function ReleaseRecord({ id, children }: { id: string; children: (parts: 
   const t = useTranslations("releases");
   const common = useTranslations("common");
   const format = useFormatter();
+  // ESP-IDF stamps the image with the compiler's English __DATE__ and __TIME__; one it cannot read stays as written.
+  const builtAtShown = (raw: string) => {
+    const at = new Date(raw.replace(/\s+/g, " "));
+    return Number.isNaN(at.getTime()) ? raw : format.dateTime(at, { dateStyle: "medium", timeStyle: "medium" });
+  };
   const bytes = useBytes();
   const release = useQuery({ queryKey: [...RELEASE_KEYS.one, id], queryFn: () => api<Release>(`/releases/${id}`) });
   const held = release.data;
@@ -132,7 +137,7 @@ export function ReleaseRecord({ id, children }: { id: string; children: (parts: 
                 rows={[
                   [t("project"), <span key="p" className="font-mono">{firmware.projectName}</span>],
                   [t("idf"), firmware.idfVersion],
-                  [t("builtAt"), firmware.builtAt],
+                  [t("builtAt"), builtAtShown(firmware.builtAt)],
                   [t("signature"), <StatePill key="g" tone={firmware.signed ? "good" : "waiting"}>{firmware.signed ? t("signed") : t("unsigned")}</StatePill>],
                 ]}
               />

@@ -82,7 +82,7 @@ function Device() {
       staff ? (one.owner?.name ?? t("ownerNone")) : null,
       staff && one.chip ? (CHIP_NAME[one.chip] ?? one.chip) : null,
       staff ? one.fwVersion : null,
-      t("heardWhen", { when: seen(one.lastSeenAt) }),
+      one.lastSeenAt ? t("heardWhen", { when: seen(one.lastSeenAt) }) : seen(null),
     ]
       .filter(Boolean)
       .join(" · ");
