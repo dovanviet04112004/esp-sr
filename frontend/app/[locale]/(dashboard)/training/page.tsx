@@ -293,7 +293,7 @@ function Training() {
   ];
 
   const machine =
-    live === undefined ? undefined : live.length === 0 ? (
+    live === undefined || (live.length === 0 && models.data?.length === 0) ? undefined : live.length === 0 ? (
       <StatePill tone="bad">{t("noMachine")}</StatePill>
     ) : (
       live.map((one) => (

@@ -105,6 +105,9 @@ export function useDeviceColumns(staff: boolean): Column<DeviceRow>[] {
       id: "chip",
       header: t("colChip"),
       priority: 2,
+      card: (row) =>
+        [row.chip ? (CHIP_NAME[row.chip] ?? row.chip) : null, row.board ? t("boardLabel", { board: row.board }) : null].filter(Boolean).join(" · ") ||
+        t("chipUnknown"),
       cell: (row) => (
         <span className="whitespace-nowrap">
           <ChipLabel chip={row.chip} board={row.board} />

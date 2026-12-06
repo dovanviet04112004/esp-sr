@@ -288,7 +288,7 @@
     "board": "Board kind",
     "boardHint": "Such as B or C",
     "chipUnknown": "Not set",
-    "boardLabel": "board {board}",
+    "boardLabel": "board {board}",
     "refused_CHIP": "chip must be esp32s3 or esp32s31",
     "leadStaff": "Boards in the registry and boards waiting to be taken in; news arrives at once, no reload.",
     "emptyHintUser": "Boards given to you show up here.",

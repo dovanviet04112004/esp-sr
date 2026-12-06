@@ -288,7 +288,7 @@
     "board": "Loại board",
     "boardHint": "Như B hay C",
     "chipUnknown": "Chưa khai",
-    "boardLabel": "board {board}",
+    "boardLabel": "board {board}",
     "refused_CHIP": "chip phải là esp32s3 hay esp32s31",
     "leadStaff": "Board trong sổ và board đang chờ nhận; tin mới tới ngay, không cần tải lại.",
     "emptyHintUser": "Board được giao cho bạn sẽ hiện ở đây.",
