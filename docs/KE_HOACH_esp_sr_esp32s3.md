@@ -6123,7 +6123,10 @@ trùng tên nó:
 Ngoài khung, cạnh trang đăng nhập, có trang **Nhận máy** (`/claim?code=…`, §10.6): ai cầm link cũng mở được, một cột
 như cửa đăng nhập. Nó hiện mã board của link, rồi theo người đang mở: đã đăng nhập bằng `USER` thì một nút thêm board
 vào tài khoản ấy; chưa đăng nhập thì hai tab Tạo tài khoản và Đã có tài khoản; `ADMIN`, `ENGINEER` thì một câu chỉ sang
-trang Thiết bị. Link hỏng nói rõ cách lấy link mới.
+trang Thiết bị. Tạo tài khoản chỉ bày tên, số điện thoại và mật khẩu; email và địa chỉ, không bắt buộc, nằm sau một nút
+(chúng tự mở khi đã gõ hay bị từ chối), vì người nhận board thường cầm điện thoại đứng cạnh board. Lời từ chối nằm ngay
+trên nút gửi, nơi mắt người bấm đang nhìn; số điện thoại hay email đã có tài khoản thì lời ấy mang nút Đăng nhập, mở
+tab Đã có tài khoản với số ấy điền sẵn. Link hỏng nói rõ cách lấy link mới.
 
 **Mọi danh sách chọn được nhiều dòng** (chủ repo 05/12: trang nào cũng cần): thao tác áp được lên nhiều bản ghi thì có ở
 thanh chọn của bảng, gửi `POST …/<việc>-many` với các mã (tối đa `BATCH_MAX`), `api` làm từng mã trong phạm vi người gọi
@@ -6260,7 +6263,8 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   lại; nối lại xong thì tải lại dữ liệu, vì tin gửi lúc socket đứt không bao giờ tới.
 - **Mọi thao tác kết thúc bằng một trong hai câu** (face attendance §9.12): thông báo nổi nói đã xong gì, hay câu lỗi
   ngay trong hộp đang mở. `api` chỉ trả mã lỗi; `lib/fault.ts` là chỗ duy nhất đổi mã thành câu, theo ngôn ngữ đang
-  dùng. Một ô đang báo lỗi vẫn giữ tên của nó cho trình đọc màn hình.
+  dùng. Một ô đang báo lỗi vẫn giữ tên của nó cho trình đọc màn hình. Trên máy tính thông báo nổi ở góc dưới phải như
+  Kumo đặt; trên điện thoại nó rơi từ trên xuống (06/12: ở đáy nó che đúng nút của tấm trượt vừa mở, như Nối hay Quên).
 - **Lúc tải không có khung trắng và bố cục không nhảy** (face attendance §9.21.6). Trong lúc phiên mở lại, khung app vẽ
   bằng skeleton đúng như sẽ có: thanh bên, thanh trên, thanh tab đáy cùng kích thước bản thật; CSS chọn kiểu điện thoại
   hay máy tính, và cookie `role` nhớ vai lần trước chỉ để vẽ cho đúng số ô, quyền vẫn do token. Phiên mở xong thì chỉ
