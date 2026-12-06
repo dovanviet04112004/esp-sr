@@ -4245,7 +4245,7 @@ frontend/
 ├── components/
 │   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
 │   ├── nav/{section-bar.tsx, breadcrumb.tsx}   # thanh tab phụ của một mục; vệt điều hướng của thanh trên
-│   ├── nav/account-menu.tsx          # menu tài khoản ở thanh trên: Tôi, đổi mật khẩu, giao diện, đăng xuất
+│   ├── nav/account-menu.tsx          # menu tài khoản ở thanh trên: Cài đặt, đổi mật khẩu, giao diện, đăng xuất
 │   ├── search/global-search.tsx      # ô tìm kiếm và bảng lệnh: trang, rồi bản ghi từ GET /api/search
 │   ├── ui/{page.tsx, theme-toggle.tsx, bottom-bar.tsx, skeleton.tsx, password-field.tsx, failed.tsx, pill.tsx}   # chỉ
 │   │                                 #   thứ Kumo không có,
@@ -4254,7 +4254,7 @@ frontend/
 │   ├── ui/filter-bar.tsx             # tìm và lọc trên bảng, số đếm trong lựa chọn; tấm trượt trên điện thoại (face attendance)
 │   ├── ui/{date-field.tsx, optional.tsx}   # ô ngày: lịch của Kumo trên máy tính, bánh xe ngày của máy trên điện thoại
 │   ├── ui/notify.ts                  # thông báo nổi: mọi thao tác kết thúc bằng "xong" hay câu lỗi
-│   ├── ui/contact-fields.tsx         # số điện thoại, email, địa chỉ: một bộ ô cho Tài khoản, Tôi và Nhận máy (§10.5)
+│   ├── ui/contact-fields.tsx         # số điện thoại, email, địa chỉ: một bộ ô cho Tài khoản, Cài đặt và Nhận máy (§10.5)
 │   ├── tables/{data-table.tsx, card-list.tsx}   # bảng trên máy tính, thẻ trên điện thoại, chọn nhiều dòng (face attendance)
 │   ├── tables/batch.tsx              # gửi một lô mã, báo số làm được và lý do bỏ qua, hỏi lại thao tác không lấy lại được (§10.12)
 │   ├── devices/{shared.tsx, add-devices.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp thêm, nhận, sửa; thẻ một board
@@ -4294,10 +4294,10 @@ frontend/
         ├── record/{page.tsx, give/page.tsx}   # việc thu đang mở trên các board; trang Giao thu: nhiều board, thu gì (§10.7)
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, new/page.tsx, [id]/page.tsx}
-        ├── training/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}  ├── models/{page.tsx, [id]/page.tsx}
+        ├── training/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}
         ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── rules/page.tsx  ├── notifications/page.tsx
         ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
-        └── me/page.tsx               # giao diện, ngôn ngữ của người đang dùng: ô thứ năm của thanh tab `USER`
+        └── me/page.tsx               # Cài đặt của người đang dùng: tài khoản, mật khẩu, giao diện, ngôn ngữ; menu tài khoản mở nó
 ```
 
 ### 4.12 `worker/` — Python, việc tính toán của hệ web (§10.8, §10.9)
@@ -5593,7 +5593,9 @@ board không có việc thì gửi việc không `work`, không người. Board 
 (ADR-1002 của repo ấy). Người dùng không biết và không cần biết địa chỉ IP (chủ repo 05/12); ba lối vào, không lối nào gõ
 IP:
 1. Hệ web: thẻ Trang của board có nút **Mở trang của board**, trỏ tới `http://<ip>/` từ `ip` của `up/status`; điện thoại
-   chỉ cần cùng Wi-Fi với board. `USER` không thấy địa chỉ, quản trị thấy nó cạnh nút.
+   chỉ cần cùng Wi-Fi với board. `USER` không thấy địa chỉ, quản trị thấy nó trên nút. Thẻ đọc từ trên xuống: mật khẩu
+   cài đặt, địa chỉ, một câu nói trang mở thế nào, rồi các nút rộng bằng thẻ (Mở trang của board, Đổi mật khẩu cài đặt);
+   board offline thì thay nút mở bằng câu "Mở được khi board online", không có nút mờ.
 2. Tên: board trả lời `esp-sr-<4 ký tự cuối của mã board>.local` qua mDNS, cùng tên với Wi-Fi riêng in trên nhãn
    (§7.2). iPhone và máy tính hiểu `.local`; Android tuỳ máy, nên đây là lối phụ.
 3. Board không có mạng: Wi-Fi riêng, nối vào là trang tự bật lên.
@@ -5645,8 +5647,9 @@ IP:
 - **Thu mẫu** (E16-T27, E16-T51): board có việc thì trang hiện mỗi người phải thu bao nhiêu (câu × kiểu × lần), tên những
   người đang thu từ `sample_plan` và nút **Ghi tên để thu** (tấm trượt: tên, Nam hay Nữ, Bắc, Trung hay Nam, năm sinh, ô đồng
   ý); không có việc thì "Chưa có việc thu nào". Người thu chọn tên mình, trang hiện ô kế tiếp: câu to,
-  nhãn kiểu đọc kèm khoảng cách (như "Xa · cách board khoảng 2 m") và lời nhắc cách đọc, lần; ô đầu của một kiểu mới hiện
-  khung "Đổi kiểu" nói chỗ đứng mới trước khi bấm Thu. Bấm **Thu**: board kêu hai tiếng rồi thu sau AFE, trang hiện Đang thu
+  nhãn kiểu đọc kèm lần và khoảng cách (như "Kiểu xa · lần 2", "Lùi ra cách board khoảng 2 m") và lời nhắc cách đọc;
+  người thu chuyển sang kiểu khác thì ô đầu của kiểu ấy hiện khung "Đổi sang kiểu …" nói chỗ đứng mới trước khi bấm Thu
+  (ô đầu tiên của người ấy không có khung, vì nhãn kiểu đã nói chỗ đứng). Bấm **Thu**: board kêu hai tiếng rồi thu sau AFE, trang hiện Đang thu
   với đồng hồ đếm giây; bấm **Dừng thu** khi đọc xong, tới `seconds` thì
   tự dừng (§3.19). Mẫu đi như mục nhật ký không ảnh, `sampleId` là `takeId`; trang hiện đang gửi, đang kiểm, rồi **đạt**
   hay **thu lại** kèm lý do khi `sample_result` về, rồi ô kế tiếp. Mất mạng tới máy chủ vẫn thu được: mẫu nằm trên thẻ và
@@ -5654,10 +5657,17 @@ IP:
 - **Khung trang theo iPhone** (chủ repo 05/12): màn gốc có tiêu đề lớn, trang con có thanh trên với ‹ quay về; nhóm bo
   góc trên nền xám, dòng cao 44 px, đường kẻ lùi vào, tên nhóm chữ nhỏ ở trên và lời giải thích ở dưới nhóm. Board đã có
   mật khẩu cài đặt thì thanh tab ở đáy có **Thu mẫu** và **Cài đặt**. Mật khẩu cài đặt nhập như mã mở máy: 6 chấm, đủ 6 số
-  thì gửi, sai thì chấm rung và xoá. Lần đầu là hai nhóm **Bước 1 · Wi-Fi** và **Bước 2 · Liên kết tài khoản**.
+  thì gửi, sai thì chấm rung và xoá. Lần đầu mang tiêu đề **Cài đặt lần đầu** (không trùng tab Cài đặt) và hai nhóm
+  **Bước 1 · Wi-Fi** và **Bước 2 · Liên kết tài khoản**; nối được mạng thì Bước 2 nằm ngay dưới mạng đang nối, các mạng
+  khác xuống sau nó, để việc kế tiếp không bị danh sách mạng đẩy khỏi màn. Board có chủ mà mất mạng thì tiêu đề là
+  **Cài đặt**. Nhãn trạng thái dưới tiêu đề nói đúng một trong bốn: Chưa có Wi-Fi, Chưa nối máy chủ, Đã nối máy chủ, Mất
+  kết nối với board (không dùng "đang nối" cho trạng thái đã nối). Trang mở qua Wi-Fi riêng khi board đã vào mạng nhà
+  thì địa chỉ mới chỉ nói một lần, trong khung giải thích. Một việc người dùng bấm (Thu, Dừng thu, nối mạng, quên mạng,
+  ghi tên, âm lượng, Bluetooth) lúc trang mất kết nối với board thì một hộp nói vậy, không lặng im; việc trang tự hỏi
+  (quét Wi-Fi, xin link) thì không.
 - **Cài đặt** (E16-T26), sau mật khẩu cài đặt, phiên 30 phút gia hạn mỗi lần dùng. Danh sách gốc như Cài đặt của iPhone,
   mỗi dòng một icon màu, tên, giá trị và dấu ›: **Wi-Fi** (mạng đang nối), **Bluetooth** chỉ ở S31, **âm lượng** là thanh
-  kéo ngay trong nhóm (thả tay thì board kêu một tiếng ở mức mới), **giới thiệu** (mã board, bản firmware, nối máy chủ
+  kéo ngay trong nhóm, mức phần trăm ở đầu nhóm (thả tay thì board kêu một tiếng ở mức mới), **giới thiệu** (mã board, bản firmware, nối máy chủ
   chưa) và **khoá cài đặt**. Trang là của người dùng cuối nên không có gì của kỹ sư (chủ repo 05/12): ngưỡng `wake` và
   mọi ngưỡng model, cập nhật, ảnh model, RAM chỉ `ADMIN`, `ENGINEER` chỉnh và xem, trên hệ web (§10.4); board từ chối
   mọi `SET` của trang ngoài âm lượng. Trang Wi-Fi như iPhone: mạng đang nối có dấu ✓,
@@ -6090,24 +6100,24 @@ ngay.
 cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
 trang là một việc khác hẳn thì là một mục riêng. Một trang lọc được thì trạng thái là lựa chọn của bộ lọc, không phải
 một tab: board chờ nhận là "Chờ nhận" trong bộ lọc của Thiết bị, như kiosk chờ duyệt ở face attendance. Thanh bên của
-`ADMIN` có 13 mục cho 20 trang, không phải 20 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
+`ADMIN` có 12 mục cho 20 trang, không phải 20 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
 trùng tên nó:
 
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
 |---|---|---|---|---|
-| Hôm nay | Tổng quan | — (`/overview`) | mọi vai | thẻ việc cần làm: board offline, ảnh mới, mẫu chờ duyệt, job đang chạy |
+| Hôm nay | Tổng quan | — (`/overview`) | mọi vai | như trang chủ của face attendance (chủ repo 06/12: các thẻ chồng nhau, nửa số thẻ chỉ nói "không có gì"): một thẻ **Cần xem**, mỗi đống việc một tab mang số (Chờ nhận, Offline, Mẫu chờ duyệt, Job đang chạy; `USER` chỉ có Offline nên thẻ không có tab), tab đang mở là tất cả thẻ hiện, mặc định là tab đầu có việc, đầu thẻ dẫn tới cả danh sách khi còn hơn số dòng hiện; dưới nó Ảnh mới (bốn lần chụp mới nhất mọi board, hai trên điện thoại, mỗi ô ghi board); cột phải là Thiết bị (online, offline, chờ nhận, có bản cập nhật), mỗi số dẫn tới danh sách lọc theo nó |
 | Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận, có bản cập nhật), chip và nhóm, số đếm nằm trong lựa chọn; nhãn cập nhật trong cột Trạng thái (§10.10); chọn nhiều dòng để nhận cả loạt, thêm vào nhóm hay bỏ khỏi nhóm đang lọc (`DeviceGroup`) |
 | | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, dưới nó phụ đề có mốc giây (§10.8) trong một ô tự cuộn sau vài dòng, đoạn đang phát sáng lên và ô cuộn theo, bấm một đoạn thì tua tới đó, nút Xem hết, vì một lời 30 s là cả đoạn văn; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
 | | Phát hành | — (`/releases`) | `ADMIN`, `ENGINEER` | sổ mọi bản firmware, ảnh model, ảnh thị giác do máy gửi (§10.10), mới trước, chỉ đọc, không nút tải lên; tìm theo phiên bản, board, máy, ghi chú, commit, lọc theo loại và chip; cột Đang chạy đếm board chạy đúng bản ấy; mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`, `make vision-release`. Cập nhật board không nằm ở đây mà ở Thiết bị (§10.10) |
-| | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên (`/notifications`) |
+| | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên và ở mục Thông báo của nhóm Cá nhân |
 | Mẫu giọng | Thu mẫu | Việc thu (`/record`, trang con `/record/give`) · Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) · Người thu (`/speakers`) | `ADMIN`, `ENGINEER` (người thu đứng ở board, tự ghi tên và thu trên trang của board, E16-T27) | một mục cho mọi việc thu, các tab theo thứ tự làm (chủ repo 05/12: bốn mục rời bắt đi lòng vòng): các việc thu đang mở, mỗi board một dòng mở tại chỗ với người đã ghi tên và tiến độ, bấm một người mở hộp nghe mẫu; tab Chờ duyệt và mục Thu mẫu ở thanh bên mang số mẫu chờ người nghe; Tất cả mẫu lọc thêm theo board; Người thu lọc theo phiếu, giới, vùng với số đếm trong từng lựa chọn, chọn nhiều người để rút phiếu cả loạt hay xoá giọng cả loạt (`ADMIN`, hộp hỏi lại nói rõ số người và không lấy lại được), không có nút thêm người: người thu chỉ vào sổ bằng cách tự ghi tên trên trang board (chủ repo 05/12; `POST /speakers` còn cho công cụ và e2e); bấm một người ở Người thu hay ở hộp nghe mẫu mở hộp của người ấy ngay trên trang (giọng, phiếu và rút phiếu, board đang thu, mẫu, sửa, xoá giọng; không thêm phiếu tay: phiếu là ô người thu tự tích trên board, ghi tên lại là phiếu mới) chứ không sang trang khác (chủ repo 05/12: nhảy trang khó thao tác), Giao thu mở trang con chọn nhiều board và thu gì, cột phải có cách thu và số mẫu chờ người nghe (§10.7); hộp `review` để nghe mẫu máy chưa chắc và duyệt hàng loạt; sổ mọi mẫu, lọc theo câu, nguồn, người nói, trạng thái; người thu, cả người tự ghi tên trên board, lọc theo phiếu, giới, vùng, phiếu đồng ý, xoá giọng theo yêu cầu |
 | | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) | `ADMIN`, `ENGINEER` | cùng trả lời "board phải hiểu gì": CSDL câu; bộ lệnh và board đang dùng nó. Câu cần dạy chịu được nhiều câu (chủ repo 05/12: hiện nhiều, thao tác nhiều): tìm, lọc theo loại và đang dùng có số đếm, xếp theo chữ hay ít mẫu trước để thấy câu thiếu dữ liệu, chọn nhiều dòng để bật, tắt, xoá cả loạt (câu đã có mẫu chỉ tắt, không xoá), thêm nhiều câu một lần bằng cách dán mỗi dòng một câu. Trang Giao thu lấy được câu lệnh từ một bộ lệnh và thêm câu đánh thức ngay tại chỗ khi chưa có câu nào, nên lúc giao việc không phải sang đây |
 | Mô hình | Dữ liệu | Phiên bản (`/datasets`) · Nhập kho (`/imports`) | `ADMIN`, `ENGINEER` | dữ liệu đóng băng, manifest; kho tải về |
 | | Huấn luyện | Huấn luyện (`/training`) · Nâng cao (`/jobs`) | `ADMIN`, `ENGINEER` | mỗi mô hình một thẻ: bản đang trên board, lượt học gần nhất, nút Huấn luyện lại chạy chuỗi đã chốt, không hỏi gì ngoài chip (và gói với `detect`); các bản đã học của mô hình; các lượt học gần đây, lọc được theo mô hình. Nâng cao: một lệnh make lẻ của danh mục cho kỹ sư, nhật ký trực tiếp. Sổ model không là trang riêng (chủ repo 05/12): một bản đã học là một lượt chuỗi xong, mới trước, với chip, hàng int8 và giờ, mỗi bản mở lượt học ấy tại chỗ |
 | Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản, vai và liên hệ, tìm theo tên, email, số điện thoại; nhật ký; Sức khoẻ: mỗi thẻ một trạng thái tốt hay xấu, tự đọc lại vài giây một lần, không nút làm mới — dịch vụ `api` cần (Postgres, Redis, MinIO, cầu MQTT) và độ trễ phép thử, số tin board gửi mà cầu MQTT từ chối vì sai khuôn, theo topic, từ lúc `api` chạy, máy chạy job (GPU vắng là xấu; vắng theo `WORKER_LOST_SECONDS`), hàng đợi job, ổ của MinIO theo số đo của chính MinIO (sắp đầy dưới `DISK_FREE_MIN_PCT`) và cỡ cơ sở dữ liệu, bảng lớn dần (§10.5), board online |
-| Cá nhân | Tôi | — (`/me`) | mọi vai | tên và liên hệ của chính mình (số điện thoại, email, địa chỉ), giao diện, ngôn ngữ |
+| Cá nhân | Thông báo · Cài đặt | — (`/notifications`, `/me`) | mọi vai | Thông báo: như chuông trên thanh trên, mọi thông báo của luật nhắc, lọc Cần làm, Chưa đọc, Tất cả (§10.11). Cài đặt: như trang Cài đặt của face attendance, cùng tên với mục Cài đặt của menu tài khoản: mỗi phần một thẻ có tiêu đề và một câu dẫn, mục lục Trên trang này ở cột phải trên máy bàn: Tài khoản (tên và liên hệ của chính mình: số điện thoại, email, địa chỉ; vai; nút sửa), Mật khẩu (đổi, đăng xuất), Giao diện, Ngôn ngữ |
 
-**Địa chỉ nhập theo danh mục** ở mọi form có nó (Nhận máy, Tài khoản, Tôi): chọn tỉnh/thành, rồi phường/xã của tỉnh
+**Địa chỉ nhập theo danh mục** ở mọi form có nó (Nhận máy, Tài khoản, Cài đặt): chọn tỉnh/thành, rồi phường/xã của tỉnh
 ấy, gõ để lọc kể cả không dấu, rồi một dòng số nhà, đường, thôn, ấp. Không có ô huyện: cấp huyện đã bỏ từ 01/7/2025.
 
 Ngoài khung, cạnh trang đăng nhập, có trang **Nhận máy** (`/claim?code=…`, §10.6): ai cầm link cũng mở được, một cột
@@ -6148,7 +6158,7 @@ vẫn còn cho link từ chỗ khác (thông báo, tìm kiếm). Bảng dưới 
 
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
-| Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải sáu lần chụp mới nhất của board, mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có camera (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, ai đã ghi tên với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng, Wi-Fi (§10.6) · Sự kiện (12 sự kiện mới nhất) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER` · Đang nghe chỉ khi có `telemetry` · Cảm biến của board C: chỉ số đo mới nhất bằng chữ (vị trí, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); vị trí là link mở OpenStreetMap khi người xem bấm, không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Thao tác: một hàng lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ), dưới nó các việc quản lý (đổi tên, chủ, chip; đổi cài đặt; link nhận máy; gỡ khỏi sổ) |
+| Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải bốn lần chụp mới nhất của board (ba trên điện thoại, để chữ của ô không bị cắt), mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có camera (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, ai đã ghi tên với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng, Wi-Fi (§10.6) · Sự kiện (12 sự kiện mới nhất, mã lý do board gửi hiện bằng lời, không hiện mã trơn) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER` · Đang nghe chỉ khi có `telemetry` · Cảm biến của board C: chỉ số đo mới nhất bằng chữ (vị trí, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); vị trí là link mở OpenStreetMap khi người xem bấm, không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Trang của board (§10.7) · Thao tác như thẻ Chăm sóc của face attendance, mỗi việc một nút rộng bằng thẻ: các lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ; board offline thì mờ kèm một câu), dưới nó các việc quản lý (đổi tên, chủ, chip; link nhận máy; đổi thông số NVS, việc của kỹ sư, khác thẻ Cài đặt board của chủ; gỡ khỏi sổ) |
 | Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); lời ghi chú nghe được và phụ đề có mốc giây của nó như khung xem, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (GPS, hồng ngoại, nhiệt độ IMU, ADC), vị trí trên bản đồ |
 | Một người nói (`/speakers/[id]`) | Mẫu · Thu trên board (việc thu đang mở của họ trên từng board, tiến độ, Gỡ khỏi board) · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
@@ -6229,7 +6239,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | | Màn rộng (máy tính) | Màn hẹp (điện thoại) |
 |---|---|---|
 | Khung | năm tầng của dashboard Cloudflare: thanh bên, thanh trên, tab phụ, đầu trang, thân; khối nội dung tối đa 1 400 px (`--width-shell`), không trang nào tự bó hẹp hơn | không thanh bên; thanh trên gọn còn chuông và tài khoản |
-| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thiết bị · Nhật ký · Nhắc việc, đủ mọi màn của họ nên không có **Thêm** (họ thu mẫu trên web của board); Tôi nằm ở nút tài khoản trên thanh trên, như face attendance §9.21.1. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Huấn luyện · Thêm. `ADMIN`: Trang chủ · Thiết bị · Huấn luyện · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
+| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thiết bị · Nhật ký · Nhắc việc, đủ mọi màn của họ nên không có **Thêm** (họ thu mẫu trên web của board); Cài đặt nằm ở nút tài khoản trên thanh trên, như face attendance §9.21.1. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Huấn luyện · Thêm. `ADMIN`: Trang chủ · Thiết bị · Huấn luyện · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
 | Hành động chính | nút trong trang, bên phải đầu trang | **neo ở đáy, trong tầm ngón cái**; nút Thu và Xong của màn thu mẫu nằm ở đáy |
 | Bảng | nhiều cột | **mỗi dòng một thẻ** mang ba thông tin chính, chạm để mở; không cuộn ngang |
 | Bộ lọc | đúng một chỗ: thanh công cụ trên bảng, số đếm nằm trong chính lựa chọn ("Online · 3") | **tấm trượt lên từ đáy** (`LayerDialog`) |
