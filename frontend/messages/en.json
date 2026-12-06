@@ -141,7 +141,11 @@
     "waitingClear": "No board is waiting",
     "offlineTitle": "Boards offline longest",
     "offlineClear": "No board in the registry is offline",
-    "fleetUpdate": "Update available"
+    "fleetUpdate": "Update available",
+    "reviewTitle": "Samples to review",
+    "reviewClear": "No sample waits for a listener.",
+    "runningTitle": "Jobs running",
+    "runningClear": "No job is running."
   },
   "me": {
     "title": "Me",
@@ -721,7 +725,17 @@
     "machine": "machine {name}",
     "subject_work": "Recording work",
     "subject_package": "Detect package",
-    "subject_import": "Corpus import"
+    "subject_import": "Corpus import",
+    "routeLogin": "Sign in",
+    "routeLogout": "Sign out",
+    "subject_capture": "Capture",
+    "subject_phrase": "Phrase",
+    "subject_speaker": "Recorder",
+    "subject_session": "Recording part",
+    "subject_sample": "Sample",
+    "subject_dataset": "Dataset version",
+    "subject_rule": "Reminder rule",
+    "subject_group": "Board group"
   },
   "system": {
     "title": "Health",
@@ -845,7 +859,8 @@
     "speaker_sign_up": "Sign up on a board",
     "package_upload": "Upload a detect package",
     "import_create": "Record a corpus import",
-    "import_upload": "Upload a corpus import's zip"
+    "import_upload": "Upload a corpus import's zip",
+    "device_recorders": "Change a board's recorders"
   },
   "releases": {
     "title": "Builds",
@@ -1082,7 +1097,7 @@
     "noWorkerHint": "Start a worker on a GPU machine (make worker) and the models it can train show up here.",
     "started": "Started training {model}",
     "trainTitle": "Train again · {model}",
-    "trainLead": "The machine runs the steps below as the repo's chain fixes them, exports the .espdl, then sends each board's models image as a build. Training takes hours; the run's page shows each step meanwhile.",
+    "trainLead": "A machine runs the steps below in turn, then sends the model images as releases; training takes hours.",
     "chip": "Chip",
     "startSubmit": "Start training",
     "model_wake": "Wake word",
@@ -1257,7 +1272,9 @@
     "transcriptEditLead": "Make each line read what was said. Saving aligns the whole recording to the new text again for each word's time; text that does not match the speech saves nothing.",
     "transcriptLine": "Line at {at}",
     "transcriptSaved": "Subtitles saved and timed again",
-    "transcriptSave": "Save and time again"
+    "transcriptSave": "Save and time again",
+    "latestAllTitle": "New pictures",
+    "allOfJournal": "Open the journal"
   },
   "detectClasses": {
     "person": "person",
@@ -1724,7 +1741,7 @@
     "build_FAILED": "Failed",
     "build_CANCELLED": "Cancelled",
     "newTitle": "New dataset version",
-    "newLead": "Pick accepted samples with a filter; the web splits speakers by their consent, then freezes it. A frozen version never changes.",
+    "newLead": "Pick accepted samples with a filter, then freeze them into a version that never changes.",
     "nameTitle": "Name",
     "nameLead": "The same name makes the next version; speakers keep their earlier role and only new ones are placed.",
     "name": "Name",

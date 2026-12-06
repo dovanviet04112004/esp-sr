@@ -141,7 +141,11 @@
     "waitingClear": "Không board nào chờ nhận",
     "offlineTitle": "Board offline lâu nhất",
     "offlineClear": "Không board nào trong sổ đang offline",
-    "fleetUpdate": "Có bản cập nhật"
+    "fleetUpdate": "Có bản cập nhật",
+    "reviewTitle": "Mẫu chờ duyệt",
+    "reviewClear": "Không mẫu nào chờ người nghe.",
+    "runningTitle": "Job đang chạy",
+    "runningClear": "Không job nào đang chạy."
   },
   "me": {
     "title": "Tôi",
@@ -329,7 +333,7 @@
     "noTelemetryOffline": "Board đang offline; âm thanh nó nghe hiện khi nó nối lại.",
     "editMany": "Đổi chủ, chip · {count, number}",
     "editManyTitle": "Đổi {count, number} board cùng lúc",
-    "editManyLead": "Ô nào để \"Giữ như cũ\" thì mỗi board giữ giá trị của nó; mỗi board đổi được ghi vào nhật ký kiểm toán.",
+    "editManyLead": "Mục nào để \"Giữ như cũ\" thì mỗi board giữ giá trị của nó; mỗi board đổi được ghi vào nhật ký kiểm toán.",
     "editManySubmit": "Lưu cho {count, number} board",
     "keepAsIs": "Giữ như cũ",
     "offlineAll": "Xem cả {count, number} board offline",
@@ -596,7 +600,7 @@
     "PHRASE_TAKEN": "Đã có câu cùng loại với đúng chữ này.",
     "SAMPLE_NOT_FOUND": "Không thấy mẫu này.",
     "SESSION_NOT_FOUND": "Không thấy phiên thu này.",
-    "SLOT_TAKEN": "Ô này đã có mẫu được nhận, chờ duyệt hay đang kiểm.",
+    "SLOT_TAKEN": "Lần đọc này đã có mẫu được nhận, chờ duyệt hay đang kiểm.",
     "SPEAKER_ERASED": "Giọng của người này đã bị xoá.",
     "SPEAKER_NOT_FOUND": "Không thấy người nói này.",
     "WAV_INVALID": "Tệp ghi âm không đúng khuôn WAV 16 kHz một kênh 16 bit.",
@@ -721,7 +725,17 @@
     "machine": "máy {name}",
     "subject_work": "Việc thu",
     "subject_package": "Gói detect",
-    "subject_import": "Lần nhập kho"
+    "subject_import": "Lần nhập kho",
+    "routeLogin": "Đăng nhập",
+    "routeLogout": "Đăng xuất",
+    "subject_capture": "Lần chụp",
+    "subject_phrase": "Câu",
+    "subject_speaker": "Người thu",
+    "subject_session": "Phần việc thu",
+    "subject_sample": "Mẫu",
+    "subject_dataset": "Phiên bản dữ liệu",
+    "subject_rule": "Luật nhắc",
+    "subject_group": "Nhóm board"
   },
   "system": {
     "title": "Sức khoẻ",
@@ -845,7 +859,8 @@
     "speaker_sign_up": "Tự ghi tên trên board",
     "package_upload": "Tải gói detect lên",
     "import_create": "Ghi lần nhập kho",
-    "import_upload": "Tải zip của kho nhập lên"
+    "import_upload": "Tải zip của kho nhập lên",
+    "device_recorders": "Đổi người thu của board"
   },
   "releases": {
     "title": "Bản phát hành",
@@ -1082,7 +1097,7 @@
     "noWorkerHint": "Bật worker trên máy có GPU (make worker) rồi trang tự hiện các mô hình học được.",
     "started": "Đã bắt đầu huấn luyện {model}",
     "trainTitle": "Huấn luyện lại · {model}",
-    "trainLead": "Máy chạy lần lượt các bước dưới đây theo chuỗi đã chốt trong repo, xuất .espdl, rồi gửi ảnh model của từng board thành bản phát hành. Học mất vài giờ; trong lúc đó trang lượt học cho thấy từng bước.",
+    "trainLead": "Máy chạy lần lượt các bước dưới đây rồi gửi ảnh model thành bản phát hành; học mất vài giờ.",
     "chip": "Chip",
     "startSubmit": "Bắt đầu học",
     "model_wake": "Từ đánh thức",
@@ -1257,7 +1272,9 @@
     "transcriptEditLead": "Sửa chữ từng dòng cho đúng lời nói. Lưu thì máy căn lại cả bản ghi theo chữ mới để lấy mốc từng từ; chữ không khớp tiếng thì không lưu gì.",
     "transcriptLine": "Dòng lúc {at}",
     "transcriptSaved": "Đã lưu phụ đề và căn lại mốc từng từ",
-    "transcriptSave": "Lưu và căn lại"
+    "transcriptSave": "Lưu và căn lại",
+    "latestAllTitle": "Ảnh mới",
+    "allOfJournal": "Xem cả nhật ký"
   },
   "detectClasses": {
     "person": "người",
@@ -1724,7 +1741,7 @@
     "build_FAILED": "Dựng lỗi",
     "build_CANCELLED": "Đã huỷ",
     "newTitle": "Tạo phiên bản dữ liệu",
-    "newLead": "Chọn mẫu đã nhận bằng bộ lọc; web chia người nói theo phiếu đồng ý rồi đóng băng. Phiên bản đã đóng băng không sửa được.",
+    "newLead": "Chọn mẫu đã nhận bằng bộ lọc rồi đóng băng thành một phiên bản không sửa được.",
     "nameTitle": "Tên",
     "nameLead": "Cùng tên là phiên bản kế; người nói giữ vai của phiên bản trước, chỉ người mới được xếp.",
     "name": "Tên",
@@ -1732,7 +1749,7 @@
     "nameBad": "Chỉ chữ thường không dấu, số và gạch dưới, bắt đầu bằng chữ, tối đa 40 ký tự",
     "note": "Ghi chú",
     "pickTitle": "Mẫu nào vào",
-    "pickLead": "Chỉ mẫu đã nhận của người nói còn phiếu học hay thử. Ô để trống là lấy hết.",
+    "pickLead": "Chỉ mẫu đã nhận của người nói còn phiếu học hay thử; để trống là lấy hết.",
     "all": "Tất cả",
     "kinds": "Loại câu",
     "kind_WAKE": "Câu đánh thức",
@@ -1747,7 +1764,7 @@
     "to": "Tới hết ngày",
     "days": "Ngày thu",
     "splitTitle": "Chia theo người nói",
-    "splitLead": "Mỗi người chỉ ở một vai. Người chỉ có phiếu thử luôn vào Thử; người không còn phiếu bị bỏ. Ô trống lấy tỉ lệ mặc định.",
+    "splitLead": "Mỗi người chỉ ở một vai: người chỉ có phiếu thử vào Thử, người hết phiếu bị bỏ; để trống thì lấy tỉ lệ mặc định.",
     "valShare": "Người nói cho Kiểm (%)",
     "testShare": "Người nói cho Thử (%)",
     "sharesBad": "Kiểm tối đa 50%, hai tỉ lệ cộng lại không quá 100%",

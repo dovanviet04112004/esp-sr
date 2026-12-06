@@ -56,6 +56,8 @@ function machineOf(entry: Entry): string | null {
 // The people who act are staff, and few: the picker opens with all of them up to the api's largest page.
 const kActorsShown = 200;
 const DEFAULTS = { from: "", to: "", action: "", subjectType: "", subjectId: "", actorId: "" };
+// Writes recorded by route alone that a reader knows by another name: signing in and out.
+const ROUTE_ACTIONS: Record<string, "routeLogin" | "routeLogout"> = { "/api/auth/login": "routeLogin", "/api/auth/logout": "routeLogout" };
 
 /** The catalogue name of an action or a subject, or the raw name for one added since. */
 function useVocabularyNames(): { actionName: (action: string) => string; subjectName: (subject: string) => string } {
@@ -90,6 +92,10 @@ function Trail() {
   const common = useTranslations("common");
   const format = useFormatter();
   const { actionName, subjectName } = useVocabularyNames();
+  const doneAs = (row: Pick<Entry, "action" | "subjectType" | "subjectId">) => {
+    const named = row.subjectType === "route" ? ROUTE_ACTIONS[row.subjectId] : undefined;
+    return named ? t(named) : actionName(row.action);
+  };
   const [url, setUrl] = useUrlState(DEFAULTS);
   const [typed, setTyped] = useState(url.subjectId);
   const settled = useSettled(typed.trim());
@@ -130,18 +136,21 @@ function Trail() {
       priority: 1,
       cell: (row) => <span className="whitespace-nowrap tabular-nums">{format.dateTime(new Date(row.ts), "medium")}</span>,
     },
-    { id: "action", header: t("action"), priority: 1, truncate: true, card: (row) => actionName(row.action), cell: (row) => actionName(row.action) },
+    { id: "action", header: t("action"), priority: 1, truncate: true, card: (row) => doneAs(row), cell: (row) => doneAs(row) },
     {
       id: "subject",
       header: t("subject"),
       priority: 2,
       truncate: true,
-      cell: (row) => (
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate">{row.subjectName ?? row.subjectId}</span>
-          <span className="truncate text-sm text-kumo-subtle">{subjectName(row.subjectType)}</span>
-        </span>
-      ),
+      cell: (row) => {
+        const signing = row.subjectType === "route" && ROUTE_ACTIONS[row.subjectId] !== undefined;
+        return (
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">{signing ? (row.actor?.email ?? row.actor?.phone ?? "—") : (row.subjectName ?? row.subjectId)}</span>
+            <span className="truncate text-sm text-kumo-subtle">{subjectName(signing ? "user" : row.subjectType)}</span>
+          </span>
+        );
+      },
     },
     {
       id: "actor",
@@ -220,7 +229,7 @@ function Trail() {
 
       <LayerDialog.Root open={open !== null} onOpenChange={(next) => !next && setOpen(null)}>
         <LayerDialog.Content size="lg" closeLabel={common("close")}>
-          <LayerDialog.Title>{open ? actionName(open.action) : t("title")}</LayerDialog.Title>
+          <LayerDialog.Title>{open ? doneAs(open) : t("title")}</LayerDialog.Title>
           <LayerDialog.Body>
             {open ? (
               <div className="flex flex-col gap-4">

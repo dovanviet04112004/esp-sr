@@ -286,7 +286,7 @@ function Training() {
     {
       id: "created",
       header: jobs("created"),
-      priority: 2,
+      priority: 1,
       cell: (row) => <span className="whitespace-nowrap tabular-nums">{format.dateTime(new Date(row.createdAt), { dateStyle: "short", timeStyle: "short" })}</span>,
     },
     { id: "ran", header: jobs("ran"), priority: 2, numeric: true, cell: (row) => ranFor(row, now) ?? "" },

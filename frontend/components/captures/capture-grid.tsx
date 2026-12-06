@@ -223,20 +223,22 @@ export function CaptureGrid({
   );
 }
 
-/** The board page's Nhật ký gần nhất: its newest captures as a strip, each opening over the board's own journal, so
- *  ‹ › walks on from there (KEHOACH 10.12). Shown once the board has sent one. */
-export function LatestCaptureCard({ deviceId, camera }: { deviceId: string; camera: boolean }) {
+/** The newest captures as a strip, each opening over the journal, so ‹ › walks on from there (KEHOACH 10.12): a board
+ *  page's Nhật ký gần nhất, or with no deviceId the home's Ảnh mới of every board the reader sees, each tile naming its
+ *  board. Shown once there is one. */
+export function LatestCaptureCard({ deviceId, camera }: { deviceId?: string; camera: boolean }) {
   const t = useTranslations("captures");
   const takenAt = useTakenAt();
+  const where = deviceId ? `deviceId=${encodeURIComponent(deviceId)}&` : "";
   const latest = useQuery({
-    queryKey: CAPTURE_KEYS.list(`latest:${deviceId}`),
-    queryFn: () => api<CapturePage>(`/captures?deviceId=${encodeURIComponent(deviceId)}&take=${kLatestShown}`),
+    queryKey: CAPTURE_KEYS.list(`latest:${deviceId ?? "all"}`),
+    queryFn: () => api<CapturePage>(`/captures?${where}take=${kLatestShown}`),
   });
   const rows = latest.data?.rows ?? [];
-  const journal = `/captures?deviceId=${encodeURIComponent(deviceId)}`;
+  const journal = deviceId ? `/captures?deviceId=${encodeURIComponent(deviceId)}&` : "/captures?";
   if (rows.length === 0) {
     return camera && latest.isPending ? (
-      <Card title={t("latestTitle")}>
+      <Card title={deviceId ? t("latestTitle") : t("latestAllTitle")}>
         <div className="flex flex-col gap-3 py-1">
           <SkeletonLine minWidth={40} maxWidth={80} />
           <SkeletonLine minWidth={30} maxWidth={60} />
@@ -246,10 +248,10 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId: string; came
   }
   return (
     <Card
-      title={t("latestTitle")}
+      title={deviceId ? t("latestTitle") : t("latestAllTitle")}
       action={
-        <Link href={journal} className="inline-flex items-center gap-1.5 text-sm font-normal text-kumo-link hover:underline">
-          {t("allOfBoard", { count: latest.data?.total ?? rows.length })}
+        <Link href={journal.slice(0, -1)} className="inline-flex items-center gap-1.5 text-sm font-normal text-kumo-link hover:underline">
+          {deviceId ? t("allOfBoard", { count: latest.data?.total ?? rows.length }) : t("allOfJournal")}
           <ArrowRightIcon size={14} aria-hidden />
         </Link>
       }
@@ -258,7 +260,7 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId: string; came
         {rows.map((row, at) => (
           <li key={row.id} className={cn("min-w-0", at >= kRowNarrow && "hidden", at >= kRowNarrow && at < kRowMedium && "@md/card:block", at >= kRowMedium && "@xl/card:block")}>
             <Link
-              href={`${journal}&open=${row.id}`}
+              href={`${journal}open=${row.id}`}
               className="flex h-full flex-col gap-1.5 rounded-lg p-1 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
             >
               <BoxedPicture capture={row} labels={false} />
@@ -266,6 +268,7 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId: string; came
                 <span className="font-medium whitespace-nowrap tabular-nums">{takenAt(row)}</span>
                 <CapturePills row={row} />
               </span>
+              {deviceId ? null : <span className="truncate px-0.5 text-sm">{row.device.name ?? row.device.deviceId}</span>}
               <span className="flex min-w-0 px-0.5 text-sm text-kumo-subtle">
                 <ClassLine row={row} />
               </span>
