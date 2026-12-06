@@ -49,6 +49,7 @@ main { max-width: 600px; margin: 0 auto; padding: 0 16px calc(96px + env(safe-ar
 .group-title { display: flex; align-items: center; gap: 8px; margin: 24px 16px 7px; color: var(--subtle); font-size: 13px;
   font-weight: 400; text-transform: uppercase; letter-spacing: .02em; }
 .group { overflow: hidden; background: var(--cell); border-radius: 12px; }
+.group-value { margin-left: auto; text-transform: none; font-variant-numeric: tabular-nums; }
 .group-foot { margin: 7px 16px 0; color: var(--subtle); font-size: 13px; line-height: 1.35; text-wrap: pretty; }
 .group-foot a { color: var(--tint); }
 .space { height: 24px; }
@@ -197,7 +198,6 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
   <section id="vSetup" class="hidden" aria-label="Cài đặt lần đầu">
     <h2 id="setupTitle" class="group-title">Bước 1 · Wi-Fi</h2>
     <div id="setupWifi"></div>
-    <p id="setupNote" class="group-foot hidden">Board chưa nối được mạng nào, nên ai đứng cạnh cũng chọn được mạng cho nó. Quên mạng và các cài đặt khác vẫn cần mật khẩu cài đặt.</p>
     <div id="claimPart" class="hidden">
       <h2 class="group-title">Bước 2 · Liên kết tài khoản</h2>
       <div class="group">
@@ -210,6 +210,8 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
       <p id="claimLeft" class="group-foot hidden"></p>
       <div id="claimAway" class="note hidden"></div>
     </div>
+    <div id="setupMore"></div>
+    <p id="setupNote" class="group-foot hidden">Board chưa nối được mạng nào, nên ai đứng cạnh cũng chọn được mạng cho nó. Quên mạng và các cài đặt khác vẫn cần mật khẩu cài đặt.</p>
   </section>
 
   <section id="vRec" class="hidden" aria-label="Thu mẫu">
@@ -224,15 +226,14 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
         <div class="group"><button id="signUp" class="cell link strong" type="button">Ghi tên để thu</button></div>
         <p class="group-foot">Chưa có tên ở danh sách trên thì ghi tên một lần; lần sau chỉ cần chọn tên.</p>
       </div>
-      <div id="noWork" class="group hidden"><div class="cell column"><b>Chưa có việc thu nào</b>
-        <span class="hint">Việc thu được giao từ hệ web. Khi có việc, board kêu một tiếng; người thu ghi tên ở đây rồi thu.</span></div></div>
+      <div id="noWork" class="hidden"><div class="space"></div><div class="group"><div class="cell column"><b>Chưa có việc thu nào</b>
+        <span class="hint">Việc thu được giao từ hệ web. Khi có việc, board kêu một tiếng; người thu ghi tên ở đây rồi thu.</span></div></div></div>
     </div>
     <div id="recPart" class="hidden">
       <h2 class="group-title">Đang thu</h2>
       <div class="group" aria-live="polite">
         <div class="cell"><span id="recWho" class="label"></span><button id="change" class="text-button" type="button">Đổi người</button></div>
         <div class="rec">
-          <div class="kicker"><span id="recCount"></span><span id="recTake"></span></div>
           <div id="switch" class="banner note hidden"><b id="switchTitle"></b> <span id="switchText"></span></div>
           <div id="again" class="banner warn hidden"><b>Câu này cần thu lại</b></div>
           <div class="style-tag"><b id="styleName"></b><span id="styleWhere"></span></div>
@@ -278,7 +279,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
       <button id="rowWifi" class="cell" type="button"><span class="icon blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 15.4a4.8 4.8 0 0 1 6.8 0M5.4 12.2a9.3 9.3 0 0 1 13.2 0M2.2 9a13.8 13.8 0 0 1 19.6 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="19" r="1.9" fill="currentColor"/></svg></span><span class="label">Wi-Fi</span><span id="rowWifiValue" class="value"></span><svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="m1.5 1.5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="rowBt" class="cell hidden" type="button"><span class="icon blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10-5 4V3l5 4L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="label">Bluetooth</span><span id="rowBtValue" class="value"></span><svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="m1.5 1.5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
-    <h2 class="group-title">Âm lượng loa</h2>
+    <h2 class="group-title"><span>Âm lượng loa</span><span id="volumeValue" class="group-value"></span></h2>
     <div class="group">
       <div class="cell slider">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/></svg>
@@ -295,7 +296,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
     <div class="group"><button id="lock" class="cell danger" type="button">Khoá cài đặt</button></div>
   </section>
 
-  <section id="vWifi" class="hidden" aria-label="Wi-Fi"><div class="space"></div><div id="wifiHome"></div></section>
+  <section id="vWifi" class="hidden" aria-label="Wi-Fi"><div class="space"></div><div id="wifiHome"></div><div id="wifiHomeMore"></div></section>
 
   <section id="vInfo" class="hidden" aria-label="Thông tin mạng">
     <div id="infoFacts"></div>
@@ -318,6 +319,8 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
     <div id="curGroup" class="group lead hidden"></div>
     <p id="curFoot" class="group-foot hidden"></p>
     <div id="wifiAway" class="note hidden"></div>
+  </div>
+  <div id="wifiMore">
     <div id="knownPart" class="hidden">
       <h2 class="group-title">Mạng đã nhớ</h2>
       <div id="knownList" class="group lead"></div>
@@ -425,7 +428,7 @@ const WIFI_FAILED = {
 };
 const SECURITY = { OPEN: "Mạng mở", WEP: "WEP", WPA: "WPA", WPA2: "WPA2", WPA3: "WPA3", WPA2_WPA3: "WPA2/WPA3", OTHER: "Khác" };
 const PARENT = { wifi: "set", info: "wifi", about: "set", bt: "set" };
-const TITLE = { setup: "Cài đặt board", rec: "Thu mẫu", set: "Cài đặt", lock: "Cài đặt", wifi: "Wi-Fi", info: "",
+const TITLE = { setup: "Cài đặt lần đầu", rec: "Thu mẫu", set: "Cài đặt", lock: "Cài đặt", wifi: "Wi-Fi", info: "",
   about: "Giới thiệu", bt: "Bluetooth" };
 const CLAIM_WAIT_MS = 15000;
 // The board turns an unanswered sign-up FAILED after 15 s; the page waits a little longer for that word.
@@ -465,10 +468,12 @@ function show(id, on) {
   $(id).classList.toggle("hidden", !on);
 }
 
-function setOnline(online) {
+function setOnline(now) {
   const pill = $("online");
-  pill.className = "pill " + (online === null ? "idle" : online ? "good" : "warn");
-  pill.textContent = online === null ? "Mất nối board" : online ? "Đang nối máy chủ" : "Chưa nối máy chủ";
+  const tone = now === null ? "idle" : now.online ? "good" : "warn";
+  pill.className = "pill " + tone;
+  pill.textContent = now === null ? "Mất kết nối với board" : now.online ? "Đã nối máy chủ"
+    : now.wifi.joined ? "Chưa nối máy chủ" : "Chưa có Wi-Fi";
 }
 
 function message(el, text, tone) {
@@ -503,8 +508,11 @@ function connect() {
   };
 }
 
-function send(action) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+function send(action, asked = true) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    if (asked) showAlert("Mất kết nối với board", "Trang đang nối lại với board. Chờ vài giây rồi thử lại.");
+    return false;
+  }
   const tokenless = action.op === "RECORD" || action.op === "STOP" || action.op === "SIGN_UP";
   socket.send(JSON.stringify(state && state.pinSet && token && !tokenless ? { ...action, token } : action));
   return true;
@@ -545,7 +553,7 @@ function onError(code) {
 function onState(next) {
   state = next;
   $("board").textContent = next.deviceId;
-  setOnline(next.online);
+  setOnline(next);
   const plan = next.plan;
   if (plan) {
     for (const item of plan.items) words.set(item.takeId, { ...item, who: plan.people[item.person] ? plan.people[item.person].name : "" });
@@ -688,11 +696,14 @@ function render() {
   show("back", sub);
   $("nav").classList.toggle("flat", !sub);
   $("navTitle").textContent = sub ? (at === "info" ? infoSsid : TITLE[at]) : "";
-  $("backText").textContent = sub ? TITLE[parentOf(at)] : "";
-  $("largeTitle").textContent = TITLE[at];
+  $("backText").textContent = sub ? (parentOf(at) === "setup" ? TITLE.set : TITLE[parentOf(at)]) : "";
+  $("largeTitle").textContent = at === "setup" && state.pinSet ? TITLE.set : TITLE[at];
   const home = at === "setup" ? $("setupWifi") : $("wifiHome");
   if ($("wifiBlock").parentElement !== home) home.append($("wifiBlock"));
+  const more = at === "setup" ? $("setupMore") : $("wifiHomeMore");
+  if ($("wifiMore").parentElement !== more) more.append($("wifiMore"));
   show("wifiBlock", at === "setup" || at === "wifi");
+  show("wifiMore", at === "setup" || at === "wifi");
   if (at === "setup") renderSetup();
   if (at === "setup" || at === "wifi") renderWifi();
   if (at === "rec") renderRecording();
@@ -700,13 +711,13 @@ function render() {
   if (at === "info") renderInfo();
   if (at === "about") renderAbout();
   if (at === "bt") renderBt();
-  if (!scanAsked && (at === "setup" || at === "wifi")) scanAsked = send({ op: "SCAN" });
+  if (!scanAsked && (at === "setup" || at === "wifi")) scanAsked = send({ op: "SCAN" }, false);
 }
 
 function go(next) {
   page = next;
   window.scrollTo(0, 0);
-  if (next === "wifi") scanAsked = send({ op: "SCAN" });
+  if (next === "wifi") scanAsked = send({ op: "SCAN" }, false);
   render();
 }
 
@@ -854,7 +865,7 @@ function askClaim() {
   const live = claim && (claim.state === "ASKING" || claim.state === "OFFERED" || claim.state === "OWNED");
   if (!state.online || live || (claim && claim.state === "FAILED")) return;
   if (Date.now() - claimAskedAt < CLAIM_WAIT_MS) return;
-  if (send({ op: "CLAIM" })) claimAskedAt = Date.now();
+  if (send({ op: "CLAIM" }, false)) claimAskedAt = Date.now();
 }
 
 function homeLink() {
@@ -868,10 +879,15 @@ function linkTo(href) {
   return a;
 }
 
+// The page came over the board's own Wi-Fi while the board already sits on another network.
+function openedAway() {
+  return homeLink() !== null && location.hostname !== state.wifi.ip;
+}
+
 function renderAway() {
   if (!state) return;
   const home = homeLink();
-  const away = home !== null && location.hostname !== state.wifi.ip;
+  const away = openedAway();
   const left = apOffAt > 0 ? Math.max(0, Math.ceil((apOffAt - Date.now()) / 1000)) : null;
   const offered = state.claim && state.claim.state === "OFFERED";
   const back = left !== null && left > 0
@@ -917,7 +933,7 @@ function renderWifi() {
     cur.append(row);
   }
   const home = homeLink();
-  show("curFoot", held !== null && home !== null);
+  show("curFoot", held !== null && home !== null && !openedAway());
   if (held !== null && home !== null) $("curFoot").replaceChildren("Trang của board ở mạng này: ", linkTo(home));
   renderAway();
   const others = (wifi.known || []).filter((one) => one.ssid !== held && one.ssid !== wifi.trying);
@@ -1018,6 +1034,7 @@ function renderRoot() {
   volume.max = "100";
   if (document.activeElement !== volume) volume.value = String(settings.volume);
   volume.setAttribute("aria-valuetext", volume.value + "%");
+  $("volumeValue").textContent = volume.value + "%";
 }
 
 function renderAbout() {
@@ -1025,7 +1042,7 @@ function renderAbout() {
   const holder = $("about");
   holder.replaceChildren();
   factsGroup(holder, [["Mã board", state.deviceId, true], ["Firmware", status.fw, true],
-    ["Máy chủ", state.online ? "Đang nối" : "Chưa nối"]]);
+    ["Máy chủ", state.online ? "Đã nối" : "Chưa nối"]]);
 }
 
 function renderBt() {
@@ -1081,18 +1098,16 @@ function renderRecording() {
   }
   show("recPart", true);
   $("recWho").textContent = people[index].name;
-  $("recCount").textContent = "";
-  $("recTake").textContent = "Lần " + item.take;
   $("phrase").textContent = item.text;
   const style = STYLE[item.style] || { where: "", how: "" };
   const name = STYLE_SHORT[item.style] || item.style;
-  $("styleName").textContent = "Kiểu " + name.toLowerCase();
+  $("styleName").textContent = "Kiểu " + name.toLowerCase() + " · lần " + item.take;
   $("styleWhere").textContent = style.where;
   $("prompt").textContent = style.how;
   // Slots go a style at a time: the first of a new style says where to stand before Thu.
-  const moved = !running && lastStyle.get(person) !== item.style;
+  const moved = !running && lastStyle.has(person) && lastStyle.get(person) !== item.style;
   show("switch", moved);
-  $("switchTitle").textContent = lastStyle.has(person) ? "Đổi sang kiểu " + name.toLowerCase() + "." : "Bắt đầu với kiểu " + name.toLowerCase() + ".";
+  $("switchTitle").textContent = "Đổi sang kiểu " + name.toLowerCase() + ".";
   $("switchText").textContent = style.where + ", rồi mới bấm Thu.";
   show("again", item.again);
   const button = $("record");
@@ -1211,11 +1226,12 @@ $("record").addEventListener("click", () => {
   const takeId = $("record").dataset.take;
   quiet($("recMsg"));
   if (takeId) {
-    pending = takeId;
-    const item = words.get(takeId);
-    if (item) lastStyle.set(person, item.style);
-    tookAt.set(takeId, new Date());
-    send({ op: "RECORD", takeId });
+    if (send({ op: "RECORD", takeId })) {
+      pending = takeId;
+      const item = words.get(takeId);
+      if (item) lastStyle.set(person, item.style);
+      tookAt.set(takeId, new Date());
+    }
   } else {
     send({ op: "STOP" });
   }
@@ -1292,7 +1308,10 @@ $("pin").addEventListener("input", () => {
   if ($("pin").value.length === 6) login($("pin").value);
 });
 $("dots").addEventListener("click", () => $("pin").focus());
-$("volume").addEventListener("input", () => $("volume").setAttribute("aria-valuetext", $("volume").value + "%"));
+$("volume").addEventListener("input", () => {
+  $("volume").setAttribute("aria-valuetext", $("volume").value + "%");
+  $("volumeValue").textContent = $("volume").value + "%";
+});
 $("volume").addEventListener("change", () => { send({ op: "SET", key: "VOLUME", value: Number($("volume").value) }); });
 setInterval(renderAway, 1000);
 connect();
