@@ -42,7 +42,7 @@ export function trail(before: object, patch: object): Prisma.InputJsonObject {
 // A thing since deleted has no row to name it; its create and delete entries still carry the name it had.
 function namedIn(meta: Prisma.JsonValue): string | null {
   const held = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
-  const name = held.name ?? held.email ?? held.phone;
+  const name = held.name ?? held.email ?? held.phone ?? held.text ?? held.folder ?? held.version ?? held.code;
   return typeof name === "string" ? name : null;
 }
 
@@ -124,18 +124,39 @@ export class AuditService {
     return { actions: Object.values(AUDIT_ACTIONS), subjects: Object.values(AUDIT_SUBJECTS) };
   }
 
-  // One query per kind for the page, so a row names the thing it is about rather than its id.
+  // One query per kind for the page, so a row names the thing it is about rather than its id; a thing since deleted keeps
+  // the name its own entry recorded.
   private async subjectNames(rows: AuditLog[]): Promise<Map<string, string>> {
     const idsOf = (kind: string): string[] => [...new Set(rows.filter((row) => row.subjectType === kind).map((row) => row.subjectId))];
-    const userIds = idsOf(AUDIT_SUBJECTS.USER);
-    const setIds = idsOf(AUDIT_SUBJECTS.COMMAND_SET);
-    const [accounts, sets] = await Promise.all([
-      userIds.length ? this.db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true, phone: true } }) : [],
-      setIds.length ? this.db.commandSet.findMany({ where: { id: { in: setIds } }, select: { id: true, name: true } }) : [],
+    const some = <T>(ids: string[], read: (ids: string[]) => Promise<T[]>): Promise<T[]> => (ids.length ? read(ids) : Promise.resolve([]));
+    const S = AUDIT_SUBJECTS;
+    const [accounts, sets, speakers, works, phrases, jobs, chains, releases, datasets, rules, groups, samples] = await Promise.all([
+      some(idsOf(S.USER), (ids) => this.db.user.findMany({ where: { id: { in: ids } }, select: { id: true, email: true, phone: true } })),
+      some(idsOf(S.COMMAND_SET), (ids) => this.db.commandSet.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })),
+      some(idsOf(S.SPEAKER), (ids) => this.db.speaker.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, name: true } })),
+      some(idsOf(S.WORK), (ids) => this.db.boardWork.findMany({ where: { id: { in: ids } }, select: { id: true, device: { select: { deviceId: true, name: true } } } })),
+      some(idsOf(S.PHRASE), (ids) => this.db.phrase.findMany({ where: { id: { in: ids } }, select: { id: true, text: true } })),
+      some(idsOf(S.JOB), (ids) => this.db.job.findMany({ where: { id: { in: ids } }, select: { id: true, goal: true } })),
+      some(idsOf(S.CHAIN), (ids) => this.db.chain.findMany({ where: { id: { in: ids } }, select: { id: true, chain: true } })),
+      some(idsOf(S.RELEASE), (ids) => this.db.release.findMany({ where: { id: { in: ids } }, select: { id: true, version: true } })),
+      some(idsOf(S.DATASET), (ids) => this.db.dataset.findMany({ where: { id: { in: ids } }, select: { id: true, folder: true } })),
+      some(idsOf(S.RULE), (ids) => this.db.rule.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })),
+      some(idsOf(S.GROUP), (ids) => this.db.deviceGroup.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })),
+      some(idsOf(S.SAMPLE), (ids) => this.db.sample.findMany({ where: { id: { in: ids } }, select: { id: true, phrase: { select: { text: true } } } })),
     ]);
-    return new Map([
-      ...accounts.map((one) => [`${AUDIT_SUBJECTS.USER}/${one.id}`, one.email ?? one.phone ?? one.id] as const),
-      ...sets.map((one) => [`${AUDIT_SUBJECTS.COMMAND_SET}/${one.id}`, one.name] as const),
+    return new Map<string, string>([
+      ...accounts.map((one) => [`${S.USER}/${one.id}`, one.email ?? one.phone ?? one.id] as const),
+      ...sets.map((one) => [`${S.COMMAND_SET}/${one.id}`, one.name] as const),
+      ...speakers.map((one) => [`${S.SPEAKER}/${one.id}`, one.name ? `${one.name} · ${one.code}` : one.code] as const),
+      ...works.map((one) => [`${S.WORK}/${one.id}`, one.device.name ?? one.device.deviceId] as const),
+      ...phrases.map((one) => [`${S.PHRASE}/${one.id}`, one.text] as const),
+      ...jobs.map((one) => [`${S.JOB}/${one.id}`, one.goal] as const),
+      ...chains.map((one) => [`${S.CHAIN}/${one.id}`, one.chain] as const),
+      ...releases.map((one) => [`${S.RELEASE}/${one.id}`, one.version] as const),
+      ...datasets.map((one) => [`${S.DATASET}/${one.id}`, one.folder] as const),
+      ...rules.map((one) => [`${S.RULE}/${one.id}`, one.name] as const),
+      ...groups.map((one) => [`${S.GROUP}/${one.id}`, one.name] as const),
+      ...samples.flatMap((one) => (one.phrase ? [[`${S.SAMPLE}/${one.id}`, one.phrase.text] as const] : [])),
     ]);
   }
 }
