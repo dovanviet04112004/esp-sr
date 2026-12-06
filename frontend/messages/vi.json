@@ -1573,7 +1573,6 @@
     "consentsTitle": "Phiếu đồng ý",
     "consentsNone": "Chưa có phiếu nào.",
     "consentDates": "Ký {signed} · hết hạn {ends}",
-    "noEnd": "không hạn",
     "recordedBy": "{name} ghi",
     "revoke": "Rút phiếu",
     "revoked": "Đã rút phiếu",
@@ -1607,7 +1606,8 @@
     "eraseMany": "Xoá giọng {count, plural, other {# người}}",
     "eraseManyTitle": "Xoá giọng của {count, plural, other {# người}}?",
     "eraseManyWarn": "Xoá hẳn mọi mẫu và tệp của họ, rút mọi phiếu và xoá tên; mọi phiên bản dữ liệu chứa các giọng này bị rút. Mã giữ lại để không cấp cho ai khác. Không lấy lại được.",
-    "erasedMany": "Đã xoá giọng của {count, plural, other {# người}}"
+    "erasedMany": "Đã xoá giọng của {count, plural, other {# người}}",
+    "consentDatesOpen": "Ký {signed} · không hết hạn"
   },
   "record": {
     "title": "Thu mẫu",

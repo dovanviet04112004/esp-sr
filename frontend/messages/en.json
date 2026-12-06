@@ -1573,7 +1573,6 @@
     "consentsTitle": "Consents",
     "consentsNone": "No consent yet.",
     "consentDates": "Signed {signed} · ends {ends}",
-    "noEnd": "never",
     "recordedBy": "entered by {name}",
     "revoke": "Revoke",
     "revoked": "Consent revoked",
@@ -1607,7 +1606,8 @@
     "eraseMany": "Erase {count, plural, one {# voice} other {# voices}}",
     "eraseManyTitle": "Erase the voices of {count, plural, one {# person} other {# people}}?",
     "eraseManyWarn": "Every sample and file of theirs goes for good, every consent is revoked and the names are removed; every dataset version holding these voices is withdrawn. The codes stay taken. This cannot be undone.",
-    "erasedMany": "Erased the voices of {count, plural, one {# person} other {# people}}"
+    "erasedMany": "Erased the voices of {count, plural, one {# person} other {# people}}",
+    "consentDatesOpen": "Signed {signed} · no end date"
   },
   "record": {
     "title": "Record",

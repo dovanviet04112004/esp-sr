@@ -50,10 +50,12 @@ export function ConsentList({ speaker, onChanged }: { speaker: SpeakerDetail; on
             </span>
             <span className="text-sm text-pretty">{one.scope === BOARD_PAGE_SCOPE ? t("scopeBoardPage") : one.scope}</span>
             <span className="text-sm text-kumo-subtle">
-              {t("consentDates", {
-                signed: format.dateTime(new Date(one.signedOn), { dateStyle: "short" }),
-                ends: one.expiresOn ? format.dateTime(new Date(one.expiresOn), { dateStyle: "short" }) : t("noEnd"),
-              })}
+              {one.expiresOn
+                ? t("consentDates", {
+                    signed: format.dateTime(new Date(one.signedOn), { dateStyle: "short" }),
+                    ends: format.dateTime(new Date(one.expiresOn), { dateStyle: "short" }),
+                  })
+                : t("consentDatesOpen", { signed: format.dateTime(new Date(one.signedOn), { dateStyle: "short" }) })}
               {one.recordedBy ? ` · ${t("recordedBy", { name: one.recordedBy })}` : one.scope === BOARD_PAGE_SCOPE ? ` · ${t("tickedOnBoard")}` : null}
             </span>
           </span>
