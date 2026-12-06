@@ -38,20 +38,8 @@ export function BoardPageCard({ device }: { device: DeviceDetail }) {
   return (
     <AsideCard title={t("pageTitle")}>
       <div className="flex flex-col gap-3">
-        {address ? (
-          <LinkButton href={address} target="_blank" rel="noreferrer" variant="secondary" icon={ArrowSquareOutIcon} className="justify-center">
-            {t("pageOpen")}
-          </LinkButton>
-        ) : (
-          <Button variant="secondary" icon={ArrowSquareOutIcon} className="justify-center" disabled>
-            {t("pageNoAddress")}
-          </Button>
-        )}
         <Facts
           rows={[
-            ...(staff && address
-              ? ([[t("pageAddress"), <span key="a" className="font-mono text-sm">{address}</span>]] as [string, ReactNode][])
-              : []),
             [
               t("pagePassword"),
               device.webPin ? (
@@ -65,14 +53,24 @@ export function BoardPageCard({ device }: { device: DeviceDetail }) {
                 </span>
               ),
             ],
+            ...(staff && address
+              ? ([[t("pageAddress"), <span key="a" className="font-mono text-sm">{address}</span>]] as [string, ReactNode][])
+              : []),
           ]}
         />
         <p className="m-0 text-sm text-pretty text-kumo-subtle">{owned ? t("pageHint") : t("pageHintNoOwner")}</p>
-        {owned && (
-          <Button variant="ghost" size="sm" icon={ArrowsClockwiseIcon} className="justify-start" loading={renew.isPending} onClick={() => renew.mutate()}>
+        {address ? (
+          <LinkButton href={address} target="_blank" rel="noreferrer" variant="secondary" icon={ArrowSquareOutIcon} className="w-full justify-start">
+            {t("pageOpen")}
+          </LinkButton>
+        ) : (
+          <p className="m-0 text-sm text-kumo-subtle">{t("pageOffline")}</p>
+        )}
+        {owned ? (
+          <Button variant="secondary" icon={ArrowsClockwiseIcon} className="w-full justify-start" loading={renew.isPending} onClick={() => renew.mutate()}>
             {t("pinRenew")}
           </Button>
-        )}
+        ) : null}
       </div>
     </AsideCard>
   );

@@ -133,18 +133,18 @@ function Device() {
               <div className="flex flex-col gap-3">
                 {held && quick ? <QuickOrders device={held} staff={staff} /> : null}
                 {staff ? (
-                  <div className={quick ? "flex flex-col border-t border-kumo-hairline pt-2" : "flex flex-col"}>
-                    <Button variant="ghost" size="sm" icon={PencilSimpleIcon} className="justify-start" disabled={!held} onClick={() => setEditing(true)}>
+                  <div className={quick ? "flex flex-col gap-2 border-t border-kumo-hairline pt-3" : "flex flex-col gap-2"}>
+                    <Button variant="secondary" icon={PencilSimpleIcon} className="w-full justify-start" disabled={!held} onClick={() => setEditing(true)}>
                       {t("edit")}
                     </Button>
-                    <Button variant="ghost" size="sm" icon={SlidersHorizontalIcon} className="justify-start" disabled={!held} onClick={() => setConfiguring(true)}>
-                      {t("configEdit")}
-                    </Button>
                     {held && !held.owner ? (
-                      <Button variant="ghost" size="sm" icon={LinkSimpleIcon} className="justify-start" onClick={() => setLinking(true)}>
+                      <Button variant="secondary" icon={LinkSimpleIcon} className="w-full justify-start" onClick={() => setLinking(true)}>
                         {t("claimLink")}
                       </Button>
                     ) : null}
+                    <Button variant="secondary" icon={SlidersHorizontalIcon} className="w-full justify-start" disabled={!held} onClick={() => setConfiguring(true)}>
+                      {t("configEdit")}
+                    </Button>
                   </div>
                 ) : null}
               </div>

@@ -79,12 +79,12 @@ export default function SpeakerPage() {
         extra={
           held && !erased ? (
             <AsideCard title={t("actionsTitle")}>
-              <div className="flex flex-col">
-                <Button variant="ghost" size="sm" icon={PencilSimpleIcon} className="justify-start" onClick={() => setEditing(true)}>
+              <div className="flex flex-col gap-2">
+                <Button variant="secondary" icon={PencilSimpleIcon} className="w-full justify-start" onClick={() => setEditing(true)}>
                   {t("edit")}
                 </Button>
                 {user?.role === "ADMIN" ? (
-                  <Button variant="ghost" size="sm" icon={TrashIcon} className="justify-start text-kumo-danger" onClick={() => setErasing(true)}>
+                  <Button variant="secondary-destructive" icon={TrashIcon} className="w-full justify-start" onClick={() => setErasing(true)}>
                     {t("erase")}
                   </Button>
                 ) : null}

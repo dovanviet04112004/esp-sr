@@ -20,10 +20,10 @@ import { CapturePills, classesOf, useClassName, useTakenAt, type CapturePage, ty
 const kSkeletonTiles = 8;
 const kClassesShown = 3;
 const MS_PER_DAY = 86_400_000;
-const kLatestShown = 6;
-// One row of the strip: three in a narrow card, four in a middle one, all six in a wide one.
+const kLatestShown = 4;
+// One row of the strip: four from a middle card; a narrow one keeps three, or two when each tile names its board.
 const kRowNarrow = 3;
-const kRowMedium = 4;
+const kRowNarrowNamed = 2;
 
 /** The classes of a capture as one line: the first few in the reader's language, then how many more. */
 export function ClassLine({ row }: { row: Pick<CaptureRow, "boxes" | "width"> }) {
@@ -31,14 +31,14 @@ export function ClassLine({ row }: { row: Pick<CaptureRow, "boxes" | "width"> })
   const nameOf = useClassName();
   const classes = classesOf(row.boxes);
   if (row.width === null) {
-    return <span className="truncate text-kumo-subtle">{t("detectNotRun")}</span>;
+    return <span className="line-clamp-2 text-kumo-subtle">{t("detectNotRun")}</span>;
   }
   if (classes.length === 0) {
-    return <span className="truncate text-kumo-subtle">{t("foundNothing")}</span>;
+    return <span className="line-clamp-2 text-kumo-subtle">{t("foundNothing")}</span>;
   }
   const shown = classes.slice(0, kClassesShown).map(nameOf).join(", ");
   const more = classes.length - kClassesShown;
-  return <span className="truncate">{more > 0 ? t("classesMore", { shown, more }) : shown}</span>;
+  return <span className="line-clamp-2">{more > 0 ? t("classesMore", { shown, more }) : shown}</span>;
 }
 
 /** A plain left click opens the viewer; a modified click keeps the link, so a new tab still opens the full page. */
@@ -256,9 +256,9 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId?: string; cam
         </Link>
       }
     >
-      <ul className="m-0 grid list-none grid-cols-3 gap-1 p-0 @md/card:grid-cols-4 @xl/card:grid-cols-6">
+      <ul className={cn("m-0 grid list-none gap-1 p-0 @md/card:grid-cols-4", deviceId ? "grid-cols-3" : "grid-cols-2")}>
         {rows.map((row, at) => (
-          <li key={row.id} className={cn("min-w-0", at >= kRowNarrow && "hidden", at >= kRowNarrow && at < kRowMedium && "@md/card:block", at >= kRowMedium && "@xl/card:block")}>
+          <li key={row.id} className={cn("min-w-0", at >= (deviceId ? kRowNarrow : kRowNarrowNamed) && "hidden @md/card:block")}>
             <Link
               href={`${journal}open=${row.id}`}
               className="flex h-full flex-col gap-1.5 rounded-lg p-1 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"

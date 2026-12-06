@@ -3,6 +3,7 @@
 import { Banner, Button, Input, LayerDialog } from "@cloudflare/kumo";
 import {
   ArrowClockwiseIcon,
+  CaretRightIcon,
   CheckIcon,
   LockSimpleIcon,
   PlusIcon,
@@ -48,6 +49,9 @@ const kPageBoard = "C";
 const kStrong = -60;
 const kFair = -75;
 const kVolumeFloor = 20;
+// The strongest few networks first; the rest wait behind a button, as a scan in a block of flats hears dozens.
+const kHeardShown = 6;
+const ROW = "flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-start hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-50";
 
 function SignalIcon({ rssi }: { rssi: number }) {
   if (rssi >= kStrong) return <WifiHighIcon size={18} aria-hidden />;
@@ -80,26 +84,25 @@ export function BoardSettingsCard({ device }: { device: DeviceDetail }) {
           <section className="flex flex-col gap-3" aria-label={t("wifiTitle")}>
             <div className="flex items-center justify-between gap-3">
               <h3 className="m-0 text-base font-semibold">{t("wifiTitle")}</h3>
-              <Scan deviceId={device.deviceId} scanning={wifi?.scanning ?? false} disabled={offline} />
+              {offline ? null : <Scan deviceId={device.deviceId} scanning={wifi?.scanning ?? false} />}
             </div>
             {wifi === null ? (
               <p className="m-0 text-sm text-kumo-subtle">{t("wifiUnknown")}</p>
+            ) : offline ? (
+              <>
+                <p className="m-0 text-sm text-kumo-subtle">{t("heldOffline")}</p>
+                <Held wifi={wifi} staff={staff} />
+              </>
             ) : (
               <>
                 <Held wifi={wifi} staff={staff} />
                 <Last wifi={wifi} />
-                <Known
-                  wifi={wifi}
-                  disabled={offline}
-                  onJoin={(ssid, secure) => setJoining({ ssid, secure, typed: false })}
-                  onForget={setForgetting}
-                />
-                <Heard wifi={wifi} disabled={offline} onJoin={(one) => setJoining({ ssid: one.ssid, secure: one.secure, typed: false })} />
-                <div>
-                  <Button variant="ghost" size="sm" icon={PlusIcon} disabled={offline} onClick={() => setJoining({ ssid: "", secure: true, typed: true })}>
-                    {t("other")}
-                  </Button>
-                </div>
+                <Known wifi={wifi} onJoin={(ssid, secure) => setJoining({ ssid, secure, typed: false })} onForget={setForgetting} />
+                <Heard wifi={wifi} onJoin={(one) => setJoining({ ssid: one.ssid, secure: one.secure, typed: false })} />
+                <button type="button" className={ROW + " text-kumo-link"} onClick={() => setJoining({ ssid: "", secure: true, typed: true })}>
+                  <PlusIcon size={16} aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{t("other")}</span>
+                </button>
               </>
             )}
             <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("wifiHint")}</p>
@@ -154,7 +157,7 @@ function Volume({ device, disabled }: { device: DeviceDetail; disabled: boolean 
   );
 }
 
-function Scan({ deviceId, scanning, disabled }: { deviceId: string; scanning: boolean; disabled: boolean }) {
+function Scan({ deviceId, scanning }: { deviceId: string; scanning: boolean }) {
   const t = useTranslations("boardSettings");
   const notify = useNotify();
   const scan = useMutation({
@@ -163,7 +166,7 @@ function Scan({ deviceId, scanning, disabled }: { deviceId: string; scanning: bo
     onError: notify.failed,
   });
   return (
-    <Button variant="secondary" size="sm" icon={ArrowClockwiseIcon} loading={scan.isPending || scanning} disabled={disabled} onClick={() => scan.mutate()}>
+    <Button variant="secondary" size="sm" icon={ArrowClockwiseIcon} loading={scan.isPending || scanning} onClick={() => scan.mutate()}>
       {scanning ? t("scanning") : t("scan")}
     </Button>
   );
@@ -211,17 +214,7 @@ function Last({ wifi }: { wifi: Wifi }) {
   );
 }
 
-function Known({
-  wifi,
-  disabled,
-  onJoin,
-  onForget,
-}: {
-  wifi: Wifi;
-  disabled: boolean;
-  onJoin: (ssid: string, secure: boolean) => void;
-  onForget: (ssid: string) => void;
-}) {
+function Known({ wifi, onJoin, onForget }: { wifi: Wifi; onJoin: (ssid: string, secure: boolean) => void; onForget: (ssid: string) => void }) {
   const t = useTranslations("boardSettings");
   const others = wifi.known.filter((one) => !(wifi.joined && one.ssid === wifi.ssid));
   if (others.length === 0) return null;
@@ -230,13 +223,13 @@ function Known({
       <h4 className="m-0 text-sm font-medium text-kumo-subtle">{t("known")}</h4>
       <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline p-0">
         {others.map((one) => (
-          <li key={one.ssid} className="flex min-h-11 items-center gap-2 py-1">
-            <span className="min-w-0 flex-1 truncate">{one.ssid}</span>
-            {one.secure ? <LockSimpleIcon size={16} className="text-kumo-subtle" aria-label={t("secure")} /> : null}
-            <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onJoin(one.ssid, false)}>
-              {t("join")}
-            </Button>
-            <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onForget(one.ssid)}>
+          <li key={one.ssid} className="flex items-center gap-2">
+            <button type="button" className={ROW} onClick={() => onJoin(one.ssid, false)}>
+              <span className="min-w-0 flex-1 truncate">{one.ssid}</span>
+              {one.secure ? <LockSimpleIcon size={16} className="shrink-0 text-kumo-subtle" aria-label={t("secure")} /> : null}
+              <CaretRightIcon size={14} className="shrink-0 text-kumo-subtle" aria-hidden />
+            </button>
+            <Button variant="ghost" size="sm" onClick={() => onForget(one.ssid)}>
               {t("forget")}
             </Button>
           </li>
@@ -246,10 +239,12 @@ function Known({
   );
 }
 
-function Heard({ wifi, disabled, onJoin }: { wifi: Wifi; disabled: boolean; onJoin: (one: Network) => void }) {
+function Heard({ wifi, onJoin }: { wifi: Wifi; onJoin: (one: Network) => void }) {
   const t = useTranslations("boardSettings");
+  const [all, setAll] = useState(false);
   const known = new Set(wifi.known.map((one) => one.ssid));
-  const heard = wifi.networks.filter((one) => one.ssid !== wifi.ssid && !known.has(one.ssid));
+  const heard = wifi.networks.filter((one) => one.ssid !== wifi.ssid && !known.has(one.ssid)).sort((a, b) => b.rssiDbm - a.rssiDbm);
+  const shown = all ? heard : heard.slice(0, kHeardShown);
   return (
     <div className="flex flex-col gap-1">
       <h4 className="m-0 text-sm font-medium text-kumo-subtle">{t("heard")}</h4>
@@ -257,18 +252,25 @@ function Heard({ wifi, disabled, onJoin }: { wifi: Wifi; disabled: boolean; onJo
         <p className="m-0 text-sm text-kumo-subtle">{wifi.scanning ? t("scanning") : t("heardNone")}</p>
       ) : (
         <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline p-0">
-          {heard.map((one) => (
-            <li key={one.ssid} className="flex min-h-11 items-center gap-2 py-1">
-              <span className="min-w-0 flex-1 truncate">{one.ssid}</span>
-              {one.secure ? <LockSimpleIcon size={16} className="text-kumo-subtle" aria-label={t("secure")} /> : null}
-              <SignalIcon rssi={one.rssiDbm} />
-              <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onJoin(one)}>
-                {t("join")}
-              </Button>
+          {shown.map((one) => (
+            <li key={one.ssid}>
+              <button type="button" className={ROW} onClick={() => onJoin(one)}>
+                <span className="min-w-0 flex-1 truncate">{one.ssid}</span>
+                {one.secure ? <LockSimpleIcon size={16} className="shrink-0 text-kumo-subtle" aria-label={t("secure")} /> : null}
+                <SignalIcon rssi={one.rssiDbm} />
+                <CaretRightIcon size={14} className="shrink-0 text-kumo-subtle" aria-hidden />
+              </button>
             </li>
           ))}
         </ul>
       )}
+      {heard.length > shown.length ? (
+        <div>
+          <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
+            {t("heardMore", { count: heard.length - shown.length })}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

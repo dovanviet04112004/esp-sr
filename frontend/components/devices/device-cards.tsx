@@ -457,7 +457,7 @@ export function hasCamera(device: Pick<DeviceDetail, "board">): boolean {
   return device.board === kCameraBoard;
 }
 
-/** Orders the board takes at once, one row of buttons: a picture or a journal entry on a camera board, the clock for staff (KEHOACH 10.12). */
+/** Orders the board takes at once, a button each: a picture or a journal entry on a camera board, the clock for staff (KEHOACH 10.12). */
 export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: boolean }) {
   const t = useTranslations("devices");
   const notify = useNotify();
@@ -479,9 +479,8 @@ export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: bo
   const button = (order: Order, icon: typeof CameraIcon, label: string) => (
     <Button
       variant="secondary"
-      size="sm"
       icon={icon}
-      className="w-full min-w-0 justify-center"
+      className="w-full min-w-0 justify-start"
       disabled={!device.online || give.isPending}
       loading={busy(order)}
       onClick={() => give.mutate(order)}
@@ -491,7 +490,7 @@ export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: bo
   );
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="flex flex-col gap-2">
         {camera ? button({ path: "capture", mode: "PHOTO" }, CameraIcon, t("quickPhoto")) : null}
         {camera ? button({ path: "capture", mode: "JOURNAL" }, NotebookIcon, t("quickJournal")) : null}
         {staff ? button({ path: "time" }, ClockIcon, t("quickTime")) : null}

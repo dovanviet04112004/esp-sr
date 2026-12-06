@@ -133,21 +133,20 @@ export function GroupCard({ group, onGone }: { group: GroupRow; onGone: () => vo
             [t("groupRules"), String(group.rules)],
           ]}
         />
-        <div className="flex flex-col">
-          <Button variant="ghost" size="sm" icon={PencilSimpleIcon} className="justify-start" onClick={() => setRenaming(true)}>
+        <div className="flex flex-col gap-2">
+          <Button variant="secondary" icon={PencilSimpleIcon} className="w-full justify-start" onClick={() => setRenaming(true)}>
             {t("groupRename")}
           </Button>
           <Button
-            variant="ghost"
-            size="sm"
+            variant="secondary-destructive"
             icon={TrashIcon}
-            className="justify-start text-kumo-danger"
+            className="w-full justify-start"
             disabled={group.rules > 0}
             onClick={() => setRemoving(true)}
           >
             {t("groupRemove")}
           </Button>
-          {group.rules > 0 ? <p className="m-0 px-2 text-sm text-kumo-subtle">{t("groupInUse")}</p> : null}
+          {group.rules > 0 ? <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("groupInUse")}</p> : null}
         </div>
       </div>
       {renaming ? <RenameGroup group={group} onClose={() => setRenaming(false)} /> : null}

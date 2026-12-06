@@ -116,21 +116,19 @@ export function DatasetRecord({ id, children }: { id: string; children: (parts: 
       extra={
         held ? (
           <AsideCard title={t("actionsTitle")}>
-            <div className="flex flex-col">
+            <div className="flex flex-col gap-2">
               <Button
-                variant="ghost"
-                size="sm"
+                variant="secondary"
                 icon={PlusIcon}
-                className="justify-start"
+                className="w-full justify-start"
                 onClick={() => router.push(`/datasets/new?from=${held.id}`)}
               >
                 {t("newVersion")}
               </Button>
               <Button
-                variant="ghost"
-                size="sm"
+                variant="secondary"
                 icon={DownloadSimpleIcon}
-                className="justify-start"
+                className="w-full justify-start"
                 loading={download.isPending}
                 onClick={() => download.mutate()}
               >

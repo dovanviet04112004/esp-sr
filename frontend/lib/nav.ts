@@ -1,5 +1,6 @@
 import type { Icon as IconType } from "@phosphor-icons/react";
 import {
+  BellIcon,
   BellRingingIcon,
   CameraIcon,
   CpuIcon,
@@ -127,7 +128,10 @@ const NAV: NavGroup[] = [
   },
   {
     key: "groupMe",
-    items: [{ href: "/me", key: "me", icon: UserCircleIcon, roles: EVERYONE, topBar: true }],
+    items: [
+      { href: "/notifications", key: "notifications", icon: BellIcon, roles: EVERYONE, topBar: true },
+      { href: "/me", key: "me", icon: UserCircleIcon, roles: EVERYONE, topBar: true },
+    ],
   },
 ];
 
