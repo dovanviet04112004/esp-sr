@@ -352,6 +352,7 @@ export function SetConfig({ device, open, onOpenChange }: { device: DeviceRow; o
         <LayerDialog.Description>{t("configLead")}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
+            {device.online ? null : <Banner variant="alert" icon={<WarningCircleIcon weight="fill" />} title={t("configOffline")} />}
             <Input
               label={t("configKey")}
               description={t("configKeyHint")}

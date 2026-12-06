@@ -245,6 +245,9 @@ function RunGoal({
         <LayerDialog.Description>{t("runLead")}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
+            {goals.data && goals.data.length === 0 ? (
+              <Banner variant="alert" icon={<WarningCircleIcon weight="fill" />} title={t("goalsNone")} description={t("goalsNoneHint")} />
+            ) : null}
             <Combobox
               items={goals.data ?? []}
               value={picked}
@@ -255,7 +258,7 @@ function RunGoal({
               label={t("goal")}
               disabled={goals.isPending || (goals.data ?? []).length === 0}
             >
-              <Combobox.TriggerValue className="w-full font-mono" placeholder={(goals.data ?? []).length === 0 ? t("goalsNone") : t("goalPick")} />
+              <Combobox.TriggerValue className="w-full font-mono" placeholder={t("goalPick")} />
               <Combobox.Content>
                 <Combobox.Input placeholder={common("search")} aria-label={t("goal")} />
                 <Combobox.Empty>{common("noMatch")}</Combobox.Empty>

@@ -279,7 +279,7 @@
     "noEvents": "Chưa có sự kiện nào.",
     "eventScore": "điểm {score}",
     "edit": "Đổi tên, chủ, chip",
-    "editTitle": "Đổi tên và chủ của board",
+    "editTitle": "Đổi tên, chủ, chip của board",
     "save": "Lưu",
     "deviceIdHint": "Như sr-30eda01e4630: tên đăng nhập broker của board.",
     "unnamed": "Chưa đặt tên",
@@ -422,7 +422,7 @@
     "update_FAILED": "Cập nhật lỗi",
     "group": "Nhóm",
     "groupAll": "Mọi nhóm",
-    "groupAddMany": "Thêm {count, plural, other {# board}} vào nhóm",
+    "groupAddMany": "Thêm vào nhóm · {count, number}",
     "groupDropMany": "Bỏ {count, plural, other {# board}} khỏi {name}",
     "groupAddTitle": "Thêm {count, plural, other {# board}} vào nhóm",
     "groupAddLead": "Một board ở được nhiều nhóm. Nhóm là phạm vi của luật nhắc và đích của cập nhật.",
@@ -477,7 +477,8 @@
     "boardCode_SPEAKERS_NOT_SAVED": "dùng danh sách mới nhưng chưa ghi được",
     "boardCode_SPEAKER_UNKNOWN": "người này chưa có trong danh sách",
     "boardCode_CAMERA_FAIL": "camera không cho ảnh",
-    "boardCode_DETECT_FAIL": "ảnh đã gửi, nhận diện không chạy"
+    "boardCode_DETECT_FAIL": "ảnh đã gửi, nhận diện không chạy",
+    "configOffline": "Board đang offline: gửi được khi board online lại."
   },
   "commands": {
     "title": "Bộ lệnh",
@@ -987,12 +988,13 @@
     "toLogin": "Về trang đăng nhập",
     "retry": "Thử lại",
     "done": "{name} đã về tài khoản của bạn",
-    "emailTaken": "Email này đã có tài khoản. Chọn Đã có tài khoản để đăng nhập.",
+    "emailTaken": "Email này đã có tài khoản.",
     "wrong": "Email, số điện thoại hoặc mật khẩu không đúng.",
     "locked": "Tài khoản này đã nhập sai mật khẩu quá nhiều lần. Thử lại sau ít phút.",
     "taken": "Board vừa có chủ bằng đường khác.",
     "login": "Email hoặc số điện thoại",
-    "phoneTaken": "Số điện thoại này đã có tài khoản. Chọn Đã có tài khoản để đăng nhập."
+    "phoneTaken": "Số điện thoại này đã có tài khoản.",
+    "signInInstead": "Đăng nhập"
   },
   "contact": {
     "phone": "Số điện thoại",
@@ -1015,7 +1017,9 @@
     "loading": "Đang tải danh mục…",
     "provinceMissing": "Chọn tỉnh, thành phố.",
     "wardMissing": "Chọn phường, xã thuộc tỉnh đã chọn.",
-    "addressClear": "Bỏ địa chỉ"
+    "addressClear": "Bỏ địa chỉ",
+    "moreEmailAddress": "Thêm email, địa chỉ (không bắt buộc)",
+    "moreEmail": "Thêm email (không bắt buộc)"
   },
   "jobs": {
     "title": "Lệnh nâng cao",
@@ -1100,7 +1104,8 @@
     "reason_IMPORT_REPORT_MISSING": "sàng lọc không để lại bảng kết quả",
     "metricsTitle": "Số đo",
     "metricAt": "{value} ở bước {step}",
-    "metricStep": "bước {step}"
+    "metricStep": "bước {step}",
+    "goalsNoneHint": "Bật make worker trên một máy; danh mục lệnh của máy ấy hiện ở đây."
   },
   "training": {
     "title": "Huấn luyện",
@@ -1410,7 +1415,7 @@
     "refusal_RELEASE_ALREADY_RUNNING": "Đã có bản này hay mới hơn",
     "refusal_RELEASE_NEEDS_FIRMWARE": "Cần firmware mới hơn trước",
     "refusal_OTA_IN_PROGRESS": "Đang cập nhật",
-    "offerSent": "Đã mời {count, plural, other {# board}}",
+    "offerSent": "Đã mời {count, plural, other {# board}} cập nhật",
     "offerSomeRefused": "{count, plural, other {# board}} không mời được: {reason}",
     "sayWaitingBusy": "Đã mời {kind} {version} lúc {at}; board đang khởi động vào app cứu hộ để tải.",
     "sayWaitingStalled": "Đã mời {kind} {version} lúc {at} mà board chưa phản hồi. Có thể board không nhận được lời mời; mời lại khi board online.",
@@ -1623,8 +1628,8 @@
     "slotState_REJECTED": "Bị bỏ, cần thu lại",
     "slotState_REVIEW": "Chờ người duyệt",
     "throughBoard": "Thu bằng micro của {board}",
-    "boardOnline": "Đang nối",
-    "boardGone": "Mất nối",
+    "boardOnline": "Online",
+    "boardGone": "Offline",
     "give": "Giao thu",
     "openNone": "Chưa có việc thu nào đang mở",
     "peopleCount": "{count, plural, =0 {Chưa ai ghi tên} other {# người}}",
@@ -2001,8 +2006,8 @@
     "progress": "{done}/{total} lần thu",
     "speakerTitle": "Thu trên board",
     "speakerNone": "Chưa có việc thu trên board nào.",
-    "online": "Đang nối",
-    "offline": "Mất nối",
+    "online": "Online",
+    "offline": "Offline",
     "takeOff": "Gỡ khỏi board",
     "boardTitle": "Người thu trên board này",
     "assignHere": "Giao thu",

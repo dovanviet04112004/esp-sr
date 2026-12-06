@@ -1,7 +1,7 @@
 "use client";
 
 import { ImageBrokenIcon } from "@phosphor-icons/react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { cn } from "@/lib/cn";
@@ -29,6 +29,7 @@ export function BoxedPicture({
   className?: string;
 }) {
   const t = useTranslations("captures");
+  const format = useFormatter();
   const nameOf = useClassName();
   const [failed, setFailed] = useState(false);
   if (!capture.imageLink || failed) {
@@ -67,7 +68,7 @@ export function BoxedPicture({
             // The board's corners can cross: a side the network gave as negative.
             const left = Math.min(box.x1, box.x2);
             const top = Math.min(box.y1, box.y2);
-            const text = `${nameOf(box.name)} ${(box.scorePermille / PERMILLE).toFixed(2)}`;
+            const text = `${nameOf(box.name)} ${format.number(box.scorePermille / PERMILLE, { style: "percent" })}`;
             return (
               <g key={at}>
                 <rect

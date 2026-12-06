@@ -279,7 +279,7 @@
     "noEvents": "No events yet.",
     "eventScore": "score {score}",
     "edit": "Rename, owner, chip",
-    "editTitle": "Rename the board and set its owner",
+    "editTitle": "Rename, owner, chip of the board",
     "save": "Save",
     "deviceIdHint": "Such as sr-30eda01e4630: the board's broker username.",
     "unnamed": "No name yet",
@@ -422,7 +422,7 @@
     "update_FAILED": "Update failed",
     "group": "Group",
     "groupAll": "All groups",
-    "groupAddMany": "Add {count, plural, one {# board} other {# boards}} to a group",
+    "groupAddMany": "Add to a group · {count, number}",
     "groupDropMany": "Take {count, plural, one {# board} other {# boards}} out of {name}",
     "groupAddTitle": "Add {count, plural, one {# board} other {# boards}} to a group",
     "groupAddLead": "A board may sit in several groups. A group is a reminder rule's scope and an update's target.",
@@ -477,7 +477,8 @@
     "boardCode_SPEAKERS_NOT_SAVED": "new list in use, not saved",
     "boardCode_SPEAKER_UNKNOWN": "this person is not on the list",
     "boardCode_CAMERA_FAIL": "the camera gave no picture",
-    "boardCode_DETECT_FAIL": "picture sent, detection did not run"
+    "boardCode_DETECT_FAIL": "picture sent, detection did not run",
+    "configOffline": "The board is offline: this sends once it is back online."
   },
   "commands": {
     "title": "Command sets",
@@ -987,12 +988,13 @@
     "toLogin": "Go to sign in",
     "retry": "Try again",
     "done": "{name} is now in your account",
-    "emailTaken": "This email already has an account. Choose I have an account to sign in.",
+    "emailTaken": "This email already has an account.",
     "wrong": "Wrong email, phone number or password.",
     "locked": "Too many wrong passwords for this account. Try again in a few minutes.",
     "taken": "The board just got an owner another way.",
     "login": "Email or phone number",
-    "phoneTaken": "This phone number already has an account. Choose I have an account to sign in."
+    "phoneTaken": "This phone number already has an account.",
+    "signInInstead": "Sign in"
   },
   "contact": {
     "phone": "Phone number",
@@ -1015,7 +1017,9 @@
     "loading": "Loading the list…",
     "provinceMissing": "Choose a province or city.",
     "wardMissing": "Choose a ward or commune of the chosen province.",
-    "addressClear": "Remove address"
+    "addressClear": "Remove address",
+    "moreEmailAddress": "Add an email, an address (optional)",
+    "moreEmail": "Add an email (optional)"
   },
   "jobs": {
     "title": "Advanced goals",
@@ -1100,7 +1104,8 @@
     "reason_IMPORT_REPORT_MISSING": "the screening left no result table",
     "metricsTitle": "Measures",
     "metricAt": "{value} at step {step}",
-    "metricStep": "step {step}"
+    "metricStep": "step {step}",
+    "goalsNoneHint": "Start make worker on a machine; its list of goals shows here."
   },
   "training": {
     "title": "Training",
@@ -1410,7 +1415,7 @@
     "refusal_RELEASE_ALREADY_RUNNING": "Has this or newer",
     "refusal_RELEASE_NEEDS_FIRMWARE": "Needs newer firmware first",
     "refusal_OTA_IN_PROGRESS": "Updating",
-    "offerSent": "Offered to {count, plural, one {# board} other {# boards}}",
+    "offerSent": "Offered the update to {count, plural, one {# board} other {# boards}}",
     "offerSomeRefused": "{count, plural, one {# board} other {# boards}} not offered: {reason}",
     "sayWaitingBusy": "Offered {kind} {version} at {at}; the board is restarting into its recovery app to download it.",
     "sayWaitingStalled": "Offered {kind} {version} at {at} with no answer from the board. It may have missed the offer; offer again once it is online.",
@@ -1623,7 +1628,7 @@
     "slotState_REJECTED": "Rejected, read again",
     "slotState_REVIEW": "Waiting for a person",
     "throughBoard": "Recording with the microphone of {board}",
-    "boardOnline": "Connected",
+    "boardOnline": "Online",
     "boardGone": "Offline",
     "give": "Give work",
     "openNone": "No recording work is open",
@@ -2001,7 +2006,7 @@
     "progress": "{done}/{total} recordings",
     "speakerTitle": "On boards",
     "speakerNone": "No recording work on any board yet.",
-    "online": "Connected",
+    "online": "Online",
     "offline": "Offline",
     "takeOff": "Take off the board",
     "boardTitle": "Recorders on this board",

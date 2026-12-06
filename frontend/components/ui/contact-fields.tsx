@@ -1,6 +1,7 @@
 "use client";
 
 import { Button, Combobox, Input } from "@cloudflare/kumo";
+import { PlusIcon } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useMemo, useState, type ChangeEvent } from "react";
 
@@ -219,6 +220,7 @@ export function ContactFields({
   endUser,
   refused = [],
   address = true,
+  folded = false,
   size,
 }: {
   value: Contact;
@@ -226,10 +228,37 @@ export function ContactFields({
   endUser: boolean;
   refused?: readonly string[];
   address?: boolean;
+  /** Keeps email and address behind one button until pressed, filled or refused, for a form that needs only the phone. */
+  folded?: boolean;
   size?: Size;
 }) {
   const t = useTranslations("contact");
+  const [opened, setOpened] = useState(false);
   const set = (field: Field) => (event: ChangeEvent<HTMLInputElement>) => onChange({ ...value, [field]: event.target.value });
+  const extras = !folded || opened || refused.some((field) => field !== "phone") || FIELDS.some((field) => field !== "phone" && value[field] !== "");
+  if (!extras) {
+    return (
+      <>
+        <Input
+          size={size}
+          label={t("phone")}
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          required={endUser || undefined}
+          description={endUser ? t("phoneSignsIn") : t("phoneOptional")}
+          error={refused.includes("phone") ? t("phoneInvalid") : undefined}
+          value={value.phone}
+          onChange={set("phone")}
+        />
+        <div>
+          <Button variant="ghost" size="sm" icon={PlusIcon} className="-ms-2" onClick={() => setOpened(true)}>
+            {t(address ? "moreEmailAddress" : "moreEmail")}
+          </Button>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <Input

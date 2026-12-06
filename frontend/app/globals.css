@@ -87,6 +87,21 @@
   }
 }
 
+/* Kumo stacks toasts at the foot, where a phone's sheets keep their buttons; on a phone they drop from the top instead. */
+@media (width < 40rem) {
+  [role="region"][aria-live="polite"].fixed {
+    top: calc(0.5rem + env(safe-area-inset-top));
+    bottom: auto;
+    z-index: 60;
+  }
+
+  [role="region"][aria-live="polite"].fixed > * {
+    top: 0;
+    bottom: auto;
+    transform-origin: top;
+  }
+}
+
 /* Kumo's dialogs carry no z-index, so the floating thumb actions step aside while one is open. */
 body:has([role="dialog"], [role="alertdialog"]) [data-thumb-actions] {
   display: none;

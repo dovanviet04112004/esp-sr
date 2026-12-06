@@ -105,9 +105,11 @@ export function useDeviceColumns(staff: boolean): Column<DeviceRow>[] {
       id: "chip",
       header: t("colChip"),
       priority: 2,
+      // A non-breaking hyphen keeps "ESP32-S3" on one line of a wrapping phone card.
       card: (row) =>
-        [row.chip ? (CHIP_NAME[row.chip] ?? row.chip) : null, row.board ? t("boardLabel", { board: row.board }) : null].filter(Boolean).join(" · ") ||
-        t("chipUnknown"),
+        [row.chip ? (CHIP_NAME[row.chip] ?? row.chip).replaceAll("-", "\u2011") : null, row.board ? t("boardLabel", { board: row.board }) : null]
+          .filter(Boolean)
+          .join(" · ") || t("chipUnknown"),
       cell: (row) => (
         <span className="whitespace-nowrap">
           <ChipLabel chip={row.chip} board={row.board} />

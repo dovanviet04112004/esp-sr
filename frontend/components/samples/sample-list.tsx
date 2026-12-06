@@ -415,8 +415,8 @@ function SampleDialog({ sample, onClose }: { sample: SampleRow; onClose: () => v
                 [t("state"), <SampleStatusPill key="s" status={sample.status} />],
                 ...(sample.reason ? ([[t("reason"), words.reason(sample.reason)]] as [string, string][]) : []),
                 [t("heard"), sample.heard || t("heardNothing")],
-                [t("cerLabel"), sample.cer === null ? "—" : t("cer", { cer: Math.round(sample.cer * kPercent) })],
-                [t("length"), t("seconds", { seconds: (sample.durationMs / 1000).toFixed(1) })],
+                [t("cerLabel"), sample.cer === null ? "—" : format.number(sample.cer, { style: "percent" })],
+                [t("length"), t("seconds", { seconds: format.number(sample.durationMs / 1000, { maximumFractionDigits: 1 }) })],
                 [t("created"), format.dateTime(new Date(sample.createdAt), "medium")],
                 ...(sample.reviewedBy ? ([[t("reviewedBy"), sample.reviewedBy]] as [string, string][]) : []),
               ]}

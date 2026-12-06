@@ -95,7 +95,18 @@ function DeadLink({ why }: { why: Dead }) {
 }
 
 /** A new USER account made from the link, signed in at once. */
-function NewAccount({ code, onClaimed, onDead }: { code: string; onClaimed: (deviceId: string) => void; onDead: (why: Dead) => void }) {
+function NewAccount({
+  code,
+  onClaimed,
+  onDead,
+  onHave,
+}: {
+  code: string;
+  onClaimed: (deviceId: string) => void;
+  onDead: (why: Dead) => void;
+  /** Opens Đã có tài khoản with this login typed in, when the phone or email already has an account. */
+  onHave: (login: string) => void;
+}) {
   const t = useTranslations("claim");
   const faultOf = useFault();
   const [name, setName] = useState("");
@@ -105,6 +116,7 @@ function NewAccount({ code, onClaimed, onDead }: { code: string; onClaimed: (dev
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const [taken, setTaken] = useState<string | null>(null);
   const [wrongFields, setWrongFields] = useState<string[]>([]);
   const mismatch = again !== "" && password !== again;
 
@@ -120,6 +132,7 @@ function NewAccount({ code, onClaimed, onDead }: { code: string; onClaimed: (dev
     }
     setBusy(true);
     setRefused(null);
+    setTaken(null);
     try {
       const view = await api<Signed>("/claims/sign-up", { method: "POST", json: { code, name: name.trim(), password, ...contactBody(contact) } });
       markSignedIn();
@@ -138,6 +151,7 @@ function NewAccount({ code, onClaimed, onDead }: { code: string; onClaimed: (dev
       }
       const code = fell instanceof ApiError ? fell.code : "";
       setRefused(code in REFUSALS ? t(REFUSALS[code as keyof typeof REFUSALS]) : faultOf(fell));
+      setTaken(code === "PHONE_TAKEN" ? contact.phone.trim() : code === "EMAIL_TAKEN" ? contact.email.trim() : null);
     } finally {
       setBusy(false);
     }
@@ -145,9 +159,8 @@ function NewAccount({ code, onClaimed, onDead }: { code: string; onClaimed: (dev
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-5">
-      {refused ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={refused} /> : null}
       <Input size="lg" label={t("name")} autoComplete="name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-      <ContactFields size="lg" value={contact} onChange={setContact} endUser refused={wrongFields} />
+      <ContactFields size="lg" value={contact} onChange={setContact} endUser folded refused={wrongFields} />
       <PasswordField
         size="lg"
         label={t("password")}
@@ -174,6 +187,20 @@ function NewAccount({ code, onClaimed, onDead }: { code: string; onClaimed: (dev
         value={again}
         onChange={(event) => setAgain(event.target.value)}
       />
+      {refused ? (
+        <Banner
+          variant="error"
+          icon={<WarningCircleIcon weight="fill" />}
+          title={refused}
+          action={
+            taken ? (
+              <Button size="sm" variant="secondary" onClick={() => onHave(taken)}>
+                {t("signInInstead")}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
       <Button type="submit" variant="primary" size="lg" loading={busy} disabled={mismatch} className="w-full justify-center">
         {t("signUp")}
       </Button>
@@ -182,10 +209,10 @@ function NewAccount({ code, onClaimed, onDead }: { code: string; onClaimed: (dev
 }
 
 /** An account the reader already has: one press signs in and takes the board, however many it holds already. */
-function HaveAccount({ onSignedIn }: { onSignedIn: () => void }) {
+function HaveAccount({ typed, onSignedIn }: { typed: string; onSignedIn: () => void }) {
   const t = useTranslations("claim");
   const faultOf = useFault();
-  const [login, setLogin] = useState("");
+  const [login, setLogin] = useState(typed);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -281,6 +308,7 @@ function Claim() {
   const wellFormed = CODE.test(code);
   const [dead, setDead] = useState<Dead | null>(wellFormed ? null : "invalid");
   const [door, setDoor] = useState<"new" | "have">("new");
+  const [typed, setTyped] = useState("");
   const [taking, setTaking] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const look = useQuery({
@@ -364,9 +392,17 @@ function Claim() {
             ]}
           />
           {door === "new" ? (
-            <NewAccount code={code} onClaimed={claimed} onDead={setDead} />
+            <NewAccount
+              code={code}
+              onClaimed={claimed}
+              onDead={setDead}
+              onHave={(login) => {
+                setTyped(login);
+                setDoor("have");
+              }}
+            />
           ) : (
-            <HaveAccount onSignedIn={() => void take()} />
+            <HaveAccount typed={typed} onSignedIn={() => void take()} />
           )}
         </div>
       )}
