@@ -6139,7 +6139,8 @@ Năm luật đi kèm, như face attendance §9.15, đều đọc từ `lib/nav.t
 vẽ thanh tab phụ; mục trỏ tới tab đầu tiên vai ấy mở được và sáng lên ở bất kỳ tab nào của nó; một trang ở trên thanh bên
 hoặc trong thanh tab phụ, không ở cả hai; nhóm rỗng với vai đang xem thì ẩn, không làm mờ; **thanh bên, thanh tab dưới
 đáy và ô tìm kiếm chỉ có trang đã dựng**: bảng trên là đích, một trang vào `lib/nav.ts` trong chính task dựng nó, nên
-không link nào dẫn tới trang chưa có. Số đếm việc chờ nằm ngay trên mục: Thu mẫu (mẫu `review`), Thiết bị (board chờ nhận).
+không link nào dẫn tới trang chưa có; một vai mở địa chỉ trang nó không có (gõ tay, link cũ, link người khác gửi) thì
+về Tổng quan như `allows` của face attendance, không vào một trang toàn lời từ chối. Số đếm việc chờ nằm ngay trên mục: Thu mẫu (mẫu `review`), Thiết bị (board chờ nhận).
 Riêng mục Thu mẫu không dùng thanh tab phụ (chủ repo 05/12: bốn tab nhỏ dồn một góc khó bấm, mà bốn ô to thì trông thô):
 bốn trang của nó chung một đầu trang, tiêu đề Thu mẫu, nút Giao thu, và dưới tiêu đề là thanh tab gạch chân của
 `PageHeader` chạy hết bề ngang nội dung; cạnh tên mỗi tab một số nhỏ (board đang có việc, mẫu chờ duyệt, mọi mẫu, người
