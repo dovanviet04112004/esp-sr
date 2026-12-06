@@ -305,6 +305,7 @@ function WhatToRecord({
   const t = useTranslations("give");
   const words = useSampleWords();
   const faultOf = useFault();
+  const cache = useQueryClient();
   const seen = preview.data;
   const count = seen ? countOf(seen, work.phrases) : 0;
   const total = count * work.styles.length * work.takes;
@@ -340,6 +341,17 @@ function WhatToRecord({
             </Radio.Group>
             <span className="truncate text-sm text-kumo-subtle">{examplesOf(seen, work.phrases)}</span>
           </div>
+          {seen.wake === 0 ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline p-3">
+              <span className="text-sm text-pretty text-kumo-subtle">{t("wakeNone")}</span>
+              <WakeForm
+                onDone={() => {
+                  void cache.invalidateQueries({ queryKey: ["phrases"] });
+                  void preview.refetch();
+                }}
+              />
+            </div>
+          ) : null}
           <StylePicker picked={work.styles} onChange={onStyles} />
           <TakesPicker takes={work.takes} onChange={onTakes} />
           <div className="flex flex-col gap-0.5 rounded-lg bg-kumo-tint px-3 py-2">
@@ -358,6 +370,38 @@ function WhatToRecord({
   );
 }
 
+/** A wake phrase added from Giao thu itself, so wake work never needs a trip to Câu cần dạy. */
+function WakeForm({ onDone }: { onDone: () => void }) {
+  const t = useTranslations("give");
+  const notify = useNotify();
+  const [wake, setWake] = useState("");
+  const add = useMutation({
+    mutationFn: () => api<unknown>("/phrases", { method: "POST", json: { text: wake.trim(), kind: "WAKE" } }),
+    onSuccess: () => {
+      notify.done(t("wakeAdded", { text: wake.trim() }));
+      setWake("");
+      onDone();
+    },
+    onError: notify.failed,
+  });
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (wake.trim() !== "") {
+          add.mutate();
+        }
+      }}
+    >
+      <Input label={t("wakeWord")} placeholder={t("wakeExample")} value={wake} onChange={(event) => setWake(event.target.value)} />
+      <Button type="submit" variant="secondary" size="sm" icon={PlusIcon} className="self-start" loading={add.isPending} disabled={wake.trim() === ""}>
+        {t("addWake")}
+      </Button>
+    </form>
+  );
+}
+
 /** No phrase to record yet: take a command set's commands as phrases and add the wake words, here, without leaving. */
 function NoPhrases({ onDone }: { onDone: () => void }) {
   const t = useTranslations("give");
@@ -365,7 +409,6 @@ function NoPhrases({ onDone }: { onDone: () => void }) {
   const cache = useQueryClient();
   const sets = useCommandSets();
   const [chosen, setChosen] = useState("");
-  const [wake, setWake] = useState("");
   const setId = chosen || sets.data?.rows[0]?.id || "";
   const done = () => {
     void cache.invalidateQueries({ queryKey: ["phrases"] });
@@ -375,15 +418,6 @@ function NoPhrases({ onDone }: { onDone: () => void }) {
     mutationFn: () => api<{ added: number; kept: number }>("/phrases/import", { method: "POST", json: { commandSetId: setId } }),
     onSuccess: (result) => {
       notify.done(t("tookCommands", { count: result.added + result.kept }));
-      done();
-    },
-    onError: notify.failed,
-  });
-  const add = useMutation({
-    mutationFn: () => api<unknown>("/phrases", { method: "POST", json: { text: wake.trim(), kind: "WAKE" } }),
-    onSuccess: () => {
-      notify.done(t("wakeAdded", { text: wake.trim() }));
-      setWake("");
       done();
     },
     onError: notify.failed,
@@ -408,20 +442,7 @@ function NoPhrases({ onDone }: { onDone: () => void }) {
           </Button>
         </div>
       ) : null}
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (wake.trim() !== "") {
-            add.mutate();
-          }
-        }}
-      >
-        <Input label={t("wakeWord")} placeholder={t("wakeExample")} value={wake} onChange={(event) => setWake(event.target.value)} />
-        <Button type="submit" variant="secondary" size="sm" icon={PlusIcon} className="self-start" loading={add.isPending} disabled={wake.trim() === ""}>
-          {t("addWake")}
-        </Button>
-      </form>
+      <WakeForm onDone={done} />
       <Link href="/phrases" className="text-sm text-kumo-link hover:underline">
         {t("toPhrases")}
       </Link>

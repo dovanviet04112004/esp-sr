@@ -2148,7 +2148,8 @@
     "eachShort": "Each person: {total, plural, one {# recording} other {# recordings}} · about {minutes, plural, one {# minute} other {# minutes}}",
     "nonePicked": "No board picked",
     "clear": "Clear",
-    "eachSize": "{phrases, plural, one {# phrase} other {# phrases}} × {styles, plural, one {# style} other {# styles}} × {takes, plural, one {# take} other {# takes}}"
+    "eachSize": "{phrases, plural, one {# phrase} other {# phrases}} × {styles, plural, one {# style} other {# styles}} × {takes, plural, one {# take} other {# takes}}",
+    "wakeNone": "No wake phrase yet. Add one here to record that kind too."
   },
   "recordingTabs": {
     "title": "Recording",

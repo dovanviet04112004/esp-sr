@@ -2148,7 +2148,8 @@
     "eachShort": "Mỗi người: {total, plural, other {# lần thu}} · khoảng {minutes, plural, other {# phút}}",
     "nonePicked": "Chưa chọn board nào",
     "clear": "Bỏ chọn",
-    "eachSize": "{phrases, plural, other {# câu}} × {styles, plural, other {# kiểu}} × {takes, plural, other {# lần}}"
+    "eachSize": "{phrases, plural, other {# câu}} × {styles, plural, other {# kiểu}} × {takes, plural, other {# lần}}",
+    "wakeNone": "Chưa có câu đánh thức nào. Thêm ở đây để thu cả loại này."
   },
   "recordingTabs": {
     "title": "Thu mẫu",
