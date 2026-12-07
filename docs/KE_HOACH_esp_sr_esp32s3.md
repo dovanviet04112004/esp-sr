@@ -5491,9 +5491,9 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
     Đổi mạng từ xa chỉ được giữ khi board nối lại được broker (§7.2).
   - Mật khẩu Wi-Fi qua `api` một lần: không log, không lưu, không vào kiểm toán; dòng kiểm toán chỉ ghi tên mạng.
 - **Người nói của một board** (§3.17). `api` nghe `up/speakers` (bản danh sách board giữ) và gửi `down/speakers`. Board đã
-  có chủ: danh sách kiểm giọng **là người dùng của board** (§10.7, chủ repo 07/12): `id` là mã người nói, `name` là tên; `api`
-  gửi lại nó mỗi khi người dùng đổi, giữ cờ kiểm giọng board đang giữ, nên sửa tên giữ dấu giọng, xoá người là board xoá dấu
-  giọng của họ, và người mới chưa có dấu giọng tới khi đăng ký. Một người chỉ khai một lần cho cả thu mẫu lẫn kiểm giọng.
+  có chủ: danh sách kiểm giọng **là người dùng của board còn phiếu `SPEAKER_ID`** (§10.7, chủ repo 07/12): `id` là mã người
+  nói, `name` là tên; `api` gửi lại nó mỗi khi người dùng hay phiếu của họ đổi, giữ cờ kiểm giọng board đang giữ, nên sửa tên
+  giữ dấu giọng, xoá người hay rút phiếu của họ là board xoá dấu giọng của họ, và người mới chưa có dấu giọng tới khi đăng ký. Một người chỉ khai một lần cho cả thu mẫu lẫn kiểm giọng.
   Thẻ Người nói của trang board hiện danh sách ấy: kiểm giọng bật hay tắt, mỗi người có dấu giọng chưa. Quản trị và chủ board
   bật, tắt kiểm giọng; đổi tên và bỏ người đi đường của người dùng (như sửa, xoá ở trang board). Board chưa có chủ (board bàn
   thử) giữ danh sách công cụ host gửi (`make speakers`), thẻ Người nói đổi tên, bỏ người trên chính danh sách ấy. Ô người nói
