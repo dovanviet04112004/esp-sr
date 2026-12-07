@@ -2936,10 +2936,16 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
 - GPS: `drv_gps`, UART1 chỉ RX ở GPIO 20, 9600 baud. Phân tích NMEA là phần thuần, có test trên máy tính: vị trí từ `RMC`, giờ và
   ngày UTC từ `RMC` (đoạn "Giờ thật" dưới đây), số vệ tinh dùng, HDOP và loại fix từ `GGA`, chế độ (ô 12 của `RMC`: `A` tự định, `D`
   vi sai, `E` ước đoán, `N` không có). Số vệ tinh thấy được là tổng của mọi hệ: module chạy cả GPS lẫn BeiDou, mỗi hệ một chuỗi `GSV`
-  với tổng riêng, nên `drv_gps` giữ tổng mới nhất của từng hệ và cộng lại. Vị trí **chưa lọc**: mỗi `RMC` có cờ `A` là một vị trí,
-  không chặn cú nhảy, không làm mượt. HDOP, loại fix và chế độ chỉ được báo lên `up/sensors`; cách lọc chọn sau khi đo độ toả của vị
-  trí thô có anten (TASKS E15-T40), vì ngưỡng chọn khi chưa có số đo là đoán. Module chỉ nối RX nên không đặt được chế độ lọc của
-  chính nó. Có vị trí thì host ghi `<ảnh>_place.json` cạnh ảnh, từ `up/sensors` mới nhất; hiện board chưa gắn anten.
+  với tổng riêng, nên `drv_gps` giữ tổng mới nhất của từng hệ và cộng lại. Vị trí **lọc** (chủ repo 07/12: board đặt cố định,
+  không mang đi đo khi đi bộ, nên cách lọc chọn trên vết đứng yên): một `RMC` có cờ `A` mới tới là một bản, giữ khi `GGA` mới nhất
+  có từ `gps.satellites_min` vệ tinh dùng và HDOP không quá `gps.hdop_e1_max`; vị trí báo là trung vị từng trục (vĩ, kinh) của các
+  bản giữ trong `gps.window_s` vừa qua (số ở mục `gps` của `vision.yaml`; `drv_gps/place.h`, thuần, test máy tính; `svc_sensors` cấp bộ nhớ ở PSRAM). Có vị trí khi
+  cửa sổ có từ `gps.fixes_min` bản và bản mới nhất chưa quá `gps.stale_s`, không thì `hasFix` false. Trên 9 giờ đứng yên sát cửa
+  sổ, bản lưu 10 s một lần ở máy chủ (`measurements/board_c.md` §4.25), vị trí thô cách trung vị cả ngày 50% 8,8 m, 95% 26 m, xa
+  nhất 150 m, bước lớn nhất 46 m, và cú nhảy dồn vào lúc HDOP xấu; chặn HDOP trên 2,0 và dưới 6 vệ tinh rồi lấy trung vị 300 s thì
+  xa nhất 30,5 m, bước lớn nhất 11,6 m. Độ trôi chậm vài mét theo hình học vệ tinh thì cửa sổ ấy không lọc được. Board bị dời thì
+  vị trí mới thắng sau nửa cửa sổ. HDOP, số vệ tinh, loại fix và chế độ vẫn báo lên `up/sensors` như nghe được. Module chỉ nối RX
+  nên không đặt được chế độ lọc của chính nó. Có vị trí thì host ghi `<ảnh>_place.json` cạnh ảnh, từ `up/sensors` mới nhất; hiện board chưa gắn anten.
 - Hồng ngoại: `drv_ir`, GPIO 19, lọc rung vì đầu ra đổi mức dồn dập ở mili giây (`measurements/board_c.md`): ngắt đếm từng cạnh,
   và các cạnh cách nhau dưới `sensors.ir_release_ms` của `contracts/vision.yaml` là một lần chạm. Bản đầu chỉ báo lên host, chưa tự
   kích chụp.
@@ -3589,7 +3595,7 @@ firmware/
 │   ├── drv_led/       [C]   L2  # LED trạng thái và riêng tư
 │   ├── drv_camera/    [C]   L2  # OV5640: JPEG, khung ở PSRAM, nghỉ qua SCCB (§3.19)
 │   ├── drv_sd/        [C]   L2  # thẻ SD qua SPI, FAT ở /sdcard
-│   ├── drv_gps/       [C]   L2  # UART1 RX, NMEA thuần có test máy tính
+│   ├── drv_gps/       [C]   L2  # UART1 RX, NMEA và lọc vị trí thuần (place.h), có test máy tính
 │   ├── drv_ir/        [C]   L2  # cảm biến hồng ngoại, lọc rung
 │   ├── drv_i2c/       [C]   L2  # bus I2C, mỗi thiết bị một file
 │   ├── sys_storage/   [C]   L2  # NVS + LittleFS + mmap ảnh model + ghi khe khi cập nhật (§7.6); sở hữu storage_format.h
