@@ -4186,7 +4186,7 @@ backend/
     │   ├── commands/                 # bộ lệnh, kiểm như host/commands.py
     │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board
     │   ├── phrases/                  # CSDL câu cần dạy
-    │   ├── recording/                # phiên thu, tải lên từ trình duyệt; việc thu giao cho nhiều board, người thu tự ghi tên trên board, kết quả, mẫu của board
+    │   ├── recording/                # phiên thu, tải lên từ trình duyệt; việc thu giao cho nhiều board, người dùng của board (thêm, sửa, xoá từ trang board), kết quả, mẫu của board
     │   ├── samples/                  # mẫu, duyệt, xoá theo yêu cầu
     │   ├── imports/                  # nhập kho tải về
     │   ├── datasets/                 # đóng băng, manifest
@@ -4437,7 +4437,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_web` | Queue depth 4, `app_sample_done_t` {`takeId`, giữ trên thẻ, đã gửi}, bộ nhớ ở PSRAM | 4 × 40 B | `nhin_task` (`svc_capture`), timeout 0 | `trang_task` | bỏ, log: trang vẫn thấy kết quả khi `sample_result` về | mẫu vừa thu đã giữ hay đã gửi chưa |
 | `q_wifi` | Queue depth 1, `app_wifi_req_t` {`SCAN`, `JOIN` hay `FORGET`, `ssid`, `pass`}, bộ nhớ ở PSRAM | ~100 B | `httpd` (`svc_web`), timeout 0 | `net_task`, timeout 0 mỗi vòng | trang nhận `BOARD_BUSY`; `net_wifi` cũng từ chối quét hay thử mới khi một lần thử đang chạy | chỉ `net_task` lái lần thử mạng và ghi `wifi/*` (ngăn xếp RAM nội); một lần thử chiếm station tới 20 s, nên một yêu cầu mỗi lúc; `net_task` xoá mật khẩu khỏi ô ngay sau khi dùng |
 | `q_claim` | Queue depth 1, `claim_offer_t` từ `down/claim`, ghi đè, bộ nhớ ở PSRAM | ~270 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | mỗi lần xin làm link cũ hết hiệu lực (§10.6), nên chỉ lời trả lời mới nhất có nghĩa |
-| `q_signup` | Queue depth 1, `recorder_answer_t` từ `down/recorder`, ghi đè, bộ nhớ ở PSRAM | ~16 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | trang gửi một lần ghi tên mỗi lúc (§10.7), nên chỉ lời trả lời mới nhất có nghĩa |
+| `q_signup` | Queue depth 1, `recorder_answer_t` từ `down/recorder`, ghi đè, bộ nhớ ở PSRAM | ~16 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | trang gửi một việc người dùng (thêm, sửa, xoá) mỗi lúc (§10.7), nên chỉ lời trả lời mới nhất có nghĩa |
 | `q_bt` | Queue depth 2, `app_bt_req_t` {`SEARCH`, `PAIR` hay `FORGET`, địa chỉ 6 B}, bộ nhớ ở PSRAM; chỉ có ở S31 (repo `esp-sr-s31`) | 2 × 8 B | `httpd` (`svc_web`), timeout 0 | phần tai nghe của `main` S31 | trang nhận `BOARD_BUSY` | `svc_web` không biết driver Bluetooth; board S3 không tạo hàng này nên các việc Bluetooth trả `NO_BLUETOOTH` |
 | `q_speak` | Queue depth 4, `app_speak_req_t` (tiếng, câu, hoặc đường dẫn một `play`), bộ nhớ ở PSRAM | 4 × ~580 B | `dieu_task`, `nhin_task`, `ghi_task`, console | `noi_task` | bỏ, log | |
 | `q_event_up` | Queue depth 16, `app_event_t`, bộ nhớ ở PSRAM | 16 × 108 B | `nhan_task`, `xac_task`, `dieu_task`, `nhin_task` | `gui_task` | bỏ, tăng `events_dropped` | **người phát sự kiện không bao giờ publish**: publish QoS 1 chờ PUBACK, và `nhan_task` đứng chờ mạng là đệm 1 s đầy dần |
@@ -5039,8 +5039,8 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/down/ota` | xuống | 1 | không | `ota_manifest` | E13 |
 | `sr/{deviceId}/up/claim` | lên | 1 | không | `claim_ask` | khi trang của board chưa có mật khẩu cài đặt tới bước Liên kết tài khoản, hay người dùng bấm thử lại (§10.6, §10.7) |
 | `sr/{deviceId}/down/claim` | xuống | 1 | không | `claim_offer` | trả lời `up/claim`: link nhận máy dùng một lần và hạn của nó, hay "đã có chủ" |
-| `sr/{deviceId}/up/recorder` | lên | 1 | không | `recorder_ask` | khi một người ghi tên trên trang của board để thu (§10.7) |
-| `sr/{deviceId}/down/recorder` | xuống | 1 | không | `recorder_answer` | trả lời `up/recorder`: đã ghi kèm mã người nói, đã xong, board đủ người, không có việc, hay bị từ chối |
+| `sr/{deviceId}/up/recorder` | lên | 1 | không | `recorder_ask` | khi chủ board thêm, sửa hay xoá một người dùng ở Cài đặt của trang board (§10.7) |
+| `sr/{deviceId}/down/recorder` | xuống | 1 | không | `recorder_answer` | trả lời `up/recorder`: đã thêm kèm mã người nói, đã sửa, đã xoá, board đủ người, không có người ấy, board chưa có chủ, hay bị từ chối |
 
 | Payload | Nội dung | Cỡ ước |
 |---|---|---|
@@ -5406,9 +5406,9 @@ của board qua `down/sample_result`.
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `Phrase` | chữ, loại (`WAKE`, `COMMAND`), `commandId` (lệnh của bộ lệnh, chỉ với `COMMAND`), còn dùng hay đã tắt | CSDL câu cần dạy; câu đã có mẫu thì chỉ tắt, không xoá, để mẫu giữ nhãn. Đơn vị `lang_vi` của câu tính lúc dựng dữ liệu (§10.9), không lưu ở đây |
 | `CommandSet`, `CommandSetItem` | tên (duy nhất), ghi chú, sửa lúc; mỗi lệnh: thứ tự, `commandId`, chữ, `response` | một bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3); bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
-| `Speaker`, `Consent` | người nói: mã `spk_NNN` cấp theo thứ tự, không dùng lại; tên thật; giọng nam hay nữ (`MALE`, `FEMALE`); vùng giọng (`BAC`, `TRUNG`, `NAM`); năm sinh và ghi chú; ba trường giọng và năm sinh không bắt buộc với người thêm trên web, có đủ với người tự ghi tên trên board (§10.7); lúc xoá giọng. Phiếu: các mục đích (`TRAINING` học, `EVALUATION` thử, `SPEAKER_ID` nhận người nói), phạm vi bằng lời (phiếu người thu tự tích trên trang board mang `BOARD_PAGE`, hệ web và trang board hiện cùng một câu), ngày ký, ngày hết hạn (không bắt buộc), lúc rút, người ghi (trống khi người ấy tự đồng ý trên board). Người nói của một board (§3.17) là roster board báo, ở `DeviceSnapshot` | không có phiếu `TRAINING` hay `EVALUATION` còn hiệu lực (chưa rút, chưa hết hạn) thì không mở được phiên thu và không lưu được mẫu (§1.4); riêng tiếng lệnh lúc học giọng đi theo phiếu của cả nhà (§10.14). Xoá giọng (`ADMIN`) xoá mọi `Sample` và mọi tệp dưới `<spk_NNN>/` của bucket `samples`, rút mọi phiếu, xoá tên; mã giữ lại để không cấp cho người khác |
+| `Speaker`, `Consent` | người nói: mã `spk_NNN` cấp theo thứ tự, không dùng lại; tên thật; giọng nam hay nữ (`MALE`, `FEMALE`); vùng giọng (`BAC`, `TRUNG`, `NAM`); năm sinh và ghi chú; ba trường giọng và năm sinh không bắt buộc với người thêm trên web, có đủ với người dùng chủ board thêm ở trang board (§10.7); lúc xoá giọng. Phiếu: các mục đích (`TRAINING` học, `EVALUATION` thử, `SPEAKER_ID` nhận người nói), phạm vi bằng lời (phiếu người thu tự tích trên trang board mang `BOARD_PAGE`, hệ web và trang board hiện cùng một câu), ngày ký, ngày hết hạn (không bắt buộc), lúc rút, người ghi (trống khi người ấy tự đồng ý trên board). Người nói của một board (§3.17) là roster board báo, ở `DeviceSnapshot` | không có phiếu `TRAINING` hay `EVALUATION` còn hiệu lực (chưa rút, chưa hết hạn) thì không mở được phiên thu và không lưu được mẫu (§1.4); riêng tiếng lệnh lúc học giọng đi theo phiếu của cả nhà (§10.14). Xoá giọng (`ADMIN`) xoá mọi `Sample` và mọi tệp dưới `<spk_NNN>/` của bucket `samples`, rút mọi phiếu, xoá tên; mã giữ lại để không cấp cho người khác |
 | `BoardWork` | board, các câu, các kiểu đọc, số lần mỗi câu mỗi kiểu, người giao, lúc giao, lúc đóng, người đóng | việc thu của một board do trang Giao thu tạo (§10.7); mỗi board tối đa một việc đang mở, việc mới thay việc cũ; đổi chủ đóng nó |
-| `DeviceRecorder` | board, người nói, người thêm (trống khi người ấy tự ghi tên trên board), lúc thêm | người thu của một board (§10.7); đổi chủ xoá |
+| `DeviceRecorder` | board, người nói, người thêm (chủ board khi thêm ở Cài đặt của trang board), lúc thêm | người thu của một board (§10.7); đổi chủ xoá |
 | `RecordingSession` | người nói, nguồn (`BOARD`; `BROWSER` chỉ còn ở công cụ và e2e), board khi nguồn là board, việc thu của board (`workId`), các câu, các kiểu đọc, số lần mỗi câu mỗi kiểu, người mở (trống khi mở lúc người thu ghi tên), lúc mở, lúc đóng | phần của một người trong việc thu của một board (§10.7): mở khi giao cho board mà người ấy đã có tên trên đó, hay khi người ấy ghi tên; câu, kiểu, số lần chép từ việc thu |
 | `BoardTake` | phiên, board, câu, kiểu, lần, `seconds`, trạng thái (`PLANNED`, `RECORDED`, `FAILED`), mã khi không giữ được mẫu, mẫu ra, lúc đưa vào việc thu, lúc xong | một ô của phiên đã đưa xuống board trong `sample_plan` (§10.7); `id` của nó là `takeId`, board mang lại nó trong `sampleId` của bản ghi `SAMPLE` |
 | `Sample` | nguồn (`BOARD`, `IMPORT`; `BROWSER` chỉ còn ở công cụ và e2e), phiên, `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc (`NORMAL`, `LOUD`, `SOFT`, `LOW_PITCH`, `HIGH_PITCH`, `FAR`, `NEAR`), khoá MinIO `<spk_NNN>/<phiên>/<mẫu>.wav`, sha256, độ dài, tần số, số kênh, chữ có mốc giây `transcript` (§10.8), chữ máy nghe đã chuẩn hoá, CER, trạng thái (`PENDING`, `ACCEPTED`, `REJECTED`, `REVIEW`), lý do (`NOTHING_HEARD`, `WRONG_WORDS`, `PERSON`), người duyệt | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
@@ -5525,8 +5525,9 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
 
 ### 10.7 Thu mẫu: qua board, và kho nhập
 
-**Hệ web giao việc cho board, người thu tự ghi tên ở board** (chủ repo 05/12). Board là micro: người thu đứng cạnh board,
-mở trang của chính board trên điện thoại, ghi tên mình một lần rồi bấm **Thu** và **Dừng**. Hệ web giao **việc** cho nhiều
+**Hệ web giao việc cho board, người dùng của board thu ở board** (chủ repo 05/12, 07/12). Board là micro: người thu đứng
+cạnh board, mở trang của chính board trên điện thoại, chọn tên mình trong danh sách người dùng của board rồi bấm **Thu** và
+**Dừng**. Hệ web giao **việc** cho nhiều
 board cùng lúc, không giao cho từng người: người ở văn phòng không biết ai sẽ đứng thu ở mỗi board, và gõ tay hồ sơ từng
 người cho từng board thì không bao giờ xong (chủ repo 05/12). Hệ web gửi việc xuống từng board, báo chủ board, và theo dõi
 tiến độ. Thu bằng micro của board là nguồn chính, vì model được chọn bằng số trên tập thu qua board (CLAUDE.md §4.3). Không
@@ -5545,44 +5546,51 @@ thu trên board này (board ấy chọn sẵn). Một trang, hai phần:
   số ấy, không gộp thành một con số.
 
 Nút **Giao thu cho N board** ở thanh chọn mở một hộp xác nhận từ bản xem trước của `api`: bao nhiêu board nhận việc, board
-nào đang có việc chưa xong sẽ bị thay, board nào bị bỏ và vì sao (`DEVICE_NOT_FOUND`, `BOARD_NO_PAGE`). Giao xong, mỗi board
+nào đang có việc chưa xong sẽ bị thay, board nào bị bỏ và vì sao (`DEVICE_NOT_FOUND`, `BOARD_NO_PAGE`, `BOARD_NO_OWNER`:
+board chưa liên kết tài khoản thì không thu, chủ repo 07/12). Giao xong, mỗi board
 có đúng một **việc thu** (`BoardWork`: các câu, các kiểu, số lần); việc mới thay việc cũ chưa xong của board ấy: việc cũ và
 các phiên còn mở của nó đóng, mẫu đã thu vẫn giữ. Người thu đã có tên trên board và còn phiếu được mở phiên của việc mới
 ngay. `api` gửi việc xuống từng board và một thông báo cho chủ board.
 
-**Người thu tự ghi tên trên trang của board** (E16-T51, chủ repo 05/12). Board có việc thì tab Thu mẫu của trang board hiện
-việc ấy, tên những người đang thu và nút **Ghi tên để thu**. Người mới ghi tên, giọng nam hay nữ, giọng vùng (Bắc, Trung,
-Nam), năm sinh, và tích ô đồng ý: "Tôi đồng ý cho dùng giọng đọc của tôi để dạy và thử máy nghe lệnh. Tôi có thể xin xoá
-giọng bất cứ lúc nào." Trang gửi `web_action` `SIGN_UP`, không cần mật khẩu cài đặt, như Thu; board gửi `up/recorder`
-(`recorder_ask`), `api` trả `down/recorder` (`recorder_answer`):
-- `ADDED` kèm mã `spk_NNN`: `api` tạo người nói (tên, giới, vùng, năm sinh), phiếu `TRAINING` và `EVALUATION` ký hôm nay,
-  không hạn, `scope` là `BOARD_PAGE`, không người ghi vì người ấy tự đồng ý; đưa họ vào danh sách người thu của board, mở
-  phiên của việc đang có, gửi lại việc thu; trang chọn sẵn người ấy khi việc mới tới. Cùng tên (gập hoa thường và khoảng
-  trắng, giữ dấu), cùng giới và cùng vùng trên cùng board là cùng một người: không tạo người mới, và phiếu hết hiệu lực thì
-  thêm phiếu mới.
-- `DONE`: người ấy đã có phiên của việc này và phiên đã đóng: không còn câu nào phải thu.
-- `FULL`: board đã có 8 người đang thu, trần của `sample_plan`.
-- `NO_WORK`: board không có việc thu.
-- `REFUSED`: tên rỗng hay dài quá 32 ký tự, giới hay vùng lạ, năm sinh ngoài khoảng, hay không đồng ý.
+**Người dùng của board** (E16-T53, chủ repo 07/12, thay cách ghi tên lúc thu của 05/12). Chỉ board đã liên kết tài khoản
+mới thu: board chưa có chủ không có tab Thu mẫu, Giao thu bỏ nó với `BOARD_NO_OWNER`, và `api` từ chối mọi việc người dùng
+của nó (`NO_OWNER`). Người thu là **người dùng của board**, một danh sách chủ board giữ ở **Cài đặt › Người dùng** trên trang
+board, sau mật khẩu cài đặt, nên chỉ người cầm mật khẩu thêm bớt người; nhập một lần, lần thu sau chỉ chọn tên, và quản trị
+thấy đủ danh sách trên hệ web. Tối đa 8 người, trần của `sample_plan`. Mỗi người: tên, năm sinh (không bắt buộc), giọng nam
+hay nữ, giọng vùng (Bắc, Trung, Nam); lúc thêm, người ấy tích ô đồng ý: "Tôi đồng ý cho dùng giọng đọc của tôi để dạy và thử
+máy nghe lệnh. Tôi có thể xin xoá giọng bất cứ lúc nào." Trang gửi `web_action` `PERSON_ADD`, `PERSON_EDIT` hay
+`PERSON_REMOVE` kèm `token` của phiên Cài đặt; board gửi `up/recorder` (`recorder_ask`, `op` `ADD`, `EDIT` hay `REMOVE`, mã
+`spk_NNN` với `EDIT` và `REMOVE`); `api` là gốc của danh sách và trả `down/recorder` (`recorder_answer`, `op` của lời hỏi và
+`state`):
+- `ADDED` kèm mã: `api` tạo người nói (tên, giới, vùng, năm sinh), phiếu `TRAINING` và `EVALUATION` ký hôm nay, không hạn,
+  `scope` là `BOARD_PAGE`, người ghi là chủ board; đưa vào danh sách người dùng của board; board đang có việc thì mở ngay phần
+  của người ấy. Cùng tên (gập hoa thường và khoảng trắng, giữ dấu), cùng giới và cùng vùng trên cùng board là cùng một
+  người: không tạo người mới, và phiếu hết hiệu lực thì thêm phiếu mới.
+- `EDITED`: sửa tên, năm sinh, giới, vùng của người ấy (người nói có thể thu ở board khác, nên sửa là sửa người ấy).
+- `REMOVED`: gỡ người ấy khỏi danh sách của board; phần còn mở của họ ở board này đóng; mẫu đã thu và phiếu giữ nguyên, xoá
+  giọng vẫn là việc của quản trị ở trang Người thu.
+- `FULL`: board đã có 8 người dùng. `NOT_FOUND`: mã không có trong danh sách của board. `NO_OWNER`: board chưa có chủ.
+- `REFUSED`: tên rỗng hay dài quá 32 ký tự, giới hay vùng lạ, năm sinh ngoài khoảng, hay thêm mà không đồng ý.
 
-Không lời trả lời nào trong 15 s thì trang báo và cho thử lại; board chưa nối máy chủ thì trang nhận `SIGN_UP_OFFLINE`.
-Người nói tạo trên board có ở trang Người nói như người khác: quản trị sửa tên, rút phiếu, xoá giọng ở đó.
+Mỗi lời trả lời làm `api` gửi lại `sample_plan`, nên danh sách trên trang luôn là danh sách của máy chủ. Không lời trả lời nào
+trong 15 s thì trang báo và cho thử lại; board chưa nối máy chủ thì trang nhận `PERSON_OFFLINE`. Người nói tạo trên board có
+ở trang Người thu như người khác: quản trị sửa tên, rút phiếu, xoá giọng ở đó.
 
 **Người thu của board** (`DeviceRecorder`, chủ repo 05/12: một board một chủ, nhiều người thu). Người thu vào danh sách của
-board chỉ bằng cách tự ghi tên trên trang board; không ai gõ hồ sơ người thu trên hệ web. Thẻ **Người thu trên board này**
+board chỉ qua Cài đặt › Người dùng trên trang board; không ai gõ hồ sơ người thu trên hệ web. Thẻ **Người thu trên board này**
 của trang một board: việc thu đang có (câu × kiểu × lần, lúc giao) với **Giao thu** (trang Giao thu, board này chọn sẵn) và
 **Huỷ việc thu**; mỗi người với giới, vùng, phiếu còn hay hết hiệu lực, kiểu đọc đang tới và tiến độ; mỗi dòng có Xem việc
 thu và Gỡ khỏi board (đóng phiên đang mở của người ấy trên board, kể cả khi gỡ từ trang người nói). Chủ board chỉ xem. Đổi
 chủ (§10.7) đóng việc thu của board, xoá danh sách người thu cùng các phiên còn mở, như giọng.
 
 **Việc thu của một board** (`down/sample_plan`, retained). `version` tăng mỗi lần gửi; `seconds` là trần một mẫu,
-`SAMPLE_MAX_SECONDS` trong trần 30 của hợp đồng; `work` (số câu, số kiểu, số lần mỗi câu mỗi kiểu) có khi board có việc thu,
-để trang mời người ghi tên cả khi chưa ai ghi; tối đa 8 người, mỗi người mang tên, mã `spk_NNN` và tối đa 16 ô còn trống kế
-tiếp của phiên: câu, kiểu đọc, lần, `takeId`, và `again` khi ô ấy từng bị bỏ. Ô xếp theo kiểu đọc trước, rồi câu, rồi lần:
+`SAMPLE_MAX_SECONDS` trong trần 30 của hợp đồng; `work` (số câu, số kiểu, số lần mỗi câu mỗi kiểu) có khi board có việc thu;
+`people` là cả danh sách người dùng của board còn phiếu, có cả khi không có việc, tối đa 8 người, mỗi người mang mã
+`spk_NNN`, tên, giới, vùng, năm sinh khi có; mỗi người có phần trong việc đang có mang tối đa 16 ô còn trống kế tiếp của phiên: câu, kiểu đọc, lần, `takeId`, và `again` khi ô ấy từng bị bỏ. Ô xếp theo kiểu đọc trước, rồi câu, rồi lần:
 người thu đọc mọi câu của một kiểu rồi mới sang kiểu kế, không chạy tới chạy lui giữa xa và gần. Mỗi ô đưa xuống là một
 `BoardTake` `PLANNED`, `id` của nó là `takeId`; ô đã có mẫu giữ (`ACCEPTED`, `REVIEW`, `PENDING`) rời danh sách. `api` gửi
-lại việc thu khi giao, khi một người ghi tên, khi một mẫu tới hay được kiểm, khi phiên hay việc đóng, khi phiếu bị rút;
-board không có việc thì gửi việc không `work`, không người. Board kêu một tiếng ngắn khi có việc mà trước đó không có.
+lại việc thu khi giao, khi danh sách người dùng đổi, khi một mẫu tới hay được kiểm, khi phiên hay việc đóng, khi phiếu bị
+rút; board không có việc thì gửi việc không `work`, không ô, vẫn đủ người dùng. Board kêu một tiếng ngắn khi có việc mà trước đó không có.
 
 **Kết quả của một mẫu** (`down/sample_result`): `takeId`, `verdict` (`ACCEPTED`, `REJECTED`, `REVIEW`, `FAILED`), lý do
 (`NOTHING_HEARD`, `WRONG_WORDS`, `PERSON` của §10.8, hay mã khi mẫu không được giữ: `SLOT_TAKEN`, `CONSENT_MISSING`,
@@ -5609,8 +5617,8 @@ IP:
   mật khẩu đang giữ, hay 0 khi không có, mỗi lần chủ đổi và mỗi lần board báo `ONLINE`: firmware chưa biết khoá ấy thì từ
   chối, nên `api` không biết board đã giữ chưa (05/12, board C nạp bản mới vẫn chưa có mật khẩu). Nhận lại đúng
   mật khẩu đang có thì board không xoá phiên Cài đặt đang mở, và NVS bỏ qua lần ghi trùng giá trị. Giao diện không dùng
-  chữ PIN. Board không có mật khẩu thì trang là các bước Lần đầu; web đã giao việc thu thì trang thêm tab **Thu mẫu** cạnh
-  chúng, vì thu không cần mật khẩu, nên board chưa có chủ của văn phòng vẫn thu được.
+  chữ PIN. Board không có mật khẩu, tức chưa có chủ, thì trang chỉ là các bước Lần đầu, không tab Thu mẫu: phải liên kết
+  tài khoản mới thu (chủ repo 07/12). Thu không hỏi mật khẩu, còn danh sách người thu nằm sau mật khẩu, ở Cài đặt.
 - **Lần đầu** (E16-T26, E16-T36, chủ repo 05/12): board chưa có Wi-Fi thì phát Wi-Fi riêng `esp-sr-<4 ký tự cuối của mã
   board>` (§7.2), mở, và trả mọi tên miền về chính nó, nên điện thoại nối vào là trang tự bật lên. Board chưa có mật khẩu
   cài đặt nên trang không hỏi gì: bước 1 Wi-Fi (board tự quét, người dùng chọn mạng và gõ mật khẩu, mạng ẩn thì gõ cả
@@ -5644,9 +5652,10 @@ IP:
     tại từ đầu.
   - Luật cảnh báo do `USER` đặt chỉ áp lên board họ đang làm chủ: board trao đi thì không còn báo, hay chụp ảnh, cho chủ cũ.
   - Thẻ Người nói trên web bỏ danh sách cũ ngay lúc trao, chờ board báo danh sách mới (E16-T42).
-- **Thu mẫu** (E16-T27, E16-T51): board có việc thì trang hiện mỗi người phải thu bao nhiêu (câu × kiểu × lần), tên những
-  người đang thu từ `sample_plan` và nút **Ghi tên để thu** (tấm trượt: tên, Nam hay Nữ, Bắc, Trung hay Nam, năm sinh, ô đồng
-  ý); không có việc thì "Chưa có việc thu nào". Người thu chọn tên mình, trang hiện ô kế tiếp: câu to,
+- **Thu mẫu** (E16-T27, E16-T53), chỉ ở board đã có chủ: board có việc thì trang hiện mỗi người phải thu bao nhiêu (câu ×
+  kiểu × lần) và danh sách người dùng của board từ `sample_plan` để chọn, không ô ghi tên; danh sách trống thì "Chưa có người
+  dùng nào" kèm nút sang Cài đặt › Người dùng; không có việc thì "Chưa có việc thu nào". Người thu chọn tên mình, trang hiện
+  ô kế tiếp: câu to,
   nhãn kiểu đọc kèm lần và khoảng cách (như "Kiểu xa · lần 2", "Lùi ra cách board khoảng 2 m") và lời nhắc cách đọc;
   người thu chuyển sang kiểu khác thì ô đầu của kiểu ấy hiện khung "Đổi sang kiểu …" nói chỗ đứng mới trước khi bấm Thu
   (ô đầu tiên của người ấy không có khung, vì nhãn kiểu đã nói chỗ đứng). Bấm **Thu**: board kêu hai tiếng rồi thu sau AFE, trang hiện Đang thu
@@ -5666,7 +5675,9 @@ IP:
   ghi tên, âm lượng, Bluetooth) lúc trang mất kết nối với board thì một hộp nói vậy, không lặng im; việc trang tự hỏi
   (quét Wi-Fi, xin link) thì không.
 - **Cài đặt** (E16-T26), sau mật khẩu cài đặt, phiên 30 phút gia hạn mỗi lần dùng. Danh sách gốc như Cài đặt của iPhone,
-  mỗi dòng một icon màu, tên, giá trị và dấu ›: **Wi-Fi** (mạng đang nối), **Bluetooth** chỉ ở S31, **âm lượng** là thanh
+  mỗi dòng một icon màu, tên, giá trị và dấu ›: **Wi-Fi** (mạng đang nối), **Bluetooth** chỉ ở S31, **Người dùng** (số người;
+  trang con liệt kê từng người với giới, vùng, năm sinh, bấm một người mở tấm trượt sửa có **Xoá người này** hỏi lại, dòng
+  **Thêm người dùng** mở tấm trượt thêm có ô đồng ý, mờ khi đủ 8 người), **âm lượng** là thanh
   kéo ngay trong nhóm, mức phần trăm ở đầu nhóm (thả tay thì board kêu một tiếng ở mức mới), **giới thiệu** (mã board, bản firmware, nối máy chủ
   chưa) và **khoá cài đặt**. Trang là của người dùng cuối nên không có gì của kỹ sư (chủ repo 05/12): ngưỡng `wake` và
   mọi ngưỡng model, cập nhật, ảnh model, RAM chỉ `ADMIN`, `ENGINEER` chỉnh và xem, trên hệ web (§10.4); board từ chối
@@ -5701,14 +5712,14 @@ cho mọi bên đọc ghi nó (`tools/gen_contracts.py`), như mọi tin MQTT; k
 
 | Chặng | Đường | Tin |
 |---|---|---|
-| Máy chủ ↔ board | chỉ MQTT (§7.3): máy chủ không gọi HTTP vào board, board không mở đường nào khác về máy chủ | xuống: `sample_plan` (retained), `sample_result`, `recorder_answer`, `ack`, `SET_CONFIG` `web/pin`; lên: `note` (khúc WAV), `record` (`SAMPLE`, `sampleId` là `takeId`), `recorder_ask` (một người ghi tên), `status` (`ip`), `event` (`ERROR` `SAMPLE_FAIL`) |
-| Trang của board ↔ board | HTTP và một WebSocket trên LAN hay Wi-Fi riêng; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `GET /api/ws` mở WebSocket, không cần mã: board đẩy `web_state`, thành các khung WebSocket phân mảnh, mỗi khi một phần đổi và mỗi 5 s: mã board, board có nối máy chủ không, board có mật khẩu cài đặt chưa, việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, mạng (Wi-Fi đang nối hay đang thử, địa chỉ, tín hiệu, lần thử hỏng vì sao, Wi-Fi riêng và số giây tới lúc tắt, các mạng đã nhớ, và thông tin của mạng đang nối: mặt nạ, router, DNS, kênh, BSSID, kiểu bảo mật), 16 mạng của lần quét cuối, lần liên kết (`ASKING`, `OFFERED` kèm link và số giây còn, `OWNED`, `FAILED`), lần ghi tên (`ASKING`, `ADDED` kèm mã, `DONE`, `FULL`, `NO_WORK`, `REFUSED`, `FAILED`), giá trị cài đặt cùng khoảng của chúng, tình trạng. Trang gửi `web_action`: `RECORD` với `takeId`, `STOP`, `SCAN`, `JOIN` với `ssid`, `pass`, `FORGET` với `ssid`, `CLAIM`, `SET` với `key` (`VOLUME`) và `value`, `SIGN_UP` với `name`, `gender` (`MALE`, `FEMALE`), `region` (`BAC`, `TRUNG`, `NAM`), `birthYear` và `consent`. Board có mật khẩu cài đặt thì mọi việc trừ `RECORD`, `STOP`, `SIGN_UP` mang `token` của `web_session`: `POST /api/login` thân `web_login` (`pin`) trả `web_session` (`token`, hạn). Lỗi là `web_error` (`code`) |
+| Máy chủ ↔ board | chỉ MQTT (§7.3): máy chủ không gọi HTTP vào board, board không mở đường nào khác về máy chủ | xuống: `sample_plan` (retained), `sample_result`, `recorder_answer`, `ack`, `SET_CONFIG` `web/pin`; lên: `note` (khúc WAV), `record` (`SAMPLE`, `sampleId` là `takeId`), `recorder_ask` (thêm, sửa, xoá một người dùng), `status` (`ip`), `event` (`ERROR` `SAMPLE_FAIL`) |
+| Trang của board ↔ board | HTTP và một WebSocket trên LAN hay Wi-Fi riêng; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `GET /api/ws` mở WebSocket, không cần mã: board đẩy `web_state`, thành các khung WebSocket phân mảnh, mỗi khi một phần đổi và mỗi 5 s: mã board, board có nối máy chủ không, board có mật khẩu cài đặt chưa, việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, mạng (Wi-Fi đang nối hay đang thử, địa chỉ, tín hiệu, lần thử hỏng vì sao, Wi-Fi riêng và số giây tới lúc tắt, các mạng đã nhớ, và thông tin của mạng đang nối: mặt nạ, router, DNS, kênh, BSSID, kiểu bảo mật), 16 mạng của lần quét cuối, lần liên kết (`ASKING`, `OFFERED` kèm link và số giây còn, `OWNED`, `FAILED`), việc người dùng đang chờ (`op`, `ASKING`, `ADDED` kèm mã, `EDITED`, `REMOVED`, `FULL`, `NOT_FOUND`, `NO_OWNER`, `REFUSED`, `FAILED`), giá trị cài đặt cùng khoảng của chúng, tình trạng. Trang gửi `web_action`: `RECORD` với `takeId`, `STOP`, `SCAN`, `JOIN` với `ssid`, `pass`, `FORGET` với `ssid`, `CLAIM`, `SET` với `key` (`VOLUME`) và `value`, `PERSON_ADD` với `name`, `gender` (`MALE`, `FEMALE`), `region` (`BAC`, `TRUNG`, `NAM`), `birthYear` và `consent`, `PERSON_EDIT` với `code` và các trường ấy trừ `consent`, `PERSON_REMOVE` với `code`. Board có mật khẩu cài đặt thì mọi việc trừ `RECORD`, `STOP` mang `token` của `web_session`: `POST /api/login` thân `web_login` (`pin`) trả `web_session` (`token`, hạn). Lỗi là `web_error` (`code`) |
 
 Mã lỗi và trạng thái là một bảng chung: lý do của `sample_result` như §10.8; mã của trang board: `PIN_UNSET` (board chưa có
 mã), `PIN_WRONG`, `PIN_LOCKED` (sai 5 lần, khoá 5 phút), `TOKEN_EXPIRED` (việc cần mật khẩu cài đặt mà không có
 `token`, `token` sai, hay phiên 30 phút không dùng), `TAKE_UNKNOWN` (`takeId` không có trong việc thu đang giữ),
 `VISION_BUSY` (board đang chụp hay đang thu), `NOT_RECORDING`, `SAMPLE_FAIL` (không có thẻ hay ghi thẻ hỏng), `BOARD_BUSY`
-(board đang quét, đang thử mạng, hay hàng lệnh đầy), `SET_REFUSED` (giá trị ngoài khoảng), `CLAIM_OFFLINE` và `SIGN_UP_OFFLINE` (board chưa nối
+(board đang quét, đang thử mạng, hay hàng lệnh đầy), `SET_REFUSED` (giá trị ngoài khoảng), `CLAIM_OFFLINE` và `PERSON_OFFLINE` (board chưa nối
 máy chủ); lần thử mạng hỏng vì `WRONG_PASSWORD`, `NO_NETWORK` hay `TIMEOUT`. Hệ web và trang board đổi mã ra câu tiếng Việt; tin không bao giờ mang chữ cho người đọc.
 
 | Nguồn | Đường đi | Ghi chú |
@@ -5731,7 +5742,7 @@ chưa có mẫu thì `api` chép WAV từ bucket `captures` sang `samples` dư�
 mẫu thì chỉ ack.
 
 **Trang Thu mẫu của hệ web** (`/record`). Nút **Giao thu** mở trang Giao thu. Dưới là các việc thu đang mở, mỗi board một
-dòng gập, mới trước: board, việc (câu × kiểu × lần), số người đã ghi tên, tiến độ cộng của mọi người và số mẫu theo kết
+dòng gập, mới trước: board, việc (câu × kiểu × lần), số người dùng có phần, tiến độ cộng của mọi người và số mẫu theo kết
 quả kiểm của `asr` (§10.8): đạt, phải thu lại, chờ người duyệt, đang kiểm (chủ repo 05/12: biết đúng được bao nhiêu).
 Bấm dòng thì nó mở ngay tại chỗ: lúc giao, Huỷ việc thu, và từng người thu với giới, vùng, kiểu đọc đang tới, tiến độ và
 các số ấy của riêng họ; bấm một người mở một
@@ -6111,7 +6122,7 @@ trùng tên nó:
 | | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, dưới nó phụ đề có mốc giây (§10.8) trong một ô tự cuộn sau vài dòng, đoạn đang phát sáng lên và ô cuộn theo, bấm một đoạn thì tua tới đó, nút Xem hết, vì một lời 30 s là cả đoạn văn; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
 | | Phát hành | — (`/releases`) | `ADMIN`, `ENGINEER` | sổ mọi bản firmware, ảnh model, ảnh thị giác do máy gửi (§10.10), mới trước, chỉ đọc, không nút tải lên; tìm theo phiên bản, board, máy, ghi chú, commit, lọc theo loại và chip; cột Đang chạy đếm board chạy đúng bản ấy; mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`, `make vision-release`. Cập nhật board không nằm ở đây mà ở Thiết bị (§10.10) |
 | | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên và ở mục Thông báo của nhóm Cá nhân |
-| Mẫu giọng | Thu mẫu | Việc thu (`/record`, trang con `/record/give`) · Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) · Người thu (`/speakers`) | `ADMIN`, `ENGINEER` (người thu đứng ở board, tự ghi tên và thu trên trang của board, E16-T27) | một mục cho mọi việc thu, các tab theo thứ tự làm (chủ repo 05/12: bốn mục rời bắt đi lòng vòng): các việc thu đang mở, mỗi board một dòng mở tại chỗ với người đã ghi tên và tiến độ, bấm một người mở hộp nghe mẫu; tab Chờ duyệt và mục Thu mẫu ở thanh bên mang số mẫu chờ người nghe; Tất cả mẫu lọc thêm theo board; Người thu lọc theo phiếu, giới, vùng với số đếm trong từng lựa chọn, chọn nhiều người để rút phiếu cả loạt hay xoá giọng cả loạt (`ADMIN`, hộp hỏi lại nói rõ số người và không lấy lại được), không có nút thêm người: người thu chỉ vào sổ bằng cách tự ghi tên trên trang board (chủ repo 05/12; `POST /speakers` còn cho công cụ và e2e); bấm một người ở Người thu hay ở hộp nghe mẫu mở hộp của người ấy ngay trên trang (giọng, phiếu và rút phiếu, board đang thu, mẫu, sửa, xoá giọng; không thêm phiếu tay: phiếu là ô người thu tự tích trên board, ghi tên lại là phiếu mới) chứ không sang trang khác (chủ repo 05/12: nhảy trang khó thao tác), Giao thu mở trang con chọn nhiều board và thu gì, cột phải có cách thu và số mẫu chờ người nghe (§10.7); hộp `review` để nghe mẫu máy chưa chắc và duyệt hàng loạt; sổ mọi mẫu, lọc theo câu, nguồn, người nói, trạng thái; người thu, cả người tự ghi tên trên board, lọc theo phiếu, giới, vùng, phiếu đồng ý, xoá giọng theo yêu cầu |
+| Mẫu giọng | Thu mẫu | Việc thu (`/record`, trang con `/record/give`) · Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) · Người thu (`/speakers`) | `ADMIN`, `ENGINEER` (người thu là người dùng của board, chủ board thêm ở Cài đặt của trang board, rồi thu ở đó, E16-T27, E16-T53) | một mục cho mọi việc thu, các tab theo thứ tự làm (chủ repo 05/12: bốn mục rời bắt đi lòng vòng): các việc thu đang mở, mỗi board một dòng mở tại chỗ với người dùng có phần và tiến độ, bấm một người mở hộp nghe mẫu; tab Chờ duyệt và mục Thu mẫu ở thanh bên mang số mẫu chờ người nghe; Tất cả mẫu lọc thêm theo board; Người thu lọc theo phiếu, giới, vùng với số đếm trong từng lựa chọn, chọn nhiều người để rút phiếu cả loạt hay xoá giọng cả loạt (`ADMIN`, hộp hỏi lại nói rõ số người và không lấy lại được), không có nút thêm người: người thu chỉ vào sổ khi chủ board thêm họ ở Cài đặt › Người dùng trên trang board (chủ repo 05/12, 07/12; `POST /speakers` còn cho công cụ và e2e); bấm một người ở Người thu hay ở hộp nghe mẫu mở hộp của người ấy ngay trên trang (giọng, phiếu và rút phiếu, board đang thu, mẫu, sửa, xoá giọng; không thêm phiếu tay: phiếu là ô người thu tích khi chủ board thêm họ trên board, thêm lại là phiếu mới) chứ không sang trang khác (chủ repo 05/12: nhảy trang khó thao tác), Giao thu mở trang con chọn nhiều board và thu gì, cột phải có cách thu và số mẫu chờ người nghe (§10.7); hộp `review` để nghe mẫu máy chưa chắc và duyệt hàng loạt; sổ mọi mẫu, lọc theo câu, nguồn, người nói, trạng thái; người thu, cả người tự ghi tên trên board, lọc theo phiếu, giới, vùng, phiếu đồng ý, xoá giọng theo yêu cầu |
 | | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) | `ADMIN`, `ENGINEER` | cùng trả lời "board phải hiểu gì": CSDL câu; bộ lệnh và board đang dùng nó. Câu cần dạy chịu được nhiều câu (chủ repo 05/12: hiện nhiều, thao tác nhiều): tìm, lọc theo loại và đang dùng có số đếm, xếp theo chữ hay ít mẫu trước để thấy câu thiếu dữ liệu, chọn nhiều dòng để bật, tắt, xoá cả loạt (câu đã có mẫu chỉ tắt, không xoá), thêm nhiều câu một lần bằng cách dán mỗi dòng một câu. Trang Giao thu lấy được câu lệnh từ một bộ lệnh khi chưa có câu nào, và thêm câu đánh thức ngay tại chỗ khi chưa có câu đánh thức nào, kể cả lúc đã có câu lệnh (06/12: lựa chọn Câu đánh thức · 0 câu bị khoá mà không có lối thêm), nên lúc giao việc không phải sang đây |
 | Mô hình | Dữ liệu | Phiên bản (`/datasets`) · Nhập kho (`/imports`) | `ADMIN`, `ENGINEER` | dữ liệu đóng băng, manifest; kho tải về |
 | | Huấn luyện | Huấn luyện (`/training`) · Nâng cao (`/jobs`) | `ADMIN`, `ENGINEER` | mỗi mô hình một thẻ: bản đang trên board, lượt học gần nhất, nút Huấn luyện lại chạy chuỗi đã chốt, không hỏi gì ngoài chip (và gói với `detect`); các bản đã học của mô hình; các lượt học gần đây, lọc được theo mô hình. Nâng cao: một lệnh make lẻ của danh mục cho kỹ sư, nhật ký trực tiếp. Sổ model không là trang riêng (chủ repo 05/12): một bản đã học là một lượt chuỗi xong, mới trước, với chip, hàng int8 và giờ, mỗi bản mở lượt học ấy tại chỗ |
@@ -6163,7 +6174,7 @@ vẫn còn cho link từ chỗ khác (thông báo, tìm kiếm). Bảng dưới 
 
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
-| Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải bốn lần chụp mới nhất của board (ba trên điện thoại, để chữ của ô không bị cắt), mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có camera (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, ai đã ghi tên với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng, Wi-Fi (§10.6) · Sự kiện (12 sự kiện mới nhất, mã lý do board gửi hiện bằng lời, không hiện mã trơn) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER` · Đang nghe chỉ khi có `telemetry` · Cảm biến của board C: chỉ số đo mới nhất bằng chữ (vị trí, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); vị trí là link mở OpenStreetMap khi người xem bấm, không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Trang của board (§10.7) · Thao tác như thẻ Chăm sóc của face attendance, mỗi việc một nút rộng bằng thẻ: các lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ; board offline thì mờ kèm một câu), dưới nó các việc quản lý (đổi tên, chủ, chip; link nhận máy; đổi thông số NVS, việc của kỹ sư, khác thẻ Cài đặt board của chủ; gỡ khỏi sổ) |
+| Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải bốn lần chụp mới nhất của board (ba trên điện thoại, để chữ của ô không bị cắt), mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có camera (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, người dùng của board với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng, Wi-Fi (§10.6) · Sự kiện (12 sự kiện mới nhất, mã lý do board gửi hiện bằng lời, không hiện mã trơn) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER` · Đang nghe chỉ khi có `telemetry` · Cảm biến của board C: chỉ số đo mới nhất bằng chữ (vị trí, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); vị trí là link mở OpenStreetMap khi người xem bấm, không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, chip, firmware, ảnh model, nghe lần cuối) · Trang của board (§10.7) · Thao tác như thẻ Chăm sóc của face attendance, mỗi việc một nút rộng bằng thẻ: các lệnh nhanh (chụp ảnh, ghi nhật ký, đặt giờ; board offline thì mờ kèm một câu), dưới nó các việc quản lý (đổi tên, chủ, chip; link nhận máy; đổi thông số NVS, việc của kỹ sư, khác thẻ Cài đặt board của chủ; gỡ khỏi sổ) |
 | Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); lời ghi chú nghe được và phụ đề có mốc giây của nó như khung xem, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (GPS, hồng ngoại, nhiệt độ IMU, ADC), vị trí trên bản đồ |
 | Một người nói (`/speakers/[id]`) | Mẫu · Thu trên board (việc thu đang mở của họ trên từng board, tiến độ, Gỡ khỏi board) · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
@@ -6359,9 +6370,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/claim` (`claim_ask`: board xin link nhận máy) và `sr/{deviceId}/down/claim` (`claim_offer`: `OFFERED` kèm `url`, `expiresInS`, hay `OWNED`) của §10.6 |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained, `sample_plan`: `version`, `seconds`, `work` khi board có việc: số câu, số kiểu, số lần; tới 8 người, mỗi người tới 16 ô có `takeId`) và `sr/{deviceId}/down/sample_result` (`sample_result`: `takeId`, `verdict`, lý do, chữ máy nghe) (§10.7) |
-| `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/recorder` (`recorder_ask`: tên, giới, vùng, năm sinh, `consent`) và `sr/{deviceId}/down/recorder` (`recorder_answer`: `ADDED` kèm mã, `DONE`, `FULL`, `NO_WORK`, `REFUSED`): người thu tự ghi tên trên trang của board (§10.7) |
-| `contracts/schema/web_*` | khuôn tin giữa trang của board và board (§10.7): `web_login`, `web_session`, `web_state` (trỏ `sample_plan`, `sample_result` bằng `$ref`; khối mạng có mạng đã nhớ và thông tin của mạng đang nối, mạng quét được, lần liên kết, cài đặt, tình trạng; khối `headset` chỉ board S31 gửi: tới 8 thiết bị Bluetooth với địa chỉ, tên, đã ghép chưa, đang nối chưa, và cờ đang tìm), `web_action` (mười một việc: thêm `BT_SEARCH`, `BT_PAIR` và `BT_FORGET` theo địa chỉ, board S3 trả `NO_BLUETOOTH`; `SIGN_UP` với tên, giới, vùng, năm sinh, đồng ý; `token` cho việc của Cài đặt và Liên kết tài khoản), khối `signUp` của `web_state`, `web_error`; `tools/gen_contracts.py` sinh C cho `svc_web` như các tin MQTT |
-| firmware | `svc_capture` và `svc_note` thêm loại mẫu: thu sau AFE tới khi trang bấm Dừng hay đủ `seconds`, WAV trên thẻ, gửi và giữ như mục nhật ký (§3.19); `net_mqtt` nhận `sample_plan`, `sample_result` vào `q_plan`, `q_result`; `status` mang `ip`; `SET_CONFIG` `web/pin`. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được gửi thẳng từ RAM qua `up/sample`; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `svc_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` thành nút mở link, không QR; **Ghi tên để thu** gửi `up/recorder`, lời trả lời `down/recorder` qua `q_signup`. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
+| `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/recorder` (`recorder_ask`: `op` `ADD`, `EDIT`, `REMOVE`, mã với sửa và xoá, tên, giới, vùng, năm sinh, `consent` khi thêm) và `sr/{deviceId}/down/recorder` (`recorder_answer`: `op`, `ADDED` kèm mã, `EDITED`, `REMOVED`, `FULL`, `NOT_FOUND`, `NO_OWNER`, `REFUSED`): người dùng của board, chủ board giữ ở Cài đặt của trang board (§10.7); `sample_plan.people` mang giới, vùng, năm sinh |
+| `contracts/schema/web_*` | khuôn tin giữa trang của board và board (§10.7): `web_login`, `web_session`, `web_state` (trỏ `sample_plan`, `sample_result` bằng `$ref`; khối mạng có mạng đã nhớ và thông tin của mạng đang nối, mạng quét được, lần liên kết, cài đặt, tình trạng; khối `headset` chỉ board S31 gửi: tới 8 thiết bị Bluetooth với địa chỉ, tên, đã ghép chưa, đang nối chưa, và cờ đang tìm), `web_action` (mười ba việc: thêm `BT_SEARCH`, `BT_PAIR` và `BT_FORGET` theo địa chỉ, board S3 trả `NO_BLUETOOTH`; `PERSON_ADD`, `PERSON_EDIT`, `PERSON_REMOVE` với mã, tên, giới, vùng, năm sinh, đồng ý; `token` cho việc của Cài đặt, Người dùng và Liên kết tài khoản), khối `person` của `web_state` (việc người dùng đang chờ và lời trả lời), `web_error`; `tools/gen_contracts.py` sinh C cho `svc_web` như các tin MQTT |
+| firmware | `svc_capture` và `svc_note` thêm loại mẫu: thu sau AFE tới khi trang bấm Dừng hay đủ `seconds`, WAV trên thẻ, gửi và giữ như mục nhật ký (§3.19); `net_mqtt` nhận `sample_plan`, `sample_result` vào `q_plan`, `q_result`; `status` mang `ip`; `SET_CONFIG` `web/pin`. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được gửi thẳng từ RAM qua `up/sample`; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `svc_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` thành nút mở link, không QR; **Cài đặt › Người dùng** gửi `up/recorder` (thêm, sửa, xoá), lời trả lời `down/recorder` qua `q_signup`. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
 
 Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
 
@@ -6371,7 +6382,7 @@ Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua mer
 |---|---|---|
 | 0 | khung repo, compose lõi, sinh TypeScript từ `contracts/`, đăng nhập, sổ thiết bị trực tiếp | đăng nhập được, board C hiện online với `heartbeat` và `sensors` mới nhất |
 | 1 | CSDL câu, người nói và phiếu, thu mẫu từ điện thoại (micro của điện thoại), kiểm mẫu bằng ASR; ảnh, nhận diện, nhật ký và cảm biến của board C | một phiên thu trên điện thoại ra mẫu `accepted` và `rejected` đúng |
-| 2 | Giao thu cho nhiều board, việc thu và kết quả xuống board, người thu tự ghi tên và thu bằng micro của board trên trang của board (Thu, Dừng); web trên board S3: cài đặt | hai người tự ghi tên trên board C và thu xong việc của board trên trang của nó, mẫu qua AFE có `utcMs`; một câu bị đòi thu lại rồi đạt |
+| 2 | Giao thu cho nhiều board, việc thu và kết quả xuống board, người dùng của board giữ ở Cài đặt của trang board, thu bằng micro của board trên trang ấy (Thu, Dừng); web trên board S3: cài đặt | hai người tự ghi tên trên board C và thu xong việc của board trên trang của nó, mẫu qua AFE có `utcMs`; một câu bị đòi thu lại rồi đạt |
 | 3 | phiên bản dữ liệu, job `build`, `train`, `ptq`, `pack` qua `worker`, sổ model theo chip | một run `wake` học trên web, int8 cho cả S3 và S31, ảnh model |
 | 4 | phát hành và rollout OTA, cả bản `VISION` của `detect` | một bản `MODELS` lên board C qua web, board báo bản mới |
 | 5 | luật nhắc, thông báo, kiểm toán, màn tài khoản | luật "board offline 10 phút" bắn thông báo đúng một lần mỗi lần nguội |
