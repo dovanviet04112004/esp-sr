@@ -107,6 +107,8 @@ void app_health_status(status_t *out)
     out->has_chip = true;
     strlcpy(out->board, BOARD_NAME, sizeof(out->board));
     out->has_board = out->board[0] != '\0';
+    strlcpy(out->project, CONFIG_APP_PROJECT_KEY, sizeof(out->project));
+    out->has_project = out->project[0] != '\0';
     strlcpy(out->models, s_models, sizeof(out->models));
     out->has_models = s_models[0] != '\0';
     strlcpy(out->vision, s_vision, sizeof(out->vision));
