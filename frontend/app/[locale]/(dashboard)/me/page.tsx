@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 
 import { useSignOut } from "@/components/nav/account-menu";
+import { NoticePreferences } from "@/components/notifications/notice-prefs";
 import { addressGaps, ContactFields, contactOf, contactPatch, refusedFields } from "@/components/ui/contact-fields";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
@@ -127,6 +128,7 @@ function EditOwn({ user, open, onOpenChange }: { user: SessionUser; open: boolea
 export default function MePage() {
   const t = useTranslations("me");
   const nav = useTranslations("nav");
+  const notices = useTranslations("notices");
   const names = useTranslations("settings");
   const roles = useTranslations("roles");
   const contact = useTranslations("contact");
@@ -141,6 +143,7 @@ export default function MePage() {
   const sections = [
     { id: "account", title: t("account") },
     { id: "password", title: t("passwordTitle") },
+    { id: "notices", title: notices("prefsTitle") },
     { id: "theme", title: t("theme") },
     { id: "language", title: t("language") },
   ];
@@ -215,6 +218,10 @@ export default function MePage() {
                 {nav("signOut")}
               </Button>
             </div>
+          </Section>
+
+          <Section id="notices" title={notices("prefsTitle")} lead={notices("prefsLead")}>
+            <NoticePreferences />
           </Section>
 
           <Section id="theme" title={t("theme")} lead={t("themeLead")}>

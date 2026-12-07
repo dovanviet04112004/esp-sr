@@ -1,161 +1,226 @@
 "use client";
 
 import { Button } from "@cloudflare/kumo";
-import { CheckIcon, ChecksIcon, EnvelopeOpenIcon } from "@phosphor-icons/react";
+import { ArchiveIcon, ArrowCounterClockwiseIcon, CheckCircleIcon, ChecksIcon, EnvelopeOpenIcon, EnvelopeSimpleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useFormatter, useTranslations } from "next-intl";
-import { Suspense, useState } from "react";
+import { useTranslations } from "next-intl";
+import { Suspense, useEffect, useMemo, useState } from "react";
 
+import { NOTICE_CATEGORIES, NOTICE_LOOK, type Notice, type NoticeCategory } from "@/components/notifications/kinds";
+import { useNoticeCounts, useReader } from "@/components/notifications/notice-list";
 import {
-  NOTICE_TABS,
   NoticeLine,
-  noticeHref,
-  useNoticeCounts,
+  useNoticeActions,
   useNoticeMarks,
-  type Notice,
-  type NoticeTab,
-} from "@/components/notifications/notice-list";
-import { BatchButton } from "@/components/tables/batch";
-import { DataTable, type Column, type RowAction } from "@/components/tables/data-table";
+  useNoticeResolve,
+  useNoticeWords,
+  type MarkAction,
+  type NoticeFilter,
+  type NoticeStatus,
+} from "@/components/notifications/notice-row";
+import { DataTable, type Column } from "@/components/tables/data-table";
+import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page";
+import { CountPill, StatePill } from "@/components/ui/pill";
 import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { NOTICE_KEYS, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
+const STATUSES: NoticeStatus[] = ["action", "unread", "all", "archived"];
 const kPage = 50;
+const kStateWidthPx = 300;
+
+const TAB_KEY: Record<NoticeStatus, "tabAction" | "tabUnread" | "tabAll" | "tabArchived"> = {
+  action: "tabAction",
+  unread: "tabUnread",
+  all: "tabAll",
+  archived: "tabArchived",
+};
+
+const EMPTY_KEY: Record<NoticeStatus, "emptyAction" | "emptyUnread" | "empty" | "emptyArchived"> = {
+  action: "emptyAction",
+  unread: "emptyUnread",
+  all: "empty",
+  archived: "emptyArchived",
+};
+
+// The groups an end user's kinds fall in: their boards and their recording work.
+const USER_CATEGORIES: readonly NoticeCategory[] = ["BOARDS", "RECORDING"];
+
+function queryOf(params: Record<string, string>): string {
+  const held = Object.entries(params).filter(([, value]) => value !== "");
+  return held.length ? `?${new URLSearchParams(held).toString()}` : "";
+}
 
 function Notifications() {
   const t = useTranslations("notices");
-  const format = useFormatter();
   const router = useRouter();
+  const reader = useReader();
+  const say = useNoticeWords();
   const counts = useNoticeCounts();
   const marks = useNoticeMarks();
-  const [url, setUrl] = useUrlState({ tab: "" });
+  const resolve = useNoticeResolve();
+  const actionsOf = useNoticeActions();
+  const [url, setUrl] = useUrlState({ tab: "", q: "", category: "" });
+  const [typed, setTyped] = useState(url.q);
+  const settled = useSettled(typed.trim());
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const fallback: NoticeTab = (counts.data?.todo ?? 0) > 0 ? "todo" : "all";
-  const tab = (NOTICE_TABS as readonly string[]).includes(url.tab) ? (url.tab as NoticeTab) : fallback;
+
+  useEffect(() => {
+    if (settled !== url.q) {
+      setUrl({ q: settled });
+    }
+  }, [settled, url.q, setUrl]);
+
+  const fallback: NoticeStatus = (counts.data?.action ?? 0) > 0 ? "action" : "all";
+  const tab = (STATUSES as string[]).includes(url.tab) ? (url.tab as NoticeStatus) : fallback;
+  const category = (NOTICE_CATEGORIES as readonly string[]).includes(url.category) ? (url.category as NoticeCategory) : "";
+  const filter: NoticeFilter = useMemo(() => ({ status: tab, category, search: url.q }), [tab, category, url.q]);
+  const filtering = url.q !== "" || category !== "";
+  const offered = reader.role === "USER" ? USER_CATEGORIES : NOTICE_CATEGORIES;
+
+  useEffect(() => setChosen(new Set()), [filter]);
+
   const notices = useInfiniteQuery({
-    queryKey: NOTICE_KEYS.list(tab),
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) => api<Page<Notice>>(`/notifications?tab=${tab}&skip=${pageParam}&take=${kPage}`),
-    getNextPageParam: (last, pages) => {
-      const shown = pages.reduce((sum, one) => sum + one.rows.length, 0);
-      return shown < last.total ? shown : undefined;
-    },
+    queryKey: NOTICE_KEYS.page(JSON.stringify(filter)),
+    initialPageParam: "",
+    queryFn: ({ pageParam }) =>
+      api<Page<Notice>>(`/notifications${queryOf({ status: tab, category, search: url.q, take: String(kPage), cursor: pageParam })}`),
+    getNextPageParam: (last) => last.next ?? undefined,
   });
-  const rows = notices.data?.pages.flatMap((page) => page.rows);
+
+  const loaded = notices.data?.pages.flatMap((one) => one.rows);
   const first = notices.data?.pages[0];
-  const counted = (one: NoticeTab) => (one === "todo" ? counts.data?.todo : one === "unread" ? counts.data?.unread : undefined);
+  // The count reaches rows of a whole tab not loaded yet; a filter narrows past what it counts.
+  const unreadHere =
+    (loaded ?? []).some((row) => row.readAt === null && row.leftAt === null) || (!filtering && (tab === "unread" || tab === "all") && (counts.data?.unread ?? 0) > 0);
+  const counted = (status: NoticeStatus) => (status === "action" ? counts.data?.action : status === "unread" ? counts.data?.unread : undefined);
+
+  function open(notice: Notice): void {
+    if (notice.readAt === null) {
+      marks.mutate({ action: "read", ids: [notice.id], quiet: true });
+    }
+    const where = NOTICE_LOOK[notice.kind].path(notice, reader);
+    if (where !== null) {
+      router.push(where);
+    }
+  }
+
+  function markChosen(action: MarkAction, rows: Notice[]): void {
+    marks.mutate({ action, ids: rows.map((row) => row.id) }, { onSuccess: () => setChosen(new Set()) });
+  }
 
   const columns: Column<Notice>[] = [
-    { id: "notice", header: t("notice"), priority: 1, card: (row) => row.rule?.name ?? "", cell: (row) => <NoticeLine notice={row} /> },
     {
-      id: "board",
-      header: t("board"),
+      id: "notice",
+      header: t("colNotice"),
+      cell: (row) => <NoticeLine notice={row} state="phone" />,
+      card: (row) => say.sentence(row),
+    },
+    {
+      id: "state",
+      header: t("colState"),
       priority: 2,
-      cell: (row) =>
-        row.device ? (
-          <span className="whitespace-nowrap">{row.device.name ?? row.device.deviceId}</span>
-        ) : (
-          <span className="text-kumo-subtle">—</span>
-        ),
+      widthPx: kStateWidthPx,
+      cell: (row) => {
+        const where = say.state(row);
+        return where ? (
+          <StatePill tone={where.tone} className="max-w-full">
+            <span title={where.label} className="truncate">
+              {where.label}
+            </span>
+          </StatePill>
+        ) : null;
+      },
     },
-    {
-      id: "at",
-      header: t("at"),
-      priority: 3,
-      cell: (row) => (
-        <span className="whitespace-nowrap tabular-nums">{format.dateTime(new Date(row.createdAt), { dateStyle: "short", timeStyle: "short" })}</span>
-      ),
-    },
-  ];
-  const actionsOf = (row: Notice): RowAction[] => [
-    ...(row.level === "TODO" && row.doneAt === null
-      ? [{ key: "done", label: t("done"), icon: CheckIcon, onSelect: () => marks.done.mutate(row.id) }]
-      : []),
-    ...(row.readAt === null ? [{ key: "read", label: t("markRead"), icon: EnvelopeOpenIcon, onSelect: () => marks.read.mutate(row.id) }] : []),
   ];
 
   return (
     <>
       <PageHeader
         title={t("title")}
-        description={t("lead")}
+        description={t("pageLead")}
         actions={
-          (counts.data?.unread ?? 0) > 0 ? (
-            <Button variant="secondary" icon={ChecksIcon} loading={marks.readAll.isPending} onClick={() => marks.readAll.mutate()}>
-              {t("readAll")}
+          unreadHere ? (
+            <Button icon={ChecksIcon} loading={marks.isPending && marks.variables?.ids === undefined} onClick={() => marks.mutate({ action: "read", filter })}>
+              {t("markAll")}
             </Button>
           ) : undefined
         }
-        tabs={NOTICE_TABS.map((one) => ({
-          value: one,
-          label: counted(one) ? `${t(`tab_${one}`)} ${format.number(counted(one) ?? 0)}` : t(`tab_${one}`),
+        tabs={STATUSES.map((status) => ({
+          value: status,
+          label: (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              {t(TAB_KEY[status])}
+              {counted(status) ? <CountPill>{counted(status)}</CountPill> : null}
+            </span>
+          ),
         }))}
         tab={tab}
         onTab={(next) => setUrl({ tab: next })}
       />
+      <FilterBar
+        search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
+        filters={[
+          {
+            key: "category",
+            label: t("category"),
+            value: category,
+            onChange: (next) => setUrl({ category: next }),
+            items: { "": t("anyCategory"), ...Object.fromEntries(offered.map((one) => [one, t(`category${one}`)])) },
+          },
+        ]}
+      />
       <DataTable
         id="notifications"
         columns={columns}
-        rows={rows}
+        cardLead="notice"
+        rows={loaded}
         keyOf={(row) => row.id}
         pending={notices.isPending}
         failed={notices.isError}
         onRetry={() => void notices.refetch()}
-        empty={t(`empty_${tab}`)}
-        emptyHint={t("emptyHint")}
-        cardLead="notice"
-        onRowClick={(row) => {
-          if (row.readAt === null) {
-            marks.read.mutate(row.id);
-          }
-          const where = noticeHref(row);
-          if (where) {
-            router.push(where);
-          }
-        }}
+        onRowClick={open}
         rowActions={actionsOf}
+        empty={filtering ? t("noMatch") : t(EMPTY_KEY[tab])}
+        emptyHint={filtering ? undefined : t(tab === "action" ? "emptyActionHint" : "emptyHint")}
         selectable
         chosen={chosen}
         onChosenChange={setChosen}
-        bulk={(picked) => {
-          const todo = picked.filter((row) => row.level === "TODO" && row.doneAt === null).map((row) => row.id);
-          const unread = picked.filter((row) => row.readAt === null).map((row) => row.id);
-          const done = () => setChosen(new Set());
+        bulk={(rows) => {
+          const open = rows.filter((row) => row.item?.resolvable).map((row) => row.id);
           return (
             <>
-              {todo.length > 0 ? (
-                <BatchButton
-                  path="/notifications/done-many"
-                  ids={todo}
-                  icon={CheckIcon}
-                  label={t("doneMany", { count: todo.length })}
-                  invalidate={[NOTICE_KEYS.all]}
-                  said={(count) => t("doneManyDone", { count })}
-                  onDone={done}
-                />
+              {open.length > 0 ? (
+                <Button size="sm" variant="secondary" icon={CheckCircleIcon} loading={resolve.isPending} onClick={() => resolve.mutate(open, { onSuccess: () => setChosen(new Set()) })}>
+                  {t("resolveMany", { count: open.length })}
+                </Button>
               ) : null}
-              {unread.length > 0 ? (
-                <BatchButton
-                  path="/notifications/read-many"
-                  ids={unread}
-                  icon={EnvelopeOpenIcon}
-                  label={t("readMany", { count: unread.length })}
-                  invalidate={[NOTICE_KEYS.all]}
-                  said={(count) => t("readManyDone", { count })}
-                  onDone={done}
-                />
-              ) : null}
+              <Button size="sm" variant="secondary" icon={EnvelopeOpenIcon} onClick={() => markChosen("read", rows)}>
+                {t("markRead")}
+              </Button>
+              <Button size="sm" variant="secondary" icon={EnvelopeSimpleIcon} onClick={() => markChosen("unread", rows)}>
+                {t("markUnread")}
+              </Button>
+              {tab === "archived" ? (
+                <Button size="sm" variant="secondary" icon={ArrowCounterClockwiseIcon} onClick={() => markChosen("unarchive", rows)}>
+                  {t("unarchive")}
+                </Button>
+              ) : (
+                <Button size="sm" variant="secondary" icon={ArchiveIcon} onClick={() => markChosen("archive", rows)}>
+                  {t("archive")}
+                </Button>
+              )}
             </>
           );
         }}
         paging={
           first
             ? {
-                shown: rows?.length ?? 0,
+                shown: loaded?.length ?? 0,
                 total: first.total,
+                exact: first.totalIsExact,
                 onMore: notices.hasNextPage ? () => void notices.fetchNextPage() : undefined,
                 loading: notices.isFetchingNextPage,
               }
@@ -166,7 +231,7 @@ function Notifications() {
   );
 }
 
-/** Every notice of the person reading, in the bell's three tabs (KEHOACH 10.11). */
+/** Every notice of the person reading, as face attendance's notifications page (KEHOACH 10.11). */
 export default function NotificationsPage() {
   return (
     <Suspense>

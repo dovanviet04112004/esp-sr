@@ -18,8 +18,9 @@ import {
   WaveformIcon,
 } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { SendSet } from "@/components/commands/send-set";
 import { Link } from "@/i18n/navigation";
@@ -77,13 +78,15 @@ export function BoardSections({ children }: { children: ReactNode }) {
 }
 
 /** A card of one board's page: a title strip that may carry when its numbers were heard and an action, over its body; inside
- *  BoardSections a row with the title and summary that opens the body, the time and the action at its top. */
+ *  BoardSections a row with the title and summary that opens the body, the time and the action at its top. A section named
+ *  by ?open= on the address starts open and in view: a notice links straight to it (KEHOACH 10.11). */
 export function BoardCard({
   title,
   summary,
   at,
   action,
   className,
+  section,
   children,
 }: {
   title: string;
@@ -91,12 +94,21 @@ export function BoardCard({
   at?: string | null;
   action?: ReactNode;
   className?: string;
+  section?: string;
   children: ReactNode;
 }) {
   const t = useTranslations("devices");
   const format = useFormatter();
   const folded = useContext(Folded);
-  const [open, setOpen] = useState(false);
+  const asked = useSearchParams().get("open");
+  const [open, setOpen] = useState(section !== undefined && asked === section);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (section !== undefined && asked === section) {
+      setOpen(true);
+      row.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }, [asked, section]);
   const heard = at ? (
     <span className="text-sm font-normal text-kumo-subtle tabular-nums">
       {t("heardAt", { time: format.dateTime(new Date(at), { ...stampOptions(at), second: "2-digit" }) })}
@@ -104,7 +116,7 @@ export function BoardCard({
   ) : null;
   if (folded) {
     return (
-      <li className={className}>
+      <li ref={row} className={cn("scroll-mt-20", className)}>
         <Collapsible.Root open={open} onOpenChange={setOpen}>
           <Collapsible.Trigger className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset">
             <span className="flex min-w-0 flex-1 flex-col">
@@ -258,7 +270,7 @@ export function HealthCard({ device }: { device: DeviceDetail }) {
         .join(" · ")
     : t("summaryNoHeartbeat");
   return (
-    <BoardCard title={t("healthTitle")} summary={summary} at={device.heartbeatAt}>
+    <BoardCard title={t("healthTitle")} summary={summary} at={device.heartbeatAt} section="health">
       {hb ? (
         <TwoColumns
           left={[
@@ -313,7 +325,7 @@ export function SoundCard({ device }: { device: DeviceDetail }) {
     ? [state ? t(`state_${state}`) : null, level === undefined ? null : t("dbfs", { value: level })].filter(Boolean).join(" · ")
     : t("summaryNoTelemetry");
   return (
-    <BoardCard title={t("soundTitle")} summary={summary}>
+    <BoardCard title={t("soundTitle")} summary={summary} section="sound">
       {last ? (
         <>
           {state ? <StatePill tone={state === "LISTEN" ? "idle" : "good"}>{t(`state_${state}`)}</StatePill> : null}
@@ -349,7 +361,7 @@ export function SensorsCard({ device }: { device: DeviceDetail }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <BoardCard title={t("sensorsTitle")} summary={summary} at={device.sensorsAt}>
+    <BoardCard title={t("sensorsTitle")} summary={summary} at={device.sensorsAt} section="sensors">
       <SensorFacts sensors={device.sensors} />
     </BoardCard>
   );
@@ -432,7 +444,7 @@ export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: b
     ? [device.commandSet.name, code ? c("refused") : device.commandsBehind ? c("behind") : null].filter(Boolean).join(" · ")
     : t("noCommandSet");
   return (
-    <BoardCard title={t("commandsTitle")} summary={summary} at={device.commandsSentAt}>
+    <BoardCard title={t("commandsTitle")} summary={summary} at={device.commandsSentAt} section="commands">
       {device.commandSet ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -476,7 +488,7 @@ export function EventsCard({ device }: { device: DeviceDetail }) {
     ? `${format.dateTime(new Date(newest.receivedAt), stampOptions(new Date(newest.receivedAt)))} · ${kinds.has(newest.kind) ? t(`event_${newest.kind}`) : newest.kind}`
     : t("noEvents");
   return (
-    <BoardCard title={t("eventsTitle")} summary={summary}>
+    <BoardCard title={t("eventsTitle")} summary={summary} section="events">
       {device.events.length === 0 ? (
         <Quiet icon={<PulseIcon size={16} className="shrink-0" aria-hidden />}>
           {device.status === "PENDING" ? t("noEventsPending") : t("noEvents")}
@@ -600,7 +612,7 @@ export function SpeakersCard({ device }: { device: DeviceDetail }) {
   });
   if (!roster) {
     return (
-      <BoardCard title={t("speakersTitle")} summary={t("speakersNone")}>
+      <BoardCard title={t("speakersTitle")} summary={t("speakersNone")} section="speakers">
         <Quiet icon={<UsersThreeIcon size={16} className="shrink-0" aria-hidden />}>{t("speakersNone")}</Quiet>
       </BoardCard>
     );
@@ -610,7 +622,7 @@ export function SpeakersCard({ device }: { device: DeviceDetail }) {
   const unusable = !roster.check && !roster.speakers.some((person) => person.enrolled);
   const summary = [roster.check ? t("summaryCheckOn") : t("summaryCheckOff"), t("summaryPeople", { count: roster.speakers.length })].join(" · ");
   return (
-    <BoardCard title={t("speakersTitle")} summary={summary} at={device.rosterAt}>
+    <BoardCard title={t("speakersTitle")} summary={summary} at={device.rosterAt} section="speakers">
       <div className="flex flex-col gap-1">
         <Switch
           label={t("speakersCheck")}

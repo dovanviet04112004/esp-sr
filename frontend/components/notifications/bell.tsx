@@ -6,26 +6,36 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Link } from "@/i18n/navigation";
-import { NOTICE_TABS, NoticeList, useNoticeCounts, useNoticeMarks, type NoticeCounts, type NoticeTab } from "./notice-list";
+import { NoticeList, useBellNotices, useNoticeCounts } from "./notice-list";
+import { useNoticeActions, useNoticeMarks, type NoticeCounts, type NoticeStatus } from "./notice-row";
 
 const kMaxShown = 9;
+const TABS: NoticeStatus[] = ["action", "unread", "all"];
 
+const TAB_KEY: Record<NoticeStatus, "tabAction" | "tabUnread" | "tabAll" | "tabArchived"> = {
+  action: "tabAction",
+  unread: "tabUnread",
+  all: "tabAll",
+  archived: "tabArchived",
+};
+
+/** The unread count, red while critical work stays open for an ADMIN (KEHOACH 10.11). */
 function Counted({ counts, children }: { counts: NoticeCounts | undefined; children: ReactNode }) {
   const t = useTranslations("notices");
   const unread = counts?.unread ?? 0;
-  const todo = (counts?.todo ?? 0) > 0;
+  const critical = (counts?.critical ?? 0) > 0;
   return (
     <span className="relative">
       {children}
       {unread > 0 ? (
-        <Badge variant={todo ? "error" : "warning"} className="pointer-events-none absolute -top-1 -right-1 px-1.5 tabular-nums">
+        <Badge variant={critical ? "error" : "warning"} className="pointer-events-none absolute -top-1 -right-1 px-1.5 tabular-nums">
           {unread > kMaxShown ? `${kMaxShown}+` : unread}
-          {todo ? <span className="sr-only">{t("todoWaiting")}</span> : null}
+          {critical ? <span className="sr-only">{t("criticalOpen")}</span> : null}
         </Badge>
-      ) : todo ? (
+      ) : critical ? (
         <span
           role="img"
-          aria-label={t("todoWaiting")}
+          aria-label={t("criticalOpen")}
           className="pointer-events-none absolute top-1 right-1 size-2.5 rounded-full bg-kumo-danger ring-2 ring-kumo-base"
         />
       ) : null}
@@ -39,10 +49,13 @@ export function NoticeBell() {
   const t = useTranslations("notices");
   const counts = useNoticeCounts();
   const marks = useNoticeMarks();
+  const actionsOf = useNoticeActions();
   const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<NoticeTab | null>(null);
-  const first: NoticeTab = (counts.data?.todo ?? 0) > 0 ? "todo" : (counts.data?.unread ?? 0) > 0 ? "unread" : "all";
+  const [picked, setPicked] = useState<NoticeStatus | null>(null);
+  const first: NoticeStatus = (counts.data?.action ?? 0) > 0 ? "action" : (counts.data?.unread ?? 0) > 0 ? "unread" : "all";
   const tab = picked ?? first;
+  const listed = useBellNotices(tab, open);
+  const unreadHere = tab === "action" ? (listed.data ?? []).some((one) => one.readAt === null && one.leftAt === null) : (counts.data?.unread ?? 0) > 0;
 
   // The first tab with something in it once the counts are in; it then stays while they move under the reader.
   useEffect(() => {
@@ -51,7 +64,8 @@ export function NoticeBell() {
     }
   }, [open, picked, counts.data, first]);
 
-  const counted = (one: NoticeTab) => (one === "todo" ? counts.data?.todo : one === "unread" ? counts.data?.unread : undefined);
+  const counted = (status: NoticeStatus) => (status === "action" ? counts.data?.action : status === "unread" ? counts.data?.unread : undefined);
+
   return (
     <>
       <span className="md:hidden">
@@ -79,23 +93,23 @@ export function NoticeBell() {
                 variant="segmented"
                 size="sm"
                 value={tab}
-                onValueChange={(next) => setPicked(next as NoticeTab)}
-                tabs={NOTICE_TABS.map((one) => ({
-                  value: one,
+                onValueChange={(next) => setPicked(next as NoticeStatus)}
+                tabs={TABS.map((status) => ({
+                  value: status,
                   label: (
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                      {t(`tab_${one}`)}
-                      {counted(one) ? <span className="text-kumo-subtle tabular-nums">{counted(one)}</span> : null}
+                      {t(TAB_KEY[status])}
+                      {counted(status) ? <span className="text-kumo-subtle tabular-nums">{counted(status)}</span> : null}
                     </span>
                   ),
                 }))}
               />
             </div>
-            <NoticeList tab={tab} onGo={() => setOpen(false)} />
+            <NoticeList status={tab} onGo={() => setOpen(false)} actionsOf={actionsOf} />
             <div className="flex items-center justify-between gap-2 border-t border-kumo-hairline px-2 py-2">
-              {(counts.data?.unread ?? 0) > 0 ? (
-                <Button variant="ghost" size="sm" loading={marks.readAll.isPending} onClick={() => marks.readAll.mutate()}>
-                  {t("readAll")}
+              {unreadHere ? (
+                <Button variant="ghost" size="sm" loading={marks.isPending} onClick={() => marks.mutate({ action: "read", filter: { status: tab } })}>
+                  {t("markAll")}
                 </Button>
               ) : (
                 <span />

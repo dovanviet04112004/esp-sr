@@ -119,14 +119,16 @@ export const ROLLOUT_KEYS = {
 
 const EVENTS_KEPT = 12;
 
-// The right column and the home cards name a few boards and leave the rest to the list's filter.
-/** The query keys of the bell and /notifications; a socket's notification news rereads them. */
+/** The query keys of the bell, /notifications and Settings; a socket's notice news rereads them (KEHOACH 10.11). */
 export const NOTICE_KEYS = {
   all: ["notifications"] as const,
-  list: (tab: string) => ["notifications", "list", tab] as const,
+  page: (filter: string) => ["notifications", "page", filter] as const,
+  bell: (status: string) => ["notifications", "bell", status] as const,
   counts: ["notifications", "counts"] as const,
+  prefs: ["notifications", "preferences"] as const,
 };
 
+// The right column and the home cards name a few boards and leave the rest to the list's filter.
 export const FEW_DEVICES = 5;
 
 /** A few boards of one filter, read like the list itself, for a card that leads to that filter (KEHOACH 10.12). */
@@ -178,6 +180,7 @@ let reread: ReturnType<typeof setTimeout> | undefined;
 let capturesReread: ReturnType<typeof setTimeout> | undefined;
 let rolloutsReread: ReturnType<typeof setTimeout> | undefined;
 let samplesReread: ReturnType<typeof setTimeout> | undefined;
+let noticesReread: ReturnType<typeof setTimeout> | undefined;
 // Each board's registry state and link as the last news gave them; a heartbeat that changes neither moves no row.
 const standing = new Map<string, string>();
 
@@ -190,6 +193,8 @@ whenAccountLeft(() => {
   rolloutsReread = undefined;
   clearTimeout(samplesReread);
   samplesReread = undefined;
+  clearTimeout(noticesReread);
+  noticesReread = undefined;
   standing.clear();
   everLive = false;
 });
@@ -217,6 +222,14 @@ function onSample(cache: QueryClient): void {
   samplesReread ??= setTimeout(() => {
     samplesReread = undefined;
     void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all });
+  }, kSampleRereadMs);
+}
+
+// Notice news names only references (KEHOACH 10.11): the bell and the page read again, gathered in a short beat.
+function onNotice(cache: QueryClient): void {
+  noticesReread ??= setTimeout(() => {
+    noticesReread = undefined;
+    void cache.invalidateQueries({ queryKey: NOTICE_KEYS.all });
   }, kSampleRereadMs);
 }
 
@@ -300,7 +313,7 @@ export function useLiveFeed(): void {
     socket.on("capture", () => onCapture(cache));
     socket.on("rollout", () => onRollout(cache));
     socket.on("sample", () => onSample(cache));
-    socket.on("notification", () => void cache.invalidateQueries({ queryKey: NOTICE_KEYS.all }));
+    socket.on("notice", () => onNotice(cache));
     return () => {
       socket.close();
     };

@@ -15,7 +15,6 @@ export interface GroupRow {
   id: string;
   name: string;
   boards: number;
-  rules: number;
 }
 
 /** The query key of the groups; changing one rereads them and the device list. */
@@ -119,7 +118,7 @@ export function useDropFromGroup(group: GroupRow | undefined, onDone: () => void
   });
 }
 
-/** The right column's card of the group the list is filtered to: its boards, the rules watching it, rename and delete. */
+/** The right column's card of the group the list is filtered to: its boards, rename and delete. */
 export function GroupCard({ group, onGone }: { group: GroupRow; onGone: () => void }) {
   const t = useTranslations("devices");
   const [renaming, setRenaming] = useState(false);
@@ -127,26 +126,14 @@ export function GroupCard({ group, onGone }: { group: GroupRow; onGone: () => vo
   return (
     <AsideCard title={t("groupCard", { name: group.name })}>
       <div className="flex flex-col gap-3">
-        <Facts
-          rows={[
-            [t("groupBoards"), String(group.boards)],
-            [t("groupRules"), String(group.rules)],
-          ]}
-        />
+        <Facts rows={[[t("groupBoards"), String(group.boards)]]} />
         <div className="flex flex-col gap-2">
           <Button variant="secondary" icon={PencilSimpleIcon} className="w-full justify-start" onClick={() => setRenaming(true)}>
             {t("groupRename")}
           </Button>
-          <Button
-            variant="secondary-destructive"
-            icon={TrashIcon}
-            className="w-full justify-start"
-            disabled={group.rules > 0}
-            onClick={() => setRemoving(true)}
-          >
+          <Button variant="secondary-destructive" icon={TrashIcon} className="w-full justify-start" onClick={() => setRemoving(true)}>
             {t("groupRemove")}
           </Button>
-          {group.rules > 0 ? <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("groupInUse")}</p> : null}
         </div>
       </div>
       {renaming ? <RenameGroup group={group} onClose={() => setRenaming(false)} /> : null}

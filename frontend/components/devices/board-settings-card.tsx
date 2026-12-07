@@ -76,7 +76,7 @@ export function BoardSettingsCard({ device }: { device: DeviceDetail }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <BoardCard title={t("title")} summary={summary}>
+    <BoardCard title={t("title")} summary={summary} section="settings">
       <div className="flex flex-col gap-5">
         {offline ? <Banner variant="alert" icon={<WarningCircleIcon weight="fill" />} title={t("offline")} /> : null}
         <Volume device={device} disabled={offline} />

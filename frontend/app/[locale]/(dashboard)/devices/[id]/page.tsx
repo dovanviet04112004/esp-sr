@@ -2,10 +2,10 @@
 
 import { Button } from "@cloudflare/kumo";
 import { CheckIcon, LinkSimpleIcon, PencilSimpleIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { LatestCaptureCard } from "@/components/captures/capture-grid";
 import {
@@ -34,7 +34,7 @@ import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
-import { DEVICE_KEYS, type DeviceDetail } from "@/lib/socket";
+import { DEVICE_KEYS, NOTICE_KEYS, type DeviceDetail } from "@/lib/socket";
 
 const kFactRows = 6;
 
@@ -51,6 +51,15 @@ function Device() {
   const [configuring, setConfiguring] = useState(false);
   const device = useQuery({ queryKey: DEVICE_KEYS.one(id), queryFn: () => api<DeviceDetail>(`/devices/${id}`) });
   const held = device.data;
+  const cache = useQueryClient();
+
+  // Opening a board reads the reader's notices about it, quietly (KEHOACH 10.11).
+  useEffect(() => {
+    api<{ changed: number }>("/notifications/read", { method: "POST", json: { deviceId: id } }).then(
+      (marked) => marked.changed > 0 && void cache.invalidateQueries({ queryKey: NOTICE_KEYS.all }),
+      () => undefined,
+    );
+  }, [id, cache]);
   useCrumb(held ? (held.name ?? held.deviceId) : isGone(device.error) ? common("goneTitle") : device.isError ? id : undefined);
 
   if (device.isError) {

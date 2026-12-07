@@ -1,7 +1,6 @@
 import type { Icon as IconType } from "@phosphor-icons/react";
 import {
   BellIcon,
-  BellRingingIcon,
   CameraIcon,
   CpuIcon,
   DatabaseIcon,
@@ -95,7 +94,6 @@ const NAV: NavGroup[] = [
       { href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, badge: "pending" },
       { href: "/captures", key: "captures", icon: CameraIcon, roles: EVERYONE },
       { href: "/releases", key: "releases", icon: RocketLaunchIcon, roles: STAFF },
-      { href: "/rules", key: "rules", short: "rulesShort", icon: BellRingingIcon, roles: EVERYONE },
     ],
   },
   {
@@ -236,9 +234,9 @@ export function homeFor(_role: Role): string {
   return "/overview";
 }
 
-// At most five slots, and a user's five are all their screens (KEHOACH 10.12): staff trade the fifth for "More".
+// At most five slots; a user's three are all their screens, the bell and the account menu hold the rest (KEHOACH 10.12).
 const TABS: Record<Role, string[]> = {
-  USER: ["/overview", "/devices", "/captures", "/rules"],
+  USER: ["/overview", "/devices", "/captures"],
   ENGINEER: ["/overview", "/record", "/devices", "/training"],
   ADMIN: ["/overview", "/devices", "/training", "/releases"],
 };

@@ -357,7 +357,7 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
       ? t("boardBroke")
       : t("boardNewer", { parts: waiting.map((one) => partName(one.release)).join(" · ") });
   return (
-    <BoardCard title={t("boardTitle")} summary={summary}>
+    <BoardCard title={t("boardTitle")} summary={summary} section="update">
       <div className="flex flex-col gap-4">
         <p className="m-0 text-pretty text-kumo-subtle">{t("boardLead")}</p>
         {body}

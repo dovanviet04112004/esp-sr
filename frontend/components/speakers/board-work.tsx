@@ -180,6 +180,7 @@ export function BoardRecordersCard({ deviceId, board, staff, owned }: { deviceId
     <BoardCard
       title={t("boardTitle")}
       summary={summary}
+      section="recorders"
       action={
         staff && owned ? (
           <Button variant="secondary" size="sm" icon={MicrophoneIcon} onClick={() => router.push(`/record/give?device=${encodeURIComponent(deviceId)}`)}>
