@@ -49,7 +49,7 @@ const kDayS = 86_400;
 // GPS fixes come as degrees × 1e7 and the IMU temperature as °C × 10, as contracts/schema/sensors.schema.json says.
 const kE7 = 1e7;
 const kE1 = 10;
-const kOsmZoom = 17;
+const kMapsSearch = "https://www.google.com/maps/search/?api=1&query=";
 
 type Held = Record<string, unknown> | null;
 
@@ -492,7 +492,7 @@ export function SensorFacts({ sensors }: { sensors: Record<string, unknown> | nu
           place ? (
             <a
               key="gps"
-              href={`https://www.openstreetmap.org/?mlat=${lat! / kE7}&mlon=${lon! / kE7}#map=${kOsmZoom}/${lat! / kE7}/${lon! / kE7}`}
+              href={kMapsSearch + encodeURIComponent(`${lat! / kE7},${lon! / kE7}`)}
               target="_blank"
               rel="noreferrer"
               className="text-kumo-link hover:underline"
