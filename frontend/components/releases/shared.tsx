@@ -9,6 +9,31 @@ import { Link } from "@/i18n/navigation";
 export const RELEASE_KINDS = ["FIRMWARE", "MODELS", "VISION"] as const;
 export type ReleaseKind = (typeof RELEASE_KINDS)[number];
 
+/** How an offer of a release stands for a board, as the api reads it from the board's reports (KEHOACH 10.10). */
+export type RolloutState = "DONE" | "WAITING" | "EXPIRED" | "UPDATING" | "STUCK" | "ROLLED_BACK" | "FAILED" | "INTERRUPTED";
+
+// A state the api gains fails typecheck here until it has a label.
+const STATE_LABEL = {
+  DONE: "state_DONE",
+  WAITING: "state_WAITING",
+  EXPIRED: "state_EXPIRED",
+  UPDATING: "state_UPDATING",
+  STUCK: "state_STUCK",
+  ROLLED_BACK: "state_ROLLED_BACK",
+  FAILED: "state_FAILED",
+  INTERRUPTED: "state_INTERRUPTED",
+} as const satisfies Record<RolloutState, string>;
+
+function isRolloutState(code: string): code is RolloutState {
+  return code in STATE_LABEL;
+}
+
+/** An offer's state in a few words; a code this web does not know yet reads as itself. */
+export function useRolloutStateName(): (state: string) => string {
+  const t = useTranslations("rollouts");
+  return (state) => (isRolloutState(state) ? t(STATE_LABEL[state]) : state);
+}
+
 export interface ReleaseRow {
   id: string;
   /** Boards taken in, of its chip and board, that run it by their last report. */

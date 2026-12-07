@@ -6,6 +6,7 @@ import { useFormatter, useNow, useTranslations } from "next-intl";
 
 import type { RowAction } from "@/components/tables/data-table";
 import { useNotify } from "@/components/ui/notify";
+import { useRolloutStateName } from "@/components/releases/shared";
 import { StatePill, type Tone } from "@/components/ui/pill";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
@@ -52,6 +53,7 @@ export function useNoticeWords() {
   const rollouts = useTranslations("rollouts");
   const releases = useTranslations("releases");
   const system = useTranslations("system");
+  const stateName = useRolloutStateName();
   const format = useFormatter();
   const now = useNow({ updateInterval: kTickMs });
   const userId = useSession().user?.id ?? null;
@@ -108,8 +110,12 @@ export function useNoticeWords() {
           return texted(notice, "stage") === "OFFERED" ? t("aboutUpdateOffered") : texted(notice, "stage") === "FAILED" ? t("aboutUpdateFailed") : null;
         case "UPDATE_FAILED": {
           const result = texted(notice, "result");
-          const state = named(rollouts, `state_${texted(notice, "state")}`, texted(notice, "state"));
-          return rollouts.has(`ota_${result}` as never) ? `${state} · ${rollouts(`ota_${result}` as never)}` : state;
+          const reason = rollouts.has(`ota_${result}` as never) ? rollouts(`ota_${result}` as never) : null;
+          if (texted(notice, "state") === "STUCK") {
+            return reason ? t("aboutStuckTry", { reason }) : t("aboutStuckNoTry");
+          }
+          const state = stateName(texted(notice, "state"));
+          return reason ? `${state} · ${reason}` : state;
         }
         case "CAPTURE_STUCK":
           return t("aboutStuck");

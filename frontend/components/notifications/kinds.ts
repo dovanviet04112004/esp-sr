@@ -103,6 +103,7 @@ export type NoticeSentence =
   | "line_BOARD_UPDATE_FAILED"
   | "label_UPDATE_FAILED"
   | "line_UPDATE_FAILED"
+  | "line_UPDATE_FAILED_STUCK"
   | "label_BOARD_PENDING"
   | "line_BOARD_PENDING"
   | "label_BOARD_CLAIMED"
@@ -245,7 +246,7 @@ export const NOTICE_LOOK: Record<NoticeKind, KindLook> = {
     icon: XCircleIcon,
     category: "BOARDS",
     label: "label_UPDATE_FAILED",
-    line: () => "line_UPDATE_FAILED",
+    line: (notice) => (fact(notice, "state") === "STUCK" ? "line_UPDATE_FAILED_STUCK" : "line_UPDATE_FAILED"),
     path: (notice) => boardAt(notice, "update"),
   },
   BOARD_PENDING: {

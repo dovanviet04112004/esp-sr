@@ -1,14 +1,14 @@
 "use client";
 
-import { Banner, Button, LayerDialog, Loader } from "@cloudflare/kumo";
+import { Banner, Button, LayerDialog, Loader, Meter } from "@cloudflare/kumo";
 import { ArrowsClockwiseIcon, CheckCircleIcon, NotepadIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useNow, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 
 import { BoardCard } from "@/components/devices/device-cards";
-import { CHIP_NAME } from "@/components/devices/shared";
-import type { ReleaseKind } from "@/components/releases/shared";
+import { CHIP_NAME, useSeen } from "@/components/devices/shared";
+import type { ReleaseKind, RolloutState } from "@/components/releases/shared";
 import { useNotify } from "@/components/ui/notify";
 import { AsideCard, DeskOnlyLine, useDeskOnly, usePhone } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
@@ -17,7 +17,6 @@ import { api } from "@/lib/api";
 import { useCodeWords } from "@/lib/fault";
 import { DEVICE_KEYS, ROLLOUT_KEYS, type DeviceDetail } from "@/lib/socket";
 
-export type RolloutState = "DONE" | "WAITING" | "EXPIRED" | "UPDATING" | "ROLLED_BACK" | "FAILED" | "INTERRUPTED";
 
 export interface ReleaseBrief {
   id: string;
@@ -37,6 +36,12 @@ interface Offer {
   reason: string | null;
   busy: boolean;
   offeredAt: string;
+  /** How much of the image the recovery app has written in its current try, 0..100; UPDATING and STUCK only. */
+  progressPct: number | null;
+  /** The board took the offer and has been offline since, as a recovery app without Wi-Fi leaves it. */
+  offline: boolean;
+  /** When the board first reported from the recovery app in this update. */
+  recoverySince: string | null;
 }
 
 /** One chip and board that has releases: its newest of each kind, and how its boards stand against them. */
@@ -270,24 +275,61 @@ export function LatestReleasesCard({ group }: { group?: { id: string; name: stri
   );
 }
 
-/** The sentence about a board's newest offer, from waiting on it to how it ended. */
-function useOfferSentence(): (offer: Offer) => string {
+const kSecondMs = 1_000;
+const kMinuteMs = 60_000;
+// Below this a wait reads in seconds, as face attendance's otaBusy counts them; above it in minutes.
+const kSecondsShownMs = 120_000;
+
+function sinceMs(iso: string | null, now: number): number {
+  return iso ? Math.max(0, now - Date.parse(iso)) : 0;
+}
+
+/** The sentences about a board's newest offer, from waiting on it to how it ended, as face attendance's update card says
+ *  them, with how long the board has been at it (KEHOACH 7.6, 10.10). */
+function useOfferSentence(): (offer: Offer, now: number, lastSeenAt: string | null) => string {
   const t = useTranslations("rollouts");
   const r = useTranslations("releases");
   const format = useFormatter();
   const reasonOf = useOtaReason();
-  return (offer) => {
+  const seen = useSeen();
+  const elapsed = (ms: number) =>
+    ms < kSecondsShownMs ? t("elapsedSeconds", { seconds: Math.round(ms / kSecondMs) }) : t("elapsedMinutes", { minutes: Math.floor(ms / kMinuteMs) });
+  return (offer, now, lastSeenAt) => {
     const what = { kind: r(`kind_${offer.release.kind}`), version: offer.release.version };
     const at = format.dateTime(new Date(offer.offeredAt), { dateStyle: "short", timeStyle: "short" });
+    const pct = offer.progressPct;
+    const reason = offer.reason ? reasonOf(offer.reason) : null;
+    if (offer.offline && (offer.state === "WAITING" || offer.state === "UPDATING" || offer.state === "STUCK")) {
+      return t("sayLost", { ...what, ago: seen(lastSeenAt) });
+    }
     switch (offer.state) {
       case "WAITING":
-        return offer.busy ? t("sayWaitingBusy", { ...what, at }) : t("sayWaitingStalled", { ...what, at });
-      case "UPDATING":
-        return offer.reason ? t("sayUpdatingAgain", { ...what, reason: reasonOf(offer.reason) }) : t("sayUpdating", what);
+        return offer.busy ? `${t("sayWaitingBusy", { ...what, at })} ${elapsed(sinceMs(offer.offeredAt, now))}` : t("sayWaitingStalled", { ...what, at });
+      case "UPDATING": {
+        const doing =
+          reason === null
+            ? pct === null
+              ? t("sayUpdating", what)
+              : t("sayUpdatingPct", { ...what, pct })
+            : pct === null
+              ? t("sayUpdatingAgain", { ...what, reason })
+              : t("sayUpdatingAgainPct", { ...what, reason, pct });
+        return offer.recoverySince ? `${doing} ${elapsed(sinceMs(offer.recoverySince, now))}` : doing;
+      }
+      case "STUCK": {
+        const minutes = Math.floor(sinceMs(offer.recoverySince ?? offer.offeredAt, now) / kMinuteMs);
+        return reason === null ? t("saySTUCKNoTry", { ...what, minutes }) : t("saySTUCK", { ...what, minutes, reason });
+      }
       case "FAILED":
-        return t("sayFailed", { ...what, reason: reasonOf(offer.reason ?? "") });
-      default:
-        return t(`say${offer.state}`, what);
+        return t("sayFailed", { ...what, reason: reason ?? "" });
+      case "DONE":
+        return t("sayDONE", what);
+      case "EXPIRED":
+        return t("sayEXPIRED", what);
+      case "ROLLED_BACK":
+        return t("sayROLLED_BACK", what);
+      case "INTERRUPTED":
+        return t("sayINTERRUPTED", what);
     }
   };
 }
@@ -313,7 +355,10 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
   const held = update.data;
   const waiting = (held?.newest ?? []).filter((one) => one.refusal !== RUNNING);
   const offer = held?.offer ?? null;
-  const going = offer !== null && (offer.state === "UPDATING" || (offer.state === "WAITING" && offer.busy));
+  // A board that took the offer and dropped off is neither moving nor done: it waits for Wi-Fi in the recovery app.
+  const lost = offer !== null && offer.offline && (offer.state === "WAITING" || offer.state === "UPDATING" || offer.state === "STUCK");
+  const going = offer !== null && !lost && (offer.state === "UPDATING" || (offer.state === "WAITING" && offer.busy));
+  const now = useNow({ updateInterval: going ? kSecondMs : kMinuteMs }).getTime();
   const blocked = waiting[0]?.refusal && waiting[0].refusal !== "OTA_IN_PROGRESS" && waiting[0].refusal !== "DEVICE_OFFLINE" ? waiting[0].refusal : null;
   const again = offer !== null && offer.state !== "DONE" && waiting.some((one) => one.release.id === offer.release.id);
   const label = going
@@ -324,9 +369,10 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
         ? t("boardRetry")
         : t("boardUpdate");
 
-  const broke = offer?.state === "FAILED" || offer?.state === "ROLLED_BACK";
+  const stuck = offer?.state === "STUCK";
+  const broke = offer?.state === "FAILED" || offer?.state === "ROLLED_BACK" || stuck;
   // Only when there is something to do: a board on the newest release shows its versions in Thông tin (KEHOACH 10.12).
-  if (!held || (waiting.length === 0 && !going && !broke)) {
+  if (!held || (waiting.length === 0 && !going && !broke && !lost)) {
     return null;
   }
   let body: ReactNode = null;
@@ -352,12 +398,27 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
     );
   }
 
-  const told = offer ? [sentence(offer), held?.next && going ? t("boardNext", { kind: partName(held.next) }) : null].filter(Boolean).join(" ") : null;
-  const summary = going
-    ? t("boardUpdating")
-    : broke
-      ? t("boardBroke")
-      : t("boardNewer", { parts: waiting.map((one) => partName(one.release)).join(" · ") });
+  const told = offer
+    ? [
+        sentence(offer, now, device.lastSeenAt),
+        stuck && !lost ? t("stuckNext") : null,
+        held?.next && going ? t("boardNext", { kind: partName(held.next) }) : null,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : null;
+  const percent = offer && going && offer.state === "UPDATING" ? offer.progressPct : null;
+  const summary = lost
+    ? t("boardLost")
+    : going
+      ? percent === null
+        ? t("boardUpdating")
+        : t("boardUpdatingPct", { pct: percent })
+      : stuck
+        ? t("boardStuck")
+        : broke
+          ? t("boardBroke")
+          : t("boardNewer", { parts: waiting.map((one) => partName(one.release)).join(" · ") });
   return (
     <BoardCard title={t("boardTitle")} summary={summary} section="update">
       <div className="flex flex-col gap-4">
@@ -365,9 +426,9 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
         {body}
         {offer && told ? (
           <Banner
-            variant={broke ? "error" : going || offer.state === "DONE" ? "default" : "alert"}
+            variant={broke && !lost ? "error" : going || offer.state === "DONE" ? "default" : "alert"}
             icon={
-              broke ? (
+              broke && !lost ? (
                 <WarningCircleIcon weight="fill" />
               ) : going ? (
                 <Loader size="sm" />
@@ -381,6 +442,7 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
             className="text-pretty"
           />
         ) : null}
+        {percent === null ? null : <Meter label={t("progressLabel")} value={percent} showValue />}
       </div>
     </BoardCard>
   );
