@@ -3,6 +3,7 @@
 // Regenerate: python3 tools/gen_contracts.py
 
 export * from "./ack.js";
+export * from "./board_ticket.js";
 export * from "./capture.js";
 export * from "./claim_ask.js";
 export * from "./claim_offer.js";

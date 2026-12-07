@@ -5,6 +5,7 @@
 import type { ZodType } from "zod";
 
 import { ackSchema } from "./ack.js";
+import { boardTicketSchema } from "./board_ticket.js";
 import { claimAskSchema } from "./claim_ask.js";
 import { claimOfferSchema } from "./claim_offer.js";
 import { commandSetSchema } from "./command_set.js";
@@ -48,6 +49,7 @@ export type TopicId =
   | "ota"
   | "claim_ask"
   | "claim_offer"
+  | "ticket"
   | "recorder_ask"
   | "recorder_answer"
   | "sample_plan"
@@ -83,6 +85,7 @@ export const TOPICS = {
   ota: { id: "ota", path: "sr/{deviceId}/down/ota", direction: "down", qos: 1, retain: false, will: false, schema: otaManifestSchema },
   claim_ask: { id: "claim_ask", path: "sr/{deviceId}/up/claim", direction: "up", qos: 1, retain: false, will: false, schema: claimAskSchema },
   claim_offer: { id: "claim_offer", path: "sr/{deviceId}/down/claim", direction: "down", qos: 1, retain: false, will: false, schema: claimOfferSchema },
+  ticket: { id: "ticket", path: "sr/{deviceId}/down/ticket", direction: "down", qos: 1, retain: false, will: false, schema: boardTicketSchema },
   recorder_ask: { id: "recorder_ask", path: "sr/{deviceId}/up/recorder", direction: "up", qos: 1, retain: false, will: false, schema: recorderAskSchema },
   recorder_answer: { id: "recorder_answer", path: "sr/{deviceId}/down/recorder", direction: "down", qos: 1, retain: false, will: false, schema: recorderAnswerSchema },
   sample_plan: { id: "sample_plan", path: "sr/{deviceId}/down/sample_plan", direction: "down", qos: 1, retain: true, will: false, schema: samplePlanSchema },

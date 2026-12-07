@@ -3,6 +3,7 @@
 // Regenerate: python3 tools/gen_contracts.py
 
 export * from "./ack";
+export * from "./board_ticket";
 export * from "./capture";
 export * from "./claim_ask";
 export * from "./claim_offer";

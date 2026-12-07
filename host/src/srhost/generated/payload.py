@@ -9,6 +9,12 @@ class Ack(TypedDict):
     boot: int
     captureSeq: int
 
+
+
+class BoardTicket(TypedDict):
+    token: str
+    expiresAt: int
+
 CaptureMode = Literal['PHOTO', 'DETECT', 'JOURNAL', 'SAMPLE']
 
 
@@ -609,6 +615,20 @@ SCHEMAS: dict[str, dict] = {
      'required': ['boot', 'captureSeq'],
      'properties': {'boot': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'captureSeq': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295}}},
+    'board_ticket': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/board_ticket',
+     'title': 'board_ticket',
+     'description': "The board's own broker ticket (KEHOACH 10.6): a JWT the api signed for this deviceId, kept in "
+                    'NVS device/mqtt_pass and used as the MQTT password from the next connect; expiresAt in Unix '
+                    'seconds.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['token', 'expiresAt'],
+     'properties': {'token': {'type': 'string',
+                              'minLength': 16,
+                              'maxLength': 512,
+                              'pattern': '^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$'},
+                    'expiresAt': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295}}},
     'capture': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/capture',
      'title': 'capture',

@@ -37,12 +37,13 @@ typedef enum {
     GEN_TOPIC_OTA = 14,
     GEN_TOPIC_CLAIM_ASK = 15,
     GEN_TOPIC_CLAIM_OFFER = 16,
-    GEN_TOPIC_RECORDER_ASK = 17,
-    GEN_TOPIC_RECORDER_ANSWER = 18,
-    GEN_TOPIC_SAMPLE_PLAN = 19,
-    GEN_TOPIC_SAMPLE_RESULT = 20,
-    GEN_TOPIC_WIFI = 21,
-    GEN_TOPIC_COUNT = 22,
+    GEN_TOPIC_TICKET = 17,
+    GEN_TOPIC_RECORDER_ASK = 18,
+    GEN_TOPIC_RECORDER_ANSWER = 19,
+    GEN_TOPIC_SAMPLE_PLAN = 20,
+    GEN_TOPIC_SAMPLE_RESULT = 21,
+    GEN_TOPIC_WIFI = 22,
+    GEN_TOPIC_COUNT = 23,
     GEN_TOPIC_NONE = GEN_TOPIC_COUNT,
 } gen_topic_id_t;
 
@@ -73,6 +74,7 @@ static const gen_topic_info_t GEN_TOPIC_INFO[GEN_TOPIC_COUNT] = {
     [GEN_TOPIC_OTA] = {"sr/", "/down/ota", 1, false, false, false},
     [GEN_TOPIC_CLAIM_ASK] = {"sr/", "/up/claim", 1, false, true, false},
     [GEN_TOPIC_CLAIM_OFFER] = {"sr/", "/down/claim", 1, false, false, false},
+    [GEN_TOPIC_TICKET] = {"sr/", "/down/ticket", 1, false, false, false},
     [GEN_TOPIC_RECORDER_ASK] = {"sr/", "/up/recorder", 1, false, true, false},
     [GEN_TOPIC_RECORDER_ANSWER] = {"sr/", "/down/recorder", 1, false, false, false},
     [GEN_TOPIC_SAMPLE_PLAN] = {"sr/", "/down/sample_plan", 1, true, false, false},
@@ -251,6 +253,14 @@ static inline bool gen_topic_claim_ask(const char *device_id, char *out, size_t 
 static inline bool gen_topic_claim_offer(const char *device_id, char *out, size_t cap)
 {
     return gen_topic_build(GEN_TOPIC_CLAIM_OFFER, device_id, out, cap);
+}
+
+/** gen_topic_build fixed to GEN_TOPIC_TICKET.
+ *  @ctx any | non-blocking | caller owns out
+ */
+static inline bool gen_topic_ticket(const char *device_id, char *out, size_t cap)
+{
+    return gen_topic_build(GEN_TOPIC_TICKET, device_id, out, cap);
 }
 
 /** gen_topic_build fixed to GEN_TOPIC_RECORDER_ASK.

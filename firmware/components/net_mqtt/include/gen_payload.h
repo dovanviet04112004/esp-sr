@@ -185,6 +185,66 @@ static inline void ack_write(const ack_t *in, gen_json_out_t *out)
 
 #define GEN_ACK_TEXT_MAX_BYTES 43 // no string escaped
 
+typedef struct {
+    char token[513];
+    uint32_t expires_at;
+} board_ticket_t;
+
+/** Fill out from a parsed board_ticket object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool board_ticket_from_json(const cJSON *root, board_ticket_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "token");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->token)) { return false; }
+        strcpy(out->token, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "expiresAt");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->expires_at = (uint32_t) item->valuedouble;
+    }
+    return true;
+}
+
+/** Build the JSON object of one board_ticket for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *board_ticket_to_json(const board_ticket_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "token", in->token);
+    cJSON_AddNumberToObject(root, "expiresAt", (double) in->expires_at);
+    return root;
+}
+
+/** Print one board_ticket as board_ticket_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void board_ticket_write(const board_ticket_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "token");
+    gen_json_text(out, in->token);
+    gen_json_key(out, &first, "expiresAt");
+    gen_json_int(out, (int64_t) in->expires_at);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_BOARD_TICKET_TEXT_MAX_BYTES 547 // no string escaped
+
 typedef enum {
     CAPTURE_MODE_PHOTO = 0,
     CAPTURE_MODE_DETECT = 1,

@@ -42,6 +42,7 @@ TOPICS = (
     Topic("ota", "sr/{deviceId}/down/ota", "down", 1, False, "ota_manifest", False),
     Topic("claim_ask", "sr/{deviceId}/up/claim", "up", 1, False, "claim_ask", False),
     Topic("claim_offer", "sr/{deviceId}/down/claim", "down", 1, False, "claim_offer", False),
+    Topic("ticket", "sr/{deviceId}/down/ticket", "down", 1, False, "board_ticket", False),
     Topic("recorder_ask", "sr/{deviceId}/up/recorder", "up", 1, False, "recorder_ask", False),
     Topic("recorder_answer", "sr/{deviceId}/down/recorder", "down", 1, False, "recorder_answer", False),
     Topic("sample_plan", "sr/{deviceId}/down/sample_plan", "down", 1, True, "sample_plan", False),
