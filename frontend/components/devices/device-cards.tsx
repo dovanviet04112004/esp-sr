@@ -44,8 +44,10 @@ import { CHIP_NAME, numberOf } from "./shared";
 const kKiB = 1024;
 const kMiBPerGiB = 1024;
 const kPercent = 100;
+const kMinuteS = 60;
 const kHourS = 3600;
 const kDayS = 86_400;
+const kKmhPerCmS = 0.036;
 // GPS fixes come as degrees × 1e7 and the IMU temperature as °C × 10, as contracts/schema/sensors.schema.json says.
 const kE7 = 1e7;
 const kE1 = 10;
@@ -459,6 +461,7 @@ export function SensorsCard({ device }: { device: DeviceDetail }) {
   const gps = objectOf(device.sensors, "gps");
   const ir = objectOf(device.sensors, "ir");
   const summary = [
+    gps?.hasFix === true && gps.moving === true ? t("motionMoving") : null,
     ir ? (ir.active === true ? t("irActive") : t("irIdle")) : null,
     gps ? t("summarySatellites", { used: numberOf(gps, "satellites") ?? 0 }) : null,
   ]
@@ -469,6 +472,18 @@ export function SensorsCard({ device }: { device: DeviceDetail }) {
       <SensorFacts sensors={device.sensors} />
     </BoardCard>
   );
+}
+
+function heldFor(seconds: number, format: ReturnType<typeof useFormatter>): string {
+  const unit = (value: number, name: string, digits: number) =>
+    format.number(value, { style: "unit", unit: name, unitDisplay: "long", maximumFractionDigits: digits });
+  if (seconds < 2 * kMinuteS) {
+    return unit(seconds, "second", 0);
+  }
+  if (seconds < 2 * kHourS) {
+    return unit(Math.floor(seconds / kMinuteS), "minute", 0);
+  }
+  return seconds < 2 * kDayS ? unit(seconds / kHourS, "hour", 1) : unit(seconds / kDayS, "day", 1);
 }
 
 /** One sensors report as two columns of facts, as the board page and a capture's page show it. */
@@ -484,6 +499,18 @@ export function SensorFacts({ sensors }: { sensors: Record<string, unknown> | nu
   const lon = numberOf(gps, "lonE7");
   const fix = gps?.hasFix === true && lat !== undefined && lon !== undefined;
   const place = fix ? `${(lat / kE7).toFixed(6)}, ${(lon / kE7).toFixed(6)}` : null;
+  const moving = gps?.moving;
+  const speed = numberOf(gps, "speedCmS");
+  const kmh = speed === undefined ? null : format.number(speed * kKmhPerCmS, { style: "unit", unit: "kilometer-per-hour", maximumFractionDigits: 1 });
+  // Older firmware sends no moving flag: the row shows only when the board says which state it is in (KEHOACH 3.19).
+  const motion =
+    !fix || typeof moving !== "boolean"
+      ? null
+      : moving
+        ? kmh === null
+          ? t("motionMoving")
+          : t("motionMovingAt", { speed: kmh })
+        : t("motionStill", { time: heldFor(numberOf(gps, "stillS") ?? 0, format) });
   return (
     <TwoColumns
       left={[
@@ -505,6 +532,7 @@ export function SensorFacts({ sensors }: { sensors: Record<string, unknown> | nu
             common("empty")
           ),
         ],
+        ...(motion === null ? [] : [[t("motion"), motion] as [string, ReactNode]]),
         [
           t("satellites"),
           gps ? t("satellitesValue", { used: numberOf(gps, "satellites") ?? 0, seen: numberOf(gps, "inView") ?? 0 }) : common("empty"),
