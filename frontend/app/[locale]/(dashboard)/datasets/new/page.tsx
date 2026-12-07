@@ -362,7 +362,7 @@ function NewDataset() {
           </Section>
           <Section title={t("splitTitle")} lead={t("splitLead")}>
             <Input
-              label={optional(t("valShare"))}
+              label={t("valShare")}
               inputMode="numeric"
               placeholder={shown ? String(Math.round(shown.valShare * PERCENT)) : undefined}
               value={draft.valPct}
@@ -374,7 +374,7 @@ function NewDataset() {
               }
             />
             <Input
-              label={optional(t("testShare"))}
+              label={t("testShare")}
               inputMode="numeric"
               placeholder={shown ? String(Math.round(shown.testShare * PERCENT)) : undefined}
               value={draft.testPct}
