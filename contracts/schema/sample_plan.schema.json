@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/sample_plan",
   "title": "sample_plan",
-  "description": "The recording work of a board's own page (KEHOACH 10.7): what each person records when the board has work, the people on it, and the next open slots of each one's session, item person indexing people. Retained; version grows with every send; no work is no work.",
+  "description": "The recording work of a board's own page (KEHOACH 10.7): what each person records when the board has work, the board's people with their voice, region and birth year, with or without work, and the next open slots of each one's session, item person indexing people. Retained; version grows with every send; no work is no work.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -68,6 +68,24 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 32
+          },
+          "gender": {
+            "enum": [
+              "MALE",
+              "FEMALE"
+            ]
+          },
+          "region": {
+            "enum": [
+              "BAC",
+              "TRUNG",
+              "NAM"
+            ]
+          },
+          "birthYear": {
+            "type": "integer",
+            "minimum": 1900,
+            "maximum": 2100
           }
         }
       }

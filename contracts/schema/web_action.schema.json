@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/web_action",
   "title": "web_action",
-  "description": "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs; sign somebody up to record the board's work; scan for Wi-Fi, join a network or forget a remembered one; ask for the claim link; change one setting; and on an S31 board search for, pair or forget a Bluetooth headset. Once the board has a settings password, every op but RECORD, STOP and SIGN_UP carries the token of web_session.",
+  "description": "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs; add, edit or remove one of the board's people; scan for Wi-Fi, join a network or forget a remembered one; ask for the claim link; change one setting; and on an S31 board search for, pair or forget a Bluetooth headset. Once the board has a settings password, every op but RECORD and STOP carries the token of web_session.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,7 +13,9 @@
       "enum": [
         "RECORD",
         "STOP",
-        "SIGN_UP",
+        "PERSON_ADD",
+        "PERSON_EDIT",
+        "PERSON_REMOVE",
         "SCAN",
         "JOIN",
         "FORGET",
@@ -58,6 +60,11 @@
       "type": "string",
       "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$",
       "maxLength": 17
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^spk_[0-9]{3,5}$",
+      "maxLength": 9
     },
     "name": {
       "type": "string",
@@ -105,7 +112,7 @@
       "if": {
         "properties": {
           "op": {
-            "const": "SIGN_UP"
+            "const": "PERSON_ADD"
           }
         }
       },
@@ -115,6 +122,37 @@
           "gender",
           "region",
           "consent"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "PERSON_EDIT"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "code",
+          "name",
+          "gender",
+          "region"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "PERSON_REMOVE"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "code"
         ]
       }
     },

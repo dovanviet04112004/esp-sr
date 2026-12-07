@@ -214,23 +214,28 @@ class Record(TypedDict):
     detections: NotRequired["Detections"]
     sensors: NotRequired["Sensors"]
 
-RecorderAnswerState = Literal['ADDED', 'DONE', 'FULL', 'NO_WORK', 'REFUSED']
+RecorderAnswerOp = Literal['ADD', 'EDIT', 'REMOVE']
+RecorderAnswerState = Literal['ADDED', 'EDITED', 'REMOVED', 'FULL', 'NOT_FOUND', 'NO_OWNER', 'REFUSED']
 
 
 class RecorderAnswer(TypedDict):
+    op: RecorderAnswerOp
     state: RecorderAnswerState
     code: NotRequired[str]
 
+RecorderAskOp = Literal['ADD', 'EDIT', 'REMOVE']
 RecorderAskGender = Literal['MALE', 'FEMALE']
 RecorderAskRegion = Literal['BAC', 'TRUNG', 'NAM']
 
 
 class RecorderAsk(TypedDict):
-    name: str
-    gender: RecorderAskGender
-    region: RecorderAskRegion
+    op: RecorderAskOp
+    code: NotRequired[str]
+    name: NotRequired[str]
+    gender: NotRequired[RecorderAskGender]
+    region: NotRequired[RecorderAskRegion]
     birthYear: NotRequired[int]
-    consent: bool
+    consent: NotRequired[bool]
 
 
 
@@ -251,11 +256,16 @@ class SamplePlanWork(TypedDict):
     styles: int
     takes: int
 
+SamplePlanPeopleItemGender = Literal['MALE', 'FEMALE']
+SamplePlanPeopleItemRegion = Literal['BAC', 'TRUNG', 'NAM']
 
 
 class SamplePlanPeopleItem(TypedDict):
     code: str
     name: str
+    gender: NotRequired[SamplePlanPeopleItemGender]
+    region: NotRequired[SamplePlanPeopleItemRegion]
+    birthYear: NotRequired[int]
 
 SamplePlanItemsItemStyle = Literal['NORMAL', 'LOUD', 'SOFT', 'LOW_PITCH', 'HIGH_PITCH', 'FAR', 'NEAR']
 
@@ -374,7 +384,7 @@ class Transcript(TypedDict):
     segments: list[TranscriptSegmentsItem]
     words: list[TranscriptWordsItem]
 
-WebActionOp = Literal['RECORD', 'STOP', 'SIGN_UP', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_FORGET']
+WebActionOp = Literal['RECORD', 'STOP', 'PERSON_ADD', 'PERSON_EDIT', 'PERSON_REMOVE', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_FORGET']
 WebActionKey = Literal['VOLUME']
 WebActionGender = Literal['MALE', 'FEMALE']
 WebActionRegion = Literal['BAC', 'TRUNG', 'NAM']
@@ -389,6 +399,7 @@ class WebAction(TypedDict):
     key: NotRequired[WebActionKey]
     value: NotRequired[int]
     address: NotRequired[str]
+    code: NotRequired[str]
     name: NotRequired[str]
     gender: NotRequired[WebActionGender]
     region: NotRequired[WebActionRegion]
@@ -475,11 +486,13 @@ class WebStateClaim(TypedDict):
     url: NotRequired[str]
     expiresInS: NotRequired[int]
 
-WebStateSignUpState = Literal['ASKING', 'ADDED', 'DONE', 'FULL', 'NO_WORK', 'REFUSED', 'FAILED']
+WebStatePersonOp = Literal['ADD', 'EDIT', 'REMOVE']
+WebStatePersonState = Literal['ASKING', 'ADDED', 'EDITED', 'REMOVED', 'FULL', 'NOT_FOUND', 'NO_OWNER', 'REFUSED', 'FAILED']
 
 
-class WebStateSignUp(TypedDict):
-    state: WebStateSignUpState
+class WebStatePerson(TypedDict):
+    op: WebStatePersonOp
+    state: WebStatePersonState
     code: NotRequired[str]
 
 
@@ -520,7 +533,7 @@ class WebState(TypedDict):
     wifi: WebStateWifi
     networks: NotRequired[list[WebStateNetworksItem]]
     claim: NotRequired[WebStateClaim]
-    signUp: NotRequired[WebStateSignUp]
+    person: NotRequired[WebStatePerson]
     settings: WebStateSettings
     status: WebStateStatus
     headset: NotRequired[WebStateHeadset]
@@ -923,31 +936,42 @@ SCHEMAS: dict[str, dict] = {
     'recorder_answer': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/recorder_answer',
      'title': 'recorder_answer',
-     'description': "The server's answer to recorder_ask (KEHOACH 10.7): ADDED with the person's code once they "
-                    "are on the board's work, DONE when their part of this work is closed, FULL when eight people "
-                    'are on it, NO_WORK when the board has none, REFUSED when the ask breaks the rules; never a '
-                    'sentence for a reader.',
+     'description': "The server's answer to recorder_ask (KEHOACH 10.7), with the op it answers: ADDED with the "
+                    "person's code, EDITED, REMOVED, FULL when the board has eight people, NOT_FOUND when the code "
+                    "is not one of the board's people, NO_OWNER when the board is linked to no account, REFUSED "
+                    'when the ask breaks the rules; never a sentence for a reader.',
      'type': 'object',
      'additionalProperties': False,
-     'required': ['state'],
-     'properties': {'state': {'enum': ['ADDED', 'DONE', 'FULL', 'NO_WORK', 'REFUSED']},
+     'required': ['op', 'state'],
+     'properties': {'op': {'enum': ['ADD', 'EDIT', 'REMOVE']},
+                    'state': {'enum': ['ADDED', 'EDITED', 'REMOVED', 'FULL', 'NOT_FOUND', 'NO_OWNER', 'REFUSED']},
                     'code': {'type': 'string', 'pattern': '^spk_[0-9]{3,5}$', 'maxLength': 9}},
      'allOf': [{'if': {'properties': {'state': {'const': 'ADDED'}}, 'required': ['state']},
                 'then': {'required': ['code']}}]},
     'recorder_ask': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/recorder_ask',
      'title': 'recorder_ask',
-     'description': "Somebody standing at a board signs up on its own page to record the board's work (KEHOACH "
-                    '10.7): their name, a male or female voice, the region they speak with, their birth year when '
-                    'given, and whether they ticked the consent; the server answers with recorder_answer.',
+     'description': "The owner keeps a board's people on its own page, behind the settings password (KEHOACH "
+                    '10.7): ADD a person with their name, a male or female voice, the region they speak with, '
+                    'their birth year when given, and the consent they ticked; EDIT the person code names, the '
+                    'same fields but the consent; REMOVE the person code names from the board. The server answers '
+                    'with recorder_answer.',
      'type': 'object',
      'additionalProperties': False,
-     'required': ['name', 'gender', 'region', 'consent'],
-     'properties': {'name': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+     'required': ['op'],
+     'properties': {'op': {'enum': ['ADD', 'EDIT', 'REMOVE']},
+                    'code': {'type': 'string', 'pattern': '^spk_[0-9]{3,5}$', 'maxLength': 9},
+                    'name': {'type': 'string', 'minLength': 1, 'maxLength': 32},
                     'gender': {'enum': ['MALE', 'FEMALE']},
                     'region': {'enum': ['BAC', 'TRUNG', 'NAM']},
                     'birthYear': {'type': 'integer', 'minimum': 1900, 'maximum': 2100},
-                    'consent': {'type': 'boolean'}}},
+                    'consent': {'type': 'boolean'}},
+     'allOf': [{'if': {'properties': {'op': {'const': 'ADD'}}, 'required': ['op']},
+                'then': {'required': ['name', 'gender', 'region', 'consent']}},
+               {'if': {'properties': {'op': {'const': 'EDIT'}}, 'required': ['op']},
+                'then': {'required': ['code', 'name', 'gender', 'region']}},
+               {'if': {'properties': {'op': {'const': 'REMOVE'}}, 'required': ['op']},
+                'then': {'required': ['code']}}]},
     'responses': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/responses',
      'title': 'responses',
@@ -972,8 +996,9 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/sample_plan',
      'title': 'sample_plan',
      'description': "The recording work of a board's own page (KEHOACH 10.7): what each person records when the "
-                    "board has work, the people on it, and the next open slots of each one's session, item person "
-                    'indexing people. Retained; version grows with every send; no work is no work.',
+                    "board has work, the board's people with their voice, region and birth year, with or without "
+                    "work, and the next open slots of each one's session, item person indexing people. Retained; "
+                    'version grows with every send; no work is no work.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['version', 'seconds', 'people', 'items'],
@@ -993,9 +1018,12 @@ SCHEMAS: dict[str, dict] = {
                                          'properties': {'code': {'type': 'string',
                                                                  'pattern': '^spk_[0-9]{3,5}$',
                                                                  'maxLength': 9},
-                                                        'name': {'type': 'string',
-                                                                 'minLength': 1,
-                                                                 'maxLength': 32}}}},
+                                                        'name': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+                                                        'gender': {'enum': ['MALE', 'FEMALE']},
+                                                        'region': {'enum': ['BAC', 'TRUNG', 'NAM']},
+                                                        'birthYear': {'type': 'integer',
+                                                                      'minimum': 1900,
+                                                                      'maximum': 2100}}}},
                     'items': {'type': 'array',
                               'maxItems': 48,
                               'items': {'type': 'object',
@@ -1174,16 +1202,18 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/web_action',
      'title': 'web_action',
      'description': "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or "
-                    "stop the take that runs; sign somebody up to record the board's work; scan for Wi-Fi, join a "
-                    'network or forget a remembered one; ask for the claim link; change one setting; and on an S31 '
-                    'board search for, pair or forget a Bluetooth headset. Once the board has a settings password, '
-                    'every op but RECORD, STOP and SIGN_UP carries the token of web_session.',
+                    "stop the take that runs; add, edit or remove one of the board's people; scan for Wi-Fi, join "
+                    'a network or forget a remembered one; ask for the claim link; change one setting; and on an '
+                    'S31 board search for, pair or forget a Bluetooth headset. Once the board has a settings '
+                    'password, every op but RECORD and STOP carries the token of web_session.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
      'properties': {'op': {'enum': ['RECORD',
                                     'STOP',
-                                    'SIGN_UP',
+                                    'PERSON_ADD',
+                                    'PERSON_EDIT',
+                                    'PERSON_REMOVE',
                                     'SCAN',
                                     'JOIN',
                                     'FORGET',
@@ -1199,14 +1229,18 @@ SCHEMAS: dict[str, dict] = {
                     'key': {'enum': ['VOLUME']},
                     'value': {'type': 'integer', 'minimum': 0, 'maximum': 100},
                     'address': {'type': 'string', 'pattern': '^([0-9a-f]{2}:){5}[0-9a-f]{2}$', 'maxLength': 17},
+                    'code': {'type': 'string', 'pattern': '^spk_[0-9]{3,5}$', 'maxLength': 9},
                     'name': {'type': 'string', 'minLength': 1, 'maxLength': 32},
                     'gender': {'enum': ['MALE', 'FEMALE']},
                     'region': {'enum': ['BAC', 'TRUNG', 'NAM']},
                     'birthYear': {'type': 'integer', 'minimum': 1900, 'maximum': 2100},
                     'consent': {'type': 'boolean'}},
      'allOf': [{'if': {'properties': {'op': {'const': 'RECORD'}}}, 'then': {'required': ['takeId']}},
-               {'if': {'properties': {'op': {'const': 'SIGN_UP'}}},
+               {'if': {'properties': {'op': {'const': 'PERSON_ADD'}}},
                 'then': {'required': ['name', 'gender', 'region', 'consent']}},
+               {'if': {'properties': {'op': {'const': 'PERSON_EDIT'}}},
+                'then': {'required': ['code', 'name', 'gender', 'region']}},
+               {'if': {'properties': {'op': {'const': 'PERSON_REMOVE'}}}, 'then': {'required': ['code']}},
                {'if': {'properties': {'op': {'const': 'JOIN'}}}, 'then': {'required': ['ssid']}},
                {'if': {'properties': {'op': {'const': 'FORGET'}}}, 'then': {'required': ['ssid']}},
                {'if': {'properties': {'op': {'const': 'SET'}}}, 'then': {'required': ['key', 'value']}},
@@ -1251,8 +1285,8 @@ SCHEMAS: dict[str, dict] = {
                     "password, the work as sample_plan holds it, the take that runs, the last take's fate on the "
                     'board, the newest results as sample_result holds them, its Wi-Fi with the networks it '
                     'remembers and the details of the one it holds, the networks it last heard, the claim link it '
-                    'was given, how the last sign-up went, its volume with its floor, its firmware version, and on '
-                    'an S31 board its Bluetooth headsets.',
+                    "was given, how the last change to the board's people went, its volume with its floor, its "
+                    'firmware version, and on an S31 board its Bluetooth headsets.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId', 'online', 'pinSet', 'results', 'wifi', 'settings', 'status'],
@@ -1353,14 +1387,17 @@ SCHEMAS: dict[str, dict] = {
                               'properties': {'state': {'enum': ['ASKING', 'OFFERED', 'OWNED', 'FAILED']},
                                              'url': {'type': 'string', 'minLength': 1, 'maxLength': 255},
                                              'expiresInS': {'type': 'integer', 'minimum': 0, 'maximum': 604800}}},
-                    'signUp': {'type': 'object',
+                    'person': {'type': 'object',
                                'additionalProperties': False,
-                               'required': ['state'],
-                               'properties': {'state': {'enum': ['ASKING',
+                               'required': ['op', 'state'],
+                               'properties': {'op': {'enum': ['ADD', 'EDIT', 'REMOVE']},
+                                              'state': {'enum': ['ASKING',
                                                                  'ADDED',
-                                                                 'DONE',
+                                                                 'EDITED',
+                                                                 'REMOVED',
                                                                  'FULL',
-                                                                 'NO_WORK',
+                                                                 'NOT_FOUND',
+                                                                 'NO_OWNER',
                                                                  'REFUSED',
                                                                  'FAILED']},
                                               'code': {'type': 'string',

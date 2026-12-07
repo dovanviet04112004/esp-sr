@@ -2,19 +2,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/recorder_answer",
   "title": "recorder_answer",
-  "description": "The server's answer to recorder_ask (KEHOACH 10.7): ADDED with the person's code once they are on the board's work, DONE when their part of this work is closed, FULL when eight people are on it, NO_WORK when the board has none, REFUSED when the ask breaks the rules; never a sentence for a reader.",
+  "description": "The server's answer to recorder_ask (KEHOACH 10.7), with the op it answers: ADDED with the person's code, EDITED, REMOVED, FULL when the board has eight people, NOT_FOUND when the code is not one of the board's people, NO_OWNER when the board is linked to no account, REFUSED when the ask breaks the rules; never a sentence for a reader.",
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "op",
     "state"
   ],
   "properties": {
+    "op": {
+      "enum": [
+        "ADD",
+        "EDIT",
+        "REMOVE"
+      ]
+    },
     "state": {
       "enum": [
         "ADDED",
-        "DONE",
+        "EDITED",
+        "REMOVED",
         "FULL",
-        "NO_WORK",
+        "NOT_FOUND",
+        "NO_OWNER",
         "REFUSED"
       ]
     },

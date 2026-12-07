@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/web_state",
   "title": "web_state",
-  "description": "What the board pushes to its page over the WebSocket whenever one part changes and every 5 s (KEHOACH 10.7): which board it is, whether it has a session with the server and a settings password, the work as sample_plan holds it, the take that runs, the last take's fate on the board, the newest results as sample_result holds them, its Wi-Fi with the networks it remembers and the details of the one it holds, the networks it last heard, the claim link it was given, how the last sign-up went, its volume with its floor, its firmware version, and on an S31 board its Bluetooth headsets.",
+  "description": "What the board pushes to its page over the WebSocket whenever one part changes and every 5 s (KEHOACH 10.7): which board it is, whether it has a session with the server and a settings password, the work as sample_plan holds it, the take that runs, the last take's fate on the board, the newest results as sample_result holds them, its Wi-Fi with the networks it remembers and the details of the one it holds, the networks it last heard, the claim link it was given, how the last change to the board's people went, its volume with its floor, its firmware version, and on an S31 board its Bluetooth headsets.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -272,20 +272,30 @@
         }
       }
     },
-    "signUp": {
+    "person": {
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "op",
         "state"
       ],
       "properties": {
+        "op": {
+          "enum": [
+            "ADD",
+            "EDIT",
+            "REMOVE"
+          ]
+        },
         "state": {
           "enum": [
             "ASKING",
             "ADDED",
-            "DONE",
+            "EDITED",
+            "REMOVED",
             "FULL",
-            "NO_WORK",
+            "NOT_FOUND",
+            "NO_OWNER",
             "REFUSED",
             "FAILED"
           ]

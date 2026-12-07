@@ -2,16 +2,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/recorder_ask",
   "title": "recorder_ask",
-  "description": "Somebody standing at a board signs up on its own page to record the board's work (KEHOACH 10.7): their name, a male or female voice, the region they speak with, their birth year when given, and whether they ticked the consent; the server answers with recorder_answer.",
+  "description": "The owner keeps a board's people on its own page, behind the settings password (KEHOACH 10.7): ADD a person with their name, a male or female voice, the region they speak with, their birth year when given, and the consent they ticked; EDIT the person code names, the same fields but the consent; REMOVE the person code names from the board. The server answers with recorder_answer.",
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "name",
-    "gender",
-    "region",
-    "consent"
+    "op"
   ],
   "properties": {
+    "op": {
+      "enum": [
+        "ADD",
+        "EDIT",
+        "REMOVE"
+      ]
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^spk_[0-9]{3,5}$",
+      "maxLength": 9
+    },
     "name": {
       "type": "string",
       "minLength": 1,
@@ -38,5 +47,64 @@
     "consent": {
       "type": "boolean"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "ADD"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "required": [
+          "name",
+          "gender",
+          "region",
+          "consent"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "EDIT"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "required": [
+          "code",
+          "name",
+          "gender",
+          "region"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "REMOVE"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "required": [
+          "code"
+        ]
+      }
+    }
+  ]
 }

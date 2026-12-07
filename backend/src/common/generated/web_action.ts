@@ -4,9 +4,9 @@
 
 import { z } from "zod";
 
-/** What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs; sign somebody up to record the board's work; scan for Wi-Fi, join a network or forget a remembered one; ask for the claim link; change one setting; and on an S31 board search for, pair or forget a Bluetooth headset. Once the board has a settings password, every op but RECORD, STOP and SIGN_UP carries the token of web_session. */
+/** What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs; add, edit or remove one of the board's people; scan for Wi-Fi, join a network or forget a remembered one; ask for the claim link; change one setting; and on an S31 board search for, pair or forget a Bluetooth headset. Once the board has a settings password, every op but RECORD and STOP carries the token of web_session. */
 export interface WebActionPayload {
-  op: "RECORD" | "STOP" | "SIGN_UP" | "SCAN" | "JOIN" | "FORGET" | "CLAIM" | "SET" | "BT_SEARCH" | "BT_PAIR" | "BT_FORGET";
+  op: "RECORD" | "STOP" | "PERSON_ADD" | "PERSON_EDIT" | "PERSON_REMOVE" | "SCAN" | "JOIN" | "FORGET" | "CLAIM" | "SET" | "BT_SEARCH" | "BT_PAIR" | "BT_FORGET";
   takeId?: string;
   token?: string;
   ssid?: string;
@@ -14,6 +14,7 @@ export interface WebActionPayload {
   key?: "VOLUME";
   value?: number;
   address?: string;
+  code?: string;
   name?: string;
   gender?: "MALE" | "FEMALE";
   region?: "BAC" | "TRUNG" | "NAM";
@@ -22,7 +23,7 @@ export interface WebActionPayload {
 }
 
 export const webActionSchema = z.strictObject({
-  op: z.enum(["RECORD", "STOP", "SIGN_UP", "SCAN", "JOIN", "FORGET", "CLAIM", "SET", "BT_SEARCH", "BT_PAIR", "BT_FORGET"]),
+  op: z.enum(["RECORD", "STOP", "PERSON_ADD", "PERSON_EDIT", "PERSON_REMOVE", "SCAN", "JOIN", "FORGET", "CLAIM", "SET", "BT_SEARCH", "BT_PAIR", "BT_FORGET"]),
   takeId: z.string().max(36).regex(new RegExp("^[A-Za-z0-9-]{1,36}$", "u")).optional(),
   token: z.string().max(32).regex(new RegExp("^[0-9a-f]{32}$", "u")).optional(),
   ssid: z.string().min(1).max(32).optional(),
@@ -30,6 +31,7 @@ export const webActionSchema = z.strictObject({
   key: z.enum(["VOLUME"]).optional(),
   value: z.number().int().min(0).max(100).optional(),
   address: z.string().max(17).regex(new RegExp("^([0-9a-f]{2}:){5}[0-9a-f]{2}$", "u")).optional(),
+  code: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")).optional(),
   name: z.string().min(1).max(32).optional(),
   gender: z.enum(["MALE", "FEMALE"]).optional(),
   region: z.enum(["BAC", "TRUNG", "NAM"]).optional(),
@@ -44,10 +46,24 @@ export const webActionSchema = z.strictObject({
         }
       }
     }
-    if (value.op === "SIGN_UP") {
+    if (value.op === "PERSON_ADD") {
       for (const name of ["name", "gender", "region", "consent"] as const) {
         if (value[name] === undefined) {
-          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is SIGN_UP` });
+          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is PERSON_ADD` });
+        }
+      }
+    }
+    if (value.op === "PERSON_EDIT") {
+      for (const name of ["code", "name", "gender", "region"] as const) {
+        if (value[name] === undefined) {
+          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is PERSON_EDIT` });
+        }
+      }
+    }
+    if (value.op === "PERSON_REMOVE") {
+      for (const name of ["code"] as const) {
+        if (value[name] === undefined) {
+          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is PERSON_REMOVE` });
         }
       }
     }

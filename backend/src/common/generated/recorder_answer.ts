@@ -4,14 +4,16 @@
 
 import { z } from "zod";
 
-/** The server's answer to recorder_ask (KEHOACH 10.7): ADDED with the person's code once they are on the board's work, DONE when their part of this work is closed, FULL when eight people are on it, NO_WORK when the board has none, REFUSED when the ask breaks the rules; never a sentence for a reader. */
+/** The server's answer to recorder_ask (KEHOACH 10.7), with the op it answers: ADDED with the person's code, EDITED, REMOVED, FULL when the board has eight people, NOT_FOUND when the code is not one of the board's people, NO_OWNER when the board is linked to no account, REFUSED when the ask breaks the rules; never a sentence for a reader. */
 export interface RecorderAnswerPayload {
-  state: "ADDED" | "DONE" | "FULL" | "NO_WORK" | "REFUSED";
+  op: "ADD" | "EDIT" | "REMOVE";
+  state: "ADDED" | "EDITED" | "REMOVED" | "FULL" | "NOT_FOUND" | "NO_OWNER" | "REFUSED";
   code?: string;
 }
 
 export const recorderAnswerSchema = z.strictObject({
-  state: z.enum(["ADDED", "DONE", "FULL", "NO_WORK", "REFUSED"]),
+  op: z.enum(["ADD", "EDIT", "REMOVE"]),
+  state: z.enum(["ADDED", "EDITED", "REMOVED", "FULL", "NOT_FOUND", "NO_OWNER", "REFUSED"]),
   code: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")).optional(),
 })
   .superRefine((value, ctx) => {
