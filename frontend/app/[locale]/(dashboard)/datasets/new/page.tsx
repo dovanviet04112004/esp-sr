@@ -10,7 +10,6 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { DATASET_KEYS, DATASET_ROLES, useRoleLine, type DatasetDetail, type DatasetPreview } from "@/components/datasets/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import type { PhraseKind, PhraseRow, SpeakerRow } from "@/components/samples/shared";
-import { BottomBar } from "@/components/ui/bottom-bar";
 import { DateField } from "@/components/ui/date-field";
 import { useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -264,6 +263,7 @@ function NewDataset() {
       <PageHeader title={t("newTitle")} description={t("newLead")} />
       <PageLayout
         aside={
+          <>
           <AsideCard title={t("previewTitle")}>
             {!shown ? (
               preview.isFetching ? (
@@ -309,14 +309,30 @@ function NewDataset() {
               </div>
             )}
           </AsideCard>
+          {freeze.isError ? (
+            <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(freeze.error)} className="w-full" />
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={freeze.isPending} onClick={() => router.push("/datasets")}>
+              {common("cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              icon={SnowflakeIcon}
+              loading={freeze.isPending}
+              disabled={!ready || items === 0 || preview.isFetching}
+              onClick={() => freeze.mutate()}
+            >
+              {t("freeze")}
+            </Button>
+          </div>
+          </>
         }
       >
         <form
           className="@container flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            freeze.mutate();
-          }}
+          onSubmit={(event) => event.preventDefault()}
         >
           <Section title={t("nameTitle")} lead={t("nameLead")}>
             <Input
@@ -385,23 +401,6 @@ function NewDataset() {
               }
             />
           </Section>
-          <BottomBar className="justify-end">
-            {freeze.isError ? (
-              <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(freeze.error)} className="w-full" />
-            ) : null}
-            <Button type="button" variant="secondary" disabled={freeze.isPending} onClick={() => router.push("/datasets")}>
-              {common("cancel")}
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              icon={SnowflakeIcon}
-              loading={freeze.isPending}
-              disabled={!ready || items === 0 || preview.isFetching}
-            >
-              {t("freeze")}
-            </Button>
-          </BottomBar>
         </form>
       </PageLayout>
     </>
