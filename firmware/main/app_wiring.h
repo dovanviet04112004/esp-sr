@@ -81,6 +81,7 @@ typedef struct {
     QueueHandle_t wifi;             // q_wifi: app_wifi_req_t, PSRAM; NULL without the page
     QueueHandle_t claim;            // q_claim: claim_offer_t; NULL without the page
     QueueHandle_t signup;           // q_signup: recorder_answer_t; NULL without the page
+    QueueHandle_t ticket;           // q_ticket: board_ticket_t, PSRAM, overwritten
     EventGroupHandle_t system;      // eg_system: app_system_bit_t
     app_afe_stats_t *afe_stats;     // s_afe_stats, copied under afe_stats_lock only
     portMUX_TYPE *afe_stats_lock;

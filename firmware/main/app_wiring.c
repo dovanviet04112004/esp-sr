@@ -40,6 +40,7 @@
 #define WIFI_DEPTH 1  // one try at a time (KEHOACH 5.3)
 #define CLAIM_DEPTH 1 // overwritten: each ask voids the last link
 #define SIGNUP_DEPTH 1
+#define TICKET_DEPTH 1 // overwritten: the latest ticket alone
 #define STREAM_BUFFER_BYTES (CONFIG_SVC_REPORT_STREAM_BUFFER_KB * 1024)
 #define NOTE_HOPS ((size_t)(GEN_VISION_NOTE_BUFFER_S * GEN_GRID_FRAMES_PER_S) + 1)
 #define NOTE_BUFFER_BYTES (NOTE_HOPS * sizeof(app_note_hop_t))
@@ -71,6 +72,7 @@ static StaticStreamBuffer_t s_note_sb;
 #if CONFIG_APP_WEB_ENABLE
 static EXT_RAM_BSS_ATTR StaticQueue_t s_plan_q, s_result_q, s_done_q, s_wifi_q, s_claim_q, s_signup_q;
 #endif
+static EXT_RAM_BSS_ATTR StaticQueue_t s_ticket_q;
 static StaticEventGroup_t s_system_eg;
 #if CONFIG_NET_STREAM_ENABLE
 static StaticStreamBuffer_t s_stream_sb;
@@ -149,6 +151,7 @@ esp_err_t app_wiring_init(void)
 #if CONFIG_APP_OTA_ENABLE
     s_wiring.ota = xQueueCreateStatic(OTA_DEPTH, sizeof(sys_storage_ota_request_t), s_ota_items, &s_ota_q);
 #endif
+    s_wiring.ticket = psram_queue(TICKET_DEPTH, sizeof(board_ticket_t), &s_ticket_q);
 #if CONFIG_NET_STREAM_ENABLE
     // A static stream buffer needs one byte more storage than it holds.
     uint8_t *stream_storage = heap_caps_malloc(STREAM_BUFFER_BYTES + 1, MALLOC_CAP_SPIRAM);
@@ -158,7 +161,7 @@ esp_err_t app_wiring_init(void)
 #endif
     if (s_wiring.clean == NULL || s_wiring.dialog == NULL || s_wiring.cmd == NULL ||
         s_wiring.event_up == NULL || s_wiring.speaker_requests == NULL || s_wiring.speaker_sets == NULL ||
-        s_wiring.roster == NULL || s_wiring.config == NULL) {
+        s_wiring.roster == NULL || s_wiring.config == NULL || s_wiring.ticket == NULL) {
         return ESP_ERR_NO_MEM;
     }
     for (uint8_t slot = 0; slot < APP_FRAME_SLOTS; slot++) {

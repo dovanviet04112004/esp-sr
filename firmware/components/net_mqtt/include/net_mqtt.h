@@ -41,6 +41,7 @@ typedef struct {
     QueueHandle_t result;      // q_result, sample_result_t; NULL: not subscribed
     QueueHandle_t claim;       // q_claim, claim_offer_t, overwritten, or NULL
     QueueHandle_t recorder;    // q_signup, recorder_answer_t, overwritten, or NULL
+    QueueHandle_t ticket;      // q_ticket, board_ticket_t, overwritten, or NULL
     const status_t *report;    // copied: chip, board, models, lastOtaResult; NULL: none
 } net_mqtt_config_t;
 
@@ -83,6 +84,8 @@ typedef struct {
     uint32_t result_dropped;   // q_result full, or outside the contract
     uint32_t claim_dropped;    // a down/claim outside the contract
     uint32_t recorder_dropped; // a down/recorder outside the contract
+    uint32_t ticket_dropped;   // a down/ticket outside the contract
+    uint32_t auth_refusals;    // connects the broker refused as not authorized
     uint32_t json_alloc_failures;
     uint32_t json_arena_peak; // bytes, highest of the boot arenas
 } net_mqtt_stats_t;
@@ -93,13 +96,19 @@ typedef struct {
  */
 esp_err_t net_mqtt_init(void);
 
-/** Connect with NVS device/mqtt_uri (else NET_MQTT_URI_FALLBACK), mqtt_user (else deviceId) and mqtt_pass.
- *  A down/commands replaces a set waiting in cmdset, one taken stays untouched until the next (FREERTOS.md
- *  8.10); down/cmd goes to cmd without waiting; down/speakers overwrites spkset; empty payloads go nowhere.
+/** Connect with NVS device/mqtt_uri (else NET_MQTT_URI_FALLBACK), mqtt_user (else deviceId), mqtt_pass
+ *  (else NET_MQTT_BATCH_TOKEN, tried once after three refusals in a row, KEHOACH 10.6). down/commands
+ *  replaces a waiting set (FREERTOS.md 8.10), down/cmd queues, others overwrite; empty ones go nowhere.
  *  @ctx task | non-blocking | once after Wi-Fi is up; esp-mqtt reconnects and subscribes again on its own
  *  @ret ESP_OK | ESP_ERR_NOT_FOUND no URI | ESP_ERR_NOT_SUPPORTED not mqtts under REQUIRE_TLS | ESP_FAIL
  */
 esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg);
+
+/** Log in with password from the next connect on, and connect again now: the ticket net_task just kept.
+ *  @ctx net_task | non-blocking, a spinlock | copies password, never logs it
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG empty or too long | ESP_ERR_INVALID_STATE with no client yet
+ */
+esp_err_t net_mqtt_use_password(const char *password);
 
 /** Ask the server for the claim link of this board (KEHOACH 10.6); the answer comes to cfg.claim.
  *  @ctx task | non-blocking, never waits on the network | printed on the stack, no JSON arena

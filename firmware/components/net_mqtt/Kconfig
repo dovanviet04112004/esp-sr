@@ -7,6 +7,14 @@ menu "net_mqtt"
             Empty means no fallback: net_mqtt waits until device/mqtt_uri is
             set on the console (KEHOACH 4.9, 6.2).
 
+    config NET_MQTT_BATCH_TOKEN
+        string "Batch token a board without its own broker ticket logs in with"
+        default ""
+        help
+            Set in sdkconfig.secrets, never committed (KEHOACH 10.6). The api
+            lets it in only while the board has not yet logged in with its own
+            ticket. Empty means a board with no ticket stored has no password.
+
     config NET_MQTT_REQUIRE_TLS
         bool "Refuse any broker URI that is not mqtts://"
         default n

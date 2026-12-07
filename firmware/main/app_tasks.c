@@ -124,6 +124,7 @@ static const char *TAG = "app_tasks";
 
 static int16_t s_drain[APP_FRAME_MAX_SAMPLES];
 static roster_copies_t *s_copies;
+static board_ticket_t *s_ticket_held; // net_task's, PSRAM
 #if CONFIG_APP_CAMERA_ENABLE
 static app_note_hop_t *s_note_hop; // nhan_task's, PSRAM
 #endif
@@ -1186,6 +1187,16 @@ static bool start_mqtt(const net_mqtt_config_t *mqtt, bool named, int64_t now, i
     return true;
 }
 
+// The ticket is the board's broker password from now on, and never reaches a log (KEHOACH 10.6).
+static void keep_ticket(board_ticket_t *ticket)
+{
+    esp_err_t err = sys_storage_set_str(STORAGE_NS_DEVICE, STORAGE_KEY_MQTT_PASS, ticket->token);
+    if (err == ESP_OK) { err = net_mqtt_use_password(ticket->token); }
+    ESP_LOGI(TAG, "broker ticket kept, valid until %" PRIu32 ": %s", ticket->expires_at,
+             esp_err_to_name(err));
+    memset(ticket, 0, sizeof(*ticket));
+}
+
 static void net_task(void *arg)
 {
     const app_wiring_t *w = arg;
@@ -1215,6 +1226,7 @@ static void net_task(void *arg)
                                     .result = w->result,
                                     .claim = w->claim,
                                     .recorder = w->signup,
+                                    .ticket = w->ticket,
                                     .report = &report};
     bool mqtt_started = false;
     int64_t wifi_poll_at = 0;
@@ -1222,6 +1234,7 @@ static void net_task(void *arg)
     for (;;) {
         app_config_save_t save;
         if (xQueueReceive(w->config, &save, pdMS_TO_TICKS(NET_SERVE_MS)) == pdTRUE) { save_config(w, &save); }
+        if (xQueueReceive(w->ticket, s_ticket_held, 0) == pdTRUE) { keep_ticket(s_ticket_held); }
         const int64_t now = esp_timer_get_time();
         if (up == ESP_OK) { tend_wifi(w, now, &wifi_poll_at); }
         const bool linked = (xEventGroupGetBits(w->system) & APP_BIT_WIFI_OK) != 0;
@@ -1236,7 +1249,8 @@ esp_err_t app_tasks_start(void)
     const app_wiring_t *w = app_wiring();
     if (w == NULL || s_handle[0] != NULL) { return ESP_ERR_INVALID_STATE; }
     s_copies = heap_caps_calloc(1, sizeof(*s_copies), MALLOC_CAP_SPIRAM);
-    if (s_copies == NULL) { return ESP_ERR_NO_MEM; }
+    s_ticket_held = heap_caps_calloc(1, sizeof(*s_ticket_held), MALLOC_CAP_SPIRAM);
+    if (s_copies == NULL || s_ticket_held == NULL) { return ESP_ERR_NO_MEM; }
 #if CONFIG_APP_CAMERA_ENABLE
     s_note_hop = heap_caps_calloc(1, sizeof(*s_note_hop), MALLOC_CAP_SPIRAM);
     if (s_note_hop == NULL) { return ESP_ERR_NO_MEM; }

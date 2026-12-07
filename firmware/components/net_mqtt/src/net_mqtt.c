@@ -24,7 +24,8 @@
 #define PRINT_BYTES 4096 // detections: GEN_VISION_BOXES_MAX boxes
 #define URI_BYTES 128
 #define USER_BYTES 65
-#define PASS_BYTES 65
+#define PASS_BYTES sizeof(((board_ticket_t *)NULL)->token) // a ticket is the longest password
+#define REFUSALS_BEFORE_BATCH 3
 #define TLS_SCHEME "mqtts://"
 #define COMMANDS_SLOTS 2 // the set its receiver reads, and one filling or waiting
 #define IMAGE_OUTBOX_MAX_BYTES (128 * 1024)
@@ -74,7 +75,17 @@ static char s_status_topic[GEN_TOPIC_MAX_LEN + 1];
 static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
 
-static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota, s_plan, s_result, s_claim, s_recorder;
+static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota, s_plan, s_result, s_claim, s_recorder, s_ticket;
+// Whole: esp_mqtt_set_config puts every number left at 0 back to its default.
+static esp_mqtt_client_config_t s_mqtt;
+static char s_uri[URI_BYTES];
+static char s_user[USER_BYTES];
+static char *s_password;    // PSRAM, the stored password; s_password_lock
+static bool s_password_new; // net_task switched it; s_password_lock
+static portMUX_TYPE s_password_lock = portMUX_INITIALIZER_UNLOCKED;
+static uint8_t s_refusals;                 // esp-mqtt task only: connects refused in a row
+static bool s_on_batch;                    // esp-mqtt task only: this connect uses the batch token
+static board_ticket_t *s_ticket_in;        // PSRAM, esp-mqtt task only
 static net_mqtt_commands_t *s_commands;    // COMMANDS_SLOTS in PSRAM
 static net_mqtt_commands_t *s_filling;     // esp-mqtt task only: the slot a payload goes into
 static net_mqtt_commands_t *s_sent;        // esp-mqtt task only: the slot queued last
@@ -167,11 +178,14 @@ esp_err_t net_mqtt_init(void)
     s_plan_text = heap_caps_malloc(NET_MQTT_PLAN_TEXT_BYTES, MALLOC_CAP_SPIRAM);
     s_plan_in = heap_caps_malloc(sizeof(*s_plan_in), MALLOC_CAP_SPIRAM);
     s_wifi_text = heap_caps_malloc(GEN_WIFI_STATE_TEXT_MAX_BYTES, MALLOC_CAP_SPIRAM);
+    s_password = heap_caps_calloc(1, PASS_BYTES, MALLOC_CAP_SPIRAM);
+    s_ticket_in = heap_caps_calloc(1, sizeof(*s_ticket_in), MALLOC_CAP_SPIRAM);
     if (region == NULL || s_commands == NULL || s_cmd_text == NULL || s_speakers_text == NULL ||
         s_cmd_in == NULL || s_set_in == NULL || s_speakers_in == NULL || s_plan_text == NULL ||
-        s_plan_in == NULL || s_wifi_text == NULL) {
-        void *const blocks[] = {region,   s_commands,    s_cmd_text,  s_speakers_text, s_cmd_in,
-                                s_set_in, s_speakers_in, s_plan_text, s_plan_in,       s_wifi_text};
+        s_plan_in == NULL || s_wifi_text == NULL || s_password == NULL || s_ticket_in == NULL) {
+        void *const blocks[] = {region,    s_commands,  s_cmd_text,    s_speakers_text,
+                                s_cmd_in,  s_set_in,    s_speakers_in, s_plan_text,
+                                s_plan_in, s_wifi_text, s_password,    s_ticket_in};
         for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
             heap_caps_free(blocks[i]);
         }
@@ -279,6 +293,8 @@ static void on_connected(void)
     subscribe(GEN_TOPIC_SAMPLE_RESULT, s_result);
     subscribe(GEN_TOPIC_CLAIM_OFFER, s_claim);
     subscribe(GEN_TOPIC_RECORDER_ANSWER, s_recorder);
+    subscribe(GEN_TOPIC_TICKET, s_ticket);
+    s_refusals = 0;
     xEventGroupSetBits(s_system, APP_BIT_MQTT_OK);
     ESP_LOGI(TAG, "session up, %s ONLINE", s_status_topic);
 }
@@ -294,7 +310,8 @@ static gen_topic_id_t taken_topic(const esp_mqtt_event_handle_t e)
         (id == GEN_TOPIC_OTA && s_ota != NULL) || (id == GEN_TOPIC_SAMPLE_PLAN && s_plan != NULL) ||
         (id == GEN_TOPIC_SAMPLE_RESULT && s_result != NULL) ||
         (id == GEN_TOPIC_CLAIM_OFFER && s_claim != NULL) ||
-        (id == GEN_TOPIC_RECORDER_ANSWER && s_recorder != NULL);
+        (id == GEN_TOPIC_RECORDER_ANSWER && s_recorder != NULL) ||
+        (id == GEN_TOPIC_TICKET && s_ticket != NULL);
     return wanted ? id : GEN_TOPIC_NONE;
 }
 
@@ -425,6 +442,23 @@ static void take_recorder(void)
     xQueueOverwrite(s_recorder, &answer);
 }
 
+// Only the latest ticket matters, and no copy of it stays in the receive buffers (KEHOACH 10.6).
+static void take_ticket(void)
+{
+    cJSON *root = s_rx_text.fits ? cJSON_ParseWithLength(s_rx_text.text, s_rx_text.bytes) : NULL;
+    const bool valid = root != NULL && board_ticket_from_json(root, s_ticket_in);
+    cJSON_Delete(root);
+    json_end();
+    if (valid) {
+        xQueueOverwrite(s_ticket, s_ticket_in);
+    } else {
+        s_stats.ticket_dropped++;
+        ESP_LOGW(TAG, "down/ticket dropped: outside board_ticket.schema.json");
+    }
+    memset(s_ticket_in, 0, sizeof(*s_ticket_in));
+    memset(s_rx_text.text, 0, s_rx_text.bytes);
+}
+
 static void to_app_set(const speaker_set_t *in, app_speaker_set_t *out)
 {
     memset(out, 0, sizeof(*out));
@@ -464,6 +498,7 @@ static void begin_rx(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_SAMPLE_RESULT:
     case GEN_TOPIC_CLAIM_OFFER:
     case GEN_TOPIC_RECORDER_ANSWER:
+    case GEN_TOPIC_TICKET:
     case GEN_TOPIC_OTA: s_rx_text = (rx_text_t){.text = s_cmd_text, .cap = NET_MQTT_CMD_TEXT_BYTES}; break;
     case GEN_TOPIC_SAMPLE_PLAN:
         s_rx_text = (rx_text_t){.text = s_plan_text, .cap = NET_MQTT_PLAN_TEXT_BYTES};
@@ -499,15 +534,55 @@ static void on_data(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_SAMPLE_RESULT: take_result(); break;
     case GEN_TOPIC_CLAIM_OFFER: take_claim(); break;
     case GEN_TOPIC_RECORDER_ANSWER: take_recorder(); break;
+    case GEN_TOPIC_TICKET: take_ticket(); break;
     default: take_speakers(); break;
     }
     s_rx = GEN_TOPIC_NONE;
+}
+
+// Three refusals in a row: one connect with the batch token, the stored password back for the next
+// (KEHOACH 10.6).
+static void before_connect(void)
+{
+    const bool batch =
+        s_refusals >= REFUSALS_BEFORE_BATCH && !s_on_batch && CONFIG_NET_MQTT_BATCH_TOKEN[0] != '\0';
+    char pass[PASS_BYTES];
+    taskENTER_CRITICAL(&s_password_lock);
+    const bool fresh = s_password_new;
+    s_password_new = false;
+    memcpy(pass, s_password, sizeof(pass));
+    taskEXIT_CRITICAL(&s_password_lock);
+    if (batch || fresh || s_on_batch) {
+        s_mqtt.credentials.authentication.password = batch ? CONFIG_NET_MQTT_BATCH_TOKEN : pass;
+        if (esp_mqtt_set_config(s_client, &s_mqtt) != ESP_OK) { ESP_LOGW(TAG, "password not switched"); }
+        s_mqtt.credentials.authentication.password = NULL;
+        if (batch) {
+            s_refusals = 0;
+            ESP_LOGW(TAG, "%d refusals in a row: one try with the batch token", REFUSALS_BEFORE_BATCH);
+        }
+        s_on_batch = batch;
+    }
+    memset(pass, 0, sizeof(pass));
+}
+
+static void on_error(const esp_mqtt_event_handle_t event)
+{
+    const esp_mqtt_error_codes_t *error = event->error_handle;
+    if (error->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED &&
+        (error->connect_return_code == MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED ||
+         error->connect_return_code == MQTT_CONNECTION_REFUSE_BAD_USERNAME)) {
+        s_refusals++;
+        s_stats.auth_refusals++;
+    }
+    ESP_LOGW(TAG, "error type %d, connect rc %d, tls 0x%x", (int)error->error_type,
+             (int)error->connect_return_code, (unsigned)error->esp_tls_last_esp_err);
 }
 
 static void on_mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     const esp_mqtt_event_handle_t event = data;
     switch ((esp_mqtt_event_id_t)id) {
+    case MQTT_EVENT_BEFORE_CONNECT: before_connect(); break;
     case MQTT_EVENT_CONNECTED: on_connected(); break;
     case MQTT_EVENT_DATA: on_data(event); break;
     case MQTT_EVENT_DISCONNECTED:
@@ -516,11 +591,7 @@ static void on_mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *da
         xEventGroupClearBits(s_system, APP_BIT_MQTT_OK);
         ESP_LOGW(TAG, "session down");
         break;
-    case MQTT_EVENT_ERROR:
-        ESP_LOGW(TAG, "error type %d, connect rc %d, tls 0x%x", (int)event->error_handle->error_type,
-                 (int)event->error_handle->connect_return_code,
-                 (unsigned)event->error_handle->esp_tls_last_esp_err);
-        break;
+    case MQTT_EVENT_ERROR: on_error(event); break;
     default: break;
     }
 }
@@ -531,13 +602,12 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
         return ESP_ERR_INVALID_ARG;
     }
     if (!s_arena_ready || s_client != NULL) { return ESP_ERR_INVALID_STATE; }
-    char uri[URI_BYTES];
-    if (sys_storage_get_str(STORAGE_NS_DEVICE, STORAGE_KEY_MQTT_URI, uri, sizeof(uri)) != ESP_OK) {
-        strlcpy(uri, CONFIG_NET_MQTT_URI_FALLBACK, sizeof(uri));
+    if (sys_storage_get_str(STORAGE_NS_DEVICE, STORAGE_KEY_MQTT_URI, s_uri, sizeof(s_uri)) != ESP_OK) {
+        strlcpy(s_uri, CONFIG_NET_MQTT_URI_FALLBACK, sizeof(s_uri));
     }
-    if (uri[0] == '\0') { return ESP_ERR_NOT_FOUND; }
+    if (s_uri[0] == '\0') { return ESP_ERR_NOT_FOUND; }
 #if CONFIG_NET_MQTT_REQUIRE_TLS
-    if (strncmp(uri, TLS_SCHEME, strlen(TLS_SCHEME)) != 0) { return ESP_ERR_NOT_SUPPORTED; }
+    if (strncmp(s_uri, TLS_SCHEME, strlen(TLS_SCHEME)) != 0) { return ESP_ERR_NOT_SUPPORTED; }
 #endif
     s_system = cfg->system;
     s_cmdset = cfg->cmdset;
@@ -549,26 +619,25 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
     s_result = cfg->result;
     s_claim = cfg->claim;
     s_recorder = cfg->recorder;
+    s_ticket = cfg->ticket;
     s_rx = GEN_TOPIC_NONE;
     strlcpy(s_device_id, cfg->device_id, sizeof(s_device_id));
     strlcpy(s_fw, cfg->fw_version, sizeof(s_fw));
     s_report = cfg->report != NULL ? *cfg->report : (status_t){0};
-    char user[USER_BYTES];
-    if (sys_storage_get_str(STORAGE_NS_DEVICE, STORAGE_KEY_MQTT_USER, user, sizeof(user)) != ESP_OK) {
-        strlcpy(user, s_device_id, sizeof(user));
+    if (sys_storage_get_str(STORAGE_NS_DEVICE, STORAGE_KEY_MQTT_USER, s_user, sizeof(s_user)) != ESP_OK) {
+        strlcpy(s_user, s_device_id, sizeof(s_user));
     }
-    char pass[PASS_BYTES];
     const bool has_pass =
-        sys_storage_get_str(STORAGE_NS_DEVICE, STORAGE_KEY_MQTT_PASS, pass, sizeof(pass)) == ESP_OK;
+        sys_storage_get_str(STORAGE_NS_DEVICE, STORAGE_KEY_MQTT_PASS, s_password, PASS_BYTES) == ESP_OK;
+    const bool batch = !has_pass && CONFIG_NET_MQTT_BATCH_TOKEN[0] != '\0';
     if (!gen_topic_status(s_device_id, s_status_topic, sizeof(s_status_topic)) ||
         status_json(STATUS_STATE_OFFLINE, s_will, sizeof(s_will)) != ESP_OK) {
         return ESP_ERR_INVALID_ARG;
     }
-    const esp_mqtt_client_config_t mqtt = {
-        .broker.address.uri = uri,
-        .credentials.username = user,
+    s_mqtt = (esp_mqtt_client_config_t){
+        .broker.address.uri = s_uri,
+        .credentials.username = s_user,
         .credentials.client_id = s_device_id,
-        .credentials.authentication.password = has_pass ? pass : NULL,
         .session.keepalive = CONFIG_NET_MQTT_KEEPALIVE_S,
         .session.message_retransmit_timeout = CONFIG_NET_MQTT_RETRANSMIT_MS,
         .session.last_will =
@@ -579,15 +648,35 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
                 .retain = GEN_TOPIC_INFO[GEN_TOPIC_STATUS].retain,
             },
     };
-    s_client = esp_mqtt_client_init(&mqtt);
-    memset(pass, 0, sizeof(pass));
+    s_mqtt.credentials.authentication.password = has_pass ? s_password
+                                                 : batch  ? CONFIG_NET_MQTT_BATCH_TOKEN
+                                                          : NULL;
+    s_client = esp_mqtt_client_init(&s_mqtt);
+    s_mqtt.credentials.authentication.password = NULL;
     if (s_client == NULL) { return ESP_FAIL; }
     if (esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID, on_mqtt_event, NULL) != ESP_OK ||
         esp_mqtt_client_start(s_client) != ESP_OK) {
         return ESP_FAIL;
     }
-    ESP_LOGI(TAG, "connecting to %s as %s%s", uri, user, has_pass ? " with a password" : "");
+    ESP_LOGI(TAG, "connecting to %s as %s%s", s_uri, s_user,
+             has_pass ? " with its password"
+             : batch  ? " with the batch token"
+                      : "");
     return ESP_OK;
+}
+
+esp_err_t net_mqtt_use_password(const char *password)
+{
+    if (s_client == NULL || s_password == NULL) { return ESP_ERR_INVALID_STATE; }
+    if (password == NULL || password[0] == '\0' || strlen(password) >= PASS_BYTES) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    taskENTER_CRITICAL(&s_password_lock);
+    strlcpy(s_password, password, PASS_BYTES);
+    s_password_new = true;
+    taskEXIT_CRITICAL(&s_password_lock);
+    // A clean disconnect sends no will; esp-mqtt connects again on its own, through before_connect.
+    return esp_mqtt_client_disconnect(s_client);
 }
 
 esp_err_t net_mqtt_publish_heartbeat(heartbeat_t *hb)
