@@ -2853,7 +2853,7 @@ không mất gì, có mạng lại thì board gửi dần.
   vẽ khung lên ảnh đầy đủ (x' = 5x).
 - Có mạng: khung, ảnh đầy đủ, lời ghi chú đi như trên, rồi `up/record`. Server lưu đủ các phần bản ghi khai (ảnh khi `imageBytes`
   lớn hơn 0, lời ghi chú khi `noteBytes` lớn hơn 0) thì gửi `down/ack` {`boot`, `captureSeq`}; `net_mqtt` đưa nó vào `q_ack`, `svc_outbox`
-  xoá dấu, các file của mục còn lại làm bản lưu. Host của repo làm phần server ấy; server khác phải gửi ack như vậy, không thì mục được gửi lại mãi.
+  xoá dấu, các file của mục còn lại làm bản lưu tới khi thẻ gần đầy (dưới đây). Host của repo làm phần server ấy; server khác phải gửi ack như vậy, không thì mục được gửi lại mãi.
 - Mất mạng hay gửi hỏng giữa chừng: dấu còn. Khi MQTT nối và `nhin_task` rảnh, không lệnh ảnh, không xem trực tiếp, `svc_outbox` gửi từ
   thẻ mục cũ nhất còn dấu: `JPG` theo khúc cờ `full` và `late`, `WAV` cờ `late`, rồi bản ghi đọc lại từ `JSN` với `late: true`,
   `sentBoot` và `sentUptimeMs` mới. Phần nào bản ghi khai mà thẻ không còn, hay khác cỡ, thì bản ghi gửi bù khai cỡ 0, để server không
@@ -2868,7 +2868,14 @@ không mất gì, có mạng lại thì board gửi dần.
   giờ các file của mục bằng giờ chụp; gửi bù về sau, kể cả ở lượt khác, mang `utcMs` ấy. Host lấy giờ chụp từ `utcMs` khi có
   (`capturedFrom` `board`); không có mà cùng lượt thì giờ nhận − (`sentUptimeMs` − `uptimeMs`) (`received`); khác lượt thì
   `capturedUtc` rỗng, `capturedFrom` `unknown`: lượt ấy không bao giờ có giờ, trường hợp chủ repo chấp nhận 03/12. `api` đi thêm một bước (§10.5 `Capture`): lần chụp cùng lượt có giờ cho giờ cả lượt, không có thì lượt ấy chỉ được xếp thứ tự.
-- Không có thẻ: không có mục, chỉ đường trực tiếp. Thẻ đầy: chưa làm, lời ghi hỏng thì mục chỉ đi trực tiếp 🔬.
+- Không có thẻ: không có mục, chỉ đường trực tiếp.
+- Thẻ gần đầy (chủ repo 07/12): `svc_outbox` đo chỗ trống bằng `drv_sd_space` ở bước đầu và sau mỗi mục mới giữ lại. Còn
+  dưới `outbox.card_free_min_pct` dung lượng thẻ thì mỗi bước rảnh nó xoá trọn một mục cũ nhất đã được ack (không còn dấu
+  chờ), mục nào cũng vậy: ảnh, nhật ký hay mẫu thu của trang board (§10.7): lượt khởi động số nhỏ trước, trong một lượt `seq` nhỏ trước, mọi file mang tên `<seq>` của mục ấy, rồi thư mục lượt khi
+  đã trống; dừng khi trống lại `outbox.card_free_target_pct`. Mục còn dấu chờ không bao giờ bị xoá: thẻ đầy toàn mục chưa gửi
+  thì lời ghi hỏng và mục chỉ đi trực tiếp; một lượt dọn hết mục để xoá mà chưa đủ chỗ thì chờ `outbox.retry_s` mới dò lại.
+  Chỉ chạm `IMG/B<lượt>/`, không chạm file nào khác trên thẻ. `drv_sd` chỉ đo chỗ và xoá file; biết mục nào đã gửi là việc
+  của `svc_outbox`. Xoá lần chụp trên hệ web (§10.6) không chạm thẻ.
 - Số ở `vision.yaml` mục `outbox`. Host lưu bản ghi thành `<stem>_record.json` cùng tên các file của mục.
 
 **Ghi nhật ký.** "ghi nhật ký" (id `ghi_nhat_ki` của bộ lệnh, ghi ở `vision.yaml`; host gửi `CAPTURE` với `JOURNAL`) gom một mục nhật ký: lời ghi chú,
@@ -2916,7 +2923,7 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
 
 `WAV` trên thẻ còn lại làm bản lưu như mọi mục; nó là tiếng người (§1.4), như lời ghi chú.
 
-**Đọc thẻ và phát thử qua console.** `sd ls <thư mục>` liệt kê tên, cỡ và giờ ghi cuối theo múi giờ của FAT, `sd cat <file>` in một file, để đọc `.JSN` mà không rút thẻ. `play <file>` phát một WAV PCM 16 kHz, một kênh, 16 bit trên thẻ ra loa qua `q_speak`, để đo khử vang trên tiếng nói (E10-T9). `noi_task` vẫn là người duy nhất ghi TX: `svc_speak` đọc file qua `drv_sd_read` mà `main` cắm vào khi có thẻ, nên không phụ thuộc `drv_sd`. Console và `noi_task` đi qua `m_sd` như hai task của nhật ký (§5.3). `cam shot PHOTO|JOURNAL` đưa một yêu cầu chụp vào `q_vision` như lệnh nói, `cam shot SAMPLE <giây>` một mẫu mã `console` mà `api` không giữ nhưng vẫn ack, để thử đường thẻ và gửi bù khi không có broker; nó dùng lại bảng đối số của `cam`, không lấy thêm RAM nội.
+**Đọc thẻ và phát thử qua console.** `sd ls <thư mục>` liệt kê tên, cỡ và giờ ghi cuối theo múi giờ của FAT, `sd cat <file>` in một file, để đọc `.JSN` mà không rút thẻ, `sd df` in dung lượng và chỗ trống của thẻ. `play <file>` phát một WAV PCM 16 kHz, một kênh, 16 bit trên thẻ ra loa qua `q_speak`, để đo khử vang trên tiếng nói (E10-T9). `noi_task` vẫn là người duy nhất ghi TX: `svc_speak` đọc file qua `drv_sd_read` mà `main` cắm vào khi có thẻ, nên không phụ thuộc `drv_sd`. Console và `noi_task` đi qua `m_sd` như hai task của nhật ký (§5.3). `cam shot PHOTO|JOURNAL` đưa một yêu cầu chụp vào `q_vision` như lệnh nói, `cam shot SAMPLE <giây>` một mẫu mã `console` mà `api` không giữ nhưng vẫn ack, để thử đường thẻ và gửi bù khi không có broker; nó dùng lại bảng đối số của `cam`, không lấy thêm RAM nội.
 
 **Ngoại vi còn lại** gom ở `svc_sensors`, task `do_task`, đăng `up/sensors` khi đổi và mỗi 10 s. `sdkconfig.board_c` bật
 `APP_SENSORS_ENABLE` để nhật ký có vị trí và chuyển động (chủ repo 11/11). RAM nội chúng lấy từng làm `detect` chậm đi 1,94 → 2,01 s
@@ -4460,7 +4467,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `s_clock` | `portMUX_TYPE` + độ lệch giờ UTC − giờ máy, ứng viên lớn nhất và đầu khoảng của `clock.window_s`, trong `sys_time` | ~40 B | `do_task` qua `sys_time_offer` | `do_task`, `nhin_task` qua `sys_time_utc_ms` | — ghi đè | độ lệch là **mức**: giờ chụp cần độ lệch mới nhất. Vài phép gán dưới spinlock; `settimeofday` gọi sau khi nhả khoá |
 | `eg_system` | EventGroup | 4 B | mọi task | mọi task | — | bit `WIFI_OK` `MQTT_OK` `TIME_OK` `MODELS_OK` `STREAM_ON` `SPEAKING` `CALIBRATING` `OTA_RUNNING` `NOTE_ON` `NOTE_STOP` |
 | `m_storage` | Mutex, nội bộ `sys_storage` | — | mọi đường ghi NVS và LittleFS | — | chờ có hạn 200 ms | khoá lá, không lấy khoá nào khác bên trong |
-| `m_sd` | Mutex, nội bộ `drv_sd` | — | mọi lời gọi file của `drv_sd` (`nhin_task`, `ghi_task`; `noi_task` khi `play`, console khi `sd`) | — | chờ có hạn 10 s, quá thì lời gọi ra `ESP_ERR_TIMEOUT` | khoá lá, giữ trong một lần mở, ghi hay đọc, đóng; lần giữ lâu nhất là ghi ảnh đầy đủ, ~0,8 s, một lần 4,6 s (`measurements/board_c.md` §4.9) |
+| `m_sd` | Mutex, nội bộ `drv_sd` | — | mọi lời gọi file của `drv_sd` (`nhin_task`, `ghi_task`; `noi_task` khi `play`, console khi `sd`) | — | chờ có hạn 10 s, quá thì lời gọi ra `ESP_ERR_TIMEOUT` | khoá lá, giữ trong một lần mở, ghi hay đọc, đóng; lần giữ lâu nhất là ghi ảnh đầy đủ, ~0,8 s, một lần 4,6 s (`measurements/board_c.md` §4.9); lượt dọn thẻ gần đầy giữ nó suốt một lần liệt kê thư mục lượt, ở `nhin_task` giữa hai lần chụp |
 | `m_web` | Mutex, nội bộ `svc_web` | — | `httpd` (đăng nhập, Thu, Dừng, việc của Cài đặt và Liên kết tài khoản, mở và đóng WebSocket), `trang_task` (việc thu, kết quả, lời trả lời của `down/claim`, đẩy `web_state`), `dieu_task` (mật khẩu cài đặt mới, giá trị cài đặt mới) | — | chờ có hạn 100 ms; quá thì trang nhận `BOARD_BUSY`, lần đẩy bỏ qua tới bước sau | khoá lá: phiên, mật khẩu cài đặt và số lần sai, việc thu đang giữ, lần đang thu, 8 kết quả, lần liên kết, giá trị cài đặt, lỗi chờ gửi; gửi WebSocket và đọc `s_wifi` sau khi nhả khoá |
 
 **Task ở nhân 1 không lấy mutex nào.** Thứ duy nhất `thu` và `sach` chạm chung với nhân 0 là `s_afe_stats` dưới
