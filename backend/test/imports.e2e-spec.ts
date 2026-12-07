@@ -14,6 +14,8 @@ import { validateEnv } from "../src/config/env.schema.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { AUDIT_ACTIONS } from "../src/modules/audit/audit-actions.js";
 import { hashPassword } from "../src/modules/auth/password.js";
+import { zipIndex } from "../src/common/storage/zip-index.js";
+import { CAPTURE_BUCKET } from "../src/modules/captures/capture-intake.service.js";
 import { IMPORT_BUCKET } from "../src/modules/imports/imports.service.js";
 
 const PASSWORD = "mot-mat-khau-thu-dai";
@@ -90,6 +92,26 @@ describe("corpus imports, uploaded or on the server, screened by a worker (e2e)"
     }
     return count;
   };
+  const journalBoard = `sr-t41j-${run}`;
+  const quietBoard = `sr-t41q-${run}`;
+  let seq = 0;
+  // A capture as the intake keeps it; a journal entry's note is a WAV in the captures bucket and its words a transcript.
+  const capture = async (deviceId: string, mode: "PHOTO" | "JOURNAL", note?: { bytes: Buffer; text: string | null; source: string }) => {
+    seq += 1;
+    const noteKey = note ? `t41-${run}/${seq}.wav` : null;
+    if (note && noteKey) {
+      await minio.store(CAPTURE_BUCKET, noteKey, note.bytes);
+    }
+    const at = new Date(Date.now() - (100 - seq) * 60_000);
+    return db.capture.create({
+      data: {
+        deviceId, boot: 1n, captureSeq: BigInt(seq), uptimeMs: BigInt(seq * 1000), mode, clock: "BOARD", listedAt: at, takenAt: at, late: false,
+        imageBytes: 0, noteBytes: note?.bytes.length ?? 0, noteMs: note ? 2500 : 0, noteDropped: 0, noteKey, receivedAt: at,
+        noteText: note?.text ?? null,
+        transcript: note?.text ? { text: note.text, source: note.source, segments: [], words: [] } : undefined,
+      },
+    });
+  };
   const live = () => db.worker.create({ data: { name: worker, gpu: false, commit: "abc", goals: [SCREEN_GOAL], beatAt: new Date() } });
 
   before(async () => {
@@ -112,6 +134,9 @@ describe("corpus imports, uploaded or on the server, screened by a worker (e2e)"
   });
 
   after(async () => {
+    await minio.removePrefix(CAPTURE_BUCKET, `t41-${run}/`);
+    await db.capture.deleteMany({ where: { deviceId: { in: [journalBoard, quietBoard] } } });
+    await db.device.deleteMany({ where: { deviceId: { in: [journalBoard, quietBoard] } } });
     const rows = await db.importBatch.findMany({ where: { name: { in: names } } });
     for (const name of names) {
       await minio.removePrefix(IMPORT_BUCKET, `${name}/`);
@@ -214,5 +239,57 @@ describe("corpus imports, uploaded or on the server, screened by a worker (e2e)"
     assert.equal(twice.body.message, "IMPORT_TAKEN");
     assert.equal((await as("user").get("/api/imports")).status, 403);
     assert.equal((await as("user").post("/api/imports").send({ name: `kho_user_${run}`, kind: "RIR", source: "x", license: "y", way: "SERVER" })).status, 403);
+  });
+
+  it("packs a board's journal notes with words into a speech import, the machine's unedited words only when asked", async () => {
+    await db.device.create({ data: { deviceId: journalBoard, status: "ACTIVE", board: "C", chip: "esp32s3" } });
+    await db.device.create({ data: { deviceId: quietBoard, status: "ACTIVE", board: "C", chip: "esp32s3" } });
+    const edited = await capture(journalBoard, "JOURNAL", { bytes: Buffer.from("RIFF edited note"), text: "bật đèn phòng khách", source: "PERSON" });
+    const heard = await capture(journalBoard, "JOURNAL", { bytes: Buffer.from("RIFF machine note"), text: "tắt quạt", source: "ASR" });
+    await capture(journalBoard, "JOURNAL", { bytes: Buffer.from("RIFF unheard note"), text: null, source: "ASR" });
+    const tabbed = await capture(journalBoard, "JOURNAL", { bytes: Buffer.from("RIFF tabbed note"), text: "chụp\tảnh\nnhé", source: "PERSON" });
+    await capture(journalBoard, "PHOTO");
+
+    const counted = await as("engineer").get(`/api/imports/notes/count?deviceId=${journalBoard}`);
+    assert.equal(counted.status, 200, counted.text);
+    assert.deepEqual([counted.body.notes, counted.body.noText, counted.body.asrOnly, counted.body.seconds], [2, 1, 1, 5]);
+    assert.equal((await as("engineer").get(`/api/imports/notes/count?deviceId=${journalBoard}&withAsr=true`)).body.notes, 3);
+
+    const name = `ghi_chu_${run}`;
+    names.push(name);
+    const ask = { deviceId: journalBoard, name, source: "Ghi chú nhật ký của board thử", license: "phiếu đồng ý của chủ board thử" };
+    assert.equal((await as("user").post("/api/imports/notes").send(ask)).status, 403);
+    const packed = await as("engineer").post("/api/imports/notes").send(ask);
+    assert.equal(packed.status, 201, packed.text);
+    assert.equal(packed.body.kind, "SPEECH");
+    assert.ok(["QUEUED", "UNQUEUED"].includes(packed.body.state), packed.body.state);
+    const manifest = JSON.parse((await minio.text(IMPORT_BUCKET, `${name}.json`)) ?? "{}") as { key: string; sha256: string; sizeBytes: number };
+    assert.equal(manifest.sha256, packed.body.sha256);
+    const stream = await minio.read(IMPORT_BUCKET, manifest.key);
+    assert.ok(stream);
+    const bytes: Buffer[] = [];
+    for await (const piece of stream) {
+      bytes.push(piece as Buffer);
+    }
+    const zipped = Buffer.concat(bytes);
+    assert.equal(createHash("sha256").update(zipped).digest("hex"), manifest.sha256);
+    const entries = await zipIndex(minio, IMPORT_BUCKET, manifest.key, zipped.length, 1_048_576);
+    assert.deepEqual(entries.map((one) => one.name), ["metadata.tsv", `notes/${edited.id}.wav`, `notes/${tabbed.id}.wav`]);
+    const listing =
+      "file\ttext\tspeaker\ttext_source\n" +
+      `notes/${edited.id}.wav\tbật đèn phòng khách\t${journalBoard}\tPERSON\n` +
+      `notes/${tabbed.id}.wav\tchụp ảnh nhé\t${journalBoard}\tPERSON\n`;
+    assert.ok(zipped.includes(Buffer.from(listing, "utf8")), "the listing, one line a note, its tab and newline folded to spaces");
+    assert.ok(zipped.includes(Buffer.from("RIFF edited note")) && !zipped.includes(Buffer.from("RIFF machine note")), "unedited words stay out");
+    assert.ok(!entries.some((one) => one.name.includes(heard.id)));
+
+    const again = await as("engineer").post("/api/imports/notes").send(ask);
+    assert.equal(again.status, 409);
+    assert.equal(again.body.message, "IMPORT_TAKEN");
+    const emptyName = `ghi_chu_rong_${run}`;
+    const empty = await as("engineer").post("/api/imports/notes").send({ ...ask, deviceId: quietBoard, name: emptyName });
+    assert.equal(empty.status, 400);
+    assert.equal(empty.body.message, "IMPORT_EMPTY");
+    assert.equal(await db.importBatch.count({ where: { name: emptyName } }), 0, "nothing to pack leaves no import behind");
   });
 });

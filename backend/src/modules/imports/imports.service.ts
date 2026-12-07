@@ -9,10 +9,12 @@ import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { metered, MinioService } from "../../common/storage/minio.service.js";
 import { NotZipError, unsafeEntries, zipIndex } from "../../common/storage/zip-index.js";
+import { storedZip, ZipTooLargeError, type ZipMember } from "../../common/storage/zip-write.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
+import { CapturesService, type JournalNote } from "../captures/captures.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import type {
   CreateImportDto,
@@ -22,6 +24,9 @@ import type {
   ImportState,
   ImportView,
   ListImportsDto,
+  NotesCountView,
+  NotesFilterDto,
+  PackNotesDto,
 } from "./dto/import.dto.js";
 
 export const IMPORT_BUCKET = "imports";
@@ -32,6 +37,15 @@ const DIRECTORY_MAX_BYTES = 134_217_728;
 const FIRST_REJECTS = 200;
 const SCREENED_AGAIN: JobStatus[] = ["FAILED", "CANCELLED"];
 const HELD = { createdBy: { select: { name: true } }, job: { select: { status: true } } } as const;
+const MS_PER_S = 1000;
+const NOTES_DIR = "notes";
+const NOTES_LIST = "metadata.tsv";
+// The import layout reads metadata.tsv as tab-separated text without quoting (KEHOACH 10.9).
+const NOTES_HEADER = "file\ttext\tspeaker\ttext_source\n";
+
+function tsvCell(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
 
 type Held = Prisma.ImportBatchGetPayload<{ include: typeof HELD }>;
 
@@ -81,6 +95,7 @@ export class ImportsService {
     private readonly minio: MinioService,
     private readonly audit: AuditService,
     private readonly jobs: JobsService,
+    private readonly captures: CapturesService,
     private readonly config: ConfigService<Env, true>,
   ) {}
 
@@ -159,6 +174,57 @@ export class ImportsService {
     if (held.sha256 !== null) {
       throw new ConflictException("IMPORT_HAS_ZIP");
     }
+    return this.takeZip(held, body, declaredBytes, viewer);
+  }
+
+  /** How many journal notes Đóng gói ghi chú would pack from a Nhật ký filter, and how many it leaves out and why. */
+  async noteCount(query: NotesFilterDto, viewer: Viewer): Promise<NotesCountView> {
+    const tally = await this.captures.noteTally(viewer, query);
+    const withAsr = query.withAsr ?? false;
+    const notes = tally.all - tally.noText - (withAsr ? 0 : tally.asrOnly);
+    const ms = withAsr ? tally.everyMs : tally.editedMs;
+    return { notes, seconds: Math.round(ms / MS_PER_S), noText: tally.noText, asrOnly: tally.asrOnly, max: this.config.get("NOTES_PACK_MAX", { infer: true }) };
+  }
+
+  /** Pack the journal notes a Nhật ký filter shows into a new SPEECH import and send its zip down the upload's road (KEHOACH 10.9). */
+  async packNotes(body: PackNotesDto, viewer: Viewer): Promise<ImportDetailView> {
+    const max = this.config.get("NOTES_PACK_MAX", { infer: true });
+    const notes = await this.captures.notesFor(viewer, body, body.withAsr ?? false, max + 1);
+    if (notes.length === 0) {
+      throw new BadRequestException("IMPORT_EMPTY");
+    }
+    if (notes.length > max) {
+      throw new BadRequestException("NOTES_TOO_MANY");
+    }
+    const made = await this.create({ name: body.name, kind: "SPEECH", source: body.source, license: body.license, way: "UPLOAD" }, viewer);
+    try {
+      return await this.takeZip(await this.found(made.id), storedZip(this.noteMembers(notes)), null, viewer);
+    } catch (error) {
+      // A pack that fails before its zip is taken leaves no import waiting for one.
+      await this.db.importBatch.deleteMany({ where: { id: made.id, sha256: null } });
+      throw error instanceof ZipTooLargeError ? new BadRequestException("NOTES_TOO_MANY") : error;
+    }
+  }
+
+  private noteMembers(notes: JournalNote[]): ZipMember[] {
+    const rows = notes.map((note) => `${NOTES_DIR}/${note.id}.wav\t${tsvCell(note.noteText)}\t${note.deviceId}\t${note.source ?? ""}\n`);
+    return [
+      { name: NOTES_LIST, open: () => Promise.resolve(Buffer.from(NOTES_HEADER + rows.join(""), "utf8")) },
+      ...notes.map((note) => ({
+        name: `${NOTES_DIR}/${note.id}.wav`,
+        open: async () => {
+          const bytes = await this.captures.noteBytes(note.noteKey);
+          if (bytes === null) {
+            throw new ConflictException("NOTE_MISSING");
+          }
+          return bytes;
+        },
+      })),
+    ];
+  }
+
+  private async takeZip(held: Held, body: Readable, declaredBytes: number | null, viewer: Viewer): Promise<ImportDetailView> {
+    const id = held.id;
     const maxBytes = this.config.get("IMPORT_MAX_BYTES", { infer: true });
     if (declaredBytes !== null && declaredBytes > maxBytes) {
       throw new PayloadTooLargeException("BODY_TOO_LARGE");

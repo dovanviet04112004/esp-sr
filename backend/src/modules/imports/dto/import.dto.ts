@@ -1,9 +1,10 @@
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional, IntersectionType, PickType } from "@nestjs/swagger";
 import { ImportKind, ImportWay } from "@prisma/client";
 import { Transform } from "class-transformer";
-import { IsEnum, IsIn, IsOptional, IsString, Matches, MaxLength } from "class-validator";
+import { IsBoolean, IsEnum, IsIn, IsOptional, IsString, Matches, MaxLength } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
+import { CaptureFilterDto } from "../../captures/dto/capture.dto.js";
 
 // The folder raw/import/<name>/ on every training machine (KEHOACH 10.9).
 export const IMPORT_NAME = /^[a-z0-9_]{2,40}$/;
@@ -41,6 +42,37 @@ export class CreateImportDto {
   @ApiProperty({ enum: ImportWay, enumName: "ImportWay", description: "UPLOAD: tải zip lên sau; SERVER: thư mục đã chép sẵn vào raw/import/<tên>/ của máy chủ", example: "UPLOAD" })
   @IsEnum(ImportWay)
   way!: ImportWay;
+}
+
+// A query string's "true" and a JSON body's true are both yes.
+const yes = ({ value }: { value: unknown }) => value === true || value === "true";
+
+/** The Nhật ký filter whose journal notes Đóng gói ghi chú packs (KEHOACH 10.9). */
+export class NotesFilterDto extends PickType(CaptureFilterDto, ["search", "labels", "deviceId", "from", "to"] as const) {
+  @ApiPropertyOptional({ description: "Lấy cả lời ghi chú chỉ có chữ máy nghe, chưa ai sửa", default: false, example: false })
+  @IsOptional()
+  @Transform(yes)
+  @IsBoolean()
+  withAsr?: boolean;
+}
+
+export class PackNotesDto extends IntersectionType(NotesFilterDto, PickType(CreateImportDto, ["name", "source", "license"] as const)) {}
+
+export class NotesCountView {
+  @ApiProperty({ description: "Số lời ghi chú sẽ được đóng gói", example: 13 })
+  notes!: number;
+
+  @ApiProperty({ description: "Tổng độ dài của chúng, giây", example: 81 })
+  seconds!: number;
+
+  @ApiProperty({ description: "Số lời ghi chú bị bỏ vì chưa có chữ", example: 0 })
+  noText!: number;
+
+  @ApiProperty({ description: "Số lời ghi chú chỉ có chữ máy nghe chưa ai sửa; chỉ vào gói khi withAsr", example: 4 })
+  asrOnly!: number;
+
+  @ApiProperty({ description: "NOTES_PACK_MAX của api: quá số này thì lọc hẹp lại", example: 5000 })
+  max!: number;
 }
 
 export class ListImportsDto extends OffsetPageDto {

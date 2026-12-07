@@ -7,7 +7,17 @@ import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
-import { CreateImportDto, ImportCountsView, ImportDetailView, ImportPageView, ImportView, ListImportsDto } from "./dto/import.dto.js";
+import {
+  CreateImportDto,
+  ImportCountsView,
+  ImportDetailView,
+  ImportPageView,
+  ImportView,
+  ListImportsDto,
+  NotesCountView,
+  NotesFilterDto,
+  PackNotesDto,
+} from "./dto/import.dto.js";
 import { ImportsService } from "./imports.service.js";
 
 const IMPORT_PARAM = { name: "id", description: "Mã lần nhập", example: "8e1d2c3b-4a5f-4e6d-9c8b-7a6f5e4d3c2b" } as const;
@@ -37,6 +47,33 @@ export class ImportsController {
   @ApiOkResponse({ type: ImportCountsView, description: "Số đếm trên mọi lần nhập" })
   counts(): Promise<ImportCountsView> {
     return this.imports.counts();
+  }
+
+  @Get("notes/count")
+  @ApiOperation({
+    summary: "Đếm lời ghi chú nhật ký mà Đóng gói ghi chú sẽ lấy theo bộ lọc của trang Nhật ký, và số bị bỏ vì chưa có chữ hay chỉ có chữ máy nghe",
+    description: "Cùng bộ lọc với GET /captures (tìm, board, khoảng ngày), chỉ mục JOURNAL có lời ghi chú (KẾ HOẠCH §10.9).",
+  })
+  @ApiOkResponse({ type: NotesCountView, description: "Số lời ghi chú, tổng giây, số bị bỏ theo lý do và trần NOTES_PACK_MAX" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  noteCount(@Query() query: NotesFilterDto, @CurrentViewer() viewer: Viewer): Promise<NotesCountView> {
+    return this.imports.noteCount(query, viewer);
+  }
+
+  @Post("notes")
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Đóng gói lời ghi chú nhật ký khớp bộ lọc thành một lần nhập kho SPEECH rồi xếp job sàng lọc như một zip tải lên",
+    description:
+      "api tự dựng zip: notes/<mã lần chụp>.wav đúng byte của bucket captures và metadata.tsv (file, text, speaker là mã board, " +
+      "text_source), mặc định chỉ chữ người đã sửa, withAsr thì cả chữ máy nghe. Không lời ghi chú nào thì IMPORT_EMPTY, quá " +
+      "NOTES_PACK_MAX hay quá 4 GiB thì NOTES_TOO_MANY, tên đã có thì IMPORT_TAKEN. license là cơ sở đồng ý của lời ghi chú " +
+      "(KẾ HOẠCH §10.14). Hai dòng kiểm toán import.create và import.upload.",
+  })
+  @ApiCreatedResponse({ type: ImportDetailView, description: "Lần nhập vừa đóng gói" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT, HttpStatus.PAYLOAD_TOO_LARGE)
+  packNotes(@Body() body: PackNotesDto, @CurrentViewer() viewer: Viewer): Promise<ImportDetailView> {
+    return this.imports.packNotes(body, viewer);
   }
 
   @Get(":id")

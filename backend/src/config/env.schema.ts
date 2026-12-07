@@ -26,6 +26,8 @@ export const envSchema = z
     PACKAGE_MAX_BYTES: z.coerce.number().int().min(1_048_576).default(4_294_967_296),
     // The largest corpus zip an import takes, zipped and unzipped alike (KEHOACH 10.9).
     IMPORT_MAX_BYTES: z.coerce.number().int().min(1_048_576).default(10_737_418_240),
+    // The most journal notes one Đóng gói ghi chú takes; a longer stretch is packed by narrower dates (KEHOACH 10.9).
+    NOTES_PACK_MAX: z.coerce.number().int().min(1).max(65_000).default(5000),
     // How long one request's body may keep arriving, so a package upload over a slow link finishes (KEHOACH 10.9).
     REQUEST_TIMEOUT_S: z.coerce.number().int().min(60).max(86_400).default(1800),
     // The machines that send releases, name:sha256 of each one's WORKER_API_TOKEN; none turns sending off (KEHOACH 10.10).

@@ -97,6 +97,28 @@ function rangeOf(header: string | undefined, bytes: number): { start: number; en
   return start <= end && start < bytes ? { start, end } : null;
 }
 
+/** One journal note Đóng gói ghi chú packs: the object of its WAV and the words it carries (KEHOACH 10.9). */
+export interface JournalNote {
+  id: string;
+  deviceId: string;
+  noteKey: string;
+  noteMs: number;
+  noteText: string;
+  source: string | null;
+}
+
+/** The journal notes a filter shows: all with a WAV, those still without words, those with only the machine's words. */
+export interface JournalNoteTally {
+  all: number;
+  noText: number;
+  asrOnly: number;
+  editedMs: number;
+  everyMs: number;
+}
+
+const WORDED = Prisma.sql`c."noteText" IS NOT NULL AND btrim(c."noteText") <> ''`;
+const MACHINE_ONLY = Prisma.sql`coalesce(c."transcript"->>'source', '') = 'ASR'`;
+
 /** Board C's captures as people read them: a list, its counts, one capture, and its files through signed links (KEHOACH 10.12). */
 @Injectable()
 export class CapturesService {
@@ -110,6 +132,44 @@ export class CapturesService {
     private readonly audit: AuditService,
     private readonly bus: EventEmitter2,
   ) {}
+
+  /** The journal notes with words a filter shows this viewer, oldest first, the machine's unedited words only when asked. */
+  async notesFor(viewer: Viewer, query: CaptureFilterDto, withAsr: boolean, limit: number): Promise<JournalNote[]> {
+    const where = this.where(viewer, { ...query, mode: "JOURNAL" });
+    const edited = withAsr ? Prisma.empty : Prisma.sql`AND NOT (${MACHINE_ONLY})`;
+    const rows = await this.db.$queryRaw<(Omit<JournalNote, "noteMs"> & { noteMs: number | bigint })[]>`
+      SELECT c."id", c."deviceId", c."noteKey", c."noteMs", c."noteText", c."transcript"->>'source' AS "source"
+        FROM "Capture" c JOIN "Device" d ON d."deviceId" = c."deviceId"
+       WHERE ${where} AND c."noteKey" IS NOT NULL AND ${WORDED} ${edited}
+       ORDER BY c."listedAt", c."id"
+       LIMIT ${limit}`;
+    return rows.map((row) => ({ ...row, noteMs: Number(row.noteMs) }));
+  }
+
+  /** How the journal notes a filter shows this viewer split by the words they carry. */
+  async noteTally(viewer: Viewer, query: CaptureFilterDto): Promise<JournalNoteTally> {
+    const where = this.where(viewer, { ...query, mode: "JOURNAL" });
+    const [row] = await this.db.$queryRaw<Record<keyof JournalNoteTally, bigint | number | null>[]>`
+      SELECT count(*) AS "all",
+             count(*) FILTER (WHERE NOT (${WORDED})) AS "noText",
+             count(*) FILTER (WHERE ${WORDED} AND ${MACHINE_ONLY}) AS "asrOnly",
+             coalesce(sum(c."noteMs") FILTER (WHERE ${WORDED} AND NOT (${MACHINE_ONLY})), 0) AS "editedMs",
+             coalesce(sum(c."noteMs") FILTER (WHERE ${WORDED}), 0) AS "everyMs"
+        FROM "Capture" c JOIN "Device" d ON d."deviceId" = c."deviceId"
+       WHERE ${where} AND c."noteKey" IS NOT NULL`;
+    return {
+      all: Number(row?.all ?? 0),
+      noText: Number(row?.noText ?? 0),
+      asrOnly: Number(row?.asrOnly ?? 0),
+      editedMs: Number(row?.editedMs ?? 0),
+      everyMs: Number(row?.everyMs ?? 0),
+    };
+  }
+
+  /** A journal note's WAV as the captures bucket holds it; null when the object is gone. */
+  noteBytes(noteKey: string): Promise<Readable | null> {
+    return this.minio.read(CAPTURE_BUCKET, noteKey);
+  }
 
   /** One page of the captures this viewer may see, newest first, matched and filtered in SQL. */
   async list(viewer: Viewer, query: ListCapturesDto): Promise<Page<CaptureView>> {
