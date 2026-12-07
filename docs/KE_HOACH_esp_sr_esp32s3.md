@@ -5964,9 +5964,10 @@ chữ được, và bản thu vào được tập học như một kho tải v�
 ### 10.9 Dữ liệu và huấn luyện trên web
 
 - **Phiên bản dữ liệu.** `ENGINEER` tạo một `Dataset` ở trang `/datasets/new` bằng bộ lọc trên mẫu `ACCEPTED` — loại
-  câu, câu, người nói, nguồn, khoảng ngày thu — cùng tỉ lệ người nói cho `val` và `test` (mặc định `DATASET_VAL_SHARE`,
-  `DATASET_TEST_SHARE` của `api`). Trang hiện trước số bản thu, người nói và giờ của từng vai, cùng số bản thu bị bỏ kèm
-  lý do. Bấm Đóng băng thì web chụp đúng tập ấy: không có bản nháp, dataset sinh ra đã đóng băng và không bao giờ sửa;
+  câu, câu, người nói, khoảng ngày thu — cùng tỉ lệ người nói cho `val` và `test` (mặc định `DATASET_VAL_SHARE`,
+  `DATASET_TEST_SHARE` của `api`). Form không có ô nguồn: mọi mẫu giọng thu qua micro của board (chủ repo 05/12), nên
+  `sources` của `api` chỉ còn cho công cụ và e2e, và trang một dataset chỉ hiện nguồn khi luật của nó có. Trang hiện trước số
+  bản thu, người nói và giờ của từng vai, cùng số bản thu bị bỏ kèm lý do. Bấm Đóng băng thì web chụp đúng tập ấy: không có bản nháp, dataset sinh ra đã đóng băng và không bao giờ sửa;
   muốn khác thì tạo bản mới. Tên chữ thường; mỗi lần tạo cùng tên là phiên bản kế (`v1`, `v2`…), thư mục của nó
   `<tên>_v<N>`. Lời ghi chú (§10.8) và kho đã nhập chọn được theo cùng đường, cùng luật vai và nguồn chữ.
 - **Chia theo người nói** (§1.3). Người nói xếp theo sha256 của `<tên>:<mã người nói>`; mỗi người lần lượt nhận vai đầu
