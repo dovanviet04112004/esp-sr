@@ -159,10 +159,10 @@ export function SpeakerBoardWork({ speakerId }: { speakerId: string }) {
   );
 }
 
-/** Người thu trên board này: the board's open work, and the people who signed up on its page with their voice, consent,
- *  the style they are at and how far they are; staff give work on the Giao thu page and take people off, the owner looks
- *  (KEHOACH 10.7). */
-export function BoardRecordersCard({ deviceId, board, staff }: { deviceId: string; board: string; staff: boolean }) {
+/** Người thu trên board này: the board's open work, and its people, added by its owner on the board's page, with their
+ *  voice, consent, the style they are at and how far they are; staff give work on the Giao thu page and take people off,
+ *  the owner looks; a board not linked to an account records nothing (KEHOACH 10.7). */
+export function BoardRecordersCard({ deviceId, board, staff, owned }: { deviceId: string; board: string; staff: boolean; owned: boolean }) {
   const t = useTranslations("boardWork");
   const format = useFormatter();
   const words = useSampleWords();
@@ -181,7 +181,7 @@ export function BoardRecordersCard({ deviceId, board, staff }: { deviceId: strin
       title={t("boardTitle")}
       summary={summary}
       action={
-        staff ? (
+        staff && owned ? (
           <Button variant="secondary" size="sm" icon={MicrophoneIcon} onClick={() => router.push(`/record/give?device=${encodeURIComponent(deviceId)}`)}>
             {t("assignHere")}
           </Button>
@@ -198,7 +198,11 @@ export function BoardRecordersCard({ deviceId, board, staff }: { deviceId: strin
             <span className="flex min-w-0 flex-col">
               <span className="font-medium">{work ? size(work) : t("noWork")}</span>
               <span className="text-sm text-pretty text-kumo-subtle">
-                {work ? t("workGiven", { at: format.dateTime(new Date(work.openedAt), { dateStyle: "short", timeStyle: "short" }) }) : t("noWorkHint")}
+                {work
+                  ? t("workGiven", { at: format.dateTime(new Date(work.openedAt), { dateStyle: "short", timeStyle: "short" }) })
+                  : owned
+                    ? t("noWorkHint")
+                    : t("noOwnerHint")}
               </span>
             </span>
             {staff && work ? (

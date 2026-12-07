@@ -163,7 +163,7 @@ function Device() {
               {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
               {waiting ? null : <CommandsCard device={held} staff={staff} />}
               {waiting ? null : <SpeakersCard device={held} />}
-              {held.status === "ACTIVE" && hasCamera(held) ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} /> : null}
+              {held.status === "ACTIVE" && hasCamera(held) ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} owned={held.owner !== null} /> : null}
               {waiting ? null : <BoardSettingsCard device={held} />}
               <EventsCard device={held} />
               {staff ? <HealthCard device={held} /> : null}

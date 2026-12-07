@@ -172,10 +172,13 @@ function GiveWork() {
     priority: 1,
     card: (row) => {
       const open = works.data?.get(row.deviceId);
-      return open ? t("hasWork", { count: open.people }) : works.data ? t("noWork") : "…";
+      return !row.owner ? t("noOwner") : open ? t("hasWork", { count: open.people }) : works.data ? t("noWork") : "…";
     },
     cell: (row) => {
       const open = works.data?.get(row.deviceId);
+      if (!row.owner) {
+        return <span className="text-kumo-warning">{t("noOwner")}</span>;
+      }
       return open ? (
         <span className="flex min-w-0 flex-col">
           <StatePill tone="waiting">{t("hasWork", { count: open.people })}</StatePill>

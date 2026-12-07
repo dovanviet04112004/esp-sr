@@ -520,11 +520,13 @@ function rosterOf(held: Record<string, unknown> | null): Roster | null {
 
 type Kept = { id: string; name: string }[];
 
-/** The people a board checks a command's voice against, and whether it checks (KEHOACH 3.17, 10.6). */
+/** The people a board checks a command's voice against, and whether it checks (KEHOACH 3.17, 10.6); on a board with an
+ *  owner they are the board's people, added in the Settings of the board's own page (KEHOACH 10.7). */
 export function SpeakersCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("devices");
   const notify = useNotify();
   const roster = rosterOf(device.roster);
+  const owned = device.owner !== null;
   const [sent, setSent] = useState(0);
   const [renaming, setRenaming] = useState<Person | null>(null);
   const [removing, setRemoving] = useState<Person | null>(null);
@@ -561,7 +563,7 @@ export function SpeakersCard({ device }: { device: DeviceDetail }) {
         <p className="m-0 text-sm text-kumo-subtle">{unusable ? t("speakersCheckNobody") : t("speakersCheckHint")}</p>
       </div>
       {roster.speakers.length === 0 ? (
-        <p className="m-0 text-kumo-subtle">{t("speakersEmpty")}</p>
+        <p className="m-0 text-kumo-subtle">{owned ? t("speakersEmptyOwned") : t("speakersEmpty")}</p>
       ) : (
         <ul className="-my-1 m-0 flex list-none flex-col p-0">
           {roster.speakers.map((person) => (
@@ -592,6 +594,7 @@ export function SpeakersCard({ device }: { device: DeviceDetail }) {
           ))}
         </ul>
       )}
+      {owned && roster.speakers.length > 0 ? <p className="m-0 text-sm text-kumo-subtle">{t("speakersOwnedHint")}</p> : null}
       {waiting ? <p className="m-0 text-sm text-kumo-subtle">{t("speakersWaiting")}</p> : null}
       {renaming ? (
         <RenameSpeaker
@@ -602,6 +605,7 @@ export function SpeakersCard({ device }: { device: DeviceDetail }) {
       ) : null}
       <RemoveSpeaker
         person={removing}
+        owned={owned}
         onClose={() => setRemoving(null)}
         onSend={(person) => send.mutateAsync({ check: roster.check, speakers: kept(roster.speakers.filter((one) => one.id !== person.id)) })}
       />
@@ -636,7 +640,17 @@ function RenameSpeaker({ person, onClose, onSend }: { person: Person; onClose: (
   );
 }
 
-function RemoveSpeaker({ person, onClose, onSend }: { person: Person | null; onClose: () => void; onSend: (person: Person) => Promise<unknown> }) {
+function RemoveSpeaker({
+  person,
+  owned,
+  onClose,
+  onSend,
+}: {
+  person: Person | null;
+  owned: boolean;
+  onClose: () => void;
+  onSend: (person: Person) => Promise<unknown>;
+}) {
   const t = useTranslations("devices");
   const common = useTranslations("common");
   const faultOf = useFault();
@@ -654,7 +668,7 @@ function RemoveSpeaker({ person, onClose, onSend }: { person: Person | null; onC
     >
       <LayerDialog.Content closeLabel={common("close")}>
         <LayerDialog.Title>{t("speakerRemoveTitle", { name: person?.name ?? "" })}</LayerDialog.Title>
-        <LayerDialog.Description>{t("speakerRemoveWarn")}</LayerDialog.Description>
+        <LayerDialog.Description>{owned ? t("speakerRemoveWarnOwned") : t("speakerRemoveWarn")}</LayerDialog.Description>
         <LayerDialog.Body>
           {remove.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(remove.error)} /> : <span />}
         </LayerDialog.Body>
