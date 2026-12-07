@@ -16,39 +16,39 @@ enum Role {
 
 /// Signs in by email or phone, at least one, each unique; a USER always has a phone (KEHOACH 10.5).
 model User {
-  id           String             @id @default(uuid())
-  email        String?            @unique
-  phone        String?            @unique
+  id           String                   @id @default(uuid())
+  email        String?                  @unique
+  phone        String?                  @unique
   provinceCode String?
   wardCode     String?
   addressLine  String?
   name         String
   passwordHash String
-  role         Role               @default(USER)
-  active       Boolean            @default(true)
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  role         Role                     @default(USER)
+  active       Boolean                  @default(true)
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
   sessions     Session[]
   auditLogs    AuditLog[]
-  devices      Device[]           @relation("DeviceOwner")
-  otaOffers    Device[]           @relation("OtaOffers")
+  devices      Device[]                 @relation("DeviceOwner")
+  otaOffers    Device[]                 @relation("OtaOffers")
   jobs         Job[]
   chains       Chain[]
   releases     Release[]
-  phrases      Phrase[]           @relation("PhrasesMade")
-  speakers     Speaker[]          @relation("SpeakersMade")
-  consents     Consent[]          @relation("ConsentsRecorded")
-  recordings   RecordingSession[] @relation("SessionsOpened")
-  reviews      Sample[]           @relation("SamplesReviewed")
-  datasets     Dataset[]          @relation("DatasetsMade")
-  rulesMade    Rule[]             @relation("RulesMade")
-  rulesWatched Rule[]             @relation("RulesWatching")
+  phrases      Phrase[]                 @relation("PhrasesMade")
+  speakers     Speaker[]                @relation("SpeakersMade")
+  consents     Consent[]                @relation("ConsentsRecorded")
+  recordings   RecordingSession[]       @relation("SessionsOpened")
+  reviews      Sample[]                 @relation("SamplesReviewed")
+  datasets     Dataset[]                @relation("DatasetsMade")
   notices      Notification[]
-  groupsMade   DeviceGroup[]      @relation("GroupsMade")
-  worksGiven   BoardWork[]        @relation("WorksGiven")
-  worksClosed  BoardWork[]        @relation("WorksClosed")
-  packages     DetectPackage[]    @relation("PackagesUploaded")
-  imports      ImportBatch[]      @relation("ImportsMade")
+  noticesDone  NoticeItem[]             @relation("NoticesHandled")
+  noticePrefs  NotificationPreference[]
+  groupsMade   DeviceGroup[]            @relation("GroupsMade")
+  worksGiven   BoardWork[]              @relation("WorksGiven")
+  worksClosed  BoardWork[]              @relation("WorksClosed")
+  packages     DetectPackage[]          @relation("PackagesUploaded")
+  imports      ImportBatch[]            @relation("ImportsMade")
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -149,8 +149,9 @@ model Device {
   samples          Sample[]
   boardTakes       BoardTake[]
   readings         SensorReading[]
-  rules            Rule[]
   groups           DeviceGroupMember[]
+  noticeItems      NoticeItem[]
+  notices          Notification[]
 
   @@index([ownerId])
   @@index([status])
@@ -899,115 +900,132 @@ model SensorReading {
   @@index([deviceId, at])
 }
 
-/// Who a reminder rule watches (KEHOACH 10.11): every board, one person's boards, or one board.
-enum RuleScope {
-  ALL
-  GROUP
-  OWNER
-  DEVICE
-}
-
-/// What fires a rule; each kind has its own parameters, checked by the rules module's schema of that kind.
-enum RuleTrigger {
-  DEVICE_OFFLINE
-  DROPS_ABOVE
-  RAM_LOW
-  RSSI_WEAK
-  GPS_LOST
-  ANTENNA_OPEN
-  TEMP_ABOVE
-  ADC_ABOVE
-  IR_ACTIVE
-  GEOFENCE_EXIT
-  DETECTION
-  CAPTURE_STUCK
-  JOB_FAILED
-  OTA_FAILED
-  SAMPLES_WAITING
-  DAILY_SILENT
-}
-
-/// What a rule does when it fires; CAPTURE only ADMIN sets.
-enum RuleAction {
-  NOTIFY
-  TODO
-  CAPTURE
-}
-
-/// A reminder rule (KEHOACH 10.11): what it watches, what fires it, what it does, and how long it stays quiet after.
-model Rule {
-  id            String         @id @default(uuid())
-  name          String
-  active        Boolean        @default(true)
-  scope         RuleScope
-  /// GROUP: which group; OWNER: whose boards; DEVICE: which board
-  groupId       String?
-  ownerId       String?
-  deviceId      String?
-  trigger       RuleTrigger
-  params        Json
-  action        RuleAction
-  cooldownMin   Int
-  createdById   String
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  createdBy     User           @relation("RulesMade", fields: [createdById], references: [id], onDelete: Cascade)
-  owner         User?          @relation("RulesWatching", fields: [ownerId], references: [id], onDelete: Cascade)
-  device        Device?        @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
-  group         DeviceGroup?   @relation(fields: [groupId], references: [id], onDelete: Restrict)
-  fires         RuleFire[]
-  notifications Notification[]
-
-  @@index([active, trigger])
-  @@index([createdById, createdAt])
-}
-
-/// One firing of a rule for one subject: a board, a job, the samples queue, or a board on one day.
-model RuleFire {
-  id       BigInt   @id @default(autoincrement())
-  ruleId   String
-  subject  String
-  deviceId String?
-  /// What the web needs to word it: the values that fired it
-  detail   Json
-  firedAt  DateTime @default(now())
-  rule     Rule     @relation(fields: [ruleId], references: [id], onDelete: Cascade)
-
-  @@index([ruleId, subject, firedAt])
-}
-
+/// What the bell says, one value per built-in kind (KEHOACH 10.11); notifications/notice-kinds.ts holds each one's rule.
 enum NoticeKind {
-  RULE
-  /// Staff gave people work on a board this person owns (KEHOACH 10.7)
+  BOARD_OFFLINE
+  BOARD_CARD
+  BOARD_GPS
+  BOARD_RAM_LOW
+  BOARD_RESET
+  BOARD_UPDATE
+  UPDATE_FAILED
+  BOARD_PENDING
+  BOARD_CLAIMED
+  CAPTURE_STUCK
   SAMPLE_REQUEST
+  SAMPLE_AGAIN
+  SAMPLES_WAITING
+  JOB_DONE
+  JOB_FAILED
+  SYSTEM_ALERT
+  ACCOUNT_LOCKED
 }
 
-/// TODO stays on the bell's Cần làm tab until its person marks it done.
+/// CRITICAL turns an ADMIN's bell red while its work stays open.
 enum NoticeLevel {
   INFO
-  TODO
+  ACTION
+  WARNING
+  CRITICAL
 }
 
-/// What a person is told (KEHOACH 10.11); the web words it from kind and detail, so no sentence lives here.
+enum NoticeItemState {
+  OPEN
+  DONE
+  CLEARED
+  EXPIRED
+}
+
+/// What was done to work that closed DONE.
+enum NoticeOutcome {
+  COMPLETED
+  ACCEPTED
+  RESOLVED
+}
+
+/// What a notice is about: a board, recording work, a queue, a job, a chain, an account, or a health check.
+enum NoticeSubject {
+  DEVICE
+  WORK
+  QUEUE
+  JOB
+  CHAIN
+  USER
+  SYSTEM
+}
+
+/// How a notice reaches a person; push comes with web push (KEHOACH 10.11).
+enum NoticeChannel {
+  IN_APP
+}
+
+/// Work a group shares (KEHOACH 10.11): one row for everybody told, closed once for all of them.
+model NoticeItem {
+  id          String          @id @default(uuid())
+  /// <kind in kebab case>:<subject>; closed work of a recurring condition moves to <key>:<closedAt ms>
+  key         String          @unique
+  kind        NoticeKind
+  subjectType NoticeSubject
+  subjectId   String
+  deviceId    String?
+  level       NoticeLevel
+  state       NoticeItemState @default(OPEN)
+  outcome     NoticeOutcome?
+  actorId     String?
+  /// Codes and numbers the kind declares, never words
+  facts       Json            @default("{}")
+  openedAt    DateTime        @default(now())
+  closedAt    DateTime?
+  actor       User?           @relation("NoticesHandled", fields: [actorId], references: [id], onDelete: SetNull)
+  device      Device?         @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  rows        Notification[]
+
+  @@index([state, kind])
+  @@index([deviceId, state])
+}
+
+/// One person's row of a notice (KEHOACH 10.11); the web words it from kind and facts, so no sentence lives here.
 model Notification {
-  id        String      @id @default(uuid())
-  userId    String
-  kind      NoticeKind
-  level     NoticeLevel
-  ruleId    String?
-  deviceId  String?
-  detail    Json
-  readAt    DateTime?
-  doneAt    DateTime?
-  createdAt DateTime    @default(now())
-  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  rule      Rule?       @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  id          String         @id @default(uuid())
+  userId      String
+  kind        NoticeKind
+  itemId      String?
+  subjectType NoticeSubject?
+  subjectId   String?
+  deviceId    String?
+  /// The item's key for work; <kind>:<subject> for news, so the same news to the same person is one row
+  dedupKey    String
+  facts       Json           @default("{}")
+  readAt      DateTime?
+  archivedAt  DateTime?
+  /// The person left the work's group: a role changed, the board changed hands
+  leftAt      DateTime?
+  remindCount Int            @default(0)
+  /// When the row last came to the top: written, or written again with other facts
+  raisedAt    DateTime       @default(now())
+  createdAt   DateTime       @default(now())
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item        NoticeItem?    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  device      Device?        @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
-  @@index([userId, createdAt, id])
-  @@index([userId, readAt])
+  @@unique([userId, dedupKey])
+  @@index([userId, raisedAt, id])
+  @@index([itemId])
+  @@index([deviceId])
 }
 
-/// Boards gathered under one name by picking rows on the device list (KEHOACH 10.5): a rollout's target, a rule's scope.
+/// A switch a person turned in Cài đặt › Thông báo; a switch never turned follows the kind's default (KEHOACH 10.11).
+model NotificationPreference {
+  userId  String
+  kind    NoticeKind
+  channel NoticeChannel
+  on      Boolean
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, kind, channel])
+}
+
+/// Boards gathered under one name by picking rows on the device list (KEHOACH 10.5): a rollout's target.
 model DeviceGroup {
   id          String              @id @default(uuid())
   name        String              @unique
@@ -1016,7 +1034,6 @@ model DeviceGroup {
   updatedAt   DateTime            @updatedAt
   createdBy   User?               @relation("GroupsMade", fields: [createdById], references: [id], onDelete: SetNull)
   members     DeviceGroupMember[]
-  rules       Rule[]
 }
 
 /// A board in a group; a board may sit in several.

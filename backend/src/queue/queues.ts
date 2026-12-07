@@ -2,7 +2,6 @@
  *  job table the worker reads. */
 export const QUEUE = {
   notify: "notify",
-  rules: "rules",
   transcribe: "transcribe",
   samples: "samples",
   keep: "keep",

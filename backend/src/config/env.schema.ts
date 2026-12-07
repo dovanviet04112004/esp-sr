@@ -81,8 +81,20 @@ export const envSchema = z
     EVENT_KEEP_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
     SENSOR_KEEP_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
     KEEP_SWEEP_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
-    // How often the rules nothing arrives to wake are judged: offline boards, failed jobs, waiting samples (KEHOACH 10.11).
-    RULES_SWEEP_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
+    // How often the notification sweep opens and closes what no message wakes: offline boards, waiting samples (KEHOACH 10.11).
+    NOTICE_SWEEP_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
+    // Days a notification row stays once read or once its work closed; open work and its rows stay.
+    NOTICE_KEEP_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
+    // The thresholds of the built-in kinds (KEHOACH 10.11): a board offline this long, a board reporting without a GPS
+    // position this long, the lowest internal RAM a board may reach, a sample waiting for a person this long, and a
+    // capture waiting for its files this long.
+    NOTICE_OFFLINE_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+    NOTICE_GPS_LOST_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+    NOTICE_RAM_MIN_KIB: z.coerce.number().int().min(1).max(512).default(4),
+    NOTICE_REVIEW_WAIT_HOURS: z.coerce.number().int().min(1).max(720).default(24),
+    NOTICE_CAPTURE_STUCK_HOURS: z.coerce.number().int().min(1).max(720).default(6),
+    // How often the api reads its own health for the ADMIN's bell, on a timer of the process so a dead Redis is told too.
+    HEALTH_WATCH_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
     // The shares of a dataset's speakers that go to val and test when the form leaves them empty (KEHOACH 1.3, 10.9).
     DATASET_VAL_SHARE: z.coerce.number().min(0).max(0.5).default(0.1),
     DATASET_TEST_SHARE: z.coerce.number().min(0).max(1).default(0.2),

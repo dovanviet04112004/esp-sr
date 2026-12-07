@@ -24,6 +24,15 @@ export interface SessionsCut {
   sessionIds?: string[];
 }
 
+/** Raised when the sign-in name of an account locks after too many misses, for the ADMIN's bell (KEHOACH 10.11, 10.14). */
+export const ACCOUNT_LOCKED = "auth.accountLocked";
+
+export interface AccountLocked {
+  userId: string;
+  minutes: number;
+  at: Date;
+}
+
 export const REFRESH_COOKIE = "sr_refresh";
 // Only the auth routes ever see the refresh cookie (KEHOACH 10.14).
 export const REFRESH_PATH = "/api/auth";

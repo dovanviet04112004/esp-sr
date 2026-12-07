@@ -55,7 +55,6 @@ describe("many-row actions on every list (e2e)", () => {
   after(async () => {
     const ids = Object.values(users).map((one) => one.id);
     await db.phrase.deleteMany({ where: { text: { contains: run } } });
-    await db.rule.deleteMany({ where: { createdById: { in: ids } } });
     await db.notification.deleteMany({ where: { userId: { in: ids } } });
     await db.boardWork.deleteMany({ where: { deviceId: board } });
     await db.device.deleteMany({ where: { deviceId: board } });
@@ -121,18 +120,7 @@ describe("many-row actions on every list (e2e)", () => {
     assert.equal(await db.speaker.count({ where: { id: { in: [held.id, bare.id] }, erasedAt: { not: null }, name: null } }), 2);
   });
 
-  it("switches and deletes many rules, locks many accounts but never one's own", async () => {
-    const order = { scope: "DEVICE", deviceId: board, trigger: "DEVICE_OFFLINE", params: { minutes: 10 }, cooldownMin: 60, action: "NOTIFY" };
-    const ruleIds: string[] = [];
-    for (const name of ["một", "hai"]) {
-      const made = await post("engineer", "/rules", { name: `luật ${name} ${run}`, ...order });
-      assert.equal(made.status, 200, made.text);
-      ruleIds.push(made.body.id as string);
-    }
-    assert.deepEqual((await post("engineer", "/rules/state-many", { ids: ruleIds, active: false })).body, { done: 2, skipped: [] });
-    assert.equal(await db.rule.count({ where: { id: { in: ruleIds }, active: false } }), 2);
-    assert.deepEqual((await post("engineer", "/rules/delete-many", { ids: ruleIds })).body, { done: 2, skipped: [] });
-
+  it("locks many accounts but never one's own", async () => {
     assert.equal((await post("engineer", "/users/state-many", { ids: [users.spare.id], active: false })).status, 403);
     const locked = await post("admin", "/users/state-many", { ids: [users.admin.id, users.spare.id], active: false });
     assert.equal(locked.body.done, 1);
@@ -143,19 +131,26 @@ describe("many-row actions on every list (e2e)", () => {
   });
 
   it("reads and finishes many notifications of one's own only", async () => {
-    const mine = await Promise.all(
-      [0, 1].map(() => db.notification.create({ data: { userId: users.engineer.id, kind: "RULE", level: "TODO", detail: {} } })),
-    );
-    const theirs = await db.notification.create({ data: { userId: users.admin.id, kind: "RULE", level: "TODO", detail: {} } });
+    const item = await db.noticeItem.create({
+      data: { key: `board-offline:${board}`, kind: "BOARD_OFFLINE", subjectType: "DEVICE", subjectId: board, deviceId: board, level: "WARNING" },
+    });
+    const row = (userId: string, dedupKey: string, itemId?: string) =>
+      db.notification.create({ data: { userId, kind: "BOARD_OFFLINE", subjectType: "DEVICE", subjectId: board, deviceId: board, dedupKey, itemId } });
+    const mine = [await row(users.engineer.id, item.key, item.id), await row(users.engineer.id, `board-offline:row:${run}`)];
+    const theirs = await row(users.admin.id, item.key, item.id);
     const ids = [...mine.map((one) => one.id), theirs.id];
 
-    const read = await post("engineer", "/notifications/read-many", { ids });
-    assert.equal(read.body.done, 2);
-    assert.deepEqual(reasons(read.body.skipped as Skipped[]), { [theirs.id]: "NOTIFICATION_NOT_FOUND" });
-    const done = await post("engineer", "/notifications/done-many", { ids });
-    assert.equal(done.body.done, 2);
-    assert.equal(await db.notification.count({ where: { id: { in: ids }, doneAt: { not: null } } }), 2);
+    const read = await post("engineer", "/notifications/read", { ids });
+    assert.equal(read.status, 200, read.text);
+    assert.equal(read.body.changed, 2, "another person's row is never touched");
     assert.equal((await db.notification.findUniqueOrThrow({ where: { id: theirs.id } })).readAt, null);
+    const done = await post("engineer", "/notifications/resolve", { ids });
+    assert.equal(done.body.done, 1);
+    assert.deepEqual(reasons(done.body.skipped as Skipped[]), { [mine[1].id]: "NOTICE_NOT_FOUND", [theirs.id]: "NOTICE_NOT_FOUND" });
+    const closed = await db.noticeItem.findUniqueOrThrow({ where: { id: item.id } });
+    assert.deepEqual([closed.state, closed.outcome, closed.actorId], ["DONE", "RESOLVED", users.engineer.id]);
+    assert.notEqual((await db.notification.findUniqueOrThrow({ where: { id: theirs.id } })).readAt, null, "closed work reads as read for every holder");
+    await db.noticeItem.delete({ where: { id: item.id } });
   });
 
   it("deletes many command sets but keeps one a board uses", async () => {

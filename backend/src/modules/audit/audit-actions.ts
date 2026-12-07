@@ -56,10 +56,7 @@ export const AUDIT_ACTIONS = {
   SAMPLE_REVIEW: "sample.review",
   DATASET_FREEZE: "dataset.freeze",
   DATASET_BUILD: "dataset.build",
-  RULE_CREATE: "rule.create",
-  RULE_UPDATE: "rule.update",
-  RULE_DELETE: "rule.delete",
-  RULE_FIRE: "rule.fire",
+  NOTICE_RESOLVE: "notice.resolve",
   GROUP_CREATE: "group.create",
   GROUP_UPDATE: "group.update",
   GROUP_DELETE: "group.delete",
@@ -86,7 +83,7 @@ export const AUDIT_SUBJECTS = {
   DATASET: "dataset",
   PACKAGE: "package",
   IMPORT: "import",
-  RULE: "rule",
+  NOTICE: "notice",
   GROUP: "group",
 } as const;
 

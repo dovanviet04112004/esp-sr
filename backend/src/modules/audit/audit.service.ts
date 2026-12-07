@@ -130,7 +130,7 @@ export class AuditService {
     const idsOf = (kind: string): string[] => [...new Set(rows.filter((row) => row.subjectType === kind).map((row) => row.subjectId))];
     const some = <T>(ids: string[], read: (ids: string[]) => Promise<T[]>): Promise<T[]> => (ids.length ? read(ids) : Promise.resolve([]));
     const S = AUDIT_SUBJECTS;
-    const [accounts, sets, speakers, works, phrases, jobs, chains, releases, datasets, rules, groups, samples] = await Promise.all([
+    const [accounts, sets, speakers, works, phrases, jobs, chains, releases, datasets, groups, samples] = await Promise.all([
       some(idsOf(S.USER), (ids) => this.db.user.findMany({ where: { id: { in: ids } }, select: { id: true, email: true, phone: true } })),
       some(idsOf(S.COMMAND_SET), (ids) => this.db.commandSet.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })),
       some(idsOf(S.SPEAKER), (ids) => this.db.speaker.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, name: true } })),
@@ -140,7 +140,6 @@ export class AuditService {
       some(idsOf(S.CHAIN), (ids) => this.db.chain.findMany({ where: { id: { in: ids } }, select: { id: true, chain: true } })),
       some(idsOf(S.RELEASE), (ids) => this.db.release.findMany({ where: { id: { in: ids } }, select: { id: true, version: true } })),
       some(idsOf(S.DATASET), (ids) => this.db.dataset.findMany({ where: { id: { in: ids } }, select: { id: true, folder: true } })),
-      some(idsOf(S.RULE), (ids) => this.db.rule.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })),
       some(idsOf(S.GROUP), (ids) => this.db.deviceGroup.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })),
       some(idsOf(S.SAMPLE), (ids) => this.db.sample.findMany({ where: { id: { in: ids } }, select: { id: true, phrase: { select: { text: true } } } })),
     ]);
@@ -154,7 +153,6 @@ export class AuditService {
       ...chains.map((one) => [`${S.CHAIN}/${one.id}`, one.chain] as const),
       ...releases.map((one) => [`${S.RELEASE}/${one.id}`, one.version] as const),
       ...datasets.map((one) => [`${S.DATASET}/${one.id}`, one.folder] as const),
-      ...rules.map((one) => [`${S.RULE}/${one.id}`, one.name] as const),
       ...groups.map((one) => [`${S.GROUP}/${one.id}`, one.name] as const),
       ...samples.flatMap((one) => (one.phrase ? [[`${S.SAMPLE}/${one.id}`, one.phrase.text] as const] : [])),
     ]);

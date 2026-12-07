@@ -51,9 +51,9 @@ export class GroupsController {
   @ApiParam(GROUP_PARAM)
   @AuditedInService()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: "Xoá một nhóm; các board vẫn ở trong sổ", description: "Nhóm còn luật nhắc dùng thì GROUP_IN_USE. Một dòng kiểm toán group.delete." })
+  @ApiOperation({ summary: "Xoá một nhóm; các board vẫn ở trong sổ", description: "Một dòng kiểm toán group.delete." })
   @ApiNoContentResponse({ description: "Đã xoá" })
-  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
   remove(@CurrentViewer() viewer: Viewer, @Param("id", ParseUUIDPipe) id: string): Promise<void> {
     return this.groups.remove(viewer, id);
   }

@@ -7,15 +7,15 @@ import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import type { CreateGroupDto, GroupMembersView, GroupView } from "./dto/group.dto.js";
 
-const COUNTS = { _count: { select: { members: true, rules: true } } } as const;
+const COUNTS = { _count: { select: { members: true } } } as const;
 
 type Counted = Prisma.DeviceGroupGetPayload<{ include: typeof COUNTS }>;
 
 function viewOf(group: Counted): GroupView {
-  return { id: group.id, name: group.name, boards: group._count.members, rules: group._count.rules };
+  return { id: group.id, name: group.name, boards: group._count.members };
 }
 
-/** Board groups, made by picking rows on the device list (KEHOACH 10.5): a rollout's target and a rule's scope. */
+/** Board groups, made by picking rows on the device list (KEHOACH 10.5): a rollout's target. */
 @Injectable()
 export class GroupsService {
   constructor(
@@ -57,9 +57,6 @@ export class GroupsService {
 
   async remove(viewer: Viewer, id: string): Promise<void> {
     const held = await this.found(id);
-    if (held._count.rules > 0) {
-      throw new ConflictException("GROUP_IN_USE");
-    }
     await this.db.deviceGroup.delete({ where: { id } });
     await this.record(viewer, AUDIT_ACTIONS.GROUP_DELETE, id, { name: held.name, boards: held._count.members });
   }

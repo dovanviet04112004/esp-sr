@@ -93,7 +93,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     }
   }
 
-  /** A person's own news goes to that person's sockets and nobody else's. */
+  /** A person's own notice news goes to that person's sockets and nobody else's (KEHOACH 10.11). */
   @OnEvent(USER_FEED)
   publishToUser(news: UserFeed): void {
     const now = Date.now();

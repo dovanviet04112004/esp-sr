@@ -16,6 +16,8 @@ import { BoardOps } from "../devices/board-ops.service.js";
 import { DevicesService } from "../devices/devices.service.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
+import { itemKey, NoticeItemsService } from "../notifications/notice-items.service.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
 import { UsersService } from "../users/users.service.js";
 import type { ClaimLinkView, ClaimSignUpDto, ClaimView } from "./dto/claim.dto.js";
 
@@ -53,6 +55,8 @@ export class ClaimsService {
     private readonly auth: AuthService,
     private readonly users: UsersService,
     private readonly audit: AuditService,
+    private readonly items: NoticeItemsService,
+    private readonly notices: NotificationsService,
   ) {}
 
   /** Answer a board that asks for its claim link; a board asking in a burst is answered once per CLAIM_ASK_SECONDS. */
@@ -199,6 +203,9 @@ export class ClaimsService {
     if (bound.count === 0) {
       throw new ConflictException("CLAIM_TAKEN");
     }
+    const subject = { type: "DEVICE" as const, id: deviceId, deviceId };
+    await this.items.close(itemKey("BOARD_PENDING", deviceId), { state: "DONE", outcome: "ACCEPTED", actorId: userId });
+    await this.notices.raise("BOARD_CLAIMED", subject, {});
     await this.audit.record({
       actorId: userId,
       action: AUDIT_ACTIONS.DEVICE_CLAIM,

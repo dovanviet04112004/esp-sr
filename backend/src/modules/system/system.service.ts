@@ -27,6 +27,14 @@ const SAMPLE = /^([a-z_]+)\s+(\S+)$/;
 
 type Disk = Omit<StorageView, "databaseBytes" | "diskFreeMinPct" | "tables">;
 
+export interface HealthChecks {
+  services: ServiceHealthView[];
+  workers: WorkerHealthView[] | null;
+  queue: JobQueueView | null;
+  disk: Disk;
+  tables: StorageView["tables"];
+}
+
 /** The answer, or null when it failed or did not come within PROBE_TIMEOUT_MS. */
 async function within<T>(work: PromiseLike<T>): Promise<T | null> {
   let timer: NodeJS.Timeout | undefined;
@@ -75,27 +83,31 @@ export class SystemService {
 
   async health(viewer: Viewer): Promise<SystemHealthView> {
     const checkedAt = new Date();
-    const lostS = this.config.get("WORKER_LOST_SECONDS", { infer: true });
-    const lostBefore = new Date(checkedAt.getTime() - lostS * MS_PER_S);
-    const [services, workers, queue, boards, databaseBytes, disk, tables] = await Promise.all([
+    const [checks, boards, databaseBytes] = await Promise.all([this.checks(checkedAt), within(this.devices.counts(viewer)), within(this.databaseBytes())]);
+    return {
+      checkedAt: checkedAt.toISOString(),
+      services: checks.services,
+      refused: this.mqtt.refusedAll(),
+      workers: checks.workers,
+      workerLostS: this.config.get("WORKER_LOST_SECONDS", { infer: true }),
+      queue: checks.queue,
+      storage: { databaseBytes, ...checks.disk, diskFreeMinPct: this.config.get("DISK_FREE_MIN_PCT", { infer: true }), tables: checks.tables },
+      boards,
+    };
+  }
+
+  /** The probes a card of the page turns bad on, which the health watch reads too, so the bell and the page agree
+   *  (KEHOACH 10.11). */
+  async checks(at: Date): Promise<HealthChecks> {
+    const lostBefore = new Date(at.getTime() - this.config.get("WORKER_LOST_SECONDS", { infer: true }) * MS_PER_S);
+    const [services, workers, queue, disk, tables] = await Promise.all([
       this.services(),
       within(this.workers(lostBefore)),
       within(this.queue(lostBefore)),
-      within(this.devices.counts(viewer)),
-      within(this.databaseBytes()),
       this.disk(),
-      within(this.partitions.state(checkedAt)),
+      within(this.partitions.state(at)),
     ]);
-    return {
-      checkedAt: checkedAt.toISOString(),
-      services,
-      refused: this.mqtt.refusedAll(),
-      workers,
-      workerLostS: lostS,
-      queue,
-      storage: { databaseBytes, ...disk, diskFreeMinPct: this.config.get("DISK_FREE_MIN_PCT", { infer: true }), tables },
-      boards,
-    };
+    return { services, workers, queue, disk, tables };
   }
 
   private services(): Promise<ServiceHealthView[]> {

@@ -29,7 +29,6 @@ export type Queues = Record<QueueName, Queue>;
         const make = (name: QueueName): Queue => new Queue(name, { connection: redis.client, prefix, defaultJobOptions: defaults });
         return {
           [QUEUE.notify]: make(QUEUE.notify),
-          [QUEUE.rules]: make(QUEUE.rules),
           [QUEUE.transcribe]: make(QUEUE.transcribe),
           [QUEUE.samples]: make(QUEUE.samples),
           [QUEUE.keep]: make(QUEUE.keep),

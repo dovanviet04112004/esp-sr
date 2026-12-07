@@ -53,9 +53,6 @@ export class GroupView {
 
   @ApiProperty({ description: "Số board trong nhóm", example: 4 })
   boards!: number;
-
-  @ApiProperty({ description: "Số luật nhắc lấy nhóm làm phạm vi; còn luật thì không xoá được", example: 1 })
-  rules!: number;
 }
 
 export class GroupMembersView {

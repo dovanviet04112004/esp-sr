@@ -20,6 +20,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { DEVICE_HANDED_OVER } from "../devices/devices.feed.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
+import { itemKey, NoticeItemsService } from "../notifications/notice-items.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { SAMPLE_JUDGED, SamplesService } from "../samples/samples.service.js";
 import {
@@ -130,6 +131,7 @@ export class BoardWorkService {
     private readonly speakers: SpeakersService,
     private readonly samples: SamplesService,
     private readonly notifications: NotificationsService,
+    private readonly items: NoticeItemsService,
     private readonly audit: AuditService,
     config: ConfigService<Env, true>,
   ) {
@@ -204,20 +206,15 @@ export class BoardWorkService {
       return view;
     }
     for (const board of given) {
-      const sessions = await this.openWork(board.deviceId, spec, ready.get(board.deviceId) ?? [], viewer.userId);
+      const { workId, sessions, replaced } = await this.openWork(board.deviceId, spec, ready.get(board.deviceId) ?? [], viewer.userId);
       await this.publish(board.deviceId);
       sessions.forEach((id) => this.samples.tell(id));
-      const ownerId = devices.get(board.deviceId)?.ownerId;
-      if (ownerId) {
-        await this.notifications.tell({
-          userId: ownerId,
-          kind: "SAMPLE_REQUEST",
-          level: "TODO",
-          ruleId: null,
-          deviceId: board.deviceId,
-          detail: { phrases: view.phrases, styles: spec.styles.length, takes: spec.takes, perPerson },
-        });
-      }
+      await this.expire(replaced);
+      await this.items.open(
+        "SAMPLE_REQUEST",
+        { type: "WORK", id: workId, deviceId: board.deviceId },
+        { facts: { phrases: view.phrases, styles: spec.styles.length, takes: spec.takes, perPerson } },
+      );
     }
     this.samples.tell(null);
     await this.audit.record({
@@ -298,6 +295,7 @@ export class BoardWorkService {
       this.db.recordingSession.updateMany({ where: { workId: id, closedAt: null }, data: { closedAt: now } }),
     ]);
     await this.audit.record({ actorId: viewer.userId, action: AUDIT_ACTIONS.WORK_CLOSE, subject: AUDIT_SUBJECTS.WORK, subjectId: id, meta: { deviceId: work.deviceId } });
+    await this.expire([id]);
     await this.publish(work.deviceId);
     this.samples.tell(null);
     const [view] = await this.workViews([await this.db.boardWork.findUniqueOrThrow({ where: { id }, include: WORK_HELD })]);
@@ -485,7 +483,9 @@ export class BoardWorkService {
   @OnEvent(DEVICE_HANDED_OVER)
   async onHandedOver(deviceId: string): Promise<void> {
     const now = new Date();
+    const open = await this.db.boardWork.findMany({ where: { deviceId, closedAt: null }, select: { id: true } });
     await this.db.boardWork.updateMany({ where: { deviceId, closedAt: null }, data: { closedAt: now } });
+    await this.expire(open.map((one) => one.id));
     await this.db.recordingSession.updateMany({ where: { deviceId, source: "BOARD", closedAt: null }, data: { closedAt: now } });
     await this.db.deviceRecorder.deleteMany({ where: { deviceId } });
     await this.publish(deviceId);
@@ -644,6 +644,44 @@ export class BoardWorkService {
       ...(take.sample.heard ? { heard: take.sample.heard.slice(0, HEARD_MAX) } : {}),
     });
     await this.publish(take.deviceId);
+    const workId = (await this.db.recordingSession.findUnique({ where: { id: take.sessionId }, select: { workId: true } }))?.workId;
+    if (workId) {
+      await this.settleWork(workId, take.deviceId, take.sample.status === "REJECTED");
+    }
+  }
+
+  // The owner hears of a slot turned down, as the count of this work's slots waiting to be said again, and the work's
+  // item closes once every part of it is full (KEHOACH 10.11).
+  private async settleWork(workId: string, deviceId: string, rejected: boolean): Promise<void> {
+    if (rejected) {
+      const [{ count }] = await this.db.$queryRaw<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM (
+          SELECT DISTINCT ON (s."sessionId", s."phraseId", s."style", s."take") s."status"
+            FROM "Sample" s JOIN "RecordingSession" r ON r."id" = s."sessionId"
+           WHERE r."workId" = ${workId}
+           ORDER BY s."sessionId", s."phraseId", s."style", s."take", s."createdAt" DESC
+        ) newest WHERE newest."status" = 'REJECTED'`;
+      if (count > 0) {
+        await this.notifications.raise("SAMPLE_AGAIN", { type: "WORK", id: workId, deviceId }, { count });
+      }
+      return;
+    }
+    const parts = await this.db.recordingSession.findMany({ where: { workId }, select: { id: true, phraseIds: true, styles: true, takes: true } });
+    const progress = await this.progress(parts);
+    const full = parts.length > 0 && parts.every((part) => {
+      const shown = progress.get(part.id);
+      return shown !== undefined && shown.total > 0 && shown.done >= shown.total;
+    });
+    if (full) {
+      await this.items.close(itemKey("SAMPLE_REQUEST", workId), { state: "DONE", outcome: "COMPLETED" });
+    }
+  }
+
+  // Work that closed without being finished: replaced, cancelled, or gone with the board's last owner.
+  private async expire(workIds: string[]): Promise<void> {
+    for (const workId of workIds) {
+      await this.items.close(itemKey("SAMPLE_REQUEST", workId), { state: "EXPIRED" });
+    }
   }
 
   /** A consent revoked takes its speaker off the work of every board holding them. */
@@ -695,10 +733,11 @@ export class BoardWorkService {
   }
 
   // A board's new work closes its last one and every open part on it, then opens a part for each ready recorder.
-  private async openWork(deviceId: string, spec: Spec, speakerIds: string[], openedById: string): Promise<string[]> {
+  private async openWork(deviceId: string, spec: Spec, speakerIds: string[], openedById: string): Promise<{ workId: string; sessions: string[]; replaced: string[] }> {
     return this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`board-work:${deviceId}`}))`;
       const now = new Date();
+      const replaced = (await tx.boardWork.findMany({ where: { deviceId, closedAt: null }, select: { id: true } })).map((one) => one.id);
       await tx.boardWork.updateMany({ where: { deviceId, closedAt: null }, data: { closedAt: now, closedById: openedById } });
       await tx.recordingSession.updateMany({ where: { deviceId, source: "BOARD", closedAt: null }, data: { closedAt: now } });
       const work = await tx.boardWork.create({ data: { deviceId, ...spec, openedById } });
@@ -707,7 +746,7 @@ export class BoardWorkService {
         const session = await tx.recordingSession.create({ data: { speakerId, source: "BOARD", deviceId, workId: work.id, ...spec, openedById } });
         sessions.push(session.id);
       }
-      return sessions;
+      return { workId: work.id, sessions, replaced };
     });
   }
 

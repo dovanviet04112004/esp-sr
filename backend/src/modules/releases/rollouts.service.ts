@@ -26,6 +26,8 @@ import type { BoardUpdate } from "../devices/dto/device.dto.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
+import { itemKey, NoticeItemsService } from "../notifications/notice-items.service.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
 import {
   RELEASE_BOARD_SHOWS,
   type BoardUpdateView,
@@ -207,6 +209,8 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     private readonly redis: RedisService,
     private readonly links: SignedLinks,
     private readonly bus: EventEmitter2,
+    private readonly notices: NotificationsService,
+    private readonly items: NoticeItemsService,
     config: ConfigService<Env, true>,
   ) {
     this.waitMs = config.get("OTA_WAIT_SECONDS", { infer: true }) * MS_PER_S;
@@ -411,7 +415,32 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
       );
       return;
     }
+    const before = await this.db.device.findUnique({ where: { deviceId: message.deviceId }, include: HELD_WITH });
     await this.followUp(message).catch((error: Error) => this.log.error(`the next update step of ${message.deviceId} failed: ${error.message}`));
+    if (before) {
+      await this.tellEnd(before);
+    }
+  }
+
+  /** Once an offer ends, the owner hears how the update went, without versions, and staff get work when it failed
+   *  (KEHOACH 10.11). A next step of the same Update press is no end, so nothing is said. */
+  private async tellEnd(before: Held): Promise<void> {
+    const after = await this.db.device.findUnique({ where: { deviceId: before.deviceId }, include: HELD_WITH });
+    if (!after?.otaRelease || after.otaOfferedAt?.getTime() !== before.otaOfferedAt?.getTime()) {
+      return;
+    }
+    const state = this.offerOf(after, Date.now())?.state;
+    const since = (before.otaPressedAt ?? before.otaOfferedAt ?? new Date()).toISOString();
+    const subject = { type: "DEVICE" as const, id: after.deviceId, deviceId: after.deviceId };
+    if (state === "DONE") {
+      await this.notices.raise("BOARD_UPDATE", subject, { stage: "DONE", since });
+      await this.items.clear(itemKey("UPDATE_FAILED", after.deviceId));
+    } else if (state === "FAILED" || state === "ROLLED_BACK" || state === "INTERRUPTED") {
+      await this.notices.raise("BOARD_UPDATE", subject, { stage: "FAILED", since });
+      await this.items.open("UPDATE_FAILED", subject, {
+        facts: { release: after.otaRelease.kind, version: after.otaRelease.version, state, result: after.otaReportResult ?? "NONE" },
+      });
+    }
   }
 
   /** Carry an Update press on once the board reports the step offered installed: offer the next step of the path found
@@ -604,6 +633,12 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     });
     this.log.log(`offered ${release.kind} ${release.version} to ${device.deviceId}`);
     this.announce(device.deviceId);
+    // A new offer replaces a failed one; a re-offer of the same one is no news to the owner.
+    await this.items.clear(itemKey("UPDATE_FAILED", device.deviceId));
+    if (action === AUDIT_ACTIONS.RELEASE_OFFER) {
+      const subject = { type: "DEVICE" as const, id: device.deviceId, deviceId: device.deviceId };
+      await this.notices.raise("BOARD_UPDATE", subject, { stage: "OFFERED", since: (press.pressedAt ?? offeredAt).toISOString() });
+    }
     return true;
   }
 

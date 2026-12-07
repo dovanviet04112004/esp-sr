@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import type { Redis } from "ioredis";
 
 import type { Env } from "../../config/env.schema.js";
 import { RedisService } from "../../database/redis.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
-import { AUTH_KEYS } from "./auth.types.js";
+import { ACCOUNT_LOCKED, AUTH_KEYS, type AccountLocked } from "./auth.types.js";
 
 const SECONDS_PER_MINUTE = 60;
 
@@ -31,6 +32,7 @@ export class LoginLockout {
     private readonly redis: RedisService,
     private readonly audit: AuditService,
     private readonly config: ConfigService<Env, true>,
+    private readonly bus: EventEmitter2,
   ) {}
 
   /** Seconds left on this name's lock, 0 when it may try. */
@@ -69,6 +71,7 @@ export class LoginLockout {
         subjectId: userId,
         meta: { minutes: window / SECONDS_PER_MINUTE },
       });
+      this.bus.emit(ACCOUNT_LOCKED, { userId, minutes: window / SECONDS_PER_MINUTE, at: new Date() } satisfies AccountLocked);
     }
   }
 

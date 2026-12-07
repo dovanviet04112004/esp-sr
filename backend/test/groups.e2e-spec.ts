@@ -11,16 +11,14 @@ import { configure } from "../src/bootstrap.js";
 import { validateEnv } from "../src/config/env.schema.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { hashPassword } from "../src/modules/auth/password.js";
-import { MqttService } from "../src/modules/mqtt/mqtt.service.js";
 
 const PASSWORD = "mot-mat-khau-thu-dai";
 
 type Who = "engineer" | "user";
 
-describe("board groups and the rules that watch them (e2e)", () => {
+describe("board groups (e2e)", () => {
   let app: NestExpressApplication;
   let db: PrismaService;
-  let mqtt: MqttService;
   const run = randomUUID().slice(0, 8);
   const boards = [`sr-g1-${run}`, `sr-g2-${run}`, `sr-g3-${run}`];
   const users = {} as Record<Who, { id: string; token: string }>;
@@ -32,14 +30,6 @@ describe("board groups and the rules that watch them (e2e)", () => {
     patch: (path: string) => request(app.getHttpServer()).patch(path).set("Authorization", `Bearer ${users[who].token}`),
     delete: (path: string) => request(app.getHttpServer()).delete(path).set("Authorization", `Bearer ${users[who].token}`),
   });
-  const hot = (deviceId: string) => ({
-    deviceId,
-    boot: 1,
-    uptimeS: 60,
-    gps: { hasFix: true, latE7: 209737850, lonE7: 1058420670, satellites: 9, inView: 14, antennaOpen: false },
-    ir: { active: false, hits: 0 },
-    motion: { accelMg: [0, 0, 1000], gyroDpsE1: [0, 0, 0], tempCE1: 600 },
-  });
 
   before(async () => {
     void validateEnv();
@@ -49,7 +39,6 @@ describe("board groups and the rules that watch them (e2e)", () => {
     configure(app);
     await app.init();
     db = app.get(PrismaService);
-    mqtt = app.get(MqttService);
     const hash = await hashPassword(PASSWORD);
     for (const [who, role] of [["engineer", "ENGINEER"], ["user", "USER"]] as [Who, Role][]) {
       const email = `${who}-grp-${run}@test.local`;
@@ -65,7 +54,6 @@ describe("board groups and the rules that watch them (e2e)", () => {
 
   after(async () => {
     const ids = Object.values(users).map((one) => one.id);
-    await db.rule.deleteMany({ where: { createdById: { in: ids } } });
     await db.deviceGroup.deleteMany({ where: { id: { in: groupIds } } });
     await db.sensorReading.deleteMany({ where: { deviceId: { in: boards } } });
     await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: boards } } });
@@ -94,23 +82,9 @@ describe("board groups and the rules that watch them (e2e)", () => {
     assert.equal((await as("user").get("/api/device-groups")).status, 403);
   });
 
-  it("fires a GROUP rule for a board in the group only, and keeps the group while a rule watches it", async () => {
+  it("deletes a group and keeps its boards", async () => {
     const group = groupIds[0];
-    const rule = await as("engineer")
-      .post("/api/rules")
-      .send({ name: `nóng ${run}`, scope: "GROUP", groupId: group, trigger: "TEMP_ABOVE", params: { celsius: 50 }, action: "NOTIFY", cooldownMin: 60 });
-    assert.equal(rule.status, 200, rule.text);
-    assert.equal(rule.body.group.id, group);
-    await mqtt.ingest(`sr/${boards[2]}/up/sensors`, Buffer.from(JSON.stringify(hot(boards[2]))), false, new Date());
-    assert.equal(await db.notification.count({ where: { ruleId: rule.body.id } }), 0, "a board outside the group");
-    await mqtt.ingest(`sr/${boards[0]}/up/sensors`, Buffer.from(JSON.stringify(hot(boards[0]))), false, new Date());
-    assert.equal(await db.notification.count({ where: { ruleId: rule.body.id } }), 1);
-    const userGroup = await as("user").post("/api/rules").send({ name: "x", scope: "GROUP", groupId: group, trigger: "GPS_LOST", params: {}, action: "NOTIFY", cooldownMin: 5 });
-    assert.equal(userGroup.status, 403);
-    const busy = await as("engineer").delete(`/api/device-groups/${group}`);
-    assert.equal(busy.status, 409);
-    assert.equal(busy.body.message, "GROUP_IN_USE");
-    await as("engineer").delete(`/api/rules/${rule.body.id}`);
+    assert.equal((await as("user").delete(`/api/device-groups/${group}`)).status, 403);
     assert.equal((await as("engineer").delete(`/api/device-groups/${group}`)).status, 204);
     assert.equal(await db.device.count({ where: { deviceId: { in: boards } } }), 3, "the boards stay in the registry");
   });

@@ -16,8 +16,6 @@ import { BoardWorkService } from "../recording/board-work.service.js";
 export const CAPTURE_BUCKET = "captures";
 /** The bus event a newly stored capture with a voice note travels on, carrying its id, for the transcribe queue. */
 export const NOTE_STORED = "capture.note_stored";
-/** A capture written for the first time, with its detections, for the rules that watch them (KEHOACH 10.11). */
-export const CAPTURE_STORED = "capture.stored";
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
 const SUFFIX = { IMAGE: "jpg", NOTE: "wav" } as const;
@@ -168,9 +166,6 @@ export class CaptureIntake {
         active: true,
         body: { id: written.id },
       } satisfies BoardFeed);
-    }
-    if (written?.made) {
-      this.bus.emit(CAPTURE_STORED, written.id);
     }
   }
 

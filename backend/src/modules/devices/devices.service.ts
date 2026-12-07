@@ -20,6 +20,7 @@ import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
 import { accountOf, normalPhone, signInName } from "../auth/auth.types.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
+import { itemKey, NoticeItemsService } from "../notifications/notice-items.service.js";
 import { newestByTarget, targetKey, updateOf } from "../releases/rollouts.service.js";
 import {
   CHIPS,
@@ -138,6 +139,7 @@ export class DevicesService {
     private readonly bus: EventEmitter2,
     private readonly audit: AuditService,
     private readonly ops: BoardOps,
+    private readonly items: NoticeItemsService,
     config: ConfigService<Env, true>,
   ) {
     this.otaWaitMs = config.get("OTA_WAIT_SECONDS", { infer: true }) * MS_PER_S;
@@ -303,6 +305,9 @@ export class DevicesService {
         meta: { ownerId: device.ownerId, chip: device.chip, board: device.board },
       });
       this.announce("device", device);
+      if (taken.has(device.deviceId)) {
+        await this.items.close(itemKey("BOARD_PENDING", device.deviceId), { state: "DONE", outcome: "ACCEPTED", actorId: viewer.userId });
+      }
       await (taken.has(device.deviceId) && device.ownerId ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
     }
     return this.views(devices);

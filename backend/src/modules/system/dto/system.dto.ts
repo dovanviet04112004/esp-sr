@@ -140,3 +140,8 @@ export class SystemHealthView {
   @ApiProperty({ type: DeviceCountsView, nullable: true, description: "Số board như GET /devices/counts; null khi Postgres không trả lời" })
   boards!: DeviceCountsView | null;
 }
+
+export class WatchedView {
+  @ApiProperty({ format: "date-time", description: "Lúc lượt canh vừa chạy, giờ UTC", example: "2026-12-07T01:00:00.000Z" })
+  watchedAt!: string;
+}
