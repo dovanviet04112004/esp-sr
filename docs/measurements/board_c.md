@@ -804,6 +804,19 @@ khớp). 13:28:30 web mời 0.1.7 (`d8c19e3e`); `api` hỏi trạng thái 3 giâ
 MAX98357A, OV5640, thẻ SD, GPS NMEA 9600, hồng ngoại, MPU6500, ADS1115) và đủ 28 chân của `app_config.h`. Chưa thử: rút thẻ
 SD rồi khởi động lại để dòng thẻ SD thành "Không lên" 🔬.
 
+### 4.29 Firmware 0.1.9: giữ vị trí khi đứng yên, theo khi đi, luật ba bản liền (E15-T46, 07/12)
+
+15:22:34 web mời 0.1.9 (`b403a602`): `WAITING` 15:22:37, `UPDATING` 20 % 15:22:47 rồi 40, 50, 80, 90 %, `DONE` 15:23:12, 38 s sau
+lời mời. Luật của bản này: đang đi khi ba bản giữ liền có tốc độ module từ 0,8 m/s. 5,5 phút đầu, 15:23:16–15:28:53, board nằm
+yên sát cửa sổ, 44 bản `up/sensors`:
+
+- Đứng yên 15:24:05–15:27:06: `stillS` tăng liền 0 → 180 s, ghim đổi mỗi phút một lần như thiết kế.
+- Đang đi nhầm hai lần: 15:23:16–15:23:56 ngay sau khởi động, và 15:27:09–15:28:53. Trong lúc ấy vị trí chạy theo bản thô, ra
+  ~14 m về phía bắc rồi quay lại.
+- `speedCmS` lúc nằm yên: 27 bản 0, 11 bản 20–79 cm/s, 6 bản từ 88 tới 301 cm/s (88, 91, 92, 97, 120, 301), trong đó 2 bản từ
+  100. Đợt trôi 15:27–15:28 cho tốc độ 0,9–1 m/s nhiều bản liền: tốc độ của module ở đây đi theo vị trí nó tính ra.
+- Kết luận: ba bản liền từ 0,8 m/s quá nhạy sát cửa sổ. Đổi sang trung vị 10 bản, ngưỡng 1 m/s (KẾ HOẠCH §3.19).
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
