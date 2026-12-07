@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from srhost import wifi
@@ -236,3 +238,24 @@ def test_a_session_that_never_comes_up_is_a_failure_that_names_the_broker(
     follow_pc(monkeypatch, "192.168.116.74", session=False)
     assert wifi.point_here("loop://", 7700) == 1
     assert "broker running in Docker Desktop" in capsys.readouterr().out
+
+
+def test_the_update_address_moves_host_and_keeps_the_rest() -> None:
+    env = "EMQX_NODE_COOKIE=x\nBOARD_API_URL=http://192.168.1.91:8080/api\nWEB_ORIGIN=http://localhost:8080\n"
+    text, url = wifi.web_pointed(env, "192.168.252.251")
+    assert url == "http://192.168.252.251:8080/api"
+    assert (
+        text == "EMQX_NODE_COOKIE=x\nBOARD_API_URL=http://192.168.252.251:8080/api\nWEB_ORIGIN=http://localhost:8080\n"
+    )
+
+
+def test_an_env_without_the_update_address_is_left_alone() -> None:
+    env = "EMQX_NODE_COOKIE=x\n"
+    assert wifi.web_pointed(env, "10.0.0.2") == (env, None)
+
+
+def test_pointing_the_web_rewrites_only_that_line(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("A=1\nBOARD_API_URL=http://10.0.0.1:8080/api\nB=2\n")
+    wifi.point_web(env, "10.0.0.9")
+    assert env.read_text() == "A=1\nBOARD_API_URL=http://10.0.0.9:8080/api\nB=2\n"

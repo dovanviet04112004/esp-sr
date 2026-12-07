@@ -614,12 +614,19 @@ flash: recovery ## Flash and monitor the dev profile over the CH340: the app to 
 monitor: ## Open the serial monitor on the CH340
 	cd firmware && idf.py -p $(PORT) monitor
 
-wifi: ## Put board B on a Wi-Fi network, the PC's by default, and point its broker and stream at this PC (KEHOACH 7.2)
-	cd host && uv run python -m srhost.wifi --port "$(PORT)"
+# Boards fetch updates from the address the api's BOARD_API_URL names, which moves with the PC's (KEHOACH 10.10); compose
+# recreates a running api only when that line changed.
+POINT_WEB = docker ps --filter name=sr-api --filter status=running -q | grep -q . \
+  && (cd deploy && docker compose --profile web up -d --wait api >/dev/null 2>&1) || true
 
-wifi-point: ## After the PC's address changed: keep the board's stored network, point its broker and stream here, start the broker (KEHOACH 7.2)
+wifi: ## Put board B on a Wi-Fi network, the PC's by default, and point its broker, stream and update address at this PC (KEHOACH 7.2)
+	cd host && uv run python -m srhost.wifi --port "$(PORT)" --web-env ../deploy/.env
+	@$(POINT_WEB)
+
+wifi-point: ## After the PC's address changed: keep the board's stored network, point its broker, stream and update address here, start the broker (KEHOACH 7.2)
 	@docker ps --filter name=sr-emqx --filter status=running -q | grep -q . || $(MAKE) --no-print-directory broker-up
-	cd host && uv run python -m srhost.wifi --port "$(PORT)" --point
+	cd host && uv run python -m srhost.wifi --port "$(PORT)" --point --web-env ../deploy/.env
+	@$(POINT_WEB)
 
 models-flash: ## Pack every model of contracts/models.lock.json and write models_0 of board B (KEHOACH 4.5.6, 6.1) [NS=gtcrn|ulunas]
 	cd ml && PORT=$(PORT) BAUD=$(FLASH_BAUD) AFTER=$(AFTER) NS=$(CARRIED_NS) ./scripts/50_pack_and_flash.sh

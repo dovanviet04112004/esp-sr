@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import serial
@@ -43,6 +44,7 @@ SESSION_UP = re.compile(rb"net_mqtt: session up")
 WIFI_SET = re.compile(r"wifi/ssid .*, wifi/pass \d+ chars: (\S+)")
 NVS_STR = re.compile(r'device/mqtt_uri = "([^"]*)" \(str\)')
 NVS_SET = re.compile(r"device/\w+ = .* \(\w+\): (\S+)")
+BOARD_API_KEY = "BOARD_API_URL="
 
 
 class BoardError(RuntimeError):
@@ -110,6 +112,32 @@ def with_host(uri: str, host: str) -> str:
     parts = urlsplit(uri)
     netloc = host if parts.port is None else f"{host}:{parts.port}"
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def web_pointed(env_text: str, pc_ip: str) -> tuple[str, str | None]:
+    """env_text with its BOARD_API_URL host moved to pc_ip, and that URL; (env_text, None) without the line."""
+    lines = env_text.splitlines(keepends=True)
+    for at, line in enumerate(lines):
+        if line.startswith(BOARD_API_KEY):
+            url = with_host(line[len(BOARD_API_KEY) :].strip(), pc_ip)
+            lines[at] = f"{BOARD_API_KEY}{url}\n"
+            return "".join(lines), url
+    return env_text, None
+
+
+def point_web(env_path: Path, pc_ip: str) -> None:
+    """Point the address boards download updates from at this PC, in the web system's env file (KEHOACH 10.10)."""
+    if not env_path.is_file():
+        print(f"no {env_path}: the web system's update address is left as it is")
+        return
+    before = env_path.read_text()
+    after, url = web_pointed(before, pc_ip)
+    if url is None:
+        print(f"{env_path} names no BOARD_API_URL: boards are offered no update until it does")
+        return
+    if after != before:
+        env_path.write_text(after)
+    print(f"update downloads {url}")
 
 
 def check_key(key: str) -> None:
@@ -226,8 +254,9 @@ def broker_reached(port_name: str) -> bool:
         console.close()
 
 
-def point_here(port_name: str, stream_port: int) -> int:
-    """Point the broker and the stream at this PC on the network the board stored; 0 once its session is up."""
+def point_here(port_name: str, stream_port: int, web_env: Path | None = None) -> int:
+    """Point the broker, the stream and the web system's update address at this PC on the network the board stored; 0
+    once its session is up."""
     ssid = current_ssid(windows("netsh.exe", "wlan", "show", "interfaces")) or "no network"
     board_ip = board_address(port_name)
     print(f"Windows is on {ssid}, the board joined its stored network as {board_ip}")
@@ -240,6 +269,8 @@ def point_here(port_name: str, stream_port: int) -> int:
         return 1
     uri = point_at(port_name, pc_ip, stream_port)
     print(f"broker {uri}, stream {pc_ip}:{stream_port}")
+    if web_env is not None:
+        point_web(web_env, pc_ip)
     if not broker_reached(port_name):
         print(f"no MQTT session in {LINK_TIMEOUT_S:.0f} s: is the broker running in Docker Desktop on {pc_ip}?")
         return 1
@@ -251,11 +282,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", required=True, help="board B's serial port, the bridge's URL by default")
     parser.add_argument("--point", action="store_true", help="keep the stored network, point the addresses here")
+    parser.add_argument("--web-env", type=Path, help="the web system's env file, whose BOARD_API_URL moves here too")
     args = parser.parse_args(argv)
     try:
         stream_port = record_config().stream_port
         if args.point:
-            return point_here(args.port, stream_port)
+            return point_here(args.port, stream_port, args.web_env)
         heard = scan_bands(windows("netsh.exe", "wlan", "show", "networks", "mode=bssid"))
         default = current_ssid(windows("netsh.exe", "wlan", "show", "interfaces"))
         if BAND_24 not in heard.get(default, {BAND_24}):
@@ -278,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         uri = point_at(args.port, pc_ip, stream_port)
         print(f"broker {uri}, stream {pc_ip}:{stream_port}")
+        if args.web_env is not None:
+            point_web(args.web_env, pc_ip)
         if not broker_reached(args.port):
             print(f"no MQTT session in {LINK_TIMEOUT_S:.0f} s: is the broker running in Docker Desktop on {pc_ip}?")
             return 1
