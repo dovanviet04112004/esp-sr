@@ -239,7 +239,7 @@ export function NoticeLine({ notice, state = "always" }: { notice: Notice; state
             {pill}
             {about ? (
               <>
-                <span title={about} className="min-w-0 max-md:order-last max-md:basis-full max-md:line-clamp-2 md:truncate">
+                <span title={about} className="min-w-0 max-md:order-last max-md:basis-full max-md:line-clamp-2 max-md:whitespace-normal md:truncate">
                   {about}
                 </span>
                 <span aria-hidden className="max-md:hidden">

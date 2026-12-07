@@ -82,9 +82,8 @@ export function NoticePreferences() {
             </div>
             {kinds.map((kind) => (
               <div key={kind} role="row" className="grid min-h-11 grid-cols-[1fr_6rem] items-center gap-2 border-t border-kumo-hairline py-1">
-                <span role="rowheader" className="flex min-w-0 flex-col">
-                  <span>{t(NOTICE_LOOK[kind].label)}</span>
-                  {cell(kind, "IN_APP")?.mutable === false ? <span className="text-sm text-kumo-subtle">{t("prefsLocked")}</span> : null}
+                <span role="rowheader" className="min-w-0">
+                  {t(NOTICE_LOOK[kind].label)}
                 </span>
                 {CHANNELS.map((channel) => (
                   <span key={channel} role="cell" className="flex justify-center">
