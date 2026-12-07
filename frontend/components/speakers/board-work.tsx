@@ -211,7 +211,7 @@ export function BoardRecordersCard({ deviceId, board, staff, owned }: { deviceId
               </Button>
             ) : null}
           </div>
-          {rows.length === 0 ? (
+          {!owned ? null : rows.length === 0 ? (
             <p className="m-0 text-pretty text-kumo-subtle">{t("boardNone")}</p>
           ) : (
             <ul className="-my-1 m-0 flex list-none flex-col p-0">
@@ -264,7 +264,7 @@ export function BoardRecordersCard({ deviceId, board, staff, owned }: { deviceId
           )}
         </>
       )}
-      <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("boardHint")}</p>
+      {owned ? <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("boardHint")}</p> : null}
       <TakeOff
         who={removing ? { deviceId, speakerId: removing.speaker.id, name: words.speaker(removing.speaker), board } : null}
         onClose={() => setRemoving(null)}
