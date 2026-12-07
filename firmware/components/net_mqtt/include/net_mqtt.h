@@ -107,9 +107,8 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg);
  */
 esp_err_t net_mqtt_ask_claim(void);
 
-/** Ask the server to put somebody who signed up on the board's page on its work (KEHOACH 10.7).
- *  @ctx task | non-blocking, never waits on the network | printed on the stack; the answer comes to
- * cfg.recorder
+/** Ask the server to add, edit or remove one of the board's people (KEHOACH 10.7).
+ *  @ctx task | non-blocking, never waits on the network | printed on the stack; answer on cfg.recorder
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM outbox full
  */
 esp_err_t net_mqtt_ask_recorder(const recorder_ask_t *ask);

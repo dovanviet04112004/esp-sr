@@ -80,7 +80,7 @@ button.cell:active:not(:disabled) { background: var(--press); }
 .icon { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 29px; height: 29px;
   border-radius: 7px; color: #fff; }
 .icon svg { width: 19px; height: 19px; }
-.icon.blue { background: var(--tint); } .icon.gray { background: var(--gray); }
+.icon.blue { background: var(--tint); } .icon.gray { background: var(--gray); } .icon.orange { background: var(--warn); }
 .info { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 32px;
   margin: -6px -6px -6px 0; border: 0; border-radius: 50%; background: none; color: var(--tint); }
 .info svg { width: 22px; height: 22px; }
@@ -222,12 +222,10 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
           <span class="hint">Board nhắc từng câu, kiểu đọc và chỗ đứng. Đọc hết một kiểu rồi mới sang kiểu kế.</span></div></div>
         <h2 class="group-title">Ai đang thu?</h2>
         <div id="people" class="group"></div>
-        <div class="space"></div>
-        <div class="group"><button id="signUp" class="cell link strong" type="button">Ghi tên để thu</button></div>
-        <p class="group-foot">Chưa có tên ở danh sách trên thì ghi tên một lần; lần sau chỉ cần chọn tên.</p>
+        <p class="group-foot">Chọn tên mình để thu. Người dùng của board do chủ board thêm ở Cài đặt › Người dùng.</p>
       </div>
       <div id="noWork" class="hidden"><div class="space"></div><div class="group"><div class="cell column"><b>Chưa có việc thu nào</b>
-        <span class="hint">Việc thu được giao từ hệ web. Khi có việc, board kêu một tiếng; người thu ghi tên ở đây rồi thu.</span></div></div></div>
+        <span class="hint">Việc thu được giao từ hệ web. Khi có việc, board kêu một tiếng; người thu chọn tên mình ở đây rồi thu.</span></div></div></div>
     </div>
     <div id="recPart" class="hidden">
       <h2 class="group-title">Đang thu</h2>
@@ -277,6 +275,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
     <div class="space"></div>
     <div class="group icons">
       <button id="rowWifi" class="cell" type="button"><span class="icon blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 15.4a4.8 4.8 0 0 1 6.8 0M5.4 12.2a9.3 9.3 0 0 1 13.2 0M2.2 9a13.8 13.8 0 0 1 19.6 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="19" r="1.9" fill="currentColor"/></svg></span><span class="label">Wi-Fi</span><span id="rowWifiValue" class="value"></span><svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="m1.5 1.5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="rowPeople" class="cell" type="button"><span class="icon orange"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.4" fill="currentColor"/><path d="M2.5 19.5a6.5 6.5 0 0 1 13 0z" fill="currentColor"/><circle cx="17" cy="9" r="2.6" fill="currentColor"/><path d="M16.6 13.4a5.4 5.4 0 0 1 5.4 5.6h-4.6" fill="currentColor"/></svg></span><span class="label">Người dùng</span><span id="rowPeopleValue" class="value"></span><svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="m1.5 1.5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="rowBt" class="cell hidden" type="button"><span class="icon blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10-5 4V3l5 4L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="label">Bluetooth</span><span id="rowBtValue" class="value"></span><svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="m1.5 1.5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
     <h2 class="group-title"><span>Âm lượng loa</span><span id="volumeValue" class="group-value"></span></h2>
@@ -306,6 +305,14 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
   </section>
 
   <section id="vAbout" class="hidden" aria-label="Giới thiệu"><div id="about"></div></section>
+
+  <section id="vPeople" class="hidden" aria-label="Người dùng">
+    <div class="space"></div>
+    <div id="peopleList" class="group"></div>
+    <div class="space"></div>
+    <div class="group"><button id="personAdd" class="cell link" type="button">Thêm người dùng</button></div>
+    <p id="peopleFoot" class="group-foot"></p>
+  </section>
 
   <section id="vBt" class="hidden" aria-label="Bluetooth">
     <h2 class="group-title">Thiết bị của tôi</h2>
@@ -349,23 +356,29 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
   </form>
 </div>
 
-<div id="signSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="signTitle">
-  <form id="signForm" class="sheet-card">
-    <div class="sheet-bar"><button id="signCancel" type="button">Huỷ</button><b id="signTitle">Ghi tên để thu</b><button id="signSend" type="submit" disabled>Ghi tên</button></div>
-    <p class="sheet-lead">Ghi một lần; lần sau chỉ cần chọn tên ở danh sách.</p>
+<div id="personSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="personTitle">
+  <form id="personForm" class="sheet-card">
+    <div class="sheet-bar"><button id="personCancel" type="button">Huỷ</button><b id="personTitle">Thêm người dùng</b><button id="personSend" type="submit" disabled>Thêm</button></div>
+    <p id="personLead" class="sheet-lead"></p>
     <div class="group">
-      <label class="cell field"><span>Tên</span><input id="signName" type="text" autocomplete="name" maxlength="32" placeholder="Như Nguyễn Thị Lan"></label>
-      <label class="cell field"><span>Năm sinh</span><input id="signYear" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="bday-year" placeholder="Không bắt buộc"></label>
+      <label class="cell field"><span>Tên</span><input id="personName" type="text" autocomplete="off" maxlength="32" placeholder="Như Nguyễn Thị Lan"></label>
+      <label class="cell field"><span>Năm sinh</span><input id="personYear" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Không bắt buộc"></label>
     </div>
     <h2 class="group-title">Giọng</h2>
-    <div class="group"><div class="cell"><div id="signGender" class="segment" role="radiogroup" aria-label="Giọng">
+    <div class="group"><div class="cell"><div id="personGender" class="segment" role="radiogroup" aria-label="Giọng">
       <button type="button" role="radio" aria-checked="false" data-value="MALE">Giọng nam</button><button type="button" role="radio" aria-checked="false" data-value="FEMALE">Giọng nữ</button></div></div></div>
     <h2 class="group-title">Giọng vùng</h2>
-    <div class="group"><div class="cell"><div id="signRegion" class="segment" role="radiogroup" aria-label="Giọng vùng">
+    <div class="group"><div class="cell"><div id="personRegion" class="segment" role="radiogroup" aria-label="Giọng vùng">
       <button type="button" role="radio" aria-checked="false" data-value="BAC">Miền Bắc</button><button type="button" role="radio" aria-checked="false" data-value="TRUNG">Miền Trung</button><button type="button" role="radio" aria-checked="false" data-value="NAM">Miền Nam</button></div></div></div>
-    <div class="space"></div>
-    <div class="group"><label class="cell"><span class="consent">Tôi đồng ý cho dùng giọng đọc của tôi để dạy và thử máy nghe lệnh. Tôi có thể xin xoá giọng bất cứ lúc nào.</span><input id="signConsent" class="toggle" type="checkbox"></label></div>
+    <div id="personConsentPart">
+      <div class="space"></div>
+      <div class="group"><label class="cell"><span class="consent">Tôi đồng ý cho board nhận ra giọng tôi và dùng giọng đọc của tôi để dạy và thử máy nghe lệnh. Tôi có thể xin xoá giọng bất cứ lúc nào.</span><input id="personConsent" class="toggle" type="checkbox"></label></div>
+    </div>
     <p class="group-foot">Tên chỉ để chọn đúng người trên board và trên hệ web; tệp ghi âm chỉ mang mã, không mang tên.</p>
+    <div id="personRemovePart">
+      <div class="space"></div>
+      <div class="group"><button id="personRemove" class="cell danger" type="button">Xoá người này</button></div>
+    </div>
   </form>
 </div>
 
@@ -399,7 +412,7 @@ const CODE = {
   BOARD_BUSY: "Board đang bận việc khác. Chờ vài giây rồi thử lại.",
   SET_REFUSED: "Giá trị này không hợp lệ.",
   CLAIM_OFFLINE: "Board chưa nối được máy chủ. Chờ board nối mạng rồi thử lại.",
-  SIGN_UP_OFFLINE: "Board chưa nối được máy chủ nên chưa ghi tên được. Chờ board nối mạng rồi thử lại.",
+  PERSON_OFFLINE: "Board chưa nối được máy chủ nên chưa đổi được người dùng. Chờ board nối mạng rồi thử lại.",
   NO_BLUETOOTH: "Board này không có Bluetooth.",
   TOKEN_EXPIRED: "Phiên cài đặt đã hết. Nhập lại mật khẩu cài đặt.",
   PIN_WRONG: "Sai mật khẩu cài đặt.",
@@ -414,25 +427,29 @@ const REASON = {
 const VERDICT = {
   ACCEPTED: ["Đạt", "good"], REJECTED: ["Thu lại", "bad"], REVIEW: ["Chờ duyệt", "warn"], FAILED: ["Không giữ", "bad"],
 };
-const SIGNED = {
-  DONE: ["Bạn đã thu xong", "Bạn không còn câu nào phải thu trên board này. Cảm ơn bạn!"],
-  FULL: ["Board đã đủ người", "Board đang có 8 người thu. Chờ một người thu xong rồi ghi tên lại."],
-  NO_WORK: ["Board chưa có việc thu", "Khi hệ web giao việc, board kêu một tiếng; lúc ấy ghi tên lại."],
-  REFUSED: ["Chưa ghi được tên", "Kiểm lại tên (tối đa 32 chữ, không có dấu ngoặc kép) và năm sinh rồi thử lại."],
-  FAILED: ["Máy chủ chưa trả lời", "Board đã gửi tên nhưng chưa nghe máy chủ trả lời. Thử lại sau ít phút."],
+const PERSON_ANSWER = {
+  FULL: ["Board đã đủ người", "Board đã có 8 người dùng. Xoá bớt một người rồi thêm lại."],
+  NOT_FOUND: ["Không thấy người này", "Người này không còn trong danh sách của board; danh sách vừa được cập nhật."],
+  NO_OWNER: ["Board chưa liên kết tài khoản", "Liên kết board với một tài khoản rồi thêm người dùng."],
+  REFUSED: ["Chưa lưu được", "Kiểm lại tên (tối đa 32 chữ, không có dấu ngoặc kép), năm sinh và ô đồng ý rồi thử lại."],
+  FAILED: ["Máy chủ chưa trả lời", "Board đã gửi nhưng chưa nghe máy chủ trả lời. Thử lại sau ít phút."],
 };
+const GENDER = { MALE: "Giọng nam", FEMALE: "Giọng nữ" };
+const REGION = { BAC: "Miền Bắc", TRUNG: "Miền Trung", NAM: "Miền Nam" };
+// sample_plan carries at most 8 people, and the server keeps a board's people to that.
+const PEOPLE_MAX = 8;
 const WIFI_FAILED = {
   WRONG_PASSWORD: ["Sai mật khẩu", (name) => "Mật khẩu của “" + name + "” không đúng."],
   NO_NETWORK: ["Không thấy mạng", (name) => "Board không bắt được “" + name + "”. Board chỉ bắt Wi-Fi 2,4 GHz; đặt board gần router hơn hay chọn mạng khác."],
   TIMEOUT: ["Không nối được", (name) => "“" + name + "” không cấp địa chỉ trong 20 giây. Thử lại hay chọn mạng khác."],
 };
 const SECURITY = { OPEN: "Mạng mở", WEP: "WEP", WPA: "WPA", WPA2: "WPA2", WPA3: "WPA3", WPA2_WPA3: "WPA2/WPA3", OTHER: "Khác" };
-const PARENT = { wifi: "set", info: "wifi", about: "set", bt: "set" };
+const PARENT = { wifi: "set", info: "wifi", about: "set", bt: "set", people: "set" };
 const TITLE = { setup: "Cài đặt lần đầu", rec: "Thu mẫu", set: "Cài đặt", lock: "Cài đặt", wifi: "Wi-Fi", info: "",
-  about: "Giới thiệu", bt: "Bluetooth" };
+  about: "Giới thiệu", bt: "Bluetooth", people: "Người dùng" };
 const CLAIM_WAIT_MS = 15000;
-// The board turns an unanswered sign-up FAILED after 15 s; the page waits a little longer for that word.
-const SIGN_UP_WAIT_MS = 20000;
+// The board turns an unanswered ask about its people FAILED after 15 s; the page waits a little longer for that word.
+const PERSON_WAIT_MS = 20000;
 const SVG = "http://www.w3.org/2000/svg";
 // The Wi-Fi fan: the dot, then one arc more for each step of signal, as phones draw it.
 const WIFI_ARCS = ["M8.6 15.4a4.8 4.8 0 0 1 6.8 0", "M5.4 12.2a9.3 9.3 0 0 1 13.2 0", "M2.2 9a13.8 13.8 0 0 1 19.6 0"];
@@ -460,9 +477,12 @@ let scanAsked = false;
 const lastStyle = new Map();
 const tookAt = new Map();
 let taken = false;
-let signFrom = null;
-let signSeen = false;
-let signAt = 0;
+let editing = null;
+let editingFrom = null;
+let personFrom = null;
+let personSeen = false;
+let personAt = 0;
+let personOp = null;
 
 function show(id, on) {
   $(id).classList.toggle("hidden", !on);
@@ -513,7 +533,7 @@ function send(action, asked = true) {
     if (asked) showAlert("Mất kết nối với board", "Trang đang nối lại với board. Chờ vài giây rồi thử lại.");
     return false;
   }
-  const tokenless = action.op === "RECORD" || action.op === "STOP" || action.op === "SIGN_UP";
+  const tokenless = action.op === "RECORD" || action.op === "STOP";
   socket.send(JSON.stringify(state && state.pinSet && token && !tokenless ? { ...action, token } : action));
   return true;
 }
@@ -539,10 +559,10 @@ function onError(code) {
     message($("recMsg"), CODE[code] || code, "bad");
   } else if (code === "CLAIM_OFFLINE") {
     claimAskedAt = 0;
-  } else if (signAt !== 0) {
-    signAt = 0;
-    fitSign();
-    showAlert("Chưa ghi được tên", CODE[code] || code);
+  } else if (personAt !== 0) {
+    personAt = 0;
+    fitPerson();
+    showAlert("Chưa lưu được", CODE[code] || code);
   } else {
     joinAsked = null;
     showAlert("Không làm được", CODE[code] || code);
@@ -570,7 +590,7 @@ function onState(next) {
     }
   }
   followJoin(next.wifi);
-  followSignUp(next.signUp || null);
+  followPerson(next.person || null);
   apOffAt = next.wifi.apOffInS !== undefined ? Date.now() + next.wifi.apOffInS * 1000 : 0;
   if (!next.pinSet) forgetToken();
   if (page === "info" && !remembered(infoSsid) && !isHeld(infoSsid)) page = "wifi";
@@ -592,23 +612,22 @@ function followJoin(now) {
   }
 }
 
-// The answer to this page's ask: ASKING seen since, or a sign-up that differs from the one shown at the ask.
-function followSignUp(now) {
-  if (signAt === 0) return;
-  if (now && now.state === "ASKING") { signSeen = true; return; }
-  const late = Date.now() - signAt > SIGN_UP_WAIT_MS;
-  if (!late && (!now || (!signSeen && JSON.stringify(now) === signFrom))) return;
-  signAt = 0;
-  fitSign();
-  if (now && now.state === "ADDED" && now.code) {
-    person = now.code;
-    store.setItem("person", person);
-    show("signSheet", false);
-    quiet($("recMsg"));
+// The answer to this page's ask: ASKING seen since, or an answer that differs from the one shown at the ask.
+function followPerson(now) {
+  if (personAt === 0) return;
+  if (now && now.state === "ASKING") { personSeen = true; return; }
+  const late = Date.now() - personAt > PERSON_WAIT_MS;
+  if (!late && (!now || (!personSeen && JSON.stringify(now) === personFrom))) return;
+  personAt = 0;
+  const answer = late || !now ? "FAILED" : now.state;
+  if (answer === "ADDED" || answer === "EDITED" || answer === "REMOVED") {
+    show("personSheet", false);
+    if (answer === "REMOVED" && now.code === person) { person = null; store.removeItem("person"); }
     return;
   }
-  const [title, text] = SIGNED[now && !late ? now.state : "FAILED"] || SIGNED.FAILED;
-  if (now && now.state === "DONE") show("signSheet", false);
+  fitPerson();
+  if (answer === "NOT_FOUND" || answer === "NO_OWNER") show("personSheet", false);
+  const [title, text] = PERSON_ANSWER[answer] || PERSON_ANSWER.FAILED;
   showAlert(title, text);
 }
 
@@ -617,30 +636,60 @@ function picked(id) {
   return on ? on.dataset.value : null;
 }
 
-function signYear() {
-  const typed = $("signYear").value.trim();
+function personYear() {
+  const typed = $("personYear").value.trim();
   const year = Number(typed);
   return typed === "" ? null : Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear() ? year : NaN;
 }
 
-function fitSign() {
-  const name = $("signName").value.trim();
-  const ready = name !== "" && !/["\\]/.test(name) && picked("signGender") && picked("signRegion") &&
-    !Number.isNaN(signYear()) && $("signConsent").checked;
-  $("signSend").disabled = !ready || signAt !== 0;
-  $("signSend").textContent = signAt !== 0 ? "Đang ghi…" : "Ghi tên";
+function typedPerson() {
+  const year = personYear();
+  return { name: $("personName").value.trim().replace(/\s+/g, " "), gender: picked("personGender"),
+    region: picked("personRegion"), ...(year === null ? {} : { birthYear: year }) };
 }
 
-function openSign() {
-  for (const id of ["signName", "signYear"]) $(id).value = "";
-  for (const id of ["signGender", "signRegion"]) {
-    for (const one of $(id).querySelectorAll("button")) one.setAttribute("aria-checked", "false");
+function fitPerson() {
+  const typed = typedPerson();
+  const busy = personAt !== 0;
+  const ready = typed.name !== "" && !/["\\]/.test(typed.name) && typed.gender && typed.region &&
+    !Number.isNaN(personYear()) && (editing !== null ? JSON.stringify(typed) !== editingFrom : $("personConsent").checked);
+  $("personSend").disabled = !ready || busy;
+  $("personSend").textContent = busy && personOp !== "PERSON_REMOVE" ? "Đang lưu…" : editing !== null ? "Lưu" : "Thêm";
+  $("personRemove").disabled = busy;
+  $("personRemove").textContent = busy && personOp === "PERSON_REMOVE" ? "Đang xoá…" : "Xoá người này";
+}
+
+function openPerson(one) {
+  editing = one ? one.code : null;
+  $("personName").value = one ? one.name : "";
+  $("personYear").value = one && one.birthYear ? String(one.birthYear) : "";
+  for (const [id, value] of [["personGender", one ? one.gender : null], ["personRegion", one ? one.region : null]]) {
+    for (const button of $(id).querySelectorAll("button")) button.setAttribute("aria-checked", String(button.dataset.value === value));
   }
-  $("signConsent").checked = false;
-  signAt = 0;
-  fitSign();
-  show("signSheet", true);
-  $("signName").focus();
+  $("personConsent").checked = false;
+  $("personTitle").textContent = one ? "Sửa người dùng" : "Thêm người dùng";
+  $("personLead").textContent = one ? "Sửa ở đây là sửa người này trên board và trên hệ web."
+    : "Nhập một lần; lúc thu, người này chỉ cần chọn tên mình.";
+  show("personConsentPart", !one);
+  show("personRemovePart", Boolean(one));
+  personAt = 0;
+  editingFrom = one ? JSON.stringify(typedPerson()) : null;
+  fitPerson();
+  show("personSheet", true);
+  if (!one) $("personName").focus();
+}
+
+function askPerson(action) {
+  personFrom = JSON.stringify((state && state.person) || null);
+  personSeen = false;
+  personOp = action.op;
+  if (send(action)) personAt = Date.now();
+  fitPerson();
+  render();
+}
+
+function peopleOf() {
+  return state && state.plan ? state.plan.people : [];
 }
 
 function forgetToken() {
@@ -668,15 +717,12 @@ function parentOf(at) {
   return at === "info" && (!state.pinSet || stranded()) ? "setup" : PARENT[at];
 }
 
-function hasWork() {
-  return Boolean(state.plan && state.plan.work);
-}
-
 function route() {
   const firstRun = page === "info" ? "info" : "setup";
-  if (!state.pinSet && !hasWork()) return firstRun;
+  // Only a board linked to an account records: no owner, no settings password, no Thu mẫu (KEHOACH 10.7).
+  if (!state.pinSet) return firstRun;
   if (tab === "rec") return "rec";
-  if (!state.pinSet || stranded()) return firstRun;
+  if (stranded()) return firstRun;
   if (page === "setup") page = "set";
   if (token === null) return "lock";
   if (page === "bt" && !state.headset) page = "set";
@@ -688,8 +734,8 @@ function render() {
   const at = route();
   const sub = parentOf(at) !== undefined;
   for (const [id, name] of [["vSetup", "setup"], ["vRec", "rec"], ["vLock", "lock"], ["vSet", "set"], ["vWifi", "wifi"],
-    ["vInfo", "info"], ["vAbout", "about"], ["vBt", "bt"]]) show(id, at === name);
-  show("tabbar", state.pinSet || hasWork());
+    ["vInfo", "info"], ["vAbout", "about"], ["vBt", "bt"], ["vPeople", "people"]]) show(id, at === name);
+  show("tabbar", state.pinSet);
   $("tabRec").setAttribute("aria-selected", String(tab === "rec"));
   $("tabSet").setAttribute("aria-selected", String(tab !== "rec"));
   show("hero", !sub);
@@ -711,6 +757,7 @@ function render() {
   if (at === "info") renderInfo();
   if (at === "about") renderAbout();
   if (at === "bt") renderBt();
+  if (at === "people") renderPeopleList();
   if (!scanAsked && (at === "setup" || at === "wifi")) scanAsked = send({ op: "SCAN" }, false);
 }
 
@@ -1021,6 +1068,8 @@ function renderInfo() {
 function renderRoot() {
   const wifi = state.wifi;
   $("rowWifiValue").textContent = wifi.trying !== undefined ? "Đang nối…" : wifi.joined ? wifi.ssid : "Chưa nối";
+  const count = peopleOf().length;
+  $("rowPeopleValue").textContent = count > 0 ? count + " người" : "Chưa có";
   const headset = state.headset;
   show("rowBt", headset !== undefined);
   if (headset) {
@@ -1035,6 +1084,38 @@ function renderRoot() {
   if (document.activeElement !== volume) volume.value = String(settings.volume);
   volume.setAttribute("aria-valuetext", volume.value + "%");
   $("volumeValue").textContent = volume.value + "%";
+}
+
+function renderPeopleList() {
+  const people = peopleOf();
+  const list = $("peopleList");
+  list.replaceChildren();
+  if (people.length === 0) {
+    const { row } = cell("div", "Chưa có người dùng nào");
+    row.style.color = "var(--subtle)";
+    list.append(row);
+  }
+  for (const one of people) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "cell";
+    const what = document.createElement("span");
+    what.className = "result";
+    const name = document.createElement("span");
+    name.textContent = one.name;
+    const detail = document.createElement("small");
+    detail.textContent = [GENDER[one.gender], REGION[one.region], one.birthYear ? "sinh năm " + one.birthYear : null]
+      .filter(Boolean).join(" · ");
+    what.append(name, detail);
+    row.append(what, chevron());
+    row.disabled = personAt !== 0;
+    row.onclick = () => openPerson(one);
+    list.append(row);
+  }
+  const full = people.length >= PEOPLE_MAX;
+  $("personAdd").disabled = full || personAt !== 0;
+  $("peopleFoot").textContent = full ? "Board đã đủ 8 người. Xoá bớt một người rồi mới thêm được người mới."
+    : "Tối đa 8 người. Mỗi người chọn tên mình ở Thu mẫu; danh sách này cũng là danh sách kiểm giọng của board.";
 }
 
 function renderAbout() {
@@ -1143,8 +1224,11 @@ function renderPeople(people) {
   if (people.length === 0) {
     const none = document.createElement("div");
     none.className = "cell";
-    none.innerHTML = '<span class="hint">Chưa ai ghi tên. Bấm Ghi tên để thu ở dưới.</span>';
-    list.append(none);
+    none.innerHTML = '<span class="hint">Chưa có người dùng nào.</span>';
+    const add = cell("button", "Thêm người dùng", () => { tab = "set"; store.setItem("tab", tab); go("people"); });
+    add.row.classList.add("link");
+    add.lead.remove();
+    list.append(none, add.row);
   }
   people.forEach((one, index) => {
     const next = itemsOf(index)[0];
@@ -1206,7 +1290,7 @@ async function login(pin) {
       token = body.token;
       store.setItem("token", token);
       $("loginMsg").textContent = "";
-      page = "set";
+      if (PARENT[page] === undefined) page = "set";
     } else {
       $("loginMsg").textContent = CODE[body.code] || "Không mở được cài đặt.";
       $("loginMsg").className = "error";
@@ -1252,6 +1336,7 @@ $("tabSet").addEventListener("click", () => {
 $("back").addEventListener("click", () => go(parentOf(route()) || "set"));
 $("rowWifi").addEventListener("click", () => go("wifi"));
 $("rowBt").addEventListener("click", () => go("bt"));
+$("rowPeople").addEventListener("click", () => go("people"));
 $("rowAbout").addEventListener("click", () => go("about"));
 $("lock").addEventListener("click", () => { forgetToken(); page = "set"; render(); });
 $("forget").addEventListener("click", () => showAlert("Quên mạng “" + infoSsid + "”?",
@@ -1277,29 +1362,30 @@ $("joinForm").addEventListener("submit", (event) => {
   show("sheet", false);
   join(ssid, password);
 });
-$("signUp").addEventListener("click", openSign);
-$("signCancel").addEventListener("click", () => { signAt = 0; show("signSheet", false); });
-for (const id of ["signGender", "signRegion"]) {
+$("personAdd").addEventListener("click", () => openPerson(null));
+$("personCancel").addEventListener("click", () => { personAt = 0; show("personSheet", false); render(); });
+for (const id of ["personGender", "personRegion"]) {
   $(id).addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
     for (const one of $(id).querySelectorAll("button")) one.setAttribute("aria-checked", String(one === button));
-    fitSign();
+    fitPerson();
   });
 }
-for (const id of ["signName", "signYear", "signConsent"]) $(id).addEventListener("input", fitSign);
-$("signConsent").addEventListener("change", fitSign);
-$("signForm").addEventListener("submit", (event) => {
+for (const id of ["personName", "personYear", "personConsent"]) $(id).addEventListener("input", fitPerson);
+$("personConsent").addEventListener("change", fitPerson);
+$("personForm").addEventListener("submit", (event) => {
   event.preventDefault();
-  fitSign();
-  if ($("signSend").disabled) return;
-  const year = signYear();
-  const ask = { op: "SIGN_UP", name: $("signName").value.trim().replace(/\s+/g, " "), gender: picked("signGender"),
-    region: picked("signRegion"), consent: true, ...(year === null ? {} : { birthYear: year }) };
-  signFrom = JSON.stringify((state && state.signUp) || null);
-  signSeen = false;
-  if (send(ask)) signAt = Date.now();
-  fitSign();
+  fitPerson();
+  if ($("personSend").disabled) return;
+  const typed = typedPerson();
+  askPerson(editing === null ? { op: "PERSON_ADD", ...typed, consent: true } : { op: "PERSON_EDIT", code: editing, ...typed });
+});
+$("personRemove").addEventListener("click", () => {
+  const one = peopleOf().find((item) => item.code === editing);
+  showAlert("Xoá " + (one ? one.name : "người này") + " khỏi board?",
+    "Board xoá dấu giọng của người này và họ không thu trên board này nữa. Mẫu đã thu và phiếu đồng ý vẫn giữ.",
+    () => askPerson({ op: "PERSON_REMOVE", code: editing }), "Xoá");
 });
 $("claimRetry").addEventListener("click", () => { claimAskedAt = 0; if (send({ op: "CLAIM" })) claimAskedAt = Date.now(); });
 $("pin").addEventListener("input", () => {
