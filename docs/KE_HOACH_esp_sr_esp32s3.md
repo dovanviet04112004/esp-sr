@@ -2947,9 +2947,10 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
     trung vị của các bản đã giữ. Vị trí đổi mỗi phút một lần, đứng càng lâu càng chắc.
   - **Đang đi**: vị trí báo là bản giữ mới nhất, mỗi giây một bản.
   - Tốc độ để xét là trung vị tốc độ của chính module (ô 7 của `RMC`) qua `gps.moving_s` bản giữ gần nhất có tốc độ; chỗ chưa có
-    bản nào tính là 0. Sang đang đi khi trung vị ấy từ `gps.moving_cm_s`, hay khi mọi bản giữ suốt `gps.moved_s` đều cách
-    vị trí đang giữ quá `gps.moved_m` (board bị dời chậm, hay module không báo tốc độ); các trung vị cũ bỏ hết. Về đứng yên khi
-    suốt `gps.still_s` trung vị ấy dưới `gps.moving_cm_s`, và trung vị vị trí bắt đầu lại từ đó.
+    bản nào tính là 0. Sang đang đi khi bản giữ mới nhất cách vị trí đang giữ quá `gps.moved_m` mà trung vị ấy từ
+    `gps.moving_cm_s`, hay khi mọi bản giữ suốt `gps.moved_s` đều cách quá `gps.moved_m` (board bị dời chậm, hay module không
+    báo tốc độ): tốc độ một mình không đủ, vì sát cửa sổ module báo trên 1 m/s cả khi vị trí chỉ trôi 6–14 m. Các trung vị cũ
+    bỏ hết. Về đứng yên khi suốt `gps.still_s` trung vị ấy dưới `gps.moving_cm_s`, và trung vị vị trí bắt đầu lại từ đó.
   - Có vị trí khi bản giữ mới nhất chưa quá `gps.stale_s`, không thì `hasFix` false; trung vị đang giữ còn nguyên qua lúc mất vị trí.
   - `up/sensors` báo thêm `speedCmS` (tốc độ của `RMC` có cờ `A` mới nhất), `moving` (đang đi hay đứng yên, có khi có vị trí) và
     `stillS` (số giây từ lúc bắt đầu giữ, chỉ có khi đứng yên), và báo ngay khi trạng thái đổi. Firmware cũ không gửi `moving`,
@@ -2961,9 +2962,10 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
   xa nhất 8,9 m. Lúc đứng yên, bản giữ chưa lần nào ở ngoài 50 m quá ~30 s, nên `gps.moved_m` 50 m suốt `gps.moved_s` 60 s không
   báo dời nhầm trên vết ấy. Tốc độ module báo khi nằm yên sát cửa sổ thì ồn (`board_c.md` §4.29): 6 trên 44 bản từ 0,88 tới
   3,01 m/s, có đợt vị trí trôi ~14 m rồi quay lại với tốc độ 0,9–1 m/s; luật ba bản liền từ 0,8 m/s báo đang đi nhầm hai lần trong
-  5,5 phút. Vì thế xét trung vị 10 bản và ngưỡng 1 m/s, dưới bước đi thường (~1,3 m/s) mà trên đợt trôi ấy; đi chậm hơn 1 m/s thì
-  chỉ luật khoảng cách bắt được, sau ~1,5 phút 🔬. Board bị dời chưa tới `gps.moved_m` mà tốc độ không lên thì vị trí mới chỉ thắng
-  sau nửa `gps.hold_s`. Anten chỉ thấy trời qua cửa sổ còn lệch cố định cỡ vài chục mét, trung
+  5,5 phút. Trung vị 10 bản với ngưỡng 1 m/s (dưới bước đi thường ~1,3 m/s) vẫn báo nhầm một lần trong 11 phút (§4.30): tốc độ
+  trên 1 m/s phần lớn 10 giây mà bản thô chỉ cách chỗ giữ 6–14 m, và trung vị đã giữ 158 s bị bỏ. Nên tốc độ chỉ được tin khi
+  board đã ra ngoài `gps.moved_m`: đi bộ thì sau ~40 s, đi chậm hơn 1 m/s thì sau ~1,5 phút 🔬. Board bị dời chưa tới
+  `gps.moved_m` thì vị trí mới chỉ thắng sau nửa `gps.hold_s`. Anten chỉ thấy trời qua cửa sổ còn lệch cố định cỡ vài chục mét, trung
   bình lâu không bỏ được: muốn hết lệch ấy thì anten phải thấy trời. HDOP, số vệ tinh, loại fix và chế độ vẫn báo lên
   `up/sensors` như nghe được. Module chỉ nối RX nên không đặt được chế độ lọc của chính nó. Có vị trí thì host ghi
   `<ảnh>_place.json` cạnh ảnh, từ `up/sensors` mới nhất.
