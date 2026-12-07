@@ -4693,6 +4693,8 @@ typedef struct {
     char chip[14];
     char board[2];
     char project[25];
+    char features[10][13];
+    uint8_t features_count;
     char models[33];
     char vision[33];
     char ip[16];
@@ -4701,6 +4703,7 @@ typedef struct {
     bool has_chip;
     bool has_board;
     bool has_project;
+    bool has_features;
     bool has_models;
     bool has_vision;
     bool has_ip;
@@ -4755,6 +4758,19 @@ static inline bool status_from_json(const cJSON *root, status_t *out)
         strcpy(out->project, item->valuestring);
         out->has_project = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "features");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 10) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!cJSON_IsString(el) || strlen(el->valuestring) >= sizeof(out->features[out->features_count])) { return false; }
+            strcpy(out->features[out->features_count], el->valuestring);
+            out->features_count++;
+        }
+        out->has_features = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "models");
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
@@ -4808,6 +4824,12 @@ static inline cJSON *status_to_json(const status_t *in)
     if (in->has_project) {
         cJSON_AddStringToObject(root, "project", in->project);
     }
+    if (in->has_features) {
+        cJSON *features_arr = cJSON_AddArrayToObject(root, "features");
+        for (int i = 0; features_arr != NULL && i < in->features_count; i++) {
+            cJSON_AddItemToArray(features_arr, cJSON_CreateString(in->features[i]));
+        }
+    }
     if (in->has_models) {
         cJSON_AddStringToObject(root, "models", in->models);
     }
@@ -4850,6 +4872,15 @@ static inline void status_write(const status_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "project");
         gen_json_text(out, in->project);
     }
+    if (in->has_features) {
+        gen_json_key(out, &first, "features");
+        gen_json_put(out, "[", 1);
+        for (int i = 0; i < in->features_count; i++) {
+            if (i > 0) { gen_json_put(out, ",", 1); }
+            gen_json_text(out, in->features[i]);
+        }
+        gen_json_put(out, "]", 1);
+    }
     if (in->has_models) {
         gen_json_key(out, &first, "models");
         gen_json_text(out, in->models);
@@ -4869,7 +4900,7 @@ static inline void status_write(const status_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_STATUS_TEXT_MAX_BYTES 322 // no string escaped
+#define GEN_STATUS_TEXT_MAX_BYTES 485 // no string escaped
 
 typedef enum {
     TELEMETRY_STATE_LISTEN = 0,

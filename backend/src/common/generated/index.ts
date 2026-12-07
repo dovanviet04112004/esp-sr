@@ -11,6 +11,7 @@ export * from "./command_set.js";
 export * from "./detections.js";
 export * from "./device_cmd.js";
 export * from "./event.js";
+export * from "./features.js";
 export * from "./heartbeat.js";
 export * from "./ota_manifest.js";
 export * from "./record.js";

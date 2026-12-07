@@ -374,7 +374,9 @@ class TypeScriptEmitterTests(unittest.TestCase):
 
 def ts_files(contracts: Path) -> dict[str, str]:
     with mock.patch.object(gen_contracts, "CONTRACTS", contracts):
-        return gen_contracts.ts_outputs("gen", ".js", gen_contracts.topic_values(), gen_contracts.vision_values())
+        return gen_contracts.ts_outputs(
+            "gen", ".js", gen_contracts.topic_values(), gen_contracts.vision_values(), gen_contracts.features_values()
+        )
 
 
 def compile_probe(root: Path, files: dict[str, str]) -> subprocess.CompletedProcess:
@@ -566,7 +568,7 @@ class GeneratedTsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             contracts = Path(raw) / "contracts"
             shutil.copytree(gen_contracts.CONTRACTS / "schema", contracts / "schema")
-            for name in ("mqtt_topics.yaml", "vision.yaml"):
+            for name in ("mqtt_topics.yaml", "vision.yaml", "features.yaml"):
                 shutil.copy(gen_contracts.CONTRACTS / name, contracts / name)
             path = contracts / "schema/device_cmd.schema.json"
             schema = json.loads(path.read_text(encoding="utf-8"))
@@ -578,6 +580,26 @@ class GeneratedTsTests(unittest.TestCase):
         self.assertNotEqual(built.returncode, 0)
         self.assertIn("probe.ts", built.stdout)
         self.assertIn("not assignable to type 'string'", built.stdout)
+
+
+class FeaturesTests(unittest.TestCase):
+    def test_header_guards_each_key_with_its_kconfig(self) -> None:
+        header = gen_contracts.gen_features_h(gen_contracts.features_values())
+        self.assertIn('    "voice",\n#if defined(CONFIG_APP_CAMERA_ENABLE)\n    "camera",\n#endif', header)
+        self.assertIn('#if defined(CONFIG_APP_WEB_ENABLE) && defined(CONFIG_APP_CAMERA_ENABLE)\n    "samples",', header)
+
+    def test_a_status_array_of_strings_gets_a_char_matrix(self) -> None:
+        self.assertIn("char features[10][13];", gen_contracts.gen_payload_h())
+
+    def test_a_legacy_key_outside_the_list_stops_generation(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            contracts = Path(raw) / "contracts"
+            shutil.copytree(gen_contracts.CONTRACTS / "schema", contracts / "schema")
+            (contracts / "features.yaml").write_text(
+                "features:\n  voice: []\nlegacy:\n  B: [voice, radio]\n", encoding="utf-8"
+            )
+            with mock.patch.object(gen_contracts, "CONTRACTS", contracts), self.assertRaises(SystemExit):
+                gen_contracts.features_values()
 
 
 class ListenTests(unittest.TestCase):

@@ -25,6 +25,7 @@ CONTRACTS = REPO_ROOT / "contracts"
 COMMON_INC = "firmware/components/common/include"
 MQTT_INC = "firmware/components/net_mqtt/include"
 AFE_INC = "firmware/components/dsp_afe/include"
+APP_MAIN = "firmware/main"
 ML_GEN = "ml/src/srpipe/generated"
 HOST_GEN = "host/src/srhost/generated"
 BACKEND_GEN = "backend/src/common/generated"
@@ -1239,6 +1240,8 @@ class PayloadC:
             items = node["items"]
             if "$ref" in items:
                 inner = f"{items['$ref']}_t"
+            elif items["type"] == "string":
+                return "char", f"[{node['maxItems']}][{string_bytes(items) + 1}]"
             else:
                 inner = f"{owner}_{f.c_name}_item_t" if items["type"] == "object" else c_int_type(items)
             return inner, f"[{node['maxItems']}]"
@@ -1788,6 +1791,62 @@ def gen_vision_ts(v: dict) -> str:
     )
 
 
+FEATURE_KEY = re.compile(r"^[a-z][a-z0-9_]{1,11}$")
+KCONFIG_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+def features_values() -> dict:
+    """The feature keys with the Kconfig each needs, and the keys of a board kind whose firmware predates the list."""
+    doc = load_yaml("features.yaml")
+    keys = list(doc["features"])
+    status = json.loads((CONTRACTS / "schema" / "status.schema.json").read_text(encoding="utf-8"))
+    most = status["properties"]["features"]["maxItems"]
+    if len(keys) > most:
+        raise SystemExit(f"features.yaml: {len(keys)} keys, status.schema.json takes {most}")
+    for key, options in doc["features"].items():
+        if not FEATURE_KEY.match(key) or not all(KCONFIG_NAME.match(one) for one in options):
+            raise SystemExit(f"features.yaml: bad key or Kconfig name under {key!r}")
+    for board, held in doc["legacy"].items():
+        if unknown := [one for one in held if one not in keys]:
+            raise SystemExit(f"features.yaml: legacy {board} names unknown keys {unknown}")
+    return {"features": doc["features"], "legacy": doc["legacy"]}
+
+
+def gen_features_h(v: dict) -> str:
+    rows = []
+    for key, options in v["features"].items():
+        if options:
+            rows.append("#if " + " && ".join(f"defined(CONFIG_{one})" for one in options))
+            rows.append(f"    {c_str(key)},")
+            rows.append("#endif")
+        else:
+            rows.append(f"    {c_str(key)},")
+    return banner("contracts/features.yaml", "//") + (
+        "#pragma once\n\n"
+        '#include "sdkconfig.h"\n\n'
+        "// The keys this build reports in up/status, in the contract's order.\n"
+        "static const char *const GEN_FEATURES[] = {\n" + "\n".join(rows) + "\n};\n"
+        "#define GEN_FEATURE_COUNT (sizeof(GEN_FEATURES) / sizeof(GEN_FEATURES[0]))\n"
+    )
+
+
+def gen_features_ts(v: dict) -> str:
+    keys = list(v["features"])
+    legacy = "".join(
+        f"  {board}: [{', '.join(json.dumps(one) for one in held)}],\n" for board, held in v["legacy"].items()
+    )
+    return banner("contracts/features.yaml", "//") + (
+        "\n/** What a board can do, in the contract's order (KEHOACH 10.6). */\n"
+        f"export const FEATURES = [{', '.join(json.dumps(one) for one in keys)}] as const;\n\n"
+        "export type Feature = (typeof FEATURES)[number];\n\n"
+        "/** The keys of a board whose firmware predates the list, by the board kind it reports. */\n"
+        f"export const LEGACY_FEATURES: Readonly<Record<string, readonly Feature[]>> = {{\n{legacy}}};\n\n"
+        "export function isFeature(key: string): key is Feature {\n"
+        "  return (FEATURES as readonly string[]).includes(key);\n"
+        "}\n"
+    )
+
+
 def places_values() -> list[dict]:
     return json.loads((CONTRACTS / "places_vn.json").read_text(encoding="utf-8"))["provinces"]
 
@@ -1813,11 +1872,12 @@ def gen_places_ts(provinces: list[dict]) -> str:
     )
 
 
-def ts_outputs(root: str, suffix: str, t: dict, vision: dict) -> dict[str, str]:
+def ts_outputs(root: str, suffix: str, t: dict, vision: dict, features: dict) -> dict[str, str]:
     """The TypeScript of every contract under root; suffix is ".js" for Node's ESM, "" for a bundler."""
     files = {f"{root}/{name}.ts": gen_payload_ts(name, schema, suffix) for name, schema in schemas()}
     files[f"{root}/topics.ts"] = gen_topics_ts(t, suffix)
     files[f"{root}/vision.ts"] = gen_vision_ts(vision)
+    files[f"{root}/features.ts"] = gen_features_ts(features)
     stems = [rel.rsplit("/", 1)[1].removesuffix(".ts") for rel in files]
     files[f"{root}/index.ts"] = (
         banner("contracts/", "//") + "\n" + "".join(f'export * from "./{stem}{suffix}";\n' for stem in sorted(stems))
@@ -1836,6 +1896,7 @@ def outputs() -> dict[str, str]:
     listen = listen_values(g)
     speaker = speaker_values(g)
     vision = vision_values()
+    features = features_values()
     places = places_values()
     init = banner("contracts/", "#")
     return {
@@ -1852,6 +1913,7 @@ def outputs() -> dict[str, str]:
         f"{AFE_INC}/gen_afe.h": gen_afe_h(afe),
         SDKCONFIG_AFE: gen_sdkconfig_afe(modules),
         f"{LANG_INC}/gen_lang_vi.h": gen_lang_vi_h(lang),
+        f"{APP_MAIN}/gen_features.h": gen_features_h(features),
         f"{ML_GEN}/__init__.py": init,
         f"{ML_GEN}/grid.py": gen_grid_py(g),
         f"{ML_GEN}/array.py": gen_array_py(a),
@@ -1865,8 +1927,8 @@ def outputs() -> dict[str, str]:
         f"{HOST_GEN}/vision.py": gen_vision_py(vision),
         f"{HOST_GEN}/topics.py": gen_topics_py(t),
         f"{HOST_GEN}/payload.py": gen_payload_py(),
-        **ts_outputs(BACKEND_GEN, ".js", t, vision),
-        **ts_outputs(FRONTEND_GEN, "", t, vision),
+        **ts_outputs(BACKEND_GEN, ".js", t, vision, features),
+        **ts_outputs(FRONTEND_GEN, "", t, vision, features),
         f"{BACKEND_GEN}/places.ts": gen_places_ts(places),
         f"{FRONTEND_GEN}/places.ts": gen_places_ts(places),
     }

@@ -1,0 +1,15 @@
+# What a board can do, as its firmware reports it in up/status `features` (KEHOACH 10.6, Tính năng của board).
+# Each key lists the Kconfig options that must all be y for a build to report it; [] means every build.
+features:
+  voice: []
+  camera: [APP_CAMERA_ENABLE]
+  sensors: [APP_SENSORS_ENABLE]
+  speaker: [APP_SPEAKER_ENABLE]
+  board_page: [APP_WEB_ENABLE]
+  samples: [APP_WEB_ENABLE, APP_CAMERA_ENABLE]
+  ota: [APP_OTA_ENABLE]
+
+# The keys of a board whose firmware predates `features`, by the board kind it reports.
+legacy:
+  B: [voice, ota]
+  C: [voice, camera, sensors, speaker, board_page, samples, ota]

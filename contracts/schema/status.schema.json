@@ -42,6 +42,16 @@
       "maxLength": 24,
       "description": "The product line the firmware was built for, as APP_PROJECT_KEY names it (KEHOACH 10.6)."
     },
+    "features": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{1,11}$",
+        "maxLength": 12
+      },
+      "description": "What the firmware can do: keys of contracts/features.yaml, built from its own Kconfig (KEHOACH 10.6)."
+    },
     "models": {
       "type": "string",
       "pattern": "^[0-9A-Za-z._+-]{1,32}$",
