@@ -763,6 +763,14 @@ khớp). 13:28:30 web mời 0.1.7 (`d8c19e3e`); `api` hỏi trạng thái 3 giâ
   không còn (`prevTicketHash` trống). Log board chỉ in hạn vé và mã lỗi. Dòng của board C trong `users.csv` hết dùng.
 - Chưa thử: lần tải hỏng thật (lý do mỗi lần thử), tắt hotspot giữa lúc tải (`offline` khi đang `UPDATING`) 🔬.
 
+### 4.28 Firmware 0.1.8: phần cứng tự báo, tiến độ OTA từng 20 % (E16-T59, E13-T19, 07/12)
+
+14:01:18 web mời 0.1.8 (`4482c032`); `api` hỏi 3 giây một lần: `WAITING` 14:01:25, `UPDATING` 20 % 14:01:31, 40 % 14:01:35,
+60 % 14:01:38, 80 % 14:01:41, lần thử xong 14:01:44, `DONE` 14:01:54, 36 s sau lời mời, không còn `INTERRUPTED` thoáng qua
+(`ab8db9a9`). Rồi board gửi `up/hardware`: esp32s3, board C, flash 16 MB, PSRAM 8 MB, tám linh kiện đều lên (INMP441 ×1,
+MAX98357A, OV5640, thẻ SD, GPS NMEA 9600, hồng ngoại, MPU6500, ADS1115) và đủ 28 chân của `app_config.h`. Chưa thử: rút thẻ
+SD rồi khởi động lại để dòng thẻ SD thành "Không lên" 🔬.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
