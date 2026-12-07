@@ -5490,10 +5490,15 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
     (`POST /devices/:id/wifi/scan|join|forget`); board báo `up/wifi`, `api` giữ ở `DeviceSnapshot.wifi` và đẩy qua socket.
     Đổi mạng từ xa chỉ được giữ khi board nối lại được broker (§7.2).
   - Mật khẩu Wi-Fi qua `api` một lần: không log, không lưu, không vào kiểm toán; dòng kiểm toán chỉ ghi tên mạng.
-- **Người nói của một board** (§3.17). `api` nghe `up/speakers` (bản danh sách board giữ) và gửi `down/speakers`. Thẻ Người
-  nói của trang board hiện danh sách ấy: kiểm giọng bật hay tắt, mỗi người có dấu giọng chưa. Quản trị và chủ board bật, tắt
-  kiểm giọng, đổi tên, bỏ một người (bỏ là board xoá dấu giọng của họ ngay); `version` là giờ Unix lúc gửi, nâng quá bản board
-  đang giữ như bộ lệnh. Khi học giọng bật, thẻ ấy thêm các nhóm giọng máy chủ gom từ tiếng lệnh để nghe lại, đặt tên, xoá.
+- **Người nói của một board** (§3.17). `api` nghe `up/speakers` (bản danh sách board giữ) và gửi `down/speakers`. Board đã
+  có chủ: danh sách kiểm giọng **là người dùng của board** (§10.7, chủ repo 07/12): `id` là mã người nói, `name` là tên; `api`
+  gửi lại nó mỗi khi người dùng đổi, giữ cờ kiểm giọng board đang giữ, nên sửa tên giữ dấu giọng, xoá người là board xoá dấu
+  giọng của họ, và người mới chưa có dấu giọng tới khi đăng ký. Một người chỉ khai một lần cho cả thu mẫu lẫn kiểm giọng.
+  Thẻ Người nói của trang board hiện danh sách ấy: kiểm giọng bật hay tắt, mỗi người có dấu giọng chưa. Quản trị và chủ board
+  bật, tắt kiểm giọng; đổi tên và bỏ người đi đường của người dùng (như sửa, xoá ở trang board). Board chưa có chủ (board bàn
+  thử) giữ danh sách công cụ host gửi (`make speakers`), thẻ Người nói đổi tên, bỏ người trên chính danh sách ấy. Ô người nói
+  trên board mang mã ba chữ số (`spk_NNN`, §6.2); người dùng có mã dài hơn thì vẫn thu mẫu được mà chưa vào danh sách kiểm
+  giọng, tới khi ô ấy nới. `version` là giờ Unix lúc gửi, nâng quá bản board đang giữ như bộ lệnh. Khi học giọng bật, thẻ ấy thêm các nhóm giọng máy chủ gom từ tiếng lệnh để nghe lại, đặt tên, xoá.
 - **Ảnh, nhận diện, nhật ký và cảm biến của board C** (§3.19). Một lần chụp có đúng hai loại (chủ repo 04/12): `PHOTO`
   là ảnh, khung của `detect` và số đo cảm biến lúc chụp; `JOURNAL` thêm lời ghi chú. Bản ghi `DETECT` mà firmware cũ để
   lại trên thẻ là một `PHOTO`, không bao giờ bị từ chối, vì bản ghi bị từ chối thì board gửi lại mãi. Module `mqtt` thay
@@ -5557,13 +5562,13 @@ mới thu: board chưa có chủ không có tab Thu mẫu, Giao thu bỏ nó v�
 của nó (`NO_OWNER`). Người thu là **người dùng của board**, một danh sách chủ board giữ ở **Cài đặt › Người dùng** trên trang
 board, sau mật khẩu cài đặt, nên chỉ người cầm mật khẩu thêm bớt người; nhập một lần, lần thu sau chỉ chọn tên, và quản trị
 thấy đủ danh sách trên hệ web. Tối đa 8 người, trần của `sample_plan`. Mỗi người: tên, năm sinh (không bắt buộc), giọng nam
-hay nữ, giọng vùng (Bắc, Trung, Nam); lúc thêm, người ấy tích ô đồng ý: "Tôi đồng ý cho dùng giọng đọc của tôi để dạy và thử
-máy nghe lệnh. Tôi có thể xin xoá giọng bất cứ lúc nào." Trang gửi `web_action` `PERSON_ADD`, `PERSON_EDIT` hay
+hay nữ, giọng vùng (Bắc, Trung, Nam); lúc thêm, người ấy tích ô đồng ý: "Tôi đồng ý cho board nhận ra giọng tôi và dùng giọng
+đọc của tôi để dạy và thử máy nghe lệnh. Tôi có thể xin xoá giọng bất cứ lúc nào." Trang gửi `web_action` `PERSON_ADD`, `PERSON_EDIT` hay
 `PERSON_REMOVE` kèm `token` của phiên Cài đặt; board gửi `up/recorder` (`recorder_ask`, `op` `ADD`, `EDIT` hay `REMOVE`, mã
 `spk_NNN` với `EDIT` và `REMOVE`); `api` là gốc của danh sách và trả `down/recorder` (`recorder_answer`, `op` của lời hỏi và
 `state`):
-- `ADDED` kèm mã: `api` tạo người nói (tên, giới, vùng, năm sinh), phiếu `TRAINING` và `EVALUATION` ký hôm nay, không hạn,
-  `scope` là `BOARD_PAGE`, người ghi là chủ board; đưa vào danh sách người dùng của board; board đang có việc thì mở ngay phần
+- `ADDED` kèm mã: `api` tạo người nói (tên, giới, vùng, năm sinh), phiếu `TRAINING`, `EVALUATION` và `SPEAKER_ID` ký hôm
+  nay, không hạn, `scope` là `BOARD_PAGE`, người ghi là chủ board, vì người dùng của board cũng là danh sách kiểm giọng; đưa vào danh sách người dùng của board; board đang có việc thì mở ngay phần
   của người ấy. Cùng tên (gập hoa thường và khoảng trắng, giữ dấu), cùng giới và cùng vùng trên cùng board là cùng một
   người: không tạo người mới, và phiếu hết hiệu lực thì thêm phiếu mới.
 - `EDITED`: sửa tên, năm sinh, giới, vùng của người ấy (người nói có thể thu ở board khác, nên sửa là sửa người ấy).
@@ -5572,7 +5577,8 @@ máy nghe lệnh. Tôi có thể xin xoá giọng bất cứ lúc nào." Trang g
 - `FULL`: board đã có 8 người dùng. `NOT_FOUND`: mã không có trong danh sách của board. `NO_OWNER`: board chưa có chủ.
 - `REFUSED`: tên rỗng hay dài quá 32 ký tự, giới hay vùng lạ, năm sinh ngoài khoảng, hay thêm mà không đồng ý.
 
-Mỗi lời trả lời làm `api` gửi lại `sample_plan`, nên danh sách trên trang luôn là danh sách của máy chủ. Không lời trả lời nào
+Mỗi thay đổi làm `api` gửi lại `sample_plan` và danh sách kiểm giọng (`down/speakers`), nên danh sách trên trang luôn là
+danh sách của máy chủ. Không lời trả lời nào
 trong 15 s thì trang báo và cho thử lại; board chưa nối máy chủ thì trang nhận `PERSON_OFFLINE`. Người nói tạo trên board có
 ở trang Người thu như người khác: quản trị sửa tên, rút phiếu, xoá giọng ở đó.
 
