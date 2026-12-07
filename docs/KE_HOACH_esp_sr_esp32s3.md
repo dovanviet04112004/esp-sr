@@ -3064,6 +3064,8 @@ contracts/
 │                                  #   (§3.11, §3.12, §5.4): board và mọi nhánh ml tính cùng một thứ
 ├── speaker.yaml                   # cửa sổ và khâu đặc trưng của b0, đường chip §3.17: svc_listen, dsp_spec/spk_fbank
 │                                  #   và nhánh ml speaker tính cùng một thứ
+├── features.yaml                  # tính năng board báo trong up/status: khoá, Kconfig bật nó, tính năng của board cũ
+│                                  #   theo loại board (§10.6, Tính năng của board)
 ├── schema/                        # JSON Schema — viết một lần, sinh ra C và Python
 │   ├── status.schema.json         #   online/offline, kèm LWT
 │   ├── heartbeat.schema.json
@@ -3108,6 +3110,7 @@ contracts/
 | `schema/` | `firmware/components/net_mqtt/include/gen_payload.h` | `svc_report`, `svc_dialog`, `main` |
 | `schema/` | `host/src/srhost/generated/payload.py` | `host` |
 | `mqtt_topics.yaml` | `net_mqtt/include/gen_topics.h`, `host/src/srhost/generated/topics.py` | `net_mqtt`, `host` |
+| `features.yaml` | `firmware/main/gen_features.h` (danh sách khoá theo `CONFIG_*` của bản dựng), `backend/src/common/generated/features.ts`, `frontend/lib/generated/features.ts` | `main` báo `features`; `api` chặn route và suy tính năng của board cũ; web chọn thẻ và mục menu |
 | `places_vn.json` | `backend/src/common/generated/places.ts`, `frontend/lib/generated/places.ts`, cả hai ngoài `index.ts` | `api` kiểm mã và gọi tên địa chỉ; ô địa chỉ của web nạp nó lười, chỉ khi mở form |
 
 **`gen_payload.h` nằm ở `net_mqtt`, không ở `common`.** Payload dựng bằng cJSON, và `common` phải là
@@ -5425,8 +5428,8 @@ của board qua `down/sample_result`.
 |---|---|---|
 | `User`, `Session` | tên, vai, `email`, `phone`, địa chỉ (`provinceCode`, `wardCode`, `addressLine`), mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo. Tên đăng nhập là `email` hay `phone`: mỗi tài khoản có ít nhất một, không cái nào trùng giữa hai tài khoản. Người dùng cuối có thể không có email (chủ repo 04/12: nông dân), nên `USER` luôn có `phone` và `email` không bắt buộc. `phone` lưu một dạng: bỏ dấu cách, chấm, gạch, ngoặc; `+84` thành `0`. Địa chỉ không bắt buộc, nhưng đã ghi thì theo danh mục hành chính hai cấp từ 01/7/2025 (Quyết định 19/2025/QĐ-TTg, `contracts/places_vn.json`): mã tỉnh 2 số, mã phường/xã 5 số thuộc đúng tỉnh ấy, cả hai cùng có; `addressLine` (số nhà, đường, thôn, ấp) chỉ đi kèm hai mã ấy. Tên tỉnh, xã gọi từ mã lúc hiện, nên danh mục đổi tên thì địa chỉ đổi theo |
 | `DeviceGroup`, `DeviceGroupMember` | tên, không trùng; người tạo; các board của nhóm | đích của rollout; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng: lọc theo nhóm thì cột phải có thẻ của nhóm để đổi tên, xoá. Một board ở được nhiều nhóm. Chỗ đặt board nằm trong tên của nó |
-| `Project` | `key` (chữ thường, như `journal`, `smarthome`, firmware báo trong `up/status`), tên, mô tả, loại board và chip, bộ lệnh mặc định (không bắt buộc), âm lượng mặc định | một dòng sản phẩm (§10.6, Dự án); `api` tạo dòng khi gặp `key` lạ |
-| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, dự án `projectId`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal`; vé broker: sha256 `ticketHash` và `prevTicketHash`, `ticketIssuedAt`, `ticketExpiresAt`, lần nối gần nhất bằng vé `ticketUsedAt` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
+| `Project` | `key` (chữ thường, như `journal`, `smarthome`, firmware báo trong `up/status`), tên, mô tả, loại board và chip (của board đầu tiên báo dự án ấy, không sửa tay), bộ lệnh mặc định (không bắt buộc), âm lượng mặc định | một dòng sản phẩm (§10.6, Dự án); `api` tạo dòng khi gặp `key` lạ |
+| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, tính năng `features`, dự án `projectId`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal`; vé broker: sha256 `ticketHash` và `prevTicketHash`, `ticketIssuedAt`, `ticketExpiresAt`, lần nối gần nhất bằng vé `ticketUsedAt` | `chip` (`esp32s3`, `esp32s31`), `board` (B, C…) và `features` chỉ đến từ chính board (`up/status`, `heartbeat`, §10.15), không ô nào sửa tay (chủ repo 07/12); board khai trước chưa nối để trống tới lần nối đầu; `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng, giữ theo `TELEMETRY_KEEP_DAYS`; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
@@ -5468,13 +5471,13 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
 
 ### 10.6 Thiết bị
 
-- **Sổ thiết bị.** `ADMIN` hay `ENGINEER` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), tên, chip,
-  board và chủ (một `USER`, nếu có). Board chưa có trong sổ mà nối được broker (bằng mã lô, Tài khoản board dưới đây) thành một dòng `PENDING`, hiện trong danh
+- **Sổ thiết bị.** `ADMIN` hay `ENGINEER` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), tên và chủ (một
+  `USER`, nếu có). Chip, loại board và tính năng không ai khai: board báo chúng mỗi lần nối (Tính năng của board dưới đây). Board chưa có trong sổ mà nối được broker (bằng mã lô, Tài khoản board dưới đây) thành một dòng `PENDING`, hiện trong danh
   sách Thiết bị dưới lựa chọn "Chờ nhận" của bộ lọc: trạng thái online và tin mới nhất của nó vẫn cập nhật để người nhận
   biết mình nhận gì, nhưng sự kiện và telemetry chưa lưu, và nó không nhận lệnh nào cho tới khi được nhận thành `ACTIVE`.
-  Nhiều board nhận một lần: lọc "Chờ nhận", chọn nhiều dòng rồi nhận cả loạt với cùng chủ, chip và loại board; board đã
-  trong sổ cũng chọn nhiều dòng để đổi chủ, chip, loại board cả loạt (`POST /devices/update-many`); hay nhập
-  một danh sách CSV (`deviceId`, tên, email chủ, chip, board) để khai trước những board chưa nối, mỗi dòng sai báo riêng
+  Nhiều board nhận một lần: lọc "Chờ nhận", chọn nhiều dòng rồi nhận cả loạt với cùng chủ và dự án; board đã trong sổ
+  cũng chọn nhiều dòng để đổi chủ cả loạt (`POST /devices/update-many`); hay nhập một danh sách CSV (`deviceId`, tên,
+  email chủ) để khai trước những board chưa nối, mỗi dòng sai báo riêng
   lý do và không chặn các dòng khác.
 - **Tài khoản board** (E16-T23, chủ repo 07/12; theo face attendance §7.3–§7.4, khác ở chỗ ghi dưới đây). Không ai tạo
   tài khoản broker cho board bằng tay: một lô 30–100 board nạp cùng một ảnh firmware, không gõ gì riêng từng board.
@@ -5513,8 +5516,8 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
     có giá trị) thì dòng của nó trong `users.csv` hết dùng, chủ repo xoá khi tiện. App cứu hộ (§7.6) đọc cùng khoá NVS nên
     nối bằng cùng vé.
 - **Dự án** (E16-T57, chủ repo 07/12). Một dự án là một dòng sản phẩm, như ghi nhật ký (board camera) hay nhà thông minh
-  (board nghe lệnh): `key` (chữ thường, như `journal`, `smarthome`), tên, mô tả, loại board và chip, bộ lệnh mặc định (không
-  bắt buộc), âm lượng mặc định. Firmware khai dự án lúc build (`APP_PROJECT_KEY` của Kconfig, mặc định theo loại board: C là
+  (board nghe lệnh): `key` (chữ thường, như `journal`, `smarthome`), tên, mô tả, loại board và chip (của board đầu tiên
+  báo dự án ấy), bộ lệnh mặc định (không bắt buộc), âm lượng mặc định. Firmware khai dự án lúc build (`APP_PROJECT_KEY` của Kconfig, mặc định theo loại board: C là
   `journal`, B là `smarthome`) và báo trong `up/status` (`project`), nên board mới hiện ở "Chờ nhận" kèm dự án của nó; `api`
   tạo dòng `Project` khi gặp `key` lạ, tên tạm là `key`, quản trị đặt lại. Nhận board (một, cả loạt, hay chủ tự liên kết)
   thì board vào dự án nó báo, người nhận đổi được, và `api` gửi ngay mặc định của dự án: bộ lệnh, âm lượng (`SET_CONFIG`
@@ -5524,6 +5527,23 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   đếm trong lựa chọn; tab Dự án của Thiết bị (`ADMIN`, `ENGINEER`) liệt kê dự án với số board, online, chờ nhận, có bản cập
   nhật, và mặc định. Phát hành vẫn theo chip và loại board: một dự án một loại board, nên firmware đã đúng dự án. Nhóm board
   vẫn dùng cho một phần của dự án (một khách, một nơi). `USER` không thấy dự án.
+- **Tính năng của board** (E16-T58, chủ repo 07/12). Board làm được gì là do firmware nó chạy, nên board tự báo và mọi phía
+  đọc một danh sách: `contracts/features.yaml` là danh sách đóng các khoá, mỗi khoá kèm các tuỳ chọn Kconfig phải bật để có
+  nó. `voice` (từ đánh thức, lệnh nói, kiểm người nói; luôn có), `camera` (chụp ảnh, mục nhật ký có lời ghi chú, nhận diện;
+  `APP_CAMERA_ENABLE`), `sensors` (GPS, hồng ngoại, thiết bị I2C; `APP_SENSORS_ENABLE`), `speaker` (âm lượng, tiếng bíp, câu
+  trả lời; `APP_SPEAKER_ENABLE`), `board_page` (trang của board; `APP_WEB_ENABLE`), `samples` (thu mẫu trên trang board;
+  `APP_WEB_ENABLE` và `APP_CAMERA_ENABLE`), `ota` (`APP_OTA_ENABLE`).
+  - Firmware gửi `features` trong `up/status`; `gen_features.h` dựng danh sách từ `CONFIG_*` của chính bản dựng, không ai gõ.
+    `api` giữ `Device.features` như `chip` và `board`. Board chạy firmware chưa báo `features` thì `api` lấy theo loại board ở
+    `legacy` của `features.yaml` (C có đủ bảy khoá, B có `voice`, `ota`) tới khi board lên bản mới.
+  - `api` chặn theo khoá, không theo loại board: giao thu chỉ cho board có `samples`; mã PIN và Wi-Fi từ xa chỉ cho board có
+    `board_page` (`BOARD_NO_PAGE`); chụp cần `camera`, âm lượng cần `speaker` (`FEATURE_MISSING`). Hết `RECORDING_BOARDS`.
+  - Web hiện thẻ của trang board theo `features` của chính board, và hiện một mục menu hay một ô trang chủ chỉ khi người xem
+    có ít nhất một board có khoá của mục ấy (`GET /devices/counts` trả hợp `features` của các board người xem thấy): người
+    chỉ có board nhà thông minh không thấy Ảnh, nhật ký; người có board nhật ký không thấy trang của nhà thông minh.
+  - Một tính năng mới (như của nhà thông minh) là một khoá trong `features.yaml`, module firmware và Kconfig của nó, route
+    `api` và trang web gắn khoá ấy; dự án khác không đổi gì. Nhãn web của mọi khoá là một bảng kiểu `Record` của khoá sinh ra,
+    nên thiếu nhãn là typecheck đỏ.
 - **Trạng thái trực tiếp.** Module `mqtt` của `api` nghe mọi `up/` bằng tài khoản `svc-api`, kiểm schema bằng code sinh từ
   `contracts/` (§10.15), cập nhật `Device` và `DeviceSnapshot`, ghi `DeviceEvent`, gộp `telemetry`, và đẩy thay đổi tới
   web qua socket.io. Trạng thái online theo `up/status` và LWT, như `host/live.py`.
@@ -5619,7 +5639,7 @@ thu trên điện thoại (chủ repo 05/12): mọi mẫu giọng thu qua micro 
 
 **Trang Giao thu** (`/record/give`, E16-T51). `ADMIN`, `ENGINEER` mở từ nút **Giao thu** của trang Thu mẫu, hay từ thẻ Người
 thu trên board này (board ấy chọn sẵn). Một trang, hai phần:
-- **Board nào**: bảng các board thu được (đã trong sổ, loại board trong `RECORDING_BOARDS` của `api`), tìm theo tên hay mã,
+- **Board nào**: bảng các board thu được (đã trong sổ, có tính năng `samples`, §10.6), tìm theo tên hay mã,
   lọc theo trạng thái, chip và nhóm board, chọn nhiều dòng; **Chọn cả N board** chọn mọi board khớp bộ lọc, tới `BATCH_MAX`.
   Mỗi dòng nói board đang có việc thu hay chưa.
 - **Thu gì** (cột phải): thu câu nào (cả hai, chỉ câu đánh thức như "vừng ơi", "trợ lý", hay chỉ câu lệnh như "bật đèn"; mỗi
@@ -5785,7 +5805,7 @@ IP:
 - **Liên kết tài khoản** (E16-T36, §10.6): bước 2 của Lần đầu. Trang xin khi board nối máy chủ, `svc_web` gửi `up/claim`;
   `down/claim` trả link và hạn, hay `OWNED`; không lời trả lời nào trong 15 s thì trang báo và cho thử lại; link hết hạn
   thì trang xin link mới. Board chưa nối máy chủ thì trang chờ, không gửi.
-- **Board nào có trang** (05/12): `APP_WEB_ENABLE` không cần camera. Board không camera vẫn có Lần đầu và Cài đặt; tab Thu mẫu chỉ có việc khi `api` giao (board C, `RECORDING_BOARDS`), board khác thấy "Chưa có việc thu nào". Mặc định bật ở board C, tắt ở board B (bàn thử, cấp Wi-Fi bằng console), bật ở S31 (repo `esp-sr-s31`). Bluetooth của S31 đi qua móc chung của `svc_web`: `q_bt` (`app_bt_req_t`: tìm, ghép, quên theo địa chỉ) tới phần tai nghe của `main` fork ấy, và `svc_web_note_headset` đưa danh sách thiết bị về trang; board không có `q_bt` trả `NO_BLUETOOTH`.
+- **Board nào có trang** (05/12): `APP_WEB_ENABLE` không cần camera. Board không camera vẫn có Lần đầu và Cài đặt; tab Thu mẫu chỉ có việc khi `api` giao (board có `samples`), board khác thấy "Chưa có việc thu nào". Mặc định bật ở board C, tắt ở board B (bàn thử, cấp Wi-Fi bằng console), bật ở S31 (repo `esp-sr-s31`). Bluetooth của S31 đi qua móc chung của `svc_web`: `q_bt` (`app_bt_req_t`: tìm, ghép, quên theo địa chỉ) tới phần tai nghe của `main` fork ấy, và `svc_web_note_headset` đưa danh sách thiết bị về trang; board không có `q_bt` trả `NO_BLUETOOTH`.
 - Trang là file tĩnh trong flash, nén gzip lúc dựng firmware; `svc_web` phục vụ nó qua `esp_http_server` và một WebSocket,
   một kết nối mỗi lúc. Trang mở sau chiếm WebSocket: `trang_task` gửi trang trước `web_error` `PAGE_TAKEN` rồi đóng socket
   của nó, và trang ấy không tự nối lại mà hiện "Trang đang mở ở máy khác" với nút Dùng ở đây, nên hai máy cùng mở không
@@ -6353,7 +6373,7 @@ Năm luật đi kèm, như face attendance §9.15, đều đọc từ `lib/nav.t
 vẽ thanh tab phụ; mục trỏ tới tab đầu tiên vai ấy mở được và sáng lên ở bất kỳ tab nào của nó; một trang ở trên thanh bên
 hoặc trong thanh tab phụ, không ở cả hai; nhóm rỗng với vai đang xem thì ẩn, không làm mờ; **thanh bên, thanh tab dưới
 đáy và ô tìm kiếm chỉ có trang đã dựng**: bảng trên là đích, một trang vào `lib/nav.ts` trong chính task dựng nó, nên
-không link nào dẫn tới trang chưa có; một vai mở địa chỉ trang nó không có (gõ tay, link cũ, link người khác gửi) thì
+không link nào dẫn tới trang chưa có; mục gắn một khoá tính năng chỉ hiện khi người xem có board có khoá ấy (§10.6); một vai mở địa chỉ trang nó không có (gõ tay, link cũ, link người khác gửi) thì
 về Tổng quan như `allows` của face attendance, không vào một trang toàn lời từ chối. Số đếm việc chờ nằm ngay trên mục: Thu mẫu (mẫu `review`), Thiết bị (board chờ nhận).
 Riêng mục Thu mẫu không dùng thanh tab phụ (chủ repo 05/12: bốn tab nhỏ dồn một góc khó bấm, mà bốn ô to thì trông thô):
 bốn trang của nó chung một đầu trang, tiêu đề Thu mẫu, nút Giao thu, và dưới tiêu đề là thanh tab gạch chân của
