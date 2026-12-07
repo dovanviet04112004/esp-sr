@@ -135,6 +135,15 @@ services:
       MQTT_URL: mqtt://emqx:1883
       MQTT_USERNAME: svc-api
       MQTT_PASSWORD: ${MQTT_API_PASSWORD:?set MQTT_API_PASSWORD in deploy/.env, the svc-api line of emqx/users.csv}
+      # The dashboard account, which forgets the broker's cached logins and closes a board's session when its ticket goes.
+      EMQX_API_URL: http://emqx:18083/api/v5
+      EMQX_API_USERNAME: admin
+      EMQX_API_PASSWORD: ${EMQX_DASHBOARD_PASSWORD:?set EMQX_DASHBOARD_PASSWORD in deploy/.env}
+      # Each board's broker ticket and the batch tokens of firmware images still in boards (KEHOACH 10.6).
+      BOARD_TICKET_SECRET: ${BOARD_TICKET_SECRET:?set BOARD_TICKET_SECRET in deploy/.env, 32 or more characters}
+      BOARD_TICKET_DAYS: ${BOARD_TICKET_DAYS:-365}
+      BOARD_TICKET_RENEW_DAYS: ${BOARD_TICKET_RENEW_DAYS:-30}
+      BOARD_BATCH_TOKENS: ${BOARD_BATCH_TOKENS:-}
       # The machines that send releases, by the sha256 of each one's token; empty turns sending off (KEHOACH 10.10).
       RELEASE_PUBLISHERS: ${RELEASE_PUBLISHERS:-}
       # Where a board fetches an update image: the LAN address of this machine's Traefik, then /api; empty turns OTA off.

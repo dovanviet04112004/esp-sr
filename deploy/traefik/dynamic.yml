@@ -1,8 +1,9 @@
 # /api and the /ws sockets to the api, which keeps the prefix itself (backend/src/bootstrap.ts); everything else to the web.
 http:
   routers:
+    # /api/mqtt is the broker's question about a login, asked inside compose only; Express matches paths in any case.
     api:
-      rule: "PathPrefix(`/api`)"
+      rule: "PathPrefix(`/api`) && !PathRegexp(`(?i)^/api/mqtt`)"
       entryPoints: [web]
       service: api
       priority: 20
