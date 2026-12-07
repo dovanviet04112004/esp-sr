@@ -9,14 +9,12 @@ import {
   FolderPlusIcon,
   PaperPlaneTiltIcon,
   PencilSimpleIcon,
-  PlusIcon,
 } from "@phosphor-icons/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { SendSet, useCommandSets } from "@/components/commands/send-set";
-import { AddDevices } from "@/components/devices/add-devices";
 import { AddToGroup, GroupCard, useDropFromGroup, useGroups } from "@/components/devices/group-dialogs";
 import { AcceptDevices, EditDevices } from "@/components/devices/owner-dialogs";
 import { BoardLinks, CHIP_NAME, useDeviceColumns } from "@/components/devices/shared";
@@ -53,7 +51,6 @@ function DevicesList() {
   const [url, setUrl] = useUrlState(DEFAULTS);
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
-  const [adding, setAdding] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [taking, setTaking] = useState<DeviceRow[] | null>(null);
   const [editing, setEditing] = useState<DeviceRow[] | null>(null);
@@ -126,13 +123,6 @@ function DevicesList() {
         title={t("title")}
         description={staff ? t("leadStaff") : t("lead")}
         meta={<StatePill tone={LINK_TONE[link]}>{t(`link_${link}`)}</StatePill>}
-        actions={
-          staff ? (
-            <Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>
-              {t("add")}
-            </Button>
-          ) : undefined
-        }
       />
 
       <PageLayout
@@ -284,7 +274,6 @@ function DevicesList() {
         />
       </PageLayout>
 
-      {staff ? <AddDevices open={adding} onOpenChange={setAdding} /> : null}
       {staff ? (
         <AcceptDevices
           chosen={taking ?? []}
