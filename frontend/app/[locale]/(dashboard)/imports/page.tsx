@@ -132,24 +132,34 @@ function ZipCheck({ check }: { check: CorpusCheck }) {
         </div>
       ) : null}
       {check.errors.length > 0 ? (
-        <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("checkErrors")}>
-          <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
-            {check.errors.map((one) => (
-              <li key={one.code}>{said(one)}</li>
-            ))}
-          </ul>
-        </Banner>
+        <Banner
+          variant="error"
+          icon={<WarningCircleIcon weight="fill" />}
+          title={t("checkErrors")}
+          description={
+            <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+              {check.errors.map((one) => (
+                <li key={one.code}>{said(one)}</li>
+              ))}
+            </ul>
+          }
+        />
       ) : (
         <p className="m-0 text-sm text-kumo-success">{t("checkOk")}</p>
       )}
       {check.warnings.length > 0 ? (
-        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={t("checkWarnings")}>
-          <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
-            {check.warnings.map((one) => (
-              <li key={one.code}>{said(one)}</li>
-            ))}
-          </ul>
-        </Banner>
+        <Banner
+          variant="alert"
+          icon={<WarningIcon weight="fill" />}
+          title={t("checkWarnings")}
+          description={
+            <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+              {check.warnings.map((one) => (
+                <li key={one.code}>{said(one)}</li>
+              ))}
+            </ul>
+          }
+        />
       ) : null}
     </div>
   );
