@@ -1,7 +1,7 @@
 "use client";
 
-import { LayerCard, LayerDialog, Tabs, type TabsItem } from "@cloudflare/kumo";
-import { CheckCircleIcon } from "@phosphor-icons/react";
+import { Empty, LayerCard, LayerDialog, LinkButton, Tabs, type TabsItem } from "@cloudflare/kumo";
+import { CheckCircleIcon, DesktopIcon } from "@phosphor-icons/react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -459,5 +459,27 @@ export function StatList({ stats }: { stats: Stat[] }) {
         );
       })}
     </ul>
+  );
+}
+
+/** A screen that changes data at scale is the desk's alone: a phone says so in place of it, never a form that half fits
+ *  (KEHOACH 10.12). */
+export function DeskOnly({ title, reason, back }: { title: string; reason: string; back: { href: string; label: string } }) {
+  return (
+    <>
+      <PageHeader title={title} />
+      <LayerCard className="p-0">
+        <Empty
+          icon={<DesktopIcon size={40} className="text-kumo-inactive" />}
+          title={reason}
+          contents={
+            <LinkButton href={back.href} variant="secondary">
+              {back.label}
+            </LinkButton>
+          }
+          className="py-12"
+        />
+      </LayerCard>
+    </>
   );
 }

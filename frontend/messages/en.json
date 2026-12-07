@@ -1846,7 +1846,8 @@
     "buildAsk": "A training machine copies the files to raw/app/{folder}/ by sha256, then cuts the split with make app-split.",
     "buildNote": "Files already on the machine are not copied again. The log is on the job's page.",
     "queued": "Build queued",
-    "newCrumb": "New version"
+    "newCrumb": "New version",
+    "newDeskOnly": "Freezing data is done on a computer: a version once made cannot be changed."
   },
   "notices": {
     "title": "Notifications",

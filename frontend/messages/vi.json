@@ -1846,7 +1846,8 @@
     "buildAsk": "Một máy học chép các tệp xuống raw/app/{folder}/ theo sha256 rồi cắt split bằng make app-split.",
     "buildNote": "Tệp đã có trên máy thì không chép lại. Nhật ký nằm ở trang job.",
     "queued": "Đã xếp lần dựng",
-    "newCrumb": "Phiên bản mới"
+    "newCrumb": "Phiên bản mới",
+    "newDeskOnly": "Đóng băng dữ liệu chỉ làm trên máy tính: một phiên bản đã tạo không sửa được nữa."
   },
   "notices": {
     "title": "Thông báo",

@@ -15,7 +15,7 @@ import { DateField } from "@/components/ui/date-field";
 import { useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { useOptional } from "@/components/ui/optional";
-import { AsideCard, PageHeader, PageLayout } from "@/components/ui/page";
+import { AsideCard, DeskOnly, PageHeader, PageLayout, usePhone } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
@@ -415,6 +415,11 @@ function NewDataset() {
 /** A new dataset frozen in one press from a filter over accepted samples, its split previewed as the form changes
  *  (KEHOACH 10.9), laid out as face attendance's create pages. */
 export default function NewDatasetPage() {
+  const t = useTranslations("datasets");
+  const phone = usePhone();
+  if (phone) {
+    return <DeskOnly title={t("newTitle")} reason={t("newDeskOnly")} back={{ href: "/datasets", label: t("title") }} />;
+  }
   return (
     <Suspense>
       <NewDataset />
