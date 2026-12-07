@@ -222,8 +222,10 @@ export function NoticeLine({ notice, state = "always" }: { notice: Notice; state
   const unread = notice.readAt === null && notice.leftAt === null;
   const row = state === "phone";
   const pill = where ? (
-    <StatePill tone={where.tone} className={cn("shrink-0", row && "md:hidden")}>
-      {where.label}
+    <StatePill tone={where.tone} className={cn("min-w-0 max-w-full shrink", row && "md:hidden")}>
+      <span title={where.label} className="min-w-0 truncate">
+        {where.label}
+      </span>
     </StatePill>
   ) : null;
   return (
@@ -234,12 +236,12 @@ export function NoticeLine({ notice, state = "always" }: { notice: Notice; state
       <Icon className={cn("size-4 shrink-0 text-kumo-subtle", !row && "mt-0.5")} aria-hidden />
       {row ? (
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className={cn("max-md:line-clamp-2 max-md:whitespace-normal md:truncate", unread && "font-medium")}>{say.sentence(notice)}</span>
+          <span className={cn("max-md:line-clamp-3 max-md:whitespace-normal md:truncate", unread && "font-medium")}>{say.sentence(notice)}</span>
           <span className="flex min-w-0 items-center gap-1.5 text-sm text-kumo-subtle max-md:flex-wrap">
             {pill}
             {about ? (
               <>
-                <span title={about} className="min-w-0 max-md:order-last max-md:basis-full max-md:line-clamp-2 max-md:whitespace-normal md:truncate">
+                <span title={about} className="min-w-0 max-md:order-last max-md:basis-full max-md:line-clamp-3 max-md:whitespace-normal md:truncate">
                   {about}
                 </span>
                 <span aria-hidden className="max-md:hidden">
