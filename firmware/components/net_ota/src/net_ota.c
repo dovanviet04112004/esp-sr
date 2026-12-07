@@ -26,8 +26,11 @@ static storage_ota_result_t result_of_end(esp_err_t err)
     }
 }
 
+#define PERCENT 100
+
 static storage_ota_result_t copy_body(esp_http_client_handle_t client,
-                                      const sys_storage_ota_request_t *request)
+                                      const sys_storage_ota_request_t *request, net_ota_progress_fn progress,
+                                      void *ctx)
 {
     sys_storage_ota_writer_t *writer = NULL;
     esp_err_t err = sys_storage_ota_begin(request->kind, request->size_bytes, &writer);
@@ -37,7 +40,13 @@ static storage_ota_result_t copy_body(esp_http_client_handle_t client,
                                            : STORAGE_OTA_RESULT_WRITE_FAILED;
     }
     uint32_t total = 0;
+    uint32_t next_pct = 0;
     while (total < request->size_bytes) {
+        const uint32_t done_pct = (uint32_t)((uint64_t)total * PERCENT / request->size_bytes);
+        if (progress != NULL && done_pct >= next_pct) {
+            progress((uint8_t)done_pct, ctx);
+            next_pct = done_pct - done_pct % CONFIG_NET_OTA_PROGRESS_PCT + CONFIG_NET_OTA_PROGRESS_PCT;
+        }
         int got = esp_http_client_read(client, (char *)s_chunk, sizeof(s_chunk));
         if (got <= 0) {
             ESP_LOGE(TAG, "transfer broke at %" PRIu32 " of %" PRIu32 " bytes", total, request->size_bytes);
@@ -57,12 +66,14 @@ static storage_ota_result_t copy_body(esp_http_client_handle_t client,
         sys_storage_ota_abort(writer);
         return STORAGE_OTA_RESULT_SIZE_MISMATCH;
     }
+    if (progress != NULL) { progress(PERCENT, ctx); }
     err = sys_storage_ota_end(writer, request->sha256);
     if (err != ESP_OK) { ESP_LOGE(TAG, "close slot: %s", esp_err_to_name(err)); }
     return result_of_end(err);
 }
 
-storage_ota_result_t net_ota_fetch(const sys_storage_ota_request_t *request)
+storage_ota_result_t net_ota_fetch(const sys_storage_ota_request_t *request, net_ota_progress_fn progress,
+                                   void *ctx)
 {
     if (request == NULL) { return STORAGE_OTA_RESULT_FETCH_FAILED; }
     const esp_http_client_config_t cfg = {
@@ -87,7 +98,7 @@ storage_ota_result_t net_ota_fetch(const sys_storage_ota_request_t *request)
             ESP_LOGE(TAG, "%" PRId64 " bytes offered, %" PRIu32 " asked", length, request->size_bytes);
             result = STORAGE_OTA_RESULT_SIZE_MISMATCH;
         } else {
-            result = copy_body(client, request);
+            result = copy_body(client, request, progress, ctx);
         }
     } else {
         ESP_LOGE(TAG, "open %s: %s", request->url, esp_err_to_name(err));

@@ -20,6 +20,7 @@
 static const char *TAG = "recovery";
 
 static EventGroupHandle_t s_system;
+static status_t s_report;
 
 static bool link_up(void)
 {
@@ -32,6 +33,22 @@ static void boot_app(void)
 {
     if (sys_storage_ota_boot_app() == ESP_OK) { esp_restart(); }
     ESP_LOGE(TAG, "ota_0 holds no sound image: waiting for down/ota");
+}
+
+// The web follows a fetch through these reports; offline, the next connect carries the latest (KEHOACH 7.6).
+static void report_progress(uint8_t done_pct, void *ctx)
+{
+    (void)ctx;
+    s_report.ota_progress_pct = done_pct;
+    s_report.has_ota_progress_pct = true;
+    net_mqtt_report(&s_report);
+}
+
+static void report_result(storage_ota_result_t result)
+{
+    s_report.last_ota_result = (status_last_ota_result_t)result;
+    s_report.has_ota_progress_pct = false;
+    net_mqtt_report(&s_report);
 }
 
 static bool network_failure(storage_ota_result_t result)
@@ -53,8 +70,10 @@ static bool fetched(QueueHandle_t asked, sys_storage_ota_request_t *request)
     int failures = 0;
     uint32_t wait_s = CONFIG_NET_OTA_RETRY_S;
     for (;;) {
-        const storage_ota_result_t result = link_up() ? net_ota_fetch(request) : STORAGE_OTA_RESULT_NO_LINK;
+        const storage_ota_result_t result =
+            link_up() ? net_ota_fetch(request, report_progress, NULL) : STORAGE_OTA_RESULT_NO_LINK;
         sys_storage_ota_result_set(result);
+        report_result(result);
         if (result == STORAGE_OTA_RESULT_OK) { return true; }
         const bool network = network_failure(result);
         // A half-written slot has nothing to go back to; the server still holds the image (KEHOACH 7.6).
@@ -101,13 +120,12 @@ static void start_link(QueueHandle_t asked, char *fw, size_t fw_bytes)
     if (snprintf(fw, fw_bytes, "recovery-%s", version) >= (int)fw_bytes) {
         ESP_LOGW(TAG, "status fw cut short: version %s is too long", version);
     }
-    static status_t report;
-    report = (status_t){.has_chip = true,
-                        .last_ota_result = (status_last_ota_result_t)sys_storage_ota_result_get(),
-                        .has_last_ota_result = true};
-    strlcpy(report.chip, CONFIG_IDF_TARGET, sizeof(report.chip));
+    s_report = (status_t){.has_chip = true,
+                          .last_ota_result = (status_last_ota_result_t)sys_storage_ota_result_get(),
+                          .has_last_ota_result = true};
+    strlcpy(s_report.chip, CONFIG_IDF_TARGET, sizeof(s_report.chip));
     const net_mqtt_config_t mqtt = {
-        .device_id = device_id, .fw_version = fw, .system = s_system, .ota = asked, .report = &report};
+        .device_id = device_id, .fw_version = fw, .system = s_system, .ota = asked, .report = &s_report};
     if (net_mqtt_init() != ESP_OK || net_mqtt_start(&mqtt) != ESP_OK) { ESP_LOGE(TAG, "no MQTT session"); }
 }
 

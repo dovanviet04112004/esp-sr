@@ -41,6 +41,13 @@ menu "net_ota"
             After a rollback, a firmware that only lacked a network at boot heals this way, and a broken one loops
             slowly, the recovery app taking down/ota on every round (KEHOACH 7.6, ADR-0050).
 
+    config NET_OTA_PROGRESS_PCT
+        int "Percent of an image written between two progress reports"
+        range 1 50
+        default 10
+        help
+            The recovery app reports up/status at each step, so the web shows how far a fetch got (KEHOACH 7.6).
+
     config NET_OTA_LINK_WAIT_S
         int "Seconds the recovery app waits for Wi-Fi before a fetch counts as failed"
         range 5 600

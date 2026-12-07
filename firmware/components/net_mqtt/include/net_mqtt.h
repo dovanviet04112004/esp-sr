@@ -104,6 +104,12 @@ esp_err_t net_mqtt_init(void);
  */
 esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg);
 
+/** Replace the status this board reports and publish it now while the session is up, retained as always.
+ *  @ctx one task at a time | non-blocking: queued in esp-mqtt's outbox | copies report under a spinlock
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no client, or offline: it goes at the next connect | ESP_ERR_NO_MEM
+ */
+esp_err_t net_mqtt_report(const status_t *report);
+
 /** Log in with password from the next connect on, and connect again now: the ticket net_task just kept.
  *  @ctx net_task | non-blocking, a spinlock | copies password, never logs it
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG empty or too long | ESP_ERR_INVALID_STATE with no client yet

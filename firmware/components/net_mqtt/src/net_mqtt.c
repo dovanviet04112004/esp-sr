@@ -71,6 +71,8 @@ static volatile bool s_connected;
 static char s_device_id[GEN_TOPIC_DEVICE_ID_MAX + 1];
 static char s_fw[sizeof(((status_t *)NULL)->fw)];
 static status_t s_report;
+static portMUX_TYPE s_report_lock = portMUX_INITIALIZER_UNLOCKED;
+static char s_report_text[STATUS_BYTES]; // net_mqtt_report's caller only
 static char s_status_topic[GEN_TOPIC_MAX_LEN + 1];
 static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
@@ -204,7 +206,10 @@ esp_err_t net_mqtt_init(void)
 
 static esp_err_t status_json(status_state_t state, char *out, size_t cap)
 {
-    status_t status = s_report;
+    status_t status;
+    taskENTER_CRITICAL(&s_report_lock);
+    status = s_report;
+    taskEXIT_CRITICAL(&s_report_lock);
     status.state = state;
     status.has_fw = true;
     esp_netif_ip_info_t ip;
@@ -663,6 +668,23 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
              : batch  ? " with the batch token"
                       : "");
     return ESP_OK;
+}
+
+esp_err_t net_mqtt_report(const status_t *report)
+{
+    if (report == NULL) { return ESP_ERR_INVALID_ARG; }
+    if (s_client == NULL) { return ESP_ERR_INVALID_STATE; }
+    taskENTER_CRITICAL(&s_report_lock);
+    s_report = *report;
+    taskEXIT_CRITICAL(&s_report_lock);
+    if (!s_connected) { return ESP_ERR_INVALID_STATE; }
+    if (status_json(STATUS_STATE_ONLINE, s_report_text, sizeof(s_report_text)) != ESP_OK) {
+        return ESP_ERR_NO_MEM;
+    }
+    const gen_topic_info_t *info = &GEN_TOPIC_INFO[GEN_TOPIC_STATUS];
+    const int queued =
+        esp_mqtt_client_enqueue(s_client, s_status_topic, s_report_text, 0, info->qos, info->retain, true);
+    return queued >= 0 ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 esp_err_t net_mqtt_use_password(const char *password)
