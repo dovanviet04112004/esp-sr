@@ -324,9 +324,11 @@ static void start_vision(void)
     log_heap("detect");
     err = drv_camera_init();
     if (err != ESP_OK) { ESP_LOGE(TAG, "no camera: %s", esp_err_to_name(err)); }
+    app_health_note_part("camera", err == ESP_OK);
     log_heap("camera");
     err = drv_sd_init();
     if (err != ESP_OK) { ESP_LOGW(TAG, "no SD card: %s", esp_err_to_name(err)); }
+    app_health_note_part("sd", err == ESP_OK);
     log_heap("sd");
     const svc_vision_config_t cfg = {
         .requests = app_wiring()->vision,

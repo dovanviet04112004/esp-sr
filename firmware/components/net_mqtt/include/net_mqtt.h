@@ -29,20 +29,21 @@ extern "C" {
 #define NET_MQTT_PLAN_TEXT_BYTES 16384     // sample_plan JSON: 48 slots of 48 escaped characters
 
 typedef struct {
-    const char *device_id;     // copied; also the client id and default username
-    const char *fw_version;    // copied into status
-    EventGroupHandle_t system; // APP_BIT_MQTT_OK follows the session
-    QueueHandle_t cmdset;      // q_cmdset, net_mqtt_commands_t *; NULL: not subscribed
-    QueueHandle_t cmd;         // q_cmd, device_cmd_t; NULL: not subscribed
-    QueueHandle_t spkset;      // q_spkset, net_mqtt_speakers_t, depth 1, or NULL
-    QueueHandle_t ack;         // q_ack, ack_t; NULL: not subscribed
-    QueueHandle_t ota;         // q_ota, sys_storage_ota_request_t, depth 1, or NULL
-    QueueHandle_t plan;        // q_plan, sample_plan_t, overwritten, or NULL
-    QueueHandle_t result;      // q_result, sample_result_t; NULL: not subscribed
-    QueueHandle_t claim;       // q_claim, claim_offer_t, overwritten, or NULL
-    QueueHandle_t recorder;    // q_signup, recorder_answer_t, overwritten, or NULL
-    QueueHandle_t ticket;      // q_ticket, board_ticket_t, overwritten, or NULL
-    const status_t *report;    // copied: chip, board, models, lastOtaResult; NULL: none
+    const char *device_id;      // copied; also the client id and default username
+    const char *fw_version;     // copied into status
+    EventGroupHandle_t system;  // APP_BIT_MQTT_OK follows the session
+    QueueHandle_t cmdset;       // q_cmdset, net_mqtt_commands_t *; NULL: not subscribed
+    QueueHandle_t cmd;          // q_cmd, device_cmd_t; NULL: not subscribed
+    QueueHandle_t spkset;       // q_spkset, net_mqtt_speakers_t, depth 1, or NULL
+    QueueHandle_t ack;          // q_ack, ack_t; NULL: not subscribed
+    QueueHandle_t ota;          // q_ota, sys_storage_ota_request_t, depth 1, or NULL
+    QueueHandle_t plan;         // q_plan, sample_plan_t, overwritten, or NULL
+    QueueHandle_t result;       // q_result, sample_result_t; NULL: not subscribed
+    QueueHandle_t claim;        // q_claim, claim_offer_t, overwritten, or NULL
+    QueueHandle_t recorder;     // q_signup, recorder_answer_t, overwritten, or NULL
+    QueueHandle_t ticket;       // q_ticket, board_ticket_t, overwritten, or NULL
+    const status_t *report;     // copied: chip, board, models, lastOtaResult; NULL: none
+    const hardware_t *hardware; // copied at start, sent on every connect; NULL: none
 } net_mqtt_config_t;
 
 typedef struct {

@@ -5,7 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "app_config.h"
+#include "esp_flash.h"
 #include "esp_log.h"
+#include "esp_psram.h"
 #include "esp_rom_crc.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -15,6 +18,9 @@
 #include "soc/soc_caps.h"
 #include "storage_format.h"
 #include "sys_storage/ota.h"
+#if CONFIG_APP_SENSORS_ENABLE
+#include "svc_sensors.h"
+#endif
 #if SOC_TEMP_SENSOR_SUPPORTED
 #include "driver/temperature_sensor.h"
 #endif
@@ -92,6 +98,83 @@ void app_health_note_models(const uint8_t *header)
     const uint32_t crc = esp_rom_crc32_le(0, header, STORAGE_MODEL_HEADER_BYTES);
     snprintf(s_models, sizeof(s_models), "img-%08" PRIx32, crc);
     ESP_LOGI(TAG, "models %s", s_models);
+}
+
+#define NOTED_MAX 4 // parts app_boot opens itself
+static struct {
+    const char *kind;
+    bool up;
+} s_noted[NOTED_MAX];
+static size_t s_noted_count;
+
+#define PIN_ROW(name, part) {#name, APP_##name##_GPIO, #part}
+static const struct {
+    const char *name;
+    int gpio;
+    const char *part;
+} PINS[] = {APP_PINS(PIN_ROW)};
+
+void app_health_note_part(const char *kind, bool up)
+{
+    if (s_noted_count < NOTED_MAX) {
+        s_noted[s_noted_count].kind = kind;
+        s_noted[s_noted_count].up = up;
+        s_noted_count++;
+    }
+}
+
+static __attribute__((unused)) bool noted_up(const char *kind)
+{
+    for (size_t i = 0; i < s_noted_count; i++) {
+        if (strcmp(s_noted[i].kind, kind) == 0) { return s_noted[i].up; }
+    }
+    return false;
+}
+
+static void add_part(hardware_t *out, const char *kind, const char *model, uint8_t count, bool up)
+{
+    if (out->parts_count >= sizeof(out->parts) / sizeof(out->parts[0])) { return; }
+    hardware_parts_item_t *part = &out->parts[out->parts_count++];
+    strlcpy(part->kind, kind, sizeof(part->kind));
+    strlcpy(part->model, model, sizeof(part->model));
+    part->count = count;
+    part->up = up;
+}
+
+void app_health_hardware(hardware_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    strlcpy(out->chip, CONFIG_IDF_TARGET, sizeof(out->chip));
+    strlcpy(out->board, BOARD_NAME, sizeof(out->board));
+    uint32_t flash_bytes = 0;
+    out->has_flash_bytes = esp_flash_get_size(NULL, &flash_bytes) == ESP_OK;
+    out->flash_bytes = flash_bytes;
+    out->psram_bytes = (uint32_t)esp_psram_get_size();
+    out->has_psram_bytes = out->psram_bytes > 0;
+    // A part counts as up once its driver opened; I2S has to, or the board never gets this far.
+    add_part(out, "mic", APP_MIC_MODEL, CONFIG_APP_MIC_COUNT, true);
+#if CONFIG_APP_SPEAKER_ENABLE
+    add_part(out, "speaker", APP_SPEAKER_MODEL, 1, true);
+#endif
+#if CONFIG_APP_CAMERA_ENABLE
+    add_part(out, "camera", APP_CAMERA_MODEL, 1, noted_up("camera"));
+    add_part(out, "sd", APP_SD_MODEL, 1, noted_up("sd"));
+#endif
+#if CONFIG_APP_SENSORS_ENABLE
+    const svc_sensors_up_t sensors = svc_sensors_up();
+    add_part(out, "gps", APP_GPS_MODEL, 1, sensors.gps);
+    add_part(out, "ir", APP_IR_MODEL, 1, sensors.ir);
+    add_part(out, "imu", APP_IMU_MODEL, 1, sensors.imu);
+    add_part(out, "adc", APP_ADC_MODEL, 1, sensors.adc);
+#endif
+    for (size_t i = 0;
+         i < sizeof(PINS) / sizeof(PINS[0]) && out->pins_count < sizeof(out->pins) / sizeof(out->pins[0]);
+         i++) {
+        hardware_pins_item_t *pin = &out->pins[out->pins_count++];
+        strlcpy(pin->name, PINS[i].name, sizeof(pin->name));
+        pin->gpio = (uint8_t)PINS[i].gpio;
+        strlcpy(pin->part, PINS[i].part, sizeof(pin->part));
+    }
 }
 
 void app_health_note_vision(const uint8_t *header)

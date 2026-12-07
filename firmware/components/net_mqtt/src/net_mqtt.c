@@ -73,6 +73,8 @@ static char s_fw[sizeof(((status_t *)NULL)->fw)];
 static status_t s_report;
 static portMUX_TYPE s_report_lock = portMUX_INITIALIZER_UNLOCKED;
 static char s_report_text[STATUS_BYTES]; // net_mqtt_report's caller only
+static hardware_t *s_hardware;           // PSRAM copy of the config's, esp-mqtt task reads it
+static char *s_hardware_text;            // PSRAM, esp-mqtt task only
 static char s_status_topic[GEN_TOPIC_MAX_LEN + 1];
 static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
@@ -279,6 +281,17 @@ static void subscribe(gen_topic_id_t id, QueueHandle_t into)
     }
 }
 
+// Retained after the status on every connect, so a board's parts and pins are there whenever the server asks.
+static void publish_hardware(void)
+{
+    if (s_hardware == NULL || s_hardware_text == NULL) { return; }
+    whole_t whole = {.id = GEN_TOPIC_HARDWARE};
+    gen_json_out_t out = {
+        .buf = s_hardware_text, .cap = GEN_HARDWARE_TEXT_MAX_BYTES, .flush = publish_whole, .ctx = &whole};
+    hardware_write(s_hardware, &out);
+    if (sent_whole(&out, &whole) != ESP_OK) { ESP_LOGW(TAG, "hardware report not sent"); }
+}
+
 static void on_connected(void)
 {
     char online[STATUS_BYTES];
@@ -299,6 +312,7 @@ static void on_connected(void)
     subscribe(GEN_TOPIC_CLAIM_OFFER, s_claim);
     subscribe(GEN_TOPIC_RECORDER_ANSWER, s_recorder);
     subscribe(GEN_TOPIC_TICKET, s_ticket);
+    publish_hardware();
     s_refusals = 0;
     xEventGroupSetBits(s_system, APP_BIT_MQTT_OK);
     ESP_LOGI(TAG, "session up, %s ONLINE", s_status_topic);
@@ -629,6 +643,17 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
     strlcpy(s_device_id, cfg->device_id, sizeof(s_device_id));
     strlcpy(s_fw, cfg->fw_version, sizeof(s_fw));
     s_report = cfg->report != NULL ? *cfg->report : (status_t){0};
+    if (cfg->hardware != NULL && s_hardware == NULL) {
+        s_hardware = heap_caps_malloc(sizeof(*s_hardware), MALLOC_CAP_SPIRAM);
+        s_hardware_text = heap_caps_malloc(GEN_HARDWARE_TEXT_MAX_BYTES, MALLOC_CAP_SPIRAM);
+        if (s_hardware == NULL || s_hardware_text == NULL) {
+            ESP_LOGW(TAG, "no room for the hardware report");
+        }
+    }
+    if (cfg->hardware != NULL && s_hardware != NULL) {
+        *s_hardware = *cfg->hardware;
+        strlcpy(s_hardware->device_id, s_device_id, sizeof(s_hardware->device_id));
+    }
     if (sys_storage_get_str(STORAGE_NS_DEVICE, STORAGE_KEY_MQTT_USER, s_user, sizeof(s_user)) != ESP_OK) {
         strlcpy(s_user, s_device_id, sizeof(s_user));
     }

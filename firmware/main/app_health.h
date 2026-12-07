@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "gen_payload.h"
@@ -23,6 +24,17 @@ void app_health_note_vision(const uint8_t *header);
  *  @ctx task | blocking on NVS, takes m_storage
  */
 void app_health_status(status_t *out);
+
+/** Note whether the camera or the SD card came up at boot, for the hardware report (KEHOACH 10.6).
+ *  @ctx app_boot | non-blocking | while the drivers open, ahead of net_task's report
+ */
+void app_health_note_part(const char *kind, bool up);
+
+/** The board's hardware report: chip, board, flash, PSRAM, each part with its model and whether its driver
+ * came up, and every pin of app_config.h.
+ *  @ctx net_task, once app_boot is done | non-blocking | out is the caller's, built once and kept as is
+ */
+void app_health_hardware(hardware_t *out);
 
 /** The heartbeat's health fields: chip, board, models, vision, chip temperature, reset reason, core load.
  *  @ctx gui_task only | non-blocking | core load is the share since the previous call

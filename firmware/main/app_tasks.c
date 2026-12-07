@@ -1205,6 +1205,9 @@ static void net_task(void *arg)
     const bool named = sys_storage_device_id(device_id, sizeof(device_id)) == ESP_OK;
     status_t report;
     app_health_status(&report);
+    // Built once app_boot has opened every driver; PSRAM, as internal RAM stays for detect (KEHOACH 3.19).
+    hardware_t *hardware = heap_caps_calloc(1, sizeof(*hardware), MALLOC_CAP_SPIRAM);
+    if (hardware != NULL) { app_health_hardware(hardware); }
     const esp_err_t up = net_wifi_init(w->system, named ? device_id : NULL);
 #if CONFIG_APP_WEB_ENABLE
     if (up == ESP_OK) { start_web(w, named ? device_id : ""); }
@@ -1227,7 +1230,8 @@ static void net_task(void *arg)
                                     .claim = w->claim,
                                     .recorder = w->signup,
                                     .ticket = w->ticket,
-                                    .report = &report};
+                                    .report = &report,
+                                    .hardware = hardware};
     bool mqtt_started = false;
     int64_t wifi_poll_at = 0;
     int64_t mqtt_poll_at = 0;

@@ -42,27 +42,31 @@ static sensors_t s_latest;
 static bool s_read_once;
 static portMUX_TYPE s_latest_lock = portMUX_INITIALIZER_UNLOCKED;
 
-static void log_failure(const char *device, esp_err_t err)
+static svc_sensors_up_t s_up;
+
+static bool opened(const char *device, esp_err_t err)
 {
     if (err != ESP_OK) { ESP_LOGE(TAG, "no %s: %s", device, esp_err_to_name(err)); }
+    return err == ESP_OK;
 }
 
 void svc_sensors_init(const svc_sensors_config_t *cfg)
 {
     s_sensors.boot = cfg->boot;
     s_place = heap_caps_calloc(1, sizeof(*s_place), MALLOC_CAP_SPIRAM);
-    log_failure("gps position filter", s_place != NULL ? ESP_OK : ESP_ERR_NO_MEM);
-    log_failure("gps", drv_gps_init());
-    log_failure("infrared", drv_ir_init());
-    esp_err_t err = drv_i2c_init();
-    log_failure("i2c", err);
-    if (err != ESP_OK) { return; }
-    err = drv_i2c_mpu6500_init();
-    log_failure("mpu6500", err);
-    s_sensors.motion_ready = err == ESP_OK;
-    err = drv_i2c_ads1115_init(&s_sensors.adc);
-    log_failure("ads1115", err);
-    s_sensors.adc_ready = err == ESP_OK;
+    (void)opened("gps position filter", s_place != NULL ? ESP_OK : ESP_ERR_NO_MEM);
+    s_up.gps = opened("gps", drv_gps_init());
+    s_up.ir = opened("infrared", drv_ir_init());
+    if (!opened("i2c", drv_i2c_init())) { return; }
+    s_sensors.motion_ready = opened("mpu6500", drv_i2c_mpu6500_init());
+    s_sensors.adc_ready = opened("ads1115", drv_i2c_ads1115_init(&s_sensors.adc));
+    s_up.imu = s_sensors.motion_ready;
+    s_up.adc = s_sensors.adc_ready;
+}
+
+svc_sensors_up_t svc_sensors_up(void)
+{
+    return s_up;
 }
 
 static void read_gps(sensors_gps_t *gps)
