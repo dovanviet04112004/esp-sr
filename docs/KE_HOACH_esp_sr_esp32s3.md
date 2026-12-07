@@ -6036,10 +6036,12 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   giấy phép, cỡ, job, và khi xong thì số mẩu giữ, loại theo từng lý do và các mẩu bị loại đầu tiên. Kho đã sàng chỉ vào dữ
   liệu học khi một split khai nó (§1.3), như mọi kho.
 - **Đóng gói ghi chú** (chủ repo 07/12: đóng gói ở trang Nhật ký, nhập như Nhập kho). Ở trang Nhật ký, `ADMIN`, `ENGINEER`
-  bấm Đóng gói ghi chú ở đầu trang: mọi mục `JOURNAL` khớp bộ lọc đang chọn (board, khoảng ngày, chữ tìm) có lời ghi chú và
-  chữ. Mặc định chỉ lấy chữ người đã sửa (`PERSON`); một công tắc lấy cả chữ máy nghe chưa sửa (`ASR`). Hộp thoại hiện trước
-  số ghi chú, số giây và số bị bỏ vì chưa có chữ hay chỉ có chữ máy nghe, rồi hỏi tên kho (như Nhập kho), nguồn (điền sẵn từ
-  bộ lọc) và cơ sở đồng ý ở ô giấy phép, bắt buộc vì lời ghi chú là dữ liệu cá nhân (§10.14). `POST /imports/notes` tạo một
+  bấm Đóng gói ghi chú ở đầu trang: mọi mục `JOURNAL` có lời ghi chú và chữ, khớp bộ lọc của trang (board, chữ tìm) và
+  khoảng ngày của hộp thoại, điền sẵn từ khoảng ngày của trang, để trống là mọi ngày, tính theo ngày chụp. Mặc định chỉ lấy
+  chữ người đã sửa (`PERSON`); một công tắc lấy cả chữ máy nghe chưa sửa (`ASR`). Hộp thoại ghi rõ board nào và từ ngày nào
+  tới ngày nào, đếm lại ngay khi đổi ngày hay công tắc: số ghi chú, số giây, số bị bỏ vì chưa có chữ hay chỉ có chữ máy nghe;
+  rồi hỏi tên kho (như Nhập kho) và nguồn (điền sẵn từ board và ngày, sửa được, chỉ để mô tả). Không có ô giấy phép: `api` ghi
+  `Dữ liệu nội bộ: ghi chú nhật ký` (chủ repo 07/12 bỏ ô cơ sở đồng ý). `POST /imports/notes` tạo một
   lần nhập `SPEECH` cách `UPLOAD` rồi `api` tự dựng zip theo dòng vào bucket `imports` (`common/storage/zip-write.ts`, kiểu
   lưu không nén): `notes/<mã lần chụp>.wav` đúng byte của bucket `captures`, và `metadata.tsv` (`file`, `text`, `speaker`,
   `text_source`) với người nói là mã board, nên mọi lời của một nhà nằm cùng một phía khi chia. Zip đi tiếp đúng đường của
@@ -6713,9 +6715,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   ngoài; mẫu giọng nhận người nói không lên máy chủ huấn luyện (§3.17).
 - Ảnh và ghi chú giọng của board C cũng là dữ liệu cá nhân (mặt người, tiếng người): chỉ nằm trên máy chủ công ty, xem qua
   URL ký có hạn, `USER` chỉ thấy của board mình, xoá theo yêu cầu xoá cả object và dòng `Capture`. Ảnh không vào dữ liệu
-  học; ghi chú giọng chỉ vào dữ liệu học qua Đóng gói ghi chú (§10.9), người đóng gói ghi cơ sở đồng ý vào ô giấy phép,
-  ở Kiểm toán cùng lần nhập. Phiếu của một người cho cả nhà, gồm khách, có đủ với Nghị định 13/2023 không là việc pháp lý
-  còn kiểm 🔬 (E11-T2).
+  học; ghi chú giọng chỉ vào dữ liệu học qua Đóng gói ghi chú (§10.9), do `ADMIN`, `ENGINEER`, có dòng Kiểm toán của lần nhập.
+  Chủ repo 07/12 bỏ ô cơ sở đồng ý lúc đóng gói; phiếu của một người cho cả nhà, gồm khách, có đủ với Nghị định 13/2023 không
+  vẫn là việc pháp lý còn kiểm 🔬 (E11-T2).
   MinIO chỉ ở loopback, nên URL ký trỏ vào route của chính `api` (`/api/captures/<id>/image`, `/note`): chữ ký HMAC-SHA256
   trên đường và hạn, khoá dẫn từ `JWT_ACCESS_SECRET` cho riêng việc này; `api` chỉ phát URL cho lần chụp người gọi được
   thấy. Hạn rơi vào mốc tròn của `CAPTURE_LINK_SECONDS`, nên một ảnh giữ cùng URL suốt khung ấy và trình duyệt dùng lại
