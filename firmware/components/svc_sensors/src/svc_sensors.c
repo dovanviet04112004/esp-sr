@@ -4,10 +4,12 @@
 #include <string.h>
 
 #include "drv_gps.h"
+#include "drv_gps/place.h"
 #include "drv_i2c.h"
 #include "drv_i2c/ads1115.h"
 #include "drv_i2c/mpu6500.h"
 #include "drv_ir.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -17,6 +19,7 @@
 #include "sys_time.h"
 
 #define US_PER_S 1000000
+#define US_PER_MS 1000
 #define MS_PER_S 1000
 #define TICKS_PER_REPORT (GEN_VISION_SENSORS_REPORT_S * MS_PER_S / GEN_VISION_SENSORS_PERIOD_MS)
 
@@ -33,6 +36,8 @@ static struct {
     sensors_ir_t ir;
 } s_sensors;
 
+// PSRAM: the window's ~6 KB of fixes would crowd internal RAM, which detect borrows (KEHOACH 3.19).
+static drv_gps_place_t *s_place;
 static sensors_t s_latest;
 static bool s_read_once;
 static portMUX_TYPE s_latest_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -45,6 +50,8 @@ static void log_failure(const char *device, esp_err_t err)
 void svc_sensors_init(const svc_sensors_config_t *cfg)
 {
     s_sensors.boot = cfg->boot;
+    s_place = heap_caps_calloc(1, sizeof(*s_place), MALLOC_CAP_SPIRAM);
+    log_failure("gps position filter", s_place != NULL ? ESP_OK : ESP_ERR_NO_MEM);
     log_failure("gps", drv_gps_init());
     log_failure("infrared", drv_ir_init());
     esp_err_t err = drv_i2c_init();
@@ -63,10 +70,15 @@ static void read_gps(sensors_gps_t *gps)
     drv_gps_fix_t fix;
     drv_gps_poll(&fix);
     if (fix.has_time) { sys_time_offer((int64_t)fix.utc_s * MS_PER_S, fix.utc_heard_us, "GPS"); }
+    const int64_t now_ms = esp_timer_get_time() / US_PER_MS;
+    // has_time marks an RMC heard since the last poll: each one adds one fix to the window.
+    if (s_place != NULL && fix.has_time && fix.has_fix) { (void)drv_gps_place_add(s_place, &fix, now_ms); }
+    int32_t lat_e7 = 0, lon_e7 = 0;
+    const bool placed = s_place != NULL && drv_gps_place_get(s_place, now_ms, &lat_e7, &lon_e7);
     *gps = (sensors_gps_t){
-        .has_fix = fix.has_fix,
-        .lat_e7 = fix.lat_e7,
-        .lon_e7 = fix.lon_e7,
+        .has_fix = placed,
+        .lat_e7 = lat_e7,
+        .lon_e7 = lon_e7,
         .satellites = fix.satellites,
         .in_view = fix.in_view,
         .antenna_open = fix.antenna_open,
