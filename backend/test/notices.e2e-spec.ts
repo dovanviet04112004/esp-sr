@@ -279,7 +279,7 @@ describe("built-in notification kinds, their audiences and the inbox (e2e)", () 
     await sweep.sweep();
     const key = itemKey("BOARD_PENDING", waiting);
     assert.deepEqual(await holders(key), ["admin", "engineer"]);
-    const took = await as("engineer").post("/devices/accept").send({ deviceIds: [waiting], chip: "esp32s3", board: "C" });
+    const took = await as("engineer").post("/devices/accept").send({ deviceIds: [waiting] });
     assert.equal(took.status, 200, took.text);
     const closed = await itemOf(key);
     assert.deepEqual([closed?.state, closed?.outcome, closed?.actorId], ["DONE", "ACCEPTED", users.engineer.id]);

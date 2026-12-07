@@ -38,8 +38,11 @@ describe("a board's voice check list on down/speakers (e2e)", () => {
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
     put: (path: string) => request(app.getHttpServer()).put(path).set("Authorization", `Bearer ${users[who].token}`),
   });
-  const lists = (deviceId: string) => sent.filter((one) => one.deviceId === deviceId).map((one) => one.payload);
-  const roster = () => people.map((one) => ({ id: one.code, name: one.name }));
+  // People added in one statement share addedAt, so the board's list orders them by random id: compare in code order.
+  const byCode = <T extends { id: string }>(speakers: readonly T[]) => [...speakers].sort((a, b) => a.id.localeCompare(b.id));
+  const lists = (deviceId: string) =>
+    sent.filter((one) => one.deviceId === deviceId).map((one) => ({ ...one.payload, speakers: byCode(one.payload.speakers) }));
+  const roster = () => byCode(people.map((one) => ({ id: one.code, name: one.name })));
   const report = (deviceId: string, retained = true) =>
     mqtt.ingest(
       `sr/${deviceId}/up/speakers`,
