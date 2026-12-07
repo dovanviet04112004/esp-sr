@@ -166,7 +166,9 @@ bool drv_gps_place_add(drv_gps_place_t *place, const drv_gps_fix_t *fix, int64_t
         place->away_since_ms = now_ms;
     }
     const bool moved = place->away_since_ms != NONE_MS && now_ms - place->away_since_ms >= MOVED_MS;
-    if (fast || moved) {
+    // At a window the receiver reports walking pace while its fix only drifts metres, so speed needs distance
+    // too.
+    if ((fast && away) || moved) {
         start_moving(place, fast, now_ms);
         return true;
     }

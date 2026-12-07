@@ -9,7 +9,6 @@
 #define E7_PER_20_M 1809  // 20 m of latitude, inside moved_m
 #define E7_PER_100_M 9044 // 100 m of latitude, past moved_m
 #define E7_PER_1_KM 90437
-#define E7_PER_1_M 90
 #define FAST_CM_S GEN_VISION_GPS_MOVING_CM_S
 #define SLOW_CM_S 10
 #define SPIKE_CM_S 301 // board C's top speed standing at a window
@@ -128,15 +127,15 @@ static void test_a_median_at_walking_pace_starts_moving_and_each_fix_is_reported
     }
     const int from_s = 241 + cycles * GEN_VISION_GPS_MOVING_S;
     assert(stands_at(report_at(from_s - 1), LAT, LON));
-    for (int i = 0; i < GEN_VISION_GPS_MOVING_S; ++i) {
-        add_every_second(from_s + i, 1, LAT + i * E7_PER_1_M, LON, FAST_CM_S);
-        if (i < GEN_VISION_GPS_MOVING_S / 2 - 1) { assert(!report_at(from_s + i).moving); }
-    }
-    const drv_gps_place_report_t moving = report_at(from_s + GEN_VISION_GPS_MOVING_S - 1);
-    assert(moving.moving && moving.still_s == 0);
-    assert(moving.lat_e7 == LAT + (GEN_VISION_GPS_MOVING_S - 1) * E7_PER_1_M);
-    add_every_second(from_s + GEN_VISION_GPS_MOVING_S, 1, LAT + E7_PER_1_KM, LON, FAST_CM_S);
-    assert(report_at(from_s + GEN_VISION_GPS_MOVING_S).lat_e7 == LAT + E7_PER_1_KM);
+    // Negative control: walking-pace speeds while the fix drifts inside moved_m, as at the window, leave it
+    // standing.
+    add_every_second(from_s, 60, LAT + E7_PER_20_M, LON, FAST_CM_S);
+    assert(stands_at(report_at(from_s + 59), LAT, LON));
+    add_every_second(from_s + 60, 1, LAT + E7_PER_100_M, LON, FAST_CM_S);
+    const drv_gps_place_report_t moving = report_at(from_s + 60);
+    assert(moving.moving && moving.still_s == 0 && moving.lat_e7 == LAT + E7_PER_100_M);
+    add_every_second(from_s + 61, 1, LAT + E7_PER_1_KM, LON, FAST_CM_S);
+    assert(report_at(from_s + 61).lat_e7 == LAT + E7_PER_1_KM);
 }
 
 static void test_standing_again_starts_a_fresh_hold_where_the_board_stopped(void)

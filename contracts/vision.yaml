@@ -42,7 +42,7 @@ gps: # board C's position from the GPS alone (KEHOACH 3.19): held while it stand
   satellites_min: 6 # in use, from the latest GGA
   hdop_e1_max: 20 # HDOP 2.0
   stale_s: 30 # no fix kept for this long reports no position
-  moving_cm_s: 100 # the median of the receiver's own speed over the latest moving_s kept fixes from this on: it moves
+  moving_cm_s: 100 # with a kept fix past moved_m, the median of the latest moving_s speeds from this on: it moves
   moving_s: 10
   still_s: 30 # this long with that median under moving_cm_s and the board stands again
   moved_m: 50 # every kept fix this far from the held place for moved_s also means the board moves
