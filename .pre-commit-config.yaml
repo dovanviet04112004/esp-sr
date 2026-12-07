@@ -25,7 +25,13 @@ repos:
         entry: python3 tools/check_notice_kinds.py
         language: system
         pass_filenames: false
-        files: ^(backend/prisma/schema\.prisma|backend/src/modules/notifications/notice-kinds\.ts|frontend/components/notifications/kinds\.ts|frontend/messages/|tools/check_notice_kinds\.py)
+        files: ^(backend/prisma/schema\.prisma|backend/src/modules/notifications/notice-kinds\.ts|frontend/components/notifications/kinds\.ts|frontend/messages/|frontend/public/sw-words\.js|tools/check_notice_kinds\.py)
+      - id: gen-sw-words
+        name: lock-screen words match the catalogues (KEHOACH 10.11)
+        entry: python3 tools/gen_sw_words.py --check
+        language: system
+        pass_filenames: false
+        files: ^(frontend/messages/|frontend/public/sw-words\.js|tools/gen_sw_words\.py)
       - id: gen-contracts
         name: generated code matches contracts (KEHOACH 4.2)
         entry: python tools/gen_contracts.py

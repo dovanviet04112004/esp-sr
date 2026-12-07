@@ -1,13 +1,14 @@
-"""Make each rule of check_comments, check_layers, check_purity and check_notice_kinds fire on a planted violation."""
+"""Make each rule of check_comments, check_layers, check_purity, check_notice_kinds and gen_sw_words fire on a plant."""
 
 from __future__ import annotations
 
+import json
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
-from tools import check_comments, check_layers, check_notice_kinds, check_purity
+from tools import check_comments, check_layers, check_notice_kinds, check_purity, gen_sw_words
 
 ESP_SR_PINNED = 'dependencies:\n  espressif/esp-sr: "==2.5.5"\n'
 
@@ -223,7 +224,21 @@ export const NOTICE_LOOK: Record<NoticeKind, KindLook> = {
   },
 };
 """
-NOTICE_CATALOGUE = '{"notices": {"label_BOARD_OFFLINE": "x", "line_BOARD_OFFLINE": "y"}}'
+NOTICE_WORDS = {
+    "BOARD_OFFLINE": "A board went offline",
+    "gathered": "{count} items",
+    "gatheredNews": "{count} news",
+    "gatheredMixed": "{count} notices",
+    "other": "News",
+}
+
+
+def notice_catalogue(**push: str | None) -> str:
+    """A catalogue naming BOARD_OFFLINE everywhere, its lock-screen words changed by `push`; None drops a word."""
+    words = {key: value for key, value in {**NOTICE_WORDS, **push}.items() if value is not None}
+    return json.dumps(
+        {"app": {"name": "esp-sr"}, "notices": {"label_BOARD_OFFLINE": "x", "line_BOARD_OFFLINE": "y"}, "push": words}
+    )
 
 
 class NoticeKindTests(unittest.TestCase):
@@ -234,10 +249,14 @@ class NoticeKindTests(unittest.TestCase):
         write(self.root, "backend/src/modules/notifications/notice-kinds.ts", NOTICE_BACKEND)
         write(self.root, "frontend/components/notifications/kinds.ts", NOTICE_FRONTEND)
         for locale in ("vi", "en"):
-            write(self.root, f"frontend/messages/{locale}.json", NOTICE_CATALOGUE)
+            write(self.root, f"frontend/messages/{locale}.json", notice_catalogue())
+        self.ship()
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+    def ship(self) -> None:
+        write(self.root, str(gen_sw_words.OUT), gen_sw_words.render(self.root))
 
     def problems(self) -> list[str]:
         return check_notice_kinds.problems_of(check_notice_kinds.found_in(self.root))[1]
@@ -257,3 +276,44 @@ class NoticeKindTests(unittest.TestCase):
     def test_a_group_that_differs_fails(self) -> None:
         write(self.root, "frontend/components/notifications/kinds.ts", NOTICE_FRONTEND.replace("BOARDS", "SYSTEM"))
         self.assertIn("BOARD_OFFLINE: category BOARDS in the api, SYSTEM in the web", self.problems())
+
+    def test_a_lock_screen_word_missing_from_a_catalogue_fails(self) -> None:
+        for locale in ("vi", "en"):
+            write(self.root, f"frontend/messages/{locale}.json", notice_catalogue(BOARD_OFFLINE=None))
+        self.ship()
+        self.assertIn("push.BOARD_OFFLINE missing from en.json", self.problems())
+
+    def test_a_lock_screen_word_with_room_for_a_name_fails(self) -> None:
+        write(self.root, "frontend/messages/vi.json", notice_catalogue(BOARD_OFFLINE="Board {board} offline"))
+        self.ship()
+        self.assertIn("push.BOARD_OFFLINE in vi.json leaves room for a name or a number", self.problems())
+
+    def test_a_word_the_worker_was_not_given_fails(self) -> None:
+        write(self.root, "frontend/public/sw-words.js", 'self.SW_WORDS = {"vi": {}, "en": {}};\n')
+        self.assertIn("push.BOARD_OFFLINE of vi.json missing from sw-words.js", self.problems())
+
+
+class WorkerWordsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for locale in ("vi", "en"):
+            write(self.root, f"frontend/messages/{locale}.json", notice_catalogue())
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_the_words_follow_the_catalogues_under_the_generated_banner(self) -> None:
+        text = gen_sw_words.render(self.root)
+        self.assertTrue(
+            text.startswith("// GENERATED FILE - DO NOT EDIT.\n// Source: frontend/messages/{vi,en}.json\n")
+        )
+        write(self.root, str(gen_sw_words.OUT), text)
+        self.assertFalse(gen_sw_words.stale(self.root))
+        write(self.root, "frontend/messages/en.json", notice_catalogue(BOARD_OFFLINE="A board is gone"))
+        self.assertTrue(gen_sw_words.stale(self.root))
+
+    def test_a_word_in_one_catalogue_only_fails(self) -> None:
+        write(self.root, "frontend/messages/en.json", notice_catalogue(other=None))
+        with self.assertRaises(ValueError):
+            gen_sw_words.render(self.root)

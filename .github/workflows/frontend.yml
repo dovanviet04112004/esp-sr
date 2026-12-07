@@ -4,9 +4,9 @@ name: frontend
 on:
   workflow_dispatch:
   push:
-    paths: ["frontend/**", "contracts/**", "tools/check_notice_kinds.py", ".github/workflows/frontend.yml"]
+    paths: ["frontend/**", "contracts/**", "tools/check_notice_kinds.py", "tools/gen_sw_words.py", ".github/workflows/frontend.yml"]
   pull_request:
-    paths: ["frontend/**", "contracts/**", "tools/check_notice_kinds.py", ".github/workflows/frontend.yml"]
+    paths: ["frontend/**", "contracts/**", "tools/check_notice_kinds.py", "tools/gen_sw_words.py", ".github/workflows/frontend.yml"]
 
 permissions:
   contents: read
@@ -34,6 +34,11 @@ jobs:
       - name: Notification kinds agree
         working-directory: .
         run: python3 tools/check_notice_kinds.py
+
+      # The service worker reads the lock-screen words from a file generated off both catalogues (KEHOACH 10.11).
+      - name: Lock-screen words match the catalogues
+        working-directory: .
+        run: python3 tools/gen_sw_words.py --check
 
       - name: Typecheck
         run: npm run typecheck

@@ -2264,5 +2264,28 @@
     "reason_clipped": "bị cắt đỉnh",
     "reason_noisy": "ồn quá",
     "job": "Job sàng lọc"
+  },
+  "push": {
+    "BOARD_OFFLINE": "Một board mất kết nối lâu",
+    "BOARD_CARD": "Thẻ nhớ của một board có trục trặc",
+    "BOARD_GPS": "Một board không có vị trí GPS",
+    "BOARD_RAM_LOW": "Một board còn ít RAM",
+    "BOARD_RESET": "Một board vừa khởi động lại vì lỗi",
+    "BOARD_UPDATE": "Board của bạn có tin cập nhật phần mềm",
+    "UPDATE_FAILED": "Một board cập nhật không xong",
+    "BOARD_PENDING": "Có board mới chờ nhận vào sổ",
+    "BOARD_CLAIMED": "Một người dùng vừa nhận board qua link",
+    "CAPTURE_STUCK": "Ảnh của một board chưa gửi đủ",
+    "SAMPLE_REQUEST": "Board của bạn có việc thu mẫu",
+    "SAMPLE_AGAIN": "Có câu cần thu lại trên board của bạn",
+    "SAMPLES_WAITING": "Có mẫu chờ người nghe quá lâu",
+    "JOB_DONE": "Lượt học hay job của bạn đã xong",
+    "JOB_FAILED": "Một lượt học hay job bị hỏng",
+    "SYSTEM_ALERT": "Hệ thống cần bạn xem ngay",
+    "ACCOUNT_LOCKED": "Một tài khoản vừa bị khoá đăng nhập",
+    "gathered": "{count} việc mới đang chờ bạn",
+    "gatheredNews": "{count} tin mới cho bạn",
+    "gatheredMixed": "{count} thông báo mới, có việc đang chờ bạn",
+    "other": "Có tin mới cho bạn"
   }
 }

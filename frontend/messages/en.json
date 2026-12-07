@@ -2264,5 +2264,28 @@
     "reason_clipped": "clipped",
     "reason_noisy": "too noisy",
     "job": "Screening job"
+  },
+  "push": {
+    "BOARD_OFFLINE": "A board has been offline for long",
+    "BOARD_CARD": "A board's memory card has trouble",
+    "BOARD_GPS": "A board has no GPS position",
+    "BOARD_RAM_LOW": "A board is low on RAM",
+    "BOARD_RESET": "A board restarted after a fault",
+    "BOARD_UPDATE": "Your board has software update news",
+    "UPDATE_FAILED": "A board's update did not finish",
+    "BOARD_PENDING": "A new board is waiting to be taken in",
+    "BOARD_CLAIMED": "A user just took a board through a link",
+    "CAPTURE_STUCK": "A board's pictures are not fully sent",
+    "SAMPLE_REQUEST": "Your board has samples to record",
+    "SAMPLE_AGAIN": "Some phrases on your board need recording again",
+    "SAMPLES_WAITING": "Samples have waited too long for a listener",
+    "JOB_DONE": "Your training run or job finished",
+    "JOB_FAILED": "A training run or job failed",
+    "SYSTEM_ALERT": "The system needs you to look now",
+    "ACCOUNT_LOCKED": "An account was just locked out of sign-in",
+    "gathered": "{count} new items are waiting for you",
+    "gatheredNews": "{count} new notices for you",
+    "gatheredMixed": "{count} new notifications, some waiting for you",
+    "other": "There is news for you"
   }
 }
