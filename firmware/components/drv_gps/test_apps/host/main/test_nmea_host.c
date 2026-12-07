@@ -4,6 +4,8 @@
 
 #include "drv_gps/nmea.h"
 
+void test_place(void);
+
 static int feed(drv_gps_nmea_t *nmea, const char *text)
 {
     int passed = 0;
@@ -173,5 +175,6 @@ int main(void)
     test_empty_gga_fields_and_an_old_rmc_report_nothing();
     test_bytes_after_a_timed_rmc_count_from_its_end();
     puts("nmea: all passed");
+    test_place();
     return 0;
 }

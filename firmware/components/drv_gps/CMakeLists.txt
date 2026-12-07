@@ -1,4 +1,4 @@
-set(srcs "src/nmea.c")
+set(srcs "src/nmea.c" "src/place.c")
 if(CONFIG_APP_SENSORS_ENABLE)
     list(APPEND srcs "src/drv_gps.c")
 endif()
