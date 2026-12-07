@@ -10,6 +10,7 @@ import request from "supertest";
 import { AppModule } from "../src/app.module.js";
 import { configure } from "../src/bootstrap.js";
 import type { BoardTicketPayload } from "../src/common/generated/board_ticket.js";
+import { TOPICS } from "../src/common/generated/topics.js";
 import { validateEnv } from "../src/config/env.schema.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { hashPassword } from "../src/modules/auth/password.js";
@@ -62,7 +63,12 @@ describe("each board's own broker ticket and the login EMQX asks about (e2e)", (
     await app.init();
     db = app.get(PrismaService);
     mqtt = app.get(MqttService);
+    // The real send checks each payload against its topic's schema before it leaves; so does this one.
     mqtt.send = async (topic, deviceId, payload) => {
+      const checked = TOPICS[topic].schema.safeParse(payload);
+      if (!checked.success) {
+        throw new Error(`${topic} off its schema: ${checked.error.message}`);
+      }
       sent.push({ topic, deviceId, payload: payload as BoardTicketPayload });
     };
     const hash = await hashPassword(PASSWORD);

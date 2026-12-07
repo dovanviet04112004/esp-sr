@@ -14,6 +14,7 @@ import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 
 const MS_PER_DAY = 86_400_000;
+const MS_PER_S = 1000;
 // The id firmware gives itself, sr- and the MAC in lower-case hex (sys_storage); no other name is a board's.
 const BOARD_NAME = /^sr-[0-9a-f]{12}$/;
 const TICKET_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
@@ -79,7 +80,7 @@ export class BoardTickets {
     const jti = randomUUID();
     const token = this.jwt.sign({ sub: deviceId, jti } satisfies TicketClaims, {
       secret: this.secret,
-      expiresIn: Math.floor(this.lifeMs / 1000),
+      expiresIn: Math.floor(this.lifeMs / MS_PER_S),
       algorithm: JWT_ALGORITHM,
     });
     const issuedAt = new Date();
@@ -98,7 +99,7 @@ export class BoardTickets {
       return false;
     }
     try {
-      await this.mqtt.send("ticket", deviceId, { token, expiresAt: expiresAt.toISOString() });
+      await this.mqtt.send("ticket", deviceId, { token, expiresAt: Math.floor(expiresAt.getTime() / MS_PER_S) });
     } catch (error) {
       this.log.warn(`${deviceId}: ticket not sent: ${(error as Error).message}`);
       return false;
