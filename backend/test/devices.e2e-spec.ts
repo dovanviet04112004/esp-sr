@@ -160,6 +160,31 @@ describe("device registry and the live feed (e2e)", () => {
     assert.equal((await as("stranger").get(`/api/devices/${board}`)).body.message, "DEVICE_NOT_FOUND");
   });
 
+  it("keeps the parts and pins a board reports, shown to staff only", async () => {
+    const hardware = {
+      deviceId: board,
+      chip: "esp32s3",
+      board: "C",
+      flashBytes: 16_777_216,
+      psramBytes: 8_388_608,
+      parts: [
+        { kind: "mic", model: "INMP441", count: 1, up: true },
+        { kind: "camera", model: "OV5640", count: 1, up: false },
+      ],
+      pins: [
+        { name: "I2S_BCLK", gpio: 9, part: "mic" },
+        { name: "CAM_XCLK", gpio: 18, part: "camera" },
+      ],
+    };
+    await send("hardware", hardware, true);
+    const staff = await as("engineer").get(`/api/devices/${board}`);
+    assert.deepEqual(staff.body.hardware, hardware);
+    assert.ok(staff.body.hardwareAt);
+    assert.equal((await as("owner").get(`/api/devices/${board}`)).body.hardware, null);
+    await send("hardware", { ...hardware, pins: [{ name: "I2S_BCLK", gpio: 99, part: "mic" }] });
+    assert.deepEqual((await as("engineer").get(`/api/devices/${board}`)).body.hardware, hardware, "a report off its schema changes nothing");
+  });
+
   it("keeps an ACTIVE board's events and folds its telemetry into one row a minute", async () => {
     await send("event", { deviceId: board, seq: 2, kind: "COMMAND", commandId: "bat_den", scorePermille: 910, marginPermille: 300 });
     await send("telemetry", { deviceId: board, seq: 1, state: "LISTEN", samples: [sample(-40, true), sample(-30, false)] });

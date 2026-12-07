@@ -5,6 +5,7 @@ import { Prisma, type Device, type DeviceSnapshot, type Project, type Release, t
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { EventPayload } from "../../common/generated/event.js";
+import type { HardwarePayload } from "../../common/generated/hardware.js";
 import type { HeartbeatPayload } from "../../common/generated/heartbeat.js";
 import type { SensorsPayload } from "../../common/generated/sensors.js";
 import type { SpeakerRosterPayload } from "../../common/generated/speaker_roster.js";
@@ -242,6 +243,8 @@ export class DevicesService {
       heartbeatAt: user ? null : (device.snapshot?.heartbeatAt?.toISOString() ?? null),
       sensorsAt: device.snapshot?.sensorsAt?.toISOString() ?? null,
       rosterAt: device.snapshot?.rosterAt?.toISOString() ?? null,
+      hardware: user ? null : ((device.snapshot?.hardware as object | null) ?? null),
+      hardwareAt: user ? null : (device.snapshot?.hardwareAt?.toISOString() ?? null),
       events: events.map((event) => ({
         id: event.id.toString(),
         kind: event.kind,
@@ -409,6 +412,15 @@ export class DevicesService {
   async onRoster(message: BoardMessage<SpeakerRosterPayload>): Promise<void> {
     const touched = await this.touch(message, {}, !message.retained);
     await this.snap(message.deviceId, { roster: message.payload as unknown as Prisma.InputJsonValue, rosterAt: message.receivedAt });
+    const device = await this.db.device.findUnique({ where: { deviceId: touched.deviceId }, include: HELD });
+    this.announce("device", device ?? touched);
+  }
+
+  // The broker's kept copy is the board's parts as it last told them, not a sign it spoke now.
+  @OnEvent(BOARD_EVENT.hardware, LOUD)
+  async onHardware(message: BoardMessage<HardwarePayload>): Promise<void> {
+    const touched = await this.touch(message, {}, !message.retained);
+    await this.snap(message.deviceId, { hardware: message.payload as unknown as Prisma.InputJsonValue, hardwareAt: message.receivedAt });
     const device = await this.db.device.findUnique({ where: { deviceId: touched.deviceId }, include: HELD });
     this.announce("device", device ?? touched);
   }

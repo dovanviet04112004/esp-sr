@@ -14,6 +14,7 @@ export const BOARD_EVENT = {
   note: "board.note",
   record: "board.record",
   wifi: "board.wifi",
+  hardware: "board.hardware",
 } as const satisfies Partial<Record<TopicId, string>>;
 
 export type BoardTopic = keyof typeof BOARD_EVENT;

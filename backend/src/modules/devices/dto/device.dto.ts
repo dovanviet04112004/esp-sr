@@ -207,6 +207,17 @@ export class DeviceDetailView extends DeviceView {
   @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lúc nhận danh sách người nói mới nhất", example: "2026-12-03T09:15:42.120Z" })
   rosterAt!: string | null;
 
+  @ApiPropertyOptional({
+    type: "object",
+    additionalProperties: true,
+    nullable: true,
+    description: "Phần cứng board báo ở up/hardware: chip, flash, PSRAM, linh kiện và driver của nó lên được không, bảng chân (KẾ HOẠCH §10.6); USER luôn nhận null",
+  })
+  hardware!: object | null;
+
+  @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lúc nhận báo phần cứng mới nhất; USER luôn nhận null", example: "2026-12-03T09:15:42.120Z" })
+  hardwareAt!: string | null;
+
   @ApiProperty({ type: [DeviceEventView], description: "Các sự kiện gần nhất, mới nhất trước" })
   events!: DeviceEventView[];
 }
