@@ -4,9 +4,9 @@ name: backend
 on:
   workflow_dispatch:
   push:
-    paths: ["backend/**", "contracts/**", "deploy/minio/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "contracts/**", "deploy/minio/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", "tools/check_notice_kinds.py", ".github/workflows/backend.yml"]
   pull_request:
-    paths: ["backend/**", "contracts/**", "deploy/minio/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "contracts/**", "deploy/minio/**", "tools/gen_contracts.py", "tools/tests/test_gen_contracts.py", "tools/check_notice_kinds.py", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read
@@ -102,6 +102,11 @@ jobs:
           python -m unittest tools.tests.test_gen_contracts.TypeScriptEmitterTests tools.tests.test_gen_contracts.GeneratedTsTests 2>&1 | tee ts-tests.log
           # A skip here means tsc went missing, which must not pass as green.
           ! grep -q "skipped" ts-tests.log
+
+      # Each notification kind is named by the enum, both tables, the web's sentences and both catalogues (KEHOACH 10.11).
+      - name: Notification kinds agree
+        working-directory: .
+        run: python tools/check_notice_kinds.py
 
       # Neither npm ci nor migrate deploy generates the client that tsc imports.
       - name: Generate Prisma client

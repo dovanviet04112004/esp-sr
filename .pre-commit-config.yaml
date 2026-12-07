@@ -20,6 +20,12 @@ repos:
         entry: python3 tools/check_purity.py
         language: system
         pass_filenames: false
+      - id: check-notice-kinds
+        name: check notification kinds (KEHOACH 10.11)
+        entry: python3 tools/check_notice_kinds.py
+        language: system
+        pass_filenames: false
+        files: ^(backend/prisma/schema\.prisma|backend/src/modules/notifications/notice-kinds\.ts|frontend/components/notifications/kinds\.ts|frontend/messages/|tools/check_notice_kinds\.py)
       - id: gen-contracts
         name: generated code matches contracts (KEHOACH 4.2)
         entry: python tools/gen_contracts.py

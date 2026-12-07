@@ -1,4 +1,4 @@
-"""Make each rule of check_comments, check_layers and check_purity fire on a planted violation."""
+"""Make each rule of check_comments, check_layers, check_purity and check_notice_kinds fire on a planted violation."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from tools import check_comments, check_layers, check_purity
+from tools import check_comments, check_layers, check_notice_kinds, check_purity
 
 ESP_SR_PINNED = 'dependencies:\n  espressif/esp-sr: "==2.5.5"\n'
 
@@ -195,3 +195,65 @@ class CommentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+NOTICE_SCHEMA = """
+enum NoticeKind {
+  BOARD_OFFLINE
+}
+"""
+NOTICE_BACKEND = """
+export const NOTICE_KINDS: Record<NoticeKind, KindRule> = {
+  BOARD_OFFLINE: {
+    category: "BOARDS",
+  },
+};
+"""
+NOTICE_FRONTEND = """
+export type NoticeKind =
+  | "BOARD_OFFLINE";
+
+export type NoticeSentence =
+  | "label_BOARD_OFFLINE"
+  | "line_BOARD_OFFLINE";
+
+export const NOTICE_LOOK: Record<NoticeKind, KindLook> = {
+  BOARD_OFFLINE: {
+    category: "BOARDS",
+  },
+};
+"""
+NOTICE_CATALOGUE = '{"notices": {"label_BOARD_OFFLINE": "x", "line_BOARD_OFFLINE": "y"}}'
+
+
+class NoticeKindTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        write(self.root, "backend/prisma/schema.prisma", NOTICE_SCHEMA)
+        write(self.root, "backend/src/modules/notifications/notice-kinds.ts", NOTICE_BACKEND)
+        write(self.root, "frontend/components/notifications/kinds.ts", NOTICE_FRONTEND)
+        for locale in ("vi", "en"):
+            write(self.root, f"frontend/messages/{locale}.json", NOTICE_CATALOGUE)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def problems(self) -> list[str]:
+        return check_notice_kinds.problems_of(check_notice_kinds.found_in(self.root))[1]
+
+    def test_a_kind_named_everywhere_passes(self) -> None:
+        self.assertEqual(self.problems(), [])
+
+    def test_a_kind_missing_from_the_web_fails(self) -> None:
+        two = NOTICE_SCHEMA.replace("BOARD_OFFLINE", "BOARD_OFFLINE\n  BOARD_CARD")
+        write(self.root, "backend/prisma/schema.prisma", two)
+        self.assertIn("BOARD_CARD: missing from NOTICE_LOOK in kinds.ts", self.problems())
+
+    def test_a_sentence_missing_from_a_catalogue_fails(self) -> None:
+        write(self.root, "frontend/messages/en.json", '{"notices": {"label_BOARD_OFFLINE": "x"}}')
+        self.assertIn("notices.line_BOARD_OFFLINE missing from en.json", self.problems())
+
+    def test_a_group_that_differs_fails(self) -> None:
+        write(self.root, "frontend/components/notifications/kinds.ts", NOTICE_FRONTEND.replace("BOARDS", "SYSTEM"))
+        self.assertIn("BOARD_OFFLINE: category BOARDS in the api, SYSTEM in the web", self.problems())
