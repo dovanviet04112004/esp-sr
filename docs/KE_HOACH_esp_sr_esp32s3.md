@@ -6396,7 +6396,7 @@ service worker của web và dịch vụ đẩy của trình duyệt (FCM của 
   Đổi `facts` lặng lẽ của việc đang mở (`restate`) không đẩy. Việc đóng thì không đẩy thêm — một tin "đã xong" lúc nửa đêm
   chỉ đánh thức người không còn việc gì — còn web đang mở trên máy ấy thì đóng tin đẩy của việc vừa đóng.
 - **Đẩy đi qua hàng đợi, không đi trong request hay trong tin của board.** `api` thêm job `notice-fanout` vào hàng `notify`,
-  lô 1 000 dòng; job gửi 50 máy một lúc, mỗi lần gửi chờ tối đa 10 s, nên một dịch vụ không trả lời không giữ hàng. Dịch vụ
+  lô 1 000 dòng; job gửi cho 50 người một lúc, mỗi lần gửi chờ tối đa 10 s, nên dịch vụ không trả lời không giữ hàng. Dịch vụ
   bận hay hỏng (`429`, `5xx`, không tới được) thì đúng những máy ấy gửi lại sau 30, 60 rồi 120 s rồi thôi, bỏ dòng người
   ấy đã đọc, đã cất, đã rời nhóm hay việc đã đóng trong lúc chờ; lỗi khác là lỗi của chính lời gửi, chỉ ghi log và giữ đăng
   ký. Đẩy hỏng không làm hỏng thông báo nó đi kèm, như mọi bước của hệ thông báo.
