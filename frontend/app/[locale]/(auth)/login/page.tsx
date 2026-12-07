@@ -5,6 +5,7 @@ import { WarningCircleIcon } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
 
+import { PasswordField } from "@/components/ui/password-field";
 import { useRouter } from "@/i18n/navigation";
 import { ApiError, signIn } from "@/lib/api";
 
@@ -56,10 +57,9 @@ export default function LoginPage() {
         value={login}
         onChange={(e) => setLogin(e.target.value)}
       />
-      <Input
+      <PasswordField
         size="lg"
         label={t("password")}
-        type="password"
         autoComplete="current-password"
         required
         value={password}

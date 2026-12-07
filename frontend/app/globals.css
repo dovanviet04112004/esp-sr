@@ -27,6 +27,12 @@
     --motion-page: 250ms;
   }
 
+  /* Edge draws its own reveal eye in a password box, beside the one PasswordField carries. */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
