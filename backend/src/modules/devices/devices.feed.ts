@@ -12,5 +12,14 @@ export interface BoardFeed {
   forOwner?: unknown;
 }
 
+/** The bus event of a board taken into the registry by staff or by its owner's claim link: its project's defaults go
+ *  to it (KEHOACH 10.6). */
+export const DEVICE_ACCEPTED = "device.accepted";
+
+export interface DeviceAccepted {
+  deviceId: string;
+  actorId: string;
+}
+
 /** The bus event of a board that changed hands (KEHOACH 10.7): its recorders and open recording work go with the owner. */
 export const DEVICE_HANDED_OVER = "device.handed_over";

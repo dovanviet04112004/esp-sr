@@ -890,6 +890,8 @@
     "session_assign": "Gave recording on a board",
     "device_web_pin": "Changed a board's settings password",
     "device_ticket_reset": "Took a board's broker ticket away",
+    "project_update": "Project edited",
+    "project_apply": "Sent a project's defaults again",
     "device_volume": "Changed a board's volume",
     "device_wifi": "Changed a board's Wi-Fi from afar",
     "work_give": "Give recording work to boards",

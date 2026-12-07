@@ -154,7 +154,7 @@ export class CommandsService {
   }
 
   /** Send the set retained on each board's down/commands; a board offline takes it when it connects (KEHOACH 10.6). */
-  async send(id: string, deviceIds: string[], viewer: Viewer): Promise<SentView> {
+  async send(id: string, deviceIds: string[], viewer: Pick<Viewer, "userId">): Promise<SentView> {
     const set = await this.held(id);
     const targets = await this.db.device.findMany({
       where: { deviceId: { in: deviceIds }, status: "ACTIVE" },

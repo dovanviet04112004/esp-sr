@@ -890,6 +890,8 @@
     "session_assign": "Giao thu trên board",
     "device_web_pin": "Đổi mật khẩu cài đặt của board",
     "device_ticket_reset": "Gỡ vé broker của board",
+    "project_update": "Sửa dự án",
+    "project_apply": "Gửi lại mặc định của dự án",
     "device_volume": "Đổi âm lượng board",
     "device_wifi": "Đổi Wi-Fi của board từ xa",
     "work_give": "Giao việc thu cho board",

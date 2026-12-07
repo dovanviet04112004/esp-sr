@@ -65,6 +65,17 @@ export class DeviceCommandSetView {
   name!: string;
 }
 
+export class DeviceProjectView {
+  @ApiProperty({ format: "uuid", description: "Mã dự án", example: "7a1c3e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b" })
+  id!: string;
+
+  @ApiProperty({ description: "Khoá dự án firmware báo trong up/status", example: "journal" })
+  key!: string;
+
+  @ApiProperty({ description: "Tên dự án", example: "Ghi nhật ký" })
+  name!: string;
+}
+
 export class DeviceView {
   @ApiProperty({ description: "Mã board, cũng là tên đăng nhập broker của nó", example: "sr-30eda01e4630" })
   deviceId!: string;
@@ -134,6 +145,9 @@ export class DeviceView {
 
   @ApiPropertyOptional({ type: DeviceCommandSetView, nullable: true, description: "Bộ lệnh đã gửi tới board, nếu có" })
   commandSet!: DeviceCommandSetView | null;
+
+  @ApiPropertyOptional({ type: DeviceProjectView, nullable: true, description: "Dự án của board (KẾ HOẠCH §10.6); USER luôn nhận null" })
+  project!: DeviceProjectView | null;
 
   @ApiPropertyOptional({ nullable: true, description: "version của bộ lệnh đã gửi: giờ Unix lúc gửi, tính bằng giây", example: 1796350000 })
   commandsVersion!: number | null;
@@ -269,6 +283,15 @@ export class AcceptDevicesDto {
   @IsOptional()
   @Matches(BOARD)
   board?: string;
+
+  @ApiPropertyOptional({
+    format: "uuid",
+    description: "Dự án cả loạt vào; không gửi thì mỗi board vào dự án nó báo trong up/status (KẾ HOẠCH §10.6)",
+    example: "7a1c3e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b",
+  })
+  @IsOptional()
+  @IsUUID()
+  projectId?: string;
 }
 
 export class UpdateDeviceDto {
@@ -293,6 +316,11 @@ export class UpdateDeviceDto {
   @IsOptional()
   @Matches(BOARD)
   board?: string;
+
+  @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Dự án mới; null bỏ dự án", example: "7a1c3e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b" })
+  @IsOptional()
+  @IsUUID()
+  projectId?: string | null;
 }
 
 export class ListDevicesDto extends OffsetPageDto {
@@ -331,6 +359,11 @@ export class ListDevicesDto extends OffsetPageDto {
   @IsOptional()
   @IsUUID()
   group?: string;
+
+  @ApiPropertyOptional({ format: "uuid", description: "Chỉ board của dự án này; USER không lọc được theo dự án (KẾ HOẠCH §10.6)", example: "7a1c3e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b" })
+  @IsOptional()
+  @IsUUID()
+  project?: string;
 
   @ApiPropertyOptional({
     description: "true: chỉ board thu mẫu được, đã trong sổ và có loại board trong RECORDING_BOARDS của api (KẾ HOẠCH §10.7)",
@@ -379,6 +412,14 @@ export class DeviceCountsView {
 
   @ApiProperty({ type: ChipCountsView, description: "Số board theo chip đã khai" })
   chips!: ChipCountsView;
+
+  @ApiProperty({ type: () => [ProjectCountView], description: "Số board của mỗi dự án có board, cho lựa chọn của bộ lọc; rỗng với USER" })
+  projects!: ProjectCountView[];
+}
+
+export class ProjectCountView extends DeviceProjectView {
+  @ApiProperty({ description: "Số board của dự án trong phạm vi người gọi được thấy, kể cả board chờ nhận", example: 42 })
+  count!: number;
 }
 
 export class UpdateDevicesDto {

@@ -54,6 +54,8 @@ export const AUDIT_ACTIONS = {
   DEVICE_RECORDERS: "device.recorders",
   DEVICE_WEB_PIN: "device.web_pin",
   DEVICE_TICKET_RESET: "device.ticket_reset",
+  PROJECT_UPDATE: "project.update",
+  PROJECT_APPLY: "project.apply",
   SAMPLE_REVIEW: "sample.review",
   DATASET_FREEZE: "dataset.freeze",
   DATASET_BUILD: "dataset.build",
@@ -86,6 +88,7 @@ export const AUDIT_SUBJECTS = {
   IMPORT: "import",
   NOTICE: "notice",
   GROUP: "group",
+  PROJECT: "project",
 } as const;
 
 export type AuditSubject = (typeof AUDIT_SUBJECTS)[keyof typeof AUDIT_SUBJECTS];

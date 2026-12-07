@@ -11,5 +11,6 @@ import { CommandsService } from "./commands.service.js";
   imports: [AuditModule, DevicesModule, MqttModule],
   controllers: [CommandsController],
   providers: [CommandsService],
+  exports: [CommandsService],
 })
 export class CommandsModule {}

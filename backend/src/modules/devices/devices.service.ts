@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
-import { Prisma, type Device, type DeviceSnapshot, type Release, type User } from "@prisma/client";
+import { Prisma, type Device, type DeviceSnapshot, type Project, type Release, type User } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { EventPayload } from "../../common/generated/event.js";
@@ -41,7 +41,7 @@ import {
 } from "./dto/device.dto.js";
 import { BoardOps } from "./board-ops.service.js";
 import { BoardTickets } from "./board-tickets.service.js";
-import { BOARD_FEED, type BoardFeed } from "./devices.feed.js";
+import { BOARD_FEED, DEVICE_ACCEPTED, type BoardFeed, type DeviceAccepted } from "./devices.feed.js";
 
 const EVENTS_SHOWN = 12;
 const MS_PER_MINUTE = 60_000;
@@ -67,6 +67,7 @@ type Held = Device & {
   snapshot: DeviceSnapshot | null;
   commandSet: { id: string; name: string; updatedAt: Date } | null;
   otaRelease: Pick<Release, "kind" | "version"> | null;
+  project: Pick<Project, "id" | "key" | "name"> | null;
 };
 
 const HELD = {
@@ -74,6 +75,7 @@ const HELD = {
   snapshot: true,
   commandSet: { select: { id: true, name: true, updatedAt: true } },
   otaRelease: { select: { kind: true, version: true } },
+  project: { select: { id: true, key: true, name: true } },
 } as const;
 // A board refuses a command set with an ERROR event whose code carries this prefix (host/commands.py).
 const REFUSAL_PREFIX = "COMMANDS_";
@@ -117,6 +119,7 @@ function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
     wifi: (device.snapshot?.wifi as object | null) ?? null,
     volumePercent: numberIn(device.snapshot?.heartbeat, "volumePercent"),
     commandSet: device.commandSet ? { id: device.commandSet.id, name: device.commandSet.name } : null,
+    project: device.project ? { id: device.project.id, key: device.project.key, name: device.project.name } : null,
     commandsVersion: device.commandsVersion,
     commandsSentAt: device.commandsSentAt?.toISOString() ?? null,
     commandsBehind: device.commandSet !== null && (device.commandsSentAt === null || device.commandsSentAt < device.commandSet.updatedAt),
@@ -127,7 +130,7 @@ function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
 
 // What a USER sees of a board: its versions, chip, health and update stay with staff (KEHOACH 10.4).
 function plainView(view: DeviceView): DeviceView {
-  return { ...view, chip: null, fwVersion: null, modelsVersion: null, visionVersion: null, heartbeat: null, commandsRefusal: null, update: null };
+  return { ...view, chip: null, fwVersion: null, modelsVersion: null, visionVersion: null, heartbeat: null, commandsRefusal: null, update: null, project: null };
 }
 
 @Injectable()
@@ -160,6 +163,7 @@ export class DevicesService {
         query.chip ? { chip: query.chip } : {},
         query.commandSetId ? { commandSetId: query.commandSetId } : {},
         query.group ? { groups: { some: { groupId: query.group } } } : {},
+        query.project && viewer.role !== "USER" ? { projectId: query.project } : {},
         query.recording ? { status: "ACTIVE", board: { in: this.recordingBoards } } : {},
         named ? { deviceId: { in: named } } : {},
       ],
@@ -179,11 +183,22 @@ export class DevicesService {
 
   /** How many boards stand in each state and on each chip, for the filter's choices and the menu's waiting count. */
   async counts(viewer: Viewer): Promise<DeviceCountsView> {
-    const [grouped, update] = await Promise.all([
+    const [grouped, update, projects] = await Promise.all([
       this.db.device.groupBy({ by: ["status", "online", "chip"], where: this.seen(viewer), _count: { _all: true } }),
       this.behind().then((ids) => this.db.device.count({ where: { AND: [this.seen(viewer), { id: { in: ids } }] } })),
+      viewer.role === "USER"
+        ? []
+        : this.db.project.findMany({ orderBy: [{ name: "asc" }, { key: "asc" }], select: { id: true, key: true, name: true, _count: { select: { devices: true } } } }),
     ]);
-    const counts: DeviceCountsView = { all: 0, online: 0, offline: 0, pending: 0, update, chips: { esp32s3: 0, esp32s31: 0 } };
+    const counts: DeviceCountsView = {
+      all: 0,
+      online: 0,
+      offline: 0,
+      pending: 0,
+      update,
+      chips: { esp32s3: 0, esp32s31: 0 },
+      projects: projects.map(({ _count, ...project }) => ({ ...project, count: _count.devices })),
+    };
     for (const row of grouped) {
       const many = row._count._all;
       counts.all += many;
@@ -288,6 +303,9 @@ export class DevicesService {
     if (body.ownerId && !(await this.db.user.count({ where: { id: body.ownerId, role: "USER", active: true } }))) {
       throw new BadRequestException("OWNER_NOT_FOUND");
     }
+    if (body.projectId && !(await this.db.project.count({ where: { id: body.projectId } }))) {
+      throw new BadRequestException("PROJECT_NOT_FOUND");
+    }
     const waiting = await this.db.device.findMany({
       where: { deviceId: { in: body.deviceIds }, status: "PENDING" },
       select: { deviceId: true, ownerId: true },
@@ -300,6 +318,7 @@ export class DevicesService {
         ...(body.ownerId ? { ownerId: body.ownerId } : {}),
         ...(body.chip ? { chip: body.chip } : {}),
         ...(body.board ? { board: body.board } : {}),
+        ...(body.projectId ? { projectId: body.projectId } : {}),
       },
     });
     const devices = await this.db.device.findMany({ where: { deviceId: { in: body.deviceIds } }, include: HELD });
@@ -309,7 +328,7 @@ export class DevicesService {
         action: AUDIT_ACTIONS.DEVICE_ACCEPT,
         subject: AUDIT_SUBJECTS.DEVICE,
         subjectId: device.deviceId,
-        meta: { ownerId: device.ownerId, chip: device.chip, board: device.board },
+        meta: { ownerId: device.ownerId, chip: device.chip, board: device.board, projectId: device.projectId },
       });
       this.announce("device", device);
       if (taken.has(device.deviceId)) {
@@ -319,6 +338,9 @@ export class DevicesService {
       const handed = taken.has(device.deviceId) && device.ownerId !== null && taken.get(device.deviceId) !== device.ownerId;
       await (handed ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
       await this.tickets.offer(device.deviceId);
+      if (taken.has(device.deviceId)) {
+        await this.bus.emitAsync(DEVICE_ACCEPTED, { deviceId: device.deviceId, actorId: viewer.userId } satisfies DeviceAccepted);
+      }
     }
     return this.views(devices);
   }
@@ -331,9 +353,12 @@ export class DevicesService {
     if (patch.ownerId && !(await this.db.user.count({ where: { id: patch.ownerId, role: "USER", active: true } }))) {
       throw new BadRequestException("OWNER_NOT_FOUND");
     }
+    if (patch.projectId && !(await this.db.project.count({ where: { id: patch.projectId } }))) {
+      throw new BadRequestException("PROJECT_NOT_FOUND");
+    }
     const device = await this.db.device.update({
       where: { deviceId },
-      data: { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board },
+      data: { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board, projectId: patch.projectId },
       include: HELD,
     });
     await this.audit.record({
@@ -341,7 +366,13 @@ export class DevicesService {
       action: AUDIT_ACTIONS.DEVICE_UPDATE,
       subject: AUDIT_SUBJECTS.DEVICE,
       subjectId: deviceId,
-      meta: trail(before, { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board }),
+      meta: trail(before, {
+        name: patch.name === null ? null : patch.name?.trim(),
+        ownerId: patch.ownerId,
+        chip: patch.chip,
+        board: patch.board,
+        projectId: patch.projectId,
+      }),
     });
     this.announce("device", device);
     await (before.ownerId !== device.ownerId ? this.ops.handOver(deviceId) : this.ops.syncPin(deviceId));
@@ -403,7 +434,8 @@ export class DevicesService {
     // The broker's kept copy at start says how the board stood, not that it spoke now.
     const fw = message.payload.fw ? { fwVersion: message.payload.fw } : {};
     const at = online && message.payload.ip ? { ip: message.payload.ip } : {};
-    const device = await this.touch(message, { online, ...fw, ...at, ...(online ? reported(message.payload) : {}) }, online && !message.retained);
+    const touched = await this.touch(message, { online, ...fw, ...at, ...(online ? reported(message.payload) : {}) }, online && !message.retained);
+    const device = message.payload.project ? await this.place(touched, message.payload.project, message.payload) : touched;
     await this.snap(message.deviceId, { status: message.payload as unknown as Prisma.InputJsonValue, statusAt: message.receivedAt });
     this.announce("device", device);
   }
@@ -495,8 +527,9 @@ export class DevicesService {
     return devices.map((device) => viewOf(device, updateOf(device, device.otaRelease, newest.get(targetKey(device)) ?? {}, now, this.otaWaitMs)));
   }
 
-  // Boards taken in that run something older than the newest release of some kind for their chip and board (KEHOACH 10.10).
-  private async behind(): Promise<string[]> {
+  /** Ids of the boards taken in that run something older than the newest release of some kind for their chip and board
+   *  (KEHOACH 10.10). */
+  async behind(): Promise<string[]> {
     const rows = await this.db.$queryRaw<{ id: string }[]>`
       WITH newest AS (
         SELECT DISTINCT ON ("kind", "chip", "board") "kind", "chip", "board", "version"
@@ -529,6 +562,16 @@ export class DevicesService {
   }
 
   // A board the registry has never seen arrives as PENDING, so a fresh board needs no typing to be found (KEHOACH 10.6).
+  // The project a board reports: a key never seen makes its row; a board waiting or without one joins it (KEHOACH 10.6).
+  private async place(device: Held, key: string, payload: { chip?: string; board?: string }): Promise<Held> {
+    await this.db.project.createMany({ data: [{ key, name: key, chip: payload.chip ?? null, board: payload.board ?? null }], skipDuplicates: true });
+    const project = await this.db.project.findUniqueOrThrow({ where: { key }, select: { id: true } });
+    if (device.projectId === project.id || (device.status === "ACTIVE" && device.projectId !== null)) {
+      return device;
+    }
+    return this.db.device.update({ where: { deviceId: device.deviceId }, data: { projectId: project.id }, include: HELD });
+  }
+
   private touch(message: BoardMessage, fields: Touched, seen = true): Promise<Held> {
     const at = seen ? { lastSeenAt: message.receivedAt } : {};
     return this.db.device.upsert({

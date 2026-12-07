@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { OnEvent } from "@nestjs/event-emitter";
+import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { ClaimAskPayload } from "../../common/generated/claim_ask.js";
@@ -14,6 +14,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { AuthService, type IssuedTokens, type SignedInFrom } from "../auth/auth.service.js";
 import { BoardOps } from "../devices/board-ops.service.js";
 import { BoardTickets } from "../devices/board-tickets.service.js";
+import { DEVICE_ACCEPTED, type DeviceAccepted } from "../devices/devices.feed.js";
 import { DevicesService } from "../devices/devices.service.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
@@ -59,6 +60,7 @@ export class ClaimsService {
     private readonly audit: AuditService,
     private readonly items: NoticeItemsService,
     private readonly notices: NotificationsService,
+    private readonly bus: EventEmitter2,
   ) {}
 
   /** Answer a board that asks for its claim link; a board asking in a burst is answered once per CLAIM_ASK_SECONDS. */
@@ -218,6 +220,7 @@ export class ClaimsService {
     await this.devices.republish(deviceId);
     await this.ops.handOver(deviceId);
     await this.tickets.offer(deviceId);
+    await this.bus.emitAsync(DEVICE_ACCEPTED, { deviceId, actorId: userId } satisfies DeviceAccepted);
   }
 
   private async strike(hash: string, deviceId: string): Promise<void> {
