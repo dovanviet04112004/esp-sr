@@ -747,6 +747,14 @@ Chủ repo 07/12: board đặt cố định, không mang đi bộ được, nên
   | 10 800 s | 8,8 m | 7,8 m |
 
   Cửa sổ dài chỉ dùng được khi biết board đứng yên: board bị dời thì vị trí mới chỉ hiện sau nửa cửa sổ.
+- Trung vị của mọi bản từ lúc board đặt xuống (trung vị của trung vị từng phút, cùng luật chặn), chạy lại trên vết thô: 05/12
+  xa nhất 8,9 m so với trung vị cả ngày, sau 2 giờ 5,8 m (cửa sổ 300 s: 30,5 m); 07/12 7,5 m (12,8 m). Đó là so với trung vị
+  của chính GPS. Chiều 07/12 chấm xanh của điện thoại chủ repo nằm trong toà nhà phía tây con đường, ghim của board ở bên kia
+  đường, nên lệch cố định của anten sau cửa sổ có thể vài chục mét, trung bình lâu không bỏ được 🔬.
+- Chỉ bằng GPS, trên cùng vết thô (10 s một bản, cùng luật chặn): bản giữ cách trung vị từ lúc đặt xuống, 05/12 99% dưới
+  35,6 m, xa nhất 69,1 m, vượt 50 m nhiều nhất 3 bản liền (~30 s), vượt 35 m 22 bản liền; 07/12 xa nhất 20,4 m. Tốc độ suy từ
+  hai bản cách ~10 s: 05/12 99% dưới 0,74 m/s, cao nhất 3,48 m/s; 07/12 cao nhất 0,61 m/s. Tốc độ Doppler của chính module
+  (ô 7 của `RMC`) firmware chưa đọc, nên chưa đo.
 
 ### 4.26 Đồng hồ chỉ theo GPS hai giờ (E15-T43, 07/12)
 
