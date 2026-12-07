@@ -9,6 +9,7 @@
 #include "esp_rom_crc.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "gen_features.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "soc/soc_caps.h"
@@ -109,6 +110,10 @@ void app_health_status(status_t *out)
     out->has_board = out->board[0] != '\0';
     strlcpy(out->project, CONFIG_APP_PROJECT_KEY, sizeof(out->project));
     out->has_project = out->project[0] != '\0';
+    for (size_t i = 0; i < GEN_FEATURE_COUNT && i < sizeof(out->features) / sizeof(out->features[0]); i++) {
+        strlcpy(out->features[out->features_count++], GEN_FEATURES[i], sizeof(out->features[0]));
+    }
+    out->has_features = true;
     strlcpy(out->models, s_models, sizeof(out->models));
     out->has_models = s_models[0] != '\0';
     strlcpy(out->vision, s_vision, sizeof(out->vision));

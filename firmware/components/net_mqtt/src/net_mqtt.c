@@ -17,8 +17,8 @@
 #include "sdkconfig.h"
 #include "sys_storage.h"
 
-#define JSON_ARENAS 3 // gui, esp-mqtt and nhin build at once; httpd lends
-#define STATUS_BYTES 384
+#define JSON_ARENAS 3                                // gui, esp-mqtt and nhin build at once; httpd lends
+#define STATUS_BYTES (GEN_STATUS_TEXT_MAX_BYTES + 8) // cJSON wants 5 B past the text
 #define STA_NETIF_KEY "WIFI_STA_DEF"
 #define JSON_ALIGN 8     // cJSON nodes hold doubles
 #define PRINT_BYTES 4096 // detections: GEN_VISION_BOXES_MAX boxes
