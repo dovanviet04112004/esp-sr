@@ -12,8 +12,7 @@ import { api } from "@/lib/api";
 import { NOTICE_KEYS } from "@/lib/socket";
 import { NOTICE_CATEGORIES, NOTICE_LOOK, type NoticeKind } from "./kinds";
 
-// Push comes with web push (KEHOACH 10.11); until then the web is the one channel.
-type Channel = "IN_APP";
+type Channel = "IN_APP" | "PUSH";
 
 interface Preference {
   kind: NoticeKind;
@@ -26,9 +25,10 @@ interface Offered extends Preference {
   mutable: boolean;
 }
 
-const CHANNELS: Channel[] = ["IN_APP"];
+const CHANNELS: Channel[] = ["IN_APP", "PUSH"];
 
-/** One switch per kind this account's role receives, grouped as the inbox groups them, every kind on until turned off. */
+/** One switch per kind this account's role receives and per channel, grouped as the inbox groups them, every switch on until
+ *  turned off (KEHOACH 10.11). */
 export function NoticePreferences() {
   const t = useTranslations("notices");
   const cache = useQueryClient();
@@ -65,7 +65,7 @@ export function NoticePreferences() {
 
   return (
     <div role="table" aria-label={t("prefsTitle")} className="flex w-full flex-col">
-      <div role="row" className="grid grid-cols-[1fr_6rem] items-end gap-2 pb-2 text-sm text-kumo-subtle">
+      <div role="row" className="grid grid-cols-[1fr_4.5rem_4.5rem] items-end gap-2 pb-2 text-sm text-kumo-subtle">
         <span role="columnheader" />
         {CHANNELS.map((channel) => (
           <span key={channel} role="columnheader" className="text-center">
@@ -81,7 +81,7 @@ export function NoticePreferences() {
               <span role="rowheader">{t(`category${category}`)}</span>
             </div>
             {kinds.map((kind) => (
-              <div key={kind} role="row" className="grid min-h-11 grid-cols-[1fr_6rem] items-center gap-2 border-t border-kumo-hairline py-1">
+              <div key={kind} role="row" className="grid min-h-11 grid-cols-[1fr_4.5rem_4.5rem] items-center gap-2 border-t border-kumo-hairline py-1">
                 <span role="rowheader" className="min-w-0">
                   {t(NOTICE_LOOK[kind].label)}
                 </span>

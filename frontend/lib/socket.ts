@@ -255,8 +255,27 @@ function onSample(cache: QueryClient): void {
   }, kSampleRereadMs);
 }
 
+/** A notice news as the socket sends it: a row new to the reader, work that changed state, or rows the reader marked. */
+interface NoticeNews {
+  op?: "new" | "item" | "read";
+  id?: string;
+  state?: string;
+}
+
+// Work that closed needs no push left on this device's lock screen; its tag is the work's id (KEHOACH 10.11).
+function dropShown(tag: string): void {
+  void navigator.serviceWorker
+    ?.getRegistration()
+    .then((worker) => worker?.getNotifications({ tag }))
+    .then((shown) => shown?.forEach((one) => one.close()))
+    .catch(() => undefined);
+}
+
 // Notice news names only references (KEHOACH 10.11): the bell and the page read again, gathered in a short beat.
-function onNotice(cache: QueryClient): void {
+function onNotice(cache: QueryClient, news: NoticeNews): void {
+  if (news.op === "item" && news.state !== "OPEN" && news.id) {
+    dropShown(news.id);
+  }
   noticesReread ??= setTimeout(() => {
     noticesReread = undefined;
     void cache.invalidateQueries({ queryKey: NOTICE_KEYS.all });
@@ -343,7 +362,7 @@ export function useLiveFeed(): void {
     socket.on("capture", () => onCapture(cache));
     socket.on("rollout", () => onRollout(cache));
     socket.on("sample", () => onSample(cache));
-    socket.on("notice", () => onNotice(cache));
+    socket.on("notice", (news: NoticeNews) => onNotice(cache, news));
     return () => {
       socket.close();
     };

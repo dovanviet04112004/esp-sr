@@ -185,18 +185,32 @@ export function reopenSession(): Promise<string | null> {
   return renewing;
 }
 
-/** Sign this browser out; the api clears the cookie, and the session ends here whatever the network says. */
+/** This browser's push subscription, if it holds one; never waits on a worker that is not registered. */
+export async function pushHere(): Promise<PushSubscription | null> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+    return null;
+  }
+  const worker = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+  return (await worker?.pushManager?.getSubscription().catch(() => null)) ?? null;
+}
+
+/** Sign this browser out with its push subscription; the api clears the cookie, and the session ends here whatever the
+ *  network says. */
 export async function signOut(): Promise<void> {
   const token = current.accessToken;
   // First, so a renewal racing the logout cannot reopen the session with the old cookie.
   markSignedOut();
+  const device = await pushHere();
   try {
     await fetch(`${env.NEXT_PUBLIC_API_URL}/auth/logout`, {
       method: "POST",
       credentials: "include",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(device ? { pushEndpoint: device.endpoint } : {}),
     });
   } finally {
+    // A shared device must not keep showing this account's notices (KEHOACH 10.11).
+    await device?.unsubscribe().catch(() => false);
     dropSession();
   }
 }

@@ -83,6 +83,20 @@ export function Providers({ children, sidebarOpen, roleSeed }: { children: React
 
   useEffect(() => whenAccountLeft(() => client.clear()), [client]);
 
+  // The worker only shows pushes and opens pages, so nothing of it goes stale and every build registers it (KEHOACH 10.11).
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) {
+      return;
+    }
+    const register = () => void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    if (document.readyState === "complete") {
+      register();
+      return;
+    }
+    window.addEventListener("load", register);
+    return () => window.removeEventListener("load", register);
+  }, []);
+
   // A page put back from the back-forward cache returns with the memory it left with, token and reads included.
   useEffect(() => {
     const revisit = (event: PageTransitionEvent) => {

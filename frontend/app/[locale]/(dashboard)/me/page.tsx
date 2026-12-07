@@ -8,6 +8,8 @@ import { useEffect, useState, useSyncExternalStore, useTransition, type ReactNod
 
 import { useSignOut } from "@/components/nav/account-menu";
 import { NoticePreferences } from "@/components/notifications/notice-prefs";
+import { PushDevices } from "@/components/notifications/push-devices";
+import { PushSwitch } from "@/components/notifications/push-switch";
 import { addressGaps, ContactFields, contactOf, contactPatch, refusedFields } from "@/components/ui/contact-fields";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
@@ -143,6 +145,8 @@ export default function MePage() {
   const sections = [
     { id: "account", title: t("account") },
     { id: "password", title: t("passwordTitle") },
+    { id: "push", title: notices("pushTitle") },
+    { id: "devices", title: notices("devicesTitle") },
     { id: "notices", title: notices("prefsTitle") },
     { id: "theme", title: t("theme") },
     { id: "language", title: t("language") },
@@ -218,6 +222,14 @@ export default function MePage() {
                 {nav("signOut")}
               </Button>
             </div>
+          </Section>
+
+          <Section id="push" title={notices("pushTitle")} lead={notices("pushLead")}>
+            <PushSwitch />
+          </Section>
+
+          <Section id="devices" title={notices("devicesTitle")} lead={notices("devicesLead")}>
+            <PushDevices />
           </Section>
 
           <Section id="notices" title={notices("prefsTitle")} lead={notices("prefsLead")}>
