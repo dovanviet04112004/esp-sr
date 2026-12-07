@@ -700,6 +700,26 @@ Firmware 0.1.5 nạp qua OTA của hệ web, board C, thẻ 32 GB đang dùng.
   có dấu chờ) mới được kiểm bằng đọc code 🔬.
 - Thẻ Sức khoẻ trên web hiện "Còn 28,8 GB / 29,1 GB", "chờ gửi 0 · đã dọn 0", ghi thẻ hỏng 0, ở 390 px và 1440 px.
 
+### 4.25 Chọn cách lọc vị trí trên vết đứng yên (E15-T40, 07/12)
+
+Chủ repo 07/12: board đặt cố định, không mang đi bộ được, nên chọn trên vết đứng yên. Vết là bản `up/sensors` máy chủ lưu
+(`SensorReading`, 10 s một bản, chỉ bản có vị trí) của board C, anten sát cửa sổ từ 03/12; xuất ở
+`interim/camera/20261207/gps/` của data root (không vào git). Khoảng cách tính tới trung vị cả ngày của từng trục.
+
+| Ngày | Bản | Thô: 50% / 95% / xa nhất | Thô: bước lớn nhất | Lọc: 50% / 95% / xa nhất | Lọc: bước lớn nhất |
+|---|---|---|---|---|---|
+| 05/12, 9 giờ | 4 622 | 8,8 / 26,4 / 150,3 m | 45,8 m | 8,4 / 24,1 / 30,5 m | 10,2 m |
+| 07/12, 2,2 giờ | 978 | 6,2 / 12,3 / 17,4 m | 5,1 m | 6,0 / 12,1 / 12,8 m | 2,8 m |
+
+- Cú nhảy dồn vào lúc HDOP xấu: ngày 05/12, bản có `hdopE1` 0–10 lệch trung vị 8,6 m, 95% 23 m; bản `hdopE1` trên 60 lệch
+  trung vị 79 m. Hôm ấy dùng 4–23 vệ tinh, `hdopE1` trung vị 8; hôm nay 15–21 vệ tinh, `hdopE1` không quá 12.
+- Thử: chỉ chặn chất lượng (xa nhất còn 71 m), trung vị 60, 120, 300, 600 s có và không chặn. Chặn `satellites` ≥ 6 và
+  `hdopE1` ≤ 20, trung vị 300 s là chỗ xa nhất hết giảm nhiều (120 s: 32,2 m; 600 s: 27,9 m nhưng chậm gấp đôi khi board bị
+  dời). Phần còn lại là độ trôi chậm vài mét theo hình học vệ tinh, cửa sổ ngắn không lọc được.
+- Bản C (`drv_gps/place.h`) chạy lại cả vết trên máy tính: 5 553 lần báo, trùng thời điểm với mô hình Python cùng luật, lệch
+  nhiều nhất 0,5 × 10⁻⁷ độ (làm tròn trung vị của số bản chẵn). Trên board mỗi giây một `RMC`, cửa sổ 300 s có ~300 bản thay
+  vì 30, nên số trên board không tệ hơn bảng này 🔬.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
