@@ -4283,7 +4283,7 @@ frontend/
 │   ├── ui/contact-fields.tsx         # số điện thoại, email, địa chỉ: một bộ ô cho Tài khoản, Cài đặt và Nhận máy (§10.5)
 │   ├── tables/{data-table.tsx, card-list.tsx}   # bảng trên máy tính, thẻ trên điện thoại, chọn nhiều dòng (face attendance)
 │   ├── tables/batch.tsx              # gửi một lô mã, báo số làm được và lý do bỏ qua, hỏi lại thao tác không lấy lại được (§10.12)
-│   ├── devices/{shared.tsx, add-devices.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp thêm, nhận, sửa; thẻ một board
+│   ├── devices/{shared.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp nhận, sửa; thẻ một board
 │   ├── devices/group-dialogs.tsx     # thêm board vào nhóm, thẻ nhóm đang lọc: đổi tên, xoá (§10.5)
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
 │   ├── speakers/board-work.tsx       # việc thu đang mở trên board của một người; việc thu và người thu của một board (§10.7)
@@ -5429,7 +5429,7 @@ của board qua `down/sample_result`.
 | `User`, `Session` | tên, vai, `email`, `phone`, địa chỉ (`provinceCode`, `wardCode`, `addressLine`), mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo. Tên đăng nhập là `email` hay `phone`: mỗi tài khoản có ít nhất một, không cái nào trùng giữa hai tài khoản. Người dùng cuối có thể không có email (chủ repo 04/12: nông dân), nên `USER` luôn có `phone` và `email` không bắt buộc. `phone` lưu một dạng: bỏ dấu cách, chấm, gạch, ngoặc; `+84` thành `0`. Địa chỉ không bắt buộc, nhưng đã ghi thì theo danh mục hành chính hai cấp từ 01/7/2025 (Quyết định 19/2025/QĐ-TTg, `contracts/places_vn.json`): mã tỉnh 2 số, mã phường/xã 5 số thuộc đúng tỉnh ấy, cả hai cùng có; `addressLine` (số nhà, đường, thôn, ấp) chỉ đi kèm hai mã ấy. Tên tỉnh, xã gọi từ mã lúc hiện, nên danh mục đổi tên thì địa chỉ đổi theo |
 | `DeviceGroup`, `DeviceGroupMember` | tên, không trùng; người tạo; các board của nhóm | đích của rollout; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng: lọc theo nhóm thì cột phải có thẻ của nhóm để đổi tên, xoá. Một board ở được nhiều nhóm. Chỗ đặt board nằm trong tên của nó |
 | `Project` | `key` (chữ thường, như `journal`, `smarthome`, firmware báo trong `up/status`), tên, mô tả, loại board và chip (của board đầu tiên báo dự án ấy, không sửa tay), bộ lệnh mặc định (không bắt buộc), âm lượng mặc định | một dòng sản phẩm (§10.6, Dự án); `api` tạo dòng khi gặp `key` lạ |
-| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, tính năng `features`, dự án `projectId`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal`; vé broker: sha256 `ticketHash` và `prevTicketHash`, `ticketIssuedAt`, `ticketExpiresAt`, lần nối gần nhất bằng vé `ticketUsedAt` | `chip` (`esp32s3`, `esp32s31`), `board` (B, C…) và `features` chỉ đến từ chính board (`up/status`, `heartbeat`, §10.15), không ô nào sửa tay (chủ repo 07/12); board khai trước chưa nối để trống tới lần nối đầu; `modelsVersion` đến từ `heartbeat` |
+| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, tính năng `features`, dự án `projectId`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal`; vé broker: sha256 `ticketHash` và `prevTicketHash`, `ticketIssuedAt`, `ticketExpiresAt`, lần nối gần nhất bằng vé `ticketUsedAt` | `chip` (`esp32s3`, `esp32s31`), `board` (B, C…) và `features` chỉ đến từ chính board (`up/status`, `heartbeat`, §10.15), không ô nào sửa tay (chủ repo 07/12); `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng, giữ theo `TELEMETRY_KEEP_DAYS`; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
@@ -5471,14 +5471,13 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
 
 ### 10.6 Thiết bị
 
-- **Sổ thiết bị.** `ADMIN` hay `ENGINEER` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), tên và chủ (một
-  `USER`, nếu có). Chip, loại board và tính năng không ai khai: board báo chúng mỗi lần nối (Tính năng của board dưới đây). Board chưa có trong sổ mà nối được broker (bằng mã lô, Tài khoản board dưới đây) thành một dòng `PENDING`, hiện trong danh
-  sách Thiết bị dưới lựa chọn "Chờ nhận" của bộ lọc: trạng thái online và tin mới nhất của nó vẫn cập nhật để người nhận
-  biết mình nhận gì, nhưng sự kiện và telemetry chưa lưu, và nó không nhận lệnh nào cho tới khi được nhận thành `ACTIVE`.
-  Nhiều board nhận một lần: lọc "Chờ nhận", chọn nhiều dòng rồi nhận cả loạt với cùng chủ và dự án; board đã trong sổ
-  cũng chọn nhiều dòng để đổi chủ cả loạt (`POST /devices/update-many`); hay nhập một danh sách CSV (`deviceId`, tên,
-  email chủ) để khai trước những board chưa nối, mỗi dòng sai báo riêng
-  lý do và không chặn các dòng khác.
+- **Sổ thiết bị.** Không ai gõ board vào sổ (chủ repo 07/12): board vào sổ bằng cách tự nối. Board chưa có trong sổ mà
+  nối được broker (bằng mã lô, Tài khoản board dưới đây) thành một dòng `PENDING`, hiện trong danh sách Thiết bị dưới lựa
+  chọn "Chờ nhận" của bộ lọc: trạng thái online và tin mới nhất của nó vẫn cập nhật để người nhận biết mình nhận gì, nhưng
+  sự kiện và telemetry chưa lưu, và nó không nhận lệnh nào cho tới khi được nhận thành `ACTIVE`. Chip, loại board và tính
+  năng cũng không ai khai: board báo chúng mỗi lần nối (Tính năng của board dưới đây). Nhiều board nhận một lần: lọc "Chờ
+  nhận", chọn nhiều dòng rồi nhận cả loạt với cùng chủ và dự án; chủ board cũng tự nhận board của mình bằng link nhận máy.
+  Board đã trong sổ chọn nhiều dòng để đổi chủ cả loạt (`POST /devices/update-many`).
 - **Tài khoản board** (E16-T23, chủ repo 07/12; theo face attendance §7.3–§7.4, khác ở chỗ ghi dưới đây). Không ai tạo
   tài khoản broker cho board bằng tay: một lô 30–100 board nạp cùng một ảnh firmware, không gõ gì riêng từng board.
   - Board đăng nhập bằng username là `deviceId` (MAC của chip), client ID bằng username, mật khẩu ở NVS `device/mqtt_pass`.
