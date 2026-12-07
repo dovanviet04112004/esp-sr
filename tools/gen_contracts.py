@@ -865,6 +865,12 @@ def gen_vision_h(v: dict) -> str:
     out.append(f"#define GEN_VISION_NOTE_BUFFER_S {float(note['buffer_s'])}f")
     out.append(f"#define GEN_VISION_NOTE_CARD_BLOCK_BYTES {note['card_block_bytes']}")
     out.append(f"#define GEN_VISION_SENSORS_PERIOD_MS {v['sensors']['period_ms']}")
+    gps = v["gps"]
+    out.append(f"#define GEN_VISION_GPS_SATELLITES_MIN {gps['satellites_min']}")
+    out.append(f"#define GEN_VISION_GPS_HDOP_E1_MAX {gps['hdop_e1_max']}")
+    out.append(f"#define GEN_VISION_GPS_WINDOW_S {gps['window_s']}")
+    out.append(f"#define GEN_VISION_GPS_FIXES_MIN {gps['fixes_min']}")
+    out.append(f"#define GEN_VISION_GPS_STALE_S {gps['stale_s']}")
     outbox = v["outbox"]
     out.append(f"#define GEN_VISION_OUTBOX_RETRY_S {outbox['retry_s']}")
     out.append(f"#define GEN_VISION_OUTBOX_BATCH {outbox['batch']}")

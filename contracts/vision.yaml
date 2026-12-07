@@ -38,6 +38,12 @@ outbox: # each capture's entry on the card, sent late until down/ack (KEHOACH 3.
   step_wait_ms: 20 # how long q_vision is looked at between two late chunks
   card_free_min_pct: 10 # below this share free, the oldest acknowledged entries leave the card
   card_free_target_pct: 15 # pruning stops once this share is free again
+gps: # board C's position (KEHOACH 3.19): fixes kept by quality, reported as each axis's median
+  satellites_min: 6 # in use, from the latest GGA
+  hdop_e1_max: 20 # HDOP 2.0
+  window_s: 300 # the median runs over the fixes kept this long
+  fixes_min: 5 # fewer kept fixes in the window report no position
+  stale_s: 30 # no fix kept for this long reports no position
 sensors:
   period_ms: 1000
   report_s: 10
