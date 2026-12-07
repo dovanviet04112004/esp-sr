@@ -359,6 +359,7 @@ class Status(TypedDict):
     vision: NotRequired[str]
     ip: NotRequired[str]
     lastOtaResult: NotRequired[StatusLastOtaResult]
+    otaProgressPct: NotRequired[int]
 
 TelemetryState = Literal['LISTEN', 'COMMAND', 'REPLY']
 
@@ -1186,7 +1187,13 @@ SCHEMAS: dict[str, dict] = {
                                                'IMAGE_INVALID',
                                                'WRITE_FAILED',
                                                'ROLLED_BACK',
-                                               'REFUSED']}}},
+                                               'REFUSED']},
+                    'otaProgressPct': {'type': 'integer',
+                                       'minimum': 0,
+                                       'maximum': 100,
+                                       'description': 'Percent of the image the recovery app has written in its '
+                                                      'current try (KEHOACH 7.6); only the recovery app sends '
+                                                      'it.'}}},
     'telemetry': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/telemetry',
      'title': 'telemetry',

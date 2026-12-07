@@ -80,6 +80,12 @@
         "ROLLED_BACK",
         "REFUSED"
       ]
+    },
+    "otaProgressPct": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Percent of the image the recovery app has written in its current try (KEHOACH 7.6); only the recovery app sends it."
     }
   }
 }

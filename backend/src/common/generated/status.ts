@@ -19,6 +19,8 @@ export interface StatusPayload {
   vision?: string;
   ip?: string;
   lastOtaResult?: "NONE" | "OK" | "NO_LINK" | "FETCH_FAILED" | "SIZE_MISMATCH" | "SHA256_MISMATCH" | "IMAGE_INVALID" | "WRITE_FAILED" | "ROLLED_BACK" | "REFUSED";
+  /** Percent of the image the recovery app has written in its current try (KEHOACH 7.6); only the recovery app sends it. */
+  otaProgressPct?: number;
 }
 
 export const statusSchema = z.strictObject({
@@ -33,4 +35,5 @@ export const statusSchema = z.strictObject({
   vision: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
   ip: z.string().max(15).regex(new RegExp("^[0-9]{1,3}(\\.[0-9]{1,3}){3}$", "u")).optional(),
   lastOtaResult: z.enum(["NONE", "OK", "NO_LINK", "FETCH_FAILED", "SIZE_MISMATCH", "SHA256_MISMATCH", "IMAGE_INVALID", "WRITE_FAILED", "ROLLED_BACK", "REFUSED"]).optional(),
+  otaProgressPct: z.number().int().min(0).max(100).optional(),
 }) satisfies z.ZodType<StatusPayload>;
