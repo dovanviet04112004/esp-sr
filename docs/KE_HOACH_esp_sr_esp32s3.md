@@ -4199,6 +4199,7 @@ backend/
     │   ├── devices/                  # sổ thiết bị, chờ nhận, nhóm board, snapshot, telemetry gộp; vé broker của board và
     │   │                             #   POST /mqtt/auth EMQX hỏi (board-tickets, mqtt-auth, §10.6)
     │   ├── claims/                   # link nhận máy: trả lời up/claim, xem, nhận, đăng ký sau link (§10.6)
+    │   ├── projects/                 # dự án: số đếm, mặc định, gửi mặc định khi một board được nhận (§10.6, Dự án)
     │   ├── captures/                 # lần chụp của board C: capture-intake nhận tệp và bản ghi từ mqtt, ghi bucket
     │   │                             #   captures và Capture rồi mới ack (§10.6); đọc, lọc, đếm, ảnh và ghi chú qua URL ký
     │   ├── sensors/                  # chuỗi số đo và vị trí của board C
@@ -5425,7 +5426,7 @@ của board qua `down/sample_result`.
 | `User`, `Session` | tên, vai, `email`, `phone`, địa chỉ (`provinceCode`, `wardCode`, `addressLine`), mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo. Tên đăng nhập là `email` hay `phone`: mỗi tài khoản có ít nhất một, không cái nào trùng giữa hai tài khoản. Người dùng cuối có thể không có email (chủ repo 04/12: nông dân), nên `USER` luôn có `phone` và `email` không bắt buộc. `phone` lưu một dạng: bỏ dấu cách, chấm, gạch, ngoặc; `+84` thành `0`. Địa chỉ không bắt buộc, nhưng đã ghi thì theo danh mục hành chính hai cấp từ 01/7/2025 (Quyết định 19/2025/QĐ-TTg, `contracts/places_vn.json`): mã tỉnh 2 số, mã phường/xã 5 số thuộc đúng tỉnh ấy, cả hai cùng có; `addressLine` (số nhà, đường, thôn, ấp) chỉ đi kèm hai mã ấy. Tên tỉnh, xã gọi từ mã lúc hiện, nên danh mục đổi tên thì địa chỉ đổi theo |
 | `DeviceGroup`, `DeviceGroupMember` | tên, không trùng; người tạo; các board của nhóm | đích của rollout; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng: lọc theo nhóm thì cột phải có thẻ của nhóm để đổi tên, xoá. Một board ở được nhiều nhóm. Chỗ đặt board nằm trong tên của nó |
 | `Project` | `key` (chữ thường, như `journal`, `smarthome`, firmware báo trong `up/status`), tên, mô tả, loại board và chip, bộ lệnh mặc định (không bắt buộc), âm lượng mặc định | một dòng sản phẩm (§10.6, Dự án); `api` tạo dòng khi gặp `key` lạ |
-| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, dự án `projectId`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal`; vé broker: sha256 `ticketHash` và `prevTicketHash`, `ticketIssuedAt`, `ticketExpiresAt`, lần đầu nối bằng vé `ticketUsedAt` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
+| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, dự án `projectId`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal`; vé broker: sha256 `ticketHash` và `prevTicketHash`, `ticketIssuedAt`, `ticketExpiresAt`, lần nối gần nhất bằng vé `ticketUsedAt` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng, giữ theo `TELEMETRY_KEEP_DAYS`; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
@@ -5517,7 +5518,9 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   `journal`, B là `smarthome`) và báo trong `up/status` (`project`), nên board mới hiện ở "Chờ nhận" kèm dự án của nó; `api`
   tạo dòng `Project` khi gặp `key` lạ, tên tạm là `key`, quản trị đặt lại. Nhận board (một, cả loạt, hay chủ tự liên kết)
   thì board vào dự án nó báo, người nhận đổi được, và `api` gửi ngay mặc định của dự án: bộ lệnh, âm lượng (`SET_CONFIG`
-  `speak/volume`). Sửa mặc định thì trang dự án có nút gửi lại cho mọi board của dự án. Danh sách Thiết bị lọc theo dự án, số
+  `speak/volume`). Board đã nhận vẫn giữ dự án người nhận chọn; chỉ board chờ nhận và board chưa có dự án theo `project` nó
+  báo. Bộ lệnh đi retained nên board offline nhận khi nối lại; âm lượng đi `down/cmd`, không giữ, nên chỉ tới board đang
+  online. Sửa mặc định thì trang dự án có nút gửi lại cho mọi board của dự án. Danh sách Thiết bị lọc theo dự án, số
   đếm trong lựa chọn; tab Dự án của Thiết bị (`ADMIN`, `ENGINEER`) liệt kê dự án với số board, online, chờ nhận, có bản cập
   nhật, và mặc định. Phát hành vẫn theo chip và loại board: một dự án một loại board, nên firmware đã đúng dự án. Nhóm board
   vẫn dùng cho một phần của dự án (một khách, một nơi). `USER` không thấy dự án.
