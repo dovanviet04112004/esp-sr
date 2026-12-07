@@ -31,6 +31,7 @@ describe("a board's voice check list on down/speakers (e2e)", () => {
   const users = {} as Record<Who, { id: string; token: string }>;
   const sent: { deviceId: string; payload: SpeakerSetPayload }[] = [];
   const people: { id: string; code: string; name: string }[] = [];
+  let unheard = "";
 
   const as = (who: Who) => ({
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
@@ -92,7 +93,14 @@ describe("a board's voice check list on down/speakers (e2e)", () => {
       assert.equal(made.status, 200, made.text);
       people.push({ id: made.body.id as string, code: made.body.code as string, name });
     }
-    await db.deviceRecorder.createMany({ data: people.map((one) => ({ deviceId: boards.held, speakerId: one.id, addedById: users.owner.id })) });
+    const learning = await as("engineer")
+      .post("/api/speakers")
+      .send({ name: `Tư ${run}`, consent: { ...consent, purposes: ["TRAINING"] } });
+    assert.equal(learning.status, 200, learning.text);
+    unheard = learning.body.id as string;
+    await db.deviceRecorder.createMany({
+      data: [...people.map((one) => one.id), unheard].map((speakerId) => ({ deviceId: boards.held, speakerId, addedById: users.owner.id })),
+    });
     assert.equal(await report(boards.held), true);
     assert.equal(await report(boards.others), true);
     assert.equal(await report(boards.bench), true);
@@ -100,7 +108,7 @@ describe("a board's voice check list on down/speakers (e2e)", () => {
 
   after(async () => {
     const ids = Object.values(users).map((one) => one.id);
-    const speakerIds = people.map((one) => one.id);
+    const speakerIds = [...people.map((one) => one.id), unheard];
     await db.device.deleteMany({ where: { deviceId: { in: Object.values(boards) } } });
     await db.consent.deleteMany({ where: { speakerId: { in: speakerIds } } });
     await db.speaker.deleteMany({ where: { id: { in: speakerIds } } });
@@ -118,7 +126,11 @@ describe("a board's voice check list on down/speakers (e2e)", () => {
 
   it("sends an owned board its people as the voice check list, keeping the check the board holds", async () => {
     await app.get(SpeakersService).sendPeople(boards.held);
-    assert.deepEqual(lists(boards.held).at(-1), { version: HELD_VERSION + 1, check: true, speakers: roster() }, "the board's people, not what it reported");
+    assert.deepEqual(
+      lists(boards.held).at(-1),
+      { version: HELD_VERSION + 1, check: true, speakers: roster() },
+      "the board's people with a consent to tell voices apart, not what it reported",
+    );
     assert.equal(await app.get(SpeakersService).sendPeople(boards.bench), null, "a board with no owner keeps the host's list");
     assert.deepEqual(lists(boards.bench), []);
   });
@@ -138,6 +150,8 @@ describe("a board's voice check list on down/speakers (e2e)", () => {
     assert.deepEqual(lists(boards.held).at(-1)?.speakers, [{ id: lan.code, name: "Lan Anh" }], "the one left out is dropped");
     assert.equal((await db.speaker.findUniqueOrThrow({ where: { id: lan.id } })).name, "Lan Anh", "a rename is the person's");
     assert.equal(await db.deviceRecorder.count({ where: { deviceId: boards.held, speakerId: minh.id } }), 0, "a removal takes them off the board's people");
+    const kept = await db.deviceRecorder.count({ where: { deviceId: boards.held, speakerId: unheard } });
+    assert.equal(kept, 1, "someone off the voice list stays a person of the board");
     const before = lists(boards.held).length;
     const added = await as("owner").put(`/api/devices/${boards.held}/speakers`).send({ check: true, speakers: [{ id: minh.code, name: "Minh" }] });
     assert.equal(added.status, 409);

@@ -451,8 +451,10 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     const revoked = await as("engineer").post(`/api/speakers/${speaker.id}/consents/${consent.id}/revoke`);
     assert.equal(revoked.status, 200, revoked.text);
     assert.ok(!plans().at(-1)?.people.some((one) => one.code === minh.code), "off the page's work");
+    assert.ok(!rosters(board).at(-1)?.speakers.some((one) => one.id === minh.code), "and off the voice check list, so the board drops the voiceprint");
     assert.deepEqual(await add(board, { name: minh.name, gender: "MALE", region: "BAC" }), { op: "ADD", state: "ADDED", code: minh.code });
     assert.ok(plans().at(-1)?.people.some((one) => one.code === minh.code), "ticked again, back on it");
+    assert.equal(rosters(board).at(-1)?.speakers.some((one) => one.id === minh.code), /^spk_[0-9]{3}$/.test(minh.code));
     assert.equal(await db.consent.count({ where: { speakerId: speaker.id, revokedAt: null } }), 1, "a new consent, the revoked one stays revoked");
   });
 

@@ -11,6 +11,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { nextVersion } from "../commands/command-rules.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 import type { SpeakerListDto, SpeakerListSentView } from "./dto/speaker.dto.js";
+import { RegistryService } from "./registry.service.js";
 
 const VERSION_MAX = speakerSetSchema.shape.version.maxValue ?? Number.MAX_SAFE_INTEGER;
 // speaker_set's bounds: a board's slot holds a three-digit code and a 31-character name (KEHOACH 6.2).
@@ -29,27 +30,21 @@ export class SpeakersService {
     private readonly mqtt: MqttService,
     private readonly audit: AuditService,
     private readonly bus: EventEmitter2,
+    private readonly registry: RegistryService,
   ) {}
 
-  /** Send an owned board its voice check list: its people as they are now, the check as the board holds it unless check
-   *  names another (KEHOACH 10.6). A board with no owner keeps the list the host tools sent. */
+  /** Send an owned board its voice check list: its people whose SPEAKER_ID consent holds, the check as the board holds
+   *  it unless check names another (KEHOACH 10.6). A board with no owner keeps the list the host tools sent. */
   async sendPeople(deviceId: string, check?: boolean): Promise<SpeakerSetPayload | null> {
     const device = await this.db.device.findUnique({ where: { deviceId }, select: { ownerId: true, snapshot: { select: { roster: true } } } });
     if (!device?.ownerId) {
       return null;
     }
     const held = speakerRosterSchema.safeParse(device.snapshot?.roster);
-    const people = await this.db.deviceRecorder.findMany({
-      where: { deviceId, speaker: { erasedAt: null } },
-      orderBy: [{ addedAt: "asc" }, { speakerId: "asc" }],
-      select: { speaker: { select: { code: true, name: true } } },
-    });
     const list: SpeakerSetPayload = {
       version: nextVersion(Date.now(), held.success ? held.data.version : null, VERSION_MAX),
       check: check ?? (held.success ? held.data.check : false),
-      speakers: people
-        .filter(({ speaker }) => ROSTER_ID.test(speaker.code) && speaker.name !== null)
-        .map(({ speaker }) => ({ id: speaker.code, name: (speaker.name ?? speaker.code).slice(0, ROSTER_NAME_MAX) })),
+      speakers: (await this.voices(deviceId)).map((one) => ({ id: one.code, name: one.name.slice(0, ROSTER_NAME_MAX) })),
     };
     try {
       await this.mqtt.send("speakers", deviceId, list);
@@ -97,13 +92,22 @@ export class SpeakersService {
     return { version: list.version, sentAt: new Date().toISOString() };
   }
 
-  /** The web's Người nói card on an owned board: renames and removals change the board's people, then the list goes down. */
-  private async sendOwned(deviceId: string, body: SpeakerListDto, viewer: Viewer): Promise<SpeakerListSentView> {
+  // An owned board's people the voice check list holds: a code a slot takes, a name, and a SPEAKER_ID consent (KEHOACH 10.6).
+  private async voices(deviceId: string): Promise<{ id: string; code: string; name: string }[]> {
     const people = await this.db.deviceRecorder.findMany({
       where: { deviceId, speaker: { erasedAt: null } },
+      orderBy: [{ addedAt: "asc" }, { speakerId: "asc" }],
       select: { speaker: { select: { id: true, code: true, name: true } } },
     });
-    const byCode = new Map(people.map(({ speaker }) => [speaker.code, speaker]));
+    const purposes = await this.registry.purposesOf(people.map(({ speaker }) => speaker.id));
+    return people.flatMap(({ speaker: { id, code, name } }) =>
+      name !== null && ROSTER_ID.test(code) && purposes.get(id)?.has("SPEAKER_ID") ? [{ id, code, name }] : [],
+    );
+  }
+
+  /** The web's Người nói card on an owned board: renames and removals change the board's people, then the list goes down. */
+  private async sendOwned(deviceId: string, body: SpeakerListDto, viewer: Viewer): Promise<SpeakerListSentView> {
+    const byCode = new Map((await this.voices(deviceId)).map((one) => [one.code, one]));
     const ids = body.speakers.map((one) => one.id);
     if (new Set(ids).size !== ids.length) {
       throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["speakers"] });
@@ -119,7 +123,7 @@ export class SpeakersService {
         renamed.push(speaker.id);
       }
     }
-    const removed = [...byCode.values()].filter((speaker) => ROSTER_ID.test(speaker.code) && !ids.includes(speaker.code));
+    const removed = [...byCode.values()].filter((speaker) => !ids.includes(speaker.code));
     for (const speaker of removed) {
       await this.db.deviceRecorder.deleteMany({ where: { deviceId, speakerId: speaker.id } });
       await this.db.recordingSession.updateMany({ where: { deviceId, speakerId: speaker.id, source: "BOARD", closedAt: null }, data: { closedAt: new Date() } });
