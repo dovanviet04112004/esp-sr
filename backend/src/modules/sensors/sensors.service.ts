@@ -59,6 +59,8 @@ export class SensorsService {
         inView: gps?.inView ?? null,
         hdopE1: gps?.hdopE1 ?? null,
         antennaOpen: gps?.antennaOpen ?? null,
+        speedCmS: gps?.speedCmS ?? null,
+        stillS: gps?.stillS ?? null,
         irActive: ir?.active ?? null,
         irHits: ir ? BigInt(ir.hits) : null,
         accelMg: motion?.accelMg ?? [],

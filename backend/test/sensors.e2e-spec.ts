@@ -30,10 +30,10 @@ describe("board C's sensor series (e2e)", () => {
   const as = (who: Who) => (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`);
   const report = (deviceId: string, minutesAgo: number, body: Record<string, unknown>) =>
     mqtt.ingest(`sr/${deviceId}/up/sensors`, Buffer.from(JSON.stringify({ deviceId, ...body })), false, new Date(Date.now() - minutesAgo * MINUTE_MS));
-  const reading = (temp: number, hits: number, fix: boolean) => ({
+  const reading = (temp: number, hits: number, fix: boolean, held: Record<string, number> = {}) => ({
     boot: 1,
     uptimeS: hits * 10,
-    gps: { hasFix: fix, latE7: 209737850, lonE7: 1058420670, satellites: fix ? 9 : 0, inView: 14, antennaOpen: false },
+    gps: { hasFix: fix, latE7: 209737850, lonE7: 1058420670, satellites: fix ? 9 : 0, inView: 14, antennaOpen: false, ...held },
     ir: { active: hits % 2 === 1, hits },
     motion: { accelMg: [0, 0, 1000], gyroDpsE1: [0, 0, 0], tempCE1: temp },
     adc: { channelsMv: [1650, 0, 0, 0] },
@@ -99,5 +99,22 @@ describe("board C's sensor series (e2e)", () => {
   it("shows a board's series to its owner and to no other end user", async () => {
     assert.equal((await as("owner")(`/api/devices/${board}/sensors`)).status, 200);
     assert.equal((await as("other")(`/api/devices/${board}/sensors`)).status, 404);
+  });
+
+  it("keeps the receiver's speed and how long the board has stood, and refuses a negative hold", async () => {
+    await report(board, 5, reading(305, 21, true, { speedCmS: 12, stillS: 600 }));
+    await report(board, 4, reading(305, 22, true, { speedCmS: 140 }));
+    const rows = await db.sensorReading.findMany({ where: { deviceId: board }, orderBy: { at: "desc" }, take: 2 });
+    assert.deepEqual(
+      rows.map((row) => [row.speedCmS, row.stillS]),
+      [
+        [140, null],
+        [12, 600],
+      ],
+      "a report without stillS is a board on the move",
+    );
+    const before = mqtt.refused("sensors");
+    await report(board, 3, reading(305, 23, true, { stillS: -1 }));
+    assert.equal(mqtt.refused("sensors"), before + 1);
   });
 });

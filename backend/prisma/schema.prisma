@@ -923,6 +923,10 @@ model SensorReading {
   inView      Int?
   hdopE1      Int?
   antennaOpen Boolean?
+  /// The receiver's own speed over ground in cm/s, from the latest RMC with a fix
+  speedCmS    Int?
+  /// Seconds the board has held its place; null while it moves or has no fix (KEHOACH 3.19)
+  stillS      Int?
   irActive    Boolean?
   /// Hits the IR sensor counted since the board started, as up/sensors carries them
   irHits      BigInt?
