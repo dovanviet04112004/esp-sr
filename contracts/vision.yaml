@@ -36,6 +36,8 @@ outbox: # each capture's entry on the card, sent late until down/ack (KEHOACH 3.
   retry_s: 120 # after a pass with entries still unacknowledged
   batch: 16 # pending entries held in RAM at once, oldest first
   step_wait_ms: 20 # how long q_vision is looked at between two late chunks
+  card_free_min_pct: 10 # below this share free, the oldest acknowledged entries leave the card
+  card_free_target_pct: 15 # pruning stops once this share is free again
 sensors:
   period_ms: 1000
   report_s: 10

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/heartbeat",
   "title": "heartbeat",
-  "description": "Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks.",
+  "description": "Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks, and the SD card where there is one.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -160,6 +160,44 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 100
+    },
+    "sd": {
+      "type": "object",
+      "description": "The SD card of a board with a slot (KEHOACH 3.19): mounted or not, its size and free space in MiB, entries still to send, entries pruned to free space and card writes failed since boot.",
+      "additionalProperties": false,
+      "required": [
+        "mounted"
+      ],
+      "properties": {
+        "mounted": {
+          "type": "boolean"
+        },
+        "totalMib": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "freeMib": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "pruned": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "writeFailures": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
     }
   }
 }

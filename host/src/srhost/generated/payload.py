@@ -127,6 +127,16 @@ class Event(TypedDict):
 HeartbeatResetReason = Literal['UNKNOWN', 'POWERON', 'EXT', 'SW', 'PANIC', 'INT_WDT', 'TASK_WDT', 'WDT', 'DEEPSLEEP', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'EFUSE', 'PWR_GLITCH', 'CPU_LOCKUP']
 
 
+class HeartbeatSd(TypedDict):
+    mounted: bool
+    totalMib: NotRequired[int]
+    freeMib: NotRequired[int]
+    pending: NotRequired[int]
+    pruned: NotRequired[int]
+    writeFailures: NotRequired[int]
+
+
+
 class Heartbeat(TypedDict):
     deviceId: str
     fw: str
@@ -153,6 +163,7 @@ class Heartbeat(TypedDict):
     i2sReadErrors: NotRequired[int]
     ts: NotRequired[int]
     volumePercent: NotRequired[int]
+    sd: NotRequired[HeartbeatSd]
 
 OtaManifestKind = Literal['FIRMWARE', 'MODELS', 'VISION']
 
@@ -797,7 +808,8 @@ SCHEMAS: dict[str, dict] = {
     'heartbeat': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/heartbeat',
      'title': 'heartbeat',
-     'description': 'Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks.',
+     'description': 'Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks, and the SD '
+                    'card where there is one.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId',
@@ -850,7 +862,21 @@ SCHEMAS: dict[str, dict] = {
                                              'CPU_LOCKUP']},
                     'i2sReadErrors': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'ts': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
-                    'volumePercent': {'type': 'integer', 'minimum': 0, 'maximum': 100}}},
+                    'volumePercent': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+                    'sd': {'type': 'object',
+                           'description': 'The SD card of a board with a slot (KEHOACH 3.19): mounted or not, its '
+                                          'size and free space in MiB, entries still to send, entries pruned to '
+                                          'free space and card writes failed since boot.',
+                           'additionalProperties': False,
+                           'required': ['mounted'],
+                           'properties': {'mounted': {'type': 'boolean'},
+                                          'totalMib': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                                          'freeMib': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                                          'pending': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                                          'pruned': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                                          'writeFailures': {'type': 'integer',
+                                                            'minimum': 0,
+                                                            'maximum': 4294967295}}}}},
     'ota_manifest': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/ota_manifest',
      'title': 'ota_manifest',

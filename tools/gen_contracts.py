@@ -869,6 +869,8 @@ def gen_vision_h(v: dict) -> str:
     out.append(f"#define GEN_VISION_OUTBOX_RETRY_S {outbox['retry_s']}")
     out.append(f"#define GEN_VISION_OUTBOX_BATCH {outbox['batch']}")
     out.append(f"#define GEN_VISION_OUTBOX_STEP_WAIT_MS {outbox['step_wait_ms']}")
+    out.append(f"#define GEN_VISION_OUTBOX_CARD_FREE_MIN_PCT {outbox['card_free_min_pct']}")
+    out.append(f"#define GEN_VISION_OUTBOX_CARD_FREE_TARGET_PCT {outbox['card_free_target_pct']}")
     out.append(f"#define GEN_VISION_SENSORS_REPORT_S {v['sensors']['report_s']}")
     out.append(f"#define GEN_VISION_IR_RELEASE_MS {v['sensors']['ir_release_ms']}")
     clock = v["clock"]

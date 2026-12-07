@@ -1785,6 +1785,138 @@ static inline bool heartbeat_reset_reason_parse(const char *s, heartbeat_reset_r
 }
 
 typedef struct {
+    bool mounted;
+    uint32_t total_mib;
+    uint32_t free_mib;
+    uint32_t pending;
+    uint32_t pruned;
+    uint32_t write_failures;
+    bool has_total_mib;
+    bool has_free_mib;
+    bool has_pending;
+    bool has_pruned;
+    bool has_write_failures;
+} heartbeat_sd_t;
+
+/** Fill out from a parsed heartbeat_sd object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool heartbeat_sd_from_json(const cJSON *root, heartbeat_sd_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "mounted");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->mounted = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "totalMib");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->total_mib = (uint32_t) item->valuedouble;
+        out->has_total_mib = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "freeMib");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->free_mib = (uint32_t) item->valuedouble;
+        out->has_free_mib = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "pending");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->pending = (uint32_t) item->valuedouble;
+        out->has_pending = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "pruned");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->pruned = (uint32_t) item->valuedouble;
+        out->has_pruned = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "writeFailures");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->write_failures = (uint32_t) item->valuedouble;
+        out->has_write_failures = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one heartbeat_sd for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *heartbeat_sd_to_json(const heartbeat_sd_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddBoolToObject(root, "mounted", in->mounted);
+    if (in->has_total_mib) {
+        cJSON_AddNumberToObject(root, "totalMib", (double) in->total_mib);
+    }
+    if (in->has_free_mib) {
+        cJSON_AddNumberToObject(root, "freeMib", (double) in->free_mib);
+    }
+    if (in->has_pending) {
+        cJSON_AddNumberToObject(root, "pending", (double) in->pending);
+    }
+    if (in->has_pruned) {
+        cJSON_AddNumberToObject(root, "pruned", (double) in->pruned);
+    }
+    if (in->has_write_failures) {
+        cJSON_AddNumberToObject(root, "writeFailures", (double) in->write_failures);
+    }
+    return root;
+}
+
+/** Print one heartbeat_sd as heartbeat_sd_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void heartbeat_sd_write(const heartbeat_sd_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "mounted");
+    gen_json_bool(out, in->mounted);
+    if (in->has_total_mib) {
+        gen_json_key(out, &first, "totalMib");
+        gen_json_int(out, (int64_t) in->total_mib);
+    }
+    if (in->has_free_mib) {
+        gen_json_key(out, &first, "freeMib");
+        gen_json_int(out, (int64_t) in->free_mib);
+    }
+    if (in->has_pending) {
+        gen_json_key(out, &first, "pending");
+        gen_json_int(out, (int64_t) in->pending);
+    }
+    if (in->has_pruned) {
+        gen_json_key(out, &first, "pruned");
+        gen_json_int(out, (int64_t) in->pruned);
+    }
+    if (in->has_write_failures) {
+        gen_json_key(out, &first, "writeFailures");
+        gen_json_int(out, (int64_t) in->write_failures);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+typedef struct {
     char device_id[33];
     char fw[33];
     char models[33];
@@ -1811,6 +1943,7 @@ typedef struct {
     uint32_t i2s_read_errors;
     uint32_t ts;
     uint8_t volume_percent;
+    heartbeat_sd_t sd;
     bool has_models;
     bool has_vision;
     bool has_chip;
@@ -1827,6 +1960,7 @@ typedef struct {
     bool has_i2s_read_errors;
     bool has_ts;
     bool has_volume_percent;
+    bool has_sd;
 } heartbeat_t;
 
 /** Fill out from a parsed heartbeat object, checking type, range, enum and size.
@@ -2027,6 +2161,12 @@ static inline bool heartbeat_from_json(const cJSON *root, heartbeat_t *out)
         out->volume_percent = (uint8_t) item->valuedouble;
         out->has_volume_percent = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "sd");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!heartbeat_sd_from_json(item, &out->sd)) { return false; }
+        out->has_sd = true;
+    }
     return true;
 }
 
@@ -2098,6 +2238,9 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
     }
     if (in->has_volume_percent) {
         cJSON_AddNumberToObject(root, "volumePercent", (double) in->volume_percent);
+    }
+    if (in->has_sd) {
+        cJSON_AddItemToObject(root, "sd", heartbeat_sd_to_json(&in->sd));
     }
     return root;
 }
@@ -2196,10 +2339,14 @@ static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "volumePercent");
         gen_json_int(out, (int64_t) in->volume_percent);
     }
+    if (in->has_sd) {
+        gen_json_key(out, &first, "sd");
+        heartbeat_sd_write(&in->sd, out);
+    }
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_HEARTBEAT_TEXT_MAX_BYTES 663 // no string escaped
+#define GEN_HEARTBEAT_TEXT_MAX_BYTES 797 // no string escaped
 
 typedef enum {
     OTA_MANIFEST_KIND_FIRMWARE = 0,

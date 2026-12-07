@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 
-/** Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks. */
+/** Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks, and the SD card where there is one. */
 export interface HeartbeatPayload {
   deviceId: string;
   fw: string;
@@ -31,6 +31,15 @@ export interface HeartbeatPayload {
   i2sReadErrors?: number;
   ts?: number;
   volumePercent?: number;
+  /** The SD card of a board with a slot (KEHOACH 3.19): mounted or not, its size and free space in MiB, entries still to send, entries pruned to free space and card writes failed since boot. */
+  sd?: {
+    mounted: boolean;
+    totalMib?: number;
+    freeMib?: number;
+    pending?: number;
+    pruned?: number;
+    writeFailures?: number;
+  };
 }
 
 export const heartbeatSchema = z.strictObject({
@@ -59,4 +68,12 @@ export const heartbeatSchema = z.strictObject({
   i2sReadErrors: z.number().int().min(0).max(4294967295).optional(),
   ts: z.number().int().min(0).max(4294967295).optional(),
   volumePercent: z.number().int().min(0).max(100).optional(),
+  sd: z.strictObject({
+    mounted: z.boolean(),
+    totalMib: z.number().int().min(0).max(4294967295).optional(),
+    freeMib: z.number().int().min(0).max(4294967295).optional(),
+    pending: z.number().int().min(0).max(4294967295).optional(),
+    pruned: z.number().int().min(0).max(4294967295).optional(),
+    writeFailures: z.number().int().min(0).max(4294967295).optional(),
+  }).optional(),
 }) satisfies z.ZodType<HeartbeatPayload>;
