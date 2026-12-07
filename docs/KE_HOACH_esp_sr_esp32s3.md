@@ -4303,6 +4303,7 @@ frontend/
 ├── lib/auth.ts                       # phiên: access token chỉ trong bộ nhớ, cookie làm mới mở lại phiên khi tải trang
 ├── lib/history.ts                    # gác nút Back theo đăng nhập, gấp lịch sử của tab khi đăng xuất
 ├── lib/url-state.ts                  # tìm, lọc, sắp của một danh sách nằm trên đường dẫn (§10.12)
+├── lib/zip-check.ts                  # đọc mục lục và bảng chữ của zip kho ngay trong trình duyệt, kiểm trước khi tải (§10.9)
 ├── components/
 │   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
 │   ├── nav/{section-bar.tsx, breadcrumb.tsx}   # thanh tab phụ của một mục; vệt điều hướng của thanh trên
@@ -6010,7 +6011,14 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   `imports` dưới `<tên>/<mã lần tải>.zip` theo dòng, nên hai lần tải cùng lúc không đè nhau và lần nào ghi trước thì thắng
   (`IMPORT_HAS_ZIP` cho lần kia), tới `IMPORT_MAX_BYTES` (`BODY_TOO_LARGE`), rồi mục lục được đọc bằng đoạn byte: không
   phải zip thì `IMPORT_NOT_ZIP`; đường tuyệt đối, `..`, liên kết, mục mã hoá hay tổng cỡ khi giải quá `IMPORT_MAX_BYTES` thì
-  `IMPORT_UNSAFE`; không có tệp âm thanh nào (`.wav`, `.flac`, `.mp3`) thì `IMPORT_EMPTY`. Zip bị từ chối không để lại gì,
+  `IMPORT_UNSAFE`; không có tệp âm thanh nào (`.wav`, `.flac`, `.mp3`) thì `IMPORT_EMPTY`. Zip có `metadata.tsv` ở gốc thì `api`
+  đọc nó ngay trong zip (`zipEntryBytes`) và kiểm như layout `import` sẽ đọc: không phải UTF-8 thì `IMPORT_LISTING_ENCODING`,
+  thiếu cột `file` hay `text` thì `IMPORT_LISTING_COLUMNS`, đường của `file` ra ngoài kho thì `IMPORT_LISTING_UNSAFE`, `file`
+  không có trong zip thì `IMPORT_LISTING_MISSING`, dòng không có chữ thì `IMPORT_LISTING_TEXT` (chủ repo 07/12: sợ người ta tải
+  linh tinh lên). Trang không đợi `api` mới báo: hộp tải zip có hướng dẫn theo loại kho (cây thư mục mẫu, mẫu `metadata.tsv`
+  chép được), và chọn zip xong thì trình duyệt đọc mục lục và bảng chữ ngay trên máy (`lib/zip-check.ts`), chưa gửi gì: dạng
+  nhận ra, số tệp âm thanh, số dòng, năm dòng đầu, rồi lỗi chặn Tải lên (đúng các điều `api` kiểm, kể tên tệp và số dòng) và
+  cảnh báo không chặn (kho lời nói không có bảng chữ, tệp âm thanh không có trong bảng nên bị bỏ qua, tệp lạ đuôi). Zip bị từ chối không để lại gì,
   lần nhập vẫn chờ zip khác; zip nhận thì `api` ghi cỡ và sha256 vào `ImportBatch`, một manifest `imports/<tên>.json` (khoá,
   sha256, cỡ zip và cỡ khi giải) cho `worker`, rồi xếp job. Mỗi lần nhập là một job `import-screen IMPORT=<tên> KIND=<loại>`
   của danh mục; lệnh ấy khai `"import": true` nên chỉ tạo được từ trang Nhập kho (`GOAL_NEEDS_IMPORT` ở tab Nâng cao).
