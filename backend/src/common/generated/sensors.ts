@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 
-/** Board C's peripherals beside the camera. A device that failed at boot leaves its object out; utcMs is the Unix ms of the reading once the board has a clock, from GPS or the host; gps carries hdopE1 and fixQuality when GGA has them, mode when RMC has it, all unfiltered. */
+/** Board C's peripherals beside the camera. A device that failed at boot leaves its object out; utcMs is the Unix ms of the reading once the board has a clock, from GPS or the host; gps carries hdopE1 and fixQuality when GGA has them, mode when RMC has it, all unfiltered, and speedCmS, the receiver's own speed over ground, when the latest RMC with a fix has it. With hasFix, latE7 and lonE7 are the place the board holds while it stands or its latest kept fix while it moves, moving says which of the two it is, and stillS, there only while the board stands, is how long that place has been held (KEHOACH 3.19). */
 export interface SensorsPayload {
   deviceId: string;
   boot: number;
@@ -20,6 +20,9 @@ export interface SensorsPayload {
     hdopE1?: number;
     fixQuality?: number;
     mode?: string;
+    moving?: boolean;
+    speedCmS?: number;
+    stillS?: number;
   };
   ir: {
     active: boolean;
@@ -50,6 +53,9 @@ export const sensorsSchema = z.strictObject({
     hdopE1: z.number().int().min(0).max(9999).optional(),
     fixQuality: z.number().int().min(0).max(9).optional(),
     mode: z.string().max(1).regex(new RegExp("^[A-Z]$", "u")).optional(),
+    moving: z.boolean().optional(),
+    speedCmS: z.number().int().min(0).max(65535).optional(),
+    stillS: z.number().int().min(0).max(2147483647).optional(),
   }),
   ir: z.strictObject({
     active: z.boolean(),

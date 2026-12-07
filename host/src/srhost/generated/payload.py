@@ -219,6 +219,9 @@ class SensorsGps(TypedDict):
     hdopE1: NotRequired[int]
     fixQuality: NotRequired[int]
     mode: NotRequired[str]
+    moving: NotRequired[bool]
+    speedCmS: NotRequired[int]
+    stillS: NotRequired[int]
 
 
 
@@ -982,7 +985,11 @@ SCHEMAS: dict[str, dict] = {
      'title': 'sensors',
      'description': "Board C's peripherals beside the camera. A device that failed at boot leaves its object out; "
                     'utcMs is the Unix ms of the reading once the board has a clock, from GPS or the host; gps '
-                    'carries hdopE1 and fixQuality when GGA has them, mode when RMC has it, all unfiltered.',
+                    'carries hdopE1 and fixQuality when GGA has them, mode when RMC has it, all unfiltered, and '
+                    "speedCmS, the receiver's own speed over ground, when the latest RMC with a fix has it. With "
+                    'hasFix, latE7 and lonE7 are the place the board holds while it stands or its latest kept fix '
+                    'while it moves, moving says which of the two it is, and stillS, there only while the board '
+                    'stands, is how long that place has been held (KEHOACH 3.19).',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId', 'boot', 'uptimeS', 'gps', 'ir'],
@@ -1005,7 +1012,10 @@ SCHEMAS: dict[str, dict] = {
                                            'antennaOpen': {'type': 'boolean'},
                                            'hdopE1': {'type': 'integer', 'minimum': 0, 'maximum': 9999},
                                            'fixQuality': {'type': 'integer', 'minimum': 0, 'maximum': 9},
-                                           'mode': {'type': 'string', 'pattern': '^[A-Z]$', 'maxLength': 1}}},
+                                           'mode': {'type': 'string', 'pattern': '^[A-Z]$', 'maxLength': 1},
+                                           'moving': {'type': 'boolean'},
+                                           'speedCmS': {'type': 'integer', 'minimum': 0, 'maximum': 65535},
+                                           'stillS': {'type': 'integer', 'minimum': 0, 'maximum': 2147483647}}},
                     'ir': {'type': 'object',
                            'additionalProperties': False,
                            'required': ['active', 'hits'],

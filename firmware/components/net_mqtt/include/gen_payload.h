@@ -2837,9 +2837,15 @@ typedef struct {
     uint16_t hdop_e1;
     uint8_t fix_quality;
     char mode[2];
+    bool moving;
+    uint16_t speed_cm_s;
+    uint32_t still_s;
     bool has_hdop_e1;
     bool has_fix_quality;
     bool has_mode;
+    bool has_moving;
+    bool has_speed_cm_s;
+    bool has_still_s;
 } sensors_gps_t;
 
 /** Fill out from a parsed sensors_gps object, checking type, range, enum and size.
@@ -2914,6 +2920,29 @@ static inline bool sensors_gps_from_json(const cJSON *root, sensors_gps_t *out)
         strcpy(out->mode, item->valuestring);
         out->has_mode = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "moving");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->moving = cJSON_IsTrue(item);
+        out->has_moving = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "speedCmS");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 65535.0) { return false; }
+        out->speed_cm_s = (uint16_t) item->valuedouble;
+        out->has_speed_cm_s = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "stillS");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 2147483647.0) { return false; }
+        out->still_s = (uint32_t) item->valuedouble;
+        out->has_still_s = true;
+    }
     return true;
 }
 
@@ -2940,6 +2969,15 @@ static inline cJSON *sensors_gps_to_json(const sensors_gps_t *in)
     }
     if (in->has_mode) {
         cJSON_AddStringToObject(root, "mode", in->mode);
+    }
+    if (in->has_moving) {
+        cJSON_AddBoolToObject(root, "moving", in->moving);
+    }
+    if (in->has_speed_cm_s) {
+        cJSON_AddNumberToObject(root, "speedCmS", (double) in->speed_cm_s);
+    }
+    if (in->has_still_s) {
+        cJSON_AddNumberToObject(root, "stillS", (double) in->still_s);
     }
     return root;
 }
@@ -2974,6 +3012,18 @@ static inline void sensors_gps_write(const sensors_gps_t *in, gen_json_out_t *ou
     if (in->has_mode) {
         gen_json_key(out, &first, "mode");
         gen_json_text(out, in->mode);
+    }
+    if (in->has_moving) {
+        gen_json_key(out, &first, "moving");
+        gen_json_bool(out, in->moving);
+    }
+    if (in->has_speed_cm_s) {
+        gen_json_key(out, &first, "speedCmS");
+        gen_json_int(out, (int64_t) in->speed_cm_s);
+    }
+    if (in->has_still_s) {
+        gen_json_key(out, &first, "stillS");
+        gen_json_int(out, (int64_t) in->still_s);
     }
     gen_json_put(out, "}", 1);
 }
@@ -3333,7 +3383,7 @@ static inline void sensors_write(const sensors_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_SENSORS_TEXT_MAX_BYTES 450 // no string escaped
+#define GEN_SENSORS_TEXT_MAX_BYTES 502 // no string escaped
 
 typedef struct {
     capture_t capture;
@@ -3411,7 +3461,7 @@ static inline void record_write(const record_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_RECORD_TEXT_MAX_BYTES 4494 // no string escaped
+#define GEN_RECORD_TEXT_MAX_BYTES 4546 // no string escaped
 
 typedef enum {
     RECORDER_ANSWER_OP_ADD = 0,

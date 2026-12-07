@@ -869,9 +869,11 @@ def gen_vision_h(v: dict) -> str:
     gps = v["gps"]
     out.append(f"#define GEN_VISION_GPS_SATELLITES_MIN {gps['satellites_min']}")
     out.append(f"#define GEN_VISION_GPS_HDOP_E1_MAX {gps['hdop_e1_max']}")
-    out.append(f"#define GEN_VISION_GPS_WINDOW_S {gps['window_s']}")
-    out.append(f"#define GEN_VISION_GPS_FIXES_MIN {gps['fixes_min']}")
     out.append(f"#define GEN_VISION_GPS_STALE_S {gps['stale_s']}")
+    for key in ("moving_cm_s", "moving_s", "still_s", "moved_m", "moved_s", "minute_s", "hold_s"):
+        out.append(f"#define GEN_VISION_GPS_{key.upper()} {gps[key]}")
+    if gps["hold_s"] % gps["minute_s"] != 0:
+        raise SystemExit("vision.yaml gps.hold_s must be a whole number of gps.minute_s")
     outbox = v["outbox"]
     out.append(f"#define GEN_VISION_OUTBOX_RETRY_S {outbox['retry_s']}")
     out.append(f"#define GEN_VISION_OUTBOX_BATCH {outbox['batch']}")
