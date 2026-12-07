@@ -718,7 +718,10 @@ Chủ repo 07/12: board đặt cố định, không mang đi bộ được, nên
   dời). Phần còn lại là độ trôi chậm vài mét theo hình học vệ tinh, cửa sổ ngắn không lọc được.
 - Bản C (`drv_gps/place.h`) chạy lại cả vết trên máy tính: 5 553 lần báo, trùng thời điểm với mô hình Python cùng luật, lệch
   nhiều nhất 0,5 × 10⁻⁷ độ (làm tròn trung vị của số bản chẵn). Trên board mỗi giây một `RMC`, cửa sổ 300 s có ~300 bản thay
-  vì 30, nên số trên board không tệ hơn bảng này 🔬.
+  vì 30, nên số trên board không tệ hơn bảng này.
+- Trên board (0.1.7, từ 13:29 tới 13:52, 23 phút, 11–17 vệ tinh): 207 lần báo, lần nào cũng có vị trí; cách trung vị 50%
+  3,8 m, 95% 7,3 m, xa nhất 7,5 m; bước lớn nhất giữa hai lần báo 2,5 m. Tốt hơn mô hình trên vết sáng nay (12,7 m, 2,8 m)
+  vì cửa sổ 300 s trên board có ~300 bản thay vì 30.
 
 ### 4.26 Đồng hồ chỉ theo GPS hai giờ (E15-T43, 07/12)
 
