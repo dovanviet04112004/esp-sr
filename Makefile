@@ -1028,7 +1028,9 @@ backend-test: ## Run the api's e2e suites on the web profile's Postgres and Redi
 	@test -f backend/.env || { echo "copy backend/.env.example to backend/.env and fill it"; exit 1; }
 	cd deploy && docker compose --profile web up -d --wait postgres redis
 	# The suites feed the bridge themselves; a live link would race the deployed api for svc-api's session.
-	cd backend && set -a && . ./.env && set +a && unset MQTT_URL && npx prisma migrate deploy && npm run test:e2e
+	# The upload ceilings are CI's, so the e2e tries them without a file of gigabytes.
+	cd backend && set -a && . ./.env && set +a && unset MQTT_URL && export PACKAGE_MAX_BYTES=4194304 IMPORT_MAX_BYTES=4194304 \
+	  && npx prisma migrate deploy && npm run test:e2e
 
 .PHONY: worker worker-test
 worker: ## Run the job worker on this machine outside Docker, from worker/.env; Ctrl-C stops it after the job in hand (KEHOACH 4.12)
