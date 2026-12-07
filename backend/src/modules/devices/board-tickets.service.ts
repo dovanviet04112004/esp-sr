@@ -18,6 +18,8 @@ const MS_PER_S = 1000;
 // The id firmware gives itself, sr- and the MAC in lower-case hex (sys_storage); no other name is a board's.
 const BOARD_NAME = /^sr-[0-9a-f]{12}$/;
 const TICKET_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+// The recovery app reports fw as recovery-<version> (KEHOACH 7.6).
+const RECOVERY_FW = "recovery-";
 
 /** EMQX's answer to one login: ignore hands it to the broker's own table (KEHOACH 10.6). */
 export type BrokerVerdict = "allow" | "deny" | "ignore";
@@ -122,7 +124,8 @@ export class BoardTickets {
   /** A board that comes online is offered a ticket when it needs one; the broker's kept copy at start counts. */
   @OnEvent(BOARD_EVENT.status)
   async onStatus(message: BoardMessage<StatusPayload>): Promise<void> {
-    if (message.payload.state === "ONLINE") {
+    // The recovery app takes no ticket; the firmware it boots is offered one as it comes online.
+    if (message.payload.state === "ONLINE" && !message.payload.fw?.startsWith(RECOVERY_FW)) {
       await this.offer(message.deviceId, { online: true });
     }
   }

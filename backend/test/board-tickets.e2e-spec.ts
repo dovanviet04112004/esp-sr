@@ -138,6 +138,16 @@ describe("each board's own broker ticket and the login EMQX asks about (e2e)", (
     assert.equal(tickets(boards.taken).length, 1, "a board on a good ticket gets no other");
   });
 
+  it("offers the recovery app no ticket, and the firmware it boots one", async () => {
+    const say = (fw: string) =>
+      mqtt.ingest(`sr/${boards.waiting}/up/status`, Buffer.from(JSON.stringify({ deviceId: boards.waiting, state: "ONLINE", fw })), false);
+    const before = tickets(boards.waiting).length;
+    await say("recovery-0.1.0");
+    assert.equal(tickets(boards.waiting).length, before);
+    await say("0.1.7");
+    assert.equal(tickets(boards.waiting).length, before + 1);
+  });
+
   it("denies a ticket under another board's name, a forged one, and one signed with another key", async () => {
     const [token] = tickets(boards.taken);
     assert.ok(token);

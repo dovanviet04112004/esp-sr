@@ -202,6 +202,15 @@ export function offerState(
   return failure ? { state: "FAILED", reason: failure, busy: false } : { state: "INTERRUPTED", reason: null, busy: false };
 }
 
+// What a status from the board's firmware says it runs, as the devices module stores it.
+function running(status: StatusPayload): Partial<Running> {
+  return {
+    ...(status.fw ? { fwVersion: status.fw } : {}),
+    ...(status.models ? { modelsVersion: status.models } : {}),
+    ...(status.vision ? { visionVersion: status.vision } : {}),
+  };
+}
+
 /** Offers of releases to boards, their states, and the files the offers link to (KEHOACH 10.10). */
 function inGroup(groupId: string | undefined): Prisma.DeviceWhereInput {
   return groupId ? { groups: { some: { groupId } } } : {};
@@ -425,7 +434,8 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
         otaReportResult: message.payload.lastOtaResult ?? null,
         otaReportAt: message.receivedAt,
         otaReportPct: message.payload.otaProgressPct ?? null,
-        ...(recovering ? {} : { otaRecoverySince: null }),
+        // The devices module writes the same versions from this status; written here too, the state read next agrees.
+        ...(recovering ? {} : { otaRecoverySince: null, ...running(message.payload) }),
       },
     });
     if (heard.count === 0) {
