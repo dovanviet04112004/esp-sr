@@ -18,6 +18,9 @@
 #define E7 1e7f
 #define RAD_PER_E7 (PI_F / DEGREES_PER_HALF_TURN / E7)
 
+_Static_assert(GEN_VISION_GPS_MOVING_S <= DRV_GPS_PLACE_SCRATCH_MAX,
+               "the speed median sorts in the same scratch");
+
 void drv_gps_place_reset(drv_gps_place_t *place)
 {
     memset(place, 0, sizeof(*place));
@@ -97,12 +100,28 @@ static void hold(drv_gps_place_t *place, drv_gps_place_point_t point, int64_t no
     if (place->minute_count > 0 && minute_over) { close_minute(place); }
     if (place->minute_count == 0) { place->minute_since_ms = now_ms; }
     place->minute[place->minute_count++] = point;
-    // Until the first minute closes the place is the open minute's median, then it moves once a minute
-    // (KEHOACH 3.19).
+    // The open minute's median until a minute closes, then the place moves once a minute (KEHOACH 3.19).
     if (place->minutes_count == 0) {
         place->held =
             median_point(place, place->minute, 0, place->minute_count, DRV_GPS_PLACE_MINUTE_FIXES_MAX);
     }
+}
+
+static void note_speed(drv_gps_place_t *place, const drv_gps_fix_t *fix)
+{
+    if (!fix->has_speed) { return; }
+    place->speeds_cm_s[place->speeds_next] = fix->speed_cm_s;
+    place->speeds_next = (place->speeds_next + 1) % GEN_VISION_GPS_MOVING_S;
+}
+
+// Slots no speed has filled yet hold the 0 of the reset, so they count as slow.
+static bool at_walking_pace(drv_gps_place_t *place)
+{
+    for (size_t i = 0; i < GEN_VISION_GPS_MOVING_S; ++i) {
+        place->scratch[i] = place->speeds_cm_s[i];
+    }
+    // A spike or a short multipath drift moves single speeds, not their median (KEHOACH 3.19).
+    return median_of(place->scratch, GEN_VISION_GPS_MOVING_S) >= GEN_VISION_GPS_MOVING_CM_S;
 }
 
 static void start_moving(drv_gps_place_t *place, bool fast, int64_t now_ms)
@@ -115,7 +134,6 @@ static void start_moving(drv_gps_place_t *place, bool fast, int64_t now_ms)
 static void start_standing(drv_gps_place_t *place)
 {
     place->moving = false;
-    place->fast_in_row = 0;
     place->away_since_ms = NONE_MS;
 }
 
@@ -125,7 +143,8 @@ bool drv_gps_place_add(drv_gps_place_t *place, const drv_gps_fix_t *fix, int64_t
                       fix->hdop_e1 <= GEN_VISION_GPS_HDOP_E1_MAX;
     if (!good) { return false; }
     const drv_gps_place_point_t point = {.lat_e7 = fix->lat_e7, .lon_e7 = fix->lon_e7};
-    const bool fast = fix->has_speed && fix->speed_cm_s >= GEN_VISION_GPS_MOVING_CM_S;
+    note_speed(place, fix);
+    const bool fast = at_walking_pace(place);
     place->has_kept = true;
     place->kept_ms = now_ms;
     place->latest = point;
@@ -140,8 +159,6 @@ bool drv_gps_place_add(drv_gps_place_t *place, const drv_gps_fix_t *fix, int64_t
         hold(place, point, now_ms);
         return true;
     }
-    place->fast_in_row =
-        fast ? (uint8_t)(place->fast_in_row < UINT8_MAX ? place->fast_in_row + 1 : UINT8_MAX) : 0;
     const bool away = place->has_held && metres_between(point, place->held) > GEN_VISION_GPS_MOVED_M;
     if (!away) {
         place->away_since_ms = NONE_MS;
@@ -149,7 +166,7 @@ bool drv_gps_place_add(drv_gps_place_t *place, const drv_gps_fix_t *fix, int64_t
         place->away_since_ms = now_ms;
     }
     const bool moved = place->away_since_ms != NONE_MS && now_ms - place->away_since_ms >= MOVED_MS;
-    if (place->fast_in_row >= GEN_VISION_GPS_MOVING_S || moved) {
+    if (fast || moved) {
         start_moving(place, fast, now_ms);
         return true;
     }

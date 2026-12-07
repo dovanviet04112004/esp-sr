@@ -29,11 +29,12 @@ typedef struct {
 typedef struct {
     bool moving;
     bool has_kept;
-    int64_t kept_ms;              // when the latest kept fix came
-    drv_gps_place_point_t latest; // that fix
-    uint8_t fast_in_row;          // standing: kept fixes in a row at moving speed
-    int64_t away_since_ms;        // standing: first kept fix of a run past moved_m, or -1
-    int64_t slow_since_ms;        // moving: first kept slow fix of the run, or -1
+    int64_t kept_ms;                               // when the latest kept fix came
+    drv_gps_place_point_t latest;                  // that fix
+    uint16_t speeds_cm_s[GEN_VISION_GPS_MOVING_S]; // a ring of the latest kept speeds
+    size_t speeds_next;
+    int64_t away_since_ms; // standing: first kept fix of a run past moved_m, or -1
+    int64_t slow_since_ms; // moving: first kept fix of a slow run, or -1
     bool has_held;
     int64_t held_since_ms; // standing: when the hold began
     drv_gps_place_point_t held;

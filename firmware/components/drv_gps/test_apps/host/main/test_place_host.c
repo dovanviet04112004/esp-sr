@@ -9,8 +9,11 @@
 #define E7_PER_20_M 1809  // 20 m of latitude, inside moved_m
 #define E7_PER_100_M 9044 // 100 m of latitude, past moved_m
 #define E7_PER_1_KM 90437
+#define E7_PER_1_M 90
 #define FAST_CM_S GEN_VISION_GPS_MOVING_CM_S
 #define SLOW_CM_S 10
+#define SPIKE_CM_S 301 // board C's top speed standing at a window
+#define DRIFT_CM_S (GEN_VISION_GPS_MOVING_CM_S - 3)
 #define NO_SPEED (-1)
 
 static drv_gps_place_t s_place;
@@ -108,21 +111,30 @@ static void test_the_place_follows_most_minutes_and_moves_once_a_minute(void)
     assert(report_at(7 * minute).still_s == (uint32_t)(7 * minute));
 }
 
-static void test_speed_in_a_row_starts_moving_and_each_fix_is_reported(void)
+static void test_a_median_at_walking_pace_starts_moving_and_each_fix_is_reported(void)
 {
     drv_gps_place_reset(&s_place);
     add_every_second(0, 120, LAT, LON, SLOW_CM_S);
-    // Negative control: one fast fix short of moving_s, then a slow one, leaves the board standing.
-    add_every_second(120, GEN_VISION_GPS_MOVING_S - 1, LAT + E7_PER_20_M, LON, FAST_CM_S);
-    add_every_second(120 + GEN_VISION_GPS_MOVING_S - 1, 1, LAT + E7_PER_20_M, LON, SLOW_CM_S);
-    assert(stands_at(report_at(120 + GEN_VISION_GPS_MOVING_S), LAT, LON));
-    const int from_s = 130;
+    // Negative control: a steady drift just under the threshold, as the window gave, leaves it standing.
+    add_every_second(120, 60, LAT, LON, DRIFT_CM_S);
+    assert(stands_at(report_at(179), LAT, LON));
+    add_every_second(180, 60, LAT, LON, SLOW_CM_S);
+    // Negative controls: a spike, then fewer than half of each moving_s speeds fast, leave it standing.
+    add_every_second(240, 1, LAT, LON, SPIKE_CM_S);
+    const int cycles = 6;
+    for (int i = 0; i < cycles * GEN_VISION_GPS_MOVING_S; ++i) {
+        const bool fast = i % GEN_VISION_GPS_MOVING_S < GEN_VISION_GPS_MOVING_S / 2 - 1;
+        add_every_second(241 + i, 1, LAT, LON, fast ? FAST_CM_S : SLOW_CM_S);
+    }
+    const int from_s = 241 + cycles * GEN_VISION_GPS_MOVING_S;
+    assert(stands_at(report_at(from_s - 1), LAT, LON));
     for (int i = 0; i < GEN_VISION_GPS_MOVING_S; ++i) {
-        add_every_second(from_s + i, 1, LAT + i * E7_PER_20_M, LON, FAST_CM_S);
+        add_every_second(from_s + i, 1, LAT + i * E7_PER_1_M, LON, FAST_CM_S);
+        if (i < GEN_VISION_GPS_MOVING_S / 2 - 1) { assert(!report_at(from_s + i).moving); }
     }
     const drv_gps_place_report_t moving = report_at(from_s + GEN_VISION_GPS_MOVING_S - 1);
     assert(moving.moving && moving.still_s == 0);
-    assert(moving.lat_e7 == LAT + (GEN_VISION_GPS_MOVING_S - 1) * E7_PER_20_M);
+    assert(moving.lat_e7 == LAT + (GEN_VISION_GPS_MOVING_S - 1) * E7_PER_1_M);
     add_every_second(from_s + GEN_VISION_GPS_MOVING_S, 1, LAT + E7_PER_1_KM, LON, FAST_CM_S);
     assert(report_at(from_s + GEN_VISION_GPS_MOVING_S).lat_e7 == LAT + E7_PER_1_KM);
 }
@@ -132,12 +144,15 @@ static void test_standing_again_starts_a_fresh_hold_where_the_board_stopped(void
     drv_gps_place_reset(&s_place);
     add_every_second(0, 600, LAT, LON, SLOW_CM_S);
     add_every_second(600, GEN_VISION_GPS_MOVING_S, LAT + E7_PER_100_M, LON, FAST_CM_S);
+    assert(report_at(600 + GEN_VISION_GPS_MOVING_S - 1).moving);
     const int stop_s = 600 + GEN_VISION_GPS_MOVING_S;
-    // Negative control: one second short of still_s the board still moves.
-    add_every_second(stop_s, GEN_VISION_GPS_STILL_S, LAT + E7_PER_1_KM, LON, SLOW_CM_S);
-    assert(report_at(stop_s + GEN_VISION_GPS_STILL_S - 1).moving);
-    add_every_second(stop_s + GEN_VISION_GPS_STILL_S, 1, LAT + E7_PER_1_KM, LON, SLOW_CM_S);
-    const drv_gps_place_report_t stopped = report_at(stop_s + GEN_VISION_GPS_STILL_S);
+    // The median of moving_s speeds turns slow with the slow ones in half of them.
+    const int turn_s = stop_s + (GEN_VISION_GPS_MOVING_S + 1) / 2 - 1;
+    add_every_second(stop_s, turn_s - stop_s + GEN_VISION_GPS_STILL_S, LAT + E7_PER_1_KM, LON, SLOW_CM_S);
+    // Negative control: one second short of still_s after the turn the board still moves.
+    assert(report_at(turn_s + GEN_VISION_GPS_STILL_S - 1).moving);
+    add_every_second(turn_s + GEN_VISION_GPS_STILL_S, 1, LAT + E7_PER_1_KM, LON, SLOW_CM_S);
+    const drv_gps_place_report_t stopped = report_at(turn_s + GEN_VISION_GPS_STILL_S);
     assert(stands_at(stopped, LAT + E7_PER_1_KM, LON) && stopped.still_s == 0);
 }
 
@@ -188,7 +203,7 @@ void test_place(void)
     test_a_jump_does_not_move_a_standing_place();
     test_the_median_of_an_even_count_lies_between();
     test_the_place_follows_most_minutes_and_moves_once_a_minute();
-    test_speed_in_a_row_starts_moving_and_each_fix_is_reported();
+    test_a_median_at_walking_pace_starts_moving_and_each_fix_is_reported();
     test_standing_again_starts_a_fresh_hold_where_the_board_stopped();
     test_a_board_moved_without_speed_is_found_by_distance();
     test_no_fix_kept_lately_gives_no_position_and_keeps_the_hold();
