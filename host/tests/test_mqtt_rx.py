@@ -88,6 +88,7 @@ def test_filters_cover_every_up_topic_and_no_down_topic() -> None:
     every = mqtt_rx.up_filters(None)
     assert [f for f, _ in every] == [
         "sr/+/up/status",
+        "sr/+/up/hardware",
         "sr/+/up/heartbeat",
         "sr/+/up/telemetry",
         "sr/+/up/event",
