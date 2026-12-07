@@ -296,11 +296,6 @@ export class ListDevicesDto extends OffsetPageDto {
   @IsUUID()
   commandSetId?: string;
 
-  @ApiPropertyOptional({ format: "uuid", description: "Chỉ board trong nhóm này (KẾ HOẠCH §10.5)", example: "2c4e6a8b-0d1f-4a3c-8e5b-7d9f1b3c5e7a" })
-  @IsOptional()
-  @IsUUID()
-  group?: string;
-
   @ApiPropertyOptional({ format: "uuid", description: "Chỉ board của dự án này; USER không lọc được theo dự án (KẾ HOẠCH §10.6)", example: "7a1c3e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b" })
   @IsOptional()
   @IsUUID()

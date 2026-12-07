@@ -44,7 +44,6 @@ model User {
   notices      Notification[]
   noticesDone  NoticeItem[]             @relation("NoticesHandled")
   noticePrefs  NotificationPreference[]
-  groupsMade   DeviceGroup[]            @relation("GroupsMade")
   worksGiven   BoardWork[]              @relation("WorksGiven")
   worksClosed  BoardWork[]              @relation("WorksClosed")
   packages     DetectPackage[]          @relation("PackagesUploaded")
@@ -164,7 +163,6 @@ model Device {
   samples          Sample[]
   boardTakes       BoardTake[]
   readings         SensorReading[]
-  groups           DeviceGroupMember[]
   noticeItems      NoticeItem[]
   notices          Notification[]
 
@@ -1063,27 +1061,4 @@ model NotificationPreference {
   user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, kind, channel])
-}
-
-/// Boards gathered under one name by picking rows on the device list (KEHOACH 10.5): a rollout's target.
-model DeviceGroup {
-  id          String              @id @default(uuid())
-  name        String              @unique
-  createdById String?
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-  createdBy   User?               @relation("GroupsMade", fields: [createdById], references: [id], onDelete: SetNull)
-  members     DeviceGroupMember[]
-}
-
-/// A board in a group; a board may sit in several.
-model DeviceGroupMember {
-  groupId  String
-  deviceId String
-  addedAt  DateTime    @default(now())
-  group    DeviceGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  device   Device      @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
-
-  @@id([groupId, deviceId])
-  @@index([deviceId])
 }

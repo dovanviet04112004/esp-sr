@@ -225,17 +225,17 @@ export class ReleaseLinkDto {
   sig!: string;
 }
 
-const GROUP_DOC = {
+const PROJECT_DOC = {
   format: "uuid",
-  description: "Chỉ board của nhóm này, như khi danh sách Thiết bị đang lọc theo nhóm (KẾ HOẠCH §10.10)",
-  example: "2c4e6a8b-0d1f-4a3c-8e5b-7d9f1b3c5e7a",
+  description: "Chỉ board của dự án này, như khi danh sách Thiết bị đang lọc theo dự án (KẾ HOẠCH §10.10)",
+  example: "7a1c3e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b",
 } as const;
 
 export class FleetQueryDto {
-  @ApiPropertyOptional(GROUP_DOC)
+  @ApiPropertyOptional(PROJECT_DOC)
   @IsOptional()
   @IsUUID()
-  groupId?: string;
+  projectId?: string;
 }
 
 export class UpdateFleetDto {
@@ -249,10 +249,10 @@ export class UpdateFleetDto {
   @Matches(BOARD)
   board?: string;
 
-  @ApiPropertyOptional(GROUP_DOC)
+  @ApiPropertyOptional(PROJECT_DOC)
   @IsOptional()
   @IsUUID()
-  groupId?: string;
+  projectId?: string;
 }
 
 export class FleetBoardView {

@@ -164,7 +164,6 @@ export class DevicesService {
         query.show === "update" ? { id: { in: await this.behind() } } : query.show ? SHOWN[query.show] : {},
         query.chip ? { chip: query.chip } : {},
         query.commandSetId ? { commandSetId: query.commandSetId } : {},
-        query.group ? { groups: { some: { groupId: query.group } } } : {},
         query.project && viewer.role !== "USER" ? { projectId: query.project } : {},
         query.recording ? { status: "ACTIVE", ...withFeature("samples") } : {},
         named ? { deviceId: { in: named } } : {},

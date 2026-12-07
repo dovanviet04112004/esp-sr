@@ -313,29 +313,29 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     }
   });
 
-  it("counts and updates only the boards of a group when the device list is filtered by it", async () => {
+  it("counts and updates only the boards of a project when the device list is filtered by it", async () => {
     const [inside, outside] = [`sr-t19g1-${run}`, `sr-t19g2-${run}`];
+    const project = await db.project.create({ data: { key: `rollout_${run}`, name: `Rollout ${run}` } });
     const facts = { status: "ACTIVE" as const, online: true, chip: "esp32s3", board, fwVersion: "0.1.0", modelsVersion: "img-00000000" };
-    await db.device.createMany({ data: [{ deviceId: inside, ...facts }, { deviceId: outside, ...facts }] });
-    const group = await db.deviceGroup.create({ data: { name: `Rollout ${run}`, members: { create: [{ deviceId: inside }] } } });
+    await db.device.createMany({ data: [{ deviceId: inside, projectId: project.id, ...facts }, { deviceId: outside, ...facts }] });
     try {
-      const fleet = await as("engineer").get(`/api/rollouts/fleet?groupId=${group.id}`);
+      const fleet = await as("engineer").get(`/api/rollouts/fleet?projectId=${project.id}`);
       assert.equal(fleet.status, 200, fleet.text);
       assert.deepEqual(
         (fleet.body as { boards: number; behind: number; behindBoards: { deviceId: string }[] }[]).map((one) => [one.boards, one.behind, one.behindBoards.map((b) => b.deviceId)]),
         [[1, 1, [inside]]],
-        "only the target the group has boards of, counting those alone",
+        "only the target the project has boards of, counting those alone",
       );
-      const went = await as("engineer").post("/api/rollouts/update").send({ groupId: group.id });
+      const went = await as("engineer").post("/api/rollouts/update").send({ projectId: project.id });
       assert.deepEqual(went.body, { offered: [inside], refused: [] });
-      assert.equal(offersTo(outside).length, 0, "a board outside the group is not asked");
-      const gone = await as("engineer").post("/api/rollouts/update").send({ groupId: randomUUID() });
+      assert.equal(offersTo(outside).length, 0, "a board outside the project is not asked");
+      const gone = await as("engineer").post("/api/rollouts/update").send({ projectId: randomUUID() });
       assert.equal(gone.status, 404);
-      assert.equal(gone.body.message, "GROUP_NOT_FOUND");
+      assert.equal(gone.body.message, "PROJECT_NOT_FOUND");
     } finally {
-      await db.deviceGroup.delete({ where: { id: group.id } });
       await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: [inside, outside] } } });
       await db.device.deleteMany({ where: { deviceId: { in: [inside, outside] } } });
+      await db.project.delete({ where: { id: project.id } });
     }
   });
 
