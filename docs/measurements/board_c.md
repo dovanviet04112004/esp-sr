@@ -722,6 +722,18 @@ Chủ repo 07/12: board đặt cố định, không mang đi bộ được, nên
 - Trên board (0.1.7, từ 13:29 tới 13:52, 23 phút, 11–17 vệ tinh): 207 lần báo, lần nào cũng có vị trí; cách trung vị 50%
   3,8 m, 95% 7,3 m, xa nhất 7,5 m; bước lớn nhất giữa hai lần báo 2,5 m. Tốt hơn mô hình trên vết sáng nay (12,7 m, 2,8 m)
   vì cửa sổ 300 s trên board có ~300 bản thay vì 30.
+- Kiểm lại lúc 14:25 trên 55 phút (13:29–14:25, 475 lần báo, 11–17 vệ tinh, `hdopE1` 8–28), so với trung vị của 6 749 lần
+  báo từ khi gắn anten 03/12 (vết `board_c_fixes_018_1425.csv` cùng thư mục):
+
+  | Đoạn | Bản | 50% / 95% / xa nhất | Bước lớn nhất |
+  |---|---|---|---|
+  | 0.1.7, 13:29–14:01 | 284 | 4,4 / 9,3 / 9,7 m | 3,0 m |
+  | 0.1.8, 5 phút đầu sau khởi động lại (14:01:54–14:06) | 42 | 16,3 / 22,0 / 22,9 m | 3,4 m; 14,7 m qua lần khởi động lại |
+  | 0.1.8, 14:06–14:25 | 149 | 3,8 / 9,2 / 9,2 m | 4,5 m |
+
+  Khởi động lại làm cửa sổ trung vị trống, nên vài phút đầu gần như vị trí thô; module GPS vẫn có điện và board không gửi
+  lệnh nào cho nó. Vị trí của Windows (định vị qua Wi-Fi, Windows tự báo sai số ±102 m) cách trung vị nhiều ngày 8,8 m:
+  khớp trong sai số ấy, chỉ loại được lỗi cỡ trăm mét.
 
 ### 4.26 Đồng hồ chỉ theo GPS hai giờ (E15-T43, 07/12)
 
