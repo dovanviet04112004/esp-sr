@@ -720,6 +720,26 @@ Chủ repo 07/12: board đặt cố định, không mang đi bộ được, nên
   nhiều nhất 0,5 × 10⁻⁷ độ (làm tròn trung vị của số bản chẵn). Trên board mỗi giây một `RMC`, cửa sổ 300 s có ~300 bản thay
   vì 30, nên số trên board không tệ hơn bảng này 🔬.
 
+### 4.26 Đồng hồ chỉ theo GPS hai giờ (E15-T43, 07/12)
+
+Board C chạy 0.1.5 (đã có sửa đếm byte của `RMC`, 03/12), anten sát cửa sổ. Từ 10:22 broker chặn board (ban EMQX tới
+12:32:39) nên không có `SET_TIME`, đồng hồ chỉ theo GPS; log console qua cầu RFC 2217, không khởi động lại board. Bản log ở
+`interim/camera/20261207/clock/` của data root (không vào git). Mỗi dòng là một cửa sổ `clock.window_s` (600 s):
+
+| Lúc | Đồng hồ dời | Ghi chú |
+|---|---|---|
+| 10:31 | −579 ms | bỏ giờ server, theo GPS |
+| 10:41 → 11:51 (8 cửa sổ) | 0, 0, 0, +4, −4, −1, +1, 0 ms | |
+| 12:01, 12:11, 12:21 | +76, −9, −67 ms | 12:04–12:25 máy rời hotspot `esp`, board mất broker; GPS vẫn chạy 🔬 |
+| 12:31 | 0 ms | |
+| 12:41 | +463 ms | 12:32:46 board nối lại, nhận giờ server |
+
+- Hai giờ không có bước lùi 1 s nào: lỗi của §4.15 không còn. Ba cửa sổ 12:01–12:21 lệch tới 76 ms, chưa rõ vì sao 🔬
+  (cửa sổ ấy trùng lúc máy đổi mạng, không đổi chỗ board).
+- Giờ server lệch GPS khoảng 0,46–0,58 s, không phải lỗi board: server lấy giờ của máy ảo WSL, mà WSL trôi so với Windows
+  (Windows trừ WSL +88 ms lúc 10:22, −286 ms lúc 13:00, khung đo 181–196 ms), và Windows lệch `time.windows.com` 0,78 s
+  (`w32tm /stripchart`). Trên máy chủ công ty có NTP thì phần này mất 🔬.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
