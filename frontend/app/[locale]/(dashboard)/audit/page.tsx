@@ -140,8 +140,12 @@ function Trail() {
     {
       id: "subject",
       header: t("subject"),
-      priority: 2,
+      priority: 1,
       truncate: true,
+      card: (row) =>
+        row.subjectType === "route" && ROUTE_ACTIONS[row.subjectId] !== undefined
+          ? (row.actor?.email ?? row.actor?.phone ?? "—")
+          : (row.subjectName ?? row.subjectId),
       cell: (row) => {
         const signing = row.subjectType === "route" && ROUTE_ACTIONS[row.subjectId] !== undefined;
         return (
