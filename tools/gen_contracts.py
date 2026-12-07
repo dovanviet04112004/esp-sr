@@ -1761,6 +1761,7 @@ def gen_vision_ts(v: dict) -> str:
         f"export const SENSORS_REPORT_S = {v['sensors']['report_s']};\n"
         f"export const CLOCK_WINDOW_S = {v['clock']['window_s']};\n"
         f"export const PREVIEW_HOLD_MS = {v['camera']['preview_hold_ms']};\n"
+        f"export const OUTBOX_CARD_FREE_MIN_PCT = {v['outbox']['card_free_min_pct']};\n"
         f"export const CHUNK_MAGIC_U32 = 0x{v['magic_u32']:08x};\n"
         f"export const CHUNK_VERSION = {v['version']};\n"
         f"export const CHUNK_HEADER_BYTES = {chunk['header_bytes']};\n"

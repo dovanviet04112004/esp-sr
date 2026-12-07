@@ -8,6 +8,7 @@ export const NOTE_MAX_S = 30.0;
 export const SENSORS_REPORT_S = 10;
 export const CLOCK_WINDOW_S = 600;
 export const PREVIEW_HOLD_MS = 5000;
+export const OUTBOX_CARD_FREE_MIN_PCT = 10;
 export const CHUNK_MAGIC_U32 = 0x4d495253;
 export const CHUNK_VERSION = 1;
 export const CHUNK_HEADER_BYTES = 28;
