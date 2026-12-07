@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param
 import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
-import { AuditedInService } from "../../common/decorators/audited.decorator.js";
+import { AuditedInService, NotAudited } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import { BatchView, eachOf } from "../../common/dto/batch.dto.js";
@@ -66,6 +66,7 @@ export class NotificationsController {
   }
 
   @Post("preferences")
+  @NotAudited()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: "Bật hay tắt một loại thông báo cho chính mình",
@@ -78,6 +79,7 @@ export class NotificationsController {
   }
 
   @Post("read")
+  @NotAudited()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Đánh dấu đã đọc các dòng của chính mình", description: SELECTION })
   @ApiOkResponse({ type: MarkedView, description: "Số dòng vừa đổi và ba con số sau khi đánh dấu" })
@@ -87,6 +89,7 @@ export class NotificationsController {
   }
 
   @Post("unread")
+  @NotAudited()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Đánh dấu chưa đọc các dòng của chính mình", description: SELECTION })
   @ApiOkResponse({ type: MarkedView, description: "Số dòng vừa đổi và ba con số sau khi đánh dấu" })
@@ -96,6 +99,7 @@ export class NotificationsController {
   }
 
   @Post("archive")
+  @NotAudited()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Cất các dòng của chính mình khỏi chuông; việc vẫn mở cho người khác trong nhóm", description: SELECTION })
   @ApiOkResponse({ type: MarkedView, description: "Số dòng vừa đổi và ba con số sau khi cất" })
@@ -105,6 +109,7 @@ export class NotificationsController {
   }
 
   @Post("unarchive")
+  @NotAudited()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Bỏ cất các dòng của chính mình", description: SELECTION })
   @ApiOkResponse({ type: MarkedView, description: "Số dòng vừa đổi và ba con số sau khi bỏ cất" })
