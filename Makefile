@@ -1024,13 +1024,22 @@ web-backup: ## Dump Postgres and mirror MinIO into BACKUP_DIR of deploy/.env, ke
 web-restore-drill: ## Restore the newest backup into a scratch database and compare it with the live one
 	sh deploy/backup/restore-drill.sh
 
-backend-test: ## Run the api's e2e suites on the web profile's Postgres and Redis (needs backend/.env, KEHOACH 4.10)
+# The e2e's own database beside the live one, and its own Redis db: the suites burn speaker codes and steal queue jobs.
+E2E_DATABASE_URL = $$(printf '%s' "$$DATABASE_URL" | sed -E 's\#/([^/?]+)(\?|$$)\#/\1_e2e\2\#')
+E2E_REDIS_URL = $$(printf '%s' "$$REDIS_URL" | sed -E 's\#(redis://[^/]+)(/[0-9]+)?$$\#\1/1\#')
+
+backend-test: ## Run the api's e2e suites on their own database and Redis db beside the live api's (needs backend/.env, KEHOACH 4.10)
 	@test -f backend/.env || { echo "copy backend/.env.example to backend/.env and fill it"; exit 1; }
 	cd deploy && docker compose --profile web up -d --wait postgres redis
+	set -a && . backend/.env && set +a && db=$$(printf '%s' "$(E2E_DATABASE_URL)" | sed -E 's#^.*/([^/?]+)(\?.*)?$$#\1#') && \
+	  case "$$db" in *_e2e) ;; *) echo "e2e database $$db is not one of its own"; exit 1;; esac && \
+	  cd deploy && docker compose --profile web exec -T postgres sh -c \
+	  "psql -U \"\$$POSTGRES_USER\" -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname = '$$db'\" | grep -q 1 \
+	  || createdb -U \"\$$POSTGRES_USER\" '$$db'"
 	# The suites feed the bridge themselves; a live link would race the deployed api for svc-api's session.
 	# The upload ceilings are CI's, so the e2e tries them without a file of gigabytes.
 	cd backend && set -a && . ./.env && set +a && unset MQTT_URL && export PACKAGE_MAX_BYTES=4194304 IMPORT_MAX_BYTES=4194304 \
-	  && npx prisma migrate deploy && npm run test:e2e
+	  DATABASE_URL="$(E2E_DATABASE_URL)" REDIS_URL="$(E2E_REDIS_URL)" && npx prisma migrate deploy && npm run test:e2e
 
 .PHONY: worker worker-test
 worker: ## Run the job worker on this machine outside Docker, from worker/.env; Ctrl-C stops it after the job in hand (KEHOACH 4.12)
