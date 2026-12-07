@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, Input, LayerCard, LayerDialog, Meter, Select } from "@cloudflare/kumo";
-import { ArrowClockwiseIcon, FileZipIcon, PlusIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CopyIcon, FileZipIcon, PlusIcon, UploadSimpleIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
@@ -17,6 +17,7 @@ import { Link } from "@/i18n/navigation";
 import { api, sendFile } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { IMPORT_NAME, importNameOf } from "@/lib/format";
+import { checkCorpus, type CheckProblem, type CorpusCheck } from "@/lib/zip-check";
 import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
@@ -71,8 +72,92 @@ function ImportState({ state }: { state: State }) {
   return <JobStatePill status={state} />;
 }
 
-/** The zip of an UPLOAD import, sent with how far it has gone; a refused one is said in words and another can follow. */
-function SendZip({ id, onSent }: { id: string; onSent: () => void }) {
+// What a zip of each kind holds, as the import layout reads it (KEHOACH 10.9).
+const TREE: Record<Kind, string> = {
+  SPEECH: "kho.zip\n├── metadata.tsv\n└── clips/\n    ├── 0001.wav\n    └── 0002.wav",
+  NOISE: "kho.zip\n└── on/\n    ├── quat_tran.wav\n    └── duong_pho.flac",
+  RIR: "kho.zip\n└── phong/\n    ├── phong_khach.wav\n    └── phong_ngu.wav",
+};
+const LISTING_SAMPLE = "file\ttext\tspeaker\nclips/0001.wav\tbật đèn phòng khách\tspk_a\nclips/0002.wav\ttắt quạt\tspk_b\n";
+
+/** What the chosen import's zip must hold, with a tree and, for speech, a listing to copy. */
+function ZipGuide({ kind }: { kind: Kind }) {
+  const t = useTranslations("imports");
+  const notify = useNotify();
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="m-0 text-sm text-pretty">{t(`guide_${kind}`)}</p>
+      <pre className="m-0 overflow-x-auto rounded-lg bg-kumo-tint px-3 py-2 font-mono text-xs leading-relaxed">{TREE[kind]}</pre>
+      {kind === "SPEECH" ? (
+        <>
+          <pre className="m-0 overflow-x-auto rounded-lg bg-kumo-tint px-3 py-2 font-mono text-xs leading-relaxed">{LISTING_SAMPLE.replaceAll("\t", "  →  ")}</pre>
+          <div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={CopyIcon}
+              onClick={() => void navigator.clipboard.writeText(LISTING_SAMPLE).then(() => notify.done(t("copied")))}
+            >
+              {t("copySample")}
+            </Button>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** The chosen zip as the browser read it: its shape, the listing's first rows, what blocks the upload and what only warns. */
+function ZipCheck({ check }: { check: CorpusCheck }) {
+  const t = useTranslations("imports");
+  const said = (one: CheckProblem) => t(`check_${one.code}`, { count: one.count ?? 0, example: one.example ?? "", line: one.line ?? 0 });
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="m-0 text-sm font-medium tabular-nums">
+        {check.listed ? t("checkListed", { rows: check.rows, audio: check.audio }) : t("checkFiles", { audio: check.audio })}
+      </p>
+      {check.sample.length > 0 ? (
+        <div className="overflow-x-auto rounded-lg border border-kumo-hairline">
+          <table className="w-full text-left text-xs">
+            <tbody>
+              {check.sample.map((row) => (
+                <tr key={`${row.file}-${row.text}`} className="border-b border-kumo-hairline last:border-0">
+                  <td className="max-w-40 truncate px-2 py-1 font-mono">{row.file}</td>
+                  <td className="px-2 py-1">{row.text}</td>
+                  <td className="px-2 py-1 font-mono text-kumo-subtle">{row.speaker}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {check.errors.length > 0 ? (
+        <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t("checkErrors")}>
+          <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+            {check.errors.map((one) => (
+              <li key={one.code}>{said(one)}</li>
+            ))}
+          </ul>
+        </Banner>
+      ) : (
+        <p className="m-0 text-sm text-kumo-success">{t("checkOk")}</p>
+      )}
+      {check.warnings.length > 0 ? (
+        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={t("checkWarnings")}>
+          <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+            {check.warnings.map((one) => (
+              <li key={one.code}>{said(one)}</li>
+            ))}
+          </ul>
+        </Banner>
+      ) : null}
+    </div>
+  );
+}
+
+/** The zip of an UPLOAD import, checked in the browser first, then sent with how far it has gone; a refused one is said in
+ *  words and another can follow. */
+function SendZip({ id, kind, onSent }: { id: string; kind: Kind; onSent: () => void }) {
   const t = useTranslations("imports");
   const format = useFormatter();
   const faultOf = useFault();
@@ -80,6 +165,7 @@ function SendZip({ id, onSent }: { id: string; onSent: () => void }) {
   const cache = useQueryClient();
   const picker = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [check, setCheck] = useState<CorpusCheck | null>(null);
   const [share, setShare] = useState(0);
   const send = useMutation({
     mutationFn: (zip: File) => sendFile<ImportDetail>(`/imports/${id}/zip`, zip, "application/zip", setShare),
@@ -99,8 +185,13 @@ function SendZip({ id, onSent }: { id: string; onSent: () => void }) {
         className="sr-only"
         tabIndex={-1}
         onChange={(event) => {
-          setFile(event.target.files?.[0] ?? null);
+          const picked = event.target.files?.[0] ?? null;
+          setFile(picked);
+          setCheck(null);
           send.reset();
+          if (picked) {
+            void checkCorpus(picked, kind).then(setCheck);
+          }
         }}
       />
       <div className="flex flex-wrap items-center gap-3">
@@ -113,11 +204,18 @@ function SendZip({ id, onSent }: { id: string; onSent: () => void }) {
           </span>
         ) : null}
         {file ? (
-          <Button variant="primary" icon={UploadSimpleIcon} loading={send.isPending} onClick={() => send.mutate(file)}>
+          <Button
+            variant="primary"
+            icon={UploadSimpleIcon}
+            loading={send.isPending}
+            disabled={check === null || check.errors.length > 0}
+            onClick={() => send.mutate(file)}
+          >
             {t("zipSend")}
           </Button>
         ) : null}
       </div>
+      {!file ? <ZipGuide kind={kind} /> : check === null ? <SkeletonLine minWidth={40} maxWidth={70} /> : <ZipCheck check={check} />}
       {send.isPending ? <Meter label={t("zipSending")} value={Math.round(share * kPercent)} /> : null}
       {send.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(send.error)} /> : null}
     </div>
@@ -264,7 +362,7 @@ function ImportRecord({ id, children }: { id: string; children: (parts: RecordPa
             <LayerCard>
               <LayerCard.Secondary>{t("zipTitle")}</LayerCard.Secondary>
               <LayerCard.Primary>
-                <SendZip id={one.id} onSent={() => void held.refetch()} />
+                <SendZip id={one.id} kind={one.kind} onSent={() => void held.refetch()} />
               </LayerCard.Primary>
             </LayerCard>
           ) : null}
