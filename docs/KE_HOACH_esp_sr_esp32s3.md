@@ -4487,6 +4487,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `s_split` | một phần việc trong `ai_engine` (`espdl_split_two.cpp`), chỉ khi `AI_ENGINE_CORES_TWO`: con trỏ hàm, ngữ cảnh, trạng thái nguyên tử; thông báo task tới `phu_task` | ~16 B | task chạy mạng | `phu_task` | không bao giờ đầy, mỗi lần một phần việc. Task khác đang giữ nó thì op chạy cả hai phần ở chỗ. Task giao xong phần 0 mà `phu_task` chưa nhận phần 1 thì tự làm phần ấy | trạng thái nguyên tử thay khoá: task giao không chờ `phu_task` bắt đầu, chỉ chờ phần nó đã nhận, lâu nhất phần ấy cộng một khung của `sach` |
 | `s_latest` | `portMUX_TYPE` + `sensors_t` trong `svc_sensors`, chỉ có khi `APP_SENSORS_ENABLE` | ~100 B | `do_task`, mỗi lần đọc | `nhin_task` qua `svc_sensors_latest` | — ghi đè | số đo là **mức**: mục nhật ký cần lần đọc mới nhất, không cần chuỗi. Chép dưới spinlock, ~100 byte, không gọi gì bên trong |
 | `s_password` | `portMUX_TYPE` + mật khẩu broker cho lần nối sau, trong `net_mqtt` | ~520 B | `net_task` qua `net_mqtt_use_password` | task của esp-mqtt ở `MQTT_EVENT_BEFORE_CONNECT` | — ghi đè | lần nối sau dùng vé mới; ba lần bị từ chối liền thì lần sau dùng mã lô một lần (§10.6). Chép dưới spinlock, không gọi gì bên trong |
+| `s_report` | `portMUX_TYPE` + `status_t` board báo, trong `net_mqtt` | ~500 B | app cứu hộ qua `net_mqtt_report` (sau mỗi lần tải, mỗi `NET_OTA_PROGRESS_PCT`) | task của esp-mqtt khi nối (`MQTT_EVENT_CONNECTED`), người gọi `net_mqtt_report` | — ghi đè | báo mới nhất thắng; `up/status` retained nên máy chủ luôn đọc báo cuối (§7.6). Chép dưới spinlock, in JSON ngoài khoá |
 | `s_card` | `portMUX_TYPE` + `svc_outbox_card_t` trong `svc_outbox` (thẻ có gắn không, dung lượng, chỗ trống, số dấu chờ, số mục đã dọn), chỉ có ở board có camera | ~24 B | `nhin_task`, sau mỗi lần đo thẻ, giữ mục, ack hay dọn | `gui_task` qua `svc_outbox_card` cho `heartbeat` | — ghi đè | số liệu là **mức**: nhịp tim cần bản mới nhất; `gui_task` không chạm thẻ và không chờ `m_sd`. Chép dưới spinlock, ~24 byte, không gọi gì bên trong |
 | `s_clock` | `portMUX_TYPE` + độ lệch giờ UTC − giờ máy, ứng viên lớn nhất và đầu khoảng của `clock.window_s`, trong `sys_time` | ~40 B | `do_task` qua `sys_time_offer` | `do_task`, `nhin_task` qua `sys_time_utc_ms` | — ghi đè | độ lệch là **mức**: giờ chụp cần độ lệch mới nhất. Vài phép gán dưới spinlock; `settimeofday` gọi sau khi nhả khoá |
 | `eg_system` | EventGroup | 4 B | mọi task | mọi task | — | bit `WIFI_OK` `MQTT_OK` `TIME_OK` `MODELS_OK` `STREAM_ON` `SPEAKING` `CALIBRATING` `OTA_RUNNING` `NOTE_ON` `NOTE_STOP` |
@@ -5190,6 +5191,9 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
      khe, nên còn qua mất điện) thì không còn gì để quay về, nên nó thử mãi, giãn cách từ `NET_OTA_RETRY_S` gấp đôi mỗi lần
      tới `NET_OTA_RETRY_MAX_S`, cho tới khi mạng về.
    Giữa hai lần thử app cứu hộ vẫn nhận `down/ota`: yêu cầu mới thay yêu cầu đang thử, như khi máy chủ mời lại bằng link mới.
+   App cứu hộ báo lại `up/status` sau mỗi lần thử, với kết quả của lần ấy ở `lastOtaResult`, và mỗi `NET_OTA_PROGRESS_PCT`
+   (10) phần trăm ảnh đã ghi, ở `otaProgressPct` (chủ repo 07/12): máy chủ thấy board tải tới đâu và lần thử hỏng vì gì ngay
+   lúc ấy, không đợi board nối lại.
 5. **Rollback:** firmware mới khởi động ở trạng thái chờ xác nhận. `main/app_ota.c` chỉ xác nhận sau khi Wi-Fi và MQTT
    nối được và ảnh model nạp xong, rồi xoá yêu cầu. Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`.
    App cứu hộ thấy `ota_0` bị bỏ thì ghi kết quả `ROLLED_BACK` trước khi nối MQTT, nên `up/status` của nó mang kết quả
@@ -5210,6 +5214,9 @@ vì `otadata` đã xoá ở bước 1, và yêu cầu còn ở NVS nên nó tả
 ngay (bước 5); mất mạng như bước 4. `api` suy trạng thái từng board như face (§10.10): đang cập nhật khi board báo
 `recovery-<phiên bản>`, bị ngắt giữa chừng khi board quay về bản cũ sau lời mời mà không có kết quả mới, lỗi kèm lý do theo
 `lastOtaResult`, bị quay về khi `ROLLED_BACK`; board nằm ở app cứu hộ quá hạn thì `api` mời lại bằng link mới (E16-T19).
+Board đang cập nhật mà offline (đã nhận lời mời, vì lời mời chỉ tới board online) thì web nói board đang ở app cứu hộ mà mất
+kết nối, kèm số phút từ lúc rớt; board ở app cứu hộ quá `OTA_STUCK_MINUTES` (30) thì là kẹt, và kỹ thuật nhận việc
+`UPDATE_FAILED` với lý do cuối (chủ repo 07/12).
 
 URL `https://` tải qua TLS, `http://` tải thường; ảnh app đằng nào cũng phải đúng chữ ký. `make ota DEVICE=<deviceId>
 BIN=<file>` của `host` phục vụ file và gửi `down/ota`, rồi in `up/status` sau lần khởi động mới.
@@ -6135,7 +6142,8 @@ có từ trước). Dòng đầu tiên đúng là trạng thái:
 | `DONE` Xong | board chạy đúng phiên bản của bản: `fw` với `FIRMWARE`, `models` với `MODELS` |
 | `WAITING` Đã mời | chưa có báo nào sau lời mời và link còn hạn; trong `OTA_WAIT_SECONDS` (mặc định 300) đầu tiên board coi như đang bận |
 | `EXPIRED` Hết hạn | chưa có báo nào sau lời mời và link đã hết hạn |
-| `UPDATING` Đang cập nhật | báo cuối từ app cứu hộ (`fw` là `recovery-<phiên bản>`), kết quả khác `ROLLED_BACK` |
+| `STUCK` Kẹt ở app cứu hộ | báo cuối từ app cứu hộ, kết quả khác `ROLLED_BACK`, và board đã ở app cứu hộ quá `OTA_STUCK_MINUTES` (tính từ báo đầu tiên của nó, `otaRecoverySince`) |
+| `UPDATING` Đang cập nhật | báo cuối từ app cứu hộ (`fw` là `recovery-<phiên bản>`), kết quả khác `ROLLED_BACK`; kèm phần trăm đã tải (`otaProgressPct`) |
 | `ROLLED_BACK` Bị quay về | báo cuối mang kết quả `ROLLED_BACK` |
 | `FAILED` Lỗi | báo cuối từ firmware sản phẩm mang một kết quả lỗi của §7.6, mã lỗi hiện kèm |
 | `INTERRUPTED` Bị ngắt | báo cuối từ firmware sản phẩm, chưa chạy bản, kết quả `NONE` hay `OK`: board quay về bản cũ mà không có kết quả mới |
