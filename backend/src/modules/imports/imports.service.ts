@@ -40,6 +40,8 @@ const HELD = { createdBy: { select: { name: true } }, job: { select: { status: t
 const MS_PER_S = 1000;
 const NOTES_DIR = "notes";
 const NOTES_LIST = "metadata.tsv";
+// The owner keeps no consent box on a pack (KEHOACH 10.14): the licence says what the corpus is.
+const NOTES_LICENSE = "Dữ liệu nội bộ: ghi chú nhật ký";
 // The listing the import layout reads at the corpus root, and the most of it the api reads to check it (KEHOACH 10.9).
 const LISTING = "metadata.tsv";
 const LISTING_MAX_BYTES = 67_108_864;
@@ -205,7 +207,7 @@ export class ImportsService {
     if (notes.length > max) {
       throw new BadRequestException("NOTES_TOO_MANY");
     }
-    const made = await this.create({ name: body.name, kind: "SPEECH", source: body.source, license: body.license, way: "UPLOAD" }, viewer);
+    const made = await this.create({ name: body.name, kind: "SPEECH", source: body.source, license: NOTES_LICENSE, way: "UPLOAD" }, viewer);
     try {
       return await this.takeZip(await this.found(made.id), storedZip(this.noteMembers(notes)), null, viewer);
     } catch (error) {

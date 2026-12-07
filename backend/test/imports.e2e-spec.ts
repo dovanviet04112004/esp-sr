@@ -279,11 +279,12 @@ describe("corpus imports, uploaded or on the server, screened by a worker (e2e)"
 
     const name = `ghi_chu_${run}`;
     names.push(name);
-    const ask = { deviceId: journalBoard, name, source: "Ghi chú nhật ký của board thử", license: "phiếu đồng ý của chủ board thử" };
+    const ask = { deviceId: journalBoard, name, source: "Ghi chú nhật ký của board thử" };
     assert.equal((await as("user").post("/api/imports/notes").send(ask)).status, 403);
     const packed = await as("engineer").post("/api/imports/notes").send(ask);
     assert.equal(packed.status, 201, packed.text);
     assert.equal(packed.body.kind, "SPEECH");
+    assert.equal(packed.body.license, "Dữ liệu nội bộ: ghi chú nhật ký", "the api writes the licence itself");
     assert.ok(["QUEUED", "UNQUEUED"].includes(packed.body.state), packed.body.state);
     const manifest = JSON.parse((await minio.text(IMPORT_BUCKET, `${name}.json`)) ?? "{}") as { key: string; sha256: string; sizeBytes: number };
     assert.equal(manifest.sha256, packed.body.sha256);

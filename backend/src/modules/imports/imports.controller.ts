@@ -67,8 +67,8 @@ export class ImportsController {
     description:
       "api tự dựng zip: notes/<mã lần chụp>.wav đúng byte của bucket captures và metadata.tsv (file, text, speaker là mã board, " +
       "text_source), mặc định chỉ chữ người đã sửa, withAsr thì cả chữ máy nghe. Không lời ghi chú nào thì IMPORT_EMPTY, quá " +
-      "NOTES_PACK_MAX hay quá 4 GiB thì NOTES_TOO_MANY, tên đã có thì IMPORT_TAKEN. license là cơ sở đồng ý của lời ghi chú " +
-      "(KẾ HOẠCH §10.14). Hai dòng kiểm toán import.create và import.upload.",
+      "NOTES_PACK_MAX hay quá 4 GiB thì NOTES_TOO_MANY, tên đã có thì IMPORT_TAKEN. Giấy phép do api ghi: dữ liệu nội bộ, " +
+      "ghi chú nhật ký. Hai dòng kiểm toán import.create và import.upload.",
   })
   @ApiCreatedResponse({ type: ImportDetailView, description: "Lần nhập vừa đóng gói" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT, HttpStatus.PAYLOAD_TOO_LARGE)

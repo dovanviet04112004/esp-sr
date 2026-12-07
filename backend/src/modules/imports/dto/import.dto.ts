@@ -56,7 +56,7 @@ export class NotesFilterDto extends PickType(CaptureFilterDto, ["search", "label
   withAsr?: boolean;
 }
 
-export class PackNotesDto extends IntersectionType(NotesFilterDto, PickType(CreateImportDto, ["name", "source", "license"] as const)) {}
+export class PackNotesDto extends IntersectionType(NotesFilterDto, PickType(CreateImportDto, ["name", "source"] as const)) {}
 
 export class NotesCountView {
   @ApiProperty({ description: "Số lời ghi chú sẽ được đóng gói", example: 13 })
