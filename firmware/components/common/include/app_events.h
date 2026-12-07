@@ -21,8 +21,9 @@ extern "C" {
 #define APP_WIFI_PASSWORD_BYTES 64   // WPA2's longest key
 #define APP_SPEAKERS_MAX 8           // speaker_set.schema.json's maxItems
 #define APP_SPEAKER_ID_PREFIX "spk_" // speaker_set.schema.json's id: this prefix,
-#define APP_SPEAKER_ID_DIGITS 3      // then this many digits
-#define APP_SPEAKER_ID_BYTES (sizeof(APP_SPEAKER_ID_PREFIX) + APP_SPEAKER_ID_DIGITS) // terminator in
+#define APP_SPEAKER_ID_DIGITS_MIN 3  // then at least this many digits
+#define APP_SPEAKER_ID_DIGITS_MAX 5  // and at most this many
+#define APP_SPEAKER_ID_BYTES (sizeof(APP_SPEAKER_ID_PREFIX) + APP_SPEAKER_ID_DIGITS_MAX) // terminator in
 #define APP_SPEAKER_NAME_MAX_CHARS 31 // speaker_set.schema.json's name maxLength
 #define APP_SPEAKER_NAME_BYTES (APP_SPEAKER_NAME_MAX_CHARS * 4 + 1) // UTF-8, terminator in
 

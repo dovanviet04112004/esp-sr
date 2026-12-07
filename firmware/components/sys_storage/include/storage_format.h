@@ -106,12 +106,12 @@ _Static_assert(sizeof(storage_wifi_net_t) == 98, "a remembered network is 98 byt
 _Static_assert(sizeof(storage_wifi_known_t) == 4 + STORAGE_WIFI_KNOWN_MAX * 98,
                "the remembered networks are 494 bytes (KEHOACH 6.2)");
 
-#define STORAGE_SPEAKER_ROSTER_FORMAT 1
+#define STORAGE_SPEAKER_ROSTER_FORMAT 2
 
 typedef struct {
-    char id[APP_SPEAKER_ID_BYTES];     // spk_NNN; "" while the slot is free
+    char id[APP_SPEAKER_ID_BYTES];     // spk_ and 3 to 5 digits; "" while free
     char name[APP_SPEAKER_NAME_BYTES]; // UTF-8
-    uint8_t reserved[3];
+    uint8_t reserved[1];
     uint32_t model_id; // speaker entry's id at enrolment; 0 without a voiceprint
 } storage_speaker_slot_t;
 

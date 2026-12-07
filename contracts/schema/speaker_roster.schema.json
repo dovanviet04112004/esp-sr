@@ -19,13 +19,13 @@
         "additionalProperties": false,
         "required": ["id", "name", "enrolled"],
         "properties": {
-          "id": {"type": "string", "pattern": "^spk_[0-9]{3}$", "maxLength": 7},
+          "id": {"type": "string", "pattern": "^spk_[0-9]{3,5}$", "maxLength": 9},
           "name": {"type": "string", "minLength": 1, "maxLength": 31},
           "enrolled": {"type": "boolean"}
         }
       }
     },
-    "enrollingId": {"type": "string", "pattern": "^spk_[0-9]{3}$", "maxLength": 7},
+    "enrollingId": {"type": "string", "pattern": "^spk_[0-9]{3,5}$", "maxLength": 9},
     "enrolCount": {"type": "integer", "minimum": 0, "maximum": 255}
   }
 }

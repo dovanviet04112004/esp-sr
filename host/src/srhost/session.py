@@ -26,7 +26,7 @@ from srhost.stream_rx import Recorder, StreamServer, stop_on_signals
 
 KINDS = ("wake", "cmd", "neg", "noise", "probe")
 SPEAKER_KINDS = ("wake", "cmd", "neg")
-SPK_PATTERN = re.compile(r"^spk_\d{3}$")
+SPK_PATTERN = re.compile(r"^spk_\d{3,5}$")
 ROOM_PATTERN = re.compile(r"^[a-z0-9]+$")
 PCM_SHIFT_MIN, PCM_SHIFT_MAX = 8, 16
 DOA_MIN_DEG, DOA_MAX_DEG = 0, 180

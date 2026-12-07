@@ -36,7 +36,7 @@ export const deviceCmdSchema = z.strictObject({
     durationS: z.number().int().min(1).max(3600).optional(),
   }).optional(),
   text: z.string().min(1).max(128).optional(),
-  speakerId: z.string().max(7).regex(new RegExp("^spk_[0-9]{3}$", "u")).optional(),
+  speakerId: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")).optional(),
   captureMode: z.enum(["PHOTO", "PREVIEW", "JOURNAL"]).optional(),
   utcMs: z.number().int().min(0).max(9007199254740991).optional(),
   ssid: z.string().min(1).max(32).optional(),

@@ -1200,11 +1200,12 @@ esp_err_t svc_listen_verify(uint8_t slot, svc_listen_decision_t *out)
 static bool is_speaker_id(const char *id)
 {
     const size_t prefix = sizeof(APP_SPEAKER_ID_PREFIX) - 1;
-    if (memchr(id, '\0', APP_SPEAKER_ID_BYTES) == NULL || strlen(id) != APP_SPEAKER_ID_BYTES - 1 ||
-        strncmp(id, APP_SPEAKER_ID_PREFIX, prefix) != 0) {
+    if (memchr(id, '\0', APP_SPEAKER_ID_BYTES) == NULL || strncmp(id, APP_SPEAKER_ID_PREFIX, prefix) != 0) {
         return false;
     }
-    for (size_t i = prefix; i < APP_SPEAKER_ID_BYTES - 1; i++) {
+    const size_t digits = strlen(id) - prefix;
+    if (digits < APP_SPEAKER_ID_DIGITS_MIN || digits > APP_SPEAKER_ID_DIGITS_MAX) { return false; }
+    for (size_t i = prefix; id[i] != '\0'; i++) {
         if (id[i] < '0' || id[i] > '9') { return false; }
     }
     return true;

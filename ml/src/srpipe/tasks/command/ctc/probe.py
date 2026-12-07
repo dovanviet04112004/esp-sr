@@ -63,7 +63,7 @@ LISTEN_DIR = ML_ROOT.parent / "firmware" / "components" / "svc_listen" / "test_a
 LISTEN_PARTITIONS = ("models_1", "voice")  # a round's records, sized by partitions_unit.csv
 # Magic, sessions, commands, reject, margin, speaker flags, the roster's one id; each command's id and text NUL-ended,
 # padded to four; then a session: SESSION_HEAD, vad a bit a hop padded to four, its segments of samples, its windows.
-SPEAKER_ID_BYTES = 8  # spk_NNN, NUL: APP_SPEAKER_ID_BYTES
+SPEAKER_ID_BYTES = 10  # spk_, 3 to 5 digits, NUL: APP_SPEAKER_ID_BYTES
 LISTEN_HEAD = struct.Struct(f"<4sHHHHHxx{SPEAKER_ID_BYTES}s")
 LISTEN_MAGIC = b"SRLS"
 SPEAKER_ON, SPEAKER_AFRESH = 1, 2  # check on; voiceprint erased first (KEHOACH 3.17)

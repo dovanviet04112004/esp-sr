@@ -1246,7 +1246,7 @@ typedef struct {
     int32_t value;
     device_cmd_stream_t stream;
     char text[513];
-    char speaker_id[8];
+    char speaker_id[10];
     device_cmd_capture_mode_t capture_mode;
     int64_t utc_ms;
     char ssid[129];
@@ -1445,7 +1445,7 @@ static inline void device_cmd_write(const device_cmd_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_DEVICE_CMD_TEXT_MAX_BYTES 1053 // no string escaped
+#define GEN_DEVICE_CMD_TEXT_MAX_BYTES 1055 // no string escaped
 
 typedef enum {
     EVENT_KIND_WAKE = 0,
@@ -1496,7 +1496,7 @@ typedef struct {
     char code[33];
     int16_t doa_deg;
     int16_t speaker_permille;
-    char speaker_id[8];
+    char speaker_id[10];
     uint8_t enrol_count;
     uint32_t boot;
     uint32_t capture_seq;
@@ -1770,7 +1770,7 @@ static inline void event_write(const event_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_EVENT_TEXT_MAX_BYTES 385 // no string escaped
+#define GEN_EVENT_TEXT_MAX_BYTES 387 // no string escaped
 
 typedef struct {
     char kind[13];
@@ -4615,7 +4615,7 @@ static inline void sample_result_write(const sample_result_t *in, gen_json_out_t
 #define GEN_SAMPLE_RESULT_TEXT_MAX_BYTES 317 // no string escaped
 
 typedef struct {
-    char id[8];
+    char id[10];
     char name[125];
     bool enrolled;
 } speaker_roster_speakers_item_t;
@@ -4687,7 +4687,7 @@ typedef struct {
     bool check;
     speaker_roster_speakers_item_t speakers[8];
     uint8_t speakers_count;
-    char enrolling_id[8];
+    char enrolling_id[10];
     uint8_t enrol_count;
     bool has_enrolling_id;
     bool has_enrol_count;
@@ -4806,10 +4806,10 @@ static inline void speaker_roster_write(const speaker_roster_t *in, gen_json_out
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_SPEAKER_ROSTER_TEXT_MAX_BYTES 1480 // no string escaped
+#define GEN_SPEAKER_ROSTER_TEXT_MAX_BYTES 1498 // no string escaped
 
 typedef struct {
-    char id[8];
+    char id[10];
     char name[125];
 } speaker_set_speakers_item_t;
 
@@ -4947,7 +4947,7 @@ static inline void speaker_set_write(const speaker_set_t *in, gen_json_out_t *ou
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_SPEAKER_SET_TEXT_MAX_BYTES 1257 // no string escaped
+#define GEN_SPEAKER_SET_TEXT_MAX_BYTES 1273 // no string escaped
 
 typedef enum {
     STATUS_STATE_ONLINE = 0,

@@ -23,10 +23,10 @@ export const speakerRosterSchema = z.strictObject({
   version: z.number().int().min(0).max(2147483647),
   check: z.boolean(),
   speakers: z.array(z.strictObject({
-    id: z.string().max(7).regex(new RegExp("^spk_[0-9]{3}$", "u")),
+    id: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")),
     name: z.string().min(1).max(31),
     enrolled: z.boolean(),
   })).min(0).max(8),
-  enrollingId: z.string().max(7).regex(new RegExp("^spk_[0-9]{3}$", "u")).optional(),
+  enrollingId: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")).optional(),
   enrolCount: z.number().int().min(0).max(255).optional(),
 }) satisfies z.ZodType<SpeakerRosterPayload>;

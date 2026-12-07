@@ -18,7 +18,7 @@
         "additionalProperties": false,
         "required": ["id", "name"],
         "properties": {
-          "id": {"type": "string", "pattern": "^spk_[0-9]{3}$", "maxLength": 7},
+          "id": {"type": "string", "pattern": "^spk_[0-9]{3,5}$", "maxLength": 9},
           "name": {"type": "string", "minLength": 1, "maxLength": 31}
         }
       }

@@ -34,7 +34,7 @@ export const eventSchema = z.strictObject({
   code: z.string().max(32).regex(new RegExp("^[A-Z0-9_]{1,32}$", "u")).optional(),
   doaDeg: z.number().int().min(-1).max(180).optional(),
   speakerPermille: z.number().int().min(-1000).max(1000).optional(),
-  speakerId: z.string().max(7).regex(new RegExp("^spk_[0-9]{3}$", "u")).optional(),
+  speakerId: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")).optional(),
   enrolCount: z.number().int().min(1).max(255).optional(),
   boot: z.number().int().min(0).max(4294967295).optional(),
   captureSeq: z.number().int().min(0).max(4294967295).optional(),

@@ -76,8 +76,8 @@
     },
     "speakerId": {
       "type": "string",
-      "pattern": "^spk_[0-9]{3}$",
-      "maxLength": 7
+      "pattern": "^spk_[0-9]{3,5}$",
+      "maxLength": 9
     },
     "captureMode": {
       "enum": [
