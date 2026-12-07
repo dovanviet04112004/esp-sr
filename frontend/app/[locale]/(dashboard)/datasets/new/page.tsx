@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, Combobox, Input, LayerCard, Select, Textarea } from "@cloudflare/kumo";
+import { Banner, Button, Combobox, Input, LayerCard, Tabs, Textarea } from "@cloudflare/kumo";
 import { SnowflakeIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
@@ -26,12 +26,16 @@ import type { Page } from "@/lib/socket";
 // The api's own rule for a name, so the folder <name>_v<N> fits what a worker accepts.
 const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 const KINDS: PhraseKind[] = ["WAKE", "COMMAND"];
+const ALL_KINDS = "ALL";
+// A name to start from, so the split shows before anyone types one; their own replaces it for good.
+const SUGGESTED: Record<string, string> = { [ALL_KINDS]: "voice", WAKE: "wake", COMMAND: "command" };
 const PICK_MAX = 200;
 const PERCENT = 100;
 
 interface Choice {
   value: string;
   label: string;
+  chip?: string; // shorter than label once chosen
 }
 
 interface Draft {
@@ -47,7 +51,7 @@ interface Draft {
 }
 
 const EMPTY: Draft = {
-  name: "",
+  name: SUGGESTED[ALL_KINDS],
   note: "",
   kinds: [],
   phrases: [],
@@ -105,7 +109,7 @@ function ManyPicker({
         <Combobox.TriggerMultipleWithInput
           className="w-full"
           placeholder={placeholder}
-          renderItem={(one: Choice) => <Combobox.Chip key={one.value}>{one.label}</Combobox.Chip>}
+          renderItem={(one: Choice) => <Combobox.Chip key={one.value}>{one.chip ?? one.label}</Combobox.Chip>}
         />
         <Combobox.Content className="max-h-72 overflow-y-auto">
           <Combobox.Empty>{common("noMatch")}</Combobox.Empty>
@@ -135,7 +139,9 @@ function NewDataset() {
   useCrumb(t("newCrumb"));
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const filled = useRef(false);
+  const named = useRef(false);
   const set = (part: Partial<Draft>) => setDraft((held) => ({ ...held, ...part }));
+  const kind = draft.kinds.length === 1 ? draft.kinds[0] : ALL_KINDS;
 
   const phrases = useQuery({
     queryKey: ["phrases", "pick"],
@@ -152,21 +158,33 @@ function NewDataset() {
   });
   const phraseChoices = useMemo(
     () =>
-      (phrases.data?.rows ?? []).map((one) => ({
-        value: one.id,
-        label: one.text,
-      })),
-    [phrases.data],
+      (phrases.data?.rows ?? [])
+        .filter((one) => kind === ALL_KINDS || one.kind === kind)
+        .map((one) => ({
+          value: one.id,
+          label: t("pickCount", { label: one.text, accepted: one.accepted }),
+          chip: one.text,
+        })),
+    [phrases.data, kind, t],
   );
+  const kindOf = useMemo(() => new Map((phrases.data?.rows ?? []).map((one) => [one.id, one.kind as string])), [phrases.data]);
+  const chooseKind = (next: string) =>
+    setDraft((held) => ({
+      ...held,
+      kinds: next === ALL_KINDS ? [] : [next],
+      name: named.current ? held.name : SUGGESTED[next],
+      phrases: next === ALL_KINDS ? held.phrases : held.phrases.filter((one) => kindOf.get(one.value) === next),
+    }));
   const speakerChoices = useMemo(
     () =>
       (speakers.data?.rows ?? [])
         .filter((one) => one.erasedAt === null)
         .map((one) => ({
           value: one.id,
-          label: one.name ? `${one.name} · ${one.code}` : one.code,
+          label: t("pickCount", { label: one.name ? `${one.name} · ${one.code}` : one.code, accepted: one.accepted }),
+          chip: one.name ? `${one.name} · ${one.code}` : one.code,
         })),
-    [speakers.data],
+    [speakers.data, t],
   );
 
   // A new version starts from the filter its last version was frozen with.
@@ -176,6 +194,7 @@ function NewDataset() {
       return;
     }
     filled.current = true;
+    named.current = true;
     setDraft({
       name: held.name,
       note: held.note ?? "",
@@ -224,7 +243,11 @@ function NewDataset() {
     placeholderData: keepPreviousData,
   });
   const shown = asked !== "" ? preview.data : undefined;
-  const items = shown?.roles.reduce((sum, one) => sum + one.items, 0) ?? 0;
+  const total = (shown?.roles ?? []).reduce(
+    (sum, one) => ({ ...sum, items: sum.items + one.items, speakers: sum.speakers + one.speakers, seconds: sum.seconds + one.seconds }),
+    { role: "TRAIN" as const, items: 0, speakers: 0, seconds: 0 },
+  );
+  const items = total.items;
 
   const freeze = useMutation({
     mutationFn: () => api<DatasetDetail>("/datasets", { method: "POST", json: body }),
@@ -255,6 +278,10 @@ function NewDataset() {
               <div className="flex flex-col gap-4">
                 <p className="m-0 font-mono text-sm">{shown.folder}</p>
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  <li className="flex flex-col border-b border-kumo-hairline pb-2">
+                    <span className="font-semibold">{t("previewTotal")}</span>
+                    <span className="text-sm text-kumo-subtle tabular-nums">{roleLine(total)}</span>
+                  </li>
                   {DATASET_ROLES.map((role) => {
                     const one = shown.roles.find((row) => row.role === role);
                     return one ? (
@@ -299,30 +326,23 @@ function NewDataset() {
               spellCheck={false}
               description={t("nameHint")}
               error={nameBad ? t("nameBad") : undefined}
-              onChange={(event) =>
-                set({
-                  name: event.target.value.toLowerCase().replace(/\s+/g, "_"),
-                })
-              }
+              onChange={(event) => {
+                named.current = true;
+                set({ name: event.target.value.toLowerCase().replace(/\s+/g, "_") });
+              }}
             />
             <Textarea label={optional(t("note"))} rows={2} value={draft.note} onChange={(event) => set({ note: event.target.value })} />
           </Section>
           <Section title={t("pickTitle")} lead={t("pickLead")}>
-            <Select
-              label={t("kinds")}
-              multiple
-              value={draft.kinds}
-              placeholder={t("all")}
-              onValueChange={(next) => set({ kinds: (next as string[] | null) ?? [] })}
-              renderValue={(held: string[]) => (held.length ? held.map((one) => t(`kind_${one}` as never)).join(", ") : t("all"))}
-              className="w-full"
-            >
-              {KINDS.map((one) => (
-                <Select.Option key={one} value={one}>
-                  {t(`kind_${one}`)}
-                </Select.Option>
-              ))}
-            </Select>
+            <div className="flex min-w-0 flex-col gap-1.5 @lg:col-span-2">
+              <span className="font-medium text-kumo-default">{t("kinds")}</span>
+              <Tabs
+                variant="segmented"
+                value={kind}
+                onValueChange={chooseKind}
+                tabs={[ALL_KINDS, ...KINDS].map((one) => ({ value: one, label: one === ALL_KINDS ? t("all") : t(`kind_${one}`) }))}
+              />
+            </div>
             <ManyPicker
               label={t("phrases")}
               choices={phraseChoices}
