@@ -12,6 +12,7 @@ import { commandSetSchema } from "./command_set.js";
 import { detectionsSchema } from "./detections.js";
 import { deviceCmdSchema } from "./device_cmd.js";
 import { eventSchema } from "./event.js";
+import { hardwareSchema } from "./hardware.js";
 import { heartbeatSchema } from "./heartbeat.js";
 import { otaManifestSchema } from "./ota_manifest.js";
 import { recordSchema } from "./record.js";
@@ -33,6 +34,7 @@ export const TELEMETRY_SAMPLES = 10;
 
 export type TopicId =
   | "status"
+  | "hardware"
   | "heartbeat"
   | "telemetry"
   | "event"
@@ -69,6 +71,7 @@ export interface Topic {
 
 export const TOPICS = {
   status: { id: "status", path: "sr/{deviceId}/up/status", direction: "up", qos: 1, retain: true, will: true, schema: statusSchema },
+  hardware: { id: "hardware", path: "sr/{deviceId}/up/hardware", direction: "up", qos: 1, retain: true, will: false, schema: hardwareSchema },
   heartbeat: { id: "heartbeat", path: "sr/{deviceId}/up/heartbeat", direction: "up", qos: 0, retain: false, will: false, schema: heartbeatSchema },
   telemetry: { id: "telemetry", path: "sr/{deviceId}/up/telemetry", direction: "up", qos: 0, retain: false, will: false, schema: telemetrySchema },
   event: { id: "event", path: "sr/{deviceId}/up/event", direction: "up", qos: 1, retain: false, will: false, schema: eventSchema },

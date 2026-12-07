@@ -130,6 +130,32 @@ class Event(TypedDict):
     saved: NotRequired[bool]
     ts: NotRequired[int]
 
+
+
+class HardwarePartsItem(TypedDict):
+    kind: str
+    model: str
+    count: int
+    up: bool
+
+
+
+class HardwarePinsItem(TypedDict):
+    name: str
+    gpio: int
+    part: str
+
+
+
+class Hardware(TypedDict):
+    deviceId: str
+    chip: str
+    board: str
+    flashBytes: NotRequired[int]
+    psramBytes: NotRequired[int]
+    parts: list[HardwarePartsItem]
+    pins: list[HardwarePinsItem]
+
 HeartbeatResetReason = Literal['UNKNOWN', 'POWERON', 'EXT', 'SW', 'PANIC', 'INT_WDT', 'TASK_WDT', 'WDT', 'DEEPSLEEP', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'EFUSE', 'PWR_GLITCH', 'CPU_LOCKUP']
 
 
@@ -828,6 +854,45 @@ SCHEMAS: dict[str, dict] = {
                {'if': {'properties': {'kind': {'const': 'ERROR'}}}, 'then': {'required': ['code']}},
                {'if': {'properties': {'kind': {'const': 'CAPTURE'}}},
                 'then': {'required': ['boot', 'captureSeq', 'imageBytes', 'saved']}}]},
+    'hardware': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/hardware',
+     'title': 'hardware',
+     'description': 'What a board is made of and where each part sits, sent retained on every connect after '
+                    'up/status (KEHOACH 10.6).',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['deviceId', 'chip', 'board', 'parts', 'pins'],
+     'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
+                    'chip': {'type': 'string', 'pattern': '^esp32[a-z0-9]{0,8}$', 'maxLength': 13},
+                    'board': {'type': 'string', 'pattern': '^[A-Z]$', 'maxLength': 1},
+                    'flashBytes': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                    'psramBytes': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                    'parts': {'type': 'array',
+                              'maxItems': 16,
+                              'items': {'type': 'object',
+                                        'additionalProperties': False,
+                                        'required': ['kind', 'model', 'count', 'up'],
+                                        'properties': {'kind': {'type': 'string',
+                                                                'pattern': '^[a-z][a-z0-9_]{1,11}$',
+                                                                'maxLength': 12},
+                                                       'model': {'type': 'string',
+                                                                 'pattern': '^[A-Za-z0-9 ._+-]{1,20}$',
+                                                                 'maxLength': 20},
+                                                       'count': {'type': 'integer', 'minimum': 1, 'maximum': 8},
+                                                       'up': {'type': 'boolean',
+                                                              'description': 'Its driver came up at boot.'}}}},
+                    'pins': {'type': 'array',
+                             'maxItems': 40,
+                             'items': {'type': 'object',
+                                       'additionalProperties': False,
+                                       'required': ['name', 'gpio', 'part'],
+                                       'properties': {'name': {'type': 'string',
+                                                               'pattern': '^[A-Z][A-Z0-9_]{1,11}$',
+                                                               'maxLength': 12},
+                                                      'gpio': {'type': 'integer', 'minimum': 0, 'maximum': 63},
+                                                      'part': {'type': 'string',
+                                                               'pattern': '^[a-z][a-z0-9_]{1,11}$',
+                                                               'maxLength': 12}}}}}},
     'heartbeat': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/heartbeat',
      'title': 'heartbeat',

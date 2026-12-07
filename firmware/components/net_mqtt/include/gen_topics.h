@@ -21,29 +21,30 @@ extern "C" {
 
 typedef enum {
     GEN_TOPIC_STATUS = 0,
-    GEN_TOPIC_HEARTBEAT = 1,
-    GEN_TOPIC_TELEMETRY = 2,
-    GEN_TOPIC_EVENT = 3,
-    GEN_TOPIC_CMD = 4,
-    GEN_TOPIC_COMMANDS = 5,
-    GEN_TOPIC_SPEAKERS = 6,
-    GEN_TOPIC_ROSTER = 7,
-    GEN_TOPIC_IMAGE = 8,
-    GEN_TOPIC_DETECTIONS = 9,
-    GEN_TOPIC_SENSORS = 10,
-    GEN_TOPIC_NOTE = 11,
-    GEN_TOPIC_RECORD = 12,
-    GEN_TOPIC_ACK = 13,
-    GEN_TOPIC_OTA = 14,
-    GEN_TOPIC_CLAIM_ASK = 15,
-    GEN_TOPIC_CLAIM_OFFER = 16,
-    GEN_TOPIC_TICKET = 17,
-    GEN_TOPIC_RECORDER_ASK = 18,
-    GEN_TOPIC_RECORDER_ANSWER = 19,
-    GEN_TOPIC_SAMPLE_PLAN = 20,
-    GEN_TOPIC_SAMPLE_RESULT = 21,
-    GEN_TOPIC_WIFI = 22,
-    GEN_TOPIC_COUNT = 23,
+    GEN_TOPIC_HARDWARE = 1,
+    GEN_TOPIC_HEARTBEAT = 2,
+    GEN_TOPIC_TELEMETRY = 3,
+    GEN_TOPIC_EVENT = 4,
+    GEN_TOPIC_CMD = 5,
+    GEN_TOPIC_COMMANDS = 6,
+    GEN_TOPIC_SPEAKERS = 7,
+    GEN_TOPIC_ROSTER = 8,
+    GEN_TOPIC_IMAGE = 9,
+    GEN_TOPIC_DETECTIONS = 10,
+    GEN_TOPIC_SENSORS = 11,
+    GEN_TOPIC_NOTE = 12,
+    GEN_TOPIC_RECORD = 13,
+    GEN_TOPIC_ACK = 14,
+    GEN_TOPIC_OTA = 15,
+    GEN_TOPIC_CLAIM_ASK = 16,
+    GEN_TOPIC_CLAIM_OFFER = 17,
+    GEN_TOPIC_TICKET = 18,
+    GEN_TOPIC_RECORDER_ASK = 19,
+    GEN_TOPIC_RECORDER_ANSWER = 20,
+    GEN_TOPIC_SAMPLE_PLAN = 21,
+    GEN_TOPIC_SAMPLE_RESULT = 22,
+    GEN_TOPIC_WIFI = 23,
+    GEN_TOPIC_COUNT = 24,
     GEN_TOPIC_NONE = GEN_TOPIC_COUNT,
 } gen_topic_id_t;
 
@@ -58,6 +59,7 @@ typedef struct {
 
 static const gen_topic_info_t GEN_TOPIC_INFO[GEN_TOPIC_COUNT] = {
     [GEN_TOPIC_STATUS] = {"sr/", "/up/status", 1, true, true, true},
+    [GEN_TOPIC_HARDWARE] = {"sr/", "/up/hardware", 1, true, true, false},
     [GEN_TOPIC_HEARTBEAT] = {"sr/", "/up/heartbeat", 0, false, true, false},
     [GEN_TOPIC_TELEMETRY] = {"sr/", "/up/telemetry", 0, false, true, false},
     [GEN_TOPIC_EVENT] = {"sr/", "/up/event", 1, false, true, false},
@@ -125,6 +127,14 @@ static inline gen_topic_id_t gen_topic_match(const char *topic, size_t len, cons
 static inline bool gen_topic_status(const char *device_id, char *out, size_t cap)
 {
     return gen_topic_build(GEN_TOPIC_STATUS, device_id, out, cap);
+}
+
+/** gen_topic_build fixed to GEN_TOPIC_HARDWARE.
+ *  @ctx any | non-blocking | caller owns out
+ */
+static inline bool gen_topic_hardware(const char *device_id, char *out, size_t cap)
+{
+    return gen_topic_build(GEN_TOPIC_HARDWARE, device_id, out, cap);
 }
 
 /** gen_topic_build fixed to GEN_TOPIC_HEARTBEAT.

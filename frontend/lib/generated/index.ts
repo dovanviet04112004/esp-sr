@@ -12,6 +12,7 @@ export * from "./detections";
 export * from "./device_cmd";
 export * from "./event";
 export * from "./features";
+export * from "./hardware";
 export * from "./heartbeat";
 export * from "./ota_manifest";
 export * from "./record";

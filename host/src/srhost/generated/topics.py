@@ -26,6 +26,7 @@ class Topic:
 
 TOPICS = (
     Topic("status", "sr/{deviceId}/up/status", "up", 1, True, "status", True),
+    Topic("hardware", "sr/{deviceId}/up/hardware", "up", 1, True, "hardware", False),
     Topic("heartbeat", "sr/{deviceId}/up/heartbeat", "up", 0, False, "heartbeat", False),
     Topic("telemetry", "sr/{deviceId}/up/telemetry", "up", 0, False, "telemetry", False),
     Topic("event", "sr/{deviceId}/up/event", "up", 1, False, "event", False),

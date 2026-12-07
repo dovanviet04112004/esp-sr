@@ -1772,6 +1772,303 @@ static inline void event_write(const event_t *in, gen_json_out_t *out)
 
 #define GEN_EVENT_TEXT_MAX_BYTES 385 // no string escaped
 
+typedef struct {
+    char kind[13];
+    char model[21];
+    uint8_t count;
+    bool up;
+} hardware_parts_item_t;
+
+/** Fill out from a parsed hardware_parts object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool hardware_parts_item_from_json(const cJSON *root, hardware_parts_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "kind");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->kind)) { return false; }
+        strcpy(out->kind, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "model");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->model)) { return false; }
+        strcpy(out->model, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "count");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 8.0) { return false; }
+        out->count = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "up");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->up = cJSON_IsTrue(item);
+    }
+    return true;
+}
+
+/** Build the JSON object of one hardware_parts for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *hardware_parts_item_to_json(const hardware_parts_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "kind", in->kind);
+    cJSON_AddStringToObject(root, "model", in->model);
+    cJSON_AddNumberToObject(root, "count", (double) in->count);
+    cJSON_AddBoolToObject(root, "up", in->up);
+    return root;
+}
+
+/** Print one hardware_parts as hardware_parts_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void hardware_parts_item_write(const hardware_parts_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "kind");
+    gen_json_text(out, in->kind);
+    gen_json_key(out, &first, "model");
+    gen_json_text(out, in->model);
+    gen_json_key(out, &first, "count");
+    gen_json_int(out, (int64_t) in->count);
+    gen_json_key(out, &first, "up");
+    gen_json_bool(out, in->up);
+    gen_json_put(out, "}", 1);
+}
+
+typedef struct {
+    char name[13];
+    uint8_t gpio;
+    char part[13];
+} hardware_pins_item_t;
+
+/** Fill out from a parsed hardware_pins object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool hardware_pins_item_from_json(const cJSON *root, hardware_pins_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "name");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->name)) { return false; }
+        strcpy(out->name, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "gpio");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 63.0) { return false; }
+        out->gpio = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "part");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->part)) { return false; }
+        strcpy(out->part, item->valuestring);
+    }
+    return true;
+}
+
+/** Build the JSON object of one hardware_pins for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *hardware_pins_item_to_json(const hardware_pins_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "name", in->name);
+    cJSON_AddNumberToObject(root, "gpio", (double) in->gpio);
+    cJSON_AddStringToObject(root, "part", in->part);
+    return root;
+}
+
+/** Print one hardware_pins as hardware_pins_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void hardware_pins_item_write(const hardware_pins_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "name");
+    gen_json_text(out, in->name);
+    gen_json_key(out, &first, "gpio");
+    gen_json_int(out, (int64_t) in->gpio);
+    gen_json_key(out, &first, "part");
+    gen_json_text(out, in->part);
+    gen_json_put(out, "}", 1);
+}
+
+typedef struct {
+    char device_id[33];
+    char chip[14];
+    char board[2];
+    uint32_t flash_bytes;
+    uint32_t psram_bytes;
+    hardware_parts_item_t parts[16];
+    uint8_t parts_count;
+    hardware_pins_item_t pins[40];
+    uint8_t pins_count;
+    bool has_flash_bytes;
+    bool has_psram_bytes;
+} hardware_t;
+
+/** Fill out from a parsed hardware object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool hardware_from_json(const cJSON *root, hardware_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "deviceId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->device_id)) { return false; }
+        strcpy(out->device_id, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "chip");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->chip)) { return false; }
+        strcpy(out->chip, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "board");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->board)) { return false; }
+        strcpy(out->board, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "flashBytes");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->flash_bytes = (uint32_t) item->valuedouble;
+        out->has_flash_bytes = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "psramBytes");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->psram_bytes = (uint32_t) item->valuedouble;
+        out->has_psram_bytes = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "parts");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 16) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!hardware_parts_item_from_json(el, &out->parts[out->parts_count])) { return false; }
+            out->parts_count++;
+        }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "pins");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 40) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!hardware_pins_item_from_json(el, &out->pins[out->pins_count])) { return false; }
+            out->pins_count++;
+        }
+    }
+    return true;
+}
+
+/** Build the JSON object of one hardware for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *hardware_to_json(const hardware_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "deviceId", in->device_id);
+    cJSON_AddStringToObject(root, "chip", in->chip);
+    cJSON_AddStringToObject(root, "board", in->board);
+    if (in->has_flash_bytes) {
+        cJSON_AddNumberToObject(root, "flashBytes", (double) in->flash_bytes);
+    }
+    if (in->has_psram_bytes) {
+        cJSON_AddNumberToObject(root, "psramBytes", (double) in->psram_bytes);
+    }
+    cJSON *parts_arr = cJSON_AddArrayToObject(root, "parts");
+    for (int i = 0; parts_arr != NULL && i < in->parts_count; i++) {
+        cJSON_AddItemToArray(parts_arr, hardware_parts_item_to_json(&in->parts[i]));
+    }
+    cJSON *pins_arr = cJSON_AddArrayToObject(root, "pins");
+    for (int i = 0; pins_arr != NULL && i < in->pins_count; i++) {
+        cJSON_AddItemToArray(pins_arr, hardware_pins_item_to_json(&in->pins[i]));
+    }
+    return root;
+}
+
+/** Print one hardware as hardware_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void hardware_write(const hardware_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "chip");
+    gen_json_text(out, in->chip);
+    gen_json_key(out, &first, "board");
+    gen_json_text(out, in->board);
+    if (in->has_flash_bytes) {
+        gen_json_key(out, &first, "flashBytes");
+        gen_json_int(out, (int64_t) in->flash_bytes);
+    }
+    if (in->has_psram_bytes) {
+        gen_json_key(out, &first, "psramBytes");
+        gen_json_int(out, (int64_t) in->psram_bytes);
+    }
+    gen_json_key(out, &first, "parts");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->parts_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        hardware_parts_item_write(&in->parts[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "pins");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->pins_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        hardware_pins_item_write(&in->pins[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_HARDWARE_TEXT_MAX_BYTES 3605 // no string escaped
+
 typedef enum {
     HEARTBEAT_RESET_REASON_UNKNOWN = 0,
     HEARTBEAT_RESET_REASON_POWERON = 1,
