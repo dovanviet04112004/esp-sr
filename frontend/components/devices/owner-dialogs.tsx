@@ -10,13 +10,15 @@ import { shownInline, useNotify } from "@/components/ui/notify";
 import { api, ApiError } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { reachOf } from "@/lib/format";
-import { DEVICE_KEYS, type DeviceRow } from "@/lib/socket";
+import { DEVICE_KEYS, PROJECT_KEYS, type DeviceRow } from "@/lib/socket";
 
-import { CHIP_NAME } from "./shared";
+import { useProjects } from "./shared";
 
 const NOBODY = "";
 // The owner choice that leaves each board's owner as it is, beside "nobody" which clears it.
 const KEEP = "keep";
+// The project choice that sends none, so each board goes to the project its firmware reports (KEHOACH 10.6).
+const REPORTED = "";
 
 interface Owner {
   id: string;
@@ -25,43 +27,14 @@ interface Owner {
   phone: string | null;
 }
 
-/** Chip and board kind, set together; empty leaves the board's own value alone. */
-function ChipFields({
-  chip,
-  board,
-  onChip,
-  onBoard,
-  blank,
-}: {
-  chip: string;
-  board: string;
-  onChip: (next: string) => void;
-  onBoard: (next: string) => void;
-  /** What the empty chip choice reads as. */
-  blank?: string;
-}) {
-  const t = useTranslations("devices");
-  return (
-    <div className="grid items-start gap-3 sm:grid-cols-2">
-      <Select
-        label={t("chip")}
-        value={chip}
-        onValueChange={(next) => onChip(String(next ?? ""))}
-        items={{ "": blank ?? t("chipUnknown"), ...CHIP_NAME }}
-        className="w-full"
-      />
-      <Input label={t("board")} description={t("boardHint")} value={board} onChange={(e) => onBoard(e.target.value)} />
-    </div>
-  );
-}
-
 function useOwnerItems(open: boolean): Record<string, string> {
   const t = useTranslations("devices");
   const owners = useQuery({ queryKey: ["devices", "owners"], queryFn: () => api<Owner[]>("/devices/owners"), enabled: open });
   return { [NOBODY]: t("ownerNone"), ...Object.fromEntries((owners.data ?? []).map((one) => [one.id, `${one.name} · ${reachOf(one)}`])) };
 }
 
-/** Take the chosen waiting boards in at once, with one owner for the batch if they belong to one user. */
+/** Take the chosen waiting boards in at once, with one owner for the batch if they belong to one user; they join the
+ *  project they report unless one is picked, and get its defaults at once (KEHOACH 10.6). */
 export function AcceptDevices({
   chosen,
   open,
@@ -79,9 +52,10 @@ export function AcceptDevices({
   const notify = useNotify();
   const faultOf = useFault();
   const items = useOwnerItems(open);
+  const projects = useProjects(open);
   const [ownerId, setOwnerId] = useState(NOBODY);
-  const [chip, setChip] = useState("");
-  const [board, setBoard] = useState("");
+  const [projectId, setProjectId] = useState(REPORTED);
+  const reported = [...new Set(chosen.map((one) => one.project?.name ?? ""))];
   const accept = useMutation({
     mutationFn: () =>
       api<DeviceRow[]>("/devices/accept", {
@@ -89,12 +63,12 @@ export function AcceptDevices({
         json: {
           deviceIds: chosen.map((one) => one.deviceId),
           ...(ownerId ? { ownerId } : {}),
-          ...(chip ? { chip } : {}),
-          ...(board.trim() ? { board: board.trim() } : {}),
+          ...(projectId ? { projectId } : {}),
         },
       }),
     onSuccess: (taken) => {
       void cache.invalidateQueries({ queryKey: ["devices"] });
+      void cache.invalidateQueries({ queryKey: PROJECT_KEYS.all });
       notify.done(t("accepted", { count: taken.length }));
       onDone();
       onOpenChange(false);
@@ -110,7 +84,17 @@ export function AcceptDevices({
           <div className="flex flex-col gap-4">
             <p className="m-0 line-clamp-3 font-mono text-sm text-kumo-subtle">{chosen.map((one) => one.deviceId).join(", ")}</p>
             <Select label={t("owner")} value={ownerId} onValueChange={(next) => setOwnerId(String(next ?? NOBODY))} items={items} className="w-full" />
-            <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} />
+            <Select
+              label={t("project")}
+              description={t("projectAcceptHint")}
+              value={projectId}
+              onValueChange={(next) => setProjectId(String(next ?? REPORTED))}
+              items={{
+                [REPORTED]: reported.length === 1 && reported[0] ? t("projectReportedNamed", { name: reported[0] }) : t("projectReported"),
+                ...Object.fromEntries((projects.data ?? []).map((one) => [one.id, one.name])),
+              }}
+              className="w-full"
+            />
             {accept.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(accept.error)} /> : null}
           </div>
         </LayerDialog.Body>
@@ -124,7 +108,7 @@ export function AcceptDevices({
   );
 }
 
-/** Rename a board and set or clear its owner. */
+/** Rename a board, set or clear its owner, and move it to another project; chip and kind are what the board reports. */
 export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations("devices");
   const common = useTranslations("common");
@@ -132,25 +116,21 @@ export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; 
   const notify = useNotify();
   const faultOf = useFault();
   const items = useOwnerItems(open);
+  const projects = useProjects(open);
   const [name, setName] = useState(device.name ?? "");
   const [ownerId, setOwnerId] = useState(device.owner?.id ?? NOBODY);
-  const [chip, setChip] = useState(device.chip ?? "");
-  const [board, setBoard] = useState(device.board ?? "");
+  const [projectId, setProjectId] = useState(device.project?.id ?? NOBODY);
   const save = useMutation({
     mutationFn: () =>
       api<DeviceRow>(`/devices/${device.deviceId}`, {
         method: "PATCH",
-        json: {
-          name: name.trim() || null,
-          ownerId: ownerId || null,
-          ...(chip ? { chip } : {}),
-          ...(board.trim() ? { board: board.trim() } : {}),
-        },
+        json: { name: name.trim() || null, ownerId: ownerId || null, projectId: projectId || null },
       }),
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: DEVICE_KEYS.one(device.deviceId) });
       void cache.invalidateQueries({ queryKey: DEVICE_KEYS.lists });
       void cache.invalidateQueries({ queryKey: DEVICE_KEYS.counts });
+      void cache.invalidateQueries({ queryKey: PROJECT_KEYS.all });
       notify.done(t("saved"));
       onOpenChange(false);
     },
@@ -164,7 +144,17 @@ export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; 
           <div className="flex flex-col gap-4">
             <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
             <Select label={t("owner")} value={ownerId} onValueChange={(next) => setOwnerId(String(next ?? NOBODY))} items={items} className="w-full" />
-            <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} />
+            <Select
+              label={t("project")}
+              value={projectId}
+              onValueChange={(next) => setProjectId(String(next ?? NOBODY))}
+              items={{
+                [NOBODY]: t("projectNone"),
+                ...(device.project ? { [device.project.id]: device.project.name } : {}),
+                ...Object.fromEntries((projects.data ?? []).map((one) => [one.id, one.name])),
+              }}
+              className="w-full"
+            />
             {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} /> : null}
           </div>
         </LayerDialog.Body>
@@ -178,7 +168,7 @@ export function EditDevice({ device, open, onOpenChange }: { device: DeviceRow; 
   );
 }
 
-/** Give the chosen boards one owner, chip or board kind; a field left as it is changes nothing (KEHOACH 10.6). */
+/** Give the chosen boards one owner, or none; left as it is, each keeps its own (KEHOACH 10.6). */
 export function EditDevices({
   chosen,
   open,
@@ -197,19 +187,11 @@ export function EditDevices({
   const faultOf = useFault();
   const owners = useOwnerItems(open);
   const [ownerId, setOwnerId] = useState(KEEP);
-  const [chip, setChip] = useState("");
-  const [board, setBoard] = useState("");
-  const unchanged = ownerId === KEEP && !chip && !board.trim();
   const save = useMutation({
     mutationFn: () =>
       api<{ updated: string[] }>("/devices/update-many", {
         method: "POST",
-        json: {
-          deviceIds: chosen.map((one) => one.deviceId),
-          ...(ownerId === KEEP ? {} : { ownerId: ownerId || null }),
-          ...(chip ? { chip } : {}),
-          ...(board.trim() ? { board: board.trim() } : {}),
-        },
+        json: { deviceIds: chosen.map((one) => one.deviceId), ownerId: ownerId || null },
       }),
     onSuccess: (done) => {
       void cache.invalidateQueries({ queryKey: ["devices"] });
@@ -234,12 +216,11 @@ export function EditDevices({
               items={{ [KEEP]: t("keepAsIs"), ...owners }}
               className="w-full"
             />
-            <ChipFields chip={chip} board={board} onChip={setChip} onBoard={setBoard} blank={t("keepAsIs")} />
             {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={save.isPending} disabled={unchanged} onClick={() => save.mutate()}>
+          <LayerDialog.Actions.Primary loading={save.isPending} disabled={ownerId === KEEP} onClick={() => save.mutate()}>
             {t("editManySubmit", { count: chosen.length })}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
@@ -382,5 +363,51 @@ export function SetConfig({ device, open, onOpenChange }: { device: DeviceRow; o
         </LayerDialog.Actions>
       </LayerDialog.Content>
     </LayerDialog.Root>
+  );
+}
+
+/** Take a board's broker ticket away: it goes back to Chờ nhận, its open session is cut, and it gets a new ticket when it
+ *  is taken in again (KEHOACH 10.6). */
+export function TicketReset({ device, open, onOpenChange }: { device: DeviceRow; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useTranslations("devices");
+  const common = useTranslations("common");
+  const cache = useQueryClient();
+  const notify = useNotify();
+  const faultOf = useFault();
+  const name = device.name ?? device.deviceId;
+  const reset = useMutation({
+    mutationFn: () => api<{ closed: boolean }>(`/devices/${device.deviceId}/ticket/reset`, { method: "POST" }),
+    onSuccess: (done) => {
+      void cache.invalidateQueries({ queryKey: ["devices"] });
+      void cache.invalidateQueries({ queryKey: PROJECT_KEYS.all });
+      notify.done(done.closed ? t("ticketResetClosed", { name }) : t("ticketResetDone", { name }));
+      onOpenChange(false);
+    },
+    onError: shownInline,
+  });
+  return (
+    <LayerDialog.Alert
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          reset.reset();
+        }
+        onOpenChange(next);
+      }}
+      dismissDisabled={reset.isPending}
+    >
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("ticketResetTitle", { name })}</LayerDialog.Title>
+        <LayerDialog.Description>{t("ticketResetWarn")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          {reset.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(reset.error)} /> : <span />}
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary variant="destructive" loading={reset.isPending} onClick={() => reset.mutate()}>
+            {t("ticketReset")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Alert>
   );
 }

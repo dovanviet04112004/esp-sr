@@ -22,6 +22,7 @@ import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { fold } from "@/lib/format";
 import { entriesFor, type Role } from "@/lib/nav";
+import { useReach } from "@/lib/socket";
 
 const KINDS = ["board", "commandSet", "account", "job", "trainingRun", "capture"] as const;
 
@@ -104,6 +105,7 @@ export function SearchTrigger({ onOpen }: { onOpen?: () => void }) {
 export function GlobalSearch({ role }: { role: Role }) {
   const t = useTranslations("search");
   const nav = useTranslations("nav");
+  const reach = useReach();
   const jobs = useTranslations("jobs");
   const format = useFormatter();
   const modelName = useModelName();
@@ -148,7 +150,7 @@ export function GlobalSearch({ role }: { role: Role }) {
 
   const piles = useMemo<Pile[]>(() => {
     const needle = fold(typed.trim());
-    const pages = entriesFor(role)
+    const pages = entriesFor(role, reach)
       .flatMap((group) => group.entries.flatMap((entry) => entry.members.map((member) => ({ entry, member }))))
       .map(({ entry, member }) => ({
         id: `page:${member.href}`,
@@ -191,7 +193,7 @@ export function GlobalSearch({ role }: { role: Role }) {
         };
       }),
     ].filter((pile) => pile.items.length > 0);
-  }, [typed, term, found.data, role, nav, t, jobs, format, modelName, captures, nameOf]);
+  }, [typed, term, found.data, role, reach, nav, t, jobs, format, modelName, captures, nameOf]);
 
   function go(item: Found): void {
     setOpen(false);

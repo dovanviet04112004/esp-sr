@@ -48,8 +48,6 @@ const kDayS = 86_400;
 const kE7 = 1e7;
 const kE1 = 10;
 const kOsmZoom = 17;
-// The kind of board that carries a camera (KEHOACH 2.1); others drop a capture order without a word.
-const kCameraBoard = "C";
 
 type Held = Record<string, unknown> | null;
 
@@ -361,7 +359,7 @@ export function SensorsCard({ device }: { device: DeviceDetail }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <BoardCard title={t("sensorsTitle")} summary={summary} at={device.sensorsAt} section="sensors">
+    <BoardCard title={t("sensorsTitle")} summary={device.sensors ? summary : t("sensorsNotYet")} at={device.sensorsAt} section="sensors">
       <SensorFacts sensors={device.sensors} />
     </BoardCard>
   );
@@ -522,16 +520,12 @@ export function EventsCard({ device }: { device: DeviceDetail }) {
 
 type Order = { path: "capture"; mode: "PHOTO" | "JOURNAL" } | { path: "time" };
 
-/** Whether the board's kind carries a camera, so picture orders mean something to it. */
-export function hasCamera(device: Pick<DeviceDetail, "board">): boolean {
-  return device.board === kCameraBoard;
-}
-
-/** Orders the board takes at once, a button each: a picture or a journal entry on a camera board, the clock for staff (KEHOACH 10.12). */
+/** Orders the board takes at once, a button each: a picture or a journal entry on a board with a camera, the clock for staff
+ *  (KEHOACH 10.6, 10.12). */
 export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: boolean }) {
   const t = useTranslations("devices");
   const notify = useNotify();
-  const camera = hasCamera(device);
+  const camera = device.features.includes("camera");
   const give = useMutation({
     mutationFn: (order: Order) =>
       api<{ sentAt: string }>(`/devices/${device.deviceId}/${order.path}`, {

@@ -36,10 +36,10 @@ export function Sidebar({ role }: { role: Role }) {
   const app = useTranslations("app");
   const roleName = useTranslations("roles");
   const here = usePathname();
-  const groups = entriesFor(role);
+  const counts = useDeviceCounts();
+  const groups = entriesFor(role, counts.data?.features ?? null);
   // A detail page belongs to the entry that owns it, so that entry stays lit.
   const current = entryOf(groups, here)?.href;
-  const counts = useDeviceCounts();
   const waiting = role === "USER" ? 0 : (counts.data?.pending ?? 0);
   const review = useReviewCount(role !== "USER").data ?? 0;
   const countOf = (entry: NavEntry) => (entry.badge === "pending" ? waiting : entry.badge === "review" ? review : 0);

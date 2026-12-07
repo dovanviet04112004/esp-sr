@@ -16,7 +16,7 @@ import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { cn } from "@/lib/cn";
-import { FEW_DEVICES, SAMPLE_KEYS, useDeviceCounts, useFewDevices, type DeviceRow, type Page } from "@/lib/socket";
+import { FEW_DEVICES, SAMPLE_KEYS, useDeviceCounts, useFewDevices, useReach, type DeviceRow, type Page } from "@/lib/socket";
 
 // The date in the header turns over with the day, not with the minute.
 const kClockMs = 60_000;
@@ -130,8 +130,9 @@ function Piles({ title, asked }: { title: string; asked: Asked[] }) {
   );
 }
 
-/** What waits on somebody: boards to take in, boards gone quiet, samples to hear, jobs running (KEHOACH 10.12). */
-function AttentionCard({ staff }: { staff: boolean }) {
+/** What waits on somebody: boards to take in, boards gone quiet, samples to hear, jobs running (KEHOACH 10.12); samples
+ *  only where a board records them (KEHOACH 10.6). */
+function AttentionCard({ staff, samples }: { staff: boolean; samples: boolean }) {
   const t = useTranslations("overview");
   const devices = useTranslations("devices");
   const jobs = useTranslations("jobs");
@@ -144,7 +145,7 @@ function AttentionCard({ staff }: { staff: boolean }) {
   const offlineBoards = useFewDevices("offline");
   const review = useQuery({
     queryKey: SAMPLE_KEYS.list("status=REVIEW&home"),
-    enabled: staff,
+    enabled: staff && samples,
     queryFn: () => api<Page<SampleRow>>(`/samples?status=REVIEW&take=${FEW_DEVICES}`),
     refetchInterval: kRereadMs,
   });
@@ -185,7 +186,7 @@ function AttentionCard({ staff }: { staff: boolean }) {
         full: "/devices?show=offline",
       }),
     },
-    ...(staff
+    ...(staff && samples
       ? [
           {
             key: "review" as const,
@@ -207,6 +208,10 @@ function AttentionCard({ staff }: { staff: boolean }) {
                 }
               : null,
           },
+        ]
+      : []),
+    ...(staff
+      ? [
           {
             key: "running" as const,
             query: running,
@@ -285,13 +290,14 @@ export default function OverviewPage() {
   const now = useNow({ updateInterval: kClockMs });
   const { user } = useSession();
   const staff = user?.role !== "USER";
+  const reach = useReach();
   return (
     <>
       <PageHeader title={t("title")} description={format.dateTime(now, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} />
       <PageLayout aside={<FleetCard staff={staff} />}>
         <div className="flex flex-col gap-4">
-          <AttentionCard staff={staff} />
-          <LatestCaptureCard camera={false} />
+          <AttentionCard staff={staff} samples={reach?.includes("samples") ?? false} />
+          {reach?.includes("camera") ? <LatestCaptureCard camera /> : null}
         </div>
       </PageLayout>
     </>

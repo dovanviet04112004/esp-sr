@@ -44,8 +44,6 @@ interface Wifi {
   last?: { op: "JOIN" | "FORGET"; ssid: string; result: string };
 }
 
-// The board of a kind with a page carries Wi-Fi orders from afar (KEHOACH 10.6), as RECORDING_BOARDS lists it.
-const kPageBoard = "C";
 const kStrong = -60;
 const kFair = -75;
 const kVolumeFloor = 20;
@@ -59,19 +57,22 @@ function SignalIcon({ rssi }: { rssi: number }) {
   return <WifiLowIcon size={18} aria-hidden />;
 }
 
-/** Cài đặt board: the volume and the Wi-Fi of one board, set from anywhere through the server, for its owner and staff
- *  (KEHOACH 10.6). The board's own page keeps the first run, linking an account and recording. */
+/** Cài đặt board: the volume of a board with a speaker and the Wi-Fi of a board with its own page, set from anywhere
+ *  through the server, for its owner and staff (KEHOACH 10.6). The board's own page keeps the first run, linking an
+ *  account and recording. */
 export function BoardSettingsCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("boardSettings");
   const { user } = useSession();
   const staff = user?.role !== "USER";
   const wifi = (device.wifi ?? null) as Wifi | null;
   const offline = !device.online;
+  const speaker = device.features.includes("speaker");
+  const page = device.features.includes("board_page");
   const [joining, setJoining] = useState<{ ssid: string; secure: boolean; typed: boolean } | null>(null);
   const [forgetting, setForgetting] = useState<string | null>(null);
   const summary = [
-    typeof device.volumePercent === "number" ? t("summaryVolume", { value: device.volumePercent }) : t("summaryVolumeUnknown"),
-    device.board !== kPageBoard || wifi === null ? null : wifi.joined && wifi.ssid ? t("summaryWifi", { ssid: wifi.ssid }) : t("summaryNoWifi"),
+    !speaker ? null : typeof device.volumePercent === "number" ? t("summaryVolume", { value: device.volumePercent }) : t("summaryVolumeUnknown"),
+    !page ? null : wifi === null ? t("summaryWifiUnknown") : wifi.joined && wifi.ssid ? t("summaryWifi", { ssid: wifi.ssid }) : t("summaryNoWifi"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -79,8 +80,8 @@ export function BoardSettingsCard({ device }: { device: DeviceDetail }) {
     <BoardCard title={t("title")} summary={summary} section="settings">
       <div className="flex flex-col gap-5">
         {offline ? <Banner variant="alert" icon={<WarningCircleIcon weight="fill" />} title={t("offline")} /> : null}
-        <Volume device={device} disabled={offline} />
-        {device.board === kPageBoard ? (
+        {speaker ? <Volume device={device} disabled={offline} /> : null}
+        {page ? (
           <section className="flex flex-col gap-3" aria-label={t("wifiTitle")}>
             <div className="flex items-center justify-between gap-3">
               <h3 className="m-0 text-base font-semibold">{t("wifiTitle")}</h3>

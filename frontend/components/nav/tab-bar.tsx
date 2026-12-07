@@ -106,11 +106,12 @@ export function TabBarLoading({ slots }: { slots: number }) {
 export function TabBar({ role }: { role: Role }) {
   const t = useTranslations("nav");
   const here = usePathname();
-  const { items, rest } = tabsFor(role);
+  const counts = useDeviceCounts();
+  const reach = counts.data?.features ?? null;
+  const { items, rest } = tabsFor(role, reach);
   const [open, setOpen] = useState(false);
   const typing = useTyping();
-  const current = entryOf(entriesFor(role), here)?.href;
-  const counts = useDeviceCounts();
+  const current = entryOf(entriesFor(role, reach), here)?.href;
   const waiting = role === "USER" ? 0 : (counts.data?.pending ?? 0);
   const review = useReviewCount(role !== "USER").data ?? 0;
   const countOf = (entry: NavEntry) => (entry.badge === "pending" ? waiting : entry.badge === "review" ? review : 0);

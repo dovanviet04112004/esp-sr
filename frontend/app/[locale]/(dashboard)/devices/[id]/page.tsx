@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@cloudflare/kumo";
-import { CheckIcon, LinkSimpleIcon, PencilSimpleIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
+import { CheckIcon, LinkSimpleIcon, PencilSimpleIcon, SlidersHorizontalIcon, TicketIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -14,7 +14,6 @@ import {
   BoardSections,
   CommandsCard,
   EventsCard,
-  hasCamera,
   HealthCard,
   QuickOrders,
   SensorsCard,
@@ -24,8 +23,8 @@ import {
 import { BoardPageCard } from "@/components/devices/board-page-card";
 import { BoardSettingsCard } from "@/components/devices/board-settings-card";
 import { BoardRecordersCard } from "@/components/speakers/board-work";
-import { AcceptDevices, ClaimLink, EditDevice, SetConfig } from "@/components/devices/owner-dialogs";
-import { CHIP_NAME, ChipLabel, OnlinePill, useSeen } from "@/components/devices/shared";
+import { AcceptDevices, ClaimLink, EditDevice, SetConfig, TicketReset } from "@/components/devices/owner-dialogs";
+import { CHIP_NAME, ChipLabel, FeaturePills, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { BoardUpdateCard } from "@/components/releases/rollout";
 import { Failed, isGone } from "@/components/ui/failed";
@@ -34,6 +33,7 @@ import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
+import type { Feature } from "@/lib/generated/features";
 import { DEVICE_KEYS, NOTICE_KEYS, type DeviceDetail } from "@/lib/socket";
 
 const kFactRows = 6;
@@ -49,6 +49,7 @@ function Device() {
   const [taking, setTaking] = useState(false);
   const [linking, setLinking] = useState(false);
   const [configuring, setConfiguring] = useState(false);
+  const [unticketing, setUnticketing] = useState(false);
   const device = useQuery({ queryKey: DEVICE_KEYS.one(id), queryFn: () => api<DeviceDetail>(`/devices/${id}`) });
   const held = device.data;
   const cache = useQueryClient();
@@ -72,16 +73,21 @@ function Device() {
   }
 
   const waiting = held?.status === "PENDING";
-  const quick = held !== undefined && (staff || hasCamera(held));
+  const active = held?.status === "ACTIVE";
+  // Every card and order below is picked by what the board reports it can do, never by its kind (KEHOACH 10.6).
+  const can = (feature: Feature) => held?.features.includes(feature) ?? false;
+  const quick = held !== undefined && (staff || can("camera"));
   const factRows = (one: DeviceDetail): [string, ReactNode][] =>
     staff
       ? [
           [t("registry"), <StatePill key="s" tone={waiting ? "waiting" : "good"}>{t(`status${one.status}`)}</StatePill>],
           [t("owner"), one.owner ? one.owner.name : <span className="text-kumo-subtle">{t("ownerNone")}</span>],
+          [t("project"), one.project ? one.project.name : <span className="text-kumo-subtle">{t("projectNone")}</span>],
           [t("chip"), <ChipLabel key="c" chip={one.chip} board={one.board} />],
+          [t("features"), <FeaturePills key="p" features={one.features} />],
           [t("colFw"), <span key="f" className="font-mono text-sm">{one.fwVersion ?? common("empty")}</span>],
           [t("models"), <span key="m" className="font-mono text-sm">{one.modelsVersion ?? common("empty")}</span>],
-          ...(hasCamera(one) ? ([[t("vision"), <span key="v" className="font-mono text-sm">{one.visionVersion ?? common("empty")}</span>]] as [string, ReactNode][]) : []),
+          ...(can("camera") ? ([[t("vision"), <span key="v" className="font-mono text-sm">{one.visionVersion ?? common("empty")}</span>]] as [string, ReactNode][]) : []),
           [t("colSeen"), seen(one.lastSeenAt)],
         ]
       : [[t("colSeen"), seen(one.lastSeenAt)]];
@@ -89,6 +95,7 @@ function Device() {
   const factsLine = (one: DeviceDetail) =>
     [
       staff ? (one.owner?.name ?? t("ownerNone")) : null,
+      staff ? one.project?.name : null,
       staff && one.chip ? (CHIP_NAME[one.chip] ?? one.chip) : null,
       staff ? one.fwVersion : null,
       one.lastSeenAt ? t("heardWhen", { when: seen(one.lastSeenAt) }) : seen(null),
@@ -137,7 +144,7 @@ function Device() {
         extra={
           quick || staff ? (
             <>
-            {held && held.status === "ACTIVE" && hasCamera(held) ? <BoardPageCard device={held} /> : null}
+            {held && active && can("board_page") ? <BoardPageCard device={held} /> : null}
             <AsideCard title={t("actionsTitle")}>
               <div className="flex flex-col gap-3">
                 {held && quick ? <QuickOrders device={held} staff={staff} /> : null}
@@ -154,6 +161,13 @@ function Device() {
                     <Button variant="secondary" icon={SlidersHorizontalIcon} className="w-full justify-start" disabled={!held} onClick={() => setConfiguring(true)}>
                       {t("configEdit")}
                     </Button>
+                    {active ? (
+                      <div className="mt-1 border-t border-kumo-hairline pt-3">
+                        <Button variant="secondary-destructive" icon={TicketIcon} className="w-full justify-start" onClick={() => setUnticketing(true)}>
+                          {t("ticketReset")}
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -164,20 +178,20 @@ function Device() {
       >
         {held ? (
           <div className="flex flex-col gap-6">
-            <LatestCaptureCard deviceId={held.deviceId} camera={hasCamera(held)} />
+            {can("camera") ? <LatestCaptureCard deviceId={held.deviceId} camera /> : null}
             <BoardSections>
               <BoardCard title={t("factsTitle")} summary={factsLine(held)} className="@5xl/page:hidden">
                 <Facts rows={factRows(held)} />
               </BoardCard>
-              {staff && held.status === "ACTIVE" ? <BoardUpdateCard device={held} /> : null}
-              {waiting ? null : <CommandsCard device={held} staff={staff} />}
-              {waiting ? null : <SpeakersCard device={held} />}
-              {held.status === "ACTIVE" && hasCamera(held) ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} owned={held.owner !== null} /> : null}
-              {waiting ? null : <BoardSettingsCard device={held} />}
+              {staff && active && can("ota") ? <BoardUpdateCard device={held} /> : null}
+              {!waiting && can("voice") ? <CommandsCard device={held} staff={staff} /> : null}
+              {!waiting && can("voice") ? <SpeakersCard device={held} /> : null}
+              {active && can("samples") ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} owned={held.owner !== null} /> : null}
+              {!waiting && (can("speaker") || can("board_page")) ? <BoardSettingsCard device={held} /> : null}
               <EventsCard device={held} />
               {staff ? <HealthCard device={held} /> : null}
               {held.telemetry ? <SoundCard device={held} /> : null}
-              {held.sensors ? <SensorsCard device={held} /> : null}
+              {can("sensors") ? <SensorsCard device={held} /> : null}
             </BoardSections>
           </div>
         ) : (
@@ -191,6 +205,7 @@ function Device() {
       {editing && held ? <EditDevice device={held} open={editing} onOpenChange={setEditing} /> : null}
       {linking && held ? <ClaimLink device={held} open onOpenChange={setLinking} /> : null}
       {configuring && held ? <SetConfig device={held} open onOpenChange={setConfiguring} /> : null}
+      {unticketing && held ? <TicketReset device={held} open onOpenChange={setUnticketing} /> : null}
       {staff && held ? <AcceptDevices chosen={[held]} open={taking} onOpenChange={setTaking} onDone={() => undefined} /> : null}
     </>
   );

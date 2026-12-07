@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Input, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
+import { Banner, Input, LayerDialog, Textarea } from "@cloudflare/kumo";
 import { CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -9,24 +9,20 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 
-import { CHIP_NAME, CHIPS } from "./shared";
 import { shownInline } from "@/components/ui/notify";
 
 // The deviceId pattern of contracts/schema/status.schema.json: a board's broker username.
 const DEVICE_ID = /^[A-Za-z0-9_-]{4,32}$/;
-const BOARD = /^[A-Za-z0-9_-]{1,16}$/;
 
 interface Entry {
   deviceId: string;
   name?: string;
   owner?: string;
-  chip?: string;
-  board?: string;
 }
 
 interface Invalid {
   deviceId: string;
-  code: "INVALID" | "CHIP";
+  code: "INVALID";
 }
 
 interface Outcome {
@@ -34,30 +30,21 @@ interface Outcome {
   refused: { deviceId: string; code: string }[];
 }
 
-// One line each: id, name, the owner's email or phone, chip, board; a header line or a blank one is skipped.
+// One line each: id, name, the owner's email or phone; chip and kind come from the board itself (KEHOACH 10.6). A header
+// line or a blank one is skipped.
 function linesOf(text: string): { entries: Entry[]; invalid: Invalid[] } {
   const entries: Entry[] = [];
   const invalid: Invalid[] = [];
   for (const line of text.split(/\r?\n/)) {
-    const [deviceId = "", name = "", owner = "", chip = "", board = ""] = line.split(",").map((part) => part.trim());
+    const [deviceId = "", name = "", owner = ""] = line.split(",").map((part) => part.trim());
     if (deviceId === "" || deviceId.toLowerCase() === "deviceid") {
       continue;
     }
-    if (!DEVICE_ID.test(deviceId) || (board !== "" && !BOARD.test(board))) {
+    if (!DEVICE_ID.test(deviceId)) {
       invalid.push({ deviceId, code: "INVALID" });
       continue;
     }
-    if (chip !== "" && !(CHIPS as readonly string[]).includes(chip.toLowerCase())) {
-      invalid.push({ deviceId, code: "CHIP" });
-      continue;
-    }
-    entries.push({
-      deviceId,
-      ...(name ? { name } : {}),
-      ...(owner ? { owner } : {}),
-      ...(chip ? { chip: chip.toLowerCase() } : {}),
-      ...(board ? { board } : {}),
-    });
+    entries.push({ deviceId, ...(name ? { name } : {}), ...(owner ? { owner } : {}) });
   }
   return { entries, invalid };
 }
@@ -70,11 +57,9 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
   const [deviceId, setDeviceId] = useState("");
   const [name, setName] = useState("");
   const [owner, setOwner] = useState("");
-  const [chip, setChip] = useState("");
-  const [board, setBoard] = useState("");
   const [csv, setCsv] = useState("");
   const [outcome, setOutcome] = useState<(Outcome & { invalid: Invalid[] }) | null>(null);
-  const typed = [deviceId, name, owner, chip, board].map((part) => part.trim().replaceAll(",", " ")).join(",");
+  const typed = [deviceId, name, owner].map((part) => part.trim().replaceAll(",", " ")).join(",");
   const one = deviceId.trim() ? linesOf(typed) : { entries: [], invalid: [] };
   const many = linesOf(csv);
   const entries = [...one.entries, ...many.entries];
@@ -88,8 +73,6 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
       setDeviceId("");
       setName("");
       setOwner("");
-      setChip("");
-      setBoard("");
       setCsv("");
       void cache.invalidateQueries({ queryKey: ["devices"] });
     },
@@ -106,9 +89,7 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
 
   const refusals = [
     ...(outcome?.refused ?? []).map((one) => t("refusedLine", { deviceId: one.deviceId, reason: t(`refused_${one.code}` as "refused_DUPLICATE") })),
-    ...(outcome?.invalid ?? []).map((one) =>
-      t("refusedLine", { deviceId: one.deviceId, reason: t(one.code === "CHIP" ? "refused_CHIP" : "refused_INVALID") }),
-    ),
+    ...(outcome?.invalid ?? []).map((one) => t("refusedLine", { deviceId: one.deviceId, reason: t("refused_INVALID") })),
   ];
 
   return (
@@ -138,16 +119,6 @@ export function AddDevices({ open, onOpenChange }: { open: boolean; onOpenChange
             <Input label={t("deviceId")} description={t("deviceIdHint")} className="font-mono" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} />
             <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
             <Input label={t("ownerContact")} autoCapitalize="none" spellCheck={false} value={owner} onChange={(e) => setOwner(e.target.value)} />
-            <div className="grid items-start gap-3 sm:grid-cols-2">
-              <Select
-                label={t("chip")}
-                value={chip}
-                onValueChange={(next) => setChip(String(next ?? ""))}
-                items={{ "": t("chipUnknown"), ...CHIP_NAME }}
-                className="w-full"
-              />
-              <Input label={t("board")} description={t("boardHint")} value={board} onChange={(e) => setBoard(e.target.value)} />
-            </div>
             <Textarea label={t("csv")} description={t("csvHint")} rows={5} className="font-mono" value={csv} onChange={(e) => setCsv(e.target.value)} />
           </div>
         </LayerDialog.Body>

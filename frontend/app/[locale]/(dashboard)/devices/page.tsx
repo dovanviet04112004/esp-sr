@@ -33,7 +33,7 @@ import { DEVICE_KEYS, FEW_DEVICES, useDeviceCounts, useFewDevices, useLinkState,
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
-const DEFAULTS = { q: "", show: "", chip: "", commandSetId: "", group: "" };
+const DEFAULTS = { q: "", show: "", project: "", chip: "", commandSetId: "", group: "" };
 const LINK_TONE: Record<LinkState, Tone> = { connecting: "idle", live: "good", down: "waiting" };
 
 function pageOf(filter: URLSearchParams, skip: number, take: number): Promise<Page<DeviceRow>> {
@@ -77,6 +77,9 @@ function DevicesList() {
   if (url.show) {
     filter.set("show", url.show);
   }
+  if (url.project) {
+    filter.set("project", url.project);
+  }
   if (url.chip) {
     filter.set("chip", url.chip);
   }
@@ -106,7 +109,7 @@ function DevicesList() {
   const rows = devices.data?.pages.flatMap((page) => page.rows);
   const first = devices.data?.pages[0];
   const tally = counts.data;
-  const filtered = url.q !== "" || url.show !== "" || url.chip !== "" || url.commandSetId !== "" || url.group !== "";
+  const filtered = url.q !== "" || url.show !== "" || url.project !== "" || url.chip !== "" || url.commandSetId !== "" || url.group !== "";
   const onlyWaiting = url.show === "pending" && url.q === "" && url.chip === "";
 
   const actionsOf = (row: DeviceRow): RowAction[] =>
@@ -178,6 +181,15 @@ function DevicesList() {
             },
             ...(staff
               ? [
+                  {
+                    key: "project",
+                    label: t("project"),
+                    value: url.project,
+                    onChange: (next: string) => setUrl({ project: next }),
+                    items: { "": t("projectAll"), ...Object.fromEntries((tally?.projects ?? []).map((one) => [one.id, one.name])) },
+                    counts: tally ? { "": tally.all, ...Object.fromEntries(tally.projects.map((one) => [one.id, one.count])) } : undefined,
+                    searchable: true,
+                  },
                   {
                     key: "chip",
                     label: t("chip"),

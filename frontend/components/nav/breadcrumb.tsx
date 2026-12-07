@@ -7,6 +7,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 
 import { usePathname } from "@/i18n/navigation";
 import { homeFor, namesItself, trailFor, type Role } from "@/lib/nav";
+import { useReach } from "@/lib/socket";
 
 interface Named {
   path: string;
@@ -40,7 +41,7 @@ export function Breadcrumb({ role }: { role: Role }) {
   const t = useTranslations("nav");
   const here = usePathname();
   const { named } = useContext(NamedContext);
-  const trail = trailFor(role, here);
+  const trail = trailFor(role, here, useReach());
   const home = homeFor(role);
   const record = namesItself(here);
   // A title held for another path belongs to the page just left.

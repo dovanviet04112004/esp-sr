@@ -4,6 +4,7 @@ import { io, type Socket } from "socket.io-client";
 
 import { api } from "./api";
 import { useSession, whenAccountLeft } from "./auth";
+import type { Feature } from "./generated/features";
 
 /** The api's socket path behind Traefik, and the namespace the board news comes on (KEHOACH 10.12). */
 const SOCKET_PATH = "/ws";
@@ -12,6 +13,13 @@ const NAMESPACE = "/feed";
 export type LinkState = "connecting" | "live" | "down";
 /** A board row's update label (KEHOACH 10.10): behind the newest, moving to it, or stopped by a failed attempt. */
 export type BoardUpdateLabel = "BEHIND" | "UPDATING" | "FAILED";
+
+/** A board's product line, as the api names it to staff (KEHOACH 10.6). */
+export interface DeviceProject {
+  id: string;
+  key: string;
+  name: string;
+}
 
 export interface DeviceRow {
   deviceId: string;
@@ -39,6 +47,10 @@ export interface DeviceRow {
   commandsBehind: boolean;
   commandsRefusal: string | null;
   update: BoardUpdateLabel | null;
+  /** Null for a USER, who sees no project. */
+  project: DeviceProject | null;
+  /** What the board can do, as it reports it; every card and order of its page is picked by these (KEHOACH 10.6). */
+  features: Feature[];
 }
 
 export interface DeviceEventRow {
@@ -71,6 +83,10 @@ export interface DeviceCounts {
   pending: number;
   update: number;
   chips: Record<"esp32s3" | "esp32s31", number>;
+  /** Each project with boards, for the filter's choices; empty for a USER. */
+  projects: (DeviceProject & { count: number })[];
+  /** Every feature among the boards the viewer sees: the menu and the home show what one of them can do. */
+  features: Feature[];
 }
 
 interface News<T> {
@@ -117,6 +133,11 @@ export const ROLLOUT_KEYS = {
   ofRelease: (releaseId: string) => ["rollouts", "release", releaseId] as const,
 };
 
+/** The query key of the Dự án tab; a project's edit or a board taken in rereads it. */
+export const PROJECT_KEYS = {
+  all: ["projects"] as const,
+};
+
 const EVENTS_KEPT = 12;
 
 /** The query keys of the bell, /notifications and Settings; a socket's notice news rereads them (KEHOACH 10.11). */
@@ -143,6 +164,11 @@ export function useFewDevices(show: "pending" | "offline", enabled = true) {
 /** How many boards stand in each state and on each chip; the filter's choices and the menu's waiting count share it. */
 export function useDeviceCounts() {
   return useQuery({ queryKey: DEVICE_KEYS.counts, queryFn: () => api<DeviceCounts>("/devices/counts") });
+}
+
+/** The features of the boards the viewer sees, or null while they load (KEHOACH 10.6). */
+export function useReach(): readonly Feature[] | null {
+  return useDeviceCounts().data?.features ?? null;
 }
 
 /** How many samples wait for a person: the number on Thu mẫu's entry and on its Chờ duyệt tile (KEHOACH 10.12). */

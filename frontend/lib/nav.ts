@@ -3,6 +3,7 @@ import {
   BellIcon,
   CameraIcon,
   CpuIcon,
+  CubeIcon,
   DatabaseIcon,
   FileAudioIcon,
   FlaskIcon,
@@ -17,6 +18,7 @@ import {
 } from "@phosphor-icons/react";
 
 import type viMessages from "../messages/vi.json";
+import type { Feature } from "./generated/features";
 
 // A renamed message breaks the build here, not the sidebar.
 export type NavKey = keyof (typeof viMessages)["nav"];
@@ -24,7 +26,10 @@ export type NavKey = keyof (typeof viMessages)["nav"];
 export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
-type SectionKey = "recording" | "language" | "data" | "training" | "system";
+type SectionKey = "devices" | "recording" | "language" | "data" | "training" | "system";
+
+/** The features of the boards a viewer sees, or null while they load: an entry that needs one waits for them. */
+export type Reach = readonly Feature[] | null;
 
 export interface NavItem {
   href: string;
@@ -39,6 +44,8 @@ export interface NavItem {
   topBar?: boolean;
   /** The count of work waiting behind this entry, shown on it (KEHOACH 10.12). */
   badge?: "pending" | "review";
+  /** Shown only to somebody with a board that can do it (KEHOACH 10.6). */
+  feature?: Feature;
 }
 
 interface NavGroup {
@@ -54,6 +61,7 @@ interface Section {
 }
 
 const SECTIONS: Record<SectionKey, Section> = {
+  devices: { key: "devices", icon: CpuIcon },
   recording: { key: "record", icon: MicrophoneIcon, tiles: true },
   language: { key: "language", icon: TextAaIcon },
   data: { key: "data", icon: DatabaseIcon },
@@ -91,8 +99,9 @@ const NAV: NavGroup[] = [
   {
     key: "groupOps",
     items: [
-      { href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, badge: "pending" },
-      { href: "/captures", key: "captures", icon: CameraIcon, roles: EVERYONE },
+      { href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, section: "devices", badge: "pending" },
+      { href: "/devices/projects", key: "projects", icon: CubeIcon, roles: STAFF, section: "devices" },
+      { href: "/captures", key: "captures", icon: CameraIcon, roles: EVERYONE, feature: "camera" },
       { href: "/releases", key: "releases", icon: RocketLaunchIcon, roles: STAFF },
     ],
   },
@@ -133,16 +142,19 @@ const NAV: NavGroup[] = [
   },
 ];
 
-/** The pages one role may open, grouped; an empty group is hidden, not greyed (KEHOACH 10.12). */
-function navFor(role: Role): NavGroup[] {
-  return NAV.map((group) => ({ ...group, items: group.items.filter((item) => item.roles.includes(role)) })).filter(
-    (group) => group.items.length > 0,
-  );
+function reaches(item: NavItem, reach: Reach): boolean {
+  return item.feature === undefined || (reach?.includes(item.feature) ?? false);
+}
+
+/** The pages one role may open with the boards it sees, grouped; an empty group is hidden, not greyed (KEHOACH 10.12). */
+function navFor(role: Role, reach: Reach): NavGroup[] {
+  return NAV.map((group) => ({ ...group, items: group.items.filter((item) => item.roles.includes(role) && reaches(item, reach)) }))
+    .filter((group) => group.items.length > 0);
 }
 
 /** The sidebar's rows: a section collapses into its first page this role may open, so no page sits in both bars. */
-export function entriesFor(role: Role): EntryGroup[] {
-  return navFor(role).map((group) => {
+export function entriesFor(role: Role, reach: Reach): EntryGroup[] {
+  return navFor(role, reach).map((group) => {
     const entries: NavEntry[] = [];
     for (const item of group.items) {
       const held = item.section ? entries.find((entry) => entry.members[0]?.section === item.section) : undefined;
@@ -186,12 +198,12 @@ export function entryOf(groups: EntryGroup[], path: string): NavEntry | undefine
 }
 
 /** The tabs of the section bar on this page; none on a record, nor in a section this role opens one page of. */
-export function siblingsOf(role: Role, path: string): NavItem[] {
+export function siblingsOf(role: Role, path: string, reach: Reach): NavItem[] {
   const owner = ownerOf(path);
   if (!owner?.section || owner.href !== path || SECTIONS[owner.section].tiles) {
     return [];
   }
-  const members = navFor(role)
+  const members = navFor(role, reach)
     .flatMap((group) => group.items)
     .filter((item) => item.section === owner.section);
   return members.length > 1 ? members : [];
@@ -203,9 +215,9 @@ export interface Crumb {
 }
 
 /** The entry, then the tab when the entry is a section, never a page this role cannot open. */
-export function trailFor(role: Role, path: string): Crumb[] {
+export function trailFor(role: Role, path: string, reach: Reach): Crumb[] {
   const owner = ownerOf(path);
-  const entry = entryOf(entriesFor(role), path);
+  const entry = entryOf(entriesFor(role, reach), path);
   if (!owner || !entry) {
     return [];
   }
@@ -250,8 +262,8 @@ export interface TabLayout {
 // The phone bar never holds more (KEHOACH 10.12); roles that disagree on the count are drawn with this many.
 const kTabSlots = 5;
 
-export function tabsFor(role: Role): TabLayout {
-  const groups = entriesFor(role).map((group) => ({ ...group, entries: group.entries.filter((entry) => !entry.topBar) }));
+export function tabsFor(role: Role, reach: Reach): TabLayout {
+  const groups = entriesFor(role, reach).map((group) => ({ ...group, entries: group.entries.filter((entry) => !entry.topBar) }));
   const flat = groups.flatMap((group) => group.entries);
   const items = TABS[role].map((href) => flat.find((entry) => entry.href === href)).filter((e): e is NavEntry => !!e);
   const taken = new Set(items.map((entry) => entry.href));
@@ -271,13 +283,14 @@ export interface Frame {
 }
 
 /** The parts of the frame that depend on the account, for the frame drawn while the session reopens: exact for the
- *  role this device held last, else what every role able to open the path shares, so it holds still (KEHOACH 10.12).
+ *  role this device held last, else what every role able to open the path shares, so it holds still; the boards'
+ *  features are not known yet there, as in the frame's first draw (KEHOACH 10.12).
  */
 export function frameAt(path: string, hint: Role | null): Frame {
   const seats = hint ? [hint] : ROLES.filter((role) => ownerOf(path)?.roles.includes(role));
-  const slots = new Set(seats.map((role) => slotsOf(tabsFor(role))));
+  const slots = new Set(seats.map((role) => slotsOf(tabsFor(role, null))));
   return {
-    section: seats.length > 0 && seats.every((role) => siblingsOf(role, path).length > 0),
+    section: seats.length > 0 && seats.every((role) => siblingsOf(role, path, null).length > 0),
     slots: slots.size === 1 ? ([...slots][0] ?? kTabSlots) : kTabSlots,
   };
 }
