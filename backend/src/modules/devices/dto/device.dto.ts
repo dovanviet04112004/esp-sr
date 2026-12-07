@@ -483,3 +483,45 @@ export class SentView {
   })
   sentAt!: string;
 }
+
+const BROKER_NAME_MAX = 64;
+// A ticket is at most 512 characters (contracts/schema/board_ticket.schema.json), a batch token at most 128.
+const BROKER_SECRET_MAX = 600;
+
+export class BrokerLoginDto {
+  @ApiProperty({ maxLength: BROKER_NAME_MAX, example: "sr-30eda01e4630", description: "Tên đăng nhập broker; của board là deviceId" })
+  @IsString()
+  @MaxLength(BROKER_NAME_MAX)
+  username!: string;
+
+  @ApiProperty({
+    maxLength: BROKER_SECRET_MAX,
+    example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzci0zMGVkYTAxZTQ2MzAifQ.c2lnbmF0dXJl",
+    description: "Vé của board, mã lô, hay mật khẩu của bảng nội bộ EMQX",
+  })
+  @IsString()
+  @MaxLength(BROKER_SECRET_MAX)
+  password!: string;
+
+  @ApiProperty({ maxLength: BROKER_NAME_MAX, example: "sr-30eda01e4630", description: "Client ID MQTT; board phải dùng đúng deviceId của nó" })
+  @IsString()
+  @MaxLength(BROKER_NAME_MAX)
+  clientid!: string;
+}
+
+export class BrokerVerdictView {
+  @ApiProperty({
+    enum: ["allow", "deny", "ignore"],
+    description: "allow cho vào, deny từ chối, ignore để bảng nội bộ của EMQX trả lời (tài khoản dịch vụ, board cũ)",
+    example: "allow",
+  })
+  result!: "allow" | "deny" | "ignore";
+}
+
+export class TicketResetView {
+  @ApiProperty({
+    description: "EMQX đã quên các lần đăng nhập đã nhớ và đóng phiên đang mở của board chưa; false thì board giữ phiên tới khi tự rớt",
+    example: true,
+  })
+  closed!: boolean;
+}

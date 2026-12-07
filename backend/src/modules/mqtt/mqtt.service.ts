@@ -17,13 +17,14 @@ const SESSION_EXPIRY_S = 7 * 24 * 3600;
 const HANDLER_TRIES = 5;
 const RETRY_FIRST_MS = 1000;
 const RETRY_CEILING_MS = 30_000;
+const BROKER_API_TIMEOUT_MS = 5000;
 // Stands in for mqtt.js's own PUBACK, which settle() sends once the handler is done.
 const DEFERRED = new Error("acknowledged after the handler");
 
 type Acker = { _sendPacket(packet: { cmd: "puback"; messageId: number; reasonCode: number }): void };
 
 /** The down topics the api sends on; each is checked against its contract before it leaves. */
-export type DownTopic = "commands" | "cmd" | "claim_offer" | "recorder_answer" | "speakers" | "ack" | "ota" | "sample_plan" | "sample_result";
+export type DownTopic = "commands" | "cmd" | "claim_offer" | "recorder_answer" | "speakers" | "ack" | "ota" | "sample_plan" | "sample_result" | "ticket";
 
 function isBoardTopic(id: string): id is BoardTopic {
   return id in BOARD_EVENT;
@@ -142,6 +143,43 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
       throw new ServiceUnavailableException("BROKER_DOWN");
     }
     await this.client.publishAsync(buildTopic(id, deviceId), JSON.stringify(checked.data), { qos: topic.qos, retain: topic.retain });
+  }
+
+  /** Forget the logins the broker cached, then close this board's session, so a removed ticket stops now rather than at
+   *  its next connect (KEHOACH 10.6).
+   *  @return false when the broker api is unset or refuses; best effort, never throws */
+  async closeSession(deviceId: string): Promise<boolean> {
+    const base = this.config.get("EMQX_API_URL", { infer: true });
+    const password = this.config.get("EMQX_API_PASSWORD", { infer: true });
+    if (!base || !password) {
+      this.log.warn(`no broker api, ${deviceId} keeps its session until it drops`);
+      return false;
+    }
+    try {
+      const login = await this.brokerApi(`${base}/login`, "POST", { username: this.config.get("EMQX_API_USERNAME", { infer: true }), password });
+      const { token } = (await login.json()) as { token: string };
+      await this.brokerApi(`${base}/authentication/node_cache/reset`, "POST", undefined, token);
+      // 404: no session is open, which is the state wanted.
+      await this.brokerApi(`${base}/clients/${encodeURIComponent(deviceId)}`, "DELETE", undefined, token, [404]);
+      this.log.log(`${deviceId}: broker session closed`);
+      return true;
+    } catch (error) {
+      this.log.warn(`${deviceId} keeps its broker session: ${(error as Error).message}`);
+      return false;
+    }
+  }
+
+  private async brokerApi(url: string, method: "POST" | "DELETE", body?: object, token?: string, alsoFine: readonly number[] = []): Promise<Response> {
+    const res = await fetch(url, {
+      method,
+      headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(BROKER_API_TIMEOUT_MS),
+    });
+    if (!res.ok && !alsoFine.includes(res.status)) {
+      throw new Error(`${method} ${new URL(url).pathname} answered ${res.status}`);
+    }
+    return res;
   }
 
   // A chunk is acknowledged once it is held; the capture itself is acked on down/ack only when stored (KEHOACH 10.6).

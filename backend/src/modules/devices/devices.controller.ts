@@ -23,6 +23,7 @@ import {
   SentView,
   SetConfigDto,
   SetVolumeDto,
+  TicketResetView,
   WifiForgetDto,
   WifiJoinDto,
   UpdateDeviceDto,
@@ -162,6 +163,23 @@ export class DevicesController {
   @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
   renewPin(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<WebPinView> {
     return this.ops.renewPin(deviceId, viewer);
+  }
+
+  @Post(":deviceId/ticket/reset")
+  @Roles("ADMIN", "ENGINEER")
+  @AuditedInService()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Gỡ vé broker của một board: board về Chờ nhận, phiên đang mở bị đóng",
+    description:
+      "Xoá sha256 của vé và lúc board dùng vé, đưa board về PENDING, xoá các lần đăng nhập EMQX đã nhớ rồi đóng phiên của board. Board " +
+      "bị từ chối ba lần thì nối lại bằng mã lô và chờ được nhận lại; nhận lại thì nó có vé mới. Dùng khi board lạc vé, tắt quá hạn vé, " +
+      "hay nghi lộ vé (KẾ HOẠCH §10.6). Một dòng kiểm toán device.ticket_reset.",
+  })
+  @ApiOkResponse({ type: TicketResetView, description: "Đã gỡ vé; closed nói phiên của board đã đóng chưa" })
+  @ApiErrors(HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND)
+  resetTicket(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<TicketResetView> {
+    return this.devices.resetTicket(deviceId, viewer);
   }
 
   @Post(":deviceId/time")

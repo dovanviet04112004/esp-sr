@@ -131,6 +131,13 @@ model Device {
   otaPressedAt     DateTime?
   otaPressedById   String?
   otaNextReleaseId String?
+  /// sha256 of the board's broker ticket, and of the one before it while the board switches (KEHOACH 10.6); never the ticket
+  ticketHash       String?
+  prevTicketHash   String?
+  ticketIssuedAt   DateTime?
+  ticketExpiresAt  DateTime?
+  /// The board's last login with a ticket; once set, the batch token no longer opens for it
+  ticketUsedAt     DateTime?
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
   owner            User?               @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)

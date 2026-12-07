@@ -53,6 +53,7 @@ export const AUDIT_ACTIONS = {
   WORK_CLOSE: "work.close",
   DEVICE_RECORDERS: "device.recorders",
   DEVICE_WEB_PIN: "device.web_pin",
+  DEVICE_TICKET_RESET: "device.ticket_reset",
   SAMPLE_REVIEW: "sample.review",
   DATASET_FREEZE: "dataset.freeze",
   DATASET_BUILD: "dataset.build",

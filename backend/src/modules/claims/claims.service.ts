@@ -13,6 +13,7 @@ import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { AuthService, type IssuedTokens, type SignedInFrom } from "../auth/auth.service.js";
 import { BoardOps } from "../devices/board-ops.service.js";
+import { BoardTickets } from "../devices/board-tickets.service.js";
 import { DevicesService } from "../devices/devices.service.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
@@ -52,6 +53,7 @@ export class ClaimsService {
     private readonly mqtt: MqttService,
     private readonly devices: DevicesService,
     private readonly ops: BoardOps,
+    private readonly tickets: BoardTickets,
     private readonly auth: AuthService,
     private readonly users: UsersService,
     private readonly audit: AuditService,
@@ -215,6 +217,7 @@ export class ClaimsService {
     });
     await this.devices.republish(deviceId);
     await this.ops.handOver(deviceId);
+    await this.tickets.offer(deviceId);
   }
 
   private async strike(hash: string, deviceId: string): Promise<void> {

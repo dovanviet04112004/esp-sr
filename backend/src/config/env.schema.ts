@@ -3,6 +3,8 @@ import { z } from "zod";
 // The one shape ttlToMs and jsonwebtoken read alike; a bare number is seconds to one and milliseconds to the other.
 const TOKEN_TTL = /^[1-9]\d*[smhd]$/;
 const PUBLISHER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:[0-9a-f]{64}$/;
+// No dot, so a batch token never takes the shape of a ticket; 128 fits net_mqtt's password buffer.
+const BATCH_TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 
 export const envSchema = z
   .object({
@@ -134,6 +136,20 @@ export const envSchema = z
     MQTT_USERNAME: z.string().min(1).default("svc-api"),
     MQTT_PASSWORD: z.string().min(1).optional(),
     MQTT_CLIENT_ID: z.string().min(1).optional(),
+    // The broker's REST api, which forgets cached logins and closes a board's session when its ticket goes (KEHOACH 10.6).
+    EMQX_API_URL: z.preprocess((held) => held || undefined, z.string().url().optional()),
+    EMQX_API_USERNAME: z.string().min(1).default("admin"),
+    EMQX_API_PASSWORD: z.preprocess((held) => held || undefined, z.string().min(1).optional()),
+    // A board's broker ticket: the key that signs it, how long it lives, how near its end a board online gets the next.
+    BOARD_TICKET_SECRET: z.string().min(32),
+    BOARD_TICKET_DAYS: z.coerce.number().int().min(2).max(3650).default(365),
+    BOARD_TICKET_RENEW_DAYS: z.coerce.number().int().min(1).max(3649).default(30),
+    // The batch tokens firmware images carry for boards without a ticket, comma-separated; none admits tickets only.
+    BOARD_BATCH_TOKENS: z
+      .string()
+      .default("")
+      .transform((held) => held.split(",").map((one) => one.trim()).filter((one) => one !== ""))
+      .refine((tokens) => tokens.every((one) => BATCH_TOKEN.test(one)), "BOARD_BATCH_TOKENS holds 32 to 128 letters, digits, _ or -, comma-separated"),
     // Where people reach the web, which a claim link is built on; unset, the first CORS origin stands in (KEHOACH 10.6).
     WEB_PUBLIC_URL: z.preprocess((held) => held || undefined, z.string().url().optional()),
     CLAIM_CODE_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
@@ -151,6 +167,19 @@ export const envSchema = z
     if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
       ctx.addIssue({ code: "custom", path: ["JWT_REFRESH_SECRET"], message: "JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET" });
     }
+    // A ticket signed with a login secret would pass as a session token, and the other way round.
+    if (env.BOARD_TICKET_SECRET === env.JWT_ACCESS_SECRET || env.BOARD_TICKET_SECRET === env.JWT_REFRESH_SECRET) {
+      ctx.addIssue({ code: "custom", path: ["BOARD_TICKET_SECRET"], message: "BOARD_TICKET_SECRET must differ from the JWT secrets" });
+    }
+    if (env.BOARD_TICKET_RENEW_DAYS >= env.BOARD_TICKET_DAYS) {
+      ctx.addIssue({ code: "custom", path: ["BOARD_TICKET_RENEW_DAYS"], message: "BOARD_TICKET_RENEW_DAYS must be below BOARD_TICKET_DAYS" });
+    }
+    // Without the broker api a removed ticket keeps its session until the board drops it (KEHOACH 10.6).
+    for (const key of ["EMQX_API_URL", "EMQX_API_PASSWORD"] as const) {
+      if (env.NODE_ENV === "production" && env[key] === undefined) {
+        ctx.addIssue({ code: "custom", path: [key], message: `${key} is required when NODE_ENV is production` });
+      }
+    }
     if (env.SAMPLE_ACCEPT_CER >= env.SAMPLE_REJECT_CER) {
       ctx.addIssue({ code: "custom", path: ["SAMPLE_REJECT_CER"], message: "SAMPLE_REJECT_CER must be above SAMPLE_ACCEPT_CER" });
     }
@@ -165,6 +194,7 @@ export const envSchema = z
     MQTT_CLIENT_ID: env.MQTT_CLIENT_ID ?? (env.NODE_ENV === "test" ? undefined : "svc-api"),
     WEB_PUBLIC_URL: (env.WEB_PUBLIC_URL ?? env.CORS_ORIGIN.split(",")[0] ?? "").replace(/\/+$/, ""),
     BOARD_API_URL: env.BOARD_API_URL?.replace(/\/+$/, ""),
+    EMQX_API_URL: env.EMQX_API_URL?.replace(/\/+$/, ""),
   }));
 
 export type Env = z.output<typeof envSchema>;

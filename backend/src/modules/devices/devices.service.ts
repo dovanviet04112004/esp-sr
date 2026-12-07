@@ -34,11 +34,13 @@ import {
   type DeviceView,
   type ListDevicesDto,
   type Show,
+  type TicketResetView,
   type UpdateDeviceDto,
   type UpdateDevicesDto,
   type UpdatedDevicesView,
 } from "./dto/device.dto.js";
 import { BoardOps } from "./board-ops.service.js";
+import { BoardTickets } from "./board-tickets.service.js";
 import { BOARD_FEED, type BoardFeed } from "./devices.feed.js";
 
 const EVENTS_SHOWN = 12;
@@ -140,6 +142,7 @@ export class DevicesService {
     private readonly audit: AuditService,
     private readonly ops: BoardOps,
     private readonly items: NoticeItemsService,
+    private readonly tickets: BoardTickets,
     config: ConfigService<Env, true>,
   ) {
     this.otaWaitMs = config.get("OTA_WAIT_SECONDS", { infer: true }) * MS_PER_S;
@@ -268,6 +271,7 @@ export class DevicesService {
       result.added.push(device.deviceId);
       this.announce("device", device);
       await ((was?.ownerId ?? null) !== device.ownerId ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
+      await this.tickets.offer(device.deviceId);
     }
     await this.audit.record({
       actorId: viewer.userId,
@@ -284,8 +288,11 @@ export class DevicesService {
     if (body.ownerId && !(await this.db.user.count({ where: { id: body.ownerId, role: "USER", active: true } }))) {
       throw new BadRequestException("OWNER_NOT_FOUND");
     }
-    const waiting = await this.db.device.findMany({ where: { deviceId: { in: body.deviceIds }, status: "PENDING" }, select: { deviceId: true } });
-    const taken = new Set(waiting.map((one) => one.deviceId));
+    const waiting = await this.db.device.findMany({
+      where: { deviceId: { in: body.deviceIds }, status: "PENDING" },
+      select: { deviceId: true, ownerId: true },
+    });
+    const taken = new Map(waiting.map((one) => [one.deviceId, one.ownerId]));
     await this.db.device.updateMany({
       where: { deviceId: { in: body.deviceIds }, status: "PENDING" },
       data: {
@@ -308,7 +315,10 @@ export class DevicesService {
       if (taken.has(device.deviceId)) {
         await this.items.close(itemKey("BOARD_PENDING", device.deviceId), { state: "DONE", outcome: "ACCEPTED", actorId: viewer.userId });
       }
-      await (taken.has(device.deviceId) && device.ownerId ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
+      // A board back from a removed ticket to the owner it had keeps the voices it holds.
+      const handed = taken.has(device.deviceId) && device.ownerId !== null && taken.get(device.deviceId) !== device.ownerId;
+      await (handed ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
+      await this.tickets.offer(device.deviceId);
     }
     return this.views(devices);
   }
@@ -365,6 +375,26 @@ export class DevicesService {
       await (was.get(device.deviceId)?.ownerId !== device.ownerId ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
     }
     return { updated: after.map((one) => one.deviceId).sort() };
+  }
+
+  /** Take a board's broker ticket away (KEHOACH 10.6): it waits to be accepted again, logging in with the batch token,
+   *  and loses its PIN with its ACTIVE state. */
+  async resetTicket(deviceId: string, viewer: Viewer): Promise<TicketResetView> {
+    const before = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, ticketUsedAt: true } });
+    if (!before) {
+      throw new NotFoundException("DEVICE_NOT_FOUND");
+    }
+    const closed = await this.tickets.revoke(deviceId);
+    await this.audit.record({
+      actorId: viewer.userId,
+      action: AUDIT_ACTIONS.DEVICE_TICKET_RESET,
+      subject: AUDIT_SUBJECTS.DEVICE,
+      subjectId: deviceId,
+      meta: { status: before.status, ticketUsed: before.ticketUsedAt !== null, closed },
+    });
+    await this.ops.syncPin(deviceId);
+    await this.republish(deviceId);
+    return { closed };
   }
 
   @OnEvent(BOARD_EVENT.status, LOUD)
