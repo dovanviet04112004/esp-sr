@@ -6379,9 +6379,10 @@ service worker của web và dịch vụ đẩy của trình duyệt (FCM của 
 - **Một máy là một đăng ký, và đăng ký đi theo phiên.** `PushSubscription` khoá theo `endpoint`: điện thoại và máy tính của
   một người là hai đăng ký; một endpoint tài khoản khác đang giữ không đổi chủ (`PUSH_ENDPOINT_TAKEN`). Đăng xuất gửi endpoint
   của máy ấy kèm `POST /auth/logout` (`pushEndpoint`): `api` gỡ đúng đăng ký ấy của chính người ấy, trình duyệt huỷ đăng ký
-  của nó, để một máy dùng chung không đưa tin của người trước lên màn khoá cho người sau. Khoá tài khoản gỡ mọi đăng ký của
-  tài khoản ấy cùng lúc với việc cắt phiên. Dịch vụ đẩy trả `404` hay `410` là đăng ký đã chết: xoá ngay, không thử lại, vì nó
-  không bao giờ sống lại.
+  của nó, để một máy dùng chung không đưa tin của người trước lên màn khoá cho người sau. Trình duyệt còn giữ đăng ký của một
+  tài khoản khác (phiên ấy hết hạn mà không đăng xuất) thì Cài đặt huỷ đăng ký ấy khi `api` trả `PUSH_ENDPOINT_TAKEN`, và lần
+  gửi sau dịch vụ đẩy trả `410` nên dòng của nó tự đi. Khoá tài khoản gỡ mọi đăng ký của tài khoản ấy cùng lúc với việc cắt
+  phiên. Dịch vụ đẩy trả `404` hay `410` là đăng ký đã chết: xoá ngay, không thử lại, vì nó không bao giờ sống lại.
 - **Khoá VAPID chỉ ở `api`.** `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` đọc ở `config/env.schema.ts` và kiểm
   lúc khởi động: hai khoá đi cùng nhau, đúng khuôn base64url của khoá P-256, có khoá thì phải có `VAPID_SUBJECT` (`mailto:`
   hay `https:`), chỗ dịch vụ đẩy liên hệ người gửi theo chuẩn VAPID, không lấy địa chỉ giả mặc định. Không khoá là tắt đẩy,
