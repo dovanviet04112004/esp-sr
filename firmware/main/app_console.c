@@ -19,6 +19,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "esp_wifi_types.h"
 #include "sdkconfig.h"
 #include "svc_front.h"
@@ -616,6 +617,8 @@ static esp_err_t register_cam(void)
 #if CONFIG_APP_CAMERA_ENABLE
 #define SD_CHUNK_BYTES 256
 #define SD_CAT_MAX_BYTES (64 * 1024) // a .JSN is a few KB; a picture would flood the serial line
+#define BYTES_PER_MIB (1024ull * 1024ull)
+#define US_PER_MS 1000
 
 static void sd_entry(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s)
 {
@@ -649,6 +652,19 @@ static int sd_cat(const char *path)
     return err == ESP_OK ? 0 : 1;
 }
 
+static int sd_df(void)
+{
+    uint64_t total_bytes = 0, free_bytes = 0;
+    const int64_t started_us = esp_timer_get_time();
+    const esp_err_t err = drv_sd_space(&total_bytes, &free_bytes);
+    const int64_t took_us = esp_timer_get_time() - started_us;
+    printf("sd df: %llu MiB total, %llu MiB free, %u write failures, %lld ms: %s\n",
+           (unsigned long long)(total_bytes / BYTES_PER_MIB),
+           (unsigned long long)(free_bytes / BYTES_PER_MIB), (unsigned)drv_sd_write_failures(),
+           (long long)(took_us / US_PER_MS), esp_err_to_name(err));
+    return err == ESP_OK ? 0 : 1;
+}
+
 // Parsed by hand: an argtable takes internal RAM for good, and 2 KB of it is detect's loan (KEHOACH 3.18).
 static int sd_cmd(int argc, char **argv)
 {
@@ -660,7 +676,8 @@ static int sd_cmd(int argc, char **argv)
         return err == ESP_OK ? 0 : 1;
     }
     if (strcmp(action, "cat") == 0 && path[0] != '\0') { return sd_cat(path); }
-    printf("sd: ls [<folder>] | cat <file>\n");
+    if (strcmp(action, "df") == 0) { return sd_df(); }
+    printf("sd: ls [<folder>] | cat <file> | df\n");
     return 1;
 }
 
@@ -668,8 +685,9 @@ static esp_err_t register_sd(void)
 {
     const esp_console_cmd_t sd = {
         .command = "sd",
-        .help = "Read the SD card without taking it out: a folder's entries, or a text file such as a .JSN",
-        .hint = "ls [<folder>] | cat <file>",
+        .help = "Read the SD card without taking it out: a folder's entries, a text file such as a .JSN, its "
+                "space",
+        .hint = "ls [<folder>] | cat <file> | df",
         .func = sd_cmd,
     };
     return esp_console_cmd_register(&sd);

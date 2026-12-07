@@ -69,9 +69,10 @@ esp_err_t drv_sd_patch(const char *path, size_t offset, const uint8_t *data, siz
  */
 esp_err_t drv_sd_read(const char *path, size_t offset, uint8_t *data, size_t bytes, size_t *got);
 
-/** The size of one file.
+/** The size of one file; ESP_ERR_NOT_FOUND only when the card says the file is not there.
  *  @ctx nhin_task, ghi_task | blocking, a few ms | path is relative to DRV_SD_ROOT
- *  @ret ESP_OK | ESP_ERR_INVALID_STATE no card | ESP_ERR_INVALID_SIZE path too long | ESP_ERR_NOT_FOUND
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no card | ESP_ERR_INVALID_SIZE path too long | ESP_ERR_NOT_FOUND |
+ *  ESP_ERR_TIMEOUT | ESP_FAIL the card did not answer
  */
 esp_err_t drv_sd_size(const char *path, size_t *bytes);
 
@@ -87,6 +88,17 @@ esp_err_t drv_sd_remove(const char *path);
  * ESP_FAIL
  */
 esp_err_t drv_sd_set_time(const char *path, time_t modified_s);
+
+/** The card's size and free space as FAT counts them; the first call after mount may read the whole FAT.
+ *  @ctx nhin_task, console | blocking, a few ms, m_sd held
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_INVALID_STATE no card | ESP_ERR_TIMEOUT | ESP_FAIL
+ */
+esp_err_t drv_sd_space(uint64_t *total_bytes, uint64_t *free_bytes);
+
+/** Writes, appends and patches the mounted card failed since boot: the card's one health sign over SPI.
+ *  @ctx any | non-blocking
+ */
+uint32_t drv_sd_write_failures(void);
 
 typedef void (*drv_sd_entry_t)(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s);
 

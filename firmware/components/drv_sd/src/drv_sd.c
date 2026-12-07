@@ -26,7 +26,8 @@ static const char *TAG = "drv_sd";
 
 static sdmmc_card_t *s_card;
 static bool s_tried;
-static SemaphoreHandle_t m_sd; // nhin_task and ghi_task share the card
+static SemaphoreHandle_t m_sd;    // nhin_task and ghi_task share the card
+static uint32_t s_write_failures; // counted with m_sd held
 static StaticSemaphore_t s_lock_mem;
 
 esp_err_t drv_sd_init(void)
@@ -94,6 +95,12 @@ static void give_card(void)
     xSemaphoreGive(m_sd);
 }
 
+static esp_err_t counted(esp_err_t err)
+{
+    if (err == ESP_FAIL) { s_write_failures++; }
+    return err;
+}
+
 static bool fits(int length, size_t bytes)
 {
     return length > 0 && (size_t)length < bytes;
@@ -147,7 +154,7 @@ esp_err_t drv_sd_write(const char *path, const uint8_t *data, size_t bytes)
 {
     esp_err_t err = take_card();
     if (err != ESP_OK) { return err; }
-    err = write_held(path, data, bytes);
+    err = counted(write_held(path, data, bytes));
     give_card();
     return err;
 }
@@ -175,7 +182,7 @@ esp_err_t drv_sd_append(const char *path, const uint8_t *data, size_t bytes)
 {
     esp_err_t err = take_card();
     if (err != ESP_OK) { return err; }
-    err = append_held(path, data, bytes);
+    err = counted(append_held(path, data, bytes));
     give_card();
     return err;
 }
@@ -194,7 +201,7 @@ esp_err_t drv_sd_patch(const char *path, size_t offset, const uint8_t *data, siz
 {
     esp_err_t err = take_card();
     if (err != ESP_OK) { return err; }
-    err = patch_held(path, offset, data, bytes);
+    err = counted(patch_held(path, offset, data, bytes));
     give_card();
     return err;
 }
@@ -230,7 +237,7 @@ esp_err_t drv_sd_size(const char *path, size_t *bytes)
     esp_err_t err = take_card();
     if (err != ESP_OK) { return err; }
     struct stat info;
-    err = stat(full, &info) == 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
+    err = stat(full, &info) == 0 ? ESP_OK : errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
     if (err == ESP_OK) { *bytes = (size_t)info.st_size; }
     give_card();
     return err;
@@ -246,6 +253,22 @@ esp_err_t drv_sd_remove(const char *path)
     err = remove(full) == 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
     give_card();
     return err;
+}
+
+esp_err_t drv_sd_space(uint64_t *total_bytes, uint64_t *free_bytes)
+{
+    if (total_bytes == NULL || free_bytes == NULL) { return ESP_ERR_INVALID_ARG; }
+    *total_bytes = *free_bytes = 0;
+    esp_err_t err = take_card();
+    if (err != ESP_OK) { return err; }
+    err = esp_vfs_fat_info(DRV_SD_ROOT, total_bytes, free_bytes);
+    give_card();
+    return err;
+}
+
+uint32_t drv_sd_write_failures(void)
+{
+    return s_write_failures;
 }
 
 esp_err_t drv_sd_set_time(const char *path, time_t modified_s)

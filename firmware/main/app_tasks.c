@@ -13,6 +13,7 @@
 #include "app_ota.h"
 #include "app_wiring.h"
 #include "drv_audio.h"
+#include "drv_sd.h"
 #include "dsp_afe.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
@@ -722,6 +723,23 @@ static void noi_task(void *arg)
 }
 #endif
 
+#if CONFIG_APP_CAMERA_ENABLE
+static void fill_card(heartbeat_t *hb)
+{
+    svc_outbox_card_t card;
+    svc_outbox_card(&card);
+    hb->has_sd = true;
+    hb->sd.mounted = card.mounted;
+    hb->sd.total_mib = card.total_mib;
+    hb->sd.free_mib = card.free_mib;
+    hb->sd.has_total_mib = hb->sd.has_free_mib = card.measured;
+    hb->sd.pending = card.pending;
+    hb->sd.pruned = card.pruned;
+    hb->sd.write_failures = drv_sd_write_failures();
+    hb->sd.has_pending = hb->sd.has_pruned = hb->sd.has_write_failures = card.mounted;
+}
+#endif
+
 static void fill_heartbeat(const app_afe_stats_t *afe, heartbeat_t *hb)
 {
     drv_audio_stats_t audio;
@@ -742,6 +760,7 @@ static void fill_heartbeat(const app_afe_stats_t *afe, heartbeat_t *hb)
     hb->events_dropped = afe->events_dropped;
 #if CONFIG_APP_CAMERA_ENABLE
     hb->events_dropped += svc_vision_events_lost();
+    fill_card(hb);
 #endif
     hb->q_clean_peak = afe->q_clean_peak;
     hb->has_q_clean_peak = true;

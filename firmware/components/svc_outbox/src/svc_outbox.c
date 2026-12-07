@@ -17,8 +17,15 @@
 #include "sys_time.h"
 
 #define PATH_BYTES 40
+#define RUNS_DIR "IMG"
 #define MARKS_DIR "IMG/PND"
 #define MARK_EXTENSION ".PND"
+#define RECORD_EXTENSION ".JSN"
+#define ENTRY_FILES_MAX (3 * (DRV_SD_NAME_COPIES_MAX + 1)) // JPG, JSN, WAV, each with its copies
+#define FILE_NAME_BYTES 16
+#define PRUNE_LOOKS_MAX 4 // folder listings one step may make
+#define BYTES_PER_MIB (1024u * 1024u)
+#define PERCENT 100
 #define IDLE_WAIT_MS 1000
 #define DECIMAL 10
 #define US_PER_MS 1000
@@ -56,7 +63,38 @@ typedef struct {
     int64_t scan_at_us;
     bool dated;         // every capture of this run has utcMs
     uint32_t dated_seq; // the last of them looked at
+    svc_outbox_card_t card;
+    bool counted;   // pending holds a count of the marks
+    bool space_due; // measure the card at the next step
+    bool pruning;
+    int64_t prune_at_us; // a pass that ran out of entries waits until then
+    uint32_t walked_run; // the pass is past every run up to this one
+    uint32_t run;        // the run folder being walked; 0 none
+    uint32_t pruned_seq; // its entries up to this one are done
+    uint64_t total_bytes;
+    uint64_t free_bytes;
 } outbox_t;
+
+typedef struct {
+    bool collect; // add each mark to pending, as a pass does
+    uint32_t count;
+} marks_t;
+
+typedef struct {
+    uint32_t after;
+    uint32_t boot; // the lowest run folder past after
+    bool found;
+} run_t;
+
+typedef struct {
+    uint32_t after;
+    uint32_t seq; // the lowest entry past after
+    bool found;
+    bool record; // a .JSN among its files: kept, not still being written
+    bool more;   // past ENTRY_FILES_MAX files: the same seq again next step
+    size_t count;
+    char names[ENTRY_FILES_MAX][FILE_NAME_BYTES];
+} entry_t;
 
 typedef struct {
     uint32_t after;
@@ -69,6 +107,8 @@ static const char *TAG = "svc_outbox";
 static svc_outbox_config_t s_cfg;
 // PSRAM: internal RAM moves detect's loan in 2 KB steps (measurements/board_c.md §4).
 static outbox_t *s;
+static portMUX_TYPE s_card_lock = portMUX_INITIALIZER_UNLOCKED;
+static svc_outbox_card_t s_card; // what gui_task reads for the heartbeat
 
 esp_err_t svc_outbox_init(const svc_outbox_config_t *cfg)
 {
@@ -76,7 +116,30 @@ esp_err_t svc_outbox_init(const svc_outbox_config_t *cfg)
     if (s != NULL) { return ESP_ERR_INVALID_STATE; }
     s_cfg = *cfg;
     s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_SPIRAM);
-    return s != NULL ? ESP_OK : ESP_ERR_NO_MEM;
+    if (s == NULL) { return ESP_ERR_NO_MEM; }
+    s->space_due = true;
+    return ESP_OK;
+}
+
+static void publish_card(void)
+{
+    portENTER_CRITICAL(&s_card_lock);
+    s_card = s->card;
+    portEXIT_CRITICAL(&s_card_lock);
+}
+
+void svc_outbox_card(svc_outbox_card_t *out)
+{
+    portENTER_CRITICAL(&s_card_lock);
+    *out = s_card;
+    portEXIT_CRITICAL(&s_card_lock);
+}
+
+static void marks_changed(int delta)
+{
+    if (s == NULL || (delta < 0 && s->card.pending == 0)) { return; }
+    s->card.pending = (uint32_t)((int64_t)s->card.pending + delta);
+    publish_card();
 }
 
 static uint32_t uptime_ms(void)
@@ -119,7 +182,11 @@ static bool keep_on_card(record_t *rec)
     esp_err_t err = net_mqtt_print_record(rec, write_card, &name);
     mark_of(rec->capture.boot, rec->capture.capture_seq, mark, sizeof(mark));
     // A copy's name means an older run left this stem: the late path reads <seq>.* alone, so no mark.
-    if (err == ESP_OK && name.plain) { err = drv_sd_write(mark, (const uint8_t *)"", 0); }
+    if (err == ESP_OK && name.plain) {
+        err = drv_sd_write(mark, (const uint8_t *)"", 0);
+        if (err == ESP_OK) { marks_changed(1); }
+    }
+    if (s != NULL) { s->space_due = true; }
     if (err != ESP_OK) { ESP_LOGW(TAG, "%s record not kept: %s", stem, esp_err_to_name(err)); }
     return err == ESP_OK;
 }
@@ -143,6 +210,7 @@ static void take_acks(void)
         char mark[PATH_BYTES];
         mark_of(ack.boot, ack.capture_seq, mark, sizeof(mark));
         const esp_err_t removed = drv_sd_remove(mark);
+        if (removed == ESP_OK) { marks_changed(-1); }
         for (size_t i = 0; s != NULL && i < s->pending_count; ++i) {
             if (s->pending[i].boot == ack.boot && s->pending[i].seq == ack.capture_seq) {
                 s->pending[i].acked = true;
@@ -175,16 +243,31 @@ static void add_pending(uint32_t boot, uint32_t seq)
 
 static void each_mark(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s)
 {
-    (void)ctx;
     (void)bytes;
     (void)modified_s;
+    marks_t *marks = ctx;
     char *end = NULL;
     if (is_dir || name[0] != 'B') { return; }
     const unsigned long boot = strtoul(name + 1, &end, DECIMAL);
     if (end == name + 1 || *end != '_') { return; }
     const char *digits = end + 1;
     const unsigned long seq = strtoul(digits, &end, DECIMAL);
-    if (end != digits && strcasecmp(end, MARK_EXTENSION) == 0) { add_pending((uint32_t)boot, (uint32_t)seq); }
+    if (end == digits || strcasecmp(end, MARK_EXTENSION) != 0) { return; }
+    marks->count++;
+    if (marks->collect) { add_pending((uint32_t)boot, (uint32_t)seq); }
+}
+
+static esp_err_t read_marks(marks_t *marks)
+{
+    const esp_err_t err = drv_sd_list(MARKS_DIR, each_mark, marks);
+    if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
+        ESP_LOGW(TAG, "marks not read: %s", esp_err_to_name(err));
+        return err;
+    }
+    s->card.pending = marks->count;
+    s->counted = true;
+    publish_card();
+    return ESP_OK;
 }
 
 static void scan(void)
@@ -192,10 +275,8 @@ static void scan(void)
     s->pending_count = 0;
     s->next = 0;
     s->opened = false;
-    const esp_err_t err = drv_sd_list(MARKS_DIR, each_mark, NULL);
-    if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
-        ESP_LOGW(TAG, "marks not read: %s", esp_err_to_name(err));
-    }
+    marks_t marks = {.collect = true};
+    (void)read_marks(&marks);
     if (s->pending_count > 0) { ESP_LOGI(TAG, "%u captures to send again", (unsigned)s->pending_count); }
 }
 
@@ -301,7 +382,7 @@ static void send_next(void)
         char mark[PATH_BYTES];
         mark_of(at->boot, at->seq, mark, sizeof(mark));
         ESP_LOGW(TAG, "B%" PRIu32 "/%06" PRIu32 " dropped: .JSN %s", at->boot, at->seq, esp_err_to_name(err));
-        (void)drv_sd_remove(mark);
+        if (drv_sd_remove(mark) == ESP_OK) { marks_changed(-1); }
     }
     if (err != ESP_OK) {
         finish();
@@ -388,6 +469,136 @@ static void date_next(void)
     ESP_LOGI(TAG, "B%" PRIu32 "/%06" PRIu32 " dated: %s", s_cfg.boot, next.seq, esp_err_to_name(err));
 }
 
+static bool measure(void)
+{
+    uint64_t size_bytes = 0, room_bytes = 0;
+    const esp_err_t err = drv_sd_space(&size_bytes, &room_bytes);
+    s->card.mounted = drv_sd_ready();
+    s->card.measured = err == ESP_OK;
+    s->card.total_mib = (uint32_t)(size_bytes / BYTES_PER_MIB);
+    s->card.free_mib = (uint32_t)(room_bytes / BYTES_PER_MIB);
+    publish_card();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "card space not read: %s", esp_err_to_name(err));
+        return false;
+    }
+    s->total_bytes = size_bytes;
+    s->free_bytes = room_bytes;
+    return true;
+}
+
+static void each_run(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s)
+{
+    (void)bytes;
+    (void)modified_s;
+    run_t *run = ctx;
+    char *end = NULL;
+    if (!is_dir || name[0] != 'B') { return; }
+    const unsigned long boot = strtoul(name + 1, &end, DECIMAL);
+    if (end == name + 1 || *end != '\0' || boot <= run->after) { return; }
+    if (!run->found || boot < run->boot) {
+        run->boot = (uint32_t)boot;
+        run->found = true;
+    }
+}
+
+static void each_entry(void *ctx, const char *name, size_t bytes, bool is_dir, time_t modified_s)
+{
+    (void)bytes;
+    (void)modified_s;
+    entry_t *entry = ctx;
+    char *end = NULL;
+    const unsigned long seq = strtoul(name, &end, DECIMAL);
+    if (is_dir || end != name + SEQ_DIGITS || (*end != '.' && *end != '_') || seq <= entry->after) { return; }
+    if (!entry->found || seq < entry->seq) {
+        *entry = (entry_t){.after = entry->after, .seq = (uint32_t)seq, .found = true};
+    }
+    if (seq != entry->seq) { return; }
+    const char *dot = strrchr(name, '.');
+    entry->record = entry->record || (dot != NULL && strcasecmp(dot, RECORD_EXTENSION) == 0);
+    if (entry->count == ENTRY_FILES_MAX) {
+        entry->more = true;
+        return;
+    }
+    strlcpy(entry->names[entry->count++], name, FILE_NAME_BYTES);
+}
+
+static void delete_entry(const char *folder, const entry_t *entry)
+{
+    for (size_t i = 0; i < entry->count; ++i) {
+        char path[PATH_BYTES + FILE_NAME_BYTES];
+        snprintf(path, sizeof(path), "%s/%s", folder, entry->names[i]);
+        const esp_err_t err = drv_sd_remove(path);
+        if (err != ESP_OK) { ESP_LOGW(TAG, "%s not deleted: %s", path, esp_err_to_name(err)); }
+    }
+    s->card.pruned++;
+    publish_card();
+    ESP_LOGI(TAG, "%s/%06" PRIu32 " off the card: %u files", folder, entry->seq, (unsigned)entry->count);
+}
+
+// The oldest entry the server acknowledged goes, lowest run then lowest seq; false once none is left.
+static bool prune_one(void)
+{
+    for (size_t look = 0; look < PRUNE_LOOKS_MAX; ++look) {
+        if (s->run == 0) {
+            run_t run = {.after = s->walked_run};
+            if (drv_sd_list(RUNS_DIR, each_run, &run) != ESP_OK || !run.found) { return false; }
+            s->run = run.boot;
+            s->pruned_seq = 0;
+        }
+        char folder[PATH_BYTES], mark[PATH_BYTES];
+        snprintf(folder, sizeof(folder), RUNS_DIR "/B%" PRIu32, s->run);
+        entry_t entry = {.after = s->pruned_seq};
+        if (drv_sd_list(folder, each_entry, &entry) != ESP_OK || !entry.found) {
+            // Empty once every entry went; a run still holding pending entries keeps its folder.
+            (void)drv_sd_remove(folder);
+            s->walked_run = s->run;
+            s->run = 0;
+            continue;
+        }
+        mark_of(s->run, entry.seq, mark, sizeof(mark));
+        size_t mark_bytes = 0;
+        // Only a card that says the mark is gone makes an entry sent: a busy or failing card keeps it.
+        const bool sent = entry.record && drv_sd_size(mark, &mark_bytes) == ESP_ERR_NOT_FOUND;
+        if (!sent || !entry.more) { s->pruned_seq = entry.seq; }
+        if (!sent) { continue; }
+        delete_entry(folder, &entry);
+        return true;
+    }
+    return true;
+}
+
+static void tend_card(void)
+{
+    if (!s->counted) {
+        marks_t marks = {0};
+        (void)read_marks(&marks);
+    }
+    if (!s->pruning && (!s->space_due || esp_timer_get_time() < s->prune_at_us)) { return; }
+    s->space_due = false;
+    if (!measure()) { return; }
+    const uint64_t floor_bytes = s->total_bytes * GEN_VISION_OUTBOX_CARD_FREE_MIN_PCT / PERCENT;
+    const uint64_t target_bytes = s->total_bytes * GEN_VISION_OUTBOX_CARD_FREE_TARGET_PCT / PERCENT;
+    if (!s->pruning && s->free_bytes >= floor_bytes) { return; }
+    if (!s->pruning) {
+        s->pruning = true;
+        s->walked_run = 0;
+        s->run = 0;
+        ESP_LOGW(TAG, "card %" PRIu32 " of %" PRIu32 " MiB free: the oldest sent entries go",
+                 s->card.free_mib, s->card.total_mib);
+    }
+    if (s->free_bytes >= target_bytes) {
+        s->pruning = false;
+        ESP_LOGI(TAG, "card %" PRIu32 " MiB free again", s->card.free_mib);
+        return;
+    }
+    if (!prune_one()) {
+        s->pruning = false;
+        s->prune_at_us = esp_timer_get_time() + (int64_t)GEN_VISION_OUTBOX_RETRY_S * US_PER_S;
+        ESP_LOGW(TAG, "card still %" PRIu32 " MiB free: no sent entry is left to delete", s->card.free_mib);
+    }
+}
+
 uint32_t svc_outbox_step(void)
 {
     take_acks();
@@ -400,13 +611,15 @@ uint32_t svc_outbox_step(void)
     }
     s->online = online;
     if (!s->dated && !s->opened && drv_sd_ready()) { date_next(); }
-    if (!online || !drv_sd_ready()) { return IDLE_WAIT_MS; }
+    if (drv_sd_ready()) { tend_card(); }
+    const uint32_t idle_ms = s->pruning ? GEN_VISION_OUTBOX_STEP_WAIT_MS : IDLE_WAIT_MS;
+    if (!online || !drv_sd_ready()) { return idle_ms; }
     const int64_t now_us = esp_timer_get_time();
     if (s->next >= s->pending_count) {
-        if (now_us < s->scan_at_us) { return IDLE_WAIT_MS; }
+        if (now_us < s->scan_at_us) { return idle_ms; }
         s->scan_at_us = now_us + (int64_t)GEN_VISION_OUTBOX_RETRY_S * US_PER_S;
         scan();
-        if (s->pending_count == 0) { return IDLE_WAIT_MS; }
+        if (s->pending_count == 0) { return idle_ms; }
     }
     send_next();
     return GEN_VISION_OUTBOX_STEP_WAIT_MS;

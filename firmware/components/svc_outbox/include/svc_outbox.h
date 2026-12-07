@@ -26,6 +26,15 @@ typedef struct {
     bool sent;  // up/record reached the outbox
 } svc_outbox_kept_t;
 
+typedef struct {
+    bool mounted;  // at the last measure
+    bool measured; // total_mib and free_mib hold a reading
+    uint32_t total_mib;
+    uint32_t free_mib;
+    uint32_t pending; // entries marked pending on the card
+    uint32_t pruned;  // entries deleted since boot to free space
+} svc_outbox_card_t;
+
 /** Keep the configuration and take a record and its text from PSRAM.
  *  @ctx app_boot | non-blocking | once
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_NO_MEM: captures then go out live only
@@ -38,12 +47,18 @@ esp_err_t svc_outbox_init(const svc_outbox_config_t *cfg);
  */
 svc_outbox_kept_t svc_outbox_keep(record_t *rec);
 
-/** Take the acks in; once the clock is set, date one capture of this run that lacks utcMs; then send one
- * chunk or one record of the oldest pending capture when a session is up.
- *  @ctx nhin_task between captures and previews | blocking, a card read and write and an enqueue
+/** Take the acks in; date one capture of this run once the clock is set; measure the card after a new entry
+ * and, nearly full, delete its oldest acknowledged entry; then send one chunk or record of the oldest pending
+ * one.
+ *  @ctx nhin_task between captures and previews | blocking, card reads, writes, deletes and an enqueue
  *  @ret how long nhin_task may wait for a request until the next step, in ms
  */
 uint32_t svc_outbox_step(void);
+
+/** The card's latest measures as nhin_task took them, for the heartbeat; never touches the card.
+ *  @ctx any | non-blocking, a spinlock
+ */
+void svc_outbox_card(svc_outbox_card_t *out);
 
 #ifdef __cplusplus
 }
