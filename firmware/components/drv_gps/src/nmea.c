@@ -13,7 +13,10 @@
 #define TALKER_BYTES 2 // the GP or GN ahead of the sentence type
 #define RMC_TIME 1
 #define RMC_STATUS 2
+#define RMC_SPEED 7
 #define RMC_DATE 9
+#define CM_S_PER_KNOT 51.4444
+#define SPEED_CM_S_MAX 65535
 #define RMC_FIELDS_MIN 10
 #define RMC_MODE 12
 #define RMC_MODE_FIELDS_MIN 14 // field 12 and the checksum behind it
@@ -130,6 +133,13 @@ static void read_rmc(drv_gps_fix_t *fix, char *fields[], size_t count)
         fix->lat_e7 = degrees_e7(fields[3], fields[4][0]);
         fix->lon_e7 = degrees_e7(fields[5], fields[6][0]);
     }
+    char *end = NULL;
+    const double knots = count > RMC_SPEED ? strtod(fields[RMC_SPEED], &end) : -1.0;
+    fix->has_speed = fix->has_fix && end != NULL && end != fields[RMC_SPEED] && knots >= 0.0;
+    const double speed_cm_s = knots * CM_S_PER_KNOT + 0.5;
+    fix->speed_cm_s = !fix->has_speed               ? 0
+                      : speed_cm_s > SPEED_CM_S_MAX ? SPEED_CM_S_MAX
+                                                    : (uint16_t)speed_cm_s;
     fix->has_time = count >= RMC_FIELDS_MIN && rmc_utc_s(fields[RMC_TIME], fields[RMC_DATE], &fix->utc_s);
     const char mode = count >= RMC_MODE_FIELDS_MIN ? fields[RMC_MODE][0] : '\0';
     fix->mode = mode >= 'A' && mode <= 'Z' ? mode : '\0';

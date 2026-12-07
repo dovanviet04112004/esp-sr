@@ -36,7 +36,7 @@ static struct {
     sensors_ir_t ir;
 } s_sensors;
 
-// PSRAM: the window's ~6 KB of fixes would crowd internal RAM, which detect borrows (KEHOACH 3.19).
+// PSRAM: the held place's ~3 KB would crowd internal RAM, which detect borrows (KEHOACH 3.19).
 static drv_gps_place_t *s_place;
 static sensors_t s_latest;
 static bool s_read_once;
@@ -75,14 +75,20 @@ static void read_gps(sensors_gps_t *gps)
     drv_gps_poll(&fix);
     if (fix.has_time) { sys_time_offer((int64_t)fix.utc_s * MS_PER_S, fix.utc_heard_us, "GPS"); }
     const int64_t now_ms = esp_timer_get_time() / US_PER_MS;
-    // has_time marks an RMC heard since the last poll: each one adds one fix to the window.
+    // has_time marks an RMC heard since the last poll: each one is one fix for the place filter.
     if (s_place != NULL && fix.has_time && fix.has_fix) { (void)drv_gps_place_add(s_place, &fix, now_ms); }
-    int32_t lat_e7 = 0, lon_e7 = 0;
-    const bool placed = s_place != NULL && drv_gps_place_get(s_place, now_ms, &lat_e7, &lon_e7);
+    drv_gps_place_report_t place = {0};
+    const bool placed = s_place != NULL && drv_gps_place_get(s_place, now_ms, &place);
     *gps = (sensors_gps_t){
         .has_fix = placed,
-        .lat_e7 = lat_e7,
-        .lon_e7 = lon_e7,
+        .lat_e7 = place.lat_e7,
+        .lon_e7 = place.lon_e7,
+        .moving = place.moving,
+        .has_moving = placed,
+        .still_s = place.still_s,
+        .has_still_s = placed && !place.moving,
+        .speed_cm_s = fix.speed_cm_s,
+        .has_speed_cm_s = fix.has_speed,
         .satellites = fix.satellites,
         .in_view = fix.in_view,
         .antenna_open = fix.antenna_open,
@@ -119,6 +125,7 @@ static bool something_changed(const sensors_t *report)
 {
     return report->ir.active != s_sensors.ir.active || report->ir.hits != s_sensors.ir.hits ||
            report->gps.has_fix != s_sensors.gps.has_fix ||
+           report->gps.has_still_s != s_sensors.gps.has_still_s ||
            report->gps.antenna_open != s_sensors.gps.antenna_open ||
            report->has_utc_ms != s_sensors.clock_reported;
 }

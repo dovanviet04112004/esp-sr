@@ -27,6 +27,8 @@ typedef struct {
     bool has_quality;     // the latest GGA carried a fix quality
     uint8_t fix_quality;  // 0 none, 1 GPS, 2 differential, 6 estimated
     char mode;            // RMC field 12: A, D, E, N; 0 when absent
+    bool has_speed;       // the latest RMC had a fix and a speed over ground
+    uint16_t speed_cm_s;  // that speed, the receiver's own Doppler measure
     int64_t utc_heard_us; // esp_timer when that RMC ended; drv_gps_poll fills it
 } drv_gps_fix_t;
 

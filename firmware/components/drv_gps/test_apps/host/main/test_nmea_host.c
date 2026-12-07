@@ -145,6 +145,23 @@ static void test_empty_gga_fields_and_an_old_rmc_report_nothing(void)
     assert(nmea.fix.mode == '\0');
 }
 
+static void test_rmc_gives_its_speed_in_cm_per_s(void)
+{
+    drv_gps_nmea_t nmea;
+    drv_gps_nmea_reset(&nmea);
+    assert(feed(&nmea, "$GNRMC,092754.000,A,5321.6802,S,00630.3372,W,2.70,31.66,280511,,,A*43\r\n") == 1);
+    assert(nmea.fix.has_speed && nmea.fix.speed_cm_s == 139);
+    assert(feed(&nmea, "$GNRMC,092752.000,A,5321.6802,S,00630.3372,W,2000.0,31.66,280511,,,A*42\r\n") == 1);
+    assert(nmea.fix.has_speed && nmea.fix.speed_cm_s == 65535);
+    // Negative controls: an empty speed field, and a speed without a fix, give no speed.
+    assert(feed(&nmea, "$GNRMC,092751.000,A,5321.6802,S,00630.3372,W,,31.66,280511,,,A*5D\r\n") == 1);
+    assert(nmea.fix.has_fix && !nmea.fix.has_speed && nmea.fix.speed_cm_s == 0);
+    assert(feed(&nmea, "$GNRMC,092753.000,V,5321.6802,S,00630.3372,W,3.50,31.66,280511,,,N*5F\r\n") == 1);
+    assert(!nmea.fix.has_fix && !nmea.fix.has_speed);
+    assert(feed(&nmea, "$GNRMC,,V,,,,,,,,,,N*4D\r\n") == 1);
+    assert(!nmea.fix.has_speed);
+}
+
 static void test_bytes_after_a_timed_rmc_count_from_its_end(void)
 {
     drv_gps_nmea_t nmea;
@@ -173,6 +190,7 @@ int main(void)
     test_satellites_in_view_add_up_over_systems();
     test_gga_gives_hdop_and_quality_and_rmc_its_mode();
     test_empty_gga_fields_and_an_old_rmc_report_nothing();
+    test_rmc_gives_its_speed_in_cm_per_s();
     test_bytes_after_a_timed_rmc_count_from_its_end();
     puts("nmea: all passed");
     test_place();

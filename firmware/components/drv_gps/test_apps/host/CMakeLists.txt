@@ -7,3 +7,4 @@ add_executable(drv_gps_host main/test_nmea_host.c main/test_place_host.c "${GPS}
 target_include_directories(drv_gps_host PRIVATE "${GPS}/include" "${GPS}/../common/include")
 set_target_properties(drv_gps_host PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 target_compile_options(drv_gps_host PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(drv_gps_host PRIVATE m)
