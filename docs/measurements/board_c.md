@@ -672,6 +672,22 @@ board C trên mạng `esp`, nạp qua `make ota`, số từ nhịp tim.
   (dcb22cf4, E16-T50), hai điện thoại: máy sau chiếm, máy trước hiện "Trang đang mở ở máy khác" và đứng yên 8 s; Dùng ở đây trên
   máy trước lấy lại, máy kia hiện thông báo.
 
+### 4.23 Người dùng của board và thu khi mất mạng (E16-T53, 07/12)
+
+Firmware 0.1.4 (96bccc78) nạp qua OTA của hệ web, board C trên mạng `esp`, chủ repo liên kết board với tài khoản trước khi đo.
+Mọi bước bấm trên chính trang của board ở khổ 390 px.
+
+- Cài đặt › Người dùng: thêm hai người (`ADDED` `spk_078`, `spk_079`), sửa người thứ hai (`EDITED`: tên, vùng, năm sinh), xoá
+  người thứ nhất (`REMOVED`). Thêm lại đúng tên, giới, vùng của người đã xoá thì về lại `spk_078`; cùng tên mà khác vùng là người
+  mới (`spk_080`). Hệ web và danh sách kiểm giọng board báo lại (`up/speakers`) cùng là `spk_079`, chưa có dấu giọng.
+- Giao thu 39 câu, một kiểu, một lần: người còn lại có phần ngay. Một lần thu khi có mạng: "bật quạt", 2 976 ms, WAV 95 276 B
+  trên thẻ, máy chủ trả `REJECTED` `WRONG_WORDS` vì nghe ra tiếng người nói gần board.
+- Mất mạng: broker chặn mã client của board (EMQX `banned` rồi `kick`), trang hiện "Chưa nối máy chủ". Một lần thu: trang báo
+  "Đã lưu mẫu trên thẻ nhớ; board gửi khi có mạng", 3 408 ms, WAV 109 100 B. Bỏ chặn lúc 02:45:59 UTC, mẫu tới máy chủ lúc
+  02:46:04,97, tức khoảng 6 s gồm cả lần nối lại.
+- Sau đó `IMG/PND/` trống: board xoá dấu chờ khi có ack. `IMG/B328/` còn đủ `000001` và `000002`, mỗi mục một `WAV` và một
+  `JSN`: file trên thẻ là bản lưu, không bị xoá (KẾ HOẠCH §3.19). Thẻ đầy vẫn chưa làm.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
