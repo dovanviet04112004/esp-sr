@@ -22,7 +22,17 @@ import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { SAMPLE_JUDGED, SamplesService } from "../samples/samples.service.js";
-import { CONSENT_REVOKED, RegistryService, SAMPLE_BUCKET, VOICE_ERASED, type VoiceErased } from "../speakers/registry.service.js";
+import {
+  BOARD_PAGE_SCOPE,
+  CONSENT_REVOKED,
+  RegistryService,
+  SAMPLE_BUCKET,
+  SPEAKER_EDITED,
+  VOICE_ERASED,
+  type SignUp,
+  type VoiceErased,
+} from "../speakers/registry.service.js";
+import { PEOPLE_CHANGED, SpeakersService } from "../speakers/speakers.service.js";
 import type {
   BoardRecordersView,
   GiveWorkDto,
@@ -81,14 +91,29 @@ function cleaned(name: string): string {
   return name.normalize("NFC").trim().replace(/\s+/g, " ");
 }
 
+/** A person's fields as the board's page sent them, or null when they break the rules (KEHOACH 10.7). */
+function personFields(ask: RecorderAskPayload): SignUp | null {
+  const name = cleaned(ask.name ?? "");
+  const late = ask.birthYear !== undefined && ask.birthYear > new Date().getFullYear();
+  if (name === "" || [...name].length > NAME_MAX || late || !ask.gender || !ask.region) {
+    return null;
+  }
+  return { name, gender: ask.gender, region: ask.region, birthYear: ask.birthYear ?? null };
+}
+
 // Names match as people type them again: case and spaces aside, tone marks kept.
 function folded(name: string): string {
   return cleaned(name).toLocaleLowerCase("vi");
 }
 
-/** Recording through boards (KEHOACH 10.7): staff give work to many boards at once, people sign themselves up on a board's
- *  own page and record there; the board gets the work as sample_plan, the samples come back as SAMPLE records, and each
- *  one's judgement goes down as sample_result. */
+function samePerson(speakers: Speaker[], fields: SignUp): Speaker | null {
+  const wanted = folded(fields.name);
+  return speakers.find((one) => one.name !== null && folded(one.name) === wanted && one.gender === fields.gender && one.region === fields.region) ?? null;
+}
+
+/** Recording through boards (KEHOACH 10.7): staff give work to many boards at once, each owner keeps a board's people on its
+ *  own page and they record there; the board gets the work as sample_plan, the samples come back as SAMPLE records, and
+ *  each one's judgement goes down as sample_result. */
 @Injectable()
 export class BoardWorkService {
   private readonly log = new Logger(BoardWorkService.name);
@@ -102,6 +127,7 @@ export class BoardWorkService {
     private readonly minio: MinioService,
     private readonly mqtt: MqttService,
     private readonly registry: RegistryService,
+    private readonly speakers: SpeakersService,
     private readonly samples: SamplesService,
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
@@ -140,7 +166,13 @@ export class BoardWorkService {
     const boards: GivenBoardView[] = body.deviceIds.map((deviceId) => {
       const device = devices.get(deviceId);
       const reason =
-        !device || device.status !== "ACTIVE" ? "DEVICE_NOT_FOUND" : !device.board || !this.boards.has(device.board) ? "BOARD_NO_PAGE" : null;
+        !device || device.status !== "ACTIVE"
+          ? "DEVICE_NOT_FOUND"
+          : !device.board || !this.boards.has(device.board)
+            ? "BOARD_NO_PAGE"
+            : !device.ownerId
+              ? "BOARD_NO_OWNER"
+              : null;
       return {
         deviceId,
         name: device?.name ?? null,
@@ -302,70 +334,134 @@ export class BoardWorkService {
     return { work: work ? (await this.workViews([work]))[0] : null, people };
   }
 
-  /** Answer a board whose page signed somebody up to record its work (KEHOACH 10.7). */
+  /** Answer a board whose owner added, edited or removed one of its people on the board's page (KEHOACH 10.7). */
   @OnEvent(BOARD_EVENT.recorder_ask)
-  async onSignUp(message: BoardMessage<RecorderAskPayload>): Promise<void> {
+  async onPeople(message: BoardMessage<RecorderAskPayload>): Promise<void> {
     // A kept copy is an old ask; the page asks again when somebody presses its button.
     if (message.retained) {
       return;
     }
-    const answer = await this.signUp(message.deviceId, message.payload);
+    const answer = await this.people(message.deviceId, message.payload);
     try {
       await this.mqtt.send("recorder_answer", message.deviceId, answer);
     } catch (error) {
-      this.log.warn(`${message.deviceId}: sign-up answer not sent: ${(error as Error).message}`);
+      this.log.warn(`${message.deviceId}: people answer not sent: ${(error as Error).message}`);
     }
   }
 
-  /** Put somebody signing up on a board's page on the board's work: the same name, voice and region on the same board is
-   *  the same person; anybody else becomes a new speaker with the consent they ticked. */
-  async signUp(deviceId: string, ask: RecorderAskPayload): Promise<RecorderAnswerPayload> {
-    const name = cleaned(ask.name);
-    const late = ask.birthYear !== undefined && ask.birthYear > new Date().getFullYear();
-    if (!ask.consent || name === "" || [...name].length > NAME_MAX || late) {
-      return { state: "REFUSED" };
+  /** Change one of a board's people as its owner asked on the board's page; only a board linked to an account has people. */
+  async people(deviceId: string, ask: RecorderAskPayload): Promise<RecorderAnswerPayload> {
+    const op = ask.op;
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, ownerId: true } });
+    if (!device || device.status !== "ACTIVE" || !device.ownerId) {
+      return { op, state: "NO_OWNER" };
     }
-    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, board: true } });
-    if (!device || device.status !== "ACTIVE" || !device.board || !this.boards.has(device.board)) {
-      return { state: "NO_WORK" };
+    const changed =
+      op === "ADD"
+        ? await this.addPerson(deviceId, device.ownerId, ask)
+        : op === "EDIT"
+          ? await this.editPerson(deviceId, ask)
+          : await this.removePerson(deviceId, ask);
+    if (changed.speaker) {
+      const audited = {
+        ADD: { action: AUDIT_ACTIONS.SPEAKER_SIGN_UP, subject: AUDIT_SUBJECTS.SPEAKER, subjectId: changed.speaker.id },
+        EDIT: { action: AUDIT_ACTIONS.SPEAKER_UPDATE, subject: AUDIT_SUBJECTS.SPEAKER, subjectId: changed.speaker.id },
+        REMOVE: { action: AUDIT_ACTIONS.DEVICE_RECORDERS, subject: AUDIT_SUBJECTS.DEVICE, subjectId: deviceId },
+      }[op];
+      await this.audit.record({ ...audited, meta: { code: changed.speaker.code, deviceId, op, created: changed.created ?? false } });
+      // A speaker is one person wherever they record: an edit reaches every board listing them.
+      await (op === "EDIT" ? this.publishWhere({ speakerId: changed.speaker.id }) : this.peopleChanged(deviceId));
+      if (changed.sessionId) {
+        this.samples.tell(changed.sessionId);
+      }
     }
-    const joined = await this.db.$transaction(async (tx): Promise<Joined> => {
+    return changed.answer;
+  }
+
+  /** A person added on the board: the same name, voice and region on the board's list, or among everyone its owner added
+   *  before, is the same person, anybody else a new speaker with the consent they ticked (KEHOACH 10.7). */
+  private async addPerson(deviceId: string, ownerId: string, ask: RecorderAskPayload): Promise<Joined> {
+    const fields = personFields(ask);
+    if (!fields || ask.consent !== true) {
+      return { answer: { op: "ADD", state: "REFUSED" } };
+    }
+    return this.db.$transaction(async (tx): Promise<Joined> => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`board-work:${deviceId}`}))`;
-      const work = await tx.boardWork.findFirst({ where: { deviceId, closedAt: null }, orderBy: { openedAt: "desc" } });
-      if (!work) {
-        return { answer: { state: "NO_WORK" } };
+      const listed = await tx.deviceRecorder.findMany({ where: { deviceId, speaker: { erasedAt: null } }, select: { speaker: true } });
+      const onBoard = samePerson(listed.map((one) => one.speaker), fields);
+      if (!onBoard && listed.length >= PEOPLE_MAX) {
+        return { answer: { op: "ADD", state: "FULL" } };
       }
-      const same = await this.sameRecorder(tx, deviceId, name, ask);
-      const part = same ? await tx.recordingSession.findFirst({ where: { workId: work.id, speakerId: same.id }, orderBy: { openedAt: "desc" } }) : null;
-      if (same && part?.closedAt) {
-        return { answer: { state: "DONE", code: same.code } };
+      const known =
+        onBoard ??
+        samePerson(await tx.speaker.findMany({ where: { erasedAt: null, consents: { some: { scope: BOARD_PAGE_SCOPE, recordedById: ownerId } } } }), fields);
+      const speaker = known ?? (await this.registry.signUp(tx, fields, ownerId));
+      if (known && !(await this.registry.mayRecord(known.id, tx))) {
+        await this.registry.consentAgain(tx, known.id, ownerId);
       }
-      if (!part && (await tx.recordingSession.count({ where: { workId: work.id, closedAt: null } })) >= PEOPLE_MAX) {
-        return { answer: { state: "FULL" } };
+      if (!onBoard) {
+        await tx.deviceRecorder.create({ data: { deviceId, speakerId: speaker.id, addedById: ownerId } });
       }
-      const speaker = same ?? (await this.registry.signUp(tx, { name, gender: ask.gender, region: ask.region, birthYear: ask.birthYear ?? null }));
-      if (same && !(await this.registry.mayRecord(same.id, tx))) {
-        await this.registry.consentAgain(tx, same.id);
-      }
-      await tx.deviceRecorder.createMany({ data: [{ deviceId, speakerId: speaker.id }], skipDuplicates: true });
-      const session =
-        part ??
-        (await tx.recordingSession.create({
-          data: { speakerId: speaker.id, source: "BOARD", deviceId, workId: work.id, phraseIds: work.phraseIds, styles: work.styles, takes: work.takes },
-        }));
-      return { answer: { state: "ADDED", code: speaker.code }, speaker, created: !same, sessionId: session.id };
+      const sessionId = await this.partFor(tx, deviceId, speaker.id, ownerId, !onBoard);
+      return { answer: { op: "ADD", state: "ADDED", code: speaker.code }, speaker, created: !known, sessionId };
     });
-    if (joined.speaker && joined.sessionId) {
-      await this.audit.record({
-        action: AUDIT_ACTIONS.SPEAKER_SIGN_UP,
-        subject: AUDIT_SUBJECTS.SPEAKER,
-        subjectId: joined.speaker.id,
-        meta: { code: joined.speaker.code, deviceId, created: joined.created ?? false },
-      });
-      await this.publish(deviceId);
-      this.samples.tell(joined.sessionId);
+  }
+
+  // A person put on a board with open work gets a part of it, or back the part their removal closed.
+  private async partFor(tx: Prisma.TransactionClient, deviceId: string, speakerId: string, ownerId: string, back: boolean): Promise<string | undefined> {
+    const work = await tx.boardWork.findFirst({ where: { deviceId, closedAt: null }, orderBy: { openedAt: "desc" } });
+    if (!work) {
+      return undefined;
     }
-    return joined.answer;
+    const part = await tx.recordingSession.findFirst({ where: { workId: work.id, speakerId } });
+    if (!part) {
+      const made = await tx.recordingSession.create({
+        data: { speakerId, source: "BOARD", deviceId, workId: work.id, phraseIds: work.phraseIds, styles: work.styles, takes: work.takes, openedById: ownerId },
+      });
+      return made.id;
+    }
+    if (back && part.closedAt) {
+      await tx.recordingSession.update({ where: { id: part.id }, data: { closedAt: null } });
+      return part.id;
+    }
+    return undefined;
+  }
+
+  /** A person's name, voice, region or birth year changed on the board; the speaker is one person wherever they record. */
+  private async editPerson(deviceId: string, ask: RecorderAskPayload): Promise<Joined> {
+    const listed = ask.code ? await this.listed(deviceId, ask.code) : null;
+    if (!listed) {
+      return { answer: { op: "EDIT", state: "NOT_FOUND" } };
+    }
+    const fields = personFields(ask);
+    if (!fields) {
+      return { answer: { op: "EDIT", state: "REFUSED" } };
+    }
+    const speaker = await this.db.speaker.update({ where: { id: listed.id }, data: fields });
+    return { answer: { op: "EDIT", state: "EDITED", code: speaker.code }, speaker };
+  }
+
+  /** A person off the board's list: their open part there closes; their samples and consents stay. */
+  private async removePerson(deviceId: string, ask: RecorderAskPayload): Promise<Joined> {
+    const listed = ask.code ? await this.listed(deviceId, ask.code) : null;
+    if (!listed) {
+      return { answer: { op: "REMOVE", state: "NOT_FOUND" } };
+    }
+    await this.db.deviceRecorder.deleteMany({ where: { deviceId, speakerId: listed.id } });
+    await this.db.recordingSession.updateMany({ where: { deviceId, speakerId: listed.id, source: "BOARD", closedAt: null }, data: { closedAt: new Date() } });
+    return { answer: { op: "REMOVE", state: "REMOVED", code: listed.code }, speaker: listed };
+  }
+
+  /** The speaker code names, if they are one of the board's people. */
+  private async listed(deviceId: string, code: string): Promise<Speaker | null> {
+    const row = await this.db.deviceRecorder.findFirst({ where: { deviceId, speaker: { code, erasedAt: null } }, select: { speaker: true } });
+    return row?.speaker ?? null;
+  }
+
+  /** The board's people changed: its work and its voice check list go down again (KEHOACH 10.7, 10.6). */
+  private async peopleChanged(deviceId: string): Promise<void> {
+    await this.publish(deviceId);
+    await this.speakers.sendPeople(deviceId);
   }
 
   /** Take a person off a board's list; their open work there closes, and the board gets its work again. */
@@ -382,7 +478,7 @@ export class BoardWorkService {
       subjectId: deviceId,
       meta: { removed: [speakerId] },
     });
-    await this.publish(deviceId);
+    await this.peopleChanged(deviceId);
   }
 
   /** A board changed hands: its work, its recorders and their open parts leave with the last owner (KEHOACH 10.7). */
@@ -395,29 +491,37 @@ export class BoardWorkService {
     await this.publish(deviceId);
   }
 
-  /** Send the board its work: what each person records, and the open parts of people who still may record, each with
-   *  its next open slots. */
+  /** Send the board its work: its people who still may record, with or without work, and each open part's next open
+   *  slots (KEHOACH 10.7). */
   async publish(deviceId: string): Promise<void> {
     const work = await this.db.boardWork.findFirst({ where: { deviceId, closedAt: null }, orderBy: { openedAt: "desc" } });
-    const open = await this.db.recordingSession.findMany({
-      where: { deviceId, source: "BOARD", closedAt: null },
-      orderBy: [{ openedAt: "asc" }, { id: "asc" }],
+    const listed = await this.db.deviceRecorder.findMany({
+      where: { deviceId, speaker: { erasedAt: null } },
+      orderBy: [{ addedAt: "asc" }, { speakerId: "asc" }],
       include: { speaker: true },
     });
-    const sessions = [];
-    for (const session of open) {
-      if (sessions.length < PEOPLE_MAX && !session.speaker.erasedAt && (await this.registry.mayRecord(session.speakerId))) {
-        sessions.push(session);
+    const people: Speaker[] = [];
+    for (const { speaker } of listed) {
+      if (people.length < PEOPLE_MAX && (await this.registry.mayRecord(speaker.id))) {
+        people.push(speaker);
       }
     }
-    const each = Math.min(ITEMS_PER_PERSON_MAX, Math.floor(ITEMS_MAX / Math.max(1, sessions.length)));
+    const open = await this.db.recordingSession.findMany({
+      where: { deviceId, source: "BOARD", closedAt: null, speakerId: { in: people.map((one) => one.id) } },
+      orderBy: [{ openedAt: "asc" }, { id: "asc" }],
+    });
+    const parts = people.flatMap((speaker, person) => {
+      const session = open.find((one) => one.speakerId === speaker.id);
+      return session ? [{ person, session }] : [];
+    });
+    const each = Math.min(ITEMS_PER_PERSON_MAX, Math.floor(ITEMS_MAX / Math.max(1, parts.length)));
     const texts = new Map(
-      (await this.db.phrase.findMany({ where: { id: { in: sessions.flatMap((one) => one.phraseIds) } }, select: { id: true, text: true } })).map(
+      (await this.db.phrase.findMany({ where: { id: { in: parts.flatMap((one) => one.session.phraseIds) } }, select: { id: true, text: true } })).map(
         (one) => [one.id, one.text],
       ),
     );
     const items: SamplePlanPayload["items"] = [];
-    for (const [person, session] of sessions.entries()) {
+    for (const { person, session } of parts) {
       for (const slot of await this.openSlots(session, each)) {
         const take = await this.planned(session.id, deviceId, slot);
         items.push({
@@ -439,7 +543,13 @@ export class BoardWorkService {
       version: planVersion,
       seconds: this.seconds,
       ...(work ? { work: { phrases: work.phraseIds.length, styles: work.styles.length, takes: work.takes } } : {}),
-      people: sessions.map((one) => ({ code: one.speaker.code, name: (one.speaker.name ?? one.speaker.code).slice(0, NAME_MAX) })),
+      people: people.map((one) => ({
+        code: one.code,
+        name: (one.name ?? one.code).slice(0, NAME_MAX),
+        ...(one.gender ? { gender: one.gender } : {}),
+        ...(one.region ? { region: one.region } : {}),
+        ...(one.birthYear !== null ? { birthYear: one.birthYear } : {}),
+      })),
       items: items.filter((one) => one.text !== ""),
     };
     try {
@@ -542,6 +652,18 @@ export class BoardWorkService {
     await this.publishWhere({ speakerId });
   }
 
+  /** A speaker renamed or changed on the web: the boards listing them get their people again. */
+  @OnEvent(SPEAKER_EDITED, { suppressErrors: false })
+  async onEdited(speakerId: string): Promise<void> {
+    await this.publishWhere({ speakerId });
+  }
+
+  /** The voice check list of an owned board changed from the web's Người nói card: its work goes down again. */
+  @OnEvent(PEOPLE_CHANGED, { suppressErrors: false })
+  async onPeopleEdited(deviceId: string): Promise<void> {
+    await this.publish(deviceId);
+  }
+
   /** An erased voice's sessions are closed; their boards get their work without them. Answers no dataset withdrawn. */
   @OnEvent(VOICE_ERASED, { suppressErrors: false })
   async onErased(erased: VoiceErased): Promise<number> {
@@ -587,15 +709,6 @@ export class BoardWorkService {
       }
       return sessions;
     });
-  }
-
-  private async sameRecorder(tx: Prisma.TransactionClient, deviceId: string, name: string, ask: RecorderAskPayload): Promise<Speaker | null> {
-    const listed = await tx.deviceRecorder.findMany({ where: { deviceId, speaker: { erasedAt: null } }, select: { speaker: true } });
-    const wanted = folded(name);
-    const same = listed.find(
-      ({ speaker }) => speaker.name !== null && folded(speaker.name) === wanted && speaker.gender === ask.gender && speaker.region === ask.region,
-    );
-    return same?.speaker ?? null;
   }
 
   // Each part's slots holding a kept sample, the style its reader is at, and its samples by verdict (KEHOACH 10.7, 10.8).
@@ -656,16 +769,15 @@ export class BoardWorkService {
     });
   }
 
+  // The boards a speaker is one of the people of, or has a part on; each gets its work and its voice check list again.
   private async publishWhere(where: { speakerId?: string; speaker?: { code: string } }): Promise<void> {
-    const boards = await this.db.recordingSession.findMany({
-      where: { ...where, source: "BOARD", deviceId: { not: null } },
-      select: { deviceId: true },
-      distinct: ["deviceId"],
-    });
-    for (const one of boards) {
-      if (one.deviceId) {
-        await this.publish(one.deviceId);
-      }
+    const [listing, working] = await Promise.all([
+      this.db.deviceRecorder.findMany({ where, select: { deviceId: true } }),
+      this.db.recordingSession.findMany({ where: { ...where, source: "BOARD", deviceId: { not: null } }, select: { deviceId: true }, distinct: ["deviceId"] }),
+    ]);
+    const boards = new Set([...listing.map((one) => one.deviceId), ...working.flatMap((one) => (one.deviceId ? [one.deviceId] : []))]);
+    for (const deviceId of boards) {
+      await this.peopleChanged(deviceId);
     }
   }
 

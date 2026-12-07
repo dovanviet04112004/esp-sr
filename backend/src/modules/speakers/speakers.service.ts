@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Prisma } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
@@ -12,6 +13,11 @@ import { MqttService } from "../mqtt/mqtt.service.js";
 import type { SpeakerListDto, SpeakerListSentView } from "./dto/speaker.dto.js";
 
 const VERSION_MAX = speakerSetSchema.shape.version.maxValue ?? Number.MAX_SAFE_INTEGER;
+// speaker_set's bounds: a board's slot holds a three-digit code and a 31-character name (KEHOACH 6.2).
+const ROSTER_ID = /^spk_[0-9]{3}$/;
+const ROSTER_NAME_MAX = 31;
+/** Told with a board's deviceId once its people changed from the web's Người nói card, for the work it holds. */
+export const PEOPLE_CHANGED = "board.people_changed";
 
 /** The speaker list of one board, sent retained on down/speakers from the list the board last reported (KEHOACH 3.17, 10.6). */
 @Injectable()
@@ -22,13 +28,46 @@ export class SpeakersService {
     private readonly db: PrismaService,
     private readonly mqtt: MqttService,
     private readonly audit: AuditService,
+    private readonly bus: EventEmitter2,
   ) {}
 
-  /** Check on or off, rename, remove: people the board does not hold yet come only through a named voice group. */
+  /** Send an owned board its voice check list: its people as they are now, the check as the board holds it unless check
+   *  names another (KEHOACH 10.6). A board with no owner keeps the list the host tools sent. */
+  async sendPeople(deviceId: string, check?: boolean): Promise<SpeakerSetPayload | null> {
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { ownerId: true, snapshot: { select: { roster: true } } } });
+    if (!device?.ownerId) {
+      return null;
+    }
+    const held = speakerRosterSchema.safeParse(device.snapshot?.roster);
+    const people = await this.db.deviceRecorder.findMany({
+      where: { deviceId, speaker: { erasedAt: null } },
+      orderBy: [{ addedAt: "asc" }, { speakerId: "asc" }],
+      select: { speaker: { select: { code: true, name: true } } },
+    });
+    const list: SpeakerSetPayload = {
+      version: nextVersion(Date.now(), held.success ? held.data.version : null, VERSION_MAX),
+      check: check ?? (held.success ? held.data.check : false),
+      speakers: people
+        .filter(({ speaker }) => ROSTER_ID.test(speaker.code) && speaker.name !== null)
+        .map(({ speaker }) => ({ id: speaker.code, name: (speaker.name ?? speaker.code).slice(0, ROSTER_NAME_MAX) })),
+    };
+    try {
+      await this.mqtt.send("speakers", deviceId, list);
+    } catch (error) {
+      this.log.warn(`voice check list of ${deviceId} not sent: ${(error as Error).message}`);
+    }
+    return list;
+  }
+
+  /** Check on or off, rename, remove: on an owned board a rename or a removal is one of its people's, and new people come
+   *  only from the board's page; on a board with no owner, people it does not hold come only through a named voice group. */
   async send(deviceId: string, body: SpeakerListDto, viewer: Viewer): Promise<SpeakerListSentView> {
-    const device = await this.db.device.findUnique({ where: { deviceId }, select: { snapshot: { select: { roster: true } } } });
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { ownerId: true, snapshot: { select: { roster: true } } } });
     if (!device) {
       throw new NotFoundException("DEVICE_NOT_FOUND");
+    }
+    if (device.ownerId) {
+      return this.sendOwned(deviceId, body, viewer);
     }
     const held = speakerRosterSchema.safeParse(device.snapshot?.roster);
     if (!held.success) {
@@ -56,6 +95,55 @@ export class SpeakersService {
       meta: { version: list.version, check: list.check, kept: ids, removed: [...known].filter((id) => !ids.includes(id)) },
     });
     return { version: list.version, sentAt: new Date().toISOString() };
+  }
+
+  /** The web's Người nói card on an owned board: renames and removals change the board's people, then the list goes down. */
+  private async sendOwned(deviceId: string, body: SpeakerListDto, viewer: Viewer): Promise<SpeakerListSentView> {
+    const people = await this.db.deviceRecorder.findMany({
+      where: { deviceId, speaker: { erasedAt: null } },
+      select: { speaker: { select: { id: true, code: true, name: true } } },
+    });
+    const byCode = new Map(people.map(({ speaker }) => [speaker.code, speaker]));
+    const ids = body.speakers.map((one) => one.id);
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["speakers"] });
+    }
+    if (ids.some((id) => !byCode.has(id))) {
+      throw new ConflictException("SPEAKER_NEW");
+    }
+    const renamed: string[] = [];
+    for (const one of body.speakers) {
+      const speaker = byCode.get(one.id);
+      if (speaker && speaker.name !== one.name.trim()) {
+        await this.db.speaker.update({ where: { id: speaker.id }, data: { name: one.name.trim() } });
+        renamed.push(speaker.id);
+      }
+    }
+    const removed = [...byCode.values()].filter((speaker) => ROSTER_ID.test(speaker.code) && !ids.includes(speaker.code));
+    for (const speaker of removed) {
+      await this.db.deviceRecorder.deleteMany({ where: { deviceId, speakerId: speaker.id } });
+      await this.db.recordingSession.updateMany({ where: { deviceId, speakerId: speaker.id, source: "BOARD", closedAt: null }, data: { closedAt: new Date() } });
+    }
+    const list = await this.sendPeople(deviceId, body.check);
+    await this.bus.emitAsync(PEOPLE_CHANGED, deviceId);
+    // A speaker is one person wherever they record: a rename reaches the other boards listing them too.
+    const elsewhere = await this.db.deviceRecorder.findMany({
+      where: { speakerId: { in: renamed }, deviceId: { not: deviceId } },
+      select: { deviceId: true },
+      distinct: ["deviceId"],
+    });
+    for (const { deviceId: other } of elsewhere) {
+      await this.sendPeople(other);
+      await this.bus.emitAsync(PEOPLE_CHANGED, other);
+    }
+    await this.audit.record({
+      actorId: viewer.userId,
+      action: AUDIT_ACTIONS.DEVICE_SPEAKERS,
+      subject: AUDIT_SUBJECTS.DEVICE,
+      subjectId: deviceId,
+      meta: { version: list?.version ?? null, check: body.check, kept: ids, removed: removed.map((one) => one.code) },
+    });
+    return { version: list?.version ?? 0, sentAt: new Date().toISOString() };
   }
 
   /** A board handed to someone else drops every voice it holds and stops checking voices (KEHOACH 10.7); a board away

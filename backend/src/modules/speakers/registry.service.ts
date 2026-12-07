@@ -30,12 +30,14 @@ export const SAMPLE_BUCKET = "samples";
 export const VOICE_ERASED = "speaker.voice_erased";
 /** Told with the speaker's id once one of their consents is revoked, for the work boards hold of them (KEHOACH 10.7). */
 export const CONSENT_REVOKED = "speaker.consent_revoked";
+/** Told with the speaker's id once their name, voice, region or birth year changed, for the boards listing them. */
+export const SPEAKER_EDITED = "speaker.edited";
 export interface VoiceErased {
   code: string;
 }
 /** The scope of a consent ticked on a board's own page; the web and the page show the one sentence it stands for (KEHOACH 10.7). */
 export const BOARD_PAGE_SCOPE = "BOARD_PAGE";
-/** Who signs up on a board's page, as they say it of themselves. */
+/** One of a board's people as its owner keeps them on the board's page. */
 export interface SignUp {
   name: string;
   gender: SpeakerGender;
@@ -43,7 +45,8 @@ export interface SignUp {
   birthYear: number | null;
 }
 const CODE_DIGITS = 3;
-const BOARD_PURPOSES: ConsentPurpose[] = ["TRAINING", "EVALUATION"];
+// A board's people are its voice check list too, so their consent names telling speakers apart (KEHOACH 10.6, 10.7).
+const BOARD_PURPOSES: ConsentPurpose[] = ["TRAINING", "EVALUATION", "SPEAKER_ID"];
 const ISO_DAY_CHARS = 10;
 
 type Held = Consent & { recordedBy: { name: string } | null };
@@ -184,6 +187,7 @@ export class RegistryService {
     const before = await this.live(id);
     const patch = { name: body.name, gender: body.gender, region: body.region, birthYear: body.birthYear, note: body.note === undefined ? undefined : body.note.trim() || null };
     await this.db.speaker.update({ where: { id }, data: patch });
+    await this.bus.emitAsync(SPEAKER_EDITED, id);
     await this.audit.record({
       actorId: viewer.userId,
       action: AUDIT_ACTIONS.SPEAKER_UPDATE,
@@ -238,15 +242,16 @@ export class RegistryService {
     }
   }
 
-  /** Put somebody who signed up on a board's page in the registry, with the consent they ticked there (KEHOACH 10.7). */
-  async signUp(tx: Prisma.TransactionClient, fields: SignUp): Promise<Speaker> {
+  /** Put somebody the owner added on a board's page in the registry, with the consent they ticked there; the owner is who
+   *  recorded it (KEHOACH 10.7). */
+  async signUp(tx: Prisma.TransactionClient, fields: SignUp, recordedById: string): Promise<Speaker> {
     const code = await nextCode(tx);
-    return tx.speaker.create({ data: { code, ...fields, consents: { create: this.boardConsent() } } });
+    return tx.speaker.create({ data: { code, ...fields, consents: { create: { ...this.boardConsent(), recordedById } } } });
   }
 
   /** The consent ticked again on a board's page by somebody whose last one no longer holds. */
-  async consentAgain(tx: Prisma.TransactionClient, speakerId: string): Promise<void> {
-    await tx.consent.create({ data: { speakerId, ...this.boardConsent() } });
+  async consentAgain(tx: Prisma.TransactionClient, speakerId: string, recordedById: string): Promise<void> {
+    await tx.consent.create({ data: { speakerId, ...this.boardConsent(), recordedById } });
   }
 
   /** Whether a speaker may record today: a valid consent for learning or testing (KEHOACH 1.4). */

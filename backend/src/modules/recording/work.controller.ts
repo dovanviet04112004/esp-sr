@@ -12,7 +12,7 @@ import { GiveWorkDto, GiveWorkView, ListWorkDto, WorkDetailView, WorkPageView, W
 
 const WORK_PARAM = { name: "id", description: "Mã việc thu", example: "3e2d1c0b-9a8f-4e7d-8c6b-5a4f3e2d1c0b" } as const;
 
-/** The recording work given to boards (KEHOACH 10.7): one piece of work to many boards, people sign up on each board's page. */
+/** The recording work given to boards (KEHOACH 10.7): one piece of work to many boards, each board's own people record it. */
 @ApiTags("recording")
 @ApiErrors(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN)
 @Roles("ADMIN", "ENGINEER")

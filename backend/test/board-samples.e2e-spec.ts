@@ -106,6 +106,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   const board = `sr-smp-${run}`;
   const boardB = `sr-smb-${run}`;
   const boardFull = `sr-smf-${run}`;
+  const boardLone = `sr-smo-${run}`;
   const users = {} as Record<Who, { id: string; token: string }>;
   const sent: { topic: string; deviceId: string; payload: unknown }[] = [];
   const objects = new Map<string, Buffer>();
@@ -130,11 +131,16 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     mqtt.ingest(`sr/${deviceId}/up/${topic}`, Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)), retained, new Date());
   const answers = (deviceId: string) =>
     sent.filter((one) => one.topic === "recorder_answer" && one.deviceId === deviceId).map((one) => one.payload as RecorderAnswerPayload);
-  // Somebody at the board signs up on its page; the board passes the ask on as svc_web builds it.
-  const signUp = async (deviceId: string, ask: Partial<RecorderAskPayload> & { name: string }) => {
-    await up(deviceId, "recorder", { gender: "FEMALE", region: "NAM", consent: true, ...ask });
+  const rosters = (deviceId: string) =>
+    sent
+      .filter((one) => one.topic === "speakers" && one.deviceId === deviceId)
+      .map((one) => one.payload as { check: boolean; speakers: { id: string; name: string }[] });
+  // The owner changes the board's people in its Settings; the board passes each ask on as svc_web builds it.
+  const person = async (deviceId: string, ask: RecorderAskPayload) => {
+    const before = answers(deviceId).length;
+    await up(deviceId, "recorder", ask);
     const answer = answers(deviceId).at(-1);
-    assert.ok(answer, `an answer to ${ask.name}`);
+    assert.ok(answer && answers(deviceId).length === before + 1, `an answer to ${ask.op} ${ask.name ?? ask.code}`);
     if (answer.code) {
       const made = await db.speaker.findUniqueOrThrow({ where: { code: answer.code }, select: { id: true, code: true } });
       if (!speakers.some((one) => one.id === made.id)) {
@@ -143,6 +149,8 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     }
     return answer;
   };
+  const add = (deviceId: string, ask: Omit<RecorderAskPayload, "op"> & { name: string }) =>
+    person(deviceId, { op: "ADD", gender: "FEMALE", region: "NAM", consent: true, ...ask });
   // The board's side of one take: the WAV on up/note, then the record, as svc_capture sends them.
   const record = async (takeId: string, file: Buffer) => {
     const name = (seq += 1);
@@ -200,8 +208,9 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     await db.device.createMany({
       data: [
         { deviceId: board, status: "ACTIVE", online: true, chip: "esp32s3", board: "C", ownerId: users.owner.id },
-        { deviceId: boardB, status: "ACTIVE", online: true, chip: "esp32s3", board: "B" },
-        { deviceId: boardFull, status: "ACTIVE", online: true, chip: "esp32s3", board: "C" },
+        { deviceId: boardB, status: "ACTIVE", online: true, chip: "esp32s3", board: "B", ownerId: users.owner.id },
+        { deviceId: boardFull, status: "ACTIVE", online: true, chip: "esp32s3", board: "C", ownerId: users.owner.id },
+        { deviceId: boardLone, status: "ACTIVE", online: true, chip: "esp32s3", board: "C" },
       ],
     });
     for (const [text, kind] of [
@@ -223,7 +232,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   after(async () => {
     await db.phrase.updateMany({ where: { id: { in: shelved } }, data: { active: true } });
     const ids = speakers.map((one) => one.id);
-    await db.boardTake.deleteMany({ where: { deviceId: { in: [board, boardFull] } } });
+    await db.boardTake.deleteMany({ where: { deviceId: { in: [board, boardFull, boardLone] } } });
     await db.sample.deleteMany({ where: { speakerId: { in: ids } } });
     await db.recordingSession.deleteMany({ where: { speakerId: { in: ids } } });
     await db.consent.deleteMany({ where: { speakerId: { in: ids } } });
@@ -234,15 +243,15 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: [board, boardB] } } });
     const people = Object.values(users).map((one) => one.id);
     await db.notification.deleteMany({ where: { userId: { in: people } } });
-    await db.device.deleteMany({ where: { deviceId: { in: [board, boardB, boardFull] } } });
-    await db.auditLog.deleteMany({ where: { OR: [{ actorId: { in: people } }, { subjectId: { in: ids } }] } });
+    await db.device.deleteMany({ where: { deviceId: { in: [board, boardB, boardFull, boardLone] } } });
+    await db.auditLog.deleteMany({ where: { OR: [{ actorId: { in: people } }, { subjectId: { in: [...ids, board, boardB, boardFull, boardLone] } }] } });
     await db.user.deleteMany({ where: { id: { in: people } } });
     await app.close();
   });
 
   it("gives work to many boards at once: what each person reads, which boards take it, which are left out and why", async () => {
     const missing = `sr-smx-${run}`;
-    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, missing], dryRun: true });
+    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, missing, boardLone], dryRun: true });
     assert.equal(preview.status, 200, preview.text);
     assert.deepEqual(
       (preview.body.boards as { deviceId: string; reason: string | null; replaces: boolean }[]).map((one) => [one.deviceId, one.reason, one.replaces]),
@@ -250,9 +259,11 @@ describe("recording work given to boards and done on their own page (e2e)", () =
         [board, null, false],
         [boardB, "BOARD_NO_PAGE", false],
         [missing, "DEVICE_NOT_FOUND", false],
+        [boardLone, "BOARD_NO_OWNER", false],
       ],
+      "a board not linked to an account records nothing",
     );
-    assert.deepEqual([preview.body.given, preview.body.replaced, preview.body.skipped], [1, 0, 2]);
+    assert.deepEqual([preview.body.given, preview.body.replaced, preview.body.skipped], [1, 0, 3]);
     // Other suites may add phrases while this one runs: the sums must hold whatever the count.
     assert.ok(preview.body.phrases >= 2);
     assert.deepEqual(
@@ -277,20 +288,22 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal(recording.status, 200, recording.text);
     assert.deepEqual(
       (recording.body.rows as { deviceId: string }[]).map((one) => one.deviceId).sort(),
-      [board, boardFull].sort(),
+      [board, boardFull, boardLone].sort(),
       "only boards whose page records",
     );
     assert.equal((await as("owner").post("/api/recording/work").send({ deviceIds: [board] })).status, 403, "an owner gives no work");
 
-    const given = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, boardFull] });
+    const given = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, boardFull, boardLone] });
     assert.equal(given.status, 200, given.text);
     assert.equal(given.body.given, 2);
     const plan = plans().at(-1);
     assert.ok(plan);
-    assert.deepEqual(plan.work, { phrases: given.body.phrases, styles: 2, takes: 1 }, "the page can invite sign-ups before anyone has");
+    assert.deepEqual(plan.work, { phrases: given.body.phrases, styles: 2, takes: 1 }, "the page shows the work before anyone is added");
     assert.deepEqual([plan.people, plan.items], [[], []]);
-    assert.equal(sent.filter((one) => one.topic === "sample_plan" && one.deviceId === boardB).length, 0, "a board that cannot record gets nothing");
-    assert.equal(await db.notification.count({ where: { userId: users.owner.id, kind: "SAMPLE_REQUEST" } }), 1, "the owner hears of it");
+    for (const left of [boardB, boardLone]) {
+      assert.equal(sent.filter((one) => one.topic === "sample_plan" && one.deviceId === left).length, 0, "a board that cannot record gets nothing");
+    }
+    assert.equal(await db.notification.count({ where: { userId: users.owner.id, kind: "SAMPLE_REQUEST", deviceId: board } }), 1, "the owner hears of it");
     const open = await as("engineer").get(`/api/recording/work?open=true&deviceId=${board}`);
     assert.equal(open.status, 200, open.text);
     assert.deepEqual(
@@ -302,19 +315,24 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.deepEqual((both.body.rows as { device: { deviceId: string } }[]).map((one) => one.device.deviceId).sort(), [board, boardFull].sort());
   });
 
-  it("signs people up on the board's page: a new name is a new speaker with the consent ticked, the same one again is the same person", async () => {
-    const lan = await signUp(board, { name: `  Lan   ${run} `, gender: "FEMALE", region: "NAM", birthYear: 1990 });
-    assert.equal(lan.state, "ADDED");
+  it("keeps the people an owner adds in the board's Settings: a new name is a new speaker, the same one again the same person", async () => {
+    const lan = await add(board, { name: `  Lan   ${run} `, gender: "FEMALE", region: "NAM", birthYear: 1990 });
+    assert.deepEqual([lan.op, lan.state], ["ADD", "ADDED"]);
+    assert.ok(lan.code);
     const made = await db.speaker.findUniqueOrThrow({ where: { code: lan.code }, include: { consents: true } });
     assert.deepEqual([made.name, made.gender, made.region, made.birthYear, made.createdById], [`Lan ${run}`, "FEMALE", "NAM", 1990, null]);
     assert.deepEqual(
       made.consents.map((one) => [one.scope, [...one.purposes].sort(), one.recordedById, one.expiresOn]),
-      [["BOARD_PAGE", ["EVALUATION", "TRAINING"], null, null]],
-      "the consent ticked on the page, for learning and testing, with no end",
+      [["BOARD_PAGE", ["EVALUATION", "SPEAKER_ID", "TRAINING"], users.owner.id, null]],
+      "the consent ticked on the page, for learning, testing and telling voices apart, recorded by the owner, with no end",
     );
     const plan = plans().at(-1);
     assert.ok(plan);
-    assert.deepEqual(plan.people.map((one) => one.code), [lan.code]);
+    assert.deepEqual(
+      plan.people,
+      [{ code: lan.code, name: `Lan ${run}`, gender: "FEMALE", region: "NAM", birthYear: 1990 }],
+      "the page picks a person, never asks again",
+    );
     const styles = plan.items.map((one) => one.style);
     const order = ["NORMAL", "FAR"];
     assert.ok(styles.includes("NORMAL") && styles.includes("FAR"));
@@ -325,34 +343,60 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     );
     assert.equal(plan.seconds, 8);
 
-    const again = await signUp(board, { name: `lan ${run}`, gender: "FEMALE", region: "NAM" });
-    assert.deepEqual(again, { state: "ADDED", code: lan.code }, "case and spaces aside, the same person");
-    assert.equal(await db.speaker.count({ where: { name: { startsWith: "Lan " }, code: { not: lan.code }, id: { in: speakers.map((one) => one.id) } } }), 0);
-    const other = await signUp(board, { name: `Lan ${run}`, gender: "FEMALE", region: "BAC" });
+    const again = await add(board, { name: `lan ${run}`, gender: "FEMALE", region: "NAM" });
+    assert.deepEqual(again, { op: "ADD", state: "ADDED", code: lan.code }, "case and spaces aside, the same person");
+    const other = await add(board, { name: `Lan ${run}`, gender: "FEMALE", region: "BAC" });
     assert.equal(other.state, "ADDED");
     assert.notEqual(other.code, lan.code, "another region is somebody else");
-    const minh = await signUp(board, { name: `Minh ${run}`, gender: "MALE", region: "BAC" });
+    const minh = await add(board, { name: `Minh ${run}`, gender: "MALE", region: "BAC" });
     assert.equal(minh.state, "ADDED");
     assert.deepEqual(plans().at(-1)?.people.map((one) => one.code), [lan.code, other.code, minh.code]);
 
-    assert.deepEqual(await signUp(board, { name: `Hoa ${run}`, consent: false }), { state: "REFUSED" }, "no consent, no sign-up");
-    assert.deepEqual(await signUp(board, { name: "   " }), { state: "REFUSED" });
-    assert.deepEqual(await signUp(board, { name: `Hoa ${run}`, birthYear: 2099 }), { state: "REFUSED" });
-    assert.deepEqual(await signUp(boardB, { name: `Hoa ${run}` }), { state: "NO_WORK" }, "a board that cannot record has no work");
+    assert.deepEqual(await add(board, { name: `Hoa ${run}`, consent: false }), { op: "ADD", state: "REFUSED" }, "no consent, nobody added");
+    assert.deepEqual(await add(board, { name: "   " }), { op: "ADD", state: "REFUSED" });
+    assert.deepEqual(await add(board, { name: `Hoa ${run}`, birthYear: 2099 }), { op: "ADD", state: "REFUSED" });
+    assert.deepEqual(await add(boardLone, { name: `Hoa ${run}` }), { op: "ADD", state: "NO_OWNER" }, "a board not linked to an account has no people");
     const before = answers(board).length;
-    await up(board, "recorder", { name: `Hoa ${run}`, gender: "FEMALE", region: "NAM", consent: true }, true);
+    await up(board, "recorder", { op: "ADD", name: `Hoa ${run}`, gender: "FEMALE", region: "NAM", consent: true }, true);
     assert.equal(answers(board).length, before, "a kept copy is an old ask, not answered");
 
-    for (let at = 0; at < 8; at++) {
-      assert.equal((await signUp(boardFull, { name: `Người ${at} ${run}` })).state, "ADDED");
+    const edited = await person(board, { op: "EDIT", code: minh.code, name: `Minh Quân ${run}`, gender: "MALE", region: "BAC", birthYear: 1985 });
+    assert.deepEqual(edited, { op: "EDIT", state: "EDITED", code: minh.code });
+    const renamed = await db.speaker.findUniqueOrThrow({ where: { code: minh.code } });
+    assert.deepEqual([renamed.name, renamed.birthYear], [`Minh Quân ${run}`, 1985]);
+    assert.equal(plans().at(-1)?.people.find((one) => one.code === minh.code)?.name, `Minh Quân ${run}`, "the page shows the edit");
+    assert.deepEqual(await person(board, { op: "EDIT", code: minh.code, name: " ", gender: "MALE", region: "BAC" }), { op: "EDIT", state: "REFUSED" });
+    assert.deepEqual(await person(board, { op: "EDIT", code: "spk_99999", name: "Ai", gender: "MALE", region: "BAC" }), { op: "EDIT", state: "NOT_FOUND" });
+    assert.deepEqual(await person(board, { op: "REMOVE", code: "spk_99999" }), { op: "REMOVE", state: "NOT_FOUND" });
+
+    const roster = rosters(board).at(-1);
+    assert.deepEqual(
+      [roster?.check, roster?.speakers],
+      [
+        false,
+        [
+          { id: lan.code, name: `Lan ${run}` },
+          { id: other.code, name: `Lan ${run}` },
+          { id: minh.code, name: `Minh Quân ${run}` },
+        ].filter((one) => /^spk_[0-9]{3}$/.test(one.id ?? "")),
+      ],
+      "the board's people are its voice check list too, in the slots a board holds",
+    );
+
+    const twice = await add(boardFull, { name: `Lan ${run}`, gender: "FEMALE", region: "NAM" });
+    assert.deepEqual(twice, { op: "ADD", state: "ADDED", code: lan.code }, "the same owner's person on a second board keeps one code");
+    for (let at = 0; at < 7; at++) {
+      assert.equal((await add(boardFull, { name: `Người ${at} ${run}` })).state, "ADDED");
     }
-    assert.deepEqual(await signUp(boardFull, { name: `Người 9 ${run}` }), { state: "FULL" }, "eight people at a time, as sample_plan holds");
+    assert.deepEqual(await add(boardFull, { name: `Người 9 ${run}` }), { op: "ADD", state: "FULL" }, "eight people a board, as sample_plan holds");
+    const elsewhere = await person(boardFull, { op: "EDIT", code: minh.code, name: "Minh", gender: "MALE", region: "BAC" });
+    assert.deepEqual(elsewhere, { op: "EDIT", state: "NOT_FOUND" }, "another board's person");
     const men = await as("engineer").get(`/api/speakers?gender=MALE&search=${run}`);
     assert.equal(men.status, 200, men.text);
     assert.deepEqual((men.body.rows as { code: string }[]).map((one) => one.code), [minh.code], "the registry filters by voice");
     const counted = await as("engineer").get("/api/speakers/counts");
     assert.equal(counted.status, 200, counted.text);
-    assert.ok(counted.body.gender.MALE >= 1 && counted.body.gender.FEMALE >= 10 && counted.body.region.BAC >= 2, "people counted by voice and region");
+    assert.ok(counted.body.gender.MALE >= 1 && counted.body.gender.FEMALE >= 9 && counted.body.region.BAC >= 2, "people counted by voice and region");
   });
 
   it("keeps a sample the board's page recorded for a slot, judges it down to the page, and opens the slot again", async () => {
@@ -407,7 +451,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     const revoked = await as("engineer").post(`/api/speakers/${speaker.id}/consents/${consent.id}/revoke`);
     assert.equal(revoked.status, 200, revoked.text);
     assert.ok(!plans().at(-1)?.people.some((one) => one.code === minh.code), "off the page's work");
-    assert.deepEqual(await signUp(board, { name: `Minh ${run}`, gender: "MALE", region: "BAC" }), { state: "ADDED", code: minh.code });
+    assert.deepEqual(await add(board, { name: minh.name, gender: "MALE", region: "BAC" }), { op: "ADD", state: "ADDED", code: minh.code });
     assert.ok(plans().at(-1)?.people.some((one) => one.code === minh.code), "ticked again, back on it");
     assert.equal(await db.consent.count({ where: { speakerId: speaker.id, revokedAt: null } }), 1, "a new consent, the revoked one stays revoked");
   });
@@ -501,14 +545,14 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal((await as("owner").get(`/api/devices/${handed}`)).status, 404, "the last owner no longer reaches the board");
   });
 
-  it("keeps a board's recorders: new work replaces the last and reaches them, taking one off ends their part, closing the work empties the page", async () => {
+  it("keeps a board's recorders: new work replaces the last and reaches them, taking one off ends their part, closed work leaves them listed", async () => {
     type Listed = { work: { id: string; people: number } | null; people: { speaker: { code: string; gender: string | null }; sessionId: string | null; nextStyle: string | null; consent: string }[] };
     const listed = async (who: Who) => as(who).get(`/api/devices/${board}/recorders`);
     const before = await listed("engineer");
     assert.equal(before.status, 200, before.text);
     const held = before.body as Listed;
     assert.ok(held.work && held.work.people >= 3);
-    assert.ok(held.people.some((one) => one.speaker.code === speakers[0]?.code && one.speaker.gender === "FEMALE"), "sign-ups put them on the list");
+    assert.ok(held.people.some((one) => one.speaker.code === speakers[0]?.code && one.speaker.gender === "FEMALE"), "the people added are on the list");
     const first = held.people.find((one) => one.speaker.code === speakers[0]?.code);
     assert.ok(first?.sessionId && ["NORMAL", "FAR"].includes(first.nextStyle ?? ""), "the card says which style a person is at");
     assert.equal((await listed("owner")).status, 200, "the owner reads the list");
@@ -526,27 +570,48 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal((await db.boardWork.findUniqueOrThrow({ where: { id: held.work.id } })).closedAt !== null, true, "the last work closed");
     const now = (await listed("engineer")).body as Listed;
     assert.ok(now.work && now.work.id !== held.work.id);
-    assert.equal(now.work.people, ready, "everyone signed up with a valid consent has a part of the new work");
+    assert.equal(now.work.people, ready, "everyone on the board with a valid consent has a part of the new work");
     const wakeWork = await db.boardWork.findFirstOrThrow({ where: { deviceId: board, closedAt: null } });
     assert.ok(wakeWork.phraseIds.includes(phraseIds[0] ?? "") && !wakeWork.phraseIds.includes(phraseIds[1] ?? ""), "wake words only");
     assert.deepEqual(plans().at(-1)?.work, { phrases: wakeWork.phraseIds.length, styles: 2, takes: 1 });
 
-    const off = await as("engineer").delete(`/api/devices/${board}/recorders/${speakers[0]?.id}`);
+    const back = await db.speaker.findUniqueOrThrow({ where: { id: speakers[0]?.id } });
+    assert.ok(back.name && back.gender && back.region);
+    const off = await as("engineer").delete(`/api/devices/${board}/recorders/${back.id}`);
     assert.equal(off.status, 204, off.text);
-    assert.equal(await db.recordingSession.count({ where: { deviceId: board, speakerId: speakers[0]?.id, closedAt: null } }), 0, "their part there ended");
-    assert.equal((await as("engineer").delete(`/api/devices/${board}/recorders/${speakers[0]?.id}`)).status, 404);
-    const part = await db.recordingSession.findFirstOrThrow({ where: { workId: now.work.id, closedAt: null } });
+    assert.equal(await db.recordingSession.count({ where: { deviceId: board, speakerId: back.id, closedAt: null } }), 0, "their part there ended");
+    assert.equal((await as("engineer").delete(`/api/devices/${board}/recorders/${back.id}`)).status, 404);
+    assert.deepEqual(await add(board, { name: back.name, gender: back.gender, region: back.region }), { op: "ADD", state: "ADDED", code: back.code });
+    assert.equal(
+      await db.recordingSession.count({ where: { workId: now.work.id, speakerId: back.id, closedAt: null } }),
+      1,
+      "added again, they go on with the part their removal closed",
+    );
+
+    const part = await db.recordingSession.findFirstOrThrow({ where: { workId: now.work.id, closedAt: null, speakerId: { not: back.id } } });
     await db.recordingSession.update({ where: { id: part.id }, data: { closedAt: new Date() } });
     const done = await db.speaker.findUniqueOrThrow({ where: { id: part.speakerId } });
     assert.ok(done.name && done.gender && done.region);
-    assert.deepEqual(await signUp(board, { name: done.name, gender: done.gender, region: done.region }), { state: "DONE", code: done.code }, "a closed part stays closed");
+    assert.deepEqual(await add(board, { name: done.name, gender: done.gender, region: done.region }), { op: "ADD", state: "ADDED", code: done.code });
+    assert.notEqual((await db.recordingSession.findUniqueOrThrow({ where: { id: part.id } })).closedAt, null, "a part closed while on the board stays closed");
+
+    const removed = await person(board, { op: "REMOVE", code: done.code });
+    assert.deepEqual(removed, { op: "REMOVE", state: "REMOVED", code: done.code });
+    assert.equal(await db.deviceRecorder.count({ where: { deviceId: board, speakerId: done.id } }), 0);
+    assert.ok(!plans().at(-1)?.people.some((one) => one.code === done.code), "off the page's people");
+    assert.ok(!rosters(board).at(-1)?.speakers.some((one) => one.id === done.code), "and off its voice check list");
+    assert.equal(await db.consent.count({ where: { speakerId: done.id, revokedAt: null } }) > 0, true, "their consent and samples stay");
+    assert.deepEqual(await person(board, { op: "REMOVE", code: done.code }), { op: "REMOVE", state: "NOT_FOUND" });
 
     const closed = await as("engineer").post(`/api/recording/work/${now.work.id}/close`);
     assert.equal(closed.status, 200, closed.text);
     assert.equal((await as("engineer").post(`/api/recording/work/${now.work.id}/close`)).status, 409);
     const empty = plans().at(-1);
-    assert.deepEqual([empty?.work, empty?.people], [undefined, []], "no work, nobody on the page");
-    assert.deepEqual(await signUp(board, { name: `Hoa ${run}` }), { state: "NO_WORK" });
+    assert.equal(empty?.work, undefined, "no work");
+    assert.ok(empty && empty.people.length > 0 && empty.items.length === 0, "the board's people stay on the page without work");
+    const hoa = await add(board, { name: `Hoa ${run}` });
+    assert.equal(hoa.state, "ADDED", "people are added with or without work");
+    assert.equal(await db.recordingSession.count({ where: { deviceId: board, speaker: { code: hoa.code }, closedAt: null } }), 0, "no work, no part");
 
     assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [board] })).status, 200);
     assert.equal((await as("engineer").patch(`/api/devices/${board}`).send({ ownerId: users.other.id })).status, 200);
