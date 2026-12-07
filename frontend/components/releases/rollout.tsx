@@ -10,7 +10,7 @@ import { BoardCard } from "@/components/devices/device-cards";
 import { CHIP_NAME } from "@/components/devices/shared";
 import type { ReleaseKind } from "@/components/releases/shared";
 import { useNotify } from "@/components/ui/notify";
-import { AsideCard } from "@/components/ui/page";
+import { AsideCard, DeskOnlyLine, useDeskOnly, usePhone } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
@@ -173,6 +173,7 @@ export function LatestReleasesCard({ group }: { group?: { id: string; name: stri
   const notice = useOfferNotice();
   const notify = useNotify();
   const fleet = useFleet(group?.id);
+  const phone = usePhone();
   const [asking, setAsking] = useState(false);
   const targets = fleet.data ?? [];
   const sum = (pick: (one: FleetTarget) => number) => targets.reduce((total, one) => total + pick(one), 0);
@@ -232,7 +233,8 @@ export function LatestReleasesCard({ group }: { group?: { id: string; name: stri
           ))}
           <span className="text-sm text-pretty text-kumo-subtle">{standing.join(" · ")}</span>
           <NotesSummary releases={newest} />
-          {behind > 0 ? (
+          {behind > 0 && phone ? <DeskOnlyLine>{t("fleetDeskOnly")}</DeskOnlyLine> : null}
+          {behind > 0 && !phone ? (
             <Button variant="secondary" size="sm" icon={ArrowsClockwiseIcon} className="self-start" onClick={() => setAsking(true)}>
               {pressLabel}
             </Button>
@@ -399,6 +401,7 @@ export function OfferAllButton({ releaseId, version, count }: { releaseId: strin
   const notify = useNotify();
   const notice = useOfferNotice();
   const [asking, setAsking] = useState(false);
+  const deskOnly = useDeskOnly(t("offerAllTitle", { version }), t("fleetDeskOnly"));
   const go = useMutation({
     mutationFn: () => api<OfferResult>(`/releases/${releaseId}/offer-all`, { method: "POST" }),
     onSuccess: (result) => {
@@ -409,9 +412,10 @@ export function OfferAllButton({ releaseId, version, count }: { releaseId: strin
   });
   return (
     <>
-      <Button variant="primary" icon={ArrowsClockwiseIcon} onClick={() => setAsking(true)}>
+      <Button variant="primary" icon={ArrowsClockwiseIcon} onClick={() => deskOnly.run(() => setAsking(true))}>
         {t("offerAllButton", { count })}
       </Button>
+      {deskOnly.sheet}
       <LayerDialog.Alert open={asking} onOpenChange={(open) => (open ? null : setAsking(false))} dismissDisabled={go.isPending}>
         <LayerDialog.Content closeLabel={common("close")}>
           <LayerDialog.Title>{t("offerAllTitle", { version })}</LayerDialog.Title>

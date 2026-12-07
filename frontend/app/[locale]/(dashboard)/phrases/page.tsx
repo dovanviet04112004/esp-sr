@@ -218,6 +218,7 @@ function PhrasesList() {
                 {bare.length > 0 ? (
                   <BatchButton
                     path="/phrases/delete-many"
+                    desk
                     ids={bare}
                     variant="secondary-destructive"
                     icon={TrashIcon}

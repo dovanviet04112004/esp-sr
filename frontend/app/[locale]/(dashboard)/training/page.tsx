@@ -26,7 +26,7 @@ import { DataTable, type Column } from "@/components/tables/data-table";
 import { Failed } from "@/components/ui/failed";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
-import { Facts, PageHeader, PageLayout, RecordDialog } from "@/components/ui/page";
+import { Facts, PageHeader, PageLayout, RecordDialog, useDeskOnly } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
@@ -215,6 +215,7 @@ function Training() {
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
   const [training, setTraining] = useState<Model | null>(null);
+  const deskOnly = useDeskOnly(t("trainAgain"), t("deskOnly"));
   const [now, setNow] = useState(() => Date.now());
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
@@ -329,7 +330,7 @@ function Training() {
                 model={model}
                 latest={latestOf(model.chain)}
                 now={now}
-                onTrain={() => setTraining(model)}
+                onTrain={() => deskOnly.run(() => setTraining(model))}
                 onWatch={(run) => setUrl({ run })}
                 onAll={() => setUrl({ model: model.chain, status: "DONE" })}
               />
@@ -412,6 +413,7 @@ function Training() {
           )}
         </section>
       </PageLayout>
+      {deskOnly.sheet}
       {training ? (
         <TrainAgain model={training} live={live ?? []} onOpenChange={(open) => (open ? null : setTraining(null))} onStarted={(run) => setUrl({ run })} />
       ) : null}

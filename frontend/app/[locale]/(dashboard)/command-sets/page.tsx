@@ -125,6 +125,7 @@ function CommandSetsList() {
           return free.length > 0 ? (
             <BatchButton
               path="/command-sets/delete-many"
+              desk
               ids={free}
               variant="secondary-destructive"
               icon={TrashIcon}

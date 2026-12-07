@@ -33,7 +33,7 @@ import {
 } from "@/components/jobs/progress";
 import { ReleaseTarget } from "@/components/releases/shared";
 import { useNotify } from "@/components/ui/notify";
-import { AsideCard, Facts, PageLayout, type RecordParts } from "@/components/ui/page";
+import { AsideCard, Facts, PageLayout, useDeskOnly, type RecordParts } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
@@ -176,6 +176,7 @@ export function TrainingRun({ id, onOpen, children }: { id: string; onOpen: (id:
     },
     onError: notify.failed,
   });
+  const deskOnly = useDeskOnly(t("retry"), t("deskOnly"));
   const pick = useMutation({
     mutationFn: (row: string) => api<ChainDetail>(`/chains/${id}/values`, { method: "POST", json: { params: [`ROW=${row}`] } }),
     onSuccess: (next, row) => {
@@ -249,7 +250,7 @@ export function TrainingRun({ id, onOpen, children }: { id: string; onOpen: (id:
           {t("cancel")}
         </Button>
       ) : held.status === "FAILED" || held.status === "CANCELLED" ? (
-        <Button variant="secondary" icon={ArrowCounterClockwiseIcon} loading={retry.isPending} onClick={() => retry.mutate()}>
+        <Button variant="secondary" icon={ArrowCounterClockwiseIcon} loading={retry.isPending} onClick={() => deskOnly.run(() => retry.mutate())}>
           {t("retry")}
         </Button>
       ) : undefined
@@ -327,6 +328,7 @@ export function TrainingRun({ id, onOpen, children }: { id: string; onOpen: (id:
             </LayerCard>
           ) : null}
           {held && steps.some((one) => one.makesRelease) ? <Releases chain={held} /> : null}
+          {deskOnly.sheet}
         </div>
       </PageLayout>
     ),

@@ -1053,6 +1053,7 @@
     "cancelled": "Job cancelled",
     "cancelling": "Asked the machine to stop the job; it sends SIGINT to the whole process group",
     "again": "Run again",
+    "deskOnly": "Jobs are queued from a computer: the wide screen lets you check the goal and its parameters before a machine runs it.",
     "status": "Status",
     "statusAll": "Every status",
     "status_QUEUED": "Waiting",
@@ -1170,6 +1171,7 @@
     "cancelled": "Run cancelled",
     "cancelling": "Stopping the running step",
     "retry": "Run again from the broken step",
+    "deskOnly": "Training starts from a computer: the wide screen lets you check the data and the machine before it begins.",
     "retried": "Running again from {name}",
     "picked": "Row {row} picked; the machine exports the .espdl",
     "row": "Int8 row",
@@ -1302,6 +1304,7 @@
     "deleteButton": "Delete {count, number} captures",
     "deleteTitle": "Delete {count, number} captures for good?",
     "deleteWarn": "Their pictures, boxes and voice notes go for good. The board will not send them again, since the server already took them; the files on its card stay.",
+    "deleteDeskOnly": "Deleting many captures is done on a computer: the wide screen lets you check every chosen picture before they go for good.",
     "deleted": "{count, number} captures deleted",
     "tally": "{captures, number} captures · {boxes, number} boxes",
     "noteHeading": "Voice note · {seconds} s",
@@ -1452,6 +1455,7 @@
     "updateAll": "Update the fleet ({count, number})",
     "updateAllTitle": "Update the fleet?",
     "updateAllAsk": "Offer the newest releases to {count, plural, one {# board} other {# boards}}? Each board installs firmware, then models, then the vision image; for each step it restarts into the recovery app and back, and takes no commands for about half a minute.",
+    "fleetDeskOnly": "Updating many boards at once is done on a computer: the wide screen lets you check the list of boards before they are offered.",
     "boardTitle": "Update",
     "boardLead": "The board fetches the new release and restarts, a minute or two; a broken download leaves it on the release it runs.",
     "boardNewer": "Update available: {parts}",
@@ -2127,7 +2131,8 @@
     "people": "Recorders"
   },
   "batch": {
-    "left": "{count, plural, one {# row} other {# rows}} left: {reason}"
+    "left": "{count, plural, one {# row} other {# rows}} left: {reason}",
+    "deskOnly": "Deleting many rows is done on a computer: the wide screen lets you check every chosen row before they go for good."
   },
   "imports": {
     "title": "Imports",

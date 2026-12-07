@@ -13,7 +13,7 @@ import { useClassName, useClassesMatching, type CaptureCounts, type CapturePage 
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { BottomBar } from "@/components/ui/bottom-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
-import { PageHeader, PageLayout } from "@/components/ui/page";
+import { PageHeader, PageLayout, useDeskOnly } from "@/components/ui/page";
 import { StatePill, type Tone } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
@@ -95,6 +95,7 @@ function CapturesList() {
   const [choosing, setChoosing] = useState(false);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
+  const deskOnly = useDeskOnly(t("deleteTitle", { count: chosen.size }), t("deleteDeskOnly"));
   const pushed = useRef(false);
 
   useEffect(() => {
@@ -315,12 +316,13 @@ function CapturesList() {
                 {table("unchoose")}
               </Button>
             ) : null}
-            <Button variant="destructive" size="sm" icon={<TrashIcon />} disabled={chosen.size === 0} onClick={() => setDeleting(true)}>
+            <Button variant="destructive" size="sm" icon={<TrashIcon />} disabled={chosen.size === 0} onClick={() => deskOnly.run(() => setDeleting(true))}>
               {t("deleteButton", { count: chosen.size })}
             </Button>
           </span>
         </BottomBar>
       ) : null}
+      {deskOnly.sheet}
       {url.open ? (
         <CaptureViewer
           key={url.open}

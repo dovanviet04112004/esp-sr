@@ -13,7 +13,7 @@ import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
-import { PageHeader, PageLayout, RecordDialog } from "@/components/ui/page";
+import { PageHeader, PageLayout, RecordDialog, useDeskOnly } from "@/components/ui/page";
 import { api, ApiError } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { fold } from "@/lib/format";
@@ -51,6 +51,7 @@ function Jobs() {
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
   const [adding, setAdding] = useState(false);
+  const deskOnly = useDeskOnly(t("runTitle"), t("deskOnly"));
   const [now, setNow] = useState(() => Date.now());
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
@@ -125,7 +126,7 @@ function Jobs() {
         title={t("title")}
         description={t("lead")}
         actions={
-          <Button variant="primary" icon={PlayIcon} onClick={() => setAdding(true)}>
+          <Button variant="primary" icon={PlayIcon} onClick={() => deskOnly.run(() => setAdding(true))}>
             {t("run")}
           </Button>
         }
@@ -193,6 +194,7 @@ function Jobs() {
           }
         />
       </PageLayout>
+      {deskOnly.sheet}
       {adding ? <RunGoal open onOpenChange={setAdding} gpuLive={(live ?? []).some((one) => one.gpu)} onQueued={(job) => setUrl({ job })} /> : null}
       {url.job ? (
         <JobRecord id={url.job} onOpen={(job) => setUrl({ job })}>

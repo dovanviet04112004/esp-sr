@@ -1053,6 +1053,7 @@
     "cancelled": "Đã huỷ job",
     "cancelling": "Đã bảo máy dừng job; máy gửi SIGINT cho cả nhóm tiến trình",
     "again": "Chạy lại",
+    "deskOnly": "Xếp job làm trên máy tính: màn rộng cho soát lệnh và tham số trước khi máy chạy.",
     "status": "Trạng thái",
     "statusAll": "Mọi trạng thái",
     "status_QUEUED": "Đang chờ",
@@ -1170,6 +1171,7 @@
     "cancelled": "Đã huỷ lượt học",
     "cancelling": "Đang dừng bước đang chạy",
     "retry": "Chạy lại từ bước hỏng",
+    "deskOnly": "Huấn luyện làm trên máy tính: màn rộng cho soát dữ liệu và máy chạy trước khi bắt đầu.",
     "retried": "Đã chạy lại từ bước {name}",
     "picked": "Đã chọn hàng {row}, máy xuất .espdl",
     "row": "Hàng int8",
@@ -1302,6 +1304,7 @@
     "deleteButton": "Xoá {count, number} lần chụp",
     "deleteTitle": "Xoá hẳn {count, number} lần chụp?",
     "deleteWarn": "Ảnh, khung nhận diện và lời ghi chú của chúng mất hẳn, không lấy lại được. Board không gửi lại, vì các lần chụp này đã về máy chủ; tệp trên thẻ nhớ của board vẫn còn.",
+    "deleteDeskOnly": "Xoá nhiều lần chụp làm trên máy tính: màn rộng cho soát lại từng ảnh đã chọn trước khi chúng mất hẳn.",
     "deleted": "Đã xoá {count, number} lần chụp",
     "tally": "{captures, number} lần chụp · {boxes, number} khung nhận diện",
     "noteHeading": "Lời ghi chú · {seconds} giây",
@@ -1452,6 +1455,7 @@
     "updateAll": "Cập nhật cả đội ({count, number})",
     "updateAllTitle": "Cập nhật cả đội?",
     "updateAllAsk": "Mời {count, plural, other {# board}} lên bản mới nhất? Mỗi board tự cài lần lượt firmware, ảnh model, ảnh thị giác; mỗi bước nó khởi động vào app cứu hộ rồi khởi động lại, không nghe lệnh khoảng nửa phút.",
+    "fleetDeskOnly": "Cập nhật nhiều board một lúc làm trên máy tính: màn rộng cho soát danh sách board trước khi mời.",
     "boardTitle": "Cập nhật",
     "boardLead": "Board tải bản mới rồi khởi động lại, mất chừng một hai phút; bản tải về hỏng thì board giữ nguyên bản đang chạy.",
     "boardNewer": "Có bản cập nhật: {parts}",
@@ -2127,7 +2131,8 @@
     "people": "Người thu"
   },
   "batch": {
-    "left": "{count, plural, other {# dòng}} bỏ qua: {reason}"
+    "left": "{count, plural, other {# dòng}} bỏ qua: {reason}",
+    "deskOnly": "Xoá hàng loạt làm trên máy tính: màn rộng cho soát lại từng dòng đã chọn trước khi chúng mất hẳn."
   },
   "imports": {
     "title": "Nhập kho",

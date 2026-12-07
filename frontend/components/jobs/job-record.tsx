@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState, type PointerEvent, type ReactNode } from 
 import { LogStream } from "@/components/jobs/log-stream";
 import { JobProgress, JobStatePill, stillGoing, useRanFor, type Job } from "@/components/jobs/progress";
 import { useNotify } from "@/components/ui/notify";
-import { AsideCard, Facts, PageLayout, type RecordParts } from "@/components/ui/page";
+import { AsideCard, Facts, PageLayout, useDeskOnly, type RecordParts } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
@@ -174,6 +174,7 @@ export function JobRecord({ id, onOpen, children }: { id: string; onOpen: (id: s
     },
     onError: notify.failed,
   });
+  const deskOnly = useDeskOnly(t("again"), t("deskOnly"));
 
   if (job.isError) {
     return children({ title: t("title"), onRetry: () => void job.refetch(), error: job.error, body: null });
@@ -223,7 +224,7 @@ export function JobRecord({ id, onOpen, children }: { id: string; onOpen: (id: s
           {t("cancel")}
         </Button>
       ) : !going && !held.chain ? (
-        <Button variant="secondary" icon={ArrowCounterClockwiseIcon} loading={again.isPending} onClick={() => again.mutate()}>
+        <Button variant="secondary" icon={ArrowCounterClockwiseIcon} loading={again.isPending} onClick={() => deskOnly.run(() => again.mutate())}>
           {t("again")}
         </Button>
       ) : undefined
@@ -256,6 +257,7 @@ export function JobRecord({ id, onOpen, children }: { id: string; onOpen: (id: s
             </LayerCard.Primary>
           </LayerCard>
           {held ? <JobMetrics jobId={held.id} going={going} /> : null}
+          {deskOnly.sheet}
         </div>
       </PageLayout>
     ),

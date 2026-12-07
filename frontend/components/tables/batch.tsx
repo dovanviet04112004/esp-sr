@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { shownInline, useNotify } from "@/components/ui/notify";
+import { useDeskOnly } from "@/components/ui/page";
 import { api } from "@/lib/api";
 import { useCodeWords, useFault } from "@/lib/fault";
 
@@ -37,13 +38,15 @@ interface Props {
   variant?: "primary" | "secondary" | "secondary-destructive";
   /** Asked before a batch that cannot be undone; without it the batch runs on the click. */
   confirm?: Confirm;
+  /** A deletion at scale, which a phone does not run (KEHOACH 10.12). */
+  desk?: boolean;
   invalidate: QueryKey[];
   said: (done: number) => string;
   onDone?: () => void;
 }
 
 /** One action of a list's selection bar: sends the chosen ids, then says how many were done and why any were left. */
-export function BatchButton({ path, ids, extra, label, icon, variant = "secondary", confirm, invalidate, said, onDone }: Props) {
+export function BatchButton({ path, ids, extra, label, icon, variant = "secondary", confirm, desk, invalidate, said, onDone }: Props) {
   const t = useTranslations("batch");
   const common = useTranslations("common");
   const cache = useQueryClient();
@@ -51,6 +54,7 @@ export function BatchButton({ path, ids, extra, label, icon, variant = "secondar
   const words = useCodeWords();
   const faultOf = useFault();
   const [asking, setAsking] = useState(false);
+  const deskOnly = useDeskOnly(confirm?.title ?? label, t("deskOnly"));
   const batch = useMutation({
     mutationFn: () => api<BatchResult>(path, { method: "POST", json: { ids, ...extra } }),
     onSuccess: (result) => {
@@ -72,6 +76,7 @@ export function BatchButton({ path, ids, extra, label, icon, variant = "secondar
     },
     onError: confirm ? shownInline : notify.failed,
   });
+  const start = () => (confirm ? setAsking(true) : batch.mutate());
   return (
     <>
       <Button
@@ -79,10 +84,11 @@ export function BatchButton({ path, ids, extra, label, icon, variant = "secondar
         icon={icon}
         loading={!confirm && batch.isPending}
         disabled={ids.length === 0}
-        onClick={() => (confirm ? setAsking(true) : batch.mutate())}
+        onClick={() => (desk ? deskOnly.run(start) : start())}
       >
         {label}
       </Button>
+      {desk ? deskOnly.sheet : null}
       {confirm ? (
         <LayerDialog.Alert
           open={asking}

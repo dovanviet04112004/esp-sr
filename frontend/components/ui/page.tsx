@@ -483,3 +483,34 @@ export function DeskOnly({ title, reason, back }: { title: string; reason: strin
     </>
   );
 }
+
+/** The same rule for one action: pressed on a phone it opens a sheet that says so, on a desk it runs. */
+export function useDeskOnly(title: string, reason: string): { run: (action: () => void) => void; sheet: ReactNode } {
+  const common = useTranslations("common");
+  const phone = usePhone();
+  const [asked, setAsked] = useState(false);
+  return {
+    run: (action) => (phone ? setAsked(true) : action()),
+    sheet: (
+      <LayerDialog.Root open={asked} onOpenChange={setAsked}>
+        <LayerDialog.Content closeLabel={common("close")}>
+          <LayerDialog.Title>{title}</LayerDialog.Title>
+          <LayerDialog.Description>{reason}</LayerDialog.Description>
+          <LayerDialog.Body>
+            <DesktopIcon size={32} className="text-kumo-inactive" aria-hidden />
+          </LayerDialog.Body>
+        </LayerDialog.Content>
+      </LayerDialog.Root>
+    ),
+  };
+}
+
+/** A card's action that is the desk's alone, as the line a phone shows in its place. */
+export function DeskOnlyLine({ children }: { children: ReactNode }) {
+  return (
+    <p className="m-0 flex items-start gap-2 text-sm text-pretty text-kumo-subtle">
+      <DesktopIcon className="mt-0.5 shrink-0" aria-hidden />
+      {children}
+    </p>
+  );
+}

@@ -201,6 +201,7 @@ function SpeakersList() {
                 {user?.role === "ADMIN" && voices.length > 0 ? (
                   <BatchButton
                     path="/speakers/erase-many"
+                    desk
                     ids={voices}
                     variant="secondary-destructive"
                     icon={TrashIcon}
