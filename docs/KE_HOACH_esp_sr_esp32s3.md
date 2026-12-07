@@ -3025,7 +3025,7 @@ esp-sr/
 ├── worker/        Python — job tính toán của hệ web: kiểm mẫu, dựng dữ liệu, học, đóng ảnh (§4.12)
 ├── deploy/        Docker Compose: broker MQTT và cả hệ web — chỉ hạ tầng chạy, không chứa CI
 ├── hardware/      README.md · datasheets/INDEX.md · giá đỡ dàn micro (file in 3D nguồn)
-├── tools/         script ngang khối: gen_contracts · check_comments · check_layers
+├── tools/         script ngang khối: gen_contracts · gen_sw_words · check_comments · check_layers
 │                   · check_purity · check_notice_kinds · budget · places_vn; tests/ kiểm chính các script ấy
 └── docs/
     ├── KE_HOACH_esp_sr_esp32s3.md       # kiến trúc — nguồn sự thật
@@ -3048,7 +3048,7 @@ esp-sr/
 |---|---|
 | `.editorconfig` | thống nhất thụt lề và cuối dòng cho C, Python, YAML, Markdown |
 | `.gitattributes` | `* text=auto eol=lf`, `*.espdl binary`, `*.gold binary`, `*.wav binary`, `*/generated/* linguist-generated` |
-| `.pre-commit-config.yaml` | `check_comments` · `check_layers` · `check_purity` · `check_notice_kinds` · `ruff` · `clang-format` |
+| `.pre-commit-config.yaml` | `check_comments` · `check_layers` · `check_purity` · `check_notice_kinds` · `gen_sw_words --check` · `ruff` · `clang-format` |
 | `Makefile` | điểm vào duy nhất: `make gen` · `make lint` · `make golden` · `make fw-dev` · `make measure` · `make report` |
 
 **Hai remote, một nguồn.** `origin` là Gitea nội bộ — nơi giữ mã và nơi đọc trạng thái. `github` là bản sao
@@ -4145,7 +4145,8 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | `check_comments.py` | luật comment CLAUDE.md §2.3, §2.4, §2.6 | pre-commit, CI |
 | `check_layers.py` | bảng tầng §4.5.4, cấm `espressif/esp-sr` ngoài `test_apps/espsr_compare/` (§4.5.1) | pre-commit, CI |
 | `check_purity.py` | `common`, `dsp_*`, `lang_*` không include FreeRTOS, driver, log, heap | pre-commit, CI |
-| `check_notice_kinds.py` | mỗi loại thông báo có mặt ở enum `NoticeKind`, hai bảng tra, các câu của web và hai catalogue; nhóm của nó khớp giữa `api` và web (§10.11) | pre-commit, CI |
+| `check_notice_kinds.py` | mỗi loại thông báo có mặt ở enum `NoticeKind`, hai bảng tra, các câu của web, hai catalogue, câu màn khoá của hai catalogue và `sw-words.js`; nhóm của nó khớp giữa `api` và web; câu màn khoá không chỗ trống (§10.11) | pre-commit, CI |
+| `gen_sw_words.py` | chữ màn khoá của tin đẩy: mục `push` và `app.name` của hai catalogue ra `frontend/public/sw-words.js`; `--check` so với file đã commit (§10.11) | pre-commit, CI |
 | `budget.py` | gộp CSV của `bench_*` ở `docs/measurements/bench/` thành bảng RAM và µs theo module (TỔNG QUAN V5.0.10); CSV commit cùng bảng nên `make report` dựng lại số chỉ từ repo | `make measure` |
 | `ci_status.py` | đọc kết quả GitHub Actions của một commit bằng `gh`, gắn trạng thái lên đúng commit ấy trên Gitea qua API | `make ci-status` |
 | `board_link/sitecustomize.py` | Python của mọi đích make chạm board nạp nó trước tiên qua `PYTHONPATH`; khi `serial.rfc2217` được nạp, timeout đọc chỉ đặt ở phía WSL, không gửi sang cầu (§2.1) | đích board của Makefile |
@@ -4179,6 +4180,8 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | Số hiệu firmware | `PROJECT_VER` trong `firmware/CMakeLists.txt` | `esp_app_get_description()` |
 | Biến môi trường `host/`, `deploy/` | `.env.example` của từng khối | nạp lúc khởi động, thiếu là chết ngay |
 | Loại thông báo: nhóm, mức, người nhận, đóng tay; cơ chế của chúng (lý do khởi động là sập, cửa sổ 24 giờ của job) | `backend/src/modules/notifications/notice-kinds.ts`; ngưỡng người vận hành chỉnh là `NOTICE_*` của `backend/.env.example` (§10.11) | `import`, `config/env.schema.ts` |
+| Chữ màn khoá của tin đẩy, tên ứng dụng trên tin | mục `push` và `app.name` của `frontend/messages/{vi,en}.json` (§10.11) | `frontend/public/sw-words.js` sinh bằng `tools/gen_sw_words.py` |
+| Khoá VAPID của tin đẩy, các dịch vụ đẩy được gửi tới | `VAPID_*`, `PUSH_ENDPOINT_HOSTS` của `backend/.env.example` (§10.11) | `config/env.schema.ts`; web hỏi khoá công khai qua `GET /notifications/push-key` |
 
 Số đo được — µs, KB, tỉ lệ bắt — **không phải hằng số**: chúng ở `docs/measurements/`.
 
@@ -4241,7 +4244,8 @@ backend/
     │   │                             #   chờ, chạy lại từ bước hỏng (§10.9)
     │   ├── releases/                 # bản phát hành máy gửi (kiểm ảnh, nguồn, nối chuỗi học), đọc; rollout, down/ota
     │   ├── notifications/            # ★ hệ thông báo (§10.11): notice-kinds.ts bảng tra loại; tin và việc, người
-    │   │                             #   nhận, xét heartbeat, sensors, status; lượt quét notify; đánh dấu, lựa chọn, giữ
+    │   │                             #   nhận, xét heartbeat, sensors, status; lượt quét notify; đánh dấu, lựa chọn, giữ;
+    │   │                             #   push.service.ts: máy nhận đẩy, gửi qua hàng notify, gom, thân tin không tên
     │   ├── realtime/                 # socket.io: tin của board theo phạm vi, tin thông báo tới đúng tài khoản
     │   ├── audit/                    # ghi AuditLog, đọc lại cho ADMIN
     │   ├── search/                   # GET /search: chỉ đọc, không giữ bảng, qua guard phạm vi (§10.12)
@@ -4285,6 +4289,8 @@ frontend/
 ├── i18n/{routing.ts, request.ts, navigation.ts}
 ├── messages/{vi.json, en.json}       # mọi chữ hiện ra, không chữ cứng trong component
 ├── public/{manifest.webmanifest, logo.svg, favicon.ico, icon-192.png, icon-512.png, icon-maskable.png, apple-touch-icon.png}
+├── public/sw.js                      # service worker: nhận tin đẩy, hiện ở màn khoá, chạm thì mở trang (§10.11)
+├── public/sw-words.js                # ★ sinh từ mục push của messages bằng tools/gen_sw_words.py — không sửa tay
 ├── lib/{nav.ts, theme.ts, env.ts, cn.ts}   # nav.ts: bảng mục điều hướng của mọi vai, cho thanh bên lẫn thanh tab
 ├── lib/{api.ts, socket.ts, fault.ts, format.ts, generated/}   # generated/ sinh từ contracts/
 ├── lib/auth.ts                       # phiên: access token chỉ trong bộ nhớ, cookie làm mới mở lại phiên khi tải trang
@@ -4327,10 +4333,12 @@ frontend/
 │   ├── jobs/{job-record.tsx, training-run.tsx}   # một job, một lượt huấn luyện: ở trang riêng và ở hộp mở tại chỗ (§10.12)
 │   ├── jobs/detect-packages.tsx      # gói detect: hộp tải zip lên có tiến độ, chọn gói khi học lại (§10.9)
 │   ├── notifications/kinds.ts        # ★ bảng tra loại thông báo của web: biểu tượng, nhóm, câu, trang mở (§10.11)
-│   └── notifications/{notice-row.tsx, notice-list.tsx, bell.tsx, notice-prefs.tsx}   # một dòng (câu, trạng thái,
-│                                     #   menu), danh sách của chuông, chuông, ô bật tắt từng loại của Cài đặt (§10.11)
+│   ├── notifications/{notice-row.tsx, notice-list.tsx, bell.tsx, notice-prefs.tsx}   # một dòng (câu, trạng thái,
+│   │                                 #   menu), danh sách của chuông, chuông, ô bật tắt từng loại và kênh của Cài đặt (§10.11)
+│   └── notifications/{push-switch.tsx, push-devices.tsx}   # công tắc đẩy của máy này hay lý do không bật được; các máy
+│                                     #   đang nhận đẩy, gỡ từng máy (§10.11)
 └── app/
-    ├── globals.css  ├── providers.tsx
+    ├── globals.css  ├── providers.tsx    # providers đăng ký public/sw.js
     └── [locale]/
     ├── layout.tsx  ├── page.tsx  ├── error.tsx  ├── not-found.tsx  ├── [...rest]/page.tsx
     ├── (auth)/{layout.tsx, login/page.tsx, change-password/page.tsx}   # đổi mật khẩu ở khung cửa, như face attendance
@@ -4343,7 +4351,8 @@ frontend/
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, new/page.tsx, [id]/page.tsx}
         ├── training/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}
-        ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── notifications/page.tsx
+        ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx
+        ├── notifications/{page.tsx, open/[id]/page.tsx}   # chạm một tin đẩy mở open/: đánh dấu đã đọc rồi tới trang của nó
         ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
         └── me/page.tsx               # Cài đặt của người đang dùng: tài khoản, mật khẩu, thông báo, giao diện, ngôn ngữ;
                                       #   menu tài khoản mở nó
@@ -6195,8 +6204,8 @@ vì firmware ở `ota_0` hỏng đi tiếp được mà không ai phải bấm. 
 Một hệ thông báo cho cả hệ web và cả ba vai, chép trung tâm thông báo của face attendance (§9.21.4 và epic E27 của repo
 ấy) rồi cắt cho vừa esp-sr (chủ repo 07/12). Hệ tự sinh mọi thông báo, cho đúng người theo vai và theo board người ấy giữ;
 không có luật do người dùng tự đặt (chủ repo 07/12 bỏ trình đặt luật nhắc: thông báo như face attendance, mỗi người chỉ
-bật tắt từng loại). Mỗi tài khoản có một chuông trên thanh trên, một mục **Thông báo** trên thanh bên, và chọn nhận loại nào ở
-Cài đặt › Thông báo.
+bật tắt từng loại). Mỗi tài khoản có một chuông trên thanh trên, một mục **Thông báo** trên thanh bên, tin đẩy tới điện thoại
+hay máy tính đã bật, và chọn nhận loại nào ở Cài đặt › Thông báo.
 
 **Tin và việc là hai thứ.**
 
@@ -6218,9 +6227,10 @@ báo hỏng không làm hỏng việc nó mô tả, và không làm cầu MQTT g
 
 **Các loại.** Mỗi loại một dòng ở bảng tra `notifications/notice-kinds.ts` của `api` (nhóm, mức, tin hay việc, người
 nhận, khoá `facts` được phép, đóng tay được không) và một dòng ở `components/notifications/kinds.ts` của web (biểu tượng,
-câu, trang mở); thêm một loại là một giá trị enum, hai dòng bảng tra và các câu ở hai catalogue. Người nhận chỉ có ba
-dạng: một số vai; **chủ board**, tức tài khoản `USER` đang giữ board ấy, nên `USER` chỉ nghe về board của mình; và **người
-tạo**, tức người chạy job. Không gì của kỹ sư tới `USER` (§10.4): tin về board của họ không nêu phiên bản, RAM hay mã lỗi.
+câu, trang mở); thêm một loại là một giá trị enum, hai dòng bảng tra và các câu ở hai catalogue, cả câu màn khoá. Người
+nhận chỉ có ba dạng: một số vai; **chủ board**, tức tài khoản `USER` đang giữ board ấy, nên `USER` chỉ nghe về board của
+mình; và **người tạo**, tức người chạy job. Không gì của kỹ sư tới `USER` (§10.4): tin về board của họ không nêu phiên bản,
+RAM hay mã lỗi.
 Ngưỡng là biến `NOTICE_*` của `api` (§4.9), không gõ vào code; ngưỡng thẻ nhớ là `outbox.card_free_min_pct` của
 `vision.yaml`, đúng ngưỡng board bắt đầu dọn thẻ.
 
@@ -6268,11 +6278,12 @@ khoản, tên lượt học dựng lúc đọc: board người đọc không cò
 đường mở, như mọi thứ ngoài phạm vi (§10.4). Câu hiển thị dựng ở web từ `messages/{vi,en}.json`; tin không mang chữ.
 
 **Mỗi người chọn nhận gì** (như face attendance). Cài đặt › Thông báo liệt kê đúng những loại vai ấy nhận, chia theo nhóm
-(Board, Thu mẫu, Huấn luyện, Hệ thống), mỗi loại một ô cho mỗi kênh; mặc định mọi loại bật. Hôm nay chỉ có kênh **trong
-web** (chuông và trang Thông báo); đẩy tới máy vào sau cùng web push (E16-T56). Tắt một loại tin thì dòng vẫn được ghi
-nhưng ở dạng đã cất: nó là thứ chống trùng và là câu trả lời cho "ai đã được báo"; người tắt không thấy nó ở chuông, Cần làm
-hay Chưa đọc, chỉ ở tab Đã cất. Ô trong web của một loại việc khoá bật (`NOTICE_CHANNEL_LOCKED`): việc mình đang giữ không
-tắt được. `NotificationPreference` (người, loại, kênh, bật) chỉ giữ ô người ấy đã đổi; ô chưa đổi theo mặc định của bảng tra.
+(Board, Thu mẫu, Huấn luyện, Hệ thống), mỗi loại một ô cho mỗi kênh: **trong web** (chuông và trang Thông báo) và **đẩy tới
+máy** (mục Đẩy tới máy bên dưới); mặc định mọi ô bật. Tắt một loại tin trong web thì dòng vẫn được ghi nhưng ở dạng đã
+cất: nó là thứ chống trùng và là câu trả lời cho "ai đã được báo"; người tắt không thấy nó ở chuông, Cần làm hay Chưa đọc,
+chỉ ở tab Đã cất, và không nhận đẩy của nó. Ô trong web của một loại việc khoá bật (`NOTICE_CHANNEL_LOCKED`): việc mình
+đang giữ không tắt được, chỉ tắt được tiếng của nó, tức ô đẩy. `NotificationPreference` (người, loại, kênh, bật) chỉ giữ ô
+người ấy đã đổi; ô chưa đổi theo mặc định của bảng tra.
 
 **Đánh dấu.**
 
@@ -6297,18 +6308,21 @@ NoticeItem              id · key (duy nhất) · kind · subjectType · subject
 Notification            id · userId · kind · itemId · subjectType · subjectId · deviceId · dedupKey · facts · readAt
                         · archivedAt · leftAt · remindCount · raisedAt · createdAt
 NotificationPreference  userId · kind · channel · on
+PushSubscription        id · userId · endpoint (duy nhất) · p256dh · auth · userAgent · locale · createdAt · lastSentAt
 ```
 
 - `level`: `INFO` · `ACTION` · `WARNING` · `CRITICAL`. `outcome`: `COMPLETED` · `ACCEPTED` · `RESOLVED`. `subjectType`:
-  `DEVICE` · `WORK` · `QUEUE` · `JOB` · `CHAIN` · `USER` · `SYSTEM`. `channel`: `IN_APP`; `PUSH` vào cùng web push.
-  Nhóm của một loại suy từ bảng tra, không lưu.
+  `DEVICE` · `WORK` · `QUEUE` · `JOB` · `CHAIN` · `USER` · `SYSTEM`. `channel`: `IN_APP` · `PUSH`, `PUSH` thêm bằng
+  `ALTER TYPE … ADD VALUE` ở migration riêng như face attendance. Nhóm của một loại suy từ bảng tra, không lưu.
+- `PushSubscription` là một trình duyệt nhận đẩy cho một tài khoản (mục Đẩy tới máy); `locale` là `vi` hay `en`, một
+  `CHECK` giữ hai giá trị ấy; `lastSentAt` là lần dịch vụ đẩy nhận tin gần nhất.
 - `dedupKey` của dòng việc là khoá của việc; của tin là `<loại>:<chủ thể>`, như `board-update:device:<board>`, thêm phần
   phân biệt khi mỗi lần là một tin riêng (`board-reset:<board>:<phút khởi động>`).
 - Chống trùng nằm ở cơ sở dữ liệu: `unique(userId, dedupKey)` cộng `ON CONFLICT`, nên tin giao hai lần hay hai lượt quét
   song song vẫn ra một dòng mỗi người. Một tin ghi lại với `facts` khác thì dòng ấy thành chưa đọc, ra khỏi chỗ cất nếu
   loại ấy đang bật, lên đầu (`raisedAt`) và tăng `remindCount`; cùng `facts` thì không gì đổi.
 - Một `CHECK` giữ `closedAt` có khi và chỉ khi việc không còn `OPEN`. Board bị xoá khỏi sổ kéo theo việc và dòng về nó
-  (`ON DELETE CASCADE`); tài khoản bị xoá kéo theo dòng và lựa chọn của nó.
+  (`ON DELETE CASCADE`); tài khoản bị xoá kéo theo dòng, lựa chọn và các máy nhận đẩy của nó.
 - Chỉ mục: `NoticeItem(state, kind)`, `NoticeItem(deviceId, state)`, `Notification(itemId)`, `Notification(userId,
   raisedAt, id)`, `unique(userId, dedupKey)`, và chỉ mục từng phần viết tay `(userId) WHERE "readAt" IS NULL AND
   "archivedAt" IS NULL AND "leftAt" IS NULL` cho số trên chuông.
@@ -6327,12 +6341,17 @@ NotificationPreference  userId · kind · channel · on
 | `GET /notifications/:id` | một dòng |
 | `POST /notifications/read` · `/unread` · `/archive` · `/unarchive` | nhận `ids`, hay `all` kèm bộ lọc đang xem, hay `subject` (trang một board gọi lúc mở); trả số dòng đổi và ba con số |
 | `POST /notifications/resolve` | Xong các việc của những dòng nêu tên, tối đa `BATCH_MAX`; dòng không đóng tay được bỏ qua kèm mã (`NOTICE_ITEM_NOT_RESOLVABLE`, `NOTICE_ITEM_CLOSED`) |
-| `GET`, `POST /notifications/preferences` | chỉ loại vai ấy nhận, mỗi ô kèm `mutable`; ghi một ô vai ấy không nhận trả `NOTICE_NOT_FOUND`, ô đã khoá trả `NOTICE_CHANNEL_LOCKED` |
+| `GET`, `POST /notifications/preferences` | chỉ loại vai ấy nhận, mỗi loại một ô cho mỗi kênh, mỗi ô kèm `mutable`; ghi một ô vai ấy không nhận trả `NOTICE_NOT_FOUND`, ô đã khoá trả `NOTICE_CHANNEL_LOCKED` |
+| `GET /notifications/push-key` | khoá công khai VAPID của `api`, `null` khi đẩy tắt; web đọc nó lúc bật đẩy |
+| `POST /notifications/subscribe` | ghi đăng ký đẩy của trình duyệt này (`endpoint`, `p256dh`, `auth`, `userAgent`, `locale`), ghi lại thì cập nhật; endpoint ngoài `PUSH_ENDPOINT_HOSTS` trả `PUSH_ENDPOINT_REFUSED`, endpoint tài khoản khác đang giữ `PUSH_ENDPOINT_TAKEN`, `api` chưa có khoá `PUSH_OFF` |
+| `DELETE /notifications/subscribe?endpoint=` | gỡ đúng máy này của chính mình; thiếu endpoint là `PUSH_ENDPOINT_REQUIRED`, không bao giờ là "mọi máy" |
+| `GET /notifications/subscriptions` · `DELETE /notifications/subscriptions/:id` | các máy đang nhận đẩy của chính mình, mới bật trước, không kèm khoá; gỡ từng máy; máy của người khác trả `PUSH_DEVICE_NOT_FOUND` như máy không có |
 | `POST /notifications/sweeps/:name` | `ADMIN` chạy ngay một lượt: `sweep`, `retain` hay `health` |
 
 **Realtime: tin chỉ mang tham chiếu, và chỉ tới người đang giữ dòng.** Tin `notice` của socket có ba dạng: `new` (`id`,
-`kind`) tới đúng một tài khoản; `item` (`key`, `state`) tới mọi tài khoản đang giữ một dòng của việc ấy; `read` tới các máy
-của tài khoản vừa đánh dấu. Web đọc lại chuông và trang đang mở, không tải lại cả trang.
+`kind`) tới đúng một tài khoản; `item` (`key`, `id` của việc, `state`) tới mọi tài khoản đang giữ một dòng của việc ấy;
+`read` tới các máy của tài khoản vừa đánh dấu. Web đọc lại chuông và trang đang mở, không tải lại cả trang; việc đã đóng thì
+web đang mở còn đóng tin đẩy của việc ấy trên màn khoá của chính máy ấy (thẻ của tin là `id` của việc).
 
 **Lượt quét và canh.** Hàng BullMQ `notify`, một lịch cho mọi tiến trình `api`: `sweep` mỗi `NOTICE_SWEEP_SECONDS` (board
 offline, GPS không vị trí, board chờ nhận, lần chụp chưa đủ, mẫu chờ quá lâu, việc thu đã đóng, job đã kết thúc, tính lại
@@ -6354,14 +6373,71 @@ lý do nói bằng lời), nhãn trạng thái có chữ ("Chưa xong · 3 ngày
 trang. Trang Thông báo có bốn tab gạch chân kèm số (Cần làm, Chưa đọc, Tất cả, Đã cất), tìm theo board, lọc theo nhóm, chọn
 nhiều dòng để đánh dấu đã đọc, chưa đọc, cất hay Xong, thẻ thay bảng trên điện thoại, Tải thêm kèm tổng; không cột phải.
 
-**Web push vào sau** (E16-T56): service worker, khoá VAPID, bảng đăng ký máy và cột Đẩy tới máy của Cài đặt › Thông báo như
-face attendance §9.21.4, khi có HTTPS ở máy chủ công ty.
+**Đẩy tới máy** (web push, như face attendance §9.21.4; E16-T56). Tin tới điện thoại hay máy tính cả khi không mở trang, qua
+service worker của web và dịch vụ đẩy của trình duyệt (FCM của Chrome và Android, Mozilla, Apple, Windows).
+
+- **Một máy là một đăng ký, và đăng ký đi theo phiên.** `PushSubscription` khoá theo `endpoint`: điện thoại và máy tính của
+  một người là hai đăng ký; một endpoint tài khoản khác đang giữ không đổi chủ (`PUSH_ENDPOINT_TAKEN`). Đăng xuất gửi endpoint
+  của máy ấy kèm `POST /auth/logout` (`pushEndpoint`): `api` gỡ đúng đăng ký ấy của chính người ấy, trình duyệt huỷ đăng ký
+  của nó, để một máy dùng chung không đưa tin của người trước lên màn khoá cho người sau. Khoá tài khoản gỡ mọi đăng ký của
+  tài khoản ấy cùng lúc với việc cắt phiên. Dịch vụ đẩy trả `404` hay `410` là đăng ký đã chết: xoá ngay, không thử lại, vì nó
+  không bao giờ sống lại.
+- **Khoá VAPID chỉ ở `api`.** `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` đọc ở `config/env.schema.ts` và kiểm
+  lúc khởi động: hai khoá đi cùng nhau, đúng khuôn base64url của khoá P-256, có khoá thì phải có `VAPID_SUBJECT` (`mailto:`
+  hay `https:`), chỗ dịch vụ đẩy liên hệ người gửi theo chuẩn VAPID, không lấy địa chỉ giả mặc định. Không khoá là tắt đẩy,
+  chuông vẫn chạy. Web hỏi khoá công khai qua `GET /notifications/push-key` thay vì một biến `NEXT_PUBLIC_` như face
+  attendance: image `web` dựng không tham số (§10.13), và một khoá khai ở hai nơi thì sớm muộn lệch nhau (§4.9).
+- **Chỉ gửi tới dịch vụ đẩy đã biết.** `endpoint` phải là `https:` trên một máy của `PUSH_ENDPOINT_HOSTS` (mặc định bốn dịch vụ
+  trên; chấm đầu nhận cả máy con), không thì `PUSH_ENDPOINT_REFUSED`: `api` không bao giờ POST tới chỗ người dùng tự chỉ
+  (§10.14).
+- **Đẩy lúc nào.** Đúng lúc tin `new` của socket đi: một dòng mới, một dòng nổi lại vì `facts` đổi, hay một người vừa vào nhóm
+  của việc đang mở; và chỉ khi dòng ấy hiện trong chuông (tin đã tắt trong web thì không đẩy) và ô đẩy của loại ấy bật.
+  Đổi `facts` lặng lẽ của việc đang mở (`restate`) không đẩy. Việc đóng thì không đẩy thêm — một tin "đã xong" lúc nửa đêm
+  chỉ đánh thức người không còn việc gì — còn web đang mở trên máy ấy thì đóng tin đẩy của việc vừa đóng.
+- **Đẩy đi qua hàng đợi, không đi trong request hay trong tin của board.** `api` thêm job `notice-fanout` vào hàng `notify`,
+  lô 1 000 dòng; job gửi 50 máy một lúc, mỗi lần gửi chờ tối đa 10 s, nên một dịch vụ không trả lời không giữ hàng. Dịch vụ
+  bận hay hỏng (`429`, `5xx`, không tới được) thì đúng những máy ấy gửi lại sau 30, 60 rồi 120 s rồi thôi, bỏ dòng người
+  ấy đã đọc, đã cất, đã rời nhóm hay việc đã đóng trong lúc chờ; lỗi khác là lỗi của chính lời gửi, chỉ ghi log và giữ đăng
+  ký. Đẩy hỏng không làm hỏng thông báo nó đi kèm, như mọi bước của hệ thông báo.
+- **Thân tin là tham chiếu**: `{ v, id, kind, category, count, locale, tag, renotify }`, tin gom thêm `gathered` (`work`,
+  `news` hay `mixed`). Không tên board, tên người, tên máy, không số của `facts`: màn khoá là chỗ người cầm máy hộ cũng đọc
+  được, chi tiết nằm sau lần đăng nhập. Một schema zod `strict` kiểm thân tin trước khi gửi. `tag` là `id` của việc (chung
+  cho mọi người nhận, nên tin sau của cùng việc thay tin trước trên màn khoá), `id` của dòng với tin, hay `gathered` với tin
+  gom; không lấy khoá việc làm thẻ như face attendance, vì khoá của esp-sr mang mã board và tên máy chạy job. `renotify` bật
+  khi dòng nổi lại, để máy vẫn rung dù màn khoá đang có tin cùng thẻ.
+- **`ADMIN`, `ENGINEER` nhận đẩy đã gom.** Tin cho hai vai ấy gom trong `NOTICE_PUSH_GATHER_SECONDS` (mặc định 120) thành
+  một tin "N việc mới đang chờ bạn": hai mươi board mất điện cùng lúc là một lần rung. Mức `CRITICAL` không bao giờ gom hay
+  chờ; `USER` nhận ngay từng tin, vì tin của họ chỉ về board của chính họ. `0` là không gom.
+- **Chạm là mở `/[locale]/notifications/open/<id>`**: trang ấy đánh dấu đã đọc rồi chuyển tới đúng trang bằng bảng đường mở của
+  `components/notifications/kinds.ts`, không có bảng thứ hai trong service worker để lệch; tin gom mở tab Chưa đọc của trang
+  Thông báo. Dòng không còn, hay không phải của người đang đăng nhập, thì trang nói thẳng vậy và chỉ đường về.
+- **Chữ màn khoá sinh lúc build** từ mục `push` của `messages/{vi,en}.json` ra `public/sw-words.js` bằng
+  `tools/gen_sw_words.py`, mang ba dòng đầu của file sinh (CLAUDE.md §2.9); không ai gõ câu vào service worker. Mỗi loại một
+  câu không chỗ trống; chỉ ba câu của tin gom có `{count}`. `check_notice_kinds.py` soát câu của mỗi loại có ở hai catalogue
+  và ở `sw-words.js` và không có chỗ trống; `gen_sw_words.py --check` (pre-commit, CI) soát file sinh khớp catalogue. Tên
+  trên tin là `app.name`. Ngôn ngữ là của trang đã bật đẩy (`locale` của đăng ký); công tắc ghi lại đăng ký mỗi lần Cài đặt
+  mở, nên đổi ngôn ngữ rồi mở Cài đặt là màn khoá đổi theo.
+- **Service worker chỉ nhận đẩy và mở trang** (`public/sw.js`): không giữ bản sao trang hay câu trả lời như face attendance
+  §9.21.3, vì esp-sr không có chế độ mạng yếu; nên nó đăng ký ở mọi bản dựng, kể cả `next dev`, vì không có gì của nó cũ đi.
+- **Cần trang an toàn.** Trình duyệt chỉ mở service worker và Push API trên HTTPS hay `localhost`: LAN demo chạy HTTP không
+  đẩy được và Cài đặt nói thẳng vậy; máy chủ công ty cần HTTPS (§10.14). iPhone (iOS 16.4 trở lên) chỉ đẩy tới ứng dụng đã
+  thêm vào màn hình chính: Safari ngoài ứng dụng ấy không có `PushManager`, nên Cài đặt hiện các bước cài thay cho công tắc.
+- **Cài đặt › Thông báo** có ba thẻ liền nhau như face attendance: **Thông báo đẩy** — công tắc của chính máy này, hay một câu
+  nói vì sao chưa bật được (trình duyệt đã chặn, máy không hỗ trợ, trang chưa HTTPS, máy chủ chưa bật, iPhone cần cài);
+  **Máy đang nhận thông báo đẩy** — mỗi máy một dòng (trình duyệt và hệ điều hành, lần đẩy gần nhất hay lúc bật), máy đang
+  dùng mang nhãn "Máy này" và tắt bằng công tắc, máy khác gỡ bằng nút thùng rác; **Thông báo** — bảng các loại với hai cột
+  Trong web và Đẩy tới máy.
 
 **Phép thử bắt buộc.** E2e `test/notices.e2e-spec.ts`: mỗi loại một ca, kèm đối chứng âm ở chỗ có nghĩa — người ngoài nhóm
 không nhận, `USER` không nghe về board của người khác, lượt quét chạy hai lần chỉ nói một lần, tình trạng hết thì việc đóng và
 mọi người nhận thấy cùng kết quả, đóng tay ở loại không cho thì bị từ chối, tắt một loại tin thì dòng ghi ở dạng đã cất, ô
-của việc không tắt được. `tools/check_notice_kinds.py` (pre-commit, CI) soát enum `NoticeKind`, hai bảng tra, các câu của
-web và hai catalogue cùng khớp nhau, như face attendance.
+của việc không tắt được. E2e `test/notices-push.e2e-spec.ts` với dịch vụ đẩy giả (gửi thay ngay trong tiến trình test,
+endpoint trên miền `.invalid`, không bao giờ tới dịch vụ thật): thân tin qua schema `strict` và không mang tên board, tên chủ
+hay số của `facts`; tắt ô đẩy của một loại thì không đẩy mà chuông vẫn có, bật lại thì đẩy; tin tắt trong web không đẩy; tin
+cho `ADMIN`, `ENGINEER` gom thành một, `CRITICAL` đi ngay; `410` xoá đăng ký, lỗi `400` giữ; đăng xuất gỡ đúng máy ấy, máy
+kia còn; `USER` không gỡ được máy của người khác; khoá tài khoản gỡ mọi máy; endpoint ngoài danh sách bị từ chối.
+`tools/check_notice_kinds.py` (pre-commit, CI) soát enum `NoticeKind`, hai bảng tra, các câu của web, câu màn khoá và hai
+catalogue cùng khớp nhau, như face attendance.
 
 ### 10.12 Giao diện
 
@@ -6611,6 +6687,10 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   thấy. Hạn rơi vào mốc tròn của `CAPTURE_LINK_SECONDS`, nên một ảnh giữ cùng URL suốt khung ấy và trình duyệt dùng lại
   bản đã tải thay vì tải lại mỗi lần danh sách đọc lại. Web không tải ô bản đồ ngoài: vị trí chỉ là link mở Google Maps
   khi người xem bấm; máy chủ không gọi ra ngoài.
+- **Đẩy tới máy** (§10.11): `api` chỉ gửi tới endpoint `https:` của dịch vụ đẩy có trong `PUSH_ENDPOINT_HOSTS`, nên một
+  đăng ký không biến `api` thành chỗ gửi request tới máy trong mạng; thân tin không mang tên hay số, vì màn khoá ai cầm máy
+  cũng đọc được; khoá riêng VAPID chỉ nằm trong `deploy/.env` của `api`; đăng xuất gỡ đăng ký của máy ấy, khoá tài khoản gỡ
+  mọi đăng ký. Trình duyệt chỉ cho đẩy trên HTTPS, nên đẩy ở máy chủ công ty chờ HTTPS của nó.
 - **Vé máy phát hành** (§10.10): mỗi máy một vé 32 byte; `api` chỉ giữ sha256 kèm tên máy và so trong thời gian hằng;
   phiên của người không mở `POST /releases`. Vé nằm trong `worker/.env` của máy ấy, không vào môi trường của job, không
   vào log hay câu trả lời. Lộ vé thì bỏ dòng của nó khỏi `RELEASE_PUBLISHERS` và khởi động lại `api`, rồi trên máy ấy xoá
