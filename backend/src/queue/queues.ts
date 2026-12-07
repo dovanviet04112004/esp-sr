@@ -18,6 +18,8 @@ export const JOB = {
   check: "check",
   phrase: "phrase",
   retain: "retain",
+  noticeFanout: "notice-fanout",
+  noticeGather: "notice-gather",
 } as const;
 
 export type JobName = (typeof JOB)[keyof typeof JOB];

@@ -15,6 +15,9 @@ export const NOTICE_STATUSES = ["action", "unread", "all", "archived"] as const;
 export type NoticeStatus = (typeof NOTICE_STATUSES)[number];
 export const MARK_ACTIONS = ["read", "unread", "archive", "unarchive"] as const;
 export type MarkAction = (typeof MARK_ACTIONS)[number];
+/** The languages a lock screen speaks, as the web's two catalogues. */
+export const PUSH_LOCALES = ["vi", "en"] as const;
+export type PushLocale = (typeof PUSH_LOCALES)[number];
 
 /** What a list narrows by; every field narrows, none widens. */
 export interface NoticeFilter {
@@ -91,11 +94,11 @@ export class SetPreferenceDto {
   @IsEnum(NoticeKind)
   kind!: NoticeKind;
 
-  @ApiProperty({ enum: NoticeChannel, enumName: "NoticeChannel", description: "Kênh: IN_APP là chuông và trang Thông báo", example: "IN_APP" })
+  @ApiProperty({ enum: NoticeChannel, enumName: "NoticeChannel", description: "Kênh: IN_APP là chuông và trang Thông báo, PUSH là đẩy tới máy", example: "PUSH" })
   @IsEnum(NoticeChannel)
   channel!: NoticeChannel;
 
-  @ApiProperty({ description: "true nhận, false thôi nhận (dòng vẫn ghi, ở dạng đã cất)", example: false })
+  @ApiProperty({ description: "true nhận, false thôi nhận (tắt trong web thì dòng vẫn ghi, ở dạng đã cất)", example: false })
   @Type(() => Boolean)
   @IsBoolean()
   on!: boolean;
@@ -233,14 +236,96 @@ export class PreferenceView {
   @ApiProperty({ enum: NOTICE_CATEGORIES, description: "Nhóm của loại, để Cài đặt chia nhóm", example: "BOARDS" })
   category!: NoticeCategory;
 
-  @ApiProperty({ enum: NoticeChannel, enumName: "NoticeChannel", description: "Kênh: IN_APP là chuông và trang Thông báo", example: "IN_APP" })
+  @ApiProperty({ enum: NoticeChannel, enumName: "NoticeChannel", description: "Kênh: IN_APP là chuông và trang Thông báo, PUSH là đẩy tới máy", example: "IN_APP" })
   channel!: NoticeChannel;
 
   @ApiProperty({ description: "Đang nhận hay không; mặc định bật", example: true })
   on!: boolean;
 
-  @ApiProperty({ description: "false với việc: ô trong web của một việc khoá bật", example: true })
+  @ApiProperty({ description: "false ở ô trong web của một việc, ô ấy khoá bật; ô đẩy luôn tắt được", example: true })
   mutable!: boolean;
+}
+
+const ENDPOINT_MAX = 512;
+const KEY_MAX = 256;
+const AGENT_MAX = 200;
+const BASE64URL = /^[A-Za-z0-9_-]+=*$/;
+const ENDPOINT_EXAMPLE = "https://fcm.googleapis.com/fcm/send/dXJsOmV4YW1wbGU6c3Vic2NyaXB0aW9u";
+const DEVICE_EXAMPLE = "4bb7fb6b-6b0f-42af-9b7a-2f2a5c7a23f7";
+
+export class SubscribeDto {
+  @ApiProperty({ maxLength: ENDPOINT_MAX, description: "Địa chỉ dịch vụ đẩy trình duyệt cấp cho máy này; nó là khoá của máy", example: ENDPOINT_EXAMPLE })
+  @IsString()
+  @MaxLength(ENDPOINT_MAX)
+  endpoint!: string;
+
+  @ApiProperty({
+    maxLength: KEY_MAX,
+    description: "Khoá công khai P-256 của đăng ký, base64url, đúng như trình duyệt đưa",
+    example: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+  })
+  @IsString()
+  @Matches(BASE64URL)
+  @MaxLength(KEY_MAX)
+  p256dh!: string;
+
+  @ApiProperty({ maxLength: KEY_MAX, description: "Khoá bí mật xác thực của đăng ký, base64url", example: "tBHItJI5svbpez7KI4CCXg" })
+  @IsString()
+  @Matches(BASE64URL)
+  @MaxLength(KEY_MAX)
+  auth!: string;
+
+  @ApiPropertyOptional({
+    maxLength: AGENT_MAX,
+    description: "Trình duyệt đã đăng ký, để người dùng phân biệt các máy của mình",
+    example: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(AGENT_MAX)
+  userAgent?: string;
+
+  @ApiProperty({ enum: PUSH_LOCALES, description: "Ngôn ngữ của trang đang bật đẩy; màn khoá nói bằng ngôn ngữ ấy", example: "vi" })
+  @IsIn(PUSH_LOCALES)
+  locale!: PushLocale;
+}
+
+export class UnsubscribeQueryDto {
+  // Left to the service, so a missing one answers PUSH_ENDPOINT_REQUIRED rather than a list of fields.
+  @ApiPropertyOptional({ maxLength: ENDPOINT_MAX, description: "Endpoint của trình duyệt này; chỉ máy ấy của chính người gọi bị gỡ", example: ENDPOINT_EXAMPLE })
+  @IsOptional()
+  @IsString()
+  @MaxLength(ENDPOINT_MAX)
+  endpoint?: string;
+}
+
+export class SubscriptionView {
+  @ApiProperty({ format: "uuid", description: "Mã máy nhận đẩy", example: DEVICE_EXAMPLE })
+  id!: string;
+
+  @ApiProperty({ description: "Địa chỉ dịch vụ đẩy của máy; trình duyệt so nó với đăng ký của chính mình để biết máy nào là máy này", example: ENDPOINT_EXAMPLE })
+  endpoint!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Trình duyệt đã đăng ký; null khi nó không nói", example: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" })
+  userAgent!: string | null;
+
+  @ApiProperty({ enum: PUSH_LOCALES, description: "Ngôn ngữ màn khoá của máy ấy", example: "vi" })
+  locale!: PushLocale;
+
+  @ApiProperty({ format: "date-time", description: "Lúc bật đẩy trên máy ấy, giờ UTC", example: "2026-12-07T01:00:00.000Z" })
+  createdAt!: string;
+
+  @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lần gần nhất dịch vụ đẩy nhận một tin cho máy ấy; null khi chưa có", example: null })
+  lastSentAt!: string | null;
+}
+
+export class PushKeyView {
+  @ApiPropertyOptional({
+    nullable: true,
+    description: "Khoá công khai VAPID, base64url, trình duyệt đăng ký bằng nó; null khi máy chủ chưa có khoá, tức đẩy đang tắt",
+    example: "BA1Hxzyi1RUM1b5wjxsn7nGxAszw2u61m164i3MrAIxHF6YK5h4SDYic-dRuU_RCPCfA5aq9ojSwk5Y2EmClBPsI",
+  })
+  publicKey!: string | null;
 }
 
 export class SweptView {

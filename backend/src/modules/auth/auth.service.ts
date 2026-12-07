@@ -149,9 +149,12 @@ export class AuthService {
     });
   }
 
-  /** Sign one browser out, the others stay signed in. */
-  async signOut(sessionId: string): Promise<void> {
+  /** Sign one browser out, the others stay signed in; the push device it names stops showing the account's notices. */
+  async signOut(sessionId: string, userId: string, pushEndpoint?: string): Promise<void> {
     await this.close(sessionId);
+    if (pushEndpoint) {
+      await this.db.pushSubscription.deleteMany({ where: { userId, endpoint: pushEndpoint } });
+    }
     const keepS = Math.ceil(ttlToMs(this.config.get("JWT_ACCESS_TTL", { infer: true })) / 1000);
     if ((await this.redis.quick((client) => client.set(AUTH_KEYS.sessionCut(sessionId), "1", "EX", keepS))) === null) {
       this.log.warn("session cut not written; its access token runs to its own expiry");

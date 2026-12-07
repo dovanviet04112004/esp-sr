@@ -147,7 +147,7 @@ export class NoticeItemsService {
     });
   }
 
-  /** Seat whoever the work reaches now and mark whoever it left; newcomers hear of it as at its opening.
+  /** Seat whoever the work reaches now and mark whoever it left; newcomers hear of it as at its opening, push included.
    *  @ctx any | one audience read and two statements */
   async regroup(item: NoticeItem): Promise<void> {
     const people = await this.audience.of(item.kind, { deviceId: item.deviceId });
@@ -158,7 +158,7 @@ export class NoticeItemsService {
     const seated =
       people.length === 0
         ? []
-        : await this.db.$queryRaw<{ id: string; userId: string }[]>`
+        : await this.db.$queryRaw<{ id: string; userId: string; at: Date }[]>`
             INSERT INTO "Notification" ("id", "userId", "kind", "itemId", "subjectType", "subjectId", "deviceId", "dedupKey", "facts")
             SELECT gen_random_uuid()::text, u."id", i."kind", i."id", i."subjectType", i."subjectId", i."deviceId", i."key", i."facts"
               FROM "NoticeItem" i
@@ -168,13 +168,12 @@ export class NoticeItemsService {
                FOR KEY SHARE OF u
             ON CONFLICT ("userId", "dedupKey") DO UPDATE SET "leftAt" = NULL, "raisedAt" = now()
              WHERE "Notification"."leftAt" IS NOT NULL
-            RETURNING "id", "userId"`;
+            RETURNING "id", "userId", "raisedAt" AS "at"`;
     for (const one of left) {
-      this.notices.tell(one.userId, { op: "item", key: item.key, state: item.state });
+      this.notices.tell(one.userId, { op: "item", key: item.key, id: item.id, state: item.state });
     }
-    for (const one of seated) {
-      this.notices.tell(one.userId, { op: "new", id: one.id, kind: item.kind });
-    }
+    const told = seated.map((one) => ({ id: one.id, userId: one.userId, tag: item.id, renotify: false, at: one.at }));
+    await this.notices.announce(item.kind, told, item.level);
   }
 
   /** Every open item of these kinds, and the board's when one is named, seated again by its kind's rule. */
@@ -194,7 +193,7 @@ export class NoticeItemsService {
     await this.db.notification.updateMany({ where: { itemId: item.id, readAt: null }, data: { readAt: item.closedAt ?? new Date() } });
     const holders = await this.db.notification.findMany({ where: { itemId: item.id, leftAt: null }, select: { userId: true } });
     for (const one of holders) {
-      this.notices.tell(one.userId, { op: "item", key, state: item.state });
+      this.notices.tell(one.userId, { op: "item", key, id: item.id, state: item.state });
     }
   }
 

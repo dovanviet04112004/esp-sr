@@ -1,6 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { EventEmitter2 } from "@nestjs/event-emitter";
-import { Prisma, type NoticeChannel, type NoticeItemState, type NoticeKind, type NoticeSubject, type Notification } from "@prisma/client";
+import {
+  Prisma,
+  type NoticeChannel,
+  type NoticeItemState,
+  type NoticeKind,
+  type NoticeLevel,
+  type NoticeSubject,
+  type Notification,
+} from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { COUNT_CEILING, countedTo, nextCursor, resumeAfter } from "../../common/dto/cursor.dto.js";
@@ -8,12 +16,16 @@ import type { Page } from "../../common/dto/pagination.dto.js";
 import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { AudienceService } from "./audience.service.js";
 import type { MarkAction, NoticeCountsView, NoticeFilter, NoticeRowView, NoticeStatus, NoticeSubjectView, PreferenceView } from "./dto/notification.dto.js";
-import { factsFit, kebab, mutable, NOTICE_KINDS, receives, type NoticeCategory } from "./notice-kinds.js";
+import { factsFit, kebab, mutable, NOTICE_CHANNELS, NOTICE_KINDS, receives, type NoticeCategory } from "./notice-kinds.js";
+import { PushService, type Announced } from "./push.service.js";
 
 /** The bus event a person's own notice news travels on; realtime sends it to that person's sockets only. */
 export const USER_FEED = "feed.user";
 
-export type NoticeNews = { op: "new"; id: string; kind: NoticeKind } | { op: "item"; key: string; state: NoticeItemState } | { op: "read" };
+export type NoticeNews =
+  | { op: "new"; id: string; kind: NoticeKind }
+  | { op: "item"; key: string; id: string; state: NoticeItemState }
+  | { op: "read" };
 
 export interface UserFeed {
   userId: string;
@@ -35,7 +47,7 @@ export interface MarkSelection extends NoticeFilter {
   deviceId?: string;
 }
 
-const CHANNEL: NoticeChannel = "IN_APP";
+const IN_APP: NoticeChannel = "IN_APP";
 
 // A left row still lists, to read as moved; it counts nowhere. A put-away row leaves every tab but its own (KEHOACH 10.11).
 const STATUS_WHERE: Record<NoticeStatus, Prisma.NotificationWhereInput> = {
@@ -78,6 +90,7 @@ export class NotificationsService {
     private readonly db: PrismaService,
     private readonly audience: AudienceService,
     private readonly bus: EventEmitter2,
+    private readonly push: PushService,
   ) {}
 
   /** Tell news to the accounts its kind reaches now; told again with other facts it comes back as unread, with the same
@@ -96,7 +109,7 @@ export class NotificationsService {
         return 0;
       }
       const muted = await this.mutedOf(kind, people);
-      const landed = await this.db.$queryRaw<{ id: string; userId: string; shown: boolean }[]>`
+      const landed = await this.db.$queryRaw<{ id: string; userId: string; shown: boolean; renotify: boolean; at: Date }[]>`
         INSERT INTO "Notification" ("id", "userId", "kind", "subjectType", "subjectId", "deviceId", "dedupKey", "facts", "archivedAt")
         SELECT gen_random_uuid()::text, u."id", ${kind}::"NoticeKind", ${subject.type}::"NoticeSubject", ${subject.id},
                ${subject.deviceId ?? null}, ${newsKey(kind, subject, opts.part)}, ${JSON.stringify(facts)}::jsonb,
@@ -108,10 +121,9 @@ export class NotificationsService {
            SET "facts" = EXCLUDED."facts", "readAt" = NULL, "raisedAt" = now(), "remindCount" = "Notification"."remindCount" + 1,
                "archivedAt" = CASE WHEN EXCLUDED."archivedAt" IS NULL THEN NULL ELSE COALESCE("Notification"."archivedAt", EXCLUDED."archivedAt") END
          WHERE "Notification"."facts" IS DISTINCT FROM EXCLUDED."facts"
-        RETURNING "id", "userId", ("archivedAt" IS NULL) AS "shown"`;
-      for (const one of landed.filter((row) => row.shown)) {
-        this.tell(one.userId, { op: "new", id: one.id, kind });
-      }
+        RETURNING "id", "userId", ("archivedAt" IS NULL) AS "shown", ("remindCount" > 0) AS "renotify", "raisedAt" AS "at"`;
+      const shown = landed.filter((row) => row.shown);
+      await this.announce(kind, shown.map((row) => ({ id: row.id, userId: row.userId, tag: row.id, renotify: row.renotify, at: row.at })));
       return landed.length;
     } catch (fell) {
       this.log.error(`notice ${kind} about ${subject.type} ${subject.id} was not raised: ${String(fell)}`);
@@ -122,6 +134,16 @@ export class NotificationsService {
   /** Send one account's sockets a reference to news of its own. */
   tell(userId: string, body: NoticeNews): void {
     this.bus.emit(USER_FEED, { userId, feed: "notice", body } satisfies UserFeed);
+  }
+
+  /** Tell each account's open screens of a row its bell just shows, then queue the row's push where the person keeps it on.
+   *  @ctx any | the push leaves through the notify queue, never inside the caller, and its failure is only logged
+   *  @param level the work's own when the row is work; news reads as its kind's */
+  async announce(kind: NoticeKind, rows: Announced[], level: NoticeLevel = NOTICE_KINDS[kind].level): Promise<void> {
+    for (const one of rows) {
+      this.tell(one.userId, { op: "new", id: one.id, kind });
+    }
+    await this.push.queue(kind, level, rows);
   }
 
   /** The viewer's own rows under a filter, newest raised first, each with its work and its subject as the viewer may see it.
@@ -175,21 +197,26 @@ export class NotificationsService {
     return { changed: changed.count, ...(await this.counts(viewer.userId)) };
   }
 
-  /** Only the kinds this account's role can receive, each switch saying whether it may turn (KEHOACH 10.11). */
+  /** Only the kinds this account's role can receive, one switch per channel, each saying whether it may turn (KEHOACH 10.11). */
   async preferences(viewer: Viewer): Promise<PreferenceView[]> {
-    const held = await this.db.notificationPreference.findMany({ where: { userId: viewer.userId, channel: CHANNEL } });
-    const known = new Map(held.map((row) => [row.kind, row.on]));
+    const held = await this.db.notificationPreference.findMany({ where: { userId: viewer.userId } });
+    const known = new Map(held.map((row) => [`${row.kind}:${row.channel}`, row.on]));
     return (Object.keys(NOTICE_KINDS) as NoticeKind[])
       .filter((kind) => receives(kind, viewer.role))
-      .map((kind) => ({ kind, category: NOTICE_KINDS[kind].category, channel: CHANNEL, on: mutable(kind) ? (known.get(kind) ?? true) : true, mutable: mutable(kind) }));
+      .flatMap((kind) =>
+        NOTICE_CHANNELS.map((channel) => {
+          const turns = mutable(kind, channel);
+          return { kind, category: NOTICE_KINDS[kind].category, channel, on: turns ? (known.get(`${kind}:${channel}`) ?? true) : true, mutable: turns };
+        }),
+      );
   }
 
-  /** Turn one kind on or off for oneself; a kind the role never receives answers as missing, work stays on. */
+  /** Turn one kind on or off on one channel for oneself; a kind the role never receives answers as missing, work stays in the bell. */
   async setPreference(viewer: Viewer, body: { kind: NoticeKind; channel: NoticeChannel; on: boolean }): Promise<PreferenceView[]> {
     if (!receives(body.kind, viewer.role)) {
       throw new NotFoundException("NOTICE_NOT_FOUND");
     }
-    if (!mutable(body.kind)) {
+    if (!mutable(body.kind, body.channel)) {
       throw new ConflictException("NOTICE_CHANNEL_LOCKED");
     }
     await this.db.notificationPreference.upsert({
@@ -202,10 +229,10 @@ export class NotificationsService {
 
   /** The people of a list who turned this kind off in the web; their rows land put away. */
   async mutedOf(kind: NoticeKind, userIds: string[]): Promise<string[]> {
-    if (!mutable(kind) || userIds.length === 0) {
+    if (!mutable(kind, IN_APP) || userIds.length === 0) {
       return [];
     }
-    const off = await this.db.notificationPreference.findMany({ where: { userId: { in: userIds }, kind, channel: CHANNEL, on: false }, select: { userId: true } });
+    const off = await this.db.notificationPreference.findMany({ where: { userId: { in: userIds }, kind, channel: IN_APP, on: false }, select: { userId: true } });
     return off.map((one) => one.userId);
   }
 

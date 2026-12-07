@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { NoticeKind } from "@prisma/client";
-import { Worker } from "bullmq";
+import { Worker, type Job } from "bullmq";
 
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
@@ -11,6 +11,7 @@ import { JOB, QUEUE } from "../../queue/queues.js";
 import { itemKey, NoticeItemsService } from "./notice-items.service.js";
 import { JOB_NEWS_HOURS, kebab } from "./notice-kinds.js";
 import { NotificationsService } from "./notifications.service.js";
+import { PushService, type NoticeFanoutJob, type NoticeGatherJob } from "./push.service.js";
 
 const MS_PER_S = 1000;
 const MS_PER_MIN = 60_000;
@@ -47,6 +48,7 @@ export class NoticeSweep implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly redis: RedisService,
     private readonly items: NoticeItemsService,
     private readonly notices: NotificationsService,
+    private readonly push: PushService,
     @Inject(QUEUE_TOKEN) private readonly queues: Queues,
     config: ConfigService<Env, true>,
   ) {
@@ -61,7 +63,7 @@ export class NoticeSweep implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   onApplicationBootstrap(): void {
-    this.worker = new Worker(QUEUE.notify, (job) => (job.name === JOB.retain ? this.retain() : this.sweep()), {
+    this.worker = new Worker(QUEUE.notify, (job) => this.run(job), {
       connection: this.redis.client,
       prefix: this.prefix,
       concurrency: 1,
@@ -78,6 +80,22 @@ export class NoticeSweep implements OnApplicationBootstrap, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     await this.worker?.close();
+  }
+
+  private async run(job: Job): Promise<void> {
+    switch (job.name) {
+      case JOB.retain:
+        await this.retain();
+        return;
+      case JOB.noticeFanout:
+        await this.push.fanOut(job.data as NoticeFanoutJob);
+        return;
+      case JOB.noticeGather:
+        await this.push.gather(job.data as NoticeGatherJob);
+        return;
+      default:
+        await this.sweep();
+    }
   }
 
   /** One pass at now; a step that fails is logged and the next one still runs. */

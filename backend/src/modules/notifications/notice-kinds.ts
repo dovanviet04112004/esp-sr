@@ -1,4 +1,4 @@
-import type { NoticeKind, NoticeLevel, Role } from "@prisma/client";
+import type { NoticeChannel, NoticeKind, NoticeLevel, Role } from "@prisma/client";
 
 /** The group a kind shows under in the bell's filter and in Settings; read off this table, never stored (KEHOACH 10.11). */
 export type NoticeCategory = "BOARDS" | "RECORDING" | "TRAINING" | "SYSTEM";
@@ -191,9 +191,12 @@ export function receives(kind: NoticeKind, role: Role): boolean {
   return receivers.roles.includes(role) || (receivers.owner === true && role === "USER") || (receivers.creator === true && role !== "USER");
 }
 
-/** A switch the person may turn: a work item's in-app row stays on, since the work stays theirs. */
-export function mutable(kind: NoticeKind): boolean {
-  return !NOTICE_KINDS[kind].item;
+/** Every channel Settings offers a switch for, in the order of its columns (KEHOACH 10.11). */
+export const NOTICE_CHANNELS: readonly NoticeChannel[] = ["IN_APP", "PUSH"];
+
+/** A switch the person may turn: a work item's in-app row stays on, since the work stays theirs; its push may go quiet. */
+export function mutable(kind: NoticeKind, channel: NoticeChannel): boolean {
+  return channel === "PUSH" || !NOTICE_KINDS[kind].item;
 }
 
 /** Whether facts fit what the kind declares; a key the table does not name is refused (KEHOACH 10.11). */

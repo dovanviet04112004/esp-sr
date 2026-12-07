@@ -44,6 +44,7 @@ model User {
   notices      Notification[]
   noticesDone  NoticeItem[]             @relation("NoticesHandled")
   noticePrefs  NotificationPreference[]
+  pushDevices  PushSubscription[]
   worksGiven   BoardWork[]              @relation("WorksGiven")
   worksClosed  BoardWork[]              @relation("WorksClosed")
   packages     DetectPackage[]          @relation("PackagesUploaded")
@@ -996,9 +997,10 @@ enum NoticeSubject {
   SYSTEM
 }
 
-/// How a notice reaches a person; push comes with web push (KEHOACH 10.11).
+/// How a notice reaches a person: the bell and the Thông báo page, or a push to the devices they turned it on for (KEHOACH 10.11).
 enum NoticeChannel {
   IN_APP
+  PUSH
 }
 
 /// Work a group shares (KEHOACH 10.11): one row for everybody told, closed once for all of them.
@@ -1065,4 +1067,21 @@ model NotificationPreference {
   user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, kind, channel])
+}
+
+/// One browser that takes push for an account, keyed by its endpoint: a phone and a laptop are two (KEHOACH 10.11).
+model PushSubscription {
+  id         String    @id @default(uuid())
+  userId     String
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  /// The language of the page that subscribed, vi or en; the lock screen speaks it
+  locale     String    @default("vi")
+  createdAt  DateTime  @default(now())
+  lastSentAt DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

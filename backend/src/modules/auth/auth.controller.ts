@@ -24,7 +24,7 @@ import { actedAs } from "../../common/interceptors/audit.interceptor.js";
 import type { Env } from "../../config/env.schema.js";
 import { AuthService } from "./auth.service.js";
 import { JWT_ALGORITHM, REFRESH_COOKIE, type RefreshClaims } from "./auth.types.js";
-import { ChangePasswordDto, DocsPassView, LoginDto, MeView, SessionView } from "./dto/auth.dto.js";
+import { ChangePasswordDto, DocsPassView, LoginDto, LogoutDto, MeView, SessionView } from "./dto/auth.dto.js";
 import { fromOf, SessionCookie } from "./session-cookie.js";
 
 @ApiTags("auth")
@@ -86,11 +86,14 @@ export class AuthController {
 
   @Post("logout")
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: "Đăng xuất trình duyệt này", description: "Các trình duyệt khác của tài khoản vẫn đăng nhập." })
+  @ApiOperation({
+    summary: "Đăng xuất trình duyệt này",
+    description: "Các trình duyệt khác của tài khoản vẫn đăng nhập. Kèm pushEndpoint thì máy ấy cũng thôi nhận thông báo đẩy (KẾ HOẠCH §10.11).",
+  })
   @ApiNoContentResponse({ description: "Đã đăng xuất; cookie làm mới đã xoá" })
-  @ApiErrors(HttpStatus.UNAUTHORIZED)
-  async logout(@CurrentViewer() viewer: Viewer, @Res({ passthrough: true }) res: Response): Promise<void> {
-    await this.auth.signOut(viewer.sessionId);
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED)
+  async logout(@CurrentViewer() viewer: Viewer, @Body() body: LogoutDto, @Res({ passthrough: true }) res: Response): Promise<void> {
+    await this.auth.signOut(viewer.sessionId, viewer.userId, body.pushEndpoint);
     this.cookie.clear(res);
   }
 

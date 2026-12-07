@@ -5,6 +5,10 @@ const TOKEN_TTL = /^[1-9]\d*[smhd]$/;
 const PUBLISHER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:[0-9a-f]{64}$/;
 // No dot, so a batch token never takes the shape of a ticket; 128 fits net_mqtt's password buffer.
 const BATCH_TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
+// A P-256 key pair in base64url as web-push generates it: the 65-byte public point, the 32-byte private scalar.
+const VAPID_PUBLIC = /^[A-Za-z0-9_-]{87}$/;
+const VAPID_PRIVATE = /^[A-Za-z0-9_-]{43}$/;
+const VAPID_CONTACT = /^(mailto:\S+@\S+|https:\/\/\S+)$/;
 
 export const envSchema = z
   .object({
@@ -97,6 +101,17 @@ export const envSchema = z
     NOTICE_CAPTURE_STUCK_HOURS: z.coerce.number().int().min(1).max(720).default(6),
     // How often the api reads its own health for the ADMIN's bell, on a timer of the process so a dead Redis is told too.
     HEALTH_WATCH_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
+    // Web push (KEHOACH 10.11): no key pair turns it off and the bell still works; with one, a real contact is required.
+    VAPID_PUBLIC_KEY: z.preprocess((held) => held || undefined, z.string().regex(VAPID_PUBLIC, "VAPID_PUBLIC_KEY is the base64url public key").optional()),
+    VAPID_PRIVATE_KEY: z.preprocess((held) => held || undefined, z.string().regex(VAPID_PRIVATE, "VAPID_PRIVATE_KEY is the base64url private key").optional()),
+    VAPID_SUBJECT: z.preprocess((held) => held || undefined, z.string().regex(VAPID_CONTACT, "VAPID_SUBJECT is a mailto: address or an https: URL").optional()),
+    // The push services a browser's subscription may name; a leading dot takes the subdomains (KEHOACH 10.14).
+    PUSH_ENDPOINT_HOSTS: z
+      .string()
+      .default("fcm.googleapis.com,updates.push.services.mozilla.com,.push.apple.com,.notify.windows.com")
+      .transform((held) => held.split(",").map((one) => one.trim().toLowerCase()).filter((one) => one !== "")),
+    // How long pushes to ADMIN and ENGINEER gather into one "N new" push; 0 sends each at once, CRITICAL never waits.
+    NOTICE_PUSH_GATHER_SECONDS: z.coerce.number().int().min(0).max(3600).default(120),
     // The shares of a dataset's speakers that go to val and test when the form leaves them empty (KEHOACH 1.3, 10.9).
     DATASET_VAL_SHARE: z.coerce.number().min(0).max(0.5).default(0.1),
     DATASET_TEST_SHARE: z.coerce.number().min(0).max(1).default(0.2),
@@ -185,6 +200,12 @@ export const envSchema = z
     }
     if (env.DATASET_VAL_SHARE + env.DATASET_TEST_SHARE > 1) {
       ctx.addIssue({ code: "custom", path: ["DATASET_TEST_SHARE"], message: "DATASET_VAL_SHARE and DATASET_TEST_SHARE add up to at most 1" });
+    }
+    if ((env.VAPID_PUBLIC_KEY === undefined) !== (env.VAPID_PRIVATE_KEY === undefined)) {
+      ctx.addIssue({ code: "custom", path: ["VAPID_PRIVATE_KEY"], message: "VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are set together or not at all" });
+    }
+    if (env.VAPID_PUBLIC_KEY !== undefined && env.VAPID_SUBJECT === undefined) {
+      ctx.addIssue({ code: "custom", path: ["VAPID_SUBJECT"], message: "VAPID_SUBJECT is required when the VAPID keys are set" });
     }
   })
   .transform((env) => ({

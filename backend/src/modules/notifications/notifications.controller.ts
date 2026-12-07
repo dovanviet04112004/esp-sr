@@ -1,5 +1,5 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
-import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
+import { ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService, NotAudited } from "../../common/decorators/audited.decorator.js";
@@ -16,16 +16,22 @@ import {
   NoticePageView,
   NoticeRowView,
   PreferenceView,
+  PushKeyView,
   SetPreferenceDto,
+  SubscribeDto,
+  SubscriptionView,
   SweptView,
   SWEEPS,
+  UnsubscribeQueryDto,
   type MarkAction,
 } from "./dto/notification.dto.js";
 import { NoticeItemsService } from "./notice-items.service.js";
 import { NoticeSweep } from "./notice-sweep.service.js";
 import { NotificationsService } from "./notifications.service.js";
+import { PushService } from "./push.service.js";
 
 const NOTICE_PARAM = { name: "id", description: "Mã dòng thông báo", example: "3e1f5a7c-9b2d-4f6e-8a0c-2d4f6b8a0c1e" } as const;
+const DEVICE_PARAM = { name: "id", description: "Mã máy nhận đẩy", example: "4bb7fb6b-6b0f-42af-9b7a-2f2a5c7a23f7" } as const;
 const SELECTION =
   "Nêu dòng đúng một cách: ids (dòng của chính mình), all kèm bộ lọc đang xem (status, category, search), hay deviceId (mọi dòng " +
   "về một board, trang của board gửi lúc mở); hai cách cùng lúc hay không cách nào là SELECTION_INVALID. Dòng của người khác không bao giờ đổi.";
@@ -38,6 +44,7 @@ export class NotificationsController {
     private readonly notifications: NotificationsService,
     private readonly items: NoticeItemsService,
     private readonly sweep: NoticeSweep,
+    private readonly push: PushService,
   ) {}
 
   @Get()
@@ -147,6 +154,64 @@ export class NotificationsController {
     }
     await (name === "retain" ? this.sweep.retain() : this.sweep.sweep());
     return { name };
+  }
+
+  @Get("push-key")
+  @ApiOperation({
+    summary: "Khoá công khai trình duyệt dùng để đăng ký nhận thông báo đẩy",
+    description: "publicKey là null khi máy chủ chưa có khoá VAPID: đẩy tới máy đang tắt, chuông vẫn chạy (KẾ HOẠCH §10.11).",
+  })
+  @ApiOkResponse({ type: PushKeyView, description: "Khoá công khai VAPID, hay null" })
+  pushKey(): PushKeyView {
+    return { publicKey: this.push.key() };
+  }
+
+  @Get("subscriptions")
+  @ApiOperation({ summary: "Các máy đang nhận thông báo đẩy của chính người gọi, máy bật gần nhất trước", description: "Không kèm khoá của đăng ký." })
+  @ApiOkResponse({ type: [SubscriptionView], description: "Mỗi máy một dòng" })
+  subscriptions(@CurrentViewer() viewer: Viewer): Promise<SubscriptionView[]> {
+    return this.push.subscriptions(viewer.userId);
+  }
+
+  @Delete("subscriptions/:id")
+  @NotAudited()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiParam(DEVICE_PARAM)
+  @ApiOperation({
+    summary: "Gỡ một máy của chính mình khỏi thông báo đẩy",
+    description: "Máy ấy thôi nhận, các máy khác không đổi. Máy của tài khoản khác trả PUSH_DEVICE_NOT_FOUND, như máy không có.",
+  })
+  @ApiNoContentResponse({ description: "Đã gỡ máy ấy" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
+  dropSubscription(@CurrentViewer() viewer: Viewer, @Param("id", ParseUUIDPipe) id: string): Promise<void> {
+    return this.push.drop(viewer.userId, id);
+  }
+
+  @Post("subscribe")
+  @NotAudited()
+  @ApiOperation({
+    summary: "Đăng ký trình duyệt này nhận thông báo đẩy",
+    description:
+      "Gửi lại cùng endpoint thì cập nhật khoá và ngôn ngữ. Endpoint phải là https của một dịch vụ đẩy trong PUSH_ENDPOINT_HOSTS, " +
+      "không thì PUSH_ENDPOINT_REFUSED; endpoint tài khoản khác đang giữ thì PUSH_ENDPOINT_TAKEN; máy chủ chưa có khoá VAPID thì PUSH_OFF.",
+  })
+  @ApiCreatedResponse({ type: SubscriptionView, description: "Máy đã đăng ký, không kèm khoá" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)
+  subscribe(@CurrentViewer() viewer: Viewer, @Body() body: SubscribeDto): Promise<SubscriptionView> {
+    return this.push.subscribe(viewer.userId, body);
+  }
+
+  @Delete("subscribe")
+  @NotAudited()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: "Gỡ trình duyệt này khỏi thông báo đẩy",
+    description: "Chỉ máy mang endpoint ấy của chính người gọi; các máy khác vẫn nhận. Thiếu endpoint thì PUSH_ENDPOINT_REQUIRED, không bao giờ hiểu là mọi máy.",
+  })
+  @ApiNoContentResponse({ description: "Đã gỡ, hay máy ấy không có" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  unsubscribe(@CurrentViewer() viewer: Viewer, @Query() query: UnsubscribeQueryDto): Promise<void> {
+    return this.push.unsubscribe(viewer.userId, query.endpoint);
   }
 
   @Get(":id")

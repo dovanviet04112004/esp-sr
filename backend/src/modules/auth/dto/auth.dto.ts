@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Role } from "@prisma/client";
 import type { TransformFnParams } from "class-transformer";
-import { IsString, MaxLength, MinLength } from "class-validator";
+import { IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 
 import { normalPhone } from "../auth.types.js";
 
@@ -9,6 +9,7 @@ export const PASSWORD_MIN = 10;
 export const PASSWORD_MAX = 128;
 export const EMAIL_MAX = 254;
 export const ADDRESS_LINE_MAX = 255;
+const PUSH_ENDPOINT_MAX = 512;
 // Catalogue codes of the two-tier list in contracts/places_vn.json (KEHOACH 10.5).
 export const PROVINCE_CODE = /^[0-9]{2}$/;
 export const WARD_CODE = /^[0-9]{5}$/;
@@ -38,6 +39,18 @@ export class LoginDto {
   @MinLength(1)
   @MaxLength(PASSWORD_MAX)
   password!: string;
+}
+
+export class LogoutDto {
+  @ApiPropertyOptional({
+    maxLength: PUSH_ENDPOINT_MAX,
+    description: "Endpoint đẩy của trình duyệt này khi nó đang nhận thông báo đẩy: đăng ký ấy của chính người gọi gỡ cùng lúc đăng xuất",
+    example: "https://fcm.googleapis.com/fcm/send/dXJsOmV4YW1wbGU6c3Vic2NyaXB0aW9u",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(PUSH_ENDPOINT_MAX)
+  pushEndpoint?: string;
 }
 
 export class ChangePasswordDto {

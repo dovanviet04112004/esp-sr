@@ -162,6 +162,9 @@ export class UsersService {
     if (user.role !== before.role || user.active !== before.active) {
       await this.auth.closeAll(id);
     }
+    if (before.active && !user.active) {
+      await this.db.pushSubscription.deleteMany({ where: { userId: id } });
+    }
     return viewOf(user);
   }
 

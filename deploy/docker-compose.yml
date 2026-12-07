@@ -173,6 +173,12 @@ services:
       NOTICE_REVIEW_WAIT_HOURS: ${NOTICE_REVIEW_WAIT_HOURS:-24}
       NOTICE_CAPTURE_STUCK_HOURS: ${NOTICE_CAPTURE_STUCK_HOURS:-6}
       HEALTH_WATCH_SECONDS: ${HEALTH_WATCH_SECONDS:-60}
+      # Web push (KEHOACH 10.11): empty keys turn it off and the bell still works; browsers push only to an HTTPS page.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      PUSH_ENDPOINT_HOSTS: ${PUSH_ENDPOINT_HOSTS:-fcm.googleapis.com,updates.push.services.mozilla.com,.push.apple.com,.notify.windows.com}
+      NOTICE_PUSH_GATHER_SECONDS: ${NOTICE_PUSH_GATHER_SECONDS:-120}
       # The shares of a frozen dataset's speakers in val and test when its form leaves them empty (KEHOACH 10.9).
       DATASET_VAL_SHARE: ${DATASET_VAL_SHARE:-0.1}
       DATASET_TEST_SHARE: ${DATASET_TEST_SHARE:-0.2}
