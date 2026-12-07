@@ -4226,6 +4226,7 @@ backend/
     │   ├── speech.client.ts          # gọi service asr (/check) và align (/align) cho ghi chú và mẫu (§10.8)
     │   ├── storage/minio.service.ts  # tải lên, cả theo dòng; đọc cả object hay một đoạn byte
     │   ├── storage/zip-index.ts      # đọc mục lục zip của một object bằng đoạn byte, cả zip64, không giải nén (§10.9)
+    │   ├── storage/zip-write.ts      # zip lưu không nén, viết theo dòng, cho Đóng gói ghi chú (§10.9)
     │   └── storage/signed-link.ts    # URL ký có hạn tới route của chính api: HMAC trên đường và hạn (§10.14)
     ├── modules/
     │   ├── auth/                     # đăng nhập, phiên làm mới xoay vòng, khoá khi sai nhiều, vé mở tài liệu API
@@ -5959,8 +5960,9 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   tua tới đó. `ADMIN`, `ENGINEER` sửa chữ từng dòng trong một hộp; lưu thì `api` gửi cả bản ghi và chữ mọi dòng sang
   `align`, mốc mới thay mốc cũ, `source` thành `PERSON`; `align` từ chối thì không lưu gì (`ALIGN_FAILED`), vì chữ ấy không
   khớp tiếng. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
-- **Vào tập học.** Chỉ bản thu có phiếu đồng ý còn hiệu lực cho vai nó nhận (§1.4; lời ghi chú theo phiếu của cả nhà chủ
-  board, §10.14) được chọn vào một `Dataset` (§10.9). Nhãn của mẫu `ACCEPTED` là câu mẫu (`PHRASE`), hay chữ người đã sửa
+- **Vào tập học.** Mẫu của phiên thu vào tập học qua `Dataset` (§10.9); lời ghi chú của Nhật ký vào qua Nhập kho, đóng gói
+  ngay ở trang Nhật ký (§10.9 Đóng gói ghi chú, chủ repo 07/12). Chỉ bản thu có phiếu đồng ý còn hiệu lực cho vai nó nhận
+  được chọn (§1.4). Nhãn của mẫu `ACCEPTED` là câu mẫu (`PHRASE`), hay chữ người đã sửa
   (`PERSON`); chữ `ASR` chưa ai sửa chỉ vào `train` khi người đóng băng bật, ghi trong manifest, và không bao giờ vào `val`
   hay `test`. Lần dựng chép bản thu thành một kho của `raw/`: tệp WAV đúng byte của MinIO ở `raw/app/<dataset>/` và
   `raw/app/<dataset>.tsv` mang người nói, vai, nguồn, nguồn chữ, độ dài, chữ và mốc từng từ (§10.9). Layout `app` của
@@ -5979,7 +5981,7 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   lệ (chủ repo 07/12: phần chọn mẫu phải tiện). Nút Huỷ và Đóng băng nằm ngay dưới phần xem trước, ở cột phải khi trang đủ
   rộng và sau phần xem trước khi cột phải xuống dưới, nên không bấm được Đóng băng trước khi thấy con số. Bấm Đóng băng thì web chụp đúng tập ấy: không có bản nháp, dataset sinh ra đã đóng băng và không bao giờ sửa;
   muốn khác thì tạo bản mới. Tên chữ thường; mỗi lần tạo cùng tên là phiên bản kế (`v1`, `v2`…), thư mục của nó
-  `<tên>_v<N>`. Lời ghi chú (§10.8) và kho đã nhập chọn được theo cùng đường, cùng luật vai và nguồn chữ.
+  `<tên>_v<N>`. Lời ghi chú của Nhật ký không vào đây mà thành một kho của Nhập kho (Đóng gói ghi chú dưới đây).
 - **Chia theo người nói** (§1.3). Người nói xếp theo sha256 của `<tên>:<mã người nói>`; mỗi người lần lượt nhận vai đầu
   tiên còn chỗ trong thứ tự `test`, `val`, `train` mà phiếu cho phép — `test` cần mục đích `EVALUATION`, `val` và
   `train` cần `TRAINING` — hết chỗ thì `train`, hay `test` với người chỉ có phiếu thử. Số chỗ của `test`, `val` là tỉ lệ
@@ -6025,6 +6027,16 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   một danh sách như mọi danh sách (tìm theo tên, nguồn; lọc theo loại và trạng thái có số đếm); một dòng mở tại chỗ: nguồn,
   giấy phép, cỡ, job, và khi xong thì số mẩu giữ, loại theo từng lý do và các mẩu bị loại đầu tiên. Kho đã sàng chỉ vào dữ
   liệu học khi một split khai nó (§1.3), như mọi kho.
+- **Đóng gói ghi chú** (chủ repo 07/12: đóng gói ở trang Nhật ký, nhập như Nhập kho). Ở trang Nhật ký, `ADMIN`, `ENGINEER`
+  bấm Đóng gói ghi chú ở đầu trang: mọi mục `JOURNAL` khớp bộ lọc đang chọn (board, khoảng ngày, chữ tìm) có lời ghi chú và
+  chữ. Mặc định chỉ lấy chữ người đã sửa (`PERSON`); một công tắc lấy cả chữ máy nghe chưa sửa (`ASR`). Hộp thoại hiện trước
+  số ghi chú, số giây và số bị bỏ vì chưa có chữ hay chỉ có chữ máy nghe, rồi hỏi tên kho (như Nhập kho), nguồn (điền sẵn từ
+  bộ lọc) và cơ sở đồng ý ở ô giấy phép, bắt buộc vì lời ghi chú là dữ liệu cá nhân (§10.14). `POST /imports/notes` tạo một
+  lần nhập `SPEECH` cách `UPLOAD` rồi `api` tự dựng zip theo dòng vào bucket `imports` (`common/storage/zip-write.ts`, kiểu
+  lưu không nén): `notes/<mã lần chụp>.wav` đúng byte của bucket `captures`, và `metadata.tsv` (`file`, `text`, `speaker`,
+  `text_source`) với người nói là mã board, nên mọi lời của một nhà nằm cùng một phía khi chia. Zip đi tiếp đúng đường của
+  zip tải lên: kiểm mục lục, manifest, job `import-screen`. Quá `NOTES_PACK_MAX` ghi chú hay quá trần của zip không mở rộng
+  (4 GiB) thì từ chối (`NOTES_TOO_MANY`): lọc hẹp lại theo ngày. Không ghi chú nào thì `IMPORT_EMPTY`, không tạo lần nhập.
 - **Job huấn luyện là lệnh `make` của repo**, đúng luật của §4.4.2: chỉ đọc repo và `SRPIPE_DATA_ROOT`, tham số `TÊN=giá
   trị`, SIGINT gửi cho cả nhóm tiến trình khi huỷ, học tất định. Danh mục lệnh được phép là
   `ml/configs/common/server_goals.json` (§4.4.2), nên web, máy chủ CadPro và máy phát triển chạy cùng một bộ lệnh. Job
@@ -6588,7 +6600,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 |---|---|
 | Tổng quan | thẻ Thiết bị: số board online, offline, chờ nhận và (`ADMIN`, `ENGINEER`) có bản cập nhật, mỗi số dẫn tới danh sách đã lọc đúng số ấy |
 | Thiết bị | việc treo: board chờ nhận (`ADMIN`, `ENGINEER`), bấm là lọc "Chờ nhận"; thẻ Bản mới nhất (`ADMIN`, `ENGINEER`, §10.10): bản mới nhất của mỗi chip và board, số board chạy bản cũ hơn, đang cập nhật, offline, ghi chú, nút Cập nhật cả đội (N); board offline, lâu nhất trước, vài dòng đầu, bấm mở board |
-| Nhật ký | không có cột phải (chủ repo 04/12): lưới lấy cả bề ngang; tổng của tập đang lọc nằm ở dòng trên lưới cạnh nút Chọn, số từng board nằm trong bộ lọc Board, board còn ảnh chưa gửi bù là một dòng nhắc trên lưới chỉ khi có |
+| Nhật ký | không có cột phải (chủ repo 04/12): lưới lấy cả bề ngang; `ADMIN`, `ENGINEER` có nút Đóng gói ghi chú ở đầu trang (§10.9); tổng của tập đang lọc nằm ở dòng trên lưới cạnh nút Chọn, số từng board nằm trong bộ lọc Board, board còn ảnh chưa gửi bù là một dòng nhắc trên lưới chỉ khi có |
 | Một board | thẻ Thông tin; thẻ Thao tác: lệnh nhanh, rồi các việc quản lý |
 | Thu mẫu · Việc thu | điều cần biết: ba bước thu; việc treo: số mẫu chờ người nghe, dẫn tới Chờ duyệt |
 | Thu mẫu · Chờ duyệt | điều cần biết: ngưỡng `accept_cer`, `reject_cer` đang dùng |
@@ -6693,7 +6705,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   ngoài; mẫu giọng nhận người nói không lên máy chủ huấn luyện (§3.17).
 - Ảnh và ghi chú giọng của board C cũng là dữ liệu cá nhân (mặt người, tiếng người): chỉ nằm trên máy chủ công ty, xem qua
   URL ký có hạn, `USER` chỉ thấy của board mình, xoá theo yêu cầu xoá cả object và dòng `Capture`. Ảnh không vào dữ liệu
-  học; ghi chú giọng chỉ vào theo phiếu của cả nhà (§10.8).
+  học; ghi chú giọng chỉ vào dữ liệu học qua Đóng gói ghi chú (§10.9), người đóng gói ghi cơ sở đồng ý vào ô giấy phép,
+  ở Kiểm toán cùng lần nhập. Phiếu của một người cho cả nhà, gồm khách, có đủ với Nghị định 13/2023 không là việc pháp lý
+  còn kiểm 🔬 (E11-T2).
   MinIO chỉ ở loopback, nên URL ký trỏ vào route của chính `api` (`/api/captures/<id>/image`, `/note`): chữ ký HMAC-SHA256
   trên đường và hạn, khoá dẫn từ `JWT_ACCESS_SECRET` cho riêng việc này; `api` chỉ phát URL cho lần chụp người gọi được
   thấy. Hạn rơi vào mốc tròn của `CAPTURE_LINK_SECONDS`, nên một ảnh giữ cùng URL suốt khung ấy và trình duyệt dùng lại
