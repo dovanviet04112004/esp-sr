@@ -199,10 +199,10 @@ describe("device registry and the live feed (e2e)", () => {
   });
 
   it("refuses a chip or a board kind typed in, since only the board reports them", async () => {
-    const added = await as("engineer").post("/api/devices").send({ items: [{ deviceId: listed[1], chip: "esp32s3" }] });
-    assert.equal(added.status, 400);
-    assert.equal(added.body.message, "VALIDATION_FAILED");
-    assert.deepEqual(added.body.fields, ["items.0.chip"]);
+    const taken = await as("engineer").post("/api/devices/accept").send({ deviceIds: [listed[1]], chip: "esp32s3" });
+    assert.equal(taken.status, 400);
+    assert.equal(taken.body.message, "VALIDATION_FAILED");
+    assert.deepEqual(taken.body.fields, ["chip"]);
     const edited = await request(app.getHttpServer())
       .patch(`/api/devices/${listed[1]}`)
       .set("Authorization", `Bearer ${users.engineer.token}`)
@@ -217,20 +217,13 @@ describe("device registry and the live feed (e2e)", () => {
     assert.equal(row?.online, false);
   });
 
-  it("puts a list in the registry line by line and says why a line was refused", async () => {
-    const res = await as("engineer").post("/api/devices").send({
-      items: [
-        { deviceId: listed[0], name: "Board phòng khách", owner: users.owner.email },
-        { deviceId: listed[0], name: "Lặp lại" },
-        { deviceId: listed[1], owner: `nobody-${run}@test.local` },
-      ],
-    });
+  it("takes a board into the registry only once it connects, never typed in by hand", async () => {
+    const typed = await as("engineer").post("/api/devices").send({ items: [{ deviceId: listed[0] }] });
+    assert.equal(typed.status, 404);
+    assert.equal(await db.device.count({ where: { deviceId: listed[0] } }), 0);
+    await mqtt.ingest(`sr/${listed[0]}/up/status`, Buffer.from(JSON.stringify({ deviceId: listed[0], state: "ONLINE" })), false);
+    const res = await as("engineer").post("/api/devices/accept").send({ deviceIds: [listed[0]], ownerId: users.owner.id });
     assert.equal(res.status, 200, res.text);
-    assert.deepEqual(res.body.added, [listed[0]]);
-    assert.deepEqual(
-      (res.body.refused as { deviceId: string; code: string }[]).map((one) => one.code).sort(),
-      ["DUPLICATE", "OWNER_NOT_FOUND"],
-    );
     const row = await db.device.findUnique({ where: { deviceId: listed[0] } });
     assert.equal(row?.status, "ACTIVE");
     assert.equal(row?.ownerId, users.owner.id);
@@ -257,7 +250,7 @@ describe("device registry and the live feed (e2e)", () => {
 
   it("reads the features of a board whose firmware predates the list from its kind, and adds them up for each viewer", async () => {
     const legacy = await as("engineer").get(`/api/devices/${listed[0]}`);
-    assert.deepEqual(legacy.body.features, [], "a board that never spoke has none");
+    assert.deepEqual(legacy.body.features, [], "a board that reported neither features nor a kind has none");
     await mqtt.ingest(`sr/${listed[0]}/up/status`, Buffer.from(JSON.stringify({ deviceId: listed[0], state: "ONLINE", board: "B" })), false);
     const older = await as("engineer").get(`/api/devices/${listed[0]}`);
     assert.deepEqual(older.body.features, ["voice", "ota"]);

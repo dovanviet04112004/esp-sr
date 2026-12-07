@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { DeviceStatus } from "@prisma/client";
-import { Transform, Type } from "class-transformer";
+import { Transform } from "class-transformer";
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -17,12 +17,10 @@ import {
   MaxLength,
   Min,
   MinLength,
-  ValidateNested,
 } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 import { FEATURES, type Feature } from "../../../common/generated/features.js";
-import { EMAIL_MAX } from "../../auth/dto/auth.dto.js";
 
 // The deviceId pattern of contracts/schema/status.schema.json: the broker's username for that board.
 export const DEVICE_ID = /^[A-Za-z0-9_-]{4,32}$/;
@@ -211,53 +209,6 @@ export class DeviceDetailView extends DeviceView {
 
   @ApiProperty({ type: [DeviceEventView], description: "Các sự kiện gần nhất, mới nhất trước" })
   events!: DeviceEventView[];
-}
-
-export class DeviceEntryDto {
-  @ApiProperty({ description: "Mã board, như tên đăng nhập broker của nó", example: "sr-30eda01e4630" })
-  @IsString()
-  @Matches(DEVICE_ID)
-  deviceId!: string;
-
-  @ApiPropertyOptional({ maxLength: NAME_MAX, description: "Tên dễ nhớ", example: "Board C phòng khách" })
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(NAME_MAX)
-  name?: string;
-
-  @ApiPropertyOptional({ maxLength: EMAIL_MAX, description: "Email hay số điện thoại của tài khoản USER sẽ sở hữu board", example: "0912 345 678" })
-  @IsOptional()
-  @IsString()
-  @MinLength(3)
-  @MaxLength(EMAIL_MAX)
-  owner?: string;
-}
-
-export class AddDevicesDto {
-  @ApiProperty({ type: [DeviceEntryDto], description: "Một hay nhiều board để đưa vào sổ, ví dụ từ một file CSV" })
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(BATCH_MAX)
-  @ValidateNested({ each: true })
-  @Type(() => DeviceEntryDto)
-  items!: DeviceEntryDto[];
-}
-
-export class RefusedEntryView {
-  @ApiProperty({ description: "Mã board của dòng bị từ chối", example: "sr-30eda01e4630" })
-  deviceId!: string;
-
-  @ApiProperty({ description: "Vì sao: OWNER_NOT_FOUND khi email hay số điện thoại chưa là tài khoản USER đang mở, DUPLICATE khi mã lặp trong lô", example: "OWNER_NOT_FOUND" })
-  code!: string;
-}
-
-export class AddDevicesView {
-  @ApiProperty({ type: [String], description: "Mã các board đã vào sổ", example: ["sr-30eda01e4630"] })
-  added!: string[];
-
-  @ApiProperty({ type: [RefusedEntryView], description: "Các dòng không vào được, mỗi dòng kèm lý do" })
-  refused!: RefusedEntryView[];
 }
 
 export class AcceptDevicesDto {

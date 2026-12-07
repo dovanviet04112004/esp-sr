@@ -11,8 +11,6 @@ import { BoardOps } from "./board-ops.service.js";
 import { DevicesService } from "./devices.service.js";
 import {
   AcceptDevicesDto,
-  AddDevicesDto,
-  AddDevicesView,
   CaptureDto,
   DeviceCountsView,
   DeviceDetailView,
@@ -65,20 +63,6 @@ export class DevicesController {
   @ApiErrors(HttpStatus.FORBIDDEN)
   owners(): Promise<DeviceOwnerView[]> {
     return this.devices.owners();
-  }
-
-  @Post()
-  @Roles("ADMIN", "ENGINEER")
-  @AuditedInService()
-  @ApiOperation({
-    summary: "Đưa một hay nhiều board vào sổ, kể cả board chưa từng nối",
-    description: "Một danh sách CSV đi qua đây theo lô; dòng nào không vào được thì báo lý do riêng, các dòng khác vẫn vào.",
-  })
-  @ApiOkResponse({ type: AddDevicesView, description: "Board đã vào và các dòng bị từ chối" })
-  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.FORBIDDEN)
-  @HttpCode(HttpStatus.OK)
-  add(@Body() body: AddDevicesDto, @CurrentViewer() viewer: Viewer): Promise<AddDevicesView> {
-    return this.devices.add(body, viewer);
   }
 
   @Post("accept")

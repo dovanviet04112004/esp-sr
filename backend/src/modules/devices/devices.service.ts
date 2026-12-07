@@ -19,15 +19,13 @@ import type { Env } from "../../config/env.schema.js";
 import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
-import { accountOf, normalPhone, signInName } from "../auth/auth.types.js";
+import { normalPhone } from "../auth/auth.types.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { itemKey, NoticeItemsService } from "../notifications/notice-items.service.js";
 import { newestByTarget, targetKey, updateOf } from "../releases/rollouts.service.js";
 import {
   CHIPS,
   type AcceptDevicesDto,
-  type AddDevicesDto,
-  type AddDevicesView,
   type BoardUpdate,
   type DeviceCountsView,
   type DeviceDetailView,
@@ -249,54 +247,6 @@ export class DevicesService {
         payload: event.payload as object,
       })),
     };
-  }
-
-  /** Put boards in the registry, one by one or from a list; a line that cannot go in is reported, not fatal. */
-  async add(body: AddDevicesDto, viewer: Viewer): Promise<AddDevicesView> {
-    const result: AddDevicesView = { added: [], refused: [] };
-    const seen = new Set<string>();
-    const names = [...new Set(body.items.flatMap((item) => (item.owner ? [signInName(item.owner)] : [])))];
-    const owners = await this.db.user.findMany({
-      where: { OR: names.map(accountOf), role: "USER", active: true },
-      select: { id: true, email: true, phone: true },
-    });
-    const ownerOf = new Map(owners.flatMap((one) => [...(one.email ? [[one.email, one.id] as const] : []), ...(one.phone ? [[one.phone, one.id] as const] : [])]));
-    for (const item of body.items) {
-      if (seen.has(item.deviceId)) {
-        result.refused.push({ deviceId: item.deviceId, code: "DUPLICATE" });
-        continue;
-      }
-      seen.add(item.deviceId);
-      const ownerId = item.owner ? ownerOf.get(signInName(item.owner)) : undefined;
-      if (item.owner && !ownerId) {
-        result.refused.push({ deviceId: item.deviceId, code: "OWNER_NOT_FOUND" });
-        continue;
-      }
-      const held = {
-        status: "ACTIVE" as const,
-        name: item.name ?? null,
-        ...(ownerId ? { ownerId } : {}),
-      };
-      const was = await this.db.device.findUnique({ where: { deviceId: item.deviceId }, select: { ownerId: true } });
-      const device = await this.db.device.upsert({
-        where: { deviceId: item.deviceId },
-        create: { deviceId: item.deviceId, ...held },
-        update: held,
-        include: HELD,
-      });
-      result.added.push(device.deviceId);
-      this.announce("device", device);
-      await ((was?.ownerId ?? null) !== device.ownerId ? this.ops.handOver(device.deviceId) : this.ops.syncPin(device.deviceId));
-      await this.tickets.offer(device.deviceId);
-    }
-    await this.audit.record({
-      actorId: viewer.userId,
-      action: AUDIT_ACTIONS.DEVICE_ADD,
-      subject: AUDIT_SUBJECTS.DEVICE,
-      subjectId: result.added.length === 1 ? (result.added[0] ?? "") : `${result.added.length} boards`,
-      meta: { added: result.added, refused: result.refused.length },
-    });
-    return result;
   }
 
   /** Take boards waiting on the broker into the registry, all at once. */
