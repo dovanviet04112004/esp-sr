@@ -2999,13 +2999,13 @@ esp-sr/
 ├── ml/            Python — bản soi gương thuật toán, dữ liệu, huấn luyện, xuất model
 ├── firmware/      ESP-IDF — C; C++ chỉ trong ai_engine
 ├── host/          Python — công cụ máy tính nhận: xem, chấm, thu
-├── backend/       NestJS — API của hệ web: thiết bị, thu mẫu, job, phát hành, luật (§4.10, §10)
+├── backend/       NestJS — API của hệ web: thiết bị, thu mẫu, job, phát hành, thông báo (§4.10, §10)
 ├── frontend/      Next.js — giao diện của hệ web (§4.11, §10.12)
 ├── worker/        Python — job tính toán của hệ web: kiểm mẫu, dựng dữ liệu, học, đóng ảnh (§4.12)
 ├── deploy/        Docker Compose: broker MQTT và cả hệ web — chỉ hạ tầng chạy, không chứa CI
 ├── hardware/      README.md · datasheets/INDEX.md · giá đỡ dàn micro (file in 3D nguồn)
 ├── tools/         script ngang khối: gen_contracts · check_comments · check_layers
-│                   · check_purity · budget · places_vn; tests/ kiểm chính các script ấy
+│                   · check_purity · check_notice_kinds · budget · places_vn; tests/ kiểm chính các script ấy
 └── docs/
     ├── KE_HOACH_esp_sr_esp32s3.md       # kiến trúc — nguồn sự thật
     ├── tong_quan_version_5.md           # lý do và bậc thang thuật toán
@@ -3027,7 +3027,7 @@ esp-sr/
 |---|---|
 | `.editorconfig` | thống nhất thụt lề và cuối dòng cho C, Python, YAML, Markdown |
 | `.gitattributes` | `* text=auto eol=lf`, `*.espdl binary`, `*.gold binary`, `*.wav binary`, `*/generated/* linguist-generated` |
-| `.pre-commit-config.yaml` | `check_comments` · `check_layers` · `check_purity` · `ruff` · `clang-format` |
+| `.pre-commit-config.yaml` | `check_comments` · `check_layers` · `check_purity` · `check_notice_kinds` · `ruff` · `clang-format` |
 | `Makefile` | điểm vào duy nhất: `make gen` · `make lint` · `make golden` · `make fw-dev` · `make measure` · `make report` |
 
 **Hai remote, một nguồn.** `origin` là Gitea nội bộ — nơi giữ mã và nơi đọc trạng thái. `github` là bản sao
@@ -4120,6 +4120,7 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | `check_comments.py` | luật comment CLAUDE.md §2.3, §2.4, §2.6 | pre-commit, CI |
 | `check_layers.py` | bảng tầng §4.5.4, cấm `espressif/esp-sr` ngoài `test_apps/espsr_compare/` (§4.5.1) | pre-commit, CI |
 | `check_purity.py` | `common`, `dsp_*`, `lang_*` không include FreeRTOS, driver, log, heap | pre-commit, CI |
+| `check_notice_kinds.py` | mỗi loại thông báo có mặt ở enum `NoticeKind`, hai bảng tra, các câu của web và hai catalogue; nhóm của nó khớp giữa `api` và web (§10.11) | pre-commit, CI |
 | `budget.py` | gộp CSV của `bench_*` ở `docs/measurements/bench/` thành bảng RAM và µs theo module (TỔNG QUAN V5.0.10); CSV commit cùng bảng nên `make report` dựng lại số chỉ từ repo | `make measure` |
 | `ci_status.py` | đọc kết quả GitHub Actions của một commit bằng `gh`, gắn trạng thái lên đúng commit ấy trên Gitea qua API | `make ci-status` |
 | `board_link/sitecustomize.py` | Python của mọi đích make chạm board nạp nó trước tiên qua `PYTHONPATH`; khi `serial.rfc2217` được nạp, timeout đọc chỉ đặt ở phía WSL, không gửi sang cầu (§2.1) | đích board của Makefile |
@@ -4152,6 +4153,7 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | Siêu tham số | `ml/configs/**/*.yaml` | nạp config |
 | Số hiệu firmware | `PROJECT_VER` trong `firmware/CMakeLists.txt` | `esp_app_get_description()` |
 | Biến môi trường `host/`, `deploy/` | `.env.example` của từng khối | nạp lúc khởi động, thiếu là chết ngay |
+| Loại thông báo: nhóm, mức, người nhận, đóng tay; cơ chế của chúng (lý do khởi động là sập, cửa sổ 24 giờ của job) | `backend/src/modules/notifications/notice-kinds.ts`; ngưỡng người vận hành chỉnh là `NOTICE_*` của `backend/.env.example` (§10.11) | `import`, `config/env.schema.ts` |
 
 Số đo được — µs, KB, tỉ lệ bắt — **không phải hằng số**: chúng ở `docs/measurements/`.
 
@@ -4211,14 +4213,16 @@ backend/
     │   ├── jobs/                     # ★ bảng job và chuỗi học cho worker: tạo, huỷ, nhật ký, tiến độ; chuỗi: giá trị
     │   │                             #   chờ, chạy lại từ bước hỏng (§10.9)
     │   ├── releases/                 # bản phát hành máy gửi (kiểm ảnh, nguồn, nối chuỗi học), đọc; rollout, down/ota
-    │   ├── rules/                    # luật nhắc: xét sự kiện, lịch
-    │   ├── notifications/  ├── realtime/   # socket.io
+    │   ├── notifications/            # ★ hệ thông báo (§10.11): notice-kinds.ts bảng tra loại; tin và việc, người
+    │   │                             #   nhận, xét heartbeat, sensors, status; lượt quét notify; đánh dấu, lựa chọn, giữ
+    │   ├── realtime/                 # socket.io: tin của board theo phạm vi, tin thông báo tới đúng tài khoản
     │   ├── audit/                    # ghi AuditLog, đọc lại cho ADMIN
     │   ├── search/                   # GET /search: chỉ đọc, không giữ bảng, qua guard phạm vi (§10.12)
     │   ├── system/                   # GET /system/health của trang Sức khoẻ: dịch vụ và độ trễ, máy chạy job, hàng đợi,
-    │   │                             #   ổ đĩa theo số đo của MinIO, bảng lớn dần, board; chỉ đọc, chỉ ADMIN (§10.12)
+    │   │                             #   ổ đĩa theo số đo của MinIO, bảng lớn dần, board; chỉ đọc, chỉ ADMIN (§10.12);
+    │   │                             #   canh mỗi HEALTH_WATCH_SECONDS mở và đóng việc SYSTEM_ALERT (§10.11)
     │   └── health/                   # GET /health: Postgres, Redis, MinIO
-    ├── queue/{queue.module.ts, queues.ts, processors/}   # BullMQ: thông báo, lịch luật
+    ├── queue/{queue.module.ts, queues.ts, processors/}   # BullMQ: lượt quét thông báo, chữ có mốc, mẫu, bảng lớn dần
     ├── database/{database.module.ts, prisma.service.ts, redis.service.ts}   # prisma.service: tìm trên chữ gập dấu
     └── database/partitions.service.ts   # bảng lớn dần (§10.5): tạo trước phân vùng tháng, bỏ tháng hết hạn, xoá dòng quá hạn
 ```
@@ -4296,8 +4300,9 @@ frontend/
 │   ├── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
 │   ├── jobs/{job-record.tsx, training-run.tsx}   # một job, một lượt huấn luyện: ở trang riêng và ở hộp mở tại chỗ (§10.12)
 │   ├── jobs/detect-packages.tsx      # gói detect: hộp tải zip lên có tiến độ, chọn gói khi học lại (§10.9)
-│   ├── notifications/{bell.tsx, notice-list.tsx}   # chuông ở thanh trên và danh sách thông báo dùng chung (§10.11)
-│   └── rules/{shared.tsx, rule-dialog.tsx}   # loại kích hoạt và chữ của chúng; hộp thêm, sửa một luật
+│   ├── notifications/kinds.ts        # ★ bảng tra loại thông báo của web: biểu tượng, nhóm, câu, trang mở (§10.11)
+│   └── notifications/{notice-row.tsx, notice-list.tsx, bell.tsx, notice-prefs.tsx}   # một dòng (câu, trạng thái,
+│                                     #   menu), danh sách của chuông, chuông, ô bật tắt từng loại của Cài đặt (§10.11)
 └── app/
     ├── globals.css  ├── providers.tsx
     └── [locale]/
@@ -4312,9 +4317,10 @@ frontend/
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, new/page.tsx, [id]/page.tsx}
         ├── training/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}
-        ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── rules/page.tsx  ├── notifications/page.tsx
+        ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx  ├── notifications/page.tsx
         ├── users/page.tsx  ├── audit/page.tsx  ├── system/page.tsx
-        └── me/page.tsx               # Cài đặt của người đang dùng: tài khoản, mật khẩu, giao diện, ngôn ngữ; menu tài khoản mở nó
+        └── me/page.tsx               # Cài đặt của người đang dùng: tài khoản, mật khẩu, thông báo, giao diện, ngôn ngữ;
+                                      #   menu tài khoản mở nó
 ```
 
 ### 4.12 `worker/` — Python, việc tính toán của hệ web (§10.8, §10.9)
@@ -5312,7 +5318,7 @@ thêm ba mục:
 
 Một hệ web của chính repo, chủ repo yêu cầu 03/12: quản trị mọi board (S3 và S31), thu mẫu giọng từ board, điện thoại
 và kho tải về, kiểm mẫu bằng chuyển tiếng thành chữ, dựng dữ liệu và huấn luyện ngay trên web bằng chính lệnh `make`
-của `ml/`, phát hành firmware và model qua OTA, và luật nhắc cho quản trị lẫn người dùng. Kiến trúc, cấu trúc repo,
+của `ml/`, phát hành firmware và model qua OTA, và thông báo cho quản trị lẫn người dùng. Kiến trúc, cấu trúc repo,
 giao diện và hạ tầng theo repo face attendance (`backend/` NestJS, `frontend/` Next.js, Postgres, Redis, MinIO, EMQX,
 Traefik, Docker), thêm một khối Python làm mọi việc tính toán. Toàn bộ chạy trong Docker: dựng demo trên máy phát
 triển, rồi chuyển sang máy chủ GPU của công ty mà không sửa code, chỉ đổi `.env` và profile.
@@ -5326,7 +5332,7 @@ triển, rồi chuyển sang máy chủ GPU của công ty mà không sửa code
 | Thu mẫu ba nguồn, phiếu đồng ý, kiểm mẫu, duyệt tay | Công cụ bàn thử của `host/` (`make host-live`, `ota`, `wifi`, `stream-record`…): vẫn ở `host/`, cho người phát triển |
 | Phiên bản dữ liệu, job huấn luyện, sổ model theo chip, đóng ảnh model | Nạp firmware qua cáp, đo trên chip, `make product` |
 | Phát hành firmware và ảnh model, rollout OTA, theo dõi kết quả | Tổng hợp TTS và cắt `spans`: vẫn chạy ở máy phát triển (§4.4.2) |
-| Luật nhắc, thông báo, nhật ký kiểm toán | |
+| Thông báo, nhật ký kiểm toán | |
 
 **Một hệ cho cả hai chip.** Hệ web chỉ phát triển trong repo này; repo `esp-sr-s31` không sửa `backend/`, `frontend/`,
 `worker/`. Chip là một thuộc tính của thiết bị (`esp32s3`, `esp32s31`), và mọi thứ gắn với chip (int8, ảnh model,
@@ -5337,8 +5343,8 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
 ```
  board S3 / S31 ──MQTT──► emqx ◄──svc-api──► api (NestJS) ◄──REST, socket.io──► web (Next.js) ◄── trình duyệt,
   INMP441, AFE              │                  │   │   │                                          điện thoại
-  down/ota ◄── HTTP ────────┼──────────────────┘   │   └──► postgres (metadata, job, luật, kiểm toán)
-                            │                      ├──────► redis (cache, BullMQ: thông báo, lịch luật, chữ có mốc)
+  down/ota ◄── HTTP ────────┼──────────────────┘   │   └──► postgres (metadata, job, thông báo, kiểm toán)
+                            │                      ├──────► redis (cache, BullMQ: thông báo, chữ có mốc)
                             │                      └──────► minio (mẫu âm thanh, ảnh model, firmware, nhật ký job)
                             │
                   worker (Python, uv, srpipe) ◄── bảng job trong postgres     api ──► asr, align (chữ có mốc giây)
@@ -5367,7 +5373,7 @@ kiểm và ghi (§10.10). Nhờ vậy mọi luật nghiệp vụ, quyền và ki
 **Vì sao job là một bảng Postgres, không phải BullMQ.** Hàng đợi BullMQ sống ở Redis và có thư viện tốt cho Node, còn job
 huấn luyện chạy bằng Python và kéo dài hàng giờ. Bảng `job` với `SELECT … FOR UPDATE SKIP LOCKED` cho Python nhận việc
 mà không cần thư viện hàng đợi thứ hai; job sống qua lần khởi động lại của Redis; và lịch sử job, tham số, commit, máy
-chạy nằm cùng chỗ với model nó sinh ra. BullMQ vẫn dùng cho việc ngắn của `api`: thông báo, lịch của luật nhắc, chữ có mốc của bản thu (§10.8).
+chạy nằm cùng chỗ với model nó sinh ra. BullMQ vẫn dùng cho việc ngắn của `api`: lượt quét của thông báo (§10.11), chữ có mốc của bản thu (§10.8).
 
 ### 10.3 Chọn công nghệ
 
@@ -5389,9 +5395,9 @@ Ba vai (chủ repo 03/12): hai vai cho người của đội và một vai cho n
 
 | Vai | Được làm | Thấy |
 |---|---|---|
-| `ADMIN` | mọi việc của `ENGINEER`, cộng: tài khoản và vai, cài đặt hệ thống, nhật ký kiểm toán, xoá giọng theo yêu cầu, luật nhắc có hành động gửi lệnh xuống board | toàn hệ |
-| `ENGINEER` | thiết bị và lệnh xuống, câu và bộ lệnh, người nói và phiếu, thu và duyệt mẫu, nhập kho, phiên bản dữ liệu, job huấn luyện, model, phát hành và rollout, luật nhắc chỉ thông báo hay tạo việc | toàn hệ trừ tài khoản, cài đặt và kiểm toán |
-| `USER` | board của mình: nối hay chưa, cảm biến, ảnh và nhật ký, chụp ảnh và ghi nhật ký, người nói của board, thu mẫu giọng của mình, bộ lệnh của mình, luật nhắc chỉ thông báo hay tạo việc; trên trang của board: Wi-Fi, Bluetooth (S31), âm lượng | board và mẫu của mình, không phần kỹ thuật |
+| `ADMIN` | mọi việc của `ENGINEER`, cộng: tài khoản và vai, cài đặt hệ thống, nhật ký kiểm toán, xoá giọng theo yêu cầu; thông báo về sức khoẻ hệ thống và tài khoản (§10.11) | toàn hệ |
+| `ENGINEER` | thiết bị và lệnh xuống, câu và bộ lệnh, người nói và phiếu, thu và duyệt mẫu, nhập kho, phiên bản dữ liệu, job huấn luyện, model, phát hành và rollout; thông báo về board, mẫu và job của cả hệ (§10.11) | toàn hệ trừ tài khoản, cài đặt và kiểm toán |
+| `USER` | board của mình: nối hay chưa, cảm biến, ảnh và nhật ký, chụp ảnh và ghi nhật ký, người nói của board, thu mẫu giọng của mình, bộ lệnh của mình, thông báo về board của mình (§10.11); trên trang của board: Wi-Fi, Bluetooth (S31), âm lượng | board và mẫu của mình, không phần kỹ thuật |
 
 Luật: một hành động ghi nào cũng qua guard vai và guard phạm vi, và để lại một dòng kiểm toán (§10.14). `ADMIN` và
 `ENGINEER` thấy toàn hệ; `USER` chỉ thấy board mà `Device.ownerId` chỉ tới họ và mẫu của chính họ, và không bao giờ gửi
@@ -5404,7 +5410,7 @@ của board (địa chỉ, mật khẩu cài đặt), chụp ảnh, ảnh và nh
 trường kỹ thuật, nên giấu ở giao diện không phải là lớp chặn duy nhất.
 
 **Người dùng cuối dùng hai nơi.** Tài khoản `USER` do chính người ấy tạo qua link nhận máy (§10.6), hay do `ADMIN` tạo
-và gán board; với nó họ xem board của mình từ xa, thu mẫu và nhận nhắc việc trên hệ web. Đứng cạnh board, họ dùng web trên chính board (§10.7) cho cài đặt và thu mẫu tại chỗ
+và gán board; với nó họ xem board của mình từ xa, xem việc thu của board và nhận thông báo trên hệ web. Đứng cạnh board, họ dùng web trên chính board (§10.7) cho cài đặt và thu mẫu tại chỗ
 mà không cần đăng nhập hệ web; mẫu thu ở đó về `api` như mọi mẫu `board` (§3.19), và kết quả kiểm về lại trang
 của board qua `down/sample_result`.
 
@@ -5413,7 +5419,7 @@ của board qua `down/sample_result`.
 | Bảng | Trường chính | Ghi chú |
 |---|---|---|
 | `User`, `Session` | tên, vai, `email`, `phone`, địa chỉ (`provinceCode`, `wardCode`, `addressLine`), mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo. Tên đăng nhập là `email` hay `phone`: mỗi tài khoản có ít nhất một, không cái nào trùng giữa hai tài khoản. Người dùng cuối có thể không có email (chủ repo 04/12: nông dân), nên `USER` luôn có `phone` và `email` không bắt buộc. `phone` lưu một dạng: bỏ dấu cách, chấm, gạch, ngoặc; `+84` thành `0`. Địa chỉ không bắt buộc, nhưng đã ghi thì theo danh mục hành chính hai cấp từ 01/7/2025 (Quyết định 19/2025/QĐ-TTg, `contracts/places_vn.json`): mã tỉnh 2 số, mã phường/xã 5 số thuộc đúng tỉnh ấy, cả hai cùng có; `addressLine` (số nhà, đường, thôn, ấp) chỉ đi kèm hai mã ấy. Tên tỉnh, xã gọi từ mã lúc hiện, nên danh mục đổi tên thì địa chỉ đổi theo |
-| `DeviceGroup`, `DeviceGroupMember` | tên, không trùng; người tạo; các board của nhóm | đích của rollout và phạm vi của luật nhắc; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng: lọc theo nhóm thì cột phải có thẻ của nhóm để đổi tên, xoá. Một board ở được nhiều nhóm. Chỗ đặt board nằm trong tên của nó |
+| `DeviceGroup`, `DeviceGroupMember` | tên, không trùng; người tạo; các board của nhóm | đích của rollout; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng: lọc theo nhóm thì cột phải có thẻ của nhóm để đổi tên, xoá. Một board ở được nhiều nhóm. Chỗ đặt board nằm trong tên của nó |
 | `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng, giữ theo `TELEMETRY_KEEP_DAYS`; `telemetry` 1 s không lưu nguyên |
@@ -5437,8 +5443,9 @@ của board qua `down/sample_result`.
 | `Worker` | tên máy, có GPU, commit đang chạy, danh mục của commit ấy (lệnh: tên, nhóm, mô tả, GPU, tham số; chuỗi: tên, nhóm, mô tả, mô hình, ô của form, các bước), bản model của mỗi mô hình trong `models.lock.json` ở commit ấy, lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh, và chuỗi có tên, trong danh mục của một máy còn sống |
 | `DetectPackage` | tên (`^[a-z0-9_]{2,40}$`, không trùng), khoá zip ở bucket `models`, sha256, cỡ zip, cỡ khi giải, tên lớp theo thứ tự của `data.yaml`, số ảnh của `train`, `val`, `test`, người tải, giờ | gói của nơi học cho chuỗi `detect` (§10.9); đã nhận không sửa, không xoá |
 | `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`), chip, board, phiên bản, khoá file, sha256, cỡ, `minFwVersion` (chỉ `MODELS`), nội dung đọc từ header của tệp, ghi chú; nguồn: máy gửi (tên của vé trong `RELEASE_PUBLISHERS`), commit dựng ra tệp, chuỗi học gửi nó và run của chuỗi ấy (chép lúc nhận), người tải với hai bản tải tay trước khi chỉ máy được gửi; thiết bị, trạng thái | §10.10; (loại, chip, board, sha256) không trùng, (loại, chip, board, phiên bản) không trùng; bản đã nhận không sửa |
-| `Rule`, `RuleFire` | tên, bật tắt, phạm vi (`ALL`, `GROUP`, `OWNER`, `DEVICE`) và nhóm, chủ hay board của nó, loại kích hoạt và tham số, hành động (`NOTIFY`, `TODO`, `CAPTURE`), nguội (phút), người tạo; mỗi lần bắn: luật, khoá đối tượng, board, chi tiết, giờ | §10.11 |
-| `Notification` | người nhận, loại (`RULE`), mức (`INFO`, `TODO`), luật, board, chi tiết để web dựng chữ, đọc lúc, xong lúc | chuông và `/notifications` (§10.11) |
+| `NoticeItem` | khoá (duy nhất), loại, chủ thể và board, mức (`INFO`, `ACTION`, `WARNING`, `CRITICAL`), trạng thái (`OPEN`, `DONE`, `CLEARED`, `EXPIRED`), kết quả, người làm, `facts`, lúc mở, lúc đóng | một việc của thông báo, chung cho mọi người nhận (§10.11); việc của một tình trạng lặp lại mở lại dưới khoá cũ |
+| `Notification` | người nhận, loại, việc (khi là việc), chủ thể và board, `dedupKey`, `facts` (mã và số, không chữ), đọc lúc, cất lúc, rời nhóm lúc, số lần nổi lại, lúc nổi lên | một dòng mỗi người nhận, chuông và `/notifications` (§10.11); `unique(userId, dedupKey)` chống trùng |
+| `NotificationPreference` | người, loại, kênh (`IN_APP`), bật | chỉ ô người ấy đã đổi ở Cài đặt › Thông báo; ô chưa đổi theo mặc định của bảng tra (§10.11) |
 | `AuditLog` | ai, làm gì, trên gì, trước và sau | mọi lần ghi |
 
 Lược đồ do Prisma giữ; đổi lược đồ theo luật "nở rồi co" của face attendance §9.22.3, để bản cũ chạy được trên lược đồ mới
@@ -5573,7 +5580,7 @@ nào đang có việc chưa xong sẽ bị thay, board nào bị bỏ và vì sa
 board chưa liên kết tài khoản thì không thu, chủ repo 07/12). Giao xong, mỗi board
 có đúng một **việc thu** (`BoardWork`: các câu, các kiểu, số lần); việc mới thay việc cũ chưa xong của board ấy: việc cũ và
 các phiên còn mở của nó đóng, mẫu đã thu vẫn giữ. Người thu đã có tên trên board và còn phiếu được mở phiên của việc mới
-ngay. `api` gửi việc xuống từng board và một thông báo cho chủ board.
+ngay. `api` gửi việc xuống từng board và báo chủ board bằng việc `SAMPLE_REQUEST` (§10.11).
 
 **Người dùng của board** (E16-T53, chủ repo 07/12, thay cách ghi tên lúc thu của 05/12). Chỉ board đã liên kết tài khoản
 mới thu: board chưa có chủ không có tab Thu mẫu, Giao thu bỏ nó với `BOARD_NO_OWNER`, và `api` từ chối mọi việc người dùng
@@ -5676,7 +5683,8 @@ IP:
     telemetry tới ngay nên lấy chủ lúc tới. Đổi chủ A sang B thì A vẫn xem những gì board làm thời A, B chỉ thấy từ lúc B
     nhận; trao qua lại vẫn đúng; bản ghi lúc board chưa có chủ chỉ quản trị thấy. Board chưa trao lần nào là của chủ hiện
     tại từ đầu.
-  - Luật cảnh báo do `USER` đặt chỉ áp lên board họ đang làm chủ: board trao đi thì không còn báo, hay chụp ảnh, cho chủ cũ.
+  - Thông báo về board đi theo chủ (§10.11): việc đang mở của board chuyển sang chủ mới, dòng của chủ cũ ghi Đã chuyển,
+    và board ấy thành ẩn trong mọi thông báo cũ của họ.
   - Thẻ Người nói trên web bỏ danh sách cũ ngay lúc trao, chờ board báo danh sách mới (E16-T42).
 - **Thu mẫu** (E16-T27, E16-T53), chỉ ở board đã có chủ: board có việc thì trang hiện mỗi người phải thu bao nhiêu (câu ×
   kiểu × lần) và danh sách người dùng của board từ `sample_plan` để chọn, không ô ghi tên; danh sách trống thì "Chưa có người
@@ -6070,63 +6078,178 @@ App cứu hộ nhận `down/ota` giữa hai lần thử và yêu cầu mới tha
 vì firmware ở `ota_0` hỏng đi tiếp được mà không ai phải bấm. Lời mời đổi thì `api` báo `rollout` qua socket cho `ADMIN`,
 `ENGINEER`; web đọc lại thẻ và tab Rollout.
 
-### 10.11 Luật nhắc
+### 10.11 Thông báo
 
-Một luật là: **phạm vi** (toàn hệ, nhóm board, hay board của một người) · **kích hoạt** · **điều kiện** · **hành động** ·
-**nguội** (không bắn lại trong khoảng ấy).
+Một hệ thông báo cho cả hệ web và cả ba vai, chép trung tâm thông báo của face attendance (§9.21.4 và epic E27 của repo
+ấy) rồi cắt cho vừa esp-sr (chủ repo 07/12). Hệ tự sinh mọi thông báo, cho đúng người theo vai và theo board người ấy giữ;
+không có luật do người dùng tự đặt (chủ repo 07/12 bỏ trình đặt luật nhắc: thông báo như face attendance, mỗi người chỉ
+bật tắt từng loại). Mỗi tài khoản có một chuông trên thanh trên, một mục **Thông báo** trên thanh bên, và chọn nhận loại nào ở
+Cài đặt › Thông báo.
 
-| Kích hoạt | Ví dụ |
+**Tin và việc là hai thứ.**
+
+| | Tin | Việc |
+|---|---|---|
+| Nói gì | một chuyện đã xảy ra: board đã cập nhật xong, một lượt học đã xong, một tài khoản vừa bị khoá | một việc còn chờ: board có việc thu, mẫu chờ người nghe quá lâu, board chờ nhận, thẻ nhớ sắp đầy, máy chạy job mất liên lạc |
+| Lưu ở | một dòng `Notification` mỗi người nhận | **một** dòng `NoticeItem` cho việc, cộng một dòng `Notification` mỗi người nhận trỏ vào nó |
+| Trạng thái | của riêng người đọc: chưa đọc, đã đọc, đã cất | của chính việc: `OPEN` rồi `DONE` (kèm kết quả và người làm), `CLEARED` (tình trạng tự hết) hay `EXPIRED` (việc không còn nghĩa) |
+
+Đã đọc là *tôi đã thấy*; xong là *việc đã được làm*, và mọi người nhận thấy cùng một kết quả. Việc đóng đúng một lần, bằng
+`UPDATE … WHERE state = 'OPEN'`; dòng của mọi người nhận thành đã đọc, rời tab Cần làm và đọc "Đã xong lúc T", "Đã được X
+xử lý lúc T" hay "Tự hết lúc T"; một tin realtime tới mọi máy đang mở của họ, nên người thứ hai không bấm vào một việc đã
+xong.
+
+**Bảng nghiệp vụ là sự thật; việc chỉ là bóng của nó.** Board, việc thu, mẫu, job và Sức khoẻ quyết một việc còn mở hay
+không. Việc mở và đóng ngay sau lần ghi nghiệp vụ hay ngay khi tin của board tới, và lỗi ở bước ấy chỉ ghi log: một thông
+báo hỏng không làm hỏng việc nó mô tả, và không làm cầu MQTT gửi lại tin. Bù lại, lượt quét mỗi `NOTICE_SWEEP_SECONDS`
+(mặc định 60) mở việc còn thiếu, đóng việc mà tình trạng đã hết, và tính lại người nhận của mọi việc đang mở.
+
+**Các loại.** Mỗi loại một dòng ở bảng tra `notifications/notice-kinds.ts` của `api` (nhóm, mức, tin hay việc, người
+nhận, khoá `facts` được phép, đóng tay được không) và một dòng ở `components/notifications/kinds.ts` của web (biểu tượng,
+câu, trang mở); thêm một loại là một giá trị enum, hai dòng bảng tra và các câu ở hai catalogue. Người nhận chỉ có ba
+dạng: một số vai; **chủ board**, tức tài khoản `USER` đang giữ board ấy, nên `USER` chỉ nghe về board của mình; và **người
+tạo**, tức người chạy job. Không gì của kỹ sư tới `USER` (§10.4): tin về board của họ không nêu phiên bản, RAM hay mã lỗi.
+Ngưỡng là biến `NOTICE_*` của `api` (§4.9), không gõ vào code; ngưỡng thẻ nhớ là `outbox.card_free_min_pct` của
+`vision.yaml`, đúng ngưỡng board bắt đầu dọn thẻ.
+
+| `kind` | Tin hay việc | Mức | Tới ai | Mở khi | Đóng khi | Mở trang |
+|---|---|---|---|---|---|---|
+| `BOARD_OFFLINE` | việc `board-offline:<board>`, mở lại được | `WARNING` | chủ board, `ADMIN`, `ENGINEER` | board đã nhận offline quá `NOTICE_OFFLINE_MINUTES` (mặc định 30) | board online lại → `CLEARED`; người nhận đóng tay | trang board |
+| `BOARD_CARD` | việc `board-card:<board>`, mở lại được | `WARNING` | chủ board, `ADMIN`, `ENGINEER` | `heartbeat` có khối `sd` nói: không gắn được thẻ, còn trống dưới `OUTBOX_CARD_FREE_MIN_PCT`, hay có lần ghi thẻ hỏng từ lúc khởi động | một `heartbeat` cho thấy thẻ ổn → `CLEARED`; người nhận đóng tay | trang board, mục Sức khoẻ mở sẵn với quản trị |
+| `BOARD_GPS` | việc `board-gps:<board>`, mở lại được | `WARNING` | chủ board, `ADMIN`, `ENGINEER` | `up/sensors` nói anten GPS hở, hay board vẫn gửi số đo mà không có vị trí suốt `NOTICE_GPS_LOST_MINUTES` (mặc định 30) | có vị trí lại và anten không hở → `CLEARED`; người nhận đóng tay | trang board, mục Cảm biến mở sẵn |
+| `BOARD_RAM_LOW` | việc `board-ram:<board>`, mở lại được | `WARNING` | `ADMIN`, `ENGINEER` | `heartbeat` có RAM trong thấp nhất từ lúc khởi động (`heapInternalMin`) dưới `NOTICE_RAM_MIN_KIB` (mặc định 40) | một `heartbeat` trên ngưỡng, tức board đã khởi động lại → `CLEARED`; người nhận đóng tay | trang board, mục Sức khoẻ |
+| `BOARD_RESET` | tin, một dòng mỗi lần khởi động | `WARNING` | `ADMIN`, `ENGINEER` | `heartbeat` mang `resetReason` của một lần sập: `PANIC`, `INT_WDT`, `TASK_WDT`, `WDT`, `CPU_LOCKUP`, `BROWNOUT`, `PWR_GLITCH`; lần khởi động cũ hơn một ngày không còn là tin | — | trang board, mục Sức khoẻ |
+| `BOARD_UPDATE` | tin, một dòng mỗi board | `INFO` | chủ board | board được mời cập nhật, đã cập nhật xong, hay cập nhật không xong (§10.10); dòng nổi lại ở mỗi bước, không nêu phiên bản | — | trang board |
+| `UPDATE_FAILED` | việc `update-failed:<board>`, mở lại được | `WARNING` | `ADMIN`, `ENGINEER` | lời mời của board kết thúc `FAILED`, `ROLLED_BACK` hay `INTERRUPTED` (§10.10) | board chạy được bản ấy, hay có lời mời mới → `CLEARED`; người nhận đóng tay | trang board, mục Cập nhật |
+| `BOARD_PENDING` | việc `board-pending:<board>` | `ACTION` | `ADMIN`, `ENGINEER` | một board chưa có trong sổ nối broker (`PENDING`, §10.6) | nhận vào sổ, hay một người dùng nhận qua link → `DONE` (`ACCEPTED`), kèm người nhận | trang board |
+| `BOARD_CLAIMED` | tin | `INFO` | `ADMIN`, `ENGINEER` | một người dùng nhận board qua link nhận máy (§10.6) | — | trang board |
+| `CAPTURE_STUCK` | việc `capture-stuck:<board>`, mở lại được | `WARNING` | `ADMIN`, `ENGINEER` | board có bản ghi lần chụp chờ đủ tệp quá `NOTICE_CAPTURE_STUCK_HOURS` (mặc định 6, §10.6) | mọi lần chụp ấy đã đủ → `CLEARED`; người nhận đóng tay | Nhật ký lọc theo board |
+| `SAMPLE_REQUEST` | việc `sample-request:<việc thu>` | `ACTION` | chủ board | quản trị giao việc thu cho board (§10.7) | mọi người dùng có phần đã thu đủ → `DONE` (`COMPLETED`); việc thu bị huỷ, bị việc mới thay, hay board trao tay → `EXPIRED` | trang board, mục Người thu mở sẵn |
+| `SAMPLE_AGAIN` | tin, một dòng mỗi việc thu | `INFO` | chủ board | một mẫu của việc thu bị loại, do máy kiểm hay người duyệt (§10.8); dòng nổi lại khi số câu phải thu lại đổi | — | trang board, mục Người thu |
+| `SAMPLES_WAITING` | việc `samples-waiting`, mở lại được | `ACTION` | `ADMIN`, `ENGINEER` | có mẫu `REVIEW` chờ người nghe quá `NOTICE_REVIEW_WAIT_HOURS` (mặc định 24) | không mẫu nào còn chờ quá ngần ấy → `DONE` (`COMPLETED`) | Chờ duyệt |
+| `JOB_DONE` | tin, một dòng mỗi lượt học hay job lẻ | `INFO` | người tạo, khi còn là `ADMIN`, `ENGINEER` | một chuỗi học hay một job ngoài chuỗi kết thúc `DONE` | — | lượt học hay job |
+| `JOB_FAILED` | tin, một dòng mỗi lượt học hay job lẻ | `WARNING` | `ADMIN`, `ENGINEER` | một chuỗi học hay một job ngoài chuỗi kết thúc `FAILED`; bị huỷ thì không | — | lượt học hay job |
+| `SYSTEM_ALERT` | việc `system-alert:<phép kiểm>`, mở lại được | `CRITICAL` | `ADMIN` | một phép kiểm của trang Sức khoẻ thành xấu: Redis, MinIO hay cầu MQTT `DOWN`; một máy chạy job im quá `WORKER_LOST_SECONDS`; job chờ mà không máy nào nhận được; ổ MinIO dưới `DISK_FREE_MIN_PCT`; thiếu phân vùng tháng sau (§10.5) | phép kiểm ấy tốt lại → `CLEARED`; `ADMIN` đóng tay | Sức khoẻ |
+| `ACCOUNT_LOCKED` | tin, một dòng mỗi tài khoản | `WARNING` | `ADMIN` | một tài khoản bị khoá đăng nhập sau `LOGIN_LOCK_AFTER` lần sai (§10.14); lần khoá sau nổi lại dòng ấy | — | Tài khoản, tìm sẵn tài khoản ấy |
+
+Job xong và job hỏng là hai loại vì người cần biết khác nhau: lượt học mình chạy đã xong chỉ người chạy chờ, còn một lượt
+hỏng là việc của cả đội. Lượt quét chỉ nói về chuỗi, job kết thúc trong 24 giờ qua, nên lần triển khai đầu không đổ ra cả lịch
+sử. Lần chụp chưa đủ tệp, RAM thấp và lần sập là việc của kỹ sư, nên không tới `USER`; board offline, thẻ nhớ và GPS tới
+cả chủ board, vì họ cắm lại điện, thay thẻ hay dời board được.
+
+**Việc của một tình trạng lặp lại mở lại được dưới đúng khoá cũ** (các dòng ghi "mở lại được"). Khi phép kiểm thấy tình
+trạng đã hết, việc đang mở thành `CLEARED`, và việc đã đóng dưới khoá ấy chuyển sang khoá `<khoá>:<lúc đóng, mili giây>`,
+giữ nguyên ai đã xử lý và lúc nào; lần tình trạng quay lại thì việc mới mở dưới khoá cũ. Việc đóng tay mà tình trạng chưa
+hết thì vẫn giữ khoá, nên lượt quét không mở lại nó: đóng tay là "tôi biết rồi", và chỉ được báo lại khi chuyện ấy hết rồi
+tái phát. Việc mỗi lần một chủ thể riêng (`SAMPLE_REQUEST`, `BOARD_PENDING`) đã đóng là đóng hẳn.
+
+**Ai nhận, tính lại khi nào.** Một hàm `audienceOf` tính người nhận của mọi việc từ dòng của nó ở bảng tra: tài khoản còn
+mở đúng vai; chủ hiện tại của board; người tạo. Lúc việc mở, người trong nhóm nhận một dòng chưa đọc và một tin realtime.
+Lượt quét, và mỗi lần board trao tay (§10.6), tính lại nhóm của mọi việc đang mở: người mới vào nhóm nhận dòng như lúc việc
+vừa mở; người ra khỏi nhóm (đổi vai, tài khoản bị khoá, chủ cũ của board) thì dòng ghi `leftAt`, hiện "Đã chuyển" và thôi
+tính vào mọi số đếm. Tin không tính lại: nó đã nói xong với người nhận lúc ấy.
+
+**Chi tiết dựng lúc đọc, qua phạm vi của người đọc lúc ấy.** Dòng không có cột chữ tự do: `kind`, chủ thể (`subjectType`,
+`subjectId`, board) và `facts`, một `jsonb` nhỏ chỉ mang mã và số mà bảng tra khai cho loại ấy (mã sự cố thẻ, số MiB còn
+trống, số câu phải thu lại, bước của lần cập nhật); bộ ghi kiểm `facts` theo khai báo trước khi ghi. Tên board, tên tài
+khoản, tên lượt học dựng lúc đọc: board người đọc không còn thấy (`USER` đã trao board đi) thành `hidden`, không tên, không
+đường mở, như mọi thứ ngoài phạm vi (§10.4). Câu hiển thị dựng ở web từ `messages/{vi,en}.json`; tin không mang chữ.
+
+**Mỗi người chọn nhận gì** (như face attendance). Cài đặt › Thông báo liệt kê đúng những loại vai ấy nhận, chia theo nhóm
+(Board, Thu mẫu, Huấn luyện, Hệ thống), mỗi loại một ô cho mỗi kênh; mặc định mọi loại bật. Hôm nay chỉ có kênh **trong
+web** (chuông và trang Thông báo); đẩy tới máy vào sau cùng web push (E16-T56). Tắt một loại tin thì dòng vẫn được ghi
+nhưng ở dạng đã cất: nó là thứ chống trùng và là câu trả lời cho "ai đã được báo"; người tắt không thấy nó ở chuông, Cần làm
+hay Chưa đọc, chỉ ở tab Đã cất. Ô trong web của một loại việc khoá bật (`NOTICE_CHANNEL_LOCKED`): việc mình đang giữ không
+tắt được. `NotificationPreference` (người, loại, kênh, bật) chỉ giữ ô người ấy đã đổi; ô chưa đổi theo mặc định của bảng tra.
+
+**Đánh dấu.**
+
+| Ai | Thao tác | Kết quả |
+|---|---|---|
+| người đọc | đọc · chưa đọc · đọc hết theo đúng bộ lọc đang xem | chỉ dòng của chính họ |
+| người đọc | cất · bỏ cất | dòng rời chuông và Chưa đọc; việc còn mở vẫn ở tab Cần làm của người khác trong nhóm — cất là dọn mắt, không phải giao việc đi |
+| người trong nhóm | Xong, một hay nhiều việc | chỉ loại có "đóng tay" ở bảng trên; việc thành `DONE` (`RESOLVED`) kèm người làm, một dòng kiểm toán `notice.resolve` |
+| hệ | người đọc mở trang một board | mọi dòng của họ về board ấy thành đã đọc |
+| hệ | việc đóng | dòng của mọi người nhận thành đã đọc |
+| hệ | người nhận ra khỏi nhóm | dòng ghi `leftAt`, hiện "Đã chuyển" |
+
+**Ba con số.** Số trên chuông là dòng chưa đọc, chưa cất, chưa rời nhóm. Số của tab Cần làm là việc đang mở mà người xem
+đang ở trong nhóm và chưa cất. Với `ADMIN`, chuông đỏ khi còn một việc `CRITICAL` đang mở: một dịch vụ chết không chìm
+giữa hai mươi dòng khác; số chưa đọc đổi đỏ, hết chưa đọc thì một chấm đỏ đứng đúng chỗ ấy.
+
+**Dữ liệu.**
+
+```
+NoticeItem              id · key (duy nhất) · kind · subjectType · subjectId · deviceId · level · state · outcome
+                        · actorId · facts · openedAt · closedAt
+Notification            id · userId · kind · itemId · subjectType · subjectId · deviceId · dedupKey · facts · readAt
+                        · archivedAt · leftAt · remindCount · raisedAt · createdAt
+NotificationPreference  userId · kind · channel · on
+```
+
+- `level`: `INFO` · `ACTION` · `WARNING` · `CRITICAL`. `outcome`: `COMPLETED` · `ACCEPTED` · `RESOLVED`. `subjectType`:
+  `DEVICE` · `WORK` · `QUEUE` · `JOB` · `CHAIN` · `USER` · `SYSTEM`. `channel`: `IN_APP`; `PUSH` vào cùng web push.
+  Nhóm của một loại suy từ bảng tra, không lưu.
+- `dedupKey` của dòng việc là khoá của việc; của tin là `<loại>:<chủ thể>`, như `board-update:device:<board>`, thêm phần
+  phân biệt khi mỗi lần là một tin riêng (`board-reset:<board>:<phút khởi động>`).
+- Chống trùng nằm ở cơ sở dữ liệu: `unique(userId, dedupKey)` cộng `ON CONFLICT`, nên tin giao hai lần hay hai lượt quét
+  song song vẫn ra một dòng mỗi người. Một tin ghi lại với `facts` khác thì dòng ấy thành chưa đọc, ra khỏi chỗ cất nếu
+  loại ấy đang bật, lên đầu (`raisedAt`) và tăng `remindCount`; cùng `facts` thì không gì đổi.
+- Một `CHECK` giữ `closedAt` có khi và chỉ khi việc không còn `OPEN`. Board bị xoá khỏi sổ kéo theo việc và dòng về nó
+  (`ON DELETE CASCADE`); tài khoản bị xoá kéo theo dòng và lựa chọn của nó.
+- Chỉ mục: `NoticeItem(state, kind)`, `NoticeItem(deviceId, state)`, `Notification(itemId)`, `Notification(userId,
+  raisedAt, id)`, `unique(userId, dedupKey)`, và chỉ mục từng phần viết tay `(userId) WHERE "readAt" IS NULL AND
+  "archivedAt" IS NULL AND "leftAt" IS NULL` cho số trên chuông.
+- Lần đổi này co luôn, không giữ cột cũ cho bản trước (§10.5): bảng luật nhắc bỏ hẳn theo chủ repo, nên bản trước không còn
+  chạy được trên lược đồ mới dù giữ gì. Trước khi bỏ, dòng cũ nhận `dedupKey` theo chính id, `facts` từ `detail` và chủ thể
+  từ board; `SAMPLE_REQUEST` của board còn việc thu mở thành việc của việc thu ấy. Migration bỏ `Rule`, `RuleFire` tự dừng
+  nếu hai bảng còn dòng nào.
+
+**API.** Mọi đường nằm dưới `/notifications`; người gọi chỉ đọc và ghi dòng của chính mình, dòng của người khác trả
+`NOTICE_NOT_FOUND`.
+
+| Đường | Làm gì |
 |---|---|
-| Sự kiện thiết bị | board `OFFLINE` quá N phút; `heartbeat` có `framesDropped`, `eventsDropped` tăng; RAM thấp nhất dưới ngưỡng; RSSI yếu; GPS mất vị trí; anten hở |
-| Lịch | mỗi sáng 8 giờ: board nào chưa gửi `heartbeat` hôm nay; mỗi thứ Hai: nhắc người dùng kiểm tra thiết bị |
-| Dữ liệu và job | mẫu chờ duyệt quá N giờ; job huấn luyện hỏng; rollout có board lỗi |
-| Ảnh và nhận diện | một lần chụp ra lớp được chọn (ví dụ `person`) với điểm từ ngưỡng; board còn ảnh chưa gửi bù quá N giờ |
-| Cảm biến | hồng ngoại thấy người trong khung giờ đã khai; nhiệt độ IMU hay một kênh ADC vượt ngưỡng; GPS rời vùng đã khai |
+| `GET /notifications` | `status` (`action` · `unread` · `all` · `archived`), `category`, `search` theo tên hay mã board, `cursor`, `take` → `{ rows, total, totalIsExact, next }`, qua phép thử năm nghìn dòng (§10.12). Mỗi dòng mang việc (trạng thái, kết quả, người xử lý, lúc xong, đóng tay được không) và chủ thể dựng lúc đọc |
+| `GET /notifications/counts` | `{ unread, action, critical }` |
+| `GET /notifications/:id` | một dòng |
+| `POST /notifications/read` · `/unread` · `/archive` · `/unarchive` | nhận `ids`, hay `all` kèm bộ lọc đang xem, hay `subject` (trang một board gọi lúc mở); trả số dòng đổi và ba con số |
+| `POST /notifications/resolve` | Xong các việc của những dòng nêu tên, tối đa `BATCH_MAX`; dòng không đóng tay được bỏ qua kèm mã (`NOTICE_ITEM_NOT_RESOLVABLE`, `NOTICE_ITEM_CLOSED`) |
+| `GET`, `POST /notifications/preferences` | chỉ loại vai ấy nhận, mỗi ô kèm `mutable`; ghi một ô vai ấy không nhận trả `NOTICE_NOT_FOUND`, ô đã khoá trả `NOTICE_CHANNEL_LOCKED` |
+| `POST /notifications/sweeps/:name` | `ADMIN` chạy ngay một lượt: `sweep`, `retain` hay `health` |
 
-| Hành động | Ai đặt được |
-|---|---|
-| Thông báo trong web, web push | mọi vai; `USER` chỉ cho board của mình |
-| Tạo việc cần làm ("kiểm tra thiết bị X") | `ADMIN`, `ENGINEER`; `USER` cho board của mình |
-| Gửi lệnh xuống board (chụp, đổi cấu hình) | chỉ `ADMIN`: một luật chạy không người trông, lệnh sai lặp lại trên mọi board của phạm vi |
+**Realtime: tin chỉ mang tham chiếu, và chỉ tới người đang giữ dòng.** Tin `notice` của socket có ba dạng: `new` (`id`,
+`kind`) tới đúng một tài khoản; `item` (`key`, `state`) tới mọi tài khoản đang giữ một dòng của việc ấy; `read` tới các máy
+của tài khoản vừa đánh dấu. Web đọc lại chuông và trang đang mở, không tải lại cả trang.
 
-`api` xét luật sự kiện ngay khi một tin MQTT tới, còn luật lịch chạy bằng job lặp của BullMQ. Mỗi lần bắn ghi
-`RuleFire` và một dòng kiểm toán; luật hỏng không chặn cầu MQTT.
+**Lượt quét và canh.** Hàng BullMQ `notify`, một lịch cho mọi tiến trình `api`: `sweep` mỗi `NOTICE_SWEEP_SECONDS` (board
+offline, GPS không vị trí, board chờ nhận, lần chụp chưa đủ, mẫu chờ quá lâu, việc thu đã đóng, job đã kết thúc, tính lại
+người nhận), `retain` mỗi đêm 02:40 theo `APP_TIMEZONE`. Sức khoẻ có canh riêng trong module `system`, mỗi
+`HEALTH_WATCH_SECONDS` (mặc định 60), bằng hẹn giờ của tiến trình chứ không qua Redis, để Redis chết vẫn báo được; nó gọi
+đúng các phép thử của `GET /system/health`, nên chuông và trang Sức khoẻ không bao giờ nói hai điều khác nhau. Thẻ nhớ, RAM
+và lần sập xét ngay khi `heartbeat` tới, anten GPS khi `up/sensors` tới, lời mời cập nhật khi `up/status` tới. Lượt nào chạy
+hai lần, chạy song song hay chạy sau một lần lỡ cũng nói đúng một lần, vì khoá việc và `dedupKey` là duy nhất.
 
-**Bản đầu** (E16-T20) hiện thực mỗi họ kích hoạt ít nhất một loại, tham số của từng loại kiểm bằng schema của chính loại ấy:
+**Giữ bao lâu.** Dòng `Notification` sống `NOTICE_KEEP_DAYS` ngày (mặc định 180), tính từ lúc đọc hay từ lúc việc của nó
+đóng; việc đang mở và các dòng của nó không bao giờ bị xoá; việc đã đóng không còn dòng nào và đóng quá ngần ấy ngày thì xoá.
+Chuông là chỗ xem lại, không phải sổ: sổ là bảng nghiệp vụ và nhật ký kiểm toán.
 
-| Loại | Họ | Tham số | Xét lúc |
-|---|---|---|---|
-| `DEVICE_OFFLINE` | thiết bị | số phút | quét |
-| `DROPS_ABOVE` | thiết bị | số khung và sự kiện rơi từ lúc khởi động | `heartbeat` |
-| `RAM_LOW` | thiết bị | KiB RAM trong thấp nhất | `heartbeat` |
-| `RSSI_WEAK` | thiết bị | dBm | `heartbeat` |
-| `GPS_LOST`, `ANTENNA_OPEN` | thiết bị | — | `up/sensors` |
-| `TEMP_ABOVE` | cảm biến | °C | `up/sensors` |
-| `ADC_ABOVE` | cảm biến | kênh, mV | `up/sensors` |
-| `IR_ACTIVE` | cảm biến | khung giờ theo `APP_TIMEZONE` | `up/sensors` |
-| `GEOFENCE_EXIT` | cảm biến | tâm, bán kính m | `up/sensors` |
-| `DETECTION` | ảnh | lớp, điểm tối thiểu | lần chụp đủ phần |
-| `CAPTURE_STUCK` | ảnh | số giờ một lần chụp còn thiếu phần | quét |
-| `JOB_FAILED` | dữ liệu và job | — | quét |
-| `OTA_FAILED` | dữ liệu và job | — | `up/status` mang `lastOtaResult` lỗi |
-| `SAMPLES_WAITING` | dữ liệu và job | số giờ | quét |
-| `DAILY_SILENT` | lịch | giờ trong ngày | quét |
+**Chuông và trang Thông báo** (như face attendance). Trên máy tính chuông mở một bảng 400 px với ba tab Cần làm, Chưa đọc,
+Tất cả, mở ở tab đầu có việc. Mỗi dòng: chấm chưa đọc, biểu tượng của loại, một câu gọi tên board và việc, một dòng phụ (số,
+lý do nói bằng lời), nhãn trạng thái có chữ ("Chưa xong · 3 ngày", "Đã xong · 08:12", "Đã được Trần B xử lý · 08:12", "Tự hết
+· 08:12", "Đã chuyển"), lúc nào, và menu ⋯ (đã đọc hay chưa đọc, cất, Xong ở loại đóng tay được); chân bảng có Đánh dấu đã
+đọc hết và Xem tất cả. Bấm một dòng thì nó thành đã đọc và mở đúng trang ở cột Mở trang. Trên điện thoại chuông là đường tới
+trang. Trang Thông báo có bốn tab gạch chân kèm số (Cần làm, Chưa đọc, Tất cả, Đã cất), tìm theo board, lọc theo nhóm, chọn
+nhiều dòng để đánh dấu đã đọc, chưa đọc, cất hay Xong, thẻ thay bảng trên điện thoại, Tải thêm kèm tổng; không cột phải.
 
-- **Phạm vi**: toàn hệ (`ALL`), một nhóm board (`GROUP`), board của một người (`OWNER`; `USER` luôn là board của chính
-  mình), một board (`DEVICE`, `USER` chỉ board của mình). `ALL` và `GROUP` chỉ `ADMIN`, `ENGINEER` đặt; nhóm có luật dùng
-  thì không xoá được (`GROUP_IN_USE`). Luật của dữ liệu và job không có board nên chỉ ở `ALL`.
-- **Hành động**: `NOTIFY` gửi thông báo cho người đặt luật; `TODO` gửi một thông báo cần làm, nằm ở tab Cần làm tới khi
-  người bấm Xong; `CAPTURE` gửi lệnh chụp xuống board vừa bắn luật, chỉ `ADMIN` đặt được (`ACTION_NOT_ALLOWED`).
-- **Nguội** tính theo phút cho từng cặp luật và đối tượng: board, job, hay ngày; một cặp bắn nhiều nhất một lần mỗi khoảng
-  nguội, nên "board offline 10 phút" còn offline thì nhắc lại sau mỗi khoảng nguội chứ không mỗi lần quét. Việc xảy ra
-  một lần thì bắn một lần, bất kể nguội: một job hỏng, một ngày im lặng, một kết quả OTA lỗi của một bản firmware.
-  Bộ đếm rơi của `heartbeat` cộng dồn từ lúc khởi động, nên `DROPS_ABOVE` so tổng ấy với ngưỡng thay vì so hai tin.
-- **Quét** là job lặp của BullMQ mỗi `RULES_SWEEP_SECONDS`, một lịch cho mọi tiến trình `api`. Luật xét theo tin tới chạy
-  sau khi tin đã ghi; lỗi của luật chỉ ghi log.
-- **Thông báo** là bảng `Notification`: người nhận, loại (`RULE`), mức (`INFO`, `TODO`), luật và đối tượng, chữ do web
-  dựng từ loại và tham số, lúc đọc, lúc xong. Chuông ở thanh trên hiện số chưa đọc và ba tab Cần làm, Chưa đọc, Tất cả
-  như face attendance; trang `/notifications` là danh sách đủ, lọc theo ba tab ấy. Thông báo mới tới socket của đúng người
-  nhận. Web push vào sau.
+**Web push vào sau** (E16-T56): service worker, khoá VAPID, bảng đăng ký máy và cột Đẩy tới máy của Cài đặt › Thông báo như
+face attendance §9.21.4, khi có HTTPS ở máy chủ công ty.
+
+**Phép thử bắt buộc.** E2e `test/notices.e2e-spec.ts`: mỗi loại một ca, kèm đối chứng âm ở chỗ có nghĩa — người ngoài nhóm
+không nhận, `USER` không nghe về board của người khác, lượt quét chạy hai lần chỉ nói một lần, tình trạng hết thì việc đóng và
+mọi người nhận thấy cùng kết quả, đóng tay ở loại không cho thì bị từ chối, tắt một loại tin thì dòng ghi ở dạng đã cất, ô
+của việc không tắt được. `tools/check_notice_kinds.py` (pre-commit, CI) soát enum `NoticeKind`, hai bảng tra, các câu của
+web và hai catalogue cùng khớp nhau, như face attendance.
 
 ### 10.12 Giao diện
 
@@ -6138,7 +6261,7 @@ ngay.
 cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
 trang là một việc khác hẳn thì là một mục riêng. Một trang lọc được thì trạng thái là lựa chọn của bộ lọc, không phải
 một tab: board chờ nhận là "Chờ nhận" trong bộ lọc của Thiết bị, như kiosk chờ duyệt ở face attendance. Thanh bên của
-`ADMIN` có 12 mục cho 20 trang, không phải 20 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
+`ADMIN` có 11 mục cho 19 trang, không phải 19 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
 trùng tên nó:
 
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
@@ -6147,13 +6270,12 @@ trùng tên nó:
 | Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận, có bản cập nhật), chip và nhóm, số đếm nằm trong lựa chọn; nhãn cập nhật trong cột Trạng thái (§10.10); chọn nhiều dòng để nhận cả loạt, thêm vào nhóm hay bỏ khỏi nhóm đang lọc (`DeviceGroup`) |
 | | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, dưới nó phụ đề có mốc giây (§10.8) trong một ô tự cuộn sau vài dòng, đoạn đang phát sáng lên và ô cuộn theo, bấm một đoạn thì tua tới đó, nút Xem hết, vì một lời 30 s là cả đoạn văn; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
 | | Phát hành | — (`/releases`) | `ADMIN`, `ENGINEER` | sổ mọi bản firmware, ảnh model, ảnh thị giác do máy gửi (§10.10), mới trước, chỉ đọc, không nút tải lên; tìm theo phiên bản, board, máy, ghi chú, commit, lọc theo loại và chip; cột Đang chạy đếm board chạy đúng bản ấy; mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`, `make vision-release`. Cập nhật board không nằm ở đây mà ở Thiết bị (§10.10) |
-| | Luật nhắc | — (`/rules`) | mọi vai | luật nhắc (§10.11); thông báo nằm ở chuông trên thanh trên và ở mục Thông báo của nhóm Cá nhân |
 | Mẫu giọng | Thu mẫu | Việc thu (`/record`, trang con `/record/give`) · Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) · Người thu (`/speakers`) | `ADMIN`, `ENGINEER` (người thu là người dùng của board, chủ board thêm ở Cài đặt của trang board, rồi thu ở đó, E16-T27, E16-T53) | một mục cho mọi việc thu, các tab theo thứ tự làm (chủ repo 05/12: bốn mục rời bắt đi lòng vòng): các việc thu đang mở, mỗi board một dòng mở tại chỗ với người dùng có phần và tiến độ, bấm một người mở hộp nghe mẫu; tab Chờ duyệt và mục Thu mẫu ở thanh bên mang số mẫu chờ người nghe; Tất cả mẫu lọc thêm theo board; Người thu lọc theo phiếu, giới, vùng với số đếm trong từng lựa chọn, chọn nhiều người để rút phiếu cả loạt hay xoá giọng cả loạt (`ADMIN`, hộp hỏi lại nói rõ số người và không lấy lại được), không có nút thêm người: người thu chỉ vào sổ khi chủ board thêm họ ở Cài đặt › Người dùng trên trang board (chủ repo 05/12, 07/12; `POST /speakers` còn cho công cụ và e2e); bấm một người ở Người thu hay ở hộp nghe mẫu mở hộp của người ấy ngay trên trang (giọng, phiếu và rút phiếu, board đang thu, mẫu, sửa, xoá giọng; không thêm phiếu tay: phiếu là ô người thu tích khi chủ board thêm họ trên board, thêm lại là phiếu mới) chứ không sang trang khác (chủ repo 05/12: nhảy trang khó thao tác), Giao thu mở trang con chọn nhiều board và thu gì, cột phải có cách thu và số mẫu chờ người nghe (§10.7); hộp `review` để nghe mẫu máy chưa chắc và duyệt hàng loạt; sổ mọi mẫu, lọc theo câu, nguồn, người nói, trạng thái; người thu, cả người dùng chủ board thêm trên board, lọc theo phiếu, giới, vùng, phiếu đồng ý, xoá giọng theo yêu cầu |
 | | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) | `ADMIN`, `ENGINEER` | cùng trả lời "board phải hiểu gì": CSDL câu; bộ lệnh và board đang dùng nó. Câu cần dạy chịu được nhiều câu (chủ repo 05/12: hiện nhiều, thao tác nhiều): tìm, lọc theo loại và đang dùng có số đếm, xếp theo chữ hay ít mẫu trước để thấy câu thiếu dữ liệu, chọn nhiều dòng để bật, tắt, xoá cả loạt (câu đã có mẫu chỉ tắt, không xoá), thêm nhiều câu một lần bằng cách dán mỗi dòng một câu. Trang Giao thu lấy được câu lệnh từ một bộ lệnh khi chưa có câu nào, và thêm câu đánh thức ngay tại chỗ khi chưa có câu đánh thức nào, kể cả lúc đã có câu lệnh (06/12: lựa chọn Câu đánh thức · 0 câu bị khoá mà không có lối thêm), nên lúc giao việc không phải sang đây |
 | Mô hình | Dữ liệu | Phiên bản (`/datasets`) · Nhập kho (`/imports`) | `ADMIN`, `ENGINEER` | dữ liệu đóng băng, manifest; kho tải về |
 | | Huấn luyện | Huấn luyện (`/training`) · Nâng cao (`/jobs`) | `ADMIN`, `ENGINEER` | mỗi mô hình một thẻ: bản đang trên board, lượt học gần nhất, nút Huấn luyện lại chạy chuỗi đã chốt, không hỏi gì ngoài chip (và gói với `detect`); các bản đã học của mô hình; các lượt học gần đây, lọc được theo mô hình. Nâng cao: một lệnh make lẻ của danh mục cho kỹ sư, nhật ký trực tiếp. Sổ model không là trang riêng (chủ repo 05/12): một bản đã học là một lượt chuỗi xong, mới trước, với chip, hàng int8 và giờ, mỗi bản mở lượt học ấy tại chỗ |
 | Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản, vai và liên hệ, tìm theo tên, email, số điện thoại; nhật ký; Sức khoẻ: mỗi thẻ một trạng thái tốt hay xấu, tự đọc lại vài giây một lần, không nút làm mới — dịch vụ `api` cần (Postgres, Redis, MinIO, cầu MQTT) và độ trễ phép thử, số tin board gửi mà cầu MQTT từ chối vì sai khuôn, theo topic, từ lúc `api` chạy, máy chạy job (GPU vắng là xấu; vắng theo `WORKER_LOST_SECONDS`), hàng đợi job, ổ của MinIO theo số đo của chính MinIO (sắp đầy dưới `DISK_FREE_MIN_PCT`) và cỡ cơ sở dữ liệu, bảng lớn dần (§10.5), board online |
-| Cá nhân | Thông báo · Cài đặt | — (`/notifications`, `/me`) | mọi vai | Thông báo: như chuông trên thanh trên, mọi thông báo của luật nhắc, lọc Cần làm, Chưa đọc, Tất cả (§10.11). Cài đặt: như trang Cài đặt của face attendance, cùng tên với mục Cài đặt của menu tài khoản: mỗi phần một thẻ có tiêu đề và một câu dẫn, mục lục Trên trang này ở cột phải trên máy bàn: Tài khoản (tên và liên hệ của chính mình: số điện thoại, email, địa chỉ; vai; nút sửa), Mật khẩu (đổi, đăng xuất), Giao diện, Ngôn ngữ |
+| Cá nhân | Thông báo · Cài đặt | — (`/notifications`, `/me`) | mọi vai | Thông báo: hộp thư của chính mình như chuông trên thanh trên, bốn tab Cần làm, Chưa đọc, Tất cả, Đã cất (§10.11). Cài đặt: như trang Cài đặt của face attendance, cùng tên với mục Cài đặt của menu tài khoản: mỗi phần một thẻ có tiêu đề và một câu dẫn, mục lục Trên trang này ở cột phải trên máy bàn: Tài khoản (tên và liên hệ của chính mình: số điện thoại, email, địa chỉ; vai; nút sửa), Mật khẩu (đổi, đăng xuất), Thông báo (mỗi loại vai ấy nhận một ô bật tắt, chia theo nhóm, §10.11), Giao diện, Ngôn ngữ |
 
 **Địa chỉ nhập theo danh mục** ở mọi form có nó (Nhận máy, Tài khoản, Cài đặt): chọn tỉnh/thành, rồi phường/xã của tỉnh
 ấy, gõ để lọc kể cả không dấu, rồi một dòng số nhà, đường, thôn, ấp. Không có ô huyện: cấp huyện đã bỏ từ 01/7/2025.
@@ -6169,8 +6291,8 @@ tab Đã có tài khoản với số ấy điền sẵn. Link hỏng nói rõ c�
 **Mọi danh sách chọn được nhiều dòng** (chủ repo 05/12: trang nào cũng cần): thao tác áp được lên nhiều bản ghi thì có ở
 thanh chọn của bảng, gửi `POST …/<việc>-many` với các mã (tối đa `BATCH_MAX`), `api` làm từng mã trong phạm vi người gọi
 bằng đúng hàm đơn lẻ, mỗi mã một dòng kiểm toán, trả số làm được và số bỏ qua kèm lý do; thao tác không lấy lại được hỏi
-lại kèm số bản ghi. Câu cần dạy: bật, tắt, xoá; Người thu: rút phiếu, xoá giọng; Việc thu: huỷ việc; Luật nhắc: bật, tắt,
-xoá; Bộ lệnh: xoá bộ không board nào dùng; Tài khoản: khoá, mở khoá; Job và Huấn luyện: huỷ; Thông báo: đã đọc, xong.
+lại kèm số bản ghi. Câu cần dạy: bật, tắt, xoá; Người thu: rút phiếu, xoá giọng; Việc thu: huỷ việc; Bộ lệnh: xoá bộ không
+board nào dùng; Tài khoản: khoá, mở khoá; Job và Huấn luyện: huỷ; Thông báo: đã đọc, chưa đọc, cất, Xong (§10.11).
 Bản phát hành, phiên bản dữ liệu và nhật ký kiểm toán không có, vì chúng đóng băng hay chỉ đọc.
 
 Năm luật đi kèm, như face attendance §9.15, đều đọc từ `lib/nav.ts`: tab lọc theo vai như mục, mục còn một tab thì không
@@ -6273,7 +6395,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | Thu mẫu · Người thu | tổng của tập đang lọc: số người theo giọng nam, nữ và theo vùng, để biết thiếu giọng nào |
 | Câu và lệnh · Bộ lệnh | board đang dùng bộ đang chọn; công cụ: xuất khuôn `command_set`; điều cần biết: luật trùng chữ |
 | Huấn luyện · Job | job đang chạy và hàng chờ theo GPU, CPU; điều cần biết: `worker` vắng |
-| Dữ liệu, Model, Phát hành, Luật nhắc, Hệ thống | không có |
+| Dữ liệu, Model, Phát hành, Thông báo, Hệ thống | không có |
 
 **Máy tính và điện thoại là hai mô hình, không phải một cái thu nhỏ** (chủ repo 03/12: theo đúng luật của face attendance
 §9.12, §9.21). Luật mang sang nguyên, chỉ đổi tên mục cho hệ này:
@@ -6281,7 +6403,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | | Màn rộng (máy tính) | Màn hẹp (điện thoại) |
 |---|---|---|
 | Khung | năm tầng của dashboard Cloudflare: thanh bên, thanh trên, tab phụ, đầu trang, thân; khối nội dung tối đa 1 400 px (`--width-shell`), không trang nào tự bó hẹp hơn | không thanh bên; thanh trên gọn còn chuông và tài khoản |
-| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thiết bị · Nhật ký · Nhắc việc, đủ mọi màn của họ nên không có **Thêm** (họ thu mẫu trên web của board); Cài đặt nằm ở nút tài khoản trên thanh trên, như face attendance §9.21.1. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Huấn luyện · Thêm. `ADMIN`: Trang chủ · Thiết bị · Huấn luyện · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
+| Điều hướng chính | thanh bên chia nhóm, gập được | **thanh tab dưới đáy, tối đa 5 ô**. `USER`: Trang chủ · Thiết bị · Nhật ký, đủ mọi màn của họ nên không có **Thêm** (họ thu mẫu trên web của board); Thông báo mở từ chuông và Cài đặt từ nút tài khoản trên thanh trên, như face attendance §9.21.1. `ENGINEER`: Trang chủ · Thu mẫu · Thiết bị · Huấn luyện · Thêm. `ADMIN`: Trang chủ · Thiết bị · Huấn luyện · Phát hành · Thêm. **Thêm** mở phần còn lại, chia nhóm như thanh bên |
 | Hành động chính | nút trong trang, bên phải đầu trang | **neo ở đáy, trong tầm ngón cái**; nút Thu và Xong của màn thu mẫu nằm ở đáy |
 | Bảng | nhiều cột | **mỗi dòng một thẻ** mang ba thông tin chính, chạm để mở; không cuộn ngang |
 | Bộ lọc | đúng một chỗ: thanh công cụ trên bảng, số đếm nằm trong chính lựa chọn ("Online · 3") | **tấm trượt lên từ đáy** (`LayerDialog`) |
@@ -6289,9 +6411,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 
 - **Đích chạm 44 × 44 px theo loại con trỏ**, không theo bề ngang màn: nút, ô nhập, ô chọn 44 px dưới `pointer-coarse`, 40
   px với chuột. Hành động phá huỷ (xoá giọng, huỷ job, lùi bản) không nằm cạnh hành động thường dùng.
-- **Màn nào lên điện thoại, nói thẳng.** Thu mẫu, thiết bị và nhắc việc thiết kế cho điện thoại trước: đó là mọi màn của
+- **Màn nào lên điện thoại, nói thẳng.** Thiết bị, Nhật ký và Thông báo thiết kế cho điện thoại trước: đó là mọi màn của
   `USER`, và kỹ sư dùng chúng khi đứng cạnh board. Màn hỏng được dữ liệu ở quy mô lớn **chỉ có trên màn rộng**: đóng
-  băng dữ liệu, tạo job học, rollout OTA cho nhiều board, luật toàn hệ, xoá hàng loạt. Trên điện thoại chúng hiện một câu
+  băng dữ liệu, tạo job học, rollout OTA cho nhiều board, xoá hàng loạt. Trên điện thoại chúng hiện một câu
   nói rõ điều ấy, không vỡ âm thầm.
 - **Back không đưa người đã đăng xuất về trang cần đăng nhập** (face attendance §9.12). Đăng xuất gấp mọi mục lịch sử
   của app trong tab về một mục là trang đăng nhập, nên Back từ đó rời site; đã đăng xuất thì Back sang trang cần đăng
@@ -6411,7 +6533,7 @@ Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua mer
 | 2 | Giao thu cho nhiều board, việc thu và kết quả xuống board, người dùng của board giữ ở Cài đặt của trang board, thu bằng micro của board trên trang ấy (Thu, Dừng); web trên board S3: cài đặt | chủ board thêm hai người dùng ở Cài đặt của board C, hai người ấy thu xong việc của board trên trang của nó, mẫu qua AFE có `utcMs`; một câu bị đòi thu lại rồi đạt |
 | 3 | phiên bản dữ liệu, job `build`, `train`, `ptq`, `pack` qua `worker`, sổ model theo chip | một run `wake` học trên web, int8 cho cả S3 và S31, ảnh model |
 | 4 | phát hành và rollout OTA, cả bản `VISION` của `detect` | một bản `MODELS` lên board C qua web, board báo bản mới |
-| 5 | luật nhắc, thông báo, kiểm toán, màn tài khoản | luật "board offline 10 phút" bắn thông báo đúng một lần mỗi lần nguội |
+| 5 | thông báo, kiểm toán, màn tài khoản | board offline quá ngưỡng báo đúng người, đúng một lần, tới khi board online lại |
 | 6 | chuyển sang máy chủ GPU của công ty, xác thực board qua `api`, TLS, sao lưu | `make web-move-check` qua trên máy chủ; một job học chạy GPU ở đó |
 
 Backlog chi tiết là epic E16 của `docs/TASKS.md`.
