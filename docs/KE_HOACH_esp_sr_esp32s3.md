@@ -4098,17 +4098,17 @@ deploy/
 ├── minio/Dockerfile               # minio và mc dựng từ mã nguồn, ghim tag (§10.2)
 ├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
-    ├── emqx.conf                  # listener 1883, bảng user nội bộ, ACL, retained xuống đĩa
+    ├── emqx.conf                  # listener 1883, hỏi api rồi bảng user nội bộ, ACL, retained xuống đĩa
     ├── acl.conf                   # mỗi deviceId chỉ nhánh của nó; srhost và svc-api đọc mọi up/, gửi down/
     ├── users.csv.example          # ✅ tài khoản mẫu, mật khẩu giả
-    ├── users.csv                  # ❌ gitignore — tài khoản thật: mỗi board một dòng, cộng srhost
+    ├── users.csv                  # ❌ gitignore — srhost, svc-api, và board cũ chưa đổi sang vé (§10.6)
     └── gen_certs.sh               # CA + cert broker cho mqtts ở prod; certs/ gitignore
 ```
 
 **Broker là EMQX chạy trong Docker Desktop** trên máy phát triển, cùng bản và cùng khuôn với repo face
 attendance. Docker Desktop mở cổng trên máy Windows, nên board nối tới **IP LAN của máy** ở cổng 1883, không
 phải tới địa chỉ của WSL. Dashboard chỉ ở loopback, cổng 18084 vì broker của repo face attendance đã giữ
-18083 trên cùng máy. **Bàn thử cũng đòi mật khẩu**: EMQX xác thực bằng bảng user nội bộ, nạp từ `users.csv` lúc khởi động; board đăng nhập bằng username là `deviceId` và mật khẩu ở NVS `device/mqtt_pass`, host bằng `srhost`. `make broker-up` từ chối chạy khi chưa có `users.csv`. Retained lưu xuống đĩa (`EMQX_RETAINER__BACKEND__STORAGE_TYPE=disc`): để trong RAM thì
+18083 trên cùng máy. **Bàn thử cũng đòi mật khẩu**, hai tầng theo thứ tự (§10.6, Tài khoản board): tầng `http` hỏi `POST /api/mqtt/auth` của `api` cho board có vé hay đang xin vé bằng mã lô, rồi bảng user nội bộ nạp từ `users.csv` lúc khởi động, chỉ còn `srhost`, `svc-api` và board cũ chưa đổi sang vé. Board đăng nhập bằng username là `deviceId`, mật khẩu ở NVS `device/mqtt_pass`. `make broker-up` từ chối chạy khi chưa có `users.csv`. Retained lưu xuống đĩa (`EMQX_RETAINER__BACKEND__STORAGE_TYPE=disc`): để trong RAM thì
 broker khởi động lại là mất `status` `offline` của máy đang tắt. Bàn thử dùng `mqtt://` trong mạng LAN;
 `prod` chỉ nhận `mqtts://` (§7.5).
 
@@ -5062,6 +5062,7 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/down/ack` | xuống | 1 | không | `ack` | server đã lưu đủ một lần chụp; board xoá `PND` của nó (§3.19) |
 | `sr/{deviceId}/down/ota` | xuống | 1 | không | `ota_manifest` | E13 |
 | `sr/{deviceId}/up/claim` | lên | 1 | không | `claim_ask` | khi trang của board chưa có mật khẩu cài đặt tới bước Liên kết tài khoản, hay người dùng bấm thử lại (§10.6, §10.7) |
+| `sr/{deviceId}/down/ticket` | xuống | 1 | không | `board_ticket` | vé broker riêng của board: `api` gửi khi board được nhận, khi một board đã nhận nối vào mà chưa có vé dùng được, và khi vé còn dưới `BOARD_TICKET_RENEW_DAYS` ngày (§10.6) |
 | `sr/{deviceId}/down/claim` | xuống | 1 | không | `claim_offer` | trả lời `up/claim`: link nhận máy dùng một lần và hạn của nó, hay "đã có chủ" |
 | `sr/{deviceId}/up/recorder` | lên | 1 | không | `recorder_ask` | khi chủ board thêm, sửa hay xoá một người dùng ở Cài đặt của trang board (§10.7) |
 | `sr/{deviceId}/down/recorder` | xuống | 1 | không | `recorder_answer` | trả lời `up/recorder`: đã thêm kèm mã người nói, đã sửa, đã xoá, board đủ người, không có người ấy, board chưa có chủ, hay bị từ chối |
@@ -5141,7 +5142,7 @@ phiên nền ồn "Wi-Fi tắt" của E2-T4, cùng khuôn và cùng đường ch
 
 | Hạng mục | Cách làm |
 |---|---|
-| Board ↔ broker | bàn thử `mqtt://` trong LAN **có mật khẩu** (bảng user nội bộ của EMQX, §4.7); `prod` chỉ nhận `mqtts://` (`NET_MQTT_REQUIRE_TLS`), cert CA nhúng trong firmware; username là `deviceId`, mật khẩu ở NVS `device/mqtt_pass` |
+| Board ↔ broker | bàn thử `mqtt://` trong LAN **có mật khẩu** (§4.7); `prod` chỉ nhận `mqtts://` (`NET_MQTT_REQUIRE_TLS`), cert CA nhúng trong firmware; username là `deviceId`, mật khẩu là vé riêng của board ở NVS `device/mqtt_pass`, board chưa có vé xin bằng mã lô nhúng lúc build (§10.6, Tài khoản board) |
 | Bí mật trên máy | NVS; `prod` mã hoá NVS. `sdkconfig.secrets` gitignore |
 | Tiếng người | **không rời máy** ở chế độ thường, trừ cửa sổ của lệnh đã nhận gửi trên `up/voice` khi cờ NVS `speaker/server` bật (§3.17, tắt mặc định); luồng tiếng chỉ mở bằng lệnh có chủ đích, **LED sáng suốt lúc mở**, tự tắt sau 10 phút nếu không gia hạn; `prod` không biên dịch luồng tiếng |
 | Bản thu để huấn luyện | theo §1.4: phiếu đồng ý, mã người nói, lưu ngoài repo, xoá được |
@@ -5420,7 +5421,8 @@ của board qua `down/sample_result`.
 |---|---|---|
 | `User`, `Session` | tên, vai, `email`, `phone`, địa chỉ (`provinceCode`, `wardCode`, `addressLine`), mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo. Tên đăng nhập là `email` hay `phone`: mỗi tài khoản có ít nhất một, không cái nào trùng giữa hai tài khoản. Người dùng cuối có thể không có email (chủ repo 04/12: nông dân), nên `USER` luôn có `phone` và `email` không bắt buộc. `phone` lưu một dạng: bỏ dấu cách, chấm, gạch, ngoặc; `+84` thành `0`. Địa chỉ không bắt buộc, nhưng đã ghi thì theo danh mục hành chính hai cấp từ 01/7/2025 (Quyết định 19/2025/QĐ-TTg, `contracts/places_vn.json`): mã tỉnh 2 số, mã phường/xã 5 số thuộc đúng tỉnh ấy, cả hai cùng có; `addressLine` (số nhà, đường, thôn, ấp) chỉ đi kèm hai mã ấy. Tên tỉnh, xã gọi từ mã lúc hiện, nên danh mục đổi tên thì địa chỉ đổi theo |
 | `DeviceGroup`, `DeviceGroupMember` | tên, không trùng; người tạo; các board của nhóm | đích của rollout; tạo bằng cách chọn nhiều dòng ở danh sách Thiết bị, không có trang riêng: lọc theo nhóm thì cột phải có thẻ của nhóm để đổi tên, xoá. Một board ở được nhiều nhóm. Chỗ đặt board nằm trong tên của nó |
-| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
+| `Project` | `key` (chữ thường, như `journal`, `smarthome`, firmware báo trong `up/status`), tên, mô tả, loại board và chip, bộ lệnh mặc định (không bắt buộc), âm lượng mặc định | một dòng sản phẩm (§10.6, Dự án); `api` tạo dòng khi gặp `key` lạ |
+| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, dự án `projectId`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal`; vé broker: sha256 `ticketHash` và `prevTicketHash`, `ticketIssuedAt`, `ticketExpiresAt`, lần đầu nối bằng vé `ticketUsedAt` | `chip` (`esp32s3`, `esp32s31`) và `board` (B, C…) khai tay khi thêm, nhận hay sửa board; khi `up/status` và `heartbeat` mang chúng (§10.15, E16-T12) thì giá trị board báo thắng; `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng, giữ theo `TELEMETRY_KEEP_DAYS`; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
@@ -5463,13 +5465,56 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
 ### 10.6 Thiết bị
 
 - **Sổ thiết bị.** `ADMIN` hay `ENGINEER` thêm một board bằng `deviceId` (MAC, như `sr-30eda01e4630`), tên, chip,
-  board và chủ (một `USER`, nếu có). Board chưa có trong sổ mà vẫn nối broker thành một dòng `PENDING`, hiện trong danh
+  board và chủ (một `USER`, nếu có). Board chưa có trong sổ mà nối được broker (bằng mã lô, Tài khoản board dưới đây) thành một dòng `PENDING`, hiện trong danh
   sách Thiết bị dưới lựa chọn "Chờ nhận" của bộ lọc: trạng thái online và tin mới nhất của nó vẫn cập nhật để người nhận
   biết mình nhận gì, nhưng sự kiện và telemetry chưa lưu, và nó không nhận lệnh nào cho tới khi được nhận thành `ACTIVE`.
   Nhiều board nhận một lần: lọc "Chờ nhận", chọn nhiều dòng rồi nhận cả loạt với cùng chủ, chip và loại board; board đã
   trong sổ cũng chọn nhiều dòng để đổi chủ, chip, loại board cả loạt (`POST /devices/update-many`); hay nhập
   một danh sách CSV (`deviceId`, tên, email chủ, chip, board) để khai trước những board chưa nối, mỗi dòng sai báo riêng
   lý do và không chặn các dòng khác.
+- **Tài khoản board** (E16-T23, chủ repo 07/12; theo face attendance §7.3–§7.4, khác ở chỗ ghi dưới đây). Không ai tạo
+  tài khoản broker cho board bằng tay: một lô 30–100 board nạp cùng một ảnh firmware, không gõ gì riêng từng board.
+  - Board đăng nhập bằng username là `deviceId` (MAC của chip), client ID bằng username, mật khẩu ở NVS `device/mqtt_pass`.
+    Mật khẩu là **vé** của riêng board: JWT `api` ký bằng `BOARD_TICKET_SECRET`, `sub` là `deviceId`, hạn
+    `BOARD_TICKET_DAYS` (365). `api` chỉ giữ sha256 của vé (`ticketHash`, và `prevTicketHash` trong lúc đổi vé), không giữ vé.
+  - Board chưa có vé đăng nhập bằng **mã lô**: chuỗi bí mật nhúng vào firmware lúc build từ `firmware/sdkconfig.secrets`
+    (`NET_MQTT_BATCH_TOKEN`, gitignore); `api` giữ các mã còn nhận ở `BOARD_BATCH_TOKENS`. Mã lô chỉ mở cửa cho board chưa có
+    trong sổ, board `PENDING`, và board đã nhận mà chưa từng nối bằng vé (`ticketUsedAt` trống). Board vào bằng mã lô vẫn chỉ
+    đi được nhánh của chính nó (ACL), và `api` không giữ gì của board `PENDING` ngoài trạng thái và tin mới nhất. Lộ mã lô thì
+    người có nó chỉ thêm được dòng chờ nhận, không mạo được board đã có vé; lô sau dùng mã mới, mã cũ bỏ khỏi
+    `BOARD_BATCH_TOKENS` khi lô cũ đã có vé hết.
+  - `api` gửi vé trên `down/ticket` (QoS 1, không retained): khi board được nhận (nhận tay, nhận cả loạt, hay chủ tự liên
+    kết) mà đang nối; khi một board đã nhận nối vào mà chưa có vé dùng được; và khi vé còn dưới `BOARD_TICKET_RENEW_DAYS` (30)
+    ngày, xét mỗi lần board báo `ONLINE`. Board ghi vé vào `device/mqtt_pass` qua `sys_storage` rồi nối lại bằng vé; `api`
+    thấy lần nối ấy thì ghi `ticketUsedAt`, từ đó mã lô không mở cửa cho board ấy nữa.
+  - EMQX hỏi hai tầng: **`http` trước** (`POST /api/mqtt/auth`, `ignore_backend_failures = true`), bảng nội bộ sau. Face
+    attendance đặt bảng nội bộ trước; ở đây có board cũ trong `users.csv`, và bảng nội bộ từ chối thẳng khi user có trong
+    bảng mà mật khẩu sai, nên board cũ đã đổi sang vé không nối được nếu bảng đứng trước. `api` trả `allow` khi vé đúng chữ
+    ký, chưa hết hạn, `sub` bằng username, client ID bằng username, board `ACTIVE`, sha256 của vé bằng `ticketHash` hay
+    `prevTicketHash`; hay khi mật khẩu là một mã lô còn nhận, client ID bằng username và board ở một trong ba trường hợp trên.
+    Mật khẩu không phải vé, không phải mã lô (tài khoản dịch vụ, board cũ) thì `ignore`, để bảng nội bộ trả lời; vé sai,
+    client ID lệch hay mã lô cho board đã nối bằng vé thì `deny`. `api` chết thì tầng `http` thành `ignore`: tài khoản dịch
+    vụ và board cũ vẫn nối, board có vé chờ `api` sống lại. Kết quả `allow` cache 1 phút (`authentication_settings.node_cache`).
+  - `/api/mqtt/auth` không ra internet: Traefik trả 404 cho mọi đường bắt đầu bằng `/api/mqtt`, không phân biệt hoa thường;
+    EMQX gọi `api:3000` trong mạng compose.
+  - **Gỡ vé** (`ADMIN`, `ENGINEER`, trên trang một board): xoá `ticketHash`, `prevTicketHash`, `ticketUsedAt`, đưa board về
+    `PENDING`, xoá cache xác thực của EMQX rồi đá phiên đang mở (`POST /api/v5/authentication/node_cache/reset`,
+    `DELETE /api/v5/clients/{deviceId}` bằng tài khoản dashboard). Board bị từ chối ba lần liền thì thử mã lô một lần, không
+    xoá vé, nên nó về "Chờ nhận" và được nhận lại; board tắt quá hạn vé cũng cần gỡ vé rồi nhận lại. Xoá board khỏi sổ cũng
+    xoá cache và đá phiên.
+  - Board cũ (B, C có dòng trong `users.csv`) nhận vé ở lần nối đầu bằng mật khẩu cũ; khi nó đã nối bằng vé (`ticketUsedAt`
+    có giá trị) thì dòng của nó trong `users.csv` hết dùng, chủ repo xoá khi tiện. App cứu hộ (§7.6) đọc cùng khoá NVS nên
+    nối bằng cùng vé.
+- **Dự án** (E16-T57, chủ repo 07/12). Một dự án là một dòng sản phẩm, như ghi nhật ký (board camera) hay nhà thông minh
+  (board nghe lệnh): `key` (chữ thường, như `journal`, `smarthome`), tên, mô tả, loại board và chip, bộ lệnh mặc định (không
+  bắt buộc), âm lượng mặc định. Firmware khai dự án lúc build (`APP_PROJECT_KEY` của Kconfig, mặc định theo loại board: C là
+  `journal`, B là `smarthome`) và báo trong `up/status` (`project`), nên board mới hiện ở "Chờ nhận" kèm dự án của nó; `api`
+  tạo dòng `Project` khi gặp `key` lạ, tên tạm là `key`, quản trị đặt lại. Nhận board (một, cả loạt, hay chủ tự liên kết)
+  thì board vào dự án nó báo, người nhận đổi được, và `api` gửi ngay mặc định của dự án: bộ lệnh, âm lượng (`SET_CONFIG`
+  `speak/volume`). Sửa mặc định thì trang dự án có nút gửi lại cho mọi board của dự án. Danh sách Thiết bị lọc theo dự án, số
+  đếm trong lựa chọn; tab Dự án của Thiết bị (`ADMIN`, `ENGINEER`) liệt kê dự án với số board, online, chờ nhận, có bản cập
+  nhật, và mặc định. Phát hành vẫn theo chip và loại board: một dự án một loại board, nên firmware đã đúng dự án. Nhóm board
+  vẫn dùng cho một phần của dự án (một khách, một nơi). `USER` không thấy dự án.
 - **Trạng thái trực tiếp.** Module `mqtt` của `api` nghe mọi `up/` bằng tài khoản `svc-api`, kiểm schema bằng code sinh từ
   `contracts/` (§10.15), cập nhật `Device` và `DeviceSnapshot`, ghi `DeviceEvent`, gộp `telemetry`, và đẩy thay đổi tới
   web qua socket.io. Trạng thái online theo `up/status` và LWT, như `host/live.py`.
@@ -6267,7 +6312,7 @@ trùng tên nó:
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
 |---|---|---|---|---|
 | Hôm nay | Tổng quan | — (`/overview`) | mọi vai | như trang chủ của face attendance (chủ repo 06/12: các thẻ chồng nhau, nửa số thẻ chỉ nói "không có gì"): một thẻ **Cần xem**, mỗi đống việc một tab mang số (Chờ nhận, Offline, Mẫu chờ duyệt, Job đang chạy; `USER` chỉ có Offline nên thẻ không có tab), tab đang mở là tất cả thẻ hiện, mặc định là tab đầu có việc, đầu thẻ dẫn tới cả danh sách khi còn hơn số dòng hiện; dưới nó Ảnh mới (bốn lần chụp mới nhất mọi board, hai trên điện thoại, mỗi ô ghi board); cột phải là Thiết bị (online, offline, chờ nhận, có bản cập nhật), mỗi số dẫn tới danh sách lọc theo nó |
-| Vận hành | Thiết bị | — (`/devices`) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận, có bản cập nhật), chip và nhóm, số đếm nằm trong lựa chọn; nhãn cập nhật trong cột Trạng thái (§10.10); chọn nhiều dòng để nhận cả loạt, thêm vào nhóm hay bỏ khỏi nhóm đang lọc (`DeviceGroup`) |
+| Vận hành | Thiết bị | Thiết bị (`/devices`) · Dự án (`/devices/projects`, chỉ `ADMIN`, `ENGINEER`, §10.6) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận, có bản cập nhật), chip và nhóm, số đếm nằm trong lựa chọn; nhãn cập nhật trong cột Trạng thái (§10.10); chọn nhiều dòng để nhận cả loạt, thêm vào nhóm hay bỏ khỏi nhóm đang lọc (`DeviceGroup`) |
 | | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, khoảng ngày, số đếm nằm trong lựa chọn; tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, dưới nó phụ đề có mốc giây (§10.8) trong một ô tự cuộn sau vài dòng, đoạn đang phát sáng lên và ô cuộn theo, bấm một đoạn thì tua tới đó, nút Xem hết, vì một lời 30 s là cả đoạn văn; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng nhãn ở `messages/`; `api` không giữ bảng ấy, nên web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
 | | Phát hành | — (`/releases`) | `ADMIN`, `ENGINEER` | sổ mọi bản firmware, ảnh model, ảnh thị giác do máy gửi (§10.10), mới trước, chỉ đọc, không nút tải lên; tìm theo phiên bản, board, máy, ghi chú, commit, lọc theo loại và chip; cột Đang chạy đếm board chạy đúng bản ấy; mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`, `make vision-release`. Cập nhật board không nằm ở đây mà ở Thiết bị (§10.10) |
 | Mẫu giọng | Thu mẫu | Việc thu (`/record`, trang con `/record/give`) · Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) · Người thu (`/speakers`) | `ADMIN`, `ENGINEER` (người thu là người dùng của board, chủ board thêm ở Cài đặt của trang board, rồi thu ở đó, E16-T27, E16-T53) | một mục cho mọi việc thu, các tab theo thứ tự làm (chủ repo 05/12: bốn mục rời bắt đi lòng vòng): các việc thu đang mở, mỗi board một dòng mở tại chỗ với người dùng có phần và tiến độ, bấm một người mở hộp nghe mẫu; tab Chờ duyệt và mục Thu mẫu ở thanh bên mang số mẫu chờ người nghe; Tất cả mẫu lọc thêm theo board; Người thu lọc theo phiếu, giới, vùng với số đếm trong từng lựa chọn, chọn nhiều người để rút phiếu cả loạt hay xoá giọng cả loạt (`ADMIN`, hộp hỏi lại nói rõ số người và không lấy lại được), không có nút thêm người: người thu chỉ vào sổ khi chủ board thêm họ ở Cài đặt › Người dùng trên trang board (chủ repo 05/12, 07/12; `POST /speakers` còn cho công cụ và e2e); bấm một người ở Người thu hay ở hộp nghe mẫu mở hộp của người ấy ngay trên trang (giọng, phiếu và rút phiếu, board đang thu, mẫu, sửa, xoá giọng; không thêm phiếu tay: phiếu là ô người thu tích khi chủ board thêm họ trên board, thêm lại là phiếu mới) chứ không sang trang khác (chủ repo 05/12: nhảy trang khó thao tác), Giao thu mở trang con chọn nhiều board và thu gì, cột phải có cách thu và số mẫu chờ người nghe (§10.7); hộp `review` để nghe mẫu máy chưa chắc và duyệt hàng loạt; sổ mọi mẫu, lọc theo câu, nguồn, người nói, trạng thái; người thu, cả người dùng chủ board thêm trên board, lọc theo phiếu, giới, vùng, phiếu đồng ý, xoá giọng theo yêu cầu |
@@ -6483,8 +6528,8 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 - Số điện thoại, email và địa chỉ của một tài khoản là dữ liệu cá nhân: `ADMIN` và chính người ấy xem đủ; `ENGINEER` chỉ
   thấy tên và một cách liên lạc (email, không có thì số điện thoại) của chủ board để hỗ trợ; địa chỉ không hiện ở trang
   nào khác. Nhật ký kiểm toán giữ tên đăng nhập như giữ email, ghi địa chỉ đổi mà không ghi nó.
-- Board ở pha máy chủ xác thực qua `api` như face attendance §7.3–§7.4: EMQX hỏi `POST /mqtt/auth`, vé thiết bị là JWT,
-  client ID bằng username; tài khoản `svc-*` ở bảng nội bộ. Pha demo giữ `users.csv` (§4.7).
+- Board xác thực qua `api` (§10.6, Tài khoản board): EMQX hỏi `POST /api/mqtt/auth` trước, vé thiết bị là JWT, client ID
+  bằng username; tài khoản `svc-*`, `srhost` và board cũ ở bảng nội bộ nạp từ `users.csv` (§4.7).
 - Tiếng lệnh lúc học giọng (§3.17): chỉ gửi khi chủ board bật học giọng kèm phiếu cho cả nhà; giữ tới khi xoá tay, kể cả
   nhóm chưa đặt tên (chủ repo 04/12). Chủ board nghe và xoá được mọi câu của board mình, quản trị cũng vậy. Phiếu của một
   người cho cả nhà, gồm khách, có đủ với Nghị định 13/2023 không là việc pháp lý còn kiểm 🔬 (E11-T2).
