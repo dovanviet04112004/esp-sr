@@ -91,7 +91,7 @@ export function DatasetRecord({ id, children }: { id: string; children: (parts: 
                   }),
                 ],
                 [t("kinds"), rule.kinds.length ? rule.kinds.map((one) => t(`kind_${one}`)).join(", ") : t("all")],
-                [t("sources"), rule.sources.length ? rule.sources.map((one) => t(`source_${one}`)).join(", ") : t("all")],
+                ...(rule.sources.length ? [[t("sources"), rule.sources.map((one) => t(`source_${one}`)).join(", ")] as [string, string]] : []),
                 [t("phrases"), rule.phrases.length ? rule.phrases.map((one) => one.text).join(", ") : t("all")],
                 [t("speakersPick"), rule.speakers.length ? rule.speakers.map((one) => one.code).join(", ") : t("all")],
                 [t("days"), rule.from || rule.to ? `${rule.from ? day(rule.from) : "…"} – ${rule.to ? day(rule.to) : "…"}` : t("all")],

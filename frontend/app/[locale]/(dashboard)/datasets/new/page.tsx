@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { DATASET_KEYS, DATASET_ROLES, useRoleLine, type DatasetDetail, type DatasetPreview, type SampleSource } from "@/components/datasets/shared";
+import { DATASET_KEYS, DATASET_ROLES, useRoleLine, type DatasetDetail, type DatasetPreview } from "@/components/datasets/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import type { PhraseKind, PhraseRow, SpeakerRow } from "@/components/samples/shared";
 import { BottomBar } from "@/components/ui/bottom-bar";
@@ -26,7 +26,6 @@ import type { Page } from "@/lib/socket";
 // The api's own rule for a name, so the folder <name>_v<N> fits what a worker accepts.
 const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 const KINDS: PhraseKind[] = ["WAKE", "COMMAND"];
-const SOURCES: SampleSource[] = ["BROWSER", "BOARD"];
 const PICK_MAX = 200;
 const PERCENT = 100;
 
@@ -41,7 +40,6 @@ interface Draft {
   kinds: string[];
   phrases: Choice[];
   speakers: Choice[];
-  sources: string[];
   from: string;
   to: string;
   valPct: string;
@@ -54,7 +52,6 @@ const EMPTY: Draft = {
   kinds: [],
   phrases: [],
   speakers: [],
-  sources: [],
   from: "",
   to: "",
   valPct: "",
@@ -191,7 +188,6 @@ function NewDataset() {
         value: one.id,
         label: one.code,
       })),
-      sources: held.rule.sources,
       from: held.rule.from ?? "",
       to: held.rule.to ?? "",
       valPct: String(Math.round(held.valShare * PERCENT)),
@@ -210,7 +206,6 @@ function NewDataset() {
     ...(draft.kinds.length ? { kinds: draft.kinds } : {}),
     ...(draft.phrases.length ? { phraseIds: draft.phrases.map((one) => one.value) } : {}),
     ...(draft.speakers.length ? { speakerIds: draft.speakers.map((one) => one.value) } : {}),
-    ...(draft.sources.length ? { sources: draft.sources } : {}),
     ...(draft.from ? { from: draft.from } : {}),
     ...(draft.to ? { to: draft.to } : {}),
     ...(val !== undefined ? { valShare: val } : {}),
@@ -325,25 +320,6 @@ function NewDataset() {
               {KINDS.map((one) => (
                 <Select.Option key={one} value={one}>
                   {t(`kind_${one}`)}
-                </Select.Option>
-              ))}
-            </Select>
-            <Select
-              label={t("sources")}
-              multiple
-              value={draft.sources}
-              placeholder={t("all")}
-              onValueChange={(next) =>
-                set({
-                  sources: (next as string[] | null) ?? [],
-                })
-              }
-              renderValue={(held: string[]) => (held.length ? held.map((one) => t(`source_${one}` as never)).join(", ") : t("all"))}
-              className="w-full"
-            >
-              {SOURCES.map((one) => (
-                <Select.Option key={one} value={one}>
-                  {t(`source_${one}`)}
                 </Select.Option>
               ))}
             </Select>
