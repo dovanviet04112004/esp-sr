@@ -817,6 +817,18 @@ yên sát cửa sổ, 44 bản `up/sensors`:
   100. Đợt trôi 15:27–15:28 cho tốc độ 0,9–1 m/s nhiều bản liền: tốc độ của module ở đây đi theo vị trí nó tính ra.
 - Kết luận: ba bản liền từ 0,8 m/s quá nhạy sát cửa sổ. Đổi sang trung vị 10 bản, ngưỡng 1 m/s (KẾ HOẠCH §3.19).
 
+### 4.30 Firmware 0.1.10: trung vị 10 tốc độ từ 1 m/s (E15-T46, 07/12)
+
+15:44:14 web mời 0.1.10 (`419a03d6`), `DONE` 15:44:53, 39 s sau. Board khởi động vào đứng yên; gai 1,2 m/s lúc khởi động
+không còn đẩy nó sang đang đi. 11,5 phút nằm yên sát cửa sổ, 15:44:50–15:56:29, 81 bản `up/sensors`:
+
+- `speedCmS`: trung vị 0, 95% dưới 80, cao nhất 162 cm/s; 5 bản từ 80.
+- Đang đi nhầm một lần, 15:47:38–15:48:12: tốc độ trên 1 m/s phần lớn 10 giây, mà bản thô chỉ cách chỗ đang giữ 6,4 → 14,3 m.
+  Trung vị đã giữ 158 s bị bỏ, giữ lại từ đầu lúc 15:48:12.
+- Từ 15:48:12 đứng yên liền; lúc 15:56:29 ghim cách trung vị nhiều ngày 2,3 m. Thẻ Cảm biến hiện "Di chuyển: Đứng yên 7 phút".
+- Kết luận: tốc độ một mình không đủ, kể cả trung vị. Chỉ tin tốc độ khi bản giữ đã cách chỗ giữ quá `gps.moved_m` 50 m
+  (KẾ HOẠCH §3.19): cả hai đợt nhầm của 0.1.9 và 0.1.10 chỉ trôi tới ~14 m.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
