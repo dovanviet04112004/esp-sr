@@ -373,7 +373,8 @@ board sau 10 s. Cầu đang phục vụ board kia thì `make board-detach` trư�
 ### 2.2 Bảng chân
 
 Chân GPIO khai ở **đúng hai chỗ**: bảng này và `firmware/components/bsp_board/include/app_config.h`,
-sửa cùng một commit (CLAUDE.md §1.3).
+sửa cùng một commit (CLAUDE.md §1.3). Ngay dưới các chân, `APP_PINS` của chính file ấy gọi tên từng chân một lần nữa để
+board báo bảng chân và linh kiện của nó trong `up/hardware` (§10.6, Phần cứng của board); thêm chân là thêm cả dòng ở đó.
 
 | Chức năng | GPIO | Trạng thái | Ghi chú |
 |---|---|---|---|
@@ -3068,6 +3069,7 @@ contracts/
 │                                  #   theo loại board (§10.6, Tính năng của board)
 ├── schema/                        # JSON Schema — viết một lần, sinh ra C và Python
 │   ├── status.schema.json         #   online/offline, kèm LWT
+│   ├── hardware.schema.json       #   linh kiện, chân và driver lên được không, mỗi lần nối (§10.6)
 │   ├── heartbeat.schema.json
 │   ├── telemetry.schema.json
 │   ├── event.schema.json
@@ -5051,6 +5053,7 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | Topic | Chiều | QoS | Retained | Schema | Nhịp |
 |---|---|---|---|---|---|
 | `sr/{deviceId}/up/status` | lên | 1 | có | `status` | lúc nối; LWT `offline` |
+| `sr/{deviceId}/up/hardware` | lên | 1 | có | `hardware` | lúc nối, sau `status`: linh kiện, chân, driver lên được không (§10.6) |
 | `sr/{deviceId}/up/heartbeat` | lên | 0 | không | `heartbeat` | 30 s |
 | `sr/{deviceId}/up/telemetry` | lên | 0 | không | `telemetry` | 1 s, mỗi bản 10 mẫu 100 ms |
 | `sr/{deviceId}/up/event` | lên | 1 | không | `event` | khi có: thức, lệnh, từ chối, lỗi |
@@ -5533,6 +5536,14 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   đếm trong lựa chọn; tab Dự án của Thiết bị (`ADMIN`, `ENGINEER`) liệt kê dự án với số board, online, chờ nhận, có bản cập
   nhật, và mặc định. Phát hành vẫn theo chip và loại board: một dự án một loại board, nên firmware đã đúng dự án. Nhóm board
   vẫn dùng cho một phần của dự án (một khách, một nơi). `USER` không thấy dự án.
+- **Phần cứng của board** (E16-T59, chủ repo 07/12). Board tự báo nó gồm gì và cắm ở chân nào, như tính năng: firmware gửi
+  `up/hardware` (retained, mỗi lần nối; tách khỏi `up/status` để trạng thái và tin will nhỏ) gồm chip, loại board, flash,
+  PSRAM, mỗi linh kiện một dòng (loại, mẫu, số lượng, các chân nó dùng, và lúc khởi động driver của nó lên được không:
+  micro và loa qua I2S, camera, thẻ SD, GPS qua UART, IMU và ADC trả lời địa chỉ I2C), và bảng chân dựng từ `APP_PINS`
+  (§2.2), nên báo luôn khớp firmware đang chạy. Linh kiện của mỗi loại board khai một lần ở `bsp_board`, cạnh chân của nó.
+  `api` giữ bản mới nhất ở `DeviceSnapshot.hardware`; trang board có thẻ Phần cứng cho `ADMIN`, `ENGINEER`: bảng linh kiện
+  (khai mà driver không lên thì đỏ) và bảng chân. Một loại board là một cấu hình phần cứng: bản OTA theo chip và loại board
+  (§10.10), nên board khác linh kiện là một loại board khác.
 - **Tính năng của board** (E16-T58, chủ repo 07/12). Board làm được gì là do firmware nó chạy, nên board tự báo và mọi phía
   đọc một danh sách: `contracts/features.yaml` là danh sách đóng các khoá, mỗi khoá kèm các tuỳ chọn Kconfig phải bật để có
   nó. `voice` (từ đánh thức, lệnh nói, kiểm người nói; luôn có), `camera` (chụp ảnh, mục nhật ký có lời ghi chú, nhận diện;
