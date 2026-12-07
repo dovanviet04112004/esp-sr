@@ -159,17 +159,17 @@ function NotesSummary({ releases }: { releases: NotedRelease[] }) {
   );
 }
 
-function useFleet(groupId?: string) {
+function useFleet(projectId?: string) {
   return useQuery({
-    queryKey: [...ROLLOUT_KEYS.fleet, groupId ?? ""],
-    queryFn: () => api<FleetTarget[]>(groupId ? `/rollouts/fleet?groupId=${groupId}` : "/rollouts/fleet"),
+    queryKey: [...ROLLOUT_KEYS.fleet, projectId ?? ""],
+    queryFn: () => api<FleetTarget[]>(projectId ? `/rollouts/fleet?projectId=${projectId}` : "/rollouts/fleet"),
   });
 }
 
 /** The device list's Bản mới nhất card, as face attendance's kiosk list holds it: the newest of each chip and board, how
- *  many boards run something older, and one button for the whole fleet; with the list filtered to a group, for that
- *  group's boards alone (KEHOACH 10.10). */
-export function LatestReleasesCard({ group }: { group?: { id: string; name: string } }) {
+ *  many boards run something older, and one button for the whole fleet; with the list filtered to a project, for that
+ *  project's boards alone (KEHOACH 10.10). */
+export function LatestReleasesCard({ project }: { project?: { id: string; name: string } }) {
   const t = useTranslations("rollouts");
   const r = useTranslations("releases");
   const common = useTranslations("common");
@@ -177,7 +177,7 @@ export function LatestReleasesCard({ group }: { group?: { id: string; name: stri
   const partName = usePartName();
   const notice = useOfferNotice();
   const notify = useNotify();
-  const fleet = useFleet(group?.id);
+  const fleet = useFleet(project?.id);
   const phone = usePhone();
   const [asking, setAsking] = useState(false);
   const targets = fleet.data ?? [];
@@ -190,7 +190,7 @@ export function LatestReleasesCard({ group }: { group?: { id: string; name: stri
   const parts = (one: FleetTarget) => [one.firmware, one.models, one.vision].filter((part): part is NotedRelease => part !== null);
   const newest = targets.flatMap(parts);
   const go = useMutation({
-    mutationFn: () => api<OfferResult>("/rollouts/update", { method: "POST", json: group ? { groupId: group.id } : {} }),
+    mutationFn: () => api<OfferResult>("/rollouts/update", { method: "POST", json: project ? { projectId: project.id } : {} }),
     onSuccess: (result) => {
       notice(result);
       setAsking(false);
@@ -203,7 +203,7 @@ export function LatestReleasesCard({ group }: { group?: { id: string; name: stri
     offline > 0 ? t("standOffline", { count: offline }) : null,
     blocked > 0 ? t("standBlocked", { count: blocked }) : null,
   ].filter(Boolean);
-  const pressLabel = group ? t("updateGroup", { count: behind }) : t("updateAll", { count: behind });
+  const pressLabel = project ? t("updateProject", { count: behind }) : t("updateAll", { count: behind });
 
   return (
     <AsideCard
@@ -214,11 +214,11 @@ export function LatestReleasesCard({ group }: { group?: { id: string; name: stri
         </Link>
       }
     >
-      {group ? <p className="m-0 mb-2 text-sm text-pretty text-kumo-subtle">{t("latestOfGroup", { name: group.name })}</p> : null}
+      {project ? <p className="m-0 mb-2 text-sm text-pretty text-kumo-subtle">{t("latestOfProject", { name: project.name })}</p> : null}
       {!fleet.data ? (
         <SkeletonLine minWidth={40} maxWidth={80} />
       ) : targets.length === 0 ? (
-        <p className="m-0 text-pretty text-kumo-subtle">{group ? t("latestGroupEmpty") : t("latestEmpty")}</p>
+        <p className="m-0 text-pretty text-kumo-subtle">{project ? t("latestProjectEmpty") : t("latestEmpty")}</p>
       ) : (
         <div className="flex flex-col gap-3">
           {targets.map((one) => (
@@ -248,7 +248,7 @@ export function LatestReleasesCard({ group }: { group?: { id: string; name: stri
       )}
       <LayerDialog.Alert open={asking} onOpenChange={(open) => (open ? null : setAsking(false))} dismissDisabled={go.isPending}>
         <LayerDialog.Content closeLabel={common("close")}>
-          <LayerDialog.Title>{group ? t("updateGroupTitle", { name: group.name }) : t("updateAllTitle")}</LayerDialog.Title>
+          <LayerDialog.Title>{project ? t("updateProjectTitle", { name: project.name }) : t("updateAllTitle")}</LayerDialog.Title>
           <LayerDialog.Description>{t("updateAllAsk", { count: behind })}</LayerDialog.Description>
           <LayerDialog.Body>
             <div className="flex flex-col gap-3">

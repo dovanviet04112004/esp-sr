@@ -10,7 +10,6 @@ import { useCommandSets } from "@/components/commands/send-set";
 import { CHIP_NAME, useDeviceColumns } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { StylePicker, TakesPicker, useSampleWords, type SampleStyle, type WorkRow } from "@/components/samples/shared";
-import { useGroups } from "@/components/devices/group-dialogs";
 import { useWorkSize } from "@/components/speakers/board-work";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
@@ -22,7 +21,7 @@ import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link, useRouter } from "@/i18n/navigation";
 import { api, ApiError } from "@/lib/api";
 import { useFault } from "@/lib/fault";
-import { SAMPLE_KEYS, type DeviceRow, type Page } from "@/lib/socket";
+import { SAMPLE_KEYS, useDeviceCounts, type DeviceRow, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
@@ -30,7 +29,7 @@ const kPage = 50;
 const kBatchMax = 500;
 const kPageMax = 200;
 const kSecondsPerMinute = 60;
-const DEFAULTS = { q: "", show: "", chip: "", group: "", device: "" };
+const DEFAULTS = { q: "", show: "", project: "", chip: "", device: "" };
 const PHRASES = ["ALL", "WAKE", "COMMAND"] as const;
 type Phrases = (typeof PHRASES)[number];
 
@@ -75,11 +74,11 @@ function filterOf(url: typeof DEFAULTS): URLSearchParams {
   if (url.show) {
     filter.set("show", url.show);
   }
+  if (url.project) {
+    filter.set("project", url.project);
+  }
   if (url.chip) {
     filter.set("chip", url.chip);
-  }
-  if (url.group) {
-    filter.set("group", url.group);
   }
   return filter;
 }
@@ -138,7 +137,7 @@ function GiveWork() {
   const seen = preview.data;
   const work: Work = { phrases, styles: styles ?? seen?.styles ?? [], takes: takes ?? seen?.takes ?? 1 };
   const ready = seen !== undefined && countOf(seen, phrases) > 0 && work.styles.length > 0;
-  const groups = useGroups(true);
+  const counts = useDeviceCounts();
   useCrumb(t("crumb"));
 
   useEffect(() => {
@@ -189,7 +188,7 @@ function GiveWork() {
       );
     },
   };
-  const filtered = url.q !== "" || url.show !== "" || url.chip !== "" || url.group !== "";
+  const filtered = url.q !== "" || url.show !== "" || url.project !== "" || url.chip !== "";
   const total = first?.total ?? 0;
   const loadedAll = rows !== undefined && rows.length >= total;
   const allLoadedChosen = rows !== undefined && rows.length > 0 && rows.every((one) => chosen.has(one.deviceId));
@@ -228,15 +227,15 @@ function GiveWork() {
               onChange: (next) => setUrl({ show: next }),
               items: { "": devicesT("showAll"), online: devicesT("online"), offline: devicesT("offline") },
             },
-            { key: "chip", label: devicesT("chip"), value: url.chip, onChange: (next) => setUrl({ chip: next }), items: { "": devicesT("chipAll"), ...CHIP_NAME } },
             {
-              key: "group",
-              label: devicesT("group"),
-              value: url.group,
-              onChange: (next) => setUrl({ group: next }),
-              items: { "": devicesT("groupAll"), ...Object.fromEntries((groups.data ?? []).map((one) => [one.id, one.name])) },
+              key: "project",
+              label: devicesT("project"),
+              value: url.project,
+              onChange: (next) => setUrl({ project: next }),
+              items: { "": devicesT("projectAll"), ...Object.fromEntries((counts.data?.projects ?? []).map((one) => [one.id, one.name])) },
               searchable: true,
             },
+            { key: "chip", label: devicesT("chip"), value: url.chip, onChange: (next) => setUrl({ chip: next }), items: { "": devicesT("chipAll"), ...CHIP_NAME } },
           ]}
         />
         {allLoadedChosen && !loadedAll && !everyOne ? (

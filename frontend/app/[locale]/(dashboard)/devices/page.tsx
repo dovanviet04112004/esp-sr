@@ -5,8 +5,6 @@ import {
   ArrowSquareOutIcon,
   CheckCircleIcon,
   CheckIcon,
-  FolderMinusIcon,
-  FolderPlusIcon,
   PaperPlaneTiltIcon,
   PencilSimpleIcon,
 } from "@phosphor-icons/react";
@@ -15,7 +13,6 @@ import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { SendSet, useCommandSets } from "@/components/commands/send-set";
-import { AddToGroup, GroupCard, useDropFromGroup, useGroups } from "@/components/devices/group-dialogs";
 import { AcceptDevices, EditDevices } from "@/components/devices/owner-dialogs";
 import { BoardLinks, CHIP_NAME, useDeviceColumns } from "@/components/devices/shared";
 import { DataTable, type RowAction } from "@/components/tables/data-table";
@@ -31,7 +28,7 @@ import { DEVICE_KEYS, FEW_DEVICES, useDeviceCounts, useFewDevices, useLinkState,
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
-const DEFAULTS = { q: "", show: "", project: "", chip: "", commandSetId: "", group: "" };
+const DEFAULTS = { q: "", show: "", project: "", chip: "", commandSetId: "" };
 const LINK_TONE: Record<LinkState, Tone> = { connecting: "idle", live: "good", down: "waiting" };
 
 function pageOf(filter: URLSearchParams, skip: number, take: number): Promise<Page<DeviceRow>> {
@@ -55,11 +52,7 @@ function DevicesList() {
   const [taking, setTaking] = useState<DeviceRow[] | null>(null);
   const [editing, setEditing] = useState<DeviceRow[] | null>(null);
   const [sendingTo, setSendingTo] = useState<string[] | null>(null);
-  const [grouping, setGrouping] = useState<string[] | null>(null);
   const sets = useCommandSets(staff);
-  const groups = useGroups(staff);
-  const group = groups.data?.find((one) => one.id === url.group);
-  const drop = useDropFromGroup(group, () => setChosen(new Set()));
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -83,9 +76,6 @@ function DevicesList() {
   if (url.commandSetId) {
     filter.set("commandSetId", url.commandSetId);
   }
-  if (url.group) {
-    filter.set("group", url.group);
-  }
   const key = filter.toString();
   useEffect(() => setChosen(new Set()), [key]);
 
@@ -106,7 +96,8 @@ function DevicesList() {
   const rows = devices.data?.pages.flatMap((page) => page.rows);
   const first = devices.data?.pages[0];
   const tally = counts.data;
-  const filtered = url.q !== "" || url.show !== "" || url.project !== "" || url.chip !== "" || url.commandSetId !== "" || url.group !== "";
+  const project = tally?.projects.find((one) => one.id === url.project);
+  const filtered = url.q !== "" || url.show !== "" || url.project !== "" || url.chip !== "" || url.commandSetId !== "";
   const onlyWaiting = url.show === "pending" && url.q === "" && url.chip === "";
 
   const actionsOf = (row: DeviceRow): RowAction[] =>
@@ -129,7 +120,6 @@ function DevicesList() {
         aside={
           staff ? (
             <>
-              {group ? <GroupCard group={group} onGone={() => setUrl({ group: "" })} /> : null}
               <AsideCard title={waiting.data && waiting.data.total > 0 ? t("waitingTitle", { count: waiting.data.total }) : t("statusPENDING")}>
                 <Few held={waiting.data} clear={t("waitingNone")}>
                   <Button variant="secondary" size="sm" icon={CheckIcon} className="self-start" onClick={() => setUrl({ show: "pending" })}>
@@ -137,7 +127,7 @@ function DevicesList() {
                   </Button>
                 </Few>
               </AsideCard>
-              <LatestReleasesCard group={group} />
+              <LatestReleasesCard project={project} />
             </>
           ) : undefined
         }
@@ -196,15 +186,6 @@ function DevicesList() {
                     items: { "": t("setAll"), ...Object.fromEntries((sets.data?.rows ?? []).map((one) => [one.id, one.name])) },
                     searchable: true,
                   },
-                  {
-                    key: "group",
-                    label: t("group"),
-                    value: url.group,
-                    onChange: (next: string) => setUrl({ group: next }),
-                    items: { "": t("groupAll"), ...Object.fromEntries((groups.data ?? []).map((one) => [one.id, one.name])) },
-                    counts: groups.data ? Object.fromEntries(groups.data.map((one) => [one.id, one.boards])) : undefined,
-                    searchable: true,
-                  },
                 ]
               : []),
           ]}
@@ -241,19 +222,6 @@ function DevicesList() {
                     {t("sendSetMany", { count: active.length })}
                   </Button>
                 ) : null}
-                <Button variant="secondary" icon={FolderPlusIcon} onClick={() => setGrouping(picked.map((row) => row.deviceId))}>
-                  {t("groupAddMany", { count: picked.length })}
-                </Button>
-                {group ? (
-                  <Button
-                    variant="secondary"
-                    icon={FolderMinusIcon}
-                    loading={drop.isPending}
-                    onClick={() => drop.mutate(picked.map((row) => row.deviceId))}
-                  >
-                    {t("groupDropMany", { count: picked.length, name: group.name })}
-                  </Button>
-                ) : null}
                 <Button variant="secondary" icon={PencilSimpleIcon} onClick={() => setEditing(picked)}>
                   {t("editMany", { count: picked.length })}
                 </Button>
@@ -285,7 +253,6 @@ function DevicesList() {
       {staff && sendingTo ? (
         <SendSet deviceIds={sendingTo} open onOpenChange={(open) => !open && setSendingTo(null)} onDone={() => setChosen(new Set())} />
       ) : null}
-      {staff && grouping ? <AddToGroup deviceIds={grouping} onClose={() => setGrouping(null)} onDone={() => setChosen(new Set())} /> : null}
       {staff && editing ? (
         <EditDevices chosen={editing} open onOpenChange={(open) => !open && setEditing(null)} onDone={() => setChosen(new Set())} />
       ) : null}
