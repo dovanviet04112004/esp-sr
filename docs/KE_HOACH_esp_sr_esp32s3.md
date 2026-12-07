@@ -5976,7 +5976,8 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   bộ chọn một chạm (Tất cả, câu đánh thức, câu lệnh), ô câu chỉ đưa câu của loại ấy, và mỗi câu, mỗi người nói kèm số mẫu đã
   nhận. Tên điền sẵn theo loại câu (`voice`, `wake`, `command`) tới khi người dùng gõ tên của mình, nên trang hiện trước ngay
   lúc mở: tổng và từng vai số bản thu, người nói, giờ, cùng số bản thu bị bỏ kèm lý do, và tỉ lệ mặc định hiện mờ trong ô tỉ
-  lệ (chủ repo 07/12: phần chọn mẫu phải tiện). Bấm Đóng băng thì web chụp đúng tập ấy: không có bản nháp, dataset sinh ra đã đóng băng và không bao giờ sửa;
+  lệ (chủ repo 07/12: phần chọn mẫu phải tiện). Nút Huỷ và Đóng băng nằm ngay dưới phần xem trước, ở cột phải khi trang đủ
+  rộng và sau phần xem trước khi cột phải xuống dưới, nên không bấm được Đóng băng trước khi thấy con số. Bấm Đóng băng thì web chụp đúng tập ấy: không có bản nháp, dataset sinh ra đã đóng băng và không bao giờ sửa;
   muốn khác thì tạo bản mới. Tên chữ thường; mỗi lần tạo cùng tên là phiên bản kế (`v1`, `v2`…), thư mục của nó
   `<tên>_v<N>`. Lời ghi chú (§10.8) và kho đã nhập chọn được theo cùng đường, cùng luật vai và nguồn chữ.
 - **Chia theo người nói** (§1.3). Người nói xếp theo sha256 của `<tên>:<mã người nói>`; mỗi người lần lượt nhận vai đầu
