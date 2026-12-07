@@ -8,7 +8,7 @@ import { Prisma, type JobStatus } from "@prisma/client";
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { metered, MinioService } from "../../common/storage/minio.service.js";
-import { NotZipError, unsafeEntries, zipIndex } from "../../common/storage/zip-index.js";
+import { NotZipError, unsafeEntries, zipEntryBytes, zipIndex, type ZipEntry } from "../../common/storage/zip-index.js";
 import { storedZip, ZipTooLargeError, type ZipMember } from "../../common/storage/zip-write.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
@@ -40,6 +40,15 @@ const HELD = { createdBy: { select: { name: true } }, job: { select: { status: t
 const MS_PER_S = 1000;
 const NOTES_DIR = "notes";
 const NOTES_LIST = "metadata.tsv";
+// The listing the import layout reads at the corpus root, and the most of it the api reads to check it (KEHOACH 10.9).
+const LISTING = "metadata.tsv";
+const LISTING_MAX_BYTES = 67_108_864;
+const LISTING_COLUMNS = ["file", "text"];
+const WINDOWS_DRIVE = /^[A-Za-z]:/;
+
+function outside(path: string): boolean {
+  return path.startsWith("/") || WINDOWS_DRIVE.test(path) || path.includes("\\") || path.split("/").includes("..");
+}
 // The import layout reads metadata.tsv as tab-separated text without quoting (KEHOACH 10.9).
 const NOTES_HEADER = "file\ttext\tspeaker\ttext_source\n";
 
@@ -316,7 +325,46 @@ export class ImportsService {
     if (!entries.some((entry) => !entry.directory && AUDIO.test(entry.name))) {
       throw new BadRequestException("IMPORT_EMPTY");
     }
+    await this.listingChecked(key, entries);
     return entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+  }
+
+  // The root metadata.tsv as the import layout will read it: UTF-8, file and text, every file inside and in the zip, words on each row.
+  private async listingChecked(key: string, entries: ZipEntry[]): Promise<void> {
+    const listing = entries.find((entry) => entry.name === LISTING);
+    if (!listing) {
+      return;
+    }
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(await zipEntryBytes(this.minio, IMPORT_BUCKET, key, listing, LISTING_MAX_BYTES));
+    } catch (error) {
+      throw error instanceof NotZipError ? new BadRequestException("IMPORT_NOT_ZIP") : new BadRequestException("IMPORT_LISTING_ENCODING");
+    }
+    const [head = "", ...rows] = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+    const columns = head.split("\t").map((one) => one.trim());
+    const fileAt = columns.indexOf("file");
+    const textAt = columns.indexOf("text");
+    if (!LISTING_COLUMNS.every((one) => columns.includes(one))) {
+      throw new BadRequestException("IMPORT_LISTING_COLUMNS");
+    }
+    const held = new Set(entries.filter((entry) => !entry.directory).map((entry) => entry.name));
+    for (const row of rows) {
+      if (row.trim() === "") {
+        continue;
+      }
+      const cells = row.split("\t");
+      const file = (cells[fileAt] ?? "").replace(/^\.\//, "");
+      if (outside(file)) {
+        throw new BadRequestException("IMPORT_LISTING_UNSAFE");
+      }
+      if (!held.has(file)) {
+        throw new BadRequestException("IMPORT_LISTING_MISSING");
+      }
+      if ((cells[textAt] ?? "").trim() === "") {
+        throw new BadRequestException("IMPORT_LISTING_TEXT");
+      }
+    }
   }
 
   // The table import-screen wrote, item, seconds and reason, read into the import once (KEHOACH 10.9).

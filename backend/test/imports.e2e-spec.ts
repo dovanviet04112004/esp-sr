@@ -232,6 +232,28 @@ describe("corpus imports, uploaded or on the server, screened by a worker (e2e)"
     assert.equal((await as("engineer").post(`/api/imports/${made.id}/screen`)).body.message, "IMPORT_NO_ZIP");
   });
 
+  it("reads a zip's metadata.tsv as the import layout will, and refuses one that names what is not there", async () => {
+    const made = await make("UPLOAD", "SPEECH");
+    const audio = { "clips/a.wav": Buffer.from("RIFF a"), "clips/b.wav": Buffer.from("RIFF b") };
+    const listed = (text: string | Buffer) => zipOf({ ...audio, "metadata.tsv": Buffer.isBuffer(text) ? text : Buffer.from(text, "utf8") });
+    const cases: [Buffer, string][] = [
+      [listed("path\twords\nclips/a.wav\tbật đèn\n"), "IMPORT_LISTING_COLUMNS"],
+      [listed("file\ttext\n../a.wav\tbật đèn\n"), "IMPORT_LISTING_UNSAFE"],
+      [listed("file\ttext\nclips/c.wav\tbật đèn\n"), "IMPORT_LISTING_MISSING"],
+      [listed("file\ttext\nclips/a.wav\t \n"), "IMPORT_LISTING_TEXT"],
+      [listed(Buffer.from([0x66, 0x69, 0x6c, 0x65, 0x09, 0x74, 0x65, 0x78, 0x74, 0x0a, 0xff, 0xfe, 0x0a])), "IMPORT_LISTING_ENCODING"],
+    ];
+    for (const [body, code] of cases) {
+      const sent = await sendZip(made.id, body);
+      assert.equal(sent.status, 400, `${code}: ${sent.text}`);
+      assert.equal(sent.body.message, code);
+    }
+    assert.equal(await zipsUnder(made.name), 0, "a refused listing leaves no zip");
+    // Negative control: the same corpus with a right listing, ./ and CRLF as editors write them, is taken.
+    const good = await sendZip(made.id, listed("file\ttext\tspeaker\r\n./clips/a.wav\tbật đèn\tspk_a\r\nclips/b.wav\ttắt quạt\tspk_b\r\n"));
+    assert.equal(good.status, 200, good.text);
+  });
+
   it("refuses a name twice, and anyone but ADMIN and ENGINEER", async () => {
     const made = await make("SERVER");
     const twice = await as("admin").post("/api/imports").send({ name: made.name, kind: "RIR", source: "x", license: "y", way: "SERVER" });
