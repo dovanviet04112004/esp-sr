@@ -10,14 +10,13 @@ import {
 import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
 import { randomInt } from "node:crypto";
 
-import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { deviceCmdSchema, type DeviceCmdPayload } from "../../common/generated/device_cmd.js";
+import type { Feature } from "../../common/generated/features.js";
 import type { StatusPayload } from "../../common/generated/status.js";
 import { CLOCK_WINDOW_S } from "../../common/generated/vision.js";
-import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS, type AuditAction } from "../audit/audit-actions.js";
@@ -26,6 +25,7 @@ import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 import { SpeakersService } from "../speakers/speakers.service.js";
 import { DEVICE_HANDED_OVER } from "./devices.feed.js";
+import { featuresOf } from "./features.js";
 import type { CaptureMode, SentView, WebPinView } from "./dto/device.dto.js";
 
 const MS_PER_S = 1000;
@@ -44,7 +44,6 @@ function newPin(): string {
 export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(BoardOps.name);
   private timer: NodeJS.Timeout | undefined;
-  private readonly pageBoards: Set<string>;
 
   constructor(
     private readonly db: PrismaService,
@@ -53,10 +52,7 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly audit: AuditService,
     private readonly speakers: SpeakersService,
     private readonly bus: EventEmitter2,
-    config: ConfigService<Env, true>,
-  ) {
-    this.pageBoards = new Set(config.get("RECORDING_BOARDS", { infer: true }).split(","));
-  }
+  ) {}
 
   onApplicationBootstrap(): void {
     this.timer = setInterval(() => void this.tick(), CLOCK_WINDOW_S * MS_PER_S);
@@ -76,20 +72,22 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  /** Make the PIN of a board whose kind has a page follow its owner and tell the board (KEHOACH 10.7): one while it has an
-   *  owner, none without. online: the board has just said ONLINE, so it is told again even when it was told before;
+  /** Make the PIN of a board with a page follow its owner and tell the board (KEHOACH 10.7): one while it has an owner,
+   *  none without. online: the board has just said ONLINE, so it is told again even when it was told before;
    *  handedOver: the owner changed, so an old PIN goes and the new owner gets one the last never saw. */
   async syncPin(deviceId: string, { online = false, handedOver = false } = {}): Promise<void> {
-    const pageKinds = [...this.pageBoards];
     if (handedOver) {
       await this.db.device.updateMany({ where: { deviceId, webPin: { not: null } }, data: { webPin: null, webPinSent: false } });
     }
+    const page = await this.hasPage(deviceId);
+    if (page) {
+      await this.db.device.updateMany({
+        where: { deviceId, status: "ACTIVE", ownerId: { not: null }, webPin: null },
+        data: { webPin: newPin(), webPinSent: false },
+      });
+    }
     await this.db.device.updateMany({
-      where: { deviceId, status: "ACTIVE", ownerId: { not: null }, webPin: null, board: { in: pageKinds } },
-      data: { webPin: newPin(), webPinSent: false },
-    });
-    await this.db.device.updateMany({
-      where: { deviceId, webPin: { not: null }, OR: [{ ownerId: null }, { status: "PENDING" }, { board: null }, { board: { notIn: pageKinds } }] },
+      where: { deviceId, webPin: { not: null }, ...(page ? { OR: [{ ownerId: null }, { status: "PENDING" }] } : {}) },
       data: { webPin: null, webPinSent: false },
     });
     await this.sendPin(deviceId, online);
@@ -110,11 +108,11 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** A new PIN for the board's page, which ends the sessions opened with the old one. */
   async renewPin(deviceId: string, viewer: Viewer): Promise<WebPinView> {
-    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, board: true, ownerId: true } });
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, board: true, features: true, ownerId: true } });
     if (!device || device.status !== "ACTIVE") {
       throw new NotFoundException("DEVICE_NOT_FOUND");
     }
-    if (!device.board || !this.pageBoards.has(device.board)) {
+    if (!featuresOf(device).includes("board_page")) {
       throw new ConflictException("BOARD_NO_PAGE");
     }
     if (!device.ownerId) {
@@ -132,9 +130,9 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
   private async sendPin(deviceId: string, online = false): Promise<boolean> {
     const device = await this.db.device.findUnique({
       where: { deviceId },
-      select: { status: true, board: true, online: true, webPin: true, webPinSent: true },
+      select: { status: true, board: true, features: true, online: true, webPin: true, webPinSent: true },
     });
-    if (!device || device.status !== "ACTIVE" || !device.board || !this.pageBoards.has(device.board)) {
+    if (!device || device.status !== "ACTIVE" || !featuresOf(device).includes("board_page")) {
       return false;
     }
     if (!online && (!device.online || device.webPinSent)) {
@@ -151,7 +149,7 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async capture(deviceId: string, mode: CaptureMode, viewer: Viewer): Promise<SentView> {
-    return this.order(deviceId, { op: "CAPTURE", captureMode: mode }, viewer, AUDIT_ACTIONS.DEVICE_CAPTURE, { mode });
+    return this.order(deviceId, { op: "CAPTURE", captureMode: mode }, viewer, AUDIT_ACTIONS.DEVICE_CAPTURE, { mode }, "camera");
   }
 
   async setTime(deviceId: string, viewer: Viewer): Promise<SentView> {
@@ -160,16 +158,16 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** The owner's volume from afar, through the server's SET_CONFIG path (KEHOACH 10.6). */
   async setVolume(deviceId: string, value: number, viewer: Viewer): Promise<SentView> {
-    return this.order(deviceId, { op: "SET_CONFIG", key: "speak/volume", value }, viewer, AUDIT_ACTIONS.DEVICE_VOLUME, { value });
+    return this.order(deviceId, { op: "SET_CONFIG", key: "speak/volume", value }, viewer, AUDIT_ACTIONS.DEVICE_VOLUME, { value }, "speaker");
   }
 
   /** A Wi-Fi order from afar to a board with a page; the password, if any, goes to the board alone, never to the audit. */
   async wifi(deviceId: string, order: "SCAN" | "JOIN" | "FORGET", viewer: Viewer, ssid?: string, password?: string): Promise<SentView> {
-    const device = await this.db.device.findUnique({ where: { deviceId }, select: { board: true } });
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { board: true, features: true } });
     if (!device) {
       throw new NotFoundException("DEVICE_NOT_FOUND");
     }
-    if (!device.board || !this.pageBoards.has(device.board)) {
+    if (!featuresOf(device).includes("board_page")) {
       throw new ConflictException("BOARD_NO_PAGE");
     }
     const command: DeviceCmdPayload =
@@ -187,14 +185,18 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     viewer: Viewer,
     action: AuditAction,
     meta: Prisma.InputJsonObject,
+    needs?: Feature,
   ): Promise<SentView> {
     const checked = deviceCmdSchema.safeParse(command);
     if (!checked.success) {
       throw new BadRequestException({ message: "VALIDATION_FAILED", fields: [...new Set(checked.error.issues.map((one) => String(one.path[0] ?? "op")))] });
     }
-    const device = await this.db.device.findUnique({ where: { deviceId }, select: { online: true } });
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { online: true, board: true, features: true } });
     if (!device) {
       throw new NotFoundException("DEVICE_NOT_FOUND");
+    }
+    if (needs && !featuresOf(device).includes(needs)) {
+      throw new ConflictException("FEATURE_MISSING");
     }
     // down/cmd is neither retained nor queued for an absent board, so an order to one offline would vanish unseen.
     if (!device.online) {
@@ -203,6 +205,11 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mqtt.send("cmd", deviceId, checked.data);
     await this.audit.record({ actorId: viewer.userId, action, subject: AUDIT_SUBJECTS.DEVICE, subjectId: deviceId, meta });
     return { sentAt: new Date().toISOString() };
+  }
+
+  private async hasPage(deviceId: string): Promise<boolean> {
+    const device = await this.db.device.findUnique({ where: { deviceId }, select: { board: true, features: true } });
+    return device !== null && featuresOf(device).includes("board_page");
   }
 
   private async handClock(deviceId: string): Promise<void> {

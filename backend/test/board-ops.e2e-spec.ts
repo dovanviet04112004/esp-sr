@@ -26,7 +26,7 @@ describe("orders to one board on down/cmd and the server's clock (e2e)", () => {
   let db: PrismaService;
   let mqtt: MqttService;
   const run = randomUUID().slice(0, 8);
-  const boards = { online: `sr-t7o-${run}`, offline: `sr-t7f-${run}`, others: `sr-t7x-${run}` };
+  const boards = { online: `sr-t7o-${run}`, offline: `sr-t7f-${run}`, others: `sr-t7x-${run}`, bare: `sr-t7b-${run}` };
   const users = {} as Record<Who, { id: string; token: string }>;
   const sent: { topic: string; deviceId: string; payload: DeviceCmdPayload }[] = [];
 
@@ -59,8 +59,9 @@ describe("orders to one board on down/cmd and the server's clock (e2e)", () => {
     await db.device.createMany({
       data: [
         { deviceId: boards.online, status: "ACTIVE", online: true, ownerId: users.owner.id, board: "C" },
-        { deviceId: boards.offline, status: "ACTIVE", online: false, ownerId: users.owner.id },
+        { deviceId: boards.offline, status: "ACTIVE", online: false, ownerId: users.owner.id, board: "C" },
         { deviceId: boards.others, status: "ACTIVE", online: true, ownerId: users.other.id },
+        { deviceId: boards.bare, status: "ACTIVE", online: true, ownerId: users.owner.id, board: "B" },
       ],
     });
   });
@@ -145,7 +146,9 @@ describe("orders to one board on down/cmd and the server's clock (e2e)", () => {
     assert.equal(trail.length, 4);
     assert.ok(!JSON.stringify(trail.map((one) => one.meta)).includes("bi-mat-123"), "the Wi-Fi password never reaches the audit");
     assert.equal((await as("other").post(`/api/devices/${boards.online}/wifi/scan`)).status, 404, "another person's board answers as missing");
-    assert.equal((await as("owner").post(`/api/devices/${boards.offline}/wifi/scan`)).body.message, "BOARD_NO_PAGE");
+    assert.equal((await as("owner").post(`/api/devices/${boards.bare}/wifi/scan`)).body.message, "BOARD_NO_PAGE");
+    assert.equal((await as("owner").post(`/api/devices/${boards.bare}/volume`).send({ value: 50 })).body.message, "FEATURE_MISSING");
+    assert.equal((await as("owner").post(`/api/devices/${boards.bare}/capture`).send({ mode: "PHOTO" })).body.message, "FEATURE_MISSING");
     assert.equal((await as("owner").post(`/api/devices/${boards.offline}/volume`).send({ value: 50 })).body.message, "DEVICE_OFFLINE");
 
     const told = {

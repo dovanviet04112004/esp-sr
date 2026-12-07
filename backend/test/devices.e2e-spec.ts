@@ -126,11 +126,21 @@ describe("device registry and the live feed (e2e)", () => {
     assert.equal(await db.deviceEvent.count({ where: { deviceId: board } }), 0);
   });
 
-  it("takes the chip, board and models a board reports over the ones typed in, and keeps its health fields", async () => {
+  it("takes the chip, board, models and features a board reports, and keeps its health fields", async () => {
     await send("heartbeat", { ...heartbeat(), chip: "esp32s3", board: "C", chipTempC: 47, resetReason: "PANIC", i2sReadErrors: 2, coreLoadPct: [61, 34] });
-    await send("status", { deviceId: board, state: "ONLINE", fw: "1.4.3", chip: "esp32s3", board: "C", models: "img-0badc0de", lastOtaResult: "OK" });
+    await send("status", {
+      deviceId: board,
+      state: "ONLINE",
+      fw: "1.4.3",
+      chip: "esp32s3",
+      board: "C",
+      models: "img-0badc0de",
+      lastOtaResult: "OK",
+      features: ["voice", "camera", "radio"],
+    });
     const device = await db.device.findUnique({ where: { deviceId: board }, include: { snapshot: true } });
     assert.deepEqual([device?.chip, device?.board, device?.fwVersion, device?.modelsVersion], ["esp32s3", "C", "1.4.3", "img-0badc0de"]);
+    assert.deepEqual(device?.features, ["voice", "camera"], "a key the api does not know is dropped");
     assert.equal((device?.snapshot?.heartbeat as { chipTempC?: number } | null)?.chipTempC, 47);
     assert.equal((device?.snapshot?.status as { lastOtaResult?: string } | null)?.lastOtaResult, "OK");
     assert.equal(await send("heartbeat", { ...heartbeat(), resetReason: "SOMETIMES" }), true, "a reason off the contract is dropped");
@@ -141,10 +151,10 @@ describe("device registry and the live feed (e2e)", () => {
   it("takes a batch of waiting boards in at once and gives them an owner", async () => {
     const res = await as("engineer")
       .post("/api/devices/accept")
-      .send({ deviceIds: [board], ownerId: users.owner.id, chip: "esp32s3", board: "C" });
+      .send({ deviceIds: [board], ownerId: users.owner.id });
     assert.equal(res.status, 200, res.text);
-    const taken = (res.body as { status: string; chip: string; board: string }[])[0];
-    assert.deepEqual([taken?.status, taken?.chip, taken?.board], ["ACTIVE", "esp32s3", "C"]);
+    const taken = (res.body as { status: string; chip: string; board: string; features: string[] }[])[0];
+    assert.deepEqual([taken?.status, taken?.chip, taken?.board, taken?.features], ["ACTIVE", "esp32s3", "C", ["voice", "camera"]]);
     assert.ok((await ids("owner", `search=${board}`)).includes(board));
     assert.ok(!(await ids("stranger", `search=${board}`)).includes(board));
     assert.equal((await as("stranger").get(`/api/devices/${board}`)).body.message, "DEVICE_NOT_FOUND");
@@ -188,11 +198,17 @@ describe("device registry and the live feed (e2e)", () => {
     assert.equal(cleared.body.name, null);
   });
 
-  it("refuses a chip the model images are not built for, naming the field", async () => {
-    const res = await as("engineer").post("/api/devices").send({ items: [{ deviceId: listed[1], chip: "esp32" }] });
-    assert.equal(res.status, 400);
-    assert.equal(res.body.message, "VALIDATION_FAILED");
-    assert.deepEqual(res.body.fields, ["items.0.chip"]);
+  it("refuses a chip or a board kind typed in, since only the board reports them", async () => {
+    const added = await as("engineer").post("/api/devices").send({ items: [{ deviceId: listed[1], chip: "esp32s3" }] });
+    assert.equal(added.status, 400);
+    assert.equal(added.body.message, "VALIDATION_FAILED");
+    assert.deepEqual(added.body.fields, ["items.0.chip"]);
+    const edited = await request(app.getHttpServer())
+      .patch(`/api/devices/${listed[1]}`)
+      .set("Authorization", `Bearer ${users.engineer.token}`)
+      .send({ board: "C" });
+    assert.equal(edited.status, 400);
+    assert.deepEqual(edited.body.fields, ["board"]);
   });
 
   it("marks the board OFFLINE when its last will arrives", async () => {
@@ -239,15 +255,29 @@ describe("device registry and the live feed (e2e)", () => {
     assert.equal(counts.all, (await as("owner").get("/api/devices")).body.total);
   });
 
-  it("gives many boards one chip at once, staff only and only boards that exist", async () => {
+  it("reads the features of a board whose firmware predates the list from its kind, and adds them up for each viewer", async () => {
+    const legacy = await as("engineer").get(`/api/devices/${listed[0]}`);
+    assert.deepEqual(legacy.body.features, [], "a board that never spoke has none");
+    await mqtt.ingest(`sr/${listed[0]}/up/status`, Buffer.from(JSON.stringify({ deviceId: listed[0], state: "ONLINE", board: "B" })), false);
+    const older = await as("engineer").get(`/api/devices/${listed[0]}`);
+    assert.deepEqual(older.body.features, ["voice", "ota"]);
+    const counts = await as("owner").get("/api/devices/counts");
+    assert.deepEqual(counts.body.features, ["voice", "camera", "ota"], "the owner's two boards between them");
+    assert.deepEqual((await as("stranger").get("/api/devices/counts")).body.features, [], "a viewer without boards has none");
+    const recording = await ids("engineer", `search=${run}&recording=true`);
+    assert.deepEqual(recording, [], "neither board reports samples");
+  });
+
+  it("gives many boards one owner at once, staff only and only boards that exist", async () => {
     const res = await as("engineer")
       .post("/api/devices/update-many")
-      .send({ deviceIds: [board, listed[0], `sr-none-${run}`], chip: "esp32s31" });
+      .send({ deviceIds: [listed[0], `sr-none-${run}`], ownerId: null });
     assert.equal(res.status, 200, res.text);
-    assert.deepEqual(res.body.updated, [board, listed[0]].sort());
-    const rows = await db.device.findMany({ where: { deviceId: { in: [board, listed[0]] } } });
-    assert.ok(rows.every((one) => one.chip === "esp32s31"));
-    assert.equal((await as("owner").post("/api/devices/update-many").send({ deviceIds: [board], chip: "esp32s3" })).status, 403);
+    assert.deepEqual(res.body.updated, [listed[0]]);
+    assert.equal((await db.device.findUniqueOrThrow({ where: { deviceId: listed[0] } })).ownerId, null);
+    assert.equal((await as("owner").post("/api/devices/update-many").send({ deviceIds: [board], ownerId: null })).status, 403);
+    const typed = await as("engineer").post("/api/devices/update-many").send({ deviceIds: [board], chip: "esp32s3" });
+    assert.equal(typed.status, 400, "a chip is the board's to report");
     const empty = await as("engineer").post("/api/devices/update-many").send({ deviceIds: [board] });
     assert.equal(empty.body.message, "NOTHING_TO_CHANGE");
   });

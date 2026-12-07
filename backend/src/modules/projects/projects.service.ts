@@ -68,8 +68,6 @@ export class ProjectsService {
     const data = {
       name: patch.name?.trim(),
       description: patch.description === null ? null : patch.description?.trim(),
-      board: patch.board,
-      chip: patch.chip,
       commandSetId: patch.commandSetId,
       volumePercent: patch.volumePercent,
     };

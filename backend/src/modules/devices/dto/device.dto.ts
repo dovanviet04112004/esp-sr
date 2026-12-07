@@ -21,6 +21,7 @@ import {
 } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
+import { FEATURES, type Feature } from "../../../common/generated/features.js";
 import { EMAIL_MAX } from "../../auth/dto/auth.dto.js";
 
 // The deviceId pattern of contracts/schema/status.schema.json: the broker's username for that board.
@@ -149,6 +150,14 @@ export class DeviceView {
   @ApiPropertyOptional({ type: DeviceProjectView, nullable: true, description: "Dự án của board (KẾ HOẠCH §10.6); USER luôn nhận null" })
   project!: DeviceProjectView | null;
 
+  @ApiProperty({
+    enum: FEATURES,
+    isArray: true,
+    description: "Board làm được gì: khoá nó báo trong up/status, firmware cũ thì theo loại board (KẾ HOẠCH §10.6)",
+    example: ["voice", "camera", "sensors"],
+  })
+  features!: Feature[];
+
   @ApiPropertyOptional({ nullable: true, description: "version của bộ lệnh đã gửi: giờ Unix lúc gửi, tính bằng giây", example: 1796350000 })
   commandsVersion!: number | null;
 
@@ -223,16 +232,6 @@ export class DeviceEntryDto {
   @MinLength(3)
   @MaxLength(EMAIL_MAX)
   owner?: string;
-
-  @ApiPropertyOptional(CHIP_DOC)
-  @IsOptional()
-  @IsIn(CHIPS)
-  chip?: string;
-
-  @ApiPropertyOptional(BOARD_DOC)
-  @IsOptional()
-  @Matches(BOARD)
-  board?: string;
 }
 
 export class AddDevicesDto {
@@ -274,16 +273,6 @@ export class AcceptDevicesDto {
   @IsUUID()
   ownerId?: string;
 
-  @ApiPropertyOptional(CHIP_DOC)
-  @IsOptional()
-  @IsIn(CHIPS)
-  chip?: string;
-
-  @ApiPropertyOptional(BOARD_DOC)
-  @IsOptional()
-  @Matches(BOARD)
-  board?: string;
-
   @ApiPropertyOptional({
     format: "uuid",
     description: "Dự án cả loạt vào; không gửi thì mỗi board vào dự án nó báo trong up/status (KẾ HOẠCH §10.6)",
@@ -306,16 +295,6 @@ export class UpdateDeviceDto {
   @IsOptional()
   @IsUUID()
   ownerId?: string | null;
-
-  @ApiPropertyOptional(CHIP_DOC)
-  @IsOptional()
-  @IsIn(CHIPS)
-  chip?: string;
-
-  @ApiPropertyOptional(BOARD_DOC)
-  @IsOptional()
-  @Matches(BOARD)
-  board?: string;
 
   @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Dự án mới; null bỏ dự án", example: "7a1c3e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b" })
   @IsOptional()
@@ -366,7 +345,7 @@ export class ListDevicesDto extends OffsetPageDto {
   project?: string;
 
   @ApiPropertyOptional({
-    description: "true: chỉ board thu mẫu được, đã trong sổ và có loại board trong RECORDING_BOARDS của api (KẾ HOẠCH §10.7)",
+    description: "true: chỉ board thu mẫu được: đã trong sổ và có tính năng samples (KẾ HOẠCH §10.6, §10.7)",
     example: true,
   })
   @IsOptional()
@@ -415,6 +394,14 @@ export class DeviceCountsView {
 
   @ApiProperty({ type: () => [ProjectCountView], description: "Số board của mỗi dự án có board, cho lựa chọn của bộ lọc; rỗng với USER" })
   projects!: ProjectCountView[];
+
+  @ApiProperty({
+    enum: FEATURES,
+    isArray: true,
+    description: "Hợp tính năng của mọi board người gọi được thấy, để web chỉ hiện mục menu có board dùng được",
+    example: ["voice", "camera"],
+  })
+  features!: Feature[];
 }
 
 export class ProjectCountView extends DeviceProjectView {
@@ -434,16 +421,6 @@ export class UpdateDevicesDto {
   @IsOptional()
   @IsUUID()
   ownerId?: string | null;
-
-  @ApiPropertyOptional(CHIP_DOC)
-  @IsOptional()
-  @IsIn(CHIPS)
-  chip?: string;
-
-  @ApiPropertyOptional(BOARD_DOC)
-  @IsOptional()
-  @Matches(BOARD)
-  board?: string;
 }
 
 export class UpdatedDevicesView {

@@ -140,7 +140,7 @@ export class DevicesController {
     summary: "Bảo board chụp một ảnh, hay ghi một mục nhật ký có lời ghi chú; ảnh nào board cũng nhận diện",
     description:
       "USER chỉ ra lệnh được cho board của mình. Board offline trả DEVICE_OFFLINE: down/cmd không giữ lại để gửi sau. Board không có " +
-      "camera bỏ qua lệnh; camera đang bận thì board báo ERROR VISION_BUSY ở sự kiện. Lần chụp về trang Ảnh khi đủ phần (KẾ HOẠCH §10.6).",
+      "tính năng camera trả FEATURE_MISSING; camera đang bận thì board báo ERROR VISION_BUSY ở sự kiện. Lần chụp về trang Ảnh khi đủ phần (KẾ HOẠCH §10.6).",
   })
   @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
@@ -155,8 +155,8 @@ export class DevicesController {
   @ApiOperation({
     summary: "Đổi mã PIN của trang board: mã 6 số mới, phiên mở bằng mã cũ trên trang board kết thúc",
     description:
-      "Quản trị, kỹ sư và chủ board. api gửi SET_CONFIG web/pin khi board online, không thì gửi khi board online lại. Loại board không có " +
-      "trang thu mẫu (RECORDING_BOARDS) thì BOARD_NO_PAGE; board chưa có chủ thì BOARD_NO_OWNER, vì mã chỉ có khi board có chủ " +
+      "Quản trị, kỹ sư và chủ board. api gửi SET_CONFIG web/pin khi board online, không thì gửi khi board online lại. Board không có " +
+      "tính năng board_page thì BOARD_NO_PAGE; board chưa có chủ thì BOARD_NO_OWNER, vì mã chỉ có khi board có chủ " +
       "(KẾ HOẠCH §10.7). Một dòng kiểm toán device.web_pin.",
   })
   @ApiOkResponse({ type: WebPinView, description: "Mã mới và đã tới board chưa" })
@@ -204,7 +204,7 @@ export class DevicesController {
     summary: "Đổi âm lượng của board từ xa",
     description:
       "Chủ board và quản trị. Gửi SET_CONFIG speak/volume; board áp dụng, kêu một tiếng ở mức mới và báo mức đang chạy ở volumePercent " +
-      "của heartbeat (KẾ HOẠCH §10.6). Board offline thì DEVICE_OFFLINE.",
+      "của heartbeat (KẾ HOẠCH §10.6). Board offline thì DEVICE_OFFLINE; board không có tính năng speaker thì FEATURE_MISSING.",
   })
   @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
@@ -218,7 +218,7 @@ export class DevicesController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: "Bảo board quét Wi-Fi từ xa",
-    description: "Chủ board và quản trị, chỉ board có trang (RECORDING_BOARDS), không thì BOARD_NO_PAGE. Kết quả về up/wifi, đẩy qua socket (KẾ HOẠCH §10.6).",
+    description: "Chủ board và quản trị, chỉ board có tính năng board_page, không thì BOARD_NO_PAGE. Kết quả về up/wifi, đẩy qua socket (KẾ HOẠCH §10.6).",
   })
   @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
   @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)

@@ -69,8 +69,6 @@ export const envSchema = z
       .regex(/^(NORMAL|LOUD|SOFT|LOW_PITCH|HIGH_PITCH|FAR|NEAR)(,(NORMAL|LOUD|SOFT|LOW_PITCH|HIGH_PITCH|FAR|NEAR))*$/)
       .default("NORMAL,LOUD,SOFT,FAR,NEAR"),
     SAMPLE_TAKES: z.coerce.number().int().min(1).max(10).default(1),
-    // The kinds of board whose own page records samples: the card path of a journal entry needs the camera board (KEHOACH 10.7).
-    RECORDING_BOARDS: z.string().regex(/^[A-Za-z0-9_-]{1,16}(,[A-Za-z0-9_-]{1,16})*$/).default("C"),
     // A sample's CER up to the first is accepted, from the second rejected, between waits for a person (KEHOACH 10.8);
     // both stand until labelled samples are scored.
     SAMPLE_ACCEPT_CER: z.coerce.number().min(0).max(1).default(0.2),

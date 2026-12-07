@@ -99,6 +99,8 @@ model Device {
   /// esp32s3 or esp32s31, set by hand until the board reports it (KEHOACH 10.5)
   chip             String?
   board            String?
+  /// The keys of contracts/features.yaml the board last reported; empty for firmware older than the list (KEHOACH 10.6)
+  features         String[]            @default([])
   /// The product line it belongs to (KEHOACH 10.6): the one it reports while waiting or without one, then the accepter's
   projectId        String?
   fwVersion        String?

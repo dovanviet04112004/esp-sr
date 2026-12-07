@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from "class-validator";
+import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf } from "class-validator";
 
-import { BOARD, CHIPS, DeviceCommandSetView } from "../../devices/dto/device.dto.js";
+import { CHIPS, DeviceCommandSetView } from "../../devices/dto/device.dto.js";
 
 const NAME_MAX = 64;
 const NOTE_MAX = 500;
@@ -20,10 +20,10 @@ export class ProjectView {
   @ApiPropertyOptional({ nullable: true, description: "Mô tả ngắn", example: "Board camera ghi nhật ký đồng ruộng" })
   description!: string | null;
 
-  @ApiPropertyOptional({ nullable: true, description: "Loại board của dự án, như B hay C", example: "C" })
+  @ApiPropertyOptional({ nullable: true, description: "Loại board của dự án, theo board đầu tiên báo dự án ấy, như B hay C", example: "C" })
   board!: string | null;
 
-  @ApiPropertyOptional({ enum: CHIPS, nullable: true, description: "Chip của board trong dự án", example: "esp32s3" })
+  @ApiPropertyOptional({ enum: CHIPS, nullable: true, description: "Chip của board trong dự án, theo board đầu tiên báo dự án ấy", example: "esp32s3" })
   chip!: string | null;
 
   @ApiPropertyOptional({ type: DeviceCommandSetView, nullable: true, description: "Bộ lệnh mặc định gửi cho board vừa được nhận" })
@@ -59,18 +59,6 @@ export class UpdateProjectDto {
   @IsString()
   @MaxLength(NOTE_MAX)
   description?: string | null;
-
-  @ApiPropertyOptional({ nullable: true, description: "Loại board; null bỏ", example: "C" })
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null)
-  @Matches(BOARD)
-  board?: string | null;
-
-  @ApiPropertyOptional({ enum: CHIPS, nullable: true, description: "Chip; null bỏ", example: "esp32s3" })
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null)
-  @IsIn(CHIPS)
-  chip?: string | null;
 
   @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Bộ lệnh mặc định; null bỏ", example: "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b" })
   @IsOptional()

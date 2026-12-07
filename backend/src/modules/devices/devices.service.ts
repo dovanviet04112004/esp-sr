@@ -10,6 +10,7 @@ import type { SensorsPayload } from "../../common/generated/sensors.js";
 import type { SpeakerRosterPayload } from "../../common/generated/speaker_roster.js";
 import type { StatusPayload } from "../../common/generated/status.js";
 import type { TelemetryPayload } from "../../common/generated/telemetry.js";
+import { isFeature } from "../../common/generated/features.js";
 import type { WifiStatePayload } from "../../common/generated/wifi_state.js";
 import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -41,6 +42,7 @@ import {
 } from "./dto/device.dto.js";
 import { BoardOps } from "./board-ops.service.js";
 import { BoardTickets } from "./board-tickets.service.js";
+import { featuresOf, unionOf, withFeature } from "./features.js";
 import { BOARD_FEED, DEVICE_ACCEPTED, type BoardFeed, type DeviceAccepted } from "./devices.feed.js";
 
 const EVENTS_SHOWN = 12;
@@ -49,7 +51,7 @@ const MS_PER_S = 1000;
 // A handler that throws reaches the bridge, which retries the message rather than lose it (KEHOACH 10.6).
 const LOUD = { suppressErrors: false } as const;
 
-type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | "modelsVersion" | "visionVersion" | "chip" | "board" | "ip">;
+type Touched = Pick<Prisma.DeviceUncheckedCreateInput, "online" | "fwVersion" | "modelsVersion" | "visionVersion" | "chip" | "board" | "ip" | "features">;
 
 /** What a status or heartbeat says of the board itself; a value the board reports wins over one typed by hand (KEHOACH 10.5). */
 function reported(payload: { chip?: string; board?: string; models?: string; vision?: string }): Touched {
@@ -124,6 +126,7 @@ function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
     commandsSentAt: device.commandsSentAt?.toISOString() ?? null,
     commandsBehind: device.commandSet !== null && (device.commandsSentAt === null || device.commandsSentAt < device.commandSet.updatedAt),
     commandsRefusal: device.commandsRefusal,
+    features: featuresOf(device),
     update,
   };
 }
@@ -137,7 +140,6 @@ function plainView(view: DeviceView): DeviceView {
 export class DevicesService {
   private readonly log = new Logger(DevicesService.name);
   private readonly otaWaitMs: number;
-  private readonly recordingBoards: string[];
 
   constructor(
     private readonly db: PrismaService,
@@ -149,7 +151,6 @@ export class DevicesService {
     config: ConfigService<Env, true>,
   ) {
     this.otaWaitMs = config.get("OTA_WAIT_SECONDS", { infer: true }) * MS_PER_S;
-    this.recordingBoards = config.get("RECORDING_BOARDS", { infer: true }).split(",");
   }
 
   /** One page of the boards this viewer may see, waiting ones first, matched and filtered in SQL (KEHOACH 10.12). */
@@ -164,7 +165,7 @@ export class DevicesService {
         query.commandSetId ? { commandSetId: query.commandSetId } : {},
         query.group ? { groups: { some: { groupId: query.group } } } : {},
         query.project && viewer.role !== "USER" ? { projectId: query.project } : {},
-        query.recording ? { status: "ACTIVE", board: { in: this.recordingBoards } } : {},
+        query.recording ? { status: "ACTIVE", ...withFeature("samples") } : {},
         named ? { deviceId: { in: named } } : {},
       ],
     };
@@ -183,12 +184,13 @@ export class DevicesService {
 
   /** How many boards stand in each state and on each chip, for the filter's choices and the menu's waiting count. */
   async counts(viewer: Viewer): Promise<DeviceCountsView> {
-    const [grouped, update, projects] = await Promise.all([
+    const [grouped, update, projects, kinds] = await Promise.all([
       this.db.device.groupBy({ by: ["status", "online", "chip"], where: this.seen(viewer), _count: { _all: true } }),
       this.behind().then((ids) => this.db.device.count({ where: { AND: [this.seen(viewer), { id: { in: ids } }] } })),
       viewer.role === "USER"
         ? []
         : this.db.project.findMany({ orderBy: [{ name: "asc" }, { key: "asc" }], select: { id: true, key: true, name: true, _count: { select: { devices: true } } } }),
+      this.db.device.findMany({ where: this.seen(viewer), distinct: ["features", "board"], select: { features: true, board: true } }),
     ]);
     const counts: DeviceCountsView = {
       all: 0,
@@ -198,6 +200,7 @@ export class DevicesService {
       update,
       chips: { esp32s3: 0, esp32s31: 0 },
       projects: projects.map(({ _count, ...project }) => ({ ...project, count: _count.devices })),
+      features: unionOf(kinds),
     };
     for (const row of grouped) {
       const many = row._count._all;
@@ -273,8 +276,6 @@ export class DevicesService {
         status: "ACTIVE" as const,
         name: item.name ?? null,
         ...(ownerId ? { ownerId } : {}),
-        ...(item.chip ? { chip: item.chip } : {}),
-        ...(item.board ? { board: item.board } : {}),
       };
       const was = await this.db.device.findUnique({ where: { deviceId: item.deviceId }, select: { ownerId: true } });
       const device = await this.db.device.upsert({
@@ -316,8 +317,6 @@ export class DevicesService {
       data: {
         status: "ACTIVE",
         ...(body.ownerId ? { ownerId: body.ownerId } : {}),
-        ...(body.chip ? { chip: body.chip } : {}),
-        ...(body.board ? { board: body.board } : {}),
         ...(body.projectId ? { projectId: body.projectId } : {}),
       },
     });
@@ -358,7 +357,7 @@ export class DevicesService {
     }
     const device = await this.db.device.update({
       where: { deviceId },
-      data: { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, chip: patch.chip, board: patch.board, projectId: patch.projectId },
+      data: { name: patch.name === null ? null : patch.name?.trim(), ownerId: patch.ownerId, projectId: patch.projectId },
       include: HELD,
     });
     await this.audit.record({
@@ -369,8 +368,6 @@ export class DevicesService {
       meta: trail(before, {
         name: patch.name === null ? null : patch.name?.trim(),
         ownerId: patch.ownerId,
-        chip: patch.chip,
-        board: patch.board,
         projectId: patch.projectId,
       }),
     });
@@ -382,7 +379,7 @@ export class DevicesService {
 
   /** Give many boards one owner, chip or board kind at once; only boards in the registry move, each audited. */
   async updateMany(body: UpdateDevicesDto, viewer: Viewer): Promise<UpdatedDevicesView> {
-    const patch = { ownerId: body.ownerId, chip: body.chip, board: body.board };
+    const patch = { ownerId: body.ownerId };
     if (Object.values(patch).every((value) => value === undefined)) {
       throw new BadRequestException("NOTHING_TO_CHANGE");
     }
@@ -434,7 +431,8 @@ export class DevicesService {
     // The broker's kept copy at start says how the board stood, not that it spoke now.
     const fw = message.payload.fw ? { fwVersion: message.payload.fw } : {};
     const at = online && message.payload.ip ? { ip: message.payload.ip } : {};
-    const touched = await this.touch(message, { online, ...fw, ...at, ...(online ? reported(message.payload) : {}) }, online && !message.retained);
+    const can = message.payload.features ? { features: message.payload.features.filter(isFeature) } : {};
+    const touched = await this.touch(message, { online, ...fw, ...at, ...can, ...(online ? reported(message.payload) : {}) }, online && !message.retained);
     const device = message.payload.project ? await this.place(touched, message.payload.project, message.payload) : touched;
     await this.snap(message.deviceId, { status: message.payload as unknown as Prisma.InputJsonValue, statusAt: message.receivedAt });
     this.announce("device", device);

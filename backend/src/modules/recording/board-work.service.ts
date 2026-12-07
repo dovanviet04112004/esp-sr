@@ -18,6 +18,7 @@ import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { DEVICE_HANDED_OVER } from "../devices/devices.feed.js";
+import { featuresOf } from "../devices/features.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 import { itemKey, NoticeItemsService } from "../notifications/notice-items.service.js";
@@ -119,7 +120,6 @@ function samePerson(speakers: Speaker[], fields: SignUp): Speaker | null {
 export class BoardWorkService {
   private readonly log = new Logger(BoardWorkService.name);
   private readonly seconds: number;
-  private readonly boards: Set<string>;
   private readonly styles: SampleStyle[];
   private readonly takes: number;
 
@@ -136,7 +136,6 @@ export class BoardWorkService {
     config: ConfigService<Env, true>,
   ) {
     this.seconds = Math.min(config.get("SAMPLE_MAX_SECONDS", { infer: true }), CONTRACT_MAX_SECONDS);
-    this.boards = new Set(config.get("RECORDING_BOARDS", { infer: true }).split(","));
     this.styles = config.get("SAMPLE_STYLES", { infer: true }).split(",") as SampleStyle[];
     this.takes = config.get("SAMPLE_TAKES", { infer: true });
   }
@@ -155,7 +154,7 @@ export class BoardWorkService {
       (
         await this.db.device.findMany({
           where: { deviceId: { in: body.deviceIds } },
-          select: { deviceId: true, name: true, status: true, board: true, ownerId: true },
+          select: { deviceId: true, name: true, status: true, board: true, features: true, ownerId: true },
         })
       ).map((one) => [one.deviceId, one]),
     );
@@ -170,7 +169,7 @@ export class BoardWorkService {
       const reason =
         !device || device.status !== "ACTIVE"
           ? "DEVICE_NOT_FOUND"
-          : !device.board || !this.boards.has(device.board)
+          : !featuresOf(device).includes("samples")
             ? "BOARD_NO_PAGE"
             : !device.ownerId
               ? "BOARD_NO_OWNER"
