@@ -4692,6 +4692,7 @@ typedef struct {
     char fw[33];
     char chip[14];
     char board[2];
+    char project[25];
     char models[33];
     char vision[33];
     char ip[16];
@@ -4699,6 +4700,7 @@ typedef struct {
     bool has_fw;
     bool has_chip;
     bool has_board;
+    bool has_project;
     bool has_models;
     bool has_vision;
     bool has_ip;
@@ -4745,6 +4747,13 @@ static inline bool status_from_json(const cJSON *root, status_t *out)
         if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->board)) { return false; }
         strcpy(out->board, item->valuestring);
         out->has_board = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "project");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->project)) { return false; }
+        strcpy(out->project, item->valuestring);
+        out->has_project = true;
     }
     item = cJSON_GetObjectItemCaseSensitive(root, "models");
     if (item == NULL) { item = NULL; }
@@ -4796,6 +4805,9 @@ static inline cJSON *status_to_json(const status_t *in)
     if (in->has_board) {
         cJSON_AddStringToObject(root, "board", in->board);
     }
+    if (in->has_project) {
+        cJSON_AddStringToObject(root, "project", in->project);
+    }
     if (in->has_models) {
         cJSON_AddStringToObject(root, "models", in->models);
     }
@@ -4834,6 +4846,10 @@ static inline void status_write(const status_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "board");
         gen_json_text(out, in->board);
     }
+    if (in->has_project) {
+        gen_json_key(out, &first, "project");
+        gen_json_text(out, in->project);
+    }
     if (in->has_models) {
         gen_json_key(out, &first, "models");
         gen_json_text(out, in->models);
@@ -4853,7 +4869,7 @@ static inline void status_write(const status_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_STATUS_TEXT_MAX_BYTES 285 // no string escaped
+#define GEN_STATUS_TEXT_MAX_BYTES 322 // no string escaped
 
 typedef enum {
     TELEMETRY_STATE_LISTEN = 0,

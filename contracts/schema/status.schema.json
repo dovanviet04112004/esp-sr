@@ -36,6 +36,12 @@
       "pattern": "^[A-Z]$",
       "maxLength": 1
     },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,23}$",
+      "maxLength": 24,
+      "description": "The product line the firmware was built for, as APP_PROJECT_KEY names it (KEHOACH 10.6)."
+    },
     "models": {
       "type": "string",
       "pattern": "^[0-9A-Za-z._+-]{1,32}$",

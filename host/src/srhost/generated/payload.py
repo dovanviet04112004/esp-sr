@@ -353,6 +353,7 @@ class Status(TypedDict):
     fw: NotRequired[str]
     chip: NotRequired[str]
     board: NotRequired[str]
+    project: NotRequired[str]
     models: NotRequired[str]
     vision: NotRequired[str]
     ip: NotRequired[str]
@@ -1162,6 +1163,11 @@ SCHEMAS: dict[str, dict] = {
                     'fw': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
                     'chip': {'type': 'string', 'pattern': '^esp32[a-z0-9]{0,8}$', 'maxLength': 13},
                     'board': {'type': 'string', 'pattern': '^[A-Z]$', 'maxLength': 1},
+                    'project': {'type': 'string',
+                                'pattern': '^[a-z][a-z0-9_]{1,23}$',
+                                'maxLength': 24,
+                                'description': 'The product line the firmware was built for, as APP_PROJECT_KEY '
+                                               'names it (KEHOACH 10.6).'},
                     'models': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
                     'vision': {'type': 'string', 'pattern': '^[0-9A-Za-z._+-]{1,32}$', 'maxLength': 32},
                     'ip': {'type': 'string', 'pattern': '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$', 'maxLength': 15},

@@ -11,6 +11,8 @@ export interface StatusPayload {
   fw?: string;
   chip?: string;
   board?: string;
+  /** The product line the firmware was built for, as APP_PROJECT_KEY names it (KEHOACH 10.6). */
+  project?: string;
   models?: string;
   vision?: string;
   ip?: string;
@@ -23,6 +25,7 @@ export const statusSchema = z.strictObject({
   fw: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
   chip: z.string().max(13).regex(new RegExp("^esp32[a-z0-9]{0,8}$", "u")).optional(),
   board: z.string().max(1).regex(new RegExp("^[A-Z]$", "u")).optional(),
+  project: z.string().max(24).regex(new RegExp("^[a-z][a-z0-9_]{1,23}$", "u")).optional(),
   models: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
   vision: z.string().max(32).regex(new RegExp("^[0-9A-Za-z._+-]{1,32}$", "u")).optional(),
   ip: z.string().max(15).regex(new RegExp("^[0-9]{1,3}(\\.[0-9]{1,3}){3}$", "u")).optional(),
