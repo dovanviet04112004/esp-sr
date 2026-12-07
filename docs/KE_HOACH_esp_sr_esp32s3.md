@@ -4196,7 +4196,8 @@ backend/
     ├── modules/
     │   ├── auth/                     # đăng nhập, phiên làm mới xoay vòng, khoá khi sai nhiều, vé mở tài liệu API
     │   ├── users/                    # tài khoản và vai, chỉ ADMIN; đổi vai, khoá, đặt lại mật khẩu cắt mọi phiên
-    │   ├── devices/                  # sổ thiết bị, chờ nhận, nhóm board, snapshot, telemetry gộp
+    │   ├── devices/                  # sổ thiết bị, chờ nhận, nhóm board, snapshot, telemetry gộp; vé broker của board và
+    │   │                             #   POST /mqtt/auth EMQX hỏi (board-tickets, mqtt-auth, §10.6)
     │   ├── claims/                   # link nhận máy: trả lời up/claim, xem, nhận, đăng ký sau link (§10.6)
     │   ├── captures/                 # lần chụp của board C: capture-intake nhận tệp và bản ghi từ mqtt, ghi bucket
     │   │                             #   captures và Capture rồi mới ack (§10.6); đọc, lọc, đếm, ảnh và ghi chú qua URL ký
@@ -5494,11 +5495,14 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
     bảng mà mật khẩu sai, nên board cũ đã đổi sang vé không nối được nếu bảng đứng trước. `api` trả `allow` khi vé đúng chữ
     ký, chưa hết hạn, `sub` bằng username, client ID bằng username, board `ACTIVE`, sha256 của vé bằng `ticketHash` hay
     `prevTicketHash`; hay khi mật khẩu là một mã lô còn nhận, client ID bằng username và board ở một trong ba trường hợp trên.
-    Mật khẩu không phải vé, không phải mã lô (tài khoản dịch vụ, board cũ) thì `ignore`, để bảng nội bộ trả lời; vé sai,
+    Username không đúng dạng `deviceId` firmware tự đặt (`sr-` và 12 chữ số hex thường của MAC, `sys_storage`) thì luôn
+    `ignore`, nên mã lô không bao giờ mở được tên của tài khoản dịch vụ (`srhost`, `svc-api`) hay một tên chứa ký tự đại
+    diện của topic. Mật khẩu không phải vé, không phải mã lô (board cũ) thì cũng `ignore`, để bảng nội bộ trả lời; vé sai,
     client ID lệch hay mã lô cho board đã nối bằng vé thì `deny`. `api` chết thì tầng `http` thành `ignore`: tài khoản dịch
     vụ và board cũ vẫn nối, board có vé chờ `api` sống lại. Kết quả `allow` cache 1 phút (`authentication_settings.node_cache`).
-  - `/api/mqtt/auth` không ra internet: Traefik trả 404 cho mọi đường bắt đầu bằng `/api/mqtt`, không phân biệt hoa thường;
-    EMQX gọi `api:3000` trong mạng compose.
+  - `/api/mqtt/auth` không ra internet: Traefik không đưa đường nào bắt đầu bằng `/api/mqtt` (không phân biệt hoa thường) tới
+    `api`, nên nó rơi xuống `web` và nhận 404; `api` cũng trả 404 cho yêu cầu có `X-Forwarded-For`, dấu Traefik luôn để lại.
+    EMQX gọi `api:3001` trong mạng compose.
   - **Gỡ vé** (`ADMIN`, `ENGINEER`, trên trang một board): xoá `ticketHash`, `prevTicketHash`, `ticketUsedAt`, đưa board về
     `PENDING`, xoá cache xác thực của EMQX rồi đá phiên đang mở (`POST /api/v5/authentication/node_cache/reset`,
     `DELETE /api/v5/clients/{deviceId}` bằng tài khoản dashboard). Board bị từ chối ba lần liền thì thử mã lô một lần, không
