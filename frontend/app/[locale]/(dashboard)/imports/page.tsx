@@ -16,6 +16,7 @@ import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api, sendFile } from "@/lib/api";
 import { useFault } from "@/lib/fault";
+import { IMPORT_NAME, importNameOf } from "@/lib/format";
 import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
@@ -53,9 +54,6 @@ interface Counts {
 
 const KINDS: Kind[] = ["SPEECH", "NOISE", "RIR"];
 const STATES: State[] = ["UPLOADING", "UNQUEUED", "QUEUED", "RUNNING", "DONE", "FAILED", "CANCELLED"];
-// The api's rule for an import's name, which is its folder under raw/import/.
-const IMPORT_NAME = /^[a-z0-9_]{2,40}$/;
-const NAME_MAX = 40;
 const SHORT_SHA = 12;
 const kPage = 50;
 const kPercent = 100;
@@ -64,18 +62,6 @@ const BYTES_PER_MB = 1_048_576;
 const DEFAULTS = { q: "", kind: "", state: "", import: "" };
 const KEYS = { all: ["imports"] as const, list: (filter: string) => ["imports", "list", filter] as const, counts: ["imports", "counts"] as const };
 const GOING: State[] = ["QUEUED", "RUNNING", "CANCELLING", "WAITING"];
-
-function nameOf(text: string): string {
-  return text
-    .replace(/\.zip$/i, "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[đĐ]/g, "d")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, NAME_MAX);
-}
 
 function ImportState({ state }: { state: State }) {
   const t = useTranslations("imports");
@@ -174,7 +160,7 @@ function NewImport({ onClose, onMade }: { onClose: () => void; onMade: (id: stri
               className="font-mono"
               value={name}
               onChange={(event) => setName(event.target.value.toLowerCase())}
-              onBlur={() => setName((held) => (IMPORT_NAME.test(held) ? held : nameOf(held)))}
+              onBlur={() => setName((held) => (IMPORT_NAME.test(held) ? held : importNameOf(held)))}
             />
             <Select
               label={t("kind")}

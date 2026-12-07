@@ -5,6 +5,18 @@ export function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
 }
 
+// The api's rule for an import's name, which is its folder raw/import/<name>/ on a training machine (KEHOACH 10.9).
+export const IMPORT_NAME = /^[a-z0-9_]{2,40}$/;
+const IMPORT_NAME_MAX = 40;
+
+/** A text made into a name IMPORT_NAME takes: no marks, lower case, words joined by underscores. */
+export function importNameOf(text: string): string {
+  return fold(text.replace(/\.zip$/i, ""))
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, IMPORT_NAME_MAX);
+}
+
 const dayParts = new Intl.DateTimeFormat("en-CA", { timeZone: env.NEXT_PUBLIC_APP_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" });
 
 /** The app's calendar day an instant falls on, `YYYY-MM-DD`, whatever zone the browser is in. */

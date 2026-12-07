@@ -1,7 +1,7 @@
 "use client";
 
-import { Banner, Button, LayerDialog } from "@cloudflare/kumo";
-import { CheckSquareIcon, HourglassIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { Banner, Button, Input, LayerDialog, Switch } from "@cloudflare/kumo";
+import { CheckSquareIcon, HourglassIcon, PackageIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -10,6 +10,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CaptureGrid } from "@/components/captures/capture-grid";
 import { CaptureViewer } from "@/components/captures/capture-viewer";
 import { useClassName, useClassesMatching, type CaptureCounts, type CapturePage } from "@/components/captures/shared";
+import { useLength } from "@/components/datasets/shared";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { BottomBar } from "@/components/ui/bottom-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -20,6 +21,7 @@ import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { useFault } from "@/lib/fault";
+import { IMPORT_NAME, importNameOf, todayIso } from "@/lib/format";
 import { CAPTURE_KEYS, useLinkState, type LinkState } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
@@ -29,6 +31,104 @@ const LINK_TONE: Record<LinkState, Tone> = { connecting: "idle", live: "good", d
 
 function upperFirst(text: string): string {
   return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+}
+
+interface NotesCount {
+  notes: number;
+  seconds: number;
+  noText: number;
+  asrOnly: number;
+  max: number;
+}
+
+/** The journal page's filter as Đóng gói ghi chú reads it: no kind or class, since it packs journal notes alone. */
+interface NotesFilter {
+  search?: string;
+  labels?: string;
+  deviceId?: string;
+  from?: string;
+  to?: string;
+}
+
+/** Đóng gói ghi chú: the journal notes the page's filter shows become one speech corpus of Nhập kho (KEHOACH 10.9). */
+function PackNotes({ filter, board, onClose }: { filter: NotesFilter; board: string | null; onClose: () => void }) {
+  const t = useTranslations("captures");
+  const imports = useTranslations("imports");
+  const common = useTranslations("common");
+  const faultOf = useFault();
+  const notify = useNotify();
+  const router = useRouter();
+  const cache = useQueryClient();
+  const length = useLength();
+  const range = filter.from || filter.to ? ` ${filter.from ?? "…"}–${filter.to ?? "…"}` : "";
+  const [withAsr, setWithAsr] = useState(false);
+  const [name, setName] = useState(() => importNameOf(`ghi chu ${board ?? ""} ${todayIso()}`));
+  const [source, setSource] = useState(() => t("packSource", { board: board ?? t("boardAll"), range }));
+  const [license, setLicense] = useState("");
+  const asked = new URLSearchParams(Object.entries(filter).filter((pair): pair is [string, string] => Boolean(pair[1])));
+  if (withAsr) {
+    asked.set("withAsr", "true");
+  }
+  const count = useQuery({
+    queryKey: ["imports", "notes", asked.toString()],
+    queryFn: () => api<NotesCount>(`/imports/notes/count?${asked.toString()}`),
+    placeholderData: keepPreviousData,
+  });
+  const pack = useMutation({
+    mutationFn: () => api<{ id: string; name: string }>("/imports/notes", { method: "POST", json: { ...filter, withAsr, name, source, license } }),
+    onSuccess: (made) => {
+      void cache.invalidateQueries({ queryKey: ["imports"] });
+      notify.done(t("packed", { name: made.name }));
+      router.push(`/imports?import=${made.id}`);
+    },
+    onError: shownInline,
+  });
+  const held = count.data;
+  const tooMany = held !== undefined && held.notes > held.max;
+  const ready = IMPORT_NAME.test(name) && source.trim() !== "" && license.trim() !== "" && held !== undefined && held.notes > 0 && !tooMany;
+  return (
+    <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())} dismissDisabled={pack.isPending}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t("packTitle")}</LayerDialog.Title>
+        <LayerDialog.Description>{t("packLead")}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1 rounded-lg bg-kumo-tint px-3 py-2">
+              {held === undefined ? (
+                <SkeletonLine minWidth={40} maxWidth={70} />
+              ) : (
+                <>
+                  <span className="font-semibold tabular-nums">{t("packCount", { notes: held.notes, length: length(held.seconds) })}</span>
+                  {held.noText + (withAsr ? 0 : held.asrOnly) > 0 ? (
+                    <span className="text-sm text-kumo-subtle">{t("packLeftOut", { noText: held.noText, asrOnly: withAsr ? 0 : held.asrOnly })}</span>
+                  ) : null}
+                  {held.notes === 0 ? <span className="text-sm text-kumo-warning">{t("packNone")}</span> : null}
+                  {tooMany ? <span className="text-sm text-kumo-warning">{t("packTooMany", { max: held.max })}</span> : null}
+                </>
+              )}
+            </div>
+            <Switch label={t("packWithAsr")} checked={withAsr} onCheckedChange={setWithAsr} />
+            <Input
+              label={imports("name")}
+              description={name !== "" && !IMPORT_NAME.test(name) ? imports("nameBad") : imports("nameHint")}
+              className="font-mono"
+              value={name}
+              onChange={(event) => setName(event.target.value.toLowerCase())}
+              onBlur={() => setName((typed) => (IMPORT_NAME.test(typed) ? typed : importNameOf(typed)))}
+            />
+            <Input label={imports("source")} value={source} onChange={(event) => setSource(event.target.value)} />
+            <Input label={t("packConsent")} description={t("packConsentHint")} value={license} onChange={(event) => setLicense(event.target.value)} />
+            {pack.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(pack.error)} /> : null}
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={pack.isPending} disabled={!ready} onClick={() => pack.mutate()}>
+            {t("packDo")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
 }
 
 /** ADMIN's confirmation before captures go for good: how many, and that the board will not send them again (KEHOACH 10.6). */
@@ -95,6 +195,7 @@ function CapturesList() {
   const [choosing, setChoosing] = useState(false);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
+  const [packing, setPacking] = useState(false);
   const deskOnly = useDeskOnly(t("deleteTitle", { count: chosen.size }), t("deleteDeskOnly"));
   const pushed = useRef(false);
 
@@ -210,7 +311,27 @@ function CapturesList() {
         title={t("title")}
         description={staff ? t("lead") : t("leadUser")}
         meta={<StatePill tone={LINK_TONE[link]}>{devices(`link_${link}`)}</StatePill>}
+        actions={
+          staff ? (
+            <Button variant="secondary" icon={PackageIcon} onClick={() => setPacking(true)}>
+              {t("pack")}
+            </Button>
+          ) : undefined
+        }
       />
+      {packing ? (
+        <PackNotes
+          filter={{
+            search: url.q || undefined,
+            labels: url.q ? matching(url.q).join(",") || undefined : undefined,
+            deviceId: url.deviceId || undefined,
+            from: url.from || undefined,
+            to: url.to || undefined,
+          }}
+          board={url.deviceId ? (boards[url.deviceId] ?? url.deviceId) : null}
+          onClose={() => setPacking(false)}
+        />
+      ) : null}
 
       <PageLayout>
         <div className="flex flex-col gap-3">
