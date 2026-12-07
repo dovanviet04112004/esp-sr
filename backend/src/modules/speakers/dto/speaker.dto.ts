@@ -2,9 +2,9 @@ import { ApiProperty } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { ArrayMaxSize, IsArray, IsBoolean, IsString, Matches, MaxLength, MinLength, ValidateNested } from "class-validator";
 
-// The bounds of contracts/schema/speaker_set.schema.json: eight people, ids spk_NNN, names up to 31 characters.
+// The bounds of contracts/schema/speaker_set.schema.json: eight people, ids spk_ and 3 to 5 digits, names up to 31 characters.
 const SPEAKERS_MAX = 8;
-const SPEAKER_ID = /^spk_[0-9]{3}$/;
+const SPEAKER_ID = /^spk_[0-9]{3,5}$/;
 const NAME_MAX = 31;
 
 export class SpeakerItemDto {

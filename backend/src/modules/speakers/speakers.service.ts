@@ -15,7 +15,7 @@ import { RegistryService } from "./registry.service.js";
 
 const VERSION_MAX = speakerSetSchema.shape.version.maxValue ?? Number.MAX_SAFE_INTEGER;
 // speaker_set's bounds: a board's slot holds a three-digit code and a 31-character name (KEHOACH 6.2).
-const ROSTER_ID = /^spk_[0-9]{3}$/;
+const ROSTER_ID = /^spk_[0-9]{3,5}$/;
 const ROSTER_NAME_MAX = 31;
 /** Told with a board's deviceId once its people changed from the web's Người nói card, for the work it holds. */
 export const PEOPLE_CHANGED = "board.people_changed";

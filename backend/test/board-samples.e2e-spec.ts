@@ -380,9 +380,9 @@ describe("recording work given to boards and done on their own page (e2e)", () =
           { id: lan.code, name: `Lan ${run}` },
           { id: other.code, name: `Lan ${run}` },
           { id: minh.code, name: `Minh Quân ${run}` },
-        ].filter((one) => /^spk_[0-9]{3}$/.test(one.id ?? "")),
+        ],
       ],
-      "the board's people are its voice check list too, in the slots a board holds",
+      "the board's people are its voice check list too",
     );
 
     const twice = await add(boardFull, { name: `Lan ${run}`, gender: "FEMALE", region: "NAM" });
@@ -456,7 +456,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.ok(!rosters(board).at(-1)?.speakers.some((one) => one.id === minh.code), "and off the voice check list, so the board drops the voiceprint");
     assert.deepEqual(await add(board, { name: minh.name, gender: "MALE", region: "BAC" }), { op: "ADD", state: "ADDED", code: minh.code });
     assert.ok(plans().at(-1)?.people.some((one) => one.code === minh.code), "ticked again, back on it");
-    assert.equal(rosters(board).at(-1)?.speakers.some((one) => one.id === minh.code), /^spk_[0-9]{3}$/.test(minh.code));
+    assert.ok(rosters(board).at(-1)?.speakers.some((one) => one.id === minh.code), "and back on the voice check list");
     assert.equal(await db.consent.count({ where: { speakerId: speaker.id, revokedAt: null } }), 1, "a new consent, the revoked one stays revoked");
   });
 
@@ -620,5 +620,13 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     const cleared = (await listed("engineer")).body as Listed;
     assert.deepEqual([cleared.work, cleared.people], [null, []], "the hand-over closed the work and cleared the list");
     assert.equal(await db.recordingSession.count({ where: { deviceId: board, source: "BOARD", closedAt: null } }), 0);
+  });
+
+  it("puts a person whose code has passed spk_9999 on the board's voice check list, as a slot holds up to five digits", async () => {
+    await db.$executeRaw`SELECT setval('"Speaker_code_seq"', GREATEST(12344, (SELECT last_value FROM "Speaker_code_seq")))`;
+    const far = await add(board, { name: `Xa ${run}` });
+    assert.equal(far.state, "ADDED");
+    assert.match(far.code ?? "", /^spk_[0-9]{5}$/);
+    assert.ok(rosters(board).at(-1)?.speakers.some((one) => one.id === far.code), "a five-digit code is in the list the board gets");
   });
 });
