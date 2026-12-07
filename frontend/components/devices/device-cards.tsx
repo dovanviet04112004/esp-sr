@@ -33,11 +33,14 @@ import { cn } from "@/lib/cn";
 import { useFault } from "@/lib/fault";
 import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
+import { OUTBOX_CARD_FREE_MIN_PCT } from "@/lib/generated/vision";
 import type { DeviceDetail } from "@/lib/socket";
 
 import { numberOf } from "./shared";
 
 const kKiB = 1024;
+const kMiBPerGiB = 1024;
+const kPercent = 100;
 const kHourS = 3600;
 const kDayS = 86_400;
 // GPS fixes come as degrees × 1e7 and the IMU temperature as °C × 10, as contracts/schema/sensors.schema.json says.
@@ -166,6 +169,58 @@ function Quiet({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   );
 }
 
+/** The heartbeat's sd block, null on a board without a card slot (KEHOACH 3.19). */
+function useCard(hb: Record<string, unknown> | null) {
+  const t = useTranslations("devices");
+  const format = useFormatter();
+  const sd = hb && typeof hb.sd === "object" && hb.sd !== null ? (hb.sd as Record<string, unknown>) : null;
+  if (!sd) {
+    return null;
+  }
+  const mounted = sd.mounted === true;
+  const total = numberOf(sd, "totalMib");
+  const free = numberOf(sd, "freeMib");
+  const failures = numberOf(sd, "writeFailures") ?? 0;
+  const low = total !== undefined && free !== undefined && free * kPercent < total * OUTBOX_CARD_FREE_MIN_PCT;
+  const gib = (mib: number) => format.number(mib / kMiBPerGiB, { style: "unit", unit: "gigabyte", maximumFractionDigits: 1 });
+  const space = free !== undefined && total !== undefined ? t("cardSpace", { free: gib(free), total: gib(total) }) : null;
+  return {
+    rows: [
+      [
+        t("card"),
+        !mounted ? (
+          <StatePill key="c" tone="bad">
+            {t("cardNone")}
+          </StatePill>
+        ) : (
+          <span key="c" className="inline-flex flex-wrap items-center justify-end gap-2">
+            {space}
+            {low ? <StatePill tone="waiting">{t("cardLow")}</StatePill> : null}
+          </span>
+        ),
+      ],
+      [t("cardEntries"), mounted ? t("cardEntriesValue", { pending: numberOf(sd, "pending") ?? 0, pruned: numberOf(sd, "pruned") ?? 0 }) : "—"],
+      [
+        t("cardFailures"),
+        failures > 0 ? (
+          <StatePill key="f" tone="bad">
+            {format.number(failures)}
+          </StatePill>
+        ) : (
+          format.number(failures)
+        ),
+      ],
+    ] as [string, ReactNode][],
+    summary: !mounted
+      ? t("summaryCardNone")
+      : failures > 0
+        ? t("summaryCardFailures", { count: failures })
+        : low && free !== undefined
+          ? t("summaryCardLow", { free: gib(free) })
+          : null,
+  };
+}
+
 // A restart nobody asked for: a crash, a hang the watchdog caught, or the supply sagging.
 const BAD_RESETS = new Set(["PANIC", "INT_WDT", "TASK_WDT", "WDT", "BROWNOUT", "PWR_GLITCH", "CPU_LOCKUP"]);
 
@@ -183,6 +238,7 @@ export function HealthCard({ device }: { device: DeviceDetail }) {
   const rssi = numberOf(hb, "rssiDbm");
   const load = numbersOf(hb, "coreLoadPct");
   const temp = numberOf(hb, "chipTempC");
+  const card = useCard(hb);
   const reset = typeof hb?.resetReason === "string" ? hb.resetReason : null;
   const ran =
     uptime === undefined
@@ -196,6 +252,7 @@ export function HealthCard({ device }: { device: DeviceDetail }) {
         uptime === undefined ? null : t("summaryRan", { ran }),
         temp === undefined ? null : format.number(temp, { style: "unit", unit: "celsius" }),
         t("summaryHeap", { heap: kib("heapInternalFree") }),
+        card?.summary ?? null,
       ]
         .filter(Boolean)
         .join(" · ")
@@ -221,6 +278,7 @@ export function HealthCard({ device }: { device: DeviceDetail }) {
             [t("chipTemp"), temp === undefined ? common("empty") : format.number(temp, { style: "unit", unit: "celsius" })],
             [t("coreLoad"), load ? load.map((one) => `${one}%`).join(" · ") : common("empty")],
             [t("rssi"), rssi === undefined ? common("empty") : t("dbm", { value: rssi })],
+            ...(card?.rows ?? []),
           ]}
           right={[
             [t("heapNow"), kib("heapInternalFree")],
