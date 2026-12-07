@@ -107,6 +107,8 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   const boardB = `sr-smb-${run}`;
   const boardFull = `sr-smf-${run}`;
   const boardLone = `sr-smo-${run}`;
+  const lone = `sr-sml-${run}`;
+  const handed = `sr-smh-${run}`;
   const users = {} as Record<Who, { id: string; token: string }>;
   const sent: { topic: string; deviceId: string; payload: unknown }[] = [];
   const objects = new Map<string, Buffer>();
@@ -243,7 +245,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: [board, boardB] } } });
     const people = Object.values(users).map((one) => one.id);
     await db.notification.deleteMany({ where: { userId: { in: people } } });
-    await db.device.deleteMany({ where: { deviceId: { in: [board, boardB, boardFull, boardLone] } } });
+    await db.device.deleteMany({ where: { deviceId: { in: [board, boardB, boardFull, boardLone, lone, handed] } } });
     await db.auditLog.deleteMany({ where: { OR: [{ actorId: { in: people } }, { subjectId: { in: [...ids, board, boardB, boardFull, boardLone] } }] } });
     await db.user.deleteMany({ where: { id: { in: people } } });
     await app.close();
@@ -483,7 +485,6 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   });
 
   it("keeps a board with no owner without a password, gives each new owner a new one, and takes it back with the owner", async () => {
-    const lone = `sr-sml-${run}`;
     await db.device.create({ data: { deviceId: lone, status: "ACTIVE", board: "C" } });
     const pinsOf = () => orders(lone).filter((one) => one.op === "SET_CONFIG");
     await up(lone, "status", { deviceId: lone, state: "ONLINE", fw: "0.2.1", chip: "esp32s3", board: "C", ip: "192.168.1.24" });
@@ -513,7 +514,6 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   });
 
   it("hands a board over: each owner keeps what it did for them, a late capture goes to whoever held it then, its voices go", async () => {
-    const handed = `sr-smh-${run}`;
     await db.device.create({ data: { deviceId: handed, status: "ACTIVE", board: "C" } });
     const journal = async (seqNo: number, utcMs: number) => {
       const file = wav(1);
