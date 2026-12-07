@@ -740,6 +740,26 @@ Board C chạy 0.1.5 (đã có sửa đếm byte của `RMC`, 03/12), anten sát
   (Windows trừ WSL +88 ms lúc 10:22, −286 ms lúc 13:00, khung đo 181–196 ms), và Windows lệch `time.windows.com` 0,78 s
   (`w32tm /stripchart`). Trên máy chủ công ty có NTP thì phần này mất 🔬.
 
+### 4.27 Firmware 0.1.7 qua app cứu hộ mới: tiến độ, vé riêng, dự án, tính năng (E13-T19, E16-T23, E16-T57, E16-T58, 07/12)
+
+App cứu hộ mới (báo `up/status` sau mỗi lần thử và mỗi 10 %) nạp vào khe `factory` qua cáp lúc 13:10 (856 064 B, hash
+khớp). 13:28:30 web mời 0.1.7 (`d8c19e3e`); `api` hỏi trạng thái 3 giây một lần:
+
+| Lúc | Trạng thái `api` đọc |
+|---|---|
+| 13:28:40 | `WAITING` |
+| 13:28:47 | `WAITING`, `offline`: board khởi động vào app cứu hộ |
+| 13:28:50 | `UPDATING` 90 % (các mốc dưới 90 % rơi giữa hai lần hỏi) |
+| 13:28:53 | `UPDATING`, lần thử xong, hết phần trăm |
+| 13:29:00 | `INTERRUPTED` 3 s: trạng thái đọc phiên bản trước khi module thiết bị ghi; sửa ở `ab8db9a9` |
+| 13:29:03 | `DONE`, 33 s sau lời mời |
+
+- 0.1.7 báo `project` `journal` (`api` tạo dự án tên tạm `journal`) và đủ bảy khoá `features` (`voice`, `camera`,
+  `sensors`, `speaker`, `board_page`, `samples`, `ota`).
+- Vé: 13:29:00 `api` gửi `down/ticket` lúc 0.1.7 báo `ONLINE`; 13:29:16 board nối lại bằng vé (`ticketUsedAt`), vé trước
+  không còn (`prevTicketHash` trống). Log board chỉ in hạn vé và mã lỗi. Dòng của board C trong `users.csv` hết dùng.
+- Chưa thử: lần tải hỏng thật (lý do mỗi lần thử), tắt hotspot giữa lúc tải (`offline` khi đang `UPDATING`) 🔬.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
