@@ -46,6 +46,7 @@ import {
 import { RELEASE_BUCKETS } from "./releases.service.js";
 
 const MS_PER_S = 1000;
+const MS_PER_MINUTE = 60_000;
 const REOFFER_KEY = "rollout:reoffer";
 const REOFFER_EVERY_S = 60;
 // The recovery app reports fw as recovery-<version> (KEHOACH 7.6).
@@ -56,6 +57,7 @@ const GROUP: Record<RolloutState, RolloutShow> = {
   DONE: "done",
   WAITING: "active",
   UPDATING: "active",
+  STUCK: "failed",
   EXPIRED: "failed",
   ROLLED_BACK: "failed",
   FAILED: "failed",
@@ -69,7 +71,15 @@ const FLEET_NAMES = 20;
 
 type Offered = Pick<
   Device,
-  "fwVersion" | "modelsVersion" | "visionVersion" | "otaOfferedAt" | "otaLinkExpiresAt" | "otaReportFw" | "otaReportResult" | "otaReportAt"
+  | "fwVersion"
+  | "modelsVersion"
+  | "visionVersion"
+  | "otaOfferedAt"
+  | "otaLinkExpiresAt"
+  | "otaReportFw"
+  | "otaReportResult"
+  | "otaReportAt"
+  | "otaRecoverySince"
 >;
 type Target = Pick<Release, "id" | "kind" | "version">;
 type Held = Device & { otaRelease: Release | null; otaOfferedBy: { id: string; name: string } | null };
@@ -122,18 +132,19 @@ export function updateOf(
   newest: Partial<Record<Release["kind"], Pick<Release, "kind" | "version">>>,
   nowMs: number,
   waitMs: number,
+  stuckMs: number,
 ): BoardUpdate | null {
   if (device.status !== "ACTIVE") {
     return null;
   }
-  const offer = offered && device.otaOfferedAt && device.otaLinkExpiresAt ? offerState(device, offered, nowMs, waitMs) : null;
+  const offer = offered && device.otaOfferedAt && device.otaLinkExpiresAt ? offerState(device, offered, nowMs, waitMs, stuckMs) : null;
   if (offer?.state === "UPDATING" || (offer?.state === "WAITING" && offer.busy)) {
     return "UPDATING";
   }
   if (stepsOf(device, newest).length === 0) {
     return null;
   }
-  return offer?.state === "FAILED" || offer?.state === "ROLLED_BACK" ? "FAILED" : "BEHIND";
+  return offer?.state === "FAILED" || offer?.state === "ROLLED_BACK" || offer?.state === "STUCK" ? "FAILED" : "BEHIND";
 }
 
 /** Whether the board is older than the release (KEHOACH 10.10): firmware by its X.Y.Z, so a board ahead of every release
@@ -169,6 +180,7 @@ export function offerState(
   release: Pick<Release, "kind" | "version">,
   nowMs: number,
   waitMs: number,
+  stuckMs: number,
 ): { state: RolloutState; reason: string | null; busy: boolean } {
   if (runs(device, release)) {
     return { state: "DONE", reason: null, busy: false };
@@ -184,7 +196,8 @@ export function offerState(
     return { state: "ROLLED_BACK", reason: null, busy: false };
   }
   if (device.otaReportFw?.startsWith(RECOVERY_FW)) {
-    return { state: "UPDATING", reason: failure, busy: linkLive };
+    const stuck = device.otaRecoverySince !== null && nowMs - device.otaRecoverySince.getTime() > stuckMs;
+    return { state: stuck ? "STUCK" : "UPDATING", reason: failure, busy: linkLive };
   }
   return failure ? { state: "FAILED", reason: failure, busy: false } : { state: "INTERRUPTED", reason: null, busy: false };
 }
@@ -198,6 +211,7 @@ function inGroup(groupId: string | undefined): Prisma.DeviceWhereInput {
 export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(RolloutsService.name);
   private readonly waitMs: number;
+  private readonly stuckMs: number;
   private readonly baseUrl: string | undefined;
   private timer: NodeJS.Timeout | undefined;
 
@@ -214,6 +228,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     config: ConfigService<Env, true>,
   ) {
     this.waitMs = config.get("OTA_WAIT_SECONDS", { infer: true }) * MS_PER_S;
+    this.stuckMs = config.get("OTA_STUCK_MINUTES", { infer: true }) * MS_PER_MINUTE;
     this.baseUrl = config.get("BOARD_API_URL", { infer: true });
   }
 
@@ -401,12 +416,24 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     if (message.retained || message.payload.state !== "ONLINE") {
       return;
     }
+    const recovering = message.payload.fw?.startsWith(RECOVERY_FW) ?? false;
+    const reported = { deviceId: message.deviceId, otaReleaseId: { not: null }, otaOfferedAt: { lt: message.receivedAt } };
     const heard = await this.db.device.updateMany({
-      where: { deviceId: message.deviceId, otaReleaseId: { not: null }, otaOfferedAt: { lt: message.receivedAt } },
-      data: { otaReportFw: message.payload.fw ?? null, otaReportResult: message.payload.lastOtaResult ?? null, otaReportAt: message.receivedAt },
+      where: reported,
+      data: {
+        otaReportFw: message.payload.fw ?? null,
+        otaReportResult: message.payload.lastOtaResult ?? null,
+        otaReportAt: message.receivedAt,
+        otaReportPct: message.payload.otaProgressPct ?? null,
+        ...(recovering ? {} : { otaRecoverySince: null }),
+      },
     });
     if (heard.count === 0) {
       return;
+    }
+    // Kept from the first report of the recovery app on, across offers of a new link, until the board leaves it.
+    if (recovering) {
+      await this.db.device.updateMany({ where: { ...reported, otaRecoverySince: null }, data: { otaRecoverySince: message.receivedAt } });
     }
     this.announce(message.deviceId);
     if (message.payload.fw?.startsWith(RECOVERY_FW)) {
@@ -486,6 +513,26 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     await this.reofferStale({ online: true, fwVersion: { startsWith: RECOVERY_FW } }).catch((error: Error) =>
       this.log.error(`re-offer round failed: ${error.message}`),
     );
+    await this.tellStuck().catch((error: Error) => this.log.error(`stuck round failed: ${error.message}`));
+  }
+
+  /** Staff get the work of every board sitting in the recovery app past OTA_STUCK_MINUTES (KEHOACH 10.10). */
+  private async tellStuck(): Promise<void> {
+    const stuck = await this.db.device.findMany({
+      where: { status: "ACTIVE", otaRecoverySince: { lt: new Date(Date.now() - this.stuckMs) }, otaReportFw: { startsWith: RECOVERY_FW } },
+      include: { otaRelease: true },
+    });
+    for (const device of stuck) {
+      const subject = { type: "DEVICE" as const, id: device.deviceId, deviceId: device.deviceId };
+      await this.items.open("UPDATE_FAILED", subject, {
+        facts: {
+          release: device.otaRelease?.kind ?? "FIRMWARE",
+          version: device.otaRelease?.version ?? "",
+          state: "STUCK",
+          result: device.otaReportResult ?? "NONE",
+        },
+      });
+    }
   }
 
   private async releaseOf(id: string): Promise<Release> {
@@ -592,6 +639,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
         otaReportFw: null,
         otaReportResult: null,
         otaReportAt: null,
+        otaReportPct: null,
         otaPressedAt: press.pressedAt,
         otaPressedById: press.pressedById,
         otaNextReleaseId: press.nextReleaseId,
@@ -649,12 +697,18 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     if (!release || !device.otaOfferedAt || !device.otaLinkExpiresAt) {
       return null;
     }
+    const state = offerState(device, release, nowMs, this.waitMs, this.stuckMs);
+    const moving = state.state === "WAITING" || state.state === "UPDATING" || state.state === "STUCK";
+    const inRecovery = state.state === "UPDATING" || state.state === "STUCK";
     return {
       release: briefOf(release),
-      ...offerState(device, release, nowMs, this.waitMs),
+      ...state,
       offeredAt: device.otaOfferedAt.toISOString(),
       offeredBy: device.otaOfferedBy,
       linkExpiresAt: device.otaLinkExpiresAt.toISOString(),
+      progressPct: inRecovery ? device.otaReportPct : null,
+      offline: moving && !device.online,
+      recoverySince: inRecovery ? (device.otaRecoverySince?.toISOString() ?? null) : null,
     };
   }
 

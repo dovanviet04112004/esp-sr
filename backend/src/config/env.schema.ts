@@ -49,6 +49,8 @@ export const envSchema = z
     RELEASE_LINK_SECONDS: z.coerce.number().int().min(300).max(86_400).default(3600),
     // An offered board that has not answered counts as busy this long, and a second offer to it waits (KEHOACH 10.10).
     OTA_WAIT_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+    // A board in the recovery app this long is stuck, and staff get the work (KEHOACH 10.10).
+    OTA_STUCK_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
     // The Redis key prefix of every BullMQ queue; e2e suites take their own, so they never work the deployed api's queues.
     QUEUE_PREFIX: z.string().regex(/^[a-z0-9_-]{1,32}$/).default("bull"),
     // The asr service (KEHOACH 10.8); unset, no recording is sent to it and notes stay without words.

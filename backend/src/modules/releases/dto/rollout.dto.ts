@@ -10,7 +10,7 @@ const RELEASE_ID_EXAMPLE = "3c1e9f2a-5b7d-4e8f-a1b2-c3d4e5f6a7b8";
 const DEVICE_EXAMPLE = "sr-30eda01e4630";
 
 /** The states of an offer, in the order KEHOACH 10.10 reads them. */
-export const ROLLOUT_STATES = ["DONE", "WAITING", "EXPIRED", "UPDATING", "ROLLED_BACK", "FAILED", "INTERRUPTED"] as const;
+export const ROLLOUT_STATES = ["DONE", "WAITING", "EXPIRED", "UPDATING", "STUCK", "ROLLED_BACK", "FAILED", "INTERRUPTED"] as const;
 export type RolloutState = (typeof ROLLOUT_STATES)[number];
 
 /** How an offer of a release stands for a board: still moving, finished, or ended without the release. */
@@ -26,6 +26,7 @@ const STATE_DOC = {
   enumName: "RolloutState",
   description:
     "DONE board chạy đúng bản; WAITING đã mời, board chưa báo; EXPIRED link hết hạn mà board chưa báo; UPDATING board đang ở app cứu hộ; " +
+    "STUCK board ở app cứu hộ quá OTA_STUCK_MINUTES; " +
     "ROLLED_BACK firmware mới không tự xác nhận nên bị quay về; FAILED lần cập nhật lỗi, mã ở reason; INTERRUPTED board quay về bản cũ không kèm kết quả",
   example: "UPDATING",
 } as const;
@@ -102,6 +103,15 @@ export class OfferView {
 
   @ApiProperty({ format: "date-time", description: "Lúc link tải hết hạn, giờ UTC", example: "2026-12-04T11:00:00.000Z" })
   linkExpiresAt!: string;
+
+  @ApiPropertyOptional({ nullable: true, minimum: 0, maximum: 100, description: "Với UPDATING, STUCK: phần trăm ảnh app cứu hộ đã ghi ở lần thử đang chạy", example: 40 })
+  progressPct!: number | null;
+
+  @ApiProperty({ description: "Board đang cập nhật mà mất kết nối: đã nhận lời mời rồi rớt mạng, thường đang ở app cứu hộ không có mạng", example: false })
+  offline!: boolean;
+
+  @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lúc board báo lần đầu từ app cứu hộ trong lần cập nhật này, giờ UTC", example: "2026-12-04T09:16:10.000Z" })
+  recoverySince!: string | null;
 }
 
 class RolloutBoardFields {

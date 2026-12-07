@@ -131,6 +131,9 @@ model Device {
   otaReportFw      String?
   otaReportResult  String?
   otaReportAt      DateTime?
+  /// The percent of the image the recovery app last reported, and when the board first reported from it (KEHOACH 7.6)
+  otaReportPct     Int?
+  otaRecoverySince DateTime?
   /// An Update press still being carried out: when, by whom, and the step after the one offered
   otaPressedAt     DateTime?
   otaPressedById   String?

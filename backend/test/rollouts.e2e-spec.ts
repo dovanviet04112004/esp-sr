@@ -14,11 +14,12 @@ import { validateEnv } from "../src/config/env.schema.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { hashPassword } from "../src/modules/auth/password.js";
 import { MqttService } from "../src/modules/mqtt/mqtt.service.js";
-import { offerState } from "../src/modules/releases/rollouts.service.js";
+import { offerState, RolloutsService } from "../src/modules/releases/rollouts.service.js";
 
 const PASSWORD = "mot-mat-khau-thu-dai";
 const BOARD_API_URL = "http://192.0.2.10:8080/api";
 const WAIT_MS = 300_000;
+const STUCK_MS = 1_800_000;
 // ota_manifest's url holds 256 characters.
 const URL_MAX = 256;
 
@@ -430,6 +431,46 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     }
   });
 
+  it("follows a fetch as the recovery app reports it: how far, each try's result, a lost link, and a board stuck there", async () => {
+    const slow = `sr-t19r-${run}`;
+    await db.device.create({
+      data: { deviceId: slow, status: "ACTIVE", online: true, chip: "esp32s3", board, fwVersion: "0.1.0", modelsVersion: "img-00000000" },
+    });
+    const offerOf = async () =>
+      (await as("engineer").get(`/api/rollouts/${slow}`)).body.offer as {
+        state: string;
+        reason: string | null;
+        progressPct: number | null;
+        offline: boolean;
+        recoverySince: string | null;
+      };
+    try {
+      assert.deepEqual((await as("engineer").post(`/api/releases/${releases.firmware.id}/offer`).send({ deviceIds: [slow] })).body.offered, [slow]);
+      await status(slow, { fw: "recovery-0.1.0", lastOtaResult: "NONE", otaProgressPct: 40 });
+      const fetching = await offerOf();
+      assert.deepEqual([fetching.state, fetching.progressPct, fetching.offline], ["UPDATING", 40, false]);
+      assert.ok(fetching.recoverySince, "the first report from the recovery app starts its clock");
+      await status(slow, { fw: "recovery-0.1.0", lastOtaResult: "FETCH_FAILED" });
+      const failedTry = await offerOf();
+      assert.deepEqual([failedTry.state, failedTry.reason, failedTry.progressPct], ["UPDATING", "FETCH_FAILED", null]);
+      assert.equal(failedTry.recoverySince, fetching.recoverySince, "a later report keeps the start");
+      await mqtt.ingest(`sr/${slow}/up/status`, Buffer.from(JSON.stringify({ deviceId: slow, state: "OFFLINE" })), false);
+      assert.equal((await offerOf()).offline, true, "the board took the offer and lost its link");
+      await db.device.update({ where: { deviceId: slow }, data: { otaRecoverySince: new Date(Date.now() - 31 * 60_000) } });
+      assert.equal((await offerOf()).state, "STUCK");
+      const row = (await as("engineer").get(`/api/devices?search=${slow}`)).body.rows[0] as { update: string };
+      assert.equal(row.update, "FAILED");
+      await (app.get(RolloutsService) as unknown as { tellStuck(): Promise<void> }).tellStuck();
+      const item = await db.noticeItem.findFirst({ where: { kind: "UPDATE_FAILED", deviceId: slow, state: "OPEN" } });
+      assert.equal((item?.facts as { state?: string } | null)?.state, "STUCK", "staff get the work");
+      await status(slow, { fw: "0.1.0", lastOtaResult: "FETCH_FAILED" });
+      assert.equal((await db.device.findUniqueOrThrow({ where: { deviceId: slow } })).otaRecoverySince, null, "back in its firmware");
+    } finally {
+      await db.deviceSnapshot.deleteMany({ where: { deviceId: slow } });
+      await db.device.deleteMany({ where: { deviceId: slow } });
+    }
+  });
+
   it("states an offer as KEHOACH 10.10's table reads it", () => {
     const firmware = { kind: "FIRMWARE" as const, version: "0.2.0" };
     const now = Date.now();
@@ -442,16 +483,24 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
       otaReportFw: null,
       otaReportResult: null,
       otaReportAt: null,
+      otaRecoverySince: null,
     };
     const heard = { otaReportAt: new Date(now - 1000) };
-    assert.equal(offerState(base, firmware, now, WAIT_MS).state, "WAITING");
-    assert.equal(offerState(base, firmware, now, WAIT_MS).busy, true);
-    assert.equal(offerState({ ...base, otaOfferedAt: new Date(now - WAIT_MS - 1) }, firmware, now, WAIT_MS).busy, false);
-    assert.equal(offerState({ ...base, otaLinkExpiresAt: new Date(now - 1) }, firmware, now, WAIT_MS).state, "EXPIRED");
-    assert.equal(offerState({ ...base, ...heard, otaReportFw: "0.1.0", otaReportResult: "NONE" }, firmware, now, WAIT_MS).state, "INTERRUPTED");
-    assert.equal(offerState({ ...base, ...heard, otaReportFw: "0.1.0", otaReportResult: "OK" }, firmware, now, WAIT_MS).state, "INTERRUPTED");
-    assert.equal(offerState({ ...base, ...heard, otaReportFw: "0.1.0", otaReportResult: "ROLLED_BACK" }, firmware, now, WAIT_MS).state, "ROLLED_BACK");
-    assert.equal(offerState({ ...base, fwVersion: "0.2.0", ...heard, otaReportResult: "ROLLED_BACK" }, firmware, now, WAIT_MS).state, "DONE");
-    assert.equal(offerState({ ...base, modelsVersion: "img-1" }, { kind: "MODELS", version: "img-1" }, now, WAIT_MS).state, "DONE");
+    const recovering = { ...heard, otaReportFw: "recovery-0.1.0", otaReportResult: "FETCH_FAILED" };
+    assert.deepEqual(offerState({ ...base, ...recovering, otaRecoverySince: new Date(now - 60_000) }, firmware, now, WAIT_MS, STUCK_MS), {
+      state: "UPDATING",
+      reason: "FETCH_FAILED",
+      busy: true,
+    });
+    assert.equal(offerState({ ...base, ...recovering, otaRecoverySince: new Date(now - STUCK_MS - 1) }, firmware, now, WAIT_MS, STUCK_MS).state, "STUCK");
+    assert.equal(offerState(base, firmware, now, WAIT_MS, STUCK_MS).state, "WAITING");
+    assert.equal(offerState(base, firmware, now, WAIT_MS, STUCK_MS).busy, true);
+    assert.equal(offerState({ ...base, otaOfferedAt: new Date(now - WAIT_MS - 1) }, firmware, now, WAIT_MS, STUCK_MS).busy, false);
+    assert.equal(offerState({ ...base, otaLinkExpiresAt: new Date(now - 1) }, firmware, now, WAIT_MS, STUCK_MS).state, "EXPIRED");
+    assert.equal(offerState({ ...base, ...heard, otaReportFw: "0.1.0", otaReportResult: "NONE" }, firmware, now, WAIT_MS, STUCK_MS).state, "INTERRUPTED");
+    assert.equal(offerState({ ...base, ...heard, otaReportFw: "0.1.0", otaReportResult: "OK" }, firmware, now, WAIT_MS, STUCK_MS).state, "INTERRUPTED");
+    assert.equal(offerState({ ...base, ...heard, otaReportFw: "0.1.0", otaReportResult: "ROLLED_BACK" }, firmware, now, WAIT_MS, STUCK_MS).state, "ROLLED_BACK");
+    assert.equal(offerState({ ...base, fwVersion: "0.2.0", ...heard, otaReportResult: "ROLLED_BACK" }, firmware, now, WAIT_MS, STUCK_MS).state, "DONE");
+    assert.equal(offerState({ ...base, modelsVersion: "img-1" }, { kind: "MODELS", version: "img-1" }, now, WAIT_MS, STUCK_MS).state, "DONE");
   });
 });

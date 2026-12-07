@@ -138,6 +138,7 @@ function plainView(view: DeviceView): DeviceView {
 export class DevicesService {
   private readonly log = new Logger(DevicesService.name);
   private readonly otaWaitMs: number;
+  private readonly otaStuckMs: number;
 
   constructor(
     private readonly db: PrismaService,
@@ -149,6 +150,7 @@ export class DevicesService {
     config: ConfigService<Env, true>,
   ) {
     this.otaWaitMs = config.get("OTA_WAIT_SECONDS", { infer: true }) * MS_PER_S;
+    this.otaStuckMs = config.get("OTA_STUCK_MINUTES", { infer: true }) * MS_PER_MINUTE;
   }
 
   /** One page of the boards this viewer may see, waiting ones first, matched and filtered in SQL (KEHOACH 10.12). */
@@ -472,7 +474,9 @@ export class DevicesService {
   private async views(devices: Held[]): Promise<DeviceView[]> {
     const newest = devices.some((one) => one.status === "ACTIVE") ? await newestByTarget(this.db) : new Map();
     const now = Date.now();
-    return devices.map((device) => viewOf(device, updateOf(device, device.otaRelease, newest.get(targetKey(device)) ?? {}, now, this.otaWaitMs)));
+    return devices.map((device) =>
+      viewOf(device, updateOf(device, device.otaRelease, newest.get(targetKey(device)) ?? {}, now, this.otaWaitMs, this.otaStuckMs)),
+    );
   }
 
   /** Ids of the boards taken in that run something older than the newest release of some kind for their chip and board
