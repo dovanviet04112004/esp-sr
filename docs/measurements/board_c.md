@@ -688,6 +688,18 @@ Mọi bước bấm trên chính trang của board ở khổ 390 px.
 - Sau đó `IMG/PND/` trống: board xoá dấu chờ khi có ack. `IMG/B328/` còn đủ `000001` và `000002`, mỗi mục một `WAV` và một
   `JSN`: file trên thẻ là bản lưu, không bị xoá (KẾ HOẠCH §3.19). Thẻ đầy vẫn chưa làm.
 
+### 4.24 Thẻ gần đầy và sức khoẻ thẻ (E15-T45, 07/12)
+
+Firmware 0.1.5 nạp qua OTA của hệ web, board C, thẻ 32 GB đang dùng.
+
+- Nhịp tim đầu tiên sau khởi động (uptime 8 s) đã mang khối `sd`: `mounted` true, `totalMib` 29 806, `freeMib` 29 498, `pending`
+  0, `pruned` 0, `writeFailures` 0. `sd df` trên console cùng lúc ra đúng các số ấy, đọc chỗ trống mất 0 ms vì FAT giữ sẵn số
+  cụm trống.
+- Thẻ còn 99 % trống, dưới xa `outbox.card_free_min_pct` 10 %, nên không mục nào bị xoá. Nhánh xoá chưa chạy trên board: ép thẻ
+  này gần đầy là xoá thật bản lưu của chủ repo, nên luật xoá (chỉ `IMG/B<lượt>/`, chỉ mục có `.JSN`, chỉ khi thẻ trả lời không
+  có dấu chờ) mới được kiểm bằng đọc code 🔬.
+- Thẻ Sức khoẻ trên web hiện "Còn 28,8 GB / 29,1 GB", "chờ gửi 0 · đã dọn 0", ghi thẻ hỏng 0, ở 390 px và 1440 px.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
