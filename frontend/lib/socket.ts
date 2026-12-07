@@ -5,6 +5,7 @@ import { io, type Socket } from "socket.io-client";
 import { api } from "./api";
 import { useSession, whenAccountLeft } from "./auth";
 import type { Feature } from "./generated/features";
+import type { HardwarePayload } from "./generated/hardware";
 
 /** The api's socket path behind Traefik, and the namespace the board news comes on (KEHOACH 10.12). */
 const SOCKET_PATH = "/ws";
@@ -63,6 +64,9 @@ export interface DeviceEventRow {
 export interface DeviceDetail extends DeviceRow {
   telemetry: Record<string, unknown> | null;
   heartbeatAt: string | null;
+  /** The board's parts and pins as it reports them on up/hardware; null for a USER and before the board sends one. */
+  hardware: HardwarePayload | null;
+  hardwareAt: string | null;
   sensorsAt: string | null;
   rosterAt: string | null;
   events: DeviceEventRow[];

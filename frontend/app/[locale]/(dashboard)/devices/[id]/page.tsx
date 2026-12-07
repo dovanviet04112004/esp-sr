@@ -14,6 +14,7 @@ import {
   BoardSections,
   CommandsCard,
   EventsCard,
+  HardwareCard,
   HealthCard,
   QuickOrders,
   SensorsCard,
@@ -190,6 +191,7 @@ function Device() {
               {!waiting && (can("speaker") || can("board_page")) ? <BoardSettingsCard device={held} /> : null}
               <EventsCard device={held} />
               {staff ? <HealthCard device={held} /> : null}
+              {staff ? <HardwareCard device={held} /> : null}
               {held.telemetry ? <SoundCard device={held} /> : null}
               {can("sensors") ? <SensorsCard device={held} /> : null}
             </BoardSections>

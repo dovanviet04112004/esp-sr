@@ -4,6 +4,7 @@ import { Banner, Button, Collapsible, DropdownMenu, Input, LayerCard, LayerDialo
 import {
   CameraIcon,
   CaretDownIcon,
+  CircuitryIcon,
   ClockIcon,
   DotsThreeIcon,
   HeartbeatIcon,
@@ -35,9 +36,10 @@ import { useFault } from "@/lib/fault";
 import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
 import { OUTBOX_CARD_FREE_MIN_PCT } from "@/lib/generated/vision";
+import type { HardwarePayload } from "@/lib/generated/hardware";
 import type { DeviceDetail } from "@/lib/socket";
 
-import { numberOf } from "./shared";
+import { CHIP_NAME, numberOf } from "./shared";
 
 const kKiB = 1024;
 const kMiBPerGiB = 1024;
@@ -348,6 +350,110 @@ export function SoundCard({ device }: { device: DeviceDetail }) {
 }
 
 /** Board C's sensors as its latest report gave them, in words: no chart and no drawn map (KEHOACH 10.12). */
+type PartKind = "mic" | "speaker" | "camera" | "sd" | "gps" | "ir" | "imu" | "adc" | "led" | "button" | "i2c";
+
+// A kind of part a board reports gets a name here; one this web does not know yet reads as its key.
+const PART_LABEL = {
+  mic: "part_mic",
+  speaker: "part_speaker",
+  camera: "part_camera",
+  sd: "part_sd",
+  gps: "part_gps",
+  ir: "part_ir",
+  imu: "part_imu",
+  adc: "part_adc",
+  led: "part_led",
+  button: "part_button",
+  i2c: "part_i2c",
+} as const satisfies Record<PartKind, string>;
+
+function isPartKind(kind: string): kind is PartKind {
+  return kind in PART_LABEL;
+}
+
+/** The pins of a hardware report gathered by the part that uses them, in the order of its parts list, then the rest. */
+function pinsByPart(hardware: HardwarePayload): [string, HardwarePayload["pins"]][] {
+  const order = [...hardware.parts.map((part) => part.kind), ...hardware.pins.map((pin) => pin.part)];
+  const parts = order.filter((part, at) => order.indexOf(part) === at && hardware.pins.some((pin) => pin.part === part));
+  return parts.map((part) => [part, hardware.pins.filter((pin) => pin.part === part)]);
+}
+
+/** What the board says it is made of and where each part sits, read from up/hardware for staff; a part whose driver did
+ *  not come up at boot reads in red (KEHOACH 10.6). */
+export function HardwareCard({ device }: { device: DeviceDetail }) {
+  const t = useTranslations("devices");
+  const format = useFormatter();
+  const hardware = device.hardware;
+  const partName = (kind: string) => (isPartKind(kind) ? t(PART_LABEL[kind]) : kind);
+  if (!hardware) {
+    return (
+      <BoardCard title={t("hardwareTitle")} summary={t("hardwareNotYet")} section="hardware">
+        <Quiet icon={<CircuitryIcon size={16} className="shrink-0" aria-hidden />}>{t("hardwareNone")}</Quiet>
+      </BoardCard>
+    );
+  }
+  const mb = (bytes: number | undefined) =>
+    bytes === undefined ? null : format.number(bytes / kKiB / kKiB, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
+  const flash = mb(hardware.flashBytes);
+  const psram = mb(hardware.psramBytes);
+  const head = [
+    CHIP_NAME[hardware.chip] ?? hardware.chip,
+    t("boardLabel", { board: hardware.board }),
+    flash ? t("hardwareFlash", { size: flash }) : null,
+    psram ? t("hardwarePsram", { size: psram }) : null,
+  ].filter((part): part is string => part !== null);
+  const down = hardware.parts.filter((part) => !part.up).length;
+  const summary = down > 0 ? t("hardwareDown", { count: down }) : t("hardwareSummary", { parts: hardware.parts.length, pins: hardware.pins.length });
+  return (
+    <BoardCard title={t("hardwareTitle")} summary={summary} at={device.hardwareAt} section="hardware">
+      <div className="flex flex-col gap-5">
+        <p className="m-0">
+          {head.map((part, at) => (
+            <span key={part}>
+              {at > 0 ? " · " : null}
+              <span className="whitespace-nowrap">{part}</span>
+            </span>
+          ))}
+        </p>
+        <section className="flex flex-col gap-1" aria-label={t("partsTitle")}>
+          <h3 className="m-0 text-base font-semibold">{t("partsTitle")}</h3>
+          <ul className="m-0 grid list-none gap-x-8 p-0 @lg/card:grid-cols-2">
+            {hardware.parts.map((part) => (
+              <li
+                key={`${part.kind}-${part.model}`}
+                className="flex items-center justify-between gap-3 border-b border-kumo-hairline py-2 last:border-0 @lg/card:border-0"
+              >
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate">{partName(part.kind)}</span>
+                  <span className="truncate text-sm text-kumo-subtle">{part.count > 1 ? t("partModelMany", { model: part.model, count: part.count }) : part.model}</span>
+                </span>
+                <StatePill tone={part.up ? "good" : "bad"}>{part.up ? t("partUp") : t("partDown")}</StatePill>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="flex flex-col gap-1" aria-label={t("pinsTitle")}>
+          <h3 className="m-0 text-base font-semibold">{t("pinsTitle")}</h3>
+          <ul className="m-0 flex list-none flex-col p-0">
+            {pinsByPart(hardware).map(([part, pins]) => (
+              <li key={part} className="flex flex-col gap-1 border-b border-kumo-hairline py-2 last:border-0 @lg/card:flex-row @lg/card:items-baseline @lg/card:gap-4">
+                <span className="shrink-0 @lg/card:w-44">{partName(part)}</span>
+                <span className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-sm">
+                  {pins.map((pin) => (
+                    <span key={pin.name} className="whitespace-nowrap">
+                      <span className="font-mono">{pin.name}</span> <span className="text-kumo-subtle tabular-nums">{pin.gpio}</span>
+                    </span>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </BoardCard>
+  );
+}
+
 export function SensorsCard({ device }: { device: DeviceDetail }) {
   const t = useTranslations("devices");
   const gps = objectOf(device.sensors, "gps");
