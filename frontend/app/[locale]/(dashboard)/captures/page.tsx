@@ -9,6 +9,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { CaptureGrid } from "@/components/captures/capture-grid";
 import { CaptureViewer } from "@/components/captures/capture-viewer";
+import { DateField } from "@/components/ui/date-field";
 import { useClassName, useClassesMatching, type CaptureCounts, type CapturePage } from "@/components/captures/shared";
 import { useLength } from "@/components/datasets/shared";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
@@ -60,12 +61,15 @@ function PackNotes({ filter, board, onClose }: { filter: NotesFilter; board: str
   const router = useRouter();
   const cache = useQueryClient();
   const length = useLength();
-  const range = filter.from || filter.to ? ` ${filter.from ?? "…"}–${filter.to ?? "…"}` : "";
+  const [from, setFrom] = useState(filter.from ?? "");
+  const [to, setTo] = useState(filter.to ?? "");
   const [withAsr, setWithAsr] = useState(false);
   const [name, setName] = useState(() => importNameOf(`ghi chu ${board ?? ""} ${todayIso()}`));
-  const [source, setSource] = useState(() => t("packSource", { board: board ?? t("boardAll"), range }));
-  const [license, setLicense] = useState("");
-  const asked = new URLSearchParams(Object.entries(filter).filter((pair): pair is [string, string] => Boolean(pair[1])));
+  const [ownSource, setOwnSource] = useState<string | null>(null);
+  const range = from || to ? ` ${from || "…"}–${to || "…"}` : "";
+  const source = ownSource ?? t("packSource", { board: board ?? t("boardAll"), range });
+  const chosen: NotesFilter = { ...filter, from: from || undefined, to: to || undefined };
+  const asked = new URLSearchParams(Object.entries(chosen).filter((pair): pair is [string, string] => Boolean(pair[1])));
   if (withAsr) {
     asked.set("withAsr", "true");
   }
@@ -75,7 +79,7 @@ function PackNotes({ filter, board, onClose }: { filter: NotesFilter; board: str
     placeholderData: keepPreviousData,
   });
   const pack = useMutation({
-    mutationFn: () => api<{ id: string; name: string }>("/imports/notes", { method: "POST", json: { ...filter, withAsr, name, source, license } }),
+    mutationFn: () => api<{ id: string; name: string }>("/imports/notes", { method: "POST", json: { ...chosen, withAsr, name, source } }),
     onSuccess: (made) => {
       void cache.invalidateQueries({ queryKey: ["imports"] });
       notify.done(t("packed", { name: made.name }));
@@ -85,7 +89,7 @@ function PackNotes({ filter, board, onClose }: { filter: NotesFilter; board: str
   });
   const held = count.data;
   const tooMany = held !== undefined && held.notes > held.max;
-  const ready = IMPORT_NAME.test(name) && source.trim() !== "" && license.trim() !== "" && held !== undefined && held.notes > 0 && !tooMany;
+  const ready = IMPORT_NAME.test(name) && source.trim() !== "" && held !== undefined && held.notes > 0 && !tooMany;
   return (
     <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())} dismissDisabled={pack.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
@@ -93,6 +97,15 @@ function PackNotes({ filter, board, onClose }: { filter: NotesFilter; board: str
         <LayerDialog.Description>{t("packLead")}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
+            <p className="m-0 text-sm">
+              <span className="text-kumo-subtle">{t("filterBoard")}: </span>
+              <span className="font-medium">{board ?? t("boardAll")}</span>
+              {filter.search ? <span className="text-kumo-subtle"> · {t("packSearch", { search: filter.search })}</span> : null}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <DateField label={t("packFrom")} required={false} value={from} max={to || undefined} onChange={setFrom} />
+              <DateField label={t("packTo")} required={false} value={to} min={from || undefined} onChange={setTo} />
+            </div>
             <div className="flex flex-col gap-1 rounded-lg bg-kumo-tint px-3 py-2">
               {held === undefined ? (
                 <SkeletonLine minWidth={40} maxWidth={70} />
@@ -116,8 +129,7 @@ function PackNotes({ filter, board, onClose }: { filter: NotesFilter; board: str
               onChange={(event) => setName(event.target.value.toLowerCase())}
               onBlur={() => setName((typed) => (IMPORT_NAME.test(typed) ? typed : importNameOf(typed)))}
             />
-            <Input label={imports("source")} value={source} onChange={(event) => setSource(event.target.value)} />
-            <Input label={t("packConsent")} description={t("packConsentHint")} value={license} onChange={(event) => setLicense(event.target.value)} />
+            <Input label={imports("source")} description={t("packSourceHint")} value={source} onChange={(event) => setOwnSource(event.target.value)} />
             {pack.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(pack.error)} /> : null}
           </div>
         </LayerDialog.Body>
