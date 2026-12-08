@@ -6086,7 +6086,10 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   §3.12), và `SPLIT.md` ghi split gốc, từng dataset với sha256 manifest, sha256 từng file. File gốc giống hệt nên bước dựng
   đặc trưng nối lại bản đã dựng, chỉ dựng phần mới. Split dẫn xuất không commit (`.gitignore`): nó dựng lại được từ split
   gốc đã commit và các manifest, và run ghi tên nó cùng `split.lock`. Không dataset nào bật thì `api` bỏ bước `app-join`
-  và chuỗi học split gốc như trước. Dataset đã rút thôi được chụp; run cũ học từ nó không dựng lại y hệt được nữa, đúng
+  và chuỗi học split gốc như trước; `SET` người bấm gửi đã nêu một khoá split thì cũng vậy, vì kỹ sư đã chọn split bằng
+  tay. `app-join` lấy split gốc từ chính tên `AS` (phần trước dấu `+`), vì mọi bước của chuỗi nhận cùng `SET`, và kiểm
+  luật §1.3 trên split dẫn xuất: gộp nhiều dataset có thể làm mọi board của tập thử cũng góp vào tập học dù từng dataset
+  đều qua luật lúc đóng băng; khi ấy chuỗi dừng ở bước đầu và log ghi luật bị phạm. Dataset đã rút thôi được chụp; run cũ học từ nó không dựng lại y hệt được nữa, đúng
   luật xoá giọng (§10.14). Thẻ mô hình ở Huấn luyện ghi split gốc cộng số dataset đang bật và số mẫu của chúng. Kho lớn
   tải về nằm sẵn ở `/data/raw`, không qua MinIO, và vào split có commit (§1.3).
 - **Nhập kho** (`/imports`, E16-T15). `ADMIN`, `ENGINEER` ghi một lần nhập (`POST /imports`): tên thư mục
