@@ -809,6 +809,7 @@ enum ImportKind {
 enum ImportWay {
   UPLOAD
   SERVER
+  FETCH
 }
 
 /// One corpus imported on the web (KEHOACH 10.9): raw/import/<name>/ on the worker, screened by import-screen; its
@@ -820,6 +821,12 @@ model ImportBatch {
   source       String
   license      String
   way          ImportWay
+  /// FETCH: a Hugging Face dataset id or an https URL of a zip (KEHOACH 10.9)
+  fetchFrom    String?
+  /// FETCH: the dataset's commit, 40 hex, or the zip's sha256, 64 hex
+  fetchPin     String?
+  /// FETCH from the Hub: comma-separated path patterns of the files taken; null takes every file
+  fetchInclude String?
   sizeBytes    BigInt?
   sha256       String?
   jobId        String?    @unique

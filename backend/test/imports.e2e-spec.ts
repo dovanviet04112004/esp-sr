@@ -330,6 +330,40 @@ describe("corpus imports, uploaded or on the server, screened by a worker (e2e)"
     assert.equal((await as("user").get("/api/imports/samples/tsv")).status, 403);
   });
 
+  it("records a fetch from the Hub or an https zip with its pin, queues its screening, and refuses a source it cannot pin", async () => {
+    const base = { kind: "SPEECH", source: "https://huggingface.co/datasets/chu/kho", license: "CC BY 4.0", way: "FETCH" };
+    const commit = "3F1C6F0E5B0A4D6C9E8F7A6B5C4D3E2F1A0B9C8D";
+    const sha256 = "a".repeat(64);
+    const fetched = async (name: string, fields: object) => {
+      names.push(name);
+      return as("engineer").post("/api/imports").send({ ...base, name, ...fields });
+    };
+    const hub = await fetched(`kho_hf_${run}`, { fetchFrom: "chu/kho-vi.v2", fetchPin: commit, fetchInclude: "data/train-*" });
+    assert.equal(hub.status, 201, hub.text);
+    assert.deepEqual([hub.body.way, hub.body.fetchFrom, hub.body.fetchPin, hub.body.fetchInclude], ["FETCH", "chu/kho-vi.v2", commit.toLowerCase(), "data/train-*"]);
+    assert.ok(["QUEUED", "UNQUEUED"].includes(hub.body.state), hub.body.state);
+    const hubManifest = JSON.parse((await minio.text(IMPORT_BUCKET, `kho_hf_${run}.json`)) ?? "{}");
+    assert.deepEqual(hubManifest.fetch, { repo: "chu/kho-vi.v2", revision: commit.toLowerCase(), include: "data/train-*" }, "the worker reads the pin as given");
+    assert.equal(hubManifest.maxBytes, 4194304, "the import's own ceiling bounds the fetch");
+    const zip = await fetched(`kho_url_${run}`, { fetchFrom: "https://kho.example/vlsp.zip", fetchPin: sha256 });
+    assert.equal(zip.status, 201, zip.text);
+    assert.deepEqual(JSON.parse((await minio.text(IMPORT_BUCKET, `kho_url_${run}.json`)) ?? "{}").fetch, { url: "https://kho.example/vlsp.zip", sha256 });
+    const refused: [object, string[]][] = [
+      [{ fetchFrom: "chu/kho" }, ["fetchPin"]],
+      [{ fetchFrom: "chu/kho", fetchPin: sha256 }, ["fetchPin"]],
+      [{ fetchFrom: "http://kho.example/vlsp.zip", fetchPin: sha256 }, ["fetchFrom"]],
+      [{ fetchFrom: "https://kho.example/vlsp.zip", fetchPin: commit }, ["fetchPin"]],
+      [{ fetchFrom: "https://kho.example/vlsp.zip", fetchPin: sha256, fetchInclude: "data/*" }, ["fetchInclude"]],
+      [{ fetchPin: commit }, ["fetchFrom"]],
+      [{ way: "UPLOAD", fetchFrom: "chu/kho" }, ["fetchFrom"]],
+    ];
+    for (const [k, [fields, keys]] of refused.entries()) {
+      const sent = await fetched(`kho_bad_${k}_${run}`, fields);
+      assert.deepEqual([sent.status, sent.body.message, sent.body.fields], [400, "VALIDATION_FAILED", keys], JSON.stringify(fields));
+    }
+    assert.equal(await db.importBatch.count({ where: { name: { startsWith: "kho_bad_" }, AND: { name: { endsWith: run } } } }), 0, "a refused source leaves no import");
+  });
+
   it("refuses a name twice, and anyone but ADMIN and ENGINEER", async () => {
     const made = await make("SERVER");
     const twice = await as("admin").post("/api/imports").send({ name: made.name, kind: "RIR", source: "x", license: "y", way: "SERVER" });

@@ -70,6 +70,48 @@ function tsvCell(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+// A FETCH source as the worker reads it from the manifest (KEHOACH 10.9): a Hub dataset at a pinned commit, or a zip at
+// an https URL with its sha256; anything else, or fetch fields on another way, is VALIDATION_FAILED.
+const HUB_DATASET = /^[A-Za-z0-9][\w.-]{0,95}\/[\w.-]{1,96}$/;
+const COMMIT = /^[0-9a-f]{40}$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+
+type FetchSource = { repo: string; revision: string; include: string | null } | { url: string; sha256: string };
+
+function fetchOf(body: CreateImportDto): FetchSource | null {
+  const refused = (fields: string[]) => new BadRequestException({ message: "VALIDATION_FAILED", fields });
+  const { fetchFrom: from = "", fetchPin: pin = "", fetchInclude: include } = body;
+  if (body.way !== "FETCH") {
+    const given = (["fetchFrom", "fetchPin", "fetchInclude"] as const).filter((key) => body[key]);
+    if (given.length > 0) {
+      throw refused([...given]);
+    }
+    return null;
+  }
+  if (HUB_DATASET.test(from)) {
+    if (!COMMIT.test(pin)) {
+      throw refused(["fetchPin"]);
+    }
+    return { repo: from, revision: pin, include: include || null };
+  }
+  let url: URL | null = null;
+  try {
+    url = new URL(from);
+  } catch {
+    url = null;
+  }
+  if (!url || url.protocol !== "https:") {
+    throw refused(["fetchFrom"]);
+  }
+  if (!SHA256.test(pin)) {
+    throw refused(["fetchPin"]);
+  }
+  if (include) {
+    throw refused(["fetchInclude"]);
+  }
+  return { url: from, sha256: pin };
+}
+
 type Held = Prisma.ImportBatchGetPayload<{ include: typeof HELD }>;
 
 function stateOf(held: Pick<Held, "job" | "way" | "sha256">): ImportState {
@@ -86,6 +128,9 @@ function viewOf(held: Held): ImportView {
     name: held.name,
     kind: held.kind,
     source: held.source,
+    fetchFrom: held.fetchFrom,
+    fetchPin: held.fetchPin,
+    fetchInclude: held.fetchInclude,
     license: held.license,
     way: held.way,
     state: stateOf(held),
@@ -167,6 +212,7 @@ export class ImportsService {
   }
 
   async create(body: CreateImportDto, viewer: Viewer): Promise<ImportDetailView> {
+    const fetch = fetchOf(body);
     const made = await this.db.importBatch
       .create({ data: { ...body, createdById: viewer.userId }, include: HELD })
       .catch((error: unknown) => {
@@ -182,7 +228,16 @@ export class ImportsService {
       subjectId: made.id,
       meta: { name: made.name, kind: made.kind, way: made.way, source: made.source, license: made.license },
     });
-    if (made.way === "SERVER") {
+    if (fetch) {
+      const maxBytes = this.config.get("IMPORT_MAX_BYTES", { infer: true });
+      try {
+        await this.minio.put(IMPORT_BUCKET, `${made.name}.json`, `${JSON.stringify({ fetch, maxBytes }, null, 1)}\n`);
+      } catch (error) {
+        await this.db.importBatch.deleteMany({ where: { id: made.id, jobId: null } });
+        throw error;
+      }
+    }
+    if (made.way !== "UPLOAD") {
       await this.queue(made, viewer, true);
     }
     return this.get(made.id);

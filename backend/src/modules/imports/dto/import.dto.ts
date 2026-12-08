@@ -17,6 +17,10 @@ const ID_EXAMPLE = "8e1d2c3b-4a5f-4e6d-9c8b-7a6f5e4d3c2b";
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim() : value);
 
+// An https URL may run long; a Hub path pattern list stays short.
+const FETCH_FROM_MAX = 500;
+const FETCH_INCLUDE_MAX = 200;
+
 export class CreateImportDto {
   @ApiProperty({ description: "Tên thư mục dưới raw/import/: chữ thường, số và gạch dưới, 2 tới 40 ký tự, không trùng", example: "tieng_on_nha_may" })
   @Matches(IMPORT_NAME)
@@ -40,9 +44,45 @@ export class CreateImportDto {
   @MaxLength(TEXT_MAX)
   license!: string;
 
-  @ApiProperty({ enum: ImportWay, enumName: "ImportWay", description: "UPLOAD: tải zip lên sau; SERVER: thư mục đã chép sẵn vào raw/import/<tên>/ của máy chủ", example: "UPLOAD" })
+  @ApiProperty({
+    enum: ImportWay,
+    enumName: "ImportWay",
+    description: "UPLOAD: tải zip lên sau; SERVER: thư mục đã chép sẵn vào raw/import/<tên>/ của máy chủ; FETCH: worker tải từ nguồn ngoài",
+    example: "UPLOAD",
+  })
   @IsEnum(ImportWay)
   way!: ImportWay;
+
+  @ApiPropertyOptional({
+    maxLength: FETCH_FROM_MAX,
+    description: "Chỉ với FETCH: mã một bộ dữ liệu trên Hugging Face (chủ/tên), hay URL https tới một tệp zip",
+    example: "doof-ferb/vlsp2020_vinai_100h",
+  })
+  @IsOptional()
+  @Transform(trimmed)
+  @IsString()
+  @MaxLength(FETCH_FROM_MAX)
+  fetchFrom?: string;
+
+  @ApiPropertyOptional({
+    description: "Chỉ với FETCH: commit ghim của bộ trên Hugging Face (40 ký tự hex), hay sha256 của tệp zip (64 ký tự hex)",
+    example: "3f1c6f0e5b0a4d6c9e8f7a6b5c4d3e2f1a0b9c8d",
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === "string" ? value.trim().toLowerCase() : value))
+  @Matches(/^([0-9a-f]{40}|[0-9a-f]{64})$/)
+  fetchPin?: string;
+
+  @ApiPropertyOptional({
+    maxLength: FETCH_INCLUDE_MAX,
+    description: "Chỉ với FETCH từ Hugging Face, không bắt buộc: mẫu đường của các tệp cần tải, cách nhau bằng dấu phẩy; trống là mọi tệp",
+    example: "data/train-*",
+  })
+  @IsOptional()
+  @Transform(trimmed)
+  @IsString()
+  @MaxLength(FETCH_INCLUDE_MAX)
+  fetchInclude?: string;
 }
 
 // A query string's "true" and a JSON body's true are both yes.
@@ -117,6 +157,15 @@ export class ImportView {
 
   @ApiProperty({ description: "Nguồn của kho", example: "https://zenodo.org/records/1227121" })
   source!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Với FETCH: bộ trên Hugging Face hay URL của zip", example: "doof-ferb/vlsp2020_vinai_100h" })
+  fetchFrom!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Với FETCH: commit ghim hay sha256 của zip", example: null })
+  fetchPin!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Với FETCH từ Hugging Face: mẫu đường các tệp tải; null là mọi tệp", example: "data/train-*" })
+  fetchInclude!: string | null;
 
   @ApiProperty({ description: "Giấy phép của kho", example: "CC BY 4.0" })
   license!: string;
