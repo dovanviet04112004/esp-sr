@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, LayerCard, LayerDialog } from "@cloudflare/kumo";
+import { Banner, Button, LayerCard, LayerDialog, Switch } from "@cloudflare/kumo";
 import { DownloadSimpleIcon, HammerIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
@@ -15,6 +15,7 @@ import {
   type DatasetBuild,
   type DatasetDetail,
   type DatasetItem,
+  type DatasetUse,
 } from "@/components/datasets/shared";
 import { Failed } from "@/components/ui/failed";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -207,6 +208,7 @@ export function DatasetRecord({ id, children }: { id: string; children: (parts: 
             )}
           </LayerCard.Primary>
         </LayerCard>
+        {held ? <Uses dataset={held} /> : null}
         <Builds builds={held?.builds} />
         <Items id={id} />
       </div>
@@ -229,6 +231,62 @@ export function DatasetRecord({ id, children }: { id: string; children: (parts: 
       })}
       {building && held ? <Build dataset={held} onClose={() => setBuilding(false)} /> : null}
     </>
+  );
+}
+
+/** The dataset's "Dùng để học" flags: the command model and each wake word it holds, with what each gets from it
+ *  (KEHOACH 10.9). */
+function Uses({ dataset }: { dataset: DatasetDetail }) {
+  const t = useTranslations("datasets");
+  const format = useFormatter();
+  const notify = useNotify();
+  const client = useQueryClient();
+  const withdrawn = dataset.withdrawnAt != null;
+  const nameOf = (one: DatasetUse) => (one.target === "COMMAND" ? t("useCommand") : t("useWake", { wake: one.wake ?? "" }));
+  const set = useMutation({
+    mutationFn: (turned: DatasetUse) => {
+      const next = dataset.uses.map((one) => (one === turned ? { ...one, on: !one.on } : one));
+      return api<DatasetDetail>(`/datasets/${dataset.id}/uses`, {
+        method: "PUT",
+        json: {
+          command: next.some((one) => one.target === "COMMAND" && one.on),
+          wakeIds: next.flatMap((one) => (one.target === "WAKE" && one.on && one.wakeId ? [one.wakeId] : [])),
+        },
+      });
+    },
+    onSuccess: (saved, turned) => {
+      client.setQueryData(DATASET_KEYS.one(dataset.id), saved);
+      notify.done(t(turned.on ? "useTurnedOff" : "useTurnedOn", { what: nameOf(turned) }));
+    },
+    onError: notify.failed,
+  });
+  return (
+    <LayerCard>
+      <LayerCard.Secondary>{t("usesTitle")}</LayerCard.Secondary>
+      <LayerCard.Primary className="flex flex-col gap-1">
+        <p className="m-0 text-sm text-pretty text-kumo-subtle">{withdrawn ? t("usesWithdrawn") : t("usesLead")}</p>
+        <ul className="m-0 flex list-none flex-col p-0">
+          {dataset.uses.map((one) => (
+            <li key={`${one.target}:${one.wakeId ?? ""}`} className="flex flex-col gap-1 border-b border-kumo-hairline py-3 last:border-0">
+              <Switch
+                label={nameOf(one)}
+                checked={one.on}
+                disabled={set.isPending || (withdrawn && !one.on)}
+                onCheckedChange={() => set.mutate(one)}
+              />
+              <span className="text-sm text-kumo-subtle tabular-nums">
+                {one.target === "COMMAND"
+                  ? t("useCommandGives", { items: one.items, said: one.said })
+                  : t("useWakeGives", { said: one.said, near: one.near, other: one.items - one.said - one.near })}
+              </span>
+              {one.on && one.by && one.at ? (
+                <span className="text-sm text-kumo-subtle">{t("useOnBy", { name: one.by.name, at: format.dateTime(new Date(one.at), "medium") })}</span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </LayerCard.Primary>
+    </LayerCard>
   );
 }
 

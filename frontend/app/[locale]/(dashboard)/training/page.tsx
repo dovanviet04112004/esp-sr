@@ -56,6 +56,8 @@ interface Model {
   steps: { goal: string; deploys: boolean; ladder?: boolean }[];
   deployed: Deployed | null;
   data: { split: string; files: { file: string; clips: number; hours: number }[] } | null;
+  /** Web datasets flagged "Dùng để học" for this model, which a retrain joins; null when its chain has no join. */
+  joins: { datasets: number; items: number } | null;
   chips: { default: string; names: string[] };
   /** The package kind the chain reads, as "detect"; empty when it reads none. */
   package: string;
@@ -141,12 +143,20 @@ function LearnsFrom({ model, onUpload }: { model: Model; onUpload: () => void })
   }
   const sets = model.data ? setsOf(model.data.files) : [];
   const trainSet = sets.find((one) => one.set === "train");
+  const joins = model.joins;
   return (
-    <Panel
-      label={model.data ? t("dataOf", { split: model.data.split }) : t("data")}
-      value={trainSet ? t("trainHours", { hours: format.number(trainSet.hours, { maximumFractionDigits: 1 }) }) : t("dataNone")}
-      detail={sets.length > 0 ? sets.map((one) => t(`set_${one.set}`, { clips: format.number(one.clips) })).join(" · ") : undefined}
-    />
+    <div className="flex min-w-0 flex-col gap-1">
+      <Panel
+        label={model.data ? t("dataOf", { split: model.data.split }) : t("data")}
+        value={trainSet ? t("trainHours", { hours: format.number(trainSet.hours, { maximumFractionDigits: 1 }) }) : t("dataNone")}
+        detail={sets.length > 0 ? sets.map((one) => t(`set_${one.set}`, { clips: format.number(one.clips) })).join(" · ") : undefined}
+      />
+      {joins ? (
+        <span className={joins.datasets > 0 ? "text-sm font-medium" : "text-sm text-kumo-subtle"}>
+          {joins.datasets > 0 ? t("joinsCount", { datasets: joins.datasets, items: format.number(joins.items) }) : t("joinsNone")}
+        </span>
+      ) : null}
+    </div>
   );
 }
 

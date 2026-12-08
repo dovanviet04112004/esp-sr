@@ -134,7 +134,7 @@ export interface ChainDetail extends Chain {
   releases: ChainRelease[];
 }
 
-const STEP_KINDS = ["features", "train", "ptq", "thresholds", "deploy", "pack", "import", "eval"] as const;
+const STEP_KINDS = ["join", "features", "train", "ptq", "thresholds", "deploy", "pack", "import", "eval"] as const;
 
 /** A chain step's name in the reader's language, from the kind its goal ends in; the goal itself otherwise. */
 export function useStepName(): (goal: string) => string {

@@ -72,6 +72,20 @@ export interface DatasetDetail extends DatasetRow {
   speakerRoles: DatasetSpeaker[];
   builds: DatasetBuild[];
   machines: string[];
+  uses: DatasetUse[];
+}
+
+/** What a dataset gives one model and whether its "Dùng để học" flag is on (KEHOACH 10.9). */
+export interface DatasetUse {
+  target: "COMMAND" | "WAKE";
+  wakeId: string | null;
+  wake: string | null;
+  on: boolean;
+  items: number;
+  said: number;
+  near: number;
+  by: { id: string; name: string } | null;
+  at: string | null;
 }
 
 export interface DatasetPreview {
