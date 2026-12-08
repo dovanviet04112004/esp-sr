@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type Chain, type Job, type JobStatus, type Release } from "@prisma/client";
 
@@ -7,9 +9,12 @@ import type { Page } from "../../common/dto/pagination.dto.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
+import { folderOf } from "../datasets/datasets.service.js";
 import type {
   ChainCountsView,
+  ChainDataView,
   ChainDetailView,
+  ChainJoinView,
   ChainOfferView,
   ChainReleaseView,
   ChainView,
@@ -29,8 +34,8 @@ interface ChainRow {
   model?: string;
   params: string[];
   fixed?: string[];
-  data?: { split: string; files: { file: string; clips: number; hours: number }[] };
-  steps: { goal: string; run: "makes" | "takes" | null; needs: string[]; ladder?: boolean; deploys?: boolean; release?: boolean }[];
+  data?: { split: string; files: { file: string; clips: number; hours: number }[]; base?: string; split_keys?: string[]; word?: string };
+  steps: { goal: string; run: "makes" | "takes" | null; needs: string[]; ladder?: boolean; deploys?: boolean; release?: boolean; app?: boolean }[];
   chips?: { default: string; names: string[] };
   package?: string;
 }
@@ -86,6 +91,17 @@ const DETAILED = {
 
 const at = (value: Date | null) => value?.toISOString() ?? null;
 const nameOf = (param: string) => param.slice(0, param.indexOf("="));
+
+const JOIN_CODE = 6;
+
+type Flagged = { id: string; folder: string; sha256: string };
+
+/** <base>+<code>, as srpipe.core.splits.derived_name names a split joined with web datasets: code the first hex digits
+ *  of the sha256 of "base|folder:sha256|..." in folder order (KEHOACH 10.9). */
+export function derivedName(base: string, apps: Pick<Flagged, "folder" | "sha256">[]): string {
+  const listed = [...apps].sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0)).map((one) => `${one.folder}:${one.sha256}`);
+  return `${base}+${createHash("sha256").update([base, ...listed].join("|"), "utf8").digest("hex").slice(0, JOIN_CODE)}`;
+}
 
 /** params with every name of given replaced by its given value, kept in order otherwise. */
 function merged(params: string[], given: string[]): string[] {
@@ -168,6 +184,7 @@ export class ChainsService {
           ladder: step.ladder ?? false,
           deploys: step.deploys ?? false,
           release: step.release ?? false,
+          app: step.app ?? false,
         }));
         const model = row.model ?? row.chain;
         const held = byChain.get(row.chain) ?? {
@@ -181,6 +198,7 @@ export class ChainsService {
           chips: row.chips ?? { default: "esp32s3", names: ["esp32s3"] },
           package: row.package ?? "",
           deployed: deployed[model] ?? null,
+          joins: null,
           gpu: steps.some((step) => step.gpu),
           steps,
           workers: [],
@@ -191,7 +209,52 @@ export class ChainsService {
         byChain.set(row.chain, held);
       }
     }
+    for (const offer of byChain.values()) {
+      offer.joins = offer.data && offer.steps.some((step) => step.app) ? await this.joinsOf(offer.data) : null;
+    }
     return [...byChain.values()].sort((a, b) => a.chain.localeCompare(b.chain));
+  }
+
+  /** The datasets flagged "Dùng để học" for a chain's model and not withdrawn, in folder order (KEHOACH 10.9): wake's
+   *  for the word its config holds, the command model's when its data names no word. */
+  private async flagged(data: ChainDataView): Promise<Flagged[]> {
+    const target = data.word ? { target: "WAKE" as const, wake: { text: { equals: data.word, mode: "insensitive" as const } } } : { target: "COMMAND" as const };
+    const uses = await this.db.datasetUse.findMany({
+      where: { ...target, dataset: { withdrawnAt: null } },
+      select: { dataset: { select: { id: true, name: true, version: true, manifestSha256: true } } },
+    });
+    const byId = new Map(uses.map(({ dataset }) => [dataset.id, { id: dataset.id, folder: folderOf(dataset.name, dataset.version), sha256: dataset.manifestSha256 }]));
+    return [...byId.values()].sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
+  }
+
+  private async joinsOf(data: ChainDataView): Promise<ChainJoinView> {
+    const apps = await this.flagged(data);
+    const items = apps.length > 0 ? await this.db.datasetItem.count({ where: { datasetId: { in: apps.map((one) => one.id) } } }) : 0;
+    return { datasets: apps.length, items };
+  }
+
+  /** APP=, SPLIT_AS= and a SET pointing every split key at the join, or null when the chain has no join, no dataset is
+   *  flagged for its model, or SET already names a split key: an engineer's own split (KEHOACH 10.9). */
+  private async joinParams(offer: ChainOfferView, params: string[]): Promise<string[] | null> {
+    const data = offer.data;
+    const keys = data?.split_keys ?? [];
+    if (!data?.base || keys.length === 0 || !offer.steps.some((step) => step.app)) {
+      return null;
+    }
+    const set = (params.find((one) => nameOf(one) === "SET") ?? "SET=").slice("SET=".length).split(/\s+/).filter(Boolean);
+    if (set.some((one) => keys.includes(nameOf(one)))) {
+      return null;
+    }
+    const apps = await this.flagged(data);
+    if (apps.length === 0) {
+      return null;
+    }
+    const joined = derivedName(data.base, apps);
+    return [
+      `APP=${apps.map((one) => `${one.folder}:${one.sha256}`).join(",")}`,
+      `SPLIT_AS=${joined}`,
+      `SET=${[...set, ...keys.map((key) => `${key}=${joined}`)].join(" ")}`,
+    ];
   }
 
   async list(query: ListChainsDto): Promise<Page<ChainView>> {
@@ -243,10 +306,12 @@ export class ChainsService {
       throw new ConflictException("CHIP_UNKNOWN");
     }
     const ownChip = chip === offer.chips.default;
-    const params = merged(offer.fixed, [...(body.params ?? []), ...(ownChip ? [] : [`SRPIPE_CHIP=${chip}`])]);
+    const asked = merged(offer.fixed, [...(body.params ?? []), ...(ownChip ? [] : [`SRPIPE_CHIP=${chip}`])]);
+    const join = await this.joinParams(offer, asked);
+    const params = join ? merged(asked, join) : asked;
     const given = new Set(params.map(nameOf));
     // A release packs firmware/models/, which only a deploy for the default chip writes (KEHOACH 10.9).
-    const steps = offer.steps.filter((step) => ownChip || !(step.deploys || step.release));
+    const steps = offer.steps.filter((step) => (ownChip || !(step.deploys || step.release)) && (join !== null || !step.app));
     const groups = new Map((await this.jobs.goals()).map((goal) => [goal.goal, goal.group]));
     const id = await this.db.$transaction(async (tx) => {
       const chain = await tx.chain.create({ data: { chain: offer.chain, group: offer.group, params, gpu: offer.gpu, createdById: viewer.userId } });

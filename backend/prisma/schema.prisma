@@ -41,6 +41,7 @@ model User {
   recordings   RecordingSession[]       @relation("SessionsOpened")
   reviews      Sample[]                 @relation("SamplesReviewed")
   datasets     Dataset[]                @relation("DatasetsMade")
+  datasetUses  DatasetUse[]             @relation("DatasetUsesMade")
   notices      Notification[]
   noticesDone  NoticeItem[]             @relation("NoticesHandled")
   noticePrefs  NotificationPreference[]
@@ -545,23 +546,24 @@ enum PhraseKind {
 
 /// A sentence a speaker is asked to read; one with samples is switched off, never deleted, so they keep their label.
 model Phrase {
-  id          String      @id @default(uuid())
-  text        String
-  kind        PhraseKind
+  id           String        @id @default(uuid())
+  text         String
+  kind         PhraseKind
   /// The command id a COMMAND phrase stands for, as command sets name it
-  commandId   String?
+  commandId    String?
   /// The WAKE phrase a WAKE_NEAR phrase sounds like; WAKE_NEAR alone has one, as a database check holds
-  wakeId      String?
-  active      Boolean     @default(true)
-  createdById String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-  createdBy   User?       @relation("PhrasesMade", fields: [createdById], references: [id], onDelete: SetNull)
-  wake        Phrase?     @relation("NearMisses", fields: [wakeId], references: [id], onDelete: NoAction)
-  nearMisses  Phrase[]    @relation("NearMisses")
-  samples     Sample[]
-  boardTakes  BoardTake[]
+  wakeId       String?
+  active       Boolean       @default(true)
+  createdById  String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  createdBy    User?         @relation("PhrasesMade", fields: [createdById], references: [id], onDelete: SetNull)
+  wake         Phrase?       @relation("NearMisses", fields: [wakeId], references: [id], onDelete: NoAction)
+  nearMisses   Phrase[]      @relation("NearMisses")
+  samples      Sample[]
+  boardTakes   BoardTake[]
   datasetItems DatasetItem[]
+  datasetUses  DatasetUse[]
 
   @@unique([kind, text])
   @@index([active, kind])
@@ -924,9 +926,33 @@ model Dataset {
   withdrawnSpeaker String?
   createdBy        User?         @relation("DatasetsMade", fields: [createdById], references: [id], onDelete: SetNull)
   items            DatasetItem[]
+  uses             DatasetUse[]
 
   @@unique([name, version])
   @@index([createdAt, id])
+}
+
+/// What a dataset is flagged to teach: the command model, or the wake model of one wake word (KEHOACH 10.9).
+enum DatasetUseTarget {
+  COMMAND
+  WAKE
+}
+
+/// A dataset's "Dùng để học" flag: a chain started for its model joins the dataset; one row while on (KEHOACH 10.9).
+model DatasetUse {
+  id          String           @id @default(uuid())
+  datasetId   String
+  target      DatasetUseTarget
+  /// The wake word for WAKE; none for COMMAND, as a database check holds
+  wakeId      String?
+  createdById String?
+  createdAt   DateTime         @default(now())
+  dataset     Dataset          @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  wake        Phrase?          @relation(fields: [wakeId], references: [id], onDelete: Cascade)
+  createdBy   User?            @relation("DatasetUsesMade", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([datasetId, target, wakeId])
+  @@index([target, wakeId])
 }
 
 /// One recording of a dataset, as its manifest holds it; the sample may be erased later, the row keeps what was frozen.

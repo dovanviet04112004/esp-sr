@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 
 import type { NestExpressApplication } from "@nestjs/platform-express";
@@ -12,6 +12,7 @@ import { configure } from "../src/bootstrap.js";
 import { validateEnv } from "../src/config/env.schema.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { hashPassword } from "../src/modules/auth/password.js";
+import { derivedName } from "../src/modules/jobs/chains.service.js";
 
 const PASSWORD = "mot-mat-khau-thu-dai";
 const MS_PER_HOUR = 3_600_000;
@@ -37,6 +38,8 @@ describe("chains of make goals on one worker (e2e)", () => {
   const chainName = `wake-${run}`;
   // Named so it stays out of the first test's filter on the run's suffix.
   const releasing = `release-${run}-chain`;
+  const joining = `join-${run}-chain`;
+  const word = `gọi máy ${run}`;
   const made: string[] = [];
 
   const as = (who: Who) => ({
@@ -67,7 +70,7 @@ describe("chains of make goals on one worker (e2e)", () => {
       const res = await request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password: PASSWORD });
       users[who] = { id: user.id, token: res.body.accessToken as string };
     }
-    const goals = ["features", "train", "deploy", "pack"].map((name) => ({ goal: goal(name), group: "wake", description: name, gpu: name === "train", params: ["ROW"] }));
+    const goals = ["features", "train", "deploy", "pack", "join"].map((name) => ({ goal: goal(name), group: "wake", description: name, gpu: name === "train", params: ["ROW"] }));
     const chain = {
       chain: chainName,
       group: "wake",
@@ -85,8 +88,14 @@ describe("chains of make goals on one worker (e2e)", () => {
       chain: releasing,
       steps: [{ goal: goal("features") }, { goal: goal("deploy"), deploys: true }, { goal: goal("pack"), release: true }],
     };
+    const joiningChain = {
+      ...chain,
+      chain: joining,
+      data: { ...data, base: "vung1", split_keys: ["simulate.split", "train.split"], word },
+      steps: [{ goal: goal("join"), app: true }, { goal: goal("features") }, { goal: goal("train"), run: "makes" }],
+    };
     await db.worker.create({
-      data: { name: workers.live, gpu: true, commit: "abc", goals, chains: [chain, fixedChain, releasingChain], models, beatAt: new Date() },
+      data: { name: workers.live, gpu: true, commit: "abc", goals, chains: [chain, fixedChain, releasingChain, joiningChain], models, beatAt: new Date() },
     });
     await db.worker.create({
       data: { name: workers.gone, gpu: true, commit: "abc", goals, chains: [{ ...chain, chain: `old-${run}` }], beatAt: new Date(Date.now() - MS_PER_HOUR) },
@@ -96,6 +105,8 @@ describe("chains of make goals on one worker (e2e)", () => {
   after(async () => {
     const ids = Object.values(users).map((one) => one.id);
     await db.chain.deleteMany({ where: { id: { in: made } } });
+    await db.dataset.deleteMany({ where: { name: { startsWith: `j${run}` } } });
+    await db.phrase.deleteMany({ where: { text: { endsWith: run }, kind: "WAKE" } });
     await db.worker.deleteMany({ where: { name: { in: Object.values(workers) } } });
     await db.auditLog.deleteMany({ where: { OR: [{ actorId: { in: ids } }, { subjectId: { in: made } }] } });
     await db.user.deleteMany({ where: { id: { in: ids } } });
@@ -243,6 +254,74 @@ describe("chains of make goals on one worker (e2e)", () => {
     const counts = await as("engineer").get("/api/chains/counts");
     assert.equal(counts.body.byChain[chainName], listed.body.total);
     assert.equal((await as("engineer").get("/api/chains?chain=Not_A_Chain")).status, 400);
+  });
+
+  it("joins the datasets flagged for its own wake word, unless none is or SET names the split", async () => {
+    const begin = async (params: string[]) => {
+      const res = await as("engineer").post("/api/chains").send({ chain: joining, params });
+      assert.equal(res.status, 201, res.text);
+      made.push(res.body.id as string);
+      return res.body as { stepRows: Step[] };
+    };
+    assert.deepEqual((await begin([])).stepRows.map((one) => one.goal), [goal("features"), goal("train")], "nothing flagged: no join step");
+
+    const [mine, other] = await Promise.all([word, `chào máy ${run}`].map((text) => db.phrase.create({ data: { text, kind: "WAKE" } })));
+    const dataset = async (suffix: string, items: number, wakeId: string, withdrawn = false) => {
+      const sha = createHash("sha256").update(suffix).digest("hex");
+      const made = await db.dataset.create({
+        data: {
+          name: `j${run}${suffix}`,
+          version: 1,
+          rule: {},
+          valShare: 0,
+          testShare: 0,
+          manifestKey: `j${run}${suffix}_v1/manifest.json`,
+          manifestSha256: sha,
+          manifestBytes: 1,
+          roles: {},
+          withdrawnAt: withdrawn ? new Date() : null,
+          items: {
+            create: Array.from({ length: items }, (_, k) => ({
+              bucket: "samples",
+              objectKey: `k${k}`,
+              sha256: sha,
+              bytes: 1,
+              file: `spk_001/${k}.wav`,
+              speaker: "spk_001",
+              source: "BOARD" as const,
+              role: "TRAIN" as const,
+              textSource: "PHRASE" as const,
+              text: word,
+              words: [],
+              durationMs: 1000,
+              kind: "WAKE" as const,
+              wakeId,
+            })),
+          },
+          uses: { create: { target: "WAKE", wakeId } },
+        },
+      });
+      return { folder: `${made.name}_v1`, sha256: sha };
+    };
+    const b = await dataset("b", 1, mine.id);
+    const a = await dataset("a", 2, mine.id);
+    await dataset("c", 4, mine.id, true);
+    await dataset("d", 8, other.id);
+    const offer = ((await as("engineer").get("/api/chains/catalogue")).body as { chain: string; joins: unknown }[]).find((one) => one.chain === joining);
+    assert.deepEqual(offer?.joins, { datasets: 2, items: 3 }, "this word's datasets, the withdrawn one left out");
+
+    const joined = derivedName("vung1", [b, a]);
+    assert.equal(derivedName("vung1", [{ folder: "b_v2", sha256: "2".repeat(64) }, { folder: "a_v1", sha256: "1".repeat(64) }]), "vung1+9c7e92", "as srpipe names it");
+    const started = await begin(["SET=train.epochs=3"]);
+    assert.deepEqual(started.stepRows.map((one) => one.goal), [goal("join"), goal("features"), goal("train")]);
+    assert.deepEqual(started.stepRows[0].params.filter((one) => /^(APP|SPLIT_AS|SET)=/.test(one)).sort(), [
+      `APP=${a.folder}:${a.sha256},${b.folder}:${b.sha256}`,
+      `SET=train.epochs=3 simulate.split=${joined} train.split=${joined}`,
+      `SPLIT_AS=${joined}`,
+    ]);
+    const own = await begin(["SET=train.split=vung0"]);
+    assert.deepEqual(own.stepRows.map((one) => one.goal), [goal("features"), goal("train")], "an engineer's own split is not joined");
+    assert.ok(!own.stepRows[0].params.some((one) => one.startsWith("APP=")));
   });
 
   it("keeps chains to staff", async () => {

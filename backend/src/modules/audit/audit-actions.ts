@@ -60,6 +60,7 @@ export const AUDIT_ACTIONS = {
   SAMPLE_REVIEW: "sample.review",
   DATASET_FREEZE: "dataset.freeze",
   DATASET_BUILD: "dataset.build",
+  DATASET_USE: "dataset.use",
   NOTICE_RESOLVE: "notice.resolve",
   GROUP_CREATE: "group.create",
   GROUP_UPDATE: "group.update",

@@ -3,7 +3,16 @@ import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OnEvent } from "@nestjs/event-emitter";
-import { Prisma, type ConsentPurpose, type DatasetRole, type Job, type PhraseKind, type SampleSource, type TextSource } from "@prisma/client";
+import {
+  Prisma,
+  type ConsentPurpose,
+  type DatasetRole,
+  type DatasetUseTarget,
+  type Job,
+  type PhraseKind,
+  type SampleSource,
+  type TextSource,
+} from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -25,11 +34,13 @@ import type {
   DatasetRuleDto,
   DatasetRuleView,
   DatasetSpeakerView,
+  DatasetUseView,
   DatasetView,
   LeftOutView,
   ListDatasetItemsDto,
   ListDatasetsDto,
   RoleCountView,
+  SetDatasetUsesDto,
 } from "./dto/dataset.dto.js";
 
 /** The bucket deploy/minio/init.sh makes for manifests, read by srworker.materialize under <folder>/manifest.json. */
@@ -112,7 +123,8 @@ function roomsOf(items: Chosen[]): { testBoards: string[]; roomSeen: boolean } {
   return { testBoards: [...test].sort(), roomSeen: test.size > 0 && [...test].every((one) => learning.has(one)) };
 }
 
-function folderOf(name: string, version: number): string {
+/** The folder a worker copies a dataset to under raw/app/, <name>_v<N> (KEHOACH 10.9). */
+export function folderOf(name: string, version: number): string {
   return `${name}_v${version}`;
 }
 
@@ -351,11 +363,12 @@ export class DatasetsService {
     }
     const folder = folderOf(held.name, held.version);
     const rule = held.rule as unknown as Rule;
-    const [builds, bySpeaker, phrases, speakers] = await Promise.all([
+    const [builds, bySpeaker, phrases, speakers, uses] = await Promise.all([
       this.buildsOf([folder]),
       this.db.datasetItem.groupBy({ by: ["speaker", "role"], where: { datasetId: id }, _count: { _all: true }, _sum: { durationMs: true } }),
       this.db.phrase.findMany({ where: { id: { in: rule.phraseIds } }, select: { id: true, text: true } }),
       this.db.speaker.findMany({ where: { id: { in: rule.speakerIds } }, select: { id: true, code: true } }),
+      this.usesOf(id),
     ]);
     const ids = new Map(
       (await this.db.speaker.findMany({ where: { code: { in: bySpeaker.map((one) => one.speaker) } }, select: { id: true, code: true } })).map(
@@ -391,7 +404,61 @@ export class DatasetsService {
         .sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.code.localeCompare(b.code)),
       builds: done.map(buildView),
       machines: [...new Set(done.filter((one) => one.status === "DONE" && one.host).map((one) => one.host as string))].sort(),
+      uses,
     };
+  }
+
+  /** What the dataset gives the command model and each wake word with recordings in it, and which flags are on. */
+  private async usesOf(id: string): Promise<DatasetUseView[]> {
+    const [byKind, flags, items] = await Promise.all([
+      this.db.datasetItem.groupBy({ by: ["kind", "wakeId"], where: { datasetId: id }, _count: { _all: true } }),
+      this.db.datasetUse.findMany({ where: { datasetId: id }, include: { createdBy: { select: { id: true, name: true } } } }),
+      this.db.datasetItem.count({ where: { datasetId: id } }),
+    ]);
+    const wakes = await this.db.phrase.findMany({
+      where: { id: { in: byKind.flatMap((one) => (one.wakeId ? [one.wakeId] : [])) } },
+      select: { id: true, text: true },
+      orderBy: [{ text: "asc" }, { id: "asc" }],
+    });
+    const count = (kind: PhraseKind, wakeId: string | null) =>
+      byKind.filter((one) => one.kind === kind && (wakeId === null || one.wakeId === wakeId)).reduce((sum, one) => sum + one._count._all, 0);
+    const view = (target: DatasetUseTarget, wake: { id: string; text: string } | null, said: number, near: number): DatasetUseView => {
+      const flag = flags.find((one) => one.target === target && one.wakeId === (wake?.id ?? null));
+      return { target, wakeId: wake?.id ?? null, wake: wake?.text ?? null, on: Boolean(flag), items, said, near, by: flag?.createdBy ?? null, at: flag?.createdAt.toISOString() ?? null };
+    };
+    return [view("COMMAND", null, count("COMMAND", null), 0), ...wakes.map((one) => view("WAKE", one, count("WAKE", one.id), count("WAKE_NEAR", one.id)))];
+  }
+
+  /** Set the dataset's "Dùng để học" flags to body (KEHOACH 10.9): a withdrawn dataset is flagged for nothing, a wake
+   *  word only when the dataset has recordings of it or its look-alikes; one audit row each flag turned. */
+  async setUses(id: string, body: SetDatasetUsesDto, viewer: Viewer): Promise<DatasetView> {
+    const held = await this.db.dataset.findUnique({ where: { id }, select: { withdrawnAt: true } });
+    if (!held) {
+      throw new NotFoundException("DATASET_NOT_FOUND");
+    }
+    if (held.withdrawnAt && (body.command || body.wakeIds.length > 0)) {
+      throw new ConflictException("DATASET_WITHDRAWN");
+    }
+    const offered = await this.db.datasetItem.findMany({ where: { datasetId: id, wakeId: { in: body.wakeIds } }, distinct: ["wakeId"], select: { wakeId: true } });
+    if (offered.length !== body.wakeIds.length) {
+      throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["wakeIds"] });
+    }
+    const wanted = [...(body.command ? [{ target: "COMMAND" as const, wakeId: null }] : []), ...body.wakeIds.map((wakeId) => ({ target: "WAKE" as const, wakeId }))];
+    const keyOf = (one: { target: DatasetUseTarget; wakeId: string | null }) => `${one.target}:${one.wakeId ?? ""}`;
+    const turned = await this.db.$transaction(async (tx) => {
+      const now = await tx.datasetUse.findMany({ where: { datasetId: id }, select: { id: true, target: true, wakeId: true } });
+      const keep = new Set(wanted.map(keyOf));
+      const had = new Set(now.map(keyOf));
+      const off = now.filter((one) => !keep.has(keyOf(one)));
+      const on = wanted.filter((one) => !had.has(keyOf(one)));
+      await tx.datasetUse.deleteMany({ where: { id: { in: off.map((one) => one.id) } } });
+      await tx.datasetUse.createMany({ data: on.map((one) => ({ datasetId: id, ...one, createdById: viewer.userId })), skipDuplicates: true });
+      return [...off.map((one) => ({ target: one.target, wakeId: one.wakeId, on: false })), ...on.map((one) => ({ ...one, on: true }))];
+    });
+    for (const one of turned) {
+      await this.audit.record({ actorId: viewer.userId, action: AUDIT_ACTIONS.DATASET_USE, subject: AUDIT_SUBJECTS.DATASET, subjectId: id, meta: one });
+    }
+    return this.get(id);
   }
 
   async items(id: string, query: ListDatasetItemsDto): Promise<Page<DatasetItemView>> {

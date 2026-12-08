@@ -1,7 +1,22 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { DatasetRole, JobStatus, PhraseKind, SampleSource, TextSource } from "@prisma/client";
+import { DatasetRole, DatasetUseTarget, JobStatus, PhraseKind, SampleSource, TextSource } from "@prisma/client";
 import { Transform, Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from "class-validator";
+import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 
@@ -319,6 +334,54 @@ export class DatasetRuleView {
   to!: string | null;
 }
 
+/** What a dataset gives one model it may teach, and whether its "Dùng để học" flag is on (KEHOACH 10.9). */
+export class DatasetUseView {
+  @ApiProperty({ enum: DatasetUseTarget, enumName: "DatasetUseTarget", description: "Mô hình học dataset: Lệnh, hay wake của một câu đánh thức", example: "WAKE" })
+  target!: DatasetUseTarget;
+
+  @ApiProperty({ type: String, format: "uuid", nullable: true, description: "Câu đánh thức với WAKE; null với COMMAND", example: ID_EXAMPLE })
+  wakeId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: "Chữ của câu đánh thức; null với COMMAND", example: "vừng ơi" })
+  wake!: string | null;
+
+  @ApiProperty({ description: "Đang bật: bấm Huấn luyện lại mô hình ấy thì chuỗi lấy cả dataset này", example: true })
+  on!: boolean;
+
+  @ApiProperty({ description: "Số bản thu dataset góp cho mô hình ấy: mọi bản thu của nó, chia theo luật của nhánh", example: 420 })
+  items!: number;
+
+  @ApiProperty({ description: "Bản thu đọc đúng câu: câu đánh thức ấy với WAKE, câu lệnh với COMMAND", example: 120 })
+  said!: number;
+
+  @ApiProperty({ description: "Bản thu câu gần giống của câu đánh thức ấy, thành mẫu âm khó; 0 với COMMAND", example: 30 })
+  near!: number;
+
+  @ApiPropertyOptional({ type: DatasetPersonView, nullable: true, description: "Người bật; null khi đang tắt" })
+  by!: DatasetPersonView | null;
+
+  @ApiProperty({ type: String, format: "date-time", nullable: true, description: "Giờ bật; null khi đang tắt", example: "2026-12-08T09:30:00.000Z" })
+  at!: string | null;
+}
+
+export class SetDatasetUsesDto {
+  @ApiProperty({ description: "Bật cho Lệnh: Huấn luyện lại mô hình lệnh lấy dataset này", example: true })
+  @IsBoolean()
+  command!: boolean;
+
+  @ApiProperty({
+    type: [String],
+    maxItems: LIST_MAX,
+    description: "Các câu đánh thức bật cho wake, mỗi câu phải có bản thu trong dataset; câu không nêu thì tắt",
+    example: [ID_EXAMPLE],
+  })
+  @IsArray()
+  @ArrayMaxSize(LIST_MAX)
+  @ArrayUnique()
+  @IsUUID("all", { each: true })
+  wakeIds!: string[];
+}
+
 export class DatasetView extends DatasetRowView {
   @ApiProperty({ type: DatasetRuleView, description: "Bộ lọc lúc đóng băng" })
   rule!: DatasetRuleView;
@@ -346,6 +409,9 @@ export class DatasetView extends DatasetRowView {
 
   @ApiProperty({ type: [String], description: "Máy đã dựng xong dataset, nơi có bản chép ở raw/app/", example: ["dev-pc"] })
   machines!: string[];
+
+  @ApiProperty({ type: [DatasetUseView], description: "Dùng để học: Lệnh trước, rồi mỗi câu đánh thức có bản thu trong dataset" })
+  uses!: DatasetUseView[];
 }
 
 export class DatasetItemView {

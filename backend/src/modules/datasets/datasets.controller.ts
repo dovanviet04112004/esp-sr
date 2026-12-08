@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, StreamableFile } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
@@ -20,6 +20,7 @@ import {
   DatasetView,
   ListDatasetItemsDto,
   ListDatasetsDto,
+  SetDatasetUsesDto,
 } from "./dto/dataset.dto.js";
 
 const DATASET_PARAM = { name: "id", description: "Mã dataset", example: "6c2a4e8f-1b3d-4f5a-9c7e-0d2b4f6a8c1e" } as const;
@@ -102,6 +103,22 @@ export class DatasetsController {
   async manifest(@Param("id", ParseUUIDPipe) id: string): Promise<StreamableFile> {
     const file = await this.datasets.manifest(id);
     return new StreamableFile(file.body, { type: "application/json", length: file.body.length, disposition: `attachment; filename="${file.folder}.json"` });
+  }
+
+  @Put(":id/uses")
+  @ApiParam(DATASET_PARAM)
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Đặt dấu Dùng để học của một dataset: Lệnh và từng câu đánh thức",
+    description:
+      "Gửi đủ các dấu muốn bật; dấu không nêu thì tắt. Bấm Huấn luyện lại một mô hình thì chuỗi lấy mọi dataset đang bật cho nó, wake theo " +
+      "đúng từ đánh thức trong config (KẾ HOẠCH §10.9). Câu đánh thức không có bản thu nào trong dataset thì VALIDATION_FAILED; dataset đã " +
+      "rút chỉ tắt được, bật thì DATASET_WITHDRAWN. Mỗi dấu đổi một dòng kiểm toán dataset.use.",
+  })
+  @ApiOkResponse({ type: DatasetView, description: "Dataset với các dấu sau khi đặt" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  setUses(@Param("id", ParseUUIDPipe) id: string, @Body() body: SetDatasetUsesDto, @CurrentViewer() viewer: Viewer): Promise<DatasetView> {
+    return this.datasets.setUses(id, body, viewer);
   }
 
   @Post(":id/build")

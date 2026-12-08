@@ -103,6 +103,9 @@ export class ChainStepRowView {
 
   @ApiProperty({ description: "Bước đóng ảnh model rồi worker gửi lên api thành bản phát hành, chỉ chạy với chip mặc định", example: false })
   release!: boolean;
+
+  @ApiProperty({ description: "Bước đầu ghép split gốc với các dataset web bật Dùng để học; bỏ khi không dataset nào bật", example: false })
+  app!: boolean;
 }
 
 export class ChainChipsView {
@@ -130,6 +133,23 @@ export class ChainDataView {
 
   @ApiProperty({ type: [SplitFileView], description: "Từng file của split theo bảng trong SPLIT.md" })
   files!: SplitFileView[];
+
+  @ApiPropertyOptional({ description: "Tên split gốc trong config, phần trước dấu + của split dẫn xuất", example: "vung1" })
+  base?: string;
+
+  @ApiPropertyOptional({ type: [String], description: "Mọi khoá config trỏ split mà các bước đọc; chuỗi ghép thì SET trỏ chúng vào split dẫn xuất", example: ["simulate.split", "train.split"] })
+  split_keys?: string[];
+
+  @ApiPropertyOptional({ description: "Từ đánh thức trong config của wake: dataset bật cho đúng câu ấy mới được ghép", example: "vừng ơi" })
+  word?: string;
+}
+
+export class ChainJoinView {
+  @ApiProperty({ description: "Số dataset web đang bật Dùng để học cho mô hình, chưa rút", example: 2 })
+  datasets!: number;
+
+  @ApiProperty({ description: "Tổng số bản thu của các dataset ấy", example: 840 })
+  items!: number;
 }
 
 export class DeployedModelView {
@@ -182,6 +202,9 @@ export class ChainOfferView {
 
   @ApiPropertyOptional({ type: DeployedModelView, nullable: true, description: "Bản model của mô hình này đang khoá trong repo, tức bản nạp lên board" })
   deployed!: DeployedModelView | null;
+
+  @ApiPropertyOptional({ type: ChainJoinView, nullable: true, description: "Dataset web chuỗi sẽ ghép nếu bấm Huấn luyện lại; null khi chuỗi không có bước ghép" })
+  joins!: ChainJoinView | null;
 
   @ApiProperty({ type: [String], description: "Tên tham số hay dùng", example: ["SET", "ROW"] })
   params!: string[];

@@ -38,6 +38,7 @@ describe("datasets frozen from accepted samples (e2e)", () => {
   const as = (who: Who) => ({
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
+    put: (path: string) => request(app.getHttpServer()).put(path).set("Authorization", `Bearer ${users[who].token}`),
   });
 
   async function speaker(purposes: ConsentPurpose[], revoked = false): Promise<{ id: string; code: string }> {
@@ -197,6 +198,31 @@ describe("datasets frozen from accepted samples (e2e)", () => {
     assert.ok((second.body.speakerRoles as { code: string }[]).some((one) => one.code === added.code));
   });
 
+  it("flags a dataset for the command model and its own wake words, each turn audited", async () => {
+    type Use = { target: string; wakeId: string | null; wake: string | null; on: boolean; items: number; said: number; near: number; by: { id: string } | null };
+    const first = await db.dataset.findFirstOrThrow({ where: { name, version: 1 } });
+    const put = (body: object, who: Who = "engineer") => as(who).put(`/api/datasets/${first.id}/uses`).send(body);
+    const shown = (uses: Use[]) => uses.map((one) => [one.target, one.wake, one.on, one.items, one.said, one.near]);
+    const before = (await as("engineer").get(`/api/datasets/${first.id}`)).body.uses as Use[];
+    assert.deepEqual(shown(before), [["COMMAND", null, false, 9, 0, 0], ["WAKE", `vừng ơi ${run}`, false, 9, 9, 0]], "the command model, then each wake word it holds");
+    const on = await put({ command: true, wakeIds: [phraseId] });
+    assert.equal(on.status, 200, on.text);
+    assert.ok((on.body.uses as Use[]).every((one) => one.on && one.by?.id === users.engineer.id));
+    const stranger = await put({ command: true, wakeIds: [otherPhraseId] });
+    assert.deepEqual([stranger.status, stranger.body.message], [400, "VALIDATION_FAILED"], "a word with no recording in the dataset");
+    assert.equal((await put({ command: true, wakeIds: [] }, "user")).status, 403);
+    const off = await put({ command: false, wakeIds: [phraseId] });
+    assert.deepEqual(shown(off.body.uses as Use[]).map((one) => one[2]), [false, true]);
+    assert.equal(await db.datasetUse.count({ where: { datasetId: first.id } }), 1);
+    const audited = await db.auditLog.findMany({ where: { action: "dataset.use", subjectId: first.id } });
+    type Turn = { target: string; wakeId: string | null; on: boolean };
+    const turns = (rows: Turn[]) => rows.map((one) => `${one.target} ${one.wakeId} ${one.on}`).sort();
+    assert.deepEqual(
+      turns(audited.map((one) => one.meta as Turn)),
+      turns([{ target: "COMMAND", wakeId: null, on: true }, { target: "WAKE", wakeId: phraseId, on: true }, { target: "COMMAND", wakeId: null, on: false }]),
+    );
+  });
+
   it("queues a build only from the dataset, on a live worker able to run it", async () => {
     const dataset = await db.dataset.findFirstOrThrow({ where: { name, version: 2 } });
     assert.equal((await as("engineer").post(`/api/datasets/${dataset.id}/build`)).status, 409, "no live worker has the goal");
@@ -243,6 +269,11 @@ describe("datasets frozen from accepted samples (e2e)", () => {
     const counts = await as("engineer").get("/api/datasets/counts");
     assert.ok(counts.body.WITHDRAWN >= 2);
     assert.equal((await db.datasetItem.count({ where: { datasetId: dataset.id, sampleId: null } })) > 0, true, "items keep what was frozen");
+    const flagged = await as("engineer").put(`/api/datasets/${first.id}/uses`).send({ command: true, wakeIds: [] });
+    assert.deepEqual([flagged.status, flagged.body.message], [409, "DATASET_WITHDRAWN"], "a withdrawn dataset teaches nothing more");
+    const cleared = await as("engineer").put(`/api/datasets/${first.id}/uses`).send({ command: false, wakeIds: [] });
+    assert.equal(cleared.status, 200, "and its flags still turn off");
+    assert.equal(await db.datasetUse.count({ where: { datasetId: first.id } }), 0);
   });
   it("refuses a split whose test boards all feed learning, and freezes it once a test board stands apart", async () => {
     await db.device.createMany({ data: boards.map((deviceId) => ({ deviceId, status: "ACTIVE" as const, chip: "esp32s3", board: "C" })) });
