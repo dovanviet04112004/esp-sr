@@ -45,6 +45,12 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 10
+        },
+        "near": {
+          "description": "Look-alikes of the wake word each person reads once, absent when none (KEHOACH 10.7).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
         }
       }
     },

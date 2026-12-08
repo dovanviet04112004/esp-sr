@@ -3988,6 +3988,8 @@ typedef struct {
     uint16_t phrases;
     uint8_t styles;
     uint8_t takes;
+    uint16_t near;
+    bool has_near;
 } sample_plan_work_t;
 
 /** Fill out from a parsed sample_plan_work object, checking type, range, enum and size.
@@ -4020,6 +4022,14 @@ static inline bool sample_plan_work_from_json(const cJSON *root, sample_plan_wor
         if (item->valuedouble < 1.0 || item->valuedouble > 10.0) { return false; }
         out->takes = (uint8_t) item->valuedouble;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "near");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 10000.0) { return false; }
+        out->near = (uint16_t) item->valuedouble;
+        out->has_near = true;
+    }
     return true;
 }
 
@@ -4035,6 +4045,9 @@ static inline cJSON *sample_plan_work_to_json(const sample_plan_work_t *in)
     cJSON_AddNumberToObject(root, "phrases", (double) in->phrases);
     cJSON_AddNumberToObject(root, "styles", (double) in->styles);
     cJSON_AddNumberToObject(root, "takes", (double) in->takes);
+    if (in->has_near) {
+        cJSON_AddNumberToObject(root, "near", (double) in->near);
+    }
     return root;
 }
 
@@ -4051,6 +4064,10 @@ static inline void sample_plan_work_write(const sample_plan_work_t *in, gen_json
     gen_json_int(out, (int64_t) in->styles);
     gen_json_key(out, &first, "takes");
     gen_json_int(out, (int64_t) in->takes);
+    if (in->has_near) {
+        gen_json_key(out, &first, "near");
+        gen_json_int(out, (int64_t) in->near);
+    }
     gen_json_put(out, "}", 1);
 }
 
@@ -4486,7 +4503,7 @@ static inline void sample_plan_write(const sample_plan_t *in, gen_json_out_t *ou
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_SAMPLE_PLAN_TEXT_MAX_BYTES 16575 // no string escaped
+#define GEN_SAMPLE_PLAN_TEXT_MAX_BYTES 16588 // no string escaped
 
 typedef enum {
     SAMPLE_RESULT_VERDICT_ACCEPTED = 0,
@@ -7786,7 +7803,7 @@ static inline void web_state_write(const web_state_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_WEB_STATE_TEXT_MAX_BYTES 26561 // no string escaped
+#define GEN_WEB_STATE_TEXT_MAX_BYTES 26574 // no string escaped
 
 typedef enum {
     WIFI_STATE_INFO_SECURITY_OPEN = 0,

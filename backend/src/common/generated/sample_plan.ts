@@ -12,6 +12,8 @@ export interface SamplePlanPayload {
     phrases: number;
     styles: number;
     takes: number;
+    /** Look-alikes of the wake word each person reads once, absent when none (KEHOACH 10.7). */
+    near?: number;
   };
   people: ({
     code: string;
@@ -37,6 +39,7 @@ export const samplePlanSchema = z.strictObject({
     phrases: z.number().int().min(1).max(10000),
     styles: z.number().int().min(1).max(7),
     takes: z.number().int().min(1).max(10),
+    near: z.number().int().min(1).max(10000).optional(),
   }).optional(),
   people: z.array(z.strictObject({
     code: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")),

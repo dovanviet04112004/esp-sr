@@ -301,6 +301,7 @@ class SamplePlanWork(TypedDict):
     phrases: int
     styles: int
     takes: int
+    near: NotRequired[int]
 
 SamplePlanPeopleItemGender = Literal['MALE', 'FEMALE']
 SamplePlanPeopleItemRegion = Literal['BAC', 'TRUNG', 'NAM']
@@ -1133,7 +1134,12 @@ SCHEMAS: dict[str, dict] = {
                              'required': ['phrases', 'styles', 'takes'],
                              'properties': {'phrases': {'type': 'integer', 'minimum': 1, 'maximum': 10000},
                                             'styles': {'type': 'integer', 'minimum': 1, 'maximum': 7},
-                                            'takes': {'type': 'integer', 'minimum': 1, 'maximum': 10}}},
+                                            'takes': {'type': 'integer', 'minimum': 1, 'maximum': 10},
+                                            'near': {'description': 'Look-alikes of the wake word each person '
+                                                                    'reads once, absent when none (KEHOACH 10.7).',
+                                                     'type': 'integer',
+                                                     'minimum': 1,
+                                                     'maximum': 10000}}},
                     'people': {'type': 'array',
                                'maxItems': 8,
                                'items': {'type': 'object',
