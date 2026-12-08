@@ -3,12 +3,12 @@ import type { Readable } from "node:stream";
 
 import { BadRequestException, ConflictException, Injectable, NotFoundException, PayloadTooLargeException, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { Prisma, type JobStatus } from "@prisma/client";
+import { Prisma, type ImportKind, type JobStatus } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { metered, MinioService } from "../../common/storage/minio.service.js";
-import { NotZipError, unsafeEntries, zipEntryBytes, zipIndex, type ZipEntry } from "../../common/storage/zip-index.js";
+import { NotZipError, unsafeEntries, zipEntryBytes, zipEntryTail, zipIndex, type ZipEntry } from "../../common/storage/zip-index.js";
 import { storedZip, ZipTooLargeError, type ZipMember } from "../../common/storage/zip-write.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
@@ -16,6 +16,23 @@ import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { CapturesService, type JournalNote } from "../captures/captures.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
+import {
+  AUDIO,
+  CorpusFormatError,
+  HF_FILE_COLUMN,
+  holdsAudio,
+  isHfListing,
+  isParquet,
+  layoutOf,
+  listedPath,
+  listingRows,
+  outside,
+  pairText,
+  parquetFooter,
+  ROOT_LISTING,
+  textColumnOf,
+  TSV_FILE_COLUMN,
+} from "./corpus-check.js";
 import type {
   CreateImportDto,
   ImportCountsView,
@@ -31,7 +48,6 @@ import type {
 
 export const IMPORT_BUCKET = "imports";
 const SCREEN_GOAL = "import-screen";
-const AUDIO = /\.(wav|flac|mp3)$/i;
 // A directory this large lists over a million files, past any corpus a browser uploads.
 const DIRECTORY_MAX_BYTES = 134_217_728;
 const FIRST_REJECTS = 200;
@@ -42,15 +58,11 @@ const NOTES_DIR = "notes";
 const NOTES_LIST = "metadata.tsv";
 // The owner keeps no consent box on a pack (KEHOACH 10.14): the licence says what the corpus is.
 const NOTES_LICENSE = "Dữ liệu nội bộ: ghi chú nhật ký";
-// The listing the import layout reads at the corpus root, and the most of it the api reads to check it (KEHOACH 10.9).
-const LISTING = "metadata.tsv";
+// The most of a corpus's listings, a pair's .txt and a parquet's tail the api reads to check them (KEHOACH 10.9).
 const LISTING_MAX_BYTES = 67_108_864;
-const LISTING_COLUMNS = ["file", "text"];
-const WINDOWS_DRIVE = /^[A-Za-z]:/;
-
-function outside(path: string): boolean {
-  return path.startsWith("/") || WINDOWS_DRIVE.test(path) || path.includes("\\") || path.split("/").includes("..");
-}
+const PAIR_TEXT_MAX_BYTES = 65_536;
+const PARQUET_FOOTER_MAX_BYTES = 16_777_216;
+const READ_AT_ONCE = 16;
 // The import layout reads metadata.tsv as tab-separated text without quoting (KEHOACH 10.9).
 const NOTES_HEADER = "file\ttext\tspeaker\ttext_source\n";
 
@@ -253,7 +265,7 @@ export class ImportsService {
     const sha256 = sent.sha256();
     let unpackedBytes: number;
     try {
-      unpackedBytes = await this.checked(key, sizeBytes, maxBytes);
+      unpackedBytes = await this.checked(key, sizeBytes, maxBytes, held.kind);
       const taken = await this.db.importBatch.updateMany({ where: { id, sha256: null }, data: { sha256, sizeBytes: BigInt(sizeBytes) } });
       if (taken.count === 0) {
         throw new ConflictException("IMPORT_HAS_ZIP");
@@ -311,7 +323,7 @@ export class ImportsService {
     });
   }
 
-  private async checked(key: string, sizeBytes: number, maxBytes: number): Promise<number> {
+  private async checked(key: string, sizeBytes: number, maxBytes: number, kind: ImportKind): Promise<number> {
     let entries;
     try {
       entries = await zipIndex(this.minio, IMPORT_BUCKET, key, sizeBytes, DIRECTORY_MAX_BYTES);
@@ -324,46 +336,108 @@ export class ImportsService {
     if (unsafeEntries(entries, maxBytes)) {
       throw new BadRequestException("IMPORT_UNSAFE");
     }
-    if (!entries.some((entry) => !entry.directory && AUDIO.test(entry.name))) {
+    const files = entries.filter((entry) => !entry.directory);
+    if (!files.some((entry) => AUDIO.test(entry.name) || isParquet(entry.name))) {
       throw new BadRequestException("IMPORT_EMPTY");
     }
-    await this.listingChecked(key, entries);
+    await this.formChecked(key, files, kind === "SPEECH");
     return entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
   }
 
-  // The root metadata.tsv as the import layout will read it: UTF-8, file and text, every file inside and in the zip, words on each row.
-  private async listingChecked(key: string, entries: ZipEntry[]): Promise<void> {
-    const listing = entries.find((entry) => entry.name === LISTING);
-    if (!listing) {
-      return;
+  // The part of the zip that holds words, read and checked as the import layout will read its form (KEHOACH 10.9).
+  private async formChecked(key: string, files: ZipEntry[], speech: boolean): Promise<void> {
+    const names = new Set(files.map((entry) => entry.name));
+    switch (layoutOf([...names])) {
+      case "TSV":
+        return this.listingsChecked(key, files.filter((entry) => entry.name === ROOT_LISTING), TSV_FILE_COLUMN, names, speech);
+      case "HF_LISTING":
+        return this.listingsChecked(key, files.filter((entry) => isHfListing(entry.name)), HF_FILE_COLUMN, names, speech);
+      case "PARQUET":
+        return this.parquetsChecked(key, files.filter((entry) => isParquet(entry.name)), speech);
+      case "PAIRS": {
+        const byName = new Map(files.map((entry) => [entry.name, entry]));
+        const texts = files.flatMap((entry) => (AUDIO.test(entry.name) ? (byName.get(pairText(entry.name)) ?? []) : []));
+        return this.pairsChecked(key, texts, speech);
+      }
+      default:
+        return;
     }
-    let text: string;
+  }
+
+  private async utf8Of(key: string, entry: ZipEntry, maxBytes: number): Promise<string> {
+    if (entry.sizeBytes > maxBytes) {
+      throw new BadRequestException("IMPORT_LISTING_FORMAT");
+    }
+    let bytes: Buffer;
     try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(await zipEntryBytes(this.minio, IMPORT_BUCKET, key, listing, LISTING_MAX_BYTES));
+      bytes = await zipEntryBytes(this.minio, IMPORT_BUCKET, key, entry, maxBytes);
     } catch (error) {
-      throw error instanceof NotZipError ? new BadRequestException("IMPORT_NOT_ZIP") : new BadRequestException("IMPORT_LISTING_ENCODING");
+      throw error instanceof NotZipError ? new BadRequestException("IMPORT_NOT_ZIP") : error;
     }
-    const [head = "", ...rows] = text.replace(/^\uFEFF/, "").split(/\r?\n/);
-    const columns = head.split("\t").map((one) => one.trim());
-    const fileAt = columns.indexOf("file");
-    const textAt = columns.indexOf("text");
-    if (!LISTING_COLUMNS.every((one) => columns.includes(one))) {
-      throw new BadRequestException("IMPORT_LISTING_COLUMNS");
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+    } catch {
+      throw new BadRequestException("IMPORT_LISTING_ENCODING");
     }
-    const held = new Set(entries.filter((entry) => !entry.directory).map((entry) => entry.name));
-    for (const row of rows) {
-      if (row.trim() === "") {
-        continue;
+  }
+
+  // Every row names a file of the zip inside the corpus, and a speech corpus has words on each.
+  private async listingsChecked(key: string, listings: ZipEntry[], fileColumn: string, names: Set<string>, speech: boolean): Promise<void> {
+    if (listings.reduce((sum, entry) => sum + entry.sizeBytes, 0) > LISTING_MAX_BYTES) {
+      throw new BadRequestException("IMPORT_LISTING_FORMAT");
+    }
+    for (const listing of listings) {
+      let read: ReturnType<typeof listingRows>;
+      try {
+        read = listingRows(listing.name, await this.utf8Of(key, listing, LISTING_MAX_BYTES));
+      } catch (error) {
+        throw error instanceof CorpusFormatError ? new BadRequestException("IMPORT_LISTING_FORMAT") : error;
       }
-      const cells = row.split("\t");
-      const file = (cells[fileAt] ?? "").replace(/^\.\//, "");
-      if (outside(file)) {
-        throw new BadRequestException("IMPORT_LISTING_UNSAFE");
+      const textColumn = textColumnOf(read.columns);
+      if (!read.columns.includes(fileColumn) || (speech && !textColumn)) {
+        throw new BadRequestException("IMPORT_LISTING_COLUMNS");
       }
-      if (!held.has(file)) {
-        throw new BadRequestException("IMPORT_LISTING_MISSING");
+      for (const row of read.rows) {
+        const named = row.cells[fileColumn] ?? "";
+        if (outside(named.replace(/^\.\//, ""))) {
+          throw new BadRequestException("IMPORT_LISTING_UNSAFE");
+        }
+        if (!names.has(listedPath(listing.name, named))) {
+          throw new BadRequestException("IMPORT_LISTING_MISSING");
+        }
+        if (speech && (row.cells[textColumn ?? ""] ?? "").trim() === "") {
+          throw new BadRequestException("IMPORT_LISTING_TEXT");
+        }
       }
-      if ((cells[textAt] ?? "").trim() === "") {
+    }
+  }
+
+  // Each parquet's footer: its audio as Hugging Face writes it, and a text column for speech.
+  private async parquetsChecked(key: string, parquets: ZipEntry[], speech: boolean): Promise<void> {
+    for (const entry of parquets) {
+      let footer: ReturnType<typeof parquetFooter>;
+      try {
+        footer = parquetFooter(await zipEntryTail(this.minio, IMPORT_BUCKET, key, entry, PARQUET_FOOTER_MAX_BYTES));
+      } catch (error) {
+        if (error instanceof NotZipError || error instanceof CorpusFormatError) {
+          throw new BadRequestException("IMPORT_PARQUET_UNREADABLE");
+        }
+        throw error;
+      }
+      if (!holdsAudio(footer.columns)) {
+        throw new BadRequestException("IMPORT_PARQUET_AUDIO");
+      }
+      if (speech && !textColumnOf(footer.columns.map((one) => one.name))) {
+        throw new BadRequestException("IMPORT_LISTING_COLUMNS");
+      }
+    }
+  }
+
+  // The .txt of every pair reads as UTF-8 and, in a speech corpus, holds words; read a few at a time.
+  private async pairsChecked(key: string, texts: ZipEntry[], speech: boolean): Promise<void> {
+    for (let at = 0; at < texts.length; at += READ_AT_ONCE) {
+      const read = await Promise.all(texts.slice(at, at + READ_AT_ONCE).map((entry) => this.utf8Of(key, entry, PAIR_TEXT_MAX_BYTES)));
+      if (speech && read.some((text) => text.trim() === "")) {
         throw new BadRequestException("IMPORT_LISTING_TEXT");
       }
     }

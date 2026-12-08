@@ -1,5 +1,5 @@
 import type { Readable } from "node:stream";
-import { inflateRawSync } from "node:zlib";
+import { createInflateRaw, inflateRawSync } from "node:zlib";
 
 import type { MinioService } from "./minio.service.js";
 
@@ -215,6 +215,55 @@ export async function zipEntryBytes(minio: MinioService, bucket: string, key: st
     }
   }
   throw new NotZipError(`${entry.name} is packed with method ${entry.method}`);
+}
+
+/** The last tailBytes of one member, inflated when it is deflated, never holding more than that (KEHOACH 10.9).
+ *  @ctx any | awaits MinIO | a deflated member streams through inflate once, its head dropped as it goes
+ *  @throws NotZipError when the local header is not there, the member is packed another way or inflates past its size
+ */
+export async function zipEntryTail(minio: MinioService, bucket: string, key: string, entry: ZipEntry, tailBytes: number): Promise<Buffer> {
+  const local = await bytesAt(minio, bucket, key, entry.localOffset, LOCAL_BYTES);
+  if (local.readUInt32LE(0) !== LOCAL_SIG) {
+    throw new NotZipError(`no local header for ${entry.name}`);
+  }
+  const dataAt = entry.localOffset + LOCAL_BYTES + local.readUInt16LE(26) + local.readUInt16LE(28);
+  if (entry.compressedBytes === 0) {
+    return Buffer.alloc(0);
+  }
+  if (entry.method === STORED) {
+    const skipped = Math.max(0, entry.compressedBytes - tailBytes);
+    return bytesAt(minio, bucket, key, dataAt + skipped, entry.compressedBytes - skipped);
+  }
+  if (entry.method !== DEFLATED) {
+    throw new NotZipError(`${entry.name} is packed with method ${entry.method}`);
+  }
+  const packed = await minio.read(bucket, key, dataAt, entry.compressedBytes);
+  if (!packed) {
+    throw new NotZipError(`${bucket}/${key} is not there`);
+  }
+  const inflated = packed.pipe(createInflateRaw());
+  packed.on("error", (error) => inflated.destroy(error));
+  const held: Buffer[] = [];
+  let heldBytes = 0;
+  let total = 0;
+  try {
+    for await (const part of inflated as AsyncIterable<Buffer>) {
+      total += part.length;
+      if (total > entry.sizeBytes) {
+        throw new NotZipError(`${entry.name} inflates past its ${entry.sizeBytes} bytes`);
+      }
+      held.push(part);
+      heldBytes += part.length;
+      while (held.length > 1 && heldBytes - (held[0]?.length ?? 0) >= tailBytes) {
+        heldBytes -= held.shift()?.length ?? 0;
+      }
+    }
+  } catch (error) {
+    inflated.destroy();
+    throw error instanceof NotZipError ? error : new NotZipError(`${entry.name} does not inflate: ${(error as Error).message}`);
+  }
+  const whole = Buffer.concat(held);
+  return whole.subarray(Math.max(0, whole.length - tailBytes));
 }
 
 /** Whether a member could land outside the folder it is unpacked in, hides behind a link or a password, or whether all

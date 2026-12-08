@@ -5,6 +5,7 @@ import { IsBoolean, IsEnum, IsIn, IsOptional, IsString, Matches, MaxLength } fro
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 import { CaptureFilterDto } from "../../captures/dto/capture.dto.js";
+import { SAMPLE_LAYOUTS, type SampleLayout } from "../samples.js";
 
 // The folder raw/import/<name>/ on every training machine (KEHOACH 10.9).
 export const IMPORT_NAME = /^[a-z0-9_]{2,40}$/;
@@ -179,4 +180,14 @@ export class ImportCountsView {
 
   @ApiProperty({ type: "object", additionalProperties: { type: "number" }, description: "Số lần nhập theo trạng thái", example: { DONE: 2, UPLOADING: 1 } })
   byState!: Record<string, number>;
+}
+
+export class SampleLayoutParam {
+  @ApiProperty({
+    enum: SAMPLE_LAYOUTS,
+    description: "Dạng của zip mẫu: tsv là metadata.tsv ở gốc, hf là thư mục âm thanh của Hugging Face, pairs là cặp .wav và .txt cùng tên như VLSP",
+    example: "hf",
+  })
+  @IsIn(SAMPLE_LAYOUTS)
+  layout!: SampleLayout;
 }

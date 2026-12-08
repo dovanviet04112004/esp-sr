@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
-import { crc32 } from "node:zlib";
+import { crc32, deflateRawSync } from "node:zlib";
 
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
@@ -23,19 +23,22 @@ const SCREEN_GOAL = { goal: "import-screen", group: "data", description: "Screen
 
 type Who = "admin" | "engineer" | "user";
 
-// A stored zip as PKWARE's APPNOTE lays it out, enough for the api's directory reader.
-function zipOf(members: Record<string, Buffer>): Buffer {
+// A zip as PKWARE's APPNOTE lays it out, enough for the api's readers; members named in deflated are deflated.
+function zipOf(members: Record<string, Buffer>, deflated: string[] = []): Buffer {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
   for (const [file, data] of Object.entries(members)) {
     const name = Buffer.from(file, "utf8");
+    const method = deflated.includes(file) ? 8 : 0;
+    const packed = method === 8 ? deflateRawSync(data) : data;
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(method, 8);
     local.writeUInt32LE(crc32(data), 14);
-    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(packed.length, 18);
     local.writeUInt32LE(data.length, 22);
     local.writeUInt16LE(name.length, 26);
     const central = Buffer.alloc(46);
@@ -43,14 +46,15 @@ function zipOf(members: Record<string, Buffer>): Buffer {
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(method, 10);
     central.writeUInt32LE(crc32(data), 16);
-    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(packed.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(name.length, 28);
     central.writeUInt32LE(offset, 42);
-    locals.push(local, name, data);
+    locals.push(local, name, packed);
     centrals.push(central, name);
-    offset += local.length + name.length + data.length;
+    offset += local.length + name.length + packed.length;
   }
   const directory = Buffer.concat(centrals);
   const end = Buffer.alloc(22);
@@ -60,6 +64,33 @@ function zipOf(members: Record<string, Buffer>): Buffer {
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
+}
+
+// Thrift's compact protocol, enough to write a parquet footer: fields by id delta, zigzag varints, binaries, short lists.
+function varint(value: number): number[] {
+  const out: number[] = [];
+  for (; value >= 0x80; value = Math.floor(value / 128)) {
+    out.push((value % 128) | 0x80);
+  }
+  return [...out, value];
+}
+const i32 = (value: number) => varint(value >= 0 ? value * 2 : -value * 2 - 1);
+const binary = (text: string) => [...varint(Buffer.byteLength(text)), ...Buffer.from(text)];
+function struct(fields: [number, number, number[]][]): number[] {
+  return [...fields.flatMap(([id, type, value], at) => [((id - (fields[at - 1]?.[0] ?? 0)) << 4) | type, ...value]), 0];
+}
+
+// A parquet file whose footer declares these top-level columns, groups with their fields, and rows; no real pages.
+function parquetOf(columns: [string, string[]][], rows: number): Buffer {
+  const leaf = (name: string) => struct([[1, 5, i32(6)], [4, 8, binary(name)]]);
+  const elements = [struct([[4, 8, binary("schema")], [5, 5, i32(columns.length)]])];
+  for (const [name, fields] of columns) {
+    elements.push(fields.length ? struct([[4, 8, binary(name)], [5, 5, i32(fields.length)]]) : leaf(name), ...fields.map(leaf));
+  }
+  const footer = Buffer.from(struct([[1, 5, i32(1)], [2, 9, [(elements.length << 4) | 12, ...elements.flat()]], [3, 6, i32(rows)]]));
+  const length = Buffer.alloc(4);
+  length.writeUInt32LE(footer.length, 0);
+  return Buffer.concat([Buffer.from("PAR1row groups"), footer, length, Buffer.from("PAR1")]);
 }
 
 describe("corpus imports, uploaded or on the server, screened by a worker (e2e)", () => {
@@ -252,6 +283,51 @@ describe("corpus imports, uploaded or on the server, screened by a worker (e2e)"
     // Negative control: the same corpus with a right listing, ./ and CRLF as editors write them, is taken.
     const good = await sendZip(made.id, listed("file\ttext\tspeaker\r\n./clips/a.wav\tbật đèn\tspk_a\r\nclips/b.wav\ttắt quạt\tspk_b\r\n"));
     assert.equal(good.status, 200, good.text);
+  });
+
+  it("takes Hugging Face folders and parquet and VLSP pairs as they ship, and refuses each one that will not read", async () => {
+    const wav = Buffer.from("RIFF a");
+    const audio = { name: "audio", fields: ["bytes", "path"] };
+    const said = parquetOf([[audio.name, audio.fields], ["sentence", []], ["speaker_id", []]], 3);
+    const cases: [string, Record<string, Buffer>, string | null, string[]?][] = [
+      ["SPEECH", { "train/metadata.csv": Buffer.from('file_name,transcription\na.wav,"bật đèn, nhé"\n'), "train/a.wav": wav }, null],
+      ["SPEECH", { "test/metadata.jsonl": Buffer.from('{"file_name": "s/a.wav", "sentence": "tắt quạt"}\n\n'), "test/s/a.wav": wav }, null],
+      ["SPEECH", { "data/train-0.parquet": said }, null, ["data/train-0.parquet"]],
+      ["NOISE", { "data/noise.parquet": parquetOf([[audio.name, audio.fields]], 2) }, null],
+      ["SPEECH", { "wav/a.wav": wav, "wav/a.txt": Buffer.from("\uFEFFxin  chào\n"), "README.txt": Buffer.from("about") }, null],
+      ["SPEECH", { "train/metadata.csv": Buffer.from("file_name,transcription\nb.wav,x\n"), "train/a.wav": wav }, "IMPORT_LISTING_MISSING"],
+      ["SPEECH", { "train/metadata.csv": Buffer.from("path,transcription\na.wav,x\n"), "train/a.wav": wav }, "IMPORT_LISTING_COLUMNS"],
+      ["SPEECH", { "train/metadata.csv": Buffer.from('file_name,transcription\na.wav,"x\n'), "train/a.wav": wav }, "IMPORT_LISTING_FORMAT"],
+      ["SPEECH", { "metadata.jsonl": Buffer.from('{"file_name": "a.wav"\n'), "a.wav": wav }, "IMPORT_LISTING_FORMAT"],
+      ["SPEECH", { "data/x.parquet": parquetOf([["sentence", []]], 1) }, "IMPORT_PARQUET_AUDIO"],
+      ["SPEECH", { "data/x.parquet": parquetOf([[audio.name, audio.fields]], 1) }, "IMPORT_LISTING_COLUMNS"],
+      ["SPEECH", { "data/x.parquet": Buffer.from("not a parquet") }, "IMPORT_PARQUET_UNREADABLE"],
+      ["SPEECH", { "wav/a.wav": wav, "wav/a.txt": Buffer.from("  \n") }, "IMPORT_LISTING_TEXT"],
+      ["SPEECH", { "wav/a.wav": wav, "wav/a.txt": Buffer.from([0xff, 0xfe, 0x41]) }, "IMPORT_LISTING_ENCODING"],
+      ["NOISE", { "metadata.tsv": Buffer.from("file\nnoise/a.wav\n"), "noise/a.wav": wav }, null],
+    ];
+    for (const [kind, members, code, deflated] of cases) {
+      const made = await make("UPLOAD", kind);
+      const sent = await sendZip(made.id, zipOf(members, deflated));
+      const label = `${Object.keys(members).join(" ")} as ${kind}`;
+      assert.equal(sent.status, code ? 400 : 200, `${label}: ${sent.text}`);
+      if (code) {
+        assert.equal(sent.body.message, code, label);
+      }
+    }
+  });
+
+  it("serves a sample zip of each form that the check then takes as it is", async () => {
+    for (const layout of ["tsv", "hf", "pairs"]) {
+      const got = await as("engineer").get(`/api/imports/samples/${layout}`).responseType("blob");
+      assert.equal(got.status, 200, layout);
+      assert.match(String(got.headers["content-type"]), /^application\/zip/);
+      const made = await make("UPLOAD", "SPEECH");
+      const sent = await sendZip(made.id, got.body as Buffer);
+      assert.equal(sent.status, 200, `${layout}: ${sent.text}`);
+    }
+    assert.equal((await as("engineer").get("/api/imports/samples/parquet")).status, 400, "parquet has no sample");
+    assert.equal((await as("user").get("/api/imports/samples/tsv")).status, 403);
   });
 
   it("refuses a name twice, and anyone but ADMIN and ENGINEER", async () => {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req, StreamableFile } from "@nestjs/common";
 import { ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 
@@ -17,8 +17,10 @@ import {
   NotesCountView,
   NotesFilterDto,
   PackNotesDto,
+  SampleLayoutParam,
 } from "./dto/import.dto.js";
 import { ImportsService } from "./imports.service.js";
+import { sampleZip } from "./samples.js";
 
 const IMPORT_PARAM = { name: "id", description: "Mã lần nhập", example: "8e1d2c3b-4a5f-4e6d-9c8b-7a6f5e4d3c2b" } as const;
 const ZIP_BODY = {
@@ -74,6 +76,19 @@ export class ImportsController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT, HttpStatus.PAYLOAD_TOO_LARGE)
   packNotes(@Body() body: PackNotesDto, @CurrentViewer() viewer: Viewer): Promise<ImportDetailView> {
     return this.imports.packNotes(body, viewer);
+  }
+
+  @Get("samples/:layout")
+  @ApiOperation({
+    summary: "Zip mẫu của một dạng kho Nhập kho nhận, để người tải lên thấy cách xếp tệp và bảng chữ",
+    description:
+      "Hai mẩu tiếng bíp thay tiếng người kèm chữ của chúng, đúng như layout import sẽ đọc: tsv là metadata.tsv ở gốc, hf là " +
+      "train/metadata.csv của thư mục âm thanh Hugging Face, pairs là cặp .wav và .txt cùng tên như VLSP; parquet không có zip mẫu (KẾ HOẠCH §10.9).",
+  })
+  @ApiOkResponse({ description: "Zip lưu không nén", content: { "application/zip": { schema: { type: "string", format: "binary" } } } })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  sample(@Param() params: SampleLayoutParam): StreamableFile {
+    return new StreamableFile(sampleZip(params.layout), { type: "application/zip", disposition: `attachment; filename="mau_${params.layout}.zip"` });
   }
 
   @Get(":id")
