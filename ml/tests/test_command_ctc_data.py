@@ -339,8 +339,15 @@ def test_web_clips_take_the_products_log_mel_and_pitch_and_a_derived_split_links
     (version / "train_app.txt").write_text("app/a_v1/spk_1/a.wav\tspk_1\tsr-a\tboard\n", encoding="utf-8")
     built(paths, "val", device_cfg, cut=cfg["simulate"]["cut"])
     (version / "val.txt").write_bytes((paths["splits"] / "command" / "v9" / "val.txt").read_bytes())
-    units = {}
+    units, trackers = {}, []
     monkeypatch.setattr(data, "write_units", lambda root, items, dialect, paths, more: units.update(more=more))
+
+    def tracker(spec: dict):
+        trackers.append(spec)
+        return lambda clean: np.full((len(clean) // grid.HOP_SAMPLES, 3), 0.5, np.float32)
+
+    # The product's tracker needs torch, an extra CI leaves out; tests of srpipe.scenes.device run it.
+    monkeypatch.setattr(data.device, "pitch_of", tracker)
 
     data.simulate(cfg, paths)
     out = paths["processed"] / "command" / "v9+abc123"
@@ -361,6 +368,7 @@ def test_web_clips_take_the_products_log_mel_and_pitch_and_a_derived_split_links
         "the trainer reads pitch builds only"
     )
     assert [(c.item, c.text) for c in units["more"]] == [("app/a_v1/spk_1/a.wav", "bật đèn")], "units of web clips"
+    assert trackers == [device_cfg["pitch"]] and np.all(pitch == 0.5), "the pitch the product's front asks"
     assert data.unbuilt(cfg, paths) == []
     assert not data.app_built_as(out / "train_app", device_cfg, version / "train_app.txt", "float32")
     (version / "train_app.txt").write_text("", encoding="utf-8")
