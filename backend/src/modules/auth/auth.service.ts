@@ -74,7 +74,7 @@ export class AuthService {
     if (await this.lockout.addressSpent(from.ip)) {
       throw new HttpException("RATE_LIMITED", HttpStatus.TOO_MANY_REQUESTS);
     }
-    if ((await this.lockout.lockedFor(name)) > 0) {
+    if ((await this.lockout.lockedFor(name, from.ip)) > 0) {
       throw new HttpException("AUTH_LOCKED", HttpStatus.TOO_MANY_REQUESTS);
     }
     const user = await this.db.user.findUnique({ where: accountOf(name) });
@@ -84,7 +84,7 @@ export class AuthService {
       await this.lockout.missed(name, user?.id ?? null, from.ip);
       throw new UnauthorizedException("CREDENTIALS_REJECTED");
     }
-    await this.lockout.clear(name);
+    await this.lockout.clear(name, from.ip);
     await this.makeRoom(user.id);
     return this.issue(user, from);
   }
@@ -132,7 +132,7 @@ export class AuthService {
     }
     // A held token must not become a free guesser of the password, so misses here count as at sign-in.
     const name = user.email ?? user.phone ?? user.id;
-    if ((await this.lockout.lockedFor(name)) > 0) {
+    if ((await this.lockout.lockedFor(name, address)) > 0) {
       throw new HttpException("AUTH_LOCKED", HttpStatus.TOO_MANY_REQUESTS);
     }
     if (!(await verifyPassword(current, user.passwordHash))) {

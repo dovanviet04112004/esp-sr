@@ -144,7 +144,9 @@ export const envSchema = z
       .default("false")
       .transform((held) => held === "true"),
     SESSIONS_PER_USER: z.coerce.number().int().positive().default(10),
+    // Misses on one name from one address lock it there; from every address together, LOGIN_NAME_MISSES lock it everywhere.
     LOGIN_LOCK_AFTER: z.coerce.number().int().min(3).max(100).default(10),
+    LOGIN_NAME_MISSES: z.coerce.number().int().min(3).max(1000).default(30),
     LOGIN_LOCK_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
     LOGIN_IP_MISSES: z.coerce.number().int().min(3).default(50),
     // Requests one signed-in account may send a minute, and calls of each @Heavy() route apart (KEHOACH 10.14).
@@ -201,6 +203,9 @@ export const envSchema = z
       if (env.NODE_ENV === "production" && env[key] === undefined) {
         ctx.addIssue({ code: "custom", path: [key], message: `${key} is required when NODE_ENV is production` });
       }
+    }
+    if (env.LOGIN_NAME_MISSES <= env.LOGIN_LOCK_AFTER) {
+      ctx.addIssue({ code: "custom", path: ["LOGIN_NAME_MISSES"], message: "LOGIN_NAME_MISSES must be above LOGIN_LOCK_AFTER" });
     }
     if (env.SAMPLE_ACCEPT_CER >= env.SAMPLE_REJECT_CER) {
       ctx.addIssue({ code: "custom", path: ["SAMPLE_REJECT_CER"], message: "SAMPLE_REJECT_CER must be above SAMPLE_ACCEPT_CER" });

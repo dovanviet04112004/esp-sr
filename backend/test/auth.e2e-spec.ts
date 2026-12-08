@@ -17,6 +17,12 @@ import { hashPassword } from "../src/modules/auth/password.js";
 
 const PASSWORD = "mot-mat-khau-thu-dai";
 const LOCK_AFTER = 3;
+// Above LOCK_AFTER, so one address alone can never lock a name everywhere.
+const NAME_MISSES = 5;
+// Documentation addresses (RFC 5737), sent as Traefik would in X-Forwarded-For.
+const STRANGER = "203.0.113.7";
+const OWNER = "198.51.100.9";
+const ELSEWHERE = "192.0.2.44";
 
 // A route that exists only in this suite, so the scope guard is tried on real Device rows before E16-T6 adds its own.
 @Controller("probe/devices")
@@ -46,8 +52,10 @@ describe("sign-in, roles and scope (e2e)", () => {
   const accounts = {} as Record<"admin" | "engineer" | "user" | "stranger", Account>;
   const devices = { own: `sr-own-${run}`, other: `sr-other-${run}` };
 
-  const login = (email: string, password = PASSWORD) =>
-    request(app.getHttpServer()).post("/api/auth/login").send({ login: email, password });
+  const login = (email: string, password = PASSWORD, from?: string) => {
+    const call = request(app.getHttpServer()).post("/api/auth/login");
+    return (from ? call.set("X-Forwarded-For", from) : call).send({ login: email, password });
+  };
   const as = (who: keyof typeof accounts) => ({
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${accounts[who].token}`),
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${accounts[who].token}`),
@@ -56,8 +64,10 @@ describe("sign-in, roles and scope (e2e)", () => {
 
   before(async () => {
     process.env.LOGIN_LOCK_AFTER = String(LOCK_AFTER);
+    process.env.LOGIN_NAME_MISSES = String(NAME_MISSES);
+    process.env.TRUST_PROXY_HOPS = "1";
     void validateEnv();
-    // ConfigModule reads the environment when app.module loads, so it loads after LOGIN_LOCK_AFTER is set.
+    // ConfigModule reads the environment when app.module loads, so it loads after the values above are set.
     const { AppModule } = await import("../src/app.module.js");
     const moduleRef = await Test.createTestingModule({ imports: [AppModule], controllers: [ProbeController] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
@@ -104,16 +114,33 @@ describe("sign-in, roles and scope (e2e)", () => {
     assert.equal(unknown.body.message, "CREDENTIALS_REJECTED");
   });
 
-  it("locks an email after LOGIN_LOCK_AFTER misses, even against the right password, and logs the lock", async () => {
+  it("locks a name at the address that missed LOGIN_LOCK_AFTER times, even against the right password, and nowhere else", async () => {
     const email = `locked-${run}@test.local`;
     const user = await db.user.create({ data: { email, name: "locked", role: "USER", passwordHash: await hashPassword(PASSWORD) } });
     try {
       for (let miss = 0; miss < LOCK_AFTER; miss += 1) {
-        assert.equal((await login(email, "sai-mat-khau-roi")).status, 401);
+        assert.equal((await login(email, "sai-mat-khau-roi", STRANGER)).status, 401);
       }
-      const res = await login(email);
-      assert.equal(res.status, 429);
-      assert.equal(res.body.message, "AUTH_LOCKED");
+      const there = await login(email, PASSWORD, STRANGER);
+      assert.deepEqual([there.status, there.body.message], [429, "AUTH_LOCKED"]);
+      assert.equal((await login(email, PASSWORD, OWNER)).status, 200, "a stranger cannot lock the owner out from another machine");
+      assert.equal(await db.auditLog.count({ where: { action: "user.locked", subjectId: user.id } }), 0, "a lock on one address alarms nobody");
+    } finally {
+      await db.auditLog.deleteMany({ where: { subjectId: user.id } });
+      await db.user.delete({ where: { id: user.id } });
+    }
+  });
+
+  it("locks a name everywhere after LOGIN_NAME_MISSES from every address together, and logs that lock", async () => {
+    const email = `spread-${run}@test.local`;
+    const user = await db.user.create({ data: { email, name: "spread", role: "USER", passwordHash: await hashPassword(PASSWORD) } });
+    try {
+      const misses = [...Array<string>(LOCK_AFTER).fill(STRANGER), ...Array<string>(NAME_MISSES - LOCK_AFTER).fill(OWNER)];
+      for (const from of misses) {
+        assert.equal((await login(email, "sai-mat-khau-roi", from)).status, 401);
+      }
+      const elsewhere = await login(email, PASSWORD, ELSEWHERE);
+      assert.deepEqual([elsewhere.status, elsewhere.body.message], [429, "AUTH_LOCKED"]);
       assert.equal(await db.auditLog.count({ where: { action: "user.locked", subjectId: user.id } }), 1);
     } finally {
       await db.auditLog.deleteMany({ where: { subjectId: user.id } });

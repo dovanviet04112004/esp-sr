@@ -44,7 +44,8 @@ export class AuthController {
     summary: "Đổi email hay số điện thoại và mật khẩu lấy access token",
     description:
       "Đặt thêm cookie làm mới httpOnly. Tên đăng nhập lạ, mật khẩu sai và tài khoản đã khoá nhận cùng CREDENTIALS_REJECTED; " +
-      "sai nhiều lần thì tên ấy bị khoá một lúc (AUTH_LOCKED), một địa chỉ thử quá nhiều tên cũng vậy (RATE_LIMITED).",
+      "sai nhiều lần từ một địa chỉ thì tên ấy bị khoá ở địa chỉ ấy một lúc, sai nhiều lần từ mọi địa chỉ cộng lại thì khoá ở mọi nơi " +
+      "(AUTH_LOCKED); một địa chỉ thử quá nhiều tên thì bị chặn (RATE_LIMITED).",
   })
   @ApiOkResponse({ type: SessionView, description: "Đăng nhập được; cookie làm mới đã đặt" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED, HttpStatus.TOO_MANY_REQUESTS)

@@ -443,13 +443,14 @@ describe("built-in notification kinds, their audiences and the inbox (e2e)", () 
     assert.equal(await itemOf(key), null);
   });
 
-  it("ACCOUNT_LOCKED: a sign-in name locked after too many misses reaches ADMIN, naming the account", async () => {
+  it("ACCOUNT_LOCKED: a sign-in name locked everywhere after too many misses reaches ADMIN, naming the account", async () => {
     const lockout = app.get(LoginLockout);
     const name = `other-tn-${run}@test.local`;
-    for (let miss = 0; miss < Number(process.env.LOGIN_LOCK_AFTER ?? 10); miss += 1) {
-      await lockout.missed(name, users.other.id, "192.0.2.77");
+    // One address locks only itself, so the misses come from as many addresses as it takes.
+    for (let miss = 0; miss < Number(process.env.LOGIN_NAME_MISSES ?? 30); miss += 1) {
+      await lockout.missed(name, users.other.id, `192.0.2.${miss}`);
     }
-    await lockout.clear(name);
+    await lockout.clear(name, "192.0.2.0");
     // The lock tells the bell on the bus without waiting, so the sign-in never waits for a notice.
     for (let tries = 0; tries < 30 && (await rowsOf("admin", "ACCOUNT_LOCKED")).length === 0; tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, 100));
