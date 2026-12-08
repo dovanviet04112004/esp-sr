@@ -6849,13 +6849,14 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
     bất kỳ lỗ hổng Python nào (pip-audit không chấm mức), trừ lỗ hổng mà `audit_policy.json` chấp nhận: mỗi mục ghi khối,
     gói, các mã lỗ hổng, vì sao code của repo không chạm tới, và ngày phải soát lại. Mục quá ngày, hoặc mã không còn khớp
     lỗ hổng nào, cũng đỏ.
-- **TLS:** Traefik nghe HTTPS ở `WEB_TLS_PORT` (mặc định 8443) bằng `certs/web/`, do `deploy/gen_certs.sh <IP hay tên>...`
-  ký bằng CA của bàn thử; máy tính và điện thoại cài `certs/ca/ca.crt` một lần là tin, cert web sống 825 ngày như iPhone
-  đòi. Cert ấy là cert mặc định của Traefik, vì điện thoại mở bằng IP không gửi SNI; chưa có nó thì Traefik ghi một dòng
-  lỗi và HTTPS không bắt tay được, HTTP vẫn chạy. Ở LAN demo HTTP chạy song song cho máy chưa cài CA, nên `COOKIE_SECURE`
-  vẫn tắt, và `WEB_ORIGIN` kê cả hai origin vì socket.io kiểm origin. Máy chủ công ty dùng cert thật hay CA của công ty,
-  bật `COOKIE_SECURE` và chuyển HTTP sang HTTPS (pha 6). Broker: `certs/broker/` cho listener 8883 đã có; board chỉ sang
-  `mqtts://` khi firmware nhúng CA (E13) và chủ repo quyết nạp lại board.
+- **TLS** (chủ repo 08/12: mqtts và TLS thật để lúc có tên miền, tiện hơn): khi có tên miền, Traefik lấy cert thật qua
+  ACME cho web, và board nối `mqtts://` tới tên miền ấy, tin cert bằng gói CA công khai của ESP-IDF: không CA riêng phải
+  cài lên điện thoại hay nhúng vào firmware; lúc ấy bật `COOKIE_SECURE` và chuyển HTTP sang HTTPS. Trong lúc chờ, Traefik
+  có thêm cổng HTTPS thử `WEB_TLS_PORT` (mặc định 8443) bằng `certs/web/`, do `deploy/gen_certs.sh <IP hay tên>...` ký
+  bằng CA của bàn thử, chỉ cho ai muốn thử web push trên LAN và đã cài `certs/ca/ca.crt`; không ai bắt buộc cài, cổng
+  HTTP 8080 giữ nguyên. Cert ấy là cert mặc định của Traefik, vì điện thoại mở bằng IP không gửi SNI; chưa có nó thì
+  Traefik ghi một dòng lỗi và HTTPS không bắt tay được, HTTP vẫn chạy. `COOKIE_SECURE` tắt vì HTTP vẫn chạy, và
+  `WEB_ORIGIN` kê cả hai origin vì socket.io kiểm origin.
 - Tiếng lệnh lúc học giọng (§3.17): chỉ gửi khi chủ board bật học giọng kèm phiếu cho cả nhà; giữ tới khi xoá tay, kể cả
   nhóm chưa đặt tên (chủ repo 04/12). Chủ board nghe và xoá được mọi câu của board mình, quản trị cũng vậy. Phiếu của một
   người cho cả nhà, gồm khách, có đủ với Nghị định 13/2023 không là việc pháp lý còn kiểm 🔬 (E11-T2).
