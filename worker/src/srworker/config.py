@@ -11,6 +11,8 @@ from pathlib import Path
 
 import yaml
 
+from srworker.fetch import Hub
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REQUIRED = ("WORKER_DATABASE_URL", "WORKER_MINIO_ENDPOINT", "WORKER_MINIO_ACCESS_KEY", "WORKER_MINIO_SECRET_KEY")
 API_REQUIRED = ("WORKER_API_URL", "WORKER_API_TOKEN")
@@ -18,6 +20,7 @@ TOKEN = re.compile(r"^[0-9a-f]{64}$")
 TRUE = {"1", "true", "yes"}
 DATA_ROOT_ENV = "SRPIPE_DATA_ROOT"
 ML_PATHS = Path("ml/configs/common/paths.yaml")
+HUB_ENDPOINT = "https://huggingface.co"
 
 
 class ConfigError(RuntimeError):
@@ -49,6 +52,7 @@ class Config:
     beat_s: float
     cancel_grace_s: float
     api: Api
+    hub: Hub
 
 
 def _seconds(env: Mapping[str, str], key: str, default: float) -> float:
@@ -140,4 +144,9 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         beat_s=_seconds(env, "WORKER_BEAT_S", 5.0),
         cancel_grace_s=_seconds(env, "WORKER_CANCEL_GRACE_S", 60.0),
         api=load_api(env),
+        hub=Hub(
+            endpoint=(env.get("WORKER_HF_ENDPOINT") or HUB_ENDPOINT).rstrip("/"),
+            token=env.get("WORKER_HF_TOKEN") or None,
+            timeout_s=_seconds(env, "WORKER_FETCH_TIMEOUT_S", 60.0),
+        ),
     )

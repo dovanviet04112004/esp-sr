@@ -9,6 +9,7 @@ from pathlib import Path
 
 from minio import Minio
 
+from srworker.fetch import FetchError, Hub, fetch
 from srworker.storage import download, json_object
 from srworker.unzip import UnzipError, extract
 
@@ -34,9 +35,17 @@ def name_of(params: list[str]) -> str:
     return given[0]
 
 
-def prepare(client: Minio, params: list[str], raw_root: Path, write: Callable[[str], None]) -> Path:
-    """Unpack the uploaded zip of the import into raw_root/import/<name>/ unless the folder is there already; a corpus
-    with no upload must have been copied there by hand."""
+def prepare(
+    client: Minio,
+    params: list[str],
+    raw_root: Path,
+    write: Callable[[str], None],
+    hub: Hub,
+    keep_going: Callable[[], bool],
+    beat_s: float,
+) -> Path | None:
+    """Put the import's corpus in raw_root/import/<name>/ unless the folder is there already: its uploaded zip unpacked,
+    or its outside source fetched; a corpus with neither must have been copied there by hand. None once told to stop."""
     name = name_of(params)
     folder = raw_root / "import" / name
     if folder.is_dir():
@@ -45,6 +54,13 @@ def prepare(client: Minio, params: list[str], raw_root: Path, write: Callable[[s
     manifest = json_object(client, IMPORT_BUCKET, f"{name}.json")
     if manifest is None:
         raise ImportCorpusError("IMPORT_MISSING", f"import {name} has no upload and {folder} is not there")
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    if "fetch" in manifest:
+        try:
+            fetched = fetch(hub, manifest["fetch"], int(manifest["maxBytes"]), folder, write, keep_going, beat_s)
+        except FetchError as error:
+            raise ImportCorpusError(error.reason, str(error)) from error
+        return folder if fetched else None
     folder.parent.mkdir(parents=True, exist_ok=True)
     zipped = folder.with_name(f".{name}.zip.part")
     try:

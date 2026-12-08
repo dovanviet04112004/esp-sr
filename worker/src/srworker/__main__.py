@@ -76,11 +76,15 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
             return True
     if goals[job.goal].imports:
         try:
-            imports.prepare(client(cfg), job.params, cfg.raw_root, sink.write)
+            ready = imports.prepare(client(cfg), job.params, cfg.raw_root, sink.write, cfg.hub, keep_going, cfg.beat_s)
         except imports.ImportCorpusError as error:
             sink.write(f"{error}\n")
             sink.flush()
             jobs.finish(conn, job, "FAILED", None, sink.chunks, [], error.reason)
+            return True
+        if ready is None:
+            sink.flush()
+            jobs.finish(conn, job, "CANCELLED", None, sink.chunks, [], "CANCELLED")
             return True
     outcome = run_make.run(argv, cfg.repo_root, os.environ, write, keep_going, cfg.beat_s, cfg.cancel_grace_s)
     sink.flush()

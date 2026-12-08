@@ -12,7 +12,12 @@ import pytest
 from minio.error import S3Error
 from srworker import catalog
 from srworker.config import REPO_ROOT
-from srworker.imports import IMPORT_BUCKET, ImportCorpusError, name_of, prepare, publish
+from srworker.fetch import Hub
+from srworker.imports import IMPORT_BUCKET, ImportCorpusError, name_of, publish
+from srworker.imports import prepare as prepare_with
+
+HUB = Hub("https://hub.invalid", None, 1.0)
+
 
 NAME = "nha_toi"
 
@@ -48,6 +53,11 @@ class FakeMinio:
 
     def fput_object(self, bucket: str, key: str, path: str, content_type: str) -> None:
         self.objects[(bucket, key)] = Path(path).read_bytes()
+
+
+def prepare(client: FakeMinio, params: list[str], raw: Path, write) -> Path | None:
+    """prepare as an upload calls it, never reaching the Hub."""
+    return prepare_with(client, params, raw, write, HUB, lambda: True, 60.0)
 
 
 def zipped(members: dict[str, bytes]) -> bytes:
