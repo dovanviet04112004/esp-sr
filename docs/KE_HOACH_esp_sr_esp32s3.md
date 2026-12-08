@@ -6731,9 +6731,10 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 - **Đích chạm 44 × 44 px theo loại con trỏ**, không theo bề ngang màn: nút, ô nhập, ô chọn 44 px dưới `pointer-coarse`, 40
   px với chuột. Hành động phá huỷ (xoá giọng, huỷ job, lùi bản) không nằm cạnh hành động thường dùng.
 - **Màn nào lên điện thoại, nói thẳng.** Thiết bị, Nhật ký và Thông báo thiết kế cho điện thoại trước: đó là mọi màn của
-  `USER`, và kỹ sư dùng chúng khi đứng cạnh board. Màn hỏng được dữ liệu ở quy mô lớn **chỉ có trên màn rộng**: đóng
-  băng dữ liệu, tạo job học, rollout OTA cho nhiều board, xoá hàng loạt. Trên điện thoại chúng hiện một câu
-  nói rõ điều ấy, không vỡ âm thầm.
+  `USER`, và kỹ sư dùng chúng khi đứng cạnh board. Màn hỏng được dữ liệu ở quy mô lớn **chỉ có trên màn rộng**: tạo
+  job học, rollout OTA cho nhiều board, xoá hàng loạt. Trên điện thoại chúng hiện một câu nói rõ điều ấy, không vỡ âm
+  thầm. Đóng băng dữ liệu làm được trên điện thoại (chủ repo 08/12): nó chỉ tạo một phiên bản mới, không xoá hay sửa gì;
+  phần xem trước nằm sau bộ lọc, nút Đóng băng neo ở đáy màn.
 - **Back không đưa người đã đăng xuất về trang cần đăng nhập** (face attendance §9.12). Đăng xuất gấp mọi mục lịch sử
   của app trong tab về một mục là trang đăng nhập, nên Back từ đó rời site; đã đăng xuất thì Back sang trang cần đăng
   nhập đứng yên, đang đăng nhập thì Back về trang đăng nhập cũng đứng yên. Một dấu `sr_signed` (`in`, `out`) nhớ việc
