@@ -25,6 +25,8 @@ import type { Page } from "@/lib/socket";
 // The api's own rule for a name, so the folder <name>_v<N> fits what a worker accepts.
 const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 const KINDS: PhraseKind[] = ["WAKE", "COMMAND"];
+// The wake learns from its look-alikes too, as negatives (KEHOACH 10.9).
+const KIND_SETS: Record<string, string[]> = { WAKE: ["WAKE", "WAKE_NEAR"], COMMAND: ["COMMAND"] };
 const ALL_KINDS = "ALL";
 // A name to start from, so the split shows before anyone types one; their own replaces it for good.
 const SUGGESTED: Record<string, string> = { [ALL_KINDS]: "voice", WAKE: "wake", COMMAND: "command" };
@@ -140,7 +142,7 @@ function NewDataset() {
   const filled = useRef(false);
   const named = useRef(false);
   const set = (part: Partial<Draft>) => setDraft((held) => ({ ...held, ...part }));
-  const kind = draft.kinds.length === 1 ? draft.kinds[0] : ALL_KINDS;
+  const kind = KINDS.find((one) => draft.kinds.length > 0 && draft.kinds.every((held) => KIND_SETS[one]?.includes(held))) ?? ALL_KINDS;
 
   const phrases = useQuery({
     queryKey: ["phrases", "pick"],
@@ -158,7 +160,7 @@ function NewDataset() {
   const phraseChoices = useMemo(
     () =>
       (phrases.data?.rows ?? [])
-        .filter((one) => kind === ALL_KINDS || one.kind === kind)
+        .filter((one) => kind === ALL_KINDS || KIND_SETS[kind]?.includes(one.kind))
         .map((one) => ({
           value: one.id,
           label: t("pickCount", { label: one.text, accepted: one.accepted }),
@@ -170,9 +172,9 @@ function NewDataset() {
   const chooseKind = (next: string) =>
     setDraft((held) => ({
       ...held,
-      kinds: next === ALL_KINDS ? [] : [next],
+      kinds: next === ALL_KINDS ? [] : (KIND_SETS[next] ?? []),
       name: named.current ? held.name : SUGGESTED[next],
-      phrases: next === ALL_KINDS ? held.phrases : held.phrases.filter((one) => kindOf.get(one.value) === next),
+      phrases: next === ALL_KINDS ? held.phrases : held.phrases.filter((one) => KIND_SETS[next]?.includes(kindOf.get(one.value) ?? "")),
     }));
   const speakerChoices = useMemo(
     () =>

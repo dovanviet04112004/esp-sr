@@ -15,7 +15,7 @@ export type SampleStyle = (typeof SAMPLE_STYLES)[number];
 const VOICE_STYLES: readonly SampleStyle[] = ["NORMAL", "LOUD", "SOFT", "LOW_PITCH", "HIGH_PITCH"];
 const DISTANCE_STYLES: readonly SampleStyle[] = ["FAR", "NEAR"];
 export const TAKE_CHOICES = [1, 2, 3] as const;
-export type PhraseKind = "WAKE" | "COMMAND";
+export type PhraseKind = "WAKE" | "WAKE_NEAR" | "COMMAND";
 export const CONSENT_STATES = ["VALID", "EXPIRED", "REVOKED", "NONE"] as const;
 export type ConsentState = (typeof CONSENT_STATES)[number];
 export const CONSENT_PURPOSES = ["TRAINING", "EVALUATION", "SPEAKER_ID"] as const;
@@ -140,6 +140,7 @@ export interface WorkRow {
   id: string;
   device: SessionDevice;
   phrases: number;
+  near: number;
   styles: SampleStyle[];
   takes: number;
   people: number;

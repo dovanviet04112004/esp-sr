@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, Input, LayerDialog, Radio, Select } from "@cloudflare/kumo";
+import { Banner, Button, Input, LayerDialog, Radio, Select, Textarea } from "@cloudflare/kumo";
 import { CheckSquareIcon, DownloadSimpleIcon, MicrophoneIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -45,11 +45,12 @@ interface Given {
   phrases: number;
   wake: number;
   commands: number;
+  near: number;
   styles: SampleStyle[];
   takes: number;
   perPerson: number;
   perPersonSeconds: number;
-  examples: { wake: string[]; commands: string[] };
+  examples: { wake: string[]; commands: string[]; near: string[] };
   boards: GivenBoard[];
   given: number;
   replaced: number;
@@ -64,6 +65,11 @@ interface Work {
 
 function countOf(given: Given, one: Phrases): number {
   return one === "WAKE" ? given.wake : one === "COMMAND" ? given.commands : given.phrases;
+}
+
+// Look-alikes of the wake word come with any work that has it, each read once (KEHOACH 10.7).
+function nearOf(given: Given, one: Phrases): number {
+  return one !== "COMMAND" && given.wake > 0 ? given.near : 0;
 }
 
 function filterOf(url: typeof DEFAULTS): URLSearchParams {
@@ -310,7 +316,8 @@ function WhatToRecord({
   const cache = useQueryClient();
   const seen = preview.data;
   const count = seen ? countOf(seen, work.phrases) : 0;
-  const total = count * work.styles.length * work.takes;
+  const near = seen && work.styles.length > 0 ? nearOf(seen, work.phrases) : 0;
+  const total = count * work.styles.length * work.takes + near;
   const secondsPerTake = seen && seen.perPerson > 0 ? seen.perPersonSeconds / seen.perPerson : 0;
   const sample = (texts: string[], all: number) => texts.map((one) => `“${one}”`).join(", ") + (all > texts.length ? ", …" : "");
   const examplesOf = (given: Given, one: Phrases) =>
@@ -343,6 +350,15 @@ function WhatToRecord({
             </Radio.Group>
             <span className="truncate text-sm text-kumo-subtle">{examplesOf(seen, work.phrases)}</span>
           </div>
+          {work.phrases !== "COMMAND" && seen.wake > 0 ? (
+            <NearPart
+              seen={seen}
+              onDone={() => {
+                void cache.invalidateQueries({ queryKey: ["phrases"] });
+                void preview.refetch();
+              }}
+            />
+          ) : null}
           {seen.wake === 0 ? (
             <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline p-3">
               <span className="text-sm text-pretty text-kumo-subtle">{t("wakeNone")}</span>
@@ -362,6 +378,7 @@ function WhatToRecord({
             </span>
             <span className="text-sm text-pretty text-kumo-subtle tabular-nums">
               {t("eachSize", { phrases: count, styles: work.styles.length, takes: work.takes })}
+              {near > 0 ? ` + ${t("eachNear", { count: near })}` : ""}
               {work.styles.length > 0 ? ` · ${work.styles.map((one) => words.style(one)).join(" → ")}` : ""}
             </span>
           </div>
@@ -369,6 +386,56 @@ function WhatToRecord({
         </div>
       )}
     </AsideCard>
+  );
+}
+
+/** The look-alikes that ride along with the wake word: how many, a few of them, and a box to add more, one a line. */
+function NearPart({ seen, onDone }: { seen: Given; onDone: () => void }) {
+  const t = useTranslations("give");
+  const notify = useNotify();
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState("");
+  const lines = text.split("\n").map((one) => one.trim()).filter(Boolean);
+  const add = useMutation({
+    mutationFn: () => api<{ added: number; kept: number }>("/phrases/many", { method: "POST", json: { kind: "WAKE_NEAR", texts: lines } }),
+    onSuccess: (made) => {
+      notify.done(t("nearAdded", { count: made.added }));
+      setText("");
+      setAdding(false);
+      onDone();
+    },
+    onError: notify.failed,
+  });
+  const none = seen.near === 0;
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline p-3">
+      <span className="flex flex-col gap-0.5">
+        <span className="font-medium">{none ? t("nearNone") : t("nearWith", { count: seen.near })}</span>
+        <span className="text-sm text-pretty text-kumo-subtle">
+          {none ? t("nearNoneHint") : `${seen.examples.near.map((one) => `“${one}”`).join(", ")}${seen.near > seen.examples.near.length ? ", …" : ""}`}
+        </span>
+      </span>
+      {none || adding ? (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (lines.length > 0) {
+              add.mutate();
+            }
+          }}
+        >
+          <Textarea label={t("nearTexts")} description={t("nearTextsHint")} rows={4} value={text} onChange={(event) => setText(event.target.value)} />
+          <Button type="submit" variant="secondary" size="sm" icon={PlusIcon} className="self-start" loading={add.isPending} disabled={lines.length === 0}>
+            {lines.length > 1 ? t("addNearMany", { count: lines.length }) : t("addNear")}
+          </Button>
+        </form>
+      ) : (
+        <Button variant="ghost" size="sm" icon={PlusIcon} className="self-start" onClick={() => setAdding(true)}>
+          {t("addNear")}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -498,6 +565,7 @@ function ConfirmGive({ deviceIds, work, onClose }: { deviceIds: string[]; work: 
                     phrases: seen.phrases,
                     styles: seen.styles.length,
                     takes: seen.takes,
+                    near: seen.wake > 0 ? seen.near : 0,
                     total: seen.perPerson,
                     minutes: Math.max(1, Math.round(seen.perPersonSeconds / kSecondsPerMinute)),
                   })}

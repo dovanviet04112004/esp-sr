@@ -106,7 +106,7 @@ function PhrasesList() {
       priority: 1,
       cell: (row) => (
         <span className="flex flex-wrap items-center gap-1.5">
-          <StatePill tone={row.kind === "WAKE" ? "waiting" : "idle"}>{t(`kind_${row.kind}`)}</StatePill>
+          <StatePill tone={row.kind === "COMMAND" ? "idle" : "waiting"}>{t(`kind_${row.kind}`)}</StatePill>
           {row.active ? null : <StatePill>{t("off")}</StatePill>}
         </span>
       ),
@@ -147,8 +147,8 @@ function PhrasesList() {
               label: t("kind"),
               value: url.kind,
               onChange: (next) => setUrl({ kind: next }),
-              items: { "": t("kindAll"), WAKE: t("kind_WAKE"), COMMAND: t("kind_COMMAND") },
-              counts: tally ? { "": tally.all, WAKE: tally.WAKE, COMMAND: tally.COMMAND } : undefined,
+              items: { "": t("kindAll"), WAKE: t("kind_WAKE"), WAKE_NEAR: t("kind_WAKE_NEAR"), COMMAND: t("kind_COMMAND") },
+              counts: tally ? { "": tally.all, WAKE: tally.WAKE, WAKE_NEAR: tally.WAKE_NEAR, COMMAND: tally.COMMAND } : undefined,
             },
             {
               key: "active",
@@ -347,7 +347,7 @@ function EditPhrase({ phrase, onClose, onDone }: { phrase: PhraseRow | null; onC
                 label={t("kind")}
                 value={kind}
                 onValueChange={(next) => setKind((next as PhraseKind | null) ?? "COMMAND")}
-                items={{ WAKE: t("kind_WAKE"), COMMAND: t("kind_COMMAND") }}
+                items={{ WAKE: t("kind_WAKE"), WAKE_NEAR: t("kind_WAKE_NEAR"), COMMAND: t("kind_COMMAND") }}
                 className="w-full"
               />
             )}

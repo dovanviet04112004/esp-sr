@@ -46,8 +46,8 @@ export function useRecorders(deviceId: string) {
 /** "26 câu × 5 kiểu × 2 lần": what each person reads in a work. */
 export function useWorkSize() {
   const t = useTranslations("boardWork");
-  return (work: Pick<WorkRow, "phrases" | "styles" | "takes">) =>
-    t("workSize", { phrases: work.phrases, styles: work.styles.length, takes: work.takes });
+  return (work: Pick<WorkRow, "phrases" | "near" | "styles" | "takes">) =>
+    t("workSize", { phrases: work.phrases, styles: work.styles.length, takes: work.takes, near: work.near });
 }
 
 function useTakeOff() {
