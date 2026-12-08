@@ -37,7 +37,11 @@ UPDATE "Job" SET "params" = array_append("params", 'RUN=' || %(run)s)
    AND NOT EXISTS (SELECT 1 FROM unnest("params") AS given WHERE given LIKE 'RUN=%%')
 """
 
+# A worker deep in one long job is alive too, so each of the job's beats is also the worker's (KEHOACH 10.5).
 BEAT = """
+WITH "alive" AS (
+  UPDATE "Worker" SET "beatAt" = now() WHERE "name" = (SELECT "host" FROM "Job" WHERE "id" = %(id)s)
+)
 UPDATE "Job" SET "beatAt" = now(), "logChunks" = %(chunks)s, "progress" = COALESCE(%(progress)s, "progress")
  WHERE "id" = %(id)s
 RETURNING "status"

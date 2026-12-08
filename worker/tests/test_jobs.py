@@ -63,6 +63,21 @@ def test_a_worker_without_a_gpu_leaves_gpu_jobs_and_unknown_goals(conn, made) ->
     assert jobs.claim(conn, "gpu-worker", "abc", True, [goal]) is not None
 
 
+def test_a_job_beat_keeps_the_worker_running_it_alive(conn, made) -> None:
+    name = f"t10-worker-{uuid.uuid4().hex[:6]}"
+    goal = f"t10-{uuid.uuid4().hex[:6]}"
+    made(goal)
+    try:
+        jobs.announce(conn, name, True, "abc", {}, {}, {})
+        conn.execute("""UPDATE "Worker" SET "beatAt" = now() - interval '1 hour' WHERE "name" = %s""", (name,))
+        job = jobs.claim(conn, name, "abc", True, [goal])
+        assert jobs.beat(conn, job.id, 1) == "RUNNING"
+        fresh = """SELECT now() - "beatAt" < interval '1 minute' FROM "Worker" WHERE "name" = %s"""
+        assert conn.execute(fresh, (name,)).fetchone()[0], "a beat in the middle of a job shows the worker alive"
+    finally:
+        conn.execute('DELETE FROM "Worker" WHERE "name" = %s', (name,))
+
+
 def test_a_job_beats_then_finishes_and_a_cancel_shows_in_its_beat(conn, made) -> None:
     goal = f"t10-{uuid.uuid4().hex[:6]}"
     made(goal)
