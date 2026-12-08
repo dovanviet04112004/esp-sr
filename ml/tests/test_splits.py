@@ -49,7 +49,9 @@ def problems_with(tmp_path: Path, **changes: list[str]) -> str:
 
 def test_every_committed_split_keeps_the_rules() -> None:
     root = config.data_paths()["splits"]
-    broken = {str(v.relative_to(root)): splits.check_version(v) for v in splits.versions(root)}
+    # A derived split of app-join is not committed and is checked when the join builds it (KEHOACH 10.9).
+    committed = [v for v in splits.versions(root) if "+" not in v.name]
+    broken = {str(v.relative_to(root)): splits.check_version(v) for v in committed}
     assert not any(broken.values()), broken
 
 

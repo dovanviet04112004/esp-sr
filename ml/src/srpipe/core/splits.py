@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +22,10 @@ ABSENT = "-"
 SECONDS_PER_HOUR = 3600.0
 CHECKSUM_LINE = re.compile(r"^- (\S+\.txt): ([0-9a-f]{64})\s*$")
 APP_ROLES = ("train", "val", "test")
+# A web dataset's folder under raw/app and its manifest's sha256, as APP= names them (KEHOACH 10.9).
+APP_FOLDER = re.compile(r"^[a-z][a-z0-9_]{0,39}_v[1-9][0-9]{0,5}$")
+SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+DERIVED_CODE = 6  # hex digits of a derived split's code
 # A dataset row's source as the web names it, and the origin its clips take in a split.
 APP_ORIGINS = {"BROWSER": "web", "BOARD": "board"}
 # The web's name for words the asr service heard that no person has edited (KEHOACH 10.8).
@@ -90,6 +95,72 @@ def write_version(directory: Path, files: dict[str, list[Row]], notes: str) -> N
         (directory / name).write_text("".join(line(row) + "\n" for row in rows), encoding="utf-8")
     sums = "".join(f"- {name}: {sha256_of(directory / name)}\n" for name in files)
     (directory / "SPLIT.md").write_text(f"{notes.rstrip()}\n\n{sums}", encoding="utf-8")
+
+
+def derived_name(base: str, apps: list[tuple[str, str]]) -> str:
+    """<base>+<code>: base joined with web datasets, each (folder, manifest sha256), code the first 6 hex of the
+    sha256 of "base|folder:sha256|..." in folder order, as the api names it when a chain starts (KEHOACH 10.9)."""
+    text = "|".join([base, *(f"{folder}:{sha}" for folder, sha in sorted(apps))])
+    return f"{base}+{hashlib.sha256(text.encode('utf-8')).hexdigest()[:DERIVED_CODE]}"
+
+
+def derived_base(name: str, apps: list[tuple[str, str]]) -> str:
+    """The split a derived split name was built on, the part before its +: a chain's steps all read the name, so the
+    join takes its base from it, refused unless apps give that very name."""
+    base = name.rpartition("+")[0]
+    if not base or name != derived_name(base, apps):
+        raise ValueError(f"{name}: these datasets on {base or '<split>'} give {derived_name(base, apps)}")
+    return base
+
+
+def parse_apps(text: str) -> list[tuple[str, str]]:
+    """The datasets of APP=: <folder>:<manifest sha256>, comma-separated, as the worker copied them under raw/app."""
+    pairs = [part.partition(":") for part in text.split(",") if part]
+    if not pairs or any(not APP_FOLDER.match(folder) or not SHA256_HEX.match(sha) for folder, _, sha in pairs):
+        raise ValueError(f"{text!r}: want <name>_v<N>:<manifest sha256>, comma-separated")
+    return [(folder, sha) for folder, _, sha in pairs]
+
+
+def one_role_each(files: dict[str, list[Row]]) -> tuple[dict[str, list[Row]], int]:
+    """files with every speaker held in one role: datasets of other names may give one person other roles, so each goes
+    to the strictest role they hold in any file, test then val then train, and a test voice never reaches learning;
+    the files and how many speakers moved."""
+    strict = {role: rank for rank, role in enumerate(("test", "val", "train"))}
+    held: dict[str, str] = {}
+    for name, rows in files.items():
+        for row in rows:
+            role = role_of(name)
+            if row.spk != ABSENT and strict.get(role, len(strict)) < strict.get(held.get(row.spk, ""), len(strict)):
+                held[row.spk] = role
+    out: dict[str, list[Row]] = {}
+    moved: set[str] = set()
+    for name, rows in files.items():
+        role, rest = role_of(name), name[len(role_of(name)) :]
+        for row in rows:
+            target = held.get(row.spk, role)
+            moved |= {row.spk} if target != role else set()
+            out.setdefault(f"{target}{rest}", []).append(row)
+    return dict(sorted(out.items())), len(moved)
+
+
+def join_version(base: Path, out: Path, added: dict[str, list[Row]], notes: str) -> None:
+    """A derived split at out: every split file of base byte for byte, so its builds are linked rather than run again;
+    added's files written, a name base already has holding base's rows then the new ones not among them; then SPLIT.md
+    as write_version writes it."""
+    if not any(base.glob("*.txt")):
+        raise FileNotFoundError(f"{base}: no split files to derive from")
+    out.mkdir(parents=True, exist_ok=True)
+    names = sorted({path.name for path in base.glob("*.txt")} | set(added))
+    for name in names:
+        if name not in added:
+            shutil.copyfile(base / name, out / name)
+            continue
+        held = read_split(base / name) if (base / name).is_file() else []
+        seen = {row.item for row in held}
+        rows = held + [row for row in added[name] if row.item not in seen]
+        (out / name).write_text("".join(line(row) + "\n" for row in rows), encoding="utf-8")
+    sums = "".join(f"- {name}: {sha256_of(out / name)}\n" for name in names)
+    (out / "SPLIT.md").write_text(f"{notes.rstrip()}\n\n{sums}", encoding="utf-8")
 
 
 def versions(splits_root: Path) -> list[Path]:
