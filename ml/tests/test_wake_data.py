@@ -472,26 +472,43 @@ def test_web_dataset_clips_take_their_role_and_phrase_kind_and_only_the_products
     cfg["split"]["app"] = ["w_v1"]
     raw = tmp_path / "raw"
     lines = []
-    for name, speaker, role, kind, room, text, speech_s in [
-        ("spk_a/pos.wav", "spk_a", "TRAIN", "WAKE", "sr-a", cfg["word"], 0.6),
-        ("spk_a/near.wav", "spk_a", "TRAIN", "WAKE_NEAR", "sr-a", "mừng ơi", 0.6),
-        ("spk_b/pos.wav", "spk_b", "TEST", "WAKE", "sr-b", cfg["word"], 0.6),
-        ("spk_b/cmd.wav", "spk_b", "TEST", "COMMAND", "sr-b", "bật đèn", 0.6),
-        ("spk_b/mixed.wav", "spk_b", "TEST", "WAKE_NEAR", "sr-b", f"{cfg['word']} nhé", 0.6),
+    word = cfg["word"]
+    for name, speaker, role, kind, wake, room, text, speech_s in [
+        ("spk_a/pos.wav", "spk_a", "TRAIN", "WAKE", word, "sr-a", word, 0.6),
+        ("spk_a/near.wav", "spk_a", "TRAIN", "WAKE_NEAR", word, "sr-a", "mừng ơi", 0.6),
+        ("spk_a/old_near.wav", "spk_a", "TRAIN", "WAKE_NEAR", "", "sr-a", "vừng à", 0.6),
+        ("spk_a/other_near.wav", "spk_a", "TRAIN", "WAKE_NEAR", "trợ lý", "sr-a", "trợ lời", 0.6),
+        ("spk_a/other_wake.wav", "spk_a", "TRAIN", "WAKE", "trợ lý", "sr-a", "trợ lý", 0.6),
+        ("spk_b/pos.wav", "spk_b", "TEST", "WAKE", word, "sr-b", word, 0.6),
+        ("spk_b/cmd.wav", "spk_b", "TEST", "COMMAND", "", "sr-b", "bật đèn", 0.6),
+        ("spk_b/mixed.wav", "spk_b", "TEST", "WAKE_NEAR", word, "sr-b", f"{word} nhé", 0.6),
     ]:
         item = web_clip(raw, name, speech_s, 0.8, len(lines))
-        lines.append(f"{item}\t{speaker}\t{role}\tBOARD\tPHRASE\t{kind}\t{room}\t{speech_s + 0.8:.3f}\t{text}\t[]\n")
-    header = "item\tspeaker\trole\tsource\ttext_source\tkind\troom\tseconds\ttext\twords\n"
+        lines.append(
+            f"{item}\t{speaker}\t{role}\tBOARD\tPHRASE\t{kind}\t{wake}\t{room}\t{speech_s + 0.8:.3f}\t{text}\t[]\n"
+        )
+    header = "item\tspeaker\trole\tsource\ttext_source\tkind\twake\troom\tseconds\ttext\twords\n"
     (raw / "app" / "w_v1.tsv").write_text(header + "".join(lines), encoding="utf-8")
 
     files, seconds = data.app_files(cfg, raw)
-    assert sorted(files) == ["test_app_neg.txt", "test_app_pos.txt", "train_app_hard.txt", "train_app_pos.txt"], (
-        "the word is a positive, a look-alike hard, any other phrase a negative, the word among others left out"
-    )
+    assert sorted(files) == [
+        "test_app_neg.txt",
+        "test_app_pos.txt",
+        "train_app_hard.txt",
+        "train_app_neg.txt",
+        "train_app_pos.txt",
+    ], "the word is a positive, its look-alike hard, any other phrase a negative, the word among others left out"
     (pos,) = files["train_app_pos.txt"]
     assert pos.item.startswith("app/w_v1/spk_a/pos.wav@0.000-") and seconds[pos.item] < 0.7, "cut at its speech's end"
     assert [pos.spk, pos.room, pos.origin] == ["spk_a", "sr-a", "board"]
-    assert [r.item for r in files["train_app_hard.txt"]] == ["app/w_v1/spk_a/near.wav"]
+    assert [r.item for r in files["train_app_hard.txt"]] == [
+        "app/w_v1/spk_a/near.wav",
+        "app/w_v1/spk_a/old_near.wav",
+    ], "a look-alike of this word, and one of a manifest without its wake word, are hard"
+    assert [r.item for r in files["train_app_neg.txt"]] == [
+        "app/w_v1/spk_a/other_near.wav",
+        "app/w_v1/spk_a/other_wake.wav",
+    ], "another word and its look-alikes are plain negatives"
     splits.write_version(tmp_path / "split", files, "# notes")
     assert splits.check_version(tmp_path / "split") == [], "the test board feeds no learning"
 

@@ -44,7 +44,6 @@ UNITS_TABLE = "units.json"  # beside train_neg: lang_vi units of its sentences
 BOARD_SET = "train_board"  # eval.board.train's sessions saying the word
 BOARD_HARD_SET = "train_board_hard"  # its other sessions: hard negatives
 BOARD_SHARD = "shard_00000"
-APP_PARTS = {"WAKE_NEAR": "hard"}  # web phrase kind to part; the word is pos, else neg
 APP_SETS = tuple(f"{role}_app_{part}" for role in splits.APP_ROLES for part in ("pos", "hard", "neg"))
 BOARD_CHAIN = "warm"  # chain run over a session twice, second pass kept
 IGNORED = 2  # a label no loss reads: the hop may hold the word
@@ -151,6 +150,15 @@ def says_word(clip: corpus.Clip, word: list[tuple[str, ...]]) -> bool:
     return corpus.says(corpus.sounds(clip.text or ""), word)
 
 
+def app_part(row: dict, word: list[tuple[str, ...]]) -> str:
+    """The part of a web clip that does not say the word: a look-alike of this word hard, of another word or any other
+    phrase a negative; a row of a manifest older than its wake column keeps every look-alike hard (KEHOACH 3.11)."""
+    if row.get("kind") != "WAKE_NEAR":
+        return "neg"
+    wake = row.get("wake") or ""
+    return "hard" if not wake or corpus.sounds(wake) == word else "neg"
+
+
 def app_files(cfg: dict, raw: Path) -> tuple[dict[str, list[splits.Row]], dict[str, float]]:
     """The clips of the web datasets split.app names (KEHOACH 3.11, 10.9) as <role>_app_<part> files in the role of
     their speaker: the wake word alone a positive cut at the end of its speech, a look-alike of it a hard negative, any
@@ -173,7 +181,7 @@ def app_files(cfg: dict, raw: Path) -> tuple[dict[str, list[splits.Row]], dict[s
                 elif says_word(corpus.Clip(item, text=text), word):
                     continue
                 else:
-                    part = APP_PARTS.get(row.get("kind") or "", "neg")
+                    part = app_part(row, word)
                 kept = splits.Row(
                     item, row["speaker"], row.get("room") or splits.ABSENT, splits.APP_ORIGINS[row["source"]]
                 )
