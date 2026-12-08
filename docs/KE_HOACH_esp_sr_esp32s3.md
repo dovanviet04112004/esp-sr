@@ -6011,22 +6011,37 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   `imports` dưới `<tên>/<mã lần tải>.zip` theo dòng, nên hai lần tải cùng lúc không đè nhau và lần nào ghi trước thì thắng
   (`IMPORT_HAS_ZIP` cho lần kia), tới `IMPORT_MAX_BYTES` (`BODY_TOO_LARGE`), rồi mục lục được đọc bằng đoạn byte: không
   phải zip thì `IMPORT_NOT_ZIP`; đường tuyệt đối, `..`, liên kết, mục mã hoá hay tổng cỡ khi giải quá `IMPORT_MAX_BYTES` thì
-  `IMPORT_UNSAFE`; không có tệp âm thanh nào (`.wav`, `.flac`, `.mp3`) thì `IMPORT_EMPTY`. Zip có `metadata.tsv` ở gốc thì `api`
-  đọc nó ngay trong zip (`zipEntryBytes`) và kiểm như layout `import` sẽ đọc: không phải UTF-8 thì `IMPORT_LISTING_ENCODING`,
-  thiếu cột `file` hay `text` thì `IMPORT_LISTING_COLUMNS`, đường của `file` ra ngoài kho thì `IMPORT_LISTING_UNSAFE`, `file`
-  không có trong zip thì `IMPORT_LISTING_MISSING`, dòng không có chữ thì `IMPORT_LISTING_TEXT` (chủ repo 07/12: sợ người ta tải
-  linh tinh lên). Trang không đợi `api` mới báo: hộp tải zip có hướng dẫn theo loại kho (cây thư mục mẫu, mẫu `metadata.tsv`
-  chép được), và chọn zip xong thì trình duyệt đọc mục lục và bảng chữ ngay trên máy (`lib/zip-check.ts`), chưa gửi gì: dạng
-  nhận ra, số tệp âm thanh, số dòng, năm dòng đầu, rồi lỗi chặn Tải lên (đúng các điều `api` kiểm, kể tên tệp và số dòng) và
-  cảnh báo không chặn (kho lời nói không có bảng chữ, tệp âm thanh không có trong bảng nên bị bỏ qua, tệp lạ đuôi). Zip bị từ chối không để lại gì,
+  `IMPORT_UNSAFE`; không có tệp âm thanh nào (`.wav`, `.flac`, `.mp3`) và không có `.parquet` thì `IMPORT_EMPTY`.
+  Rồi `api` đọc phần chứa chữ của dạng kho (dưới đây) ngay trong zip và kiểm như layout `import` sẽ đọc. Nó đọc các bảng chữ và
+  `.txt` của từng cặp bằng `zipEntryBytes`, nhiều tệp cùng lúc. Với parquet, nó đọc phần chân (`zipEntryTail`): schema thrift
+  có tên cột và số dòng. Các mã từ chối (chủ repo 07/12: sợ người ta tải linh tinh lên):
+  - bảng hay `.txt` không phải UTF-8: `IMPORT_LISTING_ENCODING`;
+  - dòng không đọc được (JSON hỏng, ngoặc kép không đóng, `.txt` quá `PAIR_TEXT_MAX_BYTES`): `IMPORT_LISTING_FORMAT`;
+  - bảng thiếu cột tệp, hay kho lời nói không có cột chữ: `IMPORT_LISTING_COLUMNS`;
+  - đường ra ngoài kho: `IMPORT_LISTING_UNSAFE`;
+  - tệp không có trong zip: `IMPORT_LISTING_MISSING`;
+  - kho lời nói có dòng hay `.txt` không chữ: `IMPORT_LISTING_TEXT`;
+  - parquet không có phần chân đọc được: `IMPORT_PARQUET_UNREADABLE`;
+  - parquet không có cột `audio` chứa `bytes`: `IMPORT_PARQUET_AUDIO`.
+
+  Trang không đợi `api` mới báo. Hộp tải zip có hướng dẫn theo loại kho và theo dạng: cây thư mục mẫu của từng dạng, mẫu bảng
+  chép được, và zip mẫu tải về. `GET /imports/samples/:layout` dựng zip mẫu cho `tsv`, `hf`, `pairs` bằng `zip-write.ts`, với
+  tiếng bíp thay tiếng người; parquet không có zip mẫu. Chọn zip xong, trình duyệt đọc mục lục và phần chứa chữ ngay trên máy
+  (`lib/zip-check.ts`), chưa gửi gì. Trang hiện dạng nhận ra, số tệp âm thanh, số mẩu, các cột, năm mẩu đầu (với parquet là
+  số dòng và các cột của từng tệp). Lỗi chặn Tải lên là đúng các điều `api` kiểm, kể tên tệp và số dòng. Cảnh báo không chặn:
+  - kho lời nói không có chữ ở dạng nào;
+  - `metadata.tsv` không ở gốc;
+  - tệp âm thanh mà dạng không kể tới nên bị bỏ qua;
+  - tệp khác bị bỏ qua, như `.txt` không có âm thanh cùng tên.
+
+  Zip bị từ chối không để lại gì,
   lần nhập vẫn chờ zip khác; zip nhận thì `api` ghi cỡ và sha256 vào `ImportBatch`, một manifest `imports/<tên>.json` (khoá,
   sha256, cỡ zip và cỡ khi giải) cho `worker`, rồi xếp job. Mỗi lần nhập là một job `import-screen IMPORT=<tên> KIND=<loại>`
   của danh mục; lệnh ấy khai `"import": true` nên chỉ tạo được từ trang Nhập kho (`GOAL_NEEDS_IMPORT` ở tab Nâng cao).
   Trước `make`, `worker` (`imports.py`) giải zip vào `raw/import/<tên>/` sau khi so sha256 với manifest (`SHA256_MISMATCH`),
   qua `unzip.py` với trần là cỡ khi giải của manifest; thư mục đã có thì không giải lại; không có manifest thì thư mục phải
-  có sẵn (`IMPORT_MISSING`). `worker` và chỉ nó ghi `raw/import/`, như `raw/app/`. Kho có `metadata.tsv` (`file`, `text`,
-  `speaker`; đường của `file` ra ngoài kho thì job lỗi) thì mỗi dòng là một mẩu, không có thì mọi tệp âm thanh, chưa có chữ
-  (layout `import`). `make import-screen` đo từng mẩu như `make screen` rồi xét bằng luật của loại ở `screen.yaml`
+  có sẵn (`IMPORT_MISSING`). `worker` và chỉ nó ghi `raw/import/`, như `raw/app/`. Layout `import` đọc kho theo dạng dưới đây.
+  Đường ra ngoài kho, bảng thiếu cột tệp hay parquet thiếu cột âm thanh thì job lỗi. `make import-screen` đo từng mẩu như `make screen` rồi xét bằng luật của loại ở `screen.yaml`
   (`decode`, `silent`, `text`, `rate`, `duplicate` trong kho), ghi `interim/screen/import/<tên>.tsv` (mẩu, giây, lý do; trống
   là giữ) và in tổng theo lý do. Job xong thì `worker` đẩy bảng ấy lên `imports/<tên>/report.tsv` (thiếu thì job lỗi,
   `IMPORT_REPORT_MISSING`); `api` đọc nó lần đầu trang mở lần nhập đã xong, ghi số mẩu, giữ, loại, số theo lý do và 200 mẩu
@@ -6035,6 +6050,22 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   một danh sách như mọi danh sách (tìm theo tên, nguồn; lọc theo loại và trạng thái có số đếm); một dòng mở tại chỗ: nguồn,
   giấy phép, cỡ, job, và khi xong thì số mẩu giữ, loại theo từng lý do và các mẩu bị loại đầu tiên. Kho đã sàng chỉ vào dữ
   liệu học khi một split khai nó (§1.3), như mọi kho.
+- **Dạng của một kho nhập** (chủ repo 07/12: "cứ up data như trên HF là được", "như bộ VLSP up lên là được"). Layout
+  `import`, lần kiểm của `api` và lần kiểm của trang đọc theo cùng một luật. Kho thuộc dạng đầu tiên nó có, theo thứ tự:
+  1. `metadata.tsv` ở gốc (tab, không ngoặc kép, cột tệp `file`): dạng của repo và của Đóng gói ghi chú.
+  2. Thư mục âm thanh của HF: mọi `metadata.csv` (dấu phẩy, ngoặc kép như RFC 4180) hay `metadata.jsonl`, ở thư mục nào
+     cũng được. Cột tệp là `file_name`, tính từ thư mục chứa bảng ấy.
+  3. Parquet của HF: mọi tệp `.parquet`. Cột âm thanh là `audio`, nhóm có `bytes`, như kho tải về. Mỗi dòng là một mẩu
+     `<tệp>#<dòng>`.
+  4. Cặp cùng tên như VLSP: tệp âm thanh có `.txt` cùng tên nằm bên cạnh. Chữ là nội dung tệp `.txt`, gộp khoảng trắng.
+  5. Còn lại: mọi tệp âm thanh, chưa có chữ.
+
+  Luật chung cho các dạng:
+  - Cột chữ là cột đầu tiên có trong `text`, `transcription`, `sentence`, `transcript`.
+  - Cột người nói là cột đầu tiên có trong `speaker`, `speaker_id`, `client_id`; không có thì để trống.
+  - Mọi bảng và `.txt` đọc bằng UTF-8, bỏ BOM ở đầu.
+  - Tệp âm thanh mà dạng không kể tới (không có trong bảng, không có `.txt`, nằm cạnh parquet) bị bỏ qua.
+  - Kho `NOISE`, `RIR` không cần cột chữ hay chữ.
 - **Đóng gói ghi chú** (chủ repo 07/12: đóng gói ở trang Nhật ký, nhập như Nhập kho). Ở trang Nhật ký, `ADMIN`, `ENGINEER`
   bấm Đóng gói ghi chú ở đầu trang: mọi mục `JOURNAL` có lời ghi chú và chữ, khớp bộ lọc của trang (board, chữ tìm) và
   khoảng ngày của hộp thoại, điền sẵn từ khoảng ngày của trang, để trống là mọi ngày, tính theo ngày chụp. Mặc định chỉ lấy
