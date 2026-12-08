@@ -83,7 +83,7 @@ def item_units(item: dict, units_of: dict[str, list[int]]) -> list[int] | None:
     (KEHOACH 1.2); None when a clip has none."""
     said: list[int] = []
     for clip in item.get("clips", [item["item"]]):
-        units = units_of.get(clip.split("@")[0])
+        units = units_of.get(clip)
         if not units:
             return None
         said += units
@@ -704,10 +704,16 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
     return net, (mean, std), history
 
 
+def scored(split_files: list[Path]) -> list[Path]:
+    """The files a run is scored on: val.txt, and a derived split's web clips of val (KEHOACH 10.9)."""
+    return [f for f in split_files if f.name in ("val.txt", f"val{built.APP_SUFFIX}.txt")]
+
+
 def load_sets(cfg: dict) -> dict:
     """The sentences of cfg's split with units in its dialect, at most train.max_s long: train a Pool of
     train.pool_gb in float16, with split.board the board cut's shard but its split.board.noise runs,
-    split.board.repeat times among them (KEHOACH 1.3, 3.12), val Sentences in float32."""
+    split.board.repeat times among them (KEHOACH 1.3, 3.12), val Sentences in float32 with a derived split's web
+    clips of val (KEHOACH 10.9)."""
     paths = data_paths()
     if stale := built.unbuilt(cfg, paths):
         raise ValueError(f"{', '.join(str(p) for p in stale)}: not simulated as the config asks; make ctc-features")
@@ -715,7 +721,7 @@ def load_sets(cfg: dict) -> dict:
     folder = paths["splits"] / "command" / version
     split_files = sorted(folder.glob("*.txt"))
     root = paths["processed"] / "command" / version
-    roles = {"train": [f for f in split_files if splits.role_of(f.name) == "train"], "val": [folder / "val.txt"]}
+    roles = {"train": [f for f in split_files if splits.role_of(f.name) == "train"], "val": scored(split_files)}
     units_of = read_units(root, built.split_items(paths, version), spec["dialect"])
     longest = round(spec["max_s"] * HOPS_PER_S)
     dims = encoder.n_dims(cfg)

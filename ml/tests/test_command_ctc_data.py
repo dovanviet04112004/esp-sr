@@ -255,3 +255,113 @@ def test_the_board_cut_keeps_windows_holding_one_utterance_alone_named_by_it(tmp
     assert [i["item"] for i in items] == [f"{data.BOARD}/s1#0", f"{data.BOARD}/s1#4"]
     assert all(i["text"] == "bật đèn" for i in items) and "1 outside 0.8-2.4 s, 4 not one utterance alone" in said
     assert yaml.safe_load((tmp_path / "board" / "manifest.yaml").read_text())["said"] == {"s1": 6}
+
+
+def web_tsv(raw: Path, folder: str, rows: list[tuple[str, str, str, str, str, str]]) -> None:
+    """raw/app/<folder>.tsv as the worker writes it, one row each (file, speaker, role, room, text_source, text)."""
+    header = "item\tspeaker\trole\tsource\ttext_source\tkind\twake\troom\tseconds\ttext\twords\n"
+    lines = "".join(
+        f"app/{folder}/{name}\t{speaker}\t{role}\tBOARD\t{source}\tCOMMAND\t\t{room}\t1.000\t{text}\t[]\n"
+        for name, speaker, role, room, source, text in rows
+    )
+    (raw / "app").mkdir(parents=True, exist_ok=True)
+    (raw / "app" / f"{folder}.tsv").write_text(header + lines, encoding="utf-8")
+
+
+def test_a_derived_split_keeps_its_version_and_adds_web_clips_by_role_under_the_rules_of_learning(
+    tmp_path: Path,
+) -> None:
+    paths = {"splits": tmp_path / "splits", "raw": tmp_path / "raw"}
+    base = paths["splits"] / "command" / "v9"
+    files = {
+        name: [splits.Row(f"speech/x/{name}.wav", f"P{name}", "-", "public")] for name in ("train_x", "val", "test")
+    }
+    splits.write_version(base, {f"{name}.txt": rows for name, rows in files.items()}, "# v9")
+    web_tsv(
+        paths["raw"],
+        "a_v1",
+        [
+            ("spk_1/a.wav", "spk_1", "TRAIN", "sr-a", "PHRASE", "bật đèn"),
+            ("spk_2/b.wav", "spk_2", "TRAIN", "sr-a", "ASR", "mở cửa"),
+            ("spk_3/c.wav", "spk_3", "VAL", "sr-a", "PHRASE", "chụp ảnh"),
+            ("spk_3/d.wav", "spk_3", "VAL", "sr-a", "PHRASE", "tắt đèn"),
+        ],
+    )
+    web_tsv(
+        paths["raw"],
+        "b_v1",
+        [
+            ("spk_4/e.wav", "spk_4", "TEST", "sr-b", "ASR", "tăng tốc độ"),
+            ("spk_4/f.wav", "spk_4", "TEST", "sr-b", "PHRASE", "chụp ảnh"),
+            ("spk_1/g.wav", "spk_1", "TEST", "sr-b", "PHRASE", "giảm tốc độ"),
+        ],
+    )
+    apps = [("a_v1", "1" * 64), ("b_v1", "2" * 64)]
+    name = splits.derived_name("v9", apps)
+
+    out = data.join({}, paths, apps, name)
+    for file in ("train_x.txt", "val.txt", "test.txt"):
+        assert (out / file).read_bytes() == (base / file).read_bytes(), "the version's files keep their bytes"
+    held = {file.name: [r.item.split("/", 2)[2] for r in splits.read_split(file)] for file in out.glob("*_app.txt")}
+    assert held == {
+        "train_app.txt": ["spk_2/b.wav"],
+        "val_app.txt": ["spk_3/d.wav"],
+        "test_app.txt": ["spk_1/a.wav", "spk_4/f.wav", "spk_1/g.wav"],
+    }, "spk_1 tests in b_v1 so all their clips do; unedited ASR words only train; an unseen command leaves val"
+    notes = (out / "SPLIT.md").read_text(encoding="utf-8")
+    assert "1 người nói dời" in notes and "bỏ 1 mẩu chữ ASR" in notes and "1 mẩu nói lệnh chưa học" in notes
+    assert "2" * 64 in notes and "| `test_app.txt` | 3 |" in notes
+    assert splits.check_version(out) == []
+    with pytest.raises(ValueError, match="give"):
+        data.join({}, paths, apps[:1], name)
+    with pytest.raises(FileNotFoundError, match="no split files"):
+        data.join({}, paths, apps, splits.derived_name("v8", apps))
+
+
+def test_web_clips_take_the_products_log_mel_and_pitch_and_a_derived_split_links_its_versions_builds(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from srpipe.core.audio_io import write_wav
+    from srpipe.core.config import device_of, load_yaml
+    from srpipe.generated import grid
+    from srpipe.tasks.command import ctc
+
+    cfg = load_yaml(ctc.CONFIG)
+    cfg["split"] = {"version": "v9+abc123"}
+    device_cfg = device_of(cfg)
+    paths = {k: tmp_path / k for k in ("splits", "processed", "raw", "interim")}
+    tone = 0.3 * np.sin(2 * np.pi * 180 * np.arange(grid.SAMPLE_RATE_HZ) / grid.SAMPLE_RATE_HZ)
+    clip = np.concatenate([np.zeros(grid.SAMPLE_RATE_HZ // 2), tone, np.zeros(grid.SAMPLE_RATE_HZ // 4)])
+    write_wav(paths["raw"] / "app" / "a_v1" / "spk_1" / "a.wav", clip)
+    web_tsv(paths["raw"], "a_v1", [("spk_1/a.wav", "spk_1", "TRAIN", "sr-a", "PHRASE", "bật đèn")])
+    version = paths["splits"] / "command" / "v9+abc123"
+    version.mkdir(parents=True)
+    (version / "train_app.txt").write_text("app/a_v1/spk_1/a.wav\tspk_1\tsr-a\tboard\n", encoding="utf-8")
+    built(paths, "val", device_cfg, cut=cfg["simulate"]["cut"])
+    (version / "val.txt").write_bytes((paths["splits"] / "command" / "v9" / "val.txt").read_bytes())
+    units = {}
+    monkeypatch.setattr(data, "write_units", lambda root, items, dialect, paths, more: units.update(more=more))
+
+    data.simulate(cfg, paths)
+    out = paths["processed"] / "command" / "v9+abc123"
+    assert (out / "val" / "manifest.yaml").samefile(paths["processed"] / "command" / "v9" / "val" / "manifest.yaml")
+    mel, pitch = (
+        np.load(out / "train_app" / "shard_00000.features.npy"),
+        np.load(out / "train_app" / "shard_00000.pitch.npy"),
+    )
+    (item,) = [json.loads(line) for line in (out / "train_app" / "shard_00000.items.jsonl").read_text().splitlines()]
+    hops = len(clip) // grid.HOP_SAMPLES
+    assert (
+        mel.shape == (hops, device_cfg["features"]["n_bands"]) and pitch.shape == (hops, 3) and mel.dtype == np.float16
+    )
+    assert 0.45 < item["speech_frames"][0] / hops * len(clip) / grid.SAMPLE_RATE_HZ < 0.55, (
+        "its lead ends with the tone"
+    )
+    assert yaml.safe_load((out / "train_app" / "manifest.yaml").read_text())["pitch"], (
+        "the trainer reads pitch builds only"
+    )
+    assert [(c.item, c.text) for c in units["more"]] == [("app/a_v1/spk_1/a.wav", "bật đèn")], "units of web clips"
+    assert data.unbuilt(cfg, paths) == []
+    assert not data.app_built_as(out / "train_app", device_cfg, version / "train_app.txt", "float32")
+    (version / "train_app.txt").write_text("", encoding="utf-8")
+    assert [p.name for p in data.unbuilt(cfg, paths)] == ["train_app"], "another list of clips is built again"

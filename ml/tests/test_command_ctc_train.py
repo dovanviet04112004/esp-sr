@@ -607,3 +607,15 @@ def test_two_runs_of_one_seed_on_the_gpu_end_with_the_same_weights_and_figures(t
     cfg["train"]["seed"] += 1
     other, _, _ = train.train(cfg, tiny_sets(tmp_path / "r2"), "cuda")
     assert not all(torch.equal(v, other.state_dict()[k]) for k, v in first.state_dict().items())
+
+
+def test_a_clip_cut_at_word_times_says_its_own_units_and_val_takes_a_derived_splits_web_clips() -> None:
+    whole = "app/a_v1/spk_1/x.wav"
+    units = {f"{whole}@0.000-1.000": [1], f"{whole}@1.000-2.000": [2], whole: [9]}
+    assert [train.item_units({"item": f"{whole}@{span}"}, units) for span in ("0.000-1.000", "1.000-2.000")] == [
+        [1],
+        [2],
+    ]
+    assert train.item_units({"item": whole}, units) == [9]
+    names = ["test_app.txt", "train_app.txt", "train_x.txt", "val.txt", "val_app.txt", "val_commands.txt"]
+    assert [f.name for f in train.scored([Path(n) for n in names])] == ["val.txt", "val_app.txt"]

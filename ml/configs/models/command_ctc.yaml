@@ -31,6 +31,7 @@ simulate:                          # python -m srpipe.tasks.command.ctc.data sim
   cut: listen                      # every file cut into the windows the board cuts (KEHOACH 1.2)
   speeds: [0.9, 1.0, 1.1]          # each train item spoken at one, drawn per item: Kaldi's speed perturbation
   train_dtype: float16             # train's features as stored: the trainer holds them so (KEHOACH 1.2)
+  app_below_peak_db: 40.0          # a web clip's speech: its hops within this of its loudest, as wake's end_below_peak_db
 train:                             # python -m srpipe.tasks.command.ctc.train (E11-T12); the GPU when present
   seed: 20261001
   dialect: north                   # lang_vi reads every sentence so: the corpora do not record the region

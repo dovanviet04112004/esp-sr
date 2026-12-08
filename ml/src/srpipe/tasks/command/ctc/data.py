@@ -1,9 +1,9 @@
 """Split command/v<n> (KEHOACH 1.3, 3.12): screened public speech by speaker, the unseen command out of learning.
 
-Each corpus prefix of configs/models/command_ctc.yaml gives its speakers to val and test by share, the rest to train
-(down to its hours cap); a corpus without speaker ids goes to train whole; a clip saying an unseen command leaves train
-and val. simulate runs each file through the board simulation with pitch, resumably, and cuts the board sessions given
-to train as Gate 3 does. Run: python -m srpipe.tasks.command.ctc.data [split|simulate]"""
+Each corpus prefix of command_ctc.yaml gives its speakers to val and test by share, the rest to train (to its hours
+cap); a corpus without speaker ids trains whole; a clip saying an unseen command leaves train and val. join adds the web
+datasets flagged for commands (KEHOACH 10.9); simulate runs each file through the board simulation with pitch and cuts
+the board sessions given to train. Run: python -m srpipe.tasks.command.ctc.data [split|simulate|join]"""
 
 from __future__ import annotations
 
@@ -19,11 +19,13 @@ import numpy as np
 import yaml
 
 from srpipe.core import corpus, extract, screen, splits
+from srpipe.core.audio_io import ItemReader, to_float, to_int16
 from srpipe.core.config import apply_overrides, data_paths, device_of, load_yaml
 from srpipe.dsp.afe.chain import ChainConfig
 from srpipe.dsp.spec.mel import Mel, MelConfig
+from srpipe.dsp.spec.stft import Stft
 from srpipe.generated import grid, listen
-from srpipe.scenes import device
+from srpipe.scenes import device, room
 from srpipe.tasks import command
 from srpipe.tasks.command import ctc
 from srpipe.tasks.wake.data import sentence_units, write_units
@@ -38,6 +40,7 @@ BOARD_CHAIN = "sittings"  # eval.heard_rows: one chain over a sitting
 BOARD_SHARD = "shard_00000"
 BOARD_NOTE = "- Phiên thu qua board vào `train` (KẾ HOẠCH §1.3, `eval.board.train` của `command.yaml`): "
 HOPS_PER_S = grid.SAMPLE_RATE_HZ / grid.HOP_SAMPLES
+APP_SUFFIX = "_app"  # <role>_app.txt: web clips (KEHOACH 10.9)
 
 
 def unseen_phrases(unseen: list[str], commands: dict) -> dict[str, list[str]]:
@@ -333,33 +336,181 @@ def board_units(folder: Path, dialect: str, noise: list[str]) -> dict[str, list[
     return sentence_units([corpus.Clip(i["item"], None, i["text"]) for i in said], {i["item"] for i in said}, dialect)
 
 
+def is_app(split_file: Path) -> bool:
+    """Whether a split file holds web dataset clips, which a board recorded and no simulation runs over."""
+    return split_file.stem.endswith(APP_SUFFIX)
+
+
+def web_clips(raw: Path, folders: list[str]) -> tuple[list[tuple[dict, str, str]], int]:
+    """Each clip of the web datasets in folders as app-split cuts them (KEHOACH 10.9): its dataset row, item and text;
+    and how many long recordings without word times gave none."""
+    spec = load_yaml(screen.CONFIG)["app"]
+    clips, uncut = [], 0
+    for folder in folders:
+        for row in corpus.app_rows(raw / "app" / f"{folder}.tsv"):
+            cut = corpus.app_clips(row, spec)
+            uncut += not cut
+            clips += [(row, item, text) for item, text in cut]
+    return clips, uncut
+
+
+def web_texts(raw: Path, items: set[str]) -> list[corpus.Clip]:
+    """The text of every web dataset clip among items, read from its dataset's tsv as join cut it."""
+    folders = sorted({item.split("/")[1] for item in items if item.startswith("app/")})
+    clips, _ = web_clips(raw, folders)
+    return [corpus.Clip(item, row["speaker"], text) for row, item, text in clips if item in items]
+
+
+def join(cfg: dict, paths: dict, apps: list[tuple[str, str]], name: str) -> Path:
+    """The derived split name (KEHOACH 10.9): the version it names before its +, byte for byte, and in <role>_app.txt
+    the clips of the web datasets apps, each in the strictest role its speaker holds in their manifests; words the asr
+    service heard and nobody edited only in train, a clip saying an unseen command out of train and val (KEHOACH 1.3).
+    Refused when name is not the one apps give."""
+    base = splits.derived_base(name, apps)
+    clips, uncut = web_clips(paths["raw"], [folder for folder, _ in apps])
+    files: dict[str, list[splits.Row]] = {}
+    seconds, said = {}, {}
+    for row, item, text in clips:
+        if row["source"] not in splits.APP_ORIGINS:
+            raise ValueError(f"{item}: source {row['source']!r} is none of {sorted(splits.APP_ORIGINS)}")
+        kept = splits.Row(item, row["speaker"], row.get("room") or splits.ABSENT, splits.APP_ORIGINS[row["source"]])
+        files.setdefault(f"{row['role'].lower()}{APP_SUFFIX}.txt", []).append(kept)
+        seconds[item] = splits.clip_seconds(item, row["seconds"])
+        said[item] = (corpus.words(text), row["text_source"] == splits.UNEDITED)
+    files, moved = splits.one_role_each(files)
+    listed = json.loads(command.COMMANDS.read_text(encoding="utf-8"))
+    unseen = list(unseen_phrases(load_yaml(command.CONFIG)["unseen"], listed).values())
+    joined: dict[str, list[splits.Row]] = {}
+    unedited = heard = 0
+    for file, rows in files.items():
+        role = splits.role_of(file)
+        for r in rows:
+            words, asr = said[r.item]
+            if asr and role != "train":
+                unedited += 1
+            elif role in LEARNING and any(corpus.says(words, phrase) for phrase in unseen):
+                heard += 1
+            else:
+                joined.setdefault(file, []).append(r)
+    table = "\n".join(
+        f"| `{file}` | {len(rows)} | {splits.hours(rows, seconds):.2f} | {len({r.spk for r in rows})} |"
+        for file, rows in joined.items()
+    )
+    datasets = "".join(f"- `{folder}`: manifest sha256 `{sha}`\n" for folder, sha in apps)
+    notes = (
+        f"# command/{name}\n\nDẫn xuất bởi `make ctc-join` (KẾ HOẠCH §10.9): mọi file của `command/{base}` giữ nguyên"
+        " byte, cộng mẩu của các dataset web bật cho Lệnh, mỗi mẩu ở vai người nói của nó trong manifest; bản thu dài"
+        f" cắt theo mốc từng từ như `app-split`, bỏ {uncut} bản thu dài không có mốc. {moved} người nói dời về vai chặt"
+        f" nhất họ có; bỏ {unedited} mẩu chữ ASR chưa sửa ngoài `train` và {heard} mẩu nói lệnh chưa học ở `train`,"
+        f" `val`. Không commit: dựng lại bằng cùng `APP=`.\n\n| File | Mẩu | Giờ | Người nói |\n|---|---|---|---|\n"
+        f"{table}\n\n{datasets}"
+    )
+    out = paths["splits"] / "command" / name
+    splits.join_version(paths["splits"] / "command" / base, out, joined, notes)
+    return out
+
+
+def app_built_as(out: Path, device_cfg: dict, split_file: Path, dtype: str) -> bool:
+    """Whether out holds cut_app's log-mel and pitch of split_file with this config, chip and dtype."""
+    if not (out / "manifest.yaml").exists():
+        return False
+    body = yaml.safe_load((out / "manifest.yaml").read_text(encoding="utf-8"))
+    held = [body.get("config"), body.get("split"), body.get("dtype"), body.get("chip")]
+    return held == [
+        device_cfg,
+        splits.sha256_of(split_file),
+        dtype,
+        device.heard_chip(device_cfg, pitch=True).get("chip"),
+    ]
+
+
+def cut_app(cfg: dict, paths: dict, split_file: Path, out: Path, dtype: str) -> str:
+    """A split file of web dataset clips as one shard: a board recorded each after its own chain, so only the product's
+    log-mel and pitch run over it, no simulation (KEHOACH 3.12); its speech the hops within simulate.app_below_peak_db
+    of its loudest, the lead its window holds."""
+    device_cfg = device_of(cfg)
+    mel, reader, pitch = (
+        Mel(MelConfig(**device_cfg["features"])),
+        ItemReader(paths["raw"]),
+        device.pitch_of(device_cfg["pitch"]),
+    )
+    mels, pitches, items, offset = [], [], [], 0
+    for row in splits.read_split(split_file):
+        whole = to_int16(reader.read(row.item))
+        hops = len(whole) // grid.HOP_SAMPLES
+        clean = whole[: hops * grid.HOP_SAMPLES]
+        stft = Stft()
+        heard = [mel.log(stft.analyze(to_float(hop))) for hop in clean.reshape(hops, grid.HOP_SAMPLES)]
+        mels.append(np.asarray(heard, dtype=np.float32).reshape(hops, mel.cfg.n_bands))
+        pitches.append(pitch(clean))
+        active = np.flatnonzero(room.active_hops(to_float(clean), cfg["simulate"]["app_below_peak_db"]))
+        speech = [int(active[0]), int(active[-1]) + 1] if len(active) else [0, hops]
+        items.append(
+            {"item": row.item, "spk": row.spk, "room": row.room, "origin": row.origin}
+            | {"frame_offset": offset, "n_frames": hops, "speech_frames": speech}
+        )
+        offset += hops
+    out.mkdir(parents=True, exist_ok=True)
+    np.save(out / f"{BOARD_SHARD}.features.npy", np.concatenate(mels).astype(dtype))
+    np.save(out / f"{BOARD_SHARD}.pitch.npy", np.concatenate(pitches).astype(dtype))
+    (out / f"{BOARD_SHARD}.items.jsonl").write_text(
+        "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items), "utf-8"
+    )
+    names = [f"{BOARD_SHARD}{s}" for s in (".features.npy", ".pitch.npy", ".items.jsonl")]
+    head = {"pitch": True, **device.heard_chip(device_cfg, pitch=True), "config": device_cfg}
+    head |= {
+        "split": splits.sha256_of(split_file),
+        "dtype": dtype,
+        "sha256": {n: splits.sha256_of(out / n) for n in names},
+    }
+    (out / "manifest.yaml").write_text(yaml.safe_dump(head, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return f"{out}: {len(items)} web clips, {offset} hops"
+
+
 def unbuilt(cfg: dict, paths: dict) -> list[Path]:
     """Every file's processed folder that is missing, unfinished, or simulated with another device config or other
     options than cfg now asks: features of a board the simulation no longer is; with split.board, its cut too."""
     device_cfg = device_of(cfg)
     folder = paths["splits"] / "command" / cfg["split"]["version"]
     outs = {f: paths["processed"] / "command" / cfg["split"]["version"] / f.stem for f in sorted(folder.glob("*.txt"))}
-    stale = [out for f, out in outs.items() if not built_as(out, device_cfg, f, options_of(cfg, f))]
+    stale = [out for f, out in outs.items() if not current(out, device_cfg, f, cfg)]
     if board := cfg["split"].get("board"):
         out = paths["processed"] / "command" / cfg["split"]["version"] / BOARD
         stale += [] if board_built_as(out, device_cfg, board_rows(paths), board) else [out]
     return stale
 
 
+def current(out: Path, device_cfg: dict, split_file: Path, cfg: dict) -> bool:
+    """Whether out holds split_file built as cfg asks: cut_app for web clips, else the simulation of options_of."""
+    options = options_of(cfg, split_file)
+    if is_app(split_file):
+        return app_built_as(out, device_cfg, split_file, options["dtype"])
+    return built_as(out, device_cfg, split_file, options)
+
+
 def simulate(cfg: dict, paths: dict) -> None:
     """Every file of the split into processed/command/<version>/<file>, smallest first, with pitch and without the
     clean samples, train's items each spoken at a speed of simulate.speeds and stored as simulate.train_dtype; with
     simulate.mel_from, the log-mel of that version's build of the file linked and only the pitch written anew
-    (KEHOACH 1.2). A file stopped part way goes on from its finished shards. Then the version gets the UNITS_TABLE of
-    all its split's items, so that training and scoring read no corpus."""
+    (KEHOACH 1.2). A file stopped part way goes on from its finished shards; one another version built alike, as a
+    derived split's base files are, is linked; web dataset clips are cut by cut_app. Then the version gets the
+    UNITS_TABLE of all its split's items, so that training and scoring read no corpus."""
     spec, version = cfg["simulate"], cfg["split"]["version"]
     device_cfg = device_of(cfg)
     folder = paths["splits"] / "command" / version
     for split_file in sorted(folder.glob("*.txt"), key=lambda f: f.stat().st_size):
         out = paths["processed"] / "command" / version / split_file.stem
         options = options_of(cfg, split_file)
-        if built_as(out, device_cfg, split_file, options):
+        if current(out, device_cfg, split_file, cfg):
             print(f"{out}: already built", flush=True)
+            continue
+        if is_app(split_file):
+            print(cut_app(cfg, paths, split_file, out, options["dtype"]), flush=True)
+            continue
+        twins = [d for d in sorted(out.parent.parent.glob(f"*/{split_file.stem}")) if d != out]
+        twin = next((d for d in twins if built_as(d, device_cfg, split_file, options)), None)
+        if twin is not None:
+            print(f"{out}: linked from {device.link_build(twin, out)}", flush=True)
             continue
         raw, interim, workers = paths["raw"], paths["interim"], spec["workers"]
         reused = paths["processed"] / "command" / spec["mel_from"] / split_file.stem if spec.get("mel_from") else None
@@ -368,11 +519,17 @@ def simulate(cfg: dict, paths: dict) -> None:
         )
         print(built, flush=True)
     if board := cfg["split"].get("board"):
-        out = paths["processed"] / "command" / version / BOARD
-        built = board_built_as(out, device_cfg, board_rows(paths), board)
-        print(f"{out}: already built" if built else cut_board(cfg, paths, out), flush=True)
-    root = paths["processed"] / "command" / version
-    print(write_units(root, split_items(paths, version), cfg["train"]["dialect"], paths), flush=True)
+        out, rows = paths["processed"] / "command" / version / BOARD, board_rows(paths)
+        twins = [d for d in sorted(out.parent.parent.glob(f"*/{BOARD}")) if d != out]
+        twin = next((d for d in twins if board_built_as(d, device_cfg, rows, board)), None)
+        if board_built_as(out, device_cfg, rows, board):
+            print(f"{out}: already built", flush=True)
+        elif twin is not None:
+            print(f"{out}: linked from {device.link_build(twin, out)}", flush=True)
+        else:
+            print(cut_board(cfg, paths, out), flush=True)
+    root, items = paths["processed"] / "command" / version, split_items(paths, version)
+    print(write_units(root, items, cfg["train"]["dialect"], paths, web_texts(paths["raw"], items)), flush=True)
 
 
 def split_items(paths: dict, version: str) -> set[str]:
@@ -382,10 +539,17 @@ def split_items(paths: dict, version: str) -> set[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", nargs="?", default="split", choices=["split", "simulate"])
+    parser.add_argument("step", nargs="?", default="split", choices=["split", "simulate", "join"])
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
+    parser.add_argument("--app", default="", help="join: <name>_v<N>:<manifest sha256>,... of the flagged datasets")
+    parser.add_argument("--as", dest="name", default="", help="join: the derived split's name, <version>+<code>")
     args = parser.parse_args(argv)
     cfg, paths = apply_overrides(load_yaml(ctc.CONFIG), args.overrides), data_paths()
+    if args.step == "join":
+        out = join(cfg, paths, splits.parse_apps(args.app), args.name)
+        problems = splits.check_version(out)
+        print("\n".join(problems) or f"{out}: every rule of KEHOACH 1.3 holds")
+        return 1 if problems else 0
     if args.step == "simulate":
         try:
             simulate(cfg, paths)
