@@ -12,8 +12,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
+from srpipe.core.audio_io import PARQUET_AUDIO_COLUMN
 from srpipe.generated import lang_vi
 from srpipe.lang import g2p
 from srpipe.lang.normalize import LangError, normalize
@@ -111,23 +113,85 @@ def app(root: Path, raw: Path, spec: dict) -> Iterator[Clip]:
             yield Clip(item, row["speaker"], text)
 
 
-# What a corpus imported on the web lists of itself, when it lists anything (KEHOACH 10.9).
+# The forms a corpus imported on the web may take, and the columns each names (KEHOACH 10.9).
 IMPORT_LIST = "metadata.tsv"
+IMPORT_FILE_COLUMN = "file"
+HF_LISTS = ("metadata.csv", "metadata.jsonl")
+HF_FILE_COLUMN = "file_name"
+IMPORT_TEXT_COLUMNS = ("text", "transcription", "sentence", "transcript")
+IMPORT_SPEAKER_COLUMNS = ("speaker", "speaker_id", "client_id")
+PAIR_TEXT_SUFFIX = ".txt"
+
+
+def first_column(names, columns: tuple[str, ...]) -> str | None:
+    return next((column for column in columns if column in names), None)
+
+
+def cell(row: dict, column: str | None) -> str | None:
+    value = row.get(column) if column else None
+    return None if value is None or str(value).strip() == "" else str(value).strip()
+
+
+def listing_rows(listing: Path) -> list[dict]:
+    """Rows of a corpus's listing: metadata.tsv tab-separated without quoting, metadata.csv as RFC 4180,
+    metadata.jsonl one JSON object a line; a byte order mark at the start is dropped."""
+    with listing.open(encoding="utf-8-sig", newline="") as f:
+        if listing.suffix == ".jsonl":
+            return [json.loads(line) for line in f if line.strip()]
+        if listing.suffix == ".csv":
+            return list(csv.DictReader(f))
+        return list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+def listed(raw: Path, listing: Path, file_column: str) -> Iterator[Clip]:
+    """The clips a listing names, each file relative to the listing's own folder."""
+    rows = listing_rows(listing)
+    names = rows[0].keys() if rows else ()
+    text, speaker = first_column(names, IMPORT_TEXT_COLUMNS), first_column(names, IMPORT_SPEAKER_COLUMNS)
+    for k, row in enumerate(rows):
+        if row.get(file_column) is None:
+            raise ValueError(f"{listing}: row {k + 1} has no {file_column}")
+        named = PurePosixPath(str(row[file_column]))
+        if named.is_absolute() or ".." in named.parts:
+            raise ValueError(f"{listing}: {row[file_column]} lies outside the corpus")
+        yield Clip(str((listing.parent / named).relative_to(raw)), cell(row, speaker), cell(row, text))
+
+
+def parquet_rows(raw: Path, path: Path) -> Iterator[Clip]:
+    """Each row of a Hugging Face audio parquet as <file>#<row>, refused when no audio column holds the bytes."""
+    schema = pq.ParquetFile(path).schema_arrow
+    audio = schema.field(PARQUET_AUDIO_COLUMN) if PARQUET_AUDIO_COLUMN in schema.names else None
+    if audio is None or not pa.types.is_struct(audio.type) or audio.type.get_field_index("bytes") < 0:
+        raise ValueError(f"{path}: no {PARQUET_AUDIO_COLUMN} column holding bytes")
+    text, speaker = first_column(schema.names, IMPORT_TEXT_COLUMNS), first_column(schema.names, IMPORT_SPEAKER_COLUMNS)
+    rows = pq.read_table(path, columns=[c for c in (text, speaker) if c]).to_pylist()
+    name = path.relative_to(raw)
+    for k, row in enumerate(rows):
+        yield Clip(f"{name}#{k}", cell(row, speaker), cell(row, text))
 
 
 def imported(root: Path, raw: Path, spec: dict) -> Iterator[Clip]:
-    """A corpus imported on the web (KEHOACH 10.9): the rows of metadata.tsv (file, text, speaker) when it has one, else
-    every audio file under it, untranscribed. A row naming a file outside the corpus stops the read."""
-    listing = root / IMPORT_LIST
-    if not listing.exists():
-        yield from files(root, raw, spec)
+    """A corpus imported on the web, read as the first form it has (KEHOACH 10.9): a root metadata.tsv, Hugging Face
+    metadata.csv or metadata.jsonl listings, Hugging Face audio parquet, audio files beside a .txt of the same name,
+    else every audio file untranscribed. A row naming a file outside the corpus stops the read."""
+    if (root / IMPORT_LIST).is_file():
+        yield from listed(raw, root / IMPORT_LIST, IMPORT_FILE_COLUMN)
         return
-    with listing.open(encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
-            named = PurePosixPath(row["file"])
-            if named.is_absolute() or ".." in named.parts:
-                raise ValueError(f"{listing}: {row['file']} lies outside the corpus")
-            yield Clip(str((root / named).relative_to(raw)), row.get("speaker") or None, row.get("text") or None)
+    below = sorted(root.rglob("*"))
+    if listings := [p for p in below if p.name in HF_LISTS and p.is_file()]:
+        for listing in listings:
+            yield from listed(raw, listing, HF_FILE_COLUMN)
+        return
+    if parquets := [p for p in below if p.suffix == ".parquet" and p.is_file()]:
+        for path in parquets:
+            yield from parquet_rows(raw, path)
+        return
+    audio = [p for p in below if p.suffix.lower() in AUDIO_SUFFIXES and p.is_file()]
+    if pairs := [(p, p.with_suffix(PAIR_TEXT_SUFFIX)) for p in audio if p.with_suffix(PAIR_TEXT_SUFFIX).is_file()]:
+        for path, said in pairs:
+            yield Clip(str(path.relative_to(raw)), None, " ".join(said.read_text(encoding="utf-8-sig").split()) or None)
+        return
+    yield from files(root, raw, spec)
 
 
 LAYOUTS = {

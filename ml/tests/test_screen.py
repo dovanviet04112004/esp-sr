@@ -289,3 +289,81 @@ def test_an_import_without_a_list_takes_every_audio_file_and_one_climbing_out_is
     (root / "metadata.tsv").write_text("file\ttext\tspeaker\n../../secret.wav\tx\ty\n", encoding="utf-8")
     with pytest.raises(ValueError, match="outside the corpus"):
         corpus.clips(tmp_path, "import", "tieng_on", {"layout": "import"})
+
+
+def test_an_import_listing_takes_a_byte_order_mark_and_any_known_text_column(tmp_path: Path) -> None:
+    root = tmp_path / "raw" / "import" / "bom"
+    root.mkdir(parents=True)
+    (root / "a.wav").write_bytes(wav_bytes(speech(1.0, 0.3)))
+    (root / "metadata.tsv").write_text("file\ttranscription\tspeaker_id\n./a.wav\tbật  đèn \t7\n", encoding="utf-8-sig")
+    assert corpus.clips(tmp_path / "raw", "import", "bom", {"layout": "import"}) == [
+        corpus.Clip("import/bom/a.wav", "7", "bật  đèn")
+    ]
+    (root / "metadata.tsv").write_text("file\tspeaker\na.wav\ts\n", encoding="utf-8")
+    paths = {"raw": tmp_path / "raw", "interim": tmp_path / "interim"}
+    lines = screen.screen_import(load_yaml(screen.CONFIG), paths, "bom", "speech", InlinePool())
+    assert lines[1:] == ["  text: 1"], "a speech listing without a text column teaches no words"
+
+
+def test_an_import_reads_hugging_face_listings_in_any_folder_each_relative_to_itself(tmp_path: Path) -> None:
+    root = tmp_path / "import" / "hf"
+    (root / "train").mkdir(parents=True)
+    (root / "test" / "sub").mkdir(parents=True)
+    (root / "train" / "a.wav").write_bytes(b"")
+    (root / "test" / "sub" / "b.wav").write_bytes(b"")
+    (root / "train" / "metadata.csv").write_text(
+        'file_name,transcription,speaker_id\na.wav,"bật đèn, phòng ""khách""",7\n', encoding="utf-8-sig"
+    )
+    (root / "test" / "metadata.jsonl").write_text(
+        '{"file_name": "sub/b.wav", "sentence": "tắt quạt", "client_id": 12}\n\n', encoding="utf-8"
+    )
+    assert corpus.clips(tmp_path, "import", "hf", {"layout": "import"}) == [
+        corpus.Clip("import/hf/test/sub/b.wav", "12", "tắt quạt"),
+        corpus.Clip("import/hf/train/a.wav", "7", 'bật đèn, phòng "khách"'),
+    ]
+    (root / "train" / "metadata.csv").write_text("path,transcription\na.wav,x\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="no file_name"):
+        corpus.clips(tmp_path, "import", "hf", {"layout": "import"})
+
+
+def audio_parquet(path: Path, columns: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.table(columns), path)
+
+
+def test_an_import_of_hugging_face_parquet_screens_each_row_and_one_without_audio_is_refused(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    clips = [wav_bytes(speech(2.0, 0.3, seed=3)), wav_bytes(np.zeros(RATE))]
+    audio_parquet(
+        raw / "import" / "hf_pq" / "data" / "train-0.parquet",
+        {
+            "audio": [{"bytes": b, "path": f"{k}.wav"} for k, b in enumerate(clips)],
+            "sentence": ["bật đèn", "tắt đèn"],
+            "speaker_id": ["s1", "s2"],
+        },
+    )
+    (raw / "import" / "hf_pq" / "loose.wav").write_bytes(b"")
+    assert corpus.clips(raw, "import", "hf_pq", {"layout": "import"}) == [
+        corpus.Clip("import/hf_pq/data/train-0.parquet#0", "s1", "bật đèn"),
+        corpus.Clip("import/hf_pq/data/train-0.parquet#1", "s2", "tắt đèn"),
+    ]
+    paths = {"raw": raw, "interim": tmp_path / "interim"}
+    screen.screen_import(load_yaml(screen.CONFIG), paths, "hf_pq", "speech", InlinePool())
+    with (tmp_path / "interim" / "screen" / "import" / "hf_pq.tsv").open(encoding="utf-8") as f:
+        assert [row["reason"] for row in csv.DictReader(f, delimiter="\t")] == ["", "silent"]
+    audio_parquet(raw / "import" / "text_only" / "x.parquet", {"text": ["bật đèn"]})
+    with pytest.raises(ValueError, match="no audio column"):
+        corpus.clips(raw, "import", "text_only", {"layout": "import"})
+
+
+def test_an_import_of_pairs_takes_each_audio_beside_a_text_of_its_name_and_nothing_stray(tmp_path: Path) -> None:
+    root = tmp_path / "import" / "vlsp_like"
+    (root / "wav").mkdir(parents=True)
+    (root / "wav" / "a.wav").write_bytes(b"")
+    (root / "wav" / "a.txt").write_text("  xin   chào\nbạn\n", encoding="utf-8-sig")
+    (root / "wav" / "b.wav").write_bytes(b"")
+    (root / "wav" / "c.txt").write_text("không có tiếng", encoding="utf-8")
+    (root / "README.txt").write_text("about", encoding="utf-8")
+    assert corpus.clips(tmp_path, "import", "vlsp_like", {"layout": "import"}) == [
+        corpus.Clip("import/vlsp_like/wav/a.wav", None, "xin chào bạn")
+    ]
