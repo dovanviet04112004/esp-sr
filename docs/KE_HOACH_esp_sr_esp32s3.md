@@ -4312,7 +4312,7 @@ ghim bản, Phosphor, Inter, next-intl, TanStack Query, socket.io-client. Khác 
 frontend/
 ├── Dockerfile                        # build → node:24-alpine, chạy server standalone
 ├── .env.example  ├── .dockerignore  ├── package.json  ├── next.config.ts  ├── tsconfig.json  ├── postcss.config.mjs
-├── proxy.ts                          # next-intl: địa chỉ trần về /vi
+├── proxy.ts                          # next-intl: địa chỉ trần về /vi; CSP mang nonce mới mỗi request (§10.14)
 ├── i18n/{routing.ts, request.ts, navigation.ts}
 ├── messages/{vi.json, en.json}       # mọi chữ hiện ra, không chữ cứng trong component
 ├── public/{manifest.webmanifest, logo.svg, favicon.ico, icon-192.png, icon-512.png, icon-maskable.png, apple-touch-icon.png}
@@ -6838,7 +6838,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
     lần phân giải thứ hai không chen được địa chỉ khác vào, không qua proxy, và chuyển hướng phải giữ `https`. Máy chủ Hub
     (`WORKER_HF_ENDPOINT`) do chính máy khai nên không bị chặn.
   - CSP của web không có `'unsafe-inline'` cho script: `proxy.ts` sinh một nonce mỗi request, CSP mang nonce ấy cùng
-    `'strict-dynamic'`, và Next gắn nonce vào script của nó lẫn hai script nhỏ của layout.
+    `'strict-dynamic'`, và Next gắn nonce vào script của nó lẫn hai script nhỏ của layout. Trang không dùng eval: zod chạy
+    `jitless` nên không thử `new Function`, lần thử mà CSP vẫn báo là vi phạm. Service worker có policy riêng ở
+    `next.config.ts`.
   - Thư viện: workflow `audit` chạy hằng tuần và mỗi khi một lockfile hay chính sách đổi, gọi `tools/check_audit.py
     <khối>` cho `backend`, `frontend`, `worker`, `host`, `ml`: `npm audit --omit=dev` cho khối npm, `pip-audit` trên bản
     ghim của `uv.lock` cho khối Python. Đỏ khi có lỗ hổng npm từ mức `level` của `tools/audit_policy.json` trở lên, hoặc
