@@ -5759,7 +5759,9 @@ thu trên board này (board ấy chọn sẵn). Một trang, hai phần:
 - **Câu gần giống câu đánh thức** (chủ repo 08/12: "thu 1 từ thì cần thu thêm nhiều từ phát âm giống để cho vào train bên
   ngược lại, giống như wake đang train"; "ít hơn số lần đọc cũng được nhưng phải có để test, train"). Việc thu có câu đánh
   thức thì tự kèm các câu `WAKE_NEAR` đang dùng **của chính các câu đánh thức ấy**, không cần chọn: việc thu "trợ lý"
-  không mang câu gần giống của "vừng ơi" (chủ repo 08/12). Mỗi câu gần giống đọc **một lần**: câu thứ k đọc ở kiểu thứ
+  không mang câu gần giống của "vừng ơi" (chủ repo 08/12). Việc có câu đánh thức thì Thu gì cho tick từng từ đang dùng,
+  mặc định mọi từ, nên thu riêng một từ mới cùng câu gần giống của nó không phải tắt từ khác (`wakeIds` của
+  `POST /recording/work`). Mỗi câu gần giống đọc **một lần**: câu thứ k đọc ở kiểu thứ
   k mod số kiểu, nên cả bộ trải đủ các kiểu mà mỗi câu chỉ tốn một lần thu. Mọi người thu đều đọc đủ bộ, nên chia theo người
   nói (§10.9) thì `train`, `val`, `test` đều có câu gần giống. Phần Thu gì hiện số câu gần giống kèm vài câu ví dụ, và cho thêm
   câu ngay tại chỗ như câu đánh thức, gắn vào từ của nó. Một câu đánh thức của việc chưa có câu gần giống nào thì trang
