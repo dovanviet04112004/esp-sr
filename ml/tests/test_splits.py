@@ -189,3 +189,25 @@ def test_a_long_recording_without_word_times_is_left_out_of_a_dataset_split(tmp_
     out, problems = splits.app_split("d_v1", APP_SPEC, paths)
     assert problems == [] and splits.read_split(out / "train.txt") == []
     assert "1 longer recordings without word times left out" in (out / "SPLIT.md").read_text(encoding="utf-8")
+
+
+def board_row(file: str, speaker: str, role: str, room: str) -> str:
+    return f"app/d_v1/{file}\t{speaker}\t{role}\tBOARD\tPHRASE\tWAKE\t{room}\t1.000\tvừng ơi\t[]\n"
+
+
+def test_a_dataset_split_takes_each_board_as_the_room_of_its_samples(tmp_path: Path) -> None:
+    header = "item\tspeaker\trole\tsource\ttext_source\tkind\troom\tseconds\ttext\twords\n"
+    learnt = board_row("spk_001/aa.wav", "spk_001", "TRAIN", "sr-a")
+    one_board = app_paths(tmp_path / "a")
+    (one_board["raw"] / "app" / "d_v1.tsv").write_text(
+        header + learnt + board_row("spk_002/bb.wav", "spk_002", "TEST", "sr-a")
+    )
+    problems = splits.app_split("d_v1", APP_SPEC, one_board)[1]
+    assert any("every board room of the test sets also feeds learning" in p for p in problems), "one board in both"
+    apart = app_paths(tmp_path / "b")
+    (apart["raw"] / "app" / "d_v1.tsv").write_text(
+        header + learnt + board_row("spk_002/bb.wav", "spk_002", "TEST", "sr-b")
+    )
+    out, problems = splits.app_split("d_v1", APP_SPEC, apart)
+    assert problems == []
+    assert splits.read_split(out / "test.txt") == [splits.Row("app/d_v1/spk_002/bb.wav", "spk_002", "sr-b", "board")]

@@ -198,7 +198,8 @@ def app_split(name: str, spec: dict, paths: dict[str, Path]) -> tuple[Path, list
         clips = corpus.app_clips(row, spec)
         left_out += not clips
         for item, _ in clips:
-            files.setdefault(f"{role}.txt", []).append(Row(item, row["speaker"], ABSENT, APP_ORIGINS[row["source"]]))
+            room = row.get("room") or ABSENT
+            files.setdefault(f"{role}.txt", []).append(Row(item, row["speaker"], room, APP_ORIGINS[row["source"]]))
             seconds[item] = clip_seconds(item, row["seconds"])
     table = "".join(
         f"| `{file}` | {len(kept)} | {hours(kept, seconds):.3f} | {len({row.spk for row in kept})} |\n"
