@@ -34,14 +34,27 @@ import { useFault } from "@/lib/fault";
 import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
+/** The model a branch deploys, as models.lock.json and the branch's meta.json give it (KEHOACH 10.9). */
+interface Deployed {
+  run: string;
+  row?: string;
+  word?: string;
+  /** The package a model that learns from one learnt from, as detect. */
+  package?: string;
+  classes?: number;
+  valImages?: number;
+  /** mAP50-95 of the int8 model on val. */
+  map50_95?: number;
+}
+
 /** A model a live worker can train, as the catalogue's chain for it offers it. */
 interface Model {
   chain: string;
   model: string;
   gpu: boolean;
   fixed: string[];
-  steps: { goal: string; deploys: boolean }[];
-  deployed: { run: string; row?: string; word?: string } | null;
+  steps: { goal: string; deploys: boolean; ladder?: boolean }[];
+  deployed: Deployed | null;
   data: { split: string; files: { file: string; clips: number; hours: number }[] } | null;
   chips: { default: string; names: string[] };
   /** The package kind the chain reads, as "detect"; empty when it reads none. */
@@ -82,31 +95,115 @@ function Panel({ label, value, detail }: { label: string; value: ReactNode; deta
   );
 }
 
-/** One model: what the board runs, what it learns from, its latest run, and the button to train it again. */
+/** What the board runs of a model: the day its run was made, its int8 row, and for a model learnt from a package that
+ *  package, its classes and its int8 mAP on val. */
+function OnBoard({ deployed }: { deployed: Deployed | null }) {
+  const t = useTranslations("training");
+  const format = useFormatter();
+  if (!deployed) {
+    return <Panel label={t("onBoard")} value={t("onBoardNone")} />;
+  }
+  const day = runDay(deployed.run);
+  const lines = [
+    deployed.row ? t("onBoardRow", { row: deployed.row }) : null,
+    deployed.package ? t("onBoardPackage", { name: deployed.package, classes: deployed.classes ?? 0 }) : null,
+    deployed.map50_95 !== undefined
+      ? t("onBoardMap", { map: format.number(deployed.map50_95, { maximumFractionDigits: 3 }), images: deployed.valImages ?? 0 })
+      : null,
+  ].filter(Boolean);
+  return (
+    <Panel
+      label={t("onBoard")}
+      value={day ? format.dateTime(day, { dateStyle: "medium" }) : deployed.run}
+      detail={lines.length > 0 ? lines.map((line) => <span key={line} className="block">{line}</span>) : undefined}
+    />
+  );
+}
+
+/** What a model learns from: the split its config names, or for a model learnt from a package, the packages uploaded and
+ *  the button that uploads one, so a new .pt is one click from its card (KEHOACH 10.9). */
+function LearnsFrom({ model, onUpload }: { model: Model; onUpload: () => void }) {
+  const t = useTranslations("training");
+  const format = useFormatter();
+  const packages = useDetectPackages();
+  if (model.package) {
+    const rows = packages.data?.rows ?? [];
+    return (
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="text-sm text-kumo-subtle">{t("packagesLabel")}</span>
+        <span className="text-lg font-semibold">{rows.length > 0 ? t("packagesCount", { count: packages.data?.total ?? rows.length }) : t("packagesNone")}</span>
+        {rows[0] ? <span className="truncate text-sm text-kumo-subtle">{t("packagesNewest", { name: rows[0].name })}</span> : null}
+        <Button size="sm" variant="secondary" icon={UploadSimpleIcon} className="mt-1 self-start" onClick={onUpload}>
+          {t("packageUpload")}
+        </Button>
+      </div>
+    );
+  }
+  const sets = model.data ? setsOf(model.data.files) : [];
+  const trainSet = sets.find((one) => one.set === "train");
+  return (
+    <Panel
+      label={model.data ? t("dataOf", { split: model.data.split }) : t("data")}
+      value={trainSet ? t("trainHours", { hours: format.number(trainSet.hours, { maximumFractionDigits: 1 }) }) : t("dataNone")}
+      detail={sets.length > 0 ? sets.map((one) => t(`set_${one.set}`, { clips: format.number(one.clips) })).join(" · ") : undefined}
+    />
+  );
+}
+
+/** A model's run worth showing on its card: the one running, else the newest finished one with a red line for a failure
+ *  after it; a cancelled try is a person's own and stays in the list below (KEHOACH 10.9). */
+function RunPanel({ runs, done, now }: { runs: Chain[]; done: Chain | undefined; now: number }) {
+  const t = useTranslations("training");
+  const format = useFormatter();
+  const ranFor = useRanFor();
+  const stepName = useStepName();
+  const at = (row: Chain) => format.dateTime(new Date(row.finishedAt ?? row.createdAt), { dateStyle: "short", timeStyle: "short" });
+  const going = runs.find(stillGoing);
+  const shown = going ?? done ?? runs.find((one) => one.status === "FAILED");
+  const failedAfter = !going && done ? runs.find((one) => one.status === "FAILED" && one.createdAt > done.createdAt) : undefined;
+  if (!shown) {
+    return <Panel label={t("latest")} value={t("latestNone")} />;
+  }
+  const step = (row: Chain) => (row.current ? t("atStep", { step: row.current.step + 1, steps: row.steps, name: stepName(row.current.goal) }) : null);
+  return (
+    <Panel
+      label={t("latest")}
+      value={<JobStatePill status={shown.status} />}
+      detail={
+        <>
+          <span className="block">{[step(shown), at(shown), ranFor(shown, now)].filter(Boolean).join(" · ")}</span>
+          {failedAfter ? <span className="block text-kumo-danger">{t("failedAfter", { step: step(failedAfter) ?? "", at: at(failedAfter) })}</span> : null}
+        </>
+      }
+    />
+  );
+}
+
+/** One model: what the board runs, what it learns from, its run, and the button to train it again. */
 function ModelBlock({
   model,
-  latest,
+  runs,
   now,
   onTrain,
   onWatch,
   onAll,
+  onUpload,
 }: {
   model: Model;
-  latest: Chain | undefined;
+  runs: Chain[];
   now: number;
   onTrain: () => void;
   onWatch: (id: string) => void;
   onAll: () => void;
+  onUpload: () => void;
 }) {
   const t = useTranslations("training");
-  const format = useFormatter();
-  const ranFor = useRanFor();
   const modelName = useModelName();
-  const stepName = useStepName();
-  const going = latest ? stillGoing(latest) : false;
-  const deployedAt = model.deployed ? runDay(model.deployed.run) : null;
-  const sets = model.data ? setsOf(model.data.files) : [];
-  const trainSet = sets.find((one) => one.set === "train");
+  const done = useQuery({
+    queryKey: [...KEYS.list, `chain=${model.chain}&status=DONE&trained`],
+    queryFn: () => api<Page<Chain>>(`/chains?chain=${encodeURIComponent(model.chain)}&status=DONE&take=${kTrainedShown}`),
+  });
+  const going = runs.find(stillGoing);
   return (
     <LayerCard>
       <LayerCard.Secondary className="justify-between">
@@ -114,61 +211,31 @@ function ModelBlock({
           {modelName(model.model)}
           {model.deployed?.word ? <span className="ms-2 font-normal text-kumo-subtle">“{model.deployed.word}”</span> : null}
         </span>
-        {going && latest ? (
-          <Button size="sm" variant="secondary" icon={ArrowRightIcon} onClick={() => onWatch(latest.id)}>
+        {going ? (
+          <Button size="sm" variant="secondary" icon={ArrowRightIcon} onClick={() => onWatch(going.id)}>
             {t("watch")}
           </Button>
         ) : (
-          <Button size="sm" variant="primary" icon={PlayIcon} onClick={onTrain}>
+          <Button size="sm" variant="secondary" icon={PlayIcon} onClick={onTrain}>
             {t("trainAgain")}
           </Button>
         )}
       </LayerCard.Secondary>
       <LayerCard.Primary className="grid gap-6 md:grid-cols-3">
-        <Panel
-          label={t("onBoard")}
-          value={model.deployed ? (deployedAt ? format.dateTime(deployedAt, { dateStyle: "medium" }) : model.deployed.run) : t("onBoardNone")}
-          detail={model.deployed?.row ? t("onBoardRow", { row: model.deployed.row }) : undefined}
-        />
-        <Panel
-          label={model.data ? t("dataOf", { split: model.data.split }) : t("data")}
-          value={trainSet ? t("trainHours", { hours: format.number(trainSet.hours, { maximumFractionDigits: 1 }) }) : t("dataNone")}
-          detail={
-            sets.length > 0
-              ? sets.map((one) => t(`set_${one.set}`, { clips: format.number(one.clips) })).join(" · ")
-              : undefined
-          }
-        />
-        <Panel
-          label={t("latest")}
-          value={latest ? <JobStatePill status={latest.status} /> : t("latestNone")}
-          detail={
-            latest
-              ? [
-                  latest.current ? t("atStep", { step: latest.current.step + 1, steps: latest.steps, name: stepName(latest.current.goal) }) : null,
-                  format.dateTime(new Date(latest.createdAt), { dateStyle: "short", timeStyle: "short" }),
-                  ranFor(latest, now),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : undefined
-          }
-        />
-        <Trained model={model} onWatch={onWatch} onAll={onAll} />
+        <OnBoard deployed={model.deployed} />
+        <LearnsFrom model={model} onUpload={onUpload} />
+        <RunPanel runs={runs} done={done.data?.rows[0]} now={now} />
+        <Trained model={model} done={done.data} onWatch={onWatch} onAll={onAll} />
       </LayerCard.Primary>
     </LayerCard>
   );
 }
 
 /** A model's trained versions, its chain's finished runs, newest first; each opens its run in place (KEHOACH 10.12). */
-function Trained({ model, onWatch, onAll }: { model: Model; onWatch: (id: string) => void; onAll: () => void }) {
+function Trained({ model, done, onWatch, onAll }: { model: Model; done: Page<Chain> | undefined; onWatch: (id: string) => void; onAll: () => void }) {
   const t = useTranslations("training");
   const format = useFormatter();
-  const done = useQuery({
-    queryKey: [...KEYS.list, `chain=${model.chain}&status=DONE&trained`],
-    queryFn: () => api<Page<Chain>>(`/chains?chain=${encodeURIComponent(model.chain)}&status=DONE&take=${kTrainedShown}`),
-  });
-  const rows = done.data?.rows ?? [];
+  const rows = done?.rows ?? [];
   if (rows.length === 0) {
     return null;
   }
@@ -177,9 +244,9 @@ function Trained({ model, onWatch, onAll }: { model: Model; onWatch: (id: string
     <div className="flex min-w-0 flex-col gap-1 md:col-span-3">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-sm text-kumo-subtle">{t("trained")}</span>
-        {(done.data?.total ?? 0) > rows.length ? (
+        {(done?.total ?? 0) > rows.length ? (
           <Button size="sm" variant="ghost" onClick={onAll}>
-            {t("trainedAll", { count: done.data?.total ?? 0 })}
+            {t("trainedAll", { count: done?.total ?? 0 })}
           </Button>
         ) : null}
       </div>
@@ -259,7 +326,8 @@ function Training() {
   const rows = runs.data?.pages.flatMap((page) => page.rows);
   const first = runs.data?.pages[0];
   const none = counts.data?.all === 0;
-  const latestOf = (chain: string) => recent.data?.rows.find((row) => row.chain === chain);
+  const runsOf = (chain: string) => recent.data?.rows.filter((row) => row.chain === chain) ?? [];
+  const [uploading, setUploading] = useState(false);
 
   const columns: Column<Chain>[] = [
     {
@@ -328,11 +396,12 @@ function Training() {
               <ModelBlock
                 key={model.chain}
                 model={model}
-                latest={latestOf(model.chain)}
+                runs={runsOf(model.chain)}
                 now={now}
                 onTrain={() => deskOnly.run(() => setTraining(model))}
                 onWatch={(run) => setUrl({ run })}
                 onAll={() => setUrl({ model: model.chain, status: "DONE" })}
+                onUpload={() => setUploading(true)}
               />
             ))
           )}
@@ -414,6 +483,7 @@ function Training() {
         </section>
       </PageLayout>
       {deskOnly.sheet}
+      {uploading ? <UploadPackage onClose={() => setUploading(false)} onDone={() => undefined} /> : null}
       {training ? (
         <TrainAgain model={training} live={live ?? []} onOpenChange={(open) => (open ? null : setTraining(null))} onStarted={(run) => setUrl({ run })} />
       ) : null}
@@ -453,6 +523,7 @@ function TrainAgain({
   const steps = model.steps.filter((step) => ownChip || !step.deploys);
   const machines = live.filter((one) => model.workers.includes(one.name));
   const row = model.fixed.find((one) => one.startsWith("ROW="))?.slice("ROW=".length);
+  const hasRow = row !== undefined || model.steps.some((step) => step.ladder);
   const start = useMutation({
     mutationFn: () =>
       api<ChainDetail>("/chains", {
@@ -483,8 +554,9 @@ function TrainAgain({
             {model.package ? (
               <div className="flex flex-col gap-2">
                 <PackagePicker value={pack} onChange={setPack} />
+                <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("packageHint")}</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="ghost" size="sm" icon={UploadSimpleIcon} onClick={() => setUploading(true)}>
+                  <Button variant="secondary" size="sm" icon={UploadSimpleIcon} onClick={() => setUploading(true)}>
                     {t("packageUpload")}
                   </Button>
                   {picked ? (
@@ -506,7 +578,7 @@ function TrainAgain({
             {ownChip ? null : <p className="m-0 text-sm text-kumo-subtle">{t("otherChip", { chip: CHIP_NAME[chip] ?? chip })}</p>}
             <Facts
               rows={[
-                [t("row"), row ?? t("rowNotYet")],
+                ...(hasRow ? ([[t("row"), row ?? t("rowNotYet")]] as [string, string][]) : []),
                 [t("machine"), machines.length > 0 ? machines.map((one) => `${one.name}${one.gpu ? " (GPU)" : ""}`).join(", ") : t("machineNoneFits")],
               ]}
             />
