@@ -24,6 +24,29 @@ def repo_with(tmp_path: Path, goals: list[dict], chains: list[dict] | None = Non
     return tmp_path
 
 
+def test_a_deployed_model_carries_what_the_meta_of_its_own_run_says(tmp_path: Path) -> None:
+    lock = tmp_path / catalog.MODELS_LOCK
+    lock.parent.mkdir(parents=True)
+    lock.write_text(json.dumps({"models": {"detect": {"run": "r1", "size": 512}, "wake": {"run": "w1", "row": "kl"}}}))
+    meta = tmp_path / catalog.MODEL_META.format(branch="detect")
+    meta.parent.mkdir(parents=True)
+    meta.write_text(
+        json.dumps(
+            {
+                "run": "r1",
+                "learnt_from": {"package": "detect/coco"},
+                "names": ["a", "b", "c"],
+                "val": {"images": 9, "int8": {"map50_95": 0.35}},
+            }
+        )
+    )
+    models = catalog.load_models(tmp_path)
+    assert models["detect"] == {"run": "r1", "package": "coco", "classes": 3, "valImages": 9, "map50_95": 0.35}
+    assert models["wake"] == {"run": "w1", "row": "kl"}, "a branch without a meta.json gets nothing more"
+    meta.write_text(json.dumps({"run": "r0", "learnt_from": {"package": "detect/old"}, "names": ["a"]}))
+    assert catalog.load_models(tmp_path)["detect"] == {"run": "r1"}, "a meta of another run says nothing about this one"
+
+
 def test_the_repo_catalogue_loads_with_a_description_for_every_goal() -> None:
     goals = catalog.load(REPO_ROOT)
     assert "wake-train" in goals and goals["wake-train"].gpu

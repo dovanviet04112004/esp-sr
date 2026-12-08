@@ -142,6 +142,11 @@ def main() -> int:
     with psycopg.connect(cfg.database_url, autocommit=True) as conn:
         log.info("%s at %s, %d goals, %d chains, gpu=%s", cfg.name, commit[:8], len(goals), len(chains), cfg.gpu)
         while not stopping:
+            # A deploy step or a hand edit rewrites the lock between reports; a half-written one keeps the last read.
+            try:
+                models = catalog.load_models(cfg.repo_root)
+            except (OSError, ValueError) as error:
+                log.warning("models.lock.json or a meta.json unreadable, the last read stays: %s", error)
             jobs.announce(conn, cfg.name, cfg.gpu, commit, goals, chains, models)
             if not take_one(conn, cfg, goals, commit):
                 time.sleep(cfg.poll_s)

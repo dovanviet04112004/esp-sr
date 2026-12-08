@@ -11,6 +11,7 @@ import yaml
 
 CATALOGUE = Path("ml/configs/common/server_goals.json")
 MODELS_LOCK = Path("contracts/models.lock.json")
+MODEL_META = "firmware/models/{branch}/meta.json"
 CHIPS = Path("ml/configs/common/chip.yaml")
 # What a training card shows of the model the repo deploys: its run, its int8 row and its word if any.
 LOCK_SHOWN = ("run", "row", "word")
@@ -176,9 +177,36 @@ def load_chips(repo: Path) -> dict:
 
 
 def load_models(repo: Path) -> dict[str, dict]:
-    """The model each branch deploys at repo, as models.lock.json names it: run, int8 row, word."""
+    """The model each branch deploys at repo, as models.lock.json names it: run, int8 row, word, and what the branch's
+    meta.json says that run learnt from and scored."""
     held = json.loads((repo / MODELS_LOCK).read_text(encoding="utf-8"))["models"]
-    return {name: {key: row[key] for key in LOCK_SHOWN if key in row} for name, row in held.items()}
+    return {
+        name: {
+            **{key: row[key] for key in LOCK_SHOWN if key in row},
+            **learnt_of(repo / MODEL_META.format(branch=name), row.get("run")),
+        }
+        for name, row in held.items()
+    }
+
+
+def learnt_of(meta_path: Path, run: str | None) -> dict:
+    """The package a deployed run learnt from, its class count and its int8 mAP50-95 on val, from a meta.json of that
+    same run; nothing when the file is missing, names another run, or holds none of them."""
+    if not meta_path.is_file():
+        return {}
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if meta.get("run") != run:
+        return {}
+    package = (meta.get("learnt_from") or {}).get("package")
+    val = meta.get("val") or {}
+    score = (val.get("int8") or {}).get("map50_95")
+    found = {
+        "package": package.split("/")[-1] if isinstance(package, str) else None,
+        "classes": len(meta["names"]) if isinstance(meta.get("names"), list) else None,
+        "valImages": val.get("images") if isinstance(val.get("images"), int) else None,
+        "map50_95": score if isinstance(score, (int, float)) else None,
+    }
+    return {key: value for key, value in found.items() if value is not None}
 
 
 def load_chains(repo: Path, goals: dict[str, Goal]) -> dict[str, Chain]:
