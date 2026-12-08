@@ -421,8 +421,6 @@
     "quickJournal": "Journal",
     "quickTime": "Set clock",
     "quickOffline": "The board is offline: orders reach only a connected board.",
-    "sentPhoto": "Asked the board for a picture and its detection",
-    "sentJournal": "Asked the board for a journal entry: speak the note after the beep",
     "sentTime": "Sent the server's clock to the board",
     "sentHint": "The board answers in the Events card.",
     "configEdit": "Change an NVS value",
@@ -497,7 +495,12 @@
     "boardCode_SPEAKER_UNKNOWN": "this person is not on the list",
     "boardCode_CAMERA_FAIL": "the camera gave no picture",
     "boardCode_DETECT_FAIL": "picture sent, detection did not run",
-    "configOffline": "The board is offline: this sends once it is back online."
+    "configOffline": "The board is offline: this sends once it is back online.",
+    "taken_PHOTO": "The board took a picture",
+    "takenHint_PHOTO": "The picture and what it found reach the journal in a few seconds.",
+    "taken_JOURNAL": "The board took a picture and is recording the note",
+    "takenHint_JOURNAL": "Speak near the board now; a short pause ends it, {maxS} seconds at most.",
+    "captureWaiting": "Sent, the board has not answered yet"
   },
   "projects": {
     "title": "Projects",
@@ -745,7 +748,9 @@
     "DATASET_ROOM_SEEN": "Every board of the test set also feeds learning: record test speakers on another board, or set the test share to 0.",
     "IMPORT_LISTING_FORMAT": "A listing or .txt does not read: broken JSON, an unclosed quote, or too large a file.",
     "IMPORT_PARQUET_UNREADABLE": "A .parquet file has no footer that reads.",
-    "IMPORT_PARQUET_AUDIO": "A .parquet file has no audio column holding the audio's bytes."
+    "IMPORT_PARQUET_AUDIO": "A .parquet file has no audio column holding the audio's bytes.",
+    "VISION_BUSY": "The board is taking a picture or recording a journal entry: wait for it, then press again.",
+    "CAMERA_FAIL": "The board's camera gave no picture."
   },
   "users": {
     "title": "Accounts",

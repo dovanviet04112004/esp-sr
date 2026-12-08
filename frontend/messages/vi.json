@@ -421,8 +421,6 @@
     "quickJournal": "Ghi nhật ký",
     "quickTime": "Đặt giờ",
     "quickOffline": "Board offline: lệnh chỉ tới được board đang nối.",
-    "sentPhoto": "Đã bảo board chụp ảnh và nhận diện",
-    "sentJournal": "Đã bảo board ghi nhật ký: nói lời ghi chú sau tiếng bíp",
     "sentTime": "Đã gửi giờ máy chủ tới board",
     "sentHint": "Board báo lại ở thẻ Sự kiện.",
     "configEdit": "Đổi thông số NVS",
@@ -497,7 +495,12 @@
     "boardCode_SPEAKER_UNKNOWN": "người này chưa có trong danh sách",
     "boardCode_CAMERA_FAIL": "camera không cho ảnh",
     "boardCode_DETECT_FAIL": "ảnh đã gửi, nhận diện không chạy",
-    "configOffline": "Board đang offline: gửi được khi board online lại."
+    "configOffline": "Board đang offline: gửi được khi board online lại.",
+    "taken_PHOTO": "Board đã chụp ảnh",
+    "takenHint_PHOTO": "Ảnh và các vật nhận ra tới Nhật ký sau vài giây.",
+    "taken_JOURNAL": "Board đã chụp và đang ghi lời ghi chú",
+    "takenHint_JOURNAL": "Nói gần board ngay bây giờ; ngừng nói một lúc là xong, dài nhất {maxS} giây.",
+    "captureWaiting": "Đã gửi, board chưa trả lời"
   },
   "projects": {
     "title": "Dự án",
@@ -745,7 +748,9 @@
     "DATASET_ROOM_SEEN": "Mọi board của tập thử cũng góp mẫu vào tập học: thu người thử ở board khác, hay đặt tỉ lệ thử 0.",
     "IMPORT_LISTING_FORMAT": "Bảng chữ hay tệp .txt không đọc được: JSON hỏng, ngoặc kép không đóng, hay tệp quá lớn.",
     "IMPORT_PARQUET_UNREADABLE": "Có tệp .parquet không đọc được phần chân.",
-    "IMPORT_PARQUET_AUDIO": "Có tệp .parquet không có cột audio chứa bytes của tệp âm thanh."
+    "IMPORT_PARQUET_AUDIO": "Có tệp .parquet không có cột audio chứa bytes của tệp âm thanh.",
+    "VISION_BUSY": "Board đang chụp ảnh hay đang ghi nhật ký: đợi xong rồi bấm lại.",
+    "CAMERA_FAIL": "Camera của board không chụp được ảnh."
   },
   "users": {
     "title": "Tài khoản",

@@ -35,7 +35,7 @@ import { cn } from "@/lib/cn";
 import { useFault } from "@/lib/fault";
 import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
-import { OUTBOX_CARD_FREE_MIN_PCT } from "@/lib/generated/vision";
+import { NOTE_MAX_S, OUTBOX_CARD_FREE_MIN_PCT } from "@/lib/generated/vision";
 import type { HardwarePayload } from "@/lib/generated/hardware";
 import type { DeviceDetail } from "@/lib/socket";
 
@@ -660,14 +660,22 @@ export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: bo
   const t = useTranslations("devices");
   const notify = useNotify();
   const camera = device.features.includes("camera");
+  // A capture answers once the board has: taken, or not yet; a busy board or a failed camera comes back as an error.
   const give = useMutation({
     mutationFn: (order: Order) =>
-      api<{ sentAt: string }>(`/devices/${device.deviceId}/${order.path}`, {
+      api<{ sentAt: string; state?: "TAKEN" | "WAITING" }>(`/devices/${device.deviceId}/${order.path}`, {
         method: "POST",
         json: order.path === "capture" ? { mode: order.mode } : undefined,
       }),
-    onSuccess: (_sent, order) =>
-      notify.done(order.path === "time" ? t("sentTime") : t(order.mode === "PHOTO" ? "sentPhoto" : "sentJournal"), t("sentHint")),
+    onSuccess: (sent, order) => {
+      if (order.path === "time") {
+        notify.done(t("sentTime"), t("sentHint"));
+      } else if (sent.state === "WAITING") {
+        notify.done(t("captureWaiting"), t("sentHint"));
+      } else {
+        notify.done(t(`taken_${order.mode}`), t(`takenHint_${order.mode}`, { maxS: NOTE_MAX_S }));
+      }
+    },
     onError: notify.failed,
   });
   if (!camera && !staff) {
