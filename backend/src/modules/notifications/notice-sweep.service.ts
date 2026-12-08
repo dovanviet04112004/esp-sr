@@ -247,13 +247,14 @@ export class NoticeSweep implements OnApplicationBootstrap, OnModuleDestroy {
     for (const one of ended) {
       await this.items.close(one.key, { state: "EXPIRED" });
     }
-    const open = await this.db.$queryRaw<{ id: string; deviceId: string; phrases: number; styles: number; takes: number }[]>`
-      SELECT w."id", w."deviceId", cardinality(w."phraseIds") AS phrases, cardinality(w."styles") AS styles, w."takes"
+    const open = await this.db.$queryRaw<{ id: string; deviceId: string; phrases: number; near: number; styles: number; takes: number }[]>`
+      SELECT w."id", w."deviceId", cardinality(w."phraseIds") AS phrases, cardinality(w."nearIds") AS near, cardinality(w."styles") AS styles, w."takes"
         FROM "BoardWork" w JOIN "Device" d ON d."deviceId" = w."deviceId"
        WHERE w."closedAt" IS NULL AND d."status" = 'ACTIVE' AND d."ownerId" IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM "NoticeItem" i WHERE i."key" = 'sample-request:' || w."id")`;
     for (const work of open) {
-      const perPerson = work.phrases * work.styles * work.takes;
+      // Each look-alike of the wake word is read once (KEHOACH 10.7).
+      const perPerson = work.phrases * work.styles * work.takes + work.near;
       await this.items.open(
         "SAMPLE_REQUEST",
         { type: "WORK", id: work.id, deviceId: work.deviceId },

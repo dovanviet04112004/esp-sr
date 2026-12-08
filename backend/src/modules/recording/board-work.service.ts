@@ -47,6 +47,7 @@ import type {
   WorkPhrases,
   WorkView,
 } from "./dto/recording.dto.js";
+import { slotKey, slotsOf, type Slot } from "./slots.js";
 import { readWav, type WavFacts } from "./wav.js";
 
 const EXAMPLES = 3;
@@ -68,12 +69,11 @@ const KEEP_TIMEOUT_MS = 30_000;
 const WORK_HELD = {
   device: { select: { deviceId: true, name: true, online: true } },
   openedBy: { select: { name: true } },
-  sessions: { select: { id: true, phraseIds: true, styles: true, takes: true } },
+  sessions: { select: { id: true, phraseIds: true, nearIds: true, styles: true, takes: true } },
 } as const;
 
-type Slot = { phraseId: string; style: SampleStyle; take: number };
 type Planned = Slot & { again: boolean };
-type Spec = Pick<BoardWork, "phraseIds" | "styles" | "takes">;
+type Spec = Pick<BoardWork, "phraseIds" | "nearIds" | "styles" | "takes">;
 type Part = { id: string } & Spec;
 type Verdicts = { accepted: number; rejected: number; review: number; checking: number };
 type Progress = { done: number; total: number; nextStyle: SampleStyle | null; verdicts: Verdicts };
@@ -150,6 +150,10 @@ export class BoardWorkService {
     if (phrases.length === 0) {
       throw new ConflictException("PHRASES_NONE");
     }
+    // Look-alikes of the wake word ride along with it: the wake learns to refuse them (KEHOACH 10.7).
+    const near = phrases.some((one) => one.kind === "WAKE")
+      ? await this.db.phrase.findMany({ where: { active: true, kind: "WAKE_NEAR" }, orderBy: { text: "asc" } })
+      : [];
     const devices = new Map(
       (
         await this.db.device.findMany({
@@ -185,17 +189,27 @@ export class BoardWorkService {
     const given = boards.filter((one) => one.reason === null);
     const wake = phrases.filter((one) => one.kind === "WAKE");
     const commands = phrases.filter((one) => one.kind === "COMMAND");
-    const spec: Spec = { phraseIds: phrases.map((one) => one.id), styles: body.styles ?? this.styles, takes: body.takes ?? this.takes };
-    const perPerson = phrases.length * spec.styles.length * spec.takes;
+    const spec: Spec = {
+      phraseIds: phrases.map((one) => one.id),
+      nearIds: near.map((one) => one.id),
+      styles: body.styles ?? this.styles,
+      takes: body.takes ?? this.takes,
+    };
+    const perPerson = slotsOf(spec).length;
     const view: GiveWorkView = {
       phrases: phrases.length,
       wake: wake.length,
       commands: commands.length,
+      near: near.length,
       styles: spec.styles,
       takes: spec.takes,
       perPerson,
       perPersonSeconds: perPerson * SECONDS_PER_TAKE,
-      examples: { wake: wake.slice(0, EXAMPLES).map((one) => one.text), commands: commands.slice(0, EXAMPLES).map((one) => one.text) },
+      examples: {
+        wake: wake.slice(0, EXAMPLES).map((one) => one.text),
+        commands: commands.slice(0, EXAMPLES).map((one) => one.text),
+        near: near.slice(0, EXAMPLES).map((one) => one.text),
+      },
       boards,
       given: given.length,
       replaced: given.filter((one) => one.replaces).length,
@@ -221,7 +235,7 @@ export class BoardWorkService {
       action: AUDIT_ACTIONS.WORK_GIVE,
       subject: AUDIT_SUBJECTS.WORK,
       subjectId: given.length === 1 ? (given[0]?.deviceId ?? "") : `${given.length} boards`,
-      meta: { boards: given.map((one) => one.deviceId), replaced: view.replaced, phrases: view.phrases, styles: spec.styles, takes: spec.takes },
+      meta: { boards: given.map((one) => one.deviceId), replaced: view.replaced, phrases: view.phrases, near: view.near, styles: spec.styles, takes: spec.takes },
     });
     return view;
   }
@@ -311,7 +325,7 @@ export class BoardWorkService {
       }),
       this.db.recordingSession.findMany({
         where: { deviceId, source: "BOARD", closedAt: null },
-        select: { id: true, speakerId: true, phraseIds: true, styles: true, takes: true },
+        select: { id: true, speakerId: true, phraseIds: true, nearIds: true, styles: true, takes: true },
       }),
       this.db.boardWork.findFirst({ where: { deviceId, closedAt: null }, orderBy: { openedAt: "desc" }, include: WORK_HELD }),
     ]);
@@ -413,7 +427,17 @@ export class BoardWorkService {
     const part = await tx.recordingSession.findFirst({ where: { workId: work.id, speakerId } });
     if (!part) {
       const made = await tx.recordingSession.create({
-        data: { speakerId, source: "BOARD", deviceId, workId: work.id, phraseIds: work.phraseIds, styles: work.styles, takes: work.takes, openedById: ownerId },
+        data: {
+          speakerId,
+          source: "BOARD",
+          deviceId,
+          workId: work.id,
+          phraseIds: work.phraseIds,
+          nearIds: work.nearIds,
+          styles: work.styles,
+          takes: work.takes,
+          openedById: ownerId,
+        },
       });
       return made.id;
     }
@@ -515,7 +539,12 @@ export class BoardWorkService {
     });
     const each = Math.min(ITEMS_PER_PERSON_MAX, Math.floor(ITEMS_MAX / Math.max(1, parts.length)));
     const texts = new Map(
-      (await this.db.phrase.findMany({ where: { id: { in: parts.flatMap((one) => one.session.phraseIds) } }, select: { id: true, text: true } })).map(
+      (
+        await this.db.phrase.findMany({
+          where: { id: { in: parts.flatMap((one) => [...one.session.phraseIds, ...one.session.nearIds]) } },
+          select: { id: true, text: true },
+        })
+      ).map(
         (one) => [one.id, one.text],
       ),
     );
@@ -541,7 +570,9 @@ export class BoardWorkService {
     const plan: SamplePlanPayload = {
       version: planVersion,
       seconds: this.seconds,
-      ...(work ? { work: { phrases: work.phraseIds.length, styles: work.styles.length, takes: work.takes } } : {}),
+      ...(work
+        ? { work: { phrases: work.phraseIds.length, styles: work.styles.length, takes: work.takes, ...(work.nearIds.length > 0 ? { near: work.nearIds.length } : {}) } }
+        : {}),
       people: people.map((one) => ({
         code: one.code,
         name: (one.name ?? one.code).slice(0, NAME_MAX),
@@ -665,7 +696,7 @@ export class BoardWorkService {
       }
       return;
     }
-    const parts = await this.db.recordingSession.findMany({ where: { workId }, select: { id: true, phraseIds: true, styles: true, takes: true } });
+    const parts = await this.db.recordingSession.findMany({ where: { workId }, select: { id: true, phraseIds: true, nearIds: true, styles: true, takes: true } });
     const progress = await this.progress(parts);
     const full = parts.length > 0 && parts.every((part) => {
       const shown = progress.get(part.id);
@@ -709,8 +740,8 @@ export class BoardWorkService {
   }
 
   private async phrasesOf(pick: WorkPhrases) {
-    const kind: PhraseKind | undefined = pick === "WAKE" || pick === "COMMAND" ? pick : undefined;
-    return this.db.phrase.findMany({ where: { active: true, ...(kind ? { kind } : {}) }, orderBy: [{ kind: "asc" }, { text: "asc" }] });
+    const kinds: PhraseKind[] = pick === "WAKE" || pick === "COMMAND" ? [pick] : ["WAKE", "COMMAND"];
+    return this.db.phrase.findMany({ where: { active: true, kind: { in: kinds } }, orderBy: [{ kind: "asc" }, { text: "asc" }] });
   }
 
   // Each board's recorders who may record today, in the order they joined it.
@@ -760,21 +791,16 @@ export class BoardWorkService {
       }),
       this.db.sample.groupBy({ by: ["sessionId", "status"], where: { sessionId: { in: ids } }, _count: { _all: true } }),
     ]);
-    const styled = new Map<string, Map<SampleStyle | null, number>>();
-    for (const one of filled) {
-      const mine = styled.get(one.sessionId ?? "") ?? new Map<SampleStyle | null, number>();
-      mine.set(one.style, (mine.get(one.style) ?? 0) + 1);
-      styled.set(one.sessionId ?? "", mine);
-    }
+    const held = new Set(filled.flatMap((one) => (one.style && one.phraseId ? [`${one.sessionId}|${slotKey({ phraseId: one.phraseId, style: one.style, take: one.take })}`] : [])));
     const shown = new Map<string, Progress>();
     for (const part of parts) {
-      const mine = styled.get(part.id) ?? new Map<SampleStyle | null, number>();
-      const perStyle = part.phraseIds.length * part.takes;
+      const slots = slotsOf(part);
+      const open = slots.filter((slot) => !held.has(`${part.id}|${slotKey(slot)}`));
       const of = (status: string) => judged.find((one) => one.sessionId === part.id && one.status === status)?._count._all ?? 0;
       shown.set(part.id, {
-        done: [...mine.values()].reduce((sum, one) => sum + one, 0),
-        total: perStyle * part.styles.length,
-        nextStyle: part.styles.find((style) => (mine.get(style) ?? 0) < perStyle) ?? null,
+        done: slots.length - open.length,
+        total: slots.length,
+        nextStyle: open[0]?.style ?? null,
         verdicts: { accepted: of("ACCEPTED"), rejected: of("REJECTED"), review: of("REVIEW"), checking: of("PENDING") },
       });
     }
@@ -789,6 +815,7 @@ export class BoardWorkService {
         id: one.id,
         device: one.device,
         phrases: one.phraseIds.length,
+        near: one.nearIds.length,
         styles: one.styles,
         takes: one.takes,
         people: one.sessions.length,
@@ -833,9 +860,8 @@ export class BoardWorkService {
     }
   }
 
-  // The next open slots of a session in its order: phrase, then style, then take; a slot whose newest sample was turned
-  // down is open again.
-  private async openSlots(session: { id: string; phraseIds: string[]; styles: SampleStyle[]; takes: number }, most: number): Promise<Planned[]> {
+  // The next open slots of a session in its reading order; a slot whose newest sample was turned down is open again.
+  private async openSlots(session: Part, most: number): Promise<Planned[]> {
     const samples = await this.db.sample.findMany({
       where: { sessionId: session.id },
       orderBy: { createdAt: "desc" },
@@ -849,15 +875,10 @@ export class BoardWorkService {
       }
     }
     const open: Planned[] = [];
-    // A style at a time across every phrase, so a person moves only when the style changes (KEHOACH 10.7).
-    for (const style of session.styles) {
-      for (const phraseId of session.phraseIds) {
-        for (let take = 1; take <= session.takes && open.length < most; take++) {
-          const status = newest.get(`${phraseId}|${style}|${take}`);
-          if (!status || !HOLDING.includes(status)) {
-            open.push({ phraseId, style, take, again: status === "REJECTED" });
-          }
-        }
+    for (const slot of slotsOf(session)) {
+      const status = newest.get(slotKey(slot));
+      if (open.length < most && (!status || !HOLDING.includes(status))) {
+        open.push({ ...slot, again: status === "REJECTED" });
       }
     }
     return open;

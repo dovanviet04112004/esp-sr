@@ -56,6 +56,7 @@ interface Candidate {
   durationMs: number;
   transcript: Prisma.JsonValue | null;
   phraseText: string | null;
+  kind: PhraseKind | null;
 }
 
 interface Chosen {
@@ -72,6 +73,7 @@ interface Chosen {
   text: string;
   words: Word[];
   durationMs: number;
+  kind: PhraseKind | null;
 }
 
 interface Placement {
@@ -251,6 +253,7 @@ export class DatasetsService {
           text: one.text,
           words: one.words,
           durationMs: one.durationMs,
+          kind: one.kind,
         })),
       },
       null,
@@ -279,7 +282,7 @@ export class DatasetsService {
           },
         });
         await tx.datasetItem.createMany({
-          data: frozen.items.map((one) => ({ datasetId: made.id, ...one, words: one.words as unknown as Prisma.InputJsonValue })),
+          data: frozen.items.map(({ kind: _, ...one }) => ({ datasetId: made.id, ...one, words: one.words as unknown as Prisma.InputJsonValue })),
         });
         return made.id;
       });
@@ -526,6 +529,7 @@ export class DatasetsService {
           role: placed.role,
           ...label,
           durationMs: one.durationMs,
+          kind: one.kind,
         });
       }
     }
@@ -557,7 +561,7 @@ export class DatasetsService {
         durationMs: true,
         transcript: true,
         speaker: { select: { code: true } },
-        phrase: { select: { text: true } },
+        phrase: { select: { text: true, kind: true } },
       },
     });
     return rows.map((one) => ({
@@ -571,6 +575,7 @@ export class DatasetsService {
       durationMs: one.durationMs,
       transcript: one.transcript,
       phraseText: one.phrase?.text ?? null,
+      kind: one.phrase?.kind ?? null,
     }));
   }
 

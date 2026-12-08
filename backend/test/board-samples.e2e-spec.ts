@@ -622,6 +622,65 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal(await db.recordingSession.count({ where: { deviceId: board, source: "BOARD", closedAt: null } }), 0);
   });
 
+  it("gives the wake word's look-alikes with it, each read once with the styles taking turns, and leaves them out of command work", async () => {
+    const texts = [`mừng ơi ${run}`, `vừng ${run}`, `ơi ${run}`].sort();
+    const made = await as("engineer").post("/api/phrases/many").send({ kind: "WAKE_NEAR", texts });
+    assert.equal(made.status, 200, made.text);
+    const near = await db.phrase.findMany({ where: { kind: "WAKE_NEAR", text: { in: texts } }, orderBy: { text: "asc" } });
+    phraseIds.push(...near.map((one) => one.id));
+    assert.deepEqual(near.map((one) => one.text), texts);
+
+    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true });
+    assert.equal(preview.status, 200, preview.text);
+    assert.deepEqual(
+      [preview.body.near, preview.body.perPerson, preview.body.examples.near],
+      [3, preview.body.phrases * 2 + 3, texts],
+      "every phrase in two styles, then each look-alike once",
+    );
+    assert.equal(preview.body.wake + preview.body.commands, preview.body.phrases, "look-alikes are no phrase of their own");
+    const commands = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true, phrases: "COMMAND" });
+    assert.deepEqual([commands.body.near, commands.body.perPerson], [0, commands.body.commands * 2], "no wake word, no look-alikes");
+
+    const given = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull] });
+    assert.equal(given.status, 200, given.text);
+    const plan = sent.filter((one) => one.topic === "sample_plan" && one.deviceId === boardFull).at(-1)?.payload as SamplePlanPayload | undefined;
+    assert.deepEqual(plan?.work, { phrases: preview.body.phrases, styles: 2, takes: 1, near: 3 }, "the board's page counts the look-alikes");
+    const work = await db.boardWork.findFirstOrThrow({ where: { deviceId: boardFull, closedAt: null } });
+    const part = await db.recordingSession.findFirstOrThrow({ where: { workId: work.id }, orderBy: { openedAt: "asc" } });
+    const session = await as("engineer").get(`/api/recording/sessions/${part.id}`);
+    assert.equal(session.status, 200, session.text);
+    const slots = session.body.slots as { phraseId: string; style: string; take: number }[];
+    assert.deepEqual(
+      slots.filter((one) => near.some((held) => held.id === one.phraseId)).map((one) => [one.phraseId, one.style, one.take]),
+      [
+        [near[0]?.id, "NORMAL", 1],
+        [near[2]?.id, "NORMAL", 1],
+        [near[1]?.id, "FAR", 1],
+      ],
+      "the k-th look-alike in the k-th style round the styles, after the phrases of that style",
+    );
+    const phrases = preview.body.phrases as number;
+    assert.deepEqual(
+      slots.map((one) => one.style),
+      [...Array<string>(phrases + 2).fill("NORMAL"), ...Array<string>(phrases + 1).fill("FAR")],
+      "a person still moves only when the style changes",
+    );
+    assert.equal(session.body.total, preview.body.perPerson);
+    const open = await as("engineer").get(`/api/recording/work?open=true&deviceId=${boardFull}`);
+    assert.deepEqual(
+      (open.body.rows as { near: number; people: number; total: number }[]).map((one) => [one.near, one.total]),
+      [[3, open.body.rows[0].people * preview.body.perPerson]],
+    );
+    const lone = await as("engineer").post("/api/recording/sessions").send({ speakerId: part.speakerId, phraseIds: [near[1]?.id] });
+    assert.equal(lone.status, 200, lone.text);
+    assert.deepEqual(
+      [lone.body.total, (lone.body.slots as { style: string; take: number }[]).map((one) => [one.style, one.take])],
+      [1, [["NORMAL", 1]]],
+      "a look-alike asked for by name is read once too",
+    );
+    await db.recordingSession.update({ where: { id: lone.body.id as string }, data: { closedAt: new Date() } });
+  });
+
   it("puts a person whose code has passed spk_9999 on the board's voice check list, as a slot holds up to five digits", async () => {
     await db.$executeRaw`SELECT setval('"Speaker_code_seq"', GREATEST(12344, (SELECT last_value FROM "Speaker_code_seq")))`;
     const far = await add(board, { name: `Xa ${run}` });

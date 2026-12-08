@@ -53,7 +53,7 @@ export class PhrasesService {
 
   async counts(): Promise<PhraseCountsView> {
     const grouped = await this.db.phrase.groupBy({ by: ["kind", "active"], _count: { _all: true } });
-    const counts: PhraseCountsView = { all: 0, WAKE: 0, COMMAND: 0, active: 0, inactive: 0 };
+    const counts: PhraseCountsView = { all: 0, WAKE: 0, WAKE_NEAR: 0, COMMAND: 0, active: 0, inactive: 0 };
     for (const row of grouped) {
       counts.all += row._count._all;
       counts[row.kind] += row._count._all;

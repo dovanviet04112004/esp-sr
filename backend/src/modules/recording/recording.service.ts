@@ -17,6 +17,7 @@ import { SAMPLE_WITH, SamplesService, type HeldSample } from "../samples/samples
 import { RegistryService, SAMPLE_BUCKET } from "../speakers/registry.service.js";
 import { BoardWorkService } from "./board-work.service.js";
 import type { ListSessionsDto, OpenSessionDto, SessionDefaultsView, SessionRowView, SessionSlotView, SessionView, UploadSampleDto } from "./dto/recording.dto.js";
+import { slotKey, slotsOf } from "./slots.js";
 import { readWav } from "./wav.js";
 
 const MS_PER_S = 1000;
@@ -76,15 +77,20 @@ export class RecordingService {
     if (body.phraseIds?.length && phrases.length !== body.phraseIds.length) {
       throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["phraseIds"] });
     }
-    if (phrases.length === 0) {
+    const kinds = new Map(phrases.map((one) => [one.id, one.kind]));
+    const order = body.phraseIds?.length ? body.phraseIds : phrases.map((one) => one.id);
+    const read = order.filter((id) => kinds.get(id) !== "WAKE_NEAR");
+    // Look-alikes come along only with the wake word unless they were asked for by name (KEHOACH 10.7).
+    const near = body.phraseIds?.length || read.some((id) => kinds.get(id) === "WAKE") ? order.filter((id) => kinds.get(id) === "WAKE_NEAR") : [];
+    if (read.length + near.length === 0) {
       throw new ConflictException("PHRASES_NONE");
     }
-    const order = body.phraseIds?.length ? body.phraseIds : phrases.map((one) => one.id);
     const session = await this.db.recordingSession.create({
       data: {
         speakerId: speaker.id,
         source: "BROWSER",
-        phraseIds: order,
+        phraseIds: read,
+        nearIds: near,
         styles: body.styles ?? this.styles,
         takes: body.takes ?? this.takes,
         openedById: viewer.userId,
@@ -95,7 +101,7 @@ export class RecordingService {
       action: AUDIT_ACTIONS.SESSION_OPEN,
       subject: AUDIT_SUBJECTS.SESSION,
       subjectId: session.id,
-      meta: { speaker: speaker.code, phrases: order.length, styles: this.styles, takes: this.takes },
+      meta: { speaker: speaker.code, phrases: read.length, near: near.length, styles: this.styles, takes: this.takes },
     });
     return this.get(session.id);
   }
@@ -128,7 +134,7 @@ export class RecordingService {
       throw new NotFoundException("SESSION_NOT_FOUND");
     }
     const [phrases, samples] = await Promise.all([
-      this.db.phrase.findMany({ where: { id: { in: session.phraseIds } }, select: { id: true, text: true, kind: true } }),
+      this.db.phrase.findMany({ where: { id: { in: [...session.phraseIds, ...session.nearIds] } }, select: { id: true, text: true, kind: true } }),
       this.db.sample.findMany({ where: { sessionId: id }, orderBy: { createdAt: "desc" }, include: SAMPLE_WITH }),
     ]);
     const latest = new Map<string, HeldSample>();
@@ -138,18 +144,14 @@ export class RecordingService {
         latest.set(key, sample);
       }
     }
-    const slots: SessionSlotView[] = session.styles.flatMap((style) =>
-      session.phraseIds.flatMap((phraseId) =>
-        Array.from({ length: session.takes }, (_, at) => {
-          const sample = latest.get(`${phraseId}|${style}|${at + 1}`);
-          return { phraseId, style, take: at + 1, sample: sample ? this.samples.view(sample) : null };
-        }),
-      ),
-    );
+    const slots: SessionSlotView[] = slotsOf(session).map((slot) => {
+      const sample = latest.get(slotKey(slot));
+      return { ...slot, sample: sample ? this.samples.view(sample) : null };
+    });
     const byId = new Map(phrases.map((one) => [one.id, one]));
     return {
       ...this.row(session, slots.filter((slot) => slot.sample && FILLED.has(slot.sample.status)).length),
-      phrases: session.phraseIds.flatMap((phraseId) => byId.get(phraseId) ?? []),
+      phrases: [...session.phraseIds, ...session.nearIds].flatMap((phraseId) => byId.get(phraseId) ?? []),
       styles: session.styles,
       takes: session.takes,
       maxSeconds: this.maxMs / MS_PER_S,
@@ -184,7 +186,7 @@ export class RecordingService {
     if (session.source !== "BROWSER") {
       throw new ConflictException("SESSION_ON_BOARD");
     }
-    if (!session.phraseIds.includes(slot.phraseId) || !session.styles.includes(slot.style) || slot.take > session.takes) {
+    if (!slotsOf(session).some((one) => slotKey(one) === slotKey(slot))) {
       throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["phraseId", "style", "take"] });
     }
     const held = await this.db.sample.findFirst({
@@ -240,7 +242,7 @@ export class RecordingService {
       speaker: session.speaker,
       source: session.source,
       done,
-      total: session.phraseIds.length * session.styles.length * session.takes,
+      total: slotsOf(session).length,
       openedAt: session.openedAt.toISOString(),
       closedAt: session.closedAt?.toISOString() ?? null,
       openedBy: session.openedBy?.name ?? null,

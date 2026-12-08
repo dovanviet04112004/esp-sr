@@ -152,7 +152,7 @@ export class SessionRowView {
 }
 
 export class SessionView extends SessionRowView {
-  @ApiProperty({ type: [SamplePhraseView], description: "Các câu theo thứ tự nhắc" })
+  @ApiProperty({ type: [SamplePhraseView], description: "Các câu theo thứ tự nhắc, rồi các câu gần giống câu đánh thức" })
   phrases!: SamplePhraseView[];
 
   @ApiProperty({ enum: SampleStyle, enumName: "SampleStyle", isArray: true, description: "Các kiểu đọc theo thứ tự nhắc", example: ["NORMAL", "LOUD"] })
@@ -164,7 +164,7 @@ export class SessionView extends SessionRowView {
   @ApiProperty({ description: "Một mẫu dài nhất bao nhiêu giây, như SAMPLE_MAX_SECONDS; trang thu tự dừng ở đó", example: 10 })
   maxSeconds!: number;
 
-  @ApiProperty({ type: [SessionSlotView], description: "Mọi ô theo thứ tự nhắc: câu, rồi kiểu, rồi lần" })
+  @ApiProperty({ type: [SessionSlotView], description: "Mọi ô theo thứ tự nhắc: từng kiểu, trong kiểu là câu rồi lần, rồi câu gần giống của kiểu ấy" })
   slots!: SessionSlotView[];
 }
 
@@ -227,6 +227,9 @@ export class WorkExamplesView {
 
   @ApiProperty({ type: [String], description: "Vài câu lệnh sẽ thu", example: ["bật đèn", "tắt quạt"] })
   commands!: string[];
+
+  @ApiProperty({ type: [String], description: "Vài câu gần giống câu đánh thức sẽ thu, mỗi câu một lần", example: ["mừng ơi", "vừng"] })
+  near!: string[];
 }
 
 export class GiveWorkView {
@@ -239,13 +242,19 @@ export class GiveWorkView {
   @ApiProperty({ description: "Trong đó số câu lệnh", example: 24 })
   commands!: number;
 
+  @ApiProperty({
+    description: "Số câu gần giống câu đánh thức đi kèm khi việc có câu đánh thức; mỗi câu đọc một lần, kiểu xoay vòng (KẾ HOẠCH §10.7)",
+    example: 18,
+  })
+  near!: number;
+
   @ApiProperty({ enum: SampleStyle, enumName: "SampleStyle", isArray: true, description: "Kiểu đọc theo thứ tự thu: các kiểu đã chọn, hay SAMPLE_STYLES", example: ["NORMAL", "LOUD", "FAR"] })
   styles!: SampleStyle[];
 
   @ApiProperty({ description: "Số lần mỗi câu mỗi kiểu: số đã chọn, hay SAMPLE_TAKES", example: 2 })
   takes!: number;
 
-  @ApiProperty({ description: "Số lần thu mỗi người: câu × kiểu × lần", example: 260 })
+  @ApiProperty({ description: "Số lần thu mỗi người: câu × kiểu × lần, cộng số câu gần giống", example: 278 })
   perPerson!: number;
 
   @ApiProperty({ description: "Số giây chừng chừng mỗi người bỏ ra, 10 giây một lần thu", example: 2600 })
@@ -323,6 +332,9 @@ export class WorkView {
 
   @ApiProperty({ description: "Số câu mỗi người đọc", example: 26 })
   phrases!: number;
+
+  @ApiProperty({ description: "Số câu gần giống câu đánh thức, mỗi câu đọc một lần", example: 18 })
+  near!: number;
 
   @ApiProperty({ enum: SampleStyle, enumName: "SampleStyle", isArray: true, description: "Kiểu đọc theo thứ tự thu", example: ["NORMAL", "LOUD", "FAR"] })
   styles!: SampleStyle[];

@@ -26,7 +26,7 @@ export class ListPhrasesDto extends OffsetPageDto {
   @MaxLength(SEARCH_MAX)
   search?: string;
 
-  @ApiPropertyOptional({ enum: PhraseKind, enumName: "PhraseKind", description: "WAKE: câu đánh thức; COMMAND: câu lệnh", example: "COMMAND" })
+  @ApiPropertyOptional({ enum: PhraseKind, enumName: "PhraseKind", description: "WAKE: câu đánh thức; WAKE_NEAR: câu gần giống câu đánh thức mà board không được thức; COMMAND: câu lệnh", example: "COMMAND" })
   @IsOptional()
   @IsEnum(PhraseKind)
   kind?: PhraseKind;
@@ -51,11 +51,11 @@ export class CreatePhraseDto {
   @MaxLength(PHRASE_TEXT_MAX)
   text!: string;
 
-  @ApiProperty({ enum: PhraseKind, enumName: "PhraseKind", description: "WAKE: câu đánh thức; COMMAND: câu lệnh", example: "COMMAND" })
+  @ApiProperty({ enum: PhraseKind, enumName: "PhraseKind", description: "WAKE: câu đánh thức; WAKE_NEAR: câu gần giống câu đánh thức mà board không được thức; COMMAND: câu lệnh", example: "COMMAND" })
   @IsEnum(PhraseKind)
   kind!: PhraseKind;
 
-  @ApiPropertyOptional({ description: "Mã lệnh của câu COMMAND, như bộ lệnh đặt; câu WAKE không có", example: "bat_den" })
+  @ApiPropertyOptional({ description: "Mã lệnh của câu COMMAND, như bộ lệnh đặt; câu WAKE, WAKE_NEAR không có", example: "bat_den" })
   @IsOptional()
   @Matches(COMMAND_ID)
   commandId?: string;
@@ -141,6 +141,9 @@ export class PhraseCountsView {
 
   @ApiProperty({ description: "Câu đánh thức", example: 2 })
   WAKE!: number;
+
+  @ApiProperty({ description: "Câu gần giống câu đánh thức, mẫu âm của wake", example: 18 })
+  WAKE_NEAR!: number;
 
   @ApiProperty({ description: "Câu lệnh", example: 12 })
   COMMAND!: number;

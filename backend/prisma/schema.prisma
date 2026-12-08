@@ -92,29 +92,29 @@ enum DeviceStatus {
 
 /// A board in the registry; USER's scope is read from ownerId.
 model Device {
-  id               String              @id @default(uuid())
-  deviceId         String              @unique
+  id               String             @id @default(uuid())
+  deviceId         String             @unique
   name             String?
-  status           DeviceStatus        @default(PENDING)
+  status           DeviceStatus       @default(PENDING)
   /// esp32s3 or esp32s31, set by hand until the board reports it (KEHOACH 10.5)
   chip             String?
   board            String?
   /// The keys of contracts/features.yaml the board last reported; empty for firmware older than the list (KEHOACH 10.6)
-  features         String[]            @default([])
+  features         String[]           @default([])
   /// The product line it belongs to (KEHOACH 10.6): the one it reports while waiting or without one, then the accepter's
   projectId        String?
   fwVersion        String?
   modelsVersion    String?
   /// vis-<crc32 of the vision header> a camera board reports (KEHOACH 3.18)
   visionVersion    String?
-  online           Boolean             @default(false)
+  online           Boolean            @default(false)
   /// Where the board's own page answers, from up/status (KEHOACH 10.7)
   ip               String?
   /// The board page's six digits; webPinSent false until SET_CONFIG web/pin reached the board
   webPin           String?
-  webPinSent       Boolean             @default(false)
+  webPinSent       Boolean            @default(false)
   /// The version of the last sample_plan sent
-  planVersion      Int                 @default(0)
+  planVersion      Int                @default(0)
   lastSeenAt       DateTime?
   ownerId          String?
   /// The command set last sent on down/commands, its version (Unix s of the send) and the board's refusal code, if any
@@ -145,16 +145,16 @@ model Device {
   ticketExpiresAt  DateTime?
   /// The board's last login with a ticket; once set, the batch token no longer opens for it
   ticketUsedAt     DateTime?
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
-  owner            User?               @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  owner            User?              @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   owners           DeviceOwnership[]
   recorders        DeviceRecorder[]
   works            BoardWork[]
-  otaRelease       Release?            @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
-  otaOfferedBy     User?               @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
-  commandSet       CommandSet?         @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
-  project          Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  otaRelease       Release?           @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
+  otaOfferedBy     User?              @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
+  commandSet       CommandSet?        @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
+  project          Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
   snapshot         DeviceSnapshot?
   events           DeviceEvent[]
   telemetry        Telemetry[]
@@ -532,9 +532,10 @@ model CaptureArrival {
   @@index([kind, deviceId])
 }
 
-/// What a phrase teaches: the wake word, or one command of a command set (KEHOACH 10.5).
+/// What a phrase teaches: the wake word, a look-alike the wake word must not answer, or one command (KEHOACH 10.5).
 enum PhraseKind {
   WAKE
+  WAKE_NEAR
   COMMAND
 }
 
@@ -681,6 +682,8 @@ model BoardWork {
   id         String             @id @default(uuid())
   deviceId   String
   phraseIds  String[]
+  /// WAKE_NEAR phrases read once each, the k-th in the k-th style round the styles (KEHOACH 10.7)
+  nearIds    String[]           @default([])
   styles     SampleStyle[]
   takes      Int
   openedById String?
@@ -705,6 +708,8 @@ model RecordingSession {
   /// The board work this session is one person's part of
   workId     String?
   phraseIds  String[]
+  /// WAKE_NEAR phrases read once each, the k-th in the k-th style round the styles (KEHOACH 10.7)
+  nearIds    String[]        @default([])
   styles     SampleStyle[]
   takes      Int
   openedById String?

@@ -3,7 +3,7 @@ import type { Readable } from "node:stream";
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { EventEmitter2 } from "@nestjs/event-emitter";
-import { Prisma, type Sample } from "@prisma/client";
+import { Prisma, type PhraseKind, type Sample } from "@prisma/client";
 import type { Queue } from "bullmq";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
@@ -36,7 +36,7 @@ export const SAMPLE_WITH = {
 
 export type HeldSample = Sample & {
   speaker: { id: string; code: string; name: string | null };
-  phrase: { id: string; text: string; kind: "WAKE" | "COMMAND" } | null;
+  phrase: { id: string; text: string; kind: PhraseKind } | null;
   reviewedBy: { name: string } | null;
 };
 
