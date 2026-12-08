@@ -1,0 +1,41 @@
+# Known vulnerabilities in every project's locked dependencies, weekly and whenever a lock or the policy moves (KEHOACH 10.14).
+name: audit
+
+on:
+  workflow_dispatch:
+  # Advisories appear without a commit, so a quiet week still gets one look.
+  schedule:
+    - cron: "17 2 * * 1"
+  push:
+    paths: ["backend/package-lock.json", "frontend/package-lock.json", "worker/uv.lock", "host/uv.lock", "ml/uv.lock",
+            "tools/check_audit.py", "tools/audit_policy.json", ".github/workflows/audit.yml"]
+  pull_request:
+    paths: ["backend/package-lock.json", "frontend/package-lock.json", "worker/uv.lock", "host/uv.lock", "ml/uv.lock",
+            "tools/check_audit.py", "tools/audit_policy.json", ".github/workflows/audit.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [backend, frontend, worker, host, ml]
+    steps:
+      - uses: actions/checkout@v4
+
+      # npm audit reads the lockfile alone; nothing is installed.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: astral-sh/setup-uv@v3
+
+      - name: Install pip-audit
+        run: uv tool install pip-audit==2.10.1
+
+      - name: Audit
+        run: python3 tools/check_audit.py ${{ matrix.project }}

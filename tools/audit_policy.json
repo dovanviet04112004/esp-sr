@@ -1,0 +1,33 @@
+{
+  "level": "high",
+  "allow": [
+    {
+      "project": "backend",
+      "package": "decode-uri-component",
+      "ids": ["GHSA-qr28-fpjm-wq7f"],
+      "why": "Reached only through minio 8 -> query-string 7, and minio calls query-string's stringify alone; decoding runs in parse. The fixed releases are ESM-only, so an override would break minio's require.",
+      "review_by": "2027-03-08"
+    },
+    {
+      "project": "ml",
+      "package": "onnx",
+      "ids": [
+        "CVE-2026-115919",
+        "CVE-2026-115920",
+        "CVE-2026-115921",
+        "CVE-2026-115922",
+        "PYSEC-2025-148",
+        "PYSEC-2026-103",
+        "PYSEC-2026-104",
+        "PYSEC-2026-2239",
+        "PYSEC-2026-2240",
+        "PYSEC-2026-2241",
+        "PYSEC-2026-2689",
+        "PYSEC-2026-3587",
+        "PYSEC-2026-3876"
+      ],
+      "why": "esp-ppq caps onnx below 1.18 (1.3.11) or 1.20 (1.3.15, its latest) and every fix is 1.21 or later. The flaws need a crafted model file; ml loads only graphs its own export wrote and swift-f0's model.onnx, which import holds to a pinned sha256.",
+      "review_by": "2027-03-08"
+    }
+  ]
+}
