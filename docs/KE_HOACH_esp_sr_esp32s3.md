@@ -4233,10 +4233,12 @@ backend/
     │   ├── places.ts                 # mã tỉnh, phường/xã thành tên và địa chỉ đầy đủ, kiểm xã thuộc tỉnh (§10.5)
     │   ├── filters/all-exceptions.filter.ts   # mọi lỗi ra ErrorBody; lỗi lạ chỉ ra INTERNAL_ERROR
     │   ├── decorators/api-docs.decorator.ts   # ApiErrors: mỗi mã lỗi của thao tác một dòng trong Swagger
-    │   ├── decorators/{public, roles, scoped, viewer, audited, publisher}.decorator.ts   # khai trên route, guard và
-    │   │                             #   Swagger đọc lại; publisher: route chỉ mở cho vé máy phát hành (§10.10)
-    │   ├── guards/{jwt-auth, roles, scope}.guard.ts   # toàn cục, mặc định phải đăng nhập; scope: USER chỉ chạm board
-    │   │                             #   và mẫu của mình (§10.4), ngoài tầm thì như không có
+    │   ├── decorators/{public, roles, scoped, viewer, audited, publisher, heavy}.decorator.ts   # khai trên route,
+    │   │                             #   guard và Swagger đọc lại; publisher: route chỉ mở cho vé máy phát hành
+    │   │                             #   (§10.10); heavy: route nặng, có hạn riêng (§10.14)
+    │   ├── guards/{jwt-auth, rate, roles, scope}.guard.ts   # toàn cục, chạy theo thứ tự ấy, mặc định phải đăng nhập;
+    │   │                             #   rate: request mỗi tài khoản mỗi phút (§10.14); scope: USER chỉ chạm board và
+    │   │                             #   mẫu của mình (§10.4), ngoài tầm thì như không có
     │   ├── guards/publisher.guard.ts # chỉ route publisher: vé máy so với sha256 của RELEASE_PUBLISHERS, ra tên máy
     │   ├── interceptors/audit.interceptor.ts   # mỗi lần ghi một dòng AuditLog
     │   ├── speech.client.ts          # gọi service asr (/check) và align (/align) cho ghi chú và mẫu (§10.8)
@@ -6384,7 +6386,7 @@ Ngưỡng là biến `NOTICE_*` của `api` (§4.9), không gõ vào code; ngư�
 | `JOB_DONE` | tin, một dòng mỗi lượt học hay job lẻ | `INFO` | người tạo, khi còn là `ADMIN`, `ENGINEER` | một chuỗi học hay một job ngoài chuỗi kết thúc `DONE` | — | lượt học hay job |
 | `JOB_FAILED` | tin, một dòng mỗi lượt học hay job lẻ | `WARNING` | `ADMIN`, `ENGINEER` | một chuỗi học hay một job ngoài chuỗi kết thúc `FAILED`; bị huỷ thì không | — | lượt học hay job |
 | `SYSTEM_ALERT` | việc `system-alert:<phép kiểm>`, mở lại được | `CRITICAL` | `ADMIN` | một phép kiểm của trang Sức khoẻ thành xấu: Redis, MinIO hay cầu MQTT `DOWN`; một máy chạy job im quá `WORKER_LOST_SECONDS`; job chờ mà không máy nào nhận được; ổ MinIO dưới `DISK_FREE_MIN_PCT`; thiếu phân vùng tháng sau (§10.5) | phép kiểm ấy tốt lại → `CLEARED`; `ADMIN` đóng tay | Sức khoẻ |
-| `ACCOUNT_LOCKED` | tin, một dòng mỗi tài khoản | `WARNING` | `ADMIN` | một tài khoản bị khoá đăng nhập sau `LOGIN_LOCK_AFTER` lần sai (§10.14); lần khoá sau nổi lại dòng ấy | — | Tài khoản, tìm sẵn tài khoản ấy |
+| `ACCOUNT_LOCKED` | tin, một dòng mỗi tài khoản | `WARNING` | `ADMIN` | một tài khoản bị khoá đăng nhập ở mọi nơi sau `LOGIN_NAME_MISSES` lần sai từ mọi địa chỉ cộng lại (§10.14); khoá ở một địa chỉ không báo; lần khoá sau nổi lại dòng ấy | — | Tài khoản, tìm sẵn tài khoản ấy |
 
 Job xong và job hỏng là hai loại vì người cần biết khác nhau: lượt học mình chạy đã xong chỉ người chạy chờ, còn một lượt
 hỏng là việc của cả đội. Lượt quét chỉ nói về chuỗi, job kết thúc trong 24 giờ qua, nên lần triển khai đầu không đổ ra cả lịch
@@ -6785,7 +6787,8 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   - access JWT ngắn hạn (`JWT_ACCESS_TTL`, 15 phút) chỉ nằm trong bộ nhớ trình duyệt; refresh dài hạn trong cookie
     httpOnly, SameSite strict, đường `/api/auth`, xoay vòng mỗi lần làm mới; một refresh cũ dùng lại thì phiên ấy đóng;
   - tên đăng nhập là email hay số điện thoại (§10.5), một ô cho cả hai; sai mật khẩu nhiều lần thì khoá theo tên đăng
-    nhập ấy và theo địa chỉ IP; tên lạ và mật khẩu sai nhận cùng một câu trả lời;
+    nhập ấy ở địa chỉ đã sai, theo tên ấy ở mọi nơi khi nhiều địa chỉ cùng sai, và theo địa chỉ IP (Giới hạn tần suất,
+    dưới đây); tên lạ và mật khẩu sai nhận cùng một câu trả lời;
   - đổi vai, khoá tài khoản hay đặt lại mật khẩu cắt ngay mọi phiên và mọi access token của người ấy; tự đổi mật khẩu
     cũng đóng mọi phiên, kể cả trình duyệt đang dùng, rồi người ấy đăng nhập lại bằng mật khẩu mới;
   - **một trình duyệt giữ một phiên** (lỗi chủ repo báo 04/12: tab admin cũ hiện board của admin dưới tài khoản USER vừa
@@ -6813,7 +6816,10 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   `svc-api`. Board đã nối bằng vé thì dòng mật khẩu tĩnh cũ của nó bị gỡ khỏi bảng nội bộ.
 - **Giới hạn tần suất** (chủ repo 08/12 hỏi rate limit):
   - Traefik giới hạn theo IP của người gọi (`ratelimit` ở `traefik/dynamic.yml`): `/api` trung bình 100 request/s, dồn
-    tới 300; `/ws` 5/s, dồn tới 20. Vượt thì 429 trước khi tới `api`.
+    tới 300; `/ws` 5/s, dồn tới 20. Vượt thì 429 chữ trơn trước khi tới `api`, web đọc nó như `RATE_LIMITED`. Docker
+    Desktop đưa mọi người gọi trong LAN tới Traefik dưới một địa chỉ (cổng mạng của Docker, phiên đăng nhập ghi
+    `172.20.0.1`), nên ở máy phát triển mọi giới hạn theo địa chỉ, của Traefik lẫn của đăng nhập, là một giới hạn chung
+    cho cả LAN; Docker trên máy chủ Linux giữ địa chỉ thật.
   - `api` giới hạn theo tài khoản (guard toàn cục, đếm ở Redis theo phút): `RATE_ACCOUNT_PER_MINUTE` request cho mọi
     route, `RATE_HEAVY_PER_MINUTE` cho mỗi route nặng (`@Heavy()`: tìm kiếm, xem trước dataset, đếm và đóng gói ghi chú).
     Vượt thì `429 RATE_LIMITED` kèm `Retry-After`. Redis không trả lời thì không chặn.
