@@ -1544,7 +1544,21 @@ dùng được ở đây: đỉnh lời của board chỉ cao hơn nền phòng 
 §12). Phiên trong danh sách ấy mà không nói từ đánh thức (lệnh, từ đánh thức khác, cụm gần âm) cắt cùng luật thành âm
 bản khó, rút chung với `train_hard`: chỉ học các phiên nói từ đánh thức thì giọng người ấy thành dấu hiệu của lớp dương,
 và mạng thức khi người ấy nói "mừng ơi" hay "dừng lại" (`measurements/wake.md` §12). Mẫu người thật không có cao độ đo
-sẵn thì rút đều; phiên đã học không bao giờ được chấm. Luật cắt
+sẵn thì rút đều; phiên đã học không bao giờ được chấm.
+
+Dataset của hệ web (§10.9) vào split khi `split.app` khai tên nó, mỗi mẩu ở vai người nói của nó trong manifest (`train`,
+`val`, `test`), chia theo lời:
+- nói đúng từ đánh thức: mẩu dương, cắt ở cuối tiếng nói như mẩu TTS;
+- câu gần giống câu đánh thức (`WAKE_NEAR`): âm bản khó;
+- câu khác: âm bản;
+- câu có từ đánh thức lẫn lời khác: bỏ, vì không chắc là dương hay âm.
+
+Chúng nằm ở `<vai>_app_pos`, `<vai>_app_hard`, `<vai>_app_neg` và tính chung với `<vai>_pos`, `<vai>_hard`, `<vai>_neg` khi
+học và khi chấm. `test_app_pos` cho số bắt được trên tập thử người thật, `test_app_hard` cho số báo nhầm trên câu gần giống.
+Mẫu web thu qua board đã đi qua chuỗi thật của board (§10.7), nên không qua đường mô phỏng: chỉ log-mel của sản phẩm chạy
+trên nó. Luật phòng của §1.3 chấm bằng board thu từng mẩu.
+
+Luật cắt
 của §1.2 chỉ để lại 24 mẩu "trợ lý" thật giữa 2 219 mẩu TTS, nên với chúng tỉ lệ ấy bằng đúng phần của chúng, chừng 1%:
 đẩy cao hơn thì mạng học thuộc 24 mẩu (chủ repo, 01/10). Với "vừng ơi", học thêm một phiên của chủ repo ở 5% đưa phiên
 khác của chính người ấy từ 2–3/12 lên 12/12 (`measurements/wake.md` §12). Vài phiên của một người không phủ hết cách
@@ -5975,7 +5989,7 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   được chọn (§1.4). Nhãn của mẫu `ACCEPTED` là câu mẫu (`PHRASE`), hay chữ người đã sửa
   (`PERSON`); chữ `ASR` chưa ai sửa chỉ vào `train` khi người đóng băng bật, ghi trong manifest, và không bao giờ vào `val`
   hay `test`. Lần dựng chép bản thu thành một kho của `raw/`: tệp WAV đúng byte của MinIO ở `raw/app/<dataset>/` và
-  `raw/app/<dataset>.tsv` mang người nói, vai, nguồn, nguồn chữ, loại câu, độ dài, chữ và mốc từng từ (§10.9). Layout `app` của
+  `raw/app/<dataset>.tsv` mang người nói, vai, nguồn, nguồn chữ, loại câu, phòng, độ dài, chữ và mốc từng từ (§10.9). Layout `app` của
   `screen.yaml` cắt bản thu dài hơn `max_s` bằng `runs()` của `srpipe/core/spans.py` trên mốc có sẵn, như `spans` cắt trên
   mốc vừa căn, nên không căn lại; bản ngắn giữ nguyên, bản dài không có mốc thì bỏ.
 
@@ -5998,9 +6012,13 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   nhân số người nói, làm tròn. Bản mới của cùng tên giữ vai của mọi người nói đã có ở bản trước và chỉ xếp người mới,
   nên một người không bao giờ đổi phía giữa các bản; người mà phiếu nay không còn cho vai cũ thì bị bỏ, không dời. Bản
   thu `ASR` của người nói ở `val`, `test` bị bỏ, không dời sang `train`; tiếng tổng hợp chỉ vào `train`.
+- **Luật phòng** (§1.3). Bản xem trước kể các board của `test` và báo khi mọi board ấy cũng góp mẫu vào `train` hay `val`.
+  Khi ấy Đóng băng bị từ chối (`DATASET_ROOM_SEEN`), vì `make app-split` và split của nhánh sẽ trượt luật ấy. Cách gỡ: thu
+  người thử ở một board khác, hay đặt tỉ lệ thử 0.
 - **Manifest.** Một JSON ở bucket `datasets` (`<thư mục>/manifest.json`): luật chia và tỉ lệ, rồi mỗi bản thu một dòng
   xếp theo tệp — tệp, bucket và khoá MinIO, sha256, người nói, nguồn, vai, nguồn chữ, loại câu (`WAKE`, `WAKE_NEAR`,
-  `COMMAND`; để `wake` tách mẫu dương khỏi mẫu âm), chữ, mốc từng từ, độ dài. `Dataset`
+  `COMMAND`; để `wake` tách mẫu dương khỏi mẫu âm), phòng, chữ, mốc từng từ, độ dài. Phòng của mẫu thu qua board là mã
+  board ấy, vì một board nằm yên một chỗ; mẫu không qua board để trống. `Dataset`
   giữ sha256 của nó, `DatasetItem` giữ từng dòng để web đếm và lọc. Xoá giọng (§10.14) đánh dấu mọi dataset chứa giọng
   ấy là đã rút (`withdrawnAt` và mã người nói), huỷ lần dựng đang chờ của nó và không cho dựng nữa; trang dataset kể các
   máy đã dựng nó, nơi bản chép ở `raw/app/` phải xoá tay. Lần dựng cũng bị từ chối khi phiếu của một người nói không còn
