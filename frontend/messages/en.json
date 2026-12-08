@@ -2387,7 +2387,21 @@
     "checkParquet": "{rows, plural, one {# row} other {# rows}} · columns {columns}",
     "check_FORMAT": "{example} does not read{line, plural, =0 {} other { at line #}}: broken JSON, an unclosed quote, or too large a file.",
     "check_PARQUET_UNREADABLE": "{count, plural, one {# .parquet file has} other {# .parquet files have}} no footer that reads, like {example}.",
-    "check_PARQUET_AUDIO": "{count, plural, one {# .parquet file has} other {# .parquet files have}} no audio column holding bytes, like {example}."
+    "check_PARQUET_AUDIO": "{count, plural, one {# .parquet file has} other {# .parquet files have}} no audio column holding bytes, like {example}.",
+    "way_FETCH": "Fetch from outside",
+    "wayHint_FETCH": "A training machine's worker fetches the corpus into raw/import/{name}/, checks each file against the pin, then screens it; the job queues as soon as it is saved. A gated dataset uses that machine's Hugging Face token, never kept on the web.",
+    "fetchFrom": "Outside source",
+    "fetchFromHint": "A Hugging Face dataset id (owner/name), or the https URL of a zip.",
+    "fetchFromBad": "Neither a dataset id (owner/name) nor an https URL.",
+    "fetchPinHub": "Pinned commit",
+    "fetchPinHubHint": "The 40-character commit from the dataset's Files and versions › History: that exact version is fetched, each file checked against the Hub's hash.",
+    "fetchPinHubBad": "A commit is exactly 40 characters 0–9, a–f.",
+    "fetchPinZip": "sha256 of the zip",
+    "fetchPinZipHint": "64 characters, as sha256sum prints it: a different download stops the job.",
+    "fetchPinZipBad": "A sha256 is exactly 64 characters 0–9, a–f.",
+    "fetchPinShort": "Pin",
+    "fetchInclude": "Only these",
+    "fetchIncludeHint": "Path patterns of the files needed, comma-separated, like data/train-*; empty takes the whole dataset."
   },
   "push": {
     "BOARD_OFFLINE": "A board has been offline for long",

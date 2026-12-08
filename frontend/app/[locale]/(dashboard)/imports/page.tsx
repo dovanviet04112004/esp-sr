@@ -21,6 +21,7 @@ import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { AsideCard, Facts, PageHeader, PageLayout, RecordDialog, type RecordParts } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
+import { useOptional } from "@/components/ui/optional";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api, sendFile } from "@/lib/api";
@@ -31,7 +32,11 @@ import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 type Kind = "SPEECH" | "NOISE" | "RIR";
-type Way = "UPLOAD" | "SERVER";
+type Way = "UPLOAD" | "SERVER" | "FETCH";
+// The api's own rules for a FETCH source (KEHOACH 10.9): a Hub dataset at a 40-hex commit, or an https zip and its sha256.
+const HUB_DATASET = /^[A-Za-z0-9][\w.-]{0,95}\/[\w.-]{1,96}$/;
+const COMMIT = /^[0-9a-f]{40}$/i;
+const SHA256 = /^[0-9a-f]{64}$/i;
 type State = "UPLOADING" | "UNQUEUED" | JobStatus;
 
 interface ImportRow {
@@ -39,6 +44,9 @@ interface ImportRow {
   name: string;
   kind: Kind;
   source: string;
+  fetchFrom: string | null;
+  fetchPin: string | null;
+  fetchInclude: string | null;
   license: string;
   way: Way;
   state: State;
@@ -222,6 +230,19 @@ function ZipCheck({ check }: { check: CorpusCheck }) {
   );
 }
 
+/** Where a FETCH import comes from, as its record shows it: the source, its pin, the files taken. */
+function useFetchFacts(): (one: ImportRow) => [string, ReactNode][] {
+  const t = useTranslations("imports");
+  return (one) =>
+    one.fetchFrom
+      ? [
+          [t("fetchFrom"), <span key="f" className="font-mono text-sm break-all">{one.fetchFrom}</span>],
+          [t("fetchPinShort"), <span key="p" className="font-mono text-sm" title={one.fetchPin ?? ""}>{(one.fetchPin ?? "").slice(0, SHORT_SHA)}</span>],
+          ...(one.fetchInclude ? [[t("fetchInclude"), <span key="i" className="font-mono text-sm">{one.fetchInclude}</span>] as [string, ReactNode]] : []),
+        ]
+      : [];
+}
+
 /** The zip of an UPLOAD import, checked in the browser first, then sent with how far it has gone; a refused one is said in
  *  words and another can follow. */
 function SendZip({ id, kind, onSent }: { id: string; kind: Kind; onSent: () => void }) {
@@ -293,6 +314,7 @@ function SendZip({ id, kind, onSent }: { id: string; kind: Kind; onSent: () => v
 function NewImport({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
   const t = useTranslations("imports");
   const common = useTranslations("common");
+  const optional = useOptional();
   const faultOf = useFault();
   const notify = useNotify();
   const cache = useQueryClient();
@@ -301,9 +323,18 @@ function NewImport({ onClose, onMade }: { onClose: () => void; onMade: (id: stri
   const [source, setSource] = useState("");
   const [license, setLicense] = useState("");
   const [way, setWay] = useState<Way>("UPLOAD");
+  const [from, setFrom] = useState("");
+  const [pin, setPin] = useState("");
+  const [include, setInclude] = useState("");
   const named = IMPORT_NAME.test(name);
+  const hub = HUB_DATASET.test(from.trim());
+  const zipUrl = /^https:\/\/\S+$/.test(from.trim());
+  const pinned = hub ? COMMIT.test(pin.trim()) : SHA256.test(pin.trim());
+  const fetchReady = way !== "FETCH" || ((hub || zipUrl) && pinned);
+  const fetched =
+    way === "FETCH" ? { fetchFrom: from.trim(), fetchPin: pin.trim(), ...(hub && include.trim() ? { fetchInclude: include.trim() } : {}) } : {};
   const make = useMutation({
-    mutationFn: () => api<ImportDetail>("/imports", { method: "POST", json: { name, kind, source, license, way } }),
+    mutationFn: () => api<ImportDetail>("/imports", { method: "POST", json: { name, kind, source, license, way, ...fetched } }),
     onSuccess: (made) => {
       void cache.invalidateQueries({ queryKey: KEYS.all });
       notify.done(t("created", { name: made.name }));
@@ -340,15 +371,48 @@ function NewImport({ onClose, onMade }: { onClose: () => void; onMade: (id: stri
               label={t("way")}
               value={way}
               onValueChange={(next) => setWay((next as Way | null) ?? "UPLOAD")}
-              items={{ UPLOAD: t("way_UPLOAD"), SERVER: t("way_SERVER") }}
+              items={{ UPLOAD: t("way_UPLOAD"), SERVER: t("way_SERVER"), FETCH: t("way_FETCH") }}
               className="w-full"
             />
             <p className="m-0 text-sm text-pretty text-kumo-subtle">{t(`wayHint_${way}`, { name: name || "…" })}</p>
+            {way === "FETCH" ? (
+              <>
+                <Input
+                  label={t("fetchFrom")}
+                  description={from.trim() !== "" && !hub && !zipUrl ? t("fetchFromBad") : t("fetchFromHint")}
+                  className="font-mono"
+                  placeholder="chu/ten_bo"
+                  value={from}
+                  onChange={(event) => setFrom(event.target.value)}
+                />
+                <Input
+                  label={zipUrl ? t("fetchPinZip") : t("fetchPinHub")}
+                  description={t(`fetchPin${zipUrl ? "Zip" : "Hub"}${pin.trim() !== "" && !pinned ? "Bad" : "Hint"}`)}
+                  className="font-mono"
+                  value={pin}
+                  onChange={(event) => setPin(event.target.value)}
+                />
+                {zipUrl ? null : (
+                  <Input
+                    label={optional(t("fetchInclude"))}
+                    description={t("fetchIncludeHint")}
+                    className="font-mono"
+                    placeholder="data/train-*"
+                    value={include}
+                    onChange={(event) => setInclude(event.target.value)}
+                  />
+                )}
+              </>
+            ) : null}
             {make.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(make.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={make.isPending} disabled={!named || source.trim() === "" || license.trim() === ""} onClick={() => make.mutate()}>
+          <LayerDialog.Actions.Primary
+            loading={make.isPending}
+            disabled={!named || source.trim() === "" || license.trim() === "" || !fetchReady}
+            onClick={() => make.mutate()}
+          >
             {t("make")}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
@@ -361,6 +425,7 @@ function NewImport({ onClose, onMade }: { onClose: () => void; onMade: (id: stri
 function ImportRecord({ id, children }: { id: string; children: (parts: RecordParts) => ReactNode }) {
   const t = useTranslations("imports");
   const common = useTranslations("common");
+  const fetchFacts = useFetchFacts();
   const format = useFormatter();
   const notify = useNotify();
   const cache = useQueryClient();
@@ -403,6 +468,7 @@ function ImportRecord({ id, children }: { id: string; children: (parts: RecordPa
                   [t("source"), <span key="s" className="break-all">{one.source}</span>],
                   [t("license"), one.license],
                   [t("way"), t(`way_${one.way}`)],
+                  ...fetchFacts(one),
                   [t("size"), one.sizeBytes === null ? common("empty") : `${format.number(one.sizeBytes / BYTES_PER_MB, { maximumFractionDigits: 1 })} MB`],
                   [t("sha256"), one.sha256 ? <span key="h" className="font-mono text-sm" title={one.sha256}>{one.sha256.slice(0, SHORT_SHA)}</span> : common("empty")],
                   [

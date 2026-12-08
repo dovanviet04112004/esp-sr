@@ -2387,7 +2387,21 @@
     "checkParquet": "{rows, plural, other {# dòng}} · cột {columns}",
     "check_FORMAT": "{example} không đọc được{line, plural, =0 {} other { ở dòng #}}: JSON hỏng, ngoặc kép không đóng, hay tệp quá lớn.",
     "check_PARQUET_UNREADABLE": "{count, plural, other {# tệp .parquet}} không đọc được phần chân, như {example}.",
-    "check_PARQUET_AUDIO": "{count, plural, other {# tệp .parquet}} không có cột audio chứa bytes, như {example}."
+    "check_PARQUET_AUDIO": "{count, plural, other {# tệp .parquet}} không có cột audio chứa bytes, như {example}.",
+    "way_FETCH": "Tải từ nguồn ngoài",
+    "wayHint_FETCH": "worker của máy học tải kho về raw/import/{name}/, kiểm từng tệp theo bản ghim, rồi sàng lọc; job xếp ngay khi ghi. Bộ cần đăng nhập dùng token Hugging Face của máy ấy, không lưu trên web.",
+    "fetchFrom": "Nguồn ngoài",
+    "fetchFromHint": "Mã một bộ trên Hugging Face (chủ/tên), hay URL https của một tệp zip.",
+    "fetchFromBad": "Chưa phải mã bộ (chủ/tên) hay URL https.",
+    "fetchPinHub": "Commit ghim",
+    "fetchPinHubHint": "Mã commit đủ 40 ký tự ở Files and versions › History của bộ: tải đúng bản ấy, mỗi tệp kiểm theo mã Hub giữ.",
+    "fetchPinHubBad": "Commit có đúng 40 ký tự 0–9, a–f.",
+    "fetchPinZip": "sha256 của tệp zip",
+    "fetchPinZipHint": "64 ký tự, như sha256sum in ra: tệp tải về khác là job dừng.",
+    "fetchPinZipBad": "sha256 có đúng 64 ký tự 0–9, a–f.",
+    "fetchPinShort": "Bản ghim",
+    "fetchInclude": "Chỉ tải",
+    "fetchIncludeHint": "Mẫu đường các tệp cần, cách nhau bằng dấu phẩy, như data/train-*; trống là cả bộ."
   },
   "push": {
     "BOARD_OFFLINE": "Một board mất kết nối lâu",
