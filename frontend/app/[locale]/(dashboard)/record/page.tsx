@@ -1,7 +1,7 @@
 "use client";
 
-import { Banner, Button, Checkbox, cn, Collapsible, LayerCard, LayerDialog, Meter } from "@cloudflare/kumo";
-import { CaretDownIcon, CheckCircleIcon, StopCircleIcon, XIcon } from "@phosphor-icons/react";
+import { Banner, Button, Checkbox, cn, Collapsible, LayerCard, LayerDialog, LinkButton, Meter } from "@cloudflare/kumo";
+import { ArrowSquareOutIcon, CaretDownIcon, CheckCircleIcon, StopCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
@@ -189,6 +189,7 @@ function WorkItem({
   const [open, setOpen] = useState(false);
   const detail = useQuery({ queryKey: SAMPLE_KEYS.work(work.id), enabled: open, queryFn: () => api<WorkDetail>(`/recording/work/${work.id}`) });
   const percent = percentOf(work.done, work.total);
+  const givenAt = format.dateTime(new Date(work.openedAt), { dateStyle: "short", timeStyle: "short" });
   return (
     <li className={cn("flex items-start", chosen && "bg-kumo-tint")}>
       <span className="flex min-h-16 shrink-0 items-center ps-4">
@@ -202,27 +203,36 @@ function WorkItem({
               <StatePill tone={work.device.online ? "good" : "idle"}>{work.device.online ? t("boardOnline") : t("boardGone")}</StatePill>
             </span>
             <span className="truncate text-sm text-kumo-subtle">
-              {size(work)} · {t("peopleCount", { count: work.people })}
-              {work.people > 0 ? ` · ${verdictLine(work.verdicts)}` : ""}
+              {work.people > 0 ? `${size(work)} · ${t("peopleCount", { count: work.people })} · ${verdictLine(work.verdicts)}` : size(work)}
             </span>
+            {work.people > 0 ? null : (
+              <StatePill tone="waiting" className="self-start sm:hidden">
+                {t("peopleCount", { count: 0 })}
+              </StatePill>
+            )}
           </span>
-          <span className="shrink-0 text-sm font-medium tabular-nums">{percent}%</span>
+          {work.people > 0 ? (
+            <span className="shrink-0 text-sm font-medium tabular-nums">{percent}%</span>
+          ) : (
+            <StatePill tone="waiting" className="shrink-0 max-sm:hidden">
+              {t("peopleCount", { count: 0 })}
+            </StatePill>
+          )}
           <CaretDownIcon size={16} className={cn("shrink-0 text-kumo-subtle transition-transform", open && "rotate-180")} aria-hidden />
         </Collapsible.Trigger>
         <Collapsible.Panel className="flex flex-col gap-3 px-4 pt-1 pb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm text-kumo-subtle">
-              {t("givenAt", { at: format.dateTime(new Date(work.openedAt), { dateStyle: "short", timeStyle: "short" }) })}
-              {work.openedBy ? ` · ${work.openedBy}` : null} ·{" "}
-              <Link href={`/devices/${work.device.deviceId}`} className="text-kumo-link hover:underline">
+            <span className="text-sm text-kumo-subtle">{work.openedBy ? t("givenBy", { at: givenAt, name: work.openedBy }) : t("givenAt", { at: givenAt })}</span>
+            <span className="flex flex-wrap items-center gap-1">
+              <LinkButton href={`/devices/${work.device.deviceId}`} variant="ghost" size="sm" icon={ArrowSquareOutIcon}>
                 {t("openBoard")}
-              </Link>
+              </LinkButton>
+              <Button variant="ghost" size="sm" icon={XIcon} onClick={onClose}>
+                {t("closeWork")}
+              </Button>
             </span>
-            <Button variant="ghost" size="sm" icon={XIcon} onClick={onClose}>
-              {t("closeWork")}
-            </Button>
           </div>
-          <Meter label={t("progressLabel")} value={percent} customValue={t("progress", { done: work.done, total: work.total })} />
+          {work.total > 0 ? <Meter label={t("progressLabel")} value={percent} customValue={t("progress", { done: work.done, total: work.total })} /> : null}
           {detail.isError ? (
             <Failed onRetry={() => void detail.refetch()} />
           ) : !detail.data ? (
