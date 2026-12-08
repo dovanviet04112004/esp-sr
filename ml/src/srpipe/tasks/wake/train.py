@@ -28,6 +28,7 @@ from srpipe.generated import grid
 from srpipe.lang import g2p
 from srpipe.tasks.wake import CONFIG
 from srpipe.tasks.wake.data import (
+    APP_SETS,
     BOARD_HARD_SET,
     BOARD_SET,
     F0_TABLE,
@@ -58,6 +59,19 @@ SETS = {
 }
 OPTIONAL = ("train_hard", "val_hard", "train_noise", "val_noise")  # wake/v1 has none
 TILT_PIVOT_HZ = 1000.0  # word_tilt_db turns the spectrum about here
+
+
+def role_sets(sets: dict[str, list[Shard]], role: str) -> tuple[list[Shard], list[Shard], list[Shard]]:
+    """A role's positives, negatives and hard negatives, web dataset clips among them (KEHOACH 3.11)."""
+
+    def of(*names: str) -> list[Shard]:
+        return [shard for name in names for shard in sets.get(name, [])]
+
+    return (
+        of(f"{role}_pos", f"{role}_app_pos"),
+        of(f"{role}_neg", f"{role}_app_neg"),
+        of(f"{role}_hard", f"{role}_app_hard"),
+    )
 
 
 def ahead[T](draw: Callable[[], T], count: int) -> Iterator[T]:
@@ -349,12 +363,14 @@ def train(
     schedule = torch.optim.lr_scheduler.LambdaLR(
         optimiser, lambda step: final + (1 - final) * 0.5 * (1 + math.cos(math.pi * step / spec["steps"]))
     )
-    positives = sets["train_pos"] + sets.get(BOARD_SET, [])
-    hard = sets.get("train_hard", []) + sets.get(BOARD_HARD_SET, [])
-    windows = Windows(positives, sets["train_neg"], cfg, rng, hard, f0_hz, sets.get("train_noise"))
+    train_pos, train_neg, train_hard = role_sets(sets, "train")
+    positives = train_pos + sets.get(BOARD_SET, [])
+    hard = train_hard + sets.get(BOARD_HARD_SET, [])
+    windows = Windows(positives, train_neg, cfg, rng, hard, f0_hz, sets.get("train_noise"))
     mean_t, std_t = torch.tensor(mean, device=device)[:, None], torch.tensor(std, device=device)[:, None]
-    val_pos = held(sets["val_pos"], mean, std, device)
-    val_neg = held(sets["val_neg"] + sets.get("val_hard", []), mean, std, device)
+    val_pos, val_neg, val_hard = role_sets(sets, "val")
+    val_pos = held(val_pos, mean, std, device)
+    val_neg = held(val_neg + val_hard, mean, std, device)
     val_noise = held(sets["val_noise"], mean, std, device) if "val_noise" in sets else None
     history, losses, side = [], [], []
     print(coverage(cfg, windows) + (side_coverage(cfg, sentences) if sentences else ""), flush=True)
@@ -459,6 +475,9 @@ def main(argv: list[str] | None = None) -> int:
         for name, (positive, dtype) in SETS.items()
         if name not in OPTIONAL or set_folder(paths, cfg, name).exists()
     }
+    for name in (n for n in APP_SETS if (root / n).exists()):
+        dtype = cfg["simulate"]["train_dtype"] if name.startswith("train") else "float32"
+        sets[name] = load_set(root / name, name.endswith("_pos"), around, dtype, resident=name.startswith("train"))
     for name, rows in board_rows(cfg, paths).items():
         board, dtype = root / name, cfg["simulate"]["train_dtype"]
         if rows and not board_built_as(board, device_of(cfg), rows, cfg["split"]["board"], dtype):
@@ -478,8 +497,8 @@ def main(argv: list[str] | None = None) -> int:
     threshold = stats["kept"]["threshold"]
     report = {"val": stats["kept"], "history": history}
     for name in ("val", "test"):
-        pos = sets.get(f"{name}_pos", [])
-        negatives = sets[f"{name}_neg"] + sets.get(f"{name}_hard", [])
+        pos, negatives, hard = role_sets(sets, name)
+        negatives += hard
         result = sweep(model, pos, negatives, stats["mean"], stats["std"], cfg, device)
         k = int(np.argmin(np.abs(result.thresholds - threshold)))
         report[name] = {

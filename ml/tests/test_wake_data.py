@@ -452,3 +452,54 @@ def test_the_board_cut_labels_each_utterance_at_its_word_end_and_records_its_ses
     assert not data.board_built_as(out, device_cfg, rows, board | {"max_s": 1.0}, dtype)
     assert not data.board_built_as(out, device_cfg, [rows[0], rows[1] | {"sha256": "other"}], board, dtype)
     assert not data.board_built_as(out, device_cfg, rows, board, "float32")
+
+
+def web_clip(raw: Path, name: str, speech_s: float, silence_s: float, seed: int) -> str:
+    """A WAV of noise bursts like speech, then silence, under raw/app/w_v1/; its item."""
+    rng = np.random.default_rng(seed)
+    x = np.concatenate(
+        [
+            0.3 * rng.standard_normal(round(speech_s * grid.SAMPLE_RATE_HZ)),
+            np.zeros(round(silence_s * grid.SAMPLE_RATE_HZ)),
+        ]
+    )
+    write_wav(raw / "app" / "w_v1" / name, x)
+    return f"app/w_v1/{name}"
+
+
+def test_web_dataset_clips_take_their_role_and_phrase_kind_and_only_the_products_log_mel(tmp_path: Path) -> None:
+    cfg = load_yaml(CONFIG)
+    cfg["split"]["app"] = ["w_v1"]
+    raw = tmp_path / "raw"
+    lines = []
+    for name, speaker, role, kind, room, text, speech_s in [
+        ("spk_a/pos.wav", "spk_a", "TRAIN", "WAKE", "sr-a", cfg["word"], 0.6),
+        ("spk_a/near.wav", "spk_a", "TRAIN", "WAKE_NEAR", "sr-a", "mừng ơi", 0.6),
+        ("spk_b/pos.wav", "spk_b", "TEST", "WAKE", "sr-b", cfg["word"], 0.6),
+        ("spk_b/cmd.wav", "spk_b", "TEST", "COMMAND", "sr-b", "bật đèn", 0.6),
+        ("spk_b/mixed.wav", "spk_b", "TEST", "WAKE_NEAR", "sr-b", f"{cfg['word']} nhé", 0.6),
+    ]:
+        item = web_clip(raw, name, speech_s, 0.8, len(lines))
+        lines.append(f"{item}\t{speaker}\t{role}\tBOARD\tPHRASE\t{kind}\t{room}\t{speech_s + 0.8:.3f}\t{text}\t[]\n")
+    header = "item\tspeaker\trole\tsource\ttext_source\tkind\troom\tseconds\ttext\twords\n"
+    (raw / "app" / "w_v1.tsv").write_text(header + "".join(lines), encoding="utf-8")
+
+    files, seconds = data.app_files(cfg, raw)
+    assert sorted(files) == ["test_app_neg.txt", "test_app_pos.txt", "train_app_hard.txt", "train_app_pos.txt"], (
+        "the word is a positive, a look-alike hard, any other phrase a negative, the word among others left out"
+    )
+    (pos,) = files["train_app_pos.txt"]
+    assert pos.item.startswith("app/w_v1/spk_a/pos.wav@0.000-") and seconds[pos.item] < 0.7, "cut at its speech's end"
+    assert [pos.spk, pos.room, pos.origin] == ["spk_a", "sr-a", "board"]
+    assert [r.item for r in files["train_app_hard.txt"]] == ["app/w_v1/spk_a/near.wav"]
+    splits.write_version(tmp_path / "split", files, "# notes")
+    assert splits.check_version(tmp_path / "split") == [], "the test board feeds no learning"
+
+    out = tmp_path / "built" / "test_app_pos"
+    data.cut_app(cfg, {"raw": raw}, tmp_path / "split" / "test_app_pos.txt", out, "float32")
+    (shard,) = data.load_set(out, True, data.label_hops(cfg["train"]["label_s"]), "float32")
+    (built,) = shard.items
+    assert built["n_frames"] == len(shard.features) and built["speech_frames"][1] == built["n_frames"]
+    assert shard.labels[-1] == 1 and shard.labels[0] == 0, "labelled at the end of the word"
+    assert data.app_built_as(out, load_device(cfg["features"]), tmp_path / "split" / "test_app_pos.txt", "float32")
+    assert not data.app_built_as(out, load_device(cfg["features"]), tmp_path / "split" / "test_app_pos.txt", "float16")

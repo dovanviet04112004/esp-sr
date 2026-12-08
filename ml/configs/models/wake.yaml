@@ -77,6 +77,7 @@ split:                             # E11-T11: data/splits/wake/<version> by pyth
   val_from_test: {speech/common_voice_vi/: 0.4}   # share of its speakers moved whole into val_neg (KEHOACH 3.11)
   hard: ["\\bơi\\b", "\\bvừng\\b"]   # real near misses mined from learning: a call with "ơi", any "vừng"
   speech_commands: null            # the TTS route of KEHOACH 3.11; Speech Commands words take {dir, negatives_from, ...}
+  app: []                          # web datasets under raw/app by folder, e.g. wake_v1 (KEHOACH 3.11, 10.9)
   end_below_peak_db: 40.0          # every positive, TTS or real, ends at its last hop within this of its loudest: the
                                    #   simulation labels a clip's end, and both kinds carry silence after the word
   board:                           # eval.board.train's vad runs kept as positives (KEHOACH 3.11)

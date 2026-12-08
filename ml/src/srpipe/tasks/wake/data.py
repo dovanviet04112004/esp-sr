@@ -29,6 +29,7 @@ from srpipe.core.config import apply_overrides, data_paths, load_device, load_ya
 from srpipe.dsp.afe.chain import ChainConfig
 from srpipe.dsp.afe.vad import hangover_hops
 from srpipe.dsp.spec.mel import Mel, MelConfig
+from srpipe.dsp.spec.stft import Stft
 from srpipe.generated import afe, grid, lang_vi, listen
 from srpipe.lang import g2p
 from srpipe.lang.normalize import LangError, normalize
@@ -43,6 +44,8 @@ UNITS_TABLE = "units.json"  # beside train_neg: lang_vi units of its sentences
 BOARD_SET = "train_board"  # eval.board.train's sessions saying the word
 BOARD_HARD_SET = "train_board_hard"  # its other sessions: hard negatives
 BOARD_SHARD = "shard_00000"
+APP_PARTS = {"WAKE_NEAR": "hard"}  # web phrase kind to part; the word is pos, else neg
+APP_SETS = tuple(f"{role}_app_{part}" for role in splits.APP_ROLES for part in ("pos", "hard", "neg"))
 BOARD_CHAIN = "warm"  # chain run over a session twice, second pass kept
 IGNORED = 2  # a label no loss reads: the hop may hold the word
 HANGOVER_HOPS = hangover_hops(afe.VAD_HANGOVER_MS)
@@ -146,6 +149,37 @@ def cut_item(item: str, start_s: float, end_s: float) -> str:
 def says_word(clip: corpus.Clip, word: list[tuple[str, ...]]) -> bool:
     """Whether the clip's text holds a phrase that sounds like word (corpus.sounds), however it is spelled."""
     return corpus.says(corpus.sounds(clip.text or ""), word)
+
+
+def app_files(cfg: dict, raw: Path) -> tuple[dict[str, list[splits.Row]], dict[str, float]]:
+    """The clips of the web datasets split.app names (KEHOACH 3.11, 10.9) as <role>_app_<part> files in the role of
+    their speaker: the wake word alone a positive cut at the end of its speech, a look-alike of it a hard negative, any
+    other phrase a negative, the word among other words left out; each keeps its speaker and board as room."""
+    spec, word = cfg["split"], corpus.sounds(cfg["word"])
+    cut, reader = load_yaml(screen.CONFIG)["app"], ItemReader(raw)
+    files: dict[str, list[splits.Row]] = {}
+    seconds: dict[str, float] = {}
+    for name in spec.get("app", []):
+        for row in corpus.app_rows(raw / "app" / f"{name}.tsv"):
+            for item, text in corpus.app_clips(row, cut):
+                length = splits.clip_seconds(item, row["seconds"])
+                if corpus.sounds(text) == word:
+                    part = "pos"
+                    end = (
+                        length if "@" in item else round(speech_end_s(reader.read(item), spec["end_below_peak_db"]), 3)
+                    )
+                    if end < length:
+                        item, length = cut_item(item, 0.0, end), end
+                elif says_word(corpus.Clip(item, text=text), word):
+                    continue
+                else:
+                    part = APP_PARTS.get(row.get("kind") or "", "neg")
+                kept = splits.Row(
+                    item, row["speaker"], row.get("room") or splits.ABSENT, splits.APP_ORIGINS[row["source"]]
+                )
+                files.setdefault(f"{row['role'].lower()}_app_{part}.txt", []).append(kept)
+                seconds[item] = length
+    return dict(sorted(files.items())), seconds
 
 
 def draw_hours(clips: list[corpus.Clip], seconds: dict[str, float], hours: float, seed: int) -> list[corpus.Clip]:
@@ -419,6 +453,14 @@ Dựng bằng `python -m srpipe.tasks.wake.data split`, seed {spec["seed"]}, m�
             f" câu nào chứa\n  {held}, để phiên gần âm thu qua board đo được mô hình tổng quát hoá. `val_hard` bỏ"
             " mẩu đã có trong\n  `val_neg`, vì `val` chấm báo nhầm trên cả hai file và mỗi mẩu chỉ được đếm một lần."
         )
+    if web := spec.get("app"):
+        named = ", ".join(f"`{name}`" for name in web)
+        hard += (
+            f"\n- Dataset của hệ web {named} (KẾ HOẠCH §3.11, §10.9): mỗi mẩu ở vai của người nói trong"
+            " manifest;\n  nói đúng từ đánh thức vào `<vai>_app_pos` (cắt ở cuối tiếng nói), câu gần giống vào"
+            " `<vai>_app_hard`, câu\n  khác vào `<vai>_app_neg`, câu có từ ấy lẫn lời khác bị bỏ;"
+            " phòng là board thu mẩu."
+        )
     return f"""# wake/{spec["version"]}
 
 Dựng bằng `python -m srpipe.tasks.wake.data` (`make splits`), seed {spec["seed"]}, cấu hình mục `split` của
@@ -592,6 +634,49 @@ def cut_board(cfg: dict, paths: dict[str, Path], out: Path, rows: list[dict], po
     return f"{out}: {kept} of {runs} runs of {len(rows)} sessions kept, {masked} masked, {runs - len(items)} left out"
 
 
+def app_built_as(out: Path, device_cfg: dict, split_file: Path, dtype: str) -> bool:
+    """Whether out holds the log-mel of split_file's web clips with this config and features' dtype."""
+    if not (out / "manifest.yaml").exists():
+        return False
+    body = yaml.safe_load((out / "manifest.yaml").read_text(encoding="utf-8"))
+    return [body.get("config"), body.get("split"), body.get("dtype")] == [
+        device_cfg,
+        splits.sha256_of(split_file),
+        dtype,
+    ]
+
+
+def cut_app(cfg: dict, paths: dict[str, Path], split_file: Path, out: Path, dtype: str) -> str:
+    """A split file of web dataset clips as one shard. A board recorded each after its own chain, so only the product's
+    log-mel runs over it, no simulation (KEHOACH 3.11); its speech spans the hops within split.end_below_peak_db of its
+    loudest."""
+    device_cfg = load_device(cfg["features"])
+    mel, reader = Mel(MelConfig(**device_cfg["features"])), ItemReader(paths["raw"])
+    features, items, offset = [], [], 0
+    for row in splits.read_split(split_file):
+        x = reader.read(row.item).astype(np.float32)
+        hops = len(x) // grid.HOP_SAMPLES
+        stft = Stft()
+        heard = [mel.log(stft.analyze(hop)) for hop in x[: hops * grid.HOP_SAMPLES].reshape(hops, grid.HOP_SAMPLES)]
+        active = np.flatnonzero(room.active_hops(x, cfg["split"]["end_below_peak_db"]))
+        speech = [int(active[0]), int(active[-1]) + 1] if len(active) else [0, hops]
+        items.append(
+            {"item": row.item, "spk": row.spk, "room": row.room, "origin": row.origin}
+            | {"frame_offset": offset, "n_frames": hops, "speech_frames": speech}
+        )
+        features.append(np.asarray(heard, dtype=np.float32).reshape(hops, mel.cfg.n_bands))
+        offset += hops
+    out.mkdir(parents=True, exist_ok=True)
+    np.save(out / f"{BOARD_SHARD}.features.npy", np.concatenate(features).astype(dtype))
+    lines = "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items)
+    (out / f"{BOARD_SHARD}.items.jsonl").write_text(lines, encoding="utf-8")
+    names = [f"{BOARD_SHARD}.features.npy", f"{BOARD_SHARD}.items.jsonl"]
+    head = {"config": device_cfg, "split": splits.sha256_of(split_file), "dtype": dtype}
+    head["sha256"] = {n: splits.sha256_of(out / n) for n in names}
+    (out / "manifest.yaml").write_text(yaml.safe_dump(head, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return f"{out}: {len(items)} web clips, {offset} hops"
+
+
 def simulate(cfg: dict, paths: dict[str, Path]) -> None:
     """Every file of the split through the board simulation into processed/wake/<split>/<file>, smallest first,
     each as many passes as simulate.repeats asks, train's features stored as simulate.train_dtype and the rest in
@@ -604,6 +689,10 @@ def simulate(cfg: dict, paths: dict[str, Path]) -> None:
         out = paths["processed"] / "wake" / spec["split"] / split_file.stem
         repeats = spec["repeats"].get(split_file.stem, 1)
         dtype = spec.get("train_dtype", "float32") if split_file.stem.startswith("train") else "float32"
+        if split_file.stem in APP_SETS:
+            done = app_built_as(out, device_cfg, split_file, dtype)
+            print(f"{out}: already built" if done else cut_app(cfg, paths, split_file, out, dtype), flush=True)
+            continue
         if built_as(out, device_cfg, split_file, repeats, dtype):
             print(f"{out}: already built", flush=True)
             continue
@@ -922,6 +1011,9 @@ def cut_split(cfg: dict, paths: dict[str, Path]) -> int:
         seconds |= real
         seconds |= {synth_item(f, c): c.get("cut_s", c["seconds"]) for f, clips in manifests.items() for c in clips}
         files = build(cfg, public, seconds, manifests, tuple(real))
+        web, lengths = app_files(cfg, paths["raw"])
+        files |= web
+        seconds |= lengths
     out = paths["splits"] / "wake" / cfg["split"]["version"]
     splits.write_version(out, files, notes(cfg, files, seconds))
     problems = splits.check_version(out)
