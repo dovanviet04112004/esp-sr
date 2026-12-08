@@ -37,6 +37,20 @@ export function takenAt(capture: Capture, receivedAt: Date): { at: Date | null; 
   return { at: new Date(receivedAt.getTime() - (capture.sentUptimeMs - capture.uptimeMs)), clock: "RECEIVED" };
 }
 
+/** The vision image that ran detect on a capture: changing it always restarts the board, so a capture sent in the run
+ *  it was taken in ran the version the board reports now; one sent from a later run takes a capture of its own run's,
+ *  else stays unknown (KEHOACH 10.5). */
+async function visionAt(tx: Prisma.TransactionClient, name: CaptureName, capture: Capture): Promise<string | null> {
+  if (capture.sentBoot === capture.boot) {
+    return (await tx.device.findUnique({ where: { deviceId: name.deviceId }, select: { visionVersion: true } }))?.visionVersion ?? null;
+  }
+  const sameRun = await tx.capture.findFirst({
+    where: { deviceId: name.deviceId, boot: name.boot, visionVersion: { not: null } },
+    select: { visionVersion: true },
+  });
+  return sameRun?.visionVersion ?? null;
+}
+
 /** Every picture runs detect, so a DETECT that firmware left on its card is a PHOTO (KEHOACH 10.6). */
 export function modeOf(mode: Capture["mode"]): CaptureMode {
   return mode === "JOURNAL" ? "JOURNAL" : "PHOTO";
@@ -263,6 +277,7 @@ export class CaptureIntake {
         ((await tx.deviceOwnership.count({ where: { deviceId: name.deviceId } })) === 0
           ? await tx.device.findUnique({ where: { deviceId: name.deviceId }, select: { ownerId: true } })
           : null);
+      const vision = detections ? await visionAt(tx, name, capture) : null;
       const created = await tx.capture.create({
         data: {
           ...key,
@@ -283,6 +298,7 @@ export class CaptureIntake {
           width: detections?.width ?? null,
           height: detections?.height ?? null,
           detectMs: detections?.detectMs ?? null,
+          visionVersion: vision,
           sensors: sensors ? (sensors as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
           ...fix,
           receivedAt,

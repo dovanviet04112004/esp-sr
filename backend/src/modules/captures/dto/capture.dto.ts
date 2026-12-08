@@ -15,6 +15,8 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const LABEL = /^[^\u0000-\u001f,]{1,31}$/;
 // The web sends the names whose Vietnamese label holds the typed text; a model with more classes is cut here.
 const LABELS_MAX = 100;
+// A vision version as heartbeat.schema.json allows one.
+const VISION_VERSION = /^[0-9A-Za-z._+-]{1,32}$/;
 
 function listOf({ value }: { value: unknown }): unknown {
   return typeof value === "string" ? value.split(",").filter((one) => one !== "") : value;
@@ -36,8 +38,8 @@ export class CaptureFilterDto {
   @ApiPropertyOptional({
     type: String,
     description:
-      "Tên lớp, cách nhau bằng dấu phẩy, mà web thấy nhãn tiếng Việt của chúng khớp chữ tìm: lần chụp có một trong các lớp ấy cũng khớp. " +
-      "api không giữ bảng nhãn (KẾ HOẠCH §10.12)",
+      "Tên lớp, cách nhau bằng dấu phẩy, mà web thấy nhãn tiếng Việt của chúng (GET /detect-labels) khớp chữ tìm: lần chụp có một trong " +
+      "các lớp ấy cũng khớp (KẾ HOẠCH §10.12)",
     example: "person,teddy bear",
   })
   @IsOptional()
@@ -61,6 +63,11 @@ export class CaptureFilterDto {
   @IsOptional()
   @Matches(LABEL)
   label?: string;
+
+  @ApiPropertyOptional({ description: "Chỉ lần chụp do phiên bản ảnh thị giác này nhận diện", example: "vis-238be802" })
+  @IsOptional()
+  @Matches(VISION_VERSION)
+  vision?: string;
 
   @ApiPropertyOptional({ description: "Ngày đầu, theo múi giờ của hệ, đọc trên giờ chụp (không rõ thì giờ nhận)", example: "2026-12-01" })
   @IsOptional()
@@ -163,6 +170,13 @@ export class CaptureView {
 
   @ApiPropertyOptional({ nullable: true, description: "detect mất bao lâu trên board, ms", example: 1840 })
   detectMs!: number | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: "Phiên bản ảnh thị giác đã nhận diện; trống khi detect không chạy hay lần gửi bù không biết chắc",
+    example: "vis-238be802",
+  })
+  visionVersion!: string | null;
 
   @ApiProperty({ type: [CaptureBoxView], description: "Các khung detect tìm thấy, điểm cao trước" })
   boxes!: CaptureBoxView[];
@@ -286,6 +300,14 @@ export class CaptureCountsView {
     example: { person: 9, cup: 2 },
   })
   labels!: Record<string, number>;
+
+  @ApiProperty({
+    type: "object",
+    additionalProperties: { type: "integer" },
+    description: "Số lần chụp của mỗi phiên bản ảnh thị giác, theo các bộ lọc khác; không gồm lần chụp chưa rõ phiên bản",
+    example: { "vis-238be802": 35 },
+  })
+  versions!: Record<string, number>;
 
   @ApiProperty({ type: [CaptureBoardCountView], description: "Board có lần chụp, theo các bộ lọc khác, nhiều trước" })
   devices!: CaptureBoardCountView[];

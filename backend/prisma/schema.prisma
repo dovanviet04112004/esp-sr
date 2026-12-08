@@ -448,48 +448,51 @@ enum CaptureClock {
 /// One capture of board C, written once every part its record names is in the captures bucket (KEHOACH 10.5, 10.6).
 /// A card resend carries the same four key values; a name handed out again after a lost NVS differs in uptimeMs.
 model Capture {
-  id          String       @id @default(uuid())
-  deviceId    String
-  boot        BigInt
-  captureSeq  BigInt
-  uptimeMs    BigInt
-  mode        CaptureMode
-  takenAt     DateTime?
-  clock       CaptureClock
+  id            String       @id @default(uuid())
+  deviceId      String
+  boot          BigInt
+  captureSeq    BigInt
+  uptimeMs      BigInt
+  mode          CaptureMode
+  takenAt       DateTime?
+  clock         CaptureClock
   /// takenAt, else when the record came: the list's order and the day a filter reads
-  listedAt    DateTime
-  late        Boolean
-  imageBytes  Int
-  imageKey    String?
-  imageSha256 String?
-  noteBytes   Int
-  noteMs      Int
-  noteDropped Int
-  noteKey     String?
-  noteSha256  String?
+  listedAt      DateTime
+  late          Boolean
+  imageBytes    Int
+  imageKey      String?
+  imageSha256   String?
+  noteBytes     Int
+  noteMs        Int
+  noteDropped   Int
+  noteKey       String?
+  noteSha256    String?
   /// The note's words, for search; null until the transcribe queue hears them (KEHOACH 10.8)
-  noteText    String?
+  noteText      String?
   /// The note's words timed to the millisecond, as contracts/schema/transcript.schema.json lays them out
-  transcript  Json?
+  transcript    Json?
   /// The picture detect ran on, which the boxes' pixels belong to; null when detect did not run
-  width       Int?
-  height      Int?
-  detectMs    Int?
-  sensors     Json?
-  latE7       Int?
-  lonE7       Int?
-  receivedAt  DateTime
+  width         Int?
+  height        Int?
+  detectMs      Int?
+  /// The vision image that ran detect, as the board reports it; null when detect did not run or the version is not known
+  visionVersion String?
+  sensors       Json?
+  latE7         Int?
+  lonE7         Int?
+  receivedAt    DateTime
   /// The board's owner when the record came; a USER sees only records that carry them (KEHOACH 10.7)
-  ownerId     String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  device      Device       @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
-  detections  Detection[]
+  ownerId       String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  device        Device       @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  detections    Detection[]
 
   @@unique([deviceId, boot, captureSeq, uptimeMs])
   @@index([listedAt, id])
   @@index([deviceId, listedAt, id])
   @@index([ownerId, listedAt, id])
+  @@index([visionVersion])
 }
 
 /// One box detect found, in the width x height pixels of its capture.

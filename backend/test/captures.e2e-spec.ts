@@ -398,6 +398,36 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
     });
   });
 
+  describe("vision version", () => {
+    const record = async (boot: number, sentBoot: number, boxes = true) => {
+      const captureSeq = fresh().seq;
+      const body = recordOf(boards.mine, { boot, captureSeq, sentBoot, imageBytes: 0 }, boxes ? {} : { detections: undefined });
+      await up(boards.mine, "record", body, RX);
+      const [held] = (await capturesOf(boards.mine)).filter((one) => one.captureSeq === BigInt(captureSeq));
+      assert.ok(held, `boot ${boot} sent in ${sentBoot}`);
+      return held.visionVersion;
+    };
+
+    it("stamps the vision image that ran detect from the board's run, and lists and counts captures by it", async () => {
+      const [first, second] = [`vis-a-${run}`, `vis-b-${run}`];
+      await db.device.update({ where: { deviceId: boards.mine }, data: { visionVersion: first } });
+      assert.equal(await record(60, 60), first, "sent in its own run: the version the board reports");
+      assert.equal(await record(60, 60, false), null, "no detect, no version");
+      await db.device.update({ where: { deviceId: boards.mine }, data: { visionVersion: second } });
+      assert.equal(await record(60, 61), first, "sent from a later run: its own run's version, not the one now");
+      assert.equal(await record(59, 61), null, "a run nothing stamped stays unknown, never guessed");
+      assert.equal(await record(61, 61), second);
+      const counts = await as("owner").get(`/api/captures/counts?deviceId=${boards.mine}`);
+      assert.equal(counts.status, 200, counts.text);
+      assert.deepEqual([counts.body.versions[first], counts.body.versions[second]], [2, 1]);
+      const listed = await as("owner").get(`/api/captures?deviceId=${boards.mine}&vision=${first}`);
+      assert.equal(listed.body.total, 2);
+      assert.ok(listed.body.rows.every((row: { visionVersion: string }) => row.visionVersion === first));
+      const narrowed = await as("owner").get(`/api/captures/counts?deviceId=${boards.mine}&vision=${first}`);
+      assert.equal(narrowed.body.versions[second], 1, "the version's own counts ignore the version picked");
+    });
+  });
+
   describe("delete", () => {
     const photo = async (picture: Buffer) => {
       const name = fresh();
