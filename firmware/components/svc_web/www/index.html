@@ -1217,8 +1217,10 @@ function renderPeople(people) {
   show("workPart", Boolean(work));
   show("noWork", !work);
   if (!work) return;
-  $("workSize").textContent = "Mỗi người đọc " + work.phrases + " câu × " + work.styles + " kiểu × " + work.takes + " lần = "
-    + work.phrases * work.styles * work.takes + " lần thu";
+  const near = work.near || 0;
+  $("workSize").textContent = "Mỗi người đọc " + work.phrases + " câu × " + work.styles + " kiểu × " + work.takes + " lần"
+    + (near ? " + " + near + " câu gần giống câu đánh thức, mỗi câu một lần" : "") + " = "
+    + (work.phrases * work.styles * work.takes + near) + " lần thu";
   const list = $("people");
   list.replaceChildren();
   if (people.length === 0) {
