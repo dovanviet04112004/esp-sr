@@ -19,7 +19,8 @@ import cookieParser from "cookie-parser";
 import type { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 
-import { API_AUTH } from "./common/decorators/api-docs.decorator.js";
+import { API_AUTH, errorDoc } from "./common/decorators/api-docs.decorator.js";
+import { HEAVY_KEY } from "./common/decorators/heavy.decorator.js";
 import { PUBLIC_KEY } from "./common/decorators/public.decorator.js";
 import { PUBLISHER_KEY } from "./common/decorators/publisher.decorator.js";
 import { ROLES_KEY } from "./common/decorators/roles.decorator.js";
@@ -32,6 +33,7 @@ import { FeedAdapter } from "./modules/realtime/realtime.gateway.js";
 import { DOCS_COOKIE, DOCS_SESSION_TTL_S, REFRESH_COOKIE } from "./modules/auth/auth.types.js";
 
 export const API_PREFIX = "api";
+const ERROR_BODY_REF = "#/components/schemas/ErrorBody";
 export const DOCS_PATH = `${API_PREFIX}/docs`;
 
 /** Every tag a controller may carry and what it groups, in Vietnamese like the rest of the reference (KEHOACH 4.10). */
@@ -113,6 +115,7 @@ interface Access {
   publisher: boolean;
   roles?: string[];
   scoped: boolean;
+  heavy: boolean;
 }
 
 // What the global guards will ask of each handler, keyed by the operationId Swagger derives: Class_method.
@@ -130,6 +133,7 @@ function accessByOperation(app: INestApplication): Map<string, Access> {
           publisher: read<boolean>(PUBLISHER_KEY, method, cls) === true,
           roles: read<string[]>(ROLES_KEY, method, cls),
           scoped: read<object>(SCOPED_KEY, method, cls) !== undefined,
+          heavy: Reflect.getMetadata(HEAVY_KEY, method) === true,
         });
       }
     }
@@ -145,7 +149,8 @@ function callersOf(access: Access | undefined, cookie: boolean): string {
     return cookie ? "Trình duyệt mang cookie làm mới." : "Công khai: không cần đăng nhập.";
   }
   const who = access?.roles?.length ? `Vai: ${access.roles.join(", ")}.` : "Mọi vai đã đăng nhập.";
-  return access?.scoped ? `${who} USER chỉ với board của mình.` : who;
+  const scoped = access?.scoped ? `${who} USER chỉ với board của mình.` : who;
+  return access?.heavy ? `${scoped} Route nặng: số lần gọi mỗi phút có hạn riêng.` : scoped;
 }
 
 // Security and the callers line come from the guards' own metadata, so the reference cannot drift from them.
@@ -166,6 +171,14 @@ function annotated(document: OpenAPIObject, access: Map<string, Access>): OpenAP
           : [{ [API_AUTH.user]: [] }];
       const callers = callersOf(held, cookie);
       operation.description = operation.description ? `**${callers}**\n\n${operation.description}` : `**${callers}**`;
+      // RateGuard answers every signed-in operation, so the reference says so without each controller repeating it.
+      if (!held?.open && !held?.publisher && !operation.responses[HttpStatus.TOO_MANY_REQUESTS]) {
+        const { description, example } = errorDoc(HttpStatus.TOO_MANY_REQUESTS);
+        operation.responses[HttpStatus.TOO_MANY_REQUESTS] = {
+          description,
+          content: { "application/json": { schema: { $ref: ERROR_BODY_REF }, example } },
+        };
+      }
       for (const [status, held] of Object.entries(operation.responses)) {
         const answer = held as ResponseObject;
         const media = answer.content?.["application/json"];

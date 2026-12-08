@@ -147,6 +147,9 @@ export const envSchema = z
     LOGIN_LOCK_AFTER: z.coerce.number().int().min(3).max(100).default(10),
     LOGIN_LOCK_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
     LOGIN_IP_MISSES: z.coerce.number().int().min(3).default(50),
+    // Requests one signed-in account may send a minute, and calls of each @Heavy() route apart (KEHOACH 10.14).
+    RATE_ACCOUNT_PER_MINUTE: z.coerce.number().int().min(60).default(600),
+    RATE_HEAVY_PER_MINUTE: z.coerce.number().int().min(5).default(60),
     // Traefik stands in front, so the client's address is one hop back.
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(4).default(0),
     API_DOCS: z.enum(["open", "admin", "off"]).optional(),

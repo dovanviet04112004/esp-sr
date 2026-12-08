@@ -1037,8 +1037,10 @@ backend-test: ## Run the api's e2e suites on their own database and Redis db bes
 	  "psql -U \"\$$POSTGRES_USER\" -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname = '$$db'\" | grep -q 1 \
 	  || createdb -U \"\$$POSTGRES_USER\" '$$db'"
 	# The suites feed the bridge themselves; a live link would race the deployed api for svc-api's session.
-	# The upload ceilings are CI's, so the e2e tries them without a file of gigabytes.
+	# The upload ceilings and rate limits are CI's: the e2e tries the ceilings without a file of gigabytes, and the suites
+	# call faster than any person, the rate suite with its own low limits.
 	cd backend && set -a && . ./.env && set +a && unset MQTT_URL && export PACKAGE_MAX_BYTES=4194304 IMPORT_MAX_BYTES=4194304 \
+	  RATE_ACCOUNT_PER_MINUTE=1000000 RATE_HEAVY_PER_MINUTE=1000000 \
 	  DATABASE_URL="$(E2E_DATABASE_URL)" REDIS_URL="$(E2E_REDIS_URL)" && npx prisma migrate deploy && npm run test:e2e
 
 .PHONY: worker worker-test

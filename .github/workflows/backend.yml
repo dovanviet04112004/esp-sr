@@ -59,6 +59,9 @@ jobs:
       # A package past 4 MiB is refused, so the e2e tries the ceilings without a file of gigabytes.
       PACKAGE_MAX_BYTES: "4194304"
       IMPORT_MAX_BYTES: "4194304"
+      # The suites call faster than any person; the rate suite sets its own low limits.
+      RATE_ACCOUNT_PER_MINUTE: "1000000"
+      RATE_HEAVY_PER_MINUTE: "1000000"
 
     steps:
       - uses: actions/checkout@v4

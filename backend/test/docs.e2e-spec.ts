@@ -137,6 +137,14 @@ describe("api reference (e2e)", () => {
     assert.deepEqual(doc.paths["/api/releases"]?.get?.security, [{ bearer: [] }]);
   });
 
+  it("lists the rate guard's answer on every signed-in operation and names the heavy ones", () => {
+    const limited = (path: string) => doc.paths[path]?.get?.responses?.["429"]?.content?.["application/json"]?.example?.message;
+    assert.equal(limited("/api/auth/me"), "RATE_LIMITED");
+    assert.equal(limited("/api/health"), undefined, "a caller without a token is Traefik's to limit");
+    assert.match(doc.paths["/api/search"]?.get?.description ?? "", /Route nặng/);
+    assert.doesNotMatch(doc.paths["/api/auth/me"]?.get?.description ?? "", /Route nặng/);
+  });
+
   it("catches a reference that breaks each rule", () => {
     const broken = structuredClone(doc);
     const health = broken.paths["/api/health"]?.get;

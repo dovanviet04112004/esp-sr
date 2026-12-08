@@ -46,8 +46,10 @@ const ERRORS: Partial<Record<HttpStatus, ErrorDoc>> = {
     code: "ALIGN_FAILED",
   },
   [HttpStatus.TOO_MANY_REQUESTS]: {
-    meaning: "AUTH_LOCKED: tên đăng nhập này sai quá nhiều lần, chờ rồi thử lại; RATE_LIMITED: địa chỉ này thử quá nhiều tên",
-    code: "AUTH_LOCKED",
+    meaning:
+      "RATE_LIMITED: tài khoản đã gửi quá số request cho phép trong phút này, hay quá hạn riêng của route nặng; header Retry-After " +
+      "ghi số giây phải chờ. Ở đăng nhập: AUTH_LOCKED khi tên đăng nhập sai quá nhiều lần, RATE_LIMITED khi địa chỉ thử quá nhiều tên",
+    code: "RATE_LIMITED",
   },
   [HttpStatus.SERVICE_UNAVAILABLE]: {
     meaning: "DEPENDENCY_DOWN: một dịch vụ api cần không trả lời",
@@ -55,24 +57,23 @@ const ERRORS: Partial<Record<HttpStatus, ErrorDoc>> = {
   },
 };
 
+/** What an error answer means and its example in the ErrorBody shape, path left for the reference builder to fill. */
+export function errorDoc(status: HttpStatus): { description: string; example: ErrorBody } {
+  const known = ERRORS[status];
+  return {
+    description: known?.meaning ?? HttpStatus[status],
+    example: {
+      statusCode: status,
+      message: known?.code ?? HttpStatus[status],
+      ...(known?.fields ? { fields: known.fields } : {}),
+      path: "",
+      ts: "2026-12-03T03:15:42.120Z",
+    },
+  };
+}
+
 /** Document the error answers of a controller, or of one handler, each in the ErrorBody shape with its own example;
  *  the reference builder fills in the example's path. */
 export function ApiErrors(...statuses: HttpStatus[]): ReturnType<typeof applyDecorators> {
-  return applyDecorators(
-    ...statuses.map((status) => {
-      const known = ERRORS[status];
-      return ApiResponse({
-        status,
-        type: ErrorBody,
-        description: known?.meaning ?? HttpStatus[status],
-        example: {
-          statusCode: status,
-          message: known?.code ?? HttpStatus[status],
-          ...(known?.fields ? { fields: known.fields } : {}),
-          path: "",
-          ts: "2026-12-03T03:15:42.120Z",
-        },
-      });
-    }),
-  );
+  return applyDecorators(...statuses.map((status) => ApiResponse({ status, type: ErrorBody, ...errorDoc(status) })));
 }

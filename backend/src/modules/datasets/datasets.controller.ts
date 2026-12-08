@@ -3,6 +3,7 @@ import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger"
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
+import { Heavy } from "../../common/decorators/heavy.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -45,6 +46,7 @@ export class DatasetsController {
     return this.datasets.counts();
   }
 
+  @Heavy()
   @Post("preview")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

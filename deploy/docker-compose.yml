@@ -159,6 +159,9 @@ services:
       SAMPLE_ACCEPT_CER: ${SAMPLE_ACCEPT_CER:-0.2}
       SAMPLE_REJECT_CER: ${SAMPLE_REJECT_CER:-0.5}
       CAPTURE_ANSWER_SECONDS: ${CAPTURE_ANSWER_SECONDS:-15}
+      # Requests per signed-in account a minute, and per heavy route apart (KEHOACH 10.14).
+      RATE_ACCOUNT_PER_MINUTE: ${RATE_ACCOUNT_PER_MINUTE:-600}
+      RATE_HEAVY_PER_MINUTE: ${RATE_HEAVY_PER_MINUTE:-60}
       # Days the month-split tables keep their rows, and how often expired months are dropped (KEHOACH 10.5).
       TELEMETRY_KEEP_DAYS: ${TELEMETRY_KEEP_DAYS:-90}
       EVENT_KEEP_DAYS: ${EVENT_KEEP_DAYS:-90}

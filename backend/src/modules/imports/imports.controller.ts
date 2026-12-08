@@ -4,6 +4,7 @@ import type { Request } from "express";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
 import { AuditedInService } from "../../common/decorators/audited.decorator.js";
+import { Heavy } from "../../common/decorators/heavy.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -51,6 +52,7 @@ export class ImportsController {
     return this.imports.counts();
   }
 
+  @Heavy()
   @Get("notes/count")
   @ApiOperation({
     summary: "Đếm lời ghi chú nhật ký mà Đóng gói ghi chú sẽ lấy theo bộ lọc của trang Nhật ký, và số bị bỏ vì chưa có chữ hay chỉ có chữ máy nghe",
@@ -62,6 +64,7 @@ export class ImportsController {
     return this.imports.noteCount(query, viewer);
   }
 
+  @Heavy()
   @Post("notes")
   @AuditedInService()
   @ApiOperation({

@@ -2,6 +2,7 @@ import { Controller, Get, HttpStatus, Query } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
+import { Heavy } from "../../common/decorators/heavy.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import { SearchQueryDto, SearchReplyView } from "./dto/search.dto.js";
 import { SearchService, type Found } from "./search.service.js";
@@ -12,6 +13,7 @@ import { SearchService, type Found } from "./search.service.js";
 export class SearchController {
   constructor(private readonly search: SearchService) {}
 
+  @Heavy()
   @Get()
   @ApiOperation({
     summary: "Mọi bản ghi người gọi mở được mà chữ tìm khớp: board, bộ lệnh, tài khoản, job, lượt huấn luyện, ảnh",
