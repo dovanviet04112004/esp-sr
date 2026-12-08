@@ -48,6 +48,7 @@ model User {
   worksGiven   BoardWork[]              @relation("WorksGiven")
   worksClosed  BoardWork[]              @relation("WorksClosed")
   packages     DetectPackage[]          @relation("PackagesUploaded")
+  detectLabels DetectLabel[]            @relation("DetectLabelsEdited")
   imports      ImportBatch[]            @relation("ImportsMade")
 }
 
@@ -848,8 +849,8 @@ model ImportBatch {
 /// A detect package a training place uploaded as one zip, model.pt and data/ (KEHOACH 3.18, 10.9); its zip and the
 /// manifest the worker reads live in the models bucket, and it is never changed or deleted, so a run finds its package.
 model DetectPackage {
-  id            String   @id @default(uuid())
-  name          String   @unique
+  id            String        @id @default(uuid())
+  name          String        @unique
   objectKey     String
   sha256        String
   sizeBytes     BigInt
@@ -859,10 +860,34 @@ model DetectPackage {
   /// Images of train, val and test, as {"train": n, "val": n, "test": n}
   images        Json
   createdById   String?
-  createdAt     DateTime @default(now())
-  createdBy     User?    @relation("PackagesUploaded", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime      @default(now())
+  createdBy     User?         @relation("PackagesUploaded", fields: [createdById], references: [id], onDelete: SetNull)
+  labels        DetectLabel[]
 
   @@index([createdAt, id])
+}
+
+/// Where a detect class's Vietnamese label came from (KEHOACH 10.9)
+enum DetectLabelSource {
+  /// The 80 COCO classes, reviewed by hand
+  BUILTIN
+  /// names_vi of an uploaded package's data.yaml
+  PACKAGE
+  /// Written on the web
+  PERSON
+}
+
+/// The Vietnamese label of a detect class, one row a class name for every model (KEHOACH 10.9)
+model DetectLabel {
+  /// The class name as the model writes it and boards report it
+  name        String            @id
+  label       String
+  source      DetectLabelSource
+  packageId   String?
+  updatedById String?
+  updatedAt   DateTime          @updatedAt
+  package     DetectPackage?    @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  updatedBy   User?             @relation("DetectLabelsEdited", fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 /// A dataset the web froze in one press from a filter over accepted samples, never edited (KEHOACH 10.9); its manifest

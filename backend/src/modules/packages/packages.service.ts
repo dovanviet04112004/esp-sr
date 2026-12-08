@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 
-import { BadRequestException, ConflictException, Injectable, PayloadTooLargeException, ServiceUnavailableException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  PayloadTooLargeException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { Prisma } from "@prisma/client";
+import { DetectLabelSource, Prisma } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -13,7 +20,7 @@ import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
-import type { ListPackagesDto, PackageView } from "./dto/package.dto.js";
+import type { DetectLabelsView, ListPackagesDto, PackageLabelDto, PackageLabelsView, PackageView } from "./dto/package.dto.js";
 
 export const PACKAGE_BUCKET = "models";
 // The worker reads <name>.json here, and every zip sits here under its package's id (KEHOACH 10.9).
@@ -28,6 +35,8 @@ type Held = Prisma.DetectPackageGetPayload<{ include: { createdBy: { select: { n
 
 interface Checked {
   classes: string[];
+  /** names_vi in class order, or null when data.yaml has none. */
+  labels: string[] | null;
   images: { train: number; val: number; test: number };
   unpackedBytes: number;
 }
@@ -76,15 +85,24 @@ function flowList(text: string): string[] | null {
   return names.length > 0 && names.every((one): one is string => one !== null) ? names : null;
 }
 
-/** The class names of a data.yaml in class order: a block list, a flow list, or a map of 0..n-1 to names; null when the
- *  file holds none of the three, as Ultralytics writes them. */
-export function classNamesOf(yaml: string): string[] | null {
+function keyLine(key: string): RegExp {
+  return new RegExp(`^${key}\\s*:`);
+}
+
+/** Whether data.yaml names this top-level key at all. */
+export function hasKey(yaml: string, key: string): boolean {
+  return yaml.replaceAll("\r", "").split("\n").some((line) => keyLine(key).test(line));
+}
+
+/** The list under a top-level key of a data.yaml in class order, names or names_vi: a block list, a flow list, or a map
+ *  of 0..n-1 to names; null when the key holds none of the three, as Ultralytics writes them. */
+export function classListOf(yaml: string, key: string): string[] | null {
   const lines = yaml.replaceAll("\r", "").split("\n");
-  const at = lines.findIndex((line) => /^names\s*:/.test(line));
+  const at = lines.findIndex((line) => keyLine(key).test(line));
   if (at < 0) {
     return null;
   }
-  const inline = (lines[at] ?? "").replace(/^names\s*:/, "").trim();
+  const inline = (lines[at] ?? "").replace(keyLine(key), "").trim();
   if (inline.startsWith("[")) {
     return flowList(inline);
   }
@@ -120,6 +138,13 @@ export function classNamesOf(yaml: string): string[] | null {
   }
   const ordered = Array.from({ length: byIndex.size }, (_, index) => byIndex.get(index));
   return byIndex.size > 0 && list.length === 0 && ordered.every((one): one is string => one !== undefined) ? ordered : null;
+}
+
+function labelsOf(checked: Checked, packageId: string): Prisma.DetectLabelCreateManyInput[] {
+  return checked.classes.flatMap((name, at) => {
+    const label = checked.labels?.[at]?.trim() ?? "";
+    return label === "" ? [] : [{ name, label, source: DetectLabelSource.PACKAGE, packageId }];
+  });
 }
 
 function filesUnder(entries: ZipEntry[], prefix: string): number {
@@ -187,20 +212,26 @@ export class PackagesService {
     let checked: Checked;
     try {
       checked = await this.checked(key, sizeBytes, maxBytes);
-      made = await this.db.detectPackage
-        .create({
-          data: {
-            id,
-            name,
-            objectKey: key,
-            sha256: sent.sha256(),
-            sizeBytes: BigInt(sizeBytes),
-            unpackedBytes: BigInt(checked.unpackedBytes),
-            classes: checked.classes,
-            images: checked.images,
-            createdById: viewer.userId,
-          },
-          include: { createdBy: { select: { name: true } } },
+      const labels = labelsOf(checked, id);
+      made = await this.db
+        .$transaction(async (tx) => {
+          const row = await tx.detectPackage.create({
+            data: {
+              id,
+              name,
+              objectKey: key,
+              sha256: sent.sha256(),
+              sizeBytes: BigInt(sizeBytes),
+              unpackedBytes: BigInt(checked.unpackedBytes),
+              classes: checked.classes,
+              images: checked.images,
+              createdById: viewer.userId,
+            },
+            include: { createdBy: { select: { name: true } } },
+          });
+          // One label a class name for every model, so a package fills only the names still without one.
+          await tx.detectLabel.createMany({ data: labels, skipDuplicates: true });
+          return row;
         })
         .catch((error: unknown) => {
           if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -245,23 +276,79 @@ export class PackagesService {
     if (!laidOut || !yaml) {
       throw new BadRequestException("PACKAGE_LAYOUT");
     }
-    let classes: string[] | null;
+    let text: string;
     try {
-      classes = classNamesOf((await zipEntryBytes(this.minio, PACKAGE_BUCKET, key, yaml, YAML_MAX_BYTES)).toString("utf8"));
+      text = (await zipEntryBytes(this.minio, PACKAGE_BUCKET, key, yaml, YAML_MAX_BYTES)).toString("utf8");
     } catch (error) {
       if (error instanceof NotZipError) {
         throw new BadRequestException("PACKAGE_NAMES");
       }
       throw error;
     }
+    const classes = classListOf(text, "names");
     if (!classes) {
       throw new BadRequestException("PACKAGE_NAMES");
     }
+    const labels = hasKey(text, "names_vi") ? classListOf(text, "names_vi") : null;
+    if (hasKey(text, "names_vi") && (labels === null || labels.length !== classes.length)) {
+      throw new BadRequestException("PACKAGE_NAMES_VI");
+    }
     return {
       classes,
+      labels,
       images: { train: filesUnder(entries, "data/images/train/"), val: filesUnder(entries, "data/images/val/"), test: filesUnder(entries, "data/images/test/") },
       unpackedBytes: entries.reduce((sum, entry) => sum + entry.sizeBytes, 0),
     };
+  }
+
+  /** Every class's Vietnamese label, for the web to show and search classes by. */
+  async labels(): Promise<DetectLabelsView> {
+    const rows = await this.db.detectLabel.findMany({ orderBy: { name: "asc" }, select: { name: true, label: true, source: true } });
+    return { rows };
+  }
+
+  /** One package's classes in data.yaml's order with the label each has now. */
+  async packageLabels(id: string): Promise<PackageLabelsView> {
+    const held = await this.db.detectPackage.findUnique({ where: { id }, select: { classes: true } });
+    if (!held) {
+      throw new NotFoundException("PACKAGE_NOT_FOUND");
+    }
+    const found = await this.db.detectLabel.findMany({ where: { name: { in: held.classes } } });
+    const byName = new Map(found.map((one) => [one.name, one]));
+    return { rows: held.classes.map((name) => ({ name, label: byName.get(name)?.label ?? null, source: byName.get(name)?.source ?? null })) };
+  }
+
+  /** Write the labels a person gave a package's classes; a blank one takes the label off, so the web shows the name. */
+  async setLabels(id: string, labels: PackageLabelDto[], viewer: Viewer): Promise<PackageLabelsView> {
+    const held = await this.db.detectPackage.findUnique({ where: { id }, select: { classes: true, name: true } });
+    if (!held) {
+      throw new NotFoundException("PACKAGE_NOT_FOUND");
+    }
+    const classes = new Set(held.classes);
+    const unknown = labels.find((one) => !classes.has(one.name));
+    if (unknown) {
+      throw new BadRequestException({ message: "PACKAGE_CLASS_UNKNOWN", fields: [unknown.name] });
+    }
+    const set = labels.filter((one) => one.label.trim() !== "");
+    const cleared = labels.filter((one) => one.label.trim() === "").map((one) => one.name);
+    await this.db.$transaction([
+      ...set.map((one) =>
+        this.db.detectLabel.upsert({
+          where: { name: one.name },
+          create: { name: one.name, label: one.label.trim(), source: DetectLabelSource.PERSON, packageId: id, updatedById: viewer.userId },
+          update: { label: one.label.trim(), source: DetectLabelSource.PERSON, packageId: id, updatedById: viewer.userId },
+        }),
+      ),
+      this.db.detectLabel.deleteMany({ where: { name: { in: cleared } } }),
+    ]);
+    await this.audit.record({
+      actorId: viewer.userId,
+      action: AUDIT_ACTIONS.PACKAGE_LABELS,
+      subject: AUDIT_SUBJECTS.PACKAGE,
+      subjectId: id,
+      meta: { name: held.name, set: set.length, cleared: cleared.length },
+    });
+    return this.packageLabels(id);
   }
 
   // The worker finds a package by name; a manifest that cannot be written takes the row back with it.

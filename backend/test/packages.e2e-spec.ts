@@ -152,6 +152,7 @@ describe("detect packages uploaded as a zip (e2e)", () => {
   });
 
   after(async () => {
+    await db.detectLabel.deleteMany({ where: { name: { contains: run } } });
     const rows = await db.detectPackage.findMany({ where: { name: { in: made } } });
     await minio.remove(PACKAGE_BUCKET, [...rows.map((one) => one.objectKey), ...made.map((name) => `${PACKAGE_PREFIX}/${name}.json`)]);
     await db.detectPackage.deleteMany({ where: { name: { in: made } } });
@@ -207,6 +208,8 @@ describe("detect packages uploaded as a zip (e2e)", () => {
       ["bomb", zipOf(packageOf(BLOCK_YAML, [{ name: "data/zeros.bin", data: Buffer.alloc(5 * 1024 * 1024), deflate: true }])), "PACKAGE_UNSAFE"],
       ["names", zipOf(packageOf("names: 7\n")), "PACKAGE_NAMES"],
       ["holes", zipOf(packageOf("names:\n  0: person\n  2: cup\n")), "PACKAGE_NAMES"],
+      ["vi_short", zipOf(packageOf("names: [person, cup]\nnames_vi: [người]\n")), "PACKAGE_NAMES_VI"],
+      ["vi_bad", zipOf(packageOf("names: [person, cup]\nnames_vi: 3\n")), "PACKAGE_NAMES_VI"],
     ];
     for (const [suffix, body, code] of cases) {
       const sent = await upload("admin", `goi_${suffix}_${run}`, body);
@@ -218,6 +221,40 @@ describe("detect packages uploaded as a zip (e2e)", () => {
     assert.equal(huge.body.message, "BODY_TOO_LARGE");
     assert.equal(await leftovers(), before, "a refused upload leaves no zip behind");
     assert.equal(await db.detectPackage.count({ where: { name: { contains: run }, NOT: { name: { in: made } } } }), 0);
+  });
+
+  it("fills names_vi into the label table for classes still without one, and lets ADMIN and ENGINEER edit them", async () => {
+    const name = `goi_vi_${run}`;
+    made.push(name);
+    const buffalo = `buffalo_${run}`;
+    const plough = `plough_${run}`;
+    const yaml = `names:\n  0: person\n  1: ${buffalo}\n  2: ${plough}\nnames_vi:\n  0: con người\n  1: trâu\n  2: ""\n`;
+    const sent = await upload("engineer", name, zipOf(packageOf(yaml)));
+    assert.equal(sent.status, 201, sent.text);
+    const as = (who: Who) => ({
+      get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
+      put: (path: string) => request(app.getHttpServer()).put(path).set("Authorization", `Bearer ${users[who].token}`),
+    });
+    const labels = await as("user").get("/api/detect-labels");
+    assert.equal(labels.status, 200, "every role reads the labels the pages show");
+    const byName = new Map((labels.body.rows as { name: string; label: string; source: string }[]).map((one) => [one.name, one]));
+    assert.deepEqual(byName.get("person"), { name: "person", label: "người", source: "BUILTIN" }, "a package never overwrites a label");
+    assert.deepEqual(byName.get(buffalo), { name: buffalo, label: "trâu", source: "PACKAGE" });
+    assert.equal(byName.get(plough), undefined, "a blank names_vi entry leaves the class unlabelled");
+
+    const path = `/api/packages/${sent.body.id}/labels`;
+    assert.equal((await as("user").put(path).send({ labels: [{ name: plough, label: "cày" }] })).status, 403);
+    const unknown = await as("engineer").put(path).send({ labels: [{ name: "cup", label: "cốc" }] });
+    assert.deepEqual([unknown.status, unknown.body.message], [400, "PACKAGE_CLASS_UNKNOWN"]);
+    const edited = await as("engineer").put(path).send({ labels: [{ name: plough, label: " cái cày " }, { name: buffalo, label: "" }] });
+    assert.equal(edited.status, 200, edited.text);
+    assert.deepEqual(edited.body.rows, [
+      { name: "person", label: "người", source: "BUILTIN" },
+      { name: buffalo, label: null, source: null },
+      { name: plough, label: "cái cày", source: "PERSON" },
+    ]);
+    assert.deepEqual((await as("admin").get(path)).body, edited.body);
+    assert.equal(await db.auditLog.count({ where: { subjectId: sent.body.id, action: AUDIT_ACTIONS.PACKAGE_LABELS } }), 1);
   });
 
   it("lets ADMIN and ENGINEER upload, never a USER, and checks the name", async () => {

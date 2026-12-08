@@ -30,6 +30,7 @@ export const AUDIT_ACTIONS = {
   RELEASE_UPLOAD: "release.upload",
   RELEASE_PUBLISH: "release.publish",
   PACKAGE_UPLOAD: "package.upload",
+  PACKAGE_LABELS: "package.labels",
   IMPORT_CREATE: "import.create",
   IMPORT_UPLOAD: "import.upload",
   RELEASE_OFFER: "release.offer",
