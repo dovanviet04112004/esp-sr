@@ -79,7 +79,7 @@ export class ReleasesPublishController {
     summary: "Máy gửi một bản phát hành: kiểm tệp, cất vào MinIO, ghi sổ dưới tên máy",
     description:
       "Vé máy ở header Authorization: Bearer; thiếu, lạ hay là token đăng nhập của người thì PUBLISH_TOKEN_REJECTED, api chưa khai máy nào " +
-      `thì PUBLISHING_OFF. ${CHECKS} Phiên bản khai khác phiên bản đọc từ tệp thì RELEASE_VERSION_MISMATCH; minFwVersion chỉ đi với MODELS. ` +
+      `thì PUBLISHING_OFF. ${CHECKS} Phiên bản khai khác phiên bản đọc từ tệp thì RELEASE_VERSION_MISMATCH; minFwVersion chỉ đi với MODELS và VISION. ` +
       "Cùng tệp (sha256) đã là bản của đích (loại, chip, board) này thì trả bản ấy với existing true và nối lượt huấn luyện kèm theo; " +
       "đích ấy đã có tệp khác ở phiên bản này thì RELEASE_VERSION_TAKEN. Lượt huấn luyện không có thì CHAIN_NOT_FOUND, ghim vào máy khác " +
       "thì CHAIN_OTHER_MACHINE. MinIO không nhận tệp thì DEPENDENCY_DOWN.",
