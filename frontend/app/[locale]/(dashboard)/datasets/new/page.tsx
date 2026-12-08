@@ -5,7 +5,7 @@ import { SnowflakeIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { CommandSetDetail } from "@/components/commands/command-editor";
 import { useCommandSets } from "@/components/commands/send-set";
@@ -30,6 +30,7 @@ const KINDS: PhraseKind[] = ["WAKE", "COMMAND"];
 // The wake learns from its look-alikes too, as negatives (KEHOACH 10.9).
 const KIND_SETS: Record<string, string[]> = { WAKE: ["WAKE", "WAKE_NEAR"], COMMAND: ["COMMAND"] };
 const ALL_KINDS = "ALL";
+const KIND_ORDER: PhraseKind[] = ["WAKE", "WAKE_NEAR", "COMMAND"];
 // A name to start from, so the split shows before anyone types one; their own replaces it for good.
 const SUGGESTED: Record<string, string> = { [ALL_KINDS]: "voice", WAKE: "wake", COMMAND: "command" };
 const PICK_MAX = 200;
@@ -39,6 +40,7 @@ interface Row {
   id: string;
   label: string;
   note: string;
+  group?: string; // rows of one group sit together under its name
 }
 
 // null is every row of the list, so the rule names none and takes whatever matches.
@@ -142,14 +144,19 @@ function CheckList({
         </Button>
       </div>
       <ul className="m-0 grid max-h-80 list-none grid-cols-1 content-start gap-x-4 overflow-y-auto rounded-lg border border-kumo-hairline p-1.5 @2xl:grid-cols-2">
-        {shown.map((one) => (
-          <li key={one.id} className="min-w-0">
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-kumo-tint">
-              <Checkbox checked={on(one.id)} onCheckedChange={() => toggle(one.id)} aria-label={one.label} />
-              <span className="min-w-0 flex-1 truncate">{one.label}</span>
-              <span className="shrink-0 text-sm text-kumo-subtle tabular-nums">{one.note}</span>
-            </label>
-          </li>
+        {shown.map((one, at) => (
+          <Fragment key={one.id}>
+            {one.group && one.group !== shown[at - 1]?.group ? (
+              <li className="col-span-full px-2 pt-2 pb-1 text-sm font-medium text-kumo-subtle">{one.group}</li>
+            ) : null}
+            <li className="min-w-0">
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-kumo-tint">
+                <Checkbox checked={on(one.id)} onCheckedChange={() => toggle(one.id)} aria-label={one.label} />
+                <span className="min-w-0 flex-1 truncate">{one.label}</span>
+                <span className="shrink-0 text-sm text-kumo-subtle tabular-nums">{one.note}</span>
+              </label>
+            </li>
+          </Fragment>
         ))}
         {shown.length === 0 ? <li className="px-2 py-1.5 text-kumo-subtle">{common("noMatch")}</li> : null}
       </ul>
@@ -222,11 +229,14 @@ function NewDataset() {
   );
   const phraseRows = useMemo(
     () =>
-      kindPhrases.map((one) => ({
-        id: one.id,
-        label: one.text,
-        note: one.kind === "COMMAND" ? t("pickNote", { accepted: one.accepted }) : `${t(`kind_${one.kind}`)} · ${t("pickNote", { accepted: one.accepted })}`,
-      })),
+      [...kindPhrases]
+        .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.text.localeCompare(b.text, "vi"))
+        .map((one) => ({
+          id: one.id,
+          label: one.text,
+          note: t("pickNote", { accepted: one.accepted }),
+          group: t(`kind_${one.kind}`),
+        })),
     [kindPhrases, t],
   );
   const chooseKind = (next: string) =>

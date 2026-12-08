@@ -1889,7 +1889,7 @@
     "nameBad": "Only lower-case letters, digits and underscores, starting with a letter, at most 40",
     "note": "Note",
     "pickTitle": "Which samples",
-    "pickLead": "Only accepted samples of speakers still consenting to training or testing. An empty field takes everything.",
+    "pickLead": "Only accepted samples of speakers whose consent still allows training or testing. Everything is taken to start; untick what you leave out, or pick by command set.",
     "all": "All",
     "kinds": "Phrase kind",
     "kind_WAKE": "Wake phrase",
