@@ -114,6 +114,7 @@ function CaptureView() {
                   [t("factReceived"), format.dateTime(new Date(held.receivedAt), { dateStyle: "medium", timeStyle: "medium" })],
                   [t("factLate"), held.late ? t("lateYes") : t("lateNo")],
                   [t("factDetect"), held.detectMs === null ? common("empty") : t("detectMs", { ms: held.detectMs })],
+                  [t("factVision"), held.visionVersion ? <span key="vision" className="font-mono text-sm">{held.visionVersion}</span> : common("empty")],
                   [t("factName"), <span key="name" className="font-mono text-sm">{`B${held.boot}/${String(held.captureSeq).padStart(6, "0")}`}</span>],
                 ]}
               />

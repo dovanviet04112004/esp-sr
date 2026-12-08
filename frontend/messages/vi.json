@@ -1426,7 +1426,11 @@
     "transcriptSaved": "Đã lưu phụ đề và căn lại mốc từng từ",
     "transcriptSave": "Lưu và căn lại",
     "latestAllTitle": "Ảnh mới",
-    "allOfJournal": "Xem cả nhật ký"
+    "allOfJournal": "Xem cả nhật ký",
+    "filterVision": "Model nhận diện",
+    "visionAll": "Mọi model",
+    "factVision": "Model nhận diện",
+    "visionOf": "model {version}"
   },
   "rollouts": {
     "state_DONE": "Xong",

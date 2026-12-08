@@ -43,6 +43,7 @@ export interface CaptureRow {
   width: number | null;
   height: number | null;
   detectMs: number | null;
+  visionVersion: string | null;
   boxes: CaptureBox[];
 }
 
@@ -66,6 +67,7 @@ export interface CaptureCounts {
   boxes: number;
   modes: Record<CaptureMode, number>;
   labels: Record<string, number>;
+  versions: Record<string, number>;
   devices: BoardCount[];
   waiting: BoardCount[];
 }

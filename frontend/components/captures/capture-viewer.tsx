@@ -179,6 +179,12 @@ export function CaptureViewer({
             <span aria-hidden>·</span>
             <span>{t(`mode${shown.mode}`)}</span>
             {shown.late ? <StatePill tone="idle">{t("late")}</StatePill> : null}
+            {shown.visionVersion ? (
+              <>
+                <span aria-hidden>·</span>
+                <span>{t("visionOf", { version: shown.visionVersion })}</span>
+              </>
+            ) : null}
           </span>
         </LayerDialog.Description>
         <LayerDialog.Body>

@@ -1426,7 +1426,11 @@
     "transcriptSaved": "Subtitles saved and timed again",
     "transcriptSave": "Save and time again",
     "latestAllTitle": "New pictures",
-    "allOfJournal": "Open the journal"
+    "allOfJournal": "Open the journal",
+    "filterVision": "Detect model",
+    "visionAll": "Every model",
+    "factVision": "Detect model",
+    "visionOf": "model {version}"
   },
   "rollouts": {
     "state_DONE": "Done",

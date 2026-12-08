@@ -27,7 +27,7 @@ import { CAPTURE_KEYS, useLinkState, type LinkState } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 40;
-const DEFAULTS = { q: "", deviceId: "", kind: "", label: "", from: "", to: "", open: "" };
+const DEFAULTS = { q: "", deviceId: "", kind: "", label: "", vision: "", from: "", to: "", open: "" };
 const LINK_TONE: Record<LinkState, Tone> = { connecting: "idle", live: "good", down: "waiting" };
 
 function upperFirst(text: string): string {
@@ -226,7 +226,7 @@ function CapturesList() {
         query.set("labels", labels.join(","));
       }
     }
-    for (const key of ["deviceId", "label", "from", "to"] as const) {
+    for (const key of ["deviceId", "label", "vision", "from", "to"] as const) {
       if (url[key]) {
         query.set(key, url[key]);
       }
@@ -235,7 +235,7 @@ function CapturesList() {
       query.set("mode", url.kind);
     }
     return query.toString();
-  }, [url.q, url.deviceId, url.label, url.from, url.to, url.kind, matching]);
+  }, [url.q, url.deviceId, url.label, url.vision, url.from, url.to, url.kind, matching]);
 
   useEffect(() => {
     setChosen(new Set());
@@ -275,6 +275,10 @@ function CapturesList() {
   );
   if (url.label && !labels[url.label]) {
     labels[url.label] = upperFirst(nameOf(url.label));
+  }
+  const versions = Object.fromEntries(Object.keys(tally?.versions ?? {}).sort().map((version) => [version, version] as const));
+  if (url.vision && !versions[url.vision]) {
+    versions[url.vision] = url.vision;
   }
 
   // Opening adds a history entry, so Back closes the viewer; ‹ › only replace it.
@@ -378,6 +382,14 @@ function CapturesList() {
                 items: { "": t("labelAll"), ...labels },
                 counts: tally ? tally.labels : undefined,
                 searchable: true,
+              },
+              {
+                key: "vision",
+                label: t("filterVision"),
+                value: url.vision,
+                onChange: (next) => setUrl({ vision: next }),
+                items: { "": t("visionAll"), ...versions },
+                counts: tally ? tally.versions : undefined,
               },
             ]}
           />
