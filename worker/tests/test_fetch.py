@@ -1,12 +1,15 @@
 """A FETCH import: a Hub dataset at a pinned commit, each file checked against the Hub's hash, the token kept to the
-Hub's own host, a cancelled fetch taken up again; a zip at a URL checked against its sha256 (KEHOACH 10.9)."""
+Hub's own host, a cancelled fetch taken up again; a zip at a URL checked against its sha256 (KEHOACH 10.9) and kept off
+inner addresses (KEHOACH 10.14)."""
 
 from __future__ import annotations
 
 import hashlib
 import io
 import json
+import socket
 import threading
+import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -200,3 +203,57 @@ def test_a_zip_at_a_url_is_checked_against_its_sha256_and_unpacked(tmp_path: Pat
     assert fetch(hub_cfg, asked, 1 << 20, folder, print, lambda: True, 60.0)
     assert (folder / "data" / "a.txt").read_text() == "xin chào"
     assert json.loads((tmp_path / "c" / "kho.fetch.json").read_text())["files"][0]["sha256"] == asked["sha256"]
+
+
+def test_a_zip_bigger_than_the_import_allows_stops_while_it_downloads(tmp_path: Path, monkeypatch) -> None:
+    data = b"PK" + b"0" * 4096
+    monkeypatch.setattr(fetch_module, "_open", lambda url, hub, timeout_s: Answer(data))
+    asked = {"url": "https://kho.example/vlsp.zip", "sha256": hashlib.sha256(data).hexdigest()}
+    folder = tmp_path / "kho"
+    with pytest.raises(FetchError) as large:
+        fetch(Hub("https://hub.invalid", None, 5.0), asked, 1024, folder, print, lambda: True, 60.0)
+    assert large.value.reason == "FETCH_TOO_LARGE"
+    assert not list(tmp_path.iterdir()), "the partial zip is removed"
+
+
+def resolving_to(address: str):
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    return lambda host, port, **kwargs: [(family, socket.SOCK_STREAM, 6, "", (address, port))]
+
+
+@pytest.mark.parametrize(
+    "address", ["127.0.0.1", "10.1.2.3", "192.168.40.6", "169.254.169.254", "100.64.0.1", "::1", "::ffff:127.0.0.1"]
+)
+def test_a_zip_host_resolving_to_an_inner_address_is_blocked_before_connecting(address: str, monkeypatch) -> None:
+    monkeypatch.setattr(fetch_module.socket, "getaddrinfo", resolving_to(address))
+    monkeypatch.setattr(fetch_module.socket, "create_connection", lambda *a, **k: pytest.fail("connected"))
+    with pytest.raises(FetchError) as blocked:
+        fetch_module._open("https://kho.example/vlsp.zip", None, 5.0)
+    assert blocked.value.reason == "FETCH_BLOCKED"
+
+
+def test_a_public_address_is_the_one_connected_to(monkeypatch) -> None:
+    monkeypatch.setattr(fetch_module.socket, "getaddrinfo", resolving_to("93.184.216.34"))
+    reached = []
+
+    def connect(address, *args, **kwargs):
+        reached.append(address)
+        raise ConnectionRefusedError("stand-in")
+
+    monkeypatch.setattr(fetch_module.socket, "create_connection", connect)
+    with pytest.raises(FetchError) as failed:
+        fetch_module._open("https://kho.example/vlsp.zip", None, 5.0)
+    assert failed.value.reason == "FETCH_FAILED"
+    assert reached == [("93.184.216.34", 443)]
+
+
+def test_a_literal_inner_address_and_a_redirect_off_https_are_blocked() -> None:
+    with pytest.raises(FetchError) as literal:
+        fetch_module._open("https://127.0.0.1:9/vlsp.zip", None, 5.0)
+    assert literal.value.reason == "FETCH_BLOCKED", "port 9 refuses, so FETCH_FAILED would mean no check ran"
+    request = urllib.request.Request("https://kho.example/vlsp.zip")
+    redirect = fetch_module._HttpsOnlyRedirect()
+    with pytest.raises(FetchError) as plain:
+        redirect.redirect_request(request, None, 302, "Found", {}, "http://kho.example/vlsp.zip")
+    assert plain.value.reason == "FETCH_BLOCKED"
+    assert redirect.redirect_request(request, None, 302, "Found", {}, "https://cdn.example/vlsp.zip") is not None

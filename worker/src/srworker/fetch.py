@@ -1,13 +1,18 @@
 """A corpus fetched from outside for a FETCH import (KEHOACH 10.9): a Hugging Face dataset at a pinned commit, each file
 checked against the hash the Hub keeps, or a zip at an https URL checked against its sha256 and unpacked; either lands
-in raw/import/<name>/ only once whole, with raw/import/<name>.fetch.json naming every file and its sha256."""
+in raw/import/<name>/ only once whole, with raw/import/<name>.fetch.json naming every file and its sha256. A zip's host,
+and every host it redirects to, must resolve to public addresses alone, and the connection goes to the address checked
+(KEHOACH 10.14)."""
 
 from __future__ import annotations
 
 import fnmatch
 import hashlib
+import http.client
+import ipaddress
 import json
 import re
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -71,15 +76,71 @@ class _SameHostAuth(urllib.request.HTTPRedirectHandler):
         return redirected
 
 
-_OPENER = urllib.request.build_opener(_SameHostAuth)
+def _is_public(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+def _public_addresses(host: str, port: int) -> list[str]:
+    """The addresses host resolves to, refused when any of them lies off the public internet."""
+    try:
+        addresses = list(dict.fromkeys(info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
+    except socket.gaierror as error:
+        raise FetchError("FETCH_FAILED", f"{host}: {error}") from error
+    inner = [one for one in addresses if not _is_public(one)] or ([] if addresses else ["nothing"])
+    if inner:
+        raise FetchError("FETCH_BLOCKED", f"{host} resolves to {inner[0]}, not a public address")
+    return addresses
+
+
+def _connect_public(address: tuple[str, int], timeout: float | None, source_address: Any = None) -> socket.socket:
+    host, port = address
+    failed: OSError | None = None
+    for checked in _public_addresses(host, port):
+        try:
+            return socket.create_connection((checked, port), timeout, source_address)
+        except OSError as error:
+            failed = error
+    raise failed or OSError(f"{host}: no address")
+
+
+class _PublicHTTPSConnection(http.client.HTTPSConnection):
+    """Connects to the address just checked, so a second lookup cannot swap in an inner one; TLS still checks the
+    name."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_public
+
+
+class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req: urllib.request.Request) -> HTTPResponse:
+        return self.do_open(_PublicHTTPSConnection, req, context=self._context)
+
+
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> urllib.request.Request | None:
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise FetchError("FETCH_BLOCKED", f"{req.full_url} redirects to {newurl}, which is not https")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_HUB_OPENER = urllib.request.build_opener(_SameHostAuth)
+# No proxy: one would resolve the host itself, out of reach of the public-address check.
+_PUBLIC_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _PublicHTTPSHandler, _HttpsOnlyRedirect)
 
 
 def _open(url: str, hub: Hub | None, timeout_s: float) -> HTTPResponse:
+    """url's answer; without a hub, through the opener that reaches public https addresses alone."""
     request = urllib.request.Request(url, headers={"User-Agent": "esp-sr-worker"})
     if hub is not None and hub.token and _host(url) == _host(hub.endpoint):
         request.add_header("Authorization", f"Bearer {hub.token}")
     try:
-        return _OPENER.open(request, timeout=timeout_s)
+        return (_HUB_OPENER if hub is not None else _PUBLIC_OPENER).open(request, timeout=timeout_s)
     except urllib.error.HTTPError as error:
         if error.code in DENIED:
             denied = f"{url}: {error.code}; a gated dataset needs HF_TOKEN in worker/.env"
@@ -139,13 +200,17 @@ class Beat:
         return self.keep_going()
 
 
-def _download(url: str, hub: Hub | None, timeout_s: float, target: Path, beat: Beat) -> str | None:
-    """Stream url into target; the commit the Hub answered from, blank when the answer names none, None once told to
-    stop."""
+def _download(url: str, hub: Hub | None, timeout_s: float, target: Path, beat: Beat, limit_bytes: int) -> str | None:
+    """Stream url into target, stopping past limit_bytes; the commit the Hub answered from, blank when the answer names
+    none, None once told to stop."""
     target.parent.mkdir(parents=True, exist_ok=True)
+    written = 0
     with _open(url, hub, timeout_s) as answer, target.open("wb") as sink:
         commit = answer.headers.get(COMMIT_HEADER, "")
         while chunk := answer.read(CHUNK_BYTES):
+            written += len(chunk)
+            if written > limit_bytes:
+                raise FetchError("FETCH_TOO_LARGE", f"{url}: more than {limit_bytes} bytes")
             sink.write(chunk)
             if not beat.going():
                 return None
@@ -184,7 +249,7 @@ def fetch_hub(
             continue
         quoted = urllib.parse.quote(remote.path)
         url = f"{hub.endpoint}/datasets/{repo}/resolve/{revision}/{quoted}"
-        commit = _download(url, hub, hub.timeout_s, target, beat)
+        commit = _download(url, hub, hub.timeout_s, target, beat, remote.size)
         if commit is None or not beat.going():
             return None
         if commit and commit != revision:
@@ -217,7 +282,7 @@ def fetch_zip(
     zipped = folder.with_name(f".{folder.name}.zip.part")
     try:
         write(f"fetch {url}\n")
-        if _download(url, None, timeout_s, zipped, Beat(keep_going, beat_s)) is None:
+        if _download(url, None, timeout_s, zipped, Beat(keep_going, beat_s), max_bytes) is None:
             return None
         sha256 = hashlib.sha256()
         with zipped.open("rb") as f:
