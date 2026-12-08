@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, Input, LayerDialog, Radio, Select, Textarea } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, Input, LayerDialog, Radio, Select, Textarea } from "@cloudflare/kumo";
 import { CheckSquareIcon, DownloadSimpleIcon, MicrophoneIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -9,7 +9,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useCommandSets } from "@/components/commands/send-set";
 import { CHIP_NAME, useDeviceColumns } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
-import { StylePicker, TakesPicker, useSampleWords, type SampleStyle, type WorkRow } from "@/components/samples/shared";
+import { StylePicker, TakesPicker, useSampleWords, type PhraseRow, type SampleStyle, type WorkRow } from "@/components/samples/shared";
 import { useWorkSize } from "@/components/speakers/board-work";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
@@ -50,7 +50,7 @@ interface Given {
   takes: number;
   perPerson: number;
   perPersonSeconds: number;
-  examples: { wake: string[]; commands: string[]; near: string[] };
+  examples: { wake: string[]; commands: string[]; near: string[]; wakeWithoutNear: string[] };
   boards: GivenBoard[];
   given: number;
   replaced: number;
@@ -61,6 +61,18 @@ interface Work {
   phrases: Phrases;
   styles: SampleStyle[];
   takes: number;
+  /** The wake words of the work, each with its own look-alikes; null for every wake word in use. */
+  wakeIds: string[] | null;
+}
+
+/** The body of a work request: a narrowed list of wake words travels only when it names some (KEHOACH 10.7). */
+function bodyOf(work: Work): { phrases: Phrases; wakeIds?: string[] } {
+  return work.wakeIds === null ? { phrases: work.phrases } : { phrases: work.phrases, wakeIds: work.wakeIds };
+}
+
+/** The wake phrases in use, each with how many look-alikes it has. */
+function useActiveWakes() {
+  return useQuery({ queryKey: ["phrases", "wakes", "active"], queryFn: () => api<Page<PhraseRow>>("/phrases?kind=WAKE&active=true&take=200") });
 }
 
 function countOf(given: Given, one: Phrases): number {
@@ -132,16 +144,30 @@ function GiveWork() {
   const [everyOne, setEveryOne] = useState(false);
   const [picking, setPicking] = useState(false);
   const [phrases, setPhrases] = useState<Phrases>("ALL");
+  const [wakes, setWakes] = useState<ReadonlySet<string> | null>(null);
   const [styles, setStyles] = useState<SampleStyle[] | null>(null);
   const [takes, setTakes] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // No wake word ticked leaves the commands alone: an empty list would mean every wake word to the api.
+  const wakeIds = wakes === null ? null : [...wakes].sort();
+  const noWake = wakeIds !== null && wakeIds.length === 0;
   const preview = useQuery({
-    queryKey: ["recording", "work-preview"],
+    queryKey: ["recording", "work-preview", wakeIds?.join(",") ?? "all"],
     retry: false,
-    queryFn: () => api<Given>("/recording/work", { method: "POST", json: { deviceIds: [], phrases: "ALL", dryRun: true } }),
+    placeholderData: (previous) => previous,
+    queryFn: () =>
+      api<Given>("/recording/work", {
+        method: "POST",
+        json: { deviceIds: [], dryRun: true, ...(noWake ? { phrases: "COMMAND" } : { phrases: "ALL", ...(wakeIds ? { wakeIds } : {}) }) },
+      }),
   });
   const seen = preview.data;
-  const work: Work = { phrases, styles: styles ?? seen?.styles ?? [], takes: takes ?? seen?.takes ?? 1 };
+  const work: Work = {
+    phrases: noWake && phrases === "ALL" ? "COMMAND" : phrases,
+    styles: styles ?? seen?.styles ?? [],
+    takes: takes ?? seen?.takes ?? 1,
+    wakeIds: noWake ? null : wakeIds,
+  };
   const ready = seen !== undefined && countOf(seen, phrases) > 0 && work.styles.length > 0;
   const counts = useDeviceCounts();
   useCrumb(t("crumb"));
@@ -217,6 +243,8 @@ function GiveWork() {
           <WhatToRecord
             preview={preview}
             work={work}
+            wakes={wakes}
+            onWakes={setWakes}
             onPhrases={setPhrases}
             onStyles={setStyles}
             onTakes={setTakes}
@@ -300,12 +328,16 @@ function GiveWork() {
 function WhatToRecord({
   preview,
   work,
+  wakes,
+  onWakes,
   onPhrases,
   onStyles,
   onTakes,
 }: {
   preview: UseQueryResult<Given>;
   work: Work;
+  wakes: ReadonlySet<string> | null;
+  onWakes: (next: ReadonlySet<string> | null) => void;
   onPhrases: (next: Phrases) => void;
   onStyles: (next: SampleStyle[]) => void;
   onTakes: (next: number) => void;
@@ -350,9 +382,10 @@ function WhatToRecord({
             </Radio.Group>
             <span className="truncate text-sm text-kumo-subtle">{examplesOf(seen, work.phrases)}</span>
           </div>
-          {work.phrases !== "COMMAND" && seen.wake > 0 ? (
-            <NearPart
-              seen={seen}
+          {work.phrases !== "COMMAND" || wakes !== null ? (
+            <WakePart
+              chosen={wakes}
+              onChosen={onWakes}
               onDone={() => {
                 void cache.invalidateQueries({ queryKey: ["phrases"] });
                 void preview.refetch();
@@ -389,53 +422,89 @@ function WhatToRecord({
   );
 }
 
-/** The look-alikes that ride along with the wake word: how many, a few of them, and a box to add more, one a line. */
-function NearPart({ seen, onDone }: { seen: Given; onDone: () => void }) {
+/** The wake words of the work as a ticked list, all by default, each with its own look-alikes and a box to add more to it,
+ *  one a line: a new word is recorded with its look-alikes without switching the others off (KEHOACH 10.7). */
+function WakePart({ chosen, onChosen, onDone }: { chosen: ReadonlySet<string> | null; onChosen: (next: ReadonlySet<string> | null) => void; onDone: () => void }) {
+  const t = useTranslations("give");
+  const wakes = useActiveWakes();
+  const rows = wakes.data?.rows ?? [];
+  const [adding, setAdding] = useState<string | null>(null);
+  if (rows.length === 0) {
+    return null;
+  }
+  const on = (id: string) => chosen === null || chosen.has(id);
+  const toggle = (id: string) => {
+    const next = new Set(chosen ?? rows.map((one) => one.id));
+    if (!next.delete(id)) {
+      next.add(id);
+    }
+    onChosen(rows.every((one) => next.has(one.id)) ? null : next);
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline p-3">
+      <span className="flex flex-col gap-0.5">
+        <span className="font-medium">{t("wakePickTitle")}</span>
+        <span className="text-sm text-pretty text-kumo-subtle">{t("wakePickHint")}</span>
+      </span>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        {rows.map((one) => (
+          <li key={one.id} className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <Checkbox checked={on(one.id)} onCheckedChange={() => toggle(one.id)} aria-label={one.text} />
+              <span className="min-w-0 flex-1 font-medium">{one.text}</span>
+              <Button variant="ghost" size="sm" icon={PlusIcon} onClick={() => setAdding(adding === one.id ? null : one.id)}>
+                {t("addNear")}
+              </Button>
+            </div>
+            <span className={one.near === 0 ? "ps-6 text-sm text-pretty text-kumo-danger" : "ps-6 text-sm text-kumo-subtle"}>
+              {one.near === 0 ? t("wakeNearMissing") : t("wakeNearCount", { count: one.near })}
+            </span>
+            {adding === one.id ? (
+              <NearForm
+                wake={one}
+                onDone={() => {
+                  setAdding(null);
+                  onDone();
+                }}
+              />
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Look-alikes of one wake word, one a line, added to that word. */
+function NearForm({ wake, onDone }: { wake: PhraseRow; onDone: () => void }) {
   const t = useTranslations("give");
   const notify = useNotify();
-  const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   const lines = text.split("\n").map((one) => one.trim()).filter(Boolean);
   const add = useMutation({
-    mutationFn: () => api<{ added: number; kept: number }>("/phrases/many", { method: "POST", json: { kind: "WAKE_NEAR", texts: lines } }),
+    mutationFn: () => api<{ added: number; kept: number }>("/phrases/many", { method: "POST", json: { kind: "WAKE_NEAR", wakeId: wake.id, texts: lines } }),
     onSuccess: (made) => {
       notify.done(t("nearAdded", { count: made.added }));
       setText("");
-      setAdding(false);
       onDone();
     },
     onError: notify.failed,
   });
-  const none = seen.near === 0;
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline p-3">
-      <span className="flex flex-col gap-0.5">
-        <span className="font-medium">{none ? t("nearNone") : t("nearWith", { count: seen.near })}</span>
-        <span className="text-sm text-pretty text-kumo-subtle">
-          {none ? t("nearNoneHint") : `${seen.examples.near.map((one) => `“${one}”`).join(", ")}${seen.near > seen.examples.near.length ? ", …" : ""}`}
-        </span>
-      </span>
-      {none || adding ? (
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (lines.length > 0) {
-              add.mutate();
-            }
-          }}
-        >
-          <Textarea label={t("nearTexts")} description={t("nearTextsHint")} rows={4} value={text} onChange={(event) => setText(event.target.value)} />
-          <Button type="submit" variant="secondary" size="sm" icon={PlusIcon} className="self-start" loading={add.isPending} disabled={lines.length === 0}>
-            {lines.length > 1 ? t("addNearMany", { count: lines.length }) : t("addNear")}
-          </Button>
-        </form>
-      ) : (
-        <Button variant="ghost" size="sm" icon={PlusIcon} className="self-start" onClick={() => setAdding(true)}>
-          {t("addNear")}
-        </Button>
-      )}
-    </div>
+    <form
+      className="ms-7 flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (lines.length > 0) {
+          add.mutate();
+        }
+      }}
+    >
+      <Textarea label={t("nearTextsFor", { wake: wake.text })} description={t("nearTextsHint")} rows={4} value={text} onChange={(event) => setText(event.target.value)} />
+      <Button type="submit" variant="secondary" size="sm" icon={PlusIcon} className="self-start" loading={add.isPending} disabled={lines.length === 0}>
+        {lines.length > 1 ? t("addNearMany", { count: lines.length }) : t("addNear")}
+      </Button>
+    </form>
   );
 }
 
@@ -527,7 +596,7 @@ function ConfirmGive({ deviceIds, work, onClose }: { deviceIds: string[]; work: 
   const notify = useNotify();
   const router = useRouter();
   const cache = useQueryClient();
-  const body = { deviceIds, phrases: work.phrases, styles: work.styles, takes: work.takes };
+  const body = { deviceIds, ...bodyOf(work), styles: work.styles, takes: work.takes };
   const preview = useQuery({
     queryKey: ["recording", "work-give", JSON.stringify(body)],
     retry: false,

@@ -30,6 +30,10 @@ export interface PhraseRow {
   text: string;
   kind: PhraseKind;
   commandId: string | null;
+  /** The wake phrase a WAKE_NEAR phrase sounds like; null for the other kinds. */
+  wake: { id: string; text: string } | null;
+  /** For a WAKE phrase, its look-alikes; 0 for the other kinds. */
+  near: number;
   active: boolean;
   samples: number;
   accepted: number;

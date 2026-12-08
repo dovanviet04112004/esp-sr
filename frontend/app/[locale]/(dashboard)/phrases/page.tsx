@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, Input, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
+import { Banner, Button, Input, LayerCard, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
 import { DownloadSimpleIcon, PencilSimpleIcon, PlusIcon, PowerIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
@@ -20,7 +20,8 @@ import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
-const DEFAULTS = { q: "", kind: "", active: "", sort: "" };
+const DEFAULTS = { q: "", kind: "", active: "", sort: "", wake: "" };
+const kNearShown = 24;
 const PHRASE_KEYS = { all: ["phrases"] as const, list: (filter: string) => ["phrases", "list", filter] as const, counts: ["phrases", "counts"] as const };
 
 type Counts = Record<"all" | PhraseKind | "active" | "inactive", number>;
@@ -33,7 +34,7 @@ function PhrasesList() {
   const [url, setUrl] = useUrlState(DEFAULTS);
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
-  const [editing, setEditing] = useState<PhraseRow | "new" | null>(null);
+  const [editing, setEditing] = useState<PhraseRow | Draft | null>(null);
   const [removing, setRemoving] = useState<PhraseRow | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
@@ -56,6 +57,9 @@ function PhrasesList() {
   if (url.sort) {
     filter.set("sort", url.sort);
   }
+  if (url.wake) {
+    filter.set("wakeId", url.wake);
+  }
   const key = filter.toString();
   const phrases = useInfiniteQuery({
     queryKey: PHRASE_KEYS.list(key),
@@ -75,7 +79,8 @@ function PhrasesList() {
   const rows = phrases.data?.pages.flatMap((page) => page.rows);
   const first = phrases.data?.pages[0];
   const tally = counts.data;
-  const filtered = url.q !== "" || url.kind !== "" || url.active !== "";
+  const filtered = url.q !== "" || url.kind !== "" || url.active !== "" || url.wake !== "";
+  const wakes = useWakes();
   const reread = () => void cache.invalidateQueries({ queryKey: PHRASE_KEYS.all });
 
   const toggle = useMutation({
@@ -97,6 +102,7 @@ function PhrasesList() {
         <span className="flex min-w-0 flex-col">
           <span className={row.active ? "truncate font-medium" : "truncate font-medium text-kumo-subtle line-through"}>{row.text}</span>
           {row.commandId ? <span className="truncate font-mono text-sm text-kumo-subtle">{row.commandId}</span> : null}
+          {row.wake ? <span className="truncate text-sm text-kumo-subtle">{t("nearOf", { wake: row.wake.text })}</span> : null}
         </span>
       ),
     },
@@ -133,12 +139,13 @@ function PhrasesList() {
         title={t("title")}
         description={t("lead")}
         actions={
-          <Button variant="primary" icon={PlusIcon} onClick={() => setEditing("new")}>
+          <Button variant="primary" icon={PlusIcon} onClick={() => setEditing({ kind: "COMMAND" })}>
             {t("add")}
           </Button>
         }
       />
       <PageLayout aside={<ImportCard onDone={reread} />}>
+        <WakeWords wakes={wakes.data?.rows} onAdd={(draft) => setEditing(draft)} onPick={(row) => setEditing(row)} onAll={(wake) => setUrl({ wake, kind: "WAKE_NEAR" })} />
         <FilterBar
           search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
           filters={[
@@ -157,6 +164,13 @@ function PhrasesList() {
               onChange: (next) => setUrl({ active: next }),
               items: { "": t("useAll"), true: t("useOn"), false: t("useOff") },
               counts: tally ? { "": tally.all, true: tally.active, false: tally.inactive } : undefined,
+            },
+            {
+              key: "wake",
+              label: t("wakeFilter"),
+              value: url.wake,
+              onChange: (next) => setUrl({ wake: next }),
+              items: { "": t("wakeAll"), ...Object.fromEntries((wakes.data?.rows ?? []).map((one) => [one.id, one.text])) },
             },
             {
               key: "sort",
@@ -249,9 +263,118 @@ function PhrasesList() {
           }
         />
       </PageLayout>
-      {editing ? <EditPhrase phrase={editing === "new" ? null : editing} onClose={() => setEditing(null)} onDone={reread} /> : null}
+      {editing ? (
+        <EditPhrase
+          phrase={"id" in editing ? editing : null}
+          draft={"id" in editing ? null : editing}
+          wakes={wakes.data?.rows ?? []}
+          onClose={() => setEditing(null)}
+          onDone={reread}
+        />
+      ) : null}
       {removing ? <RemovePhrase phrase={removing} onClose={() => setRemoving(null)} onDone={reread} /> : null}
     </>
+  );
+}
+
+/** A new phrase's kind, and for a look-alike the wake phrase it belongs to, as the page opens the dialog. */
+interface Draft {
+  kind: PhraseKind;
+  wakeId?: string;
+}
+
+/** Every wake phrase, few by nature, each with how many look-alikes it has. */
+function useWakes() {
+  return useQuery({ queryKey: [...PHRASE_KEYS.all, "wakes"], queryFn: () => api<Page<PhraseRow>>("/phrases?kind=WAKE&take=200") });
+}
+
+/** The wake words as blocks, each with its look-alikes: the wake learns to refuse the look-alikes of the word it learns,
+ *  so a look-alike is added inside its word's block, and a word without any says so (KEHOACH 10.12). */
+function WakeWords({
+  wakes,
+  onAdd,
+  onPick,
+  onAll,
+}: {
+  wakes: PhraseRow[] | undefined;
+  onAdd: (draft: Draft) => void;
+  onPick: (row: PhraseRow) => void;
+  onAll: (wakeId: string) => void;
+}) {
+  const t = useTranslations("phrases");
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="justify-between">
+        <span>{t("wakeTitle")}</span>
+        <Button variant="ghost" size="sm" icon={PlusIcon} onClick={() => onAdd({ kind: "WAKE" })}>
+          {t("wakeAdd")}
+        </Button>
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="flex flex-col gap-4">
+        <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("wakeLead")}</p>
+        {wakes === undefined ? null : wakes.length === 0 ? (
+          <p className="m-0 text-kumo-subtle">{t("wakeNone")}</p>
+        ) : (
+          wakes.map((wake) => <WakeBlock key={wake.id} wake={wake} onAdd={onAdd} onPick={onPick} onAll={onAll} />)
+        )}
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+}
+
+function WakeBlock({
+  wake,
+  onAdd,
+  onPick,
+  onAll,
+}: {
+  wake: PhraseRow;
+  onAdd: (draft: Draft) => void;
+  onPick: (row: PhraseRow) => void;
+  onAll: (wakeId: string) => void;
+}) {
+  const t = useTranslations("phrases");
+  const near = useQuery({
+    queryKey: [...PHRASE_KEYS.all, "near", wake.id],
+    queryFn: () => api<Page<PhraseRow>>(`/phrases?kind=WAKE_NEAR&wakeId=${wake.id}&take=${kNearShown}`),
+    enabled: wake.near > 0,
+  });
+  const rows = near.data?.rows ?? [];
+  return (
+    <section className="flex flex-col gap-2 border-t border-kumo-hairline pt-3 first-of-type:border-0 first-of-type:pt-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <button type="button" className={wake.active ? "font-medium hover:underline" : "font-medium text-kumo-subtle line-through hover:underline"} onClick={() => onPick(wake)}>
+            {wake.text}
+          </button>
+          <span className="text-sm text-kumo-subtle">{[t("samplesOf", { accepted: wake.accepted, total: wake.samples }), t("wakeNear", { count: wake.near })].join(" · ")}</span>
+        </span>
+        <Button variant="secondary" size="sm" icon={PlusIcon} onClick={() => onAdd({ kind: "WAKE_NEAR", wakeId: wake.id })}>
+          {t("wakeAddNear")}
+        </Button>
+      </div>
+      {wake.near === 0 ? (
+        <p className="m-0 text-sm text-pretty text-kumo-danger">{t("wakeNearMissing")}</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {rows.map((one) => (
+            <button
+              key={one.id}
+              type="button"
+              onClick={() => onPick(one)}
+              className={`rounded-md bg-kumo-tint px-2 py-0.5 text-sm hover:bg-kumo-fill ${one.active ? "" : "text-kumo-subtle line-through"}`}
+            >
+              {one.text}
+            </button>
+          ))}
+          {wake.near > rows.length && rows.length > 0 ? (
+            <Button variant="ghost" size="sm" onClick={() => onAll(wake.id)}>
+              {t("nearMore", { count: wake.near - rows.length })}
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -295,14 +418,28 @@ function ImportCard({ onDone }: { onDone: () => void }) {
   );
 }
 
-function EditPhrase({ phrase, onClose, onDone }: { phrase: PhraseRow | null; onClose: () => void; onDone: () => void }) {
+function EditPhrase({
+  phrase,
+  draft,
+  wakes,
+  onClose,
+  onDone,
+}: {
+  phrase: PhraseRow | null;
+  draft: Draft | null;
+  wakes: PhraseRow[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const t = useTranslations("phrases");
   const common = useTranslations("common");
   const notify = useNotify();
   const faultOf = useFault();
   const [text, setText] = useState(phrase?.text ?? "");
-  const [kind, setKind] = useState<PhraseKind>(phrase?.kind ?? "COMMAND");
+  const [kind, setKind] = useState<PhraseKind>(phrase?.kind ?? draft?.kind ?? "COMMAND");
   const [commandId, setCommandId] = useState(phrase?.commandId ?? "");
+  const [wakeId, setWakeId] = useState(phrase?.wake?.id ?? draft?.wakeId ?? "");
+  const near = (phrase?.kind ?? kind) === "WAKE_NEAR";
   const locked = (phrase?.samples ?? 0) > 0;
   const lines = phrase ? [text] : text.split("\n").map((one) => one.trim()).filter(Boolean);
   const many = lines.length > 1;
@@ -312,15 +449,22 @@ function EditPhrase({ phrase, onClose, onDone }: { phrase: PhraseRow | null; onC
       if (phrase) {
         const saved = await api<PhraseRow>(`/phrases/${phrase.id}`, {
           method: "PATCH",
-          json: { ...(locked ? {} : { text }), ...(phrase.kind === "COMMAND" ? { commandId: commandId.trim() || null } : {}) },
+          json: {
+            ...(locked ? {} : { text }),
+            ...(phrase.kind === "COMMAND" ? { commandId: commandId.trim() || null } : {}),
+            ...(near && wakeId && wakeId !== phrase.wake?.id ? { wakeId } : {}),
+          },
         });
         return t("saved", { text: saved.text });
       }
       if (many) {
-        const made = await api<{ added: number; kept: number }>("/phrases/many", { method: "POST", json: { kind, texts: lines } });
+        const made = await api<{ added: number; kept: number }>("/phrases/many", { method: "POST", json: { kind, texts: lines, ...(near ? { wakeId } : {}) } });
         return t("imported", { added: made.added, kept: made.kept });
       }
-      const made = await api<PhraseRow>("/phrases", { method: "POST", json: { text: lines[0], kind, ...(kind === "COMMAND" && commandId.trim() ? { commandId: commandId.trim() } : {}) } });
+      const made = await api<PhraseRow>("/phrases", {
+        method: "POST",
+        json: { text: lines[0], kind, ...(kind === "COMMAND" && commandId.trim() ? { commandId: commandId.trim() } : {}), ...(near ? { wakeId } : {}) },
+      });
       return t("added", { text: made.text });
     },
     onSuccess: (said) => {
@@ -351,6 +495,17 @@ function EditPhrase({ phrase, onClose, onDone }: { phrase: PhraseRow | null; onC
                 className="w-full"
               />
             )}
+            {near ? (
+              <Select
+                label={t("wakeLabel")}
+                description={t("wakeLabelHint")}
+                placeholder={t("wakePick")}
+                value={wakeId}
+                onValueChange={(next) => setWakeId(String(next ?? ""))}
+                items={Object.fromEntries(wakes.map((one) => [one.id, one.text]))}
+                className="w-full"
+              />
+            ) : null}
             {(phrase?.kind ?? kind) === "COMMAND" && !many ? (
               <Input label={t("commandId")} description={t("commandIdHint")} className="font-mono" value={commandId} onChange={(event) => setCommandId(event.target.value)} />
             ) : null}
@@ -358,7 +513,7 @@ function EditPhrase({ phrase, onClose, onDone }: { phrase: PhraseRow | null; onC
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={save.isPending} disabled={lines.length === 0 || tooMany} onClick={() => save.mutate()}>
+          <LayerDialog.Actions.Primary loading={save.isPending} disabled={lines.length === 0 || tooMany || (near && !wakeId)} onClick={() => save.mutate()}>
             {phrase ? t("save") : many ? t("addMany", { count: lines.length }) : t("add")}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>

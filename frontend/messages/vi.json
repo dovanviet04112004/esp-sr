@@ -754,7 +754,10 @@
     "CAMERA_FAIL": "Camera của board không chụp được ảnh.",
     "PACKAGE_NAMES_VI": "names_vi trong data/data.yaml không đọc được hay khác số lớp của names",
     "PACKAGE_CLASS_UNKNOWN": "Có tên lớp không thuộc gói này",
-    "PACKAGE_NOT_FOUND": "Không tìm thấy gói này"
+    "PACKAGE_NOT_FOUND": "Không tìm thấy gói này",
+    "PHRASE_WAKE_REQUIRED": "Câu gần giống phải chọn câu đánh thức của nó.",
+    "PHRASE_WAKE_INVALID": "Câu đánh thức đã chọn không còn, hay không phải câu đánh thức.",
+    "PHRASE_HAS_NEAR": "Từ đánh thức này còn câu gần giống: xoá hay chuyển chúng sang từ khác trước."
   },
   "users": {
     "title": "Tài khoản",
@@ -1611,7 +1614,21 @@
     "removeMany": "Xoá {count, plural, other {# câu}}",
     "removeManyTitle": "Xoá {count, plural, other {# câu}} chưa có mẫu?",
     "removeManyWarn": "Câu chưa có mẫu xoá hẳn, phiên thu đang mở không nhắc chúng nữa.{kept, plural, =0 {} other { # câu đã có mẫu được giữ, chỉ tắt được.}}",
-    "removedMany": "Đã xoá {count, plural, other {# câu}}"
+    "removedMany": "Đã xoá {count, plural, other {# câu}}",
+    "wakeTitle": "Từ đánh thức",
+    "wakeLead": "Mỗi từ đánh thức kèm các câu nghe gần giống mà board không được thức. Wake học từ nào thì câu gần giống của từ ấy là mẫu âm khó.",
+    "wakeAdd": "Thêm từ đánh thức",
+    "wakeAddNear": "Thêm câu gần giống",
+    "wakeNone": "Chưa có từ đánh thức nào.",
+    "wakeNear": "{count, plural, =0 {chưa có câu gần giống} other {# câu gần giống}}",
+    "wakeNearMissing": "Chưa có câu gần giống nào: wake của từ này học thiếu mẫu âm khó.",
+    "nearMore": "và {count, plural, other {# câu}} nữa",
+    "nearOf": "gần giống “{wake}”",
+    "wakeLabel": "Câu đánh thức",
+    "wakeLabelHint": "Câu gần giống thuộc đúng một từ đánh thức: wake học từ ấy mới dùng nó làm mẫu âm khó.",
+    "wakePick": "Chọn câu đánh thức",
+    "wakeFilter": "Từ đánh thức",
+    "wakeAll": "Mọi từ đánh thức"
   },
   "speakers": {
     "title": "Người thu",
@@ -2241,14 +2258,15 @@
     "eachSize": "{phrases, plural, other {# câu}} × {styles, plural, other {# kiểu}} × {takes, plural, other {# lần}}",
     "wakeNone": "Chưa có câu đánh thức nào. Thêm ở đây để thu cả loại này.",
     "eachNear": "{count, plural, other {# câu gần giống}} × 1 lần",
-    "nearWith": "Kèm {count, plural, other {# câu gần giống câu đánh thức}}, mỗi câu đọc một lần",
-    "nearNone": "Chưa có câu gần giống câu đánh thức",
-    "nearNoneHint": "Wake học từ chúng để không thức khi nghe câu na ná (như “mừng ơi”, “vừng”, “ơi” của “vừng ơi”). Mỗi câu chỉ đọc một lần, kiểu đọc xoay vòng, và mọi người thu đều đọc nên tập học lẫn tập thử đều có.",
-    "nearTexts": "Câu gần giống",
     "nearTextsHint": "Mỗi dòng một câu.",
     "addNear": "Thêm câu gần giống",
     "addNearMany": "Thêm {count, plural, other {# câu gần giống}}",
-    "nearAdded": "Đã thêm {count, plural, other {# câu gần giống}}"
+    "nearAdded": "Đã thêm {count, plural, other {# câu gần giống}}",
+    "wakePickTitle": "Từ đánh thức sẽ thu",
+    "wakePickHint": "Mỗi từ kèm câu gần giống của chính nó, mỗi câu đọc một lần, kiểu đọc xoay vòng; wake học từ chúng để không thức khi nghe câu na ná.",
+    "wakeNearCount": "{count, plural, other {kèm # câu gần giống}}",
+    "wakeNearMissing": "Chưa có câu gần giống: wake của từ này học thiếu mẫu âm khó.",
+    "nearTextsFor": "Câu gần giống “{wake}”"
   },
   "recordingTabs": {
     "title": "Thu mẫu",

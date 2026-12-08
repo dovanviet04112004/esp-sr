@@ -754,7 +754,10 @@
     "CAMERA_FAIL": "The board's camera gave no picture.",
     "PACKAGE_NAMES_VI": "names_vi in data/data.yaml cannot be read or differs from names in count",
     "PACKAGE_CLASS_UNKNOWN": "A class name is not one of this package's",
-    "PACKAGE_NOT_FOUND": "This package was not found"
+    "PACKAGE_NOT_FOUND": "This package was not found",
+    "PHRASE_WAKE_REQUIRED": "A look-alike needs the wake phrase it sounds like.",
+    "PHRASE_WAKE_INVALID": "The chosen wake phrase is gone, or is not a wake phrase.",
+    "PHRASE_HAS_NEAR": "This wake word still has look-alikes: delete them or move them to another word first."
   },
   "users": {
     "title": "Accounts",
@@ -1611,7 +1614,21 @@
     "removeMany": "Delete {count, plural, one {# phrase} other {# phrases}}",
     "removeManyTitle": "Delete {count, plural, one {# phrase} other {# phrases}} without samples?",
     "removeManyWarn": "Phrases without samples go for good and open sessions stop asking for them.{kept, plural, =0 {} one { # phrase with samples stays; it can only be turned off.} other { # phrases with samples stay; they can only be turned off.}}",
-    "removedMany": "Deleted {count, plural, one {# phrase} other {# phrases}}"
+    "removedMany": "Deleted {count, plural, one {# phrase} other {# phrases}}",
+    "wakeTitle": "Wake words",
+    "wakeLead": "Each wake word comes with phrases that sound like it and must not wake the board. When the wake model learns a word, that word's look-alikes are its hard negatives.",
+    "wakeAdd": "Add a wake word",
+    "wakeAddNear": "Add look-alikes",
+    "wakeNone": "No wake word yet.",
+    "wakeNear": "{count, plural, =0 {no look-alike yet} one {# look-alike} other {# look-alikes}}",
+    "wakeNearMissing": "No look-alike yet: the wake model would learn this word without hard negatives.",
+    "nearMore": "and {count, plural, one {# more} other {# more}}",
+    "nearOf": "sounds like “{wake}”",
+    "wakeLabel": "Wake phrase",
+    "wakeLabelHint": "A look-alike belongs to exactly one wake word: only the wake model learning that word uses it as a hard negative.",
+    "wakePick": "Choose the wake phrase",
+    "wakeFilter": "Wake word",
+    "wakeAll": "All wake words"
   },
   "speakers": {
     "title": "Recorders",
@@ -2241,14 +2258,15 @@
     "eachSize": "{phrases, plural, one {# phrase} other {# phrases}} × {styles, plural, one {# style} other {# styles}} × {takes, plural, one {# take} other {# takes}}",
     "wakeNone": "No wake phrase yet. Add one here to record that kind too.",
     "eachNear": "{count, plural, one {# look-alike} other {# look-alikes}} × 1 take",
-    "nearWith": "With {count, plural, one {# look-alike} other {# look-alikes}} of the wake word, each read once",
-    "nearNone": "No look-alikes of the wake word yet",
-    "nearNoneHint": "The wake learns from them not to wake on phrases that sound close (like “mừng ơi”, “vừng”, “ơi” for “vừng ơi”). Each is read once, the styles taking turns, and every person reads them, so both training and test sets hold them.",
-    "nearTexts": "Look-alikes",
     "nearTextsHint": "One phrase a line.",
     "addNear": "Add look-alikes",
     "addNearMany": "Add {count, plural, one {# look-alike} other {# look-alikes}}",
-    "nearAdded": "Added {count, plural, one {# look-alike} other {# look-alikes}}"
+    "nearAdded": "Added {count, plural, one {# look-alike} other {# look-alikes}}",
+    "wakePickTitle": "Wake words to record",
+    "wakePickHint": "Each word comes with its own look-alikes, each read once, the styles taking turns; the wake learns from them not to wake on phrases that sound close.",
+    "wakeNearCount": "{count, plural, one {with # look-alike} other {with # look-alikes}}",
+    "wakeNearMissing": "No look-alike yet: the wake model would learn this word without hard negatives.",
+    "nearTextsFor": "Look-alikes of “{wake}”"
   },
   "recordingTabs": {
     "title": "Recording",
