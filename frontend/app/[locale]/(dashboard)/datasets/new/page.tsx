@@ -16,7 +16,8 @@ import { DateField } from "@/components/ui/date-field";
 import { useSettled } from "@/components/ui/filter-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { useOptional } from "@/components/ui/optional";
-import { AsideCard, DeskOnly, PageHeader, PageLayout, usePhone } from "@/components/ui/page";
+import { BottomBar } from "@/components/ui/bottom-bar";
+import { AsideCard, PageHeader, PageLayout, usePhone } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
@@ -312,6 +313,7 @@ function NewDataset() {
   );
   const items = total.items;
 
+  const phone = usePhone();
   const freeze = useMutation({
     mutationFn: () => api<DatasetDetail>("/datasets", { method: "POST", json: body }),
     onSuccess: (made) => {
@@ -321,6 +323,24 @@ function NewDataset() {
     },
     onError: shownInline,
   });
+
+  const actions = (
+    <>
+      <Button type="button" variant="secondary" disabled={freeze.isPending} onClick={() => router.push("/datasets")}>
+        {common("cancel")}
+      </Button>
+      <Button
+        type="button"
+        variant="primary"
+        icon={SnowflakeIcon}
+        loading={freeze.isPending}
+        disabled={!ready || items === 0 || preview.isFetching || shown?.roomSeen === true}
+        onClick={() => freeze.mutate()}
+      >
+        {t("freeze")}
+      </Button>
+    </>
+  );
 
   return (
     <>
@@ -384,21 +404,7 @@ function NewDataset() {
           {freeze.isError ? (
             <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(freeze.error)} className="w-full" />
           ) : null}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" disabled={freeze.isPending} onClick={() => router.push("/datasets")}>
-              {common("cancel")}
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              icon={SnowflakeIcon}
-              loading={freeze.isPending}
-              disabled={!ready || items === 0 || preview.isFetching || shown?.roomSeen === true}
-              onClick={() => freeze.mutate()}
-            >
-              {t("freeze")}
-            </Button>
-          </div>
+          {phone ? null : <div className="flex justify-end gap-2">{actions}</div>}
           </>
         }
       >
@@ -476,18 +482,19 @@ function NewDataset() {
           </Section>
         </form>
       </PageLayout>
+      {phone ? (
+        <BottomBar pinned className="justify-between">
+          <span className="text-sm text-kumo-subtle tabular-nums">{shown ? roleLine(total) : t("previewNone")}</span>
+          <div className="flex gap-2">{actions}</div>
+        </BottomBar>
+      ) : null}
     </>
   );
 }
 
 /** A new dataset frozen in one press from a filter over accepted samples, its split previewed as the form changes
- *  (KEHOACH 10.9), laid out as face attendance's create pages. */
+ *  (KEHOACH 10.9), laid out as face attendance's create pages; on a phone the freeze sits at the thumb. */
 export default function NewDatasetPage() {
-  const t = useTranslations("datasets");
-  const phone = usePhone();
-  if (phone) {
-    return <DeskOnly title={t("newTitle")} reason={t("newDeskOnly")} back={{ href: "/datasets", label: t("title") }} />;
-  }
   return (
     <Suspense>
       <NewDataset />

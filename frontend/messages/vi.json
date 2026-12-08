@@ -1955,7 +1955,6 @@
     "buildNote": "Tệp đã có trên máy thì không chép lại. Nhật ký nằm ở trang job.",
     "queued": "Đã xếp lần dựng",
     "newCrumb": "Phiên bản mới",
-    "newDeskOnly": "Đóng băng dữ liệu chỉ làm trên máy tính: một phiên bản đã tạo không sửa được nữa.",
     "pickNote": "{accepted, plural, =0 {chưa có mẫu} other {# mẫu}}",
     "pickedOf": "Đã chọn {count}/{total}",
     "pickedNone": "Chưa chọn dòng nào",

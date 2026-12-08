@@ -1955,7 +1955,6 @@
     "buildNote": "Files already on the machine are not copied again. The log is on the job's page.",
     "queued": "Build queued",
     "newCrumb": "New version",
-    "newDeskOnly": "Freezing data is done on a computer: a version once made cannot be changed.",
     "pickNote": "{accepted, plural, =0 {no samples} one {# sample} other {# samples}}",
     "pickedOf": "{count} of {total} chosen",
     "pickedNone": "Nothing chosen",
