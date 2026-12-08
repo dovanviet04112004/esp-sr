@@ -5524,7 +5524,7 @@ của board qua `down/sample_result`.
 | `Worker` | tên máy, có GPU, commit đang chạy, danh mục của commit ấy (lệnh: tên, nhóm, mô tả, GPU, tham số; chuỗi: tên, nhóm, mô tả, mô hình, ô của form, các bước), bản model của mỗi mô hình trong `models.lock.json` ở commit ấy, lần cuối báo sống | mỗi `worker` tự báo lúc khởi động và mỗi nhịp; `api` chỉ nhận job có lệnh, và chuỗi có tên, trong danh mục của một máy còn sống |
 | `DetectPackage` | tên (`^[a-z0-9_]{2,40}$`, không trùng), khoá zip ở bucket `models`, sha256, cỡ zip, cỡ khi giải, tên lớp theo thứ tự của `data.yaml`, số ảnh của `train`, `val`, `test`, người tải, giờ | gói của nơi học cho chuỗi `detect` (§10.9); đã nhận không sửa, không xoá |
 | `DetectLabel` | tên lớp như model ghi và board gửi (khoá), nhãn tiếng Việt, nguồn (`BUILTIN` 80 lớp COCO đã duyệt, `PACKAGE` từ `names_vi` của gói, `PERSON` người sửa), gói mang nó tới, người sửa, giờ | một bảng chung cho mọi model: cùng tên lớp thì cùng nhãn (§10.9) |
-| `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`), chip, board, phiên bản, khoá file, sha256, cỡ, `minFwVersion` (chỉ `MODELS`), nội dung đọc từ header của tệp, ghi chú; nguồn: máy gửi (tên của vé trong `RELEASE_PUBLISHERS`), commit dựng ra tệp, chuỗi học gửi nó và run của chuỗi ấy (chép lúc nhận), người tải với hai bản tải tay trước khi chỉ máy được gửi; thiết bị, trạng thái | §10.10; (loại, chip, board, sha256) không trùng, (loại, chip, board, phiên bản) không trùng; bản đã nhận không sửa |
+| `Release`, `Rollout` | loại (`FIRMWARE`, `MODELS`, `VISION`), chip, board, phiên bản, khoá file, sha256, cỡ, `minFwVersion` (chỉ `MODELS`, `VISION`), nội dung đọc từ header của tệp, ghi chú; nguồn: máy gửi (tên của vé trong `RELEASE_PUBLISHERS`), commit dựng ra tệp, chuỗi học gửi nó và run của chuỗi ấy (chép lúc nhận), người tải với hai bản tải tay trước khi chỉ máy được gửi; thiết bị, trạng thái | §10.10; (loại, chip, board, sha256) không trùng, (loại, chip, board, phiên bản) không trùng; bản đã nhận không sửa |
 | `NoticeItem` | khoá (duy nhất), loại, chủ thể và board, mức (`INFO`, `ACTION`, `WARNING`, `CRITICAL`), trạng thái (`OPEN`, `DONE`, `CLEARED`, `EXPIRED`), kết quả, người làm, `facts`, lúc mở, lúc đóng | một việc của thông báo, chung cho mọi người nhận (§10.11); việc của một tình trạng lặp lại mở lại dưới khoá cũ |
 | `Notification` | người nhận, loại, việc (khi là việc), chủ thể và board, `dedupKey`, `facts` (mã và số, không chữ), đọc lúc, cất lúc, rời nhóm lúc, số lần nổi lại, lúc nổi lên | một dòng mỗi người nhận, chuông và `/notifications` (§10.11); `unique(userId, dedupKey)` chống trùng |
 | `NotificationPreference` | người, loại, kênh (`IN_APP`), bật | chỉ ô người ấy đã đổi ở Cài đặt › Thông báo; ô chưa đổi theo mặc định của bảng tra (§10.11) |
@@ -6272,14 +6272,17 @@ chỉ máy ấy giữ run của chuỗi.
 `contracts/` còn thay đổi chưa commit (trừ `firmware/models/` và `models.lock.json`, vốn không vào ảnh app), vì bản ghi
 commit dựng ra nó; khi `sdkconfig.secrets` không bật ký; và khi `espsecure verify-signature` không nhận ảnh bằng khoá ở
 đó, vì app cứu hộ của board từ chối ảnh ký sai khoá (§7.6). Ảnh mang giờ dựng, nên dựng lại cùng `PROJECT_VER` ra tệp
-khác và nhận `RELEASE_VERSION_TAKEN`: tăng `PROJECT_VER` trong một commit. `make models-release BOARD=<board>` đóng ảnh
-model như bước `models-pack` (§10.9) rồi gửi với `minFwVersion` là `PROJECT_VER` của commit, hay `MIN_FW=`.
+khác và nhận `RELEASE_VERSION_TAKEN`: tăng `PROJECT_VER` trong một commit. `make models-release BOARD=<board>` và
+`make vision-release BOARD=<board>` đóng ảnh như bước `models-pack`, `vision-pack` (§10.9) rồi gửi với `minFwVersion` là
+`PROJECT_VER` của commit, hay `MIN_FW=`; bước phát hành của chuỗi học luôn gửi `PROJECT_VER`. Số ấy là firmware chắc chạy
+được ảnh, vì dựng từ cùng commit nên có mọi op ảnh dùng, chứ không phải bản thấp nhất chạy được: ảnh có thể chạy trên
+firmware cũ hơn mà `api` không biết.
 
 **Rollout** (chủ repo 04/12, như face attendance §7.7: một nút cho cả đội, một nút cho một máy, cả hai nằm ở Thiết bị).
 Một board **cũ hơn** một bản khi: firmware so theo số `X.Y.Z`, nên board chạy bản mới hơn bản phát hành mới nhất (dựng
 tay rồi nạp qua cáp hay `make ota`) không bao giờ bị mời hạ bản (05/12: board C chạy 0.1.2 bị mời 0.1.0); ảnh model và ảnh
 thị giác mang mã nội dung, không thứ tự, nên khác bản mới nhất là cũ hơn.
-`ADMIN` hay `ENGINEER` bấm ở ba chỗ, và chỉ ba chỗ:
+`ADMIN` hay `ENGINEER` bấm ở bốn chỗ, và chỉ bốn chỗ:
 
 - **Thẻ Bản mới nhất** ở cột phải của danh sách Thiết bị: mỗi đích (chip và board, như ESP32-S3 · board C) vài dòng bản
   `FIRMWARE`, `MODELS`, `VISION` mới nhất của đích ấy, mỗi dòng dẫn tới trang của bản; dưới là số board chạy bản cũ hơn,
@@ -6291,8 +6294,14 @@ thị giác mang mã nội dung, không thứ tự, nên khác bản mới nhấ
 - **Thẻ Cập nhật** của một board, đầu tab Tình trạng: một câu nói board làm gì khi được mời, rồi "Board đang chạy bản mới
   nhất", hay "Có bản cập nhật: Firmware 0.1.3 · Ảnh model img-…" kèm ghi chú và nút Cập nhật
   (`POST /rollouts/:deviceId/update`); cuối thẻ là dải trạng thái của lời mời gần nhất, cả khi đã xong.
+- **Nút Đổi ở từng dòng phiên bản** trong thẻ Thông tin của một board có `ota` (chủ repo 08/12): cạnh Firmware, Ảnh model,
+  và Ảnh thị giác ở board có `camera`. Hộp Đổi liệt kê mọi bản loại ấy của chip và board của board, mới trước, tìm theo
+  phiên bản và ghi chú, mỗi bản kèm lúc nhận, ghi chú, firmware tối thiểu, số lớp với ảnh thị giác, và lý do chưa mời được
+  ngay trên dòng (`GET /rollouts/:deviceId/releases?kind=`). Chọn một bản thì chỉ board ấy được mời
+  (`POST /releases/:id/offer`), kể cả bản cũ hơn bản nó đang chạy: đây là đường đưa **một** board về bản cũ, như đưa board C
+  từ ảnh thị giác nông nghiệp về COCO.
 - **Trang một bản**: số board đang chạy bản ấy ở thẻ Thông tin, và nút mời bản ấy tới mọi board mời được
-  (`POST /releases/:id/offer-all`), kể cả khi nó không phải bản mới nhất: đó là đường quay về bản cũ.
+  (`POST /releases/:id/offer-all`), kể cả khi nó không phải bản mới nhất: đó là đường đưa cả đích về bản cũ.
 
 **Một lần bấm Cập nhật đưa board lên đủ** (như face attendance §7.7). `api` tính đường của board: firmware mới nhất nếu
 chưa chạy, rồi ảnh model mới nhất, rồi ảnh thị giác mới nhất, vì ảnh model và ảnh thị giác có thể cần firmware mới. Nó mời
@@ -6306,12 +6315,22 @@ thêm nhãn Có bản cập nhật, Đang cập nhật…, hay Cập nhật lỗ
 thái có lựa chọn **Có bản cập nhật** (`show=update`) với số đếm trong lựa chọn. `api` so bản board báo với bản mới
 nhất của đích ngay trong SQL, nên lọc và đếm đúng cả với 5 000 board. Địa chỉ cũ `/rollouts` chỉ còn chuyển sang danh
 sách ấy đã lọc Có bản cập nhật, để link đã lưu vẫn mở đúng chỗ.
-`POST /releases/:id/offer` nhận một lô board nêu tên (tối đa `BATCH_MAX`) cho công cụ và e2e; mọi đường mời
+`POST /releases/:id/offer` nhận một lô board nêu tên (tối đa `BATCH_MAX`) cho hộp Đổi của một board, công cụ và e2e; mọi đường mời
 trả số board đã mời cùng mã từ chối của từng board còn lại. Board chỉ được mời khi nó đã nhận (`DEVICE_NOT_ACTIVE`), đang online (`DEVICE_OFFLINE`, vì `down/ota`
 không giữ lại), đúng chip và board của bản (`RELEASE_WRONG_TARGET`: bản S3 không tới board S31), chưa chạy đúng bản ấy
 (`RELEASE_ALREADY_RUNNING`; thẻ Cập nhật của board và nút Cập nhật chỉ mời bản mới hơn, nên board chạy firmware mới hơn theo
-X.Y.Z thấy bản cũ là `RELEASE_ALREADY_RUNNING`, còn mời một bản ở trang bản ấy vẫn đưa board về bản cũ được), với bản `MODELS` đang chạy firmware từ `minFwVersion` trở lên (`RELEASE_NEEDS_FIRMWARE`), và
-không đang cập nhật (`OTA_IN_PROGRESS`). Board đang ở app cứu hộ được mời bản `FIRMWARE`: đó là đường sửa firmware hỏng.
+X.Y.Z thấy bản cũ là `RELEASE_ALREADY_RUNNING`, còn mời một bản ở trang bản ấy hay ở hộp Đổi vẫn đưa board về bản cũ
+được), với bản `MODELS` hay `VISION` đang chạy firmware từ `minFwVersion` của bản trở lên (`RELEASE_NEEDS_FIRMWARE`), với bản
+`FIRMWARE` không kéo board xuống dưới mức ảnh nó đang giữ (`RELEASE_BELOW_IMAGES`), và không đang cập nhật
+(`OTA_IN_PROGRESS`). Board đang ở app cứu hộ được mời bản `FIRMWARE`: đó là đường sửa firmware hỏng.
+
+**Hạ firmware không bỏ rơi ảnh đang chạy** (chủ repo 08/12). Mức của board là `minFwVersion` cao nhất trong ảnh model và
+ảnh thị giác nó đang giữ, đọc từ bản phát hành cùng chip và board mang đúng phiên bản board báo; ảnh không do bản nào đưa
+lên, như ảnh nạp bằng `make`, không có mức. Bản `FIRMWARE` dưới mức bị từ chối chỉ khi firmware board đang chạy đạt mức:
+board đã dưới mức không mất gì thêm, và board ở app cứu hộ báo `recovery-…` không so được nên vẫn được mời firmware để
+sửa. Muốn hạ firmware thì đổi ảnh về bản có mức thấp hơn trước, ở chính hộp Đổi. Mức là firmware dựng cùng commit với
+ảnh (Nhận bản ở trên) nên luật chặt hơn điều ảnh thật cần; đổi lại không lần hạ nào để board chạy ảnh mà firmware không
+đọc được. Lớp chặn cuối là chính board: header ảnh thị giác sai magic, `format_ver` hay sha256 thì tắt `detect` (§3.18).
 
 **Lời mời.** Mỗi board giữ lời mời mới nhất trên `Device`: bản, lúc mời, người mời, hạn link, báo cuối của board sau
 lời mời, và lần bấm Cập nhật còn dở. `api` ghi lời mời có điều kiện trên lời mời cũ rồi mới gửi `down/ota`, nên hai lần
@@ -6662,7 +6681,7 @@ vẫn còn cho link từ chỗ khác (thông báo, tìm kiếm). Bảng dưới 
 
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
-| Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải bốn lần chụp mới nhất của board (ba trên điện thoại, để chữ của ô không bị cắt), mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có `samples` (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, người dùng của board với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng ở board có `speaker`, Wi-Fi ở board có `board_page` (§10.6) · Sự kiện (12 sự kiện mới nhất, mã lý do board gửi hiện bằng lời, không hiện mã trơn) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER`; ở board có thẻ thêm dòng thẻ nhớ: còn trống bao nhiêu trên bao nhiêu, nhãn Sắp đầy khi dưới `outbox.card_free_min_pct`, Không có thẻ khi không gắn được, số mục chờ gửi, số mục đã dọn, lần ghi thẻ hỏng (nhãn xấu khi lớn hơn 0) (§3.19) · Phần cứng, chỉ `ADMIN`, `ENGINEER`: chip, loại board, flash, PSRAM, mỗi linh kiện với mẫu, số lượng và driver lên hay không (không lên thì nhãn đỏ), rồi chân gom theo linh kiện, đúng như board báo ở `up/hardware` (§10.6); board chưa báo thì một câu · Đang nghe chỉ khi có `telemetry` · Cảm biến ở board có `sensors`: chỉ số đo mới nhất bằng chữ (vị trí, đứng yên bao lâu hay đang đi với tốc độ nào, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); vị trí là link mở Google Maps khi người xem bấm (chủ repo 07/12), không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, dự án, chip và loại board như board báo, tính năng, firmware, ảnh model, nghe lần cuối) · Trang của board ở board có `board_page` (§10.7) · Thao tác như thẻ Chăm sóc của face attendance, mỗi việc một nút rộng bằng thẻ: các lệnh nhanh (chụp ảnh, ghi nhật ký ở board có `camera`, đặt giờ; board offline thì mờ kèm một câu), dưới nó các việc quản lý (đổi tên, chủ, dự án; link nhận máy; đổi thông số NVS, việc của kỹ sư, khác thẻ Cài đặt board của chủ; gỡ khỏi sổ), cuối cùng Gỡ vé tách khỏi các nút thường dùng (§10.6) |
+| Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải bốn lần chụp mới nhất của board (ba trên điện thoại, để chữ của ô không bị cắt), mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có `samples` (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, người dùng của board với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng ở board có `speaker`, Wi-Fi ở board có `board_page` (§10.6) · Sự kiện (12 sự kiện mới nhất, mã lý do board gửi hiện bằng lời, không hiện mã trơn) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER`; ở board có thẻ thêm dòng thẻ nhớ: còn trống bao nhiêu trên bao nhiêu, nhãn Sắp đầy khi dưới `outbox.card_free_min_pct`, Không có thẻ khi không gắn được, số mục chờ gửi, số mục đã dọn, lần ghi thẻ hỏng (nhãn xấu khi lớn hơn 0) (§3.19) · Phần cứng, chỉ `ADMIN`, `ENGINEER`: chip, loại board, flash, PSRAM, mỗi linh kiện với mẫu, số lượng và driver lên hay không (không lên thì nhãn đỏ), rồi chân gom theo linh kiện, đúng như board báo ở `up/hardware` (§10.6); board chưa báo thì một câu · Đang nghe chỉ khi có `telemetry` · Cảm biến ở board có `sensors`: chỉ số đo mới nhất bằng chữ (vị trí, đứng yên bao lâu hay đang đi với tốc độ nào, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); vị trí là link mở Google Maps khi người xem bấm (chủ repo 07/12), không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, dự án, chip và loại board như board báo, tính năng, firmware, ảnh model, ảnh thị giác ở board có `camera`, nghe lần cuối; với `ADMIN`, `ENGINEER` ở board có `ota`, mỗi dòng phiên bản kèm nút Đổi mở hộp chọn bản của loại ấy, §10.10) · Trang của board ở board có `board_page` (§10.7) · Thao tác như thẻ Chăm sóc của face attendance, mỗi việc một nút rộng bằng thẻ: các lệnh nhanh (chụp ảnh, ghi nhật ký ở board có `camera`, đặt giờ; board offline thì mờ kèm một câu), dưới nó các việc quản lý (đổi tên, chủ, dự án; link nhận máy; đổi thông số NVS, việc của kỹ sư, khác thẻ Cài đặt board của chủ; gỡ khỏi sổ), cuối cùng Gỡ vé tách khỏi các nút thường dùng (§10.6) |
 | Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); lời ghi chú nghe được và phụ đề có mốc giây của nó như khung xem, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (GPS, hồng ngoại, nhiệt độ IMU, ADC) như thẻ Cảm biến, vị trí là link Google Maps |
 | Một người nói (`/speakers/[id]`) | Mẫu · Thu trên board (việc thu đang mở của họ trên từng board, tiến độ, Gỡ khỏi board) · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
