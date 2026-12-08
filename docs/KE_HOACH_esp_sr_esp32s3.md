@@ -6300,8 +6300,16 @@ thị giác mang mã nội dung, không thứ tự, nên khác bản mới nhấ
   ngay trên dòng (`GET /rollouts/:deviceId/releases?kind=`). Chọn một bản thì chỉ board ấy được mời
   (`POST /releases/:id/offer`), kể cả bản cũ hơn bản nó đang chạy: đây là đường đưa **một** board về bản cũ, như đưa board C
   từ ảnh thị giác nông nghiệp về COCO.
-- **Trang một bản**: số board đang chạy bản ấy ở thẻ Thông tin, và nút mời bản ấy tới mọi board mời được
-  (`POST /releases/:id/offer-all`), kể cả khi nó không phải bản mới nhất: đó là đường đưa cả đích về bản cũ.
+- **Thẻ Board của trang một bản** (trang riêng lẫn hộp mở tại chỗ ở Phát hành; chủ repo 08/12): mọi board đã nhận cùng chip
+  và board với bản, tìm theo tên và mã, lọc Mời được, Đang cập nhật, Đã chạy bản này, Lỗi kèm số đếm
+  (`GET /releases/:id/boards`, `/boards/counts`); mỗi board kèm phiên bản loại ấy nó đang chạy, lời mời bản này và lý do
+  chưa mời được. Tick vài board rồi **Mời N board đã chọn** (`POST /releases/:id/offer`), hay **Mời cả N board** ở đầu thẻ
+  (`POST /releases/:id/offer-all`), kể cả khi bản không phải bản mới nhất: đây là đường đưa **nhiều** board về bản cũ. Đầu
+  trang không có nút mời: nút nằm cạnh danh sách để người bấm thấy board nào sẽ đi. Mời nhiều board làm trên máy tính.
+
+Ba loại bản đi chung một đường và một luật: firmware, ảnh model tiếng nói, ảnh thị giác đều cập nhật bằng nút Cập nhật,
+đổi cho một board bằng hộp Đổi và cho nhiều board bằng thẻ Board của bản, cùng một luật từ chối (đoạn
+`POST /releases/:id/offer` bên dưới).
 
 **Một lần bấm Cập nhật đưa board lên đủ** (như face attendance §7.7). `api` tính đường của board: firmware mới nhất nếu
 chưa chạy, rồi ảnh model mới nhất, rồi ảnh thị giác mới nhất, vì ảnh model và ảnh thị giác có thể cần firmware mới. Nó mời
@@ -6688,7 +6696,7 @@ vẫn còn cho link từ chỗ khác (thông báo, tìm kiếm). Bảng dưới 
 | Một lượt huấn luyện (`/training/[id]`) | Các bước tên tiếng Việt (Dựng đặc trưng, Học, Lượng tử int8, Chọn ngưỡng, Xuất .espdl) với trạng thái và thời gian; bảng hàng int8 (ngưỡng, bắt đúng, báo nhầm mỗi giờ…) để xem, có nút chọn chỉ khi chuỗi không cố định hàng; nhật ký của một bước mở khi bấm; với chuỗi có bước phát hành, thẻ Bản phát hành: các bản chuỗi ra hay gặp lại, mỗi bản dẫn tới trang của nó, trước khi có thì một câu | Thông tin (mô hình, máy, chip, hàng int8, run, người tạo, giờ, chạy lại từ lượt nào) · Thao tác: huỷ; chạy lại từ bước hỏng |
 | Một job (`/jobs/[id]`) | Nhật ký · Số đo | Kết quả, lệnh và tham số; chuỗi chứa nó và bước thứ mấy |
 | Một mô hình (khối của nó ở Huấn luyện, không trang riêng) | Bản đang trên board · dữ liệu học · lượt gần nhất · các bản đã học, mỗi bản mở lượt học tại chỗ | — |
-| Một bản phát hành (`/releases/[id]`) | Nội dung đọc từ header của tệp (firmware: dự án, ESP-IDF, lúc dựng, chữ ký; ảnh model: khuôn, `grid_hash`, các mục; ảnh thị giác: model, cỡ ảnh vào, các lớp); nút đầu trang Cập nhật N board mời bản này tới mọi board của đích mời được, vắng khi không board nào | Thông tin, gồm số board đang chạy bản này, nguồn (lượt huấn luyện dẫn tới trang của nó và run, hay `make release`, `make models-release` trên máy nào), máy và commit; chặn sai chip |
+| Một bản phát hành (`/releases/[id]`) | Nội dung đọc từ header của tệp (firmware: dự án, ESP-IDF, lúc dựng, chữ ký; ảnh model: khuôn, `grid_hash`, các mục; ảnh thị giác: model, cỡ ảnh vào, các lớp bằng nhãn tiếng Việt); với `ADMIN`, `ENGINEER`, thẻ Board của đích: danh sách tick chọn, mời board đã chọn hay mời cả đích lên bản này (§10.10), không nút mời ở đầu trang | Thông tin, gồm số board đang chạy bản này, nguồn (lượt huấn luyện dẫn tới trang của nó và run, hay `make release`, `make models-release` trên máy nào), máy và commit; chặn sai chip |
 
 Thẻ đọc được thì ghi được ngay trên thẻ ấy: thẻ Bộ lệnh của một board có nút đổi bộ, thẻ Người nói có nút gửi lại.
 
