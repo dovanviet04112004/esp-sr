@@ -843,8 +843,10 @@ sát cửa sổ, chưa lượt nào đi thật.
   các phút nên đổi chậm.
 - Tốc độ của máy thu vẫn nhiễu khi đứng yên: trung vị 0, 95% dưới 106 cm/s, cao nhất 312 cm/s, 53 bản từ 1 m/s. Không bản
   nào trong số ấy làm board sang đang đi, vì không lần nào vị trí xa quá `gps.moved_m`.
-- Còn: đi thật ngoài trời để đo lúc bắt đầu đi và lúc đứng lại (chủ repo); anten ra chỗ thấy trời để bớt độ lệch cố định
-  hàng chục mét ở cửa sổ 🔬.
+- So với trung vị của các ngày trước 08/12 (cùng chỗ cửa sổ), 992 bản của 0.1.12 cách p50 8,1 m, p95 9,7 m, xa nhất
+  13,1 m; 47 bản (4,7%) quá 10 m. Tiêu chí "xa nhất ≤ 10 m" của E15-T46 chưa đạt: trung vị từng ngày tự trôi 2–6 m vì anten
+  nằm sau cửa sổ, chỉ thấy một phần trời.
+- Còn: đi thật ngoài trời để đo lúc bắt đầu đi và lúc đứng lại (chủ repo); anten ra chỗ thấy trời rồi đo lại tiêu chí 10 m 🔬.
 
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
