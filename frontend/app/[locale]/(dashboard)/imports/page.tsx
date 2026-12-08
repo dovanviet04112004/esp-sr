@@ -1,7 +1,16 @@
 "use client";
 
-import { Banner, Button, Input, LayerCard, LayerDialog, Meter, Select } from "@cloudflare/kumo";
-import { ArrowClockwiseIcon, CopyIcon, FileZipIcon, PlusIcon, UploadSimpleIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
+import { Banner, Button, Input, LayerCard, LayerDialog, Meter, Select, Tabs } from "@cloudflare/kumo";
+import {
+  ArrowClockwiseIcon,
+  CopyIcon,
+  DownloadSimpleIcon,
+  FileZipIcon,
+  PlusIcon,
+  UploadSimpleIcon,
+  WarningCircleIcon,
+  WarningIcon,
+} from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
@@ -17,7 +26,7 @@ import { Link } from "@/i18n/navigation";
 import { api, sendFile } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { IMPORT_NAME, importNameOf } from "@/lib/format";
-import { checkCorpus, type CheckProblem, type CorpusCheck } from "@/lib/zip-check";
+import { checkCorpus, type CheckProblem, type CorpusCheck, type CorpusLayout } from "@/lib/zip-check";
 import type { Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
@@ -72,50 +81,98 @@ function ImportState({ state }: { state: State }) {
   return <JobStatePill status={state} />;
 }
 
-// What a zip of each kind holds, as the import layout reads it (KEHOACH 10.9).
+// What a zip of each kind holds, and each form a speech corpus may take, as the import layout reads them (KEHOACH 10.9).
 const TREE: Record<Kind, string> = {
-  SPEECH: "kho.zip\n├── metadata.tsv\n└── clips/\n    ├── 0001.wav\n    └── 0002.wav",
+  SPEECH: "",
   NOISE: "kho.zip\n└── on/\n    ├── quat_tran.wav\n    └── duong_pho.flac",
   RIR: "kho.zip\n└── phong/\n    ├── phong_khach.wav\n    └── phong_ngu.wav",
 };
-const LISTING_SAMPLE = "file\ttext\tspeaker\nclips/0001.wav\tbật đèn phòng khách\tspk_a\nclips/0002.wav\ttắt quạt\tspk_b\n";
+const FORMS: Exclude<CorpusLayout, "FILES">[] = ["TSV", "HF_LISTING", "PARQUET", "PAIRS"];
+const FORM_TREE: Record<(typeof FORMS)[number], string> = {
+  TSV: "kho.zip\n├── metadata.tsv\n└── clips/\n    ├── mot.wav\n    └── hai.wav",
+  HF_LISTING: "kho.zip\n└── train/\n    ├── metadata.csv\n    ├── mot.wav\n    └── hai.wav",
+  PARQUET: "kho.zip\n└── data/\n    ├── train-00000-of-00002.parquet\n    └── train-00001-of-00002.parquet",
+  PAIRS: "kho.zip\n└── data/\n    ├── mot.wav\n    ├── mot.txt\n    ├── hai.wav\n    └── hai.txt",
+};
+const FORM_SAMPLE: Partial<Record<(typeof FORMS)[number], string>> = {
+  TSV: "file\ttext\tspeaker\nclips/mot.wav\tbật đèn phòng khách\tspk_a\nclips/hai.wav\ttắt quạt\tspk_b\n",
+  HF_LISTING: "file_name,transcription,speaker_id\nmot.wav,bật đèn phòng khách,spk_a\nhai.wav,tắt quạt,spk_b\n",
+  PAIRS: "mot.txt: bật đèn phòng khách\nhai.txt: tắt quạt\n",
+};
+const SAMPLE_ZIP: Partial<Record<(typeof FORMS)[number], string>> = { TSV: "tsv", HF_LISTING: "hf", PAIRS: "pairs" };
 
-/** What the chosen import's zip must hold, with a tree and, for speech, a listing to copy. */
+/** What the chosen import's zip must hold: for speech each form it may take, a tree, words to copy and a sample zip. */
 function ZipGuide({ kind }: { kind: Kind }) {
   const t = useTranslations("imports");
   const notify = useNotify();
+  const [form, setForm] = useState<(typeof FORMS)[number]>("TSV");
+  const sample = FORM_SAMPLE[form];
+  const zip = SAMPLE_ZIP[form];
+  const fetchSample = useMutation({
+    mutationFn: () => api<Blob>(`/imports/samples/${zip}`, { as: "blob" }),
+    onSuccess: (blob) => {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `mau_${zip}.zip`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    },
+    onError: notify.failed,
+  });
+  const tree = (text: string) => <pre className="m-0 overflow-x-auto rounded-lg bg-kumo-tint px-3 py-2 font-mono text-xs leading-relaxed">{text}</pre>;
+  if (kind !== "SPEECH") {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="m-0 text-sm text-pretty">{t(`guide_${kind}`)}</p>
+        {tree(TREE[kind])}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-2">
-      <p className="m-0 text-sm text-pretty">{t(`guide_${kind}`)}</p>
-      <pre className="m-0 overflow-x-auto rounded-lg bg-kumo-tint px-3 py-2 font-mono text-xs leading-relaxed">{TREE[kind]}</pre>
-      {kind === "SPEECH" ? (
-        <>
-          <pre className="m-0 overflow-x-auto rounded-lg bg-kumo-tint px-3 py-2 font-mono text-xs leading-relaxed">{LISTING_SAMPLE.replaceAll("\t", "  →  ")}</pre>
-          <div>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={CopyIcon}
-              onClick={() => void navigator.clipboard.writeText(LISTING_SAMPLE).then(() => notify.done(t("copied")))}
-            >
-              {t("copySample")}
-            </Button>
-          </div>
-        </>
-      ) : null}
+      <p className="m-0 text-sm text-pretty">{t("guide_SPEECH")}</p>
+      <Tabs
+        variant="segmented"
+        value={form}
+        onValueChange={(next) => setForm(next as (typeof FORMS)[number])}
+        tabs={FORMS.map((one) => ({ value: one, label: t(`form_${one}`) }))}
+      />
+      <p className="m-0 text-sm text-pretty text-kumo-subtle">{t(`formHint_${form}`)}</p>
+      {tree(FORM_TREE[form])}
+      {sample ? tree(sample.replaceAll("\t", "  →  ")) : null}
+      <div className="flex flex-wrap gap-2">
+        {sample ? (
+          <Button variant="secondary" size="sm" icon={CopyIcon} onClick={() => void navigator.clipboard.writeText(sample).then(() => notify.done(t("copied")))}>
+            {t("copySample")}
+          </Button>
+        ) : null}
+        {zip ? (
+          <Button variant="secondary" size="sm" icon={DownloadSimpleIcon} loading={fetchSample.isPending} onClick={() => fetchSample.mutate()}>
+            {t("sampleZip")}
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-/** The chosen zip as the browser read it: its shape, the listing's first rows, what blocks the upload and what only warns. */
+/** The chosen zip as the browser read it: its form, the first clips or each parquet, what blocks the upload and what only warns. */
 function ZipCheck({ check }: { check: CorpusCheck }) {
   const t = useTranslations("imports");
   const said = (one: CheckProblem) => t(`check_${one.code}`, { count: one.count ?? 0, example: one.example ?? "", line: one.line ?? 0 });
   return (
     <div className="flex flex-col gap-2">
-      <p className="m-0 text-sm font-medium tabular-nums">
-        {check.listed ? t("checkListed", { rows: check.rows, audio: check.audio }) : t("checkFiles", { audio: check.audio })}
-      </p>
+      <p className="m-0 text-sm font-medium tabular-nums">{t("checkLine", { layout: t(`layout_${check.layout}`), clips: check.clips, audio: check.audio })}</p>
+      {check.parquets.length > 0 ? (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
+          {check.parquets.slice(0, 5).map((one) => (
+            <li key={one.name} className="flex flex-col">
+              <span className="truncate font-mono text-xs">{one.name}</span>
+              <span className="text-kumo-subtle tabular-nums">{t("checkParquet", { rows: one.rows, columns: one.columns.join(", ") })}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {check.sample.length > 0 ? (
         <div className="overflow-x-auto rounded-lg border border-kumo-hairline">
           <table className="w-full text-left text-xs">
@@ -139,7 +196,7 @@ function ZipCheck({ check }: { check: CorpusCheck }) {
           description={
             <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
               {check.errors.map((one) => (
-                <li key={one.code}>{said(one)}</li>
+                <li key={`${one.code}-${one.example ?? ""}`}>{said(one)}</li>
               ))}
             </ul>
           }
@@ -155,7 +212,7 @@ function ZipCheck({ check }: { check: CorpusCheck }) {
           description={
             <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
               {check.warnings.map((one) => (
-                <li key={one.code}>{said(one)}</li>
+                <li key={`${one.code}-${one.example ?? ""}`}>{said(one)}</li>
               ))}
             </ul>
           }
