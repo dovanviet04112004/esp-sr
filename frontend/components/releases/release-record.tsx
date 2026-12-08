@@ -5,8 +5,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
+import { useClassName } from "@/components/captures/shared";
 import { CHIP_NAME } from "@/components/devices/shared";
-import { OfferAllButton, useReleaseBoards } from "@/components/releases/rollout";
+import { ReleaseBoards } from "@/components/releases/rollout";
 import { RELEASE_KEYS, ReleaseSource, ReleaseTarget, shortCommit, useBytes, type ModelEntry, type Release } from "@/components/releases/shared";
 import { AsideCard, Facts, PageLayout, type RecordParts } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
@@ -52,7 +53,7 @@ export function ReleaseRecord({ id, children }: { id: string; children: (parts: 
   const bytes = useBytes();
   const release = useQuery({ queryKey: [...RELEASE_KEYS.one, id], queryFn: () => api<Release>(`/releases/${id}`) });
   const held = release.data;
-  const boards = useReleaseBoards(id);
+  const className = useClassName();
   const { user } = useSession();
 
   if (release.isError) {
@@ -66,10 +67,6 @@ export function ReleaseRecord({ id, children }: { id: string; children: (parts: 
     title: held?.version ?? t("title"),
     description: held?.note ?? undefined,
     crumb: held?.version,
-    actions:
-      held && user?.role !== "USER" && boards.data && boards.data.offerable > 0 ? (
-        <OfferAllButton releaseId={held.id} version={held.version} count={boards.data.offerable} />
-      ) : undefined,
     meta: held ? (
       <>
         <StatePill>{t(`kind_${held.kind}`)}</StatePill>
@@ -166,8 +163,8 @@ export function ReleaseRecord({ id, children }: { id: string; children: (parts: 
                 />
                 <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
                   {vision.classes.map((name, at) => (
-                    <li key={`${name}-${at}`} className="rounded-md bg-kumo-tint px-2 py-0.5 text-sm">
-                      {name}
+                    <li key={`${name}-${at}`} title={name} className="rounded-md bg-kumo-tint px-2 py-0.5 text-sm">
+                      {className(name)}
                     </li>
                   ))}
                 </ul>
@@ -176,6 +173,7 @@ export function ReleaseRecord({ id, children }: { id: string; children: (parts: 
             {held && !firmware && !models && !vision ? <p className="m-0 text-kumo-subtle">{common("noData")}</p> : null}
           </LayerCard.Primary>
         </LayerCard>
+        {held && user?.role !== "USER" ? <ReleaseBoards release={held} /> : null}
         </div>
       </PageLayout>
     ),

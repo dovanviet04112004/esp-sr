@@ -4,17 +4,18 @@ import { Banner, Button, InputGroup, LayerDialog, Loader, Meter, Radio } from "@
 import { ArrowsClockwiseIcon, CheckCircleIcon, MagnifyingGlassIcon, NotepadIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useNow, useTranslations } from "next-intl";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { useClassName } from "@/components/captures/shared";
 import { BoardCard } from "@/components/devices/device-cards";
 import { CHIP_NAME, useSeen } from "@/components/devices/shared";
-import type { ReleaseKind, RolloutState } from "@/components/releases/shared";
+import { ReleaseTarget, useRolloutStateName, type ReleaseKind, type RolloutState } from "@/components/releases/shared";
+import { DataTable, type Column } from "@/components/tables/data-table";
 import { Failed } from "@/components/ui/failed";
-import { useSettled } from "@/components/ui/filter-bar";
+import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
 import { AsideCard, DeskOnlyLine, useDeskOnly, usePhone } from "@/components/ui/page";
-import { StatePill } from "@/components/ui/pill";
+import { StatePill, type Tone } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
@@ -75,6 +76,23 @@ interface OfferResult {
   refused: { deviceId: string; code: string }[];
 }
 
+/** One board of a release's chip and board as the release's Board card lists it (KEHOACH 10.10). */
+interface ReleaseBoardRow {
+  deviceId: string;
+  name: string | null;
+  online: boolean;
+  fwVersion: string | null;
+  modelsVersion: string | null;
+  visionVersion: string | null;
+  /** The board's newest offer when it is an offer of this release. */
+  offer: Offer | null;
+  refusal: string | null;
+}
+
+/** The Board card's filters, as the api's show takes them. */
+const RELEASE_BOARD_SHOWS = ["offerable", "active", "done", "failed"] as const;
+type ReleaseBoardShow = (typeof RELEASE_BOARD_SHOWS)[number];
+
 /** One release of a board's chip and board as its Đổi dialog lists it, with why it may not go to the board now. */
 interface BoardRelease extends NotedRelease {
   createdAt: string;
@@ -89,6 +107,17 @@ const RUNNING = "RELEASE_ALREADY_RUNNING";
 const BOARD_WIDE = new Set(["DEVICE_NOT_ACTIVE", "DEVICE_OFFLINE", "OTA_IN_PROGRESS"]);
 const kReleasesPage = 20;
 const kClassesShown = 3;
+const kBoardsPage = 50;
+const GROUP_OF: Record<RolloutState, "active" | "done" | "failed"> = {
+  DONE: "done",
+  WAITING: "active",
+  UPDATING: "active",
+  STUCK: "failed",
+  EXPIRED: "failed",
+  ROLLED_BACK: "failed",
+  FAILED: "failed",
+  INTERRUPTED: "failed",
+};
 
 function useTargetName(): (chip: string, board: string) => string {
   const r = useTranslations("releases");
@@ -622,16 +651,198 @@ function ChangeReleaseDialog({ device, kind, onClose }: { device: DeviceDetail; 
   );
 }
 
-/** A release's count of boards that may take it now, for its page's button (KEHOACH 10.12). */
-export function useReleaseBoards(releaseId: string) {
+/** A release's board counts by its Board card's filters: may take it now, offer moving, running it, offer failed. */
+function useReleaseBoards(releaseId: string) {
   return useQuery({
     queryKey: ROLLOUT_KEYS.ofRelease(releaseId),
-    queryFn: () => api<{ offerable: number }>(`/releases/${releaseId}/boards/counts`),
+    queryFn: () => api<Record<"all" | ReleaseBoardShow, number>>(`/releases/${releaseId}/boards/counts`),
   });
 }
 
+/** How a board stands against a release, as a word and a tone, from its offer of it and why it may not take it now. */
+function useStanding(): (row: ReleaseBoardRow) => { word: string; tone: Tone } {
+  const t = useTranslations("rollouts");
+  const stateName = useRolloutStateName();
+  const refusalWord = useRefusalWord();
+  return (row) => {
+    if (row.refusal === RUNNING) {
+      return { word: t("boardsRunning"), tone: "good" };
+    }
+    if (row.offer && GROUP_OF[row.offer.state] === "active") {
+      return { word: stateName(row.offer.state), tone: "waiting" };
+    }
+    if (row.offer && GROUP_OF[row.offer.state] === "failed") {
+      return { word: stateName(row.offer.state), tone: "bad" };
+    }
+    return row.refusal === null ? { word: t("boardsOfferable"), tone: "idle" } : { word: refusalWord(row.refusal), tone: "idle" };
+  };
+}
+
+/** A release's Board card: the boards of its chip and board, searched, filtered with counts and ticked, offering the release to
+ *  the chosen boards or to every board that may take it, from beside the list so the boards that go are in sight (KEHOACH 10.10). */
+export function ReleaseBoards({ release }: { release: { id: string; kind: ReleaseKind; version: string; chip: string; board: string } }) {
+  const t = useTranslations("rollouts");
+  const common = useTranslations("common");
+  const standing = useStanding();
+  const notice = useOfferNotice();
+  const notify = useNotify();
+  const [typed, setTyped] = useState("");
+  const search = useSettled(typed.trim());
+  const [show, setShow] = useState<ReleaseBoardShow | "">("");
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [asking, setAsking] = useState<ReleaseBoardRow[] | null>(null);
+  const deskOnly = useDeskOnly(t("boardsChosenTitle", { version: release.version }), t("fleetDeskOnly"));
+  const counts = useReleaseBoards(release.id);
+  const boards = useInfiniteQuery({
+    queryKey: [...ROLLOUT_KEYS.ofRelease(release.id), "rows", search, show],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams({ skip: String(pageParam), take: String(kBoardsPage), ...(search ? { search } : {}), ...(show ? { show } : {}) });
+      return api<Page<ReleaseBoardRow>>(`/releases/${release.id}/boards?${query}`);
+    },
+    getNextPageParam: (last, pages) => {
+      const shown = pages.reduce((sum, one) => sum + one.rows.length, 0);
+      return shown < last.total ? shown : undefined;
+    },
+  });
+  useEffect(() => setChosen(new Set()), [search, show]);
+  const go = useMutation({
+    mutationFn: (deviceIds: string[]) => api<OfferResult>(`/releases/${release.id}/offer`, { method: "POST", json: { deviceIds } }),
+    onSuccess: (result) => {
+      notice(result);
+      setChosen(new Set());
+      setAsking(null);
+    },
+    onError: notify.failed,
+  });
+  const rows = boards.data?.pages.flatMap((page) => page.rows);
+  const first = boards.data?.pages[0];
+  const tally = counts.data;
+  const running = (row: ReleaseBoardRow) => ({ FIRMWARE: row.fwVersion, MODELS: row.modelsVersion, VISION: row.visionVersion })[release.kind];
+  const nameOf = (row: ReleaseBoardRow) => row.name ?? row.deviceId;
+  const columns: Column<ReleaseBoardRow>[] = [
+    {
+      id: "board",
+      header: t("boardsColBoard"),
+      priority: 1,
+      cell: (row) => (
+        <span className="flex min-w-0 flex-col">
+          <span className={row.name ? "truncate font-medium" : "truncate font-mono text-sm"}>{nameOf(row)}</span>
+          {row.name ? <span className="truncate font-mono text-xs text-kumo-subtle">{row.deviceId}</span> : null}
+        </span>
+      ),
+      card: nameOf,
+    },
+    {
+      id: "running",
+      header: t("boardsColRunning"),
+      priority: 2,
+      cell: (row) => <span className="font-mono text-sm">{running(row) ?? common("empty")}</span>,
+      card: (row) => running(row) ?? common("empty"),
+    },
+    {
+      id: "state",
+      header: t("boardsColState"),
+      priority: 1,
+      cell: (row) => {
+        const { word, tone } = standing(row);
+        return tone === "idle" && row.refusal !== null ? <span className="text-sm text-pretty text-kumo-subtle">{word}</span> : <StatePill tone={tone}>{word}</StatePill>;
+      },
+      card: (row) => standing(row).word,
+    },
+  ];
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m-0 flex flex-wrap items-baseline gap-x-2 text-base font-semibold">
+          {t("boardsTitle")}
+          <span className="text-sm font-normal text-kumo-subtle">
+            <ReleaseTarget chip={release.chip} board={release.board} />
+          </span>
+        </h2>
+        {tally && tally.offerable > 0 ? <OfferAllButton releaseId={release.id} version={release.version} count={tally.offerable} /> : null}
+      </div>
+      <FilterBar
+        search={{ value: typed, onChange: setTyped, placeholder: t("boardsSearch") }}
+        filters={[
+          {
+            key: "show",
+            label: t("boardsColState"),
+            value: show,
+            onChange: (next) => setShow(next as ReleaseBoardShow | ""),
+            items: { "": t("boardsShowAll"), ...Object.fromEntries(RELEASE_BOARD_SHOWS.map((one) => [one, t(`boardsShow_${one}`)])) },
+            counts: tally ? { "": tally.all, ...tally } : undefined,
+          },
+        ]}
+      />
+      <DataTable
+        id={`release-boards-${release.kind}`}
+        columns={columns}
+        rows={rows}
+        keyOf={(row) => row.deviceId}
+        pending={boards.isPending}
+        failed={boards.isError}
+        onRetry={() => void boards.refetch()}
+        empty={search || show ? t("boardsNoMatch") : t("boardsEmpty")}
+        cardLead="board"
+        cardTrailing="state"
+        rowHref={(row) => `/devices/${row.deviceId}`}
+        selectable
+        chosen={chosen}
+        onChosenChange={setChosen}
+        bulk={(picked) => {
+          const open = picked.filter((row) => row.refusal === null);
+          return open.length > 0 ? (
+            <Button variant="primary" size="sm" icon={ArrowsClockwiseIcon} onClick={() => deskOnly.run(() => setAsking(open))}>
+              {t("boardsChosen", { count: open.length })}
+            </Button>
+          ) : (
+            <span className="text-sm text-kumo-subtle">{t("boardsChosenNone")}</span>
+          );
+        }}
+        paging={
+          first
+            ? {
+                shown: rows?.length ?? 0,
+                total: first.total,
+                onMore: boards.hasNextPage ? () => void boards.fetchNextPage() : undefined,
+                loading: boards.isFetchingNextPage,
+              }
+            : undefined
+        }
+      />
+      {deskOnly.sheet}
+      <LayerDialog.Alert open={asking !== null} onOpenChange={(open) => (open ? null : setAsking(null))} dismissDisabled={go.isPending}>
+        <LayerDialog.Content closeLabel={common("close")}>
+          <LayerDialog.Title>{t("boardsChosenTitle", { version: release.version })}</LayerDialog.Title>
+          <LayerDialog.Description>{t("boardsChosenAsk", { count: asking?.length ?? 0, version: release.version })}</LayerDialog.Description>
+          <LayerDialog.Body>
+            <div className="flex flex-col gap-3">
+              <ul className="m-0 flex max-h-64 list-none flex-col overflow-y-auto p-0">
+                {(asking ?? []).map((one) => (
+                  <li key={one.deviceId} className="flex items-baseline justify-between gap-3 border-b border-kumo-hairline py-1.5 last:border-0">
+                    <span className={one.name ? "min-w-0 truncate" : "min-w-0 truncate font-mono"}>{nameOf(one)}</span>
+                    <span className="shrink-0 font-mono text-sm text-kumo-subtle">{running(one) ?? common("empty")}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("offerAllNote")}</p>
+            </div>
+          </LayerDialog.Body>
+          <LayerDialog.Actions dismissLabel={common("cancel")}>
+            <LayerDialog.Actions.Primary loading={go.isPending} onClick={() => asking && go.mutate(asking.map((one) => one.deviceId))}>
+              {t("boardsChosen", { count: asking?.length ?? 0 })}
+            </LayerDialog.Actions.Primary>
+          </LayerDialog.Actions>
+        </LayerDialog.Content>
+      </LayerDialog.Alert>
+    </section>
+  );
+}
+
 /** Offer one release to every board of its chip and board that may take it now, after a question naming the count. */
-export function OfferAllButton({ releaseId, version, count }: { releaseId: string; version: string; count: number }) {
+function OfferAllButton({ releaseId, version, count }: { releaseId: string; version: string; count: number }) {
   const t = useTranslations("rollouts");
   const common = useTranslations("common");
   const notify = useNotify();
@@ -648,7 +859,7 @@ export function OfferAllButton({ releaseId, version, count }: { releaseId: strin
   });
   return (
     <>
-      <Button variant="primary" icon={ArrowsClockwiseIcon} onClick={() => deskOnly.run(() => setAsking(true))}>
+      <Button variant="secondary" size="sm" icon={ArrowsClockwiseIcon} onClick={() => deskOnly.run(() => setAsking(true))}>
         {t("offerAllButton", { count })}
       </Button>
       {deskOnly.sheet}
