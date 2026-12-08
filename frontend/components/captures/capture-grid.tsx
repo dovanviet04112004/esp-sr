@@ -84,7 +84,7 @@ function CaptureTile({
           chosen && "bg-kumo-tint ring-2 ring-kumo-brand",
         )}
       >
-        <BoxedPicture capture={row} labels={false} />
+        <BoxedPicture capture={row} labels={false} small />
         {choosing ? (
           <span className="absolute top-3 left-3 rounded-md bg-kumo-base/90 p-1 shadow-sm" aria-hidden>
             {chosen ? <CheckSquareIcon size={20} weight="fill" className="text-kumo-brand" /> : <SquareIcon size={20} className="text-kumo-subtle" />}
@@ -263,7 +263,7 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId?: string; cam
               href={`${journal}open=${row.id}`}
               className="flex h-full flex-col gap-1.5 rounded-lg p-1 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
             >
-              <BoxedPicture capture={row} labels={false} />
+              <BoxedPicture capture={row} labels={false} small />
               <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-sm">
                 <span className="font-medium whitespace-nowrap tabular-nums">{takenAt(row)}</span>
                 <CapturePills row={row} />

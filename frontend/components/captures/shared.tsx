@@ -35,6 +35,7 @@ export interface CaptureRow {
   receivedAt: string;
   late: boolean;
   imageLink: string | null;
+  thumbLink: string | null;
   noteLink: string | null;
   noteMs: number;
   noteText: string | null;

@@ -21,11 +21,14 @@ export function BoxedPicture({
   capture,
   boxes = true,
   labels = true,
+  small = false,
   className,
 }: {
-  capture: Pick<CaptureRow, "imageLink" | "width" | "height" | "boxes">;
+  capture: Pick<CaptureRow, "imageLink" | "width" | "height" | "boxes"> & Partial<Pick<CaptureRow, "thumbLink">>;
   boxes?: boolean;
   labels?: boolean;
+  /** The api's small copy, for a grid's tiles; a page of one capture shows the whole picture. */
+  small?: boolean;
   className?: string;
 }) {
   const t = useTranslations("captures");
@@ -50,7 +53,7 @@ export function BoxedPicture({
       style={{ aspectRatio: frame ? `${frame.width} / ${frame.height}` : kUpright }}
     >
       <img
-        src={mediaUrl(capture.imageLink)}
+        src={mediaUrl(small && capture.thumbLink ? capture.thumbLink : capture.imageLink)}
         alt={t("pictureAlt")}
         loading="lazy"
         decoding="async"
