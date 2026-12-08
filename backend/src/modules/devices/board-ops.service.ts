@@ -7,6 +7,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
 import { randomInt } from "node:crypto";
 
@@ -15,8 +16,11 @@ import type { Prisma } from "@prisma/client";
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { deviceCmdSchema, type DeviceCmdPayload } from "../../common/generated/device_cmd.js";
 import type { Feature } from "../../common/generated/features.js";
+import type { EventPayload } from "../../common/generated/event.js";
+import type { RecordPayload } from "../../common/generated/record.js";
 import type { StatusPayload } from "../../common/generated/status.js";
-import { CLOCK_WINDOW_S } from "../../common/generated/vision.js";
+import { CLOCK_WINDOW_S, NOTE_MAX_S } from "../../common/generated/vision.js";
+import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS, type AuditAction } from "../audit/audit-actions.js";
@@ -26,7 +30,7 @@ import { MqttService } from "../mqtt/mqtt.service.js";
 import { SpeakersService } from "../speakers/speakers.service.js";
 import { DEVICE_HANDED_OVER } from "./devices.feed.js";
 import { featuresOf } from "./features.js";
-import type { CaptureMode, SentView, WebPinView } from "./dto/device.dto.js";
+import type { CaptureMode, CaptureSentView, SentView, WebPinView } from "./dto/device.dto.js";
 
 const MS_PER_S = 1000;
 const CLOCK_KEY = "clock:window";
@@ -34,6 +38,12 @@ const CLOCK_KEY = "clock:window";
 const PIN_MIN = 1;
 const PIN_END = 1_000_000;
 const PIN_DIGITS = 6;
+// One capture order a board at a time (KEHOACH 10.6): the board refuses another while its camera is busy.
+const CAPTURE_LOCK = "capture:";
+const CAPTURE_HELD = "HELD";
+const CAPTURE_REFUSALS = ["VISION_BUSY", "CAMERA_FAIL"];
+
+type CaptureAnswer = { taken: true; boot: number; seq: number } | { taken: false; code: string };
 
 function newPin(): string {
   return String(randomInt(PIN_MIN, PIN_END)).padStart(PIN_DIGITS, "0");
@@ -43,6 +53,9 @@ function newPin(): string {
 @Injectable()
 export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(BoardOps.name);
+  private readonly answerMs: number;
+  // The capture order each board answers next, by the board; the lock keeps one a board.
+  private readonly answering = new Map<string, (answer: CaptureAnswer | null) => void>();
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -52,7 +65,10 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly audit: AuditService,
     private readonly speakers: SpeakersService,
     private readonly bus: EventEmitter2,
-  ) {}
+    config: ConfigService<Env, true>,
+  ) {
+    this.answerMs = config.get("CAPTURE_ANSWER_SECONDS", { infer: true }) * MS_PER_S;
+  }
 
   onApplicationBootstrap(): void {
     this.timer = setInterval(() => void this.tick(), CLOCK_WINDOW_S * MS_PER_S);
@@ -148,8 +164,88 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     return true;
   }
 
-  async capture(deviceId: string, mode: CaptureMode, viewer: Viewer): Promise<SentView> {
-    return this.order(deviceId, { op: "CAPTURE", captureMode: mode }, viewer, AUDIT_ACTIONS.DEVICE_CAPTURE, { mode }, "camera");
+  /** Order a picture or a journal entry and wait for the board's answer; one capture order a board at a time (KEHOACH 10.6). */
+  async capture(deviceId: string, mode: CaptureMode, viewer: Viewer): Promise<CaptureSentView> {
+    const key = `${CAPTURE_LOCK}${deviceId}`;
+    // A journal keeps the camera until its note is done, which may run NOTE_MAX_S past the picture.
+    const heldMs = mode === "JOURNAL" ? NOTE_MAX_S * MS_PER_S + this.answerMs : this.answerMs;
+    const locked = await this.redis.quick(async (client) => (await client.set(key, CAPTURE_HELD, "PX", heldMs, "NX")) ?? "TAKEN");
+    if (locked === "TAKEN") {
+      throw new ConflictException("VISION_BUSY");
+    }
+    if (locked === null) {
+      this.log.warn(`capture for ${deviceId} sent without its lock: Redis did not answer`);
+    }
+    const answer = this.awaitAnswer(deviceId);
+    let sent: SentView;
+    let heard: CaptureAnswer | null;
+    try {
+      sent = await this.order(deviceId, { op: "CAPTURE", captureMode: mode }, viewer, AUDIT_ACTIONS.DEVICE_CAPTURE, { mode }, "camera");
+      heard = await answer.heard;
+    } catch (error) {
+      answer.drop();
+      await this.redis.quick((client) => client.del(key));
+      throw error;
+    }
+    if (heard === null) {
+      return { ...sent, state: "WAITING" };
+    }
+    if (!heard.taken) {
+      await this.redis.quick((client) => client.del(key));
+      throw new ConflictException(heard.code);
+    }
+    if (mode === "JOURNAL") {
+      await this.redis.quick((client) => client.set(key, `${heard.boot}:${heard.seq}`, "PX", heldMs, "XX"));
+    } else {
+      await this.redis.quick((client) => client.del(key));
+    }
+    return { ...sent, state: "TAKEN" };
+  }
+
+  // The next answer of the board to a capture: a picture taken, a refusal, or null after answerMs.
+  private awaitAnswer(deviceId: string): { heard: Promise<CaptureAnswer | null>; drop: () => void } {
+    let settle: (answer: CaptureAnswer | null) => void = () => undefined;
+    const heard = new Promise<CaptureAnswer | null>((resolve) => {
+      settle = resolve;
+    });
+    const finish = (answer: CaptureAnswer | null): void => {
+      clearTimeout(timer);
+      if (this.answering.get(deviceId) === finish) {
+        this.answering.delete(deviceId);
+      }
+      settle(answer);
+    };
+    const timer = setTimeout(() => finish(null), this.answerMs);
+    this.answering.set(deviceId, finish);
+    return { heard, drop: () => finish(null) };
+  }
+
+  /** A board's picture or refusal answers the capture order waiting on it, if any. */
+  @OnEvent(BOARD_EVENT.event)
+  onBoardEvent(message: BoardMessage<EventPayload>): void {
+    const finish = this.answering.get(message.deviceId);
+    const { kind, code, boot, captureSeq } = message.payload;
+    if (!finish || message.retained) {
+      return;
+    }
+    if (kind === "CAPTURE" && boot !== undefined && captureSeq !== undefined) {
+      finish({ taken: true, boot, seq: captureSeq });
+    } else if (kind === "ERROR" && code && CAPTURE_REFUSALS.includes(code)) {
+      finish({ taken: false, code });
+    }
+  }
+
+  /** A journal entry's record comes once its note is done: the board's camera is free again. */
+  @OnEvent(BOARD_EVENT.record)
+  async onRecord(message: BoardMessage<RecordPayload>): Promise<void> {
+    const { mode, boot, captureSeq } = message.payload.capture;
+    if (mode !== "JOURNAL") {
+      return;
+    }
+    const key = `${CAPTURE_LOCK}${message.deviceId}`;
+    if ((await this.redis.quick((client) => client.get(key))) === `${boot}:${captureSeq}`) {
+      await this.redis.quick((client) => client.del(key));
+    }
   }
 
   async setTime(deviceId: string, viewer: Viewer): Promise<SentView> {

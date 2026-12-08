@@ -459,6 +459,22 @@ export class SentView {
   sentAt!: string;
 }
 
+
+/** What a board did with a capture order: taken, or not answered in time (KEHOACH 10.6). */
+export const CAPTURE_STATES = ["TAKEN", "WAITING"] as const;
+export type CaptureState = (typeof CAPTURE_STATES)[number];
+
+export class CaptureSentView extends SentView {
+  @ApiProperty({
+    enum: CAPTURE_STATES,
+    description:
+      "TAKEN: board đã chụp (với JOURNAL thì đang ghi lời ghi chú); WAITING: board chưa trả lời trong CAPTURE_ANSWER_SECONDS. " +
+      "Board bận hay camera hỏng thì request trả 409 VISION_BUSY hay CAMERA_FAIL, không phải câu trả lời này",
+    example: "TAKEN",
+  })
+  state!: CaptureState;
+}
+
 const BROKER_NAME_MAX = 64;
 // A ticket is at most 512 characters (contracts/schema/board_ticket.schema.json), a batch token at most 128.
 const BROKER_SECRET_MAX = 600;

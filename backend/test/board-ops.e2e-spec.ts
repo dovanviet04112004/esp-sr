@@ -7,7 +7,6 @@ import { Test } from "@nestjs/testing";
 import type { Role } from "@prisma/client";
 import request from "supertest";
 
-import { AppModule } from "../src/app.module.js";
 import { configure } from "../src/bootstrap.js";
 import type { DeviceCmdPayload } from "../src/common/generated/device_cmd.js";
 import { validateEnv } from "../src/config/env.schema.js";
@@ -18,6 +17,10 @@ import { MqttService } from "../src/modules/mqtt/mqtt.service.js";
 const PASSWORD = "mot-mat-khau-thu-dai";
 // Wide enough for a slow CI machine, narrow enough to tell the server's clock from a stale one.
 const CLOCK_SLACK_MS = 5_000;
+// How long the suite's capture orders wait for a board that never answers.
+const ANSWER_S = 2;
+const BOOT = 7;
+const POLL_MS = 20;
 
 type Who = "engineer" | "owner" | "other";
 
@@ -35,9 +38,35 @@ describe("orders to one board on down/cmd and the server's clock (e2e)", () => {
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
   });
   const orders = (deviceId: string) => sent.filter((one) => one.topic === "cmd" && one.deviceId === deviceId).map((one) => one.payload);
+  let eventSeq = 0;
+  const up = (deviceId: string, topic: "event" | "record", payload: object) =>
+    mqtt.ingest(`sr/${deviceId}/up/${topic}`, Buffer.from(JSON.stringify(payload)), false, new Date());
+  // The board's side of one capture order: once the order reaches the broker, answer as svc_vision does, or stay silent.
+  const capture = async (who: Who, deviceId: string, mode: string, answer: object | null) => {
+    const before = orders(deviceId).length;
+    let settled = false;
+    const response = as(who)
+      .post(`/api/devices/${deviceId}/capture`)
+      .send({ mode })
+      .then((res) => {
+        settled = true;
+        return res;
+      });
+    while (orders(deviceId).length === before && !settled) {
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    }
+    if (answer && orders(deviceId).length > before) {
+      await up(deviceId, "event", { deviceId, seq: (eventSeq += 1), ...answer });
+    }
+    return response;
+  };
+  const shot = (captureSeq: number) => ({ kind: "CAPTURE", boot: BOOT, captureSeq, imageBytes: 120_000, saved: true });
 
   before(async () => {
+    process.env.CAPTURE_ANSWER_SECONDS = String(ANSWER_S);
     void validateEnv();
+    // Imported once the env above is set: the config reads it as the module loads.
+    const { AppModule } = await import("../src/app.module.js");
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     configure(app);
@@ -74,16 +103,42 @@ describe("orders to one board on down/cmd and the server's clock (e2e)", () => {
     await app.close();
   });
 
-  it("sends a capture to an online board for staff and for its owner, and logs each", async () => {
-    const staff = await as("engineer").post(`/api/devices/${boards.online}/capture`).send({ mode: "JOURNAL" });
-    assert.equal(staff.status, 202, staff.text);
-    const owner = await as("owner").post(`/api/devices/${boards.online}/capture`).send({ mode: "PHOTO" });
-    assert.equal(owner.status, 202, owner.text);
-    assert.deepEqual(orders(boards.online), [
-      { op: "CAPTURE", captureMode: "JOURNAL" },
-      { op: "CAPTURE", captureMode: "PHOTO" },
-    ]);
-    assert.equal(await db.auditLog.count({ where: { action: "device.capture", subjectId: boards.online } }), 2);
+  it("sends a capture to an online board for staff and for its owner, says what the board did, and logs each order sent", async () => {
+    const journal = await capture("engineer", boards.online, "JOURNAL", shot(41));
+    assert.deepEqual([journal.status, journal.body.state], [202, "TAKEN"], journal.text);
+    const whileNoting = await capture("owner", boards.online, "PHOTO", shot(42));
+    assert.deepEqual([whileNoting.status, whileNoting.body.message], [409, "VISION_BUSY"], "the note keeps the camera");
+    assert.deepEqual(orders(boards.online), [{ op: "CAPTURE", captureMode: "JOURNAL" }], "a refused press sends nothing");
+    await up(boards.online, "record", {
+      capture: {
+        deviceId: boards.online,
+        boot: BOOT,
+        captureSeq: 41,
+        mode: "JOURNAL",
+        uptimeMs: 9_000,
+        sentBoot: BOOT,
+        sentUptimeMs: 12_000,
+        late: false,
+        imageBytes: 120_000,
+        sent: true,
+        saved: true,
+        noteMs: 2_000,
+        noteBytes: 64_044,
+        noteDropped: 0,
+        noteSaved: true,
+      },
+    });
+
+    const photo = await capture("owner", boards.online, "PHOTO", shot(43));
+    assert.deepEqual([photo.status, photo.body.state], [202, "TAKEN"], "the note's record frees the camera");
+    const busy = await capture("owner", boards.online, "PHOTO", { kind: "ERROR", code: "VISION_BUSY" });
+    assert.deepEqual([busy.status, busy.body.message], [409, "VISION_BUSY"], "busy with a spoken order: the board said so");
+    const broken = await capture("owner", boards.online, "PHOTO", { kind: "ERROR", code: "CAMERA_FAIL" });
+    assert.deepEqual([broken.status, broken.body.message], [409, "CAMERA_FAIL"]);
+    const silent = await capture("owner", boards.online, "PHOTO", null);
+    assert.deepEqual([silent.status, silent.body.state], [202, "WAITING"], "no answer in CAPTURE_ANSWER_SECONDS");
+    assert.equal(orders(boards.online).length, 5);
+    assert.equal(await db.auditLog.count({ where: { action: "device.capture", subjectId: boards.online } }), 5, "each order sent is logged");
     for (const mode of ["PREVIEW", "DETECT"]) {
       assert.equal((await as("owner").post(`/api/devices/${boards.online}/capture`).send({ mode })).status, 400, mode);
     }

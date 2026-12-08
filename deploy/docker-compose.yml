@@ -158,6 +158,7 @@ services:
       SAMPLE_MAX_SECONDS: ${SAMPLE_MAX_SECONDS:-10}
       SAMPLE_ACCEPT_CER: ${SAMPLE_ACCEPT_CER:-0.2}
       SAMPLE_REJECT_CER: ${SAMPLE_REJECT_CER:-0.5}
+      CAPTURE_ANSWER_SECONDS: ${CAPTURE_ANSWER_SECONDS:-15}
       # Days the month-split tables keep their rows, and how often expired months are dropped (KEHOACH 10.5).
       TELEMETRY_KEEP_DAYS: ${TELEMETRY_KEEP_DAYS:-90}
       EVENT_KEEP_DAYS: ${EVENT_KEEP_DAYS:-90}

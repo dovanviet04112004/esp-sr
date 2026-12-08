@@ -12,6 +12,7 @@ import { DevicesService } from "./devices.service.js";
 import {
   AcceptDevicesDto,
   CaptureDto,
+  CaptureSentView,
   DeviceCountsView,
   DeviceDetailView,
   DeviceOwnerView,
@@ -121,14 +122,16 @@ export class DevicesController {
   @AuditedInService()
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
-    summary: "Bảo board chụp một ảnh, hay ghi một mục nhật ký có lời ghi chú; ảnh nào board cũng nhận diện",
+    summary: "Bảo board chụp một ảnh, hay ghi một mục nhật ký có lời ghi chú, rồi chờ board trả lời; ảnh nào board cũng nhận diện",
     description:
       "USER chỉ ra lệnh được cho board của mình. Board offline trả DEVICE_OFFLINE: down/cmd không giữ lại để gửi sau. Board không có " +
-      "tính năng camera trả FEATURE_MISSING; camera đang bận thì board báo ERROR VISION_BUSY ở sự kiện. Lần chụp về trang Ảnh khi đủ phần (KẾ HOẠCH §10.6).",
+      "tính năng camera trả FEATURE_MISSING. Mỗi board một lệnh chụp: lệnh trước chưa xong (ảnh chưa chụp, hay lời ghi chú chưa ghi " +
+      "xong) thì VISION_BUSY ngay, không gửi gì. api chờ board tới CAPTURE_ANSWER_SECONDS: đã chụp thì TAKEN, board bận việc khác thì " +
+      "409 VISION_BUSY, camera hỏng thì 409 CAMERA_FAIL, không trả lời thì WAITING. Lần chụp về trang Ảnh khi đủ phần (KẾ HOẠCH §10.6).",
   })
-  @ApiAcceptedResponse({ type: SentView, description: "Đã gửi lên broker" })
+  @ApiAcceptedResponse({ type: CaptureSentView, description: "Board đã chụp, hay chưa trả lời kịp" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
-  capture(@Param("deviceId") deviceId: string, @Body() body: CaptureDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
+  capture(@Param("deviceId") deviceId: string, @Body() body: CaptureDto, @CurrentViewer() viewer: Viewer): Promise<CaptureSentView> {
     return this.ops.capture(deviceId, body.mode, viewer);
   }
 
