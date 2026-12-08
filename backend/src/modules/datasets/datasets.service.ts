@@ -57,6 +57,7 @@ interface Candidate {
   transcript: Prisma.JsonValue | null;
   phraseText: string | null;
   kind: PhraseKind | null;
+  room: string | null;
 }
 
 interface Chosen {
@@ -74,6 +75,7 @@ interface Chosen {
   words: Word[];
   durationMs: number;
   kind: PhraseKind | null;
+  room: string | null;
 }
 
 interface Placement {
@@ -96,6 +98,14 @@ interface Frozen {
 }
 
 type RoleCounts = Record<DatasetRole, { items: number; speakers: number; ms: number }>;
+
+// A board stays where it was put, so it stands for the room of the split rules (KEHOACH 1.3, 10.9).
+function roomsOf(items: Chosen[]): { testBoards: string[]; roomSeen: boolean } {
+  const rooms = (roles: DatasetRole[]) => new Set(items.flatMap((one) => (one.room && roles.includes(one.role) ? [one.room] : [])));
+  const test = rooms(["TEST"]);
+  const learning = rooms(["TRAIN", "VAL"]);
+  return { testBoards: [...test].sort(), roomSeen: test.size > 0 && [...test].every((one) => learning.has(one)) };
+}
 
 function folderOf(name: string, version: number): string {
   return `${name}_v${version}`;
@@ -222,6 +232,7 @@ export class DatasetsService {
       roles: roleViews(countRoles(frozen.items)),
       speakers: this.speakerViews(frozen.placements, frozen.items),
       leftOut: [...frozen.leftOut].map(([reason, items]) => ({ reason, items })) satisfies LeftOutView[],
+      ...roomsOf(frozen.items),
     };
   }
 
@@ -230,6 +241,9 @@ export class DatasetsService {
     const frozen = await this.choose(body);
     if (frozen.items.length === 0) {
       throw new ConflictException("DATASET_EMPTY");
+    }
+    if (roomsOf(frozen.items).roomSeen) {
+      throw new ConflictException("DATASET_ROOM_SEEN");
     }
     const folder = folderOf(frozen.name, frozen.version);
     const manifest = `${JSON.stringify(
@@ -254,6 +268,7 @@ export class DatasetsService {
           words: one.words,
           durationMs: one.durationMs,
           kind: one.kind,
+          room: one.room,
         })),
       },
       null,
@@ -282,7 +297,7 @@ export class DatasetsService {
           },
         });
         await tx.datasetItem.createMany({
-          data: frozen.items.map(({ kind: _, ...one }) => ({ datasetId: made.id, ...one, words: one.words as unknown as Prisma.InputJsonValue })),
+          data: frozen.items.map(({ kind: _, room: __, ...one }) => ({ datasetId: made.id, ...one, words: one.words as unknown as Prisma.InputJsonValue })),
         });
         return made.id;
       });
@@ -530,6 +545,7 @@ export class DatasetsService {
           ...label,
           durationMs: one.durationMs,
           kind: one.kind,
+          room: one.room,
         });
       }
     }
@@ -562,6 +578,7 @@ export class DatasetsService {
         transcript: true,
         speaker: { select: { code: true } },
         phrase: { select: { text: true, kind: true } },
+        deviceId: true,
       },
     });
     return rows.map((one) => ({
@@ -576,6 +593,7 @@ export class DatasetsService {
       transcript: one.transcript,
       phraseText: one.phrase?.text ?? null,
       kind: one.phrase?.kind ?? null,
+      room: one.source === "BOARD" ? one.deviceId : null,
     }));
   }
 

@@ -181,6 +181,15 @@ export class DatasetPreviewView {
 
   @ApiProperty({ type: [LeftOutView], description: "Bản thu khớp bộ lọc mà không vào, theo lý do" })
   leftOut!: LeftOutView[];
+
+  @ApiProperty({ type: [String], description: "Các board thu bản thu của test: board là phòng của luật chia (KẾ HOẠCH §1.3)", example: ["sr-30eda01e4630"] })
+  testBoards!: string[];
+
+  @ApiProperty({
+    description: "true khi mọi board của test cũng góp bản thu vào train hay val: Đóng băng bị từ chối với DATASET_ROOM_SEEN (KẾ HOẠCH §1.3)",
+    example: false,
+  })
+  roomSeen!: boolean;
 }
 
 export class DatasetBuildView {
