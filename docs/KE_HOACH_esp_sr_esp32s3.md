@@ -6080,14 +6080,15 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   ở trang một dataset, `ADMIN`, `ENGINEER` bật Lệnh, hay từng câu đánh thức có mẫu trong nó, mỗi dấu kèm số mẫu nó góp (từ
   đánh thức: mẫu đọc đúng từ, câu gần giống của từ ấy, câu khác). Bấm Huấn luyện lại thì `api` chụp các dataset đang bật
   cho mô hình ấy (wake: bật cho đúng từ của config mà `worker` báo; command: bật Lệnh), xếp theo thư mục, thêm vào chuỗi
-  `APP=<thư mục>,…`, `AS=<split gốc>+<6 chữ hex đầu của sha256 chuỗi "gốc|thư mục:sha256 manifest|…">` và `SET` trỏ mọi
-  khoá split của chuỗi vào `AS`. Bước đầu `app-join` chép các dataset xuống `raw/app/` như `app-split`, rồi dựng
+  `APP=<thư mục>,…`, `SPLIT_AS=<split gốc>+<6 chữ hex đầu của sha256 chuỗi "gốc|thư mục:sha256 manifest|…">` và `SET` trỏ mọi
+  khoá split của chuỗi vào `SPLIT_AS` (không gọi `AS`: make có sẵn biến ấy cho trình hợp dịch, và biến
+  dòng lệnh vào môi trường của mọi bước). Bước đầu `app-join` chép các dataset xuống `raw/app/` như `app-split`, rồi dựng
   `ml/data/splits/<nhánh>/<AS>/`: chép nguyên byte mọi file của split gốc, thêm file `*_app*` theo luật của nhánh (§3.11,
   §3.12), và `SPLIT.md` ghi split gốc, từng dataset với sha256 manifest, sha256 từng file. File gốc giống hệt nên bước dựng
   đặc trưng nối lại bản đã dựng, chỉ dựng phần mới. Split dẫn xuất không commit (`.gitignore`): nó dựng lại được từ split
   gốc đã commit và các manifest, và run ghi tên nó cùng `split.lock`. Không dataset nào bật thì `api` bỏ bước `app-join`
   và chuỗi học split gốc như trước; `SET` người bấm gửi đã nêu một khoá split thì cũng vậy, vì kỹ sư đã chọn split bằng
-  tay. `app-join` lấy split gốc từ chính tên `AS` (phần trước dấu `+`), vì mọi bước của chuỗi nhận cùng `SET`, và kiểm
+  tay. `app-join` lấy split gốc từ chính tên `SPLIT_AS` (phần trước dấu `+`), vì mọi bước của chuỗi nhận cùng `SET`, và kiểm
   luật §1.3 trên split dẫn xuất: gộp nhiều dataset có thể làm mọi board của tập thử cũng góp vào tập học dù từng dataset
   đều qua luật lúc đóng băng; khi ấy chuỗi dừng ở bước đầu và log ghi luật bị phạm. Dataset đã rút thôi được chụp; run cũ học từ nó không dựng lại y hệt được nữa, đúng
   luật xoá giọng (§10.14). Thẻ mô hình ở Huấn luyện ghi split gốc cộng số dataset đang bật và số mẫu của chúng. Kho lớn
