@@ -7,10 +7,14 @@ import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Public } from "../../common/decorators/public.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
+import type { Page } from "../../common/dto/pagination.dto.js";
 import {
+  BoardReleasePageView,
+  type BoardReleaseRowView,
   BoardUpdateView,
   FleetQueryDto,
   FleetTargetView,
+  ListBoardReleasesDto,
   ListReleaseBoardsDto,
   OfferReleaseDto,
   OfferResultView,
@@ -26,9 +30,9 @@ const DEVICE_PARAM = { name: "deviceId", description: "Mã board", example: "sr-
 const BINARY = { schema: { type: "string", format: "binary" } } as const;
 const REFUSALS =
   "DEVICE_NOT_ACTIVE, DEVICE_OFFLINE, RELEASE_WRONG_TARGET (bản cho chip hay board khác), RELEASE_ALREADY_RUNNING (đã chạy bản ấy, hay firmware mới hơn), " +
-  "RELEASE_NEEDS_FIRMWARE " +
-  "(MODELS cần firmware từ minFwVersion), OTA_IN_PROGRESS, BROKER_DOWN. api không có BOARD_API_URL thì OTA_OFF. Mỗi board được mời một " +
-  "dòng kiểm toán release.offer.";
+  "RELEASE_NEEDS_FIRMWARE (ảnh MODELS hay VISION cần firmware từ minFwVersion của nó), RELEASE_BELOW_IMAGES (firmware dưới minFwVersion của ảnh " +
+  "model hay ảnh thị giác board đang giữ, khi board đang đạt mức ấy), OTA_IN_PROGRESS, BROKER_DOWN. api không có BOARD_API_URL thì OTA_OFF. " +
+  "Mỗi board được mời một dòng kiểm toán release.offer.";
 const STATES =
   "Trạng thái suy lúc đọc từ up/status board gửi sau lời mời (KẾ HOẠCH §10.10): DONE, WAITING, EXPIRED, UPDATING, ROLLED_BACK, FAILED kèm mã, INTERRUPTED.";
 
@@ -134,6 +138,20 @@ export class RolloutsController {
   @ApiErrors(HttpStatus.NOT_FOUND)
   board(@Param("deviceId") deviceId: string): Promise<BoardUpdateView> {
     return this.rollouts.board(deviceId);
+  }
+
+  @Get(":deviceId/releases")
+  @ApiParam(DEVICE_PARAM)
+  @ApiOperation({
+    summary: "Hộp Đổi của một board: mọi bản một loại cho chip và board của nó, mới trước, mỗi bản kèm lý do chưa mời được",
+    description:
+      "Gồm cả bản cũ hơn bản board đang chạy: mời một bản bằng POST /releases/:id/offer với đúng board này đưa riêng nó về bản ấy. " +
+      "Bản board đang chạy mang RELEASE_ALREADY_RUNNING. Board chưa báo chip hay loại board thì trang rỗng.",
+  })
+  @ApiOkResponse({ type: BoardReleasePageView, description: "Một trang bản, mới nhất trước" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
+  releases(@Param("deviceId") deviceId: string, @Query() query: ListBoardReleasesDto): Promise<Page<BoardReleaseRowView>> {
+    return this.rollouts.boardReleases(deviceId, query);
   }
 
   @Post(":deviceId/update")

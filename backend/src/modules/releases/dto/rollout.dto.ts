@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { ReleaseKind } from "@prisma/client";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 import { BATCH_MAX, BOARD, CHIPS, DEVICE_ID } from "../../devices/dto/device.dto.js";
@@ -32,7 +32,7 @@ const STATE_DOC = {
 } as const;
 const REFUSAL_DOC =
   "Vì sao board chưa mời được, trống khi mời được: DEVICE_NOT_ACTIVE, DEVICE_OFFLINE, RELEASE_WRONG_TARGET, RELEASE_ALREADY_RUNNING, " +
-  "RELEASE_NEEDS_FIRMWARE, OTA_IN_PROGRESS";
+  "RELEASE_NEEDS_FIRMWARE, RELEASE_BELOW_IMAGES, OTA_IN_PROGRESS";
 
 export class OfferReleaseDto {
   @ApiProperty({ type: [String], description: `Mã các board được mời, tối đa ${BATCH_MAX} một lô`, example: [DEVICE_EXAMPLE] })
@@ -272,6 +272,44 @@ export class FleetReleaseView extends OfferReleaseBriefView {
 
   @ApiPropertyOptional({ nullable: true, description: "Ghi chú máy gửi kèm", example: "Sửa lỗi nối lại Wi-Fi" })
   note!: string | null;
+}
+
+export class ListBoardReleasesDto extends OffsetPageDto {
+  @ApiProperty({ enum: ReleaseKind, enumName: "ReleaseKind", description: "Loại bản cần đổi: FIRMWARE, MODELS hay VISION", example: "VISION" })
+  @IsEnum(ReleaseKind)
+  kind!: ReleaseKind;
+
+  @ApiPropertyOptional({ maxLength: SEARCH_MAX, description: "Tìm trong phiên bản và ghi chú (không phân biệt dấu)", example: "COCO" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(SEARCH_MAX)
+  search?: string;
+}
+
+export class BoardReleaseRowView extends FleetReleaseView {
+  @ApiPropertyOptional({ nullable: true, description: "Với MODELS và VISION: firmware thấp nhất bản khai cần", example: "0.1.12" })
+  minFwVersion!: string | null;
+
+  @ApiPropertyOptional({ type: [String], nullable: true, description: "Với VISION: tên các lớp theo thứ tự kênh của mạng; trống với loại khác", example: ["person", "bicycle"] })
+  classes!: string[] | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: `${REFUSAL_DOC}. RELEASE_ALREADY_RUNNING là bản board đang chạy; RELEASE_BELOW_IMAGES là firmware dưới minFwVersion của ảnh model hay ảnh thị giác board đang giữ`,
+    example: null,
+  })
+  refusal!: string | null;
+}
+
+export class BoardReleasePageView {
+  @ApiProperty({ type: [BoardReleaseRowView], description: "Các bản của trang này, mới nhất trước, kể cả bản cũ hơn bản board đang chạy" })
+  rows!: BoardReleaseRowView[];
+
+  @ApiProperty({ description: "Số bản khớp bộ lọc, dừng ở trần đếm", example: 6 })
+  total!: number;
+
+  @ApiProperty({ description: "false khi số đếm đã chạm trần", example: true })
+  totalIsExact!: boolean;
 }
 
 export class FleetTargetView {

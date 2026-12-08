@@ -503,4 +503,67 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
     assert.equal(offerState({ ...base, fwVersion: "0.2.0", ...heard, otaReportResult: "ROLLED_BACK" }, firmware, now, WAIT_MS, STUCK_MS).state, "DONE");
     assert.equal(offerState({ ...base, modelsVersion: "img-1" }, { kind: "MODELS", version: "img-1" }, now, WAIT_MS, STUCK_MS).state, "DONE");
   });
+
+  it("lists a board's releases of one kind, older ones too, and keeps firmware under its images' floor from it", async () => {
+    const made = async (kind: Release["kind"], version: string, minFwVersion: string | null, target = board, contents = {}) => {
+      const id = randomUUID();
+      const objectKey = `releases/${id}.bin`;
+      const bytes = randomBytes(64);
+      await minio.store(kind === "FIRMWARE" ? "firmware" : "models", objectKey, bytes);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const one = await db.release.create({
+        data: { id, kind, chip: "esp32s3", board: target, version, objectKey, sha256, sizeBytes: bytes.length, minFwVersion, contents, machine: "t19", commit: "0".repeat(40) },
+      });
+      extra.push(one);
+      return one;
+    };
+    const older = await made("FIRMWARE", "0.1.5", null);
+    const elsewhere = await made("FIRMWARE", "0.1.6", null, `u19${run}`);
+    const classes = ["leaf", "pomelo", "fertiliser"];
+    const vision = await made("VISION", `vis-k${run}`, "0.2.5", board, { firmware: null, models: null, vision: { formatVer: 1, name: "agri", inputSize: 512, scorePermille: 250, topK: 32, classes } });
+    const [pick, both, free, below, rescue] = ["k", "kb", "kf", "kl", "kr"].map((tag) => `sr-t19${tag}-${run}`);
+    const facts = { status: "ACTIVE" as const, online: true, chip: "esp32s3", board };
+    await db.device.createMany({
+      data: [
+        { deviceId: pick, ...facts, fwVersion: "0.2.0", modelsVersion: `img-${run}` },
+        { deviceId: both, ...facts, fwVersion: "0.9.0", modelsVersion: `img-${run}`, visionVersion: vision.version },
+        { deviceId: free, ...facts, fwVersion: "0.2.0", modelsVersion: "img-00000000" },
+        { deviceId: below, ...facts, fwVersion: "0.1.0", modelsVersion: `img-${run}` },
+        { deviceId: rescue, ...facts, fwVersion: "recovery-0.1.0", modelsVersion: `img-${run}` },
+      ],
+    });
+    try {
+      const listed = await as("engineer").get(`/api/rollouts/${pick}/releases?kind=FIRMWARE`);
+      assert.equal(listed.status, 200, listed.text);
+      const rows = listed.body.rows as { id: string; createdAt: string; refusal: string | null }[];
+      const refusalOf = new Map(rows.map((one) => [one.id, one.refusal]));
+      assert.equal(refusalOf.get(releases.firmware.id), "RELEASE_ALREADY_RUNNING", "the firmware the board runs");
+      assert.equal(refusalOf.get(older.id), "RELEASE_BELOW_IMAGES", "0.1.5 is under the 0.2.0 its models image needs");
+      assert.equal(refusalOf.has(elsewhere.id), false, "another board kind's release is not listed");
+      assert.ok(rows.every((one, at) => at === 0 || rows[at - 1].createdAt >= one.createdAt), "newest first");
+      const found = (await as("engineer").get(`/api/rollouts/${pick}/releases?kind=FIRMWARE&search=0.1.5`)).body.rows as { id: string }[];
+      assert.deepEqual(found.map((one) => one.id), [older.id]);
+      const images = (await as("engineer").get(`/api/rollouts/${both}/releases?kind=VISION`)).body.rows as { id: string; classes: string[]; minFwVersion: string; refusal: string }[];
+      const shown = images.find((one) => one.id === vision.id);
+      assert.deepEqual([shown?.classes, shown?.minFwVersion, shown?.refusal], [classes, "0.2.5", "RELEASE_ALREADY_RUNNING"]);
+
+      const back = await as("engineer").post(`/api/releases/${older.id}/offer`).send({ deviceIds: [pick, free, below, rescue] });
+      assert.equal(back.status, 200, back.text);
+      assert.deepEqual([...(back.body.offered as string[])].sort(), [free, below, rescue].sort(), "no floor known, already under it, or in the recovery app");
+      assert.deepEqual(back.body.refused, [{ deviceId: pick, code: "RELEASE_BELOW_IMAGES" }]);
+      const kept = await as("engineer").post(`/api/releases/${releases.firmware.id}/offer`).send({ deviceIds: [both] });
+      assert.deepEqual(kept.body.refused, [{ deviceId: both, code: "RELEASE_BELOW_IMAGES" }], "0.2.0 meets the models image but not the 0.2.5 vision image");
+      assert.equal(offersTo(pick).length + offersTo(both).length, 0);
+      const page = (await as("engineer").get(`/api/releases/${older.id}/boards?search=${pick}`)).body.rows as { deviceId: string; refusal: string }[];
+      assert.deepEqual(page.map((one) => [one.deviceId, one.refusal]), [[pick, "RELEASE_BELOW_IMAGES"]], "the release page says why too");
+
+      const gone = await as("engineer").get(`/api/rollouts/sr-t19none-${run}/releases?kind=FIRMWARE`);
+      assert.deepEqual([gone.status, gone.body.message], [404, "DEVICE_NOT_FOUND"]);
+      assert.equal((await as("engineer").get(`/api/rollouts/${pick}/releases`)).status, 400, "the kind is required");
+      assert.equal((await as("user").get(`/api/rollouts/${pick}/releases?kind=FIRMWARE`)).status, 403);
+    } finally {
+      await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: [pick, both, free, below, rescue] } } });
+      await db.device.deleteMany({ where: { deviceId: { in: [pick, both, free, below, rescue] } } });
+    }
+  });
 });
