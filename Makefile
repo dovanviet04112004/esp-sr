@@ -978,7 +978,7 @@ listen-unit: ## Run svc_listen on board B over every Gate 3 session, round by ro
 .PHONY: broker-up broker-down host-live photo journal commands settings ota speakers speaker-enrol speaker-name speaker-forget
 broker-up: ## Start the bench MQTT broker (needs deploy/.env and deploy/emqx/users.csv)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
-	@test -f deploy/emqx/users.csv || { echo "copy deploy/emqx/users.csv.example to deploy/emqx/users.csv and fill it"; exit 1; }
+	@test -f deploy/emqx/users.csv || { echo "copy deploy/emqx/users.csv.example to deploy/emqx/users.csv and fill it; on a development machine add the srhost row host/.env names"; exit 1; }
 	cd deploy && docker compose up -d --wait
 
 broker-down: ## Stop the bench MQTT broker
