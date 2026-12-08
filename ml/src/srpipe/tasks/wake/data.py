@@ -357,14 +357,18 @@ def units_stamp(items: set[str], dialect: str) -> dict[str, str]:
     return {"items_sha256": listed, "dialect": dialect, "lang_vi_sha256": rules.hexdigest()}
 
 
-def write_units(folder: Path, items: set[str], dialect: str, paths: dict[str, Path]) -> Path:
+def write_units(
+    folder: Path, items: set[str], dialect: str, paths: dict[str, Path], more: list[corpus.Clip] | None = None
+) -> Path:
     """folder's UNITS_TABLE: the text of each of items with one and its sentence_units in dialect, so that training and
-    scoring read no corpus (KEHOACH 3.11, 3.12); a table of the same units_stamp is kept."""
+    scoring read no corpus (KEHOACH 3.11, 3.12); a table of the same units_stamp is kept. more: clips no screening
+    lists, as web datasets', with their text."""
     out = folder / UNITS_TABLE
     stamp = units_stamp(items, dialect)
     if out.exists() and json.loads(out.read_text(encoding="utf-8"))["stamp"] == stamp:
         return out
-    clips = [c for c in screen.kept_clips(load_yaml(screen.CONFIG), paths, "speech") if c.item in items]
+    screened = screen.kept_clips(load_yaml(screen.CONFIG), paths, "speech")
+    clips = [c for c in [*screened, *(more or [])] if c.item in items]
     body = {"stamp": stamp, "units": sentence_units(clips, items, dialect), "text": {c.item: c.text for c in clips}}
     out.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
     return out
@@ -730,8 +734,14 @@ def simulate(cfg: dict, paths: dict[str, Path]) -> None:
         print(write_units(folder, public_items(folder), cfg["train"]["aux"]["dialect"], paths), flush=True)
     for name, rows in board_rows(cfg, paths).items():
         out, dtype = paths["processed"] / "wake" / spec["split"] / name, spec.get("train_dtype", "float32")
+        twins = [d for d in sorted(out.parent.parent.glob(f"*/{name}")) if d != out]
+        twin = next(
+            (d for d in twins if rows and board_built_as(d, device_cfg, rows, cfg["split"]["board"], dtype)), None
+        )
         if rows and board_built_as(out, device_cfg, rows, cfg["split"]["board"], dtype):
             print(f"{out}: already built", flush=True)
+        elif twin is not None:
+            print(f"{out}: linked from {device.link_build(twin, out)}", flush=True)
         elif rows:
             print(cut_board(cfg, paths, out, rows, name == BOARD_SET), flush=True)
     if spec.get("noise_hours"):
@@ -1030,12 +1040,36 @@ def cut_split(cfg: dict, paths: dict[str, Path]) -> int:
     return 1 if problems else 0
 
 
+def join(cfg: dict, paths: dict[str, Path], apps: list[tuple[str, str]], name: str) -> Path:
+    """The derived split name (KEHOACH 10.9): the split it names before its +, byte for byte, and the clips of the web
+    datasets apps as app_files cuts them, each speaker in one role; refused when name is not the one apps give."""
+    base = splits.derived_base(name, apps)
+    files, _ = app_files({**cfg, "split": {**cfg["split"], "app": [folder for folder, _ in apps]}}, paths["raw"])
+    files, moved = splits.one_role_each(files)
+    listed = "".join(f"- `{folder}`: manifest sha256 `{sha}`\n" for folder, sha in apps)
+    notes = (
+        f"# wake/{name}\n\nDẫn xuất bởi `make wake-join` (KẾ HOẠCH §10.9): mọi file của `wake/{base}` giữ nguyên"
+        f" byte, cộng mẩu của các dataset web bật cho “{cfg['word']}”, chia như §3.11; {moved} người nói dời về vai"
+        f" chặt nhất họ có. Không commit: dựng lại bằng cùng `APP=`.\n\n{listed}"
+    )
+    out = paths["splits"] / "wake" / name
+    splits.join_version(paths["splits"] / "wake" / base, out, files, notes)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["split", "noise-split", "noise-pilot", "simulate"])
+    parser.add_argument("step", choices=["split", "noise-split", "noise-pilot", "simulate", "join"])
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
+    parser.add_argument("--app", default="", help="join: <name>_v<N>:<manifest sha256>,... of the flagged datasets")
+    parser.add_argument("--as", dest="name", default="", help="join: the derived split's name, <base>+<code>")
     args = parser.parse_args(argv)
     cfg, paths = apply_overrides(load_yaml(CONFIG), args.overrides), data_paths()
+    if args.step == "join":
+        out = join(cfg, paths, splits.parse_apps(args.app), args.name)
+        problems = splits.check_version(out)
+        print("\n".join(problems) or f"{out}: every rule of KEHOACH 1.3 holds")
+        return 1 if problems else 0
     if args.step == "simulate":
         simulate(cfg, paths)
         return 0

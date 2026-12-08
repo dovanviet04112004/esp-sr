@@ -149,6 +149,24 @@ def test_simulate_links_a_twin_build_instead_of_running_it_again(tmp_path, monke
     assert linked.stat().st_ino == (built / "shard_00000.features.npy").stat().st_ino
 
 
+def test_simulate_links_the_board_cut_another_version_made_of_the_same_sessions(tmp_path, monkeypatch) -> None:
+    cfg = load_yaml(CONFIG)
+    (tmp_path / "splits" / "wake" / "v2").mkdir(parents=True)
+    built = tmp_path / "processed" / "wake" / "v1" / data.BOARD_SET
+    built.mkdir(parents=True)
+    (built / "manifest.yaml").write_text("cut: board\n", encoding="utf-8")
+    monkeypatch.setattr(data, "board_rows", lambda *_: {data.BOARD_SET: [{"session": "s1"}]})
+    monkeypatch.setattr(data, "board_built_as", lambda out, *_: out.parent.name == "v1")
+    monkeypatch.setattr(data, "cut_board", lambda *_: (_ for _ in ()).throw(AssertionError("cut again")))
+    paths = {"splits": tmp_path / "splits", "processed": tmp_path / "processed", "raw": tmp_path, "interim": tmp_path}
+    no_side_task = cfg["train"] | {"aux": cfg["train"]["aux"] | {"weight": 0}}
+    data.simulate(cfg | {"simulate": {"split": "v2", "workers": 1, "repeats": {}}, "train": no_side_task}, paths)
+    linked = tmp_path / "processed" / "wake" / "v2" / data.BOARD_SET / "manifest.yaml"
+    assert linked.stat().st_ino == (built / "manifest.yaml").stat().st_ino, (
+        "a derived split's board cut is linked, not cut"
+    )
+
+
 def test_the_extracts_clips_of_the_word_join_the_train_positives(tmp_path: Path) -> None:
     folder = tmp_path / "speech" / "x"
     folder.mkdir(parents=True)
@@ -520,3 +538,45 @@ def test_web_dataset_clips_take_their_role_and_phrase_kind_and_only_the_products
     assert shard.labels[-1] == 1 and shard.labels[0] == 0, "labelled at the end of the word"
     assert data.app_built_as(out, load_device(cfg["features"]), tmp_path / "split" / "test_app_pos.txt", "float32")
     assert not data.app_built_as(out, load_device(cfg["features"]), tmp_path / "split" / "test_app_pos.txt", "float16")
+
+
+def web_tsv(raw: Path, folder: str, rows: list[tuple[str, str, str, str, str, str]]) -> None:
+    """raw/app/<folder>.tsv as the worker writes it, a short WAV under raw/app/<folder>/ for each (file, speaker, role,
+    kind, wake, text)."""
+    header = "item\tspeaker\trole\tsource\ttext_source\tkind\twake\troom\tseconds\ttext\twords\n"
+    lines = []
+    for at, (name, speaker, role, kind, wake, text) in enumerate(rows):
+        write_wav(raw / "app" / folder / name, 0.3 * np.random.default_rng(at).standard_normal(grid.SAMPLE_RATE_HZ))
+        lines.append(
+            f"app/{folder}/{name}\t{speaker}\t{role}\tBOARD\tPHRASE\t{kind}\t{wake}\tsr-a\t1.000\t{text}\t[]\n"
+        )
+    (raw / "app" / f"{folder}.tsv").write_text(header + "".join(lines), encoding="utf-8")
+
+
+def test_a_derived_split_keeps_its_base_byte_for_byte_adds_the_flagged_datasets_and_one_role_a_speaker(
+    tmp_path: Path,
+) -> None:
+    cfg = load_yaml(CONFIG)
+    cfg["train"]["split"] = "base"
+    paths = {"splits": tmp_path / "splits", "raw": tmp_path / "raw"}
+    base = paths["splits"] / "wake" / "base"
+    splits.write_version(base, {"train_neg.txt": [splits.Row("speech/vivos/a.wav", "VIVOS1", "-", "public")]}, "# base")
+    word = cfg["word"]
+    web_tsv(paths["raw"], "a_v1", [("spk_1/n.wav", "spk_1", "TRAIN", "WAKE_NEAR", word, "mừng ơi")])
+    web_tsv(paths["raw"], "b_v1", [("spk_1/m.wav", "spk_1", "TEST", "COMMAND", "", "bật đèn")])
+    apps = [("a_v1", "1" * 64), ("b_v1", "2" * 64)]
+    name = splits.derived_name("base", apps)
+    assert name.startswith("base+") and name == splits.derived_name("base", list(reversed(apps))), (
+        "named in folder order"
+    )
+
+    out = data.join(cfg, paths, apps, name)
+    assert (out / "train_neg.txt").read_bytes() == (base / "train_neg.txt").read_bytes(), "base files keep their bytes"
+    assert sorted(f.name for f in out.glob("*_app_*.txt")) == ["test_app_hard.txt", "test_app_neg.txt"], (
+        "spk_1 is train in a_v1 and test in b_v1: they go to test, never to learning"
+    )
+    notes = (out / "SPLIT.md").read_text(encoding="utf-8")
+    assert "1" * 64 in notes and "2" * 64 in notes and "1 người nói dời" in notes
+    assert splits.check_version(out) == []
+    with pytest.raises(ValueError, match="give"):
+        data.join(cfg, paths, apps[:1], name)
