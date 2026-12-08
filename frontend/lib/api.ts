@@ -16,6 +16,8 @@ export class ApiError extends Error {
 const ANSWERED = new Set(["CREDENTIALS_REJECTED", "AUTH_LOCKED", "RATE_LIMITED"]);
 
 const ACCOUNT_CHANGED = "ACCOUNT_CHANGED";
+// Traefik's own limit answers in plain text, ahead of the api and its codes (KEHOACH 10.14).
+const TOO_MANY_REQUESTS = 429;
 
 interface Call extends Omit<RequestInit, "body"> {
   json?: unknown;
@@ -30,7 +32,7 @@ async function errorOf(res: Response): Promise<ApiError> {
     const body = (await res.json()) as { message?: string; fields?: string[] };
     return new ApiError(res.status, body.message ?? "UNKNOWN", body.fields ?? []);
   } catch {
-    return new ApiError(res.status, "UNKNOWN");
+    return new ApiError(res.status, res.status === TOO_MANY_REQUESTS ? "RATE_LIMITED" : "UNKNOWN");
   }
 }
 

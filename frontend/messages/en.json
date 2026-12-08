@@ -636,7 +636,7 @@
     "UNKNOWN": "The server's answer could not be read. Try again in a few minutes.",
     "INTERNAL_ERROR": "The server hit an error. Try again; if it stays, tell an administrator.",
     "DEPENDENCY_DOWN": "A service the server needs is not answering. Try again in a few minutes.",
-    "RATE_LIMITED": "Too many tries. Wait a moment and try again.",
+    "RATE_LIMITED": "Too many requests at once. Wait a moment and try again.",
     "VALIDATION_FAILED": "Something entered is not right; check what you just typed.",
     "FORBIDDEN_ROLE": "Your role cannot do this.",
     "UNAUTHENTICATED": "The session has ended. Sign in again.",
