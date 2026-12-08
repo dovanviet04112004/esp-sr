@@ -35,7 +35,7 @@ interface ChainRow {
   package?: string;
 }
 
-type DeployedRow = { run: string; row?: string; word?: string };
+type DeployedRow = { run: string; row?: string; word?: string; package?: string; classes?: number; valImages?: number; map50_95?: number };
 
 interface GoalRow {
   goal: string;

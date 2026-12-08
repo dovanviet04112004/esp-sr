@@ -141,6 +141,18 @@ export class DeployedModelView {
 
   @ApiPropertyOptional({ description: "Từ đánh thức của model, nếu có", example: "vừng ơi" })
   word?: string;
+
+  @ApiPropertyOptional({ description: "Gói model đã học, theo meta.json của chính run ấy; chỉ model học từ gói như detect", example: "coco2017_yolo26n" })
+  package?: string;
+
+  @ApiPropertyOptional({ description: "Số lớp model nhận ra, theo meta.json", example: 80 })
+  classes?: number;
+
+  @ApiPropertyOptional({ description: "Số ảnh của tập val đã chấm mAP, theo meta.json", example: 2500 })
+  valImages?: number;
+
+  @ApiPropertyOptional({ description: "mAP50-95 của bản int8 trên tập val, theo meta.json", example: 0.3507 })
+  map50_95?: number;
 }
 
 export class ChainOfferView {
