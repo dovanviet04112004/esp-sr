@@ -75,8 +75,9 @@ def store(items: list[dict]) -> FakeMinio:
 
 def two_items() -> list[dict]:
     words = [{"startMs": 120, "endMs": 480, "word": "Vừng"}, {"startMs": 500, "endMs": 900, "word": "ơi\t"}]
+    # A manifest of the first format names no kind; the phrase kind tells the wake its look-alikes (KEHOACH 10.9).
     return [
-        item("spk_002", b"b", "TEST", "Vừng  ơi", words),
+        item("spk_002", b"b", "TEST", "Vừng  ơi", words) | {"kind": "WAKE"},
         item("spk_001", b"a", "TRAIN", "Bật\tđèn", []),
     ]
 
@@ -100,6 +101,7 @@ def test_a_dataset_lands_as_minios_bytes_named_by_sha256_with_a_tab_separated_ro
     assert rows[0]["text"] == "Bật đèn" and rows[0]["words"] == "[]"
     assert rows[1]["item"] == f"app/{FOLDER}/{items[0]['file']}" and rows[1]["seconds"] == "1.500"
     assert json.loads(rows[1]["words"]) == [[0.12, 0.48, "Vừng"], [0.5, 0.9, "ơi"]]
+    assert [row["kind"] for row in rows] == ["", "WAKE"]
 
 
 def test_a_second_build_fetches_nothing_already_there_and_writes_the_same_bytes(tmp_path: Path) -> None:

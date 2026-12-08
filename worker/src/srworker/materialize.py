@@ -17,7 +17,7 @@ from srworker.catalog import DATASET
 
 MANIFEST_BUCKET = "datasets"
 FOLDER = re.compile(r"^[a-z][a-z0-9_]{0,39}_v[1-9][0-9]{0,5}$")
-FIELDS = ("item", "speaker", "role", "source", "text_source", "seconds", "text", "words")
+FIELDS = ("item", "speaker", "role", "source", "text_source", "kind", "seconds", "text", "words")
 MS_PER_S = 1000
 MISSING = {"NoSuchKey", "NoSuchBucket"}
 
@@ -65,6 +65,7 @@ def tsv_line(folder: str, item: dict) -> str:
         item["role"],
         item["source"],
         item["textSource"],
+        item.get("kind") or "",
         f"{item['durationMs'] / MS_PER_S:.3f}",
         _flat(item["text"]),
         json.dumps(words, ensure_ascii=False, separators=(",", ":")),
