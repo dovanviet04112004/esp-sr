@@ -829,6 +829,23 @@ không còn đẩy nó sang đang đi. 11,5 phút nằm yên sát cửa sổ, 15
 - Kết luận: tốc độ một mình không đủ, kể cả trung vị. Chỉ tin tốc độ khi bản giữ đã cách chỗ giữ quá `gps.moved_m` 50 m
   (KẾ HOẠCH §3.19): cả hai đợt nhầm của 0.1.9 và 0.1.10 chỉ trôi tới ~14 m.
 
+### 4.31 Firmware 0.1.11 và 0.1.12: tốc độ chỉ tính khi đã xa quá 50 m (E15-T46, 07–08/12)
+
+Luật của §4.30 vào 0.1.11; 0.1.12 giữ nguyên phần GPS, chỉ đổi ô người nói và trang board. Cả hai lượt board C nằm yên
+sát cửa sổ, chưa lượt nào đi thật.
+
+| Lượt | Thời gian | Bản `up/sensors` | Đang đi nhầm | `stillS` | Cách trung vị p50 / p95 / xa nhất |
+|---|---|---|---|---|---|
+| 0.1.11, tối 07/12 | 1 giờ | — | 0 | liền | 3,1 / 9,8 / 12,8 m (xa nhất ngay sau khởi động) |
+| 0.1.12, 08/12 08:46:01–11:01:24 | 2,26 giờ | 992, cách nhau trung vị 9,6 s, xa nhất 105 s | 0 | liền, 17 → 8 139 s, không lần nào đặt lại | 1,8 / 6,7 / 7,3 m |
+
+- 0.1.12: mọi bản đều có vị trí; trung vị 10 vệ tinh, HDOP 1,2; 118 vị trí khác nhau, vì vị trí báo lên là trung vị của
+  các phút nên đổi chậm.
+- Tốc độ của máy thu vẫn nhiễu khi đứng yên: trung vị 0, 95% dưới 106 cm/s, cao nhất 312 cm/s, 53 bản từ 1 m/s. Không bản
+  nào trong số ấy làm board sang đang đi, vì không lần nào vị trí xa quá `gps.moved_m`.
+- Còn: đi thật ngoài trời để đo lúc bắt đầu đi và lúc đứng lại (chủ repo); anten ra chỗ thấy trời để bớt độ lệch cố định
+  hàng chục mét ở cửa sổ 🔬.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
