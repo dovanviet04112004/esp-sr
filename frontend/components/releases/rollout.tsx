@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, InputGroup, LayerDialog, Loader, Meter, Radio } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, InputGroup, LayerDialog, Loader, Meter, Radio } from "@cloudflare/kumo";
 import { ArrowsClockwiseIcon, CheckCircleIcon, MagnifyingGlassIcon, NotepadIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useNow, useTranslations } from "next-intl";
@@ -10,12 +10,11 @@ import { useClassName } from "@/components/captures/shared";
 import { BoardCard } from "@/components/devices/device-cards";
 import { CHIP_NAME, useSeen } from "@/components/devices/shared";
 import { ReleaseTarget, useRolloutStateName, type ReleaseKind, type RolloutState } from "@/components/releases/shared";
-import { DataTable, type Column } from "@/components/tables/data-table";
 import { Failed } from "@/components/ui/failed";
-import { FilterBar, useSettled } from "@/components/ui/filter-bar";
+import { useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
 import { AsideCard, DeskOnlyLine, useDeskOnly, usePhone } from "@/components/ui/page";
-import { StatePill, type Tone } from "@/components/ui/pill";
+import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
@@ -89,9 +88,8 @@ interface ReleaseBoardRow {
   refusal: string | null;
 }
 
-/** The Board card's filters, as the api's show takes them. */
-const RELEASE_BOARD_SHOWS = ["offerable", "active", "done", "failed"] as const;
-type ReleaseBoardShow = (typeof RELEASE_BOARD_SHOWS)[number];
+/** How many boards of a release's chip and board may take it now, are taking it, run it, or failed to. */
+type ReleaseBoardCounts = Record<"all" | "offerable" | "active" | "done" | "failed", number>;
 
 /** One release of a board's chip and board as its Đổi dialog lists it, with why it may not go to the board now. */
 interface BoardRelease extends NotedRelease {
@@ -651,53 +649,55 @@ function ChangeReleaseDialog({ device, kind, onClose }: { device: DeviceDetail; 
   );
 }
 
-/** A release's board counts by its Board card's filters: may take it now, offer moving, running it, offer failed. */
+/** A release's board counts, for its Board card's count line and its tick-all button. */
 function useReleaseBoards(releaseId: string) {
   return useQuery({
     queryKey: ROLLOUT_KEYS.ofRelease(releaseId),
-    queryFn: () => api<Record<"all" | ReleaseBoardShow, number>>(`/releases/${releaseId}/boards/counts`),
+    queryFn: () => api<ReleaseBoardCounts>(`/releases/${releaseId}/boards/counts`),
   });
 }
 
-/** How a board stands against a release, as a word and a tone, from its offer of it and why it may not take it now. */
-function useStanding(): (row: ReleaseBoardRow) => { word: string; tone: Tone } {
+/** How a board stands against a release: running it, its offer of it moving or failed, or why it may not take it now; the
+ *  reason reads red as in a board's Đổi dialog, one about the board itself in grey, nothing when it may go. */
+function Standing({ row }: { row: ReleaseBoardRow }) {
   const t = useTranslations("rollouts");
   const stateName = useRolloutStateName();
   const refusalWord = useRefusalWord();
-  return (row) => {
-    if (row.refusal === RUNNING) {
-      return { word: t("boardsRunning"), tone: "good" };
-    }
-    if (row.offer && GROUP_OF[row.offer.state] === "active") {
-      return { word: stateName(row.offer.state), tone: "waiting" };
-    }
-    if (row.offer && GROUP_OF[row.offer.state] === "failed") {
-      return { word: stateName(row.offer.state), tone: "bad" };
-    }
-    return row.refusal === null ? { word: t("boardsOfferable"), tone: "idle" } : { word: refusalWord(row.refusal), tone: "idle" };
-  };
+  if (row.refusal === RUNNING) {
+    return <StatePill tone="good">{t("boardsRunning")}</StatePill>;
+  }
+  const moving = row.offer && GROUP_OF[row.offer.state] === "active";
+  const failed = row.offer && GROUP_OF[row.offer.state] === "failed";
+  return (
+    <>
+      {moving || failed ? <StatePill tone={moving ? "waiting" : "bad"}>{stateName(row.offer?.state ?? "")}</StatePill> : null}
+      {row.refusal && !moving ? (
+        <span className={BOARD_WIDE.has(row.refusal) ? "text-sm text-kumo-subtle" : "text-sm text-pretty text-kumo-danger"}>{refusalWord(row.refusal)}</span>
+      ) : null}
+    </>
+  );
 }
 
-/** A release's Board card: the boards of its chip and board, searched, filtered with counts and ticked, offering the release to
- *  the chosen boards or to every board that may take it, from beside the list so the boards that go are in sight (KEHOACH 10.10). */
+/** A release's Board card, a ticked list as a new dataset's: the boards of its chip and board, each with the version of that
+ *  kind it runs and why it may not take the release now, offered the release when ticked; the button names the boards that go,
+ *  beside them (KEHOACH 10.10). */
 export function ReleaseBoards({ release }: { release: { id: string; kind: ReleaseKind; version: string; chip: string; board: string } }) {
   const t = useTranslations("rollouts");
   const common = useTranslations("common");
-  const standing = useStanding();
   const notice = useOfferNotice();
   const notify = useNotify();
   const [typed, setTyped] = useState("");
   const search = useSettled(typed.trim());
-  const [show, setShow] = useState<ReleaseBoardShow | "">("");
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [asking, setAsking] = useState<ReleaseBoardRow[] | null>(null);
-  const deskOnly = useDeskOnly(t("boardsChosenTitle", { version: release.version }), t("fleetDeskOnly"));
+  // Every board that may take it, loaded or not, or the ticked ones.
+  const [picked, setPicked] = useState<ReadonlySet<string> | "all">(new Set());
+  const [asking, setAsking] = useState(false);
+  const deskOnly = useDeskOnly(t("offerAllTitle", { version: release.version }), t("fleetDeskOnly"));
   const counts = useReleaseBoards(release.id);
   const boards = useInfiniteQuery({
-    queryKey: [...ROLLOUT_KEYS.ofRelease(release.id), "rows", search, show],
+    queryKey: [...ROLLOUT_KEYS.ofRelease(release.id), "rows", search],
     initialPageParam: 0,
     queryFn: ({ pageParam }) => {
-      const query = new URLSearchParams({ skip: String(pageParam), take: String(kBoardsPage), ...(search ? { search } : {}), ...(show ? { show } : {}) });
+      const query = new URLSearchParams({ skip: String(pageParam), take: String(kBoardsPage), ...(search ? { search } : {}) });
       return api<Page<ReleaseBoardRow>>(`/releases/${release.id}/boards?${query}`);
     },
     getNextPageParam: (last, pages) => {
@@ -705,178 +705,143 @@ export function ReleaseBoards({ release }: { release: { id: string; kind: Releas
       return shown < last.total ? shown : undefined;
     },
   });
-  useEffect(() => setChosen(new Set()), [search, show]);
+  useEffect(() => setPicked(new Set()), [search]);
+  const rows = boards.data?.pages.flatMap((page) => page.rows) ?? [];
+  const total = boards.data?.pages[0]?.total ?? 0;
+  const tally = counts.data;
+  const offerable = tally?.offerable ?? 0;
+  const ticked = (row: ReleaseBoardRow) => row.refusal === null && (picked === "all" || picked.has(row.deviceId));
+  const chosen = rows.filter(ticked);
+  const count = picked === "all" ? offerable : chosen.length;
+  const toggle = (row: ReleaseBoardRow) => {
+    const next = new Set(picked === "all" ? rows.filter((one) => one.refusal === null).map((one) => one.deviceId) : picked);
+    if (!next.delete(row.deviceId)) {
+      next.add(row.deviceId);
+    }
+    setPicked(next);
+  };
   const go = useMutation({
-    mutationFn: (deviceIds: string[]) => api<OfferResult>(`/releases/${release.id}/offer`, { method: "POST", json: { deviceIds } }),
+    mutationFn: () =>
+      picked === "all"
+        ? api<OfferResult>(`/releases/${release.id}/offer-all`, { method: "POST" })
+        : api<OfferResult>(`/releases/${release.id}/offer`, { method: "POST", json: { deviceIds: chosen.map((one) => one.deviceId) } }),
     onSuccess: (result) => {
       notice(result);
-      setChosen(new Set());
-      setAsking(null);
+      setPicked(new Set());
+      setAsking(false);
     },
     onError: notify.failed,
   });
-  const rows = boards.data?.pages.flatMap((page) => page.rows);
-  const first = boards.data?.pages[0];
-  const tally = counts.data;
   const running = (row: ReleaseBoardRow) => ({ FIRMWARE: row.fwVersion, MODELS: row.modelsVersion, VISION: row.visionVersion })[release.kind];
   const nameOf = (row: ReleaseBoardRow) => row.name ?? row.deviceId;
-  const columns: Column<ReleaseBoardRow>[] = [
-    {
-      id: "board",
-      header: t("boardsColBoard"),
-      priority: 1,
-      cell: (row) => (
-        <span className="flex min-w-0 flex-col">
-          <span className={row.name ? "truncate font-medium" : "truncate font-mono text-sm"}>{nameOf(row)}</span>
-          {row.name ? <span className="truncate font-mono text-xs text-kumo-subtle">{row.deviceId}</span> : null}
-        </span>
-      ),
-      card: nameOf,
-    },
-    {
-      id: "running",
-      header: t("boardsColRunning"),
-      priority: 2,
-      cell: (row) => <span className="font-mono text-sm">{running(row) ?? common("empty")}</span>,
-      card: (row) => running(row) ?? common("empty"),
-    },
-    {
-      id: "state",
-      header: t("boardsColState"),
-      priority: 1,
-      cell: (row) => {
-        const { word, tone } = standing(row);
-        return tone === "idle" && row.refusal !== null ? <span className="text-sm text-pretty text-kumo-subtle">{word}</span> : <StatePill tone={tone}>{word}</StatePill>;
-      },
-      card: (row) => standing(row).word,
-    },
-  ];
+  const label = picked === "all" ? t("offerAllButton", { count }) : t("boardsChosen", { count });
+  const named = picked === "all" ? rows.filter((one) => one.refusal === null) : chosen;
+
+  let list: ReactNode;
+  if (boards.isPending) {
+    list = <SkeletonLine minWidth={40} maxWidth={80} />;
+  } else if (boards.isError) {
+    list = <Failed onRetry={() => void boards.refetch()} error={boards.error} />;
+  } else if (rows.length === 0) {
+    list = <p className="m-0 px-2 py-1.5 text-pretty text-kumo-subtle">{search ? t("boardsNoMatch") : t("boardsEmpty")}</p>;
+  } else {
+    list = (
+      <ul className="m-0 flex list-none flex-col p-0">
+        {rows.map((row) => (
+          <li key={row.deviceId}>
+            <label
+              className={`flex items-start gap-2.5 rounded-md px-2 py-2 ${row.refusal === null ? "cursor-pointer hover:bg-kumo-tint" : "cursor-default"}`}
+            >
+              <Checkbox checked={ticked(row)} disabled={row.refusal !== null} onCheckedChange={() => toggle(row)} aria-label={nameOf(row)} className="mt-0.5" />
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                  <span className={row.name ? "font-medium" : "font-mono text-sm"}>{nameOf(row)}</span>
+                  {row.name ? <span className="font-mono text-xs text-kumo-subtle">{row.deviceId}</span> : null}
+                  <span className="text-sm text-kumo-subtle">{t("boardsRuns", { version: running(row) ?? common("empty") })}</span>
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  <Standing row={row} />
+                </span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    );
+  }
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h2 className="m-0 flex flex-wrap items-baseline gap-x-2 text-base font-semibold">
           {t("boardsTitle")}
           <span className="text-sm font-normal text-kumo-subtle">
             <ReleaseTarget chip={release.chip} board={release.board} />
           </span>
         </h2>
-        {tally && tally.offerable > 0 ? <OfferAllButton releaseId={release.id} version={release.version} count={tally.offerable} /> : null}
+        {tally ? <span className="text-sm text-kumo-subtle tabular-nums">{t("boardsTally", { offerable: tally.offerable, all: tally.all })}</span> : null}
       </div>
-      <FilterBar
-        search={{ value: typed, onChange: setTyped, placeholder: t("boardsSearch") }}
-        filters={[
-          {
-            key: "show",
-            label: t("boardsColState"),
-            value: show,
-            onChange: (next) => setShow(next as ReleaseBoardShow | ""),
-            items: { "": t("boardsShowAll"), ...Object.fromEntries(RELEASE_BOARD_SHOWS.map((one) => [one, t(`boardsShow_${one}`)])) },
-            counts: tally ? { "": tally.all, ...tally } : undefined,
-          },
-        ]}
-      />
-      <DataTable
-        id={`release-boards-${release.kind}`}
-        columns={columns}
-        rows={rows}
-        keyOf={(row) => row.deviceId}
-        pending={boards.isPending}
-        failed={boards.isError}
-        onRetry={() => void boards.refetch()}
-        empty={search || show ? t("boardsNoMatch") : t("boardsEmpty")}
-        cardLead="board"
-        cardTrailing="state"
-        rowHref={(row) => `/devices/${row.deviceId}`}
-        selectable
-        chosen={chosen}
-        onChosenChange={setChosen}
-        bulk={(picked) => {
-          const open = picked.filter((row) => row.refusal === null);
-          return open.length > 0 ? (
-            <Button variant="primary" size="sm" icon={ArrowsClockwiseIcon} onClick={() => deskOnly.run(() => setAsking(open))}>
-              {t("boardsChosen", { count: open.length })}
+      {total > kBoardsPage || typed !== "" ? (
+        <InputGroup>
+          <InputGroup.Addon>
+            <MagnifyingGlassIcon />
+          </InputGroup.Addon>
+          <InputGroup.Input type="search" value={typed} placeholder={t("boardsSearch")} aria-label={t("boardsSearch")} onChange={(event) => setTyped(event.target.value)} />
+        </InputGroup>
+      ) : null}
+      <div className="max-h-96 overflow-y-auto rounded-lg border border-kumo-hairline p-1.5">
+        {list}
+        {boards.hasNextPage ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-1 text-sm text-kumo-subtle">
+            <span className="tabular-nums">{common("showingOf", { shown: rows.length, total })}</span>
+            <Button variant="ghost" size="sm" loading={boards.isFetchingNextPage} onClick={() => void boards.fetchNextPage()}>
+              {common("loadMore")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      {offerable > 0 ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {picked === "all" || count > 0 ? (
+            <Button variant="ghost" size="sm" onClick={() => setPicked(new Set())}>
+              {t("boardsUntick")}
             </Button>
           ) : (
-            <span className="text-sm text-kumo-subtle">{t("boardsChosenNone")}</span>
-          );
-        }}
-        paging={
-          first
-            ? {
-                shown: rows?.length ?? 0,
-                total: first.total,
-                onMore: boards.hasNextPage ? () => void boards.fetchNextPage() : undefined,
-                loading: boards.isFetchingNextPage,
-              }
-            : undefined
-        }
-      />
+            <Button variant="ghost" size="sm" onClick={() => setPicked("all")}>
+              {t("boardsTickAll", { count: offerable })}
+            </Button>
+          )}
+          <Button variant="primary" icon={ArrowsClockwiseIcon} disabled={count === 0} onClick={() => (count > 1 ? deskOnly.run(() => setAsking(true)) : setAsking(true))}>
+            {label}
+          </Button>
+        </div>
+      ) : null}
       {deskOnly.sheet}
-      <LayerDialog.Alert open={asking !== null} onOpenChange={(open) => (open ? null : setAsking(null))} dismissDisabled={go.isPending}>
+      <LayerDialog.Alert open={asking} onOpenChange={(open) => (open ? null : setAsking(false))} dismissDisabled={go.isPending}>
         <LayerDialog.Content closeLabel={common("close")}>
-          <LayerDialog.Title>{t("boardsChosenTitle", { version: release.version })}</LayerDialog.Title>
-          <LayerDialog.Description>{t("boardsChosenAsk", { count: asking?.length ?? 0, version: release.version })}</LayerDialog.Description>
+          <LayerDialog.Title>{t("offerAllTitle", { version: release.version })}</LayerDialog.Title>
+          <LayerDialog.Description>{t("boardsChosenAsk", { count, version: release.version })}</LayerDialog.Description>
           <LayerDialog.Body>
             <div className="flex flex-col gap-3">
               <ul className="m-0 flex max-h-64 list-none flex-col overflow-y-auto p-0">
-                {(asking ?? []).map((one) => (
+                {named.map((one) => (
                   <li key={one.deviceId} className="flex items-baseline justify-between gap-3 border-b border-kumo-hairline py-1.5 last:border-0">
                     <span className={one.name ? "min-w-0 truncate" : "min-w-0 truncate font-mono"}>{nameOf(one)}</span>
                     <span className="shrink-0 font-mono text-sm text-kumo-subtle">{running(one) ?? common("empty")}</span>
                   </li>
                 ))}
               </ul>
+              {count > named.length ? <p className="m-0 text-sm text-kumo-subtle">{t("updateMore", { count: count - named.length })}</p> : null}
               <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("offerAllNote")}</p>
             </div>
           </LayerDialog.Body>
           <LayerDialog.Actions dismissLabel={common("cancel")}>
-            <LayerDialog.Actions.Primary loading={go.isPending} onClick={() => asking && go.mutate(asking.map((one) => one.deviceId))}>
-              {t("boardsChosen", { count: asking?.length ?? 0 })}
+            <LayerDialog.Actions.Primary loading={go.isPending} onClick={() => go.mutate()}>
+              {label}
             </LayerDialog.Actions.Primary>
           </LayerDialog.Actions>
         </LayerDialog.Content>
       </LayerDialog.Alert>
     </section>
-  );
-}
-
-/** Offer one release to every board of its chip and board that may take it now, after a question naming the count. */
-function OfferAllButton({ releaseId, version, count }: { releaseId: string; version: string; count: number }) {
-  const t = useTranslations("rollouts");
-  const common = useTranslations("common");
-  const notify = useNotify();
-  const notice = useOfferNotice();
-  const [asking, setAsking] = useState(false);
-  const deskOnly = useDeskOnly(t("offerAllTitle", { version }), t("fleetDeskOnly"));
-  const go = useMutation({
-    mutationFn: () => api<OfferResult>(`/releases/${releaseId}/offer-all`, { method: "POST" }),
-    onSuccess: (result) => {
-      notice(result);
-      setAsking(false);
-    },
-    onError: notify.failed,
-  });
-  return (
-    <>
-      <Button variant="secondary" size="sm" icon={ArrowsClockwiseIcon} onClick={() => deskOnly.run(() => setAsking(true))}>
-        {t("offerAllButton", { count })}
-      </Button>
-      {deskOnly.sheet}
-      <LayerDialog.Alert open={asking} onOpenChange={(open) => (open ? null : setAsking(false))} dismissDisabled={go.isPending}>
-        <LayerDialog.Content closeLabel={common("close")}>
-          <LayerDialog.Title>{t("offerAllTitle", { version })}</LayerDialog.Title>
-          <LayerDialog.Description>{t("offerAllAsk", { count, version })}</LayerDialog.Description>
-          <LayerDialog.Body>
-            <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("offerAllNote")}</p>
-          </LayerDialog.Body>
-          <LayerDialog.Actions dismissLabel={common("cancel")}>
-            <LayerDialog.Actions.Primary loading={go.isPending} onClick={() => go.mutate()}>
-              {t("offerAllButton", { count })}
-            </LayerDialog.Actions.Primary>
-          </LayerDialog.Actions>
-        </LayerDialog.Content>
-      </LayerDialog.Alert>
-    </>
   );
 }
