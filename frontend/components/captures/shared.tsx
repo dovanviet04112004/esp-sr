@@ -1,10 +1,12 @@
 "use client";
 
 import { SpeakerHighIcon } from "@phosphor-icons/react";
-import { useFormatter, useMessages, useTranslations } from "next-intl";
-import { useCallback } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { useCallback, useMemo } from "react";
 
 import { StatePill } from "@/components/ui/pill";
+import { api } from "@/lib/api";
 import { env } from "@/lib/env";
 import { fold, stampOptions } from "@/lib/format";
 import type { TranscriptPayload } from "@/lib/generated/transcript";
@@ -77,18 +79,34 @@ export function mediaUrl(link: string): string {
   return `${env.NEXT_PUBLIC_API_URL}${link}`;
 }
 
-function useLabels(): Record<string, string> {
-  return (useMessages() as { detectClasses: Record<string, string> }).detectClasses;
+/** A class's Vietnamese label as the api keeps it (KEHOACH 10.9). */
+export interface DetectLabel {
+  name: string;
+  label: string;
+  source: "BUILTIN" | "PACKAGE" | "PERSON";
 }
 
-/** A class as people read it: its Vietnamese label from messages/, or the model's own name for a class the table lacks. */
+export const LABEL_KEYS = { all: ["detect-labels"] as const };
+const kLabelsFreshMs = 60_000;
+// The table holds Vietnamese labels; another language reads the model's own class names.
+const kLabelledLocale = "vi";
+
+function useLabels(): Record<string, string> {
+  const locale = useLocale();
+  const held = useQuery({ queryKey: LABEL_KEYS.all, queryFn: () => api<{ rows: DetectLabel[] }>("/detect-labels"), staleTime: kLabelsFreshMs });
+  return useMemo(
+    () => Object.fromEntries((held.data?.rows ?? []).map((one) => [one.name, locale === kLabelledLocale ? one.label : one.name])),
+    [held.data, locale],
+  );
+}
+
+/** A class as people read it: its Vietnamese label from the api, or the model's own name for a class without one. */
 export function useClassName(): (name: string) => string {
   const labels = useLabels();
   return useCallback((name: string) => labels[name] ?? name, [labels]);
 }
 
-/** The classes whose label or own name holds the typed text, folded: the api holds no label table, so the web sends
- *  these along with a search (KEHOACH 10.12). */
+/** The classes whose label or own name holds the typed text, folded, which the web sends along with a search (KEHOACH 10.12). */
 export function useClassesMatching(): (typed: string) => string[] {
   const labels = useLabels();
   return useCallback(

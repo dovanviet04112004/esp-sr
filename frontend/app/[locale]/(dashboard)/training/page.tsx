@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, LayerCard, LayerDialog, Select } from "@cloudflare/kumo";
-import { ArrowRightIcon, PlayIcon, StopIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, PlayIcon, StopIcon, TranslateIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -18,7 +18,7 @@ import {
   type Chain,
   type ChainDetail,
 } from "@/components/jobs/progress";
-import { PackagePicker, UploadPackage } from "@/components/jobs/detect-packages";
+import { PackageLabels, PackagePicker, UploadPackage, useDetectPackages } from "@/components/jobs/detect-packages";
 import { TrainingRun } from "@/components/jobs/training-run";
 import { useLiveWorkers, type Worker } from "@/components/jobs/workers";
 import { BatchButton } from "@/components/tables/batch";
@@ -447,6 +447,8 @@ function TrainAgain({
   const [chip, setChip] = useState(model.chips.default);
   const [pack, setPack] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [labelling, setLabelling] = useState(false);
+  const picked = useDetectPackages().data?.rows.find((one) => one.name === pack);
   const ownChip = chip === model.chips.default;
   const steps = model.steps.filter((step) => ownChip || !step.deploys);
   const machines = live.filter((one) => model.workers.includes(one.name));
@@ -481,9 +483,16 @@ function TrainAgain({
             {model.package ? (
               <div className="flex flex-col gap-2">
                 <PackagePicker value={pack} onChange={setPack} />
-                <Button variant="ghost" size="sm" icon={UploadSimpleIcon} className="self-start" onClick={() => setUploading(true)}>
-                  {t("packageUpload")}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="ghost" size="sm" icon={UploadSimpleIcon} onClick={() => setUploading(true)}>
+                    {t("packageUpload")}
+                  </Button>
+                  {picked ? (
+                    <Button variant="ghost" size="sm" icon={TranslateIcon} onClick={() => setLabelling(true)}>
+                      {t("labelsEdit")}
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             ) : null}
             <ol className="m-0 flex list-none flex-col gap-1 p-0">
@@ -503,6 +512,7 @@ function TrainAgain({
             />
             {start.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(start.error)} /> : null}
             {uploading ? <UploadPackage onClose={() => setUploading(false)} onDone={setPack} /> : null}
+            {labelling && picked ? <PackageLabels pack={picked} onClose={() => setLabelling(false)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
