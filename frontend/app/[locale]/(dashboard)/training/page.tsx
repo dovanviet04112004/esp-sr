@@ -53,11 +53,11 @@ interface Model {
   model: string;
   gpu: boolean;
   fixed: string[];
-  steps: { goal: string; deploys: boolean; ladder?: boolean }[];
+  steps: { goal: string; deploys: boolean; ladder?: boolean; app?: boolean }[];
   deployed: Deployed | null;
   data: { split: string; files: { file: string; clips: number; hours: number }[] } | null;
   /** Web datasets flagged "Dùng để học" for this model, which a retrain joins; null when its chain has no join. */
-  joins: { datasets: number; items: number } | null;
+  joins: { datasets: number; items: number; roomSeen: boolean; testBoards: string[] } | null;
   chips: { default: string; names: string[] };
   /** The package kind the chain reads, as "detect"; empty when it reads none. */
   package: string;
@@ -156,6 +156,7 @@ function LearnsFrom({ model, onUpload }: { model: Model; onUpload: () => void })
           {joins.datasets > 0 ? t("joinsCount", { datasets: joins.datasets, items: format.number(joins.items) }) : t("joinsNone")}
         </span>
       ) : null}
+      {joins?.roomSeen ? <span className="text-sm text-pretty text-kumo-danger">{t("joinsRoomSeen", { boards: joins.testBoards.join(", ") })}</span> : null}
     </div>
   );
 }
@@ -530,7 +531,8 @@ function TrainAgain({
   const [labelling, setLabelling] = useState(false);
   const picked = useDetectPackages().data?.rows.find((one) => one.name === pack);
   const ownChip = chip === model.chips.default;
-  const steps = model.steps.filter((step) => ownChip || !step.deploys);
+  const joins = model.joins;
+  const steps = model.steps.filter((step) => (ownChip || !step.deploys) && (!step.app || (joins?.datasets ?? 0) > 0));
   const machines = live.filter((one) => model.workers.includes(one.name));
   const row = model.fixed.find((one) => one.startsWith("ROW="))?.slice("ROW=".length);
   const hasRow = row !== undefined || model.steps.some((step) => step.ladder);
@@ -586,6 +588,17 @@ function TrainAgain({
               ))}
             </ol>
             {ownChip ? null : <p className="m-0 text-sm text-kumo-subtle">{t("otherChip", { chip: CHIP_NAME[chip] ?? chip })}</p>}
+            {joins && joins.datasets > 0 ? (
+              <p className="m-0 text-sm text-pretty">{t("joinsCount", { datasets: joins.datasets, items: joins.items })}</p>
+            ) : null}
+            {joins?.roomSeen ? (
+              <Banner
+                variant="alert"
+                icon={<WarningCircleIcon weight="fill" />}
+                title={t("joinsRoomSeenTitle")}
+                description={t("joinsRoomSeen", { boards: joins.testBoards.join(", ") })}
+              />
+            ) : null}
             <Facts
               rows={[
                 ...(hasRow ? ([[t("row"), row ?? t("rowNotYet")]] as [string, string][]) : []),

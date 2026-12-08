@@ -282,6 +282,9 @@ function Uses({ dataset }: { dataset: DatasetDetail }) {
               {one.on && one.by && one.at ? (
                 <span className="text-sm text-kumo-subtle">{t("useOnBy", { name: one.by.name, at: format.dateTime(new Date(one.at), "medium") })}</span>
               ) : null}
+              {one.roomSeen ? (
+                <span className="text-sm text-pretty text-kumo-danger">{t(one.on ? "useRoomSeenOn" : "useRoomSeenOff", { boards: one.testBoards.join(", ") })}</span>
+              ) : null}
             </li>
           ))}
         </ul>

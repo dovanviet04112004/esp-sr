@@ -86,6 +86,9 @@ export interface DatasetUse {
   near: number;
   by: { id: string; name: string } | null;
   at: string | null;
+  /** Flagged beside the datasets on for that model, the join would leave no test board unseen; null: no join offered. */
+  roomSeen: boolean | null;
+  testBoards: string[];
 }
 
 export interface DatasetPreview {
