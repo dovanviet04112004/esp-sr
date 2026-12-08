@@ -5689,6 +5689,22 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   gửi `CAPTURE` (`PHOTO` hay `JOURNAL`) qua `down/cmd` như `make photo` và `make journal`, và lần chụp mới tới web qua
   socket.io.
 
+  **Mỗi board một lệnh chụp, và web nói đúng điều board đã làm** (chủ repo 08/12: bấm dồn Chụp ảnh, hay Chụp ảnh rồi ngay
+  Ghi nhật ký). Board từ chối mọi lệnh chụp tới lúc camera còn bận (`VISION_BUSY`, không xếp hàng, §5.3): một ảnh giữ
+  camera vài giây, một mục nhật ký giữ tới hết lời ghi chú. Chỉ gửi rồi báo "đã gửi" thì web nói sai mỗi lần board bỏ lệnh. Luật:
+  - `api` giữ một khoá cho mỗi board (`capture:<deviceId>` ở Redis, đặt bằng `SET NX`) từ lúc gửi `CAPTURE`. Lần bấm sau,
+    của bất kỳ ai, nhận `409 VISION_BUSY` ngay, không có lệnh MQTT hay dòng kiểm toán nào.
+  - `api` chờ câu trả lời của board, tối đa `CAPTURE_ANSWER_SECONDS`, rồi mới trả lời request:
+    - sự kiện `CAPTURE`, tức ảnh đã chụp: `202` với `state` `TAKEN`;
+    - `ERROR` `VISION_BUSY` (board đang bận việc khác: lệnh nói, lần Thu của trang board) hay `CAMERA_FAIL`: `409` với mã
+      ấy, và khoá mở;
+    - hết giờ chờ: `202` với `state` `WAITING`, khoá giữ tới hết hạn.
+  - Ảnh (`PHOTO`) mở khoá ngay khi có câu trả lời. Nhật ký (`JOURNAL`) giữ khoá tới khi bản ghi của chính lần chụp ấy về,
+    tức lời ghi chú đã xong, tối đa `NOTE_MAX_S` cộng giờ chờ, vì suốt lúc ấy board còn bận. Redis không trả lời thì lệnh
+    vẫn đi, không khoá.
+  - Trang giữ cả các nút lệnh nhanh ở trạng thái chờ tới khi `api` trả lời, rồi nói đúng điều đã xảy ra: đã chụp, đang ghi
+    lời ghi chú, board đang bận, camera hỏng, hay board chưa trả lời.
+
   `ADMIN` xoá lần chụp theo lô (`POST /captures/delete`, tối đa `BATCH_MAX` mã): `api` tìm các mã trong phạm vi người gọi,
   xoá `Capture` (kéo theo `Detection`) và `CaptureArrival` của cùng tên trong một giao dịch, ghi một dòng kiểm toán
   `capture.delete` mang các mã, rồi xoá tệp ảnh, ghi chú khỏi `captures`; tệp nào MinIO không xoá được thì ghi log, dòng
