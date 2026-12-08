@@ -15,17 +15,17 @@
     "test": "npm run test:e2e"
   },
   "dependencies": {
-    "@nestjs/common": "12.0.3",
+    "@nestjs/common": "12.6.3",
     "@nestjs/config": "12.0.0",
-    "@nestjs/core": "12.0.3",
+    "@nestjs/core": "12.6.3",
     "@nestjs/event-emitter": "12.0.1",
     "@nestjs/jwt": "12.0.2",
-    "@nestjs/platform-express": "12.0.3",
-    "@nestjs/platform-socket.io": "12.0.3",
+    "@nestjs/platform-express": "12.6.3",
+    "@nestjs/platform-socket.io": "12.6.3",
     "@nestjs/swagger": "12.0.1",
-    "@nestjs/websockets": "12.0.3",
-    "@prisma/adapter-pg": "7.10.0",
-    "@prisma/client": "7.10.0",
+    "@nestjs/websockets": "12.6.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "bullmq": "6.3.8",
     "class-transformer": "0.5.1",
     "class-validator": "0.15.1",
@@ -38,28 +38,31 @@
     "pg": "8.23.0",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
-    "socket.io": "4.8.3",
+    "socket.io": "4.8.4",
     "web-push": "3.6.7",
-    "zod": "4.6.5"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@nestjs/cli": "12.0.3",
     "@nestjs/schematics": "12.0.3",
-    "@nestjs/testing": "12.0.3",
+    "@nestjs/testing": "12.6.3",
     "@types/cookie-parser": "1.4.10",
     "@types/express": "5.0.6",
     "@types/node": "26.6.2",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
     "@types/web-push": "3.6.4",
-    "prisma": "7.10.0",
-    "socket.io-client": "4.8.3",
+    "prisma": "7.10.1",
+    "socket.io-client": "4.8.4",
     "supertest": "7.2.2",
     "tsx": "4.23.13",
     "typescript": "6.0.3"
   },
   "allowScripts": {
-    "@prisma/engines@7.10.0": true,
-    "prisma@7.10.0": true
+    "@prisma/engines@7.10.1": true,
+    "prisma@7.10.1": true
+  },
+  "overrides": {
+    "effect": "3.22.6"
   }
 }
