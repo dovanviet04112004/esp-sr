@@ -146,13 +146,6 @@ export class CaptureView {
   })
   imageLink!: string | null;
 
-  @ApiPropertyOptional({
-    nullable: true,
-    description: "Đường ký tới ảnh nhỏ cho ô lưới và dải ảnh, cạnh dài CAPTURE_THUMB_PX; null khi không có ảnh",
-    example: "/captures/0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b/thumb?exp=1796360400&sig=Qm9hcmQgQw",
-  })
-  thumbLink!: string | null;
-
   @ApiPropertyOptional({ nullable: true, description: "Đường tới lời ghi chú WAV, như imageLink; null khi không có ghi chú", example: null })
   noteLink!: string | null;
 

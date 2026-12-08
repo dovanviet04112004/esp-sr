@@ -51,9 +51,6 @@ export const envSchema = z
     CAPTURE_FILE_MAX_BYTES: z.coerce.number().int().min(65_536).default(4_194_304),
     // A signed link to a capture's picture or note lasts from one to two of these windows (KEHOACH 10.14).
     CAPTURE_LINK_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
-    // The grid's small pictures: the longest side in pixels and the JPEG quality (KEHOACH 10.14).
-    CAPTURE_THUMB_PX: z.coerce.number().int().min(64).max(1024).default(320),
-    CAPTURE_THUMB_QUALITY: z.coerce.number().int().min(30).max(95).default(70),
     // Where a board reaches the api for an update image, as http://<LAN IP>:8080/api; unset, no board is offered one (KEHOACH 10.10).
     BOARD_API_URL: z.preprocess((held) => held || undefined, z.string().url().max(100).optional()),
     // An update link opens for one to two of these windows; a board left in the recovery app past it is offered again.
