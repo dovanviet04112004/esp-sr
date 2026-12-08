@@ -550,16 +550,22 @@ model Phrase {
   kind        PhraseKind
   /// The command id a COMMAND phrase stands for, as command sets name it
   commandId   String?
+  /// The WAKE phrase a WAKE_NEAR phrase sounds like; WAKE_NEAR alone has one, as a database check holds
+  wakeId      String?
   active      Boolean     @default(true)
   createdById String?
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
   createdBy   User?       @relation("PhrasesMade", fields: [createdById], references: [id], onDelete: SetNull)
+  wake        Phrase?     @relation("NearMisses", fields: [wakeId], references: [id], onDelete: NoAction)
+  nearMisses  Phrase[]    @relation("NearMisses")
   samples     Sample[]
   boardTakes  BoardTake[]
+  datasetItems DatasetItem[]
 
   @@unique([kind, text])
   @@index([active, kind])
+  @@index([wakeId])
 }
 
 /// The accent a speaker reads with, as the corpora split Vietnamese.
@@ -942,10 +948,16 @@ model DatasetItem {
   /// Each word with its startMs and endMs, as contracts/schema/transcript.schema.json times them
   words      Json
   durationMs Int
+  /// The kind of the sample's phrase, copied when frozen
+  kind       PhraseKind?
+  /// The wake word the sample belongs to: its own phrase for WAKE, the phrase's wake for WAKE_NEAR
+  wakeId     String?
   dataset    Dataset      @relation(fields: [datasetId], references: [id], onDelete: Cascade)
   sample     Sample?      @relation(fields: [sampleId], references: [id], onDelete: SetNull)
+  wake       Phrase?      @relation(fields: [wakeId], references: [id], onDelete: SetNull)
 
   @@unique([datasetId, file])
+  @@index([datasetId, kind, wakeId])
   @@index([datasetId, role, speaker])
   @@index([speaker])
   @@index([sampleId])

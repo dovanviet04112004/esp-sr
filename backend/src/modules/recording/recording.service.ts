@@ -80,8 +80,10 @@ export class RecordingService {
     const kinds = new Map(phrases.map((one) => [one.id, one.kind]));
     const order = body.phraseIds?.length ? body.phraseIds : phrases.map((one) => one.id);
     const read = order.filter((id) => kinds.get(id) !== "WAKE_NEAR");
-    // Look-alikes come along only with the wake word unless they were asked for by name (KEHOACH 10.7).
-    const near = body.phraseIds?.length || read.some((id) => kinds.get(id) === "WAKE") ? order.filter((id) => kinds.get(id) === "WAKE_NEAR") : [];
+    const wakes = new Set(read.filter((id) => kinds.get(id) === "WAKE"));
+    const wakeOf = new Map(phrases.map((one) => [one.id, one.wakeId]));
+    // Look-alikes come along only with their own wake word unless they were asked for by name (KEHOACH 10.7).
+    const near = order.filter((id) => kinds.get(id) === "WAKE_NEAR" && (body.phraseIds?.length || wakes.has(wakeOf.get(id) ?? "")));
     if (read.length + near.length === 0) {
       throw new ConflictException("PHRASES_NONE");
     }

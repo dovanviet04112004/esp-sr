@@ -57,6 +57,9 @@ interface Candidate {
   transcript: Prisma.JsonValue | null;
   phraseText: string | null;
   kind: PhraseKind | null;
+  /** The wake word the sample belongs to: its phrase for WAKE, the phrase's wake for WAKE_NEAR. */
+  wakeId: string | null;
+  wakeText: string | null;
   room: string | null;
 }
 
@@ -75,6 +78,8 @@ interface Chosen {
   words: Word[];
   durationMs: number;
   kind: PhraseKind | null;
+  wakeId: string | null;
+  wake: string | null;
   room: string | null;
 }
 
@@ -268,6 +273,7 @@ export class DatasetsService {
           words: one.words,
           durationMs: one.durationMs,
           kind: one.kind,
+          wake: one.wake,
           room: one.room,
         })),
       },
@@ -297,7 +303,7 @@ export class DatasetsService {
           },
         });
         await tx.datasetItem.createMany({
-          data: frozen.items.map(({ kind: _, room: __, ...one }) => ({ datasetId: made.id, ...one, words: one.words as unknown as Prisma.InputJsonValue })),
+          data: frozen.items.map(({ wake: _, room: __, ...one }) => ({ datasetId: made.id, ...one, words: one.words as unknown as Prisma.InputJsonValue })),
         });
         return made.id;
       });
@@ -545,6 +551,8 @@ export class DatasetsService {
           ...label,
           durationMs: one.durationMs,
           kind: one.kind,
+          wakeId: one.wakeId,
+          wake: one.wakeText,
           room: one.room,
         });
       }
@@ -577,7 +585,7 @@ export class DatasetsService {
         durationMs: true,
         transcript: true,
         speaker: { select: { code: true } },
-        phrase: { select: { text: true, kind: true } },
+        phrase: { select: { id: true, text: true, kind: true, wakeId: true, wake: { select: { text: true } } } },
         deviceId: true,
       },
     });
@@ -593,6 +601,8 @@ export class DatasetsService {
       transcript: one.transcript,
       phraseText: one.phrase?.text ?? null,
       kind: one.phrase?.kind ?? null,
+      wakeId: one.phrase?.kind === "WAKE" ? one.phrase.id : (one.phrase?.wakeId ?? null),
+      wakeText: one.phrase?.kind === "WAKE" ? one.phrase.text : (one.phrase?.wake?.text ?? null),
       room: one.source === "BOARD" ? one.deviceId : null,
     }));
   }

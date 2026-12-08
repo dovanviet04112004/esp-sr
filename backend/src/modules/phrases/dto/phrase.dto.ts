@@ -41,6 +41,11 @@ export class ListPhrasesDto extends OffsetPageDto {
   @IsOptional()
   @IsIn(PHRASE_SORTS)
   sort?: PhraseSort;
+
+  @ApiPropertyOptional({ format: "uuid", description: "Chỉ câu gần giống của câu đánh thức này", example: ID_EXAMPLE })
+  @IsOptional()
+  @IsUUID()
+  wakeId?: string;
 }
 
 export class CreatePhraseDto {
@@ -59,6 +64,11 @@ export class CreatePhraseDto {
   @IsOptional()
   @Matches(COMMAND_ID)
   commandId?: string;
+
+  @ApiPropertyOptional({ format: "uuid", description: "Câu WAKE mà câu WAKE_NEAR gần giống: bắt buộc với WAKE_NEAR, không có với loại khác", example: ID_EXAMPLE })
+  @IsOptional()
+  @IsUUID()
+  wakeId?: string;
 }
 
 export class UpdatePhraseDto {
@@ -79,6 +89,11 @@ export class UpdatePhraseDto {
   @IsOptional()
   @IsBoolean()
   active?: boolean;
+
+  @ApiPropertyOptional({ format: "uuid", description: "Chuyển câu WAKE_NEAR sang câu đánh thức khác; loại khác không có", example: ID_EXAMPLE })
+  @IsOptional()
+  @IsUUID()
+  wakeId?: string;
 }
 
 export class CreateManyPhrasesDto {
@@ -93,12 +108,25 @@ export class CreateManyPhrasesDto {
   @ApiProperty({ enum: PhraseKind, enumName: "PhraseKind", description: "Loại của mọi câu trong lô", example: "COMMAND" })
   @IsEnum(PhraseKind)
   kind!: PhraseKind;
+
+  @ApiPropertyOptional({ format: "uuid", description: "Câu WAKE mà mọi câu WAKE_NEAR của lô gần giống: bắt buộc với WAKE_NEAR, không có với loại khác", example: ID_EXAMPLE })
+  @IsOptional()
+  @IsUUID()
+  wakeId?: string;
 }
 
 export class ImportPhrasesDto {
   @ApiProperty({ format: "uuid", description: "Mã bộ lệnh lấy câu lệnh từ đó", example: ID_EXAMPLE })
   @IsUUID()
   commandSetId!: string;
+}
+
+export class PhraseWakeView {
+  @ApiProperty({ format: "uuid", description: "Mã câu đánh thức", example: ID_EXAMPLE })
+  id!: string;
+
+  @ApiProperty({ description: "Chữ của câu đánh thức", example: "vừng ơi" })
+  text!: string;
 }
 
 export class PhraseView {
@@ -113,6 +141,12 @@ export class PhraseView {
 
   @ApiPropertyOptional({ nullable: true, description: "Mã lệnh của câu COMMAND", example: "bat_den" })
   commandId!: string | null;
+
+  @ApiPropertyOptional({ type: () => PhraseWakeView, nullable: true, description: "Câu đánh thức mà câu WAKE_NEAR gần giống; trống với loại khác" })
+  wake!: PhraseWakeView | null;
+
+  @ApiProperty({ description: "Với câu WAKE: số câu gần giống móc vào nó; loại khác là 0", example: 17 })
+  near!: number;
 
   @ApiProperty({ description: "Câu còn được nhắc trong phiên thu mới", example: true })
   active!: boolean;

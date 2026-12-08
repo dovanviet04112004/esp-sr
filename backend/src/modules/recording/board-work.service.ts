@@ -146,14 +146,16 @@ export class BoardWorkService {
     if (body.deviceIds.length === 0 && !body.dryRun) {
       throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["deviceIds"] });
     }
-    const phrases = await this.phrasesOf(body.phrases ?? "ALL");
+    const phrases = await this.phrasesOf(body.phrases ?? "ALL", body.wakeIds);
     if (phrases.length === 0) {
       throw new ConflictException("PHRASES_NONE");
     }
-    // Look-alikes of the wake word ride along with it: the wake learns to refuse them (KEHOACH 10.7).
-    const near = phrases.some((one) => one.kind === "WAKE")
-      ? await this.db.phrase.findMany({ where: { active: true, kind: "WAKE_NEAR" }, orderBy: { text: "asc" } })
-      : [];
+    // Look-alikes ride along with their own wake word only: the wake learns to refuse them (KEHOACH 10.7).
+    const wakeIds = phrases.filter((one) => one.kind === "WAKE").map((one) => one.id);
+    const near =
+      wakeIds.length > 0
+        ? await this.db.phrase.findMany({ where: { active: true, kind: "WAKE_NEAR", wakeId: { in: wakeIds } }, orderBy: { text: "asc" } })
+        : [];
     const devices = new Map(
       (
         await this.db.device.findMany({
@@ -209,6 +211,7 @@ export class BoardWorkService {
         wake: wake.slice(0, EXAMPLES).map((one) => one.text),
         commands: commands.slice(0, EXAMPLES).map((one) => one.text),
         near: near.slice(0, EXAMPLES).map((one) => one.text),
+        wakeWithoutNear: wake.filter((one) => !near.some((held) => held.wakeId === one.id)).map((one) => one.text),
       },
       boards,
       given: given.length,
@@ -739,9 +742,11 @@ export class BoardWorkService {
     return 0;
   }
 
-  private async phrasesOf(pick: WorkPhrases) {
+  // wakeIds narrows the wake words of a work to those named; commands stay as pick has them.
+  private async phrasesOf(pick: WorkPhrases, wakeIds?: string[]) {
     const kinds: PhraseKind[] = pick === "WAKE" || pick === "COMMAND" ? [pick] : ["WAKE", "COMMAND"];
-    return this.db.phrase.findMany({ where: { active: true, kind: { in: kinds } }, orderBy: [{ kind: "asc" }, { text: "asc" }] });
+    const chosen = wakeIds && wakeIds.length > 0 ? { OR: [{ kind: { not: "WAKE" as const } }, { id: { in: wakeIds } }] } : {};
+    return this.db.phrase.findMany({ where: { active: true, kind: { in: kinds }, ...chosen }, orderBy: [{ kind: "asc" }, { text: "asc" }] });
   }
 
   // Each board's recorders who may record today, in the order they joined it.

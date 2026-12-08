@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type Phrase } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
@@ -17,7 +17,9 @@ import type {
   UpdatePhraseDto,
 } from "./dto/phrase.dto.js";
 
-type Counted = Phrase & { _count: { samples: number } };
+type Counted = Phrase & { _count: { samples: number }; wake: { id: string; text: string } | null };
+
+const HELD = { _count: { select: { samples: true } }, wake: { select: { id: true, text: true } } } as const;
 
 /** The phrases speakers are asked to read (KEHOACH 10.5, 10.7): one with samples is switched off, never deleted. */
 @Injectable()
@@ -33,6 +35,7 @@ export class PhrasesService {
     const where: Prisma.PhraseWhereInput = {
       ...(query.kind ? { kind: query.kind } : {}),
       ...(query.active === undefined ? {} : { active: query.active }),
+      ...(query.wakeId ? { wakeId: query.wakeId } : {}),
       ...(matched ? { id: { in: matched } } : {}),
     };
     if (query.sort === "fewest") {
@@ -44,7 +47,7 @@ export class PhrasesService {
         orderBy: [{ kind: "asc" }, { text: "asc" }],
         skip: query.skip,
         take: query.take,
-        include: { _count: { select: { samples: true } } },
+        include: HELD,
       }),
       this.db.phrase.count({ where }),
     ]);
@@ -63,10 +66,17 @@ export class PhrasesService {
   }
 
   async create(body: CreatePhraseDto, viewer: Viewer): Promise<PhraseView> {
+    const wakeId = await this.wakeOf(body.kind, body.wakeId);
     const phrase = await this.db.phrase
       .create({
-        data: { text: body.text, kind: body.kind, commandId: body.kind === "COMMAND" ? (body.commandId ?? null) : null, createdById: viewer.userId },
-        include: { _count: { select: { samples: true } } },
+        data: {
+          text: body.text,
+          kind: body.kind,
+          commandId: body.kind === "COMMAND" ? (body.commandId ?? null) : null,
+          wakeId,
+          createdById: viewer.userId,
+        },
+        include: HELD,
       })
       .catch(taken);
     await this.audit.record({
@@ -74,7 +84,7 @@ export class PhrasesService {
       action: AUDIT_ACTIONS.PHRASE_CREATE,
       subject: AUDIT_SUBJECTS.PHRASE,
       subjectId: phrase.id,
-      meta: { text: phrase.text, kind: phrase.kind },
+      meta: { text: phrase.text, kind: phrase.kind, ...(phrase.wake ? { wake: phrase.wake.text } : {}) },
     });
     const [view] = await this.views([phrase]);
     return view;
@@ -82,7 +92,7 @@ export class PhrasesService {
 
   /** Change a phrase; its text is fixed once a sample is labelled with it, so the sample keeps what was asked. */
   async update(id: string, body: UpdatePhraseDto, viewer: Viewer): Promise<PhraseView> {
-    const before = await this.db.phrase.findUnique({ where: { id }, include: { _count: { select: { samples: true } } } });
+    const before = await this.db.phrase.findUnique({ where: { id }, include: HELD });
     if (!before) {
       throw new NotFoundException("PHRASE_NOT_FOUND");
     }
@@ -93,9 +103,10 @@ export class PhrasesService {
       text: body.text,
       commandId: before.kind === "COMMAND" ? body.commandId : undefined,
       active: body.active,
+      wakeId: body.wakeId === undefined ? undefined : await this.wakeOf(before.kind, body.wakeId),
     };
     const phrase = await this.db.phrase
-      .update({ where: { id }, data: patch, include: { _count: { select: { samples: true } } } })
+      .update({ where: { id }, data: patch, include: HELD })
       .catch(taken);
     await this.audit.record({
       actorId: viewer.userId,
@@ -109,12 +120,15 @@ export class PhrasesService {
   }
 
   async remove(id: string, viewer: Viewer): Promise<void> {
-    const phrase = await this.db.phrase.findUnique({ where: { id }, include: { _count: { select: { samples: true } } } });
+    const phrase = await this.db.phrase.findUnique({ where: { id }, include: HELD });
     if (!phrase) {
       throw new NotFoundException("PHRASE_NOT_FOUND");
     }
     if (phrase._count.samples > 0) {
       throw new ConflictException("PHRASE_HAS_SAMPLES");
+    }
+    if ((await this.db.phrase.count({ where: { wakeId: id } })) > 0) {
+      throw new ConflictException("PHRASE_HAS_NEAR");
     }
     await this.db.phrase.delete({ where: { id } });
     await this.audit.record({
@@ -132,7 +146,7 @@ export class PhrasesService {
     let added = 0;
     for (const text of texts) {
       try {
-        await this.create({ text, kind: body.kind }, viewer);
+        await this.create({ text, kind: body.kind, wakeId: body.wakeId }, viewer);
         added += 1;
       } catch (error) {
         if (!(error instanceof ConflictException)) {
@@ -163,18 +177,39 @@ export class PhrasesService {
     return { added: made.count, kept: set.items.length - made.count };
   }
 
+  /** The wake phrase a phrase of kind belongs to: required of WAKE_NEAR and refused of any other kind (KEHOACH 10.5). */
+  private async wakeOf(kind: Phrase["kind"], wakeId: string | undefined): Promise<string | null> {
+    if (kind !== "WAKE_NEAR") {
+      if (wakeId !== undefined) {
+        throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["wakeId"] });
+      }
+      return null;
+    }
+    if (wakeId === undefined) {
+      throw new BadRequestException("PHRASE_WAKE_REQUIRED");
+    }
+    const wake = await this.db.phrase.findUnique({ where: { id: wakeId }, select: { kind: true } });
+    if (wake?.kind !== "WAKE") {
+      throw new BadRequestException("PHRASE_WAKE_INVALID");
+    }
+    return wakeId;
+  }
+
   private async views(rows: Counted[]): Promise<PhraseView[]> {
-    const accepted = await this.db.sample.groupBy({
-      by: ["phraseId"],
-      where: { phraseId: { in: rows.map((one) => one.id) }, status: "ACCEPTED" },
-      _count: { _all: true },
-    });
+    const ids = rows.map((one) => one.id);
+    const [accepted, near] = await Promise.all([
+      this.db.sample.groupBy({ by: ["phraseId"], where: { phraseId: { in: ids }, status: "ACCEPTED" }, _count: { _all: true } }),
+      this.db.phrase.groupBy({ by: ["wakeId"], where: { wakeId: { in: ids } }, _count: { _all: true } }),
+    ]);
     const acceptedOf = new Map(accepted.map((one) => [one.phraseId, one._count._all]));
+    const nearOf = new Map(near.map((one) => [one.wakeId, one._count._all]));
     return rows.map((one) => ({
       id: one.id,
       text: one.text,
       kind: one.kind,
       commandId: one.commandId,
+      wake: one.wake,
+      near: nearOf.get(one.id) ?? 0,
       active: one.active,
       samples: one._count.samples,
       accepted: acceptedOf.get(one.id) ?? 0,
@@ -194,7 +229,7 @@ export class PhrasesService {
       .sort((a, b) => (acceptedOf.get(a.id) ?? 0) - (acceptedOf.get(b.id) ?? 0) || a.kind.localeCompare(b.kind) || a.text.localeCompare(b.text, "vi"))
       .slice(skip, skip + take)
       .map((one) => one.id);
-    const rows = await this.db.phrase.findMany({ where: { id: { in: order } }, include: { _count: { select: { samples: true } } } });
+    const rows = await this.db.phrase.findMany({ where: { id: { in: order } }, include: HELD });
     const position = new Map(order.map((id, index) => [id, index]));
     rows.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0));
     return { rows: await this.views(rows), total };

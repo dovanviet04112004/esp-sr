@@ -239,7 +239,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     await db.recordingSession.deleteMany({ where: { speakerId: { in: ids } } });
     await db.consent.deleteMany({ where: { speakerId: { in: ids } } });
     await db.speaker.deleteMany({ where: { id: { in: ids } } });
-    await db.phrase.deleteMany({ where: { id: { in: phraseIds } } });
+    await db.phrase.deleteMany({ where: { OR: [{ id: { in: phraseIds } }, { text: { endsWith: run } }] } });
     await db.captureArrival.deleteMany({ where: { deviceId: board } });
     await db.deviceEvent.deleteMany({ where: { deviceId: { in: [board, boardB] } } });
     await db.deviceSnapshot.deleteMany({ where: { deviceId: { in: [board, boardB] } } });
@@ -622,20 +622,57 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal(await db.recordingSession.count({ where: { deviceId: board, source: "BOARD", closedAt: null } }), 0);
   });
 
-  it("gives the wake word's look-alikes with it, each read once with the styles taking turns, and leaves them out of command work", async () => {
+  it("ties each look-alike to one wake word, refusing one without it, one tied to a command, and the removal of a word that has some", async () => {
+    const wakeId = phraseIds[0] ?? "";
+    const bare = await as("engineer").post("/api/phrases").send({ text: `gừng ơi ${run}`, kind: "WAKE_NEAR" });
+    assert.deepEqual([bare.status, bare.body.message], [400, "PHRASE_WAKE_REQUIRED"]);
+    const onCommand = await as("engineer").post("/api/phrases").send({ text: `gừng ơi ${run}`, kind: "WAKE_NEAR", wakeId: phraseIds[1] });
+    assert.deepEqual([onCommand.status, onCommand.body.message], [400, "PHRASE_WAKE_INVALID"]);
+    const commandWithWake = await as("engineer").post("/api/phrases").send({ text: `tắt đèn ${run}`, kind: "COMMAND", wakeId });
+    assert.equal(commandWithWake.status, 400, "a command belongs to no wake word");
+    const near = await as("engineer").post("/api/phrases").send({ text: `gừng ơi ${run}`, kind: "WAKE_NEAR", wakeId });
+    assert.equal(near.status, 200, near.text);
+    assert.deepEqual(near.body.wake, { id: wakeId, text: `trợ lý ${run}` });
+    const wake = (await as("engineer").get(`/api/phrases?kind=WAKE&search=${run}`)).body.rows as { id: string; near: number }[];
+    assert.deepEqual(wake.map((one) => [one.id, one.near]), [[wakeId, 1]], "a wake word counts its look-alikes");
+    const listed = (await as("engineer").get(`/api/phrases?wakeId=${wakeId}`)).body.rows as { id: string }[];
+    assert.deepEqual(listed.map((one) => one.id), [near.body.id]);
+    assert.equal((await as("engineer").delete(`/api/phrases/${near.body.id as string}`)).status, 204);
+
+    const fresh = await as("engineer").post("/api/phrases").send({ text: `gọi board ${run}`, kind: "WAKE" });
+    const freshNear = await as("engineer").post("/api/phrases").send({ text: `gọi bò ${run}`, kind: "WAKE_NEAR", wakeId: fresh.body.id });
+    assert.equal(freshNear.status, 200, freshNear.text);
+    const gone = await as("engineer").delete(`/api/phrases/${fresh.body.id as string}`);
+    assert.deepEqual([gone.status, gone.body.message], [409, "PHRASE_HAS_NEAR"], "a wake word with no sample but a look-alike stays");
+    assert.equal((await as("engineer").delete(`/api/phrases/${freshNear.body.id as string}`)).status, 204);
+    assert.equal((await as("engineer").delete(`/api/phrases/${fresh.body.id as string}`)).status, 204);
+  });
+
+  it("gives each wake word's own look-alikes with it, each read once with the styles taking turns, and leaves them out of command work", async () => {
     const texts = [`mừng ơi ${run}`, `vừng ${run}`, `ơi ${run}`].sort();
-    const made = await as("engineer").post("/api/phrases/many").send({ kind: "WAKE_NEAR", texts });
+    const made = await as("engineer").post("/api/phrases/many").send({ kind: "WAKE_NEAR", wakeId: phraseIds[0], texts });
     assert.equal(made.status, 200, made.text);
     const near = await db.phrase.findMany({ where: { kind: "WAKE_NEAR", text: { in: texts } }, orderBy: { text: "asc" } });
     phraseIds.push(...near.map((one) => one.id));
     assert.deepEqual(near.map((one) => one.text), texts);
 
+    const other = await as("engineer").post("/api/phrases").send({ text: `chào board ${run}`, kind: "WAKE" });
+    assert.equal(other.status, 200, other.text);
+    phraseIds.push(other.body.id as string);
+    const alone = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true, phrases: "WAKE", wakeIds: [other.body.id] });
+    assert.deepEqual(
+      [alone.body.wake, alone.body.near, alone.body.examples.wakeWithoutNear],
+      [1, 0, [`chào board ${run}`]],
+      "a new word alone brings none of the other word's look-alikes, and the page is told it has none",
+    );
+    await db.phrase.update({ where: { id: other.body.id as string }, data: { active: false } });
+
     const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true });
     assert.equal(preview.status, 200, preview.text);
     assert.deepEqual(
-      [preview.body.near, preview.body.perPerson, preview.body.examples.near],
-      [3, preview.body.phrases * 2 + 3, texts],
-      "every phrase in two styles, then each look-alike once",
+      [preview.body.near, preview.body.perPerson, preview.body.examples.near, preview.body.examples.wakeWithoutNear],
+      [3, preview.body.phrases * 2 + 3, texts, []],
+      "every phrase in two styles, then each look-alike of its word once",
     );
     assert.equal(preview.body.wake + preview.body.commands, preview.body.phrases, "look-alikes are no phrase of their own");
     const commands = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true, phrases: "COMMAND" });

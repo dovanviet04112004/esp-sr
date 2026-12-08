@@ -197,6 +197,18 @@ export class GiveWorkDto extends SessionStylesDto {
   @IsIn(WORK_PHRASES)
   phrases?: WorkPhrases;
 
+  @ApiPropertyOptional({
+    type: [String],
+    description: "Chỉ những câu đánh thức đang dùng này, mỗi câu kèm các câu gần giống của nó; trống: mọi câu đánh thức đang dùng. Câu không phải câu WAKE đang dùng thì PHRASES_NONE khi không còn câu nào",
+    example: ["4b1c2d3e-5f60-4718-9a2b-3c4d5e6f7a8b"],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(BATCH_MAX)
+  @ArrayUnique()
+  @IsUUID("all", { each: true })
+  wakeIds?: string[];
+
   @ApiPropertyOptional({ description: "true: chỉ xem trước board nào nhận, board nào bị thay việc, board nào bị bỏ; không giao gì", example: true })
   @IsOptional()
   @Transform(asFlag)
@@ -230,6 +242,9 @@ export class WorkExamplesView {
 
   @ApiProperty({ type: [String], description: "Vài câu gần giống câu đánh thức sẽ thu, mỗi câu một lần", example: ["mừng ơi", "vừng"] })
   near!: string[];
+
+  @ApiProperty({ type: [String], description: "Các câu đánh thức của việc chưa có câu gần giống nào: wake của từ ấy học thiếu mẫu âm khó", example: ["trợ lý"] })
+  wakeWithoutNear!: string[];
 }
 
 export class GiveWorkView {

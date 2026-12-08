@@ -30,7 +30,7 @@ export class PhrasesController {
   constructor(private readonly phrases: PhrasesService) {}
 
   @Get()
-  @ApiOperation({ summary: "Các câu cần dạy theo trang: tìm theo chữ và mã lệnh, lọc theo loại và còn dùng", description: "Mỗi câu kèm số mẫu đã thu và số mẫu được nhận." })
+  @ApiOperation({ summary: "Các câu cần dạy theo trang: tìm theo chữ và mã lệnh, lọc theo loại, còn dùng và câu đánh thức", description: "Mỗi câu kèm số mẫu đã thu và số mẫu được nhận; câu WAKE_NEAR kèm câu đánh thức của nó, câu WAKE kèm số câu gần giống móc vào nó." })
   @ApiOkResponse({ type: PhrasePageView, description: "Một trang câu và tổng số" })
   @ApiErrors(HttpStatus.BAD_REQUEST)
   list(@Query() query: ListPhrasesDto): Promise<Page<PhraseView>> {
@@ -47,7 +47,7 @@ export class PhrasesController {
   @Post()
   @AuditedInService()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Thêm một câu cần dạy", description: "Hai câu cùng loại không trùng chữ: trùng thì PHRASE_TAKEN. Một dòng kiểm toán phrase.create." })
+  @ApiOperation({ summary: "Thêm một câu cần dạy", description: "Hai câu cùng loại không trùng chữ: trùng thì PHRASE_TAKEN. Câu WAKE_NEAR phải kèm wakeId của một câu WAKE: thiếu thì PHRASE_WAKE_REQUIRED, không phải câu WAKE thì PHRASE_WAKE_INVALID; loại khác kèm wakeId thì VALIDATION_FAILED. Một dòng kiểm toán phrase.create." })
   @ApiOkResponse({ type: PhraseView, description: "Câu vừa thêm" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)
   create(@Body() body: CreatePhraseDto, @CurrentViewer() viewer: Viewer): Promise<PhraseView> {
@@ -72,7 +72,7 @@ export class PhrasesController {
   @AuditedInService()
   @ApiOperation({
     summary: "Sửa một câu: chữ, mã lệnh, bật tắt",
-    description: "Câu đã có mẫu thì không đổi chữ được (PHRASE_HAS_SAMPLES), chỉ tắt; mẫu cũ giữ chữ được nhắc. Một dòng kiểm toán phrase.update.",
+    description: "Câu đã có mẫu thì không đổi chữ được (PHRASE_HAS_SAMPLES), chỉ tắt; mẫu cũ giữ chữ được nhắc. wakeId chuyển câu WAKE_NEAR sang câu đánh thức khác, kiểm như khi thêm. Một dòng kiểm toán phrase.update.",
   })
   @ApiOkResponse({ type: PhraseView, description: "Câu sau khi sửa" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
@@ -84,7 +84,7 @@ export class PhrasesController {
   @ApiParam(PHRASE_PARAM)
   @AuditedInService()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: "Xoá một câu chưa có mẫu nào", description: "Câu đã có mẫu thì PHRASE_HAS_SAMPLES: tắt nó thay vì xoá." })
+  @ApiOperation({ summary: "Xoá một câu chưa có mẫu nào", description: "Câu đã có mẫu thì PHRASE_HAS_SAMPLES: tắt nó thay vì xoá. Câu đánh thức còn câu gần giống móc vào thì PHRASE_HAS_NEAR." })
   @ApiNoContentResponse({ description: "Đã xoá" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
   remove(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<void> {
@@ -96,7 +96,7 @@ export class PhrasesController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: "Thêm nhiều câu cùng loại một lần",
-    description: "Mỗi dòng của texts là một câu; câu đã có cùng chữ và loại thì giữ nguyên. Một dòng kiểm toán phrase.create mỗi câu mới. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+    description: "Mỗi dòng của texts là một câu; câu đã có cùng chữ và loại thì giữ nguyên. Lô WAKE_NEAR kèm wakeId của câu đánh thức chung, kiểm như khi thêm một câu. Một dòng kiểm toán phrase.create mỗi câu mới. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
   })
   @ApiOkResponse({ type: ImportedPhrasesView, description: "Số câu thêm mới, số câu đã có" })
   @ApiErrors(HttpStatus.BAD_REQUEST)
@@ -122,7 +122,7 @@ export class PhrasesController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: "Xoá nhiều câu chưa có mẫu",
-    description: "Câu đã có mẫu không xoá được (PHRASE_HAS_SAMPLES), chỉ tắt. Một dòng kiểm toán phrase.delete mỗi câu. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
+    description: "Câu đã có mẫu không xoá được (PHRASE_HAS_SAMPLES), chỉ tắt; câu đánh thức còn câu gần giống thì PHRASE_HAS_NEAR. Một dòng kiểm toán phrase.delete mỗi câu. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
   })
   @ApiOkResponse({ type: BatchView, description: "Số đã làm và các mã bỏ qua" })
   @ApiErrors(HttpStatus.BAD_REQUEST)

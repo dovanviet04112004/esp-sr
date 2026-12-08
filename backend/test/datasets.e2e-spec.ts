@@ -148,12 +148,15 @@ describe("datasets frozen from accepted samples (e2e)", () => {
     const text = await minio.text(MANIFEST_BUCKET, `${name}_v1/manifest.json`);
     assert.ok(text);
     assert.equal(createHash("sha256").update(text).digest("hex"), frozen.body.manifestSha256);
-    const manifest = JSON.parse(text) as { dataset: string; items: { file: string; role: string; textSource: string; kind: string; words: unknown[] }[] };
+    const manifest = JSON.parse(text) as { dataset: string; items: { file: string; role: string; textSource: string; kind: string; wake: string; words: unknown[] }[] };
     assert.equal(manifest.dataset, `${name}_v1`);
     const files = manifest.items.map((one) => one.file);
     assert.deepEqual(files, [...files].sort(), "items sorted by file");
     assert.ok(manifest.items.every((one) => one.textSource === "PHRASE" && one.words.length === 1));
     assert.ok(manifest.items.every((one) => one.kind === "WAKE"), "each item names its phrase's kind, so the wake tells its look-alikes apart");
+    assert.ok(manifest.items.every((one) => one.wake === `vừng ơi ${run}`), "and its wake word, so a look-alike counts for its own word only");
+    const kept = await db.datasetItem.findMany({ where: { dataset: { name, version: 1 } }, select: { kind: true, wakeId: true } });
+    assert.ok(kept.length > 0 && kept.every((one) => one.kind === "WAKE" && one.wakeId === phraseId), "the items keep kind and wake word for the counts");
     const listed = await as("engineer").get(`/api/datasets?search=${name}`);
     assert.equal(listed.body.total, 1);
     assert.equal(listed.body.rows[0].folder, `${name}_v1`);
