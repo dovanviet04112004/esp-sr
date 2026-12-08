@@ -3531,7 +3531,8 @@ không có trong danh mục.
 Mọi lệnh chạy ở máy chủ giữ năm luật:
 1. Chỉ đọc file trong repo và dưới `SRPIPE_DATA_ROOT`, không mạng ngoài, không đường dẫn nào khác (§4.9). Một bước cần
    thứ khác thì thứ ấy phải thành file đầu vào trước: bảng đơn vị câu cho nhánh CTC nằm cạnh bản dựng (`units.json`),
-   không liệt kê kho thô lúc học.
+   không liệt kê kho thô lúc học. Tải kho từ nguồn ngoài của Nhập kho (§10.9) là bước nhận dữ liệu của `worker`, chạy
+   trước `make` và ngoài mọi lệnh học; máy nhận job ấy phải ra được Internet (máy chủ CadPro chưa kiểm 🔬).
 2. Tham số chỉ qua biến make dạng `TÊN=giá trị`, tên chữ hoa (`RUN=`, `ROW=`, `SET=`, `RESUME=`, `SRPIPE_CHIP=`…), nên
    ô tham số của nền tảng nhận tự do mà không phải biết từng lệnh. Số worker của bước dựng theo máy chạy nó:
    `SET="simulate.workers=N"`, không sửa config.
@@ -4397,6 +4398,7 @@ worker/
 │   ├── storage.py                    # MinIO: kéo manifest, đẩy nhật ký và kết quả
 │   ├── materialize.py                # chép tệp của một Dataset xuống raw/app/<dataset>/ theo sha256, ghi .tsv (§10.9)
 │   ├── imports.py                    # giải zip của một lần nhập vào raw/import/<tên>/, đẩy bảng sàng lọc lên (§10.9)
+│   ├── fetch.py                      # tải kho FETCH: bộ HF ở commit ghim, hay zip ở URL kèm sha256, kiểm từng tệp
 │   ├── packages.py                   # kéo gói detect đã tải lên web xuống interim/detect/<tên>/ trước detect-import
 │   ├── unzip.py                      # giải zip qua thư mục tạm: chặn đường tuyệt đối, .., liên kết, tổng cỡ quá trần
 │   ├── check.py                      # kiểm mẫu: sàng lọc srpipe, gọi asr, chuẩn hoá lang_vi, CER
@@ -6050,7 +6052,8 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   commit như mọi split (§1.3); chuỗi học không tự lấy dataset mới. Kho lớn tải về nằm sẵn ở `/data/raw`, không qua MinIO.
 - **Nhập kho** (`/imports`, E16-T15). `ADMIN`, `ENGINEER` ghi một lần nhập (`POST /imports`): tên thư mục
   (`^[a-z0-9_]{2,40}$`, không trùng, `IMPORT_TAKEN`), loại (`SPEECH`, `NOISE`, `RIR`), nguồn và giấy phép (bắt buộc), và cách
-  đưa lên. `SERVER`: thư mục đã chép sẵn vào `raw/import/<tên>/` của máy chủ, job sàng lọc xếp ngay. `UPLOAD`: lần nhập ở
+  đưa lên. `SERVER`: thư mục đã chép sẵn vào `raw/import/<tên>/` của máy chủ, job sàng lọc xếp ngay. `FETCH`: `worker` tải
+  kho từ nguồn ngoài (dưới đây), job sàng lọc xếp ngay. `UPLOAD`: lần nhập ở
   trạng thái `UPLOADING` tới khi `POST /imports/:id/zip` nhận zip, như gói `detect`: thân request đi thẳng vào bucket
   `imports` dưới `<tên>/<mã lần tải>.zip` theo dòng, nên hai lần tải cùng lúc không đè nhau và lần nào ghi trước thì thắng
   (`IMPORT_HAS_ZIP` cho lần kia), tới `IMPORT_MAX_BYTES` (`BODY_TOO_LARGE`), rồi mục lục được đọc bằng đoạn byte: không
@@ -6094,6 +6097,25 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   một danh sách như mọi danh sách (tìm theo tên, nguồn; lọc theo loại và trạng thái có số đếm); một dòng mở tại chỗ: nguồn,
   giấy phép, cỡ, job, và khi xong thì số mẩu giữ, loại theo từng lý do và các mẩu bị loại đầu tiên. Kho đã sàng chỉ vào dữ
   liệu học khi một split khai nó (§1.3), như mọi kho.
+- **Tải từ nguồn ngoài** (`FETCH`, chủ repo 07/12: kỹ sư tải thẳng từ ngoài, ngoài cách tải lên từ máy). Nguồn là một
+  trong hai thứ:
+  - mã một bộ dữ liệu trên Hugging Face (`chủ/tên`) kèm commit ghim, đủ 40 ký tự hex, và có thể kèm mẫu đường như
+    `data/train-*` để chỉ tải phần cần;
+  - một URL `https` tới một tệp zip, kèm sha256 của tệp ấy.
+
+  `api` kiểm khuôn (`VALIDATION_FAILED`), ghi manifest `imports/<tên>.json` mang nguồn, ghim và trần `IMPORT_MAX_BYTES`,
+  rồi xếp job `import-screen` ngay như `SERVER`. Trước `make`, `worker` (`fetch.py`) tải về `raw/import/<tên>/` qua một
+  thư mục tạm, chỉ đổi tên khi mọi tệp đã đủ:
+  - HF: đọc danh sách tệp của đúng commit ấy (API `tree` của Hub, theo trang) và giữ tệp khớp mẫu. Tổng cỡ quá trần thì
+    `FETCH_TOO_LARGE`. Từng tệp tải ở đúng commit rồi so với mã Hub giữ: sha256 với tệp LFS, mã blob git với tệp thường;
+    lệch thì `SHA256_MISMATCH`. Commit hay bộ không có thì `REVISION_NOT_FOUND`; bộ cần đăng nhập mà máy không có quyền
+    thì `FETCH_DENIED`.
+  - URL: tải tệp, so sha256 (`SHA256_MISMATCH`), rồi giải như zip tải lên (`unzip.py`, cùng trần).
+
+  Xong thì `worker` ghi `raw/import/<tên>.fetch.json`: nguồn, ghim, mỗi tệp với cỡ và sha256. Bộ cần đăng nhập dùng
+  `WORKER_HF_TOKEN` trong `worker/.env` của máy ấy, không bao giờ lưu trên web, và như mọi biến `WORKER_` không tới job
+  nào; `WORKER_HF_ENDPOINT` đổi máy chủ của Hub. Lỗi mạng
+  khác là `FETCH_FAILED`. Huỷ job dừng giữa hai tệp; thư mục đã có thì đọc nguyên như mọi kho.
 - **Dạng của một kho nhập** (chủ repo 07/12: "cứ up data như trên HF là được", "như bộ VLSP up lên là được"). Layout
   `import`, lần kiểm của `api` và lần kiểm của trang đọc theo cùng một luật. Kho thuộc dạng đầu tiên nó có, theo thứ tự:
   1. `metadata.tsv` ở gốc (tab, không ngoặc kép, cột tệp `file`): dạng của repo và của Đóng gói ghi chú.
