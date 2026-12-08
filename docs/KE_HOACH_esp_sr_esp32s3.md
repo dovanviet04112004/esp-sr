@@ -4141,10 +4141,12 @@ deploy/
 ├── minio/Dockerfile               # minio và mc dựng từ mã nguồn, ghim tag (§10.2)
 ├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
-    ├── emqx.conf                  # listener 1883, hỏi api rồi bảng user nội bộ, ACL, retained xuống đĩa
+    ├── emqx.conf                  # listener 1883 có trần kết nối, hỏi api rồi bảng user nội bộ, ACL, retained xuống
+    │                              #   đĩa, cấm client ID nối chập chờn (§10.14)
     ├── acl.conf                   # mỗi deviceId chỉ nhánh của nó; srhost và svc-api đọc mọi up/, gửi down/
-    ├── users.csv.example          # ✅ tài khoản mẫu, mật khẩu giả
-    ├── users.csv                  # ❌ gitignore — srhost, svc-api, và board cũ chưa đổi sang vé (§10.6)
+    ├── users.csv.example          # ✅ chỉ svc-api, mật khẩu giả: mẫu cho mọi máy
+    ├── users.csv                  # ❌ gitignore — svc-api; máy phát triển thêm srhost cho host/, và board cũ chưa đổi
+    │                              #   sang vé (§10.6, §10.14)
     └── gen_certs.sh               # CA + cert broker cho mqtts ở prod; certs/ gitignore
 ```
 
