@@ -4134,7 +4134,10 @@ deploy/
 │                                  #   cùng file mang hệ web của §10.13: profile web (traefik, web, api, postgres,
 │                                  #   redis, minio), profile cpu và gpu (asr, worker)
 ├── .env.example                   # EMQX_NODE_COOKIE, EMQX_DASHBOARD_PASSWORD, và biến của hệ web — giá trị giả
-├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; TLS ở máy chủ công ty
+├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; HTTP ở :80, HTTPS ở :443
+│                                  #   bằng certs/web/ (§10.14)
+├── gen_certs.sh                   # CA của bàn thử, giữ nguyên nếu đã có, ký cert cho broker và web theo các tên/IP
+├── certs/                         # ❌ gitignore — ca/ (khoá CA, không gắn vào container nào), broker/, web/
 ├── postgres/roles.sh              # user worker: chỉ nối và đọc ghi bảng job; chạy lúc tạo volume và mỗi `make web-up`,
 │                                  #   không đổi gì khi đã có
 ├── minio/init.sh                  # bucket samples, captures, datasets, imports, models, firmware, logs, backups; chạy bằng service một lần minio-init
@@ -4147,7 +4150,6 @@ deploy/
     ├── users.csv.example          # ✅ chỉ svc-api, mật khẩu giả: mẫu cho mọi máy
     ├── users.csv                  # ❌ gitignore — svc-api; máy phát triển thêm srhost cho host/, và board cũ chưa đổi
     │                              #   sang vé (§10.6, §10.14)
-    └── gen_certs.sh               # CA + cert broker cho mqtts ở prod; certs/ gitignore
 ```
 
 **Broker là EMQX chạy trong Docker Desktop** trên máy phát triển, cùng bản và cùng khuôn với repo face
@@ -5430,7 +5432,7 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
 
 | Service | Image | Cổng | Việc | Cần GPU |
 |---|---|---|---|---|
-| `traefik` | traefik:v3 | 80, 443 | cửa vào duy nhất: `web` ở `/`, `api` ở `/api`, `socket.io` ở `/ws`; TLS ở máy chủ công ty, HTTP thường ở LAN demo | không |
+| `traefik` | traefik:v3 | 80, 443 | cửa vào duy nhất: `web` ở `/`, `api` ở `/api`, `socket.io` ở `/ws`; HTTPS bằng cert của `gen_certs.sh` ở LAN demo, HTTP song song cho máy chưa cài CA; máy chủ công ty chỉ HTTPS (§10.14) | không |
 | `web` | dựng từ `frontend/` (`output: standalone`) | 3000 nội bộ | giao diện | không |
 | `api` | dựng từ `backend/` | 3001 nội bộ | REST, socket.io, cầu MQTT, luật, phát hành | không |
 | `postgres` | postgres:16-alpine | 5432 nội bộ | mọi dữ liệu có cấu trúc | không |
@@ -6556,8 +6558,8 @@ service worker của web và dịch vụ đẩy của trình duyệt (FCM của 
   mở, nên đổi ngôn ngữ rồi mở Cài đặt là màn khoá đổi theo.
 - **Service worker chỉ nhận đẩy và mở trang** (`public/sw.js`): không giữ bản sao trang hay câu trả lời như face attendance
   §9.21.3, vì esp-sr không có chế độ mạng yếu; nên nó đăng ký ở mọi bản dựng, kể cả `next dev`, vì không có gì của nó cũ đi.
-- **Cần trang an toàn.** Trình duyệt chỉ mở service worker và Push API trên HTTPS hay `localhost`: LAN demo chạy HTTP không
-  đẩy được và Cài đặt nói thẳng vậy; máy chủ công ty cần HTTPS (§10.14). iPhone (iOS 16.4 trở lên) chỉ đẩy tới ứng dụng đã
+- **Cần trang an toàn.** Trình duyệt chỉ mở service worker và Push API trên HTTPS hay `localhost`: ở LAN demo chỉ cổng
+  HTTPS đẩy được, trên máy đã cài CA của bàn thử, và Cài đặt nói thẳng vậy ở cổng HTTP (§10.14). iPhone (iOS 16.4 trở lên) chỉ đẩy tới ứng dụng đã
   thêm vào màn hình chính: Safari ngoài ứng dụng ấy không có `PushManager`, nên Cài đặt hiện các bước cài thay cho công tắc.
 - **Cài đặt › Thông báo** có ba thẻ liền nhau như face attendance: **Thông báo đẩy** — công tắc của chính máy này, hay một câu
   nói vì sao chưa bật được (trình duyệt đã chặn, máy không hỗ trợ, trang chưa HTTPS, máy chủ chưa bật, iPhone cần cài);
@@ -6800,7 +6802,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
     để hai tab không xoay cùng một refresh;
   - guard toàn cục: route không khai `@Public()` thì phải đăng nhập, và vai, phạm vi xét ở mọi route; `USER` chạm thứ
     ngoài phạm vi thì nhận 404 như thứ không tồn tại;
-  - cookie `secure` bật bằng `COOKIE_SECURE` khi có TLS (máy chủ công ty); LAN demo chạy HTTP. Cờ ấy cũng quyết chỉ thị
+  - cookie `secure` bật bằng `COOKIE_SECURE` khi chỉ có TLS (máy chủ công ty); LAN demo còn HTTP. Cờ ấy cũng quyết chỉ thị
     `upgrade-insecure-requests` trong CSP của `api`: chỉ có khi có TLS, vì trên HTTP trình duyệt đổi mọi tệp con của trang
     tài liệu API sang https và trang trắng trơn. ADMIN đầu tiên do
     `prisma/seed.ts` tạo từ biến môi trường, không có mật khẩu mặc định.
@@ -6847,6 +6849,13 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
     bất kỳ lỗ hổng Python nào (pip-audit không chấm mức), trừ lỗ hổng mà `audit_policy.json` chấp nhận: mỗi mục ghi khối,
     gói, các mã lỗ hổng, vì sao code của repo không chạm tới, và ngày phải soát lại. Mục quá ngày, hoặc mã không còn khớp
     lỗ hổng nào, cũng đỏ.
+- **TLS:** Traefik nghe HTTPS ở `WEB_TLS_PORT` (mặc định 8443) bằng `certs/web/`, do `deploy/gen_certs.sh <IP hay tên>...`
+  ký bằng CA của bàn thử; máy tính và điện thoại cài `certs/ca/ca.crt` một lần là tin, cert web sống 825 ngày như iPhone
+  đòi. Cert ấy là cert mặc định của Traefik, vì điện thoại mở bằng IP không gửi SNI; chưa có nó thì Traefik ghi một dòng
+  lỗi và HTTPS không bắt tay được, HTTP vẫn chạy. Ở LAN demo HTTP chạy song song cho máy chưa cài CA, nên `COOKIE_SECURE`
+  vẫn tắt, và `WEB_ORIGIN` kê cả hai origin vì socket.io kiểm origin. Máy chủ công ty dùng cert thật hay CA của công ty,
+  bật `COOKIE_SECURE` và chuyển HTTP sang HTTPS (pha 6). Broker: `certs/broker/` cho listener 8883 đã có; board chỉ sang
+  `mqtts://` khi firmware nhúng CA (E13) và chủ repo quyết nạp lại board.
 - Tiếng lệnh lúc học giọng (§3.17): chỉ gửi khi chủ board bật học giọng kèm phiếu cho cả nhà; giữ tới khi xoá tay, kể cả
   nhóm chưa đặt tên (chủ repo 04/12). Chủ board nghe và xoá được mọi câu của board mình, quản trị cũng vậy. Phiếu của một
   người cho cả nhà, gồm khách, có đủ với Nghị định 13/2023 không là việc pháp lý còn kiểm 🔬 (E11-T2).
