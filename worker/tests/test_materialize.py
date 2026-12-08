@@ -10,7 +10,7 @@ import pytest
 from minio.error import S3Error
 from srworker import catalog
 from srworker.config import REPO_ROOT, raw_root
-from srworker.materialize import FIELDS, MANIFEST_BUCKET, MaterializeError, dataset_of, materialize
+from srworker.materialize import FIELDS, MANIFEST_BUCKET, MaterializeError, apps_of, dataset_of, materialize
 
 FOLDER = "wake_home_v2"
 
@@ -181,3 +181,20 @@ def test_the_repos_dataset_goal_takes_its_folder_and_is_marked() -> None:
     goals = catalog.load(REPO_ROOT)
     assert goals["app-split"].dataset and catalog.DATASET in goals["app-split"].params
     assert not goals["splits"].dataset
+
+
+def test_a_chains_datasets_name_their_manifest_sha256_and_a_changed_manifest_is_refused(tmp_path: Path) -> None:
+    sha, other = "a" * 64, "b" * 64
+    assert apps_of([f"APP={FOLDER}:{sha},other_v1:{other}", "SPLIT_AS=vung1+abc123"]) == [
+        (FOLDER, sha),
+        ("other_v1", other),
+    ]
+    for bad in ["APP=", f"APP={FOLDER}", f"APP={FOLDER}:abc", f"APP=Bad_v1:{sha}"]:
+        with pytest.raises(MaterializeError, match="APP="):
+            apps_of([bad])
+    client = store(two_items())
+    snapshot = hashlib.sha256(client.objects[(MANIFEST_BUCKET, f"{FOLDER}/manifest.json")]).hexdigest()
+    assert materialize(client, FOLDER, tmp_path / "same", [].append, lambda: True, 60.0, snapshot) is not None
+    with pytest.raises(MaterializeError) as caught:
+        materialize(client, FOLDER, tmp_path / "changed", [].append, lambda: True, 60.0, "0" * 64)
+    assert caught.value.reason == "SHA256_MISMATCH", "a manifest other than the chain's snapshot is not trained on"

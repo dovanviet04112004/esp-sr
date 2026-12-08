@@ -12,7 +12,7 @@ import time
 import psycopg
 
 from srworker import catalog, config, imports, jobs, packages, release, run_make
-from srworker.materialize import MaterializeError, dataset_of, materialize
+from srworker.materialize import MaterializeError, apps_of, dataset_of, materialize
 from srworker.storage import LogSink, Measures, client
 
 log = logging.getLogger("srworker")
@@ -63,6 +63,22 @@ def take_one(conn: psycopg.Connection, cfg: config.Config, goals: dict[str, cata
             jobs.finish(conn, job, "FAILED", None, sink.chunks, [], error.reason)
             return True
         if copied is None:
+            sink.flush()
+            jobs.finish(conn, job, "CANCELLED", None, sink.chunks, [], "CANCELLED")
+            return True
+    if goals[job.goal].datasets:
+        try:
+            # The manifests a chain snapshot when it started, each checked against its sha256 (KEHOACH 10.9).
+            copied = [
+                materialize(client(cfg), folder, cfg.raw_root, sink.write, keep_going, cfg.beat_s, sha)
+                for folder, sha in apps_of(job.params)
+            ]
+        except MaterializeError as error:
+            sink.write(f"{error}\n")
+            sink.flush()
+            jobs.finish(conn, job, "FAILED", None, sink.chunks, [], error.reason)
+            return True
+        if any(one is None for one in copied):
             sink.flush()
             jobs.finish(conn, job, "CANCELLED", None, sink.chunks, [], "CANCELLED")
             return True

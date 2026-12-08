@@ -13,10 +13,11 @@ from pathlib import Path
 from minio import Minio
 from minio.error import S3Error
 
-from srworker.catalog import DATASET
+from srworker.catalog import APP, DATASET
 
 MANIFEST_BUCKET = "datasets"
 FOLDER = re.compile(r"^[a-z][a-z0-9_]{0,39}_v[1-9][0-9]{0,5}$")
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
 FIELDS = ("item", "speaker", "role", "source", "text_source", "kind", "wake", "room", "seconds", "text", "words")
 MS_PER_S = 1000
 MISSING = {"NoSuchKey", "NoSuchBucket"}
@@ -28,6 +29,18 @@ class MaterializeError(RuntimeError):
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
         self.reason = reason
+
+
+def apps_of(params: list[str]) -> list[tuple[str, str]]:
+    """The datasets APP= names, each <name>_v<N>:<manifest sha256>, comma-separated, as the api snapshots them when a
+    chain starts (KEHOACH 10.9); anything else is refused before a byte is copied."""
+    given = [param.partition("=")[2] for param in params if param.startswith(f"{APP}=")]
+    pairs = [part.partition(":") for part in given[0].split(",")] if len(given) == 1 and given[0] else []
+    if not pairs or any(not FOLDER.match(folder) or not SHA256.match(sha) for folder, _, sha in pairs):
+        raise MaterializeError(
+            "PARAMS_INVALID", f"{APP}=<name>_v<N>:<manifest sha256>,... of datasets the web froze, once"
+        )
+    return [(folder, sha) for folder, _, sha in pairs]
 
 
 def dataset_of(params: list[str]) -> str:
@@ -89,10 +102,17 @@ def materialize(
     write: Callable[[str], None],
     keep_going: Callable[[], bool],
     beat_s: float,
+    manifest_sha256: str | None = None,
 ) -> Path | None:
     """Copy every file of the dataset folder its manifest names under raw_root/app/folder/ and write its .tsv; the
-    .tsv, or None when keep_going said stop. A file already there at its size is kept: its name is its sha256."""
-    manifest = json.loads(_object(client, MANIFEST_BUCKET, f"{folder}/manifest.json", "DATASET_MISSING"))
+    .tsv, or None when keep_going said stop. A file already there at its size is kept: its name is its sha256. With
+    manifest_sha256, a manifest of other bytes is refused, as a chain snapshots the one it trains on."""
+    held = _object(client, MANIFEST_BUCKET, f"{folder}/manifest.json", "DATASET_MISSING")
+    if manifest_sha256 is not None and hashlib.sha256(held).hexdigest() != manifest_sha256:
+        raise MaterializeError(
+            "SHA256_MISMATCH", f"{MANIFEST_BUCKET}/{folder}/manifest.json differs from the chain's snapshot"
+        )
+    manifest = json.loads(held)
     items = sorted(manifest["items"], key=lambda one: one["file"])
     root = raw_root / "app" / folder
     copied = kept = 0

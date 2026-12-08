@@ -21,6 +21,8 @@ CHAIN_NAME = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 MAKES, TAKES = "makes", "takes"
 # The parameter naming the dataset a goal marked "dataset" reads; the worker copies it ahead of make (KEHOACH 10.9).
 DATASET = "DATASET"
+# What a goal marked "datasets" takes: the datasets a chain snapshot, copied ahead of make, and the split it derives.
+APP, SPLIT_AS = "APP", "SPLIT_AS"
 # What a goal marked "package" reads: a detect package, fetched ahead of make when SET= names an uploaded one.
 PACKAGE_KINDS = ("detect",)
 # What a goal marked "import" takes: the corpus imported on the web and its kind (KEHOACH 10.9).
@@ -55,6 +57,7 @@ class Goal:
     dataset: bool = False
     package: str = ""
     imports: bool = False
+    datasets: bool = False
 
     def as_row(self) -> dict:
         return {
@@ -66,6 +69,7 @@ class Goal:
             "dataset": self.dataset,
             "package": self.package,
             "import": self.imports,
+            "datasets": self.datasets,
         }
 
 
@@ -91,6 +95,9 @@ def load(repo: Path) -> dict[str, Goal]:
         package = str(row.get("package", ""))
         if package and package not in PACKAGE_KINDS:
             raise CatalogueError(f"{name} reads a package of kind {package}, none of {PACKAGE_KINDS}")
+        datasets = bool(row.get("datasets", False))
+        if datasets and not {APP, SPLIT_AS} <= set(row["params"]):
+            raise CatalogueError(f"{name} copies the datasets of a chain but takes no {APP}= and {SPLIT_AS}=")
         imports = bool(row.get("import", False))
         if imports and not set(IMPORT_PARAMS) <= set(row["params"]):
             raise CatalogueError(f"{name} screens an import but does not take {list(IMPORT_PARAMS)}")
@@ -103,6 +110,7 @@ def load(repo: Path) -> dict[str, Goal]:
             dataset,
             package,
             imports,
+            datasets,
         )
     return goals
 
@@ -115,6 +123,7 @@ class Step:
     ladder: bool = False
     deploys: bool = False
     release: bool = False
+    app: bool = False
 
     def as_row(self) -> dict:
         return {
@@ -124,6 +133,7 @@ class Step:
             "ladder": self.ladder,
             "deploys": self.deploys,
             "release": self.release,
+            "app": self.app,
         }
 
 
@@ -157,17 +167,28 @@ class Chain:
 
 def split_data(repo: Path, held: dict) -> dict:
     """The split a chain trains on at repo, as its model config names it, with clips and hours of each file."""
-    value = yaml.safe_load((repo / held["config"]).read_text(encoding="utf-8"))
-    for part in held["key"].split("."):
-        if not isinstance(value, dict) or part not in value:
-            raise CatalogueError(f"{held['config']} has no {held['key']}")
-        value = value[part]
+    value = config_value(repo / held["config"], held["key"])
     folder = repo / held["splits"] / str(value)
     table = (folder / "SPLIT.md").read_text(encoding="utf-8") if (folder / "SPLIT.md").is_file() else ""
     files = [
         {"file": name, "clips": int(clips), "hours": float(hours)} for name, clips, hours in SPLIT_ROW.findall(table)
     ]
-    return {"split": f"{Path(held['splits']).name}/{value}", "files": files}
+    data = {"split": f"{Path(held['splits']).name}/{value}", "files": files}
+    if held.get("split_keys"):
+        data |= {"base": str(value), "split_keys": list(held["split_keys"])}
+    if held.get("word"):
+        data["word"] = str(config_value(repo / held["config"], held["word"]))
+    return data
+
+
+def config_value(config: Path, key: str) -> object:
+    """The value at a dotted key of a model config, as split_data reads the split it names."""
+    value = yaml.safe_load(config.read_text(encoding="utf-8"))
+    for part in key.split("."):
+        if not isinstance(value, dict) or part not in value:
+            raise CatalogueError(f"{config.name} has no {key}")
+        value = value[part]
+    return value
 
 
 def load_chips(repo: Path) -> dict:
@@ -228,6 +249,7 @@ def load_chains(repo: Path, goals: dict[str, Goal]) -> dict[str, Chain]:
                 bool(step.get("ladder", False)),
                 bool(step.get("deploys", False)),
                 bool(step.get("release", False)),
+                bool(step.get("app", False)),
             )
             for step in row["steps"]
         )
@@ -249,6 +271,12 @@ def load_chains(repo: Path, goals: dict[str, Goal]) -> dict[str, Chain]:
         first_deploy = next((at for at, step in enumerate(steps) if step.deploys), len(steps))
         if any(step.release for step in steps[: first_deploy + 1]):
             raise CatalogueError(f"chain {name}: a step releases before any step deploys what it would pack")
+        if any(step.app and (at > 0 or not goals[step.goal].datasets) for at, step in enumerate(steps)):
+            raise CatalogueError(f"chain {name}: a step joining web datasets must come first and copy datasets")
+        if any(step.app for step in steps) and not row.get("data", {}).get("split_keys"):
+            raise CatalogueError(
+                f"chain {name} joins web datasets but names no split_keys to point its steps at the join"
+            )
         fixed = tuple(row.get("fixed", []))
         if any(not FIXED.match(param) or param.partition("=")[0] not in params for param in fixed):
             raise CatalogueError(f"chain {name} fixes a value that is not NAME=value of its parameters: {list(fixed)}")

@@ -92,6 +92,13 @@ def test_a_chains_data_is_the_split_its_config_names_with_the_table_of_its_split
     }
     with pytest.raises(catalog.CatalogueError, match="has no"):
         catalog.split_data(tmp_path, {**held, "key": "train.version"})
+    (tmp_path / "wake.yaml").write_text('word: "vừng ơi"\ntrain:\n  split: s1\n')
+    joined = catalog.split_data(tmp_path, {**held, "split_keys": ["simulate.split", "train.split"], "word": "word"})
+    assert [joined["base"], joined["split_keys"], joined["word"]] == [
+        "s1",
+        ["simulate.split", "train.split"],
+        "vừng ơi",
+    ], "a chain that joins web datasets names its base split, the keys its steps read it from, and its wake word"
 
 
 TWO = [
@@ -117,6 +124,39 @@ def test_a_chain_that_breaks_its_rules_is_refused(tmp_path: Path, steps: list[di
     repo = repo_with(tmp_path, TWO, [chain])
     with pytest.raises(catalog.CatalogueError, match=complaint):
         catalog.load_chains(repo, catalog.load(repo))
+
+
+JOIN = {"goal": "wake-join", "group": "wake", "gpu": False, "params": ["APP", "SPLIT_AS", "SET"], "datasets": True}
+
+
+def joining_repo(tmp_path: Path, goals: list[dict], steps: list[dict], data: dict) -> Path:
+    chain = {"chain": "wake", "group": "wake", "description": "Wake", "params": ["SET"], "steps": steps, "data": data}
+    repo = repo_with(tmp_path, goals, [chain])
+    with (repo / "Makefile").open("a", encoding="utf-8") as f:
+        f.write("wake-join: ## Join the flagged web datasets to the base split\n\ttrue\n")
+    (repo / "wake.yaml").write_text("train:\n  split: s1\n")
+    return repo
+
+
+def test_a_chain_joins_web_datasets_in_its_first_step_only_through_a_goal_that_copies_them(tmp_path: Path) -> None:
+    data = {"config": "wake.yaml", "key": "train.split", "splits": "splits", "split_keys": ["train.split"]}
+    first = [{"goal": "wake-join", "app": True}, {"goal": "wake-train", "run": "makes"}]
+    repo = joining_repo(tmp_path / "ok", [*TWO, JOIN], first, data)
+    chain = catalog.load_chains(repo, catalog.load(repo))["wake"]
+    assert [step.app for step in chain.steps] == [True, False] and chain.data["split_keys"] == ["train.split"]
+    for at, (steps, held, complaint) in enumerate(
+        [
+            (list(reversed(first)), data, "must come first"),
+            ([{"goal": "test", "app": True}], data, "must come first"),
+            (first, {key: value for key, value in data.items() if key != "split_keys"}, "names no split_keys"),
+        ]
+    ):
+        bad = joining_repo(tmp_path / str(at), [*TWO, JOIN], steps, held)
+        with pytest.raises(catalog.CatalogueError, match=complaint):
+            catalog.load_chains(bad, catalog.load(bad))
+    loose = joining_repo(tmp_path / "loose", [*TWO, {**JOIN, "params": ["APP"]}], first, data)
+    with pytest.raises(catalog.CatalogueError, match="takes no APP= and SPLIT_AS="):
+        catalog.load(loose)
 
 
 def test_a_chain_fixes_only_values_of_its_own_parameters(tmp_path: Path) -> None:
