@@ -6770,7 +6770,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
     để hai tab không xoay cùng một refresh;
   - guard toàn cục: route không khai `@Public()` thì phải đăng nhập, và vai, phạm vi xét ở mọi route; `USER` chạm thứ
     ngoài phạm vi thì nhận 404 như thứ không tồn tại;
-  - cookie `secure` bật bằng `COOKIE_SECURE` khi có TLS (máy chủ công ty); LAN demo chạy HTTP. ADMIN đầu tiên do
+  - cookie `secure` bật bằng `COOKIE_SECURE` khi có TLS (máy chủ công ty); LAN demo chạy HTTP. Cờ ấy cũng quyết chỉ thị
+    `upgrade-insecure-requests` trong CSP của `api`: chỉ có khi có TLS, vì trên HTTP trình duyệt đổi mọi tệp con của trang
+    tài liệu API sang https và trang trắng trơn. ADMIN đầu tiên do
     `prisma/seed.ts` tạo từ biến môi trường, không có mật khẩu mặc định.
 - **Link nhận máy** (§10.6): mã 32 byte ngẫu nhiên, `api` chỉ giữ sha256 của nó trong Redis kèm hạn; tiêu bằng một lệnh
   nguyên tử, nên hai người bấm cùng lúc chỉ một người được; mã lạ, hết hạn và đã dùng nhận cùng `CLAIM_INVALID`. Mỗi địa
