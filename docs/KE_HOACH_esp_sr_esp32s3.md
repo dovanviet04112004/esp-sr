@@ -3024,7 +3024,7 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
 
 ```
 esp-sr/
-├── .github/workflows/{contracts.yml, ml.yml, firmware.yml, host.yml, backend.yml, frontend.yml}
+├── .github/workflows/{contracts.yml, ml.yml, firmware.yml, host.yml, backend.yml, frontend.yml, worker.yml, audit.yml}
 │                   ★ CI chạy trên GitHub Actions của bản sao công khai; kết quả gắn ngược lên Gitea (§4.8)
 ├── .gitignore  ├── .gitattributes  ├── .editorconfig  ├── .pre-commit-config.yaml
 ├── ruff.toml                       # cấu hình ruff cho tools/; ml/ và host/ khai trong pyproject.toml riêng
@@ -3042,7 +3042,8 @@ esp-sr/
 ├── deploy/        Docker Compose: broker MQTT và cả hệ web — chỉ hạ tầng chạy, không chứa CI
 ├── hardware/      README.md · datasheets/INDEX.md · giá đỡ dàn micro (file in 3D nguồn)
 ├── tools/         script ngang khối: gen_contracts · gen_sw_words · check_comments · check_layers
-│                   · check_purity · check_notice_kinds · budget · places_vn; tests/ kiểm chính các script ấy
+│                   · check_purity · check_notice_kinds · check_audit (+ audit_policy.json, §10.14) · budget
+│                   · places_vn; tests/ kiểm chính các script ấy
 └── docs/
     ├── KE_HOACH_esp_sr_esp32s3.md       # kiến trúc — nguồn sự thật
     ├── tong_quan_version_5.md           # lý do và bậc thang thuật toán
@@ -6110,7 +6111,8 @@ chữ được, và bản thu vào được tập học như một kho tải v�
     `FETCH_TOO_LARGE`. Từng tệp tải ở đúng commit rồi so với mã Hub giữ: sha256 với tệp LFS, mã blob git với tệp thường;
     lệch thì `SHA256_MISMATCH`. Commit hay bộ không có thì `REVISION_NOT_FOUND`; bộ cần đăng nhập mà máy không có quyền
     thì `FETCH_DENIED`.
-  - URL: tải tệp, so sha256 (`SHA256_MISMATCH`), rồi giải như zip tải lên (`unzip.py`, cùng trần).
+  - URL: tải tệp, chỉ từ máy có địa chỉ công khai (`FETCH_BLOCKED`, §10.14) và dừng khi quá trần (`FETCH_TOO_LARGE`), so
+    sha256 (`SHA256_MISMATCH`), rồi giải như zip tải lên (`unzip.py`, cùng trần).
 
   Xong thì `worker` ghi `raw/import/<tên>.fetch.json`: nguồn, ghim, mỗi tệp với cỡ và sha256. Bộ cần đăng nhập dùng
   `WORKER_HF_TOKEN` trong `worker/.env` của máy ấy, không bao giờ lưu trên web, và như mọi biến `WORKER_` không tới job
@@ -6806,7 +6808,35 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   thấy tên và một cách liên lạc (email, không có thì số điện thoại) của chủ board để hỗ trợ; địa chỉ không hiện ở trang
   nào khác. Nhật ký kiểm toán giữ tên đăng nhập như giữ email, ghi địa chỉ đổi mà không ghi nó.
 - Board xác thực qua `api` (§10.6, Tài khoản board): EMQX hỏi `POST /api/mqtt/auth` trước, vé thiết bị là JWT, client ID
-  bằng username; tài khoản `svc-*`, `srhost` và board cũ ở bảng nội bộ nạp từ `users.csv` (§4.7).
+  bằng username; tài khoản `svc-*`, `srhost` và board cũ ở bảng nội bộ nạp từ `users.csv` (§4.7). `srhost` (công cụ của
+  `host/`) nghe mọi `sr/+/up/#` và ra lệnh mọi board, nên chỉ có ở máy phát triển: `users.csv` của máy chủ công ty chỉ có
+  `svc-api`. Board đã nối bằng vé thì dòng mật khẩu tĩnh cũ của nó bị gỡ khỏi bảng nội bộ.
+- **Giới hạn tần suất** (chủ repo 08/12 hỏi rate limit):
+  - Traefik giới hạn theo IP của người gọi (`ratelimit` ở `traefik/dynamic.yml`): `/api` trung bình 100 request/s, dồn
+    tới 300; `/ws` 5/s, dồn tới 20. Vượt thì 429 trước khi tới `api`.
+  - `api` giới hạn theo tài khoản (guard toàn cục, đếm ở Redis theo phút): `RATE_ACCOUNT_PER_MINUTE` request cho mọi
+    route, `RATE_HEAVY_PER_MINUTE` cho mỗi route nặng (`@Heavy()`: tìm kiếm, xem trước dataset, đếm và đóng gói ghi chú).
+    Vượt thì `429 RATE_LIMITED` kèm `Retry-After`. Redis không trả lời thì không chặn.
+  - Đăng nhập: sai `LOGIN_LOCK_AFTER` lần thì khoá tên ấy **từ địa chỉ ấy**, nên người lạ không khoá được chủ tài khoản ở
+    máy khác; cùng một tên sai `LOGIN_NAME_MISSES` lần từ mọi địa chỉ thì khoá tên ấy ở mọi nơi (đoán từ nhiều máy), và
+    chỉ lúc ấy mới có dòng kiểm toán và thông báo khoá tài khoản; một địa chỉ sai `LOGIN_IP_MISSES` lần với mọi tên thì
+    bị chặn.
+  - EMQX: phát hiện kết nối chập chờn (15 lần nối trong 1 phút thì cấm 5 phút), mỗi cổng tối đa 2 048 kết nối và 50 lần
+    nối mỗi giây.
+- **Cứng hoá:**
+  - Tải từ nguồn ngoài (§10.9) chỉ nối tới máy có địa chỉ công khai: tên máy của URL, hay của nơi nó chuyển hướng tới,
+    phân giải ra địa chỉ không công khai (loopback, mạng riêng, link-local, CGNAT, multicast, dành riêng) thì
+    `FETCH_BLOCKED`, để `worker` không bị dùng chọc vào mạng nội bộ của máy học. Kết nối đi thẳng tới địa chỉ vừa kiểm nên
+    lần phân giải thứ hai không chen được địa chỉ khác vào, không qua proxy, và chuyển hướng phải giữ `https`. Máy chủ Hub
+    (`WORKER_HF_ENDPOINT`) do chính máy khai nên không bị chặn.
+  - CSP của web không có `'unsafe-inline'` cho script: `proxy.ts` sinh một nonce mỗi request, CSP mang nonce ấy cùng
+    `'strict-dynamic'`, và Next gắn nonce vào script của nó lẫn hai script nhỏ của layout.
+  - Thư viện: workflow `audit` chạy hằng tuần và mỗi khi một lockfile hay chính sách đổi, gọi `tools/check_audit.py
+    <khối>` cho `backend`, `frontend`, `worker`, `host`, `ml`: `npm audit --omit=dev` cho khối npm, `pip-audit` trên bản
+    ghim của `uv.lock` cho khối Python. Đỏ khi có lỗ hổng npm từ mức `level` của `tools/audit_policy.json` trở lên, hoặc
+    bất kỳ lỗ hổng Python nào (pip-audit không chấm mức), trừ lỗ hổng mà `audit_policy.json` chấp nhận: mỗi mục ghi khối,
+    gói, các mã lỗ hổng, vì sao code của repo không chạm tới, và ngày phải soát lại. Mục quá ngày, hoặc mã không còn khớp
+    lỗ hổng nào, cũng đỏ.
 - Tiếng lệnh lúc học giọng (§3.17): chỉ gửi khi chủ board bật học giọng kèm phiếu cho cả nhà; giữ tới khi xoá tay, kể cả
   nhóm chưa đặt tên (chủ repo 04/12). Chủ board nghe và xoá được mọi câu của board mình, quản trị cũng vậy. Phiếu của một
   người cho cả nhà, gồm khách, có đủ với Nghị định 13/2023 không là việc pháp lý còn kiểm 🔬 (E11-T2).
