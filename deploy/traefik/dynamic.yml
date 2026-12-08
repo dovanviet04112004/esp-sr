@@ -6,18 +6,33 @@ http:
       rule: "PathPrefix(`/api`) && !PathRegexp(`(?i)^/api/mqtt`)"
       entryPoints: [web]
       service: api
+      middlewares: [api-rate]
       priority: 20
     # socket.io's own path, served by the api (backend/src/modules/realtime/realtime.gateway.ts).
     socket:
       rule: "PathPrefix(`/ws`)"
       entryPoints: [web]
       service: api
+      middlewares: [socket-rate]
       priority: 20
     web:
       rule: "PathPrefix(`/`)"
       entryPoints: [web]
       service: web
       priority: 10
+  # Per caller address, ahead of the api, which limits per account (KEHOACH 10.14). Docker Desktop hands Traefik its
+  # gateway's address for every LAN caller, so there the limit is one shared by all.
+  middlewares:
+    api-rate:
+      rateLimit:
+        average: 100
+        period: 1s
+        burst: 300
+    socket-rate:
+      rateLimit:
+        average: 5
+        period: 1s
+        burst: 20
   services:
     api:
       loadBalancer:
