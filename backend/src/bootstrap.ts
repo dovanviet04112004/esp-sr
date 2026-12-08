@@ -235,7 +235,9 @@ export function configure(app: NestExpressApplication): void {
   if (hops > 0) {
     app.set("trust proxy", hops);
   }
-  app.use(helmet());
+  // Over plain HTTP the browser would fetch the API reference's scripts as https and draw a blank page (KEHOACH 10.14).
+  const secure = config.get("COOKIE_SECURE", { infer: true });
+  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: secure ? [] : null } } }));
   app.use(cookieParser());
   const origins = config.get("CORS_ORIGIN", { infer: true }).split(",");
   app.enableCors({ origin: origins, credentials: true });

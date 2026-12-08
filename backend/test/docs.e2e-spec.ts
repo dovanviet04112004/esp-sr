@@ -111,10 +111,13 @@ describe("api reference (e2e)", () => {
     await app.close();
   });
 
-  it("serves the reference page", async () => {
+  it("serves the reference page with assets a plain-HTTP browser loads as they are", async () => {
     const res = await request(app.getHttpServer()).get(`/${DOCS_PATH}`);
     assert.equal(res.status, 200);
     assert.match(res.text, /swagger-ui/);
+    const policy = String(res.headers["content-security-policy"]);
+    assert.match(policy, /default-src 'self'/, "the policy itself stays");
+    assert.doesNotMatch(policy, /upgrade-insecure-requests/, "without TLS, an upgrade turns every asset into a failed https fetch");
   });
 
   it("documents every operation in Vietnamese, with a declared tag, a typed answer and ErrorBody errors", () => {
