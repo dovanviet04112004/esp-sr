@@ -23,6 +23,9 @@ MAKES, TAKES = "makes", "takes"
 DATASET = "DATASET"
 # What a goal marked "datasets" takes: the datasets a chain snapshot, copied ahead of make, and the split it derives.
 APP, SPLIT_AS = "APP", "SPLIT_AS"
+# The roles that feed learning and the origin of board rows, as srpipe.core.splits' room rule reads a split.
+LEARNING_ROLES = ("train", "val", "calib")
+BOARD_ORIGIN = "board"
 # What a goal marked "package" reads: a detect package, fetched ahead of make when SET= names an uploaded one.
 PACKAGE_KINDS = ("detect",)
 # What a goal marked "import" takes: the corpus imported on the web and its kind (KEHOACH 10.9).
@@ -175,10 +178,27 @@ def split_data(repo: Path, held: dict) -> dict:
     ]
     data = {"split": f"{Path(held['splits']).name}/{value}", "files": files}
     if held.get("split_keys"):
-        data |= {"base": str(value), "split_keys": list(held["split_keys"])}
+        data |= {"base": str(value), "split_keys": list(held["split_keys"]), "rooms": board_rooms(folder)}
     if held.get("word"):
         data["word"] = str(config_value(repo / held["config"], held["word"]))
     return data
+
+
+def board_rooms(folder: Path) -> dict[str, list[str]]:
+    """The boards of a split's board rows in its test files and in its learning files, so the api can warn when the web
+    datasets a chain joins would leave no test board unseen by learning (KEHOACH 1.3, 10.9)."""
+    rooms: dict[str, set[str]] = {"test": set(), "learning": set()}
+    for path in sorted(folder.glob("*.txt")):
+        role = path.stem.split("_", 1)[0]
+        side = "test" if role == "test" else "learning" if role in LEARNING_ROLES else None
+        if side is None:
+            continue
+        with path.open(encoding="utf-8") as f:
+            for line in f:
+                cells = line.rstrip("\n").split("\t")
+                if len(cells) >= 4 and cells[3] == BOARD_ORIGIN:
+                    rooms[side].add(cells[2])
+    return {side: sorted(found) for side, found in rooms.items()}
 
 
 def config_value(config: Path, key: str) -> object:

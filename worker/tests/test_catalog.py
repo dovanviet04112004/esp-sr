@@ -135,6 +135,11 @@ def joining_repo(tmp_path: Path, goals: list[dict], steps: list[dict], data: dic
     with (repo / "Makefile").open("a", encoding="utf-8") as f:
         f.write("wake-join: ## Join the flagged web datasets to the base split\n\ttrue\n")
     (repo / "wake.yaml").write_text("train:\n  split: s1\n")
+    split = repo / "splits" / "s1"
+    split.mkdir(parents=True, exist_ok=True)
+    (split / "train_board.txt").write_text("a.wav\tspk\tsr-a\tboard\nb.wav\tspk\tsr-x\tpublic\n", encoding="utf-8")
+    (split / "test_board.txt").write_text("c.wav\tspk2\tsr-b\tboard\n", encoding="utf-8")
+    (split / "val_commands.txt").write_text("d.wav\t-\t-\tpublic\n", encoding="utf-8")
     return repo
 
 
@@ -144,6 +149,9 @@ def test_a_chain_joins_web_datasets_in_its_first_step_only_through_a_goal_that_c
     repo = joining_repo(tmp_path / "ok", [*TWO, JOIN], first, data)
     chain = catalog.load_chains(repo, catalog.load(repo))["wake"]
     assert [step.app for step in chain.steps] == [True, False] and chain.data["split_keys"] == ["train.split"]
+    assert chain.data["rooms"] == {"test": ["sr-b"], "learning": ["sr-a"]}, (
+        "the boards the api checks a join's rooms on"
+    )
     for at, (steps, held, complaint) in enumerate(
         [
             (list(reversed(first)), data, "must come first"),
