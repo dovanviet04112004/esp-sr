@@ -1,21 +1,25 @@
 "use client";
 
-import { Banner, Button, LayerDialog, Loader, Meter } from "@cloudflare/kumo";
-import { ArrowsClockwiseIcon, CheckCircleIcon, NotepadIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Banner, Button, InputGroup, LayerDialog, Loader, Meter, Radio } from "@cloudflare/kumo";
+import { ArrowsClockwiseIcon, CheckCircleIcon, MagnifyingGlassIcon, NotepadIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 
+import { useClassName } from "@/components/captures/shared";
 import { BoardCard } from "@/components/devices/device-cards";
 import { CHIP_NAME, useSeen } from "@/components/devices/shared";
 import type { ReleaseKind, RolloutState } from "@/components/releases/shared";
+import { Failed } from "@/components/ui/failed";
+import { useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
 import { AsideCard, DeskOnlyLine, useDeskOnly, usePhone } from "@/components/ui/page";
+import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useCodeWords } from "@/lib/fault";
-import { DEVICE_KEYS, ROLLOUT_KEYS, type DeviceDetail } from "@/lib/socket";
+import { DEVICE_KEYS, ROLLOUT_KEYS, type DeviceDetail, type Page } from "@/lib/socket";
 
 
 export interface ReleaseBrief {
@@ -71,7 +75,20 @@ interface OfferResult {
   refused: { deviceId: string; code: string }[];
 }
 
+/** One release of a board's chip and board as its Đổi dialog lists it, with why it may not go to the board now. */
+interface BoardRelease extends NotedRelease {
+  createdAt: string;
+  minFwVersion: string | null;
+  /** The vision image's class names in channel order; null for other kinds. */
+  classes: string[] | null;
+  refusal: string | null;
+}
+
 const RUNNING = "RELEASE_ALREADY_RUNNING";
+// Reasons about the board rather than the release: said once above the list, not on every row.
+const BOARD_WIDE = new Set(["DEVICE_NOT_ACTIVE", "DEVICE_OFFLINE", "OTA_IN_PROGRESS"]);
+const kReleasesPage = 20;
+const kClassesShown = 3;
 
 function useTargetName(): (chip: string, board: string) => string {
   const r = useTranslations("releases");
@@ -445,6 +462,163 @@ export function BoardUpdateCard({ device }: { device: DeviceDetail }) {
         {percent === null ? null : <Meter label={t("progressLabel")} value={percent} showValue />}
       </div>
     </BoardCard>
+  );
+}
+
+/** The Đổi button of one version row of a board's Thông tin, opening the list of every release of that kind for the
+ *  board's chip and board, older ones too, to offer one to this board alone (KEHOACH 10.10). */
+export function ChangeRelease({ device, kind }: { device: DeviceDetail; kind: ReleaseKind }) {
+  const t = useTranslations("rollouts");
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="ghost" size="xs" onClick={() => setOpen(true)}>
+        {t("changeButton")}
+      </Button>
+      {open ? <ChangeReleaseDialog device={device} kind={kind} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+function ChangeReleaseDialog({ device, kind, onClose }: { device: DeviceDetail; kind: ReleaseKind; onClose: () => void }) {
+  const t = useTranslations("rollouts");
+  const common = useTranslations("common");
+  const format = useFormatter();
+  const className = useClassName();
+  const refusalWord = useRefusalWord();
+  const notice = useOfferNotice();
+  const notify = useNotify();
+  const [search, setSearch] = useState("");
+  const settled = useSettled(search.trim());
+  const [picked, setPicked] = useState<string | null>(null);
+  const board = useQuery({
+    queryKey: ROLLOUT_KEYS.board(device.deviceId),
+    queryFn: () => api<BoardUpdate>(`/rollouts/${device.deviceId}`),
+  });
+  const releases = useInfiniteQuery({
+    queryKey: ROLLOUT_KEYS.releasesOf(device.deviceId, kind, settled),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams({ kind, skip: String(pageParam), take: String(kReleasesPage), ...(settled ? { search: settled } : {}) });
+      return api<Page<BoardRelease>>(`/rollouts/${device.deviceId}/releases?${query}`);
+    },
+    getNextPageParam: (last, pages) => {
+      const shown = pages.reduce((sum, one) => sum + one.rows.length, 0);
+      return shown < last.total ? shown : undefined;
+    },
+  });
+  const go = useMutation({
+    mutationFn: (releaseId: string) => api<OfferResult>(`/releases/${releaseId}/offer`, { method: "POST", json: { deviceIds: [device.deviceId] } }),
+    onSuccess: (result) => {
+      notice(result);
+      if (result.offered.length > 0) {
+        onClose();
+      }
+    },
+    onError: notify.failed,
+  });
+  const rows = releases.data?.pages.flatMap((page) => page.rows) ?? [];
+  const total = releases.data?.pages[0]?.total ?? 0;
+  const chosen = rows.find((one) => one.id === picked && one.refusal === null) ?? null;
+  const boardWide = rows.map((one) => one.refusal).find((code) => code !== null && BOARD_WIDE.has(code));
+  const said = (one: BoardRelease) =>
+    [
+      one.note ?? t("changeNoNote"),
+      one.classes
+        ? t("changeClasses", {
+            count: one.classes.length,
+            names: one.classes.slice(0, kClassesShown).map(className).join(", ") + (one.classes.length > kClassesShown ? "…" : ""),
+          })
+        : null,
+      one.minFwVersion ? t("changeMinFw", { version: one.minFwVersion }) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+  let list: ReactNode;
+  if (releases.isPending) {
+    list = (
+      <div className="flex flex-col gap-3">
+        {Array.from({ length: 3 }, (_, at) => (
+          <SkeletonLine key={at} minWidth={40} maxWidth={80} />
+        ))}
+      </div>
+    );
+  } else if (releases.isError) {
+    list = <Failed onRetry={() => void releases.refetch()} error={releases.error} />;
+  } else if (rows.length === 0) {
+    list = <p className="m-0 text-pretty text-kumo-subtle">{settled ? t("changeNoMatch") : t("changeEmpty")}</p>;
+  } else {
+    list = (
+      <div className="flex flex-col gap-2">
+        <Radio.Group appearance="card" controlPosition="start" value={picked ?? ""} onValueChange={(value) => setPicked(String(value))}>
+          <Radio.Legend className="sr-only">{t(`changeTitle_${kind}`)}</Radio.Legend>
+          {rows.map((one) => (
+            <Radio.Item
+              key={one.id}
+              value={one.id}
+              disabled={one.refusal !== null}
+              label={
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-mono">{one.version}</span>
+                  <span className="text-sm font-normal text-kumo-subtle">{format.dateTime(new Date(one.createdAt), { dateStyle: "short", timeStyle: "short" })}</span>
+                  {one.refusal === RUNNING ? <StatePill tone="good">{t("changeRunning")}</StatePill> : null}
+                </span>
+              }
+              description={
+                <span className="flex flex-col gap-0.5 text-pretty">
+                  <span>{said(one)}</span>
+                  {one.refusal && one.refusal !== RUNNING && !BOARD_WIDE.has(one.refusal) ? <span className="text-kumo-danger">{refusalWord(one.refusal)}</span> : null}
+                </span>
+              }
+            />
+          ))}
+        </Radio.Group>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-kumo-subtle">
+          <span className="tabular-nums">{common("showingOf", { shown: rows.length, total })}</span>
+          {releases.hasNextPage ? (
+            <Button variant="ghost" size="sm" loading={releases.isFetchingNextPage} onClick={() => void releases.fetchNextPage()}>
+              {common("loadMore")}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())}>
+      <LayerDialog.Content closeLabel={common("close")}>
+        <LayerDialog.Title>{t(`changeTitle_${kind}`)}</LayerDialog.Title>
+        <LayerDialog.Description>{t("changeLead", { board: device.name ?? device.deviceId })}</LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-3">
+            {board.data && !board.data.enabled ? <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("boardOff")}</p> : null}
+            {boardWide ? <p className="m-0 text-sm text-pretty text-kumo-subtle">{t(`changeBoard_${boardWide}` as never)}</p> : null}
+            {search !== "" || total > kReleasesPage ? (
+              <InputGroup>
+                <InputGroup.Addon>
+                  <MagnifyingGlassIcon />
+                </InputGroup.Addon>
+                <InputGroup.Input
+                  type="search"
+                  value={search}
+                  placeholder={t("changeSearch")}
+                  aria-label={t("changeSearch")}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </InputGroup>
+            ) : null}
+            <div className="max-h-[min(28rem,55dvh)] overflow-y-auto">{list}</div>
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={common("cancel")}>
+          <LayerDialog.Actions.Primary loading={go.isPending} disabled={!chosen} onClick={() => chosen && go.mutate(chosen.id)}>
+            {t("changeGo")}
+          </LayerDialog.Actions.Primary>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
   );
 }
 

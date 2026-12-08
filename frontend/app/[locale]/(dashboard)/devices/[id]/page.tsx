@@ -27,7 +27,8 @@ import { BoardRecordersCard } from "@/components/speakers/board-work";
 import { AcceptDevices, ClaimLink, EditDevice, SetConfig, TicketReset } from "@/components/devices/owner-dialogs";
 import { CHIP_NAME, ChipLabel, FeaturePills, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
-import { BoardUpdateCard } from "@/components/releases/rollout";
+import { BoardUpdateCard, ChangeRelease } from "@/components/releases/rollout";
+import type { ReleaseKind } from "@/components/releases/shared";
 import { Failed, isGone } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
@@ -78,6 +79,12 @@ function Device() {
   // Every card and order below is picked by what the board reports it can do, never by its kind (KEHOACH 10.6).
   const can = (feature: Feature) => held?.features.includes(feature) ?? false;
   const quick = held !== undefined && (staff || can("camera"));
+  const version =(one: DeviceDetail, value: string | null, kind: ReleaseKind) => (
+    <span key={kind} className="inline-flex items-baseline justify-end gap-2">
+      <span className="font-mono text-sm">{value ?? common("empty")}</span>
+      {active && can("ota") && one.chip && one.board ? <ChangeRelease device={one} kind={kind} /> : null}
+    </span>
+  );
   const factRows = (one: DeviceDetail): [string, ReactNode][] =>
     staff
       ? [
@@ -86,9 +93,9 @@ function Device() {
           [t("project"), one.project ? one.project.name : <span className="text-kumo-subtle">{t("projectNone")}</span>],
           [t("chip"), <ChipLabel key="c" chip={one.chip} board={one.board} />],
           [t("features"), <FeaturePills key="p" features={one.features} />],
-          [t("colFw"), <span key="f" className="font-mono text-sm">{one.fwVersion ?? common("empty")}</span>],
-          [t("models"), <span key="m" className="font-mono text-sm">{one.modelsVersion ?? common("empty")}</span>],
-          ...(can("camera") ? ([[t("vision"), <span key="v" className="font-mono text-sm">{one.visionVersion ?? common("empty")}</span>]] as [string, ReactNode][]) : []),
+          [t("colFw"), version(one, one.fwVersion, "FIRMWARE")],
+          [t("models"), version(one, one.modelsVersion, "MODELS")],
+          ...(can("camera") ? ([[t("vision"), version(one, one.visionVersion, "VISION")]] as [string, ReactNode][]) : []),
           [t("colSeen"), seen(one.lastSeenAt)],
         ]
       : [[t("colSeen"), seen(one.lastSeenAt)]];
