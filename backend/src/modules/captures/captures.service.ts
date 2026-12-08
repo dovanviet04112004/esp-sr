@@ -1,9 +1,10 @@
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
 
 import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Prisma, type Capture, type CaptureMode, type Detection, type Device } from "@prisma/client";
+import sharp from "sharp";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { COUNT_CEILING, countedTo, decodeCursor, encodeCursor } from "../../common/dto/cursor.dto.js";
@@ -28,7 +29,7 @@ import type {
   ListCapturesDto,
 } from "./dto/capture.dto.js";
 
-export type CaptureFile = "image" | "note";
+export type CaptureFile = "image" | "note" | "thumb";
 
 type Held = Capture & { device: Pick<Device, "deviceId" | "name">; detections: Detection[] };
 
@@ -46,6 +47,33 @@ const BOARDS_SHOWN = 200;
 const DAY_MONTH = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}))?$/;
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const BYTE_RANGE = /^bytes=(\d*)-(\d*)$/;
+const JPEG = "image/jpeg";
+
+// Kept beside the picture it shrinks, so the side in its name tells a stale size from the current one.
+function thumbKeyOf(imageKey: string, sidePx: number): string {
+  return `${imageKey}.thumb${sidePx}.jpg`;
+}
+
+async function bytesOf(stream: Readable): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const part of stream) {
+    parts.push(Buffer.isBuffer(part) ? part : Buffer.from(part as Uint8Array));
+  }
+  return Buffer.concat(parts);
+}
+
+/** The picture upright and no larger than sidePx on its longest side; null when sharp cannot read it. */
+async function shrink(picture: Buffer, sidePx: number, quality: number): Promise<Buffer | null> {
+  try {
+    return await sharp(picture, { failOn: "none" })
+      .rotate()
+      .resize({ width: sidePx, height: sidePx, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality })
+      .toBuffer();
+  } catch {
+    return null;
+  }
+}
 
 interface Media {
   stream: Readable;
@@ -287,6 +315,9 @@ export class CapturesService {
       throw new NotFoundException("CAPTURE_NOT_FOUND");
     }
     const capture = await this.db.capture.findUnique({ where: { id } });
+    if (file === "thumb") {
+      return { ...(await this.thumbOf(capture)), keepS };
+    }
     const key = file === "image" ? capture?.imageKey : capture?.noteKey;
     if (!capture || !key) {
       throw new NotFoundException("CAPTURE_NOT_FOUND");
@@ -301,11 +332,36 @@ export class CapturesService {
       stream,
       bytes,
       range: part,
-      type: file === "image" ? "image/jpeg" : "audio/wav",
+      type: file === "image" ? JPEG : "audio/wav",
       sha256: file === "image" ? capture.imageSha256 : capture.noteSha256,
       name: `B${capture.boot}_${String(capture.captureSeq).padStart(6, "0")}.${file === "image" ? "jpg" : "wav"}`,
       keepS,
     };
+  }
+
+  // Made on the first view and kept; a file sharp cannot read goes to the grid whole, as the picture route sends it.
+  private async thumbOf(capture: Capture | null): Promise<Media> {
+    if (!capture?.imageKey) {
+      throw new NotFoundException("CAPTURE_NOT_FOUND");
+    }
+    const sidePx = this.config.get("CAPTURE_THUMB_PX", { infer: true });
+    const key = thumbKeyOf(capture.imageKey, sidePx);
+    const name = `B${capture.boot}_${String(capture.captureSeq).padStart(6, "0")}_small.jpg`;
+    const kept = await this.minio.read(CAPTURE_BUCKET, key);
+    let thumb = kept ? await bytesOf(kept) : null;
+    if (!thumb) {
+      const whole = await this.minio.read(CAPTURE_BUCKET, capture.imageKey);
+      if (!whole) {
+        throw new NotFoundException("CAPTURE_NOT_FOUND");
+      }
+      const picture = await bytesOf(whole);
+      thumb = await shrink(picture, sidePx, this.config.get("CAPTURE_THUMB_QUALITY", { infer: true }));
+      if (!thumb) {
+        return { stream: Readable.from([picture]), bytes: picture.length, range: null, type: JPEG, sha256: capture.imageSha256, name };
+      }
+      await this.minio.store(CAPTURE_BUCKET, key, thumb);
+    }
+    return { stream: Readable.from([thumb]), bytes: thumb.length, range: null, type: JPEG, sha256: null, name };
   }
 
   // A USER sees the captures of boards taken in and given to them, as their device list shows (KEHOACH 10.4).
@@ -320,8 +376,9 @@ export class CapturesService {
     ]);
     const kept = new Set([...captures.flatMap((one) => [one.imageKey, one.noteKey]), ...arrivals.map((one) => one.objectKey)]);
     const unused = [...new Set(keys)].filter((key) => !kept.has(key));
+    const sidePx = this.config.get("CAPTURE_THUMB_PX", { infer: true });
     try {
-      await this.minio.remove(CAPTURE_BUCKET, unused);
+      await this.minio.remove(CAPTURE_BUCKET, [...unused, ...unused.map((key) => thumbKeyOf(key, sidePx))]);
     } catch (err) {
       this.log.warn(`capture files left in MinIO: ${unused.length}: ${String(err)}`);
     }
@@ -422,6 +479,7 @@ export class CapturesService {
       receivedAt: row.receivedAt.toISOString(),
       late: row.late,
       imageLink: row.imageKey ? this.links.sign(this.pathOf(row.id, "image")) : null,
+      thumbLink: row.imageKey ? this.links.sign(this.pathOf(row.id, "thumb")) : null,
       noteLink: row.noteKey ? this.links.sign(this.pathOf(row.id, "note")) : null,
       noteMs: row.noteMs,
       noteText: row.noteText,

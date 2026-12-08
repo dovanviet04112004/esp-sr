@@ -8,6 +8,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Test } from "@nestjs/testing";
 import type { Role } from "@prisma/client";
+import sharp from "sharp";
 import request from "supertest";
 
 import { AppModule } from "../src/app.module.js";
@@ -395,6 +396,48 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       const name = fresh();
       await up(boards.mine, "image", chunk(PICTURE, 0, 1, { seq: name.seq, flags: CHUNK_FLAG_PREVIEW }));
       assert.equal(await db.captureArrival.count({ where: { deviceId: boards.mine, captureSeq: BigInt(name.seq) } }), 0);
+    });
+  });
+
+  describe("small pictures", () => {
+    const thumbOf = async (deviceId: string, picture: Buffer) => {
+      const name = fresh();
+      await up(deviceId, "image", chunk(picture, 0, 1, { seq: name.seq }));
+      await up(deviceId, "record", recordOf(deviceId, { captureSeq: name.seq, imageBytes: picture.length }), RX);
+      const [held] = (await capturesOf(deviceId)).filter((one) => one.captureSeq === BigInt(name.seq));
+      assert.ok(held);
+      const view = await as("owner").get(`/api/captures/${held.id}`);
+      return { held, link: view.body.thumbLink as string };
+    };
+    const fetchSmall = (link: string) => request(app.getHttpServer()).get(`/api${link}`).buffer(true).parse(binary);
+
+    it("serves the grid an upright JPEG no larger than CAPTURE_THUMB_PX, made once, kept, and dropped with its picture", async () => {
+      // Stored sideways with the EXIF turn board C's frames carry: upright it is 400 wide and 600 tall.
+      const sideways = await sharp({ create: { width: 600, height: 400, channels: 3, background: "#456789" } })
+        .jpeg()
+        .withMetadata({ orientation: 6 })
+        .toBuffer();
+      const { held, link } = await thumbOf(boards.mine, sideways);
+      const small = await fetchSmall(link);
+      assert.equal(small.status, 200, small.text);
+      assert.equal(small.headers["content-type"], "image/jpeg");
+      const shape = await sharp(small.body as Buffer).metadata();
+      assert.deepEqual([shape.width, shape.height, shape.orientation], [213, 320, undefined]);
+      const kept = [...objects.keys()].filter((key) => key.endsWith(".thumb320.jpg"));
+      assert.equal(kept.length, 1, "made once and kept beside the picture");
+      objects.delete(`captures/${held.imageKey}`);
+      assert.ok((small.body as Buffer).equals((await fetchSmall(link)).body as Buffer), "a later view reads the kept one");
+      const forged = link.replace(/sig=([^&]+)/, (_, sig: string) => `sig=${sig.slice(1)}A`);
+      assert.equal((await fetchSmall(forged)).status, 404);
+      assert.equal((await as("admin").post("/api/captures/delete").send({ ids: [held.id] })).status, 200);
+      assert.ok(!objects.has(kept[0] ?? ""), "the small picture goes with its capture");
+    });
+
+    it("sends a file sharp cannot read whole, as the picture route does", async () => {
+      const { link } = await thumbOf(boards.mine, Buffer.from(PICTURE).reverse());
+      const small = await fetchSmall(link);
+      assert.equal(small.status, 200);
+      assert.ok(Buffer.from(PICTURE).reverse().equals(small.body as Buffer));
     });
   });
 

@@ -128,6 +128,20 @@ export class CapturesController {
     return this.send(id, "image", query, range, res);
   }
 
+  @Get(":id/thumb")
+  @Public()
+  @ApiOperation({
+    summary: "Ảnh nhỏ của một lần chụp cho ô lưới, qua đường ký có hạn",
+    description:
+      "Đường lấy từ thumbLink, không cần token, như ảnh đầy đủ. Ảnh đã dựng đứng theo cờ EXIF, cạnh dài nhất CAPTURE_THUMB_PX; " +
+      "dựng lần đầu có người xem rồi giữ lại. Tệp không đọc được như ảnh thì trả nguyên tệp. Không nhận Range.",
+  })
+  @ApiOkResponse({ description: "Ảnh nhỏ JPEG", content: { "image/jpeg": BINARY } })
+  @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.SERVICE_UNAVAILABLE)
+  thumb(@Param("id") id: string, @Query() query: CaptureMediaDto, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    return this.send(id, "thumb", query, undefined, res);
+  }
+
   @Get(":id/note")
   @Public()
   @ApiOperation({
@@ -150,7 +164,7 @@ export class CapturesController {
     const media = await this.captures.open(id, file, query.exp, query.sig, range);
     const length = media.range ? media.range.end - media.range.start + 1 : media.bytes;
     res.status(media.range ? HttpStatus.PARTIAL_CONTENT : HttpStatus.OK);
-    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Accept-Ranges", file === "thumb" ? "none" : "bytes");
     // The file under an id never changes, so the browser keeps it for as long as the link lives.
     res.setHeader("Cache-Control", `private, max-age=${media.keepS}, immutable`);
     if (media.sha256) {
