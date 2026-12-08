@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// zod probes eval once, which the page's nonce policy reports as a violation; jitless skips the probe (KEHOACH 10.14).
+z.config({ jitless: true });
+
 const schema = z.object({
   // Same origin behind Traefik (KEHOACH 10.2); a dev server outside compose points it at the api.
   NEXT_PUBLIC_API_URL: z

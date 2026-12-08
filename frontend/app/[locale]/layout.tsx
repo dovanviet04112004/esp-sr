@@ -2,7 +2,7 @@ import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -52,12 +52,14 @@ export default async function LocaleLayout({ children, params }: LocaleParams & 
   setRequestLocale(locale);
   const jar = await cookies();
   const sidebarOpen = isSidebarOpen(jar.get(kSidebarCookie)?.value);
+  // proxy.ts names this request's nonce; the page's policy runs no inline script without it (KEHOACH 10.14).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   // data-mode belongs to lib/theme.ts alone, and extensions reach html and body first (KEHOACH 9.12).
   return (
     <html lang={locale} className={sans.variable} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: kLangScript }} />
-        <script dangerouslySetInnerHTML={{ __html: kModeScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: kLangScript }} suppressHydrationWarning />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: kModeScript }} suppressHydrationWarning />
       </head>
       <body className="min-h-svh font-sans text-base antialiased" suppressHydrationWarning>
         <NextIntlClientProvider>

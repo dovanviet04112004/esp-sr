@@ -1,27 +1,8 @@
 import createNextIntlPlugin from "next-intl/plugin";
 import type { NextConfig } from "next";
 
-import { isProduction } from "./lib/env";
-
-// Next inlines RSC data as scripts, and a statically rendered page has no per-request nonce.
-const kScripts = isProduction ? "'self' 'unsafe-inline'" : "'self' 'unsafe-inline' 'unsafe-eval'";
-
-// The api and its socket answer on this origin behind Traefik (KEHOACH 10.2), so 'self' covers them.
-const kPolicy = [
-  "default-src 'self'",
-  `script-src ${kScripts}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "worker-src 'self'",
-  "manifest-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join("; ");
+// A page's policy carries a fresh nonce from proxy.ts; the service worker runs no inline script and needs none.
+const kWorkerPolicy = "default-src 'self'; object-src 'none'; base-uri 'self'";
 
 const config: NextConfig = {
   output: "standalone",
@@ -34,7 +15,6 @@ const config: NextConfig = {
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: kPolicy },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "X-Content-Type-Options", value: "nosniff" },
@@ -42,6 +22,7 @@ const config: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=()" },
         ],
       },
+      { source: "/sw.js", headers: [{ key: "Content-Security-Policy", value: kWorkerPolicy }] },
     ];
   },
 };
