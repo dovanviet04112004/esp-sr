@@ -127,6 +127,14 @@ class SplitFileView {
   hours!: number;
 }
 
+export class ChainRoomsView {
+  @ApiProperty({ type: [String], description: "Board của các file test", example: [] })
+  test!: string[];
+
+  @ApiProperty({ type: [String], description: "Board của các file train, val, calib", example: ["sr-30eda01e4630"] })
+  learning!: string[];
+}
+
 export class ChainDataView {
   @ApiProperty({ description: "Split mô hình học, như config của nó chỉ", example: "wake/vung1" })
   split!: string;
@@ -142,7 +150,11 @@ export class ChainDataView {
 
   @ApiPropertyOptional({ description: "Từ đánh thức trong config của wake: dataset bật cho đúng câu ấy mới được ghép", example: "vừng ơi" })
   word?: string;
+
+  @ApiPropertyOptional({ type: ChainRoomsView, description: "Các board của dòng board trong tập thử và tập học của split gốc" })
+  rooms?: ChainRoomsView;
 }
+
 
 export class ChainJoinView {
   @ApiProperty({ description: "Số dataset web đang bật Dùng để học cho mô hình, chưa rút", example: 2 })
@@ -150,6 +162,12 @@ export class ChainJoinView {
 
   @ApiProperty({ description: "Tổng số bản thu của các dataset ấy", example: 840 })
   items!: number;
+
+  @ApiProperty({ description: "Ghép như thế thì mọi board của tập thử cũng góp vào tập học (luật phòng §1.3): bước ghép sẽ dừng chuỗi", example: false })
+  roomSeen!: boolean;
+
+  @ApiProperty({ type: [String], description: "Các board của tập thử khi ghép", example: ["sr-30eda01e4630"] })
+  testBoards!: string[];
 }
 
 export class DeployedModelView {

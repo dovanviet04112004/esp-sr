@@ -10,6 +10,6 @@ import { JobsService } from "./jobs.service.js";
 @Module({
   controllers: [JobsController, ChainsController],
   providers: [JobsService, ChainsService, MinioService],
-  exports: [JobsService],
+  exports: [JobsService, ChainsService],
 })
 export class JobsModule {}

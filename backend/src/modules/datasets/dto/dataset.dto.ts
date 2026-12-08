@@ -30,6 +30,11 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const DATASET_STATES = ["FROZEN", "WITHDRAWN"] as const;
 export type DatasetState = (typeof DATASET_STATES)[number];
 
+/** The folder a worker copies a dataset to under raw/app/, <name>_v<N> (KEHOACH 10.9). */
+export function folderOf(name: string, version: number): string {
+  return `${name}_v${version}`;
+}
+
 const squeezed = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim().replace(/\s+/g, " ") : value);
 
 export class DatasetRuleDto {
@@ -362,6 +367,19 @@ export class DatasetUseView {
 
   @ApiProperty({ type: String, format: "date-time", nullable: true, description: "Giờ bật; null khi đang tắt", example: "2026-12-08T09:30:00.000Z" })
   at!: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description:
+      "Bật dataset này cùng các dataset đang bật cho mô hình ấy thì mọi board của tập thử cũng góp vào tập học (luật phòng §1.3): " +
+      "bước ghép sẽ dừng chuỗi; null khi không máy nào đang sống có chuỗi ghép cho mô hình ấy",
+    example: false,
+  })
+  roomSeen!: boolean | null;
+
+  @ApiProperty({ type: [String], description: "Các board của tập thử khi ghép như thế", example: ["sr-30eda01e4630"] })
+  testBoards!: string[];
 }
 
 export class SetDatasetUsesDto {

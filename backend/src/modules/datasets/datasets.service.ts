@@ -23,6 +23,7 @@ import type { Env } from "../../config/env.schema.js";
 import { foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
+import { ChainsService } from "../jobs/chains.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { RegistryService, SAMPLE_BUCKET, VOICE_ERASED, type VoiceErased } from "../speakers/registry.service.js";
 import type {
@@ -42,6 +43,7 @@ import type {
   RoleCountView,
   SetDatasetUsesDto,
 } from "./dto/dataset.dto.js";
+import { folderOf } from "./dto/dataset.dto.js";
 
 /** The bucket deploy/minio/init.sh makes for manifests, read by srworker.materialize under <folder>/manifest.json. */
 export const MANIFEST_BUCKET = "datasets";
@@ -123,10 +125,6 @@ function roomsOf(items: Chosen[]): { testBoards: string[]; roomSeen: boolean } {
   return { testBoards: [...test].sort(), roomSeen: test.size > 0 && [...test].every((one) => learning.has(one)) };
 }
 
-/** The folder a worker copies a dataset to under raw/app/, <name>_v<N> (KEHOACH 10.9). */
-export function folderOf(name: string, version: number): string {
-  return `${name}_v${version}`;
-}
 
 function flat(text: string): string {
   return text.split(/\s+/).filter((one) => one !== "").join(" ");
@@ -230,6 +228,7 @@ export class DatasetsService {
     private readonly minio: MinioService,
     private readonly registry: RegistryService,
     private readonly jobs: JobsService,
+    private readonly chains: ChainsService,
     private readonly audit: AuditService,
     config: ConfigService<Env, true>,
   ) {
@@ -422,11 +421,13 @@ export class DatasetsService {
     });
     const count = (kind: PhraseKind, wakeId: string | null) =>
       byKind.filter((one) => one.kind === kind && (wakeId === null || one.wakeId === wakeId)).reduce((sum, one) => sum + one._count._all, 0);
-    const view = (target: DatasetUseTarget, wake: { id: string; text: string } | null, said: number, near: number): DatasetUseView => {
+    const view = (target: DatasetUseTarget, wake: { id: string; text: string } | null, said: number, near: number) => {
       const flag = flags.find((one) => one.target === target && one.wakeId === (wake?.id ?? null));
       return { target, wakeId: wake?.id ?? null, wake: wake?.text ?? null, on: Boolean(flag), items, said, near, by: flag?.createdBy ?? null, at: flag?.createdAt.toISOString() ?? null };
     };
-    return [view("COMMAND", null, count("COMMAND", null), 0), ...wakes.map((one) => view("WAKE", one, count("WAKE", one.id), count("WAKE_NEAR", one.id)))];
+    const uses = [view("COMMAND", null, count("COMMAND", null), 0), ...wakes.map((one) => view("WAKE", one, count("WAKE", one.id), count("WAKE_NEAR", one.id)))];
+    const rooms = await this.chains.roomsWith(id, uses);
+    return uses.map((one, at): DatasetUseView => ({ ...one, roomSeen: rooms[at]?.roomSeen ?? null, testBoards: rooms[at]?.testBoards ?? [] }));
   }
 
   /** Set the dataset's "Dùng để học" flags to body (KEHOACH 10.9): a withdrawn dataset is flagged for nothing, a wake

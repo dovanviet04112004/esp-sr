@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { Prisma, type Chain, type Job, type JobStatus, type Release } from "@prisma/client";
+import { Prisma, type Chain, type DatasetRole, type DatasetUseTarget, type Job, type JobStatus, type Release } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
@@ -9,7 +9,7 @@ import type { Page } from "../../common/dto/pagination.dto.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
-import { folderOf } from "../datasets/datasets.service.js";
+import { folderOf } from "../datasets/dto/dataset.dto.js";
 import type {
   ChainCountsView,
   ChainDataView,
@@ -34,7 +34,14 @@ interface ChainRow {
   model?: string;
   params: string[];
   fixed?: string[];
-  data?: { split: string; files: { file: string; clips: number; hours: number }[]; base?: string; split_keys?: string[]; word?: string };
+  data?: {
+    split: string;
+    files: { file: string; clips: number; hours: number }[];
+    base?: string;
+    split_keys?: string[];
+    word?: string;
+    rooms?: { test: string[]; learning: string[] };
+  };
   steps: { goal: string; run: "makes" | "takes" | null; needs: string[]; ladder?: boolean; deploys?: boolean; release?: boolean; app?: boolean }[];
   chips?: { default: string; names: string[] };
   package?: string;
@@ -95,6 +102,9 @@ const nameOf = (param: string) => param.slice(0, param.indexOf("="));
 const JOIN_CODE = 6;
 
 type Flagged = { id: string; folder: string; sha256: string };
+type RoomCheck = { roomSeen: boolean; testBoards: string[] };
+// A speaker goes to the strictest role datasets give them, as srpipe.core.splits.one_role_each moves them.
+const STRICT: DatasetRole[] = ["TEST", "VAL", "TRAIN"];
 
 /** <base>+<code>, as srpipe.core.splits.derived_name names a split joined with web datasets: code the first hex digits
  *  of the sha256 of "base|folder:sha256|..." in folder order (KEHOACH 10.9). */
@@ -229,8 +239,58 @@ export class ChainsService {
 
   private async joinsOf(data: ChainDataView): Promise<ChainJoinView> {
     const apps = await this.flagged(data);
-    const items = apps.length > 0 ? await this.db.datasetItem.count({ where: { datasetId: { in: apps.map((one) => one.id) } } }) : 0;
-    return { datasets: apps.length, items };
+    const ids = apps.map((one) => one.id);
+    const items = apps.length > 0 ? await this.db.datasetItem.count({ where: { datasetId: { in: ids } } }) : 0;
+    return { datasets: apps.length, items, ...(await this.roomsOf(data, ids)) };
+  }
+
+  /** The room rule of KEHOACH 1.3 over a chain's base split and the datasets ids, as its join will check it: every
+   *  speaker in the strictest role they hold, unedited ASR words out of val and test for the command join, and broken
+   *  when every board of the test sets also feeds learning. The join also drops clips saying an unseen command, so this
+   *  warns and never refuses. */
+  private async roomsOf(data: ChainDataView, ids: string[]): Promise<RoomCheck> {
+    const items = ids.length
+      ? await this.db.datasetItem.findMany({
+          where: { datasetId: { in: ids } },
+          select: { speaker: true, role: true, source: true, textSource: true, sample: { select: { deviceId: true } } },
+        })
+      : [];
+    const roleOf = new Map<string, DatasetRole>();
+    for (const one of items) {
+      const held = roleOf.get(one.speaker);
+      if (!held || STRICT.indexOf(one.role) < STRICT.indexOf(held)) {
+        roleOf.set(one.speaker, one.role);
+      }
+    }
+    const test = new Set(data.rooms?.test ?? []);
+    const learning = new Set(data.rooms?.learning ?? []);
+    for (const one of items) {
+      const role = roleOf.get(one.speaker) ?? one.role;
+      const room = one.source === "BOARD" ? one.sample?.deviceId : null;
+      if (!room || (!data.word && one.textSource === "ASR" && role !== "TRAIN")) {
+        continue;
+      }
+      (role === "TEST" ? test : learning).add(room);
+    }
+    const testBoards = [...test].sort();
+    return { roomSeen: testBoards.length > 0 && testBoards.every((one) => learning.has(one)), testBoards };
+  }
+
+  /** For each "Dùng để học" row of a dataset, the room rule of the join a retrain of that model would make with the
+   *  dataset flagged as well; null when no live worker offers a join for that model. */
+  async roomsWith(datasetId: string, uses: { target: DatasetUseTarget; wake: string | null }[]): Promise<(RoomCheck | null)[]> {
+    const joins = (await this.catalogue()).filter((one) => one.data && one.steps.some((step) => step.app));
+    const same = (a: string | undefined, b: string | null) => (a ?? "").toLocaleLowerCase("vi") === (b ?? "").toLocaleLowerCase("vi");
+    return Promise.all(
+      uses.map(async (use) => {
+        const offer = joins.find((one) => (use.target === "WAKE" ? same(one.data?.word, use.wake) : !one.data?.word));
+        if (!offer?.data) {
+          return null;
+        }
+        const ids = new Set([...(await this.flagged(offer.data)).map((one) => one.id), datasetId]);
+        return this.roomsOf(offer.data, [...ids]);
+      }),
+    );
   }
 
   /** APP=, SPLIT_AS= and a SET pointing every split key at the join, or null when the chain has no join, no dataset is

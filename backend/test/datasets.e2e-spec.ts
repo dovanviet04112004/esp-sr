@@ -102,8 +102,8 @@ describe("datasets frozen from accepted samples (e2e)", () => {
       await minio.removePrefix(MANIFEST_BUCKET, `${name}_v${one.version}/`);
     }
     await db.job.deleteMany({ where: { goal: "app-split", params: { hasSome: datasets.map((one) => `DATASET=${name}_v${one.version}`) } } });
-    await db.dataset.deleteMany({ where: { name: { in: [name, `${name}_room`] } } });
-    await db.worker.deleteMany({ where: { name: worker } });
+    await db.dataset.deleteMany({ where: { name: { in: [name, `${name}_room`, `${name}_room2`] } } });
+    await db.worker.deleteMany({ where: { name: { in: [worker, `${worker}-join`] } } });
     const speakerIds = speakers.map((one) => one.id);
     await db.sample.deleteMany({ where: { speakerId: { in: speakerIds } } });
     await db.consent.deleteMany({ where: { speakerId: { in: speakerIds } } });
@@ -306,5 +306,27 @@ describe("datasets frozen from accepted samples (e2e)", () => {
       "each item names the board that recorded it as its room",
     );
     await minio.removePrefix(MANIFEST_BUCKET, `${name}_room_v1/`);
+
+    type Use = { target: string; roomSeen: boolean | null; testBoards: string[] };
+    const join = { goal: `wake-join-${run}`, group: "wake", gpu: false, params: ["APP", "SPLIT_AS", "SET"] };
+    const data = { split: "wake/v1", files: [], base: "v1", split_keys: ["train.split"], word: `vừng ơi ${run}`, rooms: { test: [], learning: [] } };
+    const chain = { chain: `wake-${run}-join`, group: "wake", description: "Wake", model: `wake-${run}`, params: ["SET"], steps: [{ goal: join.goal, app: true }], data };
+    await db.worker.create({ data: { name: `${worker}-join`, gpu: true, commit: "abc", goals: [join], chains: [chain], beatAt: new Date() } });
+    const usesOf = async (id: string) => ((await as("engineer").get(`/api/datasets/${id}`)).body.uses as Use[]).map((one) => [one.target, one.roomSeen, one.testBoards]);
+    assert.deepEqual(await usesOf(frozen.body.id as string), [["COMMAND", null, []], ["WAKE", false, [boards[1]]]], "alone its test board stands apart; no command join is offered");
+
+    const learner = await speaker(["TRAINING"]);
+    await sample(learner, phraseTranscript, phraseId, boards[1]);
+    const other = await as("engineer").post("/api/datasets").send({ name: `${name}_room2`, speakerIds: [learner.id], valShare: 0, testShare: 0 });
+    assert.equal(other.status, 200, other.text);
+    await minio.removePrefix(MANIFEST_BUCKET, `${name}_room2_v1/`);
+    assert.equal((await as("engineer").put(`/api/datasets/${other.body.id as string}/uses`).send({ command: false, wakeIds: [phraseId] })).status, 200);
+    assert.deepEqual(
+      await usesOf(frozen.body.id as string),
+      [["COMMAND", null, []], ["WAKE", true, [boards[1]]]],
+      "flagged beside a dataset that learns on its test board, the join would leave no test board unseen",
+    );
+    const offered = ((await as("engineer").get("/api/chains/catalogue")).body as { chain: string; joins: unknown }[]).find((one) => one.chain === chain.chain);
+    assert.deepEqual(offered?.joins, { datasets: 1, items: 1, roomSeen: false, testBoards: [] }, "the flagged dataset alone tests on no board");
   });
 });

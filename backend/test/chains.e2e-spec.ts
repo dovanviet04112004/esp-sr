@@ -91,7 +91,7 @@ describe("chains of make goals on one worker (e2e)", () => {
     const joiningChain = {
       ...chain,
       chain: joining,
-      data: { ...data, base: "vung1", split_keys: ["simulate.split", "train.split"], word },
+      data: { ...data, base: "vung1", split_keys: ["simulate.split", "train.split"], word, rooms: { test: ["sr-t"], learning: ["sr-t"] } },
       steps: [{ goal: goal("join"), app: true }, { goal: goal("features") }, { goal: goal("train"), run: "makes" }],
     };
     await db.worker.create({
@@ -308,7 +308,11 @@ describe("chains of make goals on one worker (e2e)", () => {
     await dataset("c", 4, mine.id, true);
     await dataset("d", 8, other.id);
     const offer = ((await as("engineer").get("/api/chains/catalogue")).body as { chain: string; joins: unknown }[]).find((one) => one.chain === joining);
-    assert.deepEqual(offer?.joins, { datasets: 2, items: 3 }, "this word's datasets, the withdrawn one left out");
+    assert.deepEqual(
+      offer?.joins,
+      { datasets: 2, items: 3, roomSeen: true, testBoards: ["sr-t"] },
+      "this word's datasets, the withdrawn one left out, and the base split's test board fed to learning too",
+    );
 
     const joined = derivedName("vung1", [b, a]);
     assert.equal(derivedName("vung1", [{ folder: "b_v2", sha256: "2".repeat(64) }, { folder: "a_v1", sha256: "1".repeat(64) }]), "vung1+9c7e92", "as srpipe names it");
