@@ -21,6 +21,8 @@ services:
       - ./emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro
       - ./emqx/acl.conf:/opt/emqx/etc/sr-acl.conf:ro
       - ./emqx/users.csv:/opt/emqx/etc/sr-users.csv:ro
+      # The mqtts listener's certificate; the CA's key stays on the host (KEHOACH 10.14).
+      - ./certs/broker:/opt/emqx/etc/sr-certs:ro
       - sr-emqx-data:/opt/emqx/data
       - sr-emqx-log:/opt/emqx/log
     healthcheck:
@@ -218,11 +220,14 @@ services:
       - web
       - api
     ports:
-      # Open to the LAN so a phone on the same Wi-Fi reaches the web (KEHOACH 10.12).
+      # Open to the LAN so a phone on the same Wi-Fi reaches the web (KEHOACH 10.12), and over HTTPS once it trusts
+      # the bench CA (KEHOACH 10.14).
       - "${WEB_PORT:-8080}:80"
+      - "${WEB_TLS_PORT:-8443}:443"
     volumes:
       - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - ./certs/web:/etc/traefik/certs:ro
 
   # The words of every recording, timed to the second (KEHOACH 10.8); make speech-up builds it with the CTranslate2
   # PhoWhisper of ml/configs/common/tts.yaml asr_fast and starts it, on the CPU.

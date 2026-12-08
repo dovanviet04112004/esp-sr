@@ -979,6 +979,8 @@ listen-unit: ## Run svc_listen on board B over every Gate 3 session, round by ro
 broker-up: ## Start the bench MQTT broker (needs deploy/.env and deploy/emqx/users.csv)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
 	@test -f deploy/emqx/users.csv || { echo "copy deploy/emqx/users.csv.example to deploy/emqx/users.csv and fill it; on a development machine add the srhost row host/.env names"; exit 1; }
+# Made here, or Docker makes the mounted certificate folders as root and gen_certs.sh cannot write them.
+	mkdir -p deploy/certs/broker deploy/certs/web
 	cd deploy && docker compose up -d --wait
 
 broker-down: ## Stop the bench MQTT broker
@@ -1007,6 +1009,7 @@ speech-up: ## Build and start the asr and align services beside the web, on the 
 
 web-up: ## Start the web system with the broker: profile web, images built from this tree (KEHOACH 10.13)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
+	mkdir -p deploy/certs/broker deploy/certs/web
 	cd deploy && docker compose --profile web up -d --build --wait
 # The repo's script on stdin: a single-file mount keeps the inode the container started with.
 	cd deploy && docker compose --profile web exec -T postgres sh -s < postgres/roles.sh

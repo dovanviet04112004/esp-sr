@@ -4,20 +4,20 @@ http:
     # /api/mqtt is the broker's question about a login, asked inside compose only; Express matches paths in any case.
     api:
       rule: "PathPrefix(`/api`) && !PathRegexp(`(?i)^/api/mqtt`)"
-      entryPoints: [web]
+      entryPoints: [web, websecure]
       service: api
       middlewares: [api-rate]
       priority: 20
     # socket.io's own path, served by the api (backend/src/modules/realtime/realtime.gateway.ts).
     socket:
       rule: "PathPrefix(`/ws`)"
-      entryPoints: [web]
+      entryPoints: [web, websecure]
       service: api
       middlewares: [socket-rate]
       priority: 20
     web:
       rule: "PathPrefix(`/`)"
-      entryPoints: [web]
+      entryPoints: [web, websecure]
       service: web
       priority: 10
   # Per caller address, ahead of the api, which limits per account (KEHOACH 10.14). Docker Desktop hands Traefik its
@@ -42,3 +42,11 @@ http:
       loadBalancer:
         servers:
           - url: "http://web:3000"
+# The certificate for every name and IP, since a phone opening an IP sends no SNI. Until deploy/gen_certs.sh writes it,
+# Traefik logs one error and HTTPS fails its handshake; HTTP is untouched (KEHOACH 10.14).
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /etc/traefik/certs/web.crt
+        keyFile: /etc/traefik/certs/web.key
