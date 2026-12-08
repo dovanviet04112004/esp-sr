@@ -129,6 +129,9 @@ class RolloutBoardFields {
 
   @ApiPropertyOptional({ nullable: true, description: "Ảnh model board báo", example: "img-3662f803" })
   modelsVersion!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Ảnh thị giác board báo, chỉ board có camera", example: "vis-238be802" })
+  visionVersion!: string | null;
 }
 
 export class RolloutCountsView {

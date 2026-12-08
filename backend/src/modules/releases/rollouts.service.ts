@@ -794,8 +794,9 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     return floors;
   }
 
-  private boardFields(device: Held): Pick<ReleaseBoardRowView, "deviceId" | "name" | "online" | "fwVersion" | "modelsVersion"> {
-    return { deviceId: device.deviceId, name: device.name, online: device.online, fwVersion: device.fwVersion, modelsVersion: device.modelsVersion };
+  private boardFields(device: Held): Pick<ReleaseBoardRowView, "deviceId" | "name" | "online" | "fwVersion" | "modelsVersion" | "visionVersion"> {
+    const { deviceId, name, online, fwVersion, modelsVersion, visionVersion } = device;
+    return { deviceId, name, online, fwVersion, modelsVersion, visionVersion };
   }
 
   private async targetRows(releaseId: string, search?: string): Promise<ReleaseBoardRowView[]> {

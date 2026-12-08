@@ -556,6 +556,8 @@ describe("OTA rollout: offers, signed image links and each board's state (e2e)",
       assert.equal(offersTo(pick).length + offersTo(both).length, 0);
       const page = (await as("engineer").get(`/api/releases/${older.id}/boards?search=${pick}`)).body.rows as { deviceId: string; refusal: string }[];
       assert.deepEqual(page.map((one) => [one.deviceId, one.refusal]), [[pick, "RELEASE_BELOW_IMAGES"]], "the release page says why too");
+      const camera = (await as("engineer").get(`/api/releases/${vision.id}/boards?search=${both}`)).body.rows as { visionVersion: string; refusal: string }[];
+      assert.deepEqual(camera.map((one) => [one.visionVersion, one.refusal]), [[vision.version, "RELEASE_ALREADY_RUNNING"]], "a vision release's list shows the image each board runs");
 
       const gone = await as("engineer").get(`/api/rollouts/sr-t19none-${run}/releases?kind=FIRMWARE`);
       assert.deepEqual([gone.status, gone.body.message], [404, "DEVICE_NOT_FOUND"]);
