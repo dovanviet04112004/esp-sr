@@ -741,7 +741,8 @@
     "PUSH_ENDPOINT_TAKEN": "This device already receives notifications for another account.",
     "PUSH_ENDPOINT_REQUIRED": "This device's notification address is missing.",
     "PUSH_DEVICE_NOT_FOUND": "That device is no longer on the push list.",
-    "PUSH_OFF": "The server has not turned push notifications on."
+    "PUSH_OFF": "The server has not turned push notifications on.",
+    "DATASET_ROOM_SEEN": "Every board of the test set also feeds learning: record test speakers on another board, or set the test share to 0."
   },
   "users": {
     "title": "Accounts",
@@ -1958,7 +1959,9 @@
     "speakersSearch": "Search speakers",
     "bySet": "Choose by command set",
     "bySetNone": "Choose by command set…",
-    "bySetOne": "Commands of {name}"
+    "bySetOne": "Commands of {name}",
+    "roomSeen": "The test set has no board of its own",
+    "roomSeenHint": "Every board that recorded test speakers ({boards}) also recorded learning ones, and the test set needs a room that feeds no learning (KEHOACH 1.3). Record test speakers on another board, or set the test share to 0."
   },
   "notices": {
     "title": "Notifications",

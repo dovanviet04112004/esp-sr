@@ -741,7 +741,8 @@
     "PUSH_ENDPOINT_TAKEN": "Máy này đang nhận thông báo cho một tài khoản khác.",
     "PUSH_ENDPOINT_REQUIRED": "Thiếu địa chỉ thông báo của máy này.",
     "PUSH_DEVICE_NOT_FOUND": "Máy này không còn trong danh sách nhận thông báo đẩy.",
-    "PUSH_OFF": "Máy chủ chưa bật thông báo đẩy."
+    "PUSH_OFF": "Máy chủ chưa bật thông báo đẩy.",
+    "DATASET_ROOM_SEEN": "Mọi board của tập thử cũng góp mẫu vào tập học: thu người thử ở board khác, hay đặt tỉ lệ thử 0."
   },
   "users": {
     "title": "Tài khoản",
@@ -1958,7 +1959,9 @@
     "speakersSearch": "Tìm người nói",
     "bySet": "Chọn theo bộ lệnh",
     "bySetNone": "Chọn theo bộ lệnh…",
-    "bySetOne": "Lệnh của bộ {name}"
+    "bySetOne": "Lệnh của bộ {name}",
+    "roomSeen": "Tập thử chưa có board riêng",
+    "roomSeenHint": "Mọi board thu người thử ({boards}) cũng thu người học, mà tập thử cần ít nhất một phòng không góp vào tập học (KẾ HOẠCH §1.3). Thu người thử ở một board khác, hay đặt tỉ lệ thử 0."
   },
   "notices": {
     "title": "Thông báo",

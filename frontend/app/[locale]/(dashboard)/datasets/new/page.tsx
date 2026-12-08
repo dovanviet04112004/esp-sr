@@ -370,6 +370,14 @@ function NewDataset() {
                   </div>
                 ) : null}
                 {items === 0 ? <p className="m-0 text-sm text-kumo-warning">{t("nothing")}</p> : null}
+                {shown.roomSeen ? (
+                  <Banner
+                    variant="alert"
+                    icon={<WarningCircleIcon weight="fill" />}
+                    title={t("roomSeen")}
+                    description={t("roomSeenHint", { boards: shown.testBoards.join(", ") })}
+                  />
+                ) : null}
               </div>
             )}
           </AsideCard>
@@ -385,7 +393,7 @@ function NewDataset() {
               variant="primary"
               icon={SnowflakeIcon}
               loading={freeze.isPending}
-              disabled={!ready || items === 0 || preview.isFetching}
+              disabled={!ready || items === 0 || preview.isFetching || shown?.roomSeen === true}
               onClick={() => freeze.mutate()}
             >
               {t("freeze")}

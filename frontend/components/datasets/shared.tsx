@@ -83,6 +83,8 @@ export interface DatasetPreview {
   roles: RoleCount[];
   speakers: DatasetSpeaker[];
   leftOut: { reason: string; items: number }[];
+  testBoards: string[];
+  roomSeen: boolean;
 }
 
 export interface DatasetItem {
