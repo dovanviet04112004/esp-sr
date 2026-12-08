@@ -6090,7 +6090,12 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   và chuỗi học split gốc như trước; `SET` người bấm gửi đã nêu một khoá split thì cũng vậy, vì kỹ sư đã chọn split bằng
   tay. `app-join` lấy split gốc từ chính tên `SPLIT_AS` (phần trước dấu `+`), vì mọi bước của chuỗi nhận cùng `SET`, và kiểm
   luật §1.3 trên split dẫn xuất: gộp nhiều dataset có thể làm mọi board của tập thử cũng góp vào tập học dù từng dataset
-  đều qua luật lúc đóng băng; khi ấy chuỗi dừng ở bước đầu và log ghi luật bị phạm. Dataset đã rút thôi được chụp; run cũ học từ nó không dựng lại y hệt được nữa, đúng
+  đều qua luật lúc đóng băng; khi ấy chuỗi dừng ở bước đầu và log ghi luật bị phạm. `api` cảnh báo trước: `worker` báo
+  các board (`room` của dòng `board`) của tập thử và của tập học trong split gốc (`rooms` trong dữ liệu chuỗi), `api` tính
+  luật phòng trên chúng cộng các dataset đang bật (người nói ở vai chặt nhất, chữ `ASR` chưa sửa bỏ khỏi `val`, `test`)
+  và hiện cảnh báo kèm các board ấy ở thẻ mô hình, hộp Huấn luyện lại và dòng Dùng để học của dataset (dòng ấy tính như
+  thể dataset đang bật). Chỉ cảnh báo, không chặn: bước ghép còn bỏ mẩu nói lệnh chưa học, việc `api` không làm, nên nó
+  là trọng tài cuối. Dataset đã rút thôi được chụp; run cũ học từ nó không dựng lại y hệt được nữa, đúng
   luật xoá giọng (§10.14). Thẻ mô hình ở Huấn luyện ghi split gốc cộng số dataset đang bật và số mẫu của chúng. Kho lớn
   tải về nằm sẵn ở `/data/raw`, không qua MinIO, và vào split có commit (§1.3).
 - **Nhập kho** (`/imports`, E16-T15). `ADMIN`, `ENGINEER` ghi một lần nhập (`POST /imports`): tên thư mục
