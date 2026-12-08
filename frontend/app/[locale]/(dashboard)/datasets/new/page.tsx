@@ -1,12 +1,14 @@
 "use client";
 
-import { Banner, Button, Combobox, Input, LayerCard, Tabs, Textarea } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, Input, LayerCard, Select, Tabs, Textarea } from "@cloudflare/kumo";
 import { SnowflakeIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import type { CommandSetDetail } from "@/components/commands/command-editor";
+import { useCommandSets } from "@/components/commands/send-set";
 import { DATASET_KEYS, DATASET_ROLES, useRoleLine, type DatasetDetail, type DatasetPreview } from "@/components/datasets/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import type { PhraseKind, PhraseRow, SpeakerRow } from "@/components/samples/shared";
@@ -33,18 +35,21 @@ const SUGGESTED: Record<string, string> = { [ALL_KINDS]: "voice", WAKE: "wake", 
 const PICK_MAX = 200;
 const PERCENT = 100;
 
-interface Choice {
-  value: string;
+interface Row {
+  id: string;
   label: string;
-  chip?: string; // shorter than label once chosen
+  note: string;
 }
+
+// null is every row of the list, so the rule names none and takes whatever matches.
+type Picked = ReadonlySet<string> | null;
 
 interface Draft {
   name: string;
   note: string;
   kinds: string[];
-  phrases: Choice[];
-  speakers: Choice[];
+  phrases: Picked;
+  speakers: Picked;
   from: string;
   to: string;
   valPct: string;
@@ -55,8 +60,8 @@ const EMPTY: Draft = {
   name: SUGGESTED[ALL_KINDS],
   note: "",
   kinds: [],
-  phrases: [],
-  speakers: [],
+  phrases: null,
+  speakers: null,
   from: "",
   to: "",
   valPct: "",
@@ -80,50 +85,104 @@ function Section({ title, lead, children }: { title: string; lead: string; child
   );
 }
 
-/** Many of a long list, typed to filter, each choice a chip. */
-function ManyPicker({
+/** Many rows of a long list at once: every row ticked to start, a search, tick or untick all shown, more tools beside. */
+function CheckList({
   label,
-  choices,
-  value,
+  search,
+  rows,
+  picked,
   onChange,
-  placeholder,
+  tools,
 }: {
   label: string;
-  choices: Choice[];
-  value: Choice[];
-  onChange: (next: Choice[]) => void;
-  placeholder: string;
+  search: string;
+  rows: Row[];
+  picked: Picked;
+  onChange: (next: Picked) => void;
+  tools?: ReactNode;
 }) {
+  const t = useTranslations("datasets");
   const common = useTranslations("common");
+  const [typed, setTyped] = useState("");
+  const wanted = fold(typed.trim());
+  const shown = rows.filter((one) => fold(one.label).includes(wanted));
+  const on = (id: string) => picked === null || picked.has(id);
+  const count = picked === null ? rows.length : rows.filter((one) => picked.has(one.id)).length;
+  const settle = (next: Set<string>) => onChange(rows.every((one) => next.has(one.id)) ? null : next);
+  const toggle = (id: string) => {
+    const next = new Set(picked ?? rows.map((one) => one.id));
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
+    settle(next);
+  };
+  const tickShown = (tick: boolean) => {
+    const next = new Set(picked ?? rows.map((one) => one.id));
+    shown.forEach((one) => (tick ? next.add(one.id) : next.delete(one.id)));
+    settle(next);
+  };
   return (
-    <div className="min-w-0 @lg:col-span-2">
-      <Combobox
-        label={label}
-        items={choices}
-        value={value}
-        multiple
-        onValueChange={(next) => onChange((next as Choice[] | null) ?? [])}
-        itemToStringLabel={(one: Choice) => one.label}
-        isItemEqualToValue={(one: Choice, other: Choice) => one.value === other.value}
-        filter={(one: Choice, typed: string) => fold(one.label).includes(fold(typed.trim()))}
-      >
-        <Combobox.TriggerMultipleWithInput
-          className="w-full"
-          placeholder={placeholder}
-          renderItem={(one: Choice) => <Combobox.Chip key={one.value}>{one.chip ?? one.label}</Combobox.Chip>}
-        />
-        <Combobox.Content className="max-h-72 overflow-y-auto">
-          <Combobox.Empty>{common("noMatch")}</Combobox.Empty>
-          <Combobox.List>
-            {(one: Choice) => (
-              <Combobox.Item key={one.value} value={one}>
-                {one.label}
-              </Combobox.Item>
-            )}
-          </Combobox.List>
-        </Combobox.Content>
-      </Combobox>
+    <div className="flex min-w-0 flex-col gap-2 @lg:col-span-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="font-medium text-kumo-default">{label}</span>
+        <span className={`text-sm tabular-nums ${count === 0 ? "text-kumo-danger" : "text-kumo-subtle"}`}>
+          {count === 0 ? t("pickedNone") : t("pickedOf", { count, total: rows.length })}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input aria-label={search} placeholder={search} value={typed} onChange={(event) => setTyped(event.target.value)} className="min-w-48 flex-1" />
+        {tools}
+        <Button type="button" size="sm" variant="secondary" disabled={shown.length === 0} onClick={() => tickShown(true)}>
+          {wanted ? t("tickShown", { count: shown.length }) : t("tickAll")}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={shown.length === 0} onClick={() => tickShown(false)}>
+          {wanted ? t("untickShown", { count: shown.length }) : t("untickAll")}
+        </Button>
+      </div>
+      <ul className="m-0 grid max-h-80 list-none grid-cols-1 content-start gap-x-4 overflow-y-auto rounded-lg border border-kumo-hairline p-1.5 @2xl:grid-cols-2">
+        {shown.map((one) => (
+          <li key={one.id} className="min-w-0">
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-kumo-tint">
+              <Checkbox checked={on(one.id)} onCheckedChange={() => toggle(one.id)} aria-label={one.label} />
+              <span className="min-w-0 flex-1 truncate">{one.label}</span>
+              <span className="shrink-0 text-sm text-kumo-subtle tabular-nums">{one.note}</span>
+            </label>
+          </li>
+        ))}
+        {shown.length === 0 ? <li className="px-2 py-1.5 text-kumo-subtle">{common("noMatch")}</li> : null}
+      </ul>
     </div>
+  );
+}
+
+/** Tick the commands of one command set: the phrases whose command the set holds. */
+function BySet({ rows, onPick }: { rows: PhraseRow[]; onPick: (next: Picked) => void }) {
+  const t = useTranslations("datasets");
+  const sets = useCommandSets();
+  const [setId, setSetId] = useState("");
+  if (!sets.data || sets.data.rows.length === 0) {
+    return null;
+  }
+  const choose = async (next: string) => {
+    setSetId(next);
+    if (next === "") {
+      onPick(null);
+      return;
+    }
+    const held = await api<CommandSetDetail>(`/command-sets/${next}`);
+    const ids = new Set(held.commands.map((one) => one.id));
+    onPick(new Set(rows.filter((one) => one.commandId !== null && ids.has(one.commandId)).map((one) => one.id)));
+  };
+  return (
+    <Select
+      aria-label={t("bySet")}
+      value={setId}
+      onValueChange={(next) => void choose(String(next ?? ""))}
+      items={{ "": t("bySetNone"), ...Object.fromEntries(sets.data.rows.map((one) => [one.id, t("bySetOne", { name: one.name })])) }}
+      className="min-w-48"
+    />
   );
 }
 
@@ -157,34 +216,31 @@ function NewDataset() {
     queryFn: () => api<DatasetDetail>(`/datasets/${from}`),
     enabled: from !== null,
   });
-  const phraseChoices = useMemo(
-    () =>
-      (phrases.data?.rows ?? [])
-        .filter((one) => kind === ALL_KINDS || KIND_SETS[kind]?.includes(one.kind))
-        .map((one) => ({
-          value: one.id,
-          label: t("pickCount", { label: one.text, accepted: one.accepted }),
-          chip: one.text,
-        })),
-    [phrases.data, kind, t],
+  const kindPhrases = useMemo(
+    () => (phrases.data?.rows ?? []).filter((one) => kind === ALL_KINDS || KIND_SETS[kind]?.includes(one.kind)),
+    [phrases.data, kind],
   );
-  const kindOf = useMemo(() => new Map((phrases.data?.rows ?? []).map((one) => [one.id, one.kind as string])), [phrases.data]);
+  const phraseRows = useMemo(
+    () =>
+      kindPhrases.map((one) => ({
+        id: one.id,
+        label: one.text,
+        note: one.kind === "COMMAND" ? t("pickNote", { accepted: one.accepted }) : `${t(`kind_${one.kind}`)} · ${t("pickNote", { accepted: one.accepted })}`,
+      })),
+    [kindPhrases, t],
+  );
   const chooseKind = (next: string) =>
     setDraft((held) => ({
       ...held,
       kinds: next === ALL_KINDS ? [] : (KIND_SETS[next] ?? []),
       name: named.current ? held.name : SUGGESTED[next],
-      phrases: next === ALL_KINDS ? held.phrases : held.phrases.filter((one) => KIND_SETS[next]?.includes(kindOf.get(one.value) ?? "")),
+      phrases: null,
     }));
-  const speakerChoices = useMemo(
+  const speakerRows = useMemo(
     () =>
       (speakers.data?.rows ?? [])
         .filter((one) => one.erasedAt === null)
-        .map((one) => ({
-          value: one.id,
-          label: t("pickCount", { label: one.name ? `${one.name} · ${one.code}` : one.code, accepted: one.accepted }),
-          chip: one.name ? `${one.name} · ${one.code}` : one.code,
-        })),
+        .map((one) => ({ id: one.id, label: one.name ? `${one.name} · ${one.code}` : one.code, note: t("pickNote", { accepted: one.accepted }) })),
     [speakers.data, t],
   );
 
@@ -200,14 +256,8 @@ function NewDataset() {
       name: held.name,
       note: held.note ?? "",
       kinds: held.rule.kinds,
-      phrases: held.rule.phrases.map((one) => ({
-        value: one.id,
-        label: one.text,
-      })),
-      speakers: held.rule.speakers.map((one) => ({
-        value: one.id,
-        label: one.code,
-      })),
+      phrases: held.rule.phrases.length > 0 ? new Set(held.rule.phrases.map((one) => one.id)) : null,
+      speakers: held.rule.speakers.length > 0 ? new Set(held.rule.speakers.map((one) => one.id)) : null,
       from: held.rule.from ?? "",
       to: held.rule.to ?? "",
       valPct: String(Math.round(held.valShare * PERCENT)),
@@ -224,14 +274,16 @@ function NewDataset() {
     name: draft.name,
     ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
     ...(draft.kinds.length ? { kinds: draft.kinds } : {}),
-    ...(draft.phrases.length ? { phraseIds: draft.phrases.map((one) => one.value) } : {}),
-    ...(draft.speakers.length ? { speakerIds: draft.speakers.map((one) => one.value) } : {}),
+    ...(draft.phrases ? { phraseIds: [...draft.phrases] } : {}),
+    ...(draft.speakers ? { speakerIds: [...draft.speakers] } : {}),
     ...(draft.from ? { from: draft.from } : {}),
     ...(draft.to ? { to: draft.to } : {}),
     ...(val !== undefined ? { valShare: val } : {}),
     ...(test !== undefined ? { testShare: test } : {}),
   };
-  const ready = NAME.test(draft.name) && !sharesBad;
+  // An empty list would read as every row to the api: none ticked previews nothing.
+  const noneTicked = draft.phrases?.size === 0 || draft.speakers?.size === 0;
+  const ready = NAME.test(draft.name) && !sharesBad && !noneTicked;
   const asked = useSettled(ready ? JSON.stringify({ ...body, note: undefined }) : "");
   const preview = useQuery({
     queryKey: ["datasets", "preview", asked],
@@ -361,19 +413,20 @@ function NewDataset() {
                 tabs={[ALL_KINDS, ...KINDS].map((one) => ({ value: one, label: one === ALL_KINDS ? t("all") : t(`kind_${one}`) }))}
               />
             </div>
-            <ManyPicker
+            <CheckList
               label={t("phrases")}
-              choices={phraseChoices}
-              value={draft.phrases}
+              search={t("phrasesSearch")}
+              rows={phraseRows}
+              picked={draft.phrases}
               onChange={(next) => set({ phrases: next })}
-              placeholder={t("all")}
+              tools={kind === "WAKE" ? null : <BySet rows={kindPhrases} onPick={(next) => set({ phrases: next })} />}
             />
-            <ManyPicker
+            <CheckList
               label={t("speakersPick")}
-              choices={speakerChoices}
-              value={draft.speakers}
+              search={t("speakersSearch")}
+              rows={speakerRows}
+              picked={draft.speakers}
               onChange={(next) => set({ speakers: next })}
-              placeholder={t("all")}
             />
             <DateField label={t("from")} required={false} value={draft.from} max={draft.to || undefined} onChange={(next) => set({ from: next })} />
             <DateField label={t("to")} required={false} value={draft.to} min={draft.from || undefined} onChange={(next) => set({ to: next })} />

@@ -1901,7 +1901,6 @@
     "source_IMPORT": "Import",
     "phrases": "Phrases",
     "speakersPick": "Speakers",
-    "pickCount": "{label} · {accepted, plural, =0 {no accepted samples} one {# accepted} other {# accepted}}",
     "from": "Recorded from",
     "to": "Recorded until",
     "days": "Recorded",
@@ -1947,7 +1946,19 @@
     "buildNote": "Files already on the machine are not copied again. The log is on the job's page.",
     "queued": "Build queued",
     "newCrumb": "New version",
-    "newDeskOnly": "Freezing data is done on a computer: a version once made cannot be changed."
+    "newDeskOnly": "Freezing data is done on a computer: a version once made cannot be changed.",
+    "pickNote": "{accepted, plural, =0 {no samples} one {# sample} other {# samples}}",
+    "pickedOf": "{count} of {total} chosen",
+    "pickedNone": "Nothing chosen",
+    "tickAll": "Choose all",
+    "untickAll": "Clear all",
+    "tickShown": "Choose the {count} shown",
+    "untickShown": "Clear the {count} shown",
+    "phrasesSearch": "Search phrases",
+    "speakersSearch": "Search speakers",
+    "bySet": "Choose by command set",
+    "bySetNone": "Choose by command set…",
+    "bySetOne": "Commands of {name}"
   },
   "notices": {
     "title": "Notifications",

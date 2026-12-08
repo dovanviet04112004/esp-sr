@@ -1901,7 +1901,6 @@
     "source_IMPORT": "Kho nhập",
     "phrases": "Câu",
     "speakersPick": "Người nói",
-    "pickCount": "{label} · {accepted, plural, =0 {chưa có mẫu nhận} other {# mẫu nhận}}",
     "from": "Thu từ ngày",
     "to": "Tới hết ngày",
     "days": "Ngày thu",
@@ -1947,7 +1946,19 @@
     "buildNote": "Tệp đã có trên máy thì không chép lại. Nhật ký nằm ở trang job.",
     "queued": "Đã xếp lần dựng",
     "newCrumb": "Phiên bản mới",
-    "newDeskOnly": "Đóng băng dữ liệu chỉ làm trên máy tính: một phiên bản đã tạo không sửa được nữa."
+    "newDeskOnly": "Đóng băng dữ liệu chỉ làm trên máy tính: một phiên bản đã tạo không sửa được nữa.",
+    "pickNote": "{accepted, plural, =0 {chưa có mẫu} other {# mẫu}}",
+    "pickedOf": "Đã chọn {count}/{total}",
+    "pickedNone": "Chưa chọn dòng nào",
+    "tickAll": "Chọn hết",
+    "untickAll": "Bỏ chọn hết",
+    "tickShown": "Chọn {count} dòng đang hiện",
+    "untickShown": "Bỏ {count} dòng đang hiện",
+    "phrasesSearch": "Tìm câu",
+    "speakersSearch": "Tìm người nói",
+    "bySet": "Chọn theo bộ lệnh",
+    "bySetNone": "Chọn theo bộ lệnh…",
+    "bySetOne": "Lệnh của bộ {name}"
   },
   "notices": {
     "title": "Thông báo",
