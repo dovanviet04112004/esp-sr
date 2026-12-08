@@ -54,6 +54,8 @@ firmware/components/ai_engine/test_apps/unit/main/probe/
 !/ml/data/README.md
 !/ml/data/manifests/**
 !/ml/data/splits/**
+# Derived splits of app-join: rebuilt from the committed split and the dataset manifests (KE HOACH §10.9)
+/ml/data/splits/*/*+*/
 
 # ── host: phiên thu nằm ngoài repo ──
 /host/sessions/

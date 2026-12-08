@@ -336,9 +336,13 @@ vision-flash: ## Pack the lock's detect row into the vision image and write it t
 
 ##@ Wake
 
-.PHONY: wake-features wake-train wake-ptq wake-deploy wake-noise-split wake-noise-pilot wake-noise wake-board eval-tts wake-synth
+.PHONY: wake-features wake-join wake-train wake-ptq wake-deploy wake-noise-split wake-noise-pilot wake-noise wake-board eval-tts wake-synth
 wake-features: ## Run each file of the wake split through the board simulation into processed/wake [SET="key=value ..."] (E4-T8)
 	$(ML) --extra praat python -m srpipe.tasks.wake.data simulate $(foreach s,$(SET),--set $(s))
+
+wake-join: ## Derive the wake split SPLIT_AS=<split>+<code> from its split and the web datasets APP=<name>_v<N>:<sha256>,... flagged for its word (KEHOACH 10.9)
+	@test -n "$(APP)" -a -n "$(SPLIT_AS)" || { echo "APP=<name>_v<N>:<manifest sha256>,... SPLIT_AS=<split>+<code>, as the web snapshots them"; exit 1; }
+	$(ML) python -m srpipe.tasks.wake.data join --app "$(APP)" --as "$(SPLIT_AS)" $(foreach s,$(SET),--set $(s))
 
 wake-train: ## Train the wake TCN on processed/wake/<split> on the GPU into ml/artifacts/wake/runs [SET="key=value ..."] (E11-T11)
 	$(ML) --extra train python -m srpipe.tasks.wake.train $(foreach s,$(SET),--set $(s))
@@ -397,11 +401,15 @@ kws-train: ## Train the kws DS-CNN on processed/command_kws on the GPU into ml/a
 
 ##@ Command: ctc track (E11-T12, E11-T23)
 
-.PHONY: ctc-features ctc-train ctc-watch ctc-tone-flip
+.PHONY: ctc-features ctc-join ctc-train ctc-watch ctc-tone-flip
 # Simulates the split with pitch into processed/command, then cuts the board sessions with Gate 3's code, which needs
 # torch; Ctrl-C pauses at once, and run again it goes on from the finished shards.
 ctc-features: ## Run each file of the command split through the board simulation with pitch into processed/command [SET="key=value ..."]
 	$(ML_CPU) --extra train --extra espdl --extra swiftf0 python -m srpipe.tasks.command.ctc.data simulate $(foreach s,$(SET),--set $(s))
+
+ctc-join: ## Derive the command split SPLIT_AS=<version>+<code> from its version and the web datasets APP=<name>_v<N>:<sha256>,... flagged for commands (KEHOACH 10.9)
+	@test -n "$(APP)" -a -n "$(SPLIT_AS)" || { echo "APP=<name>_v<N>:<manifest sha256>,... SPLIT_AS=<version>+<code>, as the web snapshots them"; exit 1; }
+	$(ML) python -m srpipe.tasks.command.ctc.data join --app "$(APP)" --as "$(SPLIT_AS)" $(foreach s,$(SET),--set $(s))
 
 # SET overrides command_ctc.yaml, such as train.init.
 ctc-train: ## Train the ctc net on the GPU into ml/artifacts/command_ctc/runs [RESUME=<run>] [SET="key=value ..."]
