@@ -159,7 +159,7 @@ export function PackageLabels({ pack, onClose }: { pack: Pick<DetectPackage, "id
           ) : (
             <div className="flex flex-col gap-3">
               <p className="m-0 text-sm text-kumo-subtle">{t("labelsMissing", { count: missing })}</p>
-              <ul className="m-0 flex max-h-[55vh] list-none flex-col gap-2 overflow-y-auto p-0 pe-1">
+              <ul className="m-0 flex max-h-[55vh] list-none flex-col gap-2 overflow-y-auto px-0.5 py-1">
                 {rows.map((one) => (
                   <li key={one.name} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-3">
                     <span className="flex min-w-0 flex-col">
