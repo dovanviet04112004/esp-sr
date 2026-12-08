@@ -5466,6 +5466,7 @@ chạy nằm cùng chỗ với model nó sinh ra. BullMQ vẫn dùng cho việc 
 | Chuyển tiếng thành chữ | `faster-whisper` (CTranslate2) chạy PhoWhisper của VinAI hay Whisper large-v3-turbo, trong Docker | không có | không dùng API ngoài: tiếng người là dữ liệu cá nhân, chỉ nằm trên máy chủ công ty (§1.4 luật 5). Giấy phép model ghi vào `docs/DU_LIEU.md` trước khi dùng 🔬 |
 | Broker | EMQX 6.3.1 | có | giữ bảng user nội bộ ở pha demo; xác thực board qua `api` như face attendance §7.4 ở pha máy chủ (§10.14) |
 | Cửa vào | Traefik v3 | có | — |
+| Ảnh nhỏ | `sharp` (libvips) trong `api` | không có | ảnh 5 MP của board C quá nặng cho lưới trên điện thoại (§10.14, URL ký) |
 
 ### 10.4 Vai trò
 
@@ -6873,6 +6874,10 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   thấy. Hạn rơi vào mốc tròn của `CAPTURE_LINK_SECONDS`, nên một ảnh giữ cùng URL suốt khung ấy và trình duyệt dùng lại
   bản đã tải thay vì tải lại mỗi lần danh sách đọc lại. Web không tải ô bản đồ ngoài: vị trí chỉ là link mở Google Maps
   khi người xem bấm; máy chủ không gọi ra ngoài.
+  Ô lưới và dải ảnh dùng ảnh nhỏ (`/api/captures/<id>/thumb`, `thumbLink`), vì ảnh gốc của board C là 1920×2560: 40 ô
+  một lượt là ~7 MB tải về và 40 ảnh 5 MP phải giải mã trên điện thoại. `api` dựng ảnh nhỏ lần đầu có người xem, cạnh dài
+  `CAPTURE_THUMB_PX`, JPEG chất lượng `CAPTURE_THUMB_QUALITY`, xoay theo cờ EXIF, rồi giữ trong bucket `captures` cạnh ảnh
+  gốc (`<khoá ảnh>.thumb<cạnh>.jpg`) và xoá cùng nó; trang một lần chụp vẫn tải ảnh gốc.
 - **Đẩy tới máy** (§10.11): `api` chỉ gửi tới endpoint `https:` của dịch vụ đẩy có trong `PUSH_ENDPOINT_HOSTS`, nên một
   đăng ký không biến `api` thành chỗ gửi request tới máy trong mạng; thân tin không mang tên hay số, vì màn khoá ai cầm máy
   cũng đọc được; khoá riêng VAPID chỉ nằm trong `deploy/.env` của `api`; đăng xuất gỡ đăng ký của máy ấy, khoá tài khoản gỡ
