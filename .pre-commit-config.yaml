@@ -26,6 +26,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(backend/prisma/schema\.prisma|backend/src/modules/notifications/notice-kinds\.ts|frontend/components/notifications/kinds\.ts|frontend/messages/|frontend/public/sw-words\.js|tools/check_notice_kinds\.py)
+      - id: check-detect-labels
+        name: detect classes labelled in both catalogues (KEHOACH 4.9)
+        entry: python3 tools/check_detect_labels.py
+        language: system
+        pass_filenames: false
+        files: ^(contracts/models\.lock\.json|frontend/messages/|tools/check_detect_labels\.py)
       - id: gen-sw-words
         name: lock-screen words match the catalogues (KEHOACH 10.11)
         entry: python3 tools/gen_sw_words.py --check
