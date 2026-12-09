@@ -144,6 +144,12 @@ nav: # the helmet camera's place from its GPS and its MPU-6500 (KEHOACH 3.20)
     lost_s: 900
     fused_s: 5 # a kept fix this recent makes the place FUSED, older STEPS
     alt_sigma_factor_e1: 20 # vertical noise is this many tenths of the horizontal
+    climb_stand_cm_s: 2 # how fast the wearer may climb or drop: the altitude's process noise by motion
+    climb_walk_cm_s: 30
+    climb_run_cm_s: 50
+    climb_ride_cm_s: 100
+    climb_move_cm_s: 50
+    climb_lost_cm_s: 100 # no IMU, so no motion: as on a vehicle
   camera: # the camera in the board's axes (KEHOACH 3.20)
     axis: [0, 0, 1] # its optical axis: the photos of board C look up when the board leans back on +Z
     up: [0, -1, 0] # the top of its pictures
