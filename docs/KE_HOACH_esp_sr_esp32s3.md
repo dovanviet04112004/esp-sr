@@ -3237,7 +3237,8 @@ Thời gian và lịch sử:
   - từng câu NMEA kèm lúc nghe;
   - lúc bấm chụp;
   - đầu ra của bộ lọc mỗi 100 ms, để so khi phát lại.
-- Mỗi file 10 phút, gửi qua `up/file` loại `NAV`. `make nav-pull` kéo về `raw/nav/<deviceId>/` dưới data root.
+- Mỗi file 10 phút, gửi qua `up/file` loại `NAV`. `make nav-pull DEVICE=<id>` chép bucket `boardfiles` của board ấy về
+  `raw/nav/<deviceId>/` dưới data root bằng `mc` của service `minio-init`, nên máy tính không giữ khoá MinIO.
 - Vết vị trí là dữ liệu cá nhân như tiếng người (§1.4): không vào git.
 
 **Kiểm thử.**
@@ -3949,8 +3950,8 @@ firmware/
 │   ├── svc_note/      [C]   L4  # nhin: lời ghi chú, sb_note → .WAV trên thẻ → up/note (§3.19)
 │   ├── svc_web/       [C]   L4  # trang của board: esp_http_server, WebSocket, mật khẩu cài đặt, khuôn web_* (§10.7);
 │   │                            #   src/captive_dns.c trả lời DNS của Wi-Fi riêng; trang ở www/
-│   ├── svc_outbox/    [C]   L4  # nhin: mục trên thẻ, up/record, gửi bù tới down/ack (§3.19)
-│   ├── svc_sensors/   [C]   L4  # dong: I2C (IMU, ADC); do: GPS, hồng ngoại, dsp_nav, vết đi, nhật ký thô → up/sensors
+│   ├── svc_outbox/    [C]   L4  # nhin: mục trên thẻ, up/record, gửi bù tới down/ack (§3.19); file trên thẻ qua up/file (§3.20)
+│   ├── svc_sensors/   [C]   L4  # dong: I2C (IMU, ADC), UART GPS; do: NMEA, hồng ngoại, dsp_nav → up/sensors; vet: thẻ
 │   ├── svc_capture/   [C]   L5  # nhin: một lần chụp của ba lệnh, svc_vision, svc_note → svc_outbox (§3.19)
 │   └── svc_dialog/    [C]   L5  # máy trạng thái hội thoại §5.4
 │
@@ -4305,6 +4306,7 @@ host/
 │   ├── speakers.py                # gửi danh sách người nói xuống down/speakers, đăng ký giọng, in up/speakers
 │   ├── settings.py                # gửi SET_CONFIG xuống down/cmd của một board, in lỗi CONFIG_* board báo về
 │   ├── ota.py                     # make ota: phục vụ ảnh qua HTTP(S), gửi down/ota, in up/status sau khởi động (§7.6)
+│   ├── nav.py                     # §3.20: make nav-log gửi NAV_LOG xuống down/cmd của một board, in lỗi board báo về
 │   ├── vision.py                  # §3.18, §3.19: ghép ảnh từ up/image, in up/detections và up/vision,
 │   │                              #   phục vụ ảnh thị giác qua HTTP, báo down/vision
 │   ├── session.py                 # phiên thu có nhãn: danh sách câu nhắc, mã người nói, mã phiếu đồng ý
@@ -4411,7 +4413,7 @@ deploy/
 ├── certs/                         # ❌ gitignore — ca/ (khoá CA, không gắn vào container nào), broker/, web/
 ├── postgres/roles.sh              # user worker: chỉ nối và đọc ghi bảng job; chạy lúc tạo volume và mỗi `make web-up`,
 │                                  #   không đổi gì khi đã có
-├── minio/init.sh                  # bucket samples, captures, datasets, imports, models, firmware, logs, backups; chạy bằng service một lần minio-init
+├── minio/init.sh                  # bucket samples, captures, boardfiles, datasets, imports, models, firmware, logs, backups; chạy bằng service một lần minio-init
 ├── minio/Dockerfile               # minio và mc dựng từ mã nguồn, ghim tag (§10.2)
 ├── backup/{backup.sh, restore-drill.sh}   # pg_dump và mc mirror mỗi đêm, khôi phục thử (§10.13)
 └── emqx/
