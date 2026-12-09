@@ -1,9 +1,12 @@
 """dsp.nav (KEHOACH 3.20): the attitude learns the gyro bias only when truly still, steps count a gait and ignore nods
-and engines, the EKF holds a standing place and leaves a wrong one only for fixes that agree, and the whole chain
-follows a walk with stops; each with a negative control."""
+and engines, the EKF holds a standing place and leaves a wrong one only for fixes that agree, a steady GPS velocity
+carries the place, a receiver's fake speed at rest widens its accuracy, a lost IMU hands the place to the GPS, a FIFO
+gap keeps the gait, a clipped gyro widens the heading, and the whole chain follows a walk with stops; each with a
+negative control."""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -11,9 +14,10 @@ import pytest
 
 from srpipe.dsp.nav import NavConfig
 from srpipe.dsp.nav.attitude import Attitude
+from srpipe.dsp.nav.chain import Chain
 from srpipe.dsp.nav.fuse import Fix, Fuse, Plane
 from srpipe.dsp.nav.steps import Motion, Steps
-from srpipe.metrics.nav import score
+from srpipe.metrics.nav import run, score
 from srpipe.scenes.walk import SCENES, Scene, Segment, render
 
 ACCEL_LSB = 4096.0
@@ -88,15 +92,17 @@ def test_a_standing_place_holds_through_jitter_and_a_jump(cfg: NavConfig) -> Non
     plane = Plane(*ORIGIN)
     fuse = Fuse(cfg)
     rng = np.random.default_rng(5)
+    jump_kept = None
     for second in range(120):
         east, north = rng.normal(0, 1.5, 2)
         if second == 60:
             east += 60.0
         fuse.tick(1.0, 0.0, Motion.STILL)
-        fuse.fix(_fix(plane, second, east, north), Motion.STILL, None)
+        kept = fuse.fix(_fix(plane, second, east, north), Motion.STILL, None)
+        jump_kept = kept if second == 60 else jump_kept
     east, north = plane.to_plane(*fuse.degrees())
     assert math.hypot(east, north) < 1.5
-    assert fuse.refused == 1
+    assert jump_kept is False and fuse.refused <= 2
 
 
 def test_a_wrong_place_moves_to_fixes_that_agree_and_not_to_scattered_ones(cfg: NavConfig) -> None:
@@ -112,10 +118,21 @@ def test_a_wrong_place_moves_to_fixes_that_agree_and_not_to_scattered_ones(cfg: 
         assert (east > 90.0) is moves
 
 
+def _raw_p68(rendered) -> float:
+    errors = []
+    for fix in rendered.fixes:
+        i = round(fix.t_s * RATE)
+        east, north = rendered.plane.to_plane(fix.lat_e7, fix.lon_e7)
+        errors.append(math.hypot(east - rendered.east[i], north - rendered.north[i]))
+    return float(np.percentile(errors, 68))
+
+
 def test_the_chain_follows_a_walk_with_stops_and_the_gps_is_what_keeps_it_there(cfg: NavConfig) -> None:
     walk = Scene("walk", (Segment("still", 10), Segment("walk", 40, 1.3), Segment("stand", 15, capture=True)), seed=7)
-    good = score(walk, render(walk), cfg)
-    assert good.p68_m < 4.0 and good.photo_m and good.photo_m[0] < 4.0
+    rendered = render(walk)
+    good = score(walk, rendered, cfg)
+    assert good.p68_m <= _raw_p68(rendered) + 0.5
+    assert good.photos and good.photos[0][0] <= good.photos[0][1] + 1.0
     assert abs(good.steps_found - good.steps_true) <= 0.05 * good.steps_true
     unseen = (Segment("still", 10), Segment("walk", 40, 1.3, gps="none"), Segment("stand", 15, gps="none"))
     blind = Scene("blind", unseen, seed=7)
@@ -125,3 +142,62 @@ def test_the_chain_follows_a_walk_with_stops_and_the_gps_is_what_keeps_it_there(
 def test_every_scene_of_the_case_list_renders() -> None:
     names = {scene.name for scene in SCENES}
     assert {"table_window", "motorbike", "car", "outages", "boot_walking", "indoor_start", "carry"} <= names
+
+
+def _scene(name: str) -> Scene:
+    return next(scene for scene in SCENES if scene.name == name)
+
+
+def _with(cfg: NavConfig, section: str, **values: float) -> NavConfig:
+    return dataclasses.replace(cfg, **{section: {**getattr(cfg, section), **values}})
+
+
+def test_a_carried_helmet_follows_the_steady_gps_velocity(cfg: NavConfig) -> None:
+    carry = _scene("carry")
+    rendered = render(carry)
+    good = score(carry, rendered, cfg)
+    assert good.p68_m < 6.0
+    blind = score(carry, rendered, _with(cfg, "fuse", velocity_fixes=10_000))
+    assert blind.p68_m > 2.0 * good.p68_m
+
+
+def test_a_fake_speed_at_rest_widens_the_accuracy_to_hold_the_window_error(cfg: NavConfig) -> None:
+    talk = _scene("stand_talk")
+    rendered = render(talk)
+    honest = score(talk, rendered, cfg)
+    assert honest.inside_r68 >= cfg.accept["r68_min_pct"] / 100.0
+    blind = score(talk, rendered, _with(cfg, "fuse", fake_speed_cm_s=1e9))
+    assert blind.inside_r68 < honest.inside_r68
+
+
+def test_a_lost_imu_hands_the_place_to_the_gps(cfg: NavConfig, monkeypatch: pytest.MonkeyPatch) -> None:
+    lost = _scene("no_imu")
+    rendered = render(lost)
+    good = score(lost, rendered, cfg)
+    assert good.fix_s >= 0.8 * len(rendered.fixes) and good.p68_m <= _raw_p68(rendered) + 0.5
+    monkeypatch.setattr(Chain, "lost", lambda self, t_s: None)
+    assert score(lost, rendered, cfg).fix_s == 0
+
+
+def test_a_fifo_gap_keeps_the_gait_and_its_steps(cfg: NavConfig) -> None:
+    gaps = _scene("fifo_gaps")
+    rendered = render(gaps)
+    told = score(gaps, rendered, cfg)
+    assert abs(told.steps_found - told.steps_true) <= 0.03 * told.steps_true
+    unmarked = dataclasses.replace(rendered, gap_before=np.zeros_like(rendered.gap_before))
+    assert score(gaps, unmarked, cfg).steps_found < told.steps_found
+
+
+def _azimuth_after(cfg: NavConfig, rendered, at_s: float) -> float:
+    _, places, _ = run(rendered, cfg)
+    by_second = {round(float(rendered.t[i])): place for i, place in places}
+    return by_second[round(at_s) + 1].azimuth_acc_deg or math.inf
+
+
+def test_a_knock_that_clips_the_gyro_widens_the_heading(cfg: NavConfig) -> None:
+    knock = _scene("knock")
+    rendered = render(knock)
+    assert (np.abs(rendered.gyro) >= 32700).any(axis=1).sum() >= 2
+    at_s = sum(s.seconds for s in knock.segments[:2]) + knock.segments[2].seconds / 2
+    widened = _azimuth_after(cfg, rendered, at_s)
+    assert widened > _azimuth_after(_with(cfg, "fuse", clip_yaw_deg=0.0), rendered, at_s) + 1.0

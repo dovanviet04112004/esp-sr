@@ -184,17 +184,32 @@ def replay(log: NavLog, cfg=None, every_s: float = 1.0):
     chain = Chain(cfg, log.header["accel_lsb_per_g"], log.header["gyro_lsb_per_dps_e1"] / 10.0)
     pending = sorted(fixes(log), key=lambda f: f.t_s)
     latency_s = cfg.fuse["fix_latency_ms"] / 1000.0
-    out, next_s, at = [], None, 0
-    for i in range(len(log.imu_t_us)):
-        t_s = log.imu_t_us[i] / US_PER_S
+    fail_s, tick_s = float(cfg.imu["fail_s"]), cfg.tick_ms / 1000.0
+    out, next_s, at, heard_s = [], None, 0, None
+
+    def fixes_until(t_s: float) -> None:
+        nonlocal at
         # A fix reaches the filter once its RMC is heard: its epoch plus the receiver's lag.
         while at < len(pending) and pending[at].t_s + latency_s <= t_s:
             chain.fix(pending[at])
             at += 1
-        chain.imu(t_s, log.accel[i], log.gyro[i])
+
+    for i in range(len(log.imu_t_us)):
+        t_s = log.imu_t_us[i] / US_PER_S
+        # A silence past nav.imu.fail_s is a lost IMU: do_task ticks on without samples.
+        lost_s = heard_s + fail_s if heard_s is not None else t_s
+        while lost_s < t_s:
+            fixes_until(lost_s)
+            chain.lost(lost_s)
+            lost_s += tick_s
+        fixes_until(t_s)
+        chain.imu(t_s, log.accel[i], log.gyro[i], bool(log.gap_before[i]))
+        heard_s = t_s
         if next_s is None or t_s >= next_s:
             out.append(chain.place(t_s))
             next_s = t_s + every_s
+    if heard_s is not None:
+        chain.finish(heard_s)
     return chain, out
 
 

@@ -1089,6 +1089,9 @@ vision-live: ## Board C's preview on a local page, with a sharpness figure for s
 nav-log: ## Board C's raw positioning log to its card for MIN minutes, 0 stops it, sent home file by file: DEVICE=<deviceId> MIN= (KEHOACH 3.20)
 	cd host && uv run python -m srhost.nav --device "$(DEVICE)" --minutes "$(MIN)"
 
+nav-scenes: ## Score dsp.nav on every labelled positioning scene and check KEHOACH 3.20's levels; fails on a miss
+	cd ml && uv run python -m srpipe.scenes.walk
+
 # mc of the minio-init service copies the bucket, so this machine never holds MinIO's keys (KEHOACH 3.20).
 nav-pull: ## Copy the raw positioning logs a board sent home to <data root>/raw/nav/<deviceId>/: DEVICE=<deviceId>
 	@[ -n "$(DEVICE)" ] || { echo "say DEVICE=<deviceId>"; exit 1; }

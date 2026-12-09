@@ -6,6 +6,7 @@ conversion between degrees and the plane runs in double, once a fix.
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -73,11 +74,20 @@ class Fuse:
         self.step_dir_sigma = f32(f["step_dir_sigma_deg"] * DEG)
         self.scale_rw = f32(f["scale_rw_pct"] / 100.0)
         self.nis_alpha = f32(f["nis_alpha"])
+        self.nis_scale_min = f32(f["nis_scale_min"])
         self.nis_scale_max = f32(f["nis_scale_max"])
+        self.fake_speed = f32(f["fake_speed_cm_s"] * CM)
+        self.steady_deg = float(cfg.motion["ride_course_deg"])
+        self.steady_speed = cfg.motion["move_cm_s"] * CM
+        self.velocity_s = float(f["fused_s"])
+        self.settle_s = float(cfg.motion["stand_s"])
+        self.gap_yaw = f32(f["gap_yaw_dps"] * DEG)
+        self.clip_yaw = f32(f["clip_yaw_deg"] * DEG)
         self.ride_speed = cfg.motion["ride_cm_s"] * CM
         self.yaw_rw = f32(f["yaw_rw_dps"] * DEG)
         self.yaw_bias_rw = f32(f["yaw_bias_rw_dps"] * DEG)
         self.yaw_bias_sigma0 = f32(f["yaw_bias_sigma0_dps"] * DEG)
+        self.yaw_bias_still = f32(f["yaw_bias_still_dps"] * DEG)
         self.head_tau = float(f["head_tau_s"])
         self.head_sigma = f32(f["head_sigma_deg"] * DEG)
         self.ride_accel = f32(f["ride_accel_cm_s2"] * CM)
@@ -116,6 +126,12 @@ class Fuse:
         self.nis = f32(2.0)  # running mean NIS of the fixes; 2 for a 2-D fit
         self.speed_known = False
         self.gps_scale = f32(1.0)
+        self.fake_sq = f32(0.0)
+        self.slow_scale = f32(1.0)
+        self.rest_s = 0.0
+        self.recent: deque[tuple[float, float | None, float | None]] = deque(maxlen=int(f["velocity_fixes"]))
+        self.velocity: tuple[float, float] | None = None
+        self.velocity_age = 0.0
 
     @property
     def placed(self) -> bool:
@@ -142,26 +158,50 @@ class Fuse:
         self.cov = (jac @ self.cov @ jac.T + noise).astype(f32)
         self.cov = ((self.cov + self.cov.T) * f32(0.5)).astype(f32)
 
-    def tick(self, dt: float, dpsi: float, motion: Motion) -> None:
-        """Move time on by dt: the heading by the gyro's dpsi, the slow states, and a vehicle by its speed."""
+    def _carried_by(self, motion: Motion | None) -> tuple[float, float] | None:
+        # A carry, a lost IMU, or a vehicle pulling away ahead of RIDE move with the receiver's own velocity.
+        return self.velocity if motion in (Motion.MOVE, Motion.STAND, None) else None
+
+    def tick(self, dt: float, dpsi: float, motion: Motion | None, clipped: int = 0, stepping: bool = False) -> None:
+        """Move time on by dt: the heading by the gyro's dpsi, the slow states, and the place by the motion's model.
+
+        motion is None while the IMU is lost; clipped counts the gyro samples that hit full scale; stepping says a step
+        came within nav.motion.stand_s, gait or not.
+        """
+        self.velocity_age += dt
+        if self.velocity_age > self.velocity_s:
+            self.velocity = None
+        resting = motion in (Motion.STILL, Motion.STAND) and not stepping
+        self.rest_s = self.rest_s + dt if resting else 0.0
+        if motion not in (Motion.STILL, Motion.STAND):
+            self.fake_sq = self.fake_sq * f32(math.exp(-dt / self.bias_tau))
         if not self.placed:
             return
         dt32 = f32(dt)
+        if motion == Motion.STILL:
+            # Still, the attitude learns the whole gyro bias: none is left about the vertical but its learning error.
+            self.x[BPSI] = f32(0.0)
+            self.cov[BPSI, :] = self.cov[:, BPSI] = f32(0.0)
+            self.cov[BPSI, BPSI] = self.yaw_bias_still * self.yaw_bias_still
         jac = np.eye(STATES, dtype=f32)
         noise = np.zeros((STATES, STATES), dtype=f32)
         self.x[PSI] = f32(wrap(float(self.x[PSI] + f32(dpsi) - self.x[BPSI] * dt32)))
         jac[PSI, BPSI] = -dt32
-        noise[PSI, PSI] = self.yaw_rw * self.yaw_rw * dt32
+        turn = self.yaw_rw * self.yaw_rw * dt32 + f32(clipped) * self.clip_yaw * self.clip_yaw
         noise[BPSI, BPSI] = self.yaw_bias_rw * self.yaw_bias_rw * dt32
         head = f32(math.exp(-dt / self.head_tau))
-        self.x[DEL] = self.x[DEL] * head
+        # The gyro's turn is the head's first: a glance returns inside the offset, a real turn hands over to the walk.
+        self.x[DEL] = (self.x[DEL] + f32(dpsi) - self.x[BPSI] * dt32) * head
         jac[DEL, DEL] = head
-        noise[DEL, DEL] = self.head_sigma * self.head_sigma * (f32(1.0) - head * head)
+        jac[DEL, BPSI] = -dt32 * head
+        noise[PSI, PSI] = turn
+        noise[PSI, DEL] = noise[DEL, PSI] = turn * head
+        noise[DEL, DEL] = self.head_sigma * self.head_sigma * (f32(1.0) - head * head) + turn * head * head
         slow = f32(math.exp(-dt / self.bias_tau))
         for b in (BE, BN):
             self.x[b] = self.x[b] * slow
             jac[b, b] = slow
-            noise[b, b] = self.gps_scale * self.bias_sigma * self.bias_sigma * (f32(1.0) - slow * slow)
+            noise[b, b] = self.slow_scale * self.bias_sigma * self.bias_sigma * (f32(1.0) - slow * slow)
         if motion == Motion.RIDE:
             theta = float(self.x[PSI] - self.x[DEL])
             v = float(self.x[V])
@@ -174,10 +214,15 @@ class Fuse:
         else:
             self.x[V] = f32(0.0)
             jac[V, :] = f32(0.0)
-            if motion == Motion.STAND:
+            carried = self._carried_by(motion)
+            if carried is not None:
+                self.x[E] = self.x[E] + f32(carried[0]) * dt32
+                self.x[N] = self.x[N] + f32(carried[1]) * dt32
+                noise[E, E] = noise[N, N] = self.speed_sigma * self.speed_sigma * dt32
+            elif motion == Motion.STAND:
                 noise[E, E] = noise[N, N] = self.stand_drift * self.stand_drift * dt32
-            elif motion == Motion.MOVE:
-                # A carried helmet looks anywhere but where it goes: the place only spreads, the fixes pull it.
+            elif motion in (Motion.MOVE, None):
+                # Without a steady GPS velocity a carried helmet, or one with no IMU, only spreads; fixes pull it.
                 spread = max(self.move_speed, f32(self.last_speed))
                 noise[E, E] = noise[N, N] = spread * spread * dt32
         self._propagate(jac, noise)
@@ -185,6 +230,36 @@ class Fuse:
             self.cov[V, :] = self.cov[:, V] = f32(0.0)
             self.cov[V, V] = f32(1.0)
             self.speed_known = False
+
+    def gap(self, gap_s: float) -> None:
+        """Samples were lost for gap_s: the head may have turned meanwhile."""
+        if self.placed:
+            # Like any turn, a hidden one belongs to the head until the offset hands it over.
+            hidden = (self.gap_yaw * f32(gap_s)) ** 2
+            for a, b in ((PSI, PSI), (DEL, DEL), (PSI, DEL), (DEL, PSI)):
+                self.cov[a, b] = self.cov[a, b] + hidden
+
+    def imu_lost(self) -> None:
+        """The IMU stopped: the heading is unknown until a GPS course gives it again."""
+        self.heading_known = False
+        if self.placed:
+            self.cov[PSI, :] = self.cov[:, PSI] = f32(0.0)
+            self.cov[PSI, PSI] = f32(math.pi * math.pi)
+
+    def _steady(self, fix: Fix) -> None:
+        # A velocity counts once velocity_fixes fixes in a row agree on the course: a window's fake speeds wander.
+        self.recent.append((fix.t_s, fix.speed_m_s, fix.course_deg))
+        self.velocity = None
+        if len(self.recent) < self.recent.maxlen or fix.t_s - self.recent[0][0] > self.recent.maxlen:
+            return
+        if any(s is None or c is None or s < self.steady_speed for _, s, c in self.recent):
+            return
+        last = fix.course_deg
+        if max(abs((c - last + 180.0) % 360.0 - 180.0) for _, _, c in self.recent) > self.steady_deg:
+            return
+        course = fix.course_deg * DEG
+        self.velocity = (fix.speed_m_s * math.sin(course), fix.speed_m_s * math.cos(course))
+        self.velocity_age = 0.0
 
     def step(self, length_m: float) -> None:
         """One step of length_m before the wearer's scale, along the walking direction."""
@@ -266,8 +341,12 @@ class Fuse:
         self.rejected = []
         return True
 
-    def fix(self, fix: Fix, motion: Motion, step_speed: float | None) -> bool:
+    def fix(self, fix: Fix, motion: Motion | None, step_speed: float | None) -> bool:
         """Correct the state with one fix; false when its place was refused."""
+        self._steady(fix)
+        if self.rest_s >= self.settle_s and self.velocity is None and fix.speed_m_s is not None:
+            # A receiver that reports a wandering speed at rest sits in multipath: its slow error is large too.
+            self.fake_sq = self.fake_sq + self.nis_alpha * (f32(fix.speed_m_s) ** 2 - self.fake_sq)
         sigma = max(self.white_min, self.white * f32(fix.hdop)) * np.sqrt(self.gps_scale, dtype=f32)
         if not self.placed:
             self._start(fix, sigma)
@@ -300,7 +379,14 @@ class Fuse:
         # The GPS's own noise is not known in advance: a sky and a window differ tenfold, so the innovations size it.
         if nis:
             self.nis = self.nis + self.nis_alpha * (f32(min(nis[0], 50.0)) - self.nis)
-            self.gps_scale = f32(min(max(float(self.gps_scale * self.nis / f32(2.0)), 1.0), float(self.nis_scale_max)))
+            self.gps_scale = f32(
+                min(
+                    max(float(self.gps_scale * self.nis / f32(2.0)), float(self.nis_scale_min)),
+                    float(self.nis_scale_max),
+                )
+            )
+        fake = math.sqrt(float(self.fake_sq)) / float(self.fake_speed)
+        self.slow_scale = f32(min(max(float(self.gps_scale), fake), float(self.nis_scale_max)))
         if kept:
             self.rejected = []
         else:
@@ -372,7 +458,7 @@ class Fuse:
         self.alt = self.alt + gain * innovation
         self.alt_var = (f32(1.0) - gain) * self.alt_var
 
-    def climb(self, dt: float, motion: Motion) -> None:
+    def climb(self, dt: float, motion: Motion | None) -> None:
         """The altitude's spread grows with time as the wearer may climb."""
         if self.alt_var < 0:
             return
@@ -383,6 +469,7 @@ class Fuse:
             Motion.RUN: 0.5,
             Motion.RIDE: 1.0,
             Motion.MOVE: 0.5,
+            None: 1.0,
         }[motion]
         self.alt_var = self.alt_var + f32(rate * rate * dt)
 
@@ -396,7 +483,7 @@ class Fuse:
         """Radius holding 68 % of the place's spread: its ellipse's larger axis over the GPS's slow-error floor."""
         a, b, c = float(self.cov[E, E]), float(self.cov[N, N]), float(self.cov[E, N])
         largest = 0.5 * (a + b) + math.sqrt(max(0.25 * (a - b) ** 2 + c * c, 0.0))
-        floor = float(self.accuracy_floor * self.last_hdop) ** 2 * float(self.gps_scale)
+        floor = float(self.accuracy_floor * self.last_hdop) ** 2 * float(self.slow_scale)
         return float(R68) * math.sqrt(max(largest, 0.0) + floor)
 
     def degrees(self) -> tuple[int, int]:

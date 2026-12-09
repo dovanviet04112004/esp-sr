@@ -27,6 +27,8 @@ class NavConfig:
     motion: dict
     fuse: dict
     camera: dict
+    imu: dict
+    accept: dict
 
     @classmethod
     def load(cls, path: Path = VISION) -> NavConfig:
@@ -40,4 +42,6 @@ class NavConfig:
             motion=dict(nav["motion"]),
             fuse=dict(nav["fuse"]),
             camera=dict(nav["camera"]),
+            imu=dict(nav["imu"]),
+            accept=dict(nav["accept"]),
         )

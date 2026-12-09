@@ -46,7 +46,8 @@ class AttitudeOut:
     yaw_rad: np.float32  # heading change over the sample, clockwise seen from above
     swing_dps: np.float32  # rotation rate about horizontal axes: nods and tilts, deg/s
     still: bool
-    saturated: bool
+    saturated: bool  # a sensor clipped: no correction, no step
+    gyro_clipped: bool  # the gyro clipped: part of this sample's turn is lost
 
 
 class Attitude:
@@ -75,6 +76,15 @@ class Attitude:
         self.rate_var = f32(0.0)
         self.still_count = 0
         self.started = False
+
+    def gap(self) -> None:
+        """Samples were lost before the next one: stillness has to be seen again."""
+        self.still_count = 0
+
+    def restart(self) -> None:
+        """The IMU is back after being lost: level again from gravity, keep the learnt bias."""
+        self.started = False
+        self.still_count = 0
 
     def up(self) -> np.ndarray:
         """The world's up in the board's axes from the quaternion."""
@@ -111,9 +121,8 @@ class Attitude:
 
     def step(self, accel_counts: np.ndarray, gyro_counts: np.ndarray) -> AttitudeOut:
         """Take one sample of the chip's counts."""
-        saturated = bool(
-            np.max(np.abs(accel_counts)) >= SATURATED_COUNTS or np.max(np.abs(gyro_counts)) >= SATURATED_COUNTS
-        )
+        gyro_clipped = bool(np.max(np.abs(gyro_counts)) >= SATURATED_COUNTS)
+        saturated = gyro_clipped or bool(np.max(np.abs(accel_counts)) >= SATURATED_COUNTS)
         accel = np.asarray(accel_counts, dtype=f32) * self.accel_scale
         rate_raw = np.asarray(gyro_counts, dtype=f32) * self.gyro_scale
         magnitude = _norm(accel)
@@ -156,7 +165,7 @@ class Attitude:
         about_up = _dot(true_rate, up)
         swing = _norm(true_rate - about_up * up) / DEG
         vertical = _dot(accel, up) - ONE if not saturated else f32(0.0)
-        return AttitudeOut(up, vertical, -about_up * self.dt, swing, still, saturated)
+        return AttitudeOut(up, vertical, -about_up * self.dt, swing, still, saturated, gyro_clipped)
 
 
 def camera_angles(up: np.ndarray, axis: np.ndarray, image_up: np.ndarray) -> tuple[np.float32, np.float32]:

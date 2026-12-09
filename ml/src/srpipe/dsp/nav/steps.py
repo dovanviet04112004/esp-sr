@@ -62,13 +62,18 @@ class Steps:
         self.nod_max = f32(s["nod_max"])
         self.rough_max = f32(s["rough_max_mg"]) * G_PER_MG
         self.alpha_rough = _alpha(cfg.rate_hz, 1.0)
-        self.rough_sq = f32(0.0)
-        self.last1 = f32(0.0)
-        self.last2 = f32(0.0)
         self.confirm = int(s["confirm"])
         self.cv_max = float(s["cv_max"])
         self.len_base = s["len_base_cm"] / CM_PER_M
         self.len_per_hz = s["len_per_hz_cm"] / CM_PER_M
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget every sample and step: the IMU starts again."""
+        self.rough_sq = f32(0.0)
+        self.last1 = f32(0.0)
+        self.last2 = f32(0.0)
+        self.restart = True
         self.slow = f32(0.0)
         self.low1 = f32(0.0)
         self.low2 = f32(0.0)
@@ -117,10 +122,30 @@ class Steps:
             return [Step(t, self.len_base + self.len_per_hz * self.cadence, self.cadence) for t in self.chain]
         return [Step(t_s, self.len_base + self.len_per_hz * self.cadence, self.cadence)]
 
+    def gap(self, t_s: float) -> list[Step]:
+        """Samples were lost before t_s: the filters start over, and a gait that outlives the gap keeps its rhythm."""
+        self.restart = True
+        self.seeking_valley = False
+        if not self.gait or self.cadence <= 0 or t_s - self.last_step_t >= self.gait_gap():
+            return []
+        length = self.len_base + self.len_per_hz * self.cadence
+        missed = math.ceil((t_s - self.last_step_t) * self.cadence) - 1
+        found = [Step(self.last_step_t + (k + 1) / self.cadence, length, self.cadence) for k in range(missed)]
+        if found:
+            self.last_step_t = found[-1].t_s
+            self.chain.append(self.last_step_t)
+        return found
+
     def step(self, t_s: float, vertical_g: np.float32, swing_dps: np.float32, saturated: bool) -> list[Step]:
         """Take one sample; the steps it completes, the gait's first ones all at once when it is confirmed."""
         if saturated:
             return []
+        if self.restart:
+            self.restart = False
+            self.slow = vertical_g
+            self.low1 = self.low2 = self.prev = f32(0.0)
+            self.last1 = self.last2 = vertical_g
+            self.rising = False
         self.slow = self.slow + self.alpha_low * (vertical_g - self.slow)
         self.low1 = self.low1 + self.alpha_high * ((vertical_g - self.slow) - self.low1)
         self.low2 = self.low2 + self.alpha_high * (self.low1 - self.low2)
@@ -196,10 +221,16 @@ class MotionState:
         self.move_m = float(m["move_m"])
         self.move_s = float(m["move_s"])
         self.move_speed = m["move_cm_s"] / CM_PER_M
+        self.steady_fixes = int(cfg.fuse["velocity_fixes"])
         self.state = Motion.STILL
         self.fixes: deque[FixView] = deque()
         self.slow_since = None
         self.keep_s = max(self.ride_s, self.move_s, self.ride_end_s) + 1.0
+
+    def resume(self) -> None:
+        """The IMU is back after being lost: no gait seen yet, and not still until the attitude says so."""
+        self.state = Motion.STAND
+        self.slow_since = None
 
     def add_fix(self, fix: FixView) -> None:
         self.fixes.append(fix)
@@ -229,7 +260,7 @@ class MotionState:
 
     def _moved(self, t_s: float, last_step_t: float) -> bool:
         # Distance walked inside the window is the wearer's own: only a window without steps can be a carry.
-        if t_s - last_step_t < self.move_s:
+        if t_s - last_step_t < self.move_s or not self._steady(t_s, round(self.move_s) - 1):
             return False
         window = self._window(t_s, self.move_s)
         if len(window) < 6:
@@ -245,14 +276,29 @@ class MotionState:
             sorted(f.north_m for f in window[-third:])[third // 2],
         )
         de, dn = tail[0] - head[0], tail[1] - head[1]
-        if math.hypot(de, dn) <= self.move_m:
+        travelled = math.hypot(de, dn)
+        if travelled <= self.move_m:
             return False
         speeds = sorted(f.speed_m_s for f in window if f.speed_m_s is not None)
         if not speeds or speeds[len(speeds) // 2] < self.move_speed:
             return False
+        # A window's fake speed claims more ground than the fixes cover; a carry covers what it claims.
+        span = window[-third:][third // 2].t_s - window[:third][third // 2].t_s
+        if travelled < self.ride_share * speeds[len(speeds) // 2] * span:
+            return False
         bearing = math.degrees(math.atan2(de, dn)) % 360.0
         off = sorted(abs((f.course_deg - bearing + 180.0) % 360.0 - 180.0) for f in window if f.course_deg is not None)
         return bool(off) and off[len(off) // 2] <= self.ride_course
+
+    def _steady(self, t_s: float, count: int) -> bool:
+        # The last count fixes hold a walking speed or more on a course that bends smoothly: a carry, not a window.
+        last = list(self.fixes)[-count:]
+        if len(last) < count or t_s - last[0].t_s > count + 1:
+            return False
+        if any(f.speed_m_s is None or f.course_deg is None or f.speed_m_s < self.move_speed for f in last):
+            return False
+        bends = (abs((b.course_deg - a.course_deg + 180.0) % 360.0 - 180.0) for a, b in pairwise(last))
+        return all(bend <= self.ride_course for bend in bends)
 
     def _gps_speed(self, t_s: float) -> float | None:
         speeds = sorted(f.speed_m_s for f in self._window(t_s, self.ride_s) if f.speed_m_s is not None)
@@ -276,11 +322,12 @@ class MotionState:
                 return self.state
         if gait and not shaking:
             self.state = Motion.RUN if steps.cadence >= self.run_hz else Motion.WALK
-        elif (not still or shaking) and self._riding(t_s):
+        elif (shaking or (not still and t_s - steps.last_step_t >= self.ride_s)) and self._riding(t_s):
             self.state = Motion.RIDE
             self.slow_since = None
         elif still:
             self.state = Motion.STILL
         elif t_s - steps.last_step_t >= self.stand_s:
-            self.state = Motion.MOVE if self._moved(t_s, steps.last_step_t) else Motion.STAND
+            carrying = self.state == Motion.MOVE and self._steady(t_s, self.steady_fixes)
+            self.state = Motion.MOVE if carrying or self._moved(t_s, steps.last_step_t) else Motion.STAND
         return self.state
