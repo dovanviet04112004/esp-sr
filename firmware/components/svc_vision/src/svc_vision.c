@@ -239,11 +239,13 @@ static const quality_t *score_picture(bool detected)
         };
     }
     svc_vision_quality_t got;
+    const int64_t started_us = esp_timer_get_time();
     if (!svc_vision_quality_check(s_rgb, UPRIGHT_WIDTH, UPRIGHT_HEIGHT, s_corners, found, detected,
                                   &kQualityLimits, s_luma, svc_vision_quality_workspace_bytes(UPRIGHT_WIDTH),
                                   &got)) {
         return NULL;
     }
+    const int64_t check_ms = (esp_timer_get_time() - started_us) / US_PER_MS;
     s_quality = (quality_t){
         .ok = got.reasons == 0,
         .brightness = got.brightness,
@@ -251,6 +253,8 @@ static const quality_t *score_picture(bool detected)
         .sharpness = got.sharpness,
         .main_permille = got.main_permille < 0 ? 0 : (uint16_t)got.main_permille,
         .has_main_permille = got.main_permille >= 0,
+        .check_ms = check_ms > UINT16_MAX ? UINT16_MAX : (uint16_t)check_ms,
+        .has_check_ms = true,
     };
     for (int k = 0; k < QUALITY_REASONS_COUNT; ++k) {
         if (got.reasons & (1u << k)) { s_quality.reasons[s_quality.reasons_count++] = (quality_reasons_t)k; }
