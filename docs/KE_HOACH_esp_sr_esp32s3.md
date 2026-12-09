@@ -2776,7 +2776,7 @@ board B không có các khối này, Kconfig `APP_CAMERA_ENABLE` và `APP_SENSOR
 **Hai lệnh nói, hai loại lần chụp (chủ repo 04/12).** "chụp ảnh" chụp một ảnh đầy đủ, chạy `detect` (§3.18) trên chính ảnh ấy,
 gửi khung rồi gửi và lưu ảnh: không có lệnh nhận diện riêng. "ghi nhật ký" làm đúng như thế cùng một lời ghi chú (dưới). Lần chụp nào
 cũng mang lần đọc cảm biến mới nhất, nên máy chủ giữ hai loại: `PHOTO` là ảnh, khung và cảm biến; `JOURNAL` thêm tiếng.
-Id của hai lệnh, số của luồng ảnh và nhịp của ngoại vi nằm ở `contracts/vision.yaml`. Host chụp được không cần nói, qua `CAPTURE` của `device_cmd`.
+Id của hai lệnh và số của luồng ảnh nằm ở `contracts/vision.yaml`; số của ngoại vi (GPS, hồng ngoại, nhịp `up/sensors`) và của định vị §3.20 nằm ở `contracts/sensing.yaml`. Host chụp được không cần nói, qua `CAPTURE` của `device_cmd`.
 
 **Một khung cho cả hai việc (chủ repo 12/11).** OV5640 tự nén JPEG; cỡ và chất lượng nằm ở `vision.yaml`.
 - Mọi lần chụp lấy một khung đầy đủ 2560 × 1920, cả mảng 4:3, rồi giải chính khung ấy về RGB888 512 × 384 (1:5,
@@ -2990,7 +2990,7 @@ chạy bộ lọc vị trí và đăng `up/sensors` khi đổi và mỗi 10 s. `
 - Vị trí **chỉ từ GPS**: đường của board không có IMU, hay IMU hỏng. Board có IMU dùng §3.20 (chủ repo 07/12 đặt luật này cho
   mọi board, 09/12 đổi khi board đội trên mũ). Board đứng yên thì ghim đứng im, board được mang đi thì ghim theo kịp. Một `RMC` có cờ `A` mới tới là một bản, giữ khi `GGA` mới nhất có từ `gps.satellites_min` vệ tinh dùng và
   HDOP không quá `gps.hdop_e1_max`. Board ở một trong hai trạng thái (`drv_gps/place.h`, thuần, test máy tính; số ở mục `gps` của
-  `vision.yaml`; `svc_sensors` cấp bộ nhớ ở PSRAM):
+  `sensing.yaml`; `svc_sensors` cấp bộ nhớ ở PSRAM):
   - **Đứng yên**, cũng là trạng thái lúc khởi động: mỗi `gps.minute_s` bản giữ thành một trung vị phút (từng trục vĩ, kinh); vị
     trí báo là trung vị từng trục của tối đa `gps.hold_s` / `gps.minute_s` trung vị phút gần nhất, còn khi chưa đủ một phút là
     trung vị của các bản đã giữ. Vị trí đổi mỗi phút một lần, đứng càng lâu càng chắc.
@@ -3019,7 +3019,7 @@ chạy bộ lọc vị trí và đăng `up/sensors` khi đổi và mỗi 10 s. `
   `up/sensors` như nghe được. Module chỉ nối RX nên không đặt được chế độ lọc của chính nó. Có vị trí thì host ghi
   `<ảnh>_place.json` cạnh ảnh, từ `up/sensors` mới nhất.
 - Hồng ngoại: `drv_ir`, GPIO 19, lọc rung vì đầu ra đổi mức dồn dập ở mili giây (`measurements/board_c.md`): ngắt đếm từng cạnh,
-  và các cạnh cách nhau dưới `sensors.ir_release_ms` của `contracts/vision.yaml` là một lần chạm. Bản đầu chỉ báo lên host, chưa tự
+  và các cạnh cách nhau dưới `ir_release_ms` của `contracts/sensing.yaml` là một lần chạm. Bản đầu chỉ báo lên host, chưa tự
   kích chụp.
 - I2C: `drv_i2c`, bus GPIO 1/2, mỗi thiết bị một file, mỗi file nhận dạng chip bằng thanh ghi lúc boot. Chỉ `dong_task` chạm bus.
   `mpu6500.h`: gia tốc và con quay qua FIFO của chip, `nav.imu.rate_hz` mẫu mỗi giây (§3.20); nhiệt độ đọc thanh ghi mỗi giây.
@@ -3283,7 +3283,7 @@ Thời gian và lịch sử:
   - ảnh chụp lúc dừng được chốt lại sau bằng điểm đóng (dưới). `api` lấy `latE7`, `lonE7`, `placeAccuracyDm` của `Capture` từ
     `place` khi có, không thì từ `gps` như firmware cũ.
 
-**Vết đi trên thẻ.** Board ghi `TRK/B<boot>/<n>.TRK`, nhị phân, khuôn ở `contracts/vision.yaml` mục `nav.track`.
+**Vết đi trên thẻ.** Board ghi `TRK/B<boot>/<n>.TRK`, nhị phân, khuôn ở `contracts/sensing.yaml` mục `nav.track`.
 - Mỗi điểm: giờ (UTC ms khi có giờ, không thì uptime), vĩ, kinh, độ chắc, độ cao, trạng thái, số bước.
 - Lúc đi: một điểm mỗi `nav.track.moving_s`. Lúc đứng: một điểm lúc bắt đầu, rồi mỗi `nav.track.still_s`.
 - Hết một lần đứng thì có một điểm đóng: lúc đầu, lúc cuối, vị trí và độ chắc cuối cùng của cả lần đứng.
@@ -3355,7 +3355,7 @@ Thời gian và lịch sử:
   - chi phí CPU và RAM của `dsp_nav` vào `measurements/budget.md`;
   - `dong_task` đo tràn FIFO thật và cỡ FIFO thật.
 
-Mọi số của mục này nằm ở `contracts/vision.yaml` mục `nav`, sinh ra `gen_vision.h` và `srpipe.generated`.
+Mọi số của mục này nằm ở `contracts/sensing.yaml` mục `nav`, sinh ra `gen_sensing.h`; `srpipe.dsp.nav` đọc thẳng file ấy.
 
 ---
 ## 4. Cấu trúc repo
@@ -3444,6 +3444,8 @@ contracts/
 │                                  #   và nhánh ml speaker tính cùng một thứ
 ├── features.yaml                  # tính năng board báo trong up/status: khoá, Kconfig bật nó, tính năng của board cũ
 │                                  #   theo loại board (§10.6, Tính năng của board)
+├── vision.yaml                    # ảnh của board C (§3.19): lệnh ảnh, camera, detect, kiểm ảnh, lời ghi chú, thẻ, giờ, khúc
+├── sensing.yaml                   # cảm biến và định vị của board C (§3.19, §3.20): GPS, hồng ngoại, nhịp up/sensors, nav
 ├── schema/                        # JSON Schema — viết một lần, sinh ra C và Python
 │   ├── status.schema.json         #   online/offline, kèm LWT
 │   ├── hardware.schema.json       #   linh kiện, chân và driver lên được không, mỗi lần nối (§10.6)
@@ -3483,7 +3485,8 @@ contracts/
 | `afe.yaml` | `dsp_afe/include/gen_afe.h`, `ml/src/srpipe/generated/afe.py`, `firmware/sdkconfig.afe` | `dsp_afe` và bản soi gương của nó; `sdkconfig.afe` bật đúng các module của `modules:` cho mọi bản dựng sản phẩm, `bench_afe` và profile `modules` của parity, còn `srpipe.dsp.afe.chain` đọc cùng danh sách để dựng bộ vàng `chain_modules` |
 | `lang_vi.yaml` | `lang_vi/priv_include/gen_lang_vi.h`, `ml/src/srpipe/generated/lang_vi.py` | `lang_vi` và bản soi gương `srpipe.lang` |
 | `lang_vi.yaml` | `common/include/gen_units.h`: mã các đơn vị thanh, đơn vị kết mỗi âm tiết | `ai_engine` tách phần của lệnh khi chấm `ctc` (§3.12) |
-| `vision.yaml` | `common/include/gen_vision.h`, `host/src/srhost/generated/vision.py` | `drv_camera`, `svc_vision`, `svc_note`, `net_mqtt`, `main`, `host` |
+| `vision.yaml` | `common/include/gen_vision.h`, `host/src/srhost/generated/vision.py`, `vision.ts` của `backend/` và `frontend/` | `drv_camera`, `svc_vision`, `svc_note`, `svc_capture`, `svc_outbox`, `net_mqtt`, `sys_time`, `main`, `host`, `api`, web |
+| `sensing.yaml` | `common/include/gen_sensing.h`, `host/src/srhost/generated/sensing.py`, `sensing.ts` của `backend/` và `frontend/` | `drv_gps`, `drv_ir`, `drv_i2c`, `dsp_nav`, `svc_sensors`, `svc_outbox`, `main`, `host`, `api`; `srpipe.dsp.nav` và `srpipe.scenes.navlog` đọc thẳng file |
 | `listen.yaml` | `common/include/gen_listen.h`, `ml/src/srpipe/generated/listen.py` | `svc_listen`, `ai_engine` (độ dài cửa sổ `command`), `bench_afe`; đường mô phỏng board, mọi nhánh ml tính đặc trưng, Cửa 3 |
 | `speaker.yaml` | `common/include/gen_speaker.h`, `ml/src/srpipe/generated/speaker.py` | `svc_listen` (cỡ ô xác minh), `ai_engine` (khâu đặc trưng, `speaker_hash`); `srpipe.dsp.spec.spk_fbank`, nhánh `speaker` |
 | `stream/frame.yaml` | `common/include/gen_stream.h`, `host/src/srhost/generated/stream.py` | `net_stream`, `svc_report`, `host` |
@@ -4541,7 +4544,8 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | Topic, QoS, retained | `contracts/mqtt_topics.yaml` | `gen_topics.h` · `srhost.generated.topics` |
 | Khuôn luồng tiếng | `contracts/stream/frame.yaml` | `gen_stream.h` · `srhost.generated.stream` |
 | Tiếng bíp: tần số, số tiếng, độ dài, mức | `contracts/tones.yaml` | `gen_tones.h` |
-| Cỡ ảnh, chất lượng JPEG, số khung chờ phơi sáng, khuôn khúc ảnh, id của hai lệnh ảnh, năm sớm nhất và khoảng nhận giờ GPS, múi giờ mặc định, luật giữ bản GPS và ngưỡng đứng yên, đang đi, mọi số của định vị cam mũ (mục `nav`, §3.20) | `contracts/vision.yaml` | `gen_vision.h` · `srhost.generated.vision` |
+| Cỡ ảnh, chất lượng JPEG, số khung chờ phơi sáng, khuôn khúc ảnh, id của hai lệnh ảnh, lời ghi chú, thẻ nhớ, năm sớm nhất và khoảng nhận giờ GPS, múi giờ mặc định | `contracts/vision.yaml` | `gen_vision.h` · `srhost.generated.vision` |
+| Nhịp đọc và báo `up/sensors`, hồng ngoại, luật giữ bản GPS và ngưỡng đứng yên, đang đi, mọi số của định vị cam mũ (mục `nav`, §3.20) | `contracts/sensing.yaml` | `gen_sensing.h` · `srhost.generated.sensing` |
 | Model đang deploy, sha256 | `contracts/models.lock.json` | đọc file |
 | Danh mục hành chính: tỉnh, phường/xã, mã, nguồn ghim | `contracts/places_vn.json`, làm mới bằng `tools/places_vn.py` | `places.ts` sinh cho `api` và web |
 | Bộ lệnh mặc định, câu trả lời | `contracts/commands/`, `contracts/responses/` | nướng vào LittleFS |
@@ -7355,7 +7359,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `contracts/mqtt_topics.yaml`, `contracts/schema/sample` | `sr/{deviceId}/up/sample` và bản ghi `sample` chỉ cho tiếng lệnh lúc học giọng trên board không thẻ (E16-T37): cửa sổ xác minh gửi thẳng từ RAM theo khúc như `up/note`; bản ghi mang `boot`, `uptimeMs`, `utcMs`, cỡ, `commandId` và `seq` của lệnh (§3.17) |
 | `contracts/schema/speaker_set`, `speaker_roster` | cờ `learn`; mỗi người thêm `voiceprint` (float32 base64, `ai_engine_speaker_dims()` số) và `modelId` của ảnh tính ra nó; roster báo lại `learn` |
 | `contracts/schema/ota_manifest.schema.json` | loại `VISION` của `down/ota`, và `vision` của `status`, `heartbeat`: web phát bản `VISION` qua đúng đường OTA (§7.6, chủ repo 04/12) |
-| `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` |
+| `tools/gen_contracts.py` | phát thêm TypeScript cho `backend/` và `frontend/`: kiểu payload, schema, topic, hằng của `vision.yaml` và `sensing.yaml` |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/claim` (`claim_ask`: board xin link nhận máy) và `sr/{deviceId}/down/claim` (`claim_offer`: `OFFERED` kèm `url`, `expiresInS`, hay `OWNED`) của §10.6 |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained, `sample_plan`: `version`, `seconds`, `work` khi board có việc: số câu, số kiểu, số lần; tới 8 người, mỗi người tới 16 ô có `takeId`) và `sr/{deviceId}/down/sample_result` (`sample_result`: `takeId`, `verdict`, lý do, chữ máy nghe) (§10.7) |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/recorder` (`recorder_ask`: `op` `ADD`, `EDIT`, `REMOVE`, mã với sửa và xoá, tên, giới, vùng, năm sinh, `consent` khi thêm) và `sr/{deviceId}/down/recorder` (`recorder_answer`: `op`, `ADDED` kèm mã, `EDITED`, `REMOVED`, `FULL`, `NOT_FOUND`, `NO_OWNER`, `REFUSED`): người dùng của board, chủ board giữ ở Cài đặt của trang board (§10.7); `sample_plan.people` mang giới, vùng, năm sinh |
