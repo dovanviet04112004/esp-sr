@@ -500,7 +500,21 @@
     "takenHint_PHOTO": "Ảnh và các vật nhận ra tới Nhật ký sau vài giây.",
     "taken_JOURNAL": "Board đã chụp và đang ghi lời ghi chú",
     "takenHint_JOURNAL": "Nói gần board ngay bây giờ; ngừng nói một lúc là xong, dài nhất {maxS} giây.",
-    "captureWaiting": "Đã gửi, board chưa trả lời"
+    "captureWaiting": "Đã gửi, board chưa trả lời",
+    "navLogTitle": "Nhật ký định vị",
+    "navLogHint": "Board ghi IMU 100 lần mỗi giây và mọi câu GPS ra thẻ, mỗi 10 phút một file, gửi về khi có mạng. Dùng để chỉnh định vị cam mũ.",
+    "navLogMinutes": "Ghi trong",
+    "navLogMinutesValue": "{minutes} phút",
+    "navLogStart": "Ghi nhật ký",
+    "navLogStop": "Dừng ghi",
+    "navLogStarted": "Board bắt đầu ghi nhật ký định vị",
+    "navLogStartedHint": "{minutes} phút; file về khi board có mạng",
+    "navLogStopped": "Board dừng ghi nhật ký định vị",
+    "navLogFiles": "{shown} trên {total} file đã về",
+    "navLogFilesNone": "Chưa có file nào về",
+    "navLogFile": "Lượt {boot}, file {seq}",
+    "navLogDownload": "Tải về",
+    "navLogMore": "Xem thêm"
   },
   "projects": {
     "title": "Dự án",
@@ -981,7 +995,8 @@
     "import_upload": "Tải zip của kho nhập lên",
     "device_recorders": "Đổi người thu của board",
     "notice_resolve": "Đánh dấu xong một việc",
-    "package_labels": "Sửa nhãn tiếng Việt của lớp"
+    "package_labels": "Sửa nhãn tiếng Việt của lớp",
+    "device_nav_log": "Bảo board ghi nhật ký định vị"
   },
   "releases": {
     "title": "Bản phát hành",

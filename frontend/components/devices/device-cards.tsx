@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, Collapsible, DropdownMenu, Input, LayerCard, LayerDialog, Switch } from "@cloudflare/kumo";
+import { Banner, Button, Collapsible, DropdownMenu, Input, LayerCard, LayerDialog, Select, Switch } from "@cloudflare/kumo";
 import {
   CameraIcon,
   CaretDownIcon,
@@ -13,12 +13,14 @@ import {
   PencilSimpleIcon,
   NotebookIcon,
   PulseIcon,
+  RecordIcon,
+  StopIcon,
   TrashIcon,
   UsersThreeIcon,
   WarningCircleIcon,
   WaveformIcon,
 } from "@phosphor-icons/react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueries } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -37,7 +39,7 @@ import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
 import { NOTE_MAX_S, OUTBOX_CARD_FREE_MIN_PCT } from "@/lib/generated/vision";
 import type { HardwarePayload } from "@/lib/generated/hardware";
-import type { DeviceDetail } from "@/lib/socket";
+import type { DeviceDetail, Page } from "@/lib/socket";
 
 import { CHIP_NAME, numberOf } from "./shared";
 
@@ -456,7 +458,7 @@ export function HardwareCard({ device }: { device: DeviceDetail }) {
   );
 }
 
-export function SensorsCard({ device }: { device: DeviceDetail }) {
+export function SensorsCard({ device, staff }: { device: DeviceDetail; staff: boolean }) {
   const t = useTranslations("devices");
   const gps = objectOf(device.sensors, "gps");
   const ir = objectOf(device.sensors, "ir");
@@ -470,7 +472,96 @@ export function SensorsCard({ device }: { device: DeviceDetail }) {
   return (
     <BoardCard title={t("sensorsTitle")} summary={device.sensors ? summary : t("sensorsNotYet")} at={device.sensorsAt} section="sensors">
       <SensorFacts sensors={device.sensors} />
+      {staff ? <NavLog device={device} /> : null}
     </BoardCard>
+  );
+}
+
+type NavFile = { id: string; boot: number; fileSeq: number; bytes: number; receivedAt: string; link: string };
+const kNavLogMinutes = [10, 30, 60, 120] as const;
+const kBytesPerMb = 1024 * 1024;
+
+/** The raw positioning log for staff: order it for some minutes, stop it, and fetch the files the board sent (KEHOACH 3.20). */
+function NavLog({ device }: { device: DeviceDetail }) {
+  const t = useTranslations("devices");
+  const notify = useNotify();
+  const format = useFormatter();
+  const [minutes, setMinutes] = useState<string>(String(kNavLogMinutes[2]));
+  const [pages, setPages] = useState<string[]>([""]);
+  const files = useQueries({
+    queries: pages.map((cursor) => ({
+      queryKey: ["devices", device.deviceId, "files", "NAV", cursor],
+      queryFn: () =>
+        api<Page<NavFile> & { next?: string }>(
+          `/devices/${device.deviceId}/files?kind=NAV&take=10${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+        ),
+    })),
+  });
+  const order = useMutation({
+    mutationFn: (asked: number) =>
+      api<{ sentAt: string }>(`/devices/${device.deviceId}/nav-log`, { method: "POST", json: { minutes: asked } }),
+    onSuccess: (_, asked) =>
+      asked === 0 ? notify.done(t("navLogStopped"), t("sentHint")) : notify.done(t("navLogStarted"), t("navLogStartedHint", { minutes: asked })),
+    onError: notify.failed,
+  });
+  const rows = files.flatMap((one) => one.data?.rows ?? []);
+  const first = files[0];
+  const next = files[files.length - 1]?.data?.next;
+  return (
+    <div className="mt-4 flex flex-col gap-3 border-t border-kumo-line pt-4">
+      <div>
+        <p className="m-0 font-medium">{t("navLogTitle")}</p>
+        <p className="m-0 text-sm text-kumo-subtle">{t("navLogHint")}</p>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <Select
+          label={t("navLogMinutes")}
+          value={minutes}
+          onValueChange={(picked) => setMinutes(String(picked ?? minutes))}
+          items={Object.fromEntries(kNavLogMinutes.map((one) => [String(one), t("navLogMinutesValue", { minutes: one })]))}
+          className="w-40"
+        />
+        <Button
+          variant="secondary"
+          icon={RecordIcon}
+          disabled={!device.online || order.isPending}
+          loading={order.isPending && order.variables !== 0}
+          onClick={() => order.mutate(Number(minutes))}
+        >
+          {t("navLogStart")}
+        </Button>
+        <Button variant="ghost" icon={StopIcon} disabled={!device.online || order.isPending} loading={order.isPending && order.variables === 0} onClick={() => order.mutate(0)}>
+          {t("navLogStop")}
+        </Button>
+      </div>
+      {first?.isPending ? (
+        <SkeletonLine />
+      ) : rows.length === 0 ? (
+        <p className="m-0 text-sm text-kumo-subtle">{t("navLogFilesNone")}</p>
+      ) : (
+        <div className="flex flex-col gap-1">
+          <p className="m-0 text-sm text-kumo-subtle">{t("navLogFiles", { shown: rows.length, total: first?.data?.total ?? rows.length })}</p>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {rows.map((one) => (
+              <li key={one.id} className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
+                <span className="tabular-nums">
+                  {t("navLogFile", { boot: one.boot, seq: one.fileSeq })} · {format.dateTime(new Date(one.receivedAt), stampOptions(one.receivedAt))} ·{" "}
+                  {format.number(one.bytes / kBytesPerMb, { maximumFractionDigits: 1 })} MB
+                </span>
+                <a href={one.link} download className="text-kumo-link hover:underline">
+                  {t("navLogDownload")}
+                </a>
+              </li>
+            ))}
+          </ul>
+          {next ? (
+            <Button variant="ghost" size="sm" className="self-start" onClick={() => setPages((held) => [...held, next])}>
+              {t("navLogMore")}
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 }
 

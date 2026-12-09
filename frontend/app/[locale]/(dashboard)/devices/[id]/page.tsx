@@ -200,7 +200,7 @@ function Device() {
               {staff ? <HealthCard device={held} /> : null}
               {staff ? <HardwareCard device={held} /> : null}
               {held.telemetry ? <SoundCard device={held} /> : null}
-              {can("sensors") ? <SensorsCard device={held} /> : null}
+              {can("sensors") ? <SensorsCard device={held} staff={staff} /> : null}
             </BoardSections>
           </div>
         ) : (

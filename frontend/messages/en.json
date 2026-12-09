@@ -500,7 +500,21 @@
     "takenHint_PHOTO": "The picture and what it found reach the journal in a few seconds.",
     "taken_JOURNAL": "The board took a picture and is recording the note",
     "takenHint_JOURNAL": "Speak near the board now; a short pause ends it, {maxS} seconds at most.",
-    "captureWaiting": "Sent, the board has not answered yet"
+    "captureWaiting": "Sent, the board has not answered yet",
+    "navLogTitle": "Positioning log",
+    "navLogHint": "The board writes its IMU 100 times a second and every GPS sentence to the card, a file every 10 minutes, sent home when online. For tuning the helmet camera's positioning.",
+    "navLogMinutes": "Record for",
+    "navLogMinutesValue": "{minutes} minutes",
+    "navLogStart": "Start the log",
+    "navLogStop": "Stop the log",
+    "navLogStarted": "The board started its positioning log",
+    "navLogStartedHint": "{minutes} minutes; files come home when the board is online",
+    "navLogStopped": "The board stopped its positioning log",
+    "navLogFiles": "{shown} of {total} files in",
+    "navLogFilesNone": "No file in yet",
+    "navLogFile": "Run {boot}, file {seq}",
+    "navLogDownload": "Download",
+    "navLogMore": "Show more"
   },
   "projects": {
     "title": "Projects",
@@ -981,7 +995,8 @@
     "import_upload": "Upload a corpus import's zip",
     "device_recorders": "Change a board's recorders",
     "notice_resolve": "Mark work done",
-    "package_labels": "Edit class labels"
+    "package_labels": "Edit class labels",
+    "device_nav_log": "Asked a board for its positioning log"
   },
   "releases": {
     "title": "Builds",
