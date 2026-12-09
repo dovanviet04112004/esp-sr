@@ -41,8 +41,15 @@ C_INT_TYPES = [
     ("int32_t", -2147483648, 2147483647),
     ("int64_t", -(2**63), 2**63 - 1),
 ]
-STRUCT_FORMAT = {"u8": "B", "u16": "H", "u32": "I", "u64": "Q", "i16": "h"}
-C_FIELD_TYPE = {"u8": "uint8_t", "u16": "uint16_t", "u32": "uint32_t", "u64": "uint64_t", "i16": "int16_t"}
+STRUCT_FORMAT = {"u8": "B", "u16": "H", "u32": "I", "u64": "Q", "i16": "h", "i32": "i"}
+C_FIELD_TYPE = {
+    "u8": "uint8_t",
+    "u16": "uint16_t",
+    "u32": "uint32_t",
+    "u64": "uint64_t",
+    "i16": "int16_t",
+    "i32": "int32_t",
+}
 
 
 def banner(source: str, mark: str) -> str:
@@ -842,6 +849,13 @@ NAV_LAYOUTS = (
     ("temp", "gen_sensing_nav_temp_t", "temp_bytes"),
 )
 
+# The walked track's layouts (KEHOACH 3.20): yaml key, C type, the key of its size.
+TRACK_LAYOUTS = (
+    ("header", "gen_sensing_track_header_t", "header_bytes"),
+    ("point", "gen_sensing_track_point_t", "point_bytes"),
+    ("stop", "gen_sensing_track_stop_t", "stop_bytes"),
+)
+
 
 def vision_values() -> dict:
     v = load_yaml("vision.yaml")
@@ -863,7 +877,13 @@ def sensing_values() -> dict:
         sys.exit("sensing.yaml: nav.imu.batch_max and drain_ms must fit the FIFO between two drains")
     if s["gps"]["hold_s"] % s["gps"]["minute_s"] != 0:
         sys.exit("sensing.yaml: gps.hold_s must be a whole number of gps.minute_s")
-    return {**s, "nav_layouts": nav_layouts}
+    track = s["nav"]["track"]
+    track_layouts = {
+        key: laid_out(f"sensing.yaml: nav.track.{key}", track[key], track[size]) for key, _, size in TRACK_LAYOUTS
+    }
+    if len(track["motions"]) > track["motion_lost"]:
+        sys.exit("sensing.yaml: nav.track.motion_lost must lie past every motion's index")
+    return {**s, "nav_layouts": nav_layouts, "track_layouts": track_layouts}
 
 
 def c_struct(type_name: str, fields: list[dict], size_macro: str) -> list[str]:
@@ -921,6 +941,29 @@ def gen_nav_h(s: dict) -> list[str]:
     out.append(f"#define GEN_SENSING_NAV_TRK_BUFFER_BYTES {nav['trk_buffer_bytes']}\n")
     for key, type_name, size in NAV_LAYOUTS:
         out += c_struct(type_name, s["nav_layouts"][key], f"GEN_SENSING_NAV_LOG_{size.upper()}")
+    return out + gen_track_h(s)
+
+
+def gen_track_h(s: dict) -> list[str]:
+    track = s["nav"]["track"]
+    out = [
+        f"#define GEN_SENSING_NAV_TRACK_{key.upper()} {track[key]}"
+        for key in ("moving_s", "still_s", "file_s", "link_points", "reserve_bytes")
+    ]
+    out += [f'#define GEN_SENSING_NAV_TRACK_{key.upper()} "{track[key]}"' for key in ("folder", "pending", "open")]
+    out.append(
+        f'#define GEN_SENSING_NAV_TRACK_MAGIC 0x{magic_u32(track["magic"]):08x}u // "{track["magic"]}" little-endian'
+    )
+    out.append(f"#define GEN_SENSING_NAV_TRACK_VERSION {track['version']}")
+    out += [f"#define GEN_SENSING_NAV_TRACK_{size.upper()} {track[size]}" for _, _, size in TRACK_LAYOUTS]
+    out += [f"#define GEN_SENSING_NAV_TRACK_TYPE_{name.upper()} {code}" for name, code in track["types"].items()]
+    out += [f"#define GEN_SENSING_NAV_TRACK_MOTION_{name} {i}" for i, name in enumerate(track["motions"])]
+    out.append(f"#define GEN_SENSING_NAV_TRACK_MOTION_LOST {track['motion_lost']}")
+    out += [f"#define GEN_SENSING_NAV_TRACK_SOURCE_{name} {i}" for i, name in enumerate(track["sources"])]
+    out.append(f"#define GEN_SENSING_NAV_TRACK_FLAG_MOVING {track['flag_moving']}")
+    out.append(f"#define GEN_SENSING_NAV_TRACK_FLAG_ALT {track['flag_alt']}\n")
+    for key, type_name, size in TRACK_LAYOUTS:
+        out += c_struct(type_name, s["track_layouts"][key], f"GEN_SENSING_NAV_TRACK_{size.upper()}")
     return out
 
 
@@ -1038,14 +1081,101 @@ def gen_sensing_py(s: dict) -> str:
     )
 
 
+def ts_layout(name: str, fields: list[dict]) -> str:
+    rows = "".join(f'  {{ name: "{fl["name"]}", type: "{fl["type"]}", offset: {fl["offset"]} }},\n' for fl in fields)
+    return f"export const {name}: readonly LayoutField[] = [\n{rows}];\n"
+
+
+def ts_record(name: str, fields: list[dict]) -> str:
+    return f"export interface {name} {{\n" + "".join(f"  {fl['name']}: number;\n" for fl in fields) + "}\n"
+
+
 def gen_sensing_ts(s: dict) -> str:
+    track = s["nav"]["track"]
+    layouts = {**s["track_layouts"], "record": s["nav_layouts"]["record"]}
+    cases = "".join(
+        f'    case "{t}":\n      return {"Number(" if t == "u64" else ""}view.get{v}(offset{"" if t == "u8" else ", true"}){")" if t == "u64" else ""};\n'
+        for t, v in TS_VIEW.items()
+    )
+    sets = "".join(
+        f'    case "{t}":\n      view.set{v}(offset, {"BigInt(value)" if t == "u64" else "value"}{"" if t == "u8" else ", true"});\n      return;\n'
+        for t, v in TS_VIEW.items()
+    )
     return banner("contracts/sensing.yaml", "//") + (
         f"\nexport const SENSORS_REPORT_S = {s['report_s']};\n"
         f"export const NAV_LOG_MAX_S = {s['nav']['log']['max_s']};\n"
         "/** The kind of a card file sent over up/file, from the flags of its chunks' header (KEHOACH 3.20). */\n"
         "export const FILE_KINDS = {"
         + ", ".join(f'{code}: "{name}"' for name, code in s["nav"]["file"]["kinds"].items())
+        + "} as const;\n\n"
+        "/** One field of a little-endian layout: where it sits and how wide it is. */\n"
+        'export interface LayoutField {\n  name: string;\n  type: "u8" | "u16" | "u32" | "u64" | "i16" | "i32";\n  offset: number;\n}\n\n'
+        + ts_layout("TRACK_HEADER", layouts["header"])
+        + ts_layout("TRACK_RECORD", layouts["record"])
+        + ts_layout("TRACK_POINT", layouts["point"])
+        + ts_layout("TRACK_STOP", layouts["stop"])
+        + f"\nexport const TRACK_MAGIC_U32 = 0x{magic_u32(track['magic']):08x};\n"
+        f"export const TRACK_VERSION = {track['version']};\n"
+        f"export const TRACK_HEADER_BYTES = {track['header_bytes']};\n"
+        f"export const TRACK_RECORD_BYTES = {s['nav']['log']['record_bytes']};\n"
+        f"export const TRACK_POINT_BYTES = {track['point_bytes']};\n"
+        f"export const TRACK_STOP_BYTES = {track['stop_bytes']};\n"
+        "export const TRACK_TYPES = {"
+        + ", ".join(f"{name}: {code}" for name, code in track["types"].items())
         + "} as const;\n"
+        "export const TRACK_MOTIONS = [" + ", ".join(f'"{m}"' for m in track["motions"]) + "] as const;\n"
+        f"export const TRACK_MOTION_LOST = {track['motion_lost']};\n"
+        "export const TRACK_SOURCES = [" + ", ".join(f'"{m}"' for m in track["sources"]) + "] as const;\n"
+        f"export const TRACK_FLAG_MOVING = {track['flag_moving']};\n"
+        f"export const TRACK_FLAG_ALT = {track['flag_alt']};\n"
+        f"export const TRACK_LINK_POINTS = {track['link_points']};\n\n"
+        + ts_record("TrackHeader", layouts["header"])
+        + "\n"
+        + ts_record("TrackPointRecord", layouts["point"])
+        + "\n"
+        + ts_record("TrackStopRecord", layouts["stop"])
+        + "\n/** One field read at offset; a u64 comes back as a number, exact below 2^53. */\n"
+        'function readField(view: DataView, offset: number, type: LayoutField["type"]): number {\n'
+        "  switch (type) {\n" + cases + "  }\n}\n\n"
+        "/** A layout's fields read at offset, by name. */\n"
+        "export function readLayout(view: DataView, offset: number, layout: readonly LayoutField[]): Record<string, number> {\n"
+        "  return Object.fromEntries(layout.map((field) => [field.name, readField(view, offset + field.offset, field.type)]));\n"
+        "}\n\n"
+        "/** A layout's fields written at offset; a field values does not name stays as it is. */\n"
+        "export function writeLayout(view: DataView, offset: number, layout: readonly LayoutField[], values: Record<string, number>): void {\n"
+        "  for (const field of layout) {\n"
+        "    const value = values[field.name];\n"
+        "    if (value !== undefined) {\n"
+        "      writeField(view, offset + field.offset, field.type, value);\n"
+        "    }\n"
+        "  }\n"
+        "}\n\n"
+        'function writeField(view: DataView, offset: number, type: LayoutField["type"], value: number): void {\n'
+        "  switch (type) {\n" + sets + "  }\n}\n\n"
+        "/** A TRK file's records; torn when its end cuts the last record short. */\n"
+        "export interface TrackFile {\n  header: TrackHeader;\n  points: TrackPointRecord[];\n  stops: TrackStopRecord[];\n  torn: boolean;\n}\n\n"
+        "/** Read a TRK file (KEHOACH 3.20); null when its header is not this format's. Records of an unknown type or size are skipped. */\n"
+        "export function readTrack(bytes: Uint8Array): TrackFile | null {\n"
+        "  if (bytes.byteLength < TRACK_HEADER_BYTES) {\n    return null;\n  }\n"
+        "  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);\n"
+        "  const header = readLayout(view, 0, TRACK_HEADER) as unknown as TrackHeader;\n"
+        "  if (header.magic !== TRACK_MAGIC_U32 || header.version !== TRACK_VERSION || header.header_bytes < TRACK_HEADER_BYTES) {\n"
+        "    return null;\n  }\n"
+        "  const points: TrackPointRecord[] = [];\n  const stops: TrackStopRecord[] = [];\n"
+        "  let at = header.header_bytes;\n"
+        "  while (at + TRACK_RECORD_BYTES <= bytes.byteLength) {\n"
+        "    const record = readLayout(view, at, TRACK_RECORD);\n"
+        "    const body = at + TRACK_RECORD_BYTES;\n"
+        "    const size = record.bytes ?? 0;\n"
+        "    if (body + size > bytes.byteLength) {\n      return { header, points, stops, torn: true };\n    }\n"
+        "    if (record.type === TRACK_TYPES.point && size === TRACK_POINT_BYTES) {\n"
+        "      points.push(readLayout(view, body, TRACK_POINT) as unknown as TrackPointRecord);\n"
+        "    } else if (record.type === TRACK_TYPES.stop && size === TRACK_STOP_BYTES) {\n"
+        "      stops.push(readLayout(view, body, TRACK_STOP) as unknown as TrackStopRecord);\n"
+        "    }\n"
+        "    at = body + size;\n  }\n"
+        "  return { header, points, stops, torn: at !== bytes.byteLength };\n"
+        "}\n"
     )
 
 
@@ -1903,6 +2033,9 @@ def gen_topics_ts(t: dict, suffix: str) -> str:
 
 
 TS_READ = {"u8": "getUint8", "u16": "getUint16", "u32": "getUint32", "u64": "getBigUint64"}
+
+# The DataView accessor of each layout type, without its get/set prefix; u64 goes through BigInt.
+TS_VIEW = {"u8": "Uint8", "u16": "Uint16", "u32": "Uint32", "u64": "BigUint64", "i16": "Int16", "i32": "Int32"}
 
 
 def gen_vision_ts(v: dict) -> str:

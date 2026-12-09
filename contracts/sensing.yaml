@@ -189,3 +189,49 @@ nav: # the helmet camera's place from its GPS and its MPU-6500 (KEHOACH 3.20)
   file: # closed card files sent over up/file; the chunk header's flags carry the kind
     kinds: {NAV: 1, TRACK: 2}
   trk_buffer_bytes: 24576 # sb_trk: track points and raw log records on their way to the card
+  track: # the walked track (KEHOACH 3.20): TRK/B<boot>/<n>.TRK on the card, sent over up/file as TRACK
+    moving_s: 5 # one point this often while the wearer moves
+    still_s: 60 # at rest: one point as the rest starts, then this often
+    file_s: 600 # one file covers this long
+    link_points: 10 # a leg's Google Maps directions go through at most this many of its points
+    reserve_bytes: 2048 # room of sb_trk the raw log leaves to the track
+    folder: TRK # TRK/B<boot>/<file_seq, 6 digits>.TRK
+    pending: TRK/PND # B<boot>_<file_seq>.PND marks a closed file the server has not acked
+    open: TRK/OPN # B<boot>_<file_seq>.OPN marks the file being written; the next boot turns it into PND
+    magic: SRTK
+    version: 1
+    header:
+      - {name: magic, type: u32}
+      - {name: version, type: u16}
+      - {name: header_bytes, type: u16}
+      - {name: boot, type: u32}
+      - {name: file_seq, type: u32}
+      - {name: start_us, type: u64}
+    header_bytes: 24
+    types: {point: 1, stop: 2} # each record opens with nav.log.record's header, back to back, unaligned
+    motions: [STILL, STAND, WALK, RUN, RIDE, MOVE] # a point's motion is its index here
+    motion_lost: 255 # no IMU: the place came from the GPS alone
+    sources: [FUSED, STEPS, GPS] # a point's place source is its index here
+    flag_moving: 1 # the board counted itself moving, as for the up/sensors cadence
+    flag_alt: 2 # alt_dm holds an altitude
+    point:
+      - {name: t_us, type: u64} # esp_timer
+      - {name: utc_ms, type: u64}
+      - {name: lat_e7, type: i32}
+      - {name: lon_e7, type: i32}
+      - {name: accuracy_dm, type: u32}
+      - {name: alt_dm, type: i32}
+      - {name: steps, type: u32}
+      - {name: motion, type: u8}
+      - {name: source, type: u8}
+      - {name: flags, type: u8}
+      - {name: pad, type: u8}
+    point_bytes: 40
+    stop: # one rest closed: dsp_nav's lagged place just before it ended
+      - {name: start_utc_ms, type: u64}
+      - {name: end_utc_ms, type: u64}
+      - {name: lat_e7, type: i32}
+      - {name: lon_e7, type: i32}
+      - {name: accuracy_dm, type: u32}
+      - {name: pad, type: u32}
+    stop_bytes: 32

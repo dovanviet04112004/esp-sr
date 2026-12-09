@@ -233,3 +233,92 @@ _Static_assert(offsetof(gen_sensing_nav_temp_t, t_us) == 0, "gen_sensing_nav_tem
 _Static_assert(offsetof(gen_sensing_nav_temp_t, temp_ce1) == 8, "gen_sensing_nav_temp_t temp_ce1");
 _Static_assert(offsetof(gen_sensing_nav_temp_t, pad) == 10, "gen_sensing_nav_temp_t pad");
 _Static_assert(offsetof(gen_sensing_nav_temp_t, pad2) == 12, "gen_sensing_nav_temp_t pad2");
+
+#define GEN_SENSING_NAV_TRACK_MOVING_S 5
+#define GEN_SENSING_NAV_TRACK_STILL_S 60
+#define GEN_SENSING_NAV_TRACK_FILE_S 600
+#define GEN_SENSING_NAV_TRACK_LINK_POINTS 10
+#define GEN_SENSING_NAV_TRACK_RESERVE_BYTES 2048
+#define GEN_SENSING_NAV_TRACK_FOLDER "TRK"
+#define GEN_SENSING_NAV_TRACK_PENDING "TRK/PND"
+#define GEN_SENSING_NAV_TRACK_OPEN "TRK/OPN"
+#define GEN_SENSING_NAV_TRACK_MAGIC 0x4b545253u // "SRTK" little-endian
+#define GEN_SENSING_NAV_TRACK_VERSION 1
+#define GEN_SENSING_NAV_TRACK_HEADER_BYTES 24
+#define GEN_SENSING_NAV_TRACK_POINT_BYTES 40
+#define GEN_SENSING_NAV_TRACK_STOP_BYTES 32
+#define GEN_SENSING_NAV_TRACK_TYPE_POINT 1
+#define GEN_SENSING_NAV_TRACK_TYPE_STOP 2
+#define GEN_SENSING_NAV_TRACK_MOTION_STILL 0
+#define GEN_SENSING_NAV_TRACK_MOTION_STAND 1
+#define GEN_SENSING_NAV_TRACK_MOTION_WALK 2
+#define GEN_SENSING_NAV_TRACK_MOTION_RUN 3
+#define GEN_SENSING_NAV_TRACK_MOTION_RIDE 4
+#define GEN_SENSING_NAV_TRACK_MOTION_MOVE 5
+#define GEN_SENSING_NAV_TRACK_MOTION_LOST 255
+#define GEN_SENSING_NAV_TRACK_SOURCE_FUSED 0
+#define GEN_SENSING_NAV_TRACK_SOURCE_STEPS 1
+#define GEN_SENSING_NAV_TRACK_SOURCE_GPS 2
+#define GEN_SENSING_NAV_TRACK_FLAG_MOVING 1
+#define GEN_SENSING_NAV_TRACK_FLAG_ALT 2
+
+typedef struct {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t header_bytes;
+    uint32_t boot;
+    uint32_t file_seq;
+    uint64_t start_us;
+} gen_sensing_track_header_t;
+
+_Static_assert(sizeof(gen_sensing_track_header_t) == GEN_SENSING_NAV_TRACK_HEADER_BYTES, "gen_sensing_track_header_t size");
+_Static_assert(offsetof(gen_sensing_track_header_t, magic) == 0, "gen_sensing_track_header_t magic");
+_Static_assert(offsetof(gen_sensing_track_header_t, version) == 4, "gen_sensing_track_header_t version");
+_Static_assert(offsetof(gen_sensing_track_header_t, header_bytes) == 6, "gen_sensing_track_header_t header_bytes");
+_Static_assert(offsetof(gen_sensing_track_header_t, boot) == 8, "gen_sensing_track_header_t boot");
+_Static_assert(offsetof(gen_sensing_track_header_t, file_seq) == 12, "gen_sensing_track_header_t file_seq");
+_Static_assert(offsetof(gen_sensing_track_header_t, start_us) == 16, "gen_sensing_track_header_t start_us");
+
+typedef struct {
+    uint64_t t_us;
+    uint64_t utc_ms;
+    int32_t lat_e7;
+    int32_t lon_e7;
+    uint32_t accuracy_dm;
+    int32_t alt_dm;
+    uint32_t steps;
+    uint8_t motion;
+    uint8_t source;
+    uint8_t flags;
+    uint8_t pad;
+} gen_sensing_track_point_t;
+
+_Static_assert(sizeof(gen_sensing_track_point_t) == GEN_SENSING_NAV_TRACK_POINT_BYTES, "gen_sensing_track_point_t size");
+_Static_assert(offsetof(gen_sensing_track_point_t, t_us) == 0, "gen_sensing_track_point_t t_us");
+_Static_assert(offsetof(gen_sensing_track_point_t, utc_ms) == 8, "gen_sensing_track_point_t utc_ms");
+_Static_assert(offsetof(gen_sensing_track_point_t, lat_e7) == 16, "gen_sensing_track_point_t lat_e7");
+_Static_assert(offsetof(gen_sensing_track_point_t, lon_e7) == 20, "gen_sensing_track_point_t lon_e7");
+_Static_assert(offsetof(gen_sensing_track_point_t, accuracy_dm) == 24, "gen_sensing_track_point_t accuracy_dm");
+_Static_assert(offsetof(gen_sensing_track_point_t, alt_dm) == 28, "gen_sensing_track_point_t alt_dm");
+_Static_assert(offsetof(gen_sensing_track_point_t, steps) == 32, "gen_sensing_track_point_t steps");
+_Static_assert(offsetof(gen_sensing_track_point_t, motion) == 36, "gen_sensing_track_point_t motion");
+_Static_assert(offsetof(gen_sensing_track_point_t, source) == 37, "gen_sensing_track_point_t source");
+_Static_assert(offsetof(gen_sensing_track_point_t, flags) == 38, "gen_sensing_track_point_t flags");
+_Static_assert(offsetof(gen_sensing_track_point_t, pad) == 39, "gen_sensing_track_point_t pad");
+
+typedef struct {
+    uint64_t start_utc_ms;
+    uint64_t end_utc_ms;
+    int32_t lat_e7;
+    int32_t lon_e7;
+    uint32_t accuracy_dm;
+    uint32_t pad;
+} gen_sensing_track_stop_t;
+
+_Static_assert(sizeof(gen_sensing_track_stop_t) == GEN_SENSING_NAV_TRACK_STOP_BYTES, "gen_sensing_track_stop_t size");
+_Static_assert(offsetof(gen_sensing_track_stop_t, start_utc_ms) == 0, "gen_sensing_track_stop_t start_utc_ms");
+_Static_assert(offsetof(gen_sensing_track_stop_t, end_utc_ms) == 8, "gen_sensing_track_stop_t end_utc_ms");
+_Static_assert(offsetof(gen_sensing_track_stop_t, lat_e7) == 16, "gen_sensing_track_stop_t lat_e7");
+_Static_assert(offsetof(gen_sensing_track_stop_t, lon_e7) == 20, "gen_sensing_track_stop_t lon_e7");
+_Static_assert(offsetof(gen_sensing_track_stop_t, accuracy_dm) == 24, "gen_sensing_track_stop_t accuracy_dm");
+_Static_assert(offsetof(gen_sensing_track_stop_t, pad) == 28, "gen_sensing_track_stop_t pad");
