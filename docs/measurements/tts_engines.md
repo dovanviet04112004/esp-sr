@@ -222,3 +222,38 @@ image `sr-asr` (PhoWhisper-large CTranslate2 int8, beam 5, lọc VAD, `word_time
 - Tốc độ tách sạch: lời đọc nhanh nhất đo được (đếm số) 3,9–5,0 từ mỗi giây, câu bịa từ 10,6. Ngưỡng 8 từ mỗi giây, chỉ xét
   đoạn từ 3 từ (một từ lẻ có khoảng ngắn vẫn là lời thật), bỏ cả 7 câu bịa và giữ cả 9 đoạn thật (KẾ HOẠCH §10.8).
 - Mốc từ không dùng làm thước: lời thật 10,8 s ở §7 có 11/14 từ cùng một mốc.
+
+## 9. PhoWhisper-large so với Zipformer tiếng Việt của sherpa-onnx (09/12)
+
+Chủ repo hỏi có thay bộ nghe của `asr` bằng Zipformer transducer của sherpa-onnx được không. Đo trên máy phát triển, cùng
+chuẩn hoá `srpipe.lang.normalize` cho chữ đúng và chữ nghe.
+
+| Mục | Giá trị |
+|---|---|
+| PhoWhisper-large | CTranslate2 int8_float16, 1,5 GB, GPU RTX 3050 Laptop; đúng thiết lập của `asr`: beam 5, lọc VAD, `word_timestamps`, không nối chữ lời trước, bỏ đoạn quá 8 từ mỗi giây |
+| Zipformer vi 2025-04-20 | `sherpa-onnx-zipformer-vi-2025-04-20` (fp32, 259 MB) và bản int8 (75 MB), sherpa-onnx 2.0.3, CPU 8 luồng, `modified_beam_search` 4 đường; học trên ~70 000 giờ (VietASR, nhãn giả) |
+| VIVOS test | 760 câu, 2 686 s |
+| Common Voice vi 27.0 test | 400 câu đầu theo tên file, 1 500 s |
+| Board B, loa phát VIVOS cách 1 m | 5 bản × 75 s, RMS −46 … −50 dBFS |
+| Tiếng ồn | 46 đoạn × 10 s (phiên `noise`/`probe` của board B, DEMAND); 33 đoạn không có lời, 13 đoạn có lời thật (loa đọc văn, lệnh chủ repo nói, tiếng người trong DEMAND) |
+| Lời ghi chú | 17 lời của board C, 122 s, không có chữ đúng |
+
+| Bộ | PhoWhisper-large: CER / WER | Zipformer fp32 | Zipformer int8 |
+|---|---|---|---|
+| VIVOS test | 2,19 % / 4,69 % | 3,38 % / 6,16 % | 3,31 % / 6,11 % |
+| Common Voice test | 4,61 % / 8,37 % | 5,04 % / 7,95 % | 5,17 % / 8,09 % |
+| Board B, 1 m | 99,7 % / 99,8 % | 20,2 % / 25,0 % | 20,7 % / 25,2 % |
+| Đoạn không lời: đoạn ra chữ / số từ | 0 / 33, 0 từ | 33 / 33, 33 từ | 33 / 33, 35 từ |
+| Hệ số thời gian thực trên cả 1 228 file | 0,258 (GPU) | 0,046 (CPU) | 0,042 (CPU) |
+
+- WER 4,69 % trên VIVOS khớp số của bài PhoWhisper (4,67 %), nên khung đo dựng lại đúng. Common Voice 27.0 chia lại tập mỗi bản,
+  nên câu thử có thể đã nằm trong tập học của cả hai; không biết tập học của Zipformer có chạm VIVOS test hay không.
+- **Board B ở 1 m:** Whisper ra rỗng 4/5 bản vì VAD Silero của faster-whisper thấy 0 s tiếng nói ở −48 dBFS. Đưa khung to của
+  từng bản lên −20 dBFS thì VAD thấy 22–56 s trên 75 s, Whisper vẫn CER 79,7 %, còn Zipformer 18,8 %.
+- **Đoạn không lời:** Zipformer luôn ra đúng một từ đệm ("ừ", "ừm", "à"; bản int8 có thêm "không", "đúng"), không bao giờ một
+  câu. Whisper không ra chữ nào.
+- **Lời ghi chú:** Whisper, sau bộ lọc 8 từ mỗi giây, còn một câu kiểu tin tức (16 từ trong 2,8 s) ở lời mà Zipformer chỉ nghe
+  "ừ"; 8/17 lời ra rỗng. Nâng mức tiếng thì Whisper bịa thêm câu ở 4 lời vốn im, có câu 20 từ. Zipformer không bịa câu ở lời
+  nào: 8/17 lời chỉ ra một từ đệm, phần đếm số khớp Whisper.
+- Zipformer ra chữ hoa, không dấu câu, không chia đoạn; mốc là lúc phát từng token, không có lúc hết từ.
+- Bản int8 ngang bản fp32 trên mọi bộ, nhỏ hơn 3,5 lần.
