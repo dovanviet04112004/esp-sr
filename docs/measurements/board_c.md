@@ -906,6 +906,34 @@ Board C cập nhật qua web lên 0.1.16; `make nav-log MIN=1` ghi một phút l
 - Module báo hướng đi cả khi tốc độ 0 (39,26° rồi 314,67° lúc nằm yên): hướng chỉ được tin từ `nav.fuse.course_min_cm_s`.
 - Chưa đo: tràn FIFO và lô mất trong lúc `detect` chạy (cần một lượt nhật ký có chụp ảnh), cỡ FIFO thật.
 
+### 4.34 Firmware 0.1.17 sập lặp vì tràn ngăn xếp `do_task` (E15-T52, 09/12)
+
+Board C cập nhật qua web lên 0.1.17, bản đầu tiên chạy `dsp_nav` trong `do_task`. Giờ UTC:
+
+| Lúc | Thấy |
+|---|---|
+| 08:59:41 | lời mời 0.1.17; ~30 s sau board báo 0.1.17, firmware đã tự xác nhận (Wi-Fi, MQTT, model xong) |
+| 09:00–09:03 | khởi động lại mỗi ~23 s, nhịp tim nào cũng `resetReason` `PANIC`, `uptimeS` 8; không một `up/sensors` nào của 0.1.17 |
+| 09:02:02 | lời mời về 0.1.16 không tới: board đang giữa hai lần sập |
+| 09:03:29 | lời mời lại 1 s sau khi `up/status` mới tới; app cứu hộ 09:03:41, 0.1.16 chạy lại 09:03:58 (`SW`) |
+
+- PSRAM trống: 192 416 B trên 0.1.17 lúc `uptimeS` 8, 255 056 B trên 0.1.16 lúc `uptimeS` 368.
+- Nguyên nhân, đo bằng `-fstack-usage` của trình biên dịch Xtensa: chuỗi `svc_sensors_step` 176 B → `dsp_nav_feed_imu` 560 →
+  `tick` 288 → `place_now` 1 920 → `apply` 64 → `nav_fuse_tick` 720 → `propagate` 704 là 4 432 B, hơn 4 096 B ngăn xếp `do_task`.
+  `place_now` chép cả trạng thái EKF (1 840 B) lên ngăn xếp, `update` giữ 1 712 B ma trận nháp. Chuỗi chỉ qua EKF khi bộ lọc đã có
+  vị trí, nên mỗi lần board sống tới bản GPS đầu tiên.
+- Đó là điều `FREERTOS.md` 5.2 cấm (khung `dsp_*` dưới 1 KB), mà phép kiểm của dòng ấy chưa bật.
+- Vùng làm việc `dsp_nav` đo `sizeof` là 51 648 B, không phải ~8 KB như KẾ HOẠCH ước; thêm vòng 101 vị trí 7 272 B của
+  `svc_sensors`.
+- Rollback của KẾ HOẠCH §7.6 không cứu: firmware xác nhận chính nó lúc ~8 s, trước khi đường sập chạy. App cứu hộ cứu được, khi
+  lời mời tới trong ~15 s board online sau mỗi lần khởi động.
+
+Sửa ở 0.1.18, parity máy tính vẫn khớp từng bit năm ca:
+- `place_now` còn 96 B, `update` 112 B; chuỗi sâu nhất của `do_task` 2 768 B; `dsp_nav` dựng với `-Werror=stack-usage=1024`.
+- `do_task` 6 KB ngăn xếp ở PSRAM.
+- Hàng đợi sự kiện 128 bản, vòng lịch sử đúng 101 bản: vùng làm việc 36 064 B. Vòng vị trí của `svc_sensors` thay bằng vị trí lúc
+  bấm giữ trong `s_nav`.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
