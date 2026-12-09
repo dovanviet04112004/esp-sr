@@ -3103,8 +3103,11 @@ vị trí ghép GPS với IMU theo mục này. Board không có IMU, hay IMU h�
   - gia tốc đứng đã trừ 1 g;
   - độ xoay quanh trục đứng;
   - cờ yên;
-  - cờ bão hoà: một trục chạm giới hạn, nên mẫu ấy không sửa tư thế, không vào đếm bước.
+  - cờ bão hoà: một trục chạm giới hạn, nên mẫu ấy không sửa tư thế, không vào đếm bước;
+  - cờ con quay bị cắt: phần xoay quá giới hạn mất, nên EKF nới độ chắc của hướng `nav.fuse.clip_yaw_deg` mỗi mẫu như thế.
 - Không có NVS: sai lệch con quay học lại sau mỗi lần khởi động. Đo thời gian hội tụ trên board rồi mới quyết có lưu hay không.
+- Sau một khe mẫu (FIFO tràn), độ yên phải thấy lại từ đầu. IMU về sau khi mất thì tư thế cân lại theo trọng lực, giữ sai lệch
+  đã học.
 - Góc máy ảnh: trục quang và hướng "trên" của ảnh trong khung board là `nav.camera.axis`, `nav.camera.up`.
   - Cúi/ngửa: góc của trục quang so với mặt ngang.
   - Nghiêng: góc của "trên" của ảnh so với phương thẳng đứng, quanh trục quang.
@@ -3122,23 +3125,31 @@ vị trí ghép GPS với IMU theo mục này. Board không có IMU, hay IMU h�
     bước. Sai phân bậc hai gần như bỏ dao động chậm của bước chân (đi bộ ~4 mg, chạy ~60 mg) mà giữ rung máy (xe máy ~300 mg) 🔬.
 - Nhịp đi được nhận khi có `nav.steps.confirm` bước liền với khoảng cách đều (hệ số biến thiên dưới `nav.steps.cv_max`). Các
   bước trước lúc nhận được tính bù, nên mấy bước đầu không mất.
+- Sau một khe mẫu, bộ lọc dải bắt đầu lại từ mẫu kế. Nhịp đi còn sống qua khe (khe ngắn hơn hai bước của chính nó) được bù số
+  bước nhịp ấy suy ra trong khe.
 - Độ dài một bước: s × (`nav.steps.len_base_cm` + `nav.steps.len_per_hz_cm` × nhịp). s là hệ số riêng của người đội, bộ lọc học
   từ GPS, giới hạn trong `nav.steps.scale_min`–`nav.steps.scale_max`.
 - Trạng thái, mỗi lần đổi qua trễ chuyển của chính nó:
   - `WALK`: có nhịp đi, nhịp dưới `nav.motion.run_hz`. `RUN`: có nhịp đi, nhịp từ ngưỡng ấy.
-  - `RIDE` (xe máy, xe đạp, ô tô): không có nhịp đi, mà GPS có trung vị tốc độ từ `nav.motion.ride_cm_s` suốt `nav.motion.ride_s`,
-    quãng dời trong cửa sổ ấy từ `nav.motion.ride_share` × tốc độ × thời gian, và hướng đi GPS khớp hướng dời trong
-    `nav.motion.ride_course_deg`.
+  - `RIDE` (xe máy, xe đạp, ô tô): không bước nào suốt `nav.motion.ride_s`, mà GPS có trung vị tốc độ từ `nav.motion.ride_cm_s`
+    suốt cửa sổ ấy, quãng dời trong cửa sổ từ `nav.motion.ride_share` × tốc độ × thời gian, và hướng đi GPS khớp hướng dời trong
+    `nav.motion.ride_course_deg`. Cửa sổ không bước là để người vừa chạy bộ dừng lại, GPS còn báo nhanh vài giây, không thành
+    `RIDE`.
     - Có nhịp mà tốc độ GPS chia nhịp vượt `nav.motion.stride_max_cm` cũng là `RIDE`: không ai bước dài thế, đó là rung của xe.
-    - Hết `RIDE` khi tốc độ GPS dưới ngưỡng suốt `nav.motion.ride_end_s`, khi có nhịp đi hợp tốc độ, hay ngay khi IMU yên: xe
-      đỗ tắt máy, hay mũ đã bỏ xuống.
+    - Hết `RIDE` khi có nhịp đi hợp tốc độ, hay khi tốc độ GPS đã dưới ngưỡng mà IMU yên (xe đỗ tắt máy, mũ đã bỏ xuống) hoặc
+      dưới ngưỡng suốt `nav.motion.ride_end_s`. Không có bản GPS nào là hầm, không phải dừng: `RIDE` đi tiếp theo tốc độ của nó.
     - Trôi do sóng dội sát cửa sổ (tới 3 m/s, dời ~14 m, §3.19) không qua được cả ba điều kiện cùng lúc.
   - `STILL`: không có nhịp và IMU yên: mũ đặt xuống, hay người đứng thật im.
   - `STAND`: không có nhịp từ `nav.motion.stand_s`, IMU không yên: đứng làm việc, quay đầu, ngồi xe đang dừng nổ máy.
-  - `MOVE`: không có bước nào suốt `nav.motion.move_s`, IMU không yên, trung vị hai đầu của các bản GPS trong cửa sổ ấy cách nhau
-    quá `nav.motion.move_m`, trung vị tốc độ GPS từ `nav.motion.move_cm_s` và hướng đi GPS khớp hướng dời trong
-    `nav.motion.ride_course_deg`, mà chưa đủ `RIDE`: bế mũ trên tay, đẩy xe, thang cuốn. Trung vị và hướng là để trôi do sóng dội
-    sát cửa sổ (tốc độ giả mọi hướng) không thành `MOVE`.
+  - `MOVE`: chưa đủ `RIDE`, không có bước nào suốt `nav.motion.move_s`, IMU không yên, và trong cửa sổ ấy:
+    - mỗi bản GPS từ `nav.motion.move_cm_s`, hướng đi hai bản liền nhau lệch nhau trong `nav.motion.ride_course_deg`;
+    - trung vị hai đầu của các bản cách nhau quá `nav.motion.move_m`, và từ `nav.motion.ride_share` × trung vị tốc độ × khoảng
+      giữa hai trung vị;
+    - hướng đi GPS khớp hướng dời trong `nav.motion.ride_course_deg`.
+
+    Đó là bế mũ trên tay, đẩy xe, thang cuốn. Đã `MOVE` thì giữ khi `nav.fuse.velocity_fixes` bản cuối vẫn qua điều kiện đầu.
+    Sát cửa sổ, tốc độ giả có lúc giữ một hướng vài giây và vị trí trôi theo, nhưng hướng của nó gãy giữa các bản liền nhau và
+    quãng nó khai dài hơn quãng các bản đi được: không thành `MOVE`.
 
 **Bộ lọc vị trí (`dsp_nav/fuse`).** EKF float32 trên mặt phẳng tiếp xúc Đông–Bắc. Gốc là bản GPS đầu tiên được nhận, và dời gốc
 khi xa quá `nav.fuse.origin_km`; đổi vĩ, kinh ra mét bằng double, mỗi bản một lần. Trạng thái có 9 số:
@@ -3155,14 +3166,23 @@ Mô hình theo trạng thái:
   (`nav.fuse.step_dir_sigma_deg`).
 - Mỗi lô 100 ms của IMU: ψ cộng độ xoay quanh trục đứng trừ bψ × thời gian; ψ và bψ đi ngẫu nhiên theo `nav.fuse.yaw_rw_dps`,
   `nav.fuse.yaw_bias_rw_dps`.
-- δ trở về 0 với hằng số thời gian `nav.fuse.head_tau_s`, độ lệch chuẩn dừng `nav.fuse.head_sigma_deg`. Quay đầu nhìn rồi quay
-  lại thì chỉ nằm ở δ; rẽ thật thì sau vài giây chuyển sang hướng đi. Lúc bắt đầu đi, δ về 0 với độ chắc rộng.
+- Độ xoay của lô ấy vào cả δ: quay đầu nhìn rồi quay lại thì chỉ nằm ở δ. δ trở về 0 với hằng số thời gian
+  `nav.fuse.head_tau_s`, độ lệch chuẩn dừng `nav.fuse.head_sigma_deg`, tức hướng đi theo dần hướng đầu: rẽ thật thì sau vài
+  giây chuyển sang hướng đi. Lúc bắt đầu đi, δ về 0 với độ chắc rộng.
+- Khe mẫu: ψ và δ cùng nới (`nav.fuse.gap_yaw_dps` × độ dài khe)², vì đầu có thể đã quay trong khe.
 - `RIDE`: vị trí dời v × thời gian theo hướng ψ − δ; v đi ngẫu nhiên theo gia tốc `nav.fuse.ride_accel_cm_s2`.
-- `MOVE`: vị trí không dời theo hướng nào, vì mũ bế trên tay không nhìn về hướng đi: nó chỉ trôi rộng ra theo tốc độ GPS,
-  không dưới `nav.fuse.move_speed_cm_s`, và bản GPS kéo nó về.
-- `STAND`: vị trí trôi rất chậm, `nav.fuse.stand_drift_cm_s`. `STILL`: vị trí đứng im, v = 0.
-- bE, bN là quá trình Gauss–Markov: hằng số thời gian `nav.fuse.gps_bias_tau_s`, độ lệch chuẩn `nav.fuse.gps_bias_sigma_cm`. Nhờ
-  đó lỗi chậm của GPS (như trôi 19 m trong 10 phút, §3.19) không kéo vị trí đang đứng, và độ chắc báo ra không quá tự tin.
+- **Vận tốc GPS ổn định:** `nav.fuse.velocity_fixes` bản liền nhau trong chừng ấy giây, mỗi bản từ `nav.motion.move_cm_s`, hướng
+  đi lệch hướng của bản mới nhất trong `nav.motion.ride_course_deg`. Vận tốc cũ hơn `nav.fuse.fused_s` thì bỏ.
+- `MOVE`, `STAND` và lúc mất IMU: có vận tốc GPS ổn định thì vị trí dời theo nó, nhiễu `nav.fuse.speed_sigma_cm_s`. Mũ bế trên
+  tay không nhìn về hướng đi, nên hướng là của GPS. Ở `STAND` đó là xe vừa chạy hay mũ vừa bế lên, chưa kịp thành `RIDE` hay
+  `MOVE`: không dời theo thì quãng ấy bị coi là lỗi chậm của GPS.
+- Không có vận tốc ổn định: `MOVE` và lúc mất IMU chỉ trôi rộng ra theo tốc độ GPS, không dưới `nav.fuse.move_speed_cm_s`, và
+  bản GPS kéo vị trí về; `STAND` trôi rất chậm, `nav.fuse.stand_drift_cm_s`. `STILL`: vị trí đứng im, v = 0.
+- **Mất IMU:** không mẫu nào suốt `nav.imu.fail_s` thì người gọi gọi `dsp_nav_imu_lost` mỗi nhịp thay cho mẫu. Hướng thành chưa
+  biết tới hướng đi GPS kế; trạng thái vắng. IMU về thì tư thế cân lại, đếm bước bắt đầu lại, trạng thái là `STAND`.
+- bE, bN là quá trình Gauss–Markov: hằng số thời gian `nav.fuse.gps_bias_tau_s`, độ lệch chuẩn `nav.fuse.gps_bias_sigma_cm` nhân
+  căn hệ số lỗi chậm (dưới). Nhờ đó lỗi chậm của GPS (như trôi 19 m trong 10 phút, §3.19) không kéo vị trí đang đứng, và độ
+  chắc báo ra không quá tự tin.
 
 Phép đo, mỗi `RMC` cờ `A` qua cổng vệ tinh và HDOP của §3.19:
 - **Vị trí:** đo (E + bE, N + bN). Nhiễu trắng = `nav.fuse.gps_white_cm` × HDOP, không dưới `nav.fuse.gps_white_min_cm`.
@@ -3181,13 +3201,18 @@ Phép đo, mỗi `RMC` cờ `A` qua cổng vệ tinh và HDOP của §3.19:
     đặt về cuối đường, và từ `nav.motion.ride_cm_s` trở lên thì tốc độ và hướng đi cũng lấy theo nó.
 
 Thời gian và lịch sử:
-- **Trễ cố định `nav.fuse.lag_ms`.** Bước, lô xoay, bản GPS và lần đổi trạng thái xếp theo giờ của chúng, và chỉ vào bộ lọc khi
-  cũ hơn trễ ấy, vì `RMC` tới sau giờ đo của nó tới hơn 1 s.
+- **Trễ cố định `nav.fuse.lag_ms`.** Bước, lô xoay, khe, bản GPS và lần đổi trạng thái xếp theo giờ của chúng, và chỉ vào bộ lọc
+  khi cũ hơn trễ ấy:
+  - `RMC` tới sau giờ đo của nó tới hơn 1 s;
+  - nhịp đi chỉ được nhận ở bước thứ `nav.steps.confirm`, chậm nhất ~2,6 s sau bước đầu (đi chậm). Các bước bù phải vào bộ lọc
+    trước những bản GPS cùng lúc, không thì quãng đã đi bị coi là lỗi chậm của GPS và dính lại cả chặng.
   - Giờ của một bản GPS là giờ UTC của nó đổi ra `esp_timer` qua độ lệch của `sys_time`. Chưa có giờ thì lấy lúc nghe trừ
     `nav.fuse.fix_latency_ms`.
   - Vị trí "bây giờ" là trạng thái trễ cộng các bước và lô xoay mới hơn, không sửa.
-- **Lịch sử:** vòng `nav.fuse.history_s` giây, mỗi 100 ms một bản của trạng thái trễ (vị trí, hiệp phương sai vị trí, trạng
-  thái, hướng). `dsp_nav_place_at` trả vị trí ở một lúc đã qua: từ lịch sử khi lúc ấy đã qua trễ, không thì như "bây giờ".
+- **Lịch sử:** hai vòng `nav.fuse.history_s` giây, mỗi 100 ms một bản: của trạng thái trễ, và của vị trí "bây giờ".
+  `dsp_nav_place_at` trả vị trí ở một lúc đã qua: từ vòng trễ khi lúc ấy đã qua trễ, không thì từ vòng "bây giờ".
+- **Lần dừng:** một lần `STILL` hay `STAND` trên giờ trễ đóng lại bằng vị trí trễ ngay trước khi nó hết, vị trí đã gom mọi bản
+  GPS của lần ấy. `dsp_nav_get` báo lần dừng vừa đóng (đầu, cuối, vị trí, độ chắc): đó là điểm đóng của vết đi (dưới).
 - **Khởi đầu:** chưa có GPS thì chưa có vị trí; đếm bước, trạng thái và góc máy ảnh vẫn chạy. Bản GPS đầu đặt vị trí với độ
   chắc theo HDOP. ψ chưa biết (σ 180°) tới khi có hướng đi GPS. bψ bắt đầu từ 0 với σ `nav.fuse.yaw_bias_sigma0_dps`.
 - **Mất GPS:**
@@ -3196,17 +3221,21 @@ Thời gian và lịch sử:
 - **Độ cao:** bộ lọc một chiều riêng trên độ cao `GGA` (ô 9). Nhiễu quá trình theo trạng thái như vị trí; nhiễu đo bằng
   `nav.fuse.alt_sigma_factor_e1` / 10 lần nhiễu ngang.
 - **Độ chắc báo ra:** bán kính 68% = 1,51 × căn trị riêng lớn nhất của hiệp phương sai vị trí cộng một sàn, đúng nghĩa
-  "accuracy" của Android. Sàn bằng `nav.fuse.accuracy_floor_cm` × HDOP × căn hệ số nhiễu: lỗi chậm của GPS ở một chỗ đứng gần
-  như không đổi, trung bình bao lâu cũng không bỏ được, nên không bộ lọc nào báo chắc hơn nó.
-- **Nhiễu GPS tự cỡ:** nhiễu trắng và lỗi chậm của GPS nhân với một hệ số, theo trung bình trượt của độ lệch chuẩn hoá (NIS)
-  của các bản vị trí (`nav.fuse.nis_alpha`), kẹp trong 1–`nav.fuse.nis_scale_max`: trời thoáng và sát cửa sổ khác nhau cả chục
-  lần, không đặt trước được.
+  "accuracy" của Android. Sàn bằng `nav.fuse.accuracy_floor_cm` × HDOP × căn hệ số lỗi chậm: lỗi chậm của GPS ở một chỗ đứng
+  gần như không đổi, trung bình bao lâu cũng không bỏ được, nên không bộ lọc nào báo chắc hơn nó.
+- **Nhiễu GPS tự cỡ:** trời thoáng và sát cửa sổ khác nhau cả chục lần, không đặt trước được.
+  - Hệ số nhiễu: phương sai nhiễu trắng nhân với hệ số theo trung bình trượt của độ lệch chuẩn hoá (NIS) của các bản vị trí
+    (`nav.fuse.nis_alpha`), kẹp trong `nav.fuse.nis_scale_min`–`nav.fuse.nis_scale_max`.
+  - Tốc độ giả lúc nghỉ: module nằm trong sóng dội báo tốc độ cả khi đứng im, và lỗi chậm của nó lớn theo. Trung bình bình
+    phương tốc độ GPS lúc nghỉ (`STILL`, `STAND` đã `nav.motion.stand_s` không bước, không có vận tốc ổn định), lấy căn, chia
+    `nav.fuse.fake_speed_cm_s`, là một hệ số thứ hai. Lúc đi nó nhạt dần theo `nav.fuse.gps_bias_tau_s`.
+  - Hệ số lỗi chậm, nhân phương sai của bE, bN và sàn của độ chắc, là hệ số lớn hơn trong hai, không quá `nav.fuse.nis_scale_max`.
 
 **Hợp đồng của `dsp_nav`.**
 - Thuần, như mọi `dsp_*` (§4.5.3): không FreeRTOS, không log, không cấp bộ nhớ. Người gọi cấp vùng làm việc
   `dsp_nav_workspace_bytes()`, `svc_sensors` để ở PSRAM.
-- Các hàm: `dsp_nav_init`, `dsp_nav_feed_imu` (mẫu thô kèm giờ, hay dấu khe), `dsp_nav_feed_fix` (bản GPS kèm giờ đo),
-  `dsp_nav_get` (vị trí bây giờ), `dsp_nav_place_at`, `dsp_nav_imu_lost`.
+- Các hàm: `dsp_nav_init`, `dsp_nav_feed_imu` (mẫu thô kèm giờ và dấu khe), `dsp_nav_feed_fix` (bản GPS kèm giờ đo),
+  `dsp_nav_get` (vị trí bây giờ, lần dừng vừa đóng), `dsp_nav_place_at`, `dsp_nav_imu_lost` (mỗi nhịp khi mất IMU).
 - Python soi gương ở `ml/src/srpipe/dsp/nav/`, float32, vòng lặp viết như C (numba). Bản C khớp bản ấy trong ngưỡng của
   `contracts/golden/nav/tolerance.yaml`, và mọi quyết định rời rạc (bước, trạng thái, nhận hay bỏ bản GPS) phải khớp đúng.
 
@@ -3273,20 +3302,27 @@ Thời gian và lịch sử:
   - bế mũ trên tay;
   - khởi động lúc đang đi; khởi động trong nhà rồi ra ngoài;
   - không IMU, IMU đứt giữa chừng, FIFO tràn, va mạnh làm bão hoà.
-- `ml/src/srpipe/metrics/nav.py` chấm:
-  - sai số ngang (trung bình, 68%, 95%, lớn nhất), sai số vị trí ảnh lúc dừng;
-  - bảng nhầm trạng thái; độ trễ nhận đi và nhận dừng;
-  - sai số hướng; số lần báo đi nhầm lúc đứng;
-  - độ chắc báo ra có đúng không: phần sai số nằm trong bán kính 68%.
-- Mức đạt trên cảnh, đều 🔬 tới khi đo thật:
-  - đứng 2 giờ: 0 lần báo đi nhầm;
-  - ảnh lúc dừng: sai không quá sai của trung bình GPS cả lần dừng;
-  - nhận đi trong 3 bước, nhận dừng trong 2 s;
-  - quay đầu ±60° không bẻ vết quá 2 m;
-  - mất GPS 60 s lúc đi: sai thêm không quá 5% quãng;
-  - nhận `RIDE` trong 5 s, không đếm bước nào trên xe máy;
-  - 55–80% sai số nằm trong bán kính 68%;
-  - khởi động lúc đang đi: hướng đúng trong 60 s khi GPS tốt.
+- `ml/src/srpipe/metrics/nav.py` chấm chuỗi như `do_task` chạy nó (mẫu, khe, nhịp khi mất IMU, bản GPS lúc nghe):
+  - sai số ngang (trung bình, 68%, 95%, lớn nhất);
+  - ảnh lúc dừng: vị trí của bản ghi, thay bằng vị trí đóng của lần dừng khi chắc hơn như `api` làm, so với sai số của trung
+    bình GPS cả lần dừng;
+  - bảng nhầm trạng thái; số bước tới lúc nhận đi; độ trễ nhận dừng; độ trễ nhận `RIDE` từ lúc xe qua `nav.motion.ride_cm_s`;
+  - số bước đếm trên xe; số bước tìm được so với số bước có IMU nghe;
+  - sai thêm của mỗi lần mất GPS lúc đi, chia quãng đã đi trong lúc mất;
+  - hướng máy ảnh khi khởi động lúc đang đi; độ bẻ vết khi quay đầu, so với chính cảnh ấy không quay đầu (cùng GPS, cùng nhiễu);
+  - số lần báo đi nhầm: một trạng thái đi bắt đầu lúc người đang nghỉ (nhận dừng muộn không tính);
+  - phần sai số nằm trong bán kính 68%, gộp mọi cảnh: một cảnh chỉ có vài lần rút lỗi chậm của GPS.
+- Mức đạt trên cảnh nằm ở `nav.accept`, đều 🔬 tới khi đo thật. `make nav-scenes` chạy mọi cảnh, in từng mức đạt hay trượt:
+  - cảnh nghỉ, kể cả đứng 2 giờ sát cửa sổ: `nav.accept.false_moves` lần báo đi nhầm;
+  - ảnh lúc dừng, trung bình trên mọi ảnh: sai không quá trung bình sai của trung bình GPS các lần dừng cộng
+    `nav.accept.photo_margin_cm`. Từng ảnh thì không bộ lọc nào bảo đảm được, vì lỗi chậm không tách khỏi vị trí;
+  - nhận đi ở bước `nav.accept.start_steps`, nhận dừng trong `nav.accept.stop_s`;
+  - quay đầu ±60° không bẻ vết quá `nav.accept.look_bend_cm`;
+  - mất GPS từ `nav.accept.outage_s` lúc đi: sai thêm không quá `nav.accept.outage_drift_pct` quãng;
+  - nhận `RIDE` trong `nav.accept.ride_s`, `nav.accept.ride_steps` bước trên xe;
+  - `nav.accept.r68_min_pct`–`nav.accept.r68_max_pct` sai số nằm trong bán kính 68%, gộp từ `nav.accept.r68_min_s` giây;
+  - khởi động lúc đang đi: hướng máy ảnh sai không quá `nav.accept.heading_deg` (p95) từ `nav.accept.heading_s`;
+  - số bước lệch không quá `nav.accept.steps_pct`.
 - Trên dữ liệu thật: lượt đi và lượt ngồi xe của chủ repo, nhật ký thô bật. Mốc so là vết điện thoại và các điểm dừng đánh dấu
   trên bản đồ. `ml/src/srpipe/scenes/navlog.py` phát lại và chấm như trên; số vào `measurements/board_c.md`.
 - Board:
