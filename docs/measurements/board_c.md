@@ -848,34 +848,41 @@ sát cửa sổ, chưa lượt nào đi thật.
   nằm sau cửa sổ, chỉ thấy một phần trời.
 - Còn: đi thật ngoài trời để đo lúc bắt đầu đi và lúc đứng lại (chủ repo); anten ra chỗ thấy trời rồi đo lại tiêu chí 10 m 🔬.
 
-### 4.32 Ngưỡng đầu của kiểm ảnh vừa chụp, đo trên 58 ảnh thật (E15-T47, 09/12)
+### 4.32 Ngưỡng của kiểm ảnh vừa chụp, đo trên ảnh thật như board thấy (E15-T47, 09/12)
 
-Mọi lần chụp của board C trên hệ web đến 09/12 (58 ảnh đầy đủ 2560 × 1920, chép từ bucket `captures`), giải gần đúng như
-board giải cho `detect`: thu 1:5 bằng trung bình khối rồi xoay một phần tư theo chiều kim đồng hồ, ra 384 × 512
-(`python -m srpipe.tasks.detect.postproc.quality measure <thư mục>`). `esp_new_jpeg` là thư viện đóng, không chạy trên máy
-tính, nên số của board có thể lệch; cách thu bằng trung bình khối mịn hơn mọi cách thu khác, nên độ nét trên board chỉ có thể
-cao hơn và ngưỡng mờ dưới đây nghiêng về ít báo nhầm 🔬. Khung lấy từ bảng `Detection` của chính các lần chụp ấy.
+**Cách board thu ảnh cho `detect`.** Ba ảnh board C chấm trên 0.1.13 (B341_000001 đến 000003) cùng ảnh đầy đủ 2560 × 1920 của
+chúng cho biết bước thu 1:5 của `esp_new_jpeg` là lấy điểm gần nhất, không làm mịn: giải đủ khung trên máy tính rồi lấy cứ 5
+điểm một (`python -m srpipe.tasks.detect.postproc.quality measure <thư mục>`) cho ra số của board, còn thu bằng trung bình khối
+cho độ nét chỉ bằng nửa.
 
-| Số đo | Thấp nhất | p10 | p50 | p90 | Cao nhất |
-|---|---|---|---|---|---|
-| Độ sáng trung bình | 31 | 36 | 125 | 129 | 132 |
-| Phần nghìn điểm cháy (Y ≥ 250) | 0 | 1 | 13 | 17 | 50 |
-| Độ nét (phương sai Laplacian) | 63 | 74 | 126 | 668 | 726 |
+| Ảnh | Board: độ sáng / cháy ‰ / độ nét | Lấy điểm gần nhất | Trung bình khối 5 × 5 |
+|---|---|---|---|
+| 000001, người ngồi gần | 127 / 14 / 204 | 127 / 14 / 201 | 127 / 13 / 115 |
+| 000002, người ngồi gần | 128 / 14 / 202 | 129 / 14 / 201 | 129 / 13 / 112 |
+| 000003, ngón tay che ống kính | 142 / 0 / 37 | 142 / 0 / 39 | 142 / 0 / 20 |
 
-- Độ sáng chia hai cụm: 7 ảnh phòng tối 31–36, nhìn gần như đen; ảnh tối nhất còn xem rõ người là 73, mọi ảnh khác từ 84.
-  Ảnh tối lại có độ nét 600–712, cao nhất cả bộ: nhiễu sọc ở độ lợi cao trông như chi tiết. Vì thế `DARK` xét trước và chặn
-  `BLURRY`.
-- Không ảnh nào mờ hay chói thật. Làm mờ Gauss sáu ảnh tốt trên khung 5 MP: σ 3 điểm còn 19–59, σ 6 điểm (ảnh mềm rõ) còn
-  5–9, σ 10 còn 2–3; ảnh tốt thấp nhất 63.
+**58 ảnh cũ** (mọi lần chụp của board C trên hệ web đến 09/12, chép từ bucket `captures`), đo như board thấy:
+
+| Số đo | Thấp nhất | p10 | p50 | Cao nhất |
+|---|---|---|---|---|
+| Độ sáng trung bình | 31 | 36 | 125 | 132 |
+| Phần nghìn điểm cháy (Y ≥ 250) | 0 | 1 | 13 | 50 |
+| Độ nét, ảnh đủ sáng | 128 | 149 | — | — |
+| Độ nét, cả 58 | 128 | 150 | 234 | 3 679 |
+
+- Độ sáng chia hai cụm: 7 ảnh phòng tối 31–36, nhìn gần như đen; ảnh tối nhất còn xem rõ người là 73, mọi ảnh khác từ 84. Ảnh
+  tối có độ nét cao nhất cả bộ, vì nhiễu sọc ở độ lợi cao trông như chi tiết, nên `DARK` xét trước và chặn `BLURRY`.
+- Không ảnh cũ nào mờ hay chói thật. Làm mờ Gauss sáu ảnh tốt trên khung 5 MP rồi đo như board: σ 2 điểm 45–106, σ 3 23–55,
+  σ 4 13–30, σ 6 5–11; làm rung ngang 10 điểm 51–121, 20 điểm 22–74, 40 điểm 10–50.
 - Khung lớn nhất của mỗi ảnh: hai người ở xa phủ 9 và 12 phần nghìn; vật nhỏ chạm mép (xe 36, ghế 45 và 60); còn lại từ 110
-  phần nghìn, nhiều người và bàn chạm mép mà phủ 110–367 phần nghìn, tức vật lớn nằm một phần ngoài ảnh, chuyện thường của
-  board đặt trên bàn.
+  phần nghìn, nhiều người và bàn chạm mép mà phủ 110–367, tức vật lớn nằm một phần ngoài ảnh, chuyện thường của board đặt
+  trên bàn.
 
-Ngưỡng đầu ở `vision.yaml` mục `quality`: `dark_mean_max` 50, `bright_level` 250, `bright_share_max_permille` 300, `sharp_min`
-12, `small_area_min_permille` 15, `edge_px` 2, `cut_area_max_permille` 100. Trên 58 ảnh, 20 ảnh chưa đạt: `NOTHING` 11 (model
-COCO không thấy gì trên tường, trần, túi nhựa), `DARK` 7, `CUT` 3, `SMALL` 2, không `BLURRY`, không `BRIGHT`. Ba luật theo
-`detect` bật cho mọi model theo chủ repo; tỉ lệ `NOTHING` sẽ đổi khi model học đúng vật cần chụp. Còn: số đo của board trên
-ảnh mờ, tối, xa thật để chỉnh lại ngưỡng 🔬.
+Ngưỡng ở `vision.yaml` mục `quality`: `dark_mean_max` 50, `bright_level` 250, `bright_share_max_permille` 300, `sharp_min` 60
+(ảnh tốt thấp nhất 128, gấp đôi; bắt mờ từ σ 3, rung mạnh và ảnh ngón tay che), `small_area_min_permille` 15, `edge_px` 2,
+`cut_area_max_permille` 100. Trên 58 ảnh cũ, 20 ảnh chưa đạt: `NOTHING` 11 (model COCO không thấy gì trên tường, trần, túi
+nhựa), `DARK` 7, `CUT` 3, `SMALL` 2, không `BLURRY`, không `BRIGHT`. Ba luật theo `detect` bật cho mọi model theo chủ repo; tỉ
+lệ `NOTHING` sẽ đổi khi model học đúng vật cần chụp. Thời gian chấm trên chip nằm ở `checkMs` của mỗi bản ghi từ 0.1.14.
 
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 

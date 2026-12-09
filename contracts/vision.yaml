@@ -30,7 +30,7 @@ quality: # the check of a picture just taken, on the frame detect ran on (KEHOAC
   dark_mean_max: 50 # mean luma under this: DARK; dark-room shots read 31-36, a dim but usable one 73
   bright_level: 250 # luma from this up counts as blown
   bright_share_max_permille: 300 # blown pixels over this share: BRIGHT
-  sharp_min: 12 # Laplacian variance under this, when not DARK: BLURRY; sound shots 63 up, a 6 px blur 5-9
+  sharp_min: 60 # Laplacian variance under this, when not DARK: BLURRY; sound shots 128 up, a 3 px blur 23-55
   small_area_min_permille: 15 # detect's biggest box under this share of the picture: SMALL
   edge_px: 2 # a box this close to a border touches it
   cut_area_max_permille: 100 # a box touching a border and under this share: CUT; big ones in part are fine

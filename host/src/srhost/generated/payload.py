@@ -217,6 +217,7 @@ class Quality(TypedDict):
     brightPermille: int
     sharpness: int
     mainPermille: NotRequired[int]
+    checkMs: NotRequired[int]
 
 
 
@@ -998,7 +999,8 @@ SCHEMAS: dict[str, dict] = {
      'title': 'quality',
      'description': 'The check of a picture just taken, on the frame detect ran on (KEHOACH 3.19): whether it '
                     "falls short, why, in the rules' order, and its numbers. mainPermille is the share of the "
-                    "picture detect's biggest box covers, absent with no box or no detect.",
+                    "picture detect's biggest box covers, absent with no box or no detect; checkMs is how long the "
+                    'check took on the board, absent from firmware before 0.1.14.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['ok', 'reasons', 'brightness', 'brightPermille', 'sharpness'],
@@ -1012,7 +1014,8 @@ SCHEMAS: dict[str, dict] = {
                     'brightness': {'type': 'integer', 'minimum': 0, 'maximum': 255},
                     'brightPermille': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
                     'sharpness': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
-                    'mainPermille': {'type': 'integer', 'minimum': 0, 'maximum': 1000}}},
+                    'mainPermille': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
+                    'checkMs': {'type': 'integer', 'minimum': 0, 'maximum': 65535}}},
     'sensors': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/sensors',
      'title': 'sensors',

@@ -2877,7 +2877,9 @@ typedef struct {
     uint16_t bright_permille;
     uint32_t sharpness;
     uint16_t main_permille;
+    uint16_t check_ms;
     bool has_main_permille;
+    bool has_check_ms;
 } quality_t;
 
 /** Fill out from a parsed quality object, checking type, range, enum and size.
@@ -2935,6 +2937,14 @@ static inline bool quality_from_json(const cJSON *root, quality_t *out)
         out->main_permille = (uint16_t) item->valuedouble;
         out->has_main_permille = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "checkMs");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 65535.0) { return false; }
+        out->check_ms = (uint16_t) item->valuedouble;
+        out->has_check_ms = true;
+    }
     return true;
 }
 
@@ -2957,6 +2967,9 @@ static inline cJSON *quality_to_json(const quality_t *in)
     cJSON_AddNumberToObject(root, "sharpness", (double) in->sharpness);
     if (in->has_main_permille) {
         cJSON_AddNumberToObject(root, "mainPermille", (double) in->main_permille);
+    }
+    if (in->has_check_ms) {
+        cJSON_AddNumberToObject(root, "checkMs", (double) in->check_ms);
     }
     return root;
 }
@@ -2987,10 +3000,14 @@ static inline void quality_write(const quality_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "mainPermille");
         gen_json_int(out, (int64_t) in->main_permille);
     }
+    if (in->has_check_ms) {
+        gen_json_key(out, &first, "checkMs");
+        gen_json_int(out, (int64_t) in->check_ms);
+    }
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_QUALITY_TEXT_MAX_BYTES 166 // no string escaped
+#define GEN_QUALITY_TEXT_MAX_BYTES 182 // no string escaped
 
 typedef struct {
     bool has_fix;
@@ -3641,7 +3658,7 @@ static inline void record_write(const record_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_RECORD_TEXT_MAX_BYTES 4723 // no string escaped
+#define GEN_RECORD_TEXT_MAX_BYTES 4739 // no string escaped
 
 typedef enum {
     RECORDER_ANSWER_OP_ADD = 0,
