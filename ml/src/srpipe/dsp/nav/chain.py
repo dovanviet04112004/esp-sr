@@ -201,7 +201,8 @@ class Chain:
         elif kind == STEP:
             step: Step = payload
             fuse.step(step.length_m)
-            self.last_step_speed = step.length_m * step.cadence_hz
+            if lagged:
+                self.last_step_speed = step.length_m * step.cadence_hz
         elif kind == GAP:
             fuse.gap(payload)
         elif kind == LOST:

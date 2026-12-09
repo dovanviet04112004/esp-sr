@@ -7,6 +7,7 @@ as a compass reads them.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -99,10 +100,11 @@ class Attitude:
         if sin_angle < f32(1e-6):
             self.q = np.array([1.0, 0.0, 0.0, 0.0] if cos_angle > 0 else [0.0, 1.0, 0.0, 0.0], dtype=f32)
             return
-        angle = np.arctan2(sin_angle, cos_angle).astype(f32)
-        half_sin = np.sin(angle * HALF, dtype=f32) / sin_angle
+        # Transcendentals run in double and round once, as attitude.c calls atan2, sin and cos.
+        angle = f32(math.atan2(float(sin_angle), float(cos_angle)))
+        half_sin = f32(math.sin(float(angle * HALF))) / sin_angle
         self.q = np.array(
-            [np.cos(angle * HALF, dtype=f32), axis[0] * half_sin, axis[1] * half_sin, axis[2] * half_sin], dtype=f32
+            [f32(math.cos(float(angle * HALF))), axis[0] * half_sin, axis[1] * half_sin, axis[2] * half_sin], dtype=f32
         )
 
     def _turn(self, rate: np.ndarray) -> None:
@@ -170,7 +172,7 @@ class Attitude:
 
 def camera_angles(up: np.ndarray, axis: np.ndarray, image_up: np.ndarray) -> tuple[np.float32, np.float32]:
     """Pitch of the optical axis above the horizon and roll of the picture about it, both in degrees (KEHOACH 3.20)."""
-    pitch = np.arcsin(np.clip(_dot(axis, up), -ONE, ONE), dtype=f32) / DEG
+    pitch = f32(math.asin(float(np.clip(_dot(axis, up), -ONE, ONE)))) / DEG
     level = up - _dot(up, axis) * axis
-    roll = np.arctan2(_dot(_cross(image_up, level), axis), _dot(image_up, level)).astype(f32) / DEG
+    roll = f32(math.atan2(float(_dot(_cross(image_up, level), axis)), float(_dot(image_up, level)))) / DEG
     return f32(pitch), f32(roll)

@@ -99,8 +99,15 @@ class Steps:
         gaps = self._intervals()
         if len(gaps) < self.confirm - 1:
             return False
-        mean = sum(gaps) / len(gaps)
-        spread = math.sqrt(sum((g - mean) ** 2 for g in gaps) / len(gaps))
+        # Plain running sums in order: Python's sum() compensates, steps.c does not.
+        total = 0.0
+        for g in gaps:
+            total += g
+        mean = total / len(gaps)
+        square = 0.0
+        for g in gaps:
+            square += (g - mean) * (g - mean)
+        spread = math.sqrt(square / len(gaps))
         return mean > 0 and spread / mean < self.cv_max
 
     def _accept(self, t_s: float) -> list[Step]:
@@ -248,7 +255,7 @@ class MotionState:
         first, last = window[0], window[-1]
         span = last.t_s - first.t_s
         de, dn = last.east_m - first.east_m, last.north_m - first.north_m
-        travelled = math.hypot(de, dn)
+        travelled = math.sqrt(de * de + dn * dn)
         if span <= 0 or travelled < self.ride_share * speeds[len(speeds) // 2] * span:
             return False
         bearing = math.degrees(math.atan2(de, dn)) % 360.0
@@ -276,7 +283,7 @@ class MotionState:
             sorted(f.north_m for f in window[-third:])[third // 2],
         )
         de, dn = tail[0] - head[0], tail[1] - head[1]
-        travelled = math.hypot(de, dn)
+        travelled = math.sqrt(de * de + dn * dn)
         if travelled <= self.move_m:
             return False
         speeds = sorted(f.speed_m_s for f in window if f.speed_m_s is not None)

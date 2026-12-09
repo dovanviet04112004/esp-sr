@@ -9,6 +9,7 @@ import math
 from collections import deque
 from dataclasses import dataclass
 
+import numba
 import numpy as np
 
 from srpipe.dsp.nav import NavConfig
@@ -28,6 +29,94 @@ E7 = 1e7
 def wrap(angle: float) -> float:
     """An angle in (-pi, pi]."""
     return (angle + math.pi) % (2.0 * math.pi) - math.pi
+
+
+@numba.njit(cache=True)
+def _product(a: np.ndarray, b: np.ndarray, b_transposed: bool) -> np.ndarray:
+    """a times b, or times b transposed, each float32 sum from 0 in index order as fuse.c runs it."""
+    rows, inner = a.shape
+    cols = b.shape[0] if b_transposed else b.shape[1]
+    out = np.empty((rows, cols), dtype=np.float32)
+    for i in range(rows):
+        for j in range(cols):
+            acc = np.float32(0.0)
+            for k in range(inner):
+                acc = acc + a[i, k] * (b[j, k] if b_transposed else b[k, j])
+            out[i, j] = acc
+    return out
+
+
+@numba.njit(cache=True)
+def _symmetric(m: np.ndarray) -> np.ndarray:
+    n = m.shape[0]
+    out = np.empty((n, n), dtype=np.float32)
+    for i in range(n):
+        for j in range(n):
+            out[i, j] = (m[i, j] + m[j, i]) * np.float32(0.5)
+    return out
+
+
+@numba.njit(cache=True)
+def _propagated(jac: np.ndarray, cov: np.ndarray, noise: np.ndarray) -> np.ndarray:
+    full = _product(_product(jac, cov, False), jac, True)
+    for i in range(full.shape[0]):
+        for j in range(full.shape[1]):
+            full[i, j] = full[i, j] + noise[i, j]
+    return _symmetric(full)
+
+
+@numba.njit(cache=True)
+def _inverse(m: np.ndarray) -> np.ndarray:
+    """The inverse of a 1x1 or 2x2 float32 matrix, worked in double and rounded once."""
+    out = np.empty(m.shape, dtype=np.float32)
+    if m.shape[0] == 1:
+        out[0, 0] = np.float32(1.0 / np.float64(m[0, 0]))
+        return out
+    a, b = np.float64(m[0, 0]), np.float64(m[0, 1])
+    c, d = np.float64(m[1, 0]), np.float64(m[1, 1])
+    det = a * d - b * c
+    out[0, 0], out[0, 1] = np.float32(d / det), np.float32(-b / det)
+    out[1, 0], out[1, 1] = np.float32(-c / det), np.float32(a / det)
+    return out
+
+
+@numba.njit(cache=True)
+def _updated(x: np.ndarray, cov: np.ndarray, obs: np.ndarray, y: np.ndarray, obs_var: np.ndarray, gate: np.float32):
+    """The Kalman update of one measurement through its Mahalanobis gate: kept, its squared distance, x, cov."""
+    m = obs.shape[0]
+    innov = _product(_product(obs, cov, False), obs, True)
+    for r in range(m):
+        for c in range(m):
+            innov[r, c] = innov[r, c] + obs_var[r, c]
+    inv = _inverse(innov)
+    d2 = np.float32(0.0)
+    for c in range(m):
+        acc = np.float32(0.0)
+        for r in range(m):
+            acc = acc + y[r] * inv[r, c]
+        d2 = d2 + acc * y[c]
+    if np.float64(d2) > np.float64(gate):
+        return False, d2, x, cov
+    gain = _product(_product(cov, obs, True), inv, False)
+    n = x.shape[0]
+    moved = np.empty(n, dtype=np.float32)
+    keep = np.empty((n, n), dtype=np.float32)
+    for i in range(n):
+        acc = np.float32(0.0)
+        for c in range(m):
+            acc = acc + gain[i, c] * y[c]
+        moved[i] = x[i] + acc
+        for j in range(n):
+            acc = np.float32(0.0)
+            for c in range(m):
+                acc = acc + gain[i, c] * obs[c, j]
+            keep[i, j] = (np.float32(1.0) if i == j else np.float32(0.0)) - acc
+    full = _product(_product(keep, cov, False), keep, True)
+    spread = _product(_product(gain, obs_var, False), gain, True)
+    for i in range(n):
+        for j in range(n):
+            full[i, j] = full[i, j] + spread[i, j]
+    return True, d2, moved, _symmetric(full)
 
 
 @dataclass(frozen=True)
@@ -155,8 +244,7 @@ class Fuse:
         self.cov[BPSI, BPSI] = self.yaw_bias_sigma0 * self.yaw_bias_sigma0
 
     def _propagate(self, jac: np.ndarray, noise: np.ndarray) -> None:
-        self.cov = (jac @ self.cov @ jac.T + noise).astype(f32)
-        self.cov = ((self.cov + self.cov.T) * f32(0.5)).astype(f32)
+        self.cov = _propagated(jac, self.cov, noise)
 
     def _carried_by(self, motion: Motion | None) -> tuple[float, float] | None:
         # A carry, a lost IMU, or a vehicle pulling away ahead of RIDE move with the receiver's own velocity.
@@ -235,7 +323,8 @@ class Fuse:
         """Samples were lost for gap_s: the head may have turned meanwhile."""
         if self.placed:
             # Like any turn, a hidden one belongs to the head until the offset hands it over.
-            hidden = (self.gap_yaw * f32(gap_s)) ** 2
+            turned = self.gap_yaw * f32(gap_s)
+            hidden = turned * turned
             for a, b in ((PSI, PSI), (DEL, DEL), (PSI, DEL), (DEL, PSI)):
                 self.cov[a, b] = self.cov[a, b] + hidden
 
@@ -279,8 +368,10 @@ class Fuse:
         jac = np.eye(STATES, dtype=f32)
         jac[E, PSI], jac[E, DEL], jac[E, S] = d * cos_t, -d * cos_t, f32(length_m) * sin_t
         jac[N, PSI], jac[N, DEL], jac[N, S] = -d * sin_t, d * sin_t, f32(length_m) * cos_t
-        along = (self.step_len_sigma * d) ** 2
-        across = (self.step_dir_sigma * d) ** 2
+        along = self.step_len_sigma * d
+        along = along * along
+        across = self.step_dir_sigma * d
+        across = across * across
         noise = np.zeros((STATES, STATES), dtype=f32)
         noise[E, E] = along * sin_t * sin_t + across * cos_t * cos_t
         noise[N, N] = along * cos_t * cos_t + across * sin_t * sin_t
@@ -292,51 +383,51 @@ class Fuse:
     def _update(
         self, obs: np.ndarray, y: np.ndarray, obs_var: np.ndarray, gate: np.float32, nis: list | None = None
     ) -> bool:
-        innov = (obs @ self.cov @ obs.T + obs_var).astype(f32)
-        innov_inv = np.linalg.inv(innov.astype(np.float64)).astype(f32)
-        d2 = float(y @ innov_inv @ y)
+        kept, d2, self.x, self.cov = _updated(self.x, self.cov, obs, y, obs_var, f32(gate))
         if nis is not None:
-            nis.append(d2)
-        if d2 > float(gate):
-            return False
-        gain = (self.cov @ obs.T @ innov_inv).astype(f32)
-        self.x = (self.x + gain @ y).astype(f32)
-        keep = (np.eye(STATES, dtype=f32) - gain @ obs).astype(f32)
-        self.cov = (keep @ self.cov @ keep.T + gain @ obs_var @ gain.T).astype(f32)
-        self.cov = ((self.cov + self.cov.T) * f32(0.5)).astype(f32)
-        return True
+            nis.append(float(d2))
+        return bool(kept)
 
     def _reinit(self, fix_t: float, east: float, north: float, sigma: np.float32) -> bool:
         self.rejected = [r for r in self.rejected if fix_t - r[0] <= self.reinit_s]
         self.rejected.append((fix_t, east, north))
         if len(self.rejected) < self.reinit_count:
             return False
-        ts = np.array([r[0] for r in self.rejected])
-        es = np.array([r[1] for r in self.rejected])
-        ns = np.array([r[2] for r in self.rejected])
         # A straight line at a steady speed through the refused fixes: standing still is the line of speed 0.
-        tm = ts - ts.mean()
-        span = float(tm @ tm)
-        ve = float(tm @ (es - es.mean())) / span if span > 0 else 0.0
-        vn = float(tm @ (ns - ns.mean())) / span if span > 0 else 0.0
-        fit_e = es.mean() + ve * tm
-        fit_n = ns.mean() + vn * tm
-        if float(np.max(np.hypot(es - fit_e, ns - fit_n))) > 3.0 * float(sigma):
+        count = len(self.rejected)
+        sum_t = sum_e = sum_n = 0.0
+        for t_s, e, n in self.rejected:
+            sum_t += t_s
+            sum_e += e
+            sum_n += n
+        mean_t, mean_e, mean_n = sum_t / count, sum_e / count, sum_n / count
+        span = ve = vn = 0.0
+        for t_s, e, n in self.rejected:
+            span += (t_s - mean_t) * (t_s - mean_t)
+            ve += (t_s - mean_t) * (e - mean_e)
+            vn += (t_s - mean_t) * (n - mean_n)
+        ve, vn = (ve / span, vn / span) if span > 0 else (0.0, 0.0)
+        worst = 0.0
+        for t_s, e, n in self.rejected:
+            off_e, off_n = e - (mean_e + ve * (t_s - mean_t)), n - (mean_n + vn * (t_s - mean_t))
+            worst = max(worst, math.sqrt(off_e * off_e + off_n * off_n))
+        if worst > 3.0 * float(sigma):
             return False
+        last_t = self.rejected[-1][0]
         # The fixes agree among themselves and not with the filter: the filter is the one that is wrong.
-        self.x[E] = f32(fit_e[-1]) - self.x[BE]
-        self.x[N] = f32(fit_n[-1]) - self.x[BN]
+        self.x[E] = f32(mean_e + ve * (last_t - mean_t)) - self.x[BE]
+        self.x[N] = f32(mean_n + vn * (last_t - mean_t)) - self.x[BN]
         for at in (E, N):
             self.cov[at, :] = self.cov[:, at] = f32(0.0)
             self.cov[at, at] = f32(4.0) * sigma * sigma
-        speed = math.hypot(ve, vn)
+        speed = math.sqrt(ve * ve + vn * vn)
         if speed >= self.ride_speed:
             self.x[V] = f32(speed)
             self.x[PSI] = f32(wrap(math.atan2(ve, vn) + float(self.x[DEL])))
             self.cov[V, :] = self.cov[:, V] = f32(0.0)
             self.cov[V, V] = f32(1.0)
             self.cov[PSI, :] = self.cov[:, PSI] = f32(0.0)
-            self.cov[PSI, PSI] = f32((10.0 * DEG) ** 2) + self.cov[DEL, DEL]
+            self.cov[PSI, PSI] = f32((10.0 * DEG) * (10.0 * DEG)) + self.cov[DEL, DEL]
             self.heading_known = True
         self.rejected = []
         return True
@@ -346,7 +437,8 @@ class Fuse:
         self._steady(fix)
         if self.rest_s >= self.settle_s and self.velocity is None and fix.speed_m_s is not None:
             # A receiver that reports a wandering speed at rest sits in multipath: its slow error is large too.
-            self.fake_sq = self.fake_sq + self.nis_alpha * (f32(fix.speed_m_s) ** 2 - self.fake_sq)
+            speed = f32(fix.speed_m_s)
+            self.fake_sq = self.fake_sq + self.nis_alpha * (speed * speed - self.fake_sq)
         sigma = max(self.white_min, self.white * f32(fix.hdop)) * np.sqrt(self.gps_scale, dtype=f32)
         if not self.placed:
             self._start(fix, sigma)
@@ -367,7 +459,7 @@ class Fuse:
             reach = f32(fix.speed_m_s * max(fix.t_s - self.last_kept_s, 1.0))
             self.cov[E, E] = self.cov[E, E] + reach * reach
             self.cov[N, N] = self.cov[N, N] + reach * reach
-        if math.hypot(east, north) > self.origin_m:
+        if math.sqrt(east * east + north * north) > self.origin_m:
             self._move_origin(fix)
             east, north = 0.0, 0.0
         obs = np.zeros((2, STATES), dtype=f32)
@@ -482,8 +574,9 @@ class Fuse:
     def accuracy_m(self) -> float:
         """Radius holding 68 % of the place's spread: its ellipse's larger axis over the GPS's slow-error floor."""
         a, b, c = float(self.cov[E, E]), float(self.cov[N, N]), float(self.cov[E, N])
-        largest = 0.5 * (a + b) + math.sqrt(max(0.25 * (a - b) ** 2 + c * c, 0.0))
-        floor = float(self.accuracy_floor * self.last_hdop) ** 2 * float(self.slow_scale)
+        largest = 0.5 * (a + b) + math.sqrt(max(0.25 * (a - b) * (a - b) + c * c, 0.0))
+        floor = float(self.accuracy_floor * self.last_hdop)
+        floor = floor * floor * float(self.slow_scale)
         return float(R68) * math.sqrt(max(largest, 0.0) + floor)
 
     def degrees(self) -> tuple[int, int]:
