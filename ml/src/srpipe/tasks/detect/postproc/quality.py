@@ -171,12 +171,14 @@ def emit(root: Path) -> list[Path]:
 
 
 def board_view(path: Path) -> np.ndarray:
-    """A full picture as the board's decoder hands it to detect, near enough to measure: the stored frame reduced 1:5
-    by box averages, then turned a quarter clockwise; esp_new_jpeg is closed, so the board's own numbers settle it."""
+    """A full picture as the board's decoder hands it to detect: every DECODE_STEP-th pixel of the decoded frame, as
+    esp_new_jpeg's 1:5 step picks the nearest one and smooths nothing (board_c.md 4.32), turned a quarter clockwise."""
     from PIL import Image
 
     with Image.open(path) as image:
-        frame = image.convert("RGB").reduce(DECODE_STEP).transpose(Image.Transpose.ROTATE_270)
+        full = image.convert("RGB")
+        size = (full.width // DECODE_STEP, full.height // DECODE_STEP)
+        frame = full.resize(size, Image.Resampling.NEAREST).transpose(Image.Transpose.ROTATE_270)
         return np.asarray(frame, dtype=np.uint8)
 
 
