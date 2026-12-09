@@ -56,6 +56,7 @@ bool parity_swift_front(const char *case_name, const void *buf, size_t len);
 bool parity_swift_dims(const char *case_name, const void *buf, size_t len);
 bool parity_pitch_decode(const char *case_name, const void *buf, size_t len);
 bool parity_detect_decode(const char *case_name, const void *buf, size_t len);
+bool parity_photo_quality(const char *case_name, const void *buf, size_t len);
 bool parity_wake_score(const char *case_name, const void *buf, size_t len);
 bool parity_ns_gtcrn(const char *case_name, const void *buf, size_t len);
 bool parity_ns_ulunas(const char *case_name, const void *buf, size_t len);
