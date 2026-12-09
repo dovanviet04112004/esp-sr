@@ -26,6 +26,14 @@ detect:
   decode_width: 512 # what the JPEG decoder makes of the full frame, 1:5, before the quarter turn
   decode_height: 384
   boxes_max: 32
+quality: # the check of a picture just taken, on the frame detect ran on (KEHOACH 3.19, board_c.md 4.32)
+  dark_mean_max: 50 # mean luma under this: DARK; dark-room shots read 31-36, a dim but usable one 73
+  bright_level: 250 # luma from this up counts as blown
+  bright_share_max_permille: 300 # blown pixels over this share: BRIGHT
+  sharp_min: 12 # Laplacian variance under this, when not DARK: BLURRY; sound shots 63 up, a 6 px blur 5-9
+  small_area_min_permille: 15 # detect's biggest box under this share of the picture: SMALL
+  edge_px: 2 # a box this close to a border touches it
+  cut_area_max_permille: 100 # a box touching a border and under this share: CUT; big ones in part are fine
 note: # the voice note of a journal entry (KEHOACH 3.19), cleaned hops as nhan_task gets them
   start_s: 5.0 # with no speech by then the note ends empty
   end_silence_s: 1.5 # speech then this long without it ends the note

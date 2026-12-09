@@ -848,6 +848,35 @@ sát cửa sổ, chưa lượt nào đi thật.
   nằm sau cửa sổ, chỉ thấy một phần trời.
 - Còn: đi thật ngoài trời để đo lúc bắt đầu đi và lúc đứng lại (chủ repo); anten ra chỗ thấy trời rồi đo lại tiêu chí 10 m 🔬.
 
+### 4.32 Ngưỡng đầu của kiểm ảnh vừa chụp, đo trên 58 ảnh thật (E15-T47, 09/12)
+
+Mọi lần chụp của board C trên hệ web đến 09/12 (58 ảnh đầy đủ 2560 × 1920, chép từ bucket `captures`), giải gần đúng như
+board giải cho `detect`: thu 1:5 bằng trung bình khối rồi xoay một phần tư theo chiều kim đồng hồ, ra 384 × 512
+(`python -m srpipe.tasks.detect.postproc.quality measure <thư mục>`). `esp_new_jpeg` là thư viện đóng, không chạy trên máy
+tính, nên số của board có thể lệch; cách thu bằng trung bình khối mịn hơn mọi cách thu khác, nên độ nét trên board chỉ có thể
+cao hơn và ngưỡng mờ dưới đây nghiêng về ít báo nhầm 🔬. Khung lấy từ bảng `Detection` của chính các lần chụp ấy.
+
+| Số đo | Thấp nhất | p10 | p50 | p90 | Cao nhất |
+|---|---|---|---|---|---|
+| Độ sáng trung bình | 31 | 36 | 125 | 129 | 132 |
+| Phần nghìn điểm cháy (Y ≥ 250) | 0 | 1 | 13 | 17 | 50 |
+| Độ nét (phương sai Laplacian) | 63 | 74 | 126 | 668 | 726 |
+
+- Độ sáng chia hai cụm: 7 ảnh phòng tối 31–36, nhìn gần như đen; ảnh tối nhất còn xem rõ người là 73, mọi ảnh khác từ 84.
+  Ảnh tối lại có độ nét 600–712, cao nhất cả bộ: nhiễu sọc ở độ lợi cao trông như chi tiết. Vì thế `DARK` xét trước và chặn
+  `BLURRY`.
+- Không ảnh nào mờ hay chói thật. Làm mờ Gauss sáu ảnh tốt trên khung 5 MP: σ 3 điểm còn 19–59, σ 6 điểm (ảnh mềm rõ) còn
+  5–9, σ 10 còn 2–3; ảnh tốt thấp nhất 63.
+- Khung lớn nhất của mỗi ảnh: hai người ở xa phủ 9 và 12 phần nghìn; vật nhỏ chạm mép (xe 36, ghế 45 và 60); còn lại từ 110
+  phần nghìn, nhiều người và bàn chạm mép mà phủ 110–367 phần nghìn, tức vật lớn nằm một phần ngoài ảnh, chuyện thường của
+  board đặt trên bàn.
+
+Ngưỡng đầu ở `vision.yaml` mục `quality`: `dark_mean_max` 50, `bright_level` 250, `bright_share_max_permille` 300, `sharp_min`
+12, `small_area_min_permille` 15, `edge_px` 2, `cut_area_max_permille` 100. Trên 58 ảnh, 20 ảnh chưa đạt: `NOTHING` 11 (model
+COCO không thấy gì trên tường, trần, túi nhựa), `DARK` 7, `CUT` 3, `SMALL` 2, không `BLURRY`, không `BRIGHT`. Ba luật theo
+`detect` bật cho mọi model theo chủ repo; tỉ lệ `NOTHING` sẽ đổi khi model học đúng vật cần chụp. Còn: số đo của board trên
+ảnh mờ, tối, xa thật để chỉnh lại ngưỡng 🔬.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
