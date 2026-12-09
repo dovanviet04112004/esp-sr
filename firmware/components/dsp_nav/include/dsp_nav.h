@@ -101,6 +101,12 @@ void dsp_nav_feed_fix(dsp_nav_t *nav, const dsp_nav_fix_t *fix);
  */
 void dsp_nav_get(dsp_nav_t *nav, int64_t now_us, dsp_nav_place_t *out);
 
+/** The place "now" of the newest tick, as dsp_nav_get gave it then, without replaying anything.
+ *  @ctx one task | non-blocking
+ *  @ret false until the first tick
+ */
+bool dsp_nav_latest(const dsp_nav_t *nav, dsp_nav_place_t *out);
+
 /** The place at t_us from the lagged history once t_us is past the lag, else from the history of "now".
  *  @ctx one task | non-blocking
  *  @ret false while the history holds nothing

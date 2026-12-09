@@ -448,6 +448,13 @@ void dsp_nav_get(dsp_nav_t *nav, int64_t now_us, dsp_nav_place_t *out)
     place_now(nav, seconds(now_us), out);
 }
 
+bool dsp_nav_latest(const dsp_nav_t *nav, dsp_nav_place_t *out)
+{
+    if (nav->history.count == 0) { return false; }
+    *out = nav->history.items[(nav->history.head + nav->history.count - 1) % nav->history.cap].place;
+    return true;
+}
+
 bool dsp_nav_place_at(const dsp_nav_t *nav, int64_t t_us, dsp_nav_place_t *out)
 {
     const double t_s = seconds(t_us);
