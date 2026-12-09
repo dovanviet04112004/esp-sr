@@ -1,6 +1,6 @@
 set(srcs "")
 if(CONFIG_APP_CAMERA_ENABLE)
-    list(APPEND srcs "src/svc_outbox.c")
+    list(APPEND srcs "src/svc_outbox.c" "src/files.c")
 endif()
 
 idf_component_register(

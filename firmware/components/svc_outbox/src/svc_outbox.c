@@ -11,6 +11,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "files.h"
 #include "gen_topics.h"
 #include "gen_vision.h"
 #include "net_mqtt.h"
@@ -203,10 +204,20 @@ svc_outbox_kept_t svc_outbox_keep(record_t *rec)
     return (svc_outbox_kept_t){.sent = told == ESP_OK, .saved = keep_on_card(rec)};
 }
 
+static uint8_t file_kind(ack_kind_t kind)
+{
+    return kind == ACK_KIND_TRACK ? GEN_VISION_NAV_FILE_TRACK : GEN_VISION_NAV_FILE_NAV;
+}
+
 static void take_acks(void)
 {
     ack_t ack;
     while (s_cfg.acks != NULL && xQueueReceive(s_cfg.acks, &ack, 0) == pdTRUE) {
+        if (ack.has_kind && ack.has_file_seq) {
+            files_ack(file_kind(ack.kind), ack.boot, ack.file_seq);
+            continue;
+        }
+        if (!ack.has_capture_seq) { continue; }
         char mark[PATH_BYTES];
         mark_of(ack.boot, ack.capture_seq, mark, sizeof(mark));
         const esp_err_t removed = drv_sd_remove(mark);
@@ -613,13 +624,21 @@ uint32_t svc_outbox_step(void)
     if (!s->dated && !s->opened && drv_sd_ready()) { date_next(); }
     if (drv_sd_ready()) { tend_card(); }
     const uint32_t idle_ms = s->pruning ? GEN_VISION_OUTBOX_STEP_WAIT_MS : IDLE_WAIT_MS;
-    if (!online || !drv_sd_ready()) { return idle_ms; }
     const int64_t now_us = esp_timer_get_time();
+    if (!online || !drv_sd_ready()) {
+        (void)files_step(false, now_us);
+        return idle_ms;
+    }
     if (s->next >= s->pending_count) {
-        if (now_us < s->scan_at_us) { return idle_ms; }
+        // Captures first: a card file goes only while no capture is due.
+        if (now_us < s->scan_at_us) {
+            return files_step(true, now_us) ? GEN_VISION_OUTBOX_STEP_WAIT_MS : idle_ms;
+        }
         s->scan_at_us = now_us + (int64_t)GEN_VISION_OUTBOX_RETRY_S * US_PER_S;
         scan();
-        if (s->pending_count == 0) { return idle_ms; }
+        if (s->pending_count == 0) {
+            return files_step(true, now_us) ? GEN_VISION_OUTBOX_STEP_WAIT_MS : idle_ms;
+        }
     }
     send_next();
     return GEN_VISION_OUTBOX_STEP_WAIT_MS;
