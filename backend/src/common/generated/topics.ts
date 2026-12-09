@@ -56,7 +56,8 @@ export type TopicId =
   | "recorder_answer"
   | "sample_plan"
   | "sample_result"
-  | "wifi";
+  | "wifi"
+  | "file";
 
 export interface Topic {
   readonly id: TopicId;
@@ -94,6 +95,7 @@ export const TOPICS = {
   sample_plan: { id: "sample_plan", path: "sr/{deviceId}/down/sample_plan", direction: "down", qos: 1, retain: true, will: false, schema: samplePlanSchema },
   sample_result: { id: "sample_result", path: "sr/{deviceId}/down/sample_result", direction: "down", qos: 1, retain: false, will: false, schema: sampleResultSchema },
   wifi: { id: "wifi", path: "sr/{deviceId}/up/wifi", direction: "up", qos: 1, retain: true, will: false, schema: wifiStateSchema },
+  file: { id: "file", path: "sr/{deviceId}/up/file", direction: "up", qos: 1, retain: false, will: false, schema: null },
 } as const satisfies { readonly [K in TopicId]: Topic };
 
 /** The path of a topic for one board. */

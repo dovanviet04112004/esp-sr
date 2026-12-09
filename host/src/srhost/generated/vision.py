@@ -18,3 +18,5 @@ PREVIEW_HOLD_MS = 5000
 CLOCK_WINDOW_S = 600
 CHUNK_HEADER = struct.Struct("<IHHHHIIII")
 CHUNK_HEADER_FIELDS = ('magic', 'version', 'index', 'count', 'flags', 'boot', 'seq', 'total_bytes', 'crc32')
+NAV_LOG_MAX_S = 7200
+FILE_KINDS = {'NAV': 1, 'TRACK': 2}

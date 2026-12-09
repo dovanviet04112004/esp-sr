@@ -61,6 +61,71 @@ sensors:
   period_ms: 1000
   report_s: 10
   ir_release_ms: 300 # the output chatters at milliseconds: quiet this long ends a hit
+nav: # the helmet camera's place from its GPS and its MPU-6500 (KEHOACH 3.20)
+  tick_ms: 100 # do_task's period: raw batches in, the filter stepped
+  imu:
+    rate_hz: 100
+    lowpass_hz: 41 # the chip's DLPF for both sensors
+    accel_range_g: 8
+    gyro_range_dps: 1000
+    drain_ms: 50 # dong_task's period: the family's smallest FIFO fills in ~0.4 s, the GPS UART in ~1 s
+    fifo_bytes: 512 # a count at or past this is an overflow
+    batch_max: 40 # samples one drain reads at most
+    buffer_bytes: 16384 # sb_imu: ~8 s of IMU batches and NMEA sentences
+    fail_s: 2 # no sample for this long and the IMU counts as lost
+    period_tau_s: 30 # smoothing of the measured sample period
+    temp_s: 1 # the die temperature is read this often
+  log: # the raw log for tuning (KEHOACH 3.20): NAV/B<boot>/<n>.NAV on the card
+    max_s: 7200 # the longest one NAV_LOG may ask
+    file_s: 600 # one file covers this long
+    magic: SRNV
+    version: 1
+    header:
+      - {name: magic, type: u32}
+      - {name: version, type: u16}
+      - {name: header_bytes, type: u16}
+      - {name: boot, type: u32}
+      - {name: file_seq, type: u32}
+      - {name: start_us, type: u64}
+      - {name: accel_lsb_per_g, type: u16}
+      - {name: gyro_lsb_per_dps_e1, type: u16}
+      - {name: rate_hz, type: u16}
+      - {name: flags, type: u16}
+    header_bytes: 32
+    record: # every record: this header, then its payload; records sit back to back, unaligned
+      - {name: type, type: u8}
+      - {name: flags, type: u8}
+      - {name: bytes, type: u16} # of the payload
+    record_bytes: 4
+    types: {imu: 1, nmea: 2, event: 3, temp: 4}
+    imu: # then count samples of six int16: accel x y z, gyro x y z, as the chip counts them
+      - {name: t_us, type: u64} # esp_timer at the batch's last sample
+      - {name: period_us, type: u32} # the measured sample period
+      - {name: count, type: u16}
+      - {name: flags, type: u16}
+    imu_bytes: 16
+    imu_flag_gap: 1 # samples were lost before this batch
+    nmea: # then the sentence from $ to its checksum, no line end
+      - {name: t_us, type: u64} # esp_timer when its last byte came
+    nmea_bytes: 8
+    event:
+      - {name: t_us, type: u64}
+      - {name: code, type: u16}
+      - {name: pad, type: u16}
+      - {name: a, type: u32}
+      - {name: b, type: u32}
+      - {name: c, type: u32}
+    event_bytes: 24
+    events: {capture: 1, start: 2, stop: 3, imu_lost: 4, imu_back: 5, overflow: 6, dropped: 7}
+    temp:
+      - {name: t_us, type: u64}
+      - {name: temp_ce1, type: i16}
+      - {name: pad, type: u16}
+      - {name: pad2, type: u32}
+    temp_bytes: 16
+  file: # closed card files sent over up/file; the chunk header's flags carry the kind
+    kinds: {NAV: 1, TRACK: 2}
+  trk_buffer_bytes: 24576 # sb_trk: track points and raw log records on their way to the card
 clock: # the board's time, from GPS and the host's SET_TIME (KEHOACH 3.19)
   year_min: 2026 # an RMC dated earlier is the receiver's own default, not satellite time
   window_s: 600 # the largest offset of each window is taken; the host sends SET_TIME this often

@@ -16,6 +16,9 @@ export const CHUNK_PAYLOAD_BYTES = 16384;
 export const CHUNK_FLAG_PREVIEW = 1;
 export const CHUNK_FLAG_FULL = 2;
 export const CHUNK_FLAG_LATE = 4;
+export const NAV_LOG_MAX_S = 7200;
+/** The kind of a card file sent over up/file, from the flags of its chunks' header (KEHOACH 3.20). */
+export const FILE_KINDS = {1: "NAV", 2: "TRACK"} as const;
 
 /** The header at the start of every picture and note chunk, little-endian as the board writes it. */
 export interface ChunkHeader {

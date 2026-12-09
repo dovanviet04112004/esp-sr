@@ -2,12 +2,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/ack",
   "title": "ack",
-  "description": "The server keeps every part one capture's record names: the board may drop that capture's pending mark.",
+  "description": "The server keeps every part one capture's record names, or one whole card file: the board may drop that capture's or that file's pending mark. A capture's ack carries its captureSeq, a file's its kind and fileSeq (KEHOACH 3.20).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["boot", "captureSeq"],
+  "required": ["boot"],
   "properties": {
     "boot": {"type": "integer", "minimum": 0, "maximum": 4294967295},
-    "captureSeq": {"type": "integer", "minimum": 0, "maximum": 4294967295}
-  }
+    "captureSeq": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "kind": {"type": "string", "enum": ["NAV", "TRACK"], "maxLength": 5},
+    "fileSeq": {"type": "integer", "minimum": 0, "maximum": 4294967295}
+  },
+  "allOf": [
+    {"if": {"properties": {"kind": {"const": "NAV"}}}, "then": {"required": ["fileSeq"]}},
+    {"if": {"properties": {"kind": {"const": "TRACK"}}}, "then": {"required": ["fileSeq"]}}
+  ]
 }

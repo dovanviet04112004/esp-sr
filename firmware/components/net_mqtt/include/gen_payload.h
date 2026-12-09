@@ -124,9 +124,44 @@ static inline void gen_json_key(gen_json_out_t *out, bool *first, const char *ke
     gen_json_put(out, ":", 1);
 }
 
+typedef enum {
+    ACK_KIND_NAV = 0,
+    ACK_KIND_TRACK = 1,
+    ACK_KIND_COUNT = 2,
+} ack_kind_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *ack_kind_str(ack_kind_t v)
+{
+    switch (v) {
+    case ACK_KIND_NAV: return "NAV";
+    case ACK_KIND_TRACK: return "TRACK";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool ack_kind_parse(const char *s, ack_kind_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "NAV") == 0) { *out = ACK_KIND_NAV; return true; }
+    if (strcmp(s, "TRACK") == 0) { *out = ACK_KIND_TRACK; return true; }
+    return false;
+}
+
 typedef struct {
     uint32_t boot;
     uint32_t capture_seq;
+    ack_kind_t kind;
+    uint32_t file_seq;
+    bool has_capture_seq;
+    bool has_kind;
+    bool has_file_seq;
 } ack_t;
 
 /** Fill out from a parsed ack object, checking type, range, enum and size.
@@ -146,11 +181,26 @@ static inline bool ack_from_json(const cJSON *root, ack_t *out)
         out->boot = (uint32_t) item->valuedouble;
     }
     item = cJSON_GetObjectItemCaseSensitive(root, "captureSeq");
-    if (item == NULL) { return false; }
+    if (item == NULL) { item = NULL; }
     if (item != NULL) {
         if (!cJSON_IsNumber(item)) { return false; }
         if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
         out->capture_seq = (uint32_t) item->valuedouble;
+        out->has_capture_seq = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "kind");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !ack_kind_parse(item->valuestring, &out->kind)) { return false; }
+        out->has_kind = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "fileSeq");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->file_seq = (uint32_t) item->valuedouble;
+        out->has_file_seq = true;
     }
     return true;
 }
@@ -165,7 +215,15 @@ static inline cJSON *ack_to_json(const ack_t *in)
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) { return NULL; }
     cJSON_AddNumberToObject(root, "boot", (double) in->boot);
-    cJSON_AddNumberToObject(root, "captureSeq", (double) in->capture_seq);
+    if (in->has_capture_seq) {
+        cJSON_AddNumberToObject(root, "captureSeq", (double) in->capture_seq);
+    }
+    if (in->has_kind) {
+        cJSON_AddStringToObject(root, "kind", ack_kind_str(in->kind));
+    }
+    if (in->has_file_seq) {
+        cJSON_AddNumberToObject(root, "fileSeq", (double) in->file_seq);
+    }
     return root;
 }
 
@@ -178,12 +236,22 @@ static inline void ack_write(const ack_t *in, gen_json_out_t *out)
     gen_json_put(out, "{", 1);
     gen_json_key(out, &first, "boot");
     gen_json_int(out, (int64_t) in->boot);
-    gen_json_key(out, &first, "captureSeq");
-    gen_json_int(out, (int64_t) in->capture_seq);
+    if (in->has_capture_seq) {
+        gen_json_key(out, &first, "captureSeq");
+        gen_json_int(out, (int64_t) in->capture_seq);
+    }
+    if (in->has_kind) {
+        gen_json_key(out, &first, "kind");
+        gen_json_text(out, ack_kind_str(in->kind));
+    }
+    if (in->has_file_seq) {
+        gen_json_key(out, &first, "fileSeq");
+        gen_json_int(out, (int64_t) in->file_seq);
+    }
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_ACK_TEXT_MAX_BYTES 43 // no string escaped
+#define GEN_ACK_TEXT_MAX_BYTES 79 // no string escaped
 
 typedef struct {
     char token[513];
@@ -1061,7 +1129,8 @@ typedef enum {
     DEVICE_CMD_OP_WIFI_SCAN = 9,
     DEVICE_CMD_OP_WIFI_JOIN = 10,
     DEVICE_CMD_OP_WIFI_FORGET = 11,
-    DEVICE_CMD_OP_COUNT = 12,
+    DEVICE_CMD_OP_NAV_LOG = 12,
+    DEVICE_CMD_OP_COUNT = 13,
 } device_cmd_op_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -1082,6 +1151,7 @@ static inline const char *device_cmd_op_str(device_cmd_op_t v)
     case DEVICE_CMD_OP_WIFI_SCAN: return "WIFI_SCAN";
     case DEVICE_CMD_OP_WIFI_JOIN: return "WIFI_JOIN";
     case DEVICE_CMD_OP_WIFI_FORGET: return "WIFI_FORGET";
+    case DEVICE_CMD_OP_NAV_LOG: return "NAV_LOG";
     default: return "";
     }
 }
@@ -1105,6 +1175,7 @@ static inline bool device_cmd_op_parse(const char *s, device_cmd_op_t *out)
     if (strcmp(s, "WIFI_SCAN") == 0) { *out = DEVICE_CMD_OP_WIFI_SCAN; return true; }
     if (strcmp(s, "WIFI_JOIN") == 0) { *out = DEVICE_CMD_OP_WIFI_JOIN; return true; }
     if (strcmp(s, "WIFI_FORGET") == 0) { *out = DEVICE_CMD_OP_WIFI_FORGET; return true; }
+    if (strcmp(s, "NAV_LOG") == 0) { *out = DEVICE_CMD_OP_NAV_LOG; return true; }
     return false;
 }
 
@@ -1251,6 +1322,7 @@ typedef struct {
     int64_t utc_ms;
     char ssid[129];
     char password[65];
+    uint16_t nav_log_s;
     bool has_request_id;
     bool has_key;
     bool has_value;
@@ -1261,6 +1333,7 @@ typedef struct {
     bool has_utc_ms;
     bool has_ssid;
     bool has_password;
+    bool has_nav_log_s;
 } device_cmd_t;
 
 /** Fill out from a parsed device_cmd object, checking type, range, enum and size.
@@ -1347,6 +1420,14 @@ static inline bool device_cmd_from_json(const cJSON *root, device_cmd_t *out)
         strcpy(out->password, item->valuestring);
         out->has_password = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "navLogS");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 7200.0) { return false; }
+        out->nav_log_s = (uint16_t) item->valuedouble;
+        out->has_nav_log_s = true;
+    }
     return true;
 }
 
@@ -1389,6 +1470,9 @@ static inline cJSON *device_cmd_to_json(const device_cmd_t *in)
     }
     if (in->has_password) {
         cJSON_AddStringToObject(root, "password", in->password);
+    }
+    if (in->has_nav_log_s) {
+        cJSON_AddNumberToObject(root, "navLogS", (double) in->nav_log_s);
     }
     return root;
 }
@@ -1442,10 +1526,14 @@ static inline void device_cmd_write(const device_cmd_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "password");
         gen_json_text(out, in->password);
     }
+    if (in->has_nav_log_s) {
+        gen_json_key(out, &first, "navLogS");
+        gen_json_int(out, (int64_t) in->nav_log_s);
+    }
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_DEVICE_CMD_TEXT_MAX_BYTES 1055 // no string escaped
+#define GEN_DEVICE_CMD_TEXT_MAX_BYTES 1070 // no string escaped
 
 typedef enum {
     EVENT_KIND_WAKE = 0,

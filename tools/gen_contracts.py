@@ -41,8 +41,8 @@ C_INT_TYPES = [
     ("int32_t", -2147483648, 2147483647),
     ("int64_t", -(2**63), 2**63 - 1),
 ]
-STRUCT_FORMAT = {"u8": "B", "u16": "H", "u32": "I", "u64": "Q"}
-C_FIELD_TYPE = {"u8": "uint8_t", "u16": "uint16_t", "u32": "uint32_t", "u64": "uint64_t"}
+STRUCT_FORMAT = {"u8": "B", "u16": "H", "u32": "I", "u64": "Q", "i16": "h"}
+C_FIELD_TYPE = {"u8": "uint8_t", "u16": "uint16_t", "u32": "uint32_t", "u64": "uint64_t", "i16": "int16_t"}
 
 
 def banner(source: str, mark: str) -> str:
@@ -809,19 +809,85 @@ def gen_stream_py(s: dict) -> str:
     )
 
 
+def laid_out(where: str, layout: list[dict], expected_bytes: int) -> list[dict]:
+    """The fields of a little-endian layout with their offsets; exits unless each sits on its own alignment."""
+    offset, fields = 0, []
+    for field in layout:
+        size = int(field["type"][1:]) // 8
+        if offset % size:
+            sys.exit(f"vision.yaml: {where}.{field['name']} is not aligned")
+        fields.append({**field, "offset": offset})
+        offset += size
+    if offset != expected_bytes:
+        sys.exit(f"vision.yaml: {where} is {offset} bytes, the yaml says {expected_bytes}")
+    return fields
+
+
+def magic_u32(text: str) -> int:
+    return int.from_bytes(text.encode("ascii"), "little")
+
+
+IMU_SAMPLE_BYTES = 12  # six int16 a sample, as nav.log.imu says
+
+# The raw log's layouts (KEHOACH 3.20): yaml key, C type, the key of its size.
+NAV_LAYOUTS = (
+    ("header", "gen_vision_nav_header_t", "header_bytes"),
+    ("record", "gen_vision_nav_record_t", "record_bytes"),
+    ("imu", "gen_vision_nav_imu_t", "imu_bytes"),
+    ("nmea", "gen_vision_nav_nmea_t", "nmea_bytes"),
+    ("event", "gen_vision_nav_event_t", "event_bytes"),
+    ("temp", "gen_vision_nav_temp_t", "temp_bytes"),
+)
+
+
 def vision_values() -> dict:
     v = load_yaml("vision.yaml")
     chunk = v["chunk"]
-    offset, fields = 0, []
-    for field in chunk["header"]:
-        size = int(field["type"][1:]) // 8
-        if offset % size:
-            sys.exit(f"vision.yaml: {field['name']} is not aligned")
-        fields.append({**field, "offset": offset})
-        offset += size
-    if offset != chunk["header_bytes"]:
-        sys.exit(f"vision.yaml: header is {offset} bytes, header_bytes says {chunk['header_bytes']}")
-    return {**v, "fields": fields, "magic_u32": int.from_bytes(chunk["magic"].encode("ascii"), "little")}
+    fields = laid_out("chunk.header", chunk["header"], chunk["header_bytes"])
+    log = v["nav"]["log"]
+    nav_layouts = {key: laid_out(f"nav.log.{key}", log[key], log[size]) for key, _, size in NAV_LAYOUTS}
+    kinds = v["nav"]["file"]["kinds"]
+    if sorted(kinds.values()) != list(range(1, len(kinds) + 1)):
+        sys.exit("vision.yaml: nav.file.kinds must number 1, 2, … in some order")
+    imu = v["nav"]["imu"]
+    filled_per_drain = imu["drain_ms"] * imu["rate_hz"] * IMU_SAMPLE_BYTES // 1000
+    if imu["batch_max"] * IMU_SAMPLE_BYTES > imu["fifo_bytes"] or filled_per_drain >= imu["fifo_bytes"]:
+        sys.exit("vision.yaml: nav.imu.batch_max and drain_ms must fit the FIFO between two drains")
+    return {**v, "fields": fields, "nav_layouts": nav_layouts, "magic_u32": magic_u32(chunk["magic"])}
+
+
+def c_struct(type_name: str, fields: list[dict], size_macro: str) -> list[str]:
+    """A packed-by-alignment C struct of a yaml layout, with its size and every offset pinned."""
+    out = ["typedef struct {"]
+    out += [f"    {C_FIELD_TYPE[fl['type']]} {fl['name']};" for fl in fields]
+    out.append(f"}} {type_name};\n")
+    out.append(f'_Static_assert(sizeof({type_name}) == {size_macro}, "{type_name} size");')
+    out += [
+        f'_Static_assert(offsetof({type_name}, {fl["name"]}) == {fl["offset"]}, "{type_name} {fl["name"]}");'
+        for fl in fields
+    ]
+    return [*out, ""]
+
+
+def gen_nav_h(v: dict) -> list[str]:
+    nav = v["nav"]
+    imu, log = nav["imu"], nav["log"]
+    out = [f"#define GEN_VISION_NAV_TICK_MS {nav['tick_ms']}"]
+    out += [f"#define GEN_VISION_NAV_IMU_{key.upper()} {value}" for key, value in imu.items()]
+    out.append(f"#define GEN_VISION_NAV_LOG_MAX_S {log['max_s']}")
+    out.append(f"#define GEN_VISION_NAV_LOG_FILE_S {log['file_s']}")
+    out.append(f'#define GEN_VISION_NAV_LOG_MAGIC 0x{magic_u32(log["magic"]):08x}u // "{log["magic"]}" little-endian')
+    out.append(f"#define GEN_VISION_NAV_LOG_VERSION {log['version']}")
+    for _, _, size in NAV_LAYOUTS:
+        out.append(f"#define GEN_VISION_NAV_LOG_{size.upper()} {log[size]}")
+    out += [f"#define GEN_VISION_NAV_LOG_TYPE_{name.upper()} {code}" for name, code in log["types"].items()]
+    out.append(f"#define GEN_VISION_NAV_LOG_IMU_FLAG_GAP {log['imu_flag_gap']}")
+    out += [f"#define GEN_VISION_NAV_LOG_EVENT_{name.upper()} {code}" for name, code in log["events"].items()]
+    out += [f"#define GEN_VISION_NAV_FILE_{name} {code}" for name, code in nav["file"]["kinds"].items()]
+    out.append(f"#define GEN_VISION_NAV_TRK_BUFFER_BYTES {nav['trk_buffer_bytes']}\n")
+    for key, type_name, size in NAV_LAYOUTS:
+        out += c_struct(type_name, v["nav_layouts"][key], f"GEN_VISION_NAV_LOG_{size.upper()}")
+    return out
 
 
 # The picture check's thresholds, the fields of svc_vision_quality_limits_t (KEHOACH 3.19).
@@ -924,7 +990,9 @@ def gen_vision_h(v: dict) -> str:
         f'_Static_assert(offsetof(gen_vision_chunk_header_t, {fl["name"]}) == {fl["offset"]}, "{fl["name"]} offset");'
         for fl in v["fields"]
     ]
-    return "\n".join(out) + "\n"
+    out.append("")
+    out += gen_nav_h(v)
+    return "\n".join(out).rstrip("\n") + "\n"
 
 
 def gen_vision_py(v: dict) -> str:
@@ -946,6 +1014,8 @@ def gen_vision_py(v: dict) -> str:
         f"CLOCK_WINDOW_S = {v['clock']['window_s']}\n"
         f'CHUNK_HEADER = struct.Struct("{fmt}")\n'
         f"CHUNK_HEADER_FIELDS = {tuple(fl['name'] for fl in v['fields'])!r}\n"
+        f"NAV_LOG_MAX_S = {v['nav']['log']['max_s']}\n"
+        f"FILE_KINDS = {dict(v['nav']['file']['kinds'])!r}\n"
     )
 
 
@@ -1804,7 +1874,12 @@ def gen_vision_ts(v: dict) -> str:
         f"export const CHUNK_PAYLOAD_BYTES = {chunk['payload_bytes']};\n"
         f"export const CHUNK_FLAG_PREVIEW = {chunk['flag_preview']};\n"
         f"export const CHUNK_FLAG_FULL = {chunk['flag_full']};\n"
-        f"export const CHUNK_FLAG_LATE = {chunk['flag_late']};\n\n"
+        f"export const CHUNK_FLAG_LATE = {chunk['flag_late']};\n"
+        f"export const NAV_LOG_MAX_S = {v['nav']['log']['max_s']};\n"
+        "/** The kind of a card file sent over up/file, from the flags of its chunks' header (KEHOACH 3.20). */\n"
+        "export const FILE_KINDS = {"
+        + ", ".join(f'{code}: "{name}"' for name, code in v["nav"]["file"]["kinds"].items())
+        + "} as const;\n\n"
         "/** The header at the start of every picture and note chunk, little-endian as the board writes it. */\n"
         f"export interface ChunkHeader {{\n{kinds}}}\n\n"
         "/** Read a chunk's header; null when the chunk is shorter than one. */\n"

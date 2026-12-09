@@ -3,11 +3,14 @@
 # Regenerate: python3 tools/gen_contracts.py
 
 from typing import Literal, NotRequired, TypedDict
+AckKind = Literal['NAV', 'TRACK']
 
 
 class Ack(TypedDict):
     boot: int
-    captureSeq: int
+    captureSeq: NotRequired[int]
+    kind: NotRequired[AckKind]
+    fileSeq: NotRequired[int]
 
 
 
@@ -84,7 +87,7 @@ class Detections(TypedDict):
     detectMs: int
     boxes: list[DetectionsBoxesItem]
 
-DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME', 'WIFI_SCAN', 'WIFI_JOIN', 'WIFI_FORGET']
+DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME', 'WIFI_SCAN', 'WIFI_JOIN', 'WIFI_FORGET', 'NAV_LOG']
 
 
 class DeviceCmdStream(TypedDict):
@@ -108,6 +111,7 @@ class DeviceCmd(TypedDict):
     utcMs: NotRequired[int]
     ssid: NotRequired[str]
     password: NotRequired[str]
+    navLogS: NotRequired[int]
 
 EventKind = Literal['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE']
 
@@ -654,13 +658,18 @@ SCHEMAS: dict[str, dict] = {
     'ack': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/ack',
      'title': 'ack',
-     'description': "The server keeps every part one capture's record names: the board may drop that capture's "
-                    'pending mark.',
+     'description': "The server keeps every part one capture's record names, or one whole card file: the board may "
+                    "drop that capture's or that file's pending mark. A capture's ack carries its captureSeq, a "
+                    "file's its kind and fileSeq (KEHOACH 3.20).",
      'type': 'object',
      'additionalProperties': False,
-     'required': ['boot', 'captureSeq'],
+     'required': ['boot'],
      'properties': {'boot': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
-                    'captureSeq': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295}}},
+                    'captureSeq': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                    'kind': {'type': 'string', 'enum': ['NAV', 'TRACK'], 'maxLength': 5},
+                    'fileSeq': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295}},
+     'allOf': [{'if': {'properties': {'kind': {'const': 'NAV'}}}, 'then': {'required': ['fileSeq']}},
+               {'if': {'properties': {'kind': {'const': 'TRACK'}}}, 'then': {'required': ['fileSeq']}}]},
     'board_ticket': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/board_ticket',
      'title': 'board_ticket',
@@ -799,7 +808,8 @@ SCHEMAS: dict[str, dict] = {
      'description': "One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix "
                     "ms (KEHOACH 3.19). WIFI_SCAN, WIFI_JOIN and WIFI_FORGET set the board's Wi-Fi from afar "
                     "(KEHOACH 10.6); WIFI_JOIN's password, printable ASCII, empty for an open network or one it "
-                    'remembers, crosses the server once and is never kept.',
+                    'remembers, crosses the server once and is never kept. NAV_LOG records the raw IMU and GPS '
+                    'stream to the card for navLogS seconds, 0 stops it (KEHOACH 3.20).',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
@@ -814,7 +824,8 @@ SCHEMAS: dict[str, dict] = {
                                     'SET_TIME',
                                     'WIFI_SCAN',
                                     'WIFI_JOIN',
-                                    'WIFI_FORGET']},
+                                    'WIFI_FORGET',
+                                    'NAV_LOG']},
                     'requestId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{1,16}$', 'maxLength': 16},
                     'key': {'type': 'string', 'pattern': '^[a-z0-9_]{1,15}/[a-z0-9_]{1,15}$', 'maxLength': 31},
                     'value': {'type': 'integer', 'minimum': -2147483648, 'maximum': 2147483647},
@@ -832,7 +843,8 @@ SCHEMAS: dict[str, dict] = {
                     'captureMode': {'enum': ['PHOTO', 'PREVIEW', 'JOURNAL']},
                     'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991},
                     'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
-                    'password': {'type': 'string', 'pattern': '^[ -~]{0,64}$', 'maxLength': 64}},
+                    'password': {'type': 'string', 'pattern': '^[ -~]{0,64}$', 'maxLength': 64},
+                    'navLogS': {'type': 'integer', 'minimum': 0, 'maximum': 7200}},
      'allOf': [{'if': {'properties': {'op': {'const': 'SET_CONFIG'}}}, 'then': {'required': ['key', 'value']}},
                {'if': {'properties': {'op': {'const': 'SET_STREAM'}}}, 'then': {'required': ['stream']}},
                {'if': {'properties': {'op': {'const': 'SPEAK'}}}, 'then': {'required': ['text']}},
@@ -840,7 +852,8 @@ SCHEMAS: dict[str, dict] = {
                {'if': {'properties': {'op': {'const': 'CAPTURE'}}}, 'then': {'required': ['captureMode']}},
                {'if': {'properties': {'op': {'const': 'SET_TIME'}}}, 'then': {'required': ['utcMs']}},
                {'if': {'properties': {'op': {'const': 'WIFI_JOIN'}}}, 'then': {'required': ['ssid']}},
-               {'if': {'properties': {'op': {'const': 'WIFI_FORGET'}}}, 'then': {'required': ['ssid']}}]},
+               {'if': {'properties': {'op': {'const': 'WIFI_FORGET'}}}, 'then': {'required': ['ssid']}},
+               {'if': {'properties': {'op': {'const': 'NAV_LOG'}}}, 'then': {'required': ['navLogS']}}]},
     'event': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/event',
      'title': 'event',

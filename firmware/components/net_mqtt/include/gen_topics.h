@@ -44,7 +44,8 @@ typedef enum {
     GEN_TOPIC_SAMPLE_PLAN = 21,
     GEN_TOPIC_SAMPLE_RESULT = 22,
     GEN_TOPIC_WIFI = 23,
-    GEN_TOPIC_COUNT = 24,
+    GEN_TOPIC_FILE = 24,
+    GEN_TOPIC_COUNT = 25,
     GEN_TOPIC_NONE = GEN_TOPIC_COUNT,
 } gen_topic_id_t;
 
@@ -82,6 +83,7 @@ static const gen_topic_info_t GEN_TOPIC_INFO[GEN_TOPIC_COUNT] = {
     [GEN_TOPIC_SAMPLE_PLAN] = {"sr/", "/down/sample_plan", 1, true, false, false},
     [GEN_TOPIC_SAMPLE_RESULT] = {"sr/", "/down/sample_result", 1, false, false, false},
     [GEN_TOPIC_WIFI] = {"sr/", "/up/wifi", 1, true, true, false},
+    [GEN_TOPIC_FILE] = {"sr/", "/up/file", 1, false, true, false},
 };
 
 /** Write the NUL-terminated topic path of id for device_id into out.
@@ -311,6 +313,14 @@ static inline bool gen_topic_sample_result(const char *device_id, char *out, siz
 static inline bool gen_topic_wifi(const char *device_id, char *out, size_t cap)
 {
     return gen_topic_build(GEN_TOPIC_WIFI, device_id, out, cap);
+}
+
+/** gen_topic_build fixed to GEN_TOPIC_FILE.
+ *  @ctx any | non-blocking | caller owns out
+ */
+static inline bool gen_topic_file(const char *device_id, char *out, size_t cap)
+{
+    return gen_topic_build(GEN_TOPIC_FILE, device_id, out, cap);
 }
 
 #ifdef __cplusplus

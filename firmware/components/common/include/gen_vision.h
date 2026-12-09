@@ -93,3 +93,127 @@ _Static_assert(offsetof(gen_vision_chunk_header_t, boot) == 12, "boot offset");
 _Static_assert(offsetof(gen_vision_chunk_header_t, seq) == 16, "seq offset");
 _Static_assert(offsetof(gen_vision_chunk_header_t, total_bytes) == 20, "total_bytes offset");
 _Static_assert(offsetof(gen_vision_chunk_header_t, crc32) == 24, "crc32 offset");
+
+#define GEN_VISION_NAV_TICK_MS 100
+#define GEN_VISION_NAV_IMU_RATE_HZ 100
+#define GEN_VISION_NAV_IMU_LOWPASS_HZ 41
+#define GEN_VISION_NAV_IMU_ACCEL_RANGE_G 8
+#define GEN_VISION_NAV_IMU_GYRO_RANGE_DPS 1000
+#define GEN_VISION_NAV_IMU_DRAIN_MS 50
+#define GEN_VISION_NAV_IMU_FIFO_BYTES 512
+#define GEN_VISION_NAV_IMU_BATCH_MAX 40
+#define GEN_VISION_NAV_IMU_BUFFER_BYTES 16384
+#define GEN_VISION_NAV_IMU_FAIL_S 2
+#define GEN_VISION_NAV_IMU_PERIOD_TAU_S 30
+#define GEN_VISION_NAV_IMU_TEMP_S 1
+#define GEN_VISION_NAV_LOG_MAX_S 7200
+#define GEN_VISION_NAV_LOG_FILE_S 600
+#define GEN_VISION_NAV_LOG_MAGIC 0x564e5253u // "SRNV" little-endian
+#define GEN_VISION_NAV_LOG_VERSION 1
+#define GEN_VISION_NAV_LOG_HEADER_BYTES 32
+#define GEN_VISION_NAV_LOG_RECORD_BYTES 4
+#define GEN_VISION_NAV_LOG_IMU_BYTES 16
+#define GEN_VISION_NAV_LOG_NMEA_BYTES 8
+#define GEN_VISION_NAV_LOG_EVENT_BYTES 24
+#define GEN_VISION_NAV_LOG_TEMP_BYTES 16
+#define GEN_VISION_NAV_LOG_TYPE_IMU 1
+#define GEN_VISION_NAV_LOG_TYPE_NMEA 2
+#define GEN_VISION_NAV_LOG_TYPE_EVENT 3
+#define GEN_VISION_NAV_LOG_TYPE_TEMP 4
+#define GEN_VISION_NAV_LOG_IMU_FLAG_GAP 1
+#define GEN_VISION_NAV_LOG_EVENT_CAPTURE 1
+#define GEN_VISION_NAV_LOG_EVENT_START 2
+#define GEN_VISION_NAV_LOG_EVENT_STOP 3
+#define GEN_VISION_NAV_LOG_EVENT_IMU_LOST 4
+#define GEN_VISION_NAV_LOG_EVENT_IMU_BACK 5
+#define GEN_VISION_NAV_LOG_EVENT_OVERFLOW 6
+#define GEN_VISION_NAV_LOG_EVENT_DROPPED 7
+#define GEN_VISION_NAV_FILE_NAV 1
+#define GEN_VISION_NAV_FILE_TRACK 2
+#define GEN_VISION_NAV_TRK_BUFFER_BYTES 24576
+
+typedef struct {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t header_bytes;
+    uint32_t boot;
+    uint32_t file_seq;
+    uint64_t start_us;
+    uint16_t accel_lsb_per_g;
+    uint16_t gyro_lsb_per_dps_e1;
+    uint16_t rate_hz;
+    uint16_t flags;
+} gen_vision_nav_header_t;
+
+_Static_assert(sizeof(gen_vision_nav_header_t) == GEN_VISION_NAV_LOG_HEADER_BYTES, "gen_vision_nav_header_t size");
+_Static_assert(offsetof(gen_vision_nav_header_t, magic) == 0, "gen_vision_nav_header_t magic");
+_Static_assert(offsetof(gen_vision_nav_header_t, version) == 4, "gen_vision_nav_header_t version");
+_Static_assert(offsetof(gen_vision_nav_header_t, header_bytes) == 6, "gen_vision_nav_header_t header_bytes");
+_Static_assert(offsetof(gen_vision_nav_header_t, boot) == 8, "gen_vision_nav_header_t boot");
+_Static_assert(offsetof(gen_vision_nav_header_t, file_seq) == 12, "gen_vision_nav_header_t file_seq");
+_Static_assert(offsetof(gen_vision_nav_header_t, start_us) == 16, "gen_vision_nav_header_t start_us");
+_Static_assert(offsetof(gen_vision_nav_header_t, accel_lsb_per_g) == 24, "gen_vision_nav_header_t accel_lsb_per_g");
+_Static_assert(offsetof(gen_vision_nav_header_t, gyro_lsb_per_dps_e1) == 26, "gen_vision_nav_header_t gyro_lsb_per_dps_e1");
+_Static_assert(offsetof(gen_vision_nav_header_t, rate_hz) == 28, "gen_vision_nav_header_t rate_hz");
+_Static_assert(offsetof(gen_vision_nav_header_t, flags) == 30, "gen_vision_nav_header_t flags");
+
+typedef struct {
+    uint8_t type;
+    uint8_t flags;
+    uint16_t bytes;
+} gen_vision_nav_record_t;
+
+_Static_assert(sizeof(gen_vision_nav_record_t) == GEN_VISION_NAV_LOG_RECORD_BYTES, "gen_vision_nav_record_t size");
+_Static_assert(offsetof(gen_vision_nav_record_t, type) == 0, "gen_vision_nav_record_t type");
+_Static_assert(offsetof(gen_vision_nav_record_t, flags) == 1, "gen_vision_nav_record_t flags");
+_Static_assert(offsetof(gen_vision_nav_record_t, bytes) == 2, "gen_vision_nav_record_t bytes");
+
+typedef struct {
+    uint64_t t_us;
+    uint32_t period_us;
+    uint16_t count;
+    uint16_t flags;
+} gen_vision_nav_imu_t;
+
+_Static_assert(sizeof(gen_vision_nav_imu_t) == GEN_VISION_NAV_LOG_IMU_BYTES, "gen_vision_nav_imu_t size");
+_Static_assert(offsetof(gen_vision_nav_imu_t, t_us) == 0, "gen_vision_nav_imu_t t_us");
+_Static_assert(offsetof(gen_vision_nav_imu_t, period_us) == 8, "gen_vision_nav_imu_t period_us");
+_Static_assert(offsetof(gen_vision_nav_imu_t, count) == 12, "gen_vision_nav_imu_t count");
+_Static_assert(offsetof(gen_vision_nav_imu_t, flags) == 14, "gen_vision_nav_imu_t flags");
+
+typedef struct {
+    uint64_t t_us;
+} gen_vision_nav_nmea_t;
+
+_Static_assert(sizeof(gen_vision_nav_nmea_t) == GEN_VISION_NAV_LOG_NMEA_BYTES, "gen_vision_nav_nmea_t size");
+_Static_assert(offsetof(gen_vision_nav_nmea_t, t_us) == 0, "gen_vision_nav_nmea_t t_us");
+
+typedef struct {
+    uint64_t t_us;
+    uint16_t code;
+    uint16_t pad;
+    uint32_t a;
+    uint32_t b;
+    uint32_t c;
+} gen_vision_nav_event_t;
+
+_Static_assert(sizeof(gen_vision_nav_event_t) == GEN_VISION_NAV_LOG_EVENT_BYTES, "gen_vision_nav_event_t size");
+_Static_assert(offsetof(gen_vision_nav_event_t, t_us) == 0, "gen_vision_nav_event_t t_us");
+_Static_assert(offsetof(gen_vision_nav_event_t, code) == 8, "gen_vision_nav_event_t code");
+_Static_assert(offsetof(gen_vision_nav_event_t, pad) == 10, "gen_vision_nav_event_t pad");
+_Static_assert(offsetof(gen_vision_nav_event_t, a) == 12, "gen_vision_nav_event_t a");
+_Static_assert(offsetof(gen_vision_nav_event_t, b) == 16, "gen_vision_nav_event_t b");
+_Static_assert(offsetof(gen_vision_nav_event_t, c) == 20, "gen_vision_nav_event_t c");
+
+typedef struct {
+    uint64_t t_us;
+    int16_t temp_ce1;
+    uint16_t pad;
+    uint32_t pad2;
+} gen_vision_nav_temp_t;
+
+_Static_assert(sizeof(gen_vision_nav_temp_t) == GEN_VISION_NAV_LOG_TEMP_BYTES, "gen_vision_nav_temp_t size");
+_Static_assert(offsetof(gen_vision_nav_temp_t, t_us) == 0, "gen_vision_nav_temp_t t_us");
+_Static_assert(offsetof(gen_vision_nav_temp_t, temp_ce1) == 8, "gen_vision_nav_temp_t temp_ce1");
+_Static_assert(offsetof(gen_vision_nav_temp_t, pad) == 10, "gen_vision_nav_temp_t pad");
+_Static_assert(offsetof(gen_vision_nav_temp_t, pad2) == 12, "gen_vision_nav_temp_t pad2");

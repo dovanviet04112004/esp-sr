@@ -49,6 +49,7 @@ TOPICS = (
     Topic("sample_plan", "sr/{deviceId}/down/sample_plan", "down", 1, True, "sample_plan", False),
     Topic("sample_result", "sr/{deviceId}/down/sample_result", "down", 1, False, "sample_result", False),
     Topic("wifi", "sr/{deviceId}/up/wifi", "up", 1, True, "wifi_state", False),
+    Topic("file", "sr/{deviceId}/up/file", "up", 1, False, "binary", False),
 )
 BY_ID = {t.id: t for t in TOPICS}
 
