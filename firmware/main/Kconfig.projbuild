@@ -13,8 +13,18 @@ menu "esp-sr application"
         select SYS_STORAGE_OTA
         help
             down/ota becomes a request in NVS ota and a restart into the factory slot's recovery app, and a new
-            firmware confirms itself once Wi-Fi, MQTT and the models are up (KEHOACH 7.6, ADR-0050). Only a
-            partition table with a factory slot can carry it.
+            firmware confirms itself once Wi-Fi, MQTT and the models are up and APP_OTA_SETTLE_S have passed
+            (KEHOACH 7.6, ADR-0050). Only a partition table with a factory slot can carry it.
+
+    config APP_OTA_SETTLE_S
+        int "Seconds a new firmware runs before it confirms itself"
+        depends on APP_OTA_ENABLE
+        range 0 600
+        default 30
+        help
+            A build that panics soon after its network comes up must not have confirmed by then, so the bootloader
+            takes it back to the recovery app: 0.1.17 confirmed at ~8 s and crash-looped at its first GPS fix.
+            Face attendance waits the same 30 s (KEHOACH 7.6).
 
     choice APP_BOARD
         prompt "Board, which picks the pin table of app_config.h"
