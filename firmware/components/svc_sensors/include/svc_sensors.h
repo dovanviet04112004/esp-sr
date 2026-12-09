@@ -57,6 +57,12 @@ void svc_sensors_step(void);
  */
 void svc_sensors_store(uint32_t wait_ms);
 
+/** Skip the IMU's drains for seconds, 0 to drain again: a dead IMU on a board whose IMU is soldered on
+ * (KEHOACH 3.20).
+ *  @ctx any task | non-blocking; dong_task skips from its next drain
+ */
+void svc_sensors_imu_pause(uint32_t seconds);
+
 /** Ask for the raw log for seconds, at most GEN_SENSING_NAV_LOG_MAX_S, or stop it with 0 (KEHOACH 3.20).
  *  @ctx any task | non-blocking; do_task acts on it at its next tick
  */

@@ -68,6 +68,7 @@ static struct {
     uint32_t bus_errors;
 } s_dong;
 static EXT_RAM_BSS_ATTR uint8_t s_dong_message[RAW_MESSAGE_MAX_BYTES];
+static volatile uint32_t s_imu_paused_until_s; // the console's, read by dong_task (FREERTOS 8.43)
 
 // What dong_task reads for do_task's report, behind s_shared_lock.
 static portMUX_TYPE s_shared_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -256,10 +257,16 @@ static void step_adc(void)
     portEXIT_CRITICAL(&s_shared_lock);
 }
 
+void svc_sensors_imu_pause(uint32_t seconds)
+{
+    s_imu_paused_until_s = seconds == 0 ? 0 : (uint32_t)(esp_timer_get_time() / US_PER_S) + seconds;
+    ESP_LOGI(TAG, "imu paused for %" PRIu32 " s", seconds);
+}
+
 void svc_sensors_drain(void)
 {
     const int64_t now_us = esp_timer_get_time();
-    if (s_up.imu) { drain_imu(now_us); }
+    if (s_up.imu && (uint32_t)(now_us / US_PER_S) >= s_imu_paused_until_s) { drain_imu(now_us); }
     if (s_up.gps) { drv_gps_drain(send_sentence, NULL); }
     s_dong.drains++;
     if (s_up.imu && s_dong.drains % DRAINS_PER_TEMP == 0) { read_temp(now_us); }

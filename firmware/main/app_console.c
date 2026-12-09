@@ -24,6 +24,7 @@
 #include "sdkconfig.h"
 #include "svc_front.h"
 #include "svc_report.h"
+#include "svc_sensors.h"
 #include "sys_storage.h"
 
 #define REPL_STACK_BYTES 4096
@@ -526,6 +527,33 @@ static int i2c_cmd(int argc, char **argv)
     return 0;
 }
 
+// Parsed by hand like sd: an argtable takes internal RAM for good, and 2 KB of it is detect's loan
+// (KEHOACH 3.18).
+static int imu_cmd(int argc, char **argv)
+{
+    char *end = NULL;
+    const unsigned long seconds =
+        argc == 3 && strcmp(argv[1], "pause") == 0 && argv[2][0] != '-' ? strtoul(argv[2], &end, 10) : 0;
+    if (end == NULL || end == argv[2] || *end != '\0' || seconds > UINT32_MAX) {
+        printf("imu: pause <seconds>, 0 drains again\n");
+        return 1;
+    }
+    svc_sensors_imu_pause((uint32_t)seconds);
+    printf("imu pause %lu s\n", seconds);
+    return 0;
+}
+
+static esp_err_t register_imu(void)
+{
+    const esp_console_cmd_t imu = {
+        .command = "imu",
+        .help = "Stop draining the IMU for a while, as if it died: the GPS-only place (KEHOACH 3.20)",
+        .hint = "pause <seconds>",
+        .func = imu_cmd,
+    };
+    return esp_console_cmd_register(&imu);
+}
+
 static esp_err_t register_i2c(void)
 {
     s_i2c_args.address = arg_int1(NULL, NULL, "<address>", "7-bit address, 0 scans the bus");
@@ -793,6 +821,7 @@ static esp_err_t register_commands(void)
 #endif
 #if CONFIG_APP_SENSORS_ENABLE
     ESP_RETURN_ON_ERROR(register_i2c(), TAG, "i2c");
+    ESP_RETURN_ON_ERROR(register_imu(), TAG, "imu");
 #endif
     return register_stream();
 }
