@@ -62,14 +62,14 @@ void svc_sensors_store(uint32_t wait_ms);
  */
 void svc_sensors_nav_log(uint32_t seconds);
 
-/** Note a capture's shutter in the raw log, when it runs.
- *  @ctx any task | non-blocking, a spinlock; a fifth shutter in one tick is dropped
+/** Hold the place at a capture's shutter for its record, and note the shutter in the raw log when it runs.
+ *  @ctx any task | non-blocking, spinlocks; a fifth shutter in one tick misses the raw log
  *  @param at_us esp_timer at the shutter
  */
 void svc_sensors_shutter(uint32_t boot, uint32_t capture_seq, int64_t at_us);
 
-/** Copy the latest reading, reported or not, its place swapped for the one at shutter_us while the place
- *  history still holds that moment (KEHOACH 3.20).
+/** Copy the latest reading, reported or not, its place swapped for the one svc_sensors_shutter held at
+ *  shutter_us: lagged with the GPS fixes after it once nav.fuse.lag_ms has passed (KEHOACH 3.20).
  *  @ctx any task | non-blocking, two spinlocks around one copy each
  *  @ret false until do_task made its first reading
  */

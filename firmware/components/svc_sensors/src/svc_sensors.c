@@ -32,8 +32,8 @@
 #define TICKS_PER_READ (GEN_VISION_SENSORS_PERIOD_MS / GEN_VISION_NAV_TICK_MS)
 #define READS_PER_REPORT (GEN_VISION_SENSORS_REPORT_S * MS_PER_S / GEN_VISION_SENSORS_PERIOD_MS)
 #define READS_PER_MOVING_REPORT (GEN_VISION_NAV_REPORT_MOVING_S * MS_PER_S / GEN_VISION_SENSORS_PERIOD_MS)
-#define PLACES_HELD (GEN_VISION_NAV_FUSE_HISTORY_S * MS_PER_S / GEN_VISION_NAV_TICK_MS + 1)
-#define PLACE_NEAR_US (2 * GEN_VISION_NAV_TICK_MS * US_PER_MS) // a held place this close is the shutter's
+#define SETTLED_US ((GEN_VISION_NAV_FUSE_LAG_MS + GEN_VISION_NAV_TICK_MS) * US_PER_MS)
+#define SETTLE_LATEST_US (GEN_VISION_NAV_FUSE_HISTORY_S * US_PER_S) // the lagged history's reach
 #define ACCURACY_DM_MAX 1000000
 #define R68_E4 15096          // r68 of a circular 2-D Gaussian in sigmas, times 1e4
 #define NAV_COST_REPORT_S 600 // one cost line in the log this often, for budget.md
@@ -107,14 +107,17 @@ static struct {
     int64_t since_us;
 } s_cost;
 
-// s_nav: the places of the last nav.fuse.history_s for a capture's record, do_task to nhin_task.
+// s_nav: the newest place from do_task, and the place at the last shutter for nhin_task's record.
 static struct {
     portMUX_TYPE lock;
-    dsp_nav_place_t *places;
-    size_t head;
-    size_t count;
-    int64_t last_us;
+    bool has_now;
+    dsp_nav_place_t now;
+    bool has_shutter;
+    bool settled; // at_shutter is the lagged place, later GPS fixes in it
+    int64_t shutter_us;
+    dsp_nav_place_t at_shutter;
 } s_nav = {.lock = portMUX_INITIALIZER_UNLOCKED};
+static int64_t s_published_us; // do_task's: the newest place in s_nav
 static sensors_t s_latest;
 static bool s_read_once;
 static portMUX_TYPE s_latest_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -143,15 +146,11 @@ void svc_sensors_init(const svc_sensors_config_t *cfg)
     if (!s_up.imu) { return; }
     const size_t bytes = dsp_nav_workspace_bytes();
     void *mem = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
-    s_nav.places = heap_caps_calloc(PLACES_HELD, sizeof(dsp_nav_place_t), MALLOC_CAP_SPIRAM);
-    const esp_err_t err = mem == NULL || s_nav.places == NULL
-                              ? ESP_ERR_NO_MEM
-                              : dsp_nav_init(&s_filter, drv_i2c_mpu6500_accel_lsb_per_g(),
-                                             drv_i2c_mpu6500_gyro_lsb_per_dps_e1(), mem, bytes);
+    const esp_err_t err = mem == NULL ? ESP_ERR_NO_MEM
+                                      : dsp_nav_init(&s_filter, drv_i2c_mpu6500_accel_lsb_per_g(),
+                                                     drv_i2c_mpu6500_gyro_lsb_per_dps_e1(), mem, bytes);
     if (!opened("positioning filter", err)) {
         heap_caps_free(mem);
-        heap_caps_free(s_nav.places);
-        s_nav.places = NULL;
         s_filter = NULL;
         return;
     }
@@ -557,20 +556,36 @@ static void read_and_report(int64_t now_us)
     net_mqtt_publish_sensors(&report);
 }
 
-static void keep_place(void)
+static void publish_place(void)
 {
     dsp_nav_place_t place;
-    if (s_filter == NULL || s_do.imu_lost || !dsp_nav_latest(s_filter, &place) ||
-        place.t_us == s_nav.last_us) {
+    const bool has = s_filter != NULL && !s_do.imu_lost && dsp_nav_latest(s_filter, &place);
+    if (has && place.t_us == s_published_us) { return; }
+    s_published_us = has ? place.t_us : 0;
+    portENTER_CRITICAL(&s_nav.lock);
+    s_nav.has_now = has;
+    if (has) { s_nav.now = place; }
+    portEXIT_CRITICAL(&s_nav.lock);
+}
+
+// A shutter past the lag takes its lagged place, which holds the GPS fixes after it (KEHOACH 3.20).
+static void settle_shutter(int64_t now_us)
+{
+    portENTER_CRITICAL(&s_nav.lock);
+    const bool pending = s_nav.has_shutter && !s_nav.settled;
+    const int64_t shutter_us = s_nav.shutter_us;
+    portEXIT_CRITICAL(&s_nav.lock);
+    const int64_t age_us = now_us - shutter_us;
+    dsp_nav_place_t place;
+    if (!pending || age_us < SETTLED_US || age_us > SETTLE_LATEST_US || s_filter == NULL || s_do.imu_lost ||
+        !dsp_nav_place_at(s_filter, shutter_us, &place) ||
+        llabs(place.t_us - shutter_us) > GEN_VISION_NAV_TICK_MS * US_PER_MS) {
         return;
     }
-    s_nav.last_us = place.t_us;
     portENTER_CRITICAL(&s_nav.lock);
-    s_nav.places[(s_nav.head + s_nav.count) % PLACES_HELD] = place;
-    if (s_nav.count < PLACES_HELD) {
-        s_nav.count++;
-    } else {
-        s_nav.head = (s_nav.head + 1) % PLACES_HELD;
+    if (s_nav.has_shutter && s_nav.shutter_us == shutter_us) {
+        s_nav.at_shutter = place;
+        s_nav.settled = true;
     }
     portEXIT_CRITICAL(&s_nav.lock);
 }
@@ -599,7 +614,8 @@ void svc_sensors_step(void)
         dsp_nav_imu_lost(s_filter, now_us);
         s_cost.step_us += esp_timer_get_time() - now_us;
     }
-    keep_place();
+    publish_place();
+    settle_shutter(now_us);
     navlog_tick(now_us);
     if (++s_do.ticks % TICKS_PER_READ == 0) { read_and_report(now_us); }
     count_cost(now_us);
@@ -618,33 +634,12 @@ void svc_sensors_nav_log(uint32_t seconds)
 void svc_sensors_shutter(uint32_t boot, uint32_t capture_seq, int64_t at_us)
 {
     navlog_shutter(boot, capture_seq, at_us);
-}
-
-static bool nearest_place(int64_t t_us, dsp_nav_place_t *out)
-{
-    bool found = false;
     portENTER_CRITICAL(&s_nav.lock);
-    // keep_place adds in time order, so the nearest is the first place at or after t_us, or its predecessor.
-    size_t lo = 0;
-    size_t hi = s_nav.count;
-    while (lo < hi) {
-        const size_t mid = (lo + hi) / 2;
-        if (s_nav.places[(s_nav.head + mid) % PLACES_HELD].t_us < t_us) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    for (size_t i = lo > 0 ? lo - 1 : 0; i <= lo && i < s_nav.count; i++) {
-        const dsp_nav_place_t *held = &s_nav.places[(s_nav.head + i) % PLACES_HELD];
-        const int64_t off_us = llabs(held->t_us - t_us);
-        if (off_us <= PLACE_NEAR_US && (!found || off_us < llabs(out->t_us - t_us))) {
-            *out = *held;
-            found = true;
-        }
-    }
+    s_nav.has_shutter = s_nav.has_now;
+    s_nav.settled = false;
+    s_nav.shutter_us = at_us;
+    s_nav.at_shutter = s_nav.now;
     portEXIT_CRITICAL(&s_nav.lock);
-    return found;
 }
 
 bool svc_sensors_reading_at(int64_t shutter_us, sensors_t *out)
@@ -654,8 +649,12 @@ bool svc_sensors_reading_at(int64_t shutter_us, sensors_t *out)
     if (any) { *out = s_latest; }
     taskEXIT_CRITICAL(&s_latest_lock);
     dsp_nav_place_t place;
-    // Past the history the reading's own place stands: it is the latest there is.
-    if (any && s_nav.places != NULL && nearest_place(shutter_us, &place)) {
+    portENTER_CRITICAL(&s_nav.lock);
+    const bool held = s_nav.has_shutter && s_nav.shutter_us == shutter_us;
+    if (held) { place = s_nav.at_shutter; }
+    portEXIT_CRITICAL(&s_nav.lock);
+    // No filtered place at that shutter: the reading's own place stands, the GPS-only one without an IMU.
+    if (any && held) {
         place_of_nav(&place, &out->place);
         out->has_place = true;
     }
