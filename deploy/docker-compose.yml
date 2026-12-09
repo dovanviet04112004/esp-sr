@@ -229,8 +229,8 @@ services:
       - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
       - ./certs/web:/etc/traefik/certs:ro
 
-  # The words of every recording, timed to the second (KEHOACH 10.8); make speech-up builds it with the CTranslate2
-  # PhoWhisper of ml/configs/common/tts.yaml asr_fast and starts it, on the CPU.
+  # The words of every recording, timed to the second (KEHOACH 10.8); make speech-up builds it with the Zipformer of
+  # ml/configs/common/tts.yaml asr_service and starts it, on the CPU, passing that section's settings in.
   asr:
     profiles: [cpu]
     container_name: sr-asr
@@ -240,12 +240,18 @@ services:
         model: ${ASR_MODEL_SRC:-../worker/asr}
         srpipe: ../ml/src/srpipe
         langvi: ../firmware/components/lang_vi/include
+      args:
+        ASR_RUNTIME: ${ASR_RUNTIME:-unset}
     image: sr-asr:local
     environment:
       ASR_MODEL_NAME: ${ASR_MODEL_NAME:-unset}
-      ASR_DEVICE: cpu
-      ASR_COMPUTE_TYPE: int8
-      ASR_BEAM_SIZE: 5
+      ASR_THREADS: ${ASR_THREADS:-unset}
+      ASR_DECODING: ${ASR_DECODING:-unset}
+      ASR_MAX_ACTIVE_PATHS: ${ASR_MAX_ACTIVE_PATHS:-unset}
+      ASR_CHUNK_S: ${ASR_CHUNK_S:-unset}
+      ASR_PAUSE_MS: ${ASR_PAUSE_MS:-unset}
+      ASR_LINE_WORDS: ${ASR_LINE_WORDS:-unset}
+      ASR_FILLERS: ${ASR_FILLERS:-unset}
       # A recording longer than this is refused: a journal note is 30 s, a sample a few.
       ASR_MAX_SECONDS: 600
     restart: unless-stopped

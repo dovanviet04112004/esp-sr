@@ -1,10 +1,11 @@
-# The asr service of KEHOACH 10.8: faster-whisper on the CTranslate2 PhoWhisper-large of ml/configs/common/tts.yaml
-# asr_fast, copied in from the build context "model" (make speech-up), so it never fetches a model at run time;
-# srpipe's normalisation comes in from the contexts "srpipe" and "langvi".
+# The asr service of KEHOACH 10.8: sherpa-onnx on the Zipformer of ml/configs/common/tts.yaml asr_service, copied in
+# from the build context "model" (make speech-up), so it never fetches a model at run time; srpipe's normalisation comes
+# in from the contexts "srpipe" and "langvi".
 FROM python:3.12-slim
 
-# The versions ml/tts/asr_ct2/uv.lock pins for the same checker.
-RUN pip install --no-cache-dir faster-whisper==1.2.1 ctranslate2==4.8.2 soundfile==0.14.0 numpy==2.5.3 onnxruntime==1.30.0
+# ASR_RUNTIME is asr_service.runtime of tts.yaml, the sherpa-onnx the comparison of tts_engines.md §9 ran.
+ARG ASR_RUNTIME
+RUN pip install --no-cache-dir "${ASR_RUNTIME}" soundfile==0.14.0 numpy==2.5.3
 
 COPY --from=model . /model
 # srpipe's own text normalisation, for a sample's CER against its phrase; normalize.py reads lang_vi.h four folders
@@ -20,6 +21,6 @@ ENV PYTHONPATH=/app/ml/src \
     ASR_PORT=8000
 USER nobody
 EXPOSE 8000
-HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --retries=4 \
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=4 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"
 CMD ["python", "/app/server.py"]

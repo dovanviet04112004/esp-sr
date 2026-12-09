@@ -149,6 +149,24 @@ def fast_model(tts: dict, cache: Path) -> Path:
     return folder
 
 
+def service_model(tts: dict, cache: Path) -> Path:
+    """The asr service's model of tts['asr_service'] under cache/asr/, every file checked against its pinned sha256.
+
+    Raises:
+        FileNotFoundError: the archive is not unpacked there; the message names where to fetch it.
+        ValueError: a file differs from its pin.
+    """
+    spec = tts["asr_service"]
+    folder = cache / "asr" / spec["archive"]
+    for name, pinned in spec["files"].items():
+        path = folder / name
+        if not path.exists():
+            raise FileNotFoundError(f"unpack {spec['url']} (sha256 {spec['archive_sha256']}) into {folder.parent}")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != pinned:
+            raise ValueError(f"{path} differs from its pinned sha256")
+    return folder
+
+
 def hear_text(clips: list[dict], tts: dict, work: Path, cache: Path) -> dict[str, str]:
     """The text the fast checker hears in every clip {id, wav}, by id. Answers are kept in cache/tts/heard_fast.jsonl
     by the clip's bytes and the checker, so a clip with the same bytes is heard once."""

@@ -18,6 +18,23 @@ asr_fast:                          # the same checker on CTranslate2 int8, text 
   quantization: int8_float16
   converter: ctranslate2==4.6.0    # added to ml/tts/asr, which holds transformers and torch, to convert once
   batch: 4                         # clips per forward; 8 runs out of a 4 GB card
+asr_service:                       # the web's asr service (KEHOACH 10.8): owner's pick of 09/12 (tts_engines.md §9), CC BY-NC-ND
+  archive: sherpa-onnx-zipformer-vi-30M-int8-2026-02-09  # unpacked under cache/asr/; make speech-up checks each file below
+  url: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-vi-30M-int8-2026-02-09.tar.bz2
+  archive_sha256: da8b637947091829d7ee9eda23da2a4ec7caa399233a3f4e34eb719fb2ea6b9b
+  files:
+    encoder.int8.onnx: 8ef5286dd427eb108055c2ddc1982aa31e544706072d5ea228729292dacade68
+    decoder.onnx: cf2aa385b82c9d5d40cd29c3188af52d0249b3b78f0d4b7eb84ad502d50c7e7f
+    joiner.int8.onnx: 7311d2e17b810ecea515d79c71cc4668af8759256a06fa01d27047772320c821
+    tokens.txt: ca8171f8bbd516c050b627582f2125c8f5f1f6ed967ab41b0fa9aae2cf61b492
+  runtime: sherpa-onnx==2.0.3
+  threads: 4                       # 8 read 1 228 files at 0.032 of real time (tts_engines.md §9)
+  decoding: modified_beam_search
+  max_active_paths: 4
+  chunk_s: 30                      # longer recordings are cut at their quietest frame near each 30 s mark
+  pause_ms: 2000                   # two words starting this far apart begin a new line; a line's first token comes early
+  line_words: 25
+  fillers: [ừ, ừm, à, ờ, ạ, ơ, ồ, hử, hừm]  # a line of these alone is what the model hears in silence
 align:                             # word times by forced alignment (KEHOACH 3.11), in Docker as the aligner needs Kaldi
   image: mmcauliffe/montreal-forced-aligner:v3.4.2
   acoustic: vietnamese_mfa         # CC BY 4.0; learned on Common Voice 17, VIVOS and GlobalPhone
