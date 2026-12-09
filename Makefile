@@ -1094,7 +1094,7 @@ nav-pull: ## Copy the raw positioning logs a board sent home to <data root>/raw/
 	@[ -n "$(DEVICE)" ] || { echo "say DEVICE=<deviceId>"; exit 1; }
 	@[ -n "$(DATA_ROOT)" ] || { echo "host/.env names no SRPIPE_DATA_ROOT"; exit 1; }
 	mkdir -p "$(DATA_ROOT)/raw/nav/$(DEVICE)"
-	cd deploy && docker compose --profile init run --rm --entrypoint sh -v "$(DATA_ROOT)/raw/nav/$(DEVICE)":/out minio-init -c \
+	cd deploy && docker compose --profile web --profile init run --rm --entrypoint sh -v "$(DATA_ROOT)/raw/nav/$(DEVICE)":/out minio-init -c \
 	  'mc alias set sr "$${MINIO_ENDPOINT:-http://minio:9000}" "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null && \
 	   mc mirror --overwrite "sr/boardfiles/$(DEVICE)/NAV" /out'
 

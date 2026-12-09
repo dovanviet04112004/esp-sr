@@ -884,6 +884,28 @@ Ngưỡng ở `vision.yaml` mục `quality`: `dark_mean_max` 50, `bright_level` 
 nhựa), `DARK` 7, `CUT` 3, `SMALL` 2, không `BLURRY`, không `BRIGHT`. Ba luật theo `detect` bật cho mọi model theo chủ repo; tỉ
 lệ `NOTHING` sẽ đổi khi model học đúng vật cần chụp. Thời gian chấm trên chip nằm ở `checkMs` của mỗi bản ghi từ 0.1.14.
 
+### 4.33 Nhật ký thô định vị trên firmware 0.1.16 (E15-T48, 09/12)
+
+Board C cập nhật qua web lên 0.1.16; `make nav-log MIN=1` ghi một phút lúc board nằm yên trên bàn trong nhà, file `NAV`
+150 848 B về server 65 s sau lệnh, `make nav-pull` kéo về và đọc từng bản ghi:
+
+| Đo | Số |
+|---|---|
+| Mẫu IMU | 6 009 mẫu trong 60,05 s: 100,07 Hz; 1 202 lô, 0 lô mang dấu khe |
+| Lô mỗi lần rút | 5 mẫu ở 1 193 lô, 4 hay 6 ở 9 lô; khoảng giữa hai lần rút trung vị 50,0 ms (48,8–51,2) |
+| Chu kỳ mẫu chip đo được | 10 001–10 002 µs |
+| Câu NMEA | 840 câu, 14 mỗi giây (GGA, GLL, 2 GSA, 6 GSV, RMC, VTG, ZDA, TXT); RMC cách nhau 950–1 050 ms |
+| GPS lúc đo | cờ `A`, 11 vệ tinh dùng, HDOP 1,2 |
+| Gia tốc khi nằm yên | trung bình (0,036; −0,975; 0,251) g, độ lớn 1,0073 g, độ lệch chuẩn độ lớn 1,13 mg |
+| Con quay khi nằm yên | sai lệch (2,77; 3,20; −0,77) °/s, nhiễu mỗi mẫu 0,042–0,045 °/s |
+| Nhiệt độ IMU | 60 bản ghi, 31,8 °C |
+| Cỡ file | ~2,5 KB mỗi giây, ~9 MB mỗi giờ |
+
+- Sai lệch con quay khi để nguyên đủ quay 190° mỗi phút; nhiễu thì nhỏ (0,04 °/s), nên phần lớn sai số hướng là sai lệch,
+  và sai lệch phải học lúc yên như KẾ HOẠCH §3.20.
+- Module báo hướng đi cả khi tốc độ 0 (39,26° rồi 314,67° lúc nằm yên): hướng chỉ được tin từ `nav.fuse.course_min_cm_s`.
+- Chưa đo: tràn FIFO và lô mất trong lúc `detect` chạy (cần một lượt nhật ký có chụp ảnh), cỡ FIFO thật.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
