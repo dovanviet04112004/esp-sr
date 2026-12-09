@@ -22,6 +22,7 @@ export * from "./recorder_ask";
 export * from "./responses";
 export * from "./sample_plan";
 export * from "./sample_result";
+export * from "./sensing";
 export * from "./sensors";
 export * from "./speaker_roster";
 export * from "./speaker_set";

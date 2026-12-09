@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 #include "dsp_nav.h"
-#include "gen_vision.h"
+#include "gen_sensing.h"
 
 #define NAV_STATES 9
 #define NAV_E 0
@@ -28,7 +28,7 @@
 #define NAV_RECENT_MAX 8    // nav.fuse.velocity_fixes at most
 #define NAV_REJECTED_MAX 32 // refused fixes within nav.fuse.reinit_s
 #define NAV_EVENTS_MAX 128  // lag's worst: 30 ticks, 16 steps, 4 fixes, 60 gaps
-#define NAV_HISTORY_MAX (GEN_VISION_NAV_FUSE_HISTORY_S * 1000 / GEN_VISION_NAV_TICK_MS + 1)
+#define NAV_HISTORY_MAX (GEN_SENSING_NAV_FUSE_HISTORY_S * 1000 / GEN_SENSING_NAV_TICK_MS + 1)
 #define NAV_STOPS_MAX 8       // closed stops not yet taken
 #define NAV_UPDATE_ROWS_MAX 2 // rows of one measurement: east, north
 

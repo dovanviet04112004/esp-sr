@@ -5,7 +5,7 @@
 #include "drv_ir/filter.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
-#include "gen_vision.h"
+#include "gen_sensing.h"
 
 #define US_PER_MS 1000
 
@@ -26,7 +26,7 @@ static void on_edge(void *arg)
 esp_err_t drv_ir_init(void)
 {
     if (s_ready) { return ESP_ERR_INVALID_STATE; }
-    drv_ir_filter_reset(&s_filter, (int64_t)GEN_VISION_IR_RELEASE_MS * US_PER_MS);
+    drv_ir_filter_reset(&s_filter, (int64_t)GEN_SENSING_IR_RELEASE_MS * US_PER_MS);
     const gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << APP_IR_GPIO,
         .mode = GPIO_MODE_INPUT,

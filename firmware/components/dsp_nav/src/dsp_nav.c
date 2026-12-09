@@ -3,7 +3,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "gen_vision.h"
+#include "gen_sensing.h"
 #include "nav_priv.h"
 
 #define US_PER_S 1e6
@@ -342,20 +342,20 @@ esp_err_t dsp_nav_init(dsp_nav_t **out, uint16_t accel_lsb_per_g, uint16_t gyro_
     nav_motion_init(&nav->motion);
     nav_fuse_init(&nav->fuse);
     nav->fuse.scratch = &nav->scratch;
-    nav->lag_s = GEN_VISION_NAV_FUSE_LAG_MS / 1000.0;
-    nav->tick_s = GEN_VISION_NAV_TICK_MS / 1000.0;
-    nav->sample_s = 1.0 / GEN_VISION_NAV_IMU_RATE_HZ;
-    nav->fused_s = GEN_VISION_NAV_FUSE_FUSED_S;
-    nav->lost_m = GEN_VISION_NAV_FUSE_LOST_M;
-    nav->lost_s = GEN_VISION_NAV_FUSE_LOST_S;
-    nav->stand_s = GEN_VISION_NAV_MOTION_STAND_S;
-    nav->pitch_max = (float)GEN_VISION_NAV_CAMERA_PITCH_MAX_DEG;
-    nav->azimuth_sigma_max = (float)GEN_VISION_NAV_CAMERA_AZIMUTH_SIGMA_MAX_DEG;
+    nav->lag_s = GEN_SENSING_NAV_FUSE_LAG_MS / 1000.0;
+    nav->tick_s = GEN_SENSING_NAV_TICK_MS / 1000.0;
+    nav->sample_s = 1.0 / GEN_SENSING_NAV_IMU_RATE_HZ;
+    nav->fused_s = GEN_SENSING_NAV_FUSE_FUSED_S;
+    nav->lost_m = GEN_SENSING_NAV_FUSE_LOST_M;
+    nav->lost_s = GEN_SENSING_NAV_FUSE_LOST_S;
+    nav->stand_s = GEN_SENSING_NAV_MOTION_STAND_S;
+    nav->pitch_max = (float)GEN_SENSING_NAV_CAMERA_PITCH_MAX_DEG;
+    nav->azimuth_sigma_max = (float)GEN_SENSING_NAV_CAMERA_AZIMUTH_SIGMA_MAX_DEG;
     nav->tick_still = true;
     nav->state = DSP_NAV_STILL;
     nav->lagged_s = -INFINITY;
     nav->lagged_state = DSP_NAV_STILL;
-    const int kept = (int)rint(GEN_VISION_NAV_FUSE_HISTORY_S / nav->tick_s) + 1;
+    const int kept = (int)rint(GEN_SENSING_NAV_FUSE_HISTORY_S / nav->tick_s) + 1;
     nav->history.cap = nav->lagged_history.cap = kept < NAV_HISTORY_MAX ? kept : NAV_HISTORY_MAX;
     nav->up[2] = 1.0f;
     *out = nav;

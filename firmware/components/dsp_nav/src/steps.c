@@ -1,7 +1,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "gen_vision.h"
+#include "gen_sensing.h"
 #include "nav_priv.h"
 
 #define G_PER_MG 0.001f
@@ -20,22 +20,22 @@ static float alpha(double rate_hz, double cutoff_hz)
 void nav_steps_init(nav_steps_t *s)
 {
     memset(s, 0, sizeof(*s));
-    const double rate = GEN_VISION_NAV_IMU_RATE_HZ;
+    const double rate = GEN_SENSING_NAV_IMU_RATE_HZ;
     s->dt = 1.0 / rate;
-    s->alpha_low = alpha(rate, GEN_VISION_NAV_STEPS_BAND_LOW_HZ);
-    s->alpha_high = alpha(rate, GEN_VISION_NAV_STEPS_BAND_HIGH_HZ);
-    s->peak_min = (float)GEN_VISION_NAV_STEPS_PEAK_MIN_MG * G_PER_MG;
-    s->peak_share = (float)GEN_VISION_NAV_STEPS_PEAK_SHARE;
-    s->valley = (float)GEN_VISION_NAV_STEPS_VALLEY_MG * G_PER_MG;
-    s->interval_min = GEN_VISION_NAV_STEPS_INTERVAL_MIN_MS / 1000.0;
-    s->interval_max = GEN_VISION_NAV_STEPS_INTERVAL_MAX_MS / 1000.0;
-    s->nod_max = (float)GEN_VISION_NAV_STEPS_NOD_MAX;
-    s->rough_max = (float)GEN_VISION_NAV_STEPS_ROUGH_MAX_MG * G_PER_MG;
+    s->alpha_low = alpha(rate, GEN_SENSING_NAV_STEPS_BAND_LOW_HZ);
+    s->alpha_high = alpha(rate, GEN_SENSING_NAV_STEPS_BAND_HIGH_HZ);
+    s->peak_min = (float)GEN_SENSING_NAV_STEPS_PEAK_MIN_MG * G_PER_MG;
+    s->peak_share = (float)GEN_SENSING_NAV_STEPS_PEAK_SHARE;
+    s->valley = (float)GEN_SENSING_NAV_STEPS_VALLEY_MG * G_PER_MG;
+    s->interval_min = GEN_SENSING_NAV_STEPS_INTERVAL_MIN_MS / 1000.0;
+    s->interval_max = GEN_SENSING_NAV_STEPS_INTERVAL_MAX_MS / 1000.0;
+    s->nod_max = (float)GEN_SENSING_NAV_STEPS_NOD_MAX;
+    s->rough_max = (float)GEN_SENSING_NAV_STEPS_ROUGH_MAX_MG * G_PER_MG;
     s->alpha_rough = alpha(rate, ROUGH_CUTOFF_HZ);
-    s->confirm = GEN_VISION_NAV_STEPS_CONFIRM;
-    s->cv_max = GEN_VISION_NAV_STEPS_CV_MAX;
-    s->len_base = GEN_VISION_NAV_STEPS_LEN_BASE_CM / CM_PER_M;
-    s->len_per_hz = GEN_VISION_NAV_STEPS_LEN_PER_HZ_CM / CM_PER_M;
+    s->confirm = GEN_SENSING_NAV_STEPS_CONFIRM;
+    s->cv_max = GEN_SENSING_NAV_STEPS_CV_MAX;
+    s->len_base = GEN_SENSING_NAV_STEPS_LEN_BASE_CM / CM_PER_M;
+    s->len_per_hz = GEN_SENSING_NAV_STEPS_LEN_PER_HZ_CM / CM_PER_M;
     nav_steps_reset(s);
 }
 

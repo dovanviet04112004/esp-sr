@@ -1,7 +1,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "gen_vision.h"
+#include "gen_sensing.h"
 #include "nav_priv.h"
 
 #define CM_PER_M 100.0
@@ -38,18 +38,18 @@ static double course_off(double course_deg, double bearing_deg)
 void nav_motion_init(nav_motion_t *m)
 {
     memset(m, 0, sizeof(*m));
-    m->run_hz = GEN_VISION_NAV_MOTION_RUN_HZ;
-    m->stand_s = GEN_VISION_NAV_MOTION_STAND_S;
-    m->ride_speed = GEN_VISION_NAV_MOTION_RIDE_CM_S / CM_PER_M;
-    m->ride_s = GEN_VISION_NAV_MOTION_RIDE_S;
-    m->ride_share = GEN_VISION_NAV_MOTION_RIDE_SHARE;
-    m->ride_course = GEN_VISION_NAV_MOTION_RIDE_COURSE_DEG;
-    m->stride_max = GEN_VISION_NAV_MOTION_STRIDE_MAX_CM / CM_PER_M;
-    m->ride_end_s = GEN_VISION_NAV_MOTION_RIDE_END_S;
-    m->move_m = GEN_VISION_NAV_MOTION_MOVE_M;
-    m->move_s = GEN_VISION_NAV_MOTION_MOVE_S;
-    m->move_speed = GEN_VISION_NAV_MOTION_MOVE_CM_S / CM_PER_M;
-    m->steady_fixes = GEN_VISION_NAV_FUSE_VELOCITY_FIXES;
+    m->run_hz = GEN_SENSING_NAV_MOTION_RUN_HZ;
+    m->stand_s = GEN_SENSING_NAV_MOTION_STAND_S;
+    m->ride_speed = GEN_SENSING_NAV_MOTION_RIDE_CM_S / CM_PER_M;
+    m->ride_s = GEN_SENSING_NAV_MOTION_RIDE_S;
+    m->ride_share = GEN_SENSING_NAV_MOTION_RIDE_SHARE;
+    m->ride_course = GEN_SENSING_NAV_MOTION_RIDE_COURSE_DEG;
+    m->stride_max = GEN_SENSING_NAV_MOTION_STRIDE_MAX_CM / CM_PER_M;
+    m->ride_end_s = GEN_SENSING_NAV_MOTION_RIDE_END_S;
+    m->move_m = GEN_SENSING_NAV_MOTION_MOVE_M;
+    m->move_s = GEN_SENSING_NAV_MOTION_MOVE_S;
+    m->move_speed = GEN_SENSING_NAV_MOTION_MOVE_CM_S / CM_PER_M;
+    m->steady_fixes = GEN_SENSING_NAV_FUSE_VELOCITY_FIXES;
     m->state = DSP_NAV_STILL;
     m->keep_s = fmax3(m->ride_s, m->move_s, m->ride_end_s) + 1.0;
 }

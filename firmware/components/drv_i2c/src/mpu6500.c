@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 #include "drv_i2c.h"
-#include "gen_vision.h"
+#include "gen_sensing.h"
 
 #define ADDRESS 0x68
 #define REG_SMPLRT_DIV 0x19
@@ -36,41 +36,41 @@
 #define TEMP_ZERO_C_E1 210
 #define E2_OVER_E1 100
 
-#if GEN_VISION_NAV_IMU_LOWPASS_HZ == 41
+#if GEN_SENSING_NAV_IMU_LOWPASS_HZ == 41
 #define LOW_PASS 3 // gyro 41 Hz, accel 44.8 Hz (datasheet)
-#elif GEN_VISION_NAV_IMU_LOWPASS_HZ == 20
+#elif GEN_SENSING_NAV_IMU_LOWPASS_HZ == 20
 #define LOW_PASS 4
-#elif GEN_VISION_NAV_IMU_LOWPASS_HZ == 92
+#elif GEN_SENSING_NAV_IMU_LOWPASS_HZ == 92
 #define LOW_PASS 2
 #else
 #error "nav.imu.lowpass_hz must be 20, 41 or 92"
 #endif
 
-#if GEN_VISION_NAV_IMU_ACCEL_RANGE_G == 2
+#if GEN_SENSING_NAV_IMU_ACCEL_RANGE_G == 2
 #define ACCEL_RANGE 0
-#elif GEN_VISION_NAV_IMU_ACCEL_RANGE_G == 4
+#elif GEN_SENSING_NAV_IMU_ACCEL_RANGE_G == 4
 #define ACCEL_RANGE 1
-#elif GEN_VISION_NAV_IMU_ACCEL_RANGE_G == 8
+#elif GEN_SENSING_NAV_IMU_ACCEL_RANGE_G == 8
 #define ACCEL_RANGE 2
-#elif GEN_VISION_NAV_IMU_ACCEL_RANGE_G == 16
+#elif GEN_SENSING_NAV_IMU_ACCEL_RANGE_G == 16
 #define ACCEL_RANGE 3
 #else
 #error "nav.imu.accel_range_g must be 2, 4, 8 or 16"
 #endif
 
-#if GEN_VISION_NAV_IMU_GYRO_RANGE_DPS == 250
+#if GEN_SENSING_NAV_IMU_GYRO_RANGE_DPS == 250
 #define GYRO_RANGE 0
-#elif GEN_VISION_NAV_IMU_GYRO_RANGE_DPS == 500
+#elif GEN_SENSING_NAV_IMU_GYRO_RANGE_DPS == 500
 #define GYRO_RANGE 1
-#elif GEN_VISION_NAV_IMU_GYRO_RANGE_DPS == 1000
+#elif GEN_SENSING_NAV_IMU_GYRO_RANGE_DPS == 1000
 #define GYRO_RANGE 2
-#elif GEN_VISION_NAV_IMU_GYRO_RANGE_DPS == 2000
+#elif GEN_SENSING_NAV_IMU_GYRO_RANGE_DPS == 2000
 #define GYRO_RANGE 3
 #else
 #error "nav.imu.gyro_range_dps must be 250, 500, 1000 or 2000"
 #endif
 
-_Static_assert(INTERNAL_RATE_HZ % GEN_VISION_NAV_IMU_RATE_HZ == 0, "nav.imu.rate_hz must divide 1 kHz");
+_Static_assert(INTERNAL_RATE_HZ % GEN_SENSING_NAV_IMU_RATE_HZ == 0, "nav.imu.rate_hz must divide 1 kHz");
 _Static_assert(DRV_I2C_MPU6500_SAMPLE_BYTES == sizeof(drv_i2c_mpu6500_raw_t),
                "a FIFO sample is the raw struct");
 
@@ -103,7 +103,7 @@ esp_err_t drv_i2c_mpu6500_init(void)
     if (id != WHO_AM_I_MPU6500) { return ESP_ERR_NOT_FOUND; }
     const uint8_t setup[][2] = {
         {REG_PWR_MGMT_1, CLOCK_BEST},
-        {REG_SMPLRT_DIV, INTERNAL_RATE_HZ / GEN_VISION_NAV_IMU_RATE_HZ - 1},
+        {REG_SMPLRT_DIV, INTERNAL_RATE_HZ / GEN_SENSING_NAV_IMU_RATE_HZ - 1},
         {REG_CONFIG, CONFIG_FIFO_STOP_WHEN_FULL | LOW_PASS},
         {REG_GYRO_CONFIG, GYRO_RANGE << RANGE_SHIFT},
         {REG_ACCEL_CONFIG, ACCEL_RANGE << RANGE_SHIFT},
@@ -128,15 +128,15 @@ esp_err_t drv_i2c_mpu6500_drain(drv_i2c_mpu6500_raw_t *samples, size_t max, size
     if (err == ESP_OK) { err = read_registers(REG_FIFO_COUNT, count, sizeof(count)); }
     if (err != ESP_OK) { return err; }
     const size_t queued = ((size_t)(count[0] & FIFO_COUNT_HIGH_BITS) << 8) | count[1];
-    if ((status & INT_FIFO_OVERFLOW) != 0 || queued >= GEN_VISION_NAV_IMU_FIFO_BYTES) {
+    if ((status & INT_FIFO_OVERFLOW) != 0 || queued >= GEN_SENSING_NAV_IMU_FIFO_BYTES) {
         *overflowed = true;
         return restart_fifo();
     }
     size_t whole = queued / DRV_I2C_MPU6500_SAMPLE_BYTES;
     if (whole > max) { whole = max; }
-    if (whole > GEN_VISION_NAV_IMU_BATCH_MAX) { whole = GEN_VISION_NAV_IMU_BATCH_MAX; }
+    if (whole > GEN_SENSING_NAV_IMU_BATCH_MAX) { whole = GEN_SENSING_NAV_IMU_BATCH_MAX; }
     if (whole == 0) { return ESP_OK; }
-    uint8_t raw[GEN_VISION_NAV_IMU_BATCH_MAX * DRV_I2C_MPU6500_SAMPLE_BYTES];
+    uint8_t raw[GEN_SENSING_NAV_IMU_BATCH_MAX * DRV_I2C_MPU6500_SAMPLE_BYTES];
     err = read_registers(REG_FIFO_R_W, raw, whole * DRV_I2C_MPU6500_SAMPLE_BYTES);
     if (err != ESP_OK) { return err; }
     for (size_t i = 0; i < whole; i++) {
@@ -162,11 +162,11 @@ esp_err_t drv_i2c_mpu6500_temp(int16_t *temp_c_e1)
 
 uint16_t drv_i2c_mpu6500_accel_lsb_per_g(void)
 {
-    return FULL_SCALE_COUNTS / GEN_VISION_NAV_IMU_ACCEL_RANGE_G;
+    return FULL_SCALE_COUNTS / GEN_SENSING_NAV_IMU_ACCEL_RANGE_G;
 }
 
 uint16_t drv_i2c_mpu6500_gyro_lsb_per_dps_e1(void)
 {
-    return (uint16_t)(((int32_t)FULL_SCALE_COUNTS * E1 + GEN_VISION_NAV_IMU_GYRO_RANGE_DPS / 2) /
-                      GEN_VISION_NAV_IMU_GYRO_RANGE_DPS);
+    return (uint16_t)(((int32_t)FULL_SCALE_COUNTS * E1 + GEN_SENSING_NAV_IMU_GYRO_RANGE_DPS / 2) /
+                      GEN_SENSING_NAV_IMU_GYRO_RANGE_DPS);
 }

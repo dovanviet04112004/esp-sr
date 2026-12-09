@@ -2,7 +2,7 @@
 
 attitude levels the board from its gyro and gravity, steps finds the wearer's steps and motion state, fuse is the
 position EKF, chain runs them as the board does from raw samples and fixes. Every number comes from the nav section of
-contracts/vision.yaml through NavConfig.
+contracts/sensing.yaml through NavConfig.
 """
 
 from __future__ import annotations
@@ -12,12 +12,12 @@ from pathlib import Path
 
 from srpipe.core.config import ML_ROOT, load_yaml
 
-VISION = ML_ROOT.parent / "contracts" / "vision.yaml"
+SENSING = ML_ROOT.parent / "contracts" / "sensing.yaml"
 
 
 @dataclass(frozen=True)
 class NavConfig:
-    """The nav section of vision.yaml, nested dictionaries kept as they are."""
+    """The nav section of sensing.yaml, nested dictionaries kept as they are."""
 
     rate_hz: int
     tick_ms: int
@@ -31,7 +31,7 @@ class NavConfig:
     accept: dict
 
     @classmethod
-    def load(cls, path: Path = VISION) -> NavConfig:
+    def load(cls, path: Path = SENSING) -> NavConfig:
         nav = load_yaml(path)["nav"]
         return cls(
             rate_hz=int(nav["imu"]["rate_hz"]),

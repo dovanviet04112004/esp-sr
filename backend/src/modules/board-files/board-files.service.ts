@@ -6,7 +6,7 @@ import { OnEvent } from "@nestjs/event-emitter";
 import type { BoardFileKind } from "@prisma/client";
 
 import { countedTo, nextCursor, resumeAfter } from "../../common/dto/cursor.dto.js";
-import { FILE_KINDS } from "../../common/generated/vision.js";
+import { FILE_KINDS } from "../../common/generated/sensing.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import { SignedLinks } from "../../common/storage/signed-link.js";
 import { PrismaService } from "../../database/prisma.service.js";

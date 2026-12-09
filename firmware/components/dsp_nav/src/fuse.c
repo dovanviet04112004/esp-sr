@@ -1,7 +1,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "gen_vision.h"
+#include "gen_sensing.h"
 #include "nav_priv.h"
 
 #define CM 0.01
@@ -64,59 +64,59 @@ void nav_plane_to_degrees(const nav_plane_t *p, double east_m, double north_m, i
 void nav_fuse_init(nav_fuse_t *f)
 {
     memset(f, 0, sizeof(*f));
-    f->step_len_sigma = (float)(GEN_VISION_NAV_FUSE_STEP_LEN_SIGMA_PCT / 100.0);
-    f->step_dir_sigma = (float)(GEN_VISION_NAV_FUSE_STEP_DIR_SIGMA_DEG * DEG);
-    f->scale_rw = (float)(GEN_VISION_NAV_FUSE_SCALE_RW_PCT / 100.0);
-    f->nis_alpha = (float)GEN_VISION_NAV_FUSE_NIS_ALPHA;
-    f->nis_scale_min = (float)GEN_VISION_NAV_FUSE_NIS_SCALE_MIN;
-    f->nis_scale_max = (float)GEN_VISION_NAV_FUSE_NIS_SCALE_MAX;
-    f->fake_speed = (float)(GEN_VISION_NAV_FUSE_FAKE_SPEED_CM_S * CM);
-    f->steady_deg = GEN_VISION_NAV_MOTION_RIDE_COURSE_DEG;
-    f->steady_speed = GEN_VISION_NAV_MOTION_MOVE_CM_S * CM;
-    f->velocity_s = GEN_VISION_NAV_FUSE_FUSED_S;
-    f->settle_s = GEN_VISION_NAV_MOTION_STAND_S;
-    f->gap_yaw = (float)(GEN_VISION_NAV_FUSE_GAP_YAW_DPS * DEG);
-    f->clip_yaw = (float)(GEN_VISION_NAV_FUSE_CLIP_YAW_DEG * DEG);
-    f->ride_speed = GEN_VISION_NAV_MOTION_RIDE_CM_S * CM;
-    f->yaw_rw = (float)(GEN_VISION_NAV_FUSE_YAW_RW_DPS * DEG);
-    f->yaw_bias_rw = (float)(GEN_VISION_NAV_FUSE_YAW_BIAS_RW_DPS * DEG);
-    f->yaw_bias_sigma0 = (float)(GEN_VISION_NAV_FUSE_YAW_BIAS_SIGMA0_DPS * DEG);
-    f->yaw_bias_still = (float)(GEN_VISION_NAV_FUSE_YAW_BIAS_STILL_DPS * DEG);
-    f->head_tau = GEN_VISION_NAV_FUSE_HEAD_TAU_S;
-    f->head_sigma = (float)(GEN_VISION_NAV_FUSE_HEAD_SIGMA_DEG * DEG);
-    f->ride_accel = (float)(GEN_VISION_NAV_FUSE_RIDE_ACCEL_CM_S2 * CM);
-    f->move_speed = (float)(GEN_VISION_NAV_FUSE_MOVE_SPEED_CM_S * CM);
-    f->accuracy_floor = (float)(GEN_VISION_NAV_FUSE_ACCURACY_FLOOR_CM * CM);
+    f->step_len_sigma = (float)(GEN_SENSING_NAV_FUSE_STEP_LEN_SIGMA_PCT / 100.0);
+    f->step_dir_sigma = (float)(GEN_SENSING_NAV_FUSE_STEP_DIR_SIGMA_DEG * DEG);
+    f->scale_rw = (float)(GEN_SENSING_NAV_FUSE_SCALE_RW_PCT / 100.0);
+    f->nis_alpha = (float)GEN_SENSING_NAV_FUSE_NIS_ALPHA;
+    f->nis_scale_min = (float)GEN_SENSING_NAV_FUSE_NIS_SCALE_MIN;
+    f->nis_scale_max = (float)GEN_SENSING_NAV_FUSE_NIS_SCALE_MAX;
+    f->fake_speed = (float)(GEN_SENSING_NAV_FUSE_FAKE_SPEED_CM_S * CM);
+    f->steady_deg = GEN_SENSING_NAV_MOTION_RIDE_COURSE_DEG;
+    f->steady_speed = GEN_SENSING_NAV_MOTION_MOVE_CM_S * CM;
+    f->velocity_s = GEN_SENSING_NAV_FUSE_FUSED_S;
+    f->settle_s = GEN_SENSING_NAV_MOTION_STAND_S;
+    f->gap_yaw = (float)(GEN_SENSING_NAV_FUSE_GAP_YAW_DPS * DEG);
+    f->clip_yaw = (float)(GEN_SENSING_NAV_FUSE_CLIP_YAW_DEG * DEG);
+    f->ride_speed = GEN_SENSING_NAV_MOTION_RIDE_CM_S * CM;
+    f->yaw_rw = (float)(GEN_SENSING_NAV_FUSE_YAW_RW_DPS * DEG);
+    f->yaw_bias_rw = (float)(GEN_SENSING_NAV_FUSE_YAW_BIAS_RW_DPS * DEG);
+    f->yaw_bias_sigma0 = (float)(GEN_SENSING_NAV_FUSE_YAW_BIAS_SIGMA0_DPS * DEG);
+    f->yaw_bias_still = (float)(GEN_SENSING_NAV_FUSE_YAW_BIAS_STILL_DPS * DEG);
+    f->head_tau = GEN_SENSING_NAV_FUSE_HEAD_TAU_S;
+    f->head_sigma = (float)(GEN_SENSING_NAV_FUSE_HEAD_SIGMA_DEG * DEG);
+    f->ride_accel = (float)(GEN_SENSING_NAV_FUSE_RIDE_ACCEL_CM_S2 * CM);
+    f->move_speed = (float)(GEN_SENSING_NAV_FUSE_MOVE_SPEED_CM_S * CM);
+    f->accuracy_floor = (float)(GEN_SENSING_NAV_FUSE_ACCURACY_FLOOR_CM * CM);
     f->last_hdop = 1.0f;
-    f->stand_drift = (float)(GEN_VISION_NAV_FUSE_STAND_DRIFT_CM_S * CM);
-    f->bias_tau = GEN_VISION_NAV_FUSE_GPS_BIAS_TAU_S;
-    f->bias_sigma = (float)(GEN_VISION_NAV_FUSE_GPS_BIAS_SIGMA_CM * CM);
-    f->white = (float)(GEN_VISION_NAV_FUSE_GPS_WHITE_CM * CM);
-    f->white_min = (float)(GEN_VISION_NAV_FUSE_GPS_WHITE_MIN_CM * CM);
-    f->course_min = GEN_VISION_NAV_FUSE_COURSE_MIN_CM_S * CM;
-    f->speed_sigma = (float)(GEN_VISION_NAV_FUSE_SPEED_SIGMA_CM_S * CM);
-    f->course_sigma_min = GEN_VISION_NAV_FUSE_COURSE_SIGMA_MIN_DEG * DEG;
-    f->course_sigma_max = GEN_VISION_NAV_FUSE_COURSE_SIGMA_MAX_DEG * DEG;
-    f->gate2 = (float)(GEN_VISION_NAV_FUSE_GATE_CHI2_E1 / 10.0);
-    f->gate1 = (float)(GEN_VISION_NAV_FUSE_GATE1_CHI2_E1 / 10.0);
-    f->reinit_count = GEN_VISION_NAV_FUSE_REINIT_COUNT;
-    f->reinit_s = GEN_VISION_NAV_FUSE_REINIT_S;
-    f->origin_m = GEN_VISION_NAV_FUSE_ORIGIN_KM * 1000.0;
-    f->alt_factor = (float)(GEN_VISION_NAV_FUSE_ALT_SIGMA_FACTOR_E1 / 10.0);
-    f->climb_stand = GEN_VISION_NAV_FUSE_CLIMB_STAND_CM_S * CM;
-    f->climb_walk = GEN_VISION_NAV_FUSE_CLIMB_WALK_CM_S * CM;
-    f->climb_run = GEN_VISION_NAV_FUSE_CLIMB_RUN_CM_S * CM;
-    f->climb_ride = GEN_VISION_NAV_FUSE_CLIMB_RIDE_CM_S * CM;
-    f->climb_move = GEN_VISION_NAV_FUSE_CLIMB_MOVE_CM_S * CM;
-    f->climb_lost = GEN_VISION_NAV_FUSE_CLIMB_LOST_CM_S * CM;
-    f->scale_min = (float)GEN_VISION_NAV_STEPS_SCALE_MIN;
-    f->scale_max = (float)GEN_VISION_NAV_STEPS_SCALE_MAX;
+    f->stand_drift = (float)(GEN_SENSING_NAV_FUSE_STAND_DRIFT_CM_S * CM);
+    f->bias_tau = GEN_SENSING_NAV_FUSE_GPS_BIAS_TAU_S;
+    f->bias_sigma = (float)(GEN_SENSING_NAV_FUSE_GPS_BIAS_SIGMA_CM * CM);
+    f->white = (float)(GEN_SENSING_NAV_FUSE_GPS_WHITE_CM * CM);
+    f->white_min = (float)(GEN_SENSING_NAV_FUSE_GPS_WHITE_MIN_CM * CM);
+    f->course_min = GEN_SENSING_NAV_FUSE_COURSE_MIN_CM_S * CM;
+    f->speed_sigma = (float)(GEN_SENSING_NAV_FUSE_SPEED_SIGMA_CM_S * CM);
+    f->course_sigma_min = GEN_SENSING_NAV_FUSE_COURSE_SIGMA_MIN_DEG * DEG;
+    f->course_sigma_max = GEN_SENSING_NAV_FUSE_COURSE_SIGMA_MAX_DEG * DEG;
+    f->gate2 = (float)(GEN_SENSING_NAV_FUSE_GATE_CHI2_E1 / 10.0);
+    f->gate1 = (float)(GEN_SENSING_NAV_FUSE_GATE1_CHI2_E1 / 10.0);
+    f->reinit_count = GEN_SENSING_NAV_FUSE_REINIT_COUNT;
+    f->reinit_s = GEN_SENSING_NAV_FUSE_REINIT_S;
+    f->origin_m = GEN_SENSING_NAV_FUSE_ORIGIN_KM * 1000.0;
+    f->alt_factor = (float)(GEN_SENSING_NAV_FUSE_ALT_SIGMA_FACTOR_E1 / 10.0);
+    f->climb_stand = GEN_SENSING_NAV_FUSE_CLIMB_STAND_CM_S * CM;
+    f->climb_walk = GEN_SENSING_NAV_FUSE_CLIMB_WALK_CM_S * CM;
+    f->climb_run = GEN_SENSING_NAV_FUSE_CLIMB_RUN_CM_S * CM;
+    f->climb_ride = GEN_SENSING_NAV_FUSE_CLIMB_RIDE_CM_S * CM;
+    f->climb_move = GEN_SENSING_NAV_FUSE_CLIMB_MOVE_CM_S * CM;
+    f->climb_lost = GEN_SENSING_NAV_FUSE_CLIMB_LOST_CM_S * CM;
+    f->scale_min = (float)GEN_SENSING_NAV_STEPS_SCALE_MIN;
+    f->scale_max = (float)GEN_SENSING_NAV_STEPS_SCALE_MAX;
     f->x[NAV_S] = 1.0f;
     f->alt_var = -1.0f;
     f->nis = NIS_START;
     f->gps_scale = 1.0f;
     f->slow_scale = 1.0f;
-    f->recent_max = GEN_VISION_NAV_FUSE_VELOCITY_FIXES;
+    f->recent_max = GEN_SENSING_NAV_FUSE_VELOCITY_FIXES;
 }
 
 // a times b, or times b transposed, each float sum from 0 in index order: the numba kernels of fuse.py.

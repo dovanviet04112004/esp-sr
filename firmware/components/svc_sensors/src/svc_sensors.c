@@ -19,7 +19,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "gen_payload.h"
-#include "gen_vision.h"
+#include "gen_sensing.h"
 #include "navlog.h"
 #include "net_mqtt.h"
 #include "sys_time.h"
@@ -29,24 +29,25 @@
 #define MS_PER_S 1000
 #define MG_PER_G 1000
 #define E2 100
-#define TICKS_PER_READ (GEN_VISION_SENSORS_PERIOD_MS / GEN_VISION_NAV_TICK_MS)
-#define READS_PER_REPORT (GEN_VISION_SENSORS_REPORT_S * MS_PER_S / GEN_VISION_SENSORS_PERIOD_MS)
-#define READS_PER_MOVING_REPORT (GEN_VISION_NAV_REPORT_MOVING_S * MS_PER_S / GEN_VISION_SENSORS_PERIOD_MS)
-#define SETTLED_US ((GEN_VISION_NAV_FUSE_LAG_MS + GEN_VISION_NAV_TICK_MS) * US_PER_MS)
-#define SETTLE_LATEST_US (GEN_VISION_NAV_FUSE_HISTORY_S * US_PER_S) // the lagged history's reach
+#define TICKS_PER_READ (GEN_SENSING_PERIOD_MS / GEN_SENSING_NAV_TICK_MS)
+#define READS_PER_REPORT (GEN_SENSING_REPORT_S * MS_PER_S / GEN_SENSING_PERIOD_MS)
+#define READS_PER_MOVING_REPORT (GEN_SENSING_NAV_REPORT_MOVING_S * MS_PER_S / GEN_SENSING_PERIOD_MS)
+#define SETTLED_US ((GEN_SENSING_NAV_FUSE_LAG_MS + GEN_SENSING_NAV_TICK_MS) * US_PER_MS)
+#define SETTLE_LATEST_US (GEN_SENSING_NAV_FUSE_HISTORY_S * US_PER_S) // the lagged history's reach
 #define ACCURACY_DM_MAX 1000000
 #define R68_E4 15096          // r68 of a circular 2-D Gaussian in sigmas, times 1e4
 #define NAV_COST_REPORT_S 600 // one cost line in the log this often, for budget.md
-#define DRAINS_PER_TEMP (GEN_VISION_NAV_IMU_TEMP_S * MS_PER_S / GEN_VISION_NAV_IMU_DRAIN_MS)
-#define DRAINS_PER_ADC (MS_PER_S / GEN_VISION_NAV_IMU_DRAIN_MS)
+#define DRAINS_PER_TEMP (GEN_SENSING_NAV_IMU_TEMP_S * MS_PER_S / GEN_SENSING_NAV_IMU_DRAIN_MS)
+#define DRAINS_PER_ADC (MS_PER_S / GEN_SENSING_NAV_IMU_DRAIN_MS)
 #define PERIOD_WINDOW_US (10 * US_PER_S) // one measure of the chip's period
 #define RAW_MESSAGE_MAX_BYTES                                                                                \
-    (GEN_VISION_NAV_LOG_RECORD_BYTES + GEN_VISION_NAV_LOG_IMU_BYTES +                                        \
-     GEN_VISION_NAV_IMU_BATCH_MAX * DRV_I2C_MPU6500_SAMPLE_BYTES)
+    (GEN_SENSING_NAV_LOG_RECORD_BYTES + GEN_SENSING_NAV_LOG_IMU_BYTES +                                      \
+     GEN_SENSING_NAV_IMU_BATCH_MAX * DRV_I2C_MPU6500_SAMPLE_BYTES)
 
-_Static_assert(GEN_VISION_SENSORS_PERIOD_MS % GEN_VISION_NAV_TICK_MS == 0, "a reading falls on a tick");
-_Static_assert(GEN_VISION_NAV_LOG_NMEA_BYTES + DRV_GPS_NMEA_LINE_MAX_BYTES <=
-                   GEN_VISION_NAV_LOG_IMU_BYTES + GEN_VISION_NAV_IMU_BATCH_MAX * DRV_I2C_MPU6500_SAMPLE_BYTES,
+_Static_assert(GEN_SENSING_PERIOD_MS % GEN_SENSING_NAV_TICK_MS == 0, "a reading falls on a tick");
+_Static_assert(GEN_SENSING_NAV_LOG_NMEA_BYTES + DRV_GPS_NMEA_LINE_MAX_BYTES <=
+                   GEN_SENSING_NAV_LOG_IMU_BYTES +
+                       GEN_SENSING_NAV_IMU_BATCH_MAX * DRV_I2C_MPU6500_SAMPLE_BYTES,
                "a sentence fits a raw message");
 
 static const char *TAG = "svc_sensors";
@@ -131,7 +132,7 @@ static bool opened(const char *device, esp_err_t err)
 void svc_sensors_init(const svc_sensors_config_t *cfg)
 {
     s_cfg = *cfg;
-    s_dong.period_us = US_PER_S / GEN_VISION_NAV_IMU_RATE_HZ;
+    s_dong.period_us = US_PER_S / GEN_SENSING_NAV_IMU_RATE_HZ;
     s_place = heap_caps_calloc(1, sizeof(*s_place), MALLOC_CAP_SPIRAM);
     (void)opened("gps position filter", s_place != NULL ? ESP_OK : ESP_ERR_NO_MEM);
     s_up.gps = opened("gps", drv_gps_init());
@@ -165,10 +166,10 @@ svc_sensors_up_t svc_sensors_up(void)
 static bool send_raw(uint8_t type, const void *head, size_t head_bytes, const void *tail, size_t tail_bytes)
 {
     const size_t bytes = head_bytes + tail_bytes;
-    if (s_cfg.raw == NULL || GEN_VISION_NAV_LOG_RECORD_BYTES + bytes > sizeof(s_dong_message)) {
+    if (s_cfg.raw == NULL || GEN_SENSING_NAV_LOG_RECORD_BYTES + bytes > sizeof(s_dong_message)) {
         return false;
     }
-    const gen_vision_nav_record_t record = {.type = type, .bytes = (uint16_t)bytes};
+    const gen_sensing_nav_record_t record = {.type = type, .bytes = (uint16_t)bytes};
     memcpy(s_dong_message, &record, sizeof(record));
     memcpy(s_dong_message + sizeof(record), head, head_bytes);
     if (tail_bytes > 0) { memcpy(s_dong_message + sizeof(record) + head_bytes, tail, tail_bytes); }
@@ -190,7 +191,7 @@ static void measure_period(int64_t now_us, size_t got)
     if (span_us < PERIOD_WINDOW_US || s_dong.window_samples == 0) { return; }
     const int64_t measured_us = span_us / s_dong.window_samples;
     const int64_t step_us = (measured_us - (int64_t)s_dong.period_us) * PERIOD_WINDOW_US /
-                            ((int64_t)GEN_VISION_NAV_IMU_PERIOD_TAU_S * US_PER_S);
+                            ((int64_t)GEN_SENSING_NAV_IMU_PERIOD_TAU_S * US_PER_S);
     s_dong.period_us = (uint32_t)((int64_t)s_dong.period_us + step_us);
     s_dong.window_since_us = now_us;
     s_dong.window_samples = 0;
@@ -198,10 +199,10 @@ static void measure_period(int64_t now_us, size_t got)
 
 static void drain_imu(int64_t now_us)
 {
-    drv_i2c_mpu6500_raw_t samples[GEN_VISION_NAV_IMU_BATCH_MAX];
+    drv_i2c_mpu6500_raw_t samples[GEN_SENSING_NAV_IMU_BATCH_MAX];
     size_t got = 0;
     bool overflowed = false;
-    if (drv_i2c_mpu6500_drain(samples, GEN_VISION_NAV_IMU_BATCH_MAX, &got, &overflowed) != ESP_OK) {
+    if (drv_i2c_mpu6500_drain(samples, GEN_SENSING_NAV_IMU_BATCH_MAX, &got, &overflowed) != ESP_OK) {
         s_dong.bus_errors++;
         s_dong.gap = true;
         return;
@@ -209,28 +210,28 @@ static void drain_imu(int64_t now_us)
     if (overflowed) {
         s_dong.overflows++;
         s_dong.gap = true;
-        const gen_vision_nav_event_t event = {
-            .t_us = (uint64_t)now_us, .code = GEN_VISION_NAV_LOG_EVENT_OVERFLOW, .a = s_dong.overflows};
-        (void)send_raw(GEN_VISION_NAV_LOG_TYPE_EVENT, &event, sizeof(event), NULL, 0);
+        const gen_sensing_nav_event_t event = {
+            .t_us = (uint64_t)now_us, .code = GEN_SENSING_NAV_LOG_EVENT_OVERFLOW, .a = s_dong.overflows};
+        (void)send_raw(GEN_SENSING_NAV_LOG_TYPE_EVENT, &event, sizeof(event), NULL, 0);
     }
     if (got == 0) { return; }
     measure_period(now_us, got);
-    const gen_vision_nav_imu_t head = {
+    const gen_sensing_nav_imu_t head = {
         .t_us = (uint64_t)now_us,
         .period_us = s_dong.period_us,
         .count = (uint16_t)got,
-        .flags = s_dong.gap ? GEN_VISION_NAV_LOG_IMU_FLAG_GAP : 0,
+        .flags = s_dong.gap ? GEN_SENSING_NAV_LOG_IMU_FLAG_GAP : 0,
     };
     // A batch sb_imu cannot take is lost, so the next one says samples are missing ahead of it.
     s_dong.gap =
-        !send_raw(GEN_VISION_NAV_LOG_TYPE_IMU, &head, sizeof(head), samples, got * sizeof(samples[0]));
+        !send_raw(GEN_SENSING_NAV_LOG_TYPE_IMU, &head, sizeof(head), samples, got * sizeof(samples[0]));
 }
 
 static void send_sentence(void *ctx, const char *line, size_t bytes, int64_t heard_us)
 {
     (void)ctx;
-    const gen_vision_nav_nmea_t head = {.t_us = (uint64_t)heard_us};
-    (void)send_raw(GEN_VISION_NAV_LOG_TYPE_NMEA, &head, sizeof(head), line, bytes);
+    const gen_sensing_nav_nmea_t head = {.t_us = (uint64_t)heard_us};
+    (void)send_raw(GEN_SENSING_NAV_LOG_TYPE_NMEA, &head, sizeof(head), line, bytes);
 }
 
 static void read_temp(int64_t now_us)
@@ -242,8 +243,8 @@ static void read_temp(int64_t now_us)
     s_shared.temp_c_e1 = temp_c_e1;
     portEXIT_CRITICAL(&s_shared_lock);
     if (!read) { return; }
-    const gen_vision_nav_temp_t temp = {.t_us = (uint64_t)now_us, .temp_ce1 = temp_c_e1};
-    (void)send_raw(GEN_VISION_NAV_LOG_TYPE_TEMP, &temp, sizeof(temp), NULL, 0);
+    const gen_sensing_nav_temp_t temp = {.t_us = (uint64_t)now_us, .temp_ce1 = temp_c_e1};
+    (void)send_raw(GEN_SENSING_NAV_LOG_TYPE_TEMP, &temp, sizeof(temp), NULL, 0);
 }
 
 static void step_adc(void)
@@ -271,17 +272,17 @@ static int64_t fix_epoch_us(const drv_gps_fix_t *fix)
     int64_t heard_utc_ms;
     if (fix->has_time && sys_time_utc_ms(fix->utc_heard_us, &heard_utc_ms)) {
         const int64_t lag_us = (heard_utc_ms - (int64_t)fix->utc_s * MS_PER_S) * US_PER_MS;
-        if (lag_us >= 0 && lag_us <= GEN_VISION_NAV_FUSE_LAG_MS * US_PER_MS) {
+        if (lag_us >= 0 && lag_us <= GEN_SENSING_NAV_FUSE_LAG_MS * US_PER_MS) {
             return fix->utc_heard_us - lag_us;
         }
     }
-    return fix->utc_heard_us - GEN_VISION_NAV_FUSE_FIX_LATENCY_MS * US_PER_MS;
+    return fix->utc_heard_us - GEN_SENSING_NAV_FUSE_FIX_LATENCY_MS * US_PER_MS;
 }
 
 static void feed_fix(const drv_gps_fix_t *fix)
 {
-    const bool gated = fix->has_fix && fix->satellites >= GEN_VISION_GPS_SATELLITES_MIN && fix->has_hdop &&
-                       fix->hdop_e1 <= GEN_VISION_GPS_HDOP_E1_MAX;
+    const bool gated = fix->has_fix && fix->satellites >= GEN_SENSING_GPS_SATELLITES_MIN && fix->has_hdop &&
+                       fix->hdop_e1 <= GEN_SENSING_GPS_HDOP_E1_MAX;
     if (s_filter == NULL || !gated) { return; }
     const dsp_nav_fix_t heard = {
         .t_us = fix_epoch_us(fix),
@@ -303,7 +304,7 @@ static void feed_fix(const drv_gps_fix_t *fix)
 
 static void take_sentence(const uint8_t *payload, size_t bytes)
 {
-    gen_vision_nav_nmea_t head;
+    gen_sensing_nav_nmea_t head;
     memcpy(&head, payload, sizeof(head));
     if (!drv_gps_take((const char *)payload + sizeof(head), bytes - sizeof(head), (int64_t)head.t_us)) {
         return;
@@ -323,7 +324,7 @@ static void take_sentence(const uint8_t *payload, size_t bytes)
 
 static void take_batch(const uint8_t *payload, size_t bytes)
 {
-    gen_vision_nav_imu_t head;
+    gen_sensing_nav_imu_t head;
     memcpy(&head, payload, sizeof(head));
     if (head.count == 0 || bytes != sizeof(head) + head.count * sizeof(drv_i2c_mpu6500_raw_t)) { return; }
     memcpy(&s_do.imu_latest, payload + sizeof(head) + (head.count - 1) * sizeof(drv_i2c_mpu6500_raw_t),
@@ -336,7 +337,7 @@ static void take_batch(const uint8_t *payload, size_t bytes)
         drv_i2c_mpu6500_raw_t sample;
         memcpy(&sample, payload + sizeof(head) + i * sizeof(sample), sizeof(sample));
         const int64_t t_us = (int64_t)head.t_us - (int64_t)(head.count - 1 - i) * head.period_us;
-        const bool gap = i == 0 && (head.flags & GEN_VISION_NAV_LOG_IMU_FLAG_GAP) != 0;
+        const bool gap = i == 0 && (head.flags & GEN_SENSING_NAV_LOG_IMU_FLAG_GAP) != 0;
         dsp_nav_feed_imu(s_filter, t_us, sample.accel, sample.gyro, gap);
     }
     s_cost.step_us += esp_timer_get_time() - from_us;
@@ -346,15 +347,15 @@ static void take_raw(void)
 {
     size_t got;
     while (s_cfg.raw != NULL && (got = xMessageBufferReceive(s_cfg.raw, s_do_message, sizeof(s_do_message),
-                                                             0)) >= GEN_VISION_NAV_LOG_RECORD_BYTES) {
-        gen_vision_nav_record_t record;
+                                                             0)) >= GEN_SENSING_NAV_LOG_RECORD_BYTES) {
+        gen_sensing_nav_record_t record;
         memcpy(&record, s_do_message, sizeof(record));
         const uint8_t *payload = s_do_message + sizeof(record);
         if (record.bytes != got - sizeof(record)) { continue; }
-        if (record.type == GEN_VISION_NAV_LOG_TYPE_IMU && record.bytes >= GEN_VISION_NAV_LOG_IMU_BYTES) {
+        if (record.type == GEN_SENSING_NAV_LOG_TYPE_IMU && record.bytes >= GEN_SENSING_NAV_LOG_IMU_BYTES) {
             take_batch(payload, record.bytes);
-        } else if (record.type == GEN_VISION_NAV_LOG_TYPE_NMEA &&
-                   record.bytes > GEN_VISION_NAV_LOG_NMEA_BYTES) {
+        } else if (record.type == GEN_SENSING_NAV_LOG_TYPE_NMEA &&
+                   record.bytes > GEN_SENSING_NAV_LOG_NMEA_BYTES) {
             take_sentence(payload, record.bytes);
         }
         navlog_record(s_do_message, got);
@@ -365,13 +366,13 @@ static void watch_imu(int64_t now_us)
 {
     if (!s_up.imu) { return; }
     const bool lost =
-        s_do.imu_heard_us == 0 || now_us - s_do.imu_heard_us > GEN_VISION_NAV_IMU_FAIL_S * US_PER_S;
+        s_do.imu_heard_us == 0 || now_us - s_do.imu_heard_us > GEN_SENSING_NAV_IMU_FAIL_S * US_PER_S;
     if (lost == s_do.imu_lost) { return; }
     s_do.imu_lost = lost;
-    navlog_event(now_us, lost ? GEN_VISION_NAV_LOG_EVENT_IMU_LOST : GEN_VISION_NAV_LOG_EVENT_IMU_BACK, 0);
+    navlog_event(now_us, lost ? GEN_SENSING_NAV_LOG_EVENT_IMU_LOST : GEN_SENSING_NAV_LOG_EVENT_IMU_BACK, 0);
     if (lost) {
         ESP_LOGW(TAG, "imu silent %d s: %" PRIu32 " overflows, %" PRIu32 " dropped, %" PRIu32 " bus errors",
-                 GEN_VISION_NAV_IMU_FAIL_S, s_dong.overflows, s_dong.dropped, s_dong.bus_errors);
+                 GEN_SENSING_NAV_IMU_FAIL_S, s_dong.overflows, s_dong.dropped, s_dong.bus_errors);
     } else {
         ESP_LOGI(TAG, "imu heard");
     }
@@ -490,8 +491,8 @@ static void place_of_gps(const sensors_gps_t *gps, sensors_place_t *out)
     out->has_fix = gps->has_fix;
     out->lat_e7 = gps->lat_e7;
     out->lon_e7 = gps->lon_e7;
-    const uint64_t hdop_e1 = gps->has_hdop_e1 ? gps->hdop_e1 : GEN_VISION_GPS_HDOP_E1_MAX;
-    out->accuracy_dm = (uint32_t)((uint64_t)GEN_VISION_NAV_FUSE_GPS_WHITE_CM * hdop_e1 * R68_E4 / 1000000u);
+    const uint64_t hdop_e1 = gps->has_hdop_e1 ? gps->hdop_e1 : GEN_SENSING_GPS_HDOP_E1_MAX;
+    out->accuracy_dm = (uint32_t)((uint64_t)GEN_SENSING_NAV_FUSE_GPS_WHITE_CM * hdop_e1 * R68_E4 / 1000000u);
     out->source = SENSORS_PLACE_SOURCE_GPS;
     out->has_still_s = gps->has_still_s;
     out->still_s = gps->still_s;
@@ -579,7 +580,7 @@ static void settle_shutter(int64_t now_us)
     dsp_nav_place_t place;
     if (!pending || age_us < SETTLED_US || age_us > SETTLE_LATEST_US || s_filter == NULL || s_do.imu_lost ||
         !dsp_nav_place_at(s_filter, shutter_us, &place) ||
-        llabs(place.t_us - shutter_us) > GEN_VISION_NAV_TICK_MS * US_PER_MS) {
+        llabs(place.t_us - shutter_us) > GEN_SENSING_NAV_TICK_MS * US_PER_MS) {
         return;
     }
     portENTER_CRITICAL(&s_nav.lock);

@@ -12,7 +12,7 @@ import json
 import sys
 
 from srhost.config import ConfigError, mqtt_config
-from srhost.generated.vision import NAV_LOG_MAX_S
+from srhost.generated.sensing import NAV_LOG_MAX_S
 from srhost.settings import ANSWER_WAIT_S, DEVICE_ID, Answer, send
 
 S_PER_MIN = 60

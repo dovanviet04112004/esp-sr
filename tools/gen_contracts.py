@@ -810,16 +810,19 @@ def gen_stream_py(s: dict) -> str:
 
 
 def laid_out(where: str, layout: list[dict], expected_bytes: int) -> list[dict]:
-    """The fields of a little-endian layout with their offsets; exits unless each sits on its own alignment."""
+    """The fields of a little-endian layout with their offsets; exits unless each sits on its own alignment.
+
+    where names the yaml and the key, as "vision.yaml: chunk.header".
+    """
     offset, fields = 0, []
     for field in layout:
         size = int(field["type"][1:]) // 8
         if offset % size:
-            sys.exit(f"vision.yaml: {where}.{field['name']} is not aligned")
+            sys.exit(f"{where}.{field['name']} is not aligned")
         fields.append({**field, "offset": offset})
         offset += size
     if offset != expected_bytes:
-        sys.exit(f"vision.yaml: {where} is {offset} bytes, the yaml says {expected_bytes}")
+        sys.exit(f"{where} is {offset} bytes, the yaml says {expected_bytes}")
     return fields
 
 
@@ -831,29 +834,36 @@ IMU_SAMPLE_BYTES = 12  # six int16 a sample, as nav.log.imu says
 
 # The raw log's layouts (KEHOACH 3.20): yaml key, C type, the key of its size.
 NAV_LAYOUTS = (
-    ("header", "gen_vision_nav_header_t", "header_bytes"),
-    ("record", "gen_vision_nav_record_t", "record_bytes"),
-    ("imu", "gen_vision_nav_imu_t", "imu_bytes"),
-    ("nmea", "gen_vision_nav_nmea_t", "nmea_bytes"),
-    ("event", "gen_vision_nav_event_t", "event_bytes"),
-    ("temp", "gen_vision_nav_temp_t", "temp_bytes"),
+    ("header", "gen_sensing_nav_header_t", "header_bytes"),
+    ("record", "gen_sensing_nav_record_t", "record_bytes"),
+    ("imu", "gen_sensing_nav_imu_t", "imu_bytes"),
+    ("nmea", "gen_sensing_nav_nmea_t", "nmea_bytes"),
+    ("event", "gen_sensing_nav_event_t", "event_bytes"),
+    ("temp", "gen_sensing_nav_temp_t", "temp_bytes"),
 )
 
 
 def vision_values() -> dict:
     v = load_yaml("vision.yaml")
     chunk = v["chunk"]
-    fields = laid_out("chunk.header", chunk["header"], chunk["header_bytes"])
-    log = v["nav"]["log"]
-    nav_layouts = {key: laid_out(f"nav.log.{key}", log[key], log[size]) for key, _, size in NAV_LAYOUTS}
-    kinds = v["nav"]["file"]["kinds"]
+    fields = laid_out("vision.yaml: chunk.header", chunk["header"], chunk["header_bytes"])
+    return {**v, "fields": fields, "magic_u32": magic_u32(chunk["magic"])}
+
+
+def sensing_values() -> dict:
+    s = load_yaml("sensing.yaml")
+    log = s["nav"]["log"]
+    nav_layouts = {key: laid_out(f"sensing.yaml: nav.log.{key}", log[key], log[size]) for key, _, size in NAV_LAYOUTS}
+    kinds = s["nav"]["file"]["kinds"]
     if sorted(kinds.values()) != list(range(1, len(kinds) + 1)):
-        sys.exit("vision.yaml: nav.file.kinds must number 1, 2, … in some order")
-    imu = v["nav"]["imu"]
+        sys.exit("sensing.yaml: nav.file.kinds must number 1, 2, … in some order")
+    imu = s["nav"]["imu"]
     filled_per_drain = imu["drain_ms"] * imu["rate_hz"] * IMU_SAMPLE_BYTES // 1000
     if imu["batch_max"] * IMU_SAMPLE_BYTES > imu["fifo_bytes"] or filled_per_drain >= imu["fifo_bytes"]:
-        sys.exit("vision.yaml: nav.imu.batch_max and drain_ms must fit the FIFO between two drains")
-    return {**v, "fields": fields, "nav_layouts": nav_layouts, "magic_u32": magic_u32(chunk["magic"])}
+        sys.exit("sensing.yaml: nav.imu.batch_max and drain_ms must fit the FIFO between two drains")
+    if s["gps"]["hold_s"] % s["gps"]["minute_s"] != 0:
+        sys.exit("sensing.yaml: gps.hold_s must be a whole number of gps.minute_s")
+    return {**s, "nav_layouts": nav_layouts}
 
 
 def c_struct(type_name: str, fields: list[dict], size_macro: str) -> list[str]:
@@ -872,45 +882,45 @@ def c_struct(type_name: str, fields: list[dict], size_macro: str) -> list[str]:
 def nav_number(value: object) -> str:
     """A yaml number as a C literal that reads back the same: ints stay ints, floats keep Python's shortest repr."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        sys.exit(f"vision.yaml: nav wants a number, got {value!r}")
+        sys.exit(f"sensing.yaml: nav wants a number, got {value!r}")
     return str(value) if isinstance(value, int) else repr(float(value))
 
 
-def gen_nav_h(v: dict) -> list[str]:
-    nav = v["nav"]
+def gen_nav_h(s: dict) -> list[str]:
+    nav = s["nav"]
     imu, log = nav["imu"], nav["log"]
-    out = [f"#define GEN_VISION_NAV_TICK_MS {nav['tick_ms']}"]
-    out.append(f"#define GEN_VISION_NAV_REPORT_MOVING_S {nav['report_moving_s']}")
+    out = [f"#define GEN_SENSING_NAV_TICK_MS {nav['tick_ms']}"]
+    out.append(f"#define GEN_SENSING_NAV_REPORT_MOVING_S {nav['report_moving_s']}")
     # dsp_nav reads these as srpipe.dsp.nav does, each through the same float or double steps (KEHOACH 3.20).
     for section in ("att", "steps", "motion", "fuse"):
         out += [
-            f"#define GEN_VISION_NAV_{section.upper()}_{key.upper()} {nav_number(value)}"
+            f"#define GEN_SENSING_NAV_{section.upper()}_{key.upper()} {nav_number(value)}"
             for key, value in nav[section].items()
         ]
     camera = nav["camera"]
     for key in ("axis", "up"):
         values = ", ".join(f"{float(x)!r}f" for x in camera[key])
-        out.append(f"#define GEN_VISION_NAV_CAMERA_{key.upper()} {{{values}}}")
+        out.append(f"#define GEN_SENSING_NAV_CAMERA_{key.upper()} {{{values}}}")
     out += [
-        f"#define GEN_VISION_NAV_CAMERA_{key.upper()} {nav_number(camera[key])}"
+        f"#define GEN_SENSING_NAV_CAMERA_{key.upper()} {nav_number(camera[key])}"
         for key in ("pitch_max_deg", "azimuth_sigma_max_deg")
     ]
-    out += [f"#define GEN_VISION_NAV_IMU_{key.upper()} {value}" for key, value in imu.items()]
-    out.append(f"#define GEN_VISION_NAV_LOG_MAX_S {log['max_s']}")
-    out.append(f"#define GEN_VISION_NAV_LOG_FILE_S {log['file_s']}")
-    out.append(f'#define GEN_VISION_NAV_LOG_FOLDER "{log["folder"]}"')
-    out.append(f'#define GEN_VISION_NAV_LOG_PENDING "{log["pending"]}"')
-    out.append(f'#define GEN_VISION_NAV_LOG_MAGIC 0x{magic_u32(log["magic"]):08x}u // "{log["magic"]}" little-endian')
-    out.append(f"#define GEN_VISION_NAV_LOG_VERSION {log['version']}")
+    out += [f"#define GEN_SENSING_NAV_IMU_{key.upper()} {value}" for key, value in imu.items()]
+    out.append(f"#define GEN_SENSING_NAV_LOG_MAX_S {log['max_s']}")
+    out.append(f"#define GEN_SENSING_NAV_LOG_FILE_S {log['file_s']}")
+    out.append(f'#define GEN_SENSING_NAV_LOG_FOLDER "{log["folder"]}"')
+    out.append(f'#define GEN_SENSING_NAV_LOG_PENDING "{log["pending"]}"')
+    out.append(f'#define GEN_SENSING_NAV_LOG_MAGIC 0x{magic_u32(log["magic"]):08x}u // "{log["magic"]}" little-endian')
+    out.append(f"#define GEN_SENSING_NAV_LOG_VERSION {log['version']}")
     for _, _, size in NAV_LAYOUTS:
-        out.append(f"#define GEN_VISION_NAV_LOG_{size.upper()} {log[size]}")
-    out += [f"#define GEN_VISION_NAV_LOG_TYPE_{name.upper()} {code}" for name, code in log["types"].items()]
-    out.append(f"#define GEN_VISION_NAV_LOG_IMU_FLAG_GAP {log['imu_flag_gap']}")
-    out += [f"#define GEN_VISION_NAV_LOG_EVENT_{name.upper()} {code}" for name, code in log["events"].items()]
-    out += [f"#define GEN_VISION_NAV_FILE_{name} {code}" for name, code in nav["file"]["kinds"].items()]
-    out.append(f"#define GEN_VISION_NAV_TRK_BUFFER_BYTES {nav['trk_buffer_bytes']}\n")
+        out.append(f"#define GEN_SENSING_NAV_LOG_{size.upper()} {log[size]}")
+    out += [f"#define GEN_SENSING_NAV_LOG_TYPE_{name.upper()} {code}" for name, code in log["types"].items()]
+    out.append(f"#define GEN_SENSING_NAV_LOG_IMU_FLAG_GAP {log['imu_flag_gap']}")
+    out += [f"#define GEN_SENSING_NAV_LOG_EVENT_{name.upper()} {code}" for name, code in log["events"].items()]
+    out += [f"#define GEN_SENSING_NAV_FILE_{name} {code}" for name, code in nav["file"]["kinds"].items()]
+    out.append(f"#define GEN_SENSING_NAV_TRK_BUFFER_BYTES {nav['trk_buffer_bytes']}\n")
     for key, type_name, size in NAV_LAYOUTS:
-        out += c_struct(type_name, v["nav_layouts"][key], f"GEN_VISION_NAV_LOG_{size.upper()}")
+        out += c_struct(type_name, s["nav_layouts"][key], f"GEN_SENSING_NAV_LOG_{size.upper()}")
     return out
 
 
@@ -976,23 +986,12 @@ def gen_vision_h(v: dict) -> str:
     out.append(f"#define GEN_VISION_NOTE_MAX_S {float(note['max_s'])}f")
     out.append(f"#define GEN_VISION_NOTE_BUFFER_S {float(note['buffer_s'])}f")
     out.append(f"#define GEN_VISION_NOTE_CARD_BLOCK_BYTES {note['card_block_bytes']}")
-    out.append(f"#define GEN_VISION_SENSORS_PERIOD_MS {v['sensors']['period_ms']}")
-    gps = v["gps"]
-    out.append(f"#define GEN_VISION_GPS_SATELLITES_MIN {gps['satellites_min']}")
-    out.append(f"#define GEN_VISION_GPS_HDOP_E1_MAX {gps['hdop_e1_max']}")
-    out.append(f"#define GEN_VISION_GPS_STALE_S {gps['stale_s']}")
-    for key in ("moving_cm_s", "moving_s", "still_s", "moved_m", "moved_s", "minute_s", "hold_s"):
-        out.append(f"#define GEN_VISION_GPS_{key.upper()} {gps[key]}")
-    if gps["hold_s"] % gps["minute_s"] != 0:
-        raise SystemExit("vision.yaml gps.hold_s must be a whole number of gps.minute_s")
     outbox = v["outbox"]
     out.append(f"#define GEN_VISION_OUTBOX_RETRY_S {outbox['retry_s']}")
     out.append(f"#define GEN_VISION_OUTBOX_BATCH {outbox['batch']}")
     out.append(f"#define GEN_VISION_OUTBOX_STEP_WAIT_MS {outbox['step_wait_ms']}")
     out.append(f"#define GEN_VISION_OUTBOX_CARD_FREE_MIN_PCT {outbox['card_free_min_pct']}")
     out.append(f"#define GEN_VISION_OUTBOX_CARD_FREE_TARGET_PCT {outbox['card_free_target_pct']}")
-    out.append(f"#define GEN_VISION_SENSORS_REPORT_S {v['sensors']['report_s']}")
-    out.append(f"#define GEN_VISION_IR_RELEASE_MS {v['sensors']['ir_release_ms']}")
     clock = v["clock"]
     out.append(f"#define GEN_VISION_CLOCK_YEAR_MIN {clock['year_min']}")
     out.append(f"#define GEN_VISION_CLOCK_WINDOW_S {clock['window_s']}")
@@ -1014,9 +1013,40 @@ def gen_vision_h(v: dict) -> str:
         f'_Static_assert(offsetof(gen_vision_chunk_header_t, {fl["name"]}) == {fl["offset"]}, "{fl["name"]} offset");'
         for fl in v["fields"]
     ]
-    out.append("")
-    out += gen_nav_h(v)
     return "\n".join(out).rstrip("\n") + "\n"
+
+
+def gen_sensing_h(s: dict) -> str:
+    out = [banner("contracts/sensing.yaml", "//"), "#pragma once\n", "#include <stddef.h>", "#include <stdint.h>\n"]
+    out.append(f"#define GEN_SENSING_PERIOD_MS {s['period_ms']}")
+    out.append(f"#define GEN_SENSING_REPORT_S {s['report_s']}")
+    out.append(f"#define GEN_SENSING_IR_RELEASE_MS {s['ir_release_ms']}")
+    gps = s["gps"]
+    for key in ("satellites_min", "hdop_e1_max", "stale_s", "moving_cm_s", "moving_s", "still_s", "moved_m", "moved_s"):
+        out.append(f"#define GEN_SENSING_GPS_{key.upper()} {gps[key]}")
+    out.append(f"#define GEN_SENSING_GPS_MINUTE_S {gps['minute_s']}")
+    out.append(f"#define GEN_SENSING_GPS_HOLD_S {gps['hold_s']}\n")
+    out += gen_nav_h(s)
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def gen_sensing_py(s: dict) -> str:
+    return banner("contracts/sensing.yaml", "#") + (
+        f"\nREPORT_S = {s['report_s']}\n"
+        f"NAV_LOG_MAX_S = {s['nav']['log']['max_s']}\n"
+        f"FILE_KINDS = {dict(s['nav']['file']['kinds'])!r}\n"
+    )
+
+
+def gen_sensing_ts(s: dict) -> str:
+    return banner("contracts/sensing.yaml", "//") + (
+        f"\nexport const SENSORS_REPORT_S = {s['report_s']};\n"
+        f"export const NAV_LOG_MAX_S = {s['nav']['log']['max_s']};\n"
+        "/** The kind of a card file sent over up/file, from the flags of its chunks' header (KEHOACH 3.20). */\n"
+        "export const FILE_KINDS = {"
+        + ", ".join(f'{code}: "{name}"' for name, code in s["nav"]["file"]["kinds"].items())
+        + "} as const;\n"
+    )
 
 
 def gen_vision_py(v: dict) -> str:
@@ -1038,8 +1068,6 @@ def gen_vision_py(v: dict) -> str:
         f"CLOCK_WINDOW_S = {v['clock']['window_s']}\n"
         f'CHUNK_HEADER = struct.Struct("{fmt}")\n'
         f"CHUNK_HEADER_FIELDS = {tuple(fl['name'] for fl in v['fields'])!r}\n"
-        f"NAV_LOG_MAX_S = {v['nav']['log']['max_s']}\n"
-        f"FILE_KINDS = {dict(v['nav']['file']['kinds'])!r}\n"
     )
 
 
@@ -1888,7 +1916,6 @@ def gen_vision_ts(v: dict) -> str:
         f'\nexport const COMMAND_PHOTO = "{v["commands"]["photo"]}";\n'
         f'export const COMMAND_JOURNAL = "{v["commands"]["journal"]}";\n'
         f"export const NOTE_MAX_S = {float(v['note']['max_s'])};\n"
-        f"export const SENSORS_REPORT_S = {v['sensors']['report_s']};\n"
         f"export const CLOCK_WINDOW_S = {v['clock']['window_s']};\n"
         f"export const PREVIEW_HOLD_MS = {v['camera']['preview_hold_ms']};\n"
         f"export const OUTBOX_CARD_FREE_MIN_PCT = {v['outbox']['card_free_min_pct']};\n"
@@ -1899,12 +1926,7 @@ def gen_vision_ts(v: dict) -> str:
         f"export const CHUNK_FLAG_PREVIEW = {chunk['flag_preview']};\n"
         f"export const CHUNK_FLAG_FULL = {chunk['flag_full']};\n"
         f"export const CHUNK_FLAG_LATE = {chunk['flag_late']};\n"
-        f"export const NAV_LOG_MAX_S = {v['nav']['log']['max_s']};\n"
-        "/** The kind of a card file sent over up/file, from the flags of its chunks' header (KEHOACH 3.20). */\n"
-        "export const FILE_KINDS = {"
-        + ", ".join(f'{code}: "{name}"' for name, code in v["nav"]["file"]["kinds"].items())
-        + "} as const;\n\n"
-        "/** The header at the start of every picture and note chunk, little-endian as the board writes it. */\n"
+        "\n/** The header at the start of every picture and note chunk, little-endian as the board writes it. */\n"
         f"export interface ChunkHeader {{\n{kinds}}}\n\n"
         "/** Read a chunk's header; null when the chunk is shorter than one. */\n"
         "export function readChunkHeader(bytes: Uint8Array): ChunkHeader | null {\n"
@@ -1998,11 +2020,12 @@ def gen_places_ts(provinces: list[dict]) -> str:
     )
 
 
-def ts_outputs(root: str, suffix: str, t: dict, vision: dict, features: dict) -> dict[str, str]:
+def ts_outputs(root: str, suffix: str, t: dict, vision: dict, sensing: dict, features: dict) -> dict[str, str]:
     """The TypeScript of every contract under root; suffix is ".js" for Node's ESM, "" for a bundler."""
     files = {f"{root}/{name}.ts": gen_payload_ts(name, schema, suffix) for name, schema in schemas()}
     files[f"{root}/topics.ts"] = gen_topics_ts(t, suffix)
     files[f"{root}/vision.ts"] = gen_vision_ts(vision)
+    files[f"{root}/sensing.ts"] = gen_sensing_ts(sensing)
     files[f"{root}/features.ts"] = gen_features_ts(features)
     stems = [rel.rsplit("/", 1)[1].removesuffix(".ts") for rel in files]
     files[f"{root}/index.ts"] = (
@@ -2022,6 +2045,7 @@ def outputs() -> dict[str, str]:
     listen = listen_values(g)
     speaker = speaker_values(g)
     vision = vision_values()
+    sensing = sensing_values()
     features = features_values()
     places = places_values()
     init = banner("contracts/", "#")
@@ -2033,6 +2057,7 @@ def outputs() -> dict[str, str]:
         f"{COMMON_INC}/gen_listen.h": gen_listen_h(listen),
         f"{COMMON_INC}/gen_speaker.h": gen_speaker_h(speaker),
         f"{COMMON_INC}/gen_vision.h": gen_vision_h(vision),
+        f"{COMMON_INC}/gen_sensing.h": gen_sensing_h(sensing),
         f"{COMMON_INC}/gen_tones.h": gen_tones_h(load_yaml("tones.yaml")),
         f"{MQTT_INC}/gen_topics.h": gen_topics_h(t),
         f"{MQTT_INC}/gen_payload.h": gen_payload_h(),
@@ -2051,10 +2076,11 @@ def outputs() -> dict[str, str]:
         f"{HOST_GEN}/grid.py": gen_grid_py(g),
         f"{HOST_GEN}/stream.py": gen_stream_py(s),
         f"{HOST_GEN}/vision.py": gen_vision_py(vision),
+        f"{HOST_GEN}/sensing.py": gen_sensing_py(sensing),
         f"{HOST_GEN}/topics.py": gen_topics_py(t),
         f"{HOST_GEN}/payload.py": gen_payload_py(),
-        **ts_outputs(BACKEND_GEN, ".js", t, vision, features),
-        **ts_outputs(FRONTEND_GEN, "", t, vision, features),
+        **ts_outputs(BACKEND_GEN, ".js", t, vision, sensing, features),
+        **ts_outputs(FRONTEND_GEN, "", t, vision, sensing, features),
         f"{BACKEND_GEN}/places.ts": gen_places_ts(places),
         f"{FRONTEND_GEN}/places.ts": gen_places_ts(places),
     }

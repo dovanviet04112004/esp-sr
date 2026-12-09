@@ -26,6 +26,7 @@
 #include "gen_grid.h"
 #include "gen_payload.h"
 #include "gen_topics.h"
+#include "gen_sensing.h"
 #include "gen_vision.h"
 #include "net_mqtt.h"
 #include "net_wifi.h"
@@ -712,7 +713,7 @@ static void dong_task(void *arg)
     for (;;) {
         svc_sensors_drain();
         esp_task_wdt_reset();
-        vTaskDelayUntil(&wake, pdMS_TO_TICKS(GEN_VISION_NAV_IMU_DRAIN_MS));
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(GEN_SENSING_NAV_IMU_DRAIN_MS));
     }
 }
 
@@ -724,7 +725,7 @@ static void do_task(void *arg)
     for (;;) {
         svc_sensors_step();
         esp_task_wdt_reset();
-        vTaskDelayUntil(&wake, pdMS_TO_TICKS(GEN_VISION_NAV_TICK_MS));
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(GEN_SENSING_NAV_TICK_MS));
     }
 }
 

@@ -1,7 +1,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "gen_vision.h"
+#include "gen_sensing.h"
 #include "nav_priv.h"
 
 #define ONE 1.0f
@@ -11,8 +11,8 @@
 #define SATURATED_COUNTS 32700 // a sample this close to full scale has clipped
 #define LEVEL_SIN_MIN 1e-6f
 
-static const float k_axis[3] = GEN_VISION_NAV_CAMERA_AXIS;
-static const float k_image_up[3] = GEN_VISION_NAV_CAMERA_UP;
+static const float k_axis[3] = GEN_SENSING_NAV_CAMERA_AXIS;
+static const float k_image_up[3] = GEN_SENSING_NAV_CAMERA_UP;
 
 static float deg_f(void)
 {
@@ -39,19 +39,19 @@ static float norm3(const float *a)
 void nav_att_init(nav_att_t *a, double accel_lsb_per_g, double gyro_lsb_per_dps)
 {
     memset(a, 0, sizeof(*a));
-    a->dt = (float)(1.0 / GEN_VISION_NAV_IMU_RATE_HZ);
+    a->dt = (float)(1.0 / GEN_SENSING_NAV_IMU_RATE_HZ);
     a->accel_scale = (float)(1.0 / accel_lsb_per_g);
     a->gyro_scale = (float)(M_PI / 180.0 / gyro_lsb_per_dps);
-    a->trust_g = (float)GEN_VISION_NAV_ATT_ACCEL_TRUST_MG * G_PER_MG;
-    a->kp_still = (float)GEN_VISION_NAV_ATT_KP_STILL;
-    a->kp_move = (float)GEN_VISION_NAV_ATT_KP_MOVE;
-    a->ki = (float)GEN_VISION_NAV_ATT_KI;
-    a->still_rate_sd = (float)GEN_VISION_NAV_ATT_STILL_GYRO_SD_DPS * deg_f();
-    a->still_sd_g = (float)GEN_VISION_NAV_ATT_STILL_MG * G_PER_MG;
-    a->window_alpha = a->dt / (float)(GEN_VISION_NAV_ATT_STILL_WINDOW_MS / 1000.0);
-    a->still_samples = (int)rint(GEN_VISION_NAV_ATT_STILL_S * GEN_VISION_NAV_IMU_RATE_HZ);
-    a->bias_alpha = a->dt / (float)GEN_VISION_NAV_ATT_BIAS_TAU_S;
-    a->bias_max = (float)GEN_VISION_NAV_ATT_BIAS_MAX_DPS * deg_f();
+    a->trust_g = (float)GEN_SENSING_NAV_ATT_ACCEL_TRUST_MG * G_PER_MG;
+    a->kp_still = (float)GEN_SENSING_NAV_ATT_KP_STILL;
+    a->kp_move = (float)GEN_SENSING_NAV_ATT_KP_MOVE;
+    a->ki = (float)GEN_SENSING_NAV_ATT_KI;
+    a->still_rate_sd = (float)GEN_SENSING_NAV_ATT_STILL_GYRO_SD_DPS * deg_f();
+    a->still_sd_g = (float)GEN_SENSING_NAV_ATT_STILL_MG * G_PER_MG;
+    a->window_alpha = a->dt / (float)(GEN_SENSING_NAV_ATT_STILL_WINDOW_MS / 1000.0);
+    a->still_samples = (int)rint(GEN_SENSING_NAV_ATT_STILL_S * GEN_SENSING_NAV_IMU_RATE_HZ);
+    a->bias_alpha = a->dt / (float)GEN_SENSING_NAV_ATT_BIAS_TAU_S;
+    a->bias_max = (float)GEN_SENSING_NAV_ATT_BIAS_MAX_DPS * deg_f();
     a->q[0] = ONE;
     a->mag_mean = ONE;
 }

@@ -375,7 +375,12 @@ class TypeScriptEmitterTests(unittest.TestCase):
 def ts_files(contracts: Path) -> dict[str, str]:
     with mock.patch.object(gen_contracts, "CONTRACTS", contracts):
         return gen_contracts.ts_outputs(
-            "gen", ".js", gen_contracts.topic_values(), gen_contracts.vision_values(), gen_contracts.features_values()
+            "gen",
+            ".js",
+            gen_contracts.topic_values(),
+            gen_contracts.vision_values(),
+            gen_contracts.sensing_values(),
+            gen_contracts.features_values(),
         )
 
 
@@ -568,7 +573,7 @@ class GeneratedTsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             contracts = Path(raw) / "contracts"
             shutil.copytree(gen_contracts.CONTRACTS / "schema", contracts / "schema")
-            for name in ("mqtt_topics.yaml", "vision.yaml", "features.yaml"):
+            for name in ("mqtt_topics.yaml", "vision.yaml", "sensing.yaml", "features.yaml"):
                 shutil.copy(gen_contracts.CONTRACTS / name, contracts / name)
             path = contracts / "schema/device_cmd.schema.json"
             schema = json.loads(path.read_text(encoding="utf-8"))

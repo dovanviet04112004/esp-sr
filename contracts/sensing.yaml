@@ -1,0 +1,191 @@
+# Board C's sensors and positioning (KEHOACH 3.19, 3.20): the up/sensors cadence, the infrared, the place from the GPS
+# alone, and the helmet camera's place from its GPS and its MPU-6500. Layouts are little-endian, on natural alignment.
+period_ms: 1000
+report_s: 10
+ir_release_ms: 300 # the output chatters at milliseconds: quiet this long ends a hit
+gps: # board C's position from the GPS alone (KEHOACH 3.19): held while it stands, followed while it moves
+  satellites_min: 6 # in use, from the latest GGA
+  hdop_e1_max: 20 # HDOP 2.0
+  stale_s: 30 # no fix kept for this long reports no position
+  moving_cm_s: 100 # with a kept fix past moved_m, the median of the latest moving_s speeds from this on: it moves
+  moving_s: 10
+  still_s: 30 # this long with that median under moving_cm_s and the board stands again
+  moved_m: 50 # every kept fix this far from the held place for moved_s also means the board moves
+  moved_s: 60
+  minute_s: 60 # kept fixes of this long make one median of the held place
+  hold_s: 10800 # the held place is the median of the minute medians of this long, newest first
+nav: # the helmet camera's place from its GPS and its MPU-6500 (KEHOACH 3.20)
+  tick_ms: 100 # do_task's period: raw batches in, the filter stepped
+  report_moving_s: 3 # up/sensors this often while the wearer moves
+  att: # the attitude, a Mahony filter (KEHOACH 3.20); starting values until the owner's walks tune them
+    accel_trust_mg: 150 # gravity corrects the attitude only while |a| is this close to 1 g
+    kp_still: 2.0 # proportional gain, 1/s, while still: levels in about half a second
+    kp_move: 0.2 # while moving: a step's sway averages out over seconds
+    ki: 0.01 # integral gain on the gyro bias while moving, 1/s^2
+    still_gyro_sd_dps: 0.25 # the gyro's spread over still_window_ms under this, deg/s: a table, not a head
+    still_mg: 5 # and the spread of |a| under this; at rest board C reads 0.04 deg/s and 1.1 mg
+    still_window_ms: 500
+    still_s: 1.0 # both this long: still
+    bias_tau_s: 5 # the gyro bias follows the readings this slowly while still
+    bias_max_dps: 20 # a bias past this is a fault, not a bias
+  steps: # steps from the head's vertical acceleration (KEHOACH 3.20)
+    band_low_hz: 0.5
+    band_high_hz: 5.0
+    peak_min_mg: 60
+    peak_share: 0.35 # of the recent peak height
+    valley_mg: 30 # a peak counts once the signal falls this far below zero
+    interval_min_ms: 250
+    interval_max_ms: 2000
+    nod_max: 300 # deg/s of horizontal rotation per g of vertical acceleration: above it a nod, not a step
+    rough_max_mg: 120 # RMS of the vertical second difference past this: an engine or a road, not a step
+    confirm: 4 # steps in a row, evenly spaced, make a gait
+    cv_max: 0.35 # spread of those intervals over their mean
+    len_base_cm: 30 # step length = scale x (len_base_cm + len_per_hz_cm x cadence)
+    len_per_hz_cm: 25
+    scale_min: 0.6
+    scale_max: 1.6
+  motion: # the wearer's state (KEHOACH 3.20)
+    run_hz: 2.4 # a gait at this cadence and up is running
+    stand_s: 2.0 # no step this long: standing
+    ride_cm_s: 250 # a ride: no gait, the median GPS speed from this...
+    ride_s: 5 # ...for this long,
+    ride_share: 0.7 # moving at least this share of speed x time over the window,
+    ride_course_deg: 30 # along the GPS course within this
+    stride_max_cm: 220 # GPS speed over cadence past this: the steps are a vehicle's shaking
+    ride_end_s: 10 # slower than ride_cm_s this long ends a ride
+    move_m: 5 # no gait, not still, and the medians of the fixes' two ends this far apart...
+    move_s: 10 # ...within this: carried or pushed
+    move_cm_s: 80 # and the median GPS speed from this, along the way they went: a window's fake speeds point anywhere
+  fuse: # the position EKF (KEHOACH 3.20)
+    origin_km: 20 # the tangent plane moves its origin past this
+    lag_ms: 3000 # events wait this long: every RMC lands at its own time, a gait's first steps too
+    fix_latency_ms: 300 # an RMC's epoch before the board has a clock: heard less this
+    history_s: 10 # the lagged states kept for a capture's place
+    step_len_sigma_pct: 10
+    step_dir_sigma_deg: 5
+    scale_rw_pct: 1 # the step scale's random walk per step
+    yaw_rw_dps: 0.1 # heading random walk, deg/s per root second
+    yaw_bias_rw_dps: 0.002 # its bias's random walk, deg/s per root second
+    yaw_bias_sigma0_dps: 3.0 # the vertical bias left at start, before any still stretch
+    yaw_bias_still_dps: 0.05 # and after one: the attitude has learnt it to this
+    head_tau_s: 3.0 # the head offset returns to the walking direction this fast
+    head_sigma_deg: 30 # and spreads this far from it
+    ride_accel_cm_s2: 200
+    move_speed_cm_s: 150 # carried or pushed, the place spreads at this speed or the GPS's, whichever is more
+    stand_drift_cm_s: 5
+    gps_bias_tau_s: 60 # the GPS's slow error, Gauss-Markov
+    gps_bias_sigma_cm: 300
+    gps_white_cm: 150 # the GPS's white error per unit of HDOP
+    gps_white_min_cm: 150
+    accuracy_floor_cm: 100 # per unit of HDOP, times the noise scale: no filter beats the GPS's slow error
+    course_min_cm_s: 100 # the GPS course counts from this speed
+    speed_sigma_cm_s: 40
+    course_sigma_min_deg: 3
+    course_sigma_max_deg: 45
+    gate_chi2_e1: 138 # 99.9 % of a 2-dimensional chi-square, times 10: positions
+    gate1_chi2_e1: 108 # 99.9 % of a 1-dimensional one: a course, a speed, an altitude
+    nis_alpha: 0.1 # weight of each fix in the running mean of its normalised innovation
+    nis_scale_min: 0.25 # and shrink to this share of it under an open sky
+    nis_scale_max: 25 # the GPS noise may grow to this many times its nominal variance
+    fake_speed_cm_s: 20 # RMS GPS speed at rest that leaves the slow error's variance nominal; it grows in step
+    velocity_fixes: 3 # fixes in a row on one course make the GPS velocity steady enough to carry the place
+    gap_yaw_dps: 90 # the head may have turned this fast while IMU samples were lost
+    clip_yaw_deg: 5 # a gyro sample at full scale may hide this much turn
+    reinit_count: 5 # rejected fixes in a row, close together, move the place to them
+    reinit_s: 10
+    lost_m: 100 # past this accuracy, or this long without a kept fix, no place
+    lost_s: 900
+    fused_s: 5 # a kept fix this recent makes the place FUSED, older STEPS
+    alt_sigma_factor_e1: 20 # vertical noise is this many tenths of the horizontal
+    climb_stand_cm_s: 2 # how fast the wearer may climb or drop: the altitude's process noise by motion
+    climb_walk_cm_s: 30
+    climb_run_cm_s: 50
+    climb_ride_cm_s: 100
+    climb_move_cm_s: 50
+    climb_lost_cm_s: 100 # no IMU, so no motion: as on a vehicle
+  camera: # the camera in the board's axes (KEHOACH 3.20)
+    axis: [0, 0, 1] # its optical axis: the photos of board C look up when the board leans back on +Z
+    up: [0, -1, 0] # the top of its pictures
+    pitch_max_deg: 60 # past this up or down, no azimuth
+    azimuth_sigma_max_deg: 30
+  accept: # the levels dsp_nav reaches on the scenes, then on the owner's walks (KEHOACH 3.20)
+    false_moves: 0 # moving named while a resting scene rests, two hours included
+    photo_margin_cm: 50 # photos at stops, on average, lie within this of the error of their stops' GPS means
+    start_steps: 4 # a walk is named by this step
+    stop_s: 2.0 # a stop is named within this
+    look_bend_cm: 200 # looking around ±60° while walking moves the track at most this
+    outage_s: 60 # an outage this long or longer while walking...
+    outage_drift_pct: 5 # ...adds at most this share of the distance walked to the error
+    ride_s: 5 # RIDE is named within this once the GPS speed passes motion.ride_cm_s
+    ride_steps: 0 # steps counted on a vehicle
+    r68_min_pct: 55 # share of the placed seconds, scenes pooled, whose error lies inside the reported 68 % radius
+    r68_max_pct: 80
+    r68_min_s: 3600 # placed seconds, all scenes pooled, needed to judge that share
+    heading_s: 60 # started while walking: from this on the camera's azimuth...
+    heading_deg: 15 # ...is off at most this, p95
+    steps_pct: 3 # steps found against the steps taken
+  imu:
+    rate_hz: 100
+    lowpass_hz: 41 # the chip's DLPF for both sensors
+    accel_range_g: 8
+    gyro_range_dps: 1000
+    drain_ms: 50 # dong_task's period: the family's smallest FIFO fills in ~0.4 s, the GPS UART in ~1 s
+    fifo_bytes: 512 # a count at or past this is an overflow
+    batch_max: 40 # samples one drain reads at most
+    buffer_bytes: 16384 # sb_imu: ~8 s of IMU batches and NMEA sentences
+    fail_s: 2 # no sample for this long and the IMU counts as lost
+    period_tau_s: 30 # smoothing of the measured sample period
+    temp_s: 1 # the die temperature is read this often
+  log: # the raw log for tuning (KEHOACH 3.20): NAV/B<boot>/<n>.NAV on the card
+    max_s: 7200 # the longest one NAV_LOG may ask
+    file_s: 600 # one file covers this long
+    folder: NAV # NAV/B<boot>/<file_seq, 6 digits>.NAV
+    pending: NAV/PND # B<boot>_<file_seq>.PND marks a closed file the server has not acked
+    magic: SRNV
+    version: 1
+    header:
+      - {name: magic, type: u32}
+      - {name: version, type: u16}
+      - {name: header_bytes, type: u16}
+      - {name: boot, type: u32}
+      - {name: file_seq, type: u32}
+      - {name: start_us, type: u64}
+      - {name: accel_lsb_per_g, type: u16}
+      - {name: gyro_lsb_per_dps_e1, type: u16}
+      - {name: rate_hz, type: u16}
+      - {name: flags, type: u16}
+    header_bytes: 32
+    record: # every record: this header, then its payload; records sit back to back, unaligned
+      - {name: type, type: u8}
+      - {name: flags, type: u8}
+      - {name: bytes, type: u16} # of the payload
+    record_bytes: 4
+    types: {imu: 1, nmea: 2, event: 3, temp: 4}
+    imu: # then count samples of six int16: accel x y z, gyro x y z, as the chip counts them
+      - {name: t_us, type: u64} # esp_timer at the batch's last sample
+      - {name: period_us, type: u32} # the measured sample period
+      - {name: count, type: u16}
+      - {name: flags, type: u16}
+    imu_bytes: 16
+    imu_flag_gap: 1 # samples were lost before this batch
+    nmea: # then the sentence from $ to its checksum, no line end
+      - {name: t_us, type: u64} # esp_timer when its last byte came
+    nmea_bytes: 8
+    event:
+      - {name: t_us, type: u64}
+      - {name: code, type: u16}
+      - {name: pad, type: u16}
+      - {name: a, type: u32}
+      - {name: b, type: u32}
+      - {name: c, type: u32}
+    event_bytes: 24
+    events: {capture: 1, start: 2, stop: 3, imu_lost: 4, imu_back: 5, overflow: 6, dropped: 7}
+    temp:
+      - {name: t_us, type: u64}
+      - {name: temp_ce1, type: i16}
+      - {name: pad, type: u16}
+      - {name: pad2, type: u32}
+    temp_bytes: 16
+  file: # closed card files sent over up/file; the chunk header's flags carry the kind
+    kinds: {NAV: 1, TRACK: 2}
+  trk_buffer_bytes: 24576 # sb_trk: track points and raw log records on their way to the card

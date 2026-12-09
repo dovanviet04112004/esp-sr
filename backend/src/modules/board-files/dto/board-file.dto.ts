@@ -3,7 +3,7 @@ import { Type } from "class-transformer";
 import { IsIn, IsInt, IsOptional, Matches, Max, Min } from "class-validator";
 
 import { CursorPageDto } from "../../../common/dto/pagination.dto.js";
-import { NAV_LOG_MAX_S } from "../../../common/generated/vision.js";
+import { NAV_LOG_MAX_S } from "../../../common/generated/sensing.js";
 
 export const BOARD_FILE_KINDS = ["NAV", "TRACK"] as const;
 export type BoardFileKindName = (typeof BOARD_FILE_KINDS)[number];

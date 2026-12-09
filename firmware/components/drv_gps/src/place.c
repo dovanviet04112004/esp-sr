@@ -5,10 +5,10 @@
 #include <string.h>
 
 #define MS_PER_S 1000
-#define STALE_MS ((int64_t)GEN_VISION_GPS_STALE_S * MS_PER_S)
-#define STILL_MS ((int64_t)GEN_VISION_GPS_STILL_S * MS_PER_S)
-#define MOVED_MS ((int64_t)GEN_VISION_GPS_MOVED_S * MS_PER_S)
-#define MINUTE_MS ((int64_t)GEN_VISION_GPS_MINUTE_S * MS_PER_S)
+#define STALE_MS ((int64_t)GEN_SENSING_GPS_STALE_S * MS_PER_S)
+#define STILL_MS ((int64_t)GEN_SENSING_GPS_STILL_S * MS_PER_S)
+#define MOVED_MS ((int64_t)GEN_SENSING_GPS_MOVED_S * MS_PER_S)
+#define MINUTE_MS ((int64_t)GEN_SENSING_GPS_MINUTE_S * MS_PER_S)
 #define HALVES 2
 #define NONE_MS (-1)
 #define M_PER_E7_LAT 0.0110574f         // 110 574 m a degree of latitude
@@ -18,7 +18,7 @@
 #define E7 1e7f
 #define RAD_PER_E7 (PI_F / DEGREES_PER_HALF_TURN / E7)
 
-_Static_assert(GEN_VISION_GPS_MOVING_S <= DRV_GPS_PLACE_SCRATCH_MAX,
+_Static_assert(GEN_SENSING_GPS_MOVING_S <= DRV_GPS_PLACE_SCRATCH_MAX,
                "the speed median sorts in the same scratch");
 
 void drv_gps_place_reset(drv_gps_place_t *place)
@@ -111,17 +111,17 @@ static void note_speed(drv_gps_place_t *place, const drv_gps_fix_t *fix)
 {
     if (!fix->has_speed) { return; }
     place->speeds_cm_s[place->speeds_next] = fix->speed_cm_s;
-    place->speeds_next = (place->speeds_next + 1) % GEN_VISION_GPS_MOVING_S;
+    place->speeds_next = (place->speeds_next + 1) % GEN_SENSING_GPS_MOVING_S;
 }
 
 // Slots no speed has filled yet hold the 0 of the reset, so they count as slow.
 static bool at_walking_pace(drv_gps_place_t *place)
 {
-    for (size_t i = 0; i < GEN_VISION_GPS_MOVING_S; ++i) {
+    for (size_t i = 0; i < GEN_SENSING_GPS_MOVING_S; ++i) {
         place->scratch[i] = place->speeds_cm_s[i];
     }
     // A spike or a short multipath drift moves single speeds, not their median (KEHOACH 3.19).
-    return median_of(place->scratch, GEN_VISION_GPS_MOVING_S) >= GEN_VISION_GPS_MOVING_CM_S;
+    return median_of(place->scratch, GEN_SENSING_GPS_MOVING_S) >= GEN_SENSING_GPS_MOVING_CM_S;
 }
 
 static void start_moving(drv_gps_place_t *place, bool fast, int64_t now_ms)
@@ -139,8 +139,8 @@ static void start_standing(drv_gps_place_t *place)
 
 bool drv_gps_place_add(drv_gps_place_t *place, const drv_gps_fix_t *fix, int64_t now_ms)
 {
-    const bool good = fix->has_fix && fix->satellites >= GEN_VISION_GPS_SATELLITES_MIN && fix->has_hdop &&
-                      fix->hdop_e1 <= GEN_VISION_GPS_HDOP_E1_MAX;
+    const bool good = fix->has_fix && fix->satellites >= GEN_SENSING_GPS_SATELLITES_MIN && fix->has_hdop &&
+                      fix->hdop_e1 <= GEN_SENSING_GPS_HDOP_E1_MAX;
     if (!good) { return false; }
     const drv_gps_place_point_t point = {.lat_e7 = fix->lat_e7, .lon_e7 = fix->lon_e7};
     note_speed(place, fix);
@@ -159,7 +159,7 @@ bool drv_gps_place_add(drv_gps_place_t *place, const drv_gps_fix_t *fix, int64_t
         hold(place, point, now_ms);
         return true;
     }
-    const bool away = place->has_held && metres_between(point, place->held) > GEN_VISION_GPS_MOVED_M;
+    const bool away = place->has_held && metres_between(point, place->held) > GEN_SENSING_GPS_MOVED_M;
     if (!away) {
         place->away_since_ms = NONE_MS;
     } else if (place->away_since_ms == NONE_MS) {

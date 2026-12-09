@@ -38,13 +38,13 @@ void svc_sensors_init(const svc_sensors_config_t *cfg);
  */
 svc_sensors_up_t svc_sensors_up(void);
 
-/** One drain of GEN_VISION_NAV_IMU_DRAIN_MS: the IMU's FIFO and the GPS UART into sb_imu, each sample and
+/** One drain of GEN_SENSING_NAV_IMU_DRAIN_MS: the IMU's FIFO and the GPS UART into sb_imu, each sample and
  *  sentence timed; each second also the IMU's temperature and one ADC step.
  *  @ctx dong_task | blocks on the I2C bus, a few ms; never waits on sb_imu
  */
 void svc_sensors_drain(void);
 
-/** One tick of GEN_VISION_NAV_TICK_MS: read sb_imu's batches and sentences into dsp_nav, hand a new GPS time
+/** One tick of GEN_SENSING_NAV_TICK_MS: read sb_imu's batches and sentences into dsp_nav, hand a new GPS time
  *  to sys_time, feed the raw log when asked; each second read the infrared and report on a change of state,
  *  the first time included, or when the report is due, sooner while the wearer moves (KEHOACH 3.20).
  *  @ctx do_task | never blocks on the card, the buses or sb_trk
@@ -57,7 +57,7 @@ void svc_sensors_step(void);
  */
 void svc_sensors_store(uint32_t wait_ms);
 
-/** Ask for the raw log for seconds, at most GEN_VISION_NAV_LOG_MAX_S, or stop it with 0 (KEHOACH 3.20).
+/** Ask for the raw log for seconds, at most GEN_SENSING_NAV_LOG_MAX_S, or stop it with 0 (KEHOACH 3.20).
  *  @ctx any task | non-blocking; do_task acts on it at its next tick
  */
 void svc_sensors_nav_log(uint32_t seconds);

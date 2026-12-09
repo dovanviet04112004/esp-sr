@@ -9,10 +9,10 @@
 #define E7_PER_20_M 1809  // 20 m of latitude, inside moved_m
 #define E7_PER_100_M 9044 // 100 m of latitude, past moved_m
 #define E7_PER_1_KM 90437
-#define FAST_CM_S GEN_VISION_GPS_MOVING_CM_S
+#define FAST_CM_S GEN_SENSING_GPS_MOVING_CM_S
 #define SLOW_CM_S 10
 #define SPIKE_CM_S 301 // board C's top speed standing at a window
-#define DRIFT_CM_S (GEN_VISION_GPS_MOVING_CM_S - 3)
+#define DRIFT_CM_S (GEN_SENSING_GPS_MOVING_CM_S - 3)
 #define NO_SPEED (-1)
 
 static drv_gps_place_t s_place;
@@ -22,9 +22,9 @@ static drv_gps_fix_t fix_at(int32_t lat_e7, int32_t lon_e7, int speed_cm_s)
     return (drv_gps_fix_t){.has_fix = true,
                            .lat_e7 = lat_e7,
                            .lon_e7 = lon_e7,
-                           .satellites = GEN_VISION_GPS_SATELLITES_MIN,
+                           .satellites = GEN_SENSING_GPS_SATELLITES_MIN,
                            .has_hdop = true,
-                           .hdop_e1 = GEN_VISION_GPS_HDOP_E1_MAX,
+                           .hdop_e1 = GEN_SENSING_GPS_HDOP_E1_MAX,
                            .has_speed = speed_cm_s != NO_SPEED,
                            .speed_cm_s = speed_cm_s == NO_SPEED ? 0 : (uint16_t)speed_cm_s};
 }
@@ -53,10 +53,10 @@ static void test_a_poor_fix_is_not_kept(void)
 {
     drv_gps_place_reset(&s_place);
     drv_gps_fix_t fix = fix_at(LAT, LON, SLOW_CM_S);
-    fix.satellites = GEN_VISION_GPS_SATELLITES_MIN - 1;
+    fix.satellites = GEN_SENSING_GPS_SATELLITES_MIN - 1;
     assert(!drv_gps_place_add(&s_place, &fix, 0));
     fix = fix_at(LAT, LON, SLOW_CM_S);
-    fix.hdop_e1 = GEN_VISION_GPS_HDOP_E1_MAX + 1;
+    fix.hdop_e1 = GEN_SENSING_GPS_HDOP_E1_MAX + 1;
     assert(!drv_gps_place_add(&s_place, &fix, 0));
     fix = fix_at(LAT, LON, SLOW_CM_S);
     fix.has_hdop = false;
@@ -97,7 +97,7 @@ static void test_the_median_of_an_even_count_lies_between(void)
 static void test_the_place_follows_most_minutes_and_moves_once_a_minute(void)
 {
     drv_gps_place_reset(&s_place);
-    const int minute = GEN_VISION_GPS_MINUTE_S;
+    const int minute = GEN_SENSING_GPS_MINUTE_S;
     add_every_second(0, 3 * minute, LAT, LON, SLOW_CM_S);
     add_every_second(3 * minute, 2 * minute, LAT + E7_PER_20_M, LON, SLOW_CM_S);
     add_every_second(5 * minute, 1, LAT + E7_PER_20_M, LON, SLOW_CM_S);
@@ -121,11 +121,11 @@ static void test_a_median_at_walking_pace_starts_moving_and_each_fix_is_reported
     // Negative controls: a spike, then fewer than half of each moving_s speeds fast, leave it standing.
     add_every_second(240, 1, LAT, LON, SPIKE_CM_S);
     const int cycles = 6;
-    for (int i = 0; i < cycles * GEN_VISION_GPS_MOVING_S; ++i) {
-        const bool fast = i % GEN_VISION_GPS_MOVING_S < GEN_VISION_GPS_MOVING_S / 2 - 1;
+    for (int i = 0; i < cycles * GEN_SENSING_GPS_MOVING_S; ++i) {
+        const bool fast = i % GEN_SENSING_GPS_MOVING_S < GEN_SENSING_GPS_MOVING_S / 2 - 1;
         add_every_second(241 + i, 1, LAT, LON, fast ? FAST_CM_S : SLOW_CM_S);
     }
-    const int from_s = 241 + cycles * GEN_VISION_GPS_MOVING_S;
+    const int from_s = 241 + cycles * GEN_SENSING_GPS_MOVING_S;
     assert(stands_at(report_at(from_s - 1), LAT, LON));
     // Negative control: walking-pace speeds while the fix drifts inside moved_m, as at the window, leave it
     // standing.
@@ -142,16 +142,16 @@ static void test_standing_again_starts_a_fresh_hold_where_the_board_stopped(void
 {
     drv_gps_place_reset(&s_place);
     add_every_second(0, 600, LAT, LON, SLOW_CM_S);
-    add_every_second(600, GEN_VISION_GPS_MOVING_S, LAT + E7_PER_100_M, LON, FAST_CM_S);
-    assert(report_at(600 + GEN_VISION_GPS_MOVING_S - 1).moving);
-    const int stop_s = 600 + GEN_VISION_GPS_MOVING_S;
+    add_every_second(600, GEN_SENSING_GPS_MOVING_S, LAT + E7_PER_100_M, LON, FAST_CM_S);
+    assert(report_at(600 + GEN_SENSING_GPS_MOVING_S - 1).moving);
+    const int stop_s = 600 + GEN_SENSING_GPS_MOVING_S;
     // The median of moving_s speeds turns slow with the slow ones in half of them.
-    const int turn_s = stop_s + (GEN_VISION_GPS_MOVING_S + 1) / 2 - 1;
-    add_every_second(stop_s, turn_s - stop_s + GEN_VISION_GPS_STILL_S, LAT + E7_PER_1_KM, LON, SLOW_CM_S);
+    const int turn_s = stop_s + (GEN_SENSING_GPS_MOVING_S + 1) / 2 - 1;
+    add_every_second(stop_s, turn_s - stop_s + GEN_SENSING_GPS_STILL_S, LAT + E7_PER_1_KM, LON, SLOW_CM_S);
     // Negative control: one second short of still_s after the turn the board still moves.
-    assert(report_at(turn_s + GEN_VISION_GPS_STILL_S - 1).moving);
-    add_every_second(turn_s + GEN_VISION_GPS_STILL_S, 1, LAT + E7_PER_1_KM, LON, SLOW_CM_S);
-    const drv_gps_place_report_t stopped = report_at(turn_s + GEN_VISION_GPS_STILL_S);
+    assert(report_at(turn_s + GEN_SENSING_GPS_STILL_S - 1).moving);
+    add_every_second(turn_s + GEN_SENSING_GPS_STILL_S, 1, LAT + E7_PER_1_KM, LON, SLOW_CM_S);
+    const drv_gps_place_report_t stopped = report_at(turn_s + GEN_SENSING_GPS_STILL_S);
     assert(stands_at(stopped, LAT + E7_PER_1_KM, LON) && stopped.still_s == 0);
 }
 
@@ -160,25 +160,25 @@ static void test_a_board_moved_without_speed_is_found_by_distance(void)
     drv_gps_place_reset(&s_place);
     add_every_second(0, 120, LAT, LON, NO_SPEED);
     // Negative control: one fix back near the place restarts the run beyond moved_m.
-    add_every_second(120, GEN_VISION_GPS_MOVED_S - 1, LAT + E7_PER_100_M, LON, NO_SPEED);
-    add_every_second(120 + GEN_VISION_GPS_MOVED_S - 1, 1, LAT, LON, NO_SPEED);
-    const int away_s = 120 + GEN_VISION_GPS_MOVED_S;
-    add_every_second(away_s, GEN_VISION_GPS_MOVED_S, LAT + E7_PER_100_M, LON, NO_SPEED);
-    assert(stands_at(report_at(away_s + GEN_VISION_GPS_MOVED_S - 1), LAT, LON));
-    add_every_second(away_s + GEN_VISION_GPS_MOVED_S, 1, LAT + E7_PER_100_M, LON, NO_SPEED);
-    assert(report_at(away_s + GEN_VISION_GPS_MOVED_S).moving);
-    const int stop_s = away_s + GEN_VISION_GPS_MOVED_S;
-    add_every_second(stop_s + 1, GEN_VISION_GPS_STILL_S, LAT + E7_PER_100_M, LON, NO_SPEED);
-    assert(stands_at(report_at(stop_s + GEN_VISION_GPS_STILL_S), LAT + E7_PER_100_M, LON));
+    add_every_second(120, GEN_SENSING_GPS_MOVED_S - 1, LAT + E7_PER_100_M, LON, NO_SPEED);
+    add_every_second(120 + GEN_SENSING_GPS_MOVED_S - 1, 1, LAT, LON, NO_SPEED);
+    const int away_s = 120 + GEN_SENSING_GPS_MOVED_S;
+    add_every_second(away_s, GEN_SENSING_GPS_MOVED_S, LAT + E7_PER_100_M, LON, NO_SPEED);
+    assert(stands_at(report_at(away_s + GEN_SENSING_GPS_MOVED_S - 1), LAT, LON));
+    add_every_second(away_s + GEN_SENSING_GPS_MOVED_S, 1, LAT + E7_PER_100_M, LON, NO_SPEED);
+    assert(report_at(away_s + GEN_SENSING_GPS_MOVED_S).moving);
+    const int stop_s = away_s + GEN_SENSING_GPS_MOVED_S;
+    add_every_second(stop_s + 1, GEN_SENSING_GPS_STILL_S, LAT + E7_PER_100_M, LON, NO_SPEED);
+    assert(stands_at(report_at(stop_s + GEN_SENSING_GPS_STILL_S), LAT + E7_PER_100_M, LON));
 }
 
 static void test_no_fix_kept_lately_gives_no_position_and_keeps_the_hold(void)
 {
     drv_gps_place_reset(&s_place);
     add_every_second(0, 10, LAT, LON, SLOW_CM_S);
-    assert(report_at(9 + GEN_VISION_GPS_STALE_S).still_s == 9 + GEN_VISION_GPS_STALE_S);
+    assert(report_at(9 + GEN_SENSING_GPS_STALE_S).still_s == 9 + GEN_SENSING_GPS_STALE_S);
     drv_gps_place_report_t report;
-    assert(!drv_gps_place_get(&s_place, (10 + GEN_VISION_GPS_STALE_S) * MS_PER_S, &report));
+    assert(!drv_gps_place_get(&s_place, (10 + GEN_SENSING_GPS_STALE_S) * MS_PER_S, &report));
     add_every_second(600, 1, LAT + E7_PER_1_KM, LON, SLOW_CM_S);
     assert(stands_at(report_at(600), LAT, LON) && report_at(600).still_s == 600);
 }
@@ -186,7 +186,7 @@ static void test_no_fix_kept_lately_gives_no_position_and_keeps_the_hold(void)
 static void test_the_hold_keeps_only_the_newest_minutes(void)
 {
     drv_gps_place_reset(&s_place);
-    const int minute = GEN_VISION_GPS_MINUTE_S;
+    const int minute = GEN_SENSING_GPS_MINUTE_S;
     add_every_second(0, 100 * minute, LAT, LON, SLOW_CM_S);
     const int later_s = 100 * minute;
     add_every_second(later_s, (DRV_GPS_PLACE_MINUTES_MAX + 1) * minute, LAT + E7_PER_20_M, LON, SLOW_CM_S);

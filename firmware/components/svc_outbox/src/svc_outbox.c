@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "files.h"
 #include "gen_topics.h"
+#include "gen_sensing.h"
 #include "gen_vision.h"
 #include "net_mqtt.h"
 #include "sys_time.h"
@@ -206,7 +207,7 @@ svc_outbox_kept_t svc_outbox_keep(record_t *rec)
 
 static uint8_t file_kind(ack_kind_t kind)
 {
-    return kind == ACK_KIND_TRACK ? GEN_VISION_NAV_FILE_TRACK : GEN_VISION_NAV_FILE_NAV;
+    return kind == ACK_KIND_TRACK ? GEN_SENSING_NAV_FILE_TRACK : GEN_SENSING_NAV_FILE_NAV;
 }
 
 static void take_acks(void)

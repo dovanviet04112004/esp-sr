@@ -9,6 +9,7 @@
 #include "esp_log.h"
 #include "gen_grid.h"
 #include "gen_payload.h"
+#include "gen_sensing.h"
 #include "gen_vision.h"
 #include "net_mqtt.h"
 #include "sdkconfig.h"
@@ -167,8 +168,8 @@ esp_err_t app_wiring_init(void)
 #endif
     s_wiring.ticket = psram_queue(TICKET_DEPTH, sizeof(board_ticket_t), &s_ticket_q);
 #if CONFIG_APP_SENSORS_ENABLE
-    s_wiring.imu_raw = psram_messages(GEN_VISION_NAV_IMU_BUFFER_BYTES, &s_imu_mb);
-    s_wiring.trk = psram_messages(GEN_VISION_NAV_TRK_BUFFER_BYTES, &s_trk_mb);
+    s_wiring.imu_raw = psram_messages(GEN_SENSING_NAV_IMU_BUFFER_BYTES, &s_imu_mb);
+    s_wiring.trk = psram_messages(GEN_SENSING_NAV_TRK_BUFFER_BYTES, &s_trk_mb);
     if (s_wiring.imu_raw == NULL || s_wiring.trk == NULL) { return ESP_ERR_NO_MEM; }
 #endif
 #if CONFIG_NET_STREAM_ENABLE

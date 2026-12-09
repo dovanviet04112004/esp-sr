@@ -9,6 +9,7 @@
 #include "drv_sd.h"
 #include "esp_log.h"
 #include "gen_topics.h"
+#include "gen_sensing.h"
 #include "gen_vision.h"
 #include "net_mqtt.h"
 
@@ -21,14 +22,14 @@
 #define IDLE_SCAN_S 10 // how often the marks are looked at while nothing is due
 
 typedef struct {
-    uint8_t kind;        // GEN_VISION_NAV_FILE_*
+    uint8_t kind;        // GEN_SENSING_NAV_FILE_*
     const char *pending; // its marks, B<boot>_<seq>.PND
     const char *folder;  // its files, <folder>/B<boot>/<seq>.<extension>
     const char *extension;
 } kind_t;
 
 static const kind_t kKinds[] = {
-    {GEN_VISION_NAV_FILE_NAV, GEN_VISION_NAV_LOG_PENDING, GEN_VISION_NAV_LOG_FOLDER, "NAV"},
+    {GEN_SENSING_NAV_FILE_NAV, GEN_SENSING_NAV_LOG_PENDING, GEN_SENSING_NAV_LOG_FOLDER, "NAV"},
 };
 
 typedef struct {

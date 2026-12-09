@@ -1,6 +1,6 @@
 """Board raw positioning logs (KEHOACH 3.20): read a NAV file into IMU samples, NMEA sentences, temperatures and events,
 each with the board's esp_timer time, as svc_sensors wrote them. The layout comes from the nav.log section of
-contracts/vision.yaml. Run: python -m srpipe.scenes.navlog <file.nav> prints what a file holds.
+contracts/sensing.yaml. Run: python -m srpipe.scenes.navlog <file.nav> prints what a file holds.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from srpipe.core.config import load_yaml
-from srpipe.dsp.nav import VISION
+from srpipe.dsp.nav import SENSING
 from srpipe.dsp.nav.fuse import Fix
 
 STRUCT = {"u8": "B", "u16": "H", "u32": "I", "u64": "Q", "i16": "h"}
@@ -40,7 +40,7 @@ class NavLog:
 
 def read(path: Path) -> NavLog:
     """Read a whole NAV file; raises ValueError on a file that is not one."""
-    log = load_yaml(VISION)["nav"]["log"]
+    log = load_yaml(SENSING)["nav"]["log"]
     header_s, record_s = _layout(log["header"]), _layout(log["record"])
     imu_s, nmea_s, event_s, temp_s = (_layout(log[k]) for k in ("imu", "nmea", "event", "temp"))
     raw = path.read_bytes()
@@ -122,11 +122,11 @@ def _utc_s(hhmmss: str, ddmmyy: str) -> float | None:
 
 
 def fixes(log: NavLog) -> list[Fix]:
-    """Each RMC with a fix whose latest GGA passed the GPS gates of contracts/vision.yaml, at its epoch on esp_timer.
+    """Each RMC with a fix whose latest GGA passed the GPS gates of contracts/sensing.yaml, at its epoch on esp_timer.
 
     The epoch is the RMC's UTC moved onto esp_timer by the smallest lag any RMC of the file was heard with, as sys_time
     takes its offset (KEHOACH 3.19)."""
-    gps = load_yaml(VISION)["gps"]
+    gps = load_yaml(SENSING)["gps"]
     found, gga = [], None
     for heard_us, line in log.nmea:
         if not _checksum_ok(line):

@@ -22,6 +22,7 @@ export * from "./recorder_ask.js";
 export * from "./responses.js";
 export * from "./sample_plan.js";
 export * from "./sample_result.js";
+export * from "./sensing.js";
 export * from "./sensors.js";
 export * from "./speaker_roster.js";
 export * from "./speaker_set.js";

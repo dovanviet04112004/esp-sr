@@ -8,7 +8,7 @@
 #include "drv_sd.h"
 #include "esp_attr.h"
 #include "esp_log.h"
-#include "gen_vision.h"
+#include "gen_sensing.h"
 
 #define US_PER_S 1000000LL
 #define PATH_BYTES 48
@@ -21,8 +21,8 @@
 #define TYPE_CLOSE 0x81
 #define IMU_SAMPLE_BYTES 12 // six int16, as vision.yaml's nav.log.imu says
 #define MESSAGE_MAX_BYTES                                                                                    \
-    (GEN_VISION_NAV_LOG_RECORD_BYTES + GEN_VISION_NAV_LOG_IMU_BYTES +                                        \
-     GEN_VISION_NAV_IMU_BATCH_MAX * IMU_SAMPLE_BYTES)
+    (GEN_SENSING_NAV_LOG_RECORD_BYTES + GEN_SENSING_NAV_LOG_IMU_BYTES +                                      \
+     GEN_SENSING_NAV_IMU_BATCH_MAX * IMU_SAMPLE_BYTES)
 
 static const char *TAG = "navlog";
 
@@ -73,7 +73,7 @@ void navlog_init(MessageBufferHandle_t card, uint32_t boot, uint16_t accel_lsb_p
 
 void navlog_request(uint32_t seconds)
 {
-    const uint32_t capped = seconds > GEN_VISION_NAV_LOG_MAX_S ? GEN_VISION_NAV_LOG_MAX_S : seconds;
+    const uint32_t capped = seconds > GEN_SENSING_NAV_LOG_MAX_S ? GEN_SENSING_NAV_LOG_MAX_S : seconds;
     atomic_store(&s_request, (int_least32_t)capped);
 }
 
@@ -88,9 +88,9 @@ void navlog_shutter(uint32_t boot, uint32_t capture_seq, int64_t at_us)
 
 static bool send(uint8_t type, const void *payload, size_t bytes)
 {
-    uint8_t message[GEN_VISION_NAV_LOG_RECORD_BYTES + GEN_VISION_NAV_LOG_HEADER_BYTES];
-    if (bytes > sizeof(message) - GEN_VISION_NAV_LOG_RECORD_BYTES) { return false; }
-    const gen_vision_nav_record_t record = {.type = type, .bytes = (uint16_t)bytes};
+    uint8_t message[GEN_SENSING_NAV_LOG_RECORD_BYTES + GEN_SENSING_NAV_LOG_HEADER_BYTES];
+    if (bytes > sizeof(message) - GEN_SENSING_NAV_LOG_RECORD_BYTES) { return false; }
+    const gen_sensing_nav_record_t record = {.type = type, .bytes = (uint16_t)bytes};
     memcpy(message, &record, sizeof(record));
     if (bytes > 0) { memcpy(message + sizeof(record), payload, bytes); }
     const size_t total = sizeof(record) + bytes;
@@ -101,22 +101,22 @@ static bool send(uint8_t type, const void *payload, size_t bytes)
 
 static bool send_event(int64_t at_us, uint16_t code, uint32_t a, uint32_t b)
 {
-    const gen_vision_nav_event_t event = {.t_us = (uint64_t)at_us, .code = code, .a = a, .b = b};
-    return send(GEN_VISION_NAV_LOG_TYPE_EVENT, &event, sizeof(event));
+    const gen_sensing_nav_event_t event = {.t_us = (uint64_t)at_us, .code = code, .a = a, .b = b};
+    return send(GEN_SENSING_NAV_LOG_TYPE_EVENT, &event, sizeof(event));
 }
 
 static void open_file(int64_t now_us)
 {
-    const gen_vision_nav_header_t header = {
-        .magic = GEN_VISION_NAV_LOG_MAGIC,
-        .version = GEN_VISION_NAV_LOG_VERSION,
-        .header_bytes = GEN_VISION_NAV_LOG_HEADER_BYTES,
+    const gen_sensing_nav_header_t header = {
+        .magic = GEN_SENSING_NAV_LOG_MAGIC,
+        .version = GEN_SENSING_NAV_LOG_VERSION,
+        .header_bytes = GEN_SENSING_NAV_LOG_HEADER_BYTES,
         .boot = s_log.boot,
         .file_seq = ++s_log.file_seq,
         .start_us = (uint64_t)now_us,
         .accel_lsb_per_g = s_log.accel_lsb_per_g,
         .gyro_lsb_per_dps_e1 = s_log.gyro_lsb_per_dps_e1,
-        .rate_hz = GEN_VISION_NAV_IMU_RATE_HZ,
+        .rate_hz = GEN_SENSING_NAV_IMU_RATE_HZ,
     };
     s_log.file_since_us = now_us;
     if (!send(TYPE_OPEN, &header, sizeof(header))) {
@@ -137,7 +137,7 @@ static void act_on_request(int64_t now_us)
     if (seconds == NO_REQUEST) { return; }
     if (seconds == 0) {
         if (!s_log.active) { return; }
-        (void)send_event(now_us, GEN_VISION_NAV_LOG_EVENT_STOP, 0, 0);
+        (void)send_event(now_us, GEN_SENSING_NAV_LOG_EVENT_STOP, 0, 0);
         close_file();
         s_log.active = false;
         ESP_LOGI(TAG, "raw log stopped");
@@ -148,7 +148,7 @@ static void act_on_request(int64_t now_us)
     s_log.active = true;
     s_log.dropped = 0;
     open_file(now_us);
-    (void)send_event(now_us, GEN_VISION_NAV_LOG_EVENT_START, (uint32_t)seconds, 0);
+    (void)send_event(now_us, GEN_SENSING_NAV_LOG_EVENT_START, (uint32_t)seconds, 0);
     ESP_LOGI(TAG, "raw log for %" PRIdLEAST32 " s", seconds);
 }
 
@@ -163,17 +163,17 @@ void navlog_tick(int64_t now_us)
     portEXIT_CRITICAL(&s_shutter_lock);
     if (!s_log.active) { return; }
     for (size_t i = 0; i < count; i++) {
-        (void)send_event(shutters[i].at_us, GEN_VISION_NAV_LOG_EVENT_CAPTURE, shutters[i].boot,
+        (void)send_event(shutters[i].at_us, GEN_SENSING_NAV_LOG_EVENT_CAPTURE, shutters[i].boot,
                          shutters[i].seq);
     }
     if (now_us >= s_log.until_us) {
-        (void)send_event(now_us, GEN_VISION_NAV_LOG_EVENT_STOP, 0, 0);
+        (void)send_event(now_us, GEN_SENSING_NAV_LOG_EVENT_STOP, 0, 0);
         close_file();
         s_log.active = false;
         ESP_LOGI(TAG, "raw log done");
         return;
     }
-    if (now_us - s_log.file_since_us >= (int64_t)GEN_VISION_NAV_LOG_FILE_S * US_PER_S) {
+    if (now_us - s_log.file_since_us >= (int64_t)GEN_SENSING_NAV_LOG_FILE_S * US_PER_S) {
         close_file();
         open_file(now_us);
     }
@@ -187,8 +187,8 @@ void navlog_record(const uint8_t *record, size_t bytes)
         s_log.dropped = 0;
         int64_t at_us = 0;
         // Every record's payload starts with its t_us (vision.yaml nav.log).
-        memcpy(&at_us, record + GEN_VISION_NAV_LOG_RECORD_BYTES, sizeof(at_us));
-        if (!send_event(at_us, GEN_VISION_NAV_LOG_EVENT_DROPPED, lost, 0)) {
+        memcpy(&at_us, record + GEN_SENSING_NAV_LOG_RECORD_BYTES, sizeof(at_us));
+        if (!send_event(at_us, GEN_SENSING_NAV_LOG_EVENT_DROPPED, lost, 0)) {
             s_log.dropped = lost + 1;
             return;
         }
@@ -215,7 +215,7 @@ static void flush(void)
 static void mark_pending(void)
 {
     char mark[PATH_BYTES];
-    snprintf(mark, sizeof(mark), GEN_VISION_NAV_LOG_PENDING "/B%" PRIu32 "_%06" PRIu32 ".PND", s_store.boot,
+    snprintf(mark, sizeof(mark), GEN_SENSING_NAV_LOG_PENDING "/B%" PRIu32 "_%06" PRIu32 ".PND", s_store.boot,
              s_store.seq);
     const esp_err_t err = drv_sd_write(mark, (const uint8_t *)"", 0);
     if (err != ESP_OK) { ESP_LOGW(TAG, "%s not marked: %s", s_store.path, esp_err_to_name(err)); }
@@ -232,11 +232,11 @@ static void close_stored(void)
 
 static void path_of(uint32_t boot, uint32_t seq, char *out)
 {
-    snprintf(out, PATH_BYTES, GEN_VISION_NAV_LOG_FOLDER "/B%" PRIu32 "/%06" PRIu32 ".NAV", boot, seq);
+    snprintf(out, PATH_BYTES, GEN_SENSING_NAV_LOG_FOLDER "/B%" PRIu32 "/%06" PRIu32 ".NAV", boot, seq);
 }
 
 // A name an earlier run of the same boot number left is never written over: the next free seq is taken.
-static void open_stored(gen_vision_nav_header_t *header)
+static void open_stored(gen_sensing_nav_header_t *header)
 {
     close_stored();
     char path[PATH_BYTES];
@@ -263,14 +263,14 @@ void navlog_store(uint32_t wait_ms)
 {
     const size_t got =
         xMessageBufferReceive(s_log.card, s_message, sizeof(s_message), pdMS_TO_TICKS(wait_ms));
-    if (got < GEN_VISION_NAV_LOG_RECORD_BYTES) {
+    if (got < GEN_SENSING_NAV_LOG_RECORD_BYTES) {
         flush();
         return;
     }
-    gen_vision_nav_record_t record;
+    gen_sensing_nav_record_t record;
     memcpy(&record, s_message, sizeof(record));
-    if (record.type == TYPE_OPEN && record.bytes == sizeof(gen_vision_nav_header_t)) {
-        gen_vision_nav_header_t header;
+    if (record.type == TYPE_OPEN && record.bytes == sizeof(gen_sensing_nav_header_t)) {
+        gen_sensing_nav_header_t header;
         memcpy(&header, s_message + sizeof(record), sizeof(header));
         open_stored(&header);
         return;
