@@ -44,9 +44,9 @@ svc_sensors_up_t svc_sensors_up(void);
  */
 void svc_sensors_drain(void);
 
-/** One tick of GEN_VISION_NAV_TICK_MS: read sb_imu's batches and sentences, hand a new GPS time to sys_time,
- *  feed the raw log when asked; each second read the infrared and report on a change, the first time
- *  included, or when the report is due.
+/** One tick of GEN_VISION_NAV_TICK_MS: read sb_imu's batches and sentences into dsp_nav, hand a new GPS time
+ *  to sys_time, feed the raw log when asked; each second read the infrared and report on a change of state,
+ *  the first time included, or when the report is due, sooner while the wearer moves (KEHOACH 3.20).
  *  @ctx do_task | never blocks on the card, the buses or sb_trk
  */
 void svc_sensors_step(void);
@@ -68,11 +68,12 @@ void svc_sensors_nav_log(uint32_t seconds);
  */
 void svc_sensors_shutter(uint32_t boot, uint32_t capture_seq, int64_t at_us);
 
-/** Copy the latest reading, reported or not, for a journal entry.
- *  @ctx any task | non-blocking, a spinlock around one copy
+/** Copy the latest reading, reported or not, its place swapped for the one at shutter_us while the place
+ *  history still holds that moment (KEHOACH 3.20).
+ *  @ctx any task | non-blocking, two spinlocks around one copy each
  *  @ret false until do_task made its first reading
  */
-bool svc_sensors_latest(sensors_t *out);
+bool svc_sensors_reading_at(int64_t shutter_us, sensors_t *out);
 
 #ifdef __cplusplus
 }

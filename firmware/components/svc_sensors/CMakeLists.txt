@@ -7,5 +7,5 @@ idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS "include"
     REQUIRES common net_mqtt
-    PRIV_REQUIRES drv_gps drv_i2c drv_ir drv_sd esp_timer sys_time
+    PRIV_REQUIRES drv_gps drv_i2c drv_ir drv_sd dsp_nav esp_timer sys_time
 )

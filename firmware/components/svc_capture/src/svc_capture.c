@@ -97,9 +97,10 @@ static void tell_page(const svc_vision_capture_t *capture, bool saved, bool sent
     if (xQueueSend(s_cfg.done, &done, 0) != pdTRUE) { ESP_LOGW(TAG, "q_web full, %s lost", done.take_id); }
 }
 
-static void fill_record(const svc_vision_capture_t *capture, uint32_t started_ms,
+static void fill_record(const svc_vision_capture_t *capture, int64_t started_us,
                         const svc_vision_shot_t *shot, const svc_note_t *note)
 {
+    const uint32_t started_ms = (uint32_t)(started_us / US_PER_MS);
     memset(s_record, 0, sizeof(*s_record));
     s_record->capture = (capture_t){
         .boot = s_cfg.boot,
@@ -128,13 +129,12 @@ static void fill_record(const svc_vision_capture_t *capture, uint32_t started_ms
         s_record->quality = *shot->quality;
         s_record->has_quality = true;
     }
-    s_record->has_sensors = s_cfg.sensors != NULL && s_cfg.sensors(&s_record->sensors);
+    s_record->has_sensors = s_cfg.sensors != NULL && s_cfg.sensors(started_us, &s_record->sensors);
 }
 
 void svc_capture_keep(const svc_vision_capture_t *capture)
 {
     const int64_t started_us = esp_timer_get_time();
-    const uint32_t started_ms = (uint32_t)(started_us / US_PER_MS);
     if (s_cfg.shutter != NULL) { s_cfg.shutter(s_cfg.boot, capture->seq, started_us); }
     svc_vision_shot_t shot = {0};
     svc_note_t note = {.seq = capture->seq};
@@ -156,7 +156,7 @@ void svc_capture_keep(const svc_vision_capture_t *capture)
     }
     // Nothing came of it: no picture, boxes or note to keep or send later.
     if ((shot.bytes == 0 && note.bytes == 0 && shot.found == NULL) || s_record == NULL) { return; }
-    fill_record(capture, started_ms, &shot, &note);
+    fill_record(capture, started_us, &shot, &note);
     const svc_outbox_kept_t kept = svc_outbox_keep(s_record);
     if (capture->mode == APP_VISION_SAMPLE) { tell_page(capture, kept.saved, note_sent && kept.sent); }
     ESP_LOGI(TAG, "B%" PRIu32 "/%06" PRIu32 ": picture %s%s, note %" PRIu32 " B, record %s%s", s_cfg.boot,

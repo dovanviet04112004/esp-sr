@@ -1,7 +1,9 @@
 #include "svc_sensors.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "drv_gps.h"
@@ -10,6 +12,7 @@
 #include "drv_i2c/ads1115.h"
 #include "drv_i2c/mpu6500.h"
 #include "drv_ir.h"
+#include "dsp_nav.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -28,6 +31,12 @@
 #define E2 100
 #define TICKS_PER_READ (GEN_VISION_SENSORS_PERIOD_MS / GEN_VISION_NAV_TICK_MS)
 #define READS_PER_REPORT (GEN_VISION_SENSORS_REPORT_S * MS_PER_S / GEN_VISION_SENSORS_PERIOD_MS)
+#define READS_PER_MOVING_REPORT (GEN_VISION_NAV_REPORT_MOVING_S * MS_PER_S / GEN_VISION_SENSORS_PERIOD_MS)
+#define PLACES_HELD (GEN_VISION_NAV_FUSE_HISTORY_S * MS_PER_S / GEN_VISION_NAV_TICK_MS + 1)
+#define PLACE_NEAR_US (2 * GEN_VISION_NAV_TICK_MS * US_PER_MS) // a held place this close is the shutter's
+#define ACCURACY_DM_MAX 1000000
+#define R68_E4 15096          // r68 of a circular 2-D Gaussian in sigmas, times 1e4
+#define NAV_COST_REPORT_S 600 // one cost line in the log this often, for budget.md
 #define DRAINS_PER_TEMP (GEN_VISION_NAV_IMU_TEMP_S * MS_PER_S / GEN_VISION_NAV_IMU_DRAIN_MS)
 #define DRAINS_PER_ADC (MS_PER_S / GEN_VISION_NAV_IMU_DRAIN_MS)
 #define PERIOD_WINDOW_US (10 * US_PER_S) // one measure of the chip's period
@@ -77,13 +86,35 @@ static struct {
     int64_t imu_heard_us; // the newest batch's last sample
     drv_i2c_mpu6500_raw_t imu_latest;
     drv_gps_fix_t fix;
+    int64_t rmc_heard_us; // the latest RMC handed to dsp_nav
     sensors_gps_t gps;
+    bool has_place;
+    sensors_place_t place;
     sensors_ir_t ir;
 } s_do;
 static EXT_RAM_BSS_ATTR uint8_t s_do_message[RAW_MESSAGE_MAX_BYTES];
 
 // PSRAM: the held place's ~3 KB would crowd internal RAM, which detect borrows (KEHOACH 3.19).
 static drv_gps_place_t *s_place;
+
+// do_task's positioning filter; its workspace sits in PSRAM like the rest (KEHOACH 3.20).
+static dsp_nav_t *s_filter;
+static struct {
+    int64_t step_us; // spent in dsp_nav this step
+    int64_t spent_us;
+    int64_t worst_us;
+    uint32_t steps;
+    int64_t since_us;
+} s_cost;
+
+// s_nav: the places of the last nav.fuse.history_s for a capture's record, do_task to nhin_task.
+static struct {
+    portMUX_TYPE lock;
+    dsp_nav_place_t *places;
+    size_t head;
+    size_t count;
+    int64_t last_us;
+} s_nav = {.lock = portMUX_INITIALIZER_UNLOCKED};
 static sensors_t s_latest;
 static bool s_read_once;
 static portMUX_TYPE s_latest_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -109,6 +140,22 @@ void svc_sensors_init(const svc_sensors_config_t *cfg)
     navlog_init(cfg->card, cfg->boot, drv_i2c_mpu6500_accel_lsb_per_g(),
                 drv_i2c_mpu6500_gyro_lsb_per_dps_e1());
     s_do.imu_lost = true;
+    if (!s_up.imu) { return; }
+    const size_t bytes = dsp_nav_workspace_bytes();
+    void *mem = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    s_nav.places = heap_caps_calloc(PLACES_HELD, sizeof(dsp_nav_place_t), MALLOC_CAP_SPIRAM);
+    const esp_err_t err = mem == NULL || s_nav.places == NULL
+                              ? ESP_ERR_NO_MEM
+                              : dsp_nav_init(&s_filter, drv_i2c_mpu6500_accel_lsb_per_g(),
+                                             drv_i2c_mpu6500_gyro_lsb_per_dps_e1(), mem, bytes);
+    if (!opened("positioning filter", err)) {
+        heap_caps_free(mem);
+        heap_caps_free(s_nav.places);
+        s_nav.places = NULL;
+        s_filter = NULL;
+        return;
+    }
+    ESP_LOGI(TAG, "positioning filter: %u B in PSRAM", (unsigned)bytes);
 }
 
 svc_sensors_up_t svc_sensors_up(void)
@@ -219,6 +266,42 @@ void svc_sensors_drain(void)
     if (s_up.adc && s_dong.drains % DRAINS_PER_ADC == 0) { step_adc(); }
 }
 
+// The fix's epoch on esp_timer: its UTC through sys_time's offset, else heard less the receiver's lag.
+static int64_t fix_epoch_us(const drv_gps_fix_t *fix)
+{
+    int64_t heard_utc_ms;
+    if (fix->has_time && sys_time_utc_ms(fix->utc_heard_us, &heard_utc_ms)) {
+        const int64_t lag_us = (heard_utc_ms - (int64_t)fix->utc_s * MS_PER_S) * US_PER_MS;
+        if (lag_us >= 0 && lag_us <= GEN_VISION_NAV_FUSE_LAG_MS * US_PER_MS) {
+            return fix->utc_heard_us - lag_us;
+        }
+    }
+    return fix->utc_heard_us - GEN_VISION_NAV_FUSE_FIX_LATENCY_MS * US_PER_MS;
+}
+
+static void feed_fix(const drv_gps_fix_t *fix)
+{
+    const bool gated = fix->has_fix && fix->satellites >= GEN_VISION_GPS_SATELLITES_MIN && fix->has_hdop &&
+                       fix->hdop_e1 <= GEN_VISION_GPS_HDOP_E1_MAX;
+    if (s_filter == NULL || !gated) { return; }
+    const dsp_nav_fix_t heard = {
+        .t_us = fix_epoch_us(fix),
+        .lat_e7 = fix->lat_e7,
+        .lon_e7 = fix->lon_e7,
+        .hdop_e1 = fix->hdop_e1,
+        .satellites = fix->satellites,
+        .has_speed = fix->has_speed,
+        .speed_cm_s = fix->speed_cm_s,
+        .has_course = fix->has_course,
+        .course_de1 = fix->course_de1,
+        .has_alt = fix->has_alt,
+        .alt_dm = fix->alt_dm,
+    };
+    const int64_t from_us = esp_timer_get_time();
+    dsp_nav_feed_fix(s_filter, &heard);
+    s_cost.step_us += esp_timer_get_time() - from_us;
+}
+
 static void take_sentence(const uint8_t *payload, size_t bytes)
 {
     gen_vision_nav_nmea_t head;
@@ -227,6 +310,10 @@ static void take_sentence(const uint8_t *payload, size_t bytes)
         return;
     }
     drv_gps_fix(&s_do.fix);
+    if (s_do.fix.utc_heard_us != s_do.rmc_heard_us) {
+        s_do.rmc_heard_us = s_do.fix.utc_heard_us;
+        feed_fix(&s_do.fix);
+    }
     if (!s_do.fix.has_time) { return; }
     sys_time_offer((int64_t)s_do.fix.utc_s * MS_PER_S, s_do.fix.utc_heard_us, "GPS");
     // Each timed RMC is one fix for the place filter, on esp_timer like drv_gps_place_get's clock.
@@ -243,6 +330,17 @@ static void take_batch(const uint8_t *payload, size_t bytes)
     memcpy(&s_do.imu_latest, payload + sizeof(head) + (head.count - 1) * sizeof(drv_i2c_mpu6500_raw_t),
            sizeof(s_do.imu_latest));
     s_do.imu_heard_us = (int64_t)head.t_us;
+    if (s_filter == NULL) { return; }
+    // The batch's last sample came at its drain; each earlier one a measured period ahead of the next.
+    const int64_t from_us = esp_timer_get_time();
+    for (uint16_t i = 0; i < head.count; i++) {
+        drv_i2c_mpu6500_raw_t sample;
+        memcpy(&sample, payload + sizeof(head) + i * sizeof(sample), sizeof(sample));
+        const int64_t t_us = (int64_t)head.t_us - (int64_t)(head.count - 1 - i) * head.period_us;
+        const bool gap = i == 0 && (head.flags & GEN_VISION_NAV_LOG_IMU_FLAG_GAP) != 0;
+        dsp_nav_feed_imu(s_filter, t_us, sample.accel, sample.gyro, gap);
+    }
+    s_cost.step_us += esp_timer_get_time() - from_us;
 }
 
 static void take_raw(void)
@@ -335,9 +433,99 @@ static void read_adc(sensors_t *report)
     report->adc.channels_mv_count = report->has_adc ? DRV_I2C_ADS1115_CHANNELS : 0;
 }
 
+static uint32_t clamp_u32(float v, uint32_t top)
+{
+    return v <= 0.0f ? 0u : v >= (float)top ? top : (uint32_t)lrintf(v);
+}
+
+static int32_t clamp_i32(float v, int32_t bottom, int32_t top)
+{
+    return v <= (float)bottom ? bottom : v >= (float)top ? top : (int32_t)lrintf(v);
+}
+
+static sensors_place_motion_t motion_of(dsp_nav_motion_t m)
+{
+    switch (m) {
+    case DSP_NAV_STAND: return SENSORS_PLACE_MOTION_STAND;
+    case DSP_NAV_WALK: return SENSORS_PLACE_MOTION_WALK;
+    case DSP_NAV_RUN: return SENSORS_PLACE_MOTION_RUN;
+    case DSP_NAV_RIDE: return SENSORS_PLACE_MOTION_RIDE;
+    case DSP_NAV_MOVE: return SENSORS_PLACE_MOTION_MOVE;
+    default: return SENSORS_PLACE_MOTION_STILL;
+    }
+}
+
+static void place_of_nav(const dsp_nav_place_t *p, sensors_place_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->has_fix = p->has_fix;
+    out->lat_e7 = p->lat_e7;
+    out->lon_e7 = p->lon_e7;
+    out->accuracy_dm =
+        isfinite(p->accuracy_m) ? clamp_u32(p->accuracy_m * 10.0f, ACCURACY_DM_MAX) : ACCURACY_DM_MAX;
+    out->source = p->fused ? SENSORS_PLACE_SOURCE_FUSED : SENSORS_PLACE_SOURCE_STEPS;
+    out->has_motion = p->motion != DSP_NAV_LOST;
+    out->motion = motion_of(p->motion);
+    out->has_still_s = p->still_s >= 0.0f;
+    out->still_s = clamp_u32(p->still_s, INT32_MAX);
+    out->has_steps = true;
+    out->steps = p->steps > INT32_MAX ? INT32_MAX : p->steps;
+    out->has_course_de1 = out->has_course_acc_de1 = p->course_acc_deg >= 0.0f;
+    out->course_de1 = (uint16_t)(clamp_u32(p->course_deg * 10.0f, 3600) % 3600);
+    out->course_acc_de1 = (uint16_t)clamp_u32(p->course_acc_deg * 10.0f, 1800);
+    out->has_camera = true;
+    out->camera.pitch_de1 = (int16_t)clamp_i32(p->pitch_deg * 10.0f, -900, 900);
+    out->camera.roll_de1 = (int16_t)clamp_i32(p->roll_deg * 10.0f, -1800, 1800);
+    out->camera.has_azimuth_de1 = out->camera.has_azimuth_acc_de1 = p->azimuth_acc_deg >= 0.0f;
+    out->camera.azimuth_de1 = (uint16_t)(clamp_u32(p->azimuth_deg * 10.0f, 3600) % 3600);
+    out->camera.azimuth_acc_de1 = (uint16_t)clamp_u32(p->azimuth_acc_deg * 10.0f, 1800);
+    out->has_alt_dm = out->has_alt_acc_dm = p->alt_acc_m >= 0.0f;
+    out->alt_dm = clamp_i32(p->alt_m * 10.0f, -100000, 1000000);
+    out->alt_acc_dm = clamp_u32(p->alt_acc_m * 10.0f, ACCURACY_DM_MAX);
+}
+
+// The GPS-only path of KEHOACH 3.19 when no IMU works: its held place, sure to a fix's white error.
+static void place_of_gps(const sensors_gps_t *gps, sensors_place_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->has_fix = gps->has_fix;
+    out->lat_e7 = gps->lat_e7;
+    out->lon_e7 = gps->lon_e7;
+    const uint64_t hdop_e1 = gps->has_hdop_e1 ? gps->hdop_e1 : GEN_VISION_GPS_HDOP_E1_MAX;
+    out->accuracy_dm = (uint32_t)((uint64_t)GEN_VISION_NAV_FUSE_GPS_WHITE_CM * hdop_e1 * R68_E4 / 1000000u);
+    out->source = SENSORS_PLACE_SOURCE_GPS;
+    out->has_still_s = gps->has_still_s;
+    out->still_s = gps->still_s;
+}
+
+static void read_place(sensors_t *report)
+{
+    dsp_nav_place_t place;
+    if (s_filter != NULL && !s_do.imu_lost && dsp_nav_latest(s_filter, &place)) {
+        place_of_nav(&place, &report->place);
+        report->has_place = true;
+        return;
+    }
+    report->has_place = s_place != NULL && s_up.gps;
+    if (report->has_place) { place_of_gps(&report->gps, &report->place); }
+}
+
+static bool moving(const sensors_t *report)
+{
+    const sensors_place_motion_t m = report->place.motion;
+    if (report->has_place && report->place.has_motion) {
+        return m != SENSORS_PLACE_MOTION_STILL && m != SENSORS_PLACE_MOTION_STAND;
+    }
+    return report->gps.has_fix && report->gps.has_moving && report->gps.moving;
+}
+
 static bool something_changed(const sensors_t *report)
 {
-    return report->ir.active != s_do.ir.active || report->ir.hits != s_do.ir.hits ||
+    const bool place = report->has_place != s_do.has_place || report->place.source != s_do.place.source ||
+                       report->place.has_motion != s_do.place.has_motion ||
+                       report->place.motion != s_do.place.motion ||
+                       report->place.has_fix != s_do.place.has_fix;
+    return place || report->ir.active != s_do.ir.active || report->ir.hits != s_do.ir.hits ||
            report->gps.has_fix != s_do.gps.has_fix || report->gps.has_still_s != s_do.gps.has_still_s ||
            report->gps.antenna_open != s_do.gps.antenna_open || report->has_utc_ms != s_do.clock_reported;
 }
@@ -349,6 +537,7 @@ static void read_and_report(int64_t now_us)
     drv_ir_read(&ir);
     report.ir = (sensors_ir_t){.active = ir.active, .hits = ir.hits};
     read_gps(now_us, &report.gps);
+    read_place(&report);
     report.has_utc_ms = sys_time_utc_ms(now_us, &report.utc_ms);
     read_motion(&report);
     read_adc(&report);
@@ -357,7 +546,10 @@ static void read_and_report(int64_t now_us)
     s_read_once = true;
     taskEXIT_CRITICAL(&s_latest_lock);
     s_do.reads++;
-    if (!something_changed(&report) && s_do.reads < READS_PER_REPORT) { return; }
+    const uint32_t due = moving(&report) ? READS_PER_MOVING_REPORT : READS_PER_REPORT;
+    if (!something_changed(&report) && s_do.reads < due) { return; }
+    s_do.has_place = report.has_place;
+    s_do.place = report.place;
     s_do.gps = report.gps;
     s_do.ir = report.ir;
     s_do.clock_reported = report.has_utc_ms;
@@ -365,13 +557,52 @@ static void read_and_report(int64_t now_us)
     net_mqtt_publish_sensors(&report);
 }
 
+static void keep_place(void)
+{
+    dsp_nav_place_t place;
+    if (s_filter == NULL || s_do.imu_lost || !dsp_nav_latest(s_filter, &place) ||
+        place.t_us == s_nav.last_us) {
+        return;
+    }
+    s_nav.last_us = place.t_us;
+    portENTER_CRITICAL(&s_nav.lock);
+    s_nav.places[(s_nav.head + s_nav.count) % PLACES_HELD] = place;
+    if (s_nav.count < PLACES_HELD) {
+        s_nav.count++;
+    } else {
+        s_nav.head = (s_nav.head + 1) % PLACES_HELD;
+    }
+    portEXIT_CRITICAL(&s_nav.lock);
+}
+
+static void count_cost(int64_t now_us)
+{
+    if (s_filter == NULL) { return; }
+    s_cost.spent_us += s_cost.step_us;
+    s_cost.worst_us = s_cost.step_us > s_cost.worst_us ? s_cost.step_us : s_cost.worst_us;
+    s_cost.step_us = 0;
+    s_cost.steps++;
+    if (s_cost.since_us == 0) { s_cost.since_us = now_us; }
+    if (now_us - s_cost.since_us < NAV_COST_REPORT_S * US_PER_S) { return; }
+    ESP_LOGI(TAG, "positioning: %" PRIu32 " ticks, %" PRId64 " us a tick on average, %" PRId64 " us at most",
+             s_cost.steps, s_cost.spent_us / s_cost.steps, s_cost.worst_us);
+    memset(&s_cost, 0, sizeof(s_cost));
+    s_cost.since_us = now_us;
+}
+
 void svc_sensors_step(void)
 {
     const int64_t now_us = esp_timer_get_time();
     take_raw();
     watch_imu(now_us);
+    if (s_filter != NULL && s_do.imu_lost) {
+        dsp_nav_imu_lost(s_filter, now_us);
+        s_cost.step_us += esp_timer_get_time() - now_us;
+    }
+    keep_place();
     navlog_tick(now_us);
     if (++s_do.ticks % TICKS_PER_READ == 0) { read_and_report(now_us); }
+    count_cost(now_us);
 }
 
 void svc_sensors_store(uint32_t wait_ms)
@@ -389,11 +620,44 @@ void svc_sensors_shutter(uint32_t boot, uint32_t capture_seq, int64_t at_us)
     navlog_shutter(boot, capture_seq, at_us);
 }
 
-bool svc_sensors_latest(sensors_t *out)
+static bool nearest_place(int64_t t_us, dsp_nav_place_t *out)
+{
+    bool found = false;
+    portENTER_CRITICAL(&s_nav.lock);
+    // keep_place adds in time order, so the nearest is the first place at or after t_us, or its predecessor.
+    size_t lo = 0;
+    size_t hi = s_nav.count;
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        if (s_nav.places[(s_nav.head + mid) % PLACES_HELD].t_us < t_us) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    for (size_t i = lo > 0 ? lo - 1 : 0; i <= lo && i < s_nav.count; i++) {
+        const dsp_nav_place_t *held = &s_nav.places[(s_nav.head + i) % PLACES_HELD];
+        const int64_t off_us = llabs(held->t_us - t_us);
+        if (off_us <= PLACE_NEAR_US && (!found || off_us < llabs(out->t_us - t_us))) {
+            *out = *held;
+            found = true;
+        }
+    }
+    portEXIT_CRITICAL(&s_nav.lock);
+    return found;
+}
+
+bool svc_sensors_reading_at(int64_t shutter_us, sensors_t *out)
 {
     taskENTER_CRITICAL(&s_latest_lock);
     const bool any = s_read_once;
     if (any) { *out = s_latest; }
     taskEXIT_CRITICAL(&s_latest_lock);
+    dsp_nav_place_t place;
+    // Past the history the reading's own place stands: it is the latest there is.
+    if (any && s_nav.places != NULL && nearest_place(shutter_us, &place)) {
+        place_of_nav(&place, &out->place);
+        out->has_place = true;
+    }
     return any;
 }

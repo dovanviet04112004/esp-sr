@@ -359,7 +359,7 @@ static void start_vision(void)
         .done = app_wiring()->sample_done,
         .boot = cfg.boot,
 #if CONFIG_APP_SENSORS_ENABLE
-        .sensors = svc_sensors_latest,
+        .sensors = svc_sensors_reading_at,
         .shutter = svc_sensors_shutter,
 #endif
     };

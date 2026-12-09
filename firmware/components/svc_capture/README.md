@@ -7,7 +7,7 @@ của `svc_note` khi là nhật ký, rồi bản ghi `up/record` mà `svc_outbox
 - "Chụp ảnh": một ảnh đầy đủ. "Nhận diện": một ảnh đầy đủ, `detect` chạy trên chính nó. "Ghi nhật ký": lời ghi chú và ảnh cùng lúc,
   `svc_note_start` đưa `seq` cho `ghi_task`, rồi ảnh như "nhận diện", rồi `svc_note_wait` và `svc_note_send`.
 - Bản ghi có ba khoá `capture`, `detections`, `sensors`, mỗi khoá đúng schema cùng tên; khoá nào không có thì vắng.
-- Số đo cảm biến lấy qua hàm `main` cắm vào (`svc_sensors_latest`), `NULL` khi cảm biến tắt.
+- Số đo cảm biến lấy qua hàm `main` cắm vào (`svc_sensors_reading_at`), với vị trí lúc bấm; `NULL` khi cảm biến tắt.
 - `capture.utcMs` là giờ UTC lúc nhận lệnh, từ `sys_time`; board chưa có giờ GPS thì vắng.
 - Tiếng báo của hai lệnh ảnh do `svc_vision` phát ngay khi ảnh tới được một nơi; tiếng cuối của nhật ký ở đây: dài khi lời ghi chú
   và ảnh đầy đủ tới được ít nhất một nơi, trầm nếu không.

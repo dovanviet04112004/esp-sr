@@ -18,11 +18,11 @@ extern "C" {
 #endif
 
 typedef struct {
-    QueueHandle_t speak;             // q_speak: app_speak_req_t; NULL without a speaker
-    QueueHandle_t events;            // q_event_up: app_event_t, a sample's SAMPLE_FAIL
-    QueueHandle_t done;              // q_web: app_sample_done_t; NULL without the board's page
-    uint32_t boot;                   // the record's and the card's
-    bool (*sensors)(sensors_t *out); // the latest reading; NULL with the sensors off
+    QueueHandle_t speak;  // q_speak: app_speak_req_t; NULL without a speaker
+    QueueHandle_t events; // q_event_up: app_event_t, a sample's SAMPLE_FAIL
+    QueueHandle_t done;   // q_web: app_sample_done_t; NULL without the board's page
+    uint32_t boot;        // the record's and the card's
+    bool (*sensors)(int64_t shutter_us, sensors_t *out); // reading, place at the shutter
     void (*shutter)(uint32_t boot, uint32_t capture_seq,
                     int64_t at_us); // told at each capture's start; may be NULL
 } svc_capture_config_t;
