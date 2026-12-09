@@ -127,11 +127,11 @@ static void product(const float *a, int rows, int inner, const float *b, int b_c
     }
 }
 
-static void symmetric(const mat_t m, mat_t out)
+static void symmetric(const mat_t *m, mat_t *out)
 {
     for (int i = 0; i < NAV_STATES; i++) {
         for (int j = 0; j < NAV_STATES; j++) {
-            out[i][j] = (m[i][j] + m[j][i]) * 0.5f;
+            (*out)[i][j] = ((*m)[i][j] + (*m)[j][i]) * 0.5f;
         }
     }
 }
@@ -146,7 +146,7 @@ static void propagate(nav_fuse_t *f, const mat_t jac, const mat_t noise)
             full[i][j] = full[i][j] + noise[i][j];
         }
     }
-    symmetric(full, f->cov);
+    symmetric(&full, &f->cov);
 }
 
 static void inverse(const float *m, int n, float *out)
@@ -214,7 +214,7 @@ static bool update(nav_fuse_t *f, const float *obs, int m, const float *y, const
             full[i][j] = full[i][j] + spread[i][j];
         }
     }
-    symmetric(full, f->cov);
+    symmetric(&full, &f->cov);
     return true;
 }
 
