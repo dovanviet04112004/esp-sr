@@ -3090,9 +3090,14 @@ vị trí ghép GPS với IMU theo mục này. Board không có IMU, hay IMU h�
 **Tư thế (`dsp_nav/attitude`).**
 - Bộ lọc Mahony trên quaternion đưa khung board về khung ngang: tích phân con quay đã trừ sai lệch, sửa bằng gia tốc kế khi độ
   lớn gia tốc cách 1 g dưới `nav.att.accel_trust_mg`. Hệ số sửa lớn khi yên, nhỏ khi đi, để dao động của bước chân tự triệt.
-- **Yên** khi suốt `nav.att.still_s` độ lớn con quay đã trừ sai lệch dưới `nav.att.still_dps` và độ lệch chuẩn độ lớn gia tốc dưới
-  `nav.att.still_mg`. Lúc yên, sai lệch ba trục con quay là trung bình trượt của chính số đo (hằng số thời gian
-  `nav.att.bias_tau_s`), nên trôi theo nhiệt độ được bám. Ngoài lúc yên chỉ còn tích phân chậm của Mahony.
+- **Yên** khi suốt `nav.att.still_s`, trên cửa sổ `nav.att.still_window_ms`, độ dao động của con quay dưới
+  `nav.att.still_gyro_sd_dps`, độ dao động độ lớn gia tốc dưới `nav.att.still_mg`, và con quay chưa trừ sai lệch dưới
+  `nav.att.bias_max_dps`. Xét dao động chứ không xét độ lớn: sai lệch của chính chip (~4 °/s, `measurements/board_c.md`
+  §4.33) là phần không đổi, xét độ lớn thì chưa học sai lệch sẽ không bao giờ thấy yên. Ngưỡng là của mặt bàn, không của
+  đầu người: lúc vừa yên, sai lệch ba trục lấy ngay trung bình của cửa sổ ấy, rồi bám bằng trung bình trượt (hằng số thời gian
+  `nav.att.bias_tau_s`), nên trôi
+  theo nhiệt độ được bám. Ngoài lúc yên chỉ còn tích phân chậm của Mahony, và EKF học phần sai lệch quanh trục đứng từ
+  hướng đi GPS (bψ).
 - Mỗi mẫu cho ra:
   - hướng trọng lực trong khung board;
   - gia tốc đứng đã trừ 1 g;
@@ -3112,7 +3117,9 @@ vị trí ghép GPS với IMU theo mục này. Board không có IMU, hay IMU h�
   - một đỉnh vượt max(`nav.steps.peak_min_mg`, `nav.steps.peak_share` × biên độ đỉnh gần đây), có đáy theo sau;
   - cách bước trước từ `nav.steps.interval_min_ms` tới `nav.steps.interval_max_ms`;
   - mẫu bão hoà không làm đỉnh;
-  - gật hay quay đầu làm con quay ngang lớn so với gia tốc đứng: tỉ số trên `nav.steps.nod_max` thì không là bước.
+  - gật hay quay đầu làm con quay ngang lớn so với gia tốc đứng: tỉ số trên `nav.steps.nod_max` thì không là bước;
+  - rung của máy hay của đường: trung bình bình phương sai phân bậc hai của gia tốc đứng trên `nav.steps.rough_max_mg` thì không là
+    bước. Sai phân bậc hai gần như bỏ dao động chậm của bước chân (đi bộ ~4 mg, chạy ~60 mg) mà giữ rung máy (xe máy ~300 mg) 🔬.
 - Nhịp đi được nhận khi có `nav.steps.confirm` bước liền với khoảng cách đều (hệ số biến thiên dưới `nav.steps.cv_max`). Các
   bước trước lúc nhận được tính bù, nên mấy bước đầu không mất.
 - Độ dài một bước: s × (`nav.steps.len_base_cm` + `nav.steps.len_per_hz_cm` × nhịp). s là hệ số riêng của người đội, bộ lọc học
@@ -3123,12 +3130,15 @@ vị trí ghép GPS với IMU theo mục này. Board không có IMU, hay IMU h�
     quãng dời trong cửa sổ ấy từ `nav.motion.ride_share` × tốc độ × thời gian, và hướng đi GPS khớp hướng dời trong
     `nav.motion.ride_course_deg`.
     - Có nhịp mà tốc độ GPS chia nhịp vượt `nav.motion.stride_max_cm` cũng là `RIDE`: không ai bước dài thế, đó là rung của xe.
-    - Hết `RIDE` khi tốc độ GPS dưới ngưỡng suốt `nav.motion.ride_end_s`, hay khi có nhịp đi hợp tốc độ.
+    - Hết `RIDE` khi tốc độ GPS dưới ngưỡng suốt `nav.motion.ride_end_s`, khi có nhịp đi hợp tốc độ, hay ngay khi IMU yên: xe
+      đỗ tắt máy, hay mũ đã bỏ xuống.
     - Trôi do sóng dội sát cửa sổ (tới 3 m/s, dời ~14 m, §3.19) không qua được cả ba điều kiện cùng lúc.
   - `STILL`: không có nhịp và IMU yên: mũ đặt xuống, hay người đứng thật im.
   - `STAND`: không có nhịp từ `nav.motion.stand_s`, IMU không yên: đứng làm việc, quay đầu, ngồi xe đang dừng nổ máy.
-  - `MOVE`: không có nhịp, IMU không yên, và các bản GPS dời quá `nav.motion.move_m` trong `nav.motion.move_s` mà chưa đủ
-    `RIDE`: bế mũ trên tay, đẩy xe, thang cuốn.
+  - `MOVE`: không có bước nào suốt `nav.motion.move_s`, IMU không yên, trung vị hai đầu của các bản GPS trong cửa sổ ấy cách nhau
+    quá `nav.motion.move_m`, trung vị tốc độ GPS từ `nav.motion.move_cm_s` và hướng đi GPS khớp hướng dời trong
+    `nav.motion.ride_course_deg`, mà chưa đủ `RIDE`: bế mũ trên tay, đẩy xe, thang cuốn. Trung vị và hướng là để trôi do sóng dội
+    sát cửa sổ (tốc độ giả mọi hướng) không thành `MOVE`.
 
 **Bộ lọc vị trí (`dsp_nav/fuse`).** EKF float32 trên mặt phẳng tiếp xúc Đông–Bắc. Gốc là bản GPS đầu tiên được nhận, và dời gốc
 khi xa quá `nav.fuse.origin_km`; đổi vĩ, kinh ra mét bằng double, mỗi bản một lần. Trạng thái có 9 số:
@@ -3148,7 +3158,8 @@ Mô hình theo trạng thái:
 - δ trở về 0 với hằng số thời gian `nav.fuse.head_tau_s`, độ lệch chuẩn dừng `nav.fuse.head_sigma_deg`. Quay đầu nhìn rồi quay
   lại thì chỉ nằm ở δ; rẽ thật thì sau vài giây chuyển sang hướng đi. Lúc bắt đầu đi, δ về 0 với độ chắc rộng.
 - `RIDE`: vị trí dời v × thời gian theo hướng ψ − δ; v đi ngẫu nhiên theo gia tốc `nav.fuse.ride_accel_cm_s2`.
-- `MOVE`: như `RIDE`, nhưng v tắt dần về 0 theo `nav.fuse.move_tau_s`.
+- `MOVE`: vị trí không dời theo hướng nào, vì mũ bế trên tay không nhìn về hướng đi: nó chỉ trôi rộng ra theo tốc độ GPS,
+  không dưới `nav.fuse.move_speed_cm_s`, và bản GPS kéo nó về.
 - `STAND`: vị trí trôi rất chậm, `nav.fuse.stand_drift_cm_s`. `STILL`: vị trí đứng im, v = 0.
 - bE, bN là quá trình Gauss–Markov: hằng số thời gian `nav.fuse.gps_bias_tau_s`, độ lệch chuẩn `nav.fuse.gps_bias_sigma_cm`. Nhờ
   đó lỗi chậm của GPS (như trôi 19 m trong 10 phút, §3.19) không kéo vị trí đang đứng, và độ chắc báo ra không quá tự tin.
@@ -3159,12 +3170,15 @@ Phép đo, mỗi `RMC` cờ `A` qua cổng vệ tinh và HDOP của §3.19:
   chuẩn bằng `nav.fuse.speed_sigma_cm_s` chia tốc độ, kẹp trong `nav.fuse.course_sigma_min_deg`–`nav.fuse.course_sigma_max_deg`.
 - **Tốc độ:** `RIDE`, `MOVE` đo v; `WALK`, `RUN` đo s × L × nhịp, để s học dần.
 - **Đứng:** `STILL` và `STAND` bỏ tốc độ và hướng của GPS, vì sát cửa sổ module báo tốc độ cả khi nằm im (§3.19).
-- **Cổng:** mỗi phép đo qua cổng Mahalanobis `nav.fuse.gate_chi2_e1` / 10; vượt thì bỏ và đếm.
+- **Cổng:** mỗi phép đo qua cổng Mahalanobis: vị trí `nav.fuse.gate_chi2_e1` / 10, hướng đi, tốc độ và độ cao
+  `nav.fuse.gate1_chi2_e1` / 10; vượt thì bỏ và đếm.
   - `nav.fuse.reinit_count` bản vị trí bị bỏ liền nhau trong `nav.fuse.reinit_s`, mà nằm gần nhau trong 3σ của GPS, thì vị trí
     đặt lại về trung bình của chúng và hiệp phương sai nới ra. Bộ lọc tự thoát khi chính nó sai, ví dụ ngồi tàu êm mà IMU tưởng
     là `STILL`.
   - Chưa là `RIDE` mà GPS đã báo tốc độ từ `nav.motion.ride_cm_s`, và IMU không yên, thì nhiễu quá trình nới theo tốc độ ấy. Lúc
     xe vừa chạy, bản GPS không bị coi là nhảy bậy.
+  - Các bản bị bỏ liền nhau được xét như một đường thẳng tốc độ đều (đứng yên là tốc độ 0): nằm sát đường ấy trong 3σ thì vị trí
+    đặt về cuối đường, và từ `nav.motion.ride_cm_s` trở lên thì tốc độ và hướng đi cũng lấy theo nó.
 
 Thời gian và lịch sử:
 - **Trễ cố định `nav.fuse.lag_ms`.** Bước, lô xoay, bản GPS và lần đổi trạng thái xếp theo giờ của chúng, và chỉ vào bộ lọc khi
@@ -3181,7 +3195,12 @@ Thời gian và lịch sử:
   - độ chắc vượt `nav.fuse.lost_m`, hay mất GPS quá `nav.fuse.lost_s`, thì `hasFix` false.
 - **Độ cao:** bộ lọc một chiều riêng trên độ cao `GGA` (ô 9). Nhiễu quá trình theo trạng thái như vị trí; nhiễu đo bằng
   `nav.fuse.alt_sigma_factor_e1` / 10 lần nhiễu ngang.
-- **Độ chắc báo ra:** bán kính 68% = 1,51 × căn trị riêng lớn nhất của hiệp phương sai vị trí, đúng nghĩa "accuracy" của Android.
+- **Độ chắc báo ra:** bán kính 68% = 1,51 × căn trị riêng lớn nhất của hiệp phương sai vị trí cộng một sàn, đúng nghĩa
+  "accuracy" của Android. Sàn bằng `nav.fuse.accuracy_floor_cm` × HDOP × căn hệ số nhiễu: lỗi chậm của GPS ở một chỗ đứng gần
+  như không đổi, trung bình bao lâu cũng không bỏ được, nên không bộ lọc nào báo chắc hơn nó.
+- **Nhiễu GPS tự cỡ:** nhiễu trắng và lỗi chậm của GPS nhân với một hệ số, theo trung bình trượt của độ lệch chuẩn hoá (NIS)
+  của các bản vị trí (`nav.fuse.nis_alpha`), kẹp trong 1–`nav.fuse.nis_scale_max`: trời thoáng và sát cửa sổ khác nhau cả chục
+  lần, không đặt trước được.
 
 **Hợp đồng của `dsp_nav`.**
 - Thuần, như mọi `dsp_*` (§4.5.3): không FreeRTOS, không log, không cấp bộ nhớ. Người gọi cấp vùng làm việc
