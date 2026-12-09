@@ -54,6 +54,12 @@ const kKmhPerCmS = 0.036;
 const kE7 = 1e7;
 const kE1 = 10;
 const kMapsSearch = "https://www.google.com/maps/search/?api=1&query=";
+const kDecimalBelowDm = 100;
+const kCompass = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
+const kCompassStepDeg = 45;
+// The place's motions of KEHOACH 3.20: the rest are STILL and STAND; a speed means something only on a vehicle or carried.
+const kMovingStates = new Set(["WALK", "RUN", "RIDE", "MOVE"]);
+const kSpeedStates = new Set(["RIDE", "MOVE"]);
 
 type Held = Record<string, unknown> | null;
 
@@ -460,10 +466,13 @@ export function HardwareCard({ device }: { device: DeviceDetail }) {
 
 export function SensorsCard({ device, staff }: { device: DeviceDetail; staff: boolean }) {
   const t = useTranslations("devices");
+  const motionText = useMotionText();
   const gps = objectOf(device.sensors, "gps");
   const ir = objectOf(device.sensors, "ir");
+  const motion = objectOf(device.sensors, "place")?.motion;
+  const moving = typeof motion === "string" ? kMovingStates.has(motion) : gps?.hasFix === true && gps.moving === true;
   const summary = [
-    gps?.hasFix === true && gps.moving === true ? t("motionMoving") : null,
+    moving ? motionText(device.sensors) : null,
     ir ? (ir.active === true ? t("irActive") : t("irIdle")) : null,
     gps ? t("summarySatellites", { used: numberOf(gps, "satellites") ?? 0 }) : null,
   ]
@@ -577,53 +586,103 @@ function heldFor(seconds: number, format: ReturnType<typeof useFormatter>): stri
   return seconds < 2 * kDayS ? unit(seconds / kHourS, "hour", 1) : unit(seconds / kDayS, "day", 1);
 }
 
+/** What the board is doing: the place's motion when the board sends one, else the GPS block's flag (KEHOACH 3.19, 3.20). */
+function useMotionText(): (sensors: Held) => string | null {
+  const t = useTranslations("devices");
+  const format = useFormatter();
+  return (sensors) => {
+    const gps = objectOf(sensors, "gps");
+    const place = objectOf(sensors, "place");
+    const speed = numberOf(gps, "speedCmS");
+    const kmh = speed === undefined ? null : format.number(speed * kKmhPerCmS, { style: "unit", unit: "kilometer-per-hour", maximumFractionDigits: 1 });
+    const motion = place?.motion;
+    if (typeof motion === "string") {
+      const state = t("motionState", { motion, time: heldFor(numberOf(place, "stillS") ?? 0, format) });
+      return kSpeedStates.has(motion) && kmh !== null ? t("motionWithSpeed", { state, speed: kmh }) : state;
+    }
+    const where = place ?? gps;
+    const moving = gps?.moving;
+    // Older firmware sends no moving flag: the row shows only when the board says which state it is in (KEHOACH 3.19).
+    if (where?.hasFix !== true || typeof moving !== "boolean") {
+      return null;
+    }
+    if (!moving) {
+      return t("motionStill", { time: heldFor(numberOf(where, "stillS") ?? 0, format) });
+    }
+    return kmh === null ? t("motionMoving") : t("motionMovingAt", { speed: kmh });
+  };
+}
+
 /** One sensors report as two columns of facts, as the board page and a capture's page show it. */
 export function SensorFacts({ sensors }: { sensors: Record<string, unknown> | null }) {
   const t = useTranslations("devices");
   const common = useTranslations("common");
   const format = useFormatter();
+  const motionText = useMotionText();
   const gps = objectOf(sensors, "gps");
+  const place = objectOf(sensors, "place");
+  const camera = objectOf(place, "camera");
   const ir = objectOf(sensors, "ir");
   const temp = numberOf(objectOf(sensors, "motion"), "tempCE1");
   const adc = numbersOf(objectOf(sensors, "adc"), "channelsMv");
-  const lat = numberOf(gps, "latE7");
-  const lon = numberOf(gps, "lonE7");
-  const fix = gps?.hasFix === true && lat !== undefined && lon !== undefined;
-  const place = fix ? `${(lat / kE7).toFixed(6)}, ${(lon / kE7).toFixed(6)}` : null;
-  const moving = gps?.moving;
-  const speed = numberOf(gps, "speedCmS");
-  const kmh = speed === undefined ? null : format.number(speed * kKmhPerCmS, { style: "unit", unit: "kilometer-per-hour", maximumFractionDigits: 1 });
-  // Older firmware sends no moving flag: the row shows only when the board says which state it is in (KEHOACH 3.19).
-  const motion =
-    !fix || typeof moving !== "boolean"
-      ? null
-      : moving
-        ? kmh === null
-          ? t("motionMoving")
-          : t("motionMovingAt", { speed: kmh })
-        : t("motionStill", { time: heldFor(numberOf(gps, "stillS") ?? 0, format) });
+  // Older firmware sends the GPS block alone (KEHOACH 3.20).
+  const where = place ?? gps;
+  const lat = numberOf(where, "latE7");
+  const lon = numberOf(where, "lonE7");
+  const at = where?.hasFix === true && lat !== undefined && lon !== undefined ? { lat: lat / kE7, lon: lon / kE7 } : null;
+  const accuracyDm = numberOf(place, "accuracyDm");
+  const metres = (dm: number) =>
+    format.number(dm / kE1, { style: "unit", unit: "meter", maximumFractionDigits: Math.abs(dm) < kDecimalBelowDm ? 1 : 0 });
+  const degrees = (de1: number) => format.number(Math.abs(de1) / kE1, { maximumFractionDigits: 0 });
+  const bearing = (de1: number, accDe1: number) =>
+    t("bearing", { point: kCompass[Math.round(de1 / kE1 / kCompassStepDeg) % kCompass.length], deg: degrees(de1), acc: degrees(accDe1) });
+  const motion = motionText(sensors);
+  const steps = numberOf(place, "steps");
+  const course = numberOf(place, "courseDe1");
+  const courseAcc = numberOf(place, "courseAccDe1");
+  const alt = numberOf(place, "altDm");
+  const altAcc = numberOf(place, "altAccDm");
+  const pitch = numberOf(camera, "pitchDe1");
+  const roll = numberOf(camera, "rollDe1");
+  const azimuth = numberOf(camera, "azimuthDe1");
+  const azimuthAcc = numberOf(camera, "azimuthAccDe1");
+  const looks = [
+    azimuth !== undefined && azimuthAcc !== undefined ? t("cameraFacing", { bearing: bearing(azimuth, azimuthAcc) }) : null,
+    pitch === undefined ? null : t("cameraPitch", { dir: degrees(pitch) === degrees(0) ? "level" : pitch > 0 ? "up" : "down", deg: degrees(pitch) }),
+    roll === undefined || degrees(roll) === degrees(0) ? null : t("cameraRoll", { deg: degrees(roll) }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const row = (label: string, value: ReactNode | null): [string, ReactNode][] => (value === null ? [] : [[label, value]]);
   return (
     <TwoColumns
       left={[
         [
-          t("gps"),
-          place ? (
-            <a
-              key="gps"
-              href={kMapsSearch + encodeURIComponent(`${lat! / kE7},${lon! / kE7}`)}
-              target="_blank"
-              rel="noreferrer"
-              className="text-kumo-link hover:underline"
-            >
-              {place}
-            </a>
-          ) : gps ? (
+          t("place"),
+          at ? (
+            <span key="place" className="flex flex-col">
+              <a
+                href={kMapsSearch + encodeURIComponent(`${at.lat},${at.lon}`)}
+                target="_blank"
+                rel="noreferrer"
+                className="text-kumo-link tabular-nums hover:underline"
+              >
+                {`${at.lat.toFixed(6)}, ${at.lon.toFixed(6)}`}
+              </a>
+              {accuracyDm !== undefined && typeof place?.source === "string" ? (
+                <span className="text-sm text-kumo-subtle tabular-nums">{t("placeNote", { accuracy: metres(accuracyDm), source: place.source })}</span>
+              ) : null}
+            </span>
+          ) : where ? (
             t("gpsNone")
           ) : (
             common("empty")
           ),
         ],
-        ...(motion === null ? [] : [[t("motion"), motion] as [string, ReactNode]]),
+        ...row(t("motion"), motion),
+        ...row(t("steps"), steps === undefined ? null : t("stepsValue", { steps })),
+        ...row(t("course"), course === undefined || courseAcc === undefined ? null : bearing(course, courseAcc)),
+        ...row(t("altitude"), alt === undefined || altAcc === undefined ? null : t("altitudeValue", { alt: metres(alt), acc: metres(altAcc) })),
         [
           t("satellites"),
           gps ? t("satellitesValue", { used: numberOf(gps, "satellites") ?? 0, seen: numberOf(gps, "inView") ?? 0 }) : common("empty"),
@@ -642,6 +701,7 @@ export function SensorFacts({ sensors }: { sensors: Record<string, unknown> | nu
         ],
       ]}
       right={[
+        ...row(t("camera"), looks === "" ? null : looks),
         [t("ir"), ir ? (ir.active === true ? t("irActive") : t("irIdle")) : common("empty")],
         [t("irHits"), numberOf(ir, "hits") ?? common("empty")],
         [
