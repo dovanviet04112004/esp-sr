@@ -3353,7 +3353,9 @@ Thời gian và lịch sử:
 - Board:
   - khối `nav` trong app parity;
   - chi phí CPU và RAM của `dsp_nav` vào `measurements/budget.md`;
-  - `dong_task` đo tràn FIFO thật và cỡ FIFO thật.
+  - `dong_task` đo tràn FIFO thật và cỡ FIFO thật;
+  - lệnh console `imu pause <giây>` của `main` thôi rút FIFO chừng ấy giây như IMU hỏng (`0` rút lại): đường GPS một mình
+    và lúc IMU về được kiểm trên board có IMU hàn chết, không phải rút dây (chủ repo 09/12).
 
 Mọi số của mục này nằm ở `contracts/sensing.yaml` mục `nav`, sinh ra `gen_sensing.h`; `srpipe.dsp.nav` đọc thẳng file ấy.
 
