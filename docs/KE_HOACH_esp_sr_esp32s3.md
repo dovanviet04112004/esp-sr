@@ -2875,14 +2875,16 @@ Không có đệm (`svc_vision_init` hỏng) hay không có camera thì `nhin_ta
 nào cũng ít chi tiết), `NOTHING` (`detect` chạy mà không ra khung nào), `SMALL` (khung lớn nhất phủ dưới
 `quality.small_area_min_permille`: vật quá xa), `CUT` (khung lớn nhất chạm mép, cách biên không quá `quality.edge_px`, mà phủ dưới
 `quality.cut_area_max_permille`: vật nằm dở ngoài ảnh; vật phủ gần kín ảnh thì chạm mép là đúng). Ba luật theo `detect` bật cho mọi
-model (chủ repo 09/12: model sau này học theo hướng ấy). Ngưỡng ở mục `quality` của `vision.yaml`. `esp_new_jpeg` là thư viện
-đóng, nên ngưỡng đầu đo trên ảnh thật của board C giải gần đúng trên máy tính, đặt rộng cho chỉ bắt lỗi rõ, rồi chỉnh theo số đo
-board gửi về (`measurements/board_c.md`).
+model (chủ repo 09/12: model sau này học theo hướng ấy). Ngưỡng ở mục `quality` của `vision.yaml`, đo trên ảnh thật của board
+C. `esp_new_jpeg` là thư viện đóng, nhưng bước thu 1:5 của nó là lấy điểm gần nhất, không làm mịn: giải đủ khung trên máy tính
+rồi lấy cứ 5 điểm một cho ra số của board, lệch dưới 3% trên các ảnh board chấm thật (`measurements/board_c.md` §4.32), nên ngưỡng
+đặt trên số ấy cùng ảnh làm mờ, làm rung nhân tạo. Bản ghi mang cả thời gian chấm (`checkMs`), nên chi phí đo được trên mọi board
+đang chạy.
 
 Kết quả vào bản ghi, khoá `quality` (`quality.schema.json`: `ok`, `reasons`, các số đo). Giải JPEG hỏng thì không chấm, bản ghi không
 có `quality`; `detect` hỏng thì chỉ chấm ba luật của ảnh. Ảnh chưa đạt vẫn gửi và lưu như mọi ảnh, board không tự chụp lại: người
 dùng nói lại lệnh. Tiếng báo: ảnh chưa đạt thì `retake` (hai tiếng trầm) thay tiếng dài, ngay sau `detect`; câu nói như "ảnh tối quá,
-chụp lại nhé" chờ phần câu nói của loa (E12). Chi phí trên board đo ở `measurements/budget.md` 🔬.
+chụp lại nhé" chờ phần câu nói của loa (E12). Chi phí trên board ghi ở `measurements/budget.md`.
 
 **Bản ghi, thẻ và gửi bù (chủ repo 11/11).** Mỗi lần chụp, ở cả hai lệnh, là một mục trên thẻ và một bản ghi gửi lên: mất mạng
 không mất gì, có mạng lại thì board gửi dần.
