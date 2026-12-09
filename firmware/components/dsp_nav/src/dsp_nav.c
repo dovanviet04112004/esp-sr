@@ -228,7 +228,7 @@ static void report(const dsp_nav_t *nav, const nav_fuse_t *fuse, double now_s, d
     out->roll_deg = roll;
     if (fuse->alt_var >= 0.0f) {
         out->alt_m = fuse->alt;
-        out->alt_acc_m = (float)sqrt((double)fuse->alt_var);
+        out->alt_acc_m = (float)nav_fuse_alt_accuracy_m(fuse);
     }
 }
 

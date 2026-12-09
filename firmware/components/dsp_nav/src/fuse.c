@@ -103,6 +103,12 @@ void nav_fuse_init(nav_fuse_t *f)
     f->reinit_s = GEN_VISION_NAV_FUSE_REINIT_S;
     f->origin_m = GEN_VISION_NAV_FUSE_ORIGIN_KM * 1000.0;
     f->alt_factor = (float)(GEN_VISION_NAV_FUSE_ALT_SIGMA_FACTOR_E1 / 10.0);
+    f->climb_stand = GEN_VISION_NAV_FUSE_CLIMB_STAND_CM_S * CM;
+    f->climb_walk = GEN_VISION_NAV_FUSE_CLIMB_WALK_CM_S * CM;
+    f->climb_run = GEN_VISION_NAV_FUSE_CLIMB_RUN_CM_S * CM;
+    f->climb_ride = GEN_VISION_NAV_FUSE_CLIMB_RIDE_CM_S * CM;
+    f->climb_move = GEN_VISION_NAV_FUSE_CLIMB_MOVE_CM_S * CM;
+    f->climb_lost = GEN_VISION_NAV_FUSE_CLIMB_LOST_CM_S * CM;
     f->scale_min = (float)GEN_VISION_NAV_STEPS_SCALE_MIN;
     f->scale_max = (float)GEN_VISION_NAV_STEPS_SCALE_MAX;
     f->x[NAV_S] = 1.0f;
@@ -659,12 +665,12 @@ void nav_fuse_climb(nav_fuse_t *f, double dt, dsp_nav_motion_t motion)
     double rate;
     switch (motion) {
     case DSP_NAV_STILL: rate = 0.0; break;
-    case DSP_NAV_STAND: rate = 0.02; break;
-    case DSP_NAV_WALK: rate = 0.3; break;
-    case DSP_NAV_RUN: rate = 0.5; break;
-    case DSP_NAV_RIDE: rate = 1.0; break;
-    case DSP_NAV_MOVE: rate = 0.5; break;
-    default: rate = 1.0; break;
+    case DSP_NAV_STAND: rate = f->climb_stand; break;
+    case DSP_NAV_WALK: rate = f->climb_walk; break;
+    case DSP_NAV_RUN: rate = f->climb_run; break;
+    case DSP_NAV_RIDE: rate = f->climb_ride; break;
+    case DSP_NAV_MOVE: rate = f->climb_move; break;
+    default: rate = f->climb_lost; break;
     }
     f->alt_var = f->alt_var + (float)(rate * rate * dt);
 }
@@ -676,6 +682,13 @@ double nav_fuse_accuracy_m(const nav_fuse_t *f)
     double floor = (double)(f->accuracy_floor * f->last_hdop);
     floor = floor * floor * (double)f->slow_scale;
     return (double)R68 * sqrt(fmax(largest, 0.0) + floor);
+}
+
+double nav_fuse_alt_accuracy_m(const nav_fuse_t *f)
+{
+    double floor = (double)(f->alt_factor * f->accuracy_floor * f->last_hdop);
+    floor = floor * floor * (double)f->slow_scale;
+    return sqrt(fmax((double)f->alt_var, 0.0) + floor);
 }
 
 void nav_fuse_degrees(const nav_fuse_t *f, int32_t *lat_e7, int32_t *lon_e7)

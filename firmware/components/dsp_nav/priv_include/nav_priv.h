@@ -259,6 +259,12 @@ typedef struct {
     double reinit_s;
     double origin_m;
     float alt_factor;
+    double climb_stand;
+    double climb_walk;
+    double climb_run;
+    double climb_ride;
+    double climb_move;
+    double climb_lost;
     float scale_min;
     float scale_max;
     float x[NAV_STATES];
@@ -299,4 +305,5 @@ bool nav_fuse_fix(nav_fuse_t *f, const nav_fix_t *fix, dsp_nav_motion_t motion, 
                   double step_speed);
 void nav_fuse_climb(nav_fuse_t *f, double dt, dsp_nav_motion_t motion);
 double nav_fuse_accuracy_m(const nav_fuse_t *f);
+double nav_fuse_alt_accuracy_m(const nav_fuse_t *f);
 void nav_fuse_degrees(const nav_fuse_t *f, int32_t *lat_e7, int32_t *lon_e7);
