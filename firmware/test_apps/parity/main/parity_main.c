@@ -58,6 +58,7 @@ static const struct {
     {"pitch_decode", parity_pitch_decode},
     {"detect_decode", parity_detect_decode},
     {"photo_quality", parity_photo_quality},
+    {"nav", parity_nav},
     {"wake_score", parity_wake_score},
     {"ns_gtcrn", parity_ns_gtcrn},
     {"ns_ulunas", parity_ns_ulunas},

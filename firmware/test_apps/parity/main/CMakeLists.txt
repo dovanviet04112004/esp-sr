@@ -10,7 +10,8 @@ set(srcs "parity_main.c" "parity_common.c" "parity_stft.c" "parity_mel.c" "parit
     "${ai_engine_src}/command_rnnt/rnnt_search.c" "parity_speaker.c" "${ai_engine_src}/speaker/score.c"
     "parity_pitch_decode.c" "${ai_engine_src}/pitch/decode.c" "parity_wake_score.c" "${ai_engine_src}/wake/score.c" "parity_ns_gtcrn.c" "${ai_engine_src}/ns_gtcrn/gtcrn.c"
     "parity_ns_ulunas.c" "${ai_engine_src}/ns_ulunas/ulunas.c"
-    "parity_detect_decode.c" "${ai_engine_src}/detect/decode.c" "parity_photo_quality.c" "${svc_vision}/src/quality.c")
+    "parity_detect_decode.c" "${ai_engine_src}/detect/decode.c" "parity_photo_quality.c" "${svc_vision}/src/quality.c"
+    "parity_nav.c")
 if(CONFIG_DSP_AFE_HPF_ENABLE)
     list(APPEND srcs "parity_hpf.c")
 endif()
@@ -43,7 +44,7 @@ idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS "."
     PRIV_INCLUDE_DIRS "${ai_engine_src}" "${ai_engine}/include" "${svc_vision}/include"
-    REQUIRES dsp_spec dsp_afe lang_vi sys_storage esp_psram test_report
+    REQUIRES dsp_spec dsp_afe dsp_nav lang_vi sys_storage esp_psram test_report
 )
 # The ctc decision matches its mirror rounding for rounding: no multiply-add fused into one rounding (KEHOACH 3.12).
 set_source_files_properties("${ai_engine_src}/command_ctc/ctc_score.c" "${ai_engine_src}/command_rnnt/rnnt_search.c"

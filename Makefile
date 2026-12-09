@@ -127,8 +127,8 @@ ci-status: ## Copy the GitHub Actions results of HEAD onto the same commit in Gi
 
 HOST_BUILD := build/host
 HOST_RUNS := dsp_spec/dsp_spec_host dsp_afe_host_off dsp_afe_host_on dsp_afe_host_product lang_vi/lang_vi_host \
-             ai_engine/ai_engine_parity_host svc_vision/svc_vision_host drv_gps/drv_gps_host drv_ir/drv_ir_host \
-             drv_i2c/drv_i2c_host
+             ai_engine/ai_engine_parity_host svc_vision/svc_vision_host dsp_nav/dsp_nav_host drv_gps/drv_gps_host \
+             drv_ir/drv_ir_host drv_i2c/drv_i2c_host
 # These check with assert, so they build without Release's NDEBUG.
 HOST_DRIVERS := drv_gps drv_ir drv_i2c
 # The judge imports pytest: the ml environment has it here, CI installs it and passes PARITY_PY=python.
@@ -138,7 +138,7 @@ PARITY_PY ?= $(if $(shell command -v uv 2>/dev/null),uv run --project ml python,
 golden: ## Emit golden vectors into contracts/golden/
 	cd ml && ./scripts/41_emit_golden.sh
 
-parity-host: ## Every golden case through dsp_spec, dsp_afe (off, all on, the product's), lang_vi, ai_engine and svc_vision on the host
+parity-host: ## Every golden case through dsp_spec, dsp_afe (off, all on, the product's), lang_vi, ai_engine, svc_vision and dsp_nav on the host
 	cd firmware/components/dsp_afe/test_apps/host && cmake -S . -B $(CURDIR)/$(HOST_BUILD) -DCMAKE_BUILD_TYPE=Release
 	cd $(HOST_BUILD) && cmake --build . -j
 	cd firmware/components/lang_vi/test_apps/host && cmake -S . -B $(CURDIR)/$(HOST_BUILD)/lang_vi -DCMAKE_BUILD_TYPE=Release
@@ -148,6 +148,8 @@ parity-host: ## Every golden case through dsp_spec, dsp_afe (off, all on, the pr
 	cd $(HOST_BUILD)/ai_engine && cmake --build . -j
 	cmake -S firmware/components/svc_vision/test_apps/host -B $(HOST_BUILD)/svc_vision -DCMAKE_BUILD_TYPE=Release
 	cmake --build $(HOST_BUILD)/svc_vision -j
+	cmake -S firmware/components/dsp_nav/test_apps/host -B $(HOST_BUILD)/dsp_nav -DCMAKE_BUILD_TYPE=Release
+	cmake --build $(HOST_BUILD)/dsp_nav -j
 	for driver in $(HOST_DRIVERS); do \
 	  cmake -S firmware/components/$$driver/test_apps/host -B $(HOST_BUILD)/$$driver -DCMAKE_BUILD_TYPE=Debug && \
 	  cmake --build $(HOST_BUILD)/$$driver -j || exit 1; \

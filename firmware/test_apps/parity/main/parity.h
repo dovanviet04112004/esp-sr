@@ -57,6 +57,13 @@ bool parity_swift_dims(const char *case_name, const void *buf, size_t len);
 bool parity_pitch_decode(const char *case_name, const void *buf, size_t len);
 bool parity_detect_decode(const char *case_name, const void *buf, size_t len);
 bool parity_photo_quality(const char *case_name, const void *buf, size_t len);
+
+/** Replay one dsp_nav case: its samples, fixes and lost ticks in heard order, every place asked for and every
+ * stop.
+ *  @ctx task | blocking | about 60 KB of heap for the filter
+ *  @ret false for a missing tensor, an op past its inputs, a place the history lacks, or no memory
+ */
+bool parity_nav(const char *case_name, const void *buf, size_t len);
 bool parity_wake_score(const char *case_name, const void *buf, size_t len);
 bool parity_ns_gtcrn(const char *case_name, const void *buf, size_t len);
 bool parity_ns_ulunas(const char *case_name, const void *buf, size_t len);
