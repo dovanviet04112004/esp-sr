@@ -24,6 +24,10 @@ SEGMENTS_MAX = 256
 WORDS_MAX = 2048
 SEGMENT_TEXT_MAX = 1024
 WORD_MAX = 64
+# Speech reads at most ~5 words a second here, Whisper's made-up sentences from 10.6 (measurements/tts_engines.md §8).
+WORDS_PER_S_MAX = 8.0
+# A lone word may sit on a short span and still be real; a made-up sentence is long.
+RATE_WORDS_MIN = 3
 
 
 def settings() -> dict:
@@ -73,6 +77,11 @@ def cer(heard: str, said: str) -> float:
     return previous[-1] / len(said)
 
 
+def made_up(words: int, start_s: float, end_s: float) -> bool:
+    """Whether a segment holds more words than anyone says in its span: Whisper invented it (KEHOACH 10.8)."""
+    return words >= RATE_WORDS_MIN and words > WORDS_PER_S_MAX * max(end_s - start_s, 0.0)
+
+
 def transcript(model: WhisperModel, name: str, beam: int, wav: bytes, max_s: float) -> dict:
     """The transcript of one WAV; raises ValueError on a file that is not 16 kHz mono or runs past max_s."""
     audio, fs_hz = sf.read(io.BytesIO(wav), dtype="float32", always_2d=True)
@@ -90,9 +99,13 @@ def transcript(model: WhisperModel, name: str, beam: int, wav: bytes, max_s: flo
         condition_on_previous_text=False,
     )
     segments, words = [], []
+    dropped = 0
     for segment in found:
         text = printable(segment.text)[:SEGMENT_TEXT_MAX]
         if not text or len(segments) == SEGMENTS_MAX:
+            continue
+        if made_up(len(segment.words or []), segment.start, segment.end):
+            dropped += 1
             continue
         at = len(segments)
         segments.append({"startMs": ms(segment.start), "endMs": ms(segment.end), "text": text})
@@ -100,6 +113,9 @@ def transcript(model: WhisperModel, name: str, beam: int, wav: bytes, max_s: flo
             spoken = printable(word.word)[:WORD_MAX]
             if spoken and len(words) < WORDS_MAX:
                 words.append({"startMs": ms(word.start), "endMs": ms(word.end), "word": spoken, "segment": at})
+    if dropped:
+        said = f"asr: {dropped} segment(s) faster than {WORDS_PER_S_MAX:g} words a second dropped"
+        print(said, file=sys.stderr, flush=True)
     text = " ".join(one["text"] for one in segments)[:TEXT_MAX]
     return {"text": text, "source": "ASR", "model": name, "segments": segments, "words": words}
 
