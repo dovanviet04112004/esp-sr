@@ -10,6 +10,9 @@ Gom GPS, hồng ngoại, MPU-6500 và ADC của board C, chạy bộ lọc vị 
 - `svc_sensors_shutter` giữ vị trí mới nhất làm vị trí lúc bấm; qua trễ `nav.fuse.lag_ms` mà bản ghi chưa dựng thì `do_task` thay nó
   bằng vị trí trễ. `svc_sensors_reading_at` chép lần đọc mới nhất với `place` ấy, cho bản ghi của `svc_capture` (KẾ HOẠCH §5.3).
 - Mỗi câu `RMC` mới có giờ đi vào `sys_time_offer`; báo cáo mang `utcMs` khi board đã có giờ, và đăng ngay lần đầu có.
+- Vết đi (`track.c`): `do_task` lấy điểm từ lần đọc mỗi giây và điểm đóng của mỗi lần dừng, `vet_task` ghi
+  `TRK/B<boot>/<n>.TRK`; dấu `OPN` của file đang ghi thành dấu chờ gửi ở lần khởi động sau, nên mất điện không mất file.
+- Lệnh console `imu pause <giây>` thôi rút FIFO của IMU chừng ấy giây, để thử đường GPS một mình.
 - Mỗi 10 phút log `positioning:` thời gian nằm trong `dsp_nav`, trung bình và lớn nhất một nhịp.
 - Phụ thuộc: `common`, `net_mqtt`; riêng: `drv_gps`, `drv_i2c`, `drv_ir`, `drv_sd`, `dsp_nav`, `sys_time`.
 - Board không có các khối này thì `APP_SENSORS_ENABLE` tắt, component rỗng.
