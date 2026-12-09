@@ -2978,7 +2978,8 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
 
 **Đọc thẻ và phát thử qua console.** `sd ls <thư mục>` liệt kê tên, cỡ và giờ ghi cuối theo múi giờ của FAT, `sd cat <file>` in một file, để đọc `.JSN` mà không rút thẻ, `sd df` in dung lượng và chỗ trống của thẻ. `play <file>` phát một WAV PCM 16 kHz, một kênh, 16 bit trên thẻ ra loa qua `q_speak`, để đo khử vang trên tiếng nói (E10-T9). `noi_task` vẫn là người duy nhất ghi TX: `svc_speak` đọc file qua `drv_sd_read` mà `main` cắm vào khi có thẻ, nên không phụ thuộc `drv_sd`. Console và `noi_task` đi qua `m_sd` như hai task của nhật ký (§5.3). `cam shot PHOTO|JOURNAL` đưa một yêu cầu chụp vào `q_vision` như lệnh nói, `cam shot SAMPLE <giây>` một mẫu mã `console` mà `api` không giữ nhưng vẫn ack, để thử đường thẻ và gửi bù khi không có broker; nó dùng lại bảng đối số của `cam`, không lấy thêm RAM nội.
 
-**Ngoại vi còn lại** gom ở `svc_sensors`, task `do_task`, đăng `up/sensors` khi đổi và mỗi 10 s. `sdkconfig.board_c` bật
+**Ngoại vi còn lại** gom ở `svc_sensors`: `dong_task` giữ bus I2C (IMU và ADC, §3.20), `do_task` đọc phần còn lại, chạy bộ lọc
+vị trí và đăng `up/sensors` khi đổi và mỗi 10 s. `sdkconfig.board_c` bật
 `APP_SENSORS_ENABLE` để nhật ký có vị trí và chuyển động (chủ repo 11/11). RAM nội chúng lấy từng làm `detect` chậm đi 1,94 → 2,01 s
 (`measurements/board_c.md` §7), trước khi dự trữ vùng mượn hạ xuống 2 KB; đo lại 🔬.
 
@@ -2986,8 +2987,8 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
   mặt đất (ô 7, knot, đổi ra cm/s) từ `RMC`, giờ và ngày UTC từ `RMC` (đoạn "Giờ thật" dưới đây), số vệ tinh dùng, HDOP và loại fix
   từ `GGA`, chế độ (ô 12 của `RMC`: `A` tự định, `D` vi sai, `E` ước đoán, `N` không có). Số vệ tinh thấy được là tổng của mọi hệ:
   module chạy cả GPS lẫn BeiDou, mỗi hệ một chuỗi `GSV` với tổng riêng, nên `drv_gps` giữ tổng mới nhất của từng hệ và cộng lại.
-- Vị trí **chỉ từ GPS** (chủ repo 07/12: không dựa vào IMU hay thiết bị nào khác; board đứng yên thì ghim đứng im, board được mang
-  đi thì ghim theo kịp). Một `RMC` có cờ `A` mới tới là một bản, giữ khi `GGA` mới nhất có từ `gps.satellites_min` vệ tinh dùng và
+- Vị trí **chỉ từ GPS**: đường của board không có IMU, hay IMU hỏng. Board có IMU dùng §3.20 (chủ repo 07/12 đặt luật này cho
+  mọi board, 09/12 đổi khi board đội trên mũ). Board đứng yên thì ghim đứng im, board được mang đi thì ghim theo kịp. Một `RMC` có cờ `A` mới tới là một bản, giữ khi `GGA` mới nhất có từ `gps.satellites_min` vệ tinh dùng và
   HDOP không quá `gps.hdop_e1_max`. Board ở một trong hai trạng thái (`drv_gps/place.h`, thuần, test máy tính; số ở mục `gps` của
   `vision.yaml`; `svc_sensors` cấp bộ nhớ ở PSRAM):
   - **Đứng yên**, cũng là trạng thái lúc khởi động: mỗi `gps.minute_s` bản giữ thành một trung vị phút (từng trục vĩ, kinh); vị
@@ -3020,8 +3021,10 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
 - Hồng ngoại: `drv_ir`, GPIO 19, lọc rung vì đầu ra đổi mức dồn dập ở mili giây (`measurements/board_c.md`): ngắt đếm từng cạnh,
   và các cạnh cách nhau dưới `sensors.ir_release_ms` của `contracts/vision.yaml` là một lần chạm. Bản đầu chỉ báo lên host, chưa tự
   kích chụp.
-- I2C: `drv_i2c`, bus GPIO 1/2, mỗi thiết bị một file, mỗi file nhận dạng chip bằng thanh ghi lúc boot. `mpu6500.h`: gia tốc, con quay,
-  nhiệt độ, lấy mỗi nhịp. `ads1115.h`: bốn đầu vào so với đất, thang 4,096 V, mỗi nhịp đọc một kênh nên một vòng là 4 s.
+- I2C: `drv_i2c`, bus GPIO 1/2, mỗi thiết bị một file, mỗi file nhận dạng chip bằng thanh ghi lúc boot. Chỉ `dong_task` chạm bus.
+  `mpu6500.h`: gia tốc và con quay qua FIFO của chip, `nav.imu.rate_hz` mẫu mỗi giây (§3.20); nhiệt độ đọc thanh ghi mỗi giây.
+  `up/sensors` vẫn mang một mẫu gia tốc, con quay mới nhất trong khối `motion`. `ads1115.h`: bốn đầu vào so với đất, thang
+  4,096 V, mỗi giây đọc một kênh nên một vòng là 4 s.
 - Loa: bật `APP_SPEAKER_ENABLE`, `drv_audio` chạy TX. `svc_speak` phát bíp theo `contracts/tones.yaml`: một tiếng ngắn khi nghe từ
   đánh thức, hai tiếng ngắn khi nhận lệnh, một tiếng dài khi xong ảnh, hai tiếng trầm khi ảnh chưa đạt (Kiểm ảnh vừa chụp, trên),
 một tiếng trầm khi không nghe ra lệnh hay ảnh lỗi. `thu_task`
@@ -3037,8 +3040,8 @@ một tiếng trầm khi không nghe ra lệnh hay ảnh lỗi. `thu_task`
 - Một câu `RMC` cho giờ khi ô giờ và ô ngày đủ chữ số, đúng khoảng (giờ dưới 24, ngày có trong tháng), và năm từ `clock.year_min`
   của `vision.yaml` trở đi: năm sớm hơn là ngày mặc định của module chưa nghe vệ tinh. Không đòi cờ `A`, vì module có thể có giờ
   trước khi có vị trí 🔬.
-- GPS: `do_task` đọc UART mỗi nhịp 1 s, cùng nhịp module gửi `RMC`, nên lúc đọc câu mới nhất đã cũ từ 0 tới hơn 1 s, và cả một
-  cửa sổ có thể toàn câu cũ 1 s (`measurements/board_c.md` §4.15). `drv_gps` đếm số byte nghe được sau câu `RMC` có giờ, nên câu
+- GPS: `do_task` đọc UART mỗi nhịp `nav.tick_ms` (§3.20), nên lúc đọc câu mới nhất đã cũ tới một nhịp. Với nhịp 1 s cũ, câu đã
+  cũ từ 0 tới hơn 1 s, và cả một cửa sổ có thể toàn câu cũ 1 s (`measurements/board_c.md` §4.15). `drv_gps` đếm số byte nghe được sau câu `RMC` có giờ, nên câu
   ấy tới lúc đọc trừ số byte × 1,04 ms (9 600 baud, 10 bit một byte). Ứng viên độ lệch là giờ UTC của câu trừ lúc nó tới trên
   `esp_timer`; module gửi `RMC` sau đầu giây, nên ứng viên không lớn hơn độ lệch thật. Không có chân PPS: chỉ có GPS thì giờ board
   chậm hơn UTC đúng độ trễ gửi `RMC` của module 🔬.
@@ -3051,6 +3054,224 @@ một tiếng trầm khi không nghe ra lệnh hay ảnh lỗi. `thu_task`
 - Mỗi lần nhận độ lệch, `sys_time` gọi `settimeofday`, nên FAT ghi ngày giờ file đúng. Ngày giờ file là giờ địa phương theo
   `device/tz` của NVS, vắng thì `clock.tz` của `vision.yaml`; mọi giờ trong JSON là UTC.
 - `up/sensors` mang `utcMs`, giờ board lúc đọc, khi đã có giờ, và đăng ngay lần đầu có.
+
+### 3.20 Định vị cam mũ: GPS và IMU
+
+Board C đội trên mũ, theo người đi bộ, đứng chụp, chạy hay ngồi xe (chủ repo 09/12). Việc của mục này: mỗi lần chụp mang vị
+trí đúng nhất có thể kèm độ chắc; board báo vị trí sống; đường đã đi giữ được cả lúc không có mạng. Board có MPU-6500 thì
+vị trí ghép GPS với IMU theo mục này. Board không có IMU, hay IMU hỏng giữa chừng, thì đi đường chỉ dùng GPS của §3.19
+(`drv_gps/place.h`). Vì vậy board nào có GPS cũng có vị trí, và quyết định "chỉ từ GPS" ngày 07/12 chỉ còn là đường dự phòng
+ấy.
+
+**Giới hạn phần cứng.**
+- MPU-6500 có sáu trục, không có la bàn. Hướng tuyệt đối chỉ đến từ hướng đi GPS lúc đang đi. Đứng yên lâu thì hướng trôi theo
+  phần sai lệch con quay còn lại.
+- GPS báo một lần mỗi giây. Module chỉ nối RX nên không đặt được nhịp hay chế độ của nó, và không có chân PPS.
+- Độ đúng tuyệt đối do anten quyết định: anten đặt trên đỉnh mũ, thấy trời. IMU không bỏ được lệch do sóng dội.
+- La bàn hay GPS hai băng tần có TX (5–10 lần mỗi giây) sau này vào cùng bộ lọc như một phép đo thêm; chưa làm.
+
+**Đọc IMU.**
+- Cấu hình MPU-6500 (`drv_i2c/mpu6500.h`): `nav.imu.rate_hz` mẫu mỗi giây, lọc thấp `nav.imu.lowpass_hz` cho cả hai cảm
+  biến, gia tốc ±`nav.imu.accel_range_g`, con quay ±`nav.imu.gyro_range_dps`.
+- FIFO của chip giữ gia tốc và con quay, 12 B mỗi mẫu. FIFO đầy thì chip thôi ghi, không đè, nên mẫu không lệch khung. Cỡ FIFO
+  tính là 512 B, mức thấp nhất của họ chip này 🔬, đủ chừng 0,4 s.
+- Task riêng `dong_task` (`svc_sensors`, §5.2) rút FIFO mỗi `nav.imu.drain_ms`. Task ở ưu tiên trên lượt `detect`, nên cả lúc
+  `detect` chiếm nhân 0 FIFO vẫn không tràn.
+- Gắn giờ: mẫu cuối của một lần rút lấy lúc rút, các mẫu trước lùi theo chu kỳ ước lượng. Chu kỳ thật của chip lệch danh định
+  vài phần trăm, nên chu kỳ ước bằng số mẫu chia thời gian giữa các lần rút, lọc chậm.
+- Mẫu đẩy vào `sb_imu` với timeout 0; đầy thì bỏ và đếm.
+- FIFO tràn thì đặt lại FIFO, đếm, và gửi một dấu khe: phần sau hiểu khoảng ấy là mất dữ liệu.
+- I2C lỗi liền `nav.imu.fail_s` thì IMU tính là hỏng cho tới lần đọc được tiếp theo.
+- `dong_task` là task duy nhất chạm bus I2C: ADS1x15 cũng sang đây, mỗi giây một bước như cũ.
+
+**Tư thế (`dsp_nav/attitude`).**
+- Bộ lọc Mahony trên quaternion đưa khung board về khung ngang: tích phân con quay đã trừ sai lệch, sửa bằng gia tốc kế khi độ
+  lớn gia tốc cách 1 g dưới `nav.att.accel_trust_mg`. Hệ số sửa lớn khi yên, nhỏ khi đi, để dao động của bước chân tự triệt.
+- **Yên** khi suốt `nav.att.still_s` độ lớn con quay đã trừ sai lệch dưới `nav.att.still_dps` và độ lệch chuẩn độ lớn gia tốc dưới
+  `nav.att.still_mg`. Lúc yên, sai lệch ba trục con quay là trung bình trượt của chính số đo (hằng số thời gian
+  `nav.att.bias_tau_s`), nên trôi theo nhiệt độ được bám. Ngoài lúc yên chỉ còn tích phân chậm của Mahony.
+- Mỗi mẫu cho ra:
+  - hướng trọng lực trong khung board;
+  - gia tốc đứng đã trừ 1 g;
+  - độ xoay quanh trục đứng;
+  - cờ yên;
+  - cờ bão hoà: một trục chạm giới hạn, nên mẫu ấy không sửa tư thế, không vào đếm bước.
+- Không có NVS: sai lệch con quay học lại sau mỗi lần khởi động. Đo thời gian hội tụ trên board rồi mới quyết có lưu hay không.
+- Góc máy ảnh: trục quang và hướng "trên" của ảnh trong khung board là `nav.camera.axis`, `nav.camera.up`.
+  - Cúi/ngửa: góc của trục quang so với mặt ngang.
+  - Nghiêng: góc của "trên" của ảnh so với phương thẳng đứng, quanh trục quang.
+  - Hướng chụp: hướng của trục quang chiếu lên mặt ngang. Chỉ báo khi cúi/ngửa trong `nav.camera.pitch_max_deg` và độ chắc của
+    hướng dưới `nav.camera.azimuth_sigma_max_deg`.
+
+**Bước chân và trạng thái chuyển động (`dsp_nav/steps`).**
+- Tín hiệu là gia tốc đứng qua lọc dải `nav.steps.band_low_hz`–`nav.steps.band_high_hz`.
+- Một bước:
+  - một đỉnh vượt max(`nav.steps.peak_min_mg`, `nav.steps.peak_share` × biên độ đỉnh gần đây), có đáy theo sau;
+  - cách bước trước từ `nav.steps.interval_min_ms` tới `nav.steps.interval_max_ms`;
+  - mẫu bão hoà không làm đỉnh;
+  - gật hay quay đầu làm con quay ngang lớn so với gia tốc đứng: tỉ số trên `nav.steps.nod_max` thì không là bước.
+- Nhịp đi được nhận khi có `nav.steps.confirm` bước liền với khoảng cách đều (hệ số biến thiên dưới `nav.steps.cv_max`). Các
+  bước trước lúc nhận được tính bù, nên mấy bước đầu không mất.
+- Độ dài một bước: s × (`nav.steps.len_base_cm` + `nav.steps.len_per_hz_cm` × nhịp). s là hệ số riêng của người đội, bộ lọc học
+  từ GPS, giới hạn trong `nav.steps.scale_min`–`nav.steps.scale_max`.
+- Trạng thái, mỗi lần đổi qua trễ chuyển của chính nó:
+  - `WALK`: có nhịp đi, nhịp dưới `nav.motion.run_hz`. `RUN`: có nhịp đi, nhịp từ ngưỡng ấy.
+  - `RIDE` (xe máy, xe đạp, ô tô): không có nhịp đi, mà GPS có trung vị tốc độ từ `nav.motion.ride_cm_s` suốt `nav.motion.ride_s`,
+    quãng dời trong cửa sổ ấy từ `nav.motion.ride_share` × tốc độ × thời gian, và hướng đi GPS khớp hướng dời trong
+    `nav.motion.ride_course_deg`.
+    - Có nhịp mà tốc độ GPS chia nhịp vượt `nav.motion.stride_max_cm` cũng là `RIDE`: không ai bước dài thế, đó là rung của xe.
+    - Hết `RIDE` khi tốc độ GPS dưới ngưỡng suốt `nav.motion.ride_end_s`, hay khi có nhịp đi hợp tốc độ.
+    - Trôi do sóng dội sát cửa sổ (tới 3 m/s, dời ~14 m, §3.19) không qua được cả ba điều kiện cùng lúc.
+  - `STILL`: không có nhịp và IMU yên: mũ đặt xuống, hay người đứng thật im.
+  - `STAND`: không có nhịp từ `nav.motion.stand_s`, IMU không yên: đứng làm việc, quay đầu, ngồi xe đang dừng nổ máy.
+  - `MOVE`: không có nhịp, IMU không yên, và các bản GPS dời quá `nav.motion.move_m` trong `nav.motion.move_s` mà chưa đủ
+    `RIDE`: bế mũ trên tay, đẩy xe, thang cuốn.
+
+**Bộ lọc vị trí (`dsp_nav/fuse`).** EKF float32 trên mặt phẳng tiếp xúc Đông–Bắc. Gốc là bản GPS đầu tiên được nhận, và dời gốc
+khi xa quá `nav.fuse.origin_km`; đổi vĩ, kinh ra mét bằng double, mỗi bản một lần. Trạng thái có 9 số:
+- vị trí E, N;
+- ψ: hướng của trục quang chiếu lên mặt ngang, theo chiều kim đồng hồ từ Bắc;
+- δ: độ lệch đầu, bằng ψ trừ hướng đi;
+- s: hệ số bước;
+- v: tốc độ khi `RIDE` hay `MOVE`;
+- bψ: sai lệch còn lại của con quay quanh trục đứng;
+- bE, bN: lỗi chậm của GPS.
+
+Mô hình theo trạng thái:
+- Mỗi bước: vị trí dời s × L theo hướng ψ − δ, nhiễu theo độ dài (`nav.fuse.step_len_sigma_pct`) và theo hướng
+  (`nav.fuse.step_dir_sigma_deg`).
+- Mỗi lô 100 ms của IMU: ψ cộng độ xoay quanh trục đứng trừ bψ × thời gian; ψ và bψ đi ngẫu nhiên theo `nav.fuse.yaw_rw_dps`,
+  `nav.fuse.yaw_bias_rw_dps`.
+- δ trở về 0 với hằng số thời gian `nav.fuse.head_tau_s`, độ lệch chuẩn dừng `nav.fuse.head_sigma_deg`. Quay đầu nhìn rồi quay
+  lại thì chỉ nằm ở δ; rẽ thật thì sau vài giây chuyển sang hướng đi. Lúc bắt đầu đi, δ về 0 với độ chắc rộng.
+- `RIDE`: vị trí dời v × thời gian theo hướng ψ − δ; v đi ngẫu nhiên theo gia tốc `nav.fuse.ride_accel_cm_s2`.
+- `MOVE`: như `RIDE`, nhưng v tắt dần về 0 theo `nav.fuse.move_tau_s`.
+- `STAND`: vị trí trôi rất chậm, `nav.fuse.stand_drift_cm_s`. `STILL`: vị trí đứng im, v = 0.
+- bE, bN là quá trình Gauss–Markov: hằng số thời gian `nav.fuse.gps_bias_tau_s`, độ lệch chuẩn `nav.fuse.gps_bias_sigma_cm`. Nhờ
+  đó lỗi chậm của GPS (như trôi 19 m trong 10 phút, §3.19) không kéo vị trí đang đứng, và độ chắc báo ra không quá tự tin.
+
+Phép đo, mỗi `RMC` cờ `A` qua cổng vệ tinh và HDOP của §3.19:
+- **Vị trí:** đo (E + bE, N + bN). Nhiễu trắng = `nav.fuse.gps_white_cm` × HDOP, không dưới `nav.fuse.gps_white_min_cm`.
+- **Hướng đi** (ô 8 của `RMC`): đo ψ − δ khi tốc độ GPS từ `nav.fuse.course_min_cm_s` và đang `WALK`, `RUN` hay `RIDE`. Độ lệch
+  chuẩn bằng `nav.fuse.speed_sigma_cm_s` chia tốc độ, kẹp trong `nav.fuse.course_sigma_min_deg`–`nav.fuse.course_sigma_max_deg`.
+- **Tốc độ:** `RIDE`, `MOVE` đo v; `WALK`, `RUN` đo s × L × nhịp, để s học dần.
+- **Đứng:** `STILL` và `STAND` bỏ tốc độ và hướng của GPS, vì sát cửa sổ module báo tốc độ cả khi nằm im (§3.19).
+- **Cổng:** mỗi phép đo qua cổng Mahalanobis `nav.fuse.gate_chi2_e1` / 10; vượt thì bỏ và đếm.
+  - `nav.fuse.reinit_count` bản vị trí bị bỏ liền nhau trong `nav.fuse.reinit_s`, mà nằm gần nhau trong 3σ của GPS, thì vị trí
+    đặt lại về trung bình của chúng và hiệp phương sai nới ra. Bộ lọc tự thoát khi chính nó sai, ví dụ ngồi tàu êm mà IMU tưởng
+    là `STILL`.
+  - Chưa là `RIDE` mà GPS đã báo tốc độ từ `nav.motion.ride_cm_s`, và IMU không yên, thì nhiễu quá trình nới theo tốc độ ấy. Lúc
+    xe vừa chạy, bản GPS không bị coi là nhảy bậy.
+
+Thời gian và lịch sử:
+- **Trễ cố định `nav.fuse.lag_ms`.** Bước, lô xoay, bản GPS và lần đổi trạng thái xếp theo giờ của chúng, và chỉ vào bộ lọc khi
+  cũ hơn trễ ấy, vì `RMC` tới sau giờ đo của nó tới hơn 1 s.
+  - Giờ của một bản GPS là giờ UTC của nó đổi ra `esp_timer` qua độ lệch của `sys_time`. Chưa có giờ thì lấy lúc nghe trừ
+    `nav.fuse.fix_latency_ms`.
+  - Vị trí "bây giờ" là trạng thái trễ cộng các bước và lô xoay mới hơn, không sửa.
+- **Lịch sử:** vòng `nav.fuse.history_s` giây, mỗi 100 ms một bản của trạng thái trễ (vị trí, hiệp phương sai vị trí, trạng
+  thái, hướng). `dsp_nav_place_at` trả vị trí ở một lúc đã qua: từ lịch sử khi lúc ấy đã qua trễ, không thì như "bây giờ".
+- **Khởi đầu:** chưa có GPS thì chưa có vị trí; đếm bước, trạng thái và góc máy ảnh vẫn chạy. Bản GPS đầu đặt vị trí với độ
+  chắc theo HDOP. ψ chưa biết (σ 180°) tới khi có hướng đi GPS. bψ bắt đầu từ 0 với σ `nav.fuse.yaw_bias_sigma0_dps`.
+- **Mất GPS:**
+  - đi bộ thì cộng bước, sai lớn dần theo quãng; `RIDE` thì giữ v, độ chắc nới nhanh;
+  - độ chắc vượt `nav.fuse.lost_m`, hay mất GPS quá `nav.fuse.lost_s`, thì `hasFix` false.
+- **Độ cao:** bộ lọc một chiều riêng trên độ cao `GGA` (ô 9). Nhiễu quá trình theo trạng thái như vị trí; nhiễu đo bằng
+  `nav.fuse.alt_sigma_factor_e1` / 10 lần nhiễu ngang.
+- **Độ chắc báo ra:** bán kính 68% = 1,51 × căn trị riêng lớn nhất của hiệp phương sai vị trí, đúng nghĩa "accuracy" của Android.
+
+**Hợp đồng của `dsp_nav`.**
+- Thuần, như mọi `dsp_*` (§4.5.3): không FreeRTOS, không log, không cấp bộ nhớ. Người gọi cấp vùng làm việc
+  `dsp_nav_workspace_bytes()`, `svc_sensors` để ở PSRAM.
+- Các hàm: `dsp_nav_init`, `dsp_nav_feed_imu` (mẫu thô kèm giờ, hay dấu khe), `dsp_nav_feed_fix` (bản GPS kèm giờ đo),
+  `dsp_nav_get` (vị trí bây giờ), `dsp_nav_place_at`, `dsp_nav_imu_lost`.
+- Python soi gương ở `ml/src/srpipe/dsp/nav/`, float32, vòng lặp viết như C (numba). Bản C khớp bản ấy trong ngưỡng của
+  `contracts/golden/nav/tolerance.yaml`, và mọi quyết định rời rạc (bước, trạng thái, nhận hay bỏ bản GPS) phải khớp đúng.
+
+**Ghép vào board (`svc_sensors`).**
+- `do_task` đổi nhịp 1 s → `nav.tick_ms`. Mỗi nhịp nó rút `sb_imu`, đọc UART GPS và hồng ngoại; mỗi `RMC` mới đưa cho cả `dsp_nav`
+  lẫn `drv_gps/place`. Hai bộ lọc cùng chạy, nên IMU hỏng thì báo ngay theo đường GPS một mình.
+- Có mẫu IMU trong `nav.imu.fail_s` gần nhất thì vị trí báo ra là của `dsp_nav`, không thì của `drv_gps/place`.
+- `do_task` không chạm thẻ. Điểm của vết đi và khối của nhật ký thô qua `sb_trk` tới `vet_task`, task ghi thẻ: nó chờ `m_sd` tới
+  10 s (lần giữ lâu nhất đo được 4,6 s, §5.3) mà bộ lọc không trễ theo. `sb_trk` đầy thì bỏ khối nhật ký thô trước, điểm vết sau,
+  và đếm từng loại.
+- `up/sensors` thêm khối `place` (`contracts/schema/sensors.schema.json`), khối `gps` giữ nguyên nghĩa:
+  - `hasFix`, `latE7`, `lonE7`, `accuracyDm`;
+  - `source`: `FUSED` khi bản GPS được nhận gần nhất chưa quá `nav.fuse.fused_s`, `STEPS` khi đang cộng bước không có GPS, `GPS`
+    khi đi đường không IMU;
+  - `motion` (sáu trạng thái trên, vắng khi không IMU), `steps` (từ lúc khởi động), `stillS`;
+  - `courseDe1`, `courseAccDe1`: hướng đi khi biết;
+  - `camera`: `pitchDe1`, `rollDe1`, cùng `azimuthDe1`, `azimuthAccDe1` khi biết;
+  - `altDm`, `altAccDm`.
+- Nhịp `up/sensors`: `sensors.report_s` lúc đứng, `nav.report_moving_s` lúc đi, và ngay khi trạng thái hay nguồn đổi.
+- Lần chụp: `place` của bản ghi là `svc_sensors_place_at(lúc bấm)`, tính lúc dựng bản ghi chừng 2 s sau, nên đã có thêm GPS sau
+  lúc bấm. `api` lấy `latE7`, `lonE7` của `Capture` từ `place` khi có, không thì từ `gps` như firmware cũ.
+
+**Vết đi trên thẻ.** Board ghi `TRK/B<boot>/<n>.TRK`, nhị phân, khuôn ở `contracts/vision.yaml` mục `nav.track`.
+- Mỗi điểm: giờ (UTC ms khi có giờ, không thì uptime), vĩ, kinh, độ chắc, độ cao, trạng thái, số bước.
+- Lúc đi: một điểm mỗi `nav.track.moving_s`. Lúc đứng: một điểm lúc bắt đầu, rồi mỗi `nav.track.still_s`.
+- Hết một lần đứng thì có một điểm đóng: lúc đầu, lúc cuối, vị trí và độ chắc cuối cùng của cả lần đứng.
+- Mỗi file dài nhất `nav.track.file_s`, hay hết khi khởi động lại. File đóng đi qua đường gửi file dưới đây.
+- `api` tách điểm vào bảng `TrackPoint`. Trang board không vẽ bản đồ (chủ repo 05/12). Vết hiện thành **Hành trình**, danh sách
+  chặng đứng, đi bộ, chạy, đi xe; mỗi chặng có giờ, thời lượng, quãng đường và số lần chụp.
+  - Chặng đứng có link Google Maps tới chỗ đứng.
+  - Chặng đi có link chỉ đường Google Maps qua tối đa `nav.track.link_points` điểm của chặng.
+  - Người xem bấm mới mở; trang không tải gì của dịch vụ ngoài.
+- **Chốt vị trí ảnh chụp lúc đứng:** gặp điểm đóng của một lần đứng, `api` đặt vị trí của mọi lần chụp của board trong
+  khoảng ấy về vị trí của điểm đóng, nếu độ chắc tốt hơn. Ảnh chụp lúc dừng lại vì vậy mang vị trí trung bình của cả lần dừng.
+
+**Gửi file trên thẻ.**
+- `svc_outbox` gửi file như gửi ảnh: khúc nhị phân trên `up/file`, đầu khúc như khúc ảnh, `flags` mang loại file (`TRACK`,
+  `NAV`); dấu chờ nằm trên thẻ tới khi `down/ack` mang `kind` và `fileSeq` của file ấy; mất mạng thì gửi bù.
+- `api` giữ file ở bucket `boardfiles` và một dòng `BoardFile` (board, lượt chạy, số file, loại, cỡ, sha256). File `TRACK` thì tách
+  điểm; file `NAV` để kỹ sư tải.
+
+**Nhật ký thô (`NAV/B<boot>/<n>.NAV`)** để chỉnh và kiểm bộ lọc trên dữ liệu thật.
+- Bật bằng lệnh `NAV_LOG` của `down/cmd`, kèm số giây (tới `nav.log.max_s`). Trên web, nút ở trang board cho nhân viên; ở máy,
+  `make nav-log DEVICE=<id> MIN=<phút>`.
+- Ghi:
+  - từng lô IMU (số thô và lúc rút);
+  - từng câu NMEA kèm lúc nghe;
+  - lúc bấm chụp;
+  - đầu ra của bộ lọc mỗi 100 ms, để so khi phát lại.
+- Mỗi file 10 phút, gửi qua `up/file` loại `NAV`. `make nav-pull` kéo về `raw/nav/<deviceId>/` dưới data root.
+- Vết vị trí là dữ liệu cá nhân như tiếng người (§1.4): không vào git.
+
+**Kiểm thử.**
+- `ml/src/srpipe/scenes/walk.py` dựng cảnh có đáp án: IMU 100 Hz trên đầu (dáng đi, dao động đầu, quay đầu, nhiễu và sai lệch đo
+  được của MPU-6500 trên board C) và GPS 1 Hz (nhiễu trắng, lỗi chậm, nhảy, mất sóng, theo vết đo ở §3.19). Mỗi tình huống một
+  cảnh:
+  - đứng im 2 giờ; mũ đặt trên bàn; sát cửa sổ với tốc độ giả của module;
+  - đi thẳng, đi vòng có góc vuông, dừng chụp 10–30 s mỗi 30–50 m;
+  - vừa đi vừa quay đầu ±60°; gật đầu, nói chuyện lúc đứng; xoay tại chỗ;
+  - đi chậm, đi nhanh, chạy, lên cầu thang;
+  - mất GPS 30 s, 2 phút, 10 phút lúc đi, kèm bản xấu trước và sau;
+  - xe máy có rung, dừng đèn đỏ, qua hầm; ô tô êm; xe đạp;
+  - bế mũ trên tay;
+  - khởi động lúc đang đi; khởi động trong nhà rồi ra ngoài;
+  - không IMU, IMU đứt giữa chừng, FIFO tràn, va mạnh làm bão hoà.
+- `ml/src/srpipe/metrics/nav.py` chấm:
+  - sai số ngang (trung bình, 68%, 95%, lớn nhất), sai số vị trí ảnh lúc dừng;
+  - bảng nhầm trạng thái; độ trễ nhận đi và nhận dừng;
+  - sai số hướng; số lần báo đi nhầm lúc đứng;
+  - độ chắc báo ra có đúng không: phần sai số nằm trong bán kính 68%.
+- Mức đạt trên cảnh, đều 🔬 tới khi đo thật:
+  - đứng 2 giờ: 0 lần báo đi nhầm;
+  - ảnh lúc dừng: sai không quá sai của trung bình GPS cả lần dừng;
+  - nhận đi trong 3 bước, nhận dừng trong 2 s;
+  - quay đầu ±60° không bẻ vết quá 2 m;
+  - mất GPS 60 s lúc đi: sai thêm không quá 5% quãng;
+  - nhận `RIDE` trong 5 s, không đếm bước nào trên xe máy;
+  - 55–80% sai số nằm trong bán kính 68%;
+  - khởi động lúc đang đi: hướng đúng trong 60 s khi GPS tốt.
+- Trên dữ liệu thật: lượt đi và lượt ngồi xe của chủ repo, nhật ký thô bật. Mốc so là vết điện thoại và các điểm dừng đánh dấu
+  trên bản đồ. `ml/src/srpipe/scenes/navlog.py` phát lại và chấm như trên; số vào `measurements/board_c.md`.
+- Board:
+  - khối `nav` trong app parity;
+  - chi phí CPU và RAM của `dsp_nav` vào `measurements/budget.md`;
+  - `dong_task` đo tràn FIFO thật và cỡ FIFO thật.
+
+Mọi số của mục này nằm ở `contracts/vision.yaml` mục `nav`, sinh ra `gen_vision.h` và `srpipe.generated`.
 
 ---
 ## 4. Cấu trúc repo
@@ -3295,6 +3516,9 @@ ml/
 │   │   │                              #   `pitch_source` của §3.11, gói swift-f0 ở extra `swiftf0` của pyproject
 │   │   ├── device.py                  # ★ đường mô phỏng board: phòng hoặc RIR thật → dàn array.yaml → chênh micro
 │   │   │                              #   đã hiệu chuẩn, pcm_shift → dsp.afe.chain → log-mel; dữ liệu học (§1.2)
+│   │   ├── walk.py                    # cảnh định vị có đáp án (§3.20): IMU 100 Hz trên đầu và GPS 1 Hz cho từng
+│   │   │                              #   tình huống đi, đứng, chạy, xe, mất sóng, lỗi IMU; chấm dsp.nav.chain
+│   │   ├── navlog.py                  # nhật ký thô của board (NAV) và vết mốc: đọc, phát lại qua dsp.nav.chain, chấm
 │   │   └── inputs.py                  # file đầu vào dưới data root mà split, mô phỏng và phiên board của
 │   │                                  #   server.yaml đọc, để chép lên máy chủ huấn luyện (§4.4.2)
 │   │
@@ -3313,6 +3537,9 @@ ml/
 │   │   │                              #   thang Kaldi từ cao độ và độ tin của SwiftF0, chạy dòng (§3.11)
 │   │   ├── afe/{hpf.py, balance.py, aec.py, doa.py, gsc.py, bss.py,
 │   │   │        ns_omlsa.py, vad.py, agc.py, chain.py}                # ★ dsp_afe
+│   │   ├── nav/{attitude.py, steps.py, fuse.py, chain.py, emit_golden.py}  # ★ dsp_nav (§3.20): tư thế, bước
+│   │   │                              #   chân và trạng thái, EKF vị trí; chain.py là cả đường của chip từ mẫu thô và
+│   │   │                              #   bản GPS; emit_golden.py → contracts/golden/nav/
 │   │   └── emit_golden.py             # → contracts/golden/{spec,afe}/…
 │   ├── lang/{normalize.py, g2p.py, lexicon.py, emit_golden.py}        # ★ lang_vi
 │   │
@@ -3376,7 +3603,7 @@ ml/
 │   │   │                              #   khung kỳ vọng cho app thử; decode.py là hậu xử lý của YOLO26
 │   │   └── synth/                     # chỉ khi E12-T1 chọn mạng
 │   │
-│   ├── metrics/{sisdr.py, stoi.py, pesq.py, erle.py, doa_err.py, det.py, mic_pair.py, vad.py, pitch.py}
+│   ├── metrics/{sisdr.py, stoi.py, pesq.py, erle.py, doa_err.py, det.py, mic_pair.py, vad.py, pitch.py, nav.py}
 │   ├── compress/quant/                # đường torch → chip của §3.14, mỗi bước một file
 │   │   ├── onnx_export.py             # torch → ONNX như ESP-PPQ đọc, kiểm onnxruntime khớp torch
 │   │   ├── ptq_espdl.py               # bậc 1–2: ESP-PPQ lượng tử, mô phỏng int8 trên máy tính
@@ -3671,6 +3898,7 @@ firmware/
 │   │                            #   Kconfig DSP_SPEC_FFT_BACKEND chọn src/fft.c (viết tay, mặc định) hay src/fft_dl.c
 │   │                            #   (dl_fft) vào danh sách nguồn
 │   ├── lang_vi/       [C]   L1  # normalize, g2p, lexicon — luật ngôn ngữ thuần
+│   ├── dsp_nav/       [C]   L1  # định vị cam mũ (§3.20): attitude, steps, fuse — thuần, test máy tính và bộ vàng
 │   ├── bsp_board/     [C]   L1  # include/app_config.h: MỌI chân GPIO, một file duy nhất
 │   ├── dsp_afe/       [C]   L2  # hpf balance aec doa gsc bss ns_omlsa vad agc + khe ns
 │   ├── drv_audio/     [C]   L2  # I2S song công, 24→16 bit, đếm khung, bắt tràn DMA, bản sao phát
@@ -3719,7 +3947,7 @@ firmware/
 │   ├── svc_web/       [C]   L4  # trang của board: esp_http_server, WebSocket, mật khẩu cài đặt, khuôn web_* (§10.7);
 │   │                            #   src/captive_dns.c trả lời DNS của Wi-Fi riêng; trang ở www/
 │   ├── svc_outbox/    [C]   L4  # nhin: mục trên thẻ, up/record, gửi bù tới down/ack (§3.19)
-│   ├── svc_sensors/   [C]   L4  # do: GPS, hồng ngoại, I2C → up/sensors
+│   ├── svc_sensors/   [C]   L4  # dong: I2C (IMU, ADC); do: GPS, hồng ngoại, dsp_nav, vết đi, nhật ký thô → up/sensors
 │   ├── svc_capture/   [C]   L5  # nhin: một lần chụp của ba lệnh, svc_vision, svc_note → svc_outbox (§3.19)
 │   └── svc_dialog/    [C]   L5  # máy trạng thái hội thoại §5.4
 │
@@ -3815,6 +4043,7 @@ Mười hai luật. Luật 1–6 áp cho mọi component; 7–10 riêng cho tầ
 | L0 | `common` | header thuần | C | — |
 | L1 | `dsp_spec` | thuật toán thuần | C | `common`, `dl_fft` |
 | L1 | `lang_vi` | thuật toán thuần | C | `common` |
+| L1 | `dsp_nav` | thuật toán thuần | C | `common` |
 | L1 | `bsp_board` | board | C | `common`, `esp_driver_gpio`, `esp_driver_i2s` |
 | L2 | `dsp_afe` | thuật toán thuần | C | `common`, `dsp_spec` |
 | L2 | `drv_audio` | driver | C | `common`, `bsp_board`, `esp_driver_i2s` |
@@ -3829,7 +4058,7 @@ Mười hai luật. Luật 1–6 áp cho mọi component; 7–10 riêng cho tầ
 | L4 | `svc_report` | ghép | C | `common`, `net_mqtt`, `net_stream`, `net_wifi` (radio thức khi luồng tiếng mở, §7.2) |
 | L4 | `svc_vision` | ghép | C | `common`, `bsp_board`, `drv_camera`, `drv_sd`, `ai_engine`, `net_mqtt` |
 | L4 | `svc_note` | ghép | C | `common`, `bsp_board`, `drv_sd`, `net_mqtt` |
-| L4 | `svc_sensors` | ghép | C | `common`, `drv_gps`, `drv_ir`, `drv_i2c`, `sys_time`, `net_mqtt` |
+| L4 | `svc_sensors` | ghép | C | `common`, `drv_gps`, `drv_ir`, `drv_i2c`, `drv_sd`, `dsp_nav`, `sys_time`, `net_mqtt` |
 | L4 | `svc_outbox` | ghép | C | `common`, `drv_sd`, `sys_time`, `net_mqtt` |
 | L4 | `svc_web` | ghép | C | `common`, `sys_storage`, `net_mqtt` (khuôn `web_*`, `sample_plan`, `sample_result` sinh ở đó), `esp_http_server` |
 | L5 | `svc_capture` | ghép | C | `common`, `svc_note`, `svc_outbox`, `svc_vision`, `sys_time`, `net_mqtt` |
@@ -4227,7 +4456,7 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | Topic, QoS, retained | `contracts/mqtt_topics.yaml` | `gen_topics.h` · `srhost.generated.topics` |
 | Khuôn luồng tiếng | `contracts/stream/frame.yaml` | `gen_stream.h` · `srhost.generated.stream` |
 | Tiếng bíp: tần số, số tiếng, độ dài, mức | `contracts/tones.yaml` | `gen_tones.h` |
-| Cỡ ảnh, chất lượng JPEG, số khung chờ phơi sáng, khuôn khúc ảnh, id của hai lệnh ảnh, năm sớm nhất và khoảng nhận giờ GPS, múi giờ mặc định, luật giữ bản GPS và ngưỡng đứng yên, đang đi | `contracts/vision.yaml` | `gen_vision.h` · `srhost.generated.vision` |
+| Cỡ ảnh, chất lượng JPEG, số khung chờ phơi sáng, khuôn khúc ảnh, id của hai lệnh ảnh, năm sớm nhất và khoảng nhận giờ GPS, múi giờ mặc định, luật giữ bản GPS và ngưỡng đứng yên, đang đi, mọi số của định vị cam mũ (mục `nav`, §3.20) | `contracts/vision.yaml` | `gen_vision.h` · `srhost.generated.vision` |
 | Model đang deploy, sha256 | `contracts/models.lock.json` | đọc file |
 | Danh mục hành chính: tỉnh, phường/xã, mã, nguồn ghim | `contracts/places_vn.json`, làm mới bằng `tools/places_vn.py` | `places.ts` sinh cho `api` và web |
 | Bộ lệnh mặc định, câu trả lời | `contracts/commands/`, `contracts/responses/` | nướng vào LittleFS |
@@ -4299,7 +4528,9 @@ backend/
     │   ├── projects/                 # dự án: số đếm, mặc định, gửi mặc định khi một board được nhận (§10.6, Dự án)
     │   ├── captures/                 # lần chụp của board C: capture-intake nhận tệp và bản ghi từ mqtt, ghi bucket
     │   │                             #   captures và Capture rồi mới ack (§10.6); đọc, lọc, đếm, ảnh và ghi chú qua URL ký
-    │   ├── sensors/                  # chuỗi số đo và vị trí của board C
+    │   ├── sensors/                  # chuỗi số đo và vị trí của board C; TrackPoint từ file vết, Hành trình, chốt vị trí
+    │   │                             #   ảnh chụp lúc đứng (§3.20)
+    │   ├── board-files/              # file trên thẻ gửi qua up/file: ghép khúc, bucket boardfiles, BoardFile, ack (§3.20)
     │   ├── mqtt/                     # ★ cầu MQTT: nghe up/, kiểm schema, phát down/; chunks.ts ghép khúc ảnh, ghi chú, mẫu
     │   ├── commands/                 # bộ lệnh, kiểm như host/commands.py
     │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board
@@ -4382,7 +4613,8 @@ frontend/
 │   ├── ui/contact-fields.tsx         # số điện thoại, email, địa chỉ: một bộ ô cho Tài khoản, Cài đặt và Nhận máy (§10.5)
 │   ├── tables/{data-table.tsx, card-list.tsx}   # bảng trên máy tính, thẻ trên điện thoại, chọn nhiều dòng (face attendance)
 │   ├── tables/batch.tsx              # gửi một lô mã, báo số làm được và lý do bỏ qua, hỏi lại thao tác không lấy lại được (§10.12)
-│   ├── devices/{shared.tsx, owner-dialogs.tsx, device-cards.tsx}   # cột, hộp nhận, sửa; thẻ một board
+│   ├── devices/{shared.tsx, owner-dialogs.tsx, device-cards.tsx, journey.tsx}   # cột, hộp nhận, sửa; thẻ một board;
+│   │                                 #   journey.tsx: Hành trình, các chặng của vết đi với link Google Maps (§3.20)
 │   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
 │   ├── speakers/board-work.tsx       # việc thu đang mở trên board của một người; việc thu và người thu của một board (§10.7)
 │   ├── speakers/speaker-panel.tsx    # một người thu: giọng, phiếu, board, mẫu, sửa, xoá giọng; ở trang của họ và ở hộp mở tại chỗ
@@ -4519,7 +4751,9 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `mdns` | `espressif/mdns` | 0 | 1 | 4 KB **ở PSRAM** (`MDNS_TASK_CREATE_FROM_SPIRAM`) | thư viện tự tạo, chỉ ở board có trang | trả lời truy vấn mDNS cho tên board (§7.2); bộ nhớ của nó ở PSRAM (`MDNS_MEMORY_ALLOC_SPIRAM`); không chạm flash |
 | `httpd` | `esp_http_server` | 0 | 5 | 6 KB **ở PSRAM** (`task_caps`) | thư viện tự tạo | phục vụ trang nén, `POST /api/login`, WebSocket `GET /api/ws`; khi Wi-Fi riêng bật, đường lạ trả 302 về `http://192.168.4.1/`; đẩy yêu cầu `SAMPLE` vào `q_vision`, `SCAN` và `JOIN` vào `q_wifi`, `SET_CONFIG` của trang vào `q_cmd` (cả ba timeout 0), bật `NOTE_STOP`, gửi `up/claim` vào hộp thư esp-mqtt không chờ; đọc `web_login`, `web_action`, in `web_session` và lời xin `up/claim` bằng cJSON trong vùng 4 KB `svc_web` cho mượn, không chiếm vùng JSON của `net_mqtt`; không tự gửi gì trên WebSocket: lỗi của nó xếp cho `trang_task`; một trang mỗi lúc (trang mới chiếm WebSocket, `trang_task` báo `PAGE_TAKEN` cho trang cũ rồi đóng socket của nó), tối đa 4 socket; không chạm flash; được tạo trong `net_task` ngay sau `net_wifi_init`, trước khi có mạng |
 | `ghi_task` | `svc_note` | 0 | 2 | 4 KB **ở PSRAM** | `q_note`, `sb_note` | ghi lời ghi chú của mục nhật ký ra thẻ trong lúc `nhin_task` chụp, hay mẫu thu qua board, kết quả vào `q_note_done` (§3.19); như `nhin_task`, không đăng ký watchdog: một lời ghi chú giữ task tới `note.max_s`; không ghi flash nên ngăn xếp ở PSRAM được; điểm đầy cao nhất của `sb_note` in ở log mỗi lời ghi chú, hop bỏ ở `noteDropped` của `up/journal`; chỉ có ở board C |
-| `do_task` | `svc_sensors` | 0 | 2 | 4 KB **ở PSRAM** | nhịp 1 s | đọc GPS, hồng ngoại, I2C, đưa giờ của câu `RMC` mới cho `sys_time` (§3.19), đăng `up/sensors`; chỉ có ở board C |
+| `dong_task` | `svc_sensors` | 0 | 12 | 3 KB **ở PSRAM** | nhịp `nav.imu.drain_ms` | rút FIFO của MPU-6500, gắn giờ, đẩy mẫu vào `sb_imu`; mỗi giây đọc nhiệt độ IMU và một bước ADS1x15; task duy nhất chạm bus I2C (§3.20). Ưu tiên trên lượt `detect` (11) vì FIFO của chip chỉ đỡ ~0,4 s; mỗi vòng chỉ vài ms I2C; chỉ có ở board C |
+| `do_task` | `svc_sensors` | 0 | 2 | 4 KB **ở PSRAM** | nhịp `nav.tick_ms` | rút `sb_imu`, đọc GPS, hồng ngoại; chạy `dsp_nav` và `drv_gps/place`; đưa giờ của câu `RMC` mới cho `sys_time` (§3.19); đăng `up/sensors`; đẩy điểm vết và nhật ký thô vào `sb_trk`; không chạm thẻ, không chạm I2C; chỉ có ở board C |
+| `vet_task` | `svc_sensors` | 0 | 1 | 3 KB **ở PSRAM** | `sb_trk`, chờ tới 1 s | ghi vết đi `TRK/` và nhật ký thô `NAV/` ra thẻ qua `drv_sd`, đóng file rồi đặt dấu chờ cho `svc_outbox` gửi (§3.20); chỉ có ở board C |
 | `mqtt_task` | esp-mqtt | 0 | 5 | 6 KB **ở PSRAM** | esp-mqtt tự tạo | gửi nhận, TLS ở `prod` |
 | `console` | `esp_console` (REPL) | 0 | 2 | 4 KB | `esp_console` tự tạo, **chỉ khi** `APP_CONSOLE` — không có ở `prod` | đọc dòng lệnh trên UART0, ghi NVS qua `sys_storage`; lệnh `spk` đọc `q_roster`, gửi `q_spk`; không lưu lịch sử xuống flash |
 | `wifi`, `tcpip`, `esp_timer`, `sys_evt` | IDF | 0 | 18–23 | — | — | IDF quản lý; ghim nhân 0 bằng Kconfig, `sys_evt` tự ghim nhân 0; `net_wifi` nối lại trong callback của `sys_evt` và `esp_timer`, không có task riêng |
@@ -4589,6 +4823,9 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `s_wifi` | `portMUX_TYPE` + trạng thái mạng và 16 mạng của lần quét cuối, trong `net_wifi`, ở PSRAM | ~900 B | `sys_evt` (sự kiện của driver), `net_task` (`net_wifi_tend`, lần thử, Wi-Fi riêng) | `trang_task` qua `net_wifi_state`, `net_wifi_networks`; `gui_task` qua `net_wifi_stats` | — ghi đè | trạng thái là **mức**: trang cần bản mới nhất. Chép dưới spinlock, không gọi gì bên trong; bản ghi quét của driver đọc ở `net_task`, ngoài khoá |
 | `s_split` | một phần việc trong `ai_engine` (`espdl_split_two.cpp`), chỉ khi `AI_ENGINE_CORES_TWO`: con trỏ hàm, ngữ cảnh, trạng thái nguyên tử; thông báo task tới `phu_task` | ~16 B | task chạy mạng | `phu_task` | không bao giờ đầy, mỗi lần một phần việc. Task khác đang giữ nó thì op chạy cả hai phần ở chỗ. Task giao xong phần 0 mà `phu_task` chưa nhận phần 1 thì tự làm phần ấy | trạng thái nguyên tử thay khoá: task giao không chờ `phu_task` bắt đầu, chỉ chờ phần nó đã nhận, lâu nhất phần ấy cộng một khung của `sach` |
 | `s_latest` | `portMUX_TYPE` + `sensors_t` trong `svc_sensors`, chỉ có khi `APP_SENSORS_ENABLE` | ~100 B | `do_task`, mỗi lần đọc | `nhin_task` qua `svc_sensors_latest` | — ghi đè | số đo là **mức**: mục nhật ký cần lần đọc mới nhất, không cần chuỗi. Chép dưới spinlock, ~100 byte, không gọi gì bên trong |
+| `sb_imu` | Message buffer, PSRAM, `nav.imu.buffer_s` giây mẫu IMU, mỗi tin một lô (lúc rút, số mẫu, mẫu thô) | ~12 KB | `dong_task`, timeout 0 | `do_task` | bỏ cả lô mới, đếm `imu_dropped`; lô sau mang dấu khe. Message buffer ghi trọn tin hay không ghi, nên không có lô rách | `do_task` chờ `m_sd` không còn, nên chỉ `detect` hay mạng làm nó trễ; 8 s là biên |
+| `sb_trk` | Message buffer, PSRAM, mỗi tin một khối có loại (điểm vết, nhật ký thô, đóng file) | 24 KB | `do_task`, timeout 0 | `vet_task` | bỏ khối nhật ký thô trước, rồi điểm vết; đếm `trk_dropped`, `navlog_dropped` | đủ ~14 s nhật ký thô, hay hàng giờ điểm vết, khi thẻ bị giữ |
+| `s_nav` | `portMUX_TYPE` + vòng lịch sử của `dsp_nav` trong `svc_sensors` | ~4 KB ở PSRAM | `do_task`, mỗi lần bộ lọc bước | `nhin_task` qua `svc_sensors_place_at` khi dựng bản ghi | — ghi đè vòng | chép một bản ~40 B dưới spinlock, không gọi gì bên trong |
 | `s_password` | `portMUX_TYPE` + mật khẩu broker cho lần nối sau, trong `net_mqtt` | ~520 B | `net_task` qua `net_mqtt_use_password` | task của esp-mqtt ở `MQTT_EVENT_BEFORE_CONNECT` | — ghi đè | lần nối sau dùng vé mới; ba lần bị từ chối liền thì lần sau dùng mã lô một lần (§10.6). Chép dưới spinlock, không gọi gì bên trong |
 | `s_report` | `portMUX_TYPE` + `status_t` board báo, trong `net_mqtt` | ~500 B | app cứu hộ qua `net_mqtt_report` (sau mỗi lần tải, mỗi `NET_OTA_PROGRESS_PCT`) | task của esp-mqtt khi nối (`MQTT_EVENT_CONNECTED`), người gọi `net_mqtt_report` | — ghi đè | báo mới nhất thắng; `up/status` retained nên máy chủ luôn đọc báo cuối (§7.6). Chép dưới spinlock, in JSON ngoài khoá |
 | `s_hardware` | `hardware_t` và chữ in của nó trong `net_mqtt`, PSRAM | ~1,6 KB + 3,6 KB | `net_task` một lần ở `net_mqtt_start`, trước khi esp-mqtt chạy | task của esp-mqtt mỗi lần nối (`MQTT_EVENT_CONNECTED`) | — không đổi | chép một lần từ báo `main` dựng sau khi mọi driver đã mở (§10.6, Phần cứng của board); không khoá vì không ai ghi sau |
@@ -4596,7 +4833,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `s_clock` | `portMUX_TYPE` + độ lệch giờ UTC − giờ máy, ứng viên lớn nhất và đầu khoảng của `clock.window_s`, trong `sys_time` | ~40 B | `do_task` qua `sys_time_offer` | `do_task`, `nhin_task` qua `sys_time_utc_ms` | — ghi đè | độ lệch là **mức**: giờ chụp cần độ lệch mới nhất. Vài phép gán dưới spinlock; `settimeofday` gọi sau khi nhả khoá |
 | `eg_system` | EventGroup | 4 B | mọi task | mọi task | — | bit `WIFI_OK` `MQTT_OK` `TIME_OK` `MODELS_OK` `STREAM_ON` `SPEAKING` `CALIBRATING` `OTA_RUNNING` `NOTE_ON` `NOTE_STOP` |
 | `m_storage` | Mutex, nội bộ `sys_storage` | — | mọi đường ghi NVS và LittleFS | — | chờ có hạn 200 ms | khoá lá, không lấy khoá nào khác bên trong |
-| `m_sd` | Mutex, nội bộ `drv_sd` | — | mọi lời gọi file của `drv_sd` (`nhin_task`, `ghi_task`; `noi_task` khi `play`, console khi `sd`) | — | chờ có hạn 10 s, quá thì lời gọi ra `ESP_ERR_TIMEOUT` | khoá lá, giữ trong một lần mở, ghi hay đọc, đóng; lần giữ lâu nhất là ghi ảnh đầy đủ, ~0,8 s, một lần 4,6 s (`measurements/board_c.md` §4.9); lượt dọn thẻ gần đầy giữ nó suốt một lần liệt kê thư mục lượt, ở `nhin_task` giữa hai lần chụp |
+| `m_sd` | Mutex, nội bộ `drv_sd` | — | mọi lời gọi file của `drv_sd` (`nhin_task`, `ghi_task`, `vet_task`; `noi_task` khi `play`, console khi `sd`) | — | chờ có hạn 10 s, quá thì lời gọi ra `ESP_ERR_TIMEOUT` | khoá lá, giữ trong một lần mở, ghi hay đọc, đóng; lần giữ lâu nhất là ghi ảnh đầy đủ, ~0,8 s, một lần 4,6 s (`measurements/board_c.md` §4.9); lượt dọn thẻ gần đầy giữ nó suốt một lần liệt kê thư mục lượt, ở `nhin_task` giữa hai lần chụp |
 | `m_web` | Mutex, nội bộ `svc_web` | — | `httpd` (đăng nhập, Thu, Dừng, việc của Cài đặt và Liên kết tài khoản, mở và đóng WebSocket), `trang_task` (việc thu, kết quả, lời trả lời của `down/claim`, đẩy `web_state`), `dieu_task` (mật khẩu cài đặt mới, giá trị cài đặt mới) | — | chờ có hạn 100 ms; quá thì trang nhận `BOARD_BUSY`, lần đẩy bỏ qua tới bước sau | khoá lá: phiên, mật khẩu cài đặt và số lần sai, việc thu đang giữ, lần đang thu, 8 kết quả, lần liên kết, giá trị cài đặt, lỗi chờ gửi; gửi WebSocket và đọc `s_wifi` sau khi nhả khoá |
 
 **Task ở nhân 1 không lấy mutex nào.** Thứ duy nhất `thu` và `sach` chạm chung với nhân 0 là `s_afe_stats` dưới
@@ -5087,7 +5324,7 @@ Board B, profile `bench`, lúc đã nghe: sản phẩm với b0 ở `measurement
 | `aec` (§3.5), chỉ khi có loa: phổ tham chiếu 8 × 257 phức, đệm, mỗi micro trọng số 8 × 257 phức và thống kê | ~56 KB một micro, ~75 KB hai micro, tính 🔬 |
 | **Còn trống khi nghe** | 4 278 432 B đo với b0, 4 258 212 B khi Wi-Fi và MQTT đã nối (`ram.md` §5); 2 022 720 B với b3, Wi-Fi chưa nối (`ram.md` §4) |
 | `detect` cạnh sản phẩm (§3.18) | đồ thị 2 825 888 B cộng 11 152 B lúc chạy: vừa với b0, không vừa với b3 (`ram.md` §5) |
-| Ảnh của board C (§3.19): bộ đệm khung JPEG 384 KB cho khung đầy đủ, RGB888 512 × 384 589 824 B, đệm giải JPEG 64 KB, khúc gửi 16 KB, `sb_note` 97 KB của nhật ký, ngăn xếp `nhin_task`, `do_task` và `ghi_task` 24 KB | ~1,3 MB; board C một micro, b0, `detect`: với bộ đệm 320 KB còn 412 748 B ở bước `vision` (đo 10/11); với 512 KB còn 216 140 B ở bước ấy và 122 364 B lúc đứng yên sau Wi-Fi và MQTT (đo); với 384 KB và RGB 640 × 360 253 648 B lúc đứng yên, thấp nhất 84 260 B (đo); RGB 512 × 384 thêm 101 376 B |
+| Ảnh của board C (§3.19): bộ đệm khung JPEG 384 KB cho khung đầy đủ, RGB888 512 × 384 589 824 B, đệm giải JPEG 64 KB, khúc gửi 16 KB, `sb_note` 97 KB của nhật ký, ngăn xếp `nhin_task`, `do_task` và `ghi_task` 24 KB; định vị §3.20: ngăn xếp `dong_task`, `vet_task` 6 KB, `sb_imu` 12 KB, `sb_trk` 24 KB, vùng làm việc `dsp_nav` ~8 KB 🔬 | ~1,3 MB; board C một micro, b0, `detect`: với bộ đệm 320 KB còn 412 748 B ở bước `vision` (đo 10/11); với 512 KB còn 216 140 B ở bước ấy và 122 364 B lúc đứng yên sau Wi-Fi và MQTT (đo); với 384 KB và RGB 640 × 360 253 648 B lúc đứng yên, thấp nhất 84 260 B (đo); RGB 512 × 384 thêm 101 376 B |
 | Chưa có trong firmware: `ns` | 187 KB (RNNoise-16k) tới 394 KB (NSNet-16k L), đo ở E9-T10 |
 | Chưa có: đệm dựng câu của `noi_task`, 5 s × 16 kHz × 2 B | 160 KB |
 | Chưa có: `synth` nếu là mạng | ≤ 1 MB + ~0,3 MB |
@@ -5169,10 +5406,11 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/up/voice` | lên | 1 | không | `voice` | khi cờ `speaker/server` bật: một lần mỗi lệnh `command` nhận (§3.17) |
 | `sr/{deviceId}/up/image` | lên | 1 | không | nhị phân, `contracts/vision.yaml` | mỗi lần chụp, theo khúc (§3.19) |
 | `sr/{deviceId}/up/detections` | lên | 1 | không | `detections` | mỗi lần chụp |
-| `sr/{deviceId}/up/sensors` | lên | 0 | không | `sensors` | khi đổi và mỗi 10 s |
+| `sr/{deviceId}/up/sensors` | lên | 0 | không | `sensors` | khi đổi, mỗi 10 s lúc đứng, mỗi `nav.report_moving_s` lúc đi (§3.20) |
 | `sr/{deviceId}/up/note` | lên | 1 | không | nhị phân, `contracts/vision.yaml` | mỗi lần "ghi nhật ký": lời ghi chú `.WAV` theo khúc (§3.19) |
+| `sr/{deviceId}/up/file` | lên | 1 | không | nhị phân, `contracts/vision.yaml` | file đã đóng trên thẻ, theo khúc: vết đi `TRK`, nhật ký thô `NAV` (§3.20) |
 | `sr/{deviceId}/up/record` | lên | 1 | không | `record` | mỗi lần chụp, sau ảnh và lời ghi chú; bản gửi bù mang `late` (§3.19) |
-| `sr/{deviceId}/down/ack` | xuống | 1 | không | `ack` | server đã lưu đủ một lần chụp; board xoá `PND` của nó (§3.19) |
+| `sr/{deviceId}/down/ack` | xuống | 1 | không | `ack` | server đã lưu đủ một lần chụp, hay một file khi có `kind` và `fileSeq`; board xoá dấu chờ của nó (§3.19, §3.20) |
 | `sr/{deviceId}/down/ota` | xuống | 1 | không | `ota_manifest` | E13 |
 | `sr/{deviceId}/up/claim` | lên | 1 | không | `claim_ask` | khi trang của board chưa có mật khẩu cài đặt tới bước Liên kết tài khoản, hay người dùng bấm thử lại (§10.6, §10.7) |
 | `sr/{deviceId}/down/ticket` | xuống | 1 | không | `board_ticket` | vé broker riêng của board: `api` gửi khi board được nhận, khi một board đã nhận nối vào mà chưa có vé dùng được, và khi vé còn dưới `BOARD_TICKET_RENEW_DAYS` ngày (§10.6) |
@@ -5544,10 +5782,12 @@ của board qua `down/sample_result`.
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng, giữ theo `TELEMETRY_KEEP_DAYS`; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
-| `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `RUN`, `UNKNOWN`; `RUN` là giờ suy từ một lần chụp có giờ cùng lượt khởi động: giờ của nó cộng chênh `uptimeMs`, ưu tiên lần có `BOARD`), `listedAt` (giờ chụp; không rõ thì cả lượt xếp ngay trước lần chụp có giờ sớm nhất của một lượt sau, giữ chênh `uptimeMs` trong lượt; chưa có lượt sau có giờ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú và `transcript` có mốc giây của nó (§10.8), cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `visionVersion` (phiên bản ảnh thị giác đã nhận diện: đổi ảnh thị giác luôn khởi động lại board, nên gửi trong cùng lượt khởi động thì là phiên bản board đang báo, gửi bù từ lượt sau thì lấy của một lần chụp khác cùng lượt, không có thì null; `detect` không chạy thì null; lần chụp có trước cột này mang `vis-238be802`, ảnh duy nhất board C chạy từ khi có lần chụp, vì dòng `detect` của `models.lock.json` không đổi từ 03/12; chủ repo 08/12), `sensors` của bản ghi và vị trí GPS lúc chụp, `quality` của bản ghi (đạt hay không, lý do, số đo; null khi ảnh không được chấm hay lần chụp có trước khoá ấy) | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi hàng `transcribe` xong |
+| `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `RUN`, `UNKNOWN`; `RUN` là giờ suy từ một lần chụp có giờ cùng lượt khởi động: giờ của nó cộng chênh `uptimeMs`, ưu tiên lần có `BOARD`), `listedAt` (giờ chụp; không rõ thì cả lượt xếp ngay trước lần chụp có giờ sớm nhất của một lượt sau, giữ chênh `uptimeMs` trong lượt; chưa có lượt sau có giờ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú và `transcript` có mốc giây của nó (§10.8), cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `visionVersion` (phiên bản ảnh thị giác đã nhận diện: đổi ảnh thị giác luôn khởi động lại board, nên gửi trong cùng lượt khởi động thì là phiên bản board đang báo, gửi bù từ lượt sau thì lấy của một lần chụp khác cùng lượt, không có thì null; `detect` không chạy thì null; lần chụp có trước cột này mang `vis-238be802`, ảnh duy nhất board C chạy từ khi có lần chụp, vì dòng `detect` của `models.lock.json` không đổi từ 03/12; chủ repo 08/12), `sensors` của bản ghi và vị trí lúc chụp (từ `place` khi có, không thì `gps`; gặp điểm đóng của lần đứng chứa lúc chụp mà độ chắc tốt hơn thì đặt lại về điểm ấy, §3.20), `placeAccuracyDm`, `quality` của bản ghi (đạt hay không, lý do, số đo; null khi ảnh không được chấm hay lần chụp có trước khoá ấy) | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi hàng `transcribe` xong |
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; toạ độ trong ảnh `width` × `height` của lần chụp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
 | `CaptureArrival` | `deviceId`, `boot`, `captureSeq`, loại (`IMAGE`, `NOTE`, `RECORD`); khoá MinIO, sha256 và cỡ của tệp, hay bản ghi và `uptimeMs` của nó; giờ nhận | những gì board đã gửi dưới một tên, mỗi loại bản mới nhất: tệp tới trước bản ghi, hay bản ghi tới trước tệp, nằm đây tới khi đủ (§10.6). Bản ghi chưa có `Capture` cùng khoá là board còn gửi bù |
-| `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`, `speedCmS`, `stillS`), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
+| `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`, `speedCmS`, `stillS`), vị trí ghép của §3.20 (`accuracyDm`, `placeSource`, `motion`, `steps`; `latE7`, `lonE7`, `hasFix` lấy từ `place` khi có), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
+| `TrackPoint` | `deviceId`, `ownerId`, giờ, `latE7`, `lonE7`, `accuracyDm`, `altDm`, `motion`, `steps`, điểm đóng một lần đứng thì thêm `stillFrom`, `stillTo` | mỗi điểm của file vết đi `TRK` (§3.20), khoá (`deviceId`, giờ) nên gửi bù không nhân đôi; phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
+| `BoardFile` | `deviceId`, `boot`, `fileSeq`, `kind` (`TRACK`, `NAV`), cỡ, `sha256`, khoá đối tượng ở bucket `boardfiles`, giờ nhận | mỗi file đã đóng trên thẻ gửi qua `up/file` (§3.20); khoá (`deviceId`, `boot`, `fileSeq`, `kind`) |
 | `Phrase` | chữ, loại (`WAKE`, `WAKE_NEAR`, `COMMAND`), `commandId` (lệnh của bộ lệnh, chỉ với `COMMAND`), `wakeId` (câu `WAKE` mà câu `WAKE_NEAR` gần giống: bắt buộc với `WAKE_NEAR`, trống với loại khác, CSDL chặn), còn dùng hay đã tắt | CSDL câu cần dạy; `WAKE_NEAR` là câu nghe gần giống **một** câu đánh thức mà board không được thức (như "mừng ơi", "vừng", "ơi" của "vừng ơi"), mẫu âm khó của `wake` khi học đúng từ ấy (§3.11; chủ repo 08/12: câu gần giống không móc vào từ nào thì thêm từ mới là lẫn, lọc không được); câu đã có mẫu thì chỉ tắt, không xoá, để mẫu giữ nhãn. Đơn vị `lang_vi` của câu tính lúc dựng dữ liệu (§10.9), không lưu ở đây |
 | `CommandSet`, `CommandSetItem` | tên (duy nhất), ghi chú, sửa lúc; mỗi lệnh: thứ tự, `commandId`, chữ, `response` | một bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3); bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
 | `Speaker`, `Consent` | người nói: mã `spk_` và 3–5 chữ số (`spk_007`, rồi `spk_1000` sau `spk_999`) cấp theo thứ tự từ sequence, không dùng lại; tên thật; giọng nam hay nữ (`MALE`, `FEMALE`); vùng giọng (`BAC`, `TRUNG`, `NAM`); năm sinh và ghi chú; ba trường giọng và năm sinh không bắt buộc với người thêm trên web, có đủ với người dùng chủ board thêm ở trang board (§10.7); lúc xoá giọng. Phiếu: các mục đích (`TRAINING` học, `EVALUATION` thử, `SPEAKER_ID` nhận người nói), phạm vi bằng lời (phiếu người dùng của board tích lúc được thêm ở trang board mang `BOARD_PAGE`, hệ web và trang board hiện cùng một câu), ngày ký, ngày hết hạn (không bắt buộc), lúc rút, người ghi (chủ board với phiếu tích ở trang board). Người nói của một board (§3.17) là roster board báo, ở `DeviceSnapshot` | không có phiếu `TRAINING` hay `EVALUATION` còn hiệu lực (chưa rút, chưa hết hạn) thì không mở được phiên thu và không lưu được mẫu (§1.4); riêng tiếng lệnh lúc học giọng đi theo phiếu của cả nhà (§10.14). Xoá giọng (`ADMIN`) xoá mọi `Sample` và mọi tệp dưới `<spk_NNN>/` của bucket `samples`, rút mọi phiếu, xoá tên; mã giữ lại để không cấp cho người khác |
@@ -6766,7 +7006,7 @@ vẫn còn cho link từ chỗ khác (thông báo, tìm kiếm). Bảng dưới 
 
 | Trang một thứ | Thẻ ở cột chính | Cột phải |
 |---|---|---|
-| Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải bốn lần chụp mới nhất của board (ba trên điện thoại, để chữ của ô không bị cắt), mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có `samples` (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, người dùng của board với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng ở board có `speaker`, Wi-Fi ở board có `board_page` (§10.6) · Sự kiện (12 sự kiện mới nhất, mã lý do board gửi hiện bằng lời, không hiện mã trơn) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER`; ở board có thẻ thêm dòng thẻ nhớ: còn trống bao nhiêu trên bao nhiêu, nhãn Sắp đầy khi dưới `outbox.card_free_min_pct`, Không có thẻ khi không gắn được, số mục chờ gửi, số mục đã dọn, lần ghi thẻ hỏng (nhãn xấu khi lớn hơn 0) (§3.19) · Phần cứng, chỉ `ADMIN`, `ENGINEER`: chip, loại board, flash, PSRAM, mỗi linh kiện với mẫu, số lượng và driver lên hay không (không lên thì nhãn đỏ), rồi chân gom theo linh kiện, đúng như board báo ở `up/hardware` (§10.6); board chưa báo thì một câu · Đang nghe chỉ khi có `telemetry` · Cảm biến ở board có `sensors`: chỉ số đo mới nhất bằng chữ (vị trí, đứng yên bao lâu hay đang đi với tốc độ nào, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); vị trí là link mở Google Maps khi người xem bấm (chủ repo 07/12), không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, dự án, chip và loại board như board báo, tính năng, firmware, ảnh model, ảnh thị giác ở board có `camera`, nghe lần cuối; với `ADMIN`, `ENGINEER` ở board có `ota`, mỗi dòng phiên bản kèm nút Đổi mở hộp chọn bản của loại ấy, §10.10) · Trang của board ở board có `board_page` (§10.7) · Thao tác như thẻ Chăm sóc của face attendance, mỗi việc một nút rộng bằng thẻ: các lệnh nhanh (chụp ảnh, ghi nhật ký ở board có `camera`, đặt giờ; board offline thì mờ kèm một câu), dưới nó các việc quản lý (đổi tên, chủ, dự án; link nhận máy; đổi thông số NVS, việc của kỹ sư, khác thẻ Cài đặt board của chủ; gỡ khỏi sổ), cuối cùng Gỡ vé tách khỏi các nút thường dùng (§10.6) |
+| Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải bốn lần chụp mới nhất của board (ba trên điện thoại, để chữ của ô không bị cắt), mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có `samples` (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, người dùng của board với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng ở board có `speaker`, Wi-Fi ở board có `board_page` (§10.6) · Sự kiện (12 sự kiện mới nhất, mã lý do board gửi hiện bằng lời, không hiện mã trơn) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER`; ở board có thẻ thêm dòng thẻ nhớ: còn trống bao nhiêu trên bao nhiêu, nhãn Sắp đầy khi dưới `outbox.card_free_min_pct`, Không có thẻ khi không gắn được, số mục chờ gửi, số mục đã dọn, lần ghi thẻ hỏng (nhãn xấu khi lớn hơn 0) (§3.19) · Phần cứng, chỉ `ADMIN`, `ENGINEER`: chip, loại board, flash, PSRAM, mỗi linh kiện với mẫu, số lượng và driver lên hay không (không lên thì nhãn đỏ), rồi chân gom theo linh kiện, đúng như board báo ở `up/hardware` (§10.6); board chưa báo thì một câu · Đang nghe chỉ khi có `telemetry` · Cảm biến ở board có `sensors`: chỉ số đo mới nhất bằng chữ (vị trí kèm ± mét và nguồn, đứng yên bao lâu hay đang đi bộ, chạy, đi xe với tốc độ nào, số bước, góc máy ảnh, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); dưới nó Hành trình của 24 giờ gần nhất, các chặng của vết đi (§3.20); vị trí là link mở Google Maps khi người xem bấm (chủ repo 07/12), không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, dự án, chip và loại board như board báo, tính năng, firmware, ảnh model, ảnh thị giác ở board có `camera`, nghe lần cuối; với `ADMIN`, `ENGINEER` ở board có `ota`, mỗi dòng phiên bản kèm nút Đổi mở hộp chọn bản của loại ấy, §10.10) · Trang của board ở board có `board_page` (§10.7) · Thao tác như thẻ Chăm sóc của face attendance, mỗi việc một nút rộng bằng thẻ: các lệnh nhanh (chụp ảnh, ghi nhật ký ở board có `camera`, đặt giờ; board offline thì mờ kèm một câu), dưới nó các việc quản lý (đổi tên, chủ, dự án; link nhận máy; đổi thông số NVS, việc của kỹ sư, khác thẻ Cài đặt board của chủ; gỡ khỏi sổ), cuối cùng Gỡ vé tách khỏi các nút thường dùng (§10.6) |
 | Một lần chụp (`/captures/[id]`) | ảnh với khung vẽ đè bật tắt được, danh sách khung (lớp, điểm); lời ghi chú nghe được và phụ đề có mốc giây của nó như khung xem, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (GPS, hồng ngoại, nhiệt độ IMU, ADC) như thẻ Cảm biến, vị trí là link Google Maps |
 | Một người nói (`/speakers/[id]`) | Mẫu · Thu trên board (việc thu đang mở của họ trên từng board, tiến độ, Gỡ khỏi board) · Board có giọng họ | Phiếu đồng ý |
 | Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
