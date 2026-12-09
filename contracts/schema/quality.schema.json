@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/quality",
+  "title": "quality",
+  "description": "The check of a picture just taken, on the frame detect ran on (KEHOACH 3.19): whether it falls short, why, in the rules' order, and its numbers. mainPermille is the share of the picture detect's biggest box covers, absent with no box or no detect.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "reasons", "brightness", "brightPermille", "sharpness"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "reasons": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {"type": "string", "enum": ["DARK", "BRIGHT", "BLURRY", "NOTHING", "SMALL", "CUT"], "pattern": "^[A-Z]{1,7}$", "maxLength": 7}
+    },
+    "brightness": {"type": "integer", "minimum": 0, "maximum": 255},
+    "brightPermille": {"type": "integer", "minimum": 0, "maximum": 1000},
+    "sharpness": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "mainPermille": {"type": "integer", "minimum": 0, "maximum": 1000}
+  }
+}

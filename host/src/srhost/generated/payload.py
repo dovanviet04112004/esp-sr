@@ -207,6 +207,17 @@ class OtaManifest(TypedDict):
     sha256: str
     sizeBytes: int
 
+QualityReasonsItem = Literal['DARK', 'BRIGHT', 'BLURRY', 'NOTHING', 'SMALL', 'CUT']
+
+
+class Quality(TypedDict):
+    ok: bool
+    reasons: list[QualityReasonsItem]
+    brightness: int
+    brightPermille: int
+    sharpness: int
+    mainPermille: NotRequired[int]
+
 
 
 class SensorsGps(TypedDict):
@@ -258,6 +269,7 @@ class Sensors(TypedDict):
 class Record(TypedDict):
     capture: "Capture"
     detections: NotRequired["Detections"]
+    quality: NotRequired["Quality"]
     sensors: NotRequired["Sensors"]
 
 RecorderAnswerOp = Literal['ADD', 'EDIT', 'REMOVE']
@@ -981,6 +993,26 @@ SCHEMAS: dict[str, dict] = {
                     'url': {'type': 'string', 'pattern': '^https?://[!-~]{1,248}$', 'maxLength': 256},
                     'sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$', 'maxLength': 64},
                     'sizeBytes': {'type': 'integer', 'minimum': 1, 'maximum': 4294967295}}},
+    'quality': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/quality',
+     'title': 'quality',
+     'description': 'The check of a picture just taken, on the frame detect ran on (KEHOACH 3.19): whether it '
+                    "falls short, why, in the rules' order, and its numbers. mainPermille is the share of the "
+                    "picture detect's biggest box covers, absent with no box or no detect.",
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['ok', 'reasons', 'brightness', 'brightPermille', 'sharpness'],
+     'properties': {'ok': {'type': 'boolean'},
+                    'reasons': {'type': 'array',
+                                'maxItems': 6,
+                                'items': {'type': 'string',
+                                          'enum': ['DARK', 'BRIGHT', 'BLURRY', 'NOTHING', 'SMALL', 'CUT'],
+                                          'pattern': '^[A-Z]{1,7}$',
+                                          'maxLength': 7}},
+                    'brightness': {'type': 'integer', 'minimum': 0, 'maximum': 255},
+                    'brightPermille': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
+                    'sharpness': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                    'mainPermille': {'type': 'integer', 'minimum': 0, 'maximum': 1000}}},
     'sensors': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/sensors',
      'title': 'sensors',
@@ -1051,12 +1083,13 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/record',
      'title': 'record',
      'description': "The record of one capture, live on up/record or late from the card's .JSN: the capture, what "
-                    'detect found, the latest sensor reading.',
+                    'detect found, the check of the picture, the latest sensor reading.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['capture'],
      'properties': {'capture': {'$ref': 'capture'},
                     'detections': {'$ref': 'detections'},
+                    'quality': {'$ref': 'quality'},
                     'sensors': {'$ref': 'sensors'}}},
     'recorder_answer': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/recorder_answer',

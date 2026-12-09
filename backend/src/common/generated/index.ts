@@ -15,6 +15,7 @@ export * from "./features.js";
 export * from "./hardware.js";
 export * from "./heartbeat.js";
 export * from "./ota_manifest.js";
+export * from "./quality.js";
 export * from "./record.js";
 export * from "./recorder_answer.js";
 export * from "./recorder_ask.js";

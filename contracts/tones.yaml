@@ -7,4 +7,5 @@ tones:
   command: {hz: 1500, beeps: 2, beep_ms: 70, gap_ms: 70}
   done: {hz: 1000, beeps: 1, beep_ms: 300, gap_ms: 0}
   fail: {hz: 400, beeps: 1, beep_ms: 250, gap_ms: 0}
+  retake: {hz: 400, beeps: 2, beep_ms: 150, gap_ms: 100} # the picture falls short: take another (KEHOACH 3.19)
   test: {hz: 0, beeps: 1, beep_ms: 10000, gap_ms: 0} # noise, long enough for aec to learn

@@ -2827,6 +2827,171 @@ static inline void ota_manifest_write(const ota_manifest_t *in, gen_json_out_t *
 
 #define GEN_OTA_MANIFEST_TEXT_MAX_BYTES 428 // no string escaped
 
+typedef enum {
+    QUALITY_REASONS_DARK = 0,
+    QUALITY_REASONS_BRIGHT = 1,
+    QUALITY_REASONS_BLURRY = 2,
+    QUALITY_REASONS_NOTHING = 3,
+    QUALITY_REASONS_SMALL = 4,
+    QUALITY_REASONS_CUT = 5,
+    QUALITY_REASONS_COUNT = 6,
+} quality_reasons_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *quality_reasons_str(quality_reasons_t v)
+{
+    switch (v) {
+    case QUALITY_REASONS_DARK: return "DARK";
+    case QUALITY_REASONS_BRIGHT: return "BRIGHT";
+    case QUALITY_REASONS_BLURRY: return "BLURRY";
+    case QUALITY_REASONS_NOTHING: return "NOTHING";
+    case QUALITY_REASONS_SMALL: return "SMALL";
+    case QUALITY_REASONS_CUT: return "CUT";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool quality_reasons_parse(const char *s, quality_reasons_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "DARK") == 0) { *out = QUALITY_REASONS_DARK; return true; }
+    if (strcmp(s, "BRIGHT") == 0) { *out = QUALITY_REASONS_BRIGHT; return true; }
+    if (strcmp(s, "BLURRY") == 0) { *out = QUALITY_REASONS_BLURRY; return true; }
+    if (strcmp(s, "NOTHING") == 0) { *out = QUALITY_REASONS_NOTHING; return true; }
+    if (strcmp(s, "SMALL") == 0) { *out = QUALITY_REASONS_SMALL; return true; }
+    if (strcmp(s, "CUT") == 0) { *out = QUALITY_REASONS_CUT; return true; }
+    return false;
+}
+
+typedef struct {
+    bool ok;
+    quality_reasons_t reasons[6];
+    uint8_t reasons_count;
+    uint8_t brightness;
+    uint16_t bright_permille;
+    uint32_t sharpness;
+    uint16_t main_permille;
+    bool has_main_permille;
+} quality_t;
+
+/** Fill out from a parsed quality object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool quality_from_json(const cJSON *root, quality_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "ok");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->ok = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "reasons");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 6) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!cJSON_IsString(el) || !quality_reasons_parse(el->valuestring, &out->reasons[out->reasons_count])) { return false; }
+            out->reasons_count++;
+        }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "brightness");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 255.0) { return false; }
+        out->brightness = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "brightPermille");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 1000.0) { return false; }
+        out->bright_permille = (uint16_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "sharpness");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->sharpness = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "mainPermille");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 1000.0) { return false; }
+        out->main_permille = (uint16_t) item->valuedouble;
+        out->has_main_permille = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one quality for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *quality_to_json(const quality_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddBoolToObject(root, "ok", in->ok);
+    cJSON *reasons_arr = cJSON_AddArrayToObject(root, "reasons");
+    for (int i = 0; reasons_arr != NULL && i < in->reasons_count; i++) {
+        cJSON_AddItemToArray(reasons_arr, cJSON_CreateString(quality_reasons_str(in->reasons[i])));
+    }
+    cJSON_AddNumberToObject(root, "brightness", (double) in->brightness);
+    cJSON_AddNumberToObject(root, "brightPermille", (double) in->bright_permille);
+    cJSON_AddNumberToObject(root, "sharpness", (double) in->sharpness);
+    if (in->has_main_permille) {
+        cJSON_AddNumberToObject(root, "mainPermille", (double) in->main_permille);
+    }
+    return root;
+}
+
+/** Print one quality as quality_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void quality_write(const quality_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "ok");
+    gen_json_bool(out, in->ok);
+    gen_json_key(out, &first, "reasons");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->reasons_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        gen_json_text(out, quality_reasons_str(in->reasons[i]));
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "brightness");
+    gen_json_int(out, (int64_t) in->brightness);
+    gen_json_key(out, &first, "brightPermille");
+    gen_json_int(out, (int64_t) in->bright_permille);
+    gen_json_key(out, &first, "sharpness");
+    gen_json_int(out, (int64_t) in->sharpness);
+    if (in->has_main_permille) {
+        gen_json_key(out, &first, "mainPermille");
+        gen_json_int(out, (int64_t) in->main_permille);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_QUALITY_TEXT_MAX_BYTES 166 // no string escaped
+
 typedef struct {
     bool has_fix;
     int32_t lat_e7;
@@ -3388,8 +3553,10 @@ static inline void sensors_write(const sensors_t *in, gen_json_out_t *out)
 typedef struct {
     capture_t capture;
     detections_t detections;
+    quality_t quality;
     sensors_t sensors;
     bool has_detections;
+    bool has_quality;
     bool has_sensors;
 } record_t;
 
@@ -3413,6 +3580,12 @@ static inline bool record_from_json(const cJSON *root, record_t *out)
         if (!detections_from_json(item, &out->detections)) { return false; }
         out->has_detections = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "quality");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!quality_from_json(item, &out->quality)) { return false; }
+        out->has_quality = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "sensors");
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
@@ -3435,6 +3608,9 @@ static inline cJSON *record_to_json(const record_t *in)
     if (in->has_detections) {
         cJSON_AddItemToObject(root, "detections", detections_to_json(&in->detections));
     }
+    if (in->has_quality) {
+        cJSON_AddItemToObject(root, "quality", quality_to_json(&in->quality));
+    }
     if (in->has_sensors) {
         cJSON_AddItemToObject(root, "sensors", sensors_to_json(&in->sensors));
     }
@@ -3454,6 +3630,10 @@ static inline void record_write(const record_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "detections");
         detections_write(&in->detections, out);
     }
+    if (in->has_quality) {
+        gen_json_key(out, &first, "quality");
+        quality_write(&in->quality, out);
+    }
     if (in->has_sensors) {
         gen_json_key(out, &first, "sensors");
         sensors_write(&in->sensors, out);
@@ -3461,7 +3641,7 @@ static inline void record_write(const record_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_RECORD_TEXT_MAX_BYTES 4546 // no string escaped
+#define GEN_RECORD_TEXT_MAX_BYTES 4723 // no string escaped
 
 typedef enum {
     RECORDER_ANSWER_OP_ADD = 0,

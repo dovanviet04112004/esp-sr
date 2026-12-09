@@ -824,6 +824,18 @@ def vision_values() -> dict:
     return {**v, "fields": fields, "magic_u32": int.from_bytes(chunk["magic"].encode("ascii"), "little")}
 
 
+# The picture check's thresholds, the fields of svc_vision_quality_limits_t (KEHOACH 3.19).
+QUALITY_KEYS = (
+    "dark_mean_max",
+    "bright_level",
+    "bright_share_max_permille",
+    "sharp_min",
+    "small_area_min_permille",
+    "edge_px",
+    "cut_area_max_permille",
+)
+
+
 def gen_vision_h(v: dict) -> str:
     camera, detect, chunk = v["camera"], v["detect"], v["chunk"]
     out = [banner("contracts/vision.yaml", "//"), "#pragma once\n", "#include <stddef.h>", "#include <stdint.h>\n"]
@@ -859,6 +871,15 @@ def gen_vision_h(v: dict) -> str:
     out.append(f"#define GEN_VISION_DECODE_WIDTH {detect['decode_width']}")
     out.append(f"#define GEN_VISION_DECODE_HEIGHT {detect['decode_height']}")
     out.append(f"#define GEN_VISION_BOXES_MAX {detect['boxes_max']}")
+    quality = v["quality"]
+    if not (quality["dark_mean_max"] <= 255 and quality["bright_level"] <= 255):
+        raise SystemExit("vision.yaml quality.dark_mean_max and quality.bright_level are luma, at most 255")
+    if any(
+        quality[k] > 1000 for k in ("bright_share_max_permille", "small_area_min_permille", "cut_area_max_permille")
+    ):
+        raise SystemExit("vision.yaml quality's permille thresholds are at most 1000")
+    for key in QUALITY_KEYS:
+        out.append(f"#define GEN_VISION_QUALITY_{key.upper()} {quality[key]}")
     note = v["note"]
     out.append(f"#define GEN_VISION_NOTE_START_S {float(note['start_s'])}f")
     out.append(f"#define GEN_VISION_NOTE_END_SILENCE_S {float(note['end_silence_s'])}f")
@@ -1242,6 +1263,8 @@ class PayloadC:
             items = node["items"]
             if "$ref" in items:
                 inner = f"{items['$ref']}_t"
+            elif "enum" in items:
+                inner = f"{owner}_{f.c_name}_t"
             elif items["type"] == "string":
                 return "char", f"[{node['maxItems']}][{string_bytes(items) + 1}]"
             else:
@@ -1259,6 +1282,8 @@ class PayloadC:
                 self.declare(f"{owner}_{f.c_name}", f.node)
             elif f.node.get("type") == "array" and f.node["items"].get("type") == "object":
                 self.declare(f"{owner}_{f.c_name}_item", f.node["items"])
+            elif f.node.get("type") == "array" and "enum" in f.node["items"]:
+                self.enum(f"{owner}_{f.c_name}_t", f.node["items"]["enum"])
         self.struct(owner, node)
         self.from_json(owner, node)
         self.to_json(owner, node)

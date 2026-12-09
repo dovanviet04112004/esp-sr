@@ -6,17 +6,20 @@ import { z } from "zod";
 
 import { type CapturePayload, captureSchema } from "./capture";
 import { type DetectionsPayload, detectionsSchema } from "./detections";
+import { type QualityPayload, qualitySchema } from "./quality";
 import { type SensorsPayload, sensorsSchema } from "./sensors";
 
-/** The record of one capture, live on up/record or late from the card's .JSN: the capture, what detect found, the latest sensor reading. */
+/** The record of one capture, live on up/record or late from the card's .JSN: the capture, what detect found, the check of the picture, the latest sensor reading. */
 export interface RecordPayload {
   capture: CapturePayload;
   detections?: DetectionsPayload;
+  quality?: QualityPayload;
   sensors?: SensorsPayload;
 }
 
 export const recordSchema = z.strictObject({
   capture: captureSchema,
   detections: detectionsSchema.optional(),
+  quality: qualitySchema.optional(),
   sensors: sensorsSchema.optional(),
 }) satisfies z.ZodType<RecordPayload>;

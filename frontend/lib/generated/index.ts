@@ -15,6 +15,7 @@ export * from "./features";
 export * from "./hardware";
 export * from "./heartbeat";
 export * from "./ota_manifest";
+export * from "./quality";
 export * from "./record";
 export * from "./recorder_answer";
 export * from "./recorder_ask";
