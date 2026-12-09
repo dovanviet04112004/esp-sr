@@ -4746,7 +4746,7 @@ worker/
 │   └── release.py                    # gửi ảnh lên api bằng vé của máy: ảnh bước phát hành khai, hay của make release,
 │                                     #   make models-release; make release-token tạo vé (§10.10)
 ├── asr/
-│   ├── Dockerfile                    # faster-whisper + PhoWhisper CTranslate2 int8 sẵn trong image, không gọi mạng lúc chạy
+│   ├── Dockerfile                    # sherpa-onnx + Zipformer 30M tiếng Việt sẵn trong image, không gọi mạng lúc chạy
 │   └── server.py                     # POST /transcribe: WAV vào; chữ, đoạn, mốc từng từ ra theo khuôn transcript (§10.8)
 ├── align/
 │   ├── Dockerfile                    # trên image Montreal Forced Aligner mà make spans dùng, model vietnamese_mfa sẵn
@@ -5779,7 +5779,7 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
 | `redis` | redis:7-alpine | 6379 nội bộ | cache, BullMQ của `api` | không |
 | `minio` | dựng từ mã nguồn ở `deploy/minio/Dockerfile`: `minio` RELEASE.2025-10-15T17-29-55Z và `mc` RELEASE.2025-08-13T08-35-41Z, ghim tag, AGPLv3, không sửa mã, chạy bằng root như image cũ nên volume dữ liệu giữ nguyên chủ. MinIO thôi phát image: từ 05/12 quay.io và Docker Hub không cho kéo nữa, còn bản dựng cuối của Bitnami (05/2025) cũ hơn bản đã ghi dữ liệu (RELEASE.2025-09-07) nên không hạ xuống được. `minio-init`, `make web-backup` và CI dùng đúng image ấy | 9000 nội bộ | mọi file: mẫu, ảnh model, firmware, nhật ký | không |
 | `emqx` | emqx/emqx:6.3.1 (đang có, §4.7) | 1883 ra LAN | broker | không |
-| `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành chữ có mốc giây cho mẫu và lời ghi chú (§10.8) | GPU ở máy chủ, CPU int8 ở demo |
+| `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành chữ có mốc giây cho mẫu và lời ghi chú (§10.8) | CPU, model int8 34 MB, ở cả máy chủ lẫn demo |
 | `align` | dựng từ `worker/align/` | 8000 nội bộ | căn chữ đã biết vào tiếng: câu mẫu, chữ người sửa (§10.8) | không |
 | `worker` | dựng từ `worker/` | — | chạy job: dựng dữ liệu, học, lượng tử, chấm, đóng ảnh | profile `gpu` hay `cpu` |
 
@@ -5803,7 +5803,7 @@ chạy nằm cùng chỗ với model nó sinh ra. BullMQ vẫn dùng cho việc 
 | File | MinIO, API S3 | có nhưng chưa dùng | dùng thật: mẫu âm thanh, ảnh model, firmware |
 | Hàng đợi | BullMQ cho `api`; bảng `job` cho `worker` | BullMQ | §10.2 |
 | Tính toán | Python 3.12, `uv`, phụ thuộc thẳng vào `ml/` (`srpipe`) và `host/` (`srhost`) | không có | khối mới |
-| Chuyển tiếng thành chữ | `faster-whisper` (CTranslate2) chạy PhoWhisper của VinAI hay Whisper large-v3-turbo, trong Docker | không có | không dùng API ngoài: tiếng người là dữ liệu cá nhân, chỉ nằm trên máy chủ công ty (§1.4 luật 5). Giấy phép model ghi vào `docs/DU_LIEU.md` trước khi dùng 🔬 |
+| Chuyển tiếng thành chữ | sherpa-onnx chạy Zipformer transducer 30M tiếng Việt (§10.8), trong Docker | không có | không dùng API ngoài: tiếng người là dữ liệu cá nhân, chỉ nằm trên máy chủ công ty (§1.4 luật 5). Giấy phép model ghi vào `docs/DU_LIEU.md` trước khi dùng 🔬 |
 | Broker | EMQX 6.3.1 | có | giữ bảng user nội bộ ở pha demo; xác thực board qua `api` như face attendance §7.4 ở pha máy chủ (§10.14) |
 | Cửa vào | Traefik v3 | có | — |
 
@@ -6339,17 +6339,30 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   đoạn chứa từ, tối đa 2 048), hai mảng phẳng để mọi bộ sinh đọc được; `source` là `ASR` (chữ máy
   nghe), `PHRASE` (câu mẫu căn vào tiếng) hay `PERSON` (người đã sửa); `model` là model sinh chữ và mốc, ghim bản.
   `Sample` và `Capture` giữ nó ở cột `transcript`; `noteText` của `Capture` là `text` của nó, để tìm.
-- **Hai service, không model nào mới.** `asr` chạy PhoWhisper-large đã ghim ở mục `asr_fast` của
-  `ml/configs/common/tts.yaml`, bản CTranslate2 int8, qua faster-whisper với `word_timestamps` và bộ lọc VAD: WAV vào,
-  chữ, đoạn và mốc từng từ ra. `align` chạy bộ căn của §3.11 (mục `align` của `tts.yaml`: Montreal Forced Aligner,
-  `vietnamese_mfa` 3.0.0, đúng image và model `make spans` dùng, model chép từ cache của nó): cả bản ghi và chữ của từng dòng
-  vào, chuẩn hoá bằng chính `srpipe.lang.normalize`, căn một lần, mốc từng từ ra theo dòng. Mốc từ của Whisper sụp được
-  (`measurements/tts_engines.md` §7: 11/14 từ một ghi chú cùng một mốc), nên Whisper chỉ cho chữ và cách chia dòng; mốc là
-  mốc căn.
-- **Bỏ câu Whisper bịa.** `asr` bỏ đoạn nào có từ 3 từ mà nhiều hơn 8 từ mỗi giây trên khoảng của chính đoạn ấy: lời đọc nhanh
-  nhất đo được 3,9–5,0 từ mỗi giây, câu Whisper bịa từ 10,6 tới 47,6 (`measurements/tts_engines.md` §8). Ba thước của Whisper
-  (`no_speech_prob`, `avg_logprob`, `compression_ratio`) và `hallucination_silence_threshold` không tách được hai loại trên lời
-  ghi chú thật, nên không dùng. Đoạn bị bỏ không vào chữ, không vào mốc; số đoạn bỏ ghi vào log của service.
+- **Hai service.** `asr` chạy Zipformer transducer 30M tiếng Việt (`sherpa-onnx-zipformer-vi-30M-int8-2026-02-09`, gói
+  sherpa-onnx của `hynt/Zipformer-30M-RNNT-6000h`), ghim ở mục `asr_service` của `ml/configs/common/tts.yaml` cùng sha256
+  từng file, qua sherpa-onnx trên CPU. Chủ repo chọn nó 09/12 để chạy thử, theo `measurements/tts_engines.md` §9:
+  - đúng nhất ở mọi bộ có chữ đúng;
+  - đọc được bản thu xa của board (CER 10 %), chỗ PhoWhisper ra rỗng vì bộ lọc VAD bỏ tiếng nhỏ;
+  - không bịa câu, nhanh gấp mấy lần PhoWhisper trên GPU.
+
+  Giấy phép của nó là CC BY-NC-ND 4.0; chủ repo nhận phần ấy (`docs/DU_LIEU.md`). PhoWhisper ở mục `asr_fast` vẫn là bộ nghe
+  kiểm mẩu tổng hợp của `ml/` (§3.11), không đổi.
+- **`asr` dựng bản ghi thế nào.**
+  - WAV cắt thành khúc tối đa `asr_service.chunk_s` ở khung lặng nhất gần mỗi chỗ cắt, mỗi khúc giải mã riêng.
+  - Chữ thường. Dòng mới ở chỗ hai từ liền nhau bắt đầu cách nhau từ `asr_service.pause_ms`, hay khi dòng đã
+    `asr_service.line_words` từ.
+  - Mốc từ là lúc token đầu của từ; từ hết lúc từ sau bắt đầu. Model chỉ cho lúc bắt đầu token, nên `asr` chỉ cho chữ và cách
+    chia dòng; mốc là mốc căn.
+- **`align`** chạy bộ căn của §3.11 (mục `align` của `tts.yaml`: Montreal Forced Aligner, `vietnamese_mfa` 3.0.0, đúng image và
+  model `make spans` dùng, model chép từ cache của nó): cả bản ghi và chữ của từng dòng vào, chuẩn hoá bằng chính
+  `srpipe.lang.normalize`, căn một lần, mốc từng từ ra theo dòng.
+- **Bỏ dòng không phải lời.**
+  - Dòng chỉ có từ đệm (`asr_service.fillers`) hay token không phải chữ (`<…>`) thì bỏ: Zipformer ra đúng một từ như thế trên
+    đoạn im (§9 nói trên).
+  - Dòng có từ 3 từ mà nhiều hơn 8 từ mỗi giây trên khoảng của chính nó cũng bỏ. Lời đọc nhanh nhất đo được 3,9–5,0 từ mỗi giây,
+    câu Whisper bịa từ 10,6 tới 47,6 (`measurements/tts_engines.md` §8): luật ấy giữ cho model nào cũng vậy.
+  - Dòng bị bỏ không vào chữ, không vào mốc; số dòng bỏ ghi vào log của service.
 - **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2): `api` đọc WAV từ MinIO, gửi
   `asr`, rồi gửi chữ các dòng sang `align` và thay mốc từ bằng mốc căn, ghi `transcript` với `source` `ASR`, `model` là
   model nghe và model căn nối bằng `|`. `align` từ chối (chữ không khớp tiếng, như Whisper bịa câu) hay không chạy thì giữ
