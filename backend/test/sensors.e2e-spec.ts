@@ -117,4 +117,29 @@ describe("board C's sensor series (e2e)", () => {
     await report(board, 3, reading(305, 23, true, { stillS: -1 }));
     assert.equal(mqtt.refused("sensors"), before + 1);
   });
+
+  it("takes the fused place over the GPS fields when a report carries one, and refuses a place off its schema", async () => {
+    const place = {
+      hasFix: true,
+      latE7: 209737990,
+      lonE7: 1058420990,
+      accuracyDm: 27,
+      source: "FUSED",
+      motion: "WALK",
+      steps: 412,
+      courseDe1: 900,
+      courseAccDe1: 50,
+      camera: { pitchDe1: -35, rollDe1: 12, azimuthDe1: 915, azimuthAccDe1: 60 },
+    };
+    await report(board, 2, { ...reading(305, 24, true, { speedCmS: 130 }), place });
+    const row = await db.sensorReading.findFirstOrThrow({ where: { deviceId: board }, orderBy: { at: "desc" } });
+    assert.deepEqual(
+      [row.latE7, row.lonE7, row.accuracyDm, row.placeSource, row.motion, row.steps, row.stillS],
+      [209737990, 1058420990, 27, "FUSED", "WALK", 412, null],
+      "the fused place, not the GPS fix of the same report",
+    );
+    const before = mqtt.refused("sensors");
+    await report(board, 1, { ...reading(305, 25, true), place: { ...place, source: "GUESS" } });
+    assert.equal(mqtt.refused("sensors"), before + 1);
+  });
 });

@@ -276,7 +276,12 @@ export class CaptureIntake {
         await tx.capture.update({ where: { id: held.id }, data: { takenAt: time.at, clock: time.clock, listedAt: time.at } });
         return { id: held.id, made: false, ownerId: held.ownerId };
       }
-      const fix = sensors?.gps.hasFix ? { latE7: sensors.gps.latE7, lonE7: sensors.gps.lonE7 } : {};
+      // The record's place is where the board was at the shutter (KEHOACH 3.20); older firmware sends gps only.
+      const fix = sensors?.place?.hasFix
+        ? { latE7: sensors.place.latE7, lonE7: sensors.place.lonE7, placeAccuracyDm: sensors.place.accuracyDm }
+        : sensors?.gps.hasFix
+          ? { latE7: sensors.gps.latE7, lonE7: sensors.gps.lonE7 }
+          : {};
       // A capture sent late from the card goes to whoever owned the board when it was taken (KEHOACH 10.7); a board
       // never handed over has had its owner all along.
       const owned =

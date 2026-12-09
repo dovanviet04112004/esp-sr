@@ -46,21 +46,27 @@ export class SensorsService {
     if (device?.status !== "ACTIVE") {
       return;
     }
-    const { gps, ir, motion, adc } = message.payload;
+    const { gps, place, ir, motion, adc } = message.payload;
+    // The fused place of KEHOACH 3.20 is where the board is when the report carries it; older firmware sends gps only.
+    const where = place ?? gps;
     await this.db.sensorReading.create({
       data: {
         deviceId: message.deviceId,
         at: message.receivedAt,
         ownerId: device.ownerId,
-        hasFix: gps?.hasFix ?? null,
-        latE7: gps?.latE7 ?? null,
-        lonE7: gps?.lonE7 ?? null,
+        hasFix: where?.hasFix ?? null,
+        latE7: where?.latE7 ?? null,
+        lonE7: where?.lonE7 ?? null,
         satellites: gps?.satellites ?? null,
         inView: gps?.inView ?? null,
         hdopE1: gps?.hdopE1 ?? null,
         antennaOpen: gps?.antennaOpen ?? null,
         speedCmS: gps?.speedCmS ?? null,
-        stillS: gps?.stillS ?? null,
+        stillS: where?.stillS ?? null,
+        accuracyDm: place?.accuracyDm ?? null,
+        placeSource: place?.source ?? null,
+        motion: place?.motion ?? null,
+        steps: place?.steps ?? null,
         irActive: ir?.active ?? null,
         irHits: ir ? BigInt(ir.hits) : null,
         accelMg: motion?.accelMg ?? [],

@@ -450,49 +450,51 @@ enum CaptureClock {
 /// One capture of board C, written once every part its record names is in the captures bucket (KEHOACH 10.5, 10.6).
 /// A card resend carries the same four key values; a name handed out again after a lost NVS differs in uptimeMs.
 model Capture {
-  id            String       @id @default(uuid())
-  deviceId      String
-  boot          BigInt
-  captureSeq    BigInt
-  uptimeMs      BigInt
-  mode          CaptureMode
-  takenAt       DateTime?
-  clock         CaptureClock
+  id              String       @id @default(uuid())
+  deviceId        String
+  boot            BigInt
+  captureSeq      BigInt
+  uptimeMs        BigInt
+  mode            CaptureMode
+  takenAt         DateTime?
+  clock           CaptureClock
   /// takenAt, else when the record came: the list's order and the day a filter reads
-  listedAt      DateTime
-  late          Boolean
-  imageBytes    Int
-  imageKey      String?
-  imageSha256   String?
-  noteBytes     Int
-  noteMs        Int
-  noteDropped   Int
-  noteKey       String?
-  noteSha256    String?
+  listedAt        DateTime
+  late            Boolean
+  imageBytes      Int
+  imageKey        String?
+  imageSha256     String?
+  noteBytes       Int
+  noteMs          Int
+  noteDropped     Int
+  noteKey         String?
+  noteSha256      String?
   /// The note's words, for search; null until the transcribe queue hears them (KEHOACH 10.8)
-  noteText      String?
+  noteText        String?
   /// The note's words timed to the millisecond, as contracts/schema/transcript.schema.json lays them out
-  transcript    Json?
+  transcript      Json?
   /// The picture detect ran on, which the boxes' pixels belong to; null when detect did not run
-  width         Int?
-  height        Int?
-  detectMs      Int?
+  width           Int?
+  height          Int?
+  detectMs        Int?
   /// The vision image that ran detect, as the board reports it; null when detect did not run or the version is not known
-  visionVersion String?
-  sensors       Json?
+  visionVersion   String?
+  sensors         Json?
   /// Whether the picture passed the check of KEHOACH 3.19; null when the board did not score it
-  qualityOk     Boolean?
+  qualityOk       Boolean?
   /// The check as the record carries it: reasons in the rules' order and the numbers, contracts/schema/quality.schema.json
-  quality       Json?
-  latE7         Int?
-  lonE7         Int?
-  receivedAt    DateTime
+  quality         Json?
+  latE7           Int?
+  lonE7           Int?
+  /// Radius in dm holding 68 % of the place's error when the record carried the fused place (KEHOACH 3.20)
+  placeAccuracyDm Int?
+  receivedAt      DateTime
   /// The board's owner when the record came; a USER sees only records that carry them (KEHOACH 10.7)
-  ownerId       String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  device        Device       @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
-  detections    Detection[]
+  ownerId         String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  device          Device       @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  detections      Detection[]
 
   @@unique([deviceId, boot, captureSeq, uptimeMs])
   @@index([listedAt, id])
@@ -547,6 +549,23 @@ model CaptureArrival {
 enum BoardFileKind {
   NAV
   TRACK
+}
+
+/// What backs a board's place: a recent fix, steps since one, or the GPS alone without an IMU (KEHOACH 3.20).
+enum PlaceSource {
+  FUSED
+  STEPS
+  GPS
+}
+
+/// The wearer's motion state of KEHOACH 3.20.
+enum Motion {
+  STILL
+  STAND
+  WALK
+  RUN
+  RIDE
+  MOVE
 }
 
 /// One closed card file a board sent over up/file, kept in the boardfiles bucket under its own content (KEHOACH 3.20).
@@ -1023,7 +1042,7 @@ model DatasetItem {
 /// One up/sensors report of a board taken in, every report_s of contracts/vision.yaml, timed by its arrival (KEHOACH 10.5).
 /// Partitioned by month of at, kept SENSOR_KEEP_DAYS.
 model SensorReading {
-  id          BigInt   @default(autoincrement())
+  id          BigInt       @default(autoincrement())
   deviceId    String
   at          DateTime
   hasFix      Boolean?
@@ -1037,6 +1056,12 @@ model SensorReading {
   speedCmS    Int?
   /// Seconds the board has held its place; null while it moves or has no fix (KEHOACH 3.19)
   stillS      Int?
+  /// The fused place of KEHOACH 3.20 when the report carried one: radius holding 68 % of its error, in dm
+  accuracyDm  Int?
+  placeSource PlaceSource?
+  motion      Motion?
+  /// Steps since the board started
+  steps       Int?
   irActive    Boolean?
   /// Hits the IR sensor counted since the board started, as up/sensors carries them
   irHits      BigInt?
@@ -1046,7 +1071,7 @@ model SensorReading {
   adcMv       Int[]
   /// The board's owner when the record came; a USER sees only records that carry them (KEHOACH 10.7)
   ownerId     String?
-  device      Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  device      Device       @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
   @@id([id, at])
   @@index([deviceId, at])

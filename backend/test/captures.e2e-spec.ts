@@ -287,6 +287,19 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       assert.equal(feeds.filter((one) => one.feed === "capture" && one.deviceId === boards.mine).length, 1);
     });
 
+    it("places a capture where the record's fused place says it was, with its accuracy, before the GPS fix", async () => {
+      const name = fresh();
+      for (const body of chunksOf(PICTURE, [300, 300, 168], { seq: name.seq })) {
+        assert.equal(await up(boards.mine, "image", body), true);
+      }
+      const place = { hasFix: true, latE7: 210285123, lonE7: 1058542456, accuracyDm: 19, source: "FUSED" as const };
+      const sensors = { ...sensorsOf(boards.mine), place };
+      await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq }, { sensors }), RX);
+      const [capture] = (await capturesOf(boards.mine)).filter((one) => one.captureSeq === BigInt(name.seq));
+      assert.ok(capture);
+      assert.deepEqual([capture.latE7, capture.lonE7, capture.placeAccuracyDm], [210285123, 1058542456, 19]);
+    });
+
     it("acks a capture whose record came first once its picture lands, and the same chunks twice change nothing", async () => {
       const name = fresh();
       await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq }), RX);
