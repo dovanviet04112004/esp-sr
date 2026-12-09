@@ -1086,6 +1086,18 @@ journal: ## Ask the one board online (or DEVICE=<deviceId>) for a "ghi nh·∫≠t k√
 vision-live: ## Board C's preview on a local page, with a sharpness figure for setting the lens by hand: DEVICE=<deviceId>
 	cd host && uv run python -m srhost.vision --device "$(DEVICE)" --live
 
+nav-log: ## Board C's raw positioning log to its card for MIN minutes, 0 stops it, sent home file by file: DEVICE=<deviceId> MIN= (KEHOACH 3.20)
+	cd host && uv run python -m srhost.nav --device "$(DEVICE)" --minutes "$(MIN)"
+
+# mc of the minio-init service copies the bucket, so this machine never holds MinIO's keys (KEHOACH 3.20).
+nav-pull: ## Copy the raw positioning logs a board sent home to <data root>/raw/nav/<deviceId>/: DEVICE=<deviceId>
+	@[ -n "$(DEVICE)" ] || { echo "say DEVICE=<deviceId>"; exit 1; }
+	@[ -n "$(DATA_ROOT)" ] || { echo "host/.env names no SRPIPE_DATA_ROOT"; exit 1; }
+	mkdir -p "$(DATA_ROOT)/raw/nav/$(DEVICE)"
+	cd deploy && docker compose --profile init run --rm --entrypoint sh -v "$(DATA_ROOT)/raw/nav/$(DEVICE)":/out minio-init -c \
+	  'mc alias set sr "$${MINIO_ENDPOINT:-http://minio:9000}" "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null && \
+	   mc mirror --overwrite "sr/boardfiles/$(DEVICE)/NAV" /out'
+
 commands: ## Send a command set to one board, retained, and show its answer: DEVICE=<deviceId> SET=<file.json> [CLEAR=1]
 	cd host && uv run python -m srhost.commands --device "$(DEVICE)" $(if $(CLEAR),--clear,"$(abspath $(SET))")
 
