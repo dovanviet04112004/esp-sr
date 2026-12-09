@@ -6291,6 +6291,10 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   vào, chuẩn hoá bằng chính `srpipe.lang.normalize`, căn một lần, mốc từng từ ra theo dòng. Mốc từ của Whisper sụp được
   (`measurements/tts_engines.md` §7: 11/14 từ một ghi chú cùng một mốc), nên Whisper chỉ cho chữ và cách chia dòng; mốc là
   mốc căn.
+- **Bỏ câu Whisper bịa.** `asr` bỏ đoạn nào có từ 3 từ mà nhiều hơn 8 từ mỗi giây trên khoảng của chính đoạn ấy: lời đọc nhanh
+  nhất đo được 3,9–5,0 từ mỗi giây, câu Whisper bịa từ 10,6 tới 47,6 (`measurements/tts_engines.md` §8). Ba thước của Whisper
+  (`no_speech_prob`, `avg_logprob`, `compression_ratio`) và `hallucination_silence_threshold` không tách được hai loại trên lời
+  ghi chú thật, nên không dùng. Đoạn bị bỏ không vào chữ, không vào mốc; số đoạn bỏ ghi vào log của service.
 - **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2): `api` đọc WAV từ MinIO, gửi
   `asr`, rồi gửi chữ các dòng sang `align` và thay mốc từ bằng mốc căn, ghi `transcript` với `source` `ASR`, `model` là
   model nghe và model căn nối bằng `|`. `align` từ chối (chữ không khớp tiếng, như Whisper bịa câu) hay không chạy thì giữ

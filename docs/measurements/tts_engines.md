@@ -200,3 +200,25 @@ chữ không khớp tiếng (KẾ HOẠCH §10.8).
 
 2/5 căn được; 3/5 bị từ chối giữ mốc của Whisper. Hai trong ba ca từ chối có số từ không thể nói kịp (25 từ trong 2,5 s, 41 từ
 trong 7 s), nên chữ là Whisper bịa; ca 7,0 s / 16 từ chưa biết vì sao, cần người nghe lại (sửa chữ rồi căn lại sẽ trả lời).
+
+## 8. Câu Whisper bịa trong lời ghi chú: đo trên 17 lời thật (09/12)
+
+Chủ repo thấy lời ghi chú 4,1 s chỉ đếm "một hai… mười" mà phụ đề có thêm dòng "nhiều bức tranh triển vọng của người dân…
+đường nguyễn minh thiên… giao thông", 32 từ trong 3,10–4,12 s. Cả 17 lời ghi chú của board C (122 s) cho chạy lại qua đúng
+image `sr-asr` (PhoWhisper-large CTranslate2 int8, beam 5, lọc VAD, `word_timestamps`, không nối chữ lời trước), in từng đoạn.
+
+| Loại đoạn | Số đoạn | Từ mỗi giây trên khoảng của đoạn | `avg_logprob` | `no_speech_prob` |
+|---|---|---|---|---|
+| Lời thật (đếm số, câu ngắn chủ repo nói) | 9 | 1,2–5,0 | −0,11 … −0,81 | 0 |
+| Câu bịa: tin tức nghe như báo, không có trong tiếng | 7 | 10,6–47,6 | −0,54 … −0,73 | 0 |
+| Chưa rõ: 16 từ trong 2,8 s, câu kiểu tin tức | 1 | 5,7 | −0,72 | 0 |
+
+- Câu bịa có ở 6/17 lời ghi chú, thường nối sau phần đếm số hay lấp khoảng lặng cuối. 4/17 lời không ra chữ nào (VAD thấy 0 s
+  tiếng nói).
+- `hallucination_silence_threshold` của faster-whisper 1.2.1 không giúp: ở 1,0 s mọi đoạn y nguyên; ở 0,5 s đúng một câu bịa
+  đổi thành câu bịa khác (14 từ trong 1,02 s).
+- `no_speech_prob` bằng 0 ở mọi đoạn, `compression_ratio` 0,5–1,84 trùng nhau giữa hai loại, `avg_logprob` chồng lên nhau
+  (lời thật xuống −0,81, câu bịa lên −0,54): ba thước của Whisper không tách được.
+- Tốc độ tách sạch: lời đọc nhanh nhất đo được (đếm số) 3,9–5,0 từ mỗi giây, câu bịa từ 10,6. Ngưỡng 8 từ mỗi giây, chỉ xét
+  đoạn từ 3 từ (một từ lẻ có khoảng ngắn vẫn là lời thật), bỏ cả 7 câu bịa và giữ cả 9 đoạn thật (KẾ HOẠCH §10.8).
+- Mốc từ không dùng làm thước: lời thật 10,8 s ở §7 có 11/14 từ cùng một mốc.
