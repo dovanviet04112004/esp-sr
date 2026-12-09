@@ -100,12 +100,12 @@ nav: # the helmet camera's place from its GPS and its MPU-6500 (KEHOACH 3.20)
     ride_course_deg: 30 # along the GPS course within this
     stride_max_cm: 220 # GPS speed over cadence past this: the steps are a vehicle's shaking
     ride_end_s: 10 # slower than ride_cm_s this long ends a ride
-    move_m: 8 # no gait, not still, and the medians of the fixes' two ends this far apart...
+    move_m: 5 # no gait, not still, and the medians of the fixes' two ends this far apart...
     move_s: 10 # ...within this: carried or pushed
     move_cm_s: 80 # and the median GPS speed from this, along the way they went: a window's fake speeds point anywhere
   fuse: # the position EKF (KEHOACH 3.20)
     origin_km: 20 # the tangent plane moves its origin past this
-    lag_ms: 1500 # events wait this long so every RMC lands at its own time
+    lag_ms: 3000 # events wait this long: every RMC lands at its own time, a gait's first steps too
     fix_latency_ms: 300 # an RMC's epoch before the board has a clock: heard less this
     history_s: 10 # the lagged states kept for a capture's place
     step_len_sigma_pct: 10
@@ -113,7 +113,8 @@ nav: # the helmet camera's place from its GPS and its MPU-6500 (KEHOACH 3.20)
     scale_rw_pct: 1 # the step scale's random walk per step
     yaw_rw_dps: 0.1 # heading random walk, deg/s per root second
     yaw_bias_rw_dps: 0.002 # its bias's random walk, deg/s per root second
-    yaw_bias_sigma0_dps: 3.0 # the bias left after a still stretch, at start
+    yaw_bias_sigma0_dps: 3.0 # the vertical bias left at start, before any still stretch
+    yaw_bias_still_dps: 0.05 # and after one: the attitude has learnt it to this
     head_tau_s: 3.0 # the head offset returns to the walking direction this fast
     head_sigma_deg: 30 # and spreads this far from it
     ride_accel_cm_s2: 200
@@ -131,7 +132,12 @@ nav: # the helmet camera's place from its GPS and its MPU-6500 (KEHOACH 3.20)
     gate_chi2_e1: 138 # 99.9 % of a 2-dimensional chi-square, times 10: positions
     gate1_chi2_e1: 108 # 99.9 % of a 1-dimensional one: a course, a speed, an altitude
     nis_alpha: 0.1 # weight of each fix in the running mean of its normalised innovation
+    nis_scale_min: 0.25 # and shrink to this share of it under an open sky
     nis_scale_max: 25 # the GPS noise may grow to this many times its nominal variance
+    fake_speed_cm_s: 20 # RMS GPS speed at rest that leaves the slow error's variance nominal; it grows in step
+    velocity_fixes: 3 # fixes in a row on one course make the GPS velocity steady enough to carry the place
+    gap_yaw_dps: 90 # the head may have turned this fast while IMU samples were lost
+    clip_yaw_deg: 5 # a gyro sample at full scale may hide this much turn
     reinit_count: 5 # rejected fixes in a row, close together, move the place to them
     reinit_s: 10
     lost_m: 100 # past this accuracy, or this long without a kept fix, no place
@@ -143,6 +149,22 @@ nav: # the helmet camera's place from its GPS and its MPU-6500 (KEHOACH 3.20)
     up: [0, -1, 0] # the top of its pictures
     pitch_max_deg: 60 # past this up or down, no azimuth
     azimuth_sigma_max_deg: 30
+  accept: # the levels dsp_nav reaches on the scenes, then on the owner's walks (KEHOACH 3.20)
+    false_moves: 0 # moving named while a resting scene rests, two hours included
+    photo_margin_cm: 50 # photos at stops, on average, lie within this of the error of their stops' GPS means
+    start_steps: 4 # a walk is named by this step
+    stop_s: 2.0 # a stop is named within this
+    look_bend_cm: 200 # looking around ±60° while walking moves the track at most this
+    outage_s: 60 # an outage this long or longer while walking...
+    outage_drift_pct: 5 # ...adds at most this share of the distance walked to the error
+    ride_s: 5 # RIDE is named within this once the GPS speed passes motion.ride_cm_s
+    ride_steps: 0 # steps counted on a vehicle
+    r68_min_pct: 55 # share of the placed seconds, scenes pooled, whose error lies inside the reported 68 % radius
+    r68_max_pct: 80
+    r68_min_s: 3600 # placed seconds, all scenes pooled, needed to judge that share
+    heading_s: 60 # started while walking: from this on the camera's azimuth...
+    heading_deg: 15 # ...is off at most this, p95
+    steps_pct: 3 # steps found against the steps taken
   imu:
     rate_hz: 100
     lowpass_hz: 41 # the chip's DLPF for both sensors
