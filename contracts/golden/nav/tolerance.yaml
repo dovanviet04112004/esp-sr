@@ -1,0 +1,20 @@
+# C dsp_nav against srpipe.dsp.nav (KEHOACH 3.20, E15-T51). The mirror's EKF sums in index order and
+# takes its transcendentals in double, as fuse.c does, so on the host every figure matches bit for bit; the board's
+# libm may move a double sin or exp by one unit in its last place. Decisions match exactly; case_neg_* steps 1 cm
+# longer.
+tensors:
+  decide:
+    max_abs: 0.0
+    min_snr_db: 0.0
+  place:
+    max_abs: 1.0
+    min_snr_db: 60.0
+  figures:
+    max_abs: 1.0e-3
+    min_snr_db: 80.0
+  stop_count:
+    max_abs: 0.0
+    min_snr_db: 0.0
+  stops:
+    max_abs: 2.0
+    min_snr_db: 60.0
