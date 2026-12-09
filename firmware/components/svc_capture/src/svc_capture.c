@@ -124,6 +124,10 @@ static void fill_record(const svc_vision_capture_t *capture, uint32_t started_ms
         s_record->detections = *shot->found;
         s_record->has_detections = true;
     }
+    if (shot->quality != NULL) {
+        s_record->quality = *shot->quality;
+        s_record->has_quality = true;
+    }
     s_record->has_sensors = s_cfg.sensors != NULL && s_cfg.sensors(&s_record->sensors);
 }
 
@@ -142,7 +146,9 @@ void svc_capture_keep(const svc_vision_capture_t *capture)
         }
     } else if (capture->mode == APP_VISION_JOURNAL) {
         note = journal(capture->seq, &shot);
-        beep(note.saved && (shot.saved || shot.sent) ? APP_TONE_DONE : APP_TONE_FAIL);
+        const bool falls_short = shot.quality != NULL && !shot.quality->ok;
+        beep(note.saved && (shot.saved || shot.sent) ? (falls_short ? APP_TONE_RETAKE : APP_TONE_DONE)
+                                                     : APP_TONE_FAIL);
     } else {
         shot = svc_vision_shoot(capture->seq, true);
     }

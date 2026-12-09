@@ -20,6 +20,7 @@
 #include "gen_payload.h"
 #include "gen_vision.h"
 #include "net_mqtt.h"
+#include "svc_vision/quality.h"
 
 #define PATH_BYTES 32
 #define RGB_BYTES_PER_PIXEL 3
@@ -35,6 +36,23 @@
 _Static_assert(DECODED_WIDTH % SCALE_STEP_PIXELS == 0 && DECODED_HEIGHT % SCALE_STEP_PIXELS == 0,
                "esp_new_jpeg scales to multiples of 8");
 _Static_assert(GEN_VISION_TURN_DEG == 90, "decode_picture and kExifTurn say a quarter turn clockwise");
+_Static_assert(SVC_VISION_QUALITY_DARK == 1u << QUALITY_REASONS_DARK &&
+                   SVC_VISION_QUALITY_BRIGHT == 1u << QUALITY_REASONS_BRIGHT &&
+                   SVC_VISION_QUALITY_BLURRY == 1u << QUALITY_REASONS_BLURRY &&
+                   SVC_VISION_QUALITY_NOTHING == 1u << QUALITY_REASONS_NOTHING &&
+                   SVC_VISION_QUALITY_SMALL == 1u << QUALITY_REASONS_SMALL &&
+                   SVC_VISION_QUALITY_CUT == 1u << QUALITY_REASONS_CUT,
+               "a reason's bit is its place in quality.schema.json");
+
+static const svc_vision_quality_limits_t kQualityLimits = {
+    .dark_mean_max = GEN_VISION_QUALITY_DARK_MEAN_MAX,
+    .bright_level = GEN_VISION_QUALITY_BRIGHT_LEVEL,
+    .bright_share_max_permille = GEN_VISION_QUALITY_BRIGHT_SHARE_MAX_PERMILLE,
+    .sharp_min = GEN_VISION_QUALITY_SHARP_MIN,
+    .small_area_min_permille = GEN_VISION_QUALITY_SMALL_AREA_MIN_PERMILLE,
+    .edge_px = GEN_VISION_QUALITY_EDGE_PX,
+    .cut_area_max_permille = GEN_VISION_QUALITY_CUT_AREA_MAX_PERMILLE,
+};
 
 // APP1 with one EXIF tag, Orientation 6: viewers stand the file up, no recompression (KEHOACH 3.19).
 static const uint8_t kExifTurn[] = {0xFF, 0xE1, 0x00, 0x22, 'E', 'x', 'i', 'f', 0,    0,    'I', 'I',
@@ -47,6 +65,9 @@ static svc_vision_config_t s_cfg;
 static uint8_t *s_rgb;
 static ai_engine_box_t *s_boxes;
 static detections_t *s_found;
+static uint8_t *s_luma;
+static svc_vision_quality_box_t *s_corners;
+static quality_t s_quality;
 static bool s_ready;
 static uint32_t s_seq;
 static uint32_t s_events_lost;
@@ -63,6 +84,9 @@ esp_err_t svc_vision_init(const svc_vision_config_t *cfg)
     s_rgb = heap_caps_aligned_alloc(RGB_ALIGN_BYTES, RGB_BYTES, MALLOC_CAP_SPIRAM);
     s_boxes = heap_caps_malloc(GEN_VISION_BOXES_MAX * sizeof(*s_boxes), MALLOC_CAP_SPIRAM);
     s_found = heap_caps_malloc(sizeof(*s_found), MALLOC_CAP_SPIRAM);
+    // Without these the pictures go on unscored (KEHOACH 3.19).
+    s_luma = heap_caps_malloc(svc_vision_quality_workspace_bytes(UPRIGHT_WIDTH), MALLOC_CAP_SPIRAM);
+    s_corners = heap_caps_malloc(GEN_VISION_BOXES_MAX * sizeof(*s_corners), MALLOC_CAP_SPIRAM);
     s_ready = s_rgb != NULL && s_boxes != NULL && s_found != NULL;
     return s_ready ? ESP_OK : ESP_ERR_NO_MEM;
 }
@@ -189,16 +213,54 @@ static void beep(app_tone_t tone)
     }
 }
 
-static bool detect_picture(const drv_camera_frame_t *frame, uint32_t seq, bool *reported)
+static bool detect_picture(const drv_camera_frame_t *frame, uint32_t seq, bool *reported, bool *decoded)
 {
     *reported = false;
     esp_err_t err = decode_picture(frame);
+    *decoded = err == ESP_OK;
     if (err == ESP_OK) { err = detect_and_send(seq, reported); }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "detect: %s", esp_err_to_name(err));
         raise_error(APP_CODE_DETECT_FAIL);
     }
     return err == ESP_OK;
+}
+
+static const quality_t *score_picture(bool detected)
+{
+    const size_t found = detected ? s_found->boxes_count : 0;
+    if (s_corners == NULL) { return NULL; }
+    for (size_t i = 0; i < found; ++i) {
+        s_corners[i] = (svc_vision_quality_box_t){
+            .x1 = s_found->boxes[i].x1,
+            .y1 = s_found->boxes[i].y1,
+            .x2 = s_found->boxes[i].x2,
+            .y2 = s_found->boxes[i].y2,
+        };
+    }
+    svc_vision_quality_t got;
+    if (!svc_vision_quality_check(s_rgb, UPRIGHT_WIDTH, UPRIGHT_HEIGHT, s_corners, found, detected,
+                                  &kQualityLimits, s_luma, svc_vision_quality_workspace_bytes(UPRIGHT_WIDTH),
+                                  &got)) {
+        return NULL;
+    }
+    s_quality = (quality_t){
+        .ok = got.reasons == 0,
+        .brightness = got.brightness,
+        .bright_permille = got.bright_permille,
+        .sharpness = got.sharpness,
+        .main_permille = got.main_permille < 0 ? 0 : (uint16_t)got.main_permille,
+        .has_main_permille = got.main_permille >= 0,
+    };
+    for (int k = 0; k < QUALITY_REASONS_COUNT; ++k) {
+        if (got.reasons & (1u << k)) { s_quality.reasons[s_quality.reasons_count++] = (quality_reasons_t)k; }
+    }
+    return &s_quality;
+}
+
+static app_tone_t done_tone(const svc_vision_shot_t *shot)
+{
+    return shot->quality != NULL && !shot->quality->ok ? APP_TONE_RETAKE : APP_TONE_DONE;
 }
 
 static esp_err_t take_picture(drv_camera_frame_t *frame)
@@ -244,25 +306,27 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool sounds)
     }
     const int64_t shot_us = esp_timer_get_time();
     bool reported = false;
-    const bool answered = detect_picture(&frame, seq, &reported);
+    bool decoded = false;
+    const bool answered = detect_picture(&frame, seq, &reported, &decoded);
     shot.found = answered && s_found->capture_seq == seq ? s_found : NULL;
+    shot.quality = decoded ? score_picture(shot.found != NULL) : NULL;
     // Boxes unsent but found: the tone waits to learn whether the picture reaches a place (KEHOACH 3.19).
     bool toned = sounds && (reported || !answered);
-    if (toned) { beep(answered ? APP_TONE_DONE : APP_TONE_FAIL); }
+    if (toned) { beep(answered ? done_tone(&shot) : APP_TONE_FAIL); }
     const int64_t detected_us = esp_timer_get_time();
     const esp_err_t sent = send_frame(&frame, seq, GEN_VISION_CHUNK_FLAG_FULL);
     if (sent != ESP_OK && sent != ESP_ERR_INVALID_STATE) {
         ESP_LOGW(TAG, "picture not sent: %s", esp_err_to_name(sent));
     }
     if (sounds && !toned && sent == ESP_OK) {
-        beep(APP_TONE_DONE);
+        beep(done_tone(&shot));
         toned = true;
     }
     const int64_t sent_us = esp_timer_get_time();
     shot.bytes = (uint32_t)frame.bytes;
     shot.sent = sent == ESP_OK;
     shot.saved = keep_on_card(&frame, seq);
-    if (sounds && !toned) { beep(shot.saved ? APP_TONE_DONE : APP_TONE_FAIL); }
+    if (sounds && !toned) { beep(shot.saved ? done_tone(&shot) : APP_TONE_FAIL); }
     app_event_t event = {
         .kind = APP_EVT_CAPTURE,
         .doa_deg = -1,
@@ -275,9 +339,12 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool sounds)
     drv_camera_release(&frame);
     ESP_LOGI(TAG,
              "B%" PRIu32 "/%06" PRIu32
-             ": %u bytes at quality %u, shot %lld ms, detect %lld ms, sent %lld ms, "
-             "card %lld ms",
+             ": %u bytes at quality %u, luma %d, sharpness %ld, short of %u, shot %lld ms, detect %lld ms, "
+             "sent %lld ms, card %lld ms",
              s_cfg.boot, seq, (unsigned)shot.bytes, (unsigned)frame.quality,
+             shot.quality != NULL ? shot.quality->brightness : -1,
+             shot.quality != NULL ? (long)shot.quality->sharpness : -1L,
+             shot.quality != NULL ? (unsigned)shot.quality->reasons_count : 0u,
              (shot_us - started_us) / US_PER_MS, (detected_us - shot_us) / US_PER_MS,
              (sent_us - detected_us) / US_PER_MS, (esp_timer_get_time() - sent_us) / US_PER_MS);
     return shot;

@@ -35,8 +35,10 @@ typedef struct {
 } tone_t;
 
 static const tone_t kTones[] = {
-    [APP_TONE_NONE] = {0, 0, 0, 0},  [APP_TONE_WAKE] = GEN_TONE_WAKE, [APP_TONE_COMMAND] = GEN_TONE_COMMAND,
-    [APP_TONE_DONE] = GEN_TONE_DONE, [APP_TONE_FAIL] = GEN_TONE_FAIL, [APP_TONE_TEST] = GEN_TONE_TEST,
+    [APP_TONE_NONE] = {0, 0, 0, 0},        [APP_TONE_WAKE] = GEN_TONE_WAKE,
+    [APP_TONE_COMMAND] = GEN_TONE_COMMAND, [APP_TONE_DONE] = GEN_TONE_DONE,
+    [APP_TONE_FAIL] = GEN_TONE_FAIL,       [APP_TONE_TEST] = GEN_TONE_TEST,
+    [APP_TONE_RETAKE] = GEN_TONE_RETAKE,
 };
 
 static const char *TAG = "svc_speak";

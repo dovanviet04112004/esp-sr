@@ -33,10 +33,11 @@ typedef struct {
 } svc_vision_capture_t;
 
 typedef struct {
-    detections_t *found; // until the next request; NULL: detect did not run
-    uint32_t bytes;      // the picture's; 0 when none came
-    bool sent;           // every chunk reached the outbox
-    bool saved;          // the card holds it
+    detections_t *found;      // until the next request; NULL: detect did not run
+    const quality_t *quality; // until the next request; NULL: not scored
+    uint32_t bytes;           // the picture's; 0 when none came
+    bool sent;                // every chunk reached the outbox
+    bool saved;               // the card holds it
 } svc_vision_shot_t;
 
 /** Take the buffers; drv_camera and drv_sd come up first, a card may be missing.
