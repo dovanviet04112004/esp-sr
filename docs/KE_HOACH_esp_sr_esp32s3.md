@@ -5628,8 +5628,10 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
    App cứu hộ báo lại `up/status` sau mỗi lần thử, với kết quả của lần ấy ở `lastOtaResult`, và mỗi `NET_OTA_PROGRESS_PCT`
    (10) phần trăm ảnh đã ghi, ở `otaProgressPct` (chủ repo 07/12): máy chủ thấy board tải tới đâu và lần thử hỏng vì gì ngay
    lúc ấy, không đợi board nối lại.
-5. **Rollback:** firmware mới khởi động ở trạng thái chờ xác nhận. `main/app_ota.c` chỉ xác nhận sau khi Wi-Fi và MQTT
-   nối được và ảnh model nạp xong, rồi xoá yêu cầu. Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`.
+5. **Rollback:** firmware mới khởi động ở trạng thái chờ xác nhận. `main/app_ota.c` chỉ xác nhận khi Wi-Fi và MQTT nối
+   được, ảnh model nạp xong và máy đã chạy `CONFIG_APP_OTA_SETTLE_S` giây (mặc định 30, như `OTA_SETTLE_MS` của face
+   attendance), rồi xoá yêu cầu. Bản sập vài giây sau khi có mạng vì thế vẫn quay về: 0.1.17 tự xác nhận lúc ~8 s rồi sập lặp ở
+   bản GPS đầu tiên (`measurements/board_c.md` §4.34). Chưa xác nhận mà khởi động lại thì bootloader quay về `factory`.
    App cứu hộ thấy `ota_0` bị bỏ thì ghi kết quả `ROLLED_BACK` trước khi nối MQTT, nên `up/status` của nó mang kết quả
    ấy, rồi xoá yêu cầu và chờ `down/ota` mới. Hết
    `NET_OTA_APP_RETRY_S` giây (mặc định 300) mà không có `down/ota`, nó khởi động lại `ota_0` nếu ảnh ở đó còn đúng.
