@@ -52,6 +52,8 @@ struct dsp_nav_s {
     nav_steps_t steps;
     nav_motion_t motion;
     nav_fuse_t fuse;
+    nav_fuse_t ahead; // place_now's replay, off the task stack
+    nav_update_scratch_t scratch;
     double lag_s;
     double tick_s;
     double sample_s;
@@ -283,15 +285,16 @@ static void settle(dsp_nav_t *nav, double until_s)
 
 static void place_now(dsp_nav_t *nav, double now_s, dsp_nav_place_t *out)
 {
-    nav_fuse_t ahead = nav->fuse;
+    nav_fuse_t *ahead = &nav->ahead;
+    *ahead = nav->fuse;
     for (int i = 0; i < nav->events_n; i++) {
         if (nav->events[i].kind != EV_FIX && nav->events[i].t_s <= now_s) {
-            apply(nav, &ahead, &nav->events[i], false);
+            apply(nav, ahead, &nav->events[i], false);
         }
     }
     float pitch, roll;
     nav_camera_angles(nav->up, &pitch, &roll);
-    report(nav, &ahead, now_s, nav->state, true, nav->state_since, pitch, roll, out);
+    report(nav, ahead, now_s, nav->state, true, nav->state_since, pitch, roll, out);
 }
 
 static void tick(dsp_nav_t *nav, double t_s)
@@ -338,6 +341,7 @@ esp_err_t dsp_nav_init(dsp_nav_t **out, uint16_t accel_lsb_per_g, uint16_t gyro_
     nav_steps_init(&nav->steps);
     nav_motion_init(&nav->motion);
     nav_fuse_init(&nav->fuse);
+    nav->fuse.scratch = &nav->scratch;
     nav->lag_s = GEN_VISION_NAV_FUSE_LAG_MS / 1000.0;
     nav->tick_s = GEN_VISION_NAV_TICK_MS / 1000.0;
     nav->sample_s = 1.0 / GEN_VISION_NAV_IMU_RATE_HZ;

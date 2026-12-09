@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "dsp_nav.h"
+#include "gen_vision.h"
 
 #define NAV_STATES 9
 #define NAV_E 0
@@ -26,9 +27,10 @@
 #define NAV_MOTION_FIXES 32 // fixes the motion state keeps: ~12 at 1 Hz
 #define NAV_RECENT_MAX 8    // nav.fuse.velocity_fixes at most
 #define NAV_REJECTED_MAX 32 // refused fixes within nav.fuse.reinit_s
-#define NAV_EVENTS_MAX 256  // events waiting out the lag
-#define NAV_HISTORY_MAX 128 // nav.fuse.history_s of ticks, plus one
-#define NAV_STOPS_MAX 8     // closed stops not yet taken
+#define NAV_EVENTS_MAX 128  // lag's worst: 30 ticks, 16 steps, 4 fixes, 60 gaps
+#define NAV_HISTORY_MAX (GEN_VISION_NAV_FUSE_HISTORY_S * 1000 / GEN_VISION_NAV_TICK_MS + 1)
+#define NAV_STOPS_MAX 8       // closed stops not yet taken
+#define NAV_UPDATE_ROWS_MAX 2 // rows of one measurement: east, north
 
 double nav_py_mod(double x, double y);
 double nav_wrap(double angle);
@@ -204,6 +206,19 @@ typedef struct {
 } nav_rejected_t;
 
 typedef struct {
+    float hp[NAV_UPDATE_ROWS_MAX * NAV_STATES];
+    float innov[NAV_UPDATE_ROWS_MAX * NAV_UPDATE_ROWS_MAX];
+    float inv[NAV_UPDATE_ROWS_MAX * NAV_UPDATE_ROWS_MAX];
+    float pht[NAV_STATES * NAV_UPDATE_ROWS_MAX];
+    float gain[NAV_STATES * NAV_UPDATE_ROWS_MAX];
+    float kr[NAV_STATES * NAV_UPDATE_ROWS_MAX];
+    float keep[NAV_STATES][NAV_STATES];
+    float left[NAV_STATES][NAV_STATES];
+    float full[NAV_STATES][NAV_STATES];
+    float spread[NAV_STATES][NAV_STATES];
+} nav_update_scratch_t;
+
+typedef struct {
     float step_len_sigma;
     float step_dir_sigma;
     float scale_rw;
@@ -271,6 +286,7 @@ typedef struct {
     bool has_velocity;
     double velocity[2];
     double velocity_age;
+    nav_update_scratch_t *scratch; // the update's matrices, off the task stack
 } nav_fuse_t;
 
 void nav_fuse_init(nav_fuse_t *f);

@@ -15,6 +15,7 @@
 #define SCALE_SIGMA0 0.15
 #define REINIT_COURSE_DEG 10.0
 #define POS_ROWS 2
+_Static_assert(POS_ROWS <= NAV_UPDATE_ROWS_MAX, "the update's scratch holds a position");
 
 typedef float mat_t[NAV_STATES][NAV_STATES];
 
@@ -167,7 +168,8 @@ static void inverse(const float *m, int n, float *out)
 static bool update(nav_fuse_t *f, const float *obs, int m, const float *y, const float *obs_var, float gate,
                    float *d2_out)
 {
-    float hp[POS_ROWS * NAV_STATES], innov[POS_ROWS * POS_ROWS], inv[POS_ROWS * POS_ROWS];
+    nav_update_scratch_t *s = f->scratch;
+    float *hp = s->hp, *innov = s->innov, *inv = s->inv;
     product(obs, m, NAV_STATES, &f->cov[0][0], NAV_STATES, false, NAV_STATES, hp);
     product(hp, m, NAV_STATES, obs, NAV_STATES, true, m, innov);
     for (int r = 0; r < m; r++) {
@@ -186,11 +188,13 @@ static bool update(nav_fuse_t *f, const float *obs, int m, const float *y, const
     }
     *d2_out = d2;
     if ((double)d2 > (double)gate) { return false; }
-    float pht[NAV_STATES * POS_ROWS], gain[NAV_STATES * POS_ROWS];
+    float *pht = s->pht, *gain = s->gain, *kr = s->kr;
     product(&f->cov[0][0], NAV_STATES, NAV_STATES, obs, NAV_STATES, true, m, pht);
     product(pht, NAV_STATES, m, inv, m, false, m, gain);
-    mat_t keep, left, full, spread;
-    float kr[NAV_STATES * POS_ROWS];
+    float(*keep)[NAV_STATES] = s->keep;
+    float(*left)[NAV_STATES] = s->left;
+    float(*full)[NAV_STATES] = s->full;
+    float(*spread)[NAV_STATES] = s->spread;
     for (int i = 0; i < NAV_STATES; i++) {
         float acc = 0.0f;
         for (int c = 0; c < m; c++) {
@@ -214,7 +218,7 @@ static bool update(nav_fuse_t *f, const float *obs, int m, const float *y, const
             full[i][j] = full[i][j] + spread[i][j];
         }
     }
-    symmetric(&full, &f->cov);
+    symmetric(&s->full, &f->cov);
     return true;
 }
 
