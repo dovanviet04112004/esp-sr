@@ -3284,17 +3284,33 @@ Thời gian và lịch sử:
     `place` khi có, không thì từ `gps` như firmware cũ.
 
 **Vết đi trên thẻ.** Board ghi `TRK/B<boot>/<n>.TRK`, nhị phân, khuôn ở `contracts/sensing.yaml` mục `nav.track`.
-- Mỗi điểm: giờ (UTC ms khi có giờ, không thì uptime), vĩ, kinh, độ chắc, độ cao, trạng thái, số bước.
-- Lúc đi: một điểm mỗi `nav.track.moving_s`. Lúc đứng: một điểm lúc bắt đầu, rồi mỗi `nav.track.still_s`.
-- Hết một lần đứng thì có một điểm đóng: lúc đầu, lúc cuối, vị trí và độ chắc cuối cùng của cả lần đứng.
-- Mỗi file dài nhất `nav.track.file_s`, hay hết khi khởi động lại. File đóng đi qua đường gửi file dưới đây.
-- `api` tách điểm vào bảng `TrackPoint`. Trang board không vẽ bản đồ (chủ repo 05/12). Vết hiện thành **Hành trình**, danh sách
-  chặng đứng, đi bộ, chạy, đi xe; mỗi chặng có giờ, thời lượng, quãng đường và số lần chụp.
+- Đầu file (magic, phiên bản, lượt chạy, số file, lúc mở), rồi các bản ghi nối nhau, mỗi bản ghi mở bằng đầu bản ghi của nhật
+  ký thô (loại, cỡ).
+- Bản ghi điểm: giờ `esp_timer` và giờ UTC (ms), vĩ, kinh, độ chắc, độ cao khi biết, trạng thái (chỉ số trong
+  `nav.track.motions`, `motion_lost` khi mất IMU), nguồn vị trí, số bước, cờ đang đi. Điểm lấy từ lần đọc mỗi giây của `do_task`,
+  cùng `place` với `up/sensors`, và chỉ khi `place.hasFix` và board đã có giờ: điểm không có giờ UTC không đặt được lên dòng
+  thời gian.
+- Lúc đi (cùng nghĩa "đi" của nhịp `up/sensors`): một điểm mỗi `nav.track.moving_s`. Lúc đứng: một điểm lúc bắt đầu, rồi mỗi
+  `nav.track.still_s`.
+- Bản ghi đóng một lần dừng, mỗi lần `dsp_nav_take_stop` trả một: lúc đầu và lúc cuối (UTC), vị trí và độ chắc của vị trí trễ
+  ngay trước khi lần dừng hết, đã gom mọi bản GPS của lần ấy.
+- `do_task` đẩy bản ghi qua `sb_trk` như nhật ký thô, `vet_task` ghi file và ghi xuống thẻ mỗi khi `sb_trk` lặng. Nhật ký thô chừa
+  `nav.track.reserve_bytes` của `sb_trk` cho vết: `sb_trk` gần đầy thì khối nhật ký thô bị bỏ trước.
+- Mỗi file dài nhất `nav.track.file_s`. Mở file thì đặt dấu `B<boot>_<n>.OPN` ở `nav.track.open`; đóng file thì dấu ấy thành dấu
+  chờ gửi ở `nav.track.pending`. Mất điện thì file đang ghi không kịp đóng: lần đầu `vet_task` chạy sau khởi động, nó đổi mọi dấu
+  `OPN` còn lại thành dấu chờ gửi, nên file của lần chạy trước hết ở chỗ nó dừng và đi như file đã đóng.
+- `api` tách bản ghi vào bảng `TrackPoint`; bản ghi đóng lần dừng thành một dòng loại `STOP` có thêm `stillFrom`, `stillTo`. Khoá
+  (`deviceId`, giờ, loại) nên gửi bù không nhân đôi. Trang board không vẽ bản đồ (chủ repo 05/12). Vết hiện thành **Hành trình**
+  của 24 giờ gần nhất, mới trước: danh sách chặng đứng, đi bộ, chạy, đi xe, di chuyển không bước; mỗi chặng có giờ, thời lượng,
+  quãng đường và số lần chụp.
+  - Chặng là các điểm liền nhau cùng loại; điểm mất IMU là chặng đứng hay di chuyển theo cờ đang đi của nó. Chặng đứng trùng một
+    dòng `STOP` lấy giờ và vị trí của dòng ấy.
   - Chặng đứng có link Google Maps tới chỗ đứng.
-  - Chặng đi có link chỉ đường Google Maps qua tối đa `nav.track.link_points` điểm của chặng.
+  - Chặng đi có link chỉ đường Google Maps qua tối đa `nav.track.link_points` điểm của chặng, chia đều.
   - Người xem bấm mới mở; trang không tải gì của dịch vụ ngoài.
-- **Chốt vị trí ảnh chụp lúc đứng:** gặp điểm đóng của một lần đứng, `api` đặt vị trí của mọi lần chụp của board trong
-  khoảng ấy về vị trí của điểm đóng, nếu độ chắc tốt hơn. Ảnh chụp lúc dừng lại vì vậy mang vị trí trung bình của cả lần dừng.
+- **Chốt vị trí ảnh chụp lúc đứng:** gặp dòng `STOP`, `api` đặt vị trí của mọi lần chụp của board có giờ chụp trong khoảng ấy về
+  vị trí của dòng ấy, nếu độ chắc tốt hơn (hay lần chụp chưa có độ chắc). Lần chụp tới sau dòng `STOP` (gửi bù) được xét như thế
+  lúc nhận. Ảnh chụp lúc dừng vì vậy mang vị trí trung bình của cả lần dừng.
 
 **Gửi file trên thẻ.**
 - `svc_outbox` gửi file như gửi ảnh: khúc nhị phân trên `up/file`, đầu khúc như khúc ảnh, `flags` mang loại file (`TRACK`,
@@ -5879,7 +5895,7 @@ của board qua `down/sample_result`.
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; toạ độ trong ảnh `width` × `height` của lần chụp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
 | `CaptureArrival` | `deviceId`, `boot`, `captureSeq`, loại (`IMAGE`, `NOTE`, `RECORD`); khoá MinIO, sha256 và cỡ của tệp, hay bản ghi và `uptimeMs` của nó; giờ nhận | những gì board đã gửi dưới một tên, mỗi loại bản mới nhất: tệp tới trước bản ghi, hay bản ghi tới trước tệp, nằm đây tới khi đủ (§10.6). Bản ghi chưa có `Capture` cùng khoá là board còn gửi bù |
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`, `speedCmS`, `stillS`), vị trí ghép của §3.20 (`accuracyDm`, `placeSource`, `motion`, `steps`; `latE7`, `lonE7`, `hasFix` lấy từ `place` khi có), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
-| `TrackPoint` | `deviceId`, `ownerId`, giờ, `latE7`, `lonE7`, `accuracyDm`, `altDm`, `motion`, `steps`, điểm đóng một lần đứng thì thêm `stillFrom`, `stillTo` | mỗi điểm của file vết đi `TRK` (§3.20), khoá (`deviceId`, giờ) nên gửi bù không nhân đôi; phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
+| `TrackPoint` | `deviceId`, `ownerId`, giờ, `latE7`, `lonE7`, `accuracyDm`, `altDm`, `motion`, `steps`, loại `POINT` hay `STOP`, nguồn vị trí, cờ đang đi, điểm đóng một lần đứng thì thêm `stillFrom`, `stillTo` | mỗi bản ghi của file vết đi `TRK` (§3.20), khoá (`deviceId`, giờ, loại) nên gửi bù không nhân đôi; phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `BoardFile` | `deviceId`, `boot`, `fileSeq`, `kind` (`TRACK`, `NAV`), cỡ, `sha256`, khoá đối tượng ở bucket `boardfiles`, giờ nhận | mỗi file đã đóng trên thẻ gửi qua `up/file` (§3.20); khoá (`deviceId`, `boot`, `fileSeq`, `kind`) |
 | `Phrase` | chữ, loại (`WAKE`, `WAKE_NEAR`, `COMMAND`), `commandId` (lệnh của bộ lệnh, chỉ với `COMMAND`), `wakeId` (câu `WAKE` mà câu `WAKE_NEAR` gần giống: bắt buộc với `WAKE_NEAR`, trống với loại khác, CSDL chặn), còn dùng hay đã tắt | CSDL câu cần dạy; `WAKE_NEAR` là câu nghe gần giống **một** câu đánh thức mà board không được thức (như "mừng ơi", "vừng", "ơi" của "vừng ơi"), mẫu âm khó của `wake` khi học đúng từ ấy (§3.11; chủ repo 08/12: câu gần giống không móc vào từ nào thì thêm từ mới là lẫn, lọc không được); câu đã có mẫu thì chỉ tắt, không xoá, để mẫu giữ nhãn. Đơn vị `lang_vi` của câu tính lúc dựng dữ liệu (§10.9), không lưu ở đây |
 | `CommandSet`, `CommandSetItem` | tên (duy nhất), ghi chú, sửa lúc; mỗi lệnh: thứ tự, `commandId`, chữ, `response` | một bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3); bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
