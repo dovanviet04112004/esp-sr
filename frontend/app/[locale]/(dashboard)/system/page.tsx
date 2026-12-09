@@ -40,7 +40,7 @@ interface Queue {
 
 /** A table split by month (KEHOACH 10.5): how long it keeps rows, the months it holds, whether next month is ready. */
 interface TableKeep {
-  table: "Telemetry" | "DeviceEvent" | "SensorReading";
+  table: "Telemetry" | "DeviceEvent" | "SensorReading" | "TrackPoint";
   keepDays: number;
   months: number;
   oldest: string | null;

@@ -26,6 +26,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { SendSet } from "@/components/commands/send-set";
+import { Journey } from "@/components/devices/journey";
 import { Link } from "@/i18n/navigation";
 
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -481,6 +482,7 @@ export function SensorsCard({ device, staff }: { device: DeviceDetail; staff: bo
   return (
     <BoardCard title={t("sensorsTitle")} summary={device.sensors ? summary : t("sensorsNotYet")} at={device.sensorsAt} section="sensors">
       <SensorFacts sensors={device.sensors} />
+      {device.sensors ? <Journey deviceId={device.deviceId} /> : null}
       {staff ? <NavLog device={device} /> : null}
     </BoardCard>
   );
