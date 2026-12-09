@@ -934,6 +934,22 @@ Sửa ở 0.1.18, parity máy tính vẫn khớp từng bit năm ca:
 - Hàng đợi sự kiện 128 bản, vòng lịch sử đúng 101 bản: vùng làm việc 36 064 B. Vòng vị trí của `svc_sensors` thay bằng vị trí lúc
   bấm giữ trong `s_nav`.
 
+0.1.18 qua web lúc 09:20:30, board nằm yên trên bàn trong nhà, 14–15 vệ tinh, HDOP 1,0:
+
+| Đo | Số |
+|---|---|
+| Khởi động | 0.1.18 báo sau ~30 s, `resetReason` `SW`; quá 180 s không sập, `up/sensors` mỗi 10 s |
+| `place` đầu tiên (09:21:01) | `FUSED`, `STILL`, 0 bước, ± 5,3 m, `stillS` 3 |
+| Đứng yên 2 phút | độ chắc thu dần 5,3 → 4,2 → 3,9 → 3,5 → 3,3 m (09:21–09:23) |
+| `make photo` (09:23:12) | bản ghi mang `place` lúc bấm: `FUSED`, `STILL`, ± 3,1 m, ngửa 1,1°, nghiêng 1,7°, chưa có hướng chụp (chưa đi nên hướng chưa biết), độ cao 17,3 m ± 0,1 m; `Capture` của `api` có `latE7`, `lonE7`, `placeAccuracyDm` 31 |
+| PSRAM trống lúc nghỉ | 212 544 B (0.1.16: 255 056 B) |
+| PSRAM thấp nhất qua lần chụp ấy (`detect` 2 074 ms) | 33 496 B; 0.1.16 thấp nhất 93 384 B qua 16 phút trước đó |
+| RAM nội thấp nhất | 17 939 B (0.1.16: 23 251 B) |
+
+- Độ cao ± 0,1 m sau 2 phút là quá tự tin: bộ lọc độ cao chưa có sàn cho lỗi chậm như phần ngang (KẾ HOẠCH §3.20), nên đứng càng
+  lâu phương sai càng về 0. Bản C khớp bản Python, lỗi nằm ở mô hình; việc của E15-T50.
+- Chưa đo: chi phí `positioning:` mỗi nhịp (log serial, board C chưa cắm cổng), lần rút IMU, đi thật.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
