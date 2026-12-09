@@ -7,7 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { Queue } from "bullmq";
 import request from "supertest";
 
@@ -218,6 +218,16 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
     const detail = await request(app.getHttpServer()).get(`/api/captures/${ids.good}`).set("Authorization", `Bearer ${admin.token}`);
     assert.equal(detail.status, 200, detail.text);
     assert.deepEqual(detail.body.transcript, timedHeard);
+  });
+
+  it("hears a note again once its words are cleared, though its finished job still holds the note's id", async () => {
+    const asked = calls.good;
+    await db.capture.update({ where: { id: ids.good }, data: { transcript: Prisma.DbNull, noteText: null } });
+    await app.get(TranscribeService).ask(ids.good);
+    const held = await settled(ids.good);
+    assert.equal(held.failed, null);
+    assert.notEqual(held.transcript, null, "the cleared note has its words back");
+    assert.equal(calls.good, asked + 1, "the asr service heard it once more");
   });
 
   it("tries a note again while the asr service is down, queues a waiting note once, and keeps Whisper's times the aligner refuses", async () => {

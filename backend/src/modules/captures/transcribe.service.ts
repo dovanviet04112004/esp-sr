@@ -107,10 +107,12 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     await this.enqueue(JOB.note, captureId, captureId);
   }
 
-  // The job id names the note, so one waiting already is not queued twice; a failed one keeps its id and is cleared.
+  // The job id names the note, so one waiting already is not queued twice; a finished one, done or failed, keeps its id
+  // and is cleared, or a note left without words would never be heard again.
   private async enqueue(name: string, captureId: string, jobId: string): Promise<void> {
     const held = await this.queue.getJob(jobId);
-    if (held && (await held.isFailed())) {
+    const state = held ? await held.getState() : undefined;
+    if (held && (state === "completed" || state === "failed")) {
       await held.remove();
     }
     await this.queue.add(name, { captureId } satisfies NoteJob, { jobId });
