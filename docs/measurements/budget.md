@@ -50,9 +50,11 @@ profile `bench`, ghi tay từ `measurements/latency.md` §27.
 | `svc_listen_hold`: chép 1,5 s cuối cửa sổ sang ô xác minh, cộng hai tổng bình phương của cửa sổ lệnh (`nhan_task`) | 0 | mỗi lệnh được nhận, khi kiểm người nói bật | 3,66 ms trung bình, 4,47 ms đỉnh, 170 lần | 0 B thêm | 0 B thêm | `898a1ba` | 2026-10-13 |
 | `detect`: một ảnh qua `ai_engine_detect_run`: letterbox của esp-dl, YOLO26n S = 512 trọng số đọc thẳng từ flash, `decode.c` (app thử của `ai_engine`, profile `detect`) | 0 | mỗi ảnh (E15-T7) | 2 658 ms trung bình, 2 690 ms đỉnh, 8 ảnh | 320 B thêm lúc chạy | 11 152 B thêm lúc chạy | `38a87388` | 2026-10-30 |
 | `detect` lúc nạp: `ai_engine_detect_load`, ánh xạ `vision_0`, sha256 của 2,85 MiB, dựng mạng | 0 | lúc boot và mỗi lần đổi model | 2 965 ms | 6 132 B; 5 808 B ở lại sau lần gỡ đầu | 2 825 888 B: tensor và đồ thị | `38a87388` | 2026-10-30 |
+| `svc_vision_quality_check`: chấm ảnh vừa chụp trên khung RGB888 384 × 512 ở PSRAM, sau `detect` (`nhin_task`, KẾ HOẠCH §3.19), `checkMs` của bản ghi trên board C | 0 | mỗi ảnh chụp | 0.1.14 cộng 64 bit mỗi điểm: 93–94 ms; 0.1.15 cộng 32 bit theo dòng: 62–64 ms, 3 ảnh mỗi bản | 0 B | 1 152 B vùng 3 dòng độ sáng và 256 B khung, lấy một lần lúc khởi động | `1a6feb69` | 2026-12-09 |
 
 - "0 B thêm" là heap còn trống trước và sau lần xác minh đầu tiên sau nạp; ca chuỗi đỏ nếu lệch một byte.
 - Hai dòng `detect` ghi tay từ `measurements/detect.md` §3 và §7, run `20261030_38a8738-dirty_37f714`: RAM nội và PSRAM
   là heap còn trống quanh lần nạp và đáy của nó trong 8 lần chạy. `nhin_task` chưa có (E15-T7); một ảnh giữ nhân 0
   ~2,7 s. Cạnh sản phẩm thì chỗ chật là RAM nội (`measurements/ram.md` §5).
+- Thời gian chấm ảnh là giờ đồng hồ của `nhin_task`, ưu tiên dưới chuỗi nghe, nên gồm cả lúc bị chuỗi nghe chen; phần lớn là đọc 576 KB ảnh từ PSRAM và tính trên 196 608 điểm. Tiếng báo đến sau `detect` chừng ấy, người nghe không nhận ra.
 - Một lần chạy b0 giữ nhân 0 ~1,26 s, ở ưu tiên 3 dưới mọi task theo nhịp khung và theo mạng (KẾ HOẠCH §5.2).
