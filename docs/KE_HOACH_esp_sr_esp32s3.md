@@ -3219,8 +3219,12 @@ Thời gian và lịch sử:
 - **Mất GPS:**
   - đi bộ thì cộng bước, sai lớn dần theo quãng; `RIDE` thì giữ v, độ chắc nới nhanh;
   - độ chắc vượt `nav.fuse.lost_m`, hay mất GPS quá `nav.fuse.lost_s`, thì `hasFix` false.
-- **Độ cao:** bộ lọc một chiều riêng trên độ cao `GGA` (ô 9). Nhiễu quá trình theo trạng thái như vị trí; nhiễu đo bằng
-  `nav.fuse.alt_sigma_factor_e1` / 10 lần nhiễu ngang.
+- **Độ cao:** bộ lọc một chiều riêng trên độ cao `GGA` (ô 9).
+  - Nhiễu quá trình theo trạng thái, tốc độ leo hay xuống `nav.fuse.climb_<trạng thái>_cm_s` (`STILL` bằng 0, mất IMU là
+    `climb_lost_cm_s`); nhiễu đo bằng `nav.fuse.alt_sigma_factor_e1` / 10 lần nhiễu ngang.
+  - Độ chắc báo ra là một độ lệch chuẩn (68 % của một chiều) của phương sai bộ lọc cộng một sàn: (`alt_sigma_factor_e1` / 10 ×
+    `nav.fuse.accuracy_floor_cm` × HDOP)² × hệ số lỗi chậm. Như phần ngang, lỗi chậm của GPS theo phương đứng không trung bình đi
+    được; thiếu sàn ấy board C đứng yên 2 phút đã báo ± 0,1 m (`measurements/board_c.md` §4.34).
 - **Độ chắc báo ra:** bán kính 68% = 1,51 × căn trị riêng lớn nhất của hiệp phương sai vị trí cộng một sàn, đúng nghĩa
   "accuracy" của Android. Sàn bằng `nav.fuse.accuracy_floor_cm` × HDOP × căn hệ số lỗi chậm: lỗi chậm của GPS ở một chỗ đứng
   gần như không đổi, trung bình bao lâu cũng không bỏ được, nên không bộ lọc nào báo chắc hơn nó.
