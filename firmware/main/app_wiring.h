@@ -9,6 +9,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/queue.h"
+#include "freertos/message_buffer.h"
 #include "freertos/stream_buffer.h"
 #include "gen_grid.h"
 #include "sdkconfig.h"
@@ -73,6 +74,8 @@ typedef struct {
     QueueHandle_t note_start;       // q_note: app_note_req_t, PSRAM; NULL without a camera
     QueueHandle_t note_done;        // q_note_done: svc_note_t, PSRAM; NULL without a camera
     QueueHandle_t ack;              // q_ack: ack_t, PSRAM; NULL without a camera
+    MessageBufferHandle_t imu_raw;  // sb_imu, PSRAM; NULL without sensors
+    MessageBufferHandle_t trk;      // sb_trk, PSRAM; NULL without sensors
     QueueHandle_t ota;              // q_ota: sys_storage_ota_request_t; NULL without OTA
     QueueHandle_t config;           // q_config: app_config_save_t, PSRAM, dieu -> net_task
     QueueHandle_t plan;             // q_plan: sample_plan_t, overwritten; NULL without the page

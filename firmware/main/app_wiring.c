@@ -73,6 +73,9 @@ static StaticStreamBuffer_t s_note_sb;
 static EXT_RAM_BSS_ATTR StaticQueue_t s_plan_q, s_result_q, s_done_q, s_wifi_q, s_claim_q, s_signup_q;
 #endif
 static EXT_RAM_BSS_ATTR StaticQueue_t s_ticket_q;
+#if CONFIG_APP_SENSORS_ENABLE
+static StaticMessageBuffer_t s_imu_mb, s_trk_mb;
+#endif
 static StaticEventGroup_t s_system_eg;
 #if CONFIG_NET_STREAM_ENABLE
 static StaticStreamBuffer_t s_stream_sb;
@@ -91,6 +94,17 @@ static QueueHandle_t psram_queue(size_t depth, size_t item_bytes, StaticQueue_t 
     s_psram_bytes += depth * item_bytes;
     return xQueueCreateStatic(depth, item_bytes, items, queue);
 }
+
+#if CONFIG_APP_SENSORS_ENABLE
+// A static message buffer needs one byte more storage than it holds.
+static MessageBufferHandle_t psram_messages(size_t bytes, StaticMessageBuffer_t *buffer)
+{
+    uint8_t *storage = heap_caps_malloc(bytes + 1, MALLOC_CAP_SPIRAM);
+    if (storage == NULL) { return NULL; }
+    s_psram_bytes += bytes + 1;
+    return xMessageBufferCreateStatic(bytes, storage, buffer);
+}
+#endif
 
 esp_err_t app_wiring_init(void)
 {
@@ -152,6 +166,11 @@ esp_err_t app_wiring_init(void)
     s_wiring.ota = xQueueCreateStatic(OTA_DEPTH, sizeof(sys_storage_ota_request_t), s_ota_items, &s_ota_q);
 #endif
     s_wiring.ticket = psram_queue(TICKET_DEPTH, sizeof(board_ticket_t), &s_ticket_q);
+#if CONFIG_APP_SENSORS_ENABLE
+    s_wiring.imu_raw = psram_messages(GEN_VISION_NAV_IMU_BUFFER_BYTES, &s_imu_mb);
+    s_wiring.trk = psram_messages(GEN_VISION_NAV_TRK_BUFFER_BYTES, &s_trk_mb);
+    if (s_wiring.imu_raw == NULL || s_wiring.trk == NULL) { return ESP_ERR_NO_MEM; }
+#endif
 #if CONFIG_NET_STREAM_ENABLE
     // A static stream buffer needs one byte more storage than it holds.
     uint8_t *stream_storage = heap_caps_malloc(STREAM_BUFFER_BYTES + 1, MALLOC_CAP_SPIRAM);

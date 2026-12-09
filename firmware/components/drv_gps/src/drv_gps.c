@@ -13,7 +13,8 @@
 #define RX_BUFFER_BYTES 1024
 #define READ_CHUNK_BYTES 128
 
-static drv_gps_nmea_t s_nmea;
+static drv_gps_nmea_t s_nmea;    // do_task's half
+static drv_gps_nmea_cut_t s_cut; // dong_task's half
 static bool s_ready;
 
 esp_err_t drv_gps_init(void)
@@ -39,19 +40,40 @@ esp_err_t drv_gps_init(void)
     return ESP_OK;
 }
 
-void drv_gps_poll(drv_gps_fix_t *fix)
+void drv_gps_drain(drv_gps_each_t each, void *ctx)
 {
+    size_t waiting = 0;
+    if (!s_ready || uart_get_buffered_data_len(GPS_UART, &waiting) != ESP_OK || waiting == 0) { return; }
+    const int64_t read_us = esp_timer_get_time();
     uint8_t chunk[READ_CHUNK_BYTES];
-    int got;
-    while (s_ready && (got = uart_read_bytes(GPS_UART, chunk, sizeof(chunk), 0)) > 0) {
-        for (int i = 0; i < got; i++) {
-            drv_gps_nmea_feed(&s_nmea, chunk[i]);
+    size_t done = 0;
+    while (done < waiting) {
+        const size_t want = waiting - done < sizeof(chunk) ? waiting - done : sizeof(chunk);
+        const int got = uart_read_bytes(GPS_UART, chunk, want, 0);
+        if (got <= 0) { return; }
+        for (int i = 0; i < got; i++, done++) {
+            const size_t bytes = drv_gps_nmea_cut(&s_cut, chunk[i]);
+            if (bytes == 0) { continue; }
+            // Each byte heard after this one took a character time: back from the read (KEHOACH 3.19).
+            const int64_t after = (int64_t)(waiting - 1 - done);
+            each(ctx, s_cut.line, bytes, read_us - after * BITS_PER_BYTE * US_PER_S / GPS_BAUD);
         }
     }
-    const int64_t read_us = esp_timer_get_time();
+}
+
+bool drv_gps_take(const char *line, size_t bytes, int64_t heard_us)
+{
+    for (size_t i = 0; i < bytes; i++) {
+        (void)drv_gps_nmea_feed(&s_nmea, (uint8_t)line[i]);
+    }
+    const bool passed = drv_gps_nmea_feed(&s_nmea, '\n');
+    // The parser zeroes its count at a timed RMC: zero right after this line marks one.
+    if (passed && s_nmea.fix.has_time && s_nmea.bytes_since_time == 0) { s_nmea.fix.utc_heard_us = heard_us; }
+    return passed;
+}
+
+void drv_gps_fix(drv_gps_fix_t *fix)
+{
     *fix = s_nmea.fix;
-    // Bytes heard after the RMC each took a character time: back from the read to when it ended
-    // (KEHOACH 3.19).
-    fix->utc_heard_us = read_us - (int64_t)s_nmea.bytes_since_time * BITS_PER_BYTE * US_PER_S / GPS_BAUD;
     s_nmea.fix.has_time = false;
 }

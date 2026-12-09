@@ -1,5 +1,5 @@
 /** The ADS1115 at 0x48 on board C: four inputs against ground, one read each step (KEHOACH 3.19).
- *  @ctx do_task after drv_i2c_init | never creates a task | the caller owns the state
+ *  @ctx dong_task after drv_i2c_init | never creates a task | the caller owns the state
  */
 #pragma once
 
@@ -25,7 +25,7 @@ typedef struct {
 esp_err_t drv_i2c_ads1115_init(drv_i2c_ads1115_t *adc);
 
 /** Take the result of the conversion the last step started, then start the next input's.
- *  @ctx do_task | blocks on the bus | steps must lie at least 8 ms apart, one conversion's time
+ *  @ctx dong_task | blocks on the bus | steps must lie at least 8 ms apart, one conversion's time
  *  @ret ESP_OK | the bus's error
  */
 esp_err_t drv_i2c_ads1115_step(drv_i2c_ads1115_t *adc);

@@ -23,6 +23,8 @@ typedef struct {
     QueueHandle_t done;              // q_web: app_sample_done_t; NULL without the board's page
     uint32_t boot;                   // the record's and the card's
     bool (*sensors)(sensors_t *out); // the latest reading; NULL with the sensors off
+    void (*shutter)(uint32_t boot, uint32_t capture_seq,
+                    int64_t at_us); // told at each capture's start; may be NULL
 } svc_capture_config_t;
 
 /** Keep the configuration and take room for one record from PSRAM.

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -29,7 +30,11 @@ typedef struct {
     char mode;            // RMC field 12: A, D, E, N; 0 when absent
     bool has_speed;       // the latest RMC had a fix and a speed over ground
     uint16_t speed_cm_s;  // that speed, the receiver's own Doppler measure
-    int64_t utc_heard_us; // esp_timer when that RMC ended; drv_gps_poll fills it
+    bool has_course;      // the latest RMC had a fix and a course over ground
+    uint16_t course_de1;  // tenths of a degree from true north, clockwise
+    bool has_alt;         // the latest GGA carried an altitude in metres
+    int32_t alt_dm;       // that altitude above mean sea level, decimetres
+    int64_t utc_heard_us; // when that RMC ended, esp_timer; drv_gps_take sets it
 } drv_gps_fix_t;
 
 typedef struct {
@@ -48,10 +53,23 @@ typedef struct {
     drv_gps_fix_t fix;
 } drv_gps_nmea_t;
 
+typedef struct {
+    char line[DRV_GPS_NMEA_LINE_MAX_BYTES];
+    uint8_t length;
+    bool overflowed;
+} drv_gps_nmea_cut_t;
+
 /** Start from nothing known.
  *  @ctx one task | non-blocking
  */
 void drv_gps_nmea_reset(drv_gps_nmea_t *nmea);
+
+/** Gather one received byte into a line, from its $ to the line end, without reading it.
+ *  @ctx one task | non-blocking | the caller owns cut, zeroed to start
+ *  @ret the length of the line this byte ended, NUL-terminated in cut->line; 0 while none ends, or for an
+ * empty or over-long one, or one not starting with $ as the first after power-up may not
+ */
+size_t drv_gps_nmea_cut(drv_gps_nmea_cut_t *cut, uint8_t byte);
 
 /** Take one received byte.
  *  @ctx one task | non-blocking

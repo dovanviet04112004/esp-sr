@@ -64,6 +64,8 @@
 #define PHU_STACK_BYTES 4096
 #define NHIN_STACK_BYTES 16384
 #define DO_STACK_BYTES 4096
+#define DONG_STACK_BYTES 3072
+#define VET_STACK_BYTES 3072
 #define GHI_STACK_BYTES 4096
 #define TRANG_STACK_BYTES 4096
 
@@ -79,10 +81,14 @@
 #define LUONG_PRIORITY 3
 #define NHIN_PRIORITY 1 // under every speech task: a picture waits (KEHOACH 3.18)
 #define DO_PRIORITY 2
-#define GHI_PRIORITY 2 // over nhin_task, shooting meanwhile (KEHOACH 5.2)
+#define DONG_PRIORITY 12
+#define VET_PRIORITY 1
+#define VET_WAIT_MS 1000 // a quiet raw log reaches the card this often
+#define GHI_PRIORITY 2   // over nhin_task, shooting meanwhile (KEHOACH 5.2)
 #define TRANG_PRIORITY 2
 #define PHU_PRIORITY 1 // core 1's idle time, under thu and sach (KEHOACH 5.1)
 _Static_assert(APP_DETECT_PRIORITY > NHAN_PRIORITY, "detect runs above the listener (KEHOACH 3.18)");
+_Static_assert(DONG_PRIORITY > APP_DETECT_PRIORITY, "the IMU and GPS drain outruns detect (KEHOACH 3.20)");
 
 #define DMA_WAIT_MS (2 * GEN_GRID_HOP_US / 1000)
 #define FRAME_WAIT_MS 100
@@ -623,6 +629,15 @@ static void wifi_from_afar(const app_wiring_t *w, const device_cmd_t *cmd)
 #endif
 }
 
+static void nav_log_for(uint32_t seconds)
+{
+#if CONFIG_APP_SENSORS_ENABLE
+    svc_sensors_nav_log(seconds);
+#else
+    ESP_LOGW(TAG, "NAV_LOG for %" PRIu32 " s: this board has no sensors", seconds);
+#endif
+}
+
 static void dieu_task(void *arg)
 {
     const app_wiring_t *w = arg;
@@ -640,6 +655,8 @@ static void dieu_task(void *arg)
                 set_config(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_SET_TIME && cmd.has_utc_ms) {
                 sys_time_offer(cmd.utc_ms, esp_timer_get_time(), "host");
+            } else if (cmd.op == DEVICE_CMD_OP_NAV_LOG && cmd.has_nav_log_s) {
+                nav_log_for(cmd.nav_log_s);
             } else if (cmd.op == DEVICE_CMD_OP_WIFI_SCAN || cmd.op == DEVICE_CMD_OP_WIFI_JOIN ||
                        cmd.op == DEVICE_CMD_OP_WIFI_FORGET) {
                 wifi_from_afar(w, &cmd);
@@ -687,6 +704,18 @@ static void trang_task(void *arg)
 #endif
 
 #if CONFIG_APP_SENSORS_ENABLE
+static void dong_task(void *arg)
+{
+    (void)arg;
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
+    TickType_t wake = xTaskGetTickCount();
+    for (;;) {
+        svc_sensors_drain();
+        esp_task_wdt_reset();
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(GEN_VISION_NAV_IMU_DRAIN_MS));
+    }
+}
+
 static void do_task(void *arg)
 {
     (void)arg;
@@ -695,7 +724,16 @@ static void do_task(void *arg)
     for (;;) {
         svc_sensors_step();
         esp_task_wdt_reset();
-        vTaskDelayUntil(&wake, pdMS_TO_TICKS(GEN_VISION_SENSORS_PERIOD_MS));
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(GEN_VISION_NAV_TICK_MS));
+    }
+}
+
+// Off the watchdog like ghi_task: one card write may hold it for seconds (KEHOACH 5.2).
+static void vet_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        svc_sensors_store(VET_WAIT_MS);
     }
 }
 #endif
@@ -912,6 +950,9 @@ static EXT_RAM_BSS_ATTR StackType_t s_ghi_stack[GHI_STACK_BYTES] __attribute__((
 #endif
 #if CONFIG_APP_SENSORS_ENABLE
 static EXT_RAM_BSS_ATTR StackType_t s_do_stack[DO_STACK_BYTES] __attribute__((aligned(portBYTE_ALIGNMENT)));
+static EXT_RAM_BSS_ATTR StackType_t s_dong_stack[DONG_STACK_BYTES]
+    __attribute__((aligned(portBYTE_ALIGNMENT)));
+static EXT_RAM_BSS_ATTR StackType_t s_vet_stack[VET_STACK_BYTES] __attribute__((aligned(portBYTE_ALIGNMENT)));
 #endif
 #if CONFIG_APP_WEB_ENABLE
 static EXT_RAM_BSS_ATTR StackType_t s_trang_stack[TRANG_STACK_BYTES]
@@ -940,7 +981,9 @@ static const task_spec_t kTasks[] = {
     {ghi_task, "ghi_task", s_ghi_stack, GHI_STACK_BYTES, GHI_PRIORITY, CORE_BUFFERED},
 #endif
 #if CONFIG_APP_SENSORS_ENABLE
+    {dong_task, "dong_task", s_dong_stack, DONG_STACK_BYTES, DONG_PRIORITY, CORE_BUFFERED},
     {do_task, "do_task", s_do_stack, DO_STACK_BYTES, DO_PRIORITY, CORE_BUFFERED},
+    {vet_task, "vet_task", s_vet_stack, VET_STACK_BYTES, VET_PRIORITY, CORE_BUFFERED},
 #endif
 #if CONFIG_APP_WEB_ENABLE
     {trang_task, "trang_task", s_trang_stack, TRANG_STACK_BYTES, TRANG_PRIORITY, CORE_BUFFERED},

@@ -360,6 +360,7 @@ static void start_vision(void)
         .boot = cfg.boot,
 #if CONFIG_APP_SENSORS_ENABLE
         .sensors = svc_sensors_latest,
+        .shutter = svc_sensors_shutter,
 #endif
     };
     err = svc_capture_init(&capture);
@@ -424,7 +425,11 @@ esp_err_t app_boot(void)
     start_vision();
 #endif
 #if CONFIG_APP_SENSORS_ENABLE
-    const svc_sensors_config_t sensors = {.boot = sys_storage_boot_count()};
+    const svc_sensors_config_t sensors = {
+        .boot = sys_storage_boot_count(),
+        .raw = app_wiring()->imu_raw,
+        .card = app_wiring()->trk,
+    };
     svc_sensors_init(&sensors);
     log_heap("sensors");
 #endif

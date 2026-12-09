@@ -133,7 +133,9 @@ static void fill_record(const svc_vision_capture_t *capture, uint32_t started_ms
 
 void svc_capture_keep(const svc_vision_capture_t *capture)
 {
-    const uint32_t started_ms = (uint32_t)(esp_timer_get_time() / US_PER_MS);
+    const int64_t started_us = esp_timer_get_time();
+    const uint32_t started_ms = (uint32_t)(started_us / US_PER_MS);
+    if (s_cfg.shutter != NULL) { s_cfg.shutter(s_cfg.boot, capture->seq, started_us); }
     svc_vision_shot_t shot = {0};
     svc_note_t note = {.seq = capture->seq};
     bool note_sent = false;

@@ -14,6 +14,7 @@
 #define RMC_TIME 1
 #define RMC_STATUS 2
 #define RMC_SPEED 7
+#define RMC_COURSE 8
 #define RMC_DATE 9
 #define CM_S_PER_KNOT 51.4444
 #define SPEED_CM_S_MAX 65535
@@ -23,6 +24,10 @@
 #define GGA_QUALITY 6
 #define GGA_SATELLITES 7
 #define GGA_HDOP 8
+#define GGA_ALTITUDE 9
+#define GGA_ALTITUDE_UNIT 10
+#define ALT_DM_MAX 1000000 // 100 km: anything past it is not a place on the ground
+#define DEGREES_E1_TURN 3600
 #define GSV_IN_VIEW 3
 #define HDOP_E1_MAX 9999
 #define PAIR_DIGITS 2
@@ -140,6 +145,11 @@ static void read_rmc(drv_gps_fix_t *fix, char *fields[], size_t count)
     fix->speed_cm_s = !fix->has_speed               ? 0
                       : speed_cm_s > SPEED_CM_S_MAX ? SPEED_CM_S_MAX
                                                     : (uint16_t)speed_cm_s;
+    char *course_end = NULL;
+    const double course = count > RMC_COURSE ? strtod(fields[RMC_COURSE], &course_end) : -1.0;
+    fix->has_course = fix->has_fix && course_end != NULL && course_end != fields[RMC_COURSE] &&
+                      course >= 0.0 && course < 360.0;
+    fix->course_de1 = fix->has_course ? (uint16_t)((int)(course * E1 + 0.5) % DEGREES_E1_TURN) : 0;
     fix->has_time = count >= RMC_FIELDS_MIN && rmc_utc_s(fields[RMC_TIME], fields[RMC_DATE], &fix->utc_s);
     const char mode = count >= RMC_MODE_FIELDS_MIN ? fields[RMC_MODE][0] : '\0';
     fix->mode = mode >= 'A' && mode <= 'Z' ? mode : '\0';
@@ -157,6 +167,11 @@ static void read_gga(drv_gps_fix_t *fix, char *fields[], size_t count)
     fix->has_hdop = end != fields[GGA_HDOP] && hdop >= 0.0;
     const double hdop_e1 = hdop * E1 + 0.5;
     fix->hdop_e1 = !fix->has_hdop ? 0 : hdop_e1 > HDOP_E1_MAX ? HDOP_E1_MAX : (uint16_t)hdop_e1;
+    char *alt_end = NULL;
+    const double alt_dm = count > GGA_ALTITUDE_UNIT ? strtod(fields[GGA_ALTITUDE], &alt_end) * E1 : 0.0;
+    fix->has_alt = alt_end != NULL && alt_end != fields[GGA_ALTITUDE] &&
+                   fields[GGA_ALTITUDE_UNIT][0] == 'M' && alt_dm > -ALT_DM_MAX && alt_dm < ALT_DM_MAX;
+    fix->alt_dm = fix->has_alt ? (int32_t)(alt_dm < 0.0 ? alt_dm - 0.5 : alt_dm + 0.5) : 0;
 }
 
 static void read_gsv(drv_gps_nmea_t *nmea, const char *talker, const char *in_view_text)
@@ -203,6 +218,27 @@ static void read_sentence(drv_gps_nmea_t *nmea, char *line)
 void drv_gps_nmea_reset(drv_gps_nmea_t *nmea)
 {
     memset(nmea, 0, sizeof(*nmea));
+}
+
+size_t drv_gps_nmea_cut(drv_gps_nmea_cut_t *cut, uint8_t byte)
+{
+    if (byte == '$') {
+        cut->length = 0;
+        cut->overflowed = false;
+    }
+    if (byte != '\r' && byte != '\n') {
+        if (cut->length < sizeof(cut->line) - 1) {
+            cut->line[cut->length++] = (char)byte;
+        } else {
+            cut->overflowed = true;
+        }
+        return 0;
+    }
+    const size_t length = cut->overflowed || cut->length == 0 || cut->line[0] != '$' ? 0 : cut->length;
+    cut->line[cut->length] = '\0';
+    cut->length = 0;
+    cut->overflowed = false;
+    return length;
 }
 
 bool drv_gps_nmea_feed(drv_gps_nmea_t *nmea, uint8_t byte)

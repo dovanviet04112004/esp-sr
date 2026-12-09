@@ -15,6 +15,17 @@ static int feed(drv_gps_nmea_t *nmea, const char *text)
     return passed;
 }
 
+// "$<body>*<checksum>\r\n" into out, so a test states only the fields it means.
+static const char *sentence(char *out, size_t out_bytes, const char *body)
+{
+    uint8_t sum = 0;
+    for (const char *c = body; *c != '\0'; c++) {
+        sum ^= (uint8_t)*c;
+    }
+    snprintf(out, out_bytes, "$%s*%02X\r\n", body, sum);
+    return out;
+}
+
 static void test_a_receiver_without_a_fix_says_so(void)
 {
     drv_gps_nmea_t nmea;
@@ -178,6 +189,70 @@ static void test_bytes_after_a_timed_rmc_count_from_its_end(void)
     assert(nmea.bytes_since_time == 1 + strlen(gga) + strlen(untimed));
 }
 
+static void test_rmc_gives_its_course_and_gga_its_altitude(void)
+{
+    drv_gps_nmea_t nmea;
+    drv_gps_nmea_reset(&nmea);
+    char line[DRV_GPS_NMEA_LINE_MAX_BYTES + 8];
+    assert(feed(&nmea, sentence(line, sizeof(line),
+                                "GNRMC,092750.000,A,5321.6802,S,00630.3372,W,0.02,31.66,280511,,,A")) == 1);
+    assert(nmea.fix.has_course && nmea.fix.course_de1 == 317);
+    assert(feed(&nmea, sentence(line, sizeof(line),
+                                "GNRMC,092751.000,A,5321.6802,S,00630.3372,W,1.20,359.96,280511,,,A")) == 1);
+    assert(nmea.fix.has_course && nmea.fix.course_de1 == 0);
+    assert(feed(&nmea, sentence(line, sizeof(line),
+                                "GNGGA,092750.000,5321.6802,S,00630.3372,W,1,08,1.03,-12.36,M,55.2,M,,")) ==
+           1);
+    assert(nmea.fix.has_alt && nmea.fix.alt_dm == -124);
+    // Negative controls: an empty course, a course without a fix, an empty altitude or one in feet give none.
+    assert(feed(&nmea, sentence(line, sizeof(line),
+                                "GNRMC,092752.000,A,5321.6802,S,00630.3372,W,0.02,,280511,,,A")) == 1);
+    assert(nmea.fix.has_fix && !nmea.fix.has_course && nmea.fix.course_de1 == 0);
+    assert(feed(&nmea, sentence(line, sizeof(line),
+                                "GNRMC,092753.000,V,5321.6802,S,00630.3372,W,0.02,31.66,280511,,,N")) == 1);
+    assert(!nmea.fix.has_course);
+    assert(feed(&nmea, sentence(line, sizeof(line),
+                                "GNGGA,092750.000,5321.6802,S,00630.3372,W,1,08,1.03,,M,55.2,M,,")) == 1);
+    assert(!nmea.fix.has_alt && nmea.fix.alt_dm == 0);
+    assert(feed(&nmea, sentence(line, sizeof(line),
+                                "GNGGA,092750.000,5321.6802,S,00630.3372,W,1,08,1.03,61.7,F,55.2,M,,")) == 1);
+    assert(!nmea.fix.has_alt);
+}
+
+static size_t cut_all(drv_gps_nmea_cut_t *cut, const char *text, char *last, size_t last_bytes)
+{
+    size_t lines = 0;
+    for (const char *c = text; *c != '\0'; c++) {
+        const size_t bytes = drv_gps_nmea_cut(cut, (uint8_t)*c);
+        if (bytes == 0) { continue; }
+        assert(bytes == strlen(cut->line));
+        snprintf(last, last_bytes, "%s", cut->line);
+        lines++;
+    }
+    return lines;
+}
+
+static void test_the_cutter_hands_on_whole_sentences_only(void)
+{
+    drv_gps_nmea_cut_t cut = {0};
+    char last[DRV_GPS_NMEA_LINE_MAX_BYTES];
+    assert(cut_all(&cut, "$GNRMC,1*2A\r\n", last, sizeof(last)) == 1);
+    assert(strcmp(last, "$GNRMC,1*2A") == 0);
+    assert(cut_all(&cut, "$GNGGA,2*39\n$GNG", last, sizeof(last)) == 1);
+    assert(strcmp(last, "$GNGGA,2*39") == 0);
+    assert(cut_all(&cut, "SV,3*00\r\n", last, sizeof(last)) == 1);
+    assert(strcmp(last, "$GNGSV,3*00") == 0);
+    // Negative controls: the tail of a sentence heard from its middle, an empty line and an over-long one go.
+    assert(cut_all(&cut, "A,4*01\r\n\r\n\n", last, sizeof(last)) == 0);
+    char long_line[DRV_GPS_NMEA_LINE_MAX_BYTES + 16];
+    memset(long_line, 'A', sizeof(long_line) - 3);
+    long_line[0] = '$';
+    strcpy(&long_line[sizeof(long_line) - 3], "\r\n");
+    assert(cut_all(&cut, long_line, last, sizeof(last)) == 0);
+    assert(cut_all(&cut, "$GNTXT,5*10\r\n", last, sizeof(last)) == 1);
+    assert(strcmp(last, "$GNTXT,5*10") == 0);
+}
+
 int main(void)
 {
     test_a_receiver_without_a_fix_says_so();
@@ -192,6 +267,8 @@ int main(void)
     test_empty_gga_fields_and_an_old_rmc_report_nothing();
     test_rmc_gives_its_speed_in_cm_per_s();
     test_bytes_after_a_timed_rmc_count_from_its_end();
+    test_rmc_gives_its_course_and_gga_its_altitude();
+    test_the_cutter_hands_on_whole_sentences_only();
     puts("nmea: all passed");
     test_place();
     return 0;
