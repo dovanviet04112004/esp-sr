@@ -166,6 +166,7 @@ model Device {
   samples          Sample[]
   boardTakes       BoardTake[]
   readings         SensorReading[]
+  boardFiles       BoardFile[]
   noticeItems      NoticeItem[]
   notices          Notification[]
 
@@ -540,6 +541,31 @@ model CaptureArrival {
 
   @@id([deviceId, boot, captureSeq, kind])
   @@index([kind, deviceId])
+}
+
+/// What a closed card file holds: the raw IMU and GPS log of a NAV_LOG, or a stretch of the track (KEHOACH 3.20).
+enum BoardFileKind {
+  NAV
+  TRACK
+}
+
+/// One closed card file a board sent over up/file, kept in the boardfiles bucket under its own content (KEHOACH 3.20).
+model BoardFile {
+  id         String        @id @default(uuid())
+  deviceId   String
+  /// The board's owner when the file came; a USER never lists these, but the owner follows the data (KEHOACH 10.7)
+  ownerId    String?
+  boot       BigInt
+  fileSeq    BigInt
+  kind       BoardFileKind
+  bytes      Int
+  sha256     String
+  objectKey  String
+  receivedAt DateTime
+  device     Device        @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@unique([deviceId, sha256])
+  @@index([deviceId, kind, receivedAt, id])
 }
 
 /// What a phrase teaches: the wake word, a look-alike the wake word must not answer, or one command (KEHOACH 10.5).

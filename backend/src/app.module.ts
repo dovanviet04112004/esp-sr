@@ -5,6 +5,7 @@ import { configModule } from "./config/configuration.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { AuditModule } from "./modules/audit/audit.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
+import { BoardFilesModule } from "./modules/board-files/board-files.module.js";
 import { CapturesModule } from "./modules/captures/captures.module.js";
 import { ClaimsModule } from "./modules/claims/claims.module.js";
 import { CommandsModule } from "./modules/commands/commands.module.js";
@@ -41,6 +42,7 @@ import { QueueModule } from "./queue/queue.module.js";
     MqttModule,
     DevicesModule,
     CapturesModule,
+    BoardFilesModule,
     SensorsModule,
     CommandsModule,
     ProjectsModule,

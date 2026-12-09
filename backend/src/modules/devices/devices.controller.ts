@@ -7,6 +7,7 @@ import { Roles } from "../../common/decorators/roles.decorator.js";
 import { Scoped } from "../../common/decorators/scoped.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
+import { NavLogDto } from "../board-files/dto/board-file.dto.js";
 import { BoardOps } from "./board-ops.service.js";
 import { DevicesService } from "./devices.service.js";
 import {
@@ -133,6 +134,23 @@ export class DevicesController {
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
   capture(@Param("deviceId") deviceId: string, @Body() body: CaptureDto, @CurrentViewer() viewer: Viewer): Promise<CaptureSentView> {
     return this.ops.capture(deviceId, body.mode, viewer);
+  }
+
+  @Post(":deviceId/nav-log")
+  @Roles("ADMIN", "ENGINEER")
+  @AuditedInService()
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: "Bảo board ghi nhật ký thô định vị (IMU 100 lần mỗi giây và mọi câu GPS) ra thẻ trong một số phút, hay dừng",
+    description:
+      "Chỉ quản trị và kỹ sư. minutes 0 dừng lần đang ghi. Board ghi mỗi 10 phút một file NAV, gửi về qua up/file khi có mạng; file hiện ở " +
+      "danh sách file của board. Board offline trả DEVICE_OFFLINE; board không có tính năng sensors trả FEATURE_MISSING. Một dòng kiểm " +
+      "toán device.nav_log (KẾ HOẠCH §3.20).",
+  })
+  @ApiAcceptedResponse({ type: SentView, description: "Lệnh đã gửi tới board" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
+  navLog(@Param("deviceId") deviceId: string, @Body() body: NavLogDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
+    return this.ops.navLog(deviceId, body.minutes, viewer);
   }
 
   @Post(":deviceId/web-pin")

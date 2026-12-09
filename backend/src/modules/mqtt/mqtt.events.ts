@@ -12,6 +12,7 @@ export const BOARD_EVENT = {
   roster: "board.roster",
   image: "board.image",
   note: "board.note",
+  file: "board.file",
   record: "board.record",
   wifi: "board.wifi",
   hardware: "board.hardware",
@@ -28,7 +29,7 @@ export interface BoardMessage<T = unknown> {
   retained: boolean;
 }
 
-/** The payload of up/image and up/note on the bus: one whole file, every chunk's crc32 checked (KEHOACH 10.6). */
+/** The payload of up/image, up/note and up/file on the bus: one whole file, every chunk's crc32 checked (KEHOACH 10.6). */
 export interface BoardFile {
   boot: number;
   seq: number;

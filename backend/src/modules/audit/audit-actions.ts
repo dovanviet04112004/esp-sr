@@ -12,6 +12,7 @@ export const AUDIT_ACTIONS = {
   DEVICE_CLAIM_LINK: "device.claim_link",
   DEVICE_CLAIM: "device.claim",
   DEVICE_CAPTURE: "device.capture",
+  DEVICE_NAV_LOG: "device.nav_log",
   DEVICE_SET_TIME: "device.set_time",
   DEVICE_SET_CONFIG: "device.set_config",
   DEVICE_VOLUME: "device.volume",

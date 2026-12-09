@@ -13,10 +13,10 @@ import {
 // Past the 30 s esp-mqtt keeps a chunk, as srhost.vision forgets them (KEHOACH 10.6).
 const PARTS_KEPT_MS = 60_000;
 
-/** A message on up/image or up/note that is not a chunk of contracts/vision.yaml; the message says why. */
+/** A message on up/image, up/note or up/file that is not a chunk of contracts/vision.yaml; the message says why. */
 export class ChunkError extends Error {}
 
-export type FileTopic = "image" | "note";
+export type FileTopic = "image" | "note" | "file";
 
 /** The header and the data of one chunk, its crc32 checked. @throws ChunkError */
 export function parseChunk(body: Buffer): { header: ChunkHeader; data: Buffer } {
@@ -40,8 +40,12 @@ export function parseChunk(body: Buffer): { header: ChunkHeader; data: Buffer } 
   return { header, data };
 }
 
-/** Whether a chunk belongs to a file a capture keeps: a full picture or a voice note, never a preview frame. */
+/** Whether a chunk belongs to a file the api keeps: a full picture, a voice note or a card file, never a preview frame. */
 export function kept(topic: FileTopic, header: ChunkHeader): boolean {
+  // A card file's flags carry its kind, not the picture's bits (KEHOACH 3.20).
+  if (topic === "file") {
+    return true;
+  }
   if (header.flags & CHUNK_FLAG_PREVIEW) {
     return false;
   }

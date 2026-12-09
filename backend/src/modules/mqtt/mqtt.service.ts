@@ -31,7 +31,7 @@ function isBoardTopic(id: string): id is BoardTopic {
 }
 
 function isFileTopic(id: BoardTopic): id is FileTopic {
-  return id === "image" || id === "note";
+  return id === "image" || id === "note" || id === "file";
 }
 
 /** The bridge between the boards and the api: every up topic it handles, validated, onto the bus (KEHOACH 10.6). */

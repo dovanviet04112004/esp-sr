@@ -33,6 +33,7 @@ import { featuresOf } from "./features.js";
 import type { CaptureMode, CaptureSentView, SentView, WebPinView } from "./dto/device.dto.js";
 
 const MS_PER_S = 1000;
+const S_PER_MIN = 60;
 const CLOCK_KEY = "clock:window";
 // Six digits the board's page asks for; 0 means no PIN to the board, so it is never drawn.
 const PIN_MIN = 1;
@@ -162,6 +163,12 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     }
     await this.db.device.updateMany({ where: { deviceId, webPin: device.webPin }, data: { webPinSent: true } });
     return true;
+  }
+
+  /** Start the board's raw positioning log for minutes, or stop it with 0 (KEHOACH 3.20). */
+  navLog(deviceId: string, minutes: number, viewer: Viewer): Promise<SentView> {
+    const navLogS = minutes * S_PER_MIN;
+    return this.order(deviceId, { op: "NAV_LOG", navLogS }, viewer, AUDIT_ACTIONS.DEVICE_NAV_LOG, { minutes }, "sensors");
   }
 
   /** Order a picture or a journal entry and wait for the board's answer; one capture order a board at a time (KEHOACH 10.6). */
