@@ -1,6 +1,6 @@
 set(srcs "")
 if(CONFIG_APP_SENSORS_ENABLE)
-    list(APPEND srcs "src/svc_sensors.c" "src/navlog.c")
+    list(APPEND srcs "src/svc_sensors.c" "src/navlog.c" "src/track.c")
 endif()
 
 idf_component_register(

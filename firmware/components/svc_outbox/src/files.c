@@ -28,7 +28,9 @@ typedef struct {
     const char *extension;
 } kind_t;
 
+// Tracks first: a journey matters more than the raw log queued behind it.
 static const kind_t kKinds[] = {
+    {GEN_SENSING_NAV_FILE_TRACK, GEN_SENSING_NAV_TRACK_PENDING, GEN_SENSING_NAV_TRACK_FOLDER, "TRK"},
     {GEN_SENSING_NAV_FILE_NAV, GEN_SENSING_NAV_LOG_PENDING, GEN_SENSING_NAV_LOG_FOLDER, "NAV"},
 };
 

@@ -23,6 +23,7 @@
 #include "navlog.h"
 #include "net_mqtt.h"
 #include "sys_time.h"
+#include "track.h"
 
 #define US_PER_S 1000000LL
 #define US_PER_MS 1000
@@ -95,6 +96,7 @@ static struct {
     sensors_ir_t ir;
 } s_do;
 static EXT_RAM_BSS_ATTR uint8_t s_do_message[RAW_MESSAGE_MAX_BYTES];
+static EXT_RAM_BSS_ATTR uint8_t s_vet_message[RAW_MESSAGE_MAX_BYTES];
 
 // PSRAM: the held place's ~3 KB would crowd internal RAM, which detect borrows (KEHOACH 3.19).
 static drv_gps_place_t *s_place;
@@ -144,6 +146,7 @@ void svc_sensors_init(const svc_sensors_config_t *cfg)
     }
     navlog_init(cfg->card, cfg->boot, drv_i2c_mpu6500_accel_lsb_per_g(),
                 drv_i2c_mpu6500_gyro_lsb_per_dps_e1());
+    track_init(cfg->card, cfg->boot);
     s_do.imu_lost = true;
     if (!s_up.imu) { return; }
     const size_t bytes = dsp_nav_workspace_bytes();
@@ -537,6 +540,71 @@ static bool something_changed(const sensors_t *report)
            report->gps.antenna_open != s_do.gps.antenna_open || report->has_utc_ms != s_do.clock_reported;
 }
 
+static uint8_t track_motion(const sensors_place_t *p)
+{
+    if (!p->has_motion) { return GEN_SENSING_NAV_TRACK_MOTION_LOST; }
+    switch (p->motion) {
+    case SENSORS_PLACE_MOTION_STAND: return GEN_SENSING_NAV_TRACK_MOTION_STAND;
+    case SENSORS_PLACE_MOTION_WALK: return GEN_SENSING_NAV_TRACK_MOTION_WALK;
+    case SENSORS_PLACE_MOTION_RUN: return GEN_SENSING_NAV_TRACK_MOTION_RUN;
+    case SENSORS_PLACE_MOTION_RIDE: return GEN_SENSING_NAV_TRACK_MOTION_RIDE;
+    case SENSORS_PLACE_MOTION_MOVE: return GEN_SENSING_NAV_TRACK_MOTION_MOVE;
+    default: return GEN_SENSING_NAV_TRACK_MOTION_STILL;
+    }
+}
+
+static uint8_t track_source(sensors_place_source_t source)
+{
+    switch (source) {
+    case SENSORS_PLACE_SOURCE_STEPS: return GEN_SENSING_NAV_TRACK_SOURCE_STEPS;
+    case SENSORS_PLACE_SOURCE_GPS: return GEN_SENSING_NAV_TRACK_SOURCE_GPS;
+    default: return GEN_SENSING_NAV_TRACK_SOURCE_FUSED;
+    }
+}
+
+// A point needs a fix and a UTC time: without one it cannot be put on the journey's timeline (KEHOACH 3.20).
+static void keep_point(int64_t now_us, const sensors_t *report, bool is_moving)
+{
+    const sensors_place_t *p = &report->place;
+    if (!report->has_place || !p->has_fix || !report->has_utc_ms) { return; }
+    const gen_sensing_track_point_t point = {
+        .t_us = (uint64_t)now_us,
+        .utc_ms = (uint64_t)report->utc_ms,
+        .lat_e7 = p->lat_e7,
+        .lon_e7 = p->lon_e7,
+        .accuracy_dm = p->accuracy_dm,
+        .alt_dm = p->has_alt_dm ? p->alt_dm : 0,
+        .steps = p->has_steps ? p->steps : 0,
+        .motion = track_motion(p),
+        .source = track_source(p->source),
+        .flags = (uint8_t)((is_moving ? GEN_SENSING_NAV_TRACK_FLAG_MOVING : 0) |
+                           (p->has_alt_dm ? GEN_SENSING_NAV_TRACK_FLAG_ALT : 0)),
+    };
+    track_place(now_us, &point);
+}
+
+static void keep_stops(int64_t now_us)
+{
+    dsp_nav_stop_t stop;
+    while (s_filter != NULL && dsp_nav_take_stop(s_filter, &stop)) {
+        int64_t start_ms, end_ms;
+        if (!stop.place.has_fix || !sys_time_utc_ms(stop.start_us, &start_ms) ||
+            !sys_time_utc_ms(stop.end_us, &end_ms)) {
+            continue;
+        }
+        const gen_sensing_track_stop_t record = {
+            .start_utc_ms = (uint64_t)start_ms,
+            .end_utc_ms = (uint64_t)end_ms,
+            .lat_e7 = stop.place.lat_e7,
+            .lon_e7 = stop.place.lon_e7,
+            .accuracy_dm = isfinite(stop.place.accuracy_m)
+                               ? clamp_u32(stop.place.accuracy_m * 10.0f, ACCURACY_DM_MAX)
+                               : ACCURACY_DM_MAX,
+        };
+        track_stop(now_us, &record);
+    }
+}
+
 static void read_and_report(int64_t now_us)
 {
     sensors_t report = {.boot = s_cfg.boot, .uptime_s = (uint32_t)(now_us / US_PER_S)};
@@ -553,7 +621,9 @@ static void read_and_report(int64_t now_us)
     s_read_once = true;
     taskEXIT_CRITICAL(&s_latest_lock);
     s_do.reads++;
-    const uint32_t due = moving(&report) ? READS_PER_MOVING_REPORT : READS_PER_REPORT;
+    const bool is_moving = moving(&report);
+    keep_point(now_us, &report, is_moving);
+    const uint32_t due = is_moving ? READS_PER_MOVING_REPORT : READS_PER_REPORT;
     if (!something_changed(&report) && s_do.reads < due) { return; }
     s_do.has_place = report.has_place;
     s_do.place = report.place;
@@ -624,6 +694,7 @@ void svc_sensors_step(void)
     }
     publish_place();
     settle_shutter(now_us);
+    keep_stops(now_us);
     navlog_tick(now_us);
     if (++s_do.ticks % TICKS_PER_READ == 0) { read_and_report(now_us); }
     count_cost(now_us);
@@ -631,7 +702,20 @@ void svc_sensors_step(void)
 
 void svc_sensors_store(uint32_t wait_ms)
 {
-    navlog_store(wait_ms);
+    const size_t got =
+        xMessageBufferReceive(s_cfg.card, s_vet_message, sizeof(s_vet_message), pdMS_TO_TICKS(wait_ms));
+    if (got < GEN_SENSING_NAV_LOG_RECORD_BYTES) {
+        navlog_flush();
+        track_flush();
+        return;
+    }
+    gen_sensing_nav_record_t record;
+    memcpy(&record, s_vet_message, sizeof(record));
+    if (track_owns(record.type)) {
+        track_store(s_vet_message, got);
+    } else {
+        navlog_store(s_vet_message, got);
+    }
 }
 
 void svc_sensors_nav_log(uint32_t seconds)

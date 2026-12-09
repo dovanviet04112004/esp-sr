@@ -21,4 +21,6 @@ void navlog_record(const uint8_t *record, size_t bytes);
 
 void navlog_event(int64_t at_us, uint16_t code, uint32_t a);
 
-void navlog_store(uint32_t wait_ms);
+void navlog_store(const uint8_t *message, size_t bytes);
+
+void navlog_flush(void);

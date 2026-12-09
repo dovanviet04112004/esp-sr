@@ -19,10 +19,6 @@
 #define NO_REQUEST (-1)
 #define TYPE_OPEN 0x80 // sb_trk only: a new file, its header the payload
 #define TYPE_CLOSE 0x81
-#define IMU_SAMPLE_BYTES 12 // six int16, as vision.yaml's nav.log.imu says
-#define MESSAGE_MAX_BYTES                                                                                    \
-    (GEN_SENSING_NAV_LOG_RECORD_BYTES + GEN_SENSING_NAV_LOG_IMU_BYTES +                                      \
-     GEN_SENSING_NAV_IMU_BATCH_MAX * IMU_SAMPLE_BYTES)
 
 static const char *TAG = "navlog";
 
@@ -60,7 +56,6 @@ static struct {
     uint32_t write_failures;
 } s_store;
 static EXT_RAM_BSS_ATTR uint8_t s_write[WRITE_BUFFER_BYTES];
-static EXT_RAM_BSS_ATTR uint8_t s_message[MESSAGE_MAX_BYTES];
 
 void navlog_init(MessageBufferHandle_t card, uint32_t boot, uint16_t accel_lsb_per_g,
                  uint16_t gyro_lsb_per_dps_e1)
@@ -193,7 +188,11 @@ void navlog_record(const uint8_t *record, size_t bytes)
             return;
         }
     }
-    if (xMessageBufferSend(s_log.card, record, bytes, 0) != bytes) { s_log.dropped++; }
+    // The track keeps its reserve of sb_trk: raw records go first when it fills (KEHOACH 3.20).
+    if (xMessageBufferSpacesAvailable(s_log.card) < bytes + GEN_SENSING_NAV_TRACK_RESERVE_BYTES ||
+        xMessageBufferSend(s_log.card, record, bytes, 0) != bytes) {
+        s_log.dropped++;
+    }
 }
 
 void navlog_event(int64_t at_us, uint16_t code, uint32_t a)
@@ -201,7 +200,7 @@ void navlog_event(int64_t at_us, uint16_t code, uint32_t a)
     if (s_log.active) { (void)send_event(at_us, code, a, 0); }
 }
 
-static void flush(void)
+void navlog_flush(void)
 {
     if (!s_store.open || s_store.used == 0) { return; }
     const esp_err_t err = drv_sd_append(s_store.path, s_write, s_store.used);
@@ -224,7 +223,7 @@ static void mark_pending(void)
 static void close_stored(void)
 {
     if (!s_store.open) { return; }
-    flush();
+    navlog_flush();
     mark_pending();
     ESP_LOGI(TAG, "%s closed", s_store.path);
     s_store.open = false;
@@ -259,19 +258,14 @@ static void open_stored(gen_sensing_nav_header_t *header)
     s_store.open = true;
 }
 
-void navlog_store(uint32_t wait_ms)
+void navlog_store(const uint8_t *message, size_t bytes)
 {
-    const size_t got =
-        xMessageBufferReceive(s_log.card, s_message, sizeof(s_message), pdMS_TO_TICKS(wait_ms));
-    if (got < GEN_SENSING_NAV_LOG_RECORD_BYTES) {
-        flush();
-        return;
-    }
     gen_sensing_nav_record_t record;
-    memcpy(&record, s_message, sizeof(record));
+    if (bytes < sizeof(record)) { return; }
+    memcpy(&record, message, sizeof(record));
     if (record.type == TYPE_OPEN && record.bytes == sizeof(gen_sensing_nav_header_t)) {
         gen_sensing_nav_header_t header;
-        memcpy(&header, s_message + sizeof(record), sizeof(header));
+        memcpy(&header, message + sizeof(record), sizeof(header));
         open_stored(&header);
         return;
     }
@@ -280,8 +274,8 @@ void navlog_store(uint32_t wait_ms)
         return;
     }
     if (!s_store.open) { return; }
-    if (s_store.used + got > sizeof(s_write)) { flush(); }
-    memcpy(s_write + s_store.used, s_message, got);
-    s_store.used += got;
-    if (s_store.used >= FLUSH_BYTES) { flush(); }
+    if (s_store.used + bytes > sizeof(s_write)) { navlog_flush(); }
+    memcpy(s_write + s_store.used, message, bytes);
+    s_store.used += bytes;
+    if (s_store.used >= FLUSH_BYTES) { navlog_flush(); }
 }

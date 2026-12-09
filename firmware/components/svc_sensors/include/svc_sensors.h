@@ -51,8 +51,9 @@ void svc_sensors_drain(void);
  */
 void svc_sensors_step(void);
 
-/** Write what sb_trk holds into the raw log's files on the card, waiting up to wait_ms for it; mark each
- *  closed file pending for svc_outbox.
+/** Write what sb_trk holds into the track's and the raw log's files on the card, waiting up to wait_ms for
+ *  it; mark each closed file pending for svc_outbox, and the track files a power cut left open
+ * (KEHOACH 3.20).
  *  @ctx vet_task | blocks on the card, up to drv_sd's 10 s
  */
 void svc_sensors_store(uint32_t wait_ms);
