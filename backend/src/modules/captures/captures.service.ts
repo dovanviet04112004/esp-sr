@@ -21,11 +21,12 @@ import type {
   CaptureBoardCountView,
   CaptureCountsView,
   CaptureDetailView,
-  TranscriptView,
   CaptureFilterDto,
+  CaptureQualityView,
   CaptureView,
   DeletedCapturesView,
   ListCapturesDto,
+  TranscriptView,
 } from "./dto/capture.dto.js";
 
 export type CaptureFile = "image" | "note";
@@ -38,7 +39,7 @@ const HELD = {
 } as const satisfies Prisma.CaptureInclude;
 
 // The counts a choice of one filter shows leave that filter out, so each option says what picking it would give.
-type Facet = "mode" | "label" | "vision" | "device";
+type Facet = "mode" | "label" | "vision" | "device" | "quality";
 
 const WAITING_SHOWN = 20;
 const BOARDS_SHOWN = 200;
@@ -199,7 +200,7 @@ export class CapturesService {
   /** The totals of the filtered set, each filter's choices counted under the others, and boards still sending late. */
   async counts(viewer: Viewer, query: CaptureFilterDto): Promise<CaptureCountsView> {
     const from = Prisma.sql`"Capture" c JOIN "Device" d ON d."deviceId" = c."deviceId"`;
-    const [totals, boxes, modes, labels, versions, devices, waiting] = await Promise.all([
+    const [totals, boxes, modes, labels, versions, devices, waiting, qualities] = await Promise.all([
       this.db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS "n" FROM ${from} WHERE ${this.where(viewer, query)}`,
       this.db.$queryRaw<{ n: bigint }[]>`
         SELECT count(*) AS "n" FROM ${from} JOIN "Detection" x ON x."captureId" = c."id" WHERE ${this.where(viewer, query)}`,
@@ -215,6 +216,9 @@ export class CapturesService {
         SELECT c."deviceId" AS "key", d."name", count(*) AS "n" FROM ${from} WHERE ${this.where(viewer, query, "device")}
          GROUP BY c."deviceId", d."name" ORDER BY "n" DESC, c."deviceId" LIMIT ${BOARDS_SHOWN}`,
       this.waiting(viewer),
+      this.db.$queryRaw<{ ok: boolean; n: bigint }[]>`
+        SELECT c."qualityOk" AS "ok", count(*) AS "n" FROM ${from}
+         WHERE ${this.where(viewer, query, "quality")} AND c."qualityOk" IS NOT NULL GROUP BY c."qualityOk"`,
     ]);
     const tally = { PHOTO: 0, JOURNAL: 0 };
     for (const row of modes) {
@@ -224,6 +228,10 @@ export class CapturesService {
       total: Number(totals[0]?.n ?? 0),
       boxes: Number(boxes[0]?.n ?? 0),
       modes: tally,
+      qualities: {
+        SHORT: Number(qualities.find((row) => !row.ok)?.n ?? 0),
+        OK: Number(qualities.find((row) => row.ok)?.n ?? 0),
+      },
       labels: Object.fromEntries(labels.map((row) => [row.key, Number(row.n)])),
       versions: Object.fromEntries(versions.map((row) => [row.key, Number(row.n)])),
       devices: devices.map((row) => ({ deviceId: row.key, name: row.name, count: Number(row.n) })),
@@ -352,6 +360,9 @@ export class CapturesService {
     if (query.vision && facet !== "vision") {
       parts.push(Prisma.sql`c."visionVersion" = ${query.vision}`);
     }
+    if (query.quality && facet !== "quality") {
+      parts.push(Prisma.sql`c."qualityOk" = ${query.quality === "OK"}`);
+    }
     if (query.label && facet !== "label") {
       parts.push(Prisma.sql`EXISTS (SELECT 1 FROM "Detection" l WHERE l."captureId" = c."id" AND l."name" = ${query.label})`);
     }
@@ -437,6 +448,7 @@ export class CapturesService {
       detectMs: row.detectMs,
       visionVersion: row.visionVersion,
       boxes: row.detections.map(({ name, scorePermille, x1, y1, x2, y2 }) => ({ name, scorePermille, x1, y1, x2, y2 })),
+      quality: (row.quality as CaptureQualityView | null) ?? null,
     };
   }
 }

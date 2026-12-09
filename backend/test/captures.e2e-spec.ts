@@ -428,6 +428,44 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
     });
   });
 
+  describe("picture check", () => {
+    it("keeps the board's verdict, tells the owner of a live picture that falls short, and lists and counts by it", async () => {
+      const short = { ok: false, reasons: ["DARK", "NOTHING"] as ("DARK" | "NOTHING")[], brightness: 33, brightPermille: 1, sharpness: 600 };
+      const sound = { ok: true, reasons: [], brightness: 124, brightPermille: 13, sharpness: 126, mainPermille: 214 };
+      const names = [fresh(), fresh(), fresh(), fresh()];
+      const sent = [
+        recordOf(boards.mine, { captureSeq: names[0].seq, imageBytes: 0 }, { quality: short }),
+        recordOf(boards.mine, { captureSeq: names[1].seq, imageBytes: 0, late: true }, { quality: short }),
+        recordOf(boards.mine, { captureSeq: names[2].seq, imageBytes: 0 }, { quality: sound }),
+        recordOf(boards.mine, { captureSeq: names[3].seq, imageBytes: 0 }),
+      ];
+      for (const record of sent) {
+        await up(boards.mine, "record", record, RX);
+      }
+      const held = await db.capture.findMany({ where: { deviceId: boards.mine, captureSeq: { in: names.map((one) => BigInt(one.seq)) } } });
+      const bySeq = new Map(held.map((one) => [Number(one.captureSeq), one]));
+      assert.deepEqual(names.map((one) => bySeq.get(one.seq)?.qualityOk ?? null), [false, false, true, null], "unscored stays null");
+      assert.deepEqual((bySeq.get(names[0].seq)?.quality as { reasons: string[] }).reasons, ["DARK", "NOTHING"]);
+      const told = await db.notification.findMany({ where: { kind: "CAPTURE_RETAKE", deviceId: boards.mine } });
+      assert.deepEqual(
+        told.map((one) => [one.userId, one.subjectId, one.facts]),
+        [[users.owner.id, bySeq.get(names[0].seq)?.id, { reason: "DARK", reasons: 2 }]],
+        "only the live short picture, only to whoever took it",
+      );
+
+      const listed = await as("owner").get(`/api/captures?deviceId=${boards.mine}&quality=SHORT`);
+      assert.equal(listed.status, 200, listed.text);
+      const ids = (listed.body.rows as { id: string; quality: { ok: boolean } | null }[]).map((one) => one.id);
+      assert.deepEqual(ids.sort(), [bySeq.get(names[0].seq)?.id, bySeq.get(names[1].seq)?.id].sort());
+      assert.ok((listed.body.rows as { quality: { ok: boolean } }[]).every((one) => one.quality.ok === false));
+      const counts = await as("owner").get(`/api/captures/counts?deviceId=${boards.mine}&quality=SHORT`);
+      assert.equal(counts.status, 200, counts.text);
+      assert.ok(counts.body.qualities.SHORT >= 2 && counts.body.qualities.OK >= 1, "each choice counted under the other filters");
+      assert.equal((await as("owner").get(`/api/captures?quality=MEH`)).status, 400);
+      assert.equal(((await as("other").get(`/api/captures?quality=SHORT`)).body.rows as { device: { deviceId: string } }[]).some((one) => one.device.deviceId === boards.mine), false);
+    });
+  });
+
   describe("delete", () => {
     const photo = async (picture: Buffer) => {
       const name = fresh();

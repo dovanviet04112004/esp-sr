@@ -470,7 +470,7 @@ describe("built-in notification kinds, their audiences and the inbox (e2e)", () 
 
     const both = (await as("owner").get("/notifications/preferences")).body as { kind: NoticeKind; channel: string; mutable: boolean; on: boolean }[];
     const offered = both.filter((one) => one.channel === "IN_APP");
-    assert.deepEqual(offered.map((one) => one.kind).sort(), ["BOARD_CARD", "BOARD_GPS", "BOARD_OFFLINE", "BOARD_UPDATE", "SAMPLE_AGAIN", "SAMPLE_REQUEST"]);
+    assert.deepEqual(offered.map((one) => one.kind).sort(), ["BOARD_CARD", "BOARD_GPS", "BOARD_OFFLINE", "BOARD_UPDATE", "CAPTURE_RETAKE", "SAMPLE_AGAIN", "SAMPLE_REQUEST"]);
     assert.equal(offered.find((one) => one.kind === "SAMPLE_REQUEST")?.mutable, false);
     assert.ok(offered.every((one) => one.on), "every kind starts on");
     assert.equal((await as("owner").post("/notifications/preferences").send({ kind: "SYSTEM_ALERT", channel: "IN_APP", on: false })).status, 404);

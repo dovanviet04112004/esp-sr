@@ -27,7 +27,7 @@ import { CAPTURE_KEYS, useLinkState, type LinkState } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 40;
-const DEFAULTS = { q: "", deviceId: "", kind: "", label: "", vision: "", from: "", to: "", open: "" };
+const DEFAULTS = { q: "", deviceId: "", kind: "", label: "", vision: "", quality: "", from: "", to: "", open: "" };
 const LINK_TONE: Record<LinkState, Tone> = { connecting: "idle", live: "good", down: "waiting" };
 
 function upperFirst(text: string): string {
@@ -226,7 +226,7 @@ function CapturesList() {
         query.set("labels", labels.join(","));
       }
     }
-    for (const key of ["deviceId", "label", "vision", "from", "to"] as const) {
+    for (const key of ["deviceId", "label", "vision", "quality", "from", "to"] as const) {
       if (url[key]) {
         query.set(key, url[key]);
       }
@@ -235,7 +235,7 @@ function CapturesList() {
       query.set("mode", url.kind);
     }
     return query.toString();
-  }, [url.q, url.deviceId, url.label, url.vision, url.from, url.to, url.kind, matching]);
+  }, [url.q, url.deviceId, url.label, url.vision, url.quality, url.from, url.to, url.kind, matching]);
 
   useEffect(() => {
     setChosen(new Set());
@@ -390,6 +390,14 @@ function CapturesList() {
                 onChange: (next) => setUrl({ vision: next }),
                 items: { "": t("visionAll"), ...versions },
                 counts: tally ? tally.versions : undefined,
+              },
+              {
+                key: "quality",
+                label: t("filterQuality"),
+                value: url.quality,
+                onChange: (next) => setUrl({ quality: next }),
+                items: { "": t("qualityAll"), SHORT: t("qualitySHORT"), OK: t("qualityOK") },
+                counts: tally ? tally.qualities : undefined,
               },
             ]}
           />

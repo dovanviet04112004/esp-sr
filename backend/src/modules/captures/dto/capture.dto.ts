@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, IntersectionType } from "@nestjs/swagger";
 import { CaptureClock, CaptureMode } from "@prisma/client";
 import { Transform } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 
 import { CursorPageDto } from "../../../common/dto/pagination.dto.js";
 import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
@@ -21,6 +21,12 @@ const VISION_VERSION = /^[0-9A-Za-z._+-]{1,32}$/;
 function listOf({ value }: { value: unknown }): unknown {
   return typeof value === "string" ? value.split(",").filter((one) => one !== "") : value;
 }
+
+// The reasons of quality.schema.json, in the rules' order (KEHOACH 3.19).
+export const QUALITY_REASONS = ["DARK", "BRIGHT", "BLURRY", "NOTHING", "SMALL", "CUT"] as const;
+export type QualityReason = (typeof QUALITY_REASONS)[number];
+export const CAPTURE_QUALITIES = ["SHORT", "OK"] as const;
+export type CaptureQuality = (typeof CAPTURE_QUALITIES)[number];
 
 export class CaptureFilterDto {
   @ApiPropertyOptional({
@@ -69,6 +75,15 @@ export class CaptureFilterDto {
   @Matches(VISION_VERSION)
   vision?: string;
 
+  @ApiPropertyOptional({
+    enum: CAPTURE_QUALITIES,
+    description: "SHORT: ảnh board chấm chưa đạt; OK: ảnh đạt; ảnh không được chấm không vào lựa chọn nào (KẾ HOẠCH §3.19)",
+    example: "SHORT",
+  })
+  @IsOptional()
+  @IsIn(CAPTURE_QUALITIES)
+  quality?: CaptureQuality;
+
   @ApiPropertyOptional({ description: "Ngày đầu, theo múi giờ của hệ, đọc trên giờ chụp (không rõ thì giờ nhận)", example: "2026-12-01" })
   @IsOptional()
   @Matches(ISO_DAY)
@@ -100,6 +115,31 @@ export class CaptureBoxView {
 
   @ApiProperty({ description: "Góc thứ hai, điểm ảnh theo chiều dọc", example: 480 })
   y2!: number;
+}
+
+export class CaptureQualityView {
+  @ApiProperty({ description: "Ảnh qua mọi luật của phép kiểm", example: false })
+  ok!: boolean;
+
+  @ApiProperty({
+    enum: QUALITY_REASONS,
+    isArray: true,
+    description: "Lý do chưa đạt theo thứ tự luật: tối, chói, mờ, không thấy vật, vật quá nhỏ, vật bị cắt mép",
+    example: ["DARK"],
+  })
+  reasons!: QualityReason[];
+
+  @ApiProperty({ minimum: 0, maximum: 255, description: "Độ sáng trung bình của khung detect chạy", example: 124 })
+  brightness!: number;
+
+  @ApiProperty({ minimum: 0, maximum: 1000, description: "Phần nghìn số điểm cháy sáng", example: 13 })
+  brightPermille!: number;
+
+  @ApiProperty({ minimum: 0, description: "Độ nét, phương sai của Laplacian", example: 126 })
+  sharpness!: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 1000, description: "Phần nghìn diện tích ảnh khung lớn nhất phủ; vắng khi không có khung", example: 214 })
+  mainPermille?: number;
 }
 
 export class CaptureDeviceView {
@@ -180,6 +220,9 @@ export class CaptureView {
 
   @ApiProperty({ type: [CaptureBoxView], description: "Các khung detect tìm thấy, điểm cao trước" })
   boxes!: CaptureBoxView[];
+
+  @ApiPropertyOptional({ type: CaptureQualityView, nullable: true, description: "Phép kiểm ảnh vừa chụp của board; null khi ảnh không được chấm" })
+  quality!: CaptureQualityView | null;
 }
 
 export class TranscriptSegmentView {
@@ -272,6 +315,14 @@ export class CaptureModeCountsView {
   JOURNAL!: number;
 }
 
+export class CaptureQualityCountsView {
+  @ApiProperty({ description: "Số ảnh chưa đạt", example: 3 })
+  SHORT!: number;
+
+  @ApiProperty({ description: "Số ảnh đạt", example: 12 })
+  OK!: number;
+}
+
 export class CaptureBoardCountView {
   @ApiProperty({ description: "Mã board", example: "sr-30eda01e4630" })
   deviceId!: string;
@@ -292,6 +343,9 @@ export class CaptureCountsView {
 
   @ApiProperty({ type: CaptureModeCountsView, description: "Số lần chụp mỗi loại, theo các bộ lọc khác" })
   modes!: CaptureModeCountsView;
+
+  @ApiProperty({ type: CaptureQualityCountsView, description: "Số ảnh chưa đạt và đạt, theo các bộ lọc khác; ảnh không được chấm không tính" })
+  qualities!: CaptureQualityCountsView;
 
   @ApiProperty({
     type: "object",

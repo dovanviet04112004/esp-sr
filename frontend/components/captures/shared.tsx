@@ -1,6 +1,7 @@
 "use client";
 
-import { SpeakerHighIcon } from "@phosphor-icons/react";
+import { Banner } from "@cloudflare/kumo";
+import { CameraRotateIcon, SpeakerHighIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useCallback, useMemo } from "react";
@@ -24,6 +25,20 @@ export interface CaptureBox {
   y2: number;
 }
 
+/** The reasons a picture falls short, in the rules' order of quality.schema.json (KEHOACH 3.19). */
+export const QUALITY_REASONS = ["DARK", "BRIGHT", "BLURRY", "NOTHING", "SMALL", "CUT"] as const;
+export type QualityReason = (typeof QUALITY_REASONS)[number];
+
+/** The board's check of a picture just taken, as the record carried it. */
+export interface CaptureQuality {
+  ok: boolean;
+  reasons: QualityReason[];
+  brightness: number;
+  brightPermille: number;
+  sharpness: number;
+  mainPermille?: number;
+}
+
 /** One capture as GET /captures answers it (KEHOACH 10.12). */
 export interface CaptureRow {
   id: string;
@@ -45,6 +60,7 @@ export interface CaptureRow {
   detectMs: number | null;
   visionVersion: string | null;
   boxes: CaptureBox[];
+  quality: CaptureQuality | null;
 }
 
 export interface CaptureDetail extends CaptureRow {
@@ -66,6 +82,7 @@ export interface CaptureCounts {
   total: number;
   boxes: number;
   modes: Record<CaptureMode, number>;
+  qualities: { SHORT: number; OK: number };
   labels: Record<string, number>;
   versions: Record<string, number>;
   devices: BoardCount[];
@@ -131,10 +148,12 @@ export function classesOf(boxes: CaptureBox[]): string[] {
 }
 
 /** A voice note mark when the capture carries one, and a pill when it came late from the card. */
-export function CapturePills({ row }: { row: Pick<CaptureRow, "noteLink" | "late"> }) {
+export function CapturePills({ row }: { row: Pick<CaptureRow, "noteLink" | "late" | "quality"> }) {
   const t = useTranslations("captures");
+  const first = row.quality && !row.quality.ok ? row.quality.reasons[0] : undefined;
   return (
     <span className="flex flex-wrap items-center gap-1.5">
+      {first ? <StatePill tone="bad">{t("qualityShort", { reason: t(`reason_${first}`) })}</StatePill> : null}
       {row.noteLink ? (
         <span className="inline-flex text-kumo-subtle" title={t("hasNote")}>
           <SpeakerHighIcon size={16} aria-label={t("hasNote")} />
@@ -142,6 +161,31 @@ export function CapturePills({ row }: { row: Pick<CaptureRow, "noteLink" | "late
       ) : null}
       {row.late ? <StatePill tone="idle">{t("late")}</StatePill> : null}
     </span>
+  );
+}
+
+/** Why the board scored a picture short and what to do about each reason; nothing for a sound or unscored one. */
+export function QualityBanner({ quality }: { quality: CaptureQuality | null }) {
+  const t = useTranslations("captures");
+  if (!quality || quality.ok) {
+    return null;
+  }
+  return (
+    <Banner
+      variant="alert"
+      icon={<CameraRotateIcon weight="fill" />}
+      title={t("qualityTitle")}
+      description={
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {quality.reasons.map((reason) => (
+            <li key={reason}>
+              <span className="font-medium">{t(`reason_${reason}`)}</span>
+              {`: ${t(`advice_${reason}`)}`}
+            </li>
+          ))}
+        </ul>
+      }
+    />
   );
 }
 

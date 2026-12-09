@@ -126,6 +126,14 @@ export const NOTICE_KINDS: Record<NoticeKind, KindRule> = {
     resolvable: true,
     facts: { count: "number", hours: "number" },
   },
+  // A picture the board scored short of the check of KEHOACH 3.19: its first reason and how many it has.
+  CAPTURE_RETAKE: {
+    category: "BOARDS",
+    level: "INFO",
+    receivers: { roles: [], owner: true },
+    item: false,
+    facts: { reason: "string", reasons: "number" },
+  },
   SAMPLE_REQUEST: {
     category: "RECORDING",
     level: "ACTION",

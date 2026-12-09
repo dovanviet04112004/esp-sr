@@ -10,6 +10,7 @@ import { PrismaService } from "../../database/prisma.service.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { BOARD_EVENT, type BoardFile, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
 import { BoardWorkService } from "../recording/board-work.service.js";
 
 // The bucket deploy/minio/init.sh makes for board C's pictures and voice notes (KEHOACH 10.6).
@@ -75,6 +76,7 @@ export class CaptureIntake {
     private readonly mqtt: MqttService,
     private readonly bus: EventEmitter2,
     private readonly work: BoardWorkService,
+    private readonly notices: NotificationsService,
   ) {}
 
   @OnEvent(BOARD_EVENT.image, LOUD)
@@ -172,6 +174,15 @@ export class CaptureIntake {
     if (written && note) {
       this.bus.emit(NOTE_STORED, written.id);
     }
+    if (written?.made && payload.quality && !payload.quality.ok && !payload.capture.late && written.ownerId) {
+      // Told to whoever took it: a picture sent late from the card is past taking again (KEHOACH 10.11).
+      await this.notices.raise(
+        "CAPTURE_RETAKE",
+        { type: "CAPTURE", id: written.id, deviceId: board.deviceId },
+        { reason: payload.quality.reasons[0] ?? "", reasons: payload.quality.reasons.length },
+        { to: [written.ownerId] },
+      );
+    }
     if (written) {
       this.bus.emit(BOARD_FEED, {
         feed: "capture",
@@ -252,7 +263,7 @@ export class CaptureIntake {
     image: CaptureArrival | null,
     note: CaptureArrival | null,
   ): Promise<{ id: string; made: boolean; ownerId: string | null } | null> {
-    const { capture, detections, sensors } = payload;
+    const { capture, detections, sensors, quality } = payload;
     const key = { ...name, uptimeMs: BigInt(capture.uptimeMs) };
     const time = takenAt(capture, receivedAt);
     return this.db.$transaction(async (tx) => {
@@ -300,6 +311,8 @@ export class CaptureIntake {
           detectMs: detections?.detectMs ?? null,
           visionVersion: vision,
           sensors: sensors ? (sensors as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+          qualityOk: quality?.ok ?? null,
+          quality: quality ? (quality as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
           ...fix,
           receivedAt,
           detections: { create: (detections?.boxes ?? []).map((box) => ({ ...box })) },

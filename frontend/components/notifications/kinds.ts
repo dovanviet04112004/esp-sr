@@ -1,6 +1,7 @@
 import type { Icon as IconType } from "@phosphor-icons/react";
 import {
   ArrowCircleUpIcon,
+  CameraRotateIcon,
   CameraSlashIcon,
   CheckCircleIcon,
   CpuIcon,
@@ -31,6 +32,7 @@ export type NoticeKind =
   | "BOARD_PENDING"
   | "BOARD_CLAIMED"
   | "CAPTURE_STUCK"
+  | "CAPTURE_RETAKE"
   | "SAMPLE_REQUEST"
   | "SAMPLE_AGAIN"
   | "SAMPLES_WAITING"
@@ -111,6 +113,8 @@ export type NoticeSentence =
   | "line_BOARD_CLAIMED_owner"
   | "label_CAPTURE_STUCK"
   | "line_CAPTURE_STUCK"
+  | "label_CAPTURE_RETAKE"
+  | "line_CAPTURE_RETAKE"
   | "label_SAMPLE_REQUEST"
   | "line_SAMPLE_REQUEST"
   | "label_SAMPLE_AGAIN"
@@ -269,6 +273,13 @@ export const NOTICE_LOOK: Record<NoticeKind, KindLook> = {
     label: "label_CAPTURE_STUCK",
     line: () => "line_CAPTURE_STUCK",
     path: (notice) => (notice.subject?.deviceId && !notice.subject.hidden ? `/captures?deviceId=${notice.subject.deviceId}` : null),
+  },
+  CAPTURE_RETAKE: {
+    icon: CameraRotateIcon,
+    category: "BOARDS",
+    label: "label_CAPTURE_RETAKE",
+    line: () => "line_CAPTURE_RETAKE",
+    path: (notice) => (notice.subject?.id && !notice.subject.hidden ? `/captures?open=${notice.subject.id}` : null),
   },
   SAMPLE_REQUEST: {
     icon: MicrophoneIcon,

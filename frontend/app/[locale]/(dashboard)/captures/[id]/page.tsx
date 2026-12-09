@@ -9,7 +9,7 @@ import { Suspense, useState, type ReactNode } from "react";
 
 import { BoxedPicture } from "@/components/captures/box-overlay";
 import { NoteBlock } from "@/components/captures/capture-viewer";
-import { CapturePills, PERMILLE, useClassName, useTakenAt, type CaptureDetail } from "@/components/captures/shared";
+import { CapturePills, PERMILLE, QualityBanner, useClassName, useTakenAt, type CaptureDetail } from "@/components/captures/shared";
 import { SensorFacts } from "@/components/devices/device-cards";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { Failed, isGone } from "@/components/ui/failed";
@@ -143,6 +143,7 @@ function CaptureView() {
       >
         {held ? (
           <div className="flex flex-col gap-6">
+            <QualityBanner quality={held.quality} />
             <Section
               title={t("pictureTitle")}
               action={

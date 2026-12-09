@@ -479,6 +479,10 @@ model Capture {
   /// The vision image that ran detect, as the board reports it; null when detect did not run or the version is not known
   visionVersion String?
   sensors       Json?
+  /// Whether the picture passed the check of KEHOACH 3.19; null when the board did not score it
+  qualityOk     Boolean?
+  /// The check as the record carries it: reasons in the rules' order and the numbers, contracts/schema/quality.schema.json
+  quality       Json?
   latE7         Int?
   lonE7         Int?
   receivedAt    DateTime
@@ -494,6 +498,7 @@ model Capture {
   @@index([deviceId, listedAt, id])
   @@index([ownerId, listedAt, id])
   @@index([visionVersion])
+  @@index([qualityOk, listedAt, id])
 }
 
 /// One box detect found, in the width x height pixels of its capture.
@@ -1033,6 +1038,7 @@ enum NoticeKind {
   BOARD_PENDING
   BOARD_CLAIMED
   CAPTURE_STUCK
+  CAPTURE_RETAKE
   SAMPLE_REQUEST
   SAMPLE_AGAIN
   SAMPLES_WAITING
@@ -1067,6 +1073,7 @@ enum NoticeOutcome {
 /// What a notice is about: a board, recording work, a queue, a job, a chain, an account, or a health check.
 enum NoticeSubject {
   DEVICE
+  CAPTURE
   WORK
   QUEUE
   JOB

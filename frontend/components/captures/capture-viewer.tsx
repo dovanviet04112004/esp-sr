@@ -16,7 +16,7 @@ import { CAPTURE_KEYS } from "@/lib/socket";
 import { TranscriptEditor, TranscriptPlayer } from "@/components/recording/transcript";
 
 import { BoxedPicture } from "./box-overlay";
-import { mediaUrl, PERMILLE, useClassName, useTakenAt, type CaptureDetail, type CaptureRow } from "./shared";
+import { mediaUrl, PERMILLE, QualityBanner, useClassName, useTakenAt, type CaptureDetail, type CaptureRow } from "./shared";
 
 const MS_PER_S = 1000;
 const kNoteShortChars = 240;
@@ -224,6 +224,7 @@ export function CaptureViewer({
                 </div>
               </div>
               <div className="flex min-w-0 flex-col gap-5">
+                <QualityBanner quality={shown.quality} />
                 <Part title={t("boxesTitle")}>
                   {shown.width === null ? (
                     <p className="m-0 flex items-center gap-2 text-kumo-subtle">
