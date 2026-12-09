@@ -876,6 +876,8 @@ def gen_nav_h(v: dict) -> list[str]:
     out += [f"#define GEN_VISION_NAV_IMU_{key.upper()} {value}" for key, value in imu.items()]
     out.append(f"#define GEN_VISION_NAV_LOG_MAX_S {log['max_s']}")
     out.append(f"#define GEN_VISION_NAV_LOG_FILE_S {log['file_s']}")
+    out.append(f'#define GEN_VISION_NAV_LOG_FOLDER "{log["folder"]}"')
+    out.append(f'#define GEN_VISION_NAV_LOG_PENDING "{log["pending"]}"')
     out.append(f'#define GEN_VISION_NAV_LOG_MAGIC 0x{magic_u32(log["magic"]):08x}u // "{log["magic"]}" little-endian')
     out.append(f"#define GEN_VISION_NAV_LOG_VERSION {log['version']}")
     for _, _, size in NAV_LAYOUTS:

@@ -108,6 +108,8 @@ _Static_assert(offsetof(gen_vision_chunk_header_t, crc32) == 24, "crc32 offset")
 #define GEN_VISION_NAV_IMU_TEMP_S 1
 #define GEN_VISION_NAV_LOG_MAX_S 7200
 #define GEN_VISION_NAV_LOG_FILE_S 600
+#define GEN_VISION_NAV_LOG_FOLDER "NAV"
+#define GEN_VISION_NAV_LOG_PENDING "NAV/PND"
 #define GEN_VISION_NAV_LOG_MAGIC 0x564e5253u // "SRNV" little-endian
 #define GEN_VISION_NAV_LOG_VERSION 1
 #define GEN_VISION_NAV_LOG_HEADER_BYTES 32

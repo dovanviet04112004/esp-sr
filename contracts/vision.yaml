@@ -78,6 +78,8 @@ nav: # the helmet camera's place from its GPS and its MPU-6500 (KEHOACH 3.20)
   log: # the raw log for tuning (KEHOACH 3.20): NAV/B<boot>/<n>.NAV on the card
     max_s: 7200 # the longest one NAV_LOG may ask
     file_s: 600 # one file covers this long
+    folder: NAV # NAV/B<boot>/<file_seq, 6 digits>.NAV
+    pending: NAV/PND # B<boot>_<file_seq>.PND marks a closed file the server has not acked
     magic: SRNV
     version: 1
     header:
