@@ -1,0 +1,7 @@
+# C svc_vision/src/quality.c against srpipe.tasks.detect.postproc.quality.check (KEHOACH 3.19), integer for integer:
+# scores holds brightness, brightPermille, sharpness, mainPermille (-1 without a box) and the mask of reasons.
+# case_neg_000 scores its picture with luma weights one step off and must fall outside these limits.
+tensors:
+  scores:
+    max_abs: 0.0
+    min_snr_db: 0.0
