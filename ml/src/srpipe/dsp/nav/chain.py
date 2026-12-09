@@ -269,7 +269,7 @@ class Chain:
             azimuth_deg=azimuth,
             azimuth_acc_deg=azimuth_acc,
             alt_m=float(fuse.alt) if alt_known else None,
-            alt_acc_m=math.sqrt(float(fuse.alt_var)) if alt_known else None,
+            alt_acc_m=fuse.altitude_accuracy_m() if alt_known else None,
         )
 
     def gps_bias_m(self) -> tuple[float, float]:

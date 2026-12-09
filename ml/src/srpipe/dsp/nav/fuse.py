@@ -199,6 +199,15 @@ class Fuse:
         self.reinit_s = float(f["reinit_s"])
         self.origin_m = float(f["origin_km"]) * 1000.0
         self.alt_factor = f32(f["alt_sigma_factor_e1"] / 10.0)
+        self.climb_rate = {
+            Motion.STILL: 0.0,
+            Motion.STAND: f["climb_stand_cm_s"] * CM,
+            Motion.WALK: f["climb_walk_cm_s"] * CM,
+            Motion.RUN: f["climb_run_cm_s"] * CM,
+            Motion.RIDE: f["climb_ride_cm_s"] * CM,
+            Motion.MOVE: f["climb_move_cm_s"] * CM,
+            None: f["climb_lost_cm_s"] * CM,
+        }
         self.scale_min = f32(cfg.steps["scale_min"])
         self.scale_max = f32(cfg.steps["scale_max"])
         self.x = np.zeros(STATES, dtype=f32)
@@ -554,15 +563,7 @@ class Fuse:
         """The altitude's spread grows with time as the wearer may climb."""
         if self.alt_var < 0:
             return
-        rate = {
-            Motion.STILL: 0.0,
-            Motion.STAND: 0.02,
-            Motion.WALK: 0.3,
-            Motion.RUN: 0.5,
-            Motion.RIDE: 1.0,
-            Motion.MOVE: 0.5,
-            None: 1.0,
-        }[motion]
+        rate = self.climb_rate[motion]
         self.alt_var = self.alt_var + f32(rate * rate * dt)
 
     def _move_origin(self, fix: Fix) -> None:
@@ -578,6 +579,12 @@ class Fuse:
         floor = float(self.accuracy_floor * self.last_hdop)
         floor = floor * floor * float(self.slow_scale)
         return float(R68) * math.sqrt(max(largest, 0.0) + floor)
+
+    def altitude_accuracy_m(self) -> float:
+        """The altitude's 68 % spread, one sigma in one dimension, over the GPS's vertical slow-error floor."""
+        floor = float(self.alt_factor * self.accuracy_floor * self.last_hdop)
+        floor = floor * floor * float(self.slow_scale)
+        return math.sqrt(max(float(self.alt_var), 0.0) + floor)
 
     def degrees(self) -> tuple[int, int]:
         return self.plane.to_degrees(float(self.x[E]), float(self.x[N]))

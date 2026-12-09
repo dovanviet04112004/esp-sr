@@ -1,8 +1,8 @@
 """dsp.nav (KEHOACH 3.20): the attitude learns the gyro bias only when truly still, steps count a gait and ignore nods
 and engines, the EKF holds a standing place and leaves a wrong one only for fixes that agree, a steady GPS velocity
 carries the place, a receiver's fake speed at rest widens its accuracy, a lost IMU hands the place to the GPS, a FIFO
-gap keeps the gait, a clipped gyro widens the heading, and the whole chain follows a walk with stops; each with a
-negative control."""
+gap keeps the gait, a clipped gyro widens the heading, a still altitude keeps the GPS's slow-error floor, and the whole
+chain follows a walk with stops; each with a negative control."""
 
 from __future__ import annotations
 
@@ -103,6 +103,26 @@ def test_a_standing_place_holds_through_jitter_and_a_jump(cfg: NavConfig) -> Non
     east, north = plane.to_plane(*fuse.degrees())
     assert math.hypot(east, north) < 1.5
     assert jump_kept is False and fuse.refused <= 2
+
+
+def _still_altitude(config: NavConfig, minutes: int, seed: int) -> Fuse:
+    plane = Plane(*ORIGIN)
+    fuse = Fuse(config)
+    rng = np.random.default_rng(seed)
+    for second in range(minutes * 60):
+        east, north = rng.normal(0, 1.5, 2)
+        fix = dataclasses.replace(_fix(plane, second, east, north), alt_m=17.0 + float(rng.normal(0, 3.0)))
+        fuse.tick(1.0, 0.0, Motion.STILL)
+        fuse.fix(fix, Motion.STILL, None)
+    return fuse
+
+
+def test_a_still_altitude_keeps_the_gps_slow_error_floor(cfg: NavConfig) -> None:
+    held = _still_altitude(cfg, minutes=10, seed=9)
+    assert math.sqrt(float(held.alt_var)) < 0.3
+    assert held.altitude_accuracy_m() > 1.0
+    bare = _still_altitude(_with(cfg, "fuse", accuracy_floor_cm=0), minutes=10, seed=9)
+    assert bare.altitude_accuracy_m() < 0.3
 
 
 def test_a_wrong_place_moves_to_fixes_that_agree_and_not_to_scattered_ones(cfg: NavConfig) -> None:
