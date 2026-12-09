@@ -869,10 +869,32 @@ def c_struct(type_name: str, fields: list[dict], size_macro: str) -> list[str]:
     return [*out, ""]
 
 
+def nav_number(value: object) -> str:
+    """A yaml number as a C literal that reads back the same: ints stay ints, floats keep Python's shortest repr."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        sys.exit(f"vision.yaml: nav wants a number, got {value!r}")
+    return str(value) if isinstance(value, int) else repr(float(value))
+
+
 def gen_nav_h(v: dict) -> list[str]:
     nav = v["nav"]
     imu, log = nav["imu"], nav["log"]
     out = [f"#define GEN_VISION_NAV_TICK_MS {nav['tick_ms']}"]
+    out.append(f"#define GEN_VISION_NAV_REPORT_MOVING_S {nav['report_moving_s']}")
+    # dsp_nav reads these as srpipe.dsp.nav does, each through the same float or double steps (KEHOACH 3.20).
+    for section in ("att", "steps", "motion", "fuse"):
+        out += [
+            f"#define GEN_VISION_NAV_{section.upper()}_{key.upper()} {nav_number(value)}"
+            for key, value in nav[section].items()
+        ]
+    camera = nav["camera"]
+    for key in ("axis", "up"):
+        values = ", ".join(f"{float(x)!r}f" for x in camera[key])
+        out.append(f"#define GEN_VISION_NAV_CAMERA_{key.upper()} {{{values}}}")
+    out += [
+        f"#define GEN_VISION_NAV_CAMERA_{key.upper()} {nav_number(camera[key])}"
+        for key in ("pitch_max_deg", "azimuth_sigma_max_deg")
+    ]
     out += [f"#define GEN_VISION_NAV_IMU_{key.upper()} {value}" for key, value in imu.items()]
     out.append(f"#define GEN_VISION_NAV_LOG_MAX_S {log['max_s']}")
     out.append(f"#define GEN_VISION_NAV_LOG_FILE_S {log['file_s']}")

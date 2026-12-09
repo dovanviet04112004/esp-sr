@@ -21,6 +21,7 @@ FIRMWARE_ROOT = REPO_ROOT / "firmware"
 LAYERS: dict[str, int] = {
     "common": 0,
     "dsp_spec": 1,
+    "dsp_nav": 1,
     "lang_vi": 1,
     "bsp_board": 1,
     "dsp_afe": 2,
