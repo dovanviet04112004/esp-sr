@@ -50,7 +50,8 @@ size_t svc_vision_quality_workspace_bytes(uint16_t width);
 
 /** Score an RGB888 picture, top row first, and detect's boxes in its pixels; detected says detect ran.
  *  @ctx any | non-blocking, one pass over the picture | workspace from svc_vision_quality_workspace_bytes
- *  @ret false for sides under 3, over 1 << 20 pixels, a short workspace or a missing buffer
+ *  @ret false for sides under 3, a width over 4096, over 1 << 20 pixels, a short workspace or a missing
+ * buffer
  */
 bool svc_vision_quality_check(const uint8_t *rgb, uint16_t width, uint16_t height,
                               const svc_vision_quality_box_t *boxes, size_t n_boxes, bool detected,

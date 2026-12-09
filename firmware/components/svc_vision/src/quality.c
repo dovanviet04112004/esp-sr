@@ -3,6 +3,7 @@
 enum {
     SIDE_MIN = 3,
     PIXELS_MAX = 1 << 20,
+    WIDTH_MAX = 4096,
     ROWS = 3,
     CHANNELS = 3,
     PERMILLE = 1000,
@@ -67,7 +68,7 @@ bool svc_vision_quality_check(const uint8_t *rgb, uint16_t width, uint16_t heigh
 {
     const uint64_t pixels = (uint64_t)width * height;
     if (rgb == NULL || limits == NULL || workspace == NULL || out == NULL || (n_boxes > 0 && boxes == NULL) ||
-        width < SIDE_MIN || height < SIDE_MIN || pixels > PIXELS_MAX ||
+        width < SIDE_MIN || height < SIDE_MIN || width > WIDTH_MAX || pixels > PIXELS_MAX ||
         workspace_bytes < svc_vision_quality_workspace_bytes(width)) {
         return false;
     }
@@ -78,19 +79,30 @@ bool svc_vision_quality_check(const uint8_t *rgb, uint16_t width, uint16_t heigh
     for (uint32_t y = 0; y < height; ++y) {
         uint8_t *row = workspace + (size_t)(y % ROWS) * width;
         const uint8_t *src = rgb + (size_t)y * width * CHANNELS;
+        // A row's sums fit 32 bits up to WIDTH_MAX (1020^2 * 4096 < 2^32): 64-bit adds a pixel cost time.
+        // here.
+        uint32_t row_total = 0;
+        uint32_t row_bright = 0;
         for (uint32_t x = 0; x < width; ++x) {
-            row[x] = luma_of(src + (size_t)x * CHANNELS);
-            total += row[x];
-            bright += row[x] >= limits->bright_level;
+            const uint8_t luma = luma_of(src + (size_t)x * CHANNELS);
+            row[x] = luma;
+            row_total += luma;
+            row_bright += luma >= limits->bright_level;
         }
+        total += row_total;
+        bright += row_bright;
         if (y < ROWS - 1) { continue; }
         const uint8_t *up = workspace + (size_t)((y - 2) % ROWS) * width;
         const uint8_t *mid = workspace + (size_t)((y - 1) % ROWS) * width;
+        int32_t row_sum = 0;
+        uint32_t row_squares = 0;
         for (uint32_t x = 1; x + 1 < width; ++x) {
             const int32_t lap = 4 * (int32_t)mid[x] - up[x] - row[x] - mid[x - 1] - mid[x + 1];
-            sum += lap;
-            squares += (int64_t)lap * lap;
+            row_sum += lap;
+            row_squares += (uint32_t)(lap * lap);
         }
+        sum += row_sum;
+        squares += row_squares;
     }
     // Inside int64 while pixels stay under PIXELS_MAX; the numerator is never negative.
     const int64_t m = (int64_t)(width - 2) * (height - 2);

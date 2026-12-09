@@ -27,6 +27,7 @@ PERMILLE = 1000
 NO_BOX = -1
 SIDE_MIN = 3  # the Laplacian needs an inside pixel
 PIXELS_MAX = 1 << 20  # m * sum(L^2) stays inside int64 up to here
+WIDTH_MAX = 4096  # a row's sum of L^2 stays inside 32 bits on the board
 DECODE_STEP = 5  # 2560 x 1920 decoded to 512 x 384, as on the board
 
 
@@ -82,8 +83,10 @@ def check(rgb: np.ndarray, boxes: np.ndarray, detected: bool, limits: Limits, y:
     """Score an (h, w, 3) picture and detect's (n, 4) boxes x1 y1 x2 y2 in its pixels; detected says detect ran. y in
     place of luma(rgb) is for a negative control alone."""
     h, w = rgb.shape[:2]
-    if h < SIDE_MIN or w < SIDE_MIN or h * w > PIXELS_MAX:
-        raise ValueError(f"{w} x {h}: sides of at least {SIDE_MIN}, at most {PIXELS_MAX} pixels")
+    if h < SIDE_MIN or w < SIDE_MIN or w > WIDTH_MAX or h * w > PIXELS_MAX:
+        raise ValueError(
+            f"{w} x {h}: sides of at least {SIDE_MIN}, width at most {WIDTH_MAX}, at most {PIXELS_MAX} pixels"
+        )
     y = luma(rgb) if y is None else y
     n = h * w
     total = int(y.sum())
