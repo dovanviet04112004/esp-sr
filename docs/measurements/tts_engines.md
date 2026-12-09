@@ -232,19 +232,20 @@ chuẩn hoá `srpipe.lang.normalize` cho chữ đúng và chữ nghe.
 |---|---|
 | PhoWhisper-large | CTranslate2 int8_float16, 1,5 GB, GPU RTX 3050 Laptop; đúng thiết lập của `asr`: beam 5, lọc VAD, `word_timestamps`, không nối chữ lời trước, bỏ đoạn quá 8 từ mỗi giây |
 | Zipformer vi 2025-04-20 | `sherpa-onnx-zipformer-vi-2025-04-20` (fp32, 259 MB) và bản int8 (75 MB), sherpa-onnx 2.0.3, CPU 8 luồng, `modified_beam_search` 4 đường; học trên ~70 000 giờ (VietASR, nhãn giả) |
+| Zipformer vi 30M 2026-02-09 | `sherpa-onnx-zipformer-vi-30M-int8-2026-02-09` (34 MB, từ `hynt/Zipformer-30M-RNNT-6000h`), cùng cách chạy; học ~6 000 giờ (VLSP, FPT, Bud500, ViVoice, FLEURS, GigaSpeech2…, thẻ không liệt kê VIVOS hay Common Voice); **giấy phép CC BY-NC-ND 4.0: không dùng thương mại** |
 | VIVOS test | 760 câu, 2 686 s |
 | Common Voice vi 27.0 test | 400 câu đầu theo tên file, 1 500 s |
 | Board B, loa phát VIVOS cách 1 m | 5 bản × 75 s, RMS −46 … −50 dBFS |
 | Tiếng ồn | 46 đoạn × 10 s (phiên `noise`/`probe` của board B, DEMAND); 33 đoạn không có lời, 13 đoạn có lời thật (loa đọc văn, lệnh chủ repo nói, tiếng người trong DEMAND) |
 | Lời ghi chú | 17 lời của board C, 122 s, không có chữ đúng |
 
-| Bộ | PhoWhisper-large: CER / WER | Zipformer fp32 | Zipformer int8 |
-|---|---|---|---|
-| VIVOS test | 2,19 % / 4,69 % | 3,38 % / 6,16 % | 3,31 % / 6,11 % |
-| Common Voice test | 4,61 % / 8,37 % | 5,04 % / 7,95 % | 5,17 % / 8,09 % |
-| Board B, 1 m | 99,7 % / 99,8 % | 20,2 % / 25,0 % | 20,7 % / 25,2 % |
-| Đoạn không lời: đoạn ra chữ / số từ | 0 / 33, 0 từ | 33 / 33, 33 từ | 33 / 33, 35 từ |
-| Hệ số thời gian thực trên cả 1 228 file | 0,258 (GPU) | 0,046 (CPU) | 0,042 (CPU) |
+| Bộ | PhoWhisper-large: CER / WER | Zipformer fp32 | Zipformer int8 | Zipformer 30M |
+|---|---|---|---|---|
+| VIVOS test | 2,19 % / 4,69 % | 3,38 % / 6,16 % | 3,31 % / 6,11 % | 2,14 % / 4,53 % |
+| Common Voice test | 4,61 % / 8,37 % | 5,04 % / 7,95 % | 5,17 % / 8,09 % | 2,30 % / 4,32 % |
+| Board B, 1 m | 99,7 % / 99,8 % | 20,2 % / 25,0 % | 20,7 % / 25,2 % | 10,3 % / 15,7 % |
+| Đoạn không lời: đoạn ra chữ / số từ | 0 / 33, 0 từ | 33 / 33, 33 từ | 33 / 33, 35 từ | 33 / 33, 34 từ |
+| Hệ số thời gian thực trên cả 1 228 file | 0,258 (GPU) | 0,046 (CPU) | 0,042 (CPU) | 0,032 (CPU) |
 
 - WER 4,69 % trên VIVOS khớp số của bài PhoWhisper (4,67 %), nên khung đo dựng lại đúng. Common Voice 27.0 chia lại tập mỗi bản,
   nên câu thử có thể đã nằm trong tập học của cả hai; không biết tập học của Zipformer có chạm VIVOS test hay không.
@@ -257,3 +258,6 @@ chuẩn hoá `srpipe.lang.normalize` cho chữ đúng và chữ nghe.
   nào: 8/17 lời chỉ ra một từ đệm, phần đếm số khớp Whisper.
 - Zipformer ra chữ hoa, không dấu câu, không chia đoạn; mốc là lúc phát từng token, không có lúc hết từ.
 - Bản int8 ngang bản fp32 trên mọi bộ, nhỏ hơn 3,5 lần.
+- **Zipformer 30M** đúng nhất trên mọi bộ có chữ đúng, nửa lỗi của bản 70 000 giờ ở board B (nâng mức tiếng: 9,7 %), nhanh
+  nhất. Ở đoạn im nó ra token `<` hay một từ ngắn ("chào", "dạ"). Giấy phép CC BY-NC-ND 4.0 của nó không cho sản phẩm dùng
+  khi tác giả chưa cho phép riêng.
