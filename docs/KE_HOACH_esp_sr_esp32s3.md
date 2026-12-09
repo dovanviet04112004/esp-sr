@@ -2978,8 +2978,8 @@ thì trang nhận `VISION_BUSY`. Mẫu đi đúng đường của một mục nh
 
 **Đọc thẻ và phát thử qua console.** `sd ls <thư mục>` liệt kê tên, cỡ và giờ ghi cuối theo múi giờ của FAT, `sd cat <file>` in một file, để đọc `.JSN` mà không rút thẻ, `sd df` in dung lượng và chỗ trống của thẻ. `play <file>` phát một WAV PCM 16 kHz, một kênh, 16 bit trên thẻ ra loa qua `q_speak`, để đo khử vang trên tiếng nói (E10-T9). `noi_task` vẫn là người duy nhất ghi TX: `svc_speak` đọc file qua `drv_sd_read` mà `main` cắm vào khi có thẻ, nên không phụ thuộc `drv_sd`. Console và `noi_task` đi qua `m_sd` như hai task của nhật ký (§5.3). `cam shot PHOTO|JOURNAL` đưa một yêu cầu chụp vào `q_vision` như lệnh nói, `cam shot SAMPLE <giây>` một mẫu mã `console` mà `api` không giữ nhưng vẫn ack, để thử đường thẻ và gửi bù khi không có broker; nó dùng lại bảng đối số của `cam`, không lấy thêm RAM nội.
 
-**Ngoại vi còn lại** gom ở `svc_sensors`: `dong_task` giữ bus I2C (IMU và ADC, §3.20), `do_task` đọc phần còn lại, chạy bộ lọc
-vị trí và đăng `up/sensors` khi đổi và mỗi 10 s. `sdkconfig.board_c` bật
+**Ngoại vi còn lại** gom ở `svc_sensors`: `dong_task` giữ bus I2C (IMU, ADC) và UART của GPS (§3.20), `do_task` đọc hồng ngoại,
+chạy bộ lọc vị trí và đăng `up/sensors` khi đổi và mỗi 10 s. `sdkconfig.board_c` bật
 `APP_SENSORS_ENABLE` để nhật ký có vị trí và chuyển động (chủ repo 11/11). RAM nội chúng lấy từng làm `detect` chậm đi 1,94 → 2,01 s
 (`measurements/board_c.md` §7), trước khi dự trữ vùng mượn hạ xuống 2 KB; đo lại 🔬.
 
@@ -3040,8 +3040,8 @@ một tiếng trầm khi không nghe ra lệnh hay ảnh lỗi. `thu_task`
 - Một câu `RMC` cho giờ khi ô giờ và ô ngày đủ chữ số, đúng khoảng (giờ dưới 24, ngày có trong tháng), và năm từ `clock.year_min`
   của `vision.yaml` trở đi: năm sớm hơn là ngày mặc định của module chưa nghe vệ tinh. Không đòi cờ `A`, vì module có thể có giờ
   trước khi có vị trí 🔬.
-- GPS: `do_task` đọc UART mỗi nhịp `nav.tick_ms` (§3.20), nên lúc đọc câu mới nhất đã cũ tới một nhịp. Với nhịp 1 s cũ, câu đã
-  cũ từ 0 tới hơn 1 s, và cả một cửa sổ có thể toàn câu cũ 1 s (`measurements/board_c.md` §4.15). `drv_gps` đếm số byte nghe được sau câu `RMC` có giờ, nên câu
+- GPS: `dong_task` rút UART mỗi `nav.imu.drain_ms` (§3.20), nên câu nào cũng được gắn giờ trong vòng một nhịp ấy. Với nhịp 1 s
+  cũ, câu đã cũ từ 0 tới hơn 1 s, và cả một cửa sổ có thể toàn câu cũ 1 s (`measurements/board_c.md` §4.15). `drv_gps` đếm số byte nghe được sau câu `RMC` có giờ, nên câu
   ấy tới lúc đọc trừ số byte × 1,04 ms (9 600 baud, 10 bit một byte). Ứng viên độ lệch là giờ UTC của câu trừ lúc nó tới trên
   `esp_timer`; module gửi `RMC` sau đầu giây, nên ứng viên không lớn hơn độ lệch thật. Không có chân PPS: chỉ có GPS thì giờ board
   chậm hơn UTC đúng độ trễ gửi `RMC` của module 🔬.
@@ -3070,7 +3070,7 @@ vị trí ghép GPS với IMU theo mục này. Board không có IMU, hay IMU h�
 - Độ đúng tuyệt đối do anten quyết định: anten đặt trên đỉnh mũ, thấy trời. IMU không bỏ được lệch do sóng dội.
 - La bàn hay GPS hai băng tần có TX (5–10 lần mỗi giây) sau này vào cùng bộ lọc như một phép đo thêm; chưa làm.
 
-**Đọc IMU.**
+**Đọc IMU và GPS.**
 - Cấu hình MPU-6500 (`drv_i2c/mpu6500.h`): `nav.imu.rate_hz` mẫu mỗi giây, lọc thấp `nav.imu.lowpass_hz` cho cả hai cảm
   biến, gia tốc ±`nav.imu.accel_range_g`, con quay ±`nav.imu.gyro_range_dps`.
 - FIFO của chip giữ gia tốc và con quay, 12 B mỗi mẫu. FIFO đầy thì chip thôi ghi, không đè, nên mẫu không lệch khung. Cỡ FIFO
@@ -3083,6 +3083,9 @@ vị trí ghép GPS với IMU theo mục này. Board không có IMU, hay IMU h�
 - FIFO tràn thì đặt lại FIFO, đếm, và gửi một dấu khe: phần sau hiểu khoảng ấy là mất dữ liệu.
 - I2C lỗi liền `nav.imu.fail_s` thì IMU tính là hỏng cho tới lần đọc được tiếp theo.
 - `dong_task` là task duy nhất chạm bus I2C: ADS1x15 cũng sang đây, mỗi giây một bước như cũ.
+- `dong_task` cũng rút UART của GPS mỗi vòng. Đệm UART chỉ đỡ ~1 s ở 9600 baud, mà một lượt `detect` giữ nhân 0 ~2 s, nên
+  một task ưu tiên thấp đọc UART sẽ mất bản GPS đúng lúc chụp. Nó cắt từng câu NMEA, gắn lúc câu ấy hết (lúc rút trừ số
+  byte nghe sau câu × 1,04 ms), và đẩy câu vào `sb_imu` cùng các lô IMU theo đúng thứ tự nghe. `do_task` mới phân tích câu.
 
 **Tư thế (`dsp_nav/attitude`).**
 - Bộ lọc Mahony trên quaternion đưa khung board về khung ngang: tích phân con quay đã trừ sai lệch, sửa bằng gia tốc kế khi độ
@@ -3189,8 +3192,8 @@ Thời gian và lịch sử:
   `contracts/golden/nav/tolerance.yaml`, và mọi quyết định rời rạc (bước, trạng thái, nhận hay bỏ bản GPS) phải khớp đúng.
 
 **Ghép vào board (`svc_sensors`).**
-- `do_task` đổi nhịp 1 s → `nav.tick_ms`. Mỗi nhịp nó rút `sb_imu`, đọc UART GPS và hồng ngoại; mỗi `RMC` mới đưa cho cả `dsp_nav`
-  lẫn `drv_gps/place`. Hai bộ lọc cùng chạy, nên IMU hỏng thì báo ngay theo đường GPS một mình.
+- `do_task` đổi nhịp 1 s → `nav.tick_ms`. Mỗi nhịp nó rút `sb_imu` (lô IMU và câu NMEA), đọc hồng ngoại; mỗi `RMC` mới đưa cho
+  cả `dsp_nav` lẫn `drv_gps/place`. Hai bộ lọc cùng chạy, nên IMU hỏng thì báo ngay theo đường GPS một mình.
 - Có mẫu IMU trong `nav.imu.fail_s` gần nhất thì vị trí báo ra là của `dsp_nav`, không thì của `drv_gps/place`.
 - `do_task` không chạm thẻ. Điểm của vết đi và khối của nhật ký thô qua `sb_trk` tới `vet_task`, task ghi thẻ: nó chờ `m_sd` tới
   10 s (lần giữ lâu nhất đo được 4,6 s, §5.3) mà bộ lọc không trễ theo. `sb_trk` đầy thì bỏ khối nhật ký thô trước, điểm vết sau,
@@ -4751,8 +4754,8 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `mdns` | `espressif/mdns` | 0 | 1 | 4 KB **ở PSRAM** (`MDNS_TASK_CREATE_FROM_SPIRAM`) | thư viện tự tạo, chỉ ở board có trang | trả lời truy vấn mDNS cho tên board (§7.2); bộ nhớ của nó ở PSRAM (`MDNS_MEMORY_ALLOC_SPIRAM`); không chạm flash |
 | `httpd` | `esp_http_server` | 0 | 5 | 6 KB **ở PSRAM** (`task_caps`) | thư viện tự tạo | phục vụ trang nén, `POST /api/login`, WebSocket `GET /api/ws`; khi Wi-Fi riêng bật, đường lạ trả 302 về `http://192.168.4.1/`; đẩy yêu cầu `SAMPLE` vào `q_vision`, `SCAN` và `JOIN` vào `q_wifi`, `SET_CONFIG` của trang vào `q_cmd` (cả ba timeout 0), bật `NOTE_STOP`, gửi `up/claim` vào hộp thư esp-mqtt không chờ; đọc `web_login`, `web_action`, in `web_session` và lời xin `up/claim` bằng cJSON trong vùng 4 KB `svc_web` cho mượn, không chiếm vùng JSON của `net_mqtt`; không tự gửi gì trên WebSocket: lỗi của nó xếp cho `trang_task`; một trang mỗi lúc (trang mới chiếm WebSocket, `trang_task` báo `PAGE_TAKEN` cho trang cũ rồi đóng socket của nó), tối đa 4 socket; không chạm flash; được tạo trong `net_task` ngay sau `net_wifi_init`, trước khi có mạng |
 | `ghi_task` | `svc_note` | 0 | 2 | 4 KB **ở PSRAM** | `q_note`, `sb_note` | ghi lời ghi chú của mục nhật ký ra thẻ trong lúc `nhin_task` chụp, hay mẫu thu qua board, kết quả vào `q_note_done` (§3.19); như `nhin_task`, không đăng ký watchdog: một lời ghi chú giữ task tới `note.max_s`; không ghi flash nên ngăn xếp ở PSRAM được; điểm đầy cao nhất của `sb_note` in ở log mỗi lời ghi chú, hop bỏ ở `noteDropped` của `up/journal`; chỉ có ở board C |
-| `dong_task` | `svc_sensors` | 0 | 12 | 3 KB **ở PSRAM** | nhịp `nav.imu.drain_ms` | rút FIFO của MPU-6500, gắn giờ, đẩy mẫu vào `sb_imu`; mỗi giây đọc nhiệt độ IMU và một bước ADS1x15; task duy nhất chạm bus I2C (§3.20). Ưu tiên trên lượt `detect` (11) vì FIFO của chip chỉ đỡ ~0,4 s; mỗi vòng chỉ vài ms I2C; chỉ có ở board C |
-| `do_task` | `svc_sensors` | 0 | 2 | 4 KB **ở PSRAM** | nhịp `nav.tick_ms` | rút `sb_imu`, đọc GPS, hồng ngoại; chạy `dsp_nav` và `drv_gps/place`; đưa giờ của câu `RMC` mới cho `sys_time` (§3.19); đăng `up/sensors`; đẩy điểm vết và nhật ký thô vào `sb_trk`; không chạm thẻ, không chạm I2C; chỉ có ở board C |
+| `dong_task` | `svc_sensors` | 0 | 12 | 3 KB **ở PSRAM** | nhịp `nav.imu.drain_ms` | rút FIFO của MPU-6500 và UART của GPS, gắn giờ, đẩy lô IMU và câu NMEA vào `sb_imu`; mỗi giây đọc nhiệt độ IMU và một bước ADS1x15; task duy nhất chạm bus I2C và UART của GPS (§3.20). Ưu tiên trên lượt `detect` (11) vì FIFO của chip chỉ đỡ ~0,4 s và đệm UART ~1 s; mỗi vòng chỉ vài ms; chỉ có ở board C |
+| `do_task` | `svc_sensors` | 0 | 2 | 4 KB **ở PSRAM** | nhịp `nav.tick_ms` | rút `sb_imu`, phân tích câu NMEA, đọc hồng ngoại; chạy `dsp_nav` và `drv_gps/place`; đưa giờ của câu `RMC` mới cho `sys_time` (§3.19); đăng `up/sensors`; đẩy điểm vết và nhật ký thô vào `sb_trk`; không chạm thẻ, I2C hay UART; chỉ có ở board C |
 | `vet_task` | `svc_sensors` | 0 | 1 | 3 KB **ở PSRAM** | `sb_trk`, chờ tới 1 s | ghi vết đi `TRK/` và nhật ký thô `NAV/` ra thẻ qua `drv_sd`, đóng file rồi đặt dấu chờ cho `svc_outbox` gửi (§3.20); chỉ có ở board C |
 | `mqtt_task` | esp-mqtt | 0 | 5 | 6 KB **ở PSRAM** | esp-mqtt tự tạo | gửi nhận, TLS ở `prod` |
 | `console` | `esp_console` (REPL) | 0 | 2 | 4 KB | `esp_console` tự tạo, **chỉ khi** `APP_CONSOLE` — không có ở `prod` | đọc dòng lệnh trên UART0, ghi NVS qua `sys_storage`; lệnh `spk` đọc `q_roster`, gửi `q_spk`; không lưu lịch sử xuống flash |
@@ -4823,7 +4826,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `s_wifi` | `portMUX_TYPE` + trạng thái mạng và 16 mạng của lần quét cuối, trong `net_wifi`, ở PSRAM | ~900 B | `sys_evt` (sự kiện của driver), `net_task` (`net_wifi_tend`, lần thử, Wi-Fi riêng) | `trang_task` qua `net_wifi_state`, `net_wifi_networks`; `gui_task` qua `net_wifi_stats` | — ghi đè | trạng thái là **mức**: trang cần bản mới nhất. Chép dưới spinlock, không gọi gì bên trong; bản ghi quét của driver đọc ở `net_task`, ngoài khoá |
 | `s_split` | một phần việc trong `ai_engine` (`espdl_split_two.cpp`), chỉ khi `AI_ENGINE_CORES_TWO`: con trỏ hàm, ngữ cảnh, trạng thái nguyên tử; thông báo task tới `phu_task` | ~16 B | task chạy mạng | `phu_task` | không bao giờ đầy, mỗi lần một phần việc. Task khác đang giữ nó thì op chạy cả hai phần ở chỗ. Task giao xong phần 0 mà `phu_task` chưa nhận phần 1 thì tự làm phần ấy | trạng thái nguyên tử thay khoá: task giao không chờ `phu_task` bắt đầu, chỉ chờ phần nó đã nhận, lâu nhất phần ấy cộng một khung của `sach` |
 | `s_latest` | `portMUX_TYPE` + `sensors_t` trong `svc_sensors`, chỉ có khi `APP_SENSORS_ENABLE` | ~100 B | `do_task`, mỗi lần đọc | `nhin_task` qua `svc_sensors_latest` | — ghi đè | số đo là **mức**: mục nhật ký cần lần đọc mới nhất, không cần chuỗi. Chép dưới spinlock, ~100 byte, không gọi gì bên trong |
-| `sb_imu` | Message buffer, PSRAM, `nav.imu.buffer_s` giây mẫu IMU, mỗi tin một lô (lúc rút, số mẫu, mẫu thô) | ~12 KB | `dong_task`, timeout 0 | `do_task` | bỏ cả lô mới, đếm `imu_dropped`; lô sau mang dấu khe. Message buffer ghi trọn tin hay không ghi, nên không có lô rách | `do_task` chờ `m_sd` không còn, nên chỉ `detect` hay mạng làm nó trễ; 8 s là biên |
+| `sb_imu` | Message buffer, PSRAM, `nav.imu.buffer_s` giây dữ liệu thô, mỗi tin một lô IMU (lúc rút, số mẫu, mẫu thô) hay một câu NMEA kèm lúc nghe | ~16 KB | `dong_task`, timeout 0 | `do_task` | bỏ cả lô mới, đếm `imu_dropped`; lô sau mang dấu khe. Message buffer ghi trọn tin hay không ghi, nên không có lô rách | `do_task` chờ `m_sd` không còn, nên chỉ `detect` hay mạng làm nó trễ; 8 s là biên |
 | `sb_trk` | Message buffer, PSRAM, mỗi tin một khối có loại (điểm vết, nhật ký thô, đóng file) | 24 KB | `do_task`, timeout 0 | `vet_task` | bỏ khối nhật ký thô trước, rồi điểm vết; đếm `trk_dropped`, `navlog_dropped` | đủ ~14 s nhật ký thô, hay hàng giờ điểm vết, khi thẻ bị giữ |
 | `s_nav` | `portMUX_TYPE` + vòng lịch sử của `dsp_nav` trong `svc_sensors` | ~4 KB ở PSRAM | `do_task`, mỗi lần bộ lọc bước | `nhin_task` qua `svc_sensors_place_at` khi dựng bản ghi | — ghi đè vòng | chép một bản ~40 B dưới spinlock, không gọi gì bên trong |
 | `s_password` | `portMUX_TYPE` + mật khẩu broker cho lần nối sau, trong `net_mqtt` | ~520 B | `net_task` qua `net_mqtt_use_password` | task của esp-mqtt ở `MQTT_EVENT_BEFORE_CONNECT` | — ghi đè | lần nối sau dùng vé mới; ba lần bị từ chối liền thì lần sau dùng mã lô một lần (§10.6). Chép dưới spinlock, không gọi gì bên trong |
@@ -5324,7 +5327,7 @@ Board B, profile `bench`, lúc đã nghe: sản phẩm với b0 ở `measurement
 | `aec` (§3.5), chỉ khi có loa: phổ tham chiếu 8 × 257 phức, đệm, mỗi micro trọng số 8 × 257 phức và thống kê | ~56 KB một micro, ~75 KB hai micro, tính 🔬 |
 | **Còn trống khi nghe** | 4 278 432 B đo với b0, 4 258 212 B khi Wi-Fi và MQTT đã nối (`ram.md` §5); 2 022 720 B với b3, Wi-Fi chưa nối (`ram.md` §4) |
 | `detect` cạnh sản phẩm (§3.18) | đồ thị 2 825 888 B cộng 11 152 B lúc chạy: vừa với b0, không vừa với b3 (`ram.md` §5) |
-| Ảnh của board C (§3.19): bộ đệm khung JPEG 384 KB cho khung đầy đủ, RGB888 512 × 384 589 824 B, đệm giải JPEG 64 KB, khúc gửi 16 KB, `sb_note` 97 KB của nhật ký, ngăn xếp `nhin_task`, `do_task` và `ghi_task` 24 KB; định vị §3.20: ngăn xếp `dong_task`, `vet_task` 6 KB, `sb_imu` 12 KB, `sb_trk` 24 KB, vùng làm việc `dsp_nav` ~8 KB 🔬 | ~1,3 MB; board C một micro, b0, `detect`: với bộ đệm 320 KB còn 412 748 B ở bước `vision` (đo 10/11); với 512 KB còn 216 140 B ở bước ấy và 122 364 B lúc đứng yên sau Wi-Fi và MQTT (đo); với 384 KB và RGB 640 × 360 253 648 B lúc đứng yên, thấp nhất 84 260 B (đo); RGB 512 × 384 thêm 101 376 B |
+| Ảnh của board C (§3.19): bộ đệm khung JPEG 384 KB cho khung đầy đủ, RGB888 512 × 384 589 824 B, đệm giải JPEG 64 KB, khúc gửi 16 KB, `sb_note` 97 KB của nhật ký, ngăn xếp `nhin_task`, `do_task` và `ghi_task` 24 KB; định vị §3.20: ngăn xếp `dong_task`, `vet_task` 6 KB, `sb_imu` 16 KB, `sb_trk` 24 KB, vùng làm việc `dsp_nav` ~8 KB 🔬 | ~1,3 MB; board C một micro, b0, `detect`: với bộ đệm 320 KB còn 412 748 B ở bước `vision` (đo 10/11); với 512 KB còn 216 140 B ở bước ấy và 122 364 B lúc đứng yên sau Wi-Fi và MQTT (đo); với 384 KB và RGB 640 × 360 253 648 B lúc đứng yên, thấp nhất 84 260 B (đo); RGB 512 × 384 thêm 101 376 B |
 | Chưa có trong firmware: `ns` | 187 KB (RNNoise-16k) tới 394 KB (NSNet-16k L), đo ở E9-T10 |
 | Chưa có: đệm dựng câu của `noi_task`, 5 s × 16 kHz × 2 B | 160 KB |
 | Chưa có: `synth` nếu là mạng | ≤ 1 MB + ~0,3 MB |
