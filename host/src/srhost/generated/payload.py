@@ -239,6 +239,33 @@ class SensorsGps(TypedDict):
     speedCmS: NotRequired[int]
     stillS: NotRequired[int]
 
+SensorsPlaceSource = Literal['FUSED', 'STEPS', 'GPS']
+SensorsPlaceMotion = Literal['STILL', 'STAND', 'WALK', 'RUN', 'RIDE', 'MOVE']
+
+
+class SensorsPlaceCamera(TypedDict):
+    pitchDe1: int
+    rollDe1: int
+    azimuthDe1: NotRequired[int]
+    azimuthAccDe1: NotRequired[int]
+
+
+
+class SensorsPlace(TypedDict):
+    hasFix: bool
+    latE7: int
+    lonE7: int
+    accuracyDm: int
+    source: SensorsPlaceSource
+    motion: NotRequired[SensorsPlaceMotion]
+    stillS: NotRequired[int]
+    steps: NotRequired[int]
+    courseDe1: NotRequired[int]
+    courseAccDe1: NotRequired[int]
+    camera: NotRequired[SensorsPlaceCamera]
+    altDm: NotRequired[int]
+    altAccDm: NotRequired[int]
+
 
 
 class SensorsIr(TypedDict):
@@ -265,6 +292,7 @@ class Sensors(TypedDict):
     uptimeS: int
     utcMs: NotRequired[int]
     gps: SensorsGps
+    place: NotRequired[SensorsPlace]
     ir: SensorsIr
     motion: NotRequired[SensorsMotion]
     adc: NotRequired[SensorsAdc]
@@ -1038,7 +1066,14 @@ SCHEMAS: dict[str, dict] = {
                     "speedCmS, the receiver's own speed over ground, when the latest RMC with a fix has it. With "
                     'hasFix, latE7 and lonE7 are the place the board holds while it stands or its latest kept fix '
                     'while it moves, moving says which of the two it is, and stillS, there only while the board '
-                    'stands, is how long that place has been held (KEHOACH 3.19).',
+                    "stands, is how long that place has been held (KEHOACH 3.19). place is the helmet camera's "
+                    'fused place of KEHOACH 3.20: hasFix with latE7, lonE7 and accuracyDm, the radius holding 68 % '
+                    'of its error; source FUSED while a fix kept within nav.fuse.fused_s backs it, STEPS while '
+                    'steps carry it without one, GPS on the GPS-only path of a board without a working IMU, which '
+                    "leaves motion, steps, course and camera out; motion, the wearer's state, and stillS while "
+                    'resting; steps since boot; courseDe1 with courseAccDe1 once the walking or riding course is '
+                    "known; camera with the picture's pitchDe1 and rollDe1, and azimuthDe1 with azimuthAccDe1 when "
+                    "the camera's heading is sure enough; altDm with altAccDm once a GGA gave an altitude.",
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId', 'boot', 'uptimeS', 'gps', 'ir'],
@@ -1065,6 +1100,44 @@ SCHEMAS: dict[str, dict] = {
                                            'moving': {'type': 'boolean'},
                                            'speedCmS': {'type': 'integer', 'minimum': 0, 'maximum': 65535},
                                            'stillS': {'type': 'integer', 'minimum': 0, 'maximum': 2147483647}}},
+                    'place': {'type': 'object',
+                              'additionalProperties': False,
+                              'required': ['hasFix', 'latE7', 'lonE7', 'accuracyDm', 'source'],
+                              'properties': {'hasFix': {'type': 'boolean'},
+                                             'latE7': {'type': 'integer',
+                                                       'minimum': -900000000,
+                                                       'maximum': 900000000},
+                                             'lonE7': {'type': 'integer',
+                                                       'minimum': -1800000000,
+                                                       'maximum': 1800000000},
+                                             'accuracyDm': {'type': 'integer', 'minimum': 0, 'maximum': 1000000},
+                                             'source': {'type': 'string',
+                                                        'enum': ['FUSED', 'STEPS', 'GPS'],
+                                                        'maxLength': 5},
+                                             'motion': {'type': 'string',
+                                                        'enum': ['STILL', 'STAND', 'WALK', 'RUN', 'RIDE', 'MOVE'],
+                                                        'maxLength': 5},
+                                             'stillS': {'type': 'integer', 'minimum': 0, 'maximum': 2147483647},
+                                             'steps': {'type': 'integer', 'minimum': 0, 'maximum': 2147483647},
+                                             'courseDe1': {'type': 'integer', 'minimum': 0, 'maximum': 3599},
+                                             'courseAccDe1': {'type': 'integer', 'minimum': 0, 'maximum': 1800},
+                                             'camera': {'type': 'object',
+                                                        'additionalProperties': False,
+                                                        'required': ['pitchDe1', 'rollDe1'],
+                                                        'properties': {'pitchDe1': {'type': 'integer',
+                                                                                    'minimum': -900,
+                                                                                    'maximum': 900},
+                                                                       'rollDe1': {'type': 'integer',
+                                                                                   'minimum': -1800,
+                                                                                   'maximum': 1800},
+                                                                       'azimuthDe1': {'type': 'integer',
+                                                                                      'minimum': 0,
+                                                                                      'maximum': 3599},
+                                                                       'azimuthAccDe1': {'type': 'integer',
+                                                                                         'minimum': 0,
+                                                                                         'maximum': 1800}}},
+                                             'altDm': {'type': 'integer', 'minimum': -100000, 'maximum': 1000000},
+                                             'altAccDm': {'type': 'integer', 'minimum': 0, 'maximum': 1000000}}},
                     'ir': {'type': 'object',
                            'additionalProperties': False,
                            'required': ['active', 'hits'],

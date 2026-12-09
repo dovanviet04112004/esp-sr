@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/sensors",
   "title": "sensors",
-  "description": "Board C's peripherals beside the camera. A device that failed at boot leaves its object out; utcMs is the Unix ms of the reading once the board has a clock, from GPS or the host; gps carries hdopE1 and fixQuality when GGA has them, mode when RMC has it, all unfiltered, and speedCmS, the receiver's own speed over ground, when the latest RMC with a fix has it. With hasFix, latE7 and lonE7 are the place the board holds while it stands or its latest kept fix while it moves, moving says which of the two it is, and stillS, there only while the board stands, is how long that place has been held (KEHOACH 3.19).",
+  "description": "Board C's peripherals beside the camera. A device that failed at boot leaves its object out; utcMs is the Unix ms of the reading once the board has a clock, from GPS or the host; gps carries hdopE1 and fixQuality when GGA has them, mode when RMC has it, all unfiltered, and speedCmS, the receiver's own speed over ground, when the latest RMC with a fix has it. With hasFix, latE7 and lonE7 are the place the board holds while it stands or its latest kept fix while it moves, moving says which of the two it is, and stillS, there only while the board stands, is how long that place has been held (KEHOACH 3.19). place is the helmet camera's fused place of KEHOACH 3.20: hasFix with latE7, lonE7 and accuracyDm, the radius holding 68 % of its error; source FUSED while a fix kept within nav.fuse.fused_s backs it, STEPS while steps carry it without one, GPS on the GPS-only path of a board without a working IMU, which leaves motion, steps, course and camera out; motion, the wearer's state, and stillS while resting; steps since boot; courseDe1 with courseAccDe1 once the walking or riding course is known; camera with the picture's pitchDe1 and rollDe1, and azimuthDe1 with azimuthAccDe1 when the camera's heading is sure enough; altDm with altAccDm once a GGA gave an altitude.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -98,6 +98,118 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 2147483647
+        }
+      }
+    },
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hasFix",
+        "latE7",
+        "lonE7",
+        "accuracyDm",
+        "source"
+      ],
+      "properties": {
+        "hasFix": {
+          "type": "boolean"
+        },
+        "latE7": {
+          "type": "integer",
+          "minimum": -900000000,
+          "maximum": 900000000
+        },
+        "lonE7": {
+          "type": "integer",
+          "minimum": -1800000000,
+          "maximum": 1800000000
+        },
+        "accuracyDm": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "FUSED",
+            "STEPS",
+            "GPS"
+          ],
+          "maxLength": 5
+        },
+        "motion": {
+          "type": "string",
+          "enum": [
+            "STILL",
+            "STAND",
+            "WALK",
+            "RUN",
+            "RIDE",
+            "MOVE"
+          ],
+          "maxLength": 5
+        },
+        "stillS": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "courseDe1": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3599
+        },
+        "courseAccDe1": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1800
+        },
+        "camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pitchDe1",
+            "rollDe1"
+          ],
+          "properties": {
+            "pitchDe1": {
+              "type": "integer",
+              "minimum": -900,
+              "maximum": 900
+            },
+            "rollDe1": {
+              "type": "integer",
+              "minimum": -1800,
+              "maximum": 1800
+            },
+            "azimuthDe1": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3599
+            },
+            "azimuthAccDe1": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1800
+            }
+          }
+        },
+        "altDm": {
+          "type": "integer",
+          "minimum": -100000,
+          "maximum": 1000000
+        },
+        "altAccDm": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         }
       }
     },

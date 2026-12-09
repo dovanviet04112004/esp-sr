@@ -3298,6 +3298,395 @@ static inline void sensors_gps_write(const sensors_gps_t *in, gen_json_out_t *ou
     gen_json_put(out, "}", 1);
 }
 
+typedef enum {
+    SENSORS_PLACE_SOURCE_FUSED = 0,
+    SENSORS_PLACE_SOURCE_STEPS = 1,
+    SENSORS_PLACE_SOURCE_GPS = 2,
+    SENSORS_PLACE_SOURCE_COUNT = 3,
+} sensors_place_source_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *sensors_place_source_str(sensors_place_source_t v)
+{
+    switch (v) {
+    case SENSORS_PLACE_SOURCE_FUSED: return "FUSED";
+    case SENSORS_PLACE_SOURCE_STEPS: return "STEPS";
+    case SENSORS_PLACE_SOURCE_GPS: return "GPS";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool sensors_place_source_parse(const char *s, sensors_place_source_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "FUSED") == 0) { *out = SENSORS_PLACE_SOURCE_FUSED; return true; }
+    if (strcmp(s, "STEPS") == 0) { *out = SENSORS_PLACE_SOURCE_STEPS; return true; }
+    if (strcmp(s, "GPS") == 0) { *out = SENSORS_PLACE_SOURCE_GPS; return true; }
+    return false;
+}
+
+typedef enum {
+    SENSORS_PLACE_MOTION_STILL = 0,
+    SENSORS_PLACE_MOTION_STAND = 1,
+    SENSORS_PLACE_MOTION_WALK = 2,
+    SENSORS_PLACE_MOTION_RUN = 3,
+    SENSORS_PLACE_MOTION_RIDE = 4,
+    SENSORS_PLACE_MOTION_MOVE = 5,
+    SENSORS_PLACE_MOTION_COUNT = 6,
+} sensors_place_motion_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *sensors_place_motion_str(sensors_place_motion_t v)
+{
+    switch (v) {
+    case SENSORS_PLACE_MOTION_STILL: return "STILL";
+    case SENSORS_PLACE_MOTION_STAND: return "STAND";
+    case SENSORS_PLACE_MOTION_WALK: return "WALK";
+    case SENSORS_PLACE_MOTION_RUN: return "RUN";
+    case SENSORS_PLACE_MOTION_RIDE: return "RIDE";
+    case SENSORS_PLACE_MOTION_MOVE: return "MOVE";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool sensors_place_motion_parse(const char *s, sensors_place_motion_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "STILL") == 0) { *out = SENSORS_PLACE_MOTION_STILL; return true; }
+    if (strcmp(s, "STAND") == 0) { *out = SENSORS_PLACE_MOTION_STAND; return true; }
+    if (strcmp(s, "WALK") == 0) { *out = SENSORS_PLACE_MOTION_WALK; return true; }
+    if (strcmp(s, "RUN") == 0) { *out = SENSORS_PLACE_MOTION_RUN; return true; }
+    if (strcmp(s, "RIDE") == 0) { *out = SENSORS_PLACE_MOTION_RIDE; return true; }
+    if (strcmp(s, "MOVE") == 0) { *out = SENSORS_PLACE_MOTION_MOVE; return true; }
+    return false;
+}
+
+typedef struct {
+    int16_t pitch_de1;
+    int16_t roll_de1;
+    uint16_t azimuth_de1;
+    uint16_t azimuth_acc_de1;
+    bool has_azimuth_de1;
+    bool has_azimuth_acc_de1;
+} sensors_place_camera_t;
+
+/** Fill out from a parsed sensors_place_camera object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool sensors_place_camera_from_json(const cJSON *root, sensors_place_camera_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "pitchDe1");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < -900.0 || item->valuedouble > 900.0) { return false; }
+        out->pitch_de1 = (int16_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "rollDe1");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < -1800.0 || item->valuedouble > 1800.0) { return false; }
+        out->roll_de1 = (int16_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "azimuthDe1");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 3599.0) { return false; }
+        out->azimuth_de1 = (uint16_t) item->valuedouble;
+        out->has_azimuth_de1 = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "azimuthAccDe1");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 1800.0) { return false; }
+        out->azimuth_acc_de1 = (uint16_t) item->valuedouble;
+        out->has_azimuth_acc_de1 = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one sensors_place_camera for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *sensors_place_camera_to_json(const sensors_place_camera_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddNumberToObject(root, "pitchDe1", (double) in->pitch_de1);
+    cJSON_AddNumberToObject(root, "rollDe1", (double) in->roll_de1);
+    if (in->has_azimuth_de1) {
+        cJSON_AddNumberToObject(root, "azimuthDe1", (double) in->azimuth_de1);
+    }
+    if (in->has_azimuth_acc_de1) {
+        cJSON_AddNumberToObject(root, "azimuthAccDe1", (double) in->azimuth_acc_de1);
+    }
+    return root;
+}
+
+/** Print one sensors_place_camera as sensors_place_camera_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sensors_place_camera_write(const sensors_place_camera_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "pitchDe1");
+    gen_json_int(out, (int64_t) in->pitch_de1);
+    gen_json_key(out, &first, "rollDe1");
+    gen_json_int(out, (int64_t) in->roll_de1);
+    if (in->has_azimuth_de1) {
+        gen_json_key(out, &first, "azimuthDe1");
+        gen_json_int(out, (int64_t) in->azimuth_de1);
+    }
+    if (in->has_azimuth_acc_de1) {
+        gen_json_key(out, &first, "azimuthAccDe1");
+        gen_json_int(out, (int64_t) in->azimuth_acc_de1);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+typedef struct {
+    bool has_fix;
+    int32_t lat_e7;
+    int32_t lon_e7;
+    uint32_t accuracy_dm;
+    sensors_place_source_t source;
+    sensors_place_motion_t motion;
+    uint32_t still_s;
+    uint32_t steps;
+    uint16_t course_de1;
+    uint16_t course_acc_de1;
+    sensors_place_camera_t camera;
+    int32_t alt_dm;
+    uint32_t alt_acc_dm;
+    bool has_motion;
+    bool has_still_s;
+    bool has_steps;
+    bool has_course_de1;
+    bool has_course_acc_de1;
+    bool has_camera;
+    bool has_alt_dm;
+    bool has_alt_acc_dm;
+} sensors_place_t;
+
+/** Fill out from a parsed sensors_place object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool sensors_place_from_json(const cJSON *root, sensors_place_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "hasFix");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->has_fix = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "latE7");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < -900000000.0 || item->valuedouble > 900000000.0) { return false; }
+        out->lat_e7 = (int32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "lonE7");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < -1800000000.0 || item->valuedouble > 1800000000.0) { return false; }
+        out->lon_e7 = (int32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "accuracyDm");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 1000000.0) { return false; }
+        out->accuracy_dm = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "source");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !sensors_place_source_parse(item->valuestring, &out->source)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "motion");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !sensors_place_motion_parse(item->valuestring, &out->motion)) { return false; }
+        out->has_motion = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "stillS");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 2147483647.0) { return false; }
+        out->still_s = (uint32_t) item->valuedouble;
+        out->has_still_s = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "steps");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 2147483647.0) { return false; }
+        out->steps = (uint32_t) item->valuedouble;
+        out->has_steps = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "courseDe1");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 3599.0) { return false; }
+        out->course_de1 = (uint16_t) item->valuedouble;
+        out->has_course_de1 = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "courseAccDe1");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 1800.0) { return false; }
+        out->course_acc_de1 = (uint16_t) item->valuedouble;
+        out->has_course_acc_de1 = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "camera");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!sensors_place_camera_from_json(item, &out->camera)) { return false; }
+        out->has_camera = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "altDm");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < -100000.0 || item->valuedouble > 1000000.0) { return false; }
+        out->alt_dm = (int32_t) item->valuedouble;
+        out->has_alt_dm = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "altAccDm");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 1000000.0) { return false; }
+        out->alt_acc_dm = (uint32_t) item->valuedouble;
+        out->has_alt_acc_dm = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one sensors_place for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *sensors_place_to_json(const sensors_place_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddBoolToObject(root, "hasFix", in->has_fix);
+    cJSON_AddNumberToObject(root, "latE7", (double) in->lat_e7);
+    cJSON_AddNumberToObject(root, "lonE7", (double) in->lon_e7);
+    cJSON_AddNumberToObject(root, "accuracyDm", (double) in->accuracy_dm);
+    cJSON_AddStringToObject(root, "source", sensors_place_source_str(in->source));
+    if (in->has_motion) {
+        cJSON_AddStringToObject(root, "motion", sensors_place_motion_str(in->motion));
+    }
+    if (in->has_still_s) {
+        cJSON_AddNumberToObject(root, "stillS", (double) in->still_s);
+    }
+    if (in->has_steps) {
+        cJSON_AddNumberToObject(root, "steps", (double) in->steps);
+    }
+    if (in->has_course_de1) {
+        cJSON_AddNumberToObject(root, "courseDe1", (double) in->course_de1);
+    }
+    if (in->has_course_acc_de1) {
+        cJSON_AddNumberToObject(root, "courseAccDe1", (double) in->course_acc_de1);
+    }
+    if (in->has_camera) {
+        cJSON_AddItemToObject(root, "camera", sensors_place_camera_to_json(&in->camera));
+    }
+    if (in->has_alt_dm) {
+        cJSON_AddNumberToObject(root, "altDm", (double) in->alt_dm);
+    }
+    if (in->has_alt_acc_dm) {
+        cJSON_AddNumberToObject(root, "altAccDm", (double) in->alt_acc_dm);
+    }
+    return root;
+}
+
+/** Print one sensors_place as sensors_place_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void sensors_place_write(const sensors_place_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "hasFix");
+    gen_json_bool(out, in->has_fix);
+    gen_json_key(out, &first, "latE7");
+    gen_json_int(out, (int64_t) in->lat_e7);
+    gen_json_key(out, &first, "lonE7");
+    gen_json_int(out, (int64_t) in->lon_e7);
+    gen_json_key(out, &first, "accuracyDm");
+    gen_json_int(out, (int64_t) in->accuracy_dm);
+    gen_json_key(out, &first, "source");
+    gen_json_text(out, sensors_place_source_str(in->source));
+    if (in->has_motion) {
+        gen_json_key(out, &first, "motion");
+        gen_json_text(out, sensors_place_motion_str(in->motion));
+    }
+    if (in->has_still_s) {
+        gen_json_key(out, &first, "stillS");
+        gen_json_int(out, (int64_t) in->still_s);
+    }
+    if (in->has_steps) {
+        gen_json_key(out, &first, "steps");
+        gen_json_int(out, (int64_t) in->steps);
+    }
+    if (in->has_course_de1) {
+        gen_json_key(out, &first, "courseDe1");
+        gen_json_int(out, (int64_t) in->course_de1);
+    }
+    if (in->has_course_acc_de1) {
+        gen_json_key(out, &first, "courseAccDe1");
+        gen_json_int(out, (int64_t) in->course_acc_de1);
+    }
+    if (in->has_camera) {
+        gen_json_key(out, &first, "camera");
+        sensors_place_camera_write(&in->camera, out);
+    }
+    if (in->has_alt_dm) {
+        gen_json_key(out, &first, "altDm");
+        gen_json_int(out, (int64_t) in->alt_dm);
+    }
+    if (in->has_alt_acc_dm) {
+        gen_json_key(out, &first, "altAccDm");
+        gen_json_int(out, (int64_t) in->alt_acc_dm);
+    }
+    gen_json_put(out, "}", 1);
+}
+
 typedef struct {
     bool active;
     uint32_t hits;
@@ -3525,10 +3914,12 @@ typedef struct {
     uint32_t uptime_s;
     int64_t utc_ms;
     sensors_gps_t gps;
+    sensors_place_t place;
     sensors_ir_t ir;
     sensors_motion_t motion;
     sensors_adc_t adc;
     bool has_utc_ms;
+    bool has_place;
     bool has_motion;
     bool has_adc;
 } sensors_t;
@@ -3575,6 +3966,12 @@ static inline bool sensors_from_json(const cJSON *root, sensors_t *out)
     if (item != NULL) {
         if (!sensors_gps_from_json(item, &out->gps)) { return false; }
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "place");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!sensors_place_from_json(item, &out->place)) { return false; }
+        out->has_place = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "ir");
     if (item == NULL) { return false; }
     if (item != NULL) {
@@ -3611,6 +4008,9 @@ static inline cJSON *sensors_to_json(const sensors_t *in)
         cJSON_AddNumberToObject(root, "utcMs", (double) in->utc_ms);
     }
     cJSON_AddItemToObject(root, "gps", sensors_gps_to_json(&in->gps));
+    if (in->has_place) {
+        cJSON_AddItemToObject(root, "place", sensors_place_to_json(&in->place));
+    }
     cJSON_AddItemToObject(root, "ir", sensors_ir_to_json(&in->ir));
     if (in->has_motion) {
         cJSON_AddItemToObject(root, "motion", sensors_motion_to_json(&in->motion));
@@ -3640,6 +4040,10 @@ static inline void sensors_write(const sensors_t *in, gen_json_out_t *out)
     }
     gen_json_key(out, &first, "gps");
     sensors_gps_write(&in->gps, out);
+    if (in->has_place) {
+        gen_json_key(out, &first, "place");
+        sensors_place_write(&in->place, out);
+    }
     gen_json_key(out, &first, "ir");
     sensors_ir_write(&in->ir, out);
     if (in->has_motion) {
@@ -3653,7 +4057,7 @@ static inline void sensors_write(const sensors_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_SENSORS_TEXT_MAX_BYTES 502 // no string escaped
+#define GEN_SENSORS_TEXT_MAX_BYTES 814 // no string escaped
 
 typedef struct {
     capture_t capture;
@@ -3746,7 +4150,7 @@ static inline void record_write(const record_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_RECORD_TEXT_MAX_BYTES 4739 // no string escaped
+#define GEN_RECORD_TEXT_MAX_BYTES 5051 // no string escaped
 
 typedef enum {
     RECORDER_ANSWER_OP_ADD = 0,
