@@ -12,6 +12,7 @@ import { BOARD_EVENT, type BoardFile, type BoardMessage } from "../mqtt/mqtt.eve
 import { MqttService } from "../mqtt/mqtt.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { BoardWorkService } from "../recording/board-work.service.js";
+import { TrackService } from "../sensors/track.service.js";
 
 // The bucket deploy/minio/init.sh makes for board C's pictures and voice notes (KEHOACH 10.6).
 export const CAPTURE_BUCKET = "captures";
@@ -77,6 +78,7 @@ export class CaptureIntake {
     private readonly bus: EventEmitter2,
     private readonly work: BoardWorkService,
     private readonly notices: NotificationsService,
+    private readonly track: TrackService,
   ) {}
 
   @OnEvent(BOARD_EVENT.image, LOUD)
@@ -277,11 +279,17 @@ export class CaptureIntake {
         return { id: held.id, made: false, ownerId: held.ownerId };
       }
       // The record's place is where the board was at the shutter (KEHOACH 3.20); older firmware sends gps only.
-      const fix = sensors?.place?.hasFix
+      const shot: { latE7?: number; lonE7?: number; placeAccuracyDm?: number } = sensors?.place?.hasFix
         ? { latE7: sensors.place.latE7, lonE7: sensors.place.lonE7, placeAccuracyDm: sensors.place.accuracyDm }
         : sensors?.gps.hasFix
           ? { latE7: sensors.gps.latE7, lonE7: sensors.gps.lonE7 }
           : {};
+      // A stop's averaged place, when its track came first and places better, wins (KEHOACH 3.20).
+      const stop = time.at ? await this.track.stopAt(name.deviceId, time.at, tx) : null;
+      const fix =
+        stop && (shot.placeAccuracyDm === undefined || stop.accuracyDm < shot.placeAccuracyDm)
+          ? { latE7: stop.latE7, lonE7: stop.lonE7, placeAccuracyDm: stop.accuracyDm }
+          : shot;
       // A capture sent late from the card goes to whoever owned the board when it was taken (KEHOACH 10.7); a board
       // never handed over has had its owner all along.
       const owned =

@@ -12,6 +12,7 @@ import { SignedLinks } from "../../common/storage/signed-link.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { BOARD_EVENT, type BoardFile, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
+import { TrackService } from "../sensors/track.service.js";
 import type { BoardFilesPageView, BoardFilesQueryDto, BoardFileView } from "./dto/board-file.dto.js";
 
 export const BOARD_FILE_BUCKET = "boardfiles";
@@ -44,6 +45,7 @@ export class BoardFilesService {
     private readonly minio: MinioService,
     private readonly mqtt: MqttService,
     private readonly links: SignedLinks,
+    private readonly track: TrackService,
   ) {}
 
   // Only a board taken into the registry keeps files; another's stay on its card, unacked (KEHOACH 10.6).
@@ -78,6 +80,15 @@ export class BoardFilesService {
       },
       update: {},
     });
+    // A track file's records go into TrackPoint before the ack, so a failure leaves it on the card to come again.
+    if (kind === "TRACK") {
+      const kept = await this.track.ingest(board, bytes);
+      this.log.log(
+        kept
+          ? `TRACK B${boot}/${seq} of ${board.deviceId}: ${kept.points} points, ${kept.stops} stops, ${kept.refused} refused, ${kept.placed} captures placed`
+          : `TRACK B${boot}/${seq} of ${board.deviceId} is not a track file`,
+      );
+    }
     await this.mqtt.send("ack", board.deviceId, { boot, kind, fileSeq: seq });
     this.log.log(`${kind} B${boot}/${seq} of ${board.deviceId} kept: ${bytes.length} B`);
   }

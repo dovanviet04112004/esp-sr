@@ -63,7 +63,7 @@ export class JobQueueView {
 }
 
 export class TableKeepView {
-  @ApiProperty({ enum: ["Telemetry", "DeviceEvent", "SensorReading"], description: "Bảng lớn dần, chia phân vùng theo tháng (KẾ HOẠCH §10.5)", example: "SensorReading" })
+  @ApiProperty({ enum: ["Telemetry", "DeviceEvent", "SensorReading", "TrackPoint"], description: "Bảng lớn dần, chia phân vùng theo tháng (KẾ HOẠCH §10.5)", example: "SensorReading" })
   table!: string;
 
   @ApiProperty({ description: "Số ngày bảng giữ dòng (TELEMETRY_KEEP_DAYS, EVENT_KEEP_DAYS, SENSOR_KEEP_DAYS)", example: 90 })

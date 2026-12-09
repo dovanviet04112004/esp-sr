@@ -300,6 +300,42 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       assert.deepEqual([capture.latE7, capture.lonE7, capture.placeAccuracyDm], [210285123, 1058542456, 19]);
     });
 
+    it("places a capture taken in a stop its track already holds at the stop's place, only when that places better", async () => {
+      const hour = 3_600_000;
+      const shotAt = Date.now() - hour;
+      const stopAt = (latE7: number, accuracyDm: number, from: number, to: number) => ({
+        deviceId: boards.mine,
+        at: new Date(to),
+        kind: "STOP" as const,
+        boot: 7n,
+        latE7,
+        lonE7: 1058500000,
+        accuracyDm,
+        stillFrom: new Date(from),
+        stillTo: new Date(to),
+      });
+      // A good stop around the first shot, a worse one around the second, which keeps its own place.
+      await db.trackPoint.createMany({
+        data: [stopAt(210300000, 11, shotAt - hour / 2, shotAt + hour / 4), stopAt(210400000, 25, shotAt + hour / 2, shotAt + (3 * hour) / 4)],
+      });
+      const place = { hasFix: true, latE7: 210285123, lonE7: 1058542456, accuracyDm: 19, source: "FUSED" as const };
+      const placed: [number | null, number | null][] = [];
+      for (const utcMs of [shotAt, shotAt + (5 * hour) / 8]) {
+        const name = fresh();
+        for (const body of chunksOf(PICTURE, [300, 300, 168], { seq: name.seq })) {
+          assert.equal(await up(boards.mine, "image", body), true);
+        }
+        const record = recordOf(boards.mine, { captureSeq: name.seq, utcMs }, { sensors: { ...sensorsOf(boards.mine), place } });
+        await up(boards.mine, "record", record, RX);
+        const [capture] = (await capturesOf(boards.mine)).filter((one) => one.captureSeq === BigInt(name.seq));
+        placed.push([capture?.latE7 ?? null, capture?.placeAccuracyDm ?? null]);
+      }
+      assert.deepEqual(placed, [
+        [210300000, 11],
+        [210285123, 19],
+      ]);
+    });
+
     it("acks a capture whose record came first once its picture lands, and the same chunks twice change nothing", async () => {
       const name = fresh();
       await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq }), RX);

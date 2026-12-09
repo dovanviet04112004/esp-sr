@@ -20,6 +20,7 @@ export const GROWING = [
   { table: "Telemetry", column: "minute", keep: "TELEMETRY_KEEP_DAYS" },
   { table: "DeviceEvent", column: "receivedAt", keep: "EVENT_KEEP_DAYS" },
   { table: "SensorReading", column: "at", keep: "SENSOR_KEEP_DAYS" },
+  { table: "TrackPoint", column: "at", keep: "SENSOR_KEEP_DAYS" },
 ] as const;
 
 export type GrowingTable = (typeof GROWING)[number]["table"];

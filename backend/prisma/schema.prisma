@@ -166,6 +166,7 @@ model Device {
   samples          Sample[]
   boardTakes       BoardTake[]
   readings         SensorReading[]
+  trackPoints      TrackPoint[]
   boardFiles       BoardFile[]
   noticeItems      NoticeItem[]
   notices          Notification[]
@@ -566,6 +567,45 @@ enum Motion {
   RUN
   RIDE
   MOVE
+}
+
+/// A point of a board's walked track, or the closing point of one rest (KEHOACH 3.20).
+enum TrackKind {
+  POINT
+  STOP
+}
+
+/// One record of a board's TRK files (KEHOACH 3.20): split by UTC month of at like SensorReading, kept SENSOR_KEEP_DAYS.
+model TrackPoint {
+  id         BigInt       @default(autoincrement())
+  deviceId   String
+  /// The point's UTC time from the board; a stop's end
+  at         DateTime
+  kind       TrackKind
+  /// The board's run the record came from
+  boot       BigInt
+  latE7      Int
+  lonE7      Int
+  /// Radius holding 68 % of the place's error, in dm
+  accuracyDm Int
+  altDm      Int?
+  /// Null for a stop, and for a point the GPS alone placed without an IMU
+  motion     Motion?
+  source     PlaceSource?
+  /// The board counted itself moving, as for its up/sensors cadence; null for a stop
+  moving     Boolean?
+  /// Steps since the board started
+  steps      Int?
+  stillFrom  DateTime?
+  stillTo    DateTime?
+  /// The board's owner when the file came; a USER sees only records that carry them (KEHOACH 10.7)
+  ownerId    String?
+  receivedAt DateTime     @default(now())
+  device     Device       @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@id([id, at])
+  @@unique([deviceId, at, kind])
+  @@index([deviceId, kind, at])
 }
 
 /// One closed card file a board sent over up/file, kept in the boardfiles bucket under its own content (KEHOACH 3.20).
