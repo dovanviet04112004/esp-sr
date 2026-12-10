@@ -1063,6 +1063,7 @@ def gen_sensing_h(s: dict) -> str:
     out = [banner("contracts/sensing.yaml", "//"), "#pragma once\n", "#include <stddef.h>", "#include <stdint.h>\n"]
     out.append(f"#define GEN_SENSING_PERIOD_MS {s['period_ms']}")
     out.append(f"#define GEN_SENSING_REPORT_S {s['report_s']}")
+    out.append(f"#define GEN_SENSING_REPORT_MIN_S {s['report_min_s']}")
     out.append(f"#define GEN_SENSING_IR_RELEASE_MS {s['ir_release_ms']}")
     gps = s["gps"]
     for key in ("satellites_min", "hdop_e1_max", "stale_s", "moving_cm_s", "moving_s", "still_s", "moved_m", "moved_s"):

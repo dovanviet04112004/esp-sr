@@ -2,6 +2,7 @@
 # alone, and the helmet camera's place from its GPS and its MPU-6500. Layouts are little-endian, on natural alignment.
 period_ms: 1000
 report_s: 10
+report_min_s: 3 # a change reports at once, but no sooner than this after the last report
 ir_release_ms: 300 # the output chatters at milliseconds: quiet this long ends a hit
 gps: # board C's position from the GPS alone (KEHOACH 3.19): held while it stands, followed while it moves
   satellites_min: 6 # in use, from the latest GGA
