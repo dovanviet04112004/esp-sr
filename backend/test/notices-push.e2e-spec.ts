@@ -122,7 +122,8 @@ describe("pushes of notices to the devices people turn them on for (e2e)", () =>
     }
     await db.device.createMany({
       data: [
-        { deviceId: mine, name: boardName, status: "ACTIVE", online: true, chip: "esp32s3", board: "C", ownerId: users.owner.id },
+        // Offline like the BOARD_OFFLINE it tests: a sweep of any process here closes that work for a board online.
+        { deviceId: mine, name: boardName, status: "ACTIVE", online: false, chip: "esp32s3", board: "C", ownerId: users.owner.id },
         { deviceId: theirs, status: "ACTIVE", online: true, chip: "esp32s3", board: "C", ownerId: users.other.id },
       ],
     });
