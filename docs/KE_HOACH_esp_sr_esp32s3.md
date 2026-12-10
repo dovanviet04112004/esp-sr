@@ -3271,8 +3271,10 @@ Thời gian và lịch sử:
   - `courseDe1`, `courseAccDe1`: hướng đi khi biết;
   - `camera`: `pitchDe1`, `rollDe1`, cùng `azimuthDe1`, `azimuthAccDe1` khi biết;
   - `altDm`, `altAccDm`.
-- Nhịp `up/sensors`: `sensors.report_s` lúc đứng, `nav.report_moving_s` lúc đi (`motion` là `WALK`, `RUN`, `RIDE`, `MOVE`; đường
-  GPS một mình thì `gps.moving`), và ngay khi trạng thái, nguồn hay `hasFix` đổi.
+- Nhịp `up/sensors`: `report_s` của `sensing.yaml` lúc đứng, `nav.report_moving_s` lúc đi (`motion` là `WALK`, `RUN`, `RIDE`,
+  `MOVE`; đường GPS một mình thì `gps.moving`), và khi trạng thái, nguồn, `hasFix`, hồng ngoại hay anten đổi. Lần báo vì đổi
+  không sớm hơn `report_min_s` sau lần báo trước: thứ nhảy qua rồi về như cũ trong khoảng ấy (người đứng cạnh làm hồng ngoại
+  bật tắt, `STILL` và `STAND` đổi qua lại trên bàn) không phải tin mới, và board C 0.1.19 báo gần mỗi giây vì chúng.
 - Lần chụp:
   - lúc bấm, `svc_sensors_shutter` (`nhin_task`) giữ vị trí mới nhất của `s_nav` làm vị trí lúc bấm;
   - lúc bấm qua trễ `nav.fuse.lag_ms` mà bản ghi chưa dựng (nhật ký có lời ghi chú dài), `do_task` thay nó bằng
