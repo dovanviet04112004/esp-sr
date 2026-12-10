@@ -35,3 +35,5 @@ idf_component_register(
 )
 # Every float32 step rounds once, as in the Python mirror, so the C matches it bit for bit (KEHOACH 3.14, ADR-0006).
 target_compile_options(${COMPONENT_LIB} PRIVATE -ffp-contract=off)
+# A dsp_* frame stays under 1 KB, so the tasks calling it keep small stacks (FREERTOS 5.2).
+target_compile_options(${COMPONENT_LIB} PRIVATE -Werror=stack-usage=1024)
