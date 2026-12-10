@@ -101,6 +101,7 @@ def test_filters_cover_every_up_topic_and_no_down_topic() -> None:
         "sr/+/up/claim",
         "sr/+/up/recorder",
         "sr/+/up/wifi",
+        "sr/+/up/file",
     ]
     assert all(f.startswith(f"sr/{DEVICE}/up/") for f, _ in mqtt_rx.up_filters(DEVICE))
 
