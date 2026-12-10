@@ -201,3 +201,47 @@ nền `musan` ở SNR 6,9 dB; người dùng −75 dBFS trước `agc`, nền �
 đầu vào như chuỗi đưa. Nâng đầu vào cố định, bước có tiếng người dùng / bước khác vượt 0,5: +10 dB 1% / 0%, +20 dB 18% /
 3%, +30 dB 38% / 9%, +40 dB 47% / 13%. Nên `vad` học cũng phải được đưa về mức nó học, hoặc học ở mọi mức. Bảng trên cho
 RNNoise gốc, như chuỗi đưa và nâng như dòng nền −58, lời −44, chạy sau khi xong `command/v5` vì tốn CPU.
+
+## 7. VAD học công khai so với GMM (E9-T14, thử 10/12)
+
+Chạy thử trên máy tính, bản float của từng model, chưa lượng tử, chưa qua chuỗi. Cảnh dựng như §1 (VIVOS `test`, nghỉ 0,5–2 s,
+nhãn từ câu sạch), mỗi cảnh 60 s lời đọc, thêm nền và mức:
+
+| Mục | Giá trị |
+|---|---|
+| Nền | 6 nền `speech_commands` của §1 (gộp thành "ồn khác"); nhạc `musan` và người nói `musan`, mỗi cảnh một đoạn ngẫu nhiên; DEMAND `PCAFETER` (căng tin), `DLIVING` (phòng khách), `TCAR` (trong xe), kênh 1 |
+| SNR, mức | 20, 10, 5, 0 dB; −26, −40, −55 dBFS trên các bước nói, trước `agc` |
+| Tổng | 132 cảnh, 3,08 giờ |
+| GMM | bản soi gương `srpipe.dsp.afe.vad`, quyết định thô từng bước, bốn mức |
+| Silero VAD 6.3 | `silero_vad.onnx` của gói PyPI (sha256 `f6f4407b41e05e27…`), onnxruntime, khung 512 mẫu (32 ms) kèm 64 mẫu ngữ cảnh, trạng thái LSTM giữ suốt cảnh; xác suất một khung gán cho hai bước 16 ms |
+| TEN VAD 1.0.6.10 | thư viện của gói PyPI (`libten_vad.so` sha256 `5abfe6bf6e9a4fce…`), bước 256 mẫu đúng lưới, PCM `int16` |
+| FireRedVAD 0.0.2 | model streaming `Stream-VAD` (`model.pth.tar` sha256 `ec88a8ae8ac5f004…`), torch CPU, khung 10 ms; xác suất một bước là lớn nhất của các khung bắt đầu trong bước |
+| Chấm | như §1: cả bốn bộ kéo dài 240 ms như `dsp_afe`; model ở ngưỡng 0,5 và ở một ngưỡng tốt nhất trên mọi cảnh (quét 0,05–0,95) |
+
+Ô: F1 (% bỏ sót / % báo nhầm), gộp mọi cảnh của cột.
+
+| Bộ dò | tất cả | ồn khác | nhạc | người nói nền | căng tin | phòng khách | trong xe | SNR 20 | SNR 10 | SNR 5 | SNR 0 | −26 dBFS | −40 dBFS | −55 dBFS |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GMM mức 0 | 0,753 (3,3 / 52,2) | 0,786 (5,3 / 40,2) | 0,679 (0,7 / 81,2) | 0,651 (0,1 / 90,6) | 0,722 (1,4 / 66,6) | 0,753 (1,5 / 54,7) | 0,808 (0,6 / 39,3) | 0,783 (0,9 / 46,4) | 0,771 (1,7 / 50,6) | 0,762 (2,3 / 52,2) | 0,698 (8,3 / 59,5) | 0,714 (0,6 / 66,8) | 0,771 (2,7 / 49,3) | 0,779 (6,5 / 40,1) |
+| GMM mức 1 | 0,761 (5,4 / 47,0) | 0,786 (8,6 / 35,8) | 0,688 (1,3 / 76,7) | 0,653 (0,1 / 89,7) | 0,755 (2,6 / 54,4) | 0,784 (2,4 / 44,4) | 0,819 (0,7 / 36,5) | 0,795 (1,1 / 42,9) | 0,783 (2,3 / 46,1) | 0,775 (5,0 / 44,6) | 0,690 (13,2 / 54,1) | 0,731 (0,9 / 60,8) | 0,777 (5,3 / 43,6) | 0,777 (9,7 / 36,2) |
+| GMM mức 2 | 0,765 (10,6 / 38,4) | 0,779 (16,1 / 27,4) | 0,700 (4,1 / 67,9) | 0,663 (0,2 / 85,6) | 0,791 (8,9 / 35,2) | 0,802 (5,9 / 35,0) | 0,831 (0,9 / 33,3) | 0,810 (1,4 / 38,4) | 0,793 (4,1 / 40,9) | 0,765 (14,0 / 34,2) | 0,685 (23,1 / 40,0) | 0,764 (2,8 / 48,3) | 0,784 (8,3 / 37,6) | 0,745 (20,7 / 29,1) |
+| GMM mức 3 | 0,656 (39,8 / 20,3) | 0,658 (42,3 / 15,4) | 0,594 (40,9 / 34,6) | 0,635 (27,8 / 46,6) | 0,624 (46,3 / 16,5) | 0,653 (42,1 / 16,8) | 0,764 (26,0 / 16,6) | 0,727 (30,6 / 18,3) | 0,673 (37,1 / 21,2) | 0,634 (43,6 / 19,1) | 0,582 (47,8 / 22,8) | 0,789 (5,3 / 38,3) | 0,775 (21,9 / 20,9) | 0,145 (92,0 / 1,5) |
+| silero 0,5 | 0,821 (2,9 / 34,2) | 0,853 (3,7 / 25,7) | 0,817 (2,6 / 35,6) | 0,671 (0,5 / 82,1) | 0,785 (2,5 / 45,5) | 0,836 (2,5 / 30,8) | 0,855 (1,6 / 26,9) | 0,839 (1,6 / 30,8) | 0,824 (1,7 / 35,7) | 0,823 (1,9 / 35,6) | 0,797 (6,3 / 34,6) | 0,821 (2,1 / 34,2) | 0,823 (2,6 / 35,2) | 0,820 (3,9 / 33,1) |
+| silero tốt nhất 0,80 | 0,831 (5,6 / 28,4) | 0,855 (6,4 / 22,0) | 0,839 (6,4 / 25,8) | 0,682 (0,9 / 77,4) | 0,832 (7,6 / 26,6) | 0,849 (5,4 / 24,5) | 0,857 (2,2 / 25,5) | 0,850 (2,3 / 27,6) | 0,838 (2,8 / 31,0) | 0,840 (4,2 / 28,7) | 0,795 (13,1 / 26,5) | 0,833 (3,7 / 29,5) | 0,835 (4,5 / 29,6) | 0,826 (8,5 / 26,1) |
+| ten 0,5 | 0,781 (5,4 / 41,4) | 0,817 (8,2 / 28,8) | 0,758 (2,4 / 52,3) | 0,657 (0,3 / 87,7) | 0,713 (2,2 / 68,4) | 0,788 (3,0 / 42,5) | 0,834 (2,1 / 31,1) | 0,811 (1,9 / 37,5) | 0,788 (3,3 / 43,3) | 0,786 (4,4 / 42,2) | 0,737 (11,9 / 42,6) | 0,782 (3,4 / 42,6) | 0,792 (4,1 / 41,4) | 0,769 (8,6 / 40,1) |
+| ten tốt nhất 0,65 | 0,801 (10,2 / 29,8) | 0,817 (14,7 / 20,4) | 0,807 (7,2 / 32,4) | 0,672 (1,0 / 80,8) | 0,793 (6,1 / 38,4) | 0,839 (5,7 / 26,4) | 0,848 (3,6 / 25,9) | 0,839 (3,3 / 29,0) | 0,820 (5,8 / 31,7) | 0,808 (8,9 / 30,4) | 0,732 (22,9 / 28,0) | 0,810 (6,7 / 31,4) | 0,813 (8,5 / 30,1) | 0,780 (15,4 / 27,8) |
+| firered 0,5 | 0,787 (13,9 / 28,3) | 0,799 (18,5 / 19,5) | 0,795 (9,7 / 32,1) | 0,695 (2,2 / 70,6) | 0,754 (13,0 / 39,2) | 0,798 (12,3 / 27,7) | 0,853 (4,6 / 23,8) | 0,835 (7,3 / 25,2) | 0,798 (12,5 / 28,2) | 0,778 (14,9 / 29,7) | 0,735 (21,0 / 30,1) | 0,807 (2,5 / 37,3) | 0,826 (4,4 / 32,0) | 0,712 (34,8 / 15,5) |
+| firered tốt nhất 0,35 | 0,800 (7,2 / 34,0) | 0,827 (9,7 / 24,4) | 0,790 (5,6 / 38,9) | 0,683 (0,8 / 76,9) | 0,753 (6,2 / 49,7) | 0,800 (6,1 / 35,3) | 0,853 (2,1 / 26,6) | 0,837 (3,0 / 29,8) | 0,813 (4,8 / 34,7) | 0,797 (7,1 / 35,7) | 0,752 (13,9 / 35,9) | 0,790 (2,0 / 42,3) | 0,816 (3,4 / 35,7) | 0,792 (16,1 / 24,0) |
+
+- **Silero dẫn**: 0,821 ở ngưỡng mặc định, 0,831 ở ngưỡng tốt nhất 0,80, so với 0,765 của GMM mức 2; vừa bỏ sót ít hơn vừa báo nhầm
+  ít hơn. Hơn nhiều nhất ở nhạc (+14 điểm), SNR 0 dB (+11) và lời nhỏ −55 dBFS (+8), đúng hai chỗ yếu của §5, §6.
+- **Không bộ nào tách người nói nền**: cột ấy 0,66–0,70 ở mọi bộ, báo nhầm 70–90%. Model chung chỉ biết có tiếng người hay không;
+  nhãn của cảnh chỉ tính người dùng. Đây là phần §6 thấy làm gộp mẩu, và không model nào trong bảng chữa được.
+- TEN hơn GMM ít (0,801 ở ngưỡng tốt nhất) và thua Silero ở mọi cột trừ "người nói nền" (ngang).
+- FireRedVAD streaming phụ thuộc mức: ở −55 dBFS bỏ sót 35% tại 0,5 (chuẩn hoá đặc trưng cố định của nó), nên tổng chỉ 0,787–0,800.
+- Báo nhầm của mọi bộ cao một phần vì nhãn: khoảng nghỉ giữa các từ trong câu tính là im, và 240 ms kéo dài phủ lên đó; phần ấy như
+  nhau cho mọi bộ.
+- Tốc độ trên máy tính (một nhân, gồm cả Python): Silero 318, FireRedVAD 293, TEN 169 lần thời gian thực; chưa nói gì về chip.
+- Chưa có: VADNet của ESP-SR (chỉ chạy trên chip, qua app `espsr_compare` trên board B); MarbleNet (cần NeMo); thước của chuỗi
+  (198 phiên `val` cắt như board như §6, rồi Cửa 3); cỡ và chi phí int8 trên esp-dl. Script thử nằm ngoài repo, ở
+  `interim/vad_bench/tools/` dưới data root, chưa thành bước `make`.
