@@ -76,12 +76,12 @@ describe("the growing tables split by month and kept (e2e)", () => {
     await partitions.keep();
     const now = new Date();
     const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-    for (const table of ["Telemetry", "DeviceEvent", "SensorReading"]) {
+    for (const table of ["Telemetry", "DeviceEvent", "SensorReading", "TrackPoint"]) {
       assert.equal(await exists(part(table, now)), true, `${table} holds this month`);
       assert.equal(await exists(part(table, next)), true, `${table} holds next month`);
     }
     const shown = await tables();
-    assert.deepEqual(shown.map((one) => one.table).sort(), ["DeviceEvent", "SensorReading", "Telemetry"]);
+    assert.deepEqual(shown.map((one) => one.table).sort(), ["DeviceEvent", "SensorReading", "Telemetry", "TrackPoint"]);
     assert.ok(shown.every((one) => one.nextMonth && one.months >= 2 && one.keepDays >= 1));
     const queue = app.get<Queues>(QUEUE_TOKEN)[QUEUE.keep];
     let scheduled = await queue.getJobScheduler("keep");
