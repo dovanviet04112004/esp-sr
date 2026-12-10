@@ -242,6 +242,46 @@ nhãn từ câu sạch), mỗi cảnh 60 s lời đọc, thêm nền và mức:
 - Báo nhầm của mọi bộ cao một phần vì nhãn: khoảng nghỉ giữa các từ trong câu tính là im, và 240 ms kéo dài phủ lên đó; phần ấy như
   nhau cho mọi bộ.
 - Tốc độ trên máy tính (một nhân, gồm cả Python): Silero 318, FireRedVAD 293, TEN 169 lần thời gian thực; chưa nói gì về chip.
-- Chưa có: VADNet của ESP-SR (chỉ chạy trên chip, qua app `espsr_compare` trên board B); MarbleNet (cần NeMo); thước của chuỗi
-  (198 phiên `val` cắt như board như §6, rồi Cửa 3); cỡ và chi phí int8 trên esp-dl. Script thử nằm ngoài repo, ở
-  `interim/vad_bench/tools/` dưới data root, chưa thành bước `make`.
+- Chưa có: VADNet của ESP-SR (chỉ chạy trên chip, qua app `espsr_compare` trên board B); MarbleNet (cần NeMo); Cửa 3; cỡ và
+  chi phí int8 trên esp-dl. Thước của chuỗi ở §8. Script thử nằm ngoài repo, ở `interim/vad_bench/tools/` dưới data root,
+  chưa thành bước `make`.
+
+## 8. Silero trong chuỗi, cắt như board trên `test` (E9-T14, thử 10/12)
+
+250 phiên `test` của `command/v9` (2 000 mẩu, 8 mẩu một phiên) dựng lại như bản dựng đã dựng: đường mô phỏng board, chuỗi sản
+phẩm, `vad` GMM của chuỗi. Silero 6.3 float (onnxruntime, như §7) chạy trên tiếng ra của chuỗi theo hai cách: trước `agc`
+(tiếng ra chia độ lợi `agc` từng bước, cái GMM nghe) và sau `agc` (tiếng ra như chuỗi đưa). Cờ của nó kéo dài 240 ms như
+`dsp_afe`, rồi cửa sổ cắt theo luật `contracts/listen.yaml` như §6. Thước như §6, tiếng của người dùng là `heard`: GMM chạy
+trên tiếng người nói không nhiễu ở micro, đưa về đích `agc` (`device.talker_vad`, cái bản dựng cắt theo).
+
+| Đầu vào `vad` | Mẩu không chạm | Cửa sổ mất > 15 bước tiếng cuối | Mẩu mất vì gộp | Cửa sổ dài hơn 12 s | Đủ 2,0 s trước câu | Mẩu một mình, đủ tiếng |
+|---|---|---|---|---|---|---|
+| GMM như chuỗi đưa | 56 (2,8%) | 27,8% | 8,3% | 46 | 70,6% | 60,4% |
+| Silero trước `agc`, 0,3 | 13 (0,7%) | 17,3% | 5,5% | 34 | 77,9% | 74,9% |
+| Silero trước `agc`, 0,5 | 55 (2,8%) | 22,3% | 4,0% | 28 | 83,5% | 70,2% |
+| Silero trước `agc`, 0,8 | 204 (10,2%) | 31,2% | 2,4% | 12 | 89,2% | 58,3% |
+| Silero sau `agc`, 0,3 | 0 | 14,0% | 7,2% | 42 | 73,6% | 76,5% |
+| Silero sau `agc`, 0,5 | 3 (0,1%) | 17,9% | 5,7% | 32 | 79,8% | 75,0% |
+| Silero sau `agc`, 0,8 | 24 (1,2%) | 24,6% | 4,4% | 25 | 86,4% | 69,2% |
+
+Tách theo kho nhiễu, mẩu mất vì gộp / mẩu một mình, đủ tiếng:
+
+| Kho (phiên, mẩu) | GMM như chuỗi đưa | Silero trước `agc`, 0,3 | Silero sau `agc`, 0,5 |
+|---|---|---|---|
+| không nhiễu (41, 328) | 0,0% / 67,7% | 0,0% / 82,3% | 0,0% / 81,4% |
+| DEMAND (60, 480) | 2,7% / 63,5% | 2,9% / 74,6% | 4,6% / 71,5% |
+| ồn `musan` (97, 776) | 9,1% / 62,1% | 0,6% / 81,3% | 0,1% / 82,2% |
+| nhạc `musan` (23, 184) | 13,0% / 53,8% | 3,8% / 77,2% | 0,0% / 83,7% |
+| người nói `musan` (29, 232) | 25,4% / 42,7% | 36,6% / 41,8% | 38,8% / 41,8% |
+
+- Mẩu một mình, đủ tiếng từ 60,4% lên 75–76,5%; hơn ở mọi kho trừ người nói nền (ngang). Lợi lớn nhất ở nhạc (+23…+30 điểm),
+  ồn `musan` (+19…+20) và phòng im (+14…+15): GMM ở đó vừa gộp mẩu qua nền vừa tắt trước khi lời nhỏ hết.
+- Người nói nền gộp nhiều hơn (25,4% → 37–39%): Silero nghe tiếng người nền mà GMM điếc với nó. Như §7, phần này cần biết người
+  dùng ở đâu hay là ai, không phải một `vad` chung.
+- Ngưỡng trong chuỗi thấp hơn ngưỡng tốt nhất trên cảnh (0,80 ở §7): trước `agc` tiếng người dùng nhỏ (§6), xác suất của Silero
+  thấp theo, và ở 0,8 sót 10% mẩu. Sau `agc` mức đã chuẩn, ngưỡng 0,5 mặc định sót 0,1%.
+- Chưa đạt điều kiện xong của E9-T14: người nói nền không hơn GMM, mất tiếng cuối 14–18% (dưới 3% là đích). Thước này nghiêng về
+  GMM vì `heard` chính là GMM trên tiếng sạch, cùng cách bám đuôi câu; nên phần mất tiếng cuối là cận trên.
+- Sau `agc` ở đây là độ lợi do GMM gác; Silero gác `agc` thì độ lợi khác. Đặt `vad` học sau `agc` là đổi thứ tự của KẾ HOẠCH
+  §3.10 (`agc` đọc `vad` của bước trước), chưa đề xuất.
+- Tốc độ: 250 phiên, 3,1 giờ tiếng, 38 s trên máy tính (onnxruntime nhiều luồng).
