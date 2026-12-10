@@ -33,6 +33,7 @@
 #define TICKS_PER_READ (GEN_SENSING_PERIOD_MS / GEN_SENSING_NAV_TICK_MS)
 #define READS_PER_REPORT (GEN_SENSING_REPORT_S * MS_PER_S / GEN_SENSING_PERIOD_MS)
 #define READS_PER_MOVING_REPORT (GEN_SENSING_NAV_REPORT_MOVING_S * MS_PER_S / GEN_SENSING_PERIOD_MS)
+#define READS_PER_REPORT_MIN (GEN_SENSING_REPORT_MIN_S * MS_PER_S / GEN_SENSING_PERIOD_MS)
 #define SETTLED_US ((GEN_SENSING_NAV_FUSE_LAG_MS + GEN_SENSING_NAV_TICK_MS) * US_PER_MS)
 #define SETTLE_LATEST_US (GEN_SENSING_NAV_FUSE_HISTORY_S * US_PER_S) // the lagged history's reach
 #define ACCURACY_DM_MAX 1000000
@@ -147,6 +148,7 @@ void svc_sensors_init(const svc_sensors_config_t *cfg)
     navlog_init(cfg->card, cfg->boot, drv_i2c_mpu6500_accel_lsb_per_g(),
                 drv_i2c_mpu6500_gyro_lsb_per_dps_e1());
     track_init(cfg->card, cfg->boot);
+    s_do.reads = READS_PER_REPORT_MIN;
     s_do.imu_lost = true;
     if (!s_up.imu) { return; }
     const size_t bytes = dsp_nav_workspace_bytes();
@@ -624,7 +626,8 @@ static void read_and_report(int64_t now_us)
     const bool is_moving = moving(&report);
     keep_point(now_us, &report, is_moving);
     const uint32_t due = is_moving ? READS_PER_MOVING_REPORT : READS_PER_REPORT;
-    if (!something_changed(&report) && s_do.reads < due) { return; }
+    // A flip undone within report_min_s is no news (KEHOACH 3.20).
+    if (s_do.reads < READS_PER_REPORT_MIN || (!something_changed(&report) && s_do.reads < due)) { return; }
     s_do.has_place = report.has_place;
     s_do.place = report.place;
     s_do.gps = report.gps;
