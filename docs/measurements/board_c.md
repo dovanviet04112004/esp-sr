@@ -950,6 +950,26 @@ Sửa ở 0.1.18, parity máy tính vẫn khớp từng bit năm ca:
   lâu phương sai càng về 0. Bản C khớp bản Python, lỗi nằm ở mô hình; việc của E15-T50.
 - Chưa đo: chi phí `positioning:` mỗi nhịp (log serial, board C chưa cắm cổng), lần rút IMU, đi thật.
 
+### 4.35 Vết đi, xác nhận sau 30 s và nhịp báo trên 0.1.19, 0.1.20 (E15-T52, E15-T53, 10/12)
+
+Board C nằm yên trên bàn trong nhà. Tối 09/12 cả hệ thống web và broker dừng lúc ~19:13 (máy tắt), board offline tới khi bật lại
+lúc 08:17 ngày 10/12 thì nó tự nối ngay. Giờ địa phương:
+
+| Lúc | Thấy |
+|---|---|
+| 08:17:52 | lời mời 0.1.19; 08:18 board chạy 0.1.19, `resetReason` `SW`, quá 30 s không sập nên tự xác nhận |
+| 08:18–08:31 | GPS không fix (thấy 21–22 vệ tinh, dùng 0); `place` là `STEPS`, độ chắc tối đa; không điểm vết nào, đúng luật |
+| 08:31:54 | GPS fix, 8 vệ tinh; `place` `FUSED`, ± 3,7 m |
+| 08:42:06 | file vết đầu `TRK/B367/000001`: 464 B, 10 điểm (đứng yên: một điểm lúc bắt đầu, rồi 60 s một điểm), `FUSED`, 9 `STILL`, 1 `STAND`, độ chắc 3,1–8,2 m, 0 bản ghi bị bỏ |
+| 08:42:24 | lời mời 0.1.20 cắt ngang file thứ hai đang ghi |
+| 08:42:52 | file ấy (`B367/000002`, 68 B, 1 điểm) tới sau khi board khởi động lại: dấu `OPN` đã thành dấu chờ gửi |
+| 08:44 | 0.1.20 chạy 67 s, `SW`, đã xác nhận |
+
+- Nhịp báo: 0.1.19 gửi `up/sensors` gần mỗi giây khi có người đứng cạnh (hồng ngoại bật tắt) và `STILL`, `STAND` đổi qua lại; 0.1.20
+  với `report_min_s` 3 s gửi 3–4 s một lần trong cùng cảnh.
+- Trang board: mục Hành trình hiện một chặng "Dừng 08:31–08:41 · 10 phút" kèm link Bản đồ, ở 1440 và 390 px, không lỗi console.
+- Chưa thấy trên board: chặng đi, điểm đóng lần dừng và ảnh được chốt về nó (cần đi thật), `imu pause` (cần USB của board C).
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
