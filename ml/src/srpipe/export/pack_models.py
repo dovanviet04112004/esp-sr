@@ -17,7 +17,7 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-from srpipe.core.config import ML_ROOT, chip
+from srpipe.core.config import ML_ROOT, chip, default_chip
 from srpipe.generated import grid
 
 FIRMWARE = ML_ROOT.parent / "firmware"
@@ -27,18 +27,21 @@ PARTITIONS = FIRMWARE / "partitions.csv"
 UNIT_PARTITIONS = FIRMWARE / "test_apps" / "partitions_unit.csv"
 
 
-def lock_path() -> Path:
-    """The lock of the process's chip under contracts/: the S3's models.lock.json, another chip's own (ADR-0053)."""
-    return FIRMWARE.parent / "contracts" / chip()["lock"]
+def lock_path(of: dict | None = None) -> Path:
+    """The lock of a chip, the process's unless told, under contracts/: the S3's models.lock.json, another chip's own
+    (ADR-0053)."""
+    return FIRMWARE.parent / "contracts" / (of or chip())["lock"]
 
 
-def models_dir() -> Path:
-    """The folder of the process's chip under firmware/ that holds each branch's files and meta.json (ADR-0053)."""
-    return FIRMWARE / chip()["models"]
+def models_dir(of: dict | None = None) -> Path:
+    """The folder of a chip, the process's unless told, under firmware/ with each branch's files and meta.json."""
+    return FIRMWARE / (of or chip())["models"]
 
 
 LOCK = lock_path()
 MODELS = models_dir()
+SHARED_LOCK = lock_path(default_chip())  # every chip's float32 nets (ADR-0053)
+SHARED_MODELS = models_dir(default_chip())
 SLOT = "models_0"
 ENTRY_TAIL = struct.Struct("<II")
 FIELDS_BYTES = 64  # storage_model_header_t ahead of its entries

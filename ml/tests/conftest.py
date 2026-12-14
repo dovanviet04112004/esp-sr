@@ -17,4 +17,6 @@ def models_in_tmp(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.
     for module in (pack_models, update_lock):
         monkeypatch.setattr(module, "LOCK", root / "models.lock.json")
         monkeypatch.setattr(module, "MODELS", root / "models")
+    monkeypatch.setattr(pack_models, "SHARED_LOCK", root / "models.lock.json")
+    monkeypatch.setattr(pack_models, "SHARED_MODELS", root / "models")
     return root

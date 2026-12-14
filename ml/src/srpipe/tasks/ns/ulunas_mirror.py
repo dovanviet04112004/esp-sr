@@ -423,18 +423,19 @@ class MirrorSlot:
 
 @functools.cache
 def slot_factory() -> Callable[[], MirrorSlot]:
-    """The maker of UL-UNAS's ns slots, one per process: the ns_ulunas blob models.lock.json holds, its sha256
-    checked, unpacked once and shared by every chain (KEHOACH 3.9)."""
-    from srpipe.export import update_lock
+    """The maker of UL-UNAS's ns slots, one per process: the ns_ulunas blob the S3's lock holds for every chip, its
+    sha256 checked, unpacked once and shared by every chain (KEHOACH 3.9)."""
+    from srpipe.export import pack_models
 
-    row = json.loads(update_lock.LOCK.read_text(encoding="utf-8"))["models"][LOCK_ROW]
+    lock = pack_models.SHARED_LOCK
+    row = json.loads(lock.read_text(encoding="utf-8"))["models"][LOCK_ROW]
     held = row["files"][0]
-    path = update_lock.MODELS / LOCK_ROW / held["file"]
+    path = pack_models.SHARED_MODELS / LOCK_ROW / held["file"]
     if not path.exists():
         raise SystemExit(f"{path}: absent, make ns-ulunas-deploy writes it")
     blob = path.read_bytes()
     if hashlib.sha256(blob).hexdigest() != held["sha256"]:
-        raise SystemExit(f"{path} differs from the sha256 {update_lock.LOCK.name} holds: make ns-ulunas-deploy")
+        raise SystemExit(f"{path} differs from the sha256 {lock.name} holds: make ns-ulunas-deploy")
     w = unpack(blob)
     return lambda: MirrorSlot(w)
 

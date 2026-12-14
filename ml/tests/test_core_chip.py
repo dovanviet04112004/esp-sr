@@ -50,6 +50,15 @@ def test_each_chip_deploys_into_its_own_lock_and_folder(monkeypatch: pytest.Monk
     assert s31[0].parent == s3[0].parent and s31[1].parent == s3[1].parent
 
 
+def test_the_float_ns_weights_come_from_the_default_chips_lock_on_every_chip(monkeypatch: pytest.MonkeyPatch) -> None:
+    from srpipe.export import pack_models
+
+    monkeypatch.setenv(config.CHIP_ENV, "esp32s31")
+    assert config.default_chip()["name"] == "esp32s3"
+    assert pack_models.lock_path(config.default_chip()).name == "models.lock.json"
+    assert pack_models.lock_path().name == "models.lock.esp32s31.json"
+
+
 def test_an_unknown_chip_stops_the_process(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(config.CHIP_ENV, "esp32s2")
     with pytest.raises(SystemExit):

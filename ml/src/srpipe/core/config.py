@@ -41,6 +41,12 @@ def chip() -> dict[str, Any]:
     return {"name": name, **table["chips"][name]}
 
 
+def default_chip() -> dict[str, Any]:
+    """chip.yaml's default chip with its settings, whatever SRPIPE_CHIP says: for what is the same on every chip."""
+    table = _chips()
+    return {"name": table["default"], **table["chips"][table["default"]]}
+
+
 def int8_dir() -> str:
     """The folder of a run that holds this chip's quantised rows: the S3's int8, another chip's beside it."""
     return chip()["int8_dir"]
