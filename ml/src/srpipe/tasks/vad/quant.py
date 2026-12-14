@@ -202,11 +202,26 @@ def calibration(net: model.SileroBody, mags: list[np.ndarray], every: int) -> li
     return calib
 
 
+def tie_states(graph) -> None:
+    """Each state input read on the grid its output comes back on, whatever calibration gave it: the board copies a
+    state's int8 from the output into the input unchanged."""
+    for into, back in zip(model.INPUTS[1:], model.OUTPUTS[1:], strict=True):
+        out_var = graph.outputs[back]
+        producer = out_var.source_op
+        master = producer.output_quant_config[producer.outputs.index(out_var)]
+        var = graph.inputs[into]
+        for reader in var.dest_ops:
+            config = reader.input_quant_config[reader.inputs.index(var)]
+            if config is not master:
+                config.dominated_by = master
+
+
 def quantise(net: model.SileroBody, calib: list[tuple[torch.Tensor, ...]], work: Path, rungs: dict, patches: list):
-    """The step graph quantised under rungs, refused when a state goes in at another exponent than it comes out at:
-    the board feeds each state's int8 back unchanged."""
+    """The step graph quantised under rungs, each state input tied to its output's grid; refused when one still goes
+    in at another exponent than it comes out at."""
     with esp_ppq_patches.applied(patches):
         graph = ptq_espdl.quantize_named(net, calib, work, rungs, model.INPUTS, model.OUTPUTS)
+    tie_states(graph)
     ins, outs = ptq_espdl.ports_of(graph)
     if [p.name for p in ins] != model.INPUTS or [p.name for p in outs] != model.OUTPUTS:
         raise ValueError(f"ESP-PPQ kept ports {ins} and {outs}")

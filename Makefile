@@ -313,8 +313,9 @@ VAD_QUANT = $(ML_CPU) --extra train --extra espdl --extra silero python -m srpip
 vad-import: ## silero-vad's pinned 16 kHz ONNX as a run under ml/artifacts/vad/runs, front end and rewrite held to onnxruntime
 	$(VAD_QUANT) import
 
-vad-ptq: ## Rung 2: each calibration of configs/models/vad.yaml against float into <run>/int8/<input>/: RUN=<run> [INPUT=pre_agc|post_agc] [WORKERS=4]
-	$(VAD_QUANT) ptq $(RUN) $(if $(INPUT),--input $(INPUT)) $(if $(WORKERS),--workers $(WORKERS))
+vad-ptq: ## Rung 2: each calibration of configs/models/vad.yaml against float into <run>/int8/<input>/: RUN=<run> [INPUT=pre_agc|post_agc] [CALIBS="<calibration> ..."] [WORKERS=4]
+	$(VAD_QUANT) ptq $(RUN) $(if $(INPUT),--input $(INPUT)) $(if $(CALIBS),--calibrations $(CALIBS)) \
+	  $(if $(WORKERS),--workers $(WORKERS))
 
 vad-mixed: ## Rung 3: int16 on the worst operations of one calibration's graph: RUN=<run> CALIB=<calibration> [INPUT=] [WORKERS=4]
 	$(VAD_QUANT) mixed $(RUN) --calibration $(CALIB) $(if $(INPUT),--input $(INPUT)) $(if $(WORKERS),--workers $(WORKERS))
