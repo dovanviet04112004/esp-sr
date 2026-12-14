@@ -26,6 +26,7 @@ quant:                             # make vad-ptq, vad-mixed RUN=: rungs 2 and 3
     all: all
   timing_int16: all                # int16 operations of the timing row: the structure of the row the chip runs
   lut_step: 32                     # step of the int16 sigmoid and tanh tables esp-dl runs, as detect's Swish
+  lut_steps: [16, 8, 4, 2, 1]      # rung 3: the int16_rows again at these steps; a table takes 65536/step+1 int16
   late_hops: 15                    # a window lost the end of speech when the talker spoke more hops after it
   long_s: 12.0                     # windows longer than this, train.max_s of the command run
   gate_whole_points: 1.0           # a row passes within this of float on clips alone and whole, in points

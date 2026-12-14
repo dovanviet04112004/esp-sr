@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import shutil
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
@@ -332,15 +333,16 @@ class Ladder:
     def calib(self) -> list[tuple[torch.Tensor, ...]]:
         return calibration(self.net, self.calib_mags, self.q["calib_every"])
 
-    def row(self, name: str, rungs: dict, calib: list[tuple[torch.Tensor, ...]]) -> dict:
-        """One row quantised, kept at <input>/<name>/graph.native, streamed over the val sessions and written."""
-        work = self.folder / name
-        graph = quantise(self.net, calib, work, rungs, self.cfg["esp_ppq_patches"], self.q["lut_step"])
+    def row(self, name: str, rungs: dict, calib: list[tuple[torch.Tensor, ...]], lut_step: int | None = None) -> dict:
+        """One row quantised, its int16 tables at lut_step or quant.lut_step, kept at <input>/<name>/graph.native,
+        streamed over the val sessions and written."""
+        work, step = self.folder / name, lut_step or self.q["lut_step"]
+        graph = quantise(self.net, calib, work, rungs, self.cfg["esp_ppq_patches"], step)
         export_espdl.save_native(graph, work / GRAPH_FILE)
         sim = ptq_espdl.Simulator(graph, self.cfg["esp_ppq_patches"])
         got = [simulated(sim, m) for m in self.row_mags]
         figures = window_figures(self.sessions, decided(self.sessions, got, self.threshold), self.q)
-        row = {"rungs": {k: rungs[k] for k in ("calibration", "int16_ops")}, **figures}
+        row = {"rungs": {k: rungs[k] for k in ("calibration", "int16_ops")} | {"lut_step": step}, **figures}
         row |= gap_figures(self.want, got, self.threshold) | {"passes": passes(self.float_figures, figures, self.q)}
         ladder = yaml.safe_load(self.path.read_text(encoding="utf-8")) if self.path.is_file() else {}
         ladder |= {
@@ -389,8 +391,8 @@ def int16_ops(spec, ladder: Ladder, calib: list[tuple[torch.Tensor, ...]]) -> li
 
 def mixed(cfg: dict, run: Path, paths: dict, kind: str, calibration: str, workers: int) -> Path:
     """Rung 3 on calibration's graph: a row int16_top<k> for each k of quant.int16_tops, int16 on the k operations
-    ESP-PPQ's per-layer error ranks worst, then a row for each of quant.int16_rows: a state's error builds over the
-    chunks, which a ranking on one chunk does not see."""
+    ESP-PPQ's per-layer error ranks worst, then a row for each of quant.int16_rows, a state's error building over the
+    chunks where a ranking on one chunk does not see it, and each of those again at every step of quant.lut_steps."""
     ladder = Ladder(cfg, run, paths, kind, workers)
     calib = ladder.calib()
     graph = export_espdl.load_native(ladder.folder / calibration / GRAPH_FILE)
@@ -402,6 +404,9 @@ def mixed(cfg: dict, run: Path, paths: dict, kind: str, calibration: str, worker
     for name, ops in rows.items():
         rungs = ptq_espdl.ladder(LADDER) | {"calibration": calibration, "int16_ops": ops}
         ladder.row(f"{calibration}_{name}", rungs, calib)
+    for step, (name, spec) in itertools.product(cfg["quant"]["lut_steps"], cfg["quant"]["int16_rows"].items()):
+        rungs = ptq_espdl.ladder(LADDER) | {"calibration": calibration, "int16_ops": int16_ops(spec, ladder, calib)}
+        ladder.row(f"{calibration}_int16_{name}_lut{step}", rungs, calib, step)
     return ladder.path
 
 
