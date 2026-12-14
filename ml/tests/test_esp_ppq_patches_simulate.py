@@ -355,13 +355,16 @@ class WideMul(nn.Module):
         return a * b
 
 
-def wide_graph(tmp_path: Path, net: nn.Module, shape: tuple[int, ...], op_type: str, seed: int):
-    """net quantised with every op at 16 bits, its one op of op_type, and the rng that drew the calibration."""
+def wide_graph(tmp_path: Path, net: nn.Module, shape: tuple[int, ...], op_type: str, seed: int, narrow: bool = False):
+    """net quantised with every op at 16-bit activations, its op of op_type over 8-bit weights when narrow, that op,
+    and the rng that drew the calibration."""
     rng = np.random.default_rng(seed)
     calib = [torch.from_numpy(rng.normal(0, 2, shape).astype(np.float32)) for _ in range(2)]
     work = tmp_path / "names"
-    names = ptq_espdl.quantize(net.eval(), calib, work, RUNGS | {"calibration": "minmax"}).operations
-    rungs = RUNGS | {"calibration": "minmax", "int16_ops": list(names)}
+    ops = ptq_espdl.quantize(net.eval(), calib, work, RUNGS | {"calibration": "minmax"}).operations.values()
+    narrowed = [op.name for op in ops if narrow and op.type == op_type]
+    wide = [op.name for op in ops if op.name not in narrowed]
+    rungs = RUNGS | {"calibration": "minmax", "int16_ops": wide, "w8a16_ops": narrowed}
     graph = ptq_espdl.quantize(net.eval(), calib, tmp_path, rungs)
     (op,) = [op for op in graph.operations.values() if op.type == op_type]
     return graph, op, rng
@@ -389,9 +392,15 @@ def apart_from_chip(graph, op, rng, shape: tuple[int, ...], patch: str, want) ->
     return apart
 
 
-def test_gemm_s16_as_espdl_sums_each_int16_gemm_as_the_chip_does(tmp_path: Path) -> None:
+@pytest.mark.parametrize("narrow", [False, True], ids=["int16", "w8a16"])
+def test_gemm_s16_as_espdl_sums_each_gemm_at_16_bit_activations_as_the_chip_does(tmp_path: Path, narrow: bool) -> None:
+    from esp_ppq.api.espdl_interface import get_target_platform
+
     shape = (GEMM16_ROWS, GEMM16_IN)
-    graph, op, rng = wide_graph(tmp_path, WideGemm(), shape, "Gemm", 22)
+    graph, op, rng = wide_graph(tmp_path, WideGemm(), shape, "Gemm", 22, narrow)
+    scheme = ptq_espdl.NARROW_WEIGHTS if narrow else ptq_espdl.WIDE_BITS
+    assert op.platform == get_target_platform(ptq_espdl.target(), scheme)
+    assert op.input_quant_config[1].num_of_bits == (8 if narrow else 16)
     given, weight, bias = op.input_quant_config[:3]
     shift = ptq_espdl.exponent_of(op.output_quant_config[0]) - ptq_espdl.exponent_of(given)
     shift -= ptq_espdl.exponent_of(weight)
@@ -402,7 +411,9 @@ def test_gemm_s16_as_espdl_sums_each_int16_gemm_as_the_chip_does(tmp_path: Path)
     def want(x):
         return espdl_round(on_grid(x, given) @ w + b, shift)
 
-    assert apart_from_chip(graph, op, rng, shape, "gemm_s16_as_espdl", want) > 0
+    apart = apart_from_chip(graph, op, rng, shape, "gemm_s16_as_espdl", want)
+    # An 8-bit weight keeps each product in float32's 24 bits, so the unpatched sum seldom rounds apart there.
+    assert apart > 0 or narrow
 
 
 def test_mul_s16_as_espdl_multiplies_each_int16_pair_as_the_chip_does(tmp_path: Path) -> None:

@@ -23,6 +23,7 @@ from srpipe.core.config import CONFIGS, chip, deep_merge, load_yaml
 
 BITS = 8
 WIDE_BITS = 16
+NARROW_WEIGHTS = "w8a16"  # 8-bit weights over 16-bit activations
 INT8_MIN, INT8_MAX = -128, 127
 LADDER = CONFIGS / "models" / "quant.yaml"
 TIMING_ROW = "timing"  # the row of a branch's ladder that make speed times
@@ -140,7 +141,8 @@ def one_channel_inputs(model: nn.Module) -> nn.Module:
 
 
 def setting_of(rungs: dict):
-    """The ESP-PPQ setting for esp-dl that rungs describe: equalization, bias correction, calibration, int16 layers."""
+    """The ESP-PPQ setting for esp-dl that rungs describe: equalization, bias correction, calibration, int16 layers
+    and W8A16 layers."""
     from esp_ppq.api.espdl_interface import get_target_platform
     from esp_ppq.api.setting import QuantizationSettingFactory
 
@@ -155,6 +157,8 @@ def setting_of(rungs: dict):
     setting.quantize_activation_setting.calib_algorithm = rungs["calibration"]
     for op in rungs["int16_ops"]:
         setting.dispatching_table.append(op, get_target_platform(target(), WIDE_BITS))
+    for op in rungs.get("w8a16_ops", []):
+        setting.dispatching_table.append(op, get_target_platform(target(), NARROW_WEIGHTS))
     return setting
 
 

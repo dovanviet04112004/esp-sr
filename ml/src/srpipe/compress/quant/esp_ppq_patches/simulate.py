@@ -285,9 +285,9 @@ def softmax_as_espdl() -> Iterator[None]:
 
 
 def s16_like_espdl(op, values: list, ctx=None, *, simulate: Callable, platforms: frozenset, **kwargs):
-    """op's output as esp-dl's int16 kernels compute it once op, on one of platforms, has its output quantised on one
-    grid: the bias and every product held exactly, then rounded once on the output's grid as the platform rounds;
-    simulate's float32 output otherwise. The gradient is simulate's."""
+    """op's output as esp-dl's int16 and W8A16 kernels compute it once op, on one of platforms, has its output
+    quantised on one grid: the bias and every product held exactly, then rounded once on the output's grid as the
+    platform rounds; simulate's float32 output otherwise. The gradient is simulate's."""
     import torch
     from esp_ppq.core import QuantizationStates
     from esp_ppq.IR.quantize import QuantableOperation
@@ -311,13 +311,14 @@ def s16_like_espdl(op, values: list, ctx=None, *, simulate: Callable, platforms:
 
 @contextlib.contextmanager
 def s16_exact(op_type: str) -> Iterator[None]:
-    """Every int16 op of op_type simulated by s16_like_espdl for the length of the block."""
+    """Every op of op_type at 16-bit activations, int16 or W8A16, simulated by s16_like_espdl for the length of the
+    block: esp-dl's W8A16 kernels widen each 8-bit weight and sum in QACC as the int16 ones do."""
     from esp_ppq.api.espdl_interface import get_target_platform
     from esp_ppq.executor.base import OPERATION_FORWARD_TABLE
 
-    from srpipe.compress.quant.ptq_espdl import WIDE_BITS, target
+    from srpipe.compress.quant.ptq_espdl import NARROW_WEIGHTS, WIDE_BITS, target
 
-    platforms = frozenset({get_target_platform(target(), WIDE_BITS)})
+    platforms = frozenset(get_target_platform(target(), scheme) for scheme in (WIDE_BITS, NARROW_WEIGHTS))
     # Every esp-dl platform shares one table, so the patched forward checks the platform itself.
     tables = list({id(t): t for t in (OPERATION_FORWARD_TABLE[p] for p in platforms)}.values())
     simulated = [table[op_type] for table in tables]
