@@ -189,8 +189,10 @@ def heard_samples(session: Session, kind: str) -> np.ndarray:
 
 
 def per_hop(chunk_values: np.ndarray, hops: int) -> np.ndarray:
-    """A value a chunk spread over the hops it covers, zero past the last whole chunk."""
+    """Each hop's value as nhan_task has it: a chunk's from its last hop on, so a chunk's first hop still carries the
+    chunk before (KEHOACH 3.10); zero ahead of the first chunk and past the last whole one."""
     v = np.repeat(np.asarray(chunk_values, dtype=np.float32), HOPS_PER_CHUNK)
+    v = np.concatenate([np.zeros(HOPS_PER_CHUNK - 1, np.float32), v])
     return np.pad(v, (0, max(0, hops - len(v))))[:hops]
 
 

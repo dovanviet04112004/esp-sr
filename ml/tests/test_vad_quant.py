@@ -1,7 +1,7 @@
 """The vad branch (KEHOACH 3.10): silero_front pads, carries its context and windows as Silero's graph does and
 matches a direct DFT, a shifted window failing it; the board's window cut on the talker's own vad keeps every clip
-alone and whole, on no vad loses every clip; the front end and rewrite match onnxruntime on the pinned model, a
-nudged weight failing it."""
+alone and whole, on no vad loses every clip; a chunk's value reaches the hops from its last one, as nhan_task decides,
+not the hops it covers; the front end and rewrite match onnxruntime on the pinned model, a nudged weight failing it."""
 
 from __future__ import annotations
 
@@ -91,6 +91,16 @@ def test_window_figures_keep_every_clip_on_the_talkers_vad_and_lose_every_clip_o
     assert right["missed"] == 0.0 and right["whole"] == 1.0 and right["merged"] == 0.0
     none = window_figures([s], [np.zeros_like(s.heard)], q)
     assert none["missed"] == 1.0 and none["whole"] == 0.0
+
+
+def test_per_hop_gives_a_chunk_from_its_last_hop_as_nhan_task_decides() -> None:
+    pytest.importorskip("torch")
+    from srpipe.tasks.vad.quant import per_hop
+
+    chunks = np.array([0.25, 0.5, 0.75], np.float32)
+    assert np.array_equal(per_hop(chunks, 7), [0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75])
+    assert np.array_equal(per_hop(chunks, 6), [0.0, 0.25, 0.25, 0.5, 0.5, 0.75])
+    assert not np.array_equal(per_hop(chunks, 6), np.repeat(chunks, 2))
 
 
 def test_the_front_end_and_rewrite_match_onnxruntime_and_a_nudged_weight_does_not(tmp_path: Path) -> None:
