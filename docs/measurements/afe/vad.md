@@ -407,6 +407,26 @@ sau `agc`, ngưỡng 0,5, trạng thái vào buộc chung lưới với trạng 
 | Mỗi lượt từ trạng thái 0 (đối chứng âm) | lệch tới 39 522 bước từ lượt 1 |
 | Giờ một lượt 32 ms | 6 092 µs trung bình, 6 152 µs đỉnh; dựng 27 ms; PSRAM 26 788 B, RAM nội 1 284 B |
 
+**Giờ từng op trên board C** (`profile_module` của esp-dl trong bản dò, `make ai-profile`; hàng đo giờ với
+`cache_sized_convolutions` thử thêm, 6,3 ms một lượt):
+
+| Op | Giờ | Đọc |
+|---|---|---|
+| `/hh/Gemm`, `/ih/Gemm` | 1 719 µs, 1 653 µs | 128 KB trọng số int16 mỗi cái, đọc từ PSRAM một lần mỗi lượt: ~77 MB/s, 6,2 chu kỳ một phép nhân-cộng |
+| `enc.0` (4 lát 32 kênh ra) | 1 370 µs | 129 kênh vào, kernel không thẳng hàng của esp-dl: 1,6–1,8 chu kỳ một phép nhân-cộng |
+| `enc.1`, `enc.2`, `enc.3` | 628, 226, 221 µs | |
+| `/out/Gemm` | 115 µs | |
+| bảng tra, `Mul`, `Add`, `Split`, `Relu`, chép bố cục | ~370 µs | |
+
+- `cache_sized_convolutions` không nhanh hơn (6 150 µs so với 6 092 µs): `enc.0` chậm ở kernel không thẳng hàng,
+  không ở dcache. Bỏ khỏi `vad.yaml`.
+- Thử chất lượng (hàng `minmax`, bảng bước 32, chưa vào thang chính thức): trọng số int8 với kích hoạt int16 (W8A16)
+  trên mọi conv và Gemm cho 3,8% mẩu không chạm và 85,9% một mình đủ tiếng (toàn int16: 0,3% và 87,8%), lệch xác suất
+  0,050 so với 0,0032: không dùng được. Chỉ `ih` và `hh` ở W8A16, còn lại int16: 0,3% và 90,3%, lệch 0,0047, qua cửa;
+  phần mã hoá cần trọng số 16 bit, LSTM thì không.
+- Hàng đo giờ với `ih`, `hh` ở W8A16 trên board C: 64 lượt khớp mô phỏng 0 bước (đối chứng âm lệch 38 900), 4 622 µs
+  trung bình, 4 712 µs đỉnh một lượt; hai Gemm còn 949 và 914 µs.
+
 ## 10. VADNet của ESP-SR trên board C (E9-T14, đo 14/12)
 
 App `espsr_compare` với job `VADNET` (`vadnet1_medium` của esp-sr 2.5.5, `esp_vadn_iface`), nạp tạm lên board C; tiếng gửi qua
