@@ -284,10 +284,10 @@ def softmax_as_espdl() -> Iterator[None]:
             table["Softmax"] = simulate
 
 
-def conv_s16_like_espdl(op, values: list, ctx=None, *, simulate: Callable, platforms: frozenset, **kwargs):
-    """op's output as esp-dl's S3 int16 convolutions compute it once op, on one of platforms, has its output quantised
-    on one grid: the bias and every product summed exactly, then rounded once on the output's grid; simulate's float32
-    output otherwise. The gradient is simulate's."""
+def s16_like_espdl(op, values: list, ctx=None, *, simulate: Callable, platforms: frozenset, **kwargs):
+    """op's output as esp-dl's int16 kernels compute it once op, on one of platforms, has its output quantised on one
+    grid: the bias and every product held exactly, then rounded once on the output's grid as the platform rounds;
+    simulate's float32 output otherwise. The gradient is simulate's."""
     import torch
     from esp_ppq.core import QuantizationStates
     from esp_ppq.IR.quantize import QuantableOperation
@@ -310,12 +310,8 @@ def conv_s16_like_espdl(op, values: list, ctx=None, *, simulate: Callable, platf
 
 
 @contextlib.contextmanager
-def conv_s16_as_espdl() -> Iterator[None]:
-    """ESP-PPQ sums a convolution in float32, which keeps 24 bits of a sum; esp-dl's S3 int16 kernels start QACC from
-    the bias, add each 16 x 16-bit product exactly and round half up once, so near a half step of the output's grid the
-    two round apart. YOLO26n (KEHOACH 3.18) on board B: the one-to-one heads, int16, off the simulation on all eight
-    probe pictures; with this and softmax_as_espdl every head and tapped block matched.
-    """
+def s16_exact(op_type: str) -> Iterator[None]:
+    """Every int16 op of op_type simulated by s16_like_espdl for the length of the block."""
     from esp_ppq.api.espdl_interface import get_target_platform
     from esp_ppq.executor.base import OPERATION_FORWARD_TABLE
 
@@ -324,11 +320,43 @@ def conv_s16_as_espdl() -> Iterator[None]:
     platforms = frozenset({get_target_platform(target(), WIDE_BITS)})
     # Every esp-dl platform shares one table, so the patched forward checks the platform itself.
     tables = list({id(t): t for t in (OPERATION_FORWARD_TABLE[p] for p in platforms)}.values())
-    simulated = [table["Conv"] for table in tables]
+    simulated = [table[op_type] for table in tables]
     for table, simulate in zip(tables, simulated, strict=True):
-        table["Conv"] = functools.partial(conv_s16_like_espdl, simulate=simulate, platforms=platforms)
+        table[op_type] = functools.partial(s16_like_espdl, simulate=simulate, platforms=platforms)
     try:
         yield
     finally:
         for table, simulate in zip(tables, simulated, strict=True):
-            table["Conv"] = simulate
+            table[op_type] = simulate
+
+
+@contextlib.contextmanager
+def conv_s16_as_espdl() -> Iterator[None]:
+    """ESP-PPQ sums a convolution in float32, which keeps 24 bits of a sum; esp-dl's S3 int16 kernels start QACC from
+    the bias, add each 16 x 16-bit product exactly and round half up once, so near a half step of the output's grid the
+    two round apart. YOLO26n (KEHOACH 3.18) on board B: the one-to-one heads, int16, off the simulation on all eight
+    probe pictures; with this and softmax_as_espdl every head and tapped block matched.
+    """
+    with s16_exact("Conv"):
+        yield
+
+
+@contextlib.contextmanager
+def gemm_s16_as_espdl() -> Iterator[None]:
+    """ESP-PPQ sums an int16 Gemm in float32 as it sums a convolution; esp-dl runs Gemm through its int16 convolution
+    kernels, the bias and each product exact in the accumulator, one rounding at the end. Silero VAD (KEHOACH 3.10) on
+    board C: the LSTM's gate Gemms, a step off near half steps, sent its state away from the simulation over a stream.
+    """
+    with s16_exact("Gemm"):
+        yield
+
+
+@contextlib.contextmanager
+def mul_s16_as_espdl() -> Iterator[None]:
+    """ESP-PPQ multiplies int16 values in float32, which keeps 24 bits of a product up to 30 bits wide; esp-dl's int16
+    Mul (dl_tie728_s16_mul, dl_esp32p4_s16_mul) multiplies exactly and rounds once, half up on the S3 and half to even
+    on the S31. Silero VAD (KEHOACH 3.10) on board C: its cell state a step off, the tanh table it reads jumped a
+    whole table step, h_next 885 steps off by the fifth chunk of a stream (measurements/afe/vad.md section 9).
+    """
+    with s16_exact("Mul"):
+        yield

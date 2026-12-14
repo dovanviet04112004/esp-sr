@@ -323,7 +323,7 @@ def test_conv_s16_as_espdl_passes_the_gradient_of_the_float_convolution(tmp_path
     grads, outs = [], []
     patched = {"simulate": Conv_forward, "platforms": frozenset({op.platform})}
     for kwargs in ({}, patched):
-        forward = esp_ppq_patches.conv_s16_like_espdl if kwargs else Conv_forward
+        forward = esp_ppq_patches.s16_like_espdl if kwargs else Conv_forward
         xs = x.clone().requires_grad_()
         outs.append(forward(op, [xs, w, b], **kwargs))
         (outs[-1] * torch.linspace(-1, 1, 8)).sum().backward()
@@ -331,3 +331,90 @@ def test_conv_s16_as_espdl_passes_the_gradient_of_the_float_convolution(tmp_path
     assert torch.equal(grads[0], grads[1])
     step = float(op.output_quant_config[0].scale)
     assert torch.equal(outs[1], torch.round(outs[1] / step) * step) and not torch.equal(outs[1], outs[0])
+
+
+GEMM16_IN, GEMM16_OUT, GEMM16_ROWS = 256, 64, 512
+
+
+class WideGemm(nn.Module):
+    """A Linear of GEMM16_IN inputs, which ONNX writes as Gemm: at 16 bits its sums pass float32's 24."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fc = nn.Linear(GEMM16_IN, GEMM16_OUT)
+
+    def forward(self, x):
+        return self.fc(x)
+
+
+class WideMul(nn.Module):
+    """The product of an input's two halves: at 16 bits a product takes up to 30 bits, float32 keeps 24."""
+
+    def forward(self, x):
+        a, b = x.chunk(2, dim=-1)
+        return a * b
+
+
+def wide_graph(tmp_path: Path, net: nn.Module, shape: tuple[int, ...], op_type: str, seed: int):
+    """net quantised with every op at 16 bits, its one op of op_type, and the rng that drew the calibration."""
+    rng = np.random.default_rng(seed)
+    calib = [torch.from_numpy(rng.normal(0, 2, shape).astype(np.float32)) for _ in range(2)]
+    work = tmp_path / "names"
+    names = ptq_espdl.quantize(net.eval(), calib, work, RUNGS | {"calibration": "minmax"}).operations
+    rungs = RUNGS | {"calibration": "minmax", "int16_ops": list(names)}
+    graph = ptq_espdl.quantize(net.eval(), calib, tmp_path, rungs)
+    (op,) = [op for op in graph.operations.values() if op.type == op_type]
+    return graph, op, rng
+
+
+def espdl_round(acc: np.ndarray, shift: int) -> np.ndarray:
+    """An exact accumulator taken to int16 as tie728_s16_vector_round_result takes QACC: half up, saturated."""
+    return np.clip(((acc >> (shift - 1)) + 1) >> 1, -32768, 32767)
+
+
+def apart_from_chip(graph, op, rng, shape: tuple[int, ...], patch: str, want) -> int:
+    """Values the unpatched simulation puts off the chip's over four draws, each a step at most, every patched value
+    the chip's; want gives the chip's integers from the input's."""
+    executor, name, apart = TorchExecutor(graph, device="cpu"), op.outputs[0].name, 0
+    out = op.output_quant_config[0]
+    for _ in range(4):
+        x = torch.from_numpy(rng.normal(0, 2, shape).astype(np.float32))
+        chip = want(x)
+        with esp_ppq_patches.applied([patch]):
+            patched = on_grid(executor.forward(inputs=[x], output_names=[name])[0], out)
+        as_is = on_grid(executor.forward(inputs=[x], output_names=[name])[0], out)
+        assert np.array_equal(patched, chip)
+        assert np.abs(as_is - chip).max() <= 1
+        apart += int((as_is != chip).sum())
+    return apart
+
+
+def test_gemm_s16_as_espdl_sums_each_int16_gemm_as_the_chip_does(tmp_path: Path) -> None:
+    shape = (GEMM16_ROWS, GEMM16_IN)
+    graph, op, rng = wide_graph(tmp_path, WideGemm(), shape, "Gemm", 22)
+    given, weight, bias = op.input_quant_config[:3]
+    shift = ptq_espdl.exponent_of(op.output_quant_config[0]) - ptq_espdl.exponent_of(given)
+    shift -= ptq_espdl.exponent_of(weight)
+    assert float(bias.scale) == float(given.scale) * float(weight.scale) and shift > 0
+    w, b = on_grid(op.inputs[1].value, weight), on_grid(op.inputs[2].value, bias)
+    w = w.T if op.attributes.get("transB", 0) else w
+
+    def want(x):
+        return espdl_round(on_grid(x, given) @ w + b, shift)
+
+    assert apart_from_chip(graph, op, rng, shape, "gemm_s16_as_espdl", want) > 0
+
+
+def test_mul_s16_as_espdl_multiplies_each_int16_pair_as_the_chip_does(tmp_path: Path) -> None:
+    shape = (1, GEMM16_ROWS, 2 * GEMM16_OUT)
+    graph, op, rng = wide_graph(tmp_path, WideMul(), shape, "Mul", 23)
+    left, right = op.input_quant_config[:2]
+    shift = ptq_espdl.exponent_of(op.output_quant_config[0]) - ptq_espdl.exponent_of(left)
+    shift -= ptq_espdl.exponent_of(right)
+    assert shift > 0
+
+    def want(x):
+        a, b = x.chunk(2, dim=-1)
+        return espdl_round(on_grid(a, left) * on_grid(b, right), shift)
+
+    assert apart_from_chip(graph, op, rng, shape, "mul_s16_as_espdl", want) > 0
