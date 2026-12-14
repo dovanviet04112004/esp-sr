@@ -426,6 +426,9 @@ sau `agc`, ngưỡng 0,5, trạng thái vào buộc chung lưới với trạng 
   phần mã hoá cần trọng số 16 bit, LSTM thì không.
 - Hàng đo giờ với `ih`, `hh` ở W8A16 trên board C: 64 lượt khớp mô phỏng 0 bước (đối chứng âm lệch 38 900), 4 622 µs
   trung bình, 4 712 µs đỉnh một lượt; hai Gemm còn 949 và 914 µs.
+- Đệm 129 độ lớn thành 144 kênh lúc xuất (một `Pad` int16 trước `enc.0`, trọng số thêm kênh 0): vẫn khớp 0 bước,
+  nhưng 4 869 µs một lượt, chậm hơn. `enc.0` thẳng hàng vẫn 1 452 µs (1,6 chu kỳ một phép nhân-cộng như khi không thẳng
+  hàng), `Pad` thêm 152 µs: giới hạn là kernel 1 × 3 int16 của esp-dl, không phải độ thẳng hàng. Bỏ bản vá.
 
 ## 10. VADNet của ESP-SR trên board C (E9-T14, đo 14/12)
 
