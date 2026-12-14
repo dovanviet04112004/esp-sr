@@ -13,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "storage_format.h"
+#include "sys_storage.h"
 #include "unity.h"
 
 extern const uint8_t vad_streams_start[] asm("_binary_vad_streams_bin_start");
@@ -186,4 +187,12 @@ TEST_CASE("the vad network and its cuts match ESP-PPQ, then stream with the LSTM
     net.release();
 
     TEST_ASSERT_EQUAL(ESP_OK, esp_partition_erase_range(part, 0, kSectorBytes));
+}
+
+extern "C" void app_main(void)
+{
+    ESP_ERROR_CHECK(sys_storage_init());
+    UNITY_BEGIN();
+    unity_run_tests_by_tag("[vad_probe]", false);
+    UNITY_END();
 }
