@@ -400,7 +400,7 @@ export class CaptureDto {
 }
 
 export class SetConfigDto {
-  @ApiProperty({ maxLength: 31, description: "Khoá dạng vùng/khoá của device_cmd; board hiện nhận afe/ns_engine (KẾ HOẠCH §7.3)", example: "afe/ns_engine" })
+  @ApiProperty({ maxLength: 31, description: "Khoá dạng vùng/khoá của device_cmd; board hiện nhận afe/ns_engine và afe/vad_engine (KẾ HOẠCH §7.3)", example: "afe/ns_engine" })
   @IsString()
   @MaxLength(31)
   key!: string;
