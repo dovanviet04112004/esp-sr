@@ -23,6 +23,7 @@ static const struct {
     {"mel", parity_mel},
     {"spk_fbank", parity_spk_fbank},
     {"swift_front", parity_swift_front},
+    {"silero_front", parity_silero_front},
     {"swift_dims", parity_swift_dims},
     {"pitch", parity_pitch},
 };

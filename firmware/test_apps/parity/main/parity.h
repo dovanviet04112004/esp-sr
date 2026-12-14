@@ -53,6 +53,7 @@ bool parity_mel(const char *case_name, const void *buf, size_t len);
  */
 bool parity_spk_fbank(const char *case_name, const void *buf, size_t len);
 bool parity_swift_front(const char *case_name, const void *buf, size_t len);
+bool parity_silero_front(const char *case_name, const void *buf, size_t len);
 bool parity_swift_dims(const char *case_name, const void *buf, size_t len);
 bool parity_pitch_decode(const char *case_name, const void *buf, size_t len);
 bool parity_detect_decode(const char *case_name, const void *buf, size_t len);
