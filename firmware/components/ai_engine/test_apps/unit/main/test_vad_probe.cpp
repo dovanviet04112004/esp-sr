@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "ai_engine.h"
+#include "core/espdl/espdl_ops.hpp"
 #include "core/espdl_net.hpp"
 #include "core/model_image.hpp"
 #include "dl_model_base.hpp"
@@ -150,6 +151,7 @@ void model_test(const char *entry, bool profiled)
 {
     const ai::Blob blob = ai::image_find(entry, STORAGE_MODEL_KIND_ESPDL);
     TEST_ASSERT_NOT_NULL_MESSAGE(blob.data, entry);
+    ai::register_espdl_ops();
     dl::Model model(reinterpret_cast<const char *>(blob.data), fbs::MODEL_LOCATION_IN_FLASH_RODATA, 0,
                     dl::MEMORY_MANAGER_GREEDY, nullptr, false);
     if (profiled) {

@@ -13,6 +13,7 @@
 #include "core/espdl/ops/espdl_global_stats.hpp"
 #include "core/espdl/ops/espdl_group_norm_s8.hpp"
 #include "core/espdl/ops/espdl_layernorm_s8.hpp"
+#include "core/espdl/ops/espdl_lstm_cell.hpp"
 #include "core/espdl/ops/espdl_matmul_s8.hpp"
 #include "core/espdl/ops/espdl_pointwise_s8.hpp"
 #include "core/espdl/ops/espdl_softmax_quant.hpp"
@@ -36,6 +37,7 @@ void register_espdl_ops() noexcept
     creator->register_module("StageSum", stage_sum_from);
     creator->register_module("ConvBlock", conv_block_from);
     creator->register_module("MatMulS8", matmul_s8_from);
+    creator->register_module("LstmCell", lstm_cell_from);
     creator->register_module("AttentionCore", attention_core_from);
     creator->register_module("StemConv", stem_conv_from);
     creator->register_module("StrideDepthwise", stride_depthwise_from);
