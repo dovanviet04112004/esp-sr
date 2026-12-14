@@ -1081,16 +1081,24 @@ Nhánh đi đúng quy trình đưa model lên chip của §3.14:
    hai cặp cổng vào ra. Front end `srpipe.dsp.spec.silero_front` cộng mạng ấy lệch onnxruntime trên cả đồ thị gốc
    không quá `rewrite_rtol`. STFT ra khỏi đồ thị vì bình phương của độ lớn có dải động gấp đôi biên độ, vượt cả
    int16: lượng tử STFT trong đồ thị, kể cả toàn int16, lệch float xa (`measurements/afe/vad.md` §9).
-2. Đúng: `make vad-timing`, rồi `make ai-unit-vad RUN=<run> ROW=timing`: `model->test()` khớp mô phỏng từng bit ở đồ thị
-   và mọi bản cắt. Trạng thái ra của lượt này là trạng thái vào của lượt sau, nên mỗi trạng thái vào và ra cùng số mũ,
-   như các mạng GRU của khe `ns` (§3.9).
-3. Nhanh: `make speed BRANCH=vad RUN=<run>`.
-4. Chất lượng: `make vad-ptq` (bậc 1–2, bốn cách hiệu chuẩn), `make vad-mixed` (bậc 3: int16 cho k op đứng đầu theo sai
-   số từng lớp của ESP-PPQ), bậc 4 QAT chỉ khi chủ repo cho học. Hiệu chuẩn trên phiên `train` của bản dựng `command`
+2. Đúng: `make vad-timing`, rồi `make ai-unit-vad RUN=<run> ROW=timing`: `model->test()` khớp mô phỏng ở đồ thị và mọi
+   bản cắt, rồi các lượt liền của một phiên, trạng thái của board đưa ngược, khớp mô phỏng đến từng số nguyên. Trạng
+   thái ra của lượt này là trạng thái vào của lượt sau, nên một bước lệch lớn dần: mô phỏng tính tích và tổng int16 như
+   chip (`conv_s16_as_espdl`, `gemm_s16_as_espdl`, `mul_s16_as_espdl` của `esp_ppq_patches`), sigmoid và tanh int16 là
+   bảng bước `quant.lut_step` như esp-dl chạy, op int16 khác giữ kernel của esp-dl (`NO_INT16_TABLES`), mỗi trạng
+   thái vào và ra cùng số mũ như các mạng GRU của khe `ns` (§3.9).
+3. Nhanh: `make speed BRANCH=vad RUN=<run>`: giờ từng op của esp-dl từ log bản dò, rồi vá xuất giữ mọi số nguyên
+   (`aligned_inputs` đệm 129 độ lớn thành vectơ đủ cho tích chập đầu) và hàng W8A16 (trọng số 8 bit, kích hoạt 16 bit)
+   cho các Gemm đọc trọng số từ PSRAM mỗi lượt.
+4. Chất lượng: `make vad-ptq` (bậc 1–2, bốn cách hiệu chuẩn), `make vad-mixed` (bậc 3, theo loại hàng: int16 cho k op
+   đứng đầu theo sai số từng lớp của ESP-PPQ, hàng int16 đặt tên, các bước bảng `quant.lut_steps`, hàng W8A16
+   `quant.w8a16_rows`), bậc 4 QAT chỉ khi chủ repo cho học. Hiệu chuẩn trên phiên `train` của bản dựng `command`
    `quant.build` mô phỏng lại, trạng thái float đưa ngược lại. Mỗi hàng chạy dòng trên phiên `val` mô phỏng lại, trạng
    thái lượng tử đưa ngược lại, cắt cửa sổ như board (§1.2) và đo bằng thước của `measurements/afe/vad.md` §8. Cửa của
    nhánh: hàng kém float không quá `quant.gate_whole_points` điểm ở mẩu một mình đủ tiếng và không quá
-   `quant.gate_missed_points` điểm ở mẩu không chạm.
+   `quant.gate_missed_points` điểm ở mẩu không chạm. Bốn mươi phiên chỉ có 320 mẩu, một điểm của cửa là ba mẩu, nên
+   các hàng thang để lại gần cửa được `make vad-confirm` chấm lại trên mọi phiên `val` (`quant.confirm_sessions`)
+   trước khi chọn.
 5. Chốt: ADR ghi bậc và cách đọc đầu vào; giờ và PSRAM vào `latency.md`.
 
 Ghép mạng vào chuỗi (thay cờ `vad` của GMM, ở nhân nào, qua chỗ nào của `dsp_afe`) viết vào mục này khi
