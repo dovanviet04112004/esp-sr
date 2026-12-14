@@ -1,4 +1,5 @@
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,11 +9,13 @@
 #include "core/espdl_net.hpp"
 #include "core/model_image.hpp"
 #include "dl_model_base.hpp"
+#include "dsp_spec/silero_front.h"
 #include "esp_heap_caps.h"
 #include "esp_partition.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "gen_afe.h"
 #include "storage_format.h"
 #include "sys_storage.h"
 #include "unity.h"
@@ -28,6 +31,9 @@ constexpr size_t kStateBytesMax = 256; // 128 values of int16
 constexpr size_t kCutsMax = 8;
 constexpr int64_t kUsPerMs = 1000;
 constexpr uint32_t kAttachDelayMs = 3000;
+constexpr size_t kChunkSamples = DSP_SPEC_SILERO_FRONT_CHUNK_SAMPLES;
+constexpr size_t kMagnitudes = DSP_SPEC_SILERO_FRONT_FRAMES * DSP_SPEC_SILERO_FRONT_BINS;
+constexpr float kPcmFullScale = 32768.0f;
 
 // Layout written by srpipe.tasks.vad.probe; each chunk's int8 data is padded to four bytes.
 struct StreamsHead {
@@ -41,7 +47,14 @@ struct PortRecord {
     uint32_t bits;   // 8 or 16
     int32_t exponent;
 };
-static_assert(sizeof(StreamsHead) == 12 && sizeof(PortRecord) == 28, "vad_streams.bin layout");
+// After the chunks: the stretch's PCM and the mirror's probability of each chunk, for the vad branch's path.
+struct PcmHead {
+    char magic[4];
+    uint32_t chunks; // 0 for a row the branch never reads
+    float prob_gap;  // largest |board - mirror| allowed
+};
+static_assert(sizeof(StreamsHead) == 12 && sizeof(PortRecord) == 28 && sizeof(PcmHead) == 12,
+              "vad_streams.bin layout");
 
 size_t bytes_of(const PortRecord &rec)
 {
@@ -96,17 +109,23 @@ struct Drift {
     int first;  // first chunk with any difference, -1 if none
 };
 
+// A chunk's record: its input magnitudes and each output, padded to four bytes.
+size_t chunk_bytes_of(const PortRecord *rec)
+{
+    size_t bytes = 0;
+    for (uint32_t k = 0; k < kPorts; k++) {
+        bytes += k == 1 || k == 2 ? 0 : bytes_of(rec[k]);
+    }
+    return (bytes + 3) / 4 * 4;
+}
+
 // Every chunk from zero state against the simulation, its h and c copied into the next chunk's when feed.
 Drift stream(ai::EspdlNet &net, const Ports &p, const PortRecord *rec, uint32_t chunks, const uint8_t *data,
              bool feed, int64_t *mean_us, int64_t *peak_us)
 {
     memset(p.tensor[1].data, 0, bytes_of(rec[1]));
     memset(p.tensor[2].data, 0, bytes_of(rec[2]));
-    size_t chunk_bytes = 0;
-    for (uint32_t k = 0; k < kPorts; k++) {
-        chunk_bytes += k == 1 || k == 2 ? 0 : bytes_of(rec[k]);
-    }
-    chunk_bytes = (chunk_bytes + 3) / 4 * 4;
+    const size_t chunk_bytes = chunk_bytes_of(rec);
     Drift drift{0, -1};
     bool shown = false;
     int64_t total_us = 0;
@@ -145,6 +164,40 @@ Drift stream(ai::EspdlNet &net, const Ports &p, const PortRecord *rec, uint32_t 
     }
     *mean_us = total_us / chunks;
     return drift;
+}
+
+struct Gap {
+    float worst; // largest |board - mirror| speech probability
+    int flips;   // chunks the two decide apart at afe.yaml's threshold
+};
+
+// The vad branch's path over PCM as svc_listen feeds it, from a cleared front and state; carried keeps the
+// state.
+Gap branch_gap(const int16_t *pcm, const float *want, uint32_t chunks, bool carried)
+{
+    static float chunk[kChunkSamples];
+    static float mags[kMagnitudes];
+    const size_t bytes = dsp_spec_silero_front_workspace_bytes();
+    void *mem = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    TEST_ASSERT_NOT_NULL(mem);
+    dsp_spec_silero_front_t *front = nullptr;
+    TEST_ASSERT_EQUAL(ESP_OK, dsp_spec_silero_front_init(&front, ai_engine_vad_window(), mem, bytes));
+    ai_engine_vad_reset();
+    Gap gap{0.0f, 0};
+    for (uint32_t k = 0; k < chunks; k++) {
+        for (size_t i = 0; i < kChunkSamples; i++) {
+            chunk[i] = static_cast<float>(pcm[k * kChunkSamples + i]) / kPcmFullScale;
+        }
+        TEST_ASSERT_EQUAL(ESP_OK, dsp_spec_silero_front_push(front, chunk, mags));
+        if (!carried) { ai_engine_vad_reset(); }
+        float prob = 0.0f;
+        TEST_ASSERT_EQUAL(ESP_OK, ai_engine_vad_step(mags, &prob));
+        gap.worst = fmaxf(gap.worst, fabsf(prob - want[k]));
+        gap.flips += (prob >= GEN_AFE_VAD_NET_THRESHOLD) != (want[k] >= GEN_AFE_VAD_NET_THRESHOLD) ? 1 : 0;
+        vTaskDelay(1);
+    }
+    heap_caps_free(mem);
+    return gap;
 }
 
 void model_test(const char *entry, bool profiled)
@@ -225,6 +278,26 @@ TEST_CASE("the vad network and its cuts match ESP-PPQ, then stream with the LSTM
     printf("vad without the state fed back: worst |board - simulation| %d\n", stateless.output);
     TEST_ASSERT_GREATER_THAN(kStreamSteps, stateless.output);
     net.release();
+
+    PcmHead pcm_head;
+    const uint8_t *pcm_at = data + head.chunks * chunk_bytes_of(rec);
+    memcpy(&pcm_head, pcm_at, sizeof(pcm_head));
+    TEST_ASSERT_EQUAL_MEMORY("SRVP", pcm_head.magic, 4);
+    if (pcm_head.chunks > 0) {
+        TEST_ASSERT_TRUE_MESSAGE(ai_engine_has(AI_ENGINE_MODEL_VAD),
+                                 "the vad branch did not build from vad_silero");
+        const int16_t *pcm = reinterpret_cast<const int16_t *>(pcm_at + sizeof(pcm_head));
+        const float *want = reinterpret_cast<const float *>(pcm + pcm_head.chunks * kChunkSamples);
+        const Gap carried = branch_gap(pcm, want, pcm_head.chunks, true);
+        printf("vad branch over %" PRIu32 " chunks of PCM: worst |board - mirror| %.5f, %d decided apart\n",
+               pcm_head.chunks, (double)carried.worst, carried.flips);
+        TEST_ASSERT_LESS_OR_EQUAL_FLOAT(pcm_head.prob_gap, carried.worst);
+        // The state cleared at every chunk instead: the branch must leave the mirror.
+        const Gap cleared = branch_gap(pcm, want, pcm_head.chunks, false);
+        printf("vad branch with its state cleared each chunk: worst |board - mirror| %.5f\n",
+               (double)cleared.worst);
+        TEST_ASSERT_GREATER_THAN_FLOAT(pcm_head.prob_gap, cleared.worst);
+    }
 
     TEST_ASSERT_EQUAL(ESP_OK, esp_partition_erase_range(part, 0, kSectorBytes));
 }

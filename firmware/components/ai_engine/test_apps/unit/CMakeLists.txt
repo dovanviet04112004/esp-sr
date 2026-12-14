@@ -13,6 +13,11 @@ if(UNIT_PROFILE STREQUAL "rnnt")
     file(WRITE "${CMAKE_BINARY_DIR}/sdkconfig.rnnt" "CONFIG_AI_ENGINE_COMMAND_BACKEND_RNNT=y\n")
     list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_BINARY_DIR}/sdkconfig.rnnt")
 endif()
+# idf.py -D UNIT_PROFILE=vad builds the vad branch too, which the probe's PCM runs through (KEHOACH 3.10).
+if(UNIT_PROFILE STREQUAL "vad")
+    file(WRITE "${CMAKE_BINARY_DIR}/sdkconfig.vad" "CONFIG_AI_ENGINE_VAD_BACKEND_SILERO=y\n")
+    list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_BINARY_DIR}/sdkconfig.vad")
+endif()
 # idf.py -D UNIT_CORES=2 splits every op of ai_engine's own with phu_task on core 1 (KEHOACH 5.1).
 if(UNIT_CORES STREQUAL "2")
     file(WRITE "${CMAKE_BINARY_DIR}/sdkconfig.cores" "CONFIG_AI_ENGINE_CORES_TWO=y\n")

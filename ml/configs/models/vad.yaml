@@ -41,3 +41,5 @@ quant:                             # make vad-ptq, vad-mixed RUN=: rungs 2 and 3
 probe:                             # step 2: one row's step graph on the board over chunks of a val session
   chunks: 64                       # calls streamed, the state fed back
   cuts: 4                          # copies of the graph cut at tensors spread over its ops, each model->test()ed
+  pcm_prob_gap: 0.01               # largest |board - mirror| speech probability of the vad branch over the stretch's PCM:
+                                   # the two front ends differ within silero_front's golden tolerance

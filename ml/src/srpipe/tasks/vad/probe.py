@@ -1,6 +1,7 @@
 """The board probe of Silero VAD's network (KEHOACH 3.10, 3.14 step 1.2, E9-T14): a row of the run's ladder in a model
 image for ai_engine/test_apps/unit, with probe.cuts cuts each model->test()ed, and probe.chunks chunks of the loudest
-stretch of a val session with what the simulation gives each, its state fed back, every tensor in esp-dl's layout.
+stretch of a val session with what the simulation gives each, its state fed back, every tensor in esp-dl's layout;
+for a post_agc row also the stretch's PCM with the probability the mirror gives it, for the vad branch's own path.
 Run: python -m srpipe.tasks.vad.probe --run <run> --row <input>/<row> | timing [--cuts <n>] [--chunks <n>]"""
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from srpipe.compress.quant import esp_ppq_patches, export_espdl, ptq_espdl
+from srpipe.core.audio_io import to_float
 from srpipe.core.config import ML_ROOT, data_paths, load_yaml
 from srpipe.dsp.spec import silero_front
 from srpipe.export import pack_models
@@ -29,6 +31,10 @@ HEAD = struct.Struct("<4sII")
 MAGIC = b"SRVD"
 PORT = struct.Struct("<16sIIi")
 PORT_NAME_BYTES = 16
+# After them: magic, chunks and the largest gap of speech probability allowed, then the chunks' int16 PCM, then the
+# mirror's float32 probability of each; no chunks for a row the board's path never reads.
+PCM_HEAD = struct.Struct("<4sIf")
+PCM_MAGIC = b"SRVP"
 
 
 def graph_folder(run: Path, row: str) -> Path:
@@ -85,13 +91,32 @@ def order_of(values: np.ndarray, dims: tuple[int, ...], raw: bytes) -> tuple[int
     return None
 
 
+def pcm_section(cfg: dict, sim, window: np.ndarray, pcm: np.ndarray | None) -> bytes:
+    """The PCM part of vad_streams.bin: pcm's chunks and the probability the mirror gives each, silero_front from zero
+    context and the simulation from zero state, as the vad branch starts a stream."""
+    if pcm is None:
+        return PCM_HEAD.pack(PCM_MAGIC, 0, 0.0)
+    chunks = len(pcm) // silero_front.CHUNK_SAMPLES
+    want = quant.simulated(sim, silero_front.stream(to_float(pcm), window)).astype("<f4")
+    head = PCM_HEAD.pack(PCM_MAGIC, chunks, float(cfg["probe"]["pcm_prob_gap"]))
+    return head + pcm[: chunks * silero_front.CHUNK_SAMPLES].astype("<i2").tobytes() + want[:chunks].tobytes()
+
+
 def probe(
-    cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str, in_flash: bool = False
+    cfg: dict,
+    run: Path,
+    row: str,
+    out: Path,
+    mags: np.ndarray,
+    kind: str,
+    in_flash: bool = False,
+    pcm: np.ndarray | None = None,
 ) -> tuple[Path, Path]:
     """Write out/vad_models.bin and out/vad_streams.bin of the run's row over mags, the chunks streamed from zero
-    state, each graph copied into PSRAM at load or left in flash with in_flash; refused when ESP-PPQ stored a value
-    for model->test() other than the simulation's, a state fed back making any step grow, when a state comes back at
-    another exponent than it went in, or a port's name outgrows its field."""
+    state, each graph copied into PSRAM at load or left in flash with in_flash, the graph and window also as the vad
+    branch's entries, and pcm's section; refused when ESP-PPQ stored a value for model->test() other than the
+    simulation's, a state fed back making any step grow, when a state comes back at another exponent than it went in,
+    or a port's name outgrows its field."""
     folder, patches = graph_folder(run, row), cfg["esp_ppq_patches"]
     graph = export_espdl.load_native(folder / quant.GRAPH_FILE)
     ins, outs = ptq_espdl.ports_of(graph)
@@ -137,7 +162,12 @@ def probe(
         chunk = laid(ins[0], x) + b"".join(laid(p, v) for p, v in zip(outs, outputs, strict=True))
         body += chunk + b"\0" * (-len(chunk) % 4)
     flags = pack_models.IN_FLASH if in_flash else 0
-    entries = [pack_models.Entry(ENTRY, "espdl", espdl.read_bytes(), flags)]
+    window = model.window(run / quant.MODEL_FILE)
+    entries = [
+        pack_models.Entry(ENTRY, "espdl", espdl.read_bytes(), flags),
+        pack_models.Entry(quant.DEPLOYED, "espdl", espdl.read_bytes(), flags),
+        pack_models.Entry(quant.DEPLOYED, "weights", window.astype("<f4").tobytes()),
+    ]
     for k, (index, name) in enumerate(cut_points(graph, cfg["probe"]["cuts"])):
         cut = truncated(graph, name)
         for unread in [n for n, v in cut.inputs.items() if not v.dest_ops]:
@@ -156,7 +186,7 @@ def probe(
     image = out / MODELS_FILE
     image.write_bytes(pack_models.pack(entries))
     record = out / STREAMS_FILE
-    record.write_bytes(head + body)
+    record.write_bytes(head + body + pcm_section(cfg, sim, window, pcm))
     print(f"{ENTRY}: {espdl.stat().st_size} bytes of .espdl, {len(mags)} chunks of {kind} streamed")
     return image, record
 
@@ -177,8 +207,10 @@ def main(argv: list[str] | None = None) -> int:
     kind = args.row.split("/")[0] if "/" in args.row else cfg["quant"]["input"]
     (session, *_) = quant.drawn_sessions(cfg, args.run, data_paths(), quant.ROWS, args.workers)
     mags = silero_front.stream(quant.heard_samples(session, kind), model.window(args.run / quant.MODEL_FILE))
-    stretch = mags[loudest(mags, args.chunks or cfg["probe"]["chunks"])]
-    for path in probe(cfg, args.run, args.row, args.out, stretch, kind, args.in_flash):
+    span = loudest(mags, args.chunks or cfg["probe"]["chunks"])
+    samples = slice(span.start * silero_front.CHUNK_SAMPLES, span.stop * silero_front.CHUNK_SAMPLES)
+    pcm = session.clean[samples] if kind == "post_agc" else None
+    for path in probe(cfg, args.run, args.row, args.out, mags[span], kind, args.in_flash, pcm):
         print(f"{path}: {path.stat().st_size} bytes")
     return 0
 
