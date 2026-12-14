@@ -1874,15 +1874,17 @@ lượt học làm mạng khái quát kém sang tiếng thật. Dữ liệu củ
 (của hợp đồng, int8 chạy luồng, so với SwiftF0 float cả phiên của `pitch_source`): lượt mô phỏng phòng, nhiễu chạy lại ra
 lại log-mel của v7 (`measurements/command.md` §18). D1 học như G1 trên split `command/v9_swiftf0`: file split chép nguyên
 byte từ v9, log-mel nối cứng từ bản dựng v9 (`simulate.mel_from: v9`, chỉ nối khi mô phỏng lại ra trùng từng bit), cao độ
-SwiftF0 float cả phiên như run sản phẩm. Chấm cùng thước trên cao độ hợp đồng v9. Ra gần run sản phẩm thì thủ phạm là cao
-độ lúc học, và lượt cuối của S31 học trên cao độ ấy; ra gần G1, G2 thì thủ phạm là code học đổi giữa run sản phẩm (07/10)
-và G1 (30/11).
+SwiftF0 float cả phiên như run sản phẩm. Chấm cùng thước trên cao độ hợp đồng v9. D1 ra gần G1, G2
+(`measurements/command.md` §19): cao độ lúc học không phải thủ phạm, nên lượt cuối của S31 học trên cao độ của hợp đồng.
+Chênh còn lại nằm ở code học đổi giữa run sản phẩm (07/10) và G1 (30/11), hoặc ở chính lượt của run sản phẩm: cây có sửa
+chưa commit, lượt học không tất định, nên không học lại được. Chủ repo chốt code học hiện tại, không chẩn đoán thêm (14/12).
 
-Các biến thể thắng gộp vào lượt học cuối của S31 trên `command/v9_esp32s31_ulunas` (KẾ HOẠCH S31 §3.9). B vào lượt ấy theo
-quyết định của chủ repo (03/12) dù chưa thắng theo luật trên: ở 1 trên 150 câu nó hơn G2 4 câu, chưa quá n, nhưng không kém
-lượt G nào ở cùng số nhận nhầm và chỉ thêm mỗi lớp một phép chiếu 1×1 từ ba chiều cao độ (`measurements/command.md` §16).
-Lượt cuối cũng phải vừa phân vùng `models_0` của S31. C chỉ vào lượt cuối khi nó thắng, và khi ấy op chạy dòng của nó, với
-cache các khung đã qua, làm ở `ai_engine` trước.
+Đợt sàng dừng ở G1, G2, B và D1 (chủ repo 14/12): C dừng ở bước 4 000, A1 và A2 không chạy, cỡ mạng xét lại sau lượt cuối
+của S31. Lượt ấy học trên `command/v9_esp32s31_ulunas` (KẾ HOẠCH S31 §3.9) bằng công thức của G1 cộng B, bề rộng 160, rồi
+lượng tử như §3.14. B vào lượt ấy theo quyết định của chủ repo (03/12) dù chưa thắng theo luật trên: ở 1 trên 150 câu nó
+hơn G2 4 câu, chưa quá n, nhưng không kém lượt G nào ở cùng số nhận nhầm và chỉ thêm mỗi lớp một phép chiếu 1×1 từ ba chiều
+cao độ (`measurements/command.md` §16). Lượt cuối cũng phải vừa phân vùng `models_0` của S31. C muốn vào một lượt sau thì
+phải thắng trước, và khi ấy op chạy dòng của nó, với cache các khung đã qua, làm ở `ai_engine` trước.
 
 Cỡ chọn theo chất lượng: rộng hơn hay sâu hơn MultiNet7 (bề rộng 128, feedforward 256, khoảng 2,1 MB int8 🔬) khi µs đo
 trên board còn trong ngân sách §3.3. Bề rộng 160 và feedforward 320 (ADR-0017) có 3,14 triệu tham số cho encoder và đầu
