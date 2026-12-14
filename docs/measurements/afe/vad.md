@@ -379,6 +379,27 @@ sau `agc`, ngưỡng 0,5, trạng thái vào buộc chung lưới với trạng 
 - Script thử nằm ngoài repo, `interim/vad_bench/tools/silero_int8.py`, `silero_body_int8.py` dưới data root; thang là
   `make vad-ptq` của repo.
 
+**Bản dò trên board C** (`make ai-unit-vad ROW=timing BOARD=C`, hàng đo giờ: mọi op int16, bảng sigmoid và tanh bước
+32, 64 lượt liền của một phiên `val`, trạng thái đưa ngược):
+
+| Phép thử | Kết quả |
+|---|---|
+| `model->test()` của đồ thị và hai bản cắt | khớp ESP-PPQ (esp-dl cho lệch 1 bước) |
+| 64 lượt, `h` và `c` của board đưa ngược | `h_next` lệch 12 bước ở lượt 3, 885 ở lượt 5, 1 851 ở lượt 11 |
+| Giờ một lượt 32 ms | 6 126 µs trung bình, 6 168 µs đỉnh; dựng 27 ms; PSRAM 26 920 B, RAM nội 1 284 B |
+
+- ESP-PPQ tính tích và tổng int16 bằng float32, giữ được 24 bit; chip giữ tích 16 × 16 bit và tổng đúng trong QACC rồi
+  làm tròn một lần. Gần nửa bước hai bên làm tròn cách nhau một bước: `Mul` của ô LSTM, `Gemm` của các cổng, `Conv` của
+  phần mã hoá.
+- Lệch một bước của `c` (lưới 2⁻¹⁰) có thể đưa đầu vào bảng tanh bước 32 sang ô kế bên: tới ~512 bước của tanh (2⁻¹⁴),
+  cỡ 1 000 bước của `h` (2⁻¹⁵). Trạng thái đưa ngược lại nên lệch lớn dần qua các lượt.
+- Bộ xuất của ESP-PPQ biến `Relu` đứng riêng thành bảng (bước 256 khi không được bảo khác), mô phỏng thì tính thẳng: bản
+  cắt sau `h_next` ra 2 304 trên board, 2 295 trong mô phỏng.
+- Sửa: `gemm_s16_as_espdl` và `mul_s16_as_espdl` cạnh `conv_s16_as_espdl` (tích và tổng int16 đúng, làm tròn một lần như
+  chip: nửa lên ở S3, nửa về chẵn ở S31); xuất bằng `NO_INT16_TABLES`, chỉ sigmoid và tanh thành bảng, `Relu` chạy kernel
+  int16 của esp-dl, `.espdl` 524 432 B với 3 bảng 2 049 giá trị. Có các vá, giá trị ESP-PPQ lưu cho `model->test()` trùng
+  mô phỏng đến từng số nguyên, nên bản dò giờ đòi 0 bước ở cả giá trị lưu lẫn 64 lượt chạy dòng trên board 🔬.
+
 ## 10. VADNet của ESP-SR trên board C (E9-T14, đo 14/12)
 
 App `espsr_compare` với job `VADNET` (`vadnet1_medium` của esp-sr 2.5.5, `esp_vadn_iface`), nạp tạm lên board C; tiếng gửi qua
