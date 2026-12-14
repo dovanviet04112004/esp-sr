@@ -2255,8 +2255,8 @@ float, cao độ chip của hợp đồng v9, cửa sổ `svc_listen` trên các
 | Như trên, tối đa 10/150 | 184 / 9 | 168 / 2 | 172 / 1 | 171 / 3 |
 | `tone_flip places`: thanh đúng đầu / sau | 0,735 / 0,831 | 0,735 / 0,829 | 0,743 / 0,831 | 0,743 / 0,829 |
 | Như trên, giữ cao độ ở trung bình | 0,714 / 0,790 | 0,726 / 0,792 | 0,708 / 0,787 | 0,713 / 0,787 |
-| `tone_flip owner`, 142 câu của chủ repo: đúng (nhận) | — | 129 (92) | 126 (103) | 132 (108) |
-| Như trên, riêng 69 câu "tắt": đúng (nhận) | — | 59 (22) | 56 (35) | 62 (39) |
+| `tone_flip owner`, 142 câu của chủ repo: đúng (nhận) | 133 (113) | 129 (92) | 126 (103) | 132 (108) |
+| Như trên, riêng 69 câu "tắt": đúng (nhận) | 63 (44) | 59 (22) | 56 (35) | 62 (39) |
 
 - D1 nhận 171 lệnh ở 1/150, giữa G1 và G2, kém run sản phẩm 12, quá nhiễu n = 5 (§15). Theo luật của KẾ HOẠCH §3.12,
   cao độ lúc học không phải thủ phạm; chênh nằm ở lượt học. Đó là code học đổi giữa 07/10 và 30/11, hoặc chính lượt của
