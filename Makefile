@@ -52,16 +52,25 @@ IDF_DEV = idf.py -D SDKCONFIG_DEFAULTS="$(SDKCONFIG_BASE);sdkconfig.dev$(SECRETS
 # NS=gtcrn or NS=ulunas builds that ns net in, in a folder of its own, from a layer make writes there (KEHOACH 4.5.8).
 NS_NETS := gtcrn ulunas
 $(if $(NS),$(if $(filter $(NS),$(NS_NETS)),,$(error NS=$(NS) is none of $(NS_NETS))))
-BENCH_BUILD := build_bench$(if $(filter 1,$(MICS)),_mic1)$(if $(filter C,$(BOARD)),_c)$(if $(NS),_ns$(NS))
+# VAD=silero or VAD=none does so for the vad net; on board C its layer turns the stream off with the net, whose PSRAM
+# the stream gives up, and on again without it (KEHOACH 4.5.8, 6.6).
+VAD_NETS := none silero
+$(if $(VAD),$(if $(filter $(VAD),$(VAD_NETS)),,$(error VAD=$(VAD) is none of $(VAD_NETS))))
+BENCH_BUILD := build_bench$(if $(filter 1,$(MICS)),_mic1)$(if $(filter C,$(BOARD)),_c)$(if $(NS),_ns$(NS))$(if $(VAD),_vad$(VAD))
 BENCH_LAYER := $(if $(filter C,$(BOARD)),sdkconfig.board_c,$(if $(filter 1,$(MICS)),sdkconfig.mic1))
 NS_LAYER := $(if $(NS),$(BENCH_BUILD)/sdkconfig.ns)
 NS_LINE := $(if $(NS),CONFIG_AI_ENGINE_NS_BACKEND_$(shell echo $(NS) | tr a-z A-Z)=y)
+VAD_LAYER := $(if $(VAD),$(BENCH_BUILD)/sdkconfig.vad)
+VAD_LINES := $(if $(VAD),CONFIG_AI_ENGINE_VAD_BACKEND_$(shell echo $(VAD) | tr a-z A-Z)=y \
+  $(if $(filter C,$(BOARD)),CONFIG_NET_STREAM_ENABLE=$(if $(filter none,$(VAD)),y,n)))
 # The ns net the build carries, NS= or else the last choice of the chip defaults and the board's layer: its lock row
-# goes in the image, none for none (KEHOACH 4.5.8, 6.3).
-CARRIED_NS := $(or $(NS),$(filter-out none,$(shell cat firmware/sdkconfig.defaults.esp32s3 \
-  $(addprefix firmware/,$(BENCH_LAYER)) | sed -n 's/^CONFIG_AI_ENGINE_NS_BACKEND_\([A-Z]*\)=y$$/\1/p' | tail -1 | tr A-Z a-z)))
+# goes in the image, none for none (KEHOACH 4.5.8, 6.3). The vad net the same way.
+carried_net = $(filter-out none,$(or $(1),$(shell cat firmware/sdkconfig.defaults.esp32s3 \
+  $(addprefix firmware/,$(BENCH_LAYER)) | sed -n 's/^CONFIG_AI_ENGINE_$(2)_BACKEND_\([A-Z]*\)=y$$/\1/p' | tail -1 | tr A-Z a-z)))
+CARRIED_NS := $(call carried_net,$(NS),NS)
+CARRIED_VAD := $(call carried_net,$(VAD),VAD)
 IDF_BENCH = idf.py -B $(BENCH_BUILD) -D SDKCONFIG=$(BENCH_BUILD)/sdkconfig \
-  -D SDKCONFIG_DEFAULTS="$(SDKCONFIG_BASE);sdkconfig.bench$(SECRETS)$(if $(BENCH_LAYER),;$(BENCH_LAYER))$(if $(NS),;$(NS_LAYER))"
+  -D SDKCONFIG_DEFAULTS="$(SDKCONFIG_BASE);sdkconfig.bench$(SECRETS)$(if $(BENCH_LAYER),;$(BENCH_LAYER))$(if $(NS),;$(NS_LAYER))$(if $(VAD),;$(VAD_LAYER))"
 FW_DEFAULTS := firmware/sdkconfig.defaults firmware/sdkconfig.defaults.esp32s3 firmware/sdkconfig.afe \
                firmware/CMakeLists.txt $(wildcard firmware/sdkconfig.secrets) \
                $(wildcard firmware/components/*/Kconfig) firmware/main/Kconfig.projbuild
@@ -567,11 +576,14 @@ fw-dev: ## Build the dev profile
 	@$(call fresh_sdkconfig,firmware/sdkconfig,$(FW_DEFAULTS) firmware/sdkconfig.dev)
 	cd firmware && $(IDF_DEV) build
 
-fw-bench: ## Build the bench profile, the only one numbers are reported from [MICS=1: one microphone] [BOARD=C] [NS=gtcrn|ulunas]
+fw-bench: ## Build the bench profile, the only one numbers are reported from [MICS=1: one microphone] [BOARD=C] [NS=gtcrn|ulunas] [VAD=silero|none]
 	$(if $(NS),@mkdir -p firmware/$(BENCH_BUILD) && [ "$$(cat firmware/$(NS_LAYER) 2>/dev/null)" = "$(NS_LINE)" ] \
 	  || echo "$(NS_LINE)" > firmware/$(NS_LAYER))
+	$(if $(VAD),@mkdir -p firmware/$(BENCH_BUILD) && \
+	  [ "$$(cat firmware/$(VAD_LAYER) 2>/dev/null)" = "$$(printf '%s\n' $(VAD_LINES))" ] \
+	  || printf '%s\n' $(VAD_LINES) > firmware/$(VAD_LAYER))
 	@$(call fresh_sdkconfig,firmware/$(BENCH_BUILD)/sdkconfig,$(FW_DEFAULTS) firmware/sdkconfig.bench \
-	  $(addprefix firmware/,$(BENCH_LAYER) $(NS_LAYER)))
+	  $(addprefix firmware/,$(BENCH_LAYER) $(NS_LAYER) $(VAD_LAYER)))
 	cd firmware && $(IDF_BENCH) build
 
 # A test app leaves its own partition table on the board, so the product's goes back with the app, all in one esptool
@@ -670,8 +682,8 @@ wifi-point: ## After the PC's address changed: keep the board's stored network, 
 	cd host && uv run python -m srhost.wifi --port "$(PORT)" --point --web-env ../deploy/.env
 	@$(POINT_WEB)
 
-models-flash: ## Pack every model of contracts/models.lock.json and write models_0 of board B (KEHOACH 4.5.6, 6.1) [NS=gtcrn|ulunas]
-	cd ml && PORT=$(PORT) BAUD=$(FLASH_BAUD) AFTER=$(AFTER) NS=$(CARRIED_NS) ./scripts/50_pack_and_flash.sh
+models-flash: ## Pack every model of contracts/models.lock.json and write models_0 of board B (KEHOACH 4.5.6, 6.1) [NS=gtcrn|ulunas] [VAD=silero|none]
+	cd ml && PORT=$(PORT) BAUD=$(FLASH_BAUD) AFTER=$(AFTER) NS=$(CARRIED_NS) VAD=$(CARRIED_VAD) ./scripts/50_pack_and_flash.sh
 
 PRODUCT_PARTS = python $$IDF_PATH/components/partition_table/parttool.py --port $(PORT) --baud $(FLASH_BAUD) \
   --partition-table-file $(PARTITIONS_CSV)
@@ -711,12 +723,13 @@ log=$$(mktemp) && for try in $$(seq $(LOADER_TRIES)); do \
   write-flash --skip-flashed $(1) 2>&1 | tee $$log; \
   grep -q "Hard resetting" $$log && rm -f $$log && exit 0; done; rm -f $$log; exit 1
 endef
-product: ## Put the product back on board B after test apps: models, storage, then firmware, and show its boot [SPEAKER=b0|b3] [MICS=1] [BOARD=C] [NS=gtcrn|ulunas]
+product: ## Put the product back on board B after test apps: models, storage, then firmware, and show its boot [SPEAKER=b0|b3] [MICS=1] [BOARD=C] [NS=gtcrn|ulunas] [VAD=silero|none]
 	$(if $(SPEAKER),$(MAKE) --no-print-directory speaker-use SPEAKER=$(SPEAKER))
 ifeq ($(BOARD),C)
 	$(MAKE) --no-print-directory fw-bench
 	$(MAKE) --no-print-directory recovery
-	$(ML) python -m srpipe.export.pack_models artifacts/models.bin --lock $(if $(CARRIED_NS),--ns $(CARRIED_NS))
+	$(ML) python -m srpipe.export.pack_models artifacts/models.bin --lock $(if $(CARRIED_NS),--ns $(CARRIED_NS)) \
+	  $(if $(CARRIED_VAD),--vad $(CARRIED_VAD))
 	$(DETECT).pack $(VISION_DIR)
 	@echo "hold the button, power-cycle the board, wait 2 s, release (KEHOACH 2.1)"
 	models=$$($(PRODUCT_PARTS) get_partition_info --partition-name models_0 --info offset); \
@@ -1192,8 +1205,8 @@ FW_VERSION = $(shell sed -n 's/^set(PROJECT_VER "\(.*\)")$$/\1/p' firmware/CMake
 SEND_RELEASE = cd worker && set -a && { [ ! -f .env ] || . ./.env; } && set +a && uv run python -m srworker.release
 # A release names the commit it was built from, so nothing that goes into the app image may differ from that commit.
 FW_DIRTY = git status --porcelain -- firmware contracts ':!firmware/models' ':!contracts/models.lock.json'
-release_board = [ -n "$(filter $(BOARD),$(RELEASE_BOARDS))" ] && [ -z "$(NS)$(MICS)" ] \
-  || { echo "usage: make $(1) BOARD=<$(RELEASE_BOARDS)>, the board's own product build: no NS= or MICS="; exit 1; }
+release_board = [ -n "$(filter $(BOARD),$(RELEASE_BOARDS))" ] && [ -z "$(NS)$(MICS)$(VAD)" ] \
+  || { echo "usage: make $(1) BOARD=<$(RELEASE_BOARDS)>, the board's own product build: no NS=, MICS= or VAD="; exit 1; }
 
 .PHONY: models-pack models-release vision-release release release-token
 models-pack: ## Pack contracts/models.lock.json into each board's models image under ml/artifacts/release, a RELEASE line each [BOARD=B|C]
@@ -1201,7 +1214,8 @@ ifeq ($(BOARD),)
 	@for board in $(RELEASE_BOARDS); do $(MAKE) --no-print-directory models-pack BOARD=$$board || exit 1; done
 else
 	@$(call release_board,models-pack)
-	$(ML) python -m srpipe.export.pack_models $(CURDIR)/$(RELEASE_DIR)/models_$(BOARD).bin --lock $(if $(CARRIED_NS),--ns $(CARRIED_NS))
+	$(ML) python -m srpipe.export.pack_models $(CURDIR)/$(RELEASE_DIR)/models_$(BOARD).bin --lock $(if $(CARRIED_NS),--ns $(CARRIED_NS)) \
+	  $(if $(CARRIED_VAD),--vad $(CARRIED_VAD))
 	@echo "RELEASE kind=MODELS chip=$(RELEASE_CHIP) board=$(BOARD) min_fw=$(FW_VERSION) file=$(RELEASE_DIR)/models_$(BOARD).bin"
 endif
 
