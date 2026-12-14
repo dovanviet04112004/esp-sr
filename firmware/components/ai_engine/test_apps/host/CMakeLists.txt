@@ -34,7 +34,7 @@ endif()
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_executable(ai_engine_host main/test_ai_engine_host.c main/fake_storage.c main/image_probe.cpp main/speaker_stub.cpp
     "${ENGINE}/src/core/engine.cpp" "${ENGINE}/src/core/model_image.cpp" "${ENGINE}/src/ns/ns.cpp"
-    "${ENGINE}/src/command/command.cpp" "${ENGINE}/src/synth/synth.cpp")
+    "${ENGINE}/src/command/command.cpp" "${ENGINE}/src/synth/synth.cpp" "${ENGINE}/src/vad/vad.cpp")
 target_include_directories(ai_engine_host PRIVATE
     "${ENGINE}/include" "${ENGINE}/src" "${FIRMWARE}/components/dsp_afe/include"
     "${FIRMWARE}/components/dsp_spec/include" "${FIRMWARE}/components/common/include"
@@ -50,7 +50,8 @@ target_compile_options(ai_engine_host PRIVATE -Wall -Wextra -Werror $<$<COMPILE_
 foreach(net gtcrn ulunas)
     add_executable(ai_engine_ns_host_${net} main/ns_host.c main/fake_storage.c main/speaker_stub.cpp
         "${ENGINE}/src/core/engine.cpp" "${ENGINE}/src/core/model_image.cpp" "${ENGINE}/src/ns_${net}/ns.cpp"
-        "${ENGINE}/src/ns_${net}/${net}.c" "${ENGINE}/src/command/command.cpp" "${ENGINE}/src/synth/synth.cpp")
+        "${ENGINE}/src/ns_${net}/${net}.c" "${ENGINE}/src/command/command.cpp" "${ENGINE}/src/synth/synth.cpp"
+        "${ENGINE}/src/vad/vad.cpp")
     target_include_directories(ai_engine_ns_host_${net} PRIVATE
         "${ENGINE}/include" "${ENGINE}/src" "${FIRMWARE}/components/dsp_afe/include"
         "${FIRMWARE}/components/dsp_spec/include" "${FIRMWARE}/components/common/include"

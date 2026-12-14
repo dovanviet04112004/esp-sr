@@ -184,6 +184,9 @@ static void check_shells(void)
     check(ai_engine_synth_render(units, 3, pcm, 16, &n_samples) == ESP_ERR_NOT_SUPPORTED &&
               ai_engine_synth_render(units, 3, pcm, 16, NULL) == ESP_ERR_INVALID_ARG,
           "synth shell: no synth in the image");
+    float prob = 0.0f;
+    check(ai_engine_vad_window() == NULL && ai_engine_vad_step(log_mel, &prob) == ESP_ERR_INVALID_STATE,
+          "vad shell: no window for a front end, so dsp_afe's GMM cuts");
 }
 
 int main(void)
