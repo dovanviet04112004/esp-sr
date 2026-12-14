@@ -1087,8 +1087,9 @@ Nhánh đi đúng quy trình đưa model lên chip của §3.14:
    chip (`conv_s16_as_espdl`, `gemm_s16_as_espdl`, `mul_s16_as_espdl` của `esp_ppq_patches`), sigmoid và tanh int16 là
    bảng bước `quant.lut_step` như esp-dl chạy, op int16 khác giữ kernel của esp-dl (`NO_INT16_TABLES`), mỗi trạng
    thái vào và ra cùng số mũ như các mạng GRU của khe `ns` (§3.9).
-3. Nhanh: `make speed BRANCH=vad RUN=<run>`: giờ từng op của esp-dl từ log bản dò, rồi vá xuất giữ mọi số nguyên và
-   hàng W8A16 (trọng số 8 bit, kích hoạt 16 bit) cho các Gemm đọc trọng số từ PSRAM mỗi lượt.
+3. Nhanh: `make speed BRANCH=vad RUN=<run>`: giờ từng op của esp-dl từ log bản dò, rồi vá xuất giữ mọi số nguyên,
+   hàng W8A16 (trọng số 8 bit, kích hoạt 16 bit) cho các Gemm đọc trọng số từ PSRAM mỗi lượt, và op riêng `LstmCell`
+   (§3.14 bước 2.5) thay chuỗi mười tám op nhỏ của ô LSTM và đầu ra.
 4. Chất lượng: `make vad-ptq` (bậc 1–2, bốn cách hiệu chuẩn), `make vad-mixed` (bậc 3, theo loại hàng: int16 cho k op
    đứng đầu theo sai số từng lớp của ESP-PPQ, hàng int16 đặt tên, các bước bảng `quant.lut_steps`, hàng W8A16
    `quant.w8a16_rows`), bậc 4 QAT chỉ khi chủ repo cho học. Hiệu chuẩn trên phiên `train` của bản dựng `command`
@@ -2273,6 +2274,7 @@ của op riêng.
 | `BandStem` | tích chập đầu của SwiftF0 (§3.11): `Conv` int8 3 × 3 có bias, bước 1, đệm giữ cỡ, `Relu` gộp, đọc thẳng đầu vào của đồ thị [1, B, T, C] với C ≤ 12 (ba phổ), ra bản đồ [1, B, T, 16] mà `aligned_channels` đã đệm; shift từ 1; 3,5 ms của 32,1 ms một cửa sổ 16 khung, nhân unaligned của esp-dl | mỗi khung một cột: C byte mỗi dải của các cột vào xếp lại thành 16 byte ở RAM nội, cột ngoài khung là một cột số 0, rồi chạy nhân nhanh của `BandBlock` với C làn, mỗi tap một lệnh `ee.vsmulas.s8.qacc` cho mỗi kênh vào; trọng số [3][3][C][16] |
 | `BandChain` | các `BandBlock` một khung thời gian (k_t = 1) nối tiếp nhau, mỗi khối đọc riêng đầu ra khối trước, không đầu ra nào giữa chuỗi là đầu ra của đồ thị: `blocks.1`–`blocks.4` của SwiftF0; 9,0 ms của 27,4 ms một cửa sổ 16 khung | mỗi khung một cột: gom cột x từ PSRAM vào RAM nội một lần, chạy lần lượt từng khối trên các cột RAM nội bằng nhân nhanh k1 của `BandBlock` (cột vào, cột giữa, cột ra, nhánh dư cách cột ra một khoảng cố định), rồi rải cột cuối về y; trọng số mọi khối và ba cột ở vùng mượn khi đủ, không thì ở PSRAM |
 | `BandTail` | chỉ ở lối xuất chạy dòng của SwiftF0 (§3.11, bước 3.2), do `band_stream` dựng: `Concat` của đỉnh `BandHead` [1, T, 4] với mức trung bình của đầu vào [1, 1, T] trên cùng số mũ, `Transpose`, `Conv` 1-D int8 3 tap có bias, đệm một khung hai bên, `Relu` gộp, `Conv` 1 × 1 `Linear` ra một kênh, `Transpose` và `Gather` ra [1, T]; shift từ 1; ~0,4 ms một cửa sổ 16 khung | mỗi khung một cột bằng C vô hướng, đúng phép làm tròn của conv esp-dl; giữ qua các lượt mức trung bình của `lag` khung trước (6, số khung đỉnh trễ sau mức trung bình) và 2 cột vào conv 1-D, ra độ tin trễ `delay` khung. `band_stream` ở `esp_ppq_patches/ops/band_tail.py` |
+| `LstmCell` | ô LSTM và đầu ra của Silero VAD (§3.10) sau phần mã hoá: `Transpose` và `Reshape` [1, 1, 1, 128] về [1, 128], hai `Gemm` W8A16 128 → 512 có bias (đầu vào và `h`), `Add` cùng số mũ, `Split` bốn cổng, sigmoid và tanh int16 bằng bảng (`LUT`), hai `Mul` và `Add` ra `c_next`, tanh bảng, `Mul` ra `h_next`, `Relu`, `Gemm` int16 128 → 1 có bias, sigmoid bảng ra `p`; ~2,2 ms một lượt 32 ms trên board C (`measurements/afe/vad.md` §9) | hai tích ma trận–vectơ bằng nhân `gemv_w8a16` trên trọng số [N / 8][K][8] int8, bias theo làn QACC 40 bit như esp-dl, cái sau cộng bão hoà vào cái trước như `Add`, nạp trước các khối trọng số sau vào dcache (ADR-0026); các bước từng phần tử bằng C vô hướng: bảng tra theo `int16_lut_step`, làm tròn và bão hoà của `Mul`, `Gemm` esp-dl trên chip ấy; ba đầu ra `p`, `h_next`, `c_next` đúng như các op esp-dl kia. `lstm_cell` ở `esp_ppq_patches/ops/lstm_cell.py` |
 
 **Nạp trước vào dcache** (ADR-0026, chủ repo 28/10, `espdl_preload`). Ghi một dòng PSRAM qua cache tốn gấp đôi đọc
 nó, vì cache nạp dòng trước khi ghi đè; đọc thì CPU đứng chờ mỗi dòng trượt. Op riêng của `ai_engine` tính lâu trong
@@ -4077,7 +4079,7 @@ firmware/
 │   │                            #     chung espdl_float.hpp, bản C chuẩn của phép chia và làm tròn espdl_float_ieee.hpp;
 │   │                            #     kernels/ nhân PIE <họ>_s8_esp32s3.S đặt tên theo việc chúng làm (depthwise,
 │   │                            #     pointwise, pointwise_fused, layernorm, group_norm, softmax, stats, stage_sum, band,
-│   │                            #     stem, lut; bản int16 mang _s16),
+│   │                            #     stem, lut, gemv; bản int16 mang _s16, trọng số int8 trên int16 _w8a16),
 │   │                            #     dùng chung giữa các op, cùng macro PIE pie_s8_esp32s3.inc; mỗi nhân một bản C
 │   │                            #     thuần <họ>_s8.c, hậu tố _c; op gọi tên không hậu tố của espdl_kernels.hpp,
 │   │                            #     impl/{pie_esp32s3,c}/espdl_kernels_impl.hpp nối tên ấy sang bản đã dựng (ADR-0045);
