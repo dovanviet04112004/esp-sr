@@ -146,12 +146,19 @@ Drift stream(ai::EspdlNet &net, const Ports &p, const PortRecord *rec, uint32_t 
     return drift;
 }
 
-void model_test(const char *entry)
+void model_test(const char *entry, bool profiled)
 {
     const ai::Blob blob = ai::image_find(entry, STORAGE_MODEL_KIND_ESPDL);
     TEST_ASSERT_NOT_NULL_MESSAGE(blob.data, entry);
     dl::Model model(reinterpret_cast<const char *>(blob.data), fbs::MODEL_LOCATION_IN_FLASH_RODATA, 0,
                     dl::MEMORY_MANAGER_GREEDY, nullptr, false);
+    if (profiled) {
+        model.run();
+        // Back-to-back runs starve IDLE0 past the task watchdog, whose report lands inside a module's time.
+        vTaskDelay(1);
+        model.profile_module(true);
+        vTaskDelay(1);
+    }
     TEST_ASSERT_EQUAL_MESSAGE(ESP_OK, model.test(), entry);
     printf("%s: model->test() matches ESP-PPQ\n", entry);
 }
@@ -179,12 +186,12 @@ TEST_CASE("the vad network and its cuts match ESP-PPQ, then stream with the LSTM
     TEST_ASSERT_EQUAL(rec[2].bits, rec[5].bits);
     const uint8_t *data = vad_streams_start + sizeof(head) + sizeof(rec);
 
-    model_test("vad");
+    model_test("vad", true);
     for (size_t k = 0; k < kCutsMax; k++) {
         char entry[16];
         snprintf(entry, sizeof(entry), "vad_c%u", (unsigned)k);
         if (ai::image_find(entry, STORAGE_MODEL_KIND_ESPDL).data == nullptr) { break; }
-        model_test(entry);
+        model_test(entry, false);
     }
 
     static ai::EspdlNet net;
