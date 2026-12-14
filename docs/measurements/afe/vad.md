@@ -398,7 +398,14 @@ sau `agc`, ngưỡng 0,5, trạng thái vào buộc chung lưới với trạng 
 - Sửa: `gemm_s16_as_espdl` và `mul_s16_as_espdl` cạnh `conv_s16_as_espdl` (tích và tổng int16 đúng, làm tròn một lần như
   chip: nửa lên ở S3, nửa về chẵn ở S31); xuất bằng `NO_INT16_TABLES`, chỉ sigmoid và tanh thành bảng, `Relu` chạy kernel
   int16 của esp-dl, `.espdl` 524 432 B với 3 bảng 2 049 giá trị. Có các vá, giá trị ESP-PPQ lưu cho `model->test()` trùng
-  mô phỏng đến từng số nguyên, nên bản dò giờ đòi 0 bước ở cả giá trị lưu lẫn 64 lượt chạy dòng trên board 🔬.
+  mô phỏng đến từng số nguyên, nên bản dò giờ đòi 0 bước ở cả giá trị lưu lẫn 64 lượt chạy dòng.
+
+| Sau sửa, board C | Kết quả |
+|---|---|
+| `model->test()` của đồ thị và hai bản cắt | khớp |
+| 64 lượt, `h` và `c` của board đưa ngược | lệch 0 bước ở `p`, `h_next`, `c_next` mọi lượt |
+| Mỗi lượt từ trạng thái 0 (đối chứng âm) | lệch tới 39 522 bước từ lượt 1 |
+| Giờ một lượt 32 ms | 6 092 µs trung bình, 6 152 µs đỉnh; dựng 27 ms; PSRAM 26 788 B, RAM nội 1 284 B |
 
 ## 10. VADNet của ESP-SR trên board C (E9-T14, đo 14/12)
 
