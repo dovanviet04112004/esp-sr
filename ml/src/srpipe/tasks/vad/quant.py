@@ -45,6 +45,7 @@ HANG_HOPS = afe_vad.hangover_hops(afe.VAD_HANGOVER_MS)
 SAMPLE_RATE = np.array(grid.SAMPLE_RATE_HZ, dtype=np.int64)
 RANK_BATCHES = 1024
 LUT_OPS = ["Sigmoid", "Tanh"]
+MIXED_KINDS = ["tops", "int16", "luts", "w8a16"]
 _sim: dict = {}
 
 
@@ -342,7 +343,8 @@ class Ladder:
         sim = ptq_espdl.Simulator(graph, self.cfg["esp_ppq_patches"])
         got = [simulated(sim, m) for m in self.row_mags]
         figures = window_figures(self.sessions, decided(self.sessions, got, self.threshold), self.q)
-        row = {"rungs": {k: rungs[k] for k in ("calibration", "int16_ops")} | {"lut_step": step}, **figures}
+        kept = {k: rungs[k] for k in ("calibration", "int16_ops", "w8a16_ops")}
+        row = {"rungs": kept | {"lut_step": step}, **figures}
         row |= gap_figures(self.want, got, self.threshold) | {"passes": passes(self.float_figures, figures, self.q)}
         ladder = yaml.safe_load(self.path.read_text(encoding="utf-8")) if self.path.is_file() else {}
         ladder |= {
@@ -389,35 +391,52 @@ def int16_ops(spec, ladder: Ladder, calib: list[tuple[torch.Tensor, ...]]) -> li
     return graph_ops(ladder.net, calib, ladder.folder, ptq_espdl.ladder(LADDER)["onnx_rtol"])
 
 
-def mixed(cfg: dict, run: Path, paths: dict, kind: str, calibration: str, workers: int) -> Path:
-    """Rung 3 on calibration's graph: a row int16_top<k> for each k of quant.int16_tops, int16 on the k operations
-    ESP-PPQ's per-layer error ranks worst, then a row for each of quant.int16_rows, a state's error building over the
-    chunks where a ranking on one chunk does not see it, and each of those again at every step of quant.lut_steps."""
+def mixed(cfg: dict, run: Path, paths: dict, kind: str, calibration: str, workers: int, kinds: list[str]) -> Path:
+    """Rung 3 on calibration's graph, the rows of each of kinds (MIXED_KINDS): tops, a row int16_top<k> for each k of
+    quant.int16_tops, int16 on the k operations ESP-PPQ's per-layer error ranks worst; int16, a row for each of
+    quant.int16_rows, a state's error building over the chunks where a ranking on one chunk does not see it; luts,
+    those again at every step of quant.lut_steps; w8a16, a row for each of quant.w8a16_rows at quant.lut_step and at
+    every step of quant.lut_steps."""
+    unknown = sorted(set(kinds) - set(MIXED_KINDS))
+    if unknown:
+        raise ValueError(f"row kinds {unknown}, known {MIXED_KINDS}")
+    q = cfg["quant"]
     ladder = Ladder(cfg, run, paths, kind, workers)
     calib = ladder.calib()
-    graph = export_espdl.load_native(ladder.folder / calibration / GRAPH_FILE)
-    # ESP-PPQ keeps every batch of its per-layer analysis in memory and warns past 1,024: an even spread of them.
-    ranked = mixed_espdl.ranked_layers(graph, [list(t) for t in calib[:: max(1, len(calib) // RANK_BATCHES)]])
-    print("ranked", ranked, flush=True)
-    rows = mixed_espdl.int16_rows(ranked, cfg["quant"]["int16_tops"])
-    rows |= {f"int16_{name}": int16_ops(spec, ladder, calib) for name, spec in cfg["quant"]["int16_rows"].items()}
-    for name, ops in rows.items():
-        rungs = ptq_espdl.ladder(LADDER) | {"calibration": calibration, "int16_ops": ops}
-        ladder.row(f"{calibration}_{name}", rungs, calib)
-    for step, (name, spec) in itertools.product(cfg["quant"]["lut_steps"], cfg["quant"]["int16_rows"].items()):
-        rungs = ptq_espdl.ladder(LADDER) | {"calibration": calibration, "int16_ops": int16_ops(spec, ladder, calib)}
-        ladder.row(f"{calibration}_int16_{name}_lut{step}", rungs, calib, step)
+    base = ptq_espdl.ladder(LADDER) | {"calibration": calibration}
+    if "tops" in kinds:
+        graph = export_espdl.load_native(ladder.folder / calibration / GRAPH_FILE)
+        # ESP-PPQ keeps every batch of its per-layer analysis in memory and warns past 1,024: an even spread of them.
+        ranked = mixed_espdl.ranked_layers(graph, [list(t) for t in calib[:: max(1, len(calib) // RANK_BATCHES)]])
+        print("ranked", ranked, flush=True)
+        for name, ops in mixed_espdl.int16_rows(ranked, q["int16_tops"]).items():
+            ladder.row(f"{calibration}_{name}", base | {"int16_ops": ops}, calib)
+    named = {name: int16_ops(spec, ladder, calib) for name, spec in q["int16_rows"].items()}
+    if "int16" in kinds:
+        for name, ops in named.items():
+            ladder.row(f"{calibration}_int16_{name}", base | {"int16_ops": ops}, calib)
+    if "luts" in kinds:
+        for step, (name, ops) in itertools.product(q["lut_steps"], named.items()):
+            ladder.row(f"{calibration}_int16_{name}_lut{step}", base | {"int16_ops": ops}, calib, step)
+    if "w8a16" in kinds:
+        every = int16_ops("all", ladder, calib)
+        for (name, narrow), step in itertools.product(q["w8a16_rows"].items(), [q["lut_step"], *q["lut_steps"]]):
+            rungs = base | {"int16_ops": [op for op in every if op not in narrow], "w8a16_ops": list(narrow)}
+            suffix = "" if step == q["lut_step"] else f"_lut{step}"
+            ladder.row(f"{calibration}_w8a16_{name}{suffix}", rungs, calib, step)
     return ladder.path
 
 
 def timing(cfg: dict, run: Path, paths: dict, workers: int) -> Path:
     """<run>/int8/timing/graph.native: the network quantised under quant.yaml's timing rungs on the ladder's
-    calibration, with quant.timing_int16 at 16 bits, quick to make, its time on the chip the chosen row's own
-    (KEHOACH 3.14 step 2.1)."""
+    calibration, with quant.timing_int16 at 16 bits and quant.timing_w8a16 of them over 8-bit weights, quick to make,
+    its time on the chip the chosen row's own (KEHOACH 3.14 step 2.1)."""
     ladder = Ladder(cfg, run, paths, cfg["quant"]["input"], workers)
     folder = run / INT8_DIR / ptq_espdl.TIMING_ROW
     calib = ladder.calib()
-    rungs = ptq_espdl.timing_rungs(LADDER) | {"int16_ops": int16_ops(cfg["quant"]["timing_int16"], ladder, calib)}
+    narrow = cfg["quant"]["timing_w8a16"]
+    wide = [op for op in int16_ops(cfg["quant"]["timing_int16"], ladder, calib) if op not in narrow]
+    rungs = ptq_espdl.timing_rungs(LADDER) | {"int16_ops": wide, "w8a16_ops": list(narrow)}
     graph = quantise(ladder.net, calib, folder, rungs, cfg["esp_ppq_patches"], cfg["quant"]["lut_step"])
     return export_espdl.save_native(graph, folder / GRAPH_FILE)
 
@@ -471,6 +490,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--calibrations", nargs="+", help="only these of quant.calibrations: a ladder goes on")
         if name in ("mixed", "same-int8"):
             p.add_argument("--calibration", required=name == "mixed", help="one of quant.calibrations")
+        if name == "mixed":
+            p.add_argument("--kinds", nargs="+", default=MIXED_KINDS, help=f"only these of {MIXED_KINDS}")
         if name == "same-int8":
             p.add_argument("--against", default="HEAD", help="the commit whose network code the edited one is held to")
     args = parser.parse_args(argv)
@@ -482,7 +503,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ptq":
         print(ptq(cfg, args.run, paths, args.input or cfg["quant"]["input"], args.calibrations, args.workers))
     elif args.command == "mixed":
-        print(mixed(cfg, args.run, paths, args.input or cfg["quant"]["input"], args.calibration, args.workers))
+        kind = args.input or cfg["quant"]["input"]
+        print(mixed(cfg, args.run, paths, kind, args.calibration, args.workers, args.kinds))
     elif args.command == "timing":
         print(timing(cfg, args.run, paths, args.workers))
     else:

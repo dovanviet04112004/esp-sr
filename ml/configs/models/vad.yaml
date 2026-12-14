@@ -24,7 +24,10 @@ quant:                             # make vad-ptq, vad-mixed RUN=: rungs 2 and 3
   int16_tops: [2, 4, 8, 16]        # rung 3: a row with int16 on the k worst operations of the chosen calibration
   int16_rows:                      # rung 3 rows by name beside them: all, every operation, else op names
     all: all
+  w8a16_rows:                      # rung 3 rows by name: every op int16 but these, over 8-bit weights (W8A16)
+    lstm: [/ih/Gemm, /hh/Gemm]
   timing_int16: all                # int16 operations of the timing row: the structure of the row the chip runs
+  timing_w8a16: [/ih/Gemm, /hh/Gemm]   # of those, the timing row's ops over 8-bit weights
   lut_step: 32                     # step of the int16 sigmoid and tanh tables esp-dl runs, as detect's Swish
   lut_steps: [16, 8, 4, 2, 1]      # rung 3: the int16_rows again at these steps; a table takes 65536/step+1 int16
   late_hops: 15                    # a window lost the end of speech when the talker spoke more hops after it

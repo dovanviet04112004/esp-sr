@@ -317,8 +317,9 @@ vad-ptq: ## Rung 2: each calibration of configs/models/vad.yaml against float in
 	$(VAD_QUANT) ptq $(RUN) $(if $(INPUT),--input $(INPUT)) $(if $(CALIBS),--calibrations $(CALIBS)) \
 	  $(if $(WORKERS),--workers $(WORKERS))
 
-vad-mixed: ## Rung 3: int16 on the worst operations of one calibration's graph: RUN=<run> CALIB=<calibration> [INPUT=] [WORKERS=4]
-	$(VAD_QUANT) mixed $(RUN) --calibration $(CALIB) $(if $(INPUT),--input $(INPUT)) $(if $(WORKERS),--workers $(WORKERS))
+vad-mixed: ## Rung 3 on one calibration's graph: int16 on its worst ops, named int16 rows, table steps, W8A16 rows: RUN=<run> CALIB=<calibration> [KINDS="tops int16 luts w8a16"] [INPUT=] [WORKERS=4]
+	$(VAD_QUANT) mixed $(RUN) --calibration $(CALIB) $(if $(KINDS),--kinds $(KINDS)) $(if $(INPUT),--input $(INPUT)) \
+	  $(if $(WORKERS),--workers $(WORKERS))
 
 vad-timing: ## Step 2.1 of KEHOACH 3.14's procedure: the timing row into <run>/int8/timing/: RUN=<run> [WORKERS=4]
 	$(VAD_QUANT) timing $(RUN) $(if $(WORKERS),--workers $(WORKERS))
