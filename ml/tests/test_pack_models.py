@@ -144,6 +144,26 @@ def test_the_lock_gives_its_command_rows_thresholds_0_for_one_it_lacks_and_refus
         pack_models.locked()
 
 
+def test_the_lock_packs_only_the_ns_and_vad_nets_a_build_carries(tmp_path, monkeypatch) -> None:
+    rows = {}
+    for branch, backend in (("ns_gtcrn", "gtcrn"), ("vad_silero", "silero"), ("pitch", None)):
+        (tmp_path / branch).mkdir()
+        (tmp_path / branch / "net.bin").write_bytes(branch.encode())
+        sha = hashlib.sha256(branch.encode()).hexdigest()
+        files = [{"file": "net.bin", "entry": branch, "kind": "weights", "sha256": sha}]
+        rows[branch] = {"files": files} | ({"backend": backend} if backend else {})
+    lock = tmp_path / "models.lock.json"
+    monkeypatch.setattr(pack_models, "LOCK", lock)
+    monkeypatch.setattr(pack_models, "MODELS", tmp_path)
+    lock.write_text(json.dumps({"models": rows}), encoding="utf-8")
+    assert [e.name for e in pack_models.locked().entries] == ["pitch"]
+    assert [e.name for e in pack_models.locked(vad="silero").entries] == ["vad_silero", "pitch"]
+    both = pack_models.locked(ns="gtcrn", vad="silero").entries
+    assert [e.name for e in both] == ["ns_gtcrn", "vad_silero", "pitch"]
+    with pytest.raises(ValueError, match="vad_marblenet"):
+        pack_models.locked(vad="marblenet")
+
+
 def test_the_lock_flags_a_speaker_left_in_flash_and_gives_its_hash_and_threshold(tmp_path, monkeypatch) -> None:
     (tmp_path / "speaker").mkdir()
     (tmp_path / "speaker" / "speaker.espdl").write_bytes(b"b0")

@@ -47,7 +47,7 @@ MAX_ENTRIES = storage_define("STORAGE_MODEL_MAX_ENTRIES")
 NAME_BYTES = storage_define("STORAGE_MODEL_NAME_BYTES")
 HEADER_BYTES = storage_define("STORAGE_MODEL_HEADER_BYTES")
 ALIGN_BYTES = storage_define("STORAGE_MODEL_ALIGN_BYTES")
-NS_PREFIX = "ns_"  # a row per net; only the carried one goes in
+NS_PREFIX, VAD_PREFIX = "ns_", "vad_"  # a row per net; only the carried one goes in
 SHA256_BYTES = storage_define("STORAGE_MODEL_SHA256_BYTES")
 KINDS = {
     kind: storage_define(f"STORAGE_MODEL_KIND_{kind.upper()}")
@@ -182,21 +182,27 @@ def pack(
     return image
 
 
-def locked(skip: tuple[str, ...] = (), ns: str | None = None) -> Locked:
-    """Every file models.lock.json lists for models_0 but skip's branches, of the ns rows only ns_<ns> (KEHOACH 6.3),
-    as image entries, graphs flagged to stay in flash when deployed so; the listen hash, delta1..3, the speaker's
-    hash, thresholds, cohort top and noise fields, the wake's threshold and hops, each 0 without its row. Refused when
-    a file differs from its sha256, rows learned on two listen.yaml, two record thresholds, a speaker or a wake, the
-    speaker's row lacks SPEAKERS thresholds or a cohort top or holds noise fields checked_noise refuses, the wake's
-    lacks its threshold or hops, or ns names a net the lock has no row of."""
-    carried = None if ns is None else f"{NS_PREFIX}{ns}"
+def locked(skip: tuple[str, ...] = (), ns: str | None = None, vad: str | None = None) -> Locked:
+    """Every file models.lock.json lists for models_0 but skip's branches, of the ns rows only ns_<ns> and of the vad
+    rows only vad_<vad> (KEHOACH 6.3), as image entries, graphs flagged to stay in flash when deployed so; the listen
+    hash, delta1..3, the speaker's hash, thresholds, cohort top and noise fields, the wake's threshold and hops, each 0
+    without its row. Refused when a file differs from its sha256, rows learned on two listen.yaml, two record
+    thresholds, a speaker or a wake, the speaker's row lacks SPEAKERS thresholds or a cohort top or holds noise fields
+    checked_noise refuses, the wake's lacks its threshold or hops, or ns or vad names a net the lock has no row of."""
+    nets = {NS_PREFIX: ns, VAD_PREFIX: vad}
+    carried = {prefix: None if net is None else f"{prefix}{net}" for prefix, net in nets.items()}
+
+    def kept(branch: str) -> bool:
+        return all(not branch.startswith(prefix) or branch == carried[prefix] for prefix in nets)
+
     rows = {
         b: r
         for b, r in json.loads(LOCK.read_text(encoding="utf-8"))["models"].items()
-        if b not in skip and r.get("slot", SLOT) == SLOT and (not b.startswith(NS_PREFIX) or b == carried)
+        if b not in skip and r.get("slot", SLOT) == SLOT and kept(b)
     }
-    if carried is not None and rows.get(carried, {}).get("backend") != ns:
-        raise ValueError(f"the build carries the ns net {ns}, {LOCK.name} has no {carried} row of it")
+    for prefix, net in nets.items():
+        if net is not None and rows.get(carried[prefix], {}).get("backend") != net:
+            raise ValueError(f"the build carries the {prefix[:-1]} net {net}, {LOCK.name} has no {carried[prefix]} row")
     entries = []
     for branch, row in rows.items():
         for f in row["files"]:
@@ -263,10 +269,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lock", action="store_true", help="pack every file of contracts/models.lock.json")
     parser.add_argument("--skip", action="append", default=[], metavar="BRANCH", help="with --lock, leave it out")
     parser.add_argument("--ns", help="with --lock, the ns net the build carries: its locked row goes in, else none")
+    parser.add_argument("--vad", help="with --lock, the vad net the build carries: its locked row goes in, else none")
     args = parser.parse_args(argv)
     if args.lock == bool(args.entries):
         parser.error("give either --lock or entries")
-    lock = locked(tuple(args.skip), args.ns) if args.lock else Locked([])
+    lock = locked(tuple(args.skip), args.ns, args.vad) if args.lock else Locked([])
     entries = list(lock.entries)
     for spec in args.entries:
         name, kind, path = spec.split(":", 2)
