@@ -695,6 +695,15 @@ LOADER_ATTEMPTS := 120
 # The running app's log ends one esptool's wait as serial noise, so the wait for the button is a loop of them.
 LOADER_TRIES := 300
 BOARD_C_LOADER := hold the button, power-cycle the board, wait 2 s, release (KEHOACH 2.1)
+# Write $(1) through board C's loader, waiting for the button. The watchdog reset restarts the app, whose log esptool
+# then reads as a bad packet and fails although the write is verified: a try is done once it reached the reset.
+define board_c_write
+log=$$(mktemp) && for try in $$(seq $(LOADER_TRIES)); do \
+  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
+  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
+  write-flash --skip-flashed $(1) 2>&1 | tee $$log; \
+  grep -q "Hard resetting" $$log && rm -f $$log && exit 0; done; rm -f $$log; exit 1
+endef
 product: ## Put the product back on board B after test apps: models, storage, then firmware, and show its boot [SPEAKER=b0|b3] [MICS=1] [BOARD=C] [NS=gtcrn|ulunas]
 	$(if $(SPEAKER),$(MAKE) --no-print-directory speaker-use SPEAKER=$(SPEAKER))
 ifeq ($(BOARD),C)
@@ -706,12 +715,9 @@ ifeq ($(BOARD),C)
 	models=$$($(PRODUCT_PARTS) get_partition_info --partition-name models_0 --info offset); \
 	vision=$$($(PRODUCT_PARTS) get_partition_info --partition-name vision_0 --info offset); \
 	storage=$$($(PRODUCT_PARTS) get_partition_info --partition-name storage --info offset); \
-	cd firmware/$(BENCH_BUILD) && for try in $$(seq $(LOADER_TRIES)); do \
-	  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
-	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
-	  write-flash --skip-flashed $$(sed -n 1p flash_args) \
+	cd firmware/$(BENCH_BUILD) && $(call board_c_write,$$(sed -n 1p flash_args) \
 	  $(PRODUCT_APPS) $$models ../../ml/artifacts/models.bin \
-	  $$vision $(VISION_DIR)/vision.bin $$storage storage.bin && exit 0; done; exit 1
+	  $$vision $(VISION_DIR)/vision.bin $$storage storage.bin)
 else
 	$(MAKE) --no-print-directory models-flash AFTER=no-reset
 	$(MAKE) --no-print-directory storage-flash AFTER=no-reset
@@ -722,11 +728,7 @@ endif
 recovery-flash: recovery ## Write only the recovery app to the factory slot over USB: OTA never replaces it (KEHOACH 7.6) [BOARD=C]
 ifeq ($(BOARD),C)
 	@echo "$(BOARD_C_LOADER)"
-	for try in $$(seq $(LOADER_TRIES)); do \
-	  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
-	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
-	  write-flash --skip-flashed $(call slot_offset,factory) firmware/recovery/$(RECOVERY_BUILD)/sr_recovery.bin && exit 0; \
-	done; exit 1
+	$(call board_c_write,$(call slot_offset,factory) firmware/recovery/$(RECOVERY_BUILD)/sr_recovery.bin)
 else
 	python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) write-flash --skip-flashed \
 	  $(call slot_offset,factory) firmware/recovery/$(RECOVERY_BUILD)/sr_recovery.bin
@@ -741,9 +743,8 @@ board-c-check: ## Run every block of board C through test_apps/board_c; the prod
 	@$(call fresh_sdkconfig,$(BOARD_C_APP)/sdkconfig,$(call app_defaults,$(BOARD_C_APP)) firmware/sdkconfig.board_c)
 	cd $(BOARD_C_APP) && idf.py build
 	@echo "hold the button, power-cycle the board, wait 2 s, release (KEHOACH 2.1)"
-	cd $(BOARD_C_APP)/build && python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
-	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
-	  write-flash --skip-flashed $$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage)
+	cd $(BOARD_C_APP)/build && \
+	  $(call board_c_write,$$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage))
 	cd host && uv run python -m srhost.board_check --port "$(PORT)"
 
 capture-flash: ## Flash test_apps/capture, the raw-only recorder (E5-T12)
@@ -781,11 +782,8 @@ bench-board: ## Run bench_afe on board B, keep its rows in docs/measurements/ben
 	cd $(BENCH_APP) && idf.py build
 ifeq ($(BOARD),C)
 	@echo "hold the button, power-cycle the board, wait 2 s, release (KEHOACH 2.1)"
-	cd $(BENCH_APP)/build && for try in $$(seq $(LOADER_TRIES)); do \
-	  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
-	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
-	  write-flash --skip-flashed $$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage) \
-	  && exit 0; done; exit 1
+	cd $(BENCH_APP)/build && \
+	  $(call board_c_write,$$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage))
 	cd $(BENCH_APP) && pytest pytest_bench_afe.py $(ON_RUNNING_BOARD) -s
 else
 	cd $(BENCH_APP) && pytest pytest_bench_afe.py $(ON_BOARD) -s
@@ -918,11 +916,8 @@ ai-unit-vad: ## Hold a row of the vad ladder to ESP-PPQ on board B: model->test(
 	cd $(UNIT_APP) && idf.py -B build_vad -D SDKCONFIG=build_vad/sdkconfig -D UNIT_PROFILE=vad build
 ifeq ($(BOARD),C)
 	@echo "$(BOARD_C_LOADER)"
-	cd $(UNIT_APP)/build_vad && for try in $$(seq $(LOADER_TRIES)); do \
-	  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
-	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
-	  write-flash --skip-flashed $$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage) \
-	  $(call unit_offset,models_1) ../main/probe/vad_models.bin && exit 0; done; exit 1
+	cd $(UNIT_APP)/build_vad && $(call board_c_write,$$(sed -n 1p flash_args) \
+	  $$(sed 1d flash_args | grep -v -e ota_data -e storage) $(call unit_offset,models_1) ../main/probe/vad_models.bin)
 	cd $(UNIT_APP) && pytest pytest_unit.py $(ON_RUNNING_BOARD) -s 2>&1 | tee build_vad/unit.log
 else
 	cd $(UNIT_APP) && $(WRITE_PART) models_1 --input main/probe/vad_models.bin && \
@@ -963,11 +958,8 @@ define ns_net_unit
 	@$(call fresh_sdkconfig,$(UNIT_APP)/build_$(1)/sdkconfig,$(call app_defaults,$(UNIT_APP)))
 	cd $(UNIT_APP) && idf.py -B build_$(1) -D SDKCONFIG=build_$(1)/sdkconfig -D UNIT_PROFILE=$(1) build
 	$(if $(filter C,$(BOARD)),@echo "$(BOARD_C_LOADER)")
-	$(if $(filter C,$(BOARD)),cd $(UNIT_APP)/build_$(1) && for try in $$(seq $(LOADER_TRIES)); do \
-	  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
-	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
-	  write-flash --skip-flashed $$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage) \
-	  && exit 0; done; exit 1)
+	$(if $(filter C,$(BOARD)),cd $(UNIT_APP)/build_$(1) && \
+	  $(call board_c_write,$$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage)))
 	cd $(UNIT_APP) && pytest pytest_unit.py $(if $(filter C,$(BOARD)),$(ON_RUNNING_BOARD),$(ON_BOARD) --build-dir build_$(1)) -s
 endef
 
@@ -985,11 +977,8 @@ ai-kernels: ## Run the plain C kernels against the PIE ones on board B, and thei
 	cd $(UNIT_APP) && idf.py -B build_kernels -D SDKCONFIG=build_kernels/sdkconfig -D UNIT_PROFILE=kernels build
 ifeq ($(BOARD),C)
 	@echo "hold the button, power-cycle the board, wait 2 s, release (KEHOACH 2.1)"
-	cd $(UNIT_APP)/build_kernels && for try in $$(seq $(LOADER_TRIES)); do \
-	  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
-	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
-	  write-flash --skip-flashed $$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage) \
-	  && exit 0; done; exit 1
+	cd $(UNIT_APP)/build_kernels && \
+	  $(call board_c_write,$$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage))
 	cd $(UNIT_APP) && KERNELS_HOST=$(CURDIR)/$(KERNELS_HOST_BUILD)/ai_engine_kernels_host \
 	  pytest pytest_kernels.py $(ON_RUNNING_BOARD) -s
 else
