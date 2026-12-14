@@ -42,6 +42,7 @@ HOP_S = HOP / grid.SAMPLE_RATE_HZ
 HOPS_PER_CHUNK = silero_front.CHUNK_SAMPLES // HOP
 HANG_HOPS = afe_vad.hangover_hops(afe.VAD_HANGOVER_MS)
 SAMPLE_RATE = np.array(grid.SAMPLE_RATE_HZ, dtype=np.int64)
+RANK_BATCHES = 1024
 _sim: dict = {}
 
 
@@ -356,15 +357,37 @@ def ptq(cfg: dict, run: Path, paths: dict, kind: str, calibrations: list[str] | 
     return ladder.path
 
 
+def graph_ops(net: model.SileroBody, calib: list[tuple[torch.Tensor, ...]], work: Path, rtol: float) -> list[str]:
+    """The names ESP-PPQ gives the network's operations: those of its ONNX export, constants left out."""
+    import onnx
+
+    from srpipe.compress.quant import onnx_export
+
+    first = tuple(t.numpy() for t in calib[0])
+    path = onnx_export.checked(net, first, work / "ops.onnx", rtol, model.INPUTS, model.OUTPUTS)
+    return [n.name for n in onnx.load(str(path)).graph.node if n.op_type != "Constant"]
+
+
+def int16_ops(spec, ladder: Ladder, calib: list[tuple[torch.Tensor, ...]]) -> list[str]:
+    """A row's int16 operations: every operation for "all", else the names given."""
+    if spec != "all":
+        return list(spec)
+    return graph_ops(ladder.net, calib, ladder.folder, ptq_espdl.ladder(LADDER)["onnx_rtol"])
+
+
 def mixed(cfg: dict, run: Path, paths: dict, kind: str, calibration: str, workers: int) -> Path:
     """Rung 3 on calibration's graph: a row int16_top<k> for each k of quant.int16_tops, int16 on the k operations
-    ESP-PPQ's per-layer error ranks worst."""
+    ESP-PPQ's per-layer error ranks worst, then a row for each of quant.int16_rows: a state's error builds over the
+    chunks, which a ranking on one chunk does not see."""
     ladder = Ladder(cfg, run, paths, kind, workers)
     calib = ladder.calib()
     graph = export_espdl.load_native(ladder.folder / calibration / GRAPH_FILE)
-    ranked = mixed_espdl.ranked_layers(graph, [list(t) for t in calib])
+    # ESP-PPQ keeps every batch of its per-layer analysis in memory and warns past 1,024: an even spread of them.
+    ranked = mixed_espdl.ranked_layers(graph, [list(t) for t in calib[:: max(1, len(calib) // RANK_BATCHES)]])
     print("ranked", ranked, flush=True)
-    for name, ops in mixed_espdl.int16_rows(ranked, cfg["quant"]["int16_tops"]).items():
+    rows = mixed_espdl.int16_rows(ranked, cfg["quant"]["int16_tops"])
+    rows |= {f"int16_{name}": int16_ops(spec, ladder, calib) for name, spec in cfg["quant"]["int16_rows"].items()}
+    for name, ops in rows.items():
         rungs = ptq_espdl.ladder(LADDER) | {"calibration": calibration, "int16_ops": ops}
         ladder.row(f"{calibration}_{name}", rungs, calib)
     return ladder.path
@@ -372,10 +395,13 @@ def mixed(cfg: dict, run: Path, paths: dict, kind: str, calibration: str, worker
 
 def timing(cfg: dict, run: Path, paths: dict, workers: int) -> Path:
     """<run>/int8/timing/graph.native: the network quantised under quant.yaml's timing rungs on the ladder's
-    calibration, quick to make, its time on the chip the ladder's own (KEHOACH 3.14 step 2.1)."""
+    calibration, with quant.timing_int16 at 16 bits, quick to make, its time on the chip the chosen row's own
+    (KEHOACH 3.14 step 2.1)."""
     ladder = Ladder(cfg, run, paths, cfg["quant"]["input"], workers)
     folder = run / INT8_DIR / ptq_espdl.TIMING_ROW
-    graph = quantise(ladder.net, ladder.calib(), folder, ptq_espdl.timing_rungs(LADDER), cfg["esp_ppq_patches"])
+    calib = ladder.calib()
+    rungs = ptq_espdl.timing_rungs(LADDER) | {"int16_ops": int16_ops(cfg["quant"]["timing_int16"], ladder, calib)}
+    graph = quantise(ladder.net, calib, folder, rungs, cfg["esp_ppq_patches"])
     return export_espdl.save_native(graph, folder / GRAPH_FILE)
 
 
