@@ -1087,9 +1087,8 @@ Nhánh đi đúng quy trình đưa model lên chip của §3.14:
    chip (`conv_s16_as_espdl`, `gemm_s16_as_espdl`, `mul_s16_as_espdl` của `esp_ppq_patches`), sigmoid và tanh int16 là
    bảng bước `quant.lut_step` như esp-dl chạy, op int16 khác giữ kernel của esp-dl (`NO_INT16_TABLES`), mỗi trạng
    thái vào và ra cùng số mũ như các mạng GRU của khe `ns` (§3.9).
-3. Nhanh: `make speed BRANCH=vad RUN=<run>`: giờ từng op của esp-dl từ log bản dò, rồi vá xuất giữ mọi số nguyên
-   (`aligned_inputs` đệm 129 độ lớn thành vectơ đủ cho tích chập đầu) và hàng W8A16 (trọng số 8 bit, kích hoạt 16 bit)
-   cho các Gemm đọc trọng số từ PSRAM mỗi lượt.
+3. Nhanh: `make speed BRANCH=vad RUN=<run>`: giờ từng op của esp-dl từ log bản dò, rồi vá xuất giữ mọi số nguyên và
+   hàng W8A16 (trọng số 8 bit, kích hoạt 16 bit) cho các Gemm đọc trọng số từ PSRAM mỗi lượt.
 4. Chất lượng: `make vad-ptq` (bậc 1–2, bốn cách hiệu chuẩn), `make vad-mixed` (bậc 3, theo loại hàng: int16 cho k op
    đứng đầu theo sai số từng lớp của ESP-PPQ, hàng int16 đặt tên, các bước bảng `quant.lut_steps`, hàng W8A16
    `quant.w8a16_rows`), bậc 4 QAT chỉ khi chủ repo cho học. Hiệu chuẩn trên phiên `train` của bản dựng `command`
