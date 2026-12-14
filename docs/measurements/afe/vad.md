@@ -389,6 +389,7 @@ của nó, giữ lời 128 ms, giữ im 1 000 ms), và thô (mức 1, ngưỡng 
 | Mục | Giá trị |
 |---|---|
 | Khung | 512 mẫu, 32 ms |
+| Mặc định của nó | ngưỡng 0,4, cổng năng lượng −60 dBFS (báo cáo của app; hàm đặt nhận ngưỡng 0,5–0,9999) |
 | Giờ trên board C | 1 163 µs trung bình, 1 792 µs đỉnh mỗi bước 16 ms; 21 KB RAM trong, 306 KB PSRAM |
 | Trọng số | 286 700 B (`vadn1_data`) |
 
@@ -416,3 +417,25 @@ Trên 132 cảnh của §7, F1 (% bỏ sót / % báo nhầm):
   bộ được dời bù độ trễ của mình.
 - Giữ im 1 000 ms của ví dụ trong hướng dẫn làm báo nhầm lên 71,7%.
 - VADNet trễ 240 ms, gấp đôi Silero.
+
+Trên 250 phiên của §8, cắt như board, VADNet thô đọc tiếng trước `agc` như GMM:
+
+| Đầu vào `vad` | Không chạm | Mất tiếng cuối | Gộp | Dài hơn 12 s | Đủ 2 s trước câu | Một mình, đủ tiếng |
+|---|---|---|---|---|---|---|
+| GMM như chuỗi đưa | 56 (2,8%) | 27,8% | 8,3% | 46 | 70,6% | 60,4% |
+| VADNet thô, trước `agc` | 18 (0,9%) | 17,6% | 5,1% | 32 | 80,3% | 75,1% |
+| Silero, trước `agc`, 0,3 (§8) | 13 (0,7%) | 17,3% | 5,5% | 34 | 77,9% | 74,9% |
+| Silero, sau `agc`, 0,5 (§8) | 3 (0,1%) | 17,9% | 5,7% | 32 | 79,8% | 75,0% |
+
+| Kho | GMM | VADNet thô | Silero sau `agc`, 0,5 |
+|---|---|---|---|
+| không nhiễu | 0,0% / 67,7% | 0,0% / 82,9% | 0,0% / 81,4% |
+| DEMAND | 2,7% / 63,5% | 2,5% / 74,6% | 4,6% / 71,5% |
+| ồn `musan` | 9,1% / 62,1% | 0,3% / 83,4% | 0,1% / 82,2% |
+| nhạc `musan` | 13,0% / 53,8% | 4,9% / 72,3% | 0,0% / 83,7% |
+| người nói `musan` | 25,4% / 42,7% | 33,6% / 39,7% | 38,8% / 41,8% |
+
+- Trên thước của chuỗi, VADNet ngang Silero (75,1% so với 74,9–75,0%), dù F1 từng khung kém hơn: cửa sổ mở trước bước `vad`
+  đầu 2 s, nên độ trễ 240 ms của nó gần như không mất gì; nó đọc được tiếng trước `agc` mà không cần đưa về mức.
+- Nhạc là chỗ Silero hơn rõ (83,7% so với 72,3%); người nói nền thì cả hai đều gộp như nhau.
+- VADNet vẫn là thư viện đóng, không vào sản phẩm (CLAUDE.md §6): đây là mốc giờ và chất lượng cho nhánh `vad`.
