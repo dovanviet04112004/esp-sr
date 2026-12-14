@@ -337,6 +337,82 @@ trên blob khoá), thử 14/12:
 - Int8 thuần trước `agc` không dùng được: người dùng ở −60 dBFS nằm dưới một bước của đầu vào (2⁻⁹), phần lớn mẩu không chạm.
 - Đưa phần đầu lên int16 cho đầu vào bước 2⁻¹⁵ nhưng các lớp int8 sau đó vẫn nhận kích hoạt tỉ lệ với mức vào: còn 107/320
   mẩu không chạm.
-- Sau `agc` mức đã chuẩn mà int8 vẫn lệch 0,22 trung bình: lỗi không chỉ ở mức vào. `c` của LSTM mang trạng thái qua từng
-  khung ở bước 2⁻⁴ = 0,0625, nghi phạm kế tiếp; bản int16 toàn phần đang chạy để biết cận trên.
-- Script thử nằm ngoài repo, `interim/vad_bench/tools/silero_int8.py` dưới data root.
+- Sau `agc` mức đã chuẩn mà int8 vẫn lệch 0,22 trung bình: lỗi không chỉ ở mức vào.
+- Toàn bộ đồ thị ở int16, sau `agc`: `.espdl` 649 968 B, số mũ `x` / `h` / `c` −16 / −15 / −9, vẫn lệch 0,150 trung bình;
+  F1 33 cảnh 0,696, 40 phiên 38 mẩu không chạm / 55,9%. Lỗi nằm ở cấu trúc: bình phương dưới căn của độ lớn STFT có dải
+  động gấp đôi biên độ tính bằng dB, vượt cả int16.
+
+**STFT ra khỏi đồ thị.** Ma trận STFT của Silero đúng là cửa sổ Hann tuần hoàn nhân DFT 256 điểm (lệch 3·10⁻⁸), nên độ lớn
+tính bằng FFT float32 ngoài đồ thị (`dsp_spec/silero_front`, KẾ HOẠCH §3.10), khớp tích chập gốc tới 5·10⁻⁷; mạng nhận độ
+lớn, phần sau STFT còn 243 585 tham số. Cùng cách chấm như bảng trên, chỉ lượng tử phần thân:
+
+| Phần thân | `.espdl` | Số mũ độ lớn / `h` / `c` | Lệch trên 40 phiên, trung bình | F1 33 cảnh (float 0,814) | 40 phiên: không chạm / một mình, đủ tiếng |
+|---|---|---|---|---|---|
+| float, sau `agc` | — | — | — | 0,814 | 0 / 68,8% |
+| int8, sau `agc` | 263 872 B | −4 / −7 / −4 | 0,093 | 0,795 | 6 / 68,8% |
+| int8, conv đầu int16, sau `agc` | | −11 / −7 / −4 | 0,104 | 0,778 | 16 / 65,6% |
+| int8, ô LSTM int16, sau `agc` | | −4 / −15 / −9 | 0,073 | 0,808 | 7 / 65,9% |
+| int8, trước `agc` (ngưỡng 0,3; float 1 / 72,2%) | | −4 / −7 / −4 | 0,325 | 0,630 | 146 / 21,6% |
+
+- Đưa STFT ra là bước lớn nhất: F1 trên cảnh 0,684 → 0,795, mẩu không chạm sau `agc` 33 → 6.
+- Trước `agc` vẫn hỏng: độ lớn int8 bước 2⁻⁴ thì lời ở −60 dBFS về 0. Nhánh đọc tiếng sau `agc` (`quant.input`).
+- Ô LSTM ở int16 (bước của `c` 2⁻⁹ thay 2⁻⁴) giảm lệch xác suất 0,093 → 0,073 và đưa F1 cảnh lên 0,808; số mẩu trên 40
+  phiên dao động vài mẩu giữa các bản (6, 16, 7), cỡ một sai số đếm.
+
+**Thang chính thức** (`make vad-ptq`, run `20261214_e99208d-dirty_6e91e2`, bậc 2 của KẾ HOẠCH §3.14): hiệu chuẩn trên 8
+phiên `train` của `command/v9` mô phỏng lại (4 499 lượt, mỗi lượt thứ tư), chấm trên 40 phiên `val` mô phỏng lại, đọc tiếng
+sau `agc`, ngưỡng 0,5, trạng thái vào buộc chung lưới với trạng thái ra:
+
+| Hàng | Không chạm | Mất tiếng cuối | Gộp | Dài hơn 12 s | Đủ 2 s trước câu | Một mình, đủ tiếng | Lệch, trung bình / p95 | Qua cửa |
+|---|---|---|---|---|---|---|---|---|
+| float | 0,6% | 7,4% | 1,9% | 1 | 79,2% | 89,7% | — | — |
+| `kl` | 0% | 8,0% | 10,0% | 13 | 50,0% | 76,6% | 0,141 / 0,587 | không |
+| `percentile` | 8,4% | 9,7% | 1,6% | 2 | 79,9% | 80,6% | 0,184 / 0,649 | không |
+| `minmax` | 0,3% | 7,6% | 9,1% | 11 | 56,9% | 78,4% | 0,184 / 0,666 | không |
+| `mse` | 0,3% | 6,1% | 7,5% | 10 | 57,0% | 82,5% | 0,150 / 0,617 | không |
+
+- Không hàng int8 thuần nào qua cửa (kém float tối đa 1 điểm ở mẩu một mình đủ tiếng, 0,5 điểm ở mẩu không chạm). Ba hàng
+  giữ cờ quá lâu nên gộp mẩu, `percentile` thì ngược lại, bỏ sót.
+- Phiên `val` dễ hơn phiên `test` của §8 (float 89,7% so với 68,8%), nên hai bảng không so số tuyệt đối với nhau.
+- Bậc 3 kế tiếp: cả ô LSTM ở int16. Phép xếp hạng sai số từng lớp của ESP-PPQ chỉ đo một lượt, không thấy sai số của
+  trạng thái dồn qua các lượt.
+- Script thử nằm ngoài repo, `interim/vad_bench/tools/silero_int8.py`, `silero_body_int8.py` dưới data root; thang là
+  `make vad-ptq` của repo.
+
+## 10. VADNet của ESP-SR trên board C (E9-T14, đo 14/12)
+
+App `espsr_compare` với job `VADNET` (`vadnet1_medium` của esp-sr 2.5.5, `esp_vadn_iface`), nạp tạm lên board C; tiếng gửi qua
+Wi-Fi, board trả một cờ mỗi khung. Hai cách đặt: theo ví dụ trong hướng dẫn của Espressif (mức 1, ngưỡng và cổng năng lượng
+của nó, giữ lời 128 ms, giữ im 1 000 ms), và thô (mức 1, ngưỡng của nó, cổng năng lượng tắt, giữ lời và giữ im một khung
+32 ms). Bàn chấm thêm 240 ms kéo dài như mọi bộ khác.
+
+| Mục | Giá trị |
+|---|---|
+| Khung | 512 mẫu, 32 ms |
+| Giờ trên board C | 1 163 µs trung bình, 1 792 µs đỉnh mỗi bước 16 ms; 21 KB RAM trong, 306 KB PSRAM |
+| Trọng số | 286 700 B (`vadn1_data`) |
+
+Trên 132 cảnh của §7, F1 (% bỏ sót / % báo nhầm):
+
+| Bộ dò | tất cả | nhạc | người nói nền | SNR 0 | −26 dBFS | −55 dBFS |
+|---|---|---|---|---|---|---|
+| GMM mức 2 | 0,765 (10,6 / 38,4) | 0,700 | 0,663 | 0,685 | 0,764 | 0,745 |
+| VADNet thô | 0,761 (8,5 / 42,4) | 0,749 | 0,657 | 0,726 | 0,754 | 0,766 |
+| VADNet theo hướng dẫn | 0,663 (9,4 / 71,7) | 0,655 | 0,636 | 0,644 | 0,656 | 0,663 |
+| Silero 0,5 | 0,821 (2,9 / 34,2) | 0,817 | 0,671 | 0,797 | 0,821 | 0,820 |
+
+Độ trễ so với nhãn (F1 khi dời quyết định sớm lên tới khi F1 lớn nhất, cùng 240 ms kéo dài):
+
+| Bộ dò | F1 đúng giờ | F1 dời | Trễ |
+|---|---|---|---|
+| GMM mức 2 | 0,765 | 0,772 | 48 ms |
+| Silero | 0,821 | 0,829 | 112 ms |
+| TEN | 0,781 | 0,794 | 144 ms |
+| FireRedVAD | 0,787 | 0,797 | 112 ms |
+| VADNet thô | 0,761 | 0,798 | 240 ms |
+| VADNet theo hướng dẫn | 0,663 | 0,716 | 400 ms |
+
+- VADNet thô ngang GMM trên tổng; hơn GMM ở nhạc, SNR 0 và lời nhỏ, kém ở −26 dBFS; thua Silero ở mọi cột, kể cả khi mỗi
+  bộ được dời bù độ trễ của mình.
+- Giữ im 1 000 ms của ví dụ trong hướng dẫn làm báo nhầm lên 71,7%.
+- VADNet trễ 240 ms, gấp đôi Silero.
