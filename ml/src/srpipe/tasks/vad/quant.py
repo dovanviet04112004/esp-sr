@@ -377,8 +377,8 @@ def ptq(cfg: dict, run: Path, paths: dict, kind: str, calibrations: list[str] | 
 
 def confirm(cfg: dict, run: Path, paths: dict, kind: str, rows: list[str], workers: int) -> Path:
     """Each of rows, its graph from <input>/<row>/graph.native, streamed over quant.confirm_sessions val sessions
-    against float and held to the gate, into <run>/int8/<input>/confirm.yaml: forty sessions part rows a few clips
-    apart, under a point of the gate, so the rows the ladder leaves near it are told apart here (afe/vad.md 9)."""
+    against float and held to the gate, into <run>/int8/<input>/confirm.yaml beside the rows it holds on the same
+    sessions: forty sessions part rows a few clips apart, under a point of the gate (afe/vad.md section 9)."""
     q = cfg["quant"]
     threshold = float(q["threshold"][kind])
     net, window = model.load(run / MODEL_FILE), model.window(run / MODEL_FILE)
@@ -387,16 +387,19 @@ def confirm(cfg: dict, run: Path, paths: dict, kind: str, rows: list[str], worke
     want = [model.stream(net, m) for m in mags]
     float_figures = window_figures(sessions, decided(sessions, want, threshold), q)
     folder = run / INT8_DIR / kind
+    path = folder / CONFIRM_FILE
     out = {"input": kind, "threshold": threshold, "sessions": len(sessions), "float": float_figures, "rows": {}}
+    before = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if all(before.get(k) == out[k] for k in ("input", "threshold", "sessions", "float")):
+        out["rows"] = before.get("rows", {})
     for name in rows:
         sim = ptq_espdl.Simulator(export_espdl.load_native(folder / name / GRAPH_FILE), cfg["esp_ppq_patches"])
         got = [simulated(sim, m) for m in mags]
         figures = window_figures(sessions, decided(sessions, got, threshold), q)
         out["rows"][name] = figures | gap_figures(want, got, threshold) | {"passes": passes(float_figures, figures, q)}
         print(name, out["rows"][name], flush=True)
-        path = folder / CONFIRM_FILE
         path.write_text(yaml.safe_dump(out | device.heard_ns(), sort_keys=False), encoding="utf-8")
-    return folder / CONFIRM_FILE
+    return path
 
 
 def graph_ops(net: model.SileroBody, calib: list[tuple[torch.Tensor, ...]], work: Path, rtol: float) -> list[str]:

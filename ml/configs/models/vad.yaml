@@ -27,6 +27,7 @@ quant:                             # make vad-ptq, vad-mixed RUN=: rungs 2 and 3
     all: all
   w8a16_rows:                      # rung 3 rows by name: every op int16 but these, over 8-bit weights (W8A16)
     lstm: [/ih/Gemm, /hh/Gemm]
+    lstm_enc0: [/ih/Gemm, /hh/Gemm, /enc.0/Conv]
   timing_int16: all                # int16 operations of the timing row: the structure of the row the chip runs
   timing_w8a16: [/ih/Gemm, /hh/Gemm]   # of those, the timing row's ops over 8-bit weights
   lut_step: 32                     # step of the int16 sigmoid and tanh tables esp-dl runs, as detect's Swish
