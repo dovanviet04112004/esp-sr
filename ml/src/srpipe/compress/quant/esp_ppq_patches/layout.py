@@ -1,5 +1,6 @@
 """Export patches that keep esp-dl's own ops: fewer Transposes and quantisers, merged columns, cache-sized slices,
-channel scales, dropped identities, broadcast copies, positive axes, channels padded to the vector step."""
+channel scales, dropped identities, broadcast copies, positive axes, channels and graph inputs padded to the vector
+step."""
 
 from __future__ import annotations
 
@@ -860,6 +861,82 @@ def aligned_channels() -> Iterator[None]:
     def padded(graph):
         reset(graph)
         pad_channels(graph)
+
+    espdl_exporter.reset_graph_layout = padded
+    try:
+        yield
+    finally:
+        espdl_exporter.reset_graph_layout = reset
+
+
+def pad_inputs(graph) -> int:
+    """Each graph input laid channels last that padded_size pads and that only ungrouped convolutions read as their
+    input, widened ahead of them: a Pad on the input's grid appends zero channels and the readers' weights take as
+    many zero channels, so every integer stays; how many inputs."""
+    import torch
+    from esp_ppq.core import OperationQuantizationConfig, QuantizationStates
+    from esp_ppq.IR.quantize import QuantableOperation
+    from esp_ppq.parser.espdl.espdl_typedef import ExporterPatternInfo
+
+    info, done = ExporterPatternInfo(), 0
+    for var in list(graph.inputs.values()):
+        perm, readers = info.get_var_permute(var.name), list(var.dest_ops)
+        if not perm or perm[-1] != 1 or not readers or not all(reads_as_input(op, var) for op in readers):
+            continue
+        laid = laid_shape(var, info)
+        size = padded_size(laid[-1])
+        if size is None:
+            continue
+        config = readers[0].input_quant_config[0]
+        widths, filler = config.copy(), config.copy()
+        widths.state, filler.state = QuantizationStates.FP32, QuantizationStates.PASSIVE
+        padded = graph.create_variable()
+        padded.shape, padded.dtype = [size if i == 1 else d for i, d in enumerate(var.shape)], var.dtype
+        info.add_var_permute(padded.name, perm)
+        # esp-dl's Pad takes its widths in the laid order: each axis's start, then each axis's end.
+        pads = graph.create_variable(
+            value=torch.tensor([0] * (2 * len(laid) - 1) + [size - laid[-1]]), is_parameter=True
+        )
+        zero = graph.create_variable(value=torch.zeros(1), is_parameter=True)
+        pad = graph.create_operation(op_type="Pad", attributes={"mode": "constant"})
+        op_config = OperationQuantizationConfig([config, widths, filler], [config])
+        linked(graph, QuantableOperation(pad, op_config, readers[0].platform), [var, pads, zero], [padded])
+        for reader in readers:
+            var.dest_ops.remove(reader)
+            reader.inputs[0] = padded
+            padded.dest_ops.append(reader)
+            pad_parameter(reader, 1, 1, size)
+        done += 1
+    return done
+
+
+def reads_as_input(op, var) -> bool:
+    """op is a quantised ungrouped convolution taking var as its input."""
+    from esp_ppq.IR.quantize import QuantableOperation
+
+    return (
+        isinstance(op, QuantableOperation)
+        and op.type == "Conv"
+        and op.inputs[0] is var
+        and op.attributes.get("group", 1) == 1
+    )
+
+
+@contextlib.contextmanager
+def aligned_inputs() -> Iterator[None]:
+    """esp-dl's S3 convolution kernels take their vector path only when both channel counts are whole vectors, and a
+    graph input keeps the channels its writer gives. After the export's layout pass this widens each graph input that
+    only ungrouped convolutions read (pad_inputs): a Pad on its grid appends zero channels, the readers' weights as
+    many zero channels, the same integers. On board C, Silero VAD's first conv over its 129 magnitudes ran at 1.6 to
+    1.8 cycles a multiply-add, 1.4 ms of a 6.3 ms chunk (KEHOACH 3.10).
+    """
+    from esp_ppq.parser import espdl_exporter
+
+    reset = espdl_exporter.reset_graph_layout
+
+    def padded(graph):
+        reset(graph)
+        pad_inputs(graph)
 
     espdl_exporter.reset_graph_layout = padded
     try:
