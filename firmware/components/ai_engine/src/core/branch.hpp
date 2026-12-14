@@ -67,4 +67,15 @@ esp_err_t wake_load() noexcept;
 /** Whether wake_load built the branch. */
 bool wake_ready() noexcept;
 
+/** Free whatever the vad branch built over the image about to be dropped. */
+void vad_drop() noexcept;
+
+/** Build the vad branch over the loaded image; ESP_OK also when the image carries no vad for it, or its net
+ * is refused or finds no memory, and svc_listen cuts on dsp_afe's GMM flag (KEHOACH 3.10).
+ */
+esp_err_t vad_load() noexcept;
+
+/** Whether vad_load built the branch. */
+bool vad_ready() noexcept;
+
 } // namespace ai

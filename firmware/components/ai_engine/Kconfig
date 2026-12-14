@@ -33,6 +33,20 @@ menu "ai_engine"
             bool "ulunas: src/ns_ulunas/, UL-UNAS in float32 C, 590 KB of weights"
     endchoice
 
+    choice AI_ENGINE_VAD_BACKEND
+        prompt "vad net (KEHOACH 3.10, ADR-0052)"
+        default AI_ENGINE_VAD_BACKEND_NONE
+        help
+            Which learned vad builds into ai_engine for the cut of svc_listen's command windows; the model image
+            names its vad entry after it. NVS afe/vad_engine picks dsp_afe's GMM flag or this net at run time.
+
+        config AI_ENGINE_VAD_BACKEND_NONE
+            bool "none: src/vad/, no net; svc_listen cuts on dsp_afe's GMM flag"
+
+        config AI_ENGINE_VAD_BACKEND_SILERO
+            bool "silero: src/vad_silero/, Silero VAD after its STFT on esp-dl, about 360 KB of PSRAM"
+    endchoice
+
     choice AI_ENGINE_CORES
         prompt "cores ai_engine's own ops run on (KEHOACH 5.1, ADR-0027)"
         default AI_ENGINE_CORES_ONE

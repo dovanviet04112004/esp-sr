@@ -1,4 +1,4 @@
-/** Every learned model: ns, wake, command, speaker, pitch, synth, run on esp-dl from the model slot
+/** Every learned model: ns, wake, command, speaker, pitch, vad, synth, run on esp-dl from the model slot
  * (KEHOACH 4.5.4). Models are process-wide singletons, loaded once at boot; each step belongs to one task
  * (KEHOACH 5.2).
  */
@@ -28,6 +28,7 @@ typedef enum {
     AI_ENGINE_MODEL_SYNTH,
     AI_ENGINE_MODEL_SPEAKER,
     AI_ENGINE_MODEL_PITCH,
+    AI_ENGINE_MODEL_VAD,
     AI_ENGINE_MODEL_COUNT,
 } ai_engine_model_t;
 
@@ -216,6 +217,24 @@ esp_err_t ai_engine_pitch_run(const float *front, float *log_f0, float *confiden
  *  @ctx nhan_task | non-blocking
  */
 void ai_engine_pitch_reset(void);
+
+/** The vad net's front end window, DSP_SPEC_SILERO_FRONT_WINDOW_POINTS values of the pinned model for
+ * dsp_spec_silero_front_init; NULL when the build or the image has no vad net (KEHOACH 3.10).
+ *  @ctx any | non-blocking | valid while the image stays loaded
+ */
+const float *ai_engine_vad_window(void);
+
+/** Run one chunk of dsp_spec_silero_front magnitudes, FRAMES rows of BINS, through the vad net, its LSTM
+ * state carried to the next call; prob is the chunk's speech probability, exact on the net's int16 grid.
+ *  @ctx nhan_task | non-blocking, ~3.7 ms of core 0 on board C | caller owns both pointers
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_INVALID_STATE no vad net | esp-dl's error
+ */
+esp_err_t ai_engine_vad_step(const float *magnitudes, float *prob);
+
+/** Clear the vad net's LSTM state, as at the start of a stream.
+ *  @ctx nhan_task | non-blocking
+ */
+void ai_engine_vad_reset(void);
 
 typedef struct {
     int16_t x1; // left edge, pixels of the picture run took
