@@ -532,3 +532,54 @@ Trên 250 phiên của §8, cắt như board, VADNet thô đọc tiếng trướ
   đầu 2 s, nên độ trễ 240 ms của nó gần như không mất gì; nó đọc được tiếng trước `agc` mà không cần đưa về mức.
 - Nhạc là chỗ Silero hơn rõ (83,7% so với 72,3%); người nói nền thì cả hai đều gộp như nhau.
 - VADNet vẫn là thư viện đóng, không vào sản phẩm (CLAUDE.md §6): đây là mốc giờ và chất lượng cho nhánh `vad`.
+
+## 11. Hàng deploy và ghép vào sản phẩm board C (E9-T14, đo 14/12)
+
+Hàng `post_agc/minmax_w8a16_lstm_enc0_lut16` của run `20261214_e99208d-dirty_6e91e2` (ADR-0052): int16, `ih`, `hh`, `enc.0`
+W8A16, `LstmCell`, bảng sigmoid và tanh bước 16; `make vad-deploy` ra `vad_silero.espdl` 354 992 B và cửa sổ 1 024 B.
+
+**`make vad-confirm` trên 198 phiên `val`** (1 583 mẩu):
+
+| Cách rải quyết định của lượt lên bước | | Không chạm | Mất tiếng cuối | Đủ 2 s trước câu | Một mình, đủ tiếng |
+|---|---|---|---|---|---|
+| lượt phủ cả hai bước của nó | float | 0,32% | 10,4% | 80,4% | 83,39% |
+| | hàng | 0,32% | 10,3% | 81,2% | 83,39% |
+| như `nhan_task`: từ bước cuối của lượt | float | 0,32% | 9,5% | 80,4% | 84,27% |
+| | hàng | 0,32% | 9,4% | 81,3% | 84,27% |
+
+- Hàng bằng float ở cả hai cách rải. Cách rải nhân quả mà board chạy hơn 0,9 điểm, vì quyết định lời trễ một bước kéo đuôi câu
+  dài thêm một bước.
+
+**250 phiên `test` của §8, rải nhân quả như `nhan_task`:**
+
+| Cờ cắt câu | Không chạm | Mất tiếng cuối | Gộp | Dài hơn 12 s | Đủ 2 s trước câu | Một mình, đủ tiếng |
+|---|---|---|---|---|---|---|
+| GMM như chuỗi đưa | 56 (2,8%) | 27,8% | 8,3% | 46 | 70,6% | 60,4% |
+| Silero float, sau `agc`, 0,5 | 3 (0,1%) | 17,0% | 5,7% | 32 | 79,8% | 75,8% |
+| hàng deploy | 2 (0,1%) | 17,4% | 5,7% | 32 | 80,4% | 75,4% |
+
+| Kho | GMM | hàng deploy |
+|---|---|---|
+| không nhiễu | 0,0% / 67,7% | 0,0% / 82,3% |
+| DEMAND | 2,7% / 63,5% | 4,6% / 72,3% |
+| ồn `musan` | 9,1% / 62,1% | 0,1% / 82,5% |
+| nhạc `musan` | 13,0% / 53,8% | 0,0% / 83,7% |
+| người nói `musan` | 25,4% / 42,7% | 38,8% / 41,8% |
+
+- Mỗi ô kho là mẩu bị gộp / mẩu một mình đủ tiếng. Người nói nền vẫn gộp như mọi bộ dò của §7, §10.
+
+**Bản dò trên board C** (`make ai-unit-vad BOARD=C`, cùng hàng):
+
+| Phép thử | Kết quả |
+|---|---|
+| `model->test()` của đồ thị và hai bản cắt | khớp ESP-PPQ |
+| 64 lượt, trạng thái của board đưa ngược | lệch 0 bước; 3 710 µs trung bình, 3 724 µs đỉnh; mỗi lượt từ trạng thái 0 lệch tới 38 846 (đối chứng âm) |
+| Đường của nhánh trên PCM thật của 64 lượt: `silero_front` → `ai_engine_vad_step` | lệch bản soi gương 0,00000, 0 lượt quyết khác (dung sai `probe.pcm_prob_gap` 0,01) |
+| Như trên, trạng thái xoá mỗi lượt | lệch 0,6405 (đối chứng âm) |
+| Dựng nhánh | 15 ms, PSRAM 21 508 B; RAM nội 5 920 B ở app thử, nơi nó là mạng esp-dl đầu tiên, 0 B trong sản phẩm |
+| Hàng đo giờ của §9, đồ thị và bản cắt đọc thẳng từ flash (`IN_FLASH=1`) | khớp mô phỏng 0 bước; 8 959 µs một lượt, so với 3 698 µs khi chép vào PSRAM; PSRAM 21,5 KB chỉ cho tensor |
+
+**Trong sản phẩm board C** (`measurements/board_c.md` §9): `windows cut by the vad net (afe/vad_engine 1, vad net built)`;
+`SET_CONFIG afe/vad_engine` đổi qua lại GMM và mạng không khởi động lại. PSRAM lúc nghỉ còn 165 612 B; một lần chụp xuống
+8 324 B và 2/4 ảnh đầy đủ không gửi ngay được. Chặng `detect` của một lần chụp 6,9–7,4 s khi mạng chạy, 4,7–4,8 s với GMM.
+Chủ repo giữ như vậy (14/12): board C chủ yếu chạy âm thanh, sản phẩm về sau chạy trên S31.

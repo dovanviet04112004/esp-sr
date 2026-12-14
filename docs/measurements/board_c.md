@@ -1189,3 +1189,39 @@ một lượt từ 1 921–1 947 ms lên **2 007–2 016 ms**, 5 lần. Tắt đ
 - Chuỗi của board C là `MR` (một micro, tham chiếu loa): khe `ns` chạy sàn theo luật echo, nên mạng không bao giờ chạy ở đây.
 - Sửa: `sdkconfig.board_c` chọn `AI_ENGINE_NS_BACKEND_NONE`, và `make` đọc mạng từ dòng cuối của các file defaults cộng lớp
   board, nên ảnh model của board C không có hàng `ns_*` (KẾ HOẠCH §3.9, §4.5.8).
+
+## 9. Mạng `vad` cắt câu lệnh, `sb_stream` nhường PSRAM (E9-T14, 14/12)
+
+`make product BOARD=C` với `sdkconfig.board_c` chọn `AI_ENGINE_VAD_BACKEND_SILERO` và tắt `NET_STREAM_ENABLE` (KẾ HOẠCH §3.10,
+§6.6); ảnh model 10 mục, 5 782 016 B, có `vad_silero` 354 992 B; firmware 0.1.20 cộng nhánh `vad`. Log khởi động, so với boot
+302 của §4.19 (có `sb_stream` 320 KB, chưa có mạng):
+
+| Bước của `app_boot` | Boot 302, 05/12 | Boot 495, mạng `vad`, không `sb_stream` |
+|---|---|---|
+| sau `wiring` | 7 754 956 B | 8 031 212 B |
+| sau `models` | — | 4 754 372 B |
+| sau `detect` | 1 419 476 B | 1 383 828 B |
+| sau `vision` | 393 464 B | 356 012 B |
+| sau `sensors` | 389 612 B | 312 536 B |
+
+- `vad_silero` dựng trong 20,6 ms: RAM nội 0 B, PSRAM 21 964 B; `svc_listen: windows cut by the vad net (afe/vad_engine 1, vad
+  net built)`. `detect` vẫn dựng.
+- Nhịp tim lúc `uptimeS` 99: PSRAM trống 165 612 B, thấp nhất 119 984 B; RAM nội 46 787 B, thấp nhất 26 151 B; `qCleanPeak` 4.
+  Sáng cùng ngày, bản trước: 213 916 B và 121 712 B.
+- Sau bốn lần `make photo` (`uptimeS` 549): PSRAM trống 155 024 B, **thấp nhất 8 324 B** (33 496 B ở §4.34); RAM nội thấp nhất
+  17 903 B; `qCleanPeak` 146; `cleanDropped` 0.
+
+| Lần chụp | Cờ cắt câu | Chặng `detect` (giải JPEG, mạng, chấm ảnh) | `detectMs` | Gửi ảnh đầy đủ |
+|---|---|---|---|---|
+| B495/000001 | mạng `vad` | 6 851 ms | 2 070 | 285 ms |
+| B495/000002 | mạng `vad` | 7 398 ms | 2 320 | `outbox_enqueue: Memory exhausted`, `ESP_ERR_NO_MEM` |
+| B495/000003 | GMM | 4 811 ms | 2 065 | 1 510 ms |
+| B495/000004 | GMM | 4 742 ms | 2 065 | `outbox_enqueue: Memory exhausted`, `ESP_ERR_NO_MEM` |
+
+- `SET_CONFIG afe/vad_engine 0` rồi `1` qua `make settings`: board in `windows cut by dsp_afe's GMM`, rồi `windows cut by the
+  vad net`, không khởi động lại.
+- Ảnh không gửi được vẫn ghi thẻ, `svc_outbox` gửi bù sau. Cờ GMM không lấy lại PSRAM: mạng vẫn dựng sẵn.
+- Chặng `detect` thêm 2,0–2,6 s khi mạng chạy: phần giải JPEG ở mức ưu tiên 1 của `nhin_task` chờ `nhan_task` (~4,1 ms mỗi
+  32 ms thêm ở nhân 0). Mạng `detect` không đổi.
+- Chủ repo 14/12: để tạm như vậy; board C chủ yếu chạy âm thanh, sản phẩm về sau chạy trên S31 dư RAM. Kết quả của nhánh ở
+  `afe/vad.md` §11.

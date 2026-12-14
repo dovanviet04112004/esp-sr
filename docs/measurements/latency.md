@@ -1645,3 +1645,20 @@ Mọi phép kiểm chạy trên board B, cùng lệnh và cấu hình với mố
   §5.4), nên ca "cửa sổ đang mở" phải cho khoảng lặng ấy chạy trước khi đòi hết bận, và ca "câu sau chỗ đứt" phải đệm
   lặng tới khi cột cao độ về (~35 bước) mới đếm quyết định. Các ca dùng chung một `svc_listen`, nên hai ca ấy kéo đỏ cả
   ca sau và ca Cửa 3.
+
+## 37. Mạng `vad` ở `nhan_task` trên board C (E9-T14, 14/12)
+
+Hàng deploy `post_agc/minmax_w8a16_lstm_enc0_lut16` (ADR-0052), PSRAM ở `measurements/board_c.md` §9:
+
+| Phần | Giờ, nhân 0 |
+|---|---|
+| Mạng, một lượt 32 ms, app thử `ai-unit-vad` | 3 710 µs trung bình, 3 724 µs đỉnh trên 64 lượt |
+| `silero_front`, một lượt 512 mẫu, `bench_afe` | 202,5 µs trung bình, 407,8 µs đỉnh (`budget.md`) |
+| Một lần chụp, chặng `detect` (giải JPEG, mạng `detect`, chấm ảnh) | 6 851 và 7 398 ms khi mạng chạy; 4 811 và 4 742 ms với GMM, cùng firmware |
+
+- Mạng chạy mỗi hai bước, nên `nhan_task` thêm ~2 ms mỗi bước trung bình, ~4,1 ms ở bước thứ hai.
+- Chặng `detect` dài thêm 2,0–2,6 s: mạng `detect` chạy ở mức ưu tiên trên `nhan_task`, còn giải JPEG và chấm ảnh ở mức
+  ưu tiên 1 của `nhin_task`, dưới `nhan_task`, nên chờ phần việc mà mạng `vad` thêm vào nhân 0. Mạng `detect` vẫn
+  2 065–2 320 ms.
+- Sau bốn lần chụp `qCleanPeak` 146 bước, không bỏ khung (`cleanDropped` 0).
+- Giờ từ lúc câu chốt tới quyết định trong sản phẩm chưa đo với mạng 🔬.
