@@ -109,7 +109,9 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
         got.append((p, h, c))
     first = fed[0]
     with esp_ppq_patches.applied(patches):
-        espdl = export_espdl.export(graph, folder / f"{ENTRY}.espdl", test_input=first)
+        espdl = export_espdl.export(
+            graph, folder / f"{ENTRY}.espdl", test_input=first, int16_lut_step=cfg["quant"]["lut_step"]
+        )
     stored = stored_values(espdl)
     ports = [*zip(ins, first, strict=True), *zip(outs, got[0], strict=True)]
     orders = {}
@@ -143,7 +145,9 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
             cut.inputs.pop(unread)
         test = tuple(dict(zip(model.INPUTS, first, strict=True))[n] for n in cut.inputs)
         with esp_ppq_patches.applied(patches):
-            part = export_espdl.export(cut, folder / f"{CUT_ENTRY.format(k)}.espdl", test_input=test)
+            part = export_espdl.export(
+                cut, folder / f"{CUT_ENTRY.format(k)}.espdl", test_input=test, int16_lut_step=cfg["quant"]["lut_step"]
+            )
         entries.append(pack_models.Entry(CUT_ENTRY.format(k), "espdl", part.read_bytes()))
         print(f"{CUT_ENTRY.format(k)}: op {index}, {name}, {part.stat().st_size} bytes of .espdl")
     out.mkdir(parents=True, exist_ok=True)

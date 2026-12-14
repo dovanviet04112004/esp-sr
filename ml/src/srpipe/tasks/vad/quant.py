@@ -43,6 +43,7 @@ HOPS_PER_CHUNK = silero_front.CHUNK_SAMPLES // HOP
 HANG_HOPS = afe_vad.hangover_hops(afe.VAD_HANGOVER_MS)
 SAMPLE_RATE = np.array(grid.SAMPLE_RATE_HZ, dtype=np.int64)
 RANK_BATCHES = 1024
+LUT_OPS = ["Sigmoid", "Tanh"]
 _sim: dict = {}
 
 
@@ -217,11 +218,22 @@ def tie_states(graph) -> None:
                 config.dominated_by = master
 
 
-def quantise(net: model.SileroBody, calib: list[tuple[torch.Tensor, ...]], work: Path, rungs: dict, patches: list):
-    """The step graph quantised under rungs, each state input tied to its output's grid; refused when one still goes
-    in at another exponent than it comes out at."""
+def fuse_luts(graph, lut_step: int) -> None:
+    """Every int16 activation of LUT_OPS as the stepped table esp-dl runs it in, so the simulation is the chip's:
+    computed outright, an int16 sigmoid or tanh lands steps away from the board (measurements/afe/vad.md section 9)."""
+    from esp_ppq.quantization.optim import EspdlLUTFusionPass
+
+    EspdlLUTFusionPass(target_ops=LUT_OPS, lut_step=lut_step).optimize(graph)
+
+
+def quantise(
+    net: model.SileroBody, calib: list[tuple[torch.Tensor, ...]], work: Path, rungs: dict, patches: list, lut_step: int
+):
+    """The step graph quantised under rungs, its int16 activations as tables, each state input tied to its output's
+    grid; refused when one still goes in at another exponent than it comes out at."""
     with esp_ppq_patches.applied(patches):
         graph = ptq_espdl.quantize_named(net, calib, work, rungs, model.INPUTS, model.OUTPUTS)
+    fuse_luts(graph, lut_step)
     tie_states(graph)
     ins, outs = ptq_espdl.ports_of(graph)
     if [p.name for p in ins] != model.INPUTS or [p.name for p in outs] != model.OUTPUTS:
@@ -323,7 +335,7 @@ class Ladder:
     def row(self, name: str, rungs: dict, calib: list[tuple[torch.Tensor, ...]]) -> dict:
         """One row quantised, kept at <input>/<name>/graph.native, streamed over the val sessions and written."""
         work = self.folder / name
-        graph = quantise(self.net, calib, work, rungs, self.cfg["esp_ppq_patches"])
+        graph = quantise(self.net, calib, work, rungs, self.cfg["esp_ppq_patches"], self.q["lut_step"])
         export_espdl.save_native(graph, work / GRAPH_FILE)
         sim = ptq_espdl.Simulator(graph, self.cfg["esp_ppq_patches"])
         got = [simulated(sim, m) for m in self.row_mags]
@@ -401,7 +413,7 @@ def timing(cfg: dict, run: Path, paths: dict, workers: int) -> Path:
     folder = run / INT8_DIR / ptq_espdl.TIMING_ROW
     calib = ladder.calib()
     rungs = ptq_espdl.timing_rungs(LADDER) | {"int16_ops": int16_ops(cfg["quant"]["timing_int16"], ladder, calib)}
-    graph = quantise(ladder.net, calib, folder, rungs, cfg["esp_ppq_patches"])
+    graph = quantise(ladder.net, calib, folder, rungs, cfg["esp_ppq_patches"], cfg["quant"]["lut_step"])
     return export_espdl.save_native(graph, folder / GRAPH_FILE)
 
 
@@ -423,7 +435,7 @@ def same_int8(
     outs = []
     for net in (old.load(run / MODEL_FILE), model.load(run / MODEL_FILE)):
         with tempfile.TemporaryDirectory() as work:
-            graph = quantise(net, calib, Path(work), rungs, cfg["esp_ppq_patches"])
+            graph = quantise(net, calib, Path(work), rungs, cfg["esp_ppq_patches"], cfg["quant"]["lut_step"])
         sim = ptq_espdl.Simulator(graph, cfg["esp_ppq_patches"])
         h, c = model.zero_state()
         flat = []
