@@ -6,6 +6,7 @@ Run: python -m srpipe.tasks.vad.probe --run <run> --row <input>/<row> | timing [
 from __future__ import annotations
 
 import argparse
+import itertools
 import struct
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from srpipe.compress.quant import esp_ppq_patches, export_espdl, ptq_espdl
 from srpipe.core.config import ML_ROOT, data_paths, load_yaml
 from srpipe.dsp.spec import silero_front
 from srpipe.export import pack_models
-from srpipe.tasks.pitch.probe import layout_of, stored_ports
+from srpipe.tasks.pitch.probe import stored_ports
 from srpipe.tasks.speaker.probe import cut_points, truncated
 from srpipe.tasks.vad import model, quant
 
@@ -28,6 +29,8 @@ HEAD = struct.Struct("<4sII")
 MAGIC = b"SRVD"
 PORT = struct.Struct("<16sIi")
 PORT_NAME_BYTES = 16
+# model->test() lets an output sit one int8 step off the value ESP-PPQ stored (KEHOACH 3.14).
+TEST_STEPS = 1
 
 
 def graph_folder(run: Path, row: str) -> Path:
@@ -43,10 +46,20 @@ def loudest(mags: np.ndarray, chunks: int) -> slice:
     return slice(start, start + chunks)
 
 
+def order_within(values: np.ndarray, dims: tuple[int, ...], raw: bytes, steps: int) -> tuple[int, ...] | None:
+    """The order of values' axes in which raw holds them as esp-dl's dims within steps int8 steps, None when none."""
+    stored = np.frombuffer(raw, dtype=np.int8)
+    for order in itertools.permutations(range(values.ndim)):
+        laid = values.transpose(order)
+        if laid.shape == dims and np.abs(laid.astype(np.int16).ravel() - stored).max(initial=0) <= steps:
+            return order
+    return None
+
+
 def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str) -> tuple[Path, Path]:
     """Write out/vad_models.bin and out/vad_streams.bin of the run's row over mags, the chunks streamed from zero
-    state; refused when ESP-PPQ stored other values for model->test() than the simulation gives, a state comes back
-    at another exponent than it went in, or a port's name outgrows its field."""
+    state; refused when ESP-PPQ stored an input other than the simulation's or an output over TEST_STEPS off it,
+    a state comes back at another exponent than it went in, or a port's name outgrows its field."""
     folder, patches = graph_folder(run, row), cfg["esp_ppq_patches"]
     graph = export_espdl.load_native(folder / quant.GRAPH_FILE)
     ins, outs = ptq_espdl.ports_of(graph)
@@ -71,9 +84,12 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
     for port, value in ports:
         if port.name not in stored or len(port.name.encode("ascii")) >= PORT_NAME_BYTES:
             raise ValueError(f"{port.name}: not among {list(stored)}, or longer than the field the board reads")
-        orders[port.name] = layout_of(ptq_espdl.to_int8(value, port.exponent), *stored[port.name])
+        steps = TEST_STEPS if port in outs else 0
+        orders[port.name] = order_within(ptq_espdl.to_int8(value, port.exponent), *stored[port.name], steps)
         if orders[port.name] is None:
-            raise ValueError(f"{port.name}: ESP-PPQ stored other values for model->test() than the simulation gives")
+            raise ValueError(
+                f"{port.name}: ESP-PPQ stored values for model->test() over {steps} steps off the simulation"
+            )
     for into, back in zip(ins[1:], outs[1:], strict=True):
         if into.exponent != back.exponent:
             raise ValueError(f"{into.name} goes in at 2^{into.exponent} and comes back at 2^{back.exponent}")
