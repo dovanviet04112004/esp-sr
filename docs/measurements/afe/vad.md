@@ -430,6 +430,48 @@ sau `agc`, ngưỡng 0,5, trạng thái vào buộc chung lưới với trạng 
   nhưng 4 869 µs một lượt, chậm hơn. `enc.0` thẳng hàng vẫn 1 452 µs (1,6 chu kỳ một phép nhân-cộng như khi không thẳng
   hàng), `Pad` thêm 152 µs: giới hạn là kernel 1 × 3 int16 của esp-dl, không phải độ thẳng hàng. Bỏ bản vá.
 
+**Bậc 3 trên `minmax`, mô phỏng khớp chip** (run như trên, 40 phiên `val`, 320 mẩu; float 0,6% không chạm, 89,7% một
+mình đủ tiếng):
+
+| Hàng | Bảng | Không chạm | Một mình, đủ tiếng | Lệch xác suất, trung bình | Đổi quyết định |
+|---|---|---|---|---|---|
+| int16 trên 2 / 4 / 8 / 16 op xếp đầu | 32 | 1,6 / 0 / 0 / 0% | 82,2 / 81,3 / 76,6 / 76,6% | 0,13–0,15 | 10–12% |
+| mọi op int16 | 32 | 0,3% | 87,8% | 0,0032 | 0,27% |
+| mọi op int16 | 16 / 8 / 4 / 2 / 1 | 0,6% | 88,4% | 0,0026 / 0,0024 / 0,0023 / 0,0023 / 0,0022 | 0,25–0,21% |
+| `ih`, `hh` W8A16 | 32 / 16 / 8 | 0,6% | 90,9 / 90,0 / 90,3% | 0,0047 / 0,0043 / 0,0042 | 0,39–0,32% |
+
+- Bảng mịn hơn chỉ bớt chút lệch xác suất; thước cửa sổ đứng yên. Phần lệch còn lại không ở bảng.
+- Trên 320 mẩu, một điểm của cửa là ba mẩu: các hàng cách nhau vài mẩu, W8A16 còn cao hơn float. `make vad-confirm` chấm
+  lại trên cả 198 phiên `val` (1 583 mẩu; float 0,32% không chạm, 83,39% một mình đủ tiếng): mọi op int16 bảng 16 ra
+  0,32% và 83,20%, kém float 0,19 điểm, qua cửa; `ih`, `hh` W8A16 bảng 16 ra 0,38% và 83,70%, lệch 0,0048, qua cửa.
+- Thử W8A16 thêm cho phần mã hoá (bảng 32, 40 phiên): thêm `enc.0` ra 0,6% và 90,6%, lệch 0,0073; thêm cả `enc.3`
+  0,9% và 89,1%, lệch 0,0113; thêm cả `enc.1` 2,5% và 87,5%, lệch 0,043, trượt. `enc.0`, 99 KB trọng số, chịu được
+  trọng số 8 bit; thành hàng `lstm_enc0` của thang.
+
+**Op riêng `LstmCell`** (KẾ HOẠCH §3.14 bước 2.5, bản vá `lstm_cell`): thay `Transpose`, `Reshape`, hai `Gemm` W8A16,
+`Add`, `Split`, sáu bảng, ba `Mul`, `Add`, `Relu` và `Gemm` đầu ra bằng một op. Hai tích ma trận–vectơ chạy nhân
+`gemv_w8a16` trên khối 16 KB trọng số, nạp trước hai khối sau vào dcache; phần còn lại bằng C vô hướng. Trên máy tính,
+bản tham chiếu số nguyên của op trùng giá trị ESP-PPQ lưu cho `model->test()` ở cả `p`, `h_next`, `c_next`. Hàng đo
+giờ với `ih`, `hh` và `enc.0` ở W8A16 trên board C:
+
+| Phép thử | Kết quả |
+|---|---|
+| `model->test()` của đồ thị và hai bản cắt | khớp |
+| 64 lượt, trạng thái của board đưa ngược | lệch 0 bước; mỗi lượt từ trạng thái 0 lệch tới 38 595 (đối chứng âm) |
+| Giờ một lượt 32 ms | 3 698 µs trung bình, 3 727 µs đỉnh; dựng 19 ms; PSRAM 21 504 B, RAM nội 0 B |
+| Giờ từng module | `enc.0` 877 µs (W8A16, từ 1 452), `enc.1` 613, `enc.2` 228, `enc.3` 224, `LstmCell` 1 818 µs (thay ~2 210) |
+
+| Bước | Một lượt 32 ms |
+|---|---|
+| Mọi op int16, khớp từng số nguyên | 6 092 µs |
+| `ih`, `hh` W8A16 | 4 622 µs |
+| `enc.0` W8A16 và `LstmCell` | 3 698 µs, −39% |
+
+- `LstmCell` 1 818 µs, trong đó hai tích 1 608 µs theo dòng đo giờ của `make ai-kernels` (1 656 µs không nạp trước:
+  đọc PSRAM sát trần ~80 MB/s, nạp trước chỉ lợi 3%), ~210 µs các bước từng phần tử bằng C.
+- Còn lại, mỗi thứ vài phần trăm: `enc.0` W8A16 chạy kernel không thẳng hàng của esp-dl (129 kênh vào), chậm hơn trần
+  đọc 50 KB của nó; các bước từng phần tử của `LstmCell` bằng PIE và đệm trong RAM nội.
+
 ## 10. VADNet của ESP-SR trên board C (E9-T14, đo 14/12)
 
 App `espsr_compare` với job `VADNET` (`vadnet1_medium` của esp-sr 2.5.5, `esp_vadn_iface`), nạp tạm lên board C; tiếng gửi qua
