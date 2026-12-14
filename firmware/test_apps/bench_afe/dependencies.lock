@@ -90,6 +90,16 @@ dependencies:
     - esp32c61
     - esp32h4
     version: 1.0.2
+  espressif/mdns:
+    component_hash: 2fa43caa78cc170842255bc7bf71f306bc815cae12e9496bfb12372423019ac7
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.15.1
   espressif/mqtt:
     component_hash: fb18bc3b65aa8c94693a9811ffc322cca8a65d92d5ec84983d3e385080e3969c
     dependencies:
@@ -120,9 +130,10 @@ direct_dependencies:
 - espressif/esp-dl
 - espressif/esp32-camera
 - espressif/esp_new_jpeg
+- espressif/mdns
 - espressif/mqtt
 - idf
 - joltwallet/littlefs
-manifest_hash: 6f5a5e7578cf127fe39e8d3eac0fe84cbac5967fa3f34f237e8b7bcf60c9ba19
+manifest_hash: c4b8d18bd754ea3731f60466163517eec582eca0748bd67d9b9cdfb19e0c9072
 target: esp32s3
 version: 3.0.0
