@@ -303,6 +303,27 @@ pitch-same-int8: ## Step 2.4: model.py's network now and at AGAINST, quantised a
 
 SPEED_LOG_pitch = $(UNIT_APP)/build_pitch/unit.log
 SPEED_ESPDL_pitch = ml/$(RUN)/int8/timing/pitch.espdl
+SPEED_LOG_vad = $(UNIT_APP)/build_vad/unit.log
+SPEED_ESPDL_vad = ml/$(RUN)/int8/timing/vad.espdl
+
+##@ Vad: Silero VAD on the chip (KEHOACH 3.10)
+
+VAD_QUANT = $(ML_CPU) --extra train --extra espdl --extra silero python -m srpipe.tasks.vad.quant
+.PHONY: vad-import vad-ptq vad-mixed vad-timing vad-same-int8
+vad-import: ## silero-vad's pinned 16 kHz ONNX as a run under ml/artifacts/vad/runs, front end and rewrite held to onnxruntime
+	$(VAD_QUANT) import
+
+vad-ptq: ## Rung 2: each calibration of configs/models/vad.yaml against float into <run>/int8/<input>/: RUN=<run> [INPUT=pre_agc|post_agc] [WORKERS=4]
+	$(VAD_QUANT) ptq $(RUN) $(if $(INPUT),--input $(INPUT)) $(if $(WORKERS),--workers $(WORKERS))
+
+vad-mixed: ## Rung 3: int16 on the worst operations of one calibration's graph: RUN=<run> CALIB=<calibration> [INPUT=] [WORKERS=4]
+	$(VAD_QUANT) mixed $(RUN) --calibration $(CALIB) $(if $(INPUT),--input $(INPUT)) $(if $(WORKERS),--workers $(WORKERS))
+
+vad-timing: ## Step 2.1 of KEHOACH 3.14's procedure: the timing row into <run>/int8/timing/: RUN=<run> [WORKERS=4]
+	$(VAD_QUANT) timing $(RUN) $(if $(WORKERS),--workers $(WORKERS))
+
+vad-same-int8: ## Step 2.4: model.py's network now and at AGAINST, quantised alike, same integers: RUN=<run> [AGAINST=HEAD] [CALIB=kl]
+	$(VAD_QUANT) same-int8 $(RUN) --against $(or $(AGAINST),HEAD) $(if $(CALIB),--calibration $(CALIB))
 
 ##@ Detect: YOLO26 from a server's package (KEHOACH 3.18)
 
@@ -886,6 +907,26 @@ ai-unit-pitch: ## Run the pitch build of the ai_engine suite on board B: RUN=<ru
 	  { pytest pytest_unit.py $(ON_BOARD) --build-dir build_pitch -s; echo $$? > build_pitch/unit.status; } 2>&1 \
 	    | tee build_pitch/unit.log; \
 	  exit $$(cat build_pitch/unit.status 2>/dev/null || echo 1)
+
+unit_offset = $(shell awk -F, '$$1 ~ /^$(1) *$$/ {gsub(/ /, "", $$4); print $$4}' $(UNIT_PARTITIONS))
+# Board C has no reset line: the app and the model image go in one loader session, then pytest only reads its port.
+ai-unit-vad: ## Hold a row of the vad ladder to ESP-PPQ on board B: model->test() of the graph and its cuts, then chunks streamed with the state fed back, timed: RUN=<run> ROW=<input>/<row>|timing [CUTS=<n>] [CHUNKS=<n>] [BOARD=C]
+	$(ML_CPU) --extra train --extra espdl --extra silero python -m srpipe.tasks.vad.probe --run $(RUN) --row $(ROW) \
+	  $(if $(CUTS),--cuts $(CUTS)) $(if $(CHUNKS),--chunks $(CHUNKS))
+	@$(call fresh_sdkconfig,$(UNIT_APP)/build_vad/sdkconfig,$(call app_defaults,$(UNIT_APP)))
+	cd $(UNIT_APP) && idf.py -B build_vad -D SDKCONFIG=build_vad/sdkconfig -D UNIT_PROFILE=vad build
+ifeq ($(BOARD),C)
+	@echo "$(BOARD_C_LOADER)"
+	cd $(UNIT_APP)/build_vad && for try in $$(seq $(LOADER_TRIES)); do \
+	  python -m esptool --chip esp32s3 --port "$(PORT)" --baud $(FLASH_BAUD) \
+	  --before no-reset --after watchdog-reset --connect-attempts $(LOADER_ATTEMPTS) \
+	  write-flash --skip-flashed $$(sed -n 1p flash_args) $$(sed 1d flash_args | grep -v -e ota_data -e storage) \
+	  $(call unit_offset,models_1) ../main/probe/vad_models.bin && exit 0; done; exit 1
+	cd $(UNIT_APP) && pytest pytest_unit.py $(ON_RUNNING_BOARD) -s 2>&1 | tee build_vad/unit.log
+else
+	cd $(UNIT_APP) && $(WRITE_PART) models_1 --input main/probe/vad_models.bin && \
+	  pytest pytest_unit.py $(ON_BOARD) --build-dir build_vad -s 2>&1 | tee build_vad/unit.log
+endif
 
 # The pictures and expectations come from the lock's detect row, ESP-PPQ simulating it on the CPU; the good image goes
 # to models_0, the one with a flipped .espdl byte to voice, the pictures to models_1 (KEHOACH 3.18 step 5). TAPS adds

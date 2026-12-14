@@ -1,0 +1,29 @@
+# Silero VAD on the chip (KEHOACH 3.10): python -m srpipe.tasks.vad.quant import | timing | ptq | mixed | same-int8
+source:                            # make vad-import: the network as the silero extra of pyproject.toml ships it
+  package: silero_vad
+  version: "6.3"
+  file: data/silero_vad_16k_op15.onnx
+  sha256: 59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b
+rewrite_rtol: 1.0e-4               # largest gap of model.py's step to onnxruntime's, on probability and state
+rewrite_chunks: 300                # chunks of the deterministic test signal the gap is taken over
+esp_ppq_patches: []                # srpipe.compress.quant.esp_ppq_patches around this branch's quantisation and export
+quant:                             # make vad-ptq, vad-mixed RUN=: rungs 2 and 3 of KEHOACH 3.14 on the step graph
+  build: v9                        # processed/command/<build>: its train and val sessions, simulated again
+  input: post_agc                  # pre_agc: the clean samples with the agc's gain taken back out; post_agc: as given
+  threshold:                       # speech from this probability, held vad.hangover_ms like dsp_afe (afe/vad.md 8)
+    pre_agc: 0.3
+    post_agc: 0.5
+  seed: 20261214
+  calib_sessions: 8                # train sessions ESP-PPQ calibrates on, drawn with the seed
+  calib_every: 4                   # every k-th chunk of a calibration session; the float state runs through all
+  rows_sessions: 40                # val sessions each row streams against float, drawn with the seed
+  calibrations: [kl, percentile, minmax, mse]   # rung 2, one row each, in this order
+  int16_tops: [2, 4, 8, 16]        # rung 3: a row with int16 on the k worst operations of the chosen calibration
+  late_hops: 15                    # a window lost the end of speech when the talker spoke more hops after it
+  long_s: 12.0                     # windows longer than this, train.max_s of the command run
+  gate_whole_points: 1.0           # a row passes within this of float on clips alone and whole, in points
+  gate_missed_points: 0.5          # and within this of float on clips no utterance reaches, in points
+  check_chunks: 64                 # make vad-same-int8: calibration and val chunks each net is held to
+probe:                             # step 2: one row's step graph on the board over chunks of a val session
+  chunks: 64                       # calls streamed, the state fed back
+  cuts: 4                          # copies of the graph cut at tensors spread over its ops, each model->test()ed

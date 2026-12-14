@@ -1,0 +1,437 @@
+"""Silero VAD on the chip path of KEHOACH 3.10 and 3.14, along pitch's: import writes the pinned ONNX as a run with
+model.py and dsp/spec/silero_front held to onnxruntime; ptq quantises the network under each calibration of rung 2,
+mixed puts rung 3's int16 on the worst operations of one; every row streams val sessions of the command build
+simulated again, its state fed back, cut as the board cuts (measurements/afe/vad.md section 8) and held to float in
+<run>/int8/<input>/ladder.yaml; timing and same-int8 are the speed loop's hooks.
+Run: python -m srpipe.tasks.vad.quant import | timing <run> | ptq <run> | mixed <run> | same-int8 <run>"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import shutil
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import numpy as np
+import torch
+import yaml
+
+from srpipe.compress.quant import esp_ppq_patches, export_espdl, mixed_espdl, ptq_espdl
+from srpipe.core import run_dir, splits
+from srpipe.core.audio_io import to_float
+from srpipe.core.config import CONFIGS, ML_ROOT, data_paths, int8_dir, load_yaml
+from srpipe.dsp.afe import vad as afe_vad
+from srpipe.dsp.spec import silero_front
+from srpipe.generated import afe, grid
+from srpipe.metrics.vad import with_hangover
+from srpipe.scenes import device
+from srpipe.tasks.vad import BRANCH, model
+
+CONFIG = CONFIGS / "models" / "vad.yaml"
+LADDER = BRANCH
+MODEL_FILE = "model.onnx"
+INT8_DIR, GRAPH_FILE, LADDER_FILE = int8_dir(), "graph.native", "ladder.yaml"
+SESSIONS_DIR, SESSIONS_MANIFEST = "sessions", "manifest.yaml"
+CALIB, ROWS = "calib", "rows"
+STREAMS = {CALIB: 1, ROWS: 2}  # rng streams of the drawn sessions, beside the seed
+INPUTS = ("pre_agc", "post_agc")
+HOP = grid.HOP_SAMPLES
+HOP_S = HOP / grid.SAMPLE_RATE_HZ
+HOPS_PER_CHUNK = silero_front.CHUNK_SAMPLES // HOP
+HANG_HOPS = afe_vad.hangover_hops(afe.VAD_HANGOVER_MS)
+SAMPLE_RATE = np.array(grid.SAMPLE_RATE_HZ, dtype=np.int64)
+_sim: dict = {}
+
+
+@dataclass(frozen=True)
+class Session:
+    """A session simulated again: the chain's clean int16 samples, the agc's gain a hop, the talker's own vad a hop,
+    each clip's [first, stop) output hops and the pool its noise came from."""
+
+    clean: np.ndarray
+    gain_db: np.ndarray
+    heard: np.ndarray
+    clip_hops: list[tuple[int, int]]
+    pool: str
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def source_file(cfg: dict) -> Path:
+    import silero_vad
+
+    return Path(silero_vad.__file__).parent / cfg["source"]["file"]
+
+
+def test_signal(chunks: int) -> np.ndarray:
+    """A deterministic stream for the rewrite check: a voiced glide with harmonics in bursts, light noise between."""
+    rng = np.random.default_rng(0)
+    t = np.arange(chunks * silero_front.CHUNK_SAMPLES) / grid.SAMPLE_RATE_HZ
+    phase = 2.0 * np.pi * np.cumsum(140.0 + 60.0 * np.sin(2.0 * np.pi * 0.4 * t)) / grid.SAMPLE_RATE_HZ
+    voiced = (np.sin(phase) + 0.5 * np.sin(2 * phase) + 0.25 * np.sin(3 * phase)) * (t % 1.5 < 0.9)
+    return (0.1 * voiced + rng.normal(0.0, 0.005, t.size)).astype(np.float32)
+
+
+def rewrite_gap(onnx_file: Path, chunks: int) -> float:
+    """Largest gap of the front end and model.py's network to onnxruntime on Silero's own graph, over the speech
+    probability and both states of every chunk of test_signal, the state carried on both sides."""
+    import onnxruntime
+
+    sess = onnxruntime.InferenceSession(str(onnx_file), providers=["CPUExecutionProvider"])
+    net, front = model.load(onnx_file), silero_front.Front(model.window(onnx_file))
+    x = test_signal(chunks)
+    state = np.zeros((2, 1, model.HIDDEN), np.float32)
+    context = np.zeros((1, silero_front.CONTEXT_SAMPLES), np.float32)
+    h, c = (torch.from_numpy(s) for s in model.zero_state())
+    gap = 0.0
+    with torch.no_grad():
+        for k in range(chunks):
+            chunk = x[k * silero_front.CHUNK_SAMPLES : (k + 1) * silero_front.CHUNK_SAMPLES]
+            heard = np.concatenate([context, chunk[None]], axis=1)
+            want, state = sess.run(None, {"input": heard, "state": state, "sr": SAMPLE_RATE})
+            context = heard[:, -silero_front.CONTEXT_SAMPLES :]
+            p, h, c = net(torch.from_numpy(model.as_input(front.step(chunk))), h, c)
+            gaps = [abs(float(p) - float(want.reshape(-1)[0]))]
+            gaps += [float(np.abs(h.numpy() - state[0]).max()), float(np.abs(c.numpy() - state[1]).max())]
+            gap = max(gap, *gaps)
+    return gap
+
+
+def import_run(cfg: dict) -> Path:
+    """artifacts/vad/runs/<run>/ holding silero-vad's 16 kHz ONNX at its pin; refused when the installed file is
+    another, or when the front end and rewrite stray from onnxruntime by more than rewrite_rtol."""
+    found = source_file(cfg)
+    if (digest := sha256(found)) != cfg["source"]["sha256"]:
+        raise ValueError(f"{found}: sha256 {digest}, the pin is {cfg['source']['sha256']}")
+    run = run_dir.create_run_dir(ML_ROOT / "artifacts", BRANCH, cfg)
+    shutil.copyfile(found, run / MODEL_FILE)
+    if (gap := rewrite_gap(run / MODEL_FILE, cfg["rewrite_chunks"])) > cfg["rewrite_rtol"]:
+        raise ValueError(f"{run}: the rewrite strays {gap:.3g} from onnxruntime, over {cfg['rewrite_rtol']}")
+    return run
+
+
+def _init(built: dict, paths: dict) -> None:
+    from srpipe.tasks.command.ctc.tone_flip import simulation
+
+    _sim["sim"] = simulation(built, paths, with_pitch=False)
+
+
+def _simulate(job: tuple[int, list]) -> tuple[int, dict]:
+    k, rows = job
+    sim = _sim["sim"]
+    captured, spans, draws, heard = device.simulate_session(
+        sim.cfg, k, rows, sim.bank, sim.mics, sim.pools, sim.readers, sim.floor, sim.speeds
+    )
+    clean, figures, _ = device.listen(captured, replace(sim.chain_cfg, agc_start_db=draws.get("agc_start_db")), sim.mel)
+    clips = [(a // HOP + device.CHAIN_LAG_HOPS, -(-b // HOP) + device.CHAIN_LAG_HOPS) for a, b in spans]
+    pool = (draws.get("noise") or {}).get("pool", "none")
+    return k, {"clean": clean, "gain_db": figures[:, 2].copy(), "heard": heard, "clips": np.array(clips), "pool": pool}
+
+
+def drawn_sessions(cfg: dict, run: Path, paths: dict, kind: str, workers: int) -> list[Session]:
+    """quant.calib_sessions train or quant.rows_sessions val sessions of the command build, drawn with the seed and
+    simulated again on the chain SRPIPE_NS names, kept under <run>/sessions/<kind>/ and read back while its manifest
+    still holds."""
+    q = cfg["quant"]
+    folder = paths["processed"] / "command" / q["build"]
+    files = sorted(p.name for p in folder.glob("train*") if p.is_dir()) if kind == CALIB else ["val"]
+    count = q["calib_sessions"] if kind == CALIB else q["rows_sessions"]
+    keep = run / SESSIONS_DIR / kind
+    want = {"build": q["build"], "files": files, "seed": q["seed"], "count": count} | device.heard_ns()
+    if (keep / SESSIONS_MANIFEST).is_file() and yaml.safe_load((keep / SESSIONS_MANIFEST).read_text()) == want:
+        return [_read_session(p) for p in sorted(keep.glob("s*.npz"))]
+    built_of, all_sessions = {}, []
+    for name in files:
+        built_of[name] = yaml.safe_load((folder / name / "manifest.yaml").read_text(encoding="utf-8"))
+        rows = splits.read_split(paths["splits"] / "command" / q["build"] / f"{name}.txt") * built_of[name]["repeats"]
+        per = built_of[name]["config"]["session"]["items"]
+        all_sessions += [(name, k, rows[i : i + per]) for k, i in enumerate(range(0, len(rows), per))]
+    rng = np.random.default_rng([q["seed"], STREAMS[kind]])
+    picked = [all_sessions[j] for j in sorted(rng.choice(len(all_sessions), count, replace=False))]
+    shutil.rmtree(keep, ignore_errors=True)
+    keep.mkdir(parents=True)
+    for name in files:
+        jobs = [(k, rows) for n, k, rows in picked if n == name]
+        if not jobs:
+            continue
+        with ProcessPoolExecutor(workers, initializer=_init, initargs=(built_of[name], paths)) as pool:
+            for k, d in pool.map(_simulate, jobs):
+                np.savez(keep / f"s_{name}_{k:05d}.npz", **d)
+    (keep / SESSIONS_MANIFEST).write_text(yaml.safe_dump(want, sort_keys=False), encoding="utf-8")
+    return [_read_session(p) for p in sorted(keep.glob("s*.npz"))]
+
+
+def _read_session(path: Path) -> Session:
+    d = np.load(path)
+    clips = [(int(a), int(b)) for a, b in d["clips"]]
+    return Session(d["clean"], d["gain_db"], d["heard"].astype(bool), clips, str(d["pool"]))
+
+
+def heard_samples(session: Session, kind: str) -> np.ndarray:
+    """What the network reads of a session: its clean samples as floats, with the agc's gain of each hop taken back
+    out for pre_agc."""
+    x = to_float(session.clean)
+    if kind == "post_agc":
+        return x
+    gain = np.repeat(np.float32(10.0) ** (session.gain_db.astype(np.float32) / np.float32(20.0)), HOP)
+    n = min(len(x), len(gain))
+    return (x[:n] / gain[:n]).astype(np.float32)
+
+
+def per_hop(chunk_values: np.ndarray, hops: int) -> np.ndarray:
+    """A value a chunk spread over the hops it covers, zero past the last whole chunk."""
+    v = np.repeat(np.asarray(chunk_values, dtype=np.float32), HOPS_PER_CHUNK)
+    return np.pad(v, (0, max(0, hops - len(v))))[:hops]
+
+
+def calibration(net: model.SileroBody, mags: list[np.ndarray], every: int) -> list[tuple[torch.Tensor, ...]]:
+    """Every every-th chunk of each session as (magnitudes, h, c), the float state carried through every chunk."""
+    calib = []
+    with torch.no_grad():
+        for session in mags:
+            h, c = (torch.from_numpy(s) for s in model.zero_state())
+            for k, m in enumerate(session):
+                x = torch.from_numpy(model.as_input(m))
+                if k % every == 0:
+                    calib.append((x, h, c))
+                _, h, c = net(x, h, c)
+    return calib
+
+
+def quantise(net: model.SileroBody, calib: list[tuple[torch.Tensor, ...]], work: Path, rungs: dict, patches: list):
+    """The step graph quantised under rungs, refused when a state goes in at another exponent than it comes out at:
+    the board feeds each state's int8 back unchanged."""
+    with esp_ppq_patches.applied(patches):
+        graph = ptq_espdl.quantize_named(net, calib, work, rungs, model.INPUTS, model.OUTPUTS)
+    ins, outs = ptq_espdl.ports_of(graph)
+    if [p.name for p in ins] != model.INPUTS or [p.name for p in outs] != model.OUTPUTS:
+        raise ValueError(f"ESP-PPQ kept ports {ins} and {outs}")
+    for into, out in zip(ins[1:], outs[1:], strict=True):
+        if into.exponent != out.exponent:
+            raise ValueError(f"{into.name} goes in at 2^{into.exponent} and out at 2^{out.exponent}")
+    return graph
+
+
+def simulated(sim: ptq_espdl.Simulator, mags: np.ndarray) -> np.ndarray:
+    """The quantised speech probability of each chunk, the quantised state fed back from zero."""
+    h, c = model.zero_state()
+    out = np.empty(len(mags), dtype=np.float32)
+    for k, m in enumerate(mags):
+        p, h, c = sim.run(model.as_input(m), h, c)
+        out[k] = float(p.reshape(-1)[0])
+    return out
+
+
+def window_figures(sessions: list[Session], decisions: list[np.ndarray], q: dict) -> dict:
+    """The board's windows cut on each session's decisions, against the talker's own vad (afe/vad.md section 8):
+    shares of clips no utterance reaches, of windows losing over quant.late_hops of speech at their end, of clips lost
+    to a window of several, windows over quant.long_s, windows with listen's whole lead, and clips alone and whole."""
+    clips = missed = windows = late = merged = long = lead = whole = 0
+    for s, vad in zip(sessions, decisions, strict=True):
+        found, lost = device.listen_windows(s.clip_hops, vad)
+        clips += len(s.clip_hops)
+        missed += len(lost)
+        for w in found:
+            windows += 1
+            merged += len(w.clips) - 1
+            long += (w.end + 1 - w.start) * HOP_S > q["long_s"]
+            lead += w.first_vad - w.start >= device.UTTERANCE_LEAD_HOPS
+            first = min(s.clip_hops[k][0] for k in w.clips)
+            stop = min(max(s.clip_hops[k][1] for k in w.clips), len(s.heard))
+            after = int(s.heard[w.end + 1 : stop].sum()) if w.end + 1 < stop else 0
+            before = int(s.heard[first : w.start].sum()) if first < w.start else 0
+            late += after > q["late_hops"]
+            whole += len(w.clips) == 1 and after <= q["late_hops"] and before == 0
+    w = max(windows, 1)
+    return {
+        "clips": clips,
+        "missed": missed / clips,
+        "late": late / w,
+        "merged": merged / clips,
+        "long": long,
+        "lead": lead / w,
+        "whole": whole / clips,
+    }
+
+
+def decided(sessions: list[Session], probs: list[np.ndarray], threshold: float) -> list[np.ndarray]:
+    return [
+        with_hangover(per_hop(p, len(s.heard)) >= threshold, HANG_HOPS) for s, p in zip(sessions, probs, strict=True)
+    ]
+
+
+def gap_figures(want: list[np.ndarray], got: list[np.ndarray], threshold: float) -> dict:
+    a, b = np.concatenate(want), np.concatenate(got)
+    d = np.abs(a - b)
+    return {
+        "gap_mean": float(d.mean()),
+        "gap_p95": float(np.percentile(d, 95)),
+        "flips": float(np.mean((a >= threshold) != (b >= threshold))),
+    }
+
+
+def passes(float_figures: dict, row_figures: dict, q: dict) -> bool:
+    whole = 100.0 * (float_figures["whole"] - row_figures["whole"])
+    missed = 100.0 * (row_figures["missed"] - float_figures["missed"])
+    return whole <= q["gate_whole_points"] and missed <= q["gate_missed_points"]
+
+
+class Ladder:
+    """The rows of one input: the network, its float figures and the val sessions every row streams, under
+    <run>/int8/<input>/."""
+
+    def __init__(self, cfg: dict, run: Path, paths: dict, kind: str, workers: int) -> None:
+        if kind not in INPUTS:
+            raise ValueError(f"input {kind}, the branch reads one of {INPUTS}")
+        self.cfg, self.q, self.kind = cfg, cfg["quant"], kind
+        self.threshold = float(self.q["threshold"][kind])
+        self.net = model.load(run / MODEL_FILE)
+        window = model.window(run / MODEL_FILE)
+        self.calib_mags = [
+            silero_front.stream(heard_samples(s, kind), window) for s in drawn_sessions(cfg, run, paths, CALIB, workers)
+        ]
+        self.sessions = drawn_sessions(cfg, run, paths, ROWS, workers)
+        self.row_mags = [silero_front.stream(heard_samples(s, kind), window) for s in self.sessions]
+        self.want = [model.stream(self.net, m) for m in self.row_mags]
+        self.float_figures = window_figures(self.sessions, decided(self.sessions, self.want, self.threshold), self.q)
+        self.folder = run / INT8_DIR / kind
+        self.path = self.folder / LADDER_FILE
+
+    def calib(self) -> list[tuple[torch.Tensor, ...]]:
+        return calibration(self.net, self.calib_mags, self.q["calib_every"])
+
+    def row(self, name: str, rungs: dict, calib: list[tuple[torch.Tensor, ...]]) -> dict:
+        """One row quantised, kept at <input>/<name>/graph.native, streamed over the val sessions and written."""
+        work = self.folder / name
+        graph = quantise(self.net, calib, work, rungs, self.cfg["esp_ppq_patches"])
+        export_espdl.save_native(graph, work / GRAPH_FILE)
+        sim = ptq_espdl.Simulator(graph, self.cfg["esp_ppq_patches"])
+        got = [simulated(sim, m) for m in self.row_mags]
+        figures = window_figures(self.sessions, decided(self.sessions, got, self.threshold), self.q)
+        row = {"rungs": {k: rungs[k] for k in ("calibration", "int16_ops")}, **figures}
+        row |= gap_figures(self.want, got, self.threshold) | {"passes": passes(self.float_figures, figures, self.q)}
+        ladder = yaml.safe_load(self.path.read_text(encoding="utf-8")) if self.path.is_file() else {}
+        ladder |= {
+            "input": self.kind,
+            "threshold": self.threshold,
+            "sessions": len(self.sessions),
+            "calib_chunks": len(calib),
+            "float": self.float_figures,
+            "rows": ladder.get("rows", {}) | {name: row},
+        } | device.heard_ns()
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(yaml.safe_dump(ladder, sort_keys=False), encoding="utf-8")
+        print(name, row, flush=True)
+        return row
+
+
+def ptq(cfg: dict, run: Path, paths: dict, kind: str, calibrations: list[str] | None, workers: int) -> Path:
+    """Rung 2: each of calibrations, by default all of quant.calibrations, a row of <run>/int8/<input>/ladder.yaml."""
+    unknown = sorted(set(calibrations or []) - set(cfg["quant"]["calibrations"]))
+    if unknown:
+        raise ValueError(f"{unknown} are not among quant.calibrations {cfg['quant']['calibrations']}")
+    ladder = Ladder(cfg, run, paths, kind, workers)
+    calib = ladder.calib()
+    for calibration in calibrations or cfg["quant"]["calibrations"]:
+        ladder.row(calibration, ptq_espdl.ladder(LADDER) | {"calibration": calibration}, calib)
+    return ladder.path
+
+
+def mixed(cfg: dict, run: Path, paths: dict, kind: str, calibration: str, workers: int) -> Path:
+    """Rung 3 on calibration's graph: a row int16_top<k> for each k of quant.int16_tops, int16 on the k operations
+    ESP-PPQ's per-layer error ranks worst."""
+    ladder = Ladder(cfg, run, paths, kind, workers)
+    calib = ladder.calib()
+    graph = export_espdl.load_native(ladder.folder / calibration / GRAPH_FILE)
+    ranked = mixed_espdl.ranked_layers(graph, [list(t) for t in calib])
+    print("ranked", ranked, flush=True)
+    for name, ops in mixed_espdl.int16_rows(ranked, cfg["quant"]["int16_tops"]).items():
+        rungs = ptq_espdl.ladder(LADDER) | {"calibration": calibration, "int16_ops": ops}
+        ladder.row(f"{calibration}_{name}", rungs, calib)
+    return ladder.path
+
+
+def timing(cfg: dict, run: Path, paths: dict, workers: int) -> Path:
+    """<run>/int8/timing/graph.native: the network quantised under quant.yaml's timing rungs on the ladder's
+    calibration, quick to make, its time on the chip the ladder's own (KEHOACH 3.14 step 2.1)."""
+    ladder = Ladder(cfg, run, paths, cfg["quant"]["input"], workers)
+    folder = run / INT8_DIR / ptq_espdl.TIMING_ROW
+    graph = quantise(ladder.net, ladder.calib(), folder, ptq_espdl.timing_rungs(LADDER), cfg["esp_ppq_patches"])
+    return export_espdl.save_native(graph, folder / GRAPH_FILE)
+
+
+def same_int8(
+    cfg: dict, run: Path, paths: dict, against: str, calibration: str | None, workers: int
+) -> tuple[int, float] | None:
+    """(off, worst) of ptq_espdl.same_integers for model.py's network as it stands and at commit against, both
+    quantised under the ladder's rungs on quant.check_chunks calibration chunks and compared on as many val chunks;
+    None when model.py is the commit's (KEHOACH 3.14 step 2.4)."""
+    old = ptq_espdl.at_commit(Path(model.__file__), model.__name__, against)
+    if old is None:
+        return None
+    import tempfile
+
+    count = cfg["quant"]["check_chunks"]
+    ladder = Ladder(cfg, run, paths, cfg["quant"]["input"], workers)
+    calib = ladder.calib()[:count]
+    rungs = ptq_espdl.ladder(LADDER) | ({"calibration": calibration} if calibration else {})
+    outs = []
+    for net in (old.load(run / MODEL_FILE), model.load(run / MODEL_FILE)):
+        with tempfile.TemporaryDirectory() as work:
+            graph = quantise(net, calib, Path(work), rungs, cfg["esp_ppq_patches"])
+        sim = ptq_espdl.Simulator(graph, cfg["esp_ppq_patches"])
+        h, c = model.zero_state()
+        flat = []
+        for m in ladder.row_mags[0][:count]:
+            p, h, c = sim.run(model.as_input(m), h, c)
+            flat.append(np.concatenate([p.ravel(), h.ravel(), c.ravel()]))
+        outs.append(np.stack(flat))
+    return int((outs[0] != outs[1]).sum()), float(np.abs(outs[0] - outs[1]).max())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("import", help="silero-vad's pinned 16 kHz ONNX as a run under artifacts/vad/runs")
+    commands = {
+        "ptq": "rung 2: each calibration against float into <run>/int8/<input>/",
+        "mixed": "rung 3: int16 on the worst operations of one calibration's graph",
+        "timing": "the timing row: a quick graph that times the chip as the ladder's rows",
+        "same-int8": "whether a rewrite of the network keeps every integer under the rungs",
+    }
+    for name, text in commands.items():
+        p = sub.add_parser(name, help=text)
+        p.add_argument("run", type=Path, help="a run directory of python -m srpipe.tasks.vad.quant import")
+        p.add_argument("--workers", type=int, default=4, help="processes simulating the drawn sessions")
+        if name in ("ptq", "mixed"):
+            p.add_argument("--input", choices=INPUTS, help="what the network reads; quant.input otherwise")
+        if name == "ptq":
+            p.add_argument("--calibrations", nargs="+", help="only these of quant.calibrations: a ladder goes on")
+        if name in ("mixed", "same-int8"):
+            p.add_argument("--calibration", required=name == "mixed", help="one of quant.calibrations")
+        if name == "same-int8":
+            p.add_argument("--against", default="HEAD", help="the commit whose network code the edited one is held to")
+    args = parser.parse_args(argv)
+    cfg = load_yaml(CONFIG)
+    if args.command == "import":
+        print(import_run(cfg))
+        return 0
+    paths = data_paths()
+    if args.command == "ptq":
+        print(ptq(cfg, args.run, paths, args.input or cfg["quant"]["input"], args.calibrations, args.workers))
+    elif args.command == "mixed":
+        print(mixed(cfg, args.run, paths, args.input or cfg["quant"]["input"], args.calibration, args.workers))
+    elif args.command == "timing":
+        print(timing(cfg, args.run, paths, args.workers))
+    else:
+        found = same_int8(cfg, args.run, paths, args.against, args.calibration, args.workers)
+        return ptq_espdl.same_int8_verdict(found, args.against)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

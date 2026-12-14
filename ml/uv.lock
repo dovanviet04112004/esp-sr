@@ -939,6 +939,19 @@ wheels = [
 ]
 
 [[package]]
+name = "silero-vad"
+version = "6.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging" },
+    { name = "torch" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f0/05/a31b79c4a1e4939cb9212b59bb366b1d53715eb0f838163399db6cabc0e3/silero_vad-6.3.tar.gz", hash = "sha256:5f865b6e0dc352a2b8f49626bb5cb58c356d4d17e2dd3557c7c1b285af699a83", size = 25129741, upload-time = "2026-11-23T09:19:48.928Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/45/e4/5b8e7edbd7dd64c56a5f2b6794cef3479a9cf6953cd369386a94e5a45f21/silero_vad-6.3-py3-none-any.whl", hash = "sha256:4ac390372ab796e13051684f3f61bb87e2ee49ed947626285f4d55a19e6a3b90", size = 7169709, upload-time = "2026-11-23T09:19:47.07Z" },
+]
+
+[[package]]
 name = "soundfile"
 version = "0.14.0"
 source = { registry = "https://pypi.org/simple" }
@@ -990,6 +1003,9 @@ espdl = [
 praat = [
     { name = "praat-parselmouth" },
 ]
+silero = [
+    { name = "silero-vad" },
+]
 swiftf0 = [
     { name = "swift-f0" },
 ]
@@ -1024,13 +1040,14 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "requests", specifier = ">=2.32" },
     { name = "scipy", specifier = ">=1.13" },
+    { name = "silero-vad", marker = "extra == 'silero'", specifier = "==6.3" },
     { name = "soundfile", specifier = ">=0.12" },
     { name = "swift-f0", marker = "extra == 'swiftf0'", specifier = "==0.3.0" },
     { name = "torch", marker = "extra == 'train'", specifier = ">=2.4" },
     { name = "torchaudio", marker = "extra == 'train'", specifier = ">=2.4" },
     { name = "zstandard", specifier = ">=0.23" },
 ]
-provides-extras = ["train", "espdl", "detect", "swiftf0", "praat"]
+provides-extras = ["train", "espdl", "detect", "swiftf0", "silero", "praat"]
 
 [package.metadata.requires-dev]
 dev = [
