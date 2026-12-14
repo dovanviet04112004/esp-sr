@@ -21,9 +21,9 @@ extern const uint8_t vad_streams_start[] asm("_binary_vad_streams_bin_start");
 namespace {
 
 constexpr size_t kSectorBytes = 4096;
-constexpr int kToleranceSteps = 1; // one int8 step, as model->test() allows (KEHOACH 3.14)
-constexpr uint32_t kPorts = 6;     // mag, h, c in; p, h_next, c_next out
-constexpr size_t kStateBytesMax = 256;
+constexpr int kToleranceSteps = 1;     // one step, as model->test() allows (KEHOACH 3.14)
+constexpr uint32_t kPorts = 6;         // mag, h, c in; p, h_next, c_next out
+constexpr size_t kStateBytesMax = 256; // 128 values of int16
 constexpr size_t kCutsMax = 8;
 constexpr int64_t kUsPerMs = 1000;
 
@@ -35,10 +35,16 @@ struct StreamsHead {
 };
 struct PortRecord {
     char name[16];
-    uint32_t bytes; // int8 values of the port a chunk
+    uint32_t values; // of the port a chunk
+    uint32_t bits;   // 8 or 16
     int32_t exponent;
 };
-static_assert(sizeof(StreamsHead) == 12 && sizeof(PortRecord) == 24, "vad_streams.bin layout");
+static_assert(sizeof(StreamsHead) == 12 && sizeof(PortRecord) == 28, "vad_streams.bin layout");
+
+size_t bytes_of(const PortRecord &rec)
+{
+    return rec.values * rec.bits / 8;
+}
 
 struct Ports {
     ai::Int8Tensor tensor[kPorts];
@@ -50,18 +56,20 @@ Ports ports_of(ai::EspdlNet &net, const PortRecord *rec)
     for (uint32_t k = 0; k < kPorts; k++) {
         p.tensor[k] = k < kPorts / 2 ? net.input(rec[k].name) : net.output(rec[k].name);
         TEST_ASSERT_NOT_NULL_MESSAGE(p.tensor[k].data, rec[k].name);
-        TEST_ASSERT_EQUAL_MESSAGE(rec[k].bytes, p.tensor[k].elements, rec[k].name);
+        TEST_ASSERT_EQUAL_MESSAGE(rec[k].values, p.tensor[k].elements, rec[k].name);
         TEST_ASSERT_EQUAL_MESSAGE(rec[k].exponent, p.tensor[k].exponent, rec[k].name);
     }
     return p;
 }
 
-int worst_of(const int8_t *a, const int8_t *b, size_t n)
+// The worst step between two ports' values, read as int8 or int16 as the record says.
+int worst_of(const void *a, const void *b, const PortRecord &rec)
 {
     int worst = 0;
-    for (size_t i = 0; i < n; i++) {
-        const int diff = abs(a[i] - b[i]);
-        worst = diff > worst ? diff : worst;
+    for (size_t i = 0; i < rec.values; i++) {
+        const int x = rec.bits == 16 ? static_cast<const int16_t *>(a)[i] : static_cast<const int8_t *>(a)[i];
+        const int y = rec.bits == 16 ? static_cast<const int16_t *>(b)[i] : static_cast<const int8_t *>(b)[i];
+        worst = abs(x - y) > worst ? abs(x - y) : worst;
     }
     return worst;
 }
@@ -75,20 +83,20 @@ struct Drift {
 Drift stream(ai::EspdlNet &net, const Ports &p, const PortRecord *rec, uint32_t chunks, const uint8_t *data,
              bool feed, int64_t *mean_us, int64_t *peak_us)
 {
-    memset(p.tensor[1].data, 0, p.tensor[1].elements);
-    memset(p.tensor[2].data, 0, p.tensor[2].elements);
+    memset(p.tensor[1].data, 0, bytes_of(rec[1]));
+    memset(p.tensor[2].data, 0, bytes_of(rec[2]));
     size_t chunk_bytes = 0;
     for (uint32_t k = 0; k < kPorts; k++) {
-        chunk_bytes += k == 1 || k == 2 ? 0 : rec[k].bytes;
+        chunk_bytes += k == 1 || k == 2 ? 0 : bytes_of(rec[k]);
     }
     chunk_bytes = (chunk_bytes + 3) / 4 * 4;
     Drift drift{0, -1};
     int64_t total_us = 0;
     *peak_us = 0;
     for (uint32_t t = 0; t < chunks; t++) {
-        const int8_t *at = reinterpret_cast<const int8_t *>(data + t * chunk_bytes);
-        memcpy(p.tensor[0].data, at, rec[0].bytes);
-        at += rec[0].bytes;
+        const uint8_t *at = data + t * chunk_bytes;
+        memcpy(p.tensor[0].data, at, bytes_of(rec[0]));
+        at += bytes_of(rec[0]);
         const int64_t started_us = esp_timer_get_time();
         TEST_ASSERT_EQUAL(ESP_OK, net.step());
         const int64_t took_us = esp_timer_get_time() - started_us;
@@ -96,19 +104,19 @@ Drift stream(ai::EspdlNet &net, const Ports &p, const PortRecord *rec, uint32_t 
         *peak_us = took_us > *peak_us ? took_us : *peak_us;
         int worst = 0;
         for (uint32_t k = kPorts / 2; k < kPorts; k++) {
-            const int diff = worst_of(p.tensor[k].data, at, rec[k].bytes);
+            const int diff = worst_of(p.tensor[k].data, at, rec[k]);
             worst = diff > worst ? diff : worst;
-            at += rec[k].bytes;
+            at += bytes_of(rec[k]);
         }
         drift.output = worst > drift.output ? worst : drift.output;
         if (drift.first < 0 && worst > 0) { drift.first = static_cast<int>(t); }
         // esp-dl may reuse a state input it has read for a state output: stage both first.
         static int8_t staged[2 * kStateBytesMax];
         if (feed) {
-            memcpy(staged, p.tensor[4].data, rec[4].bytes);
-            memcpy(staged + kStateBytesMax, p.tensor[5].data, rec[5].bytes);
-            memcpy(p.tensor[1].data, staged, rec[1].bytes);
-            memcpy(p.tensor[2].data, staged + kStateBytesMax, rec[2].bytes);
+            memcpy(staged, p.tensor[4].data, bytes_of(rec[4]));
+            memcpy(staged + kStateBytesMax, p.tensor[5].data, bytes_of(rec[5]));
+            memcpy(p.tensor[1].data, staged, bytes_of(rec[1]));
+            memcpy(p.tensor[2].data, staged + kStateBytesMax, bytes_of(rec[2]));
         }
         // Let IDLE0 run between chunks: seconds of chunks on core 0 trip the task watchdog.
         vTaskDelay(1);
@@ -144,8 +152,10 @@ TEST_CASE("the vad network and its cuts match ESP-PPQ, then stream with the LSTM
     TEST_ASSERT_EQUAL(kPorts, head.ports);
     PortRecord rec[kPorts];
     memcpy(rec, vad_streams_start + sizeof(head), sizeof(rec));
-    TEST_ASSERT_LESS_OR_EQUAL(kStateBytesMax, rec[1].bytes);
-    TEST_ASSERT_LESS_OR_EQUAL(kStateBytesMax, rec[2].bytes);
+    TEST_ASSERT_LESS_OR_EQUAL(kStateBytesMax, bytes_of(rec[1]));
+    TEST_ASSERT_LESS_OR_EQUAL(kStateBytesMax, bytes_of(rec[2]));
+    TEST_ASSERT_EQUAL(rec[1].bits, rec[4].bits);
+    TEST_ASSERT_EQUAL(rec[2].bits, rec[5].bits);
     const uint8_t *data = vad_streams_start + sizeof(head) + sizeof(rec);
 
     model_test("vad");

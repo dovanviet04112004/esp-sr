@@ -16,20 +16,20 @@ from srpipe.compress.quant import esp_ppq_patches, export_espdl, ptq_espdl
 from srpipe.core.config import ML_ROOT, data_paths, load_yaml
 from srpipe.dsp.spec import silero_front
 from srpipe.export import pack_models
-from srpipe.tasks.pitch.probe import stored_ports
+from srpipe.tasks.command.ctc.probe import ESPDL_HEAD_BYTES
 from srpipe.tasks.speaker.probe import cut_points, truncated
 from srpipe.tasks.vad import model, quant
 
 PROBE_DIR = ML_ROOT.parent / "firmware" / "components" / "ai_engine" / "test_apps" / "unit" / "main" / "probe"
 MODELS_FILE, STREAMS_FILE = "vad_models.bin", "vad_streams.bin"
 ENTRY, CUT_ENTRY = "vad", "vad_c{}"
-# Magic, chunks and ports, each port's name, int8 bytes a chunk and exponent (inputs, then outputs), then
-# chunk after chunk the input magnitudes and each output, padded to four bytes.
+# Magic, chunks and ports, each port's name, values, bits and exponent (inputs, then outputs), then chunk after
+# chunk the input magnitudes and each output, little-endian, padded to four bytes.
 HEAD = struct.Struct("<4sII")
 MAGIC = b"SRVD"
-PORT = struct.Struct("<16sIi")
+PORT = struct.Struct("<16sIIi")
 PORT_NAME_BYTES = 16
-# model->test() lets an output sit one int8 step off the value ESP-PPQ stored (KEHOACH 3.14).
+# model->test() lets an output sit one step off the value ESP-PPQ stored (KEHOACH 3.14).
 TEST_STEPS = 1
 
 
@@ -46,12 +46,43 @@ def loudest(mags: np.ndarray, chunks: int) -> slice:
     return slice(start, start + chunks)
 
 
+def stored_values(espdl: Path) -> dict[str, tuple[tuple[int, ...], bytes]]:
+    """Each test input and output ESP-PPQ stored in an .espdl for model->test(): its dims in esp-dl's layout and
+    every byte of its values, int8 or int16."""
+    from esp_ppq.parser.espdl.FlatBuffers.Dl.Model import Model
+
+    graph = Model.GetRootAs(espdl.read_bytes()[ESPDL_HEAD_BYTES:], 0).Graph()
+    tensors = [graph.TestInputsValue(j) for j in range(graph.TestInputsValueLength())]
+    tensors += [graph.TestOutputsValue(j) for j in range(graph.TestOutputsValueLength())]
+    out = {}
+    for t in tensors:
+        raw = b"".join(t.RawData(j).BytesAsNumpy().tobytes() for j in range(t.RawDataLength()))
+        out[t.Name().decode("ascii")] = (tuple(int(d) for d in t.DimsAsNumpy()), raw)
+    return out
+
+
+def port_bits(graph, name: str) -> int:
+    """Bits the int values of a graph input or output take: its first reader's, or its producer's."""
+    if name in graph.inputs:
+        var = graph.inputs[name]
+        reader = var.dest_ops[0]
+        return int(reader.input_quant_config[reader.inputs.index(var)].num_of_bits)
+    var = graph.outputs[name]
+    return int(var.source_op.output_quant_config[var.source_op.outputs.index(var)].num_of_bits)
+
+
+def to_int(x: np.ndarray, exponent: int, bits: int) -> np.ndarray:
+    """x on the grid 2^exponent as int8 or int16 values."""
+    top = 2 ** (bits - 1)
+    return np.clip(np.rint(x / 2.0**exponent), -top, top - 1).astype(np.int8 if bits == 8 else np.int16)
+
+
 def order_within(values: np.ndarray, dims: tuple[int, ...], raw: bytes, steps: int) -> tuple[int, ...] | None:
-    """The order of values' axes in which raw holds them as esp-dl's dims within steps int8 steps, None when none."""
-    stored = np.frombuffer(raw, dtype=np.int8)
+    """The order of values' axes in which raw holds them as esp-dl's dims within steps steps, None when none."""
+    stored = np.frombuffer(raw[: values.nbytes], dtype=values.dtype).astype(np.int32)
     for order in itertools.permutations(range(values.ndim)):
         laid = values.transpose(order)
-        if laid.shape == dims and np.abs(laid.astype(np.int16).ravel() - stored).max(initial=0) <= steps:
+        if laid.shape == dims and np.abs(laid.astype(np.int32).ravel() - stored).max(initial=0) <= steps:
             return order
     return None
 
@@ -65,11 +96,12 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
     ins, outs = ptq_espdl.ports_of(graph)
     if [p.name for p in ins] != model.INPUTS or [p.name for p in outs] != model.OUTPUTS:
         raise ValueError(f"{folder}: ports {ins} and {outs}, the branch's are {model.INPUTS} and {model.OUTPUTS}")
+    bits = {p.name: port_bits(graph, p.name) for p in [*ins, *outs]}
     sim = ptq_espdl.Simulator(graph, patches)
     h, c = model.zero_state()
     fed, got = [], []
     for m in mags:
-        x = ptq_espdl.to_int8(model.as_input(m), ins[0].exponent).astype(np.float32) * np.float32(
+        x = to_int(model.as_input(m), ins[0].exponent, bits[ins[0].name]).astype(np.float32) * np.float32(
             2.0 ** ins[0].exponent
         )
         fed.append((x, h, c))
@@ -78,27 +110,28 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
     first = fed[0]
     with esp_ppq_patches.applied(patches):
         espdl = export_espdl.export(graph, folder / f"{ENTRY}.espdl", test_input=first)
-    stored = {name: (dims, raw) for name, dims, raw in stored_ports(espdl)}
+    stored = stored_values(espdl)
     ports = [*zip(ins, first, strict=True), *zip(outs, got[0], strict=True)]
     orders = {}
     for port, value in ports:
         if port.name not in stored or len(port.name.encode("ascii")) >= PORT_NAME_BYTES:
             raise ValueError(f"{port.name}: not among {list(stored)}, or longer than the field the board reads")
         steps = TEST_STEPS if port in outs else 0
-        orders[port.name] = order_within(ptq_espdl.to_int8(value, port.exponent), *stored[port.name], steps)
+        orders[port.name] = order_within(to_int(value, port.exponent, bits[port.name]), *stored[port.name], steps)
         if orders[port.name] is None:
             raise ValueError(
                 f"{port.name}: ESP-PPQ stored values for model->test() over {steps} steps off the simulation"
             )
     for into, back in zip(ins[1:], outs[1:], strict=True):
-        if into.exponent != back.exponent:
-            raise ValueError(f"{into.name} goes in at 2^{into.exponent} and comes back at 2^{back.exponent}")
+        if into.exponent != back.exponent or bits[into.name] != bits[back.name]:
+            raise ValueError(f"{into.name} goes in on another grid than {back.name} comes back on")
 
     def laid(port, value) -> bytes:
-        return np.ascontiguousarray(ptq_espdl.to_int8(value, port.exponent).transpose(orders[port.name])).tobytes()
+        values = to_int(value, port.exponent, bits[port.name]).transpose(orders[port.name])
+        return np.ascontiguousarray(values).astype(values.dtype.newbyteorder("<")).tobytes()
 
     head = HEAD.pack(MAGIC, len(mags), len(ports))
-    head += b"".join(PORT.pack(p.name.encode("ascii"), len(laid(p, v)), p.exponent) for p, v in ports)
+    head += b"".join(PORT.pack(p.name.encode("ascii"), v.size, bits[p.name], p.exponent) for p, v in ports)
     body = b""
     for (x, _, _), outputs in zip(fed, got, strict=True):
         chunk = laid(ins[0], x) + b"".join(laid(p, v) for p, v in zip(outs, outputs, strict=True))
