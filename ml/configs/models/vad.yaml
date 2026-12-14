@@ -10,6 +10,7 @@ esp_ppq_patches:                   # srpipe.compress.quant.esp_ppq_patches aroun
   - conv_s16_as_espdl              # the encoder's int16 convolutions summed exactly, as QACC sums them
   - gemm_s16_as_espdl              # the LSTM's and the head's int16 Gemms, the same
   - mul_s16_as_espdl               # the LSTM's int16 products exact, rounded once as the chip rounds
+  - lstm_cell                      # the LSTM cell and head as one op (KEHOACH 3.14 step 2.5)
 quant:                             # make vad-ptq, vad-mixed RUN=: rungs 2 and 3 of KEHOACH 3.14 on the step graph
   build: v9                        # processed/command/<build>: its train and val sessions, simulated again
   input: post_agc                  # pre_agc: the clean samples with the agc's gain taken back out; post_agc: as given
@@ -29,7 +30,7 @@ quant:                             # make vad-ptq, vad-mixed RUN=: rungs 2 and 3
     lstm: [/ih/Gemm, /hh/Gemm]
     lstm_enc0: [/ih/Gemm, /hh/Gemm, /enc.0/Conv]
   timing_int16: all                # int16 operations of the timing row: the structure of the row the chip runs
-  timing_w8a16: [/ih/Gemm, /hh/Gemm]   # of those, the timing row's ops over 8-bit weights
+  timing_w8a16: [/ih/Gemm, /hh/Gemm, /enc.0/Conv]   # of those, the timing row's ops over 8-bit weights
   lut_step: 32                     # step of the int16 sigmoid and tanh tables esp-dl runs, as detect's Swish
   lut_steps: [16, 8]               # rung 3: the int16 and W8A16 rows again at these steps; a table: 65536/step+1 int16
   late_hops: 15                    # a window lost the end of speech when the talker spoke more hops after it
