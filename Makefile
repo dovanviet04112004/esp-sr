@@ -3,7 +3,7 @@
 # idf.py and the python that drives board B come from IDF's export.sh. In a terminal that has not sourced it, a goal
 # that needs them runs make once more under it, about 5 s; IDF_LOADED stops a second round if export.sh fails.
 IDF_EXPORT ?= $(HOME)/esp/esp-idf/export.sh
-IDF_GOALS := ai-unit ai-unit-cores ai-unit-gtcrn ai-unit-ulunas ai-unit-ctc ai-unit-pitch ai-unit-rnnt ai-unit-speaker ai-unit-wake bench-board board-c-check bss calib-flash \
+IDF_GOALS := ai-unit ai-unit-cores ai-unit-gtcrn ai-unit-ulunas ai-unit-ctc ai-unit-pitch ai-unit-rnnt ai-unit-speaker ai-unit-vad ai-unit-wake bench-board board-c-check bss calib-flash \
   capture-flash capture-radio-off-flash espsr-compare flash fw-bench fw-bench-flash fw-dev fw-prod listen-unit \
   models-flash monitor nvs-restore nvs-save parity-board product session session-plan storage-flash vision-flash \
   ai-unit-detect ai-kernels recovery recovery-flash signing-key release
