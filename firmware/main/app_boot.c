@@ -96,6 +96,7 @@ static void seed_operating(void)
         {STORAGE_NS_AFE, STORAGE_KEY_AGC_TARGET_DBFS, SYS_STORAGE_I8, lrintf(GEN_AFE_AGC_TARGET_DBFS)},
         {STORAGE_NS_AFE, STORAGE_KEY_VAD_MODE, SYS_STORAGE_U8, GEN_AFE_VAD_AGGRESSIVENESS},
         {STORAGE_NS_AFE, STORAGE_KEY_NS_ENGINE, SYS_STORAGE_U8, GEN_AFE_NS_ENGINE},
+        {STORAGE_NS_AFE, STORAGE_KEY_VAD_ENGINE, SYS_STORAGE_U8, GEN_AFE_VAD_ENGINE},
     };
     const esp_err_t err = sys_storage_seed(APP_SEED_VER, seeds, sizeof(seeds) / sizeof(seeds[0]));
     if (err != ESP_OK) {
@@ -123,6 +124,18 @@ static uint8_t ns_engine(void)
     ESP_LOGW(TAG, "afe/ns_engine %u is neither the floor nor the net, using %d", (unsigned)engine,
              GEN_AFE_NS_ENGINE);
     return GEN_AFE_NS_ENGINE;
+}
+
+static uint8_t vad_engine(void)
+{
+    uint8_t engine = 0;
+    if (sys_storage_get_u8(STORAGE_NS_AFE, STORAGE_KEY_VAD_ENGINE, &engine) != ESP_OK) {
+        return GEN_AFE_VAD_ENGINE;
+    }
+    if (engine <= 1) { return engine; }
+    ESP_LOGW(TAG, "afe/vad_engine %u is neither the GMM nor the net, using %d", (unsigned)engine,
+             GEN_AFE_VAD_ENGINE);
+    return GEN_AFE_VAD_ENGINE;
 }
 
 static uint8_t vad_mode(void)
@@ -257,6 +270,7 @@ static esp_err_t listen_to(const command_set_t *set)
         .syllable_permille = CONFIG_SVC_LISTEN_CMD_SYLLABLE_PERMILLE,
         .wake_permille = CONFIG_SVC_LISTEN_WAKE_PERMILLE,
         .enrol_window_s = CONFIG_SVC_LISTEN_ENROL_WINDOW_S,
+        .vad_engine = vad_engine(),
     };
     (void)sys_storage_get_u16(STORAGE_NS_KWS, STORAGE_KEY_CMD_REJECT, &cfg.reject_permille);
     (void)sys_storage_get_u16(STORAGE_NS_KWS, STORAGE_KEY_CMD_MARGIN, &cfg.margin_permille);

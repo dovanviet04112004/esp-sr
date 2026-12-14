@@ -545,6 +545,16 @@ static bool take_ns_engine(const device_cmd_t *cmd, app_config_save_t *save)
     return true;
 }
 
+static bool take_vad_engine(const device_cmd_t *cmd, app_config_save_t *save)
+{
+    if (cmd->value < 0 || cmd->value > UINT8_MAX || svc_listen_request_vad((uint8_t)cmd->value) != ESP_OK) {
+        return false;
+    }
+    *save = (app_config_save_t){
+        .ns = STORAGE_NS_AFE, .key = STORAGE_KEY_VAD_ENGINE, .value = (uint32_t)cmd->value, .bytes = 1};
+    return true;
+}
+
 static bool take_web_pin(const device_cmd_t *cmd, app_config_save_t *save)
 {
 #if CONFIG_APP_WEB_ENABLE
@@ -592,12 +602,13 @@ static bool take_volume(const app_wiring_t *w, const device_cmd_t *cmd, app_conf
 #endif
 }
 
-// The server and the board's page send the same four keys (KEHOACH 7.3, 10.7).
+// The server and the board's page send the same keys (KEHOACH 7.3, 10.7).
 static void set_config(const app_wiring_t *w, const device_cmd_t *cmd)
 {
     const bool given = cmd->has_key && cmd->has_value;
     app_config_save_t save = {0};
     const bool taken = given && ((strcmp(cmd->key, "afe/ns_engine") == 0 && take_ns_engine(cmd, &save)) ||
+                                 (strcmp(cmd->key, "afe/vad_engine") == 0 && take_vad_engine(cmd, &save)) ||
                                  (strcmp(cmd->key, "web/pin") == 0 && take_web_pin(cmd, &save)) ||
                                  (strcmp(cmd->key, "kws/wake_th") == 0 && take_wake(cmd, &save)) ||
                                  (strcmp(cmd->key, "speak/volume") == 0 && take_volume(w, cmd, &save)));
