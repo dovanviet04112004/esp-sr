@@ -440,7 +440,7 @@
     "configTitle": "Change one NVS value",
     "configLead": "The board applies it and writes NVS without answering. A key or value it does not take shows as an error in the Events card.",
     "configKey": "NVS key",
-    "configKeyHint": "Written area/key. Boards take afe/ns_engine today: 0 the OM-LSA floor, 1 the build's ns net.",
+    "configKeyHint": "Written area/key. Boards take afe/ns_engine today: 0 the OM-LSA floor, 1 the build's ns net; and afe/vad_engine: 0 the GMM cuts commands, 1 the build's vad net.",
     "configKeyInvalid": "Not an area/key: lower case, digits, underscores.",
     "configValue": "Value",
     "configSubmit": "Send",

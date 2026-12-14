@@ -440,7 +440,7 @@
     "configTitle": "Đổi một thông số NVS",
     "configLead": "Board áp dụng rồi ghi NVS, không trả lời. Khoá hay giá trị nó không nhận thì nó báo lỗi ở thẻ Sự kiện.",
     "configKey": "Khoá NVS",
-    "configKeyHint": "Dạng vùng/khoá. Board hiện nhận afe/ns_engine: 0 sàn OM-LSA, 1 mạng ns của bản dựng.",
+    "configKeyHint": "Dạng vùng/khoá. Board hiện nhận afe/ns_engine: 0 sàn OM-LSA, 1 mạng ns của bản dựng; và afe/vad_engine: 0 GMM cắt câu lệnh, 1 mạng vad của bản dựng.",
     "configKeyInvalid": "Khoá chưa đúng dạng vùng/khoá: chữ thường, số, gạch dưới.",
     "configValue": "Giá trị",
     "configSubmit": "Gửi",
