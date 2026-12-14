@@ -113,6 +113,8 @@ ns:
 vad:
   hangover_ms: 240
   aggressiveness: 2                   # seed of NVS afe/vad_mode; agc needs it (docs/measurements/afe/agc.md)
+  engine: 1                           # seed of NVS afe/vad_engine: 0 this GMM cuts the windows, 1 the vad net the build carries
+  net_threshold: 0.5                  # the vad net's speech from this probability, held hangover_ms as this flag (KEHOACH 3.10)
   # WebRTC VAD in float32 (KEHOACH 3.10), its tables as real values; source in firmware/third_party/webrtc_vad.
   # Bands 0-5: 80-250, 250-500, 500-1k, 1-2k, 3-4k, 2-3k Hz; Gaussian tables [gaussian][band]; dB of int16 energy.
   bands: 6
