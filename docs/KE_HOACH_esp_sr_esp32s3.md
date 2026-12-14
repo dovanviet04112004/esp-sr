@@ -618,7 +618,7 @@ ngay trong `dsp_afe` và tự tính công suất từ phổ; các mạng, RNNois
 | `swift_front` `swift_dims` | thuần | `dsp_spec` | front end của SwiftF0: ba STFT 512, 1 024, 2 048 bước 256 thành 128 dải theo bảng `FRONT`; ba chiều cao độ thang Kaldi, nhìn sau 0,4 s (§3.11) | `contracts/listen.yaml` mục `pitch` | **2 367 + 44 µs đo** mỗi bước, nhân 0 (`budget.md`) | E11-T37 |
 | `silero_front` | thuần | `dsp_spec` | front end của mạng `vad`: mỗi lượt 512 mẫu sau 64 mẫu ngữ cảnh, đệm phản xạ 64, bốn khung 256 điểm bước 128 dưới cửa sổ của model ghim (Hann tuần hoàn), độ lớn 129 vạch (§3.10) | cửa sổ lấy từ ONNX ghim | **~0,4 ms đo** một lượt 32 ms trên board C, 202,5 µs trung bình mỗi bước (`measurements/budget.md`) | E9-T14 |
 | `pitch` mạng | **mô hình** | `ai_engine/src/pitch/` | CNN 2-D của SwiftF0 int8, chạy dòng 16 khung mỗi lượt (§3.11) | 25 949 tham số | **1 913 µs đo** mỗi bước (`pitch.md` §7.4) | E11-T37 |
-| `vad` mạng | **mô hình** | `ai_engine`, bản dò `ai-unit-vad`; chỗ trong chuỗi chốt ở §3.10 | Silero VAD 6.3 sau STFT, một lượt 32 ms, trạng thái LSTM 128 (§3.10) | 243 585 tham số (309 633 kể cả STFT) | **3,7 ms đo** một lượt 32 ms trên board C ở hàng `lstm_enc0` với `LstmCell` (`measurements/afe/vad.md` §9), 341 KB `.espdl`; mốc: VADNet 1 163 µs mỗi bước | E9-T14 |
+| `vad` mạng | **mô hình** | `ai_engine/src/vad_silero/`, bản dò `ai-unit-vad`; cắt câu ở `nhan_task` (§3.10) | Silero VAD 6.3 sau STFT, một lượt 32 ms, trạng thái LSTM 128 (§3.10) | 243 585 tham số (309 633 kể cả STFT) | **3,7 ms đo** một lượt 32 ms trên board C ở hàng deploy `lstm_enc0` bảng bước 16 với `LstmCell`, 3 710 µs trung bình (`measurements/afe/vad.md` §11), 355 KB `.espdl`; mốc: VADNet 1 163 µs mỗi bước | E9-T14 |
 | `speaker` | **mô hình** + thuần | `ai_engine/src/speaker/` | ReDimNet2 b0, hay b3 đổi bằng `make product SPEAKER=`, int8; AS-norm trên nhóm chuẩn (§3.17) | embedding 192 chiều | **504 ms đo** mỗi lệnh với b0, nhân 0 (`latency.md` §32) | E11-T26 |
 | `detect` | **mô hình** + thuần | `ai_engine/src/detect/` | YOLO26n int8, S 512, 80 lớp, op riêng của §3.18 | | **1 839 ms đo** mỗi ảnh, nhân 0 (`detect.md` §8) | E15-T5 |
 | `hpf` | thuần | `dsp_afe` | IIR bậc hai Butterworth, dạng II chuyển vị viết tay (ADR-0004) | 80 Hz | ~41 µs hai kênh | E7-T1 |
@@ -1099,10 +1099,21 @@ Nhánh đi đúng quy trình đưa model lên chip của §3.14:
    `quant.gate_missed_points` điểm ở mẩu không chạm. Bốn mươi phiên chỉ có 320 mẩu, một điểm của cửa là ba mẩu, nên
    các hàng thang để lại gần cửa được `make vad-confirm` chấm lại trên mọi phiên `val` (`quant.confirm_sessions`)
    trước khi chọn.
-5. Chốt: ADR ghi bậc và cách đọc đầu vào; giờ và PSRAM vào `latency.md`.
+5. Chốt: ADR-0052 ghi hàng, bậc và cách đọc đầu vào; giờ và PSRAM vào `latency.md`.
 
-Ghép mạng vào chuỗi (thay cờ `vad` của GMM, ở nhân nào, qua chỗ nào của `dsp_afe`) viết vào mục này khi
-thang có hàng qua cửa và giờ trên chip đã đo; tới lúc ấy `vad` của chuỗi vẫn là GMM.
+**Ghép vào chuỗi** (ADR-0052). Mạng chỉ thay cờ mà `svc_listen` cắt cửa sổ lệnh theo. `agc` vẫn chạy theo cờ GMM của
+`dsp_afe` ở nhân 1: nó cần cờ của chính bước đang qua, còn mạng chạy ở nhân 0.
+
+| Mục | Chốt |
+|---|---|
+| Chỗ chạy | `nhan_task`, nhân 0, trong `svc_listen_feed`: hai bước liền của tiếng ra (sau `agc`, đúng đầu vào `post_agc` của thang) thành một lượt 512 mẫu → `dsp_spec/silero_front` → `ai_engine_vad_step`. Không ở nhân 1: hai đồ thị esp-dl chạy trên hai nhân làm hỏng nhân 0 (`measurements/latency.md` §33) |
+| Cờ | lời khi xác suất của lượt ≥ `vad.net_threshold` của `contracts/afe.yaml` (0,5, ngưỡng hàng `post_agc` ở `vad.yaml`; deploy từ chối khi hai số lệch), giữ `vad.hangover_ms` như cờ GMM. Bước đầu của một cặp mang quyết định của lượt trước, bước sau mang lượt vừa chạy: nhân quả, trễ tối đa một bước; `quant.per_hop` của bản soi gương theo đúng luật ấy |
+| Bước điếc, đứt `seq` | bước điếc (loa đang kêu, §5.4) có cờ 0 như GMM, còn mạng và bộ giữ vẫn chạy. Đứt `seq` thì front, trạng thái LSTM, nửa lượt đang gom và bộ giữ về đầu, cùng lúc với STFT của `svc_listen` |
+| Không đổi | `agc`, `afe_stats`, cờ trong lời ghi chú (`sb_note`, §3.19) và luồng tiếng vẫn mang cờ GMM |
+| Chọn lúc dựng | Kconfig `AI_ENGINE_VAD_BACKEND` (`none` \| `silero`, §4.5.2), `make VAD=` (§4.5.8); ảnh model chỉ mang hàng `vad_silero` khi bản dựng mang mạng (§6.3) |
+| Chọn lúc chạy | NVS `afe/vad_engine` (0 GMM, 1 mạng; gieo 1 từ `vad.engine`), đổi bằng `SET_CONFIG` (§7.3). `nhan_task` đổi giữa hai bước, và sang mạng thì mạng bắt đầu từ trạng thái 0. Bản dựng hay ảnh không có mạng từ chối 1 và chạy GMM |
+| Bộ nhớ | đồ thị chép vào PSRAM (chủ repo 14/12: không đọc từ flash, 8 959 µs so với 3 698 µs một lượt), tensor 21,5 KB ở PSRAM, front ở vùng `svc_listen` lấy lúc init; board C lấy chỗ bằng cách bỏ `sb_stream` (§6.6) |
+| Giờ | ~4,1 ms mỗi lượt 32 ms ở nhân 0 (mạng 3,7 ms, front 0,4 ms), ~13% nhân 0 🔬; trên board C chặng `detect` của một lần chụp dài thêm 2–2,6 s, vì phần giải JPEG ở mức ưu tiên 1 chờ `nhan_task` (`board_c.md` §9) |
 
 ### 3.11 Đặc trưng và `wake`
 
@@ -4090,10 +4101,11 @@ firmware/
 │   │                            #     espdl_loan.{cpp,hpp} (§6.5), chuỗi vùng nạp trước vào dcache
 │   │                            #     espdl_preload.hpp cùng espdl_preload_<IDF_TARGET>.cpp (§3.14), chia việc của op
 │   │                            #     cho hai nhân espdl_split.hpp cùng espdl_split_{one,two}.cpp (§5.1);
-│   │                            #   src/{core,ns,wake,command,command_kws,command_ctc,command_rnnt,pitch,speaker,synth,detect}/;
+│   │                            #   src/{core,ns,wake,command,command_kws,command_ctc,command_rnnt,pitch,speaker,synth,detect,vad}/;
 │   │                            #   ns_rnnoise/, ns_nsnet/ ở E9-T5, E9-T11, ns_gtcrn/ ở E9-T16, ns_ulunas/ ở E9-T20, ns_float/ phần float32 chung của
 │   │                            #   hai thư mục ấy (số học tự viết, GRU, dense, LayerNorm, ERB thưa, DPGRNN); đường kws dựng vỏ src/command/;
-│   │                            #   Kconfig AI_ENGINE_NS_BACKEND chọn một thư mục ns*, AI_ENGINE_COMMAND_BACKEND
+│   │                            #   vad_silero/ Silero VAD ở E9-T14, vỏ trung tính src/vad/;
+│   │                            #   Kconfig AI_ENGINE_NS_BACKEND chọn một thư mục ns*, AI_ENGINE_VAD_BACKEND một vad*, AI_ENGINE_COMMAND_BACKEND
 │   │                            #   một thư mục command_*, AI_ENGINE_CORES một espdl_split_*, AI_ENGINE_KERNELS các
 │   │                            #   .S hay các .c cùng thư mục impl/ của chúng vào danh sách nguồn
 │   ├── net_wifi/      [C]   L3  # station; Wi-Fi riêng lúc cài, quét, thử mạng rồi mới lưu (§7.2); Kconfig giờ của chúng; tên .local qua mDNS
@@ -4116,7 +4128,7 @@ firmware/
 ├── third_party/README.md
 │   └── webrtc_vad/{LICENSE, UPSTREAM.md}   # nguồn của thuật toán và bảng `vad` (§3.10); không vendor mã
 ├── models/                           # *.espdl, *.bin gitignore; */meta.json commit; lock ở contracts/
-│   └── {wake,command,pitch,speaker,detect,ns_gtcrn,ns_ulunas}/{*.espdl, *.bin, meta.json}
+│   └── {wake,command,pitch,speaker,detect,ns_gtcrn,ns_ulunas,vad_silero}/{*.espdl, *.bin, meta.json}
 ├── test_apps/                        # test TÍCH HỢP toàn hệ; unit test nằm trong component
 │   ├── components/test_report/       # dòng kết quả có số thứ tự và CRC32, gửi lại khi máy tính xin (§4.5.7)
 │   ├── test_report.py                # phía máy tính của test_report: kiểm CRC, xin lại dòng thiếu
@@ -4153,6 +4165,12 @@ không biết đường nào đang chạy ngoài mã lỗi khi đổi bộ lện
 tính của `none`: `ai_engine_ns_ops()` trả `NULL`, và bản dựng không mang mã hay bộ nhớ của mạng nào. Các thư mục mạng cài
 cùng hàm ấy; ảnh model không có mục của mạng đã dựng thì hàm cũng trả `NULL`, và chuỗi chạy sàn bất kể NVS
 `afe/ns_engine`.
+
+**Mạng của `vad` chọn lúc dựng, GMM hay mạng chọn lúc chạy** (§3.10). Kconfig `AI_ENGINE_VAD_BACKEND` của `ai_engine`
+(`none` | `silero`, mặc định `none`) đưa đúng một trong `src/vad/`, `src/vad_silero/` vào danh sách nguồn theo luật 5
+của §4.5.3; `REQUIRES` không đổi. `src/vad/` là vỏ trung tính của `none`: `ai_engine_has(AI_ENGINE_MODEL_VAD)` sai,
+`ai_engine_vad_window()` trả `NULL`. Ảnh model không có mục `vad_silero` thì `src/vad_silero/` cũng thế, và `svc_listen`
+cắt theo cờ GMM bất kể NVS `afe/vad_engine`. `sdkconfig.board_c` chọn `silero`.
 
 **App khung rỗng của TỔNG QUAN V5.0.9 không phải app thứ hai.** Nó là `main` khi mọi module của
 `dsp_afe` còn tắt trong Kconfig: thu → STFT → iSTFT → gửi ra. Một app khung riêng sẽ trôi khỏi `main`
@@ -4314,9 +4332,9 @@ Các component còn lại theo cùng khuôn `workspace_bytes / init / step`:
 
 | Component | Hàm chính | `@ctx` |
 |---|---|---|
-| `dsp_spec` | `stft_analyze`, `stft_synthesize`, `mel_frame`, `pitch_frame`, `spk_fbank_run` (khâu đặc trưng của b0, §3.17), `swift_front_push` (front end của SwiftF0, §3.11), `swift_dims_push` (ba chiều cao độ của SwiftF0, §3.11) | any, không chặn, người gọi giữ bộ nhớ |
+| `dsp_spec` | `stft_analyze`, `stft_synthesize`, `mel_frame`, `pitch_frame`, `spk_fbank_run` (khâu đặc trưng của b0, §3.17), `swift_front_push` (front end của SwiftF0, §3.11), `swift_dims_push` (ba chiều cao độ của SwiftF0, §3.11), `silero_front_push` (front end của mạng `vad`, §3.10) | any, không chặn, người gọi giữ bộ nhớ |
 | `lang_vi` | `lang_vi_normalize`, `lang_vi_g2p`, `lang_vi_lexicon_entry`, `lang_vi_unit_name` | any, không chặn |
-| `ai_engine` | `ai_engine_load(slot)`, `ai_engine_wake_{step,delay,reset}`, `ai_engine_command_{prepare,begin,step,score,abort,features}`, `ai_engine_speaker_{embed,dims,voiceprint,norm,best,noise_bin,passes,model_id}`, `ai_engine_pitch_{tables,frames,delay,run,reset}` (SwiftF0, §3.11), `ai_engine_detect_{load,run,name,unload}` (§3.18), `ai_engine_ns_ops()`, `ai_engine_synth_render`, `ai_engine_helper_serve` | task; `load` chặn và đọc flash; `prepare` chặn, chỉ khi không có cửa sổ mở; `step` không chặn; `speaker_embed` chặn ~0,5 s với b0, ~1,4 s với b3, chỉ ở `xac_task`; `helper_serve` chặn tới hạn chờ, chỉ ở `phu_task` và chỉ có khi `AI_ENGINE_CORES_TWO` (§5.1); `detect_load` chặn và đọc flash, `detect_run` chặn vài giây, chỉ ở `nhin_task` |
+| `ai_engine` | `ai_engine_load(slot)`, `ai_engine_wake_{step,delay,reset}`, `ai_engine_command_{prepare,begin,step,score,abort,features}`, `ai_engine_speaker_{embed,dims,voiceprint,norm,best,noise_bin,passes,model_id}`, `ai_engine_pitch_{tables,frames,delay,run,reset}` (SwiftF0, §3.11), `ai_engine_vad_{window,step,reset}` (Silero VAD, §3.10), `ai_engine_detect_{load,run,name,unload}` (§3.18), `ai_engine_ns_ops()`, `ai_engine_synth_render`, `ai_engine_helper_serve` | task; `load` chặn và đọc flash; `prepare` chặn, chỉ khi không có cửa sổ mở; `step` không chặn, `vad_step` ~3,7 ms một lượt ở `nhan_task`; `speaker_embed` chặn ~0,5 s với b0, ~1,4 s với b3, chỉ ở `xac_task`; `helper_serve` chặn tới hạn chờ, chỉ ở `phu_task` và chỉ có khi `AI_ENGINE_CORES_TWO` (§5.1); `detect_load` chặn và đọc flash, `detect_run` chặn vài giây, chỉ ở `nhin_task` |
 | `drv_audio` | `drv_audio_read_frame`, `drv_audio_write`, `drv_audio_stats` | task; `read` chặn tối đa một khung cộng biên |
 | `svc_*` | `svc_<x>_init`, `svc_<x>_step` | task, gọi từ đúng task của bảng §5.2 |
 
@@ -4422,7 +4440,11 @@ thêm `sdkconfig.mic1` vào cuối danh sách defaults và dựng trong `build_b
 `sdkconfig`. `BOARD=C` làm y như vậy với `sdkconfig.board_c` và `build_bench_c`. `NS=gtcrn` hay `NS=ulunas` của `fw-bench` và `product`
 đặt `AI_ENGINE_NS_BACKEND` bằng một lớp `make` viết vào thư mục dựng riêng của nó (`…_ns<mạng>`). Không có `NS`, bản dựng mang
 mạng mà `sdkconfig.defaults.<chip>` chọn, `gtcrn` ở S3 (§3.9), trừ khi lớp của board chọn khác (`none` ở `BOARD=C`); `make`
-đọc tên mạng từ dòng cuối trong các file ấy, và ảnh model mang hàng `ns_<mạng>` của khoá (§6.3). `prod` không có luồng tiếng thô: một máy đặt trong phòng không được có đường
+đọc tên mạng từ dòng cuối trong các file ấy, và ảnh model mang hàng `ns_<mạng>` của khoá (§6.3). `VAD=silero` hay `VAD=none`
+làm y như vậy với `AI_ENGINE_VAD_BACKEND` (`…_vad<mạng>`); không có `VAD`, bản dựng mang mạng mà dòng cuối của các file
+ấy chọn (`silero` ở `BOARD=C`, `none` ở chỗ khác), và ảnh model mang hàng `vad_<mạng>` của khoá. Ở `BOARD=C` lớp ấy kèm
+`NET_STREAM_ENABLE`: `silero` tắt luồng tiếng vì `sb_stream` nhường PSRAM cho mạng (§6.6), `none` bật lại như bản
+trước khi có mạng. `prod` không có luồng tiếng thô: một máy đặt trong phòng không được có đường
 đẩy tiếng người ra ngoài chỉ vì ai đó quên tắt (§7.5).
 
 Chung cả bốn (`sdkconfig.defaults.esp32s3`):
@@ -4903,7 +4925,7 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `thu_task` | `svc_front` | 1 | 17 | 2 KB | chặn trong `drv_audio_read_frame` tới khi DMA đủ một khung | lấy khung `ch0 ch1 [ref]`, gắn `seq`, đẩy chỉ số ô vào `q_frame`; đếm tràn DMA. **Không làm gì khác** |
 | `sach_task` | `svc_front` | 1 | 16 | 6 KB | `q_frame` | `dsp_afe_feed` rồi `fetch`; khung sạch vào `q_clean`; ghi `s_afe_stats`; luồng mở thì chép khung vào `sb_stream` không chờ |
 | `phu_task` | `ai_engine` | 1 | 1 | 4 KB | chỉ khi `AI_ENGINE_CORES_TWO`; `ai_engine_helper_serve` chờ phần việc tới 100 ms | làm phần 1 của op riêng `ai_engine` mà task chạy mạng giao qua `s_split`, rồi báo xong (§5.1, ADR-0027); hết hạn chờ thì nạp watchdog |
-| `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu nhận bộ lệnh mới từ `q_cmdset`, đổi bảng lệnh, đưa cho `ai_engine_command_prepare`, ghi `set.json` (§5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen` (§3.19) |
+| `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; với `afe/vad_engine` 1 và mạng trong bản dựng, front Silero và mạng `vad` một lượt mỗi hai bước (~4,1 ms), cờ của nó thay cờ GMM trong việc cắt câu (§3.10); trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu nhận bộ lệnh mới từ `q_cmdset`, đổi bảng lệnh, đưa cho `ai_engine_command_prepare`, ghi `set.json` (§5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen` (§3.19) |
 | `xac_task` | `svc_listen` | 0 | 3 | 8 KB | `q_verify`, `q_spk`, `q_spkset` | xác minh người nói của đường chip (§3.17): đặc trưng b0, mạng, điểm với mọi mẫu giọng → `COMMAND` hay `REJECT` vào `q_event_up`, trả ô qua `q_verify_free`; đổi danh sách người nói và đăng ký theo `q_spkset`, `q_spk`, huỷ lần đăng ký quá hạn mỗi vòng chờ 100 ms, ghi NVS qua `sys_storage`, ghi bản trạng thái vào `q_roster`. Ngăn xếp ở RAM nội vì nó ghi flash |
 | `dieu_task` | `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C: nó không chạm flash | `q_dialog`, `q_cmd` | đổi lệnh của `q_cmd`: `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `CAPTURE` và lệnh nói về ảnh vào `q_vision`; `SET_CONFIG` kiểm khoá, báo `svc_front` đổi bản hay `svc_web` đổi mã PIN, giá trị cần giữ qua `q_config` cho `net_task` ghi; `SET_TIME` cho `sys_time`. `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); trạng thái `DAP`, câu trả lời ra `q_speak` và `q_event_up` có từ E14-T4 |
 | `noi_task` | `svc_speak` | 0 | 5 | 8 KB, ở PSRAM trên board C | `q_speak` | dựng trọn câu vào PSRAM rồi đẩy xuống TX; giương `SPEAKING` suốt lúc phát |
@@ -4982,6 +5004,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `s_enrolling` | `atomic_bool` trong `svc_listen` | 1 B | `xac_task` | `nhan_task` | — ghi đè | đang đăng ký giọng: ảnh có `wake` thì mọi câu vẫn mở cửa sổ (§5.4); một người ghi, một người đọc, một byte |
 | `s_rearm_gen` | `_Atomic uint32_t` trong `svc_listen` | 4 B | `xac_task` khi lệnh thành `SPEAKER`, `SPEAKER_UNENROLLED`, `SPEAKER_BUSY`; `nhan_task` khi hết ô xác minh (`SPEAKER_BUSY`) | `nhan_task`, `atomic_exchange` trong `svc_listen_feed` | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | thế hệ `LENH` của cửa sổ bị chặn vì người nói, 0 khi cửa sổ mở ở `NGHE`: chỉ cửa sổ của lần thức hiện tại mở lại `LENH`, một lần thử (ADR-0041) |
 | `s_ns_engine` | `_Atomic uint8_t` trong `svc_front` | 1 B | `dieu_task` khi `SET_CONFIG afe/ns_engine` (§7.3) | `sach_task`, đọc mỗi khung trong `svc_front_step`, đổi bản bằng `dsp_afe_set_ns` khi khác bản đang cắm (§3.9) | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | một người ghi, một người đọc, một byte; NVS ghi ở `net_task` qua `q_config` (nhân 0), `sach_task` không chạm flash |
+| `s_vad_asked` | `_Atomic uint8_t` trong `svc_listen` | 1 B | `dieu_task` khi `SET_CONFIG afe/vad_engine` (§7.3) | `nhan_task`, lấy và xoá mỗi bước đầu `svc_listen_feed`, đổi bộ dò giữa hai bước, sang mạng thì xoá trạng thái mạng (§3.10) | — ghi đè; hai lần ghi trước một lần lấy gộp làm một | như `s_ns_engine`; giá trị 0 là "không hỏi", nên mang bộ dò cộng 1 |
 | `s_wake_th` | `_Atomic uint16_t` trong `svc_listen` | 2 B | `dieu_task` khi `SET_CONFIG kws/wake_th` (`svc_listen_request_wake`) | `nhan_task`, đọc mỗi bước trong `svc_listen_feed`, dựng lại các ngưỡng của `wake` khi khác ngưỡng đang dùng | — ghi đè; hai lần ghi trước một lần đọc gộp làm một | như `s_ns_engine`: một người ghi, một người đọc; NVS ghi ở `net_task` qua `q_config` |
 | `s_volume` | `_Atomic uint8_t` trong `svc_speak` | 1 B | `dieu_task` khi `SET_CONFIG speak/volume` (`svc_speak_set_volume`) | `noi_task`, đọc mỗi khối trước khi ghi TX | — ghi đè | một người ghi, một người đọc, một byte |
 | `s_wifi` | `portMUX_TYPE` + trạng thái mạng và 16 mạng của lần quét cuối, trong `net_wifi`, ở PSRAM | ~900 B | `sys_evt` (sự kiện của driver), `net_task` (`net_wifi_tend`, lần thử, Wi-Fi riêng) | `trang_task` qua `net_wifi_state`, `net_wifi_networks`; `gui_task` qua `net_wifi_stats` | — ghi đè | trạng thái là **mức**: trang cần bản mới nhất. Chép dưới spinlock, không gọi gì bên trong; bản ghi quét của driver đọc ở `net_task`, ngoài khoá |
@@ -5260,7 +5283,7 @@ Bảng phân vùng không đi qua OTA được: đổi bảng là nạp lại qu
 | `wifi` | `ssid`, `pass` (str), `known` (blob `storage_wifi_known_t`, 494 B) | | `known`: tới 5 mạng đã nhớ, mới nhất trước, khuôn số `format` 1 (khuôn khác thì như chưa có danh sách); `ssid`, `pass` luôn là mạng đầu danh sách, để console, app cứu hộ và firmware cũ đọc như cũ (§7.2). Ghi qua console ở `dev`/`bench`; ở board có trang (§10.7) qua trang ấy, chỉ sau khi board nối được mạng ấy, và chỉ `net_task` ghi |
 | `device` | `serial`, `mqtt_uri`, `mqtt_user`, `mqtt_pass`, `stream_host`, `stream_port`, `tz` | str / u16 | vắng `serial` thì dựng từ eFuse MAC: `sr-` + 12 hex thường (board B: `sr-3485188f7a70`); `mqtt_uri` mang cả scheme; vắng thì lùi về `Kconfig` của `net_mqtt`; `tz` là múi giờ POSIX của ngày giờ file trên thẻ, vắng thì `clock.tz` của `vision.yaml` (§3.19) |
 | `calib` | `bal` (blob 257 × 2 float), `bal_ver` (u32), `bal_at` (u32 epoch), `aec_delay` (u32, mẫu), `pcm_shift` (u8) | | kết quả của `test_apps/calib`; **đo trên từng board**, không phải hằng số |
-| `afe` | `ns_floor_db` (i8, sàn của mọi bản khe `ns`, §3.9), `agc_target_dbfs` (i8), `vad_mode` (u8), `ns_engine` (u8: 0 sàn, 1 mạng đã dựng, §3.9) | | gieo từ `contracts/afe.yaml`, đổi bằng `SET_CONFIG` |
+| `afe` | `ns_floor_db` (i8, sàn của mọi bản khe `ns`, §3.9), `agc_target_dbfs` (i8), `vad_mode` (u8), `ns_engine` (u8: 0 sàn, 1 mạng đã dựng, §3.9), `vad_engine` (u8: 0 cờ GMM, 1 mạng `vad` đã dựng cắt câu, §3.10) | | gieo từ `contracts/afe.yaml`, đổi bằng `SET_CONFIG` |
 | `kws` | `wake_th` (u16, ‰), `wake_seed` (u16, ‰), `cmd_reject` (u16), `cmd_margin` (u16), `cmd_syllable` (u16), `cmd_seeds` (blob 3 × u16) | | `wake_th` gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` của `svc_listen`; `wake_seed` giữ ngưỡng đã gieo, cùng luật với `cmd_seeds` dưới đây; ba khoá lệnh mang nghĩa của đường đang dựng (§3.12): `δ₁`, `δ₂`, `δ₃` của `ctc` theo phần nghìn nat mỗi khung, hay xác suất thấp nhất và khoảng nhất–nhì của `kws`, ‰, đường không dùng `δ₃`. Chúng gieo từ header của ảnh ở `models_0` (§6.3), ảnh không mang thì từ `Kconfig` (`δ₃` 65 535 là không trần); `cmd_seeds` giữ bộ ba đã gieo: lúc boot, bộ gợi ý khác nó, hay một trong ba khoá vắng, thì ghi lại cả ba, nên model mới mang ngưỡng chọn cho nó tới board, khoá bị xoá (app thử `svc_listen` xoá chúng) không rơi về `Kconfig`, còn giá trị `SET_CONFIG` ghi giữ tới khi bộ gợi ý đổi. `wake_th` cũng đổi lúc chạy bằng trang của board hay `SET_CONFIG` `kws/wake_th`, trong `APP_WAKE_MIN_PERMILLE`…`APP_WAKE_MAX_PERMILLE` (§7.3), và giữ như thế tới khi ảnh model mới gieo ngưỡng khác |
 | `model` | `version` (str), `sha256` (blob 32 B) | | ảnh đang nằm ở `models_0` (§6.1) |
 | `speaker` | `chip`, `server` (u8), `roster` (blob `storage_speaker_roster_t`, 1 128 B), `tpl0` … `tpl7` (blob, 4 B một chiều của embedding) | | `chip`, `server`: cờ kiểm người nói của hai đường (§3.17), vắng là tắt; `roster`: danh sách người nói của đường chip, khuôn số `format` 2 (khuôn khác thì như chưa có danh sách, nên board lên khuôn 2 mất danh sách và mẫu giọng của khuôn 1, phải đăng ký lại), `version` của nó, mỗi ô 140 B: `id` 10 B (`spk_` và 3–5 chữ số như sổ người đọc mẫu), `name` và 4 byte đầu sha256 của mục `speaker` lúc người ấy đăng ký (0 khi chưa có mẫu; khác mục đang nạp thì mẫu không dùng); `tpl<k>`: mẫu giọng của người ở ô `k`, độ dài 1; xoá người là xoá luôn `tpl<k>` của họ (§1.4). Đổi danh sách ghi theo thứ tự: xoá `tpl<k>` của người bị bỏ, ghi `chip`, rồi `roster` sau cùng, nên mất điện giữa chừng thì `version` cũ còn đó và bản retained được áp lại; lúc khởi động, ô trống thì `tpl<k>` của nó bị xoá, nên mẫu của người đã xoá không sót lại. Khoá `tpl`, `tpl_model` của khuôn một người bị xoá lúc khởi động |
@@ -5312,7 +5335,8 @@ offset 0x400  dữ liệu, mỗi entry căn 64 B
 `dims`), `FRONT` (bảng front end của `pitch`, SwiftF0, §3.11: đầu `storage_model_front_t` 28 B ghi số dải, số điểm và
 số trọng số của mỗi phổ; rồi mỗi phổ theo thứ tự kênh của mạng có cửa sổ float32, bin đầu và số bin uint16 của từng
 dải, trọng số float32 dải nối dải, mỗi mảng đệm tới bội 4 B), `WEIGHTS` (các mảng float32 và int32 mà một mạng viết
-tay đọc theo đúng thứ tự của nó, hiện là `ns_gtcrn` và `ns_ulunas`, ADR-0047, ADR-0048). `ai_engine` trao con trỏ vào mục `FRONT` cho `dsp_spec`. `flags`: bit 0 `IN_FLASH`, mục đọc tại chỗ qua mmap, không chép lên PSRAM (§6.5); bước đóng gói đặt nó cho đồ
+tay đọc theo đúng thứ tự của nó, hiện là `ns_gtcrn` và `ns_ulunas`, ADR-0047, ADR-0048, và cửa sổ 256 float32 của front
+end viết tay của `vad_silero`, lấy từ ONNX ghim, §3.10). `ai_engine` trao con trỏ vào mục `FRONT` cho `dsp_spec`. `flags`: bit 0 `IN_FLASH`, mục đọc tại chỗ qua mmap, không chép lên PSRAM (§6.5); bước đóng gói đặt nó cho đồ
 thị của hàng deploy có `weights_in_flash`, hiện là `command_ctc` (ADR-0028) và `speaker` (§3.17), và cho nhóm chuẩn,
 chỉ đọc lúc tính μ, σ.
 
@@ -5357,6 +5381,11 @@ Khoá model giữ một hàng mỗi mạng, `ns_gtcrn` và `ns_ulunas`, trọng 
 `firmware/models/ns_<mạng>/` (ADR-0049). Bước đóng gói chỉ đưa vào ảnh hàng của mạng mà bản dựng mang (`pack_models --ns
 <mạng>`); `make` đọc mạng ấy từ `sdkconfig.defaults.<chip>`, hoặc lấy từ `NS=` (§4.5.8). Bản dựng không mang mạng không có
 hàng `ns_*` nào, nên không giữ trọng số vô ích trong PSRAM.
+
+`vad` theo cùng luật với tiền tố `vad_`: khoá giữ hàng `vad_silero` (đồ thị `vad_silero.espdl` cùng cửa sổ
+`vad_silero.window.bin`, mục `WEIGHTS`), `pack_models --vad <mạng>` chỉ đưa hàng của mạng bản dựng mang, `make` lấy mạng
+từ `VAD=` hay dòng cuối của các file defaults và lớp board (§4.5.8). `meta.json` của nó ghi run, hàng, đầu vào và ngưỡng
+mà hàng được chấm; deploy từ chối khi ngưỡng ấy khác `vad.net_threshold` của `contracts/afe.yaml` (§3.10).
 
 **`grid_hash` chặn lệch lúc huấn luyện và lúc chạy.** Firmware biên dịch với băm của `grid.yaml`
 trong `gen_grid.h`; ảnh model mang băm của lưới nó được huấn luyện. Khác nhau thì `ai_engine_load`
@@ -5485,6 +5514,7 @@ Board B, profile `bench`, lúc đã nghe: sản phẩm với b0 ở `measurement
 | `svc_listen`: vòng 512 bước log-mel và cao độ, hai bảng lexicon | ~383 KB, đo 502 KB với 301 lệnh |
 | `speaker` (§3.17): tensor b0 2 135 KB hay b3 4 012 KB (đo), vòng PCM 512 bước 256 KB, hai ô xác minh 94 KB, đặc trưng 42 KB, `spk_fbank` 58 KB đo, chỗ chấm trên nhóm chuẩn 2 KB | ~2,5 MB với b0, ~4,4 MB với b3 |
 | `pitch` (SwiftF0, §3.11): đồ thị, tensor và cột giữ | 246 632 B đo (`pitch.md` §7.2) |
+| `vad_silero` (§3.10), chỉ khi bản dựng mang mạng: đồ thị chép từ ảnh, tensor, front | ~380 KB: đồ thị 354 992 B, tensor 21 964 B đo trên board C (`measurements/afe/vad.md` §11), front và đệm của `svc_listen` ~8 KB tính |
 | `aec` (§3.5), chỉ khi có loa: phổ tham chiếu 8 × 257 phức, đệm, mỗi micro trọng số 8 × 257 phức và thống kê | ~56 KB một micro, ~75 KB hai micro, tính 🔬 |
 | **Còn trống khi nghe** | 4 278 432 B đo với b0, 4 258 212 B khi Wi-Fi và MQTT đã nối (`ram.md` §5); 2 022 720 B với b3, Wi-Fi chưa nối (`ram.md` §4) |
 | `detect` cạnh sản phẩm (§3.18) | đồ thị 2 825 888 B cộng 11 152 B lúc chạy: vừa với b0, không vừa với b3 (`ram.md` §5) |
@@ -5498,7 +5528,12 @@ Board B, profile `bench`, lúc đã nghe: sản phẩm với b0 ở `measurement
 trên board B 🔬 (b0 chậm 3,8% khi để ở flash, `measurements/latency.md` §25). Phần chưa có vẫn chưa chắc vừa phần còn
 lại; khi tới lượt chúng, thứ tự gỡ là bỏ `speaker` khỏi ảnh của bản dựng không cần nó, rồi bỏ `sb_stream` (512 KB),
 vốn không có ở `prod`. Board C đã đi nửa bước ấy: `sb_stream` của nó giữ 5 s ở hai kênh, kênh nhiều nhất của một micro,
-tức 320 KB, để một lượt `detect` (~190 KB tạm, §3.19) còn chỗ cạnh trang board (§10.7).
+tức 320 KB, để một lượt `detect` (~190 KB tạm, §3.19) còn chỗ cạnh trang board (§10.7). Mạng `vad` đi hết bước ấy trên
+board C (chủ repo 14/12, §3.10): lúc nghỉ board C chỉ còn ~214 KB, một lần chụp xuống ~33 KB (`measurements/board_c.md`
+§4.34), mạng cần ~360 KB, nên bản dựng mang `silero` tắt `NET_STREAM_ENABLE` (§4.5.8). Board C mất luồng tiếng về máy
+tính (thu phiên qua luồng, đo `aec`); mẫu thu trên web không đi qua luồng (§3.19). Đo sau bước ấy (`board_c.md` §9): một lần
+chụp còn ~8 KB, và ảnh đầy đủ có lúc không vào được outbox (thẻ giữ, `svc_outbox` gửi bù). Chủ repo giữ như vậy (14/12): board C
+chủ yếu chạy âm thanh, sản phẩm về sau chạy trên S31 dư RAM; không gỡ thêm khoản nào.
 
 **Không đủ PSRAM lúc dựng một mạng** thì esp-dl chỉ log rồi để tensor NULL, và lượt chạy đầu sẽ panic ngay trong `app_boot`. `EspdlNet::build` kiểm
 mọi tensor vào, ra và trả `ESP_ERR_NO_MEM`: mạng ấy vắng mặt, board vẫn boot và vẫn nghe. `detect` với b3 là trường hợp đã biết (`ram.md` §5).
@@ -5598,9 +5633,10 @@ lệnh, ≤ 120 KB, trên `up/voice`; topic ấy vào `contracts/mqtt_topics.yam
 Callback của esp-mqtt chỉ phân tích payload rồi bỏ vào `q_cmd`, `q_cmdset` hoặc `q_spkset` (§5.3); không làm việc
 dài, không ghi flash trong callback.
 
-`SET_CONFIG` nhận bốn khoá, từ máy chủ (`make settings DEVICE=<deviceId> KEY=<khoá> VALUE=<số>`, mật khẩu cài đặt từ
+`SET_CONFIG` nhận năm khoá, từ máy chủ (`make settings DEVICE=<deviceId> KEY=<khoá> VALUE=<số>`, mật khẩu cài đặt từ
 `api`) hay từ trang của board (§10.7), cùng một đường: `afe/ns_engine` (0 là sàn, 1 là mạng đã dựng, §3.9; `sach_task`
-đổi bản ở khung sau), `web/pin` (0…999999), `kws/wake_th` (‰, `APP_WAKE_MIN_PERMILLE`…`APP_WAKE_MAX_PERMILLE`, `nhan_task`
+đổi bản ở khung sau), `afe/vad_engine` (0 là cờ GMM, 1 là mạng `vad` đã dựng, §3.10; `nhan_task` đổi ở bước sau, bản
+dựng không có mạng từ chối 1), `web/pin` (0…999999), `kws/wake_th` (‰, `APP_WAKE_MIN_PERMILLE`…`APP_WAKE_MAX_PERMILLE`, `nhan_task`
 dùng từ bước sau) và `speak/volume` (%, `APP_VOLUME_MIN_PERCENT`…100, `noi_task` dùng từ khối sau). `dieu_task` báo khối
 liên quan, báo `svc_web` giá trị mới, và đưa giá trị qua `q_config` cho `net_task` ghi NVS (§5.2). Khoá khác hay giá trị
 ngoài khoảng ra `ERROR CONFIG_REFUSED`; `q_config` đầy hay NVS không nhận thì `ERROR CONFIG_NOT_SAVED` và giá trị vẫn
