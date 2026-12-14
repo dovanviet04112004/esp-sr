@@ -1,6 +1,6 @@
-"""Record what a branch deploys (CLAUDE.md 4.3, KEHOACH 6.3): firmware/models/<branch>/meta.json and the branch's row
-of contracts/models.lock.json, every file with the image entry it becomes and its sha256, the grid the model learned
-on, the run it came from and the split files it learned from.
+"""Record what a branch deploys (CLAUDE.md 4.3, KEHOACH 6.3): meta.json in the branch's folder and its row of the lock,
+both the process's chip's (ADR-0053), every file with the image entry it becomes and its sha256, the grid the model
+learned on, the run it came from and the split files it learned from.
 Run: python -m srpipe.export.update_lock <branch> <run> <entry>:<espdl|norm|units>:<file>... [--field key=value]
 """
 
@@ -21,6 +21,7 @@ from srpipe.generated import grid
 
 LOCK, MODELS = pack_models.LOCK, pack_models.MODELS
 META_FILE = "meta.json"
+LOCK_VERSION = 1  # of a chip's first lock, as the S3 lock reads
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,7 @@ def record(
     )
     meta = folder / META_FILE
     meta.write_text(json.dumps({"branch": branch} | row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    lock = json.loads(LOCK.read_text(encoding="utf-8"))
+    lock = json.loads(LOCK.read_text(encoding="utf-8")) if LOCK.is_file() else {"version": LOCK_VERSION, "models": {}}
     lock["models"][branch] = row
     LOCK.write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return meta, LOCK

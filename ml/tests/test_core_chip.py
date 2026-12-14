@@ -1,4 +1,5 @@
-"""srpipe.core.config.chip: one chip a process, chip.yaml's default unless SRPIPE_CHIP names another (ADR-0046)."""
+"""srpipe.core.config.chip: one chip a process, chip.yaml's default unless SRPIPE_CHIP names another (ADR-0046), each
+chip with its own model lock and folder (ADR-0053)."""
 
 from __future__ import annotations
 
@@ -35,6 +36,18 @@ def test_esp_ppq_targets_the_chip_of_the_process(monkeypatch: pytest.MonkeyPatch
     assert ptq_espdl.target() == "esp32s3"
     monkeypatch.setenv(config.CHIP_ENV, "esp32s31")
     assert ptq_espdl.target() == "esp32s31"
+
+
+def test_each_chip_deploys_into_its_own_lock_and_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    from srpipe.export import pack_models
+
+    monkeypatch.delenv(config.CHIP_ENV, raising=False)
+    s3 = (pack_models.lock_path(), pack_models.models_dir())
+    assert (s3[0].name, s3[1].name) == ("models.lock.json", "models")
+    monkeypatch.setenv(config.CHIP_ENV, "esp32s31")
+    s31 = (pack_models.lock_path(), pack_models.models_dir())
+    assert (s31[0].name, s31[1].name) == ("models.lock.esp32s31.json", "models_esp32s31")
+    assert s31[0].parent == s3[0].parent and s31[1].parent == s3[1].parent
 
 
 def test_an_unknown_chip_stops_the_process(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,6 +1,7 @@
 """update_lock: a branch's meta.json and lock row carry each deployed file's entry, kind and sha256, the grid, the run
 and the train files of its split; a detect row carries its package, model and calibration list but no grid, and the
-speech image leaves it out; another branch's row stays, and a file outside the branch's folder is refused."""
+speech image leaves it out; another branch's row stays, a chip's first deploy starts its own lock, and a file outside
+the branch's folder is refused."""
 
 from __future__ import annotations
 
@@ -46,6 +47,18 @@ def test_a_branch_records_its_files_grid_run_and_sources(tmp_path: Path, monkeyp
     assert row["command"]["grid_hash"] == f"0x{grid.GRID_HASH:08x}" and row["command"]["run"] == "20261002_abc_123"
     assert row["command"]["learnt_from"] == {"split": "v2", "train": [{"file": "train_vivos.txt", "sha256": "bb"}]}
     assert json.loads(meta.read_text(encoding="utf-8")) == {"branch": "command"} | row["command"]
+
+
+def test_a_chips_first_deploy_starts_its_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = tmp_path / "models.lock.esp32s31.json"
+    monkeypatch.setattr(update_lock, "LOCK", lock)
+    monkeypatch.setattr(update_lock, "MODELS", tmp_path / "models_esp32s31")
+    folder = tmp_path / "models_esp32s31" / "wake"
+    folder.mkdir(parents=True)
+    (folder / "wake.espdl").write_bytes(b"s31")
+    update_lock.record("wake", run_dir(tmp_path), [update_lock.Deployed(folder / "wake.espdl", "wake", "espdl")], {})
+    written = json.loads(lock.read_text(encoding="utf-8"))
+    assert written["version"] == update_lock.LOCK_VERSION and list(written["models"]) == ["wake"]
 
 
 def test_an_imported_run_records_the_pin_of_its_weights(tmp_path: Path) -> None:
