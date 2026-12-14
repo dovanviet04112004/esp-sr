@@ -9,6 +9,7 @@
 #include "app_err.h"
 #include "dsp_spec/fft.h"
 #include "dsp_spec/mel.h"
+#include "dsp_spec/silero_front.h"
 #include "dsp_spec/stft.h"
 #include "dsp_spec/swift_dims.h"
 #include "dsp_spec/swift_front.h"
@@ -37,7 +38,12 @@
 #define US_PER_S 1000000
 #define MS_PER_S 1000
 #define HANGOVER_HOPS (GEN_AFE_VAD_HANGOVER_MS * GEN_GRID_SAMPLE_RATE_HZ / MS_PER_S / GEN_GRID_HOP_SAMPLES)
+#define CHUNK_HOPS (DSP_SPEC_SILERO_FRONT_CHUNK_SAMPLES / GEN_GRID_HOP_SAMPLES)
+#define MAGNITUDES (DSP_SPEC_SILERO_FRONT_FRAMES * DSP_SPEC_SILERO_FRONT_BINS)
+#define VAD_ENGINE_NET 1 // NVS afe/vad_engine: the vad net cuts
 
+_Static_assert(DSP_SPEC_SILERO_FRONT_CHUNK_SAMPLES == CHUNK_HOPS * GEN_GRID_HOP_SAMPLES,
+               "a vad chunk is whole hops");
 _Static_assert(AI_ENGINE_VARIANTS_MAX == LANG_VI_VARIANTS_MAX, "one command's readings fit one lexicon row");
 _Static_assert(RING_HOPS >= 2 * WINDOW_HOPS, "the ring holds the window worked and the next one whole");
 _Static_assert(RING_HOPS > TAIL_HOPS, "the PCM ring holds a speaker window");
@@ -57,7 +63,7 @@ typedef struct {
 } window_t;
 
 typedef struct {
-    void *fft, *stft, *mel, *front, *dims;
+    void *fft, *stft, *mel, *front, *dims, *silero;
 } workspaces_t;
 
 typedef struct {
@@ -138,8 +144,14 @@ static struct {
     uint32_t mark_by;       // marking stops at this hop
     bool started, in_run, has_open, working;
     uint32_t next_seq, after, run_first, run_last, at;
-    uint32_t deaf_hops; // the run's deaf hops in a row, not judged yet
-    uint32_t run_deaf;  // the run's deaf hops judged no speech
+    uint32_t deaf_hops;                 // the run's deaf hops in a row, not judged yet
+    uint32_t run_deaf;                  // the run's deaf hops judged no speech
+    dsp_spec_silero_front_t *net_front; // NULL without the vad net: dsp_afe's flag cuts
+    float *chunk, *mags;                // the net's chunk of hops and its magnitudes
+    uint8_t vad_engine;                 // the flag that cuts: 0 dsp_afe's, VAD_ENGINE_NET
+    bool net_speech;                    // the newest chunk's decision
+    uint32_t net_hops;                  // hops in chunk, under CHUNK_HOPS
+    uint32_t net_hold;                  // hops the net's flag still holds
     window_t queue[WINDOWS_MAX];
     size_t head, count;
     int64_t work_us;
@@ -155,6 +167,7 @@ static atomic_bool s_enrolling;
 // A command turned down for its speaker: reject_as sets it, svc_listen_feed takes it (FREERTOS.md 8.16).
 static _Atomic uint32_t s_rearm_gen;  // LENH generation a speaker reject reopens, 0 none
 static _Atomic uint16_t s_wake_asked; // dieu_task's wake threshold for nhan_task, 0 none
+static _Atomic uint8_t s_vad_asked;   // dieu_task's afe/vad_engine plus 1 for nhan_task, 0 none
 
 static void *take(size_t bytes)
 {
@@ -252,6 +265,8 @@ static void release(workspaces_t *w)
                             s.batch,
                             s.log_f0,
                             s.peaks,
+                            s.chunk,
+                            s.mags,
                             s.tables[0].units,
                             s.tables[0].ids,
                             s.tables[0].lexicon,
@@ -262,7 +277,8 @@ static void release(workspaces_t *w)
                             w->stft,
                             w->mel,
                             w->front,
-                            w->dims};
+                            w->dims,
+                            w->silero};
     for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
         heap_caps_free(blocks[i]);
     }
@@ -298,6 +314,30 @@ static esp_err_t pitch_front(workspaces_t *w)
     if (err == ESP_OK) { err = dsp_spec_swift_front_init(&s.front, tables, w->front, front_bytes); }
     if (err == ESP_OK) { err = dsp_spec_swift_dims_init(&s.dims, &dims_cfg, w->dims, dims_bytes); }
     return err;
+}
+
+// Silero's front end over the image's window; without the net or its memory dsp_afe's flag cuts
+// (KEHOACH 3.10).
+static void take_net_front(workspaces_t *w)
+{
+    const float *window = ai_engine_vad_window();
+    if (window == NULL) { return; }
+    const size_t bytes = dsp_spec_silero_front_workspace_bytes();
+    w->silero = take(bytes);
+    s.chunk = take(DSP_SPEC_SILERO_FRONT_CHUNK_SAMPLES * sizeof(float));
+    s.mags = take(MAGNITUDES * sizeof(float));
+    const esp_err_t err = w->silero == NULL || s.chunk == NULL || s.mags == NULL
+                              ? ESP_ERR_NO_MEM
+                              : dsp_spec_silero_front_init(&s.net_front, window, w->silero, bytes);
+    if (err == ESP_OK) { return; }
+    ESP_LOGE(TAG, "no front end for the vad net (%s): dsp_afe's flag cuts", esp_err_to_name(err));
+    heap_caps_free(w->silero);
+    heap_caps_free(s.chunk);
+    heap_caps_free(s.mags);
+    w->silero = NULL;
+    s.chunk = NULL;
+    s.mags = NULL;
+    s.net_front = NULL;
 }
 
 static esp_err_t front_end(workspaces_t *w)
@@ -385,6 +425,7 @@ esp_err_t svc_listen_init(const svc_listen_config_t *cfg)
         s.hop != NULL && s.bins != NULL && rings && tables && speaker ? front_end(&w) : ESP_ERR_NO_MEM;
     uint16_t unreadable = 0;
     s.dialects = cfg->dialects;
+    if (err == ESP_OK) { take_net_front(&w); }
     if (err == ESP_OK) { err = build_lexicon(&cfg->commands, &s.tables[0], &unreadable); }
     if (err == ESP_OK) { err = ai_engine_command_prepare(s.tables[0].lexicon); }
     if (err != ESP_OK) {
@@ -410,6 +451,10 @@ esp_err_t svc_listen_init(const svc_listen_config_t *cfg)
     s.fall_hops = (uint32_t)((uint64_t)CONFIG_SVC_LISTEN_WAKE_FALL_MS * GEN_GRID_SAMPLE_RATE_HZ /
                              ((uint64_t)MS_PER_S * GEN_GRID_HOP_SAMPLES));
     s.spk.enrol_window_us = (int64_t)cfg->enrol_window_s * US_PER_S;
+    s.vad_engine = cfg->vad_engine == VAD_ENGINE_NET && s.net_front != NULL ? VAD_ENGINE_NET : 0;
+    ESP_LOGI(TAG, "windows cut by %s (afe/vad_engine %u, vad net %s)",
+             s.vad_engine == VAD_ENGINE_NET ? "the vad net" : "dsp_afe's GMM", (unsigned)cfg->vad_engine,
+             s.net_front != NULL ? "built" : "absent");
     s.ready = true;
     return ESP_OK;
 }
@@ -418,6 +463,14 @@ esp_err_t svc_listen_request_wake(uint16_t permille)
 {
     if (permille == 0 || permille > PERMILLE_MAX) { return ESP_ERR_INVALID_ARG; }
     atomic_store(&s_wake_asked, permille);
+    return ESP_OK;
+}
+
+esp_err_t svc_listen_request_vad(uint8_t engine)
+{
+    if (engine > VAD_ENGINE_NET) { return ESP_ERR_INVALID_ARG; }
+    if (engine == VAD_ENGINE_NET && s.net_front == NULL) { return ESP_ERR_NOT_SUPPORTED; }
+    atomic_store(&s_vad_asked, (uint8_t)(engine + 1));
     return ESP_OK;
 }
 
@@ -793,12 +846,55 @@ static void note_deaf(uint32_t seq, bool vad, bool deaf)
     }
 }
 
+static void net_restart(void)
+{
+    if (s.net_front == NULL) { return; }
+    dsp_spec_silero_front_reset(s.net_front);
+    ai_engine_vad_reset();
+    s.net_hops = 0;
+    s.net_speech = false;
+    s.net_hold = 0;
+}
+
+static void set_vad_engine(uint8_t engine)
+{
+    if (engine == s.vad_engine) { return; }
+    s.vad_engine = engine;
+    if (engine == VAD_ENGINE_NET) { net_restart(); }
+    ESP_LOGI(TAG, "windows cut by %s", engine == VAD_ENGINE_NET ? "the vad net" : "dsp_afe's GMM");
+}
+
+// A chunk's decision holds from its last hop on: its first hop still carries the last chunk's (KEHOACH 3.10).
+static esp_err_t net_flag(bool *speech)
+{
+    memcpy(s.chunk + s.net_hops * GEN_GRID_HOP_SAMPLES, s.hop, GEN_GRID_HOP_SAMPLES * sizeof(float));
+    esp_err_t err = ESP_OK;
+    if (++s.net_hops == CHUNK_HOPS) {
+        s.net_hops = 0;
+        float prob = 0.0f;
+        err = dsp_spec_silero_front_push(s.net_front, s.chunk, s.mags);
+        if (err == ESP_OK) { err = ai_engine_vad_step(s.mags, &prob); }
+        s.net_speech = err == ESP_OK && prob >= GEN_AFE_VAD_NET_THRESHOLD;
+    }
+    if (s.net_speech) {
+        s.net_hold = HANGOVER_HOPS;
+    } else if (s.net_hold > 0) {
+        s.net_hold--;
+    } else {
+        *speech = false;
+        return err;
+    }
+    *speech = true;
+    return err;
+}
+
 esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, bool deaf)
 {
     if (!s.ready) { return ESP_ERR_INVALID_STATE; }
     if (pcm == NULL) { return ESP_ERR_INVALID_ARG; }
     if (!s.started || seq != s.next_seq || gap) {
         dsp_spec_stft_reset(s.stft);
+        net_restart();
         hole_open();
         hole_unpitched();
         pitch_restart(seq);
@@ -818,18 +914,24 @@ esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, 
     if (rearm_gen != 0) { rearm(seq, rearm_gen); }
     const uint16_t wake_asked = atomic_exchange(&s_wake_asked, 0);
     if (wake_asked != 0) { set_wake_th(wake_asked); }
+    const uint8_t vad_asked = atomic_exchange(&s_vad_asked, 0);
+    if (vad_asked != 0) { set_vad_engine((uint8_t)(vad_asked - 1)); }
     const size_t slot = seq % RING_HOPS;
     if (s.pcm_ring != NULL) { memcpy(s.pcm_ring[slot], pcm, sizeof(s.pcm_ring[slot])); }
     to_float(pcm, s.hop);
+    bool speech = vad;
+    // A chunk the net fails counts as no speech: the hop still closes runs and counts the wait.
+    const esp_err_t flagged = s.vad_engine == VAD_ENGINE_NET ? net_flag(&speech) : ESP_OK;
+    speech = speech && !deaf;
     esp_err_t err = dsp_spec_stft_analyze(s.stft, s.hop, s.bins);
     if (err == ESP_OK) { err = dsp_spec_mel_log(s.mel, s.bins, s.log_mel[slot]); }
     if (err == ESP_OK) { err = pitch_hop(pcm, seq); }
     if (err != ESP_OK) { return err; }
     // A wake error still lets the hop close runs and count the wait, so nothing waits on it for good.
     const esp_err_t woke = s.wake ? hear_wake(seq) : ESP_OK;
-    note_deaf(seq, vad, deaf);
+    note_deaf(seq, speech, deaf);
     if (s.in_run && seq - s.run_last > GEN_LISTEN_UTTERANCE_GAP_HOPS) { close_utterance(); }
-    if (vad) {
+    if (speech) {
         if (!s.in_run) {
             s.run_first = seq;
             s.runs++;
@@ -840,7 +942,7 @@ esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, 
     }
     extend_open(seq);
     wait_command(seq);
-    return err != ESP_OK ? err : woke;
+    return err != ESP_OK ? err : (woke != ESP_OK ? woke : flagged);
 }
 
 bool svc_listen_woke(uint32_t queued_hops)

@@ -34,6 +34,7 @@ typedef struct {
     uint16_t syllable_permille; // delta3 ai_engine decides with
     uint16_t wake_permille;     // the wake's smoothed score that leaves NGHE
     uint16_t enrol_window_s;    // an unfinished enrolment ends this long after ENROL
+    uint8_t vad_engine;         // NVS afe/vad_engine: 0 dsp_afe's GMM cuts, 1 the vad net
 } svc_listen_config_t;
 
 typedef struct {
@@ -66,6 +67,13 @@ esp_err_t svc_listen_init(const svc_listen_config_t *cfg);
  */
 esp_err_t svc_listen_request_wake(uint16_t permille);
 
+/** Ask for the flag that cuts the windows, 0 dsp_afe's GMM or 1 the vad net; nhan_task takes it at its next
+ * hop, the net from a cleared state (KEHOACH 3.10, 5.3).
+ *  @ctx any after init | non-blocking, one atomic store
+ *  @ret ESP_OK | ESP_ERR_INVALID_ARG engine past 1 | ESP_ERR_NOT_SUPPORTED 1 without the vad net
+ */
+esp_err_t svc_listen_request_vad(uint8_t engine);
+
 /** Read a command set into the spare table, prepare it and listen with it; the old one stays on failure.
  *  @ctx nhan_task | blocking: lang_vi about 1.2 ms a command, then prepare | while svc_listen_busy is false
  *  @param unreadable set to the index of the first line lang_vi cannot read
@@ -79,10 +87,10 @@ esp_err_t svc_listen_set_commands(const svc_listen_commands_t *commands, uint16_
  */
 uint32_t svc_listen_commands_version(void);
 
-/** Take one clean hop into the rings with its log-mel and pitch; vad opens, extends or closes a window.
- *  A jump in seq, or gap, starts afresh: STFT and pitch reset, the open window decided REJECT FRAME_GAP.
- *  deaf: the speaker sounds, so vad says nothing and the hop neither speaks nor closes (KEHOACH 5.4).
- *  @ctx nhan_task | non-blocking, about 2 ms of pitch | pcm holds GEN_GRID_HOP_SAMPLES samples, copied
+/** Take one clean hop into the rings with its log-mel and pitch; vad, or the vad net's flag, opens, extends
+ * or closes a window (KEHOACH 3.10). A seq jump, or gap, starts afresh: STFT, pitch and net reset, the open
+ * window decided REJECT FRAME_GAP. deaf: the speaker sounds; the hop neither speaks nor closes.
+ *  @ctx nhan_task | non-blocking, ~2 ms of pitch, ~4 ms of the net a chunk | pcm: one hop, copied
  *  @ret ESP_OK | ESP_ERR_INVALID_STATE no init | ESP_ERR_NO_MEM a full queue: the utterance gets no window
  */
 esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, bool deaf);
