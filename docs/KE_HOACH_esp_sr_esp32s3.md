@@ -616,8 +616,9 @@ ngay trong `dsp_afe` và tự tính công suất từ phổ; các mạng, RNNois
 | `mel` | thuần | `dsp_spec` | log-mel với log float32 của module, MFCC giữ làm đối chiếu | 80 dải, 20–7 600 Hz | **~230 µs đo** (STFT một kênh 142, log-mel 80 dải 87,5; `budget.md`) | E6-T5, E6-T8 |
 | `pitch` | thuần | `dsp_spec` | bộ dò cao độ của Kaldi chạy dòng, ngoài đường nghe từ 29/10 (§3.11 bước 3.5): NCCF ở 4 kHz, Viterbi, ra độ hữu thanh + log F0 trừ trung bình + delta (§3.11) | 50–400 Hz | **1,98 ms đo** mỗi bước ở nhân 0, vùng làm việc trong PSRAM (`measurements/pitch.md`); dựng cho `command` (ADR-0010) | E11-T8 |
 | `swift_front` `swift_dims` | thuần | `dsp_spec` | front end của SwiftF0: ba STFT 512, 1 024, 2 048 bước 256 thành 128 dải theo bảng `FRONT`; ba chiều cao độ thang Kaldi, nhìn sau 0,4 s (§3.11) | `contracts/listen.yaml` mục `pitch` | **2 367 + 44 µs đo** mỗi bước, nhân 0 (`budget.md`) | E11-T37 |
+| `silero_front` | thuần | `dsp_spec` | front end của mạng `vad`: mỗi lượt 512 mẫu sau 64 mẫu ngữ cảnh, đệm phản xạ 64, bốn khung 256 điểm bước 128 dưới cửa sổ của model ghim (Hann tuần hoàn), độ lớn 129 vạch (§3.10) | cửa sổ lấy từ ONNX ghim | 4 FFT 256 điểm một lượt 🔬 | E9-T14 |
 | `pitch` mạng | **mô hình** | `ai_engine/src/pitch/` | CNN 2-D của SwiftF0 int8, chạy dòng 16 khung mỗi lượt (§3.11) | 25 949 tham số | **1 913 µs đo** mỗi bước (`pitch.md` §7.4) | E11-T37 |
-| `vad` mạng | **mô hình** | `ai_engine`, bản dò `ai-unit-vad`; chỗ trong chuỗi chốt ở §3.10 | Silero VAD 6.3, một lượt 32 ms, trạng thái LSTM 128 (§3.10) | 309 633 tham số | ~680 nghìn phép nhân-cộng một lượt 🔬; mốc: VADNet 1 163 µs mỗi bước trên board C | E9-T14 |
+| `vad` mạng | **mô hình** | `ai_engine`, bản dò `ai-unit-vad`; chỗ trong chuỗi chốt ở §3.10 | Silero VAD 6.3 sau STFT, một lượt 32 ms, trạng thái LSTM 128 (§3.10) | 243 585 tham số (309 633 kể cả STFT) | ~415 nghìn phép nhân-cộng một lượt 🔬; mốc: VADNet 1 163 µs mỗi bước trên board C | E9-T14 |
 | `speaker` | **mô hình** + thuần | `ai_engine/src/speaker/` | ReDimNet2 b0, hay b3 đổi bằng `make product SPEAKER=`, int8; AS-norm trên nhóm chuẩn (§3.17) | embedding 192 chiều | **504 ms đo** mỗi lệnh với b0, nhân 0 (`latency.md` §32) | E11-T26 |
 | `detect` | **mô hình** + thuần | `ai_engine/src/detect/` | YOLO26n int8, S 512, 80 lớp, op riêng của §3.18 | | **1 839 ms đo** mỗi ảnh, nhân 0 (`detect.md` §8) | E15-T5 |
 | `hpf` | thuần | `dsp_afe` | IIR bậc hai Butterworth, dạng II chuyển vị viết tay (ADR-0004) | 80 Hz | ~41 µs hai kênh | E7-T1 |
@@ -1069,14 +1070,17 @@ mình đủ tiếng 75% so với 60% khi cắt cửa sổ như board (§8). VADN
 | Mục | Chốt |
 |---|---|
 | Mạng | `silero_vad_16k_op15.onnx` của gói, sha256 ghim ở `configs/models/vad.yaml`; 309 633 tham số |
-| Một lượt | 32 ms: 512 mẫu mới sau 64 mẫu ngữ cảnh của lượt trước, 64 mẫu cuối đệm phản xạ như đồ thị gốc; STFT bằng tích chập 258 kênh (nhân 256, bước 128, 4 khung), độ lớn, bốn tích chập và ReLU, LSTMCell 128, phép chiếu ra và sigmoid; `h`, `c` của LSTM vào và ra mỗi lượt |
-| Phép tính | ~680 nghìn phép nhân-cộng một lượt, ~21 triệu một giây |
+| Một lượt | 32 ms: 512 mẫu mới sau 64 mẫu ngữ cảnh của lượt trước, 64 mẫu cuối đệm phản xạ như đồ thị gốc |
+| Front end | `dsp_spec/silero_front`, thuần, float32: STFT của đồ thị gốc là một tích chập 258 kênh mà trọng số đúng là cửa sổ Hann tuần hoàn nhân DFT 256 điểm (lệch 3·10⁻⁸), nên là bốn FFT 256 điểm bước 128 dưới cửa sổ lấy từ ONNX ghim, rồi độ lớn 129 vạch; khớp tích chập gốc tới 5·10⁻⁷ |
+| Mạng | phần sau STFT: bốn tích chập và ReLU trên độ lớn, LSTMCell 128, phép chiếu ra và sigmoid; `h`, `c` của LSTM vào và ra mỗi lượt; ~415 nghìn phép nhân-cộng một lượt, ~13 triệu một giây |
 | Đầu vào | tiếng ra của chuỗi, đọc theo một trong hai cách thang cùng đo: trước `agc` như GMM (tiếng ra chia lại độ lợi `agc` của từng bước) hay sau `agc` (`quant.input`) |
 
 Nhánh đi đúng quy trình đưa model lên chip của §3.14:
 1. `make vad-import`: file ONNX đúng bản ghim thành một run ở `artifacts/vad/runs/`. `tasks/vad/model.py` viết lại mạng
-   bằng torch cho esp-dl, không đổi phép tính float: STFT thành hai tích chập thực và ảo 129 kênh, LSTMCell thành hai
-   Gemm và các cổng, `h` và `c` thành hai cặp cổng vào ra; lệch onnxruntime không quá `rewrite_rtol`.
+   sau STFT bằng torch cho esp-dl, không đổi phép tính float: LSTMCell thành hai Gemm và các cổng, `h` và `c` thành
+   hai cặp cổng vào ra. Front end `srpipe.dsp.spec.silero_front` cộng mạng ấy lệch onnxruntime trên cả đồ thị gốc
+   không quá `rewrite_rtol`. STFT ra khỏi đồ thị vì bình phương của độ lớn có dải động gấp đôi biên độ, vượt cả
+   int16: lượng tử STFT trong đồ thị, kể cả toàn int16, lệch float xa (`measurements/afe/vad.md` §9).
 2. Đúng: `make vad-timing`, rồi `make ai-unit-vad RUN=<run> ROW=timing`: `model->test()` khớp mô phỏng từng bit ở đồ thị
    và mọi bản cắt. Trạng thái ra của lượt này là trạng thái vào của lượt sau, nên mỗi trạng thái vào và ra cùng số mũ,
    như các mạng GRU của khe `ns` (§3.9).
@@ -1089,8 +1093,7 @@ Nhánh đi đúng quy trình đưa model lên chip của §3.14:
    `quant.gate_missed_points` điểm ở mẩu không chạm.
 5. Chốt: ADR ghi bậc và cách đọc đầu vào; giờ và PSRAM vào `latency.md`.
 
-Lần thử đầu (14/12, `measurements/afe/vad.md` §9): int8 thuần lệch float xa ở cả hai cách đọc; trạng thái `c` ở int8 là
-nghi phạm chính. Ghép mạng vào chuỗi (thay cờ `vad` của GMM, ở nhân nào, qua chỗ nào của `dsp_afe`) viết vào mục này khi
+Ghép mạng vào chuỗi (thay cờ `vad` của GMM, ở nhân nào, qua chỗ nào của `dsp_afe`) viết vào mục này khi
 thang có hàng qua cửa và giờ trên chip đã đo; tới lúc ấy `vad` của chuỗi vẫn là GMM.
 
 ### 3.11 Đặc trưng và `wake`
@@ -3673,10 +3676,12 @@ ml/
 │   │                                  #   chữ bộ nghe kiểm đọc ra và độ chênh log-xác suất với chữ phải nói, kể cả dấu
 │   │
 │   ├── dsp/                           # ── THUẬT TOÁN THUẦN, soi gương firmware 1:1 ──
-│   │   ├── spec/{fft.py, window.py, stft.py, mel.py, pitch.py, spk_fbank.py, swift_front.py, swift_dims.py}
+│   │   ├── spec/{fft.py, window.py, stft.py, mel.py, pitch.py, spk_fbank.py, swift_front.py, swift_dims.py,
+│   │   │         silero_front.py}
 │   │   │                              # ★ dsp_spec; spk_fbank: khâu đặc trưng của b0 (§3.17); swift_front: ba STFT
 │   │   │                              #   và 128 dải log-tần số vào CNN của SwiftF0; swift_dims: ba chiều cao độ
-│   │   │                              #   thang Kaldi từ cao độ và độ tin của SwiftF0, chạy dòng (§3.11)
+│   │   │                              #   thang Kaldi từ cao độ và độ tin của SwiftF0, chạy dòng (§3.11);
+│   │   │                              #   silero_front: bốn phổ độ lớn 256 điểm mỗi lượt vào mạng `vad` (§3.10)
 │   │   ├── afe/{hpf.py, balance.py, aec.py, doa.py, gsc.py, bss.py,
 │   │   │        ns_omlsa.py, vad.py, agc.py, chain.py}                # ★ dsp_afe
 │   │   ├── nav/{attitude.py, steps.py, fuse.py, chain.py, emit_golden.py}  # ★ dsp_nav (§3.20): tư thế, bước
@@ -4041,7 +4046,8 @@ firmware/
 ├── components/                       # ── 100% CODE TỰ VIẾT ──
 │   ├── common/        [C]   L0  # header thuần: app_err.h, app_events.h, gen_grid.h, gen_array.h, gen_stream.h, gen_units.h,
 │   │                            #   gen_listen.h, gen_speaker.h
-│   ├── dsp_spec/      [C]   L1  # fft, window, stft, mel, pitch, spk_fbank, swift_front, swift_dims — thuật toán thuần;
+│   ├── dsp_spec/      [C]   L1  # fft, window, stft, mel, pitch, spk_fbank, swift_front, swift_dims, silero_front —
+│   │                            #   thuật toán thuần;
 │   │                            #   Kconfig DSP_SPEC_FFT_BACKEND chọn src/fft.c (viết tay, mặc định) hay src/fft_dl.c
 │   │                            #   (dl_fft) vào danh sách nguồn
 │   ├── lang_vi/       [C]   L1  # normalize, g2p, lexicon — luật ngôn ngữ thuần
