@@ -117,3 +117,12 @@ static inline int16_t chip_round16(int64_t acc, int shift)
     const int64_t v = ((acc >> (shift - 1)) + 1) >> 1;
     return chip_sat16(v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (int32_t)v);
 }
+
+/** The entry of an int16 table of step 2^shift at v, counted from the table's middle, as esp-dl's S3 table
+ * kernel picks it: v + 2^(shift - 1) shifted down, half up.
+ *  @ctx any | non-blocking
+ */
+static inline int32_t chip_table_index(int32_t v, int shift)
+{
+    return shift > 0 ? (v + (1 << (shift - 1))) >> shift : v;
+}
