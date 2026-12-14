@@ -14,6 +14,8 @@ from srpipe.compress.quant.ptq_espdl import BITS, target
 # Of ESP-PPQ's passive ops, esp-dl rescales only in these; the others copy integers whatever the exponents.
 RESCALING_PASSIVE = frozenset({"ReduceMax", "ReduceMin"})
 
+NO_INT16_TABLES = 0  # int16_lut_step: untabled ops keep esp-dl's kernels
+
 
 def rescales(given, config) -> bool:
     """config quantises at another scale or width than given; a config without a scale quantises nothing."""
@@ -72,9 +74,10 @@ def export(
 ) -> Path:
     """Write out as .espdl, with StreamingCache ahead of every causal convolution when streaming_input_shape gives
     the one-hop input; test_input, of that shape, or a tuple of one array an input, is stored for model->test();
-    int16_lut_step is the step EspdlLUTFusionPass built its tables with. The exporter works on its own copy, so graph
-    stays the whole-sequence one the Simulator runs. A graph whose passive ops rescale, or whose shapes esp-dl would
-    build otherwise (espdl_shapes), is refused (KEHOACH 3.14)."""
+    int16_lut_step is the table step for each int16 activation EspdlLUTFusionPass stamped no step on, ESP-PPQ's 256
+    when None, no table with NO_INT16_TABLES. The exporter works on its own copy, so graph stays the whole-sequence one
+    the Simulator runs. A graph whose passive ops rescale, or whose shapes esp-dl would build otherwise
+    (espdl_shapes), is refused (KEHOACH 3.14)."""
     import esp_ppq.lib as ppq_lib
     from esp_ppq.api.espdl_interface import generate_test_value, get_target_platform
     from esp_ppq.parser.espdl.espdl_streaming import StreamingTable

@@ -29,8 +29,6 @@ HEAD = struct.Struct("<4sII")
 MAGIC = b"SRVD"
 PORT = struct.Struct("<16sIIi")
 PORT_NAME_BYTES = 16
-# model->test() lets an output sit one step off the value ESP-PPQ stored (KEHOACH 3.14).
-TEST_STEPS = 1
 
 
 def graph_folder(run: Path, row: str) -> Path:
@@ -77,20 +75,21 @@ def to_int(x: np.ndarray, exponent: int, bits: int) -> np.ndarray:
     return np.clip(np.rint(x / 2.0**exponent), -top, top - 1).astype(np.int8 if bits == 8 else np.int16)
 
 
-def order_within(values: np.ndarray, dims: tuple[int, ...], raw: bytes, steps: int) -> tuple[int, ...] | None:
-    """The order of values' axes in which raw holds them as esp-dl's dims within steps steps, None when none."""
-    stored = np.frombuffer(raw[: values.nbytes], dtype=values.dtype).astype(np.int32)
+def order_of(values: np.ndarray, dims: tuple[int, ...], raw: bytes) -> tuple[int, ...] | None:
+    """The order of values' axes in which raw holds them as esp-dl's dims, None when no order holds them."""
+    stored = np.frombuffer(raw[: values.nbytes], dtype=values.dtype)
     for order in itertools.permutations(range(values.ndim)):
         laid = values.transpose(order)
-        if laid.shape == dims and np.abs(laid.astype(np.int32).ravel() - stored).max(initial=0) <= steps:
+        if laid.shape == dims and np.array_equal(laid.ravel(), stored):
             return order
     return None
 
 
 def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str) -> tuple[Path, Path]:
     """Write out/vad_models.bin and out/vad_streams.bin of the run's row over mags, the chunks streamed from zero
-    state; refused when ESP-PPQ stored an input other than the simulation's or an output over TEST_STEPS off it,
-    a state comes back at another exponent than it went in, or a port's name outgrows its field."""
+    state; refused when ESP-PPQ stored a value for model->test() other than the simulation's, a state fed back
+    making any step grow, when a state comes back at another exponent than it went in, or a port's name outgrows
+    its field."""
     folder, patches = graph_folder(run, row), cfg["esp_ppq_patches"]
     graph = export_espdl.load_native(folder / quant.GRAPH_FILE)
     ins, outs = ptq_espdl.ports_of(graph)
@@ -110,7 +109,7 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
     first = fed[0]
     with esp_ppq_patches.applied(patches):
         espdl = export_espdl.export(
-            graph, folder / f"{ENTRY}.espdl", test_input=first, int16_lut_step=cfg["quant"]["lut_step"]
+            graph, folder / f"{ENTRY}.espdl", test_input=first, int16_lut_step=export_espdl.NO_INT16_TABLES
         )
     stored = stored_values(espdl)
     ports = [*zip(ins, first, strict=True), *zip(outs, got[0], strict=True)]
@@ -118,12 +117,9 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
     for port, value in ports:
         if port.name not in stored or len(port.name.encode("ascii")) >= PORT_NAME_BYTES:
             raise ValueError(f"{port.name}: not among {list(stored)}, or longer than the field the board reads")
-        steps = TEST_STEPS if port in outs else 0
-        orders[port.name] = order_within(to_int(value, port.exponent, bits[port.name]), *stored[port.name], steps)
+        orders[port.name] = order_of(to_int(value, port.exponent, bits[port.name]), *stored[port.name])
         if orders[port.name] is None:
-            raise ValueError(
-                f"{port.name}: ESP-PPQ stored values for model->test() over {steps} steps off the simulation"
-            )
+            raise ValueError(f"{port.name}: ESP-PPQ stored values for model->test() other than the simulation's")
     for into, back in zip(ins[1:], outs[1:], strict=True):
         if into.exponent != back.exponent or bits[into.name] != bits[back.name]:
             raise ValueError(f"{into.name} goes in on another grid than {back.name} comes back on")
@@ -146,7 +142,10 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
         test = tuple(dict(zip(model.INPUTS, first, strict=True))[n] for n in cut.inputs)
         with esp_ppq_patches.applied(patches):
             part = export_espdl.export(
-                cut, folder / f"{CUT_ENTRY.format(k)}.espdl", test_input=test, int16_lut_step=cfg["quant"]["lut_step"]
+                cut,
+                folder / f"{CUT_ENTRY.format(k)}.espdl",
+                test_input=test,
+                int16_lut_step=export_espdl.NO_INT16_TABLES,
             )
         entries.append(pack_models.Entry(CUT_ENTRY.format(k), "espdl", part.read_bytes()))
         print(f"{CUT_ENTRY.format(k)}: op {index}, {name}, {part.stat().st_size} bytes of .espdl")

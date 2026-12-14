@@ -6,7 +6,10 @@ source:                            # make vad-import: the network as the silero 
   sha256: 59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b
 rewrite_rtol: 1.0e-4               # largest gap of model.py's step to onnxruntime's, on probability and state
 rewrite_chunks: 300                # chunks of the deterministic test signal the gap is taken over
-esp_ppq_patches: []                # srpipe.compress.quant.esp_ppq_patches around this branch's quantisation and export
+esp_ppq_patches:                   # srpipe.compress.quant.esp_ppq_patches around this branch's quantisation and export
+  - conv_s16_as_espdl              # the encoder's int16 convolutions summed exactly, as QACC sums them
+  - gemm_s16_as_espdl              # the LSTM's and the head's int16 Gemms, the same
+  - mul_s16_as_espdl               # the LSTM's int16 products exact, rounded once as the chip rounds
 quant:                             # make vad-ptq, vad-mixed RUN=: rungs 2 and 3 of KEHOACH 3.14 on the step graph
   build: v9                        # processed/command/<build>: its train and val sessions, simulated again
   input: post_agc                  # pre_agc: the clean samples with the agc's gain taken back out; post_agc: as given
