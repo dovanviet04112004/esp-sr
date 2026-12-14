@@ -34,3 +34,9 @@ def test_a_boot_that_does_not_listen_fails() -> None:
 def test_the_ns_slot_the_board_runs_is_shown() -> None:
     log = b"I (3900) app_boot: afe: ns floor (afe/ns_engine 0, net built), floor -12 dB, agc target -26 dBFS\r\n" + KEPT
     assert boot.boot_lines(log)[0].startswith("afe: ns floor (afe/ns_engine 0, net built)")
+
+
+def test_the_flag_that_cuts_the_windows_is_shown() -> None:
+    cut = b"I (3185) svc_listen: windows cut by the vad net (afe/vad_engine 1, vad net built)\r\n"
+    assert "windows cut by the vad net (afe/vad_engine 1, vad net built)" in boot.boot_lines(cut + KEPT)
+    assert not any(line.startswith("windows cut") for line in boot.boot_lines(KEPT))

@@ -1,8 +1,8 @@
 """Send SET_CONFIG to one board on down/cmd, then show what the board answers (KEHOACH 6.2, 7.3).
 
-Every board takes afe/ns_engine; the esp-sr-s31 firmware takes listen/wake too, and with a headset listen/source (its
-KEHOACH-S31 7.3). The board applies the value, writes NVS, and stays silent; a refusal comes back as an ERROR event with
-a CONFIG_ code. Run: uv run python -m srhost.settings --device <deviceId> --key <key> --value <n>
+Every board takes afe/ns_engine and afe/vad_engine; the esp-sr-s31 firmware takes listen/wake too, and with a headset
+listen/source (its KEHOACH-S31 7.3). The board applies the value, writes NVS, and stays silent; a refusal comes back as
+an ERROR event with a CONFIG_ code. Run: uv run python -m srhost.settings --device <deviceId> --key <key> --value <n>
 """
 
 from __future__ import annotations
@@ -29,11 +29,13 @@ KEY = re.compile(SCHEMAS["device_cmd"]["properties"]["key"]["pattern"])
 REFUSAL_PREFIX = "CONFIG_"
 KEYS = {
     "afe/ns_engine": "0 the OM-LSA floor in the ns slot, 1 the ns net of the build",
+    "afe/vad_engine": "0 dsp_afe's GMM flag cuts the command windows, 1 the vad net of the build",
     "listen/wake": "1 the wake listens all the time, 0 never; a headset's button still opens a command",
     "listen/source": "0 the board's microphones, 1 the headset's, 2 the headset while its voice channel is open",
 }
 MEANINGS = {
     "CONFIG_REFUSED": "the board does not take this key or value: a build without an ns net refuses afe/ns_engine 1, "
+    "one without a vad net afe/vad_engine 1, "
     "the listen/ keys need the esp-sr-s31 firmware, and listen/source a headset in its build",
     "CONFIG_NOT_SAVED": "in use until the board restarts: NVS was not written",
 }

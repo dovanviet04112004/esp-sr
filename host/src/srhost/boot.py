@@ -1,4 +1,5 @@
-"""Restart board B and print what the product loaded: thresholds, roster and commands (make product, KEHOACH 6.2).
+"""Restart board B and print what the product loaded: thresholds, roster, commands and the flag that cuts them
+(make product, KEHOACH 3.10, 6.2).
 
 A "command thresholds ... seeded" line means this boot replaced the owner's thresholds with the models' suggestion.
 """
@@ -22,6 +23,7 @@ SHOWN = (
     re.compile(rb"afe: ns [^\r\n]*"),
     re.compile(rb"speaker check [^\r\n]*"),
     re.compile(rb"commands v\d+: [^\r\n]*"),
+    re.compile(rb"windows cut by [^\r\n]*"),
     re.compile(rb"no models in [^\r\n]*"),
     re.compile(rb"[^\r\n]*: not listening[^\r\n]*"),
 )
