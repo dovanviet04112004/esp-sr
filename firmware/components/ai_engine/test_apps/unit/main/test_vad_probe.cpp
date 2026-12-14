@@ -21,11 +21,12 @@ extern const uint8_t vad_streams_start[] asm("_binary_vad_streams_bin_start");
 namespace {
 
 constexpr size_t kSectorBytes = 4096;
-constexpr int kToleranceSteps = 1;     // one step, as model->test() allows (KEHOACH 3.14)
+constexpr int kStreamSteps = 0;        // fed back, a step off grows (measurements/afe/vad.md 9)
 constexpr uint32_t kPorts = 6;         // mag, h, c in; p, h_next, c_next out
 constexpr size_t kStateBytesMax = 256; // 128 values of int16
 constexpr size_t kCutsMax = 8;
 constexpr int64_t kUsPerMs = 1000;
+constexpr uint32_t kAttachDelayMs = 3000;
 
 // Layout written by srpipe.tasks.vad.probe; each chunk's int8 data is padded to four bytes.
 struct StreamsHead {
@@ -58,6 +59,7 @@ Ports ports_of(ai::EspdlNet &net, const PortRecord *rec)
         TEST_ASSERT_NOT_NULL_MESSAGE(p.tensor[k].data, rec[k].name);
         TEST_ASSERT_EQUAL_MESSAGE(rec[k].values, p.tensor[k].elements, rec[k].name);
         TEST_ASSERT_EQUAL_MESSAGE(rec[k].exponent, p.tensor[k].exponent, rec[k].name);
+        TEST_ASSERT_EQUAL_MESSAGE(rec[k].bits, p.tensor[k].bits, rec[k].name);
     }
     return p;
 }
@@ -72,6 +74,20 @@ int worst_of(const void *a, const void *b, const PortRecord &rec)
         worst = abs(x - y) > worst ? abs(x - y) : worst;
     }
     return worst;
+}
+
+// The first values of a port where the board first leaves the simulation, the board's then the simulation's.
+void show_first_off(const PortRecord &rec, const void *board, const void *want, uint32_t chunk)
+{
+    printf("chunk %" PRIu32 " %s off:", chunk, rec.name);
+    for (size_t i = 0; i < rec.values && i < 6; i++) {
+        const int b =
+            rec.bits == 16 ? static_cast<const int16_t *>(board)[i] : static_cast<const int8_t *>(board)[i];
+        const int w =
+            rec.bits == 16 ? static_cast<const int16_t *>(want)[i] : static_cast<const int8_t *>(want)[i];
+        printf(" %d/%d", b, w);
+    }
+    printf("\n");
 }
 
 struct Drift {
@@ -91,6 +107,7 @@ Drift stream(ai::EspdlNet &net, const Ports &p, const PortRecord *rec, uint32_t 
     }
     chunk_bytes = (chunk_bytes + 3) / 4 * 4;
     Drift drift{0, -1};
+    bool shown = false;
     int64_t total_us = 0;
     *peak_us = 0;
     for (uint32_t t = 0; t < chunks; t++) {
@@ -105,6 +122,10 @@ Drift stream(ai::EspdlNet &net, const Ports &p, const PortRecord *rec, uint32_t 
         int worst = 0;
         for (uint32_t k = kPorts / 2; k < kPorts; k++) {
             const int diff = worst_of(p.tensor[k].data, at, rec[k]);
+            if (diff > kStreamSteps && !shown) {
+                show_first_off(rec[k], p.tensor[k].data, at, t);
+                shown = true;
+            }
             worst = diff > worst ? diff : worst;
             at += bytes_of(rec[k]);
         }
@@ -188,12 +209,12 @@ TEST_CASE("the vad network and its cuts match ESP-PPQ, then stream with the LSTM
            " ms, psram %u B, internal %u B\n",
            head.chunks, fed.output, fed.first, mean_us, peak_us, build_us / kUsPerMs, (unsigned)psram_bytes,
            (unsigned)internal_bytes);
-    TEST_ASSERT_LESS_OR_EQUAL(kToleranceSteps, fed.output);
+    TEST_ASSERT_LESS_OR_EQUAL(kStreamSteps, fed.output);
 
     // Each chunk from zero state instead: the outputs past the first must move away from the simulation.
     const Drift stateless = stream(net, p, rec, head.chunks, data, false, &mean_us, &peak_us);
     printf("vad without the state fed back: worst |board - simulation| %d\n", stateless.output);
-    TEST_ASSERT_GREATER_THAN(kToleranceSteps, stateless.output);
+    TEST_ASSERT_GREATER_THAN(kStreamSteps, stateless.output);
     net.release();
 
     TEST_ASSERT_EQUAL(ESP_OK, esp_partition_erase_range(part, 0, kSectorBytes));
@@ -201,6 +222,8 @@ TEST_CASE("the vad network and its cuts match ESP-PPQ, then stream with the LSTM
 
 extern "C" void app_main(void)
 {
+    // Board C has no reset line: the PC opens the port only after the flash has restarted the chip.
+    vTaskDelay(pdMS_TO_TICKS(kAttachDelayMs));
     ESP_ERROR_CHECK(sys_storage_init());
     UNITY_BEGIN();
     unity_run_tests_by_tag("[vad_probe]", false);
