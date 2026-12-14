@@ -285,3 +285,58 @@ Tách theo kho nhiễu, mẩu mất vì gộp / mẩu một mình, đủ tiếng
 - Sau `agc` ở đây là độ lợi do GMM gác; Silero gác `agc` thì độ lợi khác. Đặt `vad` học sau `agc` là đổi thứ tự của KẾ HOẠCH
   §3.10 (`agc` đọc `vad` của bước trước), chưa đề xuất.
 - Tốc độ: 250 phiên, 3,1 giờ tiếng, 38 s trên máy tính (onnxruntime nhiều luồng).
+
+Cùng 250 phiên, cùng hạt giống, khe `ns` chạy GTCRN không sàn (`SRPIPE_NS=gtcrn`, `SRPIPE_NS_FLOOR_DB=-128`, bản soi gương
+trên blob khoá), thử 14/12:
+
+| Đầu vào `vad` | Mẩu không chạm | Cửa sổ mất > 15 bước tiếng cuối | Mẩu mất vì gộp | Cửa sổ dài hơn 12 s | Đủ 2,0 s trước câu | Mẩu một mình, đủ tiếng |
+|---|---|---|---|---|---|---|
+| GMM như chuỗi đưa | 100 (5,0%) | 33,4% | 4,8% | 28 | 82,3% | 57,8% |
+| Silero trước `agc`, 0,3 | 45 (2,2%) | 21,5% | 2,8% | 19 | 83,9% | 72,9% |
+| Silero trước `agc`, 0,5 | 125 (6,2%) | 27,4% | 2,3% | 16 | 88,2% | 64,5% |
+| Silero sau `agc`, 0,3 | 5 (0,2%) | 17,8% | 4,5% | 25 | 80,0% | 76,6% |
+| Silero sau `agc`, 0,5 | 17 (0,9%) | 20,2% | 4,2% | 26 | 83,5% | 74,2% |
+
+| Kho (phiên, mẩu) | GMM như chuỗi đưa | Silero trước `agc`, 0,3 | Silero sau `agc`, 0,5 |
+|---|---|---|---|
+| không nhiễu (41, 328) | 0,0% / 62,5% | 0,0% / 75,6% | 0,0% / 79,6% |
+| DEMAND (60, 480) | 1,2% / 57,9% | 1,0% / 70,6% | 1,5% / 72,5% |
+| ồn `musan` (97, 776) | 3,6% / 60,8% | 0,0% / 77,8% | 0,1% / 80,0% |
+| nhạc `musan` (23, 184) | 5,4% / 58,7% | 1,6% / 77,2% | 3,8% / 80,4% |
+| người nói `musan` (29, 232) | 22,4% / 40,1% | 20,7% / 53,9% | 29,7% / 45,7% |
+
+- GTCRN không sàn làm GMM kém đi: không chạm 2,8% → 5,0%, mất tiếng cuối 27,8% → 33,4%, mẩu một mình đủ tiếng 60,4% →
+  57,8%. Gộp giảm 8,3% → 4,8% vì nền bị dìm, nhưng không bù được phần đuôi câu bị cắt.
+- Silero gần như giữ nguyên: 72,9–76,6% so với 74,9–76,5% trên chuỗi OM-LSA.
+- Người nói nền là chỗ duy nhất có lợi: Silero trước `agc` 41,8% → 53,9%, gộp 36,6% → 20,7%; GTCRN dìm một phần tiếng người
+  ở xa.
+- Trên thước cắt cửa sổ, bỏ sàn không có lợi; thước quyết định vẫn là bộ nhận dạng học lại trên chuỗi ấy (KẾ HOẠCH §3.15).
+
+## 9. Silero lượng tử bằng ESP-PPQ (E9-T14, thử 14/12)
+
+Đồ thị dựng lại bằng torch từ trọng số của `silero_vad_16k_op15.onnx`, một khung 32 ms một lần gọi:
+
+| Mục | Giá trị |
+|---|---|
+| Vào | 640 mẫu (64 mẫu ngữ cảnh, 512 mới, 64 đệm phản xạ như đồ thị gốc), `h` và `c` của LSTM, mỗi cái 128 |
+| Thân | STFT bằng hai conv 129 kênh (nhân 256, bước 128, 4 khung), độ lớn, 4 conv và ReLU, LSTMCell 128 tách thành Gemm và cổng, Gemm ra và sigmoid |
+| Khớp onnxruntime | 3,2·10⁻⁵ trên xác suất và trạng thái, 300 khung một cảnh |
+| Cỡ, phép tính | 309 633 tham số; ~680 nghìn phép nhân-cộng một khung, ~21 triệu một giây |
+| Op | đều có trong esp-dl 3.3.14 (`pad`, `conv`, `pow`, `sqrt`, `gemm`, `sigmoid`, `tanh`, `split`) |
+| Lượng tử | `ptq_espdl.quantize_named` của repo, thang `ns` (`kl`, cân bằng trọng số, sửa bias); hiệu chỉnh trên 12 đoạn 160 khung (6 phiên, 6 cảnh) với trạng thái float đưa ngược lại |
+| Chấm | bản mô phỏng ESP-PPQ chạy từng khung, trạng thái lượng tử đưa ngược lại; 33 cảnh của §7 và 40 phiên của §8 rút ngẫu nhiên, cắt như §8 |
+
+| Bản | `.espdl` | Số mũ `x` / `h` / `c` | Lệch xác suất trên 40 phiên, trung bình / p95 | F1 33 cảnh ở 0,5 (float 0,814) | 40 phiên ở 0,5: mẩu không chạm / một mình, đủ tiếng |
+|---|---|---|---|---|---|
+| float, trước `agc` | — | — | — | 0,814 | 9 / 66,9% |
+| int8, trước `agc` | 334 544 B | −9 / −7 / −4 | 0,354 / 0,980 | 0,632 | 232 / 6,6% |
+| STFT, độ lớn và conv đầu int16, trước `agc` | 451 296 B | −15 / −7 / −4 | 0,276 / 0,868 | 0,748 | 107 / 26,3% |
+| float, sau `agc` | — | — | — | — | 0 / 68,8% |
+| int8, sau `agc` | 334 528 B | −9 / −7 / −4 | 0,222 / 0,757 | 0,684 (cảnh ở mức gốc) | 33 / 49,1% |
+
+- Int8 thuần trước `agc` không dùng được: người dùng ở −60 dBFS nằm dưới một bước của đầu vào (2⁻⁹), phần lớn mẩu không chạm.
+- Đưa phần đầu lên int16 cho đầu vào bước 2⁻¹⁵ nhưng các lớp int8 sau đó vẫn nhận kích hoạt tỉ lệ với mức vào: còn 107/320
+  mẩu không chạm.
+- Sau `agc` mức đã chuẩn mà int8 vẫn lệch 0,22 trung bình: lỗi không chỉ ở mức vào. `c` của LSTM mang trạng thái qua từng
+  khung ở bước 2⁻⁴ = 0,0625, nghi phạm kế tiếp; bản int16 toàn phần đang chạy để biết cận trên.
+- Script thử nằm ngoài repo, `interim/vad_bench/tools/silero_int8.py` dưới data root.
