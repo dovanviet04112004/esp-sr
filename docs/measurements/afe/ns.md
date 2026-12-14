@@ -801,3 +801,29 @@ luồng:
 - `ulunas_mirror.unpack` đọc lại blob `ns_ulunas` mà khoá giữ (590 324 B), và `pack` của nó ra lại đúng từng byte.
 - Bản soi gương khớp bản C của chip từng bit (§10.6). Nó lệch StreamULUNAS trong `deploy.gain_atol` của `ns.yaml`, phép
   kiểm mà `make ns-ulunas-deploy` chạy.
+
+### 10.13 Hai bản soi gương nhanh hơn: FMA của máy, các vòng GRU trong numba (15/12, S31-T16)
+
+Bản dựng `command/v9_esp32s31_ulunas` chạy 6 worker, mức RAM của máy cho phép, mỗi worker 1,76 lần thời gian thực: khoảng
+46 h cho 491 h của bản dựng. Khe UL-UNAS ăn khoảng 5,5 trong 9,1 ms mỗi bước khung của một worker. Hai thay đổi, mọi phép
+tính giữ nguyên thứ tự:
+- `fma32` gọi phép nhân cộng gộp của LLVM (lệnh FMA của máy, hay `fmaf` của libm): cùng một phép "a·b + c làm tròn một lần
+  về float32" mà bản giả lập bằng float64 làm tròn lẻ tính.
+- Vòng GRU theo tần số của cTFA (`ulunas_mirror._tfa_hop`) và trọn lượt dual-path (`gtcrn_mirror._dual_hop`, chung với
+  GTCRN) chạy trong numba, không còn gọi kernel nhỏ từ Python.
+
+Đo trên máy tính rảnh, một luồng, blob của khoá, 3 000 bước bin ngẫu nhiên có cả bước im lặng và bước rất nhỏ, bỏ 20 bước
+đầu:
+
+| Bản soi gương | HEAD `3cdccbb4` | Bản mới | Gain ra, so với HEAD |
+|---|---|---|---|
+| UL-UNAS | 5,47 ms/bước | **1,37 ms/bước** | trùng từng bit cả 3 000 bước |
+| GTCRN | 4,28 ms/bước | **1,10 ms/bước** | trùng từng bit cả 3 000 bước |
+
+- Riêng FMA của máy đưa UL-UNAS từ 4,9 xuống 2,8 ms mỗi bước. Phần còn lại là khoảng 900 lần gọi kernel từ Python mỗi bước
+  đã bỏ.
+- Bộ vàng `ns_ulunas` và `ns_gtcrn` qua nguyên, kể cả ca đối chứng âm. Shard đã dựng bằng bản cũ dùng tiếp được.
+- Chuỗi mô phỏng của bản dựng, một worker trong tiến trình, 4 phiên `test` (175 s): khoảng 30 s không kể biên dịch, khe
+  UL-UNAS 18,2 s trong đó; bản cũ khoảng 82 s. Mỗi worker từ 2,1 lên 5,8 lần thời gian thực, bản dựng còn khoảng 17 h 🔬.
+- Khe UL-UNAS giờ chủ yếu là tính toán: các phép chập điểm (`_point`) 0,46 ms mỗi bước. Bước VAD của người nói trong mô
+  phỏng (`talker_vad`) chiếm khoảng 20% thời gian của worker.
