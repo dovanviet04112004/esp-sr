@@ -85,11 +85,13 @@ def order_of(values: np.ndarray, dims: tuple[int, ...], raw: bytes) -> tuple[int
     return None
 
 
-def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str) -> tuple[Path, Path]:
+def probe(
+    cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str, in_flash: bool = False
+) -> tuple[Path, Path]:
     """Write out/vad_models.bin and out/vad_streams.bin of the run's row over mags, the chunks streamed from zero
-    state; refused when ESP-PPQ stored a value for model->test() other than the simulation's, a state fed back
-    making any step grow, when a state comes back at another exponent than it went in, or a port's name outgrows
-    its field."""
+    state, each graph copied into PSRAM at load or left in flash with in_flash; refused when ESP-PPQ stored a value
+    for model->test() other than the simulation's, a state fed back making any step grow, when a state comes back at
+    another exponent than it went in, or a port's name outgrows its field."""
     folder, patches = graph_folder(run, row), cfg["esp_ppq_patches"]
     graph = export_espdl.load_native(folder / quant.GRAPH_FILE)
     ins, outs = ptq_espdl.ports_of(graph)
@@ -134,7 +136,8 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
     for (x, _, _), outputs in zip(fed, got, strict=True):
         chunk = laid(ins[0], x) + b"".join(laid(p, v) for p, v in zip(outs, outputs, strict=True))
         body += chunk + b"\0" * (-len(chunk) % 4)
-    entries = [pack_models.Entry(ENTRY, "espdl", espdl.read_bytes())]
+    flags = pack_models.IN_FLASH if in_flash else 0
+    entries = [pack_models.Entry(ENTRY, "espdl", espdl.read_bytes(), flags)]
     for k, (index, name) in enumerate(cut_points(graph, cfg["probe"]["cuts"])):
         cut = truncated(graph, name)
         for unread in [n for n, v in cut.inputs.items() if not v.dest_ops]:
@@ -147,7 +150,7 @@ def probe(cfg: dict, run: Path, row: str, out: Path, mags: np.ndarray, kind: str
                 test_input=test,
                 int16_lut_step=export_espdl.NO_INT16_TABLES,
             )
-        entries.append(pack_models.Entry(CUT_ENTRY.format(k), "espdl", part.read_bytes()))
+        entries.append(pack_models.Entry(CUT_ENTRY.format(k), "espdl", part.read_bytes(), flags))
         print(f"{CUT_ENTRY.format(k)}: op {index}, {name}, {part.stat().st_size} bytes of .espdl")
     out.mkdir(parents=True, exist_ok=True)
     image = out / MODELS_FILE
@@ -165,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cuts", type=int, help="cuts of the graph in the image; probe.cuts otherwise")
     parser.add_argument("--chunks", type=int, help="chunks streamed; probe.chunks otherwise")
     parser.add_argument("--workers", type=int, default=4, help="processes simulating the drawn sessions")
+    parser.add_argument("--in-flash", action="store_true", help="the graphs left in flash, PSRAM holding the tensors")
     parser.add_argument("--out", type=Path, default=PROBE_DIR)
     args = parser.parse_args(argv)
     cfg = load_yaml(quant.CONFIG)
@@ -174,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     (session, *_) = quant.drawn_sessions(cfg, args.run, data_paths(), quant.ROWS, args.workers)
     mags = silero_front.stream(quant.heard_samples(session, kind), model.window(args.run / quant.MODEL_FILE))
     stretch = mags[loudest(mags, args.chunks or cfg["probe"]["chunks"])]
-    for path in probe(cfg, args.run, args.row, args.out, stretch, kind):
+    for path in probe(cfg, args.run, args.row, args.out, stretch, kind, args.in_flash):
         print(f"{path}: {path.stat().st_size} bytes")
     return 0
 

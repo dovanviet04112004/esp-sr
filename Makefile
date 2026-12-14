@@ -913,9 +913,9 @@ ai-unit-pitch: ## Run the pitch build of the ai_engine suite on board B: RUN=<ru
 
 unit_offset = $(shell awk -F, '$$1 ~ /^$(1) *$$/ {gsub(/ /, "", $$4); print $$4}' $(UNIT_PARTITIONS))
 # Board C has no reset line: the app and the model image go in one loader session, then pytest only reads its port.
-ai-unit-vad: ## Hold a row of the vad ladder to ESP-PPQ on board B: model->test() of the graph and its cuts, then chunks streamed with the state fed back, timed: RUN=<run> ROW=<input>/<row>|timing [CUTS=<n>] [CHUNKS=<n>] [BOARD=C]
+ai-unit-vad: ## Hold a row of the vad ladder to ESP-PPQ on board B: model->test() of the graph and its cuts, then chunks streamed with the state fed back, timed: RUN=<run> ROW=<input>/<row>|timing [CUTS=<n>] [CHUNKS=<n>] [IN_FLASH=1] [BOARD=C]
 	$(ML_CPU) --extra train --extra espdl --extra silero python -m srpipe.tasks.vad.probe --run $(RUN) --row $(ROW) \
-	  $(if $(CUTS),--cuts $(CUTS)) $(if $(CHUNKS),--chunks $(CHUNKS))
+	  $(if $(CUTS),--cuts $(CUTS)) $(if $(CHUNKS),--chunks $(CHUNKS)) $(if $(IN_FLASH),--in-flash)
 	@$(call fresh_sdkconfig,$(UNIT_APP)/build_vad/sdkconfig,$(call app_defaults,$(UNIT_APP)))
 	cd $(UNIT_APP) && idf.py -B build_vad -D SDKCONFIG=build_vad/sdkconfig -D UNIT_PROFILE=vad build
 ifeq ($(BOARD),C)
