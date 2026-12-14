@@ -617,6 +617,7 @@ ngay trong `dsp_afe` và tự tính công suất từ phổ; các mạng, RNNois
 | `pitch` | thuần | `dsp_spec` | bộ dò cao độ của Kaldi chạy dòng, ngoài đường nghe từ 29/10 (§3.11 bước 3.5): NCCF ở 4 kHz, Viterbi, ra độ hữu thanh + log F0 trừ trung bình + delta (§3.11) | 50–400 Hz | **1,98 ms đo** mỗi bước ở nhân 0, vùng làm việc trong PSRAM (`measurements/pitch.md`); dựng cho `command` (ADR-0010) | E11-T8 |
 | `swift_front` `swift_dims` | thuần | `dsp_spec` | front end của SwiftF0: ba STFT 512, 1 024, 2 048 bước 256 thành 128 dải theo bảng `FRONT`; ba chiều cao độ thang Kaldi, nhìn sau 0,4 s (§3.11) | `contracts/listen.yaml` mục `pitch` | **2 367 + 44 µs đo** mỗi bước, nhân 0 (`budget.md`) | E11-T37 |
 | `pitch` mạng | **mô hình** | `ai_engine/src/pitch/` | CNN 2-D của SwiftF0 int8, chạy dòng 16 khung mỗi lượt (§3.11) | 25 949 tham số | **1 913 µs đo** mỗi bước (`pitch.md` §7.4) | E11-T37 |
+| `vad` mạng | **mô hình** | `ai_engine`, bản dò `ai-unit-vad`; chỗ trong chuỗi chốt ở §3.10 | Silero VAD 6.3, một lượt 32 ms, trạng thái LSTM 128 (§3.10) | 309 633 tham số | ~680 nghìn phép nhân-cộng một lượt 🔬; mốc: VADNet 1 163 µs mỗi bước trên board C | E9-T14 |
 | `speaker` | **mô hình** + thuần | `ai_engine/src/speaker/` | ReDimNet2 b0, hay b3 đổi bằng `make product SPEAKER=`, int8; AS-norm trên nhóm chuẩn (§3.17) | embedding 192 chiều | **504 ms đo** mỗi lệnh với b0, nhân 0 (`latency.md` §32) | E11-T26 |
 | `detect` | **mô hình** + thuần | `ai_engine/src/detect/` | YOLO26n int8, S 512, 80 lớp, op riêng của §3.18 | | **1 839 ms đo** mỗi ảnh, nhân 0 (`detect.md` §8) | E15-T5 |
 | `hpf` | thuần | `dsp_afe` | IIR bậc hai Butterworth, dạng II chuyển vị viết tay (ADR-0004) | 80 Hz | ~41 µs hai kênh | E7-T1 |
@@ -1058,6 +1059,39 @@ NVS `afe/vad_mode` là **2**, ở `vad.aggressiveness` của `contracts/afe.yaml
 Khi `bss` là khối không gian (§3.8), một thể hiện `vad` thứ hai, cùng mức, chạy trên trung bình hai micro sau `hpf`
 ngay trong miền thời gian, chỉ để `doa` biết lúc có tiếng; nó không vào `agc` hay khung ra. `resume` xoá bộ lọc tách
 dải của nó, `reset` đưa nó về như sau `init`, như thể hiện chính.
+
+**`vad` học: nhánh `vad`, Silero VAD (E9-T14).** GMM không tách lời nói với nhạc, ồn hay lời nhỏ
+(`measurements/afe/vad.md` §5, §6). Silero VAD 6.3 (Silero Team, MIT, gói PyPI `silero-vad==6.3` ở extra `silero` của
+`ml/`) dẫn mọi bộ dò công khai đã chấm: F1 0,821 so với 0,765 của GMM mức 2 trên cảnh có nhãn (§7 của file đo), mẩu một
+mình đủ tiếng 75% so với 60% khi cắt cửa sổ như board (§8). VADNet của ESP-SR là thư viện đóng, không vào sản phẩm
+(CLAUDE.md §6); nó chỉ là mốc, chấm trên board qua job `VADNET` của `espsr_compare`.
+
+| Mục | Chốt |
+|---|---|
+| Mạng | `silero_vad_16k_op15.onnx` của gói, sha256 ghim ở `configs/models/vad.yaml`; 309 633 tham số |
+| Một lượt | 32 ms: 512 mẫu mới sau 64 mẫu ngữ cảnh của lượt trước, 64 mẫu cuối đệm phản xạ như đồ thị gốc; STFT bằng tích chập 258 kênh (nhân 256, bước 128, 4 khung), độ lớn, bốn tích chập và ReLU, LSTMCell 128, phép chiếu ra và sigmoid; `h`, `c` của LSTM vào và ra mỗi lượt |
+| Phép tính | ~680 nghìn phép nhân-cộng một lượt, ~21 triệu một giây |
+| Đầu vào | tiếng ra của chuỗi, đọc theo một trong hai cách thang cùng đo: trước `agc` như GMM (tiếng ra chia lại độ lợi `agc` của từng bước) hay sau `agc` (`quant.input`) |
+
+Nhánh đi đúng quy trình đưa model lên chip của §3.14:
+1. `make vad-import`: file ONNX đúng bản ghim thành một run ở `artifacts/vad/runs/`. `tasks/vad/model.py` viết lại mạng
+   bằng torch cho esp-dl, không đổi phép tính float: STFT thành hai tích chập thực và ảo 129 kênh, LSTMCell thành hai
+   Gemm và các cổng, `h` và `c` thành hai cặp cổng vào ra; lệch onnxruntime không quá `rewrite_rtol`.
+2. Đúng: `make vad-timing`, rồi `make ai-unit-vad RUN=<run> ROW=timing`: `model->test()` khớp mô phỏng từng bit ở đồ thị
+   và mọi bản cắt. Trạng thái ra của lượt này là trạng thái vào của lượt sau, nên mỗi trạng thái vào và ra cùng số mũ,
+   như các mạng GRU của khe `ns` (§3.9).
+3. Nhanh: `make speed BRANCH=vad RUN=<run>`.
+4. Chất lượng: `make vad-ptq` (bậc 1–2, bốn cách hiệu chuẩn), `make vad-mixed` (bậc 3: int16 cho k op đứng đầu theo sai
+   số từng lớp của ESP-PPQ), bậc 4 QAT chỉ khi chủ repo cho học. Hiệu chuẩn trên phiên `train` của bản dựng `command`
+   `quant.build` mô phỏng lại, trạng thái float đưa ngược lại. Mỗi hàng chạy dòng trên phiên `val` mô phỏng lại, trạng
+   thái lượng tử đưa ngược lại, cắt cửa sổ như board (§1.2) và đo bằng thước của `measurements/afe/vad.md` §8. Cửa của
+   nhánh: hàng kém float không quá `quant.gate_whole_points` điểm ở mẩu một mình đủ tiếng và không quá
+   `quant.gate_missed_points` điểm ở mẩu không chạm.
+5. Chốt: ADR ghi bậc và cách đọc đầu vào; giờ và PSRAM vào `latency.md`.
+
+Lần thử đầu (14/12, `measurements/afe/vad.md` §9): int8 thuần lệch float xa ở cả hai cách đọc; trạng thái `c` ở int8 là
+nghi phạm chính. Ghép mạng vào chuỗi (thay cờ `vad` của GMM, ở nhân nào, qua chỗ nào của `dsp_afe`) viết vào mục này khi
+thang có hàng qua cửa và giờ trên chip đã đo; tới lúc ấy `vad` của chuỗi vẫn là GMM.
 
 ### 3.11 Đặc trưng và `wake`
 
@@ -3574,13 +3608,14 @@ ml/
 │   ├── scenes/speaker.yaml            # khảo sát §3.17: bộ trích ghim bản, phiên đăng ký và thử, người lạ, k, seed
 │   ├── scenes/device.yaml             # đường mô phỏng board của E4-T8: kho phòng, mức nói, nhiễu, micro, log-mel
 │   └── models/{ns.yaml, wake.yaml, command.yaml, command_kws.yaml, command_ctc.yaml, speaker.yaml, pitch.yaml,
-│                synth.yaml, quant.yaml, detect.yaml}
+│                vad.yaml, synth.yaml, quant.yaml, detect.yaml}
 │                                      #   ns.yaml: split, bộ trộn, hai ứng viên và lịch học chung của khe ns
 │                                      #   (§3.9); command.yaml: đường sản phẩm (backend), đặc trưng;
 │                                      #   command_kws.yaml, command_ctc.yaml: split, mạng, lịch học của từng
 │                                      #   đường; speaker.yaml: đường chip §3.17, bộ trích nhập thành run, thang
 │                                      #   int8, bản dò, biến thể b0/b3 của make product SPEAKER=; pitch.yaml:
-│                                      #   SwiftF0 §3.11, bản ghim, thang int8; quant.yaml: thang §3.14
+│                                      #   SwiftF0 §3.11, bản ghim, thang int8; vad.yaml: Silero VAD §3.10, bản
+│                                      #   ghim, cách đọc đầu vào, thang int8, cửa; quant.yaml: thang §3.14
 │
 ├── src/srpipe/
 │   ├── core/                          # ── HẠ TẦNG: không chứa tên khối nào ──
@@ -3702,6 +3737,10 @@ ml/
 │   │   │                              #   §3.14, deploy xuất một hàng chạy dòng cùng bảng front end vào
 │   │   │                              #   firmware/models/pitch/; probe.py bản dò board của một hàng trên một cửa
 │   │   │                              #   sổ cố định; decode.py giải cao độ và độ tin từ đầu ra của mạng
+│   │   ├── vad/{model.py, quant.py, probe.py}   # Silero VAD lên chip §3.10: model.py mạng viết lại bằng torch,
+│   │   │                              #   nạp trọng số từ ONNX; quant.py lệnh con import nhập ONNX theo bản ghim
+│   │   │                              #   thành một run, ptq và mixed dựng thang §3.14 chạy dòng có trạng thái,
+│   │   │                              #   timing, same-int8; probe.py bản dò board của một hàng qua nhiều lượt
 │   │   ├── detect/{data.py, quant.py, eval.py, pack.py, probe.py, postproc/{decode.py ★, quality.py ★}}   # §3.18: data.py
 │   │   │                              #   nhận gói của server (model.pt và data/ khuôn YOLO), letterbox của
 │   │   │                              #   chip; quant.py gọi detect_ref xuất ONNX rồi lượng tử theo quy trình
@@ -3950,6 +3989,7 @@ lượt thì nó báo và trả mã lỗi. Kho thô chỉ lên trọn khi cần 
 | `espressif/mdns` | `net_wifi` | `^1.15.1`; IDF v6 không có mDNS trong lõi |
 | `espressif/esp32-camera` | `drv_camera` | `==2.1.7`, kéo theo `esp_jpeg` |
 | `espressif/esp_new_jpeg` | `svc_vision` | `==1.0.2`, bản `esp-dl` kéo về; thu về cỡ bất kỳ bội 8 lúc giải, nhanh hơn `esp_jpeg` của `esp32-camera` |
+| `silero-vad` | `ml/pyproject.toml`, extra `silero` | `==6.3`: chỉ để lấy file ONNX của nhánh `vad` (§3.10), sha256 ghim thêm ở `vad.yaml` |
 | `espressif/esp-sr` | **chỉ** `test_apps/espsr_compare/main` | `==2.5.5`, bản mới nhất trên registry ngày 30/09; không dựng được trên IDF v6.0.2 thì ghim bản dựng được và sửa dòng này |
 | `numba`, `llvmlite` | `ml/pyproject.toml` | `==0.68.0`, `==0.50.0`: các vòng lặp nóng của bản soi gương (bộ giới hạn của `agc`, biquad của `hpf`, bộ lọc tách băng và GMM của `vad`, cả bước của `ns_omlsa` cùng các hàm nghịch đảo, căn, log2, exp2 mà `gsc`, `doa`, `bss` dùng chung, vòng dò lưới của `doa`, biến đổi khoảng cách và đặc trưng theo đường Viterbi của `pitch`) biên dịch JIT, cùng thứ tự phép float32 nên ra đúng từng bit như numpy; LLVM khác bản có thể sinh mã khác |
 
