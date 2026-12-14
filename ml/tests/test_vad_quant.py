@@ -82,6 +82,7 @@ def _session(vad_gap_hops: int = 200):
 
 
 def test_window_figures_keep_every_clip_on_the_talkers_vad_and_lose_every_clip_on_none() -> None:
+    pytest.importorskip("torch")
     from srpipe.tasks.vad.quant import window_figures
 
     q = {"late_hops": 15, "long_s": 12.0}
