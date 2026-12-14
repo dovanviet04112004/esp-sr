@@ -30,6 +30,7 @@ void ai_engine_dw_time_s8(int8_t *out, const int8_t *x, const int8_t *taps, cons
 void ai_engine_dwk_row_s8(int8_t *out, const int8_t *const *rows, const int8_t *taps, const int32_t *run);
 void ai_engine_pad_row_s8(int8_t *out, const int8_t *in, const int32_t *run);
 void ai_engine_spread_row_s8(int8_t *out, const int8_t *in, int pixels);
+void ai_engine_gemv_w8a16(int16_t *y, const int16_t *x, const int8_t *w, const int32_t *run);
 void ai_engine_gn_outputs_s8(int8_t *y, const int8_t *x, const int8_t *tables, const int32_t *run);
 void ai_engine_gn_squares_s8(float *squares, const int8_t *x, const float *deviations, const int32_t *run);
 void ai_engine_gn_squares_x2_s8(float *squares, const int8_t *x, const float *deviations, const int32_t *run);

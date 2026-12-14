@@ -4,13 +4,17 @@
 
 #include "core/espdl/ops/espdl_float.hpp"
 #include "core/espdl/ops/espdl_float_ieee.hpp"
+#include "core/espdl/runtime/espdl_preload.hpp"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "kernel_cases.h"
 #include "sha/sha_core.h"
 #include "test_report.h"
 
 extern "C" void ai_engine_stage_sum_row_s8_esp32s3(int8_t *row, const int8_t *x, const int8_t *weights,
                                                    const int32_t *run);
+extern "C" void ai_engine_gemv_w8a16_esp32s3(int16_t *y, const int16_t *x, const int8_t *w,
+                                             const int32_t *run);
 
 namespace {
 
@@ -22,6 +26,15 @@ constexpr int kNegativeCases = 32;
 constexpr int kNegativeVectors = 4;
 constexpr size_t kVectorBytes = 16;
 constexpr int kFloatCases = 100000;
+// Silero VAD's LSTM gates as LstmCell runs them: two 512 x 128 int8 matrices, 16 blocks of 8 outputs a call.
+constexpr int kGemvInputs = 128;
+constexpr int kGemvBlocks = 64;
+constexpr int kGemvChunkBlocks = 16;
+constexpr int kGemvAhead = 2;
+constexpr int kGemvRuns = 5;
+constexpr size_t kBlockBiasBytes = 64;
+constexpr size_t kLineBytes = 64;
+constexpr size_t kEvictBytes = 256 * 1024;
 
 struct Digest {
     const char *kernel;
@@ -158,6 +171,66 @@ int roundings_apart()
     return apart;
 }
 
+// Both matrices' product from PSRAM, the dcache emptied by reading other memory first, the next chunks
+// preloaded or not (ADR-0026); the median of kGemvRuns runs.
+int64_t gemv_us(bool preloaded)
+{
+    const size_t matrix_bytes = static_cast<size_t>(kGemvBlocks) * kGemvInputs * 8;
+    const size_t chunk_bytes = static_cast<size_t>(kGemvChunkBlocks) * kGemvInputs * 8;
+    auto *w = static_cast<int8_t *>(alloc(2 * matrix_bytes));
+    auto *bias = static_cast<int8_t *>(alloc(kGemvBlocks * kBlockBiasBytes));
+    auto *x = static_cast<int16_t *>(alloc(kGemvInputs * sizeof(int16_t)));
+    auto *y = static_cast<int16_t *>(alloc(kGemvBlocks * 8 * sizeof(int16_t)));
+    auto *evict = static_cast<uint8_t *>(alloc(kEvictBytes));
+    if (w == nullptr || bias == nullptr || x == nullptr || y == nullptr || evict == nullptr) { return -1; }
+    memset(w, 1, 2 * matrix_bytes);
+    memset(bias, 0, kGemvBlocks * kBlockBiasBytes);
+    memset(x, 1, kGemvInputs * sizeof(int16_t));
+    memset(evict, 2, kEvictBytes);
+    const int chunks = kGemvBlocks / kGemvChunkBlocks;
+    auto at = [&](int k) { return w + (k / chunks) * matrix_bytes + (k % chunks) * chunk_bytes; };
+    int64_t runs[kGemvRuns];
+    for (int r = 0; r < kGemvRuns; r++) {
+        volatile uint32_t sink = 0;
+        for (size_t i = 0; i < kEvictBytes; i += kLineBytes) {
+            sink += evict[i];
+        }
+        const int64_t started_us = esp_timer_get_time();
+        ai::Preload preload(false);
+        if (preloaded) {
+            for (int k = 1; k <= kGemvAhead; k++) {
+                preload.add(at(k), chunk_bytes);
+            }
+            preload.pump();
+        }
+        for (int k = 0; k < 2 * chunks; k++) {
+            const int32_t run[] = {kGemvChunkBlocks, kGemvInputs, 7,
+                                   static_cast<int32_t>(reinterpret_cast<intptr_t>(
+                                       bias + (k % chunks) * kGemvChunkBlocks * kBlockBiasBytes)),
+                                   k / chunks};
+            ai_engine_gemv_w8a16_esp32s3(y + (k % chunks) * kGemvChunkBlocks * 8, x, at(k), run);
+            if (preloaded) {
+                if (k + kGemvAhead + 1 < 2 * chunks) { preload.add(at(k + kGemvAhead + 1), chunk_bytes); }
+                preload.pump();
+            }
+        }
+        preload.finish();
+        runs[r] = esp_timer_get_time() - started_us;
+    }
+    for (void *b : {static_cast<void *>(w), static_cast<void *>(bias), static_cast<void *>(x),
+                    static_cast<void *>(y), static_cast<void *>(evict)}) {
+        release(b);
+    }
+    for (int i = 1; i < kGemvRuns; i++) {
+        for (int j = i; j > 0 && runs[j] < runs[j - 1]; j--) {
+            const int64_t t = runs[j];
+            runs[j] = runs[j - 1];
+            runs[j - 1] = t;
+        }
+    }
+    return runs[kGemvRuns / 2];
+}
+
 } // namespace
 
 extern "C" void app_main(void)
@@ -174,6 +247,8 @@ extern "C" void app_main(void)
     test_report_line("negative stage_sum_row_s8 %d of %d differ", negative_control(), kNegativeCases);
     test_report_line("float divide %d of %d apart", divides_apart(), kFloatCases);
     test_report_line("float round %d of %d apart", roundings_apart(), kFloatCases);
+    test_report_line("timing gemv_w8a16 %lld us plain, %lld us preloaded",
+                     static_cast<long long>(gemv_us(false)), static_cast<long long>(gemv_us(true)));
     test_report_line("summary %u %u %d", static_cast<unsigned>(s_pie_count), static_cast<unsigned>(s_c_count),
                      s_differ);
     test_report_serve();

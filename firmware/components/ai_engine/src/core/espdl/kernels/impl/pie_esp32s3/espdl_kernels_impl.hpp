@@ -16,6 +16,7 @@
 #define ai_engine_dwk_row_s8 ai_engine_dwk_row_s8_esp32s3
 #define ai_engine_pad_row_s8 ai_engine_pad_row_s8_esp32s3
 #define ai_engine_spread_row_s8 ai_engine_spread_row_s8_esp32s3
+#define ai_engine_gemv_w8a16 ai_engine_gemv_w8a16_esp32s3
 #define ai_engine_gn_outputs_s8 ai_engine_gn_outputs_s8_esp32s3
 #define ai_engine_gn_squares_s8 ai_engine_gn_squares_s8_esp32s3
 #define ai_engine_gn_squares_x2_s8 ai_engine_gn_squares_x2_s8_esp32s3

@@ -86,3 +86,34 @@ static inline int8_t chip_subs8(int8_t a, int8_t b)
 {
     return chip_sat8((int32_t)a - b);
 }
+
+static inline int16_t chip_adds16(int16_t a, int16_t b)
+{
+    return chip_sat16((int32_t)a + b);
+}
+
+/** Lane 0..7's bias of a 64-byte block in reset_bias_layout's int16 order: 4 lanes of 40 bits a 32-byte half.
+ *  @ctx any | non-blocking
+ */
+static inline int64_t chip_bias40(const int8_t *block, int lane)
+{
+    const uint8_t *at = (const uint8_t *)block + (lane / 4) * 32 + (lane % 4) * 5;
+    uint64_t bits = 0;
+    for (int i = 4; i >= 0; i--) {
+        bits = bits << 8 | at[i];
+    }
+    return (int64_t)(bits << 24) >> 24;
+}
+
+/** A 40-bit lane >> shift rounded half up, then saturated, as tie728_s16_vector_round_result does: srcmb by
+ * shift - 1, one added, srcmb by 1; shift 0 saturates alone.
+ *  @ctx any | non-blocking
+ */
+static inline int16_t chip_round16(int64_t acc, int shift)
+{
+    if (shift == 0) {
+        return chip_sat16(acc > INT32_MAX ? INT32_MAX : acc < INT32_MIN ? INT32_MIN : (int32_t)acc);
+    }
+    const int64_t v = ((acc >> (shift - 1)) + 1) >> 1;
+    return chip_sat16(v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (int32_t)v);
+}

@@ -132,6 +132,34 @@ void lut_s16(const KernelSink *sink, int index)
     c.report(values, n * sizeof(int16_t));
 }
 
+// Lane l of a 64-byte block in reset_bias_layout's int16 order: 40 bits, 4 lanes a 32-byte half.
+void put_bias40(int8_t *block, int lane, int64_t value)
+{
+    auto *at = reinterpret_cast<uint8_t *>(block) + (lane / 4) * 32 + (lane % 4) * 5;
+    for (int i = 0; i < 5; i++) {
+        at[i] = static_cast<uint8_t>(static_cast<uint64_t>(value) >> (8 * i));
+    }
+}
+
+void gemv_w8a16(const KernelSink *sink, int index)
+{
+    Case c(sink, "gemv_w8a16", index);
+    const int blocks = 1 + index;
+    const int inputs = 8 * (1 + c.below(16));
+    auto *y = c.random<int16_t>(blocks * 8);
+    const auto *x = c.random<int16_t>(inputs);
+    const auto *w = c.random<int8_t>(blocks * inputs * 8);
+    auto *bias = c.zeros<int8_t>(blocks * kBiasBlock);
+    for (int b = 0; b < blocks; b++) {
+        for (int lane = 0; lane < 8; lane++) {
+            put_bias40(bias + b * kBiasBlock, lane, static_cast<int32_t>(c.below(1 << 30)) - (1 << 29));
+        }
+    }
+    const int32_t run[] = {blocks, inputs, 1 + c.below(20), slot(bias), index % 2};
+    ai_engine_gemv_w8a16(y, x, w, run);
+    c.report(y, blocks * 8 * sizeof(int16_t));
+}
+
 void stage_sum(const KernelSink *sink, int index)
 {
     Case c(sink, "stage_sum_row_s8", index);
@@ -620,6 +648,7 @@ void KERNEL_CASES(const KernelSink *sink)
     for (int i = 0; i < kCases; i++) {
         lut_s8(sink, i);
         lut_s16(sink, i);
+        gemv_w8a16(sink, i);
         stage_sum(sink, i);
         stem(sink, i, 3);
         stem(sink, i, 2);

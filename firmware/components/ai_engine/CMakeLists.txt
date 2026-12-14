@@ -39,7 +39,7 @@ endif()
 if(CONFIG_AI_ENGINE_KERNELS_PIE)
     set(kernels "pie_esp32s3")
     list(APPEND srcs "${espdl}/kernels/band_s8_esp32s3.S" "${espdl}/kernels/depthwise_s8_esp32s3.S"
-         "${espdl}/kernels/group_norm_s8_esp32s3.S"
+         "${espdl}/kernels/gemv_w8a16_esp32s3.S" "${espdl}/kernels/group_norm_s8_esp32s3.S"
          "${espdl}/kernels/layernorm_s8_esp32s3.S" "${espdl}/kernels/pointwise_fused_s8_esp32s3.S"
          "${espdl}/kernels/pointwise_s8_esp32s3.S" "${espdl}/kernels/softmax_s8_esp32s3.S"
          "${espdl}/kernels/stage_sum_s8_esp32s3.S" "${espdl}/kernels/stats_s8_esp32s3.S"
@@ -47,7 +47,8 @@ if(CONFIG_AI_ENGINE_KERNELS_PIE)
          "${espdl}/kernels/stem_s8_esp32s3.S")
 else()
     set(kernels "c")
-    set(kernels_c "${espdl}/kernels/band_s8.c" "${espdl}/kernels/depthwise_s8.c" "${espdl}/kernels/group_norm_s8.c"
+    set(kernels_c "${espdl}/kernels/band_s8.c" "${espdl}/kernels/depthwise_s8.c" "${espdl}/kernels/gemv_w8a16.c"
+        "${espdl}/kernels/group_norm_s8.c"
         "${espdl}/kernels/layernorm_s8.c" "${espdl}/kernels/pointwise_fused_s8.c" "${espdl}/kernels/pointwise_s8.c"
         "${espdl}/kernels/softmax_s8.c" "${espdl}/kernels/stage_sum_s8.c" "${espdl}/kernels/stats_s8.c"
         "${espdl}/kernels/lut_s8.c" "${espdl}/kernels/lut_s16.c" "${espdl}/kernels/stem_s8.c")
