@@ -2211,3 +2211,23 @@ giảm cosin về 10⁻⁶) nhưng không lượng tử giả; rồi chấm floa
 
 - Học tiếp trên v9, float hay int8, hạ lỗi đơn vị trên câu mô phỏng và làm mất 10–15 lệnh trên phiên thu thật: cái hại
   của QAT ở §17 không do int8. Phần int8 của QAT vẫn có ích: hơn học tiếp float rồi lượng tử 0,004 lỗi đơn vị và 5 lệnh.
+
+## 18. Dữ liệu của run sản phẩm và của đợt sàng chỉ khác ở cao độ (E11-T62, 14/12)
+
+Run sản phẩm `20261007_439d763-dirty_f438bd` học trên bản dựng v8, G1 `20261130_3a0f6bd_c89234` trên bản dựng v9. Hai
+split cùng danh sách từng dòng (v9 chép v8, commit `d7ff61b6`). v8 nối log-mel của v7; v9 mô phỏng phòng, nhiễu lại từ
+đầu với `scenes/device.yaml` không đổi từ 05/10, trước khi dựng v7. So `feature_stats.npz` của hai run: trung bình và độ
+lệch từng chiều trên mọi bước khung của cả tập học, 204 140 câu, 392 h.
+
+| Chiều | Trung bình, sản phẩm → G1 | Độ lệch, sản phẩm → G1 |
+|---|---|---|
+| Log-mel, 80 dải | chênh lớn nhất 9,5·10⁻⁷, trên −12,3 … −7,2 | chênh lớn nhất 4,8·10⁻⁷, trên 1,29 … 4,11 |
+| Độ hữu thanh (POV) | −0,139 → −0,128 | 0,172 → 0,155, ×0,899 |
+| Log F0 chuẩn hoá | −0,000 → −0,002 | 0,286 → 0,284, ×0,995 |
+| Delta | −0,000 → −0,001 | 0,236 → 0,236, ×1,003 |
+
+- Lượt mô phỏng của v9 ra lại log-mel của v7: giữa v8 và v9 không có nhiễu hay phép tăng cường nào thêm vào.
+- Dữ liệu chỉ khác ở ba chiều cao độ, và gần như chỉ ở độ hữu thanh: SwiftF0 int8 chạy luồng của hợp đồng cho độ hữu
+  thanh hẹp hơn 10% so với SwiftF0 float cả phiên mà run sản phẩm học. Log F0 và delta gần như trùng.
+- Chênh 16 lệnh ở 1/150 giữa run sản phẩm và G1 (§15) vì thế đến từ cao độ lúc học, hoặc từ code học đổi giữa 07/10 và
+  30/11. D1 tách hai chỗ ấy (KẾ HOẠCH §3.12).
