@@ -2231,3 +2231,6 @@ lệch từng chiều trên mọi bước khung của cả tập học, 204 140 
   thanh hẹp hơn 10% so với SwiftF0 float cả phiên mà run sản phẩm học. Log F0 và delta gần như trùng.
 - Chênh 16 lệnh ở 1/150 giữa run sản phẩm và G1 (§15) vì thế đến từ cao độ lúc học, hoặc từ code học đổi giữa 07/10 và
   30/11. D1 tách hai chỗ ấy (KẾ HOẠCH §3.12).
+- D1 `20261214_f906e3a_b2992c` học trên bản dựng `v9_swiftf0`: `feature_stats.npz` của nó trùng run sản phẩm ở cả 83
+  chiều (log-mel tới 10⁻⁶, ba chiều cao độ tới 10⁻⁴) và trùng G1 ở log-mel từng bit. D1 học đúng dữ liệu của run sản
+  phẩm bằng code học của G1: so với run sản phẩm nó chỉ khác code học, so với G1 chỉ khác cao độ.
