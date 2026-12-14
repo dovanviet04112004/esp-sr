@@ -2234,3 +2234,38 @@ lệch từng chiều trên mọi bước khung của cả tập học, 204 140 
 - D1 `20261214_f906e3a_b2992c` học trên bản dựng `v9_swiftf0`: `feature_stats.npz` của nó trùng run sản phẩm ở cả 83
   chiều (log-mel tới 10⁻⁶, ba chiều cao độ tới 10⁻⁴) và trùng G1 ở log-mel từng bit. D1 học đúng dữ liệu của run sản
   phẩm bằng code học của G1: so với run sản phẩm nó chỉ khác code học, so với G1 chỉ khác cao độ.
+
+## 19. D1: dữ liệu của run sản phẩm, code học của G1 (E11-T62, 14/12)
+
+D1 `20261214_f906e3a_b2992c` học như G1 (40 000 bước, seed 20261001, khối trộn trung bình, bề rộng 160) trên bản dựng
+`v9_swiftf0`, tức dữ liệu của run sản phẩm từng chiều (§18), 18:47–23:15 trên máy phát triển. Chấm như §15, §16: mạng
+float, cao độ chip của hợp đồng v9, cửa sổ `svc_listen` trên các phiên Cửa 3; `tone_flip` nghe cao độ mỗi run học.
+
+| 209 lệnh, 150 câu không phải lệnh | Sản phẩm | G1 | G2 | D1 |
+|---|---|---|---|---|
+| Cao độ lúc học | SwiftF0 float cả phiên | của hợp đồng | của hợp đồng | SwiftF0 float cả phiên |
+| Code học | 07/10, cây có sửa chưa commit | 30/11 | 30/11 | như G1 |
+| Lỗi đơn vị `test`, 1 963 câu | 0,379 | 0,375 | 0,371 | 0,374 |
+| Đúng nhất | 192 | 191 | 189 | **195** |
+| Nhận đúng / nhận nhầm, ngưỡng sàng 100/25 | 171 / 1 | 145 / 0 | 164 / 0 | 157 / 1 |
+| Nhận đúng / nhận nhầm, ngưỡng ảnh 100/0/70 | 176 / 1 | 159 / 0 | 167 / 0 | 163 / 0 |
+| Nhận đúng / nhận nhầm, ngưỡng board B 300/10/65535 | 181 / 10 | 163 / 7 | 171 / 7 | 171 / 8 |
+| Nhận đúng ở cùng số nhận nhầm, tối đa 1/150 | **183** / 1 | 167 / 1 | 172 / 1 | **171** / 1 |
+| Như trên, tối đa 3/150 | 184 / 3 | 168 / 2 | 172 / 1 | 171 / 3 |
+| Như trên, tối đa 10/150 | 184 / 9 | 168 / 2 | 172 / 1 | 171 / 3 |
+| `tone_flip places`: thanh đúng đầu / sau | 0,735 / 0,831 | 0,735 / 0,829 | 0,743 / 0,831 | 0,743 / 0,829 |
+| Như trên, giữ cao độ ở trung bình | 0,714 / 0,790 | 0,726 / 0,792 | 0,708 / 0,787 | 0,713 / 0,787 |
+| `tone_flip owner`, 142 câu của chủ repo: đúng (nhận) | — | 129 (92) | 126 (103) | 132 (108) |
+| Như trên, riêng 69 câu "tắt": đúng (nhận) | — | 59 (22) | 56 (35) | 62 (39) |
+
+- D1 nhận 171 lệnh ở 1/150, giữa G1 và G2, kém run sản phẩm 12, quá nhiễu n = 5 (§15). Theo luật của KẾ HOẠCH §3.12,
+  cao độ lúc học không phải thủ phạm; chênh nằm ở lượt học. Đó là code học đổi giữa 07/10 và 30/11, hoặc chính lượt của
+  run sản phẩm: cây có sửa chưa commit, lượt học không tất định (§13), nên không học lại được.
+- Cấu hình học của D1 và run sản phẩm chỉ khác ở các khoá có sau 07/10, để ở giá trị giữ cách học của run sản phẩm
+  (`train.init`, `train.hold`, `model.lookahead_frames`, `model.mixer`, `model.pitch_every_layer`), và ở các khối chấm,
+  lượng tử, deploy.
+- D1 chọn đúng nhiều nhất trong bốn run mà ở cùng số nhận nhầm nhận ít hơn run sản phẩm 12 lệnh: như G1 (§15), chỗ hụt
+  nằm ở tách lệnh khỏi câu không phải lệnh, không ở chọn lệnh.
+- Nghe cao độ nó học, D1 được 175 ở 1/150 (đúng nhất 196, lỗi đơn vị `test` 0,373): cao độ hợp đồng lúc chấm lấy của nó
+  4 lệnh, dưới n.
+- Cùng chiều với §17: mạng sản phẩm học tiếp 2 000 bước bằng code hôm nay cũng tụt 183 → 173.
