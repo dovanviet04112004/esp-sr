@@ -19,3 +19,5 @@ CONFIG_ESP_TASK_WDT_INIT=n
 # ESP-SR's models come from the image items.py packs and writes; its own image carries no net NS.
 CONFIG_MODEL_IN_FLASH=y
 CONFIG_SR_NSN_WEBRTC=y
+# net_wifi brings mdns in, and its CLI needs the console this app leaves out.
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
