@@ -25,6 +25,7 @@ struct Int8Tensor {
     int exponent;
     size_t rank = 0;
     size_t dims[kRankMax] = {}; // esp-dl's layout: channels last
+    int bits = 8;               // 16: data holds int16 values
 };
 
 class EspdlNet {

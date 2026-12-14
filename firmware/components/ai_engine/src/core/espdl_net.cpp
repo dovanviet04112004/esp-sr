@@ -35,11 +35,14 @@ class ExternalMallocGuard {
 
 Int8Tensor view(dl::TensorBase *tensor) noexcept
 {
-    if (tensor == nullptr || tensor->get_dtype() != dl::DATA_TYPE_INT8 || tensor->shape.size() > kRankMax) {
+    const bool wide = tensor != nullptr && tensor->get_dtype() == dl::DATA_TYPE_INT16;
+    if (tensor == nullptr || (!wide && tensor->get_dtype() != dl::DATA_TYPE_INT8) ||
+        tensor->shape.size() > kRankMax) {
         return {nullptr, 0, 0};
     }
     Int8Tensor out{tensor->get_element_ptr<int8_t>(), static_cast<size_t>(tensor->get_size()),
                    tensor->get_exponent()};
+    out.bits = wide ? 16 : 8;
     out.rank = tensor->shape.size();
     for (size_t i = 0; i < out.rank; i++) {
         out.dims[i] = static_cast<size_t>(tensor->shape[i]);
