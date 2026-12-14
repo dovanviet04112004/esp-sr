@@ -3549,6 +3549,7 @@ contracts/
 ├── golden/                        # ✅ COMMIT — Python sinh, C kiểm
 │   └── <khối>/{case_000.gold, …, tolerance.yaml}
 ├── models.lock.json               # model đang deploy: file, sha256, run_id, nguồn dữ liệu
+├── models.lock.<chip>.json        # như trên cho chip khác S3, khi chip ấy có model đã deploy (§6.3, ADR-0053)
 └── README.md
 ```
 
@@ -3620,7 +3621,8 @@ ml/
 ├── .env.example                       # ✅ commit — biến và giá trị giả
 ├── configs/
 │   ├── common/{paths.yaml, hardware.yaml, tts.yaml, screen.yaml, extract.yaml}   # extract.yaml: cụm và kho ghim bản
-│   ├── common/chip.yaml   # chip ESP-PPQ lượng tử cho, mặc định esp32s3, SRPIPE_CHIP chọn khác: đích, thư mục int8, dcache
+│   ├── common/chip.yaml   # chip ESP-PPQ lượng tử cho, mặc định esp32s3, SRPIPE_CHIP chọn khác: đích, thư mục int8, dcache,
+│   │                      #   khoá và thư mục model của chip (ADR-0053)
 │   ├── common/server_goals.json # danh mục lệnh make máy chủ huấn luyện chạy, nền tảng đọc ở commit của job (§4.4.2)
 │   ├── common/server.yaml # split, cấu hình mô phỏng, manifest phiên board và thư mục mà máy chủ huấn luyện cần (§4.4.2)
 │   │                                  #   của từng lần trích; tts.yaml: bộ TTS, bộ nghe kiểm và bộ căn
@@ -3983,7 +3985,9 @@ Mọi lệnh chạy ở máy chủ giữ năm luật:
 
 **Hai chip, một lượt học** (ADR-0046): học float dùng chung; lượng tử, chấm int8 và dựng đặc trưng có cao độ từ model
 int8 thì chạy một lần cho mỗi chip, `SRPIPE_CHIP=esp32s31` cho S31. Kết quả của S31 nằm ở `<run>/int8_esp32s31/` cạnh
-`int8/` của S3; bản dựng phụ thuộc chip mang hậu tố chip (`processed/command/<version>_esp32s31`).
+`int8/` của S3; bản dựng phụ thuộc chip mang hậu tố chip (`processed/command/<version>_esp32s31`). Deploy và đóng gói
+cũng theo chip của tiến trình (ADR-0053): mỗi chip một khoá và một thư mục model, nên bản xuất cho S31 không bao giờ ghi
+đè bản của S3 (§6.3).
 
 **Dữ liệu lên máy chủ** chỉ là file đầu vào: `raw/` cùng các file âm thanh ở `interim/` mà máy chủ không sinh lại được
 (đoạn `spans`, clip TTS); `processed/` dựng lại ở đó. `configs/common/server.yaml` kê split, cấu hình mô phỏng, manifest
@@ -4128,6 +4132,7 @@ firmware/
 ├── third_party/README.md
 │   └── webrtc_vad/{LICENSE, UPSTREAM.md}   # nguồn của thuật toán và bảng `vad` (§3.10); không vendor mã
 ├── models/                           # *.espdl, *.bin gitignore; */meta.json commit; lock ở contracts/
+├── models_<chip>/                    # như models/ cho chip khác S3, cùng cây nhánh (§6.3, ADR-0053)
 │   └── {wake,command,pitch,speaker,detect,ns_gtcrn,ns_ulunas,vad_silero}/{*.espdl, *.bin, meta.json}
 ├── test_apps/                        # test TÍCH HỢP toàn hệ; unit test nằm trong component
 │   ├── components/test_report/       # dòng kết quả có số thứ tự và CRC32, gửi lại khi máy tính xin (§4.5.7)
@@ -5339,6 +5344,13 @@ tay đọc theo đúng thứ tự của nó, hiện là `ns_gtcrn` và `ns_uluna
 end viết tay của `vad_silero`, lấy từ ONNX ghim, §3.10). `ai_engine` trao con trỏ vào mục `FRONT` cho `dsp_spec`. `flags`: bit 0 `IN_FLASH`, mục đọc tại chỗ qua mmap, không chép lên PSRAM (§6.5); bước đóng gói đặt nó cho đồ
 thị của hàng deploy có `weights_in_flash`, hiện là `command_ctc` (ADR-0028) và `speaker` (§3.17), và cho nhóm chuẩn,
 chỉ đọc lúc tính μ, σ.
+
+**Một khoá mỗi chip** (ADR-0053). `.espdl` của S3 không chạy trên S31 (bias 20 bit so với 32 bit, làm tròn khác), nên mỗi
+chip giữ khoá và thư mục model của mình, tên ghi ở `ml/configs/common/chip.yaml`: S3 là `contracts/models.lock.json` và
+`firmware/models/`, chip khác là `contracts/models.lock.<chip>.json` và `firmware/models_<chip>/`, cùng cây nhánh và cùng
+khuôn hàng. Mọi lệnh `deploy`, `update_lock` và `pack_models` đọc ghi bộ của chip mà tiến trình chọn (`SRPIPE_CHIP`,
+ADR-0046), nên một lệnh của S31 không chạm khoá hay file của S3. Mạng không lượng tử, như trọng số float32 của
+`ns_ulunas`, vẫn deploy riêng cho mỗi chip từ cùng run. Fork S31 giữ khoá của S31; `esp-sr` không có nó.
 
 **`firmware/models/<nhánh>/meta.json`** đi cùng mỗi `.espdl` và được commit (§4.3): `grid_hash`, nguồn dữ liệu đã học
 (CLAUDE.md §4.3), run sinh ra nó. Nguồn đã học gồm các file train của `split.lock` và, khi run học cả phiên thu qua board,
