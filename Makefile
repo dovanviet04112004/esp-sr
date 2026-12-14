@@ -309,7 +309,7 @@ SPEED_ESPDL_vad = ml/$(RUN)/int8/timing/vad.espdl
 ##@ Vad: Silero VAD on the chip (KEHOACH 3.10)
 
 VAD_QUANT = $(ML_CPU) --extra train --extra espdl --extra silero python -m srpipe.tasks.vad.quant
-.PHONY: vad-import vad-ptq vad-mixed vad-timing vad-same-int8
+.PHONY: vad-import vad-ptq vad-mixed vad-confirm vad-timing vad-same-int8
 vad-import: ## silero-vad's pinned 16 kHz ONNX as a run under ml/artifacts/vad/runs, front end and rewrite held to onnxruntime
 	$(VAD_QUANT) import
 
@@ -320,6 +320,9 @@ vad-ptq: ## Rung 2: each calibration of configs/models/vad.yaml against float in
 vad-mixed: ## Rung 3 on one calibration's graph: int16 on its worst ops, named int16 rows, table steps, W8A16 rows: RUN=<run> CALIB=<calibration> [KINDS="tops int16 luts w8a16"] [INPUT=] [WORKERS=4]
 	$(VAD_QUANT) mixed $(RUN) --calibration $(CALIB) $(if $(KINDS),--kinds $(KINDS)) $(if $(INPUT),--input $(INPUT)) \
 	  $(if $(WORKERS),--workers $(WORKERS))
+
+vad-confirm: ## Rows of the vad ladder held to float on quant.confirm_sessions val sessions: RUN=<run> ROWS="<row> ..." [INPUT=] [WORKERS=4]
+	$(VAD_QUANT) confirm $(RUN) --rows $(ROWS) $(if $(INPUT),--input $(INPUT)) $(if $(WORKERS),--workers $(WORKERS))
 
 vad-timing: ## Step 2.1 of KEHOACH 3.14's procedure: the timing row into <run>/int8/timing/: RUN=<run> [WORKERS=4]
 	$(VAD_QUANT) timing $(RUN) $(if $(WORKERS),--workers $(WORKERS))

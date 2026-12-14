@@ -1,9 +1,9 @@
 """Silero VAD on the chip path of KEHOACH 3.10 and 3.14, along pitch's: import writes the pinned ONNX as a run with
 model.py and dsp/spec/silero_front held to onnxruntime; ptq quantises the network under each calibration of rung 2,
-mixed puts rung 3's int16 on the worst operations of one; every row streams val sessions of the command build
-simulated again, its state fed back, cut as the board cuts (measurements/afe/vad.md section 8) and held to float in
-<run>/int8/<input>/ladder.yaml; timing and same-int8 are the speed loop's hooks.
-Run: python -m srpipe.tasks.vad.quant import | timing <run> | ptq <run> | mixed <run> | same-int8 <run>"""
+mixed puts rung 3's int16 and W8A16 on its operations; every row streams val sessions of the command build simulated
+again, state fed back, cut as the board cuts (afe/vad.md section 8), held to float in <run>/int8/<input>/ladder.yaml;
+confirm holds rows near the gate to float on more sessions; timing and same-int8 are the speed loop's hooks.
+Run: python -m srpipe.tasks.vad.quant import | ptq | mixed | confirm | timing | same-int8 <run>"""
 
 from __future__ import annotations
 
@@ -35,8 +35,10 @@ LADDER = BRANCH
 MODEL_FILE = "model.onnx"
 INT8_DIR, GRAPH_FILE, LADDER_FILE = int8_dir(), "graph.native", "ladder.yaml"
 SESSIONS_DIR, SESSIONS_MANIFEST = "sessions", "manifest.yaml"
-CALIB, ROWS = "calib", "rows"
-STREAMS = {CALIB: 1, ROWS: 2}  # rng streams of the drawn sessions, beside the seed
+CALIB, ROWS, CONFIRM = "calib", "rows", "confirm"
+STREAMS = {CALIB: 1, ROWS: 2, CONFIRM: 3}  # rng streams of the drawn sessions, beside the seed
+COUNTS = {CALIB: "calib_sessions", ROWS: "rows_sessions", CONFIRM: "confirm_sessions"}
+CONFIRM_FILE = "confirm.yaml"
 INPUTS = ("pre_agc", "post_agc")
 HOP = grid.HOP_SAMPLES
 HOP_S = HOP / grid.SAMPLE_RATE_HZ
@@ -137,13 +139,13 @@ def _simulate(job: tuple[int, list]) -> tuple[int, dict]:
 
 
 def drawn_sessions(cfg: dict, run: Path, paths: dict, kind: str, workers: int) -> list[Session]:
-    """quant.calib_sessions train or quant.rows_sessions val sessions of the command build, drawn with the seed and
-    simulated again on the chain SRPIPE_NS names, kept under <run>/sessions/<kind>/ and read back while its manifest
-    still holds."""
+    """quant.calib_sessions train, quant.rows_sessions or quant.confirm_sessions val sessions of the command build,
+    drawn with the seed and simulated again on the chain SRPIPE_NS names, kept under <run>/sessions/<kind>/ and read
+    back while its manifest still holds."""
     q = cfg["quant"]
     folder = paths["processed"] / "command" / q["build"]
     files = sorted(p.name for p in folder.glob("train*") if p.is_dir()) if kind == CALIB else ["val"]
-    count = q["calib_sessions"] if kind == CALIB else q["rows_sessions"]
+    count = q[COUNTS[kind]]
     keep = run / SESSIONS_DIR / kind
     want = {"build": q["build"], "files": files, "seed": q["seed"], "count": count} | device.heard_ns()
     if (keep / SESSIONS_MANIFEST).is_file() and yaml.safe_load((keep / SESSIONS_MANIFEST).read_text()) == want:
@@ -373,6 +375,30 @@ def ptq(cfg: dict, run: Path, paths: dict, kind: str, calibrations: list[str] | 
     return ladder.path
 
 
+def confirm(cfg: dict, run: Path, paths: dict, kind: str, rows: list[str], workers: int) -> Path:
+    """Each of rows, its graph from <input>/<row>/graph.native, streamed over quant.confirm_sessions val sessions
+    against float and held to the gate, into <run>/int8/<input>/confirm.yaml: forty sessions part rows a few clips
+    apart, under a point of the gate, so the rows the ladder leaves near it are told apart here (afe/vad.md 9)."""
+    q = cfg["quant"]
+    threshold = float(q["threshold"][kind])
+    net, window = model.load(run / MODEL_FILE), model.window(run / MODEL_FILE)
+    sessions = drawn_sessions(cfg, run, paths, CONFIRM, workers)
+    mags = [silero_front.stream(heard_samples(s, kind), window) for s in sessions]
+    want = [model.stream(net, m) for m in mags]
+    float_figures = window_figures(sessions, decided(sessions, want, threshold), q)
+    folder = run / INT8_DIR / kind
+    out = {"input": kind, "threshold": threshold, "sessions": len(sessions), "float": float_figures, "rows": {}}
+    for name in rows:
+        sim = ptq_espdl.Simulator(export_espdl.load_native(folder / name / GRAPH_FILE), cfg["esp_ppq_patches"])
+        got = [simulated(sim, m) for m in mags]
+        figures = window_figures(sessions, decided(sessions, got, threshold), q)
+        out["rows"][name] = figures | gap_figures(want, got, threshold) | {"passes": passes(float_figures, figures, q)}
+        print(name, out["rows"][name], flush=True)
+        path = folder / CONFIRM_FILE
+        path.write_text(yaml.safe_dump(out | device.heard_ns(), sort_keys=False), encoding="utf-8")
+    return folder / CONFIRM_FILE
+
+
 def graph_ops(net: model.SileroBody, calib: list[tuple[torch.Tensor, ...]], work: Path, rtol: float) -> list[str]:
     """The names ESP-PPQ gives the network's operations: those of its ONNX export, constants left out."""
     import onnx
@@ -479,13 +505,16 @@ def main(argv: list[str] | None = None) -> int:
         "mixed": "rung 3: int16 on the worst operations of one calibration's graph",
         "timing": "the timing row: a quick graph that times the chip as the ladder's rows",
         "same-int8": "whether a rewrite of the network keeps every integer under the rungs",
+        "confirm": "rows of the ladder held to float on quant.confirm_sessions val sessions",
     }
     for name, text in commands.items():
         p = sub.add_parser(name, help=text)
         p.add_argument("run", type=Path, help="a run directory of python -m srpipe.tasks.vad.quant import")
         p.add_argument("--workers", type=int, default=4, help="processes simulating the drawn sessions")
-        if name in ("ptq", "mixed"):
+        if name in ("ptq", "mixed", "confirm"):
             p.add_argument("--input", choices=INPUTS, help="what the network reads; quant.input otherwise")
+        if name == "confirm":
+            p.add_argument("--rows", nargs="+", required=True, help="rows of <run>/int8/<input>/ladder.yaml")
         if name == "ptq":
             p.add_argument("--calibrations", nargs="+", help="only these of quant.calibrations: a ladder goes on")
         if name in ("mixed", "same-int8"):
@@ -505,6 +534,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "mixed":
         kind = args.input or cfg["quant"]["input"]
         print(mixed(cfg, args.run, paths, kind, args.calibration, args.workers, args.kinds))
+    elif args.command == "confirm":
+        print(confirm(cfg, args.run, paths, args.input or cfg["quant"]["input"], args.rows, args.workers))
     elif args.command == "timing":
         print(timing(cfg, args.run, paths, args.workers))
     else:
