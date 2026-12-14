@@ -1,0 +1,8 @@
+# C dsp_spec/silero_front against srpipe.dsp.spec.silero_front, the front end of the vad network Silero VAD
+# (KEHOACH 3.10). Both sides run the same float32 operations in the same order on the radix-4 FFT, so they match bit for
+# bit with the default FFT, Kconfig DSP_SPEC_FFT_RADIX4; dl_fft does not. The window is a periodic Hann built from its
+# formula, the pinned model's shape. case_neg_* must fall outside these limits.
+tensors:
+  out:
+    max_abs: 0.0
+    min_snr_db: 0.0

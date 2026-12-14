@@ -15,7 +15,7 @@ import scipy.signal
 
 from srpipe.core.config import CONFIGS, front_of, load_yaml
 from srpipe.dsp.afe import aec, agc, balance, bss, chain, doa, gsc, hpf, ns_omlsa, vad
-from srpipe.dsp.spec import mel, pitch, spk_fbank, stft, swift_dims, swift_front
+from srpipe.dsp.spec import mel, pitch, silero_front, spk_fbank, stft, swift_dims, swift_front
 from srpipe.generated import afe, array, grid, listen
 from srpipe.golden.gold import write_gold
 
@@ -224,6 +224,7 @@ def emit_spk_fbank(root: Path) -> list[Path]:
 
 
 SWIFT_FRONT_HOPS = 40
+SILERO_FRONT_CHUNKS = 12
 
 
 def swift_front_tables() -> tuple[dict[int, np.ndarray], dict[int, swift_front.Bands]]:
@@ -263,6 +264,48 @@ def swift_front_case(pcm: np.ndarray, reset: np.ndarray, tables: tuple) -> dict[
         tensors[f"count_{s}"] = bands[n].count.astype(np.int32)
         tensors[f"weights_{s}"] = bands[n].weights
     return tensors
+
+
+def silero_front_case(samples: np.ndarray, reset: np.ndarray, window: np.ndarray) -> dict[str, np.ndarray]:
+    """The window, a stream of float chunks with the chunks it is reset ahead of, and each chunk's magnitudes."""
+    front = silero_front.Front(window)
+    chunks = samples.reshape(-1, silero_front.CHUNK_SAMPLES)
+    out = np.zeros((len(chunks), silero_front.FRAMES, silero_front.BINS), np.float32)
+    for k, chunk in enumerate(chunks):
+        if reset[k]:
+            front.reset()
+        out[k] = front.step(chunk)
+    return {"samples": samples.astype(np.float32), "reset": reset.astype(np.uint8), "window": window, "out": out}
+
+
+def emit_silero_front(root: Path) -> list[Path]:
+    """A voice, noise, silence into a tone, and noise near full scale reset halfway, SILERO_FRONT_CHUNKS chunks each
+    under a periodic Hann window, the pinned model's shape; then a negative control whose magnitudes come a chunk
+    late."""
+    rng = np.random.default_rng(41)
+    window = 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(silero_front.WINDOW_POINTS) / silero_front.WINDOW_POINTS)
+    window = window.astype(np.float32)
+    n = SILERO_FRONT_CHUNKS * silero_front.CHUNK_SAMPLES
+    t = np.arange(n) / grid.SAMPLE_RATE_HZ
+    tone = (0.3 * np.sin(2.0 * np.pi * 220.0 * t) * (t > t[-1] / 2)).astype(np.float32)
+    no_reset = np.zeros(SILERO_FRONT_CHUNKS, np.uint8)
+    halfway = no_reset.copy()
+    halfway[SILERO_FRONT_CHUNKS // 2] = 1
+    cases = {
+        "case_000": silero_front_case(_voice(rng, n).astype(np.float32) / 32768.0, no_reset, window),
+        "case_001": silero_front_case(rng.uniform(-0.3, 0.3, n).astype(np.float32), no_reset, window),
+        "case_002": silero_front_case(tone, no_reset, window),
+        "case_003": silero_front_case(rng.uniform(-0.99, 0.99, n).astype(np.float32), halfway, window),
+    }
+    negative = silero_front_case(_voice(rng, n).astype(np.float32) / 32768.0, no_reset, window)
+    negative["out"] = np.concatenate([np.zeros_like(negative["out"][:1]), negative["out"][:-1]])
+    cases["case_neg_000"] = negative
+    written = []
+    for name, tensors in cases.items():
+        path = root / "silero_front" / f"{name}.gold"
+        write_gold(path, tensors)
+        written.append(path)
+    return written
 
 
 def swift_dims_config() -> swift_dims.DimsConfig:
@@ -1561,7 +1604,7 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=GOLDEN_ROOT)
     args = parser.parse_args()
     emitted = emit_stft(args.out) + emit_mel(args.out) + emit_spk_fbank(args.out) + emit_swift_front(args.out)
-    emitted += emit_swift_dims(args.out)
+    emitted += emit_swift_dims(args.out) + emit_silero_front(args.out)
     emitted += emit_chain(args.out) + emit_chain_modules(args.out) + emit_chain_bss(args.out)
     emitted += emit_chain_aec(args.out)
     emitted += emit_hpf(args.out) + emit_balance(args.out) + emit_vad(args.out) + emit_agc(args.out)
