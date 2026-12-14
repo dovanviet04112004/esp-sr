@@ -324,6 +324,9 @@ vad-mixed: ## Rung 3 on one calibration's graph: int16 on its worst ops, named i
 vad-confirm: ## Rows of the vad ladder held to float on quant.confirm_sessions val sessions: RUN=<run> ROWS="<row> ..." [INPUT=] [WORKERS=4]
 	$(VAD_QUANT) confirm $(RUN) --rows $(ROWS) $(if $(INPUT),--input $(INPUT)) $(if $(WORKERS),--workers $(WORKERS))
 
+vad-deploy: ## A row confirm.yaml passes into firmware/models/vad_silero and models.lock.json, with the front end's window: RUN=<run> ROW=<row> (E9-T14)
+	$(VAD_QUANT) deploy $(RUN) --row $(ROW)
+
 vad-timing: ## Step 2.1 of KEHOACH 3.14's procedure: the timing row into <run>/int8/timing/: RUN=<run> [WORKERS=4]
 	$(VAD_QUANT) timing $(RUN) $(if $(WORKERS),--workers $(WORKERS))
 

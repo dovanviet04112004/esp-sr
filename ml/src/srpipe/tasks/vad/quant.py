@@ -1,9 +1,9 @@
-"""Silero VAD on the chip path of KEHOACH 3.10 and 3.14, along pitch's: import writes the pinned ONNX as a run with
-model.py and dsp/spec/silero_front held to onnxruntime; ptq quantises the network under each calibration of rung 2,
-mixed puts rung 3's int16 and W8A16 on its operations; every row streams val sessions of the command build simulated
-again, state fed back, cut as the board cuts (afe/vad.md section 8), held to float in <run>/int8/<input>/ladder.yaml;
-confirm holds rows near the gate to float on more sessions; timing and same-int8 are the speed loop's hooks.
-Run: python -m srpipe.tasks.vad.quant import | ptq | mixed | confirm | timing | same-int8 <run>"""
+"""Silero VAD on the chip path of KEHOACH 3.10 and 3.14: import writes the pinned ONNX as a run, model.py and
+silero_front held to onnxruntime; ptq quantises under each calibration of rung 2, mixed puts rung 3's int16 and W8A16
+on its ops; every row streams val sessions simulated again, state fed back, cut as the board cuts (afe/vad.md 8), held
+to float in <run>/int8/<input>/ladder.yaml; confirm holds rows near the gate on more sessions; deploy puts a confirmed
+row into firmware/models; timing and same-int8 are the speed loop's hooks.
+Run: python -m srpipe.tasks.vad.quant import | ptq | mixed | confirm | deploy | timing | same-int8 <run>"""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from srpipe.core.audio_io import to_float
 from srpipe.core.config import CONFIGS, ML_ROOT, data_paths, int8_dir, load_yaml
 from srpipe.dsp.afe import vad as afe_vad
 from srpipe.dsp.spec import silero_front
+from srpipe.export import pack_models, update_lock
 from srpipe.generated import afe, grid
 from srpipe.metrics.vad import with_hangover
 from srpipe.scenes import device
@@ -39,6 +40,9 @@ CALIB, ROWS, CONFIRM = "calib", "rows", "confirm"
 STREAMS = {CALIB: 1, ROWS: 2, CONFIRM: 3}  # rng streams of the drawn sessions, beside the seed
 COUNTS = {CALIB: "calib_sessions", ROWS: "rows_sessions", CONFIRM: "confirm_sessions"}
 CONFIRM_FILE = "confirm.yaml"
+NET = "silero"
+DEPLOYED = f"{pack_models.VAD_PREFIX}{NET}"  # lock row, entry and folder (KEHOACH 6.3)
+WINDOW_FILE = f"{DEPLOYED}.window.bin"
 INPUTS = ("pre_agc", "post_agc")
 HOP = grid.HOP_SAMPLES
 HOP_S = HOP / grid.SAMPLE_RATE_HZ
@@ -404,6 +408,44 @@ def confirm(cfg: dict, run: Path, paths: dict, kind: str, rows: list[str], worke
     return path
 
 
+def deploy(cfg: dict, run: Path, row: str) -> tuple[Path, Path]:
+    """firmware/models/vad_silero/: the row's step graph as the board runs it, without test values, the pinned
+    model's window as a WEIGHTS entry, and meta.json and the lock row with the row, its input and threshold. Refused
+    for a row confirm.yaml does not pass, a threshold other than afe.yaml's vad.net_threshold, or a state coming back
+    on another grid than it goes in (KEHOACH 3.10, 6.3)."""
+    q = cfg["quant"]
+    kind = q["input"]
+    threshold = float(q["threshold"][kind])
+    if threshold != afe.VAD_NET_THRESHOLD:
+        raise ValueError(f"vad.yaml scores {kind} at {threshold}, afe.yaml's vad.net_threshold {afe.VAD_NET_THRESHOLD}")
+    folder = run / INT8_DIR / kind
+    path = folder / CONFIRM_FILE
+    confirmed = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if confirmed.get("threshold") != threshold or not confirmed.get("rows", {}).get(row, {}).get("passes"):
+        raise ValueError(f"{row}: no row of {path} passes at {threshold}; make vad-confirm ROWS={row} first")
+    graph = export_espdl.load_native(folder / row / GRAPH_FILE)
+    ins, outs = ptq_espdl.ports_of(graph)
+    if [p.name for p in ins] != model.INPUTS or [p.name for p in outs] != model.OUTPUTS:
+        raise ValueError(f"{row}: ports {ins} and {outs}, the branch's are {model.INPUTS} and {model.OUTPUTS}")
+    for into, back in zip(ins[1:], outs[1:], strict=True):
+        if into.exponent != back.exponent:
+            raise ValueError(f"{row}: {into.name} goes in on another grid than {back.name} comes back on")
+    with esp_ppq_patches.applied(cfg["esp_ppq_patches"]):
+        built = export_espdl.export(
+            graph, folder / row / "deploy" / f"{DEPLOYED}.espdl", int16_lut_step=export_espdl.NO_INT16_TABLES
+        )
+    target = update_lock.MODELS / DEPLOYED
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(built, target / built.name)
+    (target / WINDOW_FILE).write_bytes(model.window(run / MODEL_FILE).astype("<f4").tobytes())
+    fields = {"backend": NET, "row": f"{kind}/{row}", "input": kind, "threshold": threshold}
+    files = [
+        update_lock.Deployed(target / built.name, DEPLOYED, "espdl"),
+        update_lock.Deployed(target / WINDOW_FILE, DEPLOYED, "weights"),
+    ]
+    return update_lock.record(DEPLOYED, run, files, fields)
+
+
 def graph_ops(net: model.SileroBody, calib: list[tuple[torch.Tensor, ...]], work: Path, rtol: float) -> list[str]:
     """The names ESP-PPQ gives the network's operations: those of its ONNX export, constants left out."""
     import onnx
@@ -511,6 +553,7 @@ def main(argv: list[str] | None = None) -> int:
         "timing": "the timing row: a quick graph that times the chip as the ladder's rows",
         "same-int8": "whether a rewrite of the network keeps every integer under the rungs",
         "confirm": "rows of the ladder held to float on quant.confirm_sessions val sessions",
+        "deploy": "a row confirm.yaml passes, with the front end's window, into firmware/models",
     }
     for name, text in commands.items():
         p = sub.add_parser(name, help=text)
@@ -520,6 +563,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--input", choices=INPUTS, help="what the network reads; quant.input otherwise")
         if name == "confirm":
             p.add_argument("--rows", nargs="+", required=True, help="rows of <run>/int8/<input>/ladder.yaml")
+        if name == "deploy":
+            p.add_argument("--row", required=True, help="a row of <run>/int8/<quant.input>/confirm.yaml")
         if name == "ptq":
             p.add_argument("--calibrations", nargs="+", help="only these of quant.calibrations: a ladder goes on")
         if name in ("mixed", "same-int8"):
@@ -543,6 +588,9 @@ def main(argv: list[str] | None = None) -> int:
         print(confirm(cfg, args.run, paths, args.input or cfg["quant"]["input"], args.rows, args.workers))
     elif args.command == "timing":
         print(timing(cfg, args.run, paths, args.workers))
+    elif args.command == "deploy":
+        for path in deploy(cfg, args.run, args.row):
+            print(path)
     else:
         found = same_int8(cfg, args.run, paths, args.against, args.calibration, args.workers)
         return ptq_espdl.same_int8_verdict(found, args.against)

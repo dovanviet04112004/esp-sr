@@ -1,4 +1,4 @@
-# Silero VAD on the chip (KEHOACH 3.10): python -m srpipe.tasks.vad.quant import | timing | ptq | mixed | same-int8
+# Silero VAD on the chip (KEHOACH 3.10): python -m srpipe.tasks.vad.quant import | timing | ptq | mixed | confirm | deploy
 source:                            # make vad-import: the network as the silero extra of pyproject.toml ships it
   package: silero_vad
   version: "6.3"
