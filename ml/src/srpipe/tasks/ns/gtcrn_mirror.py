@@ -16,6 +16,9 @@ from pathlib import Path
 
 import numba
 import numpy as np
+from llvmlite import ir
+from numba.core import errors, types
+from numba.extending import intrinsic
 
 from srpipe.core.config import ML_ROOT
 from srpipe.golden.gold import write_gold
@@ -48,19 +51,23 @@ BLOCK = "ns_gtcrn"
 GOLDEN_SEED, GOLDEN_HOPS = 20261125, 40
 
 
+@intrinsic
+def _fused(typingctx, a, b, c):
+    if (a, b, c) != (types.float32,) * 3:
+        raise errors.TypingError(f"fma32 takes three float32, not {a}, {b}, {c}")
+
+    def codegen(context, builder, signature, args):
+        f32 = ir.FloatType()
+        return builder.call(builder.module.declare_intrinsic("llvm.fma", [f32], ir.FunctionType(f32, [f32] * 3)), args)
+
+    return types.float32(types.float32, types.float32, types.float32), codegen
+
+
 @numba.njit(cache=True, inline="always")
 def fma32(a, b, c):
-    """a * b + c rounded once to float32: the exact product summed in float64 and rounded to odd there."""
-    p = np.float64(a) * np.float64(b)
-    q = np.float64(c)
-    t = p + q
-    back = t - p
-    err = (p - (t - back)) + (q - back)
-    if err != 0.0:
-        m, _ = math.frexp(t)
-        if (np.int64(m * 9007199254740992.0) & 1) == 0:
-            t = np.nextafter(t, math.inf if err > 0.0 else -math.inf)
-    return np.float32(t)
+    """a * b + c of float32 values rounded once to float32: LLVM's fused multiply-add, the host's FMA instruction or
+    libm's fmaf."""
+    return _fused(np.float32(a), np.float32(b), np.float32(c))
 
 
 @numba.njit(cache=True, inline="always")
@@ -342,37 +349,47 @@ def _mean_square(v):
     return a / np.float32(v.size)
 
 
-def run_dual(dp: DualPath, x: np.ndarray, inter: np.ndarray) -> np.ndarray:
+@numba.njit(cache=True)
+def _intra_scan(gru, t, g, reverse, y):
+    """Group g's intra GRU one way over the F2 rows of t, each state into its half of the group's columns of y."""
+    hid = HALF // 2
+    col = g * HALF + (hid if reverse else 0)
+    h = np.zeros(hid, np.float32)
+    for k in range(F2):
+        f = F2 - 1 - k if reverse else k
+        new = np.empty(hid, np.float32)
+        gru_step(gru[0], gru[1], gru[2], gru[3], t[f, g * HALF : (g + 1) * HALF], h, new)
+        h = new
+        y[f, col : col + hid] = h
+
+
+@numba.njit(cache=True)
+def _dual_hop(x, inter, intra_gru, intra_fc, intra_ln, inter_gru, inter_fc, inter_ln):
     t = np.ascontiguousarray(x.T)  # (F2, CH)
     y = np.empty((F2, CH), np.float32)
-    for g in range(2):
-        for direction, order in ((0, range(F2)), (1, range(F2 - 1, -1, -1))):
-            h = np.zeros(HALF // 2, np.float32)
-            for f in order:
-                new = np.empty(HALF // 2, np.float32)
-                gru_step(*dp.intra[g][direction], t[f, g * HALF : (g + 1) * HALF], h, new)
-                h = new
-                y[f, g * HALF + direction * (HALF // 2) : g * HALF + (direction + 1) * (HALF // 2)] = h
+    _intra_scan(intra_gru[0][0], t, 0, False, y)
+    _intra_scan(intra_gru[0][1], t, 0, True, y)
+    _intra_scan(intra_gru[1][0], t, 1, False, y)
+    _intra_scan(intra_gru[1][1], t, 1, True, y)
     u = np.empty((F2, CH), np.float32)
     for f in range(F2):
-        dense(*dp.intra_fc, y[f], u[f])
-    flat = u.reshape(-1)
-    layer_norm(flat, *dp.intra_ln)
+        dense(intra_fc[0], intra_fc[1], y[f], u[f])
+    layer_norm(u.reshape(-1), intra_ln[0], intra_ln[1])
     intra = t + u
     hn = np.empty((F2, CH), np.float32)
+    a, b = inter_gru[0], inter_gru[1]
     for f in range(F2):
-        for g in range(2):
-            gru_step(
-                *dp.inter[g],
-                intra[f, g * HALF : (g + 1) * HALF],
-                inter[f, g * HALF : (g + 1) * HALF],
-                hn[f, g * HALF : (g + 1) * HALF],
-            )
+        gru_step(a[0], a[1], a[2], a[3], intra[f, :HALF], inter[f, :HALF], hn[f, :HALF])
+        gru_step(b[0], b[1], b[2], b[3], intra[f, HALF : 2 * HALF], inter[f, HALF : 2 * HALF], hn[f, HALF : 2 * HALF])
     inter[:] = hn
     for f in range(F2):
-        dense(*dp.inter_fc, hn[f], u[f])
-    layer_norm(u.reshape(-1), *dp.inter_ln)
+        dense(inter_fc[0], inter_fc[1], hn[f], u[f])
+    layer_norm(u.reshape(-1), inter_ln[0], inter_ln[1])
     return np.ascontiguousarray((intra + u).T)
+
+
+def run_dual(dp: DualPath, x: np.ndarray, inter: np.ndarray) -> np.ndarray:
+    return _dual_hop(x, inter, dp.intra, dp.intra_fc, dp.intra_ln, dp.inter, dp.inter_fc, dp.inter_ln)
 
 
 def step(w: Weights, st: State, bins: np.ndarray) -> np.ndarray:

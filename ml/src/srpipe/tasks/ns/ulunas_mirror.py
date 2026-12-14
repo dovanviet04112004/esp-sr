@@ -222,33 +222,47 @@ def _temporal(u: Unit, layer: Layer, x: np.ndarray, cache: np.ndarray | None, gr
     return out
 
 
-def run_tfa(t: Tfa, x: np.ndarray, h: np.ndarray) -> np.ndarray:
-    """cTFA over x in place: the time GRU on each channel's mean square moves h a hop, FA's GRU runs both ways over
-    the padded frequency chunks of the channels' mean square."""
+@numba.njit(cache=True)
+def _fa_scan(gru, zf, reverse, both):
+    """FA's GRU one way over the FA_CHUNK chunks of zf, each state into its direction's half of both's row."""
+    chunks = both.shape[0]
+    col = FA_CHUNK if reverse else 0
+    state = np.zeros(FA_CHUNK, np.float32)
+    for k in range(chunks):
+        p = chunks - 1 - k if reverse else k
+        step_h = np.empty(FA_CHUNK, np.float32)
+        gm.gru_step(gru[0], gru[1], gru[2], gru[3], zf[p * FA_CHUNK : (p + 1) * FA_CHUNK], state, step_h)
+        state = step_h
+        both[p, col : col + FA_CHUNK] = state
+
+
+@numba.njit(cache=True)
+def _tfa_hop(x, h, gru, fc, fa_forward, fa_backward, fa_fc):
     ch, width = x.shape
     zt = np.empty(ch, np.float32)
     for c in range(ch):
         zt[c] = gm._mean_square(x[c])
     new = np.empty(h.size, np.float32)
-    gm.gru_step(*t.gru, zt, h, new)
+    gm.gru_step(gru[0], gru[1], gru[2], gru[3], zt, h, new)
     h[:] = new
     at = np.empty(ch, np.float32)
-    gm.dense(*t.fc, h, at)
-    chunks = -(-width // FA_CHUNK)
+    gm.dense(fc[0], fc[1], h, at)
+    chunks = (width + FA_CHUNK - 1) // FA_CHUNK
     zf = np.zeros(chunks * FA_CHUNK, np.float32)
     channel_mean_square(x, zf[:width])
     both = np.empty((chunks, 2 * FA_CHUNK), np.float32)
-    for direction, order in ((0, range(chunks)), (1, range(chunks - 1, -1, -1))):
-        state = np.zeros(FA_CHUNK, np.float32)
-        for p in order:
-            step_h = np.empty(FA_CHUNK, np.float32)
-            gm.gru_step(*t.fa[direction], zf[p * FA_CHUNK : (p + 1) * FA_CHUNK], state, step_h)
-            state = step_h
-            both[p, direction * FA_CHUNK : (direction + 1) * FA_CHUNK] = state
-    af = np.empty((chunks, FA_CHUNK), np.float32)
+    _fa_scan(fa_forward, zf, False, both)
+    _fa_scan(fa_backward, zf, True, both)
+    af = np.empty(chunks * FA_CHUNK, np.float32)
     for p in range(chunks):
-        gm.dense(*t.fa_fc, both[p], af[p])
-    attend(x, at, af.reshape(-1)[:width].copy())
+        gm.dense(fa_fc[0], fa_fc[1], both[p], af[p * FA_CHUNK : (p + 1) * FA_CHUNK])
+    attend(x, at, af[:width])
+
+
+def run_tfa(t: Tfa, x: np.ndarray, h: np.ndarray) -> np.ndarray:
+    """cTFA over x in place: the time GRU on each channel's mean square moves h a hop, FA's GRU runs both ways over
+    the padded frequency chunks of the channels' mean square."""
+    _tfa_hop(x, h, t.gru, t.fc, t.fa[0], t.fa[1], t.fa_fc)
     return x
 
 
