@@ -77,3 +77,12 @@ esp_err_t espsr_run_webrtc(const espsr_job_variant_t *v, const int16_t *mono, si
  */
 esp_err_t espsr_run_nsnet(const espsr_job_variant_t *v, const int16_t *mono, size_t samples, int16_t *out,
                           espsr_job_result_t *r);
+
+/** ESP-SR's VADNet named by the variant's model on the input's channel 0, its trigger and gates as the
+ * variant sets.
+ *  @param out one value a whole chunk: 1 speech, 0 silence; r->samples counts them
+ *  @ret ESP_OK | ESP_ERR_NOT_FOUND no such model | ESPSR_JOB_REFUSED no handle or not 16 kHz |
+ *  ESP_ERR_INVALID_ARG a threshold or gate the library refused
+ */
+esp_err_t espsr_run_vadnet(const espsr_job_t *job, const espsr_job_variant_t *v, const int16_t *input,
+                           int16_t *out, espsr_job_result_t *r);

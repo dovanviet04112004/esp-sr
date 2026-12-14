@@ -64,14 +64,16 @@ static bool await_ack(int sock)
 static bool job_sound(const espsr_job_t *job)
 {
     if (job->magic != ESPSR_JOB_MAGIC || job->version != ESPSR_JOB_VERSION ||
-        job->channels != GEN_ARRAY_N_MICS || job->samples == 0 || job->n_variants > ESPSR_JOB_VARIANTS_MAX) {
+        (job->channels != GEN_ARRAY_N_MICS && job->channels != 1) || job->samples == 0 ||
+        job->n_variants > ESPSR_JOB_VARIANTS_MAX) {
         return false;
     }
     for (uint32_t i = 0; i < job->n_variants; i++) {
         const espsr_job_variant_t *v = &job->variants[i];
         const bool mono = v->kind == ESPSR_JOB_KIND_WEBRTC || v->kind == ESPSR_JOB_KIND_NSNET;
         const bool fed = mono ? v->source >= 0 && (uint32_t)v->source < i : v->source == ESPSR_JOB_NO_SOURCE;
-        if (v->kind > ESPSR_JOB_KIND_NSNET || !fed) { return false; }
+        const bool heard = v->kind == ESPSR_JOB_KIND_VADNET || job->channels == GEN_ARRAY_N_MICS;
+        if (v->kind > ESPSR_JOB_KIND_VADNET || !fed || !heard) { return false; }
     }
     return true;
 }
@@ -85,6 +87,7 @@ static esp_err_t run_variant(const espsr_job_t *job, uint32_t i, const int16_t *
     case ESPSR_JOB_KIND_DSP_AFE: return espsr_run_dsp_afe(job, v, input, outputs[i], r);
     case ESPSR_JOB_KIND_BSS: return espsr_run_bss(job, v, input, outputs[i], r);
     case ESPSR_JOB_KIND_WEBRTC: return espsr_run_webrtc(v, mono, job->samples, outputs[i], r);
+    case ESPSR_JOB_KIND_VADNET: return espsr_run_vadnet(job, v, input, outputs[i], r);
     default: return espsr_run_nsnet(v, mono, job->samples, outputs[i], r);
     }
 }
@@ -133,10 +136,11 @@ static bool serve_job(int sock, const espsr_job_t *job)
         outputs[i] = fed ? heap_caps_malloc(output_bytes, MALLOC_CAP_SPIRAM) : NULL;
         r.status = !fed ? ESP_ERR_INVALID_STATE : (outputs[i] == NULL ? ESP_ERR_NO_MEM : ESP_OK);
         if (r.status == ESP_OK) { r.status = run_variant(job, i, input, outputs, &r); }
-        if (r.status == ESP_OK) { r.crc32 = esp_rom_crc32_le(0, (const uint8_t *)outputs[i], output_bytes); }
+        const size_t sent_bytes = r.status == ESP_OK ? r.samples * sizeof(int16_t) : 0;
+        if (r.status == ESP_OK) { r.crc32 = esp_rom_crc32_le(0, (const uint8_t *)outputs[i], sent_bytes); }
         report_result(v, &r);
         link = send_all(sock, &r, sizeof(r)) &&
-               (r.status != ESP_OK || send_all(sock, outputs[i], output_bytes)) && await_ack(sock);
+               (r.status != ESP_OK || send_all(sock, outputs[i], sent_bytes)) && await_ack(sock);
         if (r.status != ESP_OK && outputs[i] != NULL) {
             heap_caps_free(outputs[i]);
             outputs[i] = NULL;

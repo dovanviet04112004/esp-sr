@@ -7,6 +7,8 @@
 #include "esp_nsn_iface.h"
 #include "esp_nsn_models.h"
 #include "esp_timer.h"
+#include "esp_vadn_iface.h"
+#include "esp_vadn_models.h"
 #include "freertos/FreeRTOS.h"
 #include "gen_array.h"
 #include "gen_grid.h"
@@ -23,6 +25,8 @@
 #define FLUSH_CHUNKS_MAX 64
 // The S3's vector loads drop the low four address bits, so a net's buffers start 16-byte aligned.
 #define NSN_ALIGN_BYTES 16
+#define VADN_GATE_OWN_DBFS 0.0f // a variant's gate above this keeps VADNet's own
+#define VADN_REPORT_SCALE 10000 // integer report: newlib nano prints no float
 
 static srmodel_list_t *s_models;
 
@@ -218,5 +222,60 @@ esp_err_t espsr_run_nsnet(const espsr_job_variant_t *v, const int16_t *mono, siz
     heap_caps_free(in_chunk);
     heap_caps_free(out_chunk);
     nsn->destroy(model);
+    return err;
+}
+
+static esp_err_t vadnet_settings(const esp_vadn_iface_t *vadn, model_iface_data_t *model,
+                                 const espsr_job_variant_t *v)
+{
+    if (vadn->get_samp_rate(model) != GEN_GRID_SAMPLE_RATE_HZ) { return ESPSR_JOB_REFUSED; }
+    if (v->vad_threshold > 0.0f && !vadn->set_det_threshold(model, v->vad_threshold)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (v->vad_energy_dbfs <= VADN_GATE_OWN_DBFS && !vadn->set_energy_threshold(model, v->vad_energy_dbfs)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return ESP_OK;
+}
+
+esp_err_t espsr_run_vadnet(const espsr_job_t *job, const espsr_job_variant_t *v, const int16_t *input,
+                           int16_t *out, espsr_job_result_t *r)
+{
+    char name[ESPSR_JOB_MODEL_BYTES + 1] = {0};
+    memcpy(name, v->model, ESPSR_JOB_MODEL_BYTES);
+    if (espsr_models_load() != ESP_OK || esp_srmodel_exists(s_models, name) < 0) { return ESP_ERR_NOT_FOUND; }
+    const esp_vadn_iface_t *vadn = esp_vadn_handle_from_name(name);
+    if (vadn == NULL) { return ESPSR_JOB_REFUSED; }
+    espsr_cost_t cost;
+    espsr_cost_begin(&cost);
+    model_iface_data_t *model =
+        vadn->create(name, (vad_mode_t)v->level, 1, v->vad_min_speech_ms, v->vad_min_noise_ms);
+    if (model == NULL) { return ESP_ERR_NO_MEM; }
+    const size_t chunk = (size_t)vadn->get_samp_chunksize(model);
+    const int own_threshold = (int)(vadn->get_det_threshold(model) * VADN_REPORT_SCALE);
+    const int own_gate = (int)(vadn->get_energy_threshold(model) * VADN_REPORT_SCALE);
+    esp_err_t err = vadnet_settings(vadn, model, v);
+    int16_t *frame = heap_caps_aligned_alloc(NSN_ALIGN_BYTES, chunk * sizeof(int16_t), MALLOC_CAP_INTERNAL);
+    err = err == ESP_OK && frame == NULL ? ESP_ERR_NO_MEM : err;
+    espsr_cost_memory(&cost, r);
+    espsr_cost_start(&cost);
+    size_t chunks = 0;
+    for (size_t at = 0; err == ESP_OK && at + chunk <= job->samples; at += chunk) {
+        for (size_t k = 0; k < chunk; k++) {
+            frame[k] = input[(at + k) * job->channels];
+        }
+        const int64_t started_us = esp_timer_get_time();
+        const vad_state_t state = vadn->detect(model, frame);
+        espsr_cost_call(&cost, esp_timer_get_time() - started_us);
+        out[chunks++] = state == VAD_SPEECH ? 1 : 0;
+    }
+    espsr_cost_end(&cost, job->samples, chunk, r);
+    test_report_line("vadnet %s chunk=%u own_threshold=%d own_gate=%d threshold=%d gate=%d (x%d)", name,
+                     (unsigned)chunk, own_threshold, own_gate,
+                     (int)(vadn->get_det_threshold(model) * VADN_REPORT_SCALE),
+                     (int)(vadn->get_energy_threshold(model) * VADN_REPORT_SCALE), VADN_REPORT_SCALE);
+    r->samples = err == ESP_OK ? (uint32_t)chunks : 0;
+    heap_caps_free(frame);
+    vadn->destroy(model);
     return err;
 }

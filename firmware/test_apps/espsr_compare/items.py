@@ -60,12 +60,13 @@ NO_SOURCE = int_define(FORMAT, "ESPSR_JOB_NO_SOURCE")
 AFE_CHANNEL = int_define(FORMAT, "ESPSR_JOB_AFE_CHANNEL")
 ACK = bytes([int_define(FORMAT, "ESPSR_JOB_ACK")])
 REFUSED = int_define(FORMAT, "ESPSR_JOB_REFUSED")
-KINDS = {k: int_define(FORMAT, f"ESPSR_JOB_KIND_{k.upper()}") for k in ("dsp_afe", "bss", "webrtc", "nsnet")}
+KINDS = {k: int_define(FORMAT, f"ESPSR_JOB_KIND_{k.upper()}") for k in ("dsp_afe", "bss", "webrtc", "nsnet", "vadnet")}
 N_BINS = int_define(GRID, "GEN_GRID_N_BINS")
 FS = int_define(GRID, "GEN_GRID_SAMPLE_RATE_HZ")
 NS_FLOOR_DB = define(AFE, "GEN_AFE_NS_FLOOR_DB")
 SPATIAL = {"none": 0, "gsc": 1}
-VARIANT = struct.Struct(f"<{NAME_BYTES}s{MODEL_BYTES}sIiIIfii")
+VARIANT = struct.Struct(f"<{NAME_BYTES}s{MODEL_BYTES}sIiIIfiiffii")
+VADNET_OWN_THRESHOLD, VADNET_OWN_GATE_DBFS = 0.0, 1.0  # the job keeps VADNet's own threshold and energy gate
 JOB_HEAD = struct.Struct(f"<IIIIII{NAME_BYTES}s{2 * N_BINS}f")
 RESULT = struct.Struct("<IIIiIIIIIIi")
 RESULT_FIELDS = ("magic", "job", "index", "status", "crc32", "samples", "us_mean", "us_peak", "internal_bytes",
@@ -85,6 +86,10 @@ class Variant:
     level: int = 0
     model: str = ""
     channel: int = AFE_CHANNEL
+    vad_threshold: float = VADNET_OWN_THRESHOLD
+    vad_energy_dbfs: float = VADNET_OWN_GATE_DBFS
+    vad_min_speech_ms: int = 0
+    vad_min_noise_ms: int = 0
 
 
 def board_variants(cfg: dict) -> list[Variant]:
@@ -143,6 +148,10 @@ def job_bytes(job: int, item: str, samples: int, channels: int, gains: list[floa
             v.ns_floor_db,
             v.level,
             v.channel,
+            v.vad_threshold,
+            v.vad_energy_dbfs,
+            v.vad_min_speech_ms,
+            v.vad_min_noise_ms,
         )
         for v in variants
     ]
@@ -194,12 +203,13 @@ def partition(name: str) -> tuple[int, int]:
     raise KeyError(f"{name} is not in {PARTITIONS.name}")
 
 
-def model_image(out: Path) -> Path:
-    """ESP-SR's nsnet1, nsnet2 and nsnet3 packed by its own pack_model.py into one image for the model partition."""
+def model_image(out: Path, family: str = "nsnet") -> Path:
+    """ESP-SR's nets of one family, nsnet1 to nsnet3 or vadnet1_medium, packed by its own pack_model.py into one image
+    for the model partition."""
     # pack_model.py joins its output to the model folder, which leaves an absolute path as it is.
     out = out.resolve()
-    staging = out / "nsnet"
-    shutil.copytree(ESP_SR_MODELS / "nsnet_model", staging, dirs_exist_ok=True)
+    staging = out / family
+    shutil.copytree(ESP_SR_MODELS / f"{family}_model", staging, dirs_exist_ok=True)
     image = out / "srmodels.bin"
     pack = [sys.executable, str(ESP_SR_MODELS / "pack_model.py"), "-m", str(staging), "-o", str(image)]
     subprocess.run(pack, check=True)
