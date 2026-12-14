@@ -17,6 +17,7 @@
 #include "dsp_spec/fft.h"
 #include "dsp_spec/mel.h"
 #include "dsp_spec/pitch.h"
+#include "dsp_spec/silero_front.h"
 #include "dsp_spec/spk_fbank.h"
 #include "dsp_spec/stft.h"
 #include "dsp_spec/swift_dims.h"
@@ -597,6 +598,39 @@ static void bench_pitch(void)
 #define SWIFT_BAND_SPAN 0.04 // a band's half width over its centre bin
 
 // Tables shaped like the golden's: a periodic Hann window and BANDS triangles on log-spaced centres.
+// One 32 ms chunk every second hop, as the vad network reads it (KEHOACH 3.10).
+static void bench_silero_front(void)
+{
+    row_t row = {.module = "dsp_spec silero_front, một lượt 512 mẫu mỗi hai bước",
+                 .core = CORE_SACH,
+                 .in_total = false};
+    static float window[DSP_SPEC_SILERO_FRONT_WINDOW_POINTS];
+    static float chunk[DSP_SPEC_SILERO_FRONT_CHUNK_SAMPLES];
+    static float out[DSP_SPEC_SILERO_FRONT_FRAMES * DSP_SPEC_SILERO_FRONT_BINS];
+    for (size_t i = 0; i < DSP_SPEC_SILERO_FRONT_WINDOW_POINTS; i++) {
+        window[i] = (float)(0.5 - 0.5 * cos(2.0 * M_PI * (double)i / DSP_SPEC_SILERO_FRONT_WINDOW_POINTS));
+    }
+    row.hot_bytes = dsp_spec_silero_front_workspace_bytes();
+    void *mem = heap_caps_malloc(row.hot_bytes, MALLOC_CAP_INTERNAL);
+    const size_t before = heap_free();
+    dsp_spec_silero_front_t *front = NULL;
+    ESP_ERROR_CHECK(dsp_spec_silero_front_init(&front, window, mem, row.hot_bytes));
+    row.static_bytes = before - heap_free();
+    fill_voice();
+    timing_t t = {0};
+    for (int h = 0; h < WARMUP_HOPS + TIMED_HOPS; h++) {
+        float *half = chunk + (h % 2) * GEN_GRID_HOP_SAMPLES;
+        for (size_t i = 0; i < GEN_GRID_HOP_SAMPLES; i++) {
+            half[i] = s_voice[h % PITCH_VOICE_HOPS][i];
+        }
+        const uint32_t start = esp_cpu_get_cycle_count();
+        if (h % 2 == 1) { ESP_ERROR_CHECK(dsp_spec_silero_front_push(front, chunk, out)); }
+        hop_done(&t, h, start);
+    }
+    report(&row, &t);
+    heap_caps_free(mem);
+}
+
 static void swift_tables(dsp_spec_swift_front_tables_t *t, size_t points)
 {
     float *window = heap_caps_malloc(points * sizeof(float), MALLOC_CAP_SPIRAM);
@@ -773,6 +807,7 @@ static void core1_benches(void *done)
     bench_ns();
     vTaskDelay(1);
     bench_vad();
+    bench_silero_front();
     vTaskDelay(1);
     bench_agc(false);
     vTaskDelay(1);
