@@ -221,6 +221,19 @@ def test_the_vision_header_refuses_what_it_cannot_hold(names: list[str], size: i
         pack.image(b"graph", "run", size, names, score, top_k)
 
 
+def test_the_vision_image_must_fit_the_slot_of_the_chips_own_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    from srpipe.export import pack_models
+    from srpipe.tasks.detect import pack
+
+    monkeypatch.delenv("SRPIPE_CHIP", raising=False)
+    assert pack_models.chip_partition_bytes(pack.LABEL) == pack_models.partition_bytes(pack.LABEL)
+    room = len(pack.image(b"g" * 64, "run", 512, ["a"], 250, 32))
+    monkeypatch.setattr(pack_models, "chip_partition_bytes", lambda label: room)
+    assert len(pack.image(b"g" * 64, "run", 512, ["a"], 250, 32)) == room
+    with pytest.raises(ValueError, match="overflow"):
+        pack.image(b"g" * 65, "run", 512, ["a"], 250, 32)
+
+
 def test_calibration_batches_are_the_chips_letterbox_in_uint8(tmp_path: Path) -> None:
     torch = pytest.importorskip("torch")
     pil_image = pytest.importorskip("PIL.Image")

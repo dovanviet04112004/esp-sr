@@ -1,6 +1,6 @@
 """The vision image of KEHOACH 6.3 for the vision_0 slot: a 4 KB header, then the .espdl. Layout constants come from
-sys_storage/include/storage_format.h and the slot size from firmware/partitions.csv, as pack_models reads them, so the
-chip and this packer cannot disagree. Every field comes from the lock's detect row, held to its sha256. Writes
+sys_storage/include/storage_format.h and the slot size from the chip's partition table, as pack_models reads them, so
+the chip and this packer cannot disagree. Every field comes from the lock's detect row, held to its sha256. Writes
 <out>/vision.bin, and its header and .espdl apart for make vision-flash, which writes the header last.
 Run: python -m srpipe.tasks.detect.pack <out dir>"""
 
@@ -48,7 +48,7 @@ def image(espdl: bytes, version: str, size: int, names: list[str], score_permill
     )
     table = b"".join(n.ljust(CLASS_BYTES, b"\0") for n in encoded)
     out = (head + table).ljust(HEADER_BYTES, b"\0") + espdl
-    if len(out) > pack_models.partition_bytes(LABEL):
+    if len(out) > pack_models.chip_partition_bytes(LABEL):
         raise ValueError(f"the image's {len(out)} bytes overflow {LABEL}")
     return out
 

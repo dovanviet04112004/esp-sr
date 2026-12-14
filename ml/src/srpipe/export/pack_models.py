@@ -115,9 +115,14 @@ def partition_bytes(label: str, table: Path = PARTITIONS) -> int:
     return next(int(row[4], 0) for row in rows if row[0] == label)
 
 
+def chip_partition_bytes(label: str) -> int:
+    """Size of the partition of that label in the partition table of the process's chip (KEHOACH 3.14, 6.1)."""
+    return partition_bytes(label, FIRMWARE / chip()["partitions"])
+
+
 def slot_bytes() -> int:
-    """Size of models_0, the one model partition, in the partition table of the process's chip (KEHOACH 3.14, 6.1)."""
-    return partition_bytes(storage_string("STORAGE_MODEL_LABEL_SLOT0"), FIRMWARE / chip()["partitions"])
+    """Size of models_0, the one model partition, in the partition table of the process's chip."""
+    return chip_partition_bytes(storage_string("STORAGE_MODEL_LABEL_SLOT0"))
 
 
 def checked_noise(edges: tuple[float, ...], noisy: tuple[tuple[int, ...], ...]) -> None:
