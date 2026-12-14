@@ -618,13 +618,14 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "requests", specifier = ">=2.32" },
     { name = "scipy", specifier = ">=1.13" },
+    { name = "silero-vad", marker = "extra == 'silero'", specifier = "==6.3" },
     { name = "soundfile", specifier = ">=0.12" },
     { name = "swift-f0", marker = "extra == 'swiftf0'", specifier = "==0.3.0" },
     { name = "torch", marker = "extra == 'train'", specifier = ">=2.4" },
     { name = "torchaudio", marker = "extra == 'train'", specifier = ">=2.4" },
     { name = "zstandard", specifier = ">=0.23" },
 ]
-provides-extras = ["train", "espdl", "detect", "swiftf0", "praat"]
+provides-extras = ["train", "espdl", "detect", "swiftf0", "silero", "praat"]
 
 [package.metadata.requires-dev]
 dev = [
