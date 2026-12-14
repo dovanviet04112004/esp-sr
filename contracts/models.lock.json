@@ -615,6 +615,35 @@
         }
       },
       "backend": "gtcrn"
+    },
+    "vad_silero": {
+      "run": "20261214_e99208d-dirty_6e91e2",
+      "grid_hash": "0x9c914b61",
+      "files": [
+        {
+          "file": "vad_silero.espdl",
+          "entry": "vad_silero",
+          "kind": "espdl",
+          "sha256": "528d9077408d722784acea00354d6d260eb0f69cec3cc2d2a55e1bd6c0dcbe72"
+        },
+        {
+          "file": "vad_silero.window.bin",
+          "entry": "vad_silero",
+          "kind": "weights",
+          "sha256": "871d0d64593e786232dc3cc13017006bbef2be712282dc911bb3877b4b2ac8f1"
+        }
+      ],
+      "learnt_from": {
+        "pretrained": "silero_vad 6.3",
+        "weights": {
+          "file": "data/silero_vad_16k_op15.onnx",
+          "sha256": "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b"
+        }
+      },
+      "backend": "silero",
+      "row": "post_agc/minmax_w8a16_lstm_enc0_lut16",
+      "input": "post_agc",
+      "threshold": 0.5
     }
   }
 }
