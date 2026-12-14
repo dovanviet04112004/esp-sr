@@ -35,6 +35,7 @@ from .ops.conv_lut import conv_lut, conv_lut_plain
 from .ops.global_stats import global_stats
 from .ops.group_norm_s8 import group_norm_s8
 from .ops.layernorm_s8 import layernorm_s8
+from .ops.lstm_cell import lstm_cell
 from .ops.matmul_s8 import matmul_s8
 from .ops.pointwise_s8 import pointwise_s8
 from .ops.softmax_quant import products_by_byte, softmax_quant, softmax_scale
@@ -111,6 +112,7 @@ PATCHES = {
     "softmax_quant": softmax_quant,
     "softmax_scale": softmax_scale,
     "layernorm_s8": layernorm_s8,
+    "lstm_cell": lstm_cell,
     "group_norm_s8": group_norm_s8,
     "stage_sum": stage_sum,
     "conv_block": conv_block,
