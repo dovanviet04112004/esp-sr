@@ -568,3 +568,40 @@ Cùng board, ngay sau đó quay về COCO (`make detect-deploy` run `20261031_cb
   đưa mọi boot đo được (8 boot, 107–114) về 1 931–1 970 ms, thay cho 1 950–2 031 ms.
 - Ở các boot tốt, 3 lớp nhanh hơn COCO khoảng 41 ms, 2,1% 🔬; ước lượng từ bảng §8 là ~3%.
 - Dòng log khởi động boot 95: `ai_detect: 20261031_cb3ce8d-dirty_7ec170: 80 classes at 512`; có hộp `person` 0,49 (boot 95) và `cell phone` 0,71 (boot 94).
+
+## 12. Model có sẵn trên ảnh vườn (16/12)
+
+Chủ repo 15/12 hỏi một model YOLO có sẵn nhận cả quả, lá, cây, vật dụng, bao phân và thuốc. Không tìm thấy model nào như vậy.
+Dưới đây là các model gần nhất, chạy float trên PC ở 640 px (model của Vương ở 512), chưa lượng tử, chưa chạy trên board. Ảnh là `val` của gói
+`vuong_yolo26n` (§11): 159 ảnh, 200 quả bưởi, 645 lá, 192 bao và chai.
+
+- "Trúng": có hộp điểm từ 0,25, IoU từ 0,5 với nhãn. "Đúng loại": hộp ấy mang tên một loại quả bất kỳ, một thứ lá hay cây, một
+  thứ bao bì hay đồ chứa. Không model có sẵn nào gọi ra "pomelo" ở ngưỡng này.
+- "Món có tên": trong 124 món nhà nông tự liệt kê, số món mà danh sách tên của model có từ tương ứng.
+
+| Model | Số tên | Món có tên | Bưởi trúng, đúng loại | Lá trúng, đúng loại | Bao, chai trúng, đúng loại |
+|---|---|---|---|---|---|
+| `yoloe-26n-seg-pf.pt` | 4 585 | 108 | 138, 36 | 75, 2 | 182, 44 |
+| `yolo26n-objv1-150.pt` (Objects365) | 365 | 60 | 58, 53 | 2, 0 | 82, 72 |
+| `yolov8n-oiv7.pt` (Open Images) | 601 | 59 | 18, 15 | 2, 2 | 30, 20 |
+| `yoloe-26n-seg.pt`, 80 từ tự chọn | 80 | — | 95, 45 | 36, 3 | 83, 24 |
+| `yoloe-26s-seg.pt`, 80 từ tự chọn | 80 | — | 92, 88 | 16, 1 | 68, 33 |
+| `vuong_yolo26n` | 3 | — | 145, 144 | 500, 500 | 158, 158 |
+
+`yoloe-26n-seg-pf.pt` khoanh vật tốt nhưng gọi sai tên: quả bưởi thành "acorn", "apple", "conch", gói thuốc thành "bubble tea", "lottery".
+
+**Dạy thêm tên ở lớp cuối.** Giữ nguyên `yoloe-26n-seg-pf.pt`, chỉ thêm ba hàng vào lớp tuyến tính cuối của mỗi tầng (80 đặc trưng), học
+từ `train` 546 ảnh của gói ấy; ngưỡng chọn trên phần `train` không dùng để dạy, sao cho ba phần tư câu trả lời là đúng.
+
+| | Bưởi tìm thấy, AP50 | Lá tìm thấy, AP50 | Bao, chai tìm thấy, AP50 |
+|---|---|---|---|
+| Dạy lớp cuối, 546 ảnh | 55 trên 200, 0,60 | 34 trên 645, 0,29 | 101 trên 192, 0,65 |
+| `vuong_yolo26n`, học cả mạng | 144 trên 200, 0,73 | 500 trên 645, 0,70 | 158 trên 192, 0,83 |
+
+Ở mức báo đúng tương đương (bưởi 77% và 78%), lớp cuối tìm được chưa tới một nửa, nên muốn có tên riêng thì phải học cả mạng. Đối
+chứng âm, xáo nhãn khi dạy: AP50 0,01–0,06.
+
+- 62 trên 159 ảnh `val` cắt từ cùng đợt chụp hay cùng video với ảnh `train`, nên số của `vuong_yolo26n` có thể cao hơn ngoài vườn 🔬.
+- 23 lớp trước đầu dò của YOLOE-26n trùng hình với YOLO26n đang dùng. `vision_0` chứa tối đa 120 tên
+  (`STORAGE_VISION_MAX_CLASSES`).
+- Espressif công bố YOLO26n trên ESP32-S31: 1 558 ms ở 512, 2 428 ms ở 640 (component `espressif/yolo26` 0.1.1), chưa đo lại.
