@@ -1,0 +1,42 @@
+# The web's subtitles (KEHOACH 10.8): the limits of Netflix's Vietnamese Timed Text guide and Subtitle Timing
+# Guidelines, read 15/12, and how a recording is cut into cues.
+line:
+  chars: 42 # a line's width
+  count: 2 # lines a cue at most; one when its text fits
+cue:
+  min_ms: 833 # 20 frames at 24 a second
+  max_ms: 7000
+  chars_per_s: 17 # adult reading speed; faster speech still shows whole
+  hold_ms: 500 # a cue stays this long past its last word
+  gap_ms: 83 # two frames between cues; a gap under hold_ms closes to this
+cut:
+  pause_ms: 700 # a silence this long always ends a cue, and a sentence it interrupts shows …
+  cue: 3.0 # what the cheapest split pays for each cue, against crumbs
+  through: 3.0 # for a sentence end left inside a cue
+  none: 10.0 # for a cut where no mark stands
+  comma: 3.0
+  colon: 1.0
+  pause: 6.0 # taken off a cut in proportion to its silence over pause_ms
+  before: 2.0 # taken off a cut before a word of words.before
+  bond: 30.0 # for a cut inside a name or a compound, or against words.bind_next and bind_prev
+  fast: 1.0 # for each character a second over cue.chars_per_s
+  short: 4.0 # for a cue shown shorter than cue.min_ms
+  crumb: 3.0 # for a cue under crumb_chars that neither opens nor ends a sentence
+  crumb_chars: 12
+  line: 0.35 # a line break pays this share of what a cut there would
+  top_longer: 0.06 # for each character the top line is longer than the bottom one
+  top_shorter: 0.02 # for each character it is shorter
+  top_words: 2 # a top line of this many words or fewer
+  top_thin: 3.0 # pays this
+words: # lower case, as the recogniser writes them; a mark between two words lifts their bond
+  before: # conjunctions and prepositions: a line breaks before one rather than after it
+    [và, hoặc, hay, nhưng, mà, nên, thì, vì, bởi, để, khi, nếu, còn, với, cùng, ở, tại, trong, ngoài, trên, dưới, từ, đến,
+     tới, theo, bằng, về, qua, giữa, sau, trước, cho, do, như]
+  bind_next: # a line or a cue never ends with one
+    [và, hoặc, hay, nhưng, mà, nên, thì, vì, bởi, để, nếu, khi, là, của, với, cùng, ở, tại, trong, trên, dưới, từ, đến, tới,
+     theo, bằng, về, cho, do, như, những, các, một, mỗi, mọi, từng, vài, mấy, cái, con, chiếc, quả, trái, cây, cuốn, bức,
+     tấm, bài, câu, cuộc, sự, việc, nỗi, niềm, không, chưa, chẳng, đừng, đã, đang, sẽ, sắp, vừa, mới, vẫn, cũng, đều, rất,
+     hơi, khá, cực, bị, phải, cần, muốn]
+  bind_prev: # a line or a cue never opens with one
+    [này, kia, đó, ấy, nọ, đấy, vậy, thế, ạ, à, ư, hả, nhé, nha, nhỉ, nhá, chứ, thôi, luôn, lắm, quá, nữa, rồi, xong, hết,
+     ra, vào, lên, xuống, lại]

@@ -2133,6 +2133,48 @@ def places_values() -> list[dict]:
     return json.loads((CONTRACTS / "places_vn.json").read_text(encoding="utf-8"))["provinces"]
 
 
+def subtitle_words(words: dict) -> dict[str, list[str]]:
+    """The word classes of subtitle.yaml, checked: lower case, composed, each once, and none that binds both ways."""
+    for name, listed in words.items():
+        if any(w != unicodedata.normalize("NFC", w.lower()) for w in listed) or len(set(listed)) != len(listed):
+            sys.exit(f"subtitle.yaml: words.{name} wants each word once, lower case and composed")
+    if both := set(words["bind_next"]) & set(words["bind_prev"]):
+        sys.exit(f"subtitle.yaml: {sorted(both)} bind to both sides")
+    return {name: sorted(listed) for name, listed in words.items()}
+
+
+def gen_subtitle_py(v: dict) -> str:
+    line, cue, cut, words = v["line"], v["cue"], v["cut"], subtitle_words(v["words"])
+    costs = {k: float(x) for k, x in cut.items() if k not in ("pause_ms", "crumb_chars", "top_words")}
+    sets = "".join(f"WORDS_{name.upper()} = frozenset({tuple(listed)!r})\n" for name, listed in words.items())
+    return banner("contracts/subtitle.yaml", "#") + (
+        f"\nLINE_CHARS = {line['chars']}\n"
+        f"LINE_COUNT = {line['count']}\n"
+        f"CUE_MIN_MS = {cue['min_ms']}\n"
+        f"CUE_MAX_MS = {cue['max_ms']}\n"
+        f"CUE_CHARS_PER_S = {float(cue['chars_per_s'])}\n"
+        f"CUE_HOLD_MS = {cue['hold_ms']}\n"
+        f"CUE_GAP_MS = {cue['gap_ms']}\n"
+        f"PAUSE_MS = {cut['pause_ms']}\n"
+        f"CRUMB_CHARS = {cut['crumb_chars']}\n"
+        f"TOP_WORDS = {cut['top_words']}\n"
+        f"COST = {costs!r}\n"
+        f"{sets}"
+    )
+
+
+def gen_subtitle_ts(v: dict) -> str:
+    """What the web shows a cue by, as a module of its own that only the subtitle code loads."""
+    line, cue = v["line"], v["cue"]
+    return banner("contracts/subtitle.yaml", "//") + (
+        f"\nexport const LINE_CHARS = {line['chars']};\n"
+        f"export const LINE_COUNT = {line['count']};\n"
+        f"export const CUE_MIN_MS = {cue['min_ms']};\n"
+        f"export const CUE_HOLD_MS = {cue['hold_ms']};\n"
+        f"export const CUE_GAP_MS = {cue['gap_ms']};\n"
+    )
+
+
 def gen_places_ts(provinces: list[dict]) -> str:
     """The catalogue as a module of its own, outside index.ts, so the web loads it only with an address form."""
     rows = []
@@ -2178,6 +2220,7 @@ def outputs() -> dict[str, str]:
     lang = lang_vi_values()
     listen = listen_values(g)
     speaker = speaker_values(g)
+    subtitle = load_yaml("subtitle.yaml")
     vision = vision_values()
     sensing = sensing_values()
     features = features_values()
@@ -2206,6 +2249,7 @@ def outputs() -> dict[str, str]:
         f"{ML_GEN}/lang_vi.py": gen_lang_vi_py(lang),
         f"{ML_GEN}/listen.py": gen_listen_py(listen),
         f"{ML_GEN}/speaker.py": gen_speaker_py(speaker),
+        f"{ML_GEN}/subtitle.py": gen_subtitle_py(subtitle),
         f"{HOST_GEN}/__init__.py": init,
         f"{HOST_GEN}/grid.py": gen_grid_py(g),
         f"{HOST_GEN}/stream.py": gen_stream_py(s),
@@ -2217,6 +2261,7 @@ def outputs() -> dict[str, str]:
         **ts_outputs(FRONTEND_GEN, "", t, vision, sensing, features),
         f"{BACKEND_GEN}/places.ts": gen_places_ts(places),
         f"{FRONTEND_GEN}/places.ts": gen_places_ts(places),
+        f"{FRONTEND_GEN}/subtitle.ts": gen_subtitle_ts(subtitle),
     }
 
 
