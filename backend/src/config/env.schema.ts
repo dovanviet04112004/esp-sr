@@ -103,6 +103,8 @@ export const envSchema = z
     NOTICE_RAM_MIN_KIB: z.coerce.number().int().min(1).max(512).default(4),
     NOTICE_REVIEW_WAIT_HOURS: z.coerce.number().int().min(1).max(720).default(24),
     NOTICE_CAPTURE_STUCK_HOURS: z.coerce.number().int().min(1).max(720).default(6),
+    // Past this long after the shutter a picture that falls short is not worth telling its owner to take again (KEHOACH 10.11).
+    NOTICE_RETAKE_MINUTES: z.coerce.number().int().min(1).max(1440).default(10),
     // How often the api reads its own health for the ADMIN's bell, on a timer of the process so a dead Redis is told too.
     HEALTH_WATCH_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
     // Web push (KEHOACH 10.11): no key pair turns it off and the bell still works; with one, a real contact is required.

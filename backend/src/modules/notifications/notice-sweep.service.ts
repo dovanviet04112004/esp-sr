@@ -4,7 +4,7 @@ import type { NoticeKind } from "@prisma/client";
 import { Worker, type Job } from "bullmq";
 
 import type { Env } from "../../config/env.schema.js";
-import { PrismaService } from "../../database/prisma.service.js";
+import { PARTS_OUT, PrismaService, RECORD_ALONE } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
 import { QUEUE_TOKEN, type Queues } from "../../queue/queue.module.js";
 import { JOB, QUEUE } from "../../queue/queues.js";
@@ -199,14 +199,18 @@ export class NoticeSweep implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  // A record whose capture is not written yet still waits for parts the board must send again (KEHOACH 10.6).
+  // A capture or a board sample whose record came long ago while a file of it has not (KEHOACH 10.6).
   private async stuck(now: Date): Promise<void> {
     const before = new Date(now.getTime() - this.stuckHours * MS_PER_HOUR);
     const stuck = await this.db.$queryRaw<{ deviceId: string; count: number }[]>`
-      SELECT a."deviceId", count(*)::int AS count FROM "CaptureArrival" a JOIN "Device" d ON d."deviceId" = a."deviceId"
-       WHERE a."kind" = 'RECORD' AND a."receivedAt" < ${before} AND d."status" = 'ACTIVE'
-         AND NOT EXISTS (SELECT 1 FROM "Capture" c WHERE c."deviceId" = a."deviceId" AND c."boot" = a."boot" AND c."captureSeq" = a."captureSeq")
-       GROUP BY a."deviceId"`;
+      SELECT w."deviceId", count(*)::int AS count
+        FROM (
+          SELECT c."deviceId" FROM "Capture" c WHERE c."receivedAt" < ${before} AND ${PARTS_OUT}
+          UNION ALL
+          SELECT a."deviceId" FROM "CaptureArrival" a WHERE a."receivedAt" < ${before} AND ${RECORD_ALONE}
+        ) w JOIN "Device" d ON d."deviceId" = w."deviceId"
+       WHERE d."status" = 'ACTIVE'
+       GROUP BY w."deviceId"`;
     for (const one of stuck) {
       const facts = { count: one.count, hours: this.stuckHours };
       if (!(await this.items.open("CAPTURE_STUCK", { type: "DEVICE", id: one.deviceId, deviceId: one.deviceId }, { facts }))) {

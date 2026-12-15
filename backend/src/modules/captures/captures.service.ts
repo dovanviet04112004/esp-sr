@@ -12,7 +12,7 @@ import { dayWindow } from "../../common/local-day.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import { SignedLinks } from "../../common/storage/signed-link.js";
 import type { Env } from "../../config/env.schema.js";
-import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
+import { codeHas, foldedHas, PARTS_OUT, PrismaService, RECORD_ALONE } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
@@ -255,20 +255,26 @@ export class CapturesService {
   }
 
   /** Delete for good the captures among ids this viewer may see: rows, boxes and arrivals at once, then the files no row
-   *  points at any more (KEHOACH 10.6). The board never sends them again, since each was acked. */
+   *  points at any more. An empty RECORD arrival stays under each name, so what the board still sends of it is acked and
+   *  dropped (KEHOACH 10.6). */
   async remove(viewer: Viewer, ids: string[]): Promise<DeletedCapturesView> {
     const found = await this.db.capture.findMany({
       where: { id: { in: ids }, ...this.seen(viewer) },
-      select: { id: true, deviceId: true, boot: true, captureSeq: true, imageKey: true, noteKey: true, ownerId: true },
+      select: { id: true, deviceId: true, boot: true, captureSeq: true, uptimeMs: true, receivedAt: true, imageKey: true, noteKey: true, ownerId: true },
     });
     if (found.length === 0) {
       return { deleted: 0 };
     }
     const gone = found.map((one) => one.id);
+    const names = { OR: found.map(({ deviceId, boot, captureSeq }) => ({ deviceId, boot, captureSeq })) };
+    // A file that came under a name but fits no capture, as one of another size, goes with it.
+    const came = await this.db.captureArrival.findMany({ where: { ...names, objectKey: { not: null } }, select: { objectKey: true } });
     await this.db.$transaction([
       this.db.capture.deleteMany({ where: { id: { in: gone } } }),
-      this.db.captureArrival.deleteMany({
-        where: { OR: found.map((one) => ({ deviceId: one.deviceId, boot: one.boot, captureSeq: one.captureSeq })) },
+      this.db.captureArrival.deleteMany({ where: names }),
+      this.db.captureArrival.createMany({
+        data: found.map(({ deviceId, boot, captureSeq, uptimeMs, receivedAt }) => ({ deviceId, boot, captureSeq, kind: "RECORD", uptimeMs, receivedAt })),
+        skipDuplicates: true,
       }),
     ]);
     await this.audit.record({
@@ -278,7 +284,8 @@ export class CapturesService {
       subjectId: gone[0],
       meta: { count: gone.length, ids: gone },
     });
-    await this.dropFiles(found.flatMap((one) => [one.imageKey, one.noteKey]).filter((key): key is string => key !== null));
+    const files = [...found.flatMap((one) => [one.imageKey, one.noteKey]), ...came.map((one) => one.objectKey)];
+    await this.dropFiles(files.filter((key): key is string => key !== null));
     for (const one of new Map(found.map((capture) => [`${capture.deviceId} ${capture.ownerId ?? ""}`, capture])).values()) {
       this.bus.emit(BOARD_FEED, {
         feed: "capture",
@@ -402,17 +409,19 @@ export class CapturesService {
     return Prisma.sql`AND (c."listedAt" < ${utc(at)} OR (c."listedAt" = ${utc(at)} AND c."id" < ${key.id}))`;
   }
 
-  // A record in with its picture or note not yet whole: the board sends the capture again from its card (KEHOACH 10.6).
+  // A capture whose picture or note is still out, and a sample whose record waits for its recording: the board has them on
+  // its card and sends them again (KEHOACH 10.6).
   private async waiting(viewer: Viewer): Promise<CaptureBoardCountView[]> {
+    const owned = viewer.role === "USER" ? Prisma.sql`d."ownerId" = ${viewer.userId}` : Prisma.sql`TRUE`;
     const rows = await this.db.$queryRaw<{ key: string; name: string | null; n: bigint }[]>`
-      SELECT a."deviceId" AS "key", d."name", count(*) AS "n"
-        FROM "CaptureArrival" a JOIN "Device" d ON d."deviceId" = a."deviceId"
-       WHERE a."kind" = 'RECORD' AND ${viewer.role === "USER" ? Prisma.sql`d."ownerId" = ${viewer.userId}` : Prisma.sql`TRUE`}
-         AND NOT EXISTS (
-           SELECT 1 FROM "Capture" c
-            WHERE c."deviceId" = a."deviceId" AND c."boot" = a."boot" AND c."captureSeq" = a."captureSeq" AND c."uptimeMs" = a."uptimeMs")
-       GROUP BY a."deviceId", d."name"
-       ORDER BY "n" DESC, a."deviceId"
+      SELECT w."deviceId" AS "key", d."name", count(*) AS "n"
+        FROM (
+          SELECT c."deviceId" FROM "Capture" c WHERE ${this.scope(viewer)} AND ${PARTS_OUT}
+          UNION ALL
+          SELECT a."deviceId" FROM "CaptureArrival" a JOIN "Device" d ON d."deviceId" = a."deviceId" WHERE ${owned} AND ${RECORD_ALONE}
+        ) w JOIN "Device" d ON d."deviceId" = w."deviceId"
+       GROUP BY w."deviceId", d."name"
+       ORDER BY "n" DESC, w."deviceId"
        LIMIT ${WAITING_SHOWN}`;
     return rows.map((row) => ({ deviceId: row.key, name: row.name, count: Number(row.n) }));
   }
@@ -440,7 +449,9 @@ export class CapturesService {
       receivedAt: row.receivedAt.toISOString(),
       late: row.late,
       imageLink: row.imageKey ? this.links.sign(this.pathOf(row.id, "image")) : null,
+      imageComing: row.imageBytes > 0 && row.imageKey === null,
       noteLink: row.noteKey ? this.links.sign(this.pathOf(row.id, "note")) : null,
+      noteComing: row.noteBytes > 0 && row.noteKey === null,
       noteMs: row.noteMs,
       noteText: row.noteText,
       width: row.width,

@@ -7,7 +7,7 @@ import { crc32 } from "node:zlib";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Test } from "@nestjs/testing";
-import type { Role } from "@prisma/client";
+import { Prisma, type Role } from "@prisma/client";
 import request from "supertest";
 
 import { AppModule } from "../src/app.module.js";
@@ -26,6 +26,7 @@ import { MinioService } from "../src/common/storage/minio.service.js";
 import { validateEnv } from "../src/config/env.schema.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { hashPassword } from "../src/modules/auth/password.js";
+import { NOTE_STORED } from "../src/modules/captures/capture-intake.service.js";
 import { CapturesModule } from "../src/modules/captures/captures.module.js";
 import { typedDay } from "../src/modules/captures/captures.service.js";
 import { BOARD_FEED, type BoardFeed } from "../src/modules/devices/devices.feed.js";
@@ -141,6 +142,8 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
   const acks: { deviceId: string; boot: number; captureSeq: number }[] = [];
   const objects = new Map<string, Buffer>();
   const feeds: BoardFeed[] = [];
+  const heard: string[] = [];
+  let ackFails = 0;
   let seq = 100;
 
   const as = (who: Who) => ({
@@ -151,6 +154,8 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
     mqtt.ingest(`sr/${deviceId}/up/${topic}`, Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)), false, receivedAt);
   const acked = (deviceId: string) => acks.filter((one) => one.deviceId === deviceId).map(({ boot, captureSeq }) => `${boot}/${captureSeq}`);
   const capturesOf = (deviceId: string) => db.capture.findMany({ where: { deviceId }, include: { detections: true }, orderBy: { createdAt: "asc" } });
+  const heldOf = async (captureSeq: number) => (await capturesOf(boards.mine)).filter((one) => one.captureSeq === BigInt(captureSeq));
+  const acksOf = (captureSeq: number) => acked(boards.mine).filter((one) => one === `7/${captureSeq}`).length;
   // Each case takes its own capture name, so the cases never meet.
   const fresh = () => ({ boot: 7, seq: (seq += 1) });
 
@@ -164,6 +169,10 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
     mqtt = app.get(MqttService);
     mqtt.send = async (topic, deviceId, payload) => {
       if (topic === "ack") {
+        if (ackFails > 0) {
+          ackFails -= 1;
+          throw new Error("BROKER_DOWN");
+        }
         acks.push({ deviceId, ...(payload as { boot: number; captureSeq: number }) });
       }
     };
@@ -182,6 +191,7 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       return held ? Readable.from([held.subarray(offset, length === undefined ? undefined : offset + length)]) : null;
     };
     app.get(EventEmitter2).on(BOARD_FEED, (news: BoardFeed) => feeds.push(news));
+    app.get(EventEmitter2).on(NOTE_STORED, (id: string) => heard.push(id));
     const hash = await hashPassword(PASSWORD);
     const roles: Record<Who, Role> = { admin: "ADMIN", engineer: "ENGINEER", owner: "USER", other: "USER" };
     for (const [who, role] of Object.entries(roles) as [Who, Role][]) {
@@ -254,6 +264,15 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       assert.equal(joiner.pending, 1, "only the new file is open");
     });
 
+    it("keeps a file a slow link still feeds, however long ago its first chunk came", () => {
+      const joiner = new ChunkJoiner(1 << 20);
+      const [first, second, third] = chunksOf(PICTURE, [300, 300, 168]).map((body) => parseChunk(body));
+      assert.ok(first && second && third);
+      assert.equal(joiner.add("sr-test", "image", first.header, first.data, 0).file, null);
+      assert.equal(joiner.add("sr-test", "image", second.header, second.data, 50_000).file, null);
+      assert.deepEqual(joiner.add("sr-test", "image", third.header, third.data, 100_000).file, PICTURE);
+    });
+
     it("reads a day typed as people write it, in the system's zone", () => {
       const now = new Date("2026-12-04T03:00:00.000Z");
       assert.equal(typedDay("4/12", "Asia/Ho_Chi_Minh", now), "2026-12-04");
@@ -263,15 +282,6 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       assert.equal(typedDay("person", "Asia/Ho_Chi_Minh", now), null);
     });
   });
-
-    it("keeps a file a slow link still feeds, however long ago its first chunk came", () => {
-      const joiner = new ChunkJoiner(1 << 20);
-      const [first, second, third] = chunksOf(PICTURE, [300, 300, 168]).map((body) => parseChunk(body));
-      assert.ok(first && second && third);
-      assert.equal(joiner.add("sr-test", "image", first.header, first.data, 0).file, null);
-      assert.equal(joiner.add("sr-test", "image", second.header, second.data, 50_000).file, null);
-      assert.deepEqual(joiner.add("sr-test", "image", third.header, third.data, 100_000).file, PICTURE);
-    });
 
   describe("intake", () => {
     it("keeps a photo whose chunks came in any order, writes its boxes and sensors, then acks it once stored", async () => {
@@ -345,14 +355,58 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       ]);
     });
 
-    it("acks a capture whose record came first once its picture lands, and the same chunks twice change nothing", async () => {
+    it("shows a capture as soon as its record comes, fills in the picture that lands later, and acks it only then", async () => {
       const name = fresh();
       await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq }), RX);
-      assert.deepEqual(acked(boards.mine).filter((one) => one === `7/${name.seq}`), []);
+      const [early] = await heldOf(name.seq);
+      assert.ok(early, "the boxes and the sensors do not wait for the picture");
+      assert.equal(early.detections.length, 2);
+      const before = await as("owner").get(`/api/captures/${early.id}`);
+      assert.deepEqual([before.body.imageLink, before.body.imageComing, before.body.noteComing], [null, true, false]);
+      assert.equal(acksOf(name.seq), 0, "the board keeps the capture on its card until the picture is in");
       await up(boards.mine, "image", chunk(PICTURE, 0, 1, { seq: name.seq }));
       await up(boards.mine, "image", chunk(PICTURE, 0, 1, { seq: name.seq }));
-      assert.deepEqual(acked(boards.mine).filter((one) => one === `7/${name.seq}`), [`7/${name.seq}`]);
-      assert.equal((await capturesOf(boards.mine)).filter((one) => one.captureSeq === BigInt(name.seq)).length, 1);
+      assert.equal(acksOf(name.seq), 1, "the same chunks twice change nothing");
+      const held = await heldOf(name.seq);
+      assert.deepEqual(held.map((one) => one.id), [early.id]);
+      assert.deepEqual(objects.get(`captures/${held[0]?.imageKey}`), PICTURE);
+      const whole = await as("owner").get(`/api/captures/${early.id}`);
+      assert.ok(whole.body.imageLink);
+      assert.equal(whole.body.imageComing, false);
+      assert.equal(feeds.filter((one) => one.feed === "capture" && one.deviceId === boards.mine).length, 2, "open pages hear of the capture, then of its picture");
+    });
+
+    it("waits for no part that is left nowhere: a picture neither sent nor kept, a note the card never took", async () => {
+      const [lost, deaf] = [fresh(), fresh()];
+      await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: lost.seq, sent: false, saved: false }), RX);
+      await up(boards.mine, "image", chunk(PICTURE, 0, 1, { seq: deaf.seq }));
+      await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: deaf.seq, noteMs: 3000, noteBytes: NOTE.length, noteSaved: false }), RX);
+      for (const name of [lost, deaf]) {
+        assert.equal(acksOf(name.seq), 1);
+        const [held] = await heldOf(name.seq);
+        const view = await as("owner").get(`/api/captures/${held?.id}`);
+        assert.deepEqual([view.body.imageComing, view.body.noteComing], [false, false]);
+      }
+    });
+
+    it("stops waiting once a resend says the card lost the picture", async () => {
+      const name = fresh();
+      await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq }), RX);
+      assert.equal(acksOf(name.seq), 0);
+      await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq, late: true, imageBytes: 0, saved: false }), RX);
+      assert.equal(acksOf(name.seq), 1);
+      const held = await heldOf(name.seq);
+      assert.deepEqual(held.map((one) => [one.imageBytes, one.imageKey]), [[0, null]]);
+    });
+
+    it("tries a failed ack again alone: one capture, told once", async () => {
+      const name = fresh();
+      await up(boards.mine, "image", chunk(PICTURE, 0, 1, { seq: name.seq }));
+      ackFails = 1;
+      assert.equal(await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq }), RX), true);
+      assert.equal(acksOf(name.seq), 1);
+      assert.equal((await heldOf(name.seq)).length, 1);
+      assert.equal(feeds.filter((one) => one.feed === "capture" && one.deviceId === boards.mine).length, 1);
     });
 
     it("acks a resend again without a second row, and takes the clock a resend brings", async () => {
@@ -426,13 +480,31 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       const record = recordOf(boards.mine, { captureSeq: name.seq, mode: "JOURNAL", noteMs: 4200, noteBytes: NOTE.length, noteSaved: true });
       await up(boards.mine, "image", chunk(PICTURE, 0, 1, { seq: name.seq }));
       await up(boards.mine, "record", record, RX);
-      assert.ok(!acked(boards.mine).includes(`7/${name.seq}`), "the note is still out");
+      assert.equal(acksOf(name.seq), 0, "the note is still out");
+      const [waiting] = await heldOf(name.seq);
+      assert.equal((await as("owner").get(`/api/captures/${waiting?.id}`)).body.noteComing, true);
+      assert.deepEqual(heard, [], "no note to hear yet");
       await up(boards.mine, "note", chunk(NOTE, 0, 1, { seq: name.seq, flags: 0 }));
-      assert.ok(acked(boards.mine).includes(`7/${name.seq}`));
-      const [held] = (await capturesOf(boards.mine)).filter((one) => one.captureSeq === BigInt(name.seq));
+      assert.equal(acksOf(name.seq), 1);
+      const [held] = await heldOf(name.seq);
       assert.equal(held?.mode, "JOURNAL");
       assert.equal(held?.noteMs, 4200);
       assert.deepEqual(objects.get(`captures/${held?.noteKey}`), NOTE);
+      assert.deepEqual(heard, [held?.id]);
+    });
+
+    it("sends a note to be heard without waiting for a picture still on its way, and once", async () => {
+      const name = fresh();
+      heard.length = 0;
+      await up(boards.others, "note", chunk(NOTE, 0, 1, { seq: name.seq, flags: 0 }));
+      await up(boards.others, "record", recordOf(boards.others, { captureSeq: name.seq, mode: "JOURNAL", noteMs: 4200, noteBytes: NOTE.length, noteSaved: true }), RX);
+      const [held] = (await capturesOf(boards.others)).filter((one) => one.captureSeq === BigInt(name.seq));
+      assert.deepEqual(heard, [held?.id]);
+      assert.equal(acked(boards.others).length, 0);
+      await up(boards.others, "image", chunk(PICTURE, 0, 1, { seq: name.seq }));
+      assert.deepEqual(acked(boards.others), [`7/${name.seq}`]);
+      assert.deepEqual(heard, [held?.id], "the picture brings no second hearing");
+      await db.capture.deleteMany({ where: { deviceId: boards.others } });
     });
 
     it("keeps a name handed out again after a lost NVS as a second capture, its picture beside the first", async () => {
@@ -487,38 +559,60 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
   });
 
   describe("picture check", () => {
-    it("keeps the board's verdict, tells the owner of a live picture that falls short, and lists and counts by it", async () => {
-      const short = { ok: false, reasons: ["DARK", "NOTHING"] as ("DARK" | "NOTHING")[], brightness: 33, brightPermille: 1, sharpness: 600 };
-      const sound = { ok: true, reasons: [], brightness: 124, brightPermille: 13, sharpness: 126, mainPermille: 214 };
-      const names = [fresh(), fresh(), fresh(), fresh()];
-      const sent = [
-        recordOf(boards.mine, { captureSeq: names[0].seq, imageBytes: 0 }, { quality: short }),
-        recordOf(boards.mine, { captureSeq: names[1].seq, imageBytes: 0, late: true }, { quality: short }),
-        recordOf(boards.mine, { captureSeq: names[2].seq, imageBytes: 0 }, { quality: sound }),
-        recordOf(boards.mine, { captureSeq: names[3].seq, imageBytes: 0 }),
-      ];
-      for (const record of sent) {
-        await up(boards.mine, "record", record, RX);
-      }
-      const held = await db.capture.findMany({ where: { deviceId: boards.mine, captureSeq: { in: names.map((one) => BigInt(one.seq)) } } });
-      const bySeq = new Map(held.map((one) => [Number(one.captureSeq), one]));
-      assert.deepEqual(names.map((one) => bySeq.get(one.seq)?.qualityOk ?? null), [false, false, true, null], "unscored stays null");
-      assert.deepEqual((bySeq.get(names[0].seq)?.quality as { reasons: string[] }).reasons, ["DARK", "NOTHING"]);
-      const told = await db.notification.findMany({ where: { kind: "CAPTURE_RETAKE", deviceId: boards.mine } });
-      assert.deepEqual(
-        told.map((one) => [one.userId, one.subjectId, one.facts]),
-        [[users.owner.id, bySeq.get(names[0].seq)?.id, { reason: "DARK", reasons: 2 }]],
-        "only the live short picture, only to whoever took it",
-      );
+    const short = { ok: false, reasons: ["DARK", "NOTHING"] as ("DARK" | "NOTHING")[], brightness: 33, brightPermille: 1, sharpness: 600 };
+    const sound = { ok: true, reasons: [], brightness: 124, brightPermille: 13, sharpness: 126, mainPermille: 214 };
+    // A scored picture taken agoMs ago; sent in its own run it takes its time from the clock it names.
+    const scored = async (quality: RecordPayload["quality"], agoMs: number, change: Partial<RecordPayload["capture"]> = {}) => {
+      const name = fresh();
+      await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq, imageBytes: 0, utcMs: Date.now() - agoMs, ...change }, { quality }));
+      const [held] = await heldOf(name.seq);
+      assert.ok(held);
+      return held;
+    };
+    const notices = (open: boolean) =>
+      db.notification.findMany({
+        where: { kind: "CAPTURE_RETAKE", deviceId: boards.mine, archivedAt: open ? null : { not: null } },
+        orderBy: { raisedAt: "asc" },
+      });
 
+    it("tells the owner of a picture that falls short while taking it again still helps, and only of the newest", async () => {
+      const dark = await scored(short, 5_000);
+      assert.deepEqual(
+        (await notices(true)).map((one) => [one.userId, one.subjectId, one.facts]),
+        [[users.owner.id, dark.id, { reason: "DARK", reasons: 2 }]],
+        "only to whoever took it",
+      );
+      const again = await scored(short, 3_000, { late: true });
+      assert.deepEqual((await notices(true)).map((one) => one.subjectId), [again.id], "a minute of no network does not hide it, and it replaces the one before");
+      assert.ok((await notices(false)).every((one) => one.readAt !== null), "a notice put away no longer counts as unread");
+      await scored(undefined, 2_000);
+      await scored(sound, 3_600_000, { late: true });
+      assert.deepEqual((await notices(true)).map((one) => one.subjectId), [again.id], "a picture not scored, or an old one off the card, changes nothing");
+      await scored(sound, 1_000);
+      assert.deepEqual(await notices(true), [], "taken again and sound: nothing left to do");
+    });
+
+    it("says nothing of a picture that comes too late, or after a newer one was scored", async () => {
+      const told = await db.notification.count({ where: { kind: "CAPTURE_RETAKE", deviceId: boards.mine } });
+      await scored(short, 3_600_000, { late: true });
+      await scored(short, 60_000, { late: true });
+      assert.equal(await db.notification.count({ where: { kind: "CAPTURE_RETAKE", deviceId: boards.mine } }), told);
+    });
+
+    it("keeps the board's verdict, and lists and counts by it", async () => {
+      const held = await db.capture.findMany({ where: { deviceId: boards.mine, quality: { not: Prisma.DbNull } }, orderBy: { listedAt: "asc" } });
+      assert.equal(held.filter((one) => one.qualityOk === false).length, 4);
+      assert.equal(held.filter((one) => one.qualityOk === true).length, 2);
+      assert.deepEqual((held.find((one) => one.qualityOk === false)?.quality as { reasons: string[] }).reasons, ["DARK", "NOTHING"]);
+      assert.ok((await db.capture.count({ where: { deviceId: boards.mine, qualityOk: null } })) > 0, "unscored stays null");
       const listed = await as("owner").get(`/api/captures?deviceId=${boards.mine}&quality=SHORT`);
       assert.equal(listed.status, 200, listed.text);
-      const ids = (listed.body.rows as { id: string; quality: { ok: boolean } | null }[]).map((one) => one.id);
-      assert.deepEqual(ids.sort(), [bySeq.get(names[0].seq)?.id, bySeq.get(names[1].seq)?.id].sort());
-      assert.ok((listed.body.rows as { quality: { ok: boolean } }[]).every((one) => one.quality.ok === false));
+      const rows = listed.body.rows as { id: string; quality: { ok: boolean } }[];
+      assert.deepEqual(rows.map((one) => one.id).sort(), held.filter((one) => one.qualityOk === false).map((one) => one.id).sort());
+      assert.ok(rows.every((one) => one.quality.ok === false));
       const counts = await as("owner").get(`/api/captures/counts?deviceId=${boards.mine}&quality=SHORT`);
       assert.equal(counts.status, 200, counts.text);
-      assert.ok(counts.body.qualities.SHORT >= 2 && counts.body.qualities.OK >= 1, "each choice counted under the other filters");
+      assert.deepEqual(counts.body.qualities, { SHORT: 4, OK: 2 }, "each choice counted under the other filters");
       assert.equal((await as("owner").get(`/api/captures?quality=MEH`)).status, 400);
       assert.equal(((await as("other").get(`/api/captures?quality=SHORT`)).body.rows as { device: { deviceId: string } }[]).some((one) => one.device.deviceId === boards.mine), false);
     });
@@ -547,11 +641,30 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       assert.deepEqual(res.body, { deleted: 1 });
       assert.equal(await db.capture.findUnique({ where: { id: held.id } }), null);
       assert.equal(await db.detection.count({ where: { captureId: held.id } }), 0);
-      assert.equal(await db.captureArrival.count({ where: { deviceId: boards.mine, boot: 7n, captureSeq: BigInt(name.seq) } }), 0);
+      const left = await db.captureArrival.findMany({ where: { deviceId: boards.mine, boot: 7n, captureSeq: BigInt(name.seq) } });
+      assert.deepEqual(left.map((one) => [one.kind, one.record, one.objectKey]), [["RECORD", null, null]], "only the empty record that marks it deleted");
       assert.ok(objects.has(`captures/${held.imageKey}`), "the same picture kept by another capture keeps its file");
       const row = await db.auditLog.findFirst({ where: { action: "capture.delete", subjectId: held.id } });
       assert.deepEqual((row?.meta as { ids: string[] } | undefined)?.ids, [held.id]);
       assert.ok(feeds.some((one) => one.feed === "capture" && one.deviceId === boards.mine));
+    });
+
+    it("never brings a deleted capture back when the board sends it again, and still acks it", async () => {
+      const name = fresh();
+      const record = recordOf(boards.mine, { captureSeq: name.seq, late: true });
+      await up(boards.mine, "record", record, RX);
+      const [held] = await heldOf(name.seq);
+      assert.deepEqual((await as("admin").post("/api/captures/delete").send({ ids: [held?.id] })).body, { deleted: 1 });
+      assert.equal(acksOf(name.seq), 0, "its picture was still on the card");
+      const only = randomBytes(PICTURE.length);
+      const files = objects.size;
+      await up(boards.mine, "image", chunk(only, 0, 1, { seq: name.seq, flags: CHUNK_FLAG_FULL | CHUNK_FLAG_LATE }));
+      await up(boards.mine, "record", record, RX);
+      assert.equal(acksOf(name.seq), 1, "the board drops its mark");
+      assert.deepEqual(await heldOf(name.seq), []);
+      assert.equal(objects.size, files, "nothing of it is stored");
+      await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq, uptimeMs: 90_000, sentUptimeMs: 95_000, imageBytes: 0 }), RX);
+      assert.equal((await heldOf(name.seq)).length, 1, "the same name in a later run is another capture");
     });
 
     it("removes the file of a picture no capture holds any more", async () => {
@@ -565,7 +678,7 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
   });
 
   describe("negative controls", () => {
-    it("acks nothing and stores no capture when a chunk fails its crc32, so the board sends it again", async () => {
+    it("acks nothing and keeps no picture when a chunk fails its crc32, so the board sends it again", async () => {
       const name = fresh();
       const [first, second] = chunksOf(PICTURE, [400, 368], { seq: name.seq });
       assert.ok(first && second);
@@ -574,18 +687,19 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
       assert.equal(await up(boards.mine, "image", first), true);
       assert.equal(await up(boards.mine, "image", broken), true, "a refused chunk is not left to the broker");
       await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq }), RX);
-      assert.ok(!acked(boards.mine).includes(`7/${name.seq}`));
-      assert.equal((await capturesOf(boards.mine)).filter((one) => one.captureSeq === BigInt(name.seq)).length, 0);
+      assert.equal(acksOf(name.seq), 0);
+      assert.deepEqual((await heldOf(name.seq)).map((one) => one.imageKey), [null]);
       assert.equal(await db.captureArrival.count({ where: { deviceId: boards.mine, captureSeq: BigInt(name.seq), kind: "IMAGE" } }), 0);
       await up(boards.mine, "image", second);
-      assert.ok(acked(boards.mine).includes(`7/${name.seq}`), "the chunk sent again whole completes it");
+      assert.equal(acksOf(name.seq), 1, "the chunk sent again whole completes it");
     });
 
     it("acks nothing for a picture of another size than the record says", async () => {
       const name = fresh();
       await up(boards.mine, "image", chunk(PICTURE, 0, 1, { seq: name.seq }));
       await up(boards.mine, "record", recordOf(boards.mine, { captureSeq: name.seq, imageBytes: PICTURE.length + 1 }), RX);
-      assert.ok(!acked(boards.mine).includes(`7/${name.seq}`));
+      assert.equal(acksOf(name.seq), 0);
+      assert.deepEqual((await heldOf(name.seq)).map((one) => one.imageKey), [null], "a picture that is not the record's is not shown as it");
     });
 
     it("refuses a record naming another board, and keeps nothing of a board nobody took in", async () => {

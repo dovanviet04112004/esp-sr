@@ -55,3 +55,11 @@ export function foldedLeads(column: Prisma.Sql, term: string): Prisma.Sql {
 export function codeLeads(column: Prisma.Sql, term: string): Prisma.Sql {
   return Prisma.sql`${column} ILIKE (${typed(term, false)} || '%')`;
 }
+
+/** A Capture c whose record came and whose picture or note has not: its board sends the rest (KEHOACH 10.6). */
+export const PARTS_OUT = Prisma.sql`((c."imageBytes" > 0 AND c."imageKey" IS NULL) OR (c."noteBytes" > 0 AND c."noteKey" IS NULL))`;
+
+/** A CaptureArrival a holding a record no Capture was made of: a board sample whose recording is still out (KEHOACH 10.7). */
+export const RECORD_ALONE = Prisma.sql`(a."kind" = 'RECORD' AND a."record" IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM "Capture" c
+   WHERE c."deviceId" = a."deviceId" AND c."boot" = a."boot" AND c."captureSeq" = a."captureSeq" AND c."uptimeMs" = a."uptimeMs"))`;

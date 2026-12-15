@@ -304,11 +304,23 @@ describe("built-in notification kinds, their audiences and the inbox (e2e)", () 
     await db.captureArrival.create({
       data: { deviceId: mine, boot: 1, captureSeq: 7, kind: "RECORD", record: {}, uptimeMs: 1, receivedAt: new Date(Date.now() - 7 * MS_PER_HOUR) },
     });
+    const capture = (captureSeq: number, hoursAgo: number, imageKey: string | null) => {
+      const at = new Date(Date.now() - hoursAgo * MS_PER_HOUR);
+      return {
+        deviceId: mine, boot: 1, captureSeq, uptimeMs: 1, mode: "PHOTO" as const, clock: "BOARD" as const, takenAt: at, listedAt: at, receivedAt: at,
+        late: false, imageBytes: 10, imageKey, noteBytes: 0, noteMs: 0, noteDropped: 0,
+      };
+    };
+    // Short of its picture for long, whole, and short of it only just now: the first alone joins the sample's record.
+    await db.capture.createMany({ data: [capture(8, 7, null), capture(9, 7, "x.jpg"), capture(10, 1, null)] });
+    // What a deleted capture leaves waits for nothing.
+    await db.captureArrival.create({ data: { deviceId: mine, boot: 1, captureSeq: 11, kind: "RECORD", uptimeMs: 1, receivedAt: new Date(Date.now() - 7 * MS_PER_HOUR) } });
     await sweep.sweep();
     const key = itemKey("CAPTURE_STUCK", mine);
-    assert.equal(((await itemOf(key))?.facts as { count: number }).count, 1);
+    assert.equal(((await itemOf(key))?.facts as { count: number }).count, 2);
     assert.deepEqual(await holders(key), ["admin", "engineer"]);
     await db.captureArrival.deleteMany({ where: { deviceId: mine } });
+    await db.capture.deleteMany({ where: { deviceId: mine } });
     await sweep.sweep();
     assert.equal(await itemOf(key), null);
   });

@@ -190,13 +190,28 @@ export class CaptureView {
 
   @ApiPropertyOptional({
     nullable: true,
-    description: "Đường tới ảnh đầy đủ sau gốc của api, mang chữ ký có hạn, mở được không cần token; null khi lần chụp không có ảnh",
+    description:
+      "Đường tới ảnh đầy đủ sau gốc của api, mang chữ ký có hạn, mở được không cần token; null khi lần chụp không có ảnh hay ảnh chưa " +
+      "tới (imageComing)",
     example: "/captures/0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b/image?exp=1796360400&sig=Qm9hcmQgQw",
   })
   imageLink!: string | null;
 
-  @ApiPropertyOptional({ nullable: true, description: "Đường tới lời ghi chú WAV, như imageLink; null khi không có ghi chú", example: null })
+  @ApiProperty({
+    description: "Bản ghi đã tới mà ảnh chưa: board đang gửi, hay còn giữ ảnh trên thẻ và sẽ gửi bù (KẾ HOẠCH §10.6)",
+    example: false,
+  })
+  imageComing!: boolean;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: "Đường tới lời ghi chú WAV, như imageLink; null khi không có ghi chú hay ghi chú chưa tới (noteComing)",
+    example: null,
+  })
   noteLink!: string | null;
+
+  @ApiProperty({ description: "Bản ghi đã tới mà lời ghi chú chưa, như imageComing", example: false })
+  noteComing!: boolean;
 
   @ApiProperty({ description: "Độ dài lời ghi chú, ms; 0 khi không có", example: 4200 })
   noteMs!: number;
@@ -340,7 +355,7 @@ export class CaptureBoardCountView {
   @ApiPropertyOptional({ nullable: true, description: "Tên dễ nhớ của board, nếu có", example: "Board C phòng khách" })
   name!: string | null;
 
-  @ApiProperty({ description: "Số lần chụp, hay số bản ghi còn chờ ảnh", example: 3 })
+  @ApiProperty({ description: "Số lần chụp, hay số lần chụp và mẫu còn chờ tệp", example: 3 })
   count!: number;
 }
 
@@ -378,7 +393,7 @@ export class CaptureCountsView {
 
   @ApiProperty({
     type: [CaptureBoardCountView],
-    description: "Board có bản ghi đã tới mà ảnh hay ghi chú chưa đủ, board còn gửi bù: việc treo của danh sách",
+    description: "Board có lần chụp đã tới mà ảnh hay ghi chú chưa, board còn gửi bù: việc treo của danh sách",
   })
   waiting!: CaptureBoardCountView[];
 }

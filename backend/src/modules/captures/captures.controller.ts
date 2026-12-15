@@ -38,8 +38,8 @@ export class CapturesController {
   @ApiOperation({
     summary: "Lần chụp của board C theo trang, mới trước: tìm, lọc theo board, loại, lớp nhận diện và ngày",
     description:
-      "Chỉ có lần chụp đã đủ mọi phần bản ghi khai. USER chỉ thấy lần chụp của board mình. Mỗi dòng mang đường ký có hạn tới ảnh và " +
-      "lời ghi chú (KẾ HOẠCH §10.14).",
+      "Lần chụp có mặt ngay khi bản ghi của nó tới; ảnh hay ghi chú tới sau thì imageComing, noteComing nói còn đang tới (KẾ HOẠCH " +
+      "§10.6). USER chỉ thấy lần chụp của board mình. Mỗi dòng mang đường ký có hạn tới ảnh và lời ghi chú (KẾ HOẠCH §10.14).",
   })
   @ApiOkResponse({ type: CapturePageView, description: "Một trang lần chụp, tổng số khớp và con trỏ trang sau" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED)
@@ -65,8 +65,8 @@ export class CapturesController {
   @ApiOperation({
     summary: "Xoá hẳn một lô lần chụp: dòng, khung nhận diện, phần đã tới và tệp ảnh, lời ghi chú",
     description:
-      "Chỉ ADMIN. Mã ngoài phạm vi hay đã mất thì bỏ qua và không tính. Một dòng kiểm toán capture.delete mang các mã. Board không " +
-      "gửi lại vì mỗi lần chụp đã được ack; tệp trên thẻ của board còn nguyên.",
+      "Chỉ ADMIN. Mã ngoài phạm vi hay đã mất thì bỏ qua và không tính. Một dòng kiểm toán capture.delete mang các mã. Lần chụp đã xoá " +
+      "không hiện lại: board còn gửi bù gì của nó thì chỉ được ack, không lưu. Tệp trên thẻ của board còn nguyên.",
   })
   @ApiOkResponse({ type: DeletedCapturesView, description: "Số lần chụp đã xoá" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN)

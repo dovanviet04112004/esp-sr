@@ -131,6 +131,22 @@ export class NotificationsService {
     }
   }
 
+  /** Put away the open news of a kind about a board: what it asked for is past. Work has its own end (NoticeItemsService).
+   *  @ctx any | after the write that ends it; logs its own failures */
+  async retire(kind: NoticeKind, deviceId: string): Promise<void> {
+    try {
+      const gone = await this.db.$queryRaw<{ userId: string }[]>`
+        UPDATE "Notification" SET "archivedAt" = now(), "readAt" = COALESCE("readAt", now())
+         WHERE "kind" = ${kind}::"NoticeKind" AND "deviceId" = ${deviceId} AND "itemId" IS NULL AND "archivedAt" IS NULL
+        RETURNING "userId"`;
+      for (const userId of new Set(gone.map((one) => one.userId))) {
+        this.tell(userId, { op: "read" });
+      }
+    } catch (fell) {
+      this.log.error(`notices ${kind} about ${deviceId} were not put away: ${String(fell)}`);
+    }
+  }
+
   /** Send one account's sockets a reference to news of its own. */
   tell(userId: string, body: NoticeNews): void {
     this.bus.emit(USER_FEED, { userId, feed: "notice", body } satisfies UserFeed);
