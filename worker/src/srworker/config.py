@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import socket
@@ -97,6 +98,13 @@ def interim_root(repo: Path, env: Mapping[str, str] = os.environ) -> Path:
     return _data_path(repo, "interim", env)
 
 
+def stale_locks(repo: Path, listing: Path) -> list[str]:
+    """The lock files of repo that are not those the image's libraries were installed from, which listing names the way
+    sha256sum does (worker/Dockerfile)."""
+    built = [line.split(maxsplit=1) for line in listing.read_text(encoding="utf-8").splitlines() if line]
+    return [name for sha, name in built if hashlib.sha256((repo / name).read_bytes()).hexdigest() != sha]
+
+
 def machine_name(env: Mapping[str, str] = os.environ) -> str:
     """How this machine shows in the Worker table, and the name its release token stands for."""
     return env.get("WORKER_NAME") or socket.gethostname()
@@ -128,6 +136,11 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
     missing = [key for key in REQUIRED if not env.get(key)]
     if missing:
         raise ConfigError(f"set {', '.join(missing)} in worker/.env (see worker/.env.example)")
+    repo = Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT)
+    # Only the image names its locks: a host's uv installs what the repo asks for as it goes (KEHOACH 10.13).
+    stale = stale_locks(repo, Path(env["WORKER_LOCKS"])) if env.get("WORKER_LOCKS") else []
+    if stale:
+        raise ConfigError(f"{', '.join(stale)} changed since this image was built: run make worker-up")
     return Config(
         database_url=env["WORKER_DATABASE_URL"],
         minio_endpoint=env["WORKER_MINIO_ENDPOINT"],
@@ -135,11 +148,11 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         minio_secret_key=env["WORKER_MINIO_SECRET_KEY"],
         minio_secure=env.get("WORKER_MINIO_SECURE", "").lower() in TRUE,
         log_bucket=env.get("WORKER_LOG_BUCKET", "logs"),
-        raw_root=raw_root(Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT), env),
-        interim_root=interim_root(Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT), env),
+        raw_root=raw_root(repo, env),
+        interim_root=interim_root(repo, env),
         name=machine_name(env),
         gpu=env.get("WORKER_GPU", "").lower() in TRUE,
-        repo_root=Path(env.get("WORKER_REPO_ROOT") or REPO_ROOT),
+        repo_root=repo,
         poll_s=_seconds(env, "WORKER_POLL_S", 5.0),
         beat_s=_seconds(env, "WORKER_BEAT_S", 5.0),
         cancel_grace_s=_seconds(env, "WORKER_CANCEL_GRACE_S", 60.0),

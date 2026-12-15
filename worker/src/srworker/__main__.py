@@ -1,5 +1,6 @@
 """The worker's loop: report the machine, take a job or a chain's next step, run it (KEHOACH 4.12). SIGINT stops after
-the job in hand; a second one, or SIGTERM, puts that job back in the queue and stops."""
+the job in hand; a second one, or SIGTERM, puts that job back in the queue and stops. A repo moved to another commit
+starts the worker anew."""
 
 from __future__ import annotations
 
@@ -210,6 +211,10 @@ def main() -> int:
     log.info("%s at %s, %d goals, %d chains, gpu=%s", cfg.name, commit[:8], len(goals), len(chains), cfg.gpu)
     try:
         while not stop.after_job:
+            if commit_of(cfg.repo_root) != commit:
+                log.info("the repo moved to another commit: starting again on its code")
+                table.close()
+                os.execv(sys.executable, [sys.executable, "-m", "srworker"])
             # A deploy step or a hand edit rewrites the lock between reports; a half-written one keeps the last read.
             try:
                 models = catalog.load_models(cfg.repo_root)

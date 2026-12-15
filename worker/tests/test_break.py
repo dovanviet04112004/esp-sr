@@ -1,7 +1,8 @@
-"""A web that does not answer: lines wait for MinIO, the job table is asked again."""
+"""A web that does not answer: lines wait for MinIO, the job table is asked again; an old image says so."""
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from pathlib import Path
@@ -12,7 +13,7 @@ import pytest
 import urllib3
 from minio.error import S3Error
 from srworker import __main__ as loop
-from srworker import catalog, jobs
+from srworker import catalog, config, jobs
 from srworker.__main__ import Stop
 from srworker.storage import LogSink, log_key
 
@@ -117,3 +118,16 @@ def test_a_machine_going_down_with_its_web_still_lets_the_job_save(tmp_path: Pat
         )
     assert (tmp_path / "state").read_text() == "7\n", "interrupted, not killed or left running"
     assert time.monotonic() - began < 10, "what the job left behind holds nobody up"
+
+
+def test_an_image_built_from_other_locks_names_them(tmp_path: Path) -> None:
+    for name in ("ml/uv.lock", "worker/uv.lock"):
+        (tmp_path / name).parent.mkdir()
+        (tmp_path / name).write_text(name)
+    listing = tmp_path / "locks.sha256"
+    listing.write_text(
+        "".join(f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in ("ml/uv.lock", "worker/uv.lock"))
+    )
+    assert config.stale_locks(tmp_path, listing) == []
+    (tmp_path / "ml" / "uv.lock").write_text("a library more")
+    assert config.stale_locks(tmp_path, listing) == ["ml/uv.lock"]
