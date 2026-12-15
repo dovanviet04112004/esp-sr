@@ -37,7 +37,9 @@ $(BOARD_GOALS): export ESPBAUD := $(FLASH_BAUD)
 # esptool writes an image only where its MD5 on board B differs (KEHOACH 2.1).
 ONLY_CHANGED := --extra-args=--skip-flashed
 
-# The ml environment: every ml/ target runs there, the CPU-only ones with no GPU visible.
+# The ml environment: every ml/ target runs there, the CPU-only ones with no GPU visible. ONNX Runtime from 1.30 on
+# reports its use to its maker unless told not to.
+export ORT_DISABLE_TELEMETRY := 1
 ML := cd ml && uv run
 ML_CPU := cd ml && CUDA_VISIBLE_DEVICES= uv run
 
@@ -354,14 +356,14 @@ punct-split: ## Both splits of data/splits/punct: TED's marked lines with compou
 	$(PUNCT).human_cues $(foreach s,$(SET),--set $(s))
 
 punct-heard: ## Marked and long speech heard by the asr service's recogniser, beside people's cues: what silences say [SET=]
-	$(ML_CPU) --extra train --with "$$(grep -oP '^  runtime: \K\S+' ml/configs/common/tts.yaml)" \
+	$(ML_CPU) --extra train --with "$$(grep -oP '^  runtime: \K\S+' configs/common/tts.yaml)" \
 	  python -m srpipe.tasks.punct.heard $(foreach s,$(SET),--set $(s))
 
 punct-train: ## Train the punctuation net on both corpora on the GPU into ml/artifacts/punct/runs [SET="key=value ..."]
 	$(ML) --extra train python -m srpipe.tasks.punct.train $(foreach s,$(SET),--set $(s))
 
 punct-export: ## The run as int8 ONNX held to its float on test, beside the pieces and compounds, for the asr service: RUN=<run>
-	$(PUNCT).export $(RUN)
+	$(ML_CPU) --extra train --extra subtitle python -m srpipe.tasks.punct.export $(RUN)
 
 ##@ Detect: YOLO26 from a server's package (KEHOACH 3.18)
 
@@ -1074,9 +1076,9 @@ broker-down: ## Stop the bench MQTT broker
 .PHONY: web-up web-down web-build web-backup web-restore-drill backend-test web-seed
 # The CTranslate2 checker of tts.yaml asr_fast, converted under the data root's cache/ct2/ the first time, and its name.
 ASR_SPEC = cd ml && uv run python -c "from srpipe.core.config import data_paths, load_yaml; from srpipe.tts import CONFIG; \
-  from srpipe.tts.engines import service_model; tts = load_yaml(CONFIG); s = tts['asr_service']; \
-  print(service_model(tts, data_paths()['cache']), s['archive'], s['runtime'], s['threads'], s['decoding'], \
-  s['max_active_paths'], s['chunk_s'], s['pause_ms'], s['line_words'], ','.join(s['fillers']))"
+  from srpipe.tts.engines import service_model, service_punct; tts = load_yaml(CONFIG); s = tts['asr_service']; \
+  paths = data_paths(); print(service_model(tts, paths['cache']), s['archive'], s['runtime'], s['threads'], \
+  s['decoding'], s['max_active_paths'], s['chunk_s'], service_punct(tts, paths['artifacts']), ','.join(s['fillers']))"
 
 # The forced aligner of tts.yaml align, the one make spans uses: image, acoustic model, dictionary, their version, and
 # the cache folder make spans downloaded the models into. The service names itself mfa-<image tag>+<acoustic>@<version>,
@@ -1089,11 +1091,11 @@ ALIGN_SPEC = cd ml && uv run python -c "from srpipe.core.config import data_path
 speech-up: ## Build and start the asr and align services beside the web, on the CPU: every recording's words timed (KEHOACH 10.8)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
 	@asr=$$($(ASR_SPEC)) || exit 1; set -- $$asr $$($(ALIGN_SPEC)); \
-	  test -f "$${15}/pretrained_models/acoustic/$${12}.zip" || { echo "no aligner models at $${15}: run make spans once"; exit 1; }; \
+	  test -f "$${14}/pretrained_models/acoustic/$${11}.zip" || { echo "no aligner models at $${14}: run make spans once"; exit 1; }; \
 	  cd deploy && ASR_MODEL_SRC="$$1" ASR_MODEL_NAME="$$2" ASR_RUNTIME="$$3" ASR_THREADS="$$4" ASR_DECODING="$$5" \
-	  ASR_MAX_ACTIVE_PATHS="$$6" ASR_CHUNK_S="$$7" ASR_PAUSE_MS="$$8" ASR_LINE_WORDS="$$9" ASR_FILLERS="$${10}" \
-	  ALIGN_IMAGE="$${11}" ALIGN_ACOUSTIC="$${12}" ALIGN_DICTIONARY="$${13}" ALIGN_MODELS_SRC="$${15}" \
-	  ALIGN_MODEL_NAME="mfa-$${11##*:}+$${12}@$${14}" docker compose --profile cpu up -d --build --wait asr align
+	  ASR_MAX_ACTIVE_PATHS="$$6" ASR_CHUNK_S="$$7" ASR_PUNCT_SRC="$$8" ASR_FILLERS="$$9" \
+	  ALIGN_IMAGE="$${10}" ALIGN_ACOUSTIC="$${11}" ALIGN_DICTIONARY="$${12}" ALIGN_MODELS_SRC="$${14}" \
+	  ALIGN_MODEL_NAME="mfa-$${10##*:}+$${11}@$${13}" docker compose --profile cpu up -d --build --wait asr align
 
 web-up: ## Start the web system with the broker: profile web, images built from this tree (KEHOACH 10.13)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }

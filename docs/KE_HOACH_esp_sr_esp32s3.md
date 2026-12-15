@@ -7502,6 +7502,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
   - EMQX: phát hiện kết nối chập chờn (15 lần nối trong 1 phút thì cấm 5 phút), mỗi cổng tối đa 2 048 kết nối và 50 lần
     nối mỗi giây.
 - **Cứng hoá:**
+  - `asr` và `align` nghe bản thu của người dùng nên ở mạng `speech` riêng của `deploy/docker-compose.yml`, `internal: true`:
+    chỉ `api` gọi tới được, và chúng không có đường ra ngoài, kể cả khi một thư viện tự gọi về hãng (ONNX Runtime từ 1.30
+    gửi số liệu sử dụng, đo 15/12; image và `Makefile` tắt bằng `ORT_DISABLE_TELEMETRY`). Model nằm sẵn trong image.
   - Tải từ nguồn ngoài (§10.9) chỉ nối tới máy có địa chỉ công khai: tên máy của URL, hay của nơi nó chuyển hướng tới,
     phân giải ra địa chỉ không công khai (loopback, mạng riêng, link-local, CGNAT, multicast, dành riêng) thì
     `FETCH_BLOCKED`, để `worker` không bị dùng chọc vào mạng nội bộ của máy học. Kết nối đi thẳng tới địa chỉ vừa kiểm nên

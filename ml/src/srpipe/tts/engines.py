@@ -149,6 +149,23 @@ def fast_model(tts: dict, cache: Path) -> Path:
     return folder
 
 
+def service_punct(tts: dict, artifacts: Path) -> Path:
+    """The asr service's punctuation net of tts['asr_service']['punct'] (KEHOACH 3.21), its meta.json checked against
+    the pin; the service checks every other file against meta.json when it loads.
+
+    Raises:
+        FileNotFoundError, ValueError: the run has no service folder, or meta.json differs from its pin.
+    """
+    spec = tts["asr_service"]["punct"]
+    folder = artifacts / "punct" / "runs" / spec["run"] / "service"
+    meta = folder / "meta.json"
+    if not meta.exists():
+        raise FileNotFoundError(f"no {meta}: make punct-export RUN={folder.parent}")
+    if hashlib.sha256(meta.read_bytes()).hexdigest() != spec["meta_sha256"]:
+        raise ValueError(f"{meta} differs from its pinned sha256")
+    return folder
+
+
 def service_model(tts: dict, cache: Path) -> Path:
     """The asr service's model of tts['asr_service'] under cache/asr/, every file checked against its pinned sha256.
 

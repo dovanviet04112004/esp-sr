@@ -108,6 +108,7 @@ services:
     image: esp-sr-api:local
     container_name: sr-api
     profiles: [web]
+    networks: [default, speech]
     restart: unless-stopped
     depends_on:
       postgres:
@@ -229,8 +230,8 @@ services:
       - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
       - ./certs/web:/etc/traefik/certs:ro
 
-  # The words of every recording, timed to the second (KEHOACH 10.8); make speech-up builds it with the Zipformer of
-  # ml/configs/common/tts.yaml asr_service and starts it, on the CPU, passing that section's settings in.
+  # Every recording as subtitles timed to the word (KEHOACH 10.8); make speech-up builds it with the Zipformer and the
+  # punctuation run of ml/configs/common/tts.yaml asr_service and starts it, on the CPU, passing that section's settings in.
   asr:
     profiles: [cpu]
     container_name: sr-asr
@@ -238,6 +239,7 @@ services:
       context: ../worker/asr
       additional_contexts:
         model: ${ASR_MODEL_SRC:-../worker/asr}
+        punct: ${ASR_PUNCT_SRC:-../worker/asr}
         srpipe: ../ml/src/srpipe
         langvi: ../firmware/components/lang_vi/include
       args:
@@ -249,11 +251,10 @@ services:
       ASR_DECODING: ${ASR_DECODING:-unset}
       ASR_MAX_ACTIVE_PATHS: ${ASR_MAX_ACTIVE_PATHS:-unset}
       ASR_CHUNK_S: ${ASR_CHUNK_S:-unset}
-      ASR_PAUSE_MS: ${ASR_PAUSE_MS:-unset}
-      ASR_LINE_WORDS: ${ASR_LINE_WORDS:-unset}
       ASR_FILLERS: ${ASR_FILLERS:-unset}
       # A recording longer than this is refused: a journal note is 30 s, a sample a few.
       ASR_MAX_SECONDS: 600
+    networks: [speech]
     restart: unless-stopped
 
   # Known words timed in a recording, a person's correction or a sample's phrase (KEHOACH 10.8): the Montreal Forced
@@ -277,7 +278,13 @@ services:
       ALIGN_TIMEOUT_S: 180
       # A request carries the WAV in base64: 8 MB holds about three minutes of 16 kHz speech.
       ALIGN_MAX_BYTES: 8000000
+    networks: [speech]
     restart: unless-stopped
+
+networks:
+  # asr and align hear people's recordings: only api reaches them, and they reach nothing outside (KEHOACH 10.14).
+  speech:
+    internal: true
 
 volumes:
   sr-emqx-data:

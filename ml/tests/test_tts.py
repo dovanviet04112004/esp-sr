@@ -4,6 +4,7 @@ checker's margins; a rerun makes only the missing clips; the checker's word time
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -332,3 +333,17 @@ def test_a_stopped_checker_keeps_the_runs_it_finished(tmp_path: Path, monkeypatc
     heard = engines.hear(clip_list, tts, tmp_path, tmp_path)
     assert [[stem for stem, _ in run] for run in asked] == [["a", "b"], ["c", "d"], ["e"]]
     assert sorted(heard) == list("abcde")
+
+
+def test_the_asr_service_takes_only_the_punctuation_run_that_is_pinned(tmp_path: Path) -> None:
+    folder = tmp_path / "punct" / "runs" / "r1" / "service"
+    pin = {"run": "r1", "meta_sha256": hashlib.sha256(b"{}").hexdigest()}
+    tts = {"asr_service": {"punct": pin}}
+    with pytest.raises(FileNotFoundError, match="make punct-export"):
+        engines.service_punct(tts, tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "meta.json").write_text("{}", encoding="utf-8")
+    assert engines.service_punct(tts, tmp_path) == folder
+    (folder / "meta.json").write_text("{ }", encoding="utf-8")
+    with pytest.raises(ValueError, match="pinned"):
+        engines.service_punct(tts, tmp_path)

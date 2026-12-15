@@ -32,8 +32,9 @@ asr_service:                       # the web's asr service (KEHOACH 10.8): owner
   decoding: modified_beam_search
   max_active_paths: 4
   chunk_s: 30                      # longer recordings are cut at their quietest frame near each 30 s mark
-  pause_ms: 2000                   # two words starting this far apart begin a new line; a line's first token comes early
-  line_words: 25
+  punct:                           # marks, capitals and cue ends (KEHOACH 3.21): make punct-export's folder of this run
+    run: 20261215_a203faf-dirty_6bbeaa
+    meta_sha256: 138fef9884072362abb82338a167a0484df0b8d16449c0bfa821d2a861f174b2  # of its service/meta.json
   fillers: [ừ, ừm, à, ờ, ạ, ơ, ồ, hử, hừm]  # a line of these alone is what the model hears in silence
 align:                             # word times by forced alignment (KEHOACH 3.11), in Docker as the aligner needs Kaldi
   image: mmcauliffe/montreal-forced-aligner:v3.4.2
