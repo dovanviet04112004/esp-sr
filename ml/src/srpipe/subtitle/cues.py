@@ -1,13 +1,16 @@
 """Timed words, marked and capitalised, into the cues a professional subtitler would show (KEHOACH 10.8).
 
-The split is the cheapest one of the whole recording, found by dynamic programming over contracts/subtitle.yaml: each
-cue pays for its length, reading speed, time on screen and line break, each cut for where it falls. A silence of
-PAUSE_MS always cuts.
+Whether a cue ends after a word is a matter of odds: the net's reading of the text, the mark and the silence after the
+word, and how long the cue has run (KEHOACH 3.21). The split is the likeliest one of the whole recording that keeps the
+limits of contracts/subtitle.yaml, found by dynamic programming; a silence of PAUSE_MS always cuts.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+import math
+from bisect import bisect_right
+from dataclasses import dataclass, field, replace
+from itertools import pairwise
 
 from srpipe.generated import subtitle as rules
 
@@ -19,7 +22,8 @@ CLOSERS = "\"'\u201d\u2019)]"
 OPENERS = "\"'\u201c\u2018(["
 CHARS_MAX = rules.LINE_CHARS * rules.LINE_COUNT
 IMPOSSIBLE = float("inf")
-OVERSIZED = 100.0  # a lone word past the limits still shows
+
+Curve = tuple[tuple[float, float], ...]  # (x, log-odds) points, x ascending, joined by lines
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,42 @@ class Cue:
     text: str
 
 
+@dataclass(frozen=True)
+class Habits:
+    """How people end cues, fitted on theirs: what adds to the log-odds of a cut after a word."""
+
+    net: float = 1.0  # of the net's own log-odds
+    marks: dict[str, float] = field(default_factory=dict)  # by the mark the word ends in
+    silence_ms: Curve = ()  # by the silence after it
+    chars: Curve = ()  # by the characters shown since the cue opened
+    speech_ms: Curve = ()  # by the time since the cue opened
+
+    @classmethod
+    def of(cls, plain: dict) -> Habits:
+        """Habits from their JSON form."""
+        curves = {name: tuple((float(x), float(y)) for x, y in plain[name]) for name in CURVES}
+        return cls(net=float(plain["net"]), marks=dict(plain["marks"]), **curves)
+
+
+CURVES = ("silence_ms", "chars", "speech_ms")
+
+
+def on(curve: Curve, x: float) -> float:
+    """The curve at x, level past its ends; 0 for a curve without points."""
+    if not curve:
+        return 0.0
+    at = bisect_right(curve, x, key=lambda point: point[0])
+    if at == 0 or at == len(curve):
+        return curve[max(0, at - 1)][1]
+    (x0, y0), (x1, y1) = curve[at - 1], curve[at]
+    return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+
+
+def surprise(odds: float) -> float:
+    """-log of the probability with these log-odds."""
+    return math.log1p(math.exp(-odds)) if odds > 0 else math.log1p(math.exp(odds)) - odds
+
+
 def mark_of(text: str) -> str:
     """The mark a shown word ends in, or ""."""
     bare = text.rstrip(CLOSERS)
@@ -47,51 +87,54 @@ def mark_of(text: str) -> str:
 
 
 def core_of(text: str) -> str:
-    """A shown word without its marks and quotes, in lower case: how words.* and the compounds spell it."""
+    """A shown word without its marks and quotes, in lower case, as the compounds spell it."""
     return text.strip(MARKS + CLOSERS + OPENERS).lower()
 
 
-class Splitter:
-    """Cues of recordings, given the compounds a break must not divide: pairs of lower-case words."""
-
-    def __init__(self, compounds: frozenset[tuple[str, str]] = frozenset()) -> None:
-        self.compounds = compounds
-
-    def cues(self, words: list[Word]) -> tuple[list[Word], list[Cue]]:
-        """The words as finally shown, an unfinished sentence at a long silence ending in …, and their cues in order."""
-        if not words:
-            return [], []
-        shown = self._finished(words)
-        return shown, _Recording(shown, self.compounds).split()
-
-    def _finished(self, words: list[Word]) -> list[Word]:
-        out = []
-        for i, word in enumerate(words):
-            mark = mark_of(word.text)
-            if i + 1 == len(words) and not mark:
+def finished(words: list[Word]) -> list[Word]:
+    """The words with … after one a long silence leaves without a mark, and a full stop where the recording ends."""
+    out = []
+    for i, word in enumerate(words):
+        if not mark_of(word.text):
+            if i + 1 == len(words):
                 word = replace(word, text=word.text + ".")
-            elif i + 1 < len(words) and not mark and words[i + 1].start_ms - word.end_ms >= rules.PAUSE_MS:
+            elif words[i + 1].start_ms - word.end_ms >= rules.PAUSE_MS:
                 word = replace(word, text=word.text + ELLIPSIS)
-            out.append(word)
-        return out
+        out.append(word)
+    return out
+
+
+class Splitter:
+    """Cues of recordings, by people's habits and the compounds no cut may divide: pairs of lower-case words."""
+
+    def __init__(self, habits: Habits, compounds: frozenset[tuple[str, str]] = frozenset()) -> None:
+        self.habits, self.compounds = habits, compounds
+
+    def cues(self, words: list[Word], drawn: list[float]) -> tuple[list[Word], list[Cue]]:
+        """The words as finally shown and their cues in order; drawn is the net's log-odds of a cut after each word."""
+        shown = finished(words)
+        return shown, _Recording(shown, drawn, self.habits, self.compounds).split() if shown else []
 
 
 class _Recording:
-    def __init__(self, words: list[Word], compounds: frozenset[tuple[str, str]]) -> None:
-        self.words, self.n = words, len(words)
-        self.marks = [mark_of(w.text) for w in words]
-        self.cores = [core_of(w.text) for w in words]
-        self.upper = [w.text.lstrip(OPENERS)[:1].isupper() for w in words]
-        self.ends = [m in SENTENCE_MARKS and m != "" for m in self.marks]
-        self.gaps = [words[i + 1].start_ms - words[i].end_ms for i in range(self.n - 1)] + [rules.CUE_HOLD_MS]
-        self.forced = [gap >= rules.PAUSE_MS for gap in self.gaps]
-        self.forced[-1] = False
-        # A name runs on over words that start with a capital; the one after a sentence's end starts afresh.
-        pairs = zip(self.cores, self.cores[1:], strict=False)
-        self.glued = [
-            not self.marks[i] and ((self.upper[i] and self.upper[i + 1]) or pair in compounds)
-            for i, pair in enumerate(pairs)
+    def __init__(
+        self, words: list[Word], drawn: list[float], habits: Habits, compounds: frozenset[tuple[str, str]]
+    ) -> None:
+        self.words, self.n, self.habits = words, len(words), habits
+        marks = [mark_of(w.text) for w in words]
+        gaps = [max(0, after.start_ms - word.end_ms) for word, after in pairwise(words)]
+        self.forced = [gap >= rules.PAUSE_MS for gap in gaps] + [True]
+        self.odds = [
+            habits.net * net + habits.marks.get(mark, 0.0) + on(habits.silence_ms, gap)
+            for net, mark, gap in zip(drawn, marks, [*gaps, rules.PAUSE_MS], strict=True)
         ]
+        # A name runs on over words that start with a capital; the one after a mark starts afresh.
+        upper = [w.text.lstrip(OPENERS)[:1].isupper() for w in words]
+        cores = [core_of(w.text) for w in words]
+        self.glued = [
+            not marks[i] and ((upper[i] and upper[i + 1]) or pair in compounds)
+            for i, pair in enumerate(pairwise(cores))
+        ] + [False]
         # chars[j] - chars[i] - 1 is the length of words i to j - 1 joined by single spaces.
         self.chars = [0]
         for w in words:
@@ -100,82 +143,48 @@ class _Recording:
     def length(self, first: int, last: int) -> int:
         return self.chars[last + 1] - self.chars[first] - 1
 
-    def cut_cost(self, i: int) -> float:
-        """What ending a cue after word i costs: 0 after a sentence, most inside a name or a compound."""
-        return self.break_cost(i) + self.bond_cost(i)
-
-    def bond_cost(self, i: int) -> float:
-        """What dividing word i from the next costs when they belong together and no mark stands between them."""
-        if self.marks[i] or i + 1 >= self.n:
-            return 0.0
-        bound = self.cores[i] in rules.WORDS_BIND_NEXT or self.cores[i + 1] in rules.WORDS_BIND_PREV
-        return rules.COST["bond"] if self.glued[i] or bound else 0.0
-
-    def break_cost(self, i: int) -> float:
-        """What stopping after word i costs by its mark, its silence and the word after it."""
-        cost, mark = rules.COST, self.marks[i]
-        if self.ends[i] or mark == ELLIPSIS:
-            base = 0.0
-        elif mark == ",":
-            base = cost["comma"]
-        elif mark in (":", ";"):
-            base = cost["colon"]
-        else:
-            base = cost["none"]
-        base -= cost["pause"] * min(1.0, max(0, self.gaps[i]) / rules.PAUSE_MS)
-        if i + 1 < self.n and self.cores[i + 1] in rules.WORDS_BEFORE:
-            base -= cost["before"]
-        return max(0.0, base)
+    def bond(self, i: int) -> float:
+        """What dividing word i from the next costs when they are one name or compound."""
+        return rules.BOND if self.glued[i] else 0.0
 
     def line_break(self, first: int, last: int) -> tuple[float, int | None] | None:
-        """The cheapest way to lay the cue out: its cost and the word its first line ends on, None for one line; None
-        when it fits no layout."""
+        """The cheapest way to lay words first to last out: its cost and the word the first line ends on, None for one
+        line; None when they fit no layout."""
         if self.length(first, last) <= rules.LINE_CHARS:
             return 0.0, None
-        if self.length(first, last) > CHARS_MAX:
-            return None
-        cost, best = rules.COST, None
+        full, best = on(self.habits.chars, rules.LINE_CHARS), None
         for k in range(first, last):
             top, bottom = self.length(first, k), self.length(k + 1, last)
             if top > rules.LINE_CHARS or bottom > rules.LINE_CHARS:
                 continue
-            paid = cost["line"] * self.break_cost(k) + self.bond_cost(k)
-            paid += cost["top_longer"] * max(0, top - bottom) + cost["top_shorter"] * max(0, bottom - top)
+            paid = rules.BREAK_SHARE * surprise(self.odds[k] + full) + self.bond(k)
+            paid += rules.TOP_LONGER * max(0, top - bottom) + rules.TOP_SHORTER * max(0, bottom - top)
             if k - first + 1 <= rules.TOP_WORDS:
-                paid += cost["top_thin"]
+                paid += rules.TOP_THIN
             if best is None or paid < best[0]:
                 best = (paid, k)
         return best
 
-    def cue_cost(self, first: int, last: int) -> float:
-        """What showing words first to last as one cue costs, without the cut after it."""
-        layout = self.line_break(first, last)
-        speech = self.words[last].end_ms - self.words[first].start_ms
-        if layout is None or speech > rules.CUE_MAX_MS:
-            return IMPOSSIBLE if last > first else OVERSIZED
-        cost, chars = rules.COST, self.length(first, last)
-        shown = speech + min(rules.CUE_HOLD_MS, max(0, self.gaps[last]))
-        paid = cost["cue"] + layout[0] + cost["through"] * sum(self.ends[first:last])
-        paid += cost["fast"] * max(0.0, 1000.0 * chars / max(shown, 1) - rules.CUE_CHARS_PER_S)
-        if shown < rules.CUE_MIN_MS:
-            paid += cost["short"]
-        opens = first == 0 or self.ends[first - 1]
-        if chars < rules.CRUMB_CHARS and not (opens or self.ends[last]):
-            paid += cost["crumb"]
-        return paid
-
     def split(self) -> list[Cue]:
         best, back = [0.0] + [IMPOSSIBLE] * self.n, [0] * (self.n + 1)
-        for end in range(1, self.n + 1):
-            for first in range(end - 1, -1, -1):
-                # A forced silence inside the cue, or text past two full lines, only worsens further back.
-                if first < end - 1 and (self.forced[first] or self.length(first, end - 1) > CHARS_MAX):
+        for first in range(self.n):
+            opened, ran_on = self.words[first].start_ms, best[first]
+            for last in range(first, self.n):
+                speech = self.words[last].end_ms - opened
+                layout = self.line_break(first, last)
+                # Longer only fits worse; a lone word past the limits still shows.
+                if last > first and (layout is None or speech > rules.CUE_MAX_MS):
                     break
-                paid = best[first] + self.cue_cost(first, end - 1)
-                if end < self.n and not self.forced[end - 1]:
-                    paid += self.cut_cost(end - 1)
-                if paid < best[end]:
-                    best[end], back[end] = paid, first
+                odds = self.odds[last] + on(self.habits.chars, self.length(first, last))
+                odds += on(self.habits.speech_ms, speech)
+                paid = ran_on + (layout[0] if layout else 0.0)
+                if not self.forced[last]:
+                    paid += surprise(odds) + self.bond(last)
+                if paid < best[last + 1]:
+                    best[last + 1], back[last + 1] = paid, first
+                if self.forced[last]:
+                    break
+                ran_on += surprise(-odds)
         cues, end = [], self.n
         while end > 0:
             cues.append(self._cue(back[end], end - 1))

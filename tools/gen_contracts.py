@@ -2133,20 +2133,8 @@ def places_values() -> list[dict]:
     return json.loads((CONTRACTS / "places_vn.json").read_text(encoding="utf-8"))["provinces"]
 
 
-def subtitle_words(words: dict) -> dict[str, list[str]]:
-    """The word classes of subtitle.yaml, checked: lower case, composed, each once, and none that binds both ways."""
-    for name, listed in words.items():
-        if any(w != unicodedata.normalize("NFC", w.lower()) for w in listed) or len(set(listed)) != len(listed):
-            sys.exit(f"subtitle.yaml: words.{name} wants each word once, lower case and composed")
-    if both := set(words["bind_next"]) & set(words["bind_prev"]):
-        sys.exit(f"subtitle.yaml: {sorted(both)} bind to both sides")
-    return {name: sorted(listed) for name, listed in words.items()}
-
-
 def gen_subtitle_py(v: dict) -> str:
-    line, cue, cut, words = v["line"], v["cue"], v["cut"], subtitle_words(v["words"])
-    costs = {k: float(x) for k, x in cut.items() if k not in ("pause_ms", "crumb_chars", "top_words")}
-    sets = "".join(f"WORDS_{name.upper()} = frozenset({tuple(listed)!r})\n" for name, listed in words.items())
+    line, cue, cut, turn = v["line"], v["cue"], v["cut"], v["break"]
     return banner("contracts/subtitle.yaml", "#") + (
         f"\nLINE_CHARS = {line['chars']}\n"
         f"LINE_COUNT = {line['count']}\n"
@@ -2156,10 +2144,12 @@ def gen_subtitle_py(v: dict) -> str:
         f"CUE_HOLD_MS = {cue['hold_ms']}\n"
         f"CUE_GAP_MS = {cue['gap_ms']}\n"
         f"PAUSE_MS = {cut['pause_ms']}\n"
-        f"CRUMB_CHARS = {cut['crumb_chars']}\n"
-        f"TOP_WORDS = {cut['top_words']}\n"
-        f"COST = {costs!r}\n"
-        f"{sets}"
+        f"BOND = {float(cut['bond'])}\n"
+        f"BREAK_SHARE = {float(turn['share'])}\n"
+        f"TOP_LONGER = {float(turn['top_longer'])}\n"
+        f"TOP_SHORTER = {float(turn['top_shorter'])}\n"
+        f"TOP_WORDS = {turn['top_words']}\n"
+        f"TOP_THIN = {float(turn['top_thin'])}\n"
     )
 
 
@@ -2170,6 +2160,7 @@ def gen_subtitle_ts(v: dict) -> str:
         f"\nexport const LINE_CHARS = {line['chars']};\n"
         f"export const LINE_COUNT = {line['count']};\n"
         f"export const CUE_MIN_MS = {cue['min_ms']};\n"
+        f"export const CUE_CHARS_PER_S = {cue['chars_per_s']};\n"
         f"export const CUE_HOLD_MS = {cue['hold_ms']};\n"
         f"export const CUE_GAP_MS = {cue['gap_ms']};\n"
     )
