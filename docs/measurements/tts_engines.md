@@ -261,3 +261,22 @@ chuẩn hoá `srpipe.lang.normalize` cho chữ đúng và chữ nghe.
 - **Zipformer 30M** đúng nhất trên mọi bộ có chữ đúng, nửa lỗi của bản 70 000 giờ ở board B (nâng mức tiếng: 9,7 %), nhanh
   nhất. Ở đoạn im nó ra token `<` hay một từ ngắn ("chào", "dạ"). Giấy phép CC BY-NC-ND 4.0 của nó không cho sản phẩm dùng
   khi tác giả chưa cho phép riêng.
+
+## 10. Thời gian từng bước của chuỗi chữ cho lời ghi chú trên web (15/12)
+
+Sáu lời ghi chú mới nhất của board C (04–09/12, 4,1–15,6 s), tải qua `api`, gửi thẳng tới service `asr` và `align` bên
+trong container của chúng như `api` gửi, máy đang chạy bản dựng `command/v9_esp32s31_ulunas` 6 worker.
+
+| Bước | Thời gian mỗi lời |
+|---|---|
+| `asr`, Zipformer 30M, 4 luồng | 0,11–0,59 s; lần đầu sau khi service rảnh 1,28 s |
+| `align`, `mfa align` một corpus một câu, như service đang gọi | 19,0–24,5 s, gần như không đổi theo độ dài |
+| `mfa align_one` trên cùng lời 4,1 s | 5,8–6,6 s; mốc từ trùng tới 10 ms, nhưng 3 trong 10 từ ("sáu", "bảy", "tám") ra `<unk>` |
+| `mfa align_one` với từ điển chỉ các âm tiết của câu | 6,7 s |
+
+- Phần nghe chỉ chiếm vài phần trăm; người xem chờ chữ chủ yếu vì phần căn. MFA chạy sqlite (`use_postgres: false`),
+  nên không có máy cơ sở dữ liệu nào để giữ sẵn; ~18 s là lúc khởi động của chính `mfa align`.
+- `align_one` nhanh gấp ba nhưng đổi chữ thành `<unk>` ở từ mà `mfa align` nhận được, nên chưa dùng.
+- Mức tiếng của sáu lời (khung 0,5 s): hai lời 5,0 s và 7,3 s mọi khung dưới −40 dBFS, không ai nói, và cả hai model ra
+  rỗng là đúng; hai lời 08/12 có 9–10 s tiếng −22 đến −33 dBFS, đỉnh −3 dBFS, mà Zipformer ra rỗng hay 3 từ và PhoWhisper
+  ra rỗng: chưa nghe lại để biết là lời người hay TV, nhạc 🔬.
