@@ -3439,6 +3439,27 @@ Thời gian và lịch sử:
 
 Mọi số của mục này nằm ở `contracts/sensing.yaml` mục `nav`, sinh ra `gen_sensing.h`; `srpipe.dsp.nav` đọc thẳng file ấy.
 
+### 3.21 Dấu câu và viết hoa của phụ đề
+
+Chữ của service `asr` là chữ thường không dấu (§10.8). Câu phụ đề cần dấu để biết chỗ hết câu và để đọc được, cần viết hoa đầu
+câu và tên riêng. Model này chạy ở máy chủ, cạnh Zipformer trong service `asr`, trên CPU; nó không lên board và không có hàng
+nào ở `models.lock.json`.
+
+| | Chốt |
+|---|---|
+| Đầu vào | từ của cả lời, chữ thường, cửa sổ `window_words` từ gối nhau; mỗi từ tách thành mảnh WordPiece |
+| Mạng | BERT tiếng Việt `FPTAI/vibert-base-cased` (12 lớp, 768, 38 168 mảnh); mảnh đầu của mỗi từ qua hai đầu phân loại |
+| Đầu ra | một lượt, mỗi từ một dấu theo sau (không, `,`, `.`, `:`, `?`) và một kiểu chữ (thường, hoa chữ đầu, hoa cả từ, khác) |
+| Khởi đầu | trọng số `dragonSwing/vibert-capu`, học trên văn viết của web; hai đầu lấy các hàng tương ứng của đầu GECToR của nó |
+| Dữ liệu | phụ đề tiếng Việt của TED (`raw/text/ted2020`): lời nói đã được người chấm câu. Văn viết không giống lời nói: model gốc sai ở cỡ một phần năm số chỗ hết câu và gần nửa số dấu phẩy (`measurements/tts_engines.md` §11) |
+| Split | `punct/ted1`: khối dòng liền nhau, tức trọn bài nói, mỗi vai một khối, khoảng đệm giữa hai vai |
+| Học | cửa sổ qua nhiều câu liền, bỏ dấu và viết hoa; một phần từ đổi hay bỏ, như lỗi của bộ nghe |
+| Thước | F1 chỗ hết câu, F1 từng dấu, F1 tên riêng trên phần thử, so với model gốc; rồi chủ repo đọc trên lời ghi chú thật |
+| Chạy | ONNX int8 động, sha256 và thư mục ở mục `asr_service.punct` của `configs/common/tts.yaml` |
+
+Cùng lượt dựng với model là bảng từ ghép của §10.8: các cặp từ liền nhau trong phần học có thông tin tương hỗ trên
+`compound_pmi` và đủ `compound_count` lần.
+
 ---
 ## 4. Cấu trúc repo
 
@@ -3528,6 +3549,7 @@ contracts/
 │                                  #   theo loại board (§10.6, Tính năng của board)
 ├── vision.yaml                    # ảnh của board C (§3.19): lệnh ảnh, camera, detect, kiểm ảnh, lời ghi chú, thẻ, giờ, khúc
 ├── sensing.yaml                   # cảm biến và định vị của board C (§3.19, §3.20): GPS, hồng ngoại, nhịp up/sensors, nav
+├── subtitle.yaml                  # chuẩn phụ đề của web (§10.8): dòng, tốc độ đọc, thời lượng, luật cắt câu
 ├── schema/                        # JSON Schema — viết một lần, sinh ra C và Python
 │   ├── status.schema.json         #   online/offline, kèm LWT
 │   ├── hardware.schema.json       #   linh kiện, chân và driver lên được không, mỗi lần nối (§10.6)
@@ -3577,6 +3599,7 @@ contracts/
 | `schema/` | `host/src/srhost/generated/payload.py` | `host` |
 | `mqtt_topics.yaml` | `net_mqtt/include/gen_topics.h`, `host/src/srhost/generated/topics.py` | `net_mqtt`, `host` |
 | `features.yaml` | `firmware/main/gen_features.h` (danh sách khoá theo `CONFIG_*` của bản dựng), `backend/src/common/generated/features.ts`, `frontend/lib/generated/features.ts` | `main` báo `features`; `api` chặn route và suy tính năng của board cũ; web chọn thẻ và mục menu |
+| `subtitle.yaml` | `ml/src/srpipe/generated/subtitle.py`, `frontend/lib/generated/subtitle.ts`, ngoài `index.ts` | `srpipe.subtitle` cắt câu trong service `asr`; phụ đề trên ảnh, danh sách câu và file `.srt`, `.vtt` của web |
 | `places_vn.json` | `backend/src/common/generated/places.ts`, `frontend/lib/generated/places.ts`, cả hai ngoài `index.ts` | `api` kiểm mã và gọi tên địa chỉ; ô địa chỉ của web nạp nó lười, chỉ khi mở form |
 
 **`gen_payload.h` nằm ở `net_mqtt`, không ở `common`.** Payload dựng bằng cJSON, và `common` phải là
@@ -3637,7 +3660,7 @@ ml/
 │   ├── scenes/standard.yaml           # bộ cảnh có nhãn chuẩn của E4-T4: phòng, RT60, góc, SNR, seed
 │   ├── scenes/speaker.yaml            # khảo sát §3.17: bộ trích ghim bản, phiên đăng ký và thử, người lạ, k, seed
 │   ├── scenes/device.yaml             # đường mô phỏng board của E4-T8: kho phòng, mức nói, nhiễu, micro, log-mel
-│   └── models/{ns.yaml, wake.yaml, command.yaml, command_kws.yaml, command_ctc.yaml, speaker.yaml, pitch.yaml,
+│   └── models/{ns.yaml, wake.yaml, command.yaml, command_kws.yaml, command_ctc.yaml, speaker.yaml, pitch.yaml, punct.yaml,
 │                vad.yaml, synth.yaml, quant.yaml, detect.yaml}
 │                                      #   ns.yaml: split, bộ trộn, hai ứng viên và lịch học chung của khe ns
 │                                      #   (§3.9); command.yaml: đường sản phẩm (backend), đặc trưng;
@@ -3716,6 +3739,8 @@ ml/
 │   │   │                              #   bản GPS; emit_golden.py → contracts/golden/nav/
 │   │   └── emit_golden.py             # → contracts/golden/{spec,afe}/…
 │   ├── lang/{normalize.py, g2p.py, lexicon.py, emit_golden.py}        # ★ lang_vi
+│   ├── subtitle/{tokens.py, punct.py, pauses.py, cues.py}             # phụ đề ở máy chủ (§3.21, §10.8): mảnh WordPiece,
+│   │                                  #   dấu và viết hoa bằng ONNX, khoảng lặng trên tiếng, cắt câu; service asr dùng lại
 │   │
 │   ├── tasks/                         # ── MÔ HÌNH HỌC, mỗi nhánh một thư mục độc lập ──
 │   │   │   Cùng khuôn: README · model/ · data.py · train.py · eval.py · quant.py · postproc/
@@ -3763,6 +3788,7 @@ ml/
 │   │   │                              #   ngưỡng trên đường chip mô phỏng, giữ bản deploy trong run và khoá hàng,
 │   │   │                              #   use cài lại một biến thể; probe.py bản dò board của một hàng và cả
 │   │   │                              #   chuỗi PCM → điểm; score.py chuẩn hoá, mẫu giọng, điểm, ngưỡng
+│   │   ├── punct/{data.py, model.py, train.py, export.py, eval.py}   # dấu câu và viết hoa của phụ đề (§3.21), chạy ở máy chủ
 │   │   ├── pitch/{model.py, quant.py, probe.py, postproc/decode.py ★}   # SwiftF0 lên chip §3.11: model.py
 │   │   │                              #   CNN của SwiftF0 viết lại bằng torch, nạp trọng số từ ONNX; quant.py lệnh
 │   │   │                              #   con import nhập model.onnx theo bản ghim thành một run, ptq dựng thang
@@ -4662,6 +4688,7 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | Ngưỡng vận hành (`wake`, từ chối lệnh, gain sàn) | NVS `kws/*`, `afe/*`; `afe/*` gieo từ `contracts/afe.yaml`, `kws/*` từ header ảnh, ảnh không mang thì từ `Kconfig` của `svc_listen` | `SET_CONFIG` qua MQTT |
 | URL broker, máy nhận luồng, credential | NVS `device/*`, giá trị lùi ở `Kconfig` | `sys_storage` |
 | Đường dẫn dữ liệu | `ml/configs/common/paths.yaml` | nạp config |
+| Chuẩn phụ đề: ký tự mỗi dòng, số dòng, tốc độ đọc, thời lượng, khoảng hở, luật cắt câu | `contracts/subtitle.yaml` | `srpipe.generated.subtitle` · `subtitle.ts` của web |
 | Siêu tham số | `ml/configs/**/*.yaml` | nạp config |
 | Số hiệu firmware | `PROJECT_VER` trong `firmware/CMakeLists.txt` | `esp_app_get_description()` |
 | Biến môi trường `host/`, `deploy/` | `.env.example` của từng khối | nạp lúc khởi động, thiếu là chết ngay |
@@ -4882,8 +4909,9 @@ worker/
 │   └── release.py                    # gửi ảnh lên api bằng vé của máy: ảnh bước phát hành khai, hay của make release,
 │                                     #   make models-release; make release-token tạo vé (§10.10)
 ├── asr/
-│   ├── Dockerfile                    # sherpa-onnx + Zipformer 30M tiếng Việt sẵn trong image, không gọi mạng lúc chạy
-│   └── server.py                     # POST /transcribe: WAV vào; chữ, đoạn, mốc từng từ ra theo khuôn transcript (§10.8)
+│   ├── Dockerfile                    # sherpa-onnx + Zipformer 30M tiếng Việt, onnxruntime + model dấu câu (§3.21) sẵn
+│   │                                 #   trong image, không gọi mạng lúc chạy
+│   └── server.py                     # POST /transcribe: WAV vào; câu phụ đề có dấu, mốc từng từ ra theo khuôn transcript (§10.8)
 ├── align/
 │   ├── Dockerfile                    # trên image Montreal Forced Aligner mà make spans dùng, model vietnamese_mfa sẵn
 │   └── server.py                     # POST /align: WAV và chữ vào, mốc từng từ ra (§3.11, §10.8)
@@ -5938,7 +5966,7 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
 | `redis` | redis:7-alpine | 6379 nội bộ | cache, BullMQ của `api` | không |
 | `minio` | dựng từ mã nguồn ở `deploy/minio/Dockerfile`: `minio` RELEASE.2025-10-15T17-29-55Z và `mc` RELEASE.2025-08-13T08-35-41Z, ghim tag, AGPLv3, không sửa mã, chạy bằng root như image cũ nên volume dữ liệu giữ nguyên chủ. MinIO thôi phát image: từ 05/12 quay.io và Docker Hub không cho kéo nữa, còn bản dựng cuối của Bitnami (05/2025) cũ hơn bản đã ghi dữ liệu (RELEASE.2025-09-07) nên không hạ xuống được. `minio-init`, `make web-backup` và CI dùng đúng image ấy | 9000 nội bộ | mọi file: mẫu, ảnh model, firmware, nhật ký | không |
 | `emqx` | emqx/emqx:6.3.1 (đang có, §4.7) | 1883 ra LAN | broker | không |
-| `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành chữ có mốc giây cho mẫu và lời ghi chú (§10.8) | CPU, model int8 34 MB, ở cả máy chủ lẫn demo |
+| `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành câu phụ đề có dấu, có mốc giây cho mẫu và lời ghi chú (§10.8) | CPU, model nghe int8 34 MB cộng model dấu câu int8 (§3.21), ở cả máy chủ lẫn demo |
 | `align` | dựng từ `worker/align/` | 8000 nội bộ | căn chữ đã biết vào tiếng: câu mẫu, chữ người sửa (§10.8) | không |
 | `worker` | dựng từ `worker/` | — | chạy job: dựng dữ liệu, học, lượng tử, chấm, đóng ảnh | profile `gpu` hay `cpu` |
 
@@ -6509,13 +6537,32 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   kiểm mẩu tổng hợp của `ml/` (§3.11), không đổi.
 - **`asr` dựng bản ghi thế nào.**
   - WAV cắt thành khúc tối đa `asr_service.chunk_s` ở khung lặng nhất gần mỗi chỗ cắt, mỗi khúc giải mã riêng.
-  - Chữ thường. Dòng mới ở chỗ hai từ liền nhau bắt đầu cách nhau từ `asr_service.pause_ms`, hay khi dòng đã
-    `asr_service.line_words` từ.
-  - Mốc từ là lúc token đầu của từ; từ hết lúc từ sau bắt đầu. Model chỉ cho lúc bắt đầu token, nên `asr` chỉ cho chữ và cách
-    chia dòng; mốc là mốc căn.
+  - Mốc từ: từ bắt đầu lúc token đầu của nó. Khoảng lặng giữa hai từ đo trên chính WAV: đoạn dài nhất giữa hai lúc bắt đầu
+    mà mức tiếng ở dưới nền của lời (`srpipe.subtitle.pauses`); từ hết ở đầu khoảng ấy. Căn (dưới) thay các mốc này.
+  - Dấu và viết hoa: model §3.21 đọc cả lời, cho mỗi từ một dấu theo sau (không, phẩy, chấm, hai chấm, hỏi) và một kiểu chữ.
+    Từ trong bản ghi là từ như hiển thị, có dấu và viết hoa, nên các từ của một câu nối lại đúng là câu ấy.
+  - `segments` là **câu phụ đề** (dưới), không phải dòng cắt theo số từ.
 - **`align`** chạy bộ căn của §3.11 (mục `align` của `tts.yaml`: Montreal Forced Aligner, `vietnamese_mfa` 3.0.0, đúng image và
   model `make spans` dùng, model chép từ cache của nó): cả bản ghi và chữ của từng dòng vào, chuẩn hoá bằng chính
   `srpipe.lang.normalize`, căn một lần, mốc từng từ ra theo dòng.
+- **Câu phụ đề** (chủ repo 15/12: chuẩn như phụ đề chuyên nghiệp). Số ở `contracts/subtitle.yaml`, theo hướng dẫn phụ đề
+  tiếng Việt của Netflix: mỗi câu tối đa 2 dòng, mỗi dòng 42 ký tự, 17 ký tự mỗi giây, hiện từ 5/6 tới 7 giây.
+  - Chỗ cắt chọn cho cả lời một lần bằng quy hoạch động (`srpipe.subtitle.cues`), không cắt tham lam từng câu: mỗi chỗ có thể
+    cắt có điểm, mỗi câu có giá theo độ dài, thời lượng và tốc độ đọc, và cách chia có tổng tốt nhất thắng.
+  - Thứ tự ưu tiên của chỗ cắt: sau dấu kết câu; sau dấu phẩy, hai chấm; ở khoảng lặng dài; trước liên từ, giới từ. Khoảng lặng
+    từ `pause_cut_ms` thì luôn cắt: câu không treo qua một quãng im.
+  - Không cắt giữa tên riêng (các từ viết hoa liền nhau), giữa từ ghép, sau từ gắn với từ sau nó ("của", "những", "rất"), hay
+    trước từ gắn với từ trước nó ("này", "ạ", "rồi"). Từ ghép là cặp từ hay đi liền nhau trong kho chữ của phụ đề, bảng dựng
+    cùng model §3.21; chúng nối bằng dấu cách không ngắt (U+00A0) trong chữ của câu, để trình duyệt cũng không ngắt dòng
+    giữa chúng. Chữ cả bản ghi (`text`) dùng dấu cách thường, vì ô tìm so chữ ấy.
+  - Thước: so chỗ cắt với phụ đề TED người làm trên phần thử của §3.21, cùng tỉ lệ câu giữ đủ mọi giới hạn.
+- **Xem phụ đề** (chủ repo 15/12), chung cho lời ghi chú và mẫu thu:
+  - Phụ đề chạy trên ảnh khi phát, như xem phim: tối đa 2 dòng cân nhau, chữ trắng trên nền tối mờ, từ đang nói nổi lên; tắt
+    được. Câu hiện từ lúc từ đầu bắt đầu tới `lead_out_ms` sau từ cuối, không đè câu sau, ít nhất 5/6 giây.
+  - Trình phát của web: phát, dừng, lùi và tới 5 giây, câu trước và câu sau, tốc độ 0,75 tới 2 lần, thanh thời gian có vạch đầu
+    câu. Phím: cách hoặc K phát và dừng, J và L lùi, tới 5 giây, `,` và `.` câu trước, câu sau; ←/→ vẫn sang lần chụp khác.
+  - Danh sách câu: mốc giờ và chữ, câu đang nói nổi lên và tự cuộn vào giữa ô, bấm một câu thì phát từ đó.
+  - Tải `.srt` và `.vtt` và chép chữ, dựng ngay ở trang từ bản ghi bằng cùng luật hiển thị, không qua api.
 - **Bỏ dòng không phải lời.**
   - Dòng chỉ có từ đệm (`asr_service.fillers`) hay token không phải chữ (`<…>`) thì bỏ: Zipformer ra đúng một từ như thế trên
     đoạn im (§9 nói trên).
@@ -7192,7 +7239,7 @@ trùng tên nó:
 |---|---|---|---|---|
 | Hôm nay | Tổng quan | — (`/overview`) | mọi vai | như trang chủ của face attendance (chủ repo 06/12: các thẻ chồng nhau, nửa số thẻ chỉ nói "không có gì"): một thẻ **Cần xem**, mỗi đống việc một tab mang số (Chờ nhận, Offline, Mẫu chờ duyệt, Job đang chạy; `USER` chỉ có Offline nên thẻ không có tab), tab đang mở là tất cả thẻ hiện, mặc định là tab đầu có việc, đầu thẻ dẫn tới cả danh sách khi còn hơn số dòng hiện; dưới nó Ảnh mới (bốn lần chụp mới nhất mọi board, hai trên điện thoại, mỗi ô ghi board); cột phải là Thiết bị (online, offline, chờ nhận, có bản cập nhật), mỗi số dẫn tới danh sách lọc theo nó |
 | Vận hành | Thiết bị | Thiết bị (`/devices`) · Dự án (`/devices/projects`, chỉ `ADMIN`, `ENGINEER`, §10.6) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận, có bản cập nhật), dự án và chip, số đếm nằm trong lựa chọn; cột Dự án cho `ADMIN`, `ENGINEER`; nhãn cập nhật trong cột Trạng thái (§10.10); chọn nhiều dòng để nhận cả loạt hay đổi chủ cả loạt |
-| | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, model nhận diện (phiên bản ảnh thị giác, để biết ảnh nào do model nào thấy khi đổi model), chất lượng ảnh (Ảnh chưa đạt, Ảnh đạt; ảnh không được chấm không vào lựa chọn nào), khoảng ngày, số đếm nằm trong lựa chọn; ô ảnh chưa đạt mang nhãn kèm lý do đầu, khung xem nêu mọi lý do và việc nên làm (§3.19); tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có, model đã nhận diện; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: máy phát gọn, dưới nó phụ đề có mốc giây (§10.8) trong một ô tự cuộn sau vài dòng, đoạn đang phát sáng lên và ô cuộn theo, bấm một đoạn thì tua tới đó, nút Xem hết, vì một lời 30 s là cả đoạn văn; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng `DetectLabel` (§10.9), lớp chưa có nhãn hiện tên gốc của model; web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
+| | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, model nhận diện (phiên bản ảnh thị giác, để biết ảnh nào do model nào thấy khi đổi model), chất lượng ảnh (Ảnh chưa đạt, Ảnh đạt; ảnh không được chấm không vào lựa chọn nào), khoảng ngày, số đếm nằm trong lựa chọn; ô ảnh chưa đạt mang nhãn kèm lý do đầu, khung xem nêu mọi lý do và việc nên làm (§3.19); tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung; dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có, model đã nhận diện; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: trình phát và phụ đề của §10.8 (Xem phụ đề), phụ đề chạy ngay trên ảnh; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng `DetectLabel` (§10.9), lớp chưa có nhãn hiện tên gốc của model; web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
 | | Phát hành | — (`/releases`) | `ADMIN`, `ENGINEER` | sổ mọi bản firmware, ảnh model, ảnh thị giác do máy gửi (§10.10), mới trước, chỉ đọc, không nút tải lên; tìm theo phiên bản, board, máy, ghi chú, commit, lọc theo loại và chip; cột Đang chạy đếm board chạy đúng bản ấy; mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`, `make vision-release`. Cập nhật board không nằm ở đây mà ở Thiết bị (§10.10) |
 | Mẫu giọng | Thu mẫu | Việc thu (`/record`, trang con `/record/give`) · Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) · Người thu (`/speakers`) | `ADMIN`, `ENGINEER` (người thu là người dùng của board, chủ board thêm ở Cài đặt của trang board, rồi thu ở đó, E16-T27, E16-T53) | một mục cho mọi việc thu, các tab theo thứ tự làm (chủ repo 05/12: bốn mục rời bắt đi lòng vòng): các việc thu đang mở, mỗi board một dòng mở tại chỗ với người dùng có phần và tiến độ (board chưa có người dùng thì nhãn Chưa có người dùng thay cho tiến độ, vì chưa có lần thu nào để đếm; mở ra là ai giao lúc nào, Mở trang board và Huỷ việc thu cạnh nhau, chủ repo 08/12), bấm một người mở hộp nghe mẫu; tab Chờ duyệt và mục Thu mẫu ở thanh bên mang số mẫu chờ người nghe; Tất cả mẫu lọc thêm theo board; Người thu lọc theo phiếu, giới, vùng với số đếm trong từng lựa chọn, chọn nhiều người để rút phiếu cả loạt hay xoá giọng cả loạt (`ADMIN`, hộp hỏi lại nói rõ số người và không lấy lại được), không có nút thêm người: người thu chỉ vào sổ khi chủ board thêm họ ở Cài đặt › Người dùng trên trang board (chủ repo 05/12, 07/12; `POST /speakers` còn cho công cụ và e2e); bấm một người ở Người thu hay ở hộp nghe mẫu mở hộp của người ấy ngay trên trang (giọng, phiếu và rút phiếu, board đang thu, mẫu, sửa, xoá giọng; không thêm phiếu tay: phiếu là ô người thu tích khi chủ board thêm họ trên board, thêm lại là phiếu mới) chứ không sang trang khác (chủ repo 05/12: nhảy trang khó thao tác), Giao thu mở trang con chọn nhiều board và thu gì, cột phải có cách thu và số mẫu chờ người nghe (§10.7); hộp `review` để nghe mẫu máy chưa chắc và duyệt hàng loạt; sổ mọi mẫu, lọc theo câu, nguồn, người nói, trạng thái; người thu, cả người dùng chủ board thêm trên board, lọc theo phiếu, giới, vùng, phiếu đồng ý, xoá giọng theo yêu cầu |
 | | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) | `ADMIN`, `ENGINEER` | cùng trả lời "board phải hiểu gì": CSDL câu; bộ lệnh và board đang dùng nó. Câu đánh thức thành từng khối, mỗi khối kèm câu gần giống của nó, thêm câu gần giống ngay trong khối; từ chưa có câu gần giống nào thì khối nói thế (chủ repo 08/12). Câu cần dạy chịu được nhiều câu (chủ repo 05/12: hiện nhiều, thao tác nhiều): tìm, lọc theo loại và đang dùng có số đếm, xếp theo chữ hay ít mẫu trước để thấy câu thiếu dữ liệu, chọn nhiều dòng để bật, tắt, xoá cả loạt (câu đã có mẫu chỉ tắt, không xoá), thêm nhiều câu một lần bằng cách dán mỗi dòng một câu. Trang Giao thu lấy được câu lệnh từ một bộ lệnh khi chưa có câu nào, và thêm câu đánh thức ngay tại chỗ khi chưa có câu đánh thức nào, kể cả lúc đã có câu lệnh (06/12: lựa chọn Câu đánh thức · 0 câu bị khoá mà không có lối thêm), cùng câu gần giống câu đánh thức (dán mỗi dòng một câu), nên lúc giao việc không phải sang đây. Ba loại câu: đánh thức, gần giống câu đánh thức, lệnh |
