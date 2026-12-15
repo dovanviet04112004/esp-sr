@@ -59,7 +59,7 @@ static capture_mode_t mode_of(app_vision_mode_t mode)
     return kModes[mode];
 }
 
-static svc_note_t journal(uint32_t seq, svc_vision_shot_t *shot)
+static svc_note_t journal(uint32_t seq, svc_vision_shot_t *shot, bool *note_sent)
 {
     // The note and the picture at once: the picture shows the scene of the command (KEHOACH 3.19).
     const esp_err_t asked = svc_note_start(seq, 0);
@@ -73,6 +73,7 @@ static svc_note_t journal(uint32_t seq, svc_vision_shot_t *shot)
     if (sent != ESP_OK && sent != ESP_ERR_INVALID_STATE) {
         ESP_LOGW(TAG, "note not sent: %s", esp_err_to_name(sent));
     }
+    *note_sent = sent == ESP_OK;
     return note;
 }
 
@@ -147,7 +148,7 @@ void svc_capture_keep(const svc_vision_capture_t *capture)
             tell_page(capture, false, false);
         }
     } else if (capture->mode == APP_VISION_JOURNAL) {
-        note = journal(capture->seq, &shot);
+        note = journal(capture->seq, &shot, &note_sent);
         const bool falls_short = shot.quality != NULL && !shot.quality->ok;
         beep(note.saved && (shot.saved || shot.sent) ? (falls_short ? APP_TONE_RETAKE : APP_TONE_DONE)
                                                      : APP_TONE_FAIL);
@@ -158,6 +159,8 @@ void svc_capture_keep(const svc_vision_capture_t *capture)
     if ((shot.bytes == 0 && note.bytes == 0 && shot.found == NULL) || s_record == NULL) { return; }
     fill_record(capture, started_us, &shot, &note);
     const svc_outbox_kept_t kept = svc_outbox_keep(s_record);
+    const bool in_part = (shot.saved && !shot.sent) || (note.saved && !note_sent) || !kept.sent;
+    if (in_part && kept.saved) { svc_outbox_hurry(); }
     if (capture->mode == APP_VISION_SAMPLE) { tell_page(capture, kept.saved, note_sent && kept.sent); }
     ESP_LOGI(TAG, "B%" PRIu32 "/%06" PRIu32 ": picture %s%s, note %" PRIu32 " B, record %s%s", s_cfg.boot,
              capture->seq, shot.sent ? "sent" : "not sent", shot.saved ? ", kept" : "", note.bytes,

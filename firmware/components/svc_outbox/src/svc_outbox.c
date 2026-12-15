@@ -205,6 +205,13 @@ svc_outbox_kept_t svc_outbox_keep(record_t *rec)
     return (svc_outbox_kept_t){.sent = told == ESP_OK, .saved = keep_on_card(rec)};
 }
 
+void svc_outbox_hurry(void)
+{
+    if (s == NULL) { return; }
+    const int64_t soon_us = esp_timer_get_time() + (int64_t)GEN_VISION_OUTBOX_AGAIN_S * US_PER_S;
+    if (soon_us < s->scan_at_us) { s->scan_at_us = soon_us; }
+}
+
 static uint8_t file_kind(ack_kind_t kind)
 {
     return kind == ACK_KIND_TRACK ? GEN_SENSING_NAV_FILE_TRACK : GEN_SENSING_NAV_FILE_NAV;

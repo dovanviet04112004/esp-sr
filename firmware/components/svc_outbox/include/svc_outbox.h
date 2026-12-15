@@ -47,6 +47,11 @@ esp_err_t svc_outbox_init(const svc_outbox_config_t *cfg);
  */
 svc_outbox_kept_t svc_outbox_keep(record_t *rec);
 
+/** Start the next late pass within seconds rather than at its own time: the live path left a capture in part.
+ *  @ctx nhin_task, after svc_outbox_keep | non-blocking
+ */
+void svc_outbox_hurry(void);
+
 /** Take the acks in; date one capture of this run once the clock is set; measure the card after a new entry
  * and, nearly full, delete its oldest acknowledged entry; then send one chunk or record of the oldest pending
  * one.
