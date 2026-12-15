@@ -1031,6 +1031,7 @@ def gen_vision_h(v: dict) -> str:
     out.append(f"#define GEN_VISION_NOTE_CARD_BLOCK_BYTES {note['card_block_bytes']}")
     outbox = v["outbox"]
     out.append(f"#define GEN_VISION_OUTBOX_RETRY_S {outbox['retry_s']}")
+    out.append(f"#define GEN_VISION_OUTBOX_AGAIN_S {outbox['again_s']}")
     out.append(f"#define GEN_VISION_OUTBOX_BATCH {outbox['batch']}")
     out.append(f"#define GEN_VISION_OUTBOX_STEP_WAIT_MS {outbox['step_wait_ms']}")
     out.append(f"#define GEN_VISION_OUTBOX_CARD_FREE_MIN_PCT {outbox['card_free_min_pct']}")

@@ -43,6 +43,7 @@ note: # the voice note of a journal entry (KEHOACH 3.19), cleaned hops as nhan_t
   card_block_bytes: 8192 # PCM written to the card at a time
 outbox: # each capture's entry on the card, sent late until down/ack (KEHOACH 3.19)
   retry_s: 120 # after a pass with entries still unacknowledged
+  again_s: 3 # after a capture the live path left in part: its queued chunks leave the outbox first
   batch: 16 # pending entries held in RAM at once, oldest first
   step_wait_ms: 20 # how long q_vision is looked at between two late chunks
   card_free_min_pct: 10 # below this share free, the oldest acknowledged entries leave the card
