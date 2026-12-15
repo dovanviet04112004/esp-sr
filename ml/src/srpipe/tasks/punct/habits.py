@@ -121,13 +121,27 @@ def mark_curves(clips: list[Clip]) -> dict[str, Curve]:
     return {mark: curve(SILENCE_MS, stop + table[:, k] - table[:, 1]) for k, mark in enumerate(punct.MARKS) if k}
 
 
+def news(clips: list[Clip]) -> float:
+    """The share of what a silence says alone that the text has not said already, from the marks of the clips whose
+    transcripts carry them: the slope of the curve fitted beside the text on the one silences give by themselves."""
+    scores, truth = inner(c.said.marks for c in clips), inner(c.heard.marks for c in clips)
+    silences_ms = inner(c.heard.silences_ms for c in clips).astype(float)
+    told = truth != punct.UNKNOWN
+    scores, stops, silences_ms = scores[told], (truth[told] > 0).astype(int), silences_ms[told]
+    alone = evidence(np.zeros((len(stops), 2)), stops, silences_ms)[:, 1]
+    beside, seen = stop_curve(scores, stops, silences_ms), weights(silences_ms, SILENCE_MS).sum(0)
+    alone, beside = (x - np.average(x, weights=seen) for x in (alone, beside))
+    return float(np.clip((seen * alone * beside).sum() / (seen * alone**2).sum(), 0.0, 1.0))
+
+
 def cut_curve(clips: list[Clip]) -> Curve:
     """What the silence after a word adds to the log-odds of a cue's end. Nobody cut these clips into cues: the net's
-    reading stands in for where people would."""
+    reading stands in for where people would, so only the share of it that is news beside the text counts."""
     odds = inner(c.said.cuts for c in clips)
     scores = np.stack([np.zeros_like(odds), odds], 1)
     silences_ms = inner(c.heard.silences_ms for c in clips).astype(float)
-    return curve(SILENCE_MS, evidence(scores, np.full(len(odds), punct.UNKNOWN), silences_ms)[:, 1])
+    table = evidence(scores, np.full(len(odds), punct.UNKNOWN), silences_ms)[:, 1]
+    return curve(SILENCE_MS, news(clips) * table)
 
 
 def marks_heard(clips: list[Clip], curves: dict[str, Curve]) -> dict:

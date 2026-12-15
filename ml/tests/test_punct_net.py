@@ -131,6 +131,33 @@ def test_silences_are_weighed_beside_the_text_and_not_on_top_of_it() -> None:
     assert beside > alone and beside > on_top
 
 
+def told_clips(repeats: bool) -> list[habits.Clip]:
+    """Clips where the text tells most commas; a long silence either repeats what the text tells, right or wrong, or
+    follows the commas themselves, whatever the text says."""
+    rng, out = np.random.default_rng(4), []
+    for _ in range(300):
+        if repeats:
+            odds = rng.normal(-1.5, 2.0, 30)
+            comma, stops = rng.random(30) < 1 / (1 + np.exp(-odds)), rng.random(30) < 1 / (1 + np.exp(-2 * odds))
+        else:
+            comma = rng.random(30) < 0.2
+            odds = np.where(comma, 1.0, -1.0) + rng.normal(0, 2**0.5, 30) + np.log(0.2 / 0.8)
+            stops = rng.random(30) < np.where(comma, 0.7, 0.08)
+        silences = np.where(stops, rng.integers(200, 600, 30), rng.integers(0, 40, 30)).tolist()
+        marks = np.full((30, len(punct.MARKS)), -12.0)
+        marks[:, 0], marks[:, 1] = 0.0, odds
+        said = Reading(marks, np.zeros((30, 3)), odds)
+        out.append(habits.Clip(Heard(["một"] * 30, silences, comma.astype(int).tolist()), said))
+    return out
+
+
+def test_a_silence_counts_in_a_cut_for_what_it_adds_to_the_text_alone() -> None:
+    repeated, added = told_clips(True), told_clips(False)
+    assert habits.news(repeated) < 0.2 < 0.8 < habits.news(added) <= 1.0
+    gain = [on(habits.cut_curve(clips), 400) - on(habits.cut_curve(clips), 0) for clips in (repeated, added)]
+    assert 3 * gain[0] < gain[1] and gain[1] > 1.0
+
+
 def test_the_end_of_a_clip_teaches_nothing_about_silences() -> None:
     clips = heard_clips(1, 80)
     ended = []
