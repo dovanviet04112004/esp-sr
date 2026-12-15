@@ -7,7 +7,7 @@ if(NOT DEFINED SDKCONFIG_DEFAULTS)
 endif()
 
 # The one source of the firmware version (KEHOACH 4.9).
-set(PROJECT_VER "0.1.20")
+set(PROJECT_VER "0.1.21")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(esp_sr)
