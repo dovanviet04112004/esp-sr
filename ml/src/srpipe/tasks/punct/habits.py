@@ -3,7 +3,7 @@ mark and of a cue's end, how long people let a cue run, and how close the cues c
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -18,7 +18,7 @@ from srpipe.tasks.punct.human_cues import Document
 SILENCE_MS = np.array([0, 60, 120, 200, 300, 450, 700, 1000], float)
 CHARS = np.array([0, 8, 16, 24, 32, 42, 52, 64, 76, 84], float)
 SPEECH_MS = np.array([0, 700, 1400, 2200, 3000, 4000, 5000, 7000], float)
-ROUNDS = 12  # of expectation and maximisation
+ROUNDS = 2  # of expectation and maximisation: more overstate silences
 PRIOR = 20.0  # silences of any mark each mark starts from
 RIDGE = 1e-5
 CUT_MARKS = punct.MARKS[1:]
@@ -72,33 +72,75 @@ class Clip:
     said: Reading
 
 
+def inner(rows: Iterable) -> np.ndarray:
+    """A value of every word but the last of each clip, after which the recording ends and no silence is measured."""
+    return np.concatenate([np.asarray(row)[:-1] for row in rows])
+
+
+def logistic(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Weights of the logistic regression of y, 0 or 1, on the rows of x."""
+    rows, want = torch.tensor(x), torch.tensor(y, dtype=torch.float64)
+    w = torch.zeros(x.shape[1], dtype=torch.float64, requires_grad=True)
+    fit = torch.optim.LBFGS([w], max_iter=300, line_search_fn="strong_wolfe")
+
+    def closure() -> torch.Tensor:
+        fit.zero_grad()
+        loss = torch.nn.functional.binary_cross_entropy_with_logits(rows @ w, want) + RIDGE * (w**2).sum()
+        loss.backward()
+        return loss
+
+    fit.step(closure)
+    return w.detach().numpy()
+
+
+def best_cutoff(odds: np.ndarray, truth: np.ndarray) -> float:
+    """The log-odds to pass for a yes that finds truth, 0 or 1, with the best F1."""
+    order = np.argsort(-odds)
+    f1 = 2 * np.cumsum(truth[order]) / (np.arange(1, len(odds) + 1) + truth.sum())
+    at = int(f1.argmax())
+    return float(odds[order[at : at + 2]].mean())
+
+
+def stop_curve(scores: np.ndarray, truth: np.ndarray, silences_ms: np.ndarray) -> np.ndarray:
+    """What a silence at each knot adds to the net's odds that some mark follows a word, beside what the text says, in
+    the net's own units; level where the marks it gives come closest to truth."""
+    odds = np.logaddexp.reduce(scores[:, 1:], axis=1) - scores[:, 0]
+    x, stops = np.column_stack([odds, weights(silences_ms, SILENCE_MS)]), (truth > 0).astype(float)
+    w = logistic(x, stops)
+    return (w[1:] - best_cutoff(x @ w, stops)) / w[0]
+
+
 def mark_curves(clips: list[Clip]) -> dict[str, Curve]:
-    """What the silence after a word adds to the score of each mark."""
-    table = evidence(
-        np.concatenate([c.said.marks for c in clips]),
-        np.concatenate([c.heard.marks for c in clips]),
-        np.concatenate([c.heard.silences_ms for c in clips]).astype(float),
-    )
-    return {mark: curve(SILENCE_MS, table[:, k]) for k, mark in enumerate(punct.MARKS) if k}
+    """What the silence after a word adds to the score of each mark: that some mark stands there as the transcripts that
+    carry marks tell it, which mark as the silences of all clips share it out. The comma is the one they tell often."""
+    scores, truth = inner(c.said.marks for c in clips), inner(c.heard.marks for c in clips)
+    silences_ms = inner(c.heard.silences_ms for c in clips).astype(float)
+    told = truth != punct.UNKNOWN
+    stop = stop_curve(scores[told], truth[told], silences_ms[told])
+    table = evidence(scores, truth, silences_ms)
+    return {mark: curve(SILENCE_MS, stop + table[:, k] - table[:, 1]) for k, mark in enumerate(punct.MARKS) if k}
 
 
 def cut_curve(clips: list[Clip]) -> Curve:
     """What the silence after a word adds to the log-odds of a cue's end. Nobody cut these clips into cues: the net's
     reading stands in for where people would."""
-    odds = np.concatenate([c.said.cuts for c in clips])
+    odds = inner(c.said.cuts for c in clips)
     scores = np.stack([np.zeros_like(odds), odds], 1)
-    silences_ms = np.concatenate([c.heard.silences_ms for c in clips]).astype(float)
+    silences_ms = inner(c.heard.silences_ms for c in clips).astype(float)
     return curve(SILENCE_MS, evidence(scores, np.full(len(odds), punct.UNKNOWN), silences_ms)[:, 1])
 
 
 def marks_heard(clips: list[Clip], curves: dict[str, Curve]) -> dict:
-    """The score of the marks of clips whose transcripts carry them, by the curves."""
-    score = punct.Score()
+    """The score of the marks of clips whose transcripts carry them, by the curves; stop is any mark at all."""
+    score, stop = punct.Score(), punct.Counts()
     for clip in clips:
         marks = with_silence(clip.said.marks, clip.heard.silences_ms, curves, list(punct.MARKS)).argmax(-1).tolist()
         plain = [0] * len(marks)
         score.add(clip.heard.marks, plain, marks, plain)
-    return score.figures()
+        for want, got in zip(clip.heard.marks, marks, strict=True):
+            if want != punct.UNKNOWN:
+                stop.add(want > 0, got > 0)
+    return score.figures() | {"stop": stop.figures()}
 
 
 @dataclass(frozen=True)
@@ -149,19 +191,7 @@ def lengths(docs: list[Subtitled]) -> Habits:
         chars, speech = ran(doc)
         marks = np.array([[mark_of(word.text) == mark for mark in CUT_MARKS] for word in doc.words], float)
         rows.append(np.column_stack([doc.drawn, marks, weights(chars, CHARS), weights(speech, SPEECH_MS)])[:-1])
-    x = torch.tensor(np.concatenate(rows))
-    y = torch.tensor(np.concatenate([doc.ends[:-1] for doc in docs]), dtype=torch.float64)
-    w = torch.zeros(x.shape[1], dtype=torch.float64, requires_grad=True)
-    fit = torch.optim.LBFGS([w], max_iter=300, line_search_fn="strong_wolfe")
-
-    def closure() -> torch.Tensor:
-        fit.zero_grad()
-        loss = torch.nn.functional.binary_cross_entropy_with_logits(x @ w, y) + RIDGE * (w**2).sum()
-        loss.backward()
-        return loss
-
-    fit.step(closure)
-    found = w.detach().numpy()
+    found = logistic(np.concatenate(rows), np.concatenate([doc.ends[:-1] for doc in docs]))
     first = 1 + len(CUT_MARKS)
     return Habits(
         net=round(float(found[0]), 3),

@@ -18,6 +18,7 @@ import numpy as np
 import pyarrow.parquet as pq
 import soundfile as sf
 
+from srpipe.core import screen
 from srpipe.core.config import apply_overrides, data_paths, load_yaml
 from srpipe.core.logger import get_logger
 from srpipe.subtitle import hear, pauses
@@ -42,9 +43,14 @@ class Heard:
     marks: list[int]
 
 
-def clips(folder: Path, per_file: int, words_min: int, marked: bool) -> Iterator[tuple[np.ndarray, data.Line]]:
+def files_of(raw: Path, corpus: str) -> list[Path]:
+    """A speech corpus's parquet files, where screen.yaml says they are: .done beside them holds empty namesakes."""
+    return sorted((raw / "speech" / corpus).glob(load_yaml(screen.CONFIG)["corpora"]["speech"][corpus]["files"]))
+
+
+def clips(files: list[Path], per_file: int, words_min: int, marked: bool) -> Iterator[tuple[np.ndarray, data.Line]]:
     """Up to per_file clips of each parquet file of at least words_min words; marked keeps those with a mark inside."""
-    for path in sorted(folder.rglob("*.parquet")):
+    for path in files:
         taken = 0
         for batch in pq.ParquetFile(path).iter_batches(batch_size=BATCH_ROWS, columns=["audio", TEXT_COLUMN]):
             for row in batch.to_pylist():
@@ -91,10 +97,9 @@ def listen(cfg: dict, paths: dict) -> None:
     )
     for kind in KINDS:
         source = cfg["heard"][kind]
-        folder = paths["raw"] / "speech" / source["corpus"]
-        per_file = -(-source["clips"] // len(list(folder.rglob("*.parquet"))))
-        rows = []
-        for audio, line in clips(folder, per_file, source["words_min"], kind == "marked"):
+        files, rows = files_of(paths["raw"], source["corpus"]), []
+        per_file = -(-source["clips"] // len(files))
+        for audio, line in clips(files, per_file, source["words_min"], kind == "marked"):
             found = hear.words(recogniser, audio, spec["chunk_s"])
             if found:
                 words = [word for word, _ in found]

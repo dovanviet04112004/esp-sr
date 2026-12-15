@@ -25,6 +25,11 @@ train = [
     "torchaudio>=2.4",
     "einops==0.8.1",   # GTCRN's model code, run in the chain's ns slot (KEHOACH 3.9)
 ]
+# The net of KEHOACH 3.21 as int8 ONNX for the asr service, by the onnxruntime worker/asr/Dockerfile runs it with.
+subtitle = [
+    "onnx==1.17.0",
+    "onnxruntime[quantization]==1.30.0",
+]
 # ESP-PPQ quantises and exports .espdl for esp-dl; pinned like esp-dl in ai_engine, since model->test()
 # on the board proves one exporter and runtime pair (KEHOACH 4.5.1).
 espdl = [

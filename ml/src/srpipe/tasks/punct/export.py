@@ -23,7 +23,7 @@ from srpipe.subtitle.tokens import WordPieces
 from srpipe.tasks import punct
 from srpipe.tasks.punct import data, habits, heard, human_cues
 from srpipe.tasks.punct.model import PunctNet
-from srpipe.tasks.punct.train import SCORED, reader
+from srpipe.tasks.punct.train import reader
 
 LOG = get_logger(__name__)
 OPSET = 17
@@ -54,12 +54,17 @@ def fit(read: habits.Read, cfg: dict, paths: dict) -> tuple[dict, dict]:
     curves = habits.mark_curves(learned)
     people = human_cues.load(human_cues.folder_of(cfg, paths) / "val.jsonl")
     said = habits.fitted(learned, [habits.subtitled(doc, read) for doc in people])
-    gain = {
-        "text_alone": habits.marks_heard(kept, {})["comma"],
-        "with_silences": habits.marks_heard(kept, curves)["comma"],
-    }
+    scored = {"text_alone": habits.marks_heard(kept, {}), "with_silences": habits.marks_heard(kept, curves)}
+    gain = {name: {key: figures[key] for key in ("stop", "comma")} for name, figures in scored.items()}
+    LOG.info("any mark on heard speech, F1: %s", {name: kinds["stop"]["f1"] for name, kinds in gain.items()})
     tables = {"silence": {mark: [list(point) for point in c] for mark, c in curves.items()}}
-    return tables | {"habits": habits.plain(said)}, {"commas_heard": gain}
+    return tables | {"habits": habits.plain(said)}, {"heard": gain}
+
+
+def held(figures: dict) -> dict[str, float]:
+    """The F1s int8 is held to: the marks together, where sentences end and where cues do; test has too few questions to
+    tell three of them from chance."""
+    return {"marks": figures["value"], "ends": figures["sentence_end"]["f1"], "cuts": figures["cuts"]["all"]["f1"]}
 
 
 def to_onnx(net: PunctNet, path: Path) -> None:
@@ -116,8 +121,7 @@ def export(run: Path, paths: dict) -> Path:
         LOG.info("%s: marks %.4f, cuts %.4f, inside a sentence %.4f, %.0f ms a passage", name, figures["value"],
                  cuts["all"]["f1"], cuts["inside"]["f1"], ms)  # fmt: skip
     (run / "service.yaml").write_text(yaml.safe_dump(report | {"threads": THREADS}), encoding="utf-8")
-    lost = {key: report["float"][key]["f1"] - report["int8"][key]["f1"] for key in SCORED}
-    lost["cuts"] = report["float"]["cuts"]["all"]["f1"] - report["int8"]["cuts"]["all"]["f1"]
+    lost = {key: held(report["float"])[key] - held(report["int8"])[key] for key in held(report["float"])}
     if max(lost.values()) > F1_LOST_MAX:
         raise SystemExit(f"int8 costs more than {F1_LOST_MAX} F1: {lost}")
     print(out)
