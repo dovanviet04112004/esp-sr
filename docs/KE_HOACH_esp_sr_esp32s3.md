@@ -3602,7 +3602,7 @@ contracts/
 | `schema/` | `host/src/srhost/generated/payload.py` | `host` |
 | `mqtt_topics.yaml` | `net_mqtt/include/gen_topics.h`, `host/src/srhost/generated/topics.py` | `net_mqtt`, `host` |
 | `features.yaml` | `firmware/main/gen_features.h` (danh sách khoá theo `CONFIG_*` của bản dựng), `backend/src/common/generated/features.ts`, `frontend/lib/generated/features.ts` | `main` báo `features`; `api` chặn route và suy tính năng của board cũ; web chọn thẻ và mục menu |
-| `subtitle.yaml` | `ml/src/srpipe/generated/subtitle.py`, `frontend/lib/generated/subtitle.ts`, ngoài `index.ts` | `srpipe.subtitle` cắt câu trong service `asr`; phụ đề trên ảnh, danh sách câu và file `.srt`, `.vtt` của web |
+| `subtitle.yaml` | `ml/src/srpipe/generated/subtitle.py`, `frontend/lib/generated/subtitle.ts`, ngoài `index.ts` | `srpipe.subtitle` cắt câu trong service `asr`; phụ đề trên ảnh, danh sách câu và file `.srt` của web |
 | `places_vn.json` | `backend/src/common/generated/places.ts`, `frontend/lib/generated/places.ts`, cả hai ngoài `index.ts` | `api` kiểm mã và gọi tên địa chỉ; ô địa chỉ của web nạp nó lười, chỉ khi mở form |
 
 **`gen_payload.h` nằm ở `net_mqtt`, không ở `common`.** Payload dựng bằng cJSON, và `common` phải là
@@ -3742,9 +3742,10 @@ ml/
 │   │   │                              #   bản GPS; emit_golden.py → contracts/golden/nav/
 │   │   └── emit_golden.py             # → contracts/golden/{spec,afe}/…
 │   ├── lang/{normalize.py, g2p.py, lexicon.py, emit_golden.py}        # ★ lang_vi
-│   ├── subtitle/{tokens.py, punct.py, pauses.py, cues.py, transcript.py}   # phụ đề ở máy chủ (§3.21, §10.8): mảnh
-│   │                                  #   WordPiece, dấu, viết hoa và điểm cắt bằng ONNX, khoảng lặng trên tiếng, cắt
-│   │                                  #   câu, và cả chuỗi từ từ nghe được tới câu phụ đề; service asr dùng lại
+│   ├── subtitle/{hear.py, pauses.py, tokens.py, punct.py, numbers.py, cues.py, transcript.py}   # phụ đề ở máy chủ
+│   │                                  #   (§3.21, §10.8): từ của bộ nghe, khoảng lặng trên tiếng, mảnh WordPiece, dấu,
+│   │                                  #   viết hoa và điểm cắt bằng ONNX, số viết chữ số, cắt câu, và cả chuỗi từ tiếng tới
+│   │                                  #   câu phụ đề; service asr dùng lại
 │   │
 │   ├── tasks/                         # ── MÔ HÌNH HỌC, mỗi nhánh một thư mục độc lập ──
 │   │   │   Cùng khuôn: README · model/ · data.py · train.py · eval.py · quant.py · postproc/
@@ -3792,7 +3793,7 @@ ml/
 │   │   │                              #   ngưỡng trên đường chip mô phỏng, giữ bản deploy trong run và khoá hàng,
 │   │   │                              #   use cài lại một biến thể; probe.py bản dò board của một hàng và cả
 │   │   │                              #   chuỗi PCM → điểm; score.py chuẩn hoá, mẫu giọng, điểm, ngưỡng
-│   │   ├── punct/{data.py, heard.py, model.py, train.py, habits.py, export.py}   # dấu câu, viết hoa, chỗ cắt của phụ đề (§3.21), chạy
+│   │   ├── punct/{data.py, human_cues.py, heard.py, model.py, train.py, habits.py, export.py}   # dấu câu, viết hoa, chỗ cắt của phụ đề (§3.21), chạy
 │   │   │                              #   ở máy chủ: heard.py nghe LSVSC bằng bộ nghe của service, habits.py fit khoảng
 │   │   │                              #   ngắt và nhịp câu phụ đề
 │   │   ├── pitch/{model.py, quant.py, probe.py, postproc/decode.py ★}   # SwiftF0 lên chip §3.11: model.py
@@ -4826,7 +4827,7 @@ frontend/
 ├── lib/auth.ts                       # phiên: access token chỉ trong bộ nhớ, cookie làm mới mở lại phiên khi tải trang
 ├── lib/history.ts                    # gác nút Back theo đăng nhập, gấp lịch sử của tab khi đăng xuất
 ├── lib/url-state.ts                  # tìm, lọc, sắp của một danh sách nằm trên đường dẫn (§10.12)
-├── lib/subtitles.ts                  # giờ hiện của câu phụ đề, từ đang nói, tệp .srt và .vtt, từ bản ghi có mốc giây (§10.8)
+├── lib/subtitles.ts                  # giờ hiện của câu phụ đề, từ đang nói, tệp .srt, từ bản ghi có mốc giây (§10.8)
 ├── lib/zip-check.ts                  # đọc mục lục và bảng chữ của zip kho ngay trong trình duyệt, kiểm trước khi tải (§10.9)
 ├── components/
 │   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
@@ -6564,6 +6565,11 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   - Không cắt giữa tên riêng (các từ viết hoa liền nhau) hay giữa từ ghép của §3.21, trừ khi không còn cách nào giữ giới hạn.
     Chúng nối bằng dấu cách không ngắt (U+00A0) trong chữ của câu, để trình duyệt cũng không ngắt dòng giữa chúng. Chữ cả
     bản ghi (`text`) dùng dấu cách thường, vì ô tìm so chữ ấy.
+  - **Số** viết như phụ đề tiếng Việt (`srpipe.subtitle.numbers`): trên 10 viết chữ số, tới 10 viết chữ, trừ trong ngày
+    tháng, giờ, số thập phân và phần trăm ("ngày 5 tháng 3", "8 giờ 30", "3,5", "5%"); đầu câu thì viết chữ. Chỉ đổi khi
+    `lang_vi` đọc chữ số ấy ra đúng các từ đã nói, nên `align`, phép so mẫu với câu mẫu và nhãn để học vẫn gặp cùng một lời;
+    số nói tắt ("hai không hai sáu", "trăm hai") và lời đếm ("một hai ba bốn…") thì giữ chữ. Số là một từ của bản ghi,
+    dài bằng lúc đọc nó.
   - Câu dài hơn một dòng xuống dòng ở chỗ người hay cắt nhất mà hai dòng vẫn cân: cùng điểm ở trên, cộng giá của dòng trên
     dài hơn dòng dưới và của dòng trên chỉ có một hai từ.
   - Thước: F1 chỗ cắt so với phụ đề người làm trên phần thử của `punct/qed1`, và tỉ lệ câu giữ đủ mọi giới hạn.
@@ -6572,10 +6578,13 @@ chữ được, và bản thu vào được tập học như một kho tải v�
     từ đầu bắt đầu tới `cue.hold_ms` sau từ cuối, không đè câu sau, ít nhất 5/6 giây.
   - Nói tới từ nào thì từ ấy **đậm và đổi màu**, không gạch chân (chủ repo 15/12), ở cả phụ đề trên ảnh lẫn danh sách câu. Chữ
     đậm không được làm dòng chữ xê dịch: bề rộng của từ giữ nguyên.
-  - Trình phát của web: phát, dừng, lùi và tới 5 giây, câu trước và câu sau, tốc độ 0,75 tới 2 lần, thanh thời gian có vạch đầu
-    câu. Phím: cách hoặc K phát và dừng, J và L lùi, tới 5 giây, `,` và `.` câu trước, câu sau; ←/→ vẫn sang lần chụp khác.
-  - Danh sách câu: mốc giờ và chữ, câu đang nói nổi lên và tự cuộn vào giữa ô, bấm một câu thì phát từ đó.
-  - Tải `.srt` và `.vtt` và chép chữ, dựng ngay ở trang từ bản ghi bằng cùng luật hiển thị, không qua api.
+  - Một trình phát cho mọi bản thu của web: phát, dừng, lùi và tới 5 giây, câu trước và câu sau, tốc độ 0,75 tới 2 lần, tắt bật
+    phụ đề trên ảnh, thanh thời gian ngắt quãng ở đầu mỗi câu. Phím: cách hoặc K phát và dừng, J và L lùi, tới 5 giây, `,` và
+    `.` câu trước, câu sau, C tắt bật phụ đề; ←/→ vẫn sang lần chụp khác, trừ khi đang ở thanh thời gian thì đi 1 giây.
+  - Danh sách câu: mốc giờ và chữ, câu đang nói nổi lên và tự cuộn vào giữa ô, bấm một câu thì phát từ đó. Người xem tự cuộn
+    thì danh sách thôi đi theo, tới khi bấm Tới câu đang nói.
+  - Menu tải tiếng `.wav` và phụ đề `.srt` cùng một tên, và chép chữ; `.srt` dựng ngay ở trang từ bản ghi bằng cùng luật hiển
+    thị. Bản thu chưa có chữ chỉ có tải tiếng.
 - **Bỏ dòng không phải lời.**
   - Dòng chỉ có từ đệm (`asr_service.fillers`) hay token không phải chữ (`<…>`) thì bỏ: Zipformer ra đúng một từ như thế trên
     đoạn im (§9 nói trên).
@@ -6595,12 +6604,9 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   Lời ghi chú không có câu mẫu giữ chữ của `asr` tới khi người sửa.
 - **Người sửa.** `ADMIN`, `ENGINEER` sửa phụ đề trong một hộp, mỗi câu một ô: sửa chữ và chỗ xuống dòng, tách câu ở con trỏ,
   gộp với câu sau; mỗi dòng hiện số ký tự trên 42. Lưu thì `api` gửi cả bản ghi và chữ mọi câu sang `align`, mốc của câu lấy
-  từ từ đầu tới từ cuối của nó, `source` thành `PERSON`; số câu đổi được. `align` từ chối thì không lưu gì (`ALIGN_FAILED`),
-  vì chữ ấy không khớp tiếng. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
-- **Nghe lại một lời ghi chú** (`POST /captures/:id/transcript`, `ADMIN`, `ENGINEER`): nút Làm lại phụ đề của khung xem, khi
-  bộ nghe đã đổi hay chữ sai quá nhiều. Việc nghe vào hàng `transcribe` như lời ghi chú mới; chữ cũ giữ tới khi chữ mới về,
-  kể cả chữ người đã sửa, nên nút hỏi trước khi bỏ bản `PERSON`. Một dòng kiểm toán `transcript.again`. Không có đường nào
-  tự nghe lại mọi lời ghi chú cũ.
+  từ từ đầu tới từ cuối của nó, `source` thành `PERSON`; số câu đổi được, mỗi câu tối đa hai dòng. `align` từ chối, hay một
+  câu không có từ nào căn được, thì không lưu gì (`ALIGN_FAILED`), vì chữ ấy không khớp tiếng. Mỗi lần sửa một dòng kiểm
+  toán `transcript.edit`.
 - **Vào tập học.** Mẫu của phiên thu vào tập học qua `Dataset` (§10.9); lời ghi chú của Nhật ký vào qua Nhập kho, đóng gói
   ngay ở trang Nhật ký (§10.9 Đóng gói ghi chú, chủ repo 07/12). Chỉ bản thu có phiếu đồng ý còn hiệu lực cho vai nó nhận
   được chọn (§1.4). Nhãn của mẫu `ACCEPTED` là câu mẫu (`PHRASE`), hay chữ người đã sửa
