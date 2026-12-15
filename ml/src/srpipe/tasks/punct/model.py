@@ -1,4 +1,5 @@
-"""The punctuation net of KEHOACH 3.21: BERT, named as its checkpoints are, with a mark and a case for every piece."""
+"""The punctuation net of KEHOACH 3.21: BERT, named as its checkpoints are, with a mark, a case and the log-odds of a
+cue's end for every piece."""
 
 from __future__ import annotations
 
@@ -75,7 +76,7 @@ class Layer(nn.Module):
 
 
 class PunctNet(nn.Module):
-    """Pieces (batch, length) with their padding mask to mark logits and case logits for every piece."""
+    """Pieces (batch, length) and their padding mask to mark logits, case logits and one cut logit for every piece."""
 
     def __init__(self, pieces: int, dropout: float = 0.1) -> None:
         super().__init__()
@@ -84,24 +85,26 @@ class PunctNet(nn.Module):
         self.dropout = nn.Dropout(dropout)
         self.mark_head = nn.Linear(HIDDEN, len(punct.MARKS))
         self.case_head = nn.Linear(HIDDEN, len(punct.CASES))
+        self.cut_head = nn.Linear(HIDDEN, 1)
 
-    def forward(self, ids: Tensor, mask: Tensor) -> tuple[Tensor, Tensor]:
+    def forward(self, ids: Tensor, mask: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         x = self.embeddings(ids)
         seen = mask[:, None, None, :].bool()
         for layer in self.encoder["layer"]:
             x = layer(x, seen)
         x = self.dropout(x)
-        return self.mark_head(x), self.case_head(x)
+        return self.mark_head(x), self.case_head(x), self.cut_head(x).squeeze(-1)
 
 
 def from_gector(weights: Path, dropout: float) -> PunctNet:
-    """The net started from dragonSwing/vibert-capu: its encoder, and the rows of its one head that fit each head."""
+    """The net started from dragonSwing/vibert-capu: its encoder, and the rows of its one head that fit the marks and
+    the cases; it knows nothing of cuts."""
     state = torch.load(weights, map_location="cpu", mmap=True, weights_only=True)
     net = PunctNet(state["bert.embeddings.word_embeddings.weight"].shape[0], dropout)
     body = {k.removeprefix("bert."): v for k, v in state.items() if k.startswith("bert.")}
     kept = {k: v for k, v in body.items() if "pooler" not in k and "position_ids" not in k}
     missing, unexpected = net.load_state_dict(kept, strict=False)
-    if unexpected or {m.split(".")[0] for m in missing} != {"mark_head", "case_head"}:
+    if unexpected or {m.split(".")[0] for m in missing} != {"mark_head", "case_head", "cut_head"}:
         raise ValueError(f"{weights}: not the pinned checkpoint, missing {missing[:4]}, unexpected {unexpected[:4]}")
     with torch.no_grad():
         for head, rows in ((net.mark_head, MARK_ROWS), (net.case_head, CASE_ROWS)):

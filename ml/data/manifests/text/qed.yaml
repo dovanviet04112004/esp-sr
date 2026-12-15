@@ -1,0 +1,11 @@
+name: qed
+source_url: https://opus.nlpl.eu/QED-v2.0a.php
+release: OPUS QED v2.0a, Vietnamese subtitles of educational videos made on AMARA, one XML a video, with each cue's times
+downloaded: 2026-12-15
+license: the corpus is made public for research purpose only (QCRI); the owner takes every licence for the web's subtitles (15/12)
+files:
+  - {name: vi.zip, sha256: 8ebb2cbf986465097a8397f35daa3a712e6c25d69d96ab6b18b8872bc7db05b6, url: 'https://object.pouta.csc.fi/OPUS-QED/v2.0a/raw/vi.zip'}
+consumed_by: [punct]
+notes: >-
+  Where people end a subtitle cue: what the cue cutter of KEHOACH 3.21 and 10.8 learns from. Most are TED talks, next to
+  lectures. OPUS publishes no checksum, so the sha256 of the first download is recorded here.

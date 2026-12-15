@@ -1,4 +1,4 @@
-"""Marks and capitals of the web's subtitles (KEHOACH 3.21): the labels, the config, the metrics."""
+"""Marks, capitals and cue ends of the web's subtitles (KEHOACH 3.21): the labels, the config, the metrics."""
 
 from __future__ import annotations
 
@@ -12,6 +12,13 @@ BRANCH = "punct"
 MARKS = ("", ",", ".", ":", "?")  # what follows a word
 CASES = ("lower", "capital", "upper")  # how a word is written
 ENDS = (2, 4)  # the MARKS that end a sentence
+UNKNOWN = -100  # a label nobody wrote: neither learned nor scored
+
+
+def closed(marks: list[int]) -> list[int]:
+    """Marks as the service shows them: a recording ends with a full stop where the net says nothing
+    (srpipe.subtitle.cues.finished)."""
+    return [*marks[:-1], marks[-1] or MARKS.index(".")] if marks else []
 
 
 @dataclass
@@ -48,12 +55,13 @@ class Score:
         """One passage's truth and answer, a label a word; a passage opens a sentence."""
         opens, said_opens = True, True
         for want, case, got, got_case in zip(marks, cases, said_marks, said_cases, strict=True):
-            self.by["sentence_end"].add(want in ENDS, got in ENDS)
-            for name, mark in (("comma", 1), ("period", 2), ("colon", 3), ("question", 4)):
-                self.by[name].add(want == mark, got == mark)
+            if want != UNKNOWN:
+                self.by["sentence_end"].add(want in ENDS, got in ENDS)
+                for name, mark in (("comma", 1), ("period", 2), ("colon", 3), ("question", 4)):
+                    self.by[name].add(want == mark, got == mark)
             if not opens:
                 self.by["name"].add(case > 0, got_case > 0 and not said_opens)
-            opens, said_opens = want in ENDS, got in ENDS
+            opens, said_opens = want in ENDS or want == UNKNOWN, got in ENDS
 
     def value(self) -> float:
         """The one number a run is chosen by: the mean F1 of sentence ends, commas, question marks and names."""

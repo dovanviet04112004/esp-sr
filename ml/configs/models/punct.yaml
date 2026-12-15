@@ -1,11 +1,30 @@
-# Marks and capitals of the web's subtitles (KEHOACH 3.21): a Vietnamese BERT over the words the asr service hears, run on
-# the server beside it. python -m srpipe.tasks.punct.data, .train, .export; make punct-*.
+# Marks, capitals and cue ends of the web's subtitles (KEHOACH 3.21): a Vietnamese BERT over the words the asr service
+# hears, run on the server beside it. python -m srpipe.tasks.punct.data, .heard, .train, .export; make punct-*.
 source: text/ted2020/vi.txt.gz     # under raw/: spoken Vietnamese, marked by subtitlers, the talks one after another
 split:                             # data/splits/punct/<version>: blocks of lines, so of whole talks
   version: ted1
   val_share: 0.025
   test_share: 0.05
   gap_lines: 200                   # left out between two blocks: a talk on the border goes to neither
+cues:                              # where people end a subtitle cue: whole documents, held to a subtitler's own limits
+  source: text/qed/QED/raw/vi      # under raw/: one XML a video, with the times of its cues
+  version: qed1                    # data/splits/punct/<version>
+  cues_min: 40                     # of a document kept
+  fit_share: 0.99                  # of its cues within the characters of contracts/subtitle.yaml
+  ms_max: 7500
+  ms_share: 0.98                   # of its cues within ms_max
+  ends_share: 0.2                  # of its cues end a sentence
+  marks_share: 0.03                # of its words end a sentence: a document without marks is not a subtitler's
+  letters_share: 0.15              # of its characters only Vietnamese has: some documents are in English
+  unique_share: 0.9
+  val_docs: 30                     # of the documents no TED block holds; one with a talk of TED's val or test goes with it
+  test_docs: 30
+  seed: 20261215
+  shingle_words: 8                 # two texts that share shared_max of their runs of so many words are the same talk
+  shared_max: 0.05
+heard:                             # marked speech and long speech, heard as the service hears: what a silence says
+  marked: {corpus: lsvsc, clips: 2600, words_min: 8}    # its transcripts carry marks
+  long: {corpus: vlsp, clips: 1000, words_min: 45}      # radio, several sentences a row, no marks
 init:                              # make punct-init: the starting weights and the WordPiece table, pinned, into cache/punct
   weights: {url: 'https://huggingface.co/dragonSwing/vibert-capu/resolve/261c60f2c30b02455dfce21a43c3ef14fc26992c/pytorch_model.bin',
             sha256: d22fc1de03bc10237eafbd7487c04bc4ef6e890ecf3a77aa678e5995bc251bfd}
@@ -24,8 +43,10 @@ train:                             # python -m srpipe.tasks.punct.train; the GPU
   batch: 32                        # windows a step
   words: [12, 64]                  # a window's words, uniform: a short note as well as a long one
   mid_sentence: 0.3                # share of windows that open inside a sentence
+  whole_end: 0.7                   # share that end with one, as a recording does
   noise: 0.04                      # share of words dropped, doubled or swapped, as the recogniser errs
-  steps: 13000                     # about four passes over train
+  steps: 19000                     # over two passes over the marked lines, four over the cues
+  cuts_share: 0.3                  # of the steps read human cues, the rest marked lines
   learning_rate: 2.0e-5
   head_learning_rate: 1.0e-4
   warmup_share: 0.05

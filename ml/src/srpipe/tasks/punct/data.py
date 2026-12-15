@@ -25,11 +25,10 @@ from pathlib import Path
 
 from srpipe.core import screen
 from srpipe.core.config import apply_overrides, data_paths, load_yaml
-from srpipe.generated import subtitle as rules
 from srpipe.lang.normalize import LangError, normalize
+from srpipe.subtitle.punct import COMPOUNDS
 from srpipe.tasks import punct
 
-COMPOUNDS = "compounds.txt"
 QUOTES = re.compile("[\"'\u201c\u201d\u2018\u2019()\\[\\]{}«»*]")
 DASHES = "-\u2013\u2014"
 ASIDE = re.compile(r"\([^)]*\)|\[[^\]]*\]")  # (Laughter), [a translator's note]
@@ -71,9 +70,19 @@ def labelled(text: str) -> Line:
     return out
 
 
+def settled(lines: list[Line]) -> list[Line]:
+    """The lines, the last mark UNKNOWN where a line has none and the next opens with a capital: the subtitler left a
+    full stop out, and learned as no mark it teaches the net to leave them out."""
+    said = [line for line in lines if line.words]
+    for line, after in pairwise(said):
+        if line.marks[-1] == 0 and after.cases[0]:
+            line.marks[-1] = punct.UNKNOWN
+    return lines
+
+
 def lines_of(source: Path) -> list[Line]:
     with gzip.open(source, "rt", encoding="utf-8") as f:
-        return [labelled(text) for text in f]
+        return settled([labelled(text) for text in f])
 
 
 def blocks(count: int, spec: dict) -> dict[str, tuple[int, int]]:
@@ -94,9 +103,8 @@ def transcripts(paths: dict, kinds: list[str]) -> Iterator[list[str]]:
 
 def compounds(lines: list[Line], heard: Iterable[list[str]], spec: dict) -> list[tuple[str, str]]:
     """Pairs of neighbouring words, unmarked between where marks are known, that come together far more often than
-    apart; a pair with a word the break rules already bind is left to them."""
+    apart."""
     single, pair, total = Counter(), Counter(), 0
-    bound = rules.WORDS_BIND_NEXT | rules.WORDS_BIND_PREV
     for line in lines:
         single.update(line.words)
         total += len(line.words)
@@ -107,7 +115,7 @@ def compounds(lines: list[Line], heard: Iterable[list[str]], spec: dict) -> list
         pair.update(pairwise(words))
     out = []
     for (a, b), seen in pair.items():
-        if seen < spec["count_min"] or a in bound or b in bound:
+        if seen < spec["count_min"]:
             continue
         pmi = math.log2(seen * total / (single[a] * single[b]))
         if pmi >= spec["npmi_min"] * -math.log2(seen / total):
@@ -168,9 +176,10 @@ def notes(cfg: dict, source: Path, cut: dict, words: dict, pairs: int, out: Path
 
 Phụ đề TED tiếng Việt, mỗi dòng một câu, các bài nói nối nhau theo thứ tự trong `raw/{cfg["source"]}`. Mỗi vai một
 khối dòng liền nhau, cách nhau {gap} dòng không vai nào nhận, nên một bài nói không bao giờ nằm ở hai vai
-(KẾ HOẠCH §3.21). `blocks.json` giữ khoảng dòng. Chữ đã gán nhãn, {spec["passages"]} đoạn thử (seed {spec["seed"]}) và
-{pairs} từ ghép, đếm trên `train` và lời các kho tiếng nói của repo, ở `processed/punct/{version}/`, dựng lại bằng
-`make punct-split`.
+(KẾ HOẠCH §3.21). `blocks.json` giữ khoảng dòng. Dòng không có dấu kết câu mà dòng sau viết hoa là chỗ người dịch
+quên chấm: dấu của từ cuối để không rõ ({punct.UNKNOWN}), không học, không chấm. Chữ đã gán nhãn, {spec["passages"]}
+đoạn thử (seed {spec["seed"]}) và {pairs} từ ghép, đếm trên `train` và lời các kho tiếng nói của repo, ở
+`processed/punct/{version}/`, dựng lại bằng `make punct-split`.
 
 """
     return text + "\n".join(roles) + "\n\n" + "".join(f"- {name}: {digest}\n" for name, digest in sha.items())
