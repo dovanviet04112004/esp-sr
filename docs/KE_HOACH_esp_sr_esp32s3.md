@@ -3439,26 +3439,29 @@ Thời gian và lịch sử:
 
 Mọi số của mục này nằm ở `contracts/sensing.yaml` mục `nav`, sinh ra `gen_sensing.h`; `srpipe.dsp.nav` đọc thẳng file ấy.
 
-### 3.21 Dấu câu và viết hoa của phụ đề
+### 3.21 Dấu câu, viết hoa và chỗ cắt của phụ đề
 
-Chữ của service `asr` là chữ thường không dấu (§10.8). Câu phụ đề cần dấu để biết chỗ hết câu và để đọc được, cần viết hoa đầu
-câu và tên riêng. Model này chạy ở máy chủ, cạnh Zipformer trong service `asr`, trên CPU; nó không lên board và không có hàng
-nào ở `models.lock.json`.
+Chữ của service `asr` là chữ thường không dấu (§10.8). Câu phụ đề cần dấu để đọc được, cần viết hoa đầu câu và tên riêng, và cần
+cắt ở chỗ một người làm phụ đề sẽ cắt. Một mạng trả lời cả ba trong một lượt. Nó chạy ở máy chủ, cạnh Zipformer trong service
+`asr`, trên CPU; nó không lên board và không có hàng nào ở `models.lock.json`.
 
 | | Chốt |
 |---|---|
 | Đầu vào | từ của cả lời, chữ thường, cửa sổ `window_words` từ gối nhau; mỗi từ tách thành mảnh WordPiece |
-| Mạng | BERT tiếng Việt `FPTAI/vibert-base-cased` (12 lớp, 768, 38 168 mảnh); mảnh đầu của mỗi từ qua hai đầu phân loại |
-| Đầu ra | một lượt, mỗi từ một dấu theo sau (không, `,`, `.`, `:`, `?`) và một kiểu chữ (thường, hoa chữ đầu, hoa cả từ, khác) |
-| Khởi đầu | trọng số `dragonSwing/vibert-capu`, học trên văn viết của web; hai đầu lấy các hàng tương ứng của đầu GECToR của nó |
-| Dữ liệu | phụ đề tiếng Việt của TED (`raw/text/ted2020`): lời nói đã được người chấm câu. Văn viết không giống lời nói: model gốc sai ở cỡ một phần năm số chỗ hết câu và gần nửa số dấu phẩy (`measurements/tts_engines.md` §11) |
-| Split | `punct/ted1`: khối dòng liền nhau, tức trọn bài nói, mỗi vai một khối, khoảng đệm giữa hai vai |
-| Học | cửa sổ qua nhiều câu liền, bỏ dấu và viết hoa; một phần từ đổi hay bỏ, như lỗi của bộ nghe |
-| Thước | F1 chỗ hết câu, F1 từng dấu, F1 tên riêng trên phần thử, so với model gốc; rồi chủ repo đọc trên lời ghi chú thật |
-| Chạy | ONNX int8 động, sha256 và thư mục ở mục `asr_service.punct` của `configs/common/tts.yaml` |
+| Mạng | BERT tiếng Việt `FPTAI/vibert-base-cased` (12 lớp, 768, 38 168 mảnh); mảnh đầu của mỗi từ qua ba đầu ra |
+| Đầu ra | mỗi từ: một dấu theo sau (không, `,`, `.`, `:`, `?`), một kiểu chữ (thường, hoa chữ đầu, hoa cả từ), và log-odds một người kết thúc câu phụ đề sau từ ấy |
+| Khởi đầu | trọng số `dragonSwing/vibert-capu`, học trên văn viết của web; hai đầu dấu và kiểu chữ lấy các hàng tương ứng của đầu GECToR của nó |
+| Dữ liệu của dấu, kiểu chữ | phụ đề tiếng Việt của TED (`raw/text/ted2020`): lời nói đã được người chấm câu. Văn viết không giống lời nói: model gốc sai ở cỡ một phần năm số chỗ hết câu và gần nửa số dấu phẩy (`measurements/tts_engines.md` §11) |
+| Dữ liệu của chỗ cắt | phụ đề người làm của kho QED (`raw/text/qed`), mỗi câu có giờ. Chỉ lấy bản giữ giới hạn của nghề (`cues` của `punct.yaml`): thêm bản cẩu thả thì chỗ cắt học được kém đi (cùng mục đo) |
+| Split | `punct/ted1`: khối dòng liền nhau, tức trọn bài nói, mỗi vai một khối, khoảng đệm giữa hai vai. `punct/qed1`: theo bản phụ đề; bản có lời trùng với phần `val`, `test` của một trong hai split thì không vào `train` |
+| Học | cửa sổ qua nhiều câu liền, bỏ dấu và viết hoa, phần lớn kết thúc trọn câu như một lời nói; một phần từ đổi, lặp hay bỏ, như lỗi của bộ nghe. Chỗ người dịch TED quên dấu chấm cuối dòng thì không học. Mỗi bước một kho, `cuts_share` số bước là QED |
+| Khoảng ngắt giọng | chữ không nói được chỗ người nói dừng. Sau khi học, fit trên LSVSC (tiếng thật, chữ có dấu, nghe bằng chính bộ nghe và phép đo khoảng lặng của service): khoảng lặng sau một từ dài bao nhiêu thì cộng bao nhiêu log-odds cho từng dấu và cho chỗ cắt |
+| Nhịp của câu phụ đề | fit trên câu người cắt: log-odds cộng thêm theo dấu sau từ, theo số ký tự và theo thời lượng kể từ đầu câu (§10.8) |
+| Thước | trên phần thử: F1 chỗ hết câu, từng dấu, tên riêng, so với model gốc; F1 chỗ cắt so với người, mọi chỗ và riêng chỗ bên trong một câu nói, so với cắt theo luật đặt tay; rồi chủ repo đọc trên lời ghi chú thật |
+| Chạy | ONNX int8 động cùng các bảng đã fit ở `meta.json`; thư mục run và sha256 ở mục `asr_service.punct` của `configs/common/tts.yaml` |
 
-Cùng lượt dựng với model là bảng từ ghép của §10.8: các cặp từ liền nhau trong phần học có thông tin tương hỗ trên
-`compound_pmi` và đủ `compound_count` lần.
+Cùng lượt dựng với model là bảng từ ghép của §10.8: các cặp từ liền nhau trong phần học của TED và trong lời các kho tiếng nói
+của repo, đủ `compounds.count_min` lần và có thông tin tương hỗ chuẩn hoá từ `compounds.npmi_min` trở lên.
 
 ---
 ## 4. Cấu trúc repo
@@ -3549,7 +3552,7 @@ contracts/
 │                                  #   theo loại board (§10.6, Tính năng của board)
 ├── vision.yaml                    # ảnh của board C (§3.19): lệnh ảnh, camera, detect, kiểm ảnh, lời ghi chú, thẻ, giờ, khúc
 ├── sensing.yaml                   # cảm biến và định vị của board C (§3.19, §3.20): GPS, hồng ngoại, nhịp up/sensors, nav
-├── subtitle.yaml                  # chuẩn phụ đề của web (§10.8): dòng, tốc độ đọc, thời lượng, luật cắt câu
+├── subtitle.yaml                  # chuẩn phụ đề của web (§10.8): dòng, tốc độ đọc, thời lượng, quãng im, dáng hai dòng
 ├── schema/                        # JSON Schema — viết một lần, sinh ra C và Python
 │   ├── status.schema.json         #   online/offline, kèm LWT
 │   ├── hardware.schema.json       #   linh kiện, chân và driver lên được không, mỗi lần nối (§10.6)
@@ -3739,8 +3742,9 @@ ml/
 │   │   │                              #   bản GPS; emit_golden.py → contracts/golden/nav/
 │   │   └── emit_golden.py             # → contracts/golden/{spec,afe}/…
 │   ├── lang/{normalize.py, g2p.py, lexicon.py, emit_golden.py}        # ★ lang_vi
-│   ├── subtitle/{tokens.py, punct.py, pauses.py, cues.py}             # phụ đề ở máy chủ (§3.21, §10.8): mảnh WordPiece,
-│   │                                  #   dấu và viết hoa bằng ONNX, khoảng lặng trên tiếng, cắt câu; service asr dùng lại
+│   ├── subtitle/{tokens.py, punct.py, pauses.py, cues.py, transcript.py}   # phụ đề ở máy chủ (§3.21, §10.8): mảnh
+│   │                                  #   WordPiece, dấu, viết hoa và điểm cắt bằng ONNX, khoảng lặng trên tiếng, cắt
+│   │                                  #   câu, và cả chuỗi từ từ nghe được tới câu phụ đề; service asr dùng lại
 │   │
 │   ├── tasks/                         # ── MÔ HÌNH HỌC, mỗi nhánh một thư mục độc lập ──
 │   │   │   Cùng khuôn: README · model/ · data.py · train.py · eval.py · quant.py · postproc/
@@ -3788,7 +3792,9 @@ ml/
 │   │   │                              #   ngưỡng trên đường chip mô phỏng, giữ bản deploy trong run và khoá hàng,
 │   │   │                              #   use cài lại một biến thể; probe.py bản dò board của một hàng và cả
 │   │   │                              #   chuỗi PCM → điểm; score.py chuẩn hoá, mẫu giọng, điểm, ngưỡng
-│   │   ├── punct/{data.py, model.py, train.py, export.py, eval.py}   # dấu câu và viết hoa của phụ đề (§3.21), chạy ở máy chủ
+│   │   ├── punct/{data.py, heard.py, model.py, train.py, habits.py, export.py}   # dấu câu, viết hoa, chỗ cắt của phụ đề (§3.21), chạy
+│   │   │                              #   ở máy chủ: heard.py nghe LSVSC bằng bộ nghe của service, habits.py fit khoảng
+│   │   │                              #   ngắt và nhịp câu phụ đề
 │   │   ├── pitch/{model.py, quant.py, probe.py, postproc/decode.py ★}   # SwiftF0 lên chip §3.11: model.py
 │   │   │                              #   CNN của SwiftF0 viết lại bằng torch, nạp trọng số từ ONNX; quant.py lệnh
 │   │   │                              #   con import nhập model.onnx theo bản ghim thành một run, ptq dựng thang
@@ -4688,7 +4694,7 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | Ngưỡng vận hành (`wake`, từ chối lệnh, gain sàn) | NVS `kws/*`, `afe/*`; `afe/*` gieo từ `contracts/afe.yaml`, `kws/*` từ header ảnh, ảnh không mang thì từ `Kconfig` của `svc_listen` | `SET_CONFIG` qua MQTT |
 | URL broker, máy nhận luồng, credential | NVS `device/*`, giá trị lùi ở `Kconfig` | `sys_storage` |
 | Đường dẫn dữ liệu | `ml/configs/common/paths.yaml` | nạp config |
-| Chuẩn phụ đề: ký tự mỗi dòng, số dòng, tốc độ đọc, thời lượng, khoảng hở, luật cắt câu | `contracts/subtitle.yaml` | `srpipe.generated.subtitle` · `subtitle.ts` của web |
+| Chuẩn phụ đề: ký tự mỗi dòng, số dòng, tốc độ đọc, thời lượng, khoảng hở, quãng im luôn cắt | `contracts/subtitle.yaml` | `srpipe.generated.subtitle` · `subtitle.ts` của web |
 | Siêu tham số | `ml/configs/**/*.yaml` | nạp config |
 | Số hiệu firmware | `PROJECT_VER` trong `firmware/CMakeLists.txt` | `esp_app_get_description()` |
 | Biến môi trường `host/`, `deploy/` | `.env.example` của từng khối | nạp lúc khởi động, thiếu là chết ngay |
@@ -4820,6 +4826,7 @@ frontend/
 ├── lib/auth.ts                       # phiên: access token chỉ trong bộ nhớ, cookie làm mới mở lại phiên khi tải trang
 ├── lib/history.ts                    # gác nút Back theo đăng nhập, gấp lịch sử của tab khi đăng xuất
 ├── lib/url-state.ts                  # tìm, lọc, sắp của một danh sách nằm trên đường dẫn (§10.12)
+├── lib/subtitles.ts                  # giờ hiện của câu phụ đề, từ đang nói, tệp .srt và .vtt, từ bản ghi có mốc giây (§10.8)
 ├── lib/zip-check.ts                  # đọc mục lục và bảng chữ của zip kho ngay trong trình duyệt, kiểm trước khi tải (§10.9)
 ├── components/
 │   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
@@ -4843,7 +4850,8 @@ frontend/
 │   ├── speakers/speaker-panel.tsx    # một người thu: giọng, phiếu, board, mẫu, sửa, xoá giọng; ở trang của họ và ở hộp mở tại chỗ
 │   ├── devices/board-page-card.tsx   # thẻ Trang của board: địa chỉ, mật khẩu cài đặt, đổi mật khẩu (§10.7)
 │   ├── devices/board-settings-card.tsx   # thẻ Cài đặt board từ xa: âm lượng, Wi-Fi, cho chủ và quản trị (§10.6)
-│   ├── recording/transcript.tsx      # phụ đề có mốc giây theo máy phát: đoạn đang phát sáng, bấm để tua, sửa (§10.8)
+│   ├── recording/{player.tsx, subtitles.tsx, transcript.tsx}   # trình phát của một bản thu: máy phát, thanh thời gian, phím;
+│   │                                 #   phụ đề trên ảnh và danh sách câu; hộp sửa phụ đề (§10.8)
 │   ├── recording/recording-tabs.tsx   # đầu chung của các trang Thu mẫu: tiêu đề, Giao thu, tab gạch chân có số (§10.12)
 │   ├── samples/{shared.tsx, sample-list.tsx}   # kiểu, nhãn của mẫu, người nói, câu;
 │   │                                 #   danh sách mẫu của hai tab Mẫu, nghe tại chỗ, nhận hay bỏ (§10.7, §10.8)
@@ -6539,26 +6547,31 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   - WAV cắt thành khúc tối đa `asr_service.chunk_s` ở khung lặng nhất gần mỗi chỗ cắt, mỗi khúc giải mã riêng.
   - Mốc từ: từ bắt đầu lúc token đầu của nó. Khoảng lặng giữa hai từ đo trên chính WAV: đoạn dài nhất giữa hai lúc bắt đầu
     mà mức tiếng ở dưới nền của lời (`srpipe.subtitle.pauses`); từ hết ở đầu khoảng ấy. Căn (dưới) thay các mốc này.
-  - Dấu và viết hoa: model §3.21 đọc cả lời, cho mỗi từ một dấu theo sau (không, phẩy, chấm, hai chấm, hỏi) và một kiểu chữ.
-    Từ trong bản ghi là từ như hiển thị, có dấu và viết hoa, nên các từ của một câu nối lại đúng là câu ấy.
+  - Dấu và viết hoa: model §3.21 đọc cả lời cùng khoảng lặng sau mỗi từ, cho mỗi từ một dấu theo sau (không, phẩy, chấm, hai
+    chấm, hỏi) và một kiểu chữ. Từ trong bản ghi là từ như hiển thị, có dấu và viết hoa, nên các từ của một câu nối lại đúng
+    là câu ấy.
   - `segments` là **câu phụ đề** (dưới), không phải dòng cắt theo số từ.
 - **`align`** chạy bộ căn của §3.11 (mục `align` của `tts.yaml`: Montreal Forced Aligner, `vietnamese_mfa` 3.0.0, đúng image và
   model `make spans` dùng, model chép từ cache của nó): cả bản ghi và chữ của từng dòng vào, chuẩn hoá bằng chính
   `srpipe.lang.normalize`, căn một lần, mốc từng từ ra theo dòng.
-- **Câu phụ đề** (chủ repo 15/12: chuẩn như phụ đề chuyên nghiệp). Số ở `contracts/subtitle.yaml`, theo hướng dẫn phụ đề
+- **Câu phụ đề** (chủ repo 15/12: chuẩn như phụ đề chuyên nghiệp). Giới hạn ở `contracts/subtitle.yaml`, theo hướng dẫn phụ đề
   tiếng Việt của Netflix: mỗi câu tối đa 2 dòng, mỗi dòng 42 ký tự, 17 ký tự mỗi giây, hiện từ 5/6 tới 7 giây.
-  - Chỗ cắt chọn cho cả lời một lần bằng quy hoạch động (`srpipe.subtitle.cues`), không cắt tham lam từng câu: mỗi chỗ có thể
-    cắt có điểm, mỗi câu có giá theo độ dài, thời lượng và tốc độ đọc, và cách chia có tổng tốt nhất thắng.
-  - Thứ tự ưu tiên của chỗ cắt: sau dấu kết câu; sau dấu phẩy, hai chấm; ở khoảng lặng dài; trước liên từ, giới từ. Khoảng lặng
-    từ `pause_cut_ms` thì luôn cắt: câu không treo qua một quãng im.
-  - Không cắt giữa tên riêng (các từ viết hoa liền nhau), giữa từ ghép, sau từ gắn với từ sau nó ("của", "những", "rất"), hay
-    trước từ gắn với từ trước nó ("này", "ạ", "rồi"). Từ ghép là cặp từ hay đi liền nhau trong kho chữ của phụ đề, bảng dựng
-    cùng model §3.21; chúng nối bằng dấu cách không ngắt (U+00A0) trong chữ của câu, để trình duyệt cũng không ngắt dòng
-    giữa chúng. Chữ cả bản ghi (`text`) dùng dấu cách thường, vì ô tìm so chữ ấy.
-  - Thước: so chỗ cắt với phụ đề TED người làm trên phần thử của §3.21, cùng tỉ lệ câu giữ đủ mọi giới hạn.
+  - **Cắt như người.** Cắt sau một từ có xác suất `σ(s)`, với `s` là tổng log-odds học ở §3.21: điểm cắt của mạng, dấu sau từ,
+    khoảng lặng sau từ, số ký tự và thời lượng kể từ đầu câu. Cách chia có xác suất lớn nhất trong mọi cách giữ giới hạn
+    thắng, tìm cho cả lời một lần bằng quy hoạch động (`srpipe.subtitle.cues`), không cắt tham lam từng câu.
+  - Khoảng lặng từ `cut.pause_ms` thì luôn cắt: câu không treo qua một quãng im. Từ trước quãng ấy mà không có dấu nào thì
+    mang `…`, và lời hết mà không dấu thì mang dấu chấm.
+  - Không cắt giữa tên riêng (các từ viết hoa liền nhau) hay giữa từ ghép của §3.21, trừ khi không còn cách nào giữ giới hạn.
+    Chúng nối bằng dấu cách không ngắt (U+00A0) trong chữ của câu, để trình duyệt cũng không ngắt dòng giữa chúng. Chữ cả
+    bản ghi (`text`) dùng dấu cách thường, vì ô tìm so chữ ấy.
+  - Câu dài hơn một dòng xuống dòng ở chỗ người hay cắt nhất mà hai dòng vẫn cân: cùng điểm ở trên, cộng giá của dòng trên
+    dài hơn dòng dưới và của dòng trên chỉ có một hai từ.
+  - Thước: F1 chỗ cắt so với phụ đề người làm trên phần thử của `punct/qed1`, và tỉ lệ câu giữ đủ mọi giới hạn.
 - **Xem phụ đề** (chủ repo 15/12), chung cho lời ghi chú và mẫu thu:
-  - Phụ đề chạy trên ảnh khi phát, như xem phim: tối đa 2 dòng cân nhau, chữ trắng trên nền tối mờ, từ đang nói nổi lên; tắt
-    được. Câu hiện từ lúc từ đầu bắt đầu tới `lead_out_ms` sau từ cuối, không đè câu sau, ít nhất 5/6 giây.
+  - Phụ đề chạy trên ảnh khi phát, như xem phim: tối đa 2 dòng cân nhau, chữ trắng trên nền tối mờ, tắt được. Câu hiện từ lúc
+    từ đầu bắt đầu tới `cue.hold_ms` sau từ cuối, không đè câu sau, ít nhất 5/6 giây.
+  - Nói tới từ nào thì từ ấy **đậm và đổi màu**, không gạch chân (chủ repo 15/12), ở cả phụ đề trên ảnh lẫn danh sách câu. Chữ
+    đậm không được làm dòng chữ xê dịch: bề rộng của từ giữ nguyên.
   - Trình phát của web: phát, dừng, lùi và tới 5 giây, câu trước và câu sau, tốc độ 0,75 tới 2 lần, thanh thời gian có vạch đầu
     câu. Phím: cách hoặc K phát và dừng, J và L lùi, tới 5 giây, `,` và `.` câu trước, câu sau; ←/→ vẫn sang lần chụp khác.
   - Danh sách câu: mốc giờ và chữ, câu đang nói nổi lên và tự cuộn vào giữa ô, bấm một câu thì phát từ đó.
@@ -6580,10 +6593,14 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   nghe. Mẫu có câu mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api` gửi câu mẫu và tiếng sang `align`, `source`
   thành `PHRASE`.
   Lời ghi chú không có câu mẫu giữ chữ của `asr` tới khi người sửa.
-- **Người sửa.** Khung xem của Nhật ký và trang một mẫu phát tiếng cùng phụ đề: đoạn đang phát sáng lên, bấm một đoạn thì
-  tua tới đó. `ADMIN`, `ENGINEER` sửa chữ từng dòng trong một hộp; lưu thì `api` gửi cả bản ghi và chữ mọi dòng sang
-  `align`, mốc mới thay mốc cũ, `source` thành `PERSON`; `align` từ chối thì không lưu gì (`ALIGN_FAILED`), vì chữ ấy không
-  khớp tiếng. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
+- **Người sửa.** `ADMIN`, `ENGINEER` sửa phụ đề trong một hộp, mỗi câu một ô: sửa chữ và chỗ xuống dòng, tách câu ở con trỏ,
+  gộp với câu sau; mỗi dòng hiện số ký tự trên 42. Lưu thì `api` gửi cả bản ghi và chữ mọi câu sang `align`, mốc của câu lấy
+  từ từ đầu tới từ cuối của nó, `source` thành `PERSON`; số câu đổi được. `align` từ chối thì không lưu gì (`ALIGN_FAILED`),
+  vì chữ ấy không khớp tiếng. Mỗi lần sửa một dòng kiểm toán `transcript.edit`.
+- **Nghe lại một lời ghi chú** (`POST /captures/:id/transcript`, `ADMIN`, `ENGINEER`): nút Làm lại phụ đề của khung xem, khi
+  bộ nghe đã đổi hay chữ sai quá nhiều. Việc nghe vào hàng `transcribe` như lời ghi chú mới; chữ cũ giữ tới khi chữ mới về,
+  kể cả chữ người đã sửa, nên nút hỏi trước khi bỏ bản `PERSON`. Một dòng kiểm toán `transcript.again`. Không có đường nào
+  tự nghe lại mọi lời ghi chú cũ.
 - **Vào tập học.** Mẫu của phiên thu vào tập học qua `Dataset` (§10.9); lời ghi chú của Nhật ký vào qua Nhập kho, đóng gói
   ngay ở trang Nhật ký (§10.9 Đóng gói ghi chú, chủ repo 07/12). Chỉ bản thu có phiếu đồng ý còn hiệu lực cho vai nó nhận
   được chọn (§1.4). Nhãn của mẫu `ACCEPTED` là câu mẫu (`PHRASE`), hay chữ người đã sửa
