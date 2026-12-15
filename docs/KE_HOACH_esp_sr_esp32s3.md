@@ -4005,8 +4005,10 @@ chuỗi). Chuỗi còn khai mô hình nó học (khoá của `contracts/models.l
 nhận `DATASET=<thư mục>` của một dataset web đã đóng băng: `worker` chép dataset ấy xuống `raw/app/` trước khi chạy nó,
 và `api` chỉ tạo job ấy từ trang dataset (§10.9). Lệnh khai `"datasets": true` (`app-join`) nhận `APP=<thư mục>,…` của
 nhiều dataset, `worker` chép hết rồi mới chạy; bước của nó khai `"app": true`, đứng đầu chuỗi, và `api` bỏ bước ấy khi
-không dataset nào được bật cho mô hình (§10.9). Dữ liệu học của chuỗi khai thêm `split_keys`, mọi khoá config trỏ split
-mà các bước sau đọc, và với `wake` khoá giữ từ đánh thức (`word`), để `api` biết chụp dataset nào.
+không dataset nào được bật cho mô hình (§10.9). Lệnh khai `"resumes": "<file trong run>"` (`ctc-train`, `ns-train`) bị dừng thì lưu
+trạng thái vào file ấy và học tiếp bằng `RESUME=<run>`; `worker` dùng nó khi phải trả job về hàng (§10.13). Dữ liệu học
+của chuỗi khai thêm `split_keys`, mọi khoá config trỏ split mà các bước sau đọc, và với `wake` khoá giữ từ đánh thức
+(`word`), để `api` biết chụp dataset nào.
 Chuỗi bắt đầu từ dựng đặc trưng, không từ cắt split: `splits` đổi split đã commit (§1.3), nên nó là một lệnh lẻ
 có chủ đích. Test của danh mục kiểm thêm mỗi bước là lệnh của danh mục và luật ra trước nhận, đối chứng âm là một bước
 không có trong danh mục.
@@ -4633,7 +4635,8 @@ chỉ in `up/speakers`. File danh sách mang tên người thật nên để ngo
 deploy/
 ├── docker-compose.yml             # emqx/emqx:6.3.1, container sr-emqx: 1883 ra LAN, dashboard 127.0.0.1:18084;
 │                                  #   cùng file mang hệ web của §10.13: profile web (traefik, web, api, postgres,
-│                                  #   redis, minio), profile cpu và gpu (asr, worker)
+│                                  #   redis, minio), profile cpu (asr, align)
+├── worker.yml                     # worker trong container, tệp riêng để máy GPU không cần secret nào của web (§10.13)
 ├── .env.example                   # EMQX_NODE_COOKIE, EMQX_DASHBOARD_PASSWORD, và biến của hệ web — giá trị giả
 ├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; HTTP ở :80, HTTPS ở :443
 │                                  #   bằng certs/web/ (§10.14)
@@ -4907,11 +4910,13 @@ frontend/
 
 ```
 worker/
-├── Dockerfile                        # cuda runtime + uv; uv sync --frozen theo ml/uv.lock; profile cpu dùng base CPU;
-│                                     #   chỉ dựng ở máy chủ: máy phát triển chạy `make worker` ngoài Docker, trong tmux
+├── Dockerfile                        # môi trường của mọi lệnh học, không có code: Ubuntu 24.04, python, make, git, và venv
+│                                     #   theo ml/uv.lock, worker/uv.lock, host/uv.lock; repo gắn vào lúc chạy (§10.13)
+├── uv.sh                             # `uv` của image: mỗi dự án chạy trên venv của nó trong image, không cài gì lúc chạy
 ├── pyproject.toml  ├── uv.lock       # phụ thuộc path: ../ml (srpipe), ../host (srhost)
 ├── src/srworker/
-│   ├── __main__.py                   # vòng chính: báo máy, nhận job, chạy, nghỉ; SIGINT dừng êm sau job đang chạy
+│   ├── __main__.py                   # vòng chính: báo máy, nhận job, chạy, nghỉ; SIGINT dừng sau job đang chạy; SIGINT
+│   │                                 #   lần hai hay SIGTERM trả job về hàng rồi dừng; repo sang commit khác thì tự chạy lại
 │   ├── config.py                     # ★ chỗ DUY NHẤT đọc biến môi trường của worker/
 │   ├── catalog.py                    # danh mục lệnh và chuỗi: server_goals.json cộng mô tả `##` của Makefile
 │   ├── jobs.py                       # nhận job bằng SELECT … FOR UPDATE SKIP LOCKED, chạy, ghi trạng thái; bước chuỗi
@@ -5986,7 +5991,7 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
 | `emqx` | emqx/emqx:6.3.1 (đang có, §4.7) | 1883 ra LAN | broker | không |
 | `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành câu phụ đề có dấu, có mốc giây cho mẫu và lời ghi chú (§10.8) | CPU, model nghe int8 34 MB cộng model dấu câu int8 (§3.21), ở cả máy chủ lẫn demo |
 | `align` | dựng từ `worker/align/` | 8000 nội bộ | căn chữ đã biết vào tiếng: câu mẫu, chữ người sửa (§10.8) | không |
-| `worker` | dựng từ `worker/` | — | chạy job: dựng dữ liệu, học, lượng tử, chấm, đóng ảnh | profile `gpu` hay `cpu` |
+| `worker` | dựng từ `worker/`, compose riêng `deploy/worker.yml` (§10.13) | — | chạy job: dựng dữ liệu, học, lượng tử, chấm, đóng ảnh | có; ở cùng máy với web hay ở một máy GPU riêng |
 
 **Ai giữ cơ sở dữ liệu.** Chỉ `api` ghi các bảng nghiệp vụ. `worker` chỉ đọc job của nó và ghi đúng các cột trạng thái,
 tiến độ và kết quả của job ấy, qua một tài khoản Postgres chỉ có quyền trên bảng job; file kết quả nó đưa vào MinIO và
@@ -6797,6 +6802,12 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   người nhập trên trang chuỗi; nhập sẵn lúc tạo thì chuỗi chạy thẳng tới `.espdl`. Một bước lỗi hay bị huỷ thì các bước
   sau thành `CANCELLED` (`CHAIN_STOPPED`) và chuỗi dừng. **Chạy lại từ bước hỏng** tạo chuỗi mới gồm bước ấy và các bước
   sau, ghim cùng máy, mang theo run đã có: PTQ lỗi không bắt học lại mấy giờ.
+- **Bị dừng thì làm tiếp, tự hỏng thì làm lại.** Bước dựng dữ liệu luôn làm tiếp từ các shard đã xong. Lệnh học khai
+  `resumes` (§4.4.2) lưu trạng thái trong run của nó ở mỗi lần chấm và khi bị dừng; `worker` ghi run ấy vào
+  `Job.resumeFrom` ở mỗi nhịp báo sống, nên máy chết đột ngột web vẫn biết. Chạy lại một job hay một chuỗi bị huỷ hoặc
+  mất máy thì bước ấy học tiếp từ đó và ra cùng trọng số với một lượt không đứt (§4.4.2 luật 4); bước tự hỏng thì
+  `worker` xoá `resumeFrom`, chạy lại là từ đầu, vì học tiếp từ đúng chỗ ấy sẽ hỏng y như cũ. Run không còn trên máy
+  nhận job thì học từ đầu và nhật ký nói vậy.
 - **Người dùng nghĩ theo mô hình, không theo lệnh; chuỗi cố định** (chủ repo 04/12, gọn lại 08/12): trang Huấn luyện là
   mỗi mô hình một khối mang tên tiếng Việt của nó (Lệnh, Từ đánh thức, Nhận diện vật thể; không hiện tên chuỗi trần) và
   ba cột — bản đang trên board (ngày học, hàng int8; với `detect` thêm gói, số lớp và mAP int8 trên val đọc từ
@@ -6868,7 +6879,7 @@ chữ được, và bản thu vào được tập học như một kho tải v�
 - **Vòng của sản phẩm** (thu mẫu → kiểm → học → nạp lại) dựng trên các bước trên. Lệnh mới là chữ nên thêm lệnh chỉ cần
   gửi bộ lệnh mới; mẫu của người dùng trước hết dùng để kiểm và chỉnh ngưỡng; học lại theo một người chỉ làm khi số đo
   cho thấy chỉnh ngưỡng không đủ.
-- **GPU hay CPU.** Mỗi lệnh trong danh mục khai có cần GPU không. `worker` chạy ở profile `gpu` nhận mọi job; profile `cpu`
+- **GPU hay CPU.** Mỗi lệnh trong danh mục khai có cần GPU không. `worker` khai `WORKER_GPU=true` nhận mọi job; không thì
   chỉ nhận job không cần GPU. Máy chủ CadPro (`docs/TRIEN_KHAI_HUAN_LUYEN.md`) có thể thành một nơi chạy nữa sau này, qua
   API "Chạy code" của họ.
 
@@ -7461,18 +7472,38 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 
 ### 10.13 Docker: từ máy phát triển sang máy chủ công ty
 
-- **Một `docker-compose.yml`, ba profile.** Không profile chỉ có `emqx`, nên `make broker-up` vẫn chỉ bật broker cho
-  bàn thử. `web`: `traefik`, `web`, `api`, `postgres`, `redis`, `minio`. `cpu`: thêm `asr` và `worker` chạy CPU. `gpu`:
-  thêm `asr` và `worker` bản GPU (`deploy.resources.reservations.devices` của NVIDIA). Demo trên máy phát triển chạy `cpu` hay `gpu` qua Docker Desktop với WSL2; máy chủ công ty chạy `gpu`.
-- **Image `worker` dựng từ chính repo** ở một commit: `uv sync --frozen` theo `ml/uv.lock` (đủ extra mà danh mục lệnh
-  cần), nên job chạy đúng code và đúng thư viện của commit ấy. Image `asr` mang model ASR đã tải sẵn: máy chủ không gọi
-  mạng ngoài.
-- **Volume.** `pgdata`, `minio-data`, `emqx-data`, và `/data` gắn vào `worker` (kho dữ liệu và `ml/artifacts`).
+- **Hai tệp compose, vì có thể là hai máy** (chủ repo 15/12). `docker-compose.yml` là máy web: không profile chỉ có `emqx`,
+  nên `make broker-up` vẫn chỉ bật broker cho bàn thử; `web`: `traefik`, `web`, `api`, `postgres`, `redis`, `minio`; `cpu`:
+  `asr` và `align`, không cần GPU (§3.21). `worker.yml` là máy GPU: chỉ `worker`, đọc riêng `worker/.env`, nên máy ấy không giữ
+  secret nào của web và tắt đi thì web, board, phụ đề vẫn chạy, job nằm chờ. Một máy thì chạy cả hai: `make web-up`,
+  `make speech-up`, `make worker-up`. Image `asr` mang model ASR đã tải sẵn: máy chủ không gọi mạng ngoài.
+- **Image `worker` là môi trường, không phải code.** Nó có thư viện của ba khoá `ml/uv.lock` (mọi extra), `worker/uv.lock`,
+  `host/uv.lock` trên Ubuntu 24.04 và python của nó, tức cùng glibc với máy phát triển, để bản soi gương ra cùng từng bit
+  (§4.4.2 luật 5). Repo gắn vào lúc chạy, vì job đọc và ghi chính cây ấy: trọng số model đang dùng ở `firmware/models/` và
+  run ở `ml/artifacts/` không nằm trong git, bước deploy sửa khoá model rồi bước sau mới đóng ảnh; đóng code vào image thì
+  mỗi lần dựng lại là mất chúng. Repo và kho dữ liệu nằm ở đúng đường dẫn của máy, `worker` chạy bằng đúng người dùng của
+  máy, nên `RUN=` của một chuỗi, `ml/.env` và tệp job ghi ra đọc như nhau trong và ngoài container.
+- **Cập nhật `worker`.** Code: `git pull` là đủ, `worker` thấy repo sang commit khác thì tự chạy lại ở lần nghỉ kế tiếp,
+  không bao giờ giữa một job. Thư viện: commit đổi một khoá thì `worker` từ chối nhận job và nói chạy `make worker-up`,
+  lệnh dựng lại image rồi thay container; image mang nhãn là tổng kiểm của các tệp làm nên nó, nên không gì đổi thì lệnh
+  ấy không dựng gì. Commit đổi cả bảng job thì cập nhật máy web trước: `worker` mới gặp bảng cũ sẽ dừng rồi tự bật lại
+  tới khi bảng có cột nó cần. `make worker-up` không cắt ngang một job đang chạy: nó nói tên job rồi dừng, `WAIT=1` thì
+  chờ job xong.
+- **Dừng `worker`.** `make worker-down`, `docker stop` hay SIGTERM: job nhận SIGINT, lưu dở dang và về lại hàng chờ, nên
+  `worker` bật lại là tự làm tiếp (§10.9). Máy chết đột ngột, hay tắt cùng lúc với máy web, thì không kịp trả: job thành
+  mất sau `WORKER_LOST_SECONDS` và người bấm Chạy lại, vẫn làm tiếp như thế. Máy chết không tự chạy lại job vì chính job
+  ấy có thể là thứ đã làm máy chết.
+- **Máy GPU mới** cần Docker, NVIDIA Container Toolkit, git và make: `git clone`, điền `worker/.env` (địa chỉ của máy web nhìn
+  từ máy ấy) và `SRPIPE_DATA_ROOT` của `ml/.env`, chép kho dữ liệu cùng trọng số ở `firmware/models/` và run ở `ml/artifacts/`
+  sang, rồi `make worker-up`. Phía máy web phải mở Postgres và MinIO cho riêng máy ấy, có TLS; hôm nay cả hai chỉ ở loopback.
+- **Đường tới web có thể đứt.** Postgres hay MinIO không trả lời thì job vẫn chạy, `worker` nối lại và gửi nốt nhật ký, kết
+  quả. Im quá `WORKER_LOST_SECONDS` thì web vẫn coi job là mất (§10.9).
+- **Volume.** `pgdata`, `minio-data`, `emqx-data`; `worker` gắn thư mục repo và `SRPIPE_DATA_ROOT` của `ml/.env`.
 - **Cấu hình.** Mọi secret và địa chỉ trong `deploy/.env` (mẫu ở `.env.example`); `api` đọc biến môi trường ở đúng một
   file (`config/env.schema.ts`, zod), `worker` ở `worker/src/srworker/config.py`.
-- **Chuyển máy.** Cùng compose, cùng image. Việc chuyển là: chép `.env` và đổi địa chỉ; `pg_dump` rồi khôi phục;
-  `mc mirror` MinIO; rsync `/data`; đổi profile sang `gpu`. `make web-move-check` kiểm sau khi chuyển: đủ bảng, đủ object
-  theo sha256, `worker` thấy GPU, `asr` trả lời.
+- **Chuyển máy.** Cùng hai tệp compose, cùng image. Máy web: chép `.env` và đổi địa chỉ; `pg_dump` rồi khôi phục; `mc
+  mirror` MinIO; `make web-up`, `make speech-up`. Máy học: như mục Máy GPU mới. `make web-move-check` kiểm sau khi
+  chuyển: đủ bảng, đủ object theo sha256, `worker` thấy GPU, `asr` trả lời.
 - **Dựng image.** Pha demo dựng ở máy (`make web-build`). Pha máy chủ dựng ở CI rồi đẩy lên registry của Gitea, máy chủ
   chỉ kéo về, như face attendance §4.8.
 - **Sao lưu** theo face attendance §9.22 ở bản gọn: mỗi đêm `pg_dump` và `mc mirror` sang ổ khác, giữ 14 ngày, một lần
