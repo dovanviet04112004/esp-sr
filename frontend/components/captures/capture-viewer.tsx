@@ -54,7 +54,7 @@ export function groupsOf(boxes: CaptureRow["boxes"]): ClassGroup[] {
   return [...groups.values()].sort((left, right) => right.best - left.best);
 }
 
-type Noted = Pick<CaptureRow, "id" | "boot" | "captureSeq" | "takenAt" | "noteLink" | "noteMs" | "noteText"> & { transcript?: CaptureDetail["transcript"] };
+type Noted = Pick<CaptureRow, "id" | "boot" | "captureSeq" | "takenAt" | "noteLink" | "noteComing" | "noteMs" | "noteText"> & { transcript?: CaptureDetail["transcript"] };
 
 /** What a note's files are called: when it was said, or its name on the board's card when the board knew no time. */
 function fileNameOf(capture: Noted): string {
@@ -134,7 +134,7 @@ export function NoteBlock({ capture }: { capture: Noted }) {
   return text && !transcript ? (
     <p className="m-0 max-h-60 overflow-y-auto rounded-lg bg-kumo-tint px-3 py-2 leading-relaxed text-pretty">{text}</p>
   ) : (
-    <p className="m-0 text-sm text-kumo-subtle">{transcript ? t("noteTextNone") : t("noteTextPending")}</p>
+    <p className="m-0 text-sm text-kumo-subtle">{capture.noteComing ? t("noteComing") : transcript ? t("noteTextNone") : t("noteTextPending")}</p>
   );
 }
 
@@ -202,7 +202,7 @@ export function CaptureViewer({
     );
   }
 
-  const note = shown.noteLink ? (
+  const note = shown.noteLink || shown.noteComing ? (
     <Part title={t("noteHeading", { seconds: format.number(shown.noteMs / MS_PER_S, { maximumFractionDigits: 1 }) })}>
       <NoteBlock capture={shown} />
     </Part>
@@ -259,7 +259,7 @@ export function CaptureViewer({
                   ) : null}
                 </CaptureStage>
                 <div className="flex items-center justify-between gap-2">
-                  {shown.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : <span />}
+                  {shown.imageLink && shown.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : <span />}
                   {at && total ? <span className="text-sm text-kumo-subtle tabular-nums">{t("viewerAt", { at, total })}</span> : null}
                 </div>
               </div>

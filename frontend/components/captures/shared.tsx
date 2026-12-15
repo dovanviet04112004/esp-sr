@@ -52,7 +52,10 @@ export interface CaptureRow {
   receivedAt: string;
   late: boolean;
   imageLink: string | null;
+  /** The record is in and the picture is not: the board is sending it, or will from its card (KEHOACH 10.6). */
+  imageComing: boolean;
   noteLink: string | null;
+  noteComing: boolean;
   noteMs: number;
   noteText: string | null;
   width: number | null;
@@ -148,13 +151,13 @@ export function classesOf(boxes: CaptureBox[]): string[] {
 }
 
 /** A voice note mark when the capture carries one, and a pill when it came late from the card. */
-export function CapturePills({ row }: { row: Pick<CaptureRow, "noteLink" | "late" | "quality"> }) {
+export function CapturePills({ row }: { row: Pick<CaptureRow, "noteLink" | "noteComing" | "late" | "quality"> }) {
   const t = useTranslations("captures");
   const first = row.quality && !row.quality.ok ? row.quality.reasons[0] : undefined;
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {first ? <StatePill tone="bad">{t("qualityShort", { reason: t(`reason_${first}`) })}</StatePill> : null}
-      {row.noteLink ? (
+      {row.noteLink || row.noteComing ? (
         <span className="inline-flex text-kumo-subtle" title={t("hasNote")}>
           <SpeakerHighIcon size={16} aria-label={t("hasNote")} />
         </span>

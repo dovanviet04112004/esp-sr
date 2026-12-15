@@ -1,6 +1,6 @@
 "use client";
 
-import { ImageBrokenIcon } from "@phosphor-icons/react";
+import { ImageBrokenIcon, ImageIcon } from "@phosphor-icons/react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 
@@ -25,7 +25,7 @@ export function BoxedPicture({
   className,
   children,
 }: {
-  capture: Pick<CaptureRow, "imageLink" | "width" | "height" | "boxes">;
+  capture: Pick<CaptureRow, "imageLink" | "imageComing" | "width" | "height" | "boxes">;
   boxes?: boolean;
   labels?: boolean;
   className?: string;
@@ -37,14 +37,15 @@ export function BoxedPicture({
   const [failed, setFailed] = useState(false);
   const over = children ? <div className="@container pointer-events-none absolute inset-0 overflow-hidden rounded-lg">{children}</div> : null;
   if (!capture.imageLink || failed) {
+    const Icon = capture.imageComing ? ImageIcon : ImageBrokenIcon;
     return (
       <div
         className={cn("relative flex w-full items-center justify-center rounded-lg bg-kumo-tint text-kumo-subtle", className)}
         style={{ aspectRatio: kUpright }}
       >
         <span className="flex flex-col items-center gap-2 px-4 text-center text-sm">
-          <ImageBrokenIcon size={28} aria-hidden />
-          {capture.imageLink ? t("pictureFailed") : t("noPicture")}
+          <Icon size={28} aria-hidden />
+          {capture.imageLink ? t("pictureFailed") : capture.imageComing ? t("pictureComing") : t("noPicture")}
         </span>
         {over}
       </div>

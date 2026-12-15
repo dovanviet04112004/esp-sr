@@ -147,7 +147,7 @@ function CaptureView() {
             <Section
               title={held.noteLink ? t("pictureNoteTitle") : t("pictureTitle")}
               action={
-                held.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : undefined
+                held.imageLink && held.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : undefined
               }
             >
               <NotePlayer capture={held}>
@@ -156,7 +156,7 @@ function CaptureView() {
                     <CaptureStage capture={held} boxes={boxes} room="[--room:21rem]" />
                   </div>
                   <div className="flex min-w-0 flex-col gap-5">
-                    {held.noteLink ? (
+                    {held.noteLink || held.noteComing ? (
                       <div className="flex min-w-0 flex-col gap-2">
                         <span className="font-medium">
                           {t("noteHeading", { seconds: format.number(held.noteMs / MS_PER_S, { maximumFractionDigits: 1 }) })}
