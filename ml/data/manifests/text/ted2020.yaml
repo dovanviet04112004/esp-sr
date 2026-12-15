@@ -1,0 +1,11 @@
+name: ted2020
+source_url: https://opus.nlpl.eu/TED2020-v1.php
+release: OPUS TED2020 v1, Vietnamese subtitles of TED and TEDx talks, one sentence a line, talks in order
+downloaded: 2026-12-15
+license: CC BY-NC-ND 4.0 of TED, as OPUS passes it on
+files:
+  - {name: vi.txt.gz, sha256: a48e2a73a928d4f728152feade227c061e88fb5b1348759c416c88d702a546e2, url: 'https://object.pouta.csc.fi/OPUS-TED2020/v1/mono/vi.txt.gz'}
+consumed_by: [punct]
+notes: >-
+  Spoken Vietnamese, marked and capitalised by TED's volunteer subtitlers: what the subtitles of KEHOACH 3.21 learn
+  from. OPUS publishes no checksum, so the sha256 of the first download is recorded here.

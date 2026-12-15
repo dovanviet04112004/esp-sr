@@ -342,6 +342,22 @@ vad-timing: ## Step 2.1 of KEHOACH 3.14's procedure: the timing row into <run>/i
 vad-same-int8: ## Step 2.4: model.py's network now and at AGAINST, quantised alike, same integers: RUN=<run> [AGAINST=HEAD] [CALIB=kl]
 	$(VAD_QUANT) same-int8 $(RUN) --against $(or $(AGAINST),HEAD) $(if $(CALIB),--calibration $(CALIB))
 
+##@ Subtitles: marks and capitals of the asr service (KEHOACH 3.21)
+
+PUNCT = $(ML_CPU) --extra train python -m srpipe.tasks.punct
+.PHONY: punct-init punct-split punct-train punct-export
+punct-init: ## The pinned starting weights and WordPiece table into cache/punct, checked by sha256 (network, once)
+	$(PUNCT).data init
+
+punct-split: ## data/splits/punct/<version> and its labelled lines, test passages and compounds in processed/punct [SET=]
+	$(PUNCT).data split $(foreach s,$(SET),--set $(s))
+
+punct-train: ## Train the punctuation net on TED's spoken Vietnamese on the GPU into ml/artifacts/punct/runs [SET="key=value ..."]
+	$(ML) --extra train python -m srpipe.tasks.punct.train $(foreach s,$(SET),--set $(s))
+
+punct-export: ## The run as int8 ONNX held to its float on test, beside the pieces and compounds, for the asr service: RUN=<run>
+	$(PUNCT).export $(RUN)
+
 ##@ Detect: YOLO26 from a server's package (KEHOACH 3.18)
 
 DETECT = $(ML) --extra train --extra espdl --extra detect python -m srpipe.tasks.detect

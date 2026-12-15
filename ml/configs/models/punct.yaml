@@ -1,0 +1,42 @@
+# Marks and capitals of the web's subtitles (KEHOACH 3.21): a Vietnamese BERT over the words the asr service hears, run on
+# the server beside it. python -m srpipe.tasks.punct.data, .train, .export; make punct-*.
+source: text/ted2020/vi.txt.gz     # under raw/: spoken Vietnamese, marked by subtitlers, the talks one after another
+split:                             # data/splits/punct/<version>: blocks of lines, so of whole talks
+  version: ted1
+  val_share: 0.025
+  test_share: 0.05
+  gap_lines: 200                   # left out between two blocks: a talk on the border goes to neither
+init:                              # make punct-init: the starting weights and the WordPiece table, pinned, into cache/punct
+  weights: {url: 'https://huggingface.co/dragonSwing/vibert-capu/resolve/261c60f2c30b02455dfce21a43c3ef14fc26992c/pytorch_model.bin',
+            sha256: d22fc1de03bc10237eafbd7487c04bc4ef6e890ecf3a77aa678e5995bc251bfd}
+  vocab: {url: 'https://huggingface.co/FPTAI/vibert-base-cased/resolve/728a91287e4517d9312066a6aa048fadf4e41e91/vocab.txt',
+          sha256: b32ccb4ca8bee5eda7a0f55f7adebaa515be742c9f765151ffefcd29fcb542a1}
+compounds:                         # word pairs a subtitle never divides (KEHOACH 10.8)
+  kinds: [speech]                  # counted on train and on the screened transcripts of these corpora: farm words are rare in TED
+  count_min: 12
+  npmi_min: 0.36                   # normalised pointwise mutual information: 1 for words only ever said together
+model:
+  window_words: 64                 # words a pass reads; longer recordings go in windows that share overlap_words
+  overlap_words: 16
+  pieces_max: 256                  # WordPiece pieces a window at most
+train:                             # python -m srpipe.tasks.punct.train; the GPU when present
+  seed: 20261215
+  batch: 32                        # windows a step
+  words: [12, 64]                  # a window's words, uniform: a short note as well as a long one
+  mid_sentence: 0.3                # share of windows that open inside a sentence
+  noise: 0.04                      # share of words dropped, doubled or swapped, as the recogniser errs
+  steps: 13000                     # about four passes over train
+  learning_rate: 2.0e-5
+  head_learning_rate: 1.0e-4
+  warmup_share: 0.05
+  weight_decay: 0.01
+  clip_norm: 1.0
+  dropout: 0.1
+  eval_every: 1000
+  val_words: 60                    # val lines joined into passages at least this long, as a note
+  val_stride: 3                    # one passage in so many, for a quick score
+eval:
+  passages: 500                    # of consecutive test sentences, as long as a note
+  sentences: [3, 6]
+  words: [20, 110]
+  seed: 20261215
