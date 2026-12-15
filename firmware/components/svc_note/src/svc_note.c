@@ -118,11 +118,10 @@ static bool take_hops(const app_note_req_t *request, taken_t *taken, bool kept)
         taken->hops++;
         const uint32_t waiting = (uint32_t)(xStreamBufferBytesAvailable(s_cfg.hops) / sizeof(*s_hop)) + 1;
         taken->peak_hops = waiting > taken->peak_hops ? waiting : taken->peak_hops;
-        // The speaker's own beep is neither speech nor quiet (KEHOACH 3.19).
-        if ((s_hop->flags & APP_NOTE_DEAF) == 0) {
-            heard = heard || (s_hop->flags & APP_NOTE_VAD) != 0;
-            quiet = (s_hop->flags & APP_NOTE_VAD) != 0 ? 0 : quiet + (heard ? 1 : 0);
-        }
+        // The speaker's own beep stays out of the file and is neither speech nor quiet (KEHOACH 3.19).
+        if ((s_hop->flags & APP_NOTE_DEAF) != 0) { continue; }
+        heard = heard || (s_hop->flags & APP_NOTE_VAD) != 0;
+        quiet = (s_hop->flags & APP_NOTE_VAD) != 0 ? 0 : quiet + (heard ? 1 : 0);
         memcpy(s_block + filled, s_hop->pcm, sizeof(s_hop->pcm));
         filled += sizeof(s_hop->pcm);
         if (filled + sizeof(s_hop->pcm) > GEN_VISION_NOTE_CARD_BLOCK_BYTES) {
@@ -160,7 +159,8 @@ static void record(const app_note_req_t *request, svc_note_t *note)
     bsp_board_note_light(false);
     wav_header(header, taken.pcm_bytes);
     note->saved = kept && drv_sd_patch(s_path, 0, header, sizeof(header)) == ESP_OK;
-    note->ms = (uint32_t)(taken.hops * MS_PER_S / GEN_GRID_FRAMES_PER_S);
+    note->ms = (uint32_t)((uint64_t)taken.pcm_bytes * MS_PER_S /
+                          (GEN_GRID_SAMPLE_RATE_HZ * WAV_CHANNELS * WAV_BYTES_PER_SAMPLE));
     note->dropped = taken.dropped;
     note->bytes = note->saved ? WAV_HEADER_BYTES + taken.pcm_bytes : 0;
     s_saved_bytes = note->bytes;

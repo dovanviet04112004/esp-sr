@@ -28,7 +28,7 @@ typedef struct {
 
 typedef struct {
     uint32_t seq;     // the entry's
-    uint32_t ms;      // hops taken, as time
+    uint32_t ms;      // the WAV's length: hops written, as time
     uint32_t bytes;   // the WAV file's, header included; 0 unless saved
     uint32_t dropped; // hops missing between those that came
     bool saved;       // the card holds the whole note, header patched
