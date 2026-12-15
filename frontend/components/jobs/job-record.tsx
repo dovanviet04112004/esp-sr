@@ -166,7 +166,7 @@ export function JobRecord({ id, onOpen, children }: { id: string; onOpen: (id: s
     onError: notify.failed,
   });
   const again = useMutation({
-    mutationFn: () => api<Job>("/jobs", { method: "POST", json: { goal: held?.goal, params: held?.params ?? [] } }),
+    mutationFn: () => api<Job>(`/jobs/${id}/retry`, { method: "POST" }),
     onSuccess: (next) => {
       void cache.invalidateQueries({ queryKey: ["jobs", "list"] });
       notify.done(t("queued", { goal: next.goal }));
