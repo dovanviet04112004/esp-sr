@@ -264,6 +264,15 @@ describe("board C's captures from MQTT chunks to the Ảnh pages (e2e)", () => {
     });
   });
 
+    it("keeps a file a slow link still feeds, however long ago its first chunk came", () => {
+      const joiner = new ChunkJoiner(1 << 20);
+      const [first, second, third] = chunksOf(PICTURE, [300, 300, 168]).map((body) => parseChunk(body));
+      assert.ok(first && second && third);
+      assert.equal(joiner.add("sr-test", "image", first.header, first.data, 0).file, null);
+      assert.equal(joiner.add("sr-test", "image", second.header, second.data, 50_000).file, null);
+      assert.deepEqual(joiner.add("sr-test", "image", third.header, third.data, 100_000).file, PICTURE);
+    });
+
   describe("intake", () => {
     it("keeps a photo whose chunks came in any order, writes its boxes and sensors, then acks it once stored", async () => {
       const name = fresh();

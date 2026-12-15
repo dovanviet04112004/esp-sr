@@ -10,7 +10,7 @@ import {
   type ChunkHeader,
 } from "../../common/generated/vision.js";
 
-// Past the 30 s esp-mqtt keeps a chunk, as srhost.vision forgets them (KEHOACH 10.6).
+// Without a new chunk for this long a file is forgotten: past the 30 s esp-mqtt keeps one (KEHOACH 10.6).
 const PARTS_KEPT_MS = 60_000;
 
 /** A message on up/image, up/note or up/file that is not a chunk of contracts/vision.yaml; the message says why. */
@@ -56,7 +56,7 @@ interface Open {
   count: number;
   totalBytes: number;
   parts: Map<number, Buffer>;
-  openedMs: number;
+  grownMs: number;
 }
 
 export interface Joined {
@@ -67,7 +67,8 @@ export interface Joined {
   file: Buffer | null;
 }
 
-/** Joins each board's chunks into whole files, as srhost.vision's Assembler; a file whose chunks never all come is forgotten. */
+/** Joins each board's chunks into whole files, as srhost.vision's Assembler; a file whose chunks stop coming is forgotten,
+ *  one that a slow link still feeds is not. */
 export class ChunkJoiner {
   private readonly open = new Map<string, Open>();
 
@@ -82,13 +83,14 @@ export class ChunkJoiner {
     const key = [deviceId, topic, header.boot, header.seq, header.flags].join("/");
     let file = this.open.get(key);
     if (!file) {
-      file = { count: header.count, totalBytes: header.total_bytes, parts: new Map(), openedMs: nowMs };
+      file = { count: header.count, totalBytes: header.total_bytes, parts: new Map(), grownMs: nowMs };
       this.open.set(key, file);
     }
     if (file.count !== header.count || file.totalBytes !== header.total_bytes) {
       throw new ChunkError(`chunk says ${header.count} chunks of ${header.total_bytes} bytes, its file ${file.count} of ${file.totalBytes}`);
     }
     file.parts.set(header.index, data);
+    file.grownMs = nowMs;
     if (file.parts.size !== file.count) {
       return { key, header, file: null };
     }
@@ -111,7 +113,7 @@ export class ChunkJoiner {
 
   private dropStale(nowMs: number): void {
     for (const [key, file] of this.open) {
-      if (nowMs - file.openedMs > PARTS_KEPT_MS) {
+      if (nowMs - file.grownMs > PARTS_KEPT_MS) {
         this.open.delete(key);
       }
     }
