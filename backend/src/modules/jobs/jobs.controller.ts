@@ -103,6 +103,21 @@ export class JobsController {
     return this.jobs.create(body, viewer);
   }
 
+  @Post(":id/retry")
+  @ApiParam(JOB_PARAM)
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Chạy lại một job đã kết thúc",
+    description:
+      "Xếp job mới cùng lệnh và tham số. Lượt học bị dừng giữa chừng (huỷ, máy mất liên lạc) mà lệnh của nó lưu được trạng thái thì học tiếp từ đó; " +
+      "job tự hỏng hay đã xong thì chạy từ đầu (KẾ HOẠCH §10.9). Job chưa kết thúc trả JOB_NOT_ENDED; bước của một chuỗi chạy lại từ chuỗi (JOB_OF_CHAIN).",
+  })
+  @ApiCreatedResponse({ type: JobView, description: "Job vừa xếp, QUEUED" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  retry(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<JobView> {
+    return this.jobs.retry(id, viewer);
+  }
+
   @Post(":id/cancel")
   @ApiParam(JOB_PARAM)
   @AuditedInService()

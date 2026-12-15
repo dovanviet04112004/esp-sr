@@ -14,7 +14,7 @@ DO $$
 BEGIN
   IF to_regclass('public."Job"') IS NOT NULL THEN
     GRANT SELECT ON "Job" TO sr_worker;
-    GRANT UPDATE ("status", "progress", "host", "commit", "beatAt", "exitCode", "reason", "logChunks", "newRuns", "startedAt", "finishedAt") ON "Job" TO sr_worker;
+    GRANT UPDATE ("status", "progress", "host", "commit", "beatAt", "exitCode", "reason", "logChunks", "newRuns", "resumeFrom", "startedAt", "finishedAt") ON "Job" TO sr_worker;
     GRANT SELECT, INSERT, UPDATE ON "Worker" TO sr_worker;
   END IF;
   IF to_regclass('public."Chain"') IS NOT NULL THEN

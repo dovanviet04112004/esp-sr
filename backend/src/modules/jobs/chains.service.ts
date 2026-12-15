@@ -57,7 +57,7 @@ interface GoalRow {
 
 type StepRow = Pick<
   Job,
-  "id" | "step" | "goal" | "group" | "gpu" | "status" | "params" | "needs" | "makesRun" | "takesRun" | "makesLadder" | "makesRelease" | "exitCode" | "reason" | "startedAt" | "finishedAt"
+  "id" | "step" | "goal" | "group" | "gpu" | "status" | "params" | "resumeFrom" | "needs" | "makesRun" | "takesRun" | "makesLadder" | "makesRelease" | "exitCode" | "reason" | "startedAt" | "finishedAt"
 >;
 type Held = Chain & { createdBy: { id: string; name: string } | null; jobs: StepRow[] };
 type Sent = { release: Pick<Release, "id" | "kind" | "chip" | "board" | "version" | "chainId"> };
@@ -75,6 +75,7 @@ const HELD = {
       gpu: true,
       status: true,
       params: true,
+      resumeFrom: true,
       needs: true,
       makesRun: true,
       takesRun: true,
@@ -471,6 +472,7 @@ export class ChainsService {
             group: row.group,
             gpu: row.gpu,
             params: row.params,
+            resumeFrom: row.resumeFrom,
             chainId: chain.id,
             step,
             makesRun: row.makesRun,

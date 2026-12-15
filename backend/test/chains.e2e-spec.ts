@@ -194,6 +194,21 @@ describe("chains of make goals on one worker (e2e)", () => {
     assert.equal((await as("engineer").post(`/api/chains/${again.body.id as string}/retry`)).body.message, "CHAIN_NOT_STOPPED");
   });
 
+  it("goes on with the run a stopped step saved, and leaves a step's own retry to its chain", async () => {
+    const chain = await start(["ROW=kl"]);
+    const [first, second] = chain.stepRows;
+    await db.job.update({ where: { id: first!.id }, data: { status: "DONE", host: workers.live } });
+    await db.job.update({ where: { id: second!.id }, data: { status: "CANCELLED", reason: "CANCELLED", resumeFrom: RUN_PATH } });
+    await db.chain.update({ where: { id: chain.id }, data: { host: workers.live } });
+    await settle(chain.id);
+    assert.equal((await as("engineer").post(`/api/jobs/${second!.id}/retry`)).body.message, "JOB_OF_CHAIN");
+    const again = await as("engineer").post(`/api/chains/${chain.id}/retry`);
+    assert.equal(again.status, 201, again.text);
+    made.push(again.body.id as string);
+    const rows = await db.job.findMany({ where: { chainId: again.body.id as string }, orderBy: { step: "asc" } });
+    assert.deepEqual(rows.map((one) => [one.goal, one.resumeFrom, one.params]), [[goal("train"), RUN_PATH, ["ROW=kl"]], [goal("deploy"), null, ["ROW=kl"]]]);
+  });
+
   it("asks the running step to stop and ends the steps not started", async () => {
     const chain = await start();
     await db.job.update({ where: { id: chain.stepRows[0]!.id }, data: { status: "RUNNING", host: workers.live, beatAt: new Date() } });

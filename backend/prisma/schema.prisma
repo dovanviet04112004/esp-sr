@@ -320,6 +320,7 @@ model Job {
   reason       String?
   logChunks    Int          @default(0)
   newRuns      String[]     @default([])
+  resumeFrom   String?
   createdById  String?
   createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
   createdAt    DateTime     @default(now())

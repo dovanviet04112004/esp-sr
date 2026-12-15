@@ -123,6 +123,27 @@ describe("jobs for the workers (e2e)", () => {
     assert.equal(seen.body.reason, "WORKER_LOST");
   });
 
+  it("runs an ended job again, from the run it saved when its machine was lost", async () => {
+    const lost = await queue(goal("train"), ["SET=train.epochs=5"]);
+    const id = lost.body.id as string;
+    const early = await as("engineer").post(`/api/jobs/${id}/retry`);
+    assert.deepEqual([early.status, early.body.message], [409, "JOB_NOT_ENDED"]);
+    await db.job.update({ where: { id }, data: { status: "RUNNING", resumeFrom: "/runs/a", beatAt: new Date(Date.now() - MS_PER_HOUR) } });
+    assert.equal((await as("engineer").get(`/api/jobs/${id}`)).body.reason, "WORKER_LOST");
+    const again = await as("engineer").post(`/api/jobs/${id}/retry`);
+    assert.equal(again.status, 201, again.text);
+    jobIds.push(again.body.id as string);
+    assert.deepEqual([again.body.goal, again.body.status, again.body.gpu, again.body.params], [goal("train"), "QUEUED", true, ["SET=train.epochs=5"]]);
+    const held = await db.job.findUniqueOrThrow({ where: { id: again.body.id as string } });
+    assert.equal(held.resumeFrom, "/runs/a");
+    await db.job.update({ where: { id: held.id }, data: { status: "FAILED", reason: "FAILED", resumeFrom: null } });
+    const fresh = await as("engineer").post(`/api/jobs/${held.id}/retry`);
+    jobIds.push(fresh.body.id as string);
+    assert.equal((await db.job.findUniqueOrThrow({ where: { id: fresh.body.id as string } })).resumeFrom, null, "one that failed by itself starts over");
+    assert.equal((await as("user").post(`/api/jobs/${id}/retry`)).status, 403);
+    assert.equal((await as("engineer").post(`/api/jobs/${randomUUID()}/retry`)).status, 404);
+  });
+
   it("reads the log chunk by chunk from where the last read stopped", async () => {
     const job = await queue(goal("quick"));
     const id = job.body.id as string;

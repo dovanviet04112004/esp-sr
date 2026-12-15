@@ -148,7 +148,7 @@ export class JobsService {
   /** Queue a goal a live worker can run; a GPU goal waits for a machine with one. A goal that copies a dataset is
    *  queued only by the datasets module, and one that screens an import only by the imports module, each checking its
    *  record first (KEHOACH 10.9). */
-  async create(body: CreateJobDto, viewer: Viewer, asker: JobAsker = "page"): Promise<JobView> {
+  async create(body: CreateJobDto, viewer: Viewer, asker: JobAsker = "page", resumeFrom: string | null = null): Promise<JobView> {
     const goal = (await this.goals()).find((one) => one.goal === body.goal);
     if (!goal) {
       throw new ConflictException("GOAL_UNAVAILABLE");
@@ -158,7 +158,7 @@ export class JobsService {
       throw new ConflictException(owner === "dataset" ? "GOAL_NEEDS_DATASET" : owner === "import" ? "GOAL_NEEDS_IMPORT" : "GOAL_UNAVAILABLE");
     }
     const job = await this.db.job.create({
-      data: { goal: goal.goal, group: goal.group, gpu: goal.gpu, params: body.params ?? [], createdById: viewer.userId },
+      data: { goal: goal.goal, group: goal.group, gpu: goal.gpu, params: body.params ?? [], resumeFrom, createdById: viewer.userId },
       include: HELD,
     });
     await this.audit.record({
@@ -169,6 +169,15 @@ export class JobsService {
       meta: { goal: job.goal, params: job.params },
     });
     return viewOf(job);
+  }
+
+  /** The same goal and parameters as a new job; one stopped part way goes on from the run it saved (KEHOACH 10.9). */
+  async retry(id: string, viewer: Viewer): Promise<JobView> {
+    const old = await this.found(id);
+    if (old.chainId || !["DONE", "FAILED", "CANCELLED"].includes(old.status)) {
+      throw new ConflictException(old.chainId ? "JOB_OF_CHAIN" : "JOB_NOT_ENDED");
+    }
+    return this.create({ goal: old.goal, params: old.params }, viewer, "page", old.resumeFrom);
   }
 
   /** A queued job ends at once; a running one is asked to stop, and its worker interrupts the make group (KEHOACH 4.4.2).

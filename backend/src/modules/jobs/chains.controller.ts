@@ -108,7 +108,9 @@ export class ChainsController {
   @AuditedInService()
   @ApiOperation({
     summary: "Chạy lại từ bước hỏng",
-    description: "Chuỗi mới gồm bước đầu chưa xong và các bước sau, ghim cùng máy, mang theo run đã có. Chuỗi chưa dừng hay đã xong trả CHAIN_NOT_STOPPED.",
+    description:
+      "Chuỗi mới gồm bước đầu chưa xong và các bước sau, ghim cùng máy, mang theo run đã có. Bước học bị dừng giữa chừng thì học tiếp từ trạng thái nó đã lưu, " +
+      "bước tự hỏng thì chạy từ đầu (KẾ HOẠCH §10.9). Chuỗi chưa dừng hay đã xong trả CHAIN_NOT_STOPPED.",
   })
   @ApiCreatedResponse({ type: ChainDetailView, description: "Chuỗi mới" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)

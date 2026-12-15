@@ -112,7 +112,7 @@ export class JobView {
 
   @ApiPropertyOptional({
     nullable: true,
-    description: "Vì sao không xong: FAILED, CANCELLED, PARAMS_INVALID, WORKER_LOST; bước chuỗi thêm CHAIN_STOPPED, RUN_UNCLEAR",
+    description: "Vì sao không xong: FAILED, CANCELLED, PARAMS_INVALID, STORE_LOST, WORKER_LOST; bước chuỗi thêm CHAIN_STOPPED, RUN_UNCLEAR",
     example: "WORKER_LOST",
   })
   reason!: string | null;
