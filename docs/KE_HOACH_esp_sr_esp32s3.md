@@ -3864,9 +3864,10 @@ ml/
 
 **Bản soi gương viết trước bản C** (TỔNG QUAN §5.3 bước 1). Bản C khớp bản Python, không phải ngược lại.
 
-Mỗi lần huấn luyện ghi vào `artifacts/<nhánh>/runs/<ngày>_<gitsha>_<cfghash>/` kèm
-`config.resolved.yaml`, `split.lock`, `env.txt`, như repo face attendance. Model học sẵn đưa xuống chip vào đúng chỗ
-ấy, nhập thành một run với `split.lock` rỗng vì không học ở đây (`speaker`, §3.17).
+Mỗi lần huấn luyện ghi vào `artifacts/<nhánh>/runs/<ngày>_<gitsha>_<cfghash>/` (đúng cấu hình ấy học lại trong
+ngày thì thêm `_2`, `_3`) kèm `config.resolved.yaml`, `split.lock`, `env.txt`, như repo face attendance. Model
+học sẵn đưa xuống chip vào đúng chỗ ấy, nhập thành một run với `split.lock` rỗng vì không học ở đây
+(`speaker`, §3.17).
 
 #### 4.4.1 `ml/data/` — dữ liệu
 

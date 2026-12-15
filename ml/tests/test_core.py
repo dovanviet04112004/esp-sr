@@ -56,6 +56,10 @@ def test_run_dir_holds_config_split_lock_and_env(tmp_path: Path) -> None:
     cfg = {"model": "wake", "lr": 0.001}
     run = run_dir.create_run_dir(tmp_path / "artifacts", "wake", cfg, [split], today=date(2026, 9, 26))
     assert run.name.startswith("20260926_") and run.name.endswith(run_dir.config_hash(cfg))
+    again = [
+        run_dir.create_run_dir(tmp_path / "artifacts", "wake", cfg, [split], today=date(2026, 9, 26)) for _ in "ab"
+    ]
+    assert [one.name for one in again] == [f"{run.name}_2", f"{run.name}_3"], "a broken run leaves room for the next"
     assert yaml.safe_load((run / "config.resolved.yaml").read_text()) == cfg
     assert "train.txt" in (run / "split.lock").read_text()
     assert "python" in (run / "env.txt").read_text()
