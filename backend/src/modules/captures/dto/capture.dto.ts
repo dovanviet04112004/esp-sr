@@ -10,6 +10,8 @@ const SEARCH_MAX = 64;
 // The bounds of contracts/schema/transcript.schema.json.
 const TRANSCRIPT_SEGMENTS_MAX = 256;
 const TRANSCRIPT_SEGMENT_TEXT_MAX = 1024;
+// A cue holds a word, and no control character but white space.
+const CUE_TEXT = /^(?=[^]*\S)[^\u0000-\u0008\u000b\u000c\u000e-\u001f]*$/;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 // A class name as detections.schema.json allows one, less the comma a list of them is sent with.
 export const LABEL = /^[^\u0000-\u001f,]{1,31}$/;
@@ -226,13 +228,18 @@ export class CaptureView {
 }
 
 export class TranscriptSegmentView {
-  @ApiProperty({ description: "Đầu đoạn, ms từ đầu bản thu", example: 1200 })
+  @ApiProperty({ description: "Lúc từ đầu của câu bắt đầu, ms từ đầu bản thu", example: 1200 })
   startMs!: number;
 
-  @ApiProperty({ description: "Cuối đoạn, ms từ đầu bản thu", example: 4350 })
+  @ApiProperty({ description: "Lúc từ cuối của câu hết, ms từ đầu bản thu", example: 4350 })
   endMs!: number;
 
-  @ApiProperty({ description: "Chữ của đoạn", example: "lúa phía đông đã trổ đều" })
+  @ApiProperty({
+    description:
+      "Chữ của một câu phụ đề, tối đa hai dòng cách nhau bằng ký tự xuống dòng; dấu cách không ngắt (U+00A0) nối các từ của một tên " +
+      "riêng hay một từ ghép",
+    example: "Lúa phía đông đã trổ đều,\nmai đặt bẫy chuột ở bờ bắc.",
+  })
   text!: string;
 }
 
@@ -243,15 +250,18 @@ export class TranscriptWordView {
   @ApiProperty({ description: "Cuối từ, ms từ đầu bản thu", example: 1480 })
   endMs!: number;
 
-  @ApiProperty({ description: "Chữ của từ", example: "lúa" })
+  @ApiProperty({ description: "Từ như phụ đề hiện nó, có dấu câu và viết hoa", example: "Lúa" })
   word!: string;
 
-  @ApiProperty({ description: "Thứ tự của đoạn chứa từ trong segments, đếm từ 0", example: 0 })
+  @ApiProperty({ description: "Thứ tự của câu chứa từ trong segments, đếm từ 0", example: 0 })
   segment!: number;
 }
 
 export class TranscriptView {
-  @ApiProperty({ description: "Cả lời, các đoạn nối nhau", example: "lúa phía đông đã trổ đều" })
+  @ApiProperty({
+    description: "Cả lời, các câu nối nhau bằng dấu cách thường, là chữ mà ô tìm đọc",
+    example: "Lúa phía đông đã trổ đều, mai đặt bẫy chuột ở bờ bắc.",
+  })
   text!: string;
 
   @ApiProperty({
@@ -264,10 +274,10 @@ export class TranscriptView {
   @ApiProperty({ description: "Model sinh chữ và mốc, ghim bản", example: "vinai/PhoWhisper-large@b9136a44b5f2ca664bd0b8f74baecf1715f6eeeb+int8_float16" })
   model!: string;
 
-  @ApiProperty({ type: [TranscriptSegmentView], description: "Các đoạn theo thời gian, như dòng phụ đề" })
+  @ApiProperty({ type: [TranscriptSegmentView], description: "Các câu phụ đề theo thời gian" })
   segments!: TranscriptSegmentView[];
 
-  @ApiProperty({ type: [TranscriptWordView], description: "Từng từ với mốc riêng và đoạn chứa nó" })
+  @ApiProperty({ type: [TranscriptWordView], description: "Từng từ với mốc riêng và câu chứa nó" })
   words!: TranscriptWordView[];
 }
 
@@ -400,14 +410,16 @@ export class DeletedCapturesView {
 export class EditTranscriptDto {
   @ApiProperty({
     type: [String],
-    description: "Chữ đúng của từng dòng phụ đề, theo thứ tự và đủ số dòng của bản chữ; cả bản ghi được căn lại theo chữ mới",
-    example: ["lúa phía đông đã trổ đều", "mai đặt bẫy chuột ở bờ bắc"],
+    description:
+      "Mọi câu phụ đề theo thứ tự, mỗi câu một phần tử: số câu tuỳ người tách và gộp. Một câu tối đa hai dòng, cách nhau bằng một ký " +
+      "tự xuống dòng, và được mang dấu cách không ngắt (U+00A0)",
+    example: ["Lúa phía đông đã trổ đều.", "Mai đặt bẫy chuột\nở bờ bắc."],
   })
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(TRANSCRIPT_SEGMENTS_MAX)
   @IsString({ each: true })
-  @Matches(/\S/, { each: true, message: "each line holds at least one word" })
+  @Matches(CUE_TEXT, { each: true })
   @MaxLength(TRANSCRIPT_SEGMENT_TEXT_MAX, { each: true })
   texts!: string[];
 }

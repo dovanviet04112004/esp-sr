@@ -21,14 +21,35 @@ export interface Checked {
   cer: number;
 }
 
+/** Subtitle cues as one text that search reads: their line breaks and no-break spaces become plain spaces. */
+export function plain(cues: string[]): string {
+  return cues.join(" ").replace(/\s+/g, " ").trim();
+}
+
 /** The transcript with the aligner's words and each line's bounds from its own; a line without a word keeps its bounds. */
 export function timed(transcript: TranscriptPayload, aligned: Aligned): TranscriptPayload {
   const segments = transcript.segments.map((line, at) => {
     const words = aligned.lines[at]?.words ?? [];
     return words.length > 0 ? { ...line, startMs: words[0].startMs, endMs: words[words.length - 1].endMs } : line;
   });
-  const words = aligned.lines.flatMap((line, segment) => line.words.map((word) => ({ ...word, segment })));
-  return { ...transcript, segments, words };
+  return { ...transcript, segments, words: wordsOf(aligned) };
+}
+
+/** Cues as a person wrote them, each from its first aligned word to its last; null when the aligner found no word of one. */
+export function cuesOf(texts: string[], aligned: Aligned): Pick<TranscriptPayload, "segments" | "words"> | null {
+  const segments: TranscriptPayload["segments"] = [];
+  for (const [at, text] of texts.entries()) {
+    const words = aligned.lines[at]?.words ?? [];
+    if (words.length === 0) {
+      return null;
+    }
+    segments.push({ startMs: words[0].startMs, endMs: words[words.length - 1].endMs, text });
+  }
+  return { segments, words: wordsOf(aligned) };
+}
+
+function wordsOf(aligned: Aligned): TranscriptPayload["words"] {
+  return aligned.lines.flatMap((line, segment) => line.words.map((word) => ({ ...word, segment })));
 }
 
 /** The speech services of KEHOACH 10.8, asr and align, as the api calls them; either may be unset or down. */

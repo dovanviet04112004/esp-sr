@@ -17,7 +17,7 @@ import { UnrecoverableError, Worker, type Job, type Queue } from "bullmq";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { transcriptSchema, type TranscriptPayload } from "../../common/generated/transcript.js";
-import { SpeechClient, timed } from "../../common/speech.client.js";
+import { SpeechClient, cuesOf, plain, timed } from "../../common/speech.client.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
@@ -36,6 +36,8 @@ const MODEL_JOIN = "|";
 const UNALIGNED = "unaligned";
 // A sweep queues this many notes at most; the rest wait for the next one.
 const SWEEP_BATCH = 200;
+// The lines a cue shows at most: line.count of contracts/subtitle.yaml.
+const CUE_LINES_MAX = 2;
 
 interface NoteJob {
   captureId: string;
@@ -152,8 +154,8 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     }
   }
 
-  /** Put a person's text of each line on a note: the whole recording is aligned to it again, and the times and source
-   *  PERSON replace the old ones; nothing is kept when the aligner finds the text is not what was said (KEHOACH 10.8). */
+  /** Put a person's cues on a note, as many as they cut it into: the whole recording is aligned to them, and their times and
+   *  source PERSON replace the old ones; nothing is kept when the aligner does not find every cue said (KEHOACH 10.8). */
   async edit(viewer: Viewer, captureId: string, texts: string[]): Promise<TranscriptPayload> {
     const capture = await this.db.capture.findUnique({
       where: { id: captureId },
@@ -163,20 +165,21 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     if (!capture?.noteKey || !held.success) {
       throw new NotFoundException("TRANSCRIPT_NOT_FOUND");
     }
-    if (texts.length !== held.data.segments.length) {
-      throw new BadRequestException("TRANSCRIPT_LINES_MISMATCH");
+    const lines = texts.map((text) => text.trim().split("\n").map((line) => line.trim()));
+    if (lines.some((cue) => cue.length > CUE_LINES_MAX)) {
+      throw new BadRequestException("CUE_LINES_TOO_MANY");
     }
-    const lines = texts.map((text) => text.trim());
+    const cues = lines.map((cue) => cue.join("\n"));
     const stream = await this.minio.read(CAPTURE_BUCKET, capture.noteKey);
     if (!stream) {
       throw new NotFoundException("TRANSCRIPT_NOT_FOUND");
     }
-    const aligned = await this.speech.align(await bytesOf(stream), lines);
-    if (!aligned) {
+    const aligned = await this.speech.align(await bytesOf(stream), cues);
+    const placed = aligned && cuesOf(cues, aligned);
+    if (!placed) {
       throw new UnprocessableEntityException("ALIGN_FAILED");
     }
-    const typed = { ...held.data, text: lines.join(" "), segments: held.data.segments.map((line, at) => ({ ...line, text: lines[at] })) };
-    const checked = transcriptSchema.safeParse({ ...timed(typed, aligned), source: "PERSON", model: aligned.model });
+    const checked = transcriptSchema.safeParse({ text: plain(cues), source: "PERSON", model: aligned.model, ...placed });
     if (!checked.success) {
       throw new UnprocessableEntityException("ALIGN_FAILED");
     }
@@ -189,7 +192,7 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
       action: AUDIT_ACTIONS.TRANSCRIPT_EDIT,
       subject: AUDIT_SUBJECTS.CAPTURE,
       subjectId: capture.id,
-      meta: { lines: lines.filter((text, at) => text !== held.data.segments[at]?.text).length },
+      meta: { cues: cues.length, changed: cues.filter((text) => !held.data.segments.some((cue) => cue.text === text)).length },
     });
     this.tell(capture);
     return checked.data;
@@ -205,12 +208,13 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     } satisfies BoardFeed);
   }
 
+  // Words a note has by now, a person's correction among them, are never heard over.
   private async hear(job: Job<NoteJob>): Promise<void> {
     const capture = await this.db.capture.findUnique({
       where: { id: job.data.captureId },
-      select: { id: true, deviceId: true, noteKey: true, ownerId: true },
+      select: { id: true, deviceId: true, noteKey: true, transcript: true, ownerId: true },
     });
-    if (!capture?.noteKey) {
+    if (!capture?.noteKey || capture.transcript !== null) {
       return;
     }
     const stream = await this.minio.read(CAPTURE_BUCKET, capture.noteKey);
@@ -237,10 +241,13 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
       throw new UnrecoverableError("TRANSCRIPT_INVALID");
     }
     const heard = checked.data;
-    await this.db.capture.update({
-      where: { id: capture.id },
+    const kept = await this.db.capture.updateMany({
+      where: { id: capture.id, transcript: { equals: Prisma.DbNull } },
       data: { transcript: heard as unknown as Prisma.InputJsonValue, noteText: heard.text },
     });
+    if (kept.count === 0) {
+      return;
+    }
     this.tell(capture);
     // The words show at once; the aligner's times follow, as the aligner takes many times longer (KEHOACH 10.8).
     if (this.speech.aligns && heard.segments.length > 0) {

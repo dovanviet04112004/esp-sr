@@ -89,13 +89,15 @@ export class CapturesController {
   @Roles("ADMIN", "ENGINEER")
   @AuditedInService()
   @ApiOperation({
-    summary: "Sửa phụ đề của một lời ghi chú: chữ đúng của từng dòng, rồi cả bản ghi được căn lại để lấy mốc từng từ",
+    summary: "Sửa phụ đề của một lời ghi chú: chữ và chỗ cắt của mọi câu, rồi cả bản ghi được căn lại để lấy mốc từng từ",
     description:
-      "Chỉ ADMIN, ENGINEER. Gửi đủ số dòng của bản chữ, theo thứ tự; số dòng khác thì TRANSCRIPT_LINES_MISMATCH. api gửi bản ghi và chữ " +
-      "mọi dòng sang dịch vụ align, mốc mới thay mốc cũ, source thành PERSON. Chữ không khớp tiếng thì ALIGN_FAILED và không lưu gì; " +
-      "align không chạy thì DEPENDENCY_DOWN. Mỗi lần lưu một dòng kiểm toán transcript.edit (KẾ HOẠCH §10.8).",
+      "Chỉ ADMIN, ENGINEER. Gửi mọi câu theo thứ tự, số câu đổi được: tách một câu thành hai phần tử, gộp hai câu thành một. Câu hơn " +
+      "hai dòng thì CUE_LINES_TOO_MANY. api gửi bản ghi và chữ mọi câu sang dịch vụ align; mỗi câu chạy từ từ đầu tới từ cuối của nó, " +
+      "source thành PERSON. Chữ không khớp tiếng, hay một câu không có từ nào căn được, thì ALIGN_FAILED và không lưu gì; align không " +
+      "chạy thì DEPENDENCY_DOWN; lời ghi chú chưa có chữ thì TRANSCRIPT_NOT_FOUND. Mỗi lần lưu một dòng kiểm toán transcript.edit " +
+      "(KẾ HOẠCH §10.8).",
   })
-  @ApiOkResponse({ type: TranscriptView, description: "Bản chữ mới với mốc từng từ" })
+  @ApiOkResponse({ type: TranscriptView, description: "Phụ đề mới với mốc từng từ" })
   @ApiErrors(
     HttpStatus.BAD_REQUEST,
     HttpStatus.UNAUTHORIZED,
