@@ -1005,8 +1005,10 @@ Trước đó, 31 lần chụp trực tiếp từ 04/12 đều có ảnh trong 4
 - Hệ web cũ đợi ảnh rồi mới ghi `Capture`, nên chữ của ghi chú và thông báo chụp lại trễ theo: thông báo của B495/000002 và
   000004 tới sau bản ghi 90 và 47 s, chữ của B496/000001 sau 73 s.
 - Sửa ở máy chủ (đã chạy): `Capture` có ngay khi bản ghi tới, ảnh gắn vào sau. Sửa ở firmware 0.1.22: khúc trực tiếp gặp hết
-  PSRAM thì đợi broker lấy bớt một khúc rồi thử lại; vẫn bỏ lại phần nào thì gửi bù sau `outbox.again_s` 3 s. Trễ mới trên
-  board chưa đo 🔬: 0.1.22 chưa lên board C.
+  PSRAM thì đợi broker lấy bớt một khúc rồi thử lại; vẫn bỏ lại phần nào thì gửi bù sau `outbox.again_s` 3 s.
+- 0.1.22 (release `9acc926f`) lên board C ngày 15/12, chủ repo cho đẩy: mời lúc 14:02:31, vào app cứu hộ 14:02:43, nối lại
+  broker và `DONE` 14:03:01, tức 30 s; 90 s sau vẫn online, không khởi động lại, ảnh model giữ nguyên; PSRAM thấp nhất
+  149 064 B, RAM nội thấp nhất 27 051 B lúc `uptimeS` 97, chưa chụp ảnh nào. Trễ mới của ảnh chưa đo 🔬.
 
 ### 4.38 Luật chụp lại đối chiếu bằng mắt trên 22 ảnh (E15-T47, 15/12)
 
