@@ -639,7 +639,10 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
     def save(step: int) -> None:
         state = {"model": net.state_dict(), "optimiser": optimiser.state_dict(), "step": step, "losses": losses}
         state |= {"penalties": penalties, "schedule": schedule.state_dict(), "draws": rng.bit_generator.state}
-        torch.save(state | {"history": history}, checkpoint(run))
+        # Written beside, then put in place: a machine that dies meanwhile leaves the last state whole.
+        written = checkpoint(run).with_suffix(".part")
+        torch.save(state | {"history": history}, written)
+        os.replace(written, checkpoint(run))
 
     n_mel, rates = pool.dims - pitch.N_FEATURES, encoder.layer_rates(net)
     held, tail = held_columns(cfg, pool.dims), tail_hops(net)
