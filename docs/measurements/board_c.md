@@ -970,6 +970,21 @@ lúc 08:17 ngày 10/12 thì nó tự nối ngay. Giờ địa phương:
 - Trang board: mục Hành trình hiện một chặng "Dừng 08:31–08:41 · 10 phút" kèm link Bản đồ, ở 1440 và 390 px, không lỗi console.
 - Chưa thấy trên board: chặng đi, điểm đóng lần dừng và ảnh được chốt về nó (cần đi thật), `imu pause` (cần USB của board C).
 
+### 4.36 Firmware 0.1.21 qua web: lời ghi chú dừng sau 2,5 s, không còn tiếng bíp (15/12)
+
+Bản `FIRMWARE` 0.1.21 (release `d6fcbcf4`, commit `36b6656e`, 2 756 608 B, đã ký), chủ repo cho đẩy. Mời một mình board C từ
+`api` lúc 12:35:46, đọc tình trạng mỗi 3 s:
+
+| Lúc | Việc |
+|---|---|
+| 12:35:46 | `api` gửi `down/ota`, board ở 0.1.20 |
+| 12:35:58 | board vào app cứu hộ `recovery-0.1.0`, đã tải 10 % |
+| 12:36:16 | tải và ghi xong |
+| 12:36:25 | 0.1.21 nối lại broker, `DONE`: 39 s từ lúc mời |
+| 12:37:56 | vẫn online sau 90 s, không khởi động lại; ảnh model `img-0e3b5131` và `vis-238be802` giữ nguyên |
+
+Chưa có lời ghi chú nào thu bằng bản này: chỗ dừng 2,5 s và tiếng bíp đầu bản thu chờ chủ repo nghe 🔬.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước

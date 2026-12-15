@@ -3455,7 +3455,7 @@ cắt ở chỗ một người làm phụ đề sẽ cắt. Một mạng trả l
 | Dữ liệu của chỗ cắt | phụ đề người làm của kho QED (`raw/text/qed`), mỗi câu có giờ. Chỉ lấy bản giữ giới hạn của nghề (`cues` của `punct.yaml`): thêm bản cẩu thả thì chỗ cắt học được kém đi (cùng mục đo) |
 | Split | `punct/ted1`: khối dòng liền nhau, tức trọn bài nói, mỗi vai một khối, khoảng đệm giữa hai vai. `punct/qed1`: theo bản phụ đề; bản có lời trùng với phần `val`, `test` của một trong hai split thì không vào `train` |
 | Học | cửa sổ qua nhiều câu liền, bỏ dấu và viết hoa, phần lớn kết thúc trọn câu như một lời nói; một phần từ đổi, lặp hay bỏ, như lỗi của bộ nghe. Chỗ người dịch TED quên dấu chấm cuối dòng thì không học. Mỗi bước một kho, `cuts_share` số bước là QED |
-| Khoảng ngắt giọng | chữ không nói được chỗ người nói dừng. Sau khi học, fit trên LSVSC (tiếng thật, chữ có dấu, nghe bằng chính bộ nghe và phép đo khoảng lặng của service): khoảng lặng sau một từ dài bao nhiêu thì cộng bao nhiêu log-odds cho từng dấu và cho chỗ cắt |
+| Khoảng ngắt giọng | chữ không nói được chỗ người nói dừng. Sau khi học, fit trên LSVSC (tiếng thật, chữ có dấu) và VLSP (bản tin dài nhiều câu), nghe bằng chính bộ nghe và phép đo khoảng lặng của service: khoảng lặng sau một từ dài bao nhiêu thì cộng bao nhiêu log-odds cho từng dấu và cho chỗ cắt. Bảng của dấu fit cạnh điểm của mạng, không cộng chồng: chữ và khoảng lặng nói phần lớn cùng một điều |
 | Nhịp của câu phụ đề | fit trên câu người cắt: log-odds cộng thêm theo dấu sau từ, theo số ký tự và theo thời lượng kể từ đầu câu (§10.8) |
 | Thước | trên phần thử: F1 chỗ hết câu, từng dấu, tên riêng, so với model gốc; F1 chỗ cắt so với người, mọi chỗ và riêng chỗ bên trong một câu nói, so với cắt theo luật đặt tay; rồi chủ repo đọc trên lời ghi chú thật |
 | Chạy | ONNX int8 động cùng các bảng đã fit ở `meta.json`; thư mục run và sha256 ở mục `asr_service.punct` của `configs/common/tts.yaml` |
@@ -3978,7 +3978,9 @@ riêng cho máy chủ, nên cùng một lệnh chạy như nhau ở máy phát t
 (`*-ptq`, `ctc-qat`), chấm (`wake-board`, `wake-noise`, `ctc-thresholds`, `command-eval`), và `make test`.
 
 **Không chạy ở máy chủ:** lệnh cần board hay ESP-IDF; tổng hợp TTS (`*-synth`) và cắt `spans`, vì chúng cần Docker và model
-TTS — chạy ở máy phát triển, file âm thanh chúng sinh ra lên máy chủ như mọi đầu vào khác; `*-deploy` ghi `firmware/` và
+TTS — chạy ở máy phát triển, file âm thanh chúng sinh ra lên máy chủ như mọi đầu vào khác; `punct-init`, `punct-split`,
+`punct-heard`, vì chúng tải trọng số, đọc kho phụ đề và chạy bộ nghe của service — `cache/punct/` và `processed/punct/` chúng
+ghi ra lên máy chủ như đầu vào đã dựng; `*-deploy` ghi `firmware/` và
 `contracts/`, nên trên máy chủ chỉ ra `repo.diff` của job, commit ở máy phát triển; bản xuất cho S31 deploy trong repo
 `esp-sr-s31`.
 

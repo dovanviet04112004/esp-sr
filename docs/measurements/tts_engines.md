@@ -280,3 +280,73 @@ trong container của chúng như `api` gửi, máy đang chạy bản dựng `c
 - Mức tiếng của sáu lời (khung 0,5 s): hai lời 5,0 s và 7,3 s mọi khung dưới −40 dBFS, không ai nói, và cả hai model ra
   rỗng là đúng; hai lời 08/12 có 9–10 s tiếng −22 đến −33 dBFS, đỉnh −3 dBFS, mà Zipformer ra rỗng hay 3 từ và PhoWhisper
   ra rỗng: chưa nghe lại để biết là lời người hay TV, nhạc 🔬.
+
+## 11. Dấu câu, viết hoa và chỗ cắt câu phụ đề (15/12, E16-T66)
+
+Phần thử không model nào học: 500 đoạn 3–6 câu liền nhau của khối `test` của `punct/ted1` (2 105 chỗ hết câu, 1 486 dấu phẩy,
+182 dấu hỏi, 918 tên riêng) và 58 bản phụ đề người làm, 14 468 câu, của `punct/qed1`. Chữ vào là chữ thường không dấu như bộ
+nghe viết. Mọi số là F1.
+
+**Model có sẵn**, chấm trước khi quyết định học thêm, mỗi model theo cách chạy của chính nó:
+
+| Model | Hết câu | Phẩy | Hỏi | Tên riêng | Mỗi đoạn, CPU | RAM |
+|---|---|---|---|---|---|---|
+| `dragonSwing/vibert-capu` | 0,788 | 0,546 | 0,716 | 0,753 | 190 ms | 1,6 GB |
+| `dragonSwing/xlm-roberta-capu` | 0,790 | 0,538 | 0,751 | 0,771 | — | 3,6 GB |
+| CunCAPU | 0,539 | 0,223 | 0,217 | 0,395 | 5 ms | 83 MB |
+
+Không model nào nói được một người sẽ cắt câu phụ đề ở đâu. Lấy `vibert-capu` làm trọng số khởi đầu: ngang bản lớn hơn, nhẹ bằng
+nửa.
+
+**Học thêm**: run `20261215_a203faf-dirty_6bbeaa`, 19 000 bước, RTX 3050 4 GB, 1 giờ 38 phút có việc khác chạy cạnh; bản tốt nhất
+trên `val` ở bước 16 000. Hai model dưới đây chạy cùng một đường: cửa sổ 64 từ gối 16, từ cuối lời mang dấu chấm khi mạng không
+nói gì, như service.
+
+| | Hết câu | Phẩy | Hỏi | Tên riêng | Trung bình | Mỗi đoạn, CPU |
+|---|---|---|---|---|---|---|
+| `vibert-capu`, float | 0,780 | 0,539 | 0,706 | 0,775 | 0,700 | 209 ms, máy đang học |
+| Học thêm, float | 0,833 | 0,598 | 0,785 | 0,859 | 0,769 | 67 ms |
+| **Học thêm, int8**, service đang chạy | **0,831** | **0,592** | **0,788** | **0,858** | **0,767** | **23 ms** |
+
+- Dòng TED không có dấu kết câu chiếm 12–13 %, 72 % trong số ấy dòng sau viết hoa: người dịch quên chấm. Học chúng như "không có
+  dấu" thì mạng bỏ dấu chấm theo; nay nhãn ấy để không rõ.
+- Chấm mà quên rằng service luôn đóng lời bằng dấu chấm thì sai hẳn kết luận: trên phần `val`, chỗ hết câu của lượt học đầu đọc
+  ra 0,684 so với 0,713 của model gốc, tưởng là kém; đóng lại như service thì 0,807 so với 0,773.
+- 182 dấu hỏi là ít: ba câu hỏi đổi bên là 0,01 F1, nên cửa int8 xét trung bình các dấu, chỗ hết câu và chỗ cắt.
+
+**Chỗ cắt câu phụ đề** so với chỗ người làm cắt, cùng chữ đã chấm câu bằng model trên:
+
+| Cách cắt | Mọi chỗ | Bên trong một câu nói |
+|---|---|---|
+| Đầy 42 ký tự hay hết câu thì cắt | 0,456 | 0,182 |
+| Quy hoạch động theo luật đặt tay (`1babc055`) | 0,606 | 0,374 |
+| **Quy hoạch động theo xác suất học từ người** | **0,779** | **0,631** |
+
+- Người làm phụ đề cắt rất có quy luật. Ở chỗ không có dấu (tỉ lệ cắt chung 4,7 %), họ cắt trước "nhưng" gấp 15 lần mức chung,
+  trước "và" 8 lần, "để" 6 lần, "nếu" 6 lần; sau "nhau" 8 lần, "nữa" 7 lần, "này" 5 lần; gần như không bao giờ sau "bây",
+  "nghiên", hay trước "nhé", "ạ", "ấy". Vài từ của luật đặt tay ngược hẳn với người: họ vẫn cắt sau "mới" (3 lần mức chung),
+  trước "rồi", "vào".
+- Học từ nhiều bản phụ đề hơn mà cẩu thả hơn thì kém đi (mô hình nhỏ trên từ lân cận, cùng phần thử): 668 bản giữ giới hạn nghề
+  0,736; 1 298 bản 0,726; 1 792 bản 0,724; mọi bản tiếng Việt, 2 557, 0,712.
+- Câu người cắt: trung vị 39 ký tự, 2,9 giây, 14 ký tự mỗi giây.
+
+**Khoảng lặng sau một từ** nói gì về dấu, 2 616 câu LSVSC nghe bằng chính Zipformer và phép đo của service:
+
+| Dấu thật | 0 ms | 1–149 ms | 150–399 ms | từ 400 ms |
+|---|---|---|---|---|
+| không có dấu | 77 % | 17 % | 5 % | 0,8 % |
+| dấu phẩy | 23 % | 11 % | 52 % | 14 % |
+
+Fit cạnh điểm của mạng, trên 524 câu giữ riêng: F1 chỗ có dấu bất kỳ 0,665 → 0,681, riêng dấu phẩy 0,593 → 0,599: độ đúng tăng
+0,541 → 0,599, độ tìm được giảm 0,658 → 0,599. Cộng chồng lên điểm của mạng thay vì fit cạnh nó thì dấu phẩy kém đi, vì chữ và
+khoảng lặng nói phần lớn cùng một điều.
+
+**Trên máy đang chạy:** `asr` cả nghe lẫn chấm câu, cắt câu 0,23–0,52 giây mỗi lời ghi chú thật 4–16 giây; RAM 400 MB lúc rảnh,
+tới 790 MB. `align` nhận chữ có dấu, số, xuống dòng và U+00A0, mỗi từ hiển thị về đúng một từ có mốc, 23–33 giây mỗi lời khi
+máy đang học. Sáu lời ghi chú có sẵn quá ít lời để chấm chỗ cắt (hai lời đếm số, bốn lời gần như không ai nói); đọc bằng mắt
+12 đoạn 18–31 giây của ViMD, nông dân và cán bộ nói tự nhiên: cắt ở đầu mệnh đề, trước "và", "để", "thì"; chỗ yếu là câu còn
+dừng ở từ nối khi người nói ngập ngừng ngay đó ("Và thứ ba đó là do…").
+
+**ONNX Runtime 1.30 tự gửi số liệu sử dụng** tới `mobile.events.data.microsoft.com`: container `asr` bản đầu có 3 kết nối HTTPS ra
+ngoài trong 5 phút đầu chạy, nội dung không đọc được. `onnxruntime` đi kèm sherpa-onnx 2.0.3 không có đường gửi ấy. Cách chặn ở
+KẾ HOẠCH §10.14; sau khi chặn, thử nối ra ngoài từ cả hai container đều hỏng.
