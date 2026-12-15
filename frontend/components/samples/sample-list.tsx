@@ -7,7 +7,8 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 import { mediaUrl } from "@/components/captures/shared";
-import { TranscriptPlayer } from "@/components/recording/transcript";
+import { PlayerBar, RecordingPlayer } from "@/components/recording/player";
+import { CueList } from "@/components/recording/subtitles";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
@@ -16,7 +17,7 @@ import { api } from "@/lib/api";
 import { SAMPLE_KEYS, type DeviceRow, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
-import { SAMPLE_STATUSES, SAMPLE_STYLES, SampleStatusPill, useSampleWords, type SampleCounts, type SampleRow } from "./shared";
+import { SAMPLE_STATUSES, SAMPLE_STYLES, sampleFileName, SampleStatusPill, useSampleWords, type SampleCounts, type SampleRow } from "./shared";
 
 const kPage = 50;
 const kPercent = 100;
@@ -394,6 +395,7 @@ function OneByOne({ rows }: { rows: SampleRow[] }) {
 // One sample opened from the list: its words as subtitles over the player, its facts, and the two decisions.
 function SampleDialog({ sample, onClose }: { sample: SampleRow; onClose: () => void }) {
   const t = useTranslations("samples");
+  const player = useTranslations("player");
   const common = useTranslations("common");
   const format = useFormatter();
   const words = useSampleWords();
@@ -405,11 +407,10 @@ function SampleDialog({ sample, onClose }: { sample: SampleRow; onClose: () => v
         <LayerDialog.Description>{[words.speaker(sample.speaker), words.style(sample.style)].join(" · ")}</LayerDialog.Description>
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
-            {sample.transcript?.segments.length ? (
-              <TranscriptPlayer src={mediaUrl(sample.audioLink)} transcript={sample.transcript} label={t("play")} />
-            ) : (
-              <audio controls preload="metadata" src={mediaUrl(sample.audioLink)} className="h-10 w-full" aria-label={t("play")} />
-            )}
+            <RecordingPlayer src={mediaUrl(sample.audioLink)} transcript={sample.transcript} lengthMs={sample.durationMs} fileName={sampleFileName(sample)}>
+              <PlayerBar label={t("play")} />
+              {sample.transcript?.segments.length ? <CueList note={player(`source_${sample.transcript.source}`)} /> : null}
+            </RecordingPlayer>
             <Facts
               rows={[
                 [t("state"), <SampleStatusPill key="s" status={sample.status} />],

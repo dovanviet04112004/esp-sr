@@ -1,206 +1,158 @@
 "use client";
 
-import { Banner, Button, cn, InputArea, LayerDialog } from "@cloudflare/kumo";
-import { PencilSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { Banner, Button, InputArea, LayerDialog } from "@cloudflare/kumo";
+import { ArrowsMergeIcon, PencilSimpleIcon, PlayIcon, ScissorsIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { useFault } from "@/lib/fault";
+import { LINE_CHARS, LINE_COUNT } from "@/lib/generated/subtitle";
 import type { TranscriptPayload } from "@/lib/generated/transcript";
+import { clockOf, halvesOf, laidOut } from "@/lib/subtitles";
 
-const MS_PER_S = 1000;
-const S_PER_MIN = 60;
-// More lines than this scroll inside the box until Xem hết opens them all.
-const kLinesShown = 4;
-// A line being corrected grows to this many rows, then scrolls.
-const kEditRowsMax = 4;
+import { usePlayer } from "./player";
 
-function clock(ms: number): string {
-  const s = Math.floor(ms / MS_PER_S);
-  return `${Math.floor(s / S_PER_MIN)}:${String(s % S_PER_MIN).padStart(2, "0")}`;
+// The sound of a cue heard from its row runs this long past its last word.
+const kTailMs = 200;
+
+interface Row {
+  id: number;
+  text: string;
+  startMs: number;
+  endMs: number;
 }
 
-/** A recording with its words as subtitles (KEHOACH 10.8): the line playing lights up and its box follows it, the word
- *  playing stands out, and a line pressed plays from its start; action sits beside the source, as Sửa phụ đề does. */
-export function TranscriptPlayer({
-  src,
-  transcript,
-  label,
-  action,
-}: {
-  src: string;
-  transcript: TranscriptPayload;
-  label: string;
-  action?: ReactNode;
-}) {
-  const t = useTranslations("captures");
-  const audio = useRef<HTMLAudioElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const [nowMs, setNowMs] = useState(-1);
-  const [whole, setWhole] = useState(false);
-  const words = useMemo(() => {
-    const by = transcript.segments.map(() => [] as TranscriptPayload["words"]);
-    for (const word of transcript.words) {
-      by[word.segment]?.push(word);
-    }
-    return by;
-  }, [transcript]);
-  const at = transcript.segments.findIndex((line) => nowMs >= line.startMs && nowMs < line.endMs);
-
-  // timeupdate comes four times a second, too coarse for a word; a frame loop runs only while it plays.
-  useEffect(() => {
-    const player = audio.current;
-    if (!player) {
-      return;
-    }
-    let frame = 0;
-    const follow = () => {
-      setNowMs(player.currentTime * MS_PER_S);
-      frame = player.paused ? 0 : requestAnimationFrame(follow);
-    };
-    const start = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(follow);
-    };
-    const settle = () => setNowMs(player.currentTime * MS_PER_S);
-    player.addEventListener("play", start);
-    player.addEventListener("seeked", settle);
-    player.addEventListener("pause", settle);
-    return () => {
-      cancelAnimationFrame(frame);
-      player.removeEventListener("play", start);
-      player.removeEventListener("seeked", settle);
-      player.removeEventListener("pause", settle);
-    };
-  }, []);
-
-  // The box scrolls to the line playing; the page never moves under the reader.
-  useEffect(() => {
-    const holder = box.current;
-    const line = holder?.querySelector<HTMLElement>(`[data-line="${at}"]`);
-    if (!holder || !line || whole) {
-      return;
-    }
-    holder.scrollTo({ top: line.offsetTop - holder.offsetTop - line.offsetHeight, behavior: "smooth" });
-  }, [at, whole]);
-
-  function playFrom(ms: number): void {
-    const player = audio.current;
-    if (!player) {
-      return;
-    }
-    player.currentTime = ms / MS_PER_S;
-    void player.play();
-  }
-
-  return (
-    <div className="flex flex-col gap-2">
-      <audio ref={audio} controls preload="metadata" src={src} className="h-10 w-full" aria-label={label} />
-      <div
-        ref={box}
-        className={cn("relative flex flex-col gap-0.5 rounded-lg bg-kumo-tint p-1.5", !whole && "max-h-40 overflow-y-auto")}
-      >
-        {transcript.segments.map((line, index) => {
-          const playing = index === at;
-          return (
-            <button
-              key={`${line.startMs}-${index}`}
-              type="button"
-              data-line={index}
-              aria-current={playing || undefined}
-              aria-label={t("transcriptPlayFrom", { at: clock(line.startMs) })}
-              onClick={() => playFrom(line.startMs)}
-              className={cn(
-                "flex items-baseline gap-2 rounded-md px-2 py-1 text-start leading-relaxed transition-colors motion-reduce:transition-none",
-                playing ? "bg-kumo-base text-kumo-default shadow-xs" : "text-kumo-subtle hover:bg-kumo-base/60",
-              )}
-            >
-              <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">{clock(line.startMs)}</span>
-              <span className="min-w-0 text-pretty">
-                {playing && words[index]?.length
-                  ? words[index].map((word, w) => (
-                      <span
-                        key={`${word.startMs}-${w}`}
-                        className={cn(nowMs >= word.startMs && nowMs < word.endMs && "font-medium text-kumo-strong underline decoration-2 underline-offset-4")}
-                      >
-                        {`${word.word} `}
-                      </span>
-                    ))
-                  : line.text}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm text-kumo-subtle">{t(`transcriptSource_${transcript.source}`)}</span>
-        <span className="flex flex-wrap items-center gap-1">
-          {action}
-          {transcript.segments.length > kLinesShown ? (
-            <Button variant="ghost" size="sm" onClick={() => setWhole(!whole)}>
-              {whole ? t("noteFold") : t("noteWhole")}
-            </Button>
-          ) : null}
-        </span>
-      </div>
-    </div>
-  );
+function tidy(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
 }
 
-/** Sửa phụ đề: one box per line of the transcript; saving sends every line, and the recording is aligned to them again,
- *  or nothing is kept when the words are not what was said (KEHOACH 10.8). */
+/** Sửa phụ đề as a subtitler works (KEHOACH 10.8): a box a cue, its two lines as they show and how many characters each
+ *  takes, a cue divided at the caret or joined with the next, its sound heard from its row. Saving sends every cue; the
+ *  recording is aligned to them again, or nothing is kept when the words are not what was said. */
 export function TranscriptEditor({ transcript, path, onSaved }: { transcript: TranscriptPayload; path: string; onSaved: () => void }) {
-  const t = useTranslations("captures");
+  const t = useTranslations("player");
   const common = useTranslations("common");
   const notify = useNotify();
   const faultOf = useFault();
+  const { playFrom, holdKeys } = usePlayer();
+  const list = useRef<HTMLOListElement>(null);
+  const nextId = useRef(0);
   const [open, setOpen] = useState(false);
-  const [lines, setLines] = useState<string[]>([]);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [focused, setFocused] = useState<number | null>(null);
   const [fault, setFault] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: () => api<TranscriptPayload>(path, { method: "PUT", json: { texts: lines.map((line) => line.trim()) } }),
+    mutationFn: () => api<TranscriptPayload>(path, { method: "PUT", json: { texts: rows.map((row) => tidy(row.text)) } }),
     onSuccess: () => {
       setOpen(false);
-      notify.done(t("transcriptSaved"));
+      notify.done(t("saved"));
       onSaved();
     },
     onError: (fell: unknown) => setFault(faultOf(fell)),
   });
-  const changed = lines.some((line, at) => line.trim() !== transcript.segments[at]?.text);
-  const blank = lines.some((line) => line.trim() === "");
+  const held = transcript.segments;
+  const changed = rows.length !== held.length || rows.some((row, at) => tidy(row.text) !== held[at].text);
+  const blank = rows.some((row) => tidy(row.text) === "");
+
+  useEffect(() => {
+    holdKeys(open);
+    return () => holdKeys(false);
+  }, [open, holdKeys]);
+  useEffect(() => {
+    if (focused !== null) {
+      const area = areaOf(focused);
+      area?.focus();
+      area?.setSelectionRange(0, 0);
+      setFocused(null);
+    }
+  }, [focused]);
+
+  function areaOf(id: number): HTMLTextAreaElement | null | undefined {
+    return list.current?.querySelector<HTMLTextAreaElement>(`[data-row="${id}"] textarea`);
+  }
 
   function start(): void {
-    setLines(transcript.segments.map((line) => line.text));
+    setRows(held.map(({ text, startMs, endMs }) => ({ id: nextId.current++, text, startMs, endMs })));
     setFault(null);
     setOpen(true);
+  }
+
+  function type(id: number, next: string): void {
+    const lines = next.split("\n");
+    const text = lines.length > LINE_COUNT ? [lines[0], lines.slice(1).join(" ")].join("\n") : next;
+    setRows(rows.map((row) => (row.id === id ? { ...row, text } : row)));
+  }
+
+  function divide(at: number): void {
+    const row = rows[at];
+    const caret = areaOf(row.id)?.selectionStart ?? 0;
+    const halves = halvesOf(row.text, caret);
+    if (halves) {
+      const share = halves[0].length / (halves[0].length + halves[1].length);
+      const turnMs = Math.round(row.startMs + (row.endMs - row.startMs) * share);
+      const second = { id: nextId.current++, text: halves[1], startMs: turnMs, endMs: row.endMs };
+      setRows([...rows.slice(0, at), { ...row, text: halves[0], endMs: turnMs }, second, ...rows.slice(at + 1)]);
+      setFocused(second.id);
+    }
+  }
+
+  function join(at: number): void {
+    const [row, next] = [rows[at], rows[at + 1]];
+    setRows([...rows.slice(0, at), { ...row, text: laidOut(`${row.text} ${next.text}`), endMs: next.endMs }, ...rows.slice(at + 2)]);
   }
 
   return (
     <>
       <Button variant="ghost" size="sm" icon={PencilSimpleIcon} onClick={start}>
-        {t("transcriptEdit")}
+        {t("edit")}
       </Button>
       <LayerDialog.Root open={open} onOpenChange={setOpen} dismissDisabled={save.isPending}>
-        <LayerDialog.Content closeLabel={common("close")}>
-          <LayerDialog.Title>{t("transcriptEdit")}</LayerDialog.Title>
-          <LayerDialog.Description>{t("transcriptEditLead")}</LayerDialog.Description>
+        <LayerDialog.Content size="lg" closeLabel={common("close")}>
+          <LayerDialog.Title>{t("edit")}</LayerDialog.Title>
+          <LayerDialog.Description>{t("editLead", { lines: LINE_COUNT, chars: LINE_CHARS })}</LayerDialog.Description>
           <LayerDialog.Body>
             <div className="flex flex-col gap-3">
-              <ol className="m-0 flex max-h-[50vh] list-none flex-col gap-2 overflow-y-auto p-0.5">
-                {lines.map((line, at) => (
-                  <li key={`${transcript.segments[at]?.startMs ?? 0}-${at}`} className="flex items-start gap-2">
-                    <span className="w-10 shrink-0 pt-2 text-xs tabular-nums text-kumo-subtle">{clock(transcript.segments[at]?.startMs ?? 0)}</span>
+              <ol ref={list} className="m-0 flex max-h-[55svh] list-none flex-col gap-2 overflow-y-auto p-0.5">
+                {rows.map((row, at) => (
+                  <li key={row.id} data-row={row.id} className="flex flex-col gap-1 rounded-lg bg-kumo-tint p-2">
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={PlayIcon}
+                        className="tabular-nums"
+                        aria-label={t("cueHear", { at: clockOf(row.startMs) })}
+                        title={t("cueHear", { at: clockOf(row.startMs) })}
+                        onClick={() => playFrom(row.startMs, row.endMs + kTailMs)}
+                      >
+                        {clockOf(row.startMs)}
+                      </Button>
+                      <Counts text={row.text} />
+                      <span className="ms-auto flex items-center gap-1">
+                        <Button variant="ghost" size="sm" icon={ScissorsIcon} title={t("divideHint")} disabled={halvesOf(row.text, 0) === null} onClick={() => divide(at)}>
+                          {t("divide")}
+                        </Button>
+                        <Button variant="ghost" size="sm" icon={ArrowsMergeIcon} title={t("joinHint")} disabled={at + 1 === rows.length} onClick={() => join(at)}>
+                          {t("join")}
+                        </Button>
+                      </span>
+                    </div>
                     <InputArea
-                      aria-label={t("transcriptLine", { at: clock(transcript.segments[at]?.startMs ?? 0) })}
-                      className="min-w-0 flex-1"
+                      aria-label={t("cueText", { at: clockOf(row.startMs) })}
+                      className="w-full leading-relaxed"
                       autoResize
                       minRows={1}
-                      maxRows={kEditRowsMax}
-                      value={line}
-                      onValueChange={(next) => setLines(lines.map((one, index) => (index === at ? next : one)))}
+                      maxRows={LINE_COUNT + 2}
+                      value={row.text}
+                      onValueChange={(next) => type(row.id, next)}
                     />
                   </li>
                 ))}
@@ -210,11 +162,25 @@ export function TranscriptEditor({ transcript, path, onSaved }: { transcript: Tr
           </LayerDialog.Body>
           <LayerDialog.Actions dismissLabel={common("cancel")}>
             <LayerDialog.Actions.Primary loading={save.isPending} disabled={!changed || blank} onClick={() => save.mutate()}>
-              {t("transcriptSave")}
+              {t("save")}
             </LayerDialog.Actions.Primary>
           </LayerDialog.Actions>
         </LayerDialog.Content>
       </LayerDialog.Root>
     </>
+  );
+}
+
+/** Characters of each line of a cue against what a line holds, red past it. */
+function Counts({ text }: { text: string }) {
+  const t = useTranslations("player");
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-kumo-subtle tabular-nums" title={t("countsHint", { chars: LINE_CHARS })}>
+      {text.split("\n").map((line, at) => (
+        <span key={at} className={cn(line.trim().length > LINE_CHARS && "font-medium text-kumo-danger")}>
+          {`${line.trim().length}/${LINE_CHARS}`}
+        </span>
+      ))}
+    </span>
   );
 }

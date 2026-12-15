@@ -72,6 +72,11 @@ export interface SpeakerDetail extends SpeakerRow {
   createdAt: string;
 }
 
+/** What a sample's downloads are called: whose voice, then the sample. */
+export function sampleFileName(sample: Pick<SampleRow, "id" | "speaker">): string {
+  return `mau-${sample.speaker.code}-${sample.id.slice(0, 8)}`;
+}
+
 /** One sample as the api answers it (KEHOACH 10.8). */
 export interface SampleRow {
   id: string;

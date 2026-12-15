@@ -10,6 +10,11 @@
   --width-shell: 87.5rem;
   --width-read: 48rem;
 
+  /* A caption lies on a photograph, not on the page: white on black in either theme, the word being said amber. */
+  --color-caption-ink: #fff;
+  --color-caption-ground: rgb(0 0 0 / 0.72);
+  --color-caption-lit: #ffc53d;
+
   /* Kumo's sheet curve, which every motion of the app shares (KEHOACH 9.21.6). */
   --ease-kumo: cubic-bezier(0.32, 0.72, 0, 1);
 }
@@ -57,8 +62,9 @@
 
   /* A finger needs 44 px, and iOS zooms into any field under 16 px (KEHOACH 9.21.2). */
   @media (pointer: coarse) {
-    /* A Kumo tab and its scroll arrows fill a fixed-height track, so they keep its height. */
-    button:not([role="tab"], [data-kumo-part="overflow-control"]),
+    /* A Kumo tab and its scroll arrows fill a fixed-height track, so they keep its height; a switch keeps its shape, and
+       its label beside it takes the finger. */
+    button:not([role="tab"], [role="switch"], [data-kumo-part="overflow-control"]),
     [role="button"],
     [data-kumo-component="LinkButton"],
     input:not([type="checkbox"], [type="radio"]),

@@ -2,7 +2,7 @@
 
 import { ImageBrokenIcon } from "@phosphor-icons/react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 
@@ -15,30 +15,38 @@ const kGlyphWidth = 0.6;
 const kUpright = "3 / 4";
 
 /** The picture as a viewer shows it, detect's boxes drawn over it and never into it (KEHOACH 3.19, 10.5).
- *  The boxes' frame spans the picture's height and sits centred across it, as srhost.vision draws them.
+ *  The boxes' frame spans the picture's height and sits centred across it, as srhost.vision draws them; children lie over
+ *  both, sized by the picture's width, as a note's caption is.
  */
 export function BoxedPicture({
   capture,
   boxes = true,
   labels = true,
   className,
+  children,
 }: {
   capture: Pick<CaptureRow, "imageLink" | "width" | "height" | "boxes">;
   boxes?: boolean;
   labels?: boolean;
   className?: string;
+  children?: ReactNode;
 }) {
   const t = useTranslations("captures");
   const format = useFormatter();
   const nameOf = useClassName();
   const [failed, setFailed] = useState(false);
+  const over = children ? <div className="@container pointer-events-none absolute inset-0 overflow-hidden rounded-lg">{children}</div> : null;
   if (!capture.imageLink || failed) {
     return (
-      <div className={cn("flex w-full items-center justify-center rounded-lg bg-kumo-tint text-kumo-subtle", className)} style={{ aspectRatio: kUpright }}>
+      <div
+        className={cn("relative flex w-full items-center justify-center rounded-lg bg-kumo-tint text-kumo-subtle", className)}
+        style={{ aspectRatio: kUpright }}
+      >
         <span className="flex flex-col items-center gap-2 px-4 text-center text-sm">
           <ImageBrokenIcon size={28} aria-hidden />
           {capture.imageLink ? t("pictureFailed") : t("noPicture")}
         </span>
+        {over}
       </div>
     );
   }
@@ -94,6 +102,7 @@ export function BoxedPicture({
           })}
         </svg>
       ) : null}
+      {over}
     </div>
   );
 }

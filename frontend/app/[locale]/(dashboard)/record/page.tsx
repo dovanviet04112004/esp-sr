@@ -7,8 +7,10 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
 import { mediaUrl } from "@/components/captures/shared";
+import { PlayerBar, RecordingPlayer } from "@/components/recording/player";
 import { RecordingHead } from "@/components/recording/recording-tabs";
 import {
+  sampleFileName,
   SampleStatusPill,
   useSampleWords,
   useVoice,
@@ -421,7 +423,9 @@ function SlotSample({ sample }: { sample: SampleRow }) {
             {sample.reason ? ` · ${words.reason(sample.reason)}` : null}
           </span>
         )}
-        <audio controls preload="none" src={mediaUrl(sample.audioLink)} className="h-10 w-full" aria-label={t("listen")} />
+        <RecordingPlayer src={mediaUrl(sample.audioLink)} transcript={null} lengthMs={sample.durationMs} fileName={sampleFileName(sample)} keys={false}>
+          <PlayerBar label={t("listen")} />
+        </RecordingPlayer>
       </LayerCard.Primary>
     </LayerCard>
   );

@@ -1,25 +1,28 @@
 "use client";
 
-import { Button, cn, LayerDialog, Switch } from "@cloudflare/kumo";
+import { Button, LayerDialog, Switch } from "@cloudflare/kumo";
 import { CaretLeftIcon, CaretRightIcon, ScanIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 import { SensorFacts } from "@/components/devices/device-cards";
+import { PlayerBar, RecordingPlayer } from "@/components/recording/player";
+import { Caption, CueList } from "@/components/recording/subtitles";
+import { TranscriptEditor } from "@/components/recording/transcript";
 import { StatePill } from "@/components/ui/pill";
 import { Link, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
+import { cn } from "@/lib/cn";
 import { CAPTURE_KEYS } from "@/lib/socket";
-
-import { TranscriptEditor, TranscriptPlayer } from "@/components/recording/transcript";
 
 import { BoxedPicture } from "./box-overlay";
 import { mediaUrl, PERMILLE, QualityBanner, useClassName, useTakenAt, type CaptureDetail, type CaptureRow } from "./shared";
 
 const MS_PER_S = 1000;
-const kNoteShortChars = 240;
+// Board C's frame, for a picture whose size the record does not carry.
+const kUprightShare = 3 / 4;
 
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -51,55 +54,87 @@ export function groupsOf(boxes: CaptureRow["boxes"]): ClassGroup[] {
   return [...groups.values()].sort((left, right) => right.best - left.best);
 }
 
-/** A voice note: a slim player, then its words in a box that scrolls past a few lines, so 30 s of speech stays tidy;
- *  staff correct the words there (KEHOACH 10.8). */
-export function NoteBlock({
-  capture,
-}: {
-  capture: Pick<CaptureRow, "id" | "noteLink" | "noteText"> & { transcript?: CaptureDetail["transcript"] };
-}) {
+type Noted = Pick<CaptureRow, "id" | "boot" | "captureSeq" | "takenAt" | "noteLink" | "noteMs" | "noteText"> & { transcript?: CaptureDetail["transcript"] };
+
+/** What a note's files are called: when it was said, or its name on the board's card when the board knew no time. */
+function fileNameOf(capture: Noted): string {
+  const when = capture.takenAt ? new Date(capture.takenAt) : null;
+  const two = (value: number) => String(value).padStart(2, "0");
+  return when
+    ? `ghi-chu-${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())}-${two(when.getHours())}${two(when.getMinutes())}`
+    : `ghi-chu-B${capture.boot}-${String(capture.captureSeq).padStart(6, "0")}`;
+}
+
+/** Holds the sound of a capture's voice note for what shows it: the caption on the picture, the bar under it and the cue
+ *  list, wherever on the page each stands. A capture without a note is its children alone. */
+export function NotePlayer({ capture, children }: { capture: Noted; children: ReactNode }) {
+  return capture.noteLink ? (
+    <RecordingPlayer key={capture.id} src={mediaUrl(capture.noteLink)} transcript={capture.transcript ?? null} lengthMs={capture.noteMs} fileName={fileNameOf(capture)}>
+      {children}
+    </RecordingPlayer>
+  ) : (
+    children
+  );
+}
+
+/** A capture's picture; with a voice note it is the stage of its player: the caption over it, the bar under it, and the
+ *  picture no taller than leaves the bar on screen. room is the height everything else on the screen takes. */
+export function CaptureStage({ capture, boxes, room, children }: { capture: CaptureRow; boxes: boolean; room: string; children?: ReactNode }) {
   const t = useTranslations("captures");
+  if (!capture.noteLink) {
+    return (
+      <div className="relative">
+        <BoxedPicture capture={capture} boxes={boxes} />
+        {children}
+      </div>
+    );
+  }
+  const share = capture.width && capture.height ? capture.width / capture.height : kUprightShare;
+  return (
+    <div
+      className={cn("mx-auto flex w-full max-w-[max(21rem,var(--stage))] flex-col gap-1.5", room)}
+      style={{ "--stage": `max(14rem, calc((100svh - var(--room)) * ${share}))` } as CSSProperties}
+    >
+      <div className="relative mx-auto w-full max-w-(--stage)">
+        <BoxedPicture capture={capture} boxes={boxes}>
+          <Caption />
+        </BoxedPicture>
+        {children}
+      </div>
+      <PlayerBar label={t("noteListen")} />
+    </div>
+  );
+}
+
+/** The words of a voice note under its NotePlayer: its cues as a list that follows the sound, which staff correct
+ *  (KEHOACH 10.8); or why there are none yet. */
+export function NoteBlock({ capture }: { capture: Noted }) {
+  const t = useTranslations("captures");
+  const player = useTranslations("player");
   const cache = useQueryClient();
   const { user } = useSession();
-  const [whole, setWhole] = useState(false);
-  const text = capture.noteText?.trim() ?? "";
-  const long = text.length > kNoteShortChars;
-  if (capture.noteLink && capture.transcript?.segments.length) {
-    const editor =
-      user && user.role !== "USER" ? (
-        <TranscriptEditor
-          transcript={capture.transcript}
-          path={`/captures/${capture.id}/transcript`}
-          onSaved={() => void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all })}
-        />
-      ) : undefined;
-    return <TranscriptPlayer src={mediaUrl(capture.noteLink)} transcript={capture.transcript} label={t("noteListen")} action={editor} />;
+  const { transcript } = capture;
+  if (transcript?.segments.length) {
+    return (
+      <CueList
+        note={player(`source_${transcript.source}`)}
+        action={
+          user && user.role !== "USER" ? (
+            <TranscriptEditor
+              transcript={transcript}
+              path={`/captures/${capture.id}/transcript`}
+              onSaved={() => void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all })}
+            />
+          ) : null
+        }
+      />
+    );
   }
-  return (
-    <div className="flex flex-col gap-2">
-      {capture.noteLink ? (
-        <audio controls preload="metadata" src={mediaUrl(capture.noteLink)} className="h-10 w-full" aria-label={t("noteListen")} />
-      ) : null}
-      {text ? (
-        <div className="flex flex-col items-start gap-1">
-          <p
-            className={cn(
-              "m-0 w-full rounded-lg bg-kumo-tint px-3 py-2 leading-relaxed whitespace-pre-line text-pretty",
-              long && !whole && "max-h-32 overflow-y-auto",
-            )}
-          >
-            {text}
-          </p>
-          {long ? (
-            <Button variant="ghost" size="sm" onClick={() => setWhole(!whole)}>
-              {whole ? t("noteFold") : t("noteWhole")}
-            </Button>
-          ) : null}
-        </div>
-      ) : (
-        <p className="m-0 text-sm text-kumo-subtle">{capture.transcript ? t("noteTextNone") : t("noteTextPending")}</p>
-      )}
-    </div>
+  const text = capture.noteText?.trim();
+  return text && !transcript ? (
+    <p className="m-0 max-h-60 overflow-y-auto rounded-lg bg-kumo-tint px-3 py-2 leading-relaxed text-pretty">{text}</p>
+  ) : (
+    <p className="m-0 text-sm text-kumo-subtle">{transcript ? t("noteTextNone") : t("noteTextPending")}</p>
   );
 }
 
@@ -167,6 +202,12 @@ export function CaptureViewer({
     );
   }
 
+  const note = shown.noteLink ? (
+    <Part title={t("noteHeading", { seconds: format.number(shown.noteMs / MS_PER_S, { maximumFractionDigits: 1 }) })}>
+      <NoteBlock capture={shown} />
+    </Part>
+  ) : null;
+
   return (
     <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())}>
       <LayerDialog.Content size="xl" closeLabel={common("close")}>
@@ -188,11 +229,10 @@ export function CaptureViewer({
           </span>
         </LayerDialog.Description>
         <LayerDialog.Body>
-          <div className="flex flex-col gap-4">
-            <div className="grid gap-5 sm:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
+          <NotePlayer capture={shown}>
+            <div className={cn("grid gap-5", shown.noteLink ? "sm:grid-cols-[minmax(0,372px)_minmax(0,1fr)]" : "sm:grid-cols-[minmax(0,300px)_minmax(0,1fr)]")}>
               <div className="flex min-w-0 flex-col gap-2">
-                <div className="relative">
-                  <BoxedPicture capture={shown} boxes={boxes} />
+                <CaptureStage capture={shown} boxes={boxes} room="[--room:27.25rem] sm:[--room:25rem]">
                   {onPrevious ? (
                     <Button
                       variant="secondary"
@@ -202,7 +242,7 @@ export function CaptureViewer({
                       aria-label={t("viewerNewer")}
                       title={t("viewerNewer")}
                       onClick={onPrevious}
-                      className="absolute top-1/2 left-2 -translate-y-1/2 shadow-md"
+                      className="absolute top-1/2 left-2 -translate-y-1/2 shadow-md pointer-coarse:size-11"
                     />
                   ) : null}
                   {onNext ? (
@@ -214,16 +254,17 @@ export function CaptureViewer({
                       aria-label={t("viewerOlder")}
                       title={t("viewerOlder")}
                       onClick={onNext}
-                      className="absolute top-1/2 right-2 -translate-y-1/2 shadow-md"
+                      className="absolute top-1/2 right-2 -translate-y-1/2 shadow-md pointer-coarse:size-11"
                     />
                   ) : null}
-                </div>
+                </CaptureStage>
                 <div className="flex items-center justify-between gap-2">
                   {shown.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : <span />}
                   {at && total ? <span className="text-sm text-kumo-subtle tabular-nums">{t("viewerAt", { at, total })}</span> : null}
                 </div>
               </div>
               <div className="flex min-w-0 flex-col gap-5">
+                {note}
                 <QualityBanner quality={shown.quality} />
                 <Part title={t("boxesTitle")}>
                   {shown.width === null ? (
@@ -248,11 +289,6 @@ export function CaptureViewer({
                     </ul>
                   )}
                 </Part>
-                {shown.noteLink ? (
-                  <Part title={t("noteHeading", { seconds: format.number(shown.noteMs / MS_PER_S, { maximumFractionDigits: 1 }) })}>
-                    <NoteBlock capture={shown} />
-                  </Part>
-                ) : null}
                 <Part title={t("sensorsTitle")}>
                   {held?.sensors ? (
                     <div className="@container/card">
@@ -264,7 +300,7 @@ export function CaptureViewer({
                 </Part>
               </div>
             </div>
-          </div>
+          </NotePlayer>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("close")}>
           <LayerDialog.Actions.Primary onClick={() => router.push(`/captures/${id}`)}>{t("viewerOpenPage")}</LayerDialog.Actions.Primary>

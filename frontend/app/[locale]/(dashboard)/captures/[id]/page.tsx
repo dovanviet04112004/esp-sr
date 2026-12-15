@@ -7,8 +7,7 @@ import { useParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useState, type ReactNode } from "react";
 
-import { BoxedPicture } from "@/components/captures/box-overlay";
-import { NoteBlock } from "@/components/captures/capture-viewer";
+import { CaptureStage, NoteBlock, NotePlayer } from "@/components/captures/capture-viewer";
 import { CapturePills, PERMILLE, QualityBanner, useClassName, useTakenAt, type CaptureDetail } from "@/components/captures/shared";
 import { SensorFacts } from "@/components/devices/device-cards";
 import { useCrumb } from "@/components/nav/breadcrumb";
@@ -17,6 +16,7 @@ import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { CAPTURE_KEYS } from "@/lib/socket";
 
 const kFactRows = 6;
@@ -145,30 +145,34 @@ function CaptureView() {
           <div className="flex flex-col gap-6">
             <QualityBanner quality={held.quality} />
             <Section
-              title={t("pictureTitle")}
+              title={held.noteLink ? t("pictureNoteTitle") : t("pictureTitle")}
               action={
                 held.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : undefined
               }
             >
-              <div className="grid gap-4 @3xl/card:grid-cols-[minmax(0,1fr)_minmax(0,260px)]">
-                <div className="mx-auto w-full max-w-lg">
-                  <BoxedPicture capture={held} boxes={boxes} />
+              <NotePlayer capture={held}>
+                <div className={cn("grid gap-5", held.noteLink ? "@xl/card:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : "@3xl/card:grid-cols-[minmax(0,1fr)_minmax(0,260px)]")}>
+                  <div className="mx-auto w-full max-w-lg">
+                    <CaptureStage capture={held} boxes={boxes} room="[--room:21rem]" />
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-5">
+                    {held.noteLink ? (
+                      <div className="flex min-w-0 flex-col gap-2">
+                        <span className="font-medium">
+                          {t("noteHeading", { seconds: format.number(held.noteMs / MS_PER_S, { maximumFractionDigits: 1 }) })}
+                        </span>
+                        <NoteBlock capture={held} />
+                        {held.noteDropped > 0 ? <p className="m-0 text-sm text-kumo-subtle">{t("noteDropped", { count: held.noteDropped })}</p> : null}
+                      </div>
+                    ) : null}
+                    <div className="flex min-w-0 flex-col gap-2">
+                      <span className="font-medium">{t("boxesTitle")}</span>
+                      <BoxList capture={held} />
+                    </div>
+                  </div>
                 </div>
-                <div className="flex min-w-0 flex-col gap-2">
-                  <span className="font-medium">{t("boxesTitle")}</span>
-                  <BoxList capture={held} />
-                </div>
-              </div>
+              </NotePlayer>
             </Section>
-            {held.noteLink ? (
-              <Section title={t("noteTitle")}>
-                <p className="m-0 text-sm text-kumo-subtle tabular-nums">
-                  {t("noteLength", { seconds: format.number(held.noteMs / MS_PER_S, { maximumFractionDigits: 1 }) })}
-                  {held.noteDropped > 0 ? ` · ${t("noteDropped", { count: held.noteDropped })}` : null}
-                </p>
-                <NoteBlock capture={held} />
-              </Section>
-            ) : null}
           </div>
         ) : (
           <LayerCard>
