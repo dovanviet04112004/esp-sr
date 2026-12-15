@@ -77,6 +77,9 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
   let asr: Server;
   let align: Server;
   let alignDown = false;
+  // Holds the aligner's answer until a case has seen the words the asr service put on the note alone.
+  let alignHeld: Promise<void> | null = null;
+  let alignAsks = 0;
   const run = randomUUID().slice(0, 8);
   const deviceId = `sr-t39-${run}`;
   const wavs: Record<Note, Buffer> = { good: randomBytes(640), flaky: randomBytes(640), bad: randomBytes(640) };
@@ -127,6 +130,29 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
     return { transcript: null, noteText: null, failed: null };
   }
 
+  // The note's transcript once a realign job has put the aligner's answer, or its refusal, on it.
+  async function timedOnce(id: string): Promise<TranscriptPayload> {
+    for (let waited = 0; waited < WAIT_MS; waited += POLL_MS) {
+      const { transcript } = await db.capture.findUniqueOrThrow({ where: { id }, select: { transcript: true } });
+      if ((transcript as unknown as TranscriptPayload | null)?.model.includes("|")) {
+        return transcript as unknown as TranscriptPayload;
+      }
+      await sleep(POLL_MS);
+    }
+    throw new Error(`note ${id} never aligned`);
+  }
+
+  function holdAligner(): () => void {
+    let release = () => {};
+    alignHeld = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      alignHeld = null;
+      release();
+    };
+  }
+
   before(async () => {
     asr = createServer((req, res) => {
       const parts: Buffer[] = [];
@@ -142,8 +168,11 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
       const parts: Buffer[] = [];
       req.on("data", (part: Buffer) => parts.push(part));
       req.on("end", () => {
-        const { status, json } = aligns(Buffer.concat(parts));
-        res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(json));
+        alignAsks += 1;
+        void (alignHeld ?? Promise.resolve()).then(() => {
+          const { status, json } = aligns(Buffer.concat(parts));
+          res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(json));
+        });
       });
     });
     await new Promise<void>((resolve) => align.listen(0, "127.0.0.1", resolve));
@@ -208,13 +237,16 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
     await new Promise((resolve) => align.close(resolve));
   });
 
-  it("keeps a note's words on the capture, timed by the aligner, and serves them with its detail", async () => {
+  it("puts a note's words on the capture at once, the aligner's times after, and serves them with its detail", async () => {
+    const release = holdAligner();
     await app.get(TranscribeService).ask(ids.good);
     const held = await settled(ids.good);
     assert.equal(held.failed, null);
-    const timedHeard = { ...HEARD, ...timedBy(HEARD, alignedOf([HEARD.text])), model: `${HEARD.model}|${ALIGN_MODEL}` };
-    assert.deepEqual(held.transcript, timedHeard, "Whisper's text, the aligner's times, both models named");
+    assert.deepEqual(held.transcript, HEARD, "the asr service's words and times, before the aligner answers");
     assert.equal(held.noteText, HEARD.text);
+    release();
+    const timedHeard = { ...HEARD, ...timedBy(HEARD, alignedOf([HEARD.text])), model: `${HEARD.model}|${ALIGN_MODEL}` };
+    assert.deepEqual(await timedOnce(ids.good), timedHeard, "Whisper's text, the aligner's times, both models named");
     const detail = await request(app.getHttpServer()).get(`/api/captures/${ids.good}`).set("Authorization", `Bearer ${admin.token}`);
     assert.equal(detail.status, 200, detail.text);
     assert.deepEqual(detail.body.transcript, timedHeard);
@@ -231,12 +263,17 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
   });
 
   it("tries a note again while the asr service is down, queues a waiting note once, and keeps Whisper's times the aligner refuses", async () => {
+    const release = holdAligner();
     await app.get(TranscribeService).ask(ids.flaky);
     await app.get(TranscribeService).ask(ids.flaky);
     const held = await settled(ids.flaky);
     assert.equal(held.failed, null);
     assert.deepEqual(held.transcript, HEARD);
     assert.equal(calls.flaky, 2, "one refusal, one answer: the second ask joined the waiting job");
+    release();
+    const refused = await timedOnce(ids.flaky);
+    assert.equal(refused.model, `${HEARD.model}|unaligned`);
+    assert.deepEqual(refused.words, HEARD.words, "the words keep the asr service's times");
   });
 
   it("aligns a person's lines again and keeps them as PERSON, with an audit row", async () => {
@@ -283,6 +320,34 @@ describe("journal notes timed to the second through the transcribe queue (e2e)",
     assert.equal(held.noteText, null);
     assert.equal(held.failed, "TRANSCRIPT_INVALID");
     assert.equal(calls.bad, 1, "an answer off the contract is not asked for again");
+  });
+
+  it("keeps a person's correction saved while the aligner was still timing the asr words", async () => {
+    for (let waited = 0; waited < WAIT_MS; waited += POLL_MS) {
+      const counts = await queue.getJobCounts("active", "waiting", "delayed");
+      if (counts.active + counts.waiting + counts.delayed === 0) {
+        break;
+      }
+      await sleep(POLL_MS);
+    }
+    const release = holdAligner();
+    await db.capture.update({ where: { id: ids.good }, data: { transcript: Prisma.DbNull, noteText: null } });
+    const asks = alignAsks;
+    await app.get(TranscribeService).ask(ids.good);
+    for (let waited = 0; waited < WAIT_MS && alignAsks === asks; waited += POLL_MS) {
+      await sleep(POLL_MS);
+    }
+    assert.equal(alignAsks, asks + 1, "the realign job is waiting on the aligner");
+    const person: TranscriptPayload = { ...HEARD, source: "PERSON", model: ALIGN_MODEL };
+    await db.capture.update({ where: { id: ids.good }, data: { transcript: person as unknown as Prisma.InputJsonValue } });
+    release();
+    const job = await queue.getJob(`realign-${ids.good}`);
+    for (let waited = 0; waited < WAIT_MS && !(await job?.isCompleted()); waited += POLL_MS) {
+      await sleep(POLL_MS);
+    }
+    assert.equal(await job?.isCompleted(), true, "the realign job ran to its end");
+    const after = (await db.capture.findUniqueOrThrow({ where: { id: ids.good }, select: { transcript: true } })).transcript;
+    assert.deepEqual(after, person, "the aligner's late times do not overwrite the person's words");
   });
 
   it("aligns again a note heard while the aligner was away, and marks one it refuses so it is not asked twice", async () => {

@@ -41,8 +41,8 @@ interface NoteJob {
   captureId: string;
 }
 
-/** The transcribe queue of KEHOACH 10.8 for journal notes: each note's WAV goes to the asr service for its words, then to
- *  the align service for their times, onto the capture. One note at a time, as the service runs one. */
+/** The transcribe queue of KEHOACH 10.8 for journal notes: each note's WAV goes to the asr service and its words onto the
+ *  capture at once, then a realign job puts the align service's times on them. One job at a time, as each service runs one. */
 @Injectable()
 export class TranscribeService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(TranscribeService.name);
@@ -236,16 +236,21 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     if (!checked.success) {
       throw new UnrecoverableError("TRANSCRIPT_INVALID");
     }
-    const transcript = (await this.retimed(wav, checked.data)) ?? checked.data;
+    const heard = checked.data;
     await this.db.capture.update({
       where: { id: capture.id },
-      data: { transcript: transcript as unknown as Prisma.InputJsonValue, noteText: transcript.text },
+      data: { transcript: heard as unknown as Prisma.InputJsonValue, noteText: heard.text },
     });
     this.tell(capture);
+    // The words show at once; the aligner's times follow, as the aligner takes many times longer (KEHOACH 10.8).
+    if (this.speech.aligns && heard.segments.length > 0) {
+      await this.enqueue(JOB.realign, capture.id, `${JOB.realign}-${capture.id}`);
+    }
   }
 
-  /** Align a note's words heard while the aligner was away; its words stay, only their times change. A refusal marks the
-   *  model so the note is not asked again; an aligner that is down fails the job, and a later sweep queues it again. */
+  /** Align a note's words the asr service gave; its words stay, only their times change, and only while the note still holds
+   *  those words, not a person's correction. A refusal marks the model so the note is not asked again; an aligner that is
+   *  down fails the job, and a later sweep queues it again. */
   private async realign(job: Job<NoteJob>): Promise<void> {
     const capture = await this.db.capture.findUnique({
       where: { id: job.data.captureId },
@@ -262,23 +267,16 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     const aligned = await this.speech.align(await bytesOf(stream), heard.segments.map((line) => line.text));
     const timedAgain = aligned ? transcriptSchema.safeParse({ ...timed(heard, aligned), model: `${heard.model}${MODEL_JOIN}${aligned.model}` }) : null;
     const transcript = timedAgain?.success ? timedAgain.data : { ...heard, model: `${heard.model}${MODEL_JOIN}${UNALIGNED}` };
-    await this.db.capture.update({ where: { id: capture.id }, data: { transcript: transcript as unknown as Prisma.InputJsonValue } });
-    this.tell(capture);
-  }
-
-  // Whisper's word times can collapse onto one moment (measurements/tts_engines.md §7), so the aligner's replace them;
-  // when it refuses the text, as for a sentence Whisper made up, or is not there, Whisper's stay.
-  private async retimed(wav: Buffer, heard: TranscriptPayload): Promise<TranscriptPayload | null> {
-    if (!this.speech.aligns || heard.segments.length === 0) {
-      return null;
-    }
-    try {
-      const aligned = await this.speech.align(wav, heard.segments.map((line) => line.text));
-      const checked = aligned ? transcriptSchema.safeParse({ ...timed(heard, aligned), model: `${heard.model}${MODEL_JOIN}${aligned.model}` }) : null;
-      return checked?.success ? checked.data : null;
-    } catch (error) {
-      this.log.warn(`words keep the asr times: ${(error as Error).message}`);
-      return null;
+    const kept = await this.db.capture.updateMany({
+      where: {
+        id: capture.id,
+        AND: [{ transcript: { path: ["source"], equals: "ASR" } }, { transcript: { path: ["text"], equals: heard.text } }],
+        NOT: { transcript: { path: ["model"], string_contains: MODEL_JOIN } },
+      },
+      data: { transcript: transcript as unknown as Prisma.InputJsonValue },
+    });
+    if (kept.count > 0) {
+      this.tell(capture);
     }
   }
 }
