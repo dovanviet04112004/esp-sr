@@ -2968,8 +2968,11 @@ không mất gì, có mạng lại thì board gửi dần.
   `sentBoot` và `sentUptimeMs` mới. Phần nào bản ghi khai mà thẻ không còn, hay khác cỡ, thì bản ghi gửi bù khai cỡ 0, để server không
   chờ mãi; `JSN` hỏng hay mất thì bỏ dấu. Mỗi bước một khúc 16 KB; giữa hai bước `svc_vision_step` chỉ xem `q_vision` `outbox.step_wait_ms`, nên lệnh ảnh mới
   vẫn được phục vụ ngay, và gửi bù không bao giờ chen giữa một lần chụp vì cả hai cùng ở `nhin_task`. Gửi hết một lượt mà còn mục chưa có
-  ack thì chờ `outbox.retry_s` rồi gửi lại; host nhận trùng thì ghi đè cùng nội dung và ack lại. Hộp thư esp-mqtt quá 128 KB thì khúc
-  gửi bù không vào, bước sau thử lại, không chờ như khúc trực tiếp.
+  ack thì chờ `outbox.retry_s` rồi gửi lại; host nhận trùng thì ghi đè cùng nội dung và ack lại. Hộp thư esp-mqtt quá 128 KB thì
+  khúc gửi bù không vào, bước sau thử lại. Khúc trực tiếp thì chờ: hộp thư quá 128 KB, hay hết PSRAM vì các khúc trước còn nằm
+  trong đó, thì đợi broker lấy bớt một khúc rồi thử lại, tối đa 10 giây. Lần chụp vừa xong mà đường trực tiếp vẫn bỏ lại một phần
+  (ảnh, ghi chú hay bản ghi) thì `svc_capture` giục lượt gửi bù bắt đầu sau `outbox.again_s`, không chờ hết `outbox.retry_s`
+  (`board_c.md` §4.37).
 - Tìm mục: đọc `IMG/PND/` mỗi lần MQTT nối và mỗi lượt gửi lại, giữ trong RAM tối đa `outbox.batch` mục cũ nhất.
 - Giờ chụp: `capture` mang `boot` và `uptimeMs` lúc chụp, `sentBoot` và `sentUptimeMs` lúc gửi, và `utcMs` khi board đã có giờ
   thật (đoạn "Giờ thật" dưới đây). `svc_capture` đổi `uptimeMs` ra `utcMs` qua `sys_time` lúc chụp. Mục chụp trước lúc có giờ: lần
@@ -6042,7 +6045,7 @@ của board qua `down/sample_result`.
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
 | `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `RUN`, `UNKNOWN`; `RUN` là giờ suy từ một lần chụp có giờ cùng lượt khởi động: giờ của nó cộng chênh `uptimeMs`, ưu tiên lần có `BOARD`), `listedAt` (giờ chụp; không rõ thì cả lượt xếp ngay trước lần chụp có giờ sớm nhất của một lượt sau, giữ chênh `uptimeMs` trong lượt; chưa có lượt sau có giờ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú và `transcript` có mốc giây của nó (§10.8), cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `visionVersion` (phiên bản ảnh thị giác đã nhận diện: đổi ảnh thị giác luôn khởi động lại board, nên gửi trong cùng lượt khởi động thì là phiên bản board đang báo, gửi bù từ lượt sau thì lấy của một lần chụp khác cùng lượt, không có thì null; `detect` không chạy thì null; lần chụp có trước cột này mang `vis-238be802`, ảnh duy nhất board C chạy từ khi có lần chụp, vì dòng `detect` của `models.lock.json` không đổi từ 03/12; chủ repo 08/12), `sensors` của bản ghi và vị trí lúc chụp (từ `place` khi có, không thì `gps`; gặp điểm đóng của lần đứng chứa lúc chụp mà độ chắc tốt hơn thì đặt lại về điểm ấy, §3.20), `placeAccuracyDm`, `quality` của bản ghi (đạt hay không, lý do, số đo; null khi ảnh không được chấm hay lần chụp có trước khoá ấy) | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi hàng `transcribe` xong |
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; toạ độ trong ảnh `width` × `height` của lần chụp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
-| `CaptureArrival` | `deviceId`, `boot`, `captureSeq`, loại (`IMAGE`, `NOTE`, `RECORD`); khoá MinIO, sha256 và cỡ của tệp, hay bản ghi và `uptimeMs` của nó; giờ nhận | những gì board đã gửi dưới một tên, mỗi loại bản mới nhất: tệp tới trước bản ghi, hay bản ghi tới trước tệp, nằm đây tới khi đủ (§10.6). Bản ghi chưa có `Capture` cùng khoá là board còn gửi bù |
+| `CaptureArrival` | `deviceId`, `boot`, `captureSeq`, loại (`IMAGE`, `NOTE`, `RECORD`); khoá MinIO, sha256 và cỡ của tệp, hay bản ghi và `uptimeMs` của nó; giờ nhận | những gì board đã gửi dưới một tên, mỗi loại bản mới nhất: tệp tới trước bản ghi, hay bản ghi tới trước tệp, nằm đây tới khi đủ (§10.6). `Capture` có cỡ ảnh hay ghi chú mà chưa có khoá MinIO của nó là board còn gửi bù. Dòng `RECORD` không mang bản ghi là dấu của một lần chụp đã xoá |
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`, `speedCmS`, `stillS`), vị trí ghép của §3.20 (`accuracyDm`, `placeSource`, `motion`, `steps`; `latE7`, `lonE7`, `hasFix` lấy từ `place` khi có), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `TrackPoint` | `deviceId`, `ownerId`, giờ, `latE7`, `lonE7`, `accuracyDm`, `altDm`, `motion`, `steps`, loại `POINT` hay `STOP`, nguồn vị trí, cờ đang đi, điểm đóng một lần đứng thì thêm `stillFrom`, `stillTo` | mỗi bản ghi của file vết đi `TRK` (§3.20), khoá (`deviceId`, giờ, loại) nên gửi bù không nhân đôi; phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `BoardFile` | `deviceId`, `boot`, `fileSeq`, `kind` (`TRACK`, `NAV`), cỡ, `sha256`, khoá đối tượng ở bucket `boardfiles`, giờ nhận | mỗi file đã đóng trên thẻ gửi qua `up/file` (§3.20); khoá (`deviceId`, `boot`, `fileSeq`, `kind`) |
@@ -6222,15 +6225,17 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   `srhost.vision` ở sản phẩm, mọi tin của một board xử lý lần lượt như mọi tin khác của nó:
   1. Ghép khúc `up/image` cờ `full` và `up/note` theo khuôn khúc của `vision.yaml`, trong bộ nhớ của `api`. Khúc sai
      magic, phiên bản hay crc32, hay của tệp lớn hơn `CAPTURE_FILE_MAX_BYTES`, bị bỏ và ghi log; khúc `preview` không lưu.
-     Tệp ghép xong mà không đúng `total_bytes` thì bỏ. Khúc dở quá một phút thì quên: board gửi lại cả lần chụp sau
-     `outbox.retry_s`.
+     Tệp ghép xong mà không đúng `total_bytes` thì bỏ. Tệp dở quá một phút kể từ khúc mới nhất thì quên, nên mạng chậm mà còn
+     gửi thì ảnh vẫn tới: board gửi lại cả lần chụp sau `outbox.retry_s`.
   2. Tệp đủ khúc vào bucket `captures` dưới `<deviceId>/<sha256>.jpg` hay `.wav`, nên tên `boot`, `captureSeq` cấp lại
      sau khi mất NVS không ghi đè ảnh cũ. `CaptureArrival` nhớ tệp mới nhất của mỗi tên, và cả `up/record`.
-  3. Khi tên đã có bản ghi và mọi phần bản ghi khai đã tới đúng cỡ (ảnh khi `imageBytes` lớn hơn 0, ghi chú khi
-     `noteBytes` lớn hơn 0), `api` ghi `Capture` cùng `Detection` và `sensors` của bản ghi trong một giao dịch, rồi mới gửi
-     `down/ack` {`boot`, `captureSeq`}. Tệp hay bản ghi tới trước đều được: phần tới sau làm đủ thì ack lúc ấy. Bản gửi bù
-     trùng không thêm dòng nào, chỉ được ack lại, như host. Khúc hỏng thì không có `Capture` và không ack: board giữ mục
-     trên thẻ và gửi lại.
+  3. Bản ghi tới là có `Capture` ngay, cùng `Detection`, `quality` và `sensors` của nó, trong một giao dịch. Ảnh hay ghi chú đã
+     tới đúng cỡ thì gắn luôn; phần chưa tới để trống, web ghi "đang tới", và tự gắn khi tới, báo trang qua socket. Nên một
+     ảnh trễ không giữ chân chữ của ghi chú hay thông báo chụp lại (đo 15/12: ảnh tới sau bản ghi 47–90 giây, `board_c.md`
+     §4.37). `down/ack` {`boot`, `captureSeq`} chỉ đi khi mọi phần bản ghi khai đã đủ: tới lúc ấy board còn giữ mục trên thẻ và
+     gửi bù. Không chờ phần không còn ở đâu: ảnh mà bản ghi nói chưa gửi được cũng không lưu được (`sent`, `saved` đều sai),
+     ghi chú không lưu được (`noteSaved` sai), hay phần mà bản gửi bù khai cỡ 0 vì thẻ không còn. Bản gửi bù trùng không thêm
+     dòng nào, chỉ được ack lại, như host. Khúc hỏng thì không ack: board gửi lại.
   4. Board chưa nhận (`PENDING`) hay chưa có trong sổ: không lưu, không ack, như sự kiện và telemetry; mục nằm trên thẻ
      tới khi board được nhận.
 
@@ -6259,7 +6264,9 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   `ADMIN` xoá lần chụp theo lô (`POST /captures/delete`, tối đa `BATCH_MAX` mã): `api` tìm các mã trong phạm vi người gọi,
   xoá `Capture` (kéo theo `Detection`) và `CaptureArrival` của cùng tên trong một giao dịch, ghi một dòng kiểm toán
   `capture.delete` mang các mã, rồi xoá tệp ảnh, ghi chú khỏi `captures`; tệp nào MinIO không xoá được thì ghi log, dòng
-  đã mất nên tệp ấy không còn ai trỏ tới. Board không gửi lại vì mục đã được ack; tệp trên thẻ còn nguyên.
+  đã mất nên tệp ấy không còn ai trỏ tới. Lần chụp đã xoá không hiện lại: dưới tên nó còn một dòng `CaptureArrival` loại `RECORD`
+  rỗng, nên board gửi bù gì của nó (lần chụp còn thiếu phần lúc xoá, hay ack lạc mất) thì `api` chỉ ack để board bỏ dấu, không lưu
+  gì. Tên ấy cấp lại ở lượt khác, tức bản ghi khác `uptimeMs`, là một lần chụp mới. Tệp trên thẻ còn nguyên.
 
 ### 10.7 Thu mẫu: qua board, và kho nhập
 
@@ -7051,7 +7058,7 @@ Ngưỡng là biến `NOTICE_*` của `api` (§4.9), không gõ vào code; ngư�
 | `BOARD_PENDING` | việc `board-pending:<board>` | `ACTION` | `ADMIN`, `ENGINEER` | một board chưa có trong sổ nối broker (`PENDING`, §10.6) | nhận vào sổ, hay một người dùng nhận qua link → `DONE` (`ACCEPTED`), kèm người nhận | trang board |
 | `BOARD_CLAIMED` | tin | `INFO` | `ADMIN`, `ENGINEER` | một người dùng nhận board qua link nhận máy (§10.6) | — | trang board |
 | `CAPTURE_STUCK` | việc `capture-stuck:<board>`, mở lại được | `WARNING` | `ADMIN`, `ENGINEER` | board có bản ghi lần chụp chờ đủ tệp quá `NOTICE_CAPTURE_STUCK_HOURS` (mặc định 6, §10.6) | mọi lần chụp ấy đã đủ → `CLEARED`; người nhận đóng tay | Nhật ký lọc theo board |
-| `CAPTURE_RETAKE` | tin, một dòng mỗi lần chụp | `INFO` | chủ board | bản ghi sống (không gửi bù) của một lần chụp mang `quality` chưa đạt (§3.19); `facts` là các mã lý do | — | Nhật ký mở đúng lần chụp |
+| `CAPTURE_RETAKE` | tin, mỗi board một dòng đang mở | `INFO` | chủ board | một lần chụp mới nhất được chấm của board ấy chưa đạt (`quality`, §3.19) và tới server trong `NOTICE_RETAKE_MINUTES` phút kể từ lúc bấm máy (mặc định 10), gửi bù hay không; `facts` là các mã lý do | lần chụp được chấm kế tiếp, cũng trong chừng ấy phút: đạt thì dòng cũ cất đi, chưa đạt thì dòng mới thay nó | Nhật ký mở đúng lần chụp |
 | `SAMPLE_REQUEST` | việc `sample-request:<việc thu>` | `ACTION` | chủ board | quản trị giao việc thu cho board (§10.7) | mọi người dùng có phần đã thu đủ → `DONE` (`COMPLETED`); việc thu bị huỷ, bị việc mới thay, hay board trao tay → `EXPIRED` | trang board, mục Người thu mở sẵn |
 | `SAMPLE_AGAIN` | tin, một dòng mỗi việc thu | `INFO` | chủ board | một mẫu của việc thu bị loại, do máy kiểm hay người duyệt (§10.8); dòng nổi lại khi số câu phải thu lại đổi | — | trang board, mục Người thu |
 | `SAMPLES_WAITING` | việc `samples-waiting`, mở lại được | `ACTION` | `ADMIN`, `ENGINEER` | có mẫu `REVIEW` chờ người nghe quá `NOTICE_REVIEW_WAIT_HOURS` (mặc định 24) | không mẫu nào còn chờ quá ngần ấy → `DONE` (`COMPLETED`) | Chờ duyệt |
@@ -7063,8 +7070,9 @@ Ngưỡng là biến `NOTICE_*` của `api` (§4.9), không gõ vào code; ngư�
 Job xong và job hỏng là hai loại vì người cần biết khác nhau: lượt học mình chạy đã xong chỉ người chạy chờ, còn một lượt
 hỏng là việc của cả đội. Lượt quét chỉ nói về chuỗi, job kết thúc trong 24 giờ qua, nên lần triển khai đầu không đổ ra cả lịch
 sử. Lần chụp chưa đủ tệp, RAM thấp và lần sập là việc của kỹ sư, nên không tới `USER`; board offline, thẻ nhớ và GPS tới
-cả chủ board, vì họ cắm lại điện, thay thẻ hay dời board được. Ảnh chưa đạt tới chủ board, người chụp lại được; lần chụp gửi bù
-thì không báo, vì lúc ấy chụp lại đã muộn.
+cả chủ board, vì họ cắm lại điện, thay thẻ hay dời board được. Ảnh chưa đạt tới chủ board, người chụp lại được; lần chụp tới
+server muộn hơn `NOTICE_RETAKE_MINUTES` thì không báo, vì lúc ấy chụp lại đã muộn, còn rớt mạng vài giây thì vẫn báo. Lần chụp
+cũ tới sau một lần chụp mới hơn đã được chấm cũng không báo: người ta đã chụp lại rồi.
 
 **Việc của một tình trạng lặp lại mở lại được dưới đúng khoá cũ** (các dòng ghi "mở lại được"). Khi phép kiểm thấy tình
 trạng đã hết, việc đang mở thành `CLEARED`, và việc đã đóng dưới khoá ấy chuyển sang khoá `<khoá>:<lúc đóng, mili giây>`,
