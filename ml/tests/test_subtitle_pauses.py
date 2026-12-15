@@ -44,6 +44,12 @@ def test_spans_ascend_and_never_overlap_on_dense_tokens() -> None:
     assert all(spans[i][1] <= spans[i + 1][0] for i in range(len(spans) - 1))
 
 
+def test_a_word_does_not_last_through_the_noise_until_the_next_one() -> None:
+    spans = pauses.spans_ms(recording([(0.2, 9.0)], 9.5), [0.5, 8.7], FS)
+    assert spans[0][1] - spans[0][0] <= 1000 * pauses.WORD_MAX_S
+    assert spans[1][0] - spans[0][1] >= PAUSE_MS, "a cue does not hang over eight seconds of noise"
+
+
 def test_a_recording_of_even_loudness_has_no_silence() -> None:
     x = np.full(FS, 0.1, np.float32) * np.sign(np.sin(2 * np.pi * 200 * np.arange(FS) / FS))
     assert not pauses.silent(pauses.levels_db(x, FS)).any()

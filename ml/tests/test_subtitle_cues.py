@@ -9,7 +9,7 @@ from itertools import combinations, pairwise
 import pytest
 
 from srpipe.generated import subtitle as rules
-from srpipe.subtitle.cues import ELLIPSIS, NBSP, Cue, Habits, Splitter, Word, on, surprise
+from srpipe.subtitle.cues import ELLIPSIS, FLASH, NBSP, Cue, Habits, Splitter, Word, on, surprise
 
 WORD_MS, GAP_MS = 240, 60
 PLAIN = -4.0  # log-odds of a cut where nothing calls for one
@@ -77,9 +77,19 @@ def test_a_short_silence_may_stay_inside_a_cue() -> None:
     assert len(cues) == 1
 
 
-def test_a_recording_that_ends_without_a_mark_gets_one() -> None:
-    shown, _ = cut("Trời đang mưa")
-    assert shown[-1].text == "mưa."
+def test_no_word_flashes_by_alone_when_it_can_stay_with_its_neighbours() -> None:
+    text = "Nghị quyết không tám nói về các mô hình tích tụ ruộng đất."
+    last = len(text.split()) - 1
+    _, cues = cut(text, {last - 1: 300}, drawn={last - 1: 4.0})
+    assert plain(cues[-1]).endswith("ruộng đất."), "240 ms and the hold after it are too short to read"
+    _, alone = cut(text, {last - 1: rules.PAUSE_MS}, drawn={last - 1: 4.0})
+    assert plain(alone[-1]) == "đất.", "a long silence still cuts"
+
+
+@pytest.mark.parametrize(("last", "shown_as"), [("mưa", "mưa."), ("mưa,", "mưa."), ("mưa?", "mưa?"), ("mưa…", "mưa…")])
+def test_a_recording_ends_as_a_sentence_does(last: str, shown_as: str) -> None:
+    shown, _ = cut(f"Trời đang {last}")
+    assert shown[-1].text == shown_as
 
 
 @pytest.mark.parametrize("name", ["Nguyễn Văn An", "Hà Nội", "Thủ Đức"])
@@ -193,6 +203,8 @@ def price(rec, bounds: tuple[int, ...]) -> float:
         if last > first and (layout is None or speech > rules.CUE_MAX_MS or any(rec.forced[first:last])):
             return float("inf")
         total += layout[0] if layout else 0.0
+        if speech + rec.held[last] < rules.CUE_MIN_MS:
+            total += FLASH
         for k in range(first, last + 1):
             ran = rec.words[k].end_ms - rec.words[first].start_ms
             odds = rec.odds[k] + on(HABITS.chars, rec.length(first, k)) + on(HABITS.speech_ms, ran)

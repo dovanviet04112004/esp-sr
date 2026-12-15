@@ -77,6 +77,17 @@ def capital(word: str) -> str:
     return word[:1].upper() + word[1:]
 
 
+def ran_on(cases: list[str], alone: list[str], marks: list[str]) -> list[str]:
+    """The cases, lower again for a word the text alone saw a sentence open with and the silences did not: alone are the
+    marks of the text, marks the final ones. Two capitals in a row are a name, and stay."""
+    out = list(cases)
+    for k in range(1, len(cases)):
+        opened = alone[k - 1] in SENTENCE_ENDS and marks[k - 1] not in SENTENCE_ENDS
+        if opened and cases[k] == "capital" and cases[k + 1 : k + 2] != ["capital"]:
+            out[k] = "lower"
+    return out
+
+
 def written(words: list[str], marks: list[str], cases: list[str]) -> list[str]:
     """The words as shown: each with its case and mark, the first word of every sentence a capital."""
     out, opens = [], True
@@ -122,10 +133,7 @@ class Punctuator:
         if not words:
             return [], []
         said = self.read(words)
-        marks = with_silence(said.marks, silences_ms, self.silence, self.marks)
-        shown = written(
-            words,
-            [self.marks[k] for k in marks.argmax(-1)],
-            [self.cases[k] for k in said.cases.argmax(-1)],
-        )
-        return shown, said.cuts.tolist()
+        heard = with_silence(said.marks, silences_ms, self.silence, self.marks)
+        alone, marks = ([self.marks[k] for k in scores.argmax(-1)] for scores in (said.marks, heard))
+        cases = [self.cases[k] for k in said.cases.argmax(-1)]
+        return written(words, marks, ran_on(cases, alone, marks)), said.cuts.tolist()

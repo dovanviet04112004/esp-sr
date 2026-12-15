@@ -1,5 +1,5 @@
 """What a recogniser heard, as subtitles (KEHOACH 10.8): words timed on the sound, stretches no one said left out, marks
-and capitals put back over the whole recording, and the cues cut."""
+and capitals put back over the whole recording, numbers in figures, and the cues cut."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from itertools import pairwise
 import numpy as np
 
 from srpipe.generated import subtitle as rules
-from srpipe.subtitle import pauses
+from srpipe.subtitle import numbers, pauses
 from srpipe.subtitle.cues import Cue, Splitter, Word
 
 # Speech reads at most ~5 words a second here, made-up sentences from 10.6 (measurements/tts_engines.md 8).
@@ -67,5 +67,7 @@ def subtitled(
     kept = said(words, spans, fillers)
     spans = [spans[k] for k in kept]
     shown, drawn = restore([words[k] for k in kept], silences(spans))
-    final, cues = splitter.cues([Word(text, *span) for text, span in zip(shown, spans, strict=True)], drawn)
+    final, cues = splitter.cues(
+        *numbers.shown([Word(text, *span) for text, span in zip(shown, spans, strict=True)], drawn)
+    )
     return final, cues, len(words) - len(kept)

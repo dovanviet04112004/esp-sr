@@ -22,6 +22,7 @@ CLOSERS = "\"'\u201d\u2019)]"
 OPENERS = "\"'\u201c\u2018(["
 CHARS_MAX = rules.LINE_CHARS * rules.LINE_COUNT
 IMPOSSIBLE = float("inf")
+FLASH = 30.0  # log-odds against a cue shown under CUE_MIN_MS
 
 Curve = tuple[tuple[float, float], ...]  # (x, log-odds) points, x ascending, joined by lines
 
@@ -92,15 +93,16 @@ def core_of(text: str) -> str:
 
 
 def finished(words: list[Word]) -> list[Word]:
-    """The words with … after one a long silence leaves without a mark, and a full stop where the recording ends."""
+    """The words with … after one a long silence leaves without a mark, and a full stop where the recording ends, unless
+    a question or … ends it."""
     out = []
-    for i, word in enumerate(words):
-        if not mark_of(word.text):
-            if i + 1 == len(words):
-                word = replace(word, text=word.text + ".")
-            elif words[i + 1].start_ms - word.end_ms >= rules.PAUSE_MS:
-                word = replace(word, text=word.text + ELLIPSIS)
+    for word, after in pairwise(words):
+        if not mark_of(word.text) and after.start_ms - word.end_ms >= rules.PAUSE_MS:
+            word = replace(word, text=word.text + ELLIPSIS)
         out.append(word)
+    for last in words[-1:]:
+        ends = mark_of(last.text) in (*SENTENCE_MARKS, ELLIPSIS)
+        out.append(last if ends else replace(last, text=last.text.rstrip(MARKS) + "."))
     return out
 
 
@@ -124,6 +126,7 @@ class _Recording:
         marks = [mark_of(w.text) for w in words]
         gaps = [max(0, after.start_ms - word.end_ms) for word, after in pairwise(words)]
         self.forced = [gap >= rules.PAUSE_MS for gap in gaps] + [True]
+        self.held = [min(gap, rules.CUE_HOLD_MS) for gap in gaps] + [rules.CUE_HOLD_MS]
         self.odds = [
             habits.net * net + habits.marks.get(mark, 0.0) + on(habits.silence_ms, gap)
             for net, mark, gap in zip(drawn, marks, [*gaps, rules.PAUSE_MS], strict=True)
@@ -178,6 +181,8 @@ class _Recording:
                 odds = self.odds[last] + on(self.habits.chars, self.length(first, last))
                 odds += on(self.habits.speech_ms, speech)
                 paid = ran_on + (layout[0] if layout else 0.0)
+                if speech + self.held[last] < rules.CUE_MIN_MS:
+                    paid += FLASH
                 if not self.forced[last]:
                     paid += surprise(odds) + self.bond(last)
                 if paid < best[last + 1]:

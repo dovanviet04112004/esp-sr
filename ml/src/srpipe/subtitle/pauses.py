@@ -15,7 +15,7 @@ SILENT_MIN_DB = 6.0  # above the quiet level, under the loud one
 LATE_S = 0.2  # a token may come this long after its word's sound starts
 SILENCE_MIN_S = 0.06  # shorter dips are consonants, not pauses
 WORD_MIN_S = 0.06
-LAST_WORD_S = 1.0  # past its token the last word is sought this far
+WORD_MAX_S = 1.0  # past it a sound is the room's, not the word's
 
 
 def levels_db(audio: np.ndarray, fs_hz: int) -> np.ndarray:
@@ -38,11 +38,12 @@ def silent(db: np.ndarray) -> np.ndarray:
 
 def spans_ms(audio: np.ndarray, starts_s: list[float], fs_hz: int) -> list[tuple[int, int]]:
     """Start and end of each word in ms from the starts of its first tokens, ascending: a start moves back to where its
-    sound begins, an end to where the silence before the next word does, or to the next start when there is none."""
+    sound begins, an end to where the silence before the next word does, or to the next start when there is none; no
+    word lasts past WORD_MAX_S."""
     if not starts_s:
         return []
     still = silent(levels_db(audio, fs_hz))
-    late, least = round(LATE_S / FRAME_S), round(SILENCE_MIN_S / FRAME_S)
+    late, least, longest = (round(s / FRAME_S) for s in (LATE_S, SILENCE_MIN_S, WORD_MAX_S))
     starts, ends = [], []
     for k, at in enumerate(starts_s):
         frame = min(int(at / FRAME_S), len(still) - 1)
@@ -59,9 +60,9 @@ def spans_ms(audio: np.ndarray, starts_s: list[float], fs_hz: int) -> list[tuple
             onset = calm = frame
         start = max(onset, starts[-1] + 1 if starts else 0)
         if k > 0:
-            ends.append(min(max(calm, starts[-1] + round(WORD_MIN_S / FRAME_S)), start))
+            ends.append(min(max(calm, starts[-1] + round(WORD_MIN_S / FRAME_S)), starts[-1] + longest, start))
         starts.append(start)
-    last = min(int((starts_s[-1] + LAST_WORD_S) / FRAME_S), len(still))
+    last = min(starts[-1] + longest, len(still))
     stop = starts[-1] + round(WORD_MIN_S / FRAME_S)
     while stop < last and not (still[stop : stop + least].all() and len(still[stop : stop + least]) == least):
         stop += 1

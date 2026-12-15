@@ -44,6 +44,13 @@ def test_words_cues_and_times_agree_and_nothing_is_lost() -> None:
     assert abs(words[0].start_ms - 500) <= 30
 
 
+def test_a_number_said_is_one_word_in_figures_for_as_long_as_it_takes_to_say() -> None:
+    heard = paced("nay trời nóng ba mươi lăm độ rồi", 0.5)
+    words, cues, dropped = subtitled(heard, recording(heard, 4.0), FS, restore, Splitter(HABITS), FILLERS)
+    assert [w.text for w in words] == ["Nay", "trời", "nóng", "35", "độ", "rồi."] and dropped == 0
+    assert words[3].end_ms - words[3].start_ms > 700 and "35 độ" in cues[0].text
+
+
 def test_fillers_alone_and_sentences_faster_than_speech_are_left_out() -> None:
     made_up = [
         (w, 4.0 + 0.05 * k) for k, w in enumerate(["xin", "chào", "quý", "vị", "và", "các", "bạn", "thân", "mến"])
