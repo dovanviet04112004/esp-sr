@@ -5,6 +5,7 @@ way through one, or killed between saves, each of which resumed ends where an un
 from __future__ import annotations
 
 import copy
+import json
 import math
 import os
 import signal
@@ -167,6 +168,11 @@ def test_a_tiny_run_trains_every_candidate_on_the_same_batches_keeps_its_last_we
     assert whole["examples"] == sum(len(p.read_text(encoding="utf-8").splitlines()) for p in listings)
     assert whole["noise_down_db"] is not None and set(summary[ns_eval.OMLSA]["settled"]["corpus"]) == {"vivos"}
     assert (run / "eval" / "val.yaml").exists()
+
+
+def test_the_goal_catalogue_names_the_state_a_stopped_run_leaves() -> None:
+    goals = json.loads((CONFIGS / "common" / "server_goals.json").read_text(encoding="utf-8"))["goals"]
+    assert train.resume_state(Path("run")) == Path("run") / next(g["resumes"] for g in goals if g["goal"] == "ns-train")
 
 
 def test_a_resumed_run_ends_where_an_unbroken_one_ends(

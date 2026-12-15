@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -43,6 +44,12 @@ def runs(repo: Path) -> set[str]:
 def run_made(repo: Path, made: list[str]) -> str | None:
     """The one run a chain's step made, as an absolute path for RUN=; None when it made none or several."""
     return str(repo / "ml" / "artifacts" / made[0]) if len(made) == 1 else None
+
+
+def run_saved(repo: Path, made: list[str], state: str) -> str | None:
+    """The one run a training made and has saved its state in, as an absolute path; None when there is none."""
+    run = run_made(repo, made)
+    return run if run and (Path(run) / state).is_file() else None
 
 
 def ladder_rows(params: list[str], chips: dict) -> list[dict]:
@@ -122,5 +129,10 @@ def run(
             os.killpg(child.pid, signal.SIGINT)
         elif cancelled and asked_at is not None and time.monotonic() - asked_at > grace_s:
             os.killpg(child.pid, signal.SIGKILL)
-    reader.join()
+    reader.join(grace_s)
+    if reader.is_alive():
+        # Something the job left behind holds its output open: nothing of a job outlives it.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(child.pid, signal.SIGKILL)
+        reader.join(grace_s)
     return Outcome(child.returncode, cancelled)

@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 import yaml
 
-from srpipe.core.config import load_yaml
+from srpipe.core.config import CONFIGS, load_yaml
 from srpipe.tasks.command import ctc
 
 torch = pytest.importorskip("torch")
@@ -235,6 +235,11 @@ def test_a_stopped_run_resumed_on_its_saved_statistics_ends_as_an_unbroken_one(t
     resumed, _, history = train.train(cfg, ringed_sets(tmp_path / "c", 3), "cpu", tmp_path / "stopped", resume=True)
     assert history == unbroken
     assert all(torch.equal(resumed.state_dict()[k], v) for k, v in whole.state_dict().items())
+
+
+def test_the_goal_catalogue_names_the_state_a_stopped_run_leaves() -> None:
+    goals = json.loads((CONFIGS / "common" / "server_goals.json").read_text(encoding="utf-8"))["goals"]
+    assert train.checkpoint(Path("run")) == Path("run") / next(g["resumes"] for g in goals if g["goal"] == "ctc-train")
 
 
 def test_ctrl_c_pauses_after_the_step_under_way_and_the_resumed_run_ends_as_an_unbroken_one(

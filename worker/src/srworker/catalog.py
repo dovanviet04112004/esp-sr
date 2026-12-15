@@ -21,6 +21,8 @@ CHAIN_NAME = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 MAKES, TAKES = "makes", "takes"
 # The parameter naming the dataset a goal marked "dataset" reads; the worker copies it ahead of make (KEHOACH 10.9).
 DATASET = "DATASET"
+# The parameter by which a goal that "resumes" goes on with a run it stopped part way.
+RESUME = "RESUME"
 # What a goal marked "datasets" takes: the datasets a chain snapshot, copied ahead of make, and the split it derives.
 APP, SPLIT_AS = "APP", "SPLIT_AS"
 # The roles that feed learning and the origin of board rows, as srpipe.core.splits' room rule reads a split.
@@ -61,6 +63,7 @@ class Goal:
     package: str = ""
     imports: bool = False
     datasets: bool = False
+    resumes: str = ""  # the state a stopped run leaves, from its folder
 
     def as_row(self) -> dict:
         return {
@@ -104,6 +107,9 @@ def load(repo: Path) -> dict[str, Goal]:
         imports = bool(row.get("import", False))
         if imports and not set(IMPORT_PARAMS) <= set(row["params"]):
             raise CatalogueError(f"{name} screens an import but does not take {list(IMPORT_PARAMS)}")
+        resumes = str(row.get("resumes", ""))
+        if resumes and RESUME not in row["params"]:
+            raise CatalogueError(f"{name} goes on with a saved run but takes no {RESUME}=")
         goals[name] = Goal(
             name,
             row["group"],
@@ -114,6 +120,7 @@ def load(repo: Path) -> dict[str, Goal]:
             package,
             imports,
             datasets,
+            resumes,
         )
     return goals
 
@@ -319,6 +326,12 @@ def load_chains(repo: Path, goals: dict[str, Goal]) -> dict[str, Chain]:
             package,
         )
     return chains
+
+
+def resumed(goal: Goal, params: list[str]) -> str | None:
+    """The run a job of a goal that resumes goes on with, as its RESUME= names it."""
+    given = [param.partition("=")[2] for param in params if param.startswith(f"{RESUME}=")]
+    return given[-1] if goal.resumes and given and given[-1] else None
 
 
 def argv(goal: Goal, params: list[str]) -> list[str]:
