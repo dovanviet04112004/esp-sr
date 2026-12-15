@@ -320,7 +320,7 @@ nói gì, như service.
 |---|---|---|
 | Đầy 42 ký tự hay hết câu thì cắt | 0,456 | 0,182 |
 | Quy hoạch động theo luật đặt tay (`1babc055`) | 0,606 | 0,374 |
-| **Quy hoạch động theo xác suất học từ người** | **0,779** | **0,631** |
+| **Quy hoạch động theo xác suất học từ người** | **0,781** | **0,644** |
 
 - Người làm phụ đề cắt rất có quy luật. Ở chỗ không có dấu (tỉ lệ cắt chung 4,7 %), họ cắt trước "nhưng" gấp 15 lần mức chung,
   trước "và" 8 lần, "để" 6 lần, "nếu" 6 lần; sau "nhau" 8 lần, "nữa" 7 lần, "này" 5 lần; gần như không bao giờ sau "bây",
@@ -344,8 +344,19 @@ khoảng lặng nói phần lớn cùng một điều.
 **Trên máy đang chạy:** `asr` cả nghe lẫn chấm câu, cắt câu 0,23–0,52 giây mỗi lời ghi chú thật 4–16 giây; RAM 400 MB lúc rảnh,
 tới 790 MB. `align` nhận chữ có dấu, số, xuống dòng và U+00A0, mỗi từ hiển thị về đúng một từ có mốc, 23–33 giây mỗi lời khi
 máy đang học. Sáu lời ghi chú có sẵn quá ít lời để chấm chỗ cắt (hai lời đếm số, bốn lời gần như không ai nói); đọc bằng mắt
-12 đoạn 18–31 giây của ViMD, nông dân và cán bộ nói tự nhiên: cắt ở đầu mệnh đề, trước "và", "để", "thì"; chỗ yếu là câu còn
-dừng ở từ nối khi người nói ngập ngừng ngay đó ("Và thứ ba đó là do…").
+12 đoạn 18–31 giây của ViMD, nông dân và cán bộ nói tự nhiên: cắt ở đầu mệnh đề, trước "và", "để", "thì".
+
+**Khoảng lặng nặng bao nhiêu trong chỗ cắt.** Cộng nguyên điều khoảng lặng nói thì người nói ngập ngừng bị cắt vụn ("chủ yếu là
+gà, | rồi trâu.", "Và thứ ba đó là do | chưa biết…"). Đo ở dấu câu có thật của LSVSC, phần khoảng lặng nói thêm so với chữ chỉ
+là 0,56 của điều nó nói một mình; nhân bảng của chỗ cắt với tỉ lệ ấy:
+
+| | Câu | Trung vị | Dưới 1,2 giây |
+|---|---|---|---|
+| 12 đoạn ViMD và một lời đếm số, cộng nguyên | 124 | 1,98 s | 18 % |
+| như trên, tỉ lệ 0,56 | 118 | 2,09 s | 12 % |
+| người làm phụ đề, `val` của `punct/qed1` | 13 510 | 2,09 s | 11 % |
+
+Lời liền mạch của VLSP hầu như không đổi: trung bình 8,7 từ mỗi câu ở cả hai, người 8,6.
 
 **ONNX Runtime 1.30 tự gửi số liệu sử dụng** tới `mobile.events.data.microsoft.com`: container `asr` bản đầu có 3 kết nối HTTPS ra
 ngoài trong 5 phút đầu chạy, nội dung không đọc được. `onnxruntime` đi kèm sherpa-onnx 2.0.3 không có đường gửi ấy. Cách chặn ở
