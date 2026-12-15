@@ -1,0 +1,48 @@
+# The job worker of the machine that learns (KEHOACH 10.13), beside the web or on a machine of its own: the image holds the
+# libraries, the repo and the data root are mounted at the paths they have here. make worker-up fills in the variables.
+name: esp-sr-worker
+
+services:
+  worker:
+    container_name: sr-worker
+    image: sr-worker:local
+    build:
+      context: ..
+      dockerfile: worker/Dockerfile
+      labels:
+        sr.built-from: ${WORKER_BUILT_FROM:-}
+    # This machine's user, so that runs, shards and deployed models are that user's files.
+    user: ${WORKER_USER:?run make worker-up}
+    init: true
+    restart: unless-stopped
+    # Above WORKER_CANCEL_GRACE_S, 60 s: a stopped job saves what it has, then goes back to the queue.
+    stop_grace_period: 90s
+    shm_size: 2gb
+    working_dir: ${WORKER_REPO_ROOT:?run make worker-up}
+    env_file: ../worker/.env
+    environment:
+      WORKER_REPO_ROOT: ${WORKER_REPO_ROOT}
+      WORKER_DATABASE_URL: ${WORKER_DATABASE_URL:?run make worker-up}
+      WORKER_MINIO_ENDPOINT: ${WORKER_MINIO_ENDPOINT:?run make worker-up}
+      WORKER_API_URL: ${WORKER_API_URL:?run make worker-up}
+      SRPIPE_DATA_ROOT: ${SRPIPE_DATA_ROOT:?run make worker-up}
+      PYTHONPATH: ${WORKER_REPO_ROOT}/ml/src:${WORKER_REPO_ROOT}/host/src:${WORKER_REPO_ROOT}/worker/src
+      # A run's folder begins with this machine's date.
+      TZ: ${WORKER_TZ:-Asia/Ho_Chi_Minh}
+    volumes:
+      - ${WORKER_REPO_ROOT}:${WORKER_REPO_ROOT}
+      - ${SRPIPE_DATA_ROOT}:${SRPIPE_DATA_ROOT}
+    networks: [web]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+networks:
+  # The web's own network when both are on one machine; else one of this container alone, out to the web's address.
+  web:
+    name: ${WORKER_NETWORK:-esp-sr-worker}
+    external: ${WORKER_BESIDE_WEB:-false}

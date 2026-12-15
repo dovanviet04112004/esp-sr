@@ -1,0 +1,9 @@
+# The image is made of lock files: nothing else of the repo, its data and its secrets leaves for the build.
+*
+!ml/pyproject.toml
+!ml/uv.lock
+!host/pyproject.toml
+!host/uv.lock
+!worker/pyproject.toml
+!worker/uv.lock
+!worker/uv.sh

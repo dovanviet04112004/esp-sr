@@ -1136,10 +1136,42 @@ backend-test: ## Run the api's e2e suites on their own database and Redis db bes
 	  RATE_ACCOUNT_PER_MINUTE=1000000 RATE_HEAVY_PER_MINUTE=1000000 \
 	  DATABASE_URL="$(E2E_DATABASE_URL)" REDIS_URL="$(E2E_REDIS_URL)" && npx prisma migrate deploy && npm run test:e2e
 
-.PHONY: worker worker-test
-worker: ## Run the job worker on this machine outside Docker, from worker/.env; Ctrl-C stops it after the job in hand (KEHOACH 4.12)
+.PHONY: worker worker-up worker-down worker-test
+worker: ## Run the job worker on this machine outside Docker, from worker/.env; Ctrl-C stops it after the job in hand, twice gives the job back (KEHOACH 4.12)
 	@test -f worker/.env || { echo "copy worker/.env.example to worker/.env and fill it"; exit 1; }
 	cd worker && set -a && . ./.env && set +a && uv run python -m srworker
+
+# The image's label says what it is made of: the same files need no build, and Docker forgets layers this large too soon
+# to see that by itself.
+WORKER_BUILT_FROM = $$(cat worker/Dockerfile worker/uv.sh $(foreach p,ml host worker,$(p)/pyproject.toml $(p)/uv.lock) | sha256sum | cut -c1-16)
+
+# The container's settings (KEHOACH 10.13). Beside the web it joins the web's network, where the loopback ports of
+# worker/.env have other names; from a machine of its own it uses the addresses as they are.
+WORKER_COMPOSE = set -a && . worker/.env && set +a && \
+  export WORKER_REPO_ROOT="$(CURDIR)" WORKER_USER="$$(id -u):$$(id -g)" WORKER_TZ="$$(cat /etc/timezone 2>/dev/null)" \
+    WORKER_BUILT_FROM="$(WORKER_BUILT_FROM)" \
+    SRPIPE_DATA_ROOT="$$(sed -n 's/^SRPIPE_DATA_ROOT=//p' ml/.env 2>/dev/null)" && \
+  case "$$WORKER_DATABASE_URL" in *@127.0.0.1:*|*@localhost:*) \
+    export WORKER_NETWORK=esp-sr_default WORKER_BESIDE_WEB=true WORKER_MINIO_ENDPOINT=minio:9000 \
+      WORKER_API_URL=http://api:3001/api \
+      WORKER_DATABASE_URL="$$(printf '%s' "$$WORKER_DATABASE_URL" | sed -E 's\#@(127\.0\.0\.1|localhost):[0-9]+/\#@postgres:5432/\#')";; esac && \
+  docker compose -f deploy/worker.yml
+
+worker-up: ## Build the job worker's container and start it, from worker/.env and ml/.env: this machine takes the web's jobs, also after a restart [WAIT=1: let the job in hand end first] (KEHOACH 10.13)
+	@test -f worker/.env || { echo "copy worker/.env.example to worker/.env and fill it"; exit 1; }
+	@grep -q '^SRPIPE_DATA_ROOT=/' ml/.env 2>/dev/null || { echo "set SRPIPE_DATA_ROOT=/... in ml/.env: the folder that holds raw/, interim/ and processed/"; exit 1; }
+	@! pgrep -f '^\S*python\S* -m srworker$$' -u "$$(id -u)" -a | grep -v /opt/venv | grep -q . || { echo "make worker runs on this machine outside Docker: stop it first, two workers would share one name"; exit 1; }
+	@[ "$$(docker image inspect -f '{{index .Config.Labels "sr.built-from"}}' sr-worker:local 2>/dev/null)" = "$(WORKER_BUILT_FROM)" ] \
+	  || { $(WORKER_COMPOSE) build; }
+	@job=$$(docker exec sr-worker pgrep -a -x make 2>/dev/null | head -1 | cut -d' ' -f2-); \
+	  if [ -n "$$job" ] && [ -z "$(WAIT)" ]; then \
+	    echo "the worker runs '$$job': stop it on the web, or make worker-up WAIT=1 to let it end first"; exit 1; fi; \
+	  if [ -n "$$job" ]; then echo "waiting for '$$job' to end"; docker kill -s INT sr-worker >/dev/null && docker wait sr-worker >/dev/null; fi
+	@$(WORKER_COMPOSE) up -d
+	@docker logs --since 10s sr-worker 2>&1 | tail -3
+
+worker-down: ## Stop the job worker's container; a job in hand saves what it has and goes back to the queue (KEHOACH 10.13)
+	@$(WORKER_COMPOSE) down
 
 worker-test: ## Test the job worker: catalogue, make runner, and the job table on the web profile's Postgres
 	cd deploy && docker compose --profile web up -d --wait postgres
