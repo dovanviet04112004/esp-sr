@@ -931,6 +931,16 @@ esp_err_t net_mqtt_chunks_init(void)
     return s_chunk != NULL ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
+static bool drain_to(int most_bytes)
+{
+    const TickType_t started = xTaskGetTickCount();
+    while (esp_mqtt_client_get_outbox_size(s_client) > most_bytes) {
+        if (xTaskGetTickCount() - started > pdMS_TO_TICKS(IMAGE_DRAIN_TIMEOUT_MS)) { return false; }
+        vTaskDelay(pdMS_TO_TICKS(IMAGE_DRAIN_POLL_MS));
+    }
+    return true;
+}
+
 static esp_err_t queue_chunk(const char *topic, gen_topic_id_t id, size_t bytes, bool late)
 {
     const gen_topic_info_t *info = &GEN_TOPIC_INFO[id];
@@ -938,19 +948,15 @@ static esp_err_t queue_chunk(const char *topic, gen_topic_id_t id, size_t bytes,
     if (late && esp_mqtt_client_get_outbox_size(s_client) > IMAGE_OUTBOX_MAX_BYTES) {
         return ESP_ERR_NOT_FINISHED;
     }
-    if (esp_mqtt_client_enqueue(s_client, topic, (const char *)s_chunk, (int)bytes, info->qos, info->retain,
-                                true) < 0) {
+    while (esp_mqtt_client_enqueue(s_client, topic, (const char *)s_chunk, (int)bytes, info->qos,
+                                   info->retain, true) < 0) {
         s_stats.publish_failures++;
-        return ESP_ERR_NO_MEM;
+        // Queued chunks hold the PSRAM this one needs: it goes in once the broker took as much.
+        const int held = esp_mqtt_client_get_outbox_size(s_client);
+        if (late || held < (int)bytes || !drain_to(held - (int)bytes)) { return ESP_ERR_NO_MEM; }
     }
-    if (late) { return ESP_OK; }
     // Detect's picture fits the outbox whole and leaves during detect; a full one waits (KEHOACH 3.19).
-    const TickType_t started = xTaskGetTickCount();
-    while (esp_mqtt_client_get_outbox_size(s_client) > IMAGE_OUTBOX_MAX_BYTES) {
-        if (xTaskGetTickCount() - started > pdMS_TO_TICKS(IMAGE_DRAIN_TIMEOUT_MS)) { return ESP_ERR_TIMEOUT; }
-        vTaskDelay(pdMS_TO_TICKS(IMAGE_DRAIN_POLL_MS));
-    }
-    return ESP_OK;
+    return late || drain_to(IMAGE_OUTBOX_MAX_BYTES) ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 static esp_err_t send_chunk(const char *topic, const net_mqtt_chunks_t *chunks, size_t bytes)
