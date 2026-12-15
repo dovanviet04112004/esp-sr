@@ -1,10 +1,11 @@
 "use client";
 
-import { Button, LayerDialog, Switch } from "@cloudflare/kumo";
-import { CaretLeftIcon, CaretRightIcon, ScanIcon } from "@phosphor-icons/react";
+import { KumoPortalProvider, LayerDialog, Switch } from "@cloudflare/kumo";
+import { ArrowsOutIcon, ScanIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { SensorFacts } from "@/components/devices/device-cards";
 import { PlayerBar, RecordingPlayer } from "@/components/recording/player";
@@ -16,8 +17,10 @@ import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { cn } from "@/lib/cn";
 import { CAPTURE_KEYS } from "@/lib/socket";
+import { useUrlLayer } from "@/lib/url-state";
 
 import { BoxedPicture } from "./box-overlay";
+import { PictureZoom, StepButtons, type PictureControls } from "./picture-zoom";
 import { mediaUrl, PERMILLE, QualityBanner, useClassName, useTakenAt, type CaptureDetail, type CaptureRow } from "./shared";
 
 const MS_PER_S = 1000;
@@ -67,7 +70,7 @@ function fileNameOf(capture: Noted): string {
 
 /** Holds the sound of a capture's voice note for what shows it: the caption on the picture, the bar under it and the cue
  *  list, wherever on the page each stands. A capture without a note is its children alone. */
-export function NotePlayer({ capture, children }: { capture: Noted; children: ReactNode }) {
+function NotePlayer({ capture, children }: { capture: Noted; children: ReactNode }) {
   return capture.noteLink ? (
     <RecordingPlayer key={capture.id} src={mediaUrl(capture.noteLink)} transcript={capture.transcript ?? null} lengthMs={capture.noteMs} fileName={fileNameOf(capture)}>
       {children}
@@ -77,31 +80,80 @@ export function NotePlayer({ capture, children }: { capture: Noted; children: Re
   );
 }
 
-/** A capture's picture; with a voice note it is the stage of its player: the caption over it, the bar under it, and the
- *  picture no taller than leaves the bar on screen. room is the height everything else on the screen takes. */
-export function CaptureStage({ capture, boxes, room, children }: { capture: CaptureRow; boxes: boolean; room: string; children?: ReactNode }) {
+const ShowContext = createContext<(PictureControls & { onZoom: () => void }) | null>(null);
+
+/** One capture and what it is looked at and heard with, over the list as on its own page (KEHOACH 10.12): around the children
+ *  its sound, and over them its picture full screen. Its boxes are shown or hidden in both at once, and a note plays on. */
+export function CaptureShow({ children, ...show }: Omit<PictureControls, "boxes" | "onBoxes" | "capture"> & { capture: CaptureRow & Noted; children: ReactNode }) {
   const t = useTranslations("captures");
-  if (!capture.noteLink) {
-    return (
-      <div className="relative">
-        <BoxedPicture capture={capture} boxes={boxes} />
+  const [boxes, setBoxes] = useState(true);
+  const [zoomed, zoom, unzoom] = useUrlLayer("zoom");
+  const [caption, setCaption] = useState<HTMLElement | null>(null);
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const controls = { ...show, boxes, onBoxes: setBoxes };
+  return (
+    <ShowContext.Provider value={{ ...controls, onZoom: () => zoom("1") }}>
+      <NotePlayer capture={show.capture}>
         {children}
-      </div>
-    );
+        {show.capture.noteLink && caption ? createPortal(<Caption />, caption) : null}
+        {show.capture.noteLink && bar
+          ? createPortal(
+              // Its menus open on the same dark ground.
+              <KumoPortalProvider container={bar.closest<HTMLElement>("[data-mode]")}>
+                <PlayerBar label={t("noteListen")} />
+              </KumoPortalProvider>,
+              bar,
+            )
+          : null}
+      </NotePlayer>
+      <PictureZoom {...controls} open={zoomed !== ""} onClose={unzoom} onCaption={setCaption} onBar={setBar} />
+    </ShowContext.Provider>
+  );
+}
+
+/** The shown capture's picture and what works it: a press enlarges it, ‹ › walk the set, a voice note plays under it with
+ *  its caption on it, and the switch hides the boxes. With a note the picture is no taller than leaves the bar on screen:
+ *  room is the height everything else there takes. */
+export function CaptureStage({ room }: { room: string }) {
+  const t = useTranslations("captures");
+  const show = useContext(ShowContext);
+  if (!show) {
+    throw new Error("outside a CaptureShow");
   }
+  const { capture, boxes, onBoxes, onZoom, at, total, onPrevious, onNext } = show;
+  const noted = capture.noteLink !== null;
   const share = capture.width && capture.height ? capture.width / capture.height : kUprightShare;
   return (
     <div
-      className={cn("mx-auto flex w-full max-w-[max(21rem,var(--stage))] flex-col gap-1.5", room)}
+      className={cn("flex w-full flex-col gap-2", noted && "mx-auto max-w-[max(21rem,var(--stage))]", room)}
       style={{ "--stage": `max(14rem, calc((100svh - var(--room)) * ${share}))` } as CSSProperties}
     >
-      <div className="relative mx-auto w-full max-w-(--stage)">
-        <BoxedPicture capture={capture} boxes={boxes}>
-          <Caption />
+      <div className={cn("relative w-full", noted && "mx-auto max-w-(--stage)")}>
+        <BoxedPicture key={capture.id} capture={capture} boxes={boxes}>
+          {noted ? <Caption /> : null}
         </BoxedPicture>
-        {children}
+        {capture.imageLink ? (
+          <button
+            type="button"
+            aria-label={t("zoomOpen")}
+            onClick={onZoom}
+            className="group absolute inset-0 cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          >
+            <span
+              title={t("zoomOpen")}
+              className="motion-press absolute top-2 right-2 flex size-9 items-center justify-center rounded-full bg-kumo-base text-kumo-default shadow-md ring ring-kumo-line group-hover:bg-kumo-tint pointer-coarse:size-11"
+            >
+              <ArrowsOutIcon size={18} aria-hidden />
+            </span>
+          </button>
+        ) : null}
+        <StepButtons onPrevious={onPrevious} onNext={onNext} />
       </div>
-      <PlayerBar label={t("noteListen")} />
+      {noted ? <PlayerBar label={t("noteListen")} /> : null}
+      <div className="flex items-center justify-between gap-2 empty:hidden">
+        {capture.imageLink && capture.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={onBoxes} /> : null}
+        {at && total ? <span className="ms-auto text-sm text-kumo-subtle tabular-nums">{t("viewerAt", { at, total })}</span> : null}
+      </div>
     </div>
   );
 }
@@ -163,14 +215,13 @@ export function CaptureViewer({
   const takenAt = useTakenAt();
   const nameOf = useClassName();
   const router = useRouter();
-  const [boxes, setBoxes] = useState(true);
   const detail = useQuery({ queryKey: CAPTURE_KEYS.one(id), queryFn: () => api<CaptureDetail>(`/captures/${id}`) });
   const held = detail.data;
   const shown = held ?? row;
 
   useEffect(() => {
     function onKey(event: KeyboardEvent): void {
-      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, audio, [role=switch]")) {
+      if (event.defaultPrevented || event.shiftKey || (event.target instanceof HTMLElement && event.target.closest("input, textarea, audio, [role=switch]"))) {
         return;
       }
       if (event.key === "ArrowLeft" && onPrevious) {
@@ -229,39 +280,10 @@ export function CaptureViewer({
           </span>
         </LayerDialog.Description>
         <LayerDialog.Body>
-          <NotePlayer capture={shown}>
+          <CaptureShow capture={shown} at={at} total={total} onPrevious={onPrevious} onNext={onNext}>
             <div className={cn("grid gap-5", shown.noteLink ? "sm:grid-cols-[minmax(0,372px)_minmax(0,1fr)]" : "sm:grid-cols-[minmax(0,300px)_minmax(0,1fr)]")}>
-              <div className="flex min-w-0 flex-col gap-2">
-                <CaptureStage capture={shown} boxes={boxes} room="[--room:27.25rem] sm:[--room:25rem]">
-                  {onPrevious ? (
-                    <Button
-                      variant="secondary"
-                      shape="circle"
-                      size="lg"
-                      icon={<CaretLeftIcon weight="bold" />}
-                      aria-label={t("viewerNewer")}
-                      title={t("viewerNewer")}
-                      onClick={onPrevious}
-                      className="absolute top-1/2 left-2 -translate-y-1/2 shadow-md pointer-coarse:size-11"
-                    />
-                  ) : null}
-                  {onNext ? (
-                    <Button
-                      variant="secondary"
-                      shape="circle"
-                      size="lg"
-                      icon={<CaretRightIcon weight="bold" />}
-                      aria-label={t("viewerOlder")}
-                      title={t("viewerOlder")}
-                      onClick={onNext}
-                      className="absolute top-1/2 right-2 -translate-y-1/2 shadow-md pointer-coarse:size-11"
-                    />
-                  ) : null}
-                </CaptureStage>
-                <div className="flex items-center justify-between gap-2">
-                  {shown.imageLink && shown.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : <span />}
-                  {at && total ? <span className="text-sm text-kumo-subtle tabular-nums">{t("viewerAt", { at, total })}</span> : null}
-                </div>
+              <div className="min-w-0">
+                <CaptureStage room="[--room:27.25rem] sm:[--room:25rem]" />
               </div>
               <div className="flex min-w-0 flex-col gap-5">
                 {note}
@@ -300,7 +322,7 @@ export function CaptureViewer({
                 </Part>
               </div>
             </div>
-          </NotePlayer>
+          </CaptureShow>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("close")}>
           <LayerDialog.Actions.Primary onClick={() => router.push(`/captures/${id}`)}>{t("viewerOpenPage")}</LayerDialog.Actions.Primary>

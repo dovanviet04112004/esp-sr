@@ -47,3 +47,38 @@ export function useUrlState<T extends Record<string, string>>(defaults: T): [T, 
 
   return [state, patch];
 }
+
+function addressWith(key: string, value: string): string {
+  const url = new URL(window.location.href);
+  if (value) {
+    url.searchParams.set(key, value);
+  } else {
+    url.searchParams.delete(key);
+  }
+  return `${url.pathname}${url.search}`;
+}
+
+/** A layer over the page, such as a record's viewer, held in the query string: opening adds a history entry, so Back closes
+ *  that layer and no other; one a link opened closes by leaving the address (KEHOACH 10.12).
+ *  @return its value, "" while closed, then open and close */
+export function useUrlLayer(key: string): [string, (value: string) => void, () => void] {
+  const value = useSearchParams().get(key) ?? "";
+  const pushed = useRef(false);
+  // The window's own history, which Next follows: the layer is the browser's alone and waits for no answer.
+  const open = useCallback(
+    (next: string) => {
+      pushed.current = true;
+      window.history.pushState(null, "", addressWith(key, next));
+    },
+    [key],
+  );
+  const close = useCallback(() => {
+    if (pushed.current) {
+      pushed.current = false;
+      window.history.back();
+    } else {
+      window.history.replaceState(null, "", addressWith(key, ""));
+    }
+  }, [key]);
+  return [value, open, close];
+}

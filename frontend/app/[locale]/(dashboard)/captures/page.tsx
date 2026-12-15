@@ -5,7 +5,7 @@ import { CheckSquareIcon, HourglassIcon, PackageIcon, TrashIcon, WarningCircleIc
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 
 import { CaptureGrid } from "@/components/captures/capture-grid";
 import { CaptureViewer } from "@/components/captures/capture-viewer";
@@ -18,13 +18,13 @@ import { shownInline, useNotify } from "@/components/ui/notify";
 import { PageHeader, PageLayout, useDeskOnly } from "@/components/ui/page";
 import { StatePill, type Tone } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
-import { Link, usePathname, useRouter } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { useFault } from "@/lib/fault";
 import { IMPORT_NAME, importNameOf, todayIso } from "@/lib/format";
 import { CAPTURE_KEYS, useLinkState, type LinkState } from "@/lib/socket";
-import { useUrlState } from "@/lib/url-state";
+import { useUrlLayer, useUrlState } from "@/lib/url-state";
 
 const kPage = 40;
 const DEFAULTS = { q: "", deviceId: "", kind: "", label: "", vision: "", quality: "", from: "", to: "", open: "" };
@@ -198,10 +198,10 @@ function CapturesList() {
   const link = useLinkState();
   const nameOf = useClassName();
   const matching = useClassesMatching();
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
   const [url, setUrl] = useUrlState(DEFAULTS);
+  const [opened, open, close] = useUrlLayer("open");
+  const zoomed = useSearchParams().get("zoom") !== null;
+  const [walkedTo, setWalkedTo] = useState("");
   const [typed, setTyped] = useState(url.q);
   const settled = useSettled(typed.trim());
   const [choosing, setChoosing] = useState(false);
@@ -209,7 +209,6 @@ function CapturesList() {
   const [deleting, setDeleting] = useState(false);
   const [packing, setPacking] = useState(false);
   const deskOnly = useDeskOnly(t("deleteTitle", { count: chosen.size }), t("deleteDeskOnly"));
-  const pushed = useRef(false);
 
   useEffect(() => {
     if (settled !== url.q) {
@@ -281,37 +280,41 @@ function CapturesList() {
     versions[url.vision] = url.vision;
   }
 
-  // Opening adds a history entry, so Back closes the viewer; ‹ › only replace it.
-  function open(id: string): void {
-    const next = new URLSearchParams(params.toString());
-    next.set("open", id);
-    pushed.current = true;
-    router.push(`${pathname}?${next.toString()}`, { scroll: false });
-  }
-  function close(): void {
-    if (pushed.current) {
-      pushed.current = false;
-      router.back();
+  // The full-screen picture has a history entry of its own, and ‹ › there rewrite that one: leaving it lands on the viewer's,
+  // which still names the capture it was opened with until the one on screen is written there.
+  const onScreen = opened && !zoomed && walkedTo ? walkedTo : opened;
+  useEffect(() => {
+    if (zoomed || !walkedTo) {
+      return;
+    }
+    if (opened && opened !== walkedTo) {
+      setUrl({ open: walkedTo });
     } else {
-      setUrl({ open: "" });
+      setWalkedTo("");
+    }
+  }, [zoomed, walkedTo, opened, setUrl]);
+  function walk(id: string): void {
+    setUrl({ open: id });
+    if (zoomed) {
+      setWalkedTo(id);
     }
   }
-  const at = url.open ? rows.findIndex((row) => row.id === url.open) : -1;
+  const at = onScreen ? rows.findIndex((row) => row.id === onScreen) : -1;
   const older = (): void => {
     const next = rows[at + 1];
     if (next) {
-      setUrl({ open: next.id });
+      walk(next.id);
     } else if (captures.hasNextPage) {
       void captures.fetchNextPage().then((done) => {
         const loaded = done.data?.pages.flatMap((page) => page.rows) ?? [];
         const after = loaded[at + 1];
         if (after) {
-          setUrl({ open: after.id });
+          walk(after.id);
         }
       });
     }
   };
-  const newer = at > 0 ? () => setUrl({ open: rows[at - 1]?.id ?? "" }) : undefined;
+  const newer = at > 0 ? () => walk(rows[at - 1]?.id ?? "") : undefined;
 
   function toggle(id: string): void {
     const next = new Set(chosen);
@@ -476,10 +479,9 @@ function CapturesList() {
         </BottomBar>
       ) : null}
       {deskOnly.sheet}
-      {url.open ? (
+      {onScreen ? (
         <CaptureViewer
-          key={url.open}
-          id={url.open}
+          id={onScreen}
           row={at >= 0 ? rows[at] : undefined}
           at={at >= 0 ? at + 1 : undefined}
           total={first?.total}

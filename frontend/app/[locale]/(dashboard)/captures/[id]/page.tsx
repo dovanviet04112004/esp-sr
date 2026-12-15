@@ -1,13 +1,13 @@
 "use client";
 
-import { LayerCard, Switch } from "@cloudflare/kumo";
+import { LayerCard } from "@cloudflare/kumo";
 import { ScanIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
-import { CaptureStage, NoteBlock, NotePlayer } from "@/components/captures/capture-viewer";
+import { CaptureShow, CaptureStage, NoteBlock } from "@/components/captures/capture-viewer";
 import { CapturePills, PERMILLE, QualityBanner, useClassName, useTakenAt, type CaptureDetail } from "@/components/captures/shared";
 import { SensorFacts } from "@/components/devices/device-cards";
 import { useCrumb } from "@/components/nav/breadcrumb";
@@ -22,13 +22,10 @@ import { CAPTURE_KEYS } from "@/lib/socket";
 const kFactRows = 6;
 const MS_PER_S = 1000;
 
-function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <LayerCard>
-      <LayerCard.Secondary className="justify-between">
-        <span>{title}</span>
-        {action}
-      </LayerCard.Secondary>
+      <LayerCard.Secondary>{title}</LayerCard.Secondary>
       <LayerCard.Primary className="@container/card flex flex-col gap-3">{children}</LayerCard.Primary>
     </LayerCard>
   );
@@ -73,7 +70,6 @@ function CaptureView() {
   const format = useFormatter();
   const takenAt = useTakenAt();
   const { id } = useParams<{ id: string }>();
-  const [boxes, setBoxes] = useState(true);
   const capture = useQuery({ queryKey: CAPTURE_KEYS.one(id), queryFn: () => api<CaptureDetail>(`/captures/${id}`) });
   const held = capture.data;
   const title = held ? (held.takenAt ? t("titleOf", { time: takenAt(held, "long") }) : t("titleUnknown")) : undefined;
@@ -144,16 +140,11 @@ function CaptureView() {
         {held ? (
           <div className="flex flex-col gap-6">
             <QualityBanner quality={held.quality} />
-            <Section
-              title={held.noteLink ? t("pictureNoteTitle") : t("pictureTitle")}
-              action={
-                held.imageLink && held.boxes.length > 0 ? <Switch size="sm" label={t("showBoxes")} checked={boxes} onCheckedChange={setBoxes} /> : undefined
-              }
-            >
-              <NotePlayer capture={held}>
+            <Section title={held.noteLink ? t("pictureNoteTitle") : t("pictureTitle")}>
+              <CaptureShow capture={held}>
                 <div className={cn("grid gap-5", held.noteLink ? "@xl/card:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : "@3xl/card:grid-cols-[minmax(0,1fr)_minmax(0,260px)]")}>
                   <div className="mx-auto w-full max-w-lg">
-                    <CaptureStage capture={held} boxes={boxes} room="[--room:21rem]" />
+                    <CaptureStage room="[--room:23rem]" />
                   </div>
                   <div className="flex min-w-0 flex-col gap-5">
                     {held.noteLink || held.noteComing ? (
@@ -171,7 +162,7 @@ function CaptureView() {
                     </div>
                   </div>
                 </div>
-              </NotePlayer>
+              </CaptureShow>
             </Section>
           </div>
         ) : (

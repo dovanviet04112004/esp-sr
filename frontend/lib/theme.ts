@@ -55,6 +55,12 @@ function paintChrome(theme: Theme): void {
   }
 }
 
+/** Paint the phone's bars dark while something dark fills the screen in either theme. @return puts them back */
+export function darkenChrome(): () => void {
+  paintChrome("dark");
+  return () => paintChrome(readTheme());
+}
+
 function paintMode(theme: Theme): void {
   const root = document.documentElement;
   if (isDark(theme)) {

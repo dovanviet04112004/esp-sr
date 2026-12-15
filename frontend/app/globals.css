@@ -10,10 +10,13 @@
   --width-shell: 87.5rem;
   --width-read: 48rem;
 
-  /* A caption lies on a photograph, not on the page: white on black in either theme, the word being said amber. */
+  /* A caption lies on a photograph, not on the page: white on black in either theme, the word being said amber. So do
+     detect's boxes, white on red. */
   --color-caption-ink: #fff;
   --color-caption-ground: rgb(0 0 0 / 0.72);
   --color-caption-lit: #ffc53d;
+  --color-mark: #dc2626;
+  --color-mark-ink: #fff;
 
   /* Kumo's sheet curve, which every motion of the app shares (KEHOACH 9.21.6). */
   --ease-kumo: cubic-bezier(0.32, 0.72, 0, 1);
@@ -78,6 +81,26 @@
       font-size: 1rem;
     }
   }
+}
+
+/* A part of a light page that is dark, as a picture full screen is in either theme (KEHOACH 10.12). The build settles Kumo's
+   colours at the root, so the ones the controls there read are given their dark halves again. */
+[data-mode="dark"]:not(:root) {
+  color-scheme: dark;
+  --color-kumo-canvas: var(--color-kumo-neutral-1000, oklch(10% 0 0));
+  --color-kumo-base: var(--color-kumo-neutral-925, oklch(17% 0 0));
+  --color-kumo-control: var(--color-neutral-900, oklch(21% 0.006 285.885));
+  --color-kumo-tint: var(--color-kumo-neutral-800, oklch(26.9% 0 0));
+  --color-kumo-fill: var(--color-neutral-800, oklch(26.9% 0 0));
+  --color-kumo-line: var(--color-kumo-neutral-750, oklch(32% 0 0));
+  --color-kumo-interact: var(--color-neutral-700, oklch(37.1% 0 0));
+  --color-kumo-contrast: var(--color-kumo-neutral-25, oklch(98.5% 0 0));
+  --color-kumo-focus: var(--color-kumo-neutral-150, oklch(93.5% 0 0));
+  --color-kumo-brand: color-mix(in oklch, oklch(0.5772 0.2324 260), black 10%);
+  --text-color-kumo-default: var(--color-neutral-100, oklch(97% 0 0));
+  --text-color-kumo-subtle: var(--color-neutral-400, oklch(70.8% 0 0));
+  --text-color-kumo-inverse: var(--color-neutral-900, oklch(20.5% 0 0));
+  --text-color-kumo-danger: var(--color-red-400, oklch(70.4% 0.191 22.216));
 }
 
 /* Kumo sizes its fields with text utilities, which outrank @layer base, so the 16 px floor above reaches them only here. */
