@@ -3006,7 +3006,9 @@ gọi file. Đèn GPIO 42 sáng khi còn một bên giữ: camera lúc chụp, `
    Báo hop điếc thì không đủ: `wake` vẫn chạy trên hop điếc, và đã thức giữa một lời ghi chú (`measurements/board_c.md` §4.9).
 2. `svc_note` lấy hop từ `sb_note`, ghi thành `/sdcard/IMG/B<boot>/<seq>.WAV` (PCM 16 kHz, một kênh, 16 bit) theo khối 8 KB, header WAV vá
    cỡ lúc xong. Đoạn ghi dừng khi người nói im `note.end_silence_s` sau tiếng nói đầu, khi chưa ai nói sau `note.start_s`, hay khi đủ
-   `note.max_s`. Hop điếc, tức lúc loa đang phát tiếng bíp của chính nó, không tính là nói hay im. Xong thì `ghi_task` phát một tiếng ngắn,
+   `note.max_s`. Hop điếc, tức lúc loa đang phát tiếng bíp của chính nó, không vào file và không tính là nói hay im: khử vang
+   để lại tiếng bíp nghe rõ trên nền im (`measurements/board_c.md` §4.9), còn board biết đúng hop nào là của nó. Độ dài lời
+   ghi chú là độ dài file. Xong thì `ghi_task` phát một tiếng ngắn,
    lúc ấy, dù ảnh còn đang chụp, và gửi kết quả vào `q_note_done`.
 3. Cùng lúc, `svc_capture` gọi `svc_vision_shoot` như "chụp ảnh": một ảnh đầy đủ và `detect` trên nó, không tiếng giữa chừng.
    Lượt `detect` chạy với ưu tiên trên `nhan_task` ~2 s: `nhan_task` thôi chép, `q_clean` (3 s) giữ hop, rồi chép bù vào `sb_note`. Lượt ghi ảnh
@@ -6520,12 +6522,16 @@ chữ được, và bản thu vào được tập học như một kho tải v�
   - Dòng có từ 3 từ mà nhiều hơn 8 từ mỗi giây trên khoảng của chính nó cũng bỏ. Lời đọc nhanh nhất đo được 3,9–5,0 từ mỗi giây,
     câu Whisper bịa từ 10,6 tới 47,6 (`measurements/tts_engines.md` §8): luật ấy giữ cho model nào cũng vậy.
   - Dòng bị bỏ không vào chữ, không vào mốc; số dòng bỏ ghi vào log của service.
-- **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2): `api` đọc WAV từ MinIO, gửi
-  `asr`, rồi gửi chữ các dòng sang `align` và thay mốc từ bằng mốc căn, ghi `transcript` với `source` `ASR`, `model` là
-  model nghe và model căn nối bằng `|`. `align` từ chối (chữ không khớp tiếng, như Whisper bịa câu) hay không chạy thì giữ
-  mốc của Whisper. Lượt quét của hàng `transcribe` căn lại khi `align` có mặt: lời ghi chú `ASR` mà `model` chưa có `|` vào
-  hàng lần nữa chỉ để căn, không nghe lại; `align` từ chối thì `model` ghi thêm `|unaligned` để không hỏi lại. Mẫu có câu
-  mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api` gửi câu mẫu và tiếng sang `align`, `source` thành `PHRASE`.
+- **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2) qua hai việc nối nhau, để chữ hiện
+  ngay mà không chờ phần căn, thứ chậm hơn phần nghe nhiều lần (`measurements/tts_engines.md` §10; chủ repo 15/12). Việc
+  nghe: `api` đọc WAV từ MinIO, gửi `asr`, ghi ngay `transcript` với `source` `ASR`, mốc của model nghe và `model` là model
+  nghe, báo trang, rồi xếp việc căn. Việc căn: chữ các dòng sang `align`, mốc từ thay bằng mốc căn, `model` thành model
+  nghe và model căn nối bằng `|`. `align` từ chối (chữ không khớp tiếng, như Whisper bịa câu) thì giữ mốc của model nghe và
+  `model` ghi thêm `|unaligned` để không hỏi lại; `align` không chạy thì việc căn hỏng và lượt quét xếp lại sau. Người đã
+  sửa chữ trước lúc căn thì việc căn bỏ qua. Lượt quét của hàng `transcribe` căn lại khi `align` có mặt: lời ghi chú `ASR`
+  mà `model` chưa có `|` vào hàng lần nữa chỉ để căn, không nghe lại. Lời ghi chú đã có chữ thì không nghe lại khi đổi model
+  nghe. Mẫu có câu mẫu được `accepted` (bước 3 trên) thì chữ đúng đã biết: `api` gửi câu mẫu và tiếng sang `align`, `source`
+  thành `PHRASE`.
   Lời ghi chú không có câu mẫu giữ chữ của `asr` tới khi người sửa.
 - **Người sửa.** Khung xem của Nhật ký và trang một mẫu phát tiếng cùng phụ đề: đoạn đang phát sáng lên, bấm một đoạn thì
   tua tới đó. `ADMIN`, `ENGINEER` sửa chữ từng dòng trong một hộp; lưu thì `api` gửi cả bản ghi và chữ mọi dòng sang
