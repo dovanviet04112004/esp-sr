@@ -985,6 +985,49 @@ Bản `FIRMWARE` 0.1.21 (release `d6fcbcf4`, commit `36b6656e`, 2 756 608 B, đ�
 
 Chưa có lời ghi chú nào thu bằng bản này: chỗ dừng 2,5 s và tiếng bíp đầu bản thu chờ chủ repo nghe 🔬.
 
+### 4.37 Ảnh tới máy chủ trễ bao lâu, và vì sao (E16-T67, 15/12)
+
+Giờ đọc từ `CaptureArrival` và `Capture` của hệ web, mọi lần chụp board C gửi trực tiếp từ khi mạng `vad` cắt câu (§9):
+
+| Lần chụp | Bấm máy | Bản ghi tới sau | Ảnh tới sau | Ảnh sau bản ghi |
+|---|---|---|---|---|
+| B495/000001, 14/12 | 14:50:59 | 12,6 s | 12,0 s | — |
+| B495/000002, 14/12 | 14:53:15 | 12,6 s | 102,7 s | 90,1 s |
+| B495/000003, 14/12 | 14:53:53 | 10,9 s | 10,8 s | — |
+| B495/000004, 14/12 | 14:54:03 | 9,9 s | 56,4 s | 46,6 s |
+| B496/000001, nhật ký, 15/12 | 12:01:41 | 9,7 s | 83,0 s | 73,3 s |
+
+Trước đó, 31 lần chụp trực tiếp từ 04/12 đều có ảnh trong 4,5–9 s.
+
+- Hai ảnh trễ của 14/12 là hai lần đường trực tiếp báo `outbox_enqueue: Memory exhausted` (§9): ảnh ~156 KB chia 10 khúc nằm
+  trong hộp thư esp-mqtt ở PSRAM, lúc chụp chỉ còn từng ấy trống. Khúc không vào được thì cả ảnh bị bỏ ngay, rồi nằm trên thẻ chờ
+  lượt gửi bù kế tiếp, tối đa `outbox.retry_s` 120 s. Ảnh 15/12 trễ cùng kiểu, không có log dây để xác nhận.
+- Hệ web cũ đợi ảnh rồi mới ghi `Capture`, nên chữ của ghi chú và thông báo chụp lại trễ theo: thông báo của B495/000002 và
+  000004 tới sau bản ghi 90 và 47 s, chữ của B496/000001 sau 73 s.
+- Sửa ở máy chủ (đã chạy): `Capture` có ngay khi bản ghi tới, ảnh gắn vào sau. Sửa ở firmware 0.1.22: khúc trực tiếp gặp hết
+  PSRAM thì đợi broker lấy bớt một khúc rồi thử lại; vẫn bỏ lại phần nào thì gửi bù sau `outbox.again_s` 3 s. Trễ mới trên
+  board chưa đo 🔬: 0.1.22 chưa lên board C.
+
+### 4.38 Luật chụp lại đối chiếu bằng mắt trên 22 ảnh (E15-T47, 15/12)
+
+Mọi ảnh board C chấm từ 09/12 tới 15/12, tải từ hệ web, chấm lại trên máy tính như board thấy (§4.32) rồi xem từng tấm cùng khung
+của `detect` (COCO, `vis-238be802`). Máy tính ra đúng lý do của board ở 21/22 ảnh, độ nét lệch dưới 6 %; ảnh còn lại là ngón tay
+che ống kính, chụp khi ngưỡng mờ còn 12.
+
+12/22 ảnh bị báo chưa đạt:
+
+| Số ảnh | Lý do board báo | Xem bằng mắt |
+|---|---|---|
+| 2 | `NOTHING` (ngón tay che), `BLURRY` + `CUT` (rung tay) | hỏng thật, chụp lại là đúng |
+| 3 | `CUT` | ảnh sáng, nét; người hay bàn tay chỉ lọt một phần ở mép, chụp lại là hợp lý |
+| 7 | `NOTHING` 3, `SMALL` 3, `SMALL` + `CUT` 1 | ảnh sáng, nét; `detect` không nhận ra vật chính: điện thoại cầm sát máy, lưng ghế to ngay trước ống kính, người ngồi ở mép hay sau ghế |
+
+- Ba luật của ảnh (`DARK`, `BRIGHT`, `BLURRY`) không báo oan ảnh nào. Ba luật theo `detect` báo oan 7/12, vì model COCO trượt vật
+  chứ ảnh không hỏng.
+- Cùng một cảnh có thể lúc đạt lúc không: năm ảnh chụp từ 12:03 tới 15:06 ngày 09/12 của một góc phòng đạt ba, trượt hai, tuỳ
+  `detect` khoanh được chiếc ghế nào; ba ảnh liền nhau 14:53–14:54 ngày 14/12 ra `NOTHING`, `SMALL`, `NOTHING`, khung
+  người ở xa đúng bằng ngưỡng 0,25.
+
 ## 5. Loa và tiếng nói (E2-T14, 04/11)
 
 `drv_audio` chạy TX cùng BCLK/WS với RX. `thu_task` đẩy một khối TX sau mỗi khối RX, nên trễ từ đó tới DMA là hằng số; bao nhiêu bước
