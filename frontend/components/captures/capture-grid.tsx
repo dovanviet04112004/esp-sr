@@ -265,7 +265,7 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId?: string; cam
             >
               <BoxedPicture capture={row} labels={false} />
               <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-sm">
-                <span className="font-medium whitespace-nowrap tabular-nums">{takenAt(row)}</span>
+                <span className="font-medium tabular-nums">{takenAt(row)}</span>
                 <CapturePills row={row} />
               </span>
               {deviceId ? null : <span className="truncate px-0.5 text-sm">{row.device.name ?? row.device.deviceId}</span>}
