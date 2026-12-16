@@ -45,8 +45,7 @@ def n_bands(cfg: dict) -> int:
 
 
 def build(cfg: dict) -> Tcn:
-    m = cfg["model"]
-    return Tcn(n_bands(cfg), m["channels"], m["kernel"], m["dilations"])
+    return Tcn(n_bands(cfg), **cfg["model"])
 
 
 def probe(cfg: dict, out: Path, work: Path, step: int = 1) -> list[Path]:

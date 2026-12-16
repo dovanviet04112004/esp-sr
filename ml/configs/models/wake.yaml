@@ -5,6 +5,8 @@ model:
   kernel: 3
   channels: 64                     # with the CTC side task it lifts real speech, 32 does not (wake.md §5)
   dilations: [1, 2, 4, 8, 16, 32]  # receptive field 1 + (kernel - 1) * 63 = 127 hops, about 2 s
+  unit: relu                       # a block is a convolution, ReLU and 1x1, or gated: the halves of one convolution,
+                                   #   tanh times sigmoid (KEHOACH 3.11)
 probe:
   seed: 20260928
   hops: 256                        # streamed on the board, longer than the receptive field; a multiple of each step
