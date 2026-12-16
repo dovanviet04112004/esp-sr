@@ -492,9 +492,14 @@ def main(argv: list[str] | None = None) -> int:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     root = paths["processed"] / "wake" / cfg["train"]["split"]
     around = label_hops(cfg["train"]["label_s"])
-    # Train's windows are cut anywhere, so its shards sit in memory; val and test are read in order, from the file.
+    # Train's windows are cut anywhere, so its shards sit in memory unless train.mapped leaves them to the page cache.
+    mapped = cfg["train"].get("mapped", [])
+    if unknown := set(mapped) - set(SETS):
+        raise ValueError(f"train.mapped {sorted(unknown)}: the sets are {', '.join(SETS)}")
     sets = {
-        name: load_set(set_folder(paths, cfg, name), positive, around, dtype, resident=name.startswith("train"))
+        name: load_set(
+            set_folder(paths, cfg, name), positive, around, dtype, name.startswith("train") and name not in mapped
+        )
         for name, (positive, dtype) in SETS.items()
         if name not in OPTIONAL or set_folder(paths, cfg, name).exists()
     }

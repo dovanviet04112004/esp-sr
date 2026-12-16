@@ -189,6 +189,8 @@ simulate:                          # make wake-features: python -m srpipe.tasks.
 train:                             # E11-T11: python -m srpipe.tasks.wake.train (KEHOACH 3.11), on the GPU when present
   split: vung1                     # processed/wake/<split>/<file> of make wake-features
   seed: 20260928
+  mapped: []                       # train sets read through the page cache, for a machine short of memory: windows of
+                                   #   train_noise soon all lie there, train_neg's 3.4 GB do not and cut batches slowly
   window_hops: 256                 # one example, twice the receptive field
   warmup_hops: 128                 # a window's first hops see zero padding, not audio: no loss on them
   label_s: [0.2, 0.3]              # a positive is 1 from this long before the end of its speech to this long after
