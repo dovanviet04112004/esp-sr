@@ -908,16 +908,25 @@ ai-unit-rnnt: ## Run the rnnt build of the ai_engine suite on board B [RNNT_RUN=
 	fi
 
 # A row of the ctc ladder goes to model slot 0 with one of its layers; each streams a chunk a step, checked against
-# Python bit for bit and timed module by module; slot 0 ends erased.
-ai-unit-ctc: ## Run the ctc build of the ai_engine suite on board B: RUN=<run> ROW=<row of its ladder> [CONTRACT=<build> | KALDI=1] [HOLD=] [IN_FLASH=1] (E11-T30)
-	$(ML_CPU) --extra train --extra espdl python -m srpipe.tasks.command.ctc.probe --run $(RUN) --row $(ROW) --net-only \
-	  $(CTC_HEARD) $(if $(IN_FLASH),--in-flash)
+# Python bit for bit and timed module by module; slot 0 ends erased. Without RUN the net is the config's on random
+# weights, so SET="recipe=zipformer" times a recipe ahead of its training. Board C has no reset line: one loader session
+# writes the app and the models, and the product goes back with make product BOARD=C.
+ai-unit-ctc: ## Run the ctc build of the ai_engine suite on board B: RUN=<run> ROW=<row of its ladder> [CONTRACT=<build> | KALDI=1] [HOLD=] | [SET="recipe=<name> ..."] [IN_FLASH=1] [BOARD=C] (E11-T30)
+	$(ML_CPU) --extra train --extra espdl python -m srpipe.tasks.command.ctc.probe --net-only \
+	  $(if $(RUN),--run $(RUN) --row $(ROW) $(CTC_HEARD),$(foreach s,$(SET),--set $(s))) $(if $(IN_FLASH),--in-flash)
 	@$(call fresh_sdkconfig,$(UNIT_APP)/build_ctc/sdkconfig,$(call app_defaults,$(UNIT_APP)))
-	cd $(UNIT_APP) && rm -f build_ctc/unit.status && idf.py -B build_ctc -D SDKCONFIG=build_ctc/sdkconfig -D UNIT_PROFILE=ctc build && \
-	  $(WRITE_PART) models_0 --input main/probe/ctc_models.bin && \
+	cd $(UNIT_APP) && rm -f build_ctc/unit.status && idf.py -B build_ctc -D SDKCONFIG=build_ctc/sdkconfig -D UNIT_PROFILE=ctc build
+ifeq ($(BOARD),C)
+	@echo "$(BOARD_C_LOADER)"
+	cd $(UNIT_APP)/build_ctc && $(call board_c_write,$$(sed -n 1p flash_args) \
+	  $$(sed 1d flash_args | grep -v -e ota_data -e storage) $(call unit_offset,models_0) ../main/probe/ctc_models.bin)
+	cd $(UNIT_APP) && pytest pytest_unit.py $(ON_RUNNING_BOARD) -s 2>&1 | tee build_ctc/unit.log
+else
+	cd $(UNIT_APP) && $(WRITE_PART) models_0 --input main/probe/ctc_models.bin && \
 	  { pytest pytest_unit.py $(ON_BOARD) --build-dir build_ctc -s; echo $$? > build_ctc/unit.status; } 2>&1 \
 	    | tee build_ctc/unit.log; \
 	  exit $$(cat build_ctc/unit.status 2>/dev/null || echo 1)
+endif
 
 # A row of speaker-ptq's ladder goes to model slot 0, its window is checked against Python and timed; slot 0 ends
 # erased. CHAIN=1 puts the deployed speaker there instead and the chain's windows in voice, run from PCM to decision.

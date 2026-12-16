@@ -153,6 +153,13 @@ def blend_folded(model: encoder.CtcNet) -> encoder.CtcNet:
     return model
 
 
+def as_deployed(model: encoder.CtcNet) -> encoder.CtcNet:
+    """A copy of model with its front and its blends rewritten for esp-dl, every sum its own (KEHOACH 3.14)."""
+    model = blend_folded(model)
+    model.front = CopiedFront(model.front)
+    return model
+
+
 @dataclass(frozen=True)
 class Hearing:
     """The pitch a ladder hears its run on: the one the run learnt, the contract's as the chip computes it on build
@@ -180,8 +187,7 @@ class Hearing:
             locked = (run / "split.lock").read_text(encoding="utf-8")
             net = replace(net, cfg=contract_cfg(net.cfg, paths, self.contract, locked))
         net = folded(net, gate.HOLDS[self.hold]) if self.hold else net
-        net.model.front = CopiedFront(net.model.front)
-        return replace(net, model=blend_folded(net.model))
+        return replace(net, model=as_deployed(net.model))
 
     def held(self) -> tuple[int, ...]:
         return gate.HOLDS[self.hold] if self.hold else ()

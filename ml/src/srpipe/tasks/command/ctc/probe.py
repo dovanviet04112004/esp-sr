@@ -151,6 +151,16 @@ def draw_norm_scales(model: nn.Module, low: float, high: float) -> nn.Module:
     return model
 
 
+def moved_off_zero(model: nn.Module, std: float) -> nn.Module:
+    """Every learnt tensor that starts at zero drawn small, as training leaves it: onnxsim drops an op whose constant
+    does nothing, and the chip would be timed on a smaller net."""
+    with torch.no_grad():
+        for p in model.parameters():
+            if p.requires_grad and not torch.any(p):
+                p.normal_(std=std)
+    return model
+
+
 def drawn(cfg: dict, dims: int, count: int) -> list[np.ndarray]:
     """count random inputs (1, dims, probe hops) of the probe's seed, as normalised features stand."""
     p = cfg["probe"]
@@ -243,12 +253,11 @@ def probe(
     net_only: bool = False,
     in_flash: bool = False,
 ) -> tuple[Path, ...]:
-    """Write out/ctc_models.bin and out/ctc_streams.bin: the first stack's layer a frame a step, the net a chunk a
-    step, work keeping each ONNX and .espdl; out/ctc_decide.bin, the default commands' decision (E11-T13); and
-    out/ctc_windows.bin, windows through the command calls. With run, the net is row's graph in its ladder of hearing,
-    streaming a test sentence, the windows the board's, and out/ctc_gate_<round>.bin hold every Gate 3 window, a round
-    the voice partition takes, out/ctc_gate.json what each should get, for the on-chip Gate 3; without run none is left.
-    net_only writes the first two alone, all make ai-unit-ctc runs; in_flash flags the net IN_FLASH (ADR-0028)."""
+    """Write out/ctc_models.bin and out/ctc_streams.bin: the net a chunk a step and the first stack's layer a frame a
+    step, when it reads neither pitch nor the rest of its chunk. net_only stops there; else also out/ctc_decide.bin, the
+    default commands' decision, and out/ctc_windows.bin, windows through the command calls. With run the net is row's
+    graph in its ladder of hearing, on a test sentence and board windows, all of Gate 3's in out/ctc_gate_<round>.bin
+    and out/ctc_gate.json; without it cfg's, rewritten for a deploy on random weights. in_flash: ADR-0028."""
     if cfg["probe"]["hops"] % cfg["chunk_hops"] or cfg["quant"]["hops"] % cfg["chunk_hops"]:
         raise ValueError(f"probe and quant hops must be multiples of chunk_hops {cfg['chunk_hops']}")
     scales, p, rungs = cfg["probe"]["norm_scale"], cfg["probe"], ptq_espdl.ladder(quant.LADDER)
@@ -257,7 +266,7 @@ def probe(
     *layer_calib, layer_x = drawn(cfg, cfg["model"]["width"], p["calib_sequences"] + 1)
     if run is None:
         torch.manual_seed(p["seed"])
-        net = draw_norm_scales(encoder.build(cfg), *scales)
+        net = quant.as_deployed(moved_off_zero(draw_norm_scales(encoder.build(cfg), *scales), p["zero_std"]).eval())
         *net_calib, net_x = drawn(cfg, encoder.n_dims(cfg), p["calib_sequences"] + 1)
         dims = encoder.n_dims(cfg)
         norm = (np.full(dims, p["input_mean"], np.float32), np.full(dims, p["input_std"], np.float32))
@@ -274,10 +283,12 @@ def probe(
             names = trained.names
             windows = board[:: max(1, len(board) // p["command"]["windows"])][: p["command"]["windows"]]
     fixes = cfg["esp_ppq_patches"]
-    layer_graph = quant.quantized(
-        one_layer, [torch.from_numpy(c) for c in layer_calib], work / LAYER_ENTRY, rungs, fixes
-    )
-    built = [(LAYER_ENTRY, probe_net(layer_graph, LAYER_ENTRY, 1, cfg, work, layer_x))]
+    built = []
+    if not cfg["model"]["pitch_every_layer"] and encoder.build(cfg).chunk_multiple < cfg["chunk_hops"]:
+        layer_graph = quant.quantized(
+            one_layer, [torch.from_numpy(c) for c in layer_calib], work / LAYER_ENTRY, rungs, fixes
+        )
+        built.append((LAYER_ENTRY, probe_net(layer_graph, LAYER_ENTRY, 1, cfg, work, layer_x)))
     if run is None:
         net_graph = quant.quantized(net, [torch.from_numpy(c) for c in net_calib], work / NET_ENTRY, rungs, fixes)
     else:
@@ -559,6 +570,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gate-log", type=Path, help="count Gate 3 on the chip's decisions in this unit app log")
     parser.add_argument("--listen", action="store_true", help="write svc_listen's rounds of Gate 3 sessions instead")
     parser.add_argument("--speaker", action="store_true", help="with --listen, the rounds with the speaker check on")
+    parser.add_argument(
+        "--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE", help="a random net's"
+    )
     parser.add_argument("--net-only", action="store_true", help="only the streamed nets, as make ai-unit-ctc runs them")
     parser.add_argument("--in-flash", action="store_true", help="the net's graph left in flash, its tensors in PSRAM")
     args = parser.parse_args(argv)
@@ -571,10 +585,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if (args.run is None) != (args.row is None):
         parser.error("--run and --row go together")
-    hearing = quant.Hearing(args.kaldi_pitch, args.hold, args.contract_pitch)
-    for path in probe(
-        load_yaml(ctc.CONFIG), args.out, args.work, args.run, args.row, hearing, args.net_only, args.in_flash
-    ):
+    if args.run and args.overrides:
+        parser.error("--set shapes the random net, a run keeps its own config")
+    hearing, cfg = quant.Hearing(args.kaldi_pitch, args.hold, args.contract_pitch), ctc.configured(args.overrides)
+    for path in probe(cfg, args.out, args.work, args.run, args.row, hearing, args.net_only, args.in_flash):
         print(f"{path}: {path.stat().st_size} bytes")
     return 0
 
