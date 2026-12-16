@@ -2438,6 +2438,12 @@ Lượt `20261216_9941e1a_49dfaf`, từ 19:46: đủ cấu trúc của KẾ HO�
 | 2 000 | 0,845 | 2,41 | 1,34 | 0,35 | 0,705, 2,33, 1,42 |
 | 3 000 | 0,738 | 2,12 | 1,13 | 0,35 | — |
 | 4 000 | 0,684 | 1,96 | 1,01 | 0,36 | 0,570, 1,88, 1,10 |
+| 5 000 | 0,603 | 1,81 | 0,94 | 0,34 | — |
+| 6 000 | 0,541 | 1,72 | 0,90 | 0,33 | 0,512, 1,67, 0,98 |
+| 7 000 | 0,497 | 1,64 | 0,89 | 0,39 | — |
+| 8 000 | 0,484 | 1,53 | 0,87 | 0,34 | 0,493, 1,59, 0,93 |
+| 9 000 | 0,419 | 1,39 | 0,80 | 0,35 | — |
+| 10 000 | **0,411** | 1,38 | 0,78 | 0,33 | 0,470, 1,55, 0,88 |
 
 Lỗi đơn vị của đường tốt nhất kém hẳn trong khi loss ngang hoặc hơn, vì đầu CTC còn nghiêng về ký hiệu trống: ở bước 4 000 nó bỏ sót 60% số
 âm và thay sai 9%. Hạ log xác suất của ký hiệu trống một lượng cố định, mỗi mạng lấy lượng tốt nhất của nó trong 0–3 nat, trên cùng 200 câu
@@ -2447,11 +2453,14 @@ Lỗi đơn vị của đường tốt nhất kém hẳn trong khi loss ngang ho
 |---|---|---|---|
 | 2 000 | **0,624** (hạ 2,0) | 0,692 (1,0) | — |
 | 4 000 | **0,517** (1,5) | 0,569 (0,5) | 0,632 (1,5) |
-| 6 000 | | 0,513 (0) | 0,551 (1,0) |
-| 7 000 | | — | 0,546 (0,5) |
-| 8 000 | | 0,485 (0,5) | |
-| 10 000 | | 0,464 (0) | |
+| 6 000 | **0,459** (1,0) | 0,513 (0) | 0,551 (1,0) |
+| 7 000 | 0,455 (1,0) | — | 0,546 (0,5) |
+| 8 000 | **0,447** (1,0) | 0,485 (0,5) | — |
+| 10 000, 400 câu | **0,404** (0) | 0,462 (0) | — |
 
-- Đo như vậy lượt này hơn S31-T16 9–10% ở cả hai mốc; lượt ScaledAdam lúc còn khoẻ vẫn kém S31-T16.
-- Lỗi đơn vị của đường tốt nhất trong vài nghìn bước đầu vì thế không so được hai mạng. S31-T16 hết nghiêng từ bước 6 000.
+- Đo như vậy lượt này hơn S31-T16 8–13% ở mọi mốc; lượt ScaledAdam lúc còn khoẻ vẫn kém S31-T16.
+- Lỗi đơn vị của đường tốt nhất trong vài nghìn bước đầu vì thế không so được hai mạng. S31-T16 hết nghiêng từ bước 6 000, lượt này ở bước
+  10 000; từ đó hai thước ra một số.
+- Bước 10 000 của lượt này bằng bước 20 000 của S31-T16 (0,410).
+- Qua chỗ lượt ScaledAdam hỏng, phần đứng yên ở lối ra phần đầu là 0,21–0,22 ở bước 6 000–8 000, RMS 0,31–0,36 (§22: 0,94 và 0,554).
 - Điểm chú ý lệch chuẩn 1,0–2,3 ở sáu lớp tại bước 4 000, và phanh không còn đẩy gì (gradient 0,000), dù ngưỡng đã nới tới 12,9.
