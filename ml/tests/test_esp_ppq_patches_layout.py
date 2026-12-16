@@ -300,6 +300,30 @@ def test_channel_scales_as_mul_weighs_the_channels_by_the_same_integers(tmp_path
     assert np.array_equal(tensors[weights].ravel(), plain[1][plain[0]["/weigh/Conv"][1][1]].ravel())
 
 
+class ChannelShares(nn.Module):
+    """A map times a share a channel, as a folded blend keeps it, between two convolutions."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.front, self.back = nn.Conv1d(BANDS, 16, 1), nn.Conv1d(16, 8, 1)
+        self.share = nn.Parameter(torch.linspace(0.1, 0.9, 16)[:, None])
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.back(self.front(x) * self.share)
+
+
+def test_constants_laid_as_maps_lays_a_share_a_channel_along_the_channels(tmp_path: Path) -> None:
+    torch.manual_seed(7)
+    graph = ptq_espdl.quantize(ChannelShares().eval(), calib(np.random.default_rng(7)), tmp_path, RUNGS)
+    with pytest.raises(ValueError, match=r"Mul broadcasts \[1, 40, 16\] with \[16, 1\]"):
+        export_espdl.export(graph, tmp_path / "as_is.espdl")
+    with esp_ppq_patches.applied(["constants_laid_as_maps"]):
+        path = export_espdl.export(graph, tmp_path / "laid.espdl")
+    nodes, tensors = espdl_graph(path)
+    (share,) = [inputs[1] for op, inputs in nodes.values() if op == "Mul"]
+    assert tensors[share].shape == (1, 1, 16) and bool(np.all(np.diff(tensors[share].reshape(-1).astype(int)) > 0))
+
+
 class TrailingAxis(nn.Module):
     """A convolution's map given a trailing axis and copied along it, then laid flat, as command_ctc's stacks repeat
     their frames."""

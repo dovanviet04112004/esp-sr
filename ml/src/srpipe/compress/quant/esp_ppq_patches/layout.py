@@ -476,6 +476,49 @@ def channel_scales_as_mul() -> Iterator[None]:
         espdl_exporter.reset_graph_layout = reset
 
 
+def lay_constants(graph) -> int:
+    """Each constant an elementwise op broadcasts over a map, laid along the map's axes as the export lays them; how
+    many."""
+    from esp_ppq.parser.espdl.espdl_typedef import ADD_LIKE_OP_SET, ExporterPatternInfo
+
+    info, done = ExporterPatternInfo(), 0
+    for op in graph.operations.values():
+        maps = [v for v in op.inputs if not v.is_parameter]
+        constants = [v for v in op.inputs if v.is_parameter and v.value is not None]
+        if op.type not in ADD_LIKE_OP_SET or len(maps) != 1 or len(constants) != 1:
+            continue
+        perm, value = info.get_var_permute(maps[0].name), constants[0].value
+        if not perm or list(perm) == sorted(perm) or value.numel() == 1:
+            continue
+        constants[0].value = (
+            value.reshape([1] * (len(perm) - value.ndim) + list(value.shape)).permute(perm).contiguous()
+        )
+        done += 1
+    return done
+
+
+@contextlib.contextmanager
+def constants_laid_as_maps() -> Iterator[None]:
+    """ESP-PPQ's export lays a convolution's map channels last and leaves a constant that multiplies or adds to it as
+    the graph wrote it, right for one number alone: [160, 1] over [1, 8, 160] makes esp-dl, which broadcasts by the
+    larger size without checking, build a [1, 160, 160] map. After the layout pass this lays each such constant as its
+    map (lay_constants). command ctc with a share a channel in its blends (KEHOACH 3.12): found on the PC by
+    espdl_shapes."""
+    from esp_ppq.parser import espdl_exporter
+
+    reset = espdl_exporter.reset_graph_layout
+
+    def laid(graph):
+        reset(graph)
+        lay_constants(graph)
+
+    espdl_exporter.reset_graph_layout = laid
+    try:
+        yield
+    finally:
+        espdl_exporter.reset_graph_layout = reset
+
+
 def gives_input_back(op, info) -> bool:
     """op is a depthwise pointwise convolution without bias or activation whose weights are all 1, held exactly on
     their grid, from one grid and layout to the same: on the chip it shifts each input up and back down."""

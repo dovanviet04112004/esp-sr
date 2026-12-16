@@ -144,6 +144,7 @@ esp_ppq_patches:                   # srpipe.compress.quant.esp_ppq_patches aroun
   - rmsnorm_as_espdl               # each norm computed and rounded as esp-dl's S3 kernel does
   - lean_transposes                # one Transpose per variable and perm, chains folded at export
   - lean_quantizers                # one QuantizeLinear per variable and grid
+  - constants_laid_as_maps         # model.blend channel: a share a channel laid along the channels the chip holds last
   - cache_sized_convolutions       # the front's projection, 150 KB of weights, in slices the data cache holds
   - unsqueeze_axes_positive        # the stacks' axis -1, which esp-dl rewrites in the flash the graph stays in
 deploy:                            # make ctc-deploy RUN= ROW= (E11-T19)
