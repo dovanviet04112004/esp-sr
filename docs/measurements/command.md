@@ -2572,5 +2572,7 @@ theo seed, lượng tử cho lô 16:
 | 0,995 | 0,333 | — |
 | 0,99 | 0,392 | — |
 
-- Ở cả hai mạng mức 0,999 mất ít hơn mặc định: 0,010 thay 0,016, và 0,007 thay 0,018. Thang chính thức chưa có khoá cho mức này.
+- Ở cả hai mạng mức 0,999 mất ít hơn mặc định: 0,010 thay 0,016, và 0,007 thay 0,018.
+- Đủ cả cân bằng trọng số và bù thiên lệch, lượt gộp, 1 963 câu, vẫn lô 16: 0,322 ở 0,9999 và 0,318 ở 0,999. Thang chính thức hiệu chuẩn
+  từng mẩu một rồi lấy trung bình mức cắt của 64 mẩu, và đã ra 0,317 ở 0,9999, nên thang không thêm khoá cho mức cắt.
 - Trên cùng cách thử, 320 câu, float 0,310: `mse` 0,350, `kl` 0,345, `percentile` 0,325.
