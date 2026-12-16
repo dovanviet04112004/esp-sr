@@ -58,15 +58,18 @@ def batch_of(graph) -> int:
 
 
 def carry(trained, into, x: np.ndarray) -> None:
-    """Move trained's float parameters and the scales of its revisable quantisation configs onto into, a graph of the
-    same operations built for another batch; refused unless both then give the same output on x, a batch of one."""
+    """Move trained's float parameters, each by the operation that reads it, and the scales of its revisable
+    quantisation configs onto into, a graph of the same operations built for another batch; refused unless both then
+    give the same output on x, a batch of one."""
     from esp_ppq.executor.torch import TorchExecutor
     from esp_ppq.IR import QuantableOperation
 
-    learnt = float_parameters(trained)
-    for name, var in float_parameters(into).items():
-        var.value = learnt[name].value.detach().to("cpu").clone()
+    floats = float_parameters(into)
     for name, op in into.operations.items():
+        # By place: ESP-PPQ names a constant two operations share by a running number, another in each graph.
+        for var, learnt in zip(op.inputs, trained.operations[name].inputs, strict=True):
+            if var.name in floats:
+                var.value = learnt.value.detach().to("cpu").clone()
         if not isinstance(op, QuantableOperation):
             continue
         source = trained.operations[name].config

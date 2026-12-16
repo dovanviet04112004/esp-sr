@@ -62,14 +62,7 @@ def test_a_parameter_left_behind_is_refused(tmp_path: Path, monkeypatch: pytest.
     wide, one = graphs(tmp_path)
     trained(wide)
     every = qat_espdl.float_parameters
-    calls = []
-
-    def short_of_one(graph) -> dict:
-        found = every(graph)
-        calls.append(graph)
-        return dict(list(found.items())[1:]) if len(calls) == 2 else found
-
-    monkeypatch.setattr(qat_espdl, "float_parameters", short_of_one)
+    monkeypatch.setattr(qat_espdl, "float_parameters", lambda graph: dict(list(every(graph).items())[1:]))
     x = np.random.default_rng(3).normal(0, 1, (1, BANDS, HOPS)).astype(np.float32)
     with pytest.raises(ValueError, match="differs from the trained one"):
         qat_espdl.carry(wide, one, x)
