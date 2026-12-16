@@ -62,6 +62,20 @@ def test_the_gate_is_held_and_what_it_gates_is_not(cfg) -> None:
     assert not torch.equal(held[name][:width], plain[name][:width])
 
 
+def test_the_zipformer_mixer_is_held_at_its_keys_and_not_at_its_queries(cfg) -> None:
+    cfg["model"]["mixer"] = "zipformer"
+    spec, name = cfg["model"]["shared_attention"], "stacks.3.layers.0.mixer.weights.proj.weight"
+    _, plain = gradients(cfg, None)
+    _, held = gradients(cfg, used(cfg, keys={"uneven": 1.0, "groups": spec["heads"]}))
+    each = spec["heads"] * spec["query"]
+    assert torch.equal(held[name][:each], plain[name][:each]) and torch.equal(
+        held[name][2 * each :], plain[name][2 * each :]
+    )
+    assert not torch.equal(held[name][each : 2 * each], plain[name][each : 2 * each])
+    _, every = gradients(cfg, used(cfg))
+    assert all(bool(torch.isfinite(grad).all()) for grad in every.values())
+
+
 def test_a_step_run_again_draws_the_same_places_and_another_step_others(cfg) -> None:
     spec = cfg["train"]["constraints"] | {"use": True}
     (_, first), (_, again), (_, other) = (gradients(cfg, spec, step) for step in (3, 3, 4))

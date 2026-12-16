@@ -18,6 +18,7 @@ from torch.nn import functional
 from srpipe.core.config import device_of
 from srpipe.dsp.spec import pitch
 from srpipe.generated import grid
+from srpipe.tasks.command.ctc.model.attention import NonLinearAttention, SelfAttention, SharedAttention
 from srpipe.tasks.command.ctc.postproc.ctc_score import n_classes
 from srpipe.tasks.command.rnnt.model import transducer
 
@@ -29,6 +30,7 @@ BIAS_NORM_STD = 1e-4  # a BiasNorm's bias at the start
 BIAS_NORM_LOG_SCALE = (-1.5, 1.5)  # and what its log scale is held within
 BLENDS = ("scalar", "channel")
 DOWNSAMPLES = ("mean", "learnt")
+READS_WEIGHTS = (NonLinearAttention, SelfAttention)
 
 
 def swoosh(x: Tensor, side: str) -> Tensor:
@@ -103,23 +105,35 @@ class ChunkAhead(nn.Module):
         return ahead.reshape(x.shape[0], -1, self.width, self.frames).transpose(1, 2).reshape(x.shape)
 
 
-class LiGlu(nn.Module):
-    """MultiNet7's gated convolution: filter times sigmoid(gate) from one projection, then a causal depthwise
-    convolution, with what ahead adds to it when given, and a projection."""
+class ChunkCausalConv(nn.Module):
+    """A causal depthwise convolution and what ChunkAhead adds of the rest of the chunk."""
 
-    def __init__(self, width: int, kernel: int, activation: str = "swish", ahead: ChunkAhead | None = None) -> None:
+    def __init__(self, width: int, kernel: int, frames: int) -> None:
+        super().__init__()
+        self.causal, self.ahead = CausalConv(width, width, kernel, groups=width), ChunkAhead(width, frames)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.causal(x) + self.ahead(x)
+
+
+class LiGlu(nn.Module):
+    """MultiNet7's gated convolution: filter times sigmoid(gate) from one projection, then a depthwise convolution,
+    causal, or with chunk_frames reading ahead within a chunk of as many, and a projection."""
+
+    def __init__(self, width: int, kernel: int, activation: str = "swish", chunk_frames: int = 0) -> None:
         super().__init__()
         self.activation = activation
         self.gate_filter = nn.Conv1d(width, 2 * width, 1)
-        self.depthwise = CausalConv(width, width, kernel, groups=width)
-        self.ahead = ahead
+        self.depthwise = (
+            ChunkCausalConv(width, kernel, chunk_frames)
+            if chunk_frames
+            else CausalConv(width, width, kernel, groups=width)
+        )
         self.out = nn.Conv1d(width, width, 1)
 
     def forward(self, x: Tensor) -> Tensor:
         gate, filtered = self.gate_filter(x).chunk(2, dim=1)
-        gated = filtered * torch.sigmoid(gate)
-        mixed = self.depthwise(gated) if self.ahead is None else self.depthwise(gated) + self.ahead(gated)
-        return self.out(activated(mixed, self.activation, "r"))
+        return self.out(activated(self.depthwise(filtered * torch.sigmoid(gate)), self.activation, "r"))
 
 
 class Mixer(nn.Module):
@@ -232,10 +246,7 @@ class Layer(nn.Module):
         super().__init__()
         self.ff1, self.ff2, self.ff3 = (FeedForward(width, ff_width, activation) for _ in range(3))
         self.mixer = mixer
-        self.conv1, self.conv2 = (
-            LiGlu(width, kernel, activation, ChunkAhead(width, chunk_frames) if chunk_frames else None)
-            for _ in range(2)
-        )
+        self.conv1, self.conv2 = (LiGlu(width, kernel, activation, chunk_frames) for _ in range(2))
         self.norm = NORMS[norm](width, eps)
         self.bypass = nn.Parameter(bypass.clone())
         self.mid_bypass = nn.Parameter(bypass.clone()) if mid_bypass else None
@@ -244,9 +255,17 @@ class Layer(nn.Module):
             nn.init.zeros_(self.pitch.weight)
             nn.init.zeros_(self.pitch.bias)
 
+    def blocks(self) -> list[nn.Module]:
+        """What the stream passes, each block added back to what it read, in order."""
+        if not isinstance(self.mixer, SharedAttention):
+            return [self.ff1, self.mixer, self.conv1, self.ff2, self.conv2, self.ff3]
+        shared = self.mixer
+        return [self.ff1, shared.nonlinear, shared.first, self.conv1, self.ff2, shared.second, self.conv2, self.ff3]
+
     def added_back(self) -> list[nn.Conv1d]:
         """The last projection of each block, whose output the block adds to its input."""
-        return [self.ff1.down, self.ff2.down, self.ff3.down, self.mixer.proj, self.conv1.out, self.conv2.out]
+        ends = {FeedForward: "down", LiGlu: "out"}
+        return [getattr(block, ends.get(type(block), "proj")) for block in self.blocks()]
 
     def forward(self, x: Tensor, pitched: Tensor | None = None) -> Tensor:
         x, y = self.inner(x, pitched)
@@ -256,14 +275,13 @@ class Layer(nn.Module):
         """The input with the pitch added, and the normed output the bypass blends into it."""
         if self.pitch is not None:
             x = x + self.pitch(pitched)
-        y = x + self.ff1(x)
-        y = y + self.mixer(y)
-        y = y + self.conv1(y)
-        y = y + self.ff2(y)
-        if self.mid_bypass is not None:
-            y = weighed_sum(x, y, self.mid_bypass)
-        y = y + self.conv2(y)
-        return x, self.norm(y + self.ff3(y))
+        weights = self.mixer.weights(x) if isinstance(self.mixer, SharedAttention) else None
+        y = x
+        for block in self.blocks():
+            y = y + (block(y, weights) if isinstance(block, READS_WEIGHTS) else block(y))
+            if block is self.ff2 and self.mid_bypass is not None:
+                y = weighed_sum(x, y, self.mid_bypass)
+        return x, self.norm(y)
 
 
 def downsample(x: Tensor, rate: int) -> Tensor:
@@ -420,7 +438,7 @@ def streams_kept(net: CtcNet) -> Iterator[list[list[Tensor]]]:
     hooks = [
         block.register_forward_hook(lambda _block, given, out, k=k: kept[k].append(frame_mean_square(given[0] + out)))
         for k, layer in enumerate(layers)
-        for block in (layer.ff1, layer.mixer, layer.conv1, layer.ff2, layer.conv2, layer.ff3)
+        for block in layer.blocks()
     ]
     try:
         yield kept
@@ -444,9 +462,14 @@ def frame_s(cfg: dict) -> float:
     return grid.HOP_SAMPLES / grid.SAMPLE_RATE_HZ * math.prod(cfg["model"]["front"]["hop_strides"])
 
 
+def chunk_frames(cfg: dict, rate: int) -> int:
+    """Frames a chunk holds in a stack of rate."""
+    return cfg["chunk_hops"] // math.prod(cfg["model"]["front"]["hop_strides"]) // rate
+
+
 def mixer_of(cfg: dict, rate: int) -> nn.Module:
-    """The mixer model.mixer names for a stack of rate: the causal mean by default, or attention over the frames
-    model.attention.context_s spans at that rate."""
+    """The mixer model.mixer names for a stack of rate: the causal mean by default, attention over the frames
+    model.attention.context_s spans at that rate, or Zipformer's, a layer's weights shared by three blocks."""
     m = cfg["model"]
     kind = m.get("mixer", "mean")
     if kind == "mean":
@@ -454,7 +477,9 @@ def mixer_of(cfg: dict, rate: int) -> nn.Module:
     if kind == "attention":
         spec = m["attention"]
         return CausalAttention(m["width"], spec["heads"], max(1, round(spec["context_s"] / (frame_s(cfg) * rate))))
-    raise ValueError(f"model.mixer {kind}: the ctc net knows mean and attention")
+    if kind == "zipformer":
+        return SharedAttention(m["width"], m["shared_attention"], chunk_frames(cfg, rate))
+    raise ValueError(f"model.mixer {kind}: the ctc net knows mean, attention and zipformer")
 
 
 def activation_of(cfg: dict) -> str:
@@ -521,7 +546,7 @@ def layer(cfg: dict, kernel: int, rate: int = 1) -> Layer:
         activation_of(cfg),
         norm_of(cfg),
         bool(m.get("mid_bypass")),
-        cfg["chunk_hops"] // math.prod(m["front"]["hop_strides"]) // rate if m.get("chunk_lookahead") else 0,
+        chunk_frames(cfg, rate) if m.get("chunk_lookahead") else 0,
     )
     with torch.no_grad():
         for p in (p for end in one.added_back() for p in end.parameters()):
@@ -551,6 +576,6 @@ def build(cfg: dict) -> CtcNet:
     net = CtcNet(front, stacks, m["width"], n_classes(), rnnt, lookahead, bool(m.get("pitch_every_layer")))
     if cfg["chunk_hops"] % net.chunk_multiple:
         raise ValueError(f"chunk_hops {cfg['chunk_hops']} is not a multiple of {net.chunk_multiple}")
-    if m.get("chunk_lookahead"):
+    if m.get("chunk_lookahead") or m.get("mixer") == "zipformer":
         net.chunk_multiple = cfg["chunk_hops"]
     return net

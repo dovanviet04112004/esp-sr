@@ -7,23 +7,37 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 import numpy as np
-import torch
 from torch import Tensor, nn
 
 from srpipe.core.activation_constraints import balanced, whitened
 from srpipe.tasks.command.ctc.model import encoder
+from srpipe.tasks.command.ctc.model.attention import SharedAttention
 
-HALF, INPUT = "gate", "normed"  # half its module's output, its module's input
+INPUT = "normed"  # held where it goes into its module
+WHOLE = slice(None)
+NAMES = {"hidden", "ff1", "ff2", "ff3", "gate", "depthwise", "mixer", INPUT, "layer"}
+NAMES |= {"keys", "tanh", "seen", "nonlinear", "attention"}  # of the zipformer mixer
 
 
-def places(net: encoder.CtcNet) -> Iterator[tuple[str, nn.Module]]:
-    """Every activation train.constraints may hold, by the name its places give it, with the module it comes out of."""
+def places(net: encoder.CtcNet) -> Iterator[tuple[str, nn.Module, slice]]:
+    """Every activation train.constraints may hold: the name its places give it, the module it comes out of and which
+    of its channels."""
     for layer in (layer for stack in net.stacks for layer in stack.layers):
         for k, ff in enumerate((layer.ff1, layer.ff2, layer.ff3), start=1):
-            yield from (("hidden", ff.up), (f"ff{k}", ff))
+            yield from (("hidden", ff.up, WHOLE), (f"ff{k}", ff, WHOLE))
         for conv in (layer.conv1, layer.conv2):
-            yield from ((HALF, conv.gate_filter), ("depthwise", conv.depthwise))
-        yield from (("mixer", layer.mixer), (INPUT, layer.norm), ("layer", layer))
+            yield "gate", conv.gate_filter, slice(conv.gate_filter.in_channels)
+            yield "depthwise", conv.depthwise, WHOLE
+        if isinstance(shared := layer.mixer, SharedAttention):
+            each, hidden = shared.weights.heads * shared.weights.query, shared.nonlinear.hidden
+            yield "keys", shared.weights.proj, slice(each, 2 * each)
+            yield "tanh", shared.nonlinear.gated, slice(hidden)
+            yield "seen", shared.nonlinear.gated, slice(hidden, 2 * hidden)
+            yield "nonlinear", shared.nonlinear, WHOLE
+            yield from (("attention", block, WHOLE) for block in (shared.first, shared.second))
+        else:
+            yield "mixer", layer.mixer, WHOLE
+        yield from ((INPUT, layer.norm, WHOLE), ("layer", layer, WHOLE))
 
 
 def ramped(limit: float | list[float], share: float) -> float:
@@ -42,7 +56,8 @@ def term_of(place: dict, spec: dict, share: float, rng: np.random.Generator) -> 
 
     def term(x: Tensor, grad: Tensor) -> Tensor:
         if whiten:
-            grad = whitened(x, grad, ramped(place["uneven"], share), whitener["strength"])
+            strength = place.get("strength", whitener["strength"])
+            grad = whitened(x, grad, ramped(place["uneven"], share), strength, place.get("groups", 1))
         if balance:
             bounds = ([ramped(v, share) for v in place[key]] for key in ("positive", "magnitude"))
             grad = balanced(x, grad, *bounds, balancer["strength"])
@@ -51,13 +66,14 @@ def term_of(place: dict, spec: dict, share: float, rng: np.random.Generator) -> 
     return term
 
 
-def carry(x: Tensor, term: Callable, channels: int | None = None) -> None:
-    """Pass the gradient of x's first channels, of all by default, through term on its way back."""
-    seen = x.detach()[:, :channels]
+def carry(x: Tensor, term: Callable, channels: slice) -> None:
+    """Pass the gradient of these channels of x through term on its way back."""
+    seen = x.detach()[:, channels]
 
     def back(grad: Tensor) -> Tensor:
-        own = term(seen, grad[:, :channels])
-        return own if channels is None else torch.cat([own, grad[:, channels:]], dim=1)
+        changed = grad.clone()
+        changed[:, channels] = term(seen, grad[:, channels])
+        return changed
 
     x.register_hook(back)
 
@@ -68,19 +84,17 @@ def constrained(net: encoder.CtcNet, spec: dict | None, step: int, seed: int) ->
     is used. The draws come from seed and step alone, so a resumed run draws them again."""
     hooks = []
     if spec is not None and spec["use"]:
-        if unknown := set(spec["places"]) - {name for name, _ in places(net)}:
-            raise ValueError(f"train.constraints.places {sorted(unknown)}: no such activation in the ctc net")
+        if unknown := set(spec["places"]) - NAMES:
+            raise ValueError(f"train.constraints.places {sorted(unknown)}: the ctc net has {sorted(NAMES)}")
         rng, share = np.random.default_rng((seed, step)), min(1.0, step / spec["ramp_steps"])
-        for name, module in places(net):
+        for name, module, channels in places(net):
             term = term_of(spec["places"].get(name, {}), spec, share, rng)
             if term is None:
                 continue
             if name == INPUT:
-                hook = module.register_forward_pre_hook(lambda _m, given, t=term: carry(given[0], t))
-            elif name == HALF:
-                hook = module.register_forward_hook(lambda m, _in, out, t=term: carry(out, t, m.in_channels))
+                hook = module.register_forward_pre_hook(lambda _m, given, t=term, c=channels: carry(given[0], t, c))
             else:
-                hook = module.register_forward_hook(lambda _m, _in, out, t=term: carry(out, t))
+                hook = module.register_forward_hook(lambda _m, _in, out, t=term, c=channels: carry(out, t, c))
             hooks.append(hook)
     try:
         yield

@@ -233,7 +233,7 @@ def test_negative_control_attention_without_its_mask_reads_a_later_chunk(cfg) ->
 
 
 ZIPFORMER = {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt", "residual_init": 0.1}
-ZIPFORMER |= {"chunk_lookahead": True, "mid_bypass": True}
+ZIPFORMER |= {"chunk_lookahead": True, "mid_bypass": True, "mixer": "zipformer"}
 
 
 def test_swoosh_is_the_curve_zipformer_gives() -> None:
@@ -299,7 +299,7 @@ def test_a_net_that_reads_ahead_in_a_chunk_pads_to_whole_chunks_and_sees_the_fra
     torch.manual_seed(2)
     net = encoder.build(cfg).eval()
     assert plain.chunk_multiple < cfg["chunk_hops"] == net.chunk_multiple
-    frames = [layer.conv1.ahead.frames for stack in net.stacks for layer in stack.layers]
+    frames = [layer.conv1.depthwise.ahead.frames for stack in net.stacks for layer in stack.layers]
     assert frames == [8 // stack.rate for stack in net.stacks for _ in stack.layers]
     x = torch.randn(1, encoder.n_dims(cfg), 2 * cfg["chunk_hops"])
     later = x.clone()
@@ -368,5 +368,5 @@ def test_a_config_without_zipformers_keys_builds_todays_net_and_an_unknown_one_i
 
 
 def test_build_refuses_an_unknown_mixer(cfg) -> None:
-    with pytest.raises(ValueError, match="mean and attention"):
+    with pytest.raises(ValueError, match="mean, attention and zipformer"):
         encoder.build(model_cfg(cfg, mixer="pool"))

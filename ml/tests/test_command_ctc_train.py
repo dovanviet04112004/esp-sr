@@ -217,6 +217,7 @@ def zipformer(cfg: dict) -> dict:
     """cfg with every part KEHOACH 3.12 takes over from Zipformer."""
     cfg["model"] |= {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt"}
     cfg["model"] |= {"residual_init": 0.1, "pitch_every_layer": True, "chunk_lookahead": True, "mid_bypass": True}
+    cfg["model"]["mixer"] = "zipformer"
     cfg["model"]["blend_floor"] = {"start": 0.9, "end": 0.2, "steps": 4}
     cfg["train"]["constraints"] |= {"use": True, "ramp_steps": 4}
     cfg["train"] |= {

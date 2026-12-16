@@ -62,6 +62,12 @@ train:                             # python -m srpipe.tasks.command.ctc.train (E
       gate: {positive: [[0.05, 0.025], 1.0], magnitude: [1.5, [5.0, 10.0]]}   # a convolution block's, ahead of its sigmoid
       depthwise: {uneven: [7.5, 15.0], positive: [[0.1, 0.05], 1.0], magnitude: [[0.2, 0.5], 10.0]}
       mixer: {uneven: [7.5, 22.5]}
+      # Of the zipformer mixer: its keys, the gated attention's gate, its map and what each attention gives.
+      keys: {uneven: [3.0, 6.0], groups: 4, strength: 0.025, positive: [0.4, 0.6], magnitude: [0.0, 100.0], draw: 0.025}
+      tanh: {positive: [[0.25, 0.05], [0.75, 0.95]], magnitude: [0.5, 5.0]}
+      seen: {uneven: [5.0, 10.0]}
+      nonlinear: {uneven: [5.0, 15.0], positive: [0.3, 0.7], magnitude: [[0.004, 0.02], 100.0], draw: 0.05}
+      attention: {uneven: [7.5, 22.5]}
       normed: {positive: [0.45, 0.55], magnitude: [0.2, 4.0]}   # a layer's stream, ahead of its norm
       layer: {uneven: [4.0, 12.0], positive: [0.45, 0.55], magnitude: [0.1, 4.0]}   # what a layer gives
   masks: {bands: 2, band_share: 0.2, hops: 4, hop_width: 15}   # SpecAugment: masks a sentence, each up to this wide; bands as a share of the mel bands
@@ -87,9 +93,12 @@ model:                             # MultiNet7's encoder frame (ADR-0013), widen
     - {layers: 2, rate: 2, kernel: 9}
     - {layers: 2, rate: 4, kernel: 5}
     - {layers: 1, rate: 2, kernel: 9}
+  # zipformer: one set of attention weights a layer, for two self-attentions and a gated one (shared_attention)
   mixer: mean                      # mean: MultiNet7's causal mean; attention: causal heads of attention (KEHOACH 3.12)
   mixer_frames: 8                  # the causal mean the mixer projects, in frames of its stack
   attention: {heads: 4, context_s: 1.5}  # the attention mixer: heads, and the past each frame reads at its stack's rate
+  shared_attention:                # Zipformer's sizes; a frame sees its chunk of chunk_hops and context_chunks before it, 2.048 s
+    {heads: 4, query: 32, value: 12, place: 4, code: 48, hidden: 0.75, context_chunks: 8}
   pitch_every_layer: false         # true: every layer adds a projection of the pitch dims at its rate (KEHOACH 3.12)
   lookahead_frames: 0             # encoder frames the CTC head reads ahead; 12 is 0.384 s, within the board's 0.4 s wait (KEHOACH 3.12)
   activation: swish                # swish, or swoosh: Zipformer's SwooshL in feedforwards, SwooshR after convolutions (KEHOACH 3.12)
