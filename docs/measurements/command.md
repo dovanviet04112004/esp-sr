@@ -2333,3 +2333,20 @@ lớp, tức cỡ gradient ở lối vào chia cỡ ở lối ra với gradient 
 - Phép thử học thuộc 120 bước trước đó không thấy: ở bước 120 tốc độ học mới lên một phần tư.
 - Mạng cũ với Adam cũng im tới quá bước 600 (lỗi đơn vị 0,999 trên 256 câu `val`), nên lỗi gần 1 trong nghìn bước đầu là bình thường; số
   nên nhìn sớm là chú ý lớn nhất và cỡ gradient.
+
+Thêm phần bỏ ngẫu nhiên mà giữ tốc độ học 0,03 thì chưa đủ, lượt `20261216_1b2ddf5_1065fc`: lỗi đơn vị 0,881 ở bước 1 000, 0,923 ở bước 2 000;
+`attention_peak` 0,80 rồi 0,93. So điểm chú ý trước softmax với Zipformer tiếng Việt đã học của service `asr`, năm câu VIVOS:
+
+| | Độ lệch chuẩn của điểm trong cửa sổ | Điểm cao nhất trên trung vị, phân vị 99 | Trọng số lớn nhất |
+|---|---|---|---|
+| Zipformer `asr`, 12 lớp | 0,7–2,6 | 4,5–20 | 0,04–0,29 |
+| Mạng gộp lúc khởi tạo, lớp 2–6 | 0,8–1,1 | 4,6–6,1 | 0,09–0,19 |
+| Mạng gộp ở bước 1 000 | 8,3–16,7 | 45–69 | 0,48–0,88 |
+
+- Khung được chọn gần như ngẫu nhiên: một nửa số lần cách hơn một giây, 5% là chính nó.
+- Trọng số phình theo số bước như nhiễu tích lại: trung vị 1,47 lần sau 1 000 bước ở 0,03, 1,80 lần sau 2 000, 2,37 lần sau 2 000 ở 0,045.
+- Lối ra của phần đầu chỉ có RMS 0,17–0,37 trong khi lối vào các lớp sau là 2,3–2,7: chú ý lớp 1 bắt đầu gần như đều rồi phép chiếu của nó
+  lớn lên 5,5 tới 25 lần.
+- Đối chiếu từng khối với mã gốc (`zipformer.py`, `scaling.py`, `optim.py`, `train.py` của icefall) ra năm chỗ lệch, đều đã vào công thức:
+  chuẩn hoá lối ra phần đầu; tốc độ học theo cỡ lô; cỡ khởi tạo 0,05 của chú ý và tích chập; phanh điểm chú ý; các lịch lúc đầu của họ tính
+  theo lượng tiếng đã nghe nên phải dài hơn khi lô nhỏ. ScaledAdam, Swoosh, BiasNorm, Balancer, Whitener, mã vị trí khớp mã gốc.
