@@ -4,7 +4,7 @@ set(srcs "src/core/engine.cpp" "src/core/model_image.cpp" "src/core/espdl_net.cp
          "${espdl}/ops/espdl_attention.cpp" "${espdl}/ops/espdl_band_block.cpp" "${espdl}/ops/espdl_band_chain.cpp"
          "${espdl}/ops/espdl_band_head.cpp"
          "${espdl}/ops/espdl_band_stem.cpp" "${espdl}/ops/espdl_band_tail.cpp" "${espdl}/ops/espdl_bias_norm.cpp"
-         "${espdl}/ops/espdl_conv_block.cpp"
+         "${espdl}/ops/espdl_chunk_attention.cpp" "${espdl}/ops/espdl_conv_block.cpp"
          "${espdl}/ops/espdl_c3k2_block.cpp" "${espdl}/ops/espdl_conv_lut.cpp"
          "${espdl}/ops/espdl_upsample_concat_conv.cpp"
          "${espdl}/ops/espdl_global_stats.cpp"

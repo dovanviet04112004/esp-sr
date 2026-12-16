@@ -7,6 +7,7 @@
 #include "core/espdl/ops/espdl_band_stem.hpp"
 #include "core/espdl/ops/espdl_band_tail.hpp"
 #include "core/espdl/ops/espdl_bias_norm.hpp"
+#include "core/espdl/ops/espdl_chunk_attention.hpp"
 #include "core/espdl/ops/espdl_conv_block.hpp"
 #include "core/espdl/ops/espdl_c3k2_block.hpp"
 #include "core/espdl/ops/espdl_conv_lut.hpp"
@@ -55,6 +56,8 @@ void register_espdl_ops() noexcept
     creator->register_module("C3k2Block", c3k2_block_from);
     creator->register_module("UpsampleConcatConv", upsample_concat_conv_from);
     creator->register_module("BiasNorm", bias_norm_from);
+    creator->register_module("ChunkWeights", chunk_weights_from);
+    creator->register_module("ChunkAttend", chunk_attend_from);
 }
 
 } // namespace ai
