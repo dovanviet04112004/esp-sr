@@ -1264,10 +1264,13 @@ khoá 2 s sau mỗi lần thức, 35 câu của chủ repo ở ba phiên chưa h
 | Sản phẩm `20261113_8ac386e_ffbc12` | 104 321 | 0,83 | 33 / 35 | 61 / 68 | 2,69 | 4,55 |
 | `20261122_fe06352_c4755b`, `noise4`, cách dạy cũ | 104 321 | 0,58 | 33 / 35 | 64 / 68 | 9,31 | 19,04 |
 | Lượt 1, `20261217_940b4b1-dirty_20268c` | 104 321 | 0,98 | 33 / 35 | 63 / 68 | **0,10** | **2,28** |
+| Lượt 2, có cổng, `20261217_f834146_23f40b` | 153 473 | 0,98 | 33 / 35 | 62 / 68 | 0,21 | 1,86 |
 
 - Lượt 1 đạt luật của KẾ HOẠCH §3.11: nhiễu còn một phần hai mươi sáu, lời nói còn một nửa, với đúng mạng đang chạy trên chip. Trong 9,67
   giờ tiếng động nó thức nhầm một lần, sản phẩm 26 lần.
 - Phần hơn đến từ cách dạy, không từ tập nhiễu: run `20261122_fe06352_c4755b` học cùng `noise4` mà báo nhầm nhiều hơn sản phẩm.
 - Điểm của lượt 1 dồn về hai đầu: ở 0,80 nó bắt 33 và 67 mà lời nói nhầm 8,4 lần mỗi giờ, nên ngưỡng phải chọn lại, không giữ 0,80 của
   sản phẩm.
-- Cây mã lúc học chỉ bẩn ở `docs/`.
+- Cổng không hơn rõ: lượt 2 thức nhầm vì lời nói 36 lần so với 44, vì tiếng động 2 lần so với 1, trong nhiễu đếm, mà mạng nặng hơn 47%. Ở
+  ngưỡng 0,95 nó còn nhầm 3,4 lần mỗi giờ trên tiếng động, lượt 1 0,21.
+- Cây mã của lượt 1 lúc học chỉ bẩn ở `docs/`.
