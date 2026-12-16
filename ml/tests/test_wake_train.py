@@ -758,6 +758,13 @@ def test_noise_is_changed_as_the_words_are_only_when_asked(tmp_path: Path) -> No
         np.testing.assert_allclose(x[flat], level, rtol=1e-5)
 
 
+def test_a_words_window_may_teach_its_label_alone() -> None:
+    heard = torch.tensor([[0.0, 1.0, 1.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 1.0, float(data.IGNORED), 0.0]])
+    everywhere, alone = train.learnt_hops(heard, False), train.learnt_hops(heard, True)
+    assert everywhere.tolist() == [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 0, 1]]
+    assert alone.tolist() == [[0, 1, 1, 0], [1, 1, 1, 1], [0, 1, 0, 0]]
+
+
 def test_the_peak_loss_reads_what_the_device_holds_against_its_threshold() -> None:
     """A word is judged at its label's highest smoothed score, any other window at its highest; masked hops and a peak
     outside the label win nothing."""

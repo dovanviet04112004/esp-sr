@@ -341,6 +341,15 @@ def coverage(cfg: dict, windows: Windows) -> str:
     return line
 
 
+def learnt_hops(heard: torch.Tensor, label_alone: bool) -> torch.Tensor:
+    """The hops of windows (batch, hops) the per-hop loss takes: all but masked ones, and with label_alone only the
+    label's in a window that says the word, where the hops beside it sound almost as the label does (KEHOACH 3.11)."""
+    learnt = heard != IGNORED
+    if label_alone:
+        learnt &= (heard == 1) | ~(heard == 1).any(1, keepdim=True)
+    return learnt.float()
+
+
 def peak_loss(logits: torch.Tensor, heard: torch.Tensor, hops: int) -> torch.Tensor:
     """Cross entropy of what the device holds against its threshold, the mean of the last hops probabilities
     (KEHOACH 3.11): at its highest within the label of a window (batch, hops) that says the word, at its highest over a
@@ -402,7 +411,7 @@ def train(
         y = torch.from_numpy(y.astype(np.float32)).to(device)
         logits = model(x)[:, 0, spec["warmup_hops"] :]
         heard = y[:, spec["warmup_hops"] :]
-        learnt = (heard != IGNORED).float()
+        learnt = learnt_hops(heard, spec.get("word_label_alone", False))
         target = (heard == 1).float() * (1.0 - spec["label_smoothing"]) + spec["label_smoothing"] / 2
         bce = functional.binary_cross_entropy_with_logits(logits, target, reduction="none")
         loss = (bce * learnt).sum() / learnt.sum()

@@ -1504,7 +1504,7 @@ trung bình trượt 5 khung bằng số nguyên rồi so ngưỡng, nên điể
 
 **Mạng `wake` có cổng** (chủ repo 16/12: chặn tiếng ho, tiếng động bằng cấu trúc của chính mạng, không nghe lại bằng mạng khác,
 không thêm độ trễ). Khối của mạng trên chỉ cộng dồn qua ReLU: một đuôi ngân rồi tắt như "ơi" đủ đẩy điểm lên dù không có "vừng"
-đứng trước, và nó báo nhầm cả trên tiếng động đã học (`measurements/wake.md` §19). Một lượt học từ đầu đổi cả năm chỗ dưới đây.
+đứng trước, và nó báo nhầm cả trên tiếng động đã học (`measurements/wake.md` §19). Một lượt học từ đầu đổi cả sáu chỗ dưới đây.
 Giá trị mặc định của mọi khoá là cách cũ, nên run cũ đọc và lượng tử như trước.
 
 | Phần | Khoá của `wake.yaml` | Làm gì | Trên chip |
@@ -1513,6 +1513,7 @@ Giá trị mặc định của mọi khoá là cách cũ, nên run cũ đọc v�
 | Số khối | `model.dilations` | 6 khối giãn 1 … 32, hoặc 10 khối giãn 1 … 16 hai lượt; trường nhìn đều ~2 s | 50 module với 6 khối, 82 với 10 khối, mạng trên 26; một lượt 8 khung ở S3 ước ~3 ms và ~4,7 ms 🔬, mạng trên 2,25 ms; 190 KB và 333 KB |
 | Mất mát ở đỉnh | `train.peak` | cộng entropy chéo của đúng số máy đem so ngưỡng, điểm làm trơn: cao nhất trong nhãn của cửa sổ dương, cao nhất cả cửa sổ âm (max-pooling của WeKws, Wang và cộng sự, 2022). Trung bình theo bước chia một đỉnh sai cho cả trăm bước nên gần như không sửa nó | không đổi |
 | Đổi tiếng động | `train.noise_changed` | cửa sổ tiếng động đi qua cùng các phép đổi của cửa sổ từ (độ lợi, nghiêng phổ, trục tần số, nhịp), nên phép đổi không báo nhãn và bản ghi ít ỏi của mỗi nhóm thành nhiều tiếng khác nhau | không đổi |
+| Chỉ dạy ở nhãn | `train.word_label_alone` | trong cửa sổ có từ, mất mát theo bước chỉ lấy các bước trong nhãn: bước ngay trước và sau nhãn nghe gần như nhãn mà bị dạy ngược lại (Coucke và cộng sự: không che thì bỏ sót khi ồn tăng 0,46 điểm) | không đổi |
 | Trung bình trọng số | `train.average` | mạng được chấm và giữ là trung bình trượt của trọng số qua các bước, vì hai lần chấm liền nhau của trọng số từng bước nhảy tới 12 điểm bắt được | không đổi |
 
 Mạng vẫn nhân quả, vẫn 8 khung mỗi lượt, nên lúc báo thức không muộn hơn. Học cả hai cỡ, lấy 6 khối khi 10 khối không hơn rõ.
