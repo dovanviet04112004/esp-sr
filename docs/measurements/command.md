@@ -2563,7 +2563,7 @@ Hàng `percentile`, quyết như chip, ở cùng số nhận nhầm, cạnh mạ
 | Cửa 3: nhận đúng, nhận nhầm | **184 / 206, 1 / 128** | 172 / 209, 1 / 150 |
 
 - Ngưỡng chọn trên `val` ra đúng mức tốt nhất mà Cửa 3 cho ở một câu nhận nhầm, nên δ₁–δ₃ này không cần chỉnh theo Cửa 3.
-- `percentile` thắng ở mọi cột, `mse` và `kl` kém nó 0,032 và 0,034 lỗi đơn vị.
+- `percentile` có lỗi đơn vị thấp nhất và nhận đúng nhiều nhất; `mse` và `kl` kém nó 0,032 và 0,034 lỗi đơn vị, nhận ít hơn 31 và 16 lệnh.
 - int8 kém float 0,010 lỗi đơn vị và một lệnh đúng nhất; ở cùng số nhận nhầm hai bên như nhau. Lỗi đơn vị của int8 vẫn thấp hơn mạng float
   của S31-T16 (0,373).
 - `minmax` hỏng vì vài khung rất lớn: đầu ra của Swoosh phần lớn cỡ 0,1 mà lớn nhất tới 7–17, có mẩu hiệu chuẩn còn lớn hơn bốn lần, nên
