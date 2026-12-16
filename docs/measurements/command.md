@@ -2427,9 +2427,9 @@ Chụm không phải bệnh riêng của ScaledAdam. Biến thể C của đợt
   attention. Phanh điểm chú ý vì thế đi cùng mạng có attention, dù học bằng Adam hay ScaledAdam.
 - Từ đây lượt gộp học bằng Adam như S31-T16, cấu trúc mới giữ đủ (KẾ HOẠCH §3.12).
 
-## 23. Lượt gộp học bằng Adam (16/12)
+## 23. Lượt gộp học bằng Adam (16–17/12)
 
-Lượt `20261216_9941e1a_49dfaf`, từ 19:46: đủ cấu trúc của KẾ HOẠCH §3.12, Adam như S31-T16, phanh điểm chú ý 6 tới 25 và phần bỏ ngẫu nhiên.
+Lượt `20261216_9941e1a_49dfaf`, 19:46 tới 02:53, 40 000 bước: đủ cấu trúc của KẾ HOẠCH §3.12, Adam như S31-T16, phanh điểm chú ý 6 tới 25 và phần bỏ ngẫu nhiên.
 `val` lúc học, cạnh S31-T16 `20261216_4673669_9926f2` ở cùng bước:
 
 | Bước | Lỗi đơn vị | CTC | RNN-T | `attention_peak` | S31-T16: lỗi đơn vị, CTC, RNN-T |
@@ -2449,6 +2449,16 @@ Lượt `20261216_9941e1a_49dfaf`, từ 19:46: đủ cấu trúc của KẾ HO�
 | 16 000 | **0,353** | 1,18 | 0,68 | 0,32 | 0,426, 1,42, 0,78 |
 | 18 000 | **0,336** | 1,09 | 0,64 | 0,27 | 0,413, 1,36, 0,76 |
 | 20 000 | **0,326** | 1,05 | 0,62 | 0,27 | 0,410, 1,34, 0,74 |
+| 22 000 | **0,318** | 1,02 | 0,61 | 0,26 | 0,395, 1,29, 0,72 |
+| 24 000 | **0,311** | 1,00 | 0,61 | 0,24 | 0,384, 1,26, 0,70 |
+| 26 000 | **0,298** | 0,95 | 0,57 | 0,24 | 0,373, 1,23, 0,68 |
+| 28 000 | **0,290** | 0,93 | 0,57 | 0,25 | 0,367, 1,20, 0,66 |
+| 30 000 | **0,283** | 0,90 | 0,55 | 0,23 | 0,360, 1,18, 0,65 |
+| 32 000 | **0,282** | 0,91 | 0,54 | 0,23 | 0,361, 1,19, 0,64 |
+| 34 000 | **0,272** | 0,87 | 0,53 | 0,22 | 0,348, 1,14, 0,63 |
+| 36 000 | **0,273** | 0,88 | 0,53 | 0,21 | 0,348, 1,14, 0,63 |
+| 38 000 | **0,273** | 0,87 | 0,53 | 0,21 | 0,348, 1,13, 0,62 |
+| 40 000 | **0,270** | 0,86 | 0,52 | 0,21 | 0,343, 1,12, 0,62 |
 
 Lỗi đơn vị của đường tốt nhất kém hẳn trong khi loss ngang hoặc hơn, vì đầu CTC còn nghiêng về ký hiệu trống: ở bước 4 000 nó bỏ sót 60% số
 âm và thay sai 9%. Hạ log xác suất của ký hiệu trống một lượng cố định, mỗi mạng lấy lượng tốt nhất của nó trong 0–3 nat, trên cùng 200 câu
@@ -2463,13 +2473,31 @@ Lỗi đơn vị của đường tốt nhất kém hẳn trong khi loss ngang ho
 | 8 000 | **0,447** (1,0) | 0,485 (0,5) | — |
 | 10 000, 400 câu | **0,404** (0) | 0,462 (0) | — |
 | 20 000, 400 câu | **0,317** (0) | 0,405 (0) | — |
+| 30 000, 400 câu | **0,273** (0) | 0,351 (0) | — |
 
 - Đo như vậy lượt này hơn S31-T16 8–13% ở mọi mốc; lượt ScaledAdam lúc còn khoẻ vẫn kém S31-T16.
 - Lỗi đơn vị của đường tốt nhất trong vài nghìn bước đầu vì thế không so được hai mạng. S31-T16 hết nghiêng từ bước 6 000, lượt này ở bước
   10 000; từ đó hai thước ra một số.
-- Bước 10 000 của lượt này bằng bước 20 000 của S31-T16 (0,410). Từ bước 18 000 nó thấp hơn mức cuối của S31-T16 (0,348 ở bước 38 000,
-  0,343 ở bước 40 000).
+- Bước 10 000 của lượt này bằng bước 20 000 của S31-T16 (0,410). Từ bước 18 000 nó thấp hơn mức cuối của S31-T16, và ở bước 40 000 thấp
+  hơn 21% (0,270 so với 0,343).
 - Hai buổi thu ngắn của Cửa 3 (`20261001_home_001`, `20261007_home_001`) không phân được hai mạng: ở bước 14 000 cả hai đúng và nhận 96/96
   lệnh, 0/64 lời khác. Buổi `20260928_home_001`, 27 phút, cần hơn 3,5 GB RAM nên chỉ chấm khi không có lượt học nào chạy.
 - Qua chỗ lượt ScaledAdam hỏng, phần đứng yên ở lối ra phần đầu là 0,21–0,22 ở bước 6 000–8 000, RMS 0,31–0,36 (§22: 0,94 và 0,554).
 - Điểm chú ý lệch chuẩn 1,0–2,3 ở sáu lớp tại bước 4 000, và phanh không còn đẩy gì (gradient 0,000), dù ngưỡng đã nới tới 12,9.
+
+Chấm mạng float bước 40 000 như đợt sàng (§15, §19), cạnh S31-T16, cùng chuỗi UL-UNAS không sàn và cùng cửa sổ của Cửa 3:
+
+| Thước | Lượt này | S31-T16 |
+|---|---|---|
+| Lỗi đơn vị `test`, 1 963 câu | **0,307** | 0,373 |
+| Đúng nhất | 201 / 206 | 202 / 206 |
+| Nhận đúng, nhận nhầm ở 100 / 25 | 178, 2 | 174, 0 |
+| Ở ngưỡng ảnh 100 / 0 / 70 | 179, 0 | 179, 0 |
+| Ở ngưỡng board B 300 / 10 / 65 535 | 185, 6 | 183, 6 |
+| Nhận nhầm tối đa 1 / 128 | 183, 1 | 184, 0 |
+| Tối đa 3 | 185, 3 | 186, 3 |
+| Tối đa 10 | 187, 10 | 186, 9 |
+
+- Theo luật của KẾ HOẠCH §3.12 lượt này thắng ở vế thứ hai: lỗi đơn vị `test` thấp hơn 0,066 (ngưỡng 0,01), Cửa 3 kém 1 câu, trong nhiễu
+  n = 5. Vế thứ nhất không đạt.
+- Trên lệnh thật của chủ repo hai mạng ngang nhau ở mọi mức nhận nhầm. Phần hơn nằm ở người nói lạ: 18% lỗi đơn vị `test`, 21% `val`.
