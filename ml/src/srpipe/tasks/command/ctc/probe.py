@@ -19,7 +19,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from srpipe.compress.quant import esp_ppq_patches, export_espdl, ptq_espdl
+from srpipe.compress.quant import esp_ppq_patches, espdl_replay, export_espdl, ptq_espdl
 from srpipe.core.audio_io import to_float
 from srpipe.core.config import CONFIGS, ML_ROOT, data_paths, device_of, load_yaml
 from srpipe.dsp.spec import spk_fbank, swift_dims, swift_front
@@ -106,7 +106,7 @@ def steps_in_layout(x: np.ndarray, per_step: int, perm: tuple[int, ...]) -> byte
 
 def probe_net(graph, name: str, step_hops: int, cfg: dict, work: Path, probe_x: np.ndarray) -> tuple[bytes, bytes]:
     """The .espdl of graph streamed step_hops at a time, and its record: every step's int8 input and output over
-    probe_x (1, dims, hops)."""
+    probe_x (1, dims, hops), which the file itself gives when espdl_replay runs it as the chip does."""
     dims = probe_x.shape[1]
     io = ptq_espdl.io_of(graph)
     x_int8 = ptq_espdl.to_int8(probe_x, io.input_exponent)
@@ -124,6 +124,7 @@ def probe_net(graph, name: str, step_hops: int, cfg: dict, work: Path, probe_x: 
             streaming_input_shape=[1, dims, step_hops],
             test_input=x[..., :step_hops],
         )
+    espdl_replay.check(espdl, graph, x_int8, y_int8, step_hops)
     (in_dims, in_test), (out_dims, out_test) = stored_test(espdl)
     x_steps = steps_in_layout(x_int8, step_hops, step_perm(dims, step_hops, in_dims))
     y_steps = steps_in_layout(y_int8, frames_per_step, step_perm(y.shape[1], frames_per_step, out_dims))

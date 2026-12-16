@@ -24,15 +24,18 @@ NODE = re.compile(r"^  %(?P<outs>[^ ]+(?:, %[^ ]+)*) = (?P<op>[A-Za-z]+)\[(?P<at
 DECLARED = re.compile(r"^  %(?P<name>[^\[]+)\[(?P<dtype>[A-Z0-9]+), (?P<shape>[0-9x]*)\]")
 VALUE_HEAD = re.compile(r"^%(?P<name>[^,]+), shape: \[(?P<shape>[^\]]*)\]")
 VALUE = re.compile(r"value: array\((\[[^\]]*\])")
+EXPONENTS = re.compile(r"^\s*%(?P<name>[^\[,\s]+)(?:\[[^\]]*\]|, shape: \[[^\]]*\]), exponents: \[(?P<all>[-\d, ]+)\]")
 
 
 @dataclass
 class Info:
-    """The parts of an .info the replay reads: graph inputs and initializers by shape, small initializers by value."""
+    """The parts of an .info the replay reads: graph inputs and initializers by shape, small initializers by value,
+    every tensor's exponents."""
 
     inputs: dict[str, list[int]] = field(default_factory=dict)
     declared: dict[str, list[int]] = field(default_factory=dict)
     values: dict[str, list] = field(default_factory=dict)
+    exponents: dict[str, list[int]] = field(default_factory=dict)
     nodes: list[tuple[str, str, list[str], list[str]]] = field(default_factory=list)
 
 
@@ -44,6 +47,8 @@ def parse(text: str) -> Info:
     """The graph of an .info as ESP-PPQ's exporter prints it."""
     info, lines, section = Info(), text.splitlines(), None
     for i, line in enumerate(lines):
+        if e := EXPONENTS.match(line):
+            info.exponents[e["name"]] = dims(e["all"], ",")
         if line.startswith("graph "):
             section = "inputs"
         elif line.startswith(") initializers"):

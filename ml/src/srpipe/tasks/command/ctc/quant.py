@@ -21,7 +21,7 @@ import yaml
 from torch import nn
 from torch.nn import functional
 
-from srpipe.compress.quant import esp_ppq_patches, export_espdl, mixed_espdl, ptq_espdl, qat_espdl
+from srpipe.compress.quant import esp_ppq_patches, espdl_replay, export_espdl, mixed_espdl, ptq_espdl, qat_espdl
 from srpipe.core import corpus, extract, run_dir
 from srpipe.core.config import (
     apply_overrides,
@@ -688,7 +688,9 @@ def step_deploy(cfg: dict, run: Path, row: str, hearing: Hearing = LEARNT) -> tu
     chosen = yaml.safe_load(thresholds_file(run, row, hearing).read_text(encoding="utf-8"))
     x, chunk = test_sentence(cfg, net), net.cfg["chunk_hops"]
     io = ptq_espdl.io_of(graph)
-    on_grid = ptq_espdl.to_int8(x, io.input_exponent).astype(np.float32) * np.float32(2.0**io.input_exponent)
+    x_int8 = ptq_espdl.to_int8(x, io.input_exponent)
+    on_grid = x_int8.astype(np.float32) * np.float32(2.0**io.input_exponent)
+    y_int8 = ptq_espdl.to_int8(ptq_espdl.Simulator(graph, cfg["esp_ppq_patches"])(on_grid), io.output_exponent)
     with esp_ppq_patches.applied(cfg["esp_ppq_patches"]):
         built = export_espdl.export(
             graph,
@@ -696,6 +698,7 @@ def step_deploy(cfg: dict, run: Path, row: str, hearing: Hearing = LEARNT) -> tu
             streaming_input_shape=[1, x.shape[1], chunk],
             test_input=on_grid[..., :chunk],
         )
+    espdl_replay.check(built, graph, x_int8, y_int8, chunk)
     folder = update_lock.MODELS / BRANCH
     folder.mkdir(parents=True, exist_ok=True)
     espdl, norm = folder / f"{ENTRY}.espdl", folder / f"{ENTRY}.norm.bin"
