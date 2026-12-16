@@ -39,8 +39,16 @@ def rescaling_passive_ops(graph) -> list[str]:
     ]
 
 
+def reads_whole_runs(op) -> bool:
+    """The Conv op strides over its whole span with no pad in time: each frame is read once, none of a step before."""
+    pads, kernel = op.attributes.get("pads") or [0, 0], op.attributes["kernel_shape"][0]
+    span = op.attributes.get("dilations", [1])[0] * (kernel - 1) + 1
+    return op.attributes.get("strides", [1])[0] == span and not pads[0] and not pads[len(pads) // 2]
+
+
 def cache_each_causal_conv(graph):
-    """Register a StreamingCache between each causal convolution and its input, and drop the convolution's pads.
+    """Register a StreamingCache between each causal convolution and its input, and drop the convolution's pads; one
+    that reads_whole_runs needs none, and with one would pair frames of two steps.
 
     ESP-PPQ's auto_streaming caches a variable for all its consumers, so the residual Add that reads a block's input
     would get a window of hops instead of the current one; a cache tied to the convolution leaves the Add alone.
@@ -49,7 +57,7 @@ def cache_each_causal_conv(graph):
 
     table = StreamingTable()
     for op in list(graph.operations.values()):
-        if op.type != "Conv":
+        if op.type != "Conv" or reads_whole_runs(op):
             continue
         kernel = op.attributes["kernel_shape"][0]
         effective = op.attributes.get("dilations", [1])[0] * (kernel - 1) + 1
