@@ -11,7 +11,6 @@ from torch import Tensor
 TINY = 1e-20
 RMS_PER_MAGNITUDE = math.sqrt(math.pi / 2)  # of a normal variable of mean zero
 ERF_FIT = 1 / (math.sqrt(math.pi) * math.log(2))  # the inverse of erf as ERF_FIT atanh
-PER_CHANNEL = (0, 2)  # the batch and the frames of an activation
 
 
 def lean_of(positive: float) -> float:
@@ -23,10 +22,11 @@ def lean_of(positive: float) -> float:
 def balanced(
     x: Tensor, grad: Tensor, positive: tuple[float, float], magnitude: tuple[float, float], strength: float
 ) -> Tensor:
-    """grad with the Balancer's term at the activation x (batch, channels, frames): a push of every channel whose share
-    of positive values or mean magnitude is out of its bounds back into them, each value's as large as strength times
-    its own gradient, so that frames that learn nothing are not pushed."""
-    square, mean = x.square().mean(PER_CHANNEL, keepdim=True), x.mean(PER_CHANNEL, keepdim=True)
+    """grad with the Balancer's term at the activation x (batch, channels, and frames or a map): a push of every channel
+    whose share of positive values or mean magnitude is out of its bounds back into them, each value's as large as
+    strength times its own gradient, so that frames that learn nothing are not pushed."""
+    per_channel = (0, *range(2, x.ndim))
+    square, mean = x.square().mean(per_channel, keepdim=True), x.mean(per_channel, keepdim=True)
     square = square.clamp_min(TINY)
     deviation = (square - mean.square()).clamp_min(TINY).sqrt()
     lean, rms = mean / deviation, square.sqrt()
@@ -35,7 +35,7 @@ def balanced(
     over = (lean > most).float() - (lean < least).float()
     loud = (rms > high).float() - (rms < low).float()
     push = over * (1 / deviation - mean * (x - mean) / deviation**3) + loud * x / square
-    push = push * (strength / push.square().mean(PER_CHANNEL, keepdim=True).sqrt().clamp_min(TINY))
+    push = push * (strength / push.square().mean(per_channel, keepdim=True).sqrt().clamp_min(TINY))
     return grad + grad.abs() * push
 
 

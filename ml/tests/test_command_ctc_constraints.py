@@ -54,6 +54,27 @@ def test_a_place_reaches_the_modules_behind_it_alone(cfg) -> None:
         assert torch.equal(held[last + name], plain[last + name])
 
 
+def test_the_front_is_held_at_its_convolutions_and_at_what_it_projects(cfg) -> None:
+    cfg["model"]["front_norm"] = True
+    _, plain = gradients(cfg, None)
+    behind = {"front_first": {"convs.0"}, "front": {"convs.0", "convs.1", "convs.2"}}
+    behind["projected"] = behind["front"] | {"proj"}
+    for place, modules in behind.items():
+        _, held = gradients(cfg, used(cfg, **{place: {"positive": [0.6, 0.7], "magnitude": [2.0, 3.0]}}))
+        changed = {name.rpartition(".")[0] for name, grad in plain.items() if not torch.equal(held[name], grad)}
+        assert changed == {f"front.{m}" for m in modules}
+
+
+def test_a_place_may_reach_its_last_limits_sooner_than_the_others(cfg) -> None:
+    ramp = {"positive": [0.6, 0.7], "magnitude": [[0.0, 2.0], 3.0]}
+    end = {"positive": [0.6, 0.7], "magnitude": [2.0, 3.0]}
+    (_, there), (_, sooner), (_, later) = (
+        gradients(cfg, used(cfg, hidden=place), step=5) for place in (end, ramp | {"ramp_steps": 5}, ramp)
+    )
+    assert all(torch.equal(there[name], grad) for name, grad in sooner.items())
+    assert any(not torch.equal(there[name], grad) for name, grad in later.items())
+
+
 def test_the_gate_is_held_and_what_it_gates_is_not(cfg) -> None:
     _, plain = gradients(cfg, None)
     _, held = gradients(cfg, used(cfg, gate={"positive": [0.6, 0.7], "magnitude": [2.0, 3.0]}))
@@ -103,11 +124,11 @@ def test_the_attentions_scores_are_pushed_back_only_where_they_stand_too_far_off
     assert not held[0].any()
     expected = torch.tensor([1.0, 0.0, 0.0, -1.0]) * 0.5 / 8
     torch.testing.assert_close(held[1, 0, 0, 0], expected)
-    quiet = gradients(cfg, used(cfg, scores={"apart": 1e6, "weight": 0.5}))[1]
+    quiet = gradients(cfg, used(cfg, scores={"apart": 1e6, "weight": 0.5, "draw": 1.0}))[1]
     _, plain = gradients(cfg, None)
     for name, g in plain.items():
         torch.testing.assert_close(quiet[name], g)
-    pushed = gradients(cfg, used(cfg, scores={"apart": 0.01, "weight": 0.5}))[1]
+    pushed = gradients(cfg, used(cfg, scores={"apart": 0.01, "weight": 0.5, "draw": 1.0}))[1]
     changed = {name for name, g in plain.items() if not torch.equal(g, pushed[name])}
     last = f"stacks.{len(cfg['model']['stacks']) - 1}.layers.0."
     assert {last + "mixer.weights.proj.weight", "stacks.0.layers.0.mixer.weights.proj.weight"} <= changed

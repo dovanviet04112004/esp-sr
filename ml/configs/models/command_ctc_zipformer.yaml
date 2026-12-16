@@ -11,9 +11,12 @@ train:
 model:
   mixer: zipformer
   pitch_every_layer: true
+  pitch_init: 0.05
   activation: swoosh
   norm: bias
   front_norm: true
+  front_init: [3.0, 5.0, 5.0, 2.0] # the authors' front reads log-mel of size 11, this one features of size 1: without it every
+                                   #   convolution starts too quiet for its Swoosh to bend anything (command.md 22)
   blend: channel
   downsampling: learnt
   chunk_lookahead: true

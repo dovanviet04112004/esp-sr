@@ -1,5 +1,5 @@
-"""srpipe.tasks.command.ctc.model.skips: while the net learns, its blocks, its attention's weights and its scores of
-distance are left out at the rates the config names, the same ones when the step is run again, and nothing else is."""
+"""srpipe.tasks.command.ctc.model.skips: while the net learns, its blocks and its attention's scores of distance are
+left out at the rates the config names, the same ones when the step is run again, and nothing else is."""
 
 from __future__ import annotations
 
@@ -37,14 +37,14 @@ def test_nothing_is_left_out_unless_asked(net_and_x) -> None:
     with torch.no_grad():
         plain = net(x)
     torch.testing.assert_close(heard(net, x), plain)
-    torch.testing.assert_close(heard(net, x, use=False, ff2=1.0, weights=0.5), plain)
+    torch.testing.assert_close(heard(net, x, use=False, ff2=1.0, conv=0.5), plain)
     with torch.no_grad(), skips.skipping(net, None, 1, 7):
         torch.testing.assert_close(net(x), plain)
 
 
 def test_a_step_run_again_leaves_out_the_same_and_another_step_or_part_others(net_and_x) -> None:
     net, x = net_and_x
-    rates = {"weights": 0.3, "attention": 0.4, "conv": 0.4, "ff2": 0.4, "ff3": 0.4}
+    rates = {"attention": 0.4, "conv": 0.4, "ff2": 0.4, "ff3": 0.4}
     once = heard(net, x, **rates)
     assert torch.equal(heard(net, x, **rates), once)
     assert not torch.allclose(heard(net, x, step=2, **rates), once)
@@ -73,17 +73,8 @@ def test_what_is_left_out_is_that_part_alone(net_and_x, rate: str, ends: tuple[s
     assert not torch.allclose(left_out, whole)
 
 
-def test_the_attention_keeps_its_mean_when_thinned_and_its_gated_part_may_read_every_frame_alike(net_and_x) -> None:
+def test_the_gated_attention_may_read_every_frame_alike(net_and_x) -> None:
     net, x = net_and_x
-    given = []
-    layer = net.stacks[0].layers[0]
-    hooks = [m.register_forward_pre_hook(lambda _m, g: given.append(g[1])) for m in (layer.mixer.first,)]
-    with torch.no_grad(), skips.skipping(net, {"use": True, "rates": {"weights": [[0, 0.5]]}}, 1, 7):
-        net(x)
-    for hook in hooks:
-        hook.remove()
-    assert 0.48 < float((given[0] == 0).float().mean()) < 0.52
-    assert 0.95 < float(given[0].sum(-1).mean()) < 1.05
     weights = torch.tensor([[0.0, 0.7, 0.2, 0.0, 0.1]])
     _, even = skips.evened(None, (None, weights))
     torch.testing.assert_close(even, torch.tensor([[0.0, 1.0, 1.0, 0.0, 1.0]]) / 3)

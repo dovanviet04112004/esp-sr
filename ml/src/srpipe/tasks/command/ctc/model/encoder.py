@@ -224,10 +224,10 @@ NORMS = {"rms": ScalarRmsNorm, "bias": BiasNorm}
 
 class Layer(nn.Module):
     """Three feedforwards, the mixer and two LiGLU blocks, each added back, a norm, then a bypass to the input; with
-    n_pitch, the pitch dims at the layer's frame rate projected and added to its input first, the projection zero so
-    that the layer begins as it would without them. bypass holds the share of the norm's output a layer starts with, as
-    many numbers as share it: one, or one a channel; mid_bypass another ahead of the last mixing, of the stream. With
-    chunk_frames, the frames of a chunk at the layer's rate, its convolutions read ahead within one."""
+    n_pitch, the pitch dims at the layer's frame rate projected and added to its input first, the projection starting
+    at pitch_init of its usual size. bypass holds the share of the norm's output a layer starts with, as many numbers
+    as share it: one, or one a channel; mid_bypass another ahead of the last mixing, of the stream. With chunk_frames,
+    the frames of a chunk at the layer's rate, its convolutions read ahead within one."""
 
     def __init__(
         self,
@@ -242,6 +242,7 @@ class Layer(nn.Module):
         norm: str = "rms",
         mid_bypass: bool = False,
         chunk_frames: int = 0,
+        pitch_init: float = 0.0,
     ) -> None:
         super().__init__()
         self.ff1, self.ff2, self.ff3 = (FeedForward(width, ff_width, activation) for _ in range(3))
@@ -252,8 +253,9 @@ class Layer(nn.Module):
         self.mid_bypass = nn.Parameter(bypass.clone()) if mid_bypass else None
         self.pitch = nn.Conv1d(n_pitch, width, 1) if n_pitch else None
         if self.pitch is not None:
-            nn.init.zeros_(self.pitch.weight)
-            nn.init.zeros_(self.pitch.bias)
+            with torch.no_grad():
+                for p in self.pitch.parameters():
+                    p.mul_(pitch_init)
 
     def blocks(self) -> list[nn.Module]:
         """What the stream passes, each block added back to what it read, in order."""
@@ -549,6 +551,7 @@ def layer(cfg: dict, kernel: int, rate: int = 1) -> Layer:
         norm_of(cfg),
         bool(m.get("mid_bypass")),
         chunk_frames(cfg, rate) if m.get("chunk_lookahead") else 0,
+        m.get("pitch_init", 0.0),
     )
     with torch.no_grad():
         start = m.get("residual_init", 1.0)
@@ -569,6 +572,10 @@ def build(cfg: dict) -> CtcNet:
     front = Front(
         n_mel, pitch.N_FEATURES, f["channels"], f["kernel"], *strides, m["width"], activation_of(cfg), *normed
     )
+    if starts := m.get("front_init"):
+        with torch.no_grad():
+            for module, start in zip([*front.convs, front.proj], starts, strict=True):
+                module.weight.mul_(start)
     stacks = [
         Stack(
             s["rate"],

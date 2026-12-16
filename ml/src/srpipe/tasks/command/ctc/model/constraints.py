@@ -17,11 +17,16 @@ INPUT = "normed"  # held where it goes into its module
 WHOLE = slice(None)
 NAMES = {"hidden", "ff1", "ff2", "ff3", "gate", "depthwise", "mixer", INPUT, "layer"}
 NAMES |= {"keys", "scores", "tanh", "seen", "nonlinear", "attention"}  # of the zipformer mixer
+NAMES |= {"front_first", "front", "projected"}  # the convolutions ahead of the layers, and what they give
 
 
 def places(net: encoder.CtcNet) -> Iterator[tuple[str, nn.Module, slice]]:
     """Every activation train.constraints may hold: the name its places give it, the module it comes out of and which
     of its channels."""
+    first, *others = net.front.convs
+    yield "front_first", first, WHOLE
+    yield from (("front", conv, WHOLE) for conv in others)
+    yield "projected", net.front.proj, WHOLE
     for layer in (layer for stack in net.stacks for layer in stack.layers):
         for k, ff in enumerate((layer.ff1, layer.ff2, layer.ff3), start=1):
             yield from (("hidden", ff.up, WHOLE), (f"ff{k}", ff, WHOLE))
@@ -46,13 +51,14 @@ def ramped(limit: float | list[float], share: float) -> float:
     return limit if isinstance(limit, int | float) else limit[0] + (limit[1] - limit[0]) * share
 
 
-def term_of(place: dict, spec: dict, share: float, rng: np.random.Generator) -> Callable | None:
-    """The gradient of an activation at place as a function of both, with the terms this step draws; None when it draws
-    none."""
+def term_of(place: dict, spec: dict, step: int, rng: np.random.Generator) -> Callable | None:
+    """The gradient of an activation at place as a function of both, with the terms this step draws, its limits as far
+    along as the place's ramp_steps, or spec's, have it; None when it draws none."""
     whitener, balancer = spec["whitener"], spec["balancer"]
-    whiten = "uneven" in place and rng.random() < ramped(whitener["draw"], share)
-    balance = "positive" in place and rng.random() < ramped(place.get("draw", balancer["draw"]), share)
-    limit = "apart" in place
+    share, drawn = (min(1.0, step / of.get("ramp_steps", spec["ramp_steps"])) for of in (place, balancer))
+    whiten = "uneven" in place and rng.random() < whitener["draw"]
+    balance = "positive" in place and rng.random() < ramped(place.get("draw", balancer["draw"]), drawn)
+    limit = "apart" in place and rng.random() < place["draw"]
     if not (whiten or balance or limit):
         return None
 
@@ -90,9 +96,9 @@ def constrained(net: encoder.CtcNet, spec: dict | None, step: int, seed: int) ->
     if spec is not None and spec["use"]:
         if unknown := set(spec["places"]) - NAMES:
             raise ValueError(f"train.constraints.places {sorted(unknown)}: the ctc net has {sorted(NAMES)}")
-        rng, share = np.random.default_rng((seed, step)), min(1.0, step / spec["ramp_steps"])
+        rng = np.random.default_rng((seed, step))
         for name, module, channels in places(net):
-            term = term_of(spec["places"].get(name, {}), spec, share, rng)
+            term = term_of(spec["places"].get(name, {}), spec, step, rng)
             if term is None:
                 continue
             if name == INPUT:

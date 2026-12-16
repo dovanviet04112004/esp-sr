@@ -52,20 +52,26 @@ train:                             # python -m srpipe.tasks.command.ctc.train (E
     weight: 1.0                    # of each squared octave above the cap, a mean over frames summed over the points
   constraints:                     # Zipformer's Balancer and Whitener, terms on the gradient alone (KEHOACH 3.12)
     use: false
-    ramp_steps: 8000               # over these a pair standing for one number moves from its first to its second
-    balancer: {strength: 0.04, draw: [0.5, 0.125]}   # draw: share of the steps a place is worked out at
+    ramp_steps: 54000              # over these a pair standing for one number moves from its first to its second; a place may
+                                   #   have its own. The authors' 20 000 batches of 600 s, at some 221 s a step
+    balancer: {strength: 0.04, draw: [0.5, 0.125], ramp_steps: 22000}   # draw: share of the steps a place is worked out at
     whitener: {strength: 0.01, draw: 0.25}
     places:                        # positive: a channel's share of values above zero; magnitude: their mean one; uneven: the metric's most
+      front_first: {positive: [0.05, 0.95], magnitude: [0.2, 1.0]}   # the front's first convolution, ahead of its activation
+      front: {positive: [0.05, 0.95], magnitude: [0.2, 4.0]}   # and its others
+      # What the front gives, ahead of its norm: the pull of Zipformer's, and the bounds a layer has there, since this
+      # front has no ConvNeXt layer to centre what it projects. Without them it ends as one constant (command.md 22).
+      projected: {uneven: [4.0, 8.0], strength: 0.02, positive: [0.45, 0.55], magnitude: [0.2, 4.0]}
       hidden: {positive: [0.3, 1.0], magnitude: [0.75, 5.0]}   # a feedforward's, ahead of its activation
       ff1: {uneven: [7.5, 15.0]}   # what a feedforward gives
-      ff2: {uneven: [7.5, 15.0], positive: [0.3, 0.7], magnitude: [[0.0, 0.1], 2.0], draw: 0.05}
-      ff3: {uneven: [7.5, 15.0], positive: [0.3, 0.7], magnitude: [[0.0, 0.2], 4.0], draw: 0.05}
-      gate: {positive: [[0.05, 0.025], 1.0], magnitude: [1.5, [5.0, 10.0]]}   # a convolution block's, ahead of its sigmoid
+      ff2: {uneven: [7.5, 15.0], positive: [0.3, 0.7], magnitude: [[0.0, 0.1], 2.0], draw: 0.05, ramp_steps: 11000}
+      ff3: {uneven: [7.5, 15.0], positive: [0.3, 0.7], magnitude: [[0.0, 0.2], 4.0], draw: 0.05, ramp_steps: 11000}
+      gate: {positive: [[0.05, 0.025], 1.0], magnitude: [1.5, [5.0, 10.0]], ramp_steps: 22000}   # a convolution block's, ahead of its sigmoid
       depthwise: {uneven: [7.5, 15.0], positive: [[0.1, 0.05], 1.0], magnitude: [[0.2, 0.5], 10.0]}
       mixer: {uneven: [7.5, 22.5]}
       # Of the zipformer mixer: its keys, the gated attention's gate, its map and what each attention gives.
       keys: {uneven: [3.0, 6.0], groups: 4, strength: 0.025, positive: [0.4, 0.6], magnitude: [0.0, 100.0], draw: 0.025}
-      scores: {apart: 6.0, weight: 0.5}   # the attention's, off their frame's mean: a trained Zipformer's 99th is 3 to 10 (command.md 21)
+      scores: {apart: 25.0, weight: 0.5, draw: 0.1}   # the attention's, off their frame's mean: a stop for values out of all reason
       tanh: {positive: [[0.25, 0.05], [0.75, 0.95]], magnitude: [0.5, 5.0]}
       seen: {uneven: [5.0, 10.0]}
       nonlinear: {uneven: [5.0, 15.0], positive: [0.3, 0.7], magnitude: [[0.004, 0.02], 100.0], draw: 0.05}
@@ -75,13 +81,12 @@ train:                             # python -m srpipe.tasks.command.ctc.train (E
   skips:                           # what Zipformer leaves out at random, most of it at the start (KEHOACH 3.12)
     use: false
     rates:                         # each a line through [step, rate] points, flat outside them
-      weights: [[0, 0.3], [30000, 0.1]]                   # of the attention's weights, the rest raised to make up
-      even: [[0, 0.25], [8000, 0.025], [24000, 0.0]]      # of the steps, a layer's gated attention reading every frame alike
-      places: [[0, 0.5], [8000, 0.0]]                     # of the steps, a layer's attention blind to distance
-      attention: [[0, 0.2], [8000, 0.05], [24000, 0.0]]   # of the sentences, the three attentions of a layer
-      conv: [[0, 0.2], [8000, 0.05], [24000, 0.0]]        # and each convolution block
-      ff2: [[0, 0.1], [8000, 0.01], [24000, 0.0]]         # and the second feedforward, and the third
-      ff3: [[0, 0.1], [8000, 0.01], [24000, 0.0]]
+      even: [[0, 0.25], [11000, 0.025]]                   # of the steps, a layer's gated attention reading every frame alike
+      places: [[0, 0.5], [11000, 0.0]]                    # of the steps, a layer's attention blind to distance
+      attention: [[0, 0.2], [11000, 0.05], [43000, 0.0]]  # of the sentences, the three attentions of a layer
+      conv: [[0, 0.2], [11000, 0.05], [43000, 0.0]]       # and each convolution block
+      ff2: [[0, 0.1], [11000, 0.01]]                      # and the second feedforward, and the third
+      ff3: [[0, 0.1], [11000, 0.01]]
   masks: {bands: 2, band_share: 0.2, hops: 4, hop_width: 15}   # SpecAugment: masks a sentence, each up to this wide; bands as a share of the mel bands
   augment:                         # every draw new each time a sentence is batched, ahead of the masks (KEHOACH 3.12)
     tempo: [0.8, 1.6]              # said this many times as fast, pitch kept, log-uniform: train's 90th 4.9 syllables/s to 7.8
@@ -112,11 +117,13 @@ model:                             # MultiNet7's encoder frame (ADR-0013), widen
   shared_attention:                # Zipformer's sizes; a frame sees its chunk of chunk_hops and context_chunks before it, 2.048 s
     {heads: 4, query: 32, value: 12, place: 4, code: 48, hidden: 0.75, context_chunks: 8}
   pitch_every_layer: false         # true: every layer adds a projection of the pitch dims at its rate (KEHOACH 3.12)
+  pitch_init: 0.0                  # which starts at this share of its usual size; scaled_adam cannot move it off zero
   lookahead_frames: 0             # encoder frames the CTC head reads ahead; 12 is 0.384 s, within the board's 0.4 s wait (KEHOACH 3.12)
   activation: swish                # swish, or swoosh: Zipformer's SwooshL in feedforwards, SwooshR after convolutions (KEHOACH 3.12)
   norm_eps: 1.0e-5
   norm: rms                        # rms, or bias: Zipformer's BiasNorm, the root mean square of x less a learned bias a channel
   front_norm: false                # true: that norm on what the front gives the first layer, where Zipformer has one
+  front_init: null                 # the weights of the front's convolutions and its projection start this many times their usual size
   blend: scalar                    # scalar: one free share a layer and a stack; channel: one a channel, held in blend_floor..1
   bypass_init: 0.5                 # scalar: share of a layer's or a stack's output over its input at the start
   blend_floor: {start: 0.9, end: 0.2, steps: 8000}   # channel: every share starts at start, the least it may be falls to end

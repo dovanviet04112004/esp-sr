@@ -14,6 +14,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from srpipe.core.config import load_yaml  # noqa: E402
+from srpipe.core.scaled_adam import ScaledAdam  # noqa: E402
 from srpipe.tasks.command import ctc  # noqa: E402
 from srpipe.tasks.command.ctc.model import encoder  # noqa: E402
 from srpipe.tasks.command.ctc.postproc import ctc_score  # noqa: E402
@@ -182,6 +183,38 @@ def test_a_net_with_pitch_in_every_layer_starts_as_the_net_without_it(cfg, net) 
     x = torch.randn(1, encoder.n_dims(cfg), 8 * cfg["chunk_hops"])
     with torch.no_grad():
         assert torch.equal(pitched(x), net(x))
+
+
+def test_the_fronts_weights_start_as_many_times_their_usual_size_as_asked(cfg) -> None:
+    starts = [3.0, 5.0, 5.0, 2.0]
+    torch.manual_seed(5)
+    usual = encoder.build(cfg)
+    torch.manual_seed(5)
+    started = encoder.build(model_cfg(cfg, front_init=starts))
+    parts = [[*net.front.convs, net.front.proj] for net in (usual, started)]
+    for before, after, start in zip(*parts, starts, strict=True):
+        torch.testing.assert_close(after.weight, start * before.weight)
+        assert torch.equal(after.bias, before.bias)
+    assert torch.equal(started.head.weight, usual.head.weight)
+    with pytest.raises(ValueError, match="zip"):
+        encoder.build(model_cfg(cfg, front_init=starts[:3]))
+
+
+def test_the_pitch_of_every_layer_starts_at_its_share_where_scaled_adam_can_move_it(cfg) -> None:
+    def grown(start: float) -> float:
+        torch.manual_seed(5)
+        pitch = encoder.build(model_cfg(cfg, pitch_every_layer=True, pitch_init=start)).stacks[0].layers[0].pitch
+        optimiser = ScaledAdam(pitch.parameters(), lr=0.01)
+        for _ in range(300):
+            optimiser.zero_grad()
+            pitch(torch.ones(1, 3, 4)).sub(1.0).square().mean().backward()
+            optimiser.step()
+        return float(pitch(torch.ones(1, 3, 4)).mean())
+
+    usual = 1 / 3  # PyTorch's, for a projection of three dims
+    first = encoder.build(model_cfg(cfg, pitch_every_layer=True, pitch_init=0.05)).stacks[0].layers[0].pitch
+    assert float(first.weight.detach().square().mean().sqrt()) == pytest.approx(0.05 * usual, rel=0.1)
+    assert grown(0.05) > 0.5 and grown(0.0) < 0.01
 
 
 def test_pitch_in_every_layer_and_attention_never_read_a_later_chunk(cfg) -> None:
@@ -376,7 +409,8 @@ def test_the_recipes_net_reads_a_normed_front_and_starts_its_blocks_at_the_autho
     layers above; without the norm its scores would be near nothing."""
     cfg = ctc.configured(["recipe=zipformer"]) | {"rnnt": None}
     torch.manual_seed(2)
-    net, plain = encoder.build(cfg), encoder.build(cfg | {"model": cfg["model"] | {"front_norm": False}})
+    plain = cfg | {"model": cfg["model"] | {"front_norm": False, "front_init": None}}
+    net, plain = encoder.build(cfg), encoder.build(plain)
     x = torch.randn(2, encoder.n_dims(cfg), 2 * cfg["chunk_hops"])
     with torch.no_grad():
         normed, raw = net.front(x), plain.front(x)

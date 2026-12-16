@@ -14,7 +14,7 @@ from torch import Tensor, nn
 from srpipe.tasks.command.ctc.model import encoder
 from srpipe.tasks.command.ctc.model.attention import ChunkWeights, SharedAttention
 
-NAMES = ("weights", "even", "places", "attention", "conv", "ff2", "ff3")
+NAMES = ("even", "places", "attention", "conv", "ff2", "ff3")
 
 
 def rate_at(points: list[list[float]], step: int) -> float:
@@ -46,9 +46,6 @@ def skipping(net: encoder.CtcNet, spec: dict | None, step: int, seed: int, part:
         def kept(shape: tuple[int, ...], like: Tensor, rate: float) -> Tensor:
             return (torch.rand(shape, generator=dice, device=like.device) >= rate).to(like.dtype)
 
-        def thinned(_module: nn.Module, _given: tuple, weights: Tensor) -> Tensor:
-            return weights * kept(weights.shape, weights, rates["weights"]) / (1.0 - rates["weights"])
-
         def silenced(rate: float) -> Callable:
             """A hook that drops a block's output for a sentence at rate, the same sentences wherever it is hooked."""
             drawn: list[Tensor] = []
@@ -63,7 +60,6 @@ def skipping(net: encoder.CtcNet, spec: dict | None, step: int, seed: int, part:
         for layer in (layer for stack in net.stacks for layer in stack.layers):
             even, blind = rng.random(2)
             if isinstance(shared := layer.mixer, SharedAttention):
-                hooks.append(shared.weights.register_forward_hook(thinned))
                 if even < rates["even"]:
                     hooks.append(shared.nonlinear.register_forward_pre_hook(evened))
                 if blind < rates["places"]:

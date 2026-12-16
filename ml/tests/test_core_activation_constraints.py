@@ -100,3 +100,30 @@ def test_descending_the_terms_alone_brings_the_channels_back_into_their_bounds()
         sizes = x.square().mean((0, 2), keepdim=True).sqrt()
         x = x - sizes * (constraints.balanced(x, ones, positive, magnitude, 0.04) - ones)
     assert float(balancer_loss(x, positive, magnitude).sum()) < 0.02 * before
+
+
+def test_a_map_is_balanced_as_its_frames_and_bands_end_to_end() -> None:
+    x, grad = drawn(7)
+    batch, channels, frames = x.shape
+    bands = 4
+    assert frames % bands == 0
+    folded = constraints.balanced(
+        x.reshape(batch, channels, -1, bands), grad.reshape(batch, channels, -1, bands), (0.45, 0.55), (0.5, 0.6), 0.04
+    )
+    flat = constraints.balanced(x, grad, (0.45, 0.55), (0.5, 0.6), 0.04)
+    torch.testing.assert_close(folded.reshape(x.shape), flat)
+
+
+def test_channels_that_hardly_move_about_a_constant_are_brought_back_to_moving() -> None:
+    """The front's end in the run of command.md 22: nine tenths of its power in what never changes."""
+    torch.manual_seed(8)
+    x = 0.3 * torch.randn(3, 6, 40) + torch.linspace(-2.0, 2.0, 6)[None, :, None]
+    ones = torch.ones_like(x)
+
+    def still(x: torch.Tensor) -> float:
+        return float(x.mean((0, 2)).square().mean() / x.square().mean())
+
+    assert still(x) > 0.9
+    for _ in range(4000):
+        x = x - 0.5 * (constraints.balanced(x, ones, (0.45, 0.55), (0.2, 4.0), 0.04) - ones)
+    assert still(x) < 0.05
