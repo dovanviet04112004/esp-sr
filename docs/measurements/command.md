@@ -2296,6 +2296,7 @@ của run sản phẩm `20261007_439d763-dirty_f438bd` và run B `20261202_047be
 - Run B không học vẹt: không tăng cường dữ liệu, lỗi đơn vị 0,309 trên 1 019 câu của người nói VIVOS đã học, 0,336 trên 1 369 câu của
   năm người nói VIVOS chưa học; CTC 0,979 và 1,050, RNN-T 0,521 và 0,573. Mẹo chống học vẹt như CR-CTC vì vậy không phải việc đầu.
 - Bài báo Zipformer (arXiv 2310.11230, bảng 5, mạng 65,6 triệu, LibriSpeech `test-other`) bỏ từng phần so với 4,79: Adam thay ScaledAdam
-  5,51; Swish thay Swoosh 5,37; LayerNorm thay BiasNorm 4,97; bỏ bypass 4,86. Ta đang dùng Adam và Swish.
+  5,51; Swish thay Swoosh 5,37; LayerNorm thay BiasNorm 4,97; bỏ bypass 4,86. Bảng 6 học 40 epoch nên mốc là 4,91: bỏ Whitener 5,15,
+  bỏ Balancer 4,97, bỏ cả hai 5,07. Ta đang dùng Adam và Swish, không Whitener, không Balancer.
 - Nhìn trước đã thử ba lượt, không hơn (§12.29, §12.30, §12.35). Nới chồng chậm không rẻ trên chip: mỗi khúc 16 bước đọc lại mọi trọng
   số dù chồng ấy chỉ chạy hai khung.

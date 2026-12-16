@@ -1886,6 +1886,34 @@ hơn G2 4 câu, chưa quá n, nhưng không kém lượt G nào ở cùng số n
 cao độ (`measurements/command.md` §16). Lượt cuối cũng phải vừa phân vùng `models_0` của S31. C muốn vào một lượt sau thì
 phải thắng trước, và khi ấy op chạy dòng của nó, với cache các khung đã qua, làm ở `ai_engine` trước.
 
+**Lượt gộp theo Zipformer đầy đủ** (chủ repo 16/12: gộp hết vào một lượt, không thử riêng từng phần). MultiNet7 là
+Zipformer thu nhỏ và bỏ lại vài phần mà bài báo đo là có lợi (`measurements/command.md` §20). Một lượt học từ đầu mang
+cả bảy phần dưới đây, trên cùng split, seed, số bước và hình mạng với lượt S31-T16, nên so thẳng được với nó. Giá trị
+mặc định của mọi khoá là cách cũ: run cũ đọc, lượng tử và học tiếp như trước.
+
+| Phần | Khoá | Làm gì | Trên chip |
+|---|---|---|---|
+| ScaledAdam | `train.optimiser: scaled_adam` | bước của mỗi tensor tỉ lệ với RMS của chính nó, cộng một bước chậm hơn cho cỡ của tensor; gradient cắt ở hai lần trung vị 100 bước trước; lịch cosine như Adam sau `train.warmup_steps` bước tăng dần | không đổi |
+| Swoosh | `model.activation: swoosh` | SwooshL giữa hai phép chiếu của feedforward, SwooshR sau các tích chập, thay cho Swish | cùng op bảng tra int8, khác nội dung bảng: bản vá `fuse_swoosh` (§3.14) |
+| Trộn theo kênh | `model.blend: channel` | hệ số của bypass và combine mỗi kênh một số, giữ trong [sàn, 1]; sàn đi từ 0,9 xuống 0,2 trong `model.blend_floor.steps` bước đầu | `b` gộp vào thang của chuẩn hoá như §3.14, `(1 − b)·x` nhân theo kênh |
+| BiasNorm | `model.norm: bias` | chia cho RMS của `x − b`, `b` học được mỗi kênh một số, rồi nhân một thang học được: khung nhỏ ra vẫn nhỏ hơn khung to | op riêng `BiasNorm` của `ai_engine`, dùng chung cho S3 và S31 (§3.14) |
+| Gộp khung học được | `model.downsampling: learnt` | lúc xuống nhịp, 2 hay 4 khung của một nhóm gộp theo trọng số học được (softmax, bắt đầu bằng nhau) thay cho trung bình | `AveragePool` thành tích chập theo chiều sâu cùng cỡ |
+| Khối bắt đầu nhỏ | `model.residual_init` 0,1 | phép chiếu cuối của mỗi khối khởi tạo ở một phần mười cỡ thường, nên lúc đầu lớp gần như chép lối vào | không đổi |
+| Whitener, Balancer | `train.constraints.use: true` | chỉ cộng một số hạng vào gradient của activation: Whitener kéo các trị riêng của hiệp phương sai giữa các kênh lại gần nhau khi chúng lệch quá ngưỡng; Balancer giữ phần giá trị dương và cỡ trung bình của mỗi kênh trong khoảng. Chỗ đặt và ngưỡng ở bảng `train.constraints.places`, theo mã của tác giả | không có gì: lối ra của mạng không đổi |
+
+Phần chip không tốn thêm đáng kể: 24 khung 160 kênh qua chuẩn hoá mỗi khúc 256 ms, ước ~0,1 ms 🔬 trên ~122 ms của cả
+mạng ở S3. Cái giá là phiên bản: model có op `BiasNorm` chỉ chạy trên firmware có op ấy, nên bản phát hành đầu tiên mang
+nó đặt `minFwVersion` là firmware đó (§10.10). S3 giữ công thức cũ tới khi có lượt học riêng trên âm của chuỗi S3.
+
+Để ngoài lượt này:
+- CR-CTC: mạng không học vẹt (`measurements/command.md` §20), và nó tốn gấp đôi giờ học.
+- Bypass giữa lớp: bỏ cả hai bypass mới tăng lỗi 4,79 → 4,86 trong bài báo, mà thêm nó là thêm hai lần làm tròn int8 trên
+  dòng chính của mỗi lớp.
+- Attention và NLA: khối trộn của mạng này là trung bình nhân quả; attention là lượt C của đợt sàng.
+
+Tốc độ học của ScaledAdam chọn trước bằng vài lượt 2 000 bước cùng seed, theo lỗi đơn vị `val`. Lượt gộp thắng theo luật
+của đợt sàng ở trên với lượt S31-T16 làm mốc, rồi mới lượng tử và vào bản phát hành; thua thì S31 giữ run của S31-T16.
+
 Cỡ chọn theo chất lượng: rộng hơn hay sâu hơn MultiNet7 (bề rộng 128, feedforward 256, khoảng 2,1 MB int8 🔬) khi µs đo
 trên board còn trong ngân sách §3.3. Bề rộng 160 và feedforward 320 (ADR-0017) có 3,14 triệu tham số cho encoder và đầu
 CTC, `.espdl` 3,4 MB, chạy 10,2 ms mỗi 32 ms trên board B với trọng số ngẫu nhiên (`measurements/latency.md` §18); bộ nhớ
@@ -2289,6 +2317,7 @@ của op riêng.
 | `BandChain` | các `BandBlock` một khung thời gian (k_t = 1) nối tiếp nhau, mỗi khối đọc riêng đầu ra khối trước, không đầu ra nào giữa chuỗi là đầu ra của đồ thị: `blocks.1`–`blocks.4` của SwiftF0; 9,0 ms của 27,4 ms một cửa sổ 16 khung | mỗi khung một cột: gom cột x từ PSRAM vào RAM nội một lần, chạy lần lượt từng khối trên các cột RAM nội bằng nhân nhanh k1 của `BandBlock` (cột vào, cột giữa, cột ra, nhánh dư cách cột ra một khoảng cố định), rồi rải cột cuối về y; trọng số mọi khối và ba cột ở vùng mượn khi đủ, không thì ở PSRAM |
 | `BandTail` | chỉ ở lối xuất chạy dòng của SwiftF0 (§3.11, bước 3.2), do `band_stream` dựng: `Concat` của đỉnh `BandHead` [1, T, 4] với mức trung bình của đầu vào [1, 1, T] trên cùng số mũ, `Transpose`, `Conv` 1-D int8 3 tap có bias, đệm một khung hai bên, `Relu` gộp, `Conv` 1 × 1 `Linear` ra một kênh, `Transpose` và `Gather` ra [1, T]; shift từ 1; ~0,4 ms một cửa sổ 16 khung | mỗi khung một cột bằng C vô hướng, đúng phép làm tròn của conv esp-dl; giữ qua các lượt mức trung bình của `lag` khung trước (6, số khung đỉnh trễ sau mức trung bình) và 2 cột vào conv 1-D, ra độ tin trễ `delay` khung. `band_stream` ở `esp_ppq_patches/ops/band_tail.py` |
 | `LstmCell` | ô LSTM và đầu ra của Silero VAD (§3.10) sau phần mã hoá: `Transpose` và `Reshape` [1, 1, 1, 128] về [1, 128], hai `Gemm` W8A16 128 → 512 có bias (đầu vào và `h`), `Add` cùng số mũ, `Split` bốn cổng, sigmoid và tanh int16 bằng bảng (`LUT`), hai `Mul` và `Add` ra `c_next`, tanh bảng, `Mul` ra `h_next`, `Relu`, `Gemm` int16 128 → 1 có bias, sigmoid bảng ra `p`; ~2,2 ms một lượt 32 ms trên board C (`measurements/afe/vad.md` §9) | hai tích ma trận–vectơ bằng nhân `gemv_w8a16` trên trọng số [N / 8][K][8] int8, bias theo làn QACC 40 bit như esp-dl, cái sau cộng bão hoà vào cái trước như `Add`, nạp trước các khối trọng số sau vào dcache (ADR-0026); các bước từng phần tử bằng C vô hướng: bảng tra theo `int16_lut_step`, làm tròn và bão hoà của `Mul`, `Gemm` esp-dl trên chip ấy; ba đầu ra `p`, `h_next`, `c_next` đúng như các op esp-dl kia. `lstm_cell` ở `esp_ppq_patches/ops/lstm_cell.py` |
+| `BiasNorm` | chuẩn hoá của Zipformer trong `ctc` (§3.12): bản vá `bias_norm` gộp `Sub`, `Pow`, `ReduceMean`, `Add`, `Sqrt`, `Div`, `Mul` ngay lúc nạp đồ thị thành một `RMSNormalization` đọc thêm bias, lúc xuất mới mang tên op; int8 theo tensor trên trục cuối, một thang và một bias mỗi kênh, bias học tiếp được ở QAT | bias ghi int16 ở lưới mịn hơn lối vào tối đa 7 bit, mịn nhất mà khung xấu nhất vẫn cộng bình phương vừa `uint32`: hiệu và tổng bình phương là số nguyên đúng. Từ tổng ấy đi đúng các phép float32 của `RMSNormalization` trong esp-dl rồi gọi chính nhân `rms_norm` của nó, nên mỗi chip làm tròn theo esp-dl của chip ấy. C++ thuần, không nhân riêng |
 
 **Nạp trước vào dcache** (ADR-0026, chủ repo 28/10, `espdl_preload`). Ghi một dòng PSRAM qua cache tốn gấp đôi đọc
 nó, vì cache nạp dòng trước khi ghi đè; đọc thì CPU đứng chờ mỗi dòng trượt. Op riêng của `ai_engine` tính lâu trong
@@ -3681,6 +3710,8 @@ ml/
 │   │   ├── config.py                  # pydantic + gộp YAML + ghi đè CLI
 │   │   ├── run_dir.py                 # ★ thư mục run: config.resolved + env + split.lock; Ctrl-C dừng êm sau bước đang chạy
 │   │   ├── audio_io.py  ├── seed.py  ├── logger.py
+│   │   ├── scaled_adam.py             # ScaledAdam của Zipformer: bước tỉ lệ với cỡ tham số (§3.12)
+│   │   ├── activation_constraints.py  # Whitener và Balancer của Zipformer: số hạng cộng vào gradient (§3.12)
 │   │   ├── corpus.py                  # mọi mẩu của một kho trong raw/: tên mục như split, người nói nếu kho có, lời
 │   │   ├── extract.py                 # câu của kho trên Hugging Face có lời đọc ra một cụm: dò lời qua mạng, kéo
 │   │   │                              #   đúng phần âm thanh, căn và cắt lấy cụm, giữ mẩu vào raw/speech/<tên>/,
@@ -3776,10 +3807,11 @@ ml/
 │   │   │   │                          #   srpipe/tts và core/phrases.py vào interim/command/synth_{pilot,pos,neg}/
 │   │   │   ├── kws/{model/, data.py, train.py, quant.py, postproc/}   # DS-CNN; data.py dựng split command_kws/v<n>
 │   │   │   │                          #   và đặc trưng processed/command_kws/; postproc/ ★ softmax và luật từ chối
-│   │   │   ├── ctc/{data.py, model/encoder.py, train.py, quant.py, qat.py, probe.py, tone_flip.py, watch.py,
-│   │   │   │        postproc/ctc_score.py ★}
+│   │   │   ├── ctc/{data.py, model/{encoder.py, constraints.py}, train.py, quant.py, qat.py, probe.py,
+│   │   │   │        tone_flip.py, watch.py, postproc/ctc_score.py ★}
 │   │   │   │                          # phần chung của ctc và rnnt cộng phần giải CTC: encoder kiểu MultiNet7,
-│   │   │   │                          #   lượt học RNN-T cộng CTC; data.py dựng split command/v<n>, bỏ lệnh chưa
+│   │   │   │                          #   lượt học RNN-T cộng CTC, constraints.py chỗ đặt Whitener và Balancer
+│   │   │   │                          #   của §3.12 trong mạng lúc học; data.py dựng split command/v<n>, bỏ lệnh chưa
 │   │   │   │                          #   học khỏi tập học (§1.3); quant.py dựng thang §3.14, lệnh con ptq, int16,
 │   │   │   │                          #   qat; qat.py vòng học CTC của bậc 4; probe.py bản dò board E11-T12;
 │   │   │   │                          #   tone_flip.py ba phép kiểm thanh của §3.11 (lật F0 trên val, đổi F0 trên
