@@ -26,6 +26,7 @@ from srpipe.core import splits
 from srpipe.core.config import apply_overrides, data_paths, front_of, load_run_config, load_yaml
 from srpipe.core.logger import metric_line, progress_line, row_line
 from srpipe.core.run_dir import create_run_dir, pause_asked
+from srpipe.core.scaled_adam import ScaledAdam
 from srpipe.core.seed import seed_everything
 from srpipe.dsp.spec import pitch
 from srpipe.dsp.spec.mel import hz_to_mel, mel_to_hz
@@ -33,7 +34,7 @@ from srpipe.generated import grid, listen
 from srpipe.tasks.command import ctc
 from srpipe.tasks.command import eval as gate
 from srpipe.tasks.command.ctc import data as built
-from srpipe.tasks.command.ctc.model import encoder
+from srpipe.tasks.command.ctc.model import constraints, encoder
 from srpipe.tasks.command.ctc.postproc.ctc_score import BLANK
 from srpipe.tasks.command.rnnt.model import transducer
 from srpipe.tasks.wake.data import read_units
@@ -589,6 +590,33 @@ def deterministic() -> Iterator[None]:
         torch.use_deterministic_algorithms(before)
 
 
+def optimiser_of(spec: dict, net: encoder.CtcNet) -> tuple[torch.optim.Optimizer, torch.optim.lr_scheduler.LambdaLR]:
+    """The optimiser train.optimiser names and its learning rate: up in a line over warmup_steps, none by default, and
+    down a cosine to final_learning_rate at the last step."""
+    kinds = {"adam": torch.optim.Adam, "scaled_adam": ScaledAdam}
+    if (kind := spec.get("optimiser", "adam")) not in kinds:
+        raise ValueError(f"train.optimiser {kind}: the ctc net learns with {' or '.join(kinds)}")
+    optimiser = kinds[kind](net.parameters(), lr=spec["learning_rate"])
+    final, warm = spec["final_learning_rate"] / spec["learning_rate"], spec.get("warmup_steps", 0)
+
+    def rate(step: int) -> float:
+        cosine = final + (1 - final) * 0.5 * (1 + math.cos(math.pi * step / spec["steps"]))
+        return cosine if step >= warm else cosine * (step + 1) / (warm + 1)
+
+    return optimiser, torch.optim.lr_scheduler.LambdaLR(optimiser, rate)
+
+
+@torch.no_grad()
+def hold(net: encoder.CtcNet, floor: float | None) -> None:
+    """Every channel's share of a net that blends by channel put back into floor..1, every BiasNorm's log scale into
+    its range, as Zipformer holds them."""
+    if floor is not None:
+        for share in encoder.blends(net):
+            share.clamp_(floor, 1.0)
+    for norm in (m for m in net.modules() if isinstance(m, encoder.BiasNorm)):
+        norm.log_scale.clamp_(*encoder.BIAS_NORM_LOG_SCALE)
+
+
 def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: bool = False) -> tuple:
     """The net of the last step, the feature statistics and one row of val figures per evaluation; sets["train"] a
     Pool, sets["val"] Sentences. With run, the statistics are saved at the start and a resumed run reads them back,
@@ -621,11 +649,7 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
         fit = net.load_state_dict(torch.load(Path(init) / "model.pt", map_location=device), strict=False)
         if fit.unexpected_keys or any(not k.startswith("lookahead.") for k in fit.missing_keys):
             raise ValueError(f"{init}: its weights do not fit this net, a new lookahead aside: {fit}")
-    optimiser = torch.optim.Adam(net.parameters(), lr=spec["learning_rate"])
-    final = spec["final_learning_rate"] / spec["learning_rate"]
-    schedule = torch.optim.lr_scheduler.LambdaLR(
-        optimiser, lambda step: final + (1 - final) * 0.5 * (1 + math.cos(math.pi * step / spec["steps"]))
-    )
+    optimiser, schedule = optimiser_of(spec, net)
     history, first, losses, penalties = [], 1, [], []
     if resume:
         state = torch.load(checkpoint(run), map_location=device, weights_only=False)
@@ -670,16 +694,19 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
             x[..., held] = 0.0
             mask(x, hops, spec["masks"], n_mel, rng)
             frames = frames_of(hops, net.front.hop_stride)
-            with encoder.streams_kept(net) as kept:
+            held_by = constraints.constrained(net, spec.get("constraints"), step, spec["seed"])
+            with encoder.streams_kept(net) as kept, held_by:
                 loss = loss_of(net, cfg, torch.from_numpy(x).to(device), frames, units)
             penalty = torch.zeros((), device=device)
             if "stream" in spec:
                 penalty = stream_penalty(kept, stream_frames(kept, frames, rates), spec["stream"])
             optimiser.zero_grad()
             (loss + penalty).backward()
-            torch.nn.utils.clip_grad_norm_(net.parameters(), spec["clip_norm"])
+            if not isinstance(optimiser, ScaledAdam):
+                torch.nn.utils.clip_grad_norm_(net.parameters(), spec["clip_norm"])
             optimiser.step()
             schedule.step()
+            hold(net, encoder.blend_floor(cfg, step))
             losses.append(loss.item())
             penalties.append(penalty.item())
             if step % spec["eval_every"] == 0 or step == spec["steps"]:

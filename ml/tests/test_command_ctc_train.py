@@ -213,9 +213,27 @@ def ringed_sets(tmp_path: Path, seed: int) -> dict:
     }
 
 
-def test_a_stopped_run_resumed_on_its_saved_statistics_ends_as_an_unbroken_one(tmp_path: Path, monkeypatch) -> None:
+def zipformer(cfg: dict) -> dict:
+    """cfg with every part KEHOACH 3.12 takes over from Zipformer."""
+    cfg["model"] |= {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt"}
+    cfg["model"] |= {"residual_init": 0.1, "pitch_every_layer": True}
+    cfg["model"]["blend_floor"] = {"start": 0.9, "end": 0.2, "steps": 4}
+    cfg["train"]["constraints"] |= {"use": True, "ramp_steps": 4}
+    cfg["train"] |= {
+        "optimiser": "scaled_adam",
+        "learning_rate": 0.04,
+        "final_learning_rate": 4.0e-4,
+        "warmup_steps": 2,
+    }
+    return cfg
+
+
+@pytest.mark.parametrize("recipe", [lambda cfg: cfg, zipformer], ids=["adam", "zipformer"])
+def test_a_stopped_run_resumed_on_its_saved_statistics_ends_as_an_unbroken_one(
+    tmp_path: Path, monkeypatch, recipe
+) -> None:
     sets = ringed_sets(tmp_path, 3)
-    cfg = load_yaml(ctc.CONFIG)
+    cfg = recipe(load_yaml(ctc.CONFIG))
     cfg["train"] |= {"batch": 2, "steps": 4, "eval_every": 2}
     whole, _, unbroken = train.train(cfg, sets, "cpu", tmp_path / "whole")
     evaluate, calls = train.evaluate, []
@@ -235,6 +253,34 @@ def test_a_stopped_run_resumed_on_its_saved_statistics_ends_as_an_unbroken_one(t
     resumed, _, history = train.train(cfg, ringed_sets(tmp_path / "c", 3), "cpu", tmp_path / "stopped", resume=True)
     assert history == unbroken
     assert all(torch.equal(resumed.state_dict()[k], v) for k, v in whole.state_dict().items())
+
+
+def test_training_holds_every_channels_share_above_the_falling_floor_and_at_most_one(tmp_path: Path) -> None:
+    cfg = zipformer(load_yaml(ctc.CONFIG))
+    cfg["train"] |= {"batch": 2, "steps": 2, "eval_every": 2}
+    net, _, _ = train.train(cfg, ringed_sets(tmp_path, 3), "cpu")
+    shares = torch.cat([b.detach() for b in encoder.blends(net)])
+    assert float(shares.min()) >= encoder.blend_floor(cfg, 2) - 1e-6 and float(shares.max()) <= 1.0
+    assert float(shares.std()) > 0
+    with torch.no_grad():
+        for share in encoder.blends(net):
+            share.uniform_(-1, 2)
+        for norm in (m for m in net.modules() if isinstance(m, encoder.BiasNorm)):
+            norm.log_scale.fill_(9.0)
+    train.hold(net, 0.4)
+    held = torch.cat([b.detach() for b in encoder.blends(net)])
+    assert (round(float(held.min()), 6), float(held.max())) == (0.4, 1.0)
+    assert {m.log_scale.item() for m in net.modules() if isinstance(m, encoder.BiasNorm)} == {1.5}
+
+
+def test_the_learning_rate_climbs_over_its_warmup_then_falls_as_it_does_without_one() -> None:
+    net = torch.nn.Linear(2, 2)
+    spec = {"learning_rate": 1.0, "final_learning_rate": 0.1, "steps": 10}
+    plain, warm = (train.optimiser_of(spec | {"warmup_steps": w}, net)[1].lr_lambdas[0] for w in (0, 4))
+    assert [round(warm(k) / plain(k), 6) for k in range(6)] == [0.2, 0.4, 0.6, 0.8, 1.0, 1.0]
+    assert plain(0) == 1.0 and plain(10) == pytest.approx(0.1)
+    with pytest.raises(ValueError, match=r"train\.optimiser"):
+        train.optimiser_of(spec | {"optimiser": "sgd"}, net)
 
 
 def test_the_goal_catalogue_names_the_state_a_stopped_run_leaves() -> None:

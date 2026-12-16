@@ -1,0 +1,79 @@
+"""srpipe.tasks.command.ctc.model.constraints: the Balancer and the Whitener change a step's gradients alone, at the
+places the config names, the same ones when the step is run again."""
+
+from __future__ import annotations
+
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from srpipe.core.config import load_yaml  # noqa: E402
+from srpipe.tasks.command import ctc  # noqa: E402
+from srpipe.tasks.command.ctc.model import constraints, encoder  # noqa: E402
+
+
+@pytest.fixture
+def cfg() -> dict:
+    cfg = load_yaml(ctc.CONFIG)
+    cfg["model"]["norm"], cfg["rnnt"] = "bias", None
+    return cfg
+
+
+def gradients(cfg: dict, spec: dict | None, step: int = 1) -> tuple[float, dict]:
+    torch.manual_seed(1)
+    net, x = encoder.build(cfg), torch.randn(2, encoder.n_dims(cfg), 4 * cfg["chunk_hops"])
+    with constraints.constrained(net, spec, step, seed=7):
+        loss = net(x).square().mean()
+    loss.backward()
+    assert not any(m._forward_hooks or m._forward_pre_hooks for m in net.modules())
+    return float(loss.detach()), {name: p.grad.clone() for name, p in net.named_parameters() if p.grad is not None}
+
+
+def used(cfg: dict, **places: dict) -> dict:
+    """The config's constraints in use, at places alone when there are any, each worked out at every step."""
+    spec = cfg["train"]["constraints"] | {"use": True}
+    spec |= {"balancer": {"strength": 0.04, "draw": 1.0}, "whitener": {"strength": 0.01, "draw": 1.0}}
+    return spec | ({"places": places} if places else {})
+
+
+def test_the_constraints_change_the_gradients_and_never_the_loss(cfg) -> None:
+    loss, plain = gradients(cfg, None)
+    for spec, apart in ((cfg["train"]["constraints"], False), (used(cfg), True)):
+        held_loss, held = gradients(cfg, spec)
+        assert held_loss == loss and held.keys() == plain.keys()
+        assert any(not torch.equal(held[name], grad) for name, grad in plain.items()) is apart
+        assert all(bool(torch.isfinite(grad).all()) for grad in held.values())
+
+
+def test_a_place_reaches_the_modules_behind_it_alone(cfg) -> None:
+    _, plain = gradients(cfg, None)
+    _, held = gradients(cfg, used(cfg, hidden={"positive": [0.6, 0.7], "magnitude": [2.0, 3.0]}))
+    last = "stacks.3.layers.0."
+    assert not torch.equal(held[last + "ff3.up.weight"], plain[last + "ff3.up.weight"])
+    for name in ("ff3.down.weight", "norm.bias", "bypass"):
+        assert torch.equal(held[last + name], plain[last + name])
+
+
+def test_the_gate_is_held_and_what_it_gates_is_not(cfg) -> None:
+    _, plain = gradients(cfg, None)
+    _, held = gradients(cfg, used(cfg, gate={"positive": [0.6, 0.7], "magnitude": [2.0, 3.0]}))
+    name, width = "stacks.3.layers.0.conv2.gate_filter.weight", cfg["model"]["width"]
+    assert torch.equal(held[name][width:], plain[name][width:])
+    assert not torch.equal(held[name][:width], plain[name][:width])
+
+
+def test_a_step_run_again_draws_the_same_places_and_another_step_others(cfg) -> None:
+    spec = cfg["train"]["constraints"] | {"use": True}
+    (_, first), (_, again), (_, other) = (gradients(cfg, spec, step) for step in (3, 3, 4))
+    assert all(torch.equal(first[name], grad) for name, grad in again.items())
+    assert any(not torch.equal(first[name], grad) for name, grad in other.items())
+
+
+def test_a_limit_moves_in_a_line_and_stays_at_its_end() -> None:
+    assert [constraints.ramped([7.5, 15.0], share) for share in (0.0, 0.5, 1.0)] == [7.5, 11.25, 15.0]
+    assert constraints.ramped(2.0, 0.3) == 2.0
+
+
+def test_a_place_the_net_has_not_is_refused(cfg) -> None:
+    with pytest.raises(ValueError, match="hiden"):
+        gradients(cfg, used(cfg, hiden={"uneven": 2.0}))

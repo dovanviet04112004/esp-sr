@@ -1,0 +1,89 @@
+"""Where the ctc net's activations carry Zipformer's Balancer and Whitener while it learns (KEHOACH 3.12): terms on the
+gradient alone (core.activation_constraints), so nothing of them is in the net or on the chip."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+import numpy as np
+import torch
+from torch import Tensor, nn
+
+from srpipe.core.activation_constraints import balanced, whitened
+from srpipe.tasks.command.ctc.model import encoder
+
+HALF, INPUT = "gate", "normed"  # half its module's output, its module's input
+
+
+def places(net: encoder.CtcNet) -> Iterator[tuple[str, nn.Module]]:
+    """Every activation train.constraints may hold, by the name its places give it, with the module it comes out of."""
+    for layer in (layer for stack in net.stacks for layer in stack.layers):
+        for k, ff in enumerate((layer.ff1, layer.ff2, layer.ff3), start=1):
+            yield from (("hidden", ff.up), (f"ff{k}", ff))
+        for conv in (layer.conv1, layer.conv2):
+            yield from ((HALF, conv.gate_filter), ("depthwise", conv.depthwise))
+        yield from (("mixer", layer.mixer), (INPUT, layer.norm), ("layer", layer))
+
+
+def ramped(limit: float | list[float], share: float) -> float:
+    """limit, or where a line from its first number to its second stands after share of the way."""
+    return limit if isinstance(limit, int | float) else limit[0] + (limit[1] - limit[0]) * share
+
+
+def term_of(place: dict, spec: dict, share: float, rng: np.random.Generator) -> Callable | None:
+    """The gradient of an activation at place as a function of both, with the terms this step draws; None when it draws
+    none."""
+    whitener, balancer = spec["whitener"], spec["balancer"]
+    whiten = "uneven" in place and rng.random() < ramped(whitener["draw"], share)
+    balance = "positive" in place and rng.random() < ramped(place.get("draw", balancer["draw"]), share)
+    if not (whiten or balance):
+        return None
+
+    def term(x: Tensor, grad: Tensor) -> Tensor:
+        if whiten:
+            grad = whitened(x, grad, ramped(place["uneven"], share), whitener["strength"])
+        if balance:
+            bounds = ([ramped(v, share) for v in place[key]] for key in ("positive", "magnitude"))
+            grad = balanced(x, grad, *bounds, balancer["strength"])
+        return grad
+
+    return term
+
+
+def carry(x: Tensor, term: Callable, channels: int | None = None) -> None:
+    """Pass the gradient of x's first channels, of all by default, through term on its way back."""
+    seen = x.detach()[:, :channels]
+
+    def back(grad: Tensor) -> Tensor:
+        own = term(seen, grad[:, :channels])
+        return own if channels is None else torch.cat([own, grad[:, channels:]], dim=1)
+
+    x.register_hook(back)
+
+
+@contextmanager
+def constrained(net: encoder.CtcNet, spec: dict | None, step: int, seed: int) -> Iterator[None]:
+    """Inside, a forward's activations carry spec's terms, the limits as step finds them; nothing without a spec that
+    is used. The draws come from seed and step alone, so a resumed run draws them again."""
+    hooks = []
+    if spec is not None and spec["use"]:
+        if unknown := set(spec["places"]) - {name for name, _ in places(net)}:
+            raise ValueError(f"train.constraints.places {sorted(unknown)}: no such activation in the ctc net")
+        rng, share = np.random.default_rng((seed, step)), min(1.0, step / spec["ramp_steps"])
+        for name, module in places(net):
+            term = term_of(spec["places"].get(name, {}), spec, share, rng)
+            if term is None:
+                continue
+            if name == INPUT:
+                hook = module.register_forward_pre_hook(lambda _m, given, t=term: carry(given[0], t))
+            elif name == HALF:
+                hook = module.register_forward_hook(lambda m, _in, out, t=term: carry(out, t, m.in_channels))
+            else:
+                hook = module.register_forward_hook(lambda _m, _in, out, t=term: carry(out, t))
+            hooks.append(hook)
+    try:
+        yield
+    finally:
+        for hook in hooks:
+            hook.remove()

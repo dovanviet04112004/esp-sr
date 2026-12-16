@@ -425,11 +425,15 @@ def test_a_deploy_names_the_board_sessions_its_runs_split_cut_into_train(tmp_pat
     assert quant.learnt_board(run)["train"] == []
 
 
+@pytest.mark.parametrize("blend", ["scalar", "channel"])
+@pytest.mark.parametrize("norm", ["rms", "bias"])
 @pytest.mark.parametrize("every_layer", [False, True])
-def test_the_folded_blends_give_what_the_net_gives_and_leave_it_as_it_was(every_layer: bool) -> None:
+def test_the_folded_blends_give_what_the_net_gives_and_leave_it_as_it_was(
+    every_layer: bool, norm: str, blend: str
+) -> None:
     """Each bypass and combine drawn away from its 0.5 start, where b and 1 - b would swap unseen."""
     cfg = load_yaml(ctc.CONFIG)
-    cfg["model"]["pitch_every_layer"] = every_layer
+    cfg["model"] |= {"pitch_every_layer": every_layer, "norm": norm, "blend": blend}
     torch.manual_seed(0)
     model = pitch_learnt(probe.draw_norm_scales(encoder.build(cfg), *cfg["probe"]["norm_scale"])).eval()
     x = torch.randn(1, DIMS, 64)

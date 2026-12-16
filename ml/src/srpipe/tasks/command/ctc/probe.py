@@ -139,8 +139,14 @@ def probe_net(graph, name: str, step_hops: int, cfg: dict, work: Path, probe_x: 
 def draw_norm_scales(model: nn.Module, low: float, high: float) -> nn.Module:
     """Norm scales drawn as training leaves them: a scale of exactly one drops out of the ONNX graph, and ESP-PPQ then
     leaves the norm an int8 chain instead of fusing it."""
-    for norm in (m for m in model.modules() if isinstance(m, encoder.ScalarRmsNorm)):
-        nn.init.uniform_(norm.scale, low, high)
+    for norm in (m for m in model.modules() if isinstance(m, tuple(encoder.NORMS.values()))):
+        drawn_scale = torch.empty(1).uniform_(low, high)
+        with torch.no_grad():
+            if isinstance(norm, encoder.BiasNorm):
+                norm.log_scale.copy_(drawn_scale.log())
+                norm.bias.uniform_(-high, high)
+            else:
+                norm.scale.copy_(drawn_scale)
     return model
 
 

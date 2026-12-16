@@ -41,12 +41,29 @@ train:                             # python -m srpipe.tasks.command.ctc.train (E
   steps: 40000                     # about twelve draws of each train sentence of v6; v4 scored as well at 40 000 as at 100 000
   pool_gb: 4.0                     # train's features held at once, float16: v3's are about 15 GB, the machine has 10
   rotate_steps: 8                  # steps between one shard in and the oldest out: 256 sentences a shard, 32 a batch
+  optimiser: adam                  # adam, or scaled_adam, Zipformer's, which clips by itself (KEHOACH 3.12)
   learning_rate: 1.0e-3
   final_learning_rate: 1.0e-5      # cosine decay to this by the last step
+  warmup_steps: 0                  # steps the learning rate climbs over at the start
   clip_norm: 5.0                   # of the gradient, against the rare sentence CTC aligns badly early on
   stream:                          # a layer's stream after each block, held under a cap (KEHOACH 3.12)
     cap_rms: 32.0                  # a frame's RMS: the norm hides it from the loss, int8's one exponent a tensor does not
     weight: 1.0                    # of each squared octave above the cap, a mean over frames summed over the points
+  constraints:                     # Zipformer's Balancer and Whitener, terms on the gradient alone (KEHOACH 3.12)
+    use: false
+    ramp_steps: 8000               # over these a pair standing for one number moves from its first to its second
+    balancer: {strength: 0.04, draw: [0.5, 0.125]}   # draw: share of the steps a place is worked out at
+    whitener: {strength: 0.01, draw: 0.25}
+    places:                        # positive: a channel's share of values above zero; magnitude: their mean one; uneven: the metric's most
+      hidden: {positive: [0.3, 1.0], magnitude: [0.75, 5.0]}   # a feedforward's, ahead of its activation
+      ff1: {uneven: [7.5, 15.0]}   # what a feedforward gives
+      ff2: {uneven: [7.5, 15.0], positive: [0.3, 0.7], magnitude: [[0.0, 0.1], 2.0], draw: 0.05}
+      ff3: {uneven: [7.5, 15.0], positive: [0.3, 0.7], magnitude: [[0.0, 0.2], 4.0], draw: 0.05}
+      gate: {positive: [[0.05, 0.025], 1.0], magnitude: [1.5, [5.0, 10.0]]}   # a convolution block's, ahead of its sigmoid
+      depthwise: {uneven: [7.5, 15.0], positive: [[0.1, 0.05], 1.0], magnitude: [[0.2, 0.5], 10.0]}
+      mixer: {uneven: [7.5, 22.5]}
+      normed: {positive: [0.45, 0.55], magnitude: [0.2, 4.0]}   # a layer's stream, ahead of its norm
+      layer: {uneven: [4.0, 12.0], positive: [0.45, 0.55], magnitude: [0.1, 4.0]}   # what a layer gives
   masks: {bands: 2, band_share: 0.2, hops: 4, hop_width: 15}   # SpecAugment: masks a sentence, each up to this wide; bands as a share of the mel bands
   augment:                         # every draw new each time a sentence is batched, ahead of the masks (KEHOACH 3.12)
     tempo: [0.8, 1.6]              # said this many times as fast, pitch kept, log-uniform: train's 90th 4.9 syllables/s to 7.8
@@ -75,8 +92,14 @@ model:                             # MultiNet7's encoder frame (ADR-0013), widen
   attention: {heads: 4, context_s: 1.5}  # the attention mixer: heads, and the past each frame reads at its stack's rate
   pitch_every_layer: false         # true: every layer adds a projection of the pitch dims at its rate (KEHOACH 3.12)
   lookahead_frames: 0             # encoder frames the CTC head reads ahead; 12 is 0.384 s, within the board's 0.4 s wait (KEHOACH 3.12)
+  activation: swish                # swish, or swoosh: Zipformer's SwooshL in feedforwards, SwooshR after convolutions (KEHOACH 3.12)
   norm_eps: 1.0e-5
-  bypass_init: 0.5                 # share of a layer's or a stack's output over its input at the start
+  norm: rms                        # rms, or bias: Zipformer's BiasNorm, the root mean square of x less a learned bias a channel
+  blend: scalar                    # scalar: one free share a layer and a stack; channel: one a channel, held in blend_floor..1
+  bypass_init: 0.5                 # scalar: share of a layer's or a stack's output over its input at the start
+  blend_floor: {start: 0.9, end: 0.2, steps: 8000}   # channel: every share starts at start, the least it may be falls to end
+  downsampling: mean               # a stack's run of frames as one: their mean, or learnt, weights of the run as Zipformer learns them
+  residual_init: 1.0               # what each block of a layer adds back starts at this share of its usual size
 rnnt:                              # the rnnt track (KEHOACH 3.12, ADR-0016): MultiNet7's predictor and joiner on the encoder
   width: 384                       # predictor and joiner, as MultiNet7's weights read
   context: 2                       # units the stateless predictor looks back at

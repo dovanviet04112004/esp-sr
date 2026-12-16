@@ -22,6 +22,32 @@ from srpipe.generated import grid
 from srpipe.tasks.command.ctc.postproc.ctc_score import n_classes
 from srpipe.tasks.command.rnnt.model import transducer
 
+# Zipformer's two activations, log(1 + exp(x - shift)) - SWOOSH_SLOPE x - drop, as it sets them (KEHOACH 3.12).
+SWOOSH_SLOPE = 0.08
+SWOOSH = {"l": (4.0, 0.035), "r": (1.0, 0.313261687)}
+ACTIVATIONS = ("swish", "swoosh")
+BIAS_NORM_STD = 1e-4  # a BiasNorm's bias at the start
+BIAS_NORM_LOG_SCALE = (-1.5, 1.5)  # and what its log scale is held within
+BLENDS = ("scalar", "channel")
+DOWNSAMPLES = ("mean", "learnt")
+
+
+def swoosh(x: Tensor, side: str) -> Tensor:
+    """SwooshL for a unit that is mostly off, as in a feedforward, SwooshR after a convolution. Written so that
+    esp_ppq_patches.fuse_swoosh finds it in the exported graph."""
+    shift, drop = SWOOSH[side]
+    return functional.softplus(x - shift) - x * SWOOSH_SLOPE - drop
+
+
+def activated(x: Tensor, kind: str, side: str) -> Tensor:
+    """x through the activation model.activation names."""
+    return swoosh(x, side) if kind == "swoosh" else functional.silu(x)
+
+
+def blended(x: Tensor, y: Tensor, share: Tensor) -> Tensor:
+    """x moved to y by share, one number or one a channel."""
+    return x + (y - x) * (share if share.numel() == 1 else share[:, None])
+
 
 class CausalConv(nn.Module):
     """Conv1d over (batch, channels, frames) that pads kernel - 1 frames of the past and none of the future."""
@@ -37,30 +63,32 @@ class CausalConv(nn.Module):
 
 
 class FeedForward(nn.Module):
-    """width to ff_width and back, Swish between."""
+    """width to ff_width and back, the activation between."""
 
-    def __init__(self, width: int, ff_width: int) -> None:
+    def __init__(self, width: int, ff_width: int, activation: str = "swish") -> None:
         super().__init__()
+        self.activation = activation
         self.up = nn.Conv1d(width, ff_width, 1)
         self.down = nn.Conv1d(ff_width, width, 1)
 
     def forward(self, x: Tensor) -> Tensor:
-        return self.down(functional.silu(self.up(x)))
+        return self.down(activated(self.up(x), self.activation, "l"))
 
 
 class LiGlu(nn.Module):
     """MultiNet7's gated convolution: filter times sigmoid(gate) from one projection, then a causal depthwise
     convolution and a projection."""
 
-    def __init__(self, width: int, kernel: int) -> None:
+    def __init__(self, width: int, kernel: int, activation: str = "swish") -> None:
         super().__init__()
+        self.activation = activation
         self.gate_filter = nn.Conv1d(width, 2 * width, 1)
         self.depthwise = CausalConv(width, width, kernel, groups=width)
         self.out = nn.Conv1d(width, width, 1)
 
     def forward(self, x: Tensor) -> Tensor:
         gate, filtered = self.gate_filter(x).chunk(2, dim=1)
-        return self.out(functional.silu(self.depthwise(filtered * torch.sigmoid(gate))))
+        return self.out(activated(self.depthwise(filtered * torch.sigmoid(gate)), self.activation, "r"))
 
 
 class Mixer(nn.Module):
@@ -118,29 +146,73 @@ class ScalarRmsNorm(nn.Module):
         t = t / torch.sqrt(t.pow(2).mean(dim=-1, keepdim=True) + self.eps) * self.scale.expand(self.width)
         return t.transpose(1, 2)
 
+    def fold(self, share: Tensor) -> None:
+        """Multiply the output by share, one number or one a channel, within the scale."""
+        self.scale = nn.Parameter(self.scale.detach() * share)
+
+
+class BiasNorm(nn.Module):
+    """Zipformer's norm: x over the root mean square across channels of x less a learned bias a channel, times the
+    exponential of one learned number, so that a quiet frame stays quieter than a loud one (KEHOACH 3.12)."""
+
+    def __init__(self, width: int, eps: float) -> None:
+        super().__init__()
+        self.width = width
+        self.eps = eps
+        self.bias = nn.Parameter(torch.empty(width).normal_(std=BIAS_NORM_STD))
+        self.log_scale = nn.Parameter(torch.ones(1))
+        self.scale: nn.Parameter | None = None
+
+    def forward(self, x: Tensor) -> Tensor:
+        t = x.transpose(1, 2)
+        scale = self.log_scale.exp() if self.scale is None else self.scale
+        t = t / torch.sqrt((t - self.bias).pow(2).mean(dim=-1, keepdim=True) + self.eps) * scale.expand(self.width)
+        return t.transpose(1, 2)
+
+    def fold(self, share: Tensor) -> None:
+        """Multiply the output by share, one number or one a channel, within the scale."""
+        self.scale = nn.Parameter((self.log_scale.exp() if self.scale is None else self.scale).detach() * share)
+
+
+NORMS = {"rms": ScalarRmsNorm, "bias": BiasNorm}
+
 
 class Layer(nn.Module):
     """Three feedforwards, the mixer and two LiGLU blocks, each added back, a norm, then a bypass to the input; with
-    n_pitch, the pitch dims at the layer's frame rate projected and added to its input first, the projection zero at
-    the start so the layer begins as it would without them."""
+    n_pitch, the pitch dims at the layer's frame rate projected and added to its input first, the projection zero so
+    that the layer begins as it would without them. bypass holds the share of the norm's output a layer starts with, as
+    many numbers as share it: one, or one a channel."""
 
     def __init__(
-        self, width: int, ff_width: int, kernel: int, mixer: nn.Module, eps: float, bypass: float, n_pitch: int = 0
+        self,
+        width: int,
+        ff_width: int,
+        kernel: int,
+        mixer: nn.Module,
+        eps: float,
+        bypass: Tensor,
+        n_pitch: int = 0,
+        activation: str = "swish",
+        norm: str = "rms",
     ) -> None:
         super().__init__()
-        self.ff1, self.ff2, self.ff3 = (FeedForward(width, ff_width) for _ in range(3))
+        self.ff1, self.ff2, self.ff3 = (FeedForward(width, ff_width, activation) for _ in range(3))
         self.mixer = mixer
-        self.conv1, self.conv2 = LiGlu(width, kernel), LiGlu(width, kernel)
-        self.norm = ScalarRmsNorm(width, eps)
-        self.bypass = nn.Parameter(torch.full((1,), bypass))
+        self.conv1, self.conv2 = LiGlu(width, kernel, activation), LiGlu(width, kernel, activation)
+        self.norm = NORMS[norm](width, eps)
+        self.bypass = nn.Parameter(bypass.clone())
         self.pitch = nn.Conv1d(n_pitch, width, 1) if n_pitch else None
         if self.pitch is not None:
             nn.init.zeros_(self.pitch.weight)
             nn.init.zeros_(self.pitch.bias)
 
+    def added_back(self) -> list[nn.Conv1d]:
+        """The last projection of each block, whose output the block adds to its input."""
+        return [self.ff1.down, self.ff2.down, self.ff3.down, self.mixer.proj, self.conv1.out, self.conv2.out]
+
     def forward(self, x: Tensor, pitched: Tensor | None = None) -> Tensor:
         x, y = self.inner(x, pitched)
-        return x + (y - x) * self.bypass
+        return blended(x, y, self.bypass)
 
     def inner(self, x: Tensor, pitched: Tensor | None = None) -> tuple[Tensor, Tensor]:
         """The input with the pitch added, and the normed output the bypass blends into it."""
@@ -159,6 +231,20 @@ def downsample(x: Tensor, rate: int) -> Tensor:
     return functional.avg_pool1d(x, rate, rate) if rate > 1 else x
 
 
+class WeighedRuns(nn.Module):
+    """Each run of rate frames as their sum by the softmax of learnt weights, the mean at the start: Zipformer's
+    downsampling, one depthwise convolution on the chip."""
+
+    def __init__(self, width: int, rate: int) -> None:
+        super().__init__()
+        self.width, self.rate = width, rate
+        self.weights = nn.Parameter(torch.zeros(rate))
+
+    def forward(self, x: Tensor) -> Tensor:
+        kernel = self.weights.softmax(0).expand(self.width, 1, self.rate)
+        return functional.conv1d(x, kernel, stride=self.rate, groups=self.width)
+
+
 def upsample(x: Tensor, rate: int) -> Tensor:
     """Each frame repeated rate times."""
     if rate == 1:
@@ -167,20 +253,22 @@ def upsample(x: Tensor, rate: int) -> Tensor:
 
 
 class Stack(nn.Module):
-    """Layers run at 1 / rate of the base frame rate, their output repeated back and blended into the input."""
+    """Layers run at 1 / rate of the base frame rate, their output repeated back and blended into the input by combine,
+    one number or one a channel; weighed gives the frames a run is read as on the way down, their mean without it."""
 
-    def __init__(self, rate: int, layers: list[Layer], combine: float) -> None:
+    def __init__(self, rate: int, layers: list[Layer], combine: Tensor, weighed: WeighedRuns | None = None) -> None:
         super().__init__()
         self.rate = rate
         self.layers = nn.Sequential(*layers)
-        self.combine = nn.Parameter(torch.full((1,), combine))
+        self.combine = nn.Parameter(combine.clone())
+        self.weighed = weighed
 
     def forward(self, x: Tensor, pitched: Tensor | None = None) -> Tensor:
-        return x + (self.inner(x, pitched) - x) * self.combine
+        return blended(x, self.inner(x, pitched), self.combine)
 
     def inner(self, x: Tensor, pitched: Tensor | None = None) -> Tensor:
         """The layers' output repeated back to the input's frame rate, which the combine blends into it."""
-        y = downsample(x, self.rate)
+        y = downsample(x, self.rate) if self.weighed is None else self.weighed(x)
         slow_pitch = None if pitched is None else downsample(pitched, self.rate)
         for layer in self.layers:
             y = layer(y, slow_pitch)
@@ -193,9 +281,10 @@ class Front(nn.Module):
 
     def __init__(
         self, n_mel: int, n_pitch: int, channels: list[int], kernel: list[int], hop_strides: list[int],
-        band_strides: list[int], width: int,
+        band_strides: list[int], width: int, activation: str = "swish",
     ) -> None:  # fmt: skip
         super().__init__()
+        self.activation = activation
         self.n_mel = n_mel
         self.past_hops = kernel[0] - 1
         self.hop_stride = math.prod(hop_strides)
@@ -211,7 +300,7 @@ class Front(nn.Module):
     def forward(self, x: Tensor) -> Tensor:
         mel = x[:, : self.n_mel].transpose(1, 2).unsqueeze(1)
         for conv in self.convs:
-            mel = functional.silu(conv(functional.pad(mel, (0, 0, self.past_hops, 0))))
+            mel = activated(conv(functional.pad(mel, (0, 0, self.past_hops, 0))), self.activation, "r")
         mel = mel.permute(0, 1, 3, 2).reshape(mel.shape[0], mel.shape[1] * self.bands_out, -1)
         return self.proj(torch.cat([mel, self.pitched(x)], dim=1))
 
@@ -328,11 +417,74 @@ def mixer_of(cfg: dict, rate: int) -> nn.Module:
     raise ValueError(f"model.mixer {kind}: the ctc net knows mean and attention")
 
 
+def activation_of(cfg: dict) -> str:
+    kind = cfg["model"].get("activation", "swish")
+    if kind not in ACTIVATIONS:
+        raise ValueError(f"model.activation {kind}: the ctc net knows {' and '.join(ACTIVATIONS)}")
+    return kind
+
+
+def norm_of(cfg: dict) -> str:
+    kind = cfg["model"].get("norm", "rms")
+    if kind not in NORMS:
+        raise ValueError(f"model.norm {kind}: the ctc net knows {' and '.join(NORMS)}")
+    return kind
+
+
+def weighed_of(cfg: dict, rate: int) -> WeighedRuns | None:
+    """How a stack of rate reads a run of frames, as model.downsampling names it: None for their mean."""
+    kind = cfg["model"].get("downsampling", "mean")
+    if kind not in DOWNSAMPLES:
+        raise ValueError(f"model.downsampling {kind}: the ctc net knows {' and '.join(DOWNSAMPLES)}")
+    return WeighedRuns(cfg["model"]["width"], rate) if kind == "learnt" and rate > 1 else None
+
+
+def shares_of(cfg: dict) -> Tensor:
+    """What a bypass or a combine starts as: model.bypass_init, once or for every channel as model.blend says."""
+    m = cfg["model"]
+    blend = m.get("blend", "scalar")
+    if blend not in BLENDS:
+        raise ValueError(f"model.blend {blend}: the ctc net knows {' and '.join(BLENDS)}")
+    if blend == "channel":
+        return torch.full((m["width"],), float(m["blend_floor"]["start"]))
+    return torch.full((1,), float(m["bypass_init"]))
+
+
+def blends(net: nn.Module) -> list[nn.Parameter]:
+    """Every bypass and combine of a net."""
+    return [p for name, p in net.named_parameters() if name.rpartition(".")[2] in ("bypass", "combine")]
+
+
+def blend_floor(cfg: dict, step: int) -> float | None:
+    """The least a channel's share may be after step, falling in a line from model.blend_floor's start to its end over
+    its steps; None for a net whose shares are free (KEHOACH 3.12)."""
+    m = cfg["model"]
+    if m.get("blend", "scalar") != "channel":
+        return None
+    f = m["blend_floor"]
+    return f["start"] + (f["end"] - f["start"]) * min(1.0, step / f["steps"])
+
+
 def layer(cfg: dict, kernel: int, rate: int = 1) -> Layer:
-    """One encoder layer of the model section with the given depthwise kernel, in a stack of rate."""
+    """One encoder layer of the model section with the given depthwise kernel, in a stack of rate; what each block adds
+    back starts at residual_init of its usual size."""
     m = cfg["model"]
     n_pitch = pitch.N_FEATURES if m.get("pitch_every_layer") else 0
-    return Layer(m["width"], m["ff_width"], kernel, mixer_of(cfg, rate), m["norm_eps"], m["bypass_init"], n_pitch)
+    one = Layer(
+        m["width"],
+        m["ff_width"],
+        kernel,
+        mixer_of(cfg, rate),
+        m["norm_eps"],
+        shares_of(cfg),
+        n_pitch,
+        activation_of(cfg),
+        norm_of(cfg),
+    )
+    with torch.no_grad():
+        for p in (p for end in one.added_back() for p in end.parameters()):
+            p.mul_(m.get("residual_init", 1.0))
+    return one
 
 
 def build(cfg: dict) -> CtcNet:
@@ -340,9 +492,15 @@ def build(cfg: dict) -> CtcNet:
     chunk the stacks cannot keep aligned."""
     m, f = cfg["model"], cfg["model"]["front"]
     n_mel = n_dims(cfg) - pitch.N_FEATURES
-    front = Front(n_mel, pitch.N_FEATURES, f["channels"], f["kernel"], f["hop_strides"], f["band_strides"], m["width"])
+    strides = (f["hop_strides"], f["band_strides"])
+    front = Front(n_mel, pitch.N_FEATURES, f["channels"], f["kernel"], *strides, m["width"], activation_of(cfg))
     stacks = [
-        Stack(s["rate"], [layer(cfg, s["kernel"], s["rate"]) for _ in range(s["layers"])], m["bypass_init"])
+        Stack(
+            s["rate"],
+            [layer(cfg, s["kernel"], s["rate"]) for _ in range(s["layers"])],
+            shares_of(cfg),
+            weighed_of(cfg, s["rate"]),
+        )
         for s in m["stacks"]
     ]
     r = cfg.get("rnnt")

@@ -2,7 +2,8 @@
 streaming it by chunks; a lookahead starts as the identity, reads its frames ahead and none further, and streams as a
 causal convolution that many frames late; its transducer is MultiNet7's predictor and joiner on our classes, and a
 prefix never reads a later unit; pitch in every layer starts as the net without it, and neither it nor the attention
-mixer, which reads its context of past frames and none further, reads a later chunk."""
+mixer, which reads its context of past frames and none further, reads a later chunk; Zipformer's activations, norm and
+blend by channel compute what they say, never read a later chunk either, and are off unless asked for."""
 
 from __future__ import annotations
 
@@ -229,6 +230,96 @@ def test_negative_control_attention_without_its_mask_reads_a_later_chunk(cfg) ->
             layer.mixer = plain
     x = torch.randn(1, encoder.n_dims(cfg), 8 * cfg["chunk_hops"])
     assert worst_prefix_gap(leaky, x, cfg["chunk_hops"]) > 1e-3
+
+
+ZIPFORMER = {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt", "residual_init": 0.1}
+
+
+def test_swoosh_is_the_curve_zipformer_gives() -> None:
+    x = torch.linspace(-8, 8, 101, dtype=torch.float64)
+    left, right = (
+        torch.log1p(torch.exp(x - 4)) - 0.08 * x - 0.035,
+        torch.log1p(torch.exp(x - 1)) - 0.08 * x - 0.313261687,
+    )
+    torch.testing.assert_close(encoder.swoosh(x, "l"), left)
+    torch.testing.assert_close(encoder.swoosh(x, "r"), right)
+
+
+def test_bias_norm_divides_by_the_size_of_what_is_left_of_its_bias() -> None:
+    torch.manual_seed(5)
+    norm, x = encoder.BiasNorm(6, 0.0), torch.randn(2, 6, 9)
+    with torch.no_grad():
+        norm.bias.copy_(torch.tensor([3.0, 0, 0, -1, 0, 0.5]))
+        norm.log_scale.fill_(0.4)
+        rms = (x - norm.bias[:, None]).pow(2).mean(1, keepdim=True).sqrt()
+        torch.testing.assert_close(norm(x), x / rms * torch.exp(torch.tensor(0.4)))
+        before, share = norm(x), torch.linspace(0.2, 1, 6)
+        norm.fold(share)
+        torch.testing.assert_close(norm(x), before * share[:, None])
+
+
+def test_a_quiet_frame_stays_quiet_through_bias_norm_and_not_through_the_rms_norm() -> None:
+    torch.manual_seed(6)
+    biased, plain, loud = encoder.BiasNorm(16, 1e-9), encoder.ScalarRmsNorm(16, 1e-9), torch.randn(1, 16, 1)
+    with torch.no_grad():
+        biased.bias.fill_(2.0)
+        sizes = [[norm(k * loud).pow(2).mean().sqrt().item() for k in (0.1, 1.0)] for norm in (biased, plain)]
+    assert sizes[0][0] < 0.3 * sizes[0][1]
+    assert sizes[1][0] == pytest.approx(sizes[1][1], rel=1e-3)
+
+
+def test_the_zipformer_net_never_reads_a_later_chunk_and_blends_by_channel(cfg) -> None:
+    cfg["model"] |= ZIPFORMER
+    torch.manual_seed(2)
+    net = encoder.build(cfg).eval()
+    x = torch.randn(1, encoder.n_dims(cfg), 4 * cfg["chunk_hops"])
+    assert worst_prefix_gap(net, x, cfg["chunk_hops"]) < 1e-5
+    blends = encoder.blends(net)
+    assert len(blends) == len(net.stacks) + sum(len(s.layers) for s in net.stacks)
+    assert all(b.shape == (cfg["model"]["width"],) and bool((b == 0.9).all()) for b in blends)
+
+
+def test_a_run_of_frames_weighs_alike_until_its_weights_learn_another_sum(cfg) -> None:
+    cfg["model"] |= ZIPFORMER
+    net = encoder.build(cfg)
+    assert [None if s.weighed is None else len(s.weighed.weights) for s in net.stacks] == [None, 2, 4, 2]
+    weighed, x = encoder.WeighedRuns(5, 4), torch.randn(2, 5, 12)
+    with torch.no_grad():
+        torch.testing.assert_close(weighed(x), encoder.downsample(x, 4))
+        weighed.weights.copy_(torch.tensor([0.0, 0.0, 0.0, 50.0]))
+        torch.testing.assert_close(weighed(x), x[:, :, 3::4])
+
+
+def test_every_block_adds_back_little_at_the_start(cfg) -> None:
+    nets = []
+    for share in (1.0, 0.1):
+        cfg["model"]["residual_init"] = share
+        torch.manual_seed(4)
+        nets.append(encoder.build(cfg))
+    for usual, small in zip(*((layer for s in net.stacks for layer in s.layers) for net in nets), strict=True):
+        for a, b in zip(usual.added_back(), small.added_back(), strict=True):
+            torch.testing.assert_close(b.weight, a.weight * 0.1)
+        assert torch.equal(usual.ff1.up.weight, small.ff1.up.weight)
+
+
+def test_the_least_share_falls_in_a_line_and_a_scalar_blend_has_none(cfg) -> None:
+    assert encoder.blend_floor(cfg, 100) is None
+    cfg["model"] |= ZIPFORMER | {"blend_floor": {"start": 0.9, "end": 0.2, "steps": 100}}
+    assert [round(encoder.blend_floor(cfg, k), 3) for k in (0, 50, 100, 900)] == [0.9, 0.55, 0.2, 0.2]
+
+
+@pytest.mark.parametrize("key", ["activation", "norm", "blend", "downsampling"])
+def test_a_config_without_zipformers_keys_builds_todays_net_and_an_unknown_one_is_refused(cfg, key: str) -> None:
+    older = copy.deepcopy(cfg)
+    del older["model"][key]
+    nets = []
+    for one in (older, cfg):
+        torch.manual_seed(4)
+        nets.append(encoder.build(one).state_dict())
+    assert nets[0].keys() == nets[1].keys() and all(torch.equal(v, nets[1][k]) for k, v in nets[0].items())
+    cfg["model"][key] = "relu"
+    with pytest.raises(ValueError, match=f"model.{key}"):
+        encoder.build(cfg)
 
 
 def test_build_refuses_an_unknown_mixer(cfg) -> None:

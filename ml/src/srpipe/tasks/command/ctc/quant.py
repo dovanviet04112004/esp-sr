@@ -109,21 +109,28 @@ class CopiedFront(nn.Module):
         f = self.front
         mel = self.copies(x[:, : f.n_mel].transpose(1, 2).unsqueeze(1))
         for k, conv in enumerate(f.convs):
-            mel = functional.silu((self.first if k == 0 else conv)(functional.pad(mel, (0, 0, f.past_hops, 0))))
+            mel = (self.first if k == 0 else conv)(functional.pad(mel, (0, 0, f.past_hops, 0)))
+            mel = encoder.activated(mel, f.activation, "r")
         mel = mel.permute(0, 1, 3, 2).reshape(mel.shape[0], mel.shape[1] * f.bands_out, -1)
         return f.proj(torch.cat([mel, self.pitched(x)], dim=1))
 
 
+def kept(share: torch.Tensor) -> nn.Parameter:
+    """What a blend multiplies its input by: one number, or a column of one a channel."""
+    return nn.Parameter(share if share.numel() == 1 else share[:, None])
+
+
 class FoldedLayer(nn.Module):
     """encoder.Layer whose bypass x + (y - x)·b runs as keep·x + y, keep = gain·(1 - b) and b·gain folded into the
-    scale of its last norm: the same sum, rounded twice in int8 where Sub, Mul and Add rounded it three times."""
+    scale of its last norm, a number a channel when b or gain is: the same sum, rounded twice in int8 where Sub, Mul
+    and Add rounded it three times."""
 
     def __init__(self, layer: encoder.Layer, gain: torch.Tensor) -> None:
         super().__init__()
         self.layer = layer
-        with torch.no_grad():
-            layer.norm.scale.mul_(layer.bypass * gain)
-        self.keep = nn.Parameter(gain * (1 - layer.bypass.detach()))
+        share = layer.bypass.detach()
+        layer.norm.fold(share * gain)
+        self.keep = kept(gain * (1 - share))
 
     def forward(self, x: torch.Tensor, pitched: torch.Tensor | None = None) -> torch.Tensor:
         x, y = self.layer.inner(x, pitched)
@@ -138,7 +145,7 @@ class FoldedStack(nn.Module):
         c, last = stack.combine.detach(), len(stack.layers) - 1
         gains = [c if k == last else torch.ones_like(c) for k in range(len(stack.layers))]
         stack.layers = nn.Sequential(*(FoldedLayer(layer, g) for layer, g in zip(stack.layers, gains, strict=True)))
-        self.stack, self.keep = stack, nn.Parameter(1 - c)
+        self.stack, self.keep = stack, kept(1 - c)
 
     def forward(self, x: torch.Tensor, pitched: torch.Tensor | None = None) -> torch.Tensor:
         return x * self.keep + self.stack.inner(x, pitched)
@@ -343,11 +350,12 @@ def gate_at_false_accepts(
 
 
 def quantized(model: nn.Module, calib: list[torch.Tensor], folder: Path, rungs: dict, patches: list[str]):
-    """model quantised under rungs into folder with the named ESP-PPQ fixes in force, refused unless ESP-PPQ fused
-    every norm into esp-dl's RMSNormalization, as the chip runs it: a norm left an int8 chain is another net."""
+    """model quantised under rungs into folder with the named ESP-PPQ fixes in force, refused unless every norm became
+    one RMSNormalization, a BiasNorm one that reads its bias, as the chip runs it: a norm left an int8 chain is another
+    net."""
     with esp_ppq_patches.applied(patches):
         graph = ptq_espdl.quantize(model, calib, folder, rungs)
-    norms = sum(isinstance(m, encoder.ScalarRmsNorm) for m in model.modules())
+    norms = sum(isinstance(m, tuple(encoder.NORMS.values())) for m in model.modules())
     fused = sum(op.type == "RMSNormalization" for op in graph.operations.values())
     if fused != norms:
         raise ValueError(f"{folder}: ESP-PPQ fused {fused} of {norms} norms into esp-dl's RMSNormalization")
