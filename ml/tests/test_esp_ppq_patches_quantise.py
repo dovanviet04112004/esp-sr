@@ -18,6 +18,7 @@ from torch.nn import functional  # noqa: E402
 
 from esp_ppq_cases import BANDS, HOPS, RUNGS, calib, exponent, export_info  # noqa: E402
 from srpipe.compress.quant import esp_ppq_patches, export_espdl, ptq_espdl  # noqa: E402
+from srpipe.tasks.command.ctc.model import encoder  # noqa: E402
 
 
 class InputReadTwice(nn.Module):
@@ -150,6 +151,43 @@ def test_fuse_erf_gelu_loads_torch_gelu_as_one_gelu(tmp_path: Path) -> None:
         fused = {op.type for op in load_onnx_graph(path).operations.values()}
     assert "Erf" in plain and "Gelu" not in plain
     assert "Gelu" in fused and "Erf" not in fused
+
+
+class Swooshes(nn.Module):
+    """A convolution, then both of Zipformer's activations as srpipe writes them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.conv = nn.Conv1d(BANDS, BANDS, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return encoder.swoosh(self.conv(encoder.swoosh(self.conv(x), "l")), "r")
+
+
+def test_fuse_swoosh_loads_each_curve_as_one_swish_of_the_same_function_and_plain_swish_as_itself(
+    tmp_path: Path,
+) -> None:
+    from esp_ppq.api.interface import load_onnx_graph
+
+    from srpipe.compress.quant import onnx_export
+
+    torch.manual_seed(0)
+    x = np.random.default_rng(0).normal(0, 4, (1, BANDS, HOPS)).astype(np.float32)
+    for name, model, curves in (
+        ("swoosh", Swooshes().eval(), [(4.0, 0.035), (1.0, 0.313261687)]),
+        ("swish", nn.Sequential(nn.Conv1d(BANDS, BANDS, 1), nn.SiLU()).eval(), []),
+    ):
+        path = str(onnx_export.checked(model, (x,), tmp_path / f"{name}.onnx", RUNGS["onnx_rtol"]))
+        with esp_ppq_patches.applied(["fuse_swoosh"]):
+            graph = load_onnx_graph(path)
+            got = TorchExecutor(graph, device="cpu").forward(inputs=[torch.from_numpy(x)])[0].numpy()
+        assert {op.type for op in graph.operations.values()} == {"Conv", "Swish"}
+        found = [op.attributes for op in graph.topological_sort() if "swoosh_shift" in op.attributes]
+        assert [(round(a["swoosh_shift"], 6), round(a["swoosh_drop"], 6)) for a in found] == [
+            (s, round(d, 6)) for s, d in curves
+        ]
+        with torch.no_grad():
+            np.testing.assert_allclose(got, model(torch.from_numpy(x)).numpy(), rtol=1e-4, atol=2e-6)
 
 
 class TanhGelu(nn.Module):

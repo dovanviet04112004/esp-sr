@@ -1,5 +1,5 @@
 """Fixes to ESP-PPQ's quantisation and the rewrites ahead of it: graph inputs, streaming caches, passive ops,
-onnxsim, GELU as one table."""
+onnxsim, GELU and Zipformer's Swoosh as one table."""
 
 from __future__ import annotations
 
@@ -205,6 +205,84 @@ def fuse_tanh_gelu() -> Iterator[None]:
         interface.format_graph = format_graph
         for table, simulate in zip(tables, simulated, strict=True):
             table["Gelu"] = simulate
+
+
+def made_by(var, kind: str):
+    """The op of kind that makes var for one reader alone, or None."""
+    op = var.source_op
+    return op if op is not None and op.type == kind and len(var.dest_ops) == 1 else None
+
+
+def swoosh_chain(softplus):
+    """The input, output, shift, slope, drop and ops of log(1 + exp(x - shift)) - slope x - drop around softplus, or
+    None when softplus is not in one."""
+
+    def less(var):
+        """The variable and the constant an Add or a Sub of one constant takes apart, as a subtraction."""
+        op = var.source_op
+        split = scalar_and_other(op) if op is not None and op.type in ("Add", "Sub") else None
+        return split and (op, split[1], split[0] if op.type == "Sub" else -split[0])
+
+    shifted = less(softplus.inputs[0])
+    if not shifted or len(softplus.outputs[0].dest_ops) != 1 or softplus.outputs[0].dest_ops[0].type != "Sub":
+        return None
+    moved, x, shift = shifted
+    tilt = softplus.outputs[0].dest_ops[0]
+    sloped = made_by(tilt.inputs[1], "Mul")
+    split = scalar_and_other(sloped) if sloped is not None else None
+    if split is None or split[1] is not x or len(tilt.outputs[0].dest_ops) != 1:
+        return None
+    last = tilt.outputs[0].dest_ops[0]
+    dropped = less(last.outputs[0])
+    if not dropped or dropped[1] is not tilt.outputs[0]:
+        return None
+    return x, last.outputs[0], shift, split[0], dropped[2], [moved, softplus, sloped, tilt, last]
+
+
+@contextlib.contextmanager
+def fuse_swoosh() -> Iterator[None]:
+    """Zipformer's SwooshL and SwooshR reach ESP-PPQ as a Softplus between four sums, each rounded once; this fuses each
+    chain into one Swish that carries the curve's shift, slope and drop, simulated as that curve and tabled as it for
+    esp-dl, whose int8 Swish only reads the table (KEHOACH 3.12, 3.14)."""
+    from esp_ppq.api import interface
+    from esp_ppq.executor.base import OPERATION_FORWARD_TABLE
+    from torch.nn import functional
+
+    format_graph = interface.format_graph
+
+    def formatted(graph):
+        graph = format_graph(graph)
+        for softplus in [op for op in graph.operations.values() if op.type == "Softplus"]:
+            chain = swoosh_chain(softplus)
+            if chain is None:
+                continue
+            x, out, shift, slope, drop, ops = chain
+            inner = [v for op in ops for v in op.outputs if v is not out]
+            for op in ops:
+                graph.remove_operation(op)
+            for var in inner:
+                graph.remove_variable(var)
+            curve = {"swoosh_shift": shift, "swoosh_slope": slope, "swoosh_drop": drop}
+            graph.create_operation(op_type="Swish", attributes=curve, inputs=[x], outputs=[out])
+        return graph
+
+    def swish(op, values, ctx=None, *, simulate, **kwargs):
+        if "swoosh_shift" not in op.attributes:
+            return simulate(op, values, ctx, **kwargs)
+        shift, slope, drop = (op.attributes[f"swoosh_{k}"] for k in ("shift", "slope", "drop"))
+        return functional.softplus(values[0] - shift) - values[0] * slope - drop
+
+    tables = list({id(t): t for t in OPERATION_FORWARD_TABLE.values()}.values())
+    simulated = [table["Swish"] for table in tables]
+    interface.format_graph = formatted
+    for table, simulate in zip(tables, simulated, strict=True):
+        table["Swish"] = functools.partial(swish, simulate=simulate)
+    try:
+        yield
+    finally:
+        interface.format_graph = format_graph
+        for table, simulate in zip(tables, simulated, strict=True):
+            table["Swish"] = simulate
 
 
 @contextlib.contextmanager

@@ -139,6 +139,7 @@ esp_ppq_patches:                   # srpipe.compress.quant.esp_ppq_patches aroun
   - requantise_graph_inputs        # a layer's input read by a Conv, an Add and the bypass at two scales
   - conv_caches_along_time         # the front's convolutions reached through a Slice of the features
   - fuse_passive_ops_on_graph_inputs   # the Slices of the features take the features' scale
+  - fuse_swoosh                    # model.activation swoosh: each curve one table, as Swish is
   - rmsnorm_as_espdl               # each norm computed and rounded as esp-dl's S3 kernel does
   - lean_transposes                # one Transpose per variable and perm, chains folded at export
   - lean_quantizers                # one QuantizeLinear per variable and grid
