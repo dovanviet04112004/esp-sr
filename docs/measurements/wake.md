@@ -1232,3 +1232,21 @@ nhầm. Không học lại gì. Chạy một lần bằng script ngoài repo.
 - Giới hạn: hai mạng float; nhiễu và lời nói đều mô phỏng; 35 câu là của một người trong phòng yên; chưa chạy trên board.
 - Ngoài đời, board C ghi 130 lần thức từ 04/12 tới 16/12: 29 lần có lệnh trong 12 s sau, 72 lần chỉ có câu bị từ chối, 29 lần
   không có gì. Sự kiện không cho biết lần nào là thức nhầm, lần nào là gọi thử.
+
+## 19. Báo nhầm trên dữ liệu đã học và chưa học (16/12)
+
+Mạng float của hai run, điểm làm trơn 5 khung, khoá 2 s sau mỗi lần vượt, đếm trên shard rút theo seed. Run `20261122_fe06352_c4755b`
+(§16, lượt 2) học trên `noise4`, nên `noise4/train_noise` là tiếng nó đã nghe; sản phẩm `20261113_8ac386e_ffbc12` học trên `noise3`.
+
+| Lần mỗi giờ ở 0,8 (ở 0,6) | Giờ | `20261122_fe06352_c4755b` | Sản phẩm |
+|---|---|---|---|
+| `noise4/train_noise` | 10,0 | 1,0 (5,2), đã học | 4,5 (12,8) |
+| `noise4/val_noise` | 9,7 | 2,1 (8,3) | 4,0 (12,1) |
+| `vung1/train_neg` | 12,5 | 1,4 (5,0), đã học | 0,9 (4,5), đã học |
+| `vung1/test_neg` | 12,1 | 6,6 (17,7) | 5,3 (16,6) |
+
+- Trên chính tiếng động đã học, mạng vẫn báo nhầm một lần mỗi giờ: nó không đủ sức tách, không chỉ là thiếu tiếng để học.
+- Tiếng động lạ nhầm gấp đôi tiếng đã học, lời nói lạ gấp bốn tới sáu lần, nên phần khái quát cũng còn chỗ.
+- Mất mát của việc phụ CTC đứng ở 2,17–2,20 mỗi đơn vị từ bước 15 000 ở cả ba run gần nhất: thân mạng 64 kênh đoán âm rất kém.
+- Bắt được trên `val` ở ngưỡng từng lần chấm nhảy từ 0,81 tới 0,93 trong 3 000 bước cuối của một run: trọng số của một bước là số
+  may rủi.

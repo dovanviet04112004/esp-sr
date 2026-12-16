@@ -1502,6 +1502,24 @@ theo trung bình và độ lệch từng dải rồi lượng tử làm tròn n�
 trung bình trượt 5 khung bằng số nguyên rồi so ngưỡng, nên điểm trên chip trùng bản Python từng ‰. Ngưỡng nằm ở NVS
 `kws/wake_th`.
 
+**Mạng `wake` có cổng** (chủ repo 16/12: chặn tiếng ho, tiếng động bằng cấu trúc của chính mạng, không nghe lại bằng mạng khác,
+không thêm độ trễ). Khối của mạng trên chỉ cộng dồn qua ReLU: một đuôi ngân rồi tắt như "ơi" đủ đẩy điểm lên dù không có "vừng"
+đứng trước, và nó báo nhầm cả trên tiếng động đã học (`measurements/wake.md` §19). Một lượt học từ đầu đổi cả năm chỗ dưới đây.
+Giá trị mặc định của mọi khoá là cách cũ, nên run cũ đọc và lượng tử như trước.
+
+| Phần | Khoá của `wake.yaml` | Làm gì | Trên chip |
+|---|---|---|---|
+| Cổng | `model.unit: gated` | mỗi khối là một tích chập giãn ra 2 × 64 kênh, nửa đầu qua tanh nhân nửa sau qua sigmoid rồi cộng vào dòng, không còn tích chập 1×1 (Coucke và cộng sự, 2018: bỏ cổng thì bỏ sót thêm 2,57 điểm khi ồn) | mỗi khối bốn module: bộ đệm, `Conv`, `GatedUnit`, `Add`; `GatedUnit` là op riêng, C++ dùng chung cho S3 và S31 |
+| Số khối | `model.dilations` | 6 khối giãn 1 … 32, hoặc 10 khối giãn 1 … 16 hai lượt; trường nhìn đều ~2 s | một lượt 8 khung ở S3 ước 2,6 ms với 6 khối, 4,1 ms với 10 khối 🔬; mạng trên 2,25 ms |
+| Mất mát ở đỉnh | `train.peak` | cộng entropy chéo của đúng số máy đem so ngưỡng, điểm làm trơn: cao nhất trong nhãn của cửa sổ dương, cao nhất cả cửa sổ âm (max-pooling của WeKws, Wang và cộng sự, 2022). Trung bình theo bước chia một đỉnh sai cho cả trăm bước nên gần như không sửa nó | không đổi |
+| Đổi tiếng động | `train.noise_changed` | cửa sổ tiếng động đi qua cùng các phép đổi của cửa sổ từ (độ lợi, nghiêng phổ, trục tần số, nhịp), nên phép đổi không báo nhãn và bản ghi ít ỏi của mỗi nhóm thành nhiều tiếng khác nhau | không đổi |
+| Trung bình trọng số | `train.average` | mạng được chấm và giữ là trung bình trượt của trọng số qua các bước, vì hai lần chấm liền nhau của trọng số từng bước nhảy tới 12 điểm bắt được | không đổi |
+
+Mạng vẫn nhân quả, vẫn 8 khung mỗi lượt, nên lúc báo thức không muộn hơn. Học cả hai cỡ, lấy 6 khối khi 10 khối không hơn rõ.
+Bản mới thay sản phẩm khi, chấm như `measurements/wake.md` §18 trên chuỗi của board nó sẽ chạy, ở ngưỡng mà nó bắt không kém sản
+phẩm cả trên 35 câu của chủ repo lẫn trên `val_pos`, báo nhầm trên `val_noise` còn không quá nửa của sản phẩm và trên `test_neg`
+không hơn. Đạt thì mới viết `GatedUnit` (§3.14), lượng tử, đo trên board; S31 học lại cùng công thức trên chuỗi có UL-UNAS.
+
 **Từ đánh thức "trợ lý"** (ADR-0011, thay "Chào Mina" của ADR-0007). Chủ dự án chọn vì tự nhiên. Hai âm tiết, dài
 chừng nửa giây, 28 lần mỗi triệu âm tiết lời nói: ngắn và thông dụng hơn luật 3–4 âm tiết, pha thanh khác nhau, mà
 `candidates` vẫn chấm. Bản demo **ưu tiên bắt được**: cụm na ná như "trợ giúp", "trợ cấp" bị bắt nhầm cũng chấp nhận;
