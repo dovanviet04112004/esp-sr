@@ -18,6 +18,7 @@ import torch
 import yaml
 from torch import nn
 from torch.nn import functional
+from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 
 from srpipe.core.config import apply_overrides, data_paths, device_of, load_yaml
 from srpipe.core.logger import metric_line, progress_line, row_line
@@ -59,6 +60,7 @@ SETS = {
 }
 OPTIONAL = ("train_hard", "val_hard", "train_noise", "val_noise")  # wake/v1 has none
 TILT_PIVOT_HZ = 1000.0  # word_tilt_db turns the spectrum about here
+PEAK_MARGIN = 1e-6  # a peak is held this far off 0 and 1 under its log
 
 
 def role_sets(sets: dict[str, list[Shard]], role: str) -> tuple[list[Shard], list[Shard], list[Shard]]:
@@ -116,8 +118,8 @@ class Windows:
     """Examples of window_hops hops: one that holds a positive's whole label past the warm-up, one over a hard near
     miss, one ending in the first onset_s of a negative sentence's speech, one anywhere in noise alone, or one anywhere
     in a negative. Positive and hard windows alike are changed by each of word_warp, word_gain_db, word_tilt_db and
-    word_tempo that is set, each drawn uniformly per window; with f0_balance and f0_hz, an item's F0, real positives and
-    hard words are drawn by pitch_weights (KEHOACH 3.11)."""
+    word_tempo that is set, each drawn uniformly per window, and noise alone with them under noise_changed; with
+    f0_balance and f0_hz, an item's F0, real positives and hard words are drawn by pitch_weights (KEHOACH 3.11)."""
 
     def __init__(
         self,
@@ -167,10 +169,9 @@ class Windows:
         self.octaves = np.log2(mel_to_hz(self.centres_mel) / TILT_PIVOT_HZ)
 
     def word(self, x: np.ndarray) -> np.ndarray:
-        """x, a positive or hard window, as the log-mel of other samples of its word: its frequencies scaled by
-        word_warp, louder by word_gain_db and tilted by word_tilt_db an octave about TILT_PIVOT_HZ, each when set. The
-        band energy under the log changes and its floor does not, so the result is what the board would compute from
-        such samples."""
+        """x, a window, as the log-mel of other samples of its sound: its frequencies scaled by word_warp, louder by
+        word_gain_db and tilted by word_tilt_db an octave about TILT_PIVOT_HZ, each when set. The band energy under the
+        log changes and its floor does not, so the result is what the board would compute from such samples."""
         if not (self.warp or self.gain_db or self.tilt_db):
             return x
         energy = np.maximum(np.exp(x.astype(np.float32)) - self.log_floor, np.float32(0.0))
@@ -273,11 +274,13 @@ class Windows:
             shard_index, first = self.onsets[k]
             x, y = self.cut(self.negatives[shard_index], first + 1 + int(self.rng.integers(self.onset_hops)))
             xs.append(x), ys.append(y)
-        anywhere = [(self.noise, self.noise_weights, n_noise), (self.negatives, self.weights, n_rest)]
-        for shards, weights, count in anywhere:
+        changed = self.cfg.get("noise_changed", False)
+        anywhere = [(self.noise, self.noise_weights, n_noise, changed), (self.negatives, self.weights, n_rest, False)]
+        for shards, weights, count, as_words in anywhere:
             for k in self.rng.choice(len(shards), size=count, p=weights) if count else []:
-                x, y = self.cut(shards[k], int(self.rng.integers(width, len(shards[k].features) + 1)))
-                xs.append(x), ys.append(y)
+                stop = int(self.rng.integers(width, len(shards[k].features) + 1))
+                x, y = self.cut(shards[k], stop, self.rate() if as_words else 1.0)
+                xs.append(self.word(x) if as_words else x), ys.append(y)
         return np.stack(xs), np.stack(ys)
 
 
@@ -338,6 +341,18 @@ def coverage(cfg: dict, windows: Windows) -> str:
     return line
 
 
+def peak_loss(logits: torch.Tensor, heard: torch.Tensor, hops: int) -> torch.Tensor:
+    """Cross entropy of what the device holds against its threshold, the mean of the last hops probabilities
+    (KEHOACH 3.11): at its highest within the label of a window (batch, hops) that says the word, at its highest over a
+    window that does not; the mean over the windows, masked hops counted in neither."""
+    trailing = functional.pad(torch.sigmoid(logits)[:, None], (hops - 1, 0))
+    smoothed = functional.avg_pool1d(trailing, hops, 1)[:, 0]
+    says = (heard == 1).any(1)
+    counted = torch.where(says[:, None], heard == 1, heard == 0)
+    peak = smoothed.masked_fill(~counted, 0.0).amax(1).clamp(PEAK_MARGIN, 1.0 - PEAK_MARGIN)
+    return functional.binary_cross_entropy(peak, says.float())
+
+
 def train(
     cfg: dict,
     sets: dict[str, list[Shard]],
@@ -346,9 +361,10 @@ def train(
     run: Path | None = None,
     f0_hz: dict[str, float | None] | None = None,
 ) -> tuple[Tcn, dict, list[dict]]:
-    """The weights of the last step, the band statistics and one row of val figures per evaluation; with units, the
-    trunk also learns the CTC side task; each evaluated net is saved in the run's checkpoints when run is given; with
-    f0_hz, the words are drawn by pitch as f0_balance asks; the val sets stay on device for the whole run."""
+    """The weights of the last step, or with train.average their running mean over the steps, the band statistics and
+    one row of val figures per evaluation; with units, the trunk also learns the CTC side task; each evaluated net is
+    saved in the run's checkpoints when run is given; with f0_hz, the words are drawn by pitch as f0_balance asks; the
+    val sets stay on device for the whole run."""
     spec, rng = cfg["train"], seed_everything(cfg["train"]["seed"])
     # Some cuDNN backward kernels differ from run to run of one seed (wake.md 15).
     torch.backends.cudnn.deterministic = True
@@ -358,6 +374,9 @@ def train(
     sentences = Sentences(sets["train_neg"], units, cfg, rng) if units else None
     reader = nn.Conv1d(cfg["model"]["channels"], len(g2p.UNIT_ID) + 1, 1).to(device) if sentences else None
     learned = list(model.parameters()) + (list(reader.parameters()) if reader else [])
+    mean_net = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(kept)) if (kept := spec.get("average")) else None
+    scored = mean_net.module if mean_net else model
+    peak_weight = (spec.get("peak") or {}).get("weight", 0.0)
     optimiser = torch.optim.Adam(learned, lr=spec["learning_rate"])
     final = spec["final_learning_rate"] / spec["learning_rate"]
     schedule = torch.optim.lr_scheduler.LambdaLR(
@@ -387,6 +406,8 @@ def train(
         target = (heard == 1).float() * (1.0 - spec["label_smoothing"]) + spec["label_smoothing"] / 2
         bce = functional.binary_cross_entropy_with_logits(logits, target, reduction="none")
         loss = (bce * learnt).sum() / learnt.sum()
+        if peak_weight:
+            loss = loss + peak_weight * peak_loss(logits, heard, cfg["eval"]["smooth_hops"])
         if sentences:
             heard, lengths, targets, counts = side_batch
             heard = (torch.from_numpy(heard.astype(np.float32)).to(device).transpose(1, 2) - mean_t) / std_t
@@ -405,12 +426,14 @@ def train(
         loss.backward()
         optimiser.step()
         schedule.step()
+        if mean_net:
+            mean_net.update_parameters(model)
         losses.append(loss.item())
         if step % spec["eval_every"] == 0 or step == spec["steps"]:
-            model.eval()
-            val = held_sweep(model, val_pos, val_neg, cfg)
-            noise = held_sweep(model, [], val_noise, cfg) if val_noise is not None else None
-            model.train()
+            scored.eval()
+            val = held_sweep(scored, val_pos, val_neg, cfg)
+            noise = held_sweep(scored, [], val_noise, cfg) if val_noise is not None else None
+            scored.train()
             threshold, recall, rate = operating_point(val, cfg["eval"]["false_accepts_per_hour"], noise_sweeps(noise))
             row = {"step": step, "loss": float(np.mean(losses)), "lr": schedule.get_last_lr()[0]}
             row |= {"ctc_loss": float(np.mean(side))} if side else {}
@@ -422,9 +445,9 @@ def train(
             print(metric_line(row), progress_line(step, spec["steps"]), sep="\n", flush=True)
             if run:
                 checkpoint(run, step).parent.mkdir(parents=True, exist_ok=True)
-                torch.save(model.state_dict(), checkpoint(run, step))
-    model.eval()
-    return model, {"mean": mean, "std": std, "kept": history[-1]}, history
+                torch.save(scored.state_dict(), checkpoint(run, step))
+    scored.eval()
+    return scored, {"mean": mean, "std": std, "kept": history[-1]}, history
 
 
 def noise_sweeps(noise: Sweep | None) -> tuple[Sweep, ...]:

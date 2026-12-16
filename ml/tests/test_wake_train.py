@@ -742,6 +742,69 @@ def test_noise_windows_come_from_noise_alone_at_their_share(tmp_path: Path) -> N
     assert plain.negative_counts(plain.counts()[2])[1] == 0 and not (plain.batch()[0] == 7.0).all(axis=(1, 2)).any()
 
 
+def test_noise_is_changed_as_the_words_are_only_when_asked(tmp_path: Path) -> None:
+    rng = np.random.default_rng(17)
+    cfg = tiny_cfg()
+    cfg["train"] |= {"onset_share": 0.0, "noise_share": 1.0, "word_gain_db": [10.0, 10.0]}
+    around = data.label_hops(cfg["train"]["label_s"])
+    pos = data.load_set(processed(tmp_path / "p", [(60, 20, 40)] * 3, rng, True), True, around, "float32")
+    neg = data.load_set(processed(tmp_path / "n", [(60, 0, 60)] * 2, rng, False), False, around, "float32")
+    noise = [data.Shard(np.full((600, BANDS), 2.0, np.float32), np.zeros(600, np.uint8), [], False)]
+    for changed, level in ((False, 2.0), (True, 2.0 + np.log(10.0))):
+        cfg["train"]["noise_changed"] = changed
+        x, y = train.Windows(pos, neg, cfg, np.random.default_rng(18), noise=noise).batch()
+        flat = np.ptp(x, axis=(1, 2)) < 1e-6
+        assert flat.sum() == 12 and not y[flat].any()
+        np.testing.assert_allclose(x[flat], level, rtol=1e-5)
+
+
+def test_the_peak_loss_reads_what_the_device_holds_against_its_threshold() -> None:
+    """A word is judged at its label's highest smoothed score, any other window at its highest; masked hops and a peak
+    outside the label win nothing."""
+    low, high = torch.full((1, 40), -9.0), torch.full((1, 40), -9.0)
+    high[0, 20:25] = 9.0
+    label, quiet = torch.zeros(1, 40), torch.zeros(1, 40)
+    label[0, 18:30] = 1.0
+    good, bad = 0.0002, 8.0
+    assert train.peak_loss(high, label, 5) < good and train.peak_loss(low, quiet, 5) < good
+    assert train.peak_loss(high, quiet, 5) > bad and train.peak_loss(low, label, 5) > bad
+    elsewhere = torch.roll(high, 15, 1)
+    assert train.peak_loss(elsewhere, label, 5) > bad
+    masked = torch.where(high > 0, float(data.IGNORED), quiet)
+    masked[0, 25:29] = data.IGNORED
+    assert train.peak_loss(high, masked, 5) < good
+    one_hop = torch.full((1, 40), -9.0)
+    one_hop[0, 20] = 9.0
+    assert 0.2 < train.peak_loss(one_hop, quiet, 5) < 0.25
+    both = train.peak_loss(torch.cat([high, high]), torch.cat([label, quiet]), 5)
+    torch.testing.assert_close(both, (train.peak_loss(high, label, 5) + train.peak_loss(high, quiet, 5)) / 2)
+
+
+def test_a_run_may_keep_the_running_mean_of_its_weights(tmp_path: Path) -> None:
+    rng = np.random.default_rng(19)
+    cfg = tiny_cfg()
+    around = data.label_hops(cfg["train"]["label_s"])
+    pos, neg = [(60, 20, 40)] * 6, [(60, 0, 60)] * 6
+    sets = {
+        "train_pos": data.load_set(processed(tmp_path / "tp", pos, rng, True), True, around, "float16"),
+        "train_neg": data.load_set(processed(tmp_path / "tn", neg, rng, False), False, around, "float16"),
+        "val_pos": data.load_set(processed(tmp_path / "vp", pos, rng, True), True, around, "float32"),
+        "val_neg": data.load_set(processed(tmp_path / "vn", neg, rng, False), False, around, "float32"),
+    }
+    cfg["train"]["peak"] = {"weight": 1.0}
+
+    def kept(average: float, run: Path | None = None) -> dict:
+        cfg["train"]["average"] = average
+        return train.train(cfg, sets, "cpu", run=run)[0].state_dict()
+
+    last, all_but_last, mean = kept(0.0), kept(1e-9), kept(0.9, tmp_path / "run")
+    for name, value in last.items():
+        torch.testing.assert_close(all_but_last[name], value)
+    assert not torch.allclose(mean["inp.weight"], last["inp.weight"])
+    saved = torch.load(wake_eval.checkpoint(tmp_path / "run", 40))
+    assert saved.keys() == last.keys() and all(torch.equal(saved[k], v) for k, v in mean.items())
+
+
 def test_sets_of_noise_alone_lie_under_the_noise_split_and_the_rest_under_the_speech_split() -> None:
     cfg, paths = {"train": {"split": "v9"}, "noise": {"split": "n3"}}, {"processed": Path("/p")}
     assert data.set_folder(paths, cfg, "val_noise") == Path("/p/wake/n3/val_noise")
