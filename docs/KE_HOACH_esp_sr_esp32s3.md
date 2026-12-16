@@ -1888,7 +1888,7 @@ phải thắng trước, và khi ấy op chạy dòng của nó, với cache cá
 
 **Lượt gộp theo Zipformer đầy đủ** (chủ repo 16/12: gộp hết vào một lượt, không thử riêng từng phần). MultiNet7 là
 Zipformer thu nhỏ và bỏ lại vài phần mà bài báo đo là có lợi (`measurements/command.md` §20). Một lượt học từ đầu mang
-cả bảy phần dưới đây, trên cùng split, seed, số bước và hình mạng với lượt S31-T16, nên so thẳng được với nó. Giá trị
+cả mười phần dưới đây, trên cùng split, seed, số bước, bề rộng và số lớp với lượt S31-T16. Giá trị
 mặc định của mọi khoá là cách cũ: run cũ đọc, lượng tử và học tiếp như trước.
 
 | Phần | Khoá | Làm gì | Trên chip |
@@ -1898,18 +1898,23 @@ mặc định của mọi khoá là cách cũ: run cũ đọc, lượng tử và
 | Trộn theo kênh | `model.blend: channel` | hệ số của bypass và combine mỗi kênh một số, giữ trong [sàn, 1]; sàn đi từ 0,9 xuống 0,2 trong `model.blend_floor.steps` bước đầu | `b` gộp vào thang của chuẩn hoá như §3.14, `(1 − b)·x` nhân theo kênh |
 | BiasNorm | `model.norm: bias` | chia cho RMS của `x − b`, `b` học được mỗi kênh một số, rồi nhân một thang học được: khung nhỏ ra vẫn nhỏ hơn khung to | op riêng `BiasNorm` của `ai_engine`, dùng chung cho S3 và S31 (§3.14) |
 | Gộp khung học được | `model.downsampling: learnt` | lúc xuống nhịp, 2 hay 4 khung của một nhóm gộp theo trọng số học được (softmax, bắt đầu bằng nhau) thay cho trung bình | `AveragePool` thành tích chập theo chiều sâu cùng cỡ |
+| Attention dùng chung | `model.mixer: zipformer`, `model.shared_attention` | thay khối trung bình 8 khung. Mỗi lớp tính trọng số chú ý một lần từ lối vào của lớp (4 đầu; truy vấn và khoá 32, vị trí tương đối 4 chiều mỗi đầu) rồi dùng ba lần: khối phi tuyến `y · Σ w·(x · tanh s)` theo đầu thứ nhất, một tự chú ý ngay sau nó, một tự chú ý nữa sau bypass giữa lớp (giá trị 12 mỗi đầu). Mỗi khung nhìn trọn khúc của nó và 8 khúc trước, 2,048 s; trước đầu câu khoá và giá trị là 0, đúng như bộ đệm trống của chip | hai op riêng `ChunkWeights`, `ChunkAttend` (§3.14); thêm ~0,8 triệu trọng số |
+| Nhìn trước trong khúc | `model.chunk_lookahead: true` | mỗi khối tích chập cộng thêm một tích chập theo chiều sâu đọc khung hiện tại và các khung sau nó **trong cùng khúc 16 bước**, lối ra nhân một hệ số mỗi kênh mỗi chỗ trong khúc, như bản chạy dòng của Zipformer; khung đầu khúc ở nhịp 1 thấy thêm 7 khung, 224 ms, khung cuối khúc không thấy thêm gì | không thêm trễ, vì chip chỉ chạy khi đã đủ khúc; mỗi khối thêm một `Conv` đệm phải không bộ đệm khung, một `Mul`, một `Add`, đều là op của esp-dl: bản vá `chunk_convolutions` (§3.14) |
+| Bypass giữa lớp | `model.mid_bypass: true` | sau feedforward thứ hai, dòng của lớp trộn lại với lối vào theo hệ số mỗi kênh, cùng sàn với bypass cuối lớp | hai `Mul`, một `Add` mỗi lớp |
 | Khối bắt đầu nhỏ | `model.residual_init` 0,1 | phép chiếu cuối của mỗi khối khởi tạo ở một phần mười cỡ thường, nên lúc đầu lớp gần như chép lối vào | không đổi |
 | Whitener, Balancer | `train.constraints.use: true` | chỉ cộng một số hạng vào gradient của activation: Whitener kéo các trị riêng của hiệp phương sai giữa các kênh lại gần nhau khi chúng lệch quá ngưỡng; Balancer giữ phần giá trị dương và cỡ trung bình của mỗi kênh trong khoảng. Chỗ đặt và ngưỡng ở bảng `train.constraints.places`, theo mã của tác giả | không có gì: lối ra của mạng không đổi |
 
-Phần chip không tốn thêm đáng kể: 24 khung 160 kênh qua chuẩn hoá mỗi khúc 256 ms, ước ~0,1 ms 🔬 trên ~122 ms của cả
-mạng ở S3. Cái giá là phiên bản: model có op `BiasNorm` chỉ chạy trên firmware có op ấy, nên bản phát hành đầu tiên mang
-nó đặt `minFwVersion` là firmware đó (§10.10). S3 giữ công thức cũ tới khi có lượt học riêng trên âm của chuỗi S3.
+Phần chip ước 🔬 từ ~122 lên 155–160 ms mỗi khúc 256 ms ở S3: ~25 ms đọc và nhân thêm trọng số của attention, ~8 ms cho hai op
+của nó bằng C++ thuần, 3–5 ms cho BiasNorm, nhìn trước trong khúc và bypass giữa lớp. Bộ đệm khoá và giá trị ~65 KB PSRAM.
+`.espdl` ~4,7 MB ở S31, cả bộ model ước ~7,8 MB trên 7,93 MB của `models_0`, nên cỡ đo lại ngay sau khi lượng tử. Lượt này
+nhắm S31; S3 giữ công thức cũ tới khi có lượt học riêng trên âm của chuỗi S3. Cái giá khác là phiên bản: model có op riêng
+mới chỉ chạy trên firmware có op ấy, nên bản phát hành đầu tiên mang nó đặt `minFwVersion` là firmware đó (§10.10).
 
 Để ngoài lượt này:
 - CR-CTC: mạng không học vẹt (`measurements/command.md` §20), và nó tốn gấp đôi giờ học.
-- Bypass giữa lớp: bỏ cả hai bypass mới tăng lỗi 4,79 → 4,86 trong bài báo, mà thêm nó là thêm hai lần làm tròn int8 trên
-  dòng chính của mỗi lớp.
-- Attention và NLA: khối trộn của mạng này là trung bình nhân quả; attention là lượt C của đợt sàng.
+- Bỏ ngẫu nhiên của Zipformer (dropout, bỏ khối, bỏ lớp): để chống học vẹt, cùng lý do trên.
+- Nhìn trước quá khúc: một lớp 12 khung trước đầu CTC (`model.lookahead_frames`) đã thử ba lần, lỗi đơn vị `val` giảm
+  1,5–2% mà Cửa 3 không hơn (`measurements/command.md` §12.29, §12.30, §12.35).
 
 Tốc độ học của ScaledAdam chọn trước bằng vài lượt 2 000 bước cùng seed, theo lỗi đơn vị `val`. Lượt gộp thắng theo luật
 của đợt sàng ở trên với lượt S31-T16 làm mốc, rồi mới lượng tử và vào bản phát hành; thua thì S31 giữ run của S31-T16.
@@ -2206,7 +2211,11 @@ Một mạng đi từ torch tới chip qua các file của `srpipe/compress/quan
    nguyên; đồ thị trái điều này bị từ chối ngay lúc xuất, mọi nhánh. `espdl_shapes.py` phát lại `get_output_shape`
    của từng module esp-dl trên `.info` vừa xuất. Chiều không dương, phép phát sóng mà ONNX từ chối (esp-dl lấy cỡ lớn
    hơn của từng trục mà không kiểm) hay `Reshape` lệch kích thước thì bị từ chối ngay trên máy tính, trước khi ghi
-   flash; op nó chưa biết thì để hình dạng là chưa biết, không chặn.
+   flash; op nó chưa biết thì để hình dạng là chưa biết, không chặn. `espdl_replay.py` chạy chính file `.espdl` vừa xuất
+   trên máy tính bằng số nguyên, từng bước như chip: bố cục và phép làm tròn của chip ấy, bộ đệm khung giữ từ bước này
+   sang bước sau, rồi so từng giá trị với mô phỏng cả chuỗi. Mô phỏng của ESP-PPQ chạy trước khi bước xuất chèn bộ đệm,
+   xoay bố cục và thêm phép lượng tử lại, nên lỗi của các việc ấy chỉ lộ ở đây hoặc trên board; với S31, chưa có board,
+   đây là phép kiểm duy nhất. Bản dò và deploy của `ctc` gọi nó trước khi nạp; gặp op nó không biết thì từ chối.
 
 `esp_ppq_patches/` sửa lỗi của ESP-PPQ 1.3.11, chỉ cho nhánh khai nó trong config, ở mọi chỗ nhánh ấy dùng ESP-PPQ:
 lượng tử, QAT, mô phỏng và xuất; mỗi lỗi ghi triệu chứng trên board và test ghim nó. Package chia theo bước:
@@ -2318,6 +2327,8 @@ của op riêng.
 | `BandTail` | chỉ ở lối xuất chạy dòng của SwiftF0 (§3.11, bước 3.2), do `band_stream` dựng: `Concat` của đỉnh `BandHead` [1, T, 4] với mức trung bình của đầu vào [1, 1, T] trên cùng số mũ, `Transpose`, `Conv` 1-D int8 3 tap có bias, đệm một khung hai bên, `Relu` gộp, `Conv` 1 × 1 `Linear` ra một kênh, `Transpose` và `Gather` ra [1, T]; shift từ 1; ~0,4 ms một cửa sổ 16 khung | mỗi khung một cột bằng C vô hướng, đúng phép làm tròn của conv esp-dl; giữ qua các lượt mức trung bình của `lag` khung trước (6, số khung đỉnh trễ sau mức trung bình) và 2 cột vào conv 1-D, ra độ tin trễ `delay` khung. `band_stream` ở `esp_ppq_patches/ops/band_tail.py` |
 | `LstmCell` | ô LSTM và đầu ra của Silero VAD (§3.10) sau phần mã hoá: `Transpose` và `Reshape` [1, 1, 1, 128] về [1, 128], hai `Gemm` W8A16 128 → 512 có bias (đầu vào và `h`), `Add` cùng số mũ, `Split` bốn cổng, sigmoid và tanh int16 bằng bảng (`LUT`), hai `Mul` và `Add` ra `c_next`, tanh bảng, `Mul` ra `h_next`, `Relu`, `Gemm` int16 128 → 1 có bias, sigmoid bảng ra `p`; ~2,2 ms một lượt 32 ms trên board C (`measurements/afe/vad.md` §9) | hai tích ma trận–vectơ bằng nhân `gemv_w8a16` trên trọng số [N / 8][K][8] int8, bias theo làn QACC 40 bit như esp-dl, cái sau cộng bão hoà vào cái trước như `Add`, nạp trước các khối trọng số sau vào dcache (ADR-0026); các bước từng phần tử bằng C vô hướng: bảng tra theo `int16_lut_step`, làm tròn và bão hoà của `Mul`, `Gemm` esp-dl trên chip ấy; ba đầu ra `p`, `h_next`, `c_next` đúng như các op esp-dl kia. `lstm_cell` ở `esp_ppq_patches/ops/lstm_cell.py` |
 | `BiasNorm` | chuẩn hoá của Zipformer trong `ctc` (§3.12): bản vá `bias_norm` gộp `Sub`, `Pow`, `ReduceMean`, `Add`, `Sqrt`, `Div`, `Mul` ngay lúc nạp đồ thị thành một `RMSNormalization` đọc thêm bias, lúc xuất mới mang tên op; int8 theo tensor trên trục cuối, một thang và một bias mỗi kênh, bias học tiếp được ở QAT | bias ghi int16 ở lưới mịn hơn lối vào tối đa 7 bit, mịn nhất mà khung xấu nhất vẫn cộng bình phương vừa `uint32`: hiệu và tổng bình phương là số nguyên đúng. Từ tổng ấy đi đúng các phép float32 của `RMSNormalization` trong esp-dl rồi gọi chính nhân `rms_norm` của nó, nên mỗi chip làm tròn theo esp-dl của chip ấy. C++ thuần, không nhân riêng |
+| `ChunkWeights` | trọng số chú ý của một lớp `ctc` (§3.12), đọc lối ra của một `Conv` mang truy vấn, khoá và vị trí của mọi đầu; bản vá `chunk_attention` gộp từ chuỗi `Slice`, `Concat`, `Einsum`, `Add`, `Softmax`; op giữ khoá của các khúc trước, xoá khi model `reset()` | điểm là tổng tích int8 truy vấn × khoá cộng vị trí × bảng vị trí int16 trên cùng lưới, số nguyên 32 bit đúng. Softmax cũng bằng số nguyên: hiệu với điểm lớn nhất của hàng tra bảng mũ 16 bit bước 1/32 nat do bước xuất ghi sẵn, nhân nghịch đảo nguyên của tổng, ra trọng số int16 lưới 2⁻¹⁵. Không phép float nào, nên S3, S31 và Python ra cùng số |
+| `ChunkAttend` | tổng có trọng số của `ChunkWeights` trên một map giá trị, cho hai tự chú ý và khối phi tuyến; op giữ giá trị của các khúc trước, xoá khi model `reset()` | trọng số int16 × giá trị int8 cộng trong 32 bit đúng, dịch về int8 bằng phép làm tròn của chip (`shift_round_to_s8`) |
 
 **Nạp trước vào dcache** (ADR-0026, chủ repo 28/10, `espdl_preload`). Ghi một dòng PSRAM qua cache tốn gấp đôi đọc
 nó, vì cache nạp dòng trước khi ghi đè; đọc thì CPU đứng chờ mỗi dòng trượt. Op riêng của `ai_engine` tính lâu trong
@@ -3807,7 +3818,7 @@ ml/
 │   │   │   │                          #   srpipe/tts và core/phrases.py vào interim/command/synth_{pilot,pos,neg}/
 │   │   │   ├── kws/{model/, data.py, train.py, quant.py, postproc/}   # DS-CNN; data.py dựng split command_kws/v<n>
 │   │   │   │                          #   và đặc trưng processed/command_kws/; postproc/ ★ softmax và luật từ chối
-│   │   │   ├── ctc/{data.py, model/{encoder.py, constraints.py}, train.py, quant.py, qat.py, probe.py,
+│   │   │   ├── ctc/{data.py, model/{encoder.py, attention.py, constraints.py}, train.py, quant.py, qat.py, probe.py,
 │   │   │   │        tone_flip.py, watch.py, postproc/ctc_score.py ★}
 │   │   │   │                          # phần chung của ctc và rnnt cộng phần giải CTC: encoder kiểu MultiNet7,
 │   │   │   │                          #   lượt học RNN-T cộng CTC, constraints.py chỗ đặt Whitener và Balancer
@@ -3857,6 +3868,7 @@ ml/
 │   │   ├── qat_espdl.py               # bậc 4: học tiếp đồ thị qua lượng tử giả, chép sang đồ thị lô 1
 │   │   ├── export_espdl.py            # ghi .espdl (chạy dòng, mẫu thử) và đồ thị native
 │   │   ├── espdl_shapes.py            # phát lại hình dạng esp-dl dựng trên .info vừa xuất, chặn đồ thị chip không dựng nổi
+│   │   ├── espdl_replay.py            # chạy .espdl chạy dòng trên số nguyên, từng bước như chip, so với mô phỏng cả chuỗi
 │   │   ├── espdl_profile.py           # xếp module theo thời gian đo trên board, gắn nhãn đường chậm của esp-dl S3
 │   │   └── esp_ppq_patches/           # vá lỗi ESP-PPQ 1.3.11, mỗi bản vá một hàm ghi lỗi, triệu chứng trên board
 │   │       │                          #   và test ghim nó; chỉ nhánh khai `esp_ppq_patches` trong config mới bật
