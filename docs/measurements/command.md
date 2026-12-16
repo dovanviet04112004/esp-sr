@@ -2426,3 +2426,32 @@ Chụm không phải bệnh riêng của ScaledAdam. Biến thể C của đợt
 - Chú ý của C đã chụm vào một khung từ bước 2 000, nên C học ngang G1, G2 nhờ các khối khác: lượt ấy không nói được gì về lợi ích của
   attention. Phanh điểm chú ý vì thế đi cùng mạng có attention, dù học bằng Adam hay ScaledAdam.
 - Từ đây lượt gộp học bằng Adam như S31-T16, cấu trúc mới giữ đủ (KẾ HOẠCH §3.12).
+
+## 23. Lượt gộp học bằng Adam (16/12)
+
+Lượt `20261216_9941e1a_49dfaf`, từ 19:46: đủ cấu trúc của KẾ HOẠCH §3.12, Adam như S31-T16, phanh điểm chú ý 6 tới 25 và phần bỏ ngẫu nhiên.
+`val` lúc học, cạnh S31-T16 `20261216_4673669_9926f2` ở cùng bước:
+
+| Bước | Lỗi đơn vị | CTC | RNN-T | `attention_peak` | S31-T16: lỗi đơn vị, CTC, RNN-T |
+|---|---|---|---|---|---|
+| 1 000 | 0,929 | 3,09 | 1,92 | 0,29 | — |
+| 2 000 | 0,845 | 2,41 | 1,34 | 0,35 | 0,705, 2,33, 1,42 |
+| 3 000 | 0,738 | 2,12 | 1,13 | 0,35 | — |
+| 4 000 | 0,684 | 1,96 | 1,01 | 0,36 | 0,570, 1,88, 1,10 |
+
+Lỗi đơn vị của đường tốt nhất kém hẳn trong khi loss ngang hoặc hơn, vì đầu CTC còn nghiêng về ký hiệu trống: ở bước 4 000 nó bỏ sót 60% số
+âm và thay sai 9%. Hạ log xác suất của ký hiệu trống một lượng cố định, mỗi mạng lấy lượng tốt nhất của nó trong 0–3 nat, trên cùng 200 câu
+`val` rút theo seed (script chẩn đoán chạy một lần):
+
+| Bước | Lượt này | S31-T16 | ScaledAdam `20261216_883d2d1_f760df` (§22) |
+|---|---|---|---|
+| 2 000 | **0,624** (hạ 2,0) | 0,692 (1,0) | — |
+| 4 000 | **0,517** (1,5) | 0,569 (0,5) | 0,632 (1,5) |
+| 6 000 | | 0,513 (0) | 0,551 (1,0) |
+| 7 000 | | — | 0,546 (0,5) |
+| 8 000 | | 0,485 (0,5) | |
+| 10 000 | | 0,464 (0) | |
+
+- Đo như vậy lượt này hơn S31-T16 9–10% ở cả hai mốc; lượt ScaledAdam lúc còn khoẻ vẫn kém S31-T16.
+- Lỗi đơn vị của đường tốt nhất trong vài nghìn bước đầu vì thế không so được hai mạng. S31-T16 hết nghiêng từ bước 6 000.
+- Điểm chú ý lệch chuẩn 1,0–2,3 ở sáu lớp tại bước 4 000, và phanh không còn đẩy gì (gradient 0,000), dù ngưỡng đã nới tới 12,9.
