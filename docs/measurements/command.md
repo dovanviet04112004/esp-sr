@@ -2276,3 +2276,26 @@ float, cao độ chip của hợp đồng v9, cửa sổ `svc_listen` trên các
 - Nghe cao độ nó học, D1 được 175 ở 1/150 (đúng nhất 196, lỗi đơn vị `test` 0,373): cao độ hợp đồng lúc chấm lấy của nó
   4 lệnh, dưới n.
 - Cùng chiều với §17: mạng sản phẩm học tiếp 2 000 bước bằng code hôm nay cũng tụt 183 → 173.
+
+## 20. Đối chiếu với Zipformer đầy đủ (16/12)
+
+Khung của `ctc` là MultiNet7, tức Zipformer thu nhỏ (ADR-0013). Mục này đọc encoder Zipformer của service `asr`
+(`sherpa-onnx-zipformer-vi-30M-int8-2026-02-09`, 22 triệu tham số, sáu chồng hai lớp, rộng 192–256, không chạy dòng) và so với trọng số
+của run sản phẩm `20261007_439d763-dirty_f438bd` và run B `20261202_047be4b_e43be5`. Đo bằng script chẩn đoán chạy một lần.
+
+| | Zipformer tiếng Việt, số đã học | `ctc` của ta |
+|---|---|---|
+| Trộn lối ra của lớp vào lối vào | một số mỗi kênh, trung bình 0,55–0,88 một lớp | một số mỗi lớp, 0,39–1,03; lớp cuối **1,90 và 1,97** |
+| Trộn chồng chậm vào luồng | một số mỗi kênh, phân vị 10 và 90 là 0,21 và 0,98 ở chồng 1 | một số mỗi chồng, 0,30–0,87 |
+| Gộp khung lúc xuống nhịp | trọng số học được: gần trung bình ở hai chồng đầu, dồn vào khung cuối ở các chồng sau (0,815; 0,995) | trung bình cố định |
+| Chuẩn hoá | RMS của `x − b`, `b` mỗi kênh, RMS 0,33–1,30 | RMS của `x` |
+| Nhân theo chiều sâu | 82–99% năng lượng trong ±4 khung, trừ chồng chậm nhất; 29–59% nằm ở tương lai | nhân quả |
+
+- Hệ số trộn lớn hơn 1 ở lớp cuối làm `(1 − b)·x + b·y` trừ hai số lớn, nên sai số int8 của hai lối vào được nhân lên 🔬. Zipformer
+  chặn nó trong 0,2–1.
+- Run B không học vẹt: không tăng cường dữ liệu, lỗi đơn vị 0,309 trên 1 019 câu của người nói VIVOS đã học, 0,336 trên 1 369 câu của
+  năm người nói VIVOS chưa học; CTC 0,979 và 1,050, RNN-T 0,521 và 0,573. Mẹo chống học vẹt như CR-CTC vì vậy không phải việc đầu.
+- Bài báo Zipformer (arXiv 2310.11230, bảng 5, mạng 65,6 triệu, LibriSpeech `test-other`) bỏ từng phần so với 4,79: Adam thay ScaledAdam
+  5,51; Swish thay Swoosh 5,37; LayerNorm thay BiasNorm 4,97; bỏ bypass 4,86. Ta đang dùng Adam và Swish.
+- Nhìn trước đã thử ba lượt, không hơn (§12.29, §12.30, §12.35). Nới chồng chậm không rẻ trên chip: mỗi khúc 16 bước đọc lại mọi trọng
+  số dù chồng ấy chỉ chạy hai khung.
