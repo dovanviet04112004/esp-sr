@@ -486,6 +486,13 @@ Cửa 3 có thể cắt mất đầu câu. Ba lượt giữ mà không lời nh�
 −12,4 so với −9,7 tới −11,8. Chúng là tiếng động, nhãn lời nhắc sai, nên `split.board.noise` bỏ chúng khỏi tập học. Câu thật mỗi phiên: 10, 11, 11, 11, 11, 10, 9, 10, 11, 11. Chấm giữa mười lời nhắc của các phiên, mạng cuối của run
 v3 nghe 36 trên 41 câu "tắt" thành "bật" cùng vật.
 
+**Tên `<phiên>#<lượt>` chỉ đúng với chuỗi đã đánh số nó (16/12).** Cùng mười phiên qua chuỗi của S31 (UL-UNAS không sàn,
+`SRPIPE_NS=ulunas SRPIPE_NS_FLOOR_DB=-128 SRPIPE_CHIP=esp32s31`), mỗi phiên chạy một mình từ đầu: 113 lượt thay vì 128. So theo thời
+điểm, 15 lượt chỉ có ở chuỗi S3 gồm cả ba tiếng động trên; 113 lượt còn lại đều trùng một lượt của S3. Vì số lượt ít đi, `010#7` và
+`010#10` trỏ vào hai câu "mở quạt" thật, còn `009#12` không tồn tại nên `board_units` từ chối. `split.board.noise` của mọi lượt học
+trên chuỗi ấy là `[]`: giữ đủ 110 lượt, đều là câu thật. `eval.board.left_out_utterances` (`20261007_home_008#0`) là cùng một câu ở cả
+hai chuỗi.
+
 ## 12. Âm tiết đầu của lệnh: mạng nguội ở đầu cửa sổ, cao độ, mức và màu (05/10)
 
 Chung cho mục này: B1 là run `20261005_e1a544b-dirty_742d86` ở bước 44 000 (bề rộng 160, 80 dải). Các mạng thử học từ
