@@ -7,6 +7,7 @@ train:
   final_learning_rate: 3.0e-4
   warmup_steps: 500
   constraints: {use: true}
+  skips: {use: true}               # without them every attention closes on single frames by step 2000
 model:
   mixer: zipformer
   pitch_every_layer: true

@@ -34,7 +34,7 @@ from srpipe.generated import grid, listen
 from srpipe.tasks.command import ctc
 from srpipe.tasks.command import eval as gate
 from srpipe.tasks.command.ctc import data as built
-from srpipe.tasks.command.ctc.model import constraints, encoder
+from srpipe.tasks.command.ctc.model import constraints, encoder, skips
 from srpipe.tasks.command.ctc.postproc.ctc_score import BLANK
 from srpipe.tasks.command.rnnt.model import transducer
 from srpipe.tasks.wake.data import read_units
@@ -538,11 +538,12 @@ def evaluate(
     """Mean CTC loss of val and the unit error rate of the best path over every val sentence, and the root mean square
     of the loudest real frame of any layer's stream with that layer, counted through the stacks; with a transducer,
     also its mean RNN-T loss per unit, its lattice built at most cells cells at a time, and the unit error rate of its
-    greedy path. The held feature columns stay at the train mean, and a lookahead reads its tail past each sentence."""
+    greedy path; with attention, the mean of the largest weight a frame gives, in the layer where it is highest. The
+    held feature columns stay at the train mean, and a lookahead reads its tail past each sentence."""
     mean, std = stats
     stride, rates = net.front.hop_stride, encoder.layer_rates(net)
     losses, rnnt_losses, errors, rnnt_errors, total, peaks = [], [], 0, 0, 0, []
-    with torch.no_grad(), encoder.streams_kept(net) as kept:
+    with torch.no_grad(), encoder.streams_kept(net) as kept, skips.peaks_kept(net) as closed:
         for k in range(0, len(data.first), VAL_BATCH):
             picks = np.arange(k, min(k + VAL_BATCH, len(data.first)))
             x, hops, units = batch_of(data, picks, net.chunk_multiple)
@@ -571,6 +572,8 @@ def evaluate(
     row |= {"stream_rms_max": float(loudest.max()), "stream_layer": int(loudest.argmax())}
     if net.transducer is not None:
         row |= {"rnnt_loss": sum(rnnt_losses) / len(data.first), "rnnt_unit_error_rate": rnnt_errors / total}
+    if closed:
+        row |= {"attention_peak": float(torch.stack(closed).reshape(len(peaks), -1).mean(0).max())}
     return row
 
 
@@ -701,11 +704,12 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
             frames = frames_of(hops, net.front.hop_stride)
             step_loss, step_penalty = 0.0, 0.0
             optimiser.zero_grad()
-            for rows in parts_of(hops, spec.get("parts", 1)):
+            for part, rows in enumerate(parts_of(hops, spec.get("parts", 1))):
                 width = -(-(int(hops[rows].max()) + tail) // net.chunk_multiple) * net.chunk_multiple
                 mine = torch.from_numpy(x[rows, :width]).to(device)
                 held_by = constraints.constrained(net, spec.get("constraints"), step, spec["seed"])
-                with encoder.streams_kept(net) as kept, held_by:
+                left_out = skips.skipping(net, spec.get("skips"), step, spec["seed"], part)
+                with encoder.streams_kept(net) as kept, held_by, left_out:
                     loss = loss_of(net, cfg, mine, frames[rows], [units[r] for r in rows])
                 penalty = torch.zeros((), device=device)
                 if "stream" in spec:

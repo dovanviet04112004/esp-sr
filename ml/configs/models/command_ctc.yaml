@@ -71,6 +71,16 @@ train:                             # python -m srpipe.tasks.command.ctc.train (E
       attention: {uneven: [7.5, 22.5]}
       normed: {positive: [0.45, 0.55], magnitude: [0.2, 4.0]}   # a layer's stream, ahead of its norm
       layer: {uneven: [4.0, 12.0], positive: [0.45, 0.55], magnitude: [0.1, 4.0]}   # what a layer gives
+  skips:                           # what Zipformer leaves out at random, most of it at the start (KEHOACH 3.12)
+    use: false
+    rates:                         # each a line through [step, rate] points, flat outside them
+      weights: [[0, 0.3], [20000, 0.1]]                   # of the attention's weights, the rest raised to make up
+      even: [[0, 0.25], [4000, 0.025], [16000, 0.0]]      # of the steps, a layer's gated attention reading every frame alike
+      places: [[0, 0.5], [4000, 0.0]]                     # of the steps, a layer's attention blind to distance
+      attention: [[0, 0.2], [4000, 0.05], [16000, 0.0]]   # of the sentences, the three attentions of a layer
+      conv: [[0, 0.2], [4000, 0.05], [16000, 0.0]]        # and each convolution block
+      ff2: [[0, 0.1], [4000, 0.01], [16000, 0.0]]         # and the second feedforward, and the third
+      ff3: [[0, 0.1], [4000, 0.01], [16000, 0.0]]
   masks: {bands: 2, band_share: 0.2, hops: 4, hop_width: 15}   # SpecAugment: masks a sentence, each up to this wide; bands as a share of the mel bands
   augment:                         # every draw new each time a sentence is batched, ahead of the masks (KEHOACH 3.12)
     tempo: [0.8, 1.6]              # said this many times as fast, pitch kept, log-uniform: train's 90th 4.9 syllables/s to 7.8
