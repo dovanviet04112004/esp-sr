@@ -436,7 +436,7 @@ def test_the_folded_blends_give_what_the_net_gives_and_leave_it_as_it_was(
 ) -> None:
     """Each bypass and combine drawn away from its 0.5 start, where b and 1 - b would swap unseen."""
     cfg = load_yaml(ctc.CONFIG)
-    cfg["model"] |= {"pitch_every_layer": every_layer, "norm": norm, "blend": blend}
+    cfg["model"] |= {"pitch_every_layer": every_layer, "norm": norm, "blend": blend, "mid_bypass": every_layer}
     torch.manual_seed(0)
     model = pitch_learnt(probe.draw_norm_scales(encoder.build(cfg), *cfg["probe"]["norm_scale"])).eval()
     x = torch.randn(1, DIMS, 64)

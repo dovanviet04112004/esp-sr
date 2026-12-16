@@ -99,6 +99,8 @@ model:                             # MultiNet7's encoder frame (ADR-0013), widen
   bypass_init: 0.5                 # scalar: share of a layer's or a stack's output over its input at the start
   blend_floor: {start: 0.9, end: 0.2, steps: 8000}   # channel: every share starts at start, the least it may be falls to end
   downsampling: mean               # a stack's run of frames as one: their mean, or learnt, weights of the run as Zipformer learns them
+  chunk_lookahead: false           # true: every convolution block also reads the frames after each within its chunk (KEHOACH 3.12)
+  mid_bypass: false                # true: a layer's stream blends back into its input after the second feedforward too
   residual_init: 1.0               # what each block of a layer adds back starts at this share of its usual size
 rnnt:                              # the rnnt track (KEHOACH 3.12, ADR-0016): MultiNet7's predictor and joiner on the encoder
   width: 384                       # predictor and joiner, as MultiNet7's weights read

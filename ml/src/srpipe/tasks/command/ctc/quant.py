@@ -115,11 +115,6 @@ class CopiedFront(nn.Module):
         return f.proj(torch.cat([mel, self.pitched(x)], dim=1))
 
 
-def kept(share: torch.Tensor) -> nn.Parameter:
-    """What a blend multiplies its input by: one number, or a column of one a channel."""
-    return nn.Parameter(share if share.numel() == 1 else share[:, None])
-
-
 class FoldedLayer(nn.Module):
     """encoder.Layer whose bypass x + (y - x)·b runs as keep·x + y, keep = gain·(1 - b) and b·gain folded into the
     scale of its last norm, a number a channel when b or gain is: the same sum, rounded twice in int8 where Sub, Mul
@@ -130,7 +125,7 @@ class FoldedLayer(nn.Module):
         self.layer = layer
         share = layer.bypass.detach()
         layer.norm.fold(share * gain)
-        self.keep = kept(gain * (1 - share))
+        self.keep = nn.Parameter(encoder.along_channels(gain * (1 - share)))
 
     def forward(self, x: torch.Tensor, pitched: torch.Tensor | None = None) -> torch.Tensor:
         x, y = self.layer.inner(x, pitched)
@@ -145,7 +140,7 @@ class FoldedStack(nn.Module):
         c, last = stack.combine.detach(), len(stack.layers) - 1
         gains = [c if k == last else torch.ones_like(c) for k in range(len(stack.layers))]
         stack.layers = nn.Sequential(*(FoldedLayer(layer, g) for layer, g in zip(stack.layers, gains, strict=True)))
-        self.stack, self.keep = stack, kept(1 - c)
+        self.stack, self.keep = stack, nn.Parameter(encoder.along_channels(1 - c))
 
     def forward(self, x: torch.Tensor, pitched: torch.Tensor | None = None) -> torch.Tensor:
         return x * self.keep + self.stack.inner(x, pitched)

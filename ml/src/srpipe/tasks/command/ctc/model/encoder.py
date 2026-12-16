@@ -1,10 +1,9 @@
 """The ctc net of command (KEHOACH 3.12, ADR-0013): MultiNet7's encoder frame over log-mel and pitch, CTC logits out.
 
-Convolutions pad the past only; pools and repeats stay inside a chunk whose hops are a multiple of chunk_multiple, so
-the outputs of a chunk never read a later chunk and esp-dl streams the net a chunk at a time, a StreamingCache ahead
-of each convolution (srpipe.compress.quant.ptq_espdl). The one exception is the lookahead ahead of the CTC head, which
-reads frames ahead and so streams as a causal convolution whose output comes that many frames late.
-"""
+Convolutions pad the past only; pools, repeats and whatever reads ahead stay inside a chunk, whose hops are a multiple
+of chunk_multiple, so a chunk's outputs never read a later one and esp-dl streams the net a chunk at a time, a cache
+ahead of what reads the past (srpipe.compress.quant.export_espdl). The one exception, the lookahead ahead of the CTC
+head, streams as a causal convolution whose output comes that many frames late."""
 
 from __future__ import annotations
 
@@ -44,9 +43,19 @@ def activated(x: Tensor, kind: str, side: str) -> Tensor:
     return swoosh(x, side) if kind == "swoosh" else functional.silu(x)
 
 
+def along_channels(share: Tensor) -> Tensor:
+    """One number as it is, one a channel as a column a map (batch, channels, frames) multiplies by."""
+    return share if share.numel() == 1 else share[:, None]
+
+
 def blended(x: Tensor, y: Tensor, share: Tensor) -> Tensor:
     """x moved to y by share, one number or one a channel."""
-    return x + (y - x) * (share if share.numel() == 1 else share[:, None])
+    return x + (y - x) * along_channels(share)
+
+
+def weighed_sum(x: Tensor, y: Tensor, share: Tensor) -> Tensor:
+    """What blended gives, as two products and a sum: int8 rounds it less where no norm's scale can take share."""
+    return x * along_channels(1 - share) + y * along_channels(share)
 
 
 class CausalConv(nn.Module):
@@ -75,20 +84,42 @@ class FeedForward(nn.Module):
         return self.down(activated(self.up(x), self.activation, "l"))
 
 
+class ChunkAhead(nn.Module):
+    """What a convolution block adds of each frame and the frames after it in its chunk of frames, a depthwise
+    convolution that the chunk's end cuts off, times one number a channel and place in the chunk: Zipformer's
+    chunk-wise convolution, which waits for nothing as the chip runs a chunk once it has it whole (KEHOACH 3.12).
+    Written so that esp_ppq_patches.chunk_convolutions finds it in the exported graph."""
+
+    def __init__(self, width: int, frames: int) -> None:
+        super().__init__()
+        self.width, self.frames = width, frames
+        self.conv = nn.Conv1d(width, width, frames, groups=width)
+        self.places = nn.Parameter(torch.zeros(width, frames))
+
+    def forward(self, x: Tensor) -> Tensor:
+        chunks = x.reshape(x.shape[0], self.width, -1, self.frames).transpose(1, 2)
+        ahead = functional.pad(chunks.reshape(-1, self.width, self.frames), (0, self.frames - 1))
+        ahead = self.conv(ahead) * (1 + self.places)
+        return ahead.reshape(x.shape[0], -1, self.width, self.frames).transpose(1, 2).reshape(x.shape)
+
+
 class LiGlu(nn.Module):
     """MultiNet7's gated convolution: filter times sigmoid(gate) from one projection, then a causal depthwise
-    convolution and a projection."""
+    convolution, with what ahead adds to it when given, and a projection."""
 
-    def __init__(self, width: int, kernel: int, activation: str = "swish") -> None:
+    def __init__(self, width: int, kernel: int, activation: str = "swish", ahead: ChunkAhead | None = None) -> None:
         super().__init__()
         self.activation = activation
         self.gate_filter = nn.Conv1d(width, 2 * width, 1)
         self.depthwise = CausalConv(width, width, kernel, groups=width)
+        self.ahead = ahead
         self.out = nn.Conv1d(width, width, 1)
 
     def forward(self, x: Tensor) -> Tensor:
         gate, filtered = self.gate_filter(x).chunk(2, dim=1)
-        return self.out(activated(self.depthwise(filtered * torch.sigmoid(gate)), self.activation, "r"))
+        gated = filtered * torch.sigmoid(gate)
+        mixed = self.depthwise(gated) if self.ahead is None else self.depthwise(gated) + self.ahead(gated)
+        return self.out(activated(mixed, self.activation, "r"))
 
 
 class Mixer(nn.Module):
@@ -181,7 +212,8 @@ class Layer(nn.Module):
     """Three feedforwards, the mixer and two LiGLU blocks, each added back, a norm, then a bypass to the input; with
     n_pitch, the pitch dims at the layer's frame rate projected and added to its input first, the projection zero so
     that the layer begins as it would without them. bypass holds the share of the norm's output a layer starts with, as
-    many numbers as share it: one, or one a channel."""
+    many numbers as share it: one, or one a channel; mid_bypass another ahead of the last mixing, of the stream. With
+    chunk_frames, the frames of a chunk at the layer's rate, its convolutions read ahead within one."""
 
     def __init__(
         self,
@@ -194,13 +226,19 @@ class Layer(nn.Module):
         n_pitch: int = 0,
         activation: str = "swish",
         norm: str = "rms",
+        mid_bypass: bool = False,
+        chunk_frames: int = 0,
     ) -> None:
         super().__init__()
         self.ff1, self.ff2, self.ff3 = (FeedForward(width, ff_width, activation) for _ in range(3))
         self.mixer = mixer
-        self.conv1, self.conv2 = LiGlu(width, kernel, activation), LiGlu(width, kernel, activation)
+        self.conv1, self.conv2 = (
+            LiGlu(width, kernel, activation, ChunkAhead(width, chunk_frames) if chunk_frames else None)
+            for _ in range(2)
+        )
         self.norm = NORMS[norm](width, eps)
         self.bypass = nn.Parameter(bypass.clone())
+        self.mid_bypass = nn.Parameter(bypass.clone()) if mid_bypass else None
         self.pitch = nn.Conv1d(n_pitch, width, 1) if n_pitch else None
         if self.pitch is not None:
             nn.init.zeros_(self.pitch.weight)
@@ -222,6 +260,8 @@ class Layer(nn.Module):
         y = y + self.mixer(y)
         y = y + self.conv1(y)
         y = y + self.ff2(y)
+        if self.mid_bypass is not None:
+            y = weighed_sum(x, y, self.mid_bypass)
         y = y + self.conv2(y)
         return x, self.norm(y + self.ff3(y))
 
@@ -451,8 +491,8 @@ def shares_of(cfg: dict) -> Tensor:
 
 
 def blends(net: nn.Module) -> list[nn.Parameter]:
-    """Every bypass and combine of a net."""
-    return [p for name, p in net.named_parameters() if name.rpartition(".")[2] in ("bypass", "combine")]
+    """Every bypass, mid_bypass and combine of a net."""
+    return [p for name, p in net.named_parameters() if name.rpartition(".")[2] in ("bypass", "mid_bypass", "combine")]
 
 
 def blend_floor(cfg: dict, step: int) -> float | None:
@@ -480,6 +520,8 @@ def layer(cfg: dict, kernel: int, rate: int = 1) -> Layer:
         n_pitch,
         activation_of(cfg),
         norm_of(cfg),
+        bool(m.get("mid_bypass")),
+        cfg["chunk_hops"] // math.prod(m["front"]["hop_strides"]) // rate if m.get("chunk_lookahead") else 0,
     )
     with torch.no_grad():
         for p in (p for end in one.added_back() for p in end.parameters()):
@@ -509,4 +551,6 @@ def build(cfg: dict) -> CtcNet:
     net = CtcNet(front, stacks, m["width"], n_classes(), rnnt, lookahead, bool(m.get("pitch_every_layer")))
     if cfg["chunk_hops"] % net.chunk_multiple:
         raise ValueError(f"chunk_hops {cfg['chunk_hops']} is not a multiple of {net.chunk_multiple}")
+    if m.get("chunk_lookahead"):
+        net.chunk_multiple = cfg["chunk_hops"]
     return net

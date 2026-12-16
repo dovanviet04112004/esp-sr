@@ -233,6 +233,7 @@ def test_negative_control_attention_without_its_mask_reads_a_later_chunk(cfg) ->
 
 
 ZIPFORMER = {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt", "residual_init": 0.1}
+ZIPFORMER |= {"chunk_lookahead": True, "mid_bypass": True}
 
 
 def test_swoosh_is_the_curve_zipformer_gives() -> None:
@@ -275,8 +276,52 @@ def test_the_zipformer_net_never_reads_a_later_chunk_and_blends_by_channel(cfg) 
     x = torch.randn(1, encoder.n_dims(cfg), 4 * cfg["chunk_hops"])
     assert worst_prefix_gap(net, x, cfg["chunk_hops"]) < 1e-5
     blends = encoder.blends(net)
-    assert len(blends) == len(net.stacks) + sum(len(s.layers) for s in net.stacks)
+    assert len(blends) == len(net.stacks) + 2 * sum(len(s.layers) for s in net.stacks)
     assert all(b.shape == (cfg["model"]["width"],) and bool((b == 0.9).all()) for b in blends)
+
+
+def test_a_frame_reads_ahead_to_the_end_of_its_chunk_and_no_further() -> None:
+    torch.manual_seed(3)
+    ahead, x = encoder.ChunkAhead(3, 4), torch.randn(2, 3, 12)
+    with torch.no_grad():
+        ahead.places.normal_()
+        got, want = ahead(x), torch.zeros_like(x)
+        for k in range(12):
+            left = x[:, :, k : (k // 4 + 1) * 4]
+            summed = (left * ahead.conv.weight[:, 0, : left.shape[2]]).sum(2) + ahead.conv.bias
+            want[:, :, k] = summed * (1 + ahead.places[:, k % 4])
+    torch.testing.assert_close(got, want)
+
+
+def test_a_net_that_reads_ahead_in_a_chunk_pads_to_whole_chunks_and_sees_the_frames_after_each(cfg) -> None:
+    plain = encoder.build(cfg)
+    cfg["model"]["chunk_lookahead"] = True
+    torch.manual_seed(2)
+    net = encoder.build(cfg).eval()
+    assert plain.chunk_multiple < cfg["chunk_hops"] == net.chunk_multiple
+    frames = [layer.conv1.ahead.frames for stack in net.stacks for layer in stack.layers]
+    assert frames == [8 // stack.rate for stack in net.stacks for _ in stack.layers]
+    x = torch.randn(1, encoder.n_dims(cfg), 2 * cfg["chunk_hops"])
+    later = x.clone()
+    later[..., cfg["chunk_hops"] - 2 : cfg["chunk_hops"]] += 1.0
+    with torch.no_grad():
+        moved = (net(later) - net(x)).abs().amax((0, 1))
+    assert float(moved[0]) > 1e-3
+
+
+def test_a_layers_stream_blends_back_into_its_input_midway(cfg) -> None:
+    """With a share of zero the blocks ahead of the middle are passed by; with one the layer is as without it."""
+    cfg["model"]["mid_bypass"] = True
+    torch.manual_seed(5)
+    layer, x = encoder.layer(cfg, 9).eval(), torch.randn(1, cfg["model"]["width"], 12)
+    with torch.no_grad():
+        layer.mid_bypass.fill_(1.0)
+        whole = layer.inner(x)[1]
+        layer.mid_bypass.fill_(0.0)
+        y = x + layer.conv2(x)
+        torch.testing.assert_close(layer.inner(x)[1], layer.norm(y + layer.ff3(y)))
+        layer.mid_bypass = None
+        torch.testing.assert_close(layer.inner(x)[1], whole)
 
 
 def test_a_run_of_frames_weighs_alike_until_its_weights_learn_another_sum(cfg) -> None:
