@@ -2300,3 +2300,36 @@ của run sản phẩm `20261007_439d763-dirty_f438bd` và run B `20261202_047be
   bỏ Balancer 4,97, bỏ cả hai 5,07. Ta đang dùng Adam và Swish, không Whitener, không Balancer.
 - Nhìn trước đã thử ba lượt, không hơn (§12.29, §12.30, §12.35). Nới chồng chậm không rẻ trên chip: mỗi khúc 16 bước đọc lại mọi trọng
   số dù chồng ấy chỉ chạy hai khung.
+
+## 21. Lượt gộp không vào học: chú ý chụm vào một khung (16/12)
+
+Hai lượt đầu của công thức gộp (KẾ HOẠCH §3.12) trên `v9_esp32s31_ulunas`, cùng split, seed và lịch cosine 40 000 bước, dừng sau bước
+2 000. Cả hai chưa có phần bỏ ngẫu nhiên của Zipformer.
+
+| `val` ở bước 2 000 | Tốc độ học | Lỗi đơn vị | CTC | RNN-T |
+|---|---|---|---|---|
+| S31-T16 `20261216_4673669_9926f2`, Adam | 0,001 | 0,705 | 2,33 | 1,42 |
+| G1, G2, B, sản phẩm, Adam | 0,001 | 0,732–0,854 | 2,63–2,78 | 1,72–1,78 |
+| gộp, `20261216_73216c3_d6e761_2` | 0,03 | 0,947 | 3,05 | 1,86 |
+| gộp, `20261216_41e329c_af430e` | 0,045 | 1,000 | 3,56 | 2,11 |
+
+Đọc trọng số lúc dừng bằng script chẩn đoán trên tám câu VIVOS: trung bình trọng số chú ý lớn nhất của mỗi khung, và độ khuếch đại của
+lớp, tức cỡ gradient ở lối vào chia cỡ ở lối ra với gradient ngẫu nhiên.
+
+| Lớp, từ dưới lên | 0,045: chú ý lớn nhất | khuếch đại | 0,03: chú ý lớn nhất | khuếch đại | S31-T16, bước 40 000: khuếch đại |
+|---|---|---|---|---|---|
+| 1 | 0,97 | 66,5 | 0,67 | 12,8 | 1,0 |
+| 2 | 0,98 | 9,8 | 0,93 | 1,0 | 0,7 |
+| 3 | 0,99 | 19,5 | 0,85 | 1,1 | 1,0 |
+| 4 | 0,96 | 2,4 | 0,82 | 0,9 | 1,2 |
+| 5 | 0,86 | 3,2 | 0,32 | 1,0 | 0,6 |
+| 6 | 0,77 | 1,3 | 0,31 | 0,9 | 1,4 |
+
+- Ở 0,045, chú ý của mọi lớp chụm vào một khung. Tắt khối phi tuyến thì lớp 1 bớt từ 66,5 xuống 34,3, lớp 3 từ 19,5 xuống 6,6. Gradient
+  từ lối ra lớp 6 tới lối ra lớp 1 lớn lên ~7 500 lần, và cỡ gradient của cả mạng là hàng nghìn, so với 0,06–0,19 ở 0,03.
+- Ở 0,03 gradient còn đều qua các lớp, nhưng bốn lớp dưới cũng đang chụm khi lỗi đơn vị mới xuống 0,947.
+- Mã của tác giả chặn chuyện này bằng dropout trên trọng số chú ý, bước chú ý đều, bỏ điểm vị trí và bỏ ngẫu nhiên từng khối, mạnh nhất ở
+  4 000 bước đầu. Công thức gộp từng để cả nhóm ra ngoài vì coi chúng là mẹo chống học vẹt.
+- Phép thử học thuộc 120 bước trước đó không thấy: ở bước 120 tốc độ học mới lên một phần tư.
+- Mạng cũ với Adam cũng im tới quá bước 600 (lỗi đơn vị 0,999 trên 256 câu `val`), nên lỗi gần 1 trong nghìn bước đầu là bình thường; số
+  nên nhìn sớm là chú ý lớn nhất và cỡ gradient.

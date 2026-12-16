@@ -1907,7 +1907,7 @@ phải thắng trước, và khi ấy op chạy dòng của nó, với cache cá
 
 **Lượt gộp theo Zipformer đầy đủ** (chủ repo 16/12: gộp hết vào một lượt, không thử riêng từng phần). MultiNet7 là
 Zipformer thu nhỏ và bỏ lại vài phần mà bài báo đo là có lợi (`measurements/command.md` §20). Một lượt học từ đầu mang
-cả mười phần dưới đây, trên cùng split, seed, số bước, bề rộng và số lớp với lượt S31-T16. Công thức nằm ở
+cả mười một phần dưới đây, trên cùng split, seed, số bước, bề rộng và số lớp với lượt S31-T16. Công thức nằm ở
 `configs/models/command_ctc_zipformer.yaml`, chồng lên `command_ctc.yaml` bằng `SET="recipe=zipformer …"`. Giá trị
 mặc định của mọi khoá là cách cũ: run cũ đọc, lượng tử và học tiếp như trước.
 
@@ -1923,6 +1923,7 @@ mặc định của mọi khoá là cách cũ: run cũ đọc, lượng tử và
 | Bypass giữa lớp | `model.mid_bypass: true` | sau feedforward thứ hai, dòng của lớp trộn lại với lối vào theo hệ số mỗi kênh, cùng sàn với bypass cuối lớp | hai `Mul`, một `Add` mỗi lớp |
 | Khối bắt đầu nhỏ | `model.residual_init` 0,1 | phép chiếu cuối của mỗi khối khởi tạo ở một phần mười cỡ thường, nên lúc đầu lớp gần như chép lối vào | không đổi |
 | Whitener, Balancer | `train.constraints.use: true` | chỉ cộng một số hạng vào gradient của activation: Whitener kéo các trị riêng của hiệp phương sai giữa các kênh lại gần nhau khi chúng lệch quá ngưỡng; Balancer giữ phần giá trị dương và cỡ trung bình của mỗi kênh trong khoảng. Chỗ đặt và ngưỡng ở bảng `train.constraints.places`, theo mã của tác giả | không có gì: lối ra của mạng không đổi |
+| Bỏ ngẫu nhiên lúc học | `train.skips.use: true` | trọng số chú ý bỏ 30% ở bước đầu, xuống 10% ở bước 20 000; một phần tư số bước khối phi tuyến nhìn đều mọi khung, nửa số bước bỏ điểm vị trí, xuống 0 ở bước 4 000–16 000; từng câu bỏ qua cả ba khối chú ý hay một khối tích chập (20%), feedforward hai, ba (10%), xuống 0 ở bước 16 000. Thiếu nó thì chú ý của mọi lớp chụm vào một khung từ trước khi mạng nhận ra âm nào, và lớp khuếch đại gradient (`measurements/command.md` §21) | không có gì |
 
 Phần chip ước 🔬 từ ~122 lên 155–160 ms mỗi khúc 256 ms ở S3: ~25 ms đọc và nhân thêm trọng số của attention, ~8 ms cho hai op
 của nó bằng C++ thuần, 3–5 ms cho BiasNorm, nhìn trước trong khúc và bypass giữa lớp. Bộ đệm khoá và giá trị ~65 KB PSRAM.
@@ -1932,14 +1933,17 @@ mới chỉ chạy trên firmware có op ấy, nên bản phát hành đầu ti�
 
 Để ngoài lượt này:
 - CR-CTC: mạng không học vẹt (`measurements/command.md` §20), và nó tốn gấp đôi giờ học.
-- Bỏ ngẫu nhiên của Zipformer (dropout, bỏ khối, bỏ lớp): để chống học vẹt, cùng lý do trên.
+- Bỏ cả lớp và dropout trên kênh của feedforward: để chống học vẹt ở mạng mười chín lớp trở lên học hàng trăm nghìn bước; mạng này sáu
+  lớp, 40 000 bước, không học vẹt.
 - Nhìn trước quá khúc: một lớp 12 khung trước đầu CTC (`model.lookahead_frames`) đã thử ba lần, lỗi đơn vị `val` giảm
   1,5–2% mà Cửa 3 không hơn (`measurements/command.md` §12.29, §12.30, §12.35).
 
 Lô dài nhất của mạng này giữ ~2,4 GB cho lượt lan ngược (mạng của S31-T16: ~1,4 GB), quá cỡ GPU 4 GB, nên mỗi bước chia 32
 câu làm hai nửa theo độ dài (`train.parts`), chạy lần lượt rồi cộng gradient: cùng lô, cùng phép học.
 
-Tốc độ học của ScaledAdam chọn trước bằng vài lượt 2 000 bước cùng seed, theo lỗi đơn vị `val`. Lượt gộp thắng theo luật
+Tốc độ học 0,03: 0,045 của tác giả dùng với lô nhiều giây tiếng hơn vài lần, ở lô 32 câu này nó làm gradient nổ (§21 của file đo).
+`attention_peak` ở mỗi lần chấm `val`, trung bình trọng số lớn nhất của mỗi khung ở lớp chụm nhất, báo sớm chú ý đang mở hay đã chụm:
+gần 1 là chụm. Lượt gộp thắng theo luật
 của đợt sàng ở trên với lượt S31-T16 làm mốc, rồi mới lượng tử và vào bản phát hành; thua thì S31 giữ run của S31-T16.
 
 Cỡ chọn theo chất lượng: rộng hơn hay sâu hơn MultiNet7 (bề rộng 128, feedforward 256, khoảng 2,1 MB int8 🔬) khi µs đo
@@ -3842,10 +3846,10 @@ ml/
 │   │   │   │                          #   srpipe/tts và core/phrases.py vào interim/command/synth_{pilot,pos,neg}/
 │   │   │   ├── kws/{model/, data.py, train.py, quant.py, postproc/}   # DS-CNN; data.py dựng split command_kws/v<n>
 │   │   │   │                          #   và đặc trưng processed/command_kws/; postproc/ ★ softmax và luật từ chối
-│   │   │   ├── ctc/{data.py, model/{encoder.py, attention.py, constraints.py}, train.py, quant.py, qat.py, probe.py,
+│   │   │   ├── ctc/{data.py, model/{encoder.py, attention.py, constraints.py, skips.py}, train.py, quant.py, qat.py, probe.py,
 │   │   │   │        tone_flip.py, watch.py, postproc/ctc_score.py ★}
 │   │   │   │                          # phần chung của ctc và rnnt cộng phần giải CTC: encoder kiểu MultiNet7,
-│   │   │   │                          #   lượt học RNN-T cộng CTC, constraints.py chỗ đặt Whitener và Balancer
+│   │   │   │                          #   lượt học RNN-T cộng CTC, constraints.py chỗ đặt Whitener và Balancer, skips.py phần bỏ ngẫu nhiên lúc học
 │   │   │   │                          #   của §3.12 trong mạng lúc học; data.py dựng split command/v<n>, bỏ lệnh chưa
 │   │   │   │                          #   học khỏi tập học (§1.3); quant.py dựng thang §3.14, lệnh con ptq, int16,
 │   │   │   │                          #   qat; qat.py vòng học CTC của bậc 4; probe.py bản dò board E11-T12;
