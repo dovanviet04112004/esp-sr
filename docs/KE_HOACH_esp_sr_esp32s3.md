@@ -1917,6 +1917,9 @@ mới chỉ chạy trên firmware có op ấy, nên bản phát hành đầu ti�
 - Nhìn trước quá khúc: một lớp 12 khung trước đầu CTC (`model.lookahead_frames`) đã thử ba lần, lỗi đơn vị `val` giảm
   1,5–2% mà Cửa 3 không hơn (`measurements/command.md` §12.29, §12.30, §12.35).
 
+Lô dài nhất của mạng này giữ ~2,4 GB cho lượt lan ngược (mạng của S31-T16: ~1,4 GB), quá cỡ GPU 4 GB, nên mỗi bước chia 32
+câu làm hai nửa theo độ dài (`train.parts`), chạy lần lượt rồi cộng gradient: cùng lô, cùng phép học.
+
 Tốc độ học của ScaledAdam chọn trước bằng vài lượt 2 000 bước cùng seed, theo lỗi đơn vị `val`. Lượt gộp thắng theo luật
 của đợt sàng ở trên với lượt S31-T16 làm mốc, rồi mới lượng tử và vào bản phát hành; thua thì S31 giữ run của S31-T16.
 

@@ -1,6 +1,7 @@
 # What Zipformer has and MultiNet7's frame leaves out, laid over command_ctc.yaml whole by SET recipe=zipformer: the
 # combined run of KEHOACH 3.12 (E11-T64). Every number the two share stays there.
 train:
+  parts: 2                         # 2.4 GiB kept for the longest batch whole, 1.4 without attention
   optimiser: scaled_adam
   learning_rate: 0.03              # picked by 2000-step runs of the whole schedule
   final_learning_rate: 3.0e-4

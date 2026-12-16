@@ -617,6 +617,11 @@ def hold(net: encoder.CtcNet, floor: float | None) -> None:
         norm.log_scale.clamp_(*encoder.BIAS_NORM_LOG_SCALE)
 
 
+def parts_of(hops: np.ndarray, parts: int) -> list[np.ndarray]:
+    """The rows of a batch in as many groups, the longest sentences together, for a step that holds one at a time."""
+    return [np.sort(rows) for rows in np.array_split(np.argsort(-hops, kind="stable"), parts)]
+
+
 def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: bool = False) -> tuple:
     """The net of the last step, the feature statistics and one row of val figures per evaluation; sets["train"] a
     Pool, sets["val"] Sentences. With run, the statistics are saved at the start and a resumed run reads them back,
@@ -694,21 +699,27 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
             x[..., held] = 0.0
             mask(x, hops, spec["masks"], n_mel, rng)
             frames = frames_of(hops, net.front.hop_stride)
-            held_by = constraints.constrained(net, spec.get("constraints"), step, spec["seed"])
-            with encoder.streams_kept(net) as kept, held_by:
-                loss = loss_of(net, cfg, torch.from_numpy(x).to(device), frames, units)
-            penalty = torch.zeros((), device=device)
-            if "stream" in spec:
-                penalty = stream_penalty(kept, stream_frames(kept, frames, rates), spec["stream"])
+            step_loss, step_penalty = 0.0, 0.0
             optimiser.zero_grad()
-            (loss + penalty).backward()
+            for rows in parts_of(hops, spec.get("parts", 1)):
+                width = -(-(int(hops[rows].max()) + tail) // net.chunk_multiple) * net.chunk_multiple
+                mine = torch.from_numpy(x[rows, :width]).to(device)
+                held_by = constraints.constrained(net, spec.get("constraints"), step, spec["seed"])
+                with encoder.streams_kept(net) as kept, held_by:
+                    loss = loss_of(net, cfg, mine, frames[rows], [units[r] for r in rows])
+                penalty = torch.zeros((), device=device)
+                if "stream" in spec:
+                    penalty = stream_penalty(kept, stream_frames(kept, frames[rows], rates), spec["stream"])
+                share = len(rows) / len(hops)
+                ((loss + penalty) * share).backward()
+                step_loss, step_penalty = step_loss + loss.item() * share, step_penalty + penalty.item() * share
             if not isinstance(optimiser, ScaledAdam):
                 torch.nn.utils.clip_grad_norm_(net.parameters(), spec["clip_norm"])
             optimiser.step()
             schedule.step()
             hold(net, encoder.blend_floor(cfg, step))
-            losses.append(loss.item())
-            penalties.append(penalty.item())
+            losses.append(step_loss)
+            penalties.append(step_penalty)
             if step % spec["eval_every"] == 0 or step == spec["steps"]:
                 net.eval()
                 row = {"step": step, "train_loss": float(np.mean(losses)), "stream_penalty": float(np.mean(penalties))}

@@ -294,6 +294,24 @@ def test_the_goal_catalogue_names_the_state_a_stopped_run_leaves() -> None:
     assert train.checkpoint(Path("run")) == Path("run") / next(g["resumes"] for g in goals if g["goal"] == "ctc-train")
 
 
+def test_a_batch_held_in_parts_learns_what_the_whole_batch_does(tmp_path: Path) -> None:
+    """The parts hold every sentence once, the longest together, and their gradients sum to the batch's."""
+    hops = np.array([30, 70, 10, 50, 40])
+    parts = train.parts_of(hops, 2)
+    assert [rows.tolist() for rows in parts] == [[1, 3, 4], [0, 2]]
+    assert train.parts_of(hops, 1)[0].tolist() == [0, 1, 2, 3, 4]
+    cfg = load_yaml(ctc.CONFIG)
+    cfg["train"] |= {"batch": 4, "steps": 2, "eval_every": 1}
+    nets = []
+    for parts in (1, 2):
+        cfg["train"]["parts"] = parts
+        nets.append(train.train(cfg, ringed_sets(tmp_path / str(parts), 4), "cpu")[::2])
+    (whole, plain), (split, halved) = nets
+    assert [row["train_loss"] for row in halved] == pytest.approx([row["train_loss"] for row in plain], rel=1e-4)
+    for name, value in whole.state_dict().items():
+        torch.testing.assert_close(split.state_dict()[name], value, rtol=1e-2, atol=2e-5)
+
+
 def test_ctrl_c_pauses_after_the_step_under_way_and_the_resumed_run_ends_as_an_unbroken_one(
     tmp_path: Path, monkeypatch
 ) -> None:
