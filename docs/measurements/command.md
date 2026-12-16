@@ -2328,8 +2328,7 @@ lớp, tức cỡ gradient ở lối vào chia cỡ ở lối ra với gradient 
 - Ở 0,045, chú ý của mọi lớp chụm vào một khung. Tắt khối phi tuyến thì lớp 1 bớt từ 66,5 xuống 34,3, lớp 3 từ 19,5 xuống 6,6. Gradient
   từ lối ra lớp 6 tới lối ra lớp 1 lớn lên ~7 500 lần, và cỡ gradient của cả mạng là hàng nghìn, so với 0,06–0,19 ở 0,03.
 - Ở 0,03 gradient còn đều qua các lớp, nhưng bốn lớp dưới cũng đang chụm khi lỗi đơn vị mới xuống 0,947.
-- Mã của tác giả chặn chuyện này bằng dropout trên trọng số chú ý, bước chú ý đều, bỏ điểm vị trí và bỏ ngẫu nhiên từng khối, mạnh nhất ở
-  4 000 bước đầu. Công thức gộp từng để cả nhóm ra ngoài vì coi chúng là mẹo chống học vẹt.
+- Mã của tác giả chặn chuyện này bằng bước chú ý đều, bỏ điểm vị trí và bỏ ngẫu nhiên từng khối, mạnh nhất ở 4 000 bước đầu. Công thức gộp từng để cả nhóm ra ngoài vì coi chúng là mẹo chống học vẹt.
 - Phép thử học thuộc 120 bước trước đó không thấy: ở bước 120 tốc độ học mới lên một phần tư.
 - Mạng cũ với Adam cũng im tới quá bước 600 (lỗi đơn vị 0,999 trên 256 câu `val`), nên lỗi gần 1 trong nghìn bước đầu là bình thường; số
   nên nhìn sớm là chú ý lớn nhất và cỡ gradient.
@@ -2349,4 +2348,57 @@ Thêm phần bỏ ngẫu nhiên mà giữ tốc độ học 0,03 thì chưa đ�
   lớn lên 5,5 tới 25 lần.
 - Đối chiếu từng khối với mã gốc (`zipformer.py`, `scaling.py`, `optim.py`, `train.py` của icefall) ra năm chỗ lệch, đều đã vào công thức:
   chuẩn hoá lối ra phần đầu; tốc độ học theo cỡ lô; cỡ khởi tạo 0,05 của chú ý và tích chập; phanh điểm chú ý; các lịch lúc đầu của họ tính
-  theo lượng tiếng đã nghe nên phải dài hơn khi lô nhỏ. ScaledAdam, Swoosh, BiasNorm, Balancer, Whitener, mã vị trí khớp mã gốc.
+  theo lượng tiếng đã nghe nên phải dài hơn khi lô nhỏ. Phép tính của ScaledAdam, Swoosh, BiasNorm, Balancer, Whitener, mã vị trí khớp
+  mã gốc; chỗ đặt Balancer và Whitener thì còn thiếu ở phần đầu (§22).
+
+## 22. Lượt gộp hỏng sau bước 7 000: lối ra phần đầu thành một hằng số (16/12)
+
+Lượt `20261216_883d2d1_f760df` (năm chỗ sửa của §21, tốc độ học 0,01) vào học, rồi xấu đi từ bước 8 000. Dừng ở bước 9 533.
+
+| Bước | Lỗi lúc học | `val` CTC | RNN-T | Lỗi đơn vị | `attention_peak` | Lỗi đơn vị của S31-T16 |
+|---|---|---|---|---|---|---|
+| 2 000 | 2,45 | 2,98 | 1,79 | 0,883 | 0,25 | 0,705 |
+| 4 000 | 2,15 | 2,36 | 1,29 | 0,769 | 0,19 | 0,570 |
+| 6 000 | 1,83 | 1,87 | 1,05 | 0,584 | 0,19 | 0,512 |
+| 7 000 | 1,75 | 1,87 | 1,04 | 0,564 | 0,18 | — |
+| 8 000 | 1,77 | 2,16 | 1,22 | 0,644 | 0,19 | 0,493 |
+| 9 000 | 1,88 | 2,00 | 1,13 | 0,594 | 0,30 | — |
+
+Lối ra của phần đầu, ngay trước BiasNorm của nó, trên 24 câu học của bốn kho. Độ không đều là thước của Whitener, 1 khi mọi trị riêng
+của hiệp phương sai bằng nhau; phần đứng yên là phần công suất nằm ở trung bình theo thời gian của mỗi kênh.
+
+| Bước | RMS | Độ không đều | Phần đứng yên | RMS lối vào lớp 1 |
+|---|---|---|---|---|
+| khởi tạo | 0,028 | 55,8 | 0,54 | 2,69 |
+| 2 000 | 0,043 | 23,2 | 0,20 | 2,42 |
+| 4 000 | 0,054 | 16,2 | 0,17 | 1,39 |
+| 7 000 | 0,061 | 12,5 | 0,22 | 1,01 |
+| 8 000 | 0,554 | 46,5 | **0,94** | 3,04 |
+| 9 000 | 0,564 | 45,7 | **0,98** | 4,06 |
+| S31-T16, 8 000 | 1,170 | 11,0 | 0,25 | 1,17 |
+
+Cỡ gradient trên tám câu học, của bài học và của phanh điểm chú ý (ngưỡng 6, §21), tính riêng:
+
+| Bước | Phần đầu | Bảng khoảng cách của lớp 1 | Phép chiếu truy vấn, khoá của lớp 1 | Điểm lớp 1 ngoài ngưỡng |
+|---|---|---|---|---|
+| 4 000 | 1,41 và 0,002 | 0,05 và 0,000 | 0,38 và 0,003 | 0,0% |
+| 7 000 | 1,27 và 0,003 | 0,08 và 0,001 | 0,28 và 0,003 | 0,0% |
+| 8 000 | 1,88 và **6,0** | 0,23 và **16,9** | 0,54 và 1,8 | 14,0% |
+| 9 000 | 1,81 và **35,5** | 1,18 và **11,8** | 0,21 và **22,7** | 9,3% |
+
+- Giữa bước 7 000 và 8 000 lối ra của phần đầu phình chín lần và gần như cả công suất thành một hằng số. Hằng số ấy đi vào lớp 1 to gấp ba, làm
+  điểm chú ý của lớp vượt ngưỡng 6. Từ đó phanh lấn át bài học: ScaledAdam chia gradient cho cỡ của nó, nên phần đầu và lớp 1 học theo phanh.
+- Mã gốc giữ phần đầu bằng ba Balancer sau ba tích chập và một Whitener ngưỡng 4 (lên 8) ngay trước BiasNorm. Công thức gộp không có cái nào,
+  nên lối ra ấy ở 12–44 từ đầu tới cuối và nhỏ hơn mức 0,2 mà họ giữ trước mỗi BiasNorm.
+- Phần đầu còn khởi động quá nhỏ. Log-mel của bản dựng có trung bình −11,35, lệch chuẩn 2,80: phần đầu của tác giả đọc nó thô, của mạng này
+  đọc sau chuẩn hoá. Cỡ trung bình của kênh giữa ở ba tích chập lúc khởi tạo là 0,25, 0,06, 0,02, và tích chập thứ ba mới tới 0,10 ở bước
+  7 000: Swoosh ở cỡ ấy gần như tuyến tính. Khởi tạo to hơn 3, 5, 5 lần thì ba cỡ ấy thành 0,65, 0,58, 0,47, và độ không đều ở lối ra sáu
+  lớp xuống từ 56–58 còn 16–22 ngay từ đầu. So cỡ ở mọi chỗ của bảng `train.constraints.places` với khoảng của nó ở bước 7 000: chỉ phần đầu nằm
+  ngoài, 100% kênh của phép chiếu và 48% kênh của hai tích chập sau nhỏ hơn 0,2; các chỗ khác nhiều nhất 3%.
+- Cùng lượt soát ra ba chỗ lệch nữa. Trọng số chú ý bị bỏ ngẫu nhiên 30% trong khi mã gốc đặt 0, con số ấy là dropout của feedforward. Lịch
+  lúc đầu dài gấp 2 thay vì 2,7. Phép chiếu cao độ của mỗi lớp bắt đầu ở 0 mà ScaledAdam bước theo cỡ của tensor, nên sau 8 000 bước RMS
+  trọng số mới 0,0001 (S31-T16 lúc xong: 0,05–0,23).
+- Đã loại: phần bỏ ngẫu nhiên (160 câu `val` ở bước 7 000: CTC 1,832 khi tắt, 1,863 khi bật); vài khung bị BiasNorm khuếch đại (khung to nhất
+  chỉ hơn trung vị 1,3 lần ở bước 9 000); tốc độ học quá thấp (từ bước 2 000 tới 4 000 trọng số đi xa như của S31-T16, 0,52–0,70 so với
+  0,24–0,65 cỡ của chúng). Lỗi dư ra so với S31-T16 chia đều cho âm và thanh.
+- Trung bình trọng số của ba lần lưu 6 000, 7 000, 8 000 hạ lỗi đơn vị trên 160 câu ấy xuống 0,544; của S31-T16 ở 6 000 và 8 000 là 0,469.
