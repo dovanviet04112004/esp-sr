@@ -59,6 +59,24 @@ def test_the_whiteners_term_is_the_gradient_of_the_papers_metric_at_its_share_of
     assert torch.equal(constraints.whitened(x, grad, above, 0.01), grad)
 
 
+def test_groups_of_channels_are_whitened_each_by_itself() -> None:
+    """The metric takes each group's covariance alone, and all the groups' eigenvalues together."""
+    x, grad = drawn(6)
+    x, grad = x.double(), grad.double()
+    leaf = x.clone().requires_grad_()
+    metrics = []
+    for group in leaf.chunk(3, dim=1):
+        flat = group.transpose(1, 2).reshape(-1, 2)
+        covariance = (flat - flat.mean(0)).T @ (flat - flat.mean(0))
+        metrics.append((covariance.pow(2).sum(), covariance.diagonal().sum()))
+    squares, trace = (sum(m[k] for m in metrics) for k in (0, 1))
+    metric = squares / 6 / (trace / 6) ** 2
+    metric.backward()
+    push = leaf.grad * 0.02 * grad.norm() / leaf.grad.norm()
+    got = constraints.whitened(x, grad, float(metric.detach()) * 0.99, 0.02, groups=3)
+    torch.testing.assert_close(got, grad + push, rtol=1e-6, atol=1e-9)
+
+
 def test_an_activation_within_its_bounds_or_a_frame_without_a_gradient_is_not_pushed() -> None:
     x, grad = drawn(3)
     assert torch.equal(constraints.balanced(x, grad, ANYWHERE, ANY_SIZE, 0.04), grad)

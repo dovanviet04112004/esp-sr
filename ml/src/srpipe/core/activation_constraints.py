@@ -39,16 +39,16 @@ def balanced(
     return grad + grad.abs() * push
 
 
-def whitened(x: Tensor, grad: Tensor, most: float, strength: float) -> Tensor:
+def whitened(x: Tensor, grad: Tensor, most: float, strength: float, groups: int = 1) -> Tensor:
     """grad with the Whitener's term at the activation x (batch, channels, frames) when the eigenvalues of the
-    covariance of x's channels are more uneven than most, 1 where they are all alike: a push towards even ones, its
-    norm strength times grad's."""
+    covariance of x's channels, each group of them by itself, are more uneven than most, 1 where they are all alike: a
+    push towards even ones, its norm strength times grad's."""
     batch, channels, frames = x.shape
-    flat = x.transpose(1, 2).reshape(-1, channels)
-    centred = flat - flat.mean(0)
-    covariance = centred.T @ centred
-    squares, trace = covariance.square().sum(), covariance.diagonal().sum().clamp_min(TINY)
+    flat = x.transpose(1, 2).reshape(-1, groups, channels // groups).transpose(0, 1)
+    centred = flat - flat.mean(1, keepdim=True)
+    covariance = centred.transpose(1, 2) @ centred
+    squares, trace = covariance.square().sum(), covariance.diagonal(dim1=1, dim2=2).sum().clamp_min(TINY)
     push = centred @ covariance - centred * (squares / trace)
-    push = push.reshape(batch, frames, channels).transpose(1, 2)
+    push = push.transpose(0, 1).reshape(batch, frames, channels).transpose(1, 2)
     push = push * (strength * grad.norm() / push.norm().clamp_min(TINY))
     return torch.where(squares * channels / trace.square() > most, grad + push, grad)
