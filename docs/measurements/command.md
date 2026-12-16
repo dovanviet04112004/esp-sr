@@ -2541,6 +2541,8 @@ ESP-PPQ trên máy tính 🔬. Cùng câu `test` và cửa sổ của Cửa 3 v�
 | float | 0,307 | 201 / 206 | 181, 4 |
 | `minmax` | 0,675 | 120 / 206 | 22, 0 |
 | `percentile` | **0,317** | 200 / 206 | 178, 3 |
+| `mse` | 0,349 | 191 / 206 | 147, 3 |
+| `kl` | 0,351 | 199 / 206 | 162, 2 |
 
 Hàng `percentile`, quyết như chip, ở cùng số nhận nhầm, cạnh mạng float:
 
@@ -2550,6 +2552,18 @@ Hàng `percentile`, quyết như chip, ở cùng số nhận nhầm, cạnh mạ
 | 3 / 128 | 186, 3 | 185, 3 |
 | 10 / 128 | 187, 9 | 187, 10 |
 
+`make ctc-thresholds ROW=percentile` chọn trên `val` như chip quyết δ₁ 200, δ₂ 0, δ₃ 80 ‰. Cạnh hàng `percentile` S3 đang chạy trên board
+(`20261007_439d763-dirty_f438bd`, `int8_contract_v9`, 200 / 0 / 60), mỗi hàng trên chuỗi của chip nó:
+
+| | Lượt gộp, S31 🔬 | Sản phẩm, S3 |
+|---|---|---|
+| Lệnh `val` nhận đúng | 80,6% / 216 | 75,9% / 216 |
+| Câu `val` không phải lệnh mà nhận | 7 / 1 583 | 0 / 1 583 |
+| Lệnh ngoài bộ mà nhận | 15 / 216 | 13 / 216 |
+| Cửa 3: nhận đúng, nhận nhầm | **184 / 206, 1 / 128** | 172 / 209, 1 / 150 |
+
+- Ngưỡng chọn trên `val` ra đúng mức tốt nhất mà Cửa 3 cho ở một câu nhận nhầm, nên δ₁–δ₃ này không cần chỉnh theo Cửa 3.
+- `percentile` thắng ở mọi cột, `mse` và `kl` kém nó 0,032 và 0,034 lỗi đơn vị.
 - int8 kém float 0,010 lỗi đơn vị và một lệnh đúng nhất; ở cùng số nhận nhầm hai bên như nhau. Lỗi đơn vị của int8 vẫn thấp hơn mạng float
   của S31-T16 (0,373).
 - `minmax` hỏng vì vài khung rất lớn: đầu ra của Swoosh phần lớn cỡ 0,1 mà lớn nhất tới 7–17, có mẩu hiệu chuẩn còn lớn hơn bốn lần, nên
