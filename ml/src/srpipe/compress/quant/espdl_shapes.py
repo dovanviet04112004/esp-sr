@@ -16,7 +16,7 @@ ELEMENTWISE = {"Add", "Sub", "Mul", "Div", "Pow"}
 SAME_SHAPE = {
     "Relu", "Gelu", "Tanh", "Sigmoid", "Swish", "Sqrt", "Clip", "LUT", "Softmax", "LayerNormalization",
     "QuantizeLinear", "DequantizeLinear", "RequantizeLinear", "Identity", "SoftmaxQuant", "LayerNormS8",
-    "BiasNorm",
+    "RMSNormalization", "BiasNorm",
 }  # fmt: skip
 REDUCE = {"ReduceMean", "ReduceSum", "ReduceMax", "ReduceMin"}
 SHAPE_PARAMS_MAX = 8  # longer values are weights, never shapes or axes
@@ -108,6 +108,13 @@ def output_shape(op: str, attrs: str, shapes: list, values: list) -> list[int] |
     if op == "Concat" and None not in shapes:
         axis = attribute(attrs, "axis") % len(x)
         return [sum(s[axis] for s in shapes) if i == axis else d for i, d in enumerate(x)]
+    if op == "StreamingCache":
+        axis = attribute(attrs, "frame_axis") % len(x)
+        return [d + attribute(attrs, "window_size") - 1 if i == axis else d for i, d in enumerate(x)]
+    if op == "AveragePool":
+        kernel, pads, strides = (attribute(attrs, key) for key in ("kernel_shape", "pads", "strides"))
+        spans = [d + pads[i] + pads[i + len(kernel)] - kernel[i] for i, d in enumerate(x[1:-1])]
+        return [x[0], *(span // step + 1 for span, step in zip(spans, strides, strict=True)), x[-1]]
     if op == "Conv" and shapes[1] is not None:
         w, pads, strides = shapes[1], attribute(attrs, "pads"), attribute(attrs, "strides")
         dilations, group = attribute(attrs, "dilations"), attribute(attrs, "group")

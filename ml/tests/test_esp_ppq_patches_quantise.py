@@ -86,7 +86,9 @@ def test_conv_caches_along_time_stream_along_hops_when_a_slice_feeds_the_convolu
         HOPS,
         HOPS,
     ]
-    assert HOPS not in cached_lengths(export_info(graph, tmp_path / "as_is.espdl", [], step))
+    with pytest.raises(ValueError, match="Conv gives"):
+        export_info(graph, tmp_path / "as_is.espdl", [], step)
+    assert HOPS not in cached_lengths((tmp_path / "as_is.info").read_text())
 
 
 class NarrowSlice(nn.Module):

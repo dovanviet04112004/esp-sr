@@ -67,6 +67,27 @@ def test_a_convolution_reads_its_pads_as_onnx_orders_them_begins_then_ends() -> 
     assert problems(graph("3, 1, 2, 1")) == ["z: Add broadcasts [1, 128, 256, 12] with [1, 127, 256, 12]"]
 
 
+def test_a_streamed_step_is_followed_through_its_cache_and_a_pool() -> None:
+    """Eight frames a step, eight kept ahead of a kernel of nine, two pooled into one: the constant behind them is
+    still checked."""
+
+    def graph(window: int, constant: str) -> str:
+        nodes = [
+            f"%c = StreamingCache[frame_axis = 1, quant_type = 'S8', window_size = {window}](%x)",
+            "%y = Conv[dilations = [1], group = 24, kernel_shape = [9], pads = [0, 0], strides = [1]](%c, %w)",
+            "%p = AveragePool[ceil_mode = 0, kernel_shape = [2], pads = [0, 0], strides = [2]](%y)",
+            "%n = BiasNorm[axis = -1](%p, %s, %b)",
+            "%z = Mul[quant_type = 'S8'](%n, %k)",
+            "%r = Reshape[allowzero = 0](%z, %t)",
+        ]
+        declared = ["%w[INT8, 9x24x1]", f"%k[INT8, {constant}]", "%t[INT64, 2]"]
+        return info(nodes, declared, {"t": "4, 24"}, x="1x8x24")
+
+    assert problems(graph(9, "1x1x24")) == []
+    assert problems(graph(9, "24x1"))[0] == "z: Mul broadcasts [1, 4, 24] with [24, 1]"
+    assert problems(graph(13, "1x1x24")) == ["r: Reshape of [1, 6, 24] to [4, 24]"]
+
+
 def test_an_op_the_replay_does_not_know_leaves_its_output_unchecked() -> None:
     nodes = ["%h = GRU[hidden_size = 8](%x)", "%y = Reshape[allowzero = 0](%h, %s)"]
     assert problems(info(nodes, ["%s[INT64, 2]"], {"s": "1, 5"})) == []
