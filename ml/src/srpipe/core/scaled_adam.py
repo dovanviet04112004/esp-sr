@@ -45,9 +45,8 @@ class ScaledAdam(torch.optim.Optimizer):
                 if not self.state[p]:
                     self._start(p, group)
             share = self._clipped_share(held, group)
-            for p in held:
-                move = self._scalar_move if p.numel() == 1 else self._tensor_move
-                move(p, p.grad * share, self.state[p], group)
+            self._move_scalars([p for p in held if p.numel() == 1], share, group)
+            self._move_tensors([p for p in held if p.numel() > 1], share, group)
 
     def _start(self, p: Tensor, group: dict) -> None:
         state = self.state[p]
@@ -60,11 +59,9 @@ class ScaledAdam(torch.optim.Optimizer):
     def _clipped_share(self, held: list[Tensor], group: dict) -> float:
         """What the gradients are multiplied by: their norm, each tensor's weighed by its root mean square, held to the
         limit the last full window set; zero for a gradient that is not finite."""
-        total = torch.zeros((), device=held[0].device)
-        for p in held:
-            weight = group["scale_lr"] if p.numel() == 1 else self.state[p]["rms"]
-            total += (p.grad * weight).pow(2).sum()
-        norm = math.sqrt(float(total))
+        norms = torch.stack(torch._foreach_norm([p.grad for p in held]))
+        sizes = [p.new_full((), group["scale_lr"]) if p.numel() == 1 else self.state[p]["rms"] for p in held]
+        norm = float((norms * torch.stack(sizes)).pow(2).sum().sqrt())
         if not math.isfinite(norm):
             return 0.0
         share = min(1.0, group["norm_limit"] / (norm + NORM_FLOOR))
@@ -73,29 +70,51 @@ class ScaledAdam(torch.optim.Optimizer):
             group["norm_limit"], group["norms"] = group["clip"] * statistics.median(group["norms"]), []
         return share
 
-    def _scalar_move(self, p: Tensor, grad: Tensor, state: dict, group: dict) -> None:
-        beta1, beta2 = group["betas"]
-        state["step"] += 1
-        state["square"].mul_(beta2).addcmul_(grad, grad, value=1 - beta2)
-        size = (state["square"] / (1 - beta2 ** state["step"])).sqrt() + GRADIENT_FLOOR
-        rate = group["lr"] * group["scale_lr"] * (1 - beta1)
-        state["momentum"].mul_(beta1).addcdiv_(grad, size, value=-rate)
-        p.add_(state["momentum"]).clamp_(-group["scalar_limit"], group["scalar_limit"])
+    def _steps(self, params: list[Tensor], share: float, group: dict) -> tuple[list[Tensor], list[Tensor]]:
+        """Each gradient at its share, and that over its root mean square so far: what Adam steps along. The state of
+        every tensor moves in one call for all of them, a few on the GPU in place of a dozen a tensor."""
+        beta2, states = group["betas"][1], [self.state[p] for p in params]
+        grads = torch._foreach_mul([p.grad for p in params], share)
+        for state in states:
+            state["step"] += 1
+        squares = [state["square"] for state in states]
+        torch._foreach_mul_(squares, beta2)
+        torch._foreach_addcmul_(squares, grads, grads, value=1 - beta2)
+        sizes = torch._foreach_div(squares, [1 - beta2 ** state["step"] for state in states])
+        torch._foreach_sqrt_(sizes)
+        torch._foreach_add_(sizes, GRADIENT_FLOOR)
+        return grads, torch._foreach_div(grads, sizes)
 
-    def _tensor_move(self, p: Tensor, grad: Tensor, state: dict, group: dict) -> None:
-        beta1, beta2 = group["betas"]
-        every, at = group["scale_every"], state["step"] % group["scale_every"]
-        state["momentum"].mul_(beta1)
-        state["scale_grads"][at] = (p * grad).sum()
-        state["step"] += 1
-        if at == every - 1:
-            state["rms"].copy_(p.pow(2).mean().sqrt())
-            state["momentum"].add_(p * self._scale_step(state, group), alpha=1 - beta1)
-        state["square"].mul_(beta2).addcmul_(grad, grad, value=1 - beta2)
-        size = (state["square"] / (1 - beta2 ** state["step"])).sqrt() + GRADIENT_FLOOR
-        rate = group["lr"] * (1 - beta1) * state["rms"].clamp(min=group["rms_range"][0])
-        state["momentum"].sub_(grad / size * rate)
-        p.add_(state["momentum"])
+    def _move_scalars(self, params: list[Tensor], share: float, group: dict) -> None:
+        if not params:
+            return
+        beta1, most = group["betas"][0], group["scalar_limit"]
+        _, steps = self._steps(params, share, group)
+        momenta = [self.state[p]["momentum"] for p in params]
+        torch._foreach_mul_(momenta, beta1)
+        torch._foreach_add_(momenta, steps, alpha=-group["lr"] * group["scale_lr"] * (1 - beta1))
+        torch._foreach_add_(params, momenta)
+        torch._foreach_clamp_min_(params, -most)
+        torch._foreach_clamp_max_(params, most)
+
+    def _move_tensors(self, params: list[Tensor], share: float, group: dict) -> None:
+        if not params:
+            return
+        beta1, every = group["betas"][0], group["scale_every"]
+        grads, steps = self._steps(params, share, group)
+        states = [self.state[p] for p in params]
+        momenta = [state["momentum"] for state in states]
+        torch._foreach_mul_(momenta, beta1)
+        for p, grad, state in zip(params, grads, states, strict=True):
+            at = (state["step"] - 1) % every
+            state["scale_grads"][at] = (p * grad).sum()
+            if at == every - 1:
+                state["rms"].copy_(p.pow(2).mean().sqrt())
+                state["momentum"].add_(p * self._scale_step(state, group), alpha=1 - beta1)
+        sizes = torch.stack([state["rms"] for state in states]).clamp(min=group["rms_range"][0])
+        torch._foreach_mul_(steps, list((sizes * (group["lr"] * (1 - beta1))).unbind()))
+        torch._foreach_sub_(momenta, steps)
+        torch._foreach_add_(params, momenta)
 
     def _scale_step(self, state: dict, group: dict) -> Tensor:
         """The share a tensor grows by, from the gradient of its scale over the last scale_every steps; outside
