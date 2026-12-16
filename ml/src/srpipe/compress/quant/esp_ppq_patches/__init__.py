@@ -48,6 +48,8 @@ from .ops.time_depthwise import time_depthwise
 from .ops.upsample_concat_conv import upsample_concat_conv
 from .ops.weighted_stats import weighted_stats
 from .quantise import (
+    CHUNK_FRAMES,
+    chunk_convolutions,
     conv_caches_along_time,
     fuse_erf_gelu,
     fuse_passive_ops_on_graph_inputs,
@@ -75,6 +77,7 @@ from .simulate import (
 
 __all__ = [
     "CHANNEL_STEP",
+    "CHUNK_FRAMES",
     "DATA_CACHE_BYTES",
     "PATCHES",
     "applied",
@@ -105,6 +108,7 @@ PATCHES = {
     "fuse_tanh_gelu": fuse_tanh_gelu,
     "fuse_swoosh": fuse_swoosh,
     "bias_norm": bias_norm,
+    "chunk_convolutions": chunk_convolutions,
     "lean_transposes": lean_transposes,
     "lean_quantizers": lean_quantizers,
     "unsqueeze_axes_positive": unsqueeze_axes_positive,

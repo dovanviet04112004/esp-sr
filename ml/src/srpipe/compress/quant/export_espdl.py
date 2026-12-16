@@ -9,6 +9,7 @@ import numpy as np
 import torch
 
 from srpipe.compress.quant import espdl_shapes
+from srpipe.compress.quant.esp_ppq_patches import CHUNK_FRAMES
 from srpipe.compress.quant.ptq_espdl import BITS, target
 
 # Of ESP-PPQ's passive ops, esp-dl rescales only in these; the others copy integers whatever the exponents.
@@ -40,7 +41,10 @@ def rescaling_passive_ops(graph) -> list[str]:
 
 
 def reads_whole_runs(op) -> bool:
-    """The Conv op strides over its whole span with no pad in time: each frame is read once, none of a step before."""
+    """The Conv op needs no frame of a step before: it strides over its whole span with no pad in time, or works a
+    chunk at a time, as esp_ppq_patches.chunk_convolutions marks it."""
+    if CHUNK_FRAMES in op.attributes:
+        return True
     pads, kernel = op.attributes.get("pads") or [0, 0], op.attributes["kernel_shape"][0]
     span = op.attributes.get("dilations", [1])[0] * (kernel - 1) + 1
     return op.attributes.get("strides", [1])[0] == span and not pads[0] and not pads[len(pads) // 2]

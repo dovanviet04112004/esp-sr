@@ -1,5 +1,5 @@
 """Fixes to ESP-PPQ's quantisation and the rewrites ahead of it: graph inputs, streaming caches, passive ops,
-onnxsim, GELU and Zipformer's Swoosh as one table."""
+onnxsim, GELU and Zipformer's Swoosh as one table, a convolution run a chunk at a time."""
 
 from __future__ import annotations
 
@@ -9,6 +9,9 @@ import math
 from collections.abc import Iterator
 
 from .base import CONV_TIME_AXIS
+
+CHUNK_FRAMES = "chunk_frames"  # attribute: this many frames worked at a time
+SWAP_CHUNKS = [0, 2, 1, 3]  # (batch, channels, chunks, frames), and back
 
 
 def requantise_graph_input_readers(op, graph) -> None:
@@ -283,6 +286,93 @@ def fuse_swoosh() -> Iterator[None]:
         interface.format_graph = format_graph
         for table, simulate in zip(tables, simulated, strict=True):
             table["Swish"] = simulate
+
+
+def chunk_chain(conv):
+    """The input, the output, the frames of a chunk, the last of conv and its product by place, which onnxsim drops
+    while every place is one, and the six ops that cut a map into chunks and join it again around them, as a ctc
+    ChunkAhead writes them; None when conv is in no such chain."""
+    var, cutting = conv.inputs[0], []
+    for kind in ("Reshape", "Transpose", "Reshape"):
+        op = made_by(var, kind)
+        if op is None:
+            return None
+        cutting.append(op)
+        var = op.inputs[0]
+    readers = conv.outputs[0].dest_ops
+    last = readers[0] if len(readers) == 1 and readers[0].type == "Mul" else conv
+    out, joining = last.outputs[0], []
+    for kind in ("Reshape", "Transpose", "Reshape"):
+        if len(out.dest_ops) != 1 or out.dest_ops[0].type != kind:
+            return None
+        joining.append(out.dest_ops[0])
+        out = joining[-1].outputs[0]
+    if any(list(op.attributes["perm"]) != SWAP_CHUNKS for op in (cutting[1], joining[1])):
+        return None
+    return var, out, int(cutting[0].inputs[1].value.reshape(-1)[-1]), last, [*cutting, *joining]
+
+
+def fuse_chunk_chains(graph):
+    """graph with each chunk_chain as its convolution and its product alone, both marked with CHUNK_FRAMES."""
+    for conv in [op for op in graph.operations.values() if op.type == "Conv"]:
+        chain = chunk_chain(conv)
+        if chain is None:
+            continue
+        x, out, frames, last, ops = chain
+        inner = [last.outputs.pop(), *(v for op in ops for v in op.outputs if v is not out)]
+        inner[0].source_op = None
+        conv.inputs[0].dest_ops.clear()
+        conv.inputs[0] = x
+        for op in ops:
+            graph.remove_operation(op)
+        for var in inner:
+            graph.remove_variable(var)
+        x.dest_ops.append(conv)
+        last.outputs.append(out)
+        out.source_op = last
+        conv.attributes[CHUNK_FRAMES] = last.attributes[CHUNK_FRAMES] = frames
+    return graph
+
+
+@contextlib.contextmanager
+def chunk_convolutions() -> Iterator[None]:
+    """A convolution that reads ahead within a chunk alone (KEHOACH 3.12) is exported between six ops that cut the map
+    into chunks and join it again, which a streamed step, one chunk, has no use for. This loads the chain as the
+    convolution and the product by place behind it, simulates both a chunk at a time, and leaves the streamed export
+    two plain ops: the convolution keeps its pads, which end with the chunk, and has no cache (export_espdl)."""
+    from esp_ppq.api import interface
+    from esp_ppq.executor.base import OPERATION_FORWARD_TABLE
+
+    format_graph = interface.format_graph
+
+    def convolved(op, values, ctx=None, *, simulate, **kwargs):
+        frames = op.attributes.get(CHUNK_FRAMES)
+        if frames is None:
+            return simulate(op, values, ctx, **kwargs)
+        x, *weights = values
+        batch, width, _ = x.shape
+        chunks = x.reshape(batch, width, -1, frames).transpose(1, 2).reshape(-1, width, frames)
+        ahead = simulate(op, [chunks, *weights], ctx, **kwargs)
+        return ahead.reshape(batch, -1, width, frames).transpose(1, 2).reshape(x.shape)
+
+    def placed(op, values, ctx=None, *, simulate, **kwargs):
+        if CHUNK_FRAMES in op.attributes:
+            x, places = values if op.inputs[1].is_parameter else reversed(values)
+            values = [x, places.repeat(1, x.shape[2] // op.attributes[CHUNK_FRAMES])]
+        return simulate(op, values, ctx, **kwargs)
+
+    tables = list({id(t): t for t in OPERATION_FORWARD_TABLE.values()}.values())
+    simulated = [(table["Conv"], table["Mul"]) for table in tables]
+    interface.format_graph = lambda graph: fuse_chunk_chains(format_graph(graph))
+    for table, (conv, mul) in zip(tables, simulated, strict=True):
+        table["Conv"] = functools.partial(convolved, simulate=conv)
+        table["Mul"] = functools.partial(placed, simulate=mul)
+    try:
+        yield
+    finally:
+        interface.format_graph = format_graph
+        for table, (conv, mul) in zip(tables, simulated, strict=True):
+            table["Conv"], table["Mul"] = conv, mul
 
 
 @contextlib.contextmanager

@@ -192,6 +192,52 @@ def test_fuse_swoosh_loads_each_curve_as_one_swish_of_the_same_function_and_plai
             np.testing.assert_allclose(got, model(torch.from_numpy(x)).numpy(), rtol=1e-4, atol=2e-6)
 
 
+class ReadsAhead(nn.Module):
+    """Two convolutions and, between them, what a ctc ChunkAhead adds of the frames left in each frame's chunk."""
+
+    def __init__(self, places: float) -> None:
+        super().__init__()
+        self.front, self.ahead, self.back = nn.Conv1d(BANDS, 16, 1), encoder.ChunkAhead(16, 4), nn.Conv1d(16, 8, 1)
+        nn.init.normal_(self.ahead.places, std=places)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        y = self.front(x)
+        return self.back(y + self.ahead(y))
+
+
+@pytest.mark.parametrize(("places", "kinds"), [(0.3, ["Conv", "Mul"]), (0.0, ["Conv"])])
+def test_chunk_convolutions_streams_a_chunk_through_a_plain_convolution_that_keeps_its_pads(
+    tmp_path: Path, places: float, kinds: list[str]
+) -> None:
+    """The convolution and its product by place give what the cut and joined map gives, a chunk of a step alone; with
+    every place at one onnxsim leaves no product."""
+    import onnx
+    import onnxsim
+    from esp_ppq.api.interface import load_onnx_graph
+
+    from srpipe.compress.quant import onnx_export
+
+    torch.manual_seed(8)
+    model, x = ReadsAhead(places).eval(), calib(np.random.default_rng(8))
+    path = onnx_export.checked(model, (x[0].numpy(),), tmp_path / "ahead.onnx", RUNGS["onnx_rtol"])
+    onnx.save(onnxsim.simplify(onnx.load(path))[0], path)
+    patches = ["chunk_convolutions", "constants_laid_as_maps"]
+    with esp_ppq_patches.applied(patches):
+        loaded = load_onnx_graph(str(path))
+        got = TorchExecutor(loaded, device="cpu").forward(inputs=[x[0]])[0]
+        graph = ptq_espdl.quantize(model, x, tmp_path, RUNGS)
+    info = export_info(graph, tmp_path / "ahead.espdl", patches, streaming_input_shape=[1, BANDS, 4])
+    with torch.no_grad():
+        torch.testing.assert_close(got, model(x[0]), atol=1e-5, rtol=1e-4)
+    marked = [op.type for op in graph.topological_sort() if esp_ppq_patches.CHUNK_FRAMES in op.attributes]
+    assert marked == kinds and not {"Reshape", "Transpose"} & {op.type for op in graph.operations.values()}
+    assert "StreamingCache" not in info and info.count("pads = [0, 3]") == 1
+    chunks = ptq_espdl.Simulator(graph, patches)
+    whole = chunks(x[1].numpy())
+    steps = [chunks(x[1].numpy()[..., k : k + 4]) for k in range(0, HOPS, 4)]
+    assert np.array_equal(whole, np.concatenate(steps, axis=2))
+
+
 class TanhGelu(nn.Module):
     """A linear layer, then GELU in its tanh form written as transformers' NewGELUActivation writes it."""
 

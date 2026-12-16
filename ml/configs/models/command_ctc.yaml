@@ -143,6 +143,7 @@ esp_ppq_patches:                   # srpipe.compress.quant.esp_ppq_patches aroun
   - fuse_passive_ops_on_graph_inputs   # the Slices of the features take the features' scale
   - fuse_swoosh                    # model.activation swoosh: each curve one table, as Swish is
   - bias_norm                      # model.norm bias: each norm ai_engine's BiasNorm
+  - chunk_convolutions             # model.chunk_lookahead: each one convolution that pads ahead and keeps no cache
   - rmsnorm_as_espdl               # each norm computed and rounded as esp-dl's S3 kernel does
   - lean_transposes                # one Transpose per variable and perm, chains folded at export
   - lean_quantizers                # one QuantizeLinear per variable and grid
