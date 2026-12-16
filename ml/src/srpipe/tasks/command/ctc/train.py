@@ -23,7 +23,7 @@ import yaml
 from torch.nn import functional
 
 from srpipe.core import splits
-from srpipe.core.config import apply_overrides, data_paths, front_of, load_run_config, load_yaml
+from srpipe.core.config import data_paths, front_of, load_run_config
 from srpipe.core.logger import metric_line, progress_line, row_line
 from srpipe.core.run_dir import create_run_dir, pause_asked
 from srpipe.core.scaled_adam import ScaledAdam
@@ -775,7 +775,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.resume:
         cfg = load_run_config(args.resume)
     else:
-        cfg = apply_overrides(load_yaml(ctc.CONFIG), args.overrides)
+        cfg = ctc.configured(args.overrides)
         # A pitch_source run learns on features the board does not compute: listen_hash 0 keeps it off the board.
         cfg |= {"listen": front_of(cfg), "listen_hash": 0 if cfg.get("pitch_source") else listen.HASH}
     paths = data_paths()

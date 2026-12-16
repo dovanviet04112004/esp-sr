@@ -1888,7 +1888,8 @@ phải thắng trước, và khi ấy op chạy dòng của nó, với cache cá
 
 **Lượt gộp theo Zipformer đầy đủ** (chủ repo 16/12: gộp hết vào một lượt, không thử riêng từng phần). MultiNet7 là
 Zipformer thu nhỏ và bỏ lại vài phần mà bài báo đo là có lợi (`measurements/command.md` §20). Một lượt học từ đầu mang
-cả mười phần dưới đây, trên cùng split, seed, số bước, bề rộng và số lớp với lượt S31-T16. Giá trị
+cả mười phần dưới đây, trên cùng split, seed, số bước, bề rộng và số lớp với lượt S31-T16. Công thức nằm ở
+`configs/models/command_ctc_zipformer.yaml`, chồng lên `command_ctc.yaml` bằng `SET="recipe=zipformer …"`. Giá trị
 mặc định của mọi khoá là cách cũ: run cũ đọc, lượng tử và học tiếp như trước.
 
 | Phần | Khoá | Làm gì | Trên chip |
@@ -3706,12 +3707,13 @@ ml/
 │   ├── scenes/standard.yaml           # bộ cảnh có nhãn chuẩn của E4-T4: phòng, RT60, góc, SNR, seed
 │   ├── scenes/speaker.yaml            # khảo sát §3.17: bộ trích ghim bản, phiên đăng ký và thử, người lạ, k, seed
 │   ├── scenes/device.yaml             # đường mô phỏng board của E4-T8: kho phòng, mức nói, nhiễu, micro, log-mel
-│   └── models/{ns.yaml, wake.yaml, command.yaml, command_kws.yaml, command_ctc.yaml, speaker.yaml, pitch.yaml, punct.yaml,
-│                vad.yaml, synth.yaml, quant.yaml, detect.yaml}
+│   └── models/{ns.yaml, wake.yaml, command.yaml, command_kws.yaml, command_ctc.yaml, command_ctc_zipformer.yaml,
+│                speaker.yaml, pitch.yaml, punct.yaml, vad.yaml, synth.yaml, quant.yaml, detect.yaml}
 │                                      #   ns.yaml: split, bộ trộn, hai ứng viên và lịch học chung của khe ns
 │                                      #   (§3.9); command.yaml: đường sản phẩm (backend), đặc trưng;
 │                                      #   command_kws.yaml, command_ctc.yaml: split, mạng, lịch học của từng
-│                                      #   đường; speaker.yaml: đường chip §3.17, bộ trích nhập thành run, thang
+│                                      #   đường; command_ctc_zipformer.yaml: công thức lượt gộp §3.12, SET
+│                                      #   recipe=zipformer chồng nó lên; speaker.yaml: đường chip §3.17, bộ trích nhập thành run, thang
 │                                      #   int8, bản dò, biến thể b0/b3 của make product SPEAKER=; pitch.yaml:
 │                                      #   SwiftF0 §3.11, bản ghim, thang int8; vad.yaml: Silero VAD §3.10, bản
 │                                      #   ghim, cách đọc đầu vào, thang int8, cửa; quant.yaml: thang §3.14

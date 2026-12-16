@@ -232,8 +232,7 @@ def test_negative_control_attention_without_its_mask_reads_a_later_chunk(cfg) ->
     assert worst_prefix_gap(leaky, x, cfg["chunk_hops"]) > 1e-3
 
 
-ZIPFORMER = {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt", "residual_init": 0.1}
-ZIPFORMER |= {"chunk_lookahead": True, "mid_bypass": True, "mixer": "zipformer"}
+ZIPFORMER = ctc.configured(["recipe=zipformer"])["model"]
 
 
 def test_swoosh_is_the_curve_zipformer_gives() -> None:

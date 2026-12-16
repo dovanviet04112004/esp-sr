@@ -17,8 +17,7 @@ from srpipe.tasks.command import ctc  # noqa: E402
 from srpipe.tasks.command.ctc import probe, quant  # noqa: E402
 from srpipe.tasks.command.ctc.model import encoder  # noqa: E402
 
-ZIPFORMER = {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt"}
-ZIPFORMER |= {"chunk_lookahead": True, "mid_bypass": True, "mixer": "zipformer"}
+ZIPFORMER = ctc.configured(["recipe=zipformer"])["model"]
 RUNGS = ptq_espdl.ladder(quant.LADDER) | {"equalization": None, "bias_correction": False, "calibration": "minmax"}
 STEPS = 4
 

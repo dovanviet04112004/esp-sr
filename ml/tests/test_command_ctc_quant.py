@@ -28,8 +28,7 @@ from srpipe.tasks.command.ctc.model import encoder  # noqa: E402
 from srpipe.tasks.command.ctc.postproc import ctc_score  # noqa: E402
 
 DIMS = encoder.n_dims(load_yaml(ctc.CONFIG))
-ZIPFORMER = {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt"}
-ZIPFORMER |= {"chunk_lookahead": True, "mid_bypass": True, "mixer": "zipformer"}
+ZIPFORMER = ctc.configured(["recipe=zipformer"])["model"]
 
 
 def test_a_sentence_pads_with_raw_zeros_then_normalises_like_a_training_batch() -> None:

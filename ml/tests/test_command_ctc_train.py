@@ -213,20 +213,25 @@ def ringed_sets(tmp_path: Path, seed: int) -> dict:
     }
 
 
-def zipformer(cfg: dict) -> dict:
-    """cfg with every part KEHOACH 3.12 takes over from Zipformer."""
-    cfg["model"] |= {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt"}
-    cfg["model"] |= {"residual_init": 0.1, "pitch_every_layer": True, "chunk_lookahead": True, "mid_bypass": True}
-    cfg["model"]["mixer"] = "zipformer"
-    cfg["model"]["blend_floor"] = {"start": 0.9, "end": 0.2, "steps": 4}
-    cfg["train"]["constraints"] |= {"use": True, "ramp_steps": 4}
-    cfg["train"] |= {
-        "optimiser": "scaled_adam",
-        "learning_rate": 0.04,
-        "final_learning_rate": 4.0e-4,
-        "warmup_steps": 2,
-    }
+def zipformer(_cfg: dict) -> dict:
+    """The combined run's config (KEHOACH 3.12), its ramps within the few steps of a test."""
+    cfg = ctc.configured(["recipe=zipformer", "train.warmup_steps=2", "train.constraints.ramp_steps=4"])
+    cfg["model"]["blend_floor"]["steps"] = 4
     return cfg
+
+
+def test_a_recipe_lies_over_the_config_and_the_other_overrides_over_both() -> None:
+    plain, cfg = (
+        load_yaml(ctc.CONFIG),
+        ctc.configured(["recipe=zipformer", "train.learning_rate=0.02", "train.steps=7"]),
+    )
+    assert cfg["recipe"] == "zipformer" and cfg["train"]["optimiser"] == "scaled_adam"
+    assert (cfg["train"]["learning_rate"], cfg["train"]["steps"]) == (0.02, 7)
+    assert cfg["train"]["constraints"] == plain["train"]["constraints"] | {"use": True}
+    assert cfg["train"]["masks"] == plain["train"]["masks"] and cfg["model"]["stacks"] == plain["model"]["stacks"]
+    assert ctc.configured([]) == plain
+    with pytest.raises(FileNotFoundError):
+        ctc.configured(["recipe=conformer"])
 
 
 @pytest.mark.parametrize("recipe", [lambda cfg: cfg, zipformer], ids=["adam", "zipformer"])
