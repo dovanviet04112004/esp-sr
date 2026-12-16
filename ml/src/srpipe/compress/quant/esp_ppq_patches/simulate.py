@@ -35,7 +35,8 @@ def rmsnorm_like_espdl(op, values: list, ctx=None, *, simulate: Callable, platfo
     from esp_ppq.utils.round import ppq_tensor_round
 
     floating = simulate(op, values, ctx, **kwargs)
-    if not isinstance(op, QuantableOperation) or op.platform not in platforms:
+    # One that reads a bias is ops.bias_norm's, whose forward is simulate here.
+    if len(values) > 2 or not isinstance(op, QuantableOperation) or op.platform not in platforms:
         return floating
     given, out = op.input_quant_config[0], op.output_quant_config[0]
     if not all(QuantizationStates.is_activated(c.dominated_by.state) for c in (given, out)):

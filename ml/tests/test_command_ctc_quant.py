@@ -28,6 +28,8 @@ from srpipe.tasks.command.ctc.model import encoder  # noqa: E402
 from srpipe.tasks.command.ctc.postproc import ctc_score  # noqa: E402
 
 DIMS = encoder.n_dims(load_yaml(ctc.CONFIG))
+# What of Zipformer reaches the chip (KEHOACH 3.12).
+ZIPFORMER = {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt"}
 
 
 def test_a_sentence_pads_with_raw_zeros_then_normalises_like_a_training_batch() -> None:
@@ -178,9 +180,10 @@ def pooled(folder: Path, rng: np.random.Generator, hops: list[int]) -> train.Poo
     return train.Pool(train.shards_of([folder], units, 64), DIMS, 1 << 20, 1, 0)
 
 
-@pytest.mark.parametrize("hold", [(), (0,)])
-def test_rung_4_trains_a_batch_graph_and_the_graph_of_one_carries_it(tmp_path: Path, hold: tuple) -> None:
+@pytest.mark.parametrize(("hold", "recipe"), [((), {}), ((0,), {}), ((), ZIPFORMER)])
+def test_rung_4_trains_a_batch_graph_and_the_graph_of_one_carries_it(tmp_path: Path, hold: tuple, recipe: dict) -> None:
     cfg = load_yaml(ctc.CONFIG)
+    cfg["model"] |= recipe
     cfg["quant"]["qat"] |= {"steps": 2, "eval_every": 1}
     torch.manual_seed(0)
     model = probe.draw_norm_scales(encoder.build(cfg), *cfg["probe"]["norm_scale"]).eval()
@@ -446,9 +449,11 @@ def test_the_folded_blends_give_what_the_net_gives_and_leave_it_as_it_was(
         assert torch.equal(model(x), expected)
 
 
-def test_a_folded_net_quantises_without_the_blends_subtractions(tmp_path: Path) -> None:
+@pytest.mark.parametrize("recipe", [{}, ZIPFORMER], ids=["multinet", "zipformer"])
+def test_a_folded_net_quantises_without_the_blends_subtractions(tmp_path: Path, recipe: dict) -> None:
     """Every Sub of the graph is a blend's, one a layer and one a stack; folded, none is left and every norm fuses."""
     cfg = load_yaml(ctc.CONFIG)
+    cfg["model"] |= recipe
     torch.manual_seed(0)
     model = probe.draw_norm_scales(encoder.build(cfg), *cfg["probe"]["norm_scale"]).eval()
     rng = np.random.default_rng(7)

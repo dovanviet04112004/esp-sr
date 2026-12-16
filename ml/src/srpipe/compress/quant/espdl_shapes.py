@@ -16,6 +16,7 @@ ELEMENTWISE = {"Add", "Sub", "Mul", "Div", "Pow"}
 SAME_SHAPE = {
     "Relu", "Gelu", "Tanh", "Sigmoid", "Swish", "Sqrt", "Clip", "LUT", "Softmax", "LayerNormalization",
     "QuantizeLinear", "DequantizeLinear", "RequantizeLinear", "Identity", "SoftmaxQuant", "LayerNormS8",
+    "BiasNorm",
 }  # fmt: skip
 REDUCE = {"ReduceMean", "ReduceSum", "ReduceMax", "ReduceMin"}
 SHAPE_PARAMS_MAX = 8  # longer values are weights, never shapes or axes
