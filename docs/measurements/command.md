@@ -2501,3 +2501,32 @@ Chấm mạng float bước 40 000 như đợt sàng (§15, §19), cạnh S31-T1
 - Theo luật của KẾ HOẠCH §3.12 lượt này thắng ở vế thứ hai: lỗi đơn vị `test` thấp hơn 0,066 (ngưỡng 0,01), Cửa 3 kém 1 câu, trong nhiễu
   n = 5. Vế thứ nhất không đạt.
 - Trên lệnh thật của chủ repo hai mạng ngang nhau ở mọi mức nhận nhầm. Phần hơn nằm ở người nói lạ: 18% lỗi đơn vị `test`, 21% `val`.
+
+## 24. Vì sao Cửa 3 không tăng theo lỗi đơn vị (17/12)
+
+Hai mạng của §23, float, từng cửa sổ lệnh của Cửa 3, ở mức nhận nhầm tối đa 1. Cột giữa là lỗi đơn vị của đường tốt nhất so với cách đọc
+giọng Bắc của lệnh; cột cuối đếm trong 226 810 câu học của `command/v9_esp32s31_ulunas`, không kể bản thu qua board.
+
+| Buổi | Lệnh | Cửa sổ | Nhận đúng: lượt gộp, S31-T16 | Lỗi đơn vị: lượt gộp, S31-T16 | Bản thu của chủ repo lúc học | Câu học chứa cụm ấy |
+|---|---|---|---|---|---|---|
+| 07/10 | bật, tắt đèn, quạt | 96 | 96, 96 | — | 46 | 3–47 |
+| 28/09 | bật quạt | 11 | 11, 11 | 0,02, 0,00 | 12 | 3 |
+| 28/09 | bật đèn | 11 | 10, 10 | 0,11, 0,12 | 12 | 47 |
+| 28/09 | tắt quạt | 12 | 10, 11 | 0,15, 0,15 | 12 | 3 |
+| 28/09 | tắt đèn | 11 | 10, 11 | 0,10, 0,08 | 10 | 40 |
+| 28/09 | đóng cửa | 11 | 11, 9 | 0,38, 0,45 | 0 | 205 |
+| 28/09 | dừng lại | 11 | 10, 9 | 0,24, 0,40 | 0 | 208 |
+| 28/09 | mở cửa | 10 | 8, 8 | 0,23, 0,25 | 0 | 276 |
+| 28/09 | tăng âm lượng | 11 | 8, 5 | 0,62, 0,74 | 0 | 28 |
+| 28/09 | giảm âm lượng | 11 | 6, 7 | 0,56, 0,55 | 0 | 30 |
+| 28/09 | chụp ảnh | 11 | 3, 7 | 0,66, 0,78 | 0 | 0 |
+
+- Chỉ buổi 28/09, 110 cửa sổ, còn phân được hai mạng: 87 và 88. Buổi 07/10 cả hai nhận đủ, nên Cửa 3 chỉ còn đo trên nửa số lệnh.
+- Trên buổi 28/09 lượt gộp vẫn nghe âm tốt hơn, lỗi đơn vị 0,318 so với 0,362, nhưng phần hơn rơi đều ra các lệnh vốn đã nhận được.
+- Lệnh mất là lệnh thiếu dữ liệu, không phải lệnh khó phân biệt. Bốn lệnh có bản thu của chủ repo lúc học nhận 137 và 139 trên 141; ba lệnh
+  "chụp ảnh", "tăng âm lượng", "giảm âm lượng" nhận 17 và 19 trên 33. "Chụp" có 257 lần trong 4,77 triệu âm tiết học và cả hai mạng nghe
+  thành "cô"; "âm" nghe thành "ông".
+- Luật bỏ lệnh khi một phần của nó điểm không kém cả lệnh (KẾ HOẠCH §3.12) bỏ 14 và 16 lệnh đúng ở mọi ngưỡng, gần hết ở ba lệnh trên. Đòi
+  phần ấy hơn cả lệnh 15 ‰ thì nhận thêm 4 lệnh ở cùng số nhận nhầm, dưới nhiễu n = 5 và chọn ngay trên Cửa 3, nên luật giữ nguyên.
+- Hai việc nên làm trước khi đổi mạng lần nữa: thu qua board ba lệnh ấy, nhiều người, cho tập học; và thu buổi thử mới, vì 110 cửa sổ của
+  một người không phân được hai mạng hơn kém nhau 18% lỗi đơn vị.
