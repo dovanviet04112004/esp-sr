@@ -2402,3 +2402,27 @@ Cỡ gradient trên tám câu học, của bài học và của phanh điểm ch
   chỉ hơn trung vị 1,3 lần ở bước 9 000); tốc độ học quá thấp (từ bước 2 000 tới 4 000 trọng số đi xa như của S31-T16, 0,52–0,70 so với
   0,24–0,65 cỡ của chúng). Lỗi dư ra so với S31-T16 chia đều cho âm và thanh.
 - Trung bình trọng số của ba lần lưu 6 000, 7 000, 8 000 hạ lỗi đơn vị trên 160 câu ấy xuống 0,544; của S31-T16 ở 6 000 và 8 000 là 0,469.
+
+Lượt `20261216_43477fd_5f7c0b` mang các chỗ sửa trên, với ngưỡng điểm chú ý 25 ngay từ bước đầu như mã gốc. Ở bước 1 000:
+
+| | `20261216_883d2d1_f760df`, ngưỡng 6 | `20261216_43477fd_5f7c0b`, ngưỡng 25 |
+|---|---|---|
+| Lỗi đơn vị, CTC, RNN-T của `val` | 0,970, 3,49, 2,01 | 0,956, 3,51, 2,00 |
+| Lối ra phần đầu: RMS, độ không đều, phần đứng yên | 0,033, 43,7, 0,21 | 0,164, 15,0, 0,10 |
+| Độ lệch chuẩn của điểm chú ý, sáu lớp | 1,2–1,3 | 4,3–5,8 |
+| `attention_peak` | 0,25 | 0,60 |
+
+- Phần đầu đã vào khoảng, nhưng chú ý chụm lại như ở §21. Ngưỡng 6 có tác dụng trong nghìn bước đầu, khi mạng chưa nghe ra gì và gradient
+  phần lớn là nhiễu; bảng gradient ở trên chỉ đo từ bước 1 000 nên không thấy.
+- Vì vậy ngưỡng đi từ 6 tới 25 trong 11 000 bước, và chỉ phép chiếu cùng bảng khoảng cách của chính chú ý học nó.
+
+Chụm không phải bệnh riêng của ScaledAdam. Biến thể C của đợt sàng (`20261203_351a988_b5a3dd`, attention nhân quả, Adam, §16) chấm lại trên
+300 câu `val` của v9, cạnh G1 và G2 cùng cách học:
+
+| | G1, bước 2 000 / 4 000 | G2 | C: lỗi đơn vị | C: trọng số chú ý lớn nhất, sáu lớp |
+|---|---|---|---|---|
+| Lỗi đơn vị | 0,820 / 0,610 | 0,729 / 0,598 | 0,805 / 0,624 | 0,73–0,95 ở bước 2 000; 0,64–0,97 ở bước 4 000 |
+
+- Chú ý của C đã chụm vào một khung từ bước 2 000, nên C học ngang G1, G2 nhờ các khối khác: lượt ấy không nói được gì về lợi ích của
+  attention. Phanh điểm chú ý vì thế đi cùng mạng có attention, dù học bằng Adam hay ScaledAdam.
+- Từ đây lượt gộp học bằng Adam như S31-T16, cấu trúc mới giữ đủ (KẾ HOẠCH §3.12).
