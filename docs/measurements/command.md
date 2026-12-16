@@ -2289,7 +2289,7 @@ của run sản phẩm `20261007_439d763-dirty_f438bd` và run B `20261202_047be
 | Trộn chồng chậm vào luồng | một số mỗi kênh, phân vị 10 và 90 là 0,21 và 0,98 ở chồng 1 | một số mỗi chồng, 0,30–0,87 |
 | Gộp khung lúc xuống nhịp | trọng số học được: gần trung bình ở hai chồng đầu, dồn vào khung cuối ở các chồng sau (0,815; 0,995) | trung bình cố định |
 | Chuẩn hoá | RMS của `x − b`, `b` mỗi kênh, RMS 0,33–1,30 | RMS của `x` |
-| Nhân theo chiều sâu | 82–99% năng lượng trong ±4 khung, trừ chồng chậm nhất; 29–59% nằm ở tương lai | nhân quả |
+| Nhân theo chiều sâu | 84–98% năng lượng trong ±4 khung, chồng chậm nhất 80–88%; 29–59% nằm ở tương lai | nhân quả |
 
 - Hệ số trộn lớn hơn 1 ở lớp cuối làm `(1 − b)·x + b·y` trừ hai số lớn, nên sai số int8 của hai lối vào được nhân lên 🔬. Zipformer
   chặn nó trong 0,2–1.
