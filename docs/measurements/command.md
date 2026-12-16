@@ -2444,6 +2444,11 @@ Lượt `20261216_9941e1a_49dfaf`, từ 19:46: đủ cấu trúc của KẾ HO�
 | 8 000 | 0,484 | 1,53 | 0,87 | 0,34 | 0,493, 1,59, 0,93 |
 | 9 000 | 0,419 | 1,39 | 0,80 | 0,35 | — |
 | 10 000 | **0,411** | 1,38 | 0,78 | 0,33 | 0,470, 1,55, 0,88 |
+| 12 000 | **0,390** | 1,28 | 0,75 | 0,27 | 0,458, 1,52, 0,86 |
+| 14 000 | **0,370** | 1,22 | 0,71 | 0,27 | 0,453, 1,49, 0,82 |
+| 16 000 | **0,353** | 1,18 | 0,68 | 0,32 | 0,426, 1,42, 0,78 |
+| 18 000 | **0,336** | 1,09 | 0,64 | 0,27 | 0,413, 1,36, 0,76 |
+| 20 000 | **0,326** | 1,05 | 0,62 | 0,27 | 0,410, 1,34, 0,74 |
 
 Lỗi đơn vị của đường tốt nhất kém hẳn trong khi loss ngang hoặc hơn, vì đầu CTC còn nghiêng về ký hiệu trống: ở bước 4 000 nó bỏ sót 60% số
 âm và thay sai 9%. Hạ log xác suất của ký hiệu trống một lượng cố định, mỗi mạng lấy lượng tốt nhất của nó trong 0–3 nat, trên cùng 200 câu
@@ -2457,10 +2462,14 @@ Lỗi đơn vị của đường tốt nhất kém hẳn trong khi loss ngang ho
 | 7 000 | 0,455 (1,0) | — | 0,546 (0,5) |
 | 8 000 | **0,447** (1,0) | 0,485 (0,5) | — |
 | 10 000, 400 câu | **0,404** (0) | 0,462 (0) | — |
+| 20 000, 400 câu | **0,317** (0) | 0,405 (0) | — |
 
 - Đo như vậy lượt này hơn S31-T16 8–13% ở mọi mốc; lượt ScaledAdam lúc còn khoẻ vẫn kém S31-T16.
 - Lỗi đơn vị của đường tốt nhất trong vài nghìn bước đầu vì thế không so được hai mạng. S31-T16 hết nghiêng từ bước 6 000, lượt này ở bước
   10 000; từ đó hai thước ra một số.
-- Bước 10 000 của lượt này bằng bước 20 000 của S31-T16 (0,410).
+- Bước 10 000 của lượt này bằng bước 20 000 của S31-T16 (0,410). Từ bước 18 000 nó thấp hơn mức cuối của S31-T16 (0,348 ở bước 38 000,
+  0,343 ở bước 40 000).
+- Hai buổi thu ngắn của Cửa 3 (`20261001_home_001`, `20261007_home_001`) không phân được hai mạng: ở bước 14 000 cả hai đúng và nhận 96/96
+  lệnh, 0/64 lời khác. Buổi `20260928_home_001`, 27 phút, cần hơn 3,5 GB RAM nên chỉ chấm khi không có lượt học nào chạy.
 - Qua chỗ lượt ScaledAdam hỏng, phần đứng yên ở lối ra phần đầu là 0,21–0,22 ở bước 6 000–8 000, RMS 0,31–0,36 (§22: 0,94 và 0,554).
 - Điểm chú ý lệch chuẩn 1,0–2,3 ở sáu lớp tại bước 4 000, và phanh không còn đẩy gì (gradient 0,000), dù ngưỡng đã nới tới 12,9.
