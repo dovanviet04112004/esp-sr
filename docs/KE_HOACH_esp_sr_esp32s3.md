@@ -1509,8 +1509,8 @@ Giá trị mặc định của mọi khoá là cách cũ, nên run cũ đọc v�
 
 | Phần | Khoá của `wake.yaml` | Làm gì | Trên chip |
 |---|---|---|---|
-| Cổng | `model.unit: gated` | mỗi khối là một tích chập giãn ra 2 × 64 kênh, nửa đầu qua tanh nhân nửa sau qua sigmoid rồi cộng vào dòng, không còn tích chập 1×1 (Coucke và cộng sự, 2018: bỏ cổng thì bỏ sót thêm 2,57 điểm khi ồn) | mỗi khối bốn module: bộ đệm, `Conv`, `GatedUnit`, `Add`; `GatedUnit` là op riêng, C++ dùng chung cho S3 và S31 |
-| Số khối | `model.dilations` | 6 khối giãn 1 … 32, hoặc 10 khối giãn 1 … 16 hai lượt; trường nhìn đều ~2 s | một lượt 8 khung ở S3 ước 2,6 ms với 6 khối, 4,1 ms với 10 khối 🔬; mạng trên 2,25 ms |
+| Cổng | `model.unit: gated` | mỗi khối là một tích chập giãn ra 2 × 64 kênh, nửa đầu qua tanh nhân nửa sau qua sigmoid rồi cộng vào dòng, không còn tích chập 1×1 (Coucke và cộng sự, 2018: bỏ cổng thì bỏ sót thêm 2,57 điểm khi ồn) | mỗi khối: bộ đệm, `Conv`, hai `Slice`, `Tanh`, `Sigmoid`, `Mul`, `Add`, đều là op của esp-dl, nên firmware đang chạy nạp được model mới |
+| Số khối | `model.dilations` | 6 khối giãn 1 … 32, hoặc 10 khối giãn 1 … 16 hai lượt; trường nhìn đều ~2 s | 50 module với 6 khối, 82 với 10 khối, mạng trên 26; một lượt 8 khung ở S3 ước ~3 ms và ~4,7 ms 🔬, mạng trên 2,25 ms; 190 KB và 333 KB |
 | Mất mát ở đỉnh | `train.peak` | cộng entropy chéo của đúng số máy đem so ngưỡng, điểm làm trơn: cao nhất trong nhãn của cửa sổ dương, cao nhất cả cửa sổ âm (max-pooling của WeKws, Wang và cộng sự, 2022). Trung bình theo bước chia một đỉnh sai cho cả trăm bước nên gần như không sửa nó | không đổi |
 | Đổi tiếng động | `train.noise_changed` | cửa sổ tiếng động đi qua cùng các phép đổi của cửa sổ từ (độ lợi, nghiêng phổ, trục tần số, nhịp), nên phép đổi không báo nhãn và bản ghi ít ỏi của mỗi nhóm thành nhiều tiếng khác nhau | không đổi |
 | Trung bình trọng số | `train.average` | mạng được chấm và giữ là trung bình trượt của trọng số qua các bước, vì hai lần chấm liền nhau của trọng số từng bước nhảy tới 12 điểm bắt được | không đổi |
@@ -1518,7 +1518,8 @@ Giá trị mặc định của mọi khoá là cách cũ, nên run cũ đọc v�
 Mạng vẫn nhân quả, vẫn 8 khung mỗi lượt, nên lúc báo thức không muộn hơn. Học cả hai cỡ, lấy 6 khối khi 10 khối không hơn rõ.
 Bản mới thay sản phẩm khi, chấm như `measurements/wake.md` §18 trên chuỗi của board nó sẽ chạy, ở ngưỡng mà nó bắt không kém sản
 phẩm cả trên 35 câu của chủ repo lẫn trên `val_pos`, báo nhầm trên `val_noise` còn không quá nửa của sản phẩm và trên `test_neg`
-không hơn. Đạt thì mới viết `GatedUnit` (§3.14), lượng tử, đo trên board; S31 học lại cùng công thức trên chuỗi có UL-UNAS.
+không hơn. Đạt thì lượng tử, chọn ngưỡng và đo trên board như cũ; gộp các op của cổng thành một op riêng (§3.14) chỉ khi số đo ấy
+cần. S31 học lại cùng công thức trên chuỗi có UL-UNAS.
 
 **Từ đánh thức "trợ lý"** (ADR-0011, thay "Chào Mina" của ADR-0007). Chủ dự án chọn vì tự nhiên. Hai âm tiết, dài
 chừng nửa giây, 28 lần mỗi triệu âm tiết lời nói: ngắn và thông dụng hơn luật 3–4 âm tiết, pha thanh khác nhau, mà
