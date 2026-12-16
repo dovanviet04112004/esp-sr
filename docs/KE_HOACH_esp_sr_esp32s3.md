@@ -1908,7 +1908,7 @@ phải thắng trước, và khi ấy op chạy dòng của nó, với cache cá
 
 **Lượt gộp theo Zipformer đầy đủ** (chủ repo 16/12: gộp hết vào một lượt, không thử riêng từng phần). MultiNet7 là
 Zipformer thu nhỏ và bỏ lại vài phần mà bài báo đo là có lợi (`measurements/command.md` §20). Một lượt học từ đầu mang
-cả mười hai phần dưới đây, trên cùng split, seed, số bước, bề rộng và số lớp với lượt S31-T16. Công thức nằm ở
+cả mười ba phần dưới đây, trên cùng split, seed, số bước, bề rộng và số lớp với lượt S31-T16. Công thức nằm ở
 `configs/models/command_ctc_zipformer.yaml`, chồng lên `command_ctc.yaml` bằng `SET="recipe=zipformer …"`. Giá trị
 mặc định của mọi khoá là cách cũ: run cũ đọc, lượng tử và học tiếp như trước.
 
@@ -1922,10 +1922,11 @@ mặc định của mọi khoá là cách cũ: run cũ đọc, lượng tử và
 | Attention dùng chung | `model.mixer: zipformer`, `model.shared_attention` | thay khối trung bình 8 khung. Mỗi lớp tính trọng số chú ý một lần từ lối vào của lớp (4 đầu; truy vấn và khoá 32, vị trí tương đối 4 chiều mỗi đầu) rồi dùng ba lần: khối phi tuyến `y · Σ w·(x · tanh s)` theo đầu thứ nhất, một tự chú ý ngay sau nó, một tự chú ý nữa sau bypass giữa lớp (giá trị 12 mỗi đầu). Mỗi khung nhìn trọn khúc của nó và 8 khúc trước, 2,048 s; trước đầu câu khoá và giá trị là 0, đúng như bộ đệm trống của chip | hai op riêng `ChunkWeights`, `ChunkAttend` (§3.14); thêm ~0,8 triệu trọng số |
 | Nhìn trước trong khúc | `model.chunk_lookahead: true` | mỗi khối tích chập cộng thêm một tích chập theo chiều sâu đọc khung hiện tại và các khung sau nó **trong cùng khúc 16 bước**, lối ra nhân một hệ số mỗi kênh mỗi chỗ trong khúc, như bản chạy dòng của Zipformer; khung đầu khúc ở nhịp 1 thấy thêm 7 khung, 224 ms, khung cuối khúc không thấy thêm gì | không thêm trễ, vì chip chỉ chạy khi đã đủ khúc; mỗi khối thêm một `Conv` đệm phải không bộ đệm khung, một `Mul`, một `Add`, đều là op của esp-dl: bản vá `chunk_convolutions` (§3.14) |
 | Bypass giữa lớp | `model.mid_bypass: true` | sau feedforward thứ hai, dòng của lớp trộn lại với lối vào theo hệ số mỗi kênh, cùng sàn với bypass cuối lớp | hai `Mul`, một `Add` mỗi lớp |
-| Khối bắt đầu nhỏ | `model.residual_init` [0,1; 0,05] | phép chiếu cuối của mỗi khối khởi tạo ở một phần mười cỡ thường với feedforward, một phần hai mươi với chú ý và tích chập, nên lúc đầu lớp gần như chép lối vào | không đổi |
-| Whitener, Balancer | `train.constraints.use: true` | chỉ cộng một số hạng vào gradient của activation: Whitener kéo các trị riêng của hiệp phương sai giữa các kênh lại gần nhau khi chúng lệch quá ngưỡng; Balancer giữ phần giá trị dương và cỡ trung bình của mỗi kênh trong khoảng. Chỗ đặt và ngưỡng ở bảng `train.constraints.places`, theo mã của tác giả | không có gì: lối ra của mạng không đổi |
-| Phanh điểm chú ý | `train.constraints.places.scores` | phạt thẳng những điểm đứng xa trung bình cửa sổ của khung hơn 6; ở Zipformer đã học, phân vị 99 nằm trong 3–10. Bản gốc chỉ phạt quá 25, đủ với lô lớn của họ | không có gì |
-| Bỏ ngẫu nhiên lúc học | `train.skips.use: true` | trọng số chú ý bỏ 30% ở bước đầu, xuống 10% ở bước 30 000; một phần tư số bước khối phi tuyến nhìn đều mọi khung, nửa số bước bỏ điểm vị trí, xuống 0 ở bước 8 000–24 000; từng câu bỏ qua cả ba khối chú ý hay một khối tích chập (20%), feedforward hai, ba (10%), xuống 0 ở bước 24 000. Thiếu nó thì chú ý của mọi lớp chụm vào một khung từ trước khi mạng nhận ra âm nào, và lớp khuếch đại gradient (`measurements/command.md` §21) | không có gì |
+| Khối bắt đầu nhỏ | `model.residual_init` [0,1; 0,05], `model.pitch_init` 0,05 | phép chiếu cuối của mỗi khối khởi tạo ở một phần mười cỡ thường với feedforward, một phần hai mươi với chú ý và tích chập, nên lúc đầu lớp gần như chép lối vào. Phép chiếu cao độ của mỗi lớp cũng bắt đầu ở một phần hai mươi, không ở 0: bước của ScaledAdam tỉ lệ với cỡ của tensor nên tensor bằng 0 gần như đứng yên | không đổi |
+| Phần đầu bắt đầu đúng cỡ | `model.front_init` [3; 5; 5; 2] | trọng số của ba tích chập và phép chiếu ở phần đầu khởi tạo to hơn cỡ thường từng ấy lần. Phần đầu của tác giả đọc log-mel thô cỡ 11, của mạng này đọc đặc trưng đã chuẩn hoá về 1: giữ cỡ thường thì lối ra tích chập thứ ba chỉ cỡ 0,02, Swoosh ở đó gần như tuyến tính, và ScaledAdam mất hàng nghìn bước mới kéo lên được (`measurements/command.md` §22) | không đổi |
+| Whitener, Balancer | `train.constraints.use: true` | chỉ cộng một số hạng vào gradient của activation: Whitener kéo các trị riêng của hiệp phương sai giữa các kênh lại gần nhau khi chúng lệch quá ngưỡng; Balancer giữ phần giá trị dương và cỡ trung bình của mỗi kênh trong khoảng. Chỗ đặt, ngưỡng và lịch ở bảng `train.constraints.places`, theo mã của tác giả, gồm cả phần đầu: ba tích chập của nó và phép chiếu ngay trước BiasNorm. Thiếu ở phần đầu thì lối ra của nó thành gần như một hằng số sau bước 7 000 và cả lượt hỏng (`measurements/command.md` §22) | không có gì: lối ra của mạng không đổi |
+| Chốt điểm chú ý | `train.constraints.places.scores` | ở một phần mười số bước, phạt điểm đứng xa trung bình cửa sổ của khung hơn 25, như bản gốc: một chốt an toàn cho giá trị phi lý, không phải phép điều chuẩn. Ngưỡng 6 ở mọi bước đã thử và hỏng: khi điểm của một lớp vượt nó, gradient của nó lấn át gradient của bài học ở phần đầu mạng gấp hai mươi lần (`measurements/command.md` §22) | không có gì |
+| Bỏ ngẫu nhiên lúc học | `train.skips.use: true` | một phần tư số bước khối phi tuyến nhìn đều mọi khung, nửa số bước bỏ điểm vị trí; từng câu bỏ qua cả ba khối chú ý hay một khối tích chập (20%), feedforward hai, ba (10%). Các mức ấy xuống 2,5%, 0, 5% và 1% ở bước 11 000; chú ý và tích chập về 0 ở bước 43 000. Trọng số chú ý không bỏ, như bản gốc. Thiếu phần này thì chú ý của mọi lớp chụm vào một khung từ trước khi mạng nhận ra âm nào, và lớp khuếch đại gradient (`measurements/command.md` §21) | không có gì |
 
 Phần chip ước 🔬 từ ~122 lên 155–160 ms mỗi khúc 256 ms ở S3: ~25 ms đọc và nhân thêm trọng số của attention, ~8 ms cho hai op
 của nó bằng C++ thuần, 3–5 ms cho BiasNorm, nhìn trước trong khúc và bypass giữa lớp. Bộ đệm khoá và giá trị ~65 KB PSRAM.
@@ -1942,6 +1943,10 @@ mới chỉ chạy trên firmware có op ấy, nên bản phát hành đầu ti�
 
 Lô dài nhất của mạng này giữ ~2,4 GB cho lượt lan ngược (mạng của S31-T16: ~1,4 GB), quá cỡ GPU 4 GB, nên mỗi bước chia 32
 câu làm hai nửa theo độ dài (`train.parts`), chạy lần lượt rồi cộng gradient: cùng lô, cùng phép học.
+
+Các lịch đi theo số giây tiếng đã nghe, như bản gốc: họ đếm bước quy về lô 600 giây, lô này ~221 giây, nên mỗi mốc của họ nhân
+2,7. Riêng sàn của hệ số trộn giữ 8 000 bước, nhanh hơn luật ấy (54 000): mạng tự kéo phần của các tầng nhịp chậm xuống quanh 0,45
+ngay khi được phép, và sàn theo luật thì ép chúng trên 0,38 tới hết lượt học ngắn này.
 
 Tốc độ học 0,01: 0,045 của tác giả đi với lô 1 000 giây tiếng mỗi card, nhiều card một bước, lô này ~220 giây; bộ tối ưu chia gradient cho
 cỡ của nó nên tốc độ hạ theo căn bậc hai của cỡ lô. Ở 0,03 và 0,045 điểm chú ý phình gấp mười trong nghìn bước đầu (§21 của file đo).
