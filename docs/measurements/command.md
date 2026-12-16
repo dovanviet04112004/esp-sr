@@ -2530,3 +2530,47 @@ giọng Bắc của lệnh; cột cuối đếm trong 226 810 câu học của `
   phần ấy hơn cả lệnh 15 ‰ thì nhận thêm 4 lệnh ở cùng số nhận nhầm, dưới nhiễu n = 5 và chọn ngay trên Cửa 3, nên luật giữ nguyên.
 - Hai việc nên làm trước khi đổi mạng lần nữa: thu qua board ba lệnh ấy, nhiều người, cho tập học; và thu buổi thử mới, vì 110 cửa sổ của
   một người không phân được hai mạng hơn kém nhau 18% lỗi đơn vị.
+
+## 25. Thang int8 của lượt gộp cho S31 (17/12)
+
+Run `20261216_9941e1a_49dfaf`, `make ctc-ptq` qua trang web với `SRPIPE_NS=ulunas SRPIPE_NS_FLOOR_DB=-128 SRPIPE_CHIP=esp32s31`, mô phỏng
+ESP-PPQ trên máy tính 🔬. Cùng câu `test` và cửa sổ của Cửa 3 với §23; cột nhận đúng ở ngưỡng mặc định của `quant`, 300 / 50.
+
+| Hàng | Lỗi đơn vị `test` | Đúng nhất | Nhận đúng, nhận nhầm |
+|---|---|---|---|
+| float | 0,307 | 201 / 206 | 181, 4 |
+| `minmax` | 0,675 | 120 / 206 | 22, 0 |
+| `percentile` | **0,317** | 200 / 206 | 178, 3 |
+
+Hàng `percentile`, quyết như chip, ở cùng số nhận nhầm, cạnh mạng float:
+
+| Nhận nhầm tối đa | int8 `percentile` | float |
+|---|---|---|
+| 1 / 128 | 184, 1 | 183, 1 |
+| 3 / 128 | 186, 3 | 185, 3 |
+| 10 / 128 | 187, 9 | 187, 10 |
+
+- int8 kém float 0,010 lỗi đơn vị và một lệnh đúng nhất; ở cùng số nhận nhầm hai bên như nhau. Lỗi đơn vị của int8 vẫn thấp hơn mạng float
+  của S31-T16 (0,373).
+- `minmax` hỏng vì vài khung rất lớn: đầu ra của Swoosh phần lớn cỡ 0,1 mà lớn nhất tới 7–17, có mẩu hiệu chuẩn còn lớn hơn bốn lần, nên
+  một bước int8 to hơn cả giá trị thường gặp. Nhiễu riêng của bước ấy ở khối feedforward đầu là 35%; với `percentile` còn 1,8%.
+- File `.espdl` của hàng `percentile` 4 844 784 B, phát lại 48 khúc trên máy tính khớp mô phỏng từng giá trị (`espdl_replay`). Cộng `wake`
+  143 216, `ns_ulunas` 590 324, `vad_silero` 356 016 và `speaker`, `pitch` theo cỡ của S3 (1 771 456, 69 736) là ~7,78 MB trên
+  7 929 856 B của `models_0` S31: vừa, còn ~0,15 MB.
+
+Mức cắt của `percentile` (mặc định của ESP-PPQ là 0,9999), thử nhanh trên GPU: không cân bằng trọng số, không bù thiên lệch, 960 câu `test` rút
+theo seed, lượng tử cho lô 16:
+
+| Mức cắt | Lượt gộp, float 0,305 | S31-T16, float 0,371 |
+|---|---|---|
+| 0,99999 | 0,338 | — |
+| 0,9999 | 0,321 | 0,389 |
+| 0,9997 | 0,319 | 0,383 |
+| 0,999 | **0,316** | **0,378** |
+| 0,998 | 0,319 | — |
+| 0,997 | 0,320 | — |
+| 0,995 | 0,333 | — |
+| 0,99 | 0,392 | — |
+
+- Ở cả hai mạng mức 0,999 mất ít hơn mặc định: 0,010 thay 0,016, và 0,007 thay 0,018. Thang chính thức chưa có khoá cho mức này.
+- Trên cùng cách thử, 320 câu, float 0,310: `mse` 0,350, `kl` 0,345, `percentile` 0,325.
