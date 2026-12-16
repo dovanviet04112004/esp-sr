@@ -18,7 +18,7 @@ from srpipe.export import pack_models, update_lock  # noqa: E402
 from srpipe.tasks.wake import CONFIG, quant  # noqa: E402
 from srpipe.tasks.wake.model.tcn import Tcn  # noqa: E402
 
-BANDS = 8
+BANDS = 12
 MODEL = {"kernel": 3, "channels": 8, "dilations": [1, 2]}
 
 

@@ -1,7 +1,7 @@
 """Step 4's other check before flashing (KEHOACH 3.14): a streamed .espdl run on integers a step at a time, from the
 file itself, in the layout and with the rounding of the chip, its caches carried from step to step, and held to
 ESP-PPQ's simulation of the whole sequence. What the export adds after the simulation, caches, layouts, requantisations,
-shows only here or on a board. It knows the ops a command net is exported as and refuses any other."""
+shows only here or on a board. It knows the ops the streamed nets are exported as and refuses any other."""
 
 from __future__ import annotations
 
@@ -78,7 +78,8 @@ class Replay:
     def run(self, op: str, attrs: str, given: list, ins: list[str], out: str) -> np.ndarray:
         x, at = given[0], lambda key: espdl_shapes.attribute(attrs, key)
         if op == "Conv":
-            return self.rounded(self.convolved(given, ins, attrs), out)
+            real = self.convolved(given, ins, attrs)
+            return self.rounded(np.maximum(real, 0) if at("activation") == "Relu" else real, out)
         if op in espdl_shapes.ELEMENTWISE:
             a, b = (v * self.scale(n) for v, n in zip(given, ins, strict=True))
             return self.rounded({"Add": np.add, "Sub": np.subtract, "Mul": np.multiply}[op](a, b), out)
@@ -178,7 +179,10 @@ def rounding_of(graph):
 
 def check(espdl: Path, graph, x: np.ndarray, y: np.ndarray, step: int) -> None:
     """Refuse espdl, graph streamed step hops a time, unless it gives y, the simulation's int8 output of x, both (1,
-    channels, time), integer for integer."""
+    channels, time), integer for integer. The file's shape tells which way it lays x, so channels must differ from
+    step."""
+    if x.shape[1] == step:
+        raise ValueError(f"{espdl}: {step} channels and {step} hops a step, its layout cannot be told")
     replay, steps = Replay(espdl, rounding_of(graph)), x.shape[2] // step
     frames = y.shape[2] // steps
     for k in range(steps):

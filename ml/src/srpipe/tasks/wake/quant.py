@@ -17,7 +17,7 @@ import numpy as np
 import torch
 import yaml
 
-from srpipe.compress.quant import export_espdl, ptq_espdl
+from srpipe.compress.quant import espdl_replay, export_espdl, ptq_espdl
 from srpipe.core.config import ML_ROOT, data_paths, device_of, int8_dir, load_run_config, load_yaml
 from srpipe.export import pack_models, update_lock
 from srpipe.tasks.wake import CONFIG, data
@@ -31,6 +31,7 @@ NORM_FILE = f"{BRANCH}.norm.bin"
 PERMILLE = 1000
 PROBE_DIR = ML_ROOT.parent / "firmware" / "components" / "ai_engine" / "test_apps" / "unit" / "main" / "probe"
 PROBE_ENTRY = "probe"
+REPLAYED_CALLS = 24  # of a deployed file, past its receptive field
 # hops, bands, outputs, hops a call, input exponent, output exponent; then int8 input (hops x bands), int8 output
 # (hops x outputs).
 VECTORS_HEAD = struct.Struct("<4sIIIIii")
@@ -193,7 +194,8 @@ def ptq(cfg: dict, run: Path, paths: dict, calibrations: list[str] | None = None
 def deploy(cfg: dict, run: Path, row: str) -> tuple[Path, Path]:
     """firmware/models/wake/: the row's graph exported to stream deploy.step_frames a call, the run's band statistics as
     its NORM entry, means then deviations in float32, and the branch's meta.json and lock row with the row's threshold
-    and the hops its score averages over (KEHOACH 3.11, 6.3)."""
+    and the hops its score averages over (KEHOACH 3.11, 6.3); refused when the file, replayed a call at a time, leaves
+    the simulation the row was scored by."""
     rows = yaml.safe_load((run / INT8_DIR / LADDER_FILE).read_text(encoding="utf-8"))["rows"]
     if row not in rows:
         raise ValueError(f"{run}: no row {row!r} in {INT8_DIR}/{LADDER_FILE}, rows {sorted(rows)}")
@@ -202,12 +204,15 @@ def deploy(cfg: dict, run: Path, row: str) -> tuple[Path, Path]:
     io = ptq_espdl.io_of(graph)
     stats = dict(np.load(run / "band_stats.npz"))
     shape = (1, len(stats["mean"]), step)
-    probe_in = np.random.default_rng(cfg["quant"]["seed"]).normal(0.0, 1.0, shape).astype(np.float32)
-    test_input = ptq_espdl.to_int8(probe_in, io.input_exponent).astype(np.float32) * np.float32(2.0**io.input_exponent)
+    drawn = np.random.default_rng(cfg["quant"]["seed"]).normal(0.0, 1.0, (*shape[:2], REPLAYED_CALLS * step))
+    x_int8 = ptq_espdl.to_int8(drawn.astype(np.float32), io.input_exponent)
+    on_grid = x_int8.astype(np.float32) * np.float32(2.0**io.input_exponent)
     work = run / INT8_DIR / row / "deploy"
     built = export_espdl.export(
-        graph, work / f"{BRANCH}.espdl", streaming_input_shape=list(shape), test_input=test_input
+        graph, work / f"{BRANCH}.espdl", streaming_input_shape=list(shape), test_input=on_grid[..., :step]
     )
+    y_int8 = ptq_espdl.to_int8(ptq_espdl.Simulator(graph)(on_grid), io.output_exponent)
+    espdl_replay.check(built, graph, x_int8, y_int8, step)
     target = update_lock.MODELS / BRANCH
     target.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(built, target / built.name)
