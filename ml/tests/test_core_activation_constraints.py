@@ -127,3 +127,14 @@ def test_channels_that_hardly_move_about_a_constant_are_brought_back_to_moving()
     for _ in range(4000):
         x = x - 0.5 * (constraints.balanced(x, ones, (0.45, 0.55), (0.2, 4.0), 0.04) - ones)
     assert still(x) < 0.05
+
+
+def test_what_stands_beyond_is_counted_off_the_mean_and_taught_beside_the_rest() -> None:
+    x = torch.tensor([[4.0, -4.0, 0.0, 0.0], [9.0, -1.0, -1.0, -7.0]], requires_grad=True)
+    assert float(constraints.beyond(x, 6.0).detach()) == pytest.approx((3.0 + 1.0) / 8)
+    out = constraints.Beside.apply(2.0 * x, 5.0 * constraints.beyond(x, 6.0))
+    torch.testing.assert_close(out, 2.0 * x)
+    out.sum().backward()
+    beside = torch.zeros(2, 4)
+    beside[1] = 5.0 / 8 * torch.tensor([1.0, 0.0, 0.0, -1.0])
+    torch.testing.assert_close(x.grad, 2.0 + beside)

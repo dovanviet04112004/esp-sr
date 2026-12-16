@@ -213,11 +213,17 @@ def ringed_sets(tmp_path: Path, seed: int) -> dict:
     }
 
 
-def zipformer(_cfg: dict) -> dict:
+def zipformer(_cfg: dict, *overrides: str) -> dict:
     """The combined run's config (KEHOACH 3.12), its ramps within the few steps of a test."""
-    cfg = ctc.configured(["recipe=zipformer", "train.warmup_steps=2", "train.constraints.ramp_steps=4"])
+    cfg = ctc.configured(["recipe=zipformer", "train.warmup_steps=2", "train.scores.ramp_steps=4", *overrides])
     cfg["model"]["blend_floor"]["steps"] = 4
     return cfg
+
+
+def taught_as_zipformer(cfg: dict) -> dict:
+    """The same net under the authors' optimiser and the terms that hold its activations."""
+    held = ["train.constraints.use=true", "train.constraints.ramp_steps=4"]
+    return zipformer(cfg, "train.optimiser=scaled_adam", "train.learning_rate=0.01", *held)
 
 
 def test_a_recipe_lies_over_the_config_and_the_other_overrides_over_both() -> None:
@@ -225,16 +231,18 @@ def test_a_recipe_lies_over_the_config_and_the_other_overrides_over_both() -> No
         load_yaml(ctc.CONFIG),
         ctc.configured(["recipe=zipformer", "train.learning_rate=0.02", "train.steps=7"]),
     )
-    assert cfg["recipe"] == "zipformer" and cfg["train"]["optimiser"] == "scaled_adam"
+    assert cfg["recipe"] == "zipformer" and cfg["model"]["mixer"] == "zipformer"
     assert (cfg["train"]["learning_rate"], cfg["train"]["steps"]) == (0.02, 7)
-    assert cfg["train"]["constraints"] == plain["train"]["constraints"] | {"use": True}
+    assert cfg["train"]["scores"] == plain["train"]["scores"] | {"use": True}
     assert cfg["train"]["masks"] == plain["train"]["masks"] and cfg["model"]["stacks"] == plain["model"]["stacks"]
     assert ctc.configured([]) == plain
     with pytest.raises(FileNotFoundError):
         ctc.configured(["recipe=conformer"])
 
 
-@pytest.mark.parametrize("recipe", [lambda cfg: cfg, zipformer], ids=["adam", "zipformer"])
+@pytest.mark.parametrize(
+    "recipe", [lambda cfg: cfg, zipformer, taught_as_zipformer], ids=["plain", "recipe", "authors"]
+)
 def test_a_stopped_run_resumed_on_its_saved_statistics_ends_as_an_unbroken_one(
     tmp_path: Path, monkeypatch, recipe
 ) -> None:
@@ -287,6 +295,21 @@ def test_the_learning_rate_climbs_over_its_warmup_then_falls_as_it_does_without_
     assert plain(0) == 1.0 and plain(10) == pytest.approx(0.1)
     with pytest.raises(ValueError, match=r"train\.optimiser"):
         train.optimiser_of(spec | {"optimiser": "sgd"}, net)
+
+
+def test_adam_steps_an_attentions_projection_as_much_smaller_as_it_starts() -> None:
+    lr = 1e-3
+    plain, cfg = (ctc.configured(o) for o in ([], ["recipe=zipformer"]))
+    (whole,) = train.adam_groups(encoder.build(plain), lr)
+    assert whole["lr"] == lr
+    net = encoder.build(cfg)
+    usual, slower = train.adam_groups(net, lr)
+    attention = [p for name, p in net.named_parameters() if ".mixer.weights.proj." in name]
+    assert {id(p) for p in slower["params"]} == {id(p) for p in attention}
+    assert (usual["lr"], slower["lr"]) == (lr, lr * cfg["model"]["shared_attention"]["query"] ** -0.25)
+    assert len(usual["params"]) + len(slower["params"]) == len(list(net.parameters()))
+    optimiser, _ = train.optimiser_of(cfg["train"], net)
+    assert [g["initial_lr"] for g in optimiser.param_groups] == [lr, slower["lr"]]
 
 
 def test_the_goal_catalogue_names_the_state_a_stopped_run_leaves() -> None:

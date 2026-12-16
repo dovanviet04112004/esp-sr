@@ -1,17 +1,14 @@
-# What Zipformer has and MultiNet7's frame leaves out, laid over command_ctc.yaml whole by SET recipe=zipformer: the
-# combined run of KEHOACH 3.12 (E11-T64). Every number the two share stays there.
+# What Zipformer's net has and MultiNet7's frame leaves out, laid over command_ctc.yaml whole by SET recipe=zipformer: the
+# combined run of KEHOACH 3.12 (E11-T64). Every number the two share stays there, Adam and its rates among them: the
+# authors' optimiser and what holds its activations are made for batches of some 18 times the sound (command.md 22).
 train:
   parts: 2                         # 2.4 GiB kept for the longest batch whole, 1.4 without attention
-  optimiser: scaled_adam
-  learning_rate: 0.01              # the authors' 0.045 goes with some 18 times the sound a step: down by its root
-  final_learning_rate: 1.0e-4
   warmup_steps: 500
-  constraints: {use: true}
-  skips: {use: true}               # without them every attention closes on single frames by step 2000
+  scores: {use: true}              # without it every attention closes on single frames by step 2000
+  skips: {use: true}
 model:
   mixer: zipformer
   pitch_every_layer: true
-  pitch_init: 0.05
   activation: swoosh
   norm: bias
   front_norm: true

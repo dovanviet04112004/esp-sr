@@ -35,6 +35,7 @@ from srpipe.tasks.command import ctc
 from srpipe.tasks.command import eval as gate
 from srpipe.tasks.command.ctc import data as built
 from srpipe.tasks.command.ctc.model import constraints, encoder, skips
+from srpipe.tasks.command.ctc.model.attention import ChunkWeights
 from srpipe.tasks.command.ctc.postproc.ctc_score import BLANK
 from srpipe.tasks.command.rnnt.model import transducer
 from srpipe.tasks.wake.data import read_units
@@ -593,13 +594,24 @@ def deterministic() -> Iterator[None]:
         torch.use_deterministic_algorithms(before)
 
 
+def adam_groups(net: encoder.CtcNet, lr: float) -> list[dict]:
+    """The weights of net by the learning rate each takes: Adam's steps are of one size whatever the weight's, so the
+    projection an attention starts smaller in place of dividing its scores steps smaller by as much."""
+    smaller = {p: lr * m.start for m in net.modules() if isinstance(m, ChunkWeights) for p in m.proj.parameters()}
+    rates = {p: smaller.get(p, lr) for p in net.parameters()}
+    return [
+        {"params": [p for p, r in rates.items() if r == rate], "lr": rate} for rate in dict.fromkeys(rates.values())
+    ]
+
+
 def optimiser_of(spec: dict, net: encoder.CtcNet) -> tuple[torch.optim.Optimizer, torch.optim.lr_scheduler.LambdaLR]:
     """The optimiser train.optimiser names and its learning rate: up in a line over warmup_steps, none by default, and
     down a cosine to final_learning_rate at the last step."""
     kinds = {"adam": torch.optim.Adam, "scaled_adam": ScaledAdam}
     if (kind := spec.get("optimiser", "adam")) not in kinds:
         raise ValueError(f"train.optimiser {kind}: the ctc net learns with {' or '.join(kinds)}")
-    optimiser = kinds[kind](net.parameters(), lr=spec["learning_rate"])
+    learnt = adam_groups(net, spec["learning_rate"]) if kind == "adam" else net.parameters()
+    optimiser = kinds[kind](learnt, lr=spec["learning_rate"])
     final, warm = spec["final_learning_rate"] / spec["learning_rate"], spec.get("warmup_steps", 0)
 
     def rate(step: int) -> float:
@@ -709,7 +721,8 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
                 mine = torch.from_numpy(x[rows, :width]).to(device)
                 held_by = constraints.constrained(net, spec.get("constraints"), step, spec["seed"])
                 left_out = skips.skipping(net, spec.get("skips"), step, spec["seed"], part)
-                with encoder.streams_kept(net) as kept, held_by, left_out:
+                opened = constraints.held_open(net, spec.get("scores"), step)
+                with encoder.streams_kept(net) as kept, held_by, left_out, opened:
                     loss = loss_of(net, cfg, mine, frames[rows], [units[r] for r in rows])
                 penalty = torch.zeros((), device=device)
                 if "stream" in spec:

@@ -114,22 +114,48 @@ def test_a_place_the_net_has_not_is_refused(cfg) -> None:
         gradients(cfg, used(cfg, hiden={"uneven": 2.0}))
 
 
-def test_the_attentions_scores_are_pushed_back_only_where_they_stand_too_far_off(cfg) -> None:
-    """With its scores inside the limit an attention's gradients stay as they were; past it, they move, the push sharper
-    the further off, and the step learns its way back in."""
-    cfg["model"] |= {"mixer": "zipformer"}
-    scores = torch.tensor([[[[[4.0, -4.0, 0.0, 0.0]]]], [[[[9.0, -1.0, -1.0, -7.0]]]]])
-    grad = torch.zeros_like(scores)
-    held = constraints.limited(scores, grad, 6.0, 0.5)
-    assert not held[0].any()
-    expected = torch.tensor([1.0, 0.0, 0.0, -1.0]) * 0.5 / 8
-    torch.testing.assert_close(held[1, 0, 0, 0], expected)
-    quiet = gradients(cfg, used(cfg, scores={"apart": 1e6, "weight": 0.5, "draw": 1.0}))[1]
-    _, plain = gradients(cfg, None)
-    for name, g in plain.items():
-        torch.testing.assert_close(quiet[name], g)
-    pushed = gradients(cfg, used(cfg, scores={"apart": 0.01, "weight": 0.5, "draw": 1.0}))[1]
-    changed = {name for name, g in plain.items() if not torch.equal(g, pushed[name])}
-    last = f"stacks.{len(cfg['model']['stacks']) - 1}.layers.0."
-    assert {last + "mixer.weights.proj.weight", "stacks.0.layers.0.mixer.weights.proj.weight"} <= changed
-    assert not {name for name in changed if name.startswith((last + "ff", last + "conv", last + "norm", "head"))}
+def test_the_attentions_scores_are_held_by_its_own_projections_alone(cfg) -> None:
+    """Scores inside the limit leave every gradient as it was; past it only what makes the scores learns of it, not what
+    the attention reads nor the front below."""
+    cfg["model"] |= {"mixer": "zipformer", "front_norm": True}
+
+    def taught(spec: dict | None, step: int = 0) -> tuple[float, dict]:
+        torch.manual_seed(1)
+        net, x = encoder.build(cfg), torch.randn(2, encoder.n_dims(cfg), 4 * cfg["chunk_hops"])
+        with constraints.held_open(net, spec, step):
+            loss = net(x).square().mean()
+        loss.backward()
+        assert not any(m._forward_hooks for m in net.modules())
+        return float(loss.detach()), {name: p.grad for name, p in net.named_parameters() if p.grad is not None}
+
+    loss, plain = taught(None)
+    tight = {"use": True, "apart": [0.01, 1e6], "weight": 0.5, "ramp_steps": 100}
+    for spec, step in ((tight, 100), (tight | {"use": False}, 0)):
+        assert all(torch.equal(grad, plain[name]) for name, grad in taught(spec, step)[1].items())
+    held_loss, held = taught(tight)
+    changed = {name.rpartition(".")[0] for name, grad in plain.items() if not torch.equal(grad, held[name])}
+    layers = [f"stacks.{k}.layers.{n}" for k, s in enumerate(cfg["model"]["stacks"]) for n in range(s["layers"])]
+    assert changed == {f"{layer}.mixer.weights.{part}" for layer in layers for part in ("proj", "places")}
+    assert held_loss == loss
+
+
+def test_the_limit_on_scores_brings_an_attention_that_closed_open_again(cfg) -> None:
+    cfg["model"]["mixer"] = "zipformer"
+    torch.manual_seed(3)
+    weights = encoder.mixer_of(cfg, 1).weights
+    x = torch.randn(2, cfg["model"]["width"], 10 * weights.frames)
+    with torch.no_grad():
+        weights.proj.weight.mul_(6.0)
+    optimiser = torch.optim.Adam(weights.parameters(), lr=1e-3)
+    spec = {"use": True, "apart": [6.0, 25.0], "weight": 0.5, "ramp_steps": 11000}
+
+    def spread() -> float:
+        return float(weights.scores(x).detach().std(-1).mean())
+
+    before = spread()
+    for _ in range(300):
+        optimiser.zero_grad()
+        with constraints.held_open(weights, spec, 0):
+            (weights(x) * 0.0).sum().backward()
+        optimiser.step()
+    assert before > 6.0 and spread() < 3.5

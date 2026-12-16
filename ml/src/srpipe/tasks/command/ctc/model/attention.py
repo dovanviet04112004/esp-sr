@@ -49,13 +49,12 @@ class ChunkWeights(nn.Module):
         self.frames, self.window = frames, (spec["context_chunks"] + 1) * frames
         self.proj = nn.Conv1d(width, self.heads * (2 * self.query + self.place), 1)
         self.places = nn.Linear(spec["code"], self.heads * self.place, bias=False)
+        self.start = self.query**-0.25  # in place of dividing the scores by sqrt(query)
         with torch.no_grad():
-            # In place of dividing the scores by sqrt(query), half on each side.
             for p in self.proj.parameters():
-                p.mul_(self.query**-0.25)
+                p.mul_(self.start)
             self.places.weight.mul_(PLACE_SCALE)
         self.keys = Windows(self.heads * self.query, frames, spec["context_chunks"])
-        self.scores = nn.Identity()  # what the softmax takes, for hooks
         ahead = torch.arange(self.window) - torch.arange(frames)[:, None] - (self.window - frames)
         self.register_buffer("codes", place_codes(ahead.float(), spec["code"]), persistent=False)
 
@@ -63,14 +62,18 @@ class ChunkWeights(nn.Module):
         """What a place query is multiplied by, (heads, place, frames, window)."""
         return self.places(self.codes).reshape(self.frames, self.window, self.heads, self.place).permute(2, 3, 0, 1)
 
-    def forward(self, x: Tensor) -> Tensor:
+    def scores(self, x: Tensor) -> Tensor:
+        """What the softmax takes, (batch, heads, chunks, frames, window)."""
         batch, (h, q) = x.shape[0], (self.heads, self.query)
         queries, keys, places = self.proj(x).split([h * q, h * q, h * self.place], dim=1)
         queries = queries.reshape(batch, h, q, -1, self.frames)
         places = places.reshape(batch, h, self.place, -1, self.frames)
         keys = self.keys(keys).reshape(batch, h, q, -1, self.window)
         scores = torch.einsum("bhdnc,bhdnw->bhncw", queries, keys)
-        return self.scores(scores + torch.einsum("bhmnc,hmcw->bhncw", places, self.table())).softmax(-1)
+        return scores + torch.einsum("bhmnc,hmcw->bhncw", places, self.table())
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.scores(x).softmax(-1)
 
 
 class Attend(nn.Module):

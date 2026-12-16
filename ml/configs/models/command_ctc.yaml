@@ -71,13 +71,15 @@ train:                             # python -m srpipe.tasks.command.ctc.train (E
       mixer: {uneven: [7.5, 22.5]}
       # Of the zipformer mixer: its keys, the gated attention's gate, its map and what each attention gives.
       keys: {uneven: [3.0, 6.0], groups: 4, strength: 0.025, positive: [0.4, 0.6], magnitude: [0.0, 100.0], draw: 0.025}
-      scores: {apart: 25.0, weight: 0.5, draw: 0.1}   # the attention's, off their frame's mean: a stop for values out of all reason
       tanh: {positive: [[0.25, 0.05], [0.75, 0.95]], magnitude: [0.5, 5.0]}
       seen: {uneven: [5.0, 10.0]}
       nonlinear: {uneven: [5.0, 15.0], positive: [0.3, 0.7], magnitude: [[0.004, 0.02], 100.0], draw: 0.05}
       attention: {uneven: [7.5, 22.5]}
       normed: {positive: [0.45, 0.55], magnitude: [0.2, 4.0]}   # a layer's stream, ahead of its norm
       layer: {uneven: [4.0, 12.0], positive: [0.45, 0.55], magnitude: [0.1, 4.0]}   # what a layer gives
+  # An attention's own projections learn to keep its scores within apart of their frame's mean, the second limit from
+  # ramp_steps on: without it every attention closes on single frames while the net is still deaf (command.md 22).
+  scores: {use: false, apart: [6.0, 25.0], weight: 0.5, ramp_steps: 11000}
   skips:                           # what Zipformer leaves out at random, most of it at the start (KEHOACH 3.12)
     use: false
     rates:                         # each a line through [step, rate] points, flat outside them

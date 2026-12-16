@@ -39,12 +39,21 @@ def balanced(
     return grad + grad.abs() * push
 
 
-def limited(x: Tensor, grad: Tensor, most: float, weight: float) -> Tensor:
-    """grad with that of weight times the mean distance by which values of x stand more than most off the mean of their
-    last axis: attention's scores held in a range, as a penalty of its own size, since a softmax gone sharp passes back
-    nothing a share could be taken of."""
-    apart = x - x.mean(-1, keepdim=True)
-    return grad + weight / x.numel() * apart.sign() * (apart.abs() > most)
+class Beside(torch.autograd.Function):
+    """x as it is, with loss taught beside what x is taught, as if it stood in the objective too."""
+
+    @staticmethod
+    def forward(ctx, x: Tensor, loss: Tensor) -> Tensor:
+        return x.view_as(x)
+
+    @staticmethod
+    def backward(ctx, grad: Tensor) -> tuple[Tensor, Tensor]:
+        return grad, grad.new_ones(())
+
+
+def beyond(x: Tensor, most: float) -> Tensor:
+    """The mean distance by which values of x stand more than most off the mean of their last axis."""
+    return (x - x.mean(-1, keepdim=True)).abs().sub(most).clamp_min(0.0).mean()
 
 
 def whitened(x: Tensor, grad: Tensor, most: float, strength: float, groups: int = 1) -> Tensor:
