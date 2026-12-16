@@ -369,3 +369,18 @@ def test_a_config_without_zipformers_keys_builds_todays_net_and_an_unknown_one_i
 def test_build_refuses_an_unknown_mixer(cfg) -> None:
     with pytest.raises(ValueError, match="mean, attention and zipformer"):
         encoder.build(model_cfg(cfg, mixer="pool"))
+
+
+def test_the_recipes_net_reads_a_normed_front_and_starts_its_blocks_at_the_authors_sizes() -> None:
+    """The first layer reads the stream at the size every other does, and an attention starts as even there as in the
+    layers above; without the norm its scores would be near nothing."""
+    cfg = ctc.configured(["recipe=zipformer"]) | {"rnnt": None}
+    torch.manual_seed(2)
+    net, plain = encoder.build(cfg), encoder.build(cfg | {"model": cfg["model"] | {"front_norm": False}})
+    x = torch.randn(2, encoder.n_dims(cfg), 2 * cfg["chunk_hops"])
+    with torch.no_grad():
+        normed, raw = net.front(x), plain.front(x)
+    assert 2.5 < float(normed.square().mean().sqrt()) < 3.0 and float(raw.square().mean().sqrt()) < 0.6
+    layer = net.stacks[0].layers[0]
+    for end, share in ((layer.ff1.down, 0.1), (layer.conv1.out, 0.05), (layer.mixer.first.proj, 0.05)):
+        assert float(end.weight.std()) == pytest.approx(share / (3 * end.in_channels) ** 0.5, rel=0.1)

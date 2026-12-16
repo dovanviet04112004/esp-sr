@@ -55,6 +55,7 @@ class ChunkWeights(nn.Module):
                 p.mul_(self.query**-0.25)
             self.places.weight.mul_(PLACE_SCALE)
         self.keys = Windows(self.heads * self.query, frames, spec["context_chunks"])
+        self.scores = nn.Identity()  # what the softmax takes, for hooks
         ahead = torch.arange(self.window) - torch.arange(frames)[:, None] - (self.window - frames)
         self.register_buffer("codes", place_codes(ahead.float(), spec["code"]), persistent=False)
 
@@ -69,7 +70,7 @@ class ChunkWeights(nn.Module):
         places = places.reshape(batch, h, self.place, -1, self.frames)
         keys = self.keys(keys).reshape(batch, h, q, -1, self.window)
         scores = torch.einsum("bhdnc,bhdnw->bhncw", queries, keys)
-        return (scores + torch.einsum("bhmnc,hmcw->bhncw", places, self.table())).softmax(-1)
+        return self.scores(scores + torch.einsum("bhmnc,hmcw->bhncw", places, self.table())).softmax(-1)
 
 
 class Attend(nn.Module):

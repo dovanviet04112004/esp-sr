@@ -91,3 +91,24 @@ def test_a_limit_moves_in_a_line_and_stays_at_its_end() -> None:
 def test_a_place_the_net_has_not_is_refused(cfg) -> None:
     with pytest.raises(ValueError, match="hiden"):
         gradients(cfg, used(cfg, hiden={"uneven": 2.0}))
+
+
+def test_the_attentions_scores_are_pushed_back_only_where_they_stand_too_far_off(cfg) -> None:
+    """With its scores inside the limit an attention's gradients stay as they were; past it, they move, the push sharper
+    the further off, and the step learns its way back in."""
+    cfg["model"] |= {"mixer": "zipformer"}
+    scores = torch.tensor([[[[[4.0, -4.0, 0.0, 0.0]]]], [[[[9.0, -1.0, -1.0, -7.0]]]]])
+    grad = torch.zeros_like(scores)
+    held = constraints.limited(scores, grad, 6.0, 0.5)
+    assert not held[0].any()
+    expected = torch.tensor([1.0, 0.0, 0.0, -1.0]) * 0.5 / 8
+    torch.testing.assert_close(held[1, 0, 0, 0], expected)
+    quiet = gradients(cfg, used(cfg, scores={"apart": 1e6, "weight": 0.5}))[1]
+    _, plain = gradients(cfg, None)
+    for name, g in plain.items():
+        torch.testing.assert_close(quiet[name], g)
+    pushed = gradients(cfg, used(cfg, scores={"apart": 0.01, "weight": 0.5}))[1]
+    changed = {name for name, g in plain.items() if not torch.equal(g, pushed[name])}
+    last = f"stacks.{len(cfg['model']['stacks']) - 1}.layers.0."
+    assert {last + "mixer.weights.proj.weight", "stacks.0.layers.0.mixer.weights.proj.weight"} <= changed
+    assert not {name for name in changed if name.startswith((last + "ff", last + "conv", last + "norm", "head"))}

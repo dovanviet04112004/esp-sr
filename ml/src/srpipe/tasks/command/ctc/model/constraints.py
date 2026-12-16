@@ -9,14 +9,14 @@ from contextlib import contextmanager
 import numpy as np
 from torch import Tensor, nn
 
-from srpipe.core.activation_constraints import balanced, whitened
+from srpipe.core.activation_constraints import balanced, limited, whitened
 from srpipe.tasks.command.ctc.model import encoder
 from srpipe.tasks.command.ctc.model.attention import SharedAttention
 
 INPUT = "normed"  # held where it goes into its module
 WHOLE = slice(None)
 NAMES = {"hidden", "ff1", "ff2", "ff3", "gate", "depthwise", "mixer", INPUT, "layer"}
-NAMES |= {"keys", "tanh", "seen", "nonlinear", "attention"}  # of the zipformer mixer
+NAMES |= {"keys", "scores", "tanh", "seen", "nonlinear", "attention"}  # of the zipformer mixer
 
 
 def places(net: encoder.CtcNet) -> Iterator[tuple[str, nn.Module, slice]]:
@@ -31,6 +31,7 @@ def places(net: encoder.CtcNet) -> Iterator[tuple[str, nn.Module, slice]]:
         if isinstance(shared := layer.mixer, SharedAttention):
             each, hidden = shared.weights.heads * shared.weights.query, shared.nonlinear.hidden
             yield "keys", shared.weights.proj, slice(each, 2 * each)
+            yield "scores", shared.weights.scores, WHOLE
             yield "tanh", shared.nonlinear.gated, slice(hidden)
             yield "seen", shared.nonlinear.gated, slice(hidden, 2 * hidden)
             yield "nonlinear", shared.nonlinear, WHOLE
@@ -51,7 +52,8 @@ def term_of(place: dict, spec: dict, share: float, rng: np.random.Generator) -> 
     whitener, balancer = spec["whitener"], spec["balancer"]
     whiten = "uneven" in place and rng.random() < ramped(whitener["draw"], share)
     balance = "positive" in place and rng.random() < ramped(place.get("draw", balancer["draw"]), share)
-    if not (whiten or balance):
+    limit = "apart" in place
+    if not (whiten or balance or limit):
         return None
 
     def term(x: Tensor, grad: Tensor) -> Tensor:
@@ -61,6 +63,8 @@ def term_of(place: dict, spec: dict, share: float, rng: np.random.Generator) -> 
         if balance:
             bounds = ([ramped(v, share) for v in place[key]] for key in ("positive", "magnitude"))
             grad = balanced(x, grad, *bounds, balancer["strength"])
+        if limit:
+            grad = limited(x, grad, place["apart"], place["weight"])
         return grad
 
     return term

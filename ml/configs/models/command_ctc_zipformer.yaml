@@ -3,8 +3,8 @@
 train:
   parts: 2                         # 2.4 GiB kept for the longest batch whole, 1.4 without attention
   optimiser: scaled_adam
-  learning_rate: 0.03              # picked by 2000-step runs of the whole schedule
-  final_learning_rate: 3.0e-4
+  learning_rate: 0.01              # the authors' 0.045 goes with some 18 times the sound a step: down by its root
+  final_learning_rate: 1.0e-4
   warmup_steps: 500
   constraints: {use: true}
   skips: {use: true}               # without them every attention closes on single frames by step 2000
@@ -13,8 +13,9 @@ model:
   pitch_every_layer: true
   activation: swoosh
   norm: bias
+  front_norm: true
   blend: channel
   downsampling: learnt
   chunk_lookahead: true
   mid_bypass: true
-  residual_init: 0.1
+  residual_init: [0.1, 0.05]       # a feedforward's, an attention's and a convolution's

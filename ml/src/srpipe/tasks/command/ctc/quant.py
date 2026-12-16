@@ -112,7 +112,7 @@ class CopiedFront(nn.Module):
             mel = (self.first if k == 0 else conv)(functional.pad(mel, (0, 0, f.past_hops, 0)))
             mel = encoder.activated(mel, f.activation, "r")
         mel = mel.permute(0, 1, 3, 2).reshape(mel.shape[0], mel.shape[1] * f.bands_out, -1)
-        return f.proj(torch.cat([mel, self.pitched(x)], dim=1))
+        return f.norm(f.proj(torch.cat([mel, self.pitched(x)], dim=1)))
 
 
 class FoldedLayer(nn.Module):

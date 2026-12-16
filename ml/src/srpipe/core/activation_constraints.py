@@ -39,6 +39,14 @@ def balanced(
     return grad + grad.abs() * push
 
 
+def limited(x: Tensor, grad: Tensor, most: float, weight: float) -> Tensor:
+    """grad with that of weight times the mean distance by which values of x stand more than most off the mean of their
+    last axis: attention's scores held in a range, as a penalty of its own size, since a softmax gone sharp passes back
+    nothing a share could be taken of."""
+    apart = x - x.mean(-1, keepdim=True)
+    return grad + weight / x.numel() * apart.sign() * (apart.abs() > most)
+
+
 def whitened(x: Tensor, grad: Tensor, most: float, strength: float, groups: int = 1) -> Tensor:
     """grad with the Whitener's term at the activation x (batch, channels, frames) when the eigenvalues of the
     covariance of x's channels, each group of them by itself, are more uneven than most, 1 where they are all alike: a

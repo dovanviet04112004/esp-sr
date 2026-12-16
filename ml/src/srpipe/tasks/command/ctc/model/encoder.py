@@ -335,11 +335,12 @@ class Stack(nn.Module):
 
 class Front(nn.Module):
     """Features (batch, n_mel + n_pitch, hops) to (batch, width, hops / hop_stride): conv2d over (hops, bands) of the
-    mel part, pitch averaged to the same rate, both projected."""
+    mel part, pitch averaged to the same rate, both projected, and normed when norm names one: Zipformer norms here, and
+    an attention that reads the stream as it is needs it at that size from the start (KEHOACH 3.12)."""
 
     def __init__(
         self, n_mel: int, n_pitch: int, channels: list[int], kernel: list[int], hop_strides: list[int],
-        band_strides: list[int], width: int, activation: str = "swish",
+        band_strides: list[int], width: int, activation: str = "swish", norm: str | None = None, eps: float = 1e-5,
     ) -> None:  # fmt: skip
         super().__init__()
         self.activation = activation
@@ -354,13 +355,14 @@ class Front(nn.Module):
         self.convs = nn.ModuleList(convs)
         self.bands_out = bands
         self.proj = nn.Conv1d(c_in * bands + n_pitch, width, 1)
+        self.norm = NORMS[norm](width, eps) if norm else nn.Identity()
 
     def forward(self, x: Tensor) -> Tensor:
         mel = x[:, : self.n_mel].transpose(1, 2).unsqueeze(1)
         for conv in self.convs:
             mel = activated(conv(functional.pad(mel, (0, 0, self.past_hops, 0))), self.activation, "r")
         mel = mel.permute(0, 1, 3, 2).reshape(mel.shape[0], mel.shape[1] * self.bands_out, -1)
-        return self.proj(torch.cat([mel, self.pitched(x)], dim=1))
+        return self.norm(self.proj(torch.cat([mel, self.pitched(x)], dim=1)))
 
     def pitched(self, x: Tensor) -> Tensor:
         """The pitch dims of features x averaged to the encoder's frame rate, (batch, n_pitch, hops / hop_stride)."""
@@ -532,7 +534,7 @@ def blend_floor(cfg: dict, step: int) -> float | None:
 
 def layer(cfg: dict, kernel: int, rate: int = 1) -> Layer:
     """One encoder layer of the model section with the given depthwise kernel, in a stack of rate; what each block adds
-    back starts at residual_init of its usual size."""
+    back starts at residual_init of its usual size, one number, or a feedforward's and the other blocks'."""
     m = cfg["model"]
     n_pitch = pitch.N_FEATURES if m.get("pitch_every_layer") else 0
     one = Layer(
@@ -549,8 +551,11 @@ def layer(cfg: dict, kernel: int, rate: int = 1) -> Layer:
         chunk_frames(cfg, rate) if m.get("chunk_lookahead") else 0,
     )
     with torch.no_grad():
-        for p in (p for end in one.added_back() for p in end.parameters()):
-            p.mul_(m.get("residual_init", 1.0))
+        start = m.get("residual_init", 1.0)
+        fed, other = start if isinstance(start, list) else (start, start)
+        for block, end in zip(one.blocks(), one.added_back(), strict=True):
+            for p in end.parameters():
+                p.mul_(fed if isinstance(block, FeedForward) else other)
     return one
 
 
@@ -560,7 +565,10 @@ def build(cfg: dict) -> CtcNet:
     m, f = cfg["model"], cfg["model"]["front"]
     n_mel = n_dims(cfg) - pitch.N_FEATURES
     strides = (f["hop_strides"], f["band_strides"])
-    front = Front(n_mel, pitch.N_FEATURES, f["channels"], f["kernel"], *strides, m["width"], activation_of(cfg))
+    normed = (m["norm"] if m.get("front_norm") else None, m["norm_eps"])
+    front = Front(
+        n_mel, pitch.N_FEATURES, f["channels"], f["kernel"], *strides, m["width"], activation_of(cfg), *normed
+    )
     stacks = [
         Stack(
             s["rate"],
