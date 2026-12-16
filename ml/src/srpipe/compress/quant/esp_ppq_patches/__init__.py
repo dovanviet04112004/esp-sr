@@ -32,6 +32,7 @@ from .ops.band_stem import band_stem
 from .ops.band_tail import band_stream
 from .ops.bias_norm import bias_norm
 from .ops.c3k2_block import c3k2_block
+from .ops.chunk_attention import chunk_attention
 from .ops.conv_block import conv_block
 from .ops.conv_lut import conv_lut, conv_lut_plain
 from .ops.global_stats import global_stats
@@ -109,6 +110,7 @@ PATCHES = {
     "fuse_swoosh": fuse_swoosh,
     "bias_norm": bias_norm,
     "chunk_convolutions": chunk_convolutions,
+    "chunk_attention": chunk_attention,
     "lean_transposes": lean_transposes,
     "lean_quantizers": lean_quantizers,
     "unsqueeze_axes_positive": unsqueeze_axes_positive,

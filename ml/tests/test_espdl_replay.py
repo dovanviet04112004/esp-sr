@@ -18,7 +18,7 @@ from srpipe.tasks.command.ctc import probe, quant  # noqa: E402
 from srpipe.tasks.command.ctc.model import encoder  # noqa: E402
 
 ZIPFORMER = {"activation": "swoosh", "norm": "bias", "blend": "channel", "downsampling": "learnt"}
-ZIPFORMER |= {"chunk_lookahead": True, "mid_bypass": True}
+ZIPFORMER |= {"chunk_lookahead": True, "mid_bypass": True, "mixer": "zipformer"}
 RUNGS = ptq_espdl.ladder(quant.LADDER) | {"equalization": None, "bias_correction": False, "calibration": "minmax"}
 STEPS = 4
 
@@ -26,7 +26,7 @@ STEPS = 4
 def small(recipe: dict):
     """The config of a narrow net of two stacks, its graph quantised as a deploy folds it, and normalised features."""
     cfg = load_yaml(ctc.CONFIG)
-    cfg["model"] |= {"width": 32, "ff_width": 48, "pitch_every_layer": True} | recipe
+    cfg["model"] |= recipe | {"width": 32, "ff_width": 48, "pitch_every_layer": True}
     cfg["model"]["stacks"] = [{"layers": 1, "rate": 1, "kernel": 5}, {"layers": 1, "rate": 2, "kernel": 3}]
     cfg["rnnt"] = None
     torch.manual_seed(6)

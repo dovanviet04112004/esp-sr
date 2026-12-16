@@ -12,11 +12,12 @@ import torch
 
 from srpipe.compress.quant import espdl_shapes
 from srpipe.compress.quant.esp_ppq_patches import rms_like_espdl
+from srpipe.compress.quant.esp_ppq_patches.ops.chunk_attention import STEPS_PER_NAT, WEIGHT_BITS
 
 LANES = 16  # outputs ESP-PPQ interleaves innermost in an int8 filter
 HEAD_BYTES = 16  # of an .espdl, ahead of its FlatBuffer
 DTYPES = {1: np.float32, 3: np.int8, 5: np.int16, 6: np.int32, 7: np.int64}
-TABLED = {"Swish", "Sigmoid"}
+TABLED = {"Swish", "Sigmoid", "Tanh"}
 NORMS = {"RMSNormalization", "BiasNorm"}
 
 
@@ -52,7 +53,7 @@ class Replay:
         info = espdl_shapes.parse(espdl.with_suffix(".info").read_text(encoding="utf-8"))
         self.nodes, self.constants, self.rounding = info.nodes, initializers(espdl), rounding
         self.exponents = info.exponents
-        (self.input,) = info.inputs
+        ((self.input, self.shape),) = info.inputs.items()
         self.output = self.nodes[-1][3][0]
         self.kept: dict[str, np.ndarray] = {}
 
@@ -91,11 +92,14 @@ class Replay:
             (run,) = at("kernel_shape")
             return self.rounded(x.reshape(x.shape[0], -1, run, x.shape[-1]).mean(2) * self.scale(ins[0]), out)
         if op == "StreamingCache":
-            axis, past = at("frame_axis"), at("window_size") - 1
-            shape = [past if i == axis else d for i, d in enumerate(x.shape)]
-            whole = np.concatenate([self.kept.get(out, np.zeros(shape, np.int64)), x], axis=axis)
-            self.kept[out] = np.take(whole, range(whole.shape[axis] - past, whole.shape[axis]), axis=axis)
-            return whole
+            return self.behind(out, x, at("frame_axis"), at("window_size") - 1)
+        if op == "ChunkWeights":
+            return self.weighed(given, ins, out, *(at(key) for key in ("heads", "query", "window")))
+        if op == "ChunkAttend":
+            values = self.behind(out, given[1], 1, at("window") - given[1].shape[1])[0]
+            weights = x[0, :, : at("heads") * at("window")].reshape(len(x[0]), at("heads"), -1)
+            summed = np.einsum("chw,whd->chd", weights, values.reshape(len(values), at("heads"), -1))
+            return self.rounded(summed.reshape(given[1].shape) * self.scale(ins[1]) / 2**WEIGHT_BITS, out)
         if op == "Concat":
             return np.concatenate(given, axis=at("axis"))
         if op == "Transpose":
@@ -111,6 +115,28 @@ class Replay:
                 cut[axis] = slice(start, end)
             return x[tuple(cut)]
         raise ValueError(f"{out}: espdl_replay has no rule for {op}")
+
+    def behind(self, name: str, x: np.ndarray, axis: int, past: int) -> np.ndarray:
+        """x after the past frames that came before it, zeros at the start, which the next step finds one step on."""
+        shape = [past if i == axis else d for i, d in enumerate(x.shape)]
+        whole = np.concatenate([self.kept.get(name, np.zeros(shape, np.int64)), x], axis=axis)
+        self.kept[name] = np.take(whole, range(whole.shape[axis] - past, whole.shape[axis]), axis=axis)
+        return whole
+
+    def weighed(self, given: list, ins: list[str], out: str, heads: int, query: int, window: int) -> np.ndarray:
+        """ai_engine's ChunkWeights: one row of a softmax a frame and head, taken in integers throughout."""
+        (x,), places, table = given[0], given[1].astype(np.int64), given[2].astype(np.int64)
+        each, (exponent,) = heads * query, self.exponents[ins[0]]
+        q, k, p = x[:, :each], x[None, :, each : 2 * each], x[:, 2 * each :]
+        keys = self.behind(out, k, 1, window - len(x))[0].reshape(window, heads, query)
+        scores = np.einsum("chd,whd->chw", q.reshape(len(x), heads, query), keys)
+        scores = scores + np.einsum("chm,chwm->chw", p.reshape(len(x), heads, -1), places)
+        below, shift = scores.max(-1, keepdims=True) - scores, -2 * exponent - int(np.log2(STEPS_PER_NAT))
+        steps = (below + (1 << (shift - 1))) >> shift if shift > 0 else below << -shift
+        parts = np.where(steps < len(table), table[np.minimum(steps, len(table) - 1)], 0)
+        total = parts.sum(-1, keepdims=True)
+        weights = np.minimum(((parts << WEIGHT_BITS) + total // 2) // total, 2**WEIGHT_BITS - 1)
+        return weights.reshape(1, len(x), heads * window)
 
     def convolved(self, given: list, ins: list[str], attrs: str) -> np.ndarray:
         """The exact sum of a convolution of a channels-last map, bias and all."""
@@ -156,7 +182,8 @@ def check(espdl: Path, graph, x: np.ndarray, y: np.ndarray, step: int) -> None:
     replay, steps = Replay(espdl, rounding_of(graph)), x.shape[2] // step
     frames = y.shape[2] // steps
     for k in range(steps):
-        got = replay.step(x[..., k * step : (k + 1) * step])
+        given = x[..., k * step : (k + 1) * step]
+        got = replay.step(given if list(given.shape) == replay.shape else given.transpose(0, 2, 1))
         want = y[..., k * frames : (k + 1) * frames]
         got = got if got.shape == want.shape else got.transpose(0, 2, 1)
         if off := int(np.count_nonzero(got != want)):

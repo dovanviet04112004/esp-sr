@@ -113,6 +113,10 @@ def output_shape(op: str, attrs: str, shapes: list, values: list) -> list[int] |
     if op == "Concat" and None not in shapes:
         axis = attribute(attrs, "axis") % len(x)
         return [sum(s[axis] for s in shapes) if i == axis else d for i, d in enumerate(x)]
+    if op == "ChunkWeights":
+        return [x[0], x[1], attribute(attrs, "heads") * attribute(attrs, "window")]
+    if op == "ChunkAttend" and shapes[1] is not None:
+        return list(shapes[1])
     if op == "StreamingCache":
         axis = attribute(attrs, "frame_axis") % len(x)
         return [d + attribute(attrs, "window_size") - 1 if i == axis else d for i, d in enumerate(x)]
