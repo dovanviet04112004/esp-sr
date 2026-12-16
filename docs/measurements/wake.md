@@ -1250,3 +1250,24 @@ Mạng float của hai run, điểm làm trơn 5 khung, khoá 2 s sau mỗi lầ
 - Mất mát của việc phụ CTC đứng ở 2,17–2,20 mỗi đơn vị từ bước 15 000 ở cả ba run gần nhất: thân mạng 64 kênh đoán âm rất kém.
 - Bắt được trên `val` ở ngưỡng từng lần chấm nhảy từ 0,81 tới 0,93 trong 3 000 bước cuối của một run: trọng số của một bước là số
   may rủi.
+
+## 20. Cách dạy mới và khối có cổng (E11-T65, 17/12)
+
+Ba lượt học 20 000 bước trên `vung1` cộng `noise4`, chuỗi có sàn của board C, qua trang web. Chung `train.peak.weight=1
+train.noise_changed=true train.average=0.999 train.word_label_alone=true` (KẾ HOẠCH §3.11); lượt 1 giữ mạng sản phẩm, lượt 2 thêm
+`model.unit=gated`, lượt 3 thêm cổng và 10 khối. `train.mapped=[train_noise]` chỉ để đủ RAM. Đếm như §18: mạng float, làm trơn 5 khung,
+khoá 2 s sau mỗi lần thức, 35 câu của chủ repo ở ba phiên chưa học, 68 mẩu TTS của `val_pos`, 9,67 giờ `noise4/val_noise`, 19,33 giờ
+`vung1/test_neg`. Mỗi hàng ở ngưỡng cao nhất mà mạng bắt không kém sản phẩm trên cả hai bộ từ.
+
+| Mạng | Trọng số | Ngưỡng | Chủ repo | `val_pos` | Nhiễu, mỗi giờ | Lời nói, mỗi giờ |
+|---|---|---|---|---|---|---|
+| Sản phẩm `20261113_8ac386e_ffbc12` | 104 321 | 0,83 | 33 / 35 | 61 / 68 | 2,69 | 4,55 |
+| `20261122_fe06352_c4755b`, `noise4`, cách dạy cũ | 104 321 | 0,58 | 33 / 35 | 64 / 68 | 9,31 | 19,04 |
+| Lượt 1, `20261217_940b4b1-dirty_20268c` | 104 321 | 0,98 | 33 / 35 | 63 / 68 | **0,10** | **2,28** |
+
+- Lượt 1 đạt luật của KẾ HOẠCH §3.11: nhiễu còn một phần hai mươi sáu, lời nói còn một nửa, với đúng mạng đang chạy trên chip. Trong 9,67
+  giờ tiếng động nó thức nhầm một lần, sản phẩm 26 lần.
+- Phần hơn đến từ cách dạy, không từ tập nhiễu: run `20261122_fe06352_c4755b` học cùng `noise4` mà báo nhầm nhiều hơn sản phẩm.
+- Điểm của lượt 1 dồn về hai đầu: ở 0,80 nó bắt 33 và 67 mà lời nói nhầm 8,4 lần mỗi giờ, nên ngưỡng phải chọn lại, không giữ 0,80 của
+  sản phẩm.
+- Cây mã lúc học chỉ bẩn ở `docs/`.
