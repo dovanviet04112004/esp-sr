@@ -1176,8 +1176,9 @@ Board C chạy chuỗi có sàn, vì bản dựng của nó không mang mạng `
 | GTCRN `minmax` | **34 / 35** | 0 | 66 (2,2) |
 | GTCRN `mse` | **34 / 35** | 0 | 66 (2,2) |
 
-- Trên chuỗi có sàn, run này vẫn hơn sản phẩm ở mọi cột, chỉ kém chính nó trên chuỗi GTCRN 10–17 lần báo nhầm. Một
-  `wake` dùng được cho cả board B, chạy GTCRN, lẫn board C, chạy sàn.
+- Trên chuỗi có sàn, run này vẫn hơn sản phẩm ở mọi cột của bảng, chỉ kém chính nó trên chuỗi GTCRN 10–17 lần báo nhầm.
+  Nhưng trên lời nói `test_neg` của chuỗi có sàn nó báo nhầm nhiều hơn sản phẩm (§18), nên nó hợp board chạy GTCRN, không
+  hợp board C.
 - Hai chuỗi bắt cùng các câu, kể cả câu thứ 11 của phiên 004 vẫn ở 0,00. Cọ xát `_Gc4FE8H9h4`, bước chân `SVy8fhM_DRo` và
   chuông `g7mPRZt94P8` là ba bản ghi báo nhầm nhiều nhất trên chuỗi có sàn.
 - Cùng cấu hình học, lượt 2 trên chuỗi có sàn chỉ bắt 30 / 35. Chuỗi GTCRN gỡ đúng chỗ lượt 2 hụt: phiên 004 lên 10 / 11
@@ -1195,3 +1196,39 @@ Board C chạy chuỗi có sàn, vì bản dựng của nó không mang mạng `
 - Cọ xát vẫn là nhóm báo nhầm nhiều nhất, và cả 8 lần của nó do một bản ghi, `_Gc4FE8H9h4`.
 - `command`, chưa học lại, chấm trên chuỗi có GTCRN cùng sàn (`afe/ns.md` §10.5): mọi lệnh 77% so với 76% của sàn, lời
   không phải lệnh bị từ chối 95–98% như sàn, nhưng lệnh kém nhất chỉ 45% ("đóng cửa", 5/11) so với 60% của sàn.
+
+## 18. Nghe lại lần thức bằng mạng lệnh (16/12)
+
+Board C đôi lúc thức vì tiếng ho và tiếng động (chủ repo 16/12). Phép thử ngoại tuyến này hỏi: trước khi thức, cho mạng `ctc`
+của `command` đang có trên chip chấm lại đoạn vừa nghe với một lệnh duy nhất là "vừng ơi", thì bỏ được bao nhiêu lần báo
+nhầm. Không học lại gì. Chạy một lần bằng script ngoài repo.
+
+- Hai mạng sản phẩm, đều float, trên chuỗi có sàn của board C: `wake` `20261113_8ac386e_ffbc12`, `command`
+  `20261007_439d763-dirty_f438bd`.
+- Ở mỗi đỉnh điểm `wake`, đoạn chấm lại là log-mel từ 1,66 s trước đỉnh tới 0,13 s sau, tức 7 khúc 256 ms; ba chiều cao độ giữ
+  ở trung bình lúc học. `ctc_score.decide` chấm nó như chip; `gap` là chỗ "vừng ơi" hụt so với vòng âm tự do (KẾ HOẠCH
+  §3.12), phần nghìn nat mỗi khung.
+- Báo nhầm đếm trên `val_noise` của `noise4` (9,67 giờ, 32 nhóm) và `test_neg` của `vung1` (19,33 giờ lời nói). Bắt đếm trên 35
+  câu của chủ repo ở ba phiên mạng chưa học, và 68 mẩu TTS của `val_pos` đã qua phòng và nhiễu mô phỏng.
+
+| Luật thức | Chủ repo | `val_pos` | Nhiễu, lần (mỗi giờ) | Lời nói, lần (mỗi giờ) |
+|---|---|---|---|---|
+| điểm ≥ 0,80, luật hiện nay | 33 / 35 | 61 / 68 | 34 (3,5) | 105 (5,4) |
+| ≥ 0,80 và `gap` ≤ 180 | 33 / 35 | 59 / 68 | 7 (0,7) | 48 (2,5) |
+| ≥ 0,80 và `gap` ≤ 160 | 33 / 35 | 57 / 68 | 3 (0,3) | 35 (1,8) |
+| ≥ 0,98 thức ngay; 0,80–0,98 cần `gap` ≤ 160 | 33 / 35 | 58 / 68 | **3 (0,3)** | **36 (1,9)** |
+| ≥ 0,98 thức ngay; 0,70–0,98 cần `gap` ≤ 160 | 33 / 35 | 60 / 68 | 7 (0,7) | 65 (3,4) |
+| ≥ 0,80, `gap` ≤ 180, cả từ hơn từng phần của nó | 28 / 35 | 31 / 68 | 0 | 10 (0,5) |
+
+- Tiếng động qua được `wake` mà không qua được chuỗi âm: `gap` của 34 lần nhầm có trung vị 306, của 33 câu chủ repo từ 2 tới 85.
+  Nhóm tiếng cơ thể (ho, hắt hơi, thở dài, vỗ tay) nhầm 4 lần, `gap` 253–375, bị loại cả bốn.
+- 25 trong 33 câu chủ repo bắt được có điểm ≥ 0,98 nên thức ngay. Câu còn lại chờ 7 khúc, ~0,85 s ở S3 🔬, tính từ 121,6 ms
+  mỗi khúc (`latency.md`).
+- Đoạn ngắn hơn không dùng được: với 1,28 s, ngưỡng `gap` giữ 59 / 68 mẩu TTS để lọt 2,7 lần nhiễu mỗi giờ thay vì 0,7.
+- Làm trơn 10 khung thay 5 ở ngưỡng 0,7 bắt 62 / 68 mẩu TTS, nhiễu 3,3 và lời nói 4,3 lần mỗi giờ, so với 61 / 68, 4,0 và 5,5
+  của 5 khung ở 0,8, đếm mọi lần vượt: bớt chừng một phần năm, ít hơn nhiều so với nghe lại.
+- Run `20261130_1fe10f4_dbbaa3` (§17) đếm cùng cách, không nghe lại: 34 / 35, 61 / 68, nhiễu 19 lần (2,0), lời nói 156 lần
+  (8,1). Nó hơn sản phẩm trên nhiễu và kém trên lời nói.
+- Giới hạn: hai mạng float; nhiễu và lời nói đều mô phỏng; 35 câu là của một người trong phòng yên; chưa chạy trên board.
+- Ngoài đời, board C ghi 130 lần thức từ 04/12 tới 16/12: 29 lần có lệnh trong 12 s sau, 72 lần chỉ có câu bị từ chối, 29 lần
+  không có gì. Sự kiện không cho biết lần nào là thức nhầm, lần nào là gọi thử.
