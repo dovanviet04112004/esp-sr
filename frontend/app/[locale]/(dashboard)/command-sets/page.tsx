@@ -1,12 +1,13 @@
 "use client";
 
-import { Banner, Button, Input, LayerDialog, Select, Textarea } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, Input, LayerDialog, Radio, Select, Textarea } from "@cloudflare/kumo";
 import { PlusIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
-import { faultsIn, type CommandSetDetail, type CommandSetRow } from "@/components/commands/command-editor";
+import { useActivities } from "@/components/activities/shared";
+import { faultsIn, linesOf, sendable, type CommandSetDetail, type CommandSetRow } from "@/components/commands/command-editor";
 import { useCommandSets } from "@/components/commands/send-set";
 import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
@@ -18,7 +19,7 @@ import { shownInline, useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { commandSetSchema } from "@/lib/generated/command_set";
-import type { Page } from "@/lib/socket";
+import type { CommandSetKind, Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
@@ -72,7 +73,19 @@ function CommandSetsList() {
         </span>
       ),
     },
-    { id: "commands", header: t("commandCount"), priority: 1, numeric: true, cell: (row) => format.number(row.commandCount) },
+    {
+      id: "kind",
+      header: t("kind"),
+      priority: 1,
+      cell: (row) => (
+        <span className="flex flex-col">
+          <span>{t(`kind_${row.kind}`)}</span>
+          <span className="text-sm text-kumo-subtle tabular-nums">
+            {row.kind === "ACTIVITIES" ? t("holdsWork", { count: row.activityCount }) : t("holdsCommands", { count: row.commandCount })}
+          </span>
+        </span>
+      ),
+    },
     {
       id: "devices",
       header: t("deviceCount"),
@@ -115,7 +128,7 @@ function CommandSetsList() {
         empty={url.q ? t("noMatch") : t("empty")}
         emptyHint={url.q ? t("noMatchHint") : t("emptyHint")}
         cardLead="name"
-        cardTrailing="commands"
+        cardTrailing="kind"
         rowHref={(row) => `/command-sets/${row.id}`}
         selectable
         chosen={chosen}
@@ -156,7 +169,8 @@ function CommandSetsList() {
   );
 }
 
-/** Name a new set and start it from a copy of one already kept, or from a command_set file pasted in. */
+/** Name a new set and say what it holds: commands, from a copy of a set or a command_set file pasted in, or kinds of work
+ *  ticked here (KEHOACH 10.17). */
 function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (open: boolean) => void; onMade: (id: string) => void }) {
   const t = useTranslations("commands");
   const common = useTranslations("common");
@@ -164,10 +178,14 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
   const notify = useNotify();
   const faultOf = useFault();
   const sets = useCommandSets(open);
+  const works = useActivities();
   const [name, setName] = useState("");
+  const [kind, setKind] = useState<CommandSetKind>("COMMANDS");
+  const [activityIds, setActivityIds] = useState<string[]>([]);
   const [from, setFrom] = useState("");
   const [pasted, setPasted] = useState("");
-  const source = from || sets.data?.rows[0]?.id || PASTE;
+  const copies = (sets.data?.rows ?? []).filter((one) => one.kind === "COMMANDS");
+  const source = from || copies[0]?.id || PASTE;
   const parsed = (() => {
     try {
       return commandSetSchema.shape.commands.safeParse((JSON.parse(pasted) as { commands?: unknown }).commands);
@@ -177,9 +195,14 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
   })();
   const make = useMutation({
     mutationFn: async () => {
+      if (kind === "ACTIVITIES") {
+        return api<CommandSetDetail>("/command-sets", { method: "POST", json: { name: name.trim(), kind, activityIds } });
+      }
       const commands =
-        source === PASTE ? parsed?.data : (await api<CommandSetDetail>(`/command-sets/${source}`)).commands.map(({ id, text, response }) => ({ id, text, ...(response ? { response } : {}) }));
-      return api<CommandSetDetail>("/command-sets", { method: "POST", json: { name: name.trim(), commands } });
+        source === PASTE
+          ? parsed?.data?.map(({ id, text, response }) => ({ id, text, ...(response ? { response } : {}) }))
+          : sendable(linesOf(await api<CommandSetDetail>(`/command-sets/${source}`)));
+      return api<CommandSetDetail>("/command-sets", { method: "POST", json: { name: name.trim(), kind, commands } });
     },
     onSuccess: (made) => {
       void cache.invalidateQueries({ queryKey: ["command-sets"] });
@@ -190,9 +213,10 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
   });
   // Lines of a pasted file that tie with another, found before the api is asked.
   const tied = parsed?.success
-    ? Object.keys(faultsIn(parsed.data.map((one) => ({ ...one, response: one.response ?? null })), () => "")).map((at) => Number(at) + 1)
+    ? Object.keys(faultsIn(parsed.data.map((one) => ({ ...one, response: one.response ?? null, reply: "" })), () => "")).map((at) => Number(at) + 1)
     : [];
-  const ready = name.trim() !== "" && (source !== PASTE || (parsed?.success === true && tied.length === 0));
+  const filled = kind === "ACTIVITIES" ? activityIds.length > 0 : source !== PASTE || (parsed?.success === true && tied.length === 0);
+  const ready = name.trim() !== "" && filled;
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={make.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
@@ -201,17 +225,29 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
             <Input label={t("name")} value={name} onChange={(e) => setName(e.target.value)} />
-            <Select
-              label={t("startFrom")}
-              value={source}
-              onValueChange={(next) => setFrom(String(next ?? ""))}
-              items={{
-                ...Object.fromEntries((sets.data?.rows ?? []).map((one) => [one.id, t("copyOf", { name: one.name })])),
-                [PASTE]: t("pasteJson"),
-              }}
-              className="w-full"
-            />
-            {source === PASTE ? (
+            <Radio.Group legend={t("kind")} description={t("kindHint")} value={kind} onValueChange={(next) => setKind(next as CommandSetKind)}>
+              <Radio.Item value="COMMANDS" label={t("kindLong_COMMANDS")} />
+              <Radio.Item value="ACTIVITIES" label={t("kindLong_ACTIVITIES")} />
+            </Radio.Group>
+            {kind === "ACTIVITIES" ? (
+              <Checkbox.Group legend={t("worksLegend")} value={activityIds} onValueChange={setActivityIds} className="max-h-72 overflow-y-auto">
+                {(works.data?.rows ?? []).map((one) => (
+                  <Checkbox.Item key={one.id} value={one.id} label={one.name} />
+                ))}
+              </Checkbox.Group>
+            ) : (
+              <Select
+                label={t("startFrom")}
+                value={source}
+                onValueChange={(next) => setFrom(String(next ?? ""))}
+                items={{
+                  ...Object.fromEntries(copies.map((one) => [one.id, t("copyOf", { name: one.name })])),
+                  [PASTE]: t("pasteJson"),
+                }}
+                className="w-full"
+              />
+            )}
+            {kind === "COMMANDS" && source === PASTE ? (
               <Textarea
                 label={t("json")}
                 description={pasted && !parsed?.success ? t("jsonBad") : tied.length > 0 ? t("jsonTied", { lines: tied.join(", ") }) : t("jsonHint")}

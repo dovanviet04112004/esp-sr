@@ -25,13 +25,14 @@ import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { BoardActivities, StartActivities } from "@/components/activities/board-activities";
 import { SendSet } from "@/components/commands/send-set";
 import { Journey } from "@/components/devices/journey";
 import { Link } from "@/i18n/navigation";
 
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { Facts } from "@/components/ui/page";
-import { StatePill } from "@/components/ui/pill";
+import { StatePill, type Tone } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -40,7 +41,7 @@ import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
 import { NOTE_MAX_S, OUTBOX_CARD_FREE_MIN_PCT } from "@/lib/generated/vision";
 import type { HardwarePayload } from "@/lib/generated/hardware";
-import type { DeviceDetail, Page } from "@/lib/socket";
+import type { DeviceDetail, Page, SetState } from "@/lib/socket";
 
 import { CHIP_NAME, numberOf } from "./shared";
 
@@ -717,17 +718,17 @@ export function SensorFacts({ sensors }: { sensors: Record<string, unknown> | nu
 }
 
 // The board's refusal codes (host/commands.py); one it may add later reads as itself.
-const REFUSALS = new Set(["COMMANDS_INVALID", "COMMANDS_REFUSED", "COMMANDS_NOT_SAVED"]);
+const REFUSALS = new Set(["COMMANDS_INVALID", "COMMANDS_REFUSED", "COMMANDS_NOT_SAVED", "ACTIVITIES_INVALID", "ACTIVITIES_REFUSED", "ACTIVITIES_NOT_SAVED"]);
+const SET_TONE: Record<SetState, Tone> = { NONE: "idle", BEHIND: "waiting", SENT: "waiting", RUNNING: "good", REFUSED: "bad" };
 
-/** The command set the board was sent, whether its latest edit reached it, and what the board said about it (KEHOACH 10.6). */
+/** The command set the board was sent, whether it holds the latest edit, and what the board said about it; a set of work also
+ *  shows what to say and starts one from here (KEHOACH 10.6, 10.17). */
 export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: boolean }) {
   const t = useTranslations("devices");
   const c = useTranslations("commands");
   const [sending, setSending] = useState(false);
   const [code, line] = device.commandsRefusal?.split(":") ?? [];
-  const summary = device.commandSet
-    ? [device.commandSet.name, code ? c("refused") : device.commandsBehind ? c("behind") : null].filter(Boolean).join(" · ")
-    : t("noCommandSet");
+  const summary = device.commandSet ? [device.commandSet.name, c(`setState_${device.setState}`)].join(" · ") : t("noCommandSet");
   return (
     <BoardCard title={t("commandsTitle")} summary={summary} at={device.commandsSentAt} section="commands">
       {device.commandSet ? (
@@ -736,7 +737,7 @@ export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: b
             <Link href={`/command-sets/${device.commandSet.id}`} className="font-medium text-kumo-link hover:underline">
               {device.commandSet.name}
             </Link>
-            {code ? <StatePill tone="bad">{c("refused")}</StatePill> : device.commandsBehind ? <StatePill tone="waiting">{c("behind")}</StatePill> : null}
+            <StatePill tone={SET_TONE[device.setState]}>{c(`setState_${device.setState}`)}</StatePill>
           </div>
           {code ? (
             <p className="m-0 text-pretty text-kumo-danger">
@@ -746,6 +747,7 @@ export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: b
           ) : !device.online ? (
             <p className="m-0 text-pretty text-kumo-subtle">{t("commandsOffline")}</p>
           ) : null}
+          {device.commandSet.kind === "ACTIVITIES" ? <BoardActivities device={device} /> : null}
         </div>
       ) : (
         <Quiet icon={<ListBulletsIcon size={16} className="shrink-0" aria-hidden />}>{t("noCommandSet")}</Quiet>
@@ -813,6 +815,8 @@ export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: bo
   const t = useTranslations("devices");
   const notify = useNotify();
   const camera = device.features.includes("camera");
+  // A board that guides work is told which to begin; a journal entry of no kind is what its "việc khác" is for.
+  const works = device.commandSet?.kind === "ACTIVITIES" && device.features.includes("activities");
   // A capture answers once the board has: taken, or not yet; a busy board or a failed camera comes back as an error.
   const give = useMutation({
     mutationFn: (order: Order) =>
@@ -850,8 +854,9 @@ export function QuickOrders({ device, staff }: { device: DeviceDetail; staff: bo
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-2">
-        {camera ? button({ path: "capture", mode: "PHOTO" }, CameraIcon, t("quickPhoto")) : null}
-        {camera ? button({ path: "capture", mode: "JOURNAL" }, NotebookIcon, t("quickJournal")) : null}
+        {works ? <StartActivities device={device} /> : null}
+        {camera ? button({ path: "capture", mode: "PHOTO" }, CameraIcon, t(works ? "quickLoosePhoto" : "quickPhoto")) : null}
+        {camera && !works ? button({ path: "capture", mode: "JOURNAL" }, NotebookIcon, t("quickJournal")) : null}
         {staff ? button({ path: "time" }, ClockIcon, t("quickTime")) : null}
       </div>
       {device.online ? null : <p className="m-0 text-sm text-kumo-subtle">{t("quickOffline")}</p>}

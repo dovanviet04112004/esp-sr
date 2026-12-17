@@ -64,6 +64,8 @@ export interface CaptureRow {
   visionVersion: string | null;
   boxes: CaptureBox[];
   quality: CaptureQuality | null;
+  /** The piece of work it belongs to, and which action of it this answers; null for one put under none (KEHOACH 10.17). */
+  entry: { id: string; name: string; guided: boolean; step: number | null; attempt: number | null } | null;
 }
 
 export interface CaptureDetail extends CaptureRow {
@@ -86,6 +88,8 @@ export interface CaptureCounts {
   boxes: number;
   modes: Record<CaptureMode, number>;
   qualities: { SHORT: number; OK: number };
+  /** Each kind of work, and NO_ACTIVITY for captures under none. */
+  activities: { key: string; name: string | null; count: number }[];
   labels: Record<string, number>;
   versions: Record<string, number>;
   devices: BoardCount[];
@@ -95,6 +99,8 @@ export interface CaptureCounts {
 export type CapturePage = Page<CaptureRow>;
 
 export const PERMILLE = 1000;
+/** The filter's word for captures under no kind of work (KEHOACH 10.17). */
+export const NO_ACTIVITY = "NONE";
 
 /** A signed link the api hands out, opened against the api's root (KEHOACH 10.14). */
 export function mediaUrl(link: string): string {

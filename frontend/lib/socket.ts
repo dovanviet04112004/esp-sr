@@ -22,6 +22,10 @@ export interface DeviceProject {
   name: string;
 }
 
+/** A command set holds commands done at once, or kinds of work a board guides, never both (KEHOACH 10.17). */
+export type CommandSetKind = "COMMANDS" | "ACTIVITIES";
+export type SetState = "NONE" | "BEHIND" | "SENT" | "RUNNING" | "REFUSED";
+
 export interface DeviceRow {
   deviceId: string;
   name: string | null;
@@ -42,11 +46,13 @@ export interface DeviceRow {
   roster: Record<string, unknown> | null;
   wifi: Record<string, unknown> | null;
   volumePercent: number | null;
-  commandSet: { id: string; name: string } | null;
+  commandSet: { id: string; name: string; kind: CommandSetKind } | null;
   commandsVersion: number | null;
   commandsSentAt: string | null;
   commandsBehind: boolean;
   commandsRefusal: string | null;
+  /** Where the board stands with that set: on its way, or in use as its heartbeat says (KEHOACH 10.17). */
+  setState: SetState;
   update: BoardUpdateLabel | null;
   /** Null for a USER, who sees no project. */
   project: DeviceProject | null;
@@ -115,6 +121,14 @@ export const CAPTURE_KEYS = {
   list: (filter: string) => ["captures", "list", filter] as const,
   counts: (filter: string) => ["captures", "counts", filter] as const,
   one: (id: string) => ["captures", "one", id] as const,
+};
+
+/** The query keys the pages of Theo việc read; a capture or an entry's news rereads them all (KEHOACH 10.17). */
+export const ENTRY_KEYS = {
+  all: ["journal"] as const,
+  list: (filter: string) => ["journal", "list", filter] as const,
+  counts: (filter: string) => ["journal", "counts", filter] as const,
+  one: (id: string) => ["journal", "one", id] as const,
 };
 
 /** The query keys the sample pages and the recording page read; sample news rereads them all (KEHOACH 10.8). */
@@ -235,6 +249,7 @@ function onCapture(cache: QueryClient): void {
   capturesReread ??= setTimeout(() => {
     capturesReread = undefined;
     void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
+    void cache.invalidateQueries({ queryKey: ENTRY_KEYS.all });
   }, kRereadMs);
 }
 
@@ -349,6 +364,7 @@ export function useLiveFeed(): void {
       if (everLive) {
         void cache.invalidateQueries({ queryKey: ["devices"] });
         void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
+        void cache.invalidateQueries({ queryKey: ENTRY_KEYS.all });
         void cache.invalidateQueries({ queryKey: ROLLOUT_KEYS.all });
         void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all });
         void cache.invalidateQueries({ queryKey: NOTICE_KEYS.all });
@@ -361,6 +377,7 @@ export function useLiveFeed(): void {
     socket.on("telemetry", (news: News<Record<string, unknown>>) => onTelemetry(cache, news));
     socket.on("event", (news: News<Record<string, unknown>>) => onEvent(cache, news));
     socket.on("capture", () => onCapture(cache));
+    socket.on("entry", () => onCapture(cache));
     socket.on("rollout", () => onRollout(cache));
     socket.on("sample", () => onSample(cache));
     socket.on("notice", (news: NoticeNews) => onNotice(cache, news));

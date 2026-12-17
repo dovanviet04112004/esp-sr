@@ -105,6 +105,16 @@ function CaptureView() {
                     </Link>,
                   ],
                   [t("factMode"), t(`mode${held.mode}`)],
+                  ...(held.entry
+                    ? ([
+                        [
+                          t("factEntry"),
+                          <Link key="entry" href={`/journal/${held.entry.id}`} className="text-kumo-link hover:underline">
+                            {held.entry.name}
+                          </Link>,
+                        ],
+                      ] as [string, ReactNode][])
+                    : []),
                   [t("factTaken"), takenAt(held, "long")],
                   [t("factClock"), t(`clock${held.clock}`)],
                   [t("factReceived"), format.dateTime(new Date(held.receivedAt), { dateStyle: "medium", timeStyle: "medium" })],

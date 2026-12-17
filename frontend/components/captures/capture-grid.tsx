@@ -95,6 +95,7 @@ function CaptureTile({
             <span className="font-medium whitespace-nowrap tabular-nums">{time}</span>
             <CapturePills row={row} />
           </span>
+          {row.entry ? <span className="truncate text-sm font-medium">{row.entry.name}</span> : null}
           {showBoard ? <span className="truncate text-sm text-kumo-subtle">{row.device.name ?? row.device.deviceId}</span> : null}
           <span className="flex min-w-0 text-sm">
             <ClassLine row={row} />
@@ -126,7 +127,7 @@ function daysOf(rows: CaptureRow[]): Day[] {
 }
 
 /** A day as people say it: Hôm nay, Hôm qua, else the weekday and the date. */
-function useDayName(): (key: string) => string {
+export function useDayName(): (key: string) => string {
   const t = useTranslations("captures");
   const format = useFormatter();
   return (key) => {

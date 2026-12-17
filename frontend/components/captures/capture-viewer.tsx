@@ -70,7 +70,7 @@ function fileNameOf(capture: Noted): string {
 
 /** Holds the sound of a capture's voice note for what shows it: the caption on the picture, the bar under it and the cue
  *  list, wherever on the page each stands. A capture without a note is its children alone. */
-function NotePlayer({ capture, children }: { capture: Noted; children: ReactNode }) {
+export function NotePlayer({ capture, children }: { capture: Noted; children: ReactNode }) {
   return capture.noteLink ? (
     <RecordingPlayer key={capture.id} src={mediaUrl(capture.noteLink)} transcript={capture.transcript ?? null} lengthMs={capture.noteMs} fileName={fileNameOf(capture)}>
       {children}
@@ -270,6 +270,14 @@ export function CaptureViewer({
             </Link>
             <span aria-hidden>·</span>
             <span>{t(`mode${shown.mode}`)}</span>
+            {shown.entry ? (
+              <>
+                <span aria-hidden>·</span>
+                <Link href={`/journal/${shown.entry.id}`} className="text-kumo-link hover:underline">
+                  {shown.entry.name}
+                </Link>
+              </>
+            ) : null}
             {shown.late ? <StatePill tone="idle">{t("late")}</StatePill> : null}
             {shown.visionVersion ? (
               <>

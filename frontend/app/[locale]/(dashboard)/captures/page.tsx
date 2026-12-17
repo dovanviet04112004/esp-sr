@@ -1,7 +1,7 @@
 "use client";
 
 import { Banner, Button, Input, LayerDialog, Switch } from "@cloudflare/kumo";
-import { CheckSquareIcon, HourglassIcon, PackageIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CheckSquareIcon, HourglassIcon, PackageIcon, TagIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -10,8 +10,9 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { CaptureGrid } from "@/components/captures/capture-grid";
 import { CaptureViewer } from "@/components/captures/capture-viewer";
 import { DateField } from "@/components/ui/date-field";
-import { useClassName, useClassesMatching, type CaptureCounts, type CapturePage } from "@/components/captures/shared";
+import { NO_ACTIVITY, useClassName, useClassesMatching, type CaptureCounts, type CapturePage } from "@/components/captures/shared";
 import { useLength } from "@/components/datasets/shared";
+import { PickActivity } from "@/components/journal/assign-activity";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { BottomBar } from "@/components/ui/bottom-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -23,11 +24,11 @@ import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { useFault } from "@/lib/fault";
 import { IMPORT_NAME, importNameOf, todayIso } from "@/lib/format";
-import { CAPTURE_KEYS, useLinkState, type LinkState } from "@/lib/socket";
+import { CAPTURE_KEYS, ENTRY_KEYS, useLinkState, type LinkState } from "@/lib/socket";
 import { useUrlLayer, useUrlState } from "@/lib/url-state";
 
 const kPage = 40;
-const DEFAULTS = { q: "", deviceId: "", kind: "", label: "", vision: "", quality: "", from: "", to: "", open: "" };
+const DEFAULTS = { q: "", deviceId: "", kind: "", label: "", vision: "", quality: "", activity: "", from: "", to: "", open: "" };
 const LINK_TONE: Record<LinkState, Tone> = { connecting: "idle", live: "good", down: "waiting" };
 
 function upperFirst(text: string): string {
@@ -192,6 +193,9 @@ function CapturesList() {
   const t = useTranslations("captures");
   const table = useTranslations("common");
   const devices = useTranslations("devices");
+  const journal = useTranslations("journal");
+  const cache = useQueryClient();
+  const notify = useNotify();
   const { user } = useSession();
   const staff = user?.role !== "USER";
   const admin = user?.role === "ADMIN";
@@ -207,6 +211,7 @@ function CapturesList() {
   const [choosing, setChoosing] = useState(false);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const [packing, setPacking] = useState(false);
   const deskOnly = useDeskOnly(t("deleteTitle", { count: chosen.size }), t("deleteDeskOnly"));
 
@@ -225,7 +230,7 @@ function CapturesList() {
         query.set("labels", labels.join(","));
       }
     }
-    for (const key of ["deviceId", "label", "vision", "quality", "from", "to"] as const) {
+    for (const key of ["deviceId", "label", "vision", "quality", "activity", "from", "to"] as const) {
       if (url[key]) {
         query.set(key, url[key]);
       }
@@ -234,7 +239,7 @@ function CapturesList() {
       query.set("mode", url.kind);
     }
     return query.toString();
-  }, [url.q, url.deviceId, url.label, url.vision, url.quality, url.from, url.to, url.kind, matching]);
+  }, [url.q, url.deviceId, url.label, url.vision, url.quality, url.activity, url.from, url.to, url.kind, matching]);
 
   useEffect(() => {
     setChosen(new Set());
@@ -275,6 +280,10 @@ function CapturesList() {
   if (url.label && !labels[url.label]) {
     labels[url.label] = upperFirst(nameOf(url.label));
   }
+  const kinds = Object.fromEntries((tally?.activities ?? []).filter((one) => one.key !== NO_ACTIVITY).map((one) => [one.key, one.name ?? one.key]));
+  if (url.activity && url.activity !== NO_ACTIVITY && !kinds[url.activity]) {
+    kinds[url.activity] = url.activity;
+  }
   const versions = Object.fromEntries(Object.keys(tally?.versions ?? {}).sort().map((version) => [version, version] as const));
   if (url.vision && !versions[url.vision]) {
     versions[url.vision] = url.vision;
@@ -299,6 +308,20 @@ function CapturesList() {
       setWalkedTo(id);
     }
   }
+  // A board's own entry keeps its captures; only the loose ones and those put there by hand move.
+  const marked = rows.filter((row) => chosen.has(row.id));
+  const free = marked.filter((row) => row.entry?.guided !== true);
+  const byHand = marked.filter((row) => row.entry?.guided === false);
+  const unassign = useMutation({
+    mutationFn: () => api<{ captures: number }>("/journal/unassign", { method: "POST", json: { captureIds: byHand.map((row) => row.id) } }),
+    onSuccess: (done) => {
+      void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
+      void cache.invalidateQueries({ queryKey: ENTRY_KEYS.all });
+      notify.done(journal("unassigned", { count: done.captures }));
+      setChosen(new Set());
+    },
+    onError: notify.failed,
+  });
   const at = onScreen ? rows.findIndex((row) => row.id === onScreen) : -1;
   const older = (): void => {
     const next = rows[at + 1];
@@ -358,6 +381,14 @@ function CapturesList() {
             search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
             range={{ from: url.from, to: url.to, onFrom: (next) => setUrl({ from: next }), onTo: (next) => setUrl({ to: next }) }}
             filters={[
+              {
+                key: "activity",
+                label: t("filterActivity"),
+                value: url.activity,
+                onChange: (next) => setUrl({ activity: next }),
+                items: { "": t("activityAll"), [NO_ACTIVITY]: t("activityNone"), ...kinds },
+                counts: tally ? Object.fromEntries(tally.activities.map((one) => [one.key, one.count])) : undefined,
+              },
               {
                 key: "deviceId",
                 label: t("filterBoard"),
@@ -419,7 +450,7 @@ function CapturesList() {
             <span className="text-sm text-kumo-subtle tabular-nums">
               {tally ? t("tally", { captures: tally.total, boxes: tally.boxes }) : <SkeletonLine minWidth={30} maxWidth={50} />}
             </span>
-            {admin && rows.length > 0 ? (
+            {rows.length > 0 ? (
               <Button
                 variant={choosing ? "primary" : "secondary"}
                 size="sm"
@@ -472,8 +503,18 @@ function CapturesList() {
                 {table("unchoose")}
               </Button>
             ) : null}
-            <Button variant="destructive" size="sm" icon={<TrashIcon />} disabled={chosen.size === 0} onClick={() => deskOnly.run(() => setDeleting(true))}>
-              {t("deleteButton", { count: chosen.size })}
+            {admin ? (
+              <Button variant="secondary-destructive" size="sm" icon={<TrashIcon />} disabled={chosen.size === 0} onClick={() => deskOnly.run(() => setDeleting(true))}>
+                {t("deleteButton", { count: chosen.size })}
+              </Button>
+            ) : null}
+            {byHand.length > 0 ? (
+              <Button variant="secondary" size="sm" loading={unassign.isPending} onClick={() => unassign.mutate()}>
+                {journal("unassign", { count: byHand.length })}
+              </Button>
+            ) : null}
+            <Button variant="primary" size="sm" icon={<TagIcon />} disabled={free.length === 0} onClick={() => setAssigning(true)}>
+              {journal("assign", { count: free.length })}
             </Button>
           </span>
         </BottomBar>
@@ -488,6 +529,21 @@ function CapturesList() {
           onPrevious={newer}
           onNext={at >= 0 && (at + 1 < rows.length || captures.hasNextPage) ? older : undefined}
           onClose={close}
+        />
+      ) : null}
+      {assigning ? (
+        <PickActivity
+          title={journal("assignTitle", { count: free.length })}
+          lead={journal("assignLead")}
+          action={journal("assign", { count: free.length })}
+          seen={[...new Set(free.flatMap((row) => row.boxes.map((box) => box.name)))]}
+          send={async (activityId) => {
+            const done = await api<{ captures: number }>("/journal/assign", { method: "POST", json: { captureIds: free.map((row) => row.id), activityId } });
+            setChosen(new Set());
+            setChoosing(false);
+            return journal("assigned", { count: done.captures });
+          }}
+          onClose={() => setAssigning(false)}
         />
       ) : null}
       {deleting ? (

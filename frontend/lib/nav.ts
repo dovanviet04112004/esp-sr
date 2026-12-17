@@ -26,7 +26,7 @@ export type NavKey = keyof (typeof viMessages)["nav"];
 export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
-type SectionKey = "devices" | "recording" | "language" | "data" | "training" | "system";
+type SectionKey = "devices" | "journal" | "recording" | "language" | "data" | "training" | "system";
 
 /** The features of the boards a viewer sees, or null while they load: an entry that needs one waits for them. */
 export type Reach = readonly Feature[] | null;
@@ -62,6 +62,7 @@ interface Section {
 
 const SECTIONS: Record<SectionKey, Section> = {
   devices: { key: "devices", icon: CpuIcon },
+  journal: { key: "captures", icon: CameraIcon },
   recording: { key: "record", icon: MicrophoneIcon, tiles: true },
   language: { key: "language", icon: TextAaIcon },
   data: { key: "data", icon: DatabaseIcon },
@@ -101,7 +102,9 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, section: "devices", badge: "pending" },
       { href: "/devices/projects", key: "projects", icon: CubeIcon, roles: STAFF, section: "devices" },
-      { href: "/captures", key: "captures", icon: CameraIcon, roles: EVERYONE, feature: "camera" },
+      { href: "/journal", key: "journal", short: "captures", icon: CameraIcon, roles: EVERYONE, section: "journal", feature: "camera" },
+      { href: "/captures", key: "capturesAll", icon: CameraIcon, roles: EVERYONE, section: "journal", feature: "camera" },
+      { href: "/activities", key: "activities", icon: CameraIcon, roles: STAFF, section: "journal", feature: "camera" },
       { href: "/releases", key: "releases", icon: RocketLaunchIcon, roles: STAFF },
     ],
   },
@@ -114,6 +117,7 @@ const NAV: NavGroup[] = [
       { href: "/speakers", key: "speakers", icon: UsersIcon, roles: STAFF, section: "recording" },
       { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: STAFF, section: "language" },
       { href: "/command-sets", key: "commandSets", icon: TextAaIcon, roles: STAFF, section: "language" },
+      { href: "/voices", key: "voices", icon: TextAaIcon, roles: STAFF, section: "language" },
     ],
   },
   {

@@ -1,22 +1,24 @@
 "use client";
 
-import { Banner, Button, Input, LayerCard, LayerDialog } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, Input, LayerCard, LayerDialog } from "@cloudflare/kumo";
 import { PaperPlaneTiltIcon, PencilSimpleIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
+import { useActionWords, useActivities } from "@/components/activities/shared";
 import {
   CommandEditor,
   complete,
-  editable,
   faultsIn,
   faultsOf,
+  linesOf,
   sendable,
   type CommandSetDetail,
   type EditedLine,
 } from "@/components/commands/command-editor";
+import { SendToBoards } from "@/components/commands/send-set";
 import { DeviceCell, OnlinePill } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { Failed, isGone } from "@/components/ui/failed";
@@ -43,11 +45,12 @@ export default function CommandSetPage() {
   useCrumb(held?.name ?? (isGone(set.error) ? common("goneTitle") : undefined));
   const [lines, setLines] = useState<EditedLine[] | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [sending, setSending] = useState(false);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
     if (held) {
-      setLines(editable(held.commands));
+      setLines(linesOf(held));
     }
   }, [held]);
 
@@ -90,7 +93,8 @@ export default function CommandSetPage() {
     );
   }
 
-  const dirty = held !== undefined && lines !== null && JSON.stringify(sendable(lines)) !== JSON.stringify(sendable(editable(held.commands)));
+  const works = held?.kind === "ACTIVITIES";
+  const dirty = !works && held !== undefined && lines !== null && JSON.stringify(sendable(lines)) !== JSON.stringify(sendable(linesOf(held)));
   const refusal = save.error instanceof ApiError ? save.error : null;
   const typed = lines ? faultsIn(lines, (key, values) => t(key, values)) : {};
   const wrong = Object.keys(typed).length > 0;
@@ -103,7 +107,21 @@ export default function CommandSetPage() {
       <PageHeader
         title={held?.name ?? t("title")}
         description={held?.note ?? undefined}
-        meta={held && held.behindCount > 0 ? <StatePill tone="waiting">{t("behindCount", { count: held.behindCount })}</StatePill> : undefined}
+        meta={
+          held ? (
+            <>
+              <StatePill tone="idle">{t(`kind_${held.kind}`)}</StatePill>
+              {held.behindCount > 0 ? <StatePill tone="waiting">{t("behindCount", { count: held.behindCount })}</StatePill> : null}
+            </>
+          ) : undefined
+        }
+        actions={
+          held ? (
+            <Button variant="primary" icon={PaperPlaneTiltIcon} disabled={dirty} onClick={() => setSending(true)}>
+              {t("sendTo")}
+            </Button>
+          ) : undefined
+        }
       />
       <PageLayout
         aside={
@@ -112,7 +130,7 @@ export default function CommandSetPage() {
               {held ? (
                 <Facts
                   rows={[
-                    [t("commandCount"), held.commandCount],
+                    works ? [t("activityCount"), held.activityCount] : [t("commandCount"), held.commandCount],
                     [t("deviceCount"), held.deviceCount],
                     [t("updatedAt"), format.dateTime(new Date(held.updatedAt), "medium")],
                   ]}
@@ -179,44 +197,50 @@ export default function CommandSetPage() {
           ) : undefined
         }
       >
-        <LayerCard>
-          <LayerCard.Secondary className="justify-between">
-            <span>{t("linesTitle")}</span>
-            <span className="text-sm font-normal text-kumo-subtle">{t("linesRule")}</span>
-          </LayerCard.Secondary>
-          <LayerCard.Primary className="flex flex-col gap-4">
-            {lines ? (
-              <CommandEditor
-                lines={lines}
-                onChange={(next) => {
-                  setLines(next);
-                  save.reset();
-                }}
-                faults={faults}
-                disabled={save.isPending}
-              />
-            ) : (
-              <SkeletonLine minWidth={40} maxWidth={90} />
-            )}
-            {save.isError && Object.keys(faults).length === 0 ? (
-              <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} />
-            ) : null}
-            {dirty ? (
-              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kumo-hairline pt-4">
-                <span className={wrong || unfinished ? "me-auto text-sm text-kumo-danger" : "me-auto text-sm text-kumo-subtle"}>
-                  {wrong ? t("fixFirst") : unfinished ? t("fillFirst") : held && held.deviceCount > 0 ? t("saveThenSend") : t("unsaved")}
-                </span>
-                <Button variant="secondary" disabled={save.isPending} onClick={() => held && setLines(editable(held.commands))}>
-                  {t("discard")}
-                </Button>
-                <Button variant="primary" loading={save.isPending} disabled={wrong || unfinished} onClick={() => save.mutate()}>
-                  {t("save")}
-                </Button>
-              </div>
-            ) : null}
-          </LayerCard.Primary>
-        </LayerCard>
+        {works ? (
+          <SetWorks set={held} onSaved={refresh} />
+        ) : (
+          <LayerCard>
+            <LayerCard.Secondary className="justify-between">
+              <span>{t("linesTitle")}</span>
+              <span className="text-sm font-normal text-kumo-subtle">{t("linesRule")}</span>
+            </LayerCard.Secondary>
+            <LayerCard.Primary className="flex flex-col gap-4">
+              {lines ? (
+                <CommandEditor
+                  lines={lines}
+                  onChange={(next) => {
+                    setLines(next);
+                    save.reset();
+                  }}
+                  faults={faults}
+                  disabled={save.isPending}
+                />
+              ) : (
+                <SkeletonLine minWidth={40} maxWidth={90} />
+              )}
+              {save.isError && Object.keys(faults).length === 0 ? (
+                <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} />
+              ) : null}
+              {dirty ? (
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kumo-hairline pt-4">
+                  <span className={wrong || unfinished ? "me-auto text-sm text-kumo-danger" : "me-auto text-sm text-kumo-subtle"}>
+                    {wrong ? t("fixFirst") : unfinished ? t("fillFirst") : held && held.deviceCount > 0 ? t("saveThenSend") : t("unsaved")}
+                  </span>
+                  <Button variant="secondary" disabled={save.isPending} onClick={() => held && setLines(linesOf(held))}>
+                    {t("discard")}
+                  </Button>
+                  <Button variant="primary" loading={save.isPending} disabled={wrong || unfinished} onClick={() => save.mutate()}>
+                    {t("save")}
+                  </Button>
+                </div>
+              ) : null}
+            </LayerCard.Primary>
+          </LayerCard>
+        )}
       </PageLayout>
+
+      {held && sending ? <SendToBoards set={held} onClose={() => setSending(false)} /> : null}
 
       {held && renaming ? <RenameSet set={held} open onOpenChange={setRenaming} /> : null}
       <LayerDialog.Alert open={removing} onOpenChange={setRemoving} dismissDisabled={remove.isPending}>
@@ -225,7 +249,7 @@ export default function CommandSetPage() {
           <LayerDialog.Description>{t("deleteWarn")}</LayerDialog.Description>
           <LayerDialog.Body>
             <div className="flex flex-col gap-3">
-              <p className="m-0 text-sm text-kumo-subtle">{t("deleteBody", { count: held?.commandCount ?? 0 })}</p>
+              <p className="m-0 text-sm text-kumo-subtle">{works ? t("deleteBodyWork") : t("deleteBody", { count: held?.commandCount ?? 0 })}</p>
               {remove.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(remove.error)} /> : null}
             </div>
           </LayerDialog.Body>
@@ -237,6 +261,73 @@ export default function CommandSetPage() {
         </LayerDialog.Content>
       </LayerDialog.Alert>
     </>
+  );
+}
+
+/** The kinds of work of a set, ticked from all there are; each opens to its own page (KEHOACH 10.17). */
+function SetWorks({ set, onSaved }: { set: CommandSetDetail; onSaved: () => void }) {
+  const t = useTranslations("commands");
+  const activities = useTranslations("activities");
+  const notify = useNotify();
+  const faultOf = useFault();
+  const all = useActivities();
+  const words = useActionWords();
+  const held = set.activities.map((one) => one.id);
+  const [picked, setPicked] = useState<string[]>(held);
+  const version = set.updatedAt;
+  useEffect(() => setPicked(set.activities.map((one) => one.id)), [version]);
+  const dirty = [...picked].sort().join() !== [...held].sort().join();
+  const save = useMutation({
+    mutationFn: () => api<CommandSetDetail>(`/command-sets/${set.id}`, { method: "PATCH", json: { activityIds: picked } }),
+    onSuccess: (saved) => {
+      onSaved();
+      notify.done(t("saved"), saved.behindCount > 0 ? t("savedBehind", { count: saved.behindCount }) : undefined);
+    },
+    onError: shownInline,
+  });
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="justify-between">
+        <span>{t("worksTitle")}</span>
+        <Link href="/activities/new" className="text-sm font-normal text-kumo-link hover:underline">
+          {activities("add")}
+        </Link>
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="flex flex-col gap-4">
+        {all.data ? (
+          <Checkbox.Group legend={t("worksLegend")} value={picked} disabled={save.isPending} onValueChange={setPicked} className="gap-4">
+            {all.data.rows.map((one) => (
+              <div key={one.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <Checkbox.Item value={one.id} label={one.name} />
+                  <span className="ps-6 text-sm text-pretty text-kumo-subtle">
+                    {[activities("saying", { phrase: one.phrase }), one.actions.map(words).join(" → ")].join(" · ")}
+                  </span>
+                </div>
+                <Link href={`/activities/${one.id}`} className="text-sm text-kumo-link hover:underline">
+                  {t("openWork")}
+                </Link>
+              </div>
+            ))}
+          </Checkbox.Group>
+        ) : (
+          <SkeletonLine minWidth={40} maxWidth={90} />
+        )}
+        <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("worksHeard")}</p>
+        {save.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(save.error)} /> : null}
+        {dirty ? (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kumo-hairline pt-4">
+            <span className="me-auto text-sm text-kumo-subtle">{picked.length === 0 ? t("worksNone") : set.deviceCount > 0 ? t("saveThenSend") : t("unsaved")}</span>
+            <Button variant="secondary" disabled={save.isPending} onClick={() => setPicked(held)}>
+              {t("discard")}
+            </Button>
+            <Button variant="primary" loading={save.isPending} disabled={picked.length === 0} onClick={() => save.mutate()}>
+              {t("save")}
+            </Button>
+          </div>
+        ) : null}
+      </LayerCard.Primary>
+    </LayerCard>
   );
 }
 

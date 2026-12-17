@@ -5,28 +5,37 @@ import { ArrowDownIcon, ArrowUpIcon, CaretDownIcon, CaretUpIcon, PlusIcon, Trash
 import { useTranslations } from "next-intl";
 import { useId, useState, type ComponentProps } from "react";
 
+import { spokenLine, type ActionKind, type SpokenLine } from "@/components/activities/shared";
+import { soundsLike } from "@/lib/alike";
 import { cn } from "@/lib/cn";
 import { commandSetSchema } from "@/lib/generated/command_set";
+import { RESPONSES } from "@/lib/generated/journal";
+import type { CommandSetKind } from "@/lib/socket";
 
 /** One command of a set, as the api holds it (contracts/schema/command_set.schema.json). */
 export interface CommandLine {
   id: string;
   text: string;
   response: string | null;
+  /** What the board says once it has done it, in the words typed here; empty leaves what response stands for, or a tone. */
+  reply: string;
 }
 
 export interface CommandSetRow {
   id: string;
   name: string;
+  kind: CommandSetKind;
   note: string | null;
   commandCount: number;
+  activityCount: number;
   deviceCount: number;
   behindCount: number;
   updatedAt: string;
 }
 
 export interface CommandSetDetail extends CommandSetRow {
-  commands: CommandLine[];
+  commands: { id: string; text: string; response: string | null; reply: SpokenLine | null; ownReply: boolean }[];
+  activities: { id: string; key: string; name: string; phrase: string; actions: ActionKind[] }[];
   devices: { deviceId: string; name: string | null; online: boolean; behind: boolean; commandsRefusal: string | null }[];
 }
 
@@ -35,13 +44,14 @@ export interface EditedLine extends CommandLine {
   key: string;
 }
 
-type Faults = Record<number, Partial<Record<"id" | "text" | "response", string>>>;
+type Faults = Record<number, Partial<Record<"id" | "text" | "reply", string>>>;
 
 // The line is what people read and type most, so it takes the room the two codes leave.
-const kFields = "grid min-w-0 flex-1 items-start gap-2 sm:grid-cols-[9.5rem_minmax(0,1fr)_9rem]";
+const kFields = "grid min-w-0 flex-1 items-start gap-2 sm:grid-cols-[9.5rem_minmax(0,1fr)_minmax(0,1fr)]";
 const LINE = commandSetSchema.shape.commands.element.shape;
 const ID_MAX = LINE.id.maxLength ?? undefined;
 const TEXT_MAX = LINE.text.maxLength ?? undefined;
+const REPLY_MAX = 160;
 
 let made = 0;
 
@@ -49,8 +59,18 @@ export function editable(lines: CommandLine[]): EditedLine[] {
   return lines.map((one) => ({ ...one, key: `line-${(made += 1)}` }));
 }
 
-export function sendable(lines: EditedLine[]): { id: string; text: string; response?: string }[] {
-  return lines.map(({ id, text, response }) => ({ id: id.trim(), text: text.trim(), ...(response?.trim() ? { response: response.trim() } : {}) }));
+/** A set's commands as the editor holds them: the reply is shown in words wherever they came from. */
+export function linesOf(set: CommandSetDetail): EditedLine[] {
+  return editable(set.commands.map((one) => ({ id: one.id, text: one.text, response: one.response, reply: one.reply?.text ?? "" })));
+}
+
+export function sendable(lines: EditedLine[]): { id: string; text: string; response?: string; reply?: string }[] {
+  return lines.map(({ id, text, response, reply }) => {
+    const said = reply.trim();
+    // Words that are still those of the canned reply stay the contract's, so one edit there reaches every set.
+    const canned = response !== null && spokenLine(RESPONSES[response] ?? "") === said;
+    return { id: id.trim(), text: text.trim(), ...(said === "" ? {} : canned ? { response } : { reply: said }) };
+  });
 }
 
 // A line as the board compares lines, spelled as the api's command-rules.ts spells it; the api stays the judge.
@@ -65,7 +85,7 @@ type SayHere = (key: "repeatedIdAt" | "repeatedTextAt" | "badField", values?: { 
  */
 export function faultsIn(lines: CommandLine[], say: SayHere): Faults {
   const faults: Faults = {};
-  const note = (at: number, field: "id" | "text" | "response", message: string) => {
+  const note = (at: number, field: "id" | "text", message: string) => {
     faults[at] = { ...faults[at], [field]: message };
   };
   const ids = lines.map((one) => one.id.trim());
@@ -81,11 +101,16 @@ export function faultsIn(lines: CommandLine[], say: SayHere): Faults {
     if (sameText >= 0) {
       note(at, "text", say("repeatedTextAt", { line: sameText + 1 }));
     }
-    if (line.response?.trim() && !LINE.id.safeParse(line.response.trim()).success) {
-      note(at, "response", say("badField"));
-    }
   });
   return faults;
+}
+
+/** The line each one sounds close to, by its place in the set; a line repeated outright is a fault, not here. */
+function alikeIn(lines: CommandLine[]): (number | null)[] {
+  return lines.map((line, at) => {
+    const near = lines.findIndex((one, other) => other !== at && normalised(one.text) !== normalised(line.text) && soundsLike(one.text, line.text));
+    return near < 0 ? null : near;
+  });
 }
 
 /** Whether every line has the id and the words a command needs. */
@@ -94,14 +119,14 @@ export function complete(lines: CommandLine[]): boolean {
 }
 
 /** Which line and field each path of an api refusal names, such as commands.3.text. */
-export function faultsOf(code: string, fields: string[], say: (key: "repeatedId" | "repeatedText" | "badField") => string): Faults {
+export function faultsOf(code: string, fields: string[], say: (key: "repeatedId" | "repeatedText" | "badField" | "badReply") => string): Faults {
   const faults: Faults = {};
   for (const path of fields) {
-    const [, at, field] = path.match(/^commands\.(\d+)\.(id|text|response)$/) ?? [];
+    const [, at, field] = path.match(/^commands\.(\d+)\.(id|text|reply)$/) ?? [];
     if (at === undefined || field === undefined) {
       continue;
     }
-    const message = code === "COMMAND_REPEATED" ? say(field === "id" ? "repeatedId" : "repeatedText") : say("badField");
+    const message = code === "COMMAND_REPEATED" ? say(field === "id" ? "repeatedId" : "repeatedText") : say(field === "reply" ? "badReply" : "badField");
     faults[Number(at)] = { ...faults[Number(at)], [field]: message };
   }
   return faults;
@@ -110,15 +135,16 @@ export function faultsOf(code: string, fields: string[], say: (key: "repeatedId"
 /** One field of a row: named for assistive tech though the grid shows no label, its fault spelled under it.
  *  Kumo's own `error` gives an unlabelled input an empty aria-labelledby, which takes its name away.
  */
-function Cell({ label, fault, ...input }: { label: string; fault?: string } & ComponentProps<typeof Input>) {
+function Cell({ label, fault, warning, ...input }: { label: string; fault?: string; warning?: string } & ComponentProps<typeof Input>) {
   const id = useId();
+  const told = fault ?? warning;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-xs text-kumo-subtle sm:hidden">{label}</span>
-      <Input aria-label={label} aria-invalid={fault ? true : undefined} aria-describedby={fault ? id : undefined} variant={fault ? "error" : "default"} {...input} />
-      {fault ? (
-        <p id={id} className="m-0 text-sm text-pretty text-kumo-danger">
-          {fault}
+      <Input aria-label={label} aria-invalid={fault ? true : undefined} aria-describedby={told ? id : undefined} variant={fault ? "error" : "default"} {...input} />
+      {told ? (
+        <p id={id} className={cn("m-0 text-sm text-pretty", fault ? "text-kumo-danger" : "text-kumo-warning")}>
+          {told}
         </p>
       ) : null}
     </div>
@@ -149,6 +175,7 @@ export function CommandEditor({
     onChange(next);
   };
   const edit = (at: number, patch: Partial<CommandLine>) => onChange(lines.map((one, i) => (i === at ? { ...one, ...patch } : one)));
+  const alike = alikeIn(lines);
   return (
     <div className="flex flex-col gap-3">
       <div aria-hidden className="hidden items-center gap-2 text-sm text-kumo-subtle sm:flex">
@@ -156,7 +183,7 @@ export function CommandEditor({
         <div className={kFields}>
           <span>{t("id")}</span>
           <span>{t("text")}</span>
-          <span>{t("response")}</span>
+          <span>{t("reply")}</span>
         </div>
         <div className="invisible flex shrink-0 gap-1">
           {[ArrowUpIcon, ArrowDownIcon, TrashIcon].map((icon, at) => (
@@ -167,7 +194,7 @@ export function CommandEditor({
       <ol className="m-0 flex list-none flex-col gap-3 p-0">
         {lines.map((line, at) => {
           const fault = faults[at];
-          const shown = open === line.key || line.id === "" || line.text.trim() === "" || Boolean(fault?.id ?? fault?.text ?? fault?.response);
+          const shown = open === line.key || line.id === "" || line.text.trim() === "" || Boolean(fault?.id ?? fault?.text ?? fault?.reply);
           return (
             <li key={line.key} className="flex flex-col border-b border-kumo-hairline pb-3 last:border-0">
               <button
@@ -178,7 +205,7 @@ export function CommandEditor({
                 <span className="w-6 shrink-0 text-sm text-kumo-subtle tabular-nums">{at + 1}</span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{line.text}</span>
-                  <span className="truncate font-mono text-sm text-kumo-subtle">{line.response ? `${line.id} → ${line.response}` : line.id}</span>
+                  <span className="truncate text-sm text-kumo-subtle">{line.reply || line.id}</span>
                 </span>
                 <CaretDownIcon size={16} className="shrink-0 text-kumo-subtle" aria-hidden />
               </button>
@@ -198,6 +225,7 @@ export function CommandEditor({
                   <Cell
                     label={t("text")}
                     fault={fault?.text}
+                    warning={alike[at] === null ? undefined : t("alikeAt", { line: alike[at] + 1 })}
                     placeholder={t("textHint")}
                     className="w-full"
                     maxLength={TEXT_MAX}
@@ -206,14 +234,14 @@ export function CommandEditor({
                     onChange={(e) => edit(at, { text: e.target.value })}
                   />
                   <Cell
-                    label={t("response")}
-                    fault={fault?.response}
-                    placeholder={t("responseHint")}
-                    className="w-full font-mono"
-                    maxLength={ID_MAX}
-                    value={line.response ?? ""}
+                    label={t("reply")}
+                    fault={fault?.reply}
+                    placeholder={t("replyHint")}
+                    className="w-full"
+                    maxLength={REPLY_MAX}
+                    value={line.reply}
                     disabled={disabled}
-                    onChange={(e) => edit(at, { response: e.target.value || null })}
+                    onChange={(e) => edit(at, { reply: e.target.value })}
                   />
                 </div>
                 <div className="flex shrink-0 flex-col gap-1 sm:flex-row">
@@ -249,7 +277,7 @@ export function CommandEditor({
         className="self-start"
         disabled={disabled}
         onClick={() => {
-          const [fresh] = editable([{ id: "", text: "", response: null }]);
+          const [fresh] = editable([{ id: "", text: "", response: null, reply: "" }]);
           onChange([...lines, fresh]);
           setOpen(fresh.key);
         }}

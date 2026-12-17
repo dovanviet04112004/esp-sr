@@ -29,6 +29,7 @@ const FEATURE_LABEL = {
   board_page: "feature_board_page",
   samples: "feature_samples",
   ota: "feature_ota",
+  activities: "feature_activities",
 } as const satisfies Record<Feature, string>;
 
 /** A product line: its boards' standing, and the defaults a board gets as it is taken in (KEHOACH 10.6). */
