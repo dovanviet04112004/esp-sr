@@ -874,10 +874,10 @@ static void fill_heartbeat(const app_afe_stats_t *afe, heartbeat_t *hb)
 #if CONFIG_NET_STREAM_ENABLE
     hb->stream_dropped = svc_report_stream_dropped();
     hb->has_stream_dropped = true;
+#endif
 #if CONFIG_APP_SOUND_ENABLE
     hb->volume_percent = svc_speak_volume();
     hb->has_volume_percent = true;
-#endif
 #endif
     hb->rssi_dbm = wifi.rssi_dbm;
     hb->has_rssi_dbm = wifi.rssi_dbm != 0;
