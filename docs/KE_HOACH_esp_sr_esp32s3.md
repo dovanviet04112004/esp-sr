@@ -3581,8 +3581,8 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
 | Trạng thái | Vào khi | Máy nói | Nhận | Ra |
 |---|---|---|---|---|
 | Đòi ảnh | tới một hành động chụp: lúc nghe câu gọi hay `START_ACTIVITY` từ web, hay khi hành động trước đã xong | câu vào việc (chỉ lúc vào lượt), rồi câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web; chưa chụp gì thì cả câu gọi của một việc khác | có lời chụp thì sang Chụp; tên việc khác thì vào lại từ đầu với việc ấy; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
-| Chụp | có lời chụp; camera đang bận thì lời ấy chờ camera rảnh | hai tiếng bíp của lệnh | — | đạt: "Ảnh đạt rồi." rồi hành động kế, hết thì Đóng; chưa đạt: câu của lý do đầu tiên theo thứ tự luật rồi về Đòi ảnh; camera hỏng: tiếng trầm rồi về Đòi ảnh |
-| Ghi chú | tới một hành động ghi chú | câu mời ghi chú, rồi một tiếng bíp | lời ghi chú, cùng số của §3.19: 5 s không nói, hay 2,5 s sau lời | hành động kế, hết thì Đóng, `DONE`. Board không có thẻ thì không ghi được lời: tiếng trầm rồi hành động kế |
+| Chụp | có lời chụp; camera đang bận thì lời ấy chờ camera rảnh | một tiếng bíp ngắn: đã nghe lời chụp | — | đạt: "Ảnh đạt rồi." rồi hành động kế, hết thì Đóng; chưa đạt: câu của lý do đầu tiên theo thứ tự luật rồi về Đòi ảnh; camera hỏng: tiếng trầm rồi về Đòi ảnh |
+| Ghi chú | tới một hành động ghi chú | câu mời ghi chú; hết câu là ghi, không bíp (chủ repo 17/12) | lời ghi chú, cùng số của §3.19: 5 s không nói, hay 2,5 s sau lời | hành động kế, hết thì Đóng, `DONE`. Board không có thẻ thì không ghi được lời: tiếng trầm rồi hành động kế |
 | Đóng | như trên, hay "dừng lại" (`STOPPED`) | đã ghi xong, đã dừng, hay chưa ghi xong | — | về `NGHE` |
 
 - **Nghe nhầm việc.** Máy luôn đọc tên việc khi vào lượt. Sai thì nói tên việc đúng là đổi ngay, vì trước ảnh đầu từ điển của lượt có cả câu gọi các việc;
@@ -5003,6 +5003,7 @@ frontend/
 │                                     #   màn hình), nằm trên đường dẫn (§10.12)
 ├── lib/zoom.ts                       # chỗ và cỡ của một ảnh trên màn: vừa màn, phóng quanh một điểm, không hở mép (§10.12)
 ├── lib/subtitles.ts                  # giờ hiện của câu phụ đề, từ đang nói, tệp .srt, từ bản ghi có mốc giây (§10.8)
+├── lib/alike.ts                      # hai câu gọi nghe gần giống nhau: lệch không quá một phụ âm đầu, vần hay thanh (§10.17)
 ├── lib/zip-check.ts                  # đọc mục lục và bảng chữ của zip kho ngay trong trình duyệt, kiểm trước khi tải (§10.9)
 ├── components/
 │   ├── nav/{sidebar.tsx, tab-bar.tsx, top-bar.tsx}   # thanh bên màn rộng, thanh tab đáy màn hẹp (§10.12)
@@ -5036,9 +5037,10 @@ frontend/
 │   ├── captures/{capture-viewer.tsx, picture-zoom.tsx}   # khung xem, và ảnh cùng lời ghi chú của một lần chụp ở khung xem
 │   │                                 #   lẫn trang riêng; ảnh đầy màn hình của cả hai (§10.12)
 │   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
-│   ├── activities/{activity-form.tsx, send-activities.tsx, voice-state.tsx, shared.tsx}   # sửa một loại việc; gửi xuống board;
-│   │                                 #   câu giọng đã có hay đang sinh, nghe thử; kiểu và nhãn (§10.17)
-│   ├── journal/{entry-card.tsx, assign-activity.tsx}   # một lượt làm việc: bước, ảnh, ghi chú; gắn việc cho nhiều ảnh (§10.17)
+│   ├── activities/{activity-form.tsx, board-activities.tsx, voice-state.tsx, shared.tsx}   # sửa một loại việc; thẻ Board đang
+│   │                                 #   nghe và bắt đầu một việc từ web; câu giọng đã có hay đang sinh, nghe thử; kiểu và nhãn (§10.17)
+│   ├── journal/{entry-card.tsx, assign-activity.tsx, shared.tsx}   # một lượt làm việc: bước, ảnh, ghi chú; gắn việc cho nhiều
+│   │                                 #   ảnh; kiểu và nhãn (§10.17)
 │   ├── releases/shared.tsx           # kiểu, cỡ, chip và board của một bản phát hành (§10.10)
 │   ├── datasets/shared.tsx           # kiểu, nhãn vai, số bản thu, người nói và giờ của từng vai (§10.9)
 │   ├── datasets/dataset-record.tsx   # một phiên bản dữ liệu: ở trang riêng và ở hộp mở tại chỗ (§10.9, §10.12)
@@ -5123,8 +5125,9 @@ voice/
 ├── .env.example                      # VOICE_API_URL, VOICE_WORKER_TOKEN, volume cache; .env thật gitignore
 ├── speech.yaml                       # model ghim, giọng mẫu, nhịp đọc, số bản mỗi câu, ngưỡng của từng phép kiểm
 ├── speech.py                         # OmniVoice và giọng mẫu: một câu, một seed, một độ dài ra sóng âm
-├── checks.py                         # phép kiểm thuần numpy: chỗ ngắt, nhịp, vỡ tiếng, gần giọng mẫu; cắt lặng và đưa về cùng độ to
-├── clip_worker.py                    # vòng chính: POST /voices/claim, đọc nhiều bản, nộp từ bản tốt nhất tới khi api nghe đúng
+├── checks.py                         # phép kiểm thuần numpy: chỗ ngắt, nhịp, vỡ tiếng, bản nào lệch hơn cả; cắt lặng và đưa về
+│                                     #   cùng độ to
+├── clip_worker.py                    # vòng chính: POST /voices/claim, đọc nhiều bản, nộp từ bản ít lệch nhất tới khi api nghe đúng
 └── tests/test_checks.py              # phép kiểm trên sóng dựng sẵn, có đối chứng âm
 ```
 
@@ -7919,7 +7922,7 @@ tự gắn. Bỏ gắn được; lần chụp của lượt board dẫn thì kh�
 - Giọng là đúng giọng nữ của kiosk (chủ repo 17/12): cùng model, cùng câu mẫu, cùng seed, mọi câu nhân từ câu mẫu ấy. Mỗi lần nhận, container đọc nhiều bản
   với seed khác nhau, bỏ bản không qua phép kiểm trên sóng âm: có ngắt ở mỗi dấu câu trong câu và không ngắt ở chỗ khác, nhịp đọc trong khoảng của giọng
   mẫu, không vỡ tiếng. Các bản còn lại cắt về cùng khoảng lặng đầu và cuối, cùng độ to, để nối hai đoạn nghe như một người nói liền, rồi nộp lần lượt từ
-  bản gần giọng mẫu nhất.
+  bản ít lệch nhất so với các bản kia về cao độ, âm sắc và độ dài.
 - `api` cho `asr` nghe bản nộp (`/check`, như một mẫu thu) và chỉ nhận khi nghe đúng từng chữ; sai thì trả `VOICE_MISHEARD` kèm chữ nghe được và container
   nộp bản kế. `asr` đang tắt thì `DEPENDENCY_DOWN`, container chờ rồi nộp lại. Số của các phép kiểm nằm ở `voice/speech.yaml`, kết quả đo ở
   `docs/measurements/voice.md`.
