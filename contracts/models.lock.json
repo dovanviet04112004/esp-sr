@@ -264,24 +264,24 @@
       }
     },
     "wake": {
-      "run": "20261217_940b4b1-dirty_20268c",
+      "run": "20261217_a7fd9f0-dirty_499656",
       "grid_hash": "0x9c914b61",
       "files": [
         {
           "file": "wake.espdl",
           "entry": "wake",
           "kind": "espdl",
-          "sha256": "52a5872679dbd25378bdfe4938b56e58925a90c1c6ecde59d15449ee3d67edb7"
+          "sha256": "4a29b5645c2ab95e9991398710310f1cec00486dfdbb832b7b049ec5ea430942"
         },
         {
           "file": "wake.norm.bin",
           "entry": "wake",
           "kind": "norm",
-          "sha256": "146e2eb50392e607e67107139bf5dd8a9d2f0ab7a21a5cff11d8972bae9f04d8"
+          "sha256": "d051d61c9255bdd8aeea5ad3bc101bdf6f68e00a8e693cc8bbf9accb6c110e63"
         }
       ],
       "learnt_from": {
-        "split": "vung1",
+        "split": "vung2",
         "train": [
           {
             "file": "train_noise.txt",
@@ -289,7 +289,7 @@
           },
           {
             "file": "train_hard.txt",
-            "sha256": "6e643e621104ab5d36f7fc1ab629c401b3c78d0dc5c585d1846eaa760aa7e233"
+            "sha256": "32cd78f17533c5c90992e2f486d6e8b4b202f40a6bd2a009d21f9184703fe111"
           },
           {
             "file": "train_neg.txt",
@@ -297,7 +297,7 @@
           },
           {
             "file": "train_pos.txt",
-            "sha256": "d6eb0dc922f6748cb93e53ac9147e3201a3548de29973c53a922925eb069ecc3"
+            "sha256": "4ee6bced53d54e97bff87f8024426ab3d231fb7428323e4156108f78bad5f81f"
           }
         ],
         "board": [
@@ -435,7 +435,7 @@
       "word": "vừng ơi",
       "step_frames": 8,
       "threshold": {
-        "permille": 885
+        "permille": 735
       },
       "smooth_hops": 5
     },

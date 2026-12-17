@@ -1605,3 +1605,28 @@ Run `20261217_a7fd9f0-dirty_499656`: cách dạy của KẾ HOẠCH §3.11, `vun
   lên 87%. Nam Bộ và VIVOS vẫn là chỗ thấp nhất, 87% và 85%.
 - Nửa từ còn một đường: "vừng" rồi lời khác thức 12% ở giọng máy, 3% ở chủ repo (một câu); âm tiết khác + "ơi" 2% và 6%.
 - Điểm không dồn về hai đầu như lượt 1: ngưỡng cho 2 lần mỗi giờ nằm đúng ở 0,80, nên giữ được mức chủ repo đã đặt.
+
+**Sau int8, hàng `percentile`** (`make wake-ptq`, `make wake-board`):
+
+| | float | int8 `percentile` |
+|---|---|---|
+| Ngưỡng `val` chọn ở tối đa 3 lần mỗi giờ | 735 ‰ | 735 ‰ |
+| `val_pos` bắt được | 93,9% | 93,7% |
+| Lời nói `val` / `test_neg`, mỗi giờ | 2,92 / 2,74 | 2,99 / 2,90 |
+| `val_noise`, mỗi giờ | 0,21 | 0,21 |
+
+Các phiên thu qua board mà run không học, ở 800 ‰: "vừng ơi" 32/35 (phiên 004 8/11, hai phiên kia đủ), điểm trung vị 1,00; 66 phiên không có từ,
+1,13 giờ, thức nhầm một lần, trong khi lượt 1 không lần nào (§22). Ba câu hụt ở 0,71, 0,56 và 0,00; câu cuối là câu 10 dài 0,35 s của §25.
+
+Mạng float theo ngưỡng, để chọn mức đặt trên board:
+
+| Ngưỡng ‰ | Lời nói, mỗi giờ | Nhiễu, mỗi giờ | Chủ repo: yên / sau lời | Người lạ: yên / sau lời |
+|---|---|---|---|---|
+| 600 | 4,29 | 0,83 | 94% / 94% | 94,9% / 91% |
+| 700 | 3,10 | 0,21 | 91% / 94% | 94,2% / 89% |
+| 735 | 2,74 | 0,21 | 91% / 91% | 93,7% / 88% |
+| 800 | 1,97 | 0,10 | 91% / 89% | 92,5% / 85% |
+| 900 | 0,52 | 0,10 | 89% / 83% | 89,1% / 78% |
+
+- Hàng này vào khoá ngày 18/12 thay lượt 1. Ảnh gợi ý 735; mức 800 chủ repo đã chọn vẫn hợp: hạ xuống 700 thêm 1–4 điểm bắt được, đổi lấy hơn một
+  lần nhầm mỗi giờ.
