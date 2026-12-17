@@ -5,6 +5,42 @@
 /** Command ids a board keeps for the words it hears while an entry runs: no activity may take one. */
 export const JOURNAL_WORD_IDS = ["viec_chup", "viec_bo_qua", "viec_dung"] as const;
 
+/** Every way to say each of those words, which a board hears only while an entry runs (KEHOACH 3.22). */
+export const JOURNAL_PHRASES = [
+  { id: "viec_chup", text: "chụp ảnh" },
+  { id: "viec_chup", text: "chụp lại" },
+  { id: "viec_chup", text: "chụp hình" },
+  { id: "viec_chup", text: "chụp đi" },
+  { id: "viec_chup", text: "chụp" },
+  { id: "viec_bo_qua", text: "bỏ qua" },
+  { id: "viec_dung", text: "dừng lại" },
+] as const;
+
+/** What a command's response id says, as responses/vi.json words it (KEHOACH 10.17). */
+export const RESPONSES: Readonly<Record<string, string>> = {
+  da_nghe: "dạ",
+  noi_lai: "xin nói lại",
+  da_bat_den: "đã bật đèn",
+  da_tat_den: "đã tắt đèn",
+  da_bat_quat: "đã bật quạt",
+  da_tat_quat: "đã tắt quạt",
+  da_mo_cua: "đã mở cửa",
+  da_dong_cua: "đã đóng cửa",
+  da_tang: "đã tăng âm lượng",
+  da_giam: "đã giảm âm lượng",
+  da_dung: "đã dừng",
+  da_chup_anh: "đã chụp ảnh",
+  anh_dat: "Ảnh đạt rồi.",
+  anh_toi: "Ảnh tối quá, mời chụp lại.",
+  anh_choi: "Ảnh chói quá, mời chụp lại.",
+  anh_mo: "Ảnh chưa rõ nét, mời chụp lại.",
+  anh_xa: "Chụp xa quá, mời lại gần rồi chụp lại.",
+  anh_cat_mep: "Ảnh bị cắt mép, mời chụp lại.",
+  cach_bo_qua: "Muốn bỏ qua ảnh này, hãy nói bỏ qua.",
+  da_dung_ghi: "Đã dừng ghi.",
+  chua_ghi_xong: "Chưa ghi xong, mời ghi lại sau.",
+};
+
 /** The words of the lines every kind of work shares, by their key in activity_set (KEHOACH 3.22). */
 export const JOURNAL_LINES = {
   good: "Ảnh đạt rồi.",

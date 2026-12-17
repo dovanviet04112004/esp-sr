@@ -1377,7 +1377,9 @@ typedef struct {
     char id[33];
     char text[257];
     char response[33];
+    char clip[9];
     bool has_response;
+    bool has_clip;
 } command_set_commands_item_t;
 
 /** Fill out from a parsed command_set_commands object, checking type, range, enum and size.
@@ -1408,6 +1410,13 @@ static inline bool command_set_commands_item_from_json(const cJSON *root, comman
         strcpy(out->response, item->valuestring);
         out->has_response = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "clip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->clip)) { return false; }
+        strcpy(out->clip, item->valuestring);
+        out->has_clip = true;
+    }
     return true;
 }
 
@@ -1424,6 +1433,9 @@ static inline cJSON *command_set_commands_item_to_json(const command_set_command
     cJSON_AddStringToObject(root, "text", in->text);
     if (in->has_response) {
         cJSON_AddStringToObject(root, "response", in->response);
+    }
+    if (in->has_clip) {
+        cJSON_AddStringToObject(root, "clip", in->clip);
     }
     return root;
 }
@@ -1442,6 +1454,10 @@ static inline void command_set_commands_item_write(const command_set_commands_it
     if (in->has_response) {
         gen_json_key(out, &first, "response");
         gen_json_text(out, in->response);
+    }
+    if (in->has_clip) {
+        gen_json_key(out, &first, "clip");
+        gen_json_text(out, in->clip);
     }
     gen_json_put(out, "}", 1);
 }
@@ -1518,7 +1534,7 @@ static inline void command_set_write(const command_set_t *in, gen_json_out_t *ou
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_COMMAND_SET_TEXT_MAX_BYTES 22691 // no string escaped
+#define GEN_COMMAND_SET_TEXT_MAX_BYTES 23843 // no string escaped
 
 typedef struct {
     char name[32];
@@ -3241,6 +3257,8 @@ typedef struct {
     uint32_t i2s_read_errors;
     uint32_t ts;
     uint8_t volume_percent;
+    uint32_t commands_version;
+    uint32_t activities_version;
     heartbeat_clips_t clips;
     heartbeat_sd_t sd;
     bool has_models;
@@ -3259,6 +3277,8 @@ typedef struct {
     bool has_i2s_read_errors;
     bool has_ts;
     bool has_volume_percent;
+    bool has_commands_version;
+    bool has_activities_version;
     bool has_clips;
     bool has_sd;
 } heartbeat_t;
@@ -3461,6 +3481,22 @@ static inline bool heartbeat_from_json(const cJSON *root, heartbeat_t *out)
         out->volume_percent = (uint8_t) item->valuedouble;
         out->has_volume_percent = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "commandsVersion");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 2147483647.0) { return false; }
+        out->commands_version = (uint32_t) item->valuedouble;
+        out->has_commands_version = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "activitiesVersion");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 2147483647.0) { return false; }
+        out->activities_version = (uint32_t) item->valuedouble;
+        out->has_activities_version = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "clips");
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
@@ -3544,6 +3580,12 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
     }
     if (in->has_volume_percent) {
         cJSON_AddNumberToObject(root, "volumePercent", (double) in->volume_percent);
+    }
+    if (in->has_commands_version) {
+        cJSON_AddNumberToObject(root, "commandsVersion", (double) in->commands_version);
+    }
+    if (in->has_activities_version) {
+        cJSON_AddNumberToObject(root, "activitiesVersion", (double) in->activities_version);
     }
     if (in->has_clips) {
         cJSON_AddItemToObject(root, "clips", heartbeat_clips_to_json(&in->clips));
@@ -3648,6 +3690,14 @@ static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "volumePercent");
         gen_json_int(out, (int64_t) in->volume_percent);
     }
+    if (in->has_commands_version) {
+        gen_json_key(out, &first, "commandsVersion");
+        gen_json_int(out, (int64_t) in->commands_version);
+    }
+    if (in->has_activities_version) {
+        gen_json_key(out, &first, "activitiesVersion");
+        gen_json_int(out, (int64_t) in->activities_version);
+    }
     if (in->has_clips) {
         gen_json_key(out, &first, "clips");
         heartbeat_clips_write(&in->clips, out);
@@ -3659,7 +3709,7 @@ static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_HEARTBEAT_TEXT_MAX_BYTES 835 // no string escaped
+#define GEN_HEARTBEAT_TEXT_MAX_BYTES 895 // no string escaped
 
 typedef enum {
     OTA_MANIFEST_KIND_FIRMWARE = 0,

@@ -107,6 +107,7 @@ class CommandSetCommandsItem(TypedDict):
     id: str
     text: str
     response: NotRequired[str]
+    clip: NotRequired[str]
 
 
 
@@ -265,6 +266,8 @@ class Heartbeat(TypedDict):
     i2sReadErrors: NotRequired[int]
     ts: NotRequired[int]
     volumePercent: NotRequired[int]
+    commandsVersion: NotRequired[int]
+    activitiesVersion: NotRequired[int]
     clips: NotRequired[HeartbeatClips]
     sd: NotRequired[HeartbeatSd]
 
@@ -774,7 +777,9 @@ SCHEMAS: dict[str, dict] = {
                     "and a picture's names index it, none asking for no object; checks holds quality's reasons as "
                     "bits, in that enum's order; skipAfter is how many pictures may fall short before the action "
                     'can be skipped, 0 at any time, absent never; a clip is the first eight hex digits of its '
-                    "WAV's sha256, absent while nobody has spoken it. Retained; version grows with every send.",
+                    "WAV's sha256, absent while nobody has spoken it. While it holds any activity the board "
+                    'listens for these alone, and for its command set when it holds none. Retained; version grows '
+                    'with every send.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['version', 'names', 'lines', 'activities'],
@@ -944,7 +949,10 @@ SCHEMAS: dict[str, dict] = {
     'command_set': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/command_set',
      'title': 'command_set',
-     'description': 'The closed set of commands a board recognises; one line of text per command.',
+     'description': 'The closed set of commands a board recognises, one line of text per command. A board that '
+                    'holds kinds of work keeps the set and listens for none of it (KEHOACH 3.22). clip is the '
+                    'first eight hex digits of the sha256 of the WAV that answers the command, absent for one '
+                    'answered with a tone.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['version', 'commands'],
@@ -963,7 +971,10 @@ SCHEMAS: dict[str, dict] = {
                                                                    'maxLength': 64},
                                                           'response': {'type': 'string',
                                                                        'pattern': '^[a-z0-9_]{1,32}$',
-                                                                       'maxLength': 32}}}}}},
+                                                                       'maxLength': 32},
+                                                          'clip': {'type': 'string',
+                                                                   'pattern': '^[0-9a-f]{8}$',
+                                                                   'maxLength': 8}}}}}},
     'detections': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/detections',
      'title': 'detections',
@@ -1140,7 +1151,8 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/heartbeat',
      'title': 'heartbeat',
      'description': 'Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks, and the SD '
-                    'card where there is one.',
+                    'card where there is one. commandsVersion and activitiesVersion are the versions of the sets '
+                    'it holds, which tell one sent from one taken (KEHOACH 10.17).',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId',
@@ -1194,9 +1206,11 @@ SCHEMAS: dict[str, dict] = {
                     'i2sReadErrors': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'ts': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'volumePercent': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+                    'commandsVersion': {'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
+                    'activitiesVersion': {'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
                     'clips': {'type': 'object',
-                              'description': 'The voice clips its activity_set names (KEHOACH 3.22): how many are '
-                                             'on the card, of how many.',
+                              'description': 'The voice clips its command set and its activity_set name (KEHOACH '
+                                             '3.22): how many are on the card, of how many.',
                               'additionalProperties': False,
                               'required': ['held', 'wanted'],
                               'properties': {'held': {'type': 'integer', 'minimum': 0, 'maximum': 65535},

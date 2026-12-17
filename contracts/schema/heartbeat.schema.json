@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/heartbeat",
   "title": "heartbeat",
-  "description": "Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks, and the SD card where there is one.",
+  "description": "Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks, and the SD card where there is one. commandsVersion and activitiesVersion are the versions of the sets it holds, which tell one sent from one taken (KEHOACH 10.17).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -161,9 +161,19 @@
       "minimum": 0,
       "maximum": 100
     },
+    "commandsVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "activitiesVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
     "clips": {
       "type": "object",
-      "description": "The voice clips its activity_set names (KEHOACH 3.22): how many are on the card, of how many.",
+      "description": "The voice clips its command set and its activity_set name (KEHOACH 3.22): how many are on the card, of how many.",
       "additionalProperties": false,
       "required": [
         "held",

@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 
-/** Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks, and the SD card where there is one. */
+/** Health of a board every heartbeat_interval_s: memory, dropped frames, queue peaks, and the SD card where there is one. commandsVersion and activitiesVersion are the versions of the sets it holds, which tell one sent from one taken (KEHOACH 10.17). */
 export interface HeartbeatPayload {
   deviceId: string;
   fw: string;
@@ -31,7 +31,9 @@ export interface HeartbeatPayload {
   i2sReadErrors?: number;
   ts?: number;
   volumePercent?: number;
-  /** The voice clips its activity_set names (KEHOACH 3.22): how many are on the card, of how many. */
+  commandsVersion?: number;
+  activitiesVersion?: number;
+  /** The voice clips its command set and its activity_set name (KEHOACH 3.22): how many are on the card, of how many. */
   clips?: {
     held: number;
     wanted: number;
@@ -73,6 +75,8 @@ export const heartbeatSchema = z.strictObject({
   i2sReadErrors: z.number().int().min(0).max(4294967295).optional(),
   ts: z.number().int().min(0).max(4294967295).optional(),
   volumePercent: z.number().int().min(0).max(100).optional(),
+  commandsVersion: z.number().int().min(1).max(2147483647).optional(),
+  activitiesVersion: z.number().int().min(1).max(2147483647).optional(),
   clips: z.strictObject({
     held: z.number().int().min(0).max(65535),
     wanted: z.number().int().min(0).max(65535),

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/activity_set",
   "title": "activity_set",
-  "description": "The kinds of work a board guides a journal entry through (KEHOACH 3.22), each a list of actions taken in order: a picture, or a spoken note. names lists detect's class names once and a picture's names index it, none asking for no object; checks holds quality's reasons as bits, in that enum's order; skipAfter is how many pictures may fall short before the action can be skipped, 0 at any time, absent never; a clip is the first eight hex digits of its WAV's sha256, absent while nobody has spoken it. Retained; version grows with every send.",
+  "description": "The kinds of work a board guides a journal entry through (KEHOACH 3.22), each a list of actions taken in order: a picture, or a spoken note. names lists detect's class names once and a picture's names index it, none asking for no object; checks holds quality's reasons as bits, in that enum's order; skipAfter is how many pictures may fall short before the action can be skipped, 0 at any time, absent never; a clip is the first eight hex digits of its WAV's sha256, absent while nobody has spoken it. While it holds any activity the board listens for these alone, and for its command set when it holds none. Retained; version grows with every send.",
   "type": "object",
   "additionalProperties": false,
   "required": [

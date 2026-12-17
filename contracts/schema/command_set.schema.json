@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/command_set",
   "title": "command_set",
-  "description": "The closed set of commands a board recognises; one line of text per command.",
+  "description": "The closed set of commands a board recognises, one line of text per command. A board that holds kinds of work keeps the set and listens for none of it (KEHOACH 3.22). clip is the first eight hex digits of the sha256 of the WAV that answers the command, absent for one answered with a tone.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "commands"],
@@ -19,7 +19,8 @@
         "properties": {
           "id": {"type": "string", "pattern": "^[a-z0-9_]{1,32}$", "maxLength": 32},
           "text": {"type": "string", "minLength": 1, "maxLength": 64},
-          "response": {"type": "string", "pattern": "^[a-z0-9_]{1,32}$", "maxLength": 32}
+          "response": {"type": "string", "pattern": "^[a-z0-9_]{1,32}$", "maxLength": 32},
+          "clip": {"type": "string", "pattern": "^[0-9a-f]{8}$", "maxLength": 8}
         }
       }
     }

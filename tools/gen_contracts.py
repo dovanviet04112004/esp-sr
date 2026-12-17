@@ -1230,7 +1230,8 @@ def journal_values() -> dict:
     phrases = [(ask["id"], phrase) for ask in asks for phrase in ask["say"]]
     if len({phrase for _, phrase in phrases}) != len(phrases) or len({ask["id"] for ask in asks}) != len(asks):
         raise SystemExit("journal.yaml: words must have their own ids and phrases")
-    return {**j, "phrases": phrases, "texts": {key: spoken[reply] for key, reply in j["lines"].items()}}
+    texts = {key: spoken[reply] for key, reply in j["lines"].items()}
+    return {**j, "phrases": phrases, "texts": texts, "replies": spoken}
 
 
 def gen_journal_h(j: dict) -> str:
@@ -1253,6 +1254,11 @@ def gen_journal_h(j: dict) -> str:
 
 def gen_journal_ts(j: dict) -> str:
     words = ", ".join(json.dumps(j["words"][key]["id"]) for key in ("shoot", "skip", "stop"))
+    phrases = "".join(
+        f"  {{ id: {json.dumps(word)}, text: {json.dumps(text, ensure_ascii=False)} }},\n"
+        for word, text in j["phrases"]
+    )
+    replies = "".join(f"  {key}: {json.dumps(text, ensure_ascii=False)},\n" for key, text in j["replies"].items())
     lines = "".join(f"  {key}: {json.dumps(text, ensure_ascii=False)},\n" for key, text in j["texts"].items())
     templates = "".join(
         f"  {camel(key)}: {json.dumps(text, ensure_ascii=False)},\n" for key, text in j["templates"].items()
@@ -1260,6 +1266,10 @@ def gen_journal_ts(j: dict) -> str:
     return banner("contracts/journal.yaml", "//") + (
         "\n/** Command ids a board keeps for the words it hears while an entry runs: no activity may take one. */\n"
         f"export const JOURNAL_WORD_IDS = [{words}] as const;\n\n"
+        "/** Every way to say each of those words, which a board hears only while an entry runs (KEHOACH 3.22). */\n"
+        f"export const JOURNAL_PHRASES = [\n{phrases}] as const;\n\n"
+        "/** What a command's response id says, as responses/vi.json words it (KEHOACH 10.17). */\n"
+        f"export const RESPONSES: Readonly<Record<string, string>> = {{\n{replies}}};\n\n"
         "/** The words of the lines every kind of work shares, by their key in activity_set (KEHOACH 3.22). */\n"
         f"export const JOURNAL_LINES = {{\n{lines}}} as const;\n\n"
         "export type JournalLineKey = keyof typeof JOURNAL_LINES;\n\n"
