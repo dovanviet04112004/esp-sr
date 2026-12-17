@@ -13,6 +13,7 @@ import type { Role } from "@prisma/client";
 import request from "supertest";
 
 import { configure } from "../src/bootstrap.js";
+import type { Viewer } from "../src/common/decorators/viewer.decorator.js";
 import { activitySetSchema, type ActivitySetPayload } from "../src/common/generated/activity_set.js";
 import type { CommandSetPayload } from "../src/common/generated/command_set.js";
 import type { EntryPayload } from "../src/common/generated/entry.js";
@@ -25,6 +26,7 @@ import { PrismaService } from "../src/database/prisma.service.js";
 import { lineFault, spokenLine } from "../src/modules/activities/activity-lines.js";
 import { hashPassword } from "../src/modules/auth/password.js";
 import { CapturesModule } from "../src/modules/captures/captures.module.js";
+import { CapturesService } from "../src/modules/captures/captures.service.js";
 import { MqttService } from "../src/modules/mqtt/mqtt.service.js";
 import { VoicesModule } from "../src/modules/voices/voices.module.js";
 
@@ -620,10 +622,30 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
   });
 
   describe("entries", () => {
-    const entries = async (who: Who = "owner", query = "") => (await as(who).get(`/api/journal${query}`)).body;
+    interface Shot {
+      id: string;
+      step: number | null;
+      noteMs: number;
+      ok: boolean | null;
+    }
+    interface Row {
+      id: string;
+      noteMs: number;
+      noteId: string;
+      noteText: string | null;
+      noteComing: boolean;
+      quality: { ok: boolean } | null;
+      entry: { id: string; activityId: string | null; name: string; guided: boolean; state: string; actions: { kind: string; ok: boolean; tries: number }[]; shots: Shot[] } | null;
+    }
+    const list = async (who: Who = "owner", query = ""): Promise<{ rows: Row[]; total: number }> => (await as(who).get(`/api/captures${query}`)).body;
+    const guidedIn = async (state: string): Promise<Row & { entry: NonNullable<Row["entry"]> }> => {
+      const found = (await list()).rows.find((row) => row.entry?.guided && row.entry.state === state);
+      assert.ok(found?.entry, `an entry ${state}`);
+      return { ...found, entry: found.entry };
+    };
     let version = 0;
 
-    it("gathers a board's captures into one entry, whatever order they come in, with the rules of its set", async () => {
+    it("lists a guided entry once, whatever order its captures come in: the picture that passed, its note and every try", async () => {
       version = (setsTo(boards.mine).at(-1) as ActivitySetPayload).version;
       const [short, good] = [record({ version, attempt: 1 }, {}, false), record({ version, attempt: 2 })];
       const note = record({ version, step: 1 }, { noteMs: 2400, noteBytes: 76_844, noteSaved: true }, null);
@@ -631,25 +653,35 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       for (const one of [closing, note, good, short]) {
         await up(boards.mine, "record", one);
       }
-      const page = await entries();
+      const page = await list();
       assert.equal(page.total, 1);
-      const [entry] = page.rows;
-      assert.equal(entry.name, "Bón phân");
-      assert.equal(entry.state, "DONE", "the records that came after the closing one did not open it again");
-      assert.equal(entry.guided, true);
-      assert.equal(entry.captures.length, 3, "the closing record made no capture");
-      assert.deepEqual(entry.actions.map(({ kind, ok, tries }: { kind: string; ok: boolean; tries: number }) => ({ kind, ok, tries })), [
-        { kind: "PHOTO", ok: true, tries: 2 },
-        { kind: "NOTE", ok: true, tries: 1 },
+      const [row] = page.rows;
+      assert.equal(row.quality?.ok, true, "the try that passed stands for the entry, though another came after it");
+      assert.equal(row.entry?.name, "Bón phân");
+      assert.equal(row.entry?.state, "DONE", "the records that came after the closing one did not open it again");
+      assert.equal(row.entry?.guided, true);
+      assert.deepEqual(row.entry?.actions, [
+        { kind: "PHOTO", objects: ["person"], ok: true, tries: 2 },
+        { kind: "NOTE", objects: [], ok: true, tries: 1 },
       ]);
-      assert.equal(entry.actions[0].captureId, entry.captures[1].id);
-      assert.equal(entry.startedAt, entry.captures[0].listedAt);
+      assert.deepEqual(row.entry?.shots.map(({ step, noteMs, ok }) => ({ step, noteMs, ok })), [
+        { step: 0, noteMs: 0, ok: false },
+        { step: 0, noteMs: 0, ok: true },
+        { step: 1, noteMs: 2400, ok: null },
+      ], "the closing record made no capture");
+      assert.equal(row.id, row.entry?.shots[1].id);
+      assert.deepEqual([row.noteMs, row.noteComing, row.noteId], [2400, true, row.entry?.shots[2].id], "the note goes with the picture");
+      const tried = (await as("owner").get(`/api/captures/${row.entry?.shots[0].id as string}`)).body as Row;
+      assert.deepEqual([tried.quality?.ok, tried.noteId], [false, row.noteId], "a try opens on its own, with the entry's note");
       const acks = sent.filter((one) => one.topic === "ack").map((one) => (one.payload as { captureSeq: number }).captureSeq);
       for (const one of [closing, good, short]) {
         assert.ok(acks.includes(one.capture.captureSeq), "every record whose parts are in is acked");
       }
-      const counts = await as("owner").get("/api/captures/counts");
-      assert.deepEqual(counts.body.waiting.map((one: { count: number }) => one.count), [1], "the note's sound alone is still on its way");
+      const counts = (await as("owner").get("/api/captures/counts")).body;
+      assert.deepEqual(counts.waiting.map((one: { count: number }) => one.count), [1], "the note's sound alone is still on its way");
+      assert.equal(counts.total, 1);
+      assert.deepEqual(counts.qualities, { SHORT: 0, OK: 1 });
+      assert.deepEqual(counts.activities, [{ key: "bon_phan", name: "Bón phân", count: 1 }]);
     });
 
     it("tells nobody to take a guided picture again: the board already said so", async () => {
@@ -663,29 +695,27 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       await up(boards.mine, "record", shot);
       await up(boards.mine, "record", closing);
       await up(boards.mine, "record", closing);
-      const stopped = (await entries("owner", "?state=STOPPED")).rows;
-      assert.equal(stopped.length, 1);
-      assert.deepEqual(stopped[0].actions.map((one: { ok: boolean }) => one.ok), [false, false]);
+      const stopped = await guidedIn("STOPPED");
+      assert.deepEqual(stopped.entry.actions.map((one) => one.ok), [false, false]);
+      assert.equal(stopped.quality?.ok, false, "with no picture that passed, the last one stands for the entry");
     });
 
     it("is its owner's: another account sees none of it, staff see all", async () => {
-      const [entry] = (await entries()).rows;
-      assert.equal((await entries("other")).total, 0);
-      assert.equal((await as("other").get(`/api/journal/${entry.id as string}`)).status, 404);
-      assert.equal((await as("engineer").get(`/api/journal/${entry.id as string}`)).status, 200);
+      const { id } = await guidedIn("DONE");
+      assert.equal((await list("other")).total, 0);
+      assert.equal((await as("other").get(`/api/captures/${id}`)).status, 404);
+      assert.equal((await as("engineer").get(`/api/captures/${id}`)).status, 200);
     });
 
-    it("finds entries by kind of work, words of the note and board, and counts each choice", async () => {
-      const [entry] = (await entries("owner", "?state=DONE")).rows;
-      await db.capture.update({ where: { id: entry.captures[1].id }, data: { noteText: "vườn phía đông" } });
+    it("finds an entry by its kind of work, its note's words and its board", async () => {
+      const { id, noteId } = await guidedIn("DONE");
+      await db.capture.update({ where: { id: noteId }, data: { noteText: "vườn phía đông" } });
       for (const term of ["bon phan", "phia dong", `may so 2 ${run}`]) {
-        assert.ok((await entries("owner", `?search=${encodeURIComponent(term)}`)).total >= 1, term);
+        assert.ok((await list("owner", `?search=${encodeURIComponent(term)}`)).rows.some((row) => row.id === id), term);
       }
-      assert.equal((await entries("owner", "?search=khong-co")).total, 0);
-      const counts = (await as("owner").get("/api/journal/counts")).body;
-      assert.equal(counts.states.DONE, 1);
-      assert.equal(counts.states.STOPPED, 1);
-      assert.deepEqual(counts.activities, [{ key: "bon_phan", name: "Bón phân", count: 2 }]);
+      assert.equal((await list("owner", "?search=khong-co")).total, 0);
+      assert.equal((await list("owner", "?search=phia%20dong")).rows[0].noteText, "vườn phía đông");
+      assert.equal((await list("owner", "?activity=bon_phan")).total, 2);
     });
 
     it("lets its owner say which work it really was when the board misheard the name", async () => {
@@ -694,51 +724,59 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
         phrase: "phun thuốc",
         actions: [{ kind: "NOTE" }, { kind: "PHOTO", objects: ["person"], checks: [] }],
       });
-      const [entry] = (await entries("owner", "?state=STOPPED")).rows;
-      assert.equal((await as("other").patch(`/api/journal/${entry.id as string}`).send({ activityId: other.body.id })).status, 404);
-      const done = (await entries("owner", "?state=DONE")).rows[0];
-      const right = await as("owner").patch(`/api/journal/${done.id as string}`).send({ activityId: other.body.id });
+      const { id, entry } = await guidedIn("DONE");
+      const to = (who: Who, activityId: string) => as(who).patch(`/api/journal/${entry.id}`).send({ activityId });
+      assert.equal((await to("other", other.body.id)).status, 404);
+      const right = await to("owner", other.body.id);
       assert.equal(right.status, 200, right.text);
-      assert.equal(right.body.name, "Phun thuốc");
-      assert.equal(right.body.corrected, true);
-      assert.deepEqual(right.body.actions.map((one: { kind: string; ok: boolean }) => [one.kind, one.ok]), [["NOTE", true], ["PHOTO", true]]);
+      assert.deepEqual(right.body, { id: entry.id, name: "Phun thuốc" });
+      const now = (await as("owner").get(`/api/captures/${id}`)).body as Row;
+      assert.equal(now.entry?.name, "Phun thuốc");
+      assert.deepEqual(now.entry?.actions.map((one) => [one.kind, one.ok]), [["NOTE", true], ["PHOTO", true]]);
       const bonPhan = (await as("owner").get("/api/activities/options")).body.rows.find((one: { key: string }) => one.key === "bon_phan");
-      await as("owner").patch(`/api/journal/${done.id as string}`).send({ activityId: bonPhan.id });
+      await to("owner", bonPhan.id);
       await as("engineer").delete(`/api/activities/${other.body.id as string}`);
     });
 
-    it("lets a person put loose captures under a kind of work and take them out, never a guided one", async () => {
+    it("lets a person file loose captures under a kind of work and take them out, each in its own place, never a guided one", async () => {
       const loose = [record({}), record({}, {}, false)].map(({ entry: _entry, ...rest }) => rest);
       for (const one of loose) {
         await up(boards.mine, "record", one);
       }
-      const free = (await as("owner").get("/api/captures?activity=NONE")).body.rows as { id: string; entry: null }[];
+      const free = (await list("owner", "?activity=NONE")).rows.map((row) => row.id);
       assert.equal(free.length, 2);
-      const guided = (await entries("owner", "?state=DONE")).rows[0].captures[0].id as string;
+      const guided = await guidedIn("DONE");
       const activityId = (await as("owner").get("/api/activities/options")).body.rows[0].id as string;
-      const assign = (who: Who) => as(who).post("/api/journal/assign").send({ captureIds: [...free.map((one) => one.id), guided], activityId });
-      assert.equal((await assign("other")).body.captures, 0);
-      const res = await assign("owner");
-      assert.equal(res.body.entryIds.length, 1);
-      assert.equal(res.body.captures, 2);
-      assert.equal(res.body.skipped, 1);
-      const made = (await as("owner").get(`/api/journal/${res.body.entryIds[0] as string}`)).body;
-      assert.equal(made.guided, false);
-      assert.equal(made.actions[0].ok, true, "the picture with a person answers the action that asks for one");
-      assert.equal(made.actions[1].ok, false, "nobody spoke a note");
-      assert.equal((await as("owner").get("/api/captures?activity=NONE")).body.total, 0);
-      assert.equal((await as("owner").get("/api/captures?activity=bon_phan")).body.total, 6, "the board's own entries and the one put together here");
-      const split = (await as("owner").get("/api/captures/counts")).body.activities;
-      assert.deepEqual(split, [{ key: "bon_phan", name: "Bón phân", count: 6 }]);
-      const out = await as("owner").post("/api/journal/unassign").send({ captureIds: [...free.map((one) => one.id), guided] });
+      const assign = (who: Who) => as(who).post("/api/journal/assign").send({ captureIds: [...free, guided.id], activityId });
+      assert.deepEqual((await assign("other")).body, { captures: 0, skipped: 3 });
+      assert.deepEqual((await assign("owner")).body, { captures: 2, skipped: 1 });
+      assert.deepEqual((await assign("owner")).body, { captures: 2, skipped: 1 }, "filing them again moves them");
+      assert.equal(await db.journalEntry.count({ where: { deviceId: boards.mine, boot: null } }), 2, "and leaves no empty entry behind");
+      const filed = (await list("owner", "?activity=bon_phan")).rows;
+      assert.equal(filed.length, 4, "two guided entries and the two filed here");
+      assert.deepEqual(filed.filter((row) => free.includes(row.id)).map((row) => [row.entry?.guided, row.entry?.actions.length]), [[false, 0], [false, 0]]);
+      assert.equal((await list("owner", "?activity=NONE")).total, 0);
+      const counts = (await as("owner").get("/api/captures/counts")).body.activities;
+      assert.deepEqual(counts, [{ key: "bon_phan", name: "Bón phân", count: 4 }]);
+      const out = await as("owner").post("/api/journal/unassign").send({ captureIds: [...free, guided.id] });
       assert.deepEqual(out.body, { captures: 2, skipped: 1 });
-      assert.equal((await as("owner").get(`/api/journal/${res.body.entryIds[0] as string}`)).status, 404, "an entry left empty is gone");
+      assert.equal((await list("owner", "?activity=NONE")).total, 2);
+      assert.equal(await db.journalEntry.count({ where: { deviceId: boards.mine, boot: null } }), 0, "an entry left empty is gone");
+    });
+
+    it("deletes an entry whole, since the list shows it as one", async () => {
+      const { id, entry } = await guidedIn("STOPPED");
+      const admin = { userId: users.engineer.id, role: "ADMIN" as const };
+      const done = await app.select(CapturesModule).get(CapturesService, { strict: true }).remove(admin as Viewer, [id]);
+      assert.deepEqual(done, { deleted: 1 });
+      assert.equal(await db.capture.count({ where: { id: { in: entry.shots.map((one) => one.id) } } }), 0);
+      assert.equal(await db.journalEntry.count({ where: { id: entry.id } }), 0);
     });
 
     it("keeps the name and the rules of its own time when the kind of work is deleted", async () => {
       const { id } = (await as("engineer").get("/api/activities")).body.rows[0] as { id: string };
       assert.equal((await as("engineer").delete(`/api/activities/${id}`)).status, 204);
-      const [entry] = (await entries("owner", "?state=DONE")).rows;
+      const { entry } = await guidedIn("DONE");
       assert.equal(entry.activityId, null);
       assert.equal(entry.name, "Bón phân");
       assert.equal(entry.actions.length, 2);

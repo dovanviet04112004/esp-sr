@@ -65,7 +65,8 @@ export class CapturesController {
   @ApiOperation({
     summary: "Xoá hẳn một lô lần chụp: dòng, khung nhận diện, phần đã tới và tệp ảnh, lời ghi chú",
     description:
-      "Chỉ ADMIN. Mã ngoài phạm vi hay đã mất thì bỏ qua và không tính. Một dòng kiểm toán capture.delete mang các mã. Lần chụp đã xoá " +
+      "Chỉ ADMIN. Lần chụp của một lượt board dẫn thì xoá cả lượt, vì danh sách hiện cả lượt là một ô. Mã ngoài phạm vi hay đã mất thì bỏ " +
+      "qua và không tính. Một dòng kiểm toán capture.delete mang các mã. Lần chụp đã xoá " +
       "không hiện lại: board còn gửi bù gì của nó thì chỉ được ack, không lưu. Tệp trên thẻ của board còn nguyên.",
   })
   @ApiOkResponse({ type: DeletedCapturesView, description: "Số lần chụp đã xoá" })

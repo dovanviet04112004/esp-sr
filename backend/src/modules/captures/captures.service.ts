@@ -17,11 +17,13 @@ import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { CAPTURE_BUCKET } from "./capture-intake.service.js";
+import { answersOf } from "./entries.js";
 import { NO_ACTIVITY } from "./dto/capture.dto.js";
 import type {
   CaptureBoardCountView,
   CaptureCountsView,
   CaptureDetailView,
+  CaptureEntryView,
   CaptureFilterDto,
   CaptureQualityView,
   CaptureView,
@@ -32,17 +34,36 @@ import type {
 
 export type CaptureFile = "image" | "note";
 
+type Entry = Pick<JournalEntry, "id" | "name" | "boot" | "activityId" | "assignedById" | "state" | "rule"> & { captures: Capture[] };
 type Held = Capture & {
   device: Pick<Device, "deviceId" | "name">;
   detections: Detection[];
-  entry: Pick<JournalEntry, "id" | "name" | "boot"> | null;
+  entry: Entry | null;
 };
 
 const HELD = {
   device: { select: { deviceId: true, name: true } },
   detections: { orderBy: [{ scorePermille: "desc" }, { id: "asc" }] },
-  entry: { select: { id: true, name: true, boot: true } },
+  entry: {
+    select: {
+      id: true,
+      name: true,
+      boot: true,
+      activityId: true,
+      assignedById: true,
+      state: true,
+      rule: true,
+      captures: { orderBy: [{ listedAt: "asc" }, { uptimeMs: "asc" }] },
+    },
+  },
 } as const satisfies Prisma.CaptureInclude;
+
+// An entry a board guided stands in the list as one capture: its last picture that passed, else its last picture, else its
+// note (KEHOACH 10.17). One a person put under a kind of work is an entry of its own, so it always stands for itself.
+const FACE = Prisma.sql`(c."entryId" IS NULL OR c."id" = (
+  SELECT f."id" FROM "Capture" f WHERE f."entryId" = c."entryId"
+   ORDER BY (f."imageBytes" > 0 OR f."width" IS NOT NULL) DESC, (f."qualityOk" IS NOT FALSE) DESC, f."listedAt" DESC, f."id" DESC
+   LIMIT 1))`;
 
 // The counts a choice of one filter shows leave that filter out, so each option says what picking it would give.
 type Facet = "mode" | "label" | "vision" | "device" | "quality" | "activity";
@@ -180,7 +201,7 @@ export class CapturesService {
 
   /** One page of the captures this viewer may see, newest first, matched and filtered in SQL. */
   async list(viewer: Viewer, query: ListCapturesDto): Promise<Page<CaptureView>> {
-    const where = this.where(viewer, query);
+    const where = this.listed(viewer, query);
     const after = query.cursor ? this.resume(query.cursor) : Prisma.empty;
     const [found, counted] = await Promise.all([
       this.db.$queryRaw<{ id: string }[]>`
@@ -207,27 +228,27 @@ export class CapturesService {
   async counts(viewer: Viewer, query: CaptureFilterDto): Promise<CaptureCountsView> {
     const from = Prisma.sql`"Capture" c JOIN "Device" d ON d."deviceId" = c."deviceId"`;
     const [totals, boxes, modes, labels, versions, devices, waiting, qualities, activities] = await Promise.all([
-      this.db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS "n" FROM ${from} WHERE ${this.where(viewer, query)}`,
+      this.db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS "n" FROM ${from} WHERE ${this.listed(viewer, query)}`,
       this.db.$queryRaw<{ n: bigint }[]>`
-        SELECT count(*) AS "n" FROM ${from} JOIN "Detection" x ON x."captureId" = c."id" WHERE ${this.where(viewer, query)}`,
+        SELECT count(*) AS "n" FROM ${from} JOIN "Detection" x ON x."captureId" = c."id" WHERE ${this.listed(viewer, query)}`,
       this.db.$queryRaw<{ key: CaptureMode; n: bigint }[]>`
-        SELECT c."mode" AS "key", count(*) AS "n" FROM ${from} WHERE ${this.where(viewer, query, "mode")} GROUP BY c."mode"`,
+        SELECT c."mode" AS "key", count(*) AS "n" FROM ${from} WHERE ${this.listed(viewer, query, "mode")} GROUP BY c."mode"`,
       this.db.$queryRaw<{ key: string; n: bigint }[]>`
         SELECT x."name" AS "key", count(DISTINCT c."id") AS "n" FROM ${from} JOIN "Detection" x ON x."captureId" = c."id"
-         WHERE ${this.where(viewer, query, "label")} GROUP BY x."name"`,
+         WHERE ${this.listed(viewer, query, "label")} GROUP BY x."name"`,
       this.db.$queryRaw<{ key: string; n: bigint }[]>`
         SELECT c."visionVersion" AS "key", count(*) AS "n" FROM ${from}
-         WHERE ${this.where(viewer, query, "vision")} AND c."visionVersion" IS NOT NULL GROUP BY c."visionVersion"`,
+         WHERE ${this.listed(viewer, query, "vision")} AND c."visionVersion" IS NOT NULL GROUP BY c."visionVersion"`,
       this.db.$queryRaw<{ key: string; name: string | null; n: bigint }[]>`
-        SELECT c."deviceId" AS "key", d."name", count(*) AS "n" FROM ${from} WHERE ${this.where(viewer, query, "device")}
+        SELECT c."deviceId" AS "key", d."name", count(*) AS "n" FROM ${from} WHERE ${this.listed(viewer, query, "device")}
          GROUP BY c."deviceId", d."name" ORDER BY "n" DESC, c."deviceId" LIMIT ${BOARDS_SHOWN}`,
       this.waiting(viewer),
       this.db.$queryRaw<{ ok: boolean; n: bigint }[]>`
         SELECT c."qualityOk" AS "ok", count(*) AS "n" FROM ${from}
-         WHERE ${this.where(viewer, query, "quality")} AND c."qualityOk" IS NOT NULL GROUP BY c."qualityOk"`,
+         WHERE ${this.listed(viewer, query, "quality")} AND c."qualityOk" IS NOT NULL GROUP BY c."qualityOk"`,
       this.db.$queryRaw<{ key: string; name: string | null; n: bigint }[]>`
         SELECT coalesce(j."key", ${NO_ACTIVITY}) AS "key", (array_agg(j."name" ORDER BY j."startedAt" DESC))[1] AS "name", count(*) AS "n"
-          FROM ${from} LEFT JOIN "JournalEntry" j ON j."id" = c."entryId" WHERE ${this.where(viewer, query, "activity")}
+          FROM ${from} LEFT JOIN "JournalEntry" j ON j."id" = c."entryId" WHERE ${this.listed(viewer, query, "activity")}
          GROUP BY 1 ORDER BY "n" DESC, 1 LIMIT ${BOARDS_SHOWN}`,
     ]);
     const tally = { PHOTO: 0, JOURNAL: 0 };
@@ -258,22 +279,13 @@ export class CapturesService {
     return this.detailOf(capture);
   }
 
-  /** The captures of these journal entries in the order they were taken, whole; the caller has checked the viewer. */
-  async ofEntries(entryIds: string[]): Promise<Map<string, CaptureDetailView[]>> {
-    const rows = await this.db.capture.findMany({ where: { entryId: { in: entryIds } }, orderBy: [{ listedAt: "asc" }, { uptimeMs: "asc" }], include: HELD });
-    const byEntry = new Map<string, CaptureDetailView[]>(entryIds.map((id) => [id, []]));
-    for (const row of rows) {
-      byEntry.get(row.entryId ?? "")?.push(this.detailOf(row));
-    }
-    return byEntry;
-  }
-
-  /** Delete for good the captures among ids this viewer may see: rows, boxes and arrivals at once, then the files no row
-   *  points at any more. An empty RECORD arrival stays under each name, so what the board still sends of it is acked and
-   *  dropped (KEHOACH 10.6). */
+  /** Delete for good the captures among ids this viewer may see, each with the rest of its entry, which stands in the list as
+   *  that one: rows, boxes and arrivals at once, then the files no row points at any more. An empty RECORD arrival stays under
+   *  each name, so what the board still sends of it is acked and dropped (KEHOACH 10.6). */
   async remove(viewer: Viewer, ids: string[]): Promise<DeletedCapturesView> {
+    const asked = await this.db.capture.findMany({ where: { id: { in: ids }, ...this.seen(viewer) }, select: { id: true, entryId: true } });
     const found = await this.db.capture.findMany({
-      where: { id: { in: ids }, ...this.seen(viewer) },
+      where: { OR: [{ id: { in: asked.map((one) => one.id) } }, { entryId: { in: asked.flatMap((one) => one.entryId ?? []) } }] },
       select: {
         id: true,
         deviceId: true,
@@ -322,7 +334,7 @@ export class CapturesService {
         body: { removed: gone },
       } satisfies BoardFeed);
     }
-    return { deleted: gone.length };
+    return { deleted: asked.length };
   }
 
   /** A capture's picture or note, all of it or the byte range asked, when the link's signature opens it.
@@ -382,6 +394,10 @@ export class CapturesService {
     return viewer.role === "USER" ? Prisma.sql`c."ownerId" = ${viewer.userId}` : Prisma.sql`TRUE`;
   }
 
+  private listed(viewer: Viewer, query: CaptureFilterDto, facet?: Facet): Prisma.Sql {
+    return Prisma.sql`${FACE} AND ${this.where(viewer, query, facet)}`;
+  }
+
   private where(viewer: Viewer, query: CaptureFilterDto, facet?: Facet): Prisma.Sql {
     const zone = this.config.get("APP_TIMEZONE", { infer: true });
     const parts: Prisma.Sql[] = [this.scope(viewer)];
@@ -429,6 +445,8 @@ export class CapturesService {
       codeHas(Prisma.sql`c."deviceId"`, term),
       foldedHas(Prisma.sql`coalesce(d."name", '')`, term),
       foldedHas(Prisma.sql`coalesce(c."noteText", '')`, term),
+      Prisma.sql`EXISTS (SELECT 1 FROM "JournalEntry" j JOIN "Capture" n ON n."entryId" = j."id" WHERE j."id" = c."entryId"
+        AND (${foldedHas(Prisma.sql`j."name"`, term)} OR ${foldedHas(Prisma.sql`coalesce(n."noteText", '')`, term)}))`,
       Prisma.sql`EXISTS (SELECT 1 FROM "Detection" x WHERE x."captureId" = c."id" AND ${boxes})`,
       window ? Prisma.sql`(c."listedAt" >= ${utc(window.from)} AND c."listedAt" < ${utc(window.to)})` : null,
     ]);
@@ -470,18 +488,50 @@ export class CapturesService {
     return `/captures/${id}/${file}`;
   }
 
+  // The note said for the same entry goes with each of its pictures, as the note of "ghi nhật ký" goes with its one.
+  private spokenFor(row: Held): Capture {
+    return row.noteBytes > 0 ? row : (row.entry?.captures.filter((one) => one.noteBytes > 0).at(-1) ?? row);
+  }
+
   private detailOf(row: Held): CaptureDetailView {
+    const note = this.spokenFor(row);
     return {
       ...this.viewOf(row),
       imageBytes: row.imageBytes,
-      noteBytes: row.noteBytes,
-      noteDropped: row.noteDropped,
+      noteBytes: note.noteBytes,
+      noteDropped: note.noteDropped,
       sensors: (row.sensors as object | null) ?? null,
-      transcript: (row.transcript as unknown as TranscriptView | null) ?? null,
+      transcript: (note.transcript as unknown as TranscriptView | null) ?? null,
+    };
+  }
+
+  private entryOf(row: Held, entry: Entry): CaptureEntryView {
+    const guided = entry.boot !== null;
+    return {
+      id: entry.id,
+      activityId: entry.activityId,
+      name: entry.name,
+      guided,
+      state: entry.state,
+      step: row.step,
+      attempt: row.attempt,
+      actions: guided ? answersOf(entry, entry.captures) : [],
+      shots: guided
+        ? entry.captures.map((one) => ({
+            id: one.id,
+            step: one.step,
+            listedAt: one.listedAt.toISOString(),
+            imageLink: one.imageKey ? this.links.sign(this.pathOf(one.id, "image")) : null,
+            imageComing: one.imageBytes > 0 && one.imageKey === null,
+            noteMs: one.noteMs,
+            ok: one.qualityOk,
+          }))
+        : [],
     };
   }
 
   private viewOf(row: Held): CaptureView {
+    const note = this.spokenFor(row);
     return {
       id: row.id,
       device: row.device,
@@ -495,17 +545,18 @@ export class CapturesService {
       late: row.late,
       imageLink: row.imageKey ? this.links.sign(this.pathOf(row.id, "image")) : null,
       imageComing: row.imageBytes > 0 && row.imageKey === null,
-      noteLink: row.noteKey ? this.links.sign(this.pathOf(row.id, "note")) : null,
-      noteComing: row.noteBytes > 0 && row.noteKey === null,
-      noteMs: row.noteMs,
-      noteText: row.noteText,
+      noteLink: note.noteKey ? this.links.sign(this.pathOf(note.id, "note")) : null,
+      noteComing: note.noteBytes > 0 && note.noteKey === null,
+      noteMs: note.noteMs,
+      noteText: note.noteText,
+      noteId: note.id,
       width: row.width,
       height: row.height,
       detectMs: row.detectMs,
       visionVersion: row.visionVersion,
       boxes: row.detections.map(({ name, scorePermille, x1, y1, x2, y2 }) => ({ name, scorePermille, x1, y1, x2, y2 })),
       quality: (row.quality as CaptureQualityView | null) ?? null,
-      entry: row.entry && { id: row.entry.id, name: row.entry.name, guided: row.entry.boot !== null, step: row.step, attempt: row.attempt },
+      entry: row.entry && this.entryOf(row, row.entry),
     };
   }
 }

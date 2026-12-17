@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, IntersectionType } from "@nestjs/swagger";
-import { CaptureClock, CaptureMode } from "@prisma/client";
+import { ActionKind, CaptureClock, CaptureMode, EntryState } from "@prisma/client";
 import { Transform } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 
@@ -37,8 +37,8 @@ export class CaptureFilterDto {
   @ApiPropertyOptional({
     maxLength: SEARCH_MAX,
     description:
-      "Tìm trong mã và tên board, tên lớp nhận diện (tiếng Anh, như person), chữ của ghi chú, và ngày gõ như 4/12, 4/12/2026 hay " +
-      "2026-12-04; không phân biệt dấu và hoa thường",
+      "Tìm trong mã và tên board, tên việc, tên lớp nhận diện (tiếng Anh, như person), chữ của ghi chú, và ngày gõ như 4/12, " +
+      "4/12/2026 hay 2026-12-04; không phân biệt dấu và hoa thường",
     example: "phong khach",
   })
   @IsOptional()
@@ -152,9 +152,49 @@ export class CaptureQualityView {
   mainPermille?: number;
 }
 
+export class EntryActionView {
+  @ApiProperty({ enum: ActionKind, enumName: "ActionKind", description: "PHOTO: chụp ảnh; NOTE: ghi chú bằng lời", example: "PHOTO" })
+  kind!: ActionKind;
+
+  @ApiProperty({ type: [String], description: "Tên lớp của các vật ảnh này đòi lúc ấy; trống là không đòi", example: ["person"] })
+  objects!: string[];
+
+  @ApiProperty({ description: "Đã làm xong: có ảnh đạt, hay có lời ghi chú; false khi bỏ qua, dừng giữa chừng hay chưa ảnh nào đạt", example: true })
+  ok!: boolean;
+
+  @ApiProperty({ description: "Đã chụp hay ghi bao nhiêu lần", example: 2 })
+  tries!: number;
+}
+
+export class EntryShotView {
+  @ApiProperty({ format: "uuid", description: "Mã lần chụp", example: "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b" })
+  id!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Đáp hành động thứ mấy của việc, đếm từ 0; null khi không đáp hành động nào", example: 0 })
+  step!: number | null;
+
+  @ApiProperty({ format: "date-time", description: "Giờ chụp, như listedAt của lần chụp", example: "2026-12-17T08:26:29.500Z" })
+  listedAt!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Đường tới ảnh, như imageLink của lần chụp; null khi không có ảnh hay ảnh chưa tới", example: null })
+  imageLink!: string | null;
+
+  @ApiProperty({ description: "Ảnh còn đang tới", example: false })
+  imageComing!: boolean;
+
+  @ApiProperty({ description: "Độ dài lời ghi chú của lần ấy, ms; 0 khi không có", example: 0 })
+  noteMs!: number;
+
+  @ApiPropertyOptional({ nullable: true, description: "Ảnh có đạt theo luật của việc không; null khi không được chấm", example: true })
+  ok!: boolean | null;
+}
+
 export class CaptureEntryView {
   @ApiProperty({ format: "uuid", description: "Mã lượt làm việc", example: "7c9e6679-7425-40de-944b-e07fc1f90ae7" })
   id!: string;
+
+  @ApiPropertyOptional({ format: "uuid", nullable: true, description: "Loại việc; null khi loại ấy đã xoá", example: "5d2c7b1a-3e4f-4a6b-8c9d-1e2f3a4b5c6d" })
+  activityId!: string | null;
 
   @ApiProperty({ description: "Tên loại việc của lượt ấy", example: "Bón phân" })
   name!: string;
@@ -162,15 +202,20 @@ export class CaptureEntryView {
   @ApiProperty({ description: "true khi board dẫn lượt ấy; false khi người gắn tay, và chỉ lần chụp ấy mới bỏ gắn được", example: true })
   guided!: boolean;
 
-  @ApiPropertyOptional({
-    nullable: true,
-    description: "Hành động thứ mấy của việc, đếm từ 0; null khi gắn tay mà lần chụp không đáp hành động nào",
-    example: 0,
-  })
+  @ApiProperty({ enum: EntryState, enumName: "EntryState", description: "Lượt đã đóng thế nào; OPEN là chưa có bản ghi đóng lượt", example: "DONE" })
+  state!: EntryState;
+
+  @ApiPropertyOptional({ nullable: true, description: "Lần chụp này đáp hành động thứ mấy của việc, đếm từ 0; null khi gắn tay", example: 0 })
   step!: number | null;
 
   @ApiPropertyOptional({ nullable: true, description: "Lần thứ mấy của hành động ấy; null khi gắn tay", example: 1 })
   attempt!: number | null;
+
+  @ApiProperty({ type: [EntryActionView], description: "Từng hành động của việc lúc ấy, theo thứ tự, đã làm hay còn thiếu; trống khi gắn tay" })
+  actions!: EntryActionView[];
+
+  @ApiProperty({ type: [EntryShotView], description: "Mọi lần chụp và ghi chú của lượt theo thứ tự thời gian, kể cả lần chưa đạt; trống khi gắn tay" })
+  shots!: EntryShotView[];
 }
 
 export class CaptureDeviceView {
@@ -247,6 +292,13 @@ export class CaptureView {
 
   @ApiPropertyOptional({ nullable: true, description: "Chữ của lời ghi chú; null khi service asr chưa nghe nó", example: null })
   noteText!: string | null;
+
+  @ApiProperty({
+    format: "uuid",
+    description: "Lần chụp giữ lời ghi chú ở các trường note: chính nó, hay lần ghi chú của cùng lượt làm việc, để sửa phụ đề đúng chỗ",
+    example: "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b",
+  })
+  noteId!: string;
 
   @ApiPropertyOptional({ nullable: true, description: "Bề ngang của ảnh detect chạy trên đó, điểm ảnh; null khi detect không chạy", example: 384 })
   width!: number | null;

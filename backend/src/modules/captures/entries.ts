@@ -2,6 +2,7 @@ import type { EntryState, Prisma } from "@prisma/client";
 
 import type { EntryPayload } from "../../common/generated/entry.js";
 import { ruleOf, type EntryRule } from "../activities/activity-set.js";
+import type { EntryActionView } from "./dto/capture.dto.js";
 
 /** The board's run a guided entry began in, and the owner and time of the record that names it. */
 export interface EntrySource {
@@ -55,6 +56,24 @@ export async function entryOf(tx: Prisma.TransactionClient, source: EntrySource,
     select: { id: true },
   });
   return made.id;
+}
+
+/** What a capture of a guided entry says of the action it answers. */
+export interface EntryTry {
+  step: number | null;
+  noteBytes: number;
+  qualityOk: boolean | null;
+}
+
+/** The actions an entry went through and which of them its captures answer: a picture the board let pass, or a spoken note.
+ *  In one a person put under another kind of work no board judged by this rule, so a picture of the object is enough. */
+export function answersOf(entry: { rule: Prisma.JsonValue; assignedById: string | null }, tries: EntryTry[]): EntryActionView[] {
+  const byHand = entry.assignedById !== null;
+  return (entry.rule as unknown as EntryRule).actions.map((action, at) => {
+    const tried = tries.filter((one) => one.step === at || (byHand && action.kind === "NOTE" && one.noteBytes > 0));
+    const ok = tried.some((one) => byHand || action.kind === "NOTE" || one.qualityOk !== false);
+    return { kind: action.kind, objects: action.objects, ok, tries: tried.length };
+  });
 }
 
 /** Put a board's entries where their first capture stands in the list, after a capture of theirs came or was dated anew. */
