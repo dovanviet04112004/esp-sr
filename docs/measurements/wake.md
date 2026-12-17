@@ -1527,6 +1527,7 @@ Lượt nhỏ `gaintalk6`: cách dạy mới của §25 cộng `train.other_gain
 |---|---|---|---|---|---|
 | `new6`, chưa sửa | 91% / 83% | 75% / 74% | 62% / 45% | — | 0,41 |
 | `gaintalk6`, đã sửa | 89% / **89%** | 76% / **79%** | **68%** / **54%** | 74 / 77 / 64 / 54% | 0,41 |
+| `tempo6`, đã sửa, thêm `train.word_tempo` 0,8–1,5 | 91% / **94%** | 79% / **82%** | **69%** / **59%** | 71 / 73 / 65 / **66%** | **1,14** |
 | Lượt thử hai (§25), học đủ, bước 10 000 | 91% / 91% | 79% / 71% | 64% / 42% | 72 / 72 / 60 / 52% | 0,41 |
 
 Báo nhầm mỗi giờ khi hạ, giữ và nâng mức của 8 giờ `test_neg` và 8 giờ `val_noise`:
@@ -1549,4 +1550,19 @@ Báo nhầm mỗi giờ khi hạ, giữ và nâng mức của 8 giờ `test_neg`
 - Phần được rõ nhất là gọi lúc đang có người nói, 9 điểm ở người lạ. Nửa từ vẫn như §24: thay một âm tiết thì chỉ 3–5% còn thức.
 - Chỗ hụt còn lại: nói nhanh (54% ở 1,5 lần), nền ồn (60% khi tiếng to hơn nền dưới 15 dB, 70% ở trên), và 19% số giọng mạng không nghe ra ở mọi
   tốc độ. `vung2` thêm giọng ViMD và mẩu nhanh.
+- Đổi nhịp rộng tới 1,5 lần bù được 12 điểm ở câu nhanh nhất, nhưng nhầm vì tiếng động từ 4 lên 11 lần trong 9,67 giờ: kéo nhanh bằng cách bỏ
+  khung làm tiếng va ngắn giống từ hơn. `vung2` có mẩu đọc nhanh thật, nên `word_tempo` giữ 0,85–1,15.
 - Cách dạy này vào `wake.yaml`; lượt học đủ trên `vung2` chấm lại bằng các bảng trên.
+
+**Theo vùng của giọng** (830 câu ấy, giọng nhái từ ViMD, mỗi mạng ở ngưỡng riêng):
+
+| Vùng | Câu | `gaintalk6` | Lượt 1 | Sản phẩm cũ `20261113_8ac386e_ffbc12` |
+|---|---|---|---|---|
+| Bắc | 363 | 74% | 88% | 77% |
+| Bắc Trung Bộ | 86 | 77% | 94% | 76% |
+| Nam Trung Bộ, Tây Nguyên | 197 | 67% | 86% | 72% |
+| Nam Bộ | 184 | **50%** | **58%** | **55%** |
+
+- Mọi mạng từ trước tới nay đều hụt giọng Nam Bộ. `vung1` không có giọng nào được chọn theo vùng.
+- Không phải vì âm đầu: chấm 1 907 mẩu `_s2_` bằng mạng `command` theo cách đọc Bắc ("v") và Nam ("d"), chỉ 0–1% mẩu nghe ra cách Nam, ở cả 307
+  mẩu giọng Nam Bộ. Giọng nhái giữ chất giọng mà đọc "vừng" như người Bắc, nên người Nam thật nói "dừng ơi" thì chưa bộ nào có 🔬.
