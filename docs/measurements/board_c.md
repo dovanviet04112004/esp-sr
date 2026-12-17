@@ -1285,3 +1285,29 @@ một lượt từ 1 921–1 947 ms lên **2 007–2 016 ms**, 5 lần. Tắt đ
   32 ms thêm ở nhân 0). Mạng `detect` không đổi.
 - Chủ repo 14/12: để tạm như vậy; board C chủ yếu chạy âm thanh, sản phẩm về sau chạy trên S31 dư RAM. Kết quả của nhánh ở
   `afe/vad.md` §11.
+
+## 10. Nhật ký theo loại việc trên firmware 0.1.23 (E16-T72, E16-T76, 17/12)
+
+Board C, OTA qua web từ 0.1.22: mời 16:20, chạy bản mới 16:21:08, nhận bộ "Nhật ký" sau 4 s, đủ 40 câu giọng (10 câu đáp của bộ lệnh, 30 câu của các
+việc) lúc 16:23:57. Lúc nghỉ: RAM nội trống ~46 KB, thấp nhất 25 951 B; PSRAM trống ~166 KB, thấp nhất 111 824 B; `cleanDropped` 0.
+
+Chủ repo tự chạy thử bằng giọng, phòng đang đông người nói chuyện, boot 505. Giờ lấy từ `up/event` và bản ghi các lần chụp:
+
+| Lượt | Gọi từ đánh thức tới khi nhận tên việc | "Chụp" được nhận lúc | Từ lúc chụp tới lúc lời ghi chú bắt đầu | `detectMs` | `checkMs` | Nghe ra gì trong lúc chờ |
+|---|---|---|---|---|---|---|
+| bón phân, 17:08 | 4,1 s (892/199) | 17:08:59,3 | **24,6 s** | 2 278 | 93 | "chụp" ba lần nữa |
+| thu hoạch, 17:12 | 3,2 s (824/124) | 17:12:40,6 | **23,9 s** | 2 276 | 86 | "chụp" ba lần nữa |
+| hái quả, 17:24 | 2,9 s (828/116) | 17:24:31,4 | **32,1 s** | 2 273 | **4 487** | "bón phân" (718/17) do người khác nói chuyện, rồi "chụp" |
+
+- Cả ba ảnh đạt ngay lần đầu, ba lời ghi chú 6,9, 9,1 và 3,8 s, ba lượt đều đóng `DONE`. Việc "hái quả" do chủ repo tự thêm trên web lúc 17:22, gửi xuống
+  17:23:49 và nghe được ở 17:24:01. Ghi chú lẫn cả tiếng người khác trong phòng.
+- Lời đáp tới sau ~21 s (trừ ~3 s đọc "Ảnh đạt rồi. Mời bạn nói ghi chú."), nên người dùng tưởng máy không nghe và nói "chụp" lại. `detect` chỉ chiếm
+  2,3 s trong đó. Phần còn lại là giải JPEG và chấm ảnh ở mức ưu tiên 1 của `nhin_task`, bị `nhan_task` giành nhân 0: trong một lượt, mọi câu `vad` tìm ra đều có
+  cửa sổ, nên người xung quanh nói bao nhiêu thì nó giải mã bấy nhiêu. Chứng cứ là `checkMs`: cùng một phép tính mà 86–93 ms ở hai lượt đầu, 4 487 ms ở
+  lượt sau.
+- Một lần chụp rời lúc 17:18:31, ngoài lượt: ảnh có trên máy chủ sau 11,1 s.
+- Sau các lượt này (`uptimeS` 4 314): PSRAM thấp nhất **12 324 B**, RAM nội thấp nhất 18 475 B, `qCleanPeak` 144, `cleanDropped` 0, `eventsDropped` 6, 36/36 câu giọng
+  trên thẻ.
+
+Firmware 0.1.24 bỏ việc nghe từ lúc nhận lời chụp tới lúc chấm xong và suốt lời ghi chú (KẾ HOẠCH §3.22, `FREERTOS.md` 8.50). Thời gian tới lời đáp của bản ấy
+chưa đo trên board 🔬.

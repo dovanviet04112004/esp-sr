@@ -48,3 +48,10 @@ khác) và câu đáp của hai bộ lệnh.
 | `asr` nghe đúng ngay bản nộp đầu | 28/30; hai câu còn lại ở bản thứ hai ("Đã tắt quạt.", "Ảnh chói quá, mời chụp lại.") |
 | Từ câu này sang câu sau | 12,5–38 s, trung vị 24,6 s; lần đầu thêm ~80 s nạp model |
 | GPU | ~2,5 GB khi đọc; 5 phút không có câu nào thì trả hết |
+
+## 4. Chữ khác mà tiếng một, 17/12
+
+Câu "Mời chụp ảnh chai." bị từ chối cả tám bản đọc: `asr` nghe thành "mời chụp ảnh trai". Ở giọng Bắc "ch" và "tr" là một âm, nên bản đọc đúng mà chữ khác. So
+bằng chữ thì mọi câu có "chai", "trồng", "giống", "sâu" đều hỏng. `asr` nay trả thêm các giọng của `lang_vi` mà ở đó hai câu phát âm như nhau
+(`alike`), và `api` nhận bản đọc khi giọng Bắc, giọng của người đọc, có trong ấy (KẾ HOẠCH §10.17). Sau khi sửa, câu ấy qua ngay ở bản nộp kế tiếp; ba bản có chữ
+sai thật ("tối" thành "tốt", thiếu chữ, thừa chữ) vẫn bị từ chối trong test.
