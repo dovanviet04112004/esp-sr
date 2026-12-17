@@ -124,7 +124,7 @@ function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
     project: device.project ? { id: device.project.id, key: device.project.key, name: device.project.name } : null,
     commandsVersion: device.commandsVersion,
     commandsSentAt: device.commandsSentAt?.toISOString() ?? null,
-    commandsBehind: device.commandSet !== null && lacks(device, device.commandSet),
+    commandsBehind: device.commandSet !== null && device.setQueuedAt === null && lacks(device, device.commandSet),
     commandsRefusal: device.commandsRefusal ?? device.activitiesRefusal,
     setState: setStateOf(device, device.commandSet, (device.snapshot?.heartbeat as HeartbeatPayload | null | undefined) ?? null),
     features: featuresOf(device),

@@ -11,6 +11,7 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
 import type { VoiceClip } from "@prisma/client";
 
@@ -22,6 +23,7 @@ import { CHUNK_MAGIC_U32, CHUNK_VERSION, writeChunkHeader } from "../../common/g
 import { SpeechClient } from "../../common/speech.client.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import { SignedLinks } from "../../common/storage/signed-link.js";
+import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { wantedLines } from "../activities/activity-lines.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
@@ -98,6 +100,7 @@ export class VoicesService {
   // One api process holds this; a restart only shows the container off until its next ask.
   private workerUntil = 0;
   private readonly recent = new Map<string, Buffer>();
+  private readonly speaks: boolean;
 
   constructor(
     private readonly db: PrismaService,
@@ -107,7 +110,10 @@ export class VoicesService {
     private readonly links: SignedLinks,
     private readonly audit: AuditService,
     private readonly bus: EventEmitter2,
-  ) {}
+    config: ConfigService<Env, true>,
+  ) {
+    this.speaks = config.get("VOICE_WORKER_TOKEN", { infer: true }) !== undefined;
+  }
 
   get workerOn(): boolean {
     return Date.now() < this.workerUntil;
@@ -226,10 +232,17 @@ export class VoicesService {
     return new Map(lines.map((text) => [text, this.standingOf(byText.get(text))]));
   }
 
-  /** How many of these lines have no clip and may still get one. */
-  async waiting(lines: string[]): Promise<number> {
-    const done = await this.db.voiceClip.count({ where: { text: { in: lines }, OR: [{ sha256: { not: null } }, { state: "FAILED" }] } });
-    return new Set(lines).size - done;
+  /** The lines a send would have to wait for: those without a clip, the ones given up on apart, as only other words mend
+   *  them. Both empty where no container is set up to speak: boards answer with tones there. */
+  async unspoken(lines: string[]): Promise<{ waiting: string[]; failed: string[] }> {
+    if (!this.speaks) {
+      return { waiting: [], failed: [] };
+    }
+    const wanted = [...new Set(lines)];
+    const rows = await this.db.voiceClip.findMany({ where: { text: { in: wanted } }, select: { text: true, sha256: true, state: true } });
+    const spoken = new Set(rows.filter((row) => row.sha256 !== null).map((row) => row.text));
+    const failed = new Set(rows.filter((row) => row.sha256 === null && row.state === "FAILED").map((row) => row.text));
+    return { waiting: wanted.filter((line) => !spoken.has(line) && !failed.has(line)), failed: wanted.filter((line) => failed.has(line)) };
   }
 
   /** Whether no wanted line still waits for its clip, so sending the set again brings boards everything there will be. */

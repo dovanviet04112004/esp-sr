@@ -1,4 +1,12 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from "@nestjs/common";
 import { OnEvent } from "@nestjs/event-emitter";
 import { Prisma, type CommandSet, type CommandSetItem, type CommandSetKind } from "@prisma/client";
 
@@ -17,10 +25,11 @@ import { DevicesService } from "../devices/devices.service.js";
 import { featuresOf } from "../devices/features.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 import { VOICE_READY, VoicesService } from "../voices/voices.service.js";
-import { lacks, nextVersion, repeatedFields } from "./command-rules.js";
+import { lacks, nextVersion, repeatedFields, setStateOf } from "./command-rules.js";
 import type {
   CommandItemDto,
   CommandSetDeviceView,
+  CommandSetListRowView,
   CommandSetRowView,
   CommandSetView,
   CreateCommandSetDto,
@@ -35,6 +44,11 @@ import type {
 const VERSION_MAX = commandSetSchema.shape.version.maxValue ?? Number.MAX_SAFE_INTEGER;
 // The set page names a few boards; the device list filtered by the set holds them all.
 const DEVICES_SHOWN = 5;
+// A row of the list tells a set by its first phrases and the first boards that use it.
+const PHRASES_SHOWN = 6;
+const BOARDS_SHOWN = 2;
+// A line worded back to one already spoken, or a broker back up, frees a held send without any clip coming in.
+const QUEUE_LOOK_MS = 15_000;
 
 type Held = CommandSet & { items: CommandSetItem[]; _count: { devices: number; activities: number } };
 const HELD = {
@@ -42,6 +56,7 @@ const HELD = {
   _count: { select: { devices: true, activities: true } },
 } as const satisfies Prisma.CommandSetInclude;
 const TARGET = { ...ACTIVITY_TARGET, commandsVersion: true, commandsClips: true } as const satisfies Prisma.DeviceSelect;
+type Target = Prisma.DeviceGetPayload<{ select: typeof TARGET }>;
 
 /** What fills a set: commands, or kinds of work. */
 interface Contents {
@@ -69,8 +84,9 @@ function itemsOf(commands: CommandItemDto[]): Prisma.CommandSetItemCreateWithout
 /** The command sets boards listen by (KEHOACH 10.6, 10.17), one to a board: commands done at once or kinds of work guided,
  *  with the voice clips of either. */
 @Injectable()
-export class CommandsService {
+export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(CommandsService.name);
+  private timer?: NodeJS.Timeout;
 
   constructor(
     private readonly db: PrismaService,
@@ -81,7 +97,23 @@ export class CommandsService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(query: ListCommandSetsDto): Promise<Page<CommandSetRowView>> {
+  onApplicationBootstrap(): void {
+    this.timer = setInterval(() => void this.look(), QUEUE_LOOK_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy(): void {
+    clearInterval(this.timer);
+  }
+
+  private async look(): Promise<void> {
+    if (!this.mqtt.connected) {
+      return;
+    }
+    await this.sendQueued().catch((error: Error) => this.log.warn(`held sets not sent: ${error.message}`));
+  }
+
+  async list(query: ListCommandSetsDto): Promise<Page<CommandSetListRowView>> {
     const term = query.search?.trim();
     const named = term
       ? (await this.db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "CommandSet" WHERE ${foldedHas(Prisma.sql`"name"`, term)}`).map(
@@ -95,12 +127,21 @@ export class CommandsService {
         orderBy: [{ name: "asc" }, { id: "asc" }],
         skip: query.skip,
         take: query.take,
-        include: HELD,
+        include: {
+          ...HELD,
+          activities: { select: { activity: { select: { phrase: true } } }, orderBy: { activity: { createdAt: "asc" } }, take: PHRASES_SHOWN },
+          devices: { select: { deviceId: true, name: true }, orderBy: { deviceId: "asc" }, take: BOARDS_SHOWN },
+        },
       }),
       this.db.commandSet.count({ where, take: COUNT_CEILING + 1 }),
     ]);
     const behind = await this.behindCounts(sets);
-    return { rows: sets.map((set) => this.rowOf(set, behind.get(set.id) ?? 0)), ...countedTo(found) };
+    const rows = sets.map((set) => ({
+      ...this.rowOf(set, behind.get(set.id) ?? 0),
+      phrases: [...set.activities.map((one) => one.activity.phrase), ...set.items.map((one) => one.text)].slice(0, PHRASES_SHOWN),
+      boards: set.devices,
+    }));
+    return { rows, ...countedTo(found) };
   }
 
   async get(id: string): Promise<CommandSetView> {
@@ -114,10 +155,13 @@ export class CommandsService {
         name: true,
         online: true,
         commandsSentAt: true,
+        commandsVersion: true,
         commandsRefusal: true,
         activitiesVersion: true,
         activitiesRefusal: true,
+        setQueuedAt: true,
         features: true,
+        snapshot: { select: { heartbeat: true } },
       },
     });
     const behind = await this.behindCounts([set]);
@@ -136,15 +180,17 @@ export class CommandsService {
         phrase: one.phrase,
         actions: one.actions.map((action) => action.kind),
       })),
-      devices: devices.map(
-        (one): CommandSetDeviceView => ({
+      devices: devices.map((one): CommandSetDeviceView => {
+        const heartbeat = (one.snapshot?.heartbeat as unknown as HeartbeatPayload | null | undefined) ?? null;
+        return {
           deviceId: one.deviceId,
           name: one.name,
           online: one.online,
-          behind: lacks(one, set),
+          state: setStateOf(one, set, heartbeat),
+          clips: heartbeat?.clips ?? null,
           commandsRefusal: one.commandsRefusal ?? one.activitiesRefusal,
-        }),
-      ),
+        };
+      }),
     };
   }
 
@@ -256,7 +302,7 @@ export class CommandsService {
   }
 
   /** What stands between boards and this set, asked before it is sent (KEHOACH 10.17): firmware that cannot guide, a model
-   *  that does not know an object, no card for the voice, lines still unspoken. */
+   *  that does not know an object, no card for the voice, lines the send would wait for. */
   async check(id: string, deviceIds: string[]): Promise<SetCheckView> {
     const set = await this.held(id);
     const [activities, labels, classes] = [await activitiesIn(this.db, id), await classLabels(this.db), await visionClasses(this.db)];
@@ -268,9 +314,11 @@ export class CommandsService {
     const asked = objectsOf(activities);
     const releases = await this.db.release.findMany({ where: { kind: "VISION" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, version: true, chip: true, board: true } });
     const guides = set.kind === "ACTIVITIES";
-    const waiting = guides ? await this.voices.waiting(await this.activities.linesIn(id)) : 0;
+    const { waiting, failed } = await this.voices.unspoken(await this.linesOf(set));
     return {
-      waiting,
+      waiting: waiting.length,
+      failed,
+      voiceOn: this.voices.workerOn,
       rows: boards.map((one) => {
         const known = classes.get(one.visionVersion ?? "");
         const strange = known ? asked.filter((name) => !known.has(name)) : [];
@@ -295,43 +343,73 @@ export class CommandsService {
     };
   }
 
-  /** Send the set retained to each board, in place of the one it had. A board that holds any kind of work listens for those
-   *  alone, so a set of commands also empties what it held of them (KEHOACH 3.22, 10.17). */
+  /** Send the set whole to each board, in place of the one it had: at once when every line of it has its clip, else once the
+   *  last one is spoken, so no board is left with half a voice (KEHOACH 10.17). A board that holds any kind of work listens
+   *  for those alone, so a set of commands also empties what it held of them. */
   async send(id: string, deviceIds: string[], viewer: Pick<Viewer, "userId">): Promise<SentView> {
     const set = await this.held(id);
     if (set.items.length + set._count.activities === 0) {
       throw new ConflictException("SET_EMPTY");
     }
+    const boards = await this.db.device.findMany({ where: { deviceId: { in: deviceIds }, status: "ACTIVE" }, select: TARGET, orderBy: { deviceId: "asc" } });
+    // A board that cannot guide a journal would be left hearing nothing at all.
+    const able = boards.filter((one) => set.kind === "COMMANDS" || featuresOf(one).includes("activities"));
+    const ids = able.map((one) => one.deviceId);
+    const skipped = boards.filter((one) => !able.includes(one)).map((one) => ({ deviceId: one.deviceId, reason: "FEATURE_MISSING" }));
+    const { waiting, failed } = await this.voices.unspoken(await this.linesOf(set));
+    if (waiting.length + failed.length > 0) {
+      await this.db.device.updateMany({ where: { deviceId: { in: ids } }, data: { commandSetId: id, setQueuedAt: new Date(), setQueuedById: viewer.userId } });
+      await Promise.all(ids.map((deviceId) => this.devices.republish(deviceId)));
+      return { sent: [], waiting: ids, skipped };
+    }
     const parcel = await this.parcelOf(set);
-    const targets = await this.db.device.findMany({
-      where: { deviceId: { in: deviceIds }, status: "ACTIVE" },
-      select: TARGET,
-      orderBy: { deviceId: "asc" },
+    for (const target of able) {
+      await this.deliver(set, parcel, target, viewer.userId);
+    }
+    return { sent: ids, waiting: [], skipped };
+  }
+
+  private async deliver(set: Held, parcel: Parcel, target: Target, actorId: string | null): Promise<void> {
+    const { deviceId } = target;
+    if (set.kind === "COMMANDS") {
+      await this.sendCommands(target, parcel);
+    }
+    await this.activities.push(target, parcel.activities, actorId);
+    await this.db.device.update({ where: { deviceId }, data: { commandSetId: set.id, commandsSentAt: new Date(), setQueuedAt: null, setQueuedById: null } });
+    await this.audit.record({
+      actorId: actorId ?? undefined,
+      action: AUDIT_ACTIONS.COMMAND_SET_SEND,
+      subject: AUDIT_SUBJECTS.DEVICE,
+      subjectId: deviceId,
+      meta: { setId: set.id, name: set.name, kind: set.kind },
     });
-    const sent: string[] = [];
-    const skipped: SentView["skipped"] = [];
-    for (const target of targets) {
-      // A board that cannot guide a journal would be left hearing nothing at all.
-      if (set.kind === "ACTIVITIES" && !featuresOf(target).includes("activities")) {
-        skipped.push({ deviceId: target.deviceId, reason: "FEATURE_MISSING" });
+    await this.devices.republish(deviceId);
+  }
+
+  // A set whose last line is spoken goes to the boards that wait for it; each is claimed first, so two looks at once send
+  // it once, and given back when the broker is away.
+  private async sendQueued(): Promise<void> {
+    const queued = { status: "ACTIVE", setQueuedAt: { not: null } } as const satisfies Prisma.DeviceWhereInput;
+    for (const set of await this.db.commandSet.findMany({ where: { devices: { some: queued } }, include: HELD })) {
+      const { waiting, failed } = await this.voices.unspoken(await this.linesOf(set));
+      if (waiting.length + failed.length > 0 || set.items.length + set._count.activities === 0) {
         continue;
       }
-      if (set.kind === "COMMANDS") {
-        await this.sendCommands(target, parcel);
+      const parcel = await this.parcelOf(set);
+      const boards = await this.db.device.findMany({ where: { ...queued, commandSetId: set.id }, select: { ...TARGET, setQueuedAt: true, setQueuedById: true } });
+      for (const { setQueuedAt, setQueuedById, ...target } of boards) {
+        const claimed = await this.db.device.updateMany({ where: { deviceId: target.deviceId, setQueuedAt }, data: { setQueuedAt: null } });
+        if (claimed.count === 0) {
+          continue;
+        }
+        try {
+          await this.deliver(set, parcel, target, setQueuedById);
+        } catch (error) {
+          await this.db.device.updateMany({ where: { deviceId: target.deviceId, setQueuedAt: null, commandSetId: set.id }, data: { setQueuedAt } });
+          throw error;
+        }
       }
-      await this.activities.push(target, parcel.activities, viewer.userId);
-      await this.db.device.update({ where: { deviceId: target.deviceId }, data: { commandSetId: set.id, commandsSentAt: new Date() } });
-      await this.audit.record({
-        actorId: viewer.userId,
-        action: AUDIT_ACTIONS.COMMAND_SET_SEND,
-        subject: AUDIT_SUBJECTS.DEVICE,
-        subjectId: target.deviceId,
-        meta: { setId: id, name: set.name, kind: set.kind },
-      });
-      await this.devices.republish(target.deviceId);
-      sent.push(target.deviceId);
     }
-    return { sent, skipped };
   }
 
   /** Send the set again to every board using it that has not taken its latest edit. */
@@ -339,9 +417,9 @@ export class CommandsService {
     const set = await this.held(id);
     const using = await this.db.device.findMany({
       where: { commandSetId: id },
-      select: { deviceId: true, commandsSentAt: true, activitiesVersion: true, features: true },
+      select: { deviceId: true, commandsSentAt: true, activitiesVersion: true, setQueuedAt: true, features: true },
     });
-    const behind = using.filter((one) => lacks(one, set));
+    const behind = using.filter((one) => one.setQueuedAt === null && lacks(one, set));
     return this.send(
       id,
       behind.map((one) => one.deviceId),
@@ -349,17 +427,19 @@ export class CommandsService {
     );
   }
 
-  /** No line waits for its clip any more: every board that has its set's latest edit is sent it again with the clips it
-   *  lacks; one behind waits for a person, as its set has changed (KEHOACH 10.17). */
+  /** A line has been spoken: the sends that waited for the last of a set's go out. Then, once nothing waits any more, every
+   *  board that has its set's latest edit is sent it again with the clips of the lines read anew; one behind waits for a
+   *  person, as its set has changed (KEHOACH 10.17). */
   @OnEvent(VOICE_READY)
   async onVoice(): Promise<void> {
+    await this.sendQueued();
     if (!(await this.voices.settled())) {
       return;
     }
     for (const set of await this.db.commandSet.findMany({ where: { devices: { some: { status: "ACTIVE" } } }, include: HELD })) {
       const parcel = await this.parcelOf(set);
       const targets = await this.db.device.findMany({
-        where: { commandSetId: set.id, status: "ACTIVE", commandsSentAt: { gte: set.updatedAt } },
+        where: { commandSetId: set.id, status: "ACTIVE", setQueuedAt: null, commandsSentAt: { gte: set.updatedAt } },
         select: TARGET,
       });
       for (const target of targets) {
@@ -374,6 +454,11 @@ export class CommandsService {
         }
       }
     }
+  }
+
+  // Every line a board with this set speaks: its kinds of work with the shared ones, or its commands' replies.
+  private async linesOf(set: Held): Promise<string[]> {
+    return set.kind === "ACTIVITIES" ? this.activities.linesIn(set.id) : set.items.map(replyOf).filter((line): line is string => line !== null);
   }
 
   private async parcelOf(set: Held): Promise<Parcel> {
@@ -445,7 +530,7 @@ export class CommandsService {
     const rows = await this.db.$queryRaw<{ setId: string; behind: bigint }[]>`
       SELECT d."commandSetId" AS "setId", count(*) AS "behind"
         FROM "Device" d JOIN "CommandSet" s ON s."id" = d."commandSetId"
-       WHERE d."commandSetId" IN (${Prisma.join(sets.map((one) => one.id))})
+       WHERE d."commandSetId" IN (${Prisma.join(sets.map((one) => one.id))}) AND d."setQueuedAt" IS NULL
          AND (d."commandsSentAt" IS NULL OR d."commandsSentAt" < s."updatedAt"
               OR (d."activitiesVersion" IS NULL AND 'activities' = ANY(d."features")
                   AND EXISTS (SELECT 1 FROM "CommandSetActivity" a WHERE a."setId" = s."id")))

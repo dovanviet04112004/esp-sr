@@ -38,11 +38,12 @@ export function lacks(
   return board.commandsSentAt === null || board.commandsSentAt < set.updatedAt || unguided;
 }
 
-export const SET_STATES = ["NONE", "BEHIND", "SENT", "RUNNING", "REFUSED"] as const;
+export const SET_STATES = ["NONE", "BEHIND", "VOICING", "SENT", "RUNNING", "REFUSED"] as const;
 export type SetState = (typeof SET_STATES)[number];
 
-/** Where a board stands with the set it was last sent (KEHOACH 10.17): one it refused, one edited since, one on its way, or
- *  one its heartbeat says it holds; firmware that reports no version stays at SENT. */
+/** Where a board stands with the set it was last sent (KEHOACH 10.17): one held until its last line is spoken, one it
+ *  refused, one edited since, one on its way, or one its heartbeat says it uses; firmware that reports no version stays
+ *  at SENT. */
 export function setStateOf(
   board: {
     commandsSentAt: Date | null;
@@ -50,6 +51,7 @@ export function setStateOf(
     commandsRefusal: string | null;
     activitiesVersion: number | null;
     activitiesRefusal: string | null;
+    setQueuedAt: Date | null;
     features: readonly string[];
   },
   set: { kind: CommandSetKind; updatedAt: Date; _count: { activities: number } } | null,
@@ -57,6 +59,9 @@ export function setStateOf(
 ): SetState {
   if (!set) {
     return "NONE";
+  }
+  if (board.setQueuedAt) {
+    return "VOICING";
   }
   if (board.commandsRefusal ?? board.activitiesRefusal) {
     return "REFUSED";

@@ -9,8 +9,8 @@ import { BatchView, eachOf, IdsDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { CommandsService } from "./commands.service.js";
 import {
+  CommandSetListRowView,
   CommandSetPageView,
-  CommandSetRowView,
   CommandSetView,
   CreateCommandSetDto,
   ListCommandSetsDto,
@@ -32,10 +32,10 @@ export class CommandsController {
   constructor(private readonly commands: CommandsService) {}
 
   @Get()
-  @ApiOperation({ summary: "Các bộ lệnh theo trang, tìm theo tên", description: "Mỗi dòng kèm số lệnh, số loại việc, số board đang dùng và số board chưa có bản mới." })
+  @ApiOperation({ summary: "Các bộ lệnh theo trang, tìm theo tên", description: "Mỗi dòng kèm vài câu đầu của bộ, số lệnh, số loại việc, số board đang dùng và số board chưa có bản mới." })
   @ApiOkResponse({ type: CommandSetPageView, description: "Một trang bộ lệnh và tổng số" })
   @ApiErrors(HttpStatus.BAD_REQUEST)
-  list(@Query() query: ListCommandSetsDto): Promise<Page<CommandSetRowView>> {
+  list(@Query() query: ListCommandSetsDto): Promise<Page<CommandSetListRowView>> {
     return this.commands.list(query);
   }
 
@@ -112,11 +112,11 @@ export class CommandsController {
   @ApiOperation({
     summary: "Gửi bộ lệnh tới một hay nhiều board",
     description:
-      "Một board một bộ, bộ mới thay hẳn bộ cũ. Bộ lệnh đăng retained lên down/commands, bộ việc lên down/activities; board giữ việc nào thì chỉ nghe việc, nên gửi " +
-      "bộ lệnh cũng xoá các việc trên board. version là giờ Unix lúc gửi, board offline nhận khi nối lại. Board chưa dẫn việc được thì không nhận bộ việc (skipped). Câu chưa có giọng thì board bíp, và khi câu " +
-      "cuối có giọng api tự gửi lại. Cầu MQTT tắt thì trả BROKER_DOWN.",
+      "Một board một bộ, bộ mới thay hẳn bộ cũ. Bộ còn câu chưa có giọng thì lần gửi chờ (waiting) và tự đi khi câu cuối đọc xong, nên board không bao giờ nhận bộ thiếu " +
+      "giọng (KẾ HOẠCH §10.17). Bộ lệnh đăng retained lên down/commands, bộ việc lên down/activities; board giữ việc nào thì chỉ nghe việc, nên gửi bộ lệnh cũng xoá các " +
+      "việc trên board. version là giờ Unix lúc gửi, board offline nhận khi nối lại. Board chưa dẫn việc được thì không nhận bộ việc (skipped). Cầu MQTT tắt thì trả BROKER_DOWN.",
   })
-  @ApiOkResponse({ type: SentView, description: "Mã các board đã được gửi" })
+  @ApiOkResponse({ type: SentView, description: "Mã các board đã được gửi và các board còn chờ giọng" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.SERVICE_UNAVAILABLE)
   send(@Param("id", ParseUUIDPipe) id: string, @Body() body: SendCommandSetDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
     return this.commands.send(id, body.deviceIds, viewer);

@@ -50,8 +50,10 @@ describe("command sets and down/commands (e2e)", () => {
     mqtt.ingest(`sr/${board}/up/event`, Buffer.from(JSON.stringify({ deviceId: board, seq: 7, ...payload })), false);
 
   before(async () => {
-    // With a broker up on this machine the bridge would carry the set, so it stays off as in CI (KEHOACH 10.6).
+    // With a broker up on this machine the bridge would carry the set, so it stays off as in CI (KEHOACH 10.6); no container
+    // speaks here either, so no send waits for a voice (KEHOACH 10.17).
     delete process.env.MQTT_URL;
+    delete process.env.VOICE_WORKER_TOKEN;
     void validateEnv();
     // ConfigModule reads the environment when app.module loads, so it loads after MQTT_URL is gone.
     const { AppModule } = await import("../src/app.module.js");

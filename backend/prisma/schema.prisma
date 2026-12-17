@@ -133,6 +133,9 @@ model Device {
   activitiesSentAt  DateTime?
   activitiesRefusal String?
   activitiesDigest  String?
+  /// A send of commandSetId held until every line of the set has its clip: since when, and who asked (KEHOACH 10.17)
+  setQueuedAt       DateTime?
+  setQueuedById     String?
   /// The newest OTA offer to this board: the release, when and by whom, and when its download link expires (KEHOACH 10.10)
   otaReleaseId      String?
   otaOfferedAt      DateTime?
@@ -185,6 +188,7 @@ model Device {
   @@index([ownerId])
   @@index([status])
   @@index([commandSetId])
+  @@index([setQueuedAt])
   @@index([projectId])
   @@index([otaReleaseId])
 }

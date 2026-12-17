@@ -17,8 +17,9 @@ import {
 } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
-import { SpokenLineView } from "../../activities/dto/activity.dto.js";
+import { ClipCountView, SpokenLineView } from "../../activities/dto/activity.dto.js";
 import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
+import { SET_STATES, type SetState } from "../command-rules.js";
 
 // The bounds of contracts/schema/command_set.schema.json; the generated schema checks them again before a send.
 export const COMMAND_ID = /^[a-z0-9_]{1,32}$/;
@@ -205,8 +206,14 @@ export class BoardCheckView {
 }
 
 export class SetCheckView {
-  @ApiProperty({ description: "Số câu của bộ còn chờ giọng; board bíp thay những câu ấy tới khi có", example: 2 })
+  @ApiProperty({ description: "Số câu của bộ còn chờ giọng: gửi lúc này thì lần gửi chờ tới khi đọc xong", example: 2 })
   waiting!: number;
+
+  @ApiProperty({ type: [String], description: "Các câu máy đọc giọng không đọc được: phải sửa chữ thì lần gửi mới đi", example: ["Mời chụp ảnh chai."] })
+  failed!: string[];
+
+  @ApiProperty({ description: "Máy đọc giọng đang chạy hay không", example: true })
+  voiceOn!: boolean;
 
   @ApiProperty({ type: [BoardCheckView], description: "Từng board được hỏi; board chưa trong sổ không có mặt" })
   rows!: BoardCheckView[];
@@ -302,9 +309,25 @@ export class CommandSetRowView {
   updatedAt!: string;
 }
 
+export class SetBoardView {
+  @ApiProperty({ description: "Mã board", example: "sr-30eda01e4630" })
+  deviceId!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên board", example: "Phòng khách" })
+  name!: string | null;
+}
+
+export class CommandSetListRowView extends CommandSetRowView {
+  @ApiProperty({ type: [String], description: "Vài câu đầu board nghe khi dùng bộ này", example: ["bật đèn", "tắt đèn"] })
+  phrases!: string[];
+
+  @ApiProperty({ type: [SetBoardView], description: "Vài board đầu đang dùng bộ; tổng số ở deviceCount" })
+  boards!: SetBoardView[];
+}
+
 export class CommandSetPageView {
-  @ApiProperty({ type: [CommandSetRowView], description: "Các bộ lệnh của trang này" })
-  rows!: CommandSetRowView[];
+  @ApiProperty({ type: [CommandSetListRowView], description: "Các bộ lệnh của trang này" })
+  rows!: CommandSetListRowView[];
 
   @ApiProperty({ description: "Số bộ khớp tìm kiếm", example: 4 })
   total!: number;
@@ -323,8 +346,11 @@ export class CommandSetDeviceView {
   @ApiProperty({ description: "Board đang nối broker hay không", example: true })
   online!: boolean;
 
-  @ApiProperty({ description: "Board chưa nhận bản sửa mới nhất của bộ", example: false })
-  behind!: boolean;
+  @ApiProperty({ enum: SET_STATES, description: "Board đứng ở đâu với bộ này, như setState của board (KẾ HOẠCH §10.17)", example: "RUNNING" })
+  state!: SetState;
+
+  @ApiPropertyOptional({ type: ClipCountView, nullable: true, description: "Giọng board đã có trên tổng số nó cần; null khi board chưa báo" })
+  clips!: ClipCountView | null;
 
   @ApiPropertyOptional({ nullable: true, description: "Mã board từ chối bộ đã gửi, kèm mã lệnh nếu có", example: "COMMANDS_INVALID:mo_den" })
   commandsRefusal!: string | null;
@@ -352,6 +378,9 @@ export class SkippedBoardView {
 export class SentView {
   @ApiProperty({ type: [String], description: "Mã các board đã được gửi bộ; board offline nhận khi nối lại", example: ["sr-30eda01e4630"] })
   sent!: string[];
+
+  @ApiProperty({ type: [String], description: "Mã các board mà lần gửi còn chờ đọc xong giọng của bộ; api tự gửi khi câu cuối có giọng", example: [] })
+  waiting!: string[];
 
   @ApiProperty({ type: [SkippedBoardView], description: "Các board không gửi được và vì sao" })
   skipped!: SkippedBoardView[];

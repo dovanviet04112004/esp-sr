@@ -175,7 +175,8 @@ export class DeviceView {
   @ApiProperty({
     enum: SET_STATES,
     description:
-      "Board đứng ở đâu với bộ đã gửi: NONE chưa gửi bộ nào; BEHIND bộ đã sửa sau lần gửi; SENT đã gửi, board chưa báo đang giữ bản ấy; RUNNING " +
+      "Board đứng ở đâu với bộ đã gửi: NONE chưa gửi bộ nào; VOICING lần gửi còn chờ đọc xong giọng của bộ; BEHIND bộ đã sửa sau lần gửi; SENT đã gửi, " +
+      "board chưa báo đang dùng bản ấy, có khi còn đang tải giọng (heartbeat.clips); RUNNING " +
       "heartbeat của board nói đang dùng bản ấy; REFUSED board từ chối (KẾ HOẠCH §10.17)",
     example: "RUNNING",
   })
