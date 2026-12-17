@@ -42,6 +42,8 @@ const ATTEMPTS_MAX = 3;
 const CLAIM_LOCK = 1017;
 // The container asks every 10 s; three missed asks and the web says it is off.
 const WORKER_SEEN_MS = 30 * 1000;
+// It asks nothing while it reads a line: the model's load, its takes, and each one heard back.
+const WORKER_LINE_MS = 4 * 60 * 1000;
 const CLIP_ID_CHARS = 8;
 const HEX = 16;
 // A board reads a clip chunk by chunk: the last few stay here between its asks.
@@ -92,7 +94,7 @@ async function bytesOf(stream: Readable): Promise<Buffer> {
 export class VoicesService {
   private readonly log = new Logger(VoicesService.name);
   // One api process holds this; a restart only shows the container off until its next ask.
-  private workerSeenAt = 0;
+  private workerUntil = 0;
   private readonly recent = new Map<string, Buffer>();
 
   constructor(
@@ -106,12 +108,16 @@ export class VoicesService {
   ) {}
 
   get workerOn(): boolean {
-    return Date.now() - this.workerSeenAt < WORKER_SEEN_MS;
+    return Date.now() < this.workerUntil;
+  }
+
+  private workerSeen(forMs: number): void {
+    this.workerUntil = Date.now() + forMs;
   }
 
   /** The next line without a clip, or null when every wanted one is spoken or given up on. */
   async claim(): Promise<VoiceJobView | null> {
-    this.workerSeenAt = Date.now();
+    this.workerSeen(WORKER_SEEN_MS);
     await this.sweep();
     const lease = new Date(Date.now() - CLAIM_LEASE_MS);
     return this.db.$transaction(async (tx) => {
@@ -128,6 +134,7 @@ export class VoicesService {
       }
       const claimId = randomUUID();
       await tx.voiceClip.update({ where: { id: next.id }, data: { claimId, claimedAt: new Date() } });
+      this.workerSeen(WORKER_LINE_MS);
       return { ...next, claimId };
     });
   }
