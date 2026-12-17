@@ -1307,3 +1307,24 @@ repo. 68 mẩu TTS của 11 giọng nằm ở `val_pos`.
 - Âm bản thì dày: 110 giờ lời nói của chừng 7 600 người, 40 giờ tiếng động từ 31 625 mẩu, trong đó 1 732 mẩu tiếng cơ thể (ho, hắt hơi…).
   Chỗ mỏng là tập dương.
 - Ba run của §20 học trên đúng tập này. Chưa học lại trên tập đã bỏ mẩu hỏng nên chưa biết chúng làm mất bao nhiêu 🔬.
+
+## 22. Run `20261217_940b4b1-dirty_20268c` sau int8 và trên board C (17/12)
+
+Thang int8 S3 của lượt 1 ở §20, như chip chấm, đếm như §18:
+
+| Hàng, ngưỡng ‰ | Chủ repo | `val_pos` | Nhiễu, mỗi giờ | Lời nói, mỗi giờ |
+|---|---|---|---|---|
+| Sản phẩm cũ, float, 800 | 33 / 35 | 61 / 68 | 4,03 | 5,54 |
+| `percentile`, 800 | 33 / 35 | 67 / 68 | 1,76 | 8,69 |
+| `percentile`, 900 | 33 / 35 | 67 / 68 | 0,62 | 5,28 |
+| `percentile`, 950 | 33 / 35 | 66 / 68 | 0,31 | 3,57 |
+| `percentile`, 970 | 33 / 35 | 65 / 68 | 0,10 | 2,64 |
+| `kl`, 970 | 33 / 35 | 63 / 68 | 0,10 | 2,90 |
+
+- int8 bằng float (§20). Hàng `percentile` nhỉnh hơn `kl` một hai mẩu, nên được khoá.
+- Ngưỡng theo `val` của hàng `percentile`: 885 ở tối đa 3 lần mỗi giờ (mức của cấu hình), 940 ở 2, 965 ở 1,5, 991 ở 1 lần, khi ấy bắt được còn
+  89,7%.
+- `make wake-board` ở 950, các phiên thu qua board mà run không học: "vừng ơi" 33/35, gần hết ở 1,00; 1,13 giờ lời khác không vượt ngưỡng lần
+  nào, điểm cao nhất 0,17. Các phiên ấy gồm "trợ lý", "chào mi na", nói tự do; phiên "mừng ơi, dừng ơi…" nằm trong tập học.
+- Board C nhận ảnh `img-9c8381f8` qua OTA lúc 09:31 ngày 17/12, khoảng 70 s từ lúc mời tới lúc chạy lại. Chủ repo giữ ngưỡng 800 qua
+  `SET_CONFIG kws/wake_th`, biết rằng ở mức ấy lời nói báo nhầm nhiều hơn mạng cũ. Chưa có số nghe thật trên board 🔬.
