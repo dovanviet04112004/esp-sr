@@ -90,6 +90,11 @@ esp_err_t svc_listen_set_commands(const svc_listen_commands_t *commands, uint16_
 esp_err_t svc_listen_focus(const svc_listen_commands_t *phrases, const char *wide_id,
                            uint16_t wide_reject_permille, uint16_t *unreadable);
 
+/** Drop every window and utterance undecided: an entry's camera or note has core 0 to itself (KEHOACH 3.22).
+ *  @ctx nhan_task | non-blocking | hops are then left out, and the seq jump of the next one fed starts afresh
+ */
+void svc_listen_rest(void);
+
 /** Whether the phrases of svc_listen_focus are the ones in use.
  *  @ctx nhan_task | non-blocking
  */

@@ -373,9 +373,9 @@ static void nhan_task(void *arg)
             note_clean_depth(w, queued_hops + 1);
             const bool gap = (frame.flags & DSP_AFE_FLAG_GAP) != 0;
             const bool deaf = (frame.flags & SVC_FRONT_FLAG_DEAF) != 0;
-            // A voice note never reaches the listener, which hears a seq gap: no wake, no command
-            // (KEHOACH 3.19).
-            if (!note_hop(w, &frame, deaf)) {
+            // Neither a voice note nor what is said as an entry's camera works reaches the listener, which
+            // hears a seq gap: no wake, no command (KEHOACH 3.19, 3.22).
+            if (!note_hop(w, &frame, deaf) && !app_sets_resting()) {
                 if (svc_listen_feed(frame.pcm, frame.seq, frame.vad != 0, gap, deaf) == ESP_ERR_NO_MEM) {
                     ESP_LOGW(TAG, "window queue full: the utterance opened at hop %" PRIu32 " gets no window",
                              frame.seq);

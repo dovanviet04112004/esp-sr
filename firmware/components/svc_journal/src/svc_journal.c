@@ -165,7 +165,6 @@ static void look_for(svc_journal_focus_t focus)
     s_cfg.focus(focus);
 }
 
-// Words heard while the camera or a note is at work come after it: the flow takes them or lets them go.
 static void apply(const svc_journal_out_t *out)
 {
     for (uint8_t i = 0; i < out->n_say; i++) {
@@ -188,9 +187,10 @@ static void apply(const svc_journal_out_t *out)
         ESP_LOGI(TAG, "%s ended %d at step %u%s", s->work.id, (int)out->end, (unsigned)s->flow.step,
                  s->flow.captured ? "" : ", nothing taken");
     }
-    look_for(s->flow.state == SVC_JOURNAL_IDLE ? SVC_JOURNAL_FOCUS_OFF
-             : s->flow.captured                ? SVC_JOURNAL_FOCUS_WORDS
-                                               : SVC_JOURNAL_FOCUS_WIDE);
+    look_for(s->flow.state == SVC_JOURNAL_IDLE     ? SVC_JOURNAL_FOCUS_OFF
+             : s->flow.state != SVC_JOURNAL_ASKING ? SVC_JOURNAL_FOCUS_REST
+             : s->flow.captured                    ? SVC_JOURNAL_FOCUS_WORDS
+                                                   : SVC_JOURNAL_FOCUS_WIDE);
 }
 
 static bool hand(const app_vision_req_t *request)

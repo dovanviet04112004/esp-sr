@@ -546,6 +546,21 @@ static void stop_working(const window_t *w)
     if (s.count > 0 && w == &s.queue[s.head]) { stop_engine(); }
 }
 
+void svc_listen_rest(void)
+{
+    if (!s.ready) { return; }
+    stop_engine();
+    s.count = 0;
+    s.has_open = false;
+    s.woke_pending = false;
+    s.commanding = false;
+    s.marking = false;
+    s.broken = false;
+    s.in_run = false;
+    s.deaf_hops = 0;
+    s.run_deaf = 0;
+}
+
 static void drop_open(void)
 {
     window_t *w = open_window();

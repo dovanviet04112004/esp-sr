@@ -20,6 +20,7 @@ typedef enum {
     SVC_JOURNAL_FOCUS_OFF = 0, // no entry: what the board holds, after a wake
     SVC_JOURNAL_FOCUS_WIDE,    // the entry's words and the works' names
     SVC_JOURNAL_FOCUS_WORDS,   // the entry's words alone
+    SVC_JOURNAL_FOCUS_REST,    // nothing: the camera or a note is at work
 } svc_journal_focus_t;
 
 typedef struct {

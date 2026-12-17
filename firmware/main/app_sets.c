@@ -35,7 +35,7 @@ static const char *TAG = "app_sets";
 
 static reply_t *s_replies; // PSRAM: the commands with an answer in words
 static size_t s_replies_count;
-static _Atomic uint32_t s_commands_version, s_works_version;
+static _Atomic uint32_t s_commands_version;
 static atomic_bool s_changed;
 
 #if CONFIG_APP_JOURNAL_ENABLE
@@ -63,6 +63,7 @@ typedef struct {
     char text[];
 } next_works_t;
 
+static _Atomic uint32_t s_works_version;
 static work_name_t *s_works; // PSRAM: listened for outside an entry
 static size_t s_works_count;
 static uint32_t *s_work_clips; // PSRAM, CLIPS_MAX
@@ -291,6 +292,11 @@ bool app_sets_stale(void)
     return svc_listen_focused() && atomic_load(&s_focus_asked) == (int)SVC_JOURNAL_FOCUS_OFF;
 }
 
+bool app_sets_resting(void)
+{
+    return atomic_load(&s_focus_asked) == (int)SVC_JOURNAL_FOCUS_REST;
+}
+
 static void follow_focus(void)
 {
     const int asked = atomic_load(&s_focus_asked);
@@ -419,6 +425,11 @@ bool app_sets_stale(void)
     return false;
 }
 
+bool app_sets_resting(void)
+{
+    return false;
+}
+
 void app_sets_share(void)
 {}
 #endif
@@ -508,6 +519,10 @@ static void take_sets(uint32_t seq)
 // Only while no window is open or waits: each utterance is decided by the set it met (KEHOACH 5.3).
 void app_sets_step(uint32_t seq)
 {
+    if (app_sets_resting()) {
+        svc_listen_rest();
+        return;
+    }
     if (svc_listen_busy()) { return; }
 #if CONFIG_APP_JOURNAL_ENABLE
     follow_focus();
