@@ -72,6 +72,7 @@ CUTS = ("pads", "listen")  # clip plus pads, or the board's window (KEHOACH 1.2)
 LISTEN_CUT_VAD = "talker"  # the vad the listen cut runs on (KEHOACH 1.2)
 ROOT_OF = {"public": "raw", "synth": "interim"}  # where a split row's item lies, by origin (KEHOACH 4.4.1)
 FLOOR_KIND = "probe"  # no gate scores a probe: a floor never leaks a test
+NOISE_DRAWS = ("seed", "session_s", "spl_1m_db", "gap_s", "sessions_per_shard")  # all a noise build reads of its spec
 FLOOR_BANDS_HZ = ((50, 300), (300, 1000), (1000, 2000), (2000, 4000), (4000, 8000))
 LEVEL_GROUPS = 5  # equal runs of mel bands the speech comparison reports
 
@@ -603,7 +604,7 @@ def build_noise(
     listed = "".join(f"{pool}\t{name}\n" for pool, names in pools.items() for name in names)
     head = {
         "config": cfg,
-        "noise": spec,
+        "noise": {k: spec[k] for k in NOISE_DRAWS},
         "stream": stream,
         "per_pool": per_pool,
         "clips_sha256": hashlib.sha256(listed.encode("utf-8")).hexdigest(),
@@ -612,8 +613,11 @@ def build_noise(
         **heard_ns(),
     }
     begun, manifest = out / "build.yaml", out / "manifest.yaml"
-    if begun.exists() and yaml.safe_load(begun.read_text(encoding="utf-8")) != head:
-        raise ValueError(f"{out} holds part of a build of other draws or clips: delete it or build elsewhere")
+    if begun.exists():
+        kept = yaml.safe_load(begun.read_text(encoding="utf-8"))
+        # A build may record its whole spec, with the workers and the pools its clips came from, which change no sample.
+        if kept | {"noise": {k: kept["noise"].get(k) for k in NOISE_DRAWS}} != head:
+            raise ValueError(f"{out} holds part of a build of other draws or clips: delete it or build elsewhere")
     if manifest.exists():
         return manifest
     out.mkdir(parents=True, exist_ok=True)

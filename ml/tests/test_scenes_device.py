@@ -686,6 +686,20 @@ def test_a_noise_build_holds_its_sessions_and_goes_on_alike(raw_root: Path, tmp_
     assert same == built["sha256"] and other != built["sha256"]
     with pytest.raises(ValueError, match="other draws"):
         device.build_noise(cfg, spec, pools, 2, 2, raw_root, interim, tmp_path / "a")
+    wider = spec | {"workers": 3, "split": "other", "pools": [{"name": "hum"}]}
+    assert device.build_noise(cfg, wider, pools, 1, 2, raw_root, interim, tmp_path / "a") == manifest
+    with pytest.raises(ValueError, match="other draws"):
+        device.build_noise(cfg, spec | {"spl_1m_db": [50.0, 50.0]}, pools, 1, 2, raw_root, interim, tmp_path / "a")
+
+
+def test_a_noise_build_that_recorded_its_whole_spec_is_still_its_own(raw_root: Path, tmp_path: Path) -> None:
+    cfg, spec, interim = tiny(), NOISE_SESSION | {"session_s": 3.0, "sessions_per_shard": 2}, tmp_path / "interim"
+    pools = {"hum": ["noise/hum/hum.wav"]}
+    manifest = device.build_noise(cfg, spec, pools, 1, 1, raw_root, interim, tmp_path / "a")
+    begun = tmp_path / "a" / "build.yaml"
+    whole = yaml.safe_load(begun.read_text()) | {"noise": spec | {"workers": 10, "split": "noise4"}}
+    begun.write_text(yaml.safe_dump(whole))
+    assert device.build_noise(cfg, spec, pools, 1, 1, raw_root, interim, tmp_path / "a") == manifest
 
 
 def test_srpipe_ns_puts_its_engine_in_the_slot_and_an_unknown_engine_stops(monkeypatch) -> None:
