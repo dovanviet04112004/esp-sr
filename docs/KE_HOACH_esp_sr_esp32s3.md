@@ -3594,11 +3594,17 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
   thường. Ý chụp nhận với ngưỡng rộng `words.shoot_reject_permille` và không đòi khoảng cách, vì các cách nói chụp giống nhau và chụp thừa không hại gì;
   hai ý kia và câu gọi các việc giữ ngưỡng của board. Câu không hiểu không phát tiếng báo. Kiểm người nói (§3.17) không chạy trong lượt. Bộ lệnh hay bộ
   việc tới giữa lượt thì chờ hết lượt.
+- **Bộ mới chỉ thay khi đủ giọng** (chủ repo 17/12: "phải đợi giọng chứ nếu k board nói chim gì"). Bộ tới thì `nhan_task` giữ nó bên cạnh bộ đang dùng và xin
+  `svc_voice` đủ các câu của cả hai; board vẫn nghe và nói theo bộ cũ. Câu cuối về tới thẻ thì `nhan_task` đổi từ điển, ghi flash và chỉ xin câu của bộ mới,
+  nên giọng của bộ cũ bị xoá khỏi thẻ. Gửi bộ lệnh cho board đang giữ việc là hai tin (bộ lệnh, rồi bộ việc rỗng): board chỉ rời các việc khi câu đáp của bộ
+  lệnh đã đủ. Không có thẻ thì không có gì để chờ: đổi ngay và bíp. Mất điện giữa chừng thì bộ cũ vẫn ở flash, tin retained tới lại lúc nối mạng. Số bản trong
+  `heartbeat` là của bộ đang dùng; `heartbeat.clips` đếm các câu đang xin, nên máy chủ thấy board tải tới đâu.
 - **Giọng.** Mỗi đoạn là một WAV 16 kHz, 16 bit, một kênh trên thẻ: `VOX/<8 số hex>.WAV`, tên là tám chữ số hex đầu của sha256 của chính file. Một đoạn đọc
   trọn một lời có dấu câu, và board chỉ nối hai đoạn ở chỗ hết câu ("Ảnh đạt rồi." rồi "Mời bạn nói ghi chú."), nên một lời nói ra liền mạch mà không phải
   sinh mọi cách ghép; bỏ qua hay nhắc lại thì chỉ phát câu mời, không phát "Ảnh đạt rồi.". Mọi đoạn cùng độ to, cùng khoảng lặng đầu và cuối (§10.17).
-  `svc_voice` chạy trong `nhin_task` lúc rảnh, sau `svc_outbox`: so các mã bộ lệnh và bộ việc cần với thư mục `VOX`, xin khúc còn thiếu đầu tiên bằng
-  `up/clip_ask`, nhận `down/clip` theo khuôn khúc của §3.19, kiểm crc32 rồi nối vào file; file dở thì xin tiếp từ chỗ dở, mã không ai cần nữa thì xoá file.
+  `svc_voice` chạy trong `nhin_task` lúc rảnh, sau `svc_outbox`: so các mã `nhan_task` xin với thư mục `VOX`, xin khúc còn thiếu đầu tiên bằng
+  `up/clip_ask`, nhận `down/clip` theo khuôn khúc của §3.19, kiểm crc32 rồi nối vào file; file dở thì xin tiếp từ chỗ dở, mã mà bộ đang dùng và bộ đang chờ đều không
+  gọi tên thì xoá file.
   Số đã có trên tổng số nằm ở `heartbeat.clips`. `svc_speak` đọc trọn đoạn vào PSRAM rồi mới phát, nên thẻ đang bận ghi ảnh không làm tiếng đứt; đoạn dài
   hơn 4 s hay lúc PSRAM thiếu thì đọc dần từ thẻ. Đoạn chưa có trên thẻ, hay board không có thẻ, thì phát tiếng bíp cùng nghĩa (§3.19), nên thiếu giọng không làm hỏng lượt.
 - **Bản ghi.** Mỗi ảnh, đạt hay không, và mỗi lời ghi chú là một lần chụp như §3.19, loại `JOURNAL`, bản ghi thêm khối `entry`: mã việc, `version` của bộ
@@ -5242,8 +5248,8 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_wifi` | Queue depth 1, `app_wifi_req_t` {`SCAN`, `JOIN` hay `FORGET`, `ssid`, `pass`}, bộ nhớ ở PSRAM | ~100 B | `httpd` (`svc_web`), timeout 0 | `net_task`, timeout 0 mỗi vòng | trang nhận `BOARD_BUSY`; `net_wifi` cũng từ chối quét hay thử mới khi một lần thử đang chạy | chỉ `net_task` lái lần thử mạng và ghi `wifi/*` (ngăn xếp RAM nội); một lần thử chiếm station tới 20 s, nên một yêu cầu mỗi lúc; `net_task` xoá mật khẩu khỏi ô ngay sau khi dùng |
 | `q_claim` | Queue depth 1, `claim_offer_t` từ `down/claim`, ghi đè, bộ nhớ ở PSRAM | ~270 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | mỗi lần xin làm link cũ hết hiệu lực (§10.6), nên chỉ lời trả lời mới nhất có nghĩa |
 | `q_ticket` | Queue depth 1, `board_ticket_t` từ `down/ticket`, ghi đè, bộ nhớ ở PSRAM | ~520 B | task của esp-mqtt, `xQueueOverwrite` | `net_task`, timeout 0 mỗi vòng | không bao giờ đầy: bản mới đè bản cũ | chỉ vé mới nhất có nghĩa; chỉ `net_task` ghi NVS (§10.6, Tài khoản board) |
-| `q_activities` | Queue depth 1, con trỏ tới `net_mqtt_activities_t` (bộ việc đã đọc và chữ của nó, một khối PSRAM xin lúc tin tới) | 4 B | task của esp-mqtt; rút khối đang chờ ra trả lại bộ nhớ rồi mới gửi (`FREERTOS.md` 8.45) | `nhan_task` (`app_sets`), khi không câu nào dở và không lượt nào chạy; nhận xong thì trả bộ nhớ | không bao giờ đầy: bản mới thay bản chờ | chỉ `nhan_task` đổi từ điển và ghi `act.json` (§3.22) |
-| `q_wants` | Queue depth 1, con trỏ tới `app_clips_t` (mã các đoạn giọng mà bộ lệnh và bộ việc gọi tên, một khối PSRAM) | 4 B | `nhan_task` (`app_sets`) khi một bộ đổi, `app_boot` một lần; như `q_activities` | `nhin_task` (`svc_voice`), giữ khối làm danh sách của mình tới khối sau | không bao giờ đầy | danh sách đi cả khối, nên không cần khoá giữa hai task |
+| `q_activities` | Queue depth 1, con trỏ tới `net_mqtt_activities_t` (bộ việc đã đọc và chữ của nó, một khối PSRAM xin lúc tin tới) | 4 B | task của esp-mqtt; rút khối đang chờ ra trả lại bộ nhớ rồi mới gửi (`FREERTOS.md` 8.45) | `nhan_task` (`app_sets`), khi không câu nào dở và không lượt nào chạy; giữ lại chữ của bộ và mã các câu của nó tới khi đủ giọng (§3.22), phần còn lại trả ngay | không bao giờ đầy: bản mới thay bản chờ | chỉ `nhan_task` đổi từ điển và ghi `act.json` (§3.22) |
+| `q_wants` | Queue depth 1, con trỏ tới `app_clips_t` (số hiệu của danh sách và mã các đoạn giọng mà bộ đang dùng và bộ đang chờ gọi tên, một khối PSRAM) | 4 B | `nhan_task` (`app_sets`) khi có bộ tới và khi nó thay bộ cũ, `app_boot` một lần; như `q_activities` | `nhin_task` (`svc_voice`), giữ khối làm danh sách của mình tới khối sau | không bao giờ đầy | danh sách đi cả khối, nên không cần khoá giữa hai task; số hiệu của danh sách đã đủ trên thẻ trả về bằng một biến nguyên tử (`FREERTOS.md` 8.49) |
 | `q_journal` | Queue depth 4, `app_journal_evt_t` (ảnh đạt hay lý do, ghi chú xong, camera hỏng), bộ nhớ ở PSRAM | 4 × 8 B | `nhin_task`, timeout 0 | `dieu_task` mỗi vòng | bỏ, log; lượt ấy đóng theo `waits.close_s` | `nhin_task` không chờ lượt (§3.22) |
 | `q_clip` | Queue depth 1, con trỏ tới một khúc giọng đã kiểm crc32 (PSRAM, xin lúc tin tới) | 4 B | task của esp-mqtt, như `q_activities` | `nhin_task` (`svc_voice`), lúc rảnh | không bao giờ đầy | board xin từng khúc một (§3.22) |
 | `q_signup` | Queue depth 1, `recorder_answer_t` từ `down/recorder`, ghi đè, bộ nhớ ở PSRAM | ~16 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | trang gửi một việc người dùng (thêm, sửa, xoá) mỗi lúc (§10.7), nên chỉ lời trả lời mới nhất có nghĩa |
@@ -6250,7 +6256,7 @@ của board qua `down/sample_result`.
 |---|---|---|
 | `User`, `Session` | tên, vai, `email`, `phone`, địa chỉ (`provinceCode`, `wardCode`, `addressLine`), mật khẩu băm, khoá; phiên làm mới | như face attendance §9.4, không cần MFA ở demo. Tên đăng nhập là `email` hay `phone`: mỗi tài khoản có ít nhất một, không cái nào trùng giữa hai tài khoản. Người dùng cuối có thể không có email (chủ repo 04/12: nông dân), nên `USER` luôn có `phone` và `email` không bắt buộc. `phone` lưu một dạng: bỏ dấu cách, chấm, gạch, ngoặc; `+84` thành `0`. Địa chỉ không bắt buộc, nhưng đã ghi thì theo danh mục hành chính hai cấp từ 01/7/2025 (Quyết định 19/2025/QĐ-TTg, `contracts/places_vn.json`): mã tỉnh 2 số, mã phường/xã 5 số thuộc đúng tỉnh ấy, cả hai cùng có; `addressLine` (số nhà, đường, thôn, ấp) chỉ đi kèm hai mã ấy. Tên tỉnh, xã gọi từ mã lúc hiện, nên danh mục đổi tên thì địa chỉ đổi theo |
 | `Project` | `key` (chữ thường, như `journal`, `smarthome`, firmware báo trong `up/status`), tên, mô tả, loại board và chip (của board đầu tiên báo dự án ấy, không sửa tay), bộ lệnh mặc định (không bắt buộc), âm lượng mặc định | một dòng sản phẩm (§10.6, Dự án); `api` tạo dòng khi gặp `key` lạ |
-| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, tính năng `features`, dự án `projectId`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ lệnh đã gửi: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal`; vé broker: sha256 `ticketHash` và `prevTicketHash`, `ticketIssuedAt`, `ticketExpiresAt`, lần nối gần nhất bằng vé `ticketUsedAt` | `chip` (`esp32s3`, `esp32s31`), `board` (B, C…) và `features` chỉ đến từ chính board (`up/status`, `heartbeat`, §10.15), không ô nào sửa tay (chủ repo 07/12); `modelsVersion` đến từ `heartbeat` |
+| `Device` | `deviceId` (khoá), `name`, `status` (`PENDING` chờ nhận, `ACTIVE`), `chip`, `board`, tính năng `features`, dự án `projectId`, `fwVersion`, `modelsVersion`, `ownerId`, `lastSeenAt`, `online`, `ip` (từ `up/status`), mã PIN trang board `webPin`, số hiệu việc thu đã gửi `planVersion`; bộ đang dùng: `commandSetId`, `commandsVersion`, `commandsSentAt`, `commandsRefusal`, và lần gửi đang chờ đủ giọng `setQueuedAt`, `setQueuedById` (§10.17); vé broker: sha256 `ticketHash` và `prevTicketHash`, `ticketIssuedAt`, `ticketExpiresAt`, lần nối gần nhất bằng vé `ticketUsedAt` | `chip` (`esp32s3`, `esp32s31`), `board` (B, C…) và `features` chỉ đến từ chính board (`up/status`, `heartbeat`, §10.15), không ô nào sửa tay (chủ repo 07/12); `modelsVersion` đến từ `heartbeat` |
 | `DeviceSnapshot` | `status`, `heartbeat`, `sensors` và mẫu `telemetry` mới nhất của mỗi board, kèm giờ nhận từng thứ | chỉ bản mới nhất; chuỗi theo thời gian là bảng dưới |
 | `Telemetry` | `deviceId`, phút; số mẫu, số mẫu có tiếng nói (VAD), tổng và đỉnh `levelDbfs`, tổng `gainDb` | một dòng mỗi board mỗi phút, mỗi tin cộng dồn vào dòng ấy; bảng phân vùng theo tháng, giữ theo `TELEMETRY_KEEP_DAYS`; `telemetry` 1 s không lưu nguyên |
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
@@ -6494,34 +6500,40 @@ người cho từng board thì không bao giờ xong (chủ repo 05/12). Hệ we
 tiến độ. Thu bằng micro của board là nguồn chính, vì model được chọn bằng số trên tập thu qua board (CLAUDE.md §4.3). Không
 thu trên điện thoại (chủ repo 05/12): mọi mẫu giọng thu qua micro của board.
 
-**Trang Giao thu** (`/record/give`, E16-T51). `ADMIN`, `ENGINEER` mở từ nút **Giao thu** của trang Thu mẫu, hay từ thẻ Người
-thu trên board này (board ấy chọn sẵn). Một trang, hai phần:
-- **Board nào**: bảng các board thu được (đã trong sổ, có tính năng `samples`, §10.6), tìm theo tên hay mã,
-  lọc theo trạng thái, chip và dự án, chọn nhiều dòng; **Chọn cả N board** chọn mọi board khớp bộ lọc, tới `BATCH_MAX`.
-  Mỗi dòng nói board đang có việc thu hay chưa.
-- **Thu gì** (cột phải): thu câu nào (cả hai, chỉ câu đánh thức như "vừng ơi", "trợ lý", hay chỉ câu lệnh như "bật đèn"; mỗi
-  lựa chọn kèm số câu và vài câu ví dụ); đọc kiểu nào (chọn nhiều trong bảy kiểu, mỗi kiểu nói rõ cách đọc và đứng cách board
-  bao xa: Bình thường, To, Nhỏ, Trầm, Bổng cùng cách board khoảng 1 m, Xa khoảng 2 m, Gần một gang tay, khoảng 20 cm; mặc định
-  `SAMPLE_STYLES`); mỗi câu mỗi kiểu mấy lần (1, 2 hay 3, mặc định `SAMPLE_TAKES`); và **mỗi người thu**: số câu × số kiểu ×
-  số lần, cộng số câu gần giống, = số lần thu, chừng bao nhiêu phút (10 giây một lần thu), thứ tự đọc các kiểu. Bản xem
-  trước của `api` trả đủ các số ấy, không gộp thành một con số.
-- **Câu gần giống câu đánh thức** (chủ repo 08/12: "thu 1 từ thì cần thu thêm nhiều từ phát âm giống để cho vào train bên
-  ngược lại, giống như wake đang train"; "ít hơn số lần đọc cũng được nhưng phải có để test, train"). Việc thu có câu đánh
-  thức thì tự kèm các câu `WAKE_NEAR` đang dùng **của chính các câu đánh thức ấy**, không cần chọn: việc thu "trợ lý"
-  không mang câu gần giống của "vừng ơi" (chủ repo 08/12). Việc có câu đánh thức thì Thu gì cho tick từng từ đang dùng,
-  mặc định mọi từ, nên thu riêng một từ mới cùng câu gần giống của nó không phải tắt từ khác (`wakeIds` của
-  `POST /recording/work`). Mỗi câu gần giống đọc **một lần**: câu thứ k đọc ở kiểu thứ
-  k mod số kiểu, nên cả bộ trải đủ các kiểu mà mỗi câu chỉ tốn một lần thu. Mọi người thu đều đọc đủ bộ, nên chia theo người
-  nói (§10.9) thì `train`, `val`, `test` đều có câu gần giống. Phần Thu gì hiện số câu gần giống kèm vài câu ví dụ, và cho thêm
-  câu ngay tại chỗ như câu đánh thức, gắn vào từ của nó. Một câu đánh thức của việc chưa có câu gần giống nào thì trang
-  gọi tên câu ấy: wake của từ ấy học thiếu mẫu âm khó.
+**Câu để thu đi theo các bộ** (chủ repo 17/12: "chọn bộ lệnh chọn board abc bị ngu"). Mọi câu một board phải nghe đều là câu để thu:
+lệnh của mọi bộ, câu gọi của mọi loại việc nằm trong một bộ, và các cách nói trong lượt (`words` của `journal.yaml`) khi có bộ việc.
+Lưu một bộ hay một loại việc thì `api` tự thêm câu còn thiếu vào `Phrase`, và soát lại lúc khởi động, nên không ai chép câu từ bộ
+sang. Câu đã rời mọi bộ giữ mẫu của nó và nằm ở lựa chọn "Không bộ nào dùng"; chưa có mẫu thì xoá được. Chỉ từ đánh thức và câu gần
+giống là nhập tay.
 
-Nút **Giao thu cho N board** ở thanh chọn mở một hộp xác nhận từ bản xem trước của `api`: bao nhiêu board nhận việc, board
-nào đang có việc chưa xong sẽ bị thay, board nào bị bỏ và vì sao (`DEVICE_NOT_FOUND`, `BOARD_NO_PAGE`, `BOARD_NO_OWNER`:
-board chưa liên kết tài khoản thì không thu, chủ repo 07/12). Giao xong, mỗi board
-có đúng một **việc thu** (`BoardWork`: các câu, các kiểu, số lần); việc mới thay việc cũ chưa xong của board ấy: việc cũ và
-các phiên còn mở của nó đóng, mẫu đã thu vẫn giữ. Người thu đã có tên trên board và còn phiếu được mở phiên của việc mới
-ngay. `api` gửi việc xuống từng board và báo chủ board bằng việc `SAMPLE_REQUEST` (§10.11).
+**Trang Giao thu** (`/record/give`, E16-T51, E16-T75). `ADMIN`, `ENGINEER` mở từ nút **Giao thu** của mục Thu mẫu, hay từ thẻ Người
+thu trên board này (board ấy chọn sẵn). Một trang, ba thẻ theo thứ tự chọn, và một thanh ở đáy luôn nói việc thành ra sao:
+- **1 · Thu ở board nào.** Các board thu được (đã trong sổ, có tính năng `samples`, §10.6), mỗi dòng: bộ board đang dùng, việc thu
+  đang có và tiến độ. Board chưa liên kết tài khoản có trong danh sách nhưng không chọn được, kèm lý do (chủ repo 07/12). Chỉ có một
+  board thu được thì nó chọn sẵn. Từ tám board trở lên mới hiện ô tìm và bộ lọc (trạng thái, dự án, chip); **Chọn cả N board** chọn
+  mọi board khớp bộ lọc, tới `BATCH_MAX`.
+- **2 · Thu câu nào.** Một cây tick (`GET /phrases/choices`): **Từ đánh thức**, mỗi từ một dòng kèm số câu gần giống đi cùng; rồi mỗi
+  **bộ lệnh** một dòng, tick cả bộ hay mở ra bỏ từng câu. Một câu có ở hai bộ là một câu: tick ở đâu cũng thế và chỉ đếm một lần. Chọn
+  sẵn đúng những câu các board đã chọn đang nghe, cùng các từ đánh thức đã có câu gần giống; người dùng đã sửa tay thì đổi board không
+  đổi lại. Thêm từ đánh thức hay câu gần giống ngay tại đó, dán mỗi dòng một câu.
+- **3 · Đọc thế nào.** Đọc kiểu nào (chọn nhiều trong bảy kiểu, mỗi kiểu nói rõ cách đọc và đứng cách board bao xa: Bình thường, To,
+  Nhỏ, Trầm, Bổng cùng cách board khoảng 1 m, Xa khoảng 2 m, Gần một gang tay, khoảng 20 cm; mặc định `SAMPLE_STYLES`), và mỗi câu mỗi
+  kiểu mấy lần (1, 2 hay 3, mặc định `SAMPLE_TAKES`).
+- **Thanh đáy**: mấy board, mỗi người đọc bao nhiêu lần và chừng bao nhiêu phút (10 giây một lần thu), từ bản xem trước của `api`
+  (`POST /recording/work` với `dryRun`), hỏi lại mỗi khi lựa chọn đổi, nên web không tự tính. Còn thiếu gì thì thanh nói thứ ấy thay cho
+  số. Nút **Giao thu** giao ngay; chỉ hỏi lại khi có board đang có việc chưa xong, vì việc mới thay nó.
+
+`POST /recording/work` nhận đúng các câu phải đọc (`phraseIds`, câu `WAKE` và `COMMAND`). **Câu gần giống câu đánh thức** (chủ repo
+08/12: "thu 1 từ thì cần thu thêm nhiều từ phát âm giống để cho vào train bên ngược lại, giống như wake đang train"; "ít hơn số lần
+đọc cũng được nhưng phải có để test, train") tự đi cùng: việc có một câu đánh thức thì kèm các câu `WAKE_NEAR` đang dùng của chính câu ấy,
+không kèm của từ khác. Mỗi câu gần giống đọc **một lần**: câu thứ k đọc ở kiểu thứ k mod số kiểu, nên cả bộ trải đủ các kiểu mà mỗi câu
+chỉ tốn một lần thu. Mọi người thu đều đọc đủ bộ, nên chia theo người nói (§10.9) thì `train`, `val`, `test` đều có câu gần giống. Từ
+đánh thức chưa có câu gần giống nào thì dòng của nó nói thế: board dễ thức nhầm với câu nghe na ná.
+
+Giao xong, mỗi board có đúng một **việc thu** (`BoardWork`: các câu, các kiểu, số lần); việc mới thay việc cũ chưa xong của board ấy:
+việc cũ và các phiên còn mở của nó đóng, mẫu đã thu vẫn giữ. Board không nhận được thì bị bỏ kèm lý do (`DEVICE_NOT_FOUND`,
+`BOARD_NO_PAGE`, `BOARD_NO_OWNER`). Người thu đã có tên trên board và còn phiếu được mở phiên của việc mới ngay. `api` gửi việc xuống
+từng board và báo chủ board bằng việc `SAMPLE_REQUEST` (§10.11).
 
 **Người dùng của board** (E16-T53, chủ repo 07/12, thay cách ghi tên lúc thu của 05/12). Chỉ board đã liên kết tài khoản
 mới thu: board chưa có chủ không có tab Thu mẫu, Giao thu bỏ nó với `BOARD_NO_OWNER`, và `api` từ chối mọi việc người dùng
@@ -6719,13 +6731,11 @@ chưa có mẫu thì `api` chép WAV từ bucket `captures` sang `samples` dư�
 để tiếng người chỉ nằm một chỗ mà xoá giọng tới được, rồi `down/ack`. `takeId` lạ (như mẫu `console`) hay lần thu đã có
 mẫu thì chỉ ack.
 
-**Trang Thu mẫu của hệ web** (`/record`). Nút **Giao thu** mở trang Giao thu. Dưới là các việc thu đang mở, mỗi board một
-dòng gập, mới trước: board, việc (câu × kiểu × lần), số người dùng có phần, tiến độ cộng của mọi người và số mẫu theo kết
-quả kiểm của `asr` (§10.8): đạt, phải thu lại, chờ người duyệt, đang kiểm (chủ repo 05/12: biết đúng được bao nhiêu).
-Bấm dòng thì nó mở ngay tại chỗ: lúc giao, Huỷ việc thu, và từng người thu với giới, vùng, kiểu đọc đang tới, tiến độ và
-các số ấy của riêng họ; bấm một người mở một
-hộp trên chính trang với từng ô (câu, kiểu, lần), mẫu và kết quả kiểm, nghe lại được. Không chuyển trang, không nút về
-danh sách (chủ repo 05/12: nhảy qua lại nhiều trang khó dùng); đường dẫn mang `?session=` mở thẳng hộp của người ấy. Hệ web không thu: `POST /recording/sessions` và `POST /recording/sessions/:id/samples` (WAV 16 kHz
+**Trang Việc thu** (`/record`). Mỗi board có việc là một thẻ, mới trước: tên board, tiến độ chung, và từng người thu với tiến độ, số
+mẫu đạt, phải thu lại, chờ người nghe của riêng họ (chủ repo 05/12: biết đúng được bao nhiêu); tối đa 8 người một board nên thẻ bày
+hết, không phải mở ra mới thấy. Nhiều hơn ba việc thì thẻ gập còn dòng đầu. Bấm một người mở một hộp trên chính trang với từng ô (câu,
+kiểu, lần), mẫu và kết quả kiểm, nghe lại được; đường dẫn mang `?session=` mở thẳng hộp ấy. Chưa có việc nào thì trang là ba bước thu và
+nút Giao thu. Hệ web không thu: `POST /recording/sessions` và `POST /recording/sessions/:id/samples` (WAV 16 kHz
 một kênh 16 bit, không quá `SAMPLE_MAX_SECONDS`, người nói còn phiếu) chỉ còn cho công cụ và e2e, không có trên web.
 
 ### 10.8 Kiểm mẫu
@@ -6743,8 +6753,8 @@ Mỗi mẫu mới vào hàng `transcribe` của `api` (như lời ghi chú) và 
 3. **Mốc của câu mẫu.** Mẫu `ACCEPTED` thì chữ đúng là câu mẫu: `api` gửi câu mẫu và tiếng sang `align`, `transcript`
    thành mốc căn với `source` `PHRASE`; `align` từ chối hay không chạy thì giữ chữ và mốc của Whisper.
 
-Người duyệt nghe mẫu `REVIEW` ở tab Chờ duyệt và nhận hay bỏ (một hay nhiều mẫu một lần). Đầu tab là thẻ **Nghe lần lượt**
-(chủ repo 05/12: duyệt phải nhanh): mẫu đầu hàng tự phát, câu mẫu to, chữ máy nghe và độ sai khác bên dưới, hai nút Nhận,
+Người duyệt nghe mẫu `REVIEW` ở trang Mẫu lọc theo Chờ nghe và nhận hay bỏ (một hay nhiều mẫu một lần). Đang lọc thế thì đầu trang
+là thẻ **Nghe lần lượt** (chủ repo 05/12: duyệt phải nhanh); lọc khác mà có mẫu chờ thì chỗ ấy là một dòng mời vào nghe. Mẫu đầu hàng tự phát, câu mẫu to, chữ máy nghe và độ sai khác bên dưới, hai nút Nhận,
 Bỏ (phím N, B; phím cách nghe lại), quyết xong thì tự sang mẫu kế; bảng dưới thẻ giữ cách chọn nhiều dòng. Nhận thì căn câu mẫu như bước 3,
 lý do của mẫu bị bỏ tay là `PERSON`. Mỗi lần duyệt một dòng kiểm toán `sample.review`.
 
@@ -7488,18 +7498,19 @@ ngay.
 cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
 trang là một việc khác hẳn thì là một mục riêng. Một trang lọc được thì trạng thái là lựa chọn của bộ lọc, không phải
 một tab: board chờ nhận là "Chờ nhận" trong bộ lọc của Thiết bị, như kiosk chờ duyệt ở face attendance. Thanh bên của
-`ADMIN` có 11 mục cho 21 trang, không phải 21 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
-trùng tên nó:
+`ADMIN` có 11 mục cho 20 trang, không phải 20 dòng ngang hàng, chia năm nhóm theo việc; không nhóm nào chỉ chứa một mục
+trùng tên nó. Điều board nghe và nói là vận hành, việc thu giọng người để dạy model là dạy máy: hai việc khác nhau nên ở hai nhóm
+(chủ repo 17/12: mục Mẫu giọng cũ trộn cả hai, "rất là ngu"):
 
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
 |---|---|---|---|---|
 | Hôm nay | Tổng quan | — (`/overview`) | mọi vai | như trang chủ của face attendance (chủ repo 06/12: các thẻ chồng nhau, nửa số thẻ chỉ nói "không có gì"): một thẻ **Cần xem**, mỗi đống việc một tab mang số (Chờ nhận, Offline, Mẫu chờ duyệt, Job đang chạy; `USER` chỉ có Offline nên thẻ không có tab), tab đang mở là tất cả thẻ hiện, mặc định là tab đầu có việc, đầu thẻ dẫn tới cả danh sách khi còn hơn số dòng hiện; dưới nó Ảnh mới (bốn lần chụp mới nhất mọi board, hai trên điện thoại, mỗi ô ghi board); cột phải là Thiết bị (online, offline, chờ nhận, có bản cập nhật), mỗi số dẫn tới danh sách lọc theo nó |
 | Vận hành | Thiết bị | Thiết bị (`/devices`) · Dự án (`/devices/projects`, chỉ `ADMIN`, `ENGINEER`, §10.6) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận, có bản cập nhật), dự án và chip, số đếm nằm trong lựa chọn; cột Dự án cho `ADMIN`, `ENGINEER`; nhãn cập nhật trong cột Trạng thái (§10.10); chọn nhiều dòng để nhận cả loạt hay đổi chủ cả loạt |
-| | Nhật ký | Mọi lần chụp (`/captures`) · Việc (`/activities`, chỉ `ADMIN`, `ENGINEER`) | mọi vai, `USER` chỉ của board mình; xoá chỉ `ADMIN` | Việc là các loại việc board dẫn (§10.17). Mọi lần chụp: một lưới mọi lần chụp, cả hai loại, mỗi lượt board dẫn là một ô, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo việc (Chưa gắn việc, từng việc), board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, model nhận diện (phiên bản ảnh thị giác, để biết ảnh nào do model nào thấy khi đổi model), chất lượng ảnh (Ảnh chưa đạt, Ảnh đạt; ảnh không được chấm không vào lựa chọn nào), khoảng ngày, số đếm nằm trong lựa chọn; ô ảnh chưa đạt mang nhãn kèm lý do đầu, khung xem nêu mọi lý do và việc nên làm (§3.19); tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung, bấm vào ảnh thì mở **ảnh đầy màn hình** (dưới bảng); dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có, model đã nhận diện; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: trình phát và phụ đề của §10.8 (Xem phụ đề), phụ đề chạy ngay trên ảnh; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng `DetectLabel` (§10.9), lớp chưa có nhãn hiện tên gốc của model; web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
+| | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ của board mình; xoá chỉ `ADMIN` | Một lưới mọi lần chụp, cả hai loại, mỗi lượt board dẫn là một ô, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo việc (Chưa gắn việc, từng việc), board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, model nhận diện (phiên bản ảnh thị giác, để biết ảnh nào do model nào thấy khi đổi model), chất lượng ảnh (Ảnh chưa đạt, Ảnh đạt; ảnh không được chấm không vào lựa chọn nào), khoảng ngày, số đếm nằm trong lựa chọn; ô ảnh chưa đạt mang nhãn kèm lý do đầu, khung xem nêu mọi lý do và việc nên làm (§3.19); tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung, bấm vào ảnh thì mở **ảnh đầy màn hình** (dưới bảng); dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có, model đã nhận diện; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: trình phát và phụ đề của §10.8 (Xem phụ đề), phụ đề chạy ngay trên ảnh; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng `DetectLabel` (§10.9), lớp chưa có nhãn hiện tên gốc của model; web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
+| | Lệnh và giọng | Bộ lệnh (`/command-sets`) · Loại việc (`/activities`) · Giọng (`/voices`) | `ADMIN`, `ENGINEER` | board nghe gì và nói gì (§10.17). **Bộ lệnh**: mỗi bộ một dòng với loại (Lệnh, Việc), vài câu đầu của nó, board đang dùng và board còn bản cũ. **Loại việc**: câu gọi, hành động, các bộ có nó, giọng đã đủ chưa. **Giọng**: một bảng mọi câu board nói, mỗi câu một dòng dù nhiều nơi dùng, tìm theo chữ, lọc theo nơi dùng (câu chung, từng loại việc, từng bộ) và trạng thái; câu không đọc được đứng đầu; nghe tại dòng; ⋯ có Sửa chữ (dùng ở nhiều nơi thì chọn nơi sửa), Đọc lại, Về câu gốc |
 | | Phát hành | — (`/releases`) | `ADMIN`, `ENGINEER` | sổ mọi bản firmware, ảnh model, ảnh thị giác do máy gửi (§10.10), mới trước, chỉ đọc, không nút tải lên; tìm theo phiên bản, board, máy, ghi chú, commit, lọc theo loại và chip; cột Đang chạy đếm board chạy đúng bản ấy; mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`, `make vision-release`. Cập nhật board không nằm ở đây mà ở Thiết bị (§10.10) |
-| Mẫu giọng | Thu mẫu | Việc thu (`/record`, trang con `/record/give`) · Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) · Người thu (`/speakers`) | `ADMIN`, `ENGINEER` (người thu là người dùng của board, chủ board thêm ở Cài đặt của trang board, rồi thu ở đó, E16-T27, E16-T53) | một mục cho mọi việc thu, các tab theo thứ tự làm (chủ repo 05/12: bốn mục rời bắt đi lòng vòng): các việc thu đang mở, mỗi board một dòng mở tại chỗ với người dùng có phần và tiến độ (board chưa có người dùng thì nhãn Chưa có người dùng thay cho tiến độ, vì chưa có lần thu nào để đếm; mở ra là ai giao lúc nào, Mở trang board và Huỷ việc thu cạnh nhau, chủ repo 08/12), bấm một người mở hộp nghe mẫu; tab Chờ duyệt và mục Thu mẫu ở thanh bên mang số mẫu chờ người nghe; Tất cả mẫu lọc thêm theo board; Người thu lọc theo phiếu, giới, vùng với số đếm trong từng lựa chọn, chọn nhiều người để rút phiếu cả loạt hay xoá giọng cả loạt (`ADMIN`, hộp hỏi lại nói rõ số người và không lấy lại được), không có nút thêm người: người thu chỉ vào sổ khi chủ board thêm họ ở Cài đặt › Người dùng trên trang board (chủ repo 05/12, 07/12; `POST /speakers` còn cho công cụ và e2e); bấm một người ở Người thu hay ở hộp nghe mẫu mở hộp của người ấy ngay trên trang (giọng, phiếu và rút phiếu, board đang thu, mẫu, sửa, xoá giọng; không thêm phiếu tay: phiếu là ô người thu tích khi chủ board thêm họ trên board, thêm lại là phiếu mới) chứ không sang trang khác (chủ repo 05/12: nhảy trang khó thao tác), Giao thu mở trang con chọn nhiều board và thu gì, cột phải có cách thu và số mẫu chờ người nghe (§10.7); hộp `review` để nghe mẫu máy chưa chắc và duyệt hàng loạt; sổ mọi mẫu, lọc theo câu, nguồn, người nói, trạng thái; người thu, cả người dùng chủ board thêm trên board, lọc theo phiếu, giới, vùng, phiếu đồng ý, xoá giọng theo yêu cầu |
-| | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) · Giọng (`/voices`) | `ADMIN`, `ENGINEER` | cùng trả lời "board hiểu gì và nói gì": CSDL câu; bộ lệnh và board đang dùng nó; mọi câu board nói (§10.17). Câu đánh thức thành từng khối, mỗi khối kèm câu gần giống của nó, thêm câu gần giống ngay trong khối; từ chưa có câu gần giống nào thì khối nói thế (chủ repo 08/12). Câu cần dạy chịu được nhiều câu (chủ repo 05/12: hiện nhiều, thao tác nhiều): tìm, lọc theo loại và đang dùng có số đếm, xếp theo chữ hay ít mẫu trước để thấy câu thiếu dữ liệu, chọn nhiều dòng để bật, tắt, xoá cả loạt (câu đã có mẫu chỉ tắt, không xoá), thêm nhiều câu một lần bằng cách dán mỗi dòng một câu. Trang Giao thu lấy được câu lệnh từ một bộ lệnh khi chưa có câu nào, và thêm câu đánh thức ngay tại chỗ khi chưa có câu đánh thức nào, kể cả lúc đã có câu lệnh (06/12: lựa chọn Câu đánh thức · 0 câu bị khoá mà không có lối thêm), cùng câu gần giống câu đánh thức (dán mỗi dòng một câu), nên lúc giao việc không phải sang đây. Ba loại câu: đánh thức, gần giống câu đánh thức, lệnh |
-| Mô hình | Dữ liệu | Phiên bản (`/datasets`) · Nhập kho (`/imports`) | `ADMIN`, `ENGINEER` | dữ liệu đóng băng, manifest; kho tải về |
+| Dạy máy | Thu mẫu | Việc thu (`/record`, trang con `/record/give`) · Mẫu (`/samples`) · Câu cần thu (`/phrases`) · Người thu (`/speakers`) | `ADMIN`, `ENGINEER` (người thu là người dùng của board, chủ board thêm ở Cài đặt của trang board, rồi thu ở đó, E16-T27, E16-T53) | một mục cho mọi việc thu, các tab theo thứ tự làm (chủ repo 05/12: bốn mục rời bắt đi lòng vòng). **Việc thu**: mỗi board một thẻ với từng người thu và tiến độ (§10.7); board chưa có người dùng thì thẻ nói thế; Mở trang board và Huỷ việc thu ở thẻ, chọn nhiều thẻ để huỷ cả loạt. **Mẫu**: một bảng mọi mẫu, mới trước, tìm theo câu, người, lọc theo trạng thái, kiểu đọc, board; mẫu chờ người nghe là một lựa chọn của bộ lọc, không phải một tab (chủ repo 17/12: "có lọc r kia mà để cái đó thôi"), và là nhãn cam trên tab, trên mục ở thanh bên. **Câu cần thu**: từ đánh thức, mỗi từ một khối với các câu gần giống của nó, thêm, sửa, tắt, xoá ngay trong khối; dưới nó bảng câu lệnh lấy từ các bộ (§10.7): câu, bộ đang dùng nó, số mẫu đạt, ít mẫu trước để thấy câu thiếu dữ liệu, lọc theo bộ, chọn nhiều câu để Giao thu đúng những câu ấy; không có nút thêm câu lệnh vì câu lệnh thêm ở bộ. **Người thu**: lọc theo phiếu, giới, vùng với số đếm trong từng lựa chọn, chọn nhiều người để rút phiếu cả loạt hay xoá giọng cả loạt (`ADMIN`, hộp hỏi lại nói rõ số người và không lấy lại được), không có nút thêm người: người thu chỉ vào sổ khi chủ board thêm họ ở Cài đặt › Người dùng trên trang board (chủ repo 05/12, 07/12; `POST /speakers` còn cho công cụ và e2e). Bấm một người ở Người thu hay ở hộp nghe mẫu mở hộp của người ấy ngay trên trang (giọng, phiếu và rút phiếu, board đang thu, mẫu, sửa, xoá giọng; không thêm phiếu tay: phiếu là ô người thu tích khi chủ board thêm họ trên board, thêm lại là phiếu mới) chứ không sang trang khác (chủ repo 05/12: nhảy trang khó thao tác) |
+| | Dữ liệu | Phiên bản (`/datasets`) · Nhập kho (`/imports`) | `ADMIN`, `ENGINEER` | dữ liệu đóng băng, manifest; kho tải về |
 | | Huấn luyện | Huấn luyện (`/training`) · Nâng cao (`/jobs`) | `ADMIN`, `ENGINEER` | mỗi mô hình một thẻ mang tên tiếng Việt: bản đang trên board, dữ liệu học (với `detect`: các gói đã tải và nút Tải gói lên), lượt đang chạy hay lượt xong gần nhất, nút phụ Huấn luyện lại chạy chuỗi đã chốt, không hỏi gì ngoài chip (và gói với `detect`) (§10.9); các bản đã học của mô hình; các lượt học gần đây, lọc được theo mô hình. Nâng cao: một lệnh make lẻ của danh mục cho kỹ sư, nhật ký trực tiếp. Sổ model không là trang riêng (chủ repo 05/12): một bản đã học là một lượt chuỗi xong, mới trước, với chip, hàng int8 và giờ, mỗi bản mở lượt học ấy tại chỗ |
 | Quản trị | Hệ thống | Tài khoản (`/users`) · Kiểm toán (`/audit`) · Sức khoẻ (`/system`) | `ADMIN` | tài khoản, vai và liên hệ, tìm theo tên, email, số điện thoại; nhật ký; Sức khoẻ: mỗi thẻ một trạng thái tốt hay xấu, tự đọc lại vài giây một lần, không nút làm mới — dịch vụ `api` cần (Postgres, Redis, MinIO, cầu MQTT) và độ trễ phép thử, số tin board gửi mà cầu MQTT từ chối vì sai khuôn, theo topic, từ lúc `api` chạy, máy chạy job (GPU vắng là xấu; vắng theo `WORKER_LOST_SECONDS`), hàng đợi job, ổ của MinIO theo số đo của chính MinIO (sắp đầy dưới `DISK_FREE_MIN_PCT`) và cỡ cơ sở dữ liệu, bảng lớn dần (§10.5), board online |
 | Cá nhân | Thông báo · Cài đặt | — (`/notifications`, `/me`) | mọi vai | Thông báo: hộp thư của chính mình như chuông trên thanh trên, bốn tab Cần làm, Chưa đọc, Tất cả, Đã cất (§10.11). Cài đặt: như trang Cài đặt của face attendance, cùng tên với mục Cài đặt của menu tài khoản: mỗi phần một thẻ có tiêu đề và một câu dẫn, mục lục Trên trang này ở cột phải trên máy bàn: Tài khoản (tên và liên hệ của chính mình: số điện thoại, email, địa chỉ; vai; nút sửa), Mật khẩu (đổi, đăng xuất), Thông báo (mỗi loại vai ấy nhận một ô bật tắt, chia theo nhóm, §10.11), Giao diện, Ngôn ngữ |
@@ -7518,7 +7529,7 @@ tab Đã có tài khoản với số ấy điền sẵn. Link hỏng nói rõ c�
 **Mọi danh sách chọn được nhiều dòng** (chủ repo 05/12: trang nào cũng cần): thao tác áp được lên nhiều bản ghi thì có ở
 thanh chọn của bảng, gửi `POST …/<việc>-many` với các mã (tối đa `BATCH_MAX`), `api` làm từng mã trong phạm vi người gọi
 bằng đúng hàm đơn lẻ, mỗi mã một dòng kiểm toán, trả số làm được và số bỏ qua kèm lý do; thao tác không lấy lại được hỏi
-lại kèm số bản ghi. Câu cần dạy: bật, tắt, xoá; Người thu: rút phiếu, xoá giọng; Việc thu: huỷ việc; Bộ lệnh: xoá bộ không
+lại kèm số bản ghi. Câu cần thu: giao thu, xoá câu không bộ nào dùng; Người thu: rút phiếu, xoá giọng; Việc thu: huỷ việc; Bộ lệnh: xoá bộ không
 board nào dùng; Tài khoản: khoá, mở khoá; Job và Huấn luyện: huỷ; Thông báo: đã đọc, chưa đọc, cất, Xong (§10.11).
 Bản phát hành, phiên bản dữ liệu và nhật ký kiểm toán không có, vì chúng đóng băng hay chỉ đọc.
 
@@ -7528,10 +7539,10 @@ hoặc trong thanh tab phụ, không ở cả hai; nhóm rỗng với vai đang 
 đáy và ô tìm kiếm chỉ có trang đã dựng**: bảng trên là đích, một trang vào `lib/nav.ts` trong chính task dựng nó, nên
 không link nào dẫn tới trang chưa có; mục gắn một khoá tính năng chỉ hiện khi người xem có board có khoá ấy (§10.6); một vai mở địa chỉ trang nó không có (gõ tay, link cũ, link người khác gửi) thì
 về Tổng quan như `allows` của face attendance, không vào một trang toàn lời từ chối. Số đếm việc chờ nằm ngay trên mục: Thu mẫu (mẫu `review`), Thiết bị (board chờ nhận).
-Riêng mục Thu mẫu không dùng thanh tab phụ (chủ repo 05/12: bốn tab nhỏ dồn một góc khó bấm, mà bốn ô to thì trông thô):
-bốn trang của nó chung một đầu trang, tiêu đề Thu mẫu, nút Giao thu, và dưới tiêu đề là thanh tab gạch chân của
-`PageHeader` chạy hết bề ngang nội dung; cạnh tên mỗi tab một số nhỏ (board đang có việc, mẫu chờ duyệt, mọi mẫu, người
-thu), Chờ duyệt là nhãn cam khi có mẫu chờ; điện thoại cuộn thanh ấy sang ngang.
+Hai mục Thu mẫu và Lệnh và giọng không dùng thanh tab phụ (chủ repo 05/12: bốn tab nhỏ dồn một góc khó bấm, mà bốn ô to thì trông thô):
+các trang của mục chung một đầu trang, tiêu đề là tên mục kèm một câu của tab đang mở và nút chính của nó, dưới tiêu đề là thanh tab
+gạch chân của `PageHeader` chạy hết bề ngang nội dung; cạnh tên mỗi tab một số nhỏ (số bản ghi của nó), việc đang chờ người (mẫu chờ
+nghe, câu không đọc được) là nhãn cam; điện thoại cuộn thanh ấy sang ngang.
 
 **Mỗi thứ có đúng một trang "về nó"**, bố cục như trang một kiosk của face attendance: đầu trang mang tên, trạng thái
 và mã; cột chính là các thẻ, mỗi thẻ một khía cạnh, xếp dọc; cột phải là thẻ Thông tin (các trường của bản ghi) và thẻ
@@ -7552,7 +7563,7 @@ vẫn còn cho link từ chỗ khác (thông báo, tìm kiếm). Bảng dưới 
 | Một board (`/devices/[id]`) | một trang gọn, không tab (chủ repo 05/12: bốn tab như bốn trang khác nhau, mà dồn mọi thẻ ra một trang thì rối): trên cùng là Nhật ký gần nhất, dải bốn lần chụp mới nhất của board (ba trên điện thoại, để chữ của ô không bị cắt), mỗi ô ảnh có khung, giờ, dấu loa khi có lời ghi chú, các lớp; bấm một ô mở khung xem trên Nhật ký lọc theo board, nên ‹ › đi tiếp được; đầu thẻ dẫn tới cả Nhật ký của board. Dưới nó là một danh sách gọn như Cài đặt của iPhone: mỗi mục một dòng gồm tên và một dòng tóm tắt, bấm thì mục ấy mở chi tiết ngay tại chỗ, bấm lại thì gập; mở trang thì mọi mục gập. Các mục theo thứ tự: Cập nhật, chỉ `ADMIN`, `ENGINEER` và chỉ khi có việc (§10.10): có bản mới kèm ghi chú và nút Cập nhật đưa board lên đủ các bước, hay câu nói vì sao chưa mời được, đang cập nhật với dải trạng thái, hay lần trước hỏng · Bộ lệnh · Người nói · Người thu trên board này ở board có `samples` (§10.7): việc thu đang có với Giao thu và Huỷ việc thu, người dùng của board với giới, vùng, phiếu còn hiệu lực không, kiểu đọc đang tới và tiến độ; chủ board chỉ xem · Cài đặt board: âm lượng ở board có `speaker`, Wi-Fi ở board có `board_page` (§10.6) · Sự kiện (12 sự kiện mới nhất, mã lý do board gửi hiện bằng lời, không hiện mã trơn) · Sức khoẻ, chỉ `ADMIN`, `ENGINEER`; ở board có thẻ thêm dòng thẻ nhớ: còn trống bao nhiêu trên bao nhiêu, nhãn Sắp đầy khi dưới `outbox.card_free_min_pct`, Không có thẻ khi không gắn được, số mục chờ gửi, số mục đã dọn, lần ghi thẻ hỏng (nhãn xấu khi lớn hơn 0) (§3.19) · Phần cứng, chỉ `ADMIN`, `ENGINEER`: chip, loại board, flash, PSRAM, mỗi linh kiện với mẫu, số lượng và driver lên hay không (không lên thì nhãn đỏ), rồi chân gom theo linh kiện, đúng như board báo ở `up/hardware` (§10.6); board chưa báo thì một câu · Đang nghe chỉ khi có `telemetry` · Cảm biến ở board có `sensors`: chỉ số đo mới nhất bằng chữ (vị trí kèm ± mét và nguồn, đứng yên bao lâu hay đang đi bộ, chạy, đi xe với tốc độ nào, số bước, hướng đi, độ cao, góc máy ảnh, vệ tinh, anten, hồng ngoại, nhiệt độ IMU, kênh ADC), không biểu đồ, không bản đồ vẽ (chủ repo 05/12); dưới nó Hành trình của 24 giờ gần nhất, các chặng của vết đi (§3.20); vị trí là link mở Google Maps khi người xem bấm (chủ repo 07/12), không tải ô bản đồ ngoài vì dịch vụ bản đồ sẽ biết vị trí board mỗi lần xem | Thông tin (chủ, dự án, chip và loại board như board báo, tính năng, firmware, ảnh model, ảnh thị giác ở board có `camera`, nghe lần cuối; với `ADMIN`, `ENGINEER` ở board có `ota`, mỗi dòng phiên bản kèm nút Đổi mở hộp chọn bản của loại ấy, §10.10) · Trang của board ở board có `board_page` (§10.7) · Thao tác như thẻ Chăm sóc của face attendance, mỗi việc một nút rộng bằng thẻ: các lệnh nhanh (chụp ảnh, ghi nhật ký ở board có `camera`, đặt giờ; board offline thì mờ kèm một câu), dưới nó các việc quản lý (đổi tên, chủ, dự án; link nhận máy; đổi thông số NVS, việc của kỹ sư, khác thẻ Cài đặt board của chủ; gỡ khỏi sổ), cuối cùng Gỡ vé tách khỏi các nút thường dùng (§10.6) |
 | Một lần chụp (`/captures/[id]`) | ảnh với đúng các nút của khung xem (bật tắt khung, ảnh đầy màn hình), trừ ‹ › vì trang chỉ có một lần chụp; danh sách khung (lớp, điểm); lời ghi chú nghe được và phụ đề có mốc giây của nó như khung xem, chỉ khi lần chụp có lời ghi chú | Thông tin: board, loại, giờ và nguồn giờ, gửi bù hay không, `detect` mất bao lâu · số đo cảm biến lúc chụp (vị trí lúc bấm, hồng ngoại, nhiệt độ IMU, ADC) như thẻ Cảm biến, vị trí là link Google Maps |
 | Một người nói (`/speakers/[id]`) | Mẫu · Thu trên board (việc thu đang mở của họ trên từng board, tiến độ, Gỡ khỏi board) · Board có giọng họ | Phiếu đồng ý |
-| Một bộ lệnh (`/command-sets/[id]`) | Lệnh: sửa tại chỗ, thêm, bỏ, đổi thứ tự; lỗi trùng chỉ thẳng dòng | Thông tin (số lệnh, sửa lúc) · Board đang dùng, board chưa có bản mới và nút gửi bản mới · Quản lý (đổi tên, xoá khi không board nào dùng) |
+| Một bộ lệnh (`/command-sets/[id]`) | Bộ lệnh: bảng hai cột Người nói và Board đáp, sửa ngay tại ô, câu đáp nghe được tại dòng, thêm, bỏ; lỗi trùng và câu nghe na ná chỉ thẳng dòng; mã lệnh tự đặt từ chữ của câu, chỉ hiện khi bật Mã lệnh. Bộ việc: các loại việc tick vào bộ, mỗi việc kèm câu gọi và các hành động. Đang sửa thì thanh đáy có Bỏ thay đổi, Lưu, và Lưu rồi gửi khi có board dùng bộ | Board đang dùng, mỗi board đang ở bước nào của lần gửi · Quản lý (đổi tên, ghi chú, xoá khi không board nào dùng) |
 | Một lượt huấn luyện (`/training/[id]`) | Các bước tên tiếng Việt (Dựng đặc trưng, Học, Lượng tử int8, Chọn ngưỡng, Xuất .espdl) với trạng thái và thời gian; bảng hàng int8 (ngưỡng, bắt đúng, báo nhầm mỗi giờ…) để xem, có nút chọn chỉ khi chuỗi không cố định hàng; nhật ký của một bước mở khi bấm; với chuỗi có bước phát hành, thẻ Bản phát hành: các bản chuỗi ra hay gặp lại, mỗi bản dẫn tới trang của nó, trước khi có thì một câu | Thông tin (mô hình, máy, chip, hàng int8, run, người tạo, giờ, chạy lại từ lượt nào) · Thao tác: huỷ; chạy lại từ bước hỏng |
 | Một job (`/jobs/[id]`) | Nhật ký · Số đo | Kết quả, lệnh và tham số; chuỗi chứa nó và bước thứ mấy |
 | Một phiên bản dữ liệu (`/datasets/[id]`) | Các vai, nút Dựng · Dùng để học: Lệnh và từng câu đánh thức có mẫu trong dataset, mỗi dòng bật tắt được kèm số mẫu nó góp (§10.9) · Các lần dựng · Bản thu | Chi tiết · Thao tác: phiên bản mới, tải manifest |
@@ -7629,10 +7640,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | Thiết bị | việc treo: board chờ nhận (`ADMIN`, `ENGINEER`), bấm là lọc "Chờ nhận"; thẻ Bản mới nhất (`ADMIN`, `ENGINEER`, §10.10): bản mới nhất của mỗi chip và board, số board chạy bản cũ hơn, đang cập nhật, offline, ghi chú, nút Cập nhật cả đội (N); board offline, lâu nhất trước, vài dòng đầu, bấm mở board |
 | Nhật ký | không có cột phải (chủ repo 04/12): lưới lấy cả bề ngang; `ADMIN`, `ENGINEER` có nút Đóng gói ghi chú ở đầu trang (§10.9); tổng của tập đang lọc nằm ở dòng trên lưới cạnh nút Chọn, số từng board nằm trong bộ lọc Board, board còn ảnh chưa gửi bù là một dòng nhắc trên lưới chỉ khi có |
 | Một board | thẻ Thông tin; thẻ Thao tác: lệnh nhanh, rồi các việc quản lý |
-| Thu mẫu · Việc thu | điều cần biết: ba bước thu; việc treo: số mẫu chờ người nghe, dẫn tới Chờ duyệt |
-| Thu mẫu · Chờ duyệt | điều cần biết: ngưỡng `accept_cer`, `reject_cer` đang dùng |
+| Thu mẫu · Việc thu, Mẫu, Câu cần thu; Giao thu | không có |
 | Thu mẫu · Người thu | tổng của tập đang lọc: số người theo giọng nam, nữ và theo vùng, để biết thiếu giọng nào |
-| Câu và lệnh · Bộ lệnh | board đang dùng bộ đang chọn; công cụ: xuất khuôn `command_set`; điều cần biết: luật trùng chữ |
+| Lệnh và giọng | không có ở ba danh sách; trang một bộ: board đang dùng và Quản lý |
 | Huấn luyện · Job | job đang chạy và hàng chờ theo GPU, CPU; điều cần biết: `worker` vắng |
 | Dữ liệu, Model, Phát hành, Thông báo, Hệ thống | không có |
 
@@ -7870,7 +7880,7 @@ Phần board ở §3.22, lý do ở ADR-0055. Bốn phân hệ của `api`: `com
 
 **Bộ.** Một `CommandSet` thuộc một loại: `COMMANDS` là các lệnh làm ngay (§10.6), `ACTIVITIES` là tới 12 loại việc, không trộn, không đổi loại về sau (chủ
 repo 17/12: "1 lúc 1 cái thôi"). Mỗi board dùng một bộ; gửi bộ khác là thay hẳn. Vì thế mọi thứ đã có của bộ lệnh dùng được cho việc: mặc định của một dự án,
-gửi nhiều board một lúc, board chưa có bản mới, và nhập câu sang Câu cần dạy để giao thu, gồm câu gọi của từng việc và các cách nói trong lượt (`words`). Hệ mới
+gửi nhiều board một lúc, board chưa có bản mới, và câu để giao thu, gồm câu gọi của từng việc và các cách nói trong lượt (`words`, §10.7). Hệ mới
 có sẵn bộ "Nhật ký" với "Việc khác".
 
 **Loại việc.** Trang Loại việc (`ADMIN`, `ENGINEER`) liệt kê, thêm, sửa, xoá. Một loại việc có tên, câu gọi, danh sách hành động thêm bớt và đổi thứ tự được
@@ -7886,20 +7896,37 @@ chưa thấy vật. Ghi chú có lời mời.
   hay than. Câu chỉ gồm chữ và `, . ? !`; số viết bằng chữ, vì máy nghe lại so từng chữ.
 - Xoá một loại việc không xoá nhật ký: lượt cũ giữ tên và luật của lúc ấy.
 
-**Gửi xuống board.** Hộp Gửi của một bộ liệt kê board, và với bộ việc thì soát từng board trước khi bấm:
+**Gửi xuống board: một lần, cả bộ, đủ giọng** (chủ repo 17/12: "phải đợi giọng chứ nếu k board nói chim gì, gửi trong 1 lượt"). Thêm, sửa, xoá một
+lệnh hay một việc chỉ đổi bộ trên máy chủ; board đổi khi người bấm gửi, và đổi cả bộ một lúc, không lúc nào nửa cũ nửa mới hay thiếu giọng:
+
+| Bước | Ai | Web ghi ở board ấy |
+|---|---|---|
+| Bấm gửi mà còn câu chưa có giọng | `api` giữ lần gửi (`Device.setQueuedAt`), container đọc nốt; câu cuối xong thì tự gửi | Chờ đọc giọng |
+| Bộ đủ giọng: đăng retained lên `down/commands`, `down/activities` | `api` | Đã gửi; board offline thì nhận khi nối lại |
+| Board tải các câu còn thiếu về thẻ, vẫn chạy bộ cũ | `svc_voice`, `nhan_task` (§3.22) | Đang tải giọng 12/33 (`heartbeat.clips`) |
+| Đủ câu cuối: đổi sang bộ mới trong một nhịp, ghi flash, xoá giọng không còn dùng | `nhan_task` | Đang dùng |
+
+- Câu đọc ba lần không được (`FAILED`) giữ lần gửi lại: web chỉ đúng câu ấy để sửa chữ, sửa xong đọc được thì lần gửi tự đi. Gửi bộ khác cho board thì
+  lần gửi đang giữ bị thay. Hệ không cấu hình máy đọc giọng (`VOICE_WORKER_TOKEN` trống) thì gửi ngay, và board bíp.
+- Câu đọc lại (Đọc lại ở trang Giọng) có bản mới thì `api` tự gửi lại cho đúng các board đang có bản mới nhất của bộ; board chưa có bản mới thì chờ người
+  bấm.
+- Trạng thái một board với bộ của nó: **chưa có bản mới** (bộ đã sửa sau lần gửi), **chờ đọc giọng**, **đã gửi** (số bản trong `heartbeat` chưa khớp),
+  **đang dùng**, hay **từ chối** kèm lý do.
+
+Hộp Gửi mở từ một bộ thì chọn board, mở từ một hay nhiều board thì chọn bộ; cả hai soát trước khi bấm (`POST /command-sets/:id/check`), mỗi board một dòng
+nói nó đang dùng bộ nào và gửi xong sẽ ra sao. Board không nhận được thì mờ kèm lý do ngay lúc mở hộp, không phải tick rồi mới biết; board đã có bản mới
+nhất thì nói thế; chọn sẵn board đang dùng bộ mà còn bản cũ. Bấm gửi xong hộp ở lại, mỗi board hiện đang ở bước nào của bảng trên cho tới Đang dùng.
 
 | Soát | Thiếu thì |
 |---|---|
 | Firmware có tính năng `activities` | không gửi được cho board ấy (`FEATURE_MISSING`), dẫn tới cập nhật firmware |
 | Model nhận ra mọi vật của bộ | vẫn gửi được; ghi tên vật thiếu và việc nào sẽ nhận ảnh bất kỳ, kèm bản model có đủ vật nếu đã phát hành |
 | Có thẻ nhớ (`heartbeat.sd`) | vẫn gửi được; board chỉ bíp và không ghi được lời |
-| Giọng của bộ đã đọc xong | vẫn gửi được; câu thiếu thì bíp, và khi câu cuối có giọng thì `api` tự gửi lại |
+| Giọng của bộ đã đọc xong | vẫn bấm được; lần gửi chờ tới khi đủ giọng |
 
 `api` dựng `activity_set` từ các việc của bộ rồi đăng retained, ghi `ActivitySend`, nhớ ở `Device` số bản, lúc gửi và dấu của bộ; gửi bộ lệnh thì xoá các việc
-trên board bằng một `activity_set` rỗng. Trạng thái một board với bộ của nó: **chưa có bản mới** (bộ đã sửa sau lần gửi), **chờ board nhận** (đã gửi, số bản
-trong `heartbeat` chưa khớp), **đang dùng**, hay **từ chối** kèm lý do. Câu cuối của một bộ có giọng thì `api` gửi lại cho đúng các board đang có bản mới nhất
-của bộ ấy; board chưa có bản mới thì chờ người bấm. Trang một board có thẻ Việc: các câu gọi, vật model không biết, giọng đã có trên tổng số, và bắt đầu một
-việc từ web (`START_ACTIVITY`).
+trên board bằng một `activity_set` rỗng. Trang một loại việc vừa lưu mà có board đang dùng nó thì hiện ngay số board ấy và nút gửi bản mới. Trang một board có
+thẻ Board đang nghe: bộ đang dùng và bước của lần gửi, các câu gọi, vật model không biết, và bắt đầu một việc từ web (`START_ACTIVITY`).
 
 **Lượt làm việc.** Bản ghi có khối `entry` thì `captures` tìm hay tạo `JournalEntry` của khoá ấy trong cùng giao dịch, lấy tên và luật từ `ActivitySend` của
 `version`; các lần chụp tới theo thứ tự nào cũng được, kể cả bản gửi bù. `end` của một lần chụp đóng lượt. Hành động không có ảnh đạt hay không có lời ghi
@@ -7936,11 +7963,10 @@ gắn. Bỏ gắn được; lần chụp của lượt board dẫn thì không, 
   kế; không bản nào đúng thì chữ ấy hiện cạnh câu cho người sửa. `asr` đang tắt thì `DEPENDENCY_DOWN`, container chờ rồi nộp lại. Số của các phép kiểm nằm
   ở `voice/speech.yaml`, kết quả đo ở `docs/measurements/voice.md`.
 - WAV 16 kHz, 16 bit, một kênh, tối đa 256 KiB; sai khuôn thì `VOICE_CLIP_INVALID`.
-- **Thêm, sửa, xoá giọng** (chủ repo 17/12: "thêm xóa sửa voice ở trên server và dưới board"). Giọng là tab của mục Câu và lệnh, cạnh Bộ lệnh: Bộ lệnh là
-  câu máy nghe, Giọng là câu máy nói. Trang liệt kê mọi câu theo nơi dùng (câu chung, từng loại việc, từng bộ lệnh): chữ, trạng thái, nghe thử; mỗi câu sửa chữ được, **Đọc lại** lấy bản khác khi chữ đúng mà nghe chưa ưng (seed khác hẳn các lần trước, bản cũ dùng tới khi
-  có bản mới), và **Về câu gốc** xoá câu tự viết. Thêm hay xoá một việc, một ảnh, một vật thì các câu của nó tự thêm, tự mất. Bộ đang ở board đổi theo khi
-  được gửi lại: board tải câu mới, thay câu đã sửa, xoá file không câu nào cần. `heartbeat.clips` báo board đang giữ bao nhiêu trên tổng số câu của bộ, và
-  web hiện số ấy ở thẻ Loại việc của board và ở danh sách gửi.
+- **Thêm, sửa, xoá giọng** (chủ repo 17/12: "thêm xóa sửa voice ở trên server và dưới board"). Giọng là tab của mục Lệnh và giọng (§10.12), cạnh Bộ lệnh: Bộ lệnh là
+  câu máy nghe, Giọng là câu máy nói. Mỗi câu sửa chữ được ngay ở đó, ở trang việc hay trang bộ lệnh của nó; **Đọc lại** lấy bản khác khi chữ đúng mà nghe
+  chưa ưng (seed khác hẳn các lần trước, bản cũ dùng tới khi có bản mới), và **Về câu gốc** xoá câu tự viết. Thêm hay xoá một việc, một ảnh, một vật thì các
+  câu của nó tự thêm, tự mất. Board đổi theo khi bộ được gửi lại, cả bộ một lần: tải câu mới, đổi, rồi xoá file không câu nào cần (§3.22).
 - **Câu đáp của lệnh** đi cùng đường: mỗi lệnh có thể có một câu máy đáp, viết bằng chữ ở trang Bộ lệnh ("Đã bật đèn."). Bộ lệnh gửi xuống mang mã câu
   bên cạnh mỗi lệnh; board hiểu lệnh nào có câu trên thẻ thì đọc câu ấy thay hai tiếng bíp, chưa có thì bíp như cũ.
 - `voices` trả khúc cho board đã nhận (`ACTIVE`), chỉ câu nằm trong bộ việc hay bộ lệnh gửi cho chính board ấy. File mất khỏi MinIO thì câu về `PENDING`.
