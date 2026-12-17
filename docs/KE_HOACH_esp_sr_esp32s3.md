@@ -3559,46 +3559,52 @@ của repo, đủ `compounds.count_min` lần và có thông tin tương hỗ ch
 
 ### 3.22 Ghi nhật ký theo loại việc
 
-Chủ repo 17/12: mỗi việc ngoài ruộng có luật riêng. Nói "vừng ơi, bón phân" thì máy vào việc bón phân và đòi chụp bao phân; ảnh mờ, tối, cắt mép hay
-chưa có bao thì nói ngay để chụp lại; ảnh đạt thì mời ghi chú, rồi báo đã ghi xong (ADR-0055). Hai tầng: **việc**, và **các hành động** của việc ấy theo
-thứ tự, mỗi hành động là chụp một ảnh hay nói một lời ghi chú. "Việc khác" có sẵn cho việc không lường trước: ảnh gì cũng được, bỏ qua lúc nào cũng được,
-rồi một lời nói việc vừa làm. Luật sửa trên web rồi gửi xuống (§10.17), board chỉ làm
-theo, và mất mạng vẫn làm được. `svc_journal` giữ luật và dẫn lượt; số của mục này ở `contracts/journal.yaml`.
+Chủ repo 17/12: mỗi loại việc có luật riêng. Nói "vừng ơi, bón phân" thì máy vào việc bón phân và đòi chụp bao phân; ảnh mờ, tối, cắt mép hay chưa có
+bao thì nói ngay để chụp lại; ảnh đạt thì mời ghi chú, rồi báo đã ghi xong (ADR-0055). Hai tầng: **việc**, và **các hành động** của việc ấy theo thứ tự,
+mỗi hành động là chụp một ảnh hay nói một lời ghi chú. "Việc khác" có sẵn cho việc không lường trước: ảnh gì cũng được, bỏ qua lúc nào cũng được, rồi một
+lời nói việc vừa làm. Luật sửa trên web rồi gửi xuống (§10.17), board chỉ làm theo, và mất mạng vẫn làm được. `svc_journal` giữ luật và dẫn lượt; số của
+mục này ở `contracts/journal.yaml`.
+
+**Một lúc một thứ** (chủ repo 17/12). Board nghe các lệnh của `down/commands`, hoặc các việc của `down/activities`, không bao giờ cả hai. Bộ việc quyết:
+giữ được ít nhất một việc thì chỉ nghe câu gọi các việc, không giữ việc nào thì nghe bộ lệnh. Bộ lệnh vẫn nằm ở flash trong lúc board nghe việc, nên hai gói
+tới trước sau thế nào cũng ra một kết quả, và không có lúc nào board không nghe gì.
 
 | | Chốt |
 |---|---|
 | Loại việc | `activity_set` trên `down/activities`, retained: tới 12 việc, mỗi việc một câu gọi, một tới năm hành động (`PHOTO`, `NOTE`), và mã các câu máy nói. Chữ JSON nằm ở `/lfs/cmd/act.json`, bản đã đọc ở PSRAM |
-| Câu gọi | vào cùng từ điển với bộ lệnh, nối sau các lệnh (`svc_listen_set_phrases`), tổng tối đa 64. Mã trùng một lệnh, chữ `lang_vi` không đọc được hay quá 64 thì cả bộ bị từ chối bằng `ERROR ACTIVITIES_INVALID`, bộ cũ giữ nguyên |
-| Ảnh đạt | phép kiểm của §3.19 với hai điểm riêng: chỉ khung của vật luật đòi mới tính, nên `NOTHING` là không thấy vật ấy; và chỉ những lý do luật bật mới tính. Luật không đòi vật thì còn tối, chói, mờ |
-| Vật model không biết | lúc nhận bộ việc và mỗi lần khởi động, tên không có trong ảnh `vision_0` bị bỏ khỏi luật và ghi log; bước không còn vật nào thì chấm như luật không đòi vật. Đổi model vì thế không bao giờ bắt chụp mãi |
+| Nhận bộ việc | `nhan_task` đổi khi không câu nào dở và không lượt nào chạy. `lang_vi` phải đọc được mọi câu gọi, không thì cả bộ bị từ chối bằng `ERROR ACTIVITIES_INVALID` kèm mã việc, bộ cũ giữ nguyên. Đổi xong, như khi đổi bộ lệnh, board gửi `heartbeat` ngay, mang `commandsVersion` và `activitiesVersion` đang giữ: web biết board đã dùng, không chỉ là đã gửi |
+| Ảnh đạt | phép kiểm của §3.19 với hai điểm riêng: chỉ khung của vật hành động đòi mới tính, nên `NOTHING` là không thấy vật ấy, và vật to nhất trong số đó là vật bị chấm quá xa hay cắt mép; và chỉ những lý do hành động bật mới tính. Hành động không đòi vật thì còn tối, chói, chưa rõ nét. `detect` không chạy được thì cũng chấm như không đòi vật |
+| Vật model không biết | lúc nhận bộ việc và mỗi lần khởi động, tên không có trong ảnh `vision_0` bị bỏ khỏi luật và ghi log; hành động không còn vật nào thì chấm như không đòi vật. Đổi model luôn khởi động lại board, nên không model nào bắt người ta chụp mãi; web báo trước khi gửi (§10.17) |
 
 **Một lượt làm việc.** Máy trạng thái thuần ở `svc_journal/flow.h`, có test máy tính; `dieu_task` chạy nó.
 
 | Trạng thái | Vào khi | Máy nói | Nhận | Ra |
 |---|---|---|---|---|
-| Đòi ảnh | tới một hành động chụp: lúc nghe câu gọi hay `START_ACTIVITY` từ web, hay khi hành động trước đã xong | câu vào việc (chỉ lúc vào lượt), rồi câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web | có lời chụp thì sang Chụp; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
+| Đòi ảnh | tới một hành động chụp: lúc nghe câu gọi hay `START_ACTIVITY` từ web, hay khi hành động trước đã xong | câu vào việc (chỉ lúc vào lượt), rồi câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web; chưa chụp gì thì cả câu gọi của một việc khác | có lời chụp thì sang Chụp; tên việc khác thì vào lại từ đầu với việc ấy; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
 | Chụp | có lời chụp; camera đang bận thì lời ấy chờ camera rảnh | hai tiếng bíp của lệnh | — | đạt: "Ảnh đạt rồi." rồi hành động kế, hết thì Đóng; chưa đạt: câu của lý do đầu tiên theo thứ tự luật rồi về Đòi ảnh; camera hỏng: tiếng trầm rồi về Đòi ảnh |
-| Ghi chú | tới một hành động ghi chú | câu mời ghi chú, rồi một tiếng bíp | lời ghi chú, cùng số của §3.19: 5 s không nói, hay 2,5 s sau lời | hành động kế, hết thì Đóng, `DONE` |
+| Ghi chú | tới một hành động ghi chú | câu mời ghi chú, rồi một tiếng bíp | lời ghi chú, cùng số của §3.19: 5 s không nói, hay 2,5 s sau lời | hành động kế, hết thì Đóng, `DONE`. Board không có thẻ thì không ghi được lời: tiếng trầm rồi hành động kế |
 | Đóng | như trên, hay "dừng lại" (`STOPPED`) | đã ghi xong, đã dừng, hay chưa ghi xong | — | về `NGHE` |
 
+- **Nghe nhầm việc.** Máy luôn đọc tên việc khi vào lượt. Sai thì nói tên việc đúng là đổi ngay, vì trước ảnh đầu từ điển của lượt có cả câu gọi các việc;
+  hay nói "dừng lại". Lượt chưa chụp gì thì không để lại gì. Ghi xong mới biết sai thì đổi việc trên web (§10.17).
 - **Bỏ qua.** Sau `skipAfter` lần chưa đạt của một ảnh, máy nói thêm cách bỏ qua, và từ lúc ấy "bỏ qua" mới có tác dụng; `skipAfter` 0 thì bỏ qua lúc nào
   cũng được, không có khoá ấy thì không bao giờ. Hành động bỏ qua không có ảnh đạt, và web ghi nó là còn thiếu. Lý do ở ADR-0055: `detect` sót vật thật.
 - **Nghe trong lượt.** Cả lượt là một `LENH` không hết giờ (§5.4) với một từ điển nhỏ riêng, ba ý, mỗi ý vài cách nói (`words`), dựng vào bảng dự
-  phòng của `svc_listen` lúc vào lượt; hết lượt thì bộ lệnh trở lại. Không cần gọi từ đánh thức lại; ai vẫn gọi thì mốc cửa sổ dời như trong `LENH`
+  phòng của `svc_listen` lúc vào lượt; hết lượt thì từ điển cũ trở lại. Không cần gọi từ đánh thức lại; ai vẫn gọi thì mốc cửa sổ dời như trong `LENH`
   thường. Ý chụp nhận với ngưỡng rộng `words.shoot_reject_permille` và không đòi khoảng cách, vì các cách nói chụp giống nhau và chụp thừa không hại gì;
-  hai ý kia giữ ngưỡng của board. Câu không hiểu không phát tiếng báo. Kiểm người nói (§3.17) không chạy cho ba ý ấy. Bộ lệnh hay bộ việc tới giữa
-  lượt thì chờ hết lượt.
+  hai ý kia và câu gọi các việc giữ ngưỡng của board. Câu không hiểu không phát tiếng báo. Kiểm người nói (§3.17) không chạy trong lượt. Bộ lệnh hay bộ
+  việc tới giữa lượt thì chờ hết lượt.
 - **Giọng.** Mỗi đoạn là một WAV 16 kHz, 16 bit, một kênh trên thẻ: `VOX/<8 số hex>.WAV`, tên là tám chữ số hex đầu của sha256 của chính file. Một đoạn đọc
   trọn một lời có dấu câu, và board chỉ nối hai đoạn ở chỗ hết câu ("Ảnh đạt rồi." rồi "Mời bạn nói ghi chú."), nên một lời nói ra liền mạch mà không phải
   sinh mọi cách ghép; bỏ qua hay nhắc lại thì chỉ phát câu mời, không phát "Ảnh đạt rồi.". Mọi đoạn cùng độ to, cùng khoảng lặng đầu và cuối (§10.17).
-  `svc_voice` chạy trong `nhin_task` lúc rảnh, sau `svc_outbox`: so các mã bộ việc cần với thư mục `VOX`, xin khúc còn thiếu đầu tiên bằng `up/clip_ask`,
-  nhận `down/clip` theo khuôn khúc của §3.19, kiểm crc32 rồi nối vào file; file dở thì xin tiếp từ chỗ dở, mã không ai cần nữa thì xoá file. Số đã có trên tổng số
-  nằm ở `heartbeat.clips`. `svc_speak`
-  mở file một lần cho cả đoạn và đọc trước ít nhất một khúc, nên thẻ chậm một nhịp không làm tiếng đứt. Đoạn chưa có trên thẻ thì phát tiếng bíp cùng nghĩa
-  (§3.19), nên thiếu giọng không làm hỏng lượt.
-- **Bản ghi.** Mỗi ảnh, đạt hay không, và lời ghi chú là một lần chụp như §3.19, loại `JOURNAL`, bản ghi thêm khối `entry`: mã việc, `version` của bộ
-  việc, `startedMs` là uptime lúc vào lượt, `step` là hành động thứ mấy, lần thứ mấy, và `end` ở lần chụp đóng lượt. Khoá của lượt là `deviceId`, `boot`, `startedMs`. Lượt đóng
-  mà không lần chụp nào mang `end` được (bỏ qua, dừng, hết giờ) thì gửi một bản ghi không ảnh không tiếng; lượt chưa chụp gì thì không gửi gì.
+  `svc_voice` chạy trong `nhin_task` lúc rảnh, sau `svc_outbox`: so các mã bộ lệnh và bộ việc cần với thư mục `VOX`, xin khúc còn thiếu đầu tiên bằng
+  `up/clip_ask`, nhận `down/clip` theo khuôn khúc của §3.19, kiểm crc32 rồi nối vào file; file dở thì xin tiếp từ chỗ dở, mã không ai cần nữa thì xoá file.
+  Số đã có trên tổng số nằm ở `heartbeat.clips`. `svc_speak` mở file một lần cho cả đoạn và đọc trước ít nhất một khúc, nên thẻ chậm một nhịp không làm
+  tiếng đứt. Đoạn chưa có trên thẻ, hay board không có thẻ, thì phát tiếng bíp cùng nghĩa (§3.19), nên thiếu giọng không làm hỏng lượt.
+- **Bản ghi.** Mỗi ảnh, đạt hay không, và mỗi lời ghi chú là một lần chụp như §3.19, loại `JOURNAL`, bản ghi thêm khối `entry`: mã việc, `version` của bộ
+  việc, `startedMs` là uptime lúc vào lượt, `step` là hành động thứ mấy, lần thứ mấy, và `end` ở lần chụp đóng lượt. Khoá của lượt là `deviceId`, `boot`,
+  `startedMs`. Lượt đóng mà không lần chụp nào mang `end` được (bỏ qua, dừng, hết giờ) thì gửi một bản ghi không ảnh không tiếng; lượt chưa chụp gì thì
+  không gửi gì.
 - **Ghi trước, gửi sau.** Ảnh trong lượt chỉ ghi thẻ, theo khúc 16 KB để câu nói đang phát không hụt; `svc_outbox` gửi khi `nhin_task` rảnh, và một lời
   chụp mới chen được ngay. Không có thẻ thì gửi thẳng như "chụp ảnh".
 - **Nút.** Nút của board (§2.2) bấm ngắn: trong lượt là lời chụp, ngoài lượt là "chụp ảnh". Giữ `button.long_ms`: trong lượt là "dừng lại", ngoài lượt
@@ -3607,6 +3613,7 @@ theo, và mất mạng vẫn làm được. `svc_journal` giữ luật và dẫn
   repo 17/12); tai nghe chưa nối thì chỉ còn nút chụp và màn hình.
 
 ---
+
 ## 4. Cấu trúc repo
 
 ### 4.1 Tổng thể
@@ -6241,7 +6248,7 @@ của board qua `down/sample_result`.
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
 | `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `RUN`, `UNKNOWN`; `RUN` là giờ suy từ một lần chụp có giờ cùng lượt khởi động: giờ của nó cộng chênh `uptimeMs`, ưu tiên lần có `BOARD`), `listedAt` (giờ chụp; không rõ thì cả lượt xếp ngay trước lần chụp có giờ sớm nhất của một lượt sau, giữ chênh `uptimeMs` trong lượt; chưa có lượt sau có giờ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú và `transcript` có mốc giây của nó (§10.8), cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `visionVersion` (phiên bản ảnh thị giác đã nhận diện: đổi ảnh thị giác luôn khởi động lại board, nên gửi trong cùng lượt khởi động thì là phiên bản board đang báo, gửi bù từ lượt sau thì lấy của một lần chụp khác cùng lượt, không có thì null; `detect` không chạy thì null; lần chụp có trước cột này mang `vis-238be802`, ảnh duy nhất board C chạy từ khi có lần chụp, vì dòng `detect` của `models.lock.json` không đổi từ 03/12; chủ repo 08/12), `sensors` của bản ghi và vị trí lúc chụp (từ `place` khi có, không thì `gps`; gặp điểm đóng của lần đứng chứa lúc chụp mà độ chắc tốt hơn thì đặt lại về điểm ấy, §3.20), `placeAccuracyDm`, `quality` của bản ghi (đạt hay không, lý do, số đo; null khi ảnh không được chấm hay lần chụp có trước khoá ấy) | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi hàng `transcribe` xong |
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; toạ độ trong ảnh `width` × `height` của lần chụp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
-| `Activity`, `ActivityAction` | loại việc: `key` (mã câu gọi trên board, duy nhất), tên, câu gọi, bật hay tắt; mỗi hành động: thứ tự, loại (`PHOTO`, `NOTE`), các vật phải thấy, các lý do được chấm, số lần trước khi cho bỏ qua; câu vào việc, câu mời của từng hành động, câu thiếu vật, câu báo xong, trống là dựng từ khuôn | luật của nhật ký theo loại việc (§3.22, §10.17) |
+| `Activity`, `ActivityAction` | loại việc: `key` (mã câu gọi trên board, duy nhất), tên, câu gọi; mỗi hành động: thứ tự, loại (`PHOTO`, `NOTE`), các vật phải thấy, các lý do được chấm, số lần trước khi cho bỏ qua; câu vào việc, câu mời của từng hành động, câu thiếu vật, câu báo xong, trống là dựng từ khuôn | luật của nhật ký theo loại việc (§3.22, §10.17) |
 | `JournalLine` | `key` của `journal.yaml`, chữ | câu chung nào người ta đã sửa; câu chưa sửa lấy từ `contracts/` |
 | `JournalEntry` | `deviceId`, `boot`, `startedMs` (duy nhất cùng nhau, trống khi người gắn tay), `activityId` (trống khi loại việc đã xoá), tên và luật lúc ấy, trạng thái (`OPEN`, `DONE`, `STOPPED`, `TIMEOUT`), bắt đầu lúc, chủ lúc ấy; `Capture` mang `entryId`, `step`, `attempt` | một lượt làm việc và các lần chụp của nó (§10.17) |
 | `ActivitySend` | `deviceId`, `version`, bộ việc đã gửi, tên và luật của từng việc lúc ấy, lúc gửi, người gửi | luật mà một bản ghi theo, tra bằng `version` của nó |
@@ -6251,7 +6258,7 @@ của board qua `down/sample_result`.
 | `TrackPoint` | `deviceId`, `ownerId`, giờ, `latE7`, `lonE7`, `accuracyDm`, `altDm`, `motion`, `steps`, loại `POINT` hay `STOP`, nguồn vị trí, cờ đang đi, điểm đóng một lần đứng thì thêm `stillFrom`, `stillTo` | mỗi bản ghi của file vết đi `TRK` (§3.20), khoá (`deviceId`, giờ, loại) nên gửi bù không nhân đôi; phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `BoardFile` | `deviceId`, `boot`, `fileSeq`, `kind` (`TRACK`, `NAV`), cỡ, `sha256`, khoá đối tượng ở bucket `boardfiles`, giờ nhận | mỗi file đã đóng trên thẻ gửi qua `up/file` (§3.20); khoá (`deviceId`, `boot`, `fileSeq`, `kind`) |
 | `Phrase` | chữ, loại (`WAKE`, `WAKE_NEAR`, `COMMAND`), `commandId` (lệnh của bộ lệnh, chỉ với `COMMAND`), `wakeId` (câu `WAKE` mà câu `WAKE_NEAR` gần giống: bắt buộc với `WAKE_NEAR`, trống với loại khác, CSDL chặn), còn dùng hay đã tắt | CSDL câu cần dạy; `WAKE_NEAR` là câu nghe gần giống **một** câu đánh thức mà board không được thức (như "mừng ơi", "vừng", "ơi" của "vừng ơi"), mẫu âm khó của `wake` khi học đúng từ ấy (§3.11; chủ repo 08/12: câu gần giống không móc vào từ nào thì thêm từ mới là lẫn, lọc không được); câu đã có mẫu thì chỉ tắt, không xoá, để mẫu giữ nhãn. Đơn vị `lang_vi` của câu tính lúc dựng dữ liệu (§10.9), không lưu ở đây |
-| `CommandSet`, `CommandSetItem` | tên (duy nhất), ghi chú, sửa lúc; mỗi lệnh: thứ tự, `commandId`, chữ, `response` | một bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3); bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
+| `CommandSet`, `CommandSetItem`, `CommandSetActivity` | tên (duy nhất), loại (`COMMANDS`, `ACTIVITIES`), ghi chú, sửa lúc; bộ lệnh: mỗi lệnh có thứ tự, `commandId`, chữ, `response`, câu đáp tự viết `reply`; bộ việc: các `Activity` của nó | thứ một board nghe, một bộ một loại, một board một bộ (§10.17). Bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3), bộ việc theo khuôn `activity_set`, gửi `down/activities`; bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
 | `Speaker`, `Consent` | người nói: mã `spk_` và 3–5 chữ số (`spk_007`, rồi `spk_1000` sau `spk_999`) cấp theo thứ tự từ sequence, không dùng lại; tên thật; giọng nam hay nữ (`MALE`, `FEMALE`); vùng giọng (`BAC`, `TRUNG`, `NAM`); năm sinh và ghi chú; ba trường giọng và năm sinh không bắt buộc với người thêm trên web, có đủ với người dùng chủ board thêm ở trang board (§10.7); lúc xoá giọng. Phiếu: các mục đích (`TRAINING` học, `EVALUATION` thử, `SPEAKER_ID` nhận người nói), phạm vi bằng lời (phiếu người dùng của board tích lúc được thêm ở trang board mang `BOARD_PAGE`, hệ web và trang board hiện cùng một câu), ngày ký, ngày hết hạn (không bắt buộc), lúc rút, người ghi (chủ board với phiếu tích ở trang board). Người nói của một board (§3.17) là roster board báo, ở `DeviceSnapshot` | không có phiếu `TRAINING` hay `EVALUATION` còn hiệu lực (chưa rút, chưa hết hạn) thì không mở được phiên thu và không lưu được mẫu (§1.4); riêng tiếng lệnh lúc học giọng đi theo phiếu của cả nhà (§10.14). Xoá giọng (`ADMIN`) xoá mọi `Sample` và mọi tệp dưới `<spk_NNN>/` của bucket `samples`, rút mọi phiếu, xoá tên; mã giữ lại để không cấp cho người khác |
 | `BoardWork` | board, các câu, các câu gần giống (`nearIds`), các kiểu đọc, số lần mỗi câu mỗi kiểu, người giao, lúc giao, lúc đóng, người đóng | việc thu của một board do trang Giao thu tạo (§10.7); mỗi board tối đa một việc đang mở, việc mới thay việc cũ; đổi chủ đóng nó |
 | `DeviceRecorder` | board, người nói, người thêm (chủ board khi thêm ở Cài đặt của trang board), lúc thêm | người thu của một board (§10.7); đổi chủ xoá |
@@ -7839,46 +7846,72 @@ Backlog chi tiết là epic E16 của `docs/TASKS.md`.
 
 ### 10.17 Nhật ký theo loại việc và giọng của board
 
-Phần board ở §3.22, lý do ở ADR-0055. Hai phân hệ của `api`: `activities` giữ luật, gửi xuống board, gom lần chụp thành lượt; `voices` giữ giọng.
+Phần board ở §3.22, lý do ở ADR-0055. Ba phân hệ của `api`: `commands` giữ các bộ và gửi xuống board; `activities` giữ loại việc, dựng bộ việc, gom lần
+chụp thành lượt; `voices` giữ giọng. Cả đường đi, mỗi bước một nơi lo và một cách hỏng thấy được:
 
-**Loại việc.** Trang Loại việc (`ADMIN`, `ENGINEER`) liệt kê, thêm, sửa, tắt, xoá. Một loại việc có tên, câu gọi và danh sách hành động, thêm bớt và đổi
-thứ tự được (chủ repo 17/12: "note việc và note hành động cho việc đấy"). Hành động là Chụp ảnh hay Ghi chú. Chụp ảnh có các vật phải thấy (một vật bất kỳ
-trong đó là đủ, để trống là ảnh gì cũng được), các lỗi được chấm (tối, chói, chưa rõ nét, quá xa, cắt mép), số lần chưa đạt trước khi cho bỏ qua, và hai
-câu máy nói: lời mời, và lời báo chưa thấy vật. Ghi chú có lời mời. Hệ mới có sẵn "Việc khác", sửa và xoá được như mọi việc.
-- Danh sách vật để chọn là tên lớp của các ảnh thị giác đang nằm trên các board có camera (`release-image` đọc từ header), kèm nhãn tiếng Việt của
-  `DetectLabel`; không gõ tay. Vật nào có board không nhận ra thì trang ghi rõ tên board ấy bằng màu lỗi: board ấy sẽ bỏ vật khỏi luật (§3.22).
-- `key` sinh từ tên, không đổi về sau: nó là mã câu gọi trên board và mã việc trong bản ghi. Trùng mã hay trùng câu gọi với việc khác thì từ chối.
+| Bước | Ai | Trục trặc thì |
+|---|---|---|
+| Soạn việc: câu gọi, hành động, vật phải thấy | trang Loại việc | vật chọn từ lớp của model, không gõ tay; hai câu nghe gần giống nhau thì báo lúc gõ |
+| Xếp việc vào một bộ | trang Bộ lệnh, bộ loại Việc | bộ chỉ một loại: lệnh hay việc |
+| Gửi bộ tới board | hộp Gửi, soát từng board | nói đúng thứ còn thiếu: firmware, model nhận vật, thẻ, giọng |
+| Board nhận, đổi sang nghe bộ ấy | `nhan_task` (§3.22) | từ chối cả bộ, giữ bộ cũ, `ERROR` hiện ngay trên web |
+| Board báo bản đang giữ | `heartbeat` | web ghi "chờ board nhận" tới khi số bản khớp |
+| Làm việc, chụp, chấm theo luật | `svc_journal`, `svc_vision` | câu báo lỗi; quá `skipAfter` lần thì cho bỏ qua |
+| Lượt về web | `captures`, `activities` | tới lộn thứ tự hay gửi bù vẫn thành một lượt; nhầm việc thì đổi việc |
+
+**Bộ.** Một `CommandSet` thuộc một loại: `COMMANDS` là các lệnh làm ngay (§10.6), `ACTIVITIES` là tới 12 loại việc, không trộn, không đổi loại về sau (chủ
+repo 17/12: "1 lúc 1 cái thôi"). Mỗi board dùng một bộ; gửi bộ khác là thay hẳn. Vì thế mọi thứ đã có của bộ lệnh dùng được cho việc: mặc định của một dự án,
+gửi nhiều board một lúc, board chưa có bản mới, và nhập câu sang Câu cần dạy để giao thu, gồm câu gọi của từng việc và các cách nói trong lượt (`words`). Hệ mới
+có sẵn bộ "Nhật ký" với "Việc khác".
+
+**Loại việc.** Trang Loại việc (`ADMIN`, `ENGINEER`) liệt kê, thêm, sửa, xoá. Một loại việc có tên, câu gọi, danh sách hành động thêm bớt và đổi thứ tự được
+(chủ repo 17/12: "note việc và note hành động cho việc đấy"), và các bộ có nó. Chụp ảnh có các vật phải thấy (một vật bất kỳ trong đó là đủ, để trống là ảnh
+gì cũng được), các lỗi được chấm (tối, chói, chưa rõ nét, quá xa, cắt mép), số lần chưa đạt trước khi cho bỏ qua, và hai câu máy nói: lời mời, và lời báo
+chưa thấy vật. Ghi chú có lời mời.
+- Vật để chọn là tên lớp của các ảnh thị giác đang nằm trên board có camera (`release-image` đọc từ header), kèm nhãn tiếng Việt của `DetectLabel`. Vật nào
+  có board không nhận ra thì ghi rõ tên board ấy bằng màu lỗi.
+- `key` sinh từ tên, không đổi về sau: nó là mã câu gọi trên board và mã việc trong bản ghi. Trùng tên, trùng mã hay trùng câu gọi với việc khác thì từ chối.
 - Các câu máy nói dựng từ khuôn của `journal.yaml` theo câu gọi và vật: vào việc, mời chụp, chưa thấy vật, mời ghi chú, đã ghi xong. Câu nào người ta viết
-  lại thì dùng câu ấy; không viết thì tên vật đổi là câu đổi theo. Chín câu chung (ảnh đạt, năm lỗi ảnh, cách bỏ qua, đã dừng, chưa xong) sửa ở một thẻ của
-  trang. Câu nào cũng được đưa về chữ chuẩn trước khi lưu: NFC, một dấu cách, viết hoa đầu câu, dấu câu sát chữ trước và cách chữ sau, hết bằng dấu
-  chấm, hỏi hay than. Câu chỉ gồm chữ và `, . ? !`; số viết bằng chữ, vì máy nghe lại so từng chữ.
+  lại thì dùng câu ấy; không viết thì tên vật đổi là câu đổi theo. Chín câu chung (ảnh đạt, năm lỗi ảnh, cách bỏ qua, đã dừng, chưa xong) sửa ở trang Giọng.
+  Câu nào cũng được đưa về chữ chuẩn trước khi lưu: NFC, một dấu cách, viết hoa đầu câu, dấu câu sát chữ trước và cách chữ sau, hết bằng dấu chấm, hỏi
+  hay than. Câu chỉ gồm chữ và `, . ? !`; số viết bằng chữ, vì máy nghe lại so từng chữ.
 - Xoá một loại việc không xoá nhật ký: lượt cũ giữ tên và luật của lúc ấy.
 
-**Gửi xuống board.** Nút Gửi xuống board mở danh sách các board có tính năng `activities` (§10.6), chọn sẵn mọi board chưa có bản mới nhất. `api` dựng một
-`activity_set` từ các việc đang bật, kiểm với bộ lệnh của từng board (mã trùng, quá 64 câu) rồi đăng retained, và ghi `ActivitySend`. `Device` nhớ `version`,
-lúc gửi, dấu của luật và dấu của cả bộ; board từ chối thì `ERROR ACTIVITIES_*` vào `activitiesRefusal` và web hiện ngay. Board có dấu khác dấu hiện tại là
-"chưa có bản mới". Bộ gửi đi khi còn câu chưa có giọng vẫn chạy được; khi câu cuối của nó có giọng, `api` tự gửi lại cho đúng các board mà luật không đổi từ
-lần gửi trước. Trang một board có thẻ Loại việc: bản đang dùng, Gửi lại, và Bắt đầu một việc từ web (`START_ACTIVITY`).
+**Gửi xuống board.** Hộp Gửi của một bộ liệt kê board, và với bộ việc thì soát từng board trước khi bấm:
+
+| Soát | Thiếu thì |
+|---|---|
+| Firmware có tính năng `activities` | không gửi được cho board ấy (`FEATURE_MISSING`), dẫn tới cập nhật firmware |
+| Model nhận ra mọi vật của bộ | vẫn gửi được; ghi tên vật thiếu và việc nào sẽ nhận ảnh bất kỳ, kèm bản model có đủ vật nếu đã phát hành |
+| Có thẻ nhớ (`heartbeat.sd`) | vẫn gửi được; board chỉ bíp và không ghi được lời |
+| Giọng của bộ đã đọc xong | vẫn gửi được; câu thiếu thì bíp, và khi câu cuối có giọng thì `api` tự gửi lại |
+
+`api` dựng `activity_set` từ các việc của bộ rồi đăng retained, ghi `ActivitySend`, nhớ ở `Device` số bản, lúc gửi và dấu của bộ; gửi bộ lệnh thì xoá các việc
+trên board bằng một `activity_set` rỗng. Trạng thái một board với bộ của nó: **chưa có bản mới** (bộ đã sửa sau lần gửi), **chờ board nhận** (đã gửi, số bản
+trong `heartbeat` chưa khớp), **đang dùng**, hay **từ chối** kèm lý do. Câu cuối của một bộ có giọng thì `api` gửi lại cho đúng các board đang có bản mới nhất
+của bộ ấy; board chưa có bản mới thì chờ người bấm. Trang một board có thẻ Việc: các câu gọi, vật model không biết, giọng đã có trên tổng số, và bắt đầu một
+việc từ web (`START_ACTIVITY`).
 
 **Lượt làm việc.** Bản ghi có khối `entry` thì `captures` tìm hay tạo `JournalEntry` của khoá ấy trong cùng giao dịch, lấy tên và luật từ `ActivitySend` của
-`version`; các lần chụp tới theo thứ tự nào cũng được, kể cả bản gửi bù. `end` của một lần chụp đóng lượt. Hành động không có ảnh đạt hay không có lời ghi chú trong
-lượt đã đóng là còn thiếu, và web ghi thế. Bản ghi đóng lượt không ảnh không tiếng thì chỉ đổi trạng thái của lượt, không thành một `Capture`. Ảnh trong lượt không
-bao giờ mở thông báo `CAPTURE_RETAKE`: board đã nói với người chụp.
+`version`; các lần chụp tới theo thứ tự nào cũng được, kể cả bản gửi bù. `end` của một lần chụp đóng lượt. Hành động không có ảnh đạt hay không có lời ghi
+chú trong lượt đã đóng là còn thiếu, và web ghi thế. Bản ghi đóng lượt không ảnh không tiếng thì chỉ đổi trạng thái của lượt, không thành một `Capture`. Ảnh
+trong lượt không bao giờ mở thông báo `CAPTURE_RETAKE`: board đã nói với người chụp.
 
-**Theo việc** là trang chính của Nhật ký: mỗi lượt một thẻ, mới trước, chia theo ngày như lưới ảnh; thẻ có tên việc, giờ, board, từng hành động với
-ảnh đạt hay chữ ghi chú của nó, và cái nào còn thiếu. Lọc theo loại việc, trạng thái, board, ngày; tìm theo tên việc, chữ ghi chú và tên board. Mở một lượt thấy từng hành động với mọi
-lần chụp, khung, lý do chưa đạt, ghi chú có phụ đề, nơi chụp.
+**Theo việc** là trang chính của Nhật ký: mỗi lượt một thẻ, mới trước, chia theo ngày như lưới ảnh; thẻ có tên việc, giờ, board, từng hành động với ảnh đạt
+hay chữ ghi chú của nó, và cái nào còn thiếu. Lọc theo loại việc, trạng thái, board, ngày; tìm theo tên việc, chữ ghi chú và tên board. Mở một lượt thấy
+từng hành động với mọi lần chụp, khung, lý do chưa đạt, ghi chú có phụ đề, nơi chụp. **Đổi việc** sửa cả lượt khi board nghe nhầm tên: ảnh và ghi chú giữ
+nguyên, xếp lại vào hành động của việc đúng theo vật nhìn thấy, mọi vai, `USER` với lượt của mình.
 
 **Gắn việc.** Ảnh chụp ngoài lượt (nút, "chụp ảnh", "ghi nhật ký") chưa có việc: trang Mọi lần chụp lọc được "Chưa gắn việc", chọn nhiều ảnh rồi Gắn việc, mọi
 vai, `USER` với lần chụp của mình. Ảnh của một board gắn cùng lúc thành một lượt. Khi ảnh có vật mà đúng một loại việc đòi, web gợi ý loại ấy; không bao giờ
-tự gắn. Bỏ gắn được; lượt do board dẫn thì không.
+tự gắn. Bỏ gắn được; lần chụp của lượt board dẫn thì không, chỉ đổi việc được cả lượt.
 
 **Giọng của board.** Theo `voices` của face attendance, cùng model, cùng giọng nữ, cùng luật; khác ở chỗ việc phải làm là câu, không phải người.
 
 | Nơi | Việc |
 |---|---|
 | Container `voice/` trên máy có GPU | hỏi `POST /voices/claim`, đọc câu bằng giọng nữ của kiosk, tự kiểm phần nghe được trên sóng âm, nộp WAV hay báo hỏng; rảnh 5 phút thì trả GPU |
-| `voices` của `api` | việc phải làm suy ra từ dữ liệu: mọi câu mà các việc đang bật và các câu chung cần mà chưa có giọng; nghe lại từng bản nộp bằng service `asr` của hệ (§10.8) trước khi nhận; giữ file ở bucket `voices` của MinIO, sổ ở `VoiceClip` |
+| `voices` của `api` | việc phải làm suy ra từ dữ liệu: mọi câu mà các việc nằm trong một bộ, các câu chung và câu đáp của các lệnh cần mà chưa có giọng; nghe lại từng bản nộp bằng service `asr` của hệ (§10.8) trước khi nhận; giữ file ở bucket `voices` của MinIO, sổ ở `VoiceClip` |
 | Board | xin từng khúc của câu còn thiếu qua `up/clip_ask`, giữ ở thẻ (§3.22) |
 
 - Một lần nhận việc có mã và hạn 10 phút; nộp phải mang đúng mã ấy, và câu phải còn được cần. Hỏng ba lần thì câu là `FAILED`, chờ người sửa chữ. Câu không
@@ -7897,7 +7930,7 @@ tự gắn. Bỏ gắn được; lượt do board dẫn thì không.
   được gửi lại: board tải câu mới, thay câu đã sửa, xoá file không câu nào cần. `heartbeat.clips` báo board đang giữ bao nhiêu trên tổng số câu của bộ, và
   web hiện số ấy ở thẻ Loại việc của board và ở danh sách gửi.
 - **Câu đáp của lệnh** đi cùng đường: mỗi lệnh có thể có một câu máy đáp, viết bằng chữ ở trang Bộ lệnh ("Đã bật đèn."). Bộ lệnh gửi xuống mang mã câu
-  bên cạnh mỗi lệnh; board hiểu lệnh nào có câu trên thẻ thì đọc câu ấy thay hai tiếng bíp, chưa có thì bíp như cũ. Thẻ giữ hợp của hai bộ.
+  bên cạnh mỗi lệnh; board hiểu lệnh nào có câu trên thẻ thì đọc câu ấy thay hai tiếng bíp, chưa có thì bíp như cũ.
 - `voices` trả khúc cho board đã nhận (`ACTIVE`), chỉ câu nằm trong bộ việc hay bộ lệnh gửi cho chính board ấy. File mất khỏi MinIO thì câu về `PENDING`.
 - `VOICE_WORKER_TOKEN` so bằng băm trong thời gian không đổi; để trống thì phân hệ tắt và câu mới nằm chờ. Web hiện câu đang chờ, đang đọc, đã có (nghe thử
   qua URL ký), hay không đọc được, và báo khi máy đọc giọng đang tắt.

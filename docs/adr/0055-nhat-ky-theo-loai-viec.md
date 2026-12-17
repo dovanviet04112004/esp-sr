@@ -17,7 +17,7 @@ và báo lỗi bằng giọng, và luật đổi được trên web không cần
 
 | Câu hỏi | Phương án | Được | Mất |
 |---|---|---|---|
-| Ai chấm ảnh theo luật | máy chủ | đổi luật là có ngay, model lớn hơn | ngoài ruộng mất mạng là máy im; mỗi ảnh chờ một vòng mạng |
+| Ai chấm ảnh theo luật | máy chủ | đổi luật là có ngay, model lớn hơn | chỗ làm mất mạng là máy im; mỗi ảnh chờ một vòng mạng |
 | | **board, máy chủ chấm lại** | chạy khi mất mạng, trả lời ngay sau `detect` | luật phải xuống board; vật phải có tên trong model của board |
 | Giọng | ghép mẩu hay mạng trên chip (E12) | nói được câu bất kỳ | chưa có, tốn PSRAM mà board C không còn |
 | | máy chủ gửi từng câu lúc cần | không phải giữ gì | mất mạng là câm |
@@ -26,6 +26,8 @@ và báo lỗi bằng giọng, và luật đổi được trên web không cần
 | | **MQTT, board xin từng khúc** | cùng phiên, cùng vé, cùng quyền `down/#`; board tự quyết nhịp | nhiều vòng hỏi đáp cho một câu |
 | Nghe trong lúc làm việc | gọi "vừng ơi" trước mỗi lời | không đổi gì | ba, bốn lần gọi cho một việc |
 | | **một từ điển nhỏ, nghe mở suốt lượt** | chỉ nói "chụp ảnh" | thêm một chế độ của `svc_listen` |
+| Lệnh và việc trên một board | cả hai cùng lúc | nói được mọi thứ | trùng câu, nghe lẫn, hai gói tin phải tới đúng thứ tự |
+| | **một lúc một thứ** | ít câu nên ít nhầm; một gói tin quyết hết | đang ghi nhật ký thì không bật tắt đèn |
 | Ảnh không đạt | bắt chụp tới khi đạt | nhật ký nào cũng đủ ảnh | `detect` sót gần một phần năm số bao và chai (`measurements/detect.md` §12): người ta kẹt |
 | | **bắt chụp lại, sau vài lần cho bỏ qua, ghi là chưa đạt** | không ai kẹt, vẫn biết mục nào thiếu | có mục thiếu ảnh |
 
@@ -33,6 +35,9 @@ và báo lỗi bằng giọng, và luật đổi được trên web không cần
 
 1. Luật là dữ liệu: bảng `Activity` ở máy chủ, `activity_set` retained xuống board, board chỉ làm theo. Đổi luật là gửi lại. Một việc là một danh sách hành
    động theo thứ tự, mỗi hành động chụp một ảnh hay nói một lời ghi chú, nên việc chỉ ghi chú, việc nhiều ảnh và "Việc khác" là cùng một thứ.
+   Một board nghe một thứ một lúc: bộ lệnh, hay bộ việc (chủ repo 17/12: "1 lúc 1 cái thôi"). Bộ việc quyết, nên không cần hai gói tin tới đúng thứ tự, và bộ
+   lệnh nằm chờ ở flash cho lúc không còn việc nào. Trộn hai thứ vào một từ điển thì lệnh và việc trùng câu, nghe lẫn, và mỗi lần chuyển một câu từ bên này
+   sang bên kia là một lần board phải từ chối.
 2. Board chấm ngay sau `detect` bằng phép kiểm ảnh của §3.19, chỉ với vật và lý do mà luật đòi. Vật mà model trên board không biết thì bỏ khỏi
    luật lúc nhận, nên đổi model không bao giờ làm luật cũ bắt chụp mãi.
 3. Giọng sinh bằng đúng cách, đúng giọng nữ của kiosk face attendance: container có GPU xin câu, đọc, kiểm chỗ ngắt và nhịp, nộp; máy chủ cho service
