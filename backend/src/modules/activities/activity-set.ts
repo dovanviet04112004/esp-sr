@@ -5,7 +5,6 @@ import type { ActivityAction } from "@prisma/client";
 import type { ActivitySetPayload } from "../../common/generated/activity_set.js";
 import type { JournalLineKey } from "../../common/generated/journal.js";
 import { QUALITY_REASONS, type QualityReason } from "../captures/dto/capture.dto.js";
-import { normalised } from "../commands/command-rules.js";
 import { linesOf, type WholeActivity } from "./activity-lines.js";
 
 /** The checks staff tick for a picture; NOTHING comes with asking for an object at all (KEHOACH 3.22). */
@@ -84,23 +83,7 @@ export function ruleOf(activity: WholeActivity): EntryRule {
   return { actions: activity.actions.map(({ kind, objects, checks, skipAfter }) => ({ kind, objects, checks, skipAfter })) };
 }
 
-function digest(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, DIGEST_CHARS);
-}
-
-/** A mark of the whole set, and one of its rules alone, which a clip arriving later leaves as it is. */
-export function marksOf(set: BoardSet): { digest: string; rules: string } {
-  const rules = JSON.stringify(set, (key, value: unknown) => (key === "lines" || key.endsWith("Clip") ? undefined : value));
-  return { digest: digest(JSON.stringify(set)), rules: digest(rules) };
-}
-
-/** Why a board would refuse the set beside its commands: an id or a phrase both use, or more than it can listen for. */
-export function clashOf(set: BoardSet, commands: { commandId: string; text: string }[], phrasesMax: number): string | null {
-  const ids = new Set(commands.map((one) => one.commandId));
-  const texts = new Set(commands.map((one) => normalised(one.text)));
-  const twin = set.activities.find((one) => ids.has(one.id) || texts.has(one.text));
-  if (twin) {
-    return `ACTIVITIES_CLASH:${twin.id}`;
-  }
-  return commands.length + set.activities.length > phrasesMax ? "ACTIVITIES_TOO_MANY" : null;
+/** A mark of a whole set, clips included, that tells one sent from the one it would be now. */
+export function digestOf(set: BoardSet): string {
+  return createHash("sha256").update(JSON.stringify(set)).digest("hex").slice(0, DIGEST_CHARS);
 }

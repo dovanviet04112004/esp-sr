@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
-import { Prisma, type Device, type DeviceSnapshot, type Project, type Release, type User } from "@prisma/client";
+import { Prisma, type CommandSetKind, type Device, type DeviceSnapshot, type Project, type Release, type User } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { EventPayload } from "../../common/generated/event.js";
@@ -21,6 +21,7 @@ import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
 import { normalPhone } from "../auth/auth.types.js";
+import { lacks, setStateOf } from "../commands/command-rules.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
 import { itemKey, NoticeItemsService } from "../notifications/notice-items.service.js";
 import { newestByTarget, targetKey, updateOf } from "../releases/rollouts.service.js";
@@ -66,7 +67,7 @@ type Snapped = Omit<Prisma.DeviceSnapshotUncheckedCreateInput, "deviceId">;
 type Held = Device & {
   owner: Pick<User, "id" | "name" | "email" | "phone"> | null;
   snapshot: DeviceSnapshot | null;
-  commandSet: { id: string; name: string; updatedAt: Date } | null;
+  commandSet: { id: string; name: string; kind: CommandSetKind; updatedAt: Date; _count: { activities: number } } | null;
   otaRelease: Pick<Release, "kind" | "version"> | null;
   project: Pick<Project, "id" | "key" | "name"> | null;
 };
@@ -74,7 +75,7 @@ type Held = Device & {
 const HELD = {
   owner: { select: { id: true, name: true, email: true, phone: true } },
   snapshot: true,
-  commandSet: { select: { id: true, name: true, updatedAt: true } },
+  commandSet: { select: { id: true, name: true, kind: true, updatedAt: true, _count: { select: { activities: true } } } },
   otaRelease: { select: { kind: true, version: true } },
   project: { select: { id: true, key: true, name: true } },
 } as const;
@@ -119,12 +120,13 @@ function viewOf(device: Held, update: BoardUpdate | null): DeviceView {
     roster: (device.snapshot?.roster as object | null) ?? null,
     wifi: (device.snapshot?.wifi as object | null) ?? null,
     volumePercent: numberIn(device.snapshot?.heartbeat, "volumePercent"),
-    commandSet: device.commandSet ? { id: device.commandSet.id, name: device.commandSet.name } : null,
+    commandSet: device.commandSet ? { id: device.commandSet.id, name: device.commandSet.name, kind: device.commandSet.kind } : null,
     project: device.project ? { id: device.project.id, key: device.project.key, name: device.project.name } : null,
     commandsVersion: device.commandsVersion,
     commandsSentAt: device.commandsSentAt?.toISOString() ?? null,
-    commandsBehind: device.commandSet !== null && (device.commandsSentAt === null || device.commandsSentAt < device.commandSet.updatedAt),
-    commandsRefusal: device.commandsRefusal,
+    commandsBehind: device.commandSet !== null && lacks(device, device.commandSet),
+    commandsRefusal: device.commandsRefusal ?? device.activitiesRefusal,
+    setState: setStateOf(device, device.commandSet, (device.snapshot?.heartbeat as HeartbeatPayload | null | undefined) ?? null),
     features: featuresOf(device),
     update,
   };
@@ -394,9 +396,11 @@ export class DevicesService {
 
   @OnEvent(BOARD_EVENT.heartbeat, LOUD)
   async onHeartbeat(message: BoardMessage<HeartbeatPayload>): Promise<void> {
-    const device = await this.touch(message, { online: true, fwVersion: message.payload.fw, ...reported(message.payload) });
+    const touched = await this.touch(message, { online: true, fwVersion: message.payload.fw, ...reported(message.payload) });
     await this.snap(message.deviceId, { heartbeat: message.payload as unknown as Prisma.InputJsonValue, heartbeatAt: message.receivedAt });
-    this.announce("device", device);
+    // Read again with the heartbeat in it: a set just taken shows at once, not a heartbeat later.
+    const device = await this.db.device.findUnique({ where: { deviceId: touched.deviceId }, include: HELD });
+    this.announce("device", device ?? touched);
   }
 
   @OnEvent(BOARD_EVENT.sensors, LOUD)

@@ -1,11 +1,12 @@
 import type { Activity, ActivityAction } from "@prisma/client";
 
-import { JOURNAL_LINES, JOURNAL_TEMPLATES, type JournalLineKey } from "../../common/generated/journal.js";
+import { JOURNAL_LINES, JOURNAL_TEMPLATES, RESPONSES, type JournalLineKey } from "../../common/generated/journal.js";
 import type { PrismaService } from "../../database/prisma.service.js";
+import type { ReleaseContents } from "../releases/release-image.js";
 
 /** An activity as its lines and rules are read: its actions in order. */
 export type WholeActivity = Activity & { actions: ActivityAction[] };
-type Reader = Pick<PrismaService, "activity" | "journalLine" | "detectLabel">;
+type Reader = Pick<PrismaService, "activity" | "journalLine" | "detectLabel" | "commandSetItem" | "release">;
 
 // What the voice reads and the asr service can compare word for word: letters, spaces and , . ? ! alone.
 const SPEAKABLE = /^[\p{L}\p{M}\s,.?!]*\p{L}[\p{L}\p{M}\s,.?!]*$/u;
@@ -84,25 +85,35 @@ export async function classLabels(db: Reader): Promise<Map<string, string>> {
   return new Map(rows.map((one) => [one.name, one.label]));
 }
 
-/** The activities boards are sent, oldest first, each with its actions in order. */
-export function enabledActivities(db: Reader): Promise<WholeActivity[]> {
-  return db.activity.findMany({
-    where: { enabled: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    include: { actions: { orderBy: { position: "asc" } } },
-  });
+/** The classes each released vision image knows, by the version a board reports (KEHOACH 3.18). */
+export async function visionClasses(db: Reader): Promise<Map<string, Set<string>>> {
+  const releases = await db.release.findMany({ where: { kind: "VISION" }, select: { version: true, contents: true } });
+  return new Map(releases.map((one) => [one.version, new Set((one.contents as unknown as ReleaseContents).vision?.classes ?? [])]));
 }
 
-/** Every line the boards speak now, each once: those of the enabled activities, then the shared ones (KEHOACH 10.17). */
+const WHOLE = { actions: { orderBy: { position: "asc" } } } as const;
+
+/** The kinds of work of one command set, or of every set when none is named, oldest first. */
+export function activitiesIn(db: Reader, setId?: string): Promise<WholeActivity[]> {
+  return db.activity.findMany({ where: { sets: { some: setId ? { setId } : {} } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: WHOLE });
+}
+
+/** What a board says once it has done a command: the words staff wrote, else those its response id stands for; null for a
+ *  command answered with a tone. */
+export function replyOf(item: { reply: string | null; response: string | null }): string | null {
+  const canned = item.response === null ? undefined : RESPONSES[item.response];
+  return item.reply ?? (canned === undefined ? null : spokenLine(canned));
+}
+
+/** Every line some command set's board speaks, each once: those of its kinds of work, the shared ones, its commands'
+ *  replies (KEHOACH 10.17). */
 export async function wantedLines(db: Reader): Promise<string[]> {
-  const activities = await enabledActivities(db);
-  if (activities.length === 0) {
-    return [];
-  }
+  const [activities, items] = [await activitiesIn(db), await db.commandSetItem.findMany({ select: { reply: true, response: true } })];
   const [labels, shared] = [await classLabels(db), await sharedLines(db)];
   const own = activities.flatMap((one) => {
     const lines = linesOf(one, labels);
     return [lines.open, ...lines.actions.flatMap((action) => [action.ask, action.missing]), lines.done];
   });
-  return [...new Set([...own, ...Object.values(shared)].filter((line): line is string => line !== null))];
+  const all = [...own, ...(activities.length > 0 ? Object.values(shared) : []), ...items.map(replyOf)];
+  return [...new Set(all.filter((line): line is string => line !== null))];
 }

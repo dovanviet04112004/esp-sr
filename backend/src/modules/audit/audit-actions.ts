@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS = {
   VOICE_AGAIN: "voice.again",
   JOURNAL_ASSIGN: "journal.assign",
   JOURNAL_UNASSIGN: "journal.unassign",
+  JOURNAL_CORRECT: "journal.correct",
   RELEASE_UPLOAD: "release.upload",
   RELEASE_PUBLISH: "release.publish",
   PACKAGE_UPLOAD: "package.upload",

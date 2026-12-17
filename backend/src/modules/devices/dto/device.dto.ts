@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { DeviceStatus } from "@prisma/client";
+import { CommandSetKind, DeviceStatus } from "@prisma/client";
 import { Transform } from "class-transformer";
 import {
   ArrayMaxSize,
@@ -21,6 +21,7 @@ import {
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 import { FEATURES, type Feature } from "../../../common/generated/features.js";
+import { SET_STATES, type SetState } from "../../commands/command-rules.js";
 
 // The deviceId pattern of contracts/schema/status.schema.json: the broker's username for that board.
 export const DEVICE_ID = /^[A-Za-z0-9_-]{4,32}$/;
@@ -62,6 +63,9 @@ export class DeviceCommandSetView {
 
   @ApiProperty({ description: "Tên bộ lệnh", example: "Mặc định" })
   name!: string;
+
+  @ApiProperty({ enum: CommandSetKind, enumName: "CommandSetKind", description: "COMMANDS: lệnh làm ngay; ACTIVITIES: loại việc board dẫn", example: "ACTIVITIES" })
+  kind!: CommandSetKind;
 }
 
 export class DeviceProjectView {
@@ -167,6 +171,15 @@ export class DeviceView {
 
   @ApiPropertyOptional({ nullable: true, description: "Mã board từ chối bộ lệnh, kèm mã lệnh nếu có", example: "COMMANDS_INVALID:mo_den" })
   commandsRefusal!: string | null;
+
+  @ApiProperty({
+    enum: SET_STATES,
+    description:
+      "Board đứng ở đâu với bộ đã gửi: NONE chưa gửi bộ nào; BEHIND bộ đã sửa sau lần gửi; SENT đã gửi, board chưa báo đang giữ bản ấy; RUNNING " +
+      "heartbeat của board nói đang dùng bản ấy; REFUSED board từ chối (KẾ HOẠCH §10.17)",
+    example: "RUNNING",
+  })
+  setState!: SetState;
 
   @ApiPropertyOptional({
     enum: BOARD_UPDATES,

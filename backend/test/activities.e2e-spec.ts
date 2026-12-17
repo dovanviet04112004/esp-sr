@@ -14,6 +14,7 @@ import request from "supertest";
 
 import { configure } from "../src/bootstrap.js";
 import { activitySetSchema, type ActivitySetPayload } from "../src/common/generated/activity_set.js";
+import type { CommandSetPayload } from "../src/common/generated/command_set.js";
 import type { EntryPayload } from "../src/common/generated/entry.js";
 import { CLIP_PAYLOAD_BYTES, JOURNAL_LINES } from "../src/common/generated/journal.js";
 import type { RecordPayload } from "../src/common/generated/record.js";
@@ -67,6 +68,9 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
   let mqtt: MqttService;
   let asr: Server;
   let asrDown = false;
+  // The set of kinds of work the boards here use, and one of commands.
+  let setId = "";
+  let homeId = "";
   const run = randomUUID().slice(0, 8);
   const boards = { mine: `sr-act-${run}`, others: `sr-acx-${run}`, deaf: `sr-acd-${run}`, waiting: `sr-acw-${run}` };
   const vision = { farm: `vis-f${run}`, coco: `vis-c${run}` };
@@ -98,6 +102,8 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
     mqtt.ingest(`sr/${deviceId}/up/${topic}`, Buffer.from(JSON.stringify(payload)), false);
   const setsTo = (deviceId: string) =>
     sent.filter((one) => one.topic === "activities" && one.deviceId === deviceId).map((one) => one.payload as ActivitySetPayload);
+  const labels = new Map<string, string>();
+  const labelOf = (name: string): string => labels.get(name) ?? name;
   const speakAll = async (): Promise<string[]> => {
     const lines: string[] = [];
     for (;;) {
@@ -181,6 +187,9 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
         return held ? Readable.from([held]) : null;
       };
     }
+    for (const row of await db.detectLabel.findMany()) {
+      labels.set(row.name, row.label);
+    }
     // The kinds of work are one table for the whole system, so a run starts from none of an earlier one's.
     await db.activity.deleteMany();
     await db.journalLine.deleteMany();
@@ -208,8 +217,8 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
     const guides = ["camera", "voice", "speaker", "activities"];
     await db.device.createMany({
       data: [
-        { deviceId: boards.mine, name: `Ruộng ${run}`, status: "ACTIVE", online: true, ownerId: users.owner.id, features: guides, visionVersion: vision.farm },
-        { deviceId: boards.others, status: "ACTIVE", online: true, ownerId: users.other.id, features: guides, visionVersion: vision.coco },
+        { deviceId: boards.mine, name: `Máy số 2 ${run}`, status: "ACTIVE", online: true, ownerId: users.owner.id, features: guides, visionVersion: vision.farm },
+        { deviceId: boards.others, status: "ACTIVE", online: true, ownerId: users.other.id, features: guides, visionVersion: vision.coco, chip: "esp32s3", board: "C" },
         { deviceId: boards.deaf, status: "ACTIVE", online: true, features: ["camera", "voice"], visionVersion: vision.coco },
         { deviceId: boards.waiting, status: "PENDING", online: true, features: guides },
       ],
@@ -224,6 +233,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
     await db.journalLine.deleteMany();
     await db.voiceClip.deleteMany();
     await db.commandSet.deleteMany({ where: { name: { endsWith: run } } });
+    await db.phrase.deleteMany({ where: { createdById: { in: ids } } });
     await db.auditLog.deleteMany({ where: { actorId: { in: ids } } });
     await db.user.deleteMany({ where: { id: { in: ids } } });
     await app.close();
@@ -268,9 +278,27 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
     const actions = [photo, { kind: "NOTE" }];
     const add = (body: object, who: Who = "engineer") => as(who).post("/api/activities").send(body);
 
+    it("goes into a set of kinds of work, which never holds commands too", async () => {
+      const made = await as("engineer").post("/api/command-sets").send({ name: `việc ${run}`, kind: "ACTIVITIES", activityIds: [] });
+      assert.equal(made.body.message, "VALIDATION_FAILED", "a set that holds nothing would leave a board hearing nothing");
+      const seed = await db.activity.create({ data: { key: `khac_${run}`, name: `Khác ${run}`, phrase: `việc khác ${run}`, actions: { create: [{ position: 0, kind: "NOTE", objects: [], checks: [] }] } } });
+      const set = await as("engineer").post("/api/command-sets").send({ name: `việc ${run}`, kind: "ACTIVITIES", activityIds: [seed.id] });
+      assert.equal(set.status, 200, set.text);
+      setId = set.body.id as string;
+      const lights = [{ id: "bat_den", text: "bật đèn", reply: "đã bật đèn ngoài sân" }];
+      const mixed = await as("engineer").patch(`/api/command-sets/${setId}`).send({ activityIds: [seed.id], commands: lights });
+      assert.equal(mixed.body.message, "SET_MIXED");
+      const home = await as("engineer").post("/api/command-sets").send({ name: `nhà ${run}`, commands: lights });
+      assert.equal(home.body.kind, "COMMANDS");
+      assert.equal(home.body.commands[0].reply.text, "Đã bật đèn ngoài sân.");
+      homeId = home.body.id as string;
+      const wrong = await add({ name: "Nhầm chỗ", phrase: "nhầm chỗ", actions, setIds: [homeId] });
+      assert.equal(wrong.body.message, "SET_MIXED");
+    });
+
     it("makes one with its key, its actions and lines worded from the contract's templates", async () => {
       await db.detectLabel.upsert({ where: { name: "person" }, create: { name: "person", label: "người", source: "BUILTIN" }, update: {} });
-      const res = await add({ name: "Bón phân", phrase: " Bón  phân ", actions });
+      const res = await add({ name: "Bón phân", phrase: " Bón  phân ", actions, setIds: [setId] });
       assert.equal(res.status, 200, res.text);
       assert.equal(res.body.key, "bon_phan");
       assert.equal(res.body.phrase, "bón phân");
@@ -281,6 +309,8 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal(res.body.actions[1].missing, null);
       assert.equal(res.body.done.text, "Đã ghi xong bón phân.");
       assert.equal(res.body.open.voice.state, "QUEUED");
+      assert.deepEqual(res.body.sets, [{ id: setId, name: `việc ${run}` }]);
+      await db.activity.delete({ where: { key: `khac_${run}` } });
     });
 
     it("keeps a line of one's own in spoken form, and goes back to the template on null", async () => {
@@ -318,7 +348,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       const byName = new Map((res.body.rows as { name: string; missing: number; missingOn: string[] }[]).map((one) => [one.name, one]));
       assert.equal(byName.get("person")?.missing, 0);
       assert.equal(byName.get("fruit")?.missing, 2, "the two boards of the other image");
-      assert.ok(byName.get("cup")?.missingOn.includes(`Ruộng ${run}`));
+      assert.ok(byName.get("cup")?.missingOn.includes(`Máy số 2 ${run}`));
     });
 
     it("is staff's to change, while anybody signed in reads the names to assign by", async () => {
@@ -424,12 +454,14 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
 
   describe("sending", () => {
     const photo = { kind: "PHOTO", objects: ["person"], checks: ["DARK"] };
-    const send = (deviceIds: string[]) => as("engineer").post("/api/activities/send").send({ deviceIds });
+    const send = (deviceIds: string[], id = setId) => as("engineer").post(`/api/command-sets/${id}/send`).send({ deviceIds });
+    const commandsTo = (deviceId: string) =>
+      sent.filter((one) => one.topic === "commands" && one.deviceId === deviceId).map((one) => (one.payload as CommandSetPayload).commands);
 
-    it("sends a set the contract accepts, with the clips made, and skips a board that cannot guide", async () => {
+    it("sends kinds of work alone, the contract's way, with the clips made, and skips a board that cannot guide", async () => {
       const res = await send([boards.mine, boards.deaf, boards.waiting]);
-      assert.deepEqual(res.body.sent, [boards.mine]);
-      assert.deepEqual(res.body.skipped, [{ deviceId: boards.deaf, reason: "FEATURE_MISSING" }]);
+      assert.deepEqual(res.body, { sent: [boards.mine], skipped: [{ deviceId: boards.deaf, reason: "FEATURE_MISSING" }] });
+      assert.deepEqual(commandsTo(boards.mine), [], "the set of work alone decides what the board listens for");
       const [set] = setsTo(boards.mine);
       assert.equal(activitySetSchema.safeParse(set).success, true);
       assert.deepEqual(set.names, ["person"]);
@@ -441,6 +473,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal(one.actions[1].checks, 0);
       assert.match(one.openClip ?? "", /^[0-9a-f]{8}$/);
       assert.match(set.lines.good ?? "", /^[0-9a-f]{8}$/);
+      const state = { before: (await as("owner").get(`/api/devices/${boards.mine}`)).body.setState as string };
       await up(boards.mine, "heartbeat", {
         deviceId: boards.mine,
         fw: "0.1.23",
@@ -451,18 +484,56 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
         framesDropped: 0,
         cleanDropped: 0,
         eventsDropped: 0,
+        activitiesVersion: set.version,
         clips: { held: 3, wanted: 14 },
       });
       const page = await as("owner").get(`/api/devices/${boards.mine}/activities`);
       assert.deepEqual(page.body.clips, { held: 3, wanted: 14 });
       assert.deepEqual(page.body.rows, [{ key: "bon_phan", name: "Bón phân", phrase: "bón phân", actions: ["PHOTO", "NOTE"] }]);
-      assert.equal(page.body.behind, false);
+      assert.equal(state.before, "SENT", "until the board says it holds the set");
+      assert.equal((await as("owner").get(`/api/devices/${boards.mine}`)).body.setState, "RUNNING");
       assert.equal((await as("other").get(`/api/devices/${boards.mine}/activities`)).status, 404);
+    });
+
+    it("puts one thing in place of the other: commands clear the kinds of work, and the other way round", async () => {
+      await send([boards.mine], homeId);
+      const [light] = commandsTo(boards.mine).at(-1) ?? [];
+      assert.equal(light.text, "bật đèn");
+      assert.match(light.clip ?? "", /^[0-9a-f]{8}$/, "its reply is spoken too");
+      assert.deepEqual((setsTo(boards.mine).at(-1) as ActivitySetPayload).activities, []);
+      const before = setsTo(boards.mine).length;
+      await send([boards.mine], homeId);
+      assert.equal(setsTo(boards.mine).length, before, "a board with no work left is not told so again");
+      assert.equal((await as("owner").get(`/api/devices/${boards.mine}`)).body.setState, "SENT", "it has not yet said it let the work go");
+      const commands = commandsTo(boards.mine).length;
+      await send([boards.mine]);
+      assert.equal(commandsTo(boards.mine).length, commands, "its commands stay where they are, unheard");
+      assert.equal((setsTo(boards.mine).at(-1) as ActivitySetPayload).activities.length, 1);
+    });
+
+    it("says before a send what each board lacks, and which release would know every object", async () => {
+      const fruit = await as("engineer").post("/api/activities").send({
+        name: "Thu hoạch",
+        phrase: "thu hoạch",
+        actions: [{ kind: "PHOTO", objects: ["fruit"], checks: [] }],
+        setIds: [setId],
+      });
+      assert.equal(fruit.status, 200, fruit.text);
+      const res = await as("engineer").post(`/api/command-sets/${setId}/check`).send({ deviceIds: [boards.mine, boards.others, boards.deaf] });
+      assert.ok(res.body.waiting > 0, "its new lines have no clip yet");
+      const rows = new Map((res.body.rows as { deviceId: string }[]).map((one) => [one.deviceId, one as Record<string, unknown>]));
+      assert.deepEqual(rows.get(boards.mine)?.unknown, []);
+      assert.equal(rows.get(boards.mine)?.release, null);
+      assert.deepEqual(rows.get(boards.others)?.unknown, [{ name: "fruit", label: labelOf("fruit"), activities: ["Thu hoạch"] }]);
+      assert.equal((rows.get(boards.others)?.release as { version: string }).version, vision.farm);
+      assert.equal(rows.get(boards.deaf)?.ready, false);
+      await as("engineer").delete(`/api/activities/${fruit.body.id as string}`);
     });
 
     it("judges no box where no object is asked for", async () => {
       const id = (await as("engineer").get("/api/activities")).body.rows[0].id as string;
       await as("engineer").patch(`/api/activities/${id}`).send({ actions: [{ kind: "PHOTO", checks: ["DARK", "SMALL", "CUT"] }] });
+      assert.equal((await as("engineer").get(`/api/command-sets/${setId}`)).body.behindCount, 1, "an edited work leaves its boards behind");
       await send([boards.mine]);
       const set = setsTo(boards.mine).at(-1) as ActivitySetPayload;
       assert.equal(set.activities[0].actions[0].checks, BIT.DARK);
@@ -471,17 +542,12 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.ok(set.version > setsTo(boards.mine)[0].version);
     });
 
-    it("leaves out a board whose commands use a phrase of the set, naming it", async () => {
-      const commands = await db.commandSet.create({
-        data: { name: `trùng ${run}`, items: { create: [{ position: 0, commandId: "phan", text: "Bón phân" }] } },
-      });
-      await db.device.update({ where: { deviceId: boards.others }, data: { commandSetId: commands.id } });
-      const res = await send([boards.others]);
-      assert.deepEqual(res.body, { sent: [], skipped: [{ deviceId: boards.others, reason: "ACTIVITIES_CLASH:bon_phan" }] });
-      const row = (await as("engineer").get("/api/activities/boards")).body.rows.find((one: { deviceId: string }) => one.deviceId === boards.others);
-      assert.equal(row.clash, "ACTIVITIES_CLASH:bon_phan");
-      assert.equal(row.behind, true);
-      await db.device.update({ where: { deviceId: boards.others }, data: { commandSetId: null } });
+    it("teaches what it listens for: the phrases of a set go to recording with the words said within a work", async () => {
+      const res = await as("engineer").post("/api/phrases/import").send({ commandSetId: setId });
+      assert.equal(res.status, 200, res.text);
+      for (const text of ["bón phân", "chụp lại", "bỏ qua", "dừng lại"]) {
+        assert.ok(await db.phrase.findFirst({ where: { kind: "COMMAND", text } }), text);
+      }
     });
 
     it("shows a board's refusal until the next send", async () => {
@@ -611,8 +677,8 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
 
     it("finds entries by kind of work, words of the note and board, and counts each choice", async () => {
       const [entry] = (await entries("owner", "?state=DONE")).rows;
-      await db.capture.update({ where: { id: entry.captures[1].id }, data: { noteText: "thửa ruộng phía đông" } });
-      for (const term of ["bon phan", "phia dong", `ruong ${run}`]) {
+      await db.capture.update({ where: { id: entry.captures[1].id }, data: { noteText: "vườn phía đông" } });
+      for (const term of ["bon phan", "phia dong", `may so 2 ${run}`]) {
         assert.ok((await entries("owner", `?search=${encodeURIComponent(term)}`)).total >= 1, term);
       }
       assert.equal((await entries("owner", "?search=khong-co")).total, 0);
@@ -620,6 +686,25 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal(counts.states.DONE, 1);
       assert.equal(counts.states.STOPPED, 1);
       assert.deepEqual(counts.activities, [{ key: "bon_phan", name: "Bón phân", count: 2 }]);
+    });
+
+    it("lets its owner say which work it really was when the board misheard the name", async () => {
+      const other = await as("engineer").post("/api/activities").send({
+        name: "Phun thuốc",
+        phrase: "phun thuốc",
+        actions: [{ kind: "NOTE" }, { kind: "PHOTO", objects: ["person"], checks: [] }],
+      });
+      const [entry] = (await entries("owner", "?state=STOPPED")).rows;
+      assert.equal((await as("other").patch(`/api/journal/${entry.id as string}`).send({ activityId: other.body.id })).status, 404);
+      const done = (await entries("owner", "?state=DONE")).rows[0];
+      const right = await as("owner").patch(`/api/journal/${done.id as string}`).send({ activityId: other.body.id });
+      assert.equal(right.status, 200, right.text);
+      assert.equal(right.body.name, "Phun thuốc");
+      assert.equal(right.body.corrected, true);
+      assert.deepEqual(right.body.actions.map((one: { kind: string; ok: boolean }) => [one.kind, one.ok]), [["NOTE", true], ["PHOTO", true]]);
+      const bonPhan = (await as("owner").get("/api/activities/options")).body.rows.find((one: { key: string }) => one.key === "bon_phan");
+      await as("owner").patch(`/api/journal/${done.id as string}`).send({ activityId: bonPhan.id });
+      await as("engineer").delete(`/api/activities/${other.body.id as string}`);
     });
 
     it("lets a person put loose captures under a kind of work and take them out, never a guided one", async () => {
@@ -654,7 +739,9 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal(entry.activityId, null);
       assert.equal(entry.name, "Bón phân");
       assert.equal(entry.actions.length, 2);
-      assert.ok((await as("engineer").get("/api/activities")).body.behind >= 1, "boards still hold the set without it");
+      assert.equal((await as("engineer").get(`/api/command-sets/${setId}`)).body.behindCount, 2, "both boards still hold it");
+      const bare = await as("engineer").post(`/api/command-sets/${setId}/send`).send({ deviceIds: [boards.mine] });
+      assert.equal(bare.body.message, "SET_EMPTY");
     });
   });
 });

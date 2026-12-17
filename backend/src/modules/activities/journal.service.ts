@@ -167,6 +167,38 @@ export class JournalService {
     return { entryIds, captures: found.length, skipped: body.captureIds.length - found.length };
   }
 
+  /** Say what work an entry really was, as when the board misheard its name: its captures stay, matched to the actions of
+   *  the right one by what they show. */
+  async correct(viewer: Viewer, id: string, activityId: string): Promise<EntryView> {
+    const { name: was } = await this.get(viewer, id);
+    const activity = await this.db.activity.findUnique({ where: { id: activityId }, include: { actions: { orderBy: { position: "asc" } } } });
+    if (!activity) {
+      throw new BadRequestException("ACTIVITY_NOT_FOUND");
+    }
+    const rule = ruleOf(activity);
+    const captures = await this.db.capture.findMany({ where: { entryId: id }, select: { id: true, noteMs: true, detections: { select: { name: true } } } });
+    await this.db.$transaction([
+      this.db.journalEntry.update({
+        where: { id },
+        data: { activityId, key: activity.key, name: activity.name, rule: rule as unknown as Prisma.InputJsonObject, assignedById: viewer.userId },
+      }),
+      ...captures.map((one) =>
+        this.db.capture.update({ where: { id: one.id }, data: { step: stepOf(rule, one.detections.map((box) => box.name), one.noteMs > 0), attempt: null } }),
+      ),
+    ]);
+    const entry = await this.get(viewer, id);
+    await this.audit.record({
+      actorId: viewer.userId,
+      action: AUDIT_ACTIONS.JOURNAL_CORRECT,
+      subject: AUDIT_SUBJECTS.ENTRY,
+      subjectId: id,
+      meta: { name: { from: was, to: activity.name } },
+    });
+    const { ownerId } = await this.db.journalEntry.findUniqueOrThrow({ where: { id }, select: { ownerId: true } });
+    this.bus.emit(BOARD_FEED, { feed: "entry", deviceId: entry.device.deviceId, ownerId, active: true, body: { id } } satisfies BoardFeed);
+    return entry;
+  }
+
   /** Take captures back out of the entries a person put them in. */
   async unassign(viewer: Viewer, captureIds: string[]): Promise<UnassignedView> {
     const found = (await this.movable(viewer, captureIds)).filter((one) => one.entryId !== null);
@@ -277,13 +309,14 @@ export class JournalService {
       name: row.name,
       state: row.state,
       guided: row.boot !== null,
+      corrected: row.assignedById !== null,
       startedAt: row.startedAt.toISOString(),
       device: row.device,
       actions: rule.actions.map((action, at): EntryActionView => {
-        const byHand = row.boot === null;
+        const byHand = row.assignedById !== null;
         const spoken = (one: CaptureDetailView): boolean => byHand && action.kind === "NOTE" && one.noteMs > 0;
         const tried = captures.filter((one) => one.entry?.step === at || spoken(one));
-        // Put there by hand, no board judged it by this rule: showing the object is enough.
+        // Put under this work by a person, no board judged it by this rule: showing the object is enough.
         const done = tried.filter((one) => byHand || action.kind === "NOTE" || one.quality?.ok === true).at(-1);
         return {
           kind: action.kind,

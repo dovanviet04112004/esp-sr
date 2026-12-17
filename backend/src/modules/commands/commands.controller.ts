@@ -1,8 +1,8 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
 import { ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
-import { AuditedInService } from "../../common/decorators/audited.decorator.js";
+import { AuditedInService, NotAudited } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
 import { BatchView, eachOf, IdsDto } from "../../common/dto/batch.dto.js";
@@ -14,8 +14,11 @@ import {
   CommandSetView,
   CreateCommandSetDto,
   ListCommandSetsDto,
+  ReplyDto,
+  ReplySetsView,
   SendCommandSetDto,
   SentView,
+  SetCheckView,
   UpdateCommandSetDto,
 } from "./dto/command-set.dto.js";
 
@@ -29,16 +32,23 @@ export class CommandsController {
   constructor(private readonly commands: CommandsService) {}
 
   @Get()
-  @ApiOperation({ summary: "Các bộ lệnh theo trang, tìm theo tên", description: "Mỗi dòng kèm số lệnh, số board đang dùng và số board chưa có bản mới." })
+  @ApiOperation({ summary: "Các bộ lệnh theo trang, tìm theo tên", description: "Mỗi dòng kèm số lệnh, số loại việc, số board đang dùng và số board chưa có bản mới." })
   @ApiOkResponse({ type: CommandSetPageView, description: "Một trang bộ lệnh và tổng số" })
   @ApiErrors(HttpStatus.BAD_REQUEST)
   list(@Query() query: ListCommandSetsDto): Promise<Page<CommandSetRowView>> {
     return this.commands.list(query);
   }
 
+  @Get("replies")
+  @ApiOperation({ summary: "Câu board đáp của mọi lệnh, theo bộ, với giọng của từng câu", description: "Cho trang Giọng; bộ không lệnh nào có câu đáp thì không có mặt (KẾ HOẠCH §10.17)." })
+  @ApiOkResponse({ type: ReplySetsView, description: "Các bộ có câu đáp" })
+  replies(): Promise<ReplySetsView> {
+    return this.commands.replies();
+  }
+
   @Get(":id")
   @ApiParam(SET_PARAM)
-  @ApiOperation({ summary: "Một bộ lệnh: các lệnh theo thứ tự và vài board đang dùng nó" })
+  @ApiOperation({ summary: "Một bộ lệnh: các lệnh theo thứ tự, các loại việc, và vài board đang dùng nó" })
   @ApiOkResponse({ type: CommandSetView, description: "Bộ lệnh" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
   get(@Param("id", ParseUUIDPipe) id: string): Promise<CommandSetView> {
@@ -71,6 +81,19 @@ export class CommandsController {
     return this.commands.update(id, body, viewer);
   }
 
+  @Put(":id/reply")
+  @ApiParam(SET_PARAM)
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Viết câu board đáp cho một lệnh của bộ; text null là xoá câu tự viết",
+    description: "Câu có ký tự ngoài chữ và , . ? ! thì LINE_CHARS, quá 24 tiếng thì LINE_LONG. Board đang dùng bộ thành chưa có bản mới cho tới khi gửi lại.",
+  })
+  @ApiOkResponse({ type: CommandSetView, description: "Bộ lệnh sau khi sửa" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
+  setReply(@Param("id", ParseUUIDPipe) id: string, @Body() body: ReplyDto, @CurrentViewer() viewer: Viewer): Promise<CommandSetView> {
+    return this.commands.setReply(id, body, viewer);
+  }
+
   @Delete(":id")
   @ApiParam(SET_PARAM)
   @AuditedInService()
@@ -89,12 +112,28 @@ export class CommandsController {
   @ApiOperation({
     summary: "Gửi bộ lệnh tới một hay nhiều board",
     description:
-      "Đăng retained lên down/commands của từng board trong sổ, version là giờ Unix lúc gửi; board offline nhận khi nối lại. Cầu MQTT tắt thì trả BROKER_DOWN.",
+      "Một board một bộ, bộ mới thay hẳn bộ cũ. Bộ lệnh đăng retained lên down/commands, bộ việc lên down/activities; board giữ việc nào thì chỉ nghe việc, nên gửi " +
+      "bộ lệnh cũng xoá các việc trên board. version là giờ Unix lúc gửi, board offline nhận khi nối lại. Board chưa dẫn việc được thì không nhận bộ việc (skipped). Câu chưa có giọng thì board bíp, và khi câu " +
+      "cuối có giọng api tự gửi lại. Cầu MQTT tắt thì trả BROKER_DOWN.",
   })
   @ApiOkResponse({ type: SentView, description: "Mã các board đã được gửi" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.SERVICE_UNAVAILABLE)
   send(@Param("id", ParseUUIDPipe) id: string, @Body() body: SendCommandSetDto, @CurrentViewer() viewer: Viewer): Promise<SentView> {
     return this.commands.send(id, body.deviceIds, viewer);
+  }
+
+  @Post(":id/check")
+  @ApiParam(SET_PARAM)
+  @NotAudited()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Soát các board trước khi gửi bộ: firmware, model nhận vật, thẻ nhớ, giọng",
+    description: "Không gửi gì. Chỉ firmware là chặn hẳn; thiếu vật, thẻ hay giọng thì vẫn gửi được và mỗi dòng nói rõ board sẽ ra sao (KẾ HOẠCH §10.17).",
+  })
+  @ApiOkResponse({ type: SetCheckView, description: "Từng board còn thiếu gì" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
+  check(@Param("id", ParseUUIDPipe) id: string, @Body() body: SendCommandSetDto): Promise<SetCheckView> {
+    return this.commands.check(id, body.deviceIds);
   }
 
   @Post(":id/send-behind")

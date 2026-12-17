@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put } from "@nestjs/common";
 import { ApiAcceptedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
@@ -6,24 +6,18 @@ import { AuditedInService } from "../../common/decorators/audited.decorator.js";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { Scoped } from "../../common/decorators/scoped.decorator.js";
 import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decorator.js";
-import type { Page } from "../../common/dto/pagination.dto.js";
 import { BoardOps } from "../devices/board-ops.service.js";
 import { SentView } from "../devices/dto/device.dto.js";
 import { ActivitiesService } from "./activities.service.js";
 import {
-  ActivitiesSentView,
-  ActivityBoardPageView,
-  ActivityBoardView,
   ActivityLineDto,
   ActivityListView,
   ActivityOptionsView,
   ActivityView,
   BoardActivitiesView,
   CreateActivityDto,
-  ListActivityBoardsDto,
   ObjectChoicesView,
   SaveSharedLinesDto,
-  SendActivitiesDto,
   SharedLinesView,
   StartActivityDto,
   UpdateActivityDto,
@@ -46,7 +40,7 @@ export class ActivitiesController {
   @Roles("ADMIN", "ENGINEER")
   @ApiOperation({
     summary: "Mọi loại việc với các hành động, câu máy nói và giọng của từng câu",
-    description: "Kèm giọng đang chờ bao nhiêu câu, container đọc giọng có chạy không, và số board chưa được gửi bản hiện tại.",
+    description: "Kèm giọng đang chờ bao nhiêu câu và container đọc giọng có chạy không. Việc nằm trong bộ lệnh, và xuống board cùng bộ lệnh.",
   })
   @ApiOkResponse({ type: ActivityListView, description: "Các loại việc" })
   list(): Promise<ActivityListView> {
@@ -55,7 +49,7 @@ export class ActivitiesController {
 
   @Get("options")
   @ApiOperation({
-    summary: "Các loại việc đang bật, gọn, cho bộ lọc và lúc gắn việc",
+    summary: "Các loại việc, gọn, cho bộ lọc và lúc gắn việc",
     description: "Mọi vai đọc được. objects là mọi vật các hành động của việc đòi: ảnh có vật mà đúng một loại việc đòi thì web gợi ý loại ấy.",
   })
   @ApiOkResponse({ type: ActivityOptionsView, description: "Các lựa chọn" })
@@ -92,45 +86,6 @@ export class ActivitiesController {
     return this.activities.saveShared(body, viewer);
   }
 
-  @Get("boards")
-  @Roles("ADMIN", "ENGINEER")
-  @ApiOperation({
-    summary: "Các board ghi nhật ký theo việc được, theo trang, board chưa có bản hiện tại trước",
-    description: "clash nói vì sao không gửi được lúc này: ACTIVITIES_CLASH:<mã việc> khi trùng mã hay trùng câu với bộ lệnh của board, ACTIVITIES_TOO_MANY khi lệnh và việc quá 64 câu.",
-  })
-  @ApiOkResponse({ type: ActivityBoardPageView, description: "Một trang board" })
-  @ApiErrors(HttpStatus.BAD_REQUEST)
-  boards(@Query() query: ListActivityBoardsDto): Promise<Page<ActivityBoardView>> {
-    return this.activities.boards(query);
-  }
-
-  @Post("send")
-  @Roles("ADMIN", "ENGINEER")
-  @AuditedInService()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: "Gửi bộ việc hiện tại tới một hay nhiều board",
-    description:
-      "Đăng retained lên down/activities, board offline nhận khi nối lại. Câu chưa có giọng thì board phát tiếng bíp cùng nghĩa, và khi câu " +
-      "cuối có giọng api tự gửi lại. Board không nhận được nằm trong skipped kèm lý do. Cầu MQTT tắt thì BROKER_DOWN.",
-  })
-  @ApiOkResponse({ type: ActivitiesSentView, description: "Board đã gửi và board bị bỏ qua" })
-  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.SERVICE_UNAVAILABLE)
-  send(@Body() body: SendActivitiesDto, @CurrentViewer() viewer: Viewer): Promise<ActivitiesSentView> {
-    return this.activities.send(body.deviceIds, viewer);
-  }
-
-  @Post("send-behind")
-  @Roles("ADMIN", "ENGINEER")
-  @AuditedInService()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Gửi bộ việc hiện tại tới mọi board chưa có nó" })
-  @ApiOkResponse({ type: ActivitiesSentView, description: "Board đã gửi và board bị bỏ qua" })
-  @ApiErrors(HttpStatus.SERVICE_UNAVAILABLE)
-  sendBehind(@CurrentViewer() viewer: Viewer): Promise<ActivitiesSentView> {
-    return this.activities.sendBehind(viewer);
-  }
-
   @Get(":id")
   @Roles("ADMIN", "ENGINEER")
   @ApiParam(ID_PARAM)
@@ -149,7 +104,8 @@ export class ActivitiesController {
     summary: "Thêm một loại việc",
     description:
       `${LINES} Tên hay câu gọi trùng việc khác thì ACTIVITY_NAME_TAKEN, ACTIVITY_PHRASE_TAKEN. Vật không model nào biết thì ACTIVITY_OBJECT_UNKNOWN. ` +
-      "Bật tối đa 12 việc (ACTIVITY_TOO_MANY) với tối đa 16 vật khác nhau (ACTIVITY_OBJECTS_TOO_MANY).",
+      "setIds cho việc vào các bộ việc; bộ lệnh thường thì SET_MIXED, một bộ quá 12 việc thì ACTIVITY_TOO_MANY, quá 16 vật khác nhau thì " +
+      "ACTIVITY_OBJECTS_TOO_MANY.",
   })
   @ApiOkResponse({ type: ActivityView, description: "Loại việc vừa tạo" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)
@@ -163,7 +119,7 @@ export class ActivitiesController {
   @AuditedInService()
   @ApiOperation({
     summary: "Sửa một loại việc",
-    description: `${LINES} Gửi actions là thay mọi hành động của việc. Mã việc không đổi theo tên. Board chỉ có bản mới sau khi gửi.`,
+    description: `${LINES} Gửi actions là thay mọi hành động của việc. Mã việc không đổi theo tên. Board dùng các bộ lệnh có việc này chỉ có bản mới sau khi gửi lại bộ.`,
   })
   @ApiOkResponse({ type: ActivityView, description: "Loại việc sau khi sửa" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
@@ -187,7 +143,7 @@ export class ActivitiesController {
   @ApiParam(ID_PARAM)
   @AuditedInService()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: "Xoá một loại việc", description: "Nhật ký đã ghi giữ tên và luật của lúc ấy. Board vẫn giữ bộ cũ tới lần gửi sau." })
+  @ApiOperation({ summary: "Xoá một loại việc", description: "Nhật ký đã ghi giữ tên và luật của lúc ấy. Board vẫn giữ việc tới khi bộ lệnh của nó được gửi lại." })
   @ApiNoContentResponse({ description: "Đã xoá" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
   remove(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<void> {

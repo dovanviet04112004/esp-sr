@@ -126,13 +126,13 @@ model Device {
   commandsVersion   Int?
   commandsSentAt    DateTime?
   commandsRefusal   String?
-  /// The activity_set last sent on down/activities (KEHOACH 10.17): its version, the board's refusal code, and a mark of the
-  /// whole set and of its rules alone, which tell a board behind from one that only lacks clips made since
+  /// The clips that set names, so one spoken since is seen to be missing on the board
+  commandsClips     String[]           @default([])
+  /// The activity_set sent with it (KEHOACH 10.17): its version, the board's refusal code, and a mark of the whole set
   activitiesVersion Int?
   activitiesSentAt  DateTime?
   activitiesRefusal String?
   activitiesDigest  String?
-  activitiesRules   String?
   /// The newest OTA offer to this board: the release, when and by whom, and when its download link expires (KEHOACH 10.10)
   otaReleaseId      String?
   otaOfferedAt      DateTime?
@@ -189,16 +189,25 @@ model Device {
   @@index([otaReleaseId])
 }
 
-/// A closed set of commands a board recognises, laid out as contracts/schema/command_set.schema.json (KEHOACH 10.6).
+/// What a command set holds, never both (owner 17/12: one thing at a time).
+enum CommandSetKind {
+  COMMANDS
+  ACTIVITIES
+}
+
+/// What a board listens for (KEHOACH 10.6, 10.17): either commands it does at once, laid out as
+/// contracts/schema/command_set.schema.json, or kinds of work it guides. A board has one set, and the next replaces it.
 model CommandSet {
-  id        String           @id @default(uuid())
-  name      String           @unique
-  note      String?
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
-  items     CommandSetItem[]
-  devices   Device[]
-  projects  Project[]
+  id         String               @id @default(uuid())
+  name       String               @unique
+  kind       CommandSetKind       @default(COMMANDS)
+  note       String?
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+  items      CommandSetItem[]
+  activities CommandSetActivity[]
+  devices    Device[]
+  projects   Project[]
 }
 
 /// A product line, such as the camera journal or the smart home (KEHOACH 10.6); firmware names its key in up/status
@@ -227,10 +236,23 @@ model CommandSetItem {
   commandId String
   text      String
   response  String?
+  /// What the board says once it has done it; null says what response stands for, if anything (KEHOACH 10.17)
+  reply     String?
   set       CommandSet @relation(fields: [setId], references: [id], onDelete: Cascade)
 
   @@id([setId, position])
   @@unique([setId, commandId])
+}
+
+/// A kind of work of an ACTIVITIES set.
+model CommandSetActivity {
+  setId      String
+  activityId String
+  set        CommandSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  activity   Activity   @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@id([setId, activityId])
+  @@index([activityId])
 }
 
 /// The latest of each report a board sends, as it came; the series live in the tables below.
@@ -527,17 +549,17 @@ model Capture {
 /// A kind of work a board guides a journal entry through (KEHOACH 3.22, 10.17). key is its command id on boards, made from
 /// the name it was born with and kept; a say… column left null is worded from contracts/journal.yaml's template.
 model Activity {
-  id        String           @id @default(uuid())
-  key       String           @unique
-  name      String           @unique
-  phrase    String           @unique
-  enabled   Boolean          @default(true)
+  id        String               @id @default(uuid())
+  key       String               @unique
+  name      String               @unique
+  phrase    String               @unique
   sayOpen   String?
   sayDone   String?
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
   actions   ActivityAction[]
   entries   JournalEntry[]
+  sets      CommandSetActivity[]
 }
 
 enum ActionKind {

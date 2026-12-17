@@ -3,6 +3,7 @@ import { Prisma, type Phrase } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
+import { JOURNAL_PHRASES } from "../../common/generated/journal.js";
 import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
@@ -157,14 +158,23 @@ export class PhrasesService {
     return { added, kept: texts.length - added };
   }
 
-  /** Every command of a command set as a COMMAND phrase; a phrase already there with that text is kept as it is. */
+  /** Everything a set's boards listen for as COMMAND phrases: its commands, or what begins each kind of work and the words
+   *  said within one (KEHOACH 10.17); a phrase already there with that text is kept as it is. */
   async importSet(body: ImportPhrasesDto, viewer: Viewer): Promise<ImportedPhrasesView> {
-    const set = await this.db.commandSet.findUnique({ where: { id: body.commandSetId }, include: { items: { orderBy: { position: "asc" } } } });
+    const set = await this.db.commandSet.findUnique({
+      where: { id: body.commandSetId },
+      include: { items: { orderBy: { position: "asc" } }, activities: { select: { activity: { select: { key: true, phrase: true } } } } },
+    });
     if (!set) {
       throw new NotFoundException("COMMAND_SET_NOT_FOUND");
     }
+    const heard = new Map<string, string>([
+      ...(set.activities.length > 0 ? JOURNAL_PHRASES.map((one) => [one.text, one.id] as const) : []),
+      ...set.activities.map(({ activity }) => [activity.phrase, activity.key] as const),
+      ...set.items.map((item) => [item.text.trim().replace(/\s+/g, " "), item.commandId] as const),
+    ]);
     const made = await this.db.phrase.createMany({
-      data: set.items.map((item) => ({ text: item.text.trim().replace(/\s+/g, " "), kind: "COMMAND" as const, commandId: item.commandId, createdById: viewer.userId })),
+      data: [...heard].map(([text, commandId]) => ({ text, kind: "COMMAND" as const, commandId, createdById: viewer.userId })),
       skipDuplicates: true,
     });
     await this.audit.record({
@@ -174,7 +184,7 @@ export class PhrasesService {
       subjectId: set.id,
       meta: { set: set.name, added: made.count },
     });
-    return { added: made.count, kept: set.items.length - made.count };
+    return { added: made.count, kept: heard.size - made.count };
   }
 
   /** The wake phrase a phrase of kind belongs to: required of WAKE_NEAR and refused of any other kind (KEHOACH 10.5). */

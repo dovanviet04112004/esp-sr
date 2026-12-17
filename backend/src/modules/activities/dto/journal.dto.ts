@@ -72,6 +72,12 @@ export class AssignCapturesDto {
   activityId!: string;
 }
 
+export class UpdateEntryDto {
+  @ApiProperty({ format: "uuid", description: "Loại việc đúng của lượt này", example: "5d2c7b1a-3e4f-4a6b-8c9d-1e2f3a4b5c6d" })
+  @IsUUID()
+  activityId!: string;
+}
+
 export class UnassignCapturesDto {
   @ApiProperty({ type: [String], description: "Mã các lần chụp cần bỏ gắn, tối đa 500", example: [CAPTURE_EXAMPLE] })
   @IsArray()
@@ -133,6 +139,9 @@ export class EntryView {
 
   @ApiProperty({ description: "true khi board dẫn; false khi người gắn các lần chụp lại", example: true })
   guided!: boolean;
+
+  @ApiProperty({ description: "Loại việc do người gắn hay đổi sau, không phải do board nghe", example: false })
+  corrected!: boolean;
 
   @ApiProperty({ format: "date-time", description: "Giờ chụp ảnh đầu của lượt", example: "2026-12-17T08:26:29.500Z" })
   startedAt!: string;

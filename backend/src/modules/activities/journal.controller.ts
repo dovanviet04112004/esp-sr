@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
@@ -15,8 +15,11 @@ import {
   ListEntriesDto,
   UnassignCapturesDto,
   UnassignedView,
+  UpdateEntryDto,
 } from "./dto/journal.dto.js";
 import { JournalService } from "./journal.service.js";
+
+const ENTRY_PARAM = { name: "id", description: "Mã lượt làm việc", example: "7c9e6679-7425-40de-944b-e07fc1f90ae7" } as const;
 
 /** Pieces of work and their captures, every role its own (KEHOACH 10.17). */
 @ApiTags("journal")
@@ -69,8 +72,21 @@ export class JournalController {
     return this.journal.unassign(viewer, body.captureIds);
   }
 
+  @Patch(":id")
+  @ApiParam(ENTRY_PARAM)
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Đổi việc của cả một lượt, khi board nghe nhầm tên việc",
+    description: "Mọi lần chụp giữ nguyên, được xếp lại vào các hành động của việc đúng theo vật nhìn thấy. USER chỉ đổi được lượt của mình.",
+  })
+  @ApiOkResponse({ type: EntryView, description: "Lượt sau khi đổi" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
+  correct(@Param("id", ParseUUIDPipe) id: string, @Body() body: UpdateEntryDto, @CurrentViewer() viewer: Viewer): Promise<EntryView> {
+    return this.journal.correct(viewer, id, body.activityId);
+  }
+
   @Get(":id")
-  @ApiParam({ name: "id", description: "Mã lượt làm việc", example: "7c9e6679-7425-40de-944b-e07fc1f90ae7" })
+  @ApiParam(ENTRY_PARAM)
   @ApiOperation({ summary: "Một lượt làm việc: từng hành động, mọi lần chụp, lời ghi chú có phụ đề", description: "Lượt ngoài phạm vi người gọi trả ENTRY_NOT_FOUND." })
   @ApiOkResponse({ type: EntryView, description: "Lượt làm việc" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)

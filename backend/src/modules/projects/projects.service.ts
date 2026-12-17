@@ -12,7 +12,7 @@ import { DevicesService } from "../devices/devices.service.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
 import type { ProjectAppliedView, ProjectView, UpdateProjectDto } from "./dto/project.dto.js";
 
-const SHOWN = { commandSet: { select: { id: true, name: true } } } as const;
+const SHOWN = { commandSet: { select: { id: true, name: true, kind: true } } } as const;
 
 type Shown = Prisma.ProjectGetPayload<{ include: typeof SHOWN }>;
 type Counts = Pick<ProjectView, "boards" | "online" | "pending" | "update">;

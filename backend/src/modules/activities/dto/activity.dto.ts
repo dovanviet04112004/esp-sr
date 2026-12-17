@@ -6,12 +6,12 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
-  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -20,10 +20,8 @@ import {
   ValidateNested,
 } from "class-validator";
 
-import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 import { JOURNAL_LINES, type JournalLineKey } from "../../../common/generated/journal.js";
 import { LABEL } from "../../captures/dto/capture.dto.js";
-import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
 import { VoiceStandingView } from "../../voices/dto/voice.dto.js";
 import { PHOTO_CHECKS, type PhotoCheck } from "../activity-set.js";
 
@@ -34,11 +32,12 @@ const OBJECTS_MAX = 4;
 const SKIP_MAX = 9;
 const NAME_MAX = 48;
 const LINE_MAX = 160;
-const SEARCH_MAX = 64;
+const SETS_MAX = 200;
 // What lang_vi reads: words alone, numbers written out.
 const PHRASE = /^[\p{L}\p{M} ]+$/u;
 const LINE_KEYS = Object.keys(JOURNAL_LINES) as JournalLineKey[];
 const ID_EXAMPLE = "5d2c7b1a-3e4f-4a6b-8c9d-1e2f3a4b5c6d";
+const SET_EXAMPLE = "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b";
 const OWN_LINE = "Câu tự viết, bỏ trống hay null thì dựng từ khuôn. Chỉ gồm chữ và dấu , . ? !; số viết bằng chữ";
 
 export class ActivityActionDto {
@@ -113,10 +112,17 @@ export class UpdateActivityDto {
   @Matches(PHRASE)
   phrase?: string;
 
-  @ApiPropertyOptional({ description: "Việc đang bật mới nằm trong bộ gửi xuống board", example: true })
+  @ApiPropertyOptional({
+    type: [String],
+    description: "Mã các bộ việc (bộ lệnh loại ACTIVITIES) có việc này, thay toàn bộ. Board dùng bộ nào thì có việc của bộ ấy",
+    example: [SET_EXAMPLE],
+  })
   @IsOptional()
-  @IsBoolean()
-  enabled?: boolean;
+  @IsArray()
+  @ArrayMaxSize(SETS_MAX)
+  @ArrayUnique()
+  @IsUUID("all", { each: true })
+  setIds?: string[];
 
   @ApiPropertyOptional({ nullable: true, maxLength: LINE_MAX, description: `Câu vào việc. ${OWN_LINE}`, example: null })
   @IsOptional()
@@ -211,23 +217,6 @@ export class ActivityLineDto {
   text?: string | null;
 }
 
-export class SendActivitiesDto {
-  @ApiProperty({ type: [String], description: "Mã các board nhận bộ việc; board chưa trong sổ bị bỏ qua", example: ["sr-30eda01e4630"] })
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(BATCH_MAX)
-  @Matches(DEVICE_ID, { each: true })
-  deviceIds!: string[];
-}
-
-export class ListActivityBoardsDto extends OffsetPageDto {
-  @ApiPropertyOptional({ maxLength: SEARCH_MAX, description: "Tìm trong tên và mã board, không phân biệt dấu", example: "ruong phia dong" })
-  @IsOptional()
-  @IsString()
-  @MaxLength(SEARCH_MAX)
-  search?: string;
-}
-
 export class StartActivityDto {
   @ApiProperty({ description: "Mã việc trong bộ board đang giữ", example: "bon_phan" })
   @Matches(/^[a-z0-9_]{1,32}$/)
@@ -276,6 +265,14 @@ export class ActivityActionView {
   missing!: SpokenLineView | null;
 }
 
+export class ActivitySetRefView {
+  @ApiProperty({ format: "uuid", description: "Mã bộ lệnh", example: SET_EXAMPLE })
+  id!: string;
+
+  @ApiProperty({ description: "Tên bộ lệnh", example: "Nhật ký" })
+  name!: string;
+}
+
 export class ActivityView {
   @ApiProperty({ format: "uuid", description: "Mã bản ghi", example: ID_EXAMPLE })
   id!: string;
@@ -289,8 +286,8 @@ export class ActivityView {
   @ApiProperty({ description: "Câu gọi", example: "bón phân" })
   phrase!: string;
 
-  @ApiProperty({ description: "Việc đang bật", example: true })
-  enabled!: boolean;
+  @ApiProperty({ type: [ActivitySetRefView], description: "Các bộ lệnh có việc này; không bộ nào thì chưa board nào nhận" })
+  sets!: ActivitySetRefView[];
 
   @ApiPropertyOptional({ nullable: true, description: "Câu vào việc người ta tự viết", example: null })
   sayOpen!: string | null;
@@ -329,11 +326,8 @@ export class ActivityListView {
   @ApiProperty({ type: [ActivityView], description: "Mọi loại việc, việc tạo trước đứng trước" })
   rows!: ActivityView[];
 
-  @ApiProperty({ type: VoiceSummaryView, description: "Giọng của các việc đang bật và các câu chung" })
+  @ApiProperty({ type: VoiceSummaryView, description: "Giọng của mọi câu board đọc: của các việc, các câu chung, và câu đáp của lệnh" })
   voice!: VoiceSummaryView;
-
-  @ApiProperty({ description: "Số board có tính năng này mà chưa được gửi bản hiện tại", example: 1 })
-  behind!: number;
 }
 
 export class SharedLineView extends SpokenLineView {
@@ -353,7 +347,7 @@ export class ObjectChoiceView extends ActivityObjectView {
   @ApiProperty({ description: "Số board có camera mà model đang chạy không biết vật này; board ấy bỏ vật khỏi luật", example: 1 })
   missing!: number;
 
-  @ApiProperty({ type: [String], description: "Tên hay mã vài board trong số ấy", example: ["Board C ruộng đông"] })
+  @ApiProperty({ type: [String], description: "Tên hay mã vài board trong số ấy", example: ["Board C số 2"] })
   missingOn!: string[];
 }
 
@@ -372,12 +366,15 @@ export class ActivityOptionView {
   @ApiProperty({ description: "Tên loại việc", example: "Bón phân" })
   name!: string;
 
+  @ApiProperty({ description: "Câu gọi", example: "bón phân" })
+  phrase!: string;
+
   @ApiProperty({ type: [String], description: "Mọi vật các ảnh của việc này đòi, để web gợi ý khi gắn việc", example: ["pesticide_fertilizer"] })
   objects!: string[];
 }
 
 export class ActivityOptionsView {
-  @ApiProperty({ type: [ActivityOptionView], description: "Các loại việc đang bật" })
+  @ApiProperty({ type: [ActivityOptionView], description: "Mọi loại việc, việc tạo trước đứng trước" })
   rows!: ActivityOptionView[];
 }
 
@@ -387,62 +384,6 @@ export class ClipCountView {
 
   @ApiProperty({ description: "Số câu các bộ của board cần", example: 25 })
   wanted!: number;
-}
-
-export class ActivityBoardView {
-  @ApiProperty({ description: "Mã board", example: "sr-30eda01e4630" })
-  deviceId!: string;
-
-  @ApiPropertyOptional({ nullable: true, description: "Tên board", example: "Board C ruộng đông" })
-  name!: string | null;
-
-  @ApiProperty({ description: "Board đang nối broker hay không", example: true })
-  online!: boolean;
-
-  @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lần gửi cuối, giờ UTC; null khi chưa gửi lần nào", example: "2026-12-17T07:15:42.120Z" })
-  sentAt!: string | null;
-
-  @ApiProperty({ description: "Board chưa được gửi bản hiện tại", example: true })
-  behind!: boolean;
-
-  @ApiPropertyOptional({ nullable: true, description: "Mã board từ chối bộ đã gửi, kèm mã việc nếu có", example: "ACTIVITIES_INVALID:bon_phan" })
-  refusal!: string | null;
-
-  @ApiPropertyOptional({ nullable: true, description: "Vì sao không gửi được lúc này: trùng câu với bộ lệnh của board, hay quá nhiều câu", example: null })
-  clash!: string | null;
-
-  @ApiProperty({ type: [String], description: "Nhãn các vật trong luật mà model của board này không biết; board bỏ chúng khỏi luật", example: [] })
-  unknown!: string[];
-
-  @ApiPropertyOptional({ type: ClipCountView, nullable: true, description: "Giọng board đang giữ, theo heartbeat mới nhất; null khi board chưa báo" })
-  clips!: ClipCountView | null;
-}
-
-export class ActivityBoardPageView {
-  @ApiProperty({ type: [ActivityBoardView], description: "Các board có tính năng ghi nhật ký theo việc, board chưa có bản mới trước" })
-  rows!: ActivityBoardView[];
-
-  @ApiProperty({ description: "Số board khớp tìm kiếm", example: 3 })
-  total!: number;
-
-  @ApiProperty({ description: "false khi số đếm đã chạm trần", example: true })
-  totalIsExact!: boolean;
-}
-
-export class SkippedBoardView {
-  @ApiProperty({ description: "Mã board không được gửi", example: "sr-3485188f7a70" })
-  deviceId!: string;
-
-  @ApiProperty({ description: "Mã lý do, kèm mã việc khi trùng câu", example: "FEATURE_MISSING" })
-  reason!: string;
-}
-
-export class ActivitiesSentView {
-  @ApiProperty({ type: [String], description: "Mã các board đã được gửi bộ việc; board offline nhận khi nối lại", example: ["sr-30eda01e4630"] })
-  sent!: string[];
-
-  @ApiProperty({ type: [SkippedBoardView], description: "Các board không gửi được và vì sao" })
-  skipped!: SkippedBoardView[];
 }
 
 export class BoardActivityView {
@@ -466,11 +407,11 @@ export class BoardActivitiesView {
   @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lần gửi cuối, giờ UTC; null khi chưa gửi lần nào", example: "2026-12-17T07:15:42.120Z" })
   sentAt!: string | null;
 
-  @ApiProperty({ description: "Bộ việc đã đổi từ lần gửi ấy", example: false })
-  behind!: boolean;
-
   @ApiPropertyOptional({ nullable: true, description: "Mã board từ chối bộ đã gửi; USER không thấy", example: null })
   refusal!: string | null;
+
+  @ApiProperty({ type: [String], description: "Nhãn các vật trong luật mà model của board này không biết; board bỏ chúng khỏi luật", example: [] })
+  unknown!: string[];
 
   @ApiPropertyOptional({ type: ClipCountView, nullable: true, description: "Giọng board đang giữ, theo heartbeat mới nhất; null khi board chưa báo" })
   clips!: ClipCountView | null;

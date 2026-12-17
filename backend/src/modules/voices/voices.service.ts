@@ -217,6 +217,12 @@ export class VoicesService {
     return new Map(lines.map((text) => [text, this.standingOf(byText.get(text))]));
   }
 
+  /** How many of these lines have no clip and may still get one. */
+  async waiting(lines: string[]): Promise<number> {
+    const done = await this.db.voiceClip.count({ where: { text: { in: lines }, OR: [{ sha256: { not: null } }, { state: "FAILED" }] } });
+    return new Set(lines).size - done;
+  }
+
   /** Whether no wanted line still waits for its clip, so sending the set again brings boards everything there will be. */
   async settled(): Promise<boolean> {
     const wanted = await wantedLines(this.db);
@@ -235,15 +241,16 @@ export class VoicesService {
     return { stream, bytes: clip.bytes, keepS };
   }
 
-  /** One chunk for a board taken in, of a clip its own set names; the board asks again for an answer that is lost. */
+  /** One chunk for a board taken in, of a clip its own sets name; the board asks again for an answer that is lost. */
   @OnEvent(BOARD_EVENT.clip_ask)
   async onAsk({ deviceId, payload }: BoardMessage<ClipAskPayload>): Promise<void> {
-    const board = await this.db.device.findFirst({ where: { deviceId, status: "ACTIVE" }, select: { activitiesVersion: true } });
+    const board = await this.db.device.findFirst({ where: { deviceId, status: "ACTIVE" }, select: { activitiesVersion: true, commandsClips: true } });
     if (!board) {
       return;
     }
     const sent = await this.db.activitySend.findFirst({ where: { deviceId, version: board.activitiesVersion ?? 0 }, select: { set: true } });
-    const named = sent !== null && clipsOf(sent.set as unknown as ActivitySetPayload).has(payload.clip);
+    const guided = sent === null ? null : clipsOf(sent.set as unknown as ActivitySetPayload);
+    const named = board.commandsClips.includes(payload.clip) || guided?.has(payload.clip) === true;
     await this.mqtt.sendBytes("clip", deviceId, clipChunk(payload.clip, payload.index, named ? await this.fileOf(payload.clip) : null));
   }
 
@@ -262,11 +269,14 @@ export class VoicesService {
   }
 
   private async onBoards(): Promise<Set<string>> {
-    const sets = await this.db.$queryRaw<{ set: ActivitySetPayload }[]>`
-      SELECT DISTINCT ON (d."activitiesDigest") s."set"
-        FROM "Device" d JOIN "ActivitySend" s ON s."deviceId" = d."deviceId" AND s."version" = d."activitiesVersion"
-       ORDER BY d."activitiesDigest"`;
-    return new Set(sets.flatMap((one) => [...clipsOf(one.set)]));
+    const [sets, replies] = await Promise.all([
+      this.db.$queryRaw<{ set: ActivitySetPayload }[]>`
+        SELECT DISTINCT ON (d."activitiesDigest") s."set"
+          FROM "Device" d JOIN "ActivitySend" s ON s."deviceId" = d."deviceId" AND s."version" = d."activitiesVersion"
+         ORDER BY d."activitiesDigest"`,
+      this.db.$queryRaw<{ clip: string }[]>`SELECT DISTINCT unnest("commandsClips") AS "clip" FROM "Device"`,
+    ]);
+    return new Set([...sets.flatMap((one) => [...clipsOf(one.set)]), ...replies.map((one) => one.clip)]);
   }
 
   private async hearBack(file: Buffer, text: string): Promise<void> {
