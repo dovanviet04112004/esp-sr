@@ -18,7 +18,9 @@ interface Props<T> {
   keyOf: (row: T) => string;
   chosen?: ReadonlySet<string>;
   onToggle?: (key: string) => void;
+  choosable?: (row: T) => boolean;
   cardLead?: string;
+  cardStart?: string;
   cardTrailing?: string;
   cardAvatar?: (row: T) => string;
   onOpen?: (row: T) => void;
@@ -88,7 +90,9 @@ export function CardList<T>({
   keyOf,
   chosen,
   onToggle,
+  choosable = () => true,
   cardLead,
+  cardStart,
   cardTrailing,
   cardAvatar,
   onOpen,
@@ -97,8 +101,9 @@ export function CardList<T>({
 }: Props<T>) {
   const t = useTranslations("common");
   const lead = columns.find((column) => column.id === cardLead) ?? columns[0];
+  const start = columns.find((column) => column.id === cardStart);
   const trailing = columns.find((column) => column.id === cardTrailing);
-  const rest = columns.filter((column) => column !== lead && column !== trailing);
+  const rest = columns.filter((column) => column !== lead && column !== start && column !== trailing);
   // A row with no record behind it carries every value, since nothing opens to show the rest.
   const under = onOpen
     ? rest.filter((column) => (column.priority ?? 1) === 1)
@@ -123,8 +128,9 @@ export function CardList<T>({
               className={cn(kRow, onOpen && "cursor-pointer active:bg-kumo-tint")}
             >
               {chosen && onToggle ? (
-                <Checkbox checked={chosen.has(key)} onCheckedChange={() => onToggle(key)} aria-label={t("chooseRow")} />
+                <Checkbox checked={chosen.has(key)} disabled={!choosable(row)} onCheckedChange={() => onToggle(key)} aria-label={t("chooseRow")} />
               ) : null}
+              {start ? <div className="-ms-2 shrink-0">{start.cell(row)}</div> : null}
               {avatar ? <Avatar name={avatar} /> : null}
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{person ? person.name : top}</div>

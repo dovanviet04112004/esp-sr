@@ -71,18 +71,24 @@ interface Props<T> {
   emptyHint?: string;
   emptyAction?: ReactNode;
   selectable?: boolean;
+  /** Rows nothing can be done with keep their place, their box out of use; the row itself says why. */
+  choosable?: (row: T) => boolean;
   bulk?: (chosen: T[]) => ReactNode;
   /** The chosen keys, when the page keeps them: a bulk write clears them, a filter change resets them. */
   chosen?: ReadonlySet<string>;
   onChosenChange?: (next: ReadonlySet<string>) => void;
   /** Stands in for "N chosen" in the bar, as when the whole filtered set is chosen. */
   chosenLabel?: string;
+  /** Off where the page itself tells what is chosen and what to do with it. */
+  choiceBar?: boolean;
   paging?: Paging;
   /** The server's order, when the endpoint takes sort; the page keeps it in the URL. */
   sort?: Sort;
   onSortChange?: (next: Sort) => void;
   /** Which column titles a phone row; a table's leftmost column is rarely it. */
   cardLead?: string;
+  /** The column held at the start of a phone row: a control, such as play. */
+  cardStart?: string;
   /** The column held at the right end of a phone row: a state pill or an amount. */
   cardTrailing?: string;
   /** The name a phone row draws initials from; a PersonCell lead gives one by itself. */
@@ -309,14 +315,17 @@ export function DataTable<T>({
   emptyHint,
   emptyAction,
   selectable,
+  choosable = () => true,
   bulk,
   chosen: heldChosen,
   onChosenChange,
   chosenLabel,
+  choiceBar = true,
   paging,
   sort,
   onSortChange,
   cardLead,
+  cardStart,
   cardTrailing,
   cardAvatar,
   rowHref,
@@ -336,6 +345,8 @@ export function DataTable<T>({
     const level = column.priority ?? 1;
     return cn(HIDE_AT[level], ((dropped >= 1 && level === 3) || (dropped >= 2 && level === 2)) && "hidden");
   };
+  // Kumo's sticky menu column fades what lies beside it, which a right-aligned last cell would lose its end to.
+  const clear = (column: Column<T>) => (rowActions && column === columns.at(-1) ? "pe-8!" : undefined);
   // Sorting 50 loaded rows of 5,000 would pass a partial order off as the whole (KEHOACH 10.12).
   const partial = paging !== undefined && (paging.shown < paging.total || paging.onMore !== undefined);
   const serverSorts = onSortChange !== undefined;
@@ -405,7 +416,8 @@ export function DataTable<T>({
     setChosen(next);
   }
 
-  const allOn = ordered.length > 0 && ordered.every((row) => chosen.has(keyOf(row)));
+  const free = ordered.filter(choosable);
+  const allOn = free.length > 0 && free.every((row) => chosen.has(keyOf(row)));
   const someOn = ordered.some((row) => chosen.has(keyOf(row)));
   const picked = ordered.filter((row) => chosen.has(keyOf(row)));
   // Kumo's sticky action column already fades its own inner edge.
@@ -427,11 +439,11 @@ export function DataTable<T>({
 
   return (
     <div className="flex flex-col gap-2">
-      {selectable && picked.length > 0 ? (
+      {selectable && choiceBar && picked.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-kumo-tint px-3 py-2">
           <span className="font-medium tabular-nums">{chosenLabel ?? t("chosen", { count: picked.length })}</span>
           {allOn ? null : (
-            <Button variant="ghost" size="sm" className="md:hidden" onClick={() => setChosen(new Set(ordered.map((row) => keyOf(row))))}>
+            <Button variant="ghost" size="sm" className="md:hidden" onClick={() => setChosen(new Set(free.map((row) => keyOf(row))))}>
               {t("chooseAll")}
             </Button>
           )}
@@ -452,7 +464,7 @@ export function DataTable<T>({
                     <Table.CheckHead
                       checked={allOn}
                       indeterminate={someOn && !allOn}
-                      onCheckedChange={() => setChosen(allOn ? new Set() : new Set(ordered.map((row) => keyOf(row))))}
+                      onCheckedChange={() => setChosen(allOn ? new Set() : new Set(free.map((row) => keyOf(row))))}
                       label={t("chooseAll")}
                     />
                   ) : null}
@@ -465,7 +477,7 @@ export function DataTable<T>({
                         sticky={column.sticky ? "left" : undefined}
                         aria-sort={dir === null ? undefined : dir === "desc" ? "descending" : "ascending"}
                         style={widthOf(column)}
-                        className={cn("whitespace-nowrap", column.numeric && "text-end", hide(column))}
+                        className={cn("whitespace-nowrap", column.numeric && "text-end", clear(column), hide(column))}
                       >
                         {mode ? (
                           <button
@@ -517,6 +529,7 @@ export function DataTable<T>({
                           {selectable ? (
                             <Table.CheckCell
                               checked={chosen.has(key)}
+                              disabled={!choosable(row)}
                               onCheckedChange={() => toggleRow(key)}
                               label={t("chooseRow")}
                             />
@@ -526,7 +539,7 @@ export function DataTable<T>({
                               key={column.id}
                               sticky={column.sticky ? "left" : undefined}
                               style={widthOf(column)}
-                              className={cn(column.numeric && "text-end whitespace-nowrap tabular-nums", hide(column))}
+                              className={cn(column.numeric && "text-end whitespace-nowrap tabular-nums", clear(column), hide(column))}
                             >
                               {cellBody(column, row)}
                             </Table.Cell>
@@ -564,10 +577,12 @@ export function DataTable<T>({
             rows={ordered}
             keyOf={keyOf}
             cardLead={cardLead}
+            cardStart={cardStart}
             cardTrailing={cardTrailing}
             cardAvatar={cardAvatar}
             chosen={selectable ? chosen : undefined}
             onToggle={selectable ? toggleRow : undefined}
+            choosable={choosable}
             onOpen={opens ? open : undefined}
             rowActions={rowActions}
             footer={paging ? <PagingRow paging={paging} /> : undefined}

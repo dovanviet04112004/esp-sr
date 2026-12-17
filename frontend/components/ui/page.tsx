@@ -106,6 +106,9 @@ function TabStrip({ tabs, tab, onTab }: { tabs: TabsItem[]; tab?: string; onTab?
       held.removeEventListener("scroll", check);
     };
   }, [tabs]);
+  useEffect(() => {
+    strip.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [tab]);
 
   return (
     <div
