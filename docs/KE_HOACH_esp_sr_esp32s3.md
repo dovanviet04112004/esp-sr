@@ -1721,6 +1721,10 @@ lời nói.
 - hai nhóm nhạc và TV: nhạc của MUSAN và phòng khách có TV của QUT. Lời của TV là âm bản như mọi lời không chứa từ đánh
   thức.
 
+Split `wake/noise5` (17/12) thêm sáu nhóm ngoài trời cho người làm ruộng, cũng từ FSD50K: `weather` (mưa, gió, sấm), `engines` (máy nổ, xe máy, ô tô, tiếng
+đường), `birds`, `insects` (côn trùng, ếch), `livestock` (gà vịt, gia súc), `yard` (bước chân trên sỏi lá, lửa, suối). `noise.base` giữ vai cũ của mọi bản
+ghi đã có ở `noise4`, chỉ bản ghi mới mới rút vai, nên mạng học trên split này vẫn so được với mạng cũ trên phần `test` của `noise4`.
+
 Làm sạch không ghi lại âm thanh. Sàng lọc (§1.2) loại mẩu hỏng, cắt đỉnh hay gần như câm. Mỗi mẩu giữ lại là một mục
 `<mục>@<đầu>-<cuối>` đã bỏ lặng đầu cuối; bản ghi dài cắt thành đoạn ≤ 30 s quanh chỗ có tiếng theo mức năng lượng; bộ đọc
 mục đổi về 16 kHz một kênh. Mỗi nhóm có trần số giờ để các nhóm cân nhau, và vai chia theo bản ghi gốc: mã Freesound,

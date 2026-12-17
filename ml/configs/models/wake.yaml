@@ -96,8 +96,9 @@ split:                             # E11-T11: data/splits/wake/<version> by pyth
     max_s: 2.0                     # longer may be calls run together: masked from the loss
     below_nat: 3.0                 # a run this far under its session's median loudest log-mel hop is a breath or a noise
                                    #   (wake.md 12)
-noise:                             # sessions of household noise alone, no talker (KEHOACH 3.11)
-  split: noise4                    # data/splits/wake/<split>/ of make wake-noise-split; its sets processed/wake/<split>/
+noise:                             # sessions of noise alone, of a house and of a farm, no talker (KEHOACH 3.11)
+  split: noise5                    # data/splits/wake/<split>/ of make wake-noise-split; its sets processed/wake/<split>/
+  base: noise4                     # a recording this split holds keeps its role there; null draws every role anew
   roles: {val: 0.1, test: 0.1}     # share of the source recordings each role takes by the seed; train the rest
   seed: 20261121
   session_s: 300.0                 # one room, one agc start drawn as the board simulation draws it
@@ -180,9 +181,16 @@ noise:                             # sessions of household noise alone, no talke
     - {name: fan, prefix: noise/dns/datasets/noise/fan_, cut: trim}   # control: steady noise
     - {name: musan, prefix: noise/musan/musan/noise/free-sound/noise-free-sound-, cut: trim}   # control: heard in training
     - {name: musan_bible, prefix: noise/musan/musan/noise/sound-bible/noise-sound-bible-, cut: trim}   # phones, alarms
+    - {name: weather, fsd50k: [Rain, Raindrop, Thunder, Thunderstorm, Wind], cut: trim}
+    - {name: engines, fsd50k: [Engine, Engine_starting, Idling, Accelerating_and_revving_and_vroom, Motorcycle,
+                               "Motor_vehicle_(road)", Car, Truck, Bus, Car_passing_by,
+                               Traffic_noise_and_roadway_noise], cut: trim}
+    - {name: birds, fsd50k: [Bird, Bird_vocalization_and_bird_call_and_bird_song, Chirp_and_tweet, Crow], cut: trim}
+    - {name: insects, fsd50k: [Insect, Cricket, Frog], cut: trim}
+    - {name: livestock, fsd50k: [Livestock_and_farm_animals_and_working_animals, Fowl, Chicken_and_rooster], cut: trim}
+    - {name: yard, fsd50k: [Walk_and_footsteps, Run, Crushing, Rattle, Crackle, Fire, Stream], cut: trim}
   pilot:                           # make wake-noise-pilot: clips of the new pools for the owner to hear (KEHOACH 3.11)
-    pools: [typing, munching, breath, copy_machine, desk, furniture, kitchen_fsd, water, body, laugh, pets, ringing,
-            machines, music, tv, qut_kitchen, home]
+    pools: [weather, engines, birds, insects, livestock, yard]
     clips: 20
     peak: 0.5                      # each clip's largest sample, for a level that is safe to hear
 simulate:                          # make wake-features: python -m srpipe.tasks.wake.data simulate (E4-T8)
