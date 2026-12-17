@@ -64,6 +64,7 @@ OPTIONAL = ("train_hard", "val_hard", "train_noise", "val_noise")  # wake/v1 has
 TILT_PIVOT_HZ = 1000.0  # word_tilt_db turns the spectrum about here
 PEAK_MARGIN = 1e-6  # a peak is held this far off 0 and 1 under its log
 EDGE_HOPS = 3  # hops a removed syllable takes with it on its outer side
+DB_PER_NAT = 10.0 / math.log(10.0)
 
 
 def role_sets(sets: dict[str, list[Shard]], role: str) -> tuple[list[Shard], list[Shard], list[Shard]]:
@@ -173,6 +174,7 @@ class Windows:
         if self.slack < 1:
             raise ValueError("window_hops leaves no room for a whole label past the warm-up")
         self.warp, self.gain_db = self.cfg.get("word_warp"), self.cfg.get("word_gain_db")
+        self.other_gain_db = self.cfg.get("other_gain_db", self.gain_db)
         self.tilt_db, self.tempo = self.cfg.get("word_tilt_db"), self.cfg.get("word_tempo")
         features = device_of(cfg)["features"]
         self.log_floor = np.float32(features["log_floor"])
@@ -180,19 +182,32 @@ class Windows:
         self.centres_mel = edges[1:-1]
         self.octaves = np.log2(mel_to_hz(self.centres_mel) / TILT_PIVOT_HZ)
 
-    def word(self, x: np.ndarray) -> np.ndarray:
+    def word(self, x: np.ndarray, other: bool = False) -> np.ndarray:
         """x, a window, as the log-mel of other samples of its sound: its frequencies scaled by word_warp, louder by
-        word_gain_db and tilted by word_tilt_db an octave about TILT_PIVOT_HZ, each when set. The band energy under the
-        log changes and its floor does not, so the result is what the board would compute from such samples."""
-        if not (self.warp or self.gain_db or self.tilt_db):
+        word_gain_db, or by other_gain_db a window of sentences or noise alone, and tilted by word_tilt_db an octave
+        about TILT_PIVOT_HZ, each when set. The band energy under the log changes and its floor does not, so the result
+        is what the board would compute from such samples."""
+        drawn = self.other_gain_db if other else self.gain_db
+        if not (self.warp or drawn or self.tilt_db):
             return x
         energy = np.maximum(np.exp(x.astype(np.float32)) - self.log_floor, np.float32(0.0))
         if self.warp:
             energy = self.warped(energy, self.rng.uniform(*self.warp))
-        gain_db = self.rng.uniform(*self.gain_db) if self.gain_db else 0.0
+        gain_db = self.rng.uniform(*drawn) if drawn else 0.0
         db = gain_db + self.rng.uniform(*self.tilt_db) * self.octaves if self.tilt_db else np.float64(gain_db)
         power = (10.0 ** (db / 10.0)).astype(np.float32)
         return np.log(power * energy + self.log_floor).astype(x.dtype)
+
+    def beside(self, talk: np.ndarray, word: np.ndarray) -> np.ndarray:
+        """talk made as loud as the word it stands by, its loudest hop over the word's by a draw from talk_over_db when
+        set: the agc lifts a sentence over a word said alone, and one talker's word and talk are level."""
+        over = self.cfg.get("talk_over_db")
+        if not over or not len(talk):
+            return talk
+        loudest = [float(np.logaddexp.reduce(h.astype(np.float32), axis=1).max()) for h in (word, talk)]
+        db = (loudest[0] - loudest[1]) * DB_PER_NAT + self.rng.uniform(*over)
+        energy = np.maximum(np.exp(talk.astype(np.float32)) - self.log_floor, np.float32(0.0))
+        return np.log(np.float32(10.0 ** (db / 10.0)) * energy + self.log_floor).astype(talk.dtype)
 
     def warped(self, energy: np.ndarray, factor: float) -> np.ndarray:
         """Band energies of the same sound at factor times its frequencies: each band reads the energy at its centre
@@ -244,7 +259,7 @@ class Windows:
         share = self.cfg.get("talk_share", 0.0)
         if share and self.rng.random() < share:
             upto = max(0, begin - int(self.rng.integers(self.gap_hops + 1)))
-            x[:upto], y[:upto] = self.talk(upto, ahead=True), 0
+            x[:upto], y[:upto] = self.beside(self.talk(upto, ahead=True), x[begin:]), 0
 
     def part(self, shard: Shard, first: int, end: int, silent: int) -> tuple[np.ndarray, np.ndarray]:
         """A window of the word heard from first to end and faded by silent, its first or its last syllable gone, other
@@ -255,7 +270,7 @@ class Windows:
         at = begin + round((stop - begin) * self.rng.uniform(*self.parts["last" if last_alone else "first"]))
         if talking:
             hops = slice(0, at) if last_alone else slice(at, len(x))
-            x[hops] = self.talk(hops.stop - hops.start, ahead=bool(last_alone))
+            x[hops] = self.beside(self.talk(hops.stop - hops.start, ahead=bool(last_alone)), x[begin:stop])
         else:
             hops = slice(max(0, begin - EDGE_HOPS), at) if last_alone else slice(at, min(len(x), faded + EDGE_HOPS))
             count, before = hops.stop - hops.start, max(1, first - EDGE_HOPS)
@@ -354,13 +369,13 @@ class Windows:
             shard_index, first = self.onsets[k]
             stop = first + 1 + int(self.rng.integers(self.onset_hops))
             x, y = self.cut(self.negatives[shard_index], stop, self.rate() if speech else 1.0)
-            xs.append(self.word(x) if speech else x), ys.append(y)
+            xs.append(self.word(x, other=True) if speech else x), ys.append(y)
         anywhere = [(self.noise, self.noise_weights, n_noise, noise), (self.negatives, self.weights, n_rest, speech)]
         for shards, weights, count, as_words in anywhere:
             for k in self.rng.choice(len(shards), size=count, p=weights) if count else []:
                 stop = int(self.rng.integers(width, len(shards[k].features) + 1))
                 x, y = self.cut(shards[k], stop, self.rate() if as_words else 1.0)
-                xs.append(self.word(x) if as_words else x), ys.append(y)
+                xs.append(self.word(x, other=True) if as_words else x), ys.append(y)
         return np.stack(xs), np.stack(ys)
 
 

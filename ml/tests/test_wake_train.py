@@ -86,7 +86,8 @@ def tiny_cfg() -> dict:
     """wake.yaml on a tiny net and window, its words changed by gain alone, since the other changes read real mel bands;
     noise and sentences as recorded, and every word whole and after quiet, until a test asks otherwise."""
     cfg = load_yaml(CONFIG)
-    for change in ("word_warp", "word_tilt_db", "word_tempo", "parts", "talk_share", "noise_changed", "speech_changed"):
+    changes = ("word_warp", "word_tilt_db", "word_tempo", "parts", "talk_share", "noise_changed", "speech_changed")
+    for change in (*changes, "talk_over_db", "other_gain_db"):
         cfg["train"].pop(change, None)
     cfg["model"] = {"kernel": 3, "channels": 4, "dilations": [1, 2]}
     cfg["train"] |= {"window_hops": 32, "warmup_hops": 8, "batch": 16, "steps": 40, "eval_every": 20}
@@ -875,6 +876,45 @@ def test_talk_goes_ahead_of_a_word_and_leaves_it_whole(tmp_path: Path) -> None:
         assert (x[k, :begin] == TALK).all() and (x[k] == SECOND).all(1).sum() == 10 and (y[k] == 1).any()
     plain, _ = word_windows(tmp_path / "plain", talk_share=0.0).batch()
     assert not (plain[: windows.counts()[0]] == TALK).any()
+
+
+def test_talk_beside_a_word_is_as_loud_as_the_word_when_asked(tmp_path: Path) -> None:
+    """Ahead of a whole word and in the place of a lost syllable; unset, the talk keeps the level it has."""
+    spec = {"talk_share": 1.0, "talk_gap_s": 0.0, "talk_over_db": [3.0, 3.0]}
+    windows = word_windows(tmp_path / "level", **spec)
+    nat = 3.0 / train.DB_PER_NAT
+    x, _ = windows.batch()
+    for k in range(windows.counts()[0]):
+        begin = int(np.flatnonzero(x[k, :, 0] == FIRST)[0])
+        np.testing.assert_allclose(x[k, :begin], SECOND + nat, atol=1e-3)
+    talking = windows.beside(np.full((4, BANDS), TALK, np.float32), np.full((4, BANDS), FIRST, np.float32))
+    np.testing.assert_allclose(talking, FIRST + nat, atol=1e-3)
+    plain = word_windows(tmp_path / "plain", talk_share=1.0, talk_gap_s=0.0)
+    assert (plain.beside(np.full((4, BANDS), TALK, np.float32), x[0]) == TALK).all()
+
+
+def test_sentences_and_noise_take_a_gain_of_their_own(tmp_path: Path) -> None:
+    """Raised as the words are, the negatives would stand over what the board hears, and a low level would tell a word
+    (wake.md 26)."""
+    rng = np.random.default_rng(29)
+    cfg = tiny_cfg()
+    cfg["train"] |= {
+        "onset_share": 0.5,
+        "noise_share": 0.5,
+        "word_gain_db": [10.0, 10.0],
+        "other_gain_db": [-5.0, -5.0],
+    }
+    cfg["train"] |= {"noise_changed": True, "speech_changed": True}
+    around = data.label_hops(cfg["train"]["label_s"])
+    pos = data.load_set(processed(tmp_path / "p", [(60, 20, 40)] * 3, rng, True), True, around, "float32")
+    neg = data.load_set(processed(tmp_path / "n", [(60, 0, 60)] * 2, rng, False), False, around, "float32", True)
+    for shard in neg:
+        shard.features[:] = 2.0
+    noise = [data.Shard(np.full((600, BANDS), 2.0, np.float32), np.zeros(600, np.uint8), [], False)]
+    x, _ = train.Windows(pos, neg, cfg, np.random.default_rng(30), noise=noise).batch()
+    flat = np.ptp(x, axis=(1, 2)) < 1e-6
+    assert flat.sum() == 12
+    np.testing.assert_allclose(x[flat], 2.0 - 5.0 / train.DB_PER_NAT, rtol=1e-5)
 
 
 def test_hops_beside_a_label_are_masked_by_the_margin(tmp_path: Path) -> None:

@@ -231,6 +231,8 @@ train:                             # E11-T11: python -m srpipe.tasks.wake.train 
     max_weight: 5.0                # of the mean weight: a thin stretch of F0 does not take over the draws
   noise_changed: true              # noise alone changed by the same draws as the words, so no change tells a word
   speech_changed: true             # and the sentences of train_neg, which are learnt by heart otherwise (wake.md 23)
+  other_gain_db: [-10.0, 10.0]     # but for their gain, drawn here about the level they have: the words' lifts words said
+                                   #   alone to it, and lifted by it too they stand 10 dB over the board's (wake.md 26)
   parts:                           # of the hard windows, positives with one syllable gone
     share: 0.4
     first: [0.4, 0.6]              # cut at such a share of the heard word where the first syllable stays, and
@@ -238,6 +240,7 @@ train:                             # E11-T11: python -m srpipe.tasks.wake.train 
     clear_db: 20                   # of words this far over the sound ahead: in noise a lost syllable is not missed
   talk_share: 0.3                  # of the words, positive and hard, that follow other talk instead of quiet
   talk_gap_s: 0.25                 # at most this long after it
+  talk_over_db: [-10.0, 5.0]       # its loudest hop over the word's, drawn here: one talker's word and talk are level
   label_smoothing: 0.0             # BCE targets pulled this far toward 0.5 in total; 0 keeps them 0 and 1
   peak: {weight: 1.0, ahead: true}   # of the cross entropy at a window's highest smoothed score, what the device holds
                                    #   against its threshold, beside the per-hop BCE; ahead: and up to a word's label,

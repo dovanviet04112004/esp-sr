@@ -1457,8 +1457,9 @@ nói `vung1/test_neg` (19,33 giờ) nhầm chừng 2 lần mỗi giờ. "Sau l�
 
 ## 26. Bốn lượt nhỏ tách cách dạy khỏi độ sâu (17/12)
 
-Mười nghìn bước mỗi lượt (nửa lượt của §24, §25), cùng seed, cùng dữ liệu `vung1` và `noise4`, chuỗi có sàn; chấm bằng ba bộ của §25, mỗi mạng ở ngưỡng cho
-lời nói `vung1/test_neg` nhầm chừng 2 lần mỗi giờ. Chạy bằng script chẩn đoán một lần, không để lại run. "Yên / sau lời" như §25.
+Mười nghìn bước mỗi lượt, cùng seed, chuỗi có sàn, chấm bằng ba bộ của §25, mỗi mạng ở ngưỡng cho lời nói `vung1/test_neg` nhầm chừng 2 lần mỗi giờ. Để vừa
+RAM cạnh việc dựng dữ liệu của S31, script chẩn đoán chỉ nạp **một phần ba** `train_neg`, **một nửa** `train_noise`, và giữ log-mel ở 8 bit; không để lại run.
+"Yên / sau lời" như §25.
 
 | Lượt | Khác gì | Chủ repo | `val_pos` | Người lạ | Nhiễu, mỗi giờ |
 |---|---|---|---|---|---|
@@ -1467,9 +1468,85 @@ lời nói `vung1/test_neg` nhầm chừng 2 lần mỗi giờ. Chạy bằng sc
 | `new10` | cách dạy mới, mười khối | 83% / 86% | 75% / 72% | 60% / **48%** | **0,21** |
 | `noparts6` | cách dạy mới, bỏ phần cắt âm tiết (`train.parts`) | 91% / **89%** | 74% / 62% | 63% / 45% | 0,52 |
 
-- Cùng số bước, cách dạy mới mất 10–12 điểm ở giọng lạ lúc yên và được 9–12 điểm khi gọi giữa lúc có người nói; ở chủ repo chỉ được, không mất.
-- Chỗ mất không nằm ở việc cắt âm tiết: bỏ nó thì số lúc yên đứng nguyên. Còn lại là nhãn hẹp cùng `peak.ahead`, phần lời xung quanh và việc đổi câu nói;
-  chưa tách từng thứ.
-- Mạng mười khối không hơn mạng sáu khối ở bộ nào quá sai số của 641 câu, nên giữ sáu khối.
-- Giọng lạ yếu ở mọi lượt, kể cả lượt 1. `vung1` không có giọng ViMD và không có mẩu nhanh hơn 1,1 lần, nên việc kế tiếp là học trên `vung2` rồi mới so lại hai
-  cách dạy, không phải sửa tiếp cách dạy trên `vung1`.
+Ít dữ liệu và ít bước không phải lý do chính. Chấm lại hai run học đủ ở bước 10 000 và 20 000, bộ người lạ rút lại (830 câu cùng cách dựng của §25):
+
+| Run học đủ | Chủ repo | `val_pos` | Người lạ | Nhiễu, mỗi giờ |
+|---|---|---|---|---|
+| Lượt 1 (cách cũ), bước 10 000 | 91% / 71% | 85% / 56% | 77% / 38% | 0,10 |
+| Lượt 1, bước 20 000 | 94% / 71% | 90% / 62% | **79%** / 42% | **0,10** |
+| Lượt thử hai (cách mới), bước 10 000 | 91% / 91% | 79% / 71% | 64% / 42% | 0,41 |
+| Lượt thử hai, bước 20 000 | 91% / 89% | 82% / 81% | 66% / **49%** | 0,31 |
+
+- Cùng 10 000 bước, học đủ và học một phần chỉ lệch 0–4 điểm lúc yên, 4–14 điểm sau lời. Học thêm 10 000 bước được 2–5 điểm. Cách dạy mới mất 12–13
+  điểm ở người lạ lúc yên dù học kiểu nào, và nhầm vì tiếng động gấp 3–4 lần.
+- Chỗ mất không nằm ở việc cắt âm tiết: bỏ nó thì số lúc yên đứng nguyên. Mạng mười khối cũng không hơn mạng sáu khối.
+- Giọng lạ yếu ở mọi lượt: `vung1` không có giọng ViMD và không có mẩu nhanh hơn 1,1 lần; nói nhanh 1,5 lần thì lượt thử hai còn 52%.
+
+**Độ to lệch lúc học.** Khung to nhất của mỗi mẩu, như mạng nghe, trung vị (p10–p90):
+
+| Tập | dB |
+|---|---|
+| `train_pos`, từ đánh thức mô phỏng | −0,3 (−19,9–12,3) |
+| `train_neg`, câu nói lúc học | 10,1 (−10,5–15,9) |
+| `val_neg`, `test_neg`, câu nói lúc chấm | 7,6 và 4,5 |
+| 35 câu của chủ repo | 11,0 (9,7–13,4) |
+| `train_pos` sau `word_gain_db` 0–20 dB | 9,7 (−11,0–25,2) |
+| `train_neg` sau cùng phép ấy (`speech_changed`) | **17,9** (−2,1–30,3) |
+
+`word_gain_db` có để nâng từ lẻ lên bằng câu nói (§8). `speech_changed` đem đúng phép ấy áp cho câu nói, và `noise_changed` áp cho tiếng động, nên âm bản lúc
+học to hơn âm bản thật 10–13 dB, còn từ thì ở đúng mức của câu nói thật: "nhỏ hơn" thành dấu hiệu của từ. Lời đặt trước từ (`talk_share`) cũng lấy nguyên mức
+của câu nói, to hơn từ ~10 dB, trong khi một người nói liền thì hai thứ ngang nhau. Sửa và chấm lại ở §28.
+
+## 27. Giọng lạ: bắt được nhờ cả từ hay nhờ nửa từ (17/12)
+
+Phép "nửa từ" của §23 trên bộ người lạ rút lại ở §26: 824 trong 830 câu tìm được ranh giới hai âm tiết. Mỗi mạng ở ngưỡng riêng, chỗ lời nói
+`vung1/test_neg` nhầm chừng 2 lần mỗi giờ. Mỗi ô là phần câu làm mạng thức.
+
+| Cửa sổ | Lượt 1 (cách cũ, đang ở board C), 0,98 | Lượt thử hai (cách mới), 0,90 | Sản phẩm cũ `20261113_8ac386e_ffbc12`, 0,83 |
+|---|---|---|---|
+| đủ từ | 81% | 67% | 71% |
+| chỉ "ơi" | 58% | **0%** | 1% |
+| âm tiết khác + "ơi" | 42% | **0%** | 3% |
+| chỉ "vừng" | 71% | **1%** | 11% |
+| "vừng" + lời khác | 70% | **4%** | 24% |
+| lời khác ngay trước từ | 53% | **63%** | 48% |
+| thức khi đủ từ, và không thức khi thay một nửa | 11% | **62%** | 45% |
+
+- 86% số câu lượt 1 bắt được ở giọng lạ là câu nó vẫn thức khi một nửa từ bị thay bằng lời khác; ở lượt thử hai là 6%, ở sản phẩm cũ 36%. Con số
+  79–81% của lượt 1 ở §25 và §26 vì thế không phải nhận ra "vừng ơi" mà là nhận ra một âm tiết, và mười ba điểm cách mới "mất" là phần ấy.
+- Với người thật chỉ đo được ở chủ repo (§23): lượt 1 thức vì "vừng" + lời khác 55%, vì âm tiết khác + "ơi" 0%. Người lạ thật gọi "em ơi" thì
+  chưa đo được 🔬.
+- Từ đây mỗi lượt chấm bằng cả hai số: bắt khi đủ từ, và phần còn lại sau khi bỏ câu thức vì nửa từ.
+
+## 28. Sửa độ to lệch: lượt nhỏ chấm lại (17/12)
+
+Lượt nhỏ `gaintalk6`: cách dạy mới của §25 cộng `train.other_gain_db` ±10 dB và `train.talk_over_db` −10 tới 5 dB, còn lại đúng như `new6` của §26
+(một phần ba câu nói, một nửa tiếng động, 10 000 bước, cùng seed). Ở ngưỡng cho lời nói nhầm chừng 2 lần mỗi giờ, "yên / sau lời" như §25:
+
+| Lượt | Chủ repo | `val_pos` | Người lạ | Người lạ, yên, ở 0,9 / 1,1 / 1,3 / 1,5 lần | Nhiễu, mỗi giờ |
+|---|---|---|---|---|---|
+| `new6`, chưa sửa | 91% / 83% | 75% / 74% | 62% / 45% | — | 0,41 |
+| `gaintalk6`, đã sửa | 89% / **89%** | 76% / **79%** | **68%** / **54%** | 74 / 77 / 64 / 54% | 0,41 |
+| Lượt thử hai (§25), học đủ, bước 10 000 | 91% / 91% | 79% / 71% | 64% / 42% | 72 / 72 / 60 / 52% | 0,41 |
+
+Báo nhầm mỗi giờ khi hạ, giữ và nâng mức của 8 giờ `test_neg` và 8 giờ `val_noise`:
+
+| Mạng, ngưỡng riêng | Lời nói ở −10 / 0 / +10 dB | Tiếng động ở −10 / 0 / +10 dB |
+|---|---|---|
+| Lượt 1, 0,95 | 4,34 / 3,85 / 5,34 | 1,00 / 0,25 / 0,75 |
+| Lượt thử hai, 0,85 | **5,96** / 3,48 / 2,11 | **1,88** / 0,88 / 0,50 |
+| `gaintalk6`, 0,83 | 1,37 / 2,23 / 2,36 | 0,62 / 0,38 / 0,62 |
+
+Ở ngưỡng 800 ‰ mà chủ repo giữ trên board:
+
+| Mạng | Lời nói, mỗi giờ | Nhiễu, mỗi giờ | Chủ repo: yên / sau lời | Người lạ: yên / sau lời |
+|---|---|---|---|---|
+| Lượt 1, đang ở board B và C | 8,38 | 2,17 | 94% / 80% | 86% / 55% |
+| `gaintalk6` | **2,38** | **0,62** | 89% / 89% | 70% / 57% |
+
+- Độ to thôi là dấu hiệu của từ: câu nói nhỏ đi 10 dB không còn nhầm nhiều hơn. Đúng 830 câu của người lạ ấy hạ và nâng 10 dB thì số bắt chỉ đi từ
+  67% sang 66% và 68%; câu to vẫn kém câu nhỏ 12 điểm vì thứ khác đi kèm trong mô phỏng, lượt 1 cũng vậy.
+- Phần được rõ nhất là gọi lúc đang có người nói, 9 điểm ở người lạ. Nửa từ vẫn như §24: thay một âm tiết thì chỉ 3–5% còn thức.
+- Chỗ hụt còn lại: nói nhanh (54% ở 1,5 lần), nền ồn (60% khi tiếng to hơn nền dưới 15 dB, 70% ở trên), và 19% số giọng mạng không nghe ra ở mọi
+  tốc độ. `vung2` thêm giọng ViMD và mẩu nhanh.
+- Cách dạy này vào `wake.yaml`; lượt học đủ trên `vung2` chấm lại bằng các bảng trên.
