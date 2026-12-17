@@ -32,6 +32,7 @@
 #define RGB_ALIGN_BYTES 16 // jpeg_dec_process's output
 #define SCALE_STEP_PIXELS 8
 #define US_PER_MS 1000
+#define PIECE_BYTES (16 * 1024) // m_sd is let go between two, for the line being spoken
 
 _Static_assert(DECODED_WIDTH % SCALE_STEP_PIXELS == 0 && DECODED_HEIGHT % SCALE_STEP_PIXELS == 0,
                "esp_new_jpeg scales to multiples of 8");
@@ -68,6 +69,7 @@ static detections_t *s_found;
 static uint8_t *s_luma;
 static svc_vision_quality_box_t *s_corners;
 static quality_t s_quality;
+static uint8_t s_reasons; // s_quality's, as bits
 static bool s_ready;
 static uint32_t s_seq;
 static uint32_t s_events_lost;
@@ -106,12 +108,25 @@ static void raise_error(const char *code)
     raise_event(&event);
 }
 
-static bool keep_on_card(const drv_camera_frame_t *frame, uint32_t seq)
+static esp_err_t write_pieces(const char *path, const drv_camera_frame_t *frame, size_t piece_bytes)
+{
+    esp_err_t err = ESP_OK;
+    for (size_t done = 0; err == ESP_OK && done < frame->bytes; done += piece_bytes) {
+        const size_t left = frame->bytes - done;
+        const size_t bytes = left < piece_bytes ? left : piece_bytes;
+        err = done == 0 ? drv_sd_write(path, frame->jpeg, bytes)
+                        : drv_sd_append(path, frame->jpeg + done, bytes);
+    }
+    if (err != ESP_OK) { (void)drv_sd_remove(path); }
+    return err;
+}
+
+static bool keep_on_card(const drv_camera_frame_t *frame, uint32_t seq, size_t piece_bytes)
 {
     char stem[PATH_BYTES], path[PATH_BYTES];
     snprintf(stem, sizeof(stem), "IMG/B%" PRIu32 "/%06" PRIu32, s_cfg.boot, seq);
     esp_err_t err = drv_sd_name(stem, "JPG", path, sizeof(path));
-    if (err == ESP_OK) { err = drv_sd_write(path, frame->jpeg, frame->bytes); }
+    if (err == ESP_OK) { err = write_pieces(path, frame, piece_bytes); }
     if (err != ESP_OK) { ESP_LOGW(TAG, "%s not kept: %s", stem, esp_err_to_name(err)); }
     return err == ESP_OK;
 }
@@ -226,12 +241,24 @@ static bool detect_picture(const drv_camera_frame_t *frame, uint32_t seq, bool *
     return err == ESP_OK;
 }
 
-static const quality_t *score_picture(bool detected)
+static bool asked_for(const app_entry_t *rule, uint16_t cls)
 {
-    const size_t found = detected ? s_found->boxes_count : 0;
+    for (uint8_t k = 0; k < rule->n_classes; ++k) {
+        if (rule->classes[k] == cls) { return true; }
+    }
+    return false;
+}
+
+// Under a rule only the boxes of what it asks for count; asking for nothing is judged as detect not run.
+static const quality_t *score_picture(bool detected, const app_entry_t *rule)
+{
+    s_reasons = 0;
     if (s_corners == NULL) { return NULL; }
-    for (size_t i = 0; i < found; ++i) {
-        s_corners[i] = (svc_vision_quality_box_t){
+    if (rule != NULL && rule->n_classes == 0) { detected = false; }
+    size_t found = 0;
+    for (size_t i = 0; detected && i < s_found->boxes_count; ++i) {
+        if (rule != NULL && !asked_for(rule, s_boxes[i].cls)) { continue; }
+        s_corners[found++] = (svc_vision_quality_box_t){
             .x1 = s_found->boxes[i].x1,
             .y1 = s_found->boxes[i].y1,
             .x2 = s_found->boxes[i].x2,
@@ -246,8 +273,9 @@ static const quality_t *score_picture(bool detected)
         return NULL;
     }
     const int64_t check_ms = (esp_timer_get_time() - started_us) / US_PER_MS;
+    s_reasons = (uint8_t)(rule != NULL ? got.reasons & rule->checks : got.reasons);
     s_quality = (quality_t){
-        .ok = got.reasons == 0,
+        .ok = s_reasons == 0,
         .brightness = got.brightness,
         .bright_permille = got.bright_permille,
         .sharpness = got.sharpness,
@@ -257,7 +285,7 @@ static const quality_t *score_picture(bool detected)
         .has_check_ms = true,
     };
     for (int k = 0; k < QUALITY_REASONS_COUNT; ++k) {
-        if (got.reasons & (1u << k)) { s_quality.reasons[s_quality.reasons_count++] = (quality_reasons_t)k; }
+        if (s_reasons & (1u << k)) { s_quality.reasons[s_quality.reasons_count++] = (quality_reasons_t)k; }
     }
     return &s_quality;
 }
@@ -285,7 +313,7 @@ static esp_err_t take_picture(drv_camera_frame_t *frame)
 
 static esp_err_t shoot(drv_camera_frame_t *frame)
 {
-    const esp_err_t err = take_picture(frame);
+    const esp_err_t err = s_ready ? take_picture(frame) : ESP_ERR_INVALID_STATE;
     // The sensor stops first: from here on the listener gets PSRAM's bandwidth back.
     const esp_err_t rested = drv_camera_rest();
     if (rested != ESP_OK) { ESP_LOGW(TAG, "rest: %s", esp_err_to_name(rested)); }
@@ -299,9 +327,10 @@ static esp_err_t shoot(drv_camera_frame_t *frame)
     return ESP_OK;
 }
 
-svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool sounds)
+svc_vision_shot_t svc_vision_shoot(uint32_t seq, const svc_vision_order_t *order)
 {
     const int64_t started_us = esp_timer_get_time();
+    const bool sounds = order->sounds;
     drv_camera_frame_t frame = {0};
     svc_vision_shot_t shot = {0};
     if (shoot(&frame) != ESP_OK) {
@@ -313,12 +342,17 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool sounds)
     bool decoded = false;
     const bool answered = detect_picture(&frame, seq, &reported, &decoded);
     shot.found = answered && s_found->capture_seq == seq ? s_found : NULL;
-    shot.quality = decoded ? score_picture(shot.found != NULL) : NULL;
+    shot.quality = decoded ? score_picture(shot.found != NULL, order->rule) : NULL;
+    if (order->judged != NULL) { order->judged(order->ctx, shot.quality != NULL ? s_reasons : 0); }
     // Boxes unsent but found: the tone waits to learn whether the picture reaches a place (KEHOACH 3.19).
     bool toned = sounds && (reported || !answered);
     if (toned) { beep(answered ? done_tone(&shot) : APP_TONE_FAIL); }
     const int64_t detected_us = esp_timer_get_time();
-    const esp_err_t sent = send_frame(&frame, seq, GEN_VISION_CHUNK_FLAG_FULL);
+    shot.saved = order->rule != NULL && drv_sd_ready() && keep_on_card(&frame, seq, PIECE_BYTES);
+    const bool later = shot.saved;
+    const int64_t pieces_us = esp_timer_get_time();
+    const esp_err_t sent =
+        later ? ESP_ERR_INVALID_STATE : send_frame(&frame, seq, GEN_VISION_CHUNK_FLAG_FULL);
     if (sent != ESP_OK && sent != ESP_ERR_INVALID_STATE) {
         ESP_LOGW(TAG, "picture not sent: %s", esp_err_to_name(sent));
     }
@@ -329,7 +363,7 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool sounds)
     const int64_t sent_us = esp_timer_get_time();
     shot.bytes = (uint32_t)frame.bytes;
     shot.sent = sent == ESP_OK;
-    shot.saved = keep_on_card(&frame, seq);
+    if (!later) { shot.saved = keep_on_card(&frame, seq, frame.bytes); }
     if (sounds && !toned) { beep(shot.saved ? done_tone(&shot) : APP_TONE_FAIL); }
     app_event_t event = {
         .kind = APP_EVT_CAPTURE,
@@ -350,7 +384,8 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, bool sounds)
              shot.quality != NULL ? (long)shot.quality->sharpness : -1L,
              shot.quality != NULL ? (unsigned)shot.quality->reasons_count : 0u,
              (shot_us - started_us) / US_PER_MS, (detected_us - shot_us) / US_PER_MS,
-             (sent_us - detected_us) / US_PER_MS, (esp_timer_get_time() - sent_us) / US_PER_MS);
+             (sent_us - pieces_us) / US_PER_MS,
+             (pieces_us - detected_us + esp_timer_get_time() - sent_us) / US_PER_MS);
     return shot;
 }
 
@@ -387,6 +422,11 @@ static void send_preview_frame(void)
     drv_camera_release(&frame);
 }
 
+static bool takes_picture(app_vision_mode_t mode)
+{
+    return mode != APP_VISION_SAMPLE && mode != APP_VISION_SAY && mode != APP_VISION_CLOSE;
+}
+
 static void refuse(const app_vision_req_t *request)
 {
     if (request->mode == APP_VISION_PREVIEW) { return; }
@@ -400,14 +440,14 @@ bool svc_vision_step(uint32_t wait_ms, svc_vision_capture_t *capture)
     const TickType_t wait = s_previewing ? 0 : pdMS_TO_TICKS(wait_ms);
     // Peeked, not taken: the full queue is what refuses a second command during this picture (KEHOACH 5.3).
     if (xQueuePeek(s_cfg.requests, &request, wait) == pdTRUE) {
-        if (!s_ready && request.mode != APP_VISION_SAMPLE) {
+        if (!s_ready && request.mode != APP_VISION_STEP && takes_picture(request.mode)) {
             refuse(&request);
         } else if (request.mode == APP_VISION_PREVIEW) {
             hold_preview();
         } else {
             if (s_previewing) { end_preview(); }
-            *capture =
-                (svc_vision_capture_t){.mode = request.mode, .seq = ++s_seq, .seconds = request.seconds};
+            *capture = (svc_vision_capture_t){
+                .mode = request.mode, .seq = ++s_seq, .seconds = request.seconds, .entry = request.entry};
             strlcpy(capture->sample_id, request.sample_id, sizeof(capture->sample_id));
             return true;
         }

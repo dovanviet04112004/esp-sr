@@ -41,6 +41,8 @@ static uint32_t s_saved_bytes; // of the WAV at s_path, 0 unless saved whole
 
 typedef struct {
     uint32_t hops;
+    uint32_t listened; // of those, the ones the speaker left free
+    bool heard;
     uint32_t dropped;
     uint32_t pcm_bytes;
     uint32_t peak_hops; // most hops waiting in sb_note at once
@@ -86,12 +88,12 @@ static void wav_header(uint8_t *out, uint32_t pcm_bytes)
     put_le(out + 40, pcm_bytes, 4);
 }
 
-static bool over(const app_note_req_t *request, const taken_t *taken, bool heard, uint32_t quiet)
+static bool over(const app_note_req_t *request, const taken_t *taken, uint32_t quiet)
 {
     if (taken->hops >= request->max_hops) { return true; }
     // The reader ends a sample with Dừng: a soft or far reading may not trip the VAD (KEHOACH 3.19).
     if (request->sample) { return (xEventGroupGetBits(s_cfg.system) & APP_BIT_NOTE_STOP) != 0; }
-    return (!heard && taken->hops >= s_start_hops) || (heard && quiet >= s_end_hops);
+    return (!taken->heard && taken->listened >= s_start_hops) || (taken->heard && quiet >= s_end_hops);
 }
 
 static bool append(size_t *filled, taken_t *taken, bool kept)
@@ -105,10 +107,9 @@ static bool append(size_t *filled, taken_t *taken, bool kept)
 static bool take_hops(const app_note_req_t *request, taken_t *taken, bool kept)
 {
     const int64_t give_up_us = esp_timer_get_time() + (int64_t)((GEN_VISION_NOTE_MAX_S + SLACK_S) * US_PER_S);
-    bool heard = false;
     uint32_t quiet = 0, next_seq = 0;
     size_t filled = 0;
-    while (!over(request, taken, heard, quiet) && esp_timer_get_time() < give_up_us) {
+    while (!over(request, taken, quiet) && esp_timer_get_time() < give_up_us) {
         if (xStreamBufferReceive(s_cfg.hops, s_hop, sizeof(*s_hop), pdMS_TO_TICKS(HOP_WAIT_MS)) !=
             sizeof(*s_hop)) {
             continue;
@@ -118,10 +119,11 @@ static bool take_hops(const app_note_req_t *request, taken_t *taken, bool kept)
         taken->hops++;
         const uint32_t waiting = (uint32_t)(xStreamBufferBytesAvailable(s_cfg.hops) / sizeof(*s_hop)) + 1;
         taken->peak_hops = waiting > taken->peak_hops ? waiting : taken->peak_hops;
-        // The speaker's own beep stays out of the file and is neither speech nor quiet (KEHOACH 3.19).
+        // What the speaker says itself stays out of the file and is neither speech nor quiet (KEHOACH 3.19).
         if ((s_hop->flags & APP_NOTE_DEAF) != 0) { continue; }
-        heard = heard || (s_hop->flags & APP_NOTE_VAD) != 0;
-        quiet = (s_hop->flags & APP_NOTE_VAD) != 0 ? 0 : quiet + (heard ? 1 : 0);
+        taken->listened++;
+        taken->heard = taken->heard || (s_hop->flags & APP_NOTE_VAD) != 0;
+        quiet = (s_hop->flags & APP_NOTE_VAD) != 0 ? 0 : quiet + (taken->heard ? 1 : 0);
         memcpy(s_block + filled, s_hop->pcm, sizeof(s_hop->pcm));
         filled += sizeof(s_hop->pcm);
         if (filled + sizeof(s_hop->pcm) > GEN_VISION_NOTE_CARD_BLOCK_BYTES) {
@@ -157,10 +159,15 @@ static void record(const app_note_req_t *request, svc_note_t *note)
     const bool kept = take_hops(request, &taken, begun);
     xEventGroupClearBits(s_cfg.system, APP_BIT_NOTE_ON);
     bsp_board_note_light(false);
+    // A guided entry counts its note as missing when nobody spoke, so no silence is kept for it
+    // (KEHOACH 3.22).
+    const bool empty = request->guided && !taken.heard;
+    if (empty) { (void)drv_sd_remove(s_path); }
     wav_header(header, taken.pcm_bytes);
-    note->saved = kept && drv_sd_patch(s_path, 0, header, sizeof(header)) == ESP_OK;
-    note->ms = (uint32_t)((uint64_t)taken.pcm_bytes * MS_PER_S /
-                          (GEN_GRID_SAMPLE_RATE_HZ * WAV_CHANNELS * WAV_BYTES_PER_SAMPLE));
+    note->saved = kept && !empty && drv_sd_patch(s_path, 0, header, sizeof(header)) == ESP_OK;
+    note->ms = empty ? 0
+                     : (uint32_t)((uint64_t)taken.pcm_bytes * MS_PER_S /
+                                  (GEN_GRID_SAMPLE_RATE_HZ * WAV_CHANNELS * WAV_BYTES_PER_SAMPLE));
     note->dropped = taken.dropped;
     note->bytes = note->saved ? WAV_HEADER_BYTES + taken.pcm_bytes : 0;
     s_saved_bytes = note->bytes;
@@ -168,7 +175,10 @@ static void record(const app_note_req_t *request, svc_note_t *note)
              "B%" PRIu32 "/%06" PRIu32 " %s: %" PRIu32 " hops, %" PRIu32 " missing, %" PRIu32
              " at most waiting, %" PRIu32 " bytes, %s, %lld ms",
              s_cfg.boot, seq, request->sample ? "sample" : "note", taken.hops, taken.dropped, taken.peak_hops,
-             taken.pcm_bytes, note->saved ? "kept" : "not kept",
+             taken.pcm_bytes,
+             note->saved ? "kept"
+             : empty     ? "nobody spoke"
+                         : "not kept",
              (esp_timer_get_time() - started_us) / US_PER_MS);
 }
 
@@ -187,11 +197,17 @@ void svc_note_step(void)
     if (xQueueReceive(s_cfg.requests, &request, pdMS_TO_TICKS(REQUEST_WAIT_MS)) != pdTRUE) { return; }
     svc_note_t note;
     record(&request, &note);
-    // At the note's end, though the pictures may still be under way (KEHOACH 3.19).
-    beep(APP_TONE_WAKE);
+    // At the note's end, though the pictures may still be under way (KEHOACH 3.19); a guided entry speaks
+    // next.
+    if (!request.guided) { beep(APP_TONE_WAKE); }
     if (xQueueSend(s_cfg.results, &note, 0) != pdTRUE) {
         ESP_LOGW(TAG, "q_note_done full, note %" PRIu32 " lost", request.seq);
     }
+}
+
+static esp_err_t ask(const app_note_req_t *request)
+{
+    return xQueueSend(s_cfg.requests, request, 0) == pdTRUE ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
 esp_err_t svc_note_start(uint32_t seq, uint8_t sample_s)
@@ -202,7 +218,14 @@ esp_err_t svc_note_start(uint32_t seq, uint8_t sample_s)
         .max_hops = sample_s > 0 ? (uint16_t)(sample_s * GEN_GRID_FRAMES_PER_S) : (uint16_t)s_max_hops,
         .sample = sample_s > 0,
     };
-    return xQueueSend(s_cfg.requests, &request, 0) == pdTRUE ? ESP_OK : ESP_ERR_INVALID_STATE;
+    return ask(&request);
+}
+
+esp_err_t svc_note_start_guided(uint32_t seq)
+{
+    if (s_cfg.requests == NULL || !drv_sd_ready()) { return ESP_ERR_INVALID_STATE; }
+    const app_note_req_t request = {.seq = seq, .max_hops = (uint16_t)s_max_hops, .guided = true};
+    return ask(&request);
 }
 
 esp_err_t svc_note_wait(uint32_t seq, svc_note_t *note)

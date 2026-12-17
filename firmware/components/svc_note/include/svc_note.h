@@ -54,6 +54,13 @@ void svc_note_step(void);
  */
 esp_err_t svc_note_start(uint32_t seq, uint8_t sample_s);
 
+/** Ask ghi_task for the note of a guided entry (KEHOACH 3.22): what the speaker still says is left out of it
+ * and of its wait, its end is silent, and nothing is kept when nobody spoke.
+ *  @ctx nhin_task | non-blocking
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no card, no queue, or a request still waiting
+ */
+esp_err_t svc_note_start_guided(uint32_t seq);
+
 /** Wait for the note under seq; results of an older note are passed over.
  *  @ctx nhin_task | blocking, note.max_s and 10 s at most | note says saved false when none came
  *  @ret ESP_OK | ESP_ERR_INVALID_STATE no queue | ESP_ERR_TIMEOUT
