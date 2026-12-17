@@ -1,0 +1,38 @@
+# Journal entries guided by the kind of work (KEHOACH 3.22, 10.17, ADR-0055): the words heard while one runs, its waits,
+# the board's button, the voice clips and the lines every kind of work shares. What a set may hold is activity_set's.
+version: 1
+words: # the only dictionary svc_listen holds while an entry runs; ids are the COMMAND events' command ids
+  shoot: {id: viec_chup, say: [chụp ảnh, chụp lại, chụp hình, chụp đi, chụp]}
+  skip: {id: viec_bo_qua, say: [bỏ qua]}
+  stop: {id: viec_dung, say: [dừng lại]}
+  shoot_reject_permille: 300 # free gap that still shoots, whatever comes second: a picture too many does no harm
+waits:
+  remind_s: 30 # waiting this long for a picture, the board asks for it again
+  close_s: 90 # and this long, it closes the entry unfinished
+button:
+  long_ms: 1500 # a hold this long stops the entry, a shorter press shoots
+clips: # WAV files of the server's voice, 16 kHz mono 16 bit
+  folder: VOX # on the card, named by their id
+  max_bytes: 262144
+  payload_bytes: 4096 # data of one down/clip, so a receive buffer stays small
+  answer_s: 5 # an ask unanswered this long goes again
+  retry_s: 60 # rest after asks that failed in a row
+  tries: 3
+lines: # key of activity_set's lines: the id of its words in responses/vi.json; one clip speaks one line of whole sentences
+  good: anh_dat
+  dark: anh_toi
+  bright: anh_choi
+  blurry: anh_mo
+  small: anh_xa
+  cut: anh_cat_mep
+  skip: cach_bo_qua
+  stopped: da_dung_ghi
+  unfinished: chua_ghi_xong
+templates: # an activity's own lines while nobody words them: {viec} what people say to begin it, {vat} what a picture must show
+  open: "Bắt đầu ghi {viec}."
+  ask: "Mời chụp ảnh {vat}."
+  ask_plain: "Mời chụp ảnh."
+  ask_more: "Mời chụp thêm ảnh."
+  missing: "Chưa thấy {vat}, mời chụp lại."
+  note: "Mời bạn nói ghi chú."
+  done: "Đã ghi xong {viec}."

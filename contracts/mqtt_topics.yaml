@@ -31,3 +31,6 @@ topics:
   - {id: sample_result, path: "sr/{deviceId}/down/sample_result", direction: down, qos: 1, retain: false, schema: sample_result}
   - {id: wifi, path: "sr/{deviceId}/up/wifi", direction: up, qos: 1, retain: true, schema: wifi_state}
   - {id: file, path: "sr/{deviceId}/up/file", direction: up, qos: 1, retain: false, schema: binary}
+  - {id: activities, path: "sr/{deviceId}/down/activities", direction: down, qos: 1, retain: true, schema: activity_set}
+  - {id: clip_ask, path: "sr/{deviceId}/up/clip_ask", direction: up, qos: 1, retain: false, schema: clip_ask}
+  - {id: clip, path: "sr/{deviceId}/down/clip", direction: down, qos: 1, retain: false, schema: binary}

@@ -26,5 +26,8 @@ static const char *const GEN_FEATURES[] = {
 #if defined(CONFIG_APP_OTA_ENABLE)
     "ota",
 #endif
+#if defined(CONFIG_APP_JOURNAL_ENABLE)
+    "activities",
+#endif
 };
 #define GEN_FEATURE_COUNT (sizeof(GEN_FEATURES) / sizeof(GEN_FEATURES[0]))

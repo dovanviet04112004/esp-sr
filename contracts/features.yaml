@@ -8,6 +8,7 @@ features:
   board_page: [APP_WEB_ENABLE]
   samples: [APP_WEB_ENABLE, APP_CAMERA_ENABLE]
   ota: [APP_OTA_ENABLE]
+  activities: [APP_JOURNAL_ENABLE]
 
 # The keys of a board whose firmware predates `features`, by the board kind it reports.
 legacy:

@@ -12,6 +12,15 @@
     {"id": "da_tang", "text": "đã tăng âm lượng"},
     {"id": "da_giam", "text": "đã giảm âm lượng"},
     {"id": "da_dung", "text": "đã dừng"},
-    {"id": "da_chup_anh", "text": "đã chụp ảnh"}
+    {"id": "da_chup_anh", "text": "đã chụp ảnh"},
+    {"id": "anh_dat", "text": "Ảnh đạt rồi."},
+    {"id": "anh_toi", "text": "Ảnh tối quá, mời chụp lại."},
+    {"id": "anh_choi", "text": "Ảnh chói quá, mời chụp lại."},
+    {"id": "anh_mo", "text": "Ảnh chưa rõ nét, mời chụp lại."},
+    {"id": "anh_xa", "text": "Chụp xa quá, mời lại gần rồi chụp lại."},
+    {"id": "anh_cat_mep", "text": "Ảnh bị cắt mép, mời chụp lại."},
+    {"id": "cach_bo_qua", "text": "Muốn bỏ qua ảnh này, hãy nói bỏ qua."},
+    {"id": "da_dung_ghi", "text": "Đã dừng ghi."},
+    {"id": "chua_ghi_xong", "text": "Chưa ghi xong, mời ghi lại sau."}
   ]
 }

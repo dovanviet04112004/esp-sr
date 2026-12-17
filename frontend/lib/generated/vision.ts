@@ -47,3 +47,19 @@ export function readChunkHeader(bytes: Uint8Array): ChunkHeader | null {
     crc32: view.getUint32(24, true),
   };
 }
+
+/** The bytes of a chunk's header, as readChunkHeader reads them back. */
+export function writeChunkHeader(header: ChunkHeader): Uint8Array {
+  const bytes = new Uint8Array(CHUNK_HEADER_BYTES);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, header.magic, true);
+  view.setUint16(4, header.version, true);
+  view.setUint16(6, header.index, true);
+  view.setUint16(8, header.count, true);
+  view.setUint16(10, header.flags, true);
+  view.setUint32(12, header.boot, true);
+  view.setUint32(16, header.seq, true);
+  view.setUint32(20, header.total_bytes, true);
+  view.setUint32(24, header.crc32, true);
+  return bytes;
+}

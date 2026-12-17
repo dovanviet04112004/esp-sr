@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -122,11 +123,13 @@ interface Case {
 const input = JSON.parse(readFileSync(process.argv[2] ?? "", "utf8")) as { cases: Case[]; header: string };
 const validators = gen as unknown as Record<string, { safeParse(value: unknown): { success: boolean } }>;
 const event = gen.matchTopic(gen.buildTopic("event", "sr-3485188f7a70"));
+const header = gen.readChunkHeader(Uint8Array.from(Buffer.from(input.header, "hex")));
 console.log(
   JSON.stringify({
     verdicts: input.cases.map((one) => validators[`${one.schema}Schema`]?.safeParse(one.value).success ?? null),
     setTime: deviceCmdSchema.safeParse(setTime).success,
-    header: gen.readChunkHeader(Uint8Array.from(Buffer.from(input.header, "hex"))),
+    header,
+    written: header && Buffer.from(gen.writeChunkHeader(header)).toString("hex"),
     short: gen.readChunkHeader(new Uint8Array(gen.CHUNK_HEADER_BYTES - 1)),
     event: event && { id: event.topic.id, deviceId: event.deviceId },
     stranger: gen.matchTopic("other/sr-3485188f7a70/up/event"),
@@ -381,6 +384,7 @@ def ts_files(contracts: Path) -> dict[str, str]:
             gen_contracts.vision_values(),
             gen_contracts.sensing_values(),
             gen_contracts.features_values(),
+            gen_contracts.journal_values(),
         )
 
 
@@ -538,6 +542,7 @@ class GeneratedTsTests(unittest.TestCase):
             ("detections", {**DETECTIONS, "boxes": [{**BOX, "name": "per\u0001son"}]}, False),
             ("detections", {**DETECTIONS, "boxes": [{**BOX, "scorePermille": 1001}]}, False),
         ]
+        cls.packed = packed
         cases = cls.root / "cases.json"
         cases.write_text(
             json.dumps({"cases": [{"schema": s, "value": v} for s, v, _ in cls.cases], "header": packed.hex()}),
@@ -564,6 +569,9 @@ class GeneratedTsTests(unittest.TestCase):
         self.assertEqual(self.result["header"], self.header)
         self.assertIsNone(self.result["short"])
 
+    def test_a_chunk_header_written_back_gives_the_bytes_python_packed(self) -> None:
+        self.assertEqual(self.result["written"], self.packed.hex())
+
     def test_topics_build_match_and_filter(self) -> None:
         self.assertEqual(self.result["event"], {"id": "event", "deviceId": "sr-3485188f7a70"})
         self.assertIsNone(self.result["stranger"])
@@ -573,7 +581,8 @@ class GeneratedTsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             contracts = Path(raw) / "contracts"
             shutil.copytree(gen_contracts.CONTRACTS / "schema", contracts / "schema")
-            for name in ("mqtt_topics.yaml", "vision.yaml", "sensing.yaml", "features.yaml"):
+            shutil.copytree(gen_contracts.CONTRACTS / "responses", contracts / "responses")
+            for name in ("mqtt_topics.yaml", "vision.yaml", "sensing.yaml", "features.yaml", "journal.yaml"):
                 shutil.copy(gen_contracts.CONTRACTS / name, contracts / name)
             path = contracts / "schema/device_cmd.schema.json"
             schema = json.loads(path.read_text(encoding="utf-8"))
@@ -605,6 +614,37 @@ class FeaturesTests(unittest.TestCase):
             )
             with mock.patch.object(gen_contracts, "CONTRACTS", contracts), self.assertRaises(SystemExit):
                 gen_contracts.features_values()
+
+
+class JournalTests(unittest.TestCase):
+    """journal.yaml reaches the board and the web with the same words, and a line nobody wrote stops generation."""
+
+    def test_the_header_pairs_each_phrase_with_the_id_it_asks(self) -> None:
+        values = gen_contracts.journal_values()
+        header = gen_contracts.gen_journal_h(values)
+        self.assertIn(f"#define GEN_JOURNAL_PHRASE_COUNT {len(values['phrases'])}\n", header)
+        ids = re.search(r"GEN_JOURNAL_PHRASE_IDS \{(.*)\}", header).group(1).split(", ")
+        self.assertEqual(ids, [f'"{word}"' for word, _ in values["phrases"]])
+        self.assertEqual(ids[0], f'"{values["words"]["shoot"]["id"]}"')
+
+    def test_the_web_gets_every_line_in_vietnamese(self) -> None:
+        values = gen_contracts.journal_values()
+        source = gen_contracts.gen_journal_ts(values)
+        for key, text in values["texts"].items():
+            with self.subTest(line=key):
+                self.assertIn(f"  {key}: {json.dumps(text, ensure_ascii=False)},", source)
+
+    def test_a_line_without_words_stops_generation(self) -> None:
+        broken = gen_contracts.load_yaml("journal.yaml")
+        broken["lines"]["dark"] = "khong_co"
+        with mock.patch.object(gen_contracts, "load_yaml", return_value=broken), self.assertRaises(SystemExit):
+            gen_contracts.journal_values()
+
+    def test_one_phrase_under_two_words_stops_generation(self) -> None:
+        broken = gen_contracts.load_yaml("journal.yaml")
+        broken["words"]["skip"]["say"].append(broken["words"]["stop"]["say"][0])
+        with mock.patch.object(gen_contracts, "load_yaml", return_value=broken), self.assertRaises(SystemExit):
+            gen_contracts.journal_values()
 
 
 class ListenTests(unittest.TestCase):

@@ -31,6 +31,11 @@ export interface HeartbeatPayload {
   i2sReadErrors?: number;
   ts?: number;
   volumePercent?: number;
+  /** The voice clips its activity_set names (KEHOACH 3.22): how many are on the card, of how many. */
+  clips?: {
+    held: number;
+    wanted: number;
+  };
   /** The SD card of a board with a slot (KEHOACH 3.19): mounted or not, its size and free space in MiB, entries still to send, entries pruned to free space and card writes failed since boot. */
   sd?: {
     mounted: boolean;
@@ -68,6 +73,10 @@ export const heartbeatSchema = z.strictObject({
   i2sReadErrors: z.number().int().min(0).max(4294967295).optional(),
   ts: z.number().int().min(0).max(4294967295).optional(),
   volumePercent: z.number().int().min(0).max(100).optional(),
+  clips: z.strictObject({
+    held: z.number().int().min(0).max(65535),
+    wanted: z.number().int().min(0).max(65535),
+  }).optional(),
   sd: z.strictObject({
     mounted: z.boolean(),
     totalMib: z.number().int().min(0).max(4294967295).optional(),

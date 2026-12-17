@@ -5,9 +5,11 @@
 import type { ZodType } from "zod";
 
 import { ackSchema } from "./ack.js";
+import { activitySetSchema } from "./activity_set.js";
 import { boardTicketSchema } from "./board_ticket.js";
 import { claimAskSchema } from "./claim_ask.js";
 import { claimOfferSchema } from "./claim_offer.js";
+import { clipAskSchema } from "./clip_ask.js";
 import { commandSetSchema } from "./command_set.js";
 import { detectionsSchema } from "./detections.js";
 import { deviceCmdSchema } from "./device_cmd.js";
@@ -57,7 +59,10 @@ export type TopicId =
   | "sample_plan"
   | "sample_result"
   | "wifi"
-  | "file";
+  | "file"
+  | "activities"
+  | "clip_ask"
+  | "clip";
 
 export interface Topic {
   readonly id: TopicId;
@@ -96,6 +101,9 @@ export const TOPICS = {
   sample_result: { id: "sample_result", path: "sr/{deviceId}/down/sample_result", direction: "down", qos: 1, retain: false, will: false, schema: sampleResultSchema },
   wifi: { id: "wifi", path: "sr/{deviceId}/up/wifi", direction: "up", qos: 1, retain: true, will: false, schema: wifiStateSchema },
   file: { id: "file", path: "sr/{deviceId}/up/file", direction: "up", qos: 1, retain: false, will: false, schema: null },
+  activities: { id: "activities", path: "sr/{deviceId}/down/activities", direction: "down", qos: 1, retain: true, will: false, schema: activitySetSchema },
+  clip_ask: { id: "clip_ask", path: "sr/{deviceId}/up/clip_ask", direction: "up", qos: 1, retain: false, will: false, schema: clipAskSchema },
+  clip: { id: "clip", path: "sr/{deviceId}/down/clip", direction: "down", qos: 1, retain: false, will: false, schema: null },
 } as const satisfies { readonly [K in TopicId]: Topic };
 
 /** The path of a topic for one board. */

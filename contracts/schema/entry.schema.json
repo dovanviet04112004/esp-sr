@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/entry",
+  "title": "entry",
+  "description": "Which guided journal entry a capture belongs to and where in it (KEHOACH 3.22): the kind of work, the version of the activity_set it ran, the uptimeMs it began at, which with deviceId and boot names the entry, the action it answers, counted from 0, and which try of that action it was; step is the number of actions for a record that only closes. end, on the entry's last capture, says how it closed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "activityId",
+    "version",
+    "startedMs",
+    "step",
+    "attempt"
+  ],
+  "properties": {
+    "activityId": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,32}$",
+      "maxLength": 32
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "startedMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "step": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "end": {
+      "enum": [
+        "DONE",
+        "STOPPED",
+        "TIMEOUT"
+      ]
+    }
+  }
+}

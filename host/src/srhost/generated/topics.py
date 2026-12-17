@@ -50,6 +50,9 @@ TOPICS = (
     Topic("sample_result", "sr/{deviceId}/down/sample_result", "down", 1, False, "sample_result", False),
     Topic("wifi", "sr/{deviceId}/up/wifi", "up", 1, True, "wifi_state", False),
     Topic("file", "sr/{deviceId}/up/file", "up", 1, False, "binary", False),
+    Topic("activities", "sr/{deviceId}/down/activities", "down", 1, True, "activity_set", False),
+    Topic("clip_ask", "sr/{deviceId}/up/clip_ask", "up", 1, False, "clip_ask", False),
+    Topic("clip", "sr/{deviceId}/down/clip", "down", 1, False, "binary", False),
 )
 BY_ID = {t.id: t for t in TOPICS}
 

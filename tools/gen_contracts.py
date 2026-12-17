@@ -1214,6 +1214,62 @@ def gen_tones_h(t: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+def journal_values() -> dict:
+    """journal.yaml with the words of its lines, checked against activity_set and responses/vi.json."""
+    j = load_yaml("journal.yaml")
+    spoken = {
+        one["id"]: one["text"]
+        for one in json.loads((CONTRACTS / "responses" / "vi.json").read_text(encoding="utf-8"))["responses"]
+    }
+    schema = json.loads((CONTRACTS / "schema" / "activity_set.schema.json").read_text(encoding="utf-8"))
+    if list(j["lines"]) != list(schema["properties"]["lines"]["properties"]):
+        raise SystemExit("journal.yaml: lines must name activity_set's lines in their order")
+    if missing := [reply for reply in j["lines"].values() if reply not in spoken]:
+        raise SystemExit(f"journal.yaml: responses/vi.json has no {missing}")
+    asks = [j["words"][key] for key in ("shoot", "skip", "stop")]
+    phrases = [(ask["id"], phrase) for ask in asks for phrase in ask["say"]]
+    if len({phrase for _, phrase in phrases}) != len(phrases) or len({ask["id"] for ask in asks}) != len(asks):
+        raise SystemExit("journal.yaml: words must have their own ids and phrases")
+    return {**j, "phrases": phrases, "texts": {key: spoken[reply] for key, reply in j["lines"].items()}}
+
+
+def gen_journal_h(j: dict) -> str:
+    words, clips = j["words"], j["clips"]
+    out = [banner("contracts/journal.yaml", "//"), "#pragma once\n"]
+    for key in ("shoot", "skip", "stop"):
+        out.append(f'#define GEN_JOURNAL_WORD_{key.upper()} "{words[key]["id"]}"')
+    out.append(f"#define GEN_JOURNAL_PHRASE_COUNT {len(j['phrases'])}")
+    out.append("#define GEN_JOURNAL_PHRASE_IDS {" + ", ".join(c_str(word) for word, _ in j["phrases"]) + "}")
+    out.append("#define GEN_JOURNAL_PHRASE_TEXTS {" + ", ".join(c_str(text) for _, text in j["phrases"]) + "}")
+    out.append(f"#define GEN_JOURNAL_SHOOT_REJECT_PERMILLE {words['shoot_reject_permille']}")
+    out.append(f"#define GEN_JOURNAL_REMIND_S {j['waits']['remind_s']}")
+    out.append(f"#define GEN_JOURNAL_CLOSE_S {j['waits']['close_s']}")
+    out.append(f"#define GEN_JOURNAL_BUTTON_LONG_MS {j['button']['long_ms']}")
+    out.append(f'#define GEN_JOURNAL_CLIP_FOLDER "{clips["folder"]}"')
+    for key in ("max_bytes", "payload_bytes", "answer_s", "retry_s", "tries"):
+        out.append(f"#define GEN_JOURNAL_CLIP_{key.upper()} {clips[key]}")
+    return "\n".join(out) + "\n"
+
+
+def gen_journal_ts(j: dict) -> str:
+    words = ", ".join(json.dumps(j["words"][key]["id"]) for key in ("shoot", "skip", "stop"))
+    lines = "".join(f"  {key}: {json.dumps(text, ensure_ascii=False)},\n" for key, text in j["texts"].items())
+    templates = "".join(
+        f"  {camel(key)}: {json.dumps(text, ensure_ascii=False)},\n" for key, text in j["templates"].items()
+    )
+    return banner("contracts/journal.yaml", "//") + (
+        "\n/** Command ids a board keeps for the words it hears while an entry runs: no activity may take one. */\n"
+        f"export const JOURNAL_WORD_IDS = [{words}] as const;\n\n"
+        "/** The words of the lines every kind of work shares, by their key in activity_set (KEHOACH 3.22). */\n"
+        f"export const JOURNAL_LINES = {{\n{lines}}} as const;\n\n"
+        "export type JournalLineKey = keyof typeof JOURNAL_LINES;\n\n"
+        "/** An activity's own lines while nobody words them: {viec} its phrase, {vat} what a picture must show (KEHOACH 10.17). */\n"
+        f"export const JOURNAL_TEMPLATES = {{\n{templates}}} as const;\n\n"
+        f"export const CLIP_MAX_BYTES = {j['clips']['max_bytes']};\n"
+        f"export const CLIP_PAYLOAD_BYTES = {j['clips']['payload_bytes']};\n"
+    )
+
+
 def topic_values() -> dict:
     t = load_yaml("mqtt_topics.yaml")
     topics = []
@@ -2047,6 +2103,11 @@ def gen_vision_ts(v: dict) -> str:
         f"    {fl['name']}: view.{TS_READ[fl['type']]}({fl['offset']}{'' if fl['type'] == 'u8' else ', true'}),\n"
         for fl in v["fields"]
     )
+    writes = "".join(
+        f"  view.{TS_READ[fl['type']].replace('get', 'set')}({fl['offset']}, header.{fl['name']}"
+        f"{'' if fl['type'] == 'u8' else ', true'});\n"
+        for fl in v["fields"]
+    )
     return banner("contracts/vision.yaml", "//") + (
         f'\nexport const COMMAND_PHOTO = "{v["commands"]["photo"]}";\n'
         f'export const COMMAND_JOURNAL = "{v["commands"]["journal"]}";\n'
@@ -2070,6 +2131,13 @@ def gen_vision_ts(v: dict) -> str:
         "  }\n"
         "  const view = new DataView(bytes.buffer, bytes.byteOffset, CHUNK_HEADER_BYTES);\n"
         f"  return {{\n{reads}  }};\n"
+        "}\n"
+        "\n/** The bytes of a chunk's header, as readChunkHeader reads them back. */\n"
+        "export function writeChunkHeader(header: ChunkHeader): Uint8Array {\n"
+        "  const bytes = new Uint8Array(CHUNK_HEADER_BYTES);\n"
+        "  const view = new DataView(bytes.buffer);\n"
+        f"{writes}"
+        "  return bytes;\n"
         "}\n"
     )
 
@@ -2188,13 +2256,16 @@ def gen_places_ts(provinces: list[dict]) -> str:
     )
 
 
-def ts_outputs(root: str, suffix: str, t: dict, vision: dict, sensing: dict, features: dict) -> dict[str, str]:
+def ts_outputs(
+    root: str, suffix: str, t: dict, vision: dict, sensing: dict, features: dict, journal: dict
+) -> dict[str, str]:
     """The TypeScript of every contract under root; suffix is ".js" for Node's ESM, "" for a bundler."""
     files = {f"{root}/{name}.ts": gen_payload_ts(name, schema, suffix) for name, schema in schemas()}
     files[f"{root}/topics.ts"] = gen_topics_ts(t, suffix)
     files[f"{root}/vision.ts"] = gen_vision_ts(vision)
     files[f"{root}/sensing.ts"] = gen_sensing_ts(sensing)
     files[f"{root}/features.ts"] = gen_features_ts(features)
+    files[f"{root}/journal.ts"] = gen_journal_ts(journal)
     stems = [rel.rsplit("/", 1)[1].removesuffix(".ts") for rel in files]
     files[f"{root}/index.ts"] = (
         banner("contracts/", "//") + "\n" + "".join(f'export * from "./{stem}{suffix}";\n' for stem in sorted(stems))
@@ -2216,6 +2287,7 @@ def outputs() -> dict[str, str]:
     vision = vision_values()
     sensing = sensing_values()
     features = features_values()
+    journal = journal_values()
     places = places_values()
     init = banner("contracts/", "#")
     return {
@@ -2228,6 +2300,7 @@ def outputs() -> dict[str, str]:
         f"{COMMON_INC}/gen_vision.h": gen_vision_h(vision),
         f"{COMMON_INC}/gen_sensing.h": gen_sensing_h(sensing),
         f"{COMMON_INC}/gen_tones.h": gen_tones_h(load_yaml("tones.yaml")),
+        f"{COMMON_INC}/gen_journal.h": gen_journal_h(journal),
         f"{MQTT_INC}/gen_topics.h": gen_topics_h(t),
         f"{MQTT_INC}/gen_payload.h": gen_payload_h(),
         f"{AFE_INC}/gen_afe.h": gen_afe_h(afe),
@@ -2249,8 +2322,8 @@ def outputs() -> dict[str, str]:
         f"{HOST_GEN}/sensing.py": gen_sensing_py(sensing),
         f"{HOST_GEN}/topics.py": gen_topics_py(t),
         f"{HOST_GEN}/payload.py": gen_payload_py(),
-        **ts_outputs(BACKEND_GEN, ".js", t, vision, sensing, features),
-        **ts_outputs(FRONTEND_GEN, "", t, vision, sensing, features),
+        **ts_outputs(BACKEND_GEN, ".js", t, vision, sensing, features, journal),
+        **ts_outputs(FRONTEND_GEN, "", t, vision, sensing, features, journal),
         f"{BACKEND_GEN}/places.ts": gen_places_ts(places),
         f"{FRONTEND_GEN}/places.ts": gen_places_ts(places),
         f"{FRONTEND_GEN}/subtitle.ts": gen_subtitle_ts(subtitle),

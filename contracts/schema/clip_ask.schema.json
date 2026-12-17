@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sr/clip_ask",
+  "title": "clip_ask",
+  "description": "A board asks for one chunk of a voice clip its activity_set names (KEHOACH 3.22): index counts chunks of journal.yaml's clips.payload_bytes; the answer comes on down/clip, its seq the clip's eight digits as a number.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "deviceId",
+    "clip",
+    "index"
+  ],
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{4,32}$",
+      "maxLength": 32
+    },
+    "clip": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}$",
+      "maxLength": 8
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    }
+  }
+}

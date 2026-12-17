@@ -14,6 +14,47 @@ class Ack(TypedDict):
 
 
 
+class ActivitySetLines(TypedDict):
+    good: NotRequired[str]
+    dark: NotRequired[str]
+    bright: NotRequired[str]
+    blurry: NotRequired[str]
+    small: NotRequired[str]
+    cut: NotRequired[str]
+    skip: NotRequired[str]
+    stopped: NotRequired[str]
+    unfinished: NotRequired[str]
+
+ActivitySetActivitiesItemActionsItemKind = Literal['PHOTO', 'NOTE']
+
+
+class ActivitySetActivitiesItemActionsItem(TypedDict):
+    kind: ActivitySetActivitiesItemActionsItemKind
+    names: list[int]
+    checks: int
+    skipAfter: NotRequired[int]
+    askClip: NotRequired[str]
+    missingClip: NotRequired[str]
+
+
+
+class ActivitySetActivitiesItem(TypedDict):
+    id: str
+    text: str
+    openClip: NotRequired[str]
+    doneClip: NotRequired[str]
+    actions: list[ActivitySetActivitiesItemActionsItem]
+
+
+
+class ActivitySet(TypedDict):
+    version: int
+    names: list[str]
+    lines: ActivitySetLines
+    activities: list[ActivitySetActivitiesItem]
+
+
+
 class BoardTicket(TypedDict):
     token: str
     expiresAt: int
@@ -55,6 +96,13 @@ class ClaimOffer(TypedDict):
 
 
 
+class ClipAsk(TypedDict):
+    deviceId: str
+    clip: str
+    index: int
+
+
+
 class CommandSetCommandsItem(TypedDict):
     id: str
     text: str
@@ -87,7 +135,7 @@ class Detections(TypedDict):
     detectMs: int
     boxes: list[DetectionsBoxesItem]
 
-DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME', 'WIFI_SCAN', 'WIFI_JOIN', 'WIFI_FORGET', 'NAV_LOG']
+DeviceCmdOp = Literal['SET_CONFIG', 'SET_STREAM', 'SPEAK', 'CALIBRATE', 'REBOOT', 'SPEAKER_ENROL', 'SPEAKER_ENROL_CANCEL', 'CAPTURE', 'SET_TIME', 'WIFI_SCAN', 'WIFI_JOIN', 'WIFI_FORGET', 'NAV_LOG', 'START_ACTIVITY']
 
 
 class DeviceCmdStream(TypedDict):
@@ -112,6 +160,18 @@ class DeviceCmd(TypedDict):
     ssid: NotRequired[str]
     password: NotRequired[str]
     navLogS: NotRequired[int]
+    activityId: NotRequired[str]
+
+EntryEnd = Literal['DONE', 'STOPPED', 'TIMEOUT']
+
+
+class Entry(TypedDict):
+    activityId: str
+    version: int
+    startedMs: int
+    step: int
+    attempt: int
+    end: NotRequired[EntryEnd]
 
 EventKind = Literal['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE']
 
@@ -163,6 +223,12 @@ class Hardware(TypedDict):
 HeartbeatResetReason = Literal['UNKNOWN', 'POWERON', 'EXT', 'SW', 'PANIC', 'INT_WDT', 'TASK_WDT', 'WDT', 'DEEPSLEEP', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'EFUSE', 'PWR_GLITCH', 'CPU_LOCKUP']
 
 
+class HeartbeatClips(TypedDict):
+    held: int
+    wanted: int
+
+
+
 class HeartbeatSd(TypedDict):
     mounted: bool
     totalMib: NotRequired[int]
@@ -199,6 +265,7 @@ class Heartbeat(TypedDict):
     i2sReadErrors: NotRequired[int]
     ts: NotRequired[int]
     volumePercent: NotRequired[int]
+    clips: NotRequired[HeartbeatClips]
     sd: NotRequired[HeartbeatSd]
 
 OtaManifestKind = Literal['FIRMWARE', 'MODELS', 'VISION']
@@ -304,6 +371,7 @@ class Record(TypedDict):
     detections: NotRequired["Detections"]
     quality: NotRequired["Quality"]
     sensors: NotRequired["Sensors"]
+    entry: NotRequired["Entry"]
 
 RecorderAnswerOp = Literal['ADD', 'EDIT', 'REMOVE']
 RecorderAnswerState = Literal['ADDED', 'EDITED', 'REMOVED', 'FULL', 'NOT_FOUND', 'NO_OWNER', 'REFUSED']
@@ -698,6 +766,90 @@ SCHEMAS: dict[str, dict] = {
                     'fileSeq': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295}},
      'allOf': [{'if': {'properties': {'kind': {'const': 'NAV'}}}, 'then': {'required': ['fileSeq']}},
                {'if': {'properties': {'kind': {'const': 'TRACK'}}}, 'then': {'required': ['fileSeq']}}]},
+    'activity_set': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/activity_set',
+     'title': 'activity_set',
+     'description': 'The kinds of work a board guides a journal entry through (KEHOACH 3.22), each a list of '
+                    "actions taken in order: a picture, or a spoken note. names lists detect's class names once "
+                    "and a picture's names index it, none asking for no object; checks holds quality's reasons as "
+                    "bits, in that enum's order; skipAfter is how many pictures may fall short before the action "
+                    'can be skipped, 0 at any time, absent never; a clip is the first eight hex digits of its '
+                    "WAV's sha256, absent while nobody has spoken it. Retained; version grows with every send.",
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['version', 'names', 'lines', 'activities'],
+     'properties': {'version': {'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
+                    'names': {'type': 'array',
+                              'maxItems': 16,
+                              'items': {'type': 'string',
+                                        'pattern': '^[^\\u0000-\\u001f]{1,31}$',
+                                        'maxLength': 31}},
+                    'lines': {'type': 'object',
+                              'additionalProperties': False,
+                              'required': [],
+                              'properties': {'good': {'type': 'string', 'pattern': '^[0-9a-f]{8}$', 'maxLength': 8},
+                                             'dark': {'type': 'string', 'pattern': '^[0-9a-f]{8}$', 'maxLength': 8},
+                                             'bright': {'type': 'string',
+                                                        'pattern': '^[0-9a-f]{8}$',
+                                                        'maxLength': 8},
+                                             'blurry': {'type': 'string',
+                                                        'pattern': '^[0-9a-f]{8}$',
+                                                        'maxLength': 8},
+                                             'small': {'type': 'string',
+                                                       'pattern': '^[0-9a-f]{8}$',
+                                                       'maxLength': 8},
+                                             'cut': {'type': 'string', 'pattern': '^[0-9a-f]{8}$', 'maxLength': 8},
+                                             'skip': {'type': 'string', 'pattern': '^[0-9a-f]{8}$', 'maxLength': 8},
+                                             'stopped': {'type': 'string',
+                                                         'pattern': '^[0-9a-f]{8}$',
+                                                         'maxLength': 8},
+                                             'unfinished': {'type': 'string',
+                                                            'pattern': '^[0-9a-f]{8}$',
+                                                            'maxLength': 8}}},
+                    'activities': {'type': 'array',
+                                   'maxItems': 12,
+                                   'items': {'type': 'object',
+                                             'additionalProperties': False,
+                                             'required': ['id', 'text', 'actions'],
+                                             'properties': {'id': {'type': 'string',
+                                                                   'pattern': '^[a-z0-9_]{1,32}$',
+                                                                   'maxLength': 32},
+                                                            'text': {'type': 'string',
+                                                                     'minLength': 1,
+                                                                     'maxLength': 32},
+                                                            'openClip': {'type': 'string',
+                                                                         'pattern': '^[0-9a-f]{8}$',
+                                                                         'maxLength': 8},
+                                                            'doneClip': {'type': 'string',
+                                                                         'pattern': '^[0-9a-f]{8}$',
+                                                                         'maxLength': 8},
+                                                            'actions': {'type': 'array',
+                                                                        'minItems': 1,
+                                                                        'maxItems': 5,
+                                                                        'items': {'type': 'object',
+                                                                                  'additionalProperties': False,
+                                                                                  'required': ['kind',
+                                                                                               'names',
+                                                                                               'checks'],
+                                                                                  'properties': {'kind': {'enum': ['PHOTO',
+                                                                                                                   'NOTE']},
+                                                                                                 'names': {'type': 'array',
+                                                                                                           'maxItems': 4,
+                                                                                                           'items': {'type': 'integer',
+                                                                                                                     'minimum': 0,
+                                                                                                                     'maximum': 15}},
+                                                                                                 'checks': {'type': 'integer',
+                                                                                                            'minimum': 0,
+                                                                                                            'maximum': 63},
+                                                                                                 'skipAfter': {'type': 'integer',
+                                                                                                               'minimum': 0,
+                                                                                                               'maximum': 9},
+                                                                                                 'askClip': {'type': 'string',
+                                                                                                             'pattern': '^[0-9a-f]{8}$',
+                                                                                                             'maxLength': 8},
+                                                                                                 'missingClip': {'type': 'string',
+                                                                                                                 'pattern': '^[0-9a-f]{8}$',
+                                                                                                                 'maxLength': 8}}}}}}}}},
     'board_ticket': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/board_ticket',
      'title': 'board_ticket',
@@ -777,6 +929,18 @@ SCHEMAS: dict[str, dict] = {
                     'expiresInS': {'type': 'integer', 'minimum': 1, 'maximum': 604800}},
      'allOf': [{'if': {'properties': {'state': {'const': 'OFFERED'}}, 'required': ['state']},
                 'then': {'required': ['url', 'expiresInS']}}]},
+    'clip_ask': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/clip_ask',
+     'title': 'clip_ask',
+     'description': 'A board asks for one chunk of a voice clip its activity_set names (KEHOACH 3.22): index '
+                    "counts chunks of journal.yaml's clips.payload_bytes; the answer comes on down/clip, its seq "
+                    "the clip's eight digits as a number.",
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['deviceId', 'clip', 'index'],
+     'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
+                    'clip': {'type': 'string', 'pattern': '^[0-9a-f]{8}$', 'maxLength': 8},
+                    'index': {'type': 'integer', 'minimum': 0, 'maximum': 65535}}},
     'command_set': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/command_set',
      'title': 'command_set',
@@ -837,7 +1001,8 @@ SCHEMAS: dict[str, dict] = {
                     "ms (KEHOACH 3.19). WIFI_SCAN, WIFI_JOIN and WIFI_FORGET set the board's Wi-Fi from afar "
                     "(KEHOACH 10.6); WIFI_JOIN's password, printable ASCII, empty for an open network or one it "
                     'remembers, crosses the server once and is never kept. NAV_LOG records the raw IMU and GPS '
-                    'stream to the card for navLogS seconds, 0 stops it (KEHOACH 3.20).',
+                    'stream to the card for navLogS seconds, 0 stops it (KEHOACH 3.20). START_ACTIVITY begins a '
+                    'guided journal entry as its phrase does (KEHOACH 3.22).',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
@@ -853,7 +1018,8 @@ SCHEMAS: dict[str, dict] = {
                                     'WIFI_SCAN',
                                     'WIFI_JOIN',
                                     'WIFI_FORGET',
-                                    'NAV_LOG']},
+                                    'NAV_LOG',
+                                    'START_ACTIVITY']},
                     'requestId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{1,16}$', 'maxLength': 16},
                     'key': {'type': 'string', 'pattern': '^[a-z0-9_]{1,15}/[a-z0-9_]{1,15}$', 'maxLength': 31},
                     'value': {'type': 'integer', 'minimum': -2147483648, 'maximum': 2147483647},
@@ -872,7 +1038,8 @@ SCHEMAS: dict[str, dict] = {
                     'utcMs': {'type': 'integer', 'minimum': 0, 'maximum': 9007199254740991},
                     'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
                     'password': {'type': 'string', 'pattern': '^[ -~]{0,64}$', 'maxLength': 64},
-                    'navLogS': {'type': 'integer', 'minimum': 0, 'maximum': 7200}},
+                    'navLogS': {'type': 'integer', 'minimum': 0, 'maximum': 7200},
+                    'activityId': {'type': 'string', 'pattern': '^[a-z0-9_]{1,32}$', 'maxLength': 32}},
      'allOf': [{'if': {'properties': {'op': {'const': 'SET_CONFIG'}}}, 'then': {'required': ['key', 'value']}},
                {'if': {'properties': {'op': {'const': 'SET_STREAM'}}}, 'then': {'required': ['stream']}},
                {'if': {'properties': {'op': {'const': 'SPEAK'}}}, 'then': {'required': ['text']}},
@@ -881,7 +1048,25 @@ SCHEMAS: dict[str, dict] = {
                {'if': {'properties': {'op': {'const': 'SET_TIME'}}}, 'then': {'required': ['utcMs']}},
                {'if': {'properties': {'op': {'const': 'WIFI_JOIN'}}}, 'then': {'required': ['ssid']}},
                {'if': {'properties': {'op': {'const': 'WIFI_FORGET'}}}, 'then': {'required': ['ssid']}},
-               {'if': {'properties': {'op': {'const': 'NAV_LOG'}}}, 'then': {'required': ['navLogS']}}]},
+               {'if': {'properties': {'op': {'const': 'NAV_LOG'}}}, 'then': {'required': ['navLogS']}},
+               {'if': {'properties': {'op': {'const': 'START_ACTIVITY'}}}, 'then': {'required': ['activityId']}}]},
+    'entry': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/entry',
+     'title': 'entry',
+     'description': 'Which guided journal entry a capture belongs to and where in it (KEHOACH 3.22): the kind of '
+                    'work, the version of the activity_set it ran, the uptimeMs it began at, which with deviceId '
+                    'and boot names the entry, the action it answers, counted from 0, and which try of that action '
+                    "it was; step is the number of actions for a record that only closes. end, on the entry's last "
+                    'capture, says how it closed.',
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['activityId', 'version', 'startedMs', 'step', 'attempt'],
+     'properties': {'activityId': {'type': 'string', 'pattern': '^[a-z0-9_]{1,32}$', 'maxLength': 32},
+                    'version': {'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
+                    'startedMs': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+                    'step': {'type': 'integer', 'minimum': 0, 'maximum': 5},
+                    'attempt': {'type': 'integer', 'minimum': 0, 'maximum': 255},
+                    'end': {'enum': ['DONE', 'STOPPED', 'TIMEOUT']}}},
     'event': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/event',
      'title': 'event',
@@ -1009,6 +1194,13 @@ SCHEMAS: dict[str, dict] = {
                     'i2sReadErrors': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'ts': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'volumePercent': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+                    'clips': {'type': 'object',
+                              'description': 'The voice clips its activity_set names (KEHOACH 3.22): how many are '
+                                             'on the card, of how many.',
+                              'additionalProperties': False,
+                              'required': ['held', 'wanted'],
+                              'properties': {'held': {'type': 'integer', 'minimum': 0, 'maximum': 65535},
+                                             'wanted': {'type': 'integer', 'minimum': 0, 'maximum': 65535}}},
                     'sd': {'type': 'object',
                            'description': 'The SD card of a board with a slot (KEHOACH 3.19): mounted or not, its '
                                           'size and free space in MiB, entries still to send, entries pruned to '
@@ -1172,14 +1364,16 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/record',
      'title': 'record',
      'description': "The record of one capture, live on up/record or late from the card's .JSN: the capture, what "
-                    'detect found, the check of the picture, the latest sensor reading.',
+                    'detect found, the check of the picture, the latest sensor reading, and the guided journal '
+                    'entry it belongs to, if any.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['capture'],
      'properties': {'capture': {'$ref': 'capture'},
                     'detections': {'$ref': 'detections'},
                     'quality': {'$ref': 'quality'},
-                    'sensors': {'$ref': 'sensors'}}},
+                    'sensors': {'$ref': 'sensors'},
+                    'entry': {'$ref': 'entry'}}},
     'recorder_answer': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/recorder_answer',
      'title': 'recorder_answer',

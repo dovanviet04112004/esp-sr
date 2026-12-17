@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/device_cmd",
   "title": "device_cmd",
-  "description": "One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix ms (KEHOACH 3.19). WIFI_SCAN, WIFI_JOIN and WIFI_FORGET set the board's Wi-Fi from afar (KEHOACH 10.6); WIFI_JOIN's password, printable ASCII, empty for an open network or one it remembers, crosses the server once and is never kept. NAV_LOG records the raw IMU and GPS stream to the card for navLogS seconds, 0 stops it (KEHOACH 3.20).",
+  "description": "One instruction from the host to a board. SET_TIME carries the host's clock at sending, Unix ms (KEHOACH 3.19). WIFI_SCAN, WIFI_JOIN and WIFI_FORGET set the board's Wi-Fi from afar (KEHOACH 10.6); WIFI_JOIN's password, printable ASCII, empty for an open network or one it remembers, crosses the server once and is never kept. NAV_LOG records the raw IMU and GPS stream to the card for navLogS seconds, 0 stops it (KEHOACH 3.20). START_ACTIVITY begins a guided journal entry as its phrase does (KEHOACH 3.22).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -23,7 +23,8 @@
         "WIFI_SCAN",
         "WIFI_JOIN",
         "WIFI_FORGET",
-        "NAV_LOG"
+        "NAV_LOG",
+        "START_ACTIVITY"
       ]
     },
     "requestId": {
@@ -106,6 +107,11 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 7200
+    },
+    "activityId": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,32}$",
+      "maxLength": 32
     }
   },
   "allOf": [
@@ -233,6 +239,20 @@
       "then": {
         "required": [
           "navLogS"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "START_ACTIVITY"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "activityId"
         ]
       }
     }

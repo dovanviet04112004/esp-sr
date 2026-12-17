@@ -254,6 +254,570 @@ static inline void ack_write(const ack_t *in, gen_json_out_t *out)
 #define GEN_ACK_TEXT_MAX_BYTES 79 // no string escaped
 
 typedef struct {
+    char good[9];
+    char dark[9];
+    char bright[9];
+    char blurry[9];
+    char small[9];
+    char cut[9];
+    char skip[9];
+    char stopped[9];
+    char unfinished[9];
+    bool has_good;
+    bool has_dark;
+    bool has_bright;
+    bool has_blurry;
+    bool has_small;
+    bool has_cut;
+    bool has_skip;
+    bool has_stopped;
+    bool has_unfinished;
+} activity_set_lines_t;
+
+/** Fill out from a parsed activity_set_lines object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool activity_set_lines_from_json(const cJSON *root, activity_set_lines_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "good");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->good)) { return false; }
+        strcpy(out->good, item->valuestring);
+        out->has_good = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "dark");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->dark)) { return false; }
+        strcpy(out->dark, item->valuestring);
+        out->has_dark = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "bright");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->bright)) { return false; }
+        strcpy(out->bright, item->valuestring);
+        out->has_bright = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "blurry");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->blurry)) { return false; }
+        strcpy(out->blurry, item->valuestring);
+        out->has_blurry = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "small");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->small)) { return false; }
+        strcpy(out->small, item->valuestring);
+        out->has_small = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "cut");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->cut)) { return false; }
+        strcpy(out->cut, item->valuestring);
+        out->has_cut = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "skip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->skip)) { return false; }
+        strcpy(out->skip, item->valuestring);
+        out->has_skip = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "stopped");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->stopped)) { return false; }
+        strcpy(out->stopped, item->valuestring);
+        out->has_stopped = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "unfinished");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->unfinished)) { return false; }
+        strcpy(out->unfinished, item->valuestring);
+        out->has_unfinished = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one activity_set_lines for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *activity_set_lines_to_json(const activity_set_lines_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    if (in->has_good) {
+        cJSON_AddStringToObject(root, "good", in->good);
+    }
+    if (in->has_dark) {
+        cJSON_AddStringToObject(root, "dark", in->dark);
+    }
+    if (in->has_bright) {
+        cJSON_AddStringToObject(root, "bright", in->bright);
+    }
+    if (in->has_blurry) {
+        cJSON_AddStringToObject(root, "blurry", in->blurry);
+    }
+    if (in->has_small) {
+        cJSON_AddStringToObject(root, "small", in->small);
+    }
+    if (in->has_cut) {
+        cJSON_AddStringToObject(root, "cut", in->cut);
+    }
+    if (in->has_skip) {
+        cJSON_AddStringToObject(root, "skip", in->skip);
+    }
+    if (in->has_stopped) {
+        cJSON_AddStringToObject(root, "stopped", in->stopped);
+    }
+    if (in->has_unfinished) {
+        cJSON_AddStringToObject(root, "unfinished", in->unfinished);
+    }
+    return root;
+}
+
+/** Print one activity_set_lines as activity_set_lines_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void activity_set_lines_write(const activity_set_lines_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    if (in->has_good) {
+        gen_json_key(out, &first, "good");
+        gen_json_text(out, in->good);
+    }
+    if (in->has_dark) {
+        gen_json_key(out, &first, "dark");
+        gen_json_text(out, in->dark);
+    }
+    if (in->has_bright) {
+        gen_json_key(out, &first, "bright");
+        gen_json_text(out, in->bright);
+    }
+    if (in->has_blurry) {
+        gen_json_key(out, &first, "blurry");
+        gen_json_text(out, in->blurry);
+    }
+    if (in->has_small) {
+        gen_json_key(out, &first, "small");
+        gen_json_text(out, in->small);
+    }
+    if (in->has_cut) {
+        gen_json_key(out, &first, "cut");
+        gen_json_text(out, in->cut);
+    }
+    if (in->has_skip) {
+        gen_json_key(out, &first, "skip");
+        gen_json_text(out, in->skip);
+    }
+    if (in->has_stopped) {
+        gen_json_key(out, &first, "stopped");
+        gen_json_text(out, in->stopped);
+    }
+    if (in->has_unfinished) {
+        gen_json_key(out, &first, "unfinished");
+        gen_json_text(out, in->unfinished);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+typedef enum {
+    ACTIVITY_SET_ACTIVITIES_ITEM_ACTIONS_ITEM_KIND_PHOTO = 0,
+    ACTIVITY_SET_ACTIVITIES_ITEM_ACTIONS_ITEM_KIND_NOTE = 1,
+    ACTIVITY_SET_ACTIVITIES_ITEM_ACTIONS_ITEM_KIND_COUNT = 2,
+} activity_set_activities_item_actions_item_kind_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *activity_set_activities_item_actions_item_kind_str(activity_set_activities_item_actions_item_kind_t v)
+{
+    switch (v) {
+    case ACTIVITY_SET_ACTIVITIES_ITEM_ACTIONS_ITEM_KIND_PHOTO: return "PHOTO";
+    case ACTIVITY_SET_ACTIVITIES_ITEM_ACTIONS_ITEM_KIND_NOTE: return "NOTE";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool activity_set_activities_item_actions_item_kind_parse(const char *s, activity_set_activities_item_actions_item_kind_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "PHOTO") == 0) { *out = ACTIVITY_SET_ACTIVITIES_ITEM_ACTIONS_ITEM_KIND_PHOTO; return true; }
+    if (strcmp(s, "NOTE") == 0) { *out = ACTIVITY_SET_ACTIVITIES_ITEM_ACTIONS_ITEM_KIND_NOTE; return true; }
+    return false;
+}
+
+typedef struct {
+    activity_set_activities_item_actions_item_kind_t kind;
+    uint8_t names[4];
+    uint8_t names_count;
+    uint8_t checks;
+    uint8_t skip_after;
+    char ask_clip[9];
+    char missing_clip[9];
+    bool has_skip_after;
+    bool has_ask_clip;
+    bool has_missing_clip;
+} activity_set_activities_item_actions_item_t;
+
+/** Fill out from a parsed activity_set_activities object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool activity_set_activities_item_actions_item_from_json(const cJSON *root, activity_set_activities_item_actions_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "kind");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !activity_set_activities_item_actions_item_kind_parse(item->valuestring, &out->kind)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "names");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 4) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!cJSON_IsNumber(el)) { return false; }
+            if (el->valuedouble < 0.0 || el->valuedouble > 15.0) { return false; }
+            out->names[out->names_count] = (uint8_t) el->valuedouble;
+            out->names_count++;
+        }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "checks");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 63.0) { return false; }
+        out->checks = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "skipAfter");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 9.0) { return false; }
+        out->skip_after = (uint8_t) item->valuedouble;
+        out->has_skip_after = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "askClip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->ask_clip)) { return false; }
+        strcpy(out->ask_clip, item->valuestring);
+        out->has_ask_clip = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "missingClip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->missing_clip)) { return false; }
+        strcpy(out->missing_clip, item->valuestring);
+        out->has_missing_clip = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one activity_set_activities for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *activity_set_activities_item_actions_item_to_json(const activity_set_activities_item_actions_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "kind", activity_set_activities_item_actions_item_kind_str(in->kind));
+    cJSON *names_arr = cJSON_AddArrayToObject(root, "names");
+    for (int i = 0; names_arr != NULL && i < in->names_count; i++) {
+        cJSON_AddItemToArray(names_arr, cJSON_CreateNumber((double) in->names[i]));
+    }
+    cJSON_AddNumberToObject(root, "checks", (double) in->checks);
+    if (in->has_skip_after) {
+        cJSON_AddNumberToObject(root, "skipAfter", (double) in->skip_after);
+    }
+    if (in->has_ask_clip) {
+        cJSON_AddStringToObject(root, "askClip", in->ask_clip);
+    }
+    if (in->has_missing_clip) {
+        cJSON_AddStringToObject(root, "missingClip", in->missing_clip);
+    }
+    return root;
+}
+
+/** Print one activity_set_activities as activity_set_activities_item_actions_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void activity_set_activities_item_actions_item_write(const activity_set_activities_item_actions_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "kind");
+    gen_json_text(out, activity_set_activities_item_actions_item_kind_str(in->kind));
+    gen_json_key(out, &first, "names");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->names_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        gen_json_int(out, (int64_t) in->names[i]);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "checks");
+    gen_json_int(out, (int64_t) in->checks);
+    if (in->has_skip_after) {
+        gen_json_key(out, &first, "skipAfter");
+        gen_json_int(out, (int64_t) in->skip_after);
+    }
+    if (in->has_ask_clip) {
+        gen_json_key(out, &first, "askClip");
+        gen_json_text(out, in->ask_clip);
+    }
+    if (in->has_missing_clip) {
+        gen_json_key(out, &first, "missingClip");
+        gen_json_text(out, in->missing_clip);
+    }
+    gen_json_put(out, "}", 1);
+}
+
+typedef struct {
+    char id[33];
+    char text[129];
+    char open_clip[9];
+    char done_clip[9];
+    activity_set_activities_item_actions_item_t actions[5];
+    uint8_t actions_count;
+    bool has_open_clip;
+    bool has_done_clip;
+} activity_set_activities_item_t;
+
+/** Fill out from a parsed activity_set_activities object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool activity_set_activities_item_from_json(const cJSON *root, activity_set_activities_item_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "id");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->id)) { return false; }
+        strcpy(out->id, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "text");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->text)) { return false; }
+        strcpy(out->text, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "openClip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->open_clip)) { return false; }
+        strcpy(out->open_clip, item->valuestring);
+        out->has_open_clip = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "doneClip");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->done_clip)) { return false; }
+        strcpy(out->done_clip, item->valuestring);
+        out->has_done_clip = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "actions");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 5) { return false; }
+        if (cJSON_GetArraySize(item) < 1) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!activity_set_activities_item_actions_item_from_json(el, &out->actions[out->actions_count])) { return false; }
+            out->actions_count++;
+        }
+    }
+    return true;
+}
+
+/** Build the JSON object of one activity_set_activities for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *activity_set_activities_item_to_json(const activity_set_activities_item_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "id", in->id);
+    cJSON_AddStringToObject(root, "text", in->text);
+    if (in->has_open_clip) {
+        cJSON_AddStringToObject(root, "openClip", in->open_clip);
+    }
+    if (in->has_done_clip) {
+        cJSON_AddStringToObject(root, "doneClip", in->done_clip);
+    }
+    cJSON *actions_arr = cJSON_AddArrayToObject(root, "actions");
+    for (int i = 0; actions_arr != NULL && i < in->actions_count; i++) {
+        cJSON_AddItemToArray(actions_arr, activity_set_activities_item_actions_item_to_json(&in->actions[i]));
+    }
+    return root;
+}
+
+/** Print one activity_set_activities as activity_set_activities_item_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void activity_set_activities_item_write(const activity_set_activities_item_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "id");
+    gen_json_text(out, in->id);
+    gen_json_key(out, &first, "text");
+    gen_json_text(out, in->text);
+    if (in->has_open_clip) {
+        gen_json_key(out, &first, "openClip");
+        gen_json_text(out, in->open_clip);
+    }
+    if (in->has_done_clip) {
+        gen_json_key(out, &first, "doneClip");
+        gen_json_text(out, in->done_clip);
+    }
+    gen_json_key(out, &first, "actions");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->actions_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        activity_set_activities_item_actions_item_write(&in->actions[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+typedef struct {
+    uint32_t version;
+    char names[16][32];
+    uint8_t names_count;
+    activity_set_lines_t lines;
+    activity_set_activities_item_t activities[12];
+    uint8_t activities_count;
+} activity_set_t;
+
+/** Fill out from a parsed activity_set object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool activity_set_from_json(const cJSON *root, activity_set_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "version");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 2147483647.0) { return false; }
+        out->version = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "names");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 16) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!cJSON_IsString(el) || strlen(el->valuestring) >= sizeof(out->names[out->names_count])) { return false; }
+            strcpy(out->names[out->names_count], el->valuestring);
+            out->names_count++;
+        }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "lines");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!activity_set_lines_from_json(item, &out->lines)) { return false; }
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "activities");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 12) { return false; }
+        if (cJSON_GetArraySize(item) < 0) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!activity_set_activities_item_from_json(el, &out->activities[out->activities_count])) { return false; }
+            out->activities_count++;
+        }
+    }
+    return true;
+}
+
+/** Build the JSON object of one activity_set for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *activity_set_to_json(const activity_set_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddNumberToObject(root, "version", (double) in->version);
+    cJSON *names_arr = cJSON_AddArrayToObject(root, "names");
+    for (int i = 0; names_arr != NULL && i < in->names_count; i++) {
+        cJSON_AddItemToArray(names_arr, cJSON_CreateString(in->names[i]));
+    }
+    cJSON_AddItemToObject(root, "lines", activity_set_lines_to_json(&in->lines));
+    cJSON *activities_arr = cJSON_AddArrayToObject(root, "activities");
+    for (int i = 0; activities_arr != NULL && i < in->activities_count; i++) {
+        cJSON_AddItemToArray(activities_arr, activity_set_activities_item_to_json(&in->activities[i]));
+    }
+    return root;
+}
+
+/** Print one activity_set as activity_set_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void activity_set_write(const activity_set_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "version");
+    gen_json_int(out, (int64_t) in->version);
+    gen_json_key(out, &first, "names");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->names_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        gen_json_text(out, in->names[i]);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_key(out, &first, "lines");
+    activity_set_lines_write(&in->lines, out);
+    gen_json_key(out, &first, "activities");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->activities_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        activity_set_activities_item_write(&in->activities[i], out);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_ACTIVITY_SET_TEXT_MAX_BYTES 10268 // no string escaped
+
+typedef struct {
     char token[513];
     uint32_t expires_at;
 } board_ticket_t;
@@ -740,6 +1304,76 @@ static inline void claim_offer_write(const claim_offer_t *in, gen_json_out_t *ou
 #define GEN_CLAIM_OFFER_TEXT_MAX_BYTES 1068 // no string escaped
 
 typedef struct {
+    char device_id[33];
+    char clip[9];
+    uint16_t index;
+} clip_ask_t;
+
+/** Fill out from a parsed clip_ask object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool clip_ask_from_json(const cJSON *root, clip_ask_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "deviceId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->device_id)) { return false; }
+        strcpy(out->device_id, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "clip");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->clip)) { return false; }
+        strcpy(out->clip, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "index");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 65535.0) { return false; }
+        out->index = (uint16_t) item->valuedouble;
+    }
+    return true;
+}
+
+/** Build the JSON object of one clip_ask for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *clip_ask_to_json(const clip_ask_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "deviceId", in->device_id);
+    cJSON_AddStringToObject(root, "clip", in->clip);
+    cJSON_AddNumberToObject(root, "index", (double) in->index);
+    return root;
+}
+
+/** Print one clip_ask as clip_ask_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void clip_ask_write(const clip_ask_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "deviceId");
+    gen_json_text(out, in->device_id);
+    gen_json_key(out, &first, "clip");
+    gen_json_text(out, in->clip);
+    gen_json_key(out, &first, "index");
+    gen_json_int(out, (int64_t) in->index);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_CLIP_ASK_TEXT_MAX_BYTES 79 // no string escaped
+
+typedef struct {
     char id[33];
     char text[257];
     char response[33];
@@ -1130,7 +1764,8 @@ typedef enum {
     DEVICE_CMD_OP_WIFI_JOIN = 10,
     DEVICE_CMD_OP_WIFI_FORGET = 11,
     DEVICE_CMD_OP_NAV_LOG = 12,
-    DEVICE_CMD_OP_COUNT = 13,
+    DEVICE_CMD_OP_START_ACTIVITY = 13,
+    DEVICE_CMD_OP_COUNT = 14,
 } device_cmd_op_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -1152,6 +1787,7 @@ static inline const char *device_cmd_op_str(device_cmd_op_t v)
     case DEVICE_CMD_OP_WIFI_JOIN: return "WIFI_JOIN";
     case DEVICE_CMD_OP_WIFI_FORGET: return "WIFI_FORGET";
     case DEVICE_CMD_OP_NAV_LOG: return "NAV_LOG";
+    case DEVICE_CMD_OP_START_ACTIVITY: return "START_ACTIVITY";
     default: return "";
     }
 }
@@ -1176,6 +1812,7 @@ static inline bool device_cmd_op_parse(const char *s, device_cmd_op_t *out)
     if (strcmp(s, "WIFI_JOIN") == 0) { *out = DEVICE_CMD_OP_WIFI_JOIN; return true; }
     if (strcmp(s, "WIFI_FORGET") == 0) { *out = DEVICE_CMD_OP_WIFI_FORGET; return true; }
     if (strcmp(s, "NAV_LOG") == 0) { *out = DEVICE_CMD_OP_NAV_LOG; return true; }
+    if (strcmp(s, "START_ACTIVITY") == 0) { *out = DEVICE_CMD_OP_START_ACTIVITY; return true; }
     return false;
 }
 
@@ -1323,6 +1960,7 @@ typedef struct {
     char ssid[129];
     char password[65];
     uint16_t nav_log_s;
+    char activity_id[33];
     bool has_request_id;
     bool has_key;
     bool has_value;
@@ -1334,6 +1972,7 @@ typedef struct {
     bool has_ssid;
     bool has_password;
     bool has_nav_log_s;
+    bool has_activity_id;
 } device_cmd_t;
 
 /** Fill out from a parsed device_cmd object, checking type, range, enum and size.
@@ -1428,6 +2067,13 @@ static inline bool device_cmd_from_json(const cJSON *root, device_cmd_t *out)
         out->nav_log_s = (uint16_t) item->valuedouble;
         out->has_nav_log_s = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "activityId");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->activity_id)) { return false; }
+        strcpy(out->activity_id, item->valuestring);
+        out->has_activity_id = true;
+    }
     return true;
 }
 
@@ -1473,6 +2119,9 @@ static inline cJSON *device_cmd_to_json(const device_cmd_t *in)
     }
     if (in->has_nav_log_s) {
         cJSON_AddNumberToObject(root, "navLogS", (double) in->nav_log_s);
+    }
+    if (in->has_activity_id) {
+        cJSON_AddStringToObject(root, "activityId", in->activity_id);
     }
     return root;
 }
@@ -1530,10 +2179,155 @@ static inline void device_cmd_write(const device_cmd_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "navLogS");
         gen_json_int(out, (int64_t) in->nav_log_s);
     }
+    if (in->has_activity_id) {
+        gen_json_key(out, &first, "activityId");
+        gen_json_text(out, in->activity_id);
+    }
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_DEVICE_CMD_TEXT_MAX_BYTES 1070 // no string escaped
+#define GEN_DEVICE_CMD_TEXT_MAX_BYTES 1118 // no string escaped
+
+typedef enum {
+    ENTRY_END_DONE = 0,
+    ENTRY_END_STOPPED = 1,
+    ENTRY_END_TIMEOUT = 2,
+    ENTRY_END_COUNT = 3,
+} entry_end_t;
+
+/** Contract spelling of a value; "" when it is out of range.
+ *  @ctx any | non-blocking | returns a static string
+ */
+static inline const char *entry_end_str(entry_end_t v)
+{
+    switch (v) {
+    case ENTRY_END_DONE: return "DONE";
+    case ENTRY_END_STOPPED: return "STOPPED";
+    case ENTRY_END_TIMEOUT: return "TIMEOUT";
+    default: return "";
+    }
+}
+
+/** Value of a contract spelling.
+ *  @ctx any | non-blocking
+ *  @ret false for NULL or a spelling the contract does not list
+ */
+static inline bool entry_end_parse(const char *s, entry_end_t *out)
+{
+    if (s == NULL || out == NULL) { return false; }
+    if (strcmp(s, "DONE") == 0) { *out = ENTRY_END_DONE; return true; }
+    if (strcmp(s, "STOPPED") == 0) { *out = ENTRY_END_STOPPED; return true; }
+    if (strcmp(s, "TIMEOUT") == 0) { *out = ENTRY_END_TIMEOUT; return true; }
+    return false;
+}
+
+typedef struct {
+    char activity_id[33];
+    uint32_t version;
+    uint32_t started_ms;
+    uint8_t step;
+    uint8_t attempt;
+    entry_end_t end;
+    bool has_end;
+} entry_t;
+
+/** Fill out from a parsed entry object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool entry_from_json(const cJSON *root, entry_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "activityId");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->activity_id)) { return false; }
+        strcpy(out->activity_id, item->valuestring);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "version");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 2147483647.0) { return false; }
+        out->version = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "startedMs");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->started_ms = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "step");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 5.0) { return false; }
+        out->step = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "attempt");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 255.0) { return false; }
+        out->attempt = (uint8_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "end");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || !entry_end_parse(item->valuestring, &out->end)) { return false; }
+        out->has_end = true;
+    }
+    return true;
+}
+
+/** Build the JSON object of one entry for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *entry_to_json(const entry_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddStringToObject(root, "activityId", in->activity_id);
+    cJSON_AddNumberToObject(root, "version", (double) in->version);
+    cJSON_AddNumberToObject(root, "startedMs", (double) in->started_ms);
+    cJSON_AddNumberToObject(root, "step", (double) in->step);
+    cJSON_AddNumberToObject(root, "attempt", (double) in->attempt);
+    if (in->has_end) {
+        cJSON_AddStringToObject(root, "end", entry_end_str(in->end));
+    }
+    return root;
+}
+
+/** Print one entry as entry_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void entry_write(const entry_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "activityId");
+    gen_json_text(out, in->activity_id);
+    gen_json_key(out, &first, "version");
+    gen_json_int(out, (int64_t) in->version);
+    gen_json_key(out, &first, "startedMs");
+    gen_json_int(out, (int64_t) in->started_ms);
+    gen_json_key(out, &first, "step");
+    gen_json_int(out, (int64_t) in->step);
+    gen_json_key(out, &first, "attempt");
+    gen_json_int(out, (int64_t) in->attempt);
+    if (in->has_end) {
+        gen_json_key(out, &first, "end");
+        gen_json_text(out, entry_end_str(in->end));
+    }
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_ENTRY_TEXT_MAX_BYTES 132 // no string escaped
 
 typedef enum {
     EVENT_KIND_WAKE = 0,
@@ -2230,6 +3024,65 @@ static inline bool heartbeat_reset_reason_parse(const char *s, heartbeat_reset_r
 }
 
 typedef struct {
+    uint16_t held;
+    uint16_t wanted;
+} heartbeat_clips_t;
+
+/** Fill out from a parsed heartbeat_clips object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool heartbeat_clips_from_json(const cJSON *root, heartbeat_clips_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "held");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 65535.0) { return false; }
+        out->held = (uint16_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "wanted");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 65535.0) { return false; }
+        out->wanted = (uint16_t) item->valuedouble;
+    }
+    return true;
+}
+
+/** Build the JSON object of one heartbeat_clips for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *heartbeat_clips_to_json(const heartbeat_clips_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddNumberToObject(root, "held", (double) in->held);
+    cJSON_AddNumberToObject(root, "wanted", (double) in->wanted);
+    return root;
+}
+
+/** Print one heartbeat_clips as heartbeat_clips_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void heartbeat_clips_write(const heartbeat_clips_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "held");
+    gen_json_int(out, (int64_t) in->held);
+    gen_json_key(out, &first, "wanted");
+    gen_json_int(out, (int64_t) in->wanted);
+    gen_json_put(out, "}", 1);
+}
+
+typedef struct {
     bool mounted;
     uint32_t total_mib;
     uint32_t free_mib;
@@ -2388,6 +3241,7 @@ typedef struct {
     uint32_t i2s_read_errors;
     uint32_t ts;
     uint8_t volume_percent;
+    heartbeat_clips_t clips;
     heartbeat_sd_t sd;
     bool has_models;
     bool has_vision;
@@ -2405,6 +3259,7 @@ typedef struct {
     bool has_i2s_read_errors;
     bool has_ts;
     bool has_volume_percent;
+    bool has_clips;
     bool has_sd;
 } heartbeat_t;
 
@@ -2606,6 +3461,12 @@ static inline bool heartbeat_from_json(const cJSON *root, heartbeat_t *out)
         out->volume_percent = (uint8_t) item->valuedouble;
         out->has_volume_percent = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "clips");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!heartbeat_clips_from_json(item, &out->clips)) { return false; }
+        out->has_clips = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "sd");
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
@@ -2683,6 +3544,9 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
     }
     if (in->has_volume_percent) {
         cJSON_AddNumberToObject(root, "volumePercent", (double) in->volume_percent);
+    }
+    if (in->has_clips) {
+        cJSON_AddItemToObject(root, "clips", heartbeat_clips_to_json(&in->clips));
     }
     if (in->has_sd) {
         cJSON_AddItemToObject(root, "sd", heartbeat_sd_to_json(&in->sd));
@@ -2784,6 +3648,10 @@ static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "volumePercent");
         gen_json_int(out, (int64_t) in->volume_percent);
     }
+    if (in->has_clips) {
+        gen_json_key(out, &first, "clips");
+        heartbeat_clips_write(&in->clips, out);
+    }
     if (in->has_sd) {
         gen_json_key(out, &first, "sd");
         heartbeat_sd_write(&in->sd, out);
@@ -2791,7 +3659,7 @@ static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_HEARTBEAT_TEXT_MAX_BYTES 797 // no string escaped
+#define GEN_HEARTBEAT_TEXT_MAX_BYTES 835 // no string escaped
 
 typedef enum {
     OTA_MANIFEST_KIND_FIRMWARE = 0,
@@ -4064,9 +4932,11 @@ typedef struct {
     detections_t detections;
     quality_t quality;
     sensors_t sensors;
+    entry_t entry;
     bool has_detections;
     bool has_quality;
     bool has_sensors;
+    bool has_entry;
 } record_t;
 
 /** Fill out from a parsed record object, checking type, range, enum and size.
@@ -4101,6 +4971,12 @@ static inline bool record_from_json(const cJSON *root, record_t *out)
         if (!sensors_from_json(item, &out->sensors)) { return false; }
         out->has_sensors = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "entry");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!entry_from_json(item, &out->entry)) { return false; }
+        out->has_entry = true;
+    }
     return true;
 }
 
@@ -4122,6 +4998,9 @@ static inline cJSON *record_to_json(const record_t *in)
     }
     if (in->has_sensors) {
         cJSON_AddItemToObject(root, "sensors", sensors_to_json(&in->sensors));
+    }
+    if (in->has_entry) {
+        cJSON_AddItemToObject(root, "entry", entry_to_json(&in->entry));
     }
     return root;
 }
@@ -4147,10 +5026,14 @@ static inline void record_write(const record_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "sensors");
         sensors_write(&in->sensors, out);
     }
+    if (in->has_entry) {
+        gen_json_key(out, &first, "entry");
+        entry_write(&in->entry, out);
+    }
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_RECORD_TEXT_MAX_BYTES 5051 // no string escaped
+#define GEN_RECORD_TEXT_MAX_BYTES 5192 // no string escaped
 
 typedef enum {
     RECORDER_ANSWER_OP_ADD = 0,

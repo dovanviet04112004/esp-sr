@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/record",
   "title": "record",
-  "description": "The record of one capture, live on up/record or late from the card's .JSN: the capture, what detect found, the check of the picture, the latest sensor reading.",
+  "description": "The record of one capture, live on up/record or late from the card's .JSN: the capture, what detect found, the check of the picture, the latest sensor reading, and the guided journal entry it belongs to, if any.",
   "type": "object",
   "additionalProperties": false,
   "required": ["capture"],
@@ -10,6 +10,7 @@
     "capture": {"$ref": "capture"},
     "detections": {"$ref": "detections"},
     "quality": {"$ref": "quality"},
-    "sensors": {"$ref": "sensors"}
+    "sensors": {"$ref": "sensors"},
+    "entry": {"$ref": "entry"}
   }
 }
