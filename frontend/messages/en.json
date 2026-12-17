@@ -2658,7 +2658,7 @@
     "voiceWaiting": "Being spoken",
     "voiceFailed": "{count, plural, one {# line failed} other {# lines failed}}",
     "entriesColumn": "Entries",
-    "start": "Begin: {name}",
+    "start": "Begin a kind of work",
     "started": "The board was told to begin {name}",
     "startedHint": "A board in the middle of an entry ignores this.",
     "boardUnknown": "The board's model does not know: {objects}. Work that asks for them takes any picture.",

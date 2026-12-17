@@ -1,7 +1,7 @@
 "use client";
 
-import { Button } from "@cloudflare/kumo";
-import { CameraIcon, MicrophoneIcon, PlayIcon } from "@phosphor-icons/react";
+import { Button, DropdownMenu } from "@cloudflare/kumo";
+import { CameraIcon, CaretDownIcon, MicrophoneIcon, PlayIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 
@@ -60,7 +60,7 @@ export function BoardActivities({ device }: { device: DeviceDetail }) {
   );
 }
 
-/** A button for each kind of work on the board, which begins it there as its phrase would (KEHOACH 3.22). */
+/** One button that lists the kinds of work on the board and begins the one picked, as its phrase would (KEHOACH 3.22). */
 export function StartActivities({ device }: { device: DeviceDetail }) {
   const t = useTranslations("activities");
   const notify = useNotify();
@@ -72,19 +72,23 @@ export function StartActivities({ device }: { device: DeviceDetail }) {
   });
   return (
     <div className="flex flex-col gap-2">
-      {(held.data?.rows ?? []).map(({ key, name }) => (
-        <Button
-          key={key}
-          variant="secondary"
-          icon={PlayIcon}
-          className="w-full min-w-0 justify-start"
-          disabled={!device.online || device.setState !== "RUNNING" || start.isPending}
-          loading={start.isPending && start.variables.key === key}
-          onClick={() => start.mutate({ key, name })}
-        >
-          <span className="truncate">{t("start", { name })}</span>
-        </Button>
-      ))}
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          render={
+            <Button variant="secondary" icon={PlayIcon} className="w-full justify-start" disabled={!device.online || device.setState !== "RUNNING" || !held.data} loading={start.isPending}>
+              {t("start")}
+              <CaretDownIcon size={16} className="ms-auto text-kumo-subtle" aria-hidden />
+            </Button>
+          }
+        />
+        <DropdownMenu.Content align="start">
+          {(held.data?.rows ?? []).map(({ key, name }) => (
+            <DropdownMenu.Item key={key} onClick={() => start.mutate({ key, name })}>
+              {name}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu>
       {device.online && device.setState === "SENT" ? <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("startWaiting")}</p> : null}
     </div>
   );

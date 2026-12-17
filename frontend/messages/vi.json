@@ -2658,7 +2658,7 @@
     "voiceWaiting": "Đang đọc",
     "voiceFailed": "{count, plural, other {# câu không đọc được}}",
     "entriesColumn": "Lượt đã ghi",
-    "start": "Bắt đầu: {name}",
+    "start": "Bắt đầu một việc",
     "started": "Đã bảo board vào việc {name}",
     "startedHint": "Board đang dở một lượt thì bỏ qua lệnh này.",
     "boardUnknown": "Model trên board chưa nhận ra: {objects}. Các việc đòi vật ấy nhận ảnh bất kỳ.",
