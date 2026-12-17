@@ -712,7 +712,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       for (const one of loose) {
         await up(boards.mine, "record", one);
       }
-      const free = (await as("owner").get("/api/captures?entry=NONE")).body.rows as { id: string; entry: null }[];
+      const free = (await as("owner").get("/api/captures?activity=NONE")).body.rows as { id: string; entry: null }[];
       assert.equal(free.length, 2);
       const guided = (await entries("owner", "?state=DONE")).rows[0].captures[0].id as string;
       const activityId = (await as("owner").get("/api/activities/options")).body.rows[0].id as string;
@@ -726,7 +726,10 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal(made.guided, false);
       assert.equal(made.actions[0].ok, true, "the picture with a person answers the action that asks for one");
       assert.equal(made.actions[1].ok, false, "nobody spoke a note");
-      assert.equal((await as("owner").get("/api/captures?entry=NONE")).body.total, 0);
+      assert.equal((await as("owner").get("/api/captures?activity=NONE")).body.total, 0);
+      assert.equal((await as("owner").get("/api/captures?activity=bon_phan")).body.total, 6, "the board's own entries and the one put together here");
+      const split = (await as("owner").get("/api/captures/counts")).body.activities;
+      assert.deepEqual(split, [{ key: "bon_phan", name: "Bón phân", count: 6 }]);
       const out = await as("owner").post("/api/journal/unassign").send({ captureIds: [...free.map((one) => one.id), guided] });
       assert.deepEqual(out.body, { captures: 2, skipped: 1 });
       assert.equal((await as("owner").get(`/api/journal/${res.body.entryIds[0] as string}`)).status, 404, "an entry left empty is gone");

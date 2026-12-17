@@ -17,6 +17,7 @@ import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
 import { CAPTURE_BUCKET } from "./capture-intake.service.js";
+import { NO_ACTIVITY } from "./dto/capture.dto.js";
 import type {
   CaptureBoardCountView,
   CaptureCountsView,
@@ -44,7 +45,7 @@ const HELD = {
 } as const satisfies Prisma.CaptureInclude;
 
 // The counts a choice of one filter shows leave that filter out, so each option says what picking it would give.
-type Facet = "mode" | "label" | "vision" | "device" | "quality" | "entry";
+type Facet = "mode" | "label" | "vision" | "device" | "quality" | "activity";
 
 const WAITING_SHOWN = 20;
 const BOARDS_SHOWN = 200;
@@ -205,7 +206,7 @@ export class CapturesService {
   /** The totals of the filtered set, each filter's choices counted under the others, and boards still sending late. */
   async counts(viewer: Viewer, query: CaptureFilterDto): Promise<CaptureCountsView> {
     const from = Prisma.sql`"Capture" c JOIN "Device" d ON d."deviceId" = c."deviceId"`;
-    const [totals, boxes, modes, labels, versions, devices, waiting, qualities, entries] = await Promise.all([
+    const [totals, boxes, modes, labels, versions, devices, waiting, qualities, activities] = await Promise.all([
       this.db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS "n" FROM ${from} WHERE ${this.where(viewer, query)}`,
       this.db.$queryRaw<{ n: bigint }[]>`
         SELECT count(*) AS "n" FROM ${from} JOIN "Detection" x ON x."captureId" = c."id" WHERE ${this.where(viewer, query)}`,
@@ -224,8 +225,10 @@ export class CapturesService {
       this.db.$queryRaw<{ ok: boolean; n: bigint }[]>`
         SELECT c."qualityOk" AS "ok", count(*) AS "n" FROM ${from}
          WHERE ${this.where(viewer, query, "quality")} AND c."qualityOk" IS NOT NULL GROUP BY c."qualityOk"`,
-      this.db.$queryRaw<{ put: boolean; n: bigint }[]>`
-        SELECT c."entryId" IS NOT NULL AS "put", count(*) AS "n" FROM ${from} WHERE ${this.where(viewer, query, "entry")} GROUP BY 1`,
+      this.db.$queryRaw<{ key: string; name: string | null; n: bigint }[]>`
+        SELECT coalesce(j."key", ${NO_ACTIVITY}) AS "key", (array_agg(j."name" ORDER BY j."startedAt" DESC))[1] AS "name", count(*) AS "n"
+          FROM ${from} LEFT JOIN "JournalEntry" j ON j."id" = c."entryId" WHERE ${this.where(viewer, query, "activity")}
+         GROUP BY 1 ORDER BY "n" DESC, 1 LIMIT ${BOARDS_SHOWN}`,
     ]);
     const tally = { PHOTO: 0, JOURNAL: 0 };
     for (const row of modes) {
@@ -239,10 +242,7 @@ export class CapturesService {
         SHORT: Number(qualities.find((row) => !row.ok)?.n ?? 0),
         OK: Number(qualities.find((row) => row.ok)?.n ?? 0),
       },
-      entries: {
-        NONE: Number(entries.find((row) => !row.put)?.n ?? 0),
-        SET: Number(entries.find((row) => row.put)?.n ?? 0),
-      },
+      activities: activities.map((row) => ({ key: row.key, name: row.name, count: Number(row.n) })),
       labels: Object.fromEntries(labels.map((row) => [row.key, Number(row.n)])),
       versions: Object.fromEntries(versions.map((row) => [row.key, Number(row.n)])),
       devices: devices.map((row) => ({ deviceId: row.key, name: row.name, count: Number(row.n) })),
@@ -397,8 +397,12 @@ export class CapturesService {
     if (query.quality && facet !== "quality") {
       parts.push(Prisma.sql`c."qualityOk" = ${query.quality === "OK"}`);
     }
-    if (query.entry && facet !== "entry") {
-      parts.push(query.entry === "SET" ? Prisma.sql`c."entryId" IS NOT NULL` : Prisma.sql`c."entryId" IS NULL`);
+    if (query.activity && facet !== "activity") {
+      parts.push(
+        query.activity === NO_ACTIVITY
+          ? Prisma.sql`c."entryId" IS NULL`
+          : Prisma.sql`EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."id" = c."entryId" AND e."key" = ${query.activity})`,
+      );
     }
     if (query.label && facet !== "label") {
       parts.push(Prisma.sql`EXISTS (SELECT 1 FROM "Detection" l WHERE l."captureId" = c."id" AND l."name" = ${query.label})`);

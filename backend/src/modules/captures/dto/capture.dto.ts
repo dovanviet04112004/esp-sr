@@ -29,8 +29,9 @@ export const QUALITY_REASONS = ["DARK", "BRIGHT", "BLURRY", "NOTHING", "SMALL", 
 export type QualityReason = (typeof QUALITY_REASONS)[number];
 export const CAPTURE_QUALITIES = ["SHORT", "OK"] as const;
 export type CaptureQuality = (typeof CAPTURE_QUALITIES)[number];
-export const CAPTURE_ENTRIES = ["NONE", "SET"] as const;
-export type CaptureEntry = (typeof CAPTURE_ENTRIES)[number];
+/** The filter's word for captures under no kind of work; a key is lower case, so none is ever this. */
+export const NO_ACTIVITY = "NONE";
+const ACTIVITY = /^(NONE|[a-z0-9_]{1,32})$/;
 
 export class CaptureFilterDto {
   @ApiPropertyOptional({
@@ -88,14 +89,10 @@ export class CaptureFilterDto {
   @IsIn(CAPTURE_QUALITIES)
   quality?: CaptureQuality;
 
-  @ApiPropertyOptional({
-    enum: CAPTURE_ENTRIES,
-    description: "NONE: lần chụp chưa gắn việc nào; SET: đã nằm trong một lượt làm việc (KẾ HOẠCH §10.17)",
-    example: "NONE",
-  })
+  @ApiPropertyOptional({ description: "Mã một loại việc: chỉ lần chụp của các lượt làm việc ấy; NONE: chỉ lần chụp chưa gắn việc nào (KẾ HOẠCH §10.17)", example: "bon_phan" })
   @IsOptional()
-  @IsIn(CAPTURE_ENTRIES)
-  entry?: CaptureEntry;
+  @Matches(ACTIVITY)
+  activity?: string;
 
   @ApiPropertyOptional({ description: "Ngày đầu, theo múi giờ của hệ, đọc trên giờ chụp (không rõ thì giờ nhận)", example: "2026-12-01" })
   @IsOptional()
@@ -383,12 +380,15 @@ export class CaptureQualityCountsView {
   OK!: number;
 }
 
-export class CaptureEntryCountsView {
-  @ApiProperty({ description: "Số lần chụp chưa gắn việc", example: 6 })
-  NONE!: number;
+export class CaptureActivityCountView {
+  @ApiProperty({ description: "Mã loại việc, hay NONE cho lần chụp chưa gắn việc", example: "bon_phan" })
+  key!: string;
 
-  @ApiProperty({ description: "Số lần chụp đã nằm trong một lượt làm việc", example: 10 })
-  SET!: number;
+  @ApiPropertyOptional({ nullable: true, description: "Tên của lượt mới nhất mang mã ấy; null với NONE", example: "Bón phân" })
+  name!: string | null;
+
+  @ApiProperty({ description: "Số lần chụp", example: 10 })
+  count!: number;
 }
 
 export class CaptureBoardCountView {
@@ -415,8 +415,8 @@ export class CaptureCountsView {
   @ApiProperty({ type: CaptureQualityCountsView, description: "Số ảnh chưa đạt và đạt, theo các bộ lọc khác; ảnh không được chấm không tính" })
   qualities!: CaptureQualityCountsView;
 
-  @ApiProperty({ type: CaptureEntryCountsView, description: "Số lần chụp chưa gắn và đã gắn việc, theo các bộ lọc khác" })
-  entries!: CaptureEntryCountsView;
+  @ApiProperty({ type: [CaptureActivityCountView], description: "Số lần chụp của từng loại việc và chưa gắn việc, theo các bộ lọc khác, nhiều trước" })
+  activities!: CaptureActivityCountView[];
 
   @ApiProperty({
     type: "object",
