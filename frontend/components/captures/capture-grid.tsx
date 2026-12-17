@@ -95,11 +95,12 @@ function CaptureTile({
             <span className="font-medium whitespace-nowrap tabular-nums">{time}</span>
             <CapturePills row={row} />
           </span>
-          {row.entry ? <span className="truncate text-sm font-medium">{row.entry.name}</span> : null}
+          {row.entry ? <span className="truncate font-medium">{row.entry.name}</span> : null}
           {showBoard ? <span className="truncate text-sm text-kumo-subtle">{row.device.name ?? row.device.deviceId}</span> : null}
           <span className="flex min-w-0 text-sm">
             <ClassLine row={row} />
           </span>
+          {row.noteText?.trim() ? <span className="line-clamp-2 text-sm text-pretty">{row.noteText.trim()}</span> : null}
         </span>
       </Link>
     </li>
@@ -269,6 +270,7 @@ export function LatestCaptureCard({ deviceId, camera }: { deviceId?: string; cam
                 <span className="font-medium tabular-nums">{takenAt(row)}</span>
                 <CapturePills row={row} />
               </span>
+              {row.entry ? <span className="truncate px-0.5 text-sm font-medium">{row.entry.name}</span> : null}
               {deviceId ? null : <span className="truncate px-0.5 text-sm">{row.device.name ?? row.device.deviceId}</span>}
               <span className="flex min-w-0 px-0.5 text-sm text-kumo-subtle">
                 <ClassLine row={row} />

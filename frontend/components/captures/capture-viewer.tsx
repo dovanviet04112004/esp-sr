@@ -20,6 +20,7 @@ import { CAPTURE_KEYS } from "@/lib/socket";
 import { useUrlLayer } from "@/lib/url-state";
 
 import { BoxedPicture } from "./box-overlay";
+import { EntrySteps } from "./entry-steps";
 import { PictureZoom, StepButtons, type PictureControls } from "./picture-zoom";
 import { mediaUrl, PERMILLE, QualityBanner, useClassName, useTakenAt, type CaptureDetail, type CaptureRow } from "./shared";
 
@@ -57,7 +58,7 @@ export function groupsOf(boxes: CaptureRow["boxes"]): ClassGroup[] {
   return [...groups.values()].sort((left, right) => right.best - left.best);
 }
 
-type Noted = Pick<CaptureRow, "id" | "boot" | "captureSeq" | "takenAt" | "noteLink" | "noteComing" | "noteMs" | "noteText"> & { transcript?: CaptureDetail["transcript"] };
+type Noted = Pick<CaptureRow, "id" | "boot" | "captureSeq" | "takenAt" | "noteLink" | "noteComing" | "noteMs" | "noteText" | "noteId"> & { transcript?: CaptureDetail["transcript"] };
 
 /** What a note's files are called: when it was said, or its name on the board's card when the board knew no time. */
 function fileNameOf(capture: Noted): string {
@@ -72,7 +73,7 @@ function fileNameOf(capture: Noted): string {
  *  list, wherever on the page each stands. A capture without a note is its children alone. */
 export function NotePlayer({ capture, children }: { capture: Noted; children: ReactNode }) {
   return capture.noteLink ? (
-    <RecordingPlayer key={capture.id} src={mediaUrl(capture.noteLink)} transcript={capture.transcript ?? null} lengthMs={capture.noteMs} fileName={fileNameOf(capture)}>
+    <RecordingPlayer key={capture.noteId} src={mediaUrl(capture.noteLink)} transcript={capture.transcript ?? null} lengthMs={capture.noteMs} fileName={fileNameOf(capture)}>
       {children}
     </RecordingPlayer>
   ) : (
@@ -174,7 +175,7 @@ export function NoteBlock({ capture }: { capture: Noted }) {
           user && user.role !== "USER" ? (
             <TranscriptEditor
               transcript={transcript}
-              path={`/captures/${capture.id}/transcript`}
+              path={`/captures/${capture.noteId}/transcript`}
               onSaved={() => void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all })}
             />
           ) : null
@@ -215,7 +216,14 @@ export function CaptureViewer({
   const takenAt = useTakenAt();
   const nameOf = useClassName();
   const router = useRouter();
-  const detail = useQuery({ queryKey: CAPTURE_KEYS.one(id), queryFn: () => api<CaptureDetail>(`/captures/${id}`) });
+  // Another try of the same entry, looked at without leaving its place in the list.
+  const [picked, setPicked] = useState<{ of: string; id: string } | null>(null);
+  const onStage = picked?.of === id ? picked.id : id;
+  const detail = useQuery({
+    queryKey: CAPTURE_KEYS.one(onStage),
+    queryFn: () => api<CaptureDetail>(`/captures/${onStage}`),
+    placeholderData: (before) => (before?.entry?.shots.some((one) => one.id === onStage) ? before : undefined),
+  });
   const held = detail.data;
   const shown = held ?? row;
 
@@ -246,7 +254,7 @@ export function CaptureViewer({
             <div className="mx-auto w-full max-w-xs rounded-lg bg-kumo-tint" style={{ aspectRatio: "3 / 4" }} />
           </LayerDialog.Body>
           <LayerDialog.Actions dismissLabel={common("close")}>
-            <LayerDialog.Actions.Primary onClick={() => router.push(`/captures/${id}`)}>{t("viewerOpenPage")}</LayerDialog.Actions.Primary>
+            <LayerDialog.Actions.Primary onClick={() => router.push(`/captures/${onStage}`)}>{t("viewerOpenPage")}</LayerDialog.Actions.Primary>
           </LayerDialog.Actions>
         </LayerDialog.Content>
       </LayerDialog.Root>
@@ -269,15 +277,7 @@ export function CaptureViewer({
               {shown.device.name ?? shown.device.deviceId}
             </Link>
             <span aria-hidden>·</span>
-            <span>{t(`mode${shown.mode}`)}</span>
-            {shown.entry ? (
-              <>
-                <span aria-hidden>·</span>
-                <Link href={`/journal/${shown.entry.id}`} className="text-kumo-link hover:underline">
-                  {shown.entry.name}
-                </Link>
-              </>
-            ) : null}
+            <span>{shown.entry?.name ?? t(`mode${shown.mode}`)}</span>
             {shown.late ? <StatePill tone="idle">{t("late")}</StatePill> : null}
             {shown.visionVersion ? (
               <>
@@ -294,6 +294,7 @@ export function CaptureViewer({
                 <CaptureStage room="[--room:27.25rem] sm:[--room:25rem]" />
               </div>
               <div className="flex min-w-0 flex-col gap-5">
+                {shown.entry?.guided ? <EntrySteps capture={shown} entry={shown.entry} onPick={(next) => setPicked({ of: id, id: next })} /> : null}
                 {note}
                 <QualityBanner quality={shown.quality} />
                 <Part title={t("boxesTitle")}>
@@ -333,7 +334,7 @@ export function CaptureViewer({
           </CaptureShow>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("close")}>
-          <LayerDialog.Actions.Primary onClick={() => router.push(`/captures/${id}`)}>{t("viewerOpenPage")}</LayerDialog.Actions.Primary>
+          <LayerDialog.Actions.Primary onClick={() => router.push(`/captures/${onStage}`)}>{t("viewerOpenPage")}</LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
       </LayerDialog.Content>
     </LayerDialog.Root>

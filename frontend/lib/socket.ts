@@ -123,14 +123,6 @@ export const CAPTURE_KEYS = {
   one: (id: string) => ["captures", "one", id] as const,
 };
 
-/** The query keys the pages of Theo việc read; a capture or an entry's news rereads them all (KEHOACH 10.17). */
-export const ENTRY_KEYS = {
-  all: ["journal"] as const,
-  list: (filter: string) => ["journal", "list", filter] as const,
-  counts: (filter: string) => ["journal", "counts", filter] as const,
-  one: (id: string) => ["journal", "one", id] as const,
-};
-
 /** The query keys the sample pages and the recording page read; sample news rereads them all (KEHOACH 10.8). */
 export const SAMPLE_KEYS = {
   all: ["samples"] as const,
@@ -244,12 +236,12 @@ whenAccountLeft(() => {
   everLive = false;
 });
 
-// A capture is a new row at the top of every list it belongs to, so the lists and counts are read again, gathered.
+// A capture is a new row at the top of every list it belongs to, or a part of its entry's, so the lists and counts are read
+// again, gathered.
 function onCapture(cache: QueryClient): void {
   capturesReread ??= setTimeout(() => {
     capturesReread = undefined;
     void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
-    void cache.invalidateQueries({ queryKey: ENTRY_KEYS.all });
   }, kRereadMs);
 }
 
@@ -364,7 +356,6 @@ export function useLiveFeed(): void {
       if (everLive) {
         void cache.invalidateQueries({ queryKey: ["devices"] });
         void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
-        void cache.invalidateQueries({ queryKey: ENTRY_KEYS.all });
         void cache.invalidateQueries({ queryKey: ROLLOUT_KEYS.all });
         void cache.invalidateQueries({ queryKey: SAMPLE_KEYS.all });
         void cache.invalidateQueries({ queryKey: NOTICE_KEYS.all });

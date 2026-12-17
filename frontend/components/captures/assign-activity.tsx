@@ -9,7 +9,7 @@ import { useState } from "react";
 import { useActivityOptions, type ActivityOption } from "@/components/activities/shared";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { useFault } from "@/lib/fault";
-import { CAPTURE_KEYS, ENTRY_KEYS } from "@/lib/socket";
+import { CAPTURE_KEYS } from "@/lib/socket";
 
 /** The one kind of work whose pictures ask for something these captures show; none when there is no such one or several. */
 export function suggestedFor(seen: string[], options: ActivityOption[]): string | null {
@@ -50,7 +50,6 @@ export function PickActivity({
   const save = useMutation({
     mutationFn: () => send(chosen),
     onSuccess: (said) => {
-      void cache.invalidateQueries({ queryKey: ENTRY_KEYS.all });
       void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
       notify.done(said);
       onClose();

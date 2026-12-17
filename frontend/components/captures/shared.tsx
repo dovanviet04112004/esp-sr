@@ -39,7 +39,41 @@ export interface CaptureQuality {
   mainPermille?: number;
 }
 
-/** One capture as GET /captures answers it (KEHOACH 10.12). */
+export type EntryState = "OPEN" | "DONE" | "STOPPED" | "TIMEOUT";
+
+/** One action of a guided entry: what was asked, by class name, and whether a capture answered it. */
+export interface EntryAction {
+  kind: "PHOTO" | "NOTE";
+  objects: string[];
+  ok: boolean;
+  tries: number;
+}
+
+/** One capture of a guided entry, tries that fell short and its note included, in the order they were taken. */
+export interface EntryShot {
+  id: string;
+  step: number | null;
+  listedAt: string;
+  imageLink: string | null;
+  imageComing: boolean;
+  noteMs: number;
+  ok: boolean | null;
+}
+
+/** The piece of work a capture belongs to; one a person filed has neither actions nor other shots (KEHOACH 10.17). */
+export interface CaptureEntry {
+  id: string;
+  activityId: string | null;
+  name: string;
+  guided: boolean;
+  state: EntryState;
+  step: number | null;
+  attempt: number | null;
+  actions: EntryAction[];
+  shots: EntryShot[];
+}
+
+/** One capture as GET /captures answers it (KEHOACH 10.12); a guided entry is one row, its picture and its note together. */
 export interface CaptureRow {
   id: string;
   device: { deviceId: string; name: string | null };
@@ -58,14 +92,15 @@ export interface CaptureRow {
   noteComing: boolean;
   noteMs: number;
   noteText: string | null;
+  /** The capture that holds the note: itself, or the one that took it for the same entry. */
+  noteId: string;
   width: number | null;
   height: number | null;
   detectMs: number | null;
   visionVersion: string | null;
   boxes: CaptureBox[];
   quality: CaptureQuality | null;
-  /** The piece of work it belongs to, and which action of it this answers; null for one put under none (KEHOACH 10.17). */
-  entry: { id: string; name: string; guided: boolean; step: number | null; attempt: number | null } | null;
+  entry: CaptureEntry | null;
 }
 
 export interface CaptureDetail extends CaptureRow {
@@ -156,11 +191,26 @@ export function classesOf(boxes: CaptureBox[]): string[] {
   return [...new Set(boxes.map((box) => box.name))];
 }
 
-/** The first reason a picture falls short, wrapped inside a tile narrower than its words, a voice note mark when the
- *  capture carries one, and a pill when it came late from the card. */
-export function CapturePills({ row }: { row: Pick<CaptureRow, "noteLink" | "noteComing" | "late" | "quality"> }) {
+// An entry a board is still leading is a few minutes old; one still open after this was cut off.
+const kLiveMs = 15 * 60_000;
+
+/** What a guided entry is short of, or that it is still under way; a picture that fell short says so on its own. */
+function lackOf({ entry, quality, listedAt }: Pick<CaptureRow, "entry" | "quality" | "listedAt">): "LIVE" | "PHOTO" | "NOTE" | null {
+  if (!entry?.guided) {
+    return null;
+  }
+  if (entry.state === "OPEN" && Date.now() - new Date(listedAt).getTime() < kLiveMs) {
+    return "LIVE";
+  }
+  return entry.actions.find((one) => !one.ok && !(one.kind === "PHOTO" && quality?.ok === false))?.kind ?? null;
+}
+
+/** The first reason a picture falls short, wrapped inside a tile narrower than its words, what its entry still lacks, a voice
+ *  note mark when the capture carries one, and a pill when it came late from the card. */
+export function CapturePills({ row }: { row: Pick<CaptureRow, "noteLink" | "noteComing" | "late" | "quality" | "entry" | "listedAt"> }) {
   const t = useTranslations("captures");
   const first = row.quality && !row.quality.ok ? row.quality.reasons[0] : undefined;
+  const lack = lackOf(row);
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {first ? (
@@ -168,6 +218,7 @@ export function CapturePills({ row }: { row: Pick<CaptureRow, "noteLink" | "note
           {t("qualityShort", { reason: t(`reason_${first}`) })}
         </StatePill>
       ) : null}
+      {lack ? <StatePill tone={lack === "LIVE" ? "idle" : "waiting"}>{t(`entry_${lack}`)}</StatePill> : null}
       {row.noteLink || row.noteComing ? (
         <span className="inline-flex text-kumo-subtle" title={t("hasNote")}>
           <SpeakerHighIcon size={16} aria-label={t("hasNote")} />

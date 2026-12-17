@@ -8,13 +8,14 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, type ReactNode } from "react";
 
 import { CaptureShow, CaptureStage, NoteBlock } from "@/components/captures/capture-viewer";
+import { EntrySteps } from "@/components/captures/entry-steps";
 import { CapturePills, PERMILLE, QualityBanner, useClassName, useTakenAt, type CaptureDetail } from "@/components/captures/shared";
 import { SensorFacts } from "@/components/devices/device-cards";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { Failed, isGone } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { CAPTURE_KEYS } from "@/lib/socket";
@@ -69,6 +70,7 @@ function CaptureView() {
   const common = useTranslations("common");
   const format = useFormatter();
   const takenAt = useTakenAt();
+  const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const capture = useQuery({ queryKey: CAPTURE_KEYS.one(id), queryFn: () => api<CaptureDetail>(`/captures/${id}`) });
   const held = capture.data;
@@ -105,16 +107,7 @@ function CaptureView() {
                     </Link>,
                   ],
                   [t("factMode"), t(`mode${held.mode}`)],
-                  ...(held.entry
-                    ? ([
-                        [
-                          t("factEntry"),
-                          <Link key="entry" href={`/journal/${held.entry.id}`} className="text-kumo-link hover:underline">
-                            {held.entry.name}
-                          </Link>,
-                        ],
-                      ] as [string, ReactNode][])
-                    : []),
+                  ...(held.entry ? ([[t("factEntry"), held.entry.name]] as [string, ReactNode][]) : []),
                   [t("factTaken"), takenAt(held, "long")],
                   [t("factClock"), t(`clock${held.clock}`)],
                   [t("factReceived"), format.dateTime(new Date(held.receivedAt), { dateStyle: "medium", timeStyle: "medium" })],
@@ -157,6 +150,7 @@ function CaptureView() {
                     <CaptureStage room="[--room:23rem]" />
                   </div>
                   <div className="flex min-w-0 flex-col gap-5">
+                    {held.entry?.guided ? <EntrySteps capture={held} entry={held.entry} onPick={(next) => router.push(`/captures/${next}`)} /> : null}
                     {held.noteLink || held.noteComing ? (
                       <div className="flex min-w-0 flex-col gap-2">
                         <span className="font-medium">

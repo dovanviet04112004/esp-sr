@@ -102,8 +102,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, section: "devices", badge: "pending" },
       { href: "/devices/projects", key: "projects", icon: CubeIcon, roles: STAFF, section: "devices" },
-      { href: "/journal", key: "journal", short: "captures", icon: CameraIcon, roles: EVERYONE, section: "journal", feature: "camera" },
-      { href: "/captures", key: "capturesAll", icon: CameraIcon, roles: EVERYONE, section: "journal", feature: "camera" },
+      { href: "/captures", key: "capturesAll", short: "captures", icon: CameraIcon, roles: EVERYONE, section: "journal", feature: "camera" },
       { href: "/activities", key: "activities", icon: CameraIcon, roles: STAFF, section: "journal", feature: "camera" },
       { href: "/releases", key: "releases", icon: RocketLaunchIcon, roles: STAFF },
     ],

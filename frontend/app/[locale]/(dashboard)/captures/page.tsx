@@ -7,12 +7,12 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useMemo, useState } from "react";
 
+import { PickActivity } from "@/components/captures/assign-activity";
 import { CaptureGrid } from "@/components/captures/capture-grid";
 import { CaptureViewer } from "@/components/captures/capture-viewer";
 import { DateField } from "@/components/ui/date-field";
 import { NO_ACTIVITY, useClassName, useClassesMatching, type CaptureCounts, type CapturePage } from "@/components/captures/shared";
 import { useLength } from "@/components/datasets/shared";
-import { PickActivity } from "@/components/journal/assign-activity";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { BottomBar } from "@/components/ui/bottom-bar";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -24,7 +24,7 @@ import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { useFault } from "@/lib/fault";
 import { IMPORT_NAME, importNameOf, todayIso } from "@/lib/format";
-import { CAPTURE_KEYS, ENTRY_KEYS, useLinkState, type LinkState } from "@/lib/socket";
+import { CAPTURE_KEYS, useLinkState, type LinkState } from "@/lib/socket";
 import { useUrlLayer, useUrlState } from "@/lib/url-state";
 
 const kPage = 40;
@@ -316,7 +316,6 @@ function CapturesList() {
     mutationFn: () => api<{ captures: number }>("/journal/unassign", { method: "POST", json: { captureIds: byHand.map((row) => row.id) } }),
     onSuccess: (done) => {
       void cache.invalidateQueries({ queryKey: CAPTURE_KEYS.all });
-      void cache.invalidateQueries({ queryKey: ENTRY_KEYS.all });
       notify.done(journal("unassigned", { count: done.captures }));
       setChosen(new Set());
     },
