@@ -38,9 +38,9 @@ void svc_speak_set_volume(uint8_t percent);
  */
 uint8_t svc_speak_volume(void);
 
-/** Wait a while for one request and play it: a tone, or a clip, a 16 kHz mono 16-bit WAV read through
- * cfg.read.
- *  @ctx noi_task | blocking, as long as the sound | loop on it
+/** Wait a while for one request and play it: a clip, a 16 kHz mono 16-bit WAV read through cfg.read, or the
+ * request's tone when it has no clip or the card has not got it whole.
+ *  @ctx noi_task | blocking, as long as the sound; a clip up to 4 s is held in PSRAM meanwhile | loop on it
  */
 void svc_speak_step(void);
 
