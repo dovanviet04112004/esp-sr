@@ -130,6 +130,7 @@ _Static_assert(sizeof(storage_speaker_roster_t) == 8 + APP_SPEAKERS_MAX * 140,
 #define STORAGE_LFS_MOUNT "/lfs"
 #define STORAGE_LFS_LABEL "storage"
 #define STORAGE_PATH_COMMANDS "/lfs/cmd/set.json"
+#define STORAGE_PATH_ACTIVITIES "/lfs/cmd/act.json"
 #define STORAGE_PATH_RESPONSES "/lfs/resp/vi.json"
 
 #define STORAGE_MODEL_MAGIC 0x444d5253u // "SRMD" little-endian

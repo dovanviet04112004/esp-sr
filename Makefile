@@ -139,9 +139,9 @@ ci-status: ## Copy the GitHub Actions results of HEAD onto the same commit in Gi
 HOST_BUILD := build/host
 HOST_RUNS := dsp_spec/dsp_spec_host dsp_afe_host_off dsp_afe_host_on dsp_afe_host_product lang_vi/lang_vi_host \
              ai_engine/ai_engine_parity_host svc_vision/svc_vision_host dsp_nav/dsp_nav_host drv_gps/drv_gps_host \
-             drv_ir/drv_ir_host drv_i2c/drv_i2c_host
+             drv_ir/drv_ir_host drv_i2c/drv_i2c_host svc_journal/svc_journal_host
 # These check with assert, so they build without Release's NDEBUG.
-HOST_DRIVERS := drv_gps drv_ir drv_i2c
+HOST_DRIVERS := drv_gps drv_ir drv_i2c svc_journal
 # The judge imports pytest: the ml environment has it here, CI installs it and passes PARITY_PY=python.
 PARITY_PY ?= $(if $(shell command -v uv 2>/dev/null),uv run --project ml python,python3)
 

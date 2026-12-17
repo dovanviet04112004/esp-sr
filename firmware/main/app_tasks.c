@@ -6,12 +6,13 @@
 #include <string.h>
 
 #include "ai_engine.h"
-#include "app_boot.h"
 #include "app_err.h"
 #include "app_events.h"
 #include "app_health.h"
 #include "app_ota.h"
+#include "app_sets.h"
 #include "app_wiring.h"
+#include "bsp_board.h"
 #include "drv_audio.h"
 #include "drv_sd.h"
 #include "dsp_afe.h"
@@ -24,6 +25,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gen_grid.h"
+#include "gen_journal.h"
 #include "gen_payload.h"
 #include "gen_topics.h"
 #include "gen_sensing.h"
@@ -33,6 +35,7 @@
 #include "sdkconfig.h"
 #include "svc_front.h"
 #include "svc_capture.h"
+#include "svc_journal.h"
 #include "svc_listen.h"
 #include "svc_note.h"
 #include "svc_outbox.h"
@@ -40,6 +43,7 @@
 #include "svc_sensors.h"
 #include "svc_speak.h"
 #include "svc_vision.h"
+#include "svc_voice.h"
 #if CONFIG_APP_WEB_ENABLE
 #include "svc_web.h"
 #endif
@@ -251,13 +255,9 @@ static void send_up(const app_wiring_t *w, const app_event_t *e)
     if (xQueueSend(w->event_up, e, 0) != pdTRUE) { count_in_stats(w, &w->afe_stats->events_dropped); }
 }
 
-static void raise_decision(const app_wiring_t *w, const svc_listen_decision_t *d)
+static void log_decision(const svc_listen_decision_t *d)
 {
     const app_event_t *e = &d->event;
-    // The event leaves first: the log line can wait on a busy UART.
-    send_up(w, e);
-    const bool heard = e->kind == APP_EVT_COMMAND || e->kind == APP_EVT_WAKE || e->kind == APP_EVT_REJECT;
-    if (heard && xQueueSend(w->dialog, e, 0) != pdTRUE) { count_in_stats(w, &w->afe_stats->events_dropped); }
     if (e->kind == APP_EVT_WAKE) {
         ESP_LOGI(TAG, "WAKE score %u at hop %" PRIu32 " of the utterance from %" PRIu32,
                  (unsigned)e->score_permille, e->seq, d->speech_seq);
@@ -276,11 +276,33 @@ static void raise_decision(const app_wiring_t *w, const svc_listen_decision_t *d
              (unsigned)e->enrol_count, (unsigned)d->noise_bin, d->verify_us / US_PER_MS);
 }
 
+static void raise_decision(const app_wiring_t *w, const svc_listen_decision_t *d)
+{
+    const app_event_t *e = &d->event;
+    // The event leaves first: the log line can wait on a busy UART.
+    send_up(w, e);
+    const bool heard = e->kind == APP_EVT_COMMAND || e->kind == APP_EVT_WAKE || e->kind == APP_EVT_REJECT;
+    if (heard && xQueueSend(w->dialog, e, 0) != pdTRUE) { count_in_stats(w, &w->afe_stats->events_dropped); }
+    log_decision(d);
+}
+
+// An entry hears all the talk around it: what it does not know is no news, nor is anything once it is over
+// (KEHOACH 3.22).
+static bool idle_talk(const svc_listen_decision_t *d)
+{
+    return svc_listen_focused() && (app_sets_stale() || d->event.kind == APP_EVT_REJECT);
+}
+
 // A heard command waits for xac_task's speaker check; with no slot free, or its audio gone, it leaves
-// rejected.
+// rejected. An entry's own words go unchecked: its beginning passed the check.
 static void hand_over(const app_wiring_t *w, svc_listen_decision_t *d)
 {
-    if (d->event.kind != APP_EVT_COMMAND || !svc_listen_verifies()) {
+    if (idle_talk(d)) {
+        log_decision(d);
+        return;
+    }
+    if (d->event.kind == APP_EVT_COMMAND) { d->event.clip = app_sets_reply(d->event.command_id); }
+    if (d->event.kind != APP_EVT_COMMAND || svc_listen_focused() || !svc_listen_verifies()) {
         raise_decision(w, d);
         return;
     }
@@ -305,49 +327,6 @@ static void raise_error(const app_wiring_t *w, uint32_t seq, const char *code, c
     if (command_id != NULL) { strlcpy(e.command_id, command_id, sizeof(e.command_id)); }
     send_up(w, &e);
     ESP_LOGW(TAG, "ERROR %s %s at hop %" PRIu32, e.code, e.command_id, seq);
-}
-
-// Only while no window is open or waits: each utterance is decided by the set it met (KEHOACH 5.3).
-static void take_commands(const app_wiring_t *w, uint32_t seq)
-{
-    const net_mqtt_commands_t *in = NULL;
-    if (svc_listen_busy() || xQueueReceive(w->cmdset, &in, 0) != pdTRUE) { return; }
-    if (in->parsed != ESP_OK) {
-        raise_error(w, seq,
-                    in->parsed == APP_ERR_COMMANDS_INVALID ? APP_CODE_COMMANDS_INVALID
-                                                           : APP_CODE_COMMANDS_REFUSED,
-                    NULL);
-        return;
-    }
-    if (in->set.version == svc_listen_commands_version()) {
-        ESP_LOGI(TAG, "commands v%" PRIu32 " already in use", in->set.version);
-        return;
-    }
-    // Two pointers a command outgrow what nhan_task's stack spares; svc_listen copies what it keeps of them.
-    const char **names = heap_caps_malloc(2 * AI_ENGINE_COMMANDS_MAX * sizeof(*names), MALLOC_CAP_SPIRAM);
-    if (names == NULL) {
-        raise_error(w, seq, APP_CODE_COMMANDS_REFUSED, NULL);
-        return;
-    }
-    const svc_listen_commands_t commands = app_boot_commands(&in->set, names, names + AI_ENGINE_COMMANDS_MAX);
-    uint16_t unreadable = 0;
-    int64_t began_us = esp_timer_get_time();
-    esp_err_t err = svc_listen_set_commands(&commands, &unreadable);
-    if (err != ESP_OK) {
-        const bool invalid = err == APP_ERR_COMMANDS_INVALID;
-        raise_error(w, seq, invalid ? APP_CODE_COMMANDS_INVALID : APP_CODE_COMMANDS_REFUSED,
-                    invalid ? commands.ids[unreadable] : NULL);
-        heap_caps_free(names);
-        return;
-    }
-    heap_caps_free(names);
-    const uint32_t read_ms = (uint32_t)((esp_timer_get_time() - began_us) / US_PER_MS);
-    began_us = esp_timer_get_time();
-    err = sys_storage_write_file(STORAGE_PATH_COMMANDS, in->text, in->text_bytes);
-    const uint32_t write_ms = (uint32_t)((esp_timer_get_time() - began_us) / US_PER_MS);
-    ESP_LOGI(TAG, "commands v%" PRIu32 " in use: lang_vi %" PRIu32 " ms, %s %s in %" PRIu32 " ms",
-             in->set.version, read_ms, STORAGE_PATH_COMMANDS, esp_err_to_name(err), write_ms);
-    if (err != ESP_OK) { raise_error(w, seq, APP_CODE_COMMANDS_NOT_SAVED, NULL); }
 }
 
 static void note_clean_depth(const app_wiring_t *w, uint32_t hops)
@@ -384,7 +363,7 @@ static void nhan_task(void *arg)
     uint32_t seq = 0;
     for (;;) {
         dsp_afe_frame_t frame;
-        take_commands(w, seq);
+        app_sets_step(seq);
         // With window work left a frame is awaited a tick only: IDLE0's turn between bursts (KEHOACH 5.4).
         const TickType_t wait = svc_listen_pending() ? 1 : pdMS_TO_TICKS(CLEAN_WAIT_MS);
         svc_listen_decision_t decision;
@@ -499,6 +478,21 @@ static void beep(const app_wiring_t *w, app_tone_t tone)
     }
 }
 
+// The words set on the web answer a command; without its clip on the card the two beeps do.
+static void answer(const app_wiring_t *w, uint32_t clip)
+{
+#if CONFIG_APP_JOURNAL_ENABLE
+    app_speak_req_t request = {.tone = APP_TONE_COMMAND};
+    svc_voice_path(clip, request.clip);
+    if (w->speak != NULL && xQueueSend(w->speak, &request, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "q_speak full, an answer lost");
+    }
+#else
+    (void)clip;
+    beep(w, APP_TONE_COMMAND);
+#endif
+}
+
 static void capture_for(const app_wiring_t *w, app_vision_mode_t mode)
 {
     if (w->vision == NULL) { return; }
@@ -526,13 +520,16 @@ static void act_on(const app_wiring_t *w, const app_event_t *heard)
         beep(w, APP_TONE_WAKE);
         return;
     }
+#if CONFIG_APP_JOURNAL_ENABLE
+    if (heard->kind == APP_EVT_COMMAND && svc_journal_hear(heard->command_id)) { return; }
+#endif
     if (heard->kind != APP_EVT_COMMAND) {
         // An enrolment takes the command as a sample: heard, and nothing runs (KEHOACH 3.17).
         const bool sampled = strcmp(heard->code, APP_CODE_SPEAKER_ENROLLING) == 0;
         beep(w, sampled ? APP_TONE_COMMAND : APP_TONE_FAIL);
         return;
     }
-    beep(w, APP_TONE_COMMAND);
+    answer(w, heard->clip);
     if (strcmp(heard->command_id, GEN_VISION_COMMAND_PHOTO) == 0) { capture_for(w, APP_VISION_PHOTO); }
     if (strcmp(heard->command_id, GEN_VISION_COMMAND_JOURNAL) == 0) { capture_for(w, APP_VISION_JOURNAL); }
 }
@@ -650,6 +647,47 @@ static void nav_log_for(uint32_t seconds)
 #endif
 }
 
+// While an entry runs the web's picture is the one it waits for, not another beside it.
+static void capture_ordered(const app_wiring_t *w, app_vision_mode_t mode)
+{
+#if CONFIG_APP_JOURNAL_ENABLE
+    if (svc_journal_running() && mode != APP_VISION_PREVIEW) {
+        svc_journal_shoot();
+        return;
+    }
+#endif
+    capture_for(w, mode);
+}
+
+static void begin_work(const app_wiring_t *w, const device_cmd_t *cmd)
+{
+#if CONFIG_APP_JOURNAL_ENABLE
+    const esp_err_t err = svc_journal_begin(cmd->has_activity_id ? cmd->activity_id : "");
+    if (err == ESP_OK) { return; }
+    raise_error(w, 0, err == ESP_ERR_NOT_FOUND ? APP_CODE_ACTIVITY_UNKNOWN : APP_CODE_VISION_BUSY,
+                cmd->activity_id);
+#else
+    raise_error(w, 0, APP_CODE_ACTIVITY_UNKNOWN, cmd->activity_id);
+#endif
+}
+
+#if CONFIG_APP_JOURNAL_ENABLE
+// In an entry a press is "chụp ảnh" and a hold "dừng lại"; outside one a press takes a picture
+// (KEHOACH 3.22).
+static void take_press(const app_wiring_t *w)
+{
+    const bsp_board_press_t press = bsp_board_button_take(GEN_JOURNAL_BUTTON_LONG_MS);
+    if (press == BSP_BOARD_PRESS_LONG) { svc_journal_stop(); }
+    if (press != BSP_BOARD_PRESS_SHORT) { return; }
+    if (svc_journal_running()) {
+        svc_journal_shoot();
+        return;
+    }
+    beep(w, APP_TONE_COMMAND);
+    capture_for(w, APP_VISION_PHOTO);
+}
+#endif
+
 static void dieu_task(void *arg)
 {
     const app_wiring_t *w = arg;
@@ -662,7 +700,9 @@ static void dieu_task(void *arg)
             if (cmd.op == DEVICE_CMD_OP_SPEAKER_ENROL || cmd.op == DEVICE_CMD_OP_SPEAKER_ENROL_CANCEL) {
                 enrol_from(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_CAPTURE) {
-                capture_for(w, vision_mode(cmd.capture_mode));
+                capture_ordered(w, vision_mode(cmd.capture_mode));
+            } else if (cmd.op == DEVICE_CMD_OP_START_ACTIVITY) {
+                begin_work(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_SET_CONFIG) {
                 set_config(w, &cmd);
             } else if (cmd.op == DEVICE_CMD_OP_SET_TIME && cmd.has_utc_ms) {
@@ -675,18 +715,34 @@ static void dieu_task(void *arg)
             }
             memset(&cmd, 0, sizeof(cmd));
         }
+#if CONFIG_APP_JOURNAL_ENABLE
+        take_press(w);
+        svc_journal_step();
+#endif
         esp_task_wdt_reset();
     }
 }
 
 #if CONFIG_APP_CAMERA_ENABLE
+// What the card has to send or still lacks, a step of each; the ms until the next.
+static uint32_t tend_card(void)
+{
+    const uint32_t outbox_ms = svc_outbox_step();
+#if CONFIG_APP_JOURNAL_ENABLE
+    const uint32_t voice_ms = svc_voice_step();
+    return voice_ms < outbox_ms ? voice_ms : outbox_ms;
+#else
+    return outbox_ms;
+#endif
+}
+
 // Off the watchdog: one picture holds this task for seconds at the lowest priority (KEHOACH 3.18).
 static void nhin_task(void *arg)
 {
     (void)arg;
     for (;;) {
         svc_vision_capture_t capture;
-        const uint32_t wait_ms = svc_vision_previewing() ? 0 : svc_outbox_step();
+        const uint32_t wait_ms = svc_vision_previewing() ? 0 : tend_card();
         if (svc_vision_step(wait_ms, &capture)) {
             svc_capture_keep(&capture);
             svc_vision_done();
@@ -827,6 +883,7 @@ static void fill_heartbeat(const app_afe_stats_t *afe, heartbeat_t *hb)
     hb->has_rssi_dbm = wifi.rssi_dbm != 0;
     hb->i2s_read_errors = audio.read_errors;
     hb->has_i2s_read_errors = true;
+    app_sets_fill(hb);
     app_health_fill(hb);
 }
 
@@ -923,7 +980,10 @@ static void gui_task(void *arg)
         send_events(w, online);
         if (online) { send_roster(w, !was_online); }
         since_heartbeat++;
-        if (online && (!was_online || since_heartbeat >= HEARTBEAT_TICKS)) {
+        // A new set is told at once: the web says it waits for the board until the board names it
+        // (KEHOACH 3.22).
+        const bool news = app_sets_changed();
+        if (online && (news || !was_online || since_heartbeat >= HEARTBEAT_TICKS)) {
             heartbeat_t hb;
             fill_heartbeat(&snapshot, &hb);
             net_mqtt_publish_heartbeat(&hb);
@@ -1276,6 +1336,8 @@ static void net_task(void *arg)
                                     .fw_version = esp_app_get_description()->version,
                                     .system = w->system,
                                     .cmdset = w->cmdset,
+                                    .activities = w->activities,
+                                    .clip = w->clip,
                                     .cmd = w->cmd,
                                     .spkset = w->speaker_sets,
                                     .ack = w->ack,

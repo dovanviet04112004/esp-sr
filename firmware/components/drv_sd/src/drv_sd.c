@@ -255,6 +255,20 @@ esp_err_t drv_sd_remove(const char *path)
     return err;
 }
 
+esp_err_t drv_sd_rename(const char *from, const char *to)
+{
+    char full_from[PATH_MAX_BYTES], full_to[PATH_MAX_BYTES];
+    if (!fits(snprintf(full_from, sizeof(full_from), DRV_SD_ROOT "/%s", from), sizeof(full_from)) ||
+        !fits(snprintf(full_to, sizeof(full_to), DRV_SD_ROOT "/%s", to), sizeof(full_to))) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    esp_err_t err = take_card();
+    if (err != ESP_OK) { return err; }
+    err = counted(rename(full_from, full_to) == 0 ? ESP_OK : ESP_FAIL);
+    give_card();
+    return err;
+}
+
 esp_err_t drv_sd_space(uint64_t *total_bytes, uint64_t *free_bytes)
 {
     if (total_bytes == NULL || free_bytes == NULL) { return ESP_ERR_INVALID_ARG; }

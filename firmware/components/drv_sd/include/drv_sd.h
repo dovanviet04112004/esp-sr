@@ -82,6 +82,12 @@ esp_err_t drv_sd_size(const char *path, size_t *bytes);
  */
 esp_err_t drv_sd_remove(const char *path);
 
+/** Give one file another name in the same folder or another that exists, over no file already there.
+ *  @ctx nhin_task | blocking, a few ms | paths are relative to DRV_SD_ROOT
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no card | ESP_ERR_INVALID_SIZE path too long | ESP_FAIL
+ */
+esp_err_t drv_sd_rename(const char *from, const char *to);
+
 /** Set one file's last write time, as FAT keeps it: local time in the zone sys_time set.
  *  @ctx nhin_task | blocking, a few ms | path is relative to DRV_SD_ROOT
  *  @ret ESP_OK | ESP_ERR_INVALID_STATE no card | ESP_ERR_INVALID_SIZE path too long | ESP_ERR_NOT_FOUND |

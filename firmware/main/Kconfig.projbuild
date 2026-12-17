@@ -74,6 +74,16 @@ menu "esp-sr application"
             queues are not made, trang_task never runs and the board never
             raises its own Wi-Fi.
 
+    config APP_JOURNAL_ENABLE
+        bool "Guide a journal entry by the kind of work"
+        depends on APP_CAMERA_ENABLE
+        default y
+        help
+            KEHOACH 3.22. The board takes the works of down/activities, leads
+            each entry action by action and speaks its lines from the card.
+            Off means svc_journal and svc_voice build empty, their queues are
+            not made, and the board listens for its command set alone.
+
     config APP_WAKE_MIN_PERMILLE
         int "Lowest wake threshold SET_CONFIG may set"
         range 1 1000

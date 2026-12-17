@@ -42,6 +42,8 @@
 #define CLAIM_DEPTH 1 // overwritten: each ask voids the last link
 #define SIGNUP_DEPTH 1
 #define TICKET_DEPTH 1 // overwritten: the latest ticket alone
+#define JOURNAL_DEPTH 4
+#define BLOCK_DEPTH 1 // a newer block frees the one waiting (KEHOACH 5.3)
 #define STREAM_BUFFER_BYTES (CONFIG_SVC_REPORT_STREAM_BUFFER_KB * 1024)
 #define NOTE_HOPS ((size_t)(GEN_VISION_NOTE_BUFFER_S * GEN_GRID_FRAMES_PER_S) + 1)
 #define NOTE_BUFFER_BYTES (NOTE_HOPS * sizeof(app_note_hop_t))
@@ -69,6 +71,9 @@ static EXT_RAM_BSS_ATTR StaticQueue_t s_config_q;
 static StaticQueue_t s_vision_q, s_note_q, s_note_done_q;
 static EXT_RAM_BSS_ATTR StaticQueue_t s_ack_q;
 static StaticStreamBuffer_t s_note_sb;
+#endif
+#if CONFIG_APP_JOURNAL_ENABLE
+static EXT_RAM_BSS_ATTR StaticQueue_t s_activities_q, s_journal_q, s_wants_q, s_clip_q;
 #endif
 #if CONFIG_APP_WEB_ENABLE
 static EXT_RAM_BSS_ATTR StaticQueue_t s_plan_q, s_result_q, s_done_q, s_wifi_q, s_claim_q, s_signup_q;
@@ -148,6 +153,16 @@ esp_err_t app_wiring_init(void)
     s_wiring.note_done = psram_queue(NOTE_DEPTH, sizeof(svc_note_t), &s_note_done_q);
     s_wiring.ack = psram_queue(ACK_DEPTH, sizeof(ack_t), &s_ack_q);
     if (s_wiring.note_start == NULL || s_wiring.note_done == NULL || s_wiring.ack == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+#endif
+#if CONFIG_APP_JOURNAL_ENABLE
+    s_wiring.activities = psram_queue(BLOCK_DEPTH, sizeof(net_mqtt_activities_t *), &s_activities_q);
+    s_wiring.journal = psram_queue(JOURNAL_DEPTH, sizeof(app_journal_evt_t), &s_journal_q);
+    s_wiring.wants = psram_queue(BLOCK_DEPTH, sizeof(app_clips_t *), &s_wants_q);
+    s_wiring.clip = psram_queue(BLOCK_DEPTH, sizeof(net_mqtt_clip_chunk_t *), &s_clip_q);
+    if (s_wiring.activities == NULL || s_wiring.journal == NULL || s_wiring.wants == NULL ||
+        s_wiring.clip == NULL) {
         return ESP_ERR_NO_MEM;
     }
 #endif

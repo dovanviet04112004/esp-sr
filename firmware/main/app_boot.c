@@ -9,6 +9,7 @@
 
 #include "ai_engine.h"
 #include "app_events.h"
+#include "app_sets.h"
 #include "app_wiring.h"
 #include "bsp_board.h"
 #include "drv_audio.h"
@@ -28,6 +29,7 @@
 #include "svc_front.h"
 #include "storage_format.h"
 #include "svc_capture.h"
+#include "svc_journal.h"
 #include "svc_listen.h"
 #include "svc_note.h"
 #include "svc_outbox.h"
@@ -35,6 +37,7 @@
 #include "svc_sensors.h"
 #include "svc_speak.h"
 #include "svc_vision.h"
+#include "svc_voice.h"
 #include "sys_storage.h"
 #include "sys_time.h"
 
@@ -47,9 +50,6 @@
 
 _Static_assert(sizeof(((dsp_afe_calib_t *)0)->balance) == STORAGE_CALIB_BAL_BYTES,
                "calib/bal is the balance table");
-_Static_assert(sizeof(((command_set_t *)0)->commands) / sizeof(((command_set_t *)0)->commands[0]) <=
-                   AI_ENGINE_COMMANDS_MAX,
-               "a parsed set's names fit the arrays app_boot_commands fills (KEHOACH 4.5.5)");
 
 #if CONFIG_APP_SPEAKER_ENABLE
 #define SPEAKER_FITTED true
@@ -247,23 +247,13 @@ static void load_models(void)
     xEventGroupSetBits(app_wiring()->system, APP_BIT_MODELS_OK);
 }
 
-svc_listen_commands_t app_boot_commands(const command_set_t *set, const char **texts, const char **ids)
+static void start_listener(void)
 {
-    for (uint16_t c = 0; c < set->commands_count; c++) {
-        texts[c] = set->commands[c].text;
-        ids[c] = set->commands[c].id;
+    if (!ai_engine_has(AI_ENGINE_MODEL_COMMAND)) {
+        ESP_LOGW(TAG, "no command in the models, not listening");
+        return;
     }
-    return (svc_listen_commands_t){
-        .texts = texts, .ids = ids, .n_commands = set->commands_count, .version = set->version};
-}
-
-static esp_err_t listen_to(const command_set_t *set)
-{
-    // Two pointers a command outgrow the main task's stack; svc_listen copies what it keeps of them.
-    const char **names = heap_caps_malloc(2 * AI_ENGINE_COMMANDS_MAX * sizeof(*names), MALLOC_CAP_SPIRAM);
-    if (names == NULL) { return ESP_ERR_NO_MEM; }
     svc_listen_config_t cfg = {
-        .commands = app_boot_commands(set, names, names + AI_ENGINE_COMMANDS_MAX),
         .dialects = LANG_VI_DIALECT_ALL,
         .reject_permille = CONFIG_SVC_LISTEN_CMD_REJECT_PERMILLE,
         .margin_permille = CONFIG_SVC_LISTEN_CMD_MARGIN_PERMILLE,
@@ -276,40 +266,19 @@ static esp_err_t listen_to(const command_set_t *set)
     (void)sys_storage_get_u16(STORAGE_NS_KWS, STORAGE_KEY_CMD_MARGIN, &cfg.margin_permille);
     (void)sys_storage_get_u16(STORAGE_NS_KWS, STORAGE_KEY_CMD_SYLLABLE, &cfg.syllable_permille);
     (void)sys_storage_get_u16(STORAGE_NS_KWS, STORAGE_KEY_WAKE_TH, &cfg.wake_permille);
-    const esp_err_t err = svc_listen_init(&cfg);
-    heap_caps_free(names);
-    if (err == ESP_OK && ai_engine_has(AI_ENGINE_MODEL_WAKE)) {
+    const esp_err_t err = app_sets_load(&cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "%s: not listening (%s)", STORAGE_PATH_COMMANDS, esp_err_to_name(err));
+    } else if (ai_engine_has(AI_ENGINE_MODEL_WAKE)) {
         ESP_LOGI(TAG,
                  "listening: after the wake at %u permille, delta1 %u, delta2 %u, delta3 %u (KEHOACH 5.4)",
                  (unsigned)cfg.wake_permille, (unsigned)cfg.reject_permille, (unsigned)cfg.margin_permille,
                  (unsigned)cfg.syllable_permille);
-    } else if (err == ESP_OK) {
+    } else {
         ESP_LOGI(TAG, "listening: every utterance vad finds, delta1 %u, delta2 %u, delta3 %u (KEHOACH 5.4)",
                  (unsigned)cfg.reject_permille, (unsigned)cfg.margin_permille,
                  (unsigned)cfg.syllable_permille);
     }
-    return err;
-}
-
-static void start_listener(void)
-{
-    if (!ai_engine_has(AI_ENGINE_MODEL_COMMAND)) {
-        ESP_LOGW(TAG, "no command in the models, not listening");
-        return;
-    }
-    char *text = heap_caps_malloc(NET_MQTT_COMMANDS_TEXT_BYTES, MALLOC_CAP_SPIRAM);
-    command_set_t *set = heap_caps_malloc(sizeof(*set), MALLOC_CAP_SPIRAM);
-    size_t len = 0;
-    esp_err_t err = text != NULL && set != NULL ? sys_storage_read_file(STORAGE_PATH_COMMANDS, text,
-                                                                        NET_MQTT_COMMANDS_TEXT_BYTES, &len)
-                                                : ESP_ERR_NO_MEM;
-    if (err == ESP_OK) { err = net_mqtt_parse_command_set(text, len, set); }
-    if (err == ESP_OK) { err = listen_to(set); }
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "%s: not listening (%s)", STORAGE_PATH_COMMANDS, esp_err_to_name(err));
-    }
-    heap_caps_free(text);
-    heap_caps_free(set);
 }
 
 #if CONFIG_APP_CAMERA_ENABLE
@@ -371,6 +340,7 @@ static void start_vision(void)
         .speak = app_wiring()->speak,
         .events = app_wiring()->event_up,
         .done = app_wiring()->sample_done,
+        .entry = app_wiring()->journal,
         .boot = cfg.boot,
 #if CONFIG_APP_SENSORS_ENABLE
         .sensors = svc_sensors_reading_at,
@@ -380,6 +350,25 @@ static void start_vision(void)
     err = svc_capture_init(&capture);
     if (err != ESP_OK) { ESP_LOGE(TAG, "no capture records: %s", esp_err_to_name(err)); }
     log_heap("vision");
+}
+#endif
+
+#if CONFIG_APP_JOURNAL_ENABLE
+// After detect and the card: the works' objects are looked up in the model, their lines on the card.
+static void start_journal(void)
+{
+    const app_wiring_t *w = app_wiring();
+    const svc_voice_config_t voice = {.wants = w->wants, .chunks = w->clip};
+    esp_err_t err = svc_voice_init(&voice);
+    if (err != ESP_OK) { ESP_LOGE(TAG, "no voice clips: %s", esp_err_to_name(err)); }
+    const svc_journal_config_t journal = {
+        .speak = w->speak, .vision = w->vision, .results = w->journal, .focus = app_sets_focus};
+    err = svc_journal_init(&journal);
+    if (err != ESP_OK) { ESP_LOGE(TAG, "no guided entries: %s", esp_err_to_name(err)); }
+    err = bsp_board_button_init();
+    if (err != ESP_OK) { ESP_LOGW(TAG, "no button: %s", esp_err_to_name(err)); }
+    app_sets_share();
+    log_heap("journal");
 }
 #endif
 
@@ -437,6 +426,9 @@ esp_err_t app_boot(void)
     log_heap("listen");
 #if CONFIG_APP_CAMERA_ENABLE
     start_vision();
+#endif
+#if CONFIG_APP_JOURNAL_ENABLE
+    start_journal();
 #endif
 #if CONFIG_APP_SENSORS_ENABLE
     const svc_sensors_config_t sensors = {

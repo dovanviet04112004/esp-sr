@@ -61,6 +61,10 @@ typedef struct {
     QueueHandle_t dialog;           // q_dialog: app_event_t, PSRAM
     QueueHandle_t cmd;              // q_cmd: device_cmd_t, PSRAM
     QueueHandle_t cmdset;           // q_cmdset: const net_mqtt_commands_t *
+    QueueHandle_t activities;       // q_activities: net_mqtt_activities_t *, or NULL
+    QueueHandle_t journal;          // q_journal: app_journal_evt_t, or NULL
+    QueueHandle_t wants;            // q_wants: app_clips_t *, or NULL
+    QueueHandle_t clip;             // q_clip: net_mqtt_clip_chunk_t *, or NULL
     QueueHandle_t speak;            // q_speak: app_speak_req_t, PSRAM; NULL without a speaker
     QueueHandle_t vision;           // q_vision: app_vision_req_t, PSRAM; NULL without a camera
     QueueHandle_t event_up;         // q_event_up: app_event_t, PSRAM
