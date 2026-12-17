@@ -80,7 +80,7 @@
         "word": "word"
       },
       "params": ["SET", "ROW", "CALIBRATIONS", "SRPIPE_CHIP"],
-      "fixed": ["ROW=kl"],
+      "fixed": ["ROW=percentile"],
       "steps": [
         {"goal": "wake-join", "app": true},
         {"goal": "wake-features"},

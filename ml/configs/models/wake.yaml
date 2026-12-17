@@ -186,7 +186,7 @@ noise:                             # sessions of household noise alone, no talke
     clips: 20
     peak: 0.5                      # each clip's largest sample, for a level that is safe to hear
 simulate:                          # make wake-features: python -m srpipe.tasks.wake.data simulate (E4-T8)
-  split: vung2
+  split: vung1
   workers: 12                      # each holds about 450 MB; more push a 10 GB WSL into swap
   repeats: {train_pos: 4}          # passes over a file, each in other rooms, levels and noise; else 1
   train_dtype: float16             # train's features as stored: the trainer holds them so (KEHOACH 1.2)
@@ -196,7 +196,7 @@ simulate:                          # make wake-features: python -m srpipe.tasks.
     time_step_s: 0.01
     f0_range_hz: [60.0, 600.0]
 train:                             # E11-T11: python -m srpipe.tasks.wake.train (KEHOACH 3.11), on the GPU when present
-  split: vung2                     # processed/wake/<split>/<file> of make wake-features
+  split: vung1                     # processed/wake/<split>/<file> of make wake-features
   seed: 20260928
   mapped: []                       # train sets read through the page cache, for a machine short of memory: windows of
                                    #   train_noise soon all lie there, train_neg's 3.4 GB do not and cut batches slowly
