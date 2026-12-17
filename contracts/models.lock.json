@@ -264,14 +264,14 @@
       }
     },
     "wake": {
-      "run": "20261113_8ac386e_ffbc12",
+      "run": "20261217_940b4b1-dirty_20268c",
       "grid_hash": "0x9c914b61",
       "files": [
         {
           "file": "wake.espdl",
           "entry": "wake",
           "kind": "espdl",
-          "sha256": "e7ef3c82bcf81972a815be7c1e92fe44fad5487facb31fe0853fc95e4946845e"
+          "sha256": "52a5872679dbd25378bdfe4938b56e58925a90c1c6ecde59d15449ee3d67edb7"
         },
         {
           "file": "wake.norm.bin",
@@ -285,7 +285,7 @@
         "train": [
           {
             "file": "train_noise.txt",
-            "sha256": "b70ab093b071213c9a59c48430fc7e50c3b85a4550fb6c11809040a553ebe94a"
+            "sha256": "2bd997224291ca83da03cc7db38a6af002972e9ea311481420ca8e7e8af9ba06"
           },
           {
             "file": "train_hard.txt",
@@ -431,11 +431,11 @@
           }
         ]
       },
-      "row": "kl",
+      "row": "percentile",
       "word": "vừng ơi",
       "step_frames": 8,
       "threshold": {
-        "permille": 830
+        "permille": 885
       },
       "smooth_hops": 5
     },
