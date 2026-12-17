@@ -2590,3 +2590,22 @@ theo seed, lượng tử cho lô 16:
 - Đủ cả cân bằng trọng số và bù thiên lệch, lượt gộp, 1 963 câu, vẫn lô 16: 0,322 ở 0,9999 và 0,318 ở 0,999. Thang chính thức hiệu chuẩn
   từng mẩu một rồi lấy trung bình mức cắt của 64 mẩu, và đã ra 0,317 ở 0,9999, nên thang không thêm khoá cho mức cắt.
 - Trên cùng cách thử, 320 câu, float 0,310: `mse` 0,350, `kl` 0,345, `percentile` 0,325.
+
+## 26. Giọng theo vùng: lượt gộp và sản phẩm S3 (17/12)
+
+Câu của ViMD theo tỉnh của người nói, 250 câu rút theo seed mỗi vùng, và 273 cụm giống lệnh ("thu hoạch", "phun thuốc", "mở cửa"…) mà 228 người nói
+sẵn trong câu, cắt ra bằng phép căn của chính mạng và ghép giữa hai quãng nền của bản ghi ấy. Mạng float, mỗi mạng trên chuỗi của nó. Cả hai mạng đã
+học ViMD, nên số chỉ để so vùng với vùng và mạng với mạng.
+
+| Vùng | Lỗi đơn vị, lượt gộp | Lỗi đơn vị, sản phẩm S3 | Cụm nghe đúng nhất, lượt gộp | Cụm nghe đúng nhất, sản phẩm S3 |
+|---|---|---|---|---|
+| Bắc | 38,7% | 47,3% | 45% của 116 | 36% |
+| Bắc Trung Bộ | 43,7% | 54,4% | 50% của 20 | 40% |
+| Nam Trung Bộ, Tây Nguyên | 44,8% | 52,6% | 59% của 46 | 50% |
+| Nam Bộ | **39,6%** | 49,8% | **52%** của 91 | 34% |
+
+- Cả hai mạng nghe người Nam Bộ gần như người Bắc, khác với `wake` (`wake.md` §28). Lượt gộp ít lỗi hơn sản phẩm một phần năm ở mọi vùng.
+- Cụm cắt giữa dòng nói ngắn 0,4–0,5 s và dính âm hai bên, nên gần như không cụm nào qua ngưỡng ở cả hai mạng; nó không thay được người ra lệnh.
+- `kws_vi_command`, 892 mẩu người thật nói bốn lệnh, chưa mạng nào học: theo cách đọc mạng nghe ra chỉ 11 mẩu kiểu Nam, 673 kiểu Bắc, 208 không rõ,
+  nên chưa kết luận được cho lệnh nói riêng. Trên 673 mẩu kiểu Bắc, cao độ giữ ở trung bình, hai mạng ngang nhau: nghe đúng 94% và 95%, nhận 70% và
+  69% ở ngưỡng riêng (200 / 0 / 80 và 200 / 0 / 60).
