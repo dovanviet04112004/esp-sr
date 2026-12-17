@@ -1423,3 +1423,34 @@ liệu tự mâu thuẫn:
 Sửa ở `b86442cd`: `load_set` tìm khung cuối còn trong 20 dB của khung to nhất, ở lần mô phỏng rõ nhất của mẩu, rồi nhãn và chỗ cắt tính theo
 đó. Giữ "vừng" thì cắt ở 0,4–0,6, giữ "ơi" thì cắt ở 0,6–0,8, chỉ trên câu to hơn nền từ 20 dB. Trên 661 câu của `train_pos`, không lần cắt
 nào còn hơn nửa âm tiết kia, 2% còn hơn một phần ba.
+
+## 25. Lượt học thử thứ hai và bộ chấm 641 câu người lạ (17/12)
+
+Run `20261217_b86442c-dirty_3f94da`: như §24 với chỗ từ hết đã sửa (`b86442cd`), cây mã chỉ bẩn ở `docs/`. Đếm như §18:
+
+| Ngưỡng | Chủ repo | `val_pos` | Nhiễu, mỗi giờ | Lời nói, mỗi giờ |
+|---|---|---|---|---|
+| 0,80 | 32 / 35 | 60 / 68 | 1,86 | 4,24 |
+| 0,90 | 31 / 35 | 56 / 68 | 0,31 | 2,22 |
+| 0,95 | 30 / 35 | 53 / 68 | 0,21 | 1,09 |
+
+Nó bắt lại 93% câu `train_pos` đã học (lượt thử đầu 88%, lượt 1 98%); câu đuôi dài trên 0,3 s lên 88% từ 70%.
+
+Hai trong 35 câu của chủ repo không đủ từ: phiên 004 câu 0 và câu 10, `gap` của mạng `command` là 329 và 544 ‰, 33 câu kia từ 83 trở xuống.
+Câu 10 dài 0,35 s; lượt 1 thức với nó ở 0,99, lượt thử 0,14. Trên 33 câu đủ từ, lượt 1 ở 0,98 và lượt thử ở 0,80 cùng bắt 31.
+
+Chấm trên 35 và 68 câu không phân được hai cách dạy, nên thêm một bộ: 700 mẩu `_s2_` rút theo seed từ 240 người ViMD, chưa run nào của S3
+nghe, hai lời, bốn tốc độ; 641 mẩu mạng `command` nghe ra từ (`gap` tới 100 ‰); một lần mô phỏng qua chuỗi có sàn. Mỗi mạng ở ngưỡng cho lời
+nói `vung1/test_neg` (19,33 giờ) nhầm chừng 2 lần mỗi giờ. "Sau lời" là cùng câu ấy với lời người khác tới sát trước từ, to bằng từ.
+
+| Mạng | Chủ repo: yên / sau lời | `val_pos`: yên / sau lời | Người lạ: yên / sau lời | Người lạ, yên, ở 0,9 / 1,1 / 1,3 / 1,5 lần | Nhiễu, mỗi giờ |
+|---|---|---|---|---|---|
+| Sản phẩm cũ `20261113_8ac386e_ffbc12` | 89% / 29% | 81% / 49% | 62% / 32% | 71 / 72 / 57 / 47% | 0,93 |
+| Lượt 1 | **94%** / 71% | **90%** / 62% | **81%** / 48% | 82 / 83 / **81 / 79%** | **0,10** |
+| Lượt thử đầu (§24) | 86% / 74% | 84% / 82% | 69% / 53% | 77 / 77 / 65 / 56% | 1,14 |
+| Lượt thử thứ hai | 91% / **89%** | 82% / 81% | 69% / **54%** | 76 / 76 / 61 / 62% | 0,31 |
+
+- Cách dạy mới hơn khi gọi lúc đang nói chuyện và không thức vì nửa từ (chủ repo: "vừng" + lời khác 3% so với 30% ở ngưỡng riêng từng
+  mạng), nhưng mất 12 điểm ở giọng lạ lúc yên, nặng nhất khi nói nhanh.
+- Giọng lạ là chỗ yếu chung: lượt 1 bắt 94% của chủ repo mà chỉ 81% của người lạ. Tập `vung1` không có mẩu nào nhanh hơn 1,1 lần và không
+  có giọng ViMD; `vung2` có cả hai.
