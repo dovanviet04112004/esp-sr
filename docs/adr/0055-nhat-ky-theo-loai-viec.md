@@ -34,8 +34,9 @@ và báo lỗi bằng giọng, và luật đổi được trên web không cần
 1. Luật là dữ liệu: bảng `Activity` ở máy chủ, `activity_set` retained xuống board, board chỉ làm theo. Đổi luật là gửi lại.
 2. Board chấm ngay sau `detect` bằng phép kiểm ảnh của §3.19, chỉ với vật và lý do mà luật đòi. Vật mà model trên board không biết thì bỏ khỏi
    luật lúc nhận, nên đổi model không bao giờ làm luật cũ bắt chụp mãi.
-3. Giọng sinh bằng đúng cách, đúng giọng nữ của kiosk face attendance: container có GPU xin câu, đọc, nghe lại, nộp; máy chủ giữ; board xin qua MQTT
-   và phát từ thẻ. Câu chưa có thì phát tiếng bíp cùng nghĩa.
+3. Giọng sinh bằng đúng cách, đúng giọng nữ của kiosk face attendance: container có GPU xin câu, đọc, kiểm chỗ ngắt và nhịp, nộp; máy chủ cho service
+   `asr` của hệ nghe lại rồi mới giữ; board xin qua MQTT và phát từ thẻ. Câu chưa có thì phát tiếng bíp cùng nghĩa. Mỗi đoạn là trọn câu có dấu câu, board
+   chỉ nối ở chỗ hết câu (chủ repo 17/12: "nói mượt mà dấu câu các thứ chuẩn vào, kiểm kĩ").
 4. Trong một lượt, `svc_listen` nghe liền với một từ điển riêng ba ý: chụp, bỏ qua, dừng.
 5. Một lượt làm việc là nhiều lần chụp mang cùng một khoá, đi đúng đường thẻ, gửi bù và ack của §3.19. Ảnh kế tiếp của cùng một bước chính là ảnh
    chụp lại.
@@ -45,5 +46,5 @@ và báo lỗi bằng giọng, và luật đổi được trên web không cần
 ## Hệ quả
 
 - Câu gọi của việc mới chạy được ngay vì `command` là `ctc` có từ điển mở, nhưng độ đúng của từng câu phải đo 🔬.
-- Người nghe lại giọng là Zipformer 30M, giấy phép CC BY-NC-ND 4.0, như service `asr` (chủ repo chấp nhận 09/12).
+- Người nghe lại giọng là service `asr`, Zipformer 30M, giấy phép CC BY-NC-ND 4.0 (chủ repo chấp nhận 09/12); `asr` tắt thì giọng mới phải chờ.
 - Ảnh trong lượt ghi thẻ trước, gửi sau, để máy rảnh cho lần chụp kế.

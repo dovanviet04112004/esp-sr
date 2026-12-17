@@ -3574,8 +3574,8 @@ theo, và mất mạng vẫn làm được. `svc_journal` giữ luật và dẫn
 
 | Trạng thái | Vào khi | Máy nói | Nhận | Ra |
 |---|---|---|---|---|
-| Đòi ảnh | nghe câu gọi, hay `START_ACTIVITY` từ web; ảnh trước đạt hoặc được bỏ qua | câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web | có lời chụp thì sang Chụp; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
-| Chụp | có lời chụp; camera đang bận thì lời ấy chờ camera rảnh | hai tiếng bíp của lệnh | — | đạt: ảnh kế, Ghi chú hay Đóng; chưa đạt: câu của lý do đầu tiên theo thứ tự luật rồi về Đòi ảnh; camera hỏng: tiếng trầm rồi về Đòi ảnh |
+| Đòi ảnh | nghe câu gọi, hay `START_ACTIVITY` từ web; ảnh trước đạt hoặc được bỏ qua | câu vào việc (chỉ lúc vào lượt), rồi câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web | có lời chụp thì sang Chụp; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
+| Chụp | có lời chụp; camera đang bận thì lời ấy chờ camera rảnh | hai tiếng bíp của lệnh | — | đạt: "Ảnh đạt rồi." rồi ảnh kế, Ghi chú hay Đóng; chưa đạt: câu của lý do đầu tiên theo thứ tự luật rồi về Đòi ảnh; camera hỏng: tiếng trầm rồi về Đòi ảnh |
 | Ghi chú | ảnh cuối xong và luật có ghi chú | câu mời ghi chú, rồi một tiếng bíp | lời ghi chú, cùng số của §3.19: 5 s không nói, hay 2,5 s sau lời | hết lời thì Đóng, `DONE` |
 | Đóng | như trên, hay "dừng lại" (`STOPPED`) | đã ghi xong, đã dừng, hay chưa ghi xong | — | về `NGHE` |
 
@@ -3586,10 +3586,13 @@ theo, và mất mạng vẫn làm được. `svc_journal` giữ luật và dẫn
   thường. Ý chụp nhận với ngưỡng rộng `words.shoot_reject_permille` và không đòi khoảng cách, vì các cách nói chụp giống nhau và chụp thừa không hại gì;
   hai ý kia giữ ngưỡng của board. Câu không hiểu không phát tiếng báo. Kiểm người nói (§3.17) không chạy cho ba ý ấy. Bộ lệnh hay bộ việc tới giữa
   lượt thì chờ hết lượt.
-- **Giọng.** Mỗi câu là một WAV 16 kHz, 16 bit, một kênh trên thẻ: `VOX/<8 số hex>.WAV`, tên là tám chữ số hex đầu của sha256 của chính file. `svc_voice`
-  chạy trong `nhin_task` lúc rảnh, sau `svc_outbox`: so các mã bộ việc cần với thư mục `VOX`, xin khúc còn thiếu đầu tiên bằng `up/clip_ask`, nhận
-  `down/clip` theo khuôn khúc của §3.19, kiểm crc32 rồi nối vào file; file dở thì xin tiếp từ chỗ dở, mã không ai cần nữa thì xoá file. `svc_speak` phát
-  từ thẻ. Câu chưa có trên thẻ thì phát tiếng bíp cùng nghĩa (§3.19), nên thiếu giọng không làm hỏng lượt.
+- **Giọng.** Mỗi đoạn là một WAV 16 kHz, 16 bit, một kênh trên thẻ: `VOX/<8 số hex>.WAV`, tên là tám chữ số hex đầu của sha256 của chính file. Một đoạn đọc
+  trọn một lời có dấu câu, và board chỉ nối hai đoạn ở chỗ hết câu ("Ảnh đạt rồi." rồi "Mời nói ghi chú."), nên một lời nói ra liền mạch mà không phải
+  sinh mọi cách ghép; bỏ qua hay nhắc lại thì chỉ phát câu mời, không phát "Ảnh đạt rồi.". Mọi đoạn cùng độ to, cùng khoảng lặng đầu và cuối (§10.17).
+  `svc_voice` chạy trong `nhin_task` lúc rảnh, sau `svc_outbox`: so các mã bộ việc cần với thư mục `VOX`, xin khúc còn thiếu đầu tiên bằng `up/clip_ask`,
+  nhận `down/clip` theo khuôn khúc của §3.19, kiểm crc32 rồi nối vào file; file dở thì xin tiếp từ chỗ dở, mã không ai cần nữa thì xoá file. `svc_speak`
+  mở file một lần cho cả đoạn và đọc trước ít nhất một khúc, nên thẻ chậm một nhịp không làm tiếng đứt. Đoạn chưa có trên thẻ thì phát tiếng bíp cùng nghĩa
+  (§3.19), nên thiếu giọng không làm hỏng lượt.
 - **Bản ghi.** Mỗi ảnh, đạt hay không, và lời ghi chú là một lần chụp như §3.19, loại `JOURNAL`, bản ghi thêm khối `entry`: mã việc, `version` của bộ
   việc, `startedMs` là uptime lúc vào lượt, bước, lần thứ mấy, và `end` ở lần chụp đóng lượt. Khoá của lượt là `deviceId`, `boot`, `startedMs`. Lượt đóng
   mà không lần chụp nào mang `end` được (bỏ qua, dừng, hết giờ) thì gửi một bản ghi không ảnh không tiếng; lượt chưa chụp gì thì không gửi gì.
@@ -5099,7 +5102,8 @@ worker/
 
 ### 4.13 `voice/` — giọng của board (§10.17)
 
-Chép cách làm của `voice/` ở repo face attendance: cùng model, cùng giọng nữ, cùng cách nghe lại.
+Chép cách làm của `voice/` ở repo face attendance: cùng model, cùng giọng nữ. Khác ở hai chỗ: `api` nghe lại bằng service `asr` của hệ thay cho
+một bộ nghe trong container, và thêm phép kiểm của một câu dài (§10.17), vì bên ấy chỉ đọc tên người.
 
 ```
 voice/
@@ -5107,8 +5111,11 @@ voice/
 ├── docker-compose.yml                # make voice-up: container GPU, đọc voice/.env, cache model ở volume
 ├── pyproject.toml  ├── uv.lock       # trùng từng byte với bản của face attendance, để hai image dùng chung lớp torch trên một máy
 ├── .env.example                      # VOICE_API_URL, VOICE_WORKER_TOKEN, volume cache; .env thật gitignore
-├── speech.py                         # model ghim, giọng mẫu, một câu thành WAV 16 kHz đã cắt lặng
-└── clip_worker.py                    # vòng chính: POST /voices/claim, đọc tối đa 4 bản, giữ bản Zipformer nghe đúng từng chữ, nộp
+├── speech.yaml                       # model ghim, giọng mẫu, nhịp đọc, số bản mỗi câu, ngưỡng của từng phép kiểm
+├── speech.py                         # OmniVoice và giọng mẫu: một câu, một seed, một độ dài ra sóng âm
+├── checks.py                         # phép kiểm thuần numpy: chỗ ngắt, nhịp, vỡ tiếng, gần giọng mẫu; cắt lặng và đưa về cùng độ to
+├── clip_worker.py                    # vòng chính: POST /voices/claim, đọc nhiều bản, nộp từ bản tốt nhất tới khi api nghe đúng
+└── tests/test_checks.py              # phép kiểm trên sóng dựng sẵn, có đối chứng âm
 ```
 
 ---
@@ -6231,10 +6238,10 @@ của board qua `down/sample_result`.
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
 | `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `RUN`, `UNKNOWN`; `RUN` là giờ suy từ một lần chụp có giờ cùng lượt khởi động: giờ của nó cộng chênh `uptimeMs`, ưu tiên lần có `BOARD`), `listedAt` (giờ chụp; không rõ thì cả lượt xếp ngay trước lần chụp có giờ sớm nhất của một lượt sau, giữ chênh `uptimeMs` trong lượt; chưa có lượt sau có giờ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú và `transcript` có mốc giây của nó (§10.8), cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `visionVersion` (phiên bản ảnh thị giác đã nhận diện: đổi ảnh thị giác luôn khởi động lại board, nên gửi trong cùng lượt khởi động thì là phiên bản board đang báo, gửi bù từ lượt sau thì lấy của một lần chụp khác cùng lượt, không có thì null; `detect` không chạy thì null; lần chụp có trước cột này mang `vis-238be802`, ảnh duy nhất board C chạy từ khi có lần chụp, vì dòng `detect` của `models.lock.json` không đổi từ 03/12; chủ repo 08/12), `sensors` của bản ghi và vị trí lúc chụp (từ `place` khi có, không thì `gps`; gặp điểm đóng của lần đứng chứa lúc chụp mà độ chắc tốt hơn thì đặt lại về điểm ấy, §3.20), `placeAccuracyDm`, `quality` của bản ghi (đạt hay không, lý do, số đo; null khi ảnh không được chấm hay lần chụp có trước khoá ấy) | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi hàng `transcribe` xong |
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; toạ độ trong ảnh `width` × `height` của lần chụp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
-| `Activity`, `ActivityPhoto` | loại việc: `key` (mã câu gọi trên board, duy nhất), tên, câu gọi, bật hay tắt, thứ tự, có mời ghi chú, câu mời ghi chú, câu báo xong; mỗi ảnh: thứ tự, các vật phải thấy, các lý do được chấm, số lần trước khi cho bỏ qua, câu mời, câu thiếu vật | luật của nhật ký theo loại việc (§3.22, §10.17) |
+| `Activity`, `ActivityPhoto` | loại việc: `key` (mã câu gọi trên board, duy nhất), tên, câu gọi, bật hay tắt, có mời ghi chú; mỗi ảnh: thứ tự, các vật phải thấy, các lý do được chấm, số lần trước khi cho bỏ qua; câu vào việc, câu mời, câu thiếu vật, câu mời ghi chú, câu báo xong, trống là dựng từ khuôn | luật của nhật ký theo loại việc (§3.22, §10.17) |
 | `JournalLine` | `key` của `journal.yaml`, chữ | câu chung nào người ta đã sửa; câu chưa sửa lấy từ `contracts/` |
 | `JournalEntry` | `deviceId`, `boot`, `startedMs` (duy nhất cùng nhau, trống khi người gắn tay), `activityId` (trống khi loại việc đã xoá), tên và luật lúc ấy, trạng thái (`OPEN`, `DONE`, `STOPPED`, `TIMEOUT`), bắt đầu lúc, chủ lúc ấy; `Capture` mang `entryId`, `step`, `attempt` | một lượt làm việc và các lần chụp của nó (§10.17) |
-| `ActivitySend` | `deviceId`, `version`, bộ việc đã gửi, lúc gửi, người gửi | luật mà một bản ghi theo, tra bằng `version` của nó |
+| `ActivitySend` | `deviceId`, `version`, bộ việc đã gửi, tên và luật của từng việc lúc ấy, lúc gửi, người gửi | luật mà một bản ghi theo, tra bằng `version` của nó |
 | `VoiceClip` | chữ (duy nhất, NFC), trạng thái (`PENDING`, `READY`, `FAILED`), `sha256`, cỡ, mã và giờ nhận việc, số lần hỏng, lý do | câu giọng của board (§10.17), file ở bucket `voices` |
 | `CaptureArrival` | `deviceId`, `boot`, `captureSeq`, loại (`IMAGE`, `NOTE`, `RECORD`); khoá MinIO, sha256 và cỡ của tệp, hay bản ghi và `uptimeMs` của nó; giờ nhận | những gì board đã gửi dưới một tên, mỗi loại bản mới nhất: tệp tới trước bản ghi, hay bản ghi tới trước tệp, nằm đây tới khi đủ (§10.6). `Capture` có cỡ ảnh hay ghi chú mà chưa có khoá MinIO của nó là board còn gửi bù. Dòng `RECORD` không mang bản ghi là dấu của một lần chụp đã xoá |
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`, `speedCmS`, `stillS`), vị trí ghép của §3.20 (`accuracyDm`, `placeSource`, `motion`, `steps`; `latE7`, `lonE7`, `hasFix` lấy từ `place` khi có), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
@@ -7837,8 +7844,10 @@ Mỗi ảnh có các vật phải thấy (một vật bất kỳ trong đó là 
 - Danh sách vật để chọn là tên lớp của các ảnh thị giác đang nằm trên các board có camera (`release-image` đọc từ header), kèm nhãn tiếng Việt của
   `DetectLabel`; không gõ tay. Vật nào có board không nhận ra thì trang ghi rõ tên board ấy bằng màu lỗi: board ấy sẽ bỏ vật khỏi luật (§3.22).
 - `key` sinh từ tên, không đổi về sau: nó là mã câu gọi trên board và mã việc trong bản ghi. Trùng mã hay trùng câu gọi với việc khác thì từ chối.
-- Các câu máy nói điền sẵn theo tên việc và vật, từ khuôn của `journal.yaml`, sửa được. Tám câu chung (năm lỗi ảnh, cách bỏ qua, đã dừng, chưa xong) sửa
-  ở một thẻ của trang.
+- Các câu máy nói dựng từ khuôn của `journal.yaml` theo câu gọi và vật: vào việc, mời chụp, chưa thấy vật, mời ghi chú, đã ghi xong. Câu nào người ta viết
+  lại thì dùng câu ấy; không viết thì tên vật đổi là câu đổi theo. Chín câu chung (ảnh đạt, năm lỗi ảnh, cách bỏ qua, đã dừng, chưa xong) sửa ở một thẻ của
+  trang. Câu nào cũng được đưa về chữ chuẩn trước khi lưu: NFC, một dấu cách, viết hoa đầu câu, dấu câu sát chữ trước và cách chữ sau, hết bằng dấu
+  chấm, hỏi hay than. Câu chỉ gồm chữ và `, . ? !`; số viết bằng chữ, vì máy nghe lại so từng chữ.
 - Xoá một loại việc không xoá nhật ký: lượt cũ giữ tên và luật của lúc ấy.
 
 **Gửi xuống board.** Nút Gửi xuống board mở danh sách các board có tính năng `activities` (§10.6), chọn sẵn mọi board chưa có bản mới nhất. `api` dựng một
@@ -7864,12 +7873,19 @@ tự gắn. Bỏ gắn được; lượt do board dẫn thì không.
 
 | Nơi | Việc |
 |---|---|
-| Container `voice/` trên máy có GPU | hỏi `POST /voices/claim`, đọc câu, nghe lại bằng Zipformer 30M, nộp WAV hay báo hỏng; rảnh 5 phút thì trả GPU |
-| `voices` của `api` | việc phải làm suy ra từ dữ liệu: mọi câu mà các việc đang bật và các câu chung cần mà chưa có giọng; giữ file ở bucket `voices` của MinIO, sổ ở `VoiceClip` |
+| Container `voice/` trên máy có GPU | hỏi `POST /voices/claim`, đọc câu bằng giọng nữ của kiosk, tự kiểm phần nghe được trên sóng âm, nộp WAV hay báo hỏng; rảnh 5 phút thì trả GPU |
+| `voices` của `api` | việc phải làm suy ra từ dữ liệu: mọi câu mà các việc đang bật và các câu chung cần mà chưa có giọng; nghe lại từng bản nộp bằng service `asr` của hệ (§10.8) trước khi nhận; giữ file ở bucket `voices` của MinIO, sổ ở `VoiceClip` |
 | Board | xin từng khúc của câu còn thiếu qua `up/clip_ask`, giữ ở thẻ (§3.22) |
 
-- Một lần nhận việc có mã và hạn 10 phút; nộp phải mang đúng mã ấy, và câu phải còn được cần. Mỗi lần nhận đọc tối đa bốn bản, giữ bản đầu mà Zipformer
-  nghe đúng từng chữ; hỏng ba lần thì câu là `FAILED`, chờ người sửa chữ. Câu không ai cần nữa thì `sweep` xoá dòng và file ở mỗi lần hỏi việc.
+- Một lần nhận việc có mã và hạn 10 phút; nộp phải mang đúng mã ấy, và câu phải còn được cần. Hỏng ba lần thì câu là `FAILED`, chờ người sửa chữ. Câu không
+  ai cần nữa, cả ở các bộ việc board đang giữ, thì `sweep` xoá dòng và file ở mỗi lần hỏi việc.
+- Giọng là đúng giọng nữ của kiosk (chủ repo 17/12): cùng model, cùng câu mẫu, cùng seed, mọi câu nhân từ câu mẫu ấy. Mỗi lần nhận, container đọc nhiều bản
+  với seed khác nhau, bỏ bản không qua phép kiểm trên sóng âm: có ngắt ở mỗi dấu câu trong câu và không ngắt ở chỗ khác, nhịp đọc trong khoảng của giọng
+  mẫu, không vỡ tiếng. Các bản còn lại cắt về cùng khoảng lặng đầu và cuối, cùng độ to, để nối hai đoạn nghe như một người nói liền, rồi nộp lần lượt từ
+  bản gần giọng mẫu nhất.
+- `api` cho `asr` nghe bản nộp (`/check`, như một mẫu thu) và chỉ nhận khi nghe đúng từng chữ; sai thì trả `VOICE_MISHEARD` kèm chữ nghe được và container
+  nộp bản kế. `asr` đang tắt thì `DEPENDENCY_DOWN`, container chờ rồi nộp lại. Số của các phép kiểm nằm ở `voice/speech.yaml`, kết quả đo ở
+  `docs/measurements/voice.md`.
 - WAV 16 kHz, 16 bit, một kênh, tối đa 256 KiB; sai khuôn thì `VOICE_CLIP_INVALID`.
 - `voices` trả khúc cho board đã nhận (`ACTIVE`), chỉ câu nằm trong bộ việc gửi cho chính board ấy. File mất khỏi MinIO thì câu về `PENDING`.
 - `VOICE_WORKER_TOKEN` so bằng băm trong thời gian không đổi; để trống thì phân hệ tắt và câu mới nằm chờ. Web hiện câu đang chờ, đang đọc, đã có (nghe thử
