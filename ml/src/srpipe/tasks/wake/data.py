@@ -758,7 +758,7 @@ def simulate(cfg: dict, paths: dict[str, Path]) -> None:
         folder = paths["processed"] / "wake" / spec["split"] / name
         print(f0_table(folder, roots, spec["f0"], spec["workers"]), flush=True)
     if cfg["train"].get("aux", {}).get("weight", 0) > 0:
-        folder = set_folder(paths, cfg, "train_neg")
+        folder = paths["processed"] / "wake" / spec["split"] / "train_neg"
         print(write_units(folder, public_items(folder), cfg["train"]["aux"]["dialect"], paths), flush=True)
     for name, rows in board_rows(cfg, paths).items():
         out, dtype = paths["processed"] / "wake" / spec["split"] / name, spec.get("train_dtype", "float32")
