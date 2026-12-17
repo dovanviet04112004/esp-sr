@@ -226,7 +226,7 @@ function WorkCard({
             <Meter label={t("progressLabel")} value={percentOf(work.done, work.total)} customValue={t("progress", { done: work.done, total: work.total })} />
           </span>
         ) : null}
-        <Button variant="ghost" size="sm" icon={XIcon} onClick={onClose}>
+        <Button variant="ghost" size="sm" icon={XIcon} className="max-sm:-ms-2" onClick={onClose}>
           {t("closeWork")}
         </Button>
         {folds ? (
@@ -251,19 +251,25 @@ function WorkCard({
         <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline p-0">
           {detail.data.recorders.map((one) => (
             <li key={one.sessionId}>
-              <button type="button" className="flex min-h-14 w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-start hover:bg-kumo-tint" onClick={() => onPerson(one.sessionId)}>
-                <span className="flex min-w-0 flex-1 basis-32 flex-col">
-                  <span className="truncate font-medium">{one.speaker.name ?? one.speaker.code}</span>
-                  <span className="truncate text-sm text-kumo-subtle">
-                    {[voice(one.speaker) || null, one.open ? (one.nextStyle ? t("atStyle", { style: words.style(one.nextStyle) }) : t("allDone")) : t("partClosed")]
-                      .filter(Boolean)
-                      .join(" · ")}
+              <button type="button" className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-start hover:bg-kumo-tint" onClick={() => onPerson(one.sessionId)}>
+                <span className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-1 sm:flex-row sm:items-center">
+                  <span className="flex min-w-0 flex-col sm:flex-1">
+                    <span className="truncate font-medium">{one.speaker.name ?? one.speaker.code}</span>
+                    <span className="truncate text-sm text-kumo-subtle">
+                      {[voice(one.speaker) || null, one.open ? (one.nextStyle ? t("atStyle", { style: words.style(one.nextStyle) }) : t("allDone")) : t("partClosed")]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
                   </span>
-                </span>
-                {one.consent !== "VALID" ? <StatePill tone="bad">{t("consentMissing")}</StatePill> : null}
-                <span className="flex shrink-0 flex-col items-end text-sm tabular-nums">
-                  <span className="font-medium">{t("progress", { done: one.done, total: one.total })}</span>
-                  <span className="text-kumo-subtle">{verdictLine(one.verdicts)}</span>
+                  {one.consent !== "VALID" ? (
+                    <span className="shrink-0">
+                      <StatePill tone="bad">{t("consentMissing")}</StatePill>
+                    </span>
+                  ) : null}
+                  <span className="flex flex-wrap gap-x-2 text-sm tabular-nums sm:shrink-0 sm:flex-col sm:items-end">
+                    <span className="font-medium">{t("progress", { done: one.done, total: one.total })}</span>
+                    <span className="text-kumo-subtle">{verdictLine(one.verdicts)}</span>
+                  </span>
                 </span>
                 <CaretRightIcon size={16} className="shrink-0 text-kumo-subtle" aria-hidden />
               </button>

@@ -128,7 +128,7 @@ export function complete(draft: Draft): boolean {
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <LayerCard>
-      <LayerCard.Secondary className="justify-between gap-3">
+      <LayerCard.Secondary className="flex-wrap justify-between gap-x-3 gap-y-0">
         <span>{title}</span>
         {hint ? <span className="text-sm font-normal text-kumo-subtle">{hint}</span> : null}
       </LayerCard.Secondary>

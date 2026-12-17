@@ -106,8 +106,20 @@ function TabStrip({ tabs, tab, onTab }: { tabs: TabsItem[]; tab?: string; onTab?
       held.removeEventListener("scroll", check);
     };
   }, [tabs]);
+  // Counts that load in widen the tabs ahead of the open one, so it is brought back into sight as they do.
   useEffect(() => {
-    strip.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
+    const list = strip.current?.querySelector<HTMLElement>("[role=tablist]");
+    if (!list) {
+      return;
+    }
+    const watch = new ResizeObserver(() => {
+      const open = list.querySelector<HTMLElement>("[aria-selected=true]");
+      if (open) {
+        list.scrollLeft += open.getBoundingClientRect().left - list.getBoundingClientRect().left - (list.clientWidth - open.offsetWidth) / 2;
+      }
+    });
+    list.querySelectorAll("[role=tab]").forEach((one) => watch.observe(one));
+    return () => watch.disconnect();
   }, [tab]);
 
   return (

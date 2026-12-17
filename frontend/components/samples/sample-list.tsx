@@ -369,8 +369,8 @@ function OneByOne({ rows }: { rows: SampleRow[] }) {
           {current.heard ? t("oneByOneHeard", { heard: current.heard }) : t("heardNothing")}
           {current.cer ? <span className="text-kumo-subtle tabular-nums"> · {t("cer", { cer: apart(current.cer) })}</span> : null}
         </span>
-        <div className="flex flex-wrap justify-center gap-2">
-          <Button variant="secondary" icon={ArrowCounterClockwiseIcon} onClick={play}>
+        <div className="grid w-full max-w-sm grid-cols-2 gap-2 max-sm:*:w-full max-sm:*:justify-center sm:flex sm:justify-center">
+          <Button variant="secondary" icon={ArrowCounterClockwiseIcon} className="max-sm:col-span-2" onClick={play}>
             {t("oneByOneAgain")}
             <kbd className="ms-1 text-xs text-kumo-subtle pointer-coarse:hidden">{t("keySpace")}</kbd>
           </Button>
