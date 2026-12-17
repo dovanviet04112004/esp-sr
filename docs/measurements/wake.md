@@ -1374,3 +1374,52 @@ hoặc đặt lời khác ngay trước từ. Mỗi ô: phần vượt 0,80 củ
 - Hai câu của chủ repo mà lượt 1 bỏ sót dài 0,91 và 0,99 s, to hơn nền 38 và 36 dB, không khác các câu bắt được; chưa rõ vì sao.
 
 Công thức mới ở KẾ HOẠCH §3.11 sửa từng gốc ấy.
+
+## 24. Lượt học thử của cách dạy mới, và chỗ từ thật sự hết (17/12)
+
+Run `20261217_2251e69-dirty_0dfe0c`: 20 000 bước trên `vung1` cộng `noise4`, chuỗi có sàn, đúng mạng 6 khối của lượt 1 ở §20, cách dạy của
+commit `bfbd87f1`. Cây mã chỉ bẩn ở `ml/tests/`. Đếm như §18 và §20.
+
+| Mạng | Ngưỡng | Chủ repo | `val_pos` | Nhiễu, mỗi giờ | Lời nói, mỗi giờ |
+|---|---|---|---|---|---|
+| Lượt 1 | 0,98 | **33 / 35** | **63 / 68** | **0,10** | 2,28 |
+| Lượt thử | 0,60 | 32 / 35 | 63 / 68 | 4,03 | 6,47 |
+| Lượt thử | 0,80 | 30 / 35 | 57 / 68 | 1,24 | 2,17 |
+| Lượt thử | 0,95 | 29 / 35 | 47 / 68 | 0,62 | 0,41 |
+
+Không ngưỡng nào của nó bắt bằng lượt 1, nên lượt thử bị loại. Ba phép thử của §23, ở 0,80, chủ repo / TTS:
+
+| Cửa sổ | Lượt 1 | Lượt thử |
+|---|---|---|
+| đủ từ | **94% / 98%** | 88% / 85% |
+| chỉ "ơi" | 3% / 70% | **0% / 0%** |
+| âm tiết khác + "ơi" | 0% / 62% | 0% / **5%** |
+| chỉ "vừng" | 18% / 82% | **0% / 0%** |
+| "vừng" + lời khác | 55% / 79% | **3% / 2%** |
+| lời khác ngay trước từ | 70% / 88% | **79%** / 88% |
+| báo nhầm mỗi giờ, lời đã học / lời lạ | 1,61 / 7,93 | 1,49 / **2,07** |
+
+Nửa từ và học thuộc đã chữa được: lời lạ báo nhầm gấp 1,4 lời đã học, trước là gấp 4,9. Nhưng lượt thử bỏ sót cả những câu nó đã học. Trên
+1 376 câu của `train_pos`, ở bước 19 000, nó bắt 86,4%, lượt 1 bắt 96,9% (ngưỡng 0,86 và 0,975). Chia theo đuôi im giữa lúc từ nghe hết và
+cuối `speech_frames`, 1 293 câu to hơn nền từ 25 dB:
+
+| Đuôi im | Câu | Lượt 1 | Lượt thử |
+|---|---|---|---|
+| tới 0,05 s | 690 | 99,0% | 93,5% |
+| 0,05–0,12 s | 213 | 100% | 97,2% |
+| 0,12–0,20 s | 172 | 100% | 96,5% |
+| 0,20–0,30 s | 103 | 100% | 88,3% |
+| trên 0,30 s | 115 | 99,1% | **73,0%** |
+
+Gốc: `speech_frames` hết ở khung cuối còn trong 40 dB của đỉnh (`split.end_below_peak_db`), còn tai người và mạng hết nghe từ trước đó. Đuôi
+ấy dài 0, 0,05 và 0,32 s ở 10, 50 và 90% của 13 408 câu `train_pos`. Cả nhãn lẫn chỗ cắt âm tiết đều tính từ cuối `speech_frames`, nên dữ
+liệu tự mâu thuẫn:
+
+- Chỗ cắt ở 0,55–0,75 của quãng ấy chứ không phải của phần nghe thấy. Theo phép căn của mạng `command`, 29% lần cắt để lại "vừng" còn hơn nửa
+  "ơi", 8% còn nguyên từ; với từ nghe thấy dưới 0,5 s là 53% và 29%, với câu của chủ repo 65% và 10%. Tất cả mang nhãn "không phải từ".
+- Nhãn bắt đầu 0,1 s trước cuối `speech_frames`, và với `peak.ahead` mọi đỉnh trước nhãn là sai. Cùng một tiếng "vừng ơi" vừa dứt vì thế là 1 ở
+  mẩu không đuôi và 0 ở mẩu đuôi dài.
+
+Sửa ở `b86442cd`: `load_set` tìm khung cuối còn trong 20 dB của khung to nhất, ở lần mô phỏng rõ nhất của mẩu, rồi nhãn và chỗ cắt tính theo
+đó. Giữ "vừng" thì cắt ở 0,4–0,6, giữ "ơi" thì cắt ở 0,6–0,8, chỉ trên câu to hơn nền từ 20 dB. Trên 661 câu của `train_pos`, không lần cắt
+nào còn hơn nửa âm tiết kia, 2% còn hơn một phần ba.

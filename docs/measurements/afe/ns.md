@@ -827,3 +827,34 @@ tính giữ nguyên thứ tự:
   UL-UNAS 18,2 s trong đó; bản cũ khoảng 82 s. Mỗi worker từ 2,1 lên 5,8 lần thời gian thực, bản dựng còn khoảng 17 h 🔬.
 - Khe UL-UNAS giờ chủ yếu là tính toán: các phép chập điểm (`_point`) 0,46 ms mỗi bước. Bước VAD của người nói trong mô
   phỏng (`talker_vad`) chiếm khoảng 20% thời gian của worker.
+
+### 10.14 GTCRN và UL-UNAS không sàn: giống tới đâu (17/12)
+
+Chủ repo hỏi một mạng học qua UL-UNAS không sàn có dùng luôn cho S3 chạy GTCRN không sàn được không. Đo bằng hai bản soi gương trong chuỗi
+Python, `SRPIPE_NS_FLOOR_DB=-128`, trên bản thu thật qua board B. Script chẩn đoán chạy một lần.
+
+Ba phiên "vừng ơi" (004, 005, 008 của §10.1), mức cộng cả 80 dải log-mel, dB:
+
+| | 004 | 005 | 008 |
+|---|---|---|---|
+| Quãng lặng: sàn / GTCRN / UL-UNAS | −23,3 / −39,6 / −40,4 | −22,8 / −39,5 / −39,8 | −17,7 / **−30,4** / −39,6 |
+| Đỉnh từ: sàn / GTCRN / UL-UNAS | 11,5 / 11,4 / 11,5 | 11,8 / 12,1 / 12,1 | 14,0 / 15,0 / 14,2 |
+
+Chênh trung bình của log-mel, tính bằng độ lệch chuẩn từng dải: GTCRN với UL-UNAS 0,20 trong từ và 0,14 ngoài từ; sàn với UL-UNAS 0,42 và
+0,81. Hai mạng gần nhau hơn hẳn so với sàn, nhưng phiên 008 GTCRN để lại nền cao hơn 9 dB.
+
+Mạng `command` `20261216_9941e1a_49dfaf`, học qua UL-UNAS không sàn, bản float, Cửa 3 cắt cửa sổ lại theo từng chuỗi:
+
+| Thước | Qua UL-UNAS | Qua GTCRN |
+|---|---|---|
+| Đúng nhất | **201 / 206** | 196 / 206 |
+| Nhận đúng, nhận nhầm ở 100 / 25 | **178**, 2 | 167, 1 |
+| Ở ngưỡng ảnh 100 / 0 / 70 | **179**, 0 | 169, 0 |
+| Ở ngưỡng board B 300 / 10 / 65 535 | **185**, 6 | 174, 5 |
+| Nhận nhầm tối đa 1 / tối đa 3 | **183 / 185** | 175 / 176 |
+
+- Dùng chung mất 8–11 lệnh trên 206 ở cùng mức nhận nhầm. S3 chạy GTCRN không sàn thì cần dữ liệu dựng qua đúng nó; `vung1_gtcrn` và
+  `noise4_gtcrn` có sàn −12 dB nên không dùng lại được. Board C không mang GTCRN (KẾ HOẠCH §3.9), nên việc ấy chờ một sản phẩm S3 không
+  camera.
+- Trên 68 câu `val_pos` mô phỏng, số câu to hơn nền dưới 21 dB là 16 qua sàn, 15 qua GTCRN có sàn −12 dB, 7 qua UL-UNAS không sàn. Câu có
+  tiếng động lên 47–52 dB qua UL-UNAS. Câu có người khác nói phía sau vẫn 11–21 dB ở cả ba: mạng khử nhiễu giữ mọi giọng người.
