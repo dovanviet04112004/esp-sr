@@ -31,8 +31,9 @@ esp_err_t app_sets_load(svc_listen_config_t *cfg);
  */
 void app_sets_share(void);
 
-/** While no utterance is under way, take what waits: the words an entry asks for, then new sets.
- *  @ctx nhan_task | blocking with a new set: lang_vi, the engine's tree, one flash write | once a loop
+/** While no utterance is under way, take what waits: the words an entry asks for, then a new set once every
+ * clip it names is on the card; the one in use goes on until then.
+ *  @ctx nhan_task | blocking as a set takes over: lang_vi, the engine's tree, one flash write | once a loop
  *  @param seq the newest hop, for the ERROR of a set that is refused
  */
 void app_sets_step(uint32_t seq);

@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -37,6 +38,12 @@ uint32_t svc_voice_step(void);
  *  @ctx any | non-blocking, one atomic load
  */
 void svc_voice_count(uint16_t *held, uint16_t *wanted);
+
+/** Whether every clip of this list is on the card, or the board has no card to keep any on.
+ *  @ctx any | non-blocking, one atomic load
+ *  @param list the number the list went out with
+ */
+bool svc_voice_whole(uint16_t list);
 
 /** Where a clip lies on the card, there or not yet; "" for clip 0.
  *  @ctx any | non-blocking | path SVC_VOICE_PATH_BYTES long

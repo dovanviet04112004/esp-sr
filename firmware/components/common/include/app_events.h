@@ -119,6 +119,7 @@ typedef struct {
 
 // The voice clips a board's sets name, each once: a block of PSRAM its receiver frees (KEHOACH 3.22).
 typedef struct {
+    uint16_t list; // this list's number, counted up from 1
     uint16_t count;
     uint32_t ids[]; // a clip's eight hex digits as a number; 0 is no clip
 } app_clips_t;

@@ -53,13 +53,27 @@ typedef struct {
 static const char *const kWordIds[GEN_JOURNAL_PHRASE_COUNT] = GEN_JOURNAL_PHRASE_IDS;
 static const char *const kWords[GEN_JOURNAL_PHRASE_COUNT] = GEN_JOURNAL_PHRASE_TEXTS;
 
+// A set of works that waits for its voice: what is kept of it until then.
+typedef struct {
+    uint32_t version;
+    uint16_t works; // 0: the board goes back to its commands
+    uint16_t clips_count;
+    uint32_t clips[CLIPS_MAX];
+    size_t text_bytes;
+    char text[];
+} next_works_t;
+
 static work_name_t *s_works; // PSRAM: listened for outside an entry
 static size_t s_works_count;
 static uint32_t *s_work_clips; // PSRAM, CLIPS_MAX
 static size_t s_work_clips_count;
-static activity_set_t *s_loaded; // read at boot, for app_sets_share
-static atomic_int s_focus_asked; // svc_journal_focus_t
-static int s_focus;              // the one in use
+static next_works_t *s_next_works;                 // PSRAM
+static const net_mqtt_commands_t *s_next_commands; // a slot of net_mqtt's, ours until the next one is taken
+static uint16_t s_list;                            // of clips, the last one handed to svc_voice
+static bool s_list_due;                            // a new one is owed
+static activity_set_t *s_loaded;                   // read at boot, for app_sets_share
+static atomic_int s_focus_asked;                   // svc_journal_focus_t
+static int s_focus;                                // the one in use
 #endif
 
 static void *take(size_t count, size_t bytes)
@@ -148,29 +162,14 @@ static void add_clip(uint32_t *ids, size_t *count, uint32_t clip)
     if (clip != 0 && *count < CLIPS_MAX) { ids[(*count)++] = clip; }
 }
 
-// Both sets': putting the other one back on a board should not have it fetch every line again.
-static void want_clips(void)
+static void add_clips_of_commands(const command_set_t *set, uint32_t *ids, size_t *count)
 {
-    app_clips_t *want = heap_caps_malloc(sizeof(*want) + CLIPS_MAX * sizeof(want->ids[0]), MALLOC_CAP_SPIRAM);
-    if (want == NULL) {
-        ESP_LOGW(TAG, "no PSRAM for the list of clips");
-        return;
+    for (size_t c = 0; c < set->commands_count; c++) {
+        add_clip(ids, count, clip_of(set->commands[c].has_clip, set->commands[c].clip));
     }
-    size_t count = 0;
-    for (size_t i = 0; i < s_work_clips_count; i++) {
-        add_clip(want->ids, &count, s_work_clips[i]);
-    }
-    for (size_t i = 0; i < s_replies_count; i++) {
-        add_clip(want->ids, &count, s_replies[i].clip);
-    }
-    want->count = (uint16_t)count;
-    app_clips_t *waiting = NULL;
-    const QueueHandle_t wants = app_wiring()->wants;
-    if (xQueueReceive(wants, &waiting, 0) == pdTRUE) { heap_caps_free(waiting); }
-    if (xQueueSend(wants, &want, 0) != pdTRUE) { heap_caps_free(want); }
 }
 
-static void keep_works(const activity_set_t *set)
+static size_t clips_of_works(const activity_set_t *set, uint32_t *ids)
 {
     const activity_set_lines_t *l = &set->lines;
     const uint32_t shared[] = {
@@ -184,23 +183,62 @@ static void keep_works(const activity_set_t *set)
         clip_of(l->has_stopped, l->stopped),
         clip_of(l->has_unfinished, l->unfinished),
     };
-    s_work_clips_count = 0;
+    size_t count = 0;
     for (size_t i = 0; set->activities_count > 0 && i < sizeof(shared) / sizeof(shared[0]); i++) {
-        add_clip(s_work_clips, &s_work_clips_count, shared[i]);
+        add_clip(ids, &count, shared[i]);
     }
-    s_works_count = set->activities_count;
-    for (size_t i = 0; i < s_works_count; i++) {
+    for (size_t i = 0; i < set->activities_count; i++) {
         const activity_set_activities_item_t *work = &set->activities[i];
-        strlcpy(s_works[i].id, work->id, sizeof(s_works[i].id));
-        strlcpy(s_works[i].text, work->text, sizeof(s_works[i].text));
-        add_clip(s_work_clips, &s_work_clips_count, clip_of(work->has_open_clip, work->open_clip));
-        add_clip(s_work_clips, &s_work_clips_count, clip_of(work->has_done_clip, work->done_clip));
+        add_clip(ids, &count, clip_of(work->has_open_clip, work->open_clip));
+        add_clip(ids, &count, clip_of(work->has_done_clip, work->done_clip));
         for (size_t a = 0; a < work->actions_count; a++) {
             const activity_set_activities_item_actions_item_t *action = &work->actions[a];
-            add_clip(s_work_clips, &s_work_clips_count, clip_of(action->has_ask_clip, action->ask_clip));
-            add_clip(s_work_clips, &s_work_clips_count,
-                     clip_of(action->has_missing_clip, action->missing_clip));
+            add_clip(ids, &count, clip_of(action->has_ask_clip, action->ask_clip));
+            add_clip(ids, &count, clip_of(action->has_missing_clip, action->missing_clip));
         }
+    }
+    return count;
+}
+
+// The set in use and the one that waits: once it has taken over, only its own clips stay on the card.
+static bool want_clips(void)
+{
+    app_clips_t *want = heap_caps_malloc(sizeof(*want) + CLIPS_MAX * sizeof(want->ids[0]), MALLOC_CAP_SPIRAM);
+    if (want == NULL) { return false; }
+    size_t count = 0;
+    const bool to_works = s_next_works != NULL ? s_next_works->works > 0 : s_works_count > 0;
+    for (size_t i = 0; i < s_work_clips_count; i++) {
+        add_clip(want->ids, &count, s_work_clips[i]);
+    }
+    for (size_t i = 0; s_next_works != NULL && i < s_next_works->clips_count; i++) {
+        add_clip(want->ids, &count, s_next_works->clips[i]);
+    }
+    for (size_t i = 0; (s_works_count == 0 || !to_works) && i < s_replies_count; i++) {
+        add_clip(want->ids, &count, s_replies[i].clip);
+    }
+    if (!to_works && s_next_commands != NULL) {
+        add_clips_of_commands(&s_next_commands->set, want->ids, &count);
+    }
+    s_list = s_list == UINT16_MAX ? 1 : s_list + 1;
+    want->list = s_list;
+    want->count = (uint16_t)count;
+    app_clips_t *waiting = NULL;
+    const QueueHandle_t wants = app_wiring()->wants;
+    if (xQueueReceive(wants, &waiting, 0) == pdTRUE) { heap_caps_free(waiting); }
+    // Only this task sends to q_wants, so the place it emptied or found empty is still free.
+    const BaseType_t sent = xQueueSend(wants, &want, 0);
+    configASSERT(sent == pdTRUE);
+    (void)sent;
+    return true;
+}
+
+static void keep_works(const activity_set_t *set)
+{
+    s_work_clips_count = clips_of_works(set, s_work_clips);
+    s_works_count = set->activities_count;
+    for (size_t i = 0; i < s_works_count; i++) {
+        strlcpy(s_works[i].id, set->activities[i].id, sizeof(s_works[i].id));
+        strlcpy(s_works[i].text, set->activities[i].text, sizeof(s_works[i].text));
     }
     atomic_store(&s_works_version, set->version);
 }
@@ -281,62 +319,72 @@ static void follow_focus(void)
              esp_err_to_name(err), (uint32_t)((esp_timer_get_time() - began_us) / US_PER_MS));
 }
 
-static esp_err_t hand_to_journal(const activity_set_t *set)
+static next_works_t *next_of(const net_mqtt_activities_t *in)
 {
-    activity_set_t *own = heap_caps_malloc(sizeof(*own), MALLOC_CAP_SPIRAM);
-    if (own == NULL) { return ESP_ERR_NO_MEM; }
-    *own = *set;
-    const esp_err_t err = svc_journal_take(own);
-    if (err != ESP_OK) { heap_caps_free(own); }
-    return err;
+    next_works_t *next = heap_caps_malloc(sizeof(*next) + in->text_bytes, MALLOC_CAP_SPIRAM);
+    if (next == NULL) { return NULL; }
+    next->version = in->set.version;
+    next->works = (uint16_t)in->set.activities_count;
+    next->clips_count = (uint16_t)clips_of_works(&in->set, next->clips);
+    next->text_bytes = in->text_bytes;
+    memcpy(next->text, in->text, in->text_bytes);
+    return next;
 }
 
-static void take_works(uint32_t seq)
+// The newest message of a topic is the one that counts: what waited is dropped, whether or not it can be
+// read.
+static bool receive_works(uint32_t seq)
 {
     net_mqtt_activities_t *in = NULL;
-    if (xQueueReceive(app_wiring()->activities, &in, 0) != pdTRUE) { return; }
+    if (xQueueReceive(app_wiring()->activities, &in, 0) != pdTRUE) { return false; }
     const bool held = in->parsed == ESP_OK && in->set.version == atomic_load(&s_works_version);
-    if (in->parsed != ESP_OK || held) {
-        if (!held) {
-            raise_error(seq,
-                        in->parsed == APP_ERR_ACTIVITIES_INVALID ? APP_CODE_ACTIVITIES_INVALID
-                                                                 : APP_CODE_ACTIVITIES_REFUSED,
-                        NULL);
-        }
-        heap_caps_free(in);
-        return;
+    next_works_t *next = in->parsed == ESP_OK && !held ? next_of(in) : NULL;
+    if (next == NULL && !held) {
+        raise_error(seq,
+                    in->parsed == APP_ERR_ACTIVITIES_INVALID ? APP_CODE_ACTIVITIES_INVALID
+                                                             : APP_CODE_ACTIVITIES_REFUSED,
+                    NULL);
     }
-    const size_t had = s_works_count;
-    // First of all: a phrase lang_vi cannot read refuses the whole set, the old one intact (KEHOACH 3.22).
-    const char *texts[WORKS_MAX], *ids[WORKS_MAX];
-    for (size_t i = 0; i < in->set.activities_count; i++) {
-        texts[i] = in->set.activities[i].text;
-        ids[i] = in->set.activities[i].id;
-    }
-    const svc_listen_commands_t names = {
-        .texts = texts, .ids = ids, .n_commands = in->set.activities_count, .version = in->set.version};
+    heap_caps_free(in);
+    heap_caps_free(s_next_works);
+    s_next_works = next;
+    return true;
+}
+
+static bool use_works(uint32_t seq, const next_works_t *next)
+{
+    activity_set_t *set = take(1, sizeof(*set));
     uint16_t unreadable = 0;
-    const esp_err_t err = names.n_commands > 0 ? svc_listen_set_commands(&names, &unreadable) : ESP_OK;
+    const char *texts[WORKS_MAX], *ids[WORKS_MAX];
+    esp_err_t err =
+        set == NULL ? ESP_ERR_NO_MEM : net_mqtt_parse_activities(next->text, next->text_bytes, set);
+    for (size_t i = 0; err == ESP_OK && i < set->activities_count; i++) {
+        texts[i] = set->activities[i].text;
+        ids[i] = set->activities[i].id;
+    }
+    // First of all: a phrase lang_vi cannot read refuses the whole set, the old one intact (KEHOACH 3.22).
+    if (err == ESP_OK && set->activities_count > 0) {
+        const svc_listen_commands_t names = {
+            .texts = texts, .ids = ids, .n_commands = set->activities_count, .version = set->version};
+        err = svc_listen_set_commands(&names, &unreadable);
+    }
     if (err != ESP_OK) {
         const bool invalid = err == APP_ERR_COMMANDS_INVALID;
         raise_error(seq, invalid ? APP_CODE_ACTIVITIES_INVALID : APP_CODE_ACTIVITIES_REFUSED,
                     invalid ? ids[unreadable] : NULL);
-        heap_caps_free(in);
-        return;
+        heap_caps_free(set);
+        return false;
     }
-    keep_works(&in->set);
-    if (in->set.activities_count == 0 && had > 0) {
-        const esp_err_t back = go_back();
-        ESP_LOGI(TAG, "no works left: back to the commands, %s", esp_err_to_name(back));
+    keep_works(set);
+    if (svc_journal_take(set) != ESP_OK) {
+        ESP_LOGW(TAG, "svc_journal keeps the old works");
+        heap_caps_free(set);
     }
-    if (hand_to_journal(&in->set) != ESP_OK) { ESP_LOGW(TAG, "svc_journal keeps the old works"); }
-    const esp_err_t saved = sys_storage_write_file(STORAGE_PATH_ACTIVITIES, in->text, in->text_bytes);
-    ESP_LOGI(TAG, "works v%" PRIu32 " in use: %u, %s %s", in->set.version, (unsigned)s_works_count,
+    const esp_err_t saved = sys_storage_write_file(STORAGE_PATH_ACTIVITIES, next->text, next->text_bytes);
+    ESP_LOGI(TAG, "works v%" PRIu32 " in use: %u, %s %s", next->version, (unsigned)s_works_count,
              STORAGE_PATH_ACTIVITIES, esp_err_to_name(saved));
     if (saved != ESP_OK) { raise_error(seq, APP_CODE_ACTIVITIES_NOT_SAVED, NULL); }
-    heap_caps_free(in);
-    want_clips();
-    atomic_store(&s_changed, true);
+    return true;
 }
 
 static void load_works(void)
@@ -363,7 +411,7 @@ void app_sets_share(void)
 {
     if (s_loaded != NULL && svc_journal_take(s_loaded) != ESP_OK) { heap_caps_free(s_loaded); }
     s_loaded = NULL;
-    want_clips();
+    s_list_due = !want_clips();
 }
 #else
 bool app_sets_stale(void)
@@ -375,22 +423,27 @@ void app_sets_share(void)
 {}
 #endif
 
-// Only while no window is open or waits: each utterance is decided by the set it met (KEHOACH 5.3).
-static void take_commands(uint32_t seq)
+static const net_mqtt_commands_t *receive_commands(uint32_t seq, bool *came)
 {
     const net_mqtt_commands_t *in = NULL;
-    if (xQueueReceive(app_wiring()->cmdset, &in, 0) != pdTRUE) { return; }
+    *came = xQueueReceive(app_wiring()->cmdset, &in, 0) == pdTRUE;
+    if (!*came) { return NULL; }
     if (in->parsed != ESP_OK) {
         raise_error(seq,
                     in->parsed == APP_ERR_COMMANDS_INVALID ? APP_CODE_COMMANDS_INVALID
                                                            : APP_CODE_COMMANDS_REFUSED,
                     NULL);
-        return;
+        return NULL;
     }
     if (in->set.version == atomic_load(&s_commands_version)) {
         ESP_LOGI(TAG, "commands v%" PRIu32 " already held", in->set.version);
-        return;
+        return NULL;
     }
+    return in;
+}
+
+static bool use_commands(uint32_t seq, const net_mqtt_commands_t *in)
+{
     uint16_t unreadable = 0;
     int64_t began_us = esp_timer_get_time();
     const esp_err_t err = listen_to_commands(&in->set, &unreadable);
@@ -398,7 +451,7 @@ static void take_commands(uint32_t seq)
         const bool invalid = err == APP_ERR_COMMANDS_INVALID;
         raise_error(seq, invalid ? APP_CODE_COMMANDS_INVALID : APP_CODE_COMMANDS_REFUSED,
                     invalid ? in->set.commands[unreadable].id : NULL);
-        return;
+        return false;
     }
     keep_replies(&in->set);
     const uint32_t read_ms = (uint32_t)((esp_timer_get_time() - began_us) / US_PER_MS);
@@ -408,23 +461,59 @@ static void take_commands(uint32_t seq)
     ESP_LOGI(TAG, "commands v%" PRIu32 " held: lang_vi %" PRIu32 " ms, %s %s in %" PRIu32 " ms",
              in->set.version, read_ms, STORAGE_PATH_COMMANDS, esp_err_to_name(saved), write_ms);
     if (saved != ESP_OK) { raise_error(seq, APP_CODE_COMMANDS_NOT_SAVED, NULL); }
+    return true;
+}
+
 #if CONFIG_APP_JOURNAL_ENABLE
-    // Read through once and kept for later: the works still decide what the board listens for (KEHOACH 3.22).
-    if (s_works_count > 0) { (void)go_back(); }
-    want_clips();
-#endif
+static void put_to_use(uint32_t seq)
+{
+    const net_mqtt_commands_t *commands = s_next_commands;
+    next_works_t *works = s_next_works;
+    s_next_commands = NULL;
+    s_next_works = NULL;
+    const bool guided = s_works_count > 0;
+    if (works != NULL) { (void)use_works(seq, works); }
+    const bool taken = commands != NULL && use_commands(seq, commands);
+    // The works decide what the board listens for while it holds any; without them a set of commands does.
+    if (s_works_count > 0 ? commands != NULL : guided && !taken) {
+        const esp_err_t back = go_back();
+        ESP_LOGI(TAG, "back to the %s: %s", s_works_count > 0 ? "works" : "commands", esp_err_to_name(back));
+    }
+    heap_caps_free(works);
+    s_list_due = true;
     atomic_store(&s_changed, true);
 }
 
+// A new set takes over whole, its voice on the card first; until then the old one goes on (KEHOACH 3.22).
+static void take_sets(uint32_t seq)
+{
+    bool came = false;
+    const net_mqtt_commands_t *commands = receive_commands(seq, &came);
+    if (came) { s_next_commands = commands; }
+    s_list_due |= came;
+    s_list_due |= receive_works(seq);
+    if (s_list_due) { s_list_due = !want_clips(); }
+    const bool waits = s_next_commands != NULL || s_next_works != NULL;
+    if (waits && !s_list_due && svc_voice_whole(s_list)) { put_to_use(seq); }
+}
+#else
+static void take_sets(uint32_t seq)
+{
+    bool came = false;
+    const net_mqtt_commands_t *commands = receive_commands(seq, &came);
+    if (commands != NULL && use_commands(seq, commands)) { atomic_store(&s_changed, true); }
+}
+#endif
+
+// Only while no window is open or waits: each utterance is decided by the set it met (KEHOACH 5.3).
 void app_sets_step(uint32_t seq)
 {
     if (svc_listen_busy()) { return; }
 #if CONFIG_APP_JOURNAL_ENABLE
     follow_focus();
     if (s_focus != (int)SVC_JOURNAL_FOCUS_OFF) { return; }
-    take_works(seq);
 #endif
-    take_commands(seq);
+    take_sets(seq);
 }
 
 static esp_err_t start_on_commands(svc_listen_config_t *cfg, const command_set_t *set)

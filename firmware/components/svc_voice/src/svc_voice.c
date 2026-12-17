@@ -46,6 +46,7 @@ static const char *TAG = "svc_voice";
 static svc_voice_config_t s_cfg;
 static uint8_t *s_block;         // PSRAM, one chunk of a file read back
 static _Atomic uint32_t s_count; // held, then wanted in its low half
+static _Atomic uint16_t s_whole; // the number of the last list with nothing left to fetch
 
 static struct {
     app_clips_t *want;
@@ -87,6 +88,11 @@ void svc_voice_count(uint16_t *held, uint16_t *wanted)
     *wanted = (uint16_t)count;
 }
 
+bool svc_voice_whole(uint16_t list)
+{
+    return atomic_load(&s_whole) == list;
+}
+
 static void publish_count(void)
 {
     uint32_t held = 0;
@@ -94,6 +100,7 @@ static void publish_count(void)
         held += s.state[i] == CLIP_HELD ? 1 : 0;
     }
     atomic_store(&s_count, held << 16 | s.want->count);
+    if (s.looked && held == s.want->count) { atomic_store(&s_whole, s.want->list); }
 }
 
 // Asks and answers of the old list mean nothing to the new one; a clip half fetched goes on if it is still
@@ -275,7 +282,12 @@ uint32_t svc_voice_step(void)
         if (s.want != NULL) { take_chunk(in, now_us); }
         heap_caps_free(in);
     }
-    if (s.want == NULL || !drv_sd_ready()) { return IDLE_WAIT_MS; }
+    if (s.want == NULL) { return IDLE_WAIT_MS; }
+    if (!drv_sd_ready()) {
+        // Without a card no clip is ever kept, so nothing is worth waiting for.
+        atomic_store(&s_whole, s.want->list);
+        return IDLE_WAIT_MS;
+    }
     if (!s.looked) {
         look();
         return s.looked ? ANSWER_POLL_MS : IDLE_WAIT_MS;
