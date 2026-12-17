@@ -1454,3 +1454,22 @@ nói `vung1/test_neg` (19,33 giờ) nhầm chừng 2 lần mỗi giờ. "Sau l�
   mạng), nhưng mất 12 điểm ở giọng lạ lúc yên, nặng nhất khi nói nhanh.
 - Giọng lạ là chỗ yếu chung: lượt 1 bắt 94% của chủ repo mà chỉ 81% của người lạ. Tập `vung1` không có mẩu nào nhanh hơn 1,1 lần và không
   có giọng ViMD; `vung2` có cả hai.
+
+## 26. Bốn lượt nhỏ tách cách dạy khỏi độ sâu (17/12)
+
+Mười nghìn bước mỗi lượt (nửa lượt của §24, §25), cùng seed, cùng dữ liệu `vung1` và `noise4`, chuỗi có sàn; chấm bằng ba bộ của §25, mỗi mạng ở ngưỡng cho
+lời nói `vung1/test_neg` nhầm chừng 2 lần mỗi giờ. Chạy bằng script chẩn đoán một lần, không để lại run. "Yên / sau lời" như §25.
+
+| Lượt | Khác gì | Chủ repo | `val_pos` | Người lạ | Nhiễu, mỗi giờ |
+|---|---|---|---|---|---|
+| `old6` | cách dạy của lượt 1: nhãn 0,2–0,3 s, không cắt âm tiết, không lời xung quanh, câu nói không đổi, không `peak.ahead` | 91% / 57% | **85%** / 49% | **74%** / 36% | **0,21** |
+| `new6` | cách dạy mới của §25 | 91% / 83% | 75% / **74%** | 62% / 45% | 0,41 |
+| `new10` | cách dạy mới, mười khối | 83% / 86% | 75% / 72% | 60% / **48%** | **0,21** |
+| `noparts6` | cách dạy mới, bỏ phần cắt âm tiết (`train.parts`) | 91% / **89%** | 74% / 62% | 63% / 45% | 0,52 |
+
+- Cùng số bước, cách dạy mới mất 10–12 điểm ở giọng lạ lúc yên và được 9–12 điểm khi gọi giữa lúc có người nói; ở chủ repo chỉ được, không mất.
+- Chỗ mất không nằm ở việc cắt âm tiết: bỏ nó thì số lúc yên đứng nguyên. Còn lại là nhãn hẹp cùng `peak.ahead`, phần lời xung quanh và việc đổi câu nói;
+  chưa tách từng thứ.
+- Mạng mười khối không hơn mạng sáu khối ở bộ nào quá sai số của 641 câu, nên giữ sáu khối.
+- Giọng lạ yếu ở mọi lượt, kể cả lượt 1. `vung1` không có giọng ViMD và không có mẩu nhanh hơn 1,1 lần, nên việc kế tiếp là học trên `vung2` rồi mới so lại hai
+  cách dạy, không phải sửa tiếp cách dạy trên `vung1`.
