@@ -12,6 +12,7 @@ import type { SentRules } from "../captures/entries.js";
 import { nextVersion, normalised } from "../commands/command-rules.js";
 import { featuresOf, withFeature } from "../devices/features.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
+import { PhrasesService } from "../phrases/phrases.service.js";
 import type { VoiceStandingView } from "../voices/dto/voice.dto.js";
 import { VoicesService } from "../voices/voices.service.js";
 import { activitiesIn, classLabels, lineFault, linesOf, sharedLines, spokenLine, visionClasses, wantedLines, type WholeActivity } from "./activity-lines.js";
@@ -106,6 +107,7 @@ export class ActivitiesService {
     private readonly db: PrismaService,
     private readonly mqtt: MqttService,
     private readonly voices: VoicesService,
+    private readonly phrases: PhrasesService,
     private readonly audit: AuditService,
   ) {}
 
@@ -155,6 +157,7 @@ export class ActivitiesService {
         return row;
       })
       .catch(taken);
+    await this.phrases.follow();
     await this.audit.record({
       actorId: viewer.userId,
       action: AUDIT_ACTIONS.ACTIVITY_CREATE,
@@ -185,6 +188,7 @@ export class ActivitiesService {
         await this.putIn(tx, id, body.setIds ?? before.sets.map((one) => one.set.id));
       })
       .catch(taken);
+    await this.phrases.follow();
     await this.audit.record({
       actorId: viewer.userId,
       action: AUDIT_ACTIONS.ACTIVITY_UPDATE,

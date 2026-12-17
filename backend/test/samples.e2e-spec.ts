@@ -69,6 +69,7 @@ describe("phrases, speakers, recording sessions and checked samples (e2e)", () =
     get: (path: string) => request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${users[who].token}`),
     post: (path: string) => request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${users[who].token}`),
     patch: (path: string) => request(app.getHttpServer()).patch(path).set("Authorization", `Bearer ${users[who].token}`),
+    delete: (path: string) => request(app.getHttpServer()).delete(path).set("Authorization", `Bearer ${users[who].token}`),
   });
   const upload = (sessionId: string, slot: { phraseId: string; style: string; take: number }, file: Buffer) =>
     as("engineer")
@@ -177,7 +178,7 @@ describe("phrases, speakers, recording sessions and checked samples (e2e)", () =
     await new Promise((resolve) => align.close(resolve));
   });
 
-  it("keeps phrases one text per kind, takes a command set's commands, and keeps a phrase with samples", async () => {
+  it("keeps phrases one text per kind, has every set's commands by itself, and keeps a phrase with samples", async () => {
     const wake = await as("engineer").post("/api/phrases").send({ text: `  vừng   ơi ${run} `, kind: "WAKE" });
     assert.equal(wake.status, 200, wake.text);
     assert.equal(wake.body.text, `vừng ơi ${run}`, "spaces are squeezed");
@@ -185,12 +186,25 @@ describe("phrases, speakers, recording sessions and checked samples (e2e)", () =
     const again = await as("engineer").post("/api/phrases").send({ text: `vừng ơi ${run}`, kind: "WAKE" });
     assert.equal(again.status, 409);
     assert.equal(again.body.message, "PHRASE_TAKEN");
-    const imported = await as("engineer").post("/api/phrases/import").send({ commandSetId: setId });
-    assert.deepEqual(imported.body, { added: 2, kept: 0 });
-    assert.deepEqual((await as("engineer").post("/api/phrases/import").send({ commandSetId: setId })).body, { added: 0, kept: 2 });
+    for (let saves = 0; saves < 2; saves += 1) {
+      assert.equal((await as("engineer").patch(`/api/command-sets/${setId}`).send({ note: `lần ${saves}` })).status, 200);
+    }
     const listed = await as("engineer").get(`/api/phrases?search=${run}`);
-    assert.equal(listed.body.total, 3);
-    phraseIds.push(...(listed.body.rows as { id: string; kind: string }[]).filter((one) => one.kind === "COMMAND").map((one) => one.id));
+    assert.equal(listed.body.total, 3, "saving a set brings its commands, each once however often it is saved");
+    const commands = (listed.body.rows as { id: string; kind: string; sets: { id: string }[] }[]).filter((one) => one.kind === "COMMAND");
+    assert.deepEqual(commands.map((one) => one.sets.map((set) => set.id)), [[setId], [setId]]);
+    phraseIds.push(...commands.map((one) => one.id));
+    const ofSet = await as("engineer").get(`/api/phrases?setId=${setId}`);
+    assert.deepEqual((ofSet.body.rows as { id: string }[]).map((one) => one.id).sort(), commands.map((one) => one.id).sort());
+    const loose = await as("engineer").get(`/api/phrases?setId=none&search=${run}`);
+    assert.equal(loose.body.total, 0, "nothing of this run is outside a set");
+    const held = await as("engineer").delete(`/api/phrases/${commands[0].id}`);
+    assert.deepEqual([held.status, held.body.message], [409, "PHRASE_IN_SET"], "it would come back with the next save");
+    const choices = await as("engineer").get("/api/phrases/choices");
+    const mine = (choices.body.sets as { id: string; phrases: { id: string }[] }[]).find((one) => one.id === setId);
+    assert.deepEqual(mine?.phrases.map((one) => one.id).sort(), commands.map((one) => one.id).sort());
+    const counts = await as("engineer").get("/api/phrases/counts");
+    assert.equal((counts.body.sets as { id: string; count: number }[]).find((one) => one.id === setId)?.count, 2);
     assert.equal((await as("user").get("/api/phrases")).status, 403);
   });
 

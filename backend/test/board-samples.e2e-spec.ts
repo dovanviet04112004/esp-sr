@@ -115,7 +115,8 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   const asked: string[] = [];
   const speakers: { id: string; code: string }[] = [];
   const phraseIds: string[] = [];
-  const shelved: string[] = [];
+  let wakeId = "";
+  let commandId = "";
   let seq = 200;
 
   const as = (who: Who) => ({
@@ -225,14 +226,10 @@ describe("recording work given to boards and done on their own page (e2e)", () =
       assert.equal(made.status, 200, made.text);
       phraseIds.push(made.body.id as string);
     }
-    // The work takes every active phrase: the others of the database sit out this suite and come back after it.
-    const others = await db.phrase.findMany({ where: { active: true, id: { notIn: phraseIds } }, select: { id: true } });
-    shelved.push(...others.map((one) => one.id));
-    await db.phrase.updateMany({ where: { id: { in: shelved } }, data: { active: false } });
+    [wakeId, commandId] = phraseIds;
   });
 
   after(async () => {
-    await db.phrase.updateMany({ where: { id: { in: shelved } }, data: { active: true } });
     const ids = speakers.map((one) => one.id);
     await db.boardTake.deleteMany({ where: { deviceId: { in: [board, boardFull, boardLone] } } });
     await db.sample.deleteMany({ where: { speakerId: { in: ids } } });
@@ -253,7 +250,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
 
   it("gives work to many boards at once: what each person reads, which boards take it, which are left out and why", async () => {
     const missing = `sr-smx-${run}`;
-    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, missing, boardLone], dryRun: true });
+    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, missing, boardLone], phraseIds, dryRun: true });
     assert.equal(preview.status, 200, preview.text);
     assert.deepEqual(
       (preview.body.boards as { deviceId: string; reason: string | null; replaces: boolean }[]).map((one) => [one.deviceId, one.reason, one.replaces]),
@@ -266,26 +263,28 @@ describe("recording work given to boards and done on their own page (e2e)", () =
       "a board not linked to an account records nothing",
     );
     assert.deepEqual([preview.body.given, preview.body.replaced, preview.body.skipped], [1, 0, 3]);
-    // Other suites may add phrases while this one runs: the sums must hold whatever the count.
-    assert.ok(preview.body.phrases >= 2);
+    assert.deepEqual([preview.body.phrases, preview.body.wake, preview.body.commands], [2, 1, 1], "the phrases asked for and no others");
     assert.deepEqual(
       [(preview.body.styles as string[]).length, preview.body.takes, preview.body.perPerson],
       [2, 1, preview.body.phrases * 2],
       "every phrase in two styles, one take each",
     );
-    assert.equal(preview.body.wake + preview.body.commands, preview.body.phrases);
     assert.equal(plans().length, 0, "a preview gives nothing");
-    const chosen = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, styles: ["HIGH_PITCH", "NEAR"], takes: 2 });
+    const strange = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], phraseIds: [...phraseIds, randomUUID()], dryRun: true });
+    assert.deepEqual([strange.status, strange.body.fields], [400, ["phraseIds"]], "a phrase nobody has is no work");
+    const chosen = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], phraseIds, dryRun: true, styles: ["HIGH_PITCH", "NEAR"], takes: 2 });
     assert.deepEqual(
       [chosen.body.styles, chosen.body.takes, chosen.body.perPerson, chosen.body.perPersonSeconds],
       [["HIGH_PITCH", "NEAR"], 2, chosen.body.phrases * 4, chosen.body.phrases * 40],
       "the styles and takes picked: every phrase × two styles × two takes, ten seconds a take",
     );
-    assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, styles: ["SHOUT"] })).status, 400);
-    const bare = await as("engineer").post("/api/recording/work").send({ deviceIds: [], dryRun: true });
-    assert.deepEqual([bare.status, bare.body.phrases >= 2, bare.body.given], [200, true, 0], "what each person reads shows before any board is picked");
-    const nothing = await as("engineer").post("/api/recording/work").send({ deviceIds: [] });
+    assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [board], phraseIds, dryRun: true, styles: ["SHOUT"] })).status, 400);
+    const bare = await as("engineer").post("/api/recording/work").send({ deviceIds: [], phraseIds: [], dryRun: true });
+    assert.deepEqual([bare.status, bare.body.styles, bare.body.takes, bare.body.perPerson], [200, preview.body.styles, 1, 0], "the usual styles and takes show before anything is picked");
+    const nothing = await as("engineer").post("/api/recording/work").send({ deviceIds: [], phraseIds });
     assert.deepEqual([nothing.status, nothing.body.message, nothing.body.fields], [400, "VALIDATION_FAILED", ["deviceIds"]], "no board, nothing to give");
+    const silent = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], phraseIds: [] });
+    assert.deepEqual([silent.status, silent.body.fields], [400, ["phraseIds"]], "no phrase, nothing to give");
     const recording = await as("engineer").get(`/api/devices?recording=true&search=${run}`);
     assert.equal(recording.status, 200, recording.text);
     assert.deepEqual(
@@ -293,9 +292,9 @@ describe("recording work given to boards and done on their own page (e2e)", () =
       [board, boardFull, boardLone].sort(),
       "only boards whose page records",
     );
-    assert.equal((await as("owner").post("/api/recording/work").send({ deviceIds: [board] })).status, 403, "an owner gives no work");
+    assert.equal((await as("owner").post("/api/recording/work").send({ deviceIds: [board], phraseIds })).status, 403, "an owner gives no work");
 
-    const given = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, boardFull, boardLone] });
+    const given = await as("engineer").post("/api/recording/work").send({ deviceIds: [board, boardB, boardFull, boardLone], phraseIds });
     assert.equal(given.status, 200, given.text);
     assert.equal(given.body.given, 2);
     const plan = plans().at(-1);
@@ -564,17 +563,17 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal((detail.body.recorders as unknown[]).length, held.work.people);
     assert.deepEqual(detail.body.verdicts, { accepted: 0, rejected: 1, review: 0, checking: 0 }, "the sample turned down counts as one to record again");
 
-    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, phrases: "WAKE" });
+    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], dryRun: true, phraseIds: [wakeId] });
     assert.deepEqual((preview.body.boards as { replaces: boolean; people: number }[]).map((one) => one.replaces), [true], "the board's open work will be replaced");
     const ready = (preview.body.boards as { people: number }[])[0]?.people ?? 0;
-    const replaced = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], phrases: "WAKE" });
+    const replaced = await as("engineer").post("/api/recording/work").send({ deviceIds: [board], phraseIds: [wakeId] });
     assert.equal(replaced.status, 200, replaced.text);
     assert.equal((await db.boardWork.findUniqueOrThrow({ where: { id: held.work.id } })).closedAt !== null, true, "the last work closed");
     const now = (await listed("engineer")).body as Listed;
     assert.ok(now.work && now.work.id !== held.work.id);
     assert.equal(now.work.people, ready, "everyone on the board with a valid consent has a part of the new work");
     const wakeWork = await db.boardWork.findFirstOrThrow({ where: { deviceId: board, closedAt: null } });
-    assert.ok(wakeWork.phraseIds.includes(phraseIds[0] ?? "") && !wakeWork.phraseIds.includes(phraseIds[1] ?? ""), "wake words only");
+    assert.deepEqual(wakeWork.phraseIds, [wakeId], "the one phrase asked for");
     assert.deepEqual(plans().at(-1)?.work, { phrases: wakeWork.phraseIds.length, styles: 2, takes: 1 });
 
     const back = await db.speaker.findUniqueOrThrow({ where: { id: speakers[0]?.id } });
@@ -615,7 +614,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal(hoa.state, "ADDED", "people are added with or without work");
     assert.equal(await db.recordingSession.count({ where: { deviceId: board, speaker: { code: hoa.code }, closedAt: null } }), 0, "no work, no part");
 
-    assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [board] })).status, 200);
+    assert.equal((await as("engineer").post("/api/recording/work").send({ deviceIds: [board], phraseIds })).status, 200);
     assert.equal((await as("engineer").patch(`/api/devices/${board}`).send({ ownerId: users.other.id })).status, 200);
     const cleared = (await listed("engineer")).body as Listed;
     assert.deepEqual([cleared.work, cleared.people], [null, []], "the hand-over closed the work and cleared the list");
@@ -623,7 +622,6 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   });
 
   it("ties each look-alike to one wake word, refusing one without it, one tied to a command, and the removal of a word that has some", async () => {
-    const wakeId = phraseIds[0] ?? "";
     const bare = await as("engineer").post("/api/phrases").send({ text: `gừng ơi ${run}`, kind: "WAKE_NEAR" });
     assert.deepEqual([bare.status, bare.body.message], [400, "PHRASE_WAKE_REQUIRED"]);
     const onCommand = await as("engineer").post("/api/phrases").send({ text: `gừng ơi ${run}`, kind: "WAKE_NEAR", wakeId: phraseIds[1] });
@@ -659,26 +657,25 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     const other = await as("engineer").post("/api/phrases").send({ text: `chào board ${run}`, kind: "WAKE" });
     assert.equal(other.status, 200, other.text);
     phraseIds.push(other.body.id as string);
-    const alone = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true, phrases: "WAKE", wakeIds: [other.body.id] });
+    const alone = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true, phraseIds: [other.body.id] });
+    assert.deepEqual([alone.body.wake, alone.body.near], [1, 0], "a new word alone brings none of the other word's look-alikes");
+    const offered = (await as("engineer").get("/api/phrases/choices")).body.wakes as { id: string; near: number }[];
     assert.deepEqual(
-      [alone.body.wake, alone.body.near, alone.body.examples.wakeWithoutNear],
-      [1, 0, [`chào board ${run}`]],
-      "a new word alone brings none of the other word's look-alikes, and the page is told it has none",
+      [wakeId, other.body.id as string].map((id) => offered.find((one) => one.id === id)?.near),
+      [3, 0],
+      "the choices say which word has none",
     );
-    await db.phrase.update({ where: { id: other.body.id as string }, data: { active: false } });
 
-    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true });
+    const both = [wakeId, commandId];
+    const preview = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true, phraseIds: both });
     assert.equal(preview.status, 200, preview.text);
-    assert.deepEqual(
-      [preview.body.near, preview.body.perPerson, preview.body.examples.near, preview.body.examples.wakeWithoutNear],
-      [3, preview.body.phrases * 2 + 3, texts, []],
-      "every phrase in two styles, then each look-alike of its word once",
-    );
-    assert.equal(preview.body.wake + preview.body.commands, preview.body.phrases, "look-alikes are no phrase of their own");
-    const commands = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true, phrases: "COMMAND" });
-    assert.deepEqual([commands.body.near, commands.body.perPerson], [0, commands.body.commands * 2], "no wake word, no look-alikes");
+    assert.deepEqual([preview.body.near, preview.body.perPerson], [3, 2 * 2 + 3], "every phrase in two styles, then each look-alike of its word once");
+    const named = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true, phraseIds: [near[0]?.id] });
+    assert.equal(named.status, 400, "a look-alike goes with its word, never by itself");
+    const commands = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], dryRun: true, phraseIds: [commandId] });
+    assert.deepEqual([commands.body.near, commands.body.perPerson], [0, 2], "no wake word, no look-alikes");
 
-    const given = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull] });
+    const given = await as("engineer").post("/api/recording/work").send({ deviceIds: [boardFull], phraseIds: both });
     assert.equal(given.status, 200, given.text);
     const plan = sent.filter((one) => one.topic === "sample_plan" && one.deviceId === boardFull).at(-1)?.payload as SamplePlanPayload | undefined;
     assert.deepEqual(plan?.work, { phrases: preview.body.phrases, styles: 2, takes: 1, near: 3 }, "the board's page counts the look-alikes");

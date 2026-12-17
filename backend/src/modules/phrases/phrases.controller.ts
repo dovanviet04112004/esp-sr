@@ -8,11 +8,11 @@ import { CurrentViewer, type Viewer } from "../../common/decorators/viewer.decor
 import { BatchView, eachOf, IdsDto, IdsStateDto } from "../../common/dto/batch.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import {
+  AddedPhrasesView,
   CreateManyPhrasesDto,
   CreatePhraseDto,
-  ImportedPhrasesView,
-  ImportPhrasesDto,
   ListPhrasesDto,
+  PhraseChoicesView,
   PhraseCountsView,
   PhrasePageView,
   PhraseView,
@@ -30,7 +30,7 @@ export class PhrasesController {
   constructor(private readonly phrases: PhrasesService) {}
 
   @Get()
-  @ApiOperation({ summary: "Các câu cần dạy theo trang: tìm theo chữ và mã lệnh, lọc theo loại, còn dùng và câu đánh thức", description: "Mỗi câu kèm số mẫu đã thu và số mẫu được nhận; câu WAKE_NEAR kèm câu đánh thức của nó, câu WAKE kèm số câu gần giống móc vào nó." })
+  @ApiOperation({ summary: "Các câu để thu theo trang: tìm theo chữ và mã lệnh, lọc theo loại, bộ lệnh, còn dùng và câu đánh thức", description: "Câu lệnh tự có ở đây theo các bộ lệnh và loại việc (KẾ HOẠCH §10.7). Mỗi câu kèm số mẫu đã thu và số mẫu được nhận; câu lệnh kèm các bộ có nó, câu WAKE_NEAR kèm câu đánh thức của nó, câu WAKE kèm số câu gần giống đang dùng." })
   @ApiOkResponse({ type: PhrasePageView, description: "Một trang câu và tổng số" })
   @ApiErrors(HttpStatus.BAD_REQUEST)
   list(@Query() query: ListPhrasesDto): Promise<Page<PhraseView>> {
@@ -38,33 +38,30 @@ export class PhrasesController {
   }
 
   @Get("counts")
-  @ApiOperation({ summary: "Số câu theo loại và theo còn dùng, cho bộ lọc" })
+  @ApiOperation({ summary: "Số câu cần thu, và số câu của từng bộ lệnh, cho bộ lọc" })
   @ApiOkResponse({ type: PhraseCountsView, description: "Số đếm trên mọi câu" })
   counts(): Promise<PhraseCountsView> {
     return this.phrases.counts();
   }
 
+  @Get("choices")
+  @ApiOperation({
+    summary: "Mọi câu chọn được khi giao thu: các từ đánh thức, rồi câu của từng bộ lệnh",
+    description: "Cho trang Giao thu (KẾ HOẠCH §10.7). Câu có ở hai bộ mang cùng một mã, nên chọn ở đâu cũng là một câu.",
+  })
+  @ApiOkResponse({ type: PhraseChoicesView, description: "Cây câu để chọn" })
+  choices(): Promise<PhraseChoicesView> {
+    return this.phrases.choices();
+  }
+
   @Post()
   @AuditedInService()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Thêm một câu cần dạy", description: "Hai câu cùng loại không trùng chữ: trùng thì PHRASE_TAKEN. Câu WAKE_NEAR phải kèm wakeId của một câu WAKE: thiếu thì PHRASE_WAKE_REQUIRED, không phải câu WAKE thì PHRASE_WAKE_INVALID; loại khác kèm wakeId thì VALIDATION_FAILED. Một dòng kiểm toán phrase.create." })
+  @ApiOperation({ summary: "Thêm một câu để thu", description: "Từ đánh thức và câu gần giống thêm ở đây; câu lệnh thì thêm vào bộ lệnh, câu tự có theo. Hai câu cùng loại không trùng chữ: trùng thì PHRASE_TAKEN. Câu WAKE_NEAR phải kèm wakeId của một câu WAKE: thiếu thì PHRASE_WAKE_REQUIRED, không phải câu WAKE thì PHRASE_WAKE_INVALID; loại khác kèm wakeId thì VALIDATION_FAILED. Một dòng kiểm toán phrase.create." })
   @ApiOkResponse({ type: PhraseView, description: "Câu vừa thêm" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)
   create(@Body() body: CreatePhraseDto, @CurrentViewer() viewer: Viewer): Promise<PhraseView> {
     return this.phrases.create(body, viewer);
-  }
-
-  @Post("import")
-  @AuditedInService()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: "Lấy mọi lệnh của một bộ lệnh làm câu lệnh",
-    description: "Câu đã có cùng chữ thì giữ nguyên. Một dòng kiểm toán phrase.import trên bộ lệnh.",
-  })
-  @ApiOkResponse({ type: ImportedPhrasesView, description: "Số câu thêm mới và số câu đã có" })
-  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
-  importSet(@Body() body: ImportPhrasesDto, @CurrentViewer() viewer: Viewer): Promise<ImportedPhrasesView> {
-    return this.phrases.importSet(body, viewer);
   }
 
   @Patch(":id")
@@ -84,7 +81,7 @@ export class PhrasesController {
   @ApiParam(PHRASE_PARAM)
   @AuditedInService()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: "Xoá một câu chưa có mẫu nào", description: "Câu đã có mẫu thì PHRASE_HAS_SAMPLES: tắt nó thay vì xoá. Câu đánh thức còn câu gần giống móc vào thì PHRASE_HAS_NEAR." })
+  @ApiOperation({ summary: "Xoá một câu chưa có mẫu nào", description: "Câu đã có mẫu thì PHRASE_HAS_SAMPLES: tắt nó thay vì xoá. Câu đánh thức còn câu gần giống móc vào thì PHRASE_HAS_NEAR. Câu lệnh còn trong một bộ thì PHRASE_IN_SET: bỏ nó ở bộ." })
   @ApiNoContentResponse({ description: "Đã xoá" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
   remove(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<void> {
@@ -98,9 +95,9 @@ export class PhrasesController {
     summary: "Thêm nhiều câu cùng loại một lần",
     description: "Mỗi dòng của texts là một câu; câu đã có cùng chữ và loại thì giữ nguyên. Lô WAKE_NEAR kèm wakeId của câu đánh thức chung, kiểm như khi thêm một câu. Một dòng kiểm toán phrase.create mỗi câu mới. Tối đa 500 mã một lô; mã bị từ chối nằm trong skipped kèm mã lý do (KẾ HOẠCH §10.12).",
   })
-  @ApiOkResponse({ type: ImportedPhrasesView, description: "Số câu thêm mới, số câu đã có" })
+  @ApiOkResponse({ type: AddedPhrasesView, description: "Số câu thêm mới, số câu đã có" })
   @ApiErrors(HttpStatus.BAD_REQUEST)
-  many(@Body() body: CreateManyPhrasesDto, @CurrentViewer() viewer: Viewer): Promise<ImportedPhrasesView> {
+  many(@Body() body: CreateManyPhrasesDto, @CurrentViewer() viewer: Viewer): Promise<AddedPhrasesView> {
     return this.phrases.createMany(body, viewer);
   }
 

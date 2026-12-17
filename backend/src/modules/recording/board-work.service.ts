@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OnEvent } from "@nestjs/event-emitter";
-import { Prisma, type BoardTake, type BoardWork, type PhraseKind, type SampleStyle, type Speaker } from "@prisma/client";
+import { Prisma, type BoardTake, type BoardWork, type SampleStyle, type Speaker } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
@@ -44,13 +44,11 @@ import type {
   RecorderView,
   WorkDetailView,
   WorkPersonView,
-  WorkPhrases,
   WorkView,
 } from "./dto/recording.dto.js";
 import { slotKey, slotsOf, type Slot } from "./slots.js";
 import { readWav, type WavFacts } from "./wav.js";
 
-const EXAMPLES = 3;
 // A take with its pause around it, for the minutes Giao thu says a person spends.
 const SECONDS_PER_TAKE = 10;
 // sample_plan.schema.json's bounds: people, items in all, items each, characters of a phrase and of a name.
@@ -146,9 +144,9 @@ export class BoardWorkService {
     if (body.deviceIds.length === 0 && !body.dryRun) {
       throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["deviceIds"] });
     }
-    const phrases = await this.phrasesOf(body.phrases ?? "ALL", body.wakeIds);
-    if (phrases.length === 0) {
-      throw new ConflictException("PHRASES_NONE");
+    const phrases = await this.phrasesOf(body.phraseIds);
+    if (phrases.length === 0 && !body.dryRun) {
+      throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["phraseIds"] });
     }
     // Look-alikes ride along with their own wake word only: the wake learns to refuse them (KEHOACH 10.7).
     const wakeIds = phrases.filter((one) => one.kind === "WAKE").map((one) => one.id);
@@ -207,12 +205,6 @@ export class BoardWorkService {
       takes: spec.takes,
       perPerson,
       perPersonSeconds: perPerson * SECONDS_PER_TAKE,
-      examples: {
-        wake: wake.slice(0, EXAMPLES).map((one) => one.text),
-        commands: commands.slice(0, EXAMPLES).map((one) => one.text),
-        near: near.slice(0, EXAMPLES).map((one) => one.text),
-        wakeWithoutNear: wake.filter((one) => !near.some((held) => held.wakeId === one.id)).map((one) => one.text),
-      },
       boards,
       given: given.length,
       replaced: given.filter((one) => one.replaces).length,
@@ -742,11 +734,13 @@ export class BoardWorkService {
     return 0;
   }
 
-  // wakeIds narrows the wake words of a work to those named; commands stay as pick has them.
-  private async phrasesOf(pick: WorkPhrases, wakeIds?: string[]) {
-    const kinds: PhraseKind[] = pick === "WAKE" || pick === "COMMAND" ? [pick] : ["WAKE", "COMMAND"];
-    const chosen = wakeIds && wakeIds.length > 0 ? { OR: [{ kind: { not: "WAKE" as const } }, { id: { in: wakeIds } }] } : {};
-    return this.db.phrase.findMany({ where: { active: true, kind: { in: kinds }, ...chosen }, orderBy: [{ kind: "asc" }, { text: "asc" }] });
+  // Look-alikes are never named: they come with their wake word.
+  private async phrasesOf(ids: string[]) {
+    const rows = await this.db.phrase.findMany({ where: { id: { in: ids }, kind: { in: ["WAKE", "COMMAND"] } }, orderBy: [{ kind: "asc" }, { text: "asc" }] });
+    if (rows.length !== ids.length) {
+      throw new BadRequestException({ message: "VALIDATION_FAILED", fields: ["phraseIds"] });
+    }
+    return rows;
   }
 
   // Each board's recorders who may record today, in the order they joined it.

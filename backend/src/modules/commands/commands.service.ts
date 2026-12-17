@@ -24,6 +24,7 @@ import { AuditService, trail } from "../audit/audit.service.js";
 import { DevicesService } from "../devices/devices.service.js";
 import { featuresOf } from "../devices/features.js";
 import { MqttService } from "../mqtt/mqtt.service.js";
+import { PhrasesService } from "../phrases/phrases.service.js";
 import { VOICE_READY, VoicesService } from "../voices/voices.service.js";
 import { lacks, nextVersion, repeatedFields, setStateOf } from "./command-rules.js";
 import type {
@@ -94,6 +95,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
     private readonly devices: DevicesService,
     private readonly activities: ActivitiesService,
     private readonly voices: VoicesService,
+    private readonly phrases: PhrasesService,
     private readonly audit: AuditService,
   ) {}
 
@@ -208,6 +210,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
         },
       }),
     );
+    await this.phrases.follow();
     await this.audit.record({
       actorId: viewer.userId,
       action: AUDIT_ACTIONS.COMMAND_SET_CREATE,
@@ -235,6 +238,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
         return tx.commandSet.update({ where: { id }, data: { ...patch, updatedAt: new Date() } });
       }),
     );
+    await this.phrases.follow();
     await this.audit.record({
       actorId: viewer.userId,
       action: AUDIT_ACTIONS.COMMAND_SET_UPDATE,

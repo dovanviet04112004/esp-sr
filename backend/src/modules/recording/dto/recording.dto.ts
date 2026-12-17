@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { RecordingSource, SampleStyle, SpeakerGender, SpeakerRegion } from "@prisma/client";
 import { Transform, Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from "class-validator";
 
 import { OffsetPageDto } from "../../../common/dto/pagination.dto.js";
 import { BATCH_MAX, DEVICE_ID } from "../../devices/dto/device.dto.js";
@@ -176,10 +176,6 @@ export class SessionPageView {
   total!: number;
 }
 
-// Which phrases the work takes: every active one, or those of one kind.
-export const WORK_PHRASES = ["ALL", "WAKE", "COMMAND"] as const;
-export type WorkPhrases = (typeof WORK_PHRASES)[number];
-
 export class GiveWorkDto extends SessionStylesDto {
   @ApiProperty({
     type: [String],
@@ -192,22 +188,18 @@ export class GiveWorkDto extends SessionStylesDto {
   @Matches(DEVICE_ID, { each: true })
   deviceIds!: string[];
 
-  @ApiPropertyOptional({ enum: WORK_PHRASES, description: "Câu của việc thu: mọi câu còn dùng, chỉ câu đánh thức, hay chỉ câu lệnh", example: "ALL" })
-  @IsOptional()
-  @IsIn(WORK_PHRASES)
-  phrases?: WorkPhrases;
-
-  @ApiPropertyOptional({
+  @ApiProperty({
     type: [String],
-    description: "Chỉ những câu đánh thức đang dùng này, mỗi câu kèm các câu gần giống của nó; trống: mọi câu đánh thức đang dùng. Câu không phải câu WAKE đang dùng thì PHRASES_NONE khi không còn câu nào",
+    description:
+      "Đúng các câu phải đọc, từ đánh thức và câu lệnh, từ GET /phrases/choices; mã lạ hay câu gần giống thì VALIDATION_FAILED. Câu gần giống của các từ " +
+      "đánh thức đã chọn tự đi cùng. Trống chỉ khi dryRun, để lấy kiểu đọc và số lần mặc định",
     example: ["4b1c2d3e-5f60-4718-9a2b-3c4d5e6f7a8b"],
   })
-  @IsOptional()
   @IsArray()
   @ArrayMaxSize(BATCH_MAX)
   @ArrayUnique()
   @IsUUID("all", { each: true })
-  wakeIds?: string[];
+  phraseIds!: string[];
 
   @ApiPropertyOptional({ description: "true: chỉ xem trước board nào nhận, board nào bị thay việc, board nào bị bỏ; không giao gì", example: true })
   @IsOptional()
@@ -231,20 +223,6 @@ export class GivenBoardView {
 
   @ApiProperty({ description: "Số người đã ghi tên trên board, còn phiếu, được mở phần việc ngay", example: 2 })
   people!: number;
-}
-
-export class WorkExamplesView {
-  @ApiProperty({ type: [String], description: "Vài câu đánh thức sẽ thu", example: ["vừng ơi", "trợ lý"] })
-  wake!: string[];
-
-  @ApiProperty({ type: [String], description: "Vài câu lệnh sẽ thu", example: ["bật đèn", "tắt quạt"] })
-  commands!: string[];
-
-  @ApiProperty({ type: [String], description: "Vài câu gần giống câu đánh thức sẽ thu, mỗi câu một lần", example: ["mừng ơi", "vừng"] })
-  near!: string[];
-
-  @ApiProperty({ type: [String], description: "Các câu đánh thức của việc chưa có câu gần giống nào: wake của từ ấy học thiếu mẫu âm khó", example: ["trợ lý"] })
-  wakeWithoutNear!: string[];
 }
 
 export class GiveWorkView {
@@ -274,9 +252,6 @@ export class GiveWorkView {
 
   @ApiProperty({ description: "Số giây chừng chừng mỗi người bỏ ra, 10 giây một lần thu", example: 2600 })
   perPersonSeconds!: number;
-
-  @ApiProperty({ type: WorkExamplesView, description: "Vài câu ví dụ mỗi loại" })
-  examples!: WorkExamplesView;
 
   @ApiProperty({ type: [GivenBoardView], description: "Từng board đã chọn, theo thứ tự đã chọn" })
   boards!: GivenBoardView[];

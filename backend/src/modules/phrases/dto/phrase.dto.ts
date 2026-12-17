@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { PhraseKind } from "@prisma/client";
+import { CommandSetKind, PhraseKind } from "@prisma/client";
 import { Transform } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 
@@ -12,6 +12,10 @@ export const PHRASE_TEXT_MAX = 120;
 // A command id as contracts/schema/command_set.schema.json allows one.
 export const COMMAND_ID = /^[a-z0-9_]{1,32}$/;
 const ID_EXAMPLE = "4b1c2d3e-5f60-4718-9a2b-3c4d5e6f7a8b";
+
+/** The setId that asks for the commands no set has any more. */
+export const NO_SET = "none";
+const SET_FILTER = /^(none|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
 export const PHRASE_SORTS = ["text", "fewest"] as const;
 export type PhraseSort = (typeof PHRASE_SORTS)[number];
@@ -46,6 +50,11 @@ export class ListPhrasesDto extends OffsetPageDto {
   @IsOptional()
   @IsUUID()
   wakeId?: string;
+
+  @ApiPropertyOptional({ description: "Chỉ câu lệnh của bộ lệnh này; none: câu lệnh không bộ nào dùng", example: "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b" })
+  @IsOptional()
+  @Matches(SET_FILTER)
+  setId?: string;
 }
 
 export class CreatePhraseDto {
@@ -115,18 +124,20 @@ export class CreateManyPhrasesDto {
   wakeId?: string;
 }
 
-export class ImportPhrasesDto {
-  @ApiProperty({ format: "uuid", description: "Mã bộ lệnh lấy câu lệnh từ đó", example: ID_EXAMPLE })
-  @IsUUID()
-  commandSetId!: string;
-}
-
 export class PhraseWakeView {
   @ApiProperty({ format: "uuid", description: "Mã câu đánh thức", example: ID_EXAMPLE })
   id!: string;
 
   @ApiProperty({ description: "Chữ của câu đánh thức", example: "vừng ơi" })
   text!: string;
+}
+
+export class PhraseSetView {
+  @ApiProperty({ format: "uuid", description: "Mã bộ lệnh", example: "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b" })
+  id!: string;
+
+  @ApiProperty({ description: "Tên bộ lệnh", example: "Nhật ký" })
+  name!: string;
 }
 
 export class PhraseView {
@@ -145,8 +156,11 @@ export class PhraseView {
   @ApiPropertyOptional({ type: () => PhraseWakeView, nullable: true, description: "Câu đánh thức mà câu WAKE_NEAR gần giống; trống với loại khác" })
   wake!: PhraseWakeView | null;
 
-  @ApiProperty({ description: "Với câu WAKE: số câu gần giống móc vào nó; loại khác là 0", example: 17 })
+  @ApiProperty({ description: "Với câu WAKE: số câu gần giống đang dùng của nó; loại khác là 0", example: 17 })
   near!: number;
+
+  @ApiProperty({ type: [PhraseSetView], description: "Với câu COMMAND: các bộ lệnh mà board nghe câu này; trống là không bộ nào dùng" })
+  sets!: PhraseSetView[];
 
   @ApiProperty({ description: "Câu còn được nhắc trong phiên thu mới", example: true })
   active!: boolean;
@@ -169,27 +183,59 @@ export class PhrasePageView {
   total!: number;
 }
 
-export class PhraseCountsView {
-  @ApiProperty({ description: "Mọi câu", example: 14 })
-  all!: number;
-
-  @ApiProperty({ description: "Câu đánh thức", example: 2 })
-  WAKE!: number;
-
-  @ApiProperty({ description: "Câu gần giống câu đánh thức, mẫu âm của wake", example: 18 })
-  WAKE_NEAR!: number;
-
-  @ApiProperty({ description: "Câu lệnh", example: 12 })
-  COMMAND!: number;
-
-  @ApiProperty({ description: "Câu còn dùng", example: 13 })
-  active!: number;
-
-  @ApiProperty({ description: "Câu đã tắt", example: 1 })
-  inactive!: number;
+export class PhraseSetCountView extends PhraseSetView {
+  @ApiProperty({ description: "Số câu board nghe khi dùng bộ này", example: 11 })
+  count!: number;
 }
 
-export class ImportedPhrasesView {
+export class PhraseCountsView {
+  @ApiProperty({ description: "Số câu cần thu: từ đánh thức đang dùng và câu lệnh của mọi bộ", example: 41 })
+  toRecord!: number;
+
+  @ApiProperty({ description: "Số từ đánh thức đang dùng", example: 2 })
+  wakes!: number;
+
+  @ApiProperty({ description: "Số câu lệnh nằm trong ít nhất một bộ", example: 39 })
+  commands!: number;
+
+  @ApiProperty({ description: "Số câu lệnh không bộ nào dùng nữa", example: 0 })
+  unused!: number;
+
+  @ApiProperty({ type: [PhraseSetCountView], description: "Số câu của từng bộ, theo tên bộ" })
+  sets!: PhraseSetCountView[];
+}
+
+export class PhraseChoiceView {
+  @ApiProperty({ format: "uuid", description: "Mã câu", example: ID_EXAMPLE })
+  id!: string;
+
+  @ApiProperty({ description: "Chữ của câu", example: "bón phân" })
+  text!: string;
+
+  @ApiProperty({ description: "Với từ đánh thức: số câu gần giống đang dùng, tự đi cùng việc thu có nó; câu lệnh là 0", example: 17 })
+  near!: number;
+
+  @ApiProperty({ description: "Số mẫu được nhận của câu", example: 9 })
+  accepted!: number;
+}
+
+export class PhraseChoiceSetView extends PhraseSetView {
+  @ApiProperty({ enum: CommandSetKind, enumName: "CommandSetKind", description: "COMMANDS: lệnh làm ngay; ACTIVITIES: loại việc", example: "ACTIVITIES" })
+  kind!: CommandSetKind;
+
+  @ApiProperty({ type: [PhraseChoiceView], description: "Các câu board nghe khi dùng bộ này, theo thứ tự của bộ; câu ở hai bộ mang cùng mã" })
+  phrases!: PhraseChoiceView[];
+}
+
+export class PhraseChoicesView {
+  @ApiProperty({ type: [PhraseChoiceView], description: "Các từ đánh thức đang dùng" })
+  wakes!: PhraseChoiceView[];
+
+  @ApiProperty({ type: [PhraseChoiceSetView], description: "Các bộ lệnh, theo tên" })
+  sets!: PhraseChoiceSetView[];
+}
+
+export class AddedPhrasesView {
   @ApiProperty({ description: "Số câu mới thêm", example: 8 })
   added!: number;
 

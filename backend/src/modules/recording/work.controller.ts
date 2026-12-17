@@ -37,10 +37,10 @@ export class WorkController {
   @ApiOperation({
     summary: "Giao một việc thu cho nhiều board cùng lúc",
     description:
-      "Mỗi board nhận một việc: các câu (mọi câu còn dùng, chỉ câu đánh thức hay chỉ câu lệnh), kiểu đọc và số lần; việc cũ chưa xong " +
+      "Mỗi board nhận một việc: đúng các câu đã chọn cùng câu gần giống của các từ đánh thức trong đó, kiểu đọc và số lần; việc cũ chưa xong " +
       "của board đóng, mẫu đã thu vẫn giữ. Người đã ghi tên trên board và còn phiếu được mở phần việc ngay; người mới tự ghi tên trên " +
       "trang của board (KẾ HOẠCH §10.7). Board không có trong sổ bị bỏ (DEVICE_NOT_FOUND), loại board không có trang thu mẫu bị bỏ " +
-      "(BOARD_NO_PAGE). dryRun chỉ xem trước. Không câu nào còn dùng thì PHRASES_NONE. Chủ mỗi board được báo. Một dòng kiểm toán " +
+      "(BOARD_NO_PAGE), board chưa có chủ bị bỏ (BOARD_NO_OWNER). dryRun chỉ xem trước. Chủ mỗi board được báo. Một dòng kiểm toán " +
       "work.give.",
   })
   @ApiOkResponse({ type: GiveWorkView, description: "Mỗi người đọc bao nhiêu, board nào nhận, board nào bị thay việc, board nào bị bỏ" })

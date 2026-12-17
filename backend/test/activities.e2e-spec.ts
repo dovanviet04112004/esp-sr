@@ -476,7 +476,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
 
     it("sends kinds of work alone, the contract's way, with the clips made, and skips a board that cannot guide", async () => {
       const res = await send([boards.mine, boards.deaf, boards.waiting]);
-      assert.deepEqual(res.body, { sent: [boards.mine], skipped: [{ deviceId: boards.deaf, reason: "FEATURE_MISSING" }] });
+      assert.deepEqual(res.body, { sent: [boards.mine], waiting: [], skipped: [{ deviceId: boards.deaf, reason: "FEATURE_MISSING" }] });
       assert.deepEqual(commandsTo(boards.mine), [], "the set of work alone decides what the board listens for");
       const [set] = setsTo(boards.mine);
       assert.equal(activitySetSchema.safeParse(set).success, true);
@@ -537,6 +537,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal(fruit.status, 200, fruit.text);
       const res = await as("engineer").post(`/api/command-sets/${setId}/check`).send({ deviceIds: [boards.mine, boards.others, boards.deaf] });
       assert.ok(res.body.waiting > 0, "its new lines have no clip yet");
+      assert.deepEqual([res.body.failed, res.body.voiceOn], [[], true]);
       const rows = new Map((res.body.rows as { deviceId: string }[]).map((one) => [one.deviceId, one as Record<string, unknown>]));
       assert.deepEqual(rows.get(boards.mine)?.unknown, []);
       assert.equal(rows.get(boards.mine)?.release, null);
@@ -549,7 +550,10 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
     it("judges no box where no object is asked for", async () => {
       const id = (await as("engineer").get("/api/activities")).body.rows[0].id as string;
       await as("engineer").patch(`/api/activities/${id}`).send({ actions: [{ kind: "PHOTO", checks: ["DARK", "SMALL", "CUT"] }] });
-      assert.equal((await as("engineer").get(`/api/command-sets/${setId}`)).body.behindCount, 1, "an edited work leaves its boards behind");
+      const edited = (await as("engineer").get(`/api/command-sets/${setId}`)).body;
+      assert.equal(edited.behindCount, 1, "an edited work leaves its boards behind");
+      assert.deepEqual(edited.devices.map((one: { deviceId: string; state: string }) => [one.deviceId, one.state]), [[boards.mine, "BEHIND"]]);
+      await speakAll();
       await send([boards.mine]);
       const set = setsTo(boards.mine).at(-1) as ActivitySetPayload;
       assert.equal(set.activities[0].actions[0].checks, BIT.DARK);
@@ -558,12 +562,14 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.ok(set.version > setsTo(boards.mine)[0].version);
     });
 
-    it("teaches what it listens for: the phrases of a set go to recording with the words said within a work", async () => {
-      const res = await as("engineer").post("/api/phrases/import").send({ commandSetId: setId });
-      assert.equal(res.status, 200, res.text);
+    it("teaches what it listens for: the phrases of a set are there to record, with the words said within a work", async () => {
+      const choices = (await as("engineer").get("/api/phrases/choices")).body.sets as { id: string; kind: string; phrases: { id: string; text: string }[] }[];
+      const [work, home] = [setId, homeId].map((id) => choices.find((one) => one.id === id));
       for (const text of ["bón phân", "chụp lại", "bỏ qua", "dừng lại"]) {
-        assert.ok(await db.phrase.findFirst({ where: { kind: "COMMAND", text } }), text);
+        assert.ok(work?.phrases.some((one) => one.text === text), text);
       }
+      assert.deepEqual([work?.kind, home?.kind], ["ACTIVITIES", "COMMANDS"]);
+      assert.ok(home?.phrases.some((one) => one.text === "bật đèn") && !home.phrases.some((one) => one.text === "bỏ qua"));
     });
 
     it("shows a board's refusal until the next send", async () => {
@@ -575,25 +581,66 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal((await as("engineer").get(`/api/devices/${boards.mine}/activities`)).body.refusal, null);
     });
 
-    it("sends the set again by itself once its last clip is made, only where the rules have not changed since", async () => {
+    // What a send waits for goes out behind the container's back, after the answer to its last clip.
+    const until = async (done: () => boolean): Promise<void> => {
+      for (let left = 40; left > 0 && !done(); left -= 1) {
+        await sleep(50);
+      }
+      assert.ok(done());
+    };
+    const stateOf = async (deviceId: string): Promise<string> => (await as("engineer").get(`/api/devices/${deviceId}`)).body.setState as string;
+
+    it("holds a send until the last line of the set is spoken, then sends it whole and once", async () => {
       const id = (await as("engineer").get("/api/activities")).body.rows[0].id as string;
       await send([boards.others]);
       const stale = setsTo(boards.others).length;
+      const before = setsTo(boards.mine).length;
       await as("engineer")
         .patch(`/api/activities/${id}`)
         .send({ actions: [{ ...photo, skipAfter: 0 }, { kind: "NOTE" }], sayOpen: "vào việc bón phân" });
-      await send([boards.mine]);
-      const bare = setsTo(boards.mine).at(-1) as ActivitySetPayload;
-      assert.equal(bare.activities[0].openClip, undefined, "nobody has spoken the new line yet");
-      const before = setsTo(boards.mine).length;
+      assert.deepEqual((await send([boards.mine])).body, { sent: [], waiting: [boards.mine], skipped: [] });
+      assert.equal(setsTo(boards.mine).length, before, "a set with a line nobody has spoken reaches no board");
+      assert.equal(await stateOf(boards.mine), "VOICING");
+      assert.equal((await as("engineer").get(`/api/command-sets/${setId}`)).body.behindCount, 1, "the board that waits for a person, not the one on its way");
       assert.ok((await speakAll()).includes("Vào việc bón phân."));
-      // The set goes out behind the container's back, after the answer to its last clip.
-      for (let left = 40; left > 0 && setsTo(boards.mine).length === before; left -= 1) {
-        await sleep(50);
-      }
-      assert.equal(setsTo(boards.mine).length, before + 1, "once, when the last line was done");
-      assert.match((setsTo(boards.mine).at(-1) as ActivitySetPayload).activities[0].openClip ?? "", /^[0-9a-f]{8}$/);
+      await until(() => setsTo(boards.mine).length > before);
+      assert.equal(setsTo(boards.mine).length, before + 1);
+      const set = setsTo(boards.mine).at(-1) as ActivitySetPayload;
+      assert.match(set.activities[0].openClip ?? "", /^[0-9a-f]{8}$/);
+      assert.equal(await stateOf(boards.mine), "SENT");
       assert.equal(setsTo(boards.others).length, stale, "a board on older rules waits for a person");
+    });
+
+    it("keeps holding for a line given up on, names it, and goes once it is worded another way", async () => {
+      const id = (await as("engineer").get("/api/activities")).body.rows[0].id as string;
+      await as("engineer").patch(`/api/activities/${id}`).send({ sayDone: "câu này máy không đọc nổi" });
+      const before = setsTo(boards.mine).length;
+      assert.deepEqual((await send([boards.mine])).body.waiting, [boards.mine]);
+      for (let tries = 0; tries < 3; tries += 1) {
+        const job = (await container().claim()).body as Job;
+        assert.equal(job.text, "Câu này máy không đọc nổi.");
+        assert.equal((await container().fail(job, "MISHEARD:câu nọ")).status, 204);
+      }
+      const check = (await as("engineer").post(`/api/command-sets/${setId}/check`).send({ deviceIds: [boards.mine] })).body;
+      assert.deepEqual([check.waiting, check.failed], [0, ["Câu này máy không đọc nổi."]]);
+      assert.equal(setsTo(boards.mine).length, before);
+      assert.equal(await stateOf(boards.mine), "VOICING");
+      await as("engineer").patch(`/api/activities/${id}`).send({ sayDone: "xong việc bón phân rồi" });
+      await speakAll();
+      await until(() => setsTo(boards.mine).length === before + 1);
+      assert.equal(await stateOf(boards.mine), "SENT");
+    });
+
+    it("sends the set again by itself when a line is read anew, only where the rules have not changed since", async () => {
+      const line = (await as("engineer").get("/api/activities")).body.rows[0].open as { text: string; voice: { id: string } };
+      const [before, stale] = [setsTo(boards.mine).length, setsTo(boards.others).length];
+      const was = (setsTo(boards.mine).at(-1) as ActivitySetPayload).activities[0].openClip;
+      assert.equal((await as("engineer").post(`/api/voices/${line.voice.id}/again`)).status, 200);
+      const job = (await container().claim()).body as Job;
+      assert.equal((await container().deliver(job, `${job.text}!!!`)).status, 204);
+      await until(() => setsTo(boards.mine).length === before + 1);
+      assert.notEqual((setsTo(boards.mine).at(-1) as ActivitySetPayload).activities[0].openClip, was);
+      assert.equal(setsTo(boards.others).length, stale);
     });
 
     it("begins an activity from the web on the owner's own board alone", async () => {
@@ -618,7 +665,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       const [answer] = await ask(boards.mine, clip);
       const header = readChunkHeader(answer.bytes);
       const data = answer.bytes.subarray(CHUNK_HEADER_BYTES);
-      const file = wavOf("Vào việc bón phân.");
+      const file = wavOf("Vào việc bón phân.!!!");
       assert.equal(header?.seq, parseInt(clip, 16));
       assert.equal(header?.count, Math.ceil(file.length / CLIP_PAYLOAD_BYTES));
       assert.equal(header?.total_bytes, file.length);
