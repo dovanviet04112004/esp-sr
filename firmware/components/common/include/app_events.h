@@ -17,6 +17,7 @@ extern "C" {
 #define APP_SPEAK_TEXT_MAX_BYTES 513
 #define APP_SPEAK_CLIP_BYTES 33      // a WAV's path on the card, 32 characters
 #define APP_SAMPLE_ID_BYTES 37       // device_cmd and capture sampleId, NUL included
+#define APP_ENTRY_CLASSES_MAX 4      // activity_set.schema.json's objects a picture
 #define APP_WIFI_SSID_BYTES 32       // 802.11's longest SSID
 #define APP_WIFI_PASSWORD_BYTES 64   // WPA2's longest key
 #define APP_SPEAKERS_MAX 8           // speaker_set.schema.json's maxItems
@@ -59,7 +60,31 @@ typedef enum {
     APP_VISION_PREVIEW,   // frames to the host until these requests stop
     APP_VISION_JOURNAL,   // a voice note, then both pictures
     APP_VISION_SAMPLE,    // a sample for the web: a note without a picture
+    APP_VISION_STEP,      // a picture of a guided entry, judged by its rule
+    APP_VISION_SAY,       // a note of a guided entry, without a picture
+    APP_VISION_CLOSE,     // a record that only ends a guided entry
 } app_vision_mode_t;
+
+typedef enum {
+    APP_ENTRY_OPEN = 0,
+    APP_ENTRY_DONE,
+    APP_ENTRY_STOPPED,
+    APP_ENTRY_TIMEOUT,
+} app_entry_end_t;
+
+// Where a capture stands in a guided journal entry, and what its picture must show (KEHOACH 3.22).
+typedef struct {
+    char activity_id[APP_EVT_ID_MAX_BYTES];
+    uint32_t version;                       // of the activity_set the entry runs
+    uint32_t started_ms;                    // uptime the entry began at: with boot, its name
+    uint8_t step;                           // the action, from 0; how many there are in a CLOSE
+    uint8_t attempt;                        // pictures asked of that action, this one included
+    uint8_t checks;                         // the quality reasons that count, as bits
+    uint8_t n_classes;                      // 0: a picture of anything
+    uint8_t classes[APP_ENTRY_CLASSES_MAX]; // detect's, any one will do
+    bool last;                              // the entry is done once this action is
+    app_entry_end_t end;                    // what a CLOSE says
+} app_entry_t;
 
 typedef enum {
     APP_NOTE_VAD = 1u << 0,  // the front end heard speech in this hop
@@ -76,12 +101,33 @@ typedef struct {
     app_vision_mode_t mode;
     uint8_t seconds;                     // a SAMPLE's longest
     char sample_id[APP_SAMPLE_ID_BYTES]; // a SAMPLE's takeId of the board's work
+    app_entry_t entry;                   // of STEP, SAY and CLOSE
 } app_vision_req_t;
+
+typedef enum {
+    APP_JOURNAL_JUDGED = 0, // the picture is taken, reasons says how it did
+    APP_JOURNAL_FAILED,     // the camera gave none, or no card for a note
+    APP_JOURNAL_NOTED,      // the note ended, kept says whether a record has it
+} app_journal_kind_t;
+
+typedef struct {
+    app_journal_kind_t kind;
+    uint32_t started_ms; // the entry it answers
+    uint8_t reasons;     // quality.schema.json's, as bits; 0 when it will do
+    bool kept;
+} app_journal_evt_t;
+
+// The voice clips a board's sets name, each once: a block of PSRAM its receiver frees (KEHOACH 3.22).
+typedef struct {
+    uint16_t count;
+    uint32_t ids[]; // a clip's eight hex digits as a number; 0 is no clip
+} app_clips_t;
 
 typedef struct {
     uint32_t seq;      // the entry's
     uint16_t max_hops; // the longest it records
     bool sample;       // ends at Dừng or max_hops, never on speech
+    bool guided;       // no beep after it, nothing kept without speech
 } app_note_req_t;
 
 typedef struct {
@@ -129,7 +175,8 @@ typedef struct {
     uint32_t boot;                         // CAPTURE: the boot and seq name the picture
     uint32_t capture_seq;
     uint32_t image_bytes;
-    bool saved; // CAPTURE: the picture reached the SD card
+    bool saved;    // CAPTURE: the picture reached the SD card
+    uint32_t clip; // COMMAND: the voice clip that answers it, 0 for a tone
 } app_event_t;
 
 typedef enum {
@@ -143,10 +190,10 @@ typedef enum {
 } app_tone_t;
 
 typedef struct {
-    app_tone_t tone;
+    app_tone_t tone;                        // alone, or in place of a clip the card lacks
     char response_id[APP_EVT_ID_MAX_BYTES]; // empty when text is set
     char text[APP_SPEAK_TEXT_MAX_BYTES];    // UTF-8, from SPEAK
-    char clip[APP_SPEAK_CLIP_BYTES];        // a WAV on the card, from the console's play
+    char clip[APP_SPEAK_CLIP_BYTES];        // a WAV on the card, played first
 } app_speak_req_t;
 
 typedef struct {

@@ -1,6 +1,6 @@
-/** MQTT to the broker of KEHOACH 7.3: retained status with an offline will, the up payloads, and parsed into
- *  their queues (KEHOACH 5.3) the command sets of down/commands, the instructions of down/cmd, the rosters
- * of down/speakers, the acks of down/ack and the update requests of down/ota.
+/** MQTT to the broker of KEHOACH 7.3: retained status with an offline will, the up payloads, and, parsed into
+ * their queues (KEHOACH 5.3), the down ones: command sets, works, clip chunks, instructions, rosters, acks
+ * and update requests.
  *  @ctx task | non-blocking once started | esp-mqtt owns its task; cJSON allocates from boot arenas or a lent
  * area
  */
@@ -22,17 +22,20 @@
 extern "C" {
 #endif
 
-#define NET_MQTT_COMMANDS_TEXT_BYTES 32768 // command_set JSON: 64 commands of 512 bytes
-#define NET_MQTT_CMD_TEXT_BYTES 1024       // device_cmd JSON: SPEAK's 128 characters, every field
-#define NET_MQTT_SPEAKERS_TEXT_BYTES 2048  // speaker_set JSON: 8 names of 31 escaped characters
-#define NET_MQTT_RECORD_TEXT_BYTES 5120    // record JSON: 32 boxes and every part
-#define NET_MQTT_PLAN_TEXT_BYTES 16384     // sample_plan JSON: 48 slots of 48 escaped characters
+#define NET_MQTT_COMMANDS_TEXT_BYTES 20480   // command_set JSON: 64 commands of 308 bytes
+#define NET_MQTT_CMD_TEXT_BYTES 1024         // device_cmd JSON: SPEAK's 128 characters, every field
+#define NET_MQTT_SPEAKERS_TEXT_BYTES 2048    // speaker_set JSON: 8 names of 31 escaped characters
+#define NET_MQTT_RECORD_TEXT_BYTES 5632      // record JSON: 32 boxes and every part, 5192 at most
+#define NET_MQTT_PLAN_TEXT_BYTES 16384       // sample_plan JSON: 48 slots of 48 escaped characters
+#define NET_MQTT_ACTIVITIES_TEXT_BYTES 16384 // activity_set JSON, 11 KB at most
 
 typedef struct {
     const char *device_id;      // copied; also the client id and default username
     const char *fw_version;     // copied into status
     EventGroupHandle_t system;  // APP_BIT_MQTT_OK follows the session
     QueueHandle_t cmdset;       // q_cmdset, net_mqtt_commands_t *; NULL: not subscribed
+    QueueHandle_t activities;   // q_activities, net_mqtt_activities_t *, or NULL
+    QueueHandle_t clip;         // q_clip, net_mqtt_clip_chunk_t *, or NULL
     QueueHandle_t cmd;          // q_cmd, device_cmd_t; NULL: not subscribed
     QueueHandle_t spkset;       // q_spkset, net_mqtt_speakers_t, depth 1, or NULL
     QueueHandle_t ack;          // q_ack, ack_t; NULL: not subscribed
@@ -52,6 +55,24 @@ typedef struct {
     size_t text_bytes; // of text, the payload as it came, for set.json
     char text[NET_MQTT_COMMANDS_TEXT_BYTES];
 } net_mqtt_commands_t;
+
+// One block of PSRAM, the receiver's to free with heap_caps_free.
+typedef struct {
+    esp_err_t parsed;   // ESP_OK | APP_ERR_ACTIVITIES_INVALID | ESP_ERR_NO_MEM
+    activity_set_t set; // valid when parsed is ESP_OK
+    size_t text_bytes;  // of text, the payload as it came, for act.json
+    char text[];
+} net_mqtt_activities_t;
+
+// One block of PSRAM, the receiver's to free with heap_caps_free; its crc32 is checked already.
+typedef struct {
+    uint32_t clip; // the clip's id, its eight hex digits as a number
+    uint16_t index;
+    uint16_t count;       // 0: the server has no such clip
+    uint32_t total_bytes; // of the whole file
+    size_t bytes;         // of data
+    uint8_t data[];
+} net_mqtt_clip_chunk_t;
 
 typedef struct {
     esp_err_t parsed;      // ESP_OK | APP_ERR_SPEAKERS_INVALID | ESP_ERR_NO_MEM
@@ -86,6 +107,8 @@ typedef struct {
     uint32_t claim_dropped;    // a down/claim outside the contract
     uint32_t recorder_dropped; // a down/recorder outside the contract
     uint32_t ticket_dropped;   // a down/ticket outside the contract
+    uint32_t works_dropped;    // no PSRAM for a down/activities
+    uint32_t clips_dropped;    // a down/clip broken on its way, or no PSRAM for it
     uint32_t auth_refusals;    // connects the broker refused as not authorized
     uint32_t json_alloc_failures;
     uint32_t json_arena_peak; // bytes, highest of the boot arenas
@@ -128,6 +151,12 @@ esp_err_t net_mqtt_ask_claim(void);
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM outbox full
  */
 esp_err_t net_mqtt_ask_recorder(const recorder_ask_t *ask);
+
+/** Ask the server for one chunk of a voice clip (KEHOACH 3.22); the answer comes to cfg.clip.
+ *  @ctx nhin_task | non-blocking, never waits on the network | printed on the stack, no JSON arena
+ *  @ret ESP_OK | ESP_ERR_INVALID_STATE no session | ESP_ERR_NO_MEM outbox full
+ */
+esp_err_t net_mqtt_ask_clip(uint32_t clip, uint16_t index);
 
 /** Queue one heartbeat; deviceId and jsonArenaPeak are filled here.
  *  @ctx task | non-blocking, never waits on the network | caller keeps hb
@@ -222,6 +251,12 @@ esp_err_t net_mqtt_parse_web_action(const char *text, size_t len, web_action_t *
  *  @ret ESP_OK | APP_ERR_COMMANDS_INVALID not JSON or outside the schema | ESP_ERR_NO_MEM arena full
  */
 esp_err_t net_mqtt_parse_command_set(const char *text, size_t len, command_set_t *out);
+
+/** Parse an activity set laid out as contracts/schema/activity_set.schema.json, through the caller's arena.
+ *  @ctx task | non-blocking | text need not end in NUL; out belongs to the caller, about 6 KB: not the stack
+ *  @ret ESP_OK | APP_ERR_ACTIVITIES_INVALID not JSON or outside the schema | ESP_ERR_NO_MEM arena full
+ */
+esp_err_t net_mqtt_parse_activities(const char *text, size_t len, activity_set_t *out);
 
 /** Parse the ota_manifest of a down/ota into an update request, through the caller's arena (KEHOACH 7.6).
  *  @ctx task | non-blocking | text need not end in NUL

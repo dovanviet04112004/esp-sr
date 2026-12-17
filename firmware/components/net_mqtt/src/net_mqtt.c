@@ -1,6 +1,8 @@
 #include "net_mqtt.h"
 
+#include <inttypes.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "app_err.h"
@@ -11,6 +13,7 @@
 #include "esp_log.h"
 #include "esp_rom_crc.h"
 #include "freertos/task.h"
+#include "gen_journal.h"
 #include "gen_topics.h"
 #include "gen_vision.h"
 #include "mqtt_client.h"
@@ -80,6 +83,7 @@ static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
 
 static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota, s_plan, s_result, s_claim, s_recorder, s_ticket;
+static QueueHandle_t s_activities, s_clip;
 // Whole: esp_mqtt_set_config puts every number left at 0 back to its default.
 static esp_mqtt_client_config_t s_mqtt;
 static char s_uri[URI_BYTES];
@@ -96,7 +100,7 @@ static net_mqtt_commands_t *s_sent;        // esp-mqtt task only: the slot queue
 static gen_topic_id_t s_rx;                // esp-mqtt task only: topic of the data events in flight
 static rx_text_t s_rx_text;                // esp-mqtt task only: where their pieces go
 static char *s_cmd_text, *s_speakers_text; // PSRAM, esp-mqtt task only
-static char *s_plan_text;                  // PSRAM, esp-mqtt task only
+static char *s_plan_text;                  // PSRAM, esp-mqtt task only: every payload over 2 KB
 static sample_plan_t *s_plan_in;           // PSRAM, esp-mqtt task only
 static uint8_t *s_chunk;                   // PSRAM, nhin_task only: header, then data
 static device_cmd_t *s_cmd_in;             // PSRAM, esp-mqtt task only
@@ -312,6 +316,8 @@ static void on_connected(void)
     subscribe(GEN_TOPIC_CLAIM_OFFER, s_claim);
     subscribe(GEN_TOPIC_RECORDER_ANSWER, s_recorder);
     subscribe(GEN_TOPIC_TICKET, s_ticket);
+    subscribe(GEN_TOPIC_ACTIVITIES, s_activities);
+    subscribe(GEN_TOPIC_CLIP, s_clip);
     publish_hardware();
     s_refusals = 0;
     xEventGroupSetBits(s_system, APP_BIT_MQTT_OK);
@@ -330,7 +336,8 @@ static gen_topic_id_t taken_topic(const esp_mqtt_event_handle_t e)
         (id == GEN_TOPIC_SAMPLE_RESULT && s_result != NULL) ||
         (id == GEN_TOPIC_CLAIM_OFFER && s_claim != NULL) ||
         (id == GEN_TOPIC_RECORDER_ANSWER && s_recorder != NULL) ||
-        (id == GEN_TOPIC_TICKET && s_ticket != NULL);
+        (id == GEN_TOPIC_TICKET && s_ticket != NULL) ||
+        (id == GEN_TOPIC_ACTIVITIES && s_activities != NULL) || (id == GEN_TOPIC_CLIP && s_clip != NULL);
     return wanted ? id : GEN_TOPIC_NONE;
 }
 
@@ -478,6 +485,58 @@ static void take_ticket(void)
     memset(s_rx_text.text, 0, s_rx_text.bytes);
 }
 
+// A newer block takes the place of one waiting, which goes back to the heap here (FREERTOS.md 8.45).
+static void hand_block(QueueHandle_t queue, void *block)
+{
+    void *waiting = NULL;
+    if (xQueueReceive(queue, &waiting, 0) == pdTRUE) { heap_caps_free(waiting); }
+    // This task alone sends to queue, so the place it emptied or found empty is still free.
+    const BaseType_t sent = xQueueSend(queue, &block, 0);
+    configASSERT(sent == pdTRUE);
+    (void)sent;
+}
+
+static void take_activities(void)
+{
+    const size_t kept = s_rx_text.fits ? s_rx_text.bytes : 0;
+    net_mqtt_activities_t *in = heap_caps_malloc(sizeof(*in) + kept, MALLOC_CAP_SPIRAM);
+    if (in == NULL) {
+        s_stats.works_dropped++;
+        ESP_LOGW(TAG, "down/activities dropped: no PSRAM for %u bytes", (unsigned)kept);
+        return;
+    }
+    in->parsed = s_rx_text.fits ? net_mqtt_parse_activities(s_rx_text.text, kept, &in->set)
+                                : APP_ERR_ACTIVITIES_INVALID;
+    in->text_bytes = kept;
+    memcpy(in->text, s_rx_text.text, kept);
+    hand_block(s_activities, in);
+}
+
+static void take_clip(void)
+{
+    gen_vision_chunk_header_t header;
+    const bool headed = s_rx_text.fits && s_rx_text.bytes >= sizeof(header);
+    if (headed) { memcpy(&header, s_rx_text.text, sizeof(header)); }
+    const size_t bytes = headed ? s_rx_text.bytes - sizeof(header) : 0;
+    const uint8_t *data = (const uint8_t *)s_rx_text.text + sizeof(header);
+    const bool whole = headed && header.magic == GEN_VISION_CHUNK_MAGIC &&
+                       header.version == GEN_VISION_CHUNK_VERSION &&
+                       header.crc32 == esp_rom_crc32_le(0, data, bytes);
+    net_mqtt_clip_chunk_t *in = whole ? heap_caps_malloc(sizeof(*in) + bytes, MALLOC_CAP_SPIRAM) : NULL;
+    if (in == NULL) {
+        s_stats.clips_dropped++;
+        ESP_LOGW(TAG, "down/clip dropped: %s", whole ? "no PSRAM" : "broken on its way");
+        return;
+    }
+    *in = (net_mqtt_clip_chunk_t){.clip = header.seq,
+                                  .index = header.index,
+                                  .count = header.count,
+                                  .total_bytes = header.total_bytes,
+                                  .bytes = bytes};
+    memcpy(in->data, data, bytes);
+    hand_block(s_clip, in);
+}
+
 static void to_app_set(const speaker_set_t *in, app_speaker_set_t *out)
 {
     memset(out, 0, sizeof(*out));
@@ -504,6 +563,10 @@ static void take_speakers(void)
     xQueueOverwrite(s_spkset, s_speakers_in);
 }
 
+_Static_assert(NET_MQTT_ACTIVITIES_TEXT_BYTES <= NET_MQTT_PLAN_TEXT_BYTES &&
+                   GEN_VISION_CHUNK_HEADER_BYTES + GEN_JOURNAL_CLIP_PAYLOAD_BYTES <= NET_MQTT_PLAN_TEXT_BYTES,
+               "down/activities and down/clip land where a plan does");
+
 static void begin_rx(const esp_mqtt_event_handle_t e)
 {
     s_rx = taken_topic(e);
@@ -520,8 +583,8 @@ static void begin_rx(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_TICKET:
     case GEN_TOPIC_OTA: s_rx_text = (rx_text_t){.text = s_cmd_text, .cap = NET_MQTT_CMD_TEXT_BYTES}; break;
     case GEN_TOPIC_SAMPLE_PLAN:
-        s_rx_text = (rx_text_t){.text = s_plan_text, .cap = NET_MQTT_PLAN_TEXT_BYTES};
-        break;
+    case GEN_TOPIC_ACTIVITIES:
+    case GEN_TOPIC_CLIP: s_rx_text = (rx_text_t){.text = s_plan_text, .cap = NET_MQTT_PLAN_TEXT_BYTES}; break;
     case GEN_TOPIC_SPEAKERS:
         s_rx_text = (rx_text_t){.text = s_speakers_text, .cap = NET_MQTT_SPEAKERS_TEXT_BYTES};
         break;
@@ -554,6 +617,8 @@ static void on_data(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_CLAIM_OFFER: take_claim(); break;
     case GEN_TOPIC_RECORDER_ANSWER: take_recorder(); break;
     case GEN_TOPIC_TICKET: take_ticket(); break;
+    case GEN_TOPIC_ACTIVITIES: take_activities(); break;
+    case GEN_TOPIC_CLIP: take_clip(); break;
     default: take_speakers(); break;
     }
     s_rx = GEN_TOPIC_NONE;
@@ -639,6 +704,8 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
     s_claim = cfg->claim;
     s_recorder = cfg->recorder;
     s_ticket = cfg->ticket;
+    s_activities = cfg->activities;
+    s_clip = cfg->clip;
     s_rx = GEN_TOPIC_NONE;
     strlcpy(s_device_id, cfg->device_id, sizeof(s_device_id));
     strlcpy(s_fw, cfg->fw_version, sizeof(s_fw));
@@ -748,6 +815,19 @@ esp_err_t net_mqtt_ask_claim(void)
     return sent_whole(&out, &whole);
 }
 
+esp_err_t net_mqtt_ask_clip(uint32_t clip, uint16_t index)
+{
+    if (s_client == NULL || !s_connected) { return ESP_ERR_INVALID_STATE; }
+    clip_ask_t ask = {.index = index};
+    strlcpy(ask.device_id, s_device_id, sizeof(ask.device_id));
+    snprintf(ask.clip, sizeof(ask.clip), "%08" PRIx32, clip);
+    char text[GEN_CLIP_ASK_TEXT_MAX_BYTES];
+    whole_t whole = {.id = GEN_TOPIC_CLIP_ASK};
+    gen_json_out_t out = {.buf = text, .cap = sizeof(text), .flush = publish_whole, .ctx = &whole};
+    clip_ask_write(&ask, &out);
+    return sent_whole(&out, &whole);
+}
+
 esp_err_t net_mqtt_ask_recorder(const recorder_ask_t *ask)
 {
     if (ask == NULL) { return ESP_ERR_INVALID_ARG; }
@@ -789,6 +869,18 @@ esp_err_t net_mqtt_parse_command_set(const char *text, size_t len, command_set_t
     json_end();
     if (valid) { return ESP_OK; }
     return s_stats.json_alloc_failures != failures ? ESP_ERR_NO_MEM : APP_ERR_COMMANDS_INVALID;
+}
+
+esp_err_t net_mqtt_parse_activities(const char *text, size_t len, activity_set_t *out)
+{
+    if (text == NULL || out == NULL) { return ESP_ERR_INVALID_ARG; }
+    const uint32_t failures = s_stats.json_alloc_failures;
+    cJSON *root = cJSON_ParseWithLength(text, len);
+    const bool valid = root != NULL && activity_set_from_json(root, out);
+    cJSON_Delete(root);
+    json_end();
+    if (valid) { return ESP_OK; }
+    return s_stats.json_alloc_failures != failures ? ESP_ERR_NO_MEM : APP_ERR_ACTIVITIES_INVALID;
 }
 
 static bool hex_bytes(const char *hex, uint8_t *out, size_t bytes)
