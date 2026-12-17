@@ -715,6 +715,18 @@ def test_the_noise_split_keeps_each_recording_in_one_role(tmp_path: Path) -> Non
             roles.setdefault(data.noise_source(item), set()).add(role)
     assert len(roles) == 40 and all(len(r) == 1 for r in roles.values())
     assert {next(iter(r)) for r in roles.values()} == {"train", "val", "test"}
+    noise_raw(raw, [f"typing_Freesound_validated_{n}_0.wav" for n in range(60)])
+    typing = {"name": "typing", "prefix": "noise/dns/typing_"}
+    wider = spec | {"split": "n2", "pools": [*spec["pools"], typing]}
+
+    def moved(more: dict) -> int:
+        data.noise_split({"noise": more}, paths)
+        told = {data.noise_source(i): r for r in roles_named for i in data.read_noise_split(paths, more, r)["door"]}
+        return sum(told[source] != next(iter(role)) for source, role in roles.items())
+
+    roles_named = ("train", "val", "test")
+    assert moved(wider | {"base": "n1"}) == 0, "a recording of the base split changed its role"
+    assert moved(wider) > 0, "the new recordings must shift the draw, or base proves nothing"
     test_file = out / "test_noise.txt"
     row = splits.read_split(out / "train_noise.txt")[0]
     test_file.write_text(test_file.read_text() + "\t".join((row.item, row.spk, row.room, row.origin)) + "\n")

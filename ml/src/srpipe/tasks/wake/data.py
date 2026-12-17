@@ -920,13 +920,24 @@ def noise_source(item: str) -> str:
     return stem if corpus.AUDIOSET_ID.fullmatch(stem) else re.sub(r"_\d+$", "", stem)
 
 
+def noise_roles(paths: dict[str, Path], spec: dict) -> dict[str, str]:
+    """The role each recording of the split noise.base names has there; nothing without a base."""
+    if not spec.get("base"):
+        return {}
+    held = spec | {"split": spec["base"]}
+    clips = {role: read_noise_split(paths, held, role) for role in ("train", *spec["roles"])}
+    return {noise_source(i): role for role, pools in clips.items() for items in pools.values() for i in items}
+
+
 def noise_split(cfg: dict, paths: dict[str, Path]) -> Path:
     """data/splits/wake/<noise.split>/: each clip of noise_pools as a row of {role}_noise.txt, its source recording as
-    the speaker so one recording keeps one role and its pool as the room; roles drawn by noise.seed (KEHOACH 3.11)."""
+    the speaker so one recording keeps one role and its pool as the room; roles drawn by noise.seed, but for the
+    recordings of the split noise.base names, which keep the role they have there (KEHOACH 3.11)."""
     spec = cfg["noise"]
     pools = cut_pools(noise_pools(spec, paths["raw"], set(screen.rejected(paths["interim"]))), spec, paths["raw"])
     sources = {noise_source(item) for items in pools.values() for item in items}
-    roles = splits.speaker_roles(sources, spec["roles"], "train", spec["seed"])
+    roles = noise_roles(paths, spec)
+    roles |= splits.speaker_roles(sources - roles.keys(), spec["roles"], "train", spec["seed"])
     files: dict[str, list[splits.Row]] = {f"{role}_noise.txt": [] for role in ("train", *spec["roles"])}
     for pool, items in pools.items():
         for item in items:
@@ -943,6 +954,7 @@ def noise_split(cfg: dict, paths: dict[str, Path]) -> Path:
         "Each clip's speaker column is the recording it was cut from, its room column its pool.\n"
         f"Roles {spec['roles']} of the recordings by seed {spec['seed']}, train the rest; screening's rejects\n"
         "and clips labelled with a class of the noise block's exclude list are left out.\n"
+        + (f"Recordings of wake/{spec['base']} keep the role they have there.\n" if spec.get("base") else "")
         + (
             "FSD50K clips only under the licences of the noise block, none labelled with a class of its fsd_exclude,\n"
             "none whose Freesound id a DNS clip holds.\n"
