@@ -220,6 +220,7 @@ esp_err_t ai_engine_command_score(const ai_engine_lexicon_t *lexicon, ai_engine_
     const size_t frames = (s.hops + stride - 1) / stride;
     if (frames == 0) {
         *out = ai_engine_command_result_t{.command = AI_ENGINE_COMMAND_CTC_REJECTED,
+                                          .closest = AI_ENGINE_COMMAND_CTC_REJECTED,
                                           .score_permille = 0,
                                           .margin_permille = kFieldMax,
                                           .free_gap_permille = kFieldMax,

@@ -549,6 +549,7 @@ esp_err_t ai_engine_command_ctc_finish(const ai_engine_lexicon_t *lexicon, size_
                                                lexicon->n_variants[best], best_score, per_frames);
     *out = (ai_engine_command_result_t){
         .command = accepted ? (int16_t)best : AI_ENGINE_COMMAND_CTC_REJECTED,
+        .closest = reached ? (int16_t)best : AI_ENGINE_COMMAND_CTC_REJECTED,
         .score_permille = reached ? milli((float)exp((double)best_score)) : 0,
         .margin_permille = lead,
         .free_gap_permille = gap,

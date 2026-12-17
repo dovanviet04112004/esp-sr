@@ -45,6 +45,7 @@ typedef struct {
 
 typedef struct {
     int16_t command; // index into the lexicon, -1 when rejected
+    int16_t closest; // the best command, taken or not; -1 with none
     uint16_t score_permille;
     uint16_t margin_permille;       // best over second best
     uint16_t free_gap_permille;     // free unit loop over best

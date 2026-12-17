@@ -2045,7 +2045,7 @@ sổ đang chấm; đơn vị là nat mỗi khung của `window_s`. Cửa sổ l
 lặng góp gần 0 vào hiệu giữa hai đường, nên chia cho số khung thật thì `δ₁`, `δ₂` đổi nghĩa theo lượng lặng quanh câu:
 cửa sổ ngắn làm khoảng cách to ra, cùng ngưỡng nhận thêm cả lệnh sai (`measurements/command.md` §5), và cửa sổ mở sau
 `wake` còn ngắn hơn. Chia cho `T_W` thì ngưỡng giữ một nghĩa ở mọi cửa sổ, và ở cửa sổ đủ `window_s` nó chính là chia
-cho số khung của cửa sổ. `ai_engine_command_result_t` mang `score_permille` =
+cho số khung của cửa sổ. `ai_engine_command_result_t` mang `closest`, chỉ số của c* dù c* có được nhận hay không, `score_permille` =
 1000·e^s(c*) (‰), `margin_permille` = 1000·(s(c*) − s(c₂)), `free_gap_permille` = 1000·(s_free − s(c*)) và
 `syllable_gap_permille` = 1000·s_syl, ba trường sau theo phần nghìn nat mỗi khung của `window_s`, chặn ở 65 535; `δ₁`,
 `δ₂`, `δ₃` cùng đơn vị ấy. Biến thể là chuỗi đơn vị
@@ -4558,7 +4558,8 @@ trưng mà `_step` nhận do model khai trong `meta.json` (`features`, §6.3): 8
 (ADR-0017). `_prepare(lexicon)` nhận bộ lệnh trước mọi cửa sổ, lúc khởi động và mỗi lần đổi bộ lệnh,
 để `_step` chấm dần theo khối thay vì để cả phép chấm tới lúc câu chốt (§5.4); `_score` vẫn nhận bộ lệnh và chấm lại cả
 cửa sổ khi bộ ấy khác bộ `_prepare` đã nhận, nên thiếu `_prepare` chỉ chậm chứ không sai. `_score` trả cùng một khuôn
-`ai_engine_command_result_t`: chỉ số lệnh hoặc −1, kèm bốn điểm, điểm thứ tư là âm tiết kém nhất của lệnh dưới vòng tự
+`ai_engine_command_result_t`: chỉ số lệnh hoặc −1, lệnh gần nhất dù nó có bị từ chối hay không (`closest`, −1 khi không lệnh
+nào có điểm; `svc_listen` dùng nó để nới ngưỡng cho riêng một lệnh, §3.22), kèm bốn điểm, điểm thứ tư là âm tiết kém nhất của lệnh dưới vòng tự
 do (§3.12), 0 ở đường không căn âm tiết. Bộ lệnh `ai_engine_lexicon_t` chứa tới
 `AI_ENGINE_COMMANDS_MAX` 64 lệnh (chủ repo 11/10, nhường PSRAM cho b0 của §3.17; `measurements/ram.md` §4),
 `n_commands` là `uint16_t`, mỗi lệnh tới `AI_ENGINE_VARIANTS_MAX`

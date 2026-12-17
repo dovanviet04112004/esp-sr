@@ -109,7 +109,12 @@ TEST_CASE(
     time_decide(&head, log_probs, &s_most, work, most_scores, &most_out);
     heap_caps_free(log_probs);
     heap_caps_free(work);
+    size_t closest = 0;
+    for (size_t c = 1; c < head.n_commands; c++) {
+        if (want_scores[c] > want_scores[closest]) { closest = c; }
+    }
     TEST_ASSERT_EQUAL_INT16(want.command, out.command);
+    TEST_ASSERT_EQUAL_INT16(closest, out.closest);
     TEST_ASSERT_EQUAL_UINT16(want.score, out.score_permille);
     TEST_ASSERT_EQUAL_UINT16(want.margin, out.margin_permille);
     TEST_ASSERT_EQUAL_UINT16(want.gap, out.free_gap_permille);

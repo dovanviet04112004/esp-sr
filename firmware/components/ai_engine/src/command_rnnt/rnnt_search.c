@@ -369,7 +369,10 @@ esp_err_t ai_engine_command_rnnt_finish(const ai_engine_lexicon_t *lexicon, cons
         if (best_of[c] > best_of[best]) { best = c; }
     }
     if (!(best_of[best] > -INFINITY)) {
-        *out = (ai_engine_command_result_t){AI_ENGINE_COMMAND_CTC_REJECTED, 0, FIELD_MAX, FIELD_MAX, 0};
+        *out = (ai_engine_command_result_t){.command = AI_ENGINE_COMMAND_CTC_REJECTED,
+                                            .closest = AI_ENGINE_COMMAND_CTC_REJECTED,
+                                            .margin_permille = FIELD_MAX,
+                                            .free_gap_permille = FIELD_MAX};
         return ESP_OK;
     }
     float second = -INFINITY;
@@ -383,6 +386,7 @@ esp_err_t ai_engine_command_rnnt_finish(const ai_engine_lexicon_t *lexicon, cons
     const bool accepted = gap <= reject && lead >= margin && part_of[best] < best_of[best];
     *out = (ai_engine_command_result_t){
         .command = accepted ? (int16_t)best : AI_ENGINE_COMMAND_CTC_REJECTED,
+        .closest = (int16_t)best,
         .score_permille = ai_engine_command_ctc_milli((float)exp((double)best_of[best])),
         .margin_permille = lead,
         .free_gap_permille = gap,
