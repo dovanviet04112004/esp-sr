@@ -1296,9 +1296,9 @@ repo. 68 mẩu TTS của 11 giọng nằm ở `val_pos`.
 | 160–250 | 28 | 0,04 | 0,014 |
 | trên 250 | 25 | 0,02 | 0,178 |
 
-- 53 mẩu trên 160 (49 ở `train_pos`, 4 ở `val_pos`) không nghe ra từ. 38 mẩu trong đó gần như câm, đỉnh dưới 0,06, phần còn lại là tiếng rè. Mô
-  phỏng kéo mọi mẩu về mức nói của người thật, nên chúng vào học thành tiếng rè to mang nhãn "vừng ơi": 2,9% mẩu dương, chừng một cửa sổ
-  mỗi lô.
+- 53 mẩu trên 160 (49 ở `train_pos`, 4 ở `val_pos`) mạng không nghe ra từ. 38 mẩu trong đó gần như câm, đỉnh dưới 0,06, chỉ còn tiếng rè hay
+  ù rất nhỏ; 15 mẩu kia to bình thường mà đọc không ra từ. Mô phỏng kéo mọi mẩu về mức nói của người thật, nên cả tiếng rè cũng vào học to
+  như lời và mang nhãn "vừng ơi": 2,9% mẩu dương, chừng một cửa sổ mỗi lô. Chưa có người nghe xác nhận.
 - Lỗi dồn vào vài giọng mẫu: `fpt_open` `00001_003_00059`, `00001_000_00087`, `00000_038_00034`, `00000_024_00045` và `vlsp` `00033_001_00076`
   chiếm 30 trong 53 mẩu.
 - Từ của chủ repo dài trung vị 0,64 s (0,59–0,70 ở khoảng giữa), của TTS 0,91 s (0,66–1,22), đo cùng cách: các khung trong 20 dB của khung to
