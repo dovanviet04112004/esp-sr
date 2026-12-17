@@ -172,6 +172,11 @@ PhoWhisper cho bản thử, vì bộ nghe ấy hay sai trên cụm ngắn đứn
 Từ lô 4 GPU đã đầy. Trên cả bộ, mẩu tham chiếu parquet dài hơn làm lô 8 đẩy GPU tới 3,95 GB trên 4 GB và mỗi mẩu mất
 3,1 s, gấp đôi, vì card đầy tràn sang RAM chung. Nên `run.py` của bộ chạy lô 4.
 
+**Bộ nhớ giữ lại sau giọng mẫu (17/12).** Bước mã hoá một giọng mẫu giữ 4,4 GB trong bộ cấp phát của torch, quá card 4 GB, nên các lượt sinh
+sau đó chạy tràn sang RAM chung: 30–40 s một lô bốn mẩu. Trả bộ nhớ (`torch.cuda.empty_cache()`) ngay sau bước ấy thì còn 8 s một lô, 2 s một
+mẩu, GPU ~2,5 GB; đo khi 6 worker mô phỏng chạy cạnh. Đặt `garbage_collection_threshold` không giúp (9,6 s một mẩu), tắt hẳn việc giữ bộ nhớ
+thì chậm hơn nữa (14 s một mẩu).
+
 ## 7. Mốc từ của bộ nghe và của bộ căn trên lời ghi chú thật (04/12, E16-T39)
 
 Service `asr` (PhoWhisper-large CTranslate2 int8 của `asr_fast`, CPU, `word_timestamps`, lọc VAD) nghe 7 lời ghi chú thật của

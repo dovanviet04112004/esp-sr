@@ -59,6 +59,8 @@ def main() -> int:
             for r in batch:
                 if r["ref_audio"] not in prompts:
                     prompts[r["ref_audio"]] = model.create_voice_clone_prompt(r["ref_audio"], r["ref_text"])
+                    # Its encoder leaves 4.4 GB held: a 4 GB card then spills and a clip takes five times as long.
+                    torch.cuda.empty_cache()
             voices["voice_clone_prompt"] = [prompts[r["ref_audio"]] for r in batch]
         else:
             voices["instruct"] = [r["voice"] for r in batch]
