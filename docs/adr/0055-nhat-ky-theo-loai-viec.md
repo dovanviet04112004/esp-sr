@@ -1,0 +1,49 @@
+# ADR-0055 — Nhật ký theo loại việc: luật sửa trên web, board chấm và dẫn từng bước, giọng sinh sẵn nằm trên thẻ
+
+- **Trạng thái**: Chấp nhận (chủ repo 17/12: "ok triển khai cả s3 và s31")
+- **Ngày**: 2026-12-17
+- **Liên quan**: KẾ HOẠCH §3.19, §3.22, §5.4, §7.3, §10.5, §10.17; ADR-0041, ADR-0044; ADR-1002 của fork; TASKS E16-T70 tới E16-T73; KẾ HOẠCH §6.2.8
+  và §7.8 của repo face attendance
+
+---
+
+## Bối cảnh
+
+"ghi nhật ký" gom một ảnh, khung của `detect`, cảm biến và lời ghi chú, nhưng không biết người ta đang làm việc gì và không biết ảnh sau có
+phải chụp lại của ảnh trước. Chủ repo muốn mỗi việc có luật riêng (bón phân phải có ảnh bao phân, đúng vật, đủ sáng, đủ nét), máy đọc yêu cầu
+và báo lỗi bằng giọng, và luật đổi được trên web không cần dựng lại firmware. Board C có micro và loa; board S31 chỉ có tai nghe Bluetooth.
+
+## Các phương án
+
+| Câu hỏi | Phương án | Được | Mất |
+|---|---|---|---|
+| Ai chấm ảnh theo luật | máy chủ | đổi luật là có ngay, model lớn hơn | ngoài ruộng mất mạng là máy im; mỗi ảnh chờ một vòng mạng |
+| | **board, máy chủ chấm lại** | chạy khi mất mạng, trả lời ngay sau `detect` | luật phải xuống board; vật phải có tên trong model của board |
+| Giọng | ghép mẩu hay mạng trên chip (E12) | nói được câu bất kỳ | chưa có, tốn PSRAM mà board C không còn |
+| | máy chủ gửi từng câu lúc cần | không phải giữ gì | mất mạng là câm |
+| | **sinh sẵn như kiosk của face attendance, board giữ bản chép trên thẻ** | một giọng, đã nghe lại trước khi dùng; mất mạng vẫn nói | câu mới phải chờ sinh và chờ tải |
+| Đường tải giọng | HTTPS như kiosk | đường đã viết ở repo kia | thêm một phiên TLS trên board C; app chính của board C chưa từng tải HTTP, OTA chạy ở app cứu hộ vì thiếu RAM |
+| | **MQTT, board xin từng khúc** | cùng phiên, cùng vé, cùng quyền `down/#`; board tự quyết nhịp | nhiều vòng hỏi đáp cho một câu |
+| Nghe trong lúc làm việc | gọi "vừng ơi" trước mỗi lời | không đổi gì | ba, bốn lần gọi cho một việc |
+| | **một từ điển nhỏ, nghe mở suốt lượt** | chỉ nói "chụp ảnh" | thêm một chế độ của `svc_listen` |
+| Ảnh không đạt | bắt chụp tới khi đạt | nhật ký nào cũng đủ ảnh | `detect` sót gần một phần năm số bao và chai (`measurements/detect.md` §12): người ta kẹt |
+| | **bắt chụp lại, sau vài lần cho bỏ qua, ghi là chưa đạt** | không ai kẹt, vẫn biết mục nào thiếu | có mục thiếu ảnh |
+
+## Quyết định
+
+1. Luật là dữ liệu: bảng `Activity` ở máy chủ, `activity_set` retained xuống board, board chỉ làm theo. Đổi luật là gửi lại.
+2. Board chấm ngay sau `detect` bằng phép kiểm ảnh của §3.19, chỉ với vật và lý do mà luật đòi. Vật mà model trên board không biết thì bỏ khỏi
+   luật lúc nhận, nên đổi model không bao giờ làm luật cũ bắt chụp mãi.
+3. Giọng sinh bằng đúng cách, đúng giọng nữ của kiosk face attendance: container có GPU xin câu, đọc, nghe lại, nộp; máy chủ giữ; board xin qua MQTT
+   và phát từ thẻ. Câu chưa có thì phát tiếng bíp cùng nghĩa.
+4. Trong một lượt, `svc_listen` nghe liền với một từ điển riêng ba ý: chụp, bỏ qua, dừng.
+5. Một lượt làm việc là nhiều lần chụp mang cùng một khoá, đi đúng đường thẻ, gửi bù và ack của §3.19. Ảnh kế tiếp của cùng một bước chính là ảnh
+   chụp lại.
+6. Nút trên board là nút chụp: trong lượt chụp cho bước đang đòi, ngoài lượt là "chụp ảnh". Ảnh ngoài lượt không mang việc; web gợi ý, người gắn.
+7. S3 và S31 dùng chung toàn bộ phần này. Khác nhau chỉ ở nguồn micro và nơi phát: board C dùng của nó, S31 dùng tai nghe (ADR-1002).
+
+## Hệ quả
+
+- Câu gọi của việc mới chạy được ngay vì `command` là `ctc` có từ điển mở, nhưng độ đúng của từng câu phải đo 🔬.
+- Người nghe lại giọng là Zipformer 30M, giấy phép CC BY-NC-ND 4.0, như service `asr` (chủ repo chấp nhận 09/12).
+- Ảnh trong lượt ghi thẻ trước, gửi sau, để máy rảnh cho lần chụp kế.

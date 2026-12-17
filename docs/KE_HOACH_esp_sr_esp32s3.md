@@ -3557,6 +3557,49 @@ cắt ở chỗ một người làm phụ đề sẽ cắt. Một mạng trả l
 Cùng lượt dựng với model là bảng từ ghép của §10.8: các cặp từ liền nhau trong phần học của TED và trong lời các kho tiếng nói
 của repo, đủ `compounds.count_min` lần và có thông tin tương hỗ chuẩn hoá từ `compounds.npmi_min` trở lên.
 
+### 3.22 Ghi nhật ký theo loại việc
+
+Chủ repo 17/12: mỗi việc ngoài ruộng có luật riêng. Nói "vừng ơi, bón phân" thì máy vào việc bón phân và đòi chụp bao phân; ảnh mờ, tối, cắt mép hay
+chưa có bao thì nói ngay để chụp lại; ảnh đạt thì mời ghi chú, rồi báo đã ghi xong (ADR-0055). Luật sửa trên web rồi gửi xuống (§10.17), board chỉ làm
+theo, và mất mạng vẫn làm được. `svc_journal` giữ luật và dẫn lượt; số của mục này ở `contracts/journal.yaml`.
+
+| | Chốt |
+|---|---|
+| Loại việc | `activity_set` trên `down/activities`, retained: tới 12 việc, mỗi việc một câu gọi, một tới ba ảnh, có mời ghi chú hay không, và mã các câu máy nói. Chữ JSON nằm ở `/lfs/cmd/act.json`, bản đã đọc ở PSRAM |
+| Câu gọi | vào cùng từ điển với bộ lệnh, nối sau các lệnh (`svc_listen_set_phrases`), tổng tối đa 64. Mã trùng một lệnh, chữ `lang_vi` không đọc được hay quá 64 thì cả bộ bị từ chối bằng `ERROR ACTIVITIES_INVALID`, bộ cũ giữ nguyên |
+| Ảnh đạt | phép kiểm của §3.19 với hai điểm riêng: chỉ khung của vật luật đòi mới tính, nên `NOTHING` là không thấy vật ấy; và chỉ những lý do luật bật mới tính. Luật không đòi vật thì còn tối, chói, mờ |
+| Vật model không biết | lúc nhận bộ việc và mỗi lần khởi động, tên không có trong ảnh `vision_0` bị bỏ khỏi luật và ghi log; bước không còn vật nào thì chấm như luật không đòi vật. Đổi model vì thế không bao giờ bắt chụp mãi |
+
+**Một lượt làm việc.** Máy trạng thái thuần ở `svc_journal/flow.h`, có test máy tính; `dieu_task` chạy nó.
+
+| Trạng thái | Vào khi | Máy nói | Nhận | Ra |
+|---|---|---|---|---|
+| Đòi ảnh | nghe câu gọi, hay `START_ACTIVITY` từ web; ảnh trước đạt hoặc được bỏ qua | câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web | có lời chụp thì sang Chụp; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
+| Chụp | có lời chụp; camera đang bận thì lời ấy chờ camera rảnh | hai tiếng bíp của lệnh | — | đạt: ảnh kế, Ghi chú hay Đóng; chưa đạt: câu của lý do đầu tiên theo thứ tự luật rồi về Đòi ảnh; camera hỏng: tiếng trầm rồi về Đòi ảnh |
+| Ghi chú | ảnh cuối xong và luật có ghi chú | câu mời ghi chú, rồi một tiếng bíp | lời ghi chú, cùng số của §3.19: 5 s không nói, hay 2,5 s sau lời | hết lời thì Đóng, `DONE` |
+| Đóng | như trên, hay "dừng lại" (`STOPPED`) | đã ghi xong, đã dừng, hay chưa ghi xong | — | về `NGHE` |
+
+- **Bỏ qua.** Sau `tries` lần chưa đạt của một ảnh, máy nói thêm cách bỏ qua, và từ lúc ấy "bỏ qua" mới có tác dụng; `tries` 0 thì không bao giờ. Bước
+  bỏ qua không có ảnh đạt, và web ghi nó là chưa đạt. Lý do ở ADR-0055: `detect` sót vật thật.
+- **Nghe trong lượt.** Cả lượt là một `LENH` không hết giờ (§5.4) với một từ điển nhỏ riêng, ba ý, mỗi ý vài cách nói (`words`), dựng vào bảng dự
+  phòng của `svc_listen` lúc vào lượt; hết lượt thì bộ lệnh trở lại. Không cần gọi từ đánh thức lại; ai vẫn gọi thì mốc cửa sổ dời như trong `LENH`
+  thường. Ý chụp nhận với ngưỡng rộng `words.shoot_reject_permille` và không đòi khoảng cách, vì các cách nói chụp giống nhau và chụp thừa không hại gì;
+  hai ý kia giữ ngưỡng của board. Câu không hiểu không phát tiếng báo. Kiểm người nói (§3.17) không chạy cho ba ý ấy. Bộ lệnh hay bộ việc tới giữa
+  lượt thì chờ hết lượt.
+- **Giọng.** Mỗi câu là một WAV 16 kHz, 16 bit, một kênh trên thẻ: `VOX/<8 số hex>.WAV`, tên là tám chữ số hex đầu của sha256 của chính file. `svc_voice`
+  chạy trong `nhin_task` lúc rảnh, sau `svc_outbox`: so các mã bộ việc cần với thư mục `VOX`, xin khúc còn thiếu đầu tiên bằng `up/clip_ask`, nhận
+  `down/clip` theo khuôn khúc của §3.19, kiểm crc32 rồi nối vào file; file dở thì xin tiếp từ chỗ dở, mã không ai cần nữa thì xoá file. `svc_speak` phát
+  từ thẻ. Câu chưa có trên thẻ thì phát tiếng bíp cùng nghĩa (§3.19), nên thiếu giọng không làm hỏng lượt.
+- **Bản ghi.** Mỗi ảnh, đạt hay không, và lời ghi chú là một lần chụp như §3.19, loại `JOURNAL`, bản ghi thêm khối `entry`: mã việc, `version` của bộ
+  việc, `startedMs` là uptime lúc vào lượt, bước, lần thứ mấy, và `end` ở lần chụp đóng lượt. Khoá của lượt là `deviceId`, `boot`, `startedMs`. Lượt đóng
+  mà không lần chụp nào mang `end` được (bỏ qua, dừng, hết giờ) thì gửi một bản ghi không ảnh không tiếng; lượt chưa chụp gì thì không gửi gì.
+- **Ghi trước, gửi sau.** Ảnh trong lượt chỉ ghi thẻ, theo khúc 16 KB để câu nói đang phát không hụt; `svc_outbox` gửi khi `nhin_task` rảnh, và một lời
+  chụp mới chen được ngay. Không có thẻ thì gửi thẳng như "chụp ảnh".
+- **Nút.** Nút của board (§2.2) bấm ngắn: trong lượt là lời chụp, ngoài lượt là "chụp ảnh". Giữ `button.long_ms`: trong lượt là "dừng lại", ngoài lượt
+  không làm gì. Ngắt chỉ ghi giờ bấm; `dieu_task` đọc.
+- **S3 và S31.** Cùng mã và cùng `contracts/`. Board C nghe bằng micro của nó và nói ra loa của nó. S31 nghe và nói qua tai nghe, kênh thoại mở suốt (chủ
+  repo 17/12); tai nghe chưa nối thì chỉ còn nút chụp và màn hình.
+
 ---
 ## 4. Cấu trúc repo
 
@@ -3579,6 +3622,7 @@ esp-sr/
 ├── backend/       NestJS — API của hệ web: thiết bị, thu mẫu, job, phát hành, thông báo (§4.10, §10)
 ├── frontend/      Next.js — giao diện của hệ web (§4.11, §10.12)
 ├── worker/        Python — job tính toán của hệ web: kiểm mẫu, dựng dữ liệu, học, đóng ảnh (§4.12)
+├── voice/         Python — giọng của board: container GPU xin câu từ api, đọc, nghe lại, nộp (§4.13, §10.17)
 ├── deploy/        Docker Compose: broker MQTT và cả hệ web — chỉ hạ tầng chạy, không chứa CI
 ├── hardware/      README.md · datasheets/INDEX.md · giá đỡ dàn micro (file in 3D nguồn)
 ├── tools/         script ngang khối: gen_contracts · gen_sw_words · check_comments · check_layers
@@ -3645,6 +3689,7 @@ contracts/
 ├── features.yaml                  # tính năng board báo trong up/status: khoá, Kconfig bật nó, tính năng của board cũ
 │                                  #   theo loại board (§10.6, Tính năng của board)
 ├── vision.yaml                    # ảnh của board C (§3.19): lệnh ảnh, camera, detect, kiểm ảnh, lời ghi chú, thẻ, giờ, khúc
+├── journal.yaml                   # nhật ký theo loại việc (§3.22): giới hạn, từ điển của lượt, giờ chờ, nút, khúc giọng, câu chung
 ├── sensing.yaml                   # cảm biến và định vị của board C (§3.19, §3.20): GPS, hồng ngoại, nhịp up/sensors, nav
 ├── subtitle.yaml                  # chuẩn phụ đề của web (§10.8): dòng, tốc độ đọc, thời lượng, quãng im, dáng hai dòng
 ├── schema/                        # JSON Schema — viết một lần, sinh ra C và Python
@@ -3660,8 +3705,11 @@ contracts/
 │   ├── ota_manifest.schema.json
 │   ├── capture.schema.json        #   tóm tắt một lần chụp của board C (§3.19)
 │   ├── record.schema.json         #   bản ghi một lần chụp: capture, detections, quality, sensors qua $ref (§3.19)
+│   ├── entry.schema.json          #   một lần chụp thuộc lượt nào, bước nào (§3.22)
 │   ├── quality.schema.json        #   chấm ảnh vừa chụp: ok, lý do, số đo (§3.19)
 │   ├── ack.schema.json            #   server đã lưu đủ một lần chụp (§3.19)
+│   ├── activity_set.schema.json   #   luật của các loại việc gửi xuống board (§3.22)
+│   ├── clip_ask.schema.json       #   board xin một khúc của một câu giọng (§3.22)
 │   ├── transcript.schema.json     #   chữ có mốc giây của một bản thu, giữa api và worker — không phải payload MQTT
 │   └── responses.schema.json      #   khuôn của responses/vi.json — không phải payload MQTT
 ├── mqtt_topics.yaml               # topic + QoS + retained + chiều + schema
@@ -3688,6 +3736,7 @@ contracts/
 | `lang_vi.yaml` | `lang_vi/priv_include/gen_lang_vi.h`, `ml/src/srpipe/generated/lang_vi.py` | `lang_vi` và bản soi gương `srpipe.lang` |
 | `lang_vi.yaml` | `common/include/gen_units.h`: mã các đơn vị thanh, đơn vị kết mỗi âm tiết | `ai_engine` tách phần của lệnh khi chấm `ctc` (§3.12) |
 | `vision.yaml` | `common/include/gen_vision.h`, `host/src/srhost/generated/vision.py`, `vision.ts` của `backend/` và `frontend/` | `drv_camera`, `svc_vision`, `svc_note`, `svc_capture`, `svc_outbox`, `net_mqtt`, `sys_time`, `main`, `host`, `api`, web |
+| `journal.yaml`, `responses/vi.json` | `common/include/gen_journal.h`, `journal.ts` của `backend/` và `frontend/` | `svc_journal`, `svc_listen`, `svc_voice`, `net_mqtt`, `main`; `api` dựng `activity_set` và kiểm luật, web điền sẵn các câu |
 | `sensing.yaml` | `common/include/gen_sensing.h`, `host/src/srhost/generated/sensing.py`, `sensing.ts` của `backend/` và `frontend/` | `drv_gps`, `drv_ir`, `drv_i2c`, `dsp_nav`, `svc_sensors`, `svc_outbox`, `main`, `host`, `api`; `srpipe.dsp.nav` và `srpipe.scenes.navlog` đọc thẳng file |
 | `listen.yaml` | `common/include/gen_listen.h`, `ml/src/srpipe/generated/listen.py` | `svc_listen`, `ai_engine` (độ dài cửa sổ `command`), `bench_afe`; đường mô phỏng board, mọi nhánh ml tính đặc trưng, Cửa 3 |
 | `speaker.yaml` | `common/include/gen_speaker.h`, `ml/src/srpipe/generated/speaker.py` | `svc_listen` (cỡ ô xác minh), `ai_engine` (khâu đặc trưng, `speaker_hash`); `srpipe.dsp.spec.spk_fbank`, nhánh `speaker` |
@@ -4265,11 +4314,13 @@ firmware/
 │   ├── svc_report/    [C]   L4  # gui: số liệu → MQTT, khung → net_stream
 │   ├── svc_vision/    [C]   L4  # nhin: chụp, lưu thẻ, đẩy ảnh, detect, chấm ảnh thuần (quality.h, test máy tính) (§3.19)
 │   ├── svc_note/      [C]   L4  # nhin: lời ghi chú, sb_note → .WAV trên thẻ → up/note (§3.19)
+│   ├── svc_voice/     [C]   L4  # nhin: câu giọng trên thẻ, xin khúc thiếu qua MQTT, xoá câu thừa (§3.22)
 │   ├── svc_web/       [C]   L4  # trang của board: esp_http_server, WebSocket, mật khẩu cài đặt, khuôn web_* (§10.7);
 │   │                            #   src/captive_dns.c trả lời DNS của Wi-Fi riêng; trang ở www/
 │   ├── svc_outbox/    [C]   L4  # nhin: mục trên thẻ, up/record, gửi bù tới down/ack (§3.19); file trên thẻ qua up/file (§3.20)
 │   ├── svc_sensors/   [C]   L4  # dong: I2C (IMU, ADC), UART GPS; do: NMEA, hồng ngoại, dsp_nav → up/sensors; vet: thẻ
 │   ├── svc_capture/   [C]   L5  # nhin: một lần chụp của ba lệnh, svc_vision, svc_note → svc_outbox (§3.19)
+│   ├── svc_journal/   [C]   L5  # dieu: luật các loại việc và lượt làm việc; flow.h thuần, test máy tính (§3.22)
 │   └── svc_dialog/    [C]   L5  # máy trạng thái hội thoại §5.4
 │
 ├── third_party/README.md
@@ -4791,6 +4842,7 @@ broker khởi động lại là mất `status` `offline` của máy đang tắt.
 | Khuôn luồng tiếng | `contracts/stream/frame.yaml` | `gen_stream.h` · `srhost.generated.stream` |
 | Tiếng bíp: tần số, số tiếng, độ dài, mức | `contracts/tones.yaml` | `gen_tones.h` |
 | Cỡ ảnh, chất lượng JPEG, số khung chờ phơi sáng, khuôn khúc ảnh, id của hai lệnh ảnh, lời ghi chú, thẻ nhớ, năm sớm nhất và khoảng nhận giờ GPS, múi giờ mặc định | `contracts/vision.yaml` | `gen_vision.h` · `srhost.generated.vision` |
+| Giới hạn bộ việc, từ điển và giờ chờ của lượt, giữ nút bao lâu, cỡ khúc giọng, chữ các câu chung | `contracts/journal.yaml`, chữ ở `contracts/responses/vi.json` | `gen_journal.h` · `journal.ts` |
 | Nhịp đọc và báo `up/sensors`, hồng ngoại, luật giữ bản GPS và ngưỡng đứng yên, đang đi, mọi số của định vị cam mũ (mục `nav`, §3.20) | `contracts/sensing.yaml` | `gen_sensing.h` · `srhost.generated.sensing` |
 | Model đang deploy, sha256 | `contracts/models.lock.json` | đọc file |
 | Danh mục hành chính: tỉnh, phường/xã, mã, nguồn ghim | `contracts/places_vn.json`, làm mới bằng `tools/places_vn.py` | `places.ts` sinh cho `api` và web |
@@ -4864,6 +4916,8 @@ backend/
     │   ├── projects/                 # dự án: số đếm, mặc định, gửi mặc định khi một board được nhận (§10.6, Dự án)
     │   ├── captures/                 # lần chụp của board C: capture-intake nhận tệp và bản ghi từ mqtt, ghi bucket
     │   │                             #   captures và Capture rồi mới ack (§10.6); đọc, lọc, đếm, ảnh và ghi chú qua URL ký
+    │   ├── activities/               # loại việc và luật, dựng activity_set, gửi xuống board; lượt làm việc, gắn việc (§10.17)
+    │   ├── voices/                   # câu giọng: việc cho container voice/, bucket voices, trả khúc cho board (§10.17)
     │   ├── sensors/                  # chuỗi số đo và vị trí của board C; TrackPoint từ file vết, Hành trình, chốt vị trí
     │   │                             #   ảnh chụp lúc đứng (§3.20)
     │   ├── board-files/              # file trên thẻ gửi qua up/file: ghép khúc, bucket boardfiles, BoardFile, ack (§3.20)
@@ -4969,6 +5023,9 @@ frontend/
 │   ├── captures/{capture-viewer.tsx, picture-zoom.tsx}   # khung xem, và ảnh cùng lời ghi chú của một lần chụp ở khung xem
 │   │                                 #   lẫn trang riêng; ảnh đầy màn hình của cả hai (§10.12)
 │   ├── captures/shared.tsx           # kiểu, khoá truy vấn, nhãn tiếng Việt của lớp và tên lớp khớp chữ gõ, số đo lúc chụp
+│   ├── activities/{activity-form.tsx, send-activities.tsx, voice-state.tsx, shared.tsx}   # sửa một loại việc; gửi xuống board;
+│   │                                 #   câu giọng đã có hay đang sinh, nghe thử; kiểu và nhãn (§10.17)
+│   ├── journal/{entry-card.tsx, assign-activity.tsx}   # một lượt làm việc: bước, ảnh, ghi chú; gắn việc cho nhiều ảnh (§10.17)
 │   ├── releases/shared.tsx           # kiểu, cỡ, chip và board của một bản phát hành (§10.10)
 │   ├── datasets/shared.tsx           # kiểu, nhãn vai, số bản thu, người nói và giờ của từng vai (§10.9)
 │   ├── datasets/dataset-record.tsx   # một phiên bản dữ liệu: ở trang riêng và ở hộp mở tại chỗ (§10.9, §10.12)
@@ -4993,6 +5050,7 @@ frontend/
         ├── layout.tsx  ├── overview/page.tsx
         ├── devices/{page.tsx, [id]/page.tsx, projects/page.tsx}   # chờ nhận là một lựa chọn của bộ lọc, không phải trang; Dự án là tab thứ hai của Thiết bị (§10.6)
         ├── captures/{page.tsx, [id]/page.tsx}   # mục Nhật ký: mọi lần chụp, cả hai loại, một danh sách (§10.12)
+        ├── journal/{page.tsx, [id]/page.tsx}  ├── activities/{page.tsx, new/page.tsx, [id]/page.tsx}   # Theo việc; Loại việc (§10.17)
         ├── record/{page.tsx, give/page.tsx}   # việc thu đang mở trên các board; trang Giao thu: nhiều board, thu gì (§10.7)
         ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, new/page.tsx, [id]/page.tsx}
@@ -5037,6 +5095,20 @@ worker/
 │   ├── Dockerfile                    # trên image Montreal Forced Aligner mà make spans dùng, model vietnamese_mfa sẵn
 │   └── server.py                     # POST /align: WAV và chữ vào, mốc từng từ ra (§3.11, §10.8)
 └── tests/
+```
+
+### 4.13 `voice/` — giọng của board (§10.17)
+
+Chép cách làm của `voice/` ở repo face attendance: cùng model, cùng giọng nữ, cùng cách nghe lại.
+
+```
+voice/
+├── Dockerfile                        # python, venv theo uv.lock, gcc cho OmniVoice; cùng các lớp với image của face attendance
+├── docker-compose.yml                # make voice-up: container GPU, đọc voice/.env, cache model ở volume
+├── pyproject.toml  ├── uv.lock       # trùng từng byte với bản của face attendance, để hai image dùng chung lớp torch trên một máy
+├── .env.example                      # VOICE_API_URL, VOICE_WORKER_TOKEN, volume cache; .env thật gitignore
+├── speech.py                         # model ghim, giọng mẫu, một câu thành WAV 16 kHz đã cắt lặng
+└── clip_worker.py                    # vòng chính: POST /voices/claim, đọc tối đa 4 bản, giữ bản Zipformer nghe đúng từng chữ, nộp
 ```
 
 ---
@@ -5086,12 +5158,12 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `phu_task` | `ai_engine` | 1 | 1 | 4 KB | chỉ khi `AI_ENGINE_CORES_TWO`; `ai_engine_helper_serve` chờ phần việc tới 100 ms | làm phần 1 của op riêng `ai_engine` mà task chạy mạng giao qua `s_split`, rồi báo xong (§5.1, ADR-0027); hết hạn chờ thì nạp watchdog |
 | `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; với `afe/vad_engine` 1 và mạng trong bản dựng, front Silero và mạng `vad` một lượt mỗi hai bước (~4,1 ms), cờ của nó thay cờ GMM trong việc cắt câu (§3.10); trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu nhận bộ lệnh mới từ `q_cmdset`, đổi bảng lệnh, đưa cho `ai_engine_command_prepare`, ghi `set.json` (§5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen` (§3.19) |
 | `xac_task` | `svc_listen` | 0 | 3 | 8 KB | `q_verify`, `q_spk`, `q_spkset` | xác minh người nói của đường chip (§3.17): đặc trưng b0, mạng, điểm với mọi mẫu giọng → `COMMAND` hay `REJECT` vào `q_event_up`, trả ô qua `q_verify_free`; đổi danh sách người nói và đăng ký theo `q_spkset`, `q_spk`, huỷ lần đăng ký quá hạn mỗi vòng chờ 100 ms, ghi NVS qua `sys_storage`, ghi bản trạng thái vào `q_roster`. Ngăn xếp ở RAM nội vì nó ghi flash |
-| `dieu_task` | `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C: nó không chạm flash | `q_dialog`, `q_cmd` | đổi lệnh của `q_cmd`: `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `CAPTURE` và lệnh nói về ảnh vào `q_vision`; `SET_CONFIG` kiểm khoá, báo `svc_front` đổi bản hay `svc_web` đổi mã PIN, giá trị cần giữ qua `q_config` cho `net_task` ghi; `SET_TIME` cho `sys_time`. `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); trạng thái `DAP`, câu trả lời ra `q_speak` và `q_event_up` có từ E14-T4 |
+| `dieu_task` | `svc_journal` (§3.22), `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C: nó không chạm flash | `q_dialog`, `q_cmd` | đổi lệnh của `q_cmd`: `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `CAPTURE` và lệnh nói về ảnh vào `q_vision`; `SET_CONFIG` kiểm khoá, báo `svc_front` đổi bản hay `svc_web` đổi mã PIN, giá trị cần giữ qua `q_config` cho `net_task` ghi; `SET_TIME` cho `sys_time`. `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); trạng thái `DAP`, câu trả lời ra `q_speak` và `q_event_up` có từ E14-T4 |
 | `noi_task` | `svc_speak` | 0 | 5 | 8 KB, ở PSRAM trên board C | `q_speak` | dựng trọn câu vào PSRAM rồi đẩy xuống TX; giương `SPEAKING` suốt lúc phát |
 | `gui_task` | `svc_report` | 0 | 4 | 4 KB, ở PSRAM trên board C | nhịp 100 ms | lấy mẫu `s_afe_stats`, gộp 10 mẫu thành một `telemetry` mỗi giây; phát `q_event_up`; `heartbeat` mỗi 30 s; đăng `up/speakers` khi `q_roster` có bản mới hay khi MQTT nối lại |
 | `luong_task` | `svc_report` | 0 | 3 | 4 KB, ở PSRAM trên board C | `sb_stream` | đẩy khung qua `net_stream`; TCP nghẽn thì bỏ khung, đếm; không bao giờ chặn người ghi |
 | `net_task` | `net_wifi`, `app_ota` | 0 | 3 | 4 KB, RAM nội cả trên board C: nó ghi flash | lúc boot; rồi `q_config` chờ tới 200 ms mỗi vòng, `q_wifi`, `q_ota`, `q_ticket` (ghi vé broker vào `device/mqtt_pass` rồi gọi `net_mqtt_use_password`, §10.6) | khởi Wi-Fi, rồi trang của board khi có (`APP_WEB_ENABLE`), trước khi có mạng vì Wi-Fi riêng cần trang, rồi nạp mạng đã lưu. Mỗi vòng: `net_wifi_tend` lái Wi-Fi riêng và lần thử mạng (§7.2); mạng trang gửi qua `q_wifi` nối được thì ghi `wifi/ssid`, `wifi/pass`; bắt đầu lần quét trang xin; chưa có mạng nào thì đọc lại NVS mỗi 2 s cho `wifi set` của console; nối MQTT một lần khi có địa chỉ đầu tiên. Ở lại làm mọi lần ghi flash mà máy chủ hay trang gây ra, vì ghi flash tắt cache và task có ngăn xếp ở PSRAM thì IDF assert: ghi giá trị `SET_CONFIG` từ `q_config`; nhận yêu cầu OTA từ `q_ota`, ghi vào NVS rồi khởi động vào app cứu hộ (§7.6); xác nhận firmware mới khi `WIFI_OK`, `MQTT_OK`, `MODELS_OK` cùng bật. Ngăn xếp ấy cấp sẵn từ trước, nên giữ task lại không tốn thêm RAM nội; đưa việc ghi về `dieu_task` thì RAM nội lúc nối mạng mất 8–9 KB và vùng mượn của `detect` tụt (`measurements/board_c.md` §4.17) |
-| `nhin_task` | `svc_vision`, `svc_capture`, `svc_note`, `svc_outbox` | 0 | 1; 11 trong lượt `detect` | 16 KB **ở PSRAM** | `q_vision` | chụp, lưu thẻ, đẩy ảnh, `detect` (`svc_vision`); nối một lần chụp hay một mẫu trang board yêu cầu (`svc_capture`), gửi lời ghi chú hay mẫu đã ghi (`svc_note_send`), báo kết quả mẫu cho `svc_web` qua `q_web`, giữ mục trên thẻ và gửi bù lúc rảnh (`svc_outbox`) (§3.19); không ghi flash nên ngăn xếp ở PSRAM được; chỉ có ở board C |
+| `nhin_task` | `svc_vision`, `svc_capture`, `svc_note`, `svc_outbox`, `svc_voice` | 0 | 1; 11 trong lượt `detect` | 16 KB **ở PSRAM** | `q_vision` | chụp, lưu thẻ, đẩy ảnh, `detect` (`svc_vision`); nối một lần chụp hay một mẫu trang board yêu cầu (`svc_capture`), gửi lời ghi chú hay mẫu đã ghi (`svc_note_send`), báo kết quả mẫu cho `svc_web` qua `q_web`, giữ mục trên thẻ và gửi bù lúc rảnh (`svc_outbox`) (§3.19); tải câu giọng còn thiếu về thẻ (`svc_voice`, §3.22); không ghi flash nên ngăn xếp ở PSRAM được; chỉ có ở board C |
 | `trang_task` | `svc_web` | 0 | 2 | 4 KB **ở PSRAM** | `q_plan`, `q_result`, `q_web`, `q_claim`, `q_signup`, `eg_system`, chờ tới 200 ms, 20 ms khi Wi-Fi riêng bật | đẩy `web_state` qua WebSocket tới trang của board khi việc thu, lần đang thu, kết quả, mạng, lần liên kết, việc người dùng (thêm, sửa, xoá) hay giá trị cài đặt đổi, và mỗi 5 s cho tình trạng (§10.7), in bằng `web_state_write` thành khung phân mảnh từ đệm 2 KB; mọi lần gửi trên WebSocket đi từ task này, cả lỗi `httpd` xếp lại, vì hai task cùng gửi một socket xen header và thân khung; khi Wi-Fi riêng bật thì trả lời DNS (UDP 53) mọi tên về `192.168.4.1`; không ghi flash, mật khẩu cài đặt và giá trị cài đặt đi qua `q_config`; chỉ có khi `APP_WEB_ENABLE` |
 | `mdns` | `espressif/mdns` | 0 | 1 | 4 KB **ở PSRAM** (`MDNS_TASK_CREATE_FROM_SPIRAM`) | thư viện tự tạo, chỉ ở board có trang | trả lời truy vấn mDNS cho tên board (§7.2); bộ nhớ của nó ở PSRAM (`MDNS_MEMORY_ALLOC_SPIRAM`); không chạm flash |
 | `httpd` | `esp_http_server` | 0 | 5 | 6 KB **ở PSRAM** (`task_caps`) | thư viện tự tạo | phục vụ trang nén, `POST /api/login`, WebSocket `GET /api/ws`; khi Wi-Fi riêng bật, đường lạ trả 302 về `http://192.168.4.1/`; đẩy yêu cầu `SAMPLE` vào `q_vision`, `SCAN` và `JOIN` vào `q_wifi`, `SET_CONFIG` của trang vào `q_cmd` (cả ba timeout 0), bật `NOTE_STOP`, gửi `up/claim` vào hộp thư esp-mqtt không chờ; đọc `web_login`, `web_action`, in `web_session` và lời xin `up/claim` bằng cJSON trong vùng 4 KB `svc_web` cho mượn, không chiếm vùng JSON của `net_mqtt`; không tự gửi gì trên WebSocket: lỗi của nó xếp cho `trang_task`; một trang mỗi lúc (trang mới chiếm WebSocket, `trang_task` báo `PAGE_TAKEN` cho trang cũ rồi đóng socket của nó), tối đa 4 socket; không chạm flash; được tạo trong `net_task` ngay sau `net_wifi_init`, trước khi có mạng |
@@ -5148,6 +5220,9 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_wifi` | Queue depth 1, `app_wifi_req_t` {`SCAN`, `JOIN` hay `FORGET`, `ssid`, `pass`}, bộ nhớ ở PSRAM | ~100 B | `httpd` (`svc_web`), timeout 0 | `net_task`, timeout 0 mỗi vòng | trang nhận `BOARD_BUSY`; `net_wifi` cũng từ chối quét hay thử mới khi một lần thử đang chạy | chỉ `net_task` lái lần thử mạng và ghi `wifi/*` (ngăn xếp RAM nội); một lần thử chiếm station tới 20 s, nên một yêu cầu mỗi lúc; `net_task` xoá mật khẩu khỏi ô ngay sau khi dùng |
 | `q_claim` | Queue depth 1, `claim_offer_t` từ `down/claim`, ghi đè, bộ nhớ ở PSRAM | ~270 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | mỗi lần xin làm link cũ hết hiệu lực (§10.6), nên chỉ lời trả lời mới nhất có nghĩa |
 | `q_ticket` | Queue depth 1, `board_ticket_t` từ `down/ticket`, ghi đè, bộ nhớ ở PSRAM | ~520 B | task của esp-mqtt, `xQueueOverwrite` | `net_task`, timeout 0 mỗi vòng | không bao giờ đầy: bản mới đè bản cũ | chỉ vé mới nhất có nghĩa; chỉ `net_task` ghi NVS (§10.6, Tài khoản board) |
+| `q_activities` | Queue depth 1, con trỏ tới `net_mqtt_activities_t` (bộ việc đã đọc và chữ của nó, một khối PSRAM xin lúc tin tới) | 4 B | task của esp-mqtt, `xQueueOverwrite`; bộ bị đè thì nó trả lại bộ nhớ | `nhan_task`, khi không câu nào dở và không lượt nào chạy | không bao giờ đầy: bản mới đè bản cũ | chỉ `nhan_task` đổi từ điển và ghi `act.json` (§3.22) |
+| `q_journal` | Queue depth 4, `app_journal_evt_t` (ảnh đạt hay lý do, ghi chú xong, camera hỏng), bộ nhớ ở PSRAM | 4 × 8 B | `nhin_task`, timeout 0 | `dieu_task` mỗi vòng | bỏ, log; lượt ấy đóng theo `waits.close_s` | `nhin_task` không chờ lượt (§3.22) |
+| `q_clip` | Queue depth 1, con trỏ tới một khúc giọng (PSRAM, xin lúc tin tới) | 4 B | task của esp-mqtt, ghi đè; khúc bị đè thì trả lại bộ nhớ | `nhin_task` (`svc_voice`), lúc rảnh | không bao giờ đầy | board xin từng khúc một (§3.22) |
 | `q_signup` | Queue depth 1, `recorder_answer_t` từ `down/recorder`, ghi đè, bộ nhớ ở PSRAM | ~16 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | trang gửi một việc người dùng (thêm, sửa, xoá) mỗi lúc (§10.7), nên chỉ lời trả lời mới nhất có nghĩa |
 | `q_bt` | Queue depth 2, `app_bt_req_t` {`SEARCH`, `PAIR` hay `FORGET`, địa chỉ 6 B}, bộ nhớ ở PSRAM; chỉ có ở S31 (repo `esp-sr-s31`) | 2 × 8 B | `httpd` (`svc_web`), timeout 0 | phần tai nghe của `main` S31 | trang nhận `BOARD_BUSY` | `svc_web` không biết driver Bluetooth; board S3 không tạo hàng này nên các việc Bluetooth trả `NO_BLUETOOTH` |
 | `q_speak` | Queue depth 4, `app_speak_req_t` (tiếng, câu, hoặc đường dẫn một `play`), bộ nhớ ở PSRAM | 4 × ~580 B | `dieu_task`, `nhin_task`, `ghi_task`, console | `noi_task` | bỏ, log | |
@@ -5597,6 +5672,7 @@ từ chối dựng nhánh khi magic hay `format_ver` sai, hay khi `classes` khá
 | Đường dẫn | Chứa | Ghi khi |
 |---|---|---|
 | `/lfs/cmd/set.json` | bộ lệnh đang dùng, theo `command_set.schema.json` | `down/commands` mang `version` khác bộ đang dùng và `lang_vi` đọc được mọi dòng: `nhan_task` ghi `set.json.tmp` rồi đổi tên — chống mất điện |
+| `/lfs/cmd/act.json` | bộ việc đang dùng, theo `activity_set.schema.json` (§3.22) | `down/activities` mang `version` khác bộ đang dùng và `lang_vi` đọc được mọi câu gọi: `nhan_task`, như `set.json` |
 | `/lfs/resp/vi.json` | câu trả lời: id → chữ, id → tên mẩu | nướng lúc dựng; đổi qua OTA |
 | `/lfs/golden/**` | vector vàng | chỉ trong ảnh của `test_apps/parity`, phân vùng `storage` 15,25 MB của bảng riêng app ấy (§4.2) |
 
@@ -5761,11 +5837,14 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/up/heartbeat` | lên | 0 | không | `heartbeat` | 30 s |
 | `sr/{deviceId}/up/telemetry` | lên | 0 | không | `telemetry` | 1 s, mỗi bản 10 mẫu 100 ms |
 | `sr/{deviceId}/up/event` | lên | 1 | không | `event` | khi có: thức, lệnh, từ chối, lỗi |
-| `sr/{deviceId}/down/cmd` | xuống | 1 | không | `device_cmd` | khi cần: `SET_CONFIG`, `SET_STREAM`, `SPEAK`, `CALIBRATE`, `REBOOT`, `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL`, `CAPTURE`, `WIFI_SCAN`, `WIFI_JOIN`, `WIFI_FORGET` (§10.6); `SET_TIME` khi board `ONLINE` và mỗi `clock.window_s` (§3.19) |
+| `sr/{deviceId}/down/cmd` | xuống | 1 | không | `device_cmd` | khi cần: `SET_CONFIG`, `SET_STREAM`, `SPEAK`, `CALIBRATE`, `REBOOT`, `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL`, `CAPTURE`, `START_ACTIVITY` (§3.22), `WIFI_SCAN`, `WIFI_JOIN`, `WIFI_FORGET` (§10.6); `SET_TIME` khi board `ONLINE` và mỗi `clock.window_s` (§3.19) |
 | `sr/{deviceId}/up/wifi` | lên | 1 | **có** | `wifi_state` | lúc nối, khi mạng đổi, sau mỗi lần quét và mỗi lệnh Wi-Fi từ xa (§10.6); chỉ board có trang |
 | `sr/{deviceId}/down/sample_plan` | xuống | 1 | **có** | `sample_plan` | khi việc thu của board đổi (§10.7) |
 | `sr/{deviceId}/down/sample_result` | xuống | 1 | không | `sample_result` | khi một mẫu `BOARD` được kiểm, được duyệt hay không giữ được (§10.7) |
 | `sr/{deviceId}/down/commands` | xuống | 1 | **có** | `command_set` | khi đổi bộ lệnh; retained nên máy nối lại là có bản mới nhất |
+| `sr/{deviceId}/down/activities` | xuống | 1 | **có** | `activity_set` | khi gửi bộ việc, và khi câu giọng của nó vừa đủ (§10.17) |
+| `sr/{deviceId}/up/clip_ask` | lên | 1 | không | `clip_ask` | khi thẻ còn thiếu một câu giọng, mỗi lần một khúc (§3.22) |
+| `sr/{deviceId}/down/clip` | xuống | 1 | không | nhị phân, `contracts/vision.yaml` | trả lời `up/clip_ask`: một khúc của câu ấy, `seq` là mã của nó |
 | `sr/{deviceId}/down/speakers` | xuống | 1 | **có** | `speaker_set` | khi đổi danh sách người nói (§3.17) |
 | `sr/{deviceId}/up/speakers` | lên | 1 | **có** | `speaker_roster` | lúc nối và sau mỗi thay đổi của danh sách hay của một lần đăng ký |
 | `sr/{deviceId}/up/voice` | lên | 1 | không | `voice` | khi cờ `speaker/server` bật: một lần mỗi lệnh `command` nhận (§3.17) |
@@ -6152,6 +6231,11 @@ của board qua `down/sample_result`.
 | `DeviceEvent` | `up/event` của board: loại, lệnh, điểm, người nói | bảng phân vùng theo tháng, giữ theo `EVENT_KEEP_DAYS` |
 | `Capture` | `deviceId`, `boot`, `captureSeq`, `uptimeMs` (khoá cùng nhau: bản gửi bù mang lại đúng bốn số ấy, còn tên `boot`, `captureSeq` cấp lại sau khi mất NVS thì khác `uptimeMs`), `mode` (`PHOTO`, `JOURNAL`; `DETECT` của firmware cũ đọc là `PHOTO`), giờ chụp `takenAt` và nguồn giờ (`BOARD`, `RECEIVED`, `RUN`, `UNKNOWN`; `RUN` là giờ suy từ một lần chụp có giờ cùng lượt khởi động: giờ của nó cộng chênh `uptimeMs`, ưu tiên lần có `BOARD`), `listedAt` (giờ chụp; không rõ thì cả lượt xếp ngay trước lần chụp có giờ sớm nhất của một lượt sau, giữ chênh `uptimeMs` trong lượt; chưa có lượt sau có giờ thì giờ nhận bản ghi), `late`, khoá MinIO, sha256 và cỡ của ảnh và của ghi chú, `noteMs`, `noteDropped`, chữ của ghi chú và `transcript` có mốc giây của nó (§10.8), cỡ ảnh `detect` chạy (`width`, `height`) và `detectMs`, `visionVersion` (phiên bản ảnh thị giác đã nhận diện: đổi ảnh thị giác luôn khởi động lại board, nên gửi trong cùng lượt khởi động thì là phiên bản board đang báo, gửi bù từ lượt sau thì lấy của một lần chụp khác cùng lượt, không có thì null; `detect` không chạy thì null; lần chụp có trước cột này mang `vis-238be802`, ảnh duy nhất board C chạy từ khi có lần chụp, vì dòng `detect` của `models.lock.json` không đổi từ 03/12; chủ repo 08/12), `sensors` của bản ghi và vị trí lúc chụp (từ `place` khi có, không thì `gps`; gặp điểm đóng của lần đứng chứa lúc chụp mà độ chắc tốt hơn thì đặt lại về điểm ấy, §3.20), `placeAccuracyDm`, `quality` của bản ghi (đạt hay không, lý do, số đo; null khi ảnh không được chấm hay lần chụp có trước khoá ấy) | một lần chụp của board C, từ `up/record` sống hay gửi bù từ `.JSN` trên thẻ; chỉ có khi mọi phần bản ghi khai đã nằm ở bucket `captures` (§10.6). Một bảng cho cả hai loại: lần chụp không có lời ghi chú thì `noteKey`, `noteSha256`, `noteText` là null và `noteBytes`, `noteMs` bằng 0. `listedAt` là thứ tự của danh sách và ngày của bộ lọc; chữ của ghi chú trống tới khi hàng `transcribe` xong |
 | `Detection` | `captureId`, `name`, `scorePermille`, `x1`, `y1`, `x2`, `y2` | mỗi khung một dòng để lọc và đếm theo lớp; toạ độ trong ảnh `width` × `height` của lần chụp; web vẽ khung lên ảnh lúc xem, ảnh gốc không bị vẽ đè |
+| `Activity`, `ActivityPhoto` | loại việc: `key` (mã câu gọi trên board, duy nhất), tên, câu gọi, bật hay tắt, thứ tự, có mời ghi chú, câu mời ghi chú, câu báo xong; mỗi ảnh: thứ tự, các vật phải thấy, các lý do được chấm, số lần trước khi cho bỏ qua, câu mời, câu thiếu vật | luật của nhật ký theo loại việc (§3.22, §10.17) |
+| `JournalLine` | `key` của `journal.yaml`, chữ | câu chung nào người ta đã sửa; câu chưa sửa lấy từ `contracts/` |
+| `JournalEntry` | `deviceId`, `boot`, `startedMs` (duy nhất cùng nhau, trống khi người gắn tay), `activityId` (trống khi loại việc đã xoá), tên và luật lúc ấy, trạng thái (`OPEN`, `DONE`, `STOPPED`, `TIMEOUT`), bắt đầu lúc, chủ lúc ấy; `Capture` mang `entryId`, `step`, `attempt` | một lượt làm việc và các lần chụp của nó (§10.17) |
+| `ActivitySend` | `deviceId`, `version`, bộ việc đã gửi, lúc gửi, người gửi | luật mà một bản ghi theo, tra bằng `version` của nó |
+| `VoiceClip` | chữ (duy nhất, NFC), trạng thái (`PENDING`, `READY`, `FAILED`), `sha256`, cỡ, mã và giờ nhận việc, số lần hỏng, lý do | câu giọng của board (§10.17), file ở bucket `voices` |
 | `CaptureArrival` | `deviceId`, `boot`, `captureSeq`, loại (`IMAGE`, `NOTE`, `RECORD`); khoá MinIO, sha256 và cỡ của tệp, hay bản ghi và `uptimeMs` của nó; giờ nhận | những gì board đã gửi dưới một tên, mỗi loại bản mới nhất: tệp tới trước bản ghi, hay bản ghi tới trước tệp, nằm đây tới khi đủ (§10.6). `Capture` có cỡ ảnh hay ghi chú mà chưa có khoá MinIO của nó là board còn gửi bù. Dòng `RECORD` không mang bản ghi là dấu của một lần chụp đã xoá |
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`, `speedCmS`, `stillS`), vị trí ghép của §3.20 (`accuracyDm`, `placeSource`, `motion`, `steps`; `latE7`, `lonE7`, `hasFix` lấy từ `place` khi có), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `TrackPoint` | `deviceId`, `ownerId`, giờ, `latE7`, `lonE7`, `accuracyDm`, `altDm`, `motion`, `steps`, loại `POINT` hay `STOP`, nguồn vị trí, cờ đang đi, điểm đóng một lần đứng thì thêm `stillFrom`, `stillTo` | mỗi bản ghi của file vết đi `TRK` (§3.20), khoá (`deviceId`, giờ, loại) nên gửi bù không nhân đôi; phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
@@ -7378,14 +7462,14 @@ ngay.
 cùng trả lời một câu hỏi về cùng một thứ là hai góc nhìn của **một** mục trên thanh bên, nối nhau bằng thanh tab phụ;
 trang là một việc khác hẳn thì là một mục riêng. Một trang lọc được thì trạng thái là lựa chọn của bộ lọc, không phải
 một tab: board chờ nhận là "Chờ nhận" trong bộ lọc của Thiết bị, như kiosk chờ duyệt ở face attendance. Thanh bên của
-`ADMIN` có 11 mục cho 19 trang, không phải 19 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
+`ADMIN` có 11 mục cho 21 trang, không phải 21 dòng ngang hàng, chia sáu nhóm theo việc; không nhóm nào chỉ chứa một mục
 trùng tên nó:
 
 | Nhóm | Mục trên thanh bên | Tab phụ (đường dẫn) | Vai | Nội dung |
 |---|---|---|---|---|
 | Hôm nay | Tổng quan | — (`/overview`) | mọi vai | như trang chủ của face attendance (chủ repo 06/12: các thẻ chồng nhau, nửa số thẻ chỉ nói "không có gì"): một thẻ **Cần xem**, mỗi đống việc một tab mang số (Chờ nhận, Offline, Mẫu chờ duyệt, Job đang chạy; `USER` chỉ có Offline nên thẻ không có tab), tab đang mở là tất cả thẻ hiện, mặc định là tab đầu có việc, đầu thẻ dẫn tới cả danh sách khi còn hơn số dòng hiện; dưới nó Ảnh mới (bốn lần chụp mới nhất mọi board, hai trên điện thoại, mỗi ô ghi board); cột phải là Thiết bị (online, offline, chờ nhận, có bản cập nhật), mỗi số dẫn tới danh sách lọc theo nó |
 | Vận hành | Thiết bị | Thiết bị (`/devices`) · Dự án (`/devices/projects`, chỉ `ADMIN`, `ENGINEER`, §10.6) | mọi vai, `USER` chỉ board của mình; board chờ nhận chỉ `ADMIN`, `ENGINEER` thấy | một danh sách như trang kiosk của face attendance: tìm theo mã, tên, chủ; lọc theo trạng thái (online, offline, chờ nhận, có bản cập nhật), dự án và chip, số đếm nằm trong lựa chọn; cột Dự án cho `ADMIN`, `ENGINEER`; nhãn cập nhật trong cột Trạng thái (§10.10); chọn nhiều dòng để nhận cả loạt hay đổi chủ cả loạt |
-| | Nhật ký | — (`/captures`) | mọi vai, `USER` chỉ lần chụp của board mình; xoá chỉ `ADMIN` | một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, model nhận diện (phiên bản ảnh thị giác, để biết ảnh nào do model nào thấy khi đổi model), chất lượng ảnh (Ảnh chưa đạt, Ảnh đạt; ảnh không được chấm không vào lựa chọn nào), khoảng ngày, số đếm nằm trong lựa chọn; ô ảnh chưa đạt mang nhãn kèm lý do đầu, khung xem nêu mọi lý do và việc nên làm (§3.19); tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung, bấm vào ảnh thì mở **ảnh đầy màn hình** (dưới bảng); dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có, model đã nhận diện; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: trình phát và phụ đề của §10.8 (Xem phụ đề), phụ đề chạy ngay trên ảnh; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng `DetectLabel` (§10.9), lớp chưa có nhãn hiện tên gốc của model; web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
+| | Nhật ký | Theo việc (`/journal`) · Mọi lần chụp (`/captures`) · Loại việc (`/activities`, chỉ `ADMIN`, `ENGINEER`) | mọi vai, `USER` chỉ của board mình; xoá chỉ `ADMIN` | Theo việc: mỗi lượt làm việc một thẻ, và Loại việc là luật của chúng (§10.17). Mọi lần chụp: một lưới mọi lần chụp, cả hai loại, mới trước, chia theo ngày (Hôm nay, Hôm qua, rồi thứ và ngày), mỗi ngày một dòng đầu dính khi cuộn: ảnh có khung, giờ, board, các lớp; ô có lời ghi chú mang dấu loa; lọc theo board, loại (Chụp ảnh, Ghi nhật ký), lớp nhận diện, model nhận diện (phiên bản ảnh thị giác, để biết ảnh nào do model nào thấy khi đổi model), chất lượng ảnh (Ảnh chưa đạt, Ảnh đạt; ảnh không được chấm không vào lựa chọn nào), khoảng ngày, số đếm nằm trong lựa chọn; ô ảnh chưa đạt mang nhãn kèm lý do đầu, khung xem nêu mọi lý do và việc nên làm (§3.19); tìm theo board, lớp, chữ của ghi chú, ngày gõ. Bấm một ô mở **khung xem** ngay trên danh sách (chủ repo 04/12): ảnh lớn với hai nút tròn ‹ › ở hai mép, bật tắt khung, bấm vào ảnh thì mở **ảnh đầy màn hình** (dưới bảng); dưới tiêu đề là board (dẫn tới trang board), loại và nhãn gửi bù khi có, model đã nhận diện; các lớp gộp theo tên (ghế ×3 kèm điểm cao nhất); lời ghi chú khi có: trình phát và phụ đề của §10.8 (Xem phụ đề), phụ đề chạy ngay trên ảnh; `ADMIN`, `ENGINEER` sửa chữ từng đoạn ngay đó; cảm biến lúc chụp; ‹ › và phím ←/→ sang lần chụp trước, sau trong cùng tập lọc, tải thêm trang khi tới cuối; `?open=<id>` trên địa chỉ nên gửi link được và Back đóng khung; điện thoại thì khung phủ màn; trang `/captures/[id]` vẫn là bản đầy đủ để mở riêng. `ADMIN` bật Chọn ở dòng ngay trên lưới, đánh dấu nhiều ô, thanh ghim dưới đáy màn mang Xoá, xoá trong một hộp xác nhận nêu số lần chụp và rằng ảnh, ghi chú mất hẳn, board không gửi lại. Không tab, tên mục do chủ repo chọn 04/12: một loại chỉ khác ở chỗ có lời ghi chú. Tên lớp hiện bằng tiếng Việt qua bảng `DetectLabel` (§10.9), lớp chưa có nhãn hiện tên gốc của model; web đổi chữ gõ thành các tên lớp có nhãn khớp (gập dấu) và gửi kèm khi tìm |
 | | Phát hành | — (`/releases`) | `ADMIN`, `ENGINEER` | sổ mọi bản firmware, ảnh model, ảnh thị giác do máy gửi (§10.10), mới trước, chỉ đọc, không nút tải lên; tìm theo phiên bản, board, máy, ghi chú, commit, lọc theo loại và chip; cột Đang chạy đếm board chạy đúng bản ấy; mỗi dòng nói nguồn (lượt huấn luyện, hay `make release` trên máy nào); danh sách trống nói bản tự hiện khi một lượt huấn luyện xong bước phát hành hay khi máy phát triển chạy `make release`, `make models-release`, `make vision-release`. Cập nhật board không nằm ở đây mà ở Thiết bị (§10.10) |
 | Mẫu giọng | Thu mẫu | Việc thu (`/record`, trang con `/record/give`) · Chờ duyệt (`/samples/review`) · Tất cả mẫu (`/samples`) · Người thu (`/speakers`) | `ADMIN`, `ENGINEER` (người thu là người dùng của board, chủ board thêm ở Cài đặt của trang board, rồi thu ở đó, E16-T27, E16-T53) | một mục cho mọi việc thu, các tab theo thứ tự làm (chủ repo 05/12: bốn mục rời bắt đi lòng vòng): các việc thu đang mở, mỗi board một dòng mở tại chỗ với người dùng có phần và tiến độ (board chưa có người dùng thì nhãn Chưa có người dùng thay cho tiến độ, vì chưa có lần thu nào để đếm; mở ra là ai giao lúc nào, Mở trang board và Huỷ việc thu cạnh nhau, chủ repo 08/12), bấm một người mở hộp nghe mẫu; tab Chờ duyệt và mục Thu mẫu ở thanh bên mang số mẫu chờ người nghe; Tất cả mẫu lọc thêm theo board; Người thu lọc theo phiếu, giới, vùng với số đếm trong từng lựa chọn, chọn nhiều người để rút phiếu cả loạt hay xoá giọng cả loạt (`ADMIN`, hộp hỏi lại nói rõ số người và không lấy lại được), không có nút thêm người: người thu chỉ vào sổ khi chủ board thêm họ ở Cài đặt › Người dùng trên trang board (chủ repo 05/12, 07/12; `POST /speakers` còn cho công cụ và e2e); bấm một người ở Người thu hay ở hộp nghe mẫu mở hộp của người ấy ngay trên trang (giọng, phiếu và rút phiếu, board đang thu, mẫu, sửa, xoá giọng; không thêm phiếu tay: phiếu là ô người thu tích khi chủ board thêm họ trên board, thêm lại là phiếu mới) chứ không sang trang khác (chủ repo 05/12: nhảy trang khó thao tác), Giao thu mở trang con chọn nhiều board và thu gì, cột phải có cách thu và số mẫu chờ người nghe (§10.7); hộp `review` để nghe mẫu máy chưa chắc và duyệt hàng loạt; sổ mọi mẫu, lọc theo câu, nguồn, người nói, trạng thái; người thu, cả người dùng chủ board thêm trên board, lọc theo phiếu, giới, vùng, phiếu đồng ý, xoá giọng theo yêu cầu |
 | | Câu và lệnh | Câu cần dạy (`/phrases`) · Bộ lệnh (`/command-sets`) | `ADMIN`, `ENGINEER` | cùng trả lời "board phải hiểu gì": CSDL câu; bộ lệnh và board đang dùng nó. Câu đánh thức thành từng khối, mỗi khối kèm câu gần giống của nó, thêm câu gần giống ngay trong khối; từ chưa có câu gần giống nào thì khối nói thế (chủ repo 08/12). Câu cần dạy chịu được nhiều câu (chủ repo 05/12: hiện nhiều, thao tác nhiều): tìm, lọc theo loại và đang dùng có số đếm, xếp theo chữ hay ít mẫu trước để thấy câu thiếu dữ liệu, chọn nhiều dòng để bật, tắt, xoá cả loạt (câu đã có mẫu chỉ tắt, không xoá), thêm nhiều câu một lần bằng cách dán mỗi dòng một câu. Trang Giao thu lấy được câu lệnh từ một bộ lệnh khi chưa có câu nào, và thêm câu đánh thức ngay tại chỗ khi chưa có câu đánh thức nào, kể cả lúc đã có câu lệnh (06/12: lựa chọn Câu đánh thức · 0 câu bị khoá mà không có lối thêm), cùng câu gần giống câu đánh thức (dán mỗi dòng một câu), nên lúc giao việc không phải sang đây. Ba loại câu: đánh thức, gần giống câu đánh thức, lệnh |
@@ -7742,6 +7826,54 @@ Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua mer
 | 6 | chuyển sang máy chủ GPU của công ty, xác thực board qua `api`, TLS, sao lưu | `make web-move-check` qua trên máy chủ; một job học chạy GPU ở đó |
 
 Backlog chi tiết là epic E16 của `docs/TASKS.md`.
+
+### 10.17 Nhật ký theo loại việc và giọng của board
+
+Phần board ở §3.22, lý do ở ADR-0055. Hai phân hệ của `api`: `activities` giữ luật, gửi xuống board, gom lần chụp thành lượt; `voices` giữ giọng.
+
+**Loại việc.** Trang Loại việc (`ADMIN`, `ENGINEER`) liệt kê, thêm, sửa, tắt, xoá. Một loại việc có tên, câu gọi, một tới ba ảnh và mời ghi chú hay không.
+Mỗi ảnh có các vật phải thấy (một vật bất kỳ trong đó là đủ, để trống là không đòi vật), các lỗi được chấm (tối, chói, mờ, quá xa, cắt mép), số lần chưa
+đạt trước khi cho bỏ qua, và hai câu máy nói: lời mời, và lời báo chưa thấy vật.
+- Danh sách vật để chọn là tên lớp của các ảnh thị giác đang nằm trên các board có camera (`release-image` đọc từ header), kèm nhãn tiếng Việt của
+  `DetectLabel`; không gõ tay. Vật nào có board không nhận ra thì trang ghi rõ tên board ấy bằng màu lỗi: board ấy sẽ bỏ vật khỏi luật (§3.22).
+- `key` sinh từ tên, không đổi về sau: nó là mã câu gọi trên board và mã việc trong bản ghi. Trùng mã hay trùng câu gọi với việc khác thì từ chối.
+- Các câu máy nói điền sẵn theo tên việc và vật, từ khuôn của `journal.yaml`, sửa được. Tám câu chung (năm lỗi ảnh, cách bỏ qua, đã dừng, chưa xong) sửa
+  ở một thẻ của trang.
+- Xoá một loại việc không xoá nhật ký: lượt cũ giữ tên và luật của lúc ấy.
+
+**Gửi xuống board.** Nút Gửi xuống board mở danh sách các board có tính năng `activities` (§10.6), chọn sẵn mọi board chưa có bản mới nhất. `api` dựng một
+`activity_set` từ các việc đang bật, kiểm với bộ lệnh của từng board (mã trùng, quá 64 câu) rồi đăng retained, và ghi `ActivitySend`. `Device` nhớ `version`,
+lúc gửi, dấu của luật và dấu của cả bộ; board từ chối thì `ERROR ACTIVITIES_*` vào `activitiesRefusal` và web hiện ngay. Board có dấu khác dấu hiện tại là
+"chưa có bản mới". Bộ gửi đi khi còn câu chưa có giọng vẫn chạy được; khi câu cuối của nó có giọng, `api` tự gửi lại cho đúng các board mà luật không đổi từ
+lần gửi trước. Trang một board có thẻ Loại việc: bản đang dùng, Gửi lại, và Bắt đầu một việc từ web (`START_ACTIVITY`).
+
+**Lượt làm việc.** Bản ghi có khối `entry` thì `captures` tìm hay tạo `JournalEntry` của khoá ấy trong cùng giao dịch, lấy tên và luật từ `ActivitySend` của
+`version`; các lần chụp tới theo thứ tự nào cũng được, kể cả bản gửi bù. `end` của một lần chụp đóng lượt. Một bước không có ảnh đạt trong lượt đã `DONE` là
+bước bị bỏ qua, web ghi "chưa đạt". Bản ghi đóng lượt không ảnh không tiếng thì chỉ đổi trạng thái của lượt, không thành một `Capture`. Ảnh trong lượt không
+bao giờ mở thông báo `CAPTURE_RETAKE`: board đã nói với người chụp.
+
+**Theo việc** là trang chính của Nhật ký: mỗi lượt một thẻ, mới trước, chia theo ngày như lưới ảnh; thẻ có tên việc, giờ, board, ảnh đạt của từng bước, chữ
+của ghi chú, và phần còn thiếu. Lọc theo loại việc, trạng thái, board, ngày; tìm theo tên việc, chữ ghi chú và tên board. Mở một lượt thấy từng bước với mọi
+lần chụp, khung, lý do chưa đạt, ghi chú có phụ đề, nơi chụp.
+
+**Gắn việc.** Ảnh chụp ngoài lượt (nút, "chụp ảnh", "ghi nhật ký") chưa có việc: trang Mọi lần chụp lọc được "Chưa gắn việc", chọn nhiều ảnh rồi Gắn việc, mọi
+vai, `USER` với lần chụp của mình. Ảnh của một board gắn cùng lúc thành một lượt. Khi ảnh có vật mà đúng một loại việc đòi, web gợi ý loại ấy; không bao giờ
+tự gắn. Bỏ gắn được; lượt do board dẫn thì không.
+
+**Giọng của board.** Theo `voices` của face attendance, cùng model, cùng giọng nữ, cùng luật; khác ở chỗ việc phải làm là câu, không phải người.
+
+| Nơi | Việc |
+|---|---|
+| Container `voice/` trên máy có GPU | hỏi `POST /voices/claim`, đọc câu, nghe lại bằng Zipformer 30M, nộp WAV hay báo hỏng; rảnh 5 phút thì trả GPU |
+| `voices` của `api` | việc phải làm suy ra từ dữ liệu: mọi câu mà các việc đang bật và các câu chung cần mà chưa có giọng; giữ file ở bucket `voices` của MinIO, sổ ở `VoiceClip` |
+| Board | xin từng khúc của câu còn thiếu qua `up/clip_ask`, giữ ở thẻ (§3.22) |
+
+- Một lần nhận việc có mã và hạn 10 phút; nộp phải mang đúng mã ấy, và câu phải còn được cần. Mỗi lần nhận đọc tối đa bốn bản, giữ bản đầu mà Zipformer
+  nghe đúng từng chữ; hỏng ba lần thì câu là `FAILED`, chờ người sửa chữ. Câu không ai cần nữa thì `sweep` xoá dòng và file ở mỗi lần hỏi việc.
+- WAV 16 kHz, 16 bit, một kênh, tối đa 256 KiB; sai khuôn thì `VOICE_CLIP_INVALID`.
+- `voices` trả khúc cho board đã nhận (`ACTIVE`), chỉ câu nằm trong bộ việc gửi cho chính board ấy. File mất khỏi MinIO thì câu về `PENDING`.
+- `VOICE_WORKER_TOKEN` so bằng băm trong thời gian không đổi; để trống thì phân hệ tắt và câu mới nằm chờ. Web hiện câu đang chờ, đang đọc, đã có (nghe thử
+  qua URL ký), hay không đọc được, và báo khi máy đọc giọng đang tắt.
 
 ---
 
