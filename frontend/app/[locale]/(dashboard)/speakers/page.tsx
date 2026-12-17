@@ -21,7 +21,7 @@ import {
 import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
-import { RecordingHead } from "@/components/recording/recording-tabs";
+import { RecordingHead } from "@/components/nav/section-head";
 import { SpeakerDialog } from "@/components/speakers/speaker-panel";
 import { AsideCard, PageLayout } from "@/components/ui/page";
 import { SkeletonLine } from "@/components/ui/skeleton";
@@ -109,9 +109,7 @@ function SpeakersList() {
 
   return (
     <>
-      <RecordingHead
-        lead={t("lead")}
-      />
+      <RecordingHead lead={t("lead")} />
       <PageLayout
         aside={
           <AsideCard title={t("balanceTitle")}>

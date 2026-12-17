@@ -3,24 +3,25 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 
+import { RecordingHead } from "@/components/nav/section-head";
 import { SampleList } from "@/components/samples/sample-list";
-import { RecordingHead } from "@/components/recording/recording-tabs";
 
-function AllSamples() {
+function Samples() {
   const t = useTranslations("samples");
   return (
     <>
-      <RecordingHead lead={t("allLead")} />
-      <SampleList review={false} />
+      <RecordingHead lead={t("lead")} />
+      <SampleList />
     </>
   );
 }
 
-/** Tất cả mẫu: every sample, searched and filtered, heard in place, decided one or many at a time (KEHOACH 10.12). */
+/** Mẫu: every sample, searched and filtered, heard in place, decided one or many at a time; those the machine was not sure
+ *  of are one choice of the filter (KEHOACH 10.8, 10.12). */
 export default function SamplesPage() {
   return (
     <Suspense>
-      <AllSamples />
+      <Samples />
     </Suspense>
   );
 }

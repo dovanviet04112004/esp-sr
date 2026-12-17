@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, LayerCard, LayerDialog } from "@cloudflare/kumo";
-import { ArrowCounterClockwiseIcon, CheckIcon, PauseIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
+import { Banner, Button, LayerCard, LayerDialog } from "@cloudflare/kumo";
+import { ArrowCounterClockwiseIcon, CheckIcon, EarIcon, PauseIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
@@ -12,7 +12,7 @@ import { CueList } from "@/components/recording/subtitles";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
-import { AsideCard, Facts, PageLayout } from "@/components/ui/page";
+import { Facts } from "@/components/ui/page";
 import { api } from "@/lib/api";
 import { SAMPLE_KEYS, type DeviceRow, type Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
@@ -21,6 +21,8 @@ import { SAMPLE_STATUSES, SAMPLE_STYLES, sampleFileName, SampleStatusPill, useSa
 
 const kPage = 50;
 const kPercent = 100;
+// The state whose samples wait for a person's ear.
+const WAITING = "REVIEW";
 const DEFAULTS = { q: "", status: "", style: "", deviceId: "", speakerId: "", phraseId: "", sessionId: "" };
 // The boards a sample may come from: a picker of the recording boards, one page of them.
 const kBoardsShown = 200;
@@ -42,8 +44,13 @@ function useReview(onDone?: () => void) {
   });
 }
 
-/** The samples list of both tabs of Mẫu: every sample, or only those waiting for a person (review). */
-export function SampleList({ review }: { review: boolean }) {
+/** How far what was heard is from the phrase, as a share; more words than the phrase has count as all of it. */
+function apart(cer: number): number {
+  return Math.min(kPercent, Math.round(cer * kPercent));
+}
+
+/** Every sample, newest first; filtered to those waiting for a person, the first of them plays above the list. */
+export function SampleList() {
   const t = useTranslations("samples");
   const format = useFormatter();
   const words = useSampleWords();
@@ -72,10 +79,10 @@ export function SampleList({ review }: { review: boolean }) {
   if (url.q) {
     facets.set("search", url.q);
   }
-  const status = review ? "REVIEW" : url.status;
+  const review = url.status === WAITING;
   const filter = new URLSearchParams(facets);
-  if (status) {
-    filter.set("status", status);
+  if (url.status) {
+    filter.set("status", url.status);
   }
   const key = filter.toString();
   useEffect(() => setChosen(new Set()), [key]);
@@ -145,7 +152,7 @@ export function SampleList({ review }: { review: boolean }) {
       cell: (row) => (
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium">{row.phrase?.text ?? "—"}</span>
-          <span className="truncate text-sm text-kumo-subtle">{[words.speaker(row.speaker), words.style(row.style)].join(" · ")}</span>
+          <span className="truncate text-sm text-kumo-subtle">{[row.speaker.name ?? row.speaker.code, words.style(row.style)].join(" · ")}</span>
         </span>
       ),
     },
@@ -156,18 +163,19 @@ export function SampleList({ review }: { review: boolean }) {
       cell: (row) => (
         <span className="flex flex-col items-start gap-1">
           <SampleStatusPill status={row.status} />
-          {row.reason ? <span className="text-xs text-kumo-subtle">{words.reason(row.reason)}</span> : null}
+          {row.reason ? <span className="text-xs text-kumo-subtle max-md:hidden">{words.reason(row.reason)}</span> : null}
         </span>
       ),
     },
     {
       id: "heard",
       header: t("heard"),
-      priority: 2,
+      priority: 1,
+      card: (row) => (row.reason ? words.reason(row.reason) : row.heard ? `“${row.heard}”` : ""),
       cell: (row) => (
         <span className="flex min-w-0 flex-col">
-          <span className="truncate">{row.heard || <span className="text-kumo-subtle">{t("heardNothing")}</span>}</span>
-          {row.cer !== null ? <span className="text-xs text-kumo-subtle tabular-nums">{t("cer", { cer: Math.round(row.cer * kPercent) })}</span> : null}
+          <span className="truncate">{row.heard ? `“${row.heard}”` : "—"}</span>
+          {row.heard && row.cer ? <span className="text-xs text-kumo-subtle tabular-nums">{t("cer", { cer: apart(row.cer) })}</span> : null}
         </span>
       ),
     },
@@ -180,24 +188,33 @@ export function SampleList({ review }: { review: boolean }) {
   ];
 
   const facetsNamed = [url.speakerId ? t("onlySpeaker") : null, url.phraseId ? t("onlyPhrase") : null, url.sessionId ? t("onlySession") : null].filter(Boolean);
-  const table = (
+  return (
     <>
       {review && rows ? <OneByOne rows={rows} /> : null}
+      {!review && tally && tally.REVIEW > 0 ? (
+        <Banner
+          className="mb-4"
+          icon={<EarIcon weight="fill" />}
+          title={t("waiting", { count: tally.REVIEW })}
+          description={t("waitingHint", { accept: Math.round(tally.acceptCer * kPercent), reject: Math.round(tally.rejectCer * kPercent) })}
+          action={
+            <Button variant="primary" size="sm" onClick={() => setUrl({ status: WAITING })}>
+              {t("oneByOne")}
+            </Button>
+          }
+        />
+      ) : null}
       <FilterBar
         search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }}
         filters={[
-          ...(review
-            ? []
-            : [
-                {
-                  key: "status",
-                  label: t("state"),
-                  value: url.status,
-                  onChange: (next: string) => setUrl({ status: next }),
-                  items: { "": t("statusAll"), ...Object.fromEntries(SAMPLE_STATUSES.map((one) => [one, t(`status_${one}`)])) },
-                  counts: tally ? { "": tally.all, ...Object.fromEntries(SAMPLE_STATUSES.map((one) => [one, tally[one]])) } : undefined,
-                },
-              ]),
+          {
+            key: "status",
+            label: t("state"),
+            value: url.status,
+            onChange: (next: string) => setUrl({ status: next }),
+            items: { "": t("statusAll"), ...Object.fromEntries(SAMPLE_STATUSES.map((one) => [one, t(`status_${one}`)])) },
+            counts: tally ? { "": tally.all, ...Object.fromEntries(SAMPLE_STATUSES.map((one) => [one, tally[one]])) } : undefined,
+          },
           {
             key: "style",
             label: t("style"),
@@ -224,7 +241,7 @@ export function SampleList({ review }: { review: boolean }) {
         </p>
       ) : null}
       <DataTable
-        id={review ? "samples-review" : "samples"}
+        id="samples"
         columns={columns}
         rows={rows}
         keyOf={(row) => row.id}
@@ -234,6 +251,7 @@ export function SampleList({ review }: { review: boolean }) {
         empty={review ? t("reviewEmpty") : filtered ? t("noMatch") : t("empty")}
         emptyHint={review ? t("reviewEmptyHint") : filtered ? t("noMatchHint") : t("emptyHint")}
         cardLead="sample"
+        cardStart="play"
         cardTrailing="state"
         onRowClick={(row) => setOpen(row)}
         selectable
@@ -264,28 +282,6 @@ export function SampleList({ review }: { review: boolean }) {
             : undefined
         }
       />
-    </>
-  );
-
-  return (
-    <>
-      {review ? (
-        <PageLayout
-          aside={
-            <AsideCard title={t("rulesTitle")}>
-              {tally ? (
-                <p className="m-0 text-sm text-pretty">
-                  {t("rules", { accept: Math.round(tally.acceptCer * kPercent), reject: Math.round(tally.rejectCer * kPercent) })}
-                </p>
-              ) : null}
-            </AsideCard>
-          }
-        >
-          {table}
-        </PageLayout>
-      ) : (
-        table
-      )}
       {open ? <SampleDialog sample={open} onClose={() => setOpen(null)} /> : null}
     </>
   );
@@ -300,7 +296,7 @@ function OneByOne({ rows }: { rows: SampleRow[] }) {
   const cache = useQueryClient();
   const [decided, setDecided] = useState<ReadonlySet<string>>(new Set());
   const audio = useRef<HTMLAudioElement | null>(null);
-  const queue = rows.filter((one) => one.status === "REVIEW" && !decided.has(one.id));
+  const queue = rows.filter((one) => one.status === WAITING && !decided.has(one.id));
   const current = queue[0];
   const judge = useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: "ACCEPT" | "REJECT" }) =>
@@ -371,7 +367,7 @@ function OneByOne({ rows }: { rows: SampleRow[] }) {
         <span className="text-2xl font-semibold text-balance">“{current.phrase?.text ?? "—"}”</span>
         <span className="text-pretty">
           {current.heard ? t("oneByOneHeard", { heard: current.heard }) : t("heardNothing")}
-          {current.cer !== null ? <span className="text-kumo-subtle tabular-nums"> · {t("cer", { cer: Math.round(current.cer * kPercent) })}</span> : null}
+          {current.cer ? <span className="text-kumo-subtle tabular-nums"> · {t("cer", { cer: apart(current.cer) })}</span> : null}
         </span>
         <div className="flex flex-wrap justify-center gap-2">
           <Button variant="secondary" icon={ArrowCounterClockwiseIcon} onClick={play}>
@@ -416,13 +412,13 @@ function SampleDialog({ sample, onClose }: { sample: SampleRow; onClose: () => v
                 [t("state"), <SampleStatusPill key="s" status={sample.status} />],
                 ...(sample.reason ? ([[t("reason"), words.reason(sample.reason)]] as [string, string][]) : []),
                 [t("heard"), sample.heard || t("heardNothing")],
-                [t("cerLabel"), sample.cer === null ? "—" : format.number(sample.cer, { style: "percent" })],
+                [t("cerLabel"), sample.cer === null ? "—" : t("percent", { value: apart(sample.cer) })],
                 [t("length"), t("seconds", { seconds: format.number(sample.durationMs / 1000, { maximumFractionDigits: 1 }) })],
                 [t("created"), format.dateTime(new Date(sample.createdAt), "medium")],
                 ...(sample.reviewedBy ? ([[t("reviewedBy"), sample.reviewedBy]] as [string, string][]) : []),
               ]}
             />
-            {sample.status === "REVIEW" ? (
+            {sample.status === WAITING ? (
               <Button
                 variant="secondary-destructive"
                 icon={XIcon}

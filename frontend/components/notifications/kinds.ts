@@ -300,7 +300,7 @@ export const NOTICE_LOOK: Record<NoticeKind, KindLook> = {
     category: "RECORDING",
     label: "label_SAMPLES_WAITING",
     line: () => "line_SAMPLES_WAITING",
-    path: (_notice, reader) => (reader.role === "USER" ? null : "/samples/review"),
+    path: (_notice, reader) => (reader.role === "USER" ? null : "/samples?status=REVIEW"),
   },
   JOB_DONE: {
     icon: CheckCircleIcon,

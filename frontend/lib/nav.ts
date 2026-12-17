@@ -2,6 +2,7 @@ import type { Icon as IconType } from "@phosphor-icons/react";
 import {
   BellIcon,
   CameraIcon,
+  ChatCircleTextIcon,
   CpuIcon,
   CubeIcon,
   DatabaseIcon,
@@ -26,7 +27,7 @@ export type NavKey = keyof (typeof viMessages)["nav"];
 export const ROLES = ["ADMIN", "ENGINEER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
-type SectionKey = "devices" | "journal" | "recording" | "language" | "data" | "training" | "system";
+type SectionKey = "devices" | "recording" | "speech" | "data" | "training" | "system";
 
 /** The features of the boards a viewer sees, or null while they load: an entry that needs one waits for them. */
 export type Reach = readonly Feature[] | null;
@@ -56,15 +57,14 @@ interface NavGroup {
 interface Section {
   key: NavKey;
   icon: IconType;
-  /** Its pages lead with large tiles of their own instead of the section bar (KEHOACH 10.12). */
-  tiles?: boolean;
+  /** Its pages share one head with the tabs in it, instead of the section bar (KEHOACH 10.12). */
+  head?: boolean;
 }
 
 const SECTIONS: Record<SectionKey, Section> = {
   devices: { key: "devices", icon: CpuIcon },
-  journal: { key: "captures", icon: CameraIcon },
-  recording: { key: "record", icon: MicrophoneIcon, tiles: true },
-  language: { key: "language", icon: TextAaIcon },
+  speech: { key: "speech", icon: ChatCircleTextIcon, head: true },
+  recording: { key: "record", icon: MicrophoneIcon, head: true },
   data: { key: "data", icon: DatabaseIcon },
   training: { key: "training", icon: FlaskIcon },
   system: { key: "system", icon: GearIcon },
@@ -102,26 +102,20 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/devices", key: "devices", icon: CpuIcon, roles: EVERYONE, section: "devices", badge: "pending" },
       { href: "/devices/projects", key: "projects", icon: CubeIcon, roles: STAFF, section: "devices" },
-      { href: "/captures", key: "capturesAll", short: "captures", icon: CameraIcon, roles: EVERYONE, section: "journal", feature: "camera" },
-      { href: "/activities", key: "activities", icon: CameraIcon, roles: STAFF, section: "journal", feature: "camera" },
+      { href: "/captures", key: "captures", icon: CameraIcon, roles: EVERYONE, feature: "camera" },
+      { href: "/command-sets", key: "commandSets", icon: ChatCircleTextIcon, roles: STAFF, section: "speech" },
+      { href: "/activities", key: "activities", icon: ChatCircleTextIcon, roles: STAFF, section: "speech", feature: "camera" },
+      { href: "/voices", key: "voices", icon: ChatCircleTextIcon, roles: STAFF, section: "speech" },
       { href: "/releases", key: "releases", icon: RocketLaunchIcon, roles: STAFF },
     ],
   },
   {
-    key: "groupSamples",
+    key: "groupTeach",
     items: [
       { href: "/record", key: "recordWork", icon: MicrophoneIcon, roles: STAFF, section: "recording", badge: "review" },
-      { href: "/samples/review", key: "samplesReview", icon: FileAudioIcon, roles: STAFF, section: "recording" },
-      { href: "/samples", key: "samplesAll", icon: FileAudioIcon, roles: STAFF, section: "recording" },
+      { href: "/samples", key: "samples", icon: FileAudioIcon, roles: STAFF, section: "recording" },
+      { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: STAFF, section: "recording" },
       { href: "/speakers", key: "speakers", icon: UsersIcon, roles: STAFF, section: "recording" },
-      { href: "/phrases", key: "phrases", icon: TextAaIcon, roles: STAFF, section: "language" },
-      { href: "/command-sets", key: "commandSets", icon: TextAaIcon, roles: STAFF, section: "language" },
-      { href: "/voices", key: "voices", icon: TextAaIcon, roles: STAFF, section: "language" },
-    ],
-  },
-  {
-    key: "groupModels",
-    items: [
       { href: "/datasets", key: "datasets", icon: DatabaseIcon, roles: STAFF, section: "data" },
       { href: "/imports", key: "imports", icon: DatabaseIcon, roles: STAFF, section: "data" },
       { href: "/training", key: "training", icon: FlaskIcon, roles: STAFF, section: "training" },
@@ -203,7 +197,7 @@ export function entryOf(groups: EntryGroup[], path: string): NavEntry | undefine
 /** The tabs of the section bar on this page; none on a record, nor in a section this role opens one page of. */
 export function siblingsOf(role: Role, path: string, reach: Reach): NavItem[] {
   const owner = ownerOf(path);
-  if (!owner?.section || owner.href !== path || SECTIONS[owner.section].tiles) {
+  if (!owner?.section || owner.href !== path || SECTIONS[owner.section].head) {
     return [];
   }
   const members = navFor(role, reach)

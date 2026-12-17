@@ -196,11 +196,11 @@ function AttentionCard({ staff, samples }: { staff: boolean; samples: boolean })
                   label: t("tabReview"),
                   alone: t("reviewTitle"),
                   clear: t("reviewClear"),
-                  full: "/samples/review",
+                  full: "/samples?status=REVIEW",
                   total: review.data.total,
                   rows: review.data.rows.map((row) => ({
                     key: row.id,
-                    href: "/samples/review",
+                    href: "/samples?status=REVIEW",
                     name: row.phrase?.text ?? "—",
                     detail: words.speaker(row.speaker),
                     aside: seen(row.createdAt),

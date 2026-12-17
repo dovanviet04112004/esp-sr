@@ -5035,16 +5035,17 @@ frontend/
 │   ├── tables/batch.tsx              # gửi một lô mã, báo số làm được và lý do bỏ qua, hỏi lại thao tác không lấy lại được (§10.12)
 │   ├── devices/{shared.tsx, owner-dialogs.tsx, device-cards.tsx, journey.tsx}   # cột, hộp nhận, sửa; thẻ một board;
 │   │                                 #   journey.tsx: Hành trình, các chặng của vết đi với link Google Maps (§3.20)
-│   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; chọn bộ gửi tới board
+│   ├── commands/{command-editor.tsx, send-set.tsx}   # sửa các lệnh của một bộ; hai hộp Gửi và bước của từng board sau khi gửi (§10.17)
 │   ├── speakers/board-work.tsx       # việc thu đang mở trên board của một người; việc thu và người thu của một board (§10.7)
 │   ├── speakers/speaker-panel.tsx    # một người thu: giọng, phiếu, board, mẫu, sửa, xoá giọng; ở trang của họ và ở hộp mở tại chỗ
 │   ├── devices/board-page-card.tsx   # thẻ Trang của board: địa chỉ, mật khẩu cài đặt, đổi mật khẩu (§10.7)
 │   ├── devices/board-settings-card.tsx   # thẻ Cài đặt board từ xa: âm lượng, Wi-Fi, cho chủ và quản trị (§10.6)
 │   ├── recording/{player.tsx, subtitles.tsx, transcript.tsx}   # trình phát của một bản thu: máy phát, thanh thời gian, phím;
 │   │                                 #   phụ đề trên ảnh và danh sách câu; hộp sửa phụ đề (§10.8)
-│   ├── recording/recording-tabs.tsx   # đầu chung của các trang Thu mẫu: tiêu đề, Giao thu, tab gạch chân có số (§10.12)
+│   ├── nav/section-head.tsx          # đầu chung của các trang Thu mẫu, và của các trang Lệnh và giọng: tab gạch chân có số (§10.12)
 │   ├── samples/{shared.tsx, sample-list.tsx}   # kiểu, nhãn của mẫu, người nói, câu;
-│   │                                 #   danh sách mẫu của hai tab Mẫu, nghe tại chỗ, nhận hay bỏ (§10.7, §10.8)
+│   │                                 #   danh sách mẫu, nghe tại chỗ, nghe lần lượt mẫu đang chờ (§10.7, §10.8)
+│   ├── samples/{phrase-picker.tsx, phrase-dialog.tsx}   # cây tick câu để giao thu; hộp thêm, sửa từ đánh thức và câu gần giống
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # lưới lần chụp, thẻ Ảnh mới nhất; khung vẽ đè lên ảnh lúc xem,
 │   │                                 #   theo width × height của detect
 │   ├── captures/{capture-viewer.tsx, picture-zoom.tsx}   # khung xem, và ảnh cùng lời ghi chú của một lần chụp ở khung xem
@@ -5077,9 +5078,9 @@ frontend/
         ├── layout.tsx  ├── overview/page.tsx
         ├── devices/{page.tsx, [id]/page.tsx, projects/page.tsx}   # chờ nhận là một lựa chọn của bộ lọc, không phải trang; Dự án là tab thứ hai của Thiết bị (§10.6)
         ├── captures/{page.tsx, [id]/page.tsx}   # mục Nhật ký: mọi lần chụp, cả hai loại, một danh sách (§10.12)
-        ├── activities/{page.tsx, new/page.tsx, [id]/page.tsx}   # Việc: câu gọi, hành động, câu máy nói (§10.17)
-        ├── record/{page.tsx, give/page.tsx}   # việc thu đang mở trên các board; trang Giao thu: nhiều board, thu gì (§10.7)
-        ├── samples/{page.tsx, review/page.tsx}  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}  ├── voices/page.tsx
+        ├── activities/{page.tsx, new/page.tsx, [id]/page.tsx}   # Loại việc: câu gọi, hành động, câu máy nói (§10.17)
+        ├── record/{page.tsx, give/page.tsx}   # việc thu đang mở trên các board; trang Giao thu: board nào, câu nào, đọc thế nào (§10.7)
+        ├── samples/page.tsx  ├── phrases/page.tsx  ├── command-sets/{page.tsx, [id]/page.tsx}  ├── voices/page.tsx
         ├── speakers/{page.tsx, [id]/page.tsx}  ├── imports/page.tsx  ├── datasets/{page.tsx, new/page.tsx, [id]/page.tsx}
         ├── training/{page.tsx, [id]/page.tsx}  ├── jobs/{page.tsx, [id]/page.tsx}
         ├── releases/{page.tsx, [id]/page.tsx}  ├── rollouts/page.tsx

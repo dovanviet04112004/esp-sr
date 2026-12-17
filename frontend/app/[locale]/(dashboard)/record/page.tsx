@@ -1,20 +1,19 @@
 "use client";
 
-import { Banner, Button, Checkbox, cn, Collapsible, LayerCard, LayerDialog, LinkButton, Meter } from "@cloudflare/kumo";
-import { ArrowSquareOutIcon, CaretDownIcon, CheckCircleIcon, StopCircleIcon, XIcon } from "@phosphor-icons/react";
+import { Banner, Button, Checkbox, cn, LayerCard, LayerDialog, Meter } from "@cloudflare/kumo";
+import { CaretDownIcon, CaretRightIcon, CheckCircleIcon, StopCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
 import { mediaUrl } from "@/components/captures/shared";
+import { RecordingHead } from "@/components/nav/section-head";
 import { PlayerBar, RecordingPlayer } from "@/components/recording/player";
-import { RecordingHead } from "@/components/recording/recording-tabs";
 import {
   sampleFileName,
   SampleStatusPill,
   useSampleWords,
   useVoice,
-  type SampleCounts,
   type SampleRow,
   type SessionDetail,
   type SessionSlot,
@@ -28,7 +27,6 @@ import { BatchButton } from "@/components/tables/batch";
 import { Failed } from "@/components/ui/failed";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
-import { AsideCard, PageLayout } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
@@ -39,6 +37,8 @@ import { useUrlState } from "@/lib/url-state";
 const DEFAULTS = { session: "", person: "" };
 const kPage = 50;
 const kPercent = 100;
+// Up to this many boards every card lies open, its people in sight.
+const kShownOpen = 3;
 
 const slotKey = (slot: Pick<SessionSlot, "phraseId" | "style" | "take">) => `${slot.phraseId}|${slot.style}|${slot.take}`;
 const percentOf = (done: number, total: number) => (total === 0 ? 0 : Math.round((done / total) * kPercent));
@@ -56,12 +56,12 @@ function Record() {
   );
 }
 
-/** "Đạt 120 · Thu lại 8 · Chờ duyệt 5": what the check made of the samples, the counts that are there. */
+/** "Đạt 120 · Thu lại 8 · Chờ nghe 5": what the check made of the samples, the counts that are there. */
 function useVerdictLine() {
   const t = useTranslations("record");
   return (verdicts: Verdicts) =>
     [
-      t("verdictAccepted", { count: verdicts.accepted }),
+      verdicts.accepted > 0 ? t("verdictAccepted", { count: verdicts.accepted }) : null,
       verdicts.rejected > 0 ? t("verdictRejected", { count: verdicts.rejected }) : null,
       verdicts.review > 0 ? t("verdictReview", { count: verdicts.review }) : null,
       verdicts.checking > 0 ? t("verdictChecking", { count: verdicts.checking }) : null,
@@ -70,8 +70,8 @@ function useVerdictLine() {
       .join(" · ");
 }
 
-/** The work open on boards, one folding row a board, newest first, searched by board or person; a row opens in place
- *  with the board's recorders, and rows chosen together close at once (KEHOACH 10.12). */
+/** The work open on boards, a card each with everyone on it, newest first; past a few they fold to their first line. Cards
+ *  ticked together close at once (KEHOACH 10.7, 10.12). */
 function OpenWork({ onPerson }: { onPerson: (session: string) => void }) {
   const t = useTranslations("record");
   const common = useTranslations("common");
@@ -98,22 +98,40 @@ function OpenWork({ onPerson }: { onPerson: (session: string) => void }) {
     },
   });
   const rows = works.data?.pages.flatMap((page) => page.rows);
+  const total = works.data?.pages[0]?.total ?? 0;
+  const many = total > kShownOpen || url.q !== "";
   const picked = (rows ?? []).filter((one) => chosen.has(one.id)).map((one) => one.id);
-  const toggle = (id: string) => setChosen((was) => {
-    const next = new Set(was);
-    if (!next.delete(id)) {
-      next.add(id);
-    }
-    return next;
-  });
+  const toggle = (id: string) =>
+    setChosen((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      return next;
+    });
+  if (works.isError) {
+    return <Failed onRetry={() => void works.refetch()} />;
+  }
+  if (!rows) {
+    return (
+      <LayerCard className="flex flex-col gap-4 p-4">
+        {Array.from({ length: 3 }, (_, at) => (
+          <SkeletonLine key={at} minWidth={40} maxWidth={90} />
+        ))}
+      </LayerCard>
+    );
+  }
+  if (rows.length === 0 && !url.q) {
+    return <HowToRecord />;
+  }
   return (
-    <PageLayout aside={<HowToRecord />}>
-      {url.q || (rows?.length ?? 0) > 0 ? <FilterBar search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }} /> : null}
+    <div className="flex flex-col gap-4">
+      {many ? <FilterBar search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }} /> : null}
       {picked.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-kumo-tint px-3 py-2">
           <span className="font-medium tabular-nums">{common("chosen", { count: picked.length })}</span>
-          {picked.length < (rows?.length ?? 0) ? (
-            <Button variant="ghost" size="sm" onClick={() => setChosen(new Set((rows ?? []).map((one) => one.id)))}>
+          {picked.length < rows.length ? (
+            <Button variant="ghost" size="sm" onClick={() => setChosen(new Set(rows.map((one) => one.id)))}>
               {common("chooseAll")}
             </Button>
           ) : null}
@@ -133,50 +151,46 @@ function OpenWork({ onPerson }: { onPerson: (session: string) => void }) {
           />
         </div>
       ) : null}
-      {works.isError ? (
-        <Failed onRetry={() => void works.refetch()} />
-      ) : !rows ? (
-        <LayerCard className="flex flex-col gap-4 p-4">
-          {Array.from({ length: 3 }, (_, at) => (
-            <SkeletonLine key={at} minWidth={40} maxWidth={90} />
-          ))}
-        </LayerCard>
-      ) : rows.length === 0 ? (
+      {rows.length === 0 ? (
         <LayerCard className="flex flex-col gap-1 p-4">
-          <span className="font-medium">{url.q ? t("openNoMatch") : t("openNone")}</span>
-          <span className="text-sm text-pretty text-kumo-subtle">{url.q ? t("openNoMatchHint") : t("openNoneHint")}</span>
+          <span className="font-medium">{t("openNoMatch")}</span>
+          <span className="text-sm text-pretty text-kumo-subtle">{t("openNoMatchHint")}</span>
         </LayerCard>
       ) : (
-        <div className="flex flex-col gap-3">
-          <LayerCard className="overflow-hidden p-0">
-            <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline p-0">
-              {rows.map((one) => (
-                <WorkItem key={one.id} work={one} chosen={chosen.has(one.id)} onChoose={() => toggle(one.id)} onPerson={onPerson} onClose={() => setClosing(one)} />
-              ))}
-            </ul>
-          </LayerCard>
-          {works.hasNextPage ? (
-            <Button variant="ghost" size="sm" className="self-start" loading={works.isFetchingNextPage} onClick={() => void works.fetchNextPage()}>
-              {t("more", { shown: rows.length, total: works.data?.pages[0]?.total ?? rows.length })}
-            </Button>
-          ) : null}
-        </div>
+        rows.map((one) => (
+          <WorkCard
+            key={one.id}
+            work={one}
+            folds={many}
+            chosen={many ? chosen.has(one.id) : undefined}
+            onChoose={() => toggle(one.id)}
+            onPerson={onPerson}
+            onClose={() => setClosing(one)}
+          />
+        ))
       )}
+      {works.hasNextPage ? (
+        <Button variant="ghost" size="sm" className="self-start" loading={works.isFetchingNextPage} onClick={() => void works.fetchNextPage()}>
+          {t("more", { shown: rows.length, total })}
+        </Button>
+      ) : null}
       <CloseWork work={closing} onClose={() => setClosing(null)} />
-    </PageLayout>
+    </div>
   );
 }
 
-// One board's work as a row: what each person reads, who signed up, how far and how well; open, its recorders.
-function WorkItem({
+// One board's work: how far it is, then everyone on it with their own share of it.
+function WorkCard({
   work,
+  folds,
   chosen,
   onChoose,
   onPerson,
   onClose,
 }: {
   work: WorkRow;
-  chosen: boolean;
+  folds: boolean;
+  chosen: boolean | undefined;
   onChoose: () => void;
   onPerson: (session: string) => void;
   onClose: () => void;
@@ -188,117 +202,94 @@ function WorkItem({
   const voice = useVoice();
   const size = useWorkSize();
   const verdictLine = useVerdictLine();
-  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const open = !folds || opened;
   const detail = useQuery({ queryKey: SAMPLE_KEYS.work(work.id), enabled: open, queryFn: () => api<WorkDetail>(`/recording/work/${work.id}`) });
-  const percent = percentOf(work.done, work.total);
   const givenAt = format.dateTime(new Date(work.openedAt), { dateStyle: "short", timeStyle: "short" });
   return (
-    <li className={cn("flex items-start", chosen && "bg-kumo-tint")}>
-      <span className="flex min-h-16 shrink-0 items-center ps-4">
-        <Checkbox checked={chosen} onCheckedChange={onChoose} aria-label={common("chooseRow")} />
-      </span>
-      <Collapsible.Root open={open} onOpenChange={setOpen} className="min-w-0 flex-1">
-        <Collapsible.Trigger className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-start hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset">
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-medium">{work.device.name ?? work.device.deviceId}</span>
-              <StatePill tone={work.device.online ? "good" : "idle"}>{work.device.online ? t("boardOnline") : t("boardGone")}</StatePill>
-            </span>
-            <span className="truncate text-sm text-kumo-subtle">
-              {work.people > 0 ? `${size(work)} · ${t("peopleCount", { count: work.people })} · ${verdictLine(work.verdicts)}` : size(work)}
-            </span>
-            {work.people > 0 ? null : (
-              <StatePill tone="waiting" className="self-start sm:hidden">
-                {t("peopleCount", { count: 0 })}
-              </StatePill>
-            )}
+    <LayerCard className={cn("flex flex-col gap-3 p-4", chosen && "ring-2 ring-kumo-brand")}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {chosen === undefined ? null : <Checkbox checked={chosen} onCheckedChange={onChoose} aria-label={common("chooseRow")} />}
+        <span className="flex min-w-0 flex-1 basis-60 flex-col">
+          <span className="flex min-w-0 items-center gap-2">
+            <Link href={`/devices/${work.device.deviceId}`} className="truncate font-medium hover:underline">
+              {work.device.name ?? work.device.deviceId}
+            </Link>
+            <StatePill tone={work.device.online ? "good" : "idle"}>{work.device.online ? t("boardOnline") : t("boardGone")}</StatePill>
           </span>
-          {work.people > 0 ? (
-            <span className="shrink-0 text-sm font-medium tabular-nums">{percent}%</span>
-          ) : (
-            <StatePill tone="waiting" className="shrink-0 max-sm:hidden">
-              {t("peopleCount", { count: 0 })}
-            </StatePill>
-          )}
-          <CaretDownIcon size={16} className={cn("shrink-0 text-kumo-subtle transition-transform", open && "rotate-180")} aria-hidden />
-        </Collapsible.Trigger>
-        <Collapsible.Panel className="flex flex-col gap-3 px-4 pt-1 pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm text-kumo-subtle">{work.openedBy ? t("givenBy", { at: givenAt, name: work.openedBy }) : t("givenAt", { at: givenAt })}</span>
-            <span className="flex flex-wrap items-center gap-1">
-              <LinkButton href={`/devices/${work.device.deviceId}`} variant="ghost" size="sm" icon={ArrowSquareOutIcon}>
-                {t("openBoard")}
-              </LinkButton>
-              <Button variant="ghost" size="sm" icon={XIcon} onClick={onClose}>
-                {t("closeWork")}
-              </Button>
-            </span>
-          </div>
-          {work.total > 0 ? <Meter label={t("progressLabel")} value={percent} customValue={t("progress", { done: work.done, total: work.total })} /> : null}
-          {detail.isError ? (
-            <Failed onRetry={() => void detail.refetch()} />
-          ) : !detail.data ? (
-            <SkeletonLine minWidth={40} maxWidth={80} />
-          ) : detail.data.recorders.length === 0 ? (
-            <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("peopleNone")}</p>
-          ) : (
-            <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline p-0">
-              {detail.data.recorders.map((one) => (
-                <li key={one.sessionId}>
-                  <button type="button" className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-start hover:bg-kumo-tint" onClick={() => onPerson(one.sessionId)}>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-medium">{words.speaker(one.speaker)}</span>
-                      <span className="truncate text-sm text-kumo-subtle">
-                        {[
-                          voice(one.speaker) || null,
-                          one.open ? (one.nextStyle ? t("atStyle", { style: words.style(one.nextStyle) }) : t("allDone")) : t("partClosed"),
-                          verdictLine(one.verdicts),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </span>
-                    {one.consent !== "VALID" ? <StatePill tone="bad">{t("consentMissing")}</StatePill> : null}
-                    <span className="shrink-0 text-sm tabular-nums">{t("progress", { done: one.done, total: one.total })}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Collapsible.Panel>
-      </Collapsible.Root>
-    </li>
+          <span className="text-sm text-pretty text-kumo-subtle">
+            {[size(work), work.openedBy ? t("givenBy", { at: givenAt, name: work.openedBy }) : t("givenAt", { at: givenAt })].join(" · ")}
+          </span>
+        </span>
+        {work.people > 0 ? (
+          <span className="w-full sm:w-64">
+            <Meter label={t("progressLabel")} value={percentOf(work.done, work.total)} customValue={t("progress", { done: work.done, total: work.total })} />
+          </span>
+        ) : null}
+        <Button variant="ghost" size="sm" icon={XIcon} onClick={onClose}>
+          {t("closeWork")}
+        </Button>
+        {folds ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            shape="square"
+            icon={<CaretDownIcon className={cn("transition-transform", opened && "rotate-180")} />}
+            aria-label={t(opened ? "fold" : "unfold")}
+            aria-expanded={opened}
+            onClick={() => setOpened(!opened)}
+          />
+        ) : null}
+      </div>
+      {!open ? null : detail.isError ? (
+        <Failed onRetry={() => void detail.refetch()} />
+      ) : !detail.data ? (
+        <SkeletonLine minWidth={40} maxWidth={80} />
+      ) : detail.data.recorders.length === 0 ? (
+        <p className="m-0 rounded-lg bg-kumo-tint px-3 py-2.5 text-sm text-pretty">{t("peopleNone")}</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline p-0">
+          {detail.data.recorders.map((one) => (
+            <li key={one.sessionId}>
+              <button type="button" className="flex min-h-14 w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-start hover:bg-kumo-tint" onClick={() => onPerson(one.sessionId)}>
+                <span className="flex min-w-0 flex-1 basis-32 flex-col">
+                  <span className="truncate font-medium">{one.speaker.name ?? one.speaker.code}</span>
+                  <span className="truncate text-sm text-kumo-subtle">
+                    {[voice(one.speaker) || null, one.open ? (one.nextStyle ? t("atStyle", { style: words.style(one.nextStyle) }) : t("allDone")) : t("partClosed")]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </span>
+                {one.consent !== "VALID" ? <StatePill tone="bad">{t("consentMissing")}</StatePill> : null}
+                <span className="flex shrink-0 flex-col items-end text-sm tabular-nums">
+                  <span className="font-medium">{t("progress", { done: one.done, total: one.total })}</span>
+                  <span className="text-kumo-subtle">{verdictLine(one.verdicts)}</span>
+                </span>
+                <CaretRightIcon size={16} className="shrink-0 text-kumo-subtle" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </LayerCard>
   );
 }
 
-/** The right column of Thu mẫu: the three steps of recording, and the samples waiting for a person to hear them. */
+/** With no work open the page says how recording goes, one step after another. */
 function HowToRecord() {
   const t = useTranslations("record");
-  const counts = useQuery({ queryKey: SAMPLE_KEYS.counts("record"), queryFn: () => api<SampleCounts>("/samples/counts") });
   return (
-    <>
-      <AsideCard title={t("howTitle")}>
-        <ol className="m-0 flex list-decimal flex-col gap-2 ps-5 text-sm text-pretty">
-          <li>{t("how1")}</li>
-          <li>{t("how2")}</li>
-          <li>{t("how3")}</li>
-        </ol>
-      </AsideCard>
-      <AsideCard title={t("reviewTitle")}>
-        {!counts.data ? (
-          <SkeletonLine minWidth={40} maxWidth={70} />
-        ) : (
-          <div className="flex flex-col gap-2">
-            <p className="m-0 text-pretty">{t("reviewCount", { count: counts.data.REVIEW })}</p>
-            {counts.data.REVIEW > 0 ? (
-              <Link href="/samples/review" className="text-sm text-kumo-link hover:underline">
-                {t("reviewOpen")}
-              </Link>
-            ) : null}
-          </div>
-        )}
-      </AsideCard>
-    </>
+    <LayerCard className="flex flex-col gap-4 p-6">
+      <h2 className="m-0 text-lg font-semibold">{t("openNone")}</h2>
+      <ol className="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
+        {(["how1", "how2", "how3"] as const).map((key, at) => (
+          <li key={key} className="flex items-start gap-3 text-pretty">
+            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-kumo-tint text-sm font-semibold tabular-nums">{at + 1}</span>
+            {t(key)}
+          </li>
+        ))}
+      </ol>
+    </LayerCard>
   );
 }
 

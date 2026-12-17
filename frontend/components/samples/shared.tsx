@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 
 import { StatePill, type Tone } from "@/components/ui/pill";
 import type { TranscriptPayload } from "@/lib/generated/transcript";
+import type { CommandSetKind } from "@/lib/socket";
 
 export const SAMPLE_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "REVIEW"] as const;
 export type SampleStatus = (typeof SAMPLE_STATUSES)[number];
@@ -32,13 +33,45 @@ export interface PhraseRow {
   commandId: string | null;
   /** The wake phrase a WAKE_NEAR phrase sounds like; null for the other kinds. */
   wake: { id: string; text: string } | null;
-  /** For a WAKE phrase, its look-alikes; 0 for the other kinds. */
+  /** For a WAKE phrase, its look-alikes in use; 0 for the other kinds. */
   near: number;
+  /** For a COMMAND phrase, the sets whose boards listen for it; none once no set has it (KEHOACH 10.7). */
+  sets: { id: string; name: string }[];
   active: boolean;
   samples: number;
   accepted: number;
   createdAt: string;
 }
+
+export interface PhraseCounts {
+  /** Wake words in use and the commands of every set. */
+  toRecord: number;
+  wakes: number;
+  commands: number;
+  /** Commands no set has any more. */
+  unused: number;
+  sets: { id: string; name: string; count: number }[];
+}
+
+/** One phrase to pick for recording work; the same phrase under two sets carries one id (KEHOACH 10.7). */
+export interface PhraseChoice {
+  id: string;
+  text: string;
+  near: number;
+  accepted: number;
+}
+
+export interface PhraseChoices {
+  wakes: PhraseChoice[];
+  sets: { id: string; name: string; kind: CommandSetKind; phrases: PhraseChoice[] }[];
+}
+
+export const PHRASE_KEYS = {
+  all: ["phrases"] as const,
+  list: (filter: string) => ["phrases", "list", filter] as const,
+  counts: ["phrases", "counts"] as const,
+  choices: ["phrases", "choices"] as const,
+};
 
 export interface SpeakerRow {
   id: string;
