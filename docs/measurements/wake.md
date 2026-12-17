@@ -1265,6 +1265,7 @@ khoá 2 s sau mỗi lần thức, 35 câu của chủ repo ở ba phiên chưa h
 | `20261122_fe06352_c4755b`, `noise4`, cách dạy cũ | 104 321 | 0,58 | 33 / 35 | 64 / 68 | 9,31 | 19,04 |
 | Lượt 1, `20261217_940b4b1-dirty_20268c` | 104 321 | 0,98 | 33 / 35 | 63 / 68 | **0,10** | **2,28** |
 | Lượt 2, có cổng, `20261217_f834146_23f40b` | 153 473 | 0,98 | 33 / 35 | 62 / 68 | 0,21 | 1,86 |
+| Lượt 3, có cổng, 10 khối, `20261217_8716e20_2cf1e0` | 252 289 | 0,98 | 33 / 35 | 61 / 68 | 0,21 | 3,83 |
 
 - Lượt 1 đạt luật của KẾ HOẠCH §3.11: nhiễu còn một phần hai mươi sáu, lời nói còn một nửa, với đúng mạng đang chạy trên chip. Trong 9,67
   giờ tiếng động nó thức nhầm một lần, sản phẩm 26 lần.
@@ -1273,4 +1274,7 @@ khoá 2 s sau mỗi lần thức, 35 câu của chủ repo ở ba phiên chưa h
   sản phẩm.
 - Cổng không hơn rõ: lượt 2 thức nhầm vì lời nói 36 lần so với 44, vì tiếng động 2 lần so với 1, trong nhiễu đếm, mà mạng nặng hơn 47%. Ở
   ngưỡng 0,95 nó còn nhầm 3,4 lần mỗi giờ trên tiếng động, lượt 1 0,21.
+- 10 khối kém 6 khối: lượt 3 thức nhầm vì lời nói 74 lần, lượt 1 44 lần, với 2,4 lần trọng số.
+- Chọn lượt 1: đạt luật, nhẹ nhất, và giữ đúng mạng cùng số ms mỗi lượt đang chạy trên chip. Chưa làm: chọn hàng int8 và ngưỡng, các phiên
+  thu qua board (`make wake-board`, có câu gần giống), nghe thử trên board C 🔬.
 - Cây mã của lượt 1 lúc học chỉ bẩn ở `docs/`.
