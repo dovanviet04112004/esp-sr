@@ -35,6 +35,7 @@ from srpipe.tasks.wake.data import (
     F0_TABLE,
     HOPS_PER_S,
     IGNORED,
+    LOUD_NAT,
     Shard,
     board_built_as,
     board_rows,
@@ -62,7 +63,6 @@ SETS = {
 OPTIONAL = ("train_hard", "val_hard", "train_noise", "val_noise")  # wake/v1 has none
 TILT_PIVOT_HZ = 1000.0  # word_tilt_db turns the spectrum about here
 PEAK_MARGIN = 1e-6  # a peak is held this far off 0 and 1 under its log
-LOUD_NAT = 4.6  # 20 dB: a word's loud part is within it of the loudest hop
 EDGE_HOPS = 3  # hops a removed syllable takes with it on its outer side
 
 
@@ -143,8 +143,9 @@ class Windows:
         ]:
             raise ValueError(f"a shard of {min(short)} hops is shorter than a {width}-hop window")
         words = [(k, i) for k, s in enumerate(positives) for i in s.items if not i.get("ignore")]
-        self.ends = [(k, i["frame_offset"] + i["speech_frames"][1]) for k, i in words]
-        self.begins = {e: i["frame_offset"] + i["speech_frames"][0] for e, (_, i) in zip(self.ends, words, strict=True)}
+        self.ends = [(k, i["frame_offset"] + i["heard_end"]) for k, i in words]
+        spans = [tuple(i["frame_offset"] + f for f in i["speech_frames"]) for _, i in words]
+        self.spans = dict(zip(self.ends, spans, strict=True))
         spoken = [i["origin"] != "synth" for _, i in words]
         self.real = [e for e, r in zip(self.ends, spoken, strict=True) if r]
         self.synth = [e for e, r in zip(self.ends, spoken, strict=True) if not r]
@@ -157,6 +158,10 @@ class Windows:
         self.spoken = [(k, i) for k, s in enumerate(negatives) for i in s.items]
         self.onsets = [(k, i["frame_offset"] + i["speech_frames"][0]) for k, i in self.spoken]
         self.parts = self.cfg.get("parts") or {"share": 0.0}
+        over = self.parts.get("clear_db", 0.0)
+        self.clear = {e for e, (_, i) in zip(self.ends, words, strict=True) if i["over_db"] >= over}
+        if self.parts["share"] and not self.clear:
+            raise ValueError(f"no word stands {over} dB over the sound ahead of it: parts has none to cut")
         rate = grid.SAMPLE_RATE_HZ / grid.HOP_SAMPLES
         self.gap_hops = round(self.cfg.get("talk_gap_s", 0.0) * rate)
         self.onset_hops, self.word_hops = round(self.cfg["onset_s"] * rate), round(self.cfg["word_s"] * rate)
@@ -217,15 +222,14 @@ class Windows:
         hops = self.source(shard, stop, rate)
         return shard.features[hops], shard.labels[hops]
 
-    def placed(self, shard: Shard, first: int, end: int) -> tuple[np.ndarray, np.ndarray, int, int]:
-        """A window that word_stop places over the word at first..end, its labels, and the window's hops where the
-        word's loud part, within LOUD_NAT of its loudest hop, begins and where the word ends."""
+    def placed(self, shard: Shard, first: int, end: int, *later: int) -> tuple[np.ndarray, np.ndarray, list[int]]:
+        """A window that word_stop places over the word at first..end, its labels, and where in it lie the word's first
+        hop within LOUD_NAT of its loudest, its end and each hop of later."""
         rate = self.rate()
         hops = self.source(shard, self.word_stop(end, rate), rate)
         level = np.logaddexp.reduce(shard.features[first:end].astype(np.float32), axis=1)
         loud = first + int(np.flatnonzero(level >= level.max() - LOUD_NAT)[0])
-        begin, stop = np.searchsorted(hops, (loud, end))
-        return shard.features[hops], shard.labels[hops], int(begin), int(stop)
+        return shard.features[hops], shard.labels[hops], np.searchsorted(hops, (loud, end, *later)).tolist()
 
     def talk(self, count: int, ahead: bool) -> np.ndarray:
         """count hops of the negatives in a row that stop inside a sentence, as talk ahead of a word, or start there."""
@@ -242,25 +246,34 @@ class Windows:
             upto = max(0, begin - int(self.rng.integers(self.gap_hops + 1)))
             x[:upto], y[:upto] = self.talk(upto, ahead=True), 0
 
-    def part(self, shard: Shard, first: int, end: int) -> tuple[np.ndarray, np.ndarray]:
-        """A window of a word with its first or its last syllable gone, cut at a share parts.boundary of its loud part,
-        other talk in its place or the quiet ahead of the word: none of it a label, and other words left unread."""
-        x, y, begin, stop = self.placed(shard, first, end)
-        at = begin + round((stop - begin) * self.rng.uniform(*self.parts["boundary"]))
+    def part(self, shard: Shard, first: int, end: int, silent: int) -> tuple[np.ndarray, np.ndarray]:
+        """A window of the word heard from first to end and faded by silent, its first or its last syllable gone, other
+        talk in its place or the quiet ahead of the word: none of it a label, and other words left unread. The cut lies
+        at a share of the heard word: parts.first where the first syllable stays, parts.last where the last does."""
+        x, y, (begin, stop, faded) = self.placed(shard, first, end, silent)
         last_alone, talking = self.rng.random(2) < 0.5
+        at = begin + round((stop - begin) * self.rng.uniform(*self.parts["last" if last_alone else "first"]))
         if talking:
             hops = slice(0, at) if last_alone else slice(at, len(x))
             x[hops] = self.talk(hops.stop - hops.start, ahead=bool(last_alone))
         else:
-            hops = slice(max(0, begin - EDGE_HOPS), at) if last_alone else slice(at, min(len(x), stop + EDGE_HOPS))
+            hops = slice(max(0, begin - EDGE_HOPS), at) if last_alone else slice(at, min(len(x), faded + EDGE_HOPS))
             count, before = hops.stop - hops.start, max(1, first - EDGE_HOPS)
             x[hops] = np.resize(shard.features[max(0, before - count) : before], (count, x.shape[1]))
-        own = slice(hops.start if talking and last_alone else begin, stop + 2 * self.after)
+        own = slice(hops.start if talking and last_alone else begin, faded + 2 * self.after)
         others = np.where(y == 0, 0, IGNORED).astype(y.dtype)
         others[own] = 0
         if talking:
             others[hops] = 0
         return x, others
+
+    def clear_ends(self, count: int) -> list[tuple[int, int]]:
+        """count words drawn as positive_ends draws them, each clear of the sound ahead by parts.clear_db: a syllable
+        lost in noise leaves the word as it was."""
+        picks: list[tuple[int, int]] = []
+        while len(picks) < count:
+            picks += [e for e in self.positive_ends(count) if e in self.clear]
+        return picks[:count]
 
     def counts(self) -> tuple[int, int, int]:
         """Positives, hard negatives and other negatives of a batch."""
@@ -308,7 +321,7 @@ class Windows:
         after other talk as often; a corpus sentence has no word timing, so the window ends anywhere in its speech."""
         first, end = (item["frame_offset"] + f for f in item["speech_frames"])
         if item["origin"] == "synth" or end - first <= self.word_hops:
-            x, y, begin, _ = self.placed(shard, first, end)
+            x, y, (begin, _) = self.placed(shard, first, end)
             self.after_talk(x, y, begin)
             return x, y
         rate = self.rate()
@@ -323,12 +336,13 @@ class Windows:
         n_pos, n_hard, n_neg = self.counts()
         xs, ys = [], []
         for e in self.positive_ends(n_pos):
-            x, y, begin, _ = self.placed(self.positives[e[0]], self.begins[e], e[1])
+            x, y, (begin, _) = self.placed(self.positives[e[0]], self.spans[e][0], e[1])
             self.after_talk(x, y, begin)
             xs.append(self.word(x)), ys.append(y)
         n_part = self.part_count(n_hard)
-        for e in self.positive_ends(n_part) if n_part else []:
-            x, y = self.part(self.positives[e[0]], self.begins[e], e[1])
+        for e in self.clear_ends(n_part) if n_part else []:
+            first, silent = self.spans[e]
+            x, y = self.part(self.positives[e[0]], first, e[1], silent)
             xs.append(self.word(x)), ys.append(y)
         for k in self.drawn(len(self.hard_items), n_hard - n_part, self.hard_p) if n_hard > n_part else []:
             shard_index, item = self.hard_items[k]

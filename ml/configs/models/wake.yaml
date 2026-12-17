@@ -223,8 +223,11 @@ train:                             # E11-T11: python -m srpipe.tasks.wake.train 
     max_weight: 5.0                # of the mean weight: a thin stretch of F0 does not take over the draws
   noise_changed: true              # noise alone changed by the same draws as the words, so no change tells a word
   speech_changed: true             # and the sentences of train_neg, which are learnt by heart otherwise (wake.md 23)
-  parts: {share: 0.4, boundary: [0.55, 0.75]}   # of the hard windows, positives with one syllable gone, cut at such a
-                                   #   share of the loud part: the first ends at 0.58 to 0.76 of the owner's
+  parts:                           # of the hard windows, positives with one syllable gone
+    share: 0.4
+    first: [0.4, 0.6]              # cut at such a share of the heard word where the first syllable stays, and
+    last: [0.6, 0.8]               #   where the last does: they meet at 0.61 to 0.73 of the owner's (wake.md 24)
+    clear_db: 20                   # of words this far over the sound ahead: in noise a lost syllable is not missed
   talk_share: 0.3                  # of the words, positive and hard, that follow other talk instead of quiet
   talk_gap_s: 0.25                 # at most this long after it
   label_smoothing: 0.0             # BCE targets pulled this far toward 0.5 in total; 0 keeps them 0 and 1

@@ -48,6 +48,8 @@ BOARD_SHARD = "shard_00000"
 APP_SETS = tuple(f"{role}_app_{part}" for role in splits.APP_ROLES for part in ("pos", "hard", "neg"))
 BOARD_CHAIN = "warm"  # chain run over a session twice, second pass kept
 IGNORED = 2  # a label no loss reads: the hop may hold the word
+LOUD_NAT = 4.6  # 20 dB: a word is heard while within it of its loudest hop
+AHEAD_HOPS = 40  # hops ahead of a word that tell the sound it stands over
 HANGOVER_HOPS = hangover_hops(afe.VAD_HANGOVER_MS)
 HOPS_PER_S = grid.SAMPLE_RATE_HZ / grid.HOP_SAMPLES
 FSD_PARTS = {"dev": "FSD50K.dev_audio", "eval": "FSD50K.eval_audio"}  # ground-truth part, audio folder
@@ -71,12 +73,32 @@ def label_hops(label_s: list[float]) -> tuple[int, int]:
     return round(label_s[0] * rate), round(label_s[1] * rate)
 
 
+def heard_ends(shards: list[Shard]) -> None:
+    """Give every word its heard_end, past its last hop within LOUD_NAT of its loudest, counted as speech_frames are,
+    and over_db, how far that loudest stands over the sound ahead. All simulations of a clip take the quiet tail the
+    clearest of them shows, since noise hides where a word fades (KEHOACH 3.11)."""
+    words = [(shard, item) for shard in shards for item in shard.items if not item.get("ignore")]
+    clearest: dict[str, tuple[float, int]] = {}
+    for shard, item in words:
+        first, end = (item["frame_offset"] + f for f in item["speech_frames"])
+        start = max(0, first - AHEAD_HOPS)
+        level = np.logaddexp.reduce(shard.features[start:end].astype(np.float32), axis=1)
+        word, ahead = level[first - start :], level[: first - start]
+        over = float(word.max() - np.median(ahead)) if len(ahead) else 0.0
+        tail = len(word) - 1 - int(np.flatnonzero(word >= word.max() - LOUD_NAT)[-1])
+        item["over_db"] = over * 10.0 / math.log(10.0)
+        clearest[item["item"]] = max(clearest.get(item["item"], (-math.inf, 0)), (over, tail))
+    for _, item in words:
+        item["heard_end"] = item["speech_frames"][1] - clearest[item["item"]][1]
+
+
 def load_set(
     folder: Path, positive: bool, around: tuple[int, int], dtype: str, resident: bool = False, margin: int = 0
 ) -> list[Shard]:
-    """Every shard of one processed split file, labelled, margin hops on each side of a word's label masked, its
-    features as dtype: read into memory when resident, for windows cut anywhere, else mapped from the file, which reads
-    fast only in order but leaves memory to the page cache; the folder must hold the manifest of a finished build."""
+    """Every shard of one processed split file, labelled around where each word is heard to end, margin hops on each
+    side of a label masked, its features as dtype: read into memory when resident, for windows cut anywhere, else mapped
+    from the file, which reads fast only in order but leaves memory to the page cache; the folder must hold the manifest
+    of a finished build."""
     if not (folder / "manifest.yaml").exists():
         raise FileNotFoundError(f"{folder} has no manifest.yaml: run make wake-features to the end")
     built = yaml.safe_load((folder / "manifest.yaml").read_text(encoding="utf-8"))["sha256"]
@@ -88,18 +110,19 @@ def load_set(
         if features.dtype != np.dtype(dtype):
             features = features.astype(dtype)
         items = [json.loads(line) for line in listing.read_text(encoding="utf-8").splitlines()]
-        labels = np.zeros(len(features), dtype=np.uint8)
-        if positive:
-            for item in (i for i in items if i.get("ignore")):
-                first, stop = (item["frame_offset"] + f for f in item["speech_frames"])
-                # A word in the run ends where its hangover begins, and its label reaches past the run (KEHOACH 3.11).
-                labels[first : stop + max(0, around[1] - HANGOVER_HOPS)] = IGNORED
-            ends = [i["frame_offset"] + i["speech_frames"][1] for i in items if not i.get("ignore")]
-            for end in ends if margin else []:
-                labels[max(0, end - around[0] - margin) : end + around[1] + margin] = IGNORED
-            for end in ends:
-                labels[max(0, end - around[0]) : end + around[1]] = 1
-        shards.append(Shard(features, labels, items, positive))
+        shards.append(Shard(features, np.zeros(len(features), dtype=np.uint8), items, positive))
+    if positive:
+        heard_ends(shards)
+    for shard in shards if positive else []:
+        for item in (i for i in shard.items if i.get("ignore")):
+            first, stop = (item["frame_offset"] + f for f in item["speech_frames"])
+            # A word in the run ends where its hangover begins, and its label reaches past the run (KEHOACH 3.11).
+            shard.labels[first : stop + max(0, around[1] - HANGOVER_HOPS)] = IGNORED
+        ends = [i["frame_offset"] + i["heard_end"] for i in shard.items if not i.get("ignore")]
+        for end in ends if margin else []:
+            shard.labels[max(0, end - around[0] - margin) : end + around[1] + margin] = IGNORED
+        for end in ends:
+            shard.labels[max(0, end - around[0]) : end + around[1]] = 1
     return shards
 
 

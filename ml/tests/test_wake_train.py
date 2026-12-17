@@ -261,7 +261,7 @@ def test_hard_windows_take_their_share_hold_the_phrase_and_carry_no_label(tmp_pa
     for _ in range(50):
         shard_index, item = windows.hard_items[int(windows.rng.integers(len(windows.hard_items)))]
         first, end = (item["frame_offset"] + f for f in item["speech_frames"])
-        _, _, begin, stop = windows.placed(tts[shard_index], first, end)
+        _, _, (begin, stop) = windows.placed(tts[shard_index], first, end)
         assert begin < stop and warmup <= stop <= cfg["train"]["window_hops"] - after
     cfg["train"]["word_s"] = 0.32
 
@@ -783,39 +783,76 @@ def test_sentences_are_changed_as_the_words_are_only_when_asked(tmp_path: Path) 
         np.testing.assert_allclose(x[flat], level, rtol=1e-5)
 
 
-FIRST, SECOND, TALK, QUIET = 1.0, 2.0, 5.0, -9.0
+FIRST, SECOND, TALK, QUIET, FAINT = 1.0, 2.0, 5.0, -9.0, -4.0
+
+
+FADE = 12
 
 
 def word_windows(root: Path, **spec) -> train.Windows:
-    """A drawer over words of two syllables at known levels, 10 hops each, in quiet, and negatives that talk."""
+    """A drawer over words of two syllables at known levels, 10 hops each, that fade for FADE hops more, in quiet, and
+    negatives that talk."""
     rng = np.random.default_rng(31)
     cfg = tiny_cfg()
     cfg["train"].pop("word_gain_db")
     cfg["train"] |= {"window_hops": 64, "warmup_hops": 24, "hard_share": 0.5} | spec
     around = data.label_hops(cfg["train"]["label_s"])
-    pos = data.load_set(processed(root / "p", [(90, 40, 60)] * 4, rng, True), True, around, "float32", True)
+    folder = processed(root / "p", [(90, 40, 60 + FADE)] * 4, rng, True)
+    features = np.full((4 * 90, BANDS), QUIET, np.float32)
+    for first in range(40, len(features), 90):
+        features[first : first + 10], features[first + 10 : first + 20] = FIRST, SECOND
+        features[first + 20 : first + 20 + FADE] = FAINT
+    np.save(folder / "shard_00000.features.npy", features)
+    pos = data.load_set(folder, True, around, "float32", True)
     neg = data.load_set(processed(root / "n", [(90, 0, 90)] * 4, rng, False), False, around, "float32", True)
-    for shard in pos:
-        shard.features[:] = QUIET
-        for item in shard.items:
-            first = item["frame_offset"] + item["speech_frames"][0]
-            shard.features[first : first + 10], shard.features[first + 10 : first + 20] = FIRST, SECOND
     for shard in neg:
         shard.features[:] = TALK
     return train.Windows(pos, neg, cfg, np.random.default_rng(32), neg)
 
 
+PARTS = {"share": 1.0, "first": [0.3, 0.5], "last": [0.5, 0.7], "clear_db": 20}
+
+
 def test_a_word_with_a_syllable_gone_is_never_a_label(tmp_path: Path) -> None:
-    """Either syllable goes, for quiet or for other talk, and no window carries a label of the word (KEHOACH 3.11)."""
-    windows = word_windows(tmp_path, parts={"share": 1.0, "boundary": [0.5, 0.5]})
+    """Either syllable goes, for quiet or for other talk, nothing of it stays however long the word fades, and no window
+    carries a label of the word (KEHOACH 3.11)."""
+    windows = word_windows(tmp_path, parts=PARTS)
     assert windows.part_count(windows.counts()[1]) == 8
     seen = set()
-    for e in windows.positive_ends(200):
-        x, y = windows.part(windows.positives[e[0]], windows.begins[e], e[1])
+    for e in windows.clear_ends(200):
+        first, silent = windows.spans[e]
+        x, y = windows.part(windows.positives[e[0]], first, e[1], silent)
         left = {level for level in (FIRST, SECOND) if (x == level).any()}
         assert len(left) == 1 and not (y == 1).any()
+        assert SECOND in left or not (x[: 40 + FADE] == FAINT).any()
         seen.add((left.pop(), bool((x == TALK).any())))
     assert seen == {(FIRST, False), (FIRST, True), (SECOND, False), (SECOND, True)}
+
+
+def test_only_words_clear_of_the_sound_ahead_lose_a_syllable(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="no word stands 60 dB"):
+        word_windows(tmp_path / "none", parts=PARTS | {"clear_db": 60})
+    windows = word_windows(tmp_path / "some", parts=PARTS)
+    kept = windows.ends[0]
+    windows.clear = {kept}
+    assert set(windows.clear_ends(20)) == {kept}
+
+
+def test_a_word_ends_where_its_clearest_simulation_is_last_heard(tmp_path: Path) -> None:
+    """The label lies about the word, not about the quiet a clip ends in; a simulation in noise, which hides where the
+    word fades, takes the end a clear one of the same clip shows (wake.md 24)."""
+    features = np.full((180, BANDS), QUIET, np.float32)
+    features[90:] = FIRST - 1.0
+    for first in (40, 130):
+        features[first : first + 20] = FIRST
+    folder = processed(tmp_path / "p", [(90, 40, 72), (90, 40, 72)], np.random.default_rng(34), True)
+    np.save(folder / "shard_00000.features.npy", features)
+    rows = [json.loads(line) | {"item": "one clip"} for line in (folder / "shard_00000.items.jsonl").open()]
+    (folder / "shard_00000.items.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (shard,) = data.load_set(folder, True, (2, 3), "float32")
+    assert [i["heard_end"] for i in shard.items] == [60, 60]
+    assert [round(i["over_db"]) for i in shard.items] == [43, 4]
+    assert np.flatnonzero(shard.labels).tolist() == [58, 59, 60, 61, 62, 148, 149, 150, 151, 152]
 
 
 def test_talk_goes_ahead_of_a_word_and_leaves_it_whole(tmp_path: Path) -> None:
