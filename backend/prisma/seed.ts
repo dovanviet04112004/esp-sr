@@ -33,7 +33,6 @@ async function seedCommandSet(db: PrismaClient): Promise<void> {
   await db.commandSet.create({
     data: {
       name: DEFAULT_SET_NAME,
-      note: "contracts/commands/default_vi.json",
       items: {
         create: parsed.commands.map((one, position) => ({ position, commandId: one.id, text: one.text, response: one.response ?? null })),
       },
