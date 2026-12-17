@@ -6375,7 +6375,8 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   (§2.2), nên báo luôn khớp firmware đang chạy. Linh kiện của mỗi loại board khai một lần ở `bsp_board`, cạnh chân của nó.
   `api` giữ bản mới nhất ở `DeviceSnapshot.hardware`; trang board có thẻ Phần cứng cho `ADMIN`, `ENGINEER`: bảng linh kiện
   (khai mà driver không lên thì đỏ) và bảng chân. Một loại board là một cấu hình phần cứng: bản OTA theo chip và loại board
-  (§10.10), nên board khác linh kiện là một loại board khác.
+  (§10.10), nên board khác linh kiện là một loại board khác. Board nghe và nói chỉ qua tai nghe Bluetooth (S31, repo
+  `esp-sr-s31`) báo thêm `heartbeat.headsetLinked`: `false` thì thẻ Board đang nghe nói rõ board chưa nghe được gì và cách nối.
 - **Tính năng của board** (E16-T58, chủ repo 07/12). Board làm được gì là do firmware nó chạy, nên board tự báo và mọi phía
   đọc một danh sách: `contracts/features.yaml` là danh sách đóng các khoá, mỗi khoá kèm các tuỳ chọn Kconfig phải bật để có
   nó. `voice` (từ đánh thức, lệnh nói, kiểm người nói; luôn có), `camera` (chụp ảnh, mục nhật ký có lời ghi chú, nhận diện;

@@ -266,6 +266,7 @@ class Heartbeat(TypedDict):
     i2sReadErrors: NotRequired[int]
     ts: NotRequired[int]
     volumePercent: NotRequired[int]
+    headsetLinked: NotRequired[bool]
     commandsVersion: NotRequired[int]
     activitiesVersion: NotRequired[int]
     clips: NotRequired[HeartbeatClips]
@@ -1206,6 +1207,10 @@ SCHEMAS: dict[str, dict] = {
                     'i2sReadErrors': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'ts': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
                     'volumePercent': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+                    'headsetLinked': {'type': 'boolean',
+                                      'description': 'Whether the Bluetooth headset of a board that hears and '
+                                                     'speaks through one alone is linked (repo esp-sr-s31): false, '
+                                                     'it hears nothing.'},
                     'commandsVersion': {'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
                     'activitiesVersion': {'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
                     'clips': {'type': 'object',

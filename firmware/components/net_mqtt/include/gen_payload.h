@@ -3257,6 +3257,7 @@ typedef struct {
     uint32_t i2s_read_errors;
     uint32_t ts;
     uint8_t volume_percent;
+    bool headset_linked;
     uint32_t commands_version;
     uint32_t activities_version;
     heartbeat_clips_t clips;
@@ -3277,6 +3278,7 @@ typedef struct {
     bool has_i2s_read_errors;
     bool has_ts;
     bool has_volume_percent;
+    bool has_headset_linked;
     bool has_commands_version;
     bool has_activities_version;
     bool has_clips;
@@ -3481,6 +3483,13 @@ static inline bool heartbeat_from_json(const cJSON *root, heartbeat_t *out)
         out->volume_percent = (uint8_t) item->valuedouble;
         out->has_volume_percent = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "headsetLinked");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->headset_linked = cJSON_IsTrue(item);
+        out->has_headset_linked = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "commandsVersion");
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
@@ -3580,6 +3589,9 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
     }
     if (in->has_volume_percent) {
         cJSON_AddNumberToObject(root, "volumePercent", (double) in->volume_percent);
+    }
+    if (in->has_headset_linked) {
+        cJSON_AddBoolToObject(root, "headsetLinked", in->headset_linked);
     }
     if (in->has_commands_version) {
         cJSON_AddNumberToObject(root, "commandsVersion", (double) in->commands_version);
@@ -3690,6 +3702,10 @@ static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "volumePercent");
         gen_json_int(out, (int64_t) in->volume_percent);
     }
+    if (in->has_headset_linked) {
+        gen_json_key(out, &first, "headsetLinked");
+        gen_json_bool(out, in->headset_linked);
+    }
     if (in->has_commands_version) {
         gen_json_key(out, &first, "commandsVersion");
         gen_json_int(out, (int64_t) in->commands_version);
@@ -3709,7 +3725,7 @@ static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_HEARTBEAT_TEXT_MAX_BYTES 895 // no string escaped
+#define GEN_HEARTBEAT_TEXT_MAX_BYTES 917 // no string escaped
 
 typedef enum {
     OTA_MANIFEST_KIND_FIRMWARE = 0,

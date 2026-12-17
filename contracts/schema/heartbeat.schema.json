@@ -161,6 +161,10 @@
       "minimum": 0,
       "maximum": 100
     },
+    "headsetLinked": {
+      "type": "boolean",
+      "description": "Whether the Bluetooth headset of a board that hears and speaks through one alone is linked (repo esp-sr-s31): false, it hears nothing."
+    },
     "commandsVersion": {
       "type": "integer",
       "minimum": 1,
