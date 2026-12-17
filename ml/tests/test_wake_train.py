@@ -83,9 +83,10 @@ def test_labels_sit_around_the_end_of_a_positive_and_a_build_must_be_finished(tm
 
 
 def tiny_cfg() -> dict:
-    """wake.yaml on a tiny net and window, its words changed by gain alone: the other changes read real mel bands."""
+    """wake.yaml on a tiny net and window, its words changed by gain alone, since the other changes read real mel bands;
+    noise and sentences as recorded, and every word whole and after quiet, until a test asks otherwise."""
     cfg = load_yaml(CONFIG)
-    for change in ("word_warp", "word_tilt_db", "word_tempo"):
+    for change in ("word_warp", "word_tilt_db", "word_tempo", "parts", "talk_share", "noise_changed", "speech_changed"):
         cfg["train"].pop(change, None)
     cfg["model"] = {"kernel": 3, "channels": 4, "dilations": [1, 2]}
     cfg["train"] |= {"window_hops": 32, "warmup_hops": 8, "batch": 16, "steps": 40, "eval_every": 20}
