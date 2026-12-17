@@ -35,3 +35,16 @@ Mạng người nói đang dùng (`speaker`, run `20261010_5a45475-dirty_94e5a9`
 | Bản đọc của lượt 2 với tâm ấy, trung vị | 0,57 |
 
 Câu của board giống tâm giọng kiosk ngang câu của chính kiosk: cùng một giọng. Chủ repo nghe và duyệt 17/12 ("nghe ok r").
+
+## 3. Lượt đọc thật đầu tiên, 17/12
+
+`make voice-up` trên máy phát triển, trong lúc một job dựng dữ liệu chạy cùng: chín câu chung, câu của bốn việc (Bón phân, Phun thuốc, Thu hoạch, Việc
+khác) và câu đáp của hai bộ lệnh.
+
+| Mục | Số |
+|---|---|
+| Câu | 30, có đủ giọng cả 30, tổng 47,4 s |
+| Bản đọc mỗi câu | 8; chỉ một bản của một câu bị phép kiểm trên sóng âm loại |
+| `asr` nghe đúng ngay bản nộp đầu | 28/30; hai câu còn lại ở bản thứ hai ("Đã tắt quạt.", "Ảnh chói quá, mời chụp lại.") |
+| Từ câu này sang câu sau | 12,5–38 s, trung vị 24,6 s; lần đầu thêm ~80 s nạp model |
+| GPU | ~2,5 GB khi đọc; 5 phút không có câu nào thì trả hết |
