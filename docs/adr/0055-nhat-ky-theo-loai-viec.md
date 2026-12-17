@@ -31,7 +31,8 @@ và báo lỗi bằng giọng, và luật đổi được trên web không cần
 
 ## Quyết định
 
-1. Luật là dữ liệu: bảng `Activity` ở máy chủ, `activity_set` retained xuống board, board chỉ làm theo. Đổi luật là gửi lại.
+1. Luật là dữ liệu: bảng `Activity` ở máy chủ, `activity_set` retained xuống board, board chỉ làm theo. Đổi luật là gửi lại. Một việc là một danh sách hành
+   động theo thứ tự, mỗi hành động chụp một ảnh hay nói một lời ghi chú, nên việc chỉ ghi chú, việc nhiều ảnh và "Việc khác" là cùng một thứ.
 2. Board chấm ngay sau `detect` bằng phép kiểm ảnh của §3.19, chỉ với vật và lý do mà luật đòi. Vật mà model trên board không biết thì bỏ khỏi
    luật lúc nhận, nên đổi model không bao giờ làm luật cũ bắt chụp mãi.
 3. Giọng sinh bằng đúng cách, đúng giọng nữ của kiosk face attendance: container có GPU xin câu, đọc, kiểm chỗ ngắt và nhịp, nộp; máy chủ cho service
