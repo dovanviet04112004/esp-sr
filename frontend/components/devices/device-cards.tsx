@@ -362,12 +362,13 @@ export function SoundCard({ device }: { device: DeviceDetail }) {
 }
 
 /** Board C's sensors as its latest report gave them, in words: no chart and no drawn map (KEHOACH 10.12). */
-type PartKind = "mic" | "speaker" | "camera" | "sd" | "gps" | "ir" | "imu" | "adc" | "led" | "button" | "i2c";
+type PartKind = "mic" | "speaker" | "headset" | "camera" | "sd" | "gps" | "ir" | "imu" | "adc" | "led" | "button" | "i2c";
 
 // A kind of part a board reports gets a name here; one this web does not know yet reads as its key.
 const PART_LABEL = {
   mic: "part_mic",
   speaker: "part_speaker",
+  headset: "part_headset",
   camera: "part_camera",
   sd: "part_sd",
   gps: "part_gps",
@@ -726,9 +727,13 @@ export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: b
   const c = useTranslations("commands");
   const [sending, setSending] = useState(false);
   const [code, line] = device.commandsRefusal?.split(":") ?? [];
-  const summary = device.commandSet ? [device.commandSet.name, c(`setState_${device.setState}`)].join(" · ") : t("noCommandSet");
+  // A board that hears through a headset alone hears nothing without one (KEHOACH 10.6).
+  const deaf = device.online && device.heartbeat?.headsetLinked === false;
+  const standing = device.commandSet ? [device.commandSet.name, c(`setState_${device.setState}`)].join(" · ") : t("noCommandSet");
+  const summary = deaf ? t("headsetAway") : standing;
   return (
     <BoardCard title={t("commandsTitle")} summary={summary} at={device.commandsSentAt} section="commands">
+      {deaf ? <Banner variant="alert" className="mb-3" icon={<WarningCircleIcon weight="fill" />} title={t("headsetAway")} description={t("headsetAwayHint")} /> : null}
       {device.commandSet ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
