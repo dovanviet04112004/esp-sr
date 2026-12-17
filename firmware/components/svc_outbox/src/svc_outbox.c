@@ -96,7 +96,7 @@ typedef struct {
     bool more;   // past ENTRY_FILES_MAX files: the same seq again next step
     size_t count;
     char names[ENTRY_FILES_MAX][FILE_NAME_BYTES];
-} entry_t;
+} card_entry_t;
 
 typedef struct {
     uint32_t after;
@@ -525,12 +525,12 @@ static void each_entry(void *ctx, const char *name, size_t bytes, bool is_dir, t
 {
     (void)bytes;
     (void)modified_s;
-    entry_t *entry = ctx;
+    card_entry_t *entry = ctx;
     char *end = NULL;
     const unsigned long seq = strtoul(name, &end, DECIMAL);
     if (is_dir || end != name + SEQ_DIGITS || (*end != '.' && *end != '_') || seq <= entry->after) { return; }
     if (!entry->found || seq < entry->seq) {
-        *entry = (entry_t){.after = entry->after, .seq = (uint32_t)seq, .found = true};
+        *entry = (card_entry_t){.after = entry->after, .seq = (uint32_t)seq, .found = true};
     }
     if (seq != entry->seq) { return; }
     const char *dot = strrchr(name, '.');
@@ -542,7 +542,7 @@ static void each_entry(void *ctx, const char *name, size_t bytes, bool is_dir, t
     strlcpy(entry->names[entry->count++], name, FILE_NAME_BYTES);
 }
 
-static void delete_entry(const char *folder, const entry_t *entry)
+static void delete_entry(const char *folder, const card_entry_t *entry)
 {
     for (size_t i = 0; i < entry->count; ++i) {
         char path[PATH_BYTES + FILE_NAME_BYTES];
@@ -567,7 +567,7 @@ static bool prune_one(void)
         }
         char folder[PATH_BYTES], mark[PATH_BYTES];
         snprintf(folder, sizeof(folder), RUNS_DIR "/B%" PRIu32, s->run);
-        entry_t entry = {.after = s->pruned_seq};
+        card_entry_t entry = {.after = s->pruned_seq};
         if (drv_sd_list(folder, each_entry, &entry) != ESP_OK || !entry.found) {
             // Empty once every entry went; a run still holding pending entries keeps its folder.
             (void)drv_sd_remove(folder);
