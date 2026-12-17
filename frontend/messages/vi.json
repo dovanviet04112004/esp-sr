@@ -472,6 +472,8 @@
     "speakersSent": "Đã gửi danh sách người nói",
     "speakersSentHint": "Board báo lại khi áp dụng xong, kể cả lúc nó nối lại nếu đang offline.",
     "speakersWaiting": "Đang chờ board áp dụng danh sách vừa gửi…",
+    "speakersRefusing": "Đang từ chối mọi lệnh: chưa ai có dấu giọng",
+    "speakersRefusingHint": "Kiểm giọng đang bật nên board chỉ nghe người đã có dấu giọng, mà danh sách chưa có ai. Tắt Kiểm giọng, hoặc đăng ký giọng cho một người.",
     "speakersCheckNobody": "Chưa ai có dấu giọng nên chưa bật được: bật lúc này board sẽ từ chối mọi lệnh.",
     "actionsTitle": "Thao tác",
     "vision": "Ảnh thị giác",

@@ -918,10 +918,15 @@ export function SpeakersCard({ device }: { device: DeviceDetail }) {
   }
   const waiting = sent > roster.version;
   // Checking with nobody's voiceprint refuses every command (SPEAKER_UNENROLLED), so it is not offered.
-  const unusable = !roster.check && !roster.speakers.some((person) => person.enrolled);
-  const summary = [roster.check ? t("summaryCheckOn") : t("summaryCheckOff"), t("summaryPeople", { count: roster.speakers.length })].join(" · ");
+  const nobody = !roster.enrollingId && !roster.speakers.some((person) => person.enrolled);
+  const unusable = !roster.check && nobody;
+  // A new speaker model or roster format drops every voiceprint and leaves the check on (KEHOACH 3.17).
+  const refusing = roster.check && nobody;
+  const standing = [roster.check ? t("summaryCheckOn") : t("summaryCheckOff"), t("summaryPeople", { count: roster.speakers.length })].join(" · ");
+  const summary = refusing ? t("speakersRefusing") : standing;
   return (
     <BoardCard title={t("speakersTitle")} summary={summary} at={device.rosterAt} section="speakers">
+      {refusing ? <Banner variant="alert" className="mb-3" icon={<WarningCircleIcon weight="fill" />} title={t("speakersRefusing")} description={t("speakersRefusingHint")} /> : null}
       <div className="flex flex-col gap-1">
         <Switch
           label={t("speakersCheck")}

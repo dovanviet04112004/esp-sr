@@ -472,6 +472,8 @@
     "speakersSent": "Speaker list sent",
     "speakersSentHint": "The board reports back once applied, on reconnecting if it is offline.",
     "speakersWaiting": "Waiting for the board to apply the list just sent…",
+    "speakersRefusing": "Refusing every command: nobody has a voiceprint",
+    "speakersRefusingHint": "The voice check is on, so the board obeys only people with a voiceprint, and nobody on the list has one. Switch the check off, or enrol one person.",
     "speakersCheckNobody": "Nobody has a voiceprint yet, so it cannot be switched on: the board would refuse every command.",
     "actionsTitle": "Actions",
     "vision": "Vision image",
