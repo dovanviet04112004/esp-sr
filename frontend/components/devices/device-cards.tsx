@@ -26,13 +26,13 @@ import { useFormatter, useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BoardActivities, StartActivities } from "@/components/activities/board-activities";
-import { SendSet } from "@/components/commands/send-set";
+import { clipsOf, SendSet, SetStatePill } from "@/components/commands/send-set";
 import { Journey } from "@/components/devices/journey";
 import { Link } from "@/i18n/navigation";
 
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { Facts } from "@/components/ui/page";
-import { StatePill, type Tone } from "@/components/ui/pill";
+import { StatePill } from "@/components/ui/pill";
 import { SkeletonLine } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -41,7 +41,7 @@ import { stampOptions } from "@/lib/format";
 import { HEARTBEAT_INTERVAL_S } from "@/lib/generated/topics";
 import { NOTE_MAX_S, OUTBOX_CARD_FREE_MIN_PCT } from "@/lib/generated/vision";
 import type { HardwarePayload } from "@/lib/generated/hardware";
-import type { DeviceDetail, Page, SetState } from "@/lib/socket";
+import type { DeviceDetail, Page } from "@/lib/socket";
 
 import { CHIP_NAME, numberOf } from "./shared";
 
@@ -719,10 +719,8 @@ export function SensorFacts({ sensors }: { sensors: Record<string, unknown> | nu
 
 // The board's refusal codes (host/commands.py); one it may add later reads as itself.
 const REFUSALS = new Set(["COMMANDS_INVALID", "COMMANDS_REFUSED", "COMMANDS_NOT_SAVED", "ACTIVITIES_INVALID", "ACTIVITIES_REFUSED", "ACTIVITIES_NOT_SAVED"]);
-const SET_TONE: Record<SetState, Tone> = { NONE: "idle", BEHIND: "waiting", SENT: "waiting", RUNNING: "good", REFUSED: "bad" };
 
-/** The command set the board was sent, whether it holds the latest edit, and what the board said about it; a set of work also
- *  shows what to say and starts one from here (KEHOACH 10.6, 10.17). */
+/** What the board listens by, and where it stands with the set it was last sent; staff change it here (KEHOACH 10.17). */
 export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: boolean }) {
   const t = useTranslations("devices");
   const c = useTranslations("commands");
@@ -734,18 +732,20 @@ export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: b
       {device.commandSet ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Link href={`/command-sets/${device.commandSet.id}`} className="font-medium text-kumo-link hover:underline">
-              {device.commandSet.name}
-            </Link>
-            <StatePill tone={SET_TONE[device.setState]}>{c(`setState_${device.setState}`)}</StatePill>
+            {staff ? (
+              <Link href={`/command-sets/${device.commandSet.id}`} className="font-medium text-kumo-link hover:underline">
+                {device.commandSet.name}
+              </Link>
+            ) : (
+              <span className="font-medium">{device.commandSet.name}</span>
+            )}
+            <SetStatePill state={device.setState} online={device.online} clips={clipsOf(device)} />
           </div>
           {code ? (
             <p className="m-0 text-pretty text-kumo-danger">
               {REFUSALS.has(code) ? c(`refusal_${code}` as "refusal_COMMANDS_INVALID") : code}
               {line ? ` · ${c("refusedLine", { id: line })}` : null}
             </p>
-          ) : !device.online ? (
-            <p className="m-0 text-pretty text-kumo-subtle">{t("commandsOffline")}</p>
           ) : null}
           {device.commandSet.kind === "ACTIVITIES" ? <BoardActivities device={device} /> : null}
         </div>
@@ -757,7 +757,7 @@ export function CommandsCard({ device, staff }: { device: DeviceDetail; staff: b
           <Button variant="secondary" size="sm" icon={PaperPlaneTiltIcon} className="self-start" onClick={() => setSending(true)}>
             {device.commandSet ? t("changeSet") : t("pickSet")}
           </Button>
-          {sending ? <SendSet deviceIds={[device.deviceId]} current={device.commandSet?.id} open onOpenChange={setSending} /> : null}
+          {sending ? <SendSet deviceIds={[device.deviceId]} current={device.commandSet?.id} onClose={() => setSending(false)} /> : null}
         </>
       ) : null}
     </BoardCard>

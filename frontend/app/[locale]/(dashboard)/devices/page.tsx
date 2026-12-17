@@ -251,7 +251,7 @@ function DevicesList() {
         />
       ) : null}
       {staff && sendingTo ? (
-        <SendSet deviceIds={sendingTo} open onOpenChange={(open) => !open && setSendingTo(null)} onDone={() => setChosen(new Set())} />
+        <SendSet deviceIds={sendingTo} onClose={() => setSendingTo(null)} onSent={() => setChosen(new Set())} />
       ) : null}
       {staff && editing ? (
         <EditDevices chosen={editing} open onOpenChange={(open) => !open && setEditing(null)} onDone={() => setChosen(new Set())} />

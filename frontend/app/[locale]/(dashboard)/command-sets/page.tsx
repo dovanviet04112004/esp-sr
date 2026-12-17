@@ -7,12 +7,12 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
 import { useActivities } from "@/components/activities/shared";
-import { faultsIn, linesOf, sendable, type CommandSetDetail, type CommandSetRow } from "@/components/commands/command-editor";
+import { faultsIn, idOf, linesOf, sendable, type CommandSetDetail, type CommandSetListRow } from "@/components/commands/command-editor";
 import { useCommandSets } from "@/components/commands/send-set";
+import { SpeechHead } from "@/components/nav/section-head";
 import { BatchButton } from "@/components/tables/batch";
 import { DataTable, type Column } from "@/components/tables/data-table";
 import { FilterBar, useSettled } from "@/components/ui/filter-bar";
-import { PageHeader } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { useRouter } from "@/i18n/navigation";
 import { shownInline, useNotify } from "@/components/ui/notify";
@@ -24,6 +24,9 @@ import { useUrlState } from "@/lib/url-state";
 
 const kPage = 50;
 const PASTE = "paste";
+const EMPTY = "empty";
+// Fewer sets than this are found by eye.
+const kFewSets = 8;
 const DEFAULTS = { q: "" };
 
 function CommandSetsList() {
@@ -49,7 +52,7 @@ function CommandSetsList() {
       if (url.q) {
         query.set("search", url.q);
       }
-      return api<Page<CommandSetRow>>(`/command-sets?${query.toString()}`);
+      return api<Page<CommandSetListRow>>(`/command-sets?${query.toString()}`);
     },
     getNextPageParam: (last, pages) => {
       const shown = pages.reduce((sum, one) => sum + one.rows.length, 0);
@@ -60,7 +63,8 @@ function CommandSetsList() {
   const first = sets.data?.pages[0];
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
-  const columns: Column<CommandSetRow>[] = [
+  const holds = (row: CommandSetListRow) => (row.kind === "ACTIVITIES" ? t("holdsWork", { count: row.activityCount }) : t("holdsCommands", { count: row.commandCount }));
+  const columns: Column<CommandSetListRow>[] = [
     {
       id: "name",
       header: t("name"),
@@ -69,7 +73,7 @@ function CommandSetsList() {
       cell: (row) => (
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium">{row.name}</span>
-          <span className="truncate text-sm text-kumo-subtle">{row.note ?? t("noNote")}</span>
+          <span className="max-w-md truncate text-sm text-kumo-subtle">{row.phrases.join(", ") + (row.commandCount + row.activityCount > row.phrases.length ? ", …" : "")}</span>
         </span>
       ),
     },
@@ -77,25 +81,26 @@ function CommandSetsList() {
       id: "kind",
       header: t("kind"),
       priority: 1,
-      cell: (row) => (
-        <span className="flex flex-col">
-          <span>{t(`kind_${row.kind}`)}</span>
-          <span className="text-sm text-kumo-subtle tabular-nums">
-            {row.kind === "ACTIVITIES" ? t("holdsWork", { count: row.activityCount }) : t("holdsCommands", { count: row.commandCount })}
-          </span>
-        </span>
-      ),
+      card: (row) => holds(row),
+      cell: (row) => <span className="whitespace-nowrap tabular-nums">{holds(row)}</span>,
     },
     {
       id: "devices",
       header: t("deviceCount"),
       priority: 2,
-      cell: (row) => (
-        <span className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
-          {format.number(row.deviceCount)}
-          {row.behindCount > 0 ? <StatePill tone="waiting">{t("behindCount", { count: row.behindCount })}</StatePill> : null}
-        </span>
-      ),
+      card: (row) => (row.deviceCount > 0 ? t("boardsUsing", { count: row.deviceCount }) : t("boardsNone")),
+      cell: (row) =>
+        row.deviceCount === 0 ? (
+          <span className="text-kumo-subtle">{t("boardsNone")}</span>
+        ) : (
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="truncate">
+              {row.boards.map((one) => one.name ?? one.deviceId).join(", ")}
+              {row.deviceCount > row.boards.length ? t("boardsMore", { count: row.deviceCount - row.boards.length }) : ""}
+            </span>
+            {row.behindCount > 0 ? <StatePill tone="waiting">{t("behindCount", { count: row.behindCount })}</StatePill> : null}
+          </span>
+        ),
     },
     {
       id: "updated",
@@ -107,16 +112,15 @@ function CommandSetsList() {
 
   return (
     <>
-      <PageHeader
-        title={t("title")}
-        description={t("lead")}
+      <SpeechHead
+        lead={t("lead")}
         actions={
           <Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>
             {t("add")}
           </Button>
         }
       />
-      <FilterBar search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }} />
+      {url.q || (first?.total ?? 0) > kFewSets ? <FilterBar search={{ value: typed, onChange: setTyped, placeholder: t("searchHint") }} /> : null}
       <DataTable
         id="command-sets"
         columns={columns}
@@ -184,8 +188,9 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
   const [activityIds, setActivityIds] = useState<string[]>([]);
   const [from, setFrom] = useState("");
   const [pasted, setPasted] = useState("");
+  const [words, setWords] = useState("");
   const copies = (sets.data?.rows ?? []).filter((one) => one.kind === "COMMANDS");
-  const source = from || copies[0]?.id || PASTE;
+  const source = from || EMPTY;
   const parsed = (() => {
     try {
       return commandSetSchema.shape.commands.safeParse((JSON.parse(pasted) as { commands?: unknown }).commands);
@@ -197,6 +202,10 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
     mutationFn: async () => {
       if (kind === "ACTIVITIES") {
         return api<CommandSetDetail>("/command-sets", { method: "POST", json: { name: name.trim(), kind, activityIds } });
+      }
+      if (source === EMPTY) {
+        const first = words.split("\n").map((one) => one.trim()).filter(Boolean);
+        return api<CommandSetDetail>("/command-sets", { method: "POST", json: { name: name.trim(), kind, commands: first.map((text) => ({ id: idOf(text), text })) } });
       }
       const commands =
         source === PASTE
@@ -215,7 +224,13 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
   const tied = parsed?.success
     ? Object.keys(faultsIn(parsed.data.map((one) => ({ ...one, response: one.response ?? null, reply: "" })), () => "")).map((at) => Number(at) + 1)
     : [];
-  const filled = kind === "ACTIVITIES" ? activityIds.length > 0 : source !== PASTE || (parsed?.success === true && tied.length === 0);
+  const typedIds = words.split("\n").map((one) => idOf(one)).filter(Boolean);
+  const filled =
+    kind === "ACTIVITIES"
+      ? activityIds.length > 0
+      : source === EMPTY
+        ? typedIds.length > 0 && new Set(typedIds).size === typedIds.length
+        : source !== PASTE || (parsed?.success === true && tied.length === 0);
   const ready = name.trim() !== "" && filled;
   return (
     <LayerDialog.Root open={open} onOpenChange={onOpenChange} dismissDisabled={make.isPending}>
@@ -241,12 +256,23 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
                 value={source}
                 onValueChange={(next) => setFrom(String(next ?? ""))}
                 items={{
+                  [EMPTY]: t("startEmpty"),
                   ...Object.fromEntries(copies.map((one) => [one.id, t("copyOf", { name: one.name })])),
                   [PASTE]: t("pasteJson"),
                 }}
                 className="w-full"
               />
             )}
+            {kind === "COMMANDS" && source === EMPTY ? (
+              <Textarea
+                label={t("wordsLabel")}
+                description={typedIds.length > new Set(typedIds).size ? t("wordsTied") : t("wordsHint")}
+                placeholder={t("wordsExample")}
+                rows={5}
+                value={words}
+                onChange={(e) => setWords(e.target.value)}
+              />
+            ) : null}
             {kind === "COMMANDS" && source === PASTE ? (
               <Textarea
                 label={t("json")}

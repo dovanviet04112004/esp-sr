@@ -5,8 +5,8 @@ import { PlusIcon, SpeakerHighIcon } from "@phosphor-icons/react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { linesOf, useActionWords, useActivities, waits, type Activity } from "@/components/activities/shared";
+import { SpeechHead } from "@/components/nav/section-head";
 import { DataTable, type Column } from "@/components/tables/data-table";
-import { PageHeader } from "@/components/ui/page";
 import { StatePill } from "@/components/ui/pill";
 import { Link, useRouter } from "@/i18n/navigation";
 
@@ -69,9 +69,8 @@ export default function ActivitiesPage() {
 
   return (
     <>
-      <PageHeader
-        title={t("title")}
-        description={t("lead")}
+      <SpeechHead
+        lead={t("lead")}
         actions={
           <Button variant="primary" icon={PlusIcon} onClick={() => router.push("/activities/new")}>
             {t("add")}

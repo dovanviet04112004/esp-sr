@@ -1,20 +1,17 @@
 "use client";
 
-import { Banner, Button, Input, LayerDialog } from "@cloudflare/kumo";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, PauseIcon, PencilSimpleIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { Banner, Button, Checkbox, Input, LayerDialog } from "@cloudflare/kumo";
+import { PauseIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 import { mediaUrl } from "@/components/captures/shared";
-import { ActionMenu, type RowAction } from "@/components/tables/data-table";
 import { shownInline, useNotify } from "@/components/ui/notify";
 import { StatePill } from "@/components/ui/pill";
-import { api } from "@/lib/api";
-import { cn } from "@/lib/cn";
 import { useFault } from "@/lib/fault";
 
-import { ACTIVITY_KEYS, spokenLine, type SpokenLine, type VoiceStanding } from "./shared";
+import { ACTIVITY_KEYS, spokenLine, type VoiceStanding } from "./shared";
 
 // One clip sounds at a time, whichever line it belongs to.
 let sounding: HTMLAudioElement | null = null;
@@ -66,91 +63,45 @@ export function VoicePill({ voice }: { voice: VoiceStanding }) {
 }
 
 /** Why no reading of a line passed, in words; the container's reason is a code, with what was heard after it. */
-function useReason(): (error: string) => string {
+export function useReason(): (error: string) => string {
   const t = useTranslations("voices");
   return (error) => {
     const [code, ...heard] = error.split(":");
-    return code === "MISHEARD" && heard.length > 0 ? t("misheard", { heard: heard.join(":").trim() }) : t("unfit");
+    const words = heard.join(":").trim();
+    return code === "MISHEARD" && words !== "" ? t("misheard", { heard: words }) : t("unfit");
   };
 }
 
-/** One line boards speak, where it stands, and what can be done with it: hear it, reword it, have it read anew, or give it
- *  back to the contract's words (KEHOACH 10.17). */
-export function VoiceLine({
-  label,
-  line,
-  own,
-  save,
-  className,
-}: {
+/** One place that speaks a line: its name there, and how that place is given other words, or its own back with null. */
+export interface LineUse {
+  key: string;
   label: string;
-  line: SpokenLine;
-  /** Somebody worded it, so it can go back to the words it was born with. */
+  place: string;
   own: boolean;
-  /** Sends the new words, or null for the original ones. */
   save: (text: string | null) => Promise<unknown>;
-  className?: string;
-}) {
-  const t = useTranslations("voices");
-  const cache = useQueryClient();
-  const notify = useNotify();
-  const reason = useReason();
-  const [wording, setWording] = useState(false);
-  const reread = () => {
-    void cache.invalidateQueries({ queryKey: ACTIVITY_KEYS.all });
-    void cache.invalidateQueries({ queryKey: ["command-sets"] });
-  };
-  const again = useMutation({
-    mutationFn: () => api<VoiceStanding>(`/voices/${line.voice.id ?? ""}/again`, { method: "POST" }),
-    onSuccess: () => {
-      reread();
-      notify.done(t("againDone"), t("againHint"));
-    },
-    onError: notify.failed,
-  });
-  const back = useMutation({
-    mutationFn: () => save(null),
-    onSuccess: () => {
-      reread();
-      notify.done(t("backDone"));
-    },
-    onError: notify.failed,
-  });
-  const settled = line.voice.state === "READY" || line.voice.state === "FAILED";
-  const actions: RowAction[] = [
-    { key: "word", label: t("reword"), icon: PencilSimpleIcon, onSelect: () => setWording(true) },
-    ...(line.voice.id && settled ? [{ key: "again", label: t("again"), icon: ArrowsClockwiseIcon, onSelect: () => again.mutate() }] : []),
-    ...(own ? [{ key: "back", label: t("back"), icon: ArrowCounterClockwiseIcon, onSelect: () => back.mutate() }] : []),
-  ];
-  return (
-    <li className={cn("flex items-center gap-2 border-b border-kumo-hairline py-2 last:border-0", className)}>
-      <VoicePlay voice={line.voice} text={line.text} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-sm text-kumo-subtle">
-          {label}
-          {own ? ` · ${t("own")}` : ""}
-        </span>
-        <span className="text-pretty">{line.text}</span>
-        {line.voice.state === "FAILED" ? <span className="text-sm text-pretty text-kumo-danger">{reason(line.voice.error ?? "")}</span> : null}
-      </span>
-      <VoicePill voice={line.voice} />
-      <ActionMenu label={t("actionsOf", { label })} actions={actions} />
-      {wording ? <Reword label={label} text={line.text} save={save} onClose={() => setWording(false)} onDone={reread} /> : null}
-    </li>
-  );
 }
 
-function Reword({ label, text, save, onClose, onDone }: { label: string; text: string; save: (text: string) => Promise<unknown>; onClose: () => void; onDone: () => void }) {
+/** Other words for a line. A line said in several places is changed in those ticked, all of them to begin with. */
+export function Reword({ text, uses, onClose }: { text: string; uses: LineUse[]; onClose: () => void }) {
   const t = useTranslations("voices");
   const common = useTranslations("common");
+  const cache = useQueryClient();
   const notify = useNotify();
   const faultOf = useFault();
   const [typed, setTyped] = useState(text);
+  const [picked, setPicked] = useState(() => uses.map((one) => one.key));
   const becomes = spokenLine(typed);
   const send = useMutation({
-    mutationFn: () => save(typed),
+    mutationFn: async () => {
+      for (const one of uses.filter((use) => picked.includes(use.key))) {
+        await one.save(typed);
+      }
+    },
+    onSettled: () => {
+      void cache.invalidateQueries({ queryKey: ACTIVITY_KEYS.all });
+      void cache.invalidateQueries({ queryKey: ["command-sets"] });
+    },
     onSuccess: () => {
-      onDone();
       notify.done(t("reworded"), t("rewordedHint"));
       onClose();
     },
@@ -160,15 +111,22 @@ function Reword({ label, text, save, onClose, onDone }: { label: string; text: s
     <LayerDialog.Root open onOpenChange={(open) => (open ? null : onClose())} dismissDisabled={send.isPending}>
       <LayerDialog.Content closeLabel={common("close")}>
         <LayerDialog.Title>{t("rewordTitle")}</LayerDialog.Title>
-        <LayerDialog.Description>{label}</LayerDialog.Description>
+        {uses.length === 1 ? <LayerDialog.Description>{`${uses[0]?.place ?? ""} · ${uses[0]?.label ?? ""}`}</LayerDialog.Description> : null}
         <LayerDialog.Body>
           <div className="flex flex-col gap-4">
             <Input label={t("words")} description={becomes !== typed.trim() && becomes !== "" ? t("becomes", { text: becomes }) : t("wordsHint")} value={typed} onChange={(event) => setTyped(event.target.value)} />
+            {uses.length > 1 ? (
+              <Checkbox.Group legend={t("rewordWhere")} value={picked} onValueChange={setPicked}>
+                {uses.map((one) => (
+                  <Checkbox.Item key={one.key} value={one.key} label={`${one.place} · ${one.label}`} />
+                ))}
+              </Checkbox.Group>
+            ) : null}
             {send.isError ? <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={faultOf(send.error)} /> : null}
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={send.isPending} disabled={becomes === "" || becomes === text} onClick={() => send.mutate()}>
+          <LayerDialog.Actions.Primary loading={send.isPending} disabled={becomes === "" || becomes === text || picked.length === 0} onClick={() => send.mutate()}>
             {t("save")}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>

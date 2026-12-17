@@ -24,7 +24,7 @@ export interface DeviceProject {
 
 /** A command set holds commands done at once, or kinds of work a board guides, never both (KEHOACH 10.17). */
 export type CommandSetKind = "COMMANDS" | "ACTIVITIES";
-export type SetState = "NONE" | "BEHIND" | "SENT" | "RUNNING" | "REFUSED";
+export type SetState = "NONE" | "BEHIND" | "VOICING" | "SENT" | "RUNNING" | "REFUSED";
 
 export interface DeviceRow {
   deviceId: string;
