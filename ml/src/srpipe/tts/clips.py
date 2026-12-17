@@ -3,6 +3,7 @@ back, tones included."""
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import json
@@ -110,16 +111,48 @@ def parquet_references(
     return refs
 
 
+def span_references(
+    listing: Path, count: int, ref_seconds: list[float], rng: np.random.Generator, rejected: set[str]
+) -> list[Reference]:
+    """count speakers drawn from a corpus cut to spans, listed in interim/spans/<name>.tsv, each with its first span
+    inside ref_seconds that screening kept and normalize reads; refused when too few speakers have one."""
+    low, high = ref_seconds
+    spoken: dict[str, list[tuple[str, str]]] = {}
+    with listing.open(encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
+            if row["speaker"] and row["item"] not in rejected:
+                spoken.setdefault(row["speaker"], []).append((row["item"], row["text"]))
+    names, refs = sorted(spoken), []
+    for k in rng.permutation(len(names)):
+        if len(refs) == count:
+            return refs
+        for item, text in spoken[names[k]]:
+            wav = listing.parent / item
+            if not low <= sf.info(str(wav)).duration <= high:
+                continue
+            try:
+                refs.append(Reference(names[k], wav, normalize(text)))
+            except LangError:
+                continue
+            break
+    if len(refs) < count:
+        raise ValueError(f"{listing.stem}: {len(refs)} speakers have a span of {low}-{high} s, {count} asked")
+    return refs
+
+
 def training_references(
     spec: dict, ref_seconds: list[float], seed: int, raw: Path, out: Path, rejected: set[str], vivos: list[str] | None
 ) -> list[Reference]:
-    """The VIVOS train speakers of vivos (every one when None) and the parquet draws of spec, among the clips screening
-    kept; the same on every run since the draws are seeded; listed in out/references.yaml, parquet clips under out."""
+    """The VIVOS train speakers of vivos (every one when None), the parquet draws of spec and its speakers of corpora
+    cut to spans, among the clips screening kept; the same on every run since the draws are seeded; listed in
+    out/references.yaml, parquet clips under out."""
     rng = np.random.default_rng(seed)
     refs = speaker_references(raw / spec["vivos"], vivos, ref_seconds, raw, rejected)
     for name, count in spec["parquet"]["counts"].items():
         files = sorted((raw / "speech" / name).glob(spec["parquet"]["files"]))
         refs += parquet_references(name, files, count, ref_seconds, rng, out, raw, rejected)
+    for name, count in spec.get("spans", {}).items():
+        refs += span_references(raw.parent / "interim" / "spans" / f"{name}.tsv", count, ref_seconds, rng, rejected)
     rows = [{"speaker": r.speaker, "wav": str(r.wav), "text": r.text} for r in refs]
     out.mkdir(parents=True, exist_ok=True)
     (out / "references.yaml").write_text(yaml.safe_dump(rows, allow_unicode=True, sort_keys=False), encoding="utf-8")

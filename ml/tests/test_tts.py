@@ -89,6 +89,34 @@ def test_parquet_references_spread_over_the_files_and_skip_what_does_not_fit(tmp
     assert {tuple(r.speaker.split("_")[2:]) for r in draw(screened)} == {("001", "00000"), ("001", "00001")}
 
 
+def test_span_references_take_one_fitting_span_of_each_drawn_speaker(tmp_path: Path) -> None:
+    """A corpus cut to spans lends as many speakers as asked: the first span in length that screening kept and the
+    normaliser reads, the same draw on every run, and a refusal rather than fewer voices."""
+    lines = ["item\tspeaker\ttext"]
+    spans = {"A": ((2.0, "ngắn"), (5.0, "câu một"), (6.0, "câu hai")), "B": ((5.0, "x" * 300), (5.0, "câu ba"))}
+    for spk, rows in (spans | {"C": ((9.0, "dài"),), "": ((5.0, "không tên"),)}).items():
+        for n, (seconds, text) in enumerate(rows):
+            item = f"speech/c/{spk or 'none'}_{n}.flac"
+            (tmp_path / item).parent.mkdir(parents=True, exist_ok=True)
+            sf.write(str(tmp_path / item), np.zeros(round(seconds * grid.SAMPLE_RATE_HZ)), grid.SAMPLE_RATE_HZ)
+            lines.append(f"{item}\t{spk}\t{text}")
+    listing = tmp_path / "c.tsv"
+    listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def draw(count: int, rejected: set[str]) -> list[clips.Reference]:
+        return clips.span_references(listing, count, [4.0, 7.5], np.random.default_rng(1), rejected)
+
+    refs = draw(2, set())
+    assert sorted((r.speaker, r.wav.name, r.text) for r in refs) == [
+        ("A", "A_1.flac", "câu một"),
+        ("B", "B_1.flac", "câu ba"),
+    ]
+    assert draw(2, set()) == refs
+    assert {r.wav.name for r in draw(2, {"speech/c/A_1.flac"})} == {"A_2.flac", "B_1.flac"}
+    with pytest.raises(ValueError, match=r"2 speakers have a span of 4\.0-7\.5 s, 3 asked"):
+        draw(3, set())
+
+
 def test_every_engine_and_the_checker_has_a_pinned_project() -> None:
     tts = load_yaml(CONFIG)
     for name in [*tts["engines"], "asr"]:

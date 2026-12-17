@@ -1550,7 +1550,21 @@ tiết chừng 0,3 s là quá ít để bắt, và gần "ông", "không", "con"
 Báo nhầm của "happy" đo trên phiên board thu lời nói tiếng Việt, gồm cả hát "Happy birthday" và âm gần như "hấp",
 "hẹp".
 
-**Từ của sản phẩm "vừng ơi"** (ADR-0040, ADR-0043). Chủ repo muốn một từ tiếng Việt và chọn "vừng ơi"; sản phẩm thức bằng nó. Split `wake/vung1` đi đường TTS của "trợ lý" dưới đây với bộ `omnivoice` (KhanhTTS-OmniVoice), mẩu không qua PhoWhisper. Chỉ học TTS thì nó bắt 6/22 câu của chủ repo (`measurements/wake.md` §12), nên nó học thêm các phiên chủ repo nói "vừng ơi" qua board (đoạn **Huấn luyện**).
+**Từ của sản phẩm "vừng ơi"** (ADR-0040, ADR-0043, ADR-0054). Chủ repo muốn một từ tiếng Việt và chọn "vừng ơi"; sản phẩm thức bằng
+nó. Split đi đường TTS của "trợ lý" dưới đây với bộ `omnivoice` (KhanhTTS-OmniVoice). Từ `wake/vung2`:
+- **Giọng**: 24 giọng thiết kế, người nói VIVOS train, mẩu của `fpt_open`, `vlsp`, và 240 người nói ViMD rút theo seed, mỗi người một mẩu
+  (`synth.references.spans`). Giọng của người có mã, VIVOS hay ViMD, vào vai của người ấy.
+- **Nhịp**: bốn tốc độ 0,9–1,5, vì người thật gọi nhanh hơn giọng máy đọc chữ ấy (`measurements/wake.md` §21). Âm bản khó đọc cùng bốn tốc
+  độ, mỗi mẩu rút một, để nhịp nhanh không thành dấu hiệu của từ.
+- **Âm bản khó**: cụm "{x} ơi" với phụ âm đầu gần "v" và cụm "vừng {x}" với các âm tiết hay gặp nhất, để mỗi nửa của từ không đủ thức máy.
+- **Lọc**: `synth select` cho mạng `command` chấm từng mẩu (`tasks/wake/said.py`): tiếng ấy hụt bao nhiêu so với vòng âm tự do khi phải đọc
+  đúng chữ của nó, và chỉ giữ mẩu trong `synth.said.gap_permille`; mẩu gần âm còn phải hợp chữ của chính nó hơn "vừng ơi". Bộ nghe
+  PhoWhisper hay sai trên cụm ngắn đứng riêng nên không dùng. Không lọc thì 3% mẩu dương là tiếng rè hay đọc sai mà đường mô phỏng kéo to
+  bằng giọng người (`measurements/wake.md` §21).
+- `train_neg`, `val_neg`, `test_neg` là của `wake/vung1`, trùng từng byte, nên bản dựng của chúng dùng chung.
+
+Chỉ học TTS thì nó bắt 6/22 câu của chủ repo (`measurements/wake.md` §12), nên nó học thêm các phiên chủ repo nói "vừng ơi" qua board (đoạn
+**Huấn luyện**).
 
 Các đoạn dưới tả đường của "trợ lý".
 
@@ -3850,7 +3864,8 @@ ml/
 │   │   │                              #   âm bản gần âm (cụm của core/phrases.py) rồi sinh qua srpipe/tts vào
 │   │   │                              #   interim/wake/synth_{pos,neg,hard}/ (E11-T7); ngưỡng độ chênh đặt trên âm bản
 │   │   │                              #   gần âm, để chỉ 1% lọt thành dương; data.py dựng split wake/v<n> (§1.3), mẩu
-│   │   │                              #   dương người thật lấy từ kho trích hf_extract
+│   │   │                              #   dương người thật lấy từ kho trích hf_extract; said.py chấm từng mẩu TTS bằng mạng
+│   │   │                              #   command: nó có đọc đúng chữ của nó không, cho synth select
 │   │   ├── command/                   # hai đường sau một hợp đồng (§3.12, ADR-0012); phần chung nằm ở gốc
 │   │   │   ├── README.md  ├── backend.py   # giao diện chung: cửa sổ đặc trưng → lệnh hoặc từ chối, kèm ba điểm
 │   │   │   ├── eval.py                # thước Cửa 3 cho cả hai đường, trên tập thu qua board

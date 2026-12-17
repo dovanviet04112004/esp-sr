@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -76,19 +78,22 @@ def negative_requests(
     rng: np.random.Generator,
     out: Path,
     counts: dict[str, int],
+    speeds: list[float] | None = None,
 ) -> dict:
     """Each text read by counts of each engine's voices, drawn from its presets and the clones, at seed 0 and speed
-    1; the wake word is each clip's rival."""
+    1, or one drawn from speeds, so that pace tells no word; the wake word is each clip's rival."""
     requests: dict[str, list[dict]] = {engine: [] for engine in counts}
     for n, text in enumerate(texts):
         for engine, count in counts.items():
             voices, folder = presets.get(engine, []), out / engine
-            speed = 1.0 if engine in clips.PACED else None
             for i in sorted(rng.choice(len(voices) + len(refs), count, replace=False)):
+                speed = None
+                if engine in clips.PACED:
+                    speed = float(rng.choice(speeds)) if speeds else 1.0
                 requests[engine].append(
                     clips.preset_request(i, voices[i], n, text, 0, folder, speed)
                     if i < len(voices)
-                    else clips.clone_request(engine, refs[i - len(voices)], n, text, 0, 1.0, folder)
+                    else clips.clone_request(engine, refs[i - len(voices)], n, text, 0, speed or 1.0, folder)
                 )
     return {engine: [r | {"rivals": [cfg["word"]]} for r in reqs] for engine, reqs in requests.items()}
 
@@ -132,10 +137,24 @@ def threshold(negatives: list[dict], word: str, false_accept: float) -> float:
     return float(np.quantile([c["rivals"][word] for c in negatives if c["passed"]], false_accept))
 
 
+def judged(cfg: dict, s: str, rows: list[dict], gaps_of: Callable) -> list[dict]:
+    """Rows of set s with the gap gaps_of hears of what each must say, kept only within synth.said.gap_permille; a near
+    miss also with the wake word's gap, kept only when its own is the smaller (KEHOACH 3.11)."""
+    word, limit = cfg["word"], cfg["synth"]["said"]["gap_permille"]
+    items = [f"{SETS[s]}/{c['engine']}/{c['id']}.wav" for c in rows]
+    texts = [[word] if s == "positives" else [c["text"], word] for c in rows]
+    out = []
+    for c, (own, *rival) in zip(rows, gaps_of(items, texts), strict=True):
+        heard = {"gap_permille": own} | ({"word_gap_permille": rival[0]} if rival else {})
+        out.append(c | heard | {"kept": c["kept"] and own <= limit and all(own < r for r in rival)})
+    return out
+
+
 def select(cfg: dict, interim: Path) -> float:
     """Mark kept on every set made: a positive heard as the wake word or within the threshold of it, a negative or hard
-    near miss heard right and beyond it, and none when an earlier kept clip has the same bytes; the threshold, set on
-    the negatives and returned, goes into every manifest."""
+    near miss heard right and beyond it, and none when an earlier kept clip has the same bytes or, in a set of
+    synth.said, when the command net does not hear it say its text; the threshold, set on the negatives and returned,
+    goes into every manifest."""
     word, false_accept = cfg["word"], cfg["synth"]["false_accept"]
     made = [s for s in SETS_KEPT if (interim / SETS[s] / "manifest.yaml").exists()]
     body = {s: yaml.safe_load((interim / SETS[s] / "manifest.yaml").read_text(encoding="utf-8")) for s in made}
@@ -146,6 +165,12 @@ def select(cfg: dict, interim: Path) -> float:
     for s in made[1:]:
         for c in body[s]["clips"]:
             c["kept"] = not heard_back or (c["passed"] and c["rivals"][word] > margin)
+    if spec := cfg["synth"].get("said"):
+        # Here, not at the top: the simulation's workers import this module and never need torch.
+        from srpipe.tasks.wake import said
+
+        for s in (s for s in made if s in spec["sets"]):
+            body[s]["clips"] = judged(cfg, s, body[s]["clips"], partial(said.gaps, spec, interim))
     seen: set[str] = set()
     for s in made:
         for c in body[s]["clips"]:
@@ -211,7 +236,8 @@ def main(argv: list[str] | None = None) -> int:
             stream, vocab = phrases.token_stream(paths["raw"] / "speech", cache / phrases.CACHE)
             texts = hard_texts(cfg, stream, vocab, *phrases.component_codes(vocab))
             rng = np.random.default_rng(cfg["synth"]["seed"])
-            requests = negative_requests(cfg, texts, presets, refs, rng, out, cfg["synth"]["hard"]["voices"])
+            spec = cfg["synth"]["hard"]
+            requests = negative_requests(cfg, texts, presets, refs, rng, out, spec["voices"], spec.get("speeds"))
             body["texts"] = texts
         else:
             stream, vocab = phrases.token_stream(paths["raw"] / "speech", cache / phrases.CACHE)

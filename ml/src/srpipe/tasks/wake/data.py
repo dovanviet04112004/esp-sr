@@ -37,6 +37,7 @@ from srpipe.scenes import device, room
 from srpipe.tasks.wake import CONFIG, synth
 
 PUBLIC, SYNTH, BOARD = "public", "synth", "board"
+NAMED_VOICES = ("VIVOS", "spk_")  # speaker ids of VIVOS and of ViMD
 SPEECH_COMMANDS_STREAM = 3
 NEGATIVES = ("train_neg.txt", "val_neg.txt", "test_neg.txt")
 F0_TABLE = "f0_hz.json"  # beside a build: each item's median F0, null if unvoiced
@@ -99,11 +100,11 @@ def load_set(folder: Path, positive: bool, around: tuple[int, int], dtype: str, 
 
 
 def voice_of(clip: dict) -> str:
-    """The person a TTS clip sounds like: the VIVOS speaker it was cloned from, the VieNeu preset it reads with, or
-    ABSENT for a clone of a corpus without speaker ids."""
+    """The person a TTS clip sounds like: the VIVOS or ViMD speaker it was cloned from, the VieNeu preset it reads with,
+    or ABSENT for a clone of a corpus without speaker ids."""
     if clip["id"].startswith("preset_"):
         return "vieneu_" + "_".join(clip["id"].split("_")[:2])
-    return clip["speaker"] if clip["speaker"].startswith("VIVOS") else splits.ABSENT
+    return clip["speaker"] if clip["speaker"].startswith(NAMED_VOICES) else splits.ABSENT
 
 
 def synth_item(folder: str, clip: dict) -> str:

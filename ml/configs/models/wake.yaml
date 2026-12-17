@@ -44,19 +44,27 @@ synth:                             # E11-T7: clips from the engines of common/tt
   seed: 20260928                   # draws the parquet references and the voices of each negative
   false_accept: 0.01               # share of the near misses heard right that the margin threshold would
                                    #   let pass as the wake word (KEHOACH 4.4)
-  heard_back: false                # ADR-0040: the owner heard OmniVoice and kept it; PhoWhisper mishears a
-                                   #   lone short phrase (tts_engines.md 2), so every clip is kept unheard
+  heard_back: false                # ADR-0040: PhoWhisper mishears a lone short phrase (tts_engines.md 2); said judges
+  said:                            # select keeps a clip of these sets when the command net hears it say its text
+    sets: [positives, hard]        #   (KEHOACH 3.11, wake.md 21)
+    run: artifacts/command_ctc/runs/20261216_9941e1a_49dfaf
+    gap_permille: 100              # under the free unit loop at most: 96% of the faulty clips are past it, 5% of the good
+    level_dbfs: -23.0              # of a clip's sound ahead of the log-mel
+    floor_dbfs: -70.0              # white noise under it: the net never heard digital silence
+    pads_s: [0.5, 0.35]            # silence ahead of a clip and after
   references:                      # KEHOACH 1.3: cloned voices come from training material only
     vivos: speech/vivos/train      # under raw/: every speaker's first clip inside ref_seconds
     parquet:                       # corpora that only ever feed training, clips spread over their files
       files: data/train-*.parquet  # under raw/speech/<corpus>/
       counts: {fpt_open: 80, vlsp: 80}   # Bud500 deleted 06/10
+    spans: {vimd: 240}             # speakers of interim/spans/<corpus>.tsv, a clip each: ViMD holds 63 provinces
   pilot:                           # make eval-tts: the engines side by side on a few voices
     speakers: [VIVOSSPK01, VIVOSSPK05, VIVOSSPK12, VIVOSSPK27, VIVOSSPK40]
     vieneu: {texts: [trợ lý, Trợ lý!], preset_seeds: [0], clone_seeds: [0]}
     f5: {texts: [trợ lý], seeds: [0, 1, 2], speeds: [1.0]}
   positives:                       # every text spells the wake word
-    omnivoice: {texts: [vừng ơi, Vừng ơi!], preset_seeds: [0], clone_seeds: [0, 1], speeds: [0.9, 1.1]}
+    omnivoice: {texts: [vừng ơi, Vừng ơi!], preset_seeds: [2], clone_seeds: [2], speeds: [0.9, 1.1, 1.3, 1.5]}
+                                   # 1.3 and 1.5 last as long as the owner's own calls (wake.md 21); vung1 read seeds 0 and 1
   negatives:                       # a light set read by the voices of the positives, so a TTS voice is no cue (ADR-0011)
     misses: 1                      # every corpus phrase this many syllable components from the word: 6 for "trợ lý"
     openings: 10                   # the commonest corpus phrases of its length opening with its first syllable
@@ -65,12 +73,13 @@ synth:                             # E11-T7: clips from the engines of common/tt
   hard:                            # near-miss families (KEHOACH 3.11): a near onset in place of "vừng"
     onsets: [v, z, f, b_<, m]      # lang_vi onsets: v, d/gi, ph, b, m
     near_syllables: 30
-    any_syllables: 0
-    families: [{text: "{x} ơi", fill: near}]
+    any_syllables: 30
+    families: [{text: "{x} ơi", fill: near}, {text: "vừng {x}", fill: any}]
     held_out: []
-    voices: {omnivoice: 4}
+    voices: {omnivoice: 8}
+    speeds: [0.9, 1.1, 1.3, 1.5]   # the positives', one drawn a clip: pace tells no word
 split:                             # E11-T11: data/splits/wake/<version> by python -m srpipe.tasks.wake.data (KEHOACH 1.3)
-  version: vung1
+  version: vung2
   seed: 20260928
   val_speakers: 0.2                # of VIVOS train speakers and of VieNeu presets, each held out whole with its clones
   learning: [speech/vivos/train/, speech/fpt_open/, speech/vlsp/, speech/lsvsc/, speech/vimd/]
@@ -177,9 +186,9 @@ noise:                             # sessions of household noise alone, no talke
     clips: 20
     peak: 0.5                      # each clip's largest sample, for a level that is safe to hear
 simulate:                          # make wake-features: python -m srpipe.tasks.wake.data simulate (E4-T8)
-  split: vung1
+  split: vung2
   workers: 12                      # each holds about 450 MB; more push a 10 GB WSL into swap
-  repeats: {train_pos: 8}          # passes over a file, each in other rooms, levels and noise; else 1
+  repeats: {train_pos: 4}          # passes over a file, each in other rooms, levels and noise; else 1
   train_dtype: float16             # train's features as stored: the trainer holds them so (KEHOACH 1.2)
   noise_hours: {train_noise: 40.0, val_noise: 8.0}   # sessions of noise alone, each pool an equal share
   f0:                              # f0_hz.json beside these builds: each clean clip's median F0 by Praat (KEHOACH 3.11)
@@ -187,7 +196,7 @@ simulate:                          # make wake-features: python -m srpipe.tasks.
     time_step_s: 0.01
     f0_range_hz: [60.0, 600.0]
 train:                             # E11-T11: python -m srpipe.tasks.wake.train (KEHOACH 3.11), on the GPU when present
-  split: vung1                     # processed/wake/<split>/<file> of make wake-features
+  split: vung2                     # processed/wake/<split>/<file> of make wake-features
   seed: 20260928
   mapped: []                       # train sets read through the page cache, for a machine short of memory: windows of
                                    #   train_noise soon all lie there, train_neg's 3.4 GB do not and cut batches slowly
