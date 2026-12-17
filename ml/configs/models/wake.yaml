@@ -202,7 +202,9 @@ train:                             # E11-T11: python -m srpipe.tasks.wake.train 
                                    #   train_noise soon all lie there, train_neg's 3.4 GB do not and cut batches slowly
   window_hops: 256                 # one example, twice the receptive field
   warmup_hops: 128                 # a window's first hops see zero padding, not audio: no loss on them
-  label_s: [0.2, 0.3]              # a positive is 1 from this long before the end of its speech to this long after
+  label_s: [0.1, 0.3]              # a positive is 1 from this long before the end of its speech to this long after: the
+                                   #   second syllable of the owner's calls lasts 0.21 s (wake.md 23)
+  word_margin_s: 0.1               # hops this near a label's edge no loss reads: they sound almost as the label does
   positive_share: 0.25             # of each batch
   hard_share: 0.25                 # of each batch, from train_hard
   onset_share: 0.25                # of the negative windows, ending within onset_s of a sentence's first speech hop:
@@ -219,12 +221,17 @@ train:                             # E11-T11: python -m srpipe.tasks.wake.train 
     median_hz: 167.0               # with spread_st, a log-normal through train_neg's p10/p50/p90 of 112/167/249 Hz
     spread_st: 5.4
     max_weight: 5.0                # of the mean weight: a thin stretch of F0 does not take over the draws
-  noise_changed: false             # noise alone changed by the same draws as the words, so no change tells a word
+  noise_changed: true              # noise alone changed by the same draws as the words, so no change tells a word
+  speech_changed: true             # and the sentences of train_neg, which are learnt by heart otherwise (wake.md 23)
+  parts: {share: 0.4, boundary: [0.55, 0.75]}   # of the hard windows, positives with one syllable gone, cut at such a
+                                   #   share of the loud part: the first ends at 0.58 to 0.76 of the owner's
+  talk_share: 0.3                  # of the words, positive and hard, that follow other talk instead of quiet
+  talk_gap_s: 0.25                 # at most this long after it
   label_smoothing: 0.0             # BCE targets pulled this far toward 0.5 in total; 0 keeps them 0 and 1
-  word_label_alone: false          # true: of a window that says the word the per-hop loss takes its label alone
-  peak: {weight: 0.0}              # of the cross entropy at a window's highest smoothed score, what the device holds
-                                   #   against its threshold, beside the per-hop BCE (KEHOACH 3.11)
-  average: 0.0                     # share a step keeps of the running mean of the weights, the net scored and kept;
+  peak: {weight: 1.0, ahead: true}   # of the cross entropy at a window's highest smoothed score, what the device holds
+                                   #   against its threshold, beside the per-hop BCE; ahead: and up to a word's label,
+                                   #   where the word is not yet whole (KEHOACH 3.11)
+  average: 0.999                   # share a step keeps of the running mean of the weights, the net scored and kept;
                                    #   0 keeps the last step's
   real_share: 0.1                  # of those positives, from real speech: the owner's sessions, against his
                                    #   negatives' quarter of the hard draws (wake.md 12)

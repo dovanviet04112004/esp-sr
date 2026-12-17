@@ -33,6 +33,7 @@ from srpipe.tasks.wake.data import (
     BOARD_HARD_SET,
     BOARD_SET,
     F0_TABLE,
+    HOPS_PER_S,
     IGNORED,
     Shard,
     board_built_as,
@@ -61,6 +62,8 @@ SETS = {
 OPTIONAL = ("train_hard", "val_hard", "train_noise", "val_noise")  # wake/v1 has none
 TILT_PIVOT_HZ = 1000.0  # word_tilt_db turns the spectrum about here
 PEAK_MARGIN = 1e-6  # a peak is held this far off 0 and 1 under its log
+LOUD_NAT = 4.6  # 20 dB: a word's loud part is within it of the loudest hop
+EDGE_HOPS = 3  # hops a removed syllable takes with it on its outer side
 
 
 def role_sets(sets: dict[str, list[Shard]], role: str) -> tuple[list[Shard], list[Shard], list[Shard]]:
@@ -115,11 +118,11 @@ def pitch_weights(f0_hz: list[float | None], spec: dict) -> np.ndarray:
 
 
 class Windows:
-    """Examples of window_hops hops: one that holds a positive's whole label past the warm-up, one over a hard near
-    miss, one ending in the first onset_s of a negative sentence's speech, one anywhere in noise alone, or one anywhere
-    in a negative. Positive and hard windows alike are changed by each of word_warp, word_gain_db, word_tilt_db and
-    word_tempo that is set, each drawn uniformly per window, and noise alone with them under noise_changed; with
-    f0_balance and f0_hz, an item's F0, real positives and hard words are drawn by pitch_weights (KEHOACH 3.11)."""
+    """Examples of window_hops hops: one that holds a positive's whole label past the warm-up, one over a hard near miss
+    or, in parts.share of them, a positive with one syllable gone, one ending in the first onset_s of a negative
+    sentence's speech, one anywhere in noise alone, or one anywhere in a negative; talk_share of the words follow other
+    talk. Words are changed by word and drawn by pitch_weights, noise alone and the negatives are changed as words are
+    under noise_changed and speech_changed (KEHOACH 3.11)."""
 
     def __init__(
         self,
@@ -141,6 +144,7 @@ class Windows:
             raise ValueError(f"a shard of {min(short)} hops is shorter than a {width}-hop window")
         words = [(k, i) for k, s in enumerate(positives) for i in s.items if not i.get("ignore")]
         self.ends = [(k, i["frame_offset"] + i["speech_frames"][1]) for k, i in words]
+        self.begins = {e: i["frame_offset"] + i["speech_frames"][0] for e, (_, i) in zip(self.ends, words, strict=True)}
         spoken = [i["origin"] != "synth" for _, i in words]
         self.real = [e for e, r in zip(self.ends, spoken, strict=True) if r]
         self.synth = [e for e, r in zip(self.ends, spoken, strict=True) if not r]
@@ -150,8 +154,11 @@ class Windows:
         self.real_p = pitch_weights([f0_hz.get(k) for k in real_items], balance) if balance and self.real else None
         hard_f0 = [f0_hz.get(i["item"]) for _, i in self.hard_items] if balance else []
         self.hard_p = pitch_weights(hard_f0, balance) if hard_f0 else None
-        self.onsets = [(k, i["frame_offset"] + i["speech_frames"][0]) for k, s in enumerate(negatives) for i in s.items]
+        self.spoken = [(k, i) for k, s in enumerate(negatives) for i in s.items]
+        self.onsets = [(k, i["frame_offset"] + i["speech_frames"][0]) for k, i in self.spoken]
+        self.parts = self.cfg.get("parts") or {"share": 0.0}
         rate = grid.SAMPLE_RATE_HZ / grid.HOP_SAMPLES
+        self.gap_hops = round(self.cfg.get("talk_gap_s", 0.0) * rate)
         self.onset_hops, self.word_hops = round(self.cfg["onset_s"] * rate), round(self.cfg["word_s"] * rate)
         self.weights = np.array([len(s.features) for s in negatives], dtype=np.float64)
         self.weights /= self.weights.sum()
@@ -196,15 +203,64 @@ class Windows:
         """Source hops a window hop, drawn from word_tempo when set."""
         return float(self.rng.uniform(*self.tempo)) if self.tempo else 1.0
 
-    def cut(self, shard: Shard, stop: int, rate: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
-        """The window ending at stop, kept inside the shard, rate source hops a window hop: each hop the nearest source
-        hop and its label, never a blend, so the speech in it runs rate times faster."""
+    def source(self, shard: Shard, stop: int, rate: float) -> np.ndarray:
+        """The hops of shard that a window ending at stop reads, kept inside it, rate of them a window hop: each the
+        nearest, never a blend, so the speech in it runs rate times faster."""
         width = self.cfg["window_hops"]
         back = np.rint((width - 1 - np.arange(width)) * rate).astype(np.int64)
         span = int(back[0]) + 1
         start = min(max(0, stop - span), len(shard.features) - span)
-        hops = np.clip(start + span - 1 - back, 0, len(shard.features) - 1)
+        return np.clip(start + span - 1 - back, 0, len(shard.features) - 1)
+
+    def cut(self, shard: Shard, stop: int, rate: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+        """The window ending at stop and its labels, as source reads them."""
+        hops = self.source(shard, stop, rate)
         return shard.features[hops], shard.labels[hops]
+
+    def placed(self, shard: Shard, first: int, end: int) -> tuple[np.ndarray, np.ndarray, int, int]:
+        """A window that word_stop places over the word at first..end, its labels, and the window's hops where the
+        word's loud part, within LOUD_NAT of its loudest hop, begins and where the word ends."""
+        rate = self.rate()
+        hops = self.source(shard, self.word_stop(end, rate), rate)
+        level = np.logaddexp.reduce(shard.features[first:end].astype(np.float32), axis=1)
+        loud = first + int(np.flatnonzero(level >= level.max() - LOUD_NAT)[0])
+        begin, stop = np.searchsorted(hops, (loud, end))
+        return shard.features[hops], shard.labels[hops], int(begin), int(stop)
+
+    def talk(self, count: int, ahead: bool) -> np.ndarray:
+        """count hops of the negatives in a row that stop inside a sentence, as talk ahead of a word, or start there."""
+        shard_index, item = self.spoken[int(self.rng.integers(len(self.spoken)))]
+        first, last = (item["frame_offset"] + f for f in item["speech_frames"])
+        at, features = int(self.rng.integers(first + 1, last + 1)), self.negatives[shard_index].features
+        start = min(max(0, at - count if ahead else at), len(features) - count)
+        return features[start : start + count]
+
+    def after_talk(self, x: np.ndarray, y: np.ndarray, begin: int) -> None:
+        """In talk_share of the calls, put other talk in x up to talk_gap_s ahead of the word at begin, in place."""
+        share = self.cfg.get("talk_share", 0.0)
+        if share and self.rng.random() < share:
+            upto = max(0, begin - int(self.rng.integers(self.gap_hops + 1)))
+            x[:upto], y[:upto] = self.talk(upto, ahead=True), 0
+
+    def part(self, shard: Shard, first: int, end: int) -> tuple[np.ndarray, np.ndarray]:
+        """A window of a word with its first or its last syllable gone, cut at a share parts.boundary of its loud part,
+        other talk in its place or the quiet ahead of the word: none of it a label, and other words left unread."""
+        x, y, begin, stop = self.placed(shard, first, end)
+        at = begin + round((stop - begin) * self.rng.uniform(*self.parts["boundary"]))
+        last_alone, talking = self.rng.random(2) < 0.5
+        if talking:
+            hops = slice(0, at) if last_alone else slice(at, len(x))
+            x[hops] = self.talk(hops.stop - hops.start, ahead=bool(last_alone))
+        else:
+            hops = slice(max(0, begin - EDGE_HOPS), at) if last_alone else slice(at, min(len(x), stop + EDGE_HOPS))
+            count, before = hops.stop - hops.start, max(1, first - EDGE_HOPS)
+            x[hops] = np.resize(shard.features[max(0, before - count) : before], (count, x.shape[1]))
+        own = slice(hops.start if talking and last_alone else begin, stop + 2 * self.after)
+        others = np.where(y == 0, 0, IGNORED).astype(y.dtype)
+        others[own] = 0
+        if talking:
+            others[hops] = 0
+        return x, others
 
     def counts(self) -> tuple[int, int, int]:
         """Positives, hard negatives and other negatives of a batch."""
@@ -247,35 +303,45 @@ class Windows:
         warm-up."""
         return end + round((self.after + int(self.rng.integers(self.slack))) * rate)
 
-    def hard_stop(self, item: dict, rate: float = 1.0) -> int:
-        """A TTS phrase or a clip no longer than a word ends inside the loss region as a positive would; a corpus
-        sentence has no word timing, so the window ends anywhere in its speech."""
-        first = item["frame_offset"] + item["speech_frames"][0]
-        end = item["frame_offset"] + item["speech_frames"][1]
+    def near_miss(self, shard: Shard, item: dict) -> tuple[np.ndarray, np.ndarray]:
+        """A window over a hard negative: a TTS phrase or a clip no longer than a word lies in it as a positive would,
+        after other talk as often; a corpus sentence has no word timing, so the window ends anywhere in its speech."""
+        first, end = (item["frame_offset"] + f for f in item["speech_frames"])
         if item["origin"] == "synth" or end - first <= self.word_hops:
-            return self.word_stop(end, rate)
-        return int(self.rng.integers(first + 1, end + self.after + 1))
+            x, y, begin, _ = self.placed(shard, first, end)
+            self.after_talk(x, y, begin)
+            return x, y
+        rate = self.rate()
+        return self.cut(shard, int(self.rng.integers(first + 1, end + self.after + 1)), rate)
+
+    def part_count(self, n_hard: int) -> int:
+        """Of a batch's hard windows, the words with a syllable gone."""
+        return round(n_hard * self.parts["share"])
 
     def batch(self) -> tuple[np.ndarray, np.ndarray]:
         width = self.cfg["window_hops"]
         n_pos, n_hard, n_neg = self.counts()
         xs, ys = [], []
-        for shard_index, end in self.positive_ends(n_pos):
-            rate = self.rate()
-            x, y = self.cut(self.positives[shard_index], self.word_stop(end, rate), rate)
+        for e in self.positive_ends(n_pos):
+            x, y, begin, _ = self.placed(self.positives[e[0]], self.begins[e], e[1])
+            self.after_talk(x, y, begin)
             xs.append(self.word(x)), ys.append(y)
-        for k in self.drawn(len(self.hard_items), n_hard, self.hard_p) if n_hard else []:
+        n_part = self.part_count(n_hard)
+        for e in self.positive_ends(n_part) if n_part else []:
+            x, y = self.part(self.positives[e[0]], self.begins[e], e[1])
+            xs.append(self.word(x)), ys.append(y)
+        for k in self.drawn(len(self.hard_items), n_hard - n_part, self.hard_p) if n_hard > n_part else []:
             shard_index, item = self.hard_items[k]
-            rate = self.rate()
-            x, y = self.cut(self.hard[shard_index], self.hard_stop(item, rate), rate)
+            x, y = self.near_miss(self.hard[shard_index], item)
             xs.append(self.word(x)), ys.append(y)
         n_onset, n_noise, n_rest = self.negative_counts(n_neg)
+        noise, speech = self.cfg.get("noise_changed", False), self.cfg.get("speech_changed", False)
         for k in self.rng.integers(len(self.onsets), size=n_onset) if n_onset else []:
             shard_index, first = self.onsets[k]
-            x, y = self.cut(self.negatives[shard_index], first + 1 + int(self.rng.integers(self.onset_hops)))
-            xs.append(x), ys.append(y)
-        changed = self.cfg.get("noise_changed", False)
-        anywhere = [(self.noise, self.noise_weights, n_noise, changed), (self.negatives, self.weights, n_rest, False)]
+            stop = first + 1 + int(self.rng.integers(self.onset_hops))
+            x, y = self.cut(self.negatives[shard_index], stop, self.rate() if speech else 1.0)
+            xs.append(self.word(x) if speech else x), ys.append(y)
+        anywhere = [(self.noise, self.noise_weights, n_noise, noise), (self.negatives, self.weights, n_rest, speech)]
         for shards, weights, count, as_words in anywhere:
             for k in self.rng.choice(len(shards), size=count, p=weights) if count else []:
                 stop = int(self.rng.integers(width, len(shards[k].features) + 1))
@@ -336,30 +402,32 @@ def coverage(cfg: dict, windows: Windows) -> str:
         noise_passes = spec["steps"] * n_noise * spec["window_hops"] / noise_hops
         line += f", each of {noise_hops} hops of noise alone about {noise_passes:.1f} times"
     if n_hard:
-        hard_visits = spec["steps"] * n_hard / len(windows.hard_items)
+        n_part = windows.part_count(n_hard)
+        hard_visits = spec["steps"] * (n_hard - n_part) / len(windows.hard_items)
         line += f", each of {len(windows.hard_items)} hard near misses about {hard_visits:.0f} times"
+        if n_part:
+            line += f", {n_part} words a step with a syllable gone"
     return line
 
 
-def learnt_hops(heard: torch.Tensor, label_alone: bool) -> torch.Tensor:
-    """The hops of windows (batch, hops) the per-hop loss takes: all but masked ones, and with label_alone only the
-    label's in a window that says the word, where the hops beside it sound almost as the label does (KEHOACH 3.11)."""
-    learnt = heard != IGNORED
-    if label_alone:
-        learnt &= (heard == 1) | ~(heard == 1).any(1, keepdim=True)
-    return learnt.float()
-
-
-def peak_loss(logits: torch.Tensor, heard: torch.Tensor, hops: int) -> torch.Tensor:
+def peak_loss(logits: torch.Tensor, heard: torch.Tensor, hops: int, ahead: bool = False) -> torch.Tensor:
     """Cross entropy of what the device holds against its threshold, the mean of the last hops probabilities
     (KEHOACH 3.11): at its highest within the label of a window (batch, hops) that says the word, at its highest over a
-    window that does not; the mean over the windows, masked hops counted in neither."""
+    window that does not, and with ahead also at its highest before the label, where the word is not yet whole; the mean
+    over them all, masked hops counted in none."""
     trailing = functional.pad(torch.sigmoid(logits)[:, None], (hops - 1, 0))
     smoothed = functional.avg_pool1d(trailing, hops, 1)[:, 0]
     says = (heard == 1).any(1)
-    counted = torch.where(says[:, None], heard == 1, heard == 0)
-    peak = smoothed.masked_fill(~counted, 0.0).amax(1).clamp(PEAK_MARGIN, 1.0 - PEAK_MARGIN)
-    return functional.binary_cross_entropy(peak, says.float())
+
+    def highest(counted: torch.Tensor) -> torch.Tensor:
+        return smoothed.masked_fill(~counted, 0.0).amax(1).clamp(PEAK_MARGIN, 1.0 - PEAK_MARGIN)
+
+    peak, target = highest(torch.where(says[:, None], heard == 1, heard == 0)), says.float()
+    if ahead:
+        before = (heard == 0) & says[:, None] & (torch.cumsum(heard == 1, 1) == 0)
+        early = highest(before)[before.any(1)]
+        peak, target = torch.cat([peak, early]), torch.cat([target, torch.zeros_like(early)])
+    return functional.binary_cross_entropy(peak, target)
 
 
 def train(
@@ -385,7 +453,7 @@ def train(
     learned = list(model.parameters()) + (list(reader.parameters()) if reader else [])
     mean_net = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(kept)) if (kept := spec.get("average")) else None
     scored = mean_net.module if mean_net else model
-    peak_weight = (spec.get("peak") or {}).get("weight", 0.0)
+    peak = {"weight": 0.0, "ahead": False} | (spec.get("peak") or {})
     optimiser = torch.optim.Adam(learned, lr=spec["learning_rate"])
     final = spec["final_learning_rate"] / spec["learning_rate"]
     schedule = torch.optim.lr_scheduler.LambdaLR(
@@ -411,12 +479,12 @@ def train(
         y = torch.from_numpy(y.astype(np.float32)).to(device)
         logits = model(x)[:, 0, spec["warmup_hops"] :]
         heard = y[:, spec["warmup_hops"] :]
-        learnt = learnt_hops(heard, spec.get("word_label_alone", False))
+        learnt = (heard != IGNORED).float()
         target = (heard == 1).float() * (1.0 - spec["label_smoothing"]) + spec["label_smoothing"] / 2
         bce = functional.binary_cross_entropy_with_logits(logits, target, reduction="none")
         loss = (bce * learnt).sum() / learnt.sum()
-        if peak_weight:
-            loss = loss + peak_weight * peak_loss(logits, heard, cfg["eval"]["smooth_hops"])
+        if peak["weight"]:
+            loss = loss + peak["weight"] * peak_loss(logits, heard, cfg["eval"]["smooth_hops"], peak["ahead"])
         if sentences:
             heard, lengths, targets, counts = side_batch
             heard = (torch.from_numpy(heard.astype(np.float32)).to(device).transpose(1, 2) - mean_t) / std_t
@@ -501,26 +569,33 @@ def main(argv: list[str] | None = None) -> int:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     root = paths["processed"] / "wake" / cfg["train"]["split"]
     around = label_hops(cfg["train"]["label_s"])
+    margin = round(cfg["train"].get("word_margin_s", 0.0) * HOPS_PER_S)
     # Train's windows are cut anywhere, so its shards sit in memory unless train.mapped leaves them to the page cache.
     mapped = cfg["train"].get("mapped", [])
     if unknown := set(mapped) - set(SETS):
         raise ValueError(f"train.mapped {sorted(unknown)}: the sets are {', '.join(SETS)}")
     sets = {
         name: load_set(
-            set_folder(paths, cfg, name), positive, around, dtype, name.startswith("train") and name not in mapped
+            set_folder(paths, cfg, name),
+            positive,
+            around,
+            dtype,
+            name.startswith("train") and name not in mapped,
+            margin if name.startswith("train") else 0,
         )
         for name, (positive, dtype) in SETS.items()
         if name not in OPTIONAL or set_folder(paths, cfg, name).exists()
     }
     for name in (n for n in APP_SETS if (root / n).exists()):
         dtype = cfg["simulate"]["train_dtype"] if name.startswith("train") else "float32"
-        sets[name] = load_set(root / name, name.endswith("_pos"), around, dtype, resident=name.startswith("train"))
+        learnt = name.startswith("train")
+        sets[name] = load_set(root / name, name.endswith("_pos"), around, dtype, learnt, margin if learnt else 0)
     for name, rows in board_rows(cfg, paths).items():
         board, dtype = root / name, cfg["simulate"]["train_dtype"]
         if rows and not board_built_as(board, device_of(cfg), rows, cfg["split"]["board"], dtype):
             raise FileNotFoundError(f"{board} is no cut of eval.board.train's sessions as cfg asks: make wake-features")
         if rows:
-            sets[name] = load_set(board, name == BOARD_SET, around, dtype, resident=True)
+            sets[name] = load_set(board, name == BOARD_SET, around, dtype, True, margin)
     split_files = sorted((paths["splits"] / "wake" / cfg["train"]["split"]).glob("*.txt"))
     if "train_noise" in sets:
         split_files += sorted((paths["splits"] / "wake" / cfg["noise"]["split"]).glob("*.txt"))

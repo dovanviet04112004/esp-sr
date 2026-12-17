@@ -71,10 +71,12 @@ def label_hops(label_s: list[float]) -> tuple[int, int]:
     return round(label_s[0] * rate), round(label_s[1] * rate)
 
 
-def load_set(folder: Path, positive: bool, around: tuple[int, int], dtype: str, resident: bool = False) -> list[Shard]:
-    """Every shard of one processed split file, labelled, its features as dtype: read into memory when resident, for
-    windows cut anywhere, else mapped from the file, which reads fast only in order but leaves memory to the page
-    cache; the folder must hold the manifest of a finished build."""
+def load_set(
+    folder: Path, positive: bool, around: tuple[int, int], dtype: str, resident: bool = False, margin: int = 0
+) -> list[Shard]:
+    """Every shard of one processed split file, labelled, margin hops on each side of a word's label masked, its
+    features as dtype: read into memory when resident, for windows cut anywhere, else mapped from the file, which reads
+    fast only in order but leaves memory to the page cache; the folder must hold the manifest of a finished build."""
     if not (folder / "manifest.yaml").exists():
         raise FileNotFoundError(f"{folder} has no manifest.yaml: run make wake-features to the end")
     built = yaml.safe_load((folder / "manifest.yaml").read_text(encoding="utf-8"))["sha256"]
@@ -92,8 +94,10 @@ def load_set(folder: Path, positive: bool, around: tuple[int, int], dtype: str, 
                 first, stop = (item["frame_offset"] + f for f in item["speech_frames"])
                 # A word in the run ends where its hangover begins, and its label reaches past the run (KEHOACH 3.11).
                 labels[first : stop + max(0, around[1] - HANGOVER_HOPS)] = IGNORED
-            for item in (i for i in items if not i.get("ignore")):
-                end = item["frame_offset"] + item["speech_frames"][1]
+            ends = [i["frame_offset"] + i["speech_frames"][1] for i in items if not i.get("ignore")]
+            for end in ends if margin else []:
+                labels[max(0, end - around[0] - margin) : end + around[1] + margin] = IGNORED
+            for end in ends:
                 labels[max(0, end - around[0]) : end + around[1]] = 1
         shards.append(Shard(features, labels, items, positive))
     return shards

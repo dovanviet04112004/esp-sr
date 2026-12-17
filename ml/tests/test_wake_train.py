@@ -258,23 +258,29 @@ def test_hard_windows_take_their_share_hold_the_phrase_and_carry_no_label(tmp_pa
     assert x.shape == (16, 32, BANDS) and not y[4:].any()
     after, warmup = around[1], cfg["train"]["warmup_hops"]
     for _ in range(50):
-        _, item = windows.hard_items[int(windows.rng.integers(len(windows.hard_items)))]
-        stop = windows.hard_stop(item)
-        end = item["frame_offset"] + item["speech_frames"][1]
-        assert end + after <= stop <= end + after + windows.slack
-        assert stop - cfg["train"]["window_hops"] + warmup <= end
+        shard_index, item = windows.hard_items[int(windows.rng.integers(len(windows.hard_items)))]
+        first, end = (item["frame_offset"] + f for f in item["speech_frames"])
+        _, _, begin, stop = windows.placed(tts[shard_index], first, end)
+        assert begin < stop and warmup <= stop <= cfg["train"]["window_hops"] - after
     cfg["train"]["word_s"] = 0.32
+
+    def last_hop(drawer: train.Windows, shard: data.Shard, item: dict) -> int:
+        """The shard's hop a near miss's window ends at, its features numbering the hops."""
+        shard.features[:] = np.arange(len(shard.features))[:, None]
+        return int(drawer.near_miss(shard, item)[0][-1, 0])
+
+    cfg["train"].pop("word_gain_db")
     corpus = data.load_set(processed(tmp_path / "c", [(60, 10, 50)] * 2, rng, False), False, around, "float16")
     spoken = train.Windows(pos, neg, cfg, np.random.default_rng(6), corpus)
-    for _, item in spoken.hard_items:
-        first = item["frame_offset"] + item["speech_frames"][0]
-        end = item["frame_offset"] + item["speech_frames"][1]
-        assert all(first < spoken.hard_stop(item) <= end + after for _ in range(20))
+    for k, item in spoken.hard_items:
+        first, end = (item["frame_offset"] + f for f in item["speech_frames"])
+        width = cfg["train"]["window_hops"]
+        assert all(max(first, width - 1) <= last_hop(spoken, corpus[k], item) < end + after for _ in range(20))
     words = data.load_set(processed(tmp_path / "w", [(60, 20, 35)] * 2, rng, False), False, around, "float16")
     said = train.Windows(pos, neg, cfg, np.random.default_rng(6), words)
-    for _, item in said.hard_items:
+    for k, item in said.hard_items:
         end = item["frame_offset"] + item["speech_frames"][1]
-        assert all(end + after <= said.hard_stop(item) <= end + after + said.slack for _ in range(20))
+        assert all(end + after <= last_hop(said, words[k], item) + 1 <= end + after + said.slack for _ in range(20))
     assert train.Windows(pos, neg, cfg, np.random.default_rng(7)).counts() == (4, 0, 12)
 
 
@@ -758,11 +764,74 @@ def test_noise_is_changed_as_the_words_are_only_when_asked(tmp_path: Path) -> No
         np.testing.assert_allclose(x[flat], level, rtol=1e-5)
 
 
-def test_a_words_window_may_teach_its_label_alone() -> None:
-    heard = torch.tensor([[0.0, 1.0, 1.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 1.0, float(data.IGNORED), 0.0]])
-    everywhere, alone = train.learnt_hops(heard, False), train.learnt_hops(heard, True)
-    assert everywhere.tolist() == [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 0, 1]]
-    assert alone.tolist() == [[0, 1, 1, 0], [1, 1, 1, 1], [0, 1, 0, 0]]
+def test_sentences_are_changed_as_the_words_are_only_when_asked(tmp_path: Path) -> None:
+    """Both the windows over a sentence's onset and those anywhere in the negatives."""
+    rng = np.random.default_rng(27)
+    cfg = tiny_cfg()
+    cfg["train"] |= {"onset_share": 0.5, "noise_share": 0.0, "word_gain_db": [10.0, 10.0]}
+    around = data.label_hops(cfg["train"]["label_s"])
+    pos = data.load_set(processed(tmp_path / "p", [(60, 20, 40)] * 3, rng, True), True, around, "float32")
+    neg = data.load_set(processed(tmp_path / "n", [(60, 0, 60)] * 2, rng, False), False, around, "float32", True)
+    for shard in neg:
+        shard.features[:] = 2.0
+    for changed, level in ((False, 2.0), (True, 2.0 + np.log(10.0))):
+        cfg["train"]["speech_changed"] = changed
+        x, y = train.Windows(pos, neg, cfg, np.random.default_rng(28)).batch()
+        flat = np.ptp(x, axis=(1, 2)) < 1e-6
+        assert flat.sum() == 12 and not y[flat].any()
+        np.testing.assert_allclose(x[flat], level, rtol=1e-5)
+
+
+FIRST, SECOND, TALK, QUIET = 1.0, 2.0, 5.0, -9.0
+
+
+def word_windows(root: Path, **spec) -> train.Windows:
+    """A drawer over words of two syllables at known levels, 10 hops each, in quiet, and negatives that talk."""
+    rng = np.random.default_rng(31)
+    cfg = tiny_cfg()
+    cfg["train"].pop("word_gain_db")
+    cfg["train"] |= {"window_hops": 64, "warmup_hops": 24, "hard_share": 0.5} | spec
+    around = data.label_hops(cfg["train"]["label_s"])
+    pos = data.load_set(processed(root / "p", [(90, 40, 60)] * 4, rng, True), True, around, "float32", True)
+    neg = data.load_set(processed(root / "n", [(90, 0, 90)] * 4, rng, False), False, around, "float32", True)
+    for shard in pos:
+        shard.features[:] = QUIET
+        for item in shard.items:
+            first = item["frame_offset"] + item["speech_frames"][0]
+            shard.features[first : first + 10], shard.features[first + 10 : first + 20] = FIRST, SECOND
+    for shard in neg:
+        shard.features[:] = TALK
+    return train.Windows(pos, neg, cfg, np.random.default_rng(32), neg)
+
+
+def test_a_word_with_a_syllable_gone_is_never_a_label(tmp_path: Path) -> None:
+    """Either syllable goes, for quiet or for other talk, and no window carries a label of the word (KEHOACH 3.11)."""
+    windows = word_windows(tmp_path, parts={"share": 1.0, "boundary": [0.5, 0.5]})
+    assert windows.part_count(windows.counts()[1]) == 8
+    seen = set()
+    for e in windows.positive_ends(200):
+        x, y = windows.part(windows.positives[e[0]], windows.begins[e], e[1])
+        left = {level for level in (FIRST, SECOND) if (x == level).any()}
+        assert len(left) == 1 and not (y == 1).any()
+        seen.add((left.pop(), bool((x == TALK).any())))
+    assert seen == {(FIRST, False), (FIRST, True), (SECOND, False), (SECOND, True)}
+
+
+def test_talk_goes_ahead_of_a_word_and_leaves_it_whole(tmp_path: Path) -> None:
+    windows = word_windows(tmp_path / "asked", talk_share=1.0, talk_gap_s=0.0)
+    x, y = windows.batch()
+    for k in range(windows.counts()[0]):
+        begin = int(np.flatnonzero(x[k, :, 0] == FIRST)[0])
+        assert (x[k, :begin] == TALK).all() and (x[k] == SECOND).all(1).sum() == 10 and (y[k] == 1).any()
+    plain, _ = word_windows(tmp_path / "plain", talk_share=0.0).batch()
+    assert not (plain[: windows.counts()[0]] == TALK).any()
+
+
+def test_hops_beside_a_label_are_masked_by_the_margin(tmp_path: Path) -> None:
+    folder = processed(tmp_path / "p", [(60, 20, 40)], np.random.default_rng(33), True)
+    (shard,) = data.load_set(folder, True, (2, 3), "float32", margin=4)
+    assert shard.labels[34:47].tolist() == [data.IGNORED] * 4 + [1] * 5 + [data.IGNORED] * 4
+    assert not shard.labels[:34].any() and not shard.labels[47:].any()
 
 
 def test_the_peak_loss_reads_what_the_device_holds_against_its_threshold() -> None:
@@ -785,6 +854,20 @@ def test_the_peak_loss_reads_what_the_device_holds_against_its_threshold() -> No
     assert 0.2 < train.peak_loss(one_hop, quiet, 5) < 0.25
     both = train.peak_loss(torch.cat([high, high]), torch.cat([label, quiet]), 5)
     torch.testing.assert_close(both, (train.peak_loss(high, label, 5) + train.peak_loss(high, quiet, 5)) / 2)
+
+
+def test_a_peak_before_the_word_is_whole_counts_against_the_net_when_asked() -> None:
+    """Half a word must not wake the device: with ahead the highest score up to the label is judged as a negative."""
+    logits, label = torch.full((1, 60), -9.0), torch.zeros(1, 60)
+    logits[0, 40:48] = 9.0
+    label[0, 36:50] = 1.0
+    early = logits.clone()
+    early[0, 10:18] = 9.0
+    assert train.peak_loss(early, label, 5) < 0.0002
+    assert train.peak_loss(logits, label, 5, ahead=True) < 0.0002
+    assert train.peak_loss(early, label, 5, ahead=True) > 4.0
+    at_once = torch.ones(1, 60)
+    assert train.peak_loss(torch.full((1, 60), 9.0), at_once, 5, ahead=True) < 0.0002
 
 
 def test_a_run_may_keep_the_running_mean_of_its_weights(tmp_path: Path) -> None:

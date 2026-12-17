@@ -1273,7 +1273,7 @@ khoá 2 s sau mỗi lần thức, 35 câu của chủ repo ở ba phiên chưa h
 - Điểm của lượt 1 dồn về hai đầu: ở 0,80 nó bắt 33 và 67 mà lời nói nhầm 8,4 lần mỗi giờ, nên ngưỡng phải chọn lại, không giữ 0,80 của
   sản phẩm.
 - Cổng không hơn rõ: lượt 2 thức nhầm vì lời nói 36 lần so với 44, vì tiếng động 2 lần so với 1, trong nhiễu đếm, mà mạng nặng hơn 47%. Ở
-  ngưỡng 0,95 nó còn nhầm 3,4 lần mỗi giờ trên tiếng động, lượt 1 0,21.
+  ngưỡng 0,95 nó còn nhầm 3,4 lần mỗi giờ trên tiếng động, lượt 1 0,21, nhưng phần lớn là khởi động nguội của từng file (§23).
 - 10 khối kém 6 khối: lượt 3 thức nhầm vì lời nói 74 lần, lượt 1 44 lần, với 2,4 lần trọng số.
 - Chọn lượt 1: đạt luật, nhẹ nhất, và giữ đúng mạng cùng số ms mỗi lượt đang chạy trên chip. Chưa làm: chọn hàng int8 và ngưỡng, các phiên
   thu qua board (`make wake-board`, có câu gần giống), nghe thử trên board C 🔬.
@@ -1328,3 +1328,49 @@ Thang int8 S3 của lượt 1 ở §20, như chip chấm, đếm như §18:
   nào, điểm cao nhất 0,17. Các phiên ấy gồm "trợ lý", "chào mi na", nói tự do; phiên "mừng ơi, dừng ơi…" nằm trong tập học.
 - Board C nhận ảnh `img-9c8381f8` qua OTA lúc 09:31 ngày 17/12, khoảng 70 s từ lúc mời tới lúc chạy lại. Chủ repo giữ ngưỡng 800 qua
   `SET_CONFIG kws/wake_th`, biết rằng ở mức ấy lời nói báo nhầm nhiều hơn mạng cũ. Chưa có số nghe thật trên board 🔬.
+
+## 23. Ba lượt của §20 tìm tới gốc (17/12)
+
+Mạng float của ba lượt và của sản phẩm cũ `20261113_8ac386e_ffbc12`, chuỗi có sàn, ngưỡng 0,80, làm trơn 5 khung, khoá 2 s; script chẩn đoán
+chạy một lần.
+
+**Khởi động nguội.** Hai mạng có cổng vượt ngưỡng ngay khung đầu của mỗi file, khi trước nó toàn số 0: 29 lần trong 29 file `val_noise`, 46 và
+51 lần trong 58 file `test_neg`. Mạng 6 khối thường không lần nào. Bỏ các lần ấy, lượt 2 nhầm vì tiếng động 0,41 lần mỗi giờ ở 0,95, không
+phải 3,4 như §20 ghi; kết luận của §20 ở 0,98 không đổi. Máy thật chỉ gặp nó một lần mỗi khi luồng bắt đầu lại.
+
+**Nửa từ.** Trên 33 câu của chủ repo mạng chưa học và 66 mẩu `val_pos`, bỏ hay thay một âm tiết (ranh giới theo phép căn của mạng `command`),
+hoặc đặt lời khác ngay trước từ. Mỗi ô: phần vượt 0,80 của chủ repo / của TTS.
+
+| Cửa sổ | Sản phẩm cũ | Lượt 1 | Lượt 2 | Lượt 3 |
+|---|---|---|---|---|
+| đủ từ | 94% / 89% | 94% / 98% | 97% / 94% | 94% / 95% |
+| chỉ "ơi" | 0% / 6% | 3% / **70%** | 9% / 53% | 3% / 48% |
+| âm tiết khác + "ơi" | 9% / 20% | 0% / 62% | 6% / 44% | 12% / 35% |
+| chỉ "vừng" | 0% / 14% | 18% / **82%** | 39% / 59% | 12% / 59% |
+| "vừng" + lời khác | 6% / 15% | **55%** / 79% | 64% / 67% | 55% / 58% |
+| lời khác ngay trước từ | 61% / 77% | **70%** / 88% | 70% / 88% | 67% / 89% |
+
+- Không phải mạng nhận chất giọng máy: 26 mẩu "trợ lý" của cùng bộ TTS, sáu lượt mô phỏng mỗi mẩu, không mạng nào thức lần nào.
+- Cách dạy của §20 gây ra một phần: `word_label_alone` bỏ mọi bước ngoài nhãn khỏi mất mát, nên cửa sổ dương thôi dạy rằng mới "vừng" thì chưa
+  thức. Nhãn lại bắt đầu 0,2 s trước cuối từ, trong khi "ơi" của chủ repo dài 0,21 s (0,16–0,26), nên mạng bị dạy trả lời lúc vừa hết "vừng".
+- Phía TTS chỉ có 198 mẩu không phải từ, so với 1 744 mẩu dương, và mỗi cửa sổ khó (1 121 mẩu, cả bản thu qua board) lặp chừng 570
+  lần trong một lượt.
+- Mẩu dương nào cũng đứng sau khoảng lặng, nên gọi khi đang nói thì số bắt được tụt 24 điểm ở chủ repo.
+
+**Học thuộc.** Báo nhầm mỗi giờ ở 0,80, bỏ khởi động nguội:
+
+| Tiếng | Giờ | Sản phẩm cũ | Lượt 1 | Lượt 2 | Lượt 3 |
+|---|---|---|---|---|---|
+| `noise4/train_noise` | 6,0 | 4,17 (chưa học) | 1,00 | 1,00 | 1,33 |
+| `noise4/val_noise` | 9,7 | 4,03 | 2,28 | 2,17 | 3,10 |
+| `vung1/train_neg` | 8,1 | 1,61 | 1,61 | 1,36 | **0,50** |
+| `vung1/test_neg` | 8,2 | 5,73 | 7,93 | 7,56 | **9,75** |
+
+- Lời lạ nhầm gấp 5 lời đã học ở lượt 1 và gấp 20 ở lượt 3: mạng 10 khối thua vì học thuộc. Tiếng động chỉ chênh hơn hai lần.
+- Từ, mẩu khó và tiếng động đều bị đổi ngẫu nhiên lúc học, câu nói của `train_neg` thì không. Câu nói vì thế lặp lại y nguyên, và dấu vết của
+  phép đổi thành dấu hiệu của từ.
+- 162 lần nhầm của lượt 1 trên `test_neg`: 85% nằm giữa dòng nói, 10% sau quãng lặng trên 0,5 s. Âm tiết cuối hay gặp nhất là "người", "ơi",
+  "ấy", "rồi", "tôi": vần mở có bán âm cuối như "ơi".
+- Hai câu của chủ repo mà lượt 1 bỏ sót dài 0,91 và 0,99 s, to hơn nền 38 và 36 dB, không khác các câu bắt được; chưa rõ vì sao.
+
+Công thức mới ở KẾ HOẠCH §3.11 sửa từng gốc ấy.

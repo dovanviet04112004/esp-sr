@@ -1502,25 +1502,23 @@ theo trung bình và độ lệch từng dải rồi lượng tử làm tròn n�
 trung bình trượt 5 khung bằng số nguyên rồi so ngưỡng, nên điểm trên chip trùng bản Python từng ‰. Ngưỡng nằm ở NVS
 `kws/wake_th`.
 
-**Mạng `wake` có cổng** (chủ repo 16/12: chặn tiếng ho, tiếng động bằng cấu trúc của chính mạng, không nghe lại bằng mạng khác,
-không thêm độ trễ). Khối của mạng trên chỉ cộng dồn qua ReLU: một đuôi ngân rồi tắt như "ơi" đủ đẩy điểm lên dù không có "vừng"
-đứng trước, và nó báo nhầm cả trên tiếng động đã học (`measurements/wake.md` §19). Một lượt học từ đầu đổi cả sáu chỗ dưới đây.
-Giá trị mặc định của mọi khoá là cách cũ, nên run cũ đọc và lượng tử như trước.
+**Cách dạy `wake`** (chủ repo 16/12: chặn tiếng ho, tiếng động bằng chính mạng, không nghe lại bằng mạng khác, không thêm độ trễ; 17/12: tìm
+tới gốc trước khi học cho S31). Mạng giữ nguyên, 6 khối và 104 nghìn trọng số: mạng có cổng 6 và 10 khối đã thử, không hơn rõ mà nặng hơn
+47% và 140% (`measurements/wake.md` §20). Cái đổi là những gì mạng được dạy; mỗi dòng sửa một gốc đo được ở `measurements/wake.md` §23:
 
-| Phần | Khoá của `wake.yaml` | Làm gì | Trên chip |
+| Phần | Khoá của `wake.yaml` | Làm gì | Gốc nó sửa |
 |---|---|---|---|
-| Cổng | `model.unit: gated` | mỗi khối là một tích chập giãn ra 2 × 64 kênh, nửa đầu qua tanh nhân nửa sau qua sigmoid rồi cộng vào dòng, không còn tích chập 1×1 (Coucke và cộng sự, 2018: bỏ cổng thì bỏ sót thêm 2,57 điểm khi ồn) | mỗi khối: bộ đệm, `Conv`, hai `Slice`, `Tanh`, `Sigmoid`, `Mul`, `Add`, đều là op của esp-dl, nên firmware đang chạy nạp được model mới |
-| Số khối | `model.dilations` | 6 khối giãn 1 … 32, hoặc 10 khối giãn 1 … 16 hai lượt; trường nhìn đều ~2 s | 50 module với 6 khối, 82 với 10 khối, mạng trên 26; một lượt 8 khung ở S3 ước ~3 ms và ~4,7 ms 🔬, mạng trên 2,25 ms; 190 KB và 333 KB |
-| Mất mát ở đỉnh | `train.peak` | cộng entropy chéo của đúng số máy đem so ngưỡng, điểm làm trơn: cao nhất trong nhãn của cửa sổ dương, cao nhất cả cửa sổ âm (max-pooling của WeKws, Wang và cộng sự, 2022). Trung bình theo bước chia một đỉnh sai cho cả trăm bước nên gần như không sửa nó | không đổi |
-| Đổi tiếng động | `train.noise_changed` | cửa sổ tiếng động đi qua cùng các phép đổi của cửa sổ từ (độ lợi, nghiêng phổ, trục tần số, nhịp), nên phép đổi không báo nhãn và bản ghi ít ỏi của mỗi nhóm thành nhiều tiếng khác nhau | không đổi |
-| Chỉ dạy ở nhãn | `train.word_label_alone` | trong cửa sổ có từ, mất mát theo bước chỉ lấy các bước trong nhãn: bước ngay trước và sau nhãn nghe gần như nhãn mà bị dạy ngược lại (Coucke và cộng sự: không che thì bỏ sót khi ồn tăng 0,46 điểm) | không đổi |
-| Trung bình trọng số | `train.average` | mạng được chấm và giữ là trung bình trượt của trọng số qua các bước, vì hai lần chấm liền nhau của trọng số từng bước nhảy tới 12 điểm bắt được | không đổi |
+| Đổi mọi cửa sổ | `train.noise_changed`, `train.speech_changed` | tiếng động và câu nói của `train_neg` đi qua cùng các phép đổi của cửa sổ từ: độ lợi, nghiêng phổ, trục tần số, nhịp | chỉ từ bị đổi thì phép đổi báo nhãn, và tiếng không đổi bị học thuộc: lời lạ báo nhầm gấp năm lời đã học |
+| Nhãn cuối từ, có lề | `train.label_s`, `train.word_margin_s` | nhãn bắt đầu 0,1 s trước cuối từ; 0,1 s hai bên nhãn không mất mát nào đọc; mọi bước khác của cửa sổ dương là 0 | "ơi" của người thật dài 0,21 s, nên nhãn sớm 0,2 s bắt mạng trả lời khi mới hết "vừng"; bỏ hẳn các bước ngoài nhãn thì không gì dạy rằng nửa từ chưa phải từ |
+| Mất mát ở đỉnh | `train.peak` | cộng entropy chéo của đúng số máy đem so ngưỡng, điểm làm trơn: cao nhất trong nhãn của cửa sổ dương, cao nhất cả cửa sổ âm (max-pooling của WeKws, Wang và cộng sự, 2022); với `ahead`, cả đỉnh trước nhãn của cửa sổ dương, đích là 0 | trung bình theo bước chia một đỉnh sai cho cả trăm bước nên gần như không sửa nó |
+| Từ thiếu một nửa | `train.parts` | một phần cửa sổ âm bản khó là chính mẩu dương bỏ một âm tiết, thay bằng khoảng lặng trước từ hay lời khác | một trong hai âm tiết đủ thức máy ở 70–82% mẩu TTS |
+| Lời khác trước từ | `train.talk_share`, `train.talk_gap_s` | một phần cửa sổ từ, dương lẫn khó, có lời khác ngay trước từ thay cho khoảng lặng | mẩu dương nào cũng theo sau khoảng lặng: gọi khi đang nói thì mất một phần tư số lần bắt |
+| Trung bình trọng số | `train.average` | mạng được chấm và giữ là trung bình trượt của trọng số qua các bước | hai lần chấm liền nhau của trọng số từng bước nhảy tới 12 điểm bắt được |
 
-Mạng vẫn nhân quả, vẫn 8 khung mỗi lượt, nên lúc báo thức không muộn hơn. Học cả hai cỡ, lấy 6 khối khi 10 khối không hơn rõ.
-Bản mới thay sản phẩm khi, chấm như `measurements/wake.md` §18 trên chuỗi của board nó sẽ chạy, ở ngưỡng mà nó bắt không kém sản
-phẩm cả trên 35 câu của chủ repo lẫn trên `val_pos`, báo nhầm trên `val_noise` còn không quá nửa của sản phẩm và trên `test_neg`
-không hơn. Đạt thì lượng tử, chọn ngưỡng và đo trên board như cũ; gộp các op của cổng thành một op riêng (§3.14) chỉ khi số đo ấy
-cần. S31 học lại cùng công thức trên chuỗi có UL-UNAS.
+Mạng vẫn nhân quả, vẫn 8 khung mỗi lượt. Bản mới thay sản phẩm khi, chấm như `measurements/wake.md` §18 trên chuỗi của board nó sẽ chạy, ở
+ngưỡng mà nó bắt không kém sản phẩm cả trên 35 câu của chủ repo lẫn trên `val_pos`, báo nhầm trên `val_noise` còn không quá nửa của sản phẩm
+và trên `test_neg` không hơn. Chấm kèm ba phép thử của §23: nửa từ, gọi khi đang nói, và báo nhầm trên tiếng đã học so với tiếng lạ. Đạt thì
+lượng tử, chọn ngưỡng và đo trên board như cũ. S31 học cùng công thức trên chuỗi có UL-UNAS.
 
 **Từ đánh thức "trợ lý"** (ADR-0011, thay "Chào Mina" của ADR-0007). Chủ dự án chọn vì tự nhiên. Hai âm tiết, dài
 chừng nửa giây, 28 lần mỗi triệu âm tiết lời nói: ngắn và thông dụng hơn luật 3–4 âm tiết, pha thanh khác nhau, mà
