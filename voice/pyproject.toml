@@ -1,0 +1,19 @@
+[project]
+name = "kiosk-voice"
+version = "0.1.0"
+description = "The kiosk's voice: prompts for firmware/assets/sounds and the name worker (KEHOACH 7.8)"
+requires-python = ">=3.12,<3.13"
+# The versions of esp-sr's ml/tts/omnivoice, so prompts and names come out of one environment.
+dependencies = [
+    "omnivoice==0.2.1",
+    "torch==2.14.0",
+    "torchaudio==2.11.0",
+    "transformers==5.17.0",
+    "soundfile",
+    "soxr",
+    "huggingface-hub>=0.24",
+    "sherpa-onnx==2.0.3",
+]
+
+[tool.uv]
+package = false

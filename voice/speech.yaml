@@ -1,0 +1,30 @@
+# The boards' voice (KEHOACH 4.13, 10.17): the female voice of the kiosk of face attendance, so both products speak as one.
+version: 1
+model: kjanh/KhanhTTS-OmniVoice@20d056b8ea5d8d578b4cbaf1f703012fa3798a84
+language: vi
+designed: # the take every line clones, drawn from words alone: the kiosk's own thanks
+  voice: "female, young adult, moderate pitch"
+  text: "Xin cảm ơn."
+  seconds: 0.99
+  seed: 0
+pace: # how long a take is asked to be: the kiosk's rule, and room for the marks inside a line
+  syllable_s: 0.28
+  pad_s: 0.15
+  comma_s: 0.20
+  stop_s: 0.35
+takes: 8 # seeds tried for one line
+idle_release_s: 300 # the GPU goes back to whoever trains on it
+shape: # what every clip is cut and set to, so two in a row sound like one person going on
+  rate_hz: 16000
+  lead_s: 0.05
+  tail_s: 0.25 # with the next clip's lead, the pause between two sentences of one speaker
+  fade_s: 0.005
+  level_dbfs: -18 # of its sound alone; the tones are sines at -15
+  peak_dbfs: -3
+checks:
+  quiet_db: -38 # a 10 ms frame this far under the loudest is silence
+  pause_s: 0.10 # a mark inside a line must leave at least this much of it
+  stray_s: 0.16 # and no other gap may reach this
+  place_syllables: 1.1 # how far from its mark a pause may sit
+  syllable_s: [0.16, 0.36]
+  clipped_samples: 8

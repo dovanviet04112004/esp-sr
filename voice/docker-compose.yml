@@ -1,0 +1,32 @@
+# The voice container on a machine with a GPU (KEHOACH 4.13): make voice-up builds and starts it.
+name: sr-voice
+
+services:
+  voice:
+    build: .
+    image: sr-voice:local
+    container_name: sr-voice
+    init: true
+    entrypoint: ["python", "-I", "/app/clip_worker.py"]
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped
+    shm_size: 1gb
+    mem_limit: 4gb
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - hf:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  # The model's weights. A machine that also speaks for face attendance names that volume, kiosk-voice_hf, in .env.
+  hf:
+    name: ${VOICE_HF_VOLUME:-sr-voice_hf}
