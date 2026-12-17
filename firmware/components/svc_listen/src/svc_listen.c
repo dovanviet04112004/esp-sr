@@ -119,6 +119,9 @@ static struct {
     size_t active;
     lang_vi_dialect_t dialects;
     uint16_t reject, margin, syllable;
+    bool focus;                         // svc_listen_focus's phrases are in use
+    char wide_id[APP_EVT_ID_MAX_BYTES]; // its command taken on wide_reject alone
+    uint16_t wide_reject;
     bool wake;         // a wake in the image: windows only in LENH
     bool commanding;   // LENH
     bool woke_pending; // a WAKE event svc_listen_work has not handed out
@@ -474,7 +477,7 @@ esp_err_t svc_listen_request_vad(uint8_t engine)
     return ESP_OK;
 }
 
-esp_err_t svc_listen_set_commands(const svc_listen_commands_t *commands, uint16_t *unreadable)
+static esp_err_t swap_set(const svc_listen_commands_t *commands, uint16_t *unreadable)
 {
     if (!s.ready || svc_listen_busy()) { return ESP_ERR_INVALID_STATE; }
     if (!well_formed(commands) || unreadable == NULL) { return ESP_ERR_INVALID_ARG; }
@@ -488,6 +491,30 @@ esp_err_t svc_listen_set_commands(const svc_listen_commands_t *commands, uint16_
     // A prepare that failed half way leaves ai_engine on no set; the one still in use streams again.
     ai_engine_command_prepare(s.tables[s.active].lexicon);
     return err;
+}
+
+esp_err_t svc_listen_set_commands(const svc_listen_commands_t *commands, uint16_t *unreadable)
+{
+    const esp_err_t err = swap_set(commands, unreadable);
+    if (err == ESP_OK) { s.focus = false; }
+    return err;
+}
+
+esp_err_t svc_listen_focus(const svc_listen_commands_t *phrases, const char *wide_id,
+                           uint16_t wide_reject_permille, uint16_t *unreadable)
+{
+    if (wide_id == NULL) { return ESP_ERR_INVALID_ARG; }
+    const esp_err_t err = swap_set(phrases, unreadable);
+    if (err != ESP_OK) { return err; }
+    s.focus = true;
+    strlcpy(s.wide_id, wide_id, sizeof(s.wide_id));
+    s.wide_reject = wide_reject_permille;
+    return ESP_OK;
+}
+
+bool svc_listen_focused(void)
+{
+    return s.focus;
 }
 
 uint32_t svc_listen_commands_version(void)
@@ -704,10 +731,11 @@ static esp_err_t pitch_hop(const int16_t *pcm, uint32_t seq)
     return pitch_call(seq);
 }
 
-// Without a wake every utterance gets a window; with one, those of LENH and of an enrolment (KEHOACH 5.4).
+// Without a wake every utterance gets a window; with one, those of LENH, of an enrolment and of a journal
+// entry (KEHOACH 3.22, 5.4).
 static bool commands_open(void)
 {
-    return !s.wake || s.commanding || atomic_load(&s_enrolling);
+    return !s.wake || s.commanding || s.focus || atomic_load(&s_enrolling);
 }
 
 // The wake word's window starts at the settled mark. The command net keeps the fill it ran when it heard
@@ -995,17 +1023,27 @@ static void drop(const window_t *w, const char *why)
     done(w, false, false);
 }
 
+// The ways to say "chụp ảnh" sound alike and one picture too many does no harm: neither a close second nor a
+// weak syllable turns it down (KEHOACH 3.22).
+static int16_t taken(const ai_engine_command_result_t *r)
+{
+    const bool wide = s.focus && r->closest >= 0 && r->free_gap_permille <= s.wide_reject &&
+                      strcmp(s.tables[s.active].ids[r->closest], s.wide_id) == 0;
+    return wide ? r->closest : r->command;
+}
+
 static void decide(const window_t *w, const ai_engine_command_result_t *r, svc_listen_decision_t *out)
 {
+    const int16_t command = taken(r);
     memset(out, 0, sizeof(*out));
     app_event_t *e = &out->event;
     e->seq = w->last;
     e->doa_deg = -1;
     e->score_permille = r->score_permille < PERMILLE_MAX ? r->score_permille : PERMILLE_MAX;
     e->margin_permille = r->margin_permille < PERMILLE_MAX ? r->margin_permille : PERMILLE_MAX;
-    if (r->command >= 0) {
+    if (command >= 0) {
         e->kind = APP_EVT_COMMAND;
-        strlcpy(e->command_id, s.tables[s.active].ids[r->command], sizeof(e->command_id));
+        strlcpy(e->command_id, s.tables[s.active].ids[command], sizeof(e->command_id));
     } else {
         e->kind = APP_EVT_REJECT;
         // KEHOACH 5.4's order: far from the free loop, too close to the second, a syllable too far, a part.
