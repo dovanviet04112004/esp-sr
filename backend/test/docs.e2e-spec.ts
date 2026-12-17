@@ -13,7 +13,7 @@ const METHODS = ["get", "post", "put", "patch", "delete"] as const;
 const ERROR_REF = "#/components/schemas/ErrorBody";
 const CODE = /^[A-Z0-9_]+$/;
 // Every operation opens by saying who may call it (KEHOACH 4.10).
-const CALLERS = /^\*\*(Công khai|Trình duyệt mang cookie|Vai: |Mọi vai đã đăng nhập|Máy giữ vé phát hành)/;
+const CALLERS = /^\*\*(Công khai|Trình duyệt mang cookie|Vai: |Mọi vai đã đăng nhập|Máy giữ vé phát hành|Container đọc giọng giữ)/;
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/iu;
 
 interface Answer {
@@ -135,6 +135,8 @@ describe("api reference (e2e)", () => {
     assert.match(doc.paths["/api/releases"]?.post?.description ?? "", /^\*\*Máy giữ vé phát hành của RELEASE_PUBLISHERS/);
     assert.deepEqual(doc.paths["/api/releases"]?.post?.security, [{ publisher: [] }], "a machine's token, never a session");
     assert.deepEqual(doc.paths["/api/releases"]?.get?.security, [{ bearer: [] }]);
+    assert.match(doc.paths["/api/voices/claim"]?.post?.description ?? "", /^\*\*Container đọc giọng giữ VOICE_WORKER_TOKEN/);
+    assert.deepEqual(doc.paths["/api/voices/claim"]?.post?.security, [{ voiceWorker: [] }]);
   });
 
   it("lists the rate guard's answer on every signed-in operation and names the heavy ones", () => {

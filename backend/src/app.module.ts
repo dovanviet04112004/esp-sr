@@ -3,6 +3,7 @@ import { EventEmitterModule } from "@nestjs/event-emitter";
 
 import { configModule } from "./config/configuration.js";
 import { DatabaseModule } from "./database/database.module.js";
+import { ActivitiesModule } from "./modules/activities/activities.module.js";
 import { AuditModule } from "./modules/audit/audit.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { BoardFilesModule } from "./modules/board-files/board-files.module.js";
@@ -28,6 +29,7 @@ import { SensorsModule } from "./modules/sensors/sensors.module.js";
 import { SpeakersModule } from "./modules/speakers/speakers.module.js";
 import { SystemModule } from "./modules/system/system.module.js";
 import { UsersModule } from "./modules/users/users.module.js";
+import { VoicesModule } from "./modules/voices/voices.module.js";
 import { QueueModule } from "./queue/queue.module.js";
 
 @Module({
@@ -45,6 +47,8 @@ import { QueueModule } from "./queue/queue.module.js";
     BoardFilesModule,
     SensorsModule,
     CommandsModule,
+    ActivitiesModule,
+    VoicesModule,
     ProjectsModule,
     ClaimsModule,
     SpeakersModule,

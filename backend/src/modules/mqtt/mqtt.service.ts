@@ -24,7 +24,18 @@ const DEFERRED = new Error("acknowledged after the handler");
 type Acker = { _sendPacket(packet: { cmd: "puback"; messageId: number; reasonCode: number }): void };
 
 /** The down topics the api sends on; each is checked against its contract before it leaves. */
-export type DownTopic = "commands" | "cmd" | "claim_offer" | "recorder_answer" | "speakers" | "ack" | "ota" | "sample_plan" | "sample_result" | "ticket";
+export type DownTopic =
+  | "commands"
+  | "cmd"
+  | "claim_offer"
+  | "recorder_answer"
+  | "speakers"
+  | "ack"
+  | "ota"
+  | "sample_plan"
+  | "sample_result"
+  | "ticket"
+  | "activities";
 
 function isBoardTopic(id: string): id is BoardTopic {
   return id in BOARD_EVENT;
@@ -139,10 +150,13 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
     if (!checked.success) {
       throw new Error(`${id} for ${deviceId} is off its schema: ${checked.error.issues.map((one) => one.message).join("; ")}`);
     }
-    if (!this.client?.connected) {
-      throw new ServiceUnavailableException("BROKER_DOWN");
-    }
-    await this.client.publishAsync(buildTopic(id, deviceId), JSON.stringify(checked.data), { qos: topic.qos, retain: topic.retain });
+    await this.publish(topic, deviceId, JSON.stringify(checked.data));
+  }
+
+  /** Publish bytes to a board on its binary topic, a chunk whose header the caller wrote (KEHOACH 3.22).
+   *  @throws ServiceUnavailableException BROKER_DOWN while the bridge is off or not connected */
+  sendBytes(id: "clip", deviceId: string, bytes: Buffer): Promise<void> {
+    return this.publish(TOPICS[id], deviceId, bytes);
   }
 
   /** Forget the logins the broker cached, then close this board's session, so a removed ticket stops now rather than at
@@ -167,6 +181,13 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
       this.log.warn(`${deviceId} keeps its broker session: ${(error as Error).message}`);
       return false;
     }
+  }
+
+  private async publish(topic: Topic, deviceId: string, body: string | Buffer): Promise<void> {
+    if (!this.client?.connected) {
+      throw new ServiceUnavailableException("BROKER_DOWN");
+    }
+    await this.client.publishAsync(buildTopic(topic.id, deviceId), body, { qos: topic.qos, retain: topic.retain });
   }
 
   private async brokerApi(url: string, method: "POST" | "DELETE", body?: object, token?: string, alsoFine: readonly number[] = []): Promise<Response> {

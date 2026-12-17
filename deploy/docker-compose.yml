@@ -155,6 +155,8 @@ services:
       ASR_URL: ${ASR_URL:-http://asr:8000}
       # The align service beside it: while it is down words keep the asr service's times and a correction is refused.
       ALIGN_URL: ${ALIGN_URL:-http://align:8000}
+      # The voice container's token; empty turns its routes off (KEHOACH 10.17).
+      VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-}
       # What a recording session asks of each phrase, and the CER bounds a sample is ranked by (KEHOACH 10.7, 10.8).
       SAMPLE_STYLES: ${SAMPLE_STYLES:-NORMAL,LOUD,SOFT,FAR,NEAR}
       SAMPLE_TAKES: ${SAMPLE_TAKES:-1}

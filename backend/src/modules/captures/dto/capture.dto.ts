@@ -29,6 +29,8 @@ export const QUALITY_REASONS = ["DARK", "BRIGHT", "BLURRY", "NOTHING", "SMALL", 
 export type QualityReason = (typeof QUALITY_REASONS)[number];
 export const CAPTURE_QUALITIES = ["SHORT", "OK"] as const;
 export type CaptureQuality = (typeof CAPTURE_QUALITIES)[number];
+export const CAPTURE_ENTRIES = ["NONE", "SET"] as const;
+export type CaptureEntry = (typeof CAPTURE_ENTRIES)[number];
 
 export class CaptureFilterDto {
   @ApiPropertyOptional({
@@ -86,6 +88,15 @@ export class CaptureFilterDto {
   @IsIn(CAPTURE_QUALITIES)
   quality?: CaptureQuality;
 
+  @ApiPropertyOptional({
+    enum: CAPTURE_ENTRIES,
+    description: "NONE: lần chụp chưa gắn việc nào; SET: đã nằm trong một lượt làm việc (KẾ HOẠCH §10.17)",
+    example: "NONE",
+  })
+  @IsOptional()
+  @IsIn(CAPTURE_ENTRIES)
+  entry?: CaptureEntry;
+
   @ApiPropertyOptional({ description: "Ngày đầu, theo múi giờ của hệ, đọc trên giờ chụp (không rõ thì giờ nhận)", example: "2026-12-01" })
   @IsOptional()
   @Matches(ISO_DAY)
@@ -142,6 +153,27 @@ export class CaptureQualityView {
 
   @ApiPropertyOptional({ minimum: 0, maximum: 1000, description: "Phần nghìn diện tích ảnh khung lớn nhất phủ; vắng khi không có khung", example: 214 })
   mainPermille?: number;
+}
+
+export class CaptureEntryView {
+  @ApiProperty({ format: "uuid", description: "Mã lượt làm việc", example: "7c9e6679-7425-40de-944b-e07fc1f90ae7" })
+  id!: string;
+
+  @ApiProperty({ description: "Tên loại việc của lượt ấy", example: "Bón phân" })
+  name!: string;
+
+  @ApiProperty({ description: "true khi board dẫn lượt ấy; false khi người gắn tay, và chỉ lần chụp ấy mới bỏ gắn được", example: true })
+  guided!: boolean;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: "Hành động thứ mấy của việc, đếm từ 0; null khi gắn tay mà lần chụp không đáp hành động nào",
+    example: 0,
+  })
+  step!: number | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Lần thứ mấy của hành động ấy; null khi gắn tay", example: 1 })
+  attempt!: number | null;
 }
 
 export class CaptureDeviceView {
@@ -240,6 +272,9 @@ export class CaptureView {
 
   @ApiPropertyOptional({ type: CaptureQualityView, nullable: true, description: "Phép kiểm ảnh vừa chụp của board; null khi ảnh không được chấm" })
   quality!: CaptureQualityView | null;
+
+  @ApiPropertyOptional({ type: CaptureEntryView, nullable: true, description: "Lượt làm việc lần chụp này thuộc về; null khi chưa gắn việc" })
+  entry!: CaptureEntryView | null;
 }
 
 export class TranscriptSegmentView {
@@ -348,6 +383,14 @@ export class CaptureQualityCountsView {
   OK!: number;
 }
 
+export class CaptureEntryCountsView {
+  @ApiProperty({ description: "Số lần chụp chưa gắn việc", example: 6 })
+  NONE!: number;
+
+  @ApiProperty({ description: "Số lần chụp đã nằm trong một lượt làm việc", example: 10 })
+  SET!: number;
+}
+
 export class CaptureBoardCountView {
   @ApiProperty({ description: "Mã board", example: "sr-30eda01e4630" })
   deviceId!: string;
@@ -371,6 +414,9 @@ export class CaptureCountsView {
 
   @ApiProperty({ type: CaptureQualityCountsView, description: "Số ảnh chưa đạt và đạt, theo các bộ lọc khác; ảnh không được chấm không tính" })
   qualities!: CaptureQualityCountsView;
+
+  @ApiProperty({ type: CaptureEntryCountsView, description: "Số lần chụp chưa gắn và đã gắn việc, theo các bộ lọc khác" })
+  entries!: CaptureEntryCountsView;
 
   @ApiProperty({
     type: "object",

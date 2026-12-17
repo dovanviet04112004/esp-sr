@@ -78,8 +78,8 @@ const HELD = {
   otaRelease: { select: { kind: true, version: true } },
   project: { select: { id: true, key: true, name: true } },
 } as const;
-// A board refuses a command set with an ERROR event whose code carries this prefix (host/commands.py).
-const REFUSAL_PREFIX = "COMMANDS_";
+// A board refuses what it was sent with an ERROR event whose code opens with one of these (host/commands.py, KEHOACH 3.22).
+const REFUSALS = { COMMANDS_: "commandsRefusal", ACTIVITIES_: "activitiesRefusal" } as const;
 
 // update is read in SQL against the newest releases, so it has no fixed filter here.
 const SHOWN: Record<Exclude<Show, "update">, Prisma.DeviceWhereInput> = {
@@ -450,10 +450,11 @@ export class DevicesService {
       return;
     }
     const { seq, kind, commandId, speakerId, code } = message.payload;
-    if (kind === "ERROR" && code?.startsWith(REFUSAL_PREFIX)) {
+    const refusal = kind === "ERROR" ? Object.entries(REFUSALS).find(([prefix]) => code?.startsWith(prefix))?.[1] : undefined;
+    if (refusal) {
       const refused = await this.db.device.update({
         where: { deviceId: message.deviceId },
-        data: { commandsRefusal: commandId ? `${code}:${commandId}` : code },
+        data: { [refusal]: commandId ? `${code}:${commandId}` : code },
         include: HELD,
       });
       this.announce("device", refused);

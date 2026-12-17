@@ -3,7 +3,7 @@ import type { Readable } from "node:stream";
 import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { EventEmitter2 } from "@nestjs/event-emitter";
-import { Prisma, type Capture, type CaptureMode, type Detection, type Device } from "@prisma/client";
+import { Prisma, type Capture, type CaptureMode, type Detection, type Device, type JournalEntry } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { COUNT_CEILING, countedTo, decodeCursor, encodeCursor } from "../../common/dto/cursor.dto.js";
@@ -31,15 +31,20 @@ import type {
 
 export type CaptureFile = "image" | "note";
 
-type Held = Capture & { device: Pick<Device, "deviceId" | "name">; detections: Detection[] };
+type Held = Capture & {
+  device: Pick<Device, "deviceId" | "name">;
+  detections: Detection[];
+  entry: Pick<JournalEntry, "id" | "name" | "boot"> | null;
+};
 
 const HELD = {
   device: { select: { deviceId: true, name: true } },
   detections: { orderBy: [{ scorePermille: "desc" }, { id: "asc" }] },
+  entry: { select: { id: true, name: true, boot: true } },
 } as const satisfies Prisma.CaptureInclude;
 
 // The counts a choice of one filter shows leave that filter out, so each option says what picking it would give.
-type Facet = "mode" | "label" | "vision" | "device" | "quality";
+type Facet = "mode" | "label" | "vision" | "device" | "quality" | "entry";
 
 const WAITING_SHOWN = 20;
 const BOARDS_SHOWN = 200;
@@ -200,7 +205,7 @@ export class CapturesService {
   /** The totals of the filtered set, each filter's choices counted under the others, and boards still sending late. */
   async counts(viewer: Viewer, query: CaptureFilterDto): Promise<CaptureCountsView> {
     const from = Prisma.sql`"Capture" c JOIN "Device" d ON d."deviceId" = c."deviceId"`;
-    const [totals, boxes, modes, labels, versions, devices, waiting, qualities] = await Promise.all([
+    const [totals, boxes, modes, labels, versions, devices, waiting, qualities, entries] = await Promise.all([
       this.db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS "n" FROM ${from} WHERE ${this.where(viewer, query)}`,
       this.db.$queryRaw<{ n: bigint }[]>`
         SELECT count(*) AS "n" FROM ${from} JOIN "Detection" x ON x."captureId" = c."id" WHERE ${this.where(viewer, query)}`,
@@ -219,6 +224,8 @@ export class CapturesService {
       this.db.$queryRaw<{ ok: boolean; n: bigint }[]>`
         SELECT c."qualityOk" AS "ok", count(*) AS "n" FROM ${from}
          WHERE ${this.where(viewer, query, "quality")} AND c."qualityOk" IS NOT NULL GROUP BY c."qualityOk"`,
+      this.db.$queryRaw<{ put: boolean; n: bigint }[]>`
+        SELECT c."entryId" IS NOT NULL AS "put", count(*) AS "n" FROM ${from} WHERE ${this.where(viewer, query, "entry")} GROUP BY 1`,
     ]);
     const tally = { PHOTO: 0, JOURNAL: 0 };
     for (const row of modes) {
@@ -232,6 +239,10 @@ export class CapturesService {
         SHORT: Number(qualities.find((row) => !row.ok)?.n ?? 0),
         OK: Number(qualities.find((row) => row.ok)?.n ?? 0),
       },
+      entries: {
+        NONE: Number(entries.find((row) => !row.put)?.n ?? 0),
+        SET: Number(entries.find((row) => row.put)?.n ?? 0),
+      },
       labels: Object.fromEntries(labels.map((row) => [row.key, Number(row.n)])),
       versions: Object.fromEntries(versions.map((row) => [row.key, Number(row.n)])),
       devices: devices.map((row) => ({ deviceId: row.key, name: row.name, count: Number(row.n) })),
@@ -244,14 +255,17 @@ export class CapturesService {
     if (!capture) {
       throw new NotFoundException("CAPTURE_NOT_FOUND");
     }
-    return {
-      ...this.viewOf(capture),
-      imageBytes: capture.imageBytes,
-      noteBytes: capture.noteBytes,
-      noteDropped: capture.noteDropped,
-      sensors: (capture.sensors as object | null) ?? null,
-      transcript: (capture.transcript as unknown as TranscriptView | null) ?? null,
-    };
+    return this.detailOf(capture);
+  }
+
+  /** The captures of these journal entries in the order they were taken, whole; the caller has checked the viewer. */
+  async ofEntries(entryIds: string[]): Promise<Map<string, CaptureDetailView[]>> {
+    const rows = await this.db.capture.findMany({ where: { entryId: { in: entryIds } }, orderBy: [{ listedAt: "asc" }, { uptimeMs: "asc" }], include: HELD });
+    const byEntry = new Map<string, CaptureDetailView[]>(entryIds.map((id) => [id, []]));
+    for (const row of rows) {
+      byEntry.get(row.entryId ?? "")?.push(this.detailOf(row));
+    }
+    return byEntry;
   }
 
   /** Delete for good the captures among ids this viewer may see: rows, boxes and arrivals at once, then the files no row
@@ -260,7 +274,18 @@ export class CapturesService {
   async remove(viewer: Viewer, ids: string[]): Promise<DeletedCapturesView> {
     const found = await this.db.capture.findMany({
       where: { id: { in: ids }, ...this.seen(viewer) },
-      select: { id: true, deviceId: true, boot: true, captureSeq: true, uptimeMs: true, receivedAt: true, imageKey: true, noteKey: true, ownerId: true },
+      select: {
+        id: true,
+        deviceId: true,
+        boot: true,
+        captureSeq: true,
+        uptimeMs: true,
+        receivedAt: true,
+        imageKey: true,
+        noteKey: true,
+        ownerId: true,
+        entryId: true,
+      },
     });
     if (found.length === 0) {
       return { deleted: 0 };
@@ -276,6 +301,8 @@ export class CapturesService {
         data: found.map(({ deviceId, boot, captureSeq, uptimeMs, receivedAt }) => ({ deviceId, boot, captureSeq, kind: "RECORD", uptimeMs, receivedAt })),
         skipDuplicates: true,
       }),
+      // An entry with nothing left to show goes with its last capture.
+      this.db.journalEntry.deleteMany({ where: { id: { in: found.flatMap((one) => one.entryId ?? []) }, captures: { none: {} } } }),
     ]);
     await this.audit.record({
       actorId: viewer.userId,
@@ -370,6 +397,9 @@ export class CapturesService {
     if (query.quality && facet !== "quality") {
       parts.push(Prisma.sql`c."qualityOk" = ${query.quality === "OK"}`);
     }
+    if (query.entry && facet !== "entry") {
+      parts.push(query.entry === "SET" ? Prisma.sql`c."entryId" IS NOT NULL` : Prisma.sql`c."entryId" IS NULL`);
+    }
     if (query.label && facet !== "label") {
       parts.push(Prisma.sql`EXISTS (SELECT 1 FROM "Detection" l WHERE l."captureId" = c."id" AND l."name" = ${query.label})`);
     }
@@ -436,6 +466,17 @@ export class CapturesService {
     return `/captures/${id}/${file}`;
   }
 
+  private detailOf(row: Held): CaptureDetailView {
+    return {
+      ...this.viewOf(row),
+      imageBytes: row.imageBytes,
+      noteBytes: row.noteBytes,
+      noteDropped: row.noteDropped,
+      sensors: (row.sensors as object | null) ?? null,
+      transcript: (row.transcript as unknown as TranscriptView | null) ?? null,
+    };
+  }
+
   private viewOf(row: Held): CaptureView {
     return {
       id: row.id,
@@ -460,6 +501,7 @@ export class CapturesService {
       visionVersion: row.visionVersion,
       boxes: row.detections.map(({ name, scorePermille, x1, y1, x2, y2 }) => ({ name, scorePermille, x1, y1, x2, y2 })),
       quality: (row.quality as CaptureQualityView | null) ?? null,
+      entry: row.entry && { id: row.entry.id, name: row.entry.name, guided: row.entry.boot !== null, step: row.step, attempt: row.attempt },
     };
   }
 }

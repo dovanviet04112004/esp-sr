@@ -15,6 +15,7 @@ import { MqttService } from "../mqtt/mqtt.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { BoardWorkService } from "../recording/board-work.service.js";
 import { TrackService } from "../sensors/track.service.js";
+import { entryOf, placeEntries } from "./entries.js";
 
 // The bucket deploy/minio/init.sh makes for board C's pictures and voice notes (KEHOACH 10.6).
 export const CAPTURE_BUCKET = "captures";
@@ -64,6 +65,22 @@ async function visionAt(tx: Prisma.TransactionClient, name: CaptureName, capture
     select: { visionVersion: true },
   });
   return sameRun?.visionVersion ?? null;
+}
+
+/** A record that only says how a guided entry closed: the board took no picture and no note for it (KEHOACH 3.22). */
+function closesOnly(payload: RecordPayload): boolean {
+  return payload.entry?.end !== undefined && payload.capture.imageBytes === 0 && payload.capture.noteBytes === 0;
+}
+
+/** Who owned a board at a moment: a capture sent late from the card goes to them (KEHOACH 10.7); a board never handed over
+ *  has had its owner all along. */
+async function ownerAt(tx: Prisma.TransactionClient, deviceId: string, at: Date): Promise<string | null> {
+  const held =
+    (await tx.deviceOwnership.findFirst({ where: { deviceId, since: { lte: at } }, orderBy: { since: "desc" }, select: { ownerId: true } })) ??
+    ((await tx.deviceOwnership.count({ where: { deviceId } })) === 0
+      ? await tx.device.findUnique({ where: { deviceId }, select: { ownerId: true } })
+      : null);
+  return held?.ownerId ?? null;
 }
 
 /** Every picture runs detect, so a DETECT that firmware left on its card is a PHOTO (KEHOACH 10.6). */
@@ -207,17 +224,43 @@ export class CaptureIntake {
       }
       return;
     }
+    if (closesOnly(payload)) {
+      await this.closeEntry(name, payload, record.receivedAt);
+      return;
+    }
     const written = await this.write(name, payload, record.receivedAt, image, note);
     if (written) {
-      await this.tell(board, written, payload.quality);
+      // The board has already told the person at a guided entry what is wrong with the picture (KEHOACH 10.17).
+      await this.tell(board, written, payload.entry ? undefined : payload.quality);
     }
     if (whole && (by === "record" || written)) {
       await this.ack(name);
     }
   }
 
+  // Kept as no capture: its empty arrival lets a resend be acked and dropped, as a deleted capture's does.
+  private async closeEntry(name: CaptureName, payload: RecordPayload, receivedAt: Date): Promise<void> {
+    const at = takenAt(payload.capture, receivedAt).at ?? receivedAt;
+    const entry = payload.entry;
+    if (!entry) {
+      return;
+    }
+    const { id, ownerId } = await this.db.$transaction(async (tx) => {
+      const owner = await ownerAt(tx, name.deviceId, at);
+      const entryId = await entryOf(tx, { deviceId: name.deviceId, boot: name.boot, ownerId: owner, at }, entry);
+      await tx.captureArrival.update({
+        where: { deviceId_boot_captureSeq_kind: { ...name, kind: "RECORD" } },
+        data: { record: Prisma.DbNull },
+      });
+      return { id: entryId, ownerId: owner };
+    });
+    this.bus.emit(BOARD_FEED, { feed: "entry", deviceId: name.deviceId, ownerId, active: true, body: { id } } satisfies BoardFeed);
+    await this.ack(name);
+  }
+
   private async tell(board: Board, written: Written, quality: RecordPayload["quality"]): Promise<void> {
     await this.dateRuns(board.deviceId);
+    await placeEntries(this.db, board.deviceId);
     if (written.heard) {
       this.bus.emit(NOTE_STORED, written.id);
     }
@@ -363,22 +406,15 @@ export class CaptureIntake {
         stop && (shot.placeAccuracyDm === undefined || stop.accuracyDm < shot.placeAccuracyDm)
           ? { latE7: stop.latE7, lonE7: stop.lonE7, placeAccuracyDm: stop.accuracyDm }
           : shot;
-      // A capture sent late from the card goes to whoever owned the board when it was taken (KEHOACH 10.7); a board
-      // never handed over has had its owner all along.
-      const owned =
-        (await tx.deviceOwnership.findFirst({
-          where: { deviceId: name.deviceId, since: { lte: time.at ?? receivedAt } },
-          orderBy: { since: "desc" },
-          select: { ownerId: true },
-        })) ??
-        ((await tx.deviceOwnership.count({ where: { deviceId: name.deviceId } })) === 0
-          ? await tx.device.findUnique({ where: { deviceId: name.deviceId }, select: { ownerId: true } })
-          : null);
+      const ownerId = await ownerAt(tx, name.deviceId, time.at ?? receivedAt);
+      const { entry } = payload;
+      const source = { deviceId: name.deviceId, boot: name.boot, ownerId, at: time.at ?? receivedAt };
       const vision = detections ? await visionAt(tx, name, capture) : null;
       const created = await tx.capture.create({
         data: {
           ...key,
-          ownerId: owned?.ownerId ?? null,
+          ownerId,
+          ...(entry ? { entryId: await entryOf(tx, source, entry), step: entry.step, attempt: entry.attempt } : {}),
           mode: modeOf(capture.mode),
           takenAt: time.at,
           clock: time.clock,

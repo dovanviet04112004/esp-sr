@@ -255,6 +255,11 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
+  /** Begin a guided journal entry on the board as its phrase would (KEHOACH 3.22). */
+  startActivity(deviceId: string, key: string, viewer: Viewer): Promise<SentView> {
+    return this.order(deviceId, { op: "START_ACTIVITY", activityId: key }, viewer, AUDIT_ACTIONS.DEVICE_ACTIVITY, { key }, "activities");
+  }
+
   async setTime(deviceId: string, viewer: Viewer): Promise<SentView> {
     return this.order(deviceId, { op: "SET_TIME", utcMs: Date.now() }, viewer, AUDIT_ACTIONS.DEVICE_SET_TIME, {});
   }

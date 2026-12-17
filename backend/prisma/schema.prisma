@@ -51,6 +51,8 @@ model User {
   packages     DetectPackage[]          @relation("PackagesUploaded")
   detectLabels DetectLabel[]            @relation("DetectLabelsEdited")
   imports      ImportBatch[]            @relation("ImportsMade")
+  sends        ActivitySend[]           @relation("ActivitiesSent")
+  entries      JournalEntry[]           @relation("EntriesAssigned")
 }
 
 /// One row per browser somebody is signed in on; the refresh token is kept only as the sha256 of its jti.
@@ -94,82 +96,91 @@ enum DeviceStatus {
 
 /// A board in the registry; USER's scope is read from ownerId.
 model Device {
-  id               String             @id @default(uuid())
-  deviceId         String             @unique
-  name             String?
-  status           DeviceStatus       @default(PENDING)
+  id                String             @id @default(uuid())
+  deviceId          String             @unique
+  name              String?
+  status            DeviceStatus       @default(PENDING)
   /// esp32s3 or esp32s31, set by hand until the board reports it (KEHOACH 10.5)
-  chip             String?
-  board            String?
+  chip              String?
+  board             String?
   /// The keys of contracts/features.yaml the board last reported; empty for firmware older than the list (KEHOACH 10.6)
-  features         String[]           @default([])
+  features          String[]           @default([])
   /// The product line it belongs to (KEHOACH 10.6): the one it reports while waiting or without one, then the accepter's
-  projectId        String?
-  fwVersion        String?
-  modelsVersion    String?
+  projectId         String?
+  fwVersion         String?
+  modelsVersion     String?
   /// vis-<crc32 of the vision header> a camera board reports (KEHOACH 3.18)
-  visionVersion    String?
-  online           Boolean            @default(false)
+  visionVersion     String?
+  online            Boolean            @default(false)
   /// Where the board's own page answers, from up/status (KEHOACH 10.7)
-  ip               String?
+  ip                String?
   /// The board page's six digits; webPinSent false until SET_CONFIG web/pin reached the board
-  webPin           String?
-  webPinSent       Boolean            @default(false)
+  webPin            String?
+  webPinSent        Boolean            @default(false)
   /// The version of the last sample_plan sent
-  planVersion      Int                @default(0)
-  lastSeenAt       DateTime?
-  ownerId          String?
+  planVersion       Int                @default(0)
+  lastSeenAt        DateTime?
+  ownerId           String?
   /// The command set last sent on down/commands, its version (Unix s of the send) and the board's refusal code, if any
-  commandSetId     String?
-  commandsVersion  Int?
-  commandsSentAt   DateTime?
-  commandsRefusal  String?
+  commandSetId      String?
+  commandsVersion   Int?
+  commandsSentAt    DateTime?
+  commandsRefusal   String?
+  /// The activity_set last sent on down/activities (KEHOACH 10.17): its version, the board's refusal code, and a mark of the
+  /// whole set and of its rules alone, which tell a board behind from one that only lacks clips made since
+  activitiesVersion Int?
+  activitiesSentAt  DateTime?
+  activitiesRefusal String?
+  activitiesDigest  String?
+  activitiesRules   String?
   /// The newest OTA offer to this board: the release, when and by whom, and when its download link expires (KEHOACH 10.10)
-  otaReleaseId     String?
-  otaOfferedAt     DateTime?
-  otaOfferedById   String?
-  otaLinkExpiresAt DateTime?
+  otaReleaseId      String?
+  otaOfferedAt      DateTime?
+  otaOfferedById    String?
+  otaLinkExpiresAt  DateTime?
   /// The board's newest up/status after that offer: its fw and lastOtaResult, and when it came
-  otaReportFw      String?
-  otaReportResult  String?
-  otaReportAt      DateTime?
+  otaReportFw       String?
+  otaReportResult   String?
+  otaReportAt       DateTime?
   /// The percent of the image the recovery app last reported, and when the board first reported from it (KEHOACH 7.6)
-  otaReportPct     Int?
-  otaRecoverySince DateTime?
+  otaReportPct      Int?
+  otaRecoverySince  DateTime?
   /// An Update press still being carried out: when, by whom, and the step after the one offered
-  otaPressedAt     DateTime?
-  otaPressedById   String?
-  otaNextReleaseId String?
+  otaPressedAt      DateTime?
+  otaPressedById    String?
+  otaNextReleaseId  String?
   /// sha256 of the board's broker ticket, and of the one before it while the board switches (KEHOACH 10.6); never the ticket
-  ticketHash       String?
-  prevTicketHash   String?
-  ticketIssuedAt   DateTime?
-  ticketExpiresAt  DateTime?
+  ticketHash        String?
+  prevTicketHash    String?
+  ticketIssuedAt    DateTime?
+  ticketExpiresAt   DateTime?
   /// The board's last login with a ticket; once set, the batch token no longer opens for it
-  ticketUsedAt     DateTime?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
-  owner            User?              @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  owners           DeviceOwnership[]
-  recorders        DeviceRecorder[]
-  works            BoardWork[]
-  otaRelease       Release?           @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
-  otaOfferedBy     User?              @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
-  commandSet       CommandSet?        @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
-  project          Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  snapshot         DeviceSnapshot?
-  events           DeviceEvent[]
-  telemetry        Telemetry[]
-  captures         Capture[]
-  arrivals         CaptureArrival[]
-  recordings       RecordingSession[]
-  samples          Sample[]
-  boardTakes       BoardTake[]
-  readings         SensorReading[]
-  trackPoints      TrackPoint[]
-  boardFiles       BoardFile[]
-  noticeItems      NoticeItem[]
-  notices          Notification[]
+  ticketUsedAt      DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  owner             User?              @relation("DeviceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  owners            DeviceOwnership[]
+  recorders         DeviceRecorder[]
+  works             BoardWork[]
+  otaRelease        Release?           @relation(fields: [otaReleaseId], references: [id], onDelete: SetNull)
+  otaOfferedBy      User?              @relation("OtaOffers", fields: [otaOfferedById], references: [id], onDelete: SetNull)
+  commandSet        CommandSet?        @relation(fields: [commandSetId], references: [id], onDelete: Restrict)
+  project           Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  snapshot          DeviceSnapshot?
+  events            DeviceEvent[]
+  telemetry         Telemetry[]
+  captures          Capture[]
+  arrivals          CaptureArrival[]
+  recordings        RecordingSession[]
+  samples           Sample[]
+  boardTakes        BoardTake[]
+  readings          SensorReading[]
+  trackPoints       TrackPoint[]
+  boardFiles        BoardFile[]
+  noticeItems       NoticeItem[]
+  notices           Notification[]
+  activitySends     ActivitySend[]
+  entries           JournalEntry[]
 
   @@index([ownerId])
   @@index([status])
@@ -452,7 +463,7 @@ enum CaptureClock {
 /// One capture of board C, written once every part its record names is in the captures bucket (KEHOACH 10.5, 10.6).
 /// A card resend carries the same four key values; a name handed out again after a lost NVS differs in uptimeMs.
 model Capture {
-  id              String       @id @default(uuid())
+  id              String        @id @default(uuid())
   deviceId        String
   boot            BigInt
   captureSeq      BigInt
@@ -493,9 +504,15 @@ model Capture {
   receivedAt      DateTime
   /// The board's owner when the record came; a USER sees only records that carry them (KEHOACH 10.7)
   ownerId         String?
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
-  device          Device       @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  /// The journal entry it belongs to; the action of that entry's rule it answers, null for one put there by hand that answers
+  /// none; and which try of that action it was (KEHOACH 10.17)
+  entryId         String?
+  step            Int?
+  attempt         Int?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  device          Device        @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  entry           JournalEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
   detections      Detection[]
 
   @@unique([deviceId, boot, captureSeq, uptimeMs])
@@ -504,6 +521,131 @@ model Capture {
   @@index([ownerId, listedAt, id])
   @@index([visionVersion])
   @@index([qualityOk, listedAt, id])
+  @@index([entryId])
+}
+
+/// A kind of work a board guides a journal entry through (KEHOACH 3.22, 10.17). key is its command id on boards, made from
+/// the name it was born with and kept; a say… column left null is worded from contracts/journal.yaml's template.
+model Activity {
+  id        String           @id @default(uuid())
+  key       String           @unique
+  name      String           @unique
+  phrase    String           @unique
+  enabled   Boolean          @default(true)
+  sayOpen   String?
+  sayDone   String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  actions   ActivityAction[]
+  entries   JournalEntry[]
+}
+
+enum ActionKind {
+  PHOTO
+  NOTE
+}
+
+/// One thing to do within an activity, in order. A picture must show any one of objects, is judged by checks, which are
+/// quality reasons, and can be skipped once skipAfter of them fell short: 0 at any time, null never. A note has none of these.
+model ActivityAction {
+  activityId String
+  position   Int
+  kind       ActionKind
+  objects    String[]
+  checks     String[]
+  skipAfter  Int?
+  sayAsk     String?
+  sayMissing String?
+  activity   Activity   @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@id([activityId, position])
+}
+
+/// A line every activity shares that staff worded anew; the others keep the contract's words (KEHOACH 10.17).
+model JournalLine {
+  key       String   @id
+  text      String
+  updatedAt DateTime @updatedAt
+}
+
+enum VoiceState {
+  PENDING
+  READY
+  FAILED
+}
+
+/// One line the boards speak and its clip in the voices bucket; the work list is read off the activities (KEHOACH 10.17).
+model VoiceClip {
+  id        String     @id @default(uuid())
+  text      String     @unique
+  state     VoiceState @default(PENDING)
+  sha256    String?
+  bytes     Int?
+  claimId   String?
+  claimedAt DateTime?
+  attempts  Int        @default(0)
+  error     String?
+  /// How many times somebody asked for another reading; each tries takes no earlier one did, and its file stays until then
+  round     Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([sha256])
+}
+
+/// An activity_set as one board was sent it, with each activity's name and rule of that moment under its key, for the
+/// records that name this version (KEHOACH 10.17).
+model ActivitySend {
+  deviceId String
+  version  Int
+  set      Json
+  rules    Json
+  sentAt   DateTime @default(now())
+  sentById String?
+  device   Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  sentBy   User?    @relation("ActivitiesSent", fields: [sentById], references: [id], onDelete: SetNull)
+
+  @@id([deviceId, version])
+}
+
+/// How a journal entry stands: OPEN until a record says how it closed.
+enum EntryState {
+  OPEN
+  DONE
+  STOPPED
+  TIMEOUT
+}
+
+/// One piece of work and its captures (KEHOACH 10.17): run by a board, which boot and startedMs then name, or put together
+/// by a person, whom assignedById then names. key, name and rule stay as they were, whatever becomes of the activity.
+model JournalEntry {
+  id           String     @id @default(uuid())
+  deviceId     String
+  boot         BigInt?
+  startedMs    BigInt?
+  version      Int?
+  activityId   String?
+  key          String
+  name         String
+  rule         Json
+  state        EntryState @default(OPEN)
+  /// When its first capture was taken, as Capture.listedAt says it
+  startedAt    DateTime
+  /// The board's owner when the record came; a USER sees only records that carry them (KEHOACH 10.7)
+  ownerId      String?
+  assignedById String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  device       Device     @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  activity     Activity?  @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  assignedBy   User?      @relation("EntriesAssigned", fields: [assignedById], references: [id], onDelete: SetNull)
+  captures     Capture[]
+
+  @@unique([deviceId, boot, startedMs])
+  @@index([startedAt, id])
+  @@index([deviceId, startedAt, id])
+  @@index([ownerId, startedAt, id])
+  @@index([key, startedAt, id])
 }
 
 /// One box detect found, in the width x height pixels of its capture.

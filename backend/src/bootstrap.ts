@@ -30,6 +30,7 @@ import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter.js";
 import type { Env } from "./config/env.schema.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { FeedAdapter } from "./modules/realtime/realtime.gateway.js";
+import { VOICE_WORKER_KEY } from "./modules/voices/voice-worker.guard.js";
 import { DOCS_COOKIE, DOCS_SESSION_TTL_S, REFRESH_COOKIE } from "./modules/auth/auth.types.js";
 
 export const API_PREFIX = "api";
@@ -43,6 +44,11 @@ export const API_TAGS: Record<string, string> = {
   devices: "Sổ thiết bị: board đã nhận, board chờ nhận, tin mới nhất và sự kiện của từng board.",
   captures: "Ảnh và nhật ký của board C: lần chụp, khung nhận diện, lời ghi chú, số đo cảm biến lúc chụp, ảnh qua đường ký có hạn.",
   commands: "Bộ lệnh board hiểu: tạo, sửa theo luật trùng mã, trùng câu, và gửi xuống board qua down/commands.",
+  activities:
+    "Loại việc của nhật ký: câu gọi, các hành động (chụp ảnh, ghi chú) và vật phải thấy, câu board đọc; gửi xuống board qua down/activities, " +
+    "bắt đầu một việc từ web (KẾ HOẠCH §3.22, §10.17).",
+  journal: "Nhật ký theo việc: mỗi lượt làm việc với các lần chụp của nó, và gắn lần chụp lẻ vào một loại việc (KẾ HOẠCH §10.17).",
+  voices: "Giọng của board: việc cho container đọc giọng, nhận và nghe lại từng câu, nghe thử qua đường ký (KẾ HOẠCH §10.17).",
   speakers:
     "Người nói: sổ người đọc mẫu với mã spk_NNN và phiếu đồng ý, xoá giọng theo yêu cầu; và danh sách người nói của một board " +
     "xuống qua down/speakers, bật tắt kiểm giọng (KẾ HOẠCH §1.4, §3.17).",
@@ -113,6 +119,7 @@ function packageVersion(): string {
 interface Access {
   open: boolean;
   publisher: boolean;
+  voiceWorker: boolean;
   roles?: string[];
   scoped: boolean;
   heavy: boolean;
@@ -131,6 +138,7 @@ function accessByOperation(app: INestApplication): Map<string, Access> {
         found.set(`${cls.name}_${name}`, {
           open: read<boolean>(PUBLIC_KEY, method, cls) === true,
           publisher: read<boolean>(PUBLISHER_KEY, method, cls) === true,
+          voiceWorker: read<boolean>(VOICE_WORKER_KEY, method, cls) === true,
           roles: read<string[]>(ROLES_KEY, method, cls),
           scoped: read<object>(SCOPED_KEY, method, cls) !== undefined,
           heavy: Reflect.getMetadata(HEAVY_KEY, method) === true,
@@ -144,6 +152,9 @@ function accessByOperation(app: INestApplication): Map<string, Access> {
 function callersOf(access: Access | undefined, cookie: boolean): string {
   if (access?.publisher) {
     return "Máy giữ vé phát hành của RELEASE_PUBLISHERS; phiên đăng nhập của người không mở được.";
+  }
+  if (access?.voiceWorker) {
+    return "Container đọc giọng giữ VOICE_WORKER_TOKEN; phiên đăng nhập của người không mở được.";
   }
   if (access?.open) {
     return cookie ? "Trình duyệt mang cookie làm mới." : "Công khai: không cần đăng nhập.";
@@ -164,11 +175,13 @@ function annotated(document: OpenAPIObject, access: Map<string, Access>): OpenAP
       const cookie = path.endsWith("/auth/refresh");
       operation.security = held?.publisher
         ? [{ [API_AUTH.publisher]: [] }]
-        : held?.open
-          ? cookie
-            ? [{ [API_AUTH.refresh]: [] }]
-            : []
-          : [{ [API_AUTH.user]: [] }];
+        : held?.voiceWorker
+          ? [{ [API_AUTH.voiceWorker]: [] }]
+          : held?.open
+            ? cookie
+              ? [{ [API_AUTH.refresh]: [] }]
+              : []
+            : [{ [API_AUTH.user]: [] }];
       const callers = callersOf(held, cookie);
       operation.description = operation.description ? `**${callers}**\n\n${operation.description}` : `**${callers}**`;
       // RateGuard answers every signed-in operation, so the reference says so without each controller repeating it.
@@ -206,6 +219,7 @@ function apiDocument(app: INestApplication): OpenAPIObject {
     .setVersion(packageVersion())
     .addBearerAuth({ type: "http", description: "Access token từ POST /api/auth/login hay /api/auth/refresh" }, API_AUTH.user)
     .addBearerAuth({ type: "http", description: "Vé của một máy phát hành: WORKER_API_TOKEN của máy ấy (KẾ HOẠCH §10.10)" }, API_AUTH.publisher)
+    .addBearerAuth({ type: "http", description: "VOICE_WORKER_TOKEN của container đọc giọng (KẾ HOẠCH §10.17)" }, API_AUTH.voiceWorker)
     .addCookieAuth(
       REFRESH_COOKIE,
       { type: "apiKey", description: "Cookie làm mới httpOnly, chỉ POST /api/auth/refresh đọc" },

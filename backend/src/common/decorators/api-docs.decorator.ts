@@ -14,6 +14,7 @@ export const API_AUTH = {
   user: "bearer",
   refresh: "refresh",
   publisher: "publisher",
+  voiceWorker: "voiceWorker",
 } as const;
 
 const ERRORS: Partial<Record<HttpStatus, ErrorDoc>> = {
@@ -25,11 +26,13 @@ const ERRORS: Partial<Record<HttpStatus, ErrorDoc>> = {
   [HttpStatus.UNAUTHORIZED]: {
     meaning:
       "Chưa đăng nhập (UNAUTHENTICATED), token hỏng (TOKEN_INVALID) hay phiên đã đóng (SESSION_CLOSED); ở đăng nhập là CREDENTIALS_REJECTED; " +
-      "ở route của máy phát hành là PUBLISH_TOKEN_REJECTED",
+      "ở route của máy phát hành là PUBLISH_TOKEN_REJECTED, của container đọc giọng là VOICE_TOKEN_REJECTED",
     code: "UNAUTHENTICATED",
   },
   [HttpStatus.FORBIDDEN]: {
-    meaning: "FORBIDDEN_ROLE: vai của người gọi không được làm việc này; ở route của máy phát hành, PUBLISHING_OFF khi api chưa khai máy nào",
+    meaning:
+      "FORBIDDEN_ROLE: vai của người gọi không được làm việc này; ở route của máy phát hành, PUBLISHING_OFF khi api chưa khai máy nào; " +
+      "ở route của container đọc giọng, VOICE_WORKER_OFF khi api chưa có VOICE_WORKER_TOKEN",
     code: "FORBIDDEN_ROLE",
   },
   [HttpStatus.NOT_FOUND]: {
