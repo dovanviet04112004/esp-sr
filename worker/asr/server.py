@@ -1,9 +1,9 @@
 """The asr service of KEHOACH 10.8: POST /transcribe takes a 16 kHz mono WAV and answers its subtitles, marked,
 capitalised and timed to the millisecond as contracts/schema/transcript.schema.json lays them out; POST /check takes a
-sample and the phrase it should say and answers the transcript, both texts as lang_vi reads them, and the CER between
-them; GET /health answers once both models are loaded. The Zipformer transducer of ml/configs/common/tts.yaml
-asr_service hears the words, the net of KEHOACH 3.21 marks them and says where people would cut, and srpipe.subtitle
-cuts the cues; all on the CPU."""
+sample and the phrase it should say and answers the transcript, both texts as lang_vi reads them, the CER between them
+and the accents that say them alike; GET /health answers once both models are loaded. The Zipformer transducer of
+ml/configs/common/tts.yaml asr_service hears the words, the net of KEHOACH 3.21 marks them and says where people would
+cut, and srpipe.subtitle cuts the cues; all on the CPU."""
 
 import base64
 import contextlib
@@ -19,6 +19,8 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+from srpipe.generated.lang_vi import DIALECTS
+from srpipe.lang.g2p import g2p
 from srpipe.lang.normalize import LangError, normalize
 from srpipe.subtitle import hear
 from srpipe.subtitle.cues import Splitter
@@ -108,6 +110,22 @@ def cer(heard: str, said: str) -> float:
     return previous[-1] / len(said)
 
 
+def spoken(text: str, dialect: int) -> list[list[int] | str]:
+    """Each word of a normalised text as an accent says it; one lang_vi cannot read stands as it is written."""
+    out: list[list[int] | str] = []
+    for word in text.split():
+        try:
+            out.append(g2p(word, dialect))
+        except LangError:
+            out.append(word)
+    return out
+
+
+def alike(heard: str, said: str) -> list[str]:
+    """The accents that say both normalised texts the same: "chai" and "trai" are one word in the north."""
+    return [name for at, name in enumerate(DIALECTS) if spoken(heard, at) == spoken(said, at)]
+
+
 def transcript(models: Models, wav: bytes) -> dict:
     """The transcript of one WAV; raises ValueError on a file that is not 16 kHz mono or runs past max_s. A segment is a
     subtitle cue, with its line break and no-break spaces; the whole text has plain spaces, which search reads."""
@@ -190,7 +208,8 @@ def main() -> None:
                 self.answer(200, heard)
                 return
             text, said = normalized(heard["text"]), normalized(expected)
-            self.answer(200, {"transcript": heard, "heard": text, "said": said, "cer": round(cer(text, said), 4)})
+            judged = {"heard": text, "said": said, "cer": round(cer(text, said), 4), "alike": alike(text, said)}
+            self.answer(200, {"transcript": heard, **judged})
 
         def log_message(self, format: str, *args: object) -> None:
             sys.stderr.write(f"asr: {self.address_string()} {format % args}\n")

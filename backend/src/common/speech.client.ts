@@ -19,6 +19,8 @@ export interface Checked {
   heard: string;
   said: string;
   cer: number;
+  /** The accents of lang_vi that say both texts alike. */
+  alike: string[];
 }
 
 /** Subtitle cues as one text that search reads: their line breaks and no-break spaces become plain spaces. */
@@ -112,6 +114,6 @@ export class SpeechClient {
     if (!answer.ok || !transcript.success || typeof body.heard !== "string" || typeof body.said !== "string" || typeof body.cer !== "number") {
       throw new Error(`ASR_CHECK_FAILED ${answer.status}`);
     }
-    return { transcript: transcript.data, heard: body.heard, said: body.said, cer: body.cer };
+    return { transcript: transcript.data, heard: body.heard, said: body.said, cer: body.cer, alike: body.alike ?? [] };
   }
 }

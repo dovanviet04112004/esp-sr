@@ -63,6 +63,7 @@ function wavOf(words: string): Buffer {
 }
 
 const plain = (text: string): string => text.toLowerCase().replace(/[,.?!]/gu, "").trim();
+const northern = (text: string): string => plain(text).replace(/\btr/gu, "ch");
 
 describe("journal entries by the kind of work: rules, voice, boards and entries (e2e)", () => {
   let app: NestExpressApplication;
@@ -158,7 +159,8 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
         res.writeHead(asrDown ? 503 : 200, { "Content-Type": "application/json" });
         const word = { startMs: 0, endMs: 400, word: "x", segment: 0 };
         const transcript = { text: heard, source: "ASR", model: "stand-in", segments: [{ startMs: 0, endMs: 400, text: heard }], words: [word] };
-        res.end(JSON.stringify(asrDown ? { message: "LOADING" } : { transcript, heard, said, cer: heard === said ? 0 : 0.5 }));
+        const alike = northern(heard) === northern(said) ? ["north"] : [];
+        res.end(JSON.stringify(asrDown ? { message: "LOADING" } : { transcript, heard, said, cer: heard === said ? 0 : 0.5, alike }));
       });
     });
     await new Promise<void>((resolve) => asr.listen(0, "127.0.0.1", resolve));
@@ -374,6 +376,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       const wrong = await container().deliver(job, "ảnh tốt quá");
       assert.equal(wrong.status, 422);
       assert.equal(wrong.body.message, "VOICE_MISHEARD");
+      assert.equal(wrong.body.heard, "ảnh tốt quá", "the container tells who rewords the line");
       asrDown = true;
       const away = await container().deliver(job, job.text);
       asrDown = false;
@@ -450,6 +453,17 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       const back = await as("engineer").put(`/api/activities/${id}/line`).send({ slot: "ASK", action: 0, text: null });
       assert.equal(back.body.actions[0].ask.text, "Mời chụp ảnh người.");
       assert.equal((await as("engineer").put(`/api/activities/${id}/line`).send({ slot: "ASK", action: 2, text: "x" })).status, 400);
+      await speakAll();
+    });
+
+    it("keeps a line written down as other words the voice says alike", async () => {
+      const { id } = (await as("engineer").get("/api/activities")).body.rows[0] as { id: string };
+      await as("engineer").put(`/api/activities/${id}/line`).send({ slot: "ASK", action: 0, text: "mời chụp cái chai" });
+      const job = (await container().claim()).body as Job;
+      assert.equal(job.text, "Mời chụp cái chai.");
+      assert.equal((await container().deliver(job, "mời chụp cái trái")).status, 422);
+      assert.equal((await container().deliver(job, "mời chụp cái trai")).status, 204);
+      await as("engineer").put(`/api/activities/${id}/line`).send({ slot: "ASK", action: 0, text: null });
       await speakAll();
     });
   });

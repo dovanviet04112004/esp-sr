@@ -6734,7 +6734,8 @@ Mỗi mẫu mới vào hàng `transcribe` của `api` (như lời ghi chú) và 
 
 1. **Nghe và so** ở `POST /check` của service `asr`: WAV và câu mẫu vào; ra chữ có mốc của Whisper, chữ máy nghe và câu
    mẫu đã qua cùng một luật chuẩn hoá của `lang_vi` (chính `srpipe.lang.normalize`: NFC, chữ thường, số đọc thành chữ, bỏ
-   dấu câu), CER giữa hai chuỗi ấy tính theo ký tự kể cả dấu cách, độ dài và mức RMS. Mẫu không qua luật sàng lọc kho tải
+   dấu câu), CER giữa hai chuỗi ấy tính theo ký tự kể cả dấu cách, và `alike`: những giọng vùng của `lang_vi` đọc hai chuỗi
+   ấy giống hệt nhau, mà §10.17 dùng để nghe lại giọng máy đọc. Mẫu không qua luật sàng lọc kho tải
    về (`configs/common/screen.yaml`): đọc nhỏ, đứng xa là kiểu đọc cố ý, và việc "có đọc đúng câu không" do CER trả lời.
 2. **Xếp trạng thái** ở `api`: máy không nghe ra chữ nào thì `REJECTED` (`NOTHING_HEARD`); CER tới `SAMPLE_ACCEPT_CER` thì
    `ACCEPTED`, từ `SAMPLE_REJECT_CER` thì `REJECTED` (`WRONG_WORDS`), ở giữa thì `REVIEW` cho người duyệt. Hai ngưỡng ở cấu
@@ -7930,9 +7931,10 @@ gắn. Bỏ gắn được; lần chụp của lượt board dẫn thì không, 
   với seed khác nhau, bỏ bản không qua phép kiểm trên sóng âm: có ngắt ở mỗi dấu câu trong câu và không ngắt ở chỗ khác, nhịp đọc trong khoảng của giọng
   mẫu, không vỡ tiếng. Các bản còn lại cắt về cùng khoảng lặng đầu và cuối, cùng độ to, để nối hai đoạn nghe như một người nói liền, rồi nộp lần lượt từ
   bản ít lệch nhất so với các bản kia về cao độ, âm sắc và độ dài.
-- `api` cho `asr` nghe bản nộp (`/check`, như một mẫu thu) và chỉ nhận khi nghe đúng từng chữ; sai thì trả `VOICE_MISHEARD` kèm chữ nghe được và container
-  nộp bản kế. `asr` đang tắt thì `DEPENDENCY_DOWN`, container chờ rồi nộp lại. Số của các phép kiểm nằm ở `voice/speech.yaml`, kết quả đo ở
-  `docs/measurements/voice.md`.
+- `api` cho `asr` nghe bản nộp (`/check`, như một mẫu thu) và chỉ nhận khi chữ nghe được đọc lên giống hệt câu ấy trong giọng Bắc, giọng của máy đọc: giọng
+  Bắc nói "chai" và "trai" là một tiếng, nên máy nghe viết chữ nào cũng là đọc đúng. Sai thì trả `VOICE_MISHEARD` kèm chữ nghe được và container nộp bản
+  kế; không bản nào đúng thì chữ ấy hiện cạnh câu cho người sửa. `asr` đang tắt thì `DEPENDENCY_DOWN`, container chờ rồi nộp lại. Số của các phép kiểm nằm
+  ở `voice/speech.yaml`, kết quả đo ở `docs/measurements/voice.md`.
 - WAV 16 kHz, 16 bit, một kênh, tối đa 256 KiB; sai khuôn thì `VOICE_CLIP_INVALID`.
 - **Thêm, sửa, xoá giọng** (chủ repo 17/12: "thêm xóa sửa voice ở trên server và dưới board"). Giọng là tab của mục Câu và lệnh, cạnh Bộ lệnh: Bộ lệnh là
   câu máy nghe, Giọng là câu máy nói. Trang liệt kê mọi câu theo nơi dùng (câu chung, từng loại việc, từng bộ lệnh): chữ, trạng thái, nghe thử; mỗi câu sửa chữ được, **Đọc lại** lấy bản khác khi chữ đúng mà nghe chưa ưng (seed khác hẳn các lần trước, bản cũ dùng tới khi

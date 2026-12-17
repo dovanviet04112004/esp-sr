@@ -11,7 +11,7 @@ COPY --from=model . /model
 COPY --from=punct . /punct
 # normalize.py reads lang_vi.h four folders above itself, so the repo's layout is kept.
 COPY --from=srpipe __init__.py /app/ml/src/srpipe/__init__.py
-COPY --from=srpipe lang/__init__.py lang/normalize.py /app/ml/src/srpipe/lang/
+COPY --from=srpipe lang/__init__.py lang/g2p.py lang/normalize.py /app/ml/src/srpipe/lang/
 COPY --from=srpipe generated/__init__.py generated/lang_vi.py generated/subtitle.py /app/ml/src/srpipe/generated/
 COPY --from=srpipe subtitle/*.py /app/ml/src/srpipe/subtitle/
 COPY --from=langvi lang_vi.h /app/firmware/components/lang_vi/include/lang_vi.h

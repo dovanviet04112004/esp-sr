@@ -166,6 +166,14 @@ def test_a_sample_is_compared_as_it_is_read_aloud() -> None:
     assert server.cer("bật đèn", "bật đèm") == pytest.approx(1 / 7)
 
 
+def test_words_an_accent_says_as_one_are_alike_in_that_accent_only() -> None:
+    everywhere = ["north", "central", "south"]
+    assert server.alike("mời chụp ảnh trai", "mời chụp ảnh chai") == ["north"]
+    assert server.alike("đã vừng", "đã dừng") == ["south"]
+    assert server.alike("bật đèn zalo", "bật đèn zalo") == everywhere, "a word lang_vi cannot read stays as written"
+    assert server.alike("bật đèm", "bật đèn") == server.alike("bật", "bật đèn") == server.alike("", "bật") == []
+
+
 @pytest.fixture
 def url(monkeypatch) -> str:
     """The service on a free port with stand-in nets, as main() serves it."""
@@ -203,6 +211,7 @@ def test_the_http_surface_answers_and_refuses_with_codes(url: str) -> None:
     status, checked = asked(f"{url}/check", json.dumps(question).encode())
     assert status == 200 and checked["cer"] == 0.0 and checked["transcript"] == answer
     assert checked["heard"] == checked["said"] == "bật đèn phòng khách"
+    assert checked["alike"] == ["north", "central", "south"]
     assert asked(f"{url}/elsewhere", b"x") == (404, {"message": "ROUTE_NOT_FOUND"})
     assert asked(f"{url}/transcribe", b"not a wav") == (400, {"message": "WAV_INVALID"})
     assert asked(f"{url}/transcribe", b"") == (400, {"message": "BODY_INVALID"})

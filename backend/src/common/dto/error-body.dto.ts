@@ -18,6 +18,12 @@ export class ErrorBody {
   })
   fields?: string[];
 
+  @ApiPropertyOptional({
+    description: "Chữ máy nghe được ở bản nộp; chỉ có khi message là VOICE_MISHEARD",
+    example: "mời chụp lại ảnh",
+  })
+  heard?: string;
+
   @ApiProperty({ description: "Đường dẫn của yêu cầu bị lỗi, không kèm query", example: "/api/health" })
   path!: string;
 

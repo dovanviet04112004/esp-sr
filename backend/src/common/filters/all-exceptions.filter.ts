@@ -37,10 +37,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.log.error(`${req.method} ${path}: ${String(error)}`);
     }
     const fields = known ? fieldsOf(known) : undefined;
+    const heard = known ? heardOf(known) : undefined;
     const body: ErrorBody = {
       statusCode,
       message,
       ...(fields ? { fields } : {}),
+      ...(heard === undefined ? {} : { heard }),
       path,
       ts: new Date().toISOString(),
     };
@@ -76,4 +78,10 @@ function fieldsOf(error: HttpException): string[] | undefined {
   const body = error.getResponse();
   const held = typeof body === "object" && body !== null ? (body as { fields?: unknown }).fields : undefined;
   return Array.isArray(held) ? held.map(String) : undefined;
+}
+
+function heardOf(error: HttpException): string | undefined {
+  const body = error.getResponse();
+  const held = typeof body === "object" && body !== null ? (body as { heard?: unknown }).heard : undefined;
+  return typeof held === "string" ? held : undefined;
 }

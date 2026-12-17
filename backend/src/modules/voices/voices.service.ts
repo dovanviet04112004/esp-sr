@@ -44,6 +44,8 @@ const CLAIM_LOCK = 1017;
 const WORKER_SEEN_MS = 30 * 1000;
 // It asks nothing while it reads a line: the model's load, its takes, and each one heard back.
 const WORKER_LINE_MS = 4 * 60 * 1000;
+// The accent of voice/speech.yaml's voice, as lang_vi names it: words it says alike cannot be told apart by ear.
+const VOICE_ACCENT = "north";
 const CLIP_ID_CHARS = 8;
 const HEX = 16;
 // A board reads a clip chunk by chunk: the last few stay here between its asks.
@@ -291,9 +293,11 @@ export class VoicesService {
       this.log.warn(`asr did not check a clip: ${error.message}`);
       throw new ServiceUnavailableException("DEPENDENCY_DOWN");
     });
-    const heard = "refused" in checked ? checked.refused : checked.heard;
-    if ("refused" in checked || checked.heard !== checked.said) {
-      throw new UnprocessableEntityException({ message: "VOICE_MISHEARD", heard });
+    if ("refused" in checked) {
+      throw new UnprocessableEntityException({ message: "VOICE_MISHEARD", heard: checked.refused });
+    }
+    if (checked.heard !== checked.said && !checked.alike.includes(VOICE_ACCENT)) {
+      throw new UnprocessableEntityException({ message: "VOICE_MISHEARD", heard: checked.heard });
     }
   }
 
