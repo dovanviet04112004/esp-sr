@@ -234,8 +234,8 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
           await tx.commandSetActivity.deleteMany({ where: { setId: id } });
           await tx.commandSetActivity.createMany({ data: held.activities.map((one) => ({ setId: id, activityId: one.id })) });
         }
-        // Touched even when only the lines changed, so the boards using the set read as behind.
-        return tx.commandSet.update({ where: { id }, data: { ...patch, updatedAt: new Date() } });
+        // The time its contents were last edited: a new name leaves no board behind, new lines alone do.
+        return tx.commandSet.update({ where: { id }, data: { ...patch, updatedAt: held ? new Date() : before.updatedAt } });
       }),
     );
     await this.phrases.follow();

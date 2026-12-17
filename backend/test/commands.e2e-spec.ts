@@ -160,6 +160,8 @@ describe("command sets and down/commands (e2e)", () => {
   });
 
   it("marks the boards of an edited set behind until the new edit reaches them", async () => {
+    const renamed = await as("engineer").patch(`/api/command-sets/${setIds[0]}`).send({ note: `ghi chú ${run}` });
+    assert.equal(renamed.body.behindCount, 0, "a new name or note leaves the boards as they are");
     const edited = await as("engineer")
       .patch(`/api/command-sets/${setIds[0]}`)
       .send({ commands: [...DEFAULT_SET.commands, { id: "bat_tivi", text: "bật ti vi" }] });
