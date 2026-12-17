@@ -1566,3 +1566,42 @@ Báo nhầm mỗi giờ khi hạ, giữ và nâng mức của 8 giờ `test_neg`
 - Mọi mạng từ trước tới nay đều hụt giọng Nam Bộ. `vung1` không có giọng nào được chọn theo vùng.
 - Không phải vì âm đầu: chấm 1 907 mẩu `_s2_` bằng mạng `command` theo cách đọc Bắc ("v") và Nam ("d"), chỉ 0–1% mẩu nghe ra cách Nam, ở cả 307
   mẩu giọng Nam Bộ. Giọng nhái giữ chất giọng mà đọc "vừng" như người Bắc, nên người Nam thật nói "dừng ơi" thì chưa bộ nào có 🔬.
+
+## 29. Lượt học đủ trên `vung2` (18/12)
+
+`synth select` giữ 3 463 trong 3 760 mẩu "vừng ơi" và 430 trong 480 mẩu gần âm mà mạng `command` nghe ra đúng chữ (`gap` tới 100 ‰). `wake/vung2`:
+`train_pos` 3 051 mẩu của 413 giọng, trong đó 347 mẩu giọng Nam Bộ; `val_pos` 412 mẩu của 55 giọng không vào `train`; `train_hard` 1 107. Ba file câu nói
+giống `vung1` từng byte nên đặc trưng của chúng là liên kết; cả bản dựng hết 10 phút.
+
+Run `20261217_a7fd9f0-dirty_499656`: cách dạy của KẾ HOẠCH §3.11, `vung2` cộng `noise4`, chuỗi có sàn, 20 000 bước, 63 phút (GPU giữ 330 MHz). Chấm trên
+`val_pos` của `vung2`, giọng không mạng nào trong bảng đã học, 35 câu của chủ repo như §25, mỗi mạng ở ngưỡng cho lời nói `vung1/test_neg` nhầm chừng
+2 lần mỗi giờ:
+
+| Mạng | Chủ repo: yên / sau lời | Người lạ: yên / sau lời | Người lạ, nghe đủ từ | Nhiễu, mỗi giờ |
+|---|---|---|---|---|
+| Sản phẩm trước `20261113_8ac386e_ffbc12`, 0,91 | 89% / 29% | 68% / 33% | 50% | 0,93 |
+| Lượt 1, đang ở board B và C, 0,99 | **94%** / 71% | 86% / 50% | 13% | **0,10** |
+| `gaintalk6` (§28), 0,83 | 89% / **89%** | 75% / 58% | 67% | 0,41 |
+| Lượt này, 0,80 | 91% / **89%** | **92,5%** / **86%** | **78%** | **0,10** |
+
+"Nghe đủ từ" là phần câu làm mạng thức mà không thức khi một âm tiết bị thay bằng lời khác (§27). Theo vùng và nhịp, lúc yên:
+
+| Mạng | Bắc | Bắc Trung Bộ | Nam Trung Bộ, Tây Nguyên | Nam Bộ | 0,9 / 1,1 / 1,3 / 1,5 lần |
+|---|---|---|---|---|---|
+| Lượt 1 | 91% | 96% | 89% | 69% | 88 / 88 / 84 / 83% |
+| `gaintalk6` | 78% | 91% | 86% | 61% | 79 / 80 / 73 / 66% |
+| Lượt này | **93%** | **100%** | **99%** | **87%** | **90 / 94 / 94 / 91%** |
+
+Ở ngưỡng 800 ‰ mà chủ repo giữ trên board:
+
+| Mạng | Lời nói, mỗi giờ | Nhiễu, mỗi giờ | Chủ repo: yên / sau lời | Người lạ: yên / sau lời |
+|---|---|---|---|---|
+| Lượt 1 | 8,38 | 2,17 | 94% / 80% | 91% / 60% |
+| Lượt này | **1,97** | **0,10** | 91% / **89%** | **92,5%** / **85%** |
+
+- Đạt cả ba điều của KẾ HOẠCH §3.11: nghe đủ từ 78% so với 13%; chủ repo kém một câu lúc yên, hơn sáu câu sau lời khác; ở 800 ‰ lời nói còn một phần
+  tư, tiếng động còn một phần hai mươi.
+- Giọng và nhịp là phần thiếu của `vung1`: cùng cách dạy, đổi sang `vung2` thì người lạ từ 75% lên 92,5%, câu nhanh nhất từ 66% lên 91%, Nam Bộ từ 61%
+  lên 87%. Nam Bộ và VIVOS vẫn là chỗ thấp nhất, 87% và 85%.
+- Nửa từ còn một đường: "vừng" rồi lời khác thức 12% ở giọng máy, 3% ở chủ repo (một câu); âm tiết khác + "ơi" 2% và 6%.
+- Điểm không dồn về hai đầu như lượt 1: ngưỡng cho 2 lần mỗi giờ nằm đúng ở 0,80, nên giữ được mức chủ repo đã đặt.
