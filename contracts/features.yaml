@@ -4,7 +4,7 @@ features:
   voice: []
   camera: [APP_CAMERA_ENABLE]
   sensors: [APP_SENSORS_ENABLE]
-  speaker: [APP_SPEAKER_ENABLE]
+  speaker: [APP_SOUND_ENABLE]
   board_page: [APP_WEB_ENABLE]
   samples: [APP_WEB_ENABLE, APP_CAMERA_ENABLE]
   ota: [APP_OTA_ENABLE]

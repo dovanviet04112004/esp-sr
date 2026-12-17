@@ -14,7 +14,7 @@ static const char *const GEN_FEATURES[] = {
 #if defined(CONFIG_APP_SENSORS_ENABLE)
     "sensors",
 #endif
-#if defined(CONFIG_APP_SPEAKER_ENABLE)
+#if defined(CONFIG_APP_SOUND_ENABLE)
     "speaker",
 #endif
 #if defined(CONFIG_APP_WEB_ENABLE)

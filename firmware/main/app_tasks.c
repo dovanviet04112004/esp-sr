@@ -580,7 +580,7 @@ static bool take_wake(const device_cmd_t *cmd, app_config_save_t *save)
 
 static bool take_volume(const app_wiring_t *w, const device_cmd_t *cmd, app_config_save_t *save)
 {
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
     if (cmd->value < CONFIG_APP_VOLUME_MIN_PERCENT || cmd->value > VOLUME_FULL_PERCENT) { return false; }
     svc_speak_set_volume((uint8_t)cmd->value);
 #if CONFIG_APP_WEB_ENABLE
@@ -818,7 +818,7 @@ static void luong_task(void *arg)
 }
 #endif
 
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
 static void noi_task(void *arg)
 {
     (void)arg;
@@ -874,7 +874,7 @@ static void fill_heartbeat(const app_afe_stats_t *afe, heartbeat_t *hb)
 #if CONFIG_NET_STREAM_ENABLE
     hb->stream_dropped = svc_report_stream_dropped();
     hb->has_stream_dropped = true;
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
     hb->volume_percent = svc_speak_volume();
     hb->has_volume_percent = true;
 #endif
@@ -1005,7 +1005,7 @@ static EXT_RAM_BSS_ATTR StackType_t s_dieu_stack[DIEU_STACK_BYTES]
     __attribute__((aligned(portBYTE_ALIGNMENT)));
 static EXT_RAM_BSS_ATTR StackType_t s_gui_stack[GUI_STACK_BYTES] __attribute__((aligned(portBYTE_ALIGNMENT)));
 static StackType_t s_net_stack[NET_STACK_BYTES] __attribute__((aligned(portBYTE_ALIGNMENT)));
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
 static EXT_RAM_BSS_ATTR StackType_t s_noi_stack[NOI_STACK_BYTES] __attribute__((aligned(portBYTE_ALIGNMENT)));
 #endif
 #if CONFIG_NET_STREAM_ENABLE
@@ -1040,7 +1040,7 @@ static const task_spec_t kTasks[] = {
     {nhan_task, "nhan_task", s_nhan_stack, NHAN_STACK_BYTES, NHAN_PRIORITY, CORE_BUFFERED},
     {xac_task, "xac_task", s_xac_stack, XAC_STACK_BYTES, XAC_PRIORITY, CORE_BUFFERED},
     {dieu_task, "dieu_task", s_dieu_stack, DIEU_STACK_BYTES, DIEU_PRIORITY, CORE_BUFFERED},
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
     {noi_task, "noi_task", s_noi_stack, NOI_STACK_BYTES, NOI_PRIORITY, CORE_BUFFERED},
 #endif
     {gui_task, "gui_task", s_gui_stack, GUI_STACK_BYTES, GUI_PRIORITY, CORE_BUFFERED},

@@ -114,6 +114,13 @@ menu "esp-sr application"
             only, noi_task is never created, and replies stay MQTT events
             (KEHOACH 2.1).
 
+    config APP_SOUND_ENABLE
+        bool
+        default y if APP_SPEAKER_ENABLE
+        help
+            q_speak, noi_task and svc_speak: whatever the board's tones and
+            clips play through, a speaker here (KEHOACH 2.1).
+
     config APP_MIC_COUNT
         int "INMP441 microphones on the I2S data line"
         range 1 2

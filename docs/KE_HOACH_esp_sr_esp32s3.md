@@ -306,8 +306,9 @@ SNR 65 dBA) chỉ xét lại nếu Cửa 2 hoặc Cửa 3 trượt vì tầm thu
 **Thêm ampli MAX98357A và loa 4 Ω 3 W khi tới E10**, vào hai chân dành sẵn ở §2.2, dùng chung BCLK và
 WS với micro để tham chiếu đồng bộ mẫu (§2.4). Chưa lắp thì chuỗi chạy với định dạng `"MM"` và mọi khối
 trừ `aec` và đường phát vẫn làm và đo được. Công tắc là `APP_SPEAKER_ENABLE` trong `Kconfig.projbuild`,
-mặc định **n** cho tới E10: tắt thì `drv_audio` không mở chiều TX, `app_tasks.c` không tạo `noi_task`,
-và `svc_dialog` bỏ bước phát nhưng vẫn gửi sự kiện. Phương án có vòng lặp phần cứng (ESP32-S3-BOX-3 hay Korvo-2,
+mặc định **n** cho tới E10: tắt thì `drv_audio` không mở chiều TX, và `svc_dialog` bỏ bước phát nhưng vẫn gửi sự kiện. Đường
+phát (`q_speak`, `noi_task`, `svc_speak`) dựng theo `APP_SOUND_ENABLE`, tự bật khi có loa; board phát tiếng qua thứ khác loa, như
+tai nghe của S31 (repo `esp-sr-s31`), bật nó mà không cần I2S chiều TX. Phương án có vòng lặp phần cứng (ESP32-S3-BOX-3 hay Korvo-2,
 ES7210 lấy một kênh từ đầu ra DAC) chỉ xét lại nếu E10 chứng minh tham chiếu số không đủ.
 
 **16 MB flash và 8 MB PSRAM là đủ**: bảng phân vùng §6.1 cần 16 MB, `command` và `synth` cần PSRAM.
@@ -6379,7 +6380,7 @@ khoẻ (§10.12) kể mỗi bảng giữ bao nhiêu ngày, có bao nhiêu tháng
   đọc một danh sách: `contracts/features.yaml` là danh sách đóng các khoá, mỗi khoá kèm các tuỳ chọn Kconfig phải bật để có
   nó. `voice` (từ đánh thức, lệnh nói, kiểm người nói; luôn có), `camera` (chụp ảnh, mục nhật ký có lời ghi chú, nhận diện;
   `APP_CAMERA_ENABLE`), `sensors` (GPS, hồng ngoại, thiết bị I2C; `APP_SENSORS_ENABLE`), `speaker` (âm lượng, tiếng bíp, câu
-  trả lời; `APP_SPEAKER_ENABLE`), `board_page` (trang của board; `APP_WEB_ENABLE`), `samples` (thu mẫu trên trang board;
+  trả lời; `APP_SOUND_ENABLE`), `board_page` (trang của board; `APP_WEB_ENABLE`), `samples` (thu mẫu trên trang board;
   `APP_WEB_ENABLE` và `APP_CAMERA_ENABLE`), `ota` (`APP_OTA_ENABLE`).
   - Firmware gửi `features` trong `up/status`; `gen_features.h` dựng danh sách từ `CONFIG_*` của chính bản dựng, không ai gõ.
     `api` giữ `Device.features` như `chip` và `board`. Board chạy firmware chưa báo `features` thì `api` lấy theo loại board ở

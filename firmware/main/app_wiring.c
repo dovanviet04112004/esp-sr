@@ -62,7 +62,7 @@ static uint8_t s_verify_items[SVC_LISTEN_VERIFY_SLOTS];
 static uint8_t s_verify_free_items[SVC_LISTEN_VERIFY_SLOTS];
 static StaticQueue_t s_frame_q, s_free_q, s_clean_q, s_dialog_q, s_cmd_q, s_cmdset_q, s_event_up_q;
 static StaticQueue_t s_verify_q, s_verify_free_q, s_speaker_requests_q, s_speaker_sets_q, s_roster_q;
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
 static StaticQueue_t s_speak_q;
 #endif
 // PSRAM on board C: internal RAM moves detect's loan in 2 KB steps (measurements/board_c.md §4).
@@ -137,7 +137,7 @@ esp_err_t app_wiring_init(void)
     s_wiring.afe_stats = &s_afe_stats;
     s_wiring.afe_stats_lock = &s_afe_stats_lock;
     s_afe_stats.doa_deg = -1;
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
     s_wiring.speak = psram_queue(SPEAK_DEPTH, sizeof(app_speak_req_t), &s_speak_q);
     if (s_wiring.speak == NULL) { return ESP_ERR_NO_MEM; }
 #endif

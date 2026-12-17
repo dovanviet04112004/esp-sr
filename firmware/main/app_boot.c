@@ -389,7 +389,7 @@ esp_err_t app_boot(void)
     };
     ESP_RETURN_ON_ERROR(drv_audio_init(&audio), TAG, "audio");
     log_heap("audio");
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
     const svc_speak_config_t speak = {
         .requests = app_wiring()->speak,
 #if CONFIG_APP_CAMERA_ENABLE

@@ -426,7 +426,7 @@ static int spk_cmd(int argc, char **argv)
     return sent ? 0 : 1;
 }
 
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
 static struct {
     struct arg_str *action;
     struct arg_end *end;
@@ -722,7 +722,7 @@ static esp_err_t register_sd(void)
 }
 #endif
 
-#if CONFIG_APP_CAMERA_ENABLE && CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_CAMERA_ENABLE && CONFIG_APP_SOUND_ENABLE
 static int play_cmd(int argc, char **argv)
 {
     if (argc != 2) {
@@ -813,10 +813,10 @@ static esp_err_t register_commands(void)
     ESP_RETURN_ON_ERROR(register_cam(), TAG, "cam");
     ESP_RETURN_ON_ERROR(register_sd(), TAG, "sd");
 #endif
-#if CONFIG_APP_CAMERA_ENABLE && CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_CAMERA_ENABLE && CONFIG_APP_SOUND_ENABLE
     ESP_RETURN_ON_ERROR(register_play(), TAG, "play");
 #endif
-#if CONFIG_APP_SPEAKER_ENABLE
+#if CONFIG_APP_SOUND_ENABLE
     ESP_RETURN_ON_ERROR(register_tone(), TAG, "tone");
 #endif
 #if CONFIG_APP_SENSORS_ENABLE

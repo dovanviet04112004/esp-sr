@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 /** Create every task of the table, pinned, on static stacks, and log the table.
- *  @ctx task | blocking | once, after app_boot; noi_task only with APP_SPEAKER_ENABLE
+ *  @ctx task | blocking | once, after app_boot; noi_task only with APP_SOUND_ENABLE
  *  @ret ESP_OK | ESP_ERR_INVALID_STATE wiring not up or already started
  */
 esp_err_t app_tasks_start(void);

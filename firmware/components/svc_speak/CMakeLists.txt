@@ -1,5 +1,5 @@
 set(srcs "")
-if(CONFIG_APP_SPEAKER_ENABLE)
+if(CONFIG_APP_SOUND_ENABLE)
     list(APPEND srcs "src/svc_speak.c")
 endif()
 
