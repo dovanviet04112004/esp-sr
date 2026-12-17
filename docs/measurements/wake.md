@@ -1628,6 +1628,16 @@ Mạng float theo ngưỡng, để chọn mức đặt trên board:
 | 800 | 1,97 | 0,10 | 91% / 89% | 92,5% / 85% |
 | 900 | 0,52 | 0,10 | 89% / 83% | 89,1% / 78% |
 
+**Tiếng động `test` của `noise5`**, 36 nhóm, một giờ mỗi nhóm, int8 chấm như chip ở 800 ‰ (`make wake-noise`). Sáu nhóm ngoài trời chưa run nào học:
+
+| Nhóm | Lượt 1 | Lượt này |
+|---|---|---|
+| Cả 36 giờ | 110 lần, 3,1 mỗi giờ | **15 lần, 0,4 mỗi giờ** |
+| Ngoài trời: động cơ 8, thời tiết 2, chim 2, côn trùng 2, sân vườn 2, gia súc 0 | 16 lần trong 6 giờ | **1 lần** (thời tiết) |
+| Nhạc | 15 | 0 |
+| Bước chân, nước, hơi thở, gõ cửa, cười | 9, 9, 7, 7, 6 | 1, 1, 0, 0, 0 |
+| Cọ xát (một bản ghi, `_Gc4FE8H9h4`) | 8 | 6 |
+
 - Hàng này vào khoá ngày 18/12 thay lượt 1. Ảnh gợi ý 735; mức 800 chủ repo đã chọn vẫn hợp: hạ xuống 700 thêm 1–4 điểm bắt được, đổi lấy hơn một
   lần nhầm mỗi giờ.
 
