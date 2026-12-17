@@ -203,7 +203,7 @@ function fill(template: string, words: Record<string, string>): string {
 
 /** What an activity still being typed would say where nobody words a line: the contract's templates, as the api fills them. */
 export function templatesOf(phrase: string, actions: { kind: ActionKind; objects: ActivityObject[] }[]) {
-  const viec = phrase.trim().toLowerCase() || "…";
+  const viec = phrase.trim().toLowerCase() || "việc này";
   const firstPhoto = actions.findIndex((one) => one.kind === "PHOTO");
   return {
     open: fill(JOURNAL_TEMPLATES.open, { viec }),

@@ -90,7 +90,7 @@ export default function ActivityPage() {
                     [
                       t("entriesColumn"),
                       held.entries > 0 ? (
-                        <Link key="entries" href={`/journal?activity=${held.key}`} className="text-kumo-link hover:underline">
+                        <Link key="entries" href={`/captures?activity=${held.key}`} className="text-kumo-link hover:underline">
                           {format.number(held.entries)}
                         </Link>
                       ) : (

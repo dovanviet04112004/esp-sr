@@ -151,7 +151,8 @@ function ObjectPick({ value, onChange, disabled }: { value: ObjectChoice[]; onCh
         multiple
         items={choices.data ?? []}
         value={shown}
-        onValueChange={(next) => onChange((next as ObjectChoice[]).slice(0, OBJECTS_MAX))}
+        // Escape on the closed list empties it by default, where people press it to close the list.
+        onValueChange={(next, details) => (details.reason === "escape-key" ? null : onChange((next as ObjectChoice[]).slice(0, OBJECTS_MAX)))}
         itemToStringLabel={(one: ObjectChoice) => one.label}
         isItemEqualToValue={(one: ObjectChoice, other: ObjectChoice) => one.name === other.name}
         filter={(one: ObjectChoice, typed: string) => fold(`${one.label} ${one.name}`).includes(fold(typed.trim()))}
@@ -237,11 +238,12 @@ function ActionBlock({
             value={action.checks}
             disabled={disabled}
             onValueChange={(next) => onChange({ checks: PHOTO_CHECKS.filter((check) => next.includes(check)) })}
-            className="grid gap-x-4 gap-y-2 sm:grid-cols-2"
           >
-            {PHOTO_CHECKS.map((check) => (
-              <Checkbox.Item key={check} value={check} label={t(`check_${check}`)} disabled={action.objects.length === 0 && OBJECT_CHECKS.includes(check)} />
-            ))}
+            <div className="flex flex-col gap-x-6 gap-y-2 sm:flex-row sm:flex-wrap">
+              {PHOTO_CHECKS.map((check) => (
+                <Checkbox.Item key={check} value={check} label={t(`check_${check}`)} disabled={action.objects.length === 0 && OBJECT_CHECKS.includes(check)} />
+              ))}
+            </div>
           </Checkbox.Group>
           <Select
             label={t("skip")}
@@ -371,7 +373,7 @@ export function ActivityForm({
   return (
     <div className="flex flex-col gap-6">
       <Section title={t("basics")}>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid items-start gap-4 sm:grid-cols-2">
           <Input
             label={t("name")}
             maxLength={NAME_MAX}
@@ -430,7 +432,7 @@ export function ActivityForm({
       </Section>
 
       <Section title={t("framesTitle")} hint={t("linesHint")}>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid items-start gap-4 sm:grid-cols-2">
           <Input label={t("sayOpen")} placeholder={templates.open} maxLength={LINE_MAX} value={draft.sayOpen} error={at("sayOpen")} disabled={disabled} onChange={(event) => set({ sayOpen: event.target.value })} />
           <Input label={t("sayDone")} placeholder={templates.done} maxLength={LINE_MAX} value={draft.sayDone} error={at("sayDone")} disabled={disabled} onChange={(event) => set({ sayDone: event.target.value })} />
         </div>

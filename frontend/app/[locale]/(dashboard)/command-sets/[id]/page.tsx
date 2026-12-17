@@ -297,14 +297,14 @@ function SetWorks({ set, onSaved }: { set: CommandSetDetail; onSaved: () => void
         {all.data ? (
           <Checkbox.Group legend={t("worksLegend")} value={picked} disabled={save.isPending} onValueChange={setPicked} className="gap-4">
             {all.data.rows.map((one) => (
-              <div key={one.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+              <div key={one.id} className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-1">
                   <Checkbox.Item value={one.id} label={one.name} />
                   <span className="ps-6 text-sm text-pretty text-kumo-subtle">
                     {[activities("saying", { phrase: one.phrase }), one.actions.map(words).join(" → ")].join(" · ")}
                   </span>
                 </div>
-                <Link href={`/activities/${one.id}`} className="text-sm text-kumo-link hover:underline">
+                <Link href={`/activities/${one.id}`} className="shrink-0 text-sm text-kumo-link hover:underline">
                   {t("openWork")}
                 </Link>
               </div>
