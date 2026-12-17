@@ -1630,3 +1630,21 @@ Mạng float theo ngưỡng, để chọn mức đặt trên board:
 
 - Hàng này vào khoá ngày 18/12 thay lượt 1. Ảnh gợi ý 735; mức 800 chủ repo đã chọn vẫn hợp: hạ xuống 700 thêm 1–4 điểm bắt được, đổi lấy hơn một
   lần nhầm mỗi giờ.
+
+## 30. Cùng cách dạy trên chuỗi UL-UNAS không sàn, cho S31 (18/12)
+
+Run `20261218_24326d9_17c3d7`: `vung2_ulunas` cộng `noise4_ulunas` (`SRPIPE_NS=ulunas`, `SRPIPE_NS_FLOOR_DB=-128`), còn lại như §29, 46 phút. Đặc trưng
+dựng hết 35 phút: ba file câu nói liên kết từ `vung1_ulunas`. Chấm như §29 trên chính chuỗi ấy, mỗi mạng ở ngưỡng cho lời nói `vung1_ulunas/test_neg`
+nhầm chừng 2 lần mỗi giờ; "chủ repo" là 34 câu `vad` của chuỗi này cắt ra.
+
+| Mạng | Chủ repo: yên / sau lời | Người lạ: yên / sau lời | Người lạ, nghe đủ từ | Nam Bộ | Nhiễu, mỗi giờ |
+|---|---|---|---|---|---|
+| Đang ở khoá S31, `20261113_8ac386e_ffbc12`, 0,85 | 82% / 47% | 73% / 35% | 54% | 56% | 1,14 |
+| Lượt này, 0,80 | **97% / 97%** | **90%** / 76% | **82%** | **88%** | **0,31** |
+| Mạng S3 của §29, đưa sang chuỗi này, 0,55 | 91% / 94% | 91,5% / **85%** | — | 84% | 1,34 |
+
+- Đạt cả ba điều của KẾ HOẠCH §3.11 so với mạng trong khoá của S31. Nửa từ: "vừng" rồi lời khác thức 6%, âm tiết khác + "ơi" 2%; ở chủ repo 0% và 3%.
+- Mạng S3 chạy thẳng trên chuỗi S31 gần bằng, nhưng cần ngưỡng 0,55 và nhầm vì tiếng động gấp bốn. Mỗi chuỗi vẫn một mạng riêng.
+- Gọi khi đang có người nói kém lượt của §29 (76% so với 86%), chưa rõ vì sao 🔬.
+- Đầu vào mô phỏng vẫn là micro INMP441 trong phòng. Board S31 nghe bằng micro tai nghe Bluetooth (ADR-1004 của fork), chưa bộ nào có kênh ấy 🔬.
+- Sau int8 cho `esp32s31`, hàng `percentile`: ngưỡng `val` 700 ‰, bắt 92,5%, lời nói `test_neg` 2,95, `val_noise` 0,52 lần mỗi giờ; bản float 92,2%, 0,52.
