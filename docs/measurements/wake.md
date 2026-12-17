@@ -1278,3 +1278,32 @@ khoá 2 s sau mỗi lần thức, 35 câu của chủ repo ở ba phiên chưa h
 - Chọn lượt 1: đạt luật, nhẹ nhất, và giữ đúng mạng cùng số ms mỗi lượt đang chạy trên chip. Chưa làm: chọn hàng int8 và ngưỡng, các phiên
   thu qua board (`make wake-board`, có câu gần giống), nghe thử trên board C 🔬.
 - Cây mã của lượt 1 lúc học chỉ bẩn ở `docs/`.
+
+## 21. Soát tập dương của `vung1` (17/12)
+
+Mẩu "vừng ơi" giọng máy được giữ mà không nghe lại từng câu (`synth.heard_back: false`, ADR-0040). Phép soát này cho mạng `command` sản phẩm
+`20261007_439d763-dirty_f438bd` chấm từng mẩu với riêng từ ấy như §18, cao độ giữ ở trung bình; mỗi mẩu tính theo bản rõ nhất trong tám lần
+mô phỏng của nó. Đo thêm trên file tiếng gốc: đỉnh, độ phẳng phổ. Script chẩn đoán chạy một lần.
+
+Tập dương có 1 744 mẩu TTS của 230 giọng (160 giọng mẫu từ kho, 46 người VIVOS, 24 giọng có sẵn) và 89 bản thu qua board của một người, chủ
+repo. 68 mẩu TTS của 11 giọng nằm ở `val_pos`.
+
+| `gap` của bản rõ nhất | Mẩu | Đỉnh file gốc, trung vị | Độ phẳng phổ, trung vị |
+|---|---|---|---|
+| tới 60 ‰ | 1 465 | 0,35 | 0,005 |
+| 60–100 | 189 | 0,49 | 0,007 |
+| 100–160 | 37 | 0,42 | 0,007 |
+| 160–250 | 28 | 0,04 | 0,014 |
+| trên 250 | 25 | 0,02 | 0,178 |
+
+- 53 mẩu trên 160 (49 ở `train_pos`, 4 ở `val_pos`) không nghe ra từ. 38 mẩu trong đó gần như câm, đỉnh dưới 0,06, phần còn lại là tiếng rè. Mô
+  phỏng kéo mọi mẩu về mức nói của người thật, nên chúng vào học thành tiếng rè to mang nhãn "vừng ơi": 2,9% mẩu dương, chừng một cửa sổ
+  mỗi lô.
+- Lỗi dồn vào vài giọng mẫu: `fpt_open` `00001_003_00059`, `00001_000_00087`, `00000_038_00034`, `00000_024_00045` và `vlsp` `00033_001_00076`
+  chiếm 30 trong 53 mẩu.
+- Từ của chủ repo dài trung vị 0,64 s (0,59–0,70 ở khoảng giữa), của TTS 0,91 s (0,66–1,22), đo cùng cách: các khung trong 20 dB của khung to
+  nhất. `train.word_tempo` đổi nhịp 0,85–1,15 không bù hết chỗ chênh ấy.
+- `val_hard` chỉ có 11 mẩu và `val_pos` 68, trong đó 4 mẩu hỏng: một mạng đúng cũng không thể bắt đủ 68.
+- Âm bản thì dày: 110 giờ lời nói của chừng 7 600 người, 40 giờ tiếng động từ 31 625 mẩu, trong đó 1 732 mẩu tiếng cơ thể (ho, hắt hơi…).
+  Chỗ mỏng là tập dương.
+- Ba run của §20 học trên đúng tập này. Chưa học lại trên tập đã bỏ mẩu hỏng nên chưa biết chúng làm mất bao nhiêu 🔬.
