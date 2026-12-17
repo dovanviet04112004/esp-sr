@@ -1517,10 +1517,15 @@ tới gốc trước khi học cho S31). Mạng giữ nguyên, 6 khối và 104 
 | Lời khác trước từ | `train.talk_share`, `train.talk_gap_s` | một phần cửa sổ từ, dương lẫn khó, có lời khác ngay trước từ thay cho khoảng lặng | mẩu dương nào cũng theo sau khoảng lặng: gọi khi đang nói thì mất một phần tư số lần bắt |
 | Trung bình trọng số | `train.average` | mạng được chấm và giữ là trung bình trượt của trọng số qua các bước | hai lần chấm liền nhau của trọng số từng bước nhảy tới 12 điểm bắt được |
 
-Mạng vẫn nhân quả, vẫn 8 khung mỗi lượt. Bản mới thay sản phẩm khi, chấm như `measurements/wake.md` §18 trên chuỗi của board nó sẽ chạy, ở
-ngưỡng mà nó bắt không kém sản phẩm cả trên 35 câu của chủ repo lẫn trên `val_pos`, báo nhầm trên `val_noise` còn không quá nửa của sản phẩm
-và trên `test_neg` không hơn. Chấm kèm ba phép thử của §23: nửa từ, gọi khi đang nói, và báo nhầm trên tiếng đã học so với tiếng lạ. Đạt thì
-lượng tử, chọn ngưỡng và đo trên board như cũ. S31 học cùng công thức trên chuỗi có UL-UNAS.
+Mạng vẫn nhân quả, vẫn 8 khung mỗi lượt. Bản mới thay sản phẩm khi đạt cả ba, chấm trên chuỗi của board nó sẽ chạy, mỗi mạng ở ngưỡng riêng cho
+lời nói `test_neg` nhầm chừng 2 lần mỗi giờ:
+- **nghe đủ từ** trên `val_pos`, giọng không mạng nào học, hơn sản phẩm: phần câu thức khi đủ từ và không thức khi một âm tiết bị thay bằng lời
+  khác (phép thử nửa từ, `measurements/wake.md` §23, §27);
+- 35 câu của chủ repo: lúc yên kém không quá một câu, sau lời người khác không kém;
+- ở ngưỡng board đang đặt, báo nhầm trên `test_neg` và trên `val_noise` đều ít hơn sản phẩm.
+
+Số bắt trơn trên giọng lạ không quyết: một mạng thức vì nửa từ bắt được nhiều câu hơn mà không nghe ra từ, và sẽ thức vì "em ơi". Nó chỉ dùng để
+so hai mạng cùng từ chối nửa từ. Đạt thì lượng tử, chọn ngưỡng và đo trên board như cũ. S31 học cùng công thức trên chuỗi có UL-UNAS.
 
 **Từ đánh thức "trợ lý"** (ADR-0011, thay "Chào Mina" của ADR-0007). Chủ dự án chọn vì tự nhiên. Hai âm tiết, dài
 chừng nửa giây, 28 lần mỗi triệu âm tiết lời nói: ngắn và thông dụng hơn luật 3–4 âm tiết, pha thanh khác nhau, mà
