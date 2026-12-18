@@ -80,7 +80,7 @@
 #define NHAN_WORK_PRIORITY 2 // window work, with the console (KEHOACH 5.2)
 #define XAC_PRIORITY 3       // a heard command waits on it (KEHOACH 5.2)
 #define DIEU_PRIORITY 8
-#define NOI_PRIORITY 5
+#define NOI_PRIORITY 10 // with nhan_task, not behind its catch-up
 #define GUI_PRIORITY 4
 #define NET_PRIORITY 3
 #define LUONG_PRIORITY 3
@@ -93,6 +93,7 @@
 #define TRANG_PRIORITY 2
 #define PHU_PRIORITY 1 // core 1's idle time, under thu and sach (KEHOACH 5.1)
 _Static_assert(APP_DETECT_PRIORITY > NHAN_PRIORITY, "detect runs above the listener (KEHOACH 3.18)");
+_Static_assert(NOI_PRIORITY >= NHAN_PRIORITY, "a tone never queues behind the listener (KEHOACH 5.2)");
 _Static_assert(DONG_PRIORITY > APP_DETECT_PRIORITY, "the IMU and GPS drain outruns detect (KEHOACH 3.20)");
 
 #define DMA_WAIT_MS (2 * GEN_GRID_HOP_US / 1000)
