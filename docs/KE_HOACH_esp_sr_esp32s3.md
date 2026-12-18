@@ -5085,6 +5085,7 @@ frontend/
 │   ├── samples/{shared.tsx, sample-list.tsx}   # kiểu, nhãn của mẫu, người nói, câu;
 │   │                                 #   danh sách mẫu, nghe tại chỗ, nghe lần lượt mẫu đang chờ (§10.7, §10.8)
 │   ├── samples/{phrase-picker.tsx, phrase-dialog.tsx}   # cây tick câu để giao thu; hộp thêm, sửa từ đánh thức và câu gần giống
+│   ├── samples/passages.tsx          # khối Đoạn văn đăng ký giọng ở Câu cần thu: xem, sửa cả ba đoạn một lần (§10.18)
 │   ├── captures/{capture-grid.tsx, box-overlay.tsx}   # lưới lần chụp, thẻ Ảnh mới nhất; khung vẽ đè lên ảnh lúc xem,
 │   │                                 #   theo width × height của detect
 │   ├── captures/{capture-viewer.tsx, picture-zoom.tsx}   # khung xem, và ảnh cùng lời ghi chú của một lần chụp ở khung xem
