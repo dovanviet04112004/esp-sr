@@ -83,12 +83,11 @@ esp_err_t svc_listen_request_vad(uint8_t engine);
 esp_err_t svc_listen_set_commands(const svc_listen_commands_t *commands, uint16_t *unreadable);
 
 /** Listen for these phrases alone, every utterance without a wake, until svc_listen_set_commands: a journal
- * entry runs (KEHOACH 3.22). The command wide_id is taken on its free gap alone, up to wide_reject_permille.
+ * entry runs (KEHOACH 3.22). Each is taken on the board's thresholds, as any command.
  *  @ctx nhan_task | as svc_listen_set_commands, which builds and refuses a set the same way
  *  @ret svc_listen_set_commands's
  */
-esp_err_t svc_listen_focus(const svc_listen_commands_t *phrases, const char *wide_id,
-                           uint16_t wide_reject_permille, uint16_t *unreadable);
+esp_err_t svc_listen_focus(const svc_listen_commands_t *phrases, uint16_t *unreadable);
 
 /** Drop every window and utterance undecided: an entry's camera or note has core 0 to itself (KEHOACH 3.22).
  *  @ctx nhan_task | non-blocking | hops are then left out, and the seq jump of the next one fed starts afresh

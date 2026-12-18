@@ -313,8 +313,7 @@ static void follow_focus(void)
                                              .ids = ids,
                                              .n_commands = name_works(texts, ids, true, works),
                                              .version = atomic_load(&s_works_version)};
-        err =
-            svc_listen_focus(&words, GEN_JOURNAL_WORD_SHOOT, GEN_JOURNAL_SHOOT_REJECT_PERMILLE, &unreadable);
+        err = svc_listen_focus(&words, &unreadable);
     }
     // Asked for once: a board that cannot swap still has its button.
     s_focus = asked;
