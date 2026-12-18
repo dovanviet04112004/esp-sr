@@ -3795,7 +3795,7 @@ contracts/
 | `mqtt_topics.yaml` | `net_mqtt/include/gen_topics.h`, `host/src/srhost/generated/topics.py` | `net_mqtt`, `host` |
 | `features.yaml` | `firmware/main/gen_features.h` (danh sách khoá theo `CONFIG_*` của bản dựng), `backend/src/common/generated/features.ts`, `frontend/lib/generated/features.ts` | `main` báo `features`; `api` chặn route và suy tính năng của board cũ; web chọn thẻ và mục menu |
 | `subtitle.yaml` | `ml/src/srpipe/generated/subtitle.py`, `frontend/lib/generated/subtitle.ts`, ngoài `index.ts` | `srpipe.subtitle` cắt câu trong service `asr`; phụ đề trên ảnh, danh sách câu và file `.srt` của web |
-| `enrol/vi.json`, `enrol_commands` của `speaker.yaml` | `common/include/gen_enrol.h`, `backend/src/common/generated/enrol.ts` ngoài `index.ts` | `svc_web` trả chữ các đoạn ở `GET /api/enrol`; `api` dựng câu `PASSAGE` và phần đăng ký giọng của một người (§10.18) |
+| `enrol/vi.json`, `enrol_commands` của `speaker.yaml` | `common/include/gen_enrol.h` (`card_file`), `backend/src/common/generated/enrol.ts` ngoài `index.ts` | `svc_voice` ghi và `svc_web` đọc tệp đoạn văn trên thẻ; `api` dựng câu `PASSAGE` mặc định và phần đăng ký giọng của một người (§10.18) |
 | `places_vn.json` | `backend/src/common/generated/places.ts`, `frontend/lib/generated/places.ts`, cả hai ngoài `index.ts` | `api` kiểm mã và gọi tên địa chỉ; ô địa chỉ của web nạp nó lười, chỉ khi mở form |
 
 **`gen_payload.h` nằm ở `net_mqtt`, không ở `common`.** Payload dựng bằng cJSON, và `common` phải là
@@ -4368,7 +4368,8 @@ firmware/
 │   ├── svc_report/    [C]   L4  # gui: số liệu → MQTT, khung → net_stream
 │   ├── svc_vision/    [C]   L4  # nhin: chụp, lưu thẻ, đẩy ảnh, detect, chấm ảnh thuần (quality.h, test máy tính) (§3.19)
 │   ├── svc_note/      [C]   L4  # nhin: lời ghi chú, sb_note → .WAV trên thẻ → up/note (§3.19)
-│   ├── svc_voice/     [C]   L4  # nhin: câu giọng trên thẻ, xin khúc thiếu qua MQTT, xoá câu thừa (§3.22)
+│   ├── svc_voice/     [C]   L4  # nhin: câu giọng trên thẻ, xin khúc thiếu qua MQTT, xoá câu thừa (§3.22); đoạn văn
+│   │                              #   đăng ký giọng từ down/enrol vào thẻ (§10.18)
 │   ├── svc_web/       [C]   L4  # trang của board: esp_http_server, WebSocket, mật khẩu cài đặt, khuôn web_* (§10.7);
 │   │                            #   src/captive_dns.c trả lời DNS của Wi-Fi riêng; trang ở www/
 │   ├── svc_outbox/    [C]   L4  # nhin: mục trên thẻ, up/record, gửi bù tới down/ack (§3.19); file trên thẻ qua up/file (§3.20)
@@ -5295,6 +5296,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_wants` | Queue depth 1, con trỏ tới `app_clips_t` (số hiệu của danh sách và mã các đoạn giọng mà bộ đang dùng và bộ đang chờ gọi tên, một khối PSRAM) | 4 B | `nhan_task` (`app_sets`) khi có bộ tới và khi nó thay bộ cũ, `app_boot` một lần; như `q_activities` | `nhin_task` (`svc_voice`), giữ khối làm danh sách của mình tới khối sau | không bao giờ đầy | danh sách đi cả khối, nên không cần khoá giữa hai task; số hiệu của danh sách đã đủ trên thẻ trả về bằng một biến nguyên tử (`FREERTOS.md` 8.49) |
 | `q_journal` | Queue depth 4, `app_journal_evt_t` (ảnh đạt hay lý do, ghi chú xong, camera hỏng), bộ nhớ ở PSRAM | 4 × 8 B | `nhin_task`, timeout 0 | `dieu_task` mỗi vòng | bỏ, log; lượt ấy đóng theo `waits.close_s` | `nhin_task` không chờ lượt (§3.22) |
 | `q_clip` | Queue depth 1, con trỏ tới một khúc giọng đã kiểm crc32 (PSRAM, xin lúc tin tới) | 4 B | task của esp-mqtt, như `q_activities` | `nhin_task` (`svc_voice`), lúc rảnh | không bao giờ đầy | board xin từng khúc một (§3.22) |
+| `q_enrol` | Queue depth 1, con trỏ tới `net_mqtt_enrol_t` (đoạn văn đăng ký giọng đã kiểm schema và nguyên văn của tin, một khối PSRAM xin lúc tin tới) | 4 B | task của esp-mqtt, như `q_activities` | `nhin_task` (`svc_voice`), lúc rảnh | không bao giờ đầy: khối mới thay khối đang chờ | ghi thẻ không nằm ở task của esp-mqtt; tin hiếm, chừng 1,5 KB (§10.18) |
 | `q_signup` | Queue depth 1, `recorder_answer_t` từ `down/recorder`, ghi đè, bộ nhớ ở PSRAM | ~16 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | trang gửi một việc người dùng (thêm, sửa, xoá) mỗi lúc (§10.7), nên chỉ lời trả lời mới nhất có nghĩa |
 | `q_bt` | Queue depth 2, `app_bt_req_t` {`SEARCH`, `PAIR`, `UNLINK` hay `FORGET`, địa chỉ 6 B}, bộ nhớ ở PSRAM; chỉ có ở S31 (repo `esp-sr-s31`) | 2 × 8 B | `httpd` (`svc_web`), timeout 0 | phần tai nghe của `main` S31 | trang nhận `BOARD_BUSY` | `svc_web` không biết driver Bluetooth; board S3 không tạo hàng này nên các việc Bluetooth trả `NO_BLUETOOTH` |
 | `q_speak` | Queue depth 4, `app_speak_req_t` (tiếng, câu, hoặc đường dẫn một `play`), bộ nhớ ở PSRAM | 4 × ~580 B | `dieu_task`, `nhin_task`, `ghi_task`, console | `noi_task` | bỏ, log | |
@@ -5917,6 +5919,7 @@ Topic, QoS, retained và schema khai ở `contracts/mqtt_topics.yaml`; bảng d�
 | `sr/{deviceId}/down/sample_result` | xuống | 1 | không | `sample_result` | khi một mẫu `BOARD` được kiểm, được duyệt hay không giữ được (§10.7) |
 | `sr/{deviceId}/down/commands` | xuống | 1 | **có** | `command_set` | khi đổi bộ lệnh; retained nên máy nối lại là có bản mới nhất |
 | `sr/{deviceId}/down/activities` | xuống | 1 | **có** | `activity_set` | khi gửi bộ việc, và khi câu giọng của nó vừa đủ (§10.17) |
+| `sr/{deviceId}/down/enrol` | xuống | 1 | **có** | `enrol_text` | khi đoạn văn đăng ký giọng đổi, và mỗi khi board báo `ONLINE` (§10.18) |
 | `sr/{deviceId}/up/clip_ask` | lên | 1 | không | `clip_ask` | khi thẻ còn thiếu một câu giọng, mỗi lần một khúc (§3.22) |
 | `sr/{deviceId}/down/clip` | xuống | 1 | không | nhị phân, `contracts/vision.yaml` | trả lời `up/clip_ask`: một khúc của câu ấy, `seq` là mã của nó |
 | `sr/{deviceId}/down/speakers` | xuống | 1 | **có** | `speaker_set` | khi đổi danh sách người nói (§3.17) |
@@ -6752,7 +6755,7 @@ cho mọi bên đọc ghi nó (`tools/gen_contracts.py`), như mọi tin MQTT; k
 | Chặng | Đường | Tin |
 |---|---|---|
 | Máy chủ ↔ board | chỉ MQTT (§7.3): máy chủ không gọi HTTP vào board, board không mở đường nào khác về máy chủ | xuống: `sample_plan` (retained), `sample_result`, `recorder_answer`, `ack`, `SET_CONFIG` `web/pin`; lên: `note` (khúc WAV), `record` (`SAMPLE`, `sampleId` là `takeId`), `recorder_ask` (thêm, sửa, xoá một người dùng, mở phần đăng ký giọng của một người, §10.18), `status` (`ip`), `event` (`ERROR` `SAMPLE_FAIL`) |
-| Trang của board ↔ board | HTTP và một WebSocket trên LAN hay Wi-Fi riêng; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `GET /api/ws` mở WebSocket, không cần mã: board đẩy `web_state`, thành các khung WebSocket phân mảnh, mỗi khi một phần đổi và mỗi 5 s: mã board, board có nối máy chủ không, board có mật khẩu cài đặt chưa, việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, mạng (Wi-Fi đang nối hay đang thử, địa chỉ, tín hiệu, lần thử hỏng vì sao, Wi-Fi riêng và số giây tới lúc tắt, các mạng đã nhớ, và thông tin của mạng đang nối: mặt nạ, router, DNS, kênh, BSSID, kiểu bảo mật), 16 mạng của lần quét cuối, lần liên kết (`ASKING`, `OFFERED` kèm link và số giây còn, `OWNED`, `FAILED`), việc người dùng đang chờ (`op`, `ASKING`, `ADDED` kèm mã, `EDITED`, `REMOVED`, `FULL`, `NOT_FOUND`, `NO_OWNER`, `REFUSED`, `FAILED`), giá trị cài đặt cùng khoảng của chúng, tình trạng. Trang gửi `web_action`: `RECORD` với `takeId`, `STOP`, `SCAN`, `JOIN` với `ssid`, `pass`, `FORGET` với `ssid`, `CLAIM`, `SET` với `key` (`VOLUME`) và `value`, `PERSON_ADD` với `name`, `gender` (`MALE`, `FEMALE`), `region` (`BAC`, `TRUNG`, `NAM`), `birthYear` và `consent`, `PERSON_EDIT` với `code` và các trường ấy trừ `consent`, `PERSON_REMOVE` với `code`; `ENROL` và `ENROL_START` với `code`, `ENROL_CANCEL` (đăng ký giọng, §10.18), và `web_state` mang khối `enrol`. Board có mật khẩu cài đặt thì mọi việc trừ `RECORD`, `STOP` mang `token` của `web_session`: `POST /api/login` thân `web_login` (`pin`) trả `web_session` (`token`, hạn). `GET /api/enrol` trả chữ các đoạn văn đăng ký giọng của firmware (§10.18), không cần mã. Lỗi là `web_error` (`code`) |
+| Trang của board ↔ board | HTTP và một WebSocket trên LAN hay Wi-Fi riêng; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `GET /api/ws` mở WebSocket, không cần mã: board đẩy `web_state`, thành các khung WebSocket phân mảnh, mỗi khi một phần đổi và mỗi 5 s: mã board, board có nối máy chủ không, board có mật khẩu cài đặt chưa, việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, mạng (Wi-Fi đang nối hay đang thử, địa chỉ, tín hiệu, lần thử hỏng vì sao, Wi-Fi riêng và số giây tới lúc tắt, các mạng đã nhớ, và thông tin của mạng đang nối: mặt nạ, router, DNS, kênh, BSSID, kiểu bảo mật), 16 mạng của lần quét cuối, lần liên kết (`ASKING`, `OFFERED` kèm link và số giây còn, `OWNED`, `FAILED`), việc người dùng đang chờ (`op`, `ASKING`, `ADDED` kèm mã, `EDITED`, `REMOVED`, `FULL`, `NOT_FOUND`, `NO_OWNER`, `REFUSED`, `FAILED`), giá trị cài đặt cùng khoảng của chúng, tình trạng. Trang gửi `web_action`: `RECORD` với `takeId`, `STOP`, `SCAN`, `JOIN` với `ssid`, `pass`, `FORGET` với `ssid`, `CLAIM`, `SET` với `key` (`VOLUME`) và `value`, `PERSON_ADD` với `name`, `gender` (`MALE`, `FEMALE`), `region` (`BAC`, `TRUNG`, `NAM`), `birthYear` và `consent`, `PERSON_EDIT` với `code` và các trường ấy trừ `consent`, `PERSON_REMOVE` với `code`; `ENROL` và `ENROL_START` với `code`, `ENROL_CANCEL` (đăng ký giọng, §10.18), và `web_state` mang khối `enrol`. Board có mật khẩu cài đặt thì mọi việc trừ `RECORD`, `STOP` mang `token` của `web_session`: `POST /api/login` thân `web_login` (`pin`) trả `web_session` (`token`, hạn). `GET /api/enrol` trả nguyên văn `enrol_text` board giữ trên thẻ, chữ các đoạn văn đăng ký giọng (§10.18), không cần mã. Lỗi là `web_error` (`code`) |
 
 Mã lỗi và trạng thái là một bảng chung: lý do của `sample_result` như §10.8; mã của trang board: `PIN_UNSET` (board chưa có
 mã), `PIN_WRONG`, `PIN_LOCKED` (sai 5 lần, khoá 5 phút), `TOKEN_EXPIRED` (việc cần mật khẩu cài đặt mà không có
@@ -7898,7 +7901,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained, `sample_plan`: `version`, `seconds`, `work` khi board có việc: số câu, số kiểu, số lần; tới 8 người, mỗi người tới 16 ô có `takeId`) và `sr/{deviceId}/down/sample_result` (`sample_result`: `takeId`, `verdict`, lý do, chữ máy nghe) (§10.7) |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/recorder` (`recorder_ask`: `op` `ADD`, `EDIT`, `REMOVE`, mã với sửa và xoá, tên, giới, vùng, năm sinh, `consent` khi thêm) và `sr/{deviceId}/down/recorder` (`recorder_answer`: `op`, `ADDED` kèm mã, `EDITED`, `REMOVED`, `FULL`, `NOT_FOUND`, `NO_OWNER`, `REFUSED`): người dùng của board, chủ board giữ ở Cài đặt của trang board (§10.7); `sample_plan.people` mang giới, vùng, năm sinh |
 | `contracts/schema/web_*` | khuôn tin giữa trang của board và board (§10.7): `web_login`, `web_session`, `web_state` (trỏ `sample_plan`, `sample_result` bằng `$ref`; khối mạng có mạng đã nhớ và thông tin của mạng đang nối, mạng quét được, lần liên kết, cài đặt, tình trạng; khối `headset` chỉ board S31 gửi: tới 8 thiết bị Bluetooth với địa chỉ, tên, đã ghép chưa, đang nối chưa, và cờ đang tìm), `web_action` (mười ba việc: thêm `BT_SEARCH`, `BT_PAIR` và `BT_FORGET` theo địa chỉ, board S3 trả `NO_BLUETOOTH`; `PERSON_ADD`, `PERSON_EDIT`, `PERSON_REMOVE` với mã, tên, giới, vùng, năm sinh, đồng ý; `token` cho việc của Cài đặt, Người dùng và Liên kết tài khoản), khối `person` của `web_state` (việc người dùng đang chờ và lời trả lời), `web_error`; `tools/gen_contracts.py` sinh C cho `svc_web` như các tin MQTT |
-| `contracts/enrol/vi.json`, `contracts/schema/*` | đăng ký giọng trên trang board (§10.18): ba đoạn văn và `passage_seconds`; `web_action` thêm `ENROL`, `ENROL_START` (mã người), `ENROL_CANCEL`; `web_state` thêm `enrol` (có mạng `speaker` không, thu được ô không, người có mẫu giọng chip, lần đăng ký chip đang chạy hay vừa xong); `recorder_ask` thêm `op` `ENROL`, `recorder_answer` thêm `OPENED`, khối `person` của `web_state` theo đó; `sample_plan` thêm `enrol` (người), mỗi ô `enrol`, `part`, `seconds`, mỗi người `voiceprint`; chữ các đoạn trong firmware qua `gen_enrol.h` |
+| `contracts/enrol/vi.json`, `contracts/schema/*`, `contracts/mqtt_topics.yaml` | đăng ký giọng trên trang board (§10.18): ba đoạn văn mặc định, `passage_seconds`, `card_file`; `web_action` thêm `ENROL`, `ENROL_START` (mã người), `ENROL_CANCEL`; `web_state` thêm `enrol` (có mạng `speaker` không, thu được ô không, người có mẫu giọng chip, lần đăng ký chip đang chạy hay vừa xong); `recorder_ask` thêm `op` `ENROL`, `recorder_answer` thêm `OPENED`, khối `person` của `web_state` theo đó; `sample_plan` thêm `enrol` (người), mỗi ô `enrol`, `part`, `seconds`, mỗi người `voiceprint`; topic `sr/{deviceId}/down/enrol` (retained, `enrol_text`: `version`, các đoạn) mang chữ các đoạn xuống thẻ của board |
 | firmware | `svc_capture` và `svc_note` thêm loại mẫu: thu sau AFE tới khi trang bấm Dừng hay đủ `seconds`, WAV trên thẻ, gửi và giữ như mục nhật ký (§3.19); `net_mqtt` nhận `sample_plan`, `sample_result` vào `q_plan`, `q_result`; `status` mang `ip`; `SET_CONFIG` `web/pin`. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được gửi thẳng từ RAM qua `up/sample`; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `svc_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` thành nút mở link, không QR; **Cài đặt › Người dùng** gửi `up/recorder` (thêm, sửa, xoá), lời trả lời `down/recorder` qua `q_signup`. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
 
 Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
@@ -8057,8 +8060,8 @@ khẩu không đăng ký giọng mình vào tên người khác. Trạng thái l
    không thu, tới khi đủ. Lần đăng ký chip hết hạn (`CONFIG_SVC_LISTEN_ENROL_WINDOW_S`) trước khi đủ thì trang nói vậy và có nút
    **Đọc lại phần lệnh**: một `ENROL_START` mới bắt đầu lại từ lệnh đầu. Board không có mạng `speaker` thì bước này chỉ thu, và trang
    nói board này không kiểm giọng lệnh.
-3. **Đọc đoạn văn.** Ba ô, mỗi ô một đoạn của `contracts/enrol/vi.json`, tối đa `passage_seconds` (30 s): bấm **Thu**, đọc, bấm
-   **Dừng thu**, như Thu mẫu. Xong thì trang về tấm của người ấy với trạng thái mới.
+3. **Đọc đoạn văn.** Ba ô, mỗi ô một đoạn văn máy chủ giữ, tối đa `passage_seconds` (30 s): bấm **Thu**, đọc, bấm **Dừng thu**,
+   như Thu mẫu. Xong thì trang về tấm của người ấy với trạng thái mới.
 
 Chỉ bước 1 cần máy chủ. Mất mạng tới máy chủ giữa chừng không dừng việc: phần đăng ký đã nằm trong `sample_plan` board giữ, ô thu
 vào thẻ rồi đi khi có mạng lại (§3.19), chip đăng ký tại chỗ, và trang nói mẫu đã lưu trên thẻ. **Huỷ**, hay rời trang con, gửi
@@ -8069,9 +8072,8 @@ chưa có giọng vì board chưa gửi được tiếng.
 
 **Phần đăng ký trong `sample_plan`.** `enrol` mang người (thứ tự trong `people`). Mỗi ô của nó trong `items` mang `enrol`
 (`COMMAND` hay `PASSAGE`), `part` (thứ tự câu hay đoạn, từ 1) và `seconds` của riêng ô; ô lệnh mang chữ của lệnh như mọi ô.
-Chữ của đoạn văn không đi qua MQTT: nó nằm trong firmware, `gen_enrol.h` sinh từ `contracts/enrol/vi.json`, và trang đọc nó ở
-`GET /api/enrol` của board. Chuỗi tiếng Việt của hợp đồng chiếm 4 byte mỗi ký tự trong C, nên ba đoạn trong `sample_plan` thêm
-chừng 5 KB PSRAM cho mỗi bản chép board giữ. `people` mang thêm `voiceprint`: người ấy có dấu giọng máy chủ của model đang chạy.
+Chữ của đoạn văn nằm trên thẻ của board, không trong `sample_plan`: chuỗi tiếng Việt của hợp đồng chiếm 4 byte mỗi ký tự trong C,
+nên ba đoạn trong `sample_plan` thêm chừng 5 KB PSRAM cho mỗi bản chép board giữ. `people` mang thêm `voiceprint`: người ấy có dấu giọng máy chủ của model đang chạy.
 Một board có một phần đăng ký mở mỗi lúc. `web_state` mang `enrol` của board: có mạng `speaker` không, có thu được ô không
 (`records`), những người có mẫu giọng chip, và lần đăng ký chip đang chạy hay vừa xong (mã người, số lệnh đã giữ trên số cần,
 `LISTENING`, `DONE` hay `ENDED`), từ danh sách người nói `xac_task` báo (§3.17).
@@ -8079,15 +8081,25 @@ Một board có một phần đăng ký mở mỗi lúc. `web_state` mang `enrol
 **Máy chủ mở phần đăng ký** (`api`, khi `recorder_ask` `ENROL` tới):
 - Người ấy phải đang trong danh sách người dùng của board và còn phiếu `SPEAKER_ID`; board có chủ.
 - Một `RecordingSession` mục đích `ENROL`. Câu lệnh là `enrol_commands` (10) lệnh của bộ board đang dùng, theo thứ tự trong bộ, lệnh
-  thường trước câu gọi việc, thiếu thì quay vòng. Ba đoạn là các `Phrase` loại `PASSAGE` mà `api` dựng từ `contracts/enrol/vi.json`
-  lúc khởi động; đoạn đổi chữ thì câu cũ tắt và giữ mẫu, như câu lệnh (§10.7). Mỗi ô kiểu `NORMAL`, lần 1; ô lệnh dài
-  `SAMPLE_MAX_SECONDS`, ô đoạn `passage_seconds`.
+  thường trước câu gọi việc, thiếu thì quay vòng. Ba đoạn là các `Phrase` loại `PASSAGE` đang dùng (dưới). Mỗi ô kiểu `NORMAL`, lần
+  1; ô lệnh dài `SAMPLE_MAX_SECONDS`, ô đoạn `passage_seconds` của `contracts/enrol/vi.json`.
 - Mở phần mới đóng phần đăng ký đang mở của board; mẫu đã thu vẫn giữ. Người ấy còn phần đang dở ở board này thì trả lại đúng phần
   ấy.
 - Mẫu tới đi đúng đường mẫu của board (§10.7, §10.8): kiểm bằng `asr`, ô có mẫu `REJECTED` phải thu lại. Mẫu lệnh là mẫu `COMMAND`
   như mọi mẫu, vào được tập học theo phiếu của người ấy. Mẫu đoạn văn chỉ bị `REJECTED` khi máy không nghe ra lời (`NOTHING_HEARD`),
   còn lại `ACCEPTED` kèm CER: dấu giọng cần tiếng của đúng người, không cần đọc đúng từng chữ, và board chạy firmware cũ có thể
   hiện đoạn khác bản của `api`.
+
+**Đoạn văn: máy chủ giữ, board giữ trên thẻ** (chủ repo 18/12: "lưu ở thẻ rồi đổi được ở server, khỏi cần nạp firmware").
+- Ba đoạn là các `Phrase` loại `PASSAGE` đang dùng. `api` dựng chúng lần đầu từ `contracts/enrol/vi.json`; `ADMIN`, `ENGINEER`
+  sửa ở Thu mẫu › Câu cần thu (khối Đoạn văn đăng ký giọng, ba ô chữ). Sửa thì câu cũ tắt và giữ mẫu, như câu lệnh (§10.7).
+- `api` gửi `down/enrol` (retained, `enrol_text`: `version` là giờ Unix lúc sửa, các đoạn theo thứ tự) tới mọi board đã nhận
+  mỗi khi đoạn đổi, và lại mỗi khi một board báo `ONLINE`, vì broker có thể đã quên bản retained.
+- Board có thẻ: `net_mqtt` kiểm tin theo schema rồi chuyển nguyên văn sang `svc_voice` qua `q_enrol`; `svc_voice` ghi nó thành
+  `card_file` của `contracts/enrol/vi.json` trên thẻ, mỗi lần tin tới. Trang đọc ở `GET /api/enrol` của board, `svc_web` đọc thẻ
+  và trả nguyên văn. Board không thẻ bỏ tin, và cũng không có bước 3.
+- Đổi đoạn giữa lúc có người đang đăng ký thì mẫu của họ mang câu cũ; dấu giọng không vì thế mà sai, vì mẫu đoạn văn chỉ cần
+  tiếng (trên).
 
 **Dấu giọng máy chủ.** Khi mọi ô đoạn văn của một phần đăng ký có mẫu không `REJECTED`, `api` xếp việc `voiceprint` vào hàng
 `transcribe`: mỗi mẫu đoạn văn qua `POST /embed` của `asr` ra một embedding đơn vị; dấu giọng là tổng các embedding ấy chuẩn hoá về
