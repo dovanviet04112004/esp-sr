@@ -103,7 +103,19 @@ def record(
     lock = json.loads(LOCK.read_text(encoding="utf-8")) if LOCK.is_file() else {"version": LOCK_VERSION, "models": {}}
     lock["models"][branch] = row
     LOCK.write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    refresh_espdl_ops()
     return meta, LOCK
+
+
+def refresh_espdl_ops() -> None:
+    """The esp-dl list made again from the lock just written; what stops it is said, not raised: pack_models refuses
+    the image until it is fixed (ADR-0056)."""
+    from srpipe.export import espdl_ops
+
+    try:
+        print(espdl_ops.refresh())
+    except (ValueError, FileNotFoundError) as err:
+        print(f"espdl_ops: {err}")
 
 
 def main(argv: list[str] | None = None) -> int:

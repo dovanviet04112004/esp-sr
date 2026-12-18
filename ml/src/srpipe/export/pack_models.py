@@ -217,6 +217,13 @@ def locked(skip: tuple[str, ...] = (), ns: str | None = None, vad: str | None = 
 
     if not LOCK.is_file():
         raise ValueError(f"{LOCK} absent: no model is deployed for {chip()['name']} yet (ADR-0053)")
+    from srpipe.export import espdl_ops
+
+    if missing := espdl_ops.unlisted():
+        raise ValueError(
+            f"{', '.join(missing)}: not in {espdl_ops.LIST.name}, so the firmware may not link what they run:"
+            " make espdl-ops, then release a firmware built with it (ADR-0056)"
+        )
     rows = {
         b: r
         for b, r in json.loads(LOCK.read_text(encoding="utf-8"))["models"].items()

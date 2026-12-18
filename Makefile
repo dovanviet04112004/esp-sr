@@ -1287,7 +1287,10 @@ FW_DIRTY = git status --porcelain -- firmware contracts ':!firmware/models' ':!c
 release_board = [ -n "$(filter $(BOARD),$(RELEASE_BOARDS))" ] && [ -z "$(NS)$(MICS)$(VAD)" ] \
   || { echo "usage: make $(1) BOARD=<$(RELEASE_BOARDS)>, the board's own product build: no NS=, MICS= or VAD="; exit 1; }
 
-.PHONY: models-pack models-release vision-release release release-token
+.PHONY: models-pack models-release vision-release release release-token espdl-ops
+espdl-ops: ## Make the esp-dl list ai_engine links by from the chip's lock, as every deploy does (ADR-0056) [NEW_FIRMWARE=1 once PROJECT_VER is past every release]
+	$(ML) python -m srpipe.export.espdl_ops $(if $(NEW_FIRMWARE),--new-firmware)
+
 models-pack: ## Pack contracts/models.lock.json into each board's models image under ml/artifacts/release, a RELEASE line each [BOARD=B|C]
 ifeq ($(BOARD),)
 	@for board in $(RELEASE_BOARDS); do $(MAKE) --no-print-directory models-pack BOARD=$$board || exit 1; done
@@ -1300,6 +1303,7 @@ endif
 
 models-release: ## Pack the lock's models for BOARD and send them to the web system as a MODELS release with this machine's token [MIN_FW=] [NOTE=]
 	@$(call release_board,models-release)
+	$(ML) python -m srpipe.export.espdl_ops --floor $(or $(MIN_FW),$(FW_VERSION))
 	$(MAKE) --no-print-directory models-pack BOARD=$(BOARD)
 	$(SEND_RELEASE) send MODELS $(RELEASE_CHIP) $(BOARD) $(CURDIR)/$(RELEASE_DIR)/models_$(BOARD).bin \
 	  --commit $$(git rev-parse HEAD) --min-fw $(or $(MIN_FW),$(FW_VERSION)) $(if $(NOTE),--note "$(NOTE)")
