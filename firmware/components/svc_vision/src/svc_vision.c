@@ -357,11 +357,12 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, const svc_vision_order_t *order
     shot.found = answered && s_found->capture_seq == seq ? s_found : NULL;
     shot.quality = decoded ? score_picture(shot.found != NULL, order->rule) : NULL;
     if (order->judged != NULL) { order->judged(order->ctx, shot.quality != NULL ? s_reasons : 0); }
-    vTaskPrioritySet(NULL, own_priority);
     // Boxes unsent but found: the tone waits to learn whether the picture reaches a place (KEHOACH 3.19).
     bool toned = sounds && (reported || !answered);
     if (toned) { beep(answered ? done_tone(&shot) : APP_TONE_FAIL); }
     const int64_t detected_us = esp_timer_get_time();
+    // Back under nhan_task only now: its catch-up on held hops would hold the tone ~3 s (board_c.md 10.2).
+    vTaskPrioritySet(NULL, own_priority);
     shot.saved = order->rule != NULL && drv_sd_ready() && keep_on_card(&frame, seq, PIECE_BYTES);
     const bool later = shot.saved;
     const int64_t pieces_us = esp_timer_get_time();
