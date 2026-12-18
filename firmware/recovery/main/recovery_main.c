@@ -12,21 +12,68 @@
 #include "net_mqtt.h"
 #include "net_ota.h"
 #include "net_wifi.h"
+#include "setup.h"
+#include "storage_format.h"
 #include "sys_storage.h"
 #include "sys_storage/ota.h"
 
 #define MS_PER_S 1000
+#define TEND_MS 200 // a wait tends Wi-Fi this often, as net_task does
 
 static const char *TAG = "recovery";
 
 static EventGroupHandle_t s_system;
 static status_t s_report;
+static uint32_t s_pin; // the settings PIN the network picker asks for
+
+static bool linked(void)
+{
+    return (xEventGroupGetBits(s_system) & APP_BIT_WIFI_OK) != 0;
+}
+
+// The remembered networks in turn, then the board's own Wi-Fi with its network picker (KEHOACH 7.6).
+static void tend(void)
+{
+    const esp_err_t saved = net_wifi_tend();
+    if (saved != ESP_OK) { ESP_LOGW(TAG, "networks not saved: %s", esp_err_to_name(saved)); }
+    net_wifi_state_t wifi;
+    net_wifi_state(&wifi);
+    if (wifi.ap_on) {
+        (void)setup_start(s_pin);
+    } else {
+        setup_stop();
+    }
+    if (setup_take_scan()) { (void)net_wifi_scan(); }
+    setup_join_t join;
+    if (setup_take_join(&join)) {
+        const esp_err_t err = net_wifi_try(join.ssid, join.password, 0);
+        ESP_LOGW(TAG, "joining %s from the picker: %s", join.ssid, esp_err_to_name(err));
+        memset(&join, 0, sizeof(join));
+    }
+}
+
+// Waits up to wait_ms for a newer request, tending Wi-Fi meanwhile; a link that comes up ends a wait begun
+// without one.
+static bool wait_asked(QueueHandle_t asked, uint32_t wait_ms, bool until_link, sys_storage_ota_request_t *out)
+{
+    const bool was_down = !linked();
+    for (uint32_t waited_ms = 0; waited_ms < wait_ms; waited_ms += TEND_MS) {
+        const uint32_t slice_ms = wait_ms - waited_ms < TEND_MS ? wait_ms - waited_ms : TEND_MS;
+        if (xQueueReceive(asked, out, pdMS_TO_TICKS(slice_ms)) == pdTRUE) { return true; }
+        tend();
+        if (until_link && was_down && linked()) { return false; }
+    }
+    return false;
+}
 
 static bool link_up(void)
 {
-    const EventBits_t bits = xEventGroupWaitBits(s_system, APP_BIT_WIFI_OK, pdFALSE, pdTRUE,
-                                                 pdMS_TO_TICKS(CONFIG_NET_OTA_LINK_WAIT_S * MS_PER_S));
-    return (bits & APP_BIT_WIFI_OK) != 0;
+    for (uint32_t waited_ms = 0; !linked() && waited_ms < CONFIG_NET_OTA_LINK_WAIT_S * MS_PER_S;
+         waited_ms += TEND_MS) {
+        xEventGroupWaitBits(s_system, APP_BIT_WIFI_OK, pdFALSE, pdTRUE, pdMS_TO_TICKS(TEND_MS));
+        tend();
+    }
+    return linked();
 }
 
 static void boot_app(void)
@@ -59,7 +106,7 @@ static bool network_failure(storage_ota_result_t result)
 static bool newer_request(QueueHandle_t asked, uint32_t wait_s, sys_storage_ota_request_t *request)
 {
     sys_storage_ota_request_t next;
-    if (xQueueReceive(asked, &next, pdMS_TO_TICKS(wait_s * MS_PER_S)) != pdTRUE) { return false; }
+    if (!wait_asked(asked, wait_s * MS_PER_S, true, &next)) { return false; }
     if (sys_storage_ota_request_set(&next) != ESP_OK) { return false; }
     *request = next;
     return true;
@@ -112,10 +159,16 @@ static void start_link(QueueHandle_t asked, char *fw, size_t fw_bytes)
 {
     static char device_id[GEN_TOPIC_DEVICE_ID_MAX + 1];
     if (sys_storage_device_id(device_id, sizeof(device_id)) != ESP_OK) { return; }
-    if (net_wifi_init(s_system, device_id) != ESP_OK || net_wifi_apply() != ESP_OK) {
-        ESP_LOGE(TAG, "no Wi-Fi in NVS wifi/");
+    if (net_wifi_init(s_system, device_id) != ESP_OK) {
+        ESP_LOGE(TAG, "no Wi-Fi driver");
         return;
     }
+    if (sys_storage_get_u32(STORAGE_NS_WEB, STORAGE_KEY_WEB_PIN, &s_pin) != ESP_OK) { s_pin = 0; }
+    char ap_ssid[NET_WIFI_SSID_BYTES + 1];
+    net_wifi_setup_name(device_id, ap_ssid);
+    if (net_wifi_enable_setup(ap_ssid) != ESP_OK) { ESP_LOGE(TAG, "no own Wi-Fi %s", ap_ssid); }
+    // No network remembered still goes on: the board's own Wi-Fi comes up at once to take one.
+    if (net_wifi_apply() != ESP_OK) { ESP_LOGE(TAG, "no Wi-Fi in NVS wifi/"); }
     const char *version = esp_app_get_description()->version;
     if (snprintf(fw, fw_bytes, "recovery-%s", version) >= (int)fw_bytes) {
         ESP_LOGW(TAG, "status fw cut short: version %s is too long", version);
@@ -159,7 +212,7 @@ void app_main(void)
     }
     for (;;) {
         // A rolled-back ota_0 is tried again, so a firmware that only lacked a network heals (KEHOACH 7.6).
-        if (xQueueReceive(asked, &request, pdMS_TO_TICKS(CONFIG_NET_OTA_APP_RETRY_S * MS_PER_S)) != pdTRUE) {
+        if (!wait_asked(asked, CONFIG_NET_OTA_APP_RETRY_S * MS_PER_S, false, &request)) {
             if (sys_storage_ota_app_sound()) { boot_app(); }
         } else if (sys_storage_ota_request_set(&request) == ESP_OK) {
             serve(asked, &request);
