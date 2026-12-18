@@ -59,6 +59,8 @@ typedef struct {
     QueueHandle_t claim;       // q_claim: claim_offer_t, overwritten
     QueueHandle_t signup;      // q_signup: recorder_answer_t, overwritten
     QueueHandle_t bt;          // q_bt: app_bt_req_t; NULL without Bluetooth
+    QueueHandle_t speakers;    // q_spk: app_speaker_request_t, or NULL
+    QueueHandle_t roster;      // q_roster: app_speaker_state_t, peeked, or NULL
     const char *device_id;     // copied: the page's title
     const char *fw;            // copied: status
     uint32_t pin;              // 0 until the web sets one

@@ -1104,6 +1104,8 @@ static void start_web(const app_wiring_t *w, const char *device_id)
         .cmd = w->cmd,
         .claim = w->claim,
         .signup = w->signup,
+        .speakers = w->speaker_requests,
+        .roster = w->roster,
         .device_id = device_id,
         .fw = esp_app_get_description()->version,
         .pin = pin,

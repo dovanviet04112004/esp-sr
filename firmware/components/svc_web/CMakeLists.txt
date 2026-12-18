@@ -7,7 +7,7 @@ idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS "include"
     REQUIRES common
-    PRIV_REQUIRES esp_http_server esp_netif esp_timer lwip net_mqtt net_wifi
+    PRIV_REQUIRES drv_sd esp_http_server esp_netif esp_timer lwip net_mqtt net_wifi
 )
 
 if(CONFIG_APP_WEB_ENABLE)

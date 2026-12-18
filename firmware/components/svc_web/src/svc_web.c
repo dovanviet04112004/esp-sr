@@ -9,6 +9,7 @@
 
 #include "app_events.h"
 #include "captive_dns.h"
+#include "drv_sd.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -16,7 +17,9 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/semphr.h"
+#include "gen_enrol.h"
 #include "gen_payload.h"
+#include "gen_speaker.h"
 #include "lwip/sockets.h"
 #include "net_mqtt.h"
 #include "net_wifi.h"
@@ -73,7 +76,10 @@ typedef struct {
     char take_id[APP_SAMPLE_ID_BYTES]; // the take that runs; empty when none
     int64_t take_started_us;
     uint8_t take_seconds;
-    bool stop_asked; // Dừng ahead of NOTE_ON: set NOTE_STOP once it rises
+    bool stop_asked;   // Dừng ahead of NOTE_ON: set NOTE_STOP once it rises
+    bool take_enrols;  // an enrolment command: ends once the chip holds one
+    uint8_t take_held; // the chip's held commands as the take began
+    char enrol_code[sizeof(((recorder_ask_t *)NULL)->code)]; // the page's chip enrolment
     app_sample_done_t done;
     bool has_done;
     char token[TOKEN_HEX + 1]; // the one session; empty when none
@@ -118,6 +124,8 @@ static uint8_t *s_json_area;           // PSRAM, httpd only, lent to net_mqtt
 static net_wifi_state_t s_wifi;        // trang_task only: the link this step
 static net_wifi_state_t s_wifi_shown;  // trang_task only: the link the page last got
 static net_wifi_network_t *s_networks; // PSRAM, trang_task only
+static app_speaker_state_t *s_roster;  // PSRAM, under m_web: q_roster as last peeked
+static app_speaker_request_t *s_ask;   // PSRAM, httpd only: the page's enrolment request
 static int64_t s_pushed_us;
 
 static bool lock(void)
@@ -267,17 +275,30 @@ static const sample_plan_items_item_t *find_item(const char *take_id)
     return NULL;
 }
 
+// The commands the chip has held of the person the page enrols, while that enrolment runs; else 0.
+static uint8_t chip_held(void)
+{
+    const bool known = s_cfg.roster != NULL && xQueuePeek(s_cfg.roster, s_roster, 0) == pdTRUE;
+    return known && s->enrol_code[0] != '\0' && strcmp(s_roster->enrolling, s->enrol_code) == 0
+               ? s_roster->enrol_count
+               : 0;
+}
+
 static const char *start_take(const char *take_id)
 {
-    if (s_cfg.vision == NULL || find_item(take_id) == NULL) { return "TAKE_UNKNOWN"; }
+    const sample_plan_items_item_t *item = find_item(take_id);
+    if (s_cfg.vision == NULL || item == NULL) { return "TAKE_UNKNOWN"; }
     if (s->take_id[0] != '\0') { return "VISION_BUSY"; }
-    app_vision_req_t request = {.mode = APP_VISION_SAMPLE, .seconds = s_state->plan.seconds};
+    const uint8_t seconds = item->has_seconds ? item->seconds : s_state->plan.seconds;
+    app_vision_req_t request = {.mode = APP_VISION_SAMPLE, .seconds = seconds};
     strlcpy(request.sample_id, take_id, sizeof(request.sample_id));
     // Zero timeout: a board busy with a picture or a take refuses at once (KEHOACH 5.3).
     if (xQueueSend(s_cfg.vision, &request, 0) != pdTRUE) { return "VISION_BUSY"; }
     strlcpy(s->take_id, take_id, sizeof(s->take_id));
     s->take_started_us = esp_timer_get_time();
-    s->take_seconds = s_state->plan.seconds;
+    s->take_seconds = seconds;
+    s->take_enrols = item->has_enrol && item->enrol == SAMPLE_PLAN_ITEMS_ITEM_ENROL_COMMAND;
+    s->take_held = chip_held();
     s->stop_asked = false;
     s->has_done = false;
     s->dirty = true;
@@ -413,6 +434,9 @@ static const char *ask_person(const web_action_t *action, int64_t now)
     } else if (action->op == WEB_ACTION_OP_PERSON_EDIT) {
         ask.op = RECORDER_ASK_OP_EDIT;
         fits = person_code(action, &ask) && person_fields(action, &ask);
+    } else if (action->op == WEB_ACTION_OP_ENROL) {
+        ask.op = RECORDER_ASK_OP_ENROL;
+        fits = person_code(action, &ask);
     } else {
         ask.op = RECORDER_ASK_OP_REMOVE;
         fits = person_code(action, &ask);
@@ -464,6 +488,25 @@ static const char *ask_headset(const web_action_t *action)
     return xQueueSend(s_cfg.bt, &request, 0) == pdTRUE ? NULL : "BOARD_BUSY";
 }
 
+// The chip's part of an enrolment goes to xac_task as the console's does; the page reads its progress back
+// from q_roster (KEHOACH 10.18).
+static const char *ask_enrol(const web_action_t *action)
+{
+    if (s_cfg.speakers == NULL) { return "NO_VOICE_CHECK"; }
+    const bool start = action->op == WEB_ACTION_OP_ENROL_START;
+    if (start && (!action->has_code || !code_fits(action->code))) { return "SET_REFUSED"; }
+    memset(s_ask, 0, sizeof(*s_ask));
+    s_ask->op = start ? APP_SPEAKER_ENROL : APP_SPEAKER_ENROL_CANCEL;
+    if (start) { strlcpy(s_ask->id, action->code, sizeof(s_ask->id)); }
+    // Zero timeout: xac_task may be in a run of the speaker net, and the page is told the board is busy.
+    if (xQueueSend(s_cfg.speakers, s_ask, 0) != pdTRUE) { return "BOARD_BUSY"; }
+    if (!lock()) { return NULL; }
+    if (start) { strlcpy(s->enrol_code, action->code, sizeof(s->enrol_code)); }
+    s->dirty = true;
+    unlock();
+    return NULL;
+}
+
 // The page's settings take the server's path: dieu_task applies them, net_task writes them (KEHOACH 7.3).
 static const char *ask_setting(const web_action_t *action, const svc_web_settings_t *bounds)
 {
@@ -511,7 +554,10 @@ static const char *act(int fd, const web_action_t *action)
     case WEB_ACTION_OP_CLAIM: return ask_claim(now);
     case WEB_ACTION_OP_PERSON_ADD:
     case WEB_ACTION_OP_PERSON_EDIT:
-    case WEB_ACTION_OP_PERSON_REMOVE: return ask_person(action, now);
+    case WEB_ACTION_OP_PERSON_REMOVE:
+    case WEB_ACTION_OP_ENROL: return ask_person(action, now);
+    case WEB_ACTION_OP_ENROL_START:
+    case WEB_ACTION_OP_ENROL_CANCEL: return ask_enrol(action);
     case WEB_ACTION_OP_SET: return ask_setting(action, &bounds);
     default: return ask_headset(action);
     }
@@ -577,6 +623,25 @@ static void on_close(httpd_handle_t server, int fd)
     close(fd);
 }
 
+// The enrolment passages as svc_voice keeps them on the card, the down/enrol message whole (KEHOACH 10.18).
+static esp_err_t on_passages(httpd_req_t *req)
+{
+    size_t bytes = 0;
+    if (drv_sd_size(GEN_ENROL_CARD_FILE, &bytes) != ESP_OK || bytes == 0 ||
+        bytes > NET_MQTT_ENROL_TEXT_BYTES) {
+        return send_error(req, "404 Not Found", "NO_PASSAGES");
+    }
+    char *text = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    size_t got = 0;
+    const esp_err_t err =
+        text != NULL ? drv_sd_read(GEN_ENROL_CARD_FILE, 0, (uint8_t *)text, bytes, &got) : ESP_ERR_NO_MEM;
+    const esp_err_t sent = err == ESP_OK && got == bytes
+                               ? (json_headers(req, "200 OK"), httpd_resp_send(req, text, (ssize_t)got))
+                               : send_error(req, "503 Service Unavailable", "NO_PASSAGES");
+    heap_caps_free(text);
+    return sent;
+}
+
 static void copy_or_empty(char *out, size_t cap, const char *text)
 {
     strlcpy(out, text != NULL ? text : "", cap);
@@ -599,8 +664,10 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg)
     s_frame = heap_caps_malloc(FRAME_BYTES, MALLOC_CAP_SPIRAM);
     s_json_area = heap_caps_malloc(JSON_AREA_BYTES, MALLOC_CAP_SPIRAM);
     s_networks = heap_caps_malloc(NET_WIFI_NETWORKS_MAX * sizeof(*s_networks), MALLOC_CAP_SPIRAM);
+    s_roster = heap_caps_malloc(sizeof(*s_roster), MALLOC_CAP_SPIRAM);
+    s_ask = heap_caps_malloc(sizeof(*s_ask), MALLOC_CAP_SPIRAM);
     if (s == NULL || s_offer_in == NULL || s_state == NULL || s_frame == NULL || s_json_area == NULL ||
-        s_networks == NULL) {
+        s_networks == NULL || s_roster == NULL || s_ask == NULL) {
         return ESP_ERR_NO_MEM;
     }
     s->pin = cfg->pin;
@@ -621,6 +688,7 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg)
     const httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = on_page},
         {.uri = "/api/login", .method = HTTP_POST, .handler = on_login},
+        {.uri = "/api/enrol", .method = HTTP_GET, .handler = on_passages},
         {.uri = "/api/ws",
          .method = HTTP_GET,
          .handler = on_socket,
@@ -772,6 +840,24 @@ static void follow_person(int64_t now)
     }
 }
 
+// An enrolment's command take ends once the chip holds a command, or the enrolment ends, so the person never
+// waits on Dừng; the page follows the roster as it moves (KEHOACH 10.18).
+static void follow_enrol(void)
+{
+    static uint32_t shown;
+    if (s_cfg.roster == NULL || xQueuePeek(s_cfg.roster, s_roster, 0) != pdTRUE) { return; }
+    if (s_roster->serial != shown) {
+        shown = s_roster->serial;
+        s->dirty = true;
+    }
+    if (s->take_id[0] == '\0' || !s->take_enrols) { return; }
+    const bool enrolling = strcmp(s_roster->enrolling, s->enrol_code) == 0;
+    if ((enrolling && s_roster->enrol_count > s->take_held) || !enrolling) {
+        s->take_enrols = false;
+        if (stop_take() == NULL) { ESP_LOGI(TAG, "take %s ends: the chip held its command", s->take_id); }
+    }
+}
+
 static bool wifi_moved(void)
 {
     const bool moved = s_wifi.joined != s_wifi_shown.joined || s_wifi.ip != s_wifi_shown.ip ||
@@ -910,6 +996,34 @@ static void fill_headset(void)
     }
 }
 
+static void fill_enrol(void)
+{
+    web_state_enrol_t *out = &s_state->enrol;
+    s_state->has_enrol = true;
+    out->records = s_cfg.vision != NULL;
+    out->checks = s_cfg.roster != NULL && xQueuePeek(s_cfg.roster, s_roster, 0) == pdTRUE;
+    if (!out->checks) { return; }
+    for (uint8_t i = 0; i < s_roster->count && out->enrolled_count < APP_SPEAKERS_MAX; i++) {
+        if (s_roster->enrolled[i]) {
+            strlcpy(out->enrolled[out->enrolled_count++], s_roster->speakers[i].id, sizeof(out->enrolled[0]));
+        }
+    }
+    const char *code = s->enrol_code[0] != '\0' ? s->enrol_code : s_roster->enrolling;
+    out->has_code = code[0] != '\0';
+    if (!out->has_code) { return; }
+    strlcpy(out->code, code, sizeof(out->code));
+    out->has_need = true;
+    out->need = GEN_SPEAKER_ENROL_COMMANDS;
+    const bool listening = strcmp(s_roster->enrolling, code) == 0;
+    const bool ended = !listening && strcmp(s_roster->ended, code) == 0;
+    out->has_state = listening || ended;
+    out->state = listening               ? WEB_STATE_ENROL_STATE_LISTENING
+                 : s_roster->ended_whole ? WEB_STATE_ENROL_STATE_DONE
+                                         : WEB_STATE_ENROL_STATE_ENDED;
+    out->has_count = listening;
+    out->count = listening ? s_roster->enrol_count : 0;
+}
+
 static void fill_status(void)
 {
     web_state_status_t *out = &s_state->status;
@@ -953,6 +1067,7 @@ static void fill_state(int64_t now)
         .volume_min = s->settings.volume_min_percent,
     };
     fill_headset();
+    fill_enrol();
     fill_status();
 }
 
@@ -1024,6 +1139,7 @@ void svc_web_step(void)
     if (offered) { take_claim(s_offer_in, now); }
     if (answered) { take_person(&answer, now); }
     follow_take(now);
+    follow_enrol();
     follow_claim(now);
     follow_person(now);
     if (wifi_moved()) { s->dirty = true; }
