@@ -18,6 +18,8 @@ export const NO_SET = "none";
 const SET_FILTER = /^(none|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
 export const PHRASE_SORTS = ["text", "fewest"] as const;
+// The kinds made one at a time; passages change together, in order, through PUT /phrases/passages (KEHOACH 10.18).
+export const KINDS_BY_HAND = ["WAKE", "WAKE_NEAR", "COMMAND"] as const;
 export type PhraseSort = (typeof PHRASE_SORTS)[number];
 
 const squeezed = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim().replace(/\s+/g, " ") : value);
@@ -30,7 +32,7 @@ export class ListPhrasesDto extends OffsetPageDto {
   @MaxLength(SEARCH_MAX)
   search?: string;
 
-  @ApiPropertyOptional({ enum: PhraseKind, enumName: "PhraseKind", description: "WAKE: câu đánh thức; WAKE_NEAR: câu gần giống câu đánh thức mà board không được thức; COMMAND: câu lệnh", example: "COMMAND" })
+  @ApiPropertyOptional({ enum: PhraseKind, enumName: "PhraseKind", description: "WAKE: câu đánh thức; WAKE_NEAR: câu gần giống câu đánh thức mà board không được thức; COMMAND: câu lệnh; PASSAGE: đoạn văn đăng ký giọng. Không lọc thì không có PASSAGE", example: "COMMAND" })
   @IsOptional()
   @IsEnum(PhraseKind)
   kind?: PhraseKind;
@@ -65,9 +67,9 @@ export class CreatePhraseDto {
   @MaxLength(PHRASE_TEXT_MAX)
   text!: string;
 
-  @ApiProperty({ enum: PhraseKind, enumName: "PhraseKind", description: "WAKE: câu đánh thức; WAKE_NEAR: câu gần giống câu đánh thức mà board không được thức; COMMAND: câu lệnh", example: "COMMAND" })
-  @IsEnum(PhraseKind)
-  kind!: PhraseKind;
+  @ApiProperty({ enum: KINDS_BY_HAND, description: "WAKE: câu đánh thức; WAKE_NEAR: câu gần giống câu đánh thức mà board không được thức; COMMAND: câu lệnh", example: "COMMAND" })
+  @IsIn(KINDS_BY_HAND)
+  kind!: (typeof KINDS_BY_HAND)[number];
 
   @ApiPropertyOptional({ description: "Mã lệnh của câu COMMAND, như bộ lệnh đặt; câu WAKE, WAKE_NEAR không có", example: "bat_den" })
   @IsOptional()
@@ -114,9 +116,9 @@ export class CreateManyPhrasesDto {
   @MaxLength(PHRASE_TEXT_MAX, { each: true })
   texts!: string[];
 
-  @ApiProperty({ enum: PhraseKind, enumName: "PhraseKind", description: "Loại của mọi câu trong lô", example: "COMMAND" })
-  @IsEnum(PhraseKind)
-  kind!: PhraseKind;
+  @ApiProperty({ enum: KINDS_BY_HAND, description: "Loại của mọi câu trong lô", example: "COMMAND" })
+  @IsIn(KINDS_BY_HAND)
+  kind!: (typeof KINDS_BY_HAND)[number];
 
   @ApiPropertyOptional({ format: "uuid", description: "Câu WAKE mà mọi câu WAKE_NEAR của lô gần giống: bắt buộc với WAKE_NEAR, không có với loại khác", example: ID_EXAMPLE })
   @IsOptional()

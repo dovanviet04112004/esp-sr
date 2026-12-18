@@ -400,6 +400,28 @@ export class RecorderView {
 
   @ApiProperty({ description: "Lúc vào danh sách của board, ISO 8601" })
   addedAt!: string;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    nullable: true,
+    description: "Board có mẫu giọng chip của người này không, theo danh sách người nói board báo (KẾ HOẠCH §3.17); null khi board chưa báo",
+    example: true,
+  })
+  chip!: boolean | null;
+
+  @ApiProperty({ description: "Máy chủ có dấu giọng của người này cho bộ trích đang chạy không (KẾ HOẠCH §10.18)", example: false })
+  voiceprint!: boolean;
+}
+
+export class LeftRecorderView {
+  @ApiProperty({ type: RecorderSpeakerView, description: "Người đã thôi dùng board" })
+  speaker!: RecorderSpeakerView;
+
+  @ApiProperty({ description: "Lúc vào danh sách của board, ISO 8601" })
+  addedAt!: string;
+
+  @ApiProperty({ description: "Lúc thôi dùng board: bị xoá ở trang board hay trên web, hay board đổi chủ, ISO 8601" })
+  removedAt!: string;
 }
 
 export class WorkPersonView {
@@ -439,6 +461,9 @@ export class BoardRecordersView {
 
   @ApiProperty({ type: [RecorderView], description: "Người thu của board, ai vào trước đứng trước" })
   people!: RecorderView[];
+
+  @ApiProperty({ type: [LeftRecorderView], description: "Người đã thôi dùng board, ai thôi sau đứng trước; máy chủ vẫn giữ họ (KẾ HOẠCH §10.18)" })
+  left!: LeftRecorderView[];
 }
 
 export class SessionDefaultsView {

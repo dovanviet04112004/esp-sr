@@ -27,7 +27,9 @@ import { JOB, QUEUE } from "../../queue/queues.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
+import { VoiceprintsService } from "../speakers/voiceprints.service.js";
 import { CAPTURE_BUCKET, NOTE_STORED } from "./capture-intake.service.js";
+import { NoteSpeakersService } from "./note-speakers.service.js";
 
 const MS_PER_S = 1000;
 // A transcript's model names the hearing model, then the aligning one after this mark (KEHOACH 10.8).
@@ -43,8 +45,13 @@ interface NoteJob {
   captureId: string;
 }
 
+interface VoiceprintJob {
+  sessionId: string;
+}
+
 /** The transcribe queue of KEHOACH 10.8 for journal notes: each note's WAV goes to the asr service and its words onto the
- *  capture at once, then a realign job puts the align service's times on them. One job at a time, as each service runs one. */
+ *  capture at once, then a realign job puts the align service's times on them. The same WAV goes to the speaker service
+ *  meanwhile, and the queue makes voiceprints too (KEHOACH 10.18). One job at a time, as each service runs one. */
 @Injectable()
 export class TranscribeService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(TranscribeService.name);
@@ -52,7 +59,7 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
   private readonly timeoutMs: number;
   private readonly sweepMs: number;
   private readonly prefix: string;
-  private worker: Worker<NoteJob> | undefined;
+  private worker: Worker<NoteJob | VoiceprintJob> | undefined;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -62,6 +69,8 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
     private readonly bus: EventEmitter2,
     private readonly audit: AuditService,
     private readonly speech: SpeechClient,
+    private readonly noteSpeakers: NoteSpeakersService,
+    private readonly voiceprints: VoiceprintsService,
     @Inject(QUEUE_TOKEN) private readonly queues: Queues,
     config: ConfigService<Env, true>,
   ) {
@@ -80,12 +89,12 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
       this.log.warn("no ASR_URL: notes stay without words");
       return;
     }
-    this.worker = new Worker<NoteJob>(QUEUE.transcribe, (job) => (job.name === JOB.realign ? this.realign(job) : this.hear(job)), {
+    this.worker = new Worker<NoteJob | VoiceprintJob>(QUEUE.transcribe, (job) => this.run(job), {
       connection: this.redis.client,
       prefix: this.prefix,
       concurrency: 1,
     });
-    this.worker.on("failed", (job, error) => this.log.warn(`note ${job?.data.captureId ?? "?"} not heard: ${error.message}`));
+    this.worker.on("failed", (job, error) => this.log.warn(`${job?.name ?? "job"} ${JSON.stringify(job?.data ?? {})} failed: ${error.message}`));
     this.timer = setInterval(() => void this.sweep(), this.sweepMs);
     this.timer.unref();
     void this.sweep();
@@ -94,6 +103,14 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
   async onModuleDestroy(): Promise<void> {
     clearInterval(this.timer);
     await this.worker?.close();
+  }
+
+  private run(job: Job<NoteJob | VoiceprintJob>): Promise<void> {
+    if (job.name === JOB.voiceprint) {
+      return this.voiceprints.make(job.data as VoiceprintJob);
+    }
+    const note = job as Job<NoteJob>;
+    return job.name === JOB.realign ? this.realign(note) : job.name === JOB.noteSpeaker ? this.noteSpeakers.job(note.data.captureId) : this.hear(note);
   }
 
   @OnEvent(NOTE_STORED)
@@ -132,6 +149,13 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
       });
       for (const note of notes) {
         await this.ask(note.id);
+      }
+      // A note heard while the speaker service was away, or before its extractor changed, gets its speaker now.
+      if (this.noteSpeakers.on) {
+        for (const id of await this.noteSpeakers.pending(SWEEP_BATCH)) {
+          await this.enqueue(JOB.noteSpeaker, id, `${JOB.noteSpeaker}-${id}`);
+        }
+        await this.voiceprints.sweep();
       }
       if (!this.speech.aligns) {
         return;
@@ -222,6 +246,19 @@ export class TranscribeService implements OnApplicationBootstrap, OnModuleDestro
       throw new UnrecoverableError("NOTE_MISSING");
     }
     const wav = await bytesOf(stream);
+    // Who spoke goes to the speaker service while asr hears the words; a failure there leaves it to the sweep.
+    const voiced = this.noteSpeakers.on
+      ? this.noteSpeakers.hear(capture.id, wav).catch((error: Error) => this.log.warn(`note ${capture.id} speaker not scored: ${error.message}`))
+      : Promise.resolve();
+    try {
+      await this.words(capture, wav);
+    } finally {
+      await voiced;
+    }
+  }
+
+  // The asr service's words onto a note that has none yet.
+  private async words(capture: { id: string; deviceId: string; ownerId: string | null }, wav: Buffer): Promise<void> {
     const answer = await fetch(`${this.asrUrl}/transcribe`, {
       method: "POST",
       headers: { "Content-Type": "audio/wav" },

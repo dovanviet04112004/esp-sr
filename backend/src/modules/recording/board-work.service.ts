@@ -6,12 +6,15 @@ import { OnEvent } from "@nestjs/event-emitter";
 import { Prisma, type BoardTake, type BoardWork, type SampleStyle, type Speaker } from "@prisma/client";
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
+import { ENROL_PASSAGE_SECONDS } from "../../common/generated/enrol.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import type { RecordPayload } from "../../common/generated/record.js";
 import type { RecorderAnswerPayload } from "../../common/generated/recorder_answer.js";
 import type { RecorderAskPayload } from "../../common/generated/recorder_ask.js";
 import type { SamplePlanPayload } from "../../common/generated/sample_plan.js";
 import type { SampleResultPayload } from "../../common/generated/sample_result.js";
+import { speakerRosterSchema } from "../../common/generated/speaker_roster.js";
+import { SpeakerClient } from "../../common/speaker.client.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import type { Env } from "../../config/env.schema.js";
 import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
@@ -35,6 +38,7 @@ import {
   type VoiceErased,
 } from "../speakers/registry.service.js";
 import { PEOPLE_CHANGED, SpeakersService } from "../speakers/speakers.service.js";
+import { VoiceprintsService } from "../speakers/voiceprints.service.js";
 import type {
   BoardRecordersView,
   GiveWorkDto,
@@ -46,6 +50,7 @@ import type {
   WorkPersonView,
   WorkView,
 } from "./dto/recording.dto.js";
+import { EnrolService } from "./enrol.service.js";
 import { slotKey, slotsOf, type Slot } from "./slots.js";
 import { readWav, type WavFacts } from "./wav.js";
 
@@ -73,6 +78,7 @@ const WORK_HELD = {
 type Planned = Slot & { again: boolean };
 type Spec = Pick<BoardWork, "phraseIds" | "nearIds" | "styles" | "takes">;
 type Part = { id: string } & Spec;
+type Session = Part & { speakerId: string; purpose: "SAMPLES" | "ENROL" };
 type Verdicts = { accepted: number; rejected: number; review: number; checking: number };
 type Progress = { done: number; total: number; nextStyle: SampleStyle | null; verdicts: Verdicts };
 const NO_PROGRESS: Progress = { done: 0, total: 0, nextStyle: null, verdicts: { accepted: 0, rejected: 0, review: 0, checking: 0 } };
@@ -106,6 +112,18 @@ function folded(name: string): string {
   return cleaned(name).toLocaleLowerCase("vi");
 }
 
+/** Each slot of an enrolment as the board's page reads it: a COMMAND or a PASSAGE, and its place among those, from 1. */
+function enrolParts(session: Session, phrases: Map<string, { kind: string }>): Map<string, { enrol: "COMMAND" | "PASSAGE"; part: number }> {
+  const counted = { COMMAND: 0, PASSAGE: 0 };
+  const out = new Map<string, { enrol: "COMMAND" | "PASSAGE"; part: number }>();
+  for (const slot of slotsOf(session)) {
+    const enrol = phrases.get(slot.phraseId)?.kind === "PASSAGE" ? "PASSAGE" : "COMMAND";
+    counted[enrol] += 1;
+    out.set(slotKey(slot), { enrol, part: counted[enrol] });
+  }
+  return out;
+}
+
 function samePerson(speakers: Speaker[], fields: SignUp): Speaker | null {
   const wanted = folded(fields.name);
   return speakers.find((one) => one.name !== null && folded(one.name) === wanted && one.gender === fields.gender && one.region === fields.region) ?? null;
@@ -131,6 +149,9 @@ export class BoardWorkService {
     private readonly notifications: NotificationsService,
     private readonly items: NoticeItemsService,
     private readonly audit: AuditService,
+    private readonly enrol: EnrolService,
+    private readonly voiceprints: VoiceprintsService,
+    private readonly speaker: SpeakerClient,
     config: ConfigService<Env, true>,
   ) {
     this.seconds = Math.min(config.get("SAMPLE_MAX_SECONDS", { infer: true }), CONTRACT_MAX_SECONDS);
@@ -310,20 +331,36 @@ export class BoardWorkService {
     return view;
   }
 
-  /** A board's open work and the people recorded on it, with their consent and how far each one is (KEHOACH 10.7). */
+  /** A board's open work and the people recorded on it, with their consent, how far each one is, and whether the board and
+   *  the server hold their voice; then the people who left the board (KEHOACH 10.7, 10.18). */
   async recorders(deviceId: string): Promise<BoardRecordersView> {
-    const [rows, open, work] = await Promise.all([
+    const [rows, left, open, work, snapshot, model] = await Promise.all([
       this.db.deviceRecorder.findMany({
-        where: { deviceId, speaker: { erasedAt: null } },
+        where: { deviceId, removedAt: null, speaker: { erasedAt: null } },
         include: { speaker: { select: { id: true, code: true, name: true, gender: true, region: true } } },
         orderBy: [{ addedAt: "asc" }, { speakerId: "asc" }],
       }),
+      this.db.deviceRecorder.findMany({
+        where: { deviceId, removedAt: { not: null }, speaker: { erasedAt: null } },
+        include: { speaker: { select: { id: true, code: true, name: true, gender: true, region: true } } },
+        orderBy: [{ removedAt: "desc" }, { speakerId: "asc" }],
+      }),
       this.db.recordingSession.findMany({
-        where: { deviceId, source: "BOARD", closedAt: null },
+        where: { deviceId, source: "BOARD", purpose: "SAMPLES", closedAt: null },
         select: { id: true, speakerId: true, phraseIds: true, nearIds: true, styles: true, takes: true },
       }),
       this.db.boardWork.findFirst({ where: { deviceId, closedAt: null }, orderBy: { openedAt: "desc" }, include: WORK_HELD }),
+      this.db.deviceSnapshot.findUnique({ where: { deviceId }, select: { roster: true } }),
+      this.speaker.model(),
     ]);
+    const roster = speakerRosterSchema.safeParse(snapshot?.roster);
+    const printed = new Set(
+      model
+        ? (await this.db.voiceprint.findMany({ where: { model, speakerId: { in: rows.map((one) => one.speakerId) } }, select: { speakerId: true } })).map(
+            (one) => one.speakerId,
+          )
+        : [],
+    );
     const progress = await this.progress(open);
     const people: RecorderView[] = [];
     for (const one of rows) {
@@ -335,9 +372,15 @@ export class BoardWorkService {
         sessionId: session?.id ?? null,
         ...shown,
         addedAt: one.addedAt.toISOString(),
+        chip: roster.success ? (roster.data.speakers.find((held) => held.id === one.speaker.code)?.enrolled ?? false) : null,
+        voiceprint: printed.has(one.speakerId),
       });
     }
-    return { work: work ? (await this.workViews([work]))[0] : null, people };
+    return {
+      work: work ? (await this.workViews([work]))[0] : null,
+      people,
+      left: left.map((one) => ({ speaker: one.speaker, addedAt: one.addedAt.toISOString(), removedAt: (one.removedAt ?? one.addedAt).toISOString() })),
+    };
   }
 
   /** Answer a board whose owner added, edited or removed one of its people on the board's page (KEHOACH 10.7). */
@@ -367,16 +410,20 @@ export class BoardWorkService {
         ? await this.addPerson(deviceId, device.ownerId, ask)
         : op === "EDIT"
           ? await this.editPerson(deviceId, ask)
-          : await this.removePerson(deviceId, ask);
+          : op === "ENROL"
+            ? await this.enrol.open(deviceId, ask.code, device.ownerId)
+            : await this.removePerson(deviceId, ask);
     if (changed.speaker) {
       const audited = {
         ADD: { action: AUDIT_ACTIONS.SPEAKER_SIGN_UP, subject: AUDIT_SUBJECTS.SPEAKER, subjectId: changed.speaker.id },
         EDIT: { action: AUDIT_ACTIONS.SPEAKER_UPDATE, subject: AUDIT_SUBJECTS.SPEAKER, subjectId: changed.speaker.id },
+        ENROL: { action: AUDIT_ACTIONS.SPEAKER_ENROL, subject: AUDIT_SUBJECTS.SPEAKER, subjectId: changed.speaker.id },
         REMOVE: { action: AUDIT_ACTIONS.DEVICE_RECORDERS, subject: AUDIT_SUBJECTS.DEVICE, subjectId: deviceId },
       }[op];
-      await this.audit.record({ ...audited, meta: { code: changed.speaker.code, deviceId, op, created: changed.created ?? false } });
+      const created = "created" in changed ? (changed.created ?? false) : false;
+      await this.audit.record({ ...audited, meta: { code: changed.speaker.code, deviceId, op, created } });
       // A speaker is one person wherever they record: an edit reaches every board listing them.
-      await (op === "EDIT" ? this.publishWhere({ speakerId: changed.speaker.id }) : this.peopleChanged(deviceId));
+      await (op === "EDIT" ? this.publishWhere({ speakerId: changed.speaker.id }) : op === "ENROL" ? this.publish(deviceId) : this.peopleChanged(deviceId));
       if (changed.sessionId) {
         this.samples.tell(changed.sessionId);
       }
@@ -384,8 +431,9 @@ export class BoardWorkService {
     return changed.answer;
   }
 
-  /** A person added on the board: the same name, voice and region on the board's list, or among everyone its owner added
-   *  before, is the same person, anybody else a new speaker with the consent they ticked (KEHOACH 10.7). */
+  /** A person added on the board: the same name, voice and region on this board's list or on another board of its owner is
+   *  the same person; one the owner removed comes back as a new speaker who enrols again, linked to who they were, and
+   *  anybody else is a new speaker with the consent they ticked (KEHOACH 10.7, 10.18). */
   private async addPerson(deviceId: string, ownerId: string, ask: RecorderAskPayload): Promise<Joined> {
     const fields = personFields(ask);
     if (!fields || ask.consent !== true) {
@@ -393,20 +441,26 @@ export class BoardWorkService {
     }
     return this.db.$transaction(async (tx): Promise<Joined> => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`board-work:${deviceId}`}))`;
-      const listed = await tx.deviceRecorder.findMany({ where: { deviceId, speaker: { erasedAt: null } }, select: { speaker: true } });
+      const listed = await tx.deviceRecorder.findMany({ where: { deviceId, removedAt: null, speaker: { erasedAt: null } }, select: { speaker: true } });
       const onBoard = samePerson(listed.map((one) => one.speaker), fields);
       if (!onBoard && listed.length >= PEOPLE_MAX) {
         return { answer: { op: "ADD", state: "FULL" } };
       }
-      const known =
-        onBoard ??
-        samePerson(await tx.speaker.findMany({ where: { erasedAt: null, consents: { some: { scope: BOARD_PAGE_SCOPE, recordedById: ownerId } } } }), fields);
-      const speaker = known ?? (await this.registry.signUp(tx, fields, ownerId));
+      const owned = await tx.deviceRecorder.findMany({ where: { removedAt: null, device: { ownerId }, speaker: { erasedAt: null } }, select: { speaker: true } });
+      const known = onBoard ?? samePerson(owned.map((one) => one.speaker), fields);
+      const former = known
+        ? null
+        : samePerson(await tx.speaker.findMany({ where: { erasedAt: null, consents: { some: { scope: BOARD_PAGE_SCOPE, recordedById: ownerId } } } }), fields);
+      const speaker = known ?? (await this.registry.signUp(tx, fields, ownerId, former ? (former.formerId ?? former.id) : null));
       if (known && !(await this.registry.mayRecord(known.id, tx))) {
         await this.registry.consentAgain(tx, known.id, ownerId);
       }
       if (!onBoard) {
-        await tx.deviceRecorder.create({ data: { deviceId, speakerId: speaker.id, addedById: ownerId } });
+        await tx.deviceRecorder.upsert({
+          where: { deviceId_speakerId: { deviceId, speakerId: speaker.id } },
+          update: { removedAt: null, addedAt: new Date(), addedById: ownerId },
+          create: { deviceId, speakerId: speaker.id, addedById: ownerId },
+        });
       }
       const sessionId = await this.partFor(tx, deviceId, speaker.id, ownerId, !onBoard);
       return { answer: { op: "ADD", state: "ADDED", code: speaker.code }, speaker, created: !known, sessionId };
@@ -457,20 +511,22 @@ export class BoardWorkService {
     return { answer: { op: "EDIT", state: "EDITED", code: speaker.code }, speaker };
   }
 
-  /** A person off the board's list: their open part there closes; their samples and consents stay. */
+  /** A person off the board's list: their open part there closes; the board drops their chip voiceprint with the list it
+   *  gets, and the server keeps them, their samples, consents and voiceprint, noting when they left (KEHOACH 10.18). */
   private async removePerson(deviceId: string, ask: RecorderAskPayload): Promise<Joined> {
     const listed = ask.code ? await this.listed(deviceId, ask.code) : null;
     if (!listed) {
       return { answer: { op: "REMOVE", state: "NOT_FOUND" } };
     }
-    await this.db.deviceRecorder.deleteMany({ where: { deviceId, speakerId: listed.id } });
-    await this.db.recordingSession.updateMany({ where: { deviceId, speakerId: listed.id, source: "BOARD", closedAt: null }, data: { closedAt: new Date() } });
+    const now = new Date();
+    await this.db.deviceRecorder.updateMany({ where: { deviceId, speakerId: listed.id, removedAt: null }, data: { removedAt: now } });
+    await this.db.recordingSession.updateMany({ where: { deviceId, speakerId: listed.id, source: "BOARD", closedAt: null }, data: { closedAt: now } });
     return { answer: { op: "REMOVE", state: "REMOVED", code: listed.code }, speaker: listed };
   }
 
   /** The speaker code names, if they are one of the board's people. */
   private async listed(deviceId: string, code: string): Promise<Speaker | null> {
-    const row = await this.db.deviceRecorder.findFirst({ where: { deviceId, speaker: { code, erasedAt: null } }, select: { speaker: true } });
+    const row = await this.db.deviceRecorder.findFirst({ where: { deviceId, removedAt: null, speaker: { code, erasedAt: null } }, select: { speaker: true } });
     return row?.speaker ?? null;
   }
 
@@ -482,11 +538,12 @@ export class BoardWorkService {
 
   /** Take a person off a board's list; their open work there closes, and the board gets its work again. */
   async removeRecorder(deviceId: string, speakerId: string, viewer: Viewer): Promise<void> {
-    const gone = await this.db.deviceRecorder.deleteMany({ where: { deviceId, speakerId } });
+    const now = new Date();
+    const gone = await this.db.deviceRecorder.updateMany({ where: { deviceId, speakerId, removedAt: null }, data: { removedAt: now } });
     if (gone.count === 0) {
       throw new NotFoundException("RECORDER_NOT_FOUND");
     }
-    await this.db.recordingSession.updateMany({ where: { deviceId, speakerId, source: "BOARD", closedAt: null }, data: { closedAt: new Date() } });
+    await this.db.recordingSession.updateMany({ where: { deviceId, speakerId, source: "BOARD", closedAt: null }, data: { closedAt: now } });
     await this.audit.record({
       actorId: viewer.userId,
       action: AUDIT_ACTIONS.DEVICE_RECORDERS,
@@ -505,16 +562,17 @@ export class BoardWorkService {
     await this.db.boardWork.updateMany({ where: { deviceId, closedAt: null }, data: { closedAt: now } });
     await this.expire(open.map((one) => one.id));
     await this.db.recordingSession.updateMany({ where: { deviceId, source: "BOARD", closedAt: null }, data: { closedAt: now } });
-    await this.db.deviceRecorder.deleteMany({ where: { deviceId } });
+    await this.db.deviceRecorder.updateMany({ where: { deviceId, removedAt: null }, data: { removedAt: now } });
     await this.publish(deviceId);
   }
 
   /** Send the board its work: its people who still may record, with or without work, and each open part's next open
-   *  slots (KEHOACH 10.7). */
+   *  slots; a person enrolling their voice gets their enrolment's slots ahead of their part of the work (KEHOACH 10.7,
+   *  10.18). */
   async publish(deviceId: string): Promise<void> {
     const work = await this.db.boardWork.findFirst({ where: { deviceId, closedAt: null }, orderBy: { openedAt: "desc" } });
     const listed = await this.db.deviceRecorder.findMany({
-      where: { deviceId, speaker: { erasedAt: null } },
+      where: { deviceId, removedAt: null, speaker: { erasedAt: null } },
       orderBy: [{ addedAt: "asc" }, { speakerId: "asc" }],
       include: { speaker: true },
     });
@@ -524,39 +582,58 @@ export class BoardWorkService {
         people.push(speaker);
       }
     }
-    const open = await this.db.recordingSession.findMany({
+    const open: Session[] = await this.db.recordingSession.findMany({
       where: { deviceId, source: "BOARD", closedAt: null, speakerId: { in: people.map((one) => one.id) } },
       orderBy: [{ openedAt: "asc" }, { id: "asc" }],
+      select: { id: true, speakerId: true, purpose: true, phraseIds: true, nearIds: true, styles: true, takes: true },
     });
-    const parts = people.flatMap((speaker, person) => {
-      const session = open.find((one) => one.speakerId === speaker.id);
-      return session ? [{ person, session }] : [];
-    });
+    const parts: { person: number; session: Session }[] = [];
+    let enrolling: number | null = null;
+    for (const [person, speaker] of people.entries()) {
+      const mine = open.filter((one) => one.speakerId === speaker.id);
+      const enrolment = mine.find((one) => one.purpose === "ENROL");
+      const part = mine.find((one) => one.purpose === "SAMPLES");
+      if (enrolment && (await this.openSlots(enrolment, 1)).length > 0) {
+        enrolling = person;
+        parts.push({ person, session: enrolment });
+      } else if (part) {
+        parts.push({ person, session: part });
+      }
+    }
     const each = Math.min(ITEMS_PER_PERSON_MAX, Math.floor(ITEMS_MAX / Math.max(1, parts.length)));
-    const texts = new Map(
+    const phrases = new Map(
       (
         await this.db.phrase.findMany({
           where: { id: { in: parts.flatMap((one) => [...one.session.phraseIds, ...one.session.nearIds]) } },
-          select: { id: true, text: true },
+          select: { id: true, text: true, kind: true },
         })
-      ).map(
-        (one) => [one.id, one.text],
-      ),
+      ).map((one) => [one.id, one]),
     );
     const items: SamplePlanPayload["items"] = [];
     for (const { person, session } of parts) {
+      const enrolled = session.purpose === "ENROL" ? enrolParts(session, phrases) : null;
       for (const slot of await this.openSlots(session, each)) {
-        const take = await this.planned(session.id, deviceId, slot);
+        const at = enrolled?.get(slotKey(slot));
+        const take = await this.planned(session.id, deviceId, slot, at?.enrol === "PASSAGE" ? ENROL_PASSAGE_SECONDS : this.seconds);
         items.push({
           takeId: take.id,
           person,
-          text: (texts.get(slot.phraseId) ?? "").slice(0, TEXT_MAX),
+          text: (phrases.get(slot.phraseId)?.text ?? "").slice(0, TEXT_MAX),
           style: slot.style,
           take: slot.take,
           again: slot.again,
+          ...(at ? { enrol: at.enrol, part: at.part, seconds: take.seconds } : {}),
         });
       }
     }
+    const model = await this.speaker.model();
+    const printed = new Set(
+      model
+        ? (await this.db.voiceprint.findMany({ where: { model, speakerId: { in: people.map((one) => one.id) } }, select: { speakerId: true } })).map(
+            (one) => one.speakerId,
+          )
+        : [],
+    );
     const { planVersion } = await this.db.device.update({
       where: { deviceId },
       data: { planVersion: { increment: 1 } },
@@ -568,12 +645,14 @@ export class BoardWorkService {
       ...(work
         ? { work: { phrases: work.phraseIds.length, styles: work.styles.length, takes: work.takes, ...(work.nearIds.length > 0 ? { near: work.nearIds.length } : {}) } }
         : {}),
+      ...(enrolling !== null ? { enrol: { person: enrolling } } : {}),
       people: people.map((one) => ({
         code: one.code,
         name: (one.name ?? one.code).slice(0, NAME_MAX),
         ...(one.gender ? { gender: one.gender } : {}),
         ...(one.region ? { region: one.region } : {}),
         ...(one.birthYear !== null ? { birthYear: one.birthYear } : {}),
+        voiceprint: printed.has(one.id),
       })),
       items: items.filter((one) => one.text !== ""),
     };
@@ -669,9 +748,12 @@ export class BoardWorkService {
       ...(take.sample.heard ? { heard: take.sample.heard.slice(0, HEARD_MAX) } : {}),
     });
     await this.publish(take.deviceId);
-    const workId = (await this.db.recordingSession.findUnique({ where: { id: take.sessionId }, select: { workId: true } }))?.workId;
-    if (workId) {
-      await this.settleWork(workId, take.deviceId, take.sample.status === "REJECTED");
+    const session = await this.db.recordingSession.findUnique({ where: { id: take.sessionId }, select: { workId: true, purpose: true } });
+    if (session?.workId) {
+      await this.settleWork(session.workId, take.deviceId, take.sample.status === "REJECTED");
+    }
+    if (session?.purpose === "ENROL") {
+      await this.voiceprints.whenEnrolled(take.sessionId);
     }
   }
 
@@ -746,7 +828,7 @@ export class BoardWorkService {
   // Each board's recorders who may record today, in the order they joined it.
   private async readyRecorders(deviceIds: string[]): Promise<Map<string, string[]>> {
     const rows = await this.db.deviceRecorder.findMany({
-      where: { deviceId: { in: deviceIds }, speaker: { erasedAt: null } },
+      where: { deviceId: { in: deviceIds }, removedAt: null, speaker: { erasedAt: null } },
       orderBy: [{ addedAt: "asc" }, { speakerId: "asc" }],
       select: { deviceId: true, speakerId: true },
     });
@@ -768,7 +850,7 @@ export class BoardWorkService {
       const now = new Date();
       const replaced = (await tx.boardWork.findMany({ where: { deviceId, closedAt: null }, select: { id: true } })).map((one) => one.id);
       await tx.boardWork.updateMany({ where: { deviceId, closedAt: null }, data: { closedAt: now, closedById: openedById } });
-      await tx.recordingSession.updateMany({ where: { deviceId, source: "BOARD", closedAt: null }, data: { closedAt: now } });
+      await tx.recordingSession.updateMany({ where: { deviceId, source: "BOARD", purpose: "SAMPLES", closedAt: null }, data: { closedAt: now } });
       const work = await tx.boardWork.create({ data: { deviceId, ...spec, openedById } });
       const sessions: string[] = [];
       for (const speakerId of speakerIds) {
@@ -836,7 +918,7 @@ export class BoardWorkService {
   // The boards a speaker is one of the people of, or has a part on; each gets its work and its voice check list again.
   private async publishWhere(where: { speakerId?: string; speaker?: { code: string } }): Promise<void> {
     const [listing, working] = await Promise.all([
-      this.db.deviceRecorder.findMany({ where, select: { deviceId: true } }),
+      this.db.deviceRecorder.findMany({ where: { ...where, removedAt: null }, select: { deviceId: true } }),
       this.db.recordingSession.findMany({ where: { ...where, source: "BOARD", deviceId: { not: null } }, select: { deviceId: true }, distinct: ["deviceId"] }),
     ]);
     const boards = new Set([...listing.map((one) => one.deviceId), ...working.flatMap((one) => (one.deviceId ? [one.deviceId] : []))]);
@@ -884,15 +966,12 @@ export class BoardWorkService {
   }
 
   // The take a slot has in the work, kept across sends: a person may be recording it when the work goes down again.
-  private async planned(sessionId: string, deviceId: string, slot: Slot): Promise<BoardTake> {
+  private async planned(sessionId: string, deviceId: string, slot: Slot, seconds: number): Promise<BoardTake> {
     const held = await this.db.boardTake.findFirst({
       where: { sessionId, phraseId: slot.phraseId, style: slot.style, take: slot.take, state: "PLANNED" },
       orderBy: { plannedAt: "desc" },
     });
-    return (
-      held ??
-      this.db.boardTake.create({ data: { sessionId, deviceId, phraseId: slot.phraseId, style: slot.style, take: slot.take, seconds: this.seconds } })
-    );
+    return held ?? this.db.boardTake.create({ data: { sessionId, deviceId, phraseId: slot.phraseId, style: slot.style, take: slot.take, seconds } });
   }
 
   private async slotHeld(sessionId: string, slot: Slot): Promise<boolean> {

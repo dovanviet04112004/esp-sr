@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
 import { ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 
 import { ApiErrors } from "../../common/decorators/api-docs.decorator.js";
@@ -18,6 +18,8 @@ import {
   PhraseView,
   UpdatePhraseDto,
 } from "./dto/phrase.dto.js";
+import { PassagesView, SetPassagesDto } from "./dto/passage.dto.js";
+import { PassagesService } from "./passages.service.js";
 import { PhrasesService } from "./phrases.service.js";
 
 const PHRASE_PARAM = { name: "id", description: "Mã câu", example: "4b1c2d3e-5f60-4718-9a2b-3c4d5e6f7a8b" } as const;
@@ -27,7 +29,10 @@ const PHRASE_PARAM = { name: "id", description: "Mã câu", example: "4b1c2d3e-5
 @Roles("ADMIN", "ENGINEER")
 @Controller("phrases")
 export class PhrasesController {
-  constructor(private readonly phrases: PhrasesService) {}
+  constructor(
+    private readonly phrases: PhrasesService,
+    private readonly passages: PassagesService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: "Các câu để thu theo trang: tìm theo chữ và mã lệnh, lọc theo loại, bộ lệnh, còn dùng và câu đánh thức", description: "Câu lệnh tự có ở đây theo các bộ lệnh và loại việc (KẾ HOẠCH §10.7). Mỗi câu kèm số mẫu đã thu và số mẫu được nhận; câu lệnh kèm các bộ có nó, câu WAKE_NEAR kèm câu đánh thức của nó, câu WAKE kèm số câu gần giống đang dùng." })
@@ -52,6 +57,31 @@ export class PhrasesController {
   @ApiOkResponse({ type: PhraseChoicesView, description: "Cây câu để chọn" })
   choices(): Promise<PhraseChoicesView> {
     return this.phrases.choices();
+  }
+
+  @Get("passages")
+  @ApiOperation({
+    summary: "Các đoạn văn người dùng đọc khi đăng ký giọng trên trang board",
+    description: "Theo thứ tự đọc (KẾ HOẠCH §10.18). Lần đầu chúng là bản của contracts/enrol/vi.json.",
+  })
+  @ApiOkResponse({ type: PassagesView, description: "Các đoạn đang dùng và lúc đổi lần cuối" })
+  passagesNow(): Promise<PassagesView> {
+    return this.passages.current();
+  }
+
+  @Put("passages")
+  @AuditedInService()
+  @ApiOperation({
+    summary: "Đổi các đoạn văn đăng ký giọng",
+    description:
+      "Mỗi đoạn là một câu loại PASSAGE: đoạn giữ nguyên chữ giữ câu và mẫu của nó, đoạn bỏ đi thì tắt và giữ mẫu. api gửi các đoạn mới " +
+      "xuống mọi board (down/enrol, giữ lại), board có thẻ ghi chúng ra thẻ, không cần nạp firmware (KẾ HOẠCH §10.18). Một dòng kiểm " +
+      "toán phrase.passages.",
+  })
+  @ApiOkResponse({ type: PassagesView, description: "Các đoạn sau khi đổi" })
+  @ApiErrors(HttpStatus.BAD_REQUEST)
+  setPassages(@Body() body: SetPassagesDto, @CurrentViewer() viewer: Viewer): Promise<PassagesView> {
+    return this.passages.replace(body.texts, viewer);
   }
 
   @Post()

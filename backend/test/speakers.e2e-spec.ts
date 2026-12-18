@@ -152,7 +152,7 @@ describe("a board's voice check list on down/speakers (e2e)", () => {
     assert.equal(renamed.status, 200, renamed.text);
     assert.deepEqual(lists(boards.held).at(-1)?.speakers, [{ id: lan.code, name: "Lan Anh" }], "the one left out is dropped");
     assert.equal((await db.speaker.findUniqueOrThrow({ where: { id: lan.id } })).name, "Lan Anh", "a rename is the person's");
-    assert.equal(await db.deviceRecorder.count({ where: { deviceId: boards.held, speakerId: minh.id } }), 0, "a removal takes them off the board's people");
+    assert.equal(await db.deviceRecorder.count({ where: { deviceId: boards.held, speakerId: minh.id, removedAt: null } }), 0, "a removal takes them off the board's people");
     const kept = await db.deviceRecorder.count({ where: { deviceId: boards.held, speakerId: unheard } });
     assert.equal(kept, 1, "someone off the voice list stays a person of the board");
     const before = lists(boards.held).length;

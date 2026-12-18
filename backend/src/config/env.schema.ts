@@ -71,6 +71,13 @@ export const envSchema = z
     ALIGN_URL: z.preprocess((held) => held || undefined, z.string().url().optional()),
     // How long one alignment may take; the aligner reads the whole recording, ~15 s for a 30 s note on a laptop CPU.
     ALIGN_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(3600).default(180),
+    // The speaker service (KEHOACH 10.18); unset, no voiceprint is made and notes are told no speaker.
+    SPEAKER_URL: z.preprocess((held) => held || undefined, z.string().url().optional()),
+    // How long one recording may take the speaker service; a 30 s note takes about 1.2 s on a laptop CPU.
+    SPEAKER_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(3600).default(120),
+    // A note's best cosine to a voiceprint of its board's people from this up names that person (KEHOACH 10.18); it stands
+    // until it is measured on long speech (measurements/speaker.md 8).
+    NOTE_SPEAKER_MIN_SCORE: z.coerce.number().min(-1).max(1).default(0.5),
     // The voice container's token (KEHOACH 10.17); unset, its routes answer VOICE_WORKER_OFF and new lines wait unspoken.
     VOICE_WORKER_TOKEN: z.preprocess((held) => held || undefined, z.string().min(32).optional()),
     // A sample longer than this is refused on upload: a phrase is said in a few seconds (KEHOACH 10.7).

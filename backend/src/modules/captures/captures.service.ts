@@ -34,14 +34,21 @@ import type {
 
 export type CaptureFile = "image" | "note";
 
-type Entry = Pick<JournalEntry, "id" | "name" | "boot" | "activityId" | "assignedById" | "state" | "rule"> & { captures: Capture[] };
-type Held = Capture & {
+type Voiced = Capture & { noteSpeakers: { speakerId: string | null; score: number | null; speaker: { code: string; name: string | null } | null }[] };
+type Entry = Pick<JournalEntry, "id" | "name" | "boot" | "activityId" | "assignedById" | "state" | "rule"> & { captures: Voiced[] };
+type Held = Voiced & {
   device: Pick<Device, "deviceId" | "name">;
   detections: Detection[];
   entry: Entry | null;
 };
 
+// The newest score of a note, of whichever model the speaker service ran last (KEHOACH 10.18).
+const VOICED = {
+  noteSpeakers: { orderBy: { scoredAt: "desc" }, take: 1, select: { speakerId: true, score: true, speaker: { select: { code: true, name: true } } } },
+} as const satisfies Prisma.CaptureInclude;
+
 const HELD = {
+  ...VOICED,
   device: { select: { deviceId: true, name: true } },
   detections: { orderBy: [{ scorePermille: "desc" }, { id: "asc" }] },
   entry: {
@@ -53,7 +60,7 @@ const HELD = {
       assignedById: true,
       state: true,
       rule: true,
-      captures: { orderBy: [{ listedAt: "asc" }, { uptimeMs: "asc" }] },
+      captures: { orderBy: [{ listedAt: "asc" }, { uptimeMs: "asc" }], include: VOICED },
     },
   },
 } as const satisfies Prisma.CaptureInclude;
@@ -489,7 +496,7 @@ export class CapturesService {
   }
 
   // The note said for the same entry goes with each of its pictures, as the note of "ghi nhật ký" goes with its one.
-  private spokenFor(row: Held): Capture {
+  private spokenFor(row: Held): Voiced {
     return row.noteBytes > 0 ? row : (row.entry?.captures.filter((one) => one.noteBytes > 0).at(-1) ?? row);
   }
 
@@ -549,6 +556,9 @@ export class CapturesService {
       noteComing: note.noteBytes > 0 && note.noteKey === null,
       noteMs: note.noteMs,
       noteText: note.noteText,
+      noteSpeaker: note.noteSpeakers[0]
+        ? { code: note.noteSpeakers[0].speaker?.code ?? null, name: note.noteSpeakers[0].speaker?.name ?? null, score: note.noteSpeakers[0].score }
+        : null,
       noteId: note.id,
       width: row.width,
       height: row.height,

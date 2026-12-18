@@ -155,6 +155,10 @@ services:
       ASR_URL: ${ASR_URL:-http://asr:8000}
       # The align service beside it: while it is down words keep the asr service's times and a correction is refused.
       ALIGN_URL: ${ALIGN_URL:-http://align:8000}
+      # The speaker service beside them: who spoke a note, and the voiceprints of enrolment passages (KEHOACH 10.18).
+      SPEAKER_URL: ${SPEAKER_URL:-http://speaker:8000}
+      SPEAKER_TIMEOUT_SECONDS: ${SPEAKER_TIMEOUT_SECONDS:-120}
+      NOTE_SPEAKER_MIN_SCORE: ${NOTE_SPEAKER_MIN_SCORE:-0.5}
       # The voice container's token; empty turns its routes off (KEHOACH 10.17).
       VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-}
       # What a recording session asks of each phrase, and the CER bounds a sample is ranked by (KEHOACH 10.7, 10.8).

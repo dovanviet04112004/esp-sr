@@ -35,7 +35,8 @@ export type DownTopic =
   | "sample_plan"
   | "sample_result"
   | "ticket"
-  | "activities";
+  | "activities"
+  | "enrol";
 
 function isBoardTopic(id: string): id is BoardTopic {
   return id in BOARD_EVENT;

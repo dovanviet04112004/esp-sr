@@ -540,6 +540,7 @@ model Capture {
   device          Device        @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
   entry           JournalEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
   detections      Detection[]
+  noteSpeakers    NoteSpeaker[]
 
   @@unique([deviceId, boot, captureSeq, uptimeMs])
   @@index([listedAt, id])
@@ -801,6 +802,8 @@ enum PhraseKind {
   WAKE
   WAKE_NEAR
   COMMAND
+  /// A passage a person reads to enrol their voice on their board's page (KEHOACH 10.18)
+  PASSAGE
 }
 
 /// A sentence a speaker is asked to read; one with samples is switched off, never deleted, so they keep their label.
@@ -812,6 +815,8 @@ model Phrase {
   commandId    String?
   /// The WAKE phrase a WAKE_NEAR phrase sounds like; WAKE_NEAR alone has one, as a database check holds
   wakeId       String?
+  /// A PASSAGE's place in reading order, from 1; PASSAGE alone has one, as a database check holds (KEHOACH 10.18)
+  position     Int?
   active       Boolean       @default(true)
   createdById  String?
   createdAt    DateTime      @default(now())
@@ -844,24 +849,32 @@ enum SpeakerGender {
 
 /// A person who reads samples; files carry only the code, never the name (KEHOACH 1.4).
 model Speaker {
-  id          String             @id @default(uuid())
+  id           String             @id @default(uuid())
   /// spk_NNN, given in order from Speaker_code_seq and never given again
-  code        String             @unique
+  code         String             @unique
   /// Null once the voice is erased on request
-  name        String?
-  gender      SpeakerGender?
-  region      SpeakerRegion?
-  birthYear   Int?
-  note        String?
-  erasedAt    DateTime?
-  createdById String?
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-  createdBy   User?              @relation("SpeakersMade", fields: [createdById], references: [id], onDelete: SetNull)
-  consents    Consent[]
-  sessions    RecordingSession[]
-  samples     Sample[]
-  boards      DeviceRecorder[]
+  name         String?
+  gender       SpeakerGender?
+  region       SpeakerRegion?
+  birthYear    Int?
+  note         String?
+  erasedAt     DateTime?
+  /// The person this one is again, added back after they left a board; the speaker split keeps both on one side (KEHOACH 10.18)
+  formerId     String?
+  createdById  String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  createdBy    User?              @relation("SpeakersMade", fields: [createdById], references: [id], onDelete: SetNull)
+  former       Speaker?           @relation("SpeakerAgain", fields: [formerId], references: [id], onDelete: SetNull)
+  later        Speaker[]          @relation("SpeakerAgain")
+  consents     Consent[]
+  sessions     RecordingSession[]
+  samples      Sample[]
+  boards       DeviceRecorder[]
+  voiceprints  Voiceprint[]
+  noteSpeakers NoteSpeaker[]
+
+  @@index([formerId])
 }
 
 /// What a consent lets the recordings serve (KEHOACH 1.4): learning, testing, telling speakers apart.
@@ -893,17 +906,20 @@ enum RecordingSource {
   BOARD
 }
 
-/// A person recorded on a board (KEHOACH 10.7): a board has one owner and many recorders; a hand-over clears the list.
+/// A person of a board (KEHOACH 10.7): a board has one owner and many people; removal and a hand-over keep the row with
+/// removedAt, so the web shows who stopped using the board (KEHOACH 10.18).
 model DeviceRecorder {
   deviceId  String
   speakerId String
   addedById String?
-  addedAt   DateTime @default(now())
-  device    Device   @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
-  speaker   Speaker  @relation(fields: [speakerId], references: [id], onDelete: Cascade)
+  addedAt   DateTime  @default(now())
+  removedAt DateTime?
+  device    Device    @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  speaker   Speaker   @relation(fields: [speakerId], references: [id], onDelete: Cascade)
 
   @@id([deviceId, speakerId])
   @@index([speakerId])
+  @@index([deviceId, removedAt])
 }
 
 /// A slot of a session sent down in its board's sample_plan (KEHOACH 10.7); its id is the takeId the board brings back.
@@ -970,11 +986,18 @@ model BoardWork {
   @@index([closedAt, openedAt])
 }
 
+/// What a session records for: a board's recording work, or a person's voice enrolment (KEHOACH 10.18).
+enum SessionPurpose {
+  SAMPLES
+  ENROL
+}
+
 /// One recording session: its phrases in order, the styles and takes it asks of each (KEHOACH 10.7).
 model RecordingSession {
   id         String          @id @default(uuid())
   speakerId  String
   source     RecordingSource
+  purpose    SessionPurpose  @default(SAMPLES)
   deviceId   String?
   /// The board work this session is one person's part of
   workId     String?
@@ -1053,6 +1076,41 @@ model Sample {
   @@index([speakerId])
   @@index([phraseId])
   @@index([sessionId])
+}
+
+/// A person's voiceprint on the server path (KEHOACH 10.18): the unit sum of the embeddings of their enrolment passages, one
+/// a person and model; model is the name the speaker service gives its extractor.
+model Voiceprint {
+  id        String   @id @default(uuid())
+  speakerId String
+  model     String
+  /// float32 little-endian, unit length
+  vector    Bytes
+  dims      Int
+  speechMs  Int
+  sampleIds String[]
+  sessionId String?
+  createdAt DateTime @default(now())
+  speaker   Speaker  @relation(fields: [speakerId], references: [id], onDelete: Cascade)
+
+  @@unique([speakerId, model])
+}
+
+/// Who spoke a journal note (KEHOACH 10.18): its embedding by one model, the person of its board named when the best
+/// cosine reaches the api's threshold, else null; score is that best cosine.
+model NoteSpeaker {
+  captureId String
+  model     String
+  /// float32 little-endian, unit length
+  vector    Bytes
+  speakerId String?
+  score     Float?
+  scoredAt  DateTime @default(now())
+  capture   Capture  @relation(fields: [captureId], references: [id], onDelete: Cascade)
+  speaker   Speaker? @relation(fields: [speakerId], references: [id], onDelete: SetNull)
+
+  @@id([captureId, model])
+  @@index([speakerId])
 }
 
 /// The side of a dataset's split a speaker and every recording of theirs sit on (KEHOACH 1.3, 10.9).

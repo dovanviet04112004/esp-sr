@@ -41,7 +41,7 @@ export class PhrasesService implements OnApplicationBootstrap {
   async list(query: ListPhrasesDto): Promise<Page<PhraseView>> {
     const term = query.search?.trim();
     const where: Prisma.PhraseWhereInput = {
-      ...(query.kind ? { kind: query.kind } : {}),
+      kind: query.kind ?? { not: "PASSAGE" },
       ...(query.active === undefined ? {} : { active: query.active }),
       ...(query.wakeId ? { wakeId: query.wakeId } : {}),
       AND: [...(term ? [{ id: { in: await this.matching(term) } }] : []), ...(query.setId ? [{ id: { in: await this.inSet(query.setId) } }] : [])],
@@ -107,6 +107,10 @@ export class PhrasesService implements OnApplicationBootstrap {
     if (!before) {
       throw new NotFoundException("PHRASE_NOT_FOUND");
     }
+    // The passages change together, in their order, through PUT /phrases/passages (KEHOACH 10.18).
+    if (before.kind === "PASSAGE") {
+      throw new ConflictException("PHRASE_IS_PASSAGE");
+    }
     if (body.text !== undefined && body.text !== before.text && before._count.samples > 0) {
       throw new ConflictException("PHRASE_HAS_SAMPLES");
     }
@@ -134,6 +138,9 @@ export class PhrasesService implements OnApplicationBootstrap {
     const phrase = await this.db.phrase.findUnique({ where: { id }, include: HELD });
     if (!phrase) {
       throw new NotFoundException("PHRASE_NOT_FOUND");
+    }
+    if (phrase.kind === "PASSAGE") {
+      throw new ConflictException("PHRASE_IS_PASSAGE");
     }
     if (phrase._count.samples > 0) {
       throw new ConflictException("PHRASE_HAS_SAMPLES");

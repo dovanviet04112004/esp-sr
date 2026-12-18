@@ -331,7 +331,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.ok(plan);
     assert.deepEqual(
       plan.people,
-      [{ code: lan.code, name: `Lan ${run}`, gender: "FEMALE", region: "NAM", birthYear: 1990 }],
+      [{ code: lan.code, name: `Lan ${run}`, gender: "FEMALE", region: "NAM", birthYear: 1990, voiceprint: false }],
       "the page picks a person, never asks again",
     );
     const styles = plan.items.map((one) => one.style);
@@ -598,11 +598,18 @@ describe("recording work given to boards and done on their own page (e2e)", () =
 
     const removed = await person(board, { op: "REMOVE", code: done.code });
     assert.deepEqual(removed, { op: "REMOVE", state: "REMOVED", code: done.code });
-    assert.equal(await db.deviceRecorder.count({ where: { deviceId: board, speakerId: done.id } }), 0);
+    assert.equal(await db.deviceRecorder.count({ where: { deviceId: board, speakerId: done.id, removedAt: null } }), 0);
+    assert.equal(await db.deviceRecorder.count({ where: { deviceId: board, speakerId: done.id, removedAt: { not: null } } }), 1, "kept as having left the board");
     assert.ok(!plans().at(-1)?.people.some((one) => one.code === done.code), "off the page's people");
     assert.ok(!rosters(board).at(-1)?.speakers.some((one) => one.id === done.code), "and off its voice check list");
     assert.equal(await db.consent.count({ where: { speakerId: done.id, revokedAt: null } }) > 0, true, "their consent and samples stay");
     assert.deepEqual(await person(board, { op: "REMOVE", code: done.code }), { op: "REMOVE", state: "NOT_FOUND" });
+    const left = ((await listed("engineer")).body as Listed & { left: { speaker: { code: string } }[] }).left;
+    assert.ok(left.some((one) => one.speaker.code === done.code), "the board's card shows them as having left");
+    const returned = await add(board, { name: done.name, gender: done.gender, region: done.region });
+    assert.equal(returned.state, "ADDED");
+    assert.notEqual(returned.code, done.code, "added again after leaving, a new person who enrols from the start");
+    assert.equal((await db.speaker.findUniqueOrThrow({ where: { code: returned.code } })).formerId, done.id, "linked to who they were");
 
     const closed = await as("engineer").post(`/api/recording/work/${now.work.id}/close`);
     assert.equal(closed.status, 200, closed.text);

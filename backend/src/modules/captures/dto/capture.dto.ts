@@ -226,6 +226,21 @@ export class CaptureDeviceView {
   name!: string | null;
 }
 
+export class NoteSpeakerView {
+  @ApiPropertyOptional({ nullable: true, description: "Mã người được gọi tên; null là Không rõ: không người nào của board đủ gần", example: "spk_012" })
+  code!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên người ấy; null khi Không rõ hay giọng đã bị xoá", example: "Lan" })
+  name!: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: "Cosine cao nhất với dấu giọng của người dùng board, -1 tới 1; null khi board chưa ai có dấu giọng",
+    example: 0.71,
+  })
+  score!: number | null;
+}
+
 export class CaptureView {
   @ApiProperty({ format: "uuid", description: "Mã lần chụp", example: "0b8f1c3e-7d2a-4f6b-9a1e-3c5d7e9f1a2b" })
   id!: string;
@@ -292,6 +307,13 @@ export class CaptureView {
 
   @ApiPropertyOptional({ nullable: true, description: "Chữ của lời ghi chú; null khi service asr chưa nghe nó", example: null })
   noteText!: string | null;
+
+  @ApiPropertyOptional({
+    type: () => NoteSpeakerView,
+    nullable: true,
+    description: "Người nói của lời ghi chú (KẾ HOẠCH §10.18); null khi chưa chấm, chưa có lời ghi chú, hay service speaker tắt",
+  })
+  noteSpeaker!: NoteSpeakerView | null;
 
   @ApiProperty({
     format: "uuid",

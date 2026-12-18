@@ -5,6 +5,7 @@ import { Prisma, type Consent, type ConsentPurpose, type Speaker, type SpeakerGe
 
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
+import { SpeakerClient } from "../../common/speaker.client.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import type { Env } from "../../config/env.schema.js";
 import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
@@ -90,6 +91,7 @@ export class RegistryService {
     private readonly minio: MinioService,
     private readonly audit: AuditService,
     private readonly bus: EventEmitter2,
+    private readonly speakerClient: SpeakerClient,
     config: ConfigService<Env, true>,
   ) {
     this.zone = config.get("APP_TIMEZONE", { infer: true });
@@ -142,9 +144,17 @@ export class RegistryService {
       throw new NotFoundException("SPEAKER_NOT_FOUND");
     }
     const [row] = await this.rows([speaker]);
-    const [consents, byStatus] = await Promise.all([
+    const [consents, byStatus, voiceprints, boards, former, model] = await Promise.all([
       this.db.consent.findMany({ where: { speakerId: id }, orderBy: [{ signedOn: "desc" }, { createdAt: "desc" }], include: { recordedBy: { select: { name: true } } } }),
       this.db.sample.groupBy({ by: ["status"], where: { speakerId: id }, _count: { _all: true } }),
+      this.db.voiceprint.findMany({ where: { speakerId: id }, orderBy: { createdAt: "desc" }, select: { model: true, speechMs: true, createdAt: true } }),
+      this.db.deviceRecorder.findMany({
+        where: { speakerId: id },
+        orderBy: [{ removedAt: { sort: "desc", nulls: "first" } }, { addedAt: "desc" }],
+        select: { deviceId: true, addedAt: true, removedAt: true, device: { select: { name: true } } },
+      }),
+      speaker.formerId ? this.db.speaker.findUnique({ where: { id: speaker.formerId }, select: { code: true } }) : null,
+      this.speakerClient.model(),
     ]);
     const count = (status: "REVIEW" | "REJECTED") => byStatus.find((one) => one.status === status)?._count._all ?? 0;
     const day = today(this.zone);
@@ -155,6 +165,14 @@ export class RegistryService {
       review: count("REVIEW"),
       rejected: count("REJECTED"),
       createdAt: speaker.createdAt.toISOString(),
+      voiceprints: voiceprints.map((one) => ({ ...one, createdAt: one.createdAt.toISOString(), current: one.model === model })),
+      boards: boards.map((one) => ({
+        deviceId: one.deviceId,
+        name: one.device.name,
+        addedAt: one.addedAt.toISOString(),
+        removedAt: one.removedAt?.toISOString() ?? null,
+      })),
+      formerCode: former?.code ?? null,
     };
   }
 
@@ -244,9 +262,9 @@ export class RegistryService {
 
   /** Put somebody the owner added on a board's page in the registry, with the consent they ticked there; the owner is who
    *  recorded it (KEHOACH 10.7). */
-  async signUp(tx: Prisma.TransactionClient, fields: SignUp, recordedById: string): Promise<Speaker> {
+  async signUp(tx: Prisma.TransactionClient, fields: SignUp, recordedById: string, formerId: string | null = null): Promise<Speaker> {
     const code = await nextCode(tx);
-    return tx.speaker.create({ data: { code, ...fields, consents: { create: { ...this.boardConsent(), recordedById } } } });
+    return tx.speaker.create({ data: { code, ...fields, formerId, consents: { create: { ...this.boardConsent(), recordedById } } } });
   }
 
   /** The consent ticked again on a board's page by somebody whose last one no longer holds. */

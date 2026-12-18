@@ -95,7 +95,7 @@ export class SpeakersService {
   // An owned board's people the voice check list holds: a code a slot takes, a name, and a SPEAKER_ID consent (KEHOACH 10.6).
   private async voices(deviceId: string): Promise<{ id: string; code: string; name: string }[]> {
     const people = await this.db.deviceRecorder.findMany({
-      where: { deviceId, speaker: { erasedAt: null } },
+      where: { deviceId, removedAt: null, speaker: { erasedAt: null } },
       orderBy: [{ addedAt: "asc" }, { speakerId: "asc" }],
       select: { speaker: { select: { id: true, code: true, name: true } } },
     });
@@ -125,14 +125,15 @@ export class SpeakersService {
     }
     const removed = [...byCode.values()].filter((speaker) => !ids.includes(speaker.code));
     for (const speaker of removed) {
-      await this.db.deviceRecorder.deleteMany({ where: { deviceId, speakerId: speaker.id } });
-      await this.db.recordingSession.updateMany({ where: { deviceId, speakerId: speaker.id, source: "BOARD", closedAt: null }, data: { closedAt: new Date() } });
+      const now = new Date();
+      await this.db.deviceRecorder.updateMany({ where: { deviceId, speakerId: speaker.id, removedAt: null }, data: { removedAt: now } });
+      await this.db.recordingSession.updateMany({ where: { deviceId, speakerId: speaker.id, source: "BOARD", closedAt: null }, data: { closedAt: now } });
     }
     const list = await this.sendPeople(deviceId, body.check);
     await this.bus.emitAsync(PEOPLE_CHANGED, deviceId);
     // A speaker is one person wherever they record: a rename reaches the other boards listing them too.
     const elsewhere = await this.db.deviceRecorder.findMany({
-      where: { speakerId: { in: renamed }, deviceId: { not: deviceId } },
+      where: { speakerId: { in: renamed }, deviceId: { not: deviceId }, removedAt: null },
       select: { deviceId: true },
       distinct: ["deviceId"],
     });

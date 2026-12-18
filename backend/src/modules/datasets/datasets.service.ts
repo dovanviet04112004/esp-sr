@@ -145,10 +145,11 @@ function labelOf(one: Candidate): { textSource: TextSource; text: string; words:
 }
 
 /** Each speaker's role (KEHOACH 10.9): kept from the version before when their consent still allows it, else the first
- *  open role of TEST, VAL, TRAIN their consent allows, in the order of sha256(<name>:<code>). */
+ *  open role of TEST, VAL, TRAIN their consent allows, in the order of sha256(<name>:<code>). The codes of one person, one
+ *  added back after leaving a board linked to who they were, share a role, so one voice never sits on two sides (KEHOACH 10.18). */
 function place(
   name: string,
-  speakers: { id: string; code: string }[],
+  speakers: { id: string; code: string; root: string }[],
   purposes: Map<string, Set<ConsentPurpose>>,
   earlier: Map<string, DatasetRole>,
   shares: { val: number; test: number },
@@ -161,28 +162,34 @@ function place(
   };
   const taken: Record<DatasetRole, number> = { TRAIN: 0, VAL: 0, TEST: 0 };
   const out: Placement[] = [];
-  const fresh: { id: string; code: string }[] = [];
-  for (const one of speakers) {
-    const before = earlier.get(one.code);
-    if (!before) {
-      fresh.push(one);
-      continue;
+  const put = (members: { id: string; code: string }[], role: DatasetRole | null, kept: boolean) => {
+    for (const one of members) {
+      const allowed = role !== null && allows(one.id, role);
+      if (allowed) {
+        taken[role] += 1;
+      }
+      out.push({ speakerId: one.id, code: one.code, role: allowed ? role : null, kept, reason: allowed ? null : kept ? "ROLE_NOT_ALLOWED" : "NO_CONSENT" });
     }
-    const role = allows(one.id, before) ? before : null;
-    if (role) {
-      taken[role] += 1;
+  };
+  const people = new Map<string, { id: string; code: string }[]>();
+  for (const one of [...speakers].sort((a, b) => a.code.localeCompare(b.code))) {
+    people.set(one.root, [...(people.get(one.root) ?? []), one]);
+  }
+  const fresh: { id: string; code: string }[][] = [];
+  for (const members of people.values()) {
+    const before = members.map((one) => earlier.get(one.code)).find((role) => role !== undefined);
+    if (before) {
+      put(members, before, true);
+    } else {
+      fresh.push(members);
     }
-    out.push({ speakerId: one.id, code: one.code, role, kept: true, reason: role ? null : "ROLE_NOT_ALLOWED" });
   }
   const order = (code: string) => createHash("sha256").update(`${name}:${code}`).digest("hex");
-  fresh.sort((a, b) => order(a.code).localeCompare(order(b.code)));
-  for (const one of fresh) {
-    const open = (["TEST", "VAL", "TRAIN"] as DatasetRole[]).find((role) => allows(one.id, role) && taken[role] < quota[role]);
-    const role = open ?? (allows(one.id, "TRAIN") ? "TRAIN" : allows(one.id, "TEST") ? "TEST" : null);
-    if (role) {
-      taken[role] += 1;
-    }
-    out.push({ speakerId: one.id, code: one.code, role, kept: false, reason: role ? null : "NO_CONSENT" });
+  fresh.sort((a, b) => order(a[0].code).localeCompare(order(b[0].code)));
+  for (const members of fresh) {
+    const fits = (role: DatasetRole) => members.some((one) => allows(one.id, role));
+    const open = (["TEST", "VAL", "TRAIN"] as DatasetRole[]).find((role) => fits(role) && taken[role] < quota[role]);
+    put(members, open ?? (fits("TRAIN") ? "TRAIN" : fits("TEST") ? "TEST" : null), false);
   }
   return out.sort((a, b) => a.code.localeCompare(b.code));
 }
@@ -586,7 +593,11 @@ export class DatasetsService {
           )
         : [],
     );
-    const speakers = [...new Map(candidates.map((one) => [one.speakerId, { id: one.speakerId, code: one.code }])).values()];
+    const ids = [...new Set(candidates.map((one) => one.speakerId))];
+    const formers = new Map((await this.db.speaker.findMany({ where: { id: { in: ids } }, select: { id: true, formerId: true } })).map((one) => [one.id, one.formerId]));
+    const speakers = [
+      ...new Map(candidates.map((one) => [one.speakerId, { id: one.speakerId, code: one.code, root: formers.get(one.speakerId) ?? one.speakerId }])).values(),
+    ];
     const purposes = await this.registry.purposesOf(speakers.map((one) => one.id));
     const placements = place(body.name, speakers, purposes, earlier, { val: valShare, test: testShare });
     const roleOf = new Map(placements.map((one) => [one.speakerId, one]));

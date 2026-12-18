@@ -87,7 +87,7 @@ export class SampleCheck implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async check(job: Job<SampleJob>): Promise<void> {
-    const sample = await this.db.sample.findUnique({ where: { id: job.data.sampleId }, include: { phrase: { select: { text: true } } } });
+    const sample = await this.db.sample.findUnique({ where: { id: job.data.sampleId }, include: { phrase: { select: { text: true, kind: true } } } });
     if (!sample || sample.status !== "PENDING") {
       return;
     }
@@ -99,8 +99,16 @@ export class SampleCheck implements OnApplicationBootstrap, OnModuleDestroy {
     if ("refused" in checked) {
       throw new UnrecoverableError(`ASR_REFUSED ${checked.refused}`);
     }
+    // A passage gives a voiceprint the right person's voice, not every word, and a board may show an older passage (KEHOACH 10.18).
+    const passage = sample.phrase.kind === "PASSAGE";
     const status: SampleStatus =
-      checked.heard === "" ? "REJECTED" : checked.cer <= this.acceptCer ? "ACCEPTED" : checked.cer >= this.rejectCer ? "REJECTED" : "REVIEW";
+      checked.heard === ""
+        ? "REJECTED"
+        : passage || checked.cer <= this.acceptCer
+          ? "ACCEPTED"
+          : checked.cer >= this.rejectCer
+            ? "REJECTED"
+            : "REVIEW";
     const reason = status !== "REJECTED" ? null : checked.heard === "" ? "NOTHING_HEARD" : "WRONG_WORDS";
     const transcript = status === "ACCEPTED" ? ((await this.byPhrase(wav, sample.phrase.text)) ?? checked.transcript) : checked.transcript;
     await this.db.sample.update({

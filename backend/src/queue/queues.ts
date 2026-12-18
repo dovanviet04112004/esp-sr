@@ -15,6 +15,8 @@ export const JOB = {
   sweep: "sweep",
   note: "note",
   realign: "realign",
+  voiceprint: "voiceprint",
+  noteSpeaker: "note-speaker",
   check: "check",
   phrase: "phrase",
   retain: "retain",

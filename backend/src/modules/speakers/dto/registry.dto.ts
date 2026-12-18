@@ -197,6 +197,34 @@ export class SpeakerRowView {
   erasedAt!: string | null;
 }
 
+export class SpeakerVoiceprintView {
+  @ApiProperty({ description: "Bộ trích của service speaker đã tính dấu giọng này, kèm 8 ký tự đầu sha256 của checkpoint", example: "redimnet_m@1e0716c2" })
+  model!: string;
+
+  @ApiProperty({ description: "Tổng độ dài các đoạn văn đã đọc, ms", example: 52000 })
+  speechMs!: number;
+
+  @ApiProperty({ format: "date-time", description: "Lúc tính, giờ UTC", example: "2026-12-18T05:00:00.000Z" })
+  createdAt!: string;
+
+  @ApiProperty({ description: "Đây là bộ trích service đang chạy, nên dấu giọng này đang được dùng", example: true })
+  current!: boolean;
+}
+
+export class SpeakerBoardView {
+  @ApiProperty({ description: "Mã board", example: "esp-sr-a1b2" })
+  deviceId!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "Tên board", example: "Vườn sau" })
+  name!: string | null;
+
+  @ApiProperty({ format: "date-time", description: "Lúc vào danh sách người dùng của board, giờ UTC" })
+  addedAt!: string;
+
+  @ApiPropertyOptional({ format: "date-time", nullable: true, description: "Lúc thôi dùng board; null khi vẫn dùng (KẾ HOẠCH §10.18)", example: null })
+  removedAt!: string | null;
+}
+
 export class SpeakerView extends SpeakerRowView {
   @ApiPropertyOptional({ nullable: true, description: "Ghi chú", example: "Giọng trầm, hay đọc nhanh" })
   note!: string | null;
@@ -212,6 +240,15 @@ export class SpeakerView extends SpeakerRowView {
 
   @ApiProperty({ format: "date-time", description: "Lúc thêm vào sổ, giờ UTC", example: "2026-12-05T02:15:00.000Z" })
   createdAt!: string;
+
+  @ApiProperty({ type: [SpeakerVoiceprintView], description: "Dấu giọng máy chủ của người này, mỗi bộ trích một dấu (KẾ HOẠCH §10.18)" })
+  voiceprints!: SpeakerVoiceprintView[];
+
+  @ApiProperty({ type: [SpeakerBoardView], description: "Các board người này là người dùng, đang dùng trước, rồi board đã thôi dùng" })
+  boards!: SpeakerBoardView[];
+
+  @ApiPropertyOptional({ nullable: true, description: "Mã người này trước khi rời board rồi được thêm lại thành người mới (KẾ HOẠCH §10.18)", example: "spk_004" })
+  formerCode!: string | null;
 }
 
 export class SpeakerPageView {
