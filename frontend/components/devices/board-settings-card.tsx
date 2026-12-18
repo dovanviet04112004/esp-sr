@@ -139,7 +139,7 @@ function Volume({ device, disabled }: { device: DeviceDetail; disabled: boolean 
         <SpeakerLowIcon size={18} aria-hidden className="text-kumo-subtle" />
         <input
           type="range"
-          min={kVolumeFloor}
+          min={0}
           max={100}
           step={5}
           value={shown}
@@ -147,7 +147,7 @@ function Volume({ device, disabled }: { device: DeviceDetail; disabled: boolean 
           aria-label={t("volumeTitle")}
           aria-valuetext={`${shown}%`}
           className="h-11 w-full cursor-pointer accent-[var(--color-kumo-brand)] disabled:cursor-not-allowed"
-          onChange={(event) => setDraft(Number(event.target.value))}
+          onChange={(event) => setDraft(Math.max(kVolumeFloor, Number(event.target.value)))}
           onPointerUp={() => draft !== null && save.mutate(draft)}
           onKeyUp={() => draft !== null && save.mutate(draft)}
         />
