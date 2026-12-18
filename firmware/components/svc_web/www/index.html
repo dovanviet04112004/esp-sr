@@ -467,6 +467,7 @@ const CODE = {
   PAGE_TAKEN: "Mỗi lúc chỉ một máy mở được trang của board. Bấm Dùng ở đây để mở lại trên máy này; máy kia sẽ thôi.",
   NO_VOICE_CHECK: "Board này không kiểm giọng lệnh.",
   NO_PASSAGES: "Board chưa có đoạn văn để đọc. Chờ board nối máy chủ rồi mở lại trang này.",
+  NO_HEADSET: "Chưa nối tai nghe: board không nghe, không nói. Nối tai nghe ở Cài đặt › Tai nghe rồi thử lại.",
 };
 // The server refuses an enrolment of a person with no consent to be told apart, or on a board with no command set.
 const ENROL_REFUSED = ["Chưa đăng ký được", "Người này chưa đồng ý cho board nhận ra giọng, hay board chưa có bộ lệnh nào."];
@@ -1271,7 +1272,16 @@ function voiceStatus(one) {
   return chip && server ? "Đã đăng ký" : chip ? "Đã đăng ký trên board" : server ? "Board chưa có giọng" : "Chưa đăng ký";
 }
 
+// A board that hears and speaks through a headset alone does no sound work with none linked (KEHOACH 10.7).
+function soundless() {
+  return Boolean(state && state.headset && !state.headset.devices.some((one) => one.connected));
+}
+
 function openEnrol(code) {
+  if (soundless()) {
+    showAlert("Chưa nối tai nghe", CODE.NO_HEADSET);
+    return;
+  }
   enrolCode = code;
   enrolStep = "ready";
   enrolTexts = [];
@@ -1382,6 +1392,10 @@ function renderCommands() {
     renderEnrol();
     return;
   }
+  if (soundless()) {
+    renderSoundless("Đăng ký đã dừng. Nối lại tai nghe ở Cài đặt › Tai nghe, rồi bấm Đọc lại phần lệnh.");
+    return;
+  }
   const records = Boolean(state.enrol && state.enrol.records);
   const checks = Boolean(state.enrol && state.enrol.checks);
   const items = enrolItems("COMMAND");
@@ -1408,7 +1422,7 @@ function renderCommands() {
     renderEnrol();
     return;
   } else if (ended) {
-    $("enrolSay").textContent = "Hết giờ";
+    $("enrolSay").textContent = "Đăng ký đã dừng";
     $("enrolHint").textContent = "Board chưa giữ đủ lệnh. Bấm Đọc lại phần lệnh, rồi nói lần lượt các lệnh dưới đây.";
     show("enrolAgain", true);
   } else {
@@ -1437,6 +1451,10 @@ function renderPassages() {
   if (!enrolPassages) void fetchPassages();
   const text = enrolPassages && enrolPassages[item.part - 1];
   $("enrolStepTitle").textContent = "Bước 2 · Đọc đoạn văn";
+  if (soundless()) {
+    renderSoundless("Nối lại tai nghe ở Cài đặt › Tai nghe rồi bấm Thu để đọc đoạn " + item.part + ".");
+    return;
+  }
   $("enrolCount").textContent = "Đoạn " + item.part + (enrolPassages ? "/" + enrolPassages.length : "");
   $("enrolSay").textContent = "";
   for (const id of ["enrolAgain", "enrolListPart"]) show(id, false);
@@ -1458,6 +1476,13 @@ function renderPassages() {
     $("enrolHint").textContent = "Bấm Thu, nghe board kêu hai tiếng rồi đọc to, rõ đoạn trên.";
   }
   button.dataset.take = running ? "" : item.takeId;
+}
+
+function renderSoundless(hint) {
+  $("enrolCount").textContent = "";
+  $("enrolSay").textContent = "Mất tai nghe";
+  $("enrolHint").textContent = hint;
+  for (const id of ["enrolPassage", "enrolRecord", "enrolAgain", "enrolClock", "enrolListPart"]) show(id, false);
 }
 
 function renderEnrolDone(one) {

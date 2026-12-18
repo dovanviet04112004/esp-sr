@@ -79,6 +79,7 @@ typedef struct {
     bool take_enrols;  // an enrolment command: ends once the chip holds one
     uint8_t take_held; // the chip's held commands as the take began
     char enrol_code[sizeof(((recorder_ask_t *)NULL)->code)]; // the page's chip enrolment
+    bool enrol_cut;                                          // a lost headset cancelled it, once
     app_sample_done_t done;
     bool has_done;
     char token[TOKEN_HEX + 1]; // the one session; empty when none
@@ -125,6 +126,7 @@ static net_wifi_state_t s_wifi_shown;  // trang_task only: the link the page las
 static net_wifi_network_t *s_networks; // PSRAM, trang_task only
 static app_speaker_state_t *s_roster;  // PSRAM, under m_web: q_roster as last peeked
 static app_speaker_request_t *s_ask;   // PSRAM, httpd only: the page's enrolment request
+static app_speaker_request_t *s_cut;   // PSRAM, trang_task only: the cancel a lost headset sends
 static int64_t s_pushed_us;
 
 static bool lock(void)
@@ -283,8 +285,18 @@ static uint8_t chip_held(void)
                : 0;
 }
 
+// A board that hears and speaks through a headset alone has no sound with none linked (KEHOACH 10.7).
+static bool soundless(void)
+{
+    for (uint8_t i = 0; s->has_headset && i < s->headset.count; i++) {
+        if (s->headset.devices[i].connected) { return false; }
+    }
+    return s->has_headset;
+}
+
 static const char *start_take(const char *take_id)
 {
+    if (soundless()) { return "NO_HEADSET"; }
     const sample_plan_items_item_t *item = find_item(take_id);
     if (s_cfg.vision == NULL || item == NULL) { return "TAKE_UNKNOWN"; }
     if (s->take_id[0] != '\0') { return "VISION_BUSY"; }
@@ -537,6 +549,7 @@ static const char *act(int fd, const web_action_t *action)
     const bool open = open_to_all(action);
     if (!lock()) { return "BOARD_BUSY"; }
     const bool own = fd == s->ws_fd;
+    const bool mute = soundless();
     const bool take = action->op == WEB_ACTION_OP_RECORD || action->op == WEB_ACTION_OP_STOP;
     const char *code = !own                                 ? "BOARD_BUSY"
                        : action->op == WEB_ACTION_OP_RECORD ? start_take(action->take_id)
@@ -553,9 +566,9 @@ static const char *act(int fd, const web_action_t *action)
     case WEB_ACTION_OP_CLAIM: return ask_claim(now);
     case WEB_ACTION_OP_PERSON_ADD:
     case WEB_ACTION_OP_PERSON_EDIT:
-    case WEB_ACTION_OP_PERSON_REMOVE:
-    case WEB_ACTION_OP_ENROL: return ask_person(action, now);
-    case WEB_ACTION_OP_ENROL_START:
+    case WEB_ACTION_OP_PERSON_REMOVE: return ask_person(action, now);
+    case WEB_ACTION_OP_ENROL: return mute ? "NO_HEADSET" : ask_person(action, now);
+    case WEB_ACTION_OP_ENROL_START: return mute ? "NO_HEADSET" : ask_enrol(action);
     case WEB_ACTION_OP_ENROL_CANCEL: return ask_enrol(action);
     case WEB_ACTION_OP_SET: return ask_setting(action, &bounds);
     default: return ask_headset(action);
@@ -661,10 +674,11 @@ esp_err_t svc_web_init(const svc_web_config_t *cfg)
     s_frame = heap_caps_malloc(FRAME_BYTES, MALLOC_CAP_SPIRAM);
     s_json_area = heap_caps_malloc(JSON_AREA_BYTES, MALLOC_CAP_SPIRAM);
     s_networks = heap_caps_malloc(NET_WIFI_NETWORKS_MAX * sizeof(*s_networks), MALLOC_CAP_SPIRAM);
-    s_roster = heap_caps_malloc(sizeof(*s_roster), MALLOC_CAP_SPIRAM);
+    s_roster = heap_caps_calloc(1, sizeof(*s_roster), MALLOC_CAP_SPIRAM);
     s_ask = heap_caps_malloc(sizeof(*s_ask), MALLOC_CAP_SPIRAM);
+    s_cut = heap_caps_malloc(sizeof(*s_cut), MALLOC_CAP_SPIRAM);
     if (s == NULL || s_offer_in == NULL || s_state == NULL || s_frame == NULL || s_json_area == NULL ||
-        s_networks == NULL || s_roster == NULL || s_ask == NULL) {
+        s_networks == NULL || s_roster == NULL || s_ask == NULL || s_cut == NULL) {
         return ESP_ERR_NO_MEM;
     }
     s->pin = cfg->pin;
@@ -853,6 +867,20 @@ static void follow_enrol(void)
         s->take_enrols = false;
         if (stop_take() == NULL) { ESP_LOGI(TAG, "take %s ends: the chip held its command", s->take_id); }
     }
+}
+
+// A lost headset ends the page's sound work: the take stops as on Dừng, the chip's enrolment is cancelled.
+static void follow_sound(void)
+{
+    const bool enrolling = s->enrol_code[0] != '\0' && strcmp(s_roster->enrolling, s->enrol_code) == 0;
+    if (!enrolling) { s->enrol_cut = false; }
+    if (!soundless()) { return; }
+    if (s->take_id[0] != '\0' && !s->stop_asked) { (void)stop_take(); }
+    if (!enrolling || s->enrol_cut || s_cfg.speakers == NULL) { return; }
+    memset(s_cut, 0, sizeof(*s_cut));
+    s_cut->op = APP_SPEAKER_ENROL_CANCEL;
+    s->enrol_cut = xQueueSend(s_cfg.speakers, s_cut, 0) == pdTRUE;
+    ESP_LOGI(TAG, "headset lost: enrolment of %s cancelled", s->enrol_code);
 }
 
 static bool wifi_moved(void)
@@ -1137,6 +1165,7 @@ void svc_web_step(void)
     if (answered) { take_person(&answer, now); }
     follow_take(now);
     follow_enrol();
+    follow_sound();
     follow_claim(now);
     follow_person(now);
     if (wifi_moved()) { s->dirty = true; }
