@@ -480,12 +480,76 @@ def service_speaker(tts: dict, cache: Path) -> tuple[Path, str, int]:
     return folder, f"{name}@{meta['checkpoint_sha256'][:8]}", int(pin["threads"])
 
 
+# The server path (KEHOACH 10.18): a voiceprint of three passages this long, notes between NOTE_S and NOTE_MAX_S.
+PASSAGE_S, PASSAGES, NOTE_S, NOTE_MAX_S = 15.0, 3, 10.0, 30.0
+
+
+def joined(clips: list[np.ndarray], least_s: float, most_s: float) -> list[np.ndarray]:
+    """Clips joined in order into pieces of at least least_s, each cut at most_s; a short rest is dropped."""
+    pieces, held = [], []
+    for clip in clips:
+        held.append(clip)
+        if sum(len(one) for one in held) >= least_s * grid.SAMPLE_RATE_HZ:
+            pieces.append(np.concatenate(held)[: int(most_s * grid.SAMPLE_RATE_HZ)])
+            held = []
+    return pieces
+
+
+def passages_and_notes(clips: list[np.ndarray]) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """A speaker's utterances in order: the first joined into PASSAGES passages, the rest into notes."""
+    passages, held, at = [], [], 0
+    while at < len(clips) and len(passages) < PASSAGES:
+        held.append(clips[at])
+        at += 1
+        if sum(len(one) for one in held) >= PASSAGE_S * grid.SAMPLE_RATE_HZ:
+            passages.append(np.concatenate(held)[: int(NOTE_MAX_S * grid.SAMPLE_RATE_HZ)])
+            held = []
+    return passages, joined(clips[at:], NOTE_S, NOTE_MAX_S)
+
+
+def notes_survey(cfg: dict, paths: dict) -> dict:
+    """The speaker service's extractor on long speech, as notes meet it: per VIVOS test speaker a voiceprint, the unit
+    sum of three passages of their utterances, and the rest of theirs as notes of ten seconds, each scored against their
+    own voiceprint and every other speaker's. No board: these figures bound what notes through a board reach."""
+    name = load_yaml(TTS_CONFIG)["speaker_service"]["extractor"]
+    by_speaker: dict[str, list[np.ndarray]] = defaultdict(list)
+    for w in language_windows(cfg, paths):
+        by_speaker[w.spk].append(w.samples)
+    windows: list[np.ndarray] = []
+    owners: list[tuple[str, bool]] = []
+    for spk, clips in by_speaker.items():
+        passages, notes = passages_and_notes(clips)
+        if len(passages) == PASSAGES and notes:
+            windows += passages + notes
+            owners += [(spk, True)] * len(passages) + [(spk, False)] * len(notes)
+    e = unit(refs.embed(name, cfg["extractors"][name], windows, paths["cache"], paths["cache"] / "spk_ref" / "work"))
+    prints = {
+        spk: unit(np.sum([e[i] for i, (who, read) in enumerate(owners) if who == spk and read], axis=0))
+        for spk, _ in owners
+    }
+    notes = [(who, e[i]) for i, (who, read) in enumerate(owners) if not read]
+    target = np.array([float(vec @ prints[who]) for who, vec in notes])
+    nontarget = np.array([float(vec @ voice) for who, vec in notes for other, voice in prints.items() if other != who])
+    figures: dict = {"speakers": len(prints), "notes": len(notes), "eer": eer(target, nontarget)}
+    for passing in (0.01, 0.001):
+        bar = threshold_at(nontarget, passing)
+        figures[f"threshold_at_{passing}"] = round(bar, 4)
+        figures[f"notes_kept_at_{passing}"] = round(float(np.mean(target > bar)), 4)
+    figures["target_min"] = round(float(target.min()), 4)
+    figures["nontarget_max"] = round(float(nontarget.max()), 4)
+    return figures
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--workers", type=int, default=8, help="processes simulating the impostors' sessions")
     parser.add_argument("--onnx", action="store_true", help="write the speaker service's extractor as ONNX and stop")
+    parser.add_argument("--notes", action="store_true", help="score long notes against passage voiceprints and stop")
     args = parser.parse_args(argv)
     cfg, paths = load_yaml(CONFIG), data_paths()
+    if args.notes:
+        print(yaml.safe_dump(notes_survey(cfg, paths), sort_keys=False))
+        return 0
     if args.onnx:
         export_onnx(cfg, paths)
         print(service_speaker(load_yaml(TTS_CONFIG), paths["cache"])[1])

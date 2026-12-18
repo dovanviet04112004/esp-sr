@@ -241,6 +241,10 @@ eval-pitch: ## Measure the pitch mirror against Kaldi itself on VIVOS test, on t
 eval-speaker: ## EER of the pretrained extractors, and the owner's windows kept at 1% of impostors passing
 	$(ML) --extra train python -m srpipe.scenes.speaker
 
+.PHONY: eval-speaker-notes
+eval-speaker-notes: ## Long notes against passage voiceprints on VIVOS test, the server path's threshold (KEHOACH 10.18)
+	$(ML) --extra train python -m srpipe.scenes.speaker --notes
+
 .PHONY: speaker-onnx
 # The extractor of tts.yaml speaker_service as ONNX under the data root's cache, written only once its embedding
 # matches torch on VIVOS test speech; make speech-up puts it in the speaker image (KEHOACH 10.18).
