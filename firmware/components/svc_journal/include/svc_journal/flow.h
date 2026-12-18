@@ -63,7 +63,9 @@ typedef struct {
     uint8_t shorts;    // of those, the ones that fell short
     bool told_skip;    // this action's way out has been said
     bool stopping;     // "dừng lại" came while the camera worked
+    bool expired;      // its limit passed while the camera or a note worked
     bool captured;     // a capture of this entry exists
+    uint32_t began_ms; // when the entry began
     uint32_t since_ms; // when the state began or a word last came
     uint32_t reminded; // reminders since then
 } svc_journal_flow_t;
@@ -116,11 +118,12 @@ void svc_journal_flow_failed(svc_journal_flow_t *f, uint32_t now_ms, svc_journal
  */
 void svc_journal_flow_noted(svc_journal_flow_t *f, bool kept, uint32_t now_ms, svc_journal_out_t *out);
 
-/** Let time pass: every remind_ms without a word the picture is asked for again, close_ms closes the entry.
+/** Let time pass: every remind_ms without a word the picture is asked for again, close_ms closes the entry,
+ *  and limit_ms after it began it closes whatever came, once the camera or a note under way is done.
  *  @ctx any | non-blocking | a camera or a note that never answers closes it too
  */
-void svc_journal_flow_tick(svc_journal_flow_t *f, uint32_t remind_ms, uint32_t close_ms, uint32_t now_ms,
-                           svc_journal_out_t *out);
+void svc_journal_flow_tick(svc_journal_flow_t *f, uint32_t remind_ms, uint32_t close_ms, uint32_t limit_ms,
+                           uint32_t now_ms, svc_journal_out_t *out);
 
 /** Whether a capture of the action under way ends the entry when it will do.
  *  @ctx any | non-blocking

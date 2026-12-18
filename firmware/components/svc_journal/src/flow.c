@@ -72,6 +72,7 @@ void svc_journal_flow_begin(svc_journal_flow_t *f, const svc_journal_plan_t *pla
     memset(f, 0, sizeof(*f));
     if (plan->n_steps == 0 || plan->n_steps > SVC_JOURNAL_ACTIONS_MAX) { return; }
     f->plan = *plan;
+    f->began_ms = now_ms;
     say(out, SVC_JOURNAL_LINE_OPEN);
     ask(f, now_ms, out);
 }
@@ -109,9 +110,9 @@ void svc_journal_flow_judged(svc_journal_flow_t *f, uint32_t reasons, uint32_t n
     if (f->state != SVC_JOURNAL_SHOOTING) { return; }
     f->captured = true;
     if (reasons == 0) { say(out, SVC_JOURNAL_LINE_GOOD); }
-    // The last picture carried the entry's end when it left, so a stop that came meanwhile changes nothing.
-    if (f->stopping && !(reasons == 0 && svc_journal_flow_last(f))) {
-        end_entry(f, SVC_JOURNAL_END_STOPPED, false, now_ms, out);
+    // The last picture left with the entry's end, so a stop or the limit meanwhile changes nothing.
+    if ((f->stopping || f->expired) && !(reasons == 0 && svc_journal_flow_last(f))) {
+        end_entry(f, f->stopping ? SVC_JOURNAL_END_STOPPED : SVC_JOURNAL_END_TIMEOUT, false, now_ms, out);
         return;
     }
     if (reasons == 0) {
@@ -136,8 +137,8 @@ void svc_journal_flow_failed(svc_journal_flow_t *f, uint32_t now_ms, svc_journal
     memset(out, 0, sizeof(*out));
     if (f->state != SVC_JOURNAL_SHOOTING) { return; }
     f->attempt -= f->attempt > 0 ? 1 : 0;
-    if (f->stopping) {
-        end_entry(f, SVC_JOURNAL_END_STOPPED, false, now_ms, out);
+    if (f->stopping || f->expired) {
+        end_entry(f, f->stopping ? SVC_JOURNAL_END_STOPPED : SVC_JOURNAL_END_TIMEOUT, false, now_ms, out);
         return;
     }
     enter(f, SVC_JOURNAL_ASKING, now_ms);
@@ -148,17 +149,26 @@ void svc_journal_flow_noted(svc_journal_flow_t *f, bool kept, uint32_t now_ms, s
     memset(out, 0, sizeof(*out));
     if (f->state != SVC_JOURNAL_NOTING) { return; }
     f->captured = f->captured || kept;
+    if (f->expired && !svc_journal_flow_last(f)) {
+        end_entry(f, SVC_JOURNAL_END_TIMEOUT, false, now_ms, out);
+        return;
+    }
     next_step(f, kept, now_ms, out);
 }
 
-void svc_journal_flow_tick(svc_journal_flow_t *f, uint32_t remind_ms, uint32_t close_ms, uint32_t now_ms,
-                           svc_journal_out_t *out)
+void svc_journal_flow_tick(svc_journal_flow_t *f, uint32_t remind_ms, uint32_t close_ms, uint32_t limit_ms,
+                           uint32_t now_ms, svc_journal_out_t *out)
 {
     memset(out, 0, sizeof(*out));
     if (f->state == SVC_JOURNAL_IDLE) { return; }
     const uint32_t waited_ms = now_ms - f->since_ms;
-    if (waited_ms >= close_ms) {
+    const bool over = now_ms - f->began_ms >= limit_ms;
+    if (waited_ms >= close_ms || (over && f->state == SVC_JOURNAL_ASKING)) {
         end_entry(f, SVC_JOURNAL_END_TIMEOUT, false, now_ms, out);
+        return;
+    }
+    if (over) {
+        f->expired = true;
         return;
     }
     if (f->state != SVC_JOURNAL_ASKING || waited_ms < (f->reminded + 1) * remind_ms) { return; }

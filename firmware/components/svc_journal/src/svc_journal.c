@@ -339,7 +339,7 @@ void svc_journal_step(void)
     }
     if (svc_journal_running()) {
         svc_journal_flow_tick(&s->flow, GEN_JOURNAL_REMIND_S * MS_PER_S, GEN_JOURNAL_CLOSE_S * MS_PER_S,
-                              now_ms(), &out);
+                              GEN_JOURNAL_ENTRY_MAX_S * MS_PER_S, now_ms(), &out);
         apply(&out);
     }
     pump();

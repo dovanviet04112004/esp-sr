@@ -6,6 +6,7 @@
 
 #define REMIND_MS 30000
 #define CLOSE_MS 90000
+#define LIMIT_MS 180000
 #define DARK (1u << 0)
 #define BLURRY (1u << 2)
 #define NOTHING (1u << 3)
@@ -153,15 +154,15 @@ static void test_no_camera_is_no_try(void)
 static void test_silence_is_reminded_of_then_closed(void)
 {
     begin(&kPictureThenNote);
-    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, REMIND_MS - 1, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, REMIND_MS - 1, &s_out);
     assert(s_out.n_say == 0);
-    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, REMIND_MS, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, REMIND_MS, &s_out);
     assert(SAID(SVC_JOURNAL_LINE_ASK));
-    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, REMIND_MS + 100, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, REMIND_MS + 100, &s_out);
     assert(s_out.n_say == 0);
-    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, 2 * REMIND_MS, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, 2 * REMIND_MS, &s_out);
     assert(SAID(SVC_JOURNAL_LINE_ASK));
-    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, CLOSE_MS, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, CLOSE_MS, &s_out);
     assert(SAID(SVC_JOURNAL_LINE_UNFINISHED) && s_out.end == SVC_JOURNAL_END_TIMEOUT && !s_out.record_end);
 }
 
@@ -169,16 +170,16 @@ static void test_a_word_starts_the_wait_over(void)
 {
     begin(&kPictureThenNote);
     shoot(DARK, CLOSE_MS - 1);
-    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, CLOSE_MS, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, CLOSE_MS, &s_out);
     assert(s_out.n_say == 0 && s_flow.state == SVC_JOURNAL_ASKING);
-    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, 2 * CLOSE_MS - 1, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, 2 * CLOSE_MS - 1, &s_out);
     assert(s_out.end == SVC_JOURNAL_END_TIMEOUT && s_out.record_end);
 }
 
 static void test_the_clock_may_wrap(void)
 {
     svc_journal_flow_begin(&s_flow, &kPictureThenNote, UINT32_MAX - 1000, &s_out);
-    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, 1000, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, 1000, &s_out);
     assert(s_out.n_say == 0 && s_flow.state == SVC_JOURNAL_ASKING);
 }
 
@@ -193,6 +194,39 @@ static void test_a_note_no_card_could_hold_leaves_the_rest_to_go_on(void)
     assert(SAID(SVC_JOURNAL_LINE_ASK) && s_flow.state == SVC_JOURNAL_ASKING && !s_flow.captured);
 }
 
+static void test_an_entry_closes_at_its_limit_whatever_comes(void)
+{
+    begin(&kPictureThenNote);
+    for (uint32_t at = 10000; at < LIMIT_MS; at += 10000) {
+        shoot(DARK, at);
+        svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, at + 1, &s_out);
+        assert(s_out.end == SVC_JOURNAL_END_NONE && s_flow.state == SVC_JOURNAL_ASKING);
+    }
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, LIMIT_MS, &s_out);
+    assert(SAID(SVC_JOURNAL_LINE_UNFINISHED) && s_out.end == SVC_JOURNAL_END_TIMEOUT && s_out.record_end);
+}
+
+static void test_the_limit_waits_for_the_camera(void)
+{
+    begin(&kPictureThenNote);
+    svc_journal_flow_shoot(&s_flow, LIMIT_MS - 1, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, LIMIT_MS, &s_out);
+    assert(s_out.n_say == 0 && s_out.end == SVC_JOURNAL_END_NONE && s_flow.state == SVC_JOURNAL_SHOOTING);
+    svc_journal_flow_judged(&s_flow, 0, LIMIT_MS + 5000, &s_out);
+    assert(SAID(SVC_JOURNAL_LINE_GOOD, SVC_JOURNAL_LINE_UNFINISHED));
+    assert(s_out.end == SVC_JOURNAL_END_TIMEOUT && s_out.record_end && !s_out.note);
+}
+
+static void test_the_limit_lets_the_last_action_finish(void)
+{
+    begin(&kPictureThenNote);
+    shoot(0, LIMIT_MS - 10000);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, LIMIT_MS, &s_out);
+    assert(s_out.end == SVC_JOURNAL_END_NONE && s_flow.state == SVC_JOURNAL_NOTING);
+    svc_journal_flow_noted(&s_flow, true, LIMIT_MS + 6000, &s_out);
+    assert(SAID(SVC_JOURNAL_LINE_DONE) && s_out.end == SVC_JOURNAL_END_DONE && !s_out.record_end);
+}
+
 static void test_negative_control_a_word_before_an_entry_does_nothing(void)
 {
     memset(&s_flow, 0, sizeof(s_flow));
@@ -200,7 +234,7 @@ static void test_negative_control_a_word_before_an_entry_does_nothing(void)
     assert(!s_out.shoot);
     svc_journal_flow_stop(&s_flow, 0, &s_out);
     assert(s_out.end == SVC_JOURNAL_END_NONE && s_out.n_say == 0);
-    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, 10 * CLOSE_MS, &s_out);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, 10 * CLOSE_MS, &s_out);
     assert(s_out.n_say == 0);
 }
 
@@ -220,6 +254,9 @@ int main(void)
     test_a_word_starts_the_wait_over();
     test_the_clock_may_wrap();
     test_a_note_no_card_could_hold_leaves_the_rest_to_go_on();
+    test_an_entry_closes_at_its_limit_whatever_comes();
+    test_the_limit_waits_for_the_camera();
+    test_the_limit_lets_the_last_action_finish();
     test_negative_control_a_word_before_an_entry_does_nothing();
     puts("journal flow: all passed");
     return 0;
