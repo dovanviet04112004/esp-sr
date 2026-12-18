@@ -125,6 +125,7 @@ static void play_tone(app_tone_t id)
     const tone_t *tone = &kTones[id];
     // aec is measured at the contract's level, whatever the owner set the speaker to.
     const bool full = id == APP_TONE_TEST;
+    ESP_LOGI(TAG, "tone %d", (int)id);
     esp_err_t err = ESP_OK;
     for (uint8_t beep = 0; beep < tone->beeps && err == ESP_OK; ++beep) {
         err = play_samples(tone, samples_of(tone->beep_ms), true, full);
