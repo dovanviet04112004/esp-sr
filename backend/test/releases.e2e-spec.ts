@@ -240,7 +240,7 @@ describe("releases (e2e)", () => {
     assert.equal((await as("engineer").get(`/api/releases?kind=MODELS&search=${board}`)).body.total, 0);
     const counts = (await as("engineer").get("/api/releases/counts")).body as Record<string, number>;
     assert.ok((counts.FIRMWARE ?? 0) >= 1 && (counts.esp32s3 ?? 0) >= 1);
-    assert.equal(counts.all, (counts.FIRMWARE ?? 0) + (counts.MODELS ?? 0));
+    assert.equal(counts.all, (counts.FIRMWARE ?? 0) + (counts.MODELS ?? 0) + (counts.VISION ?? 0));
     const one = await as("engineer").get(`/api/releases/${row.id}`);
     assert.deepEqual([one.body.machine, one.body.contents.models], [machines.here, null]);
   });
