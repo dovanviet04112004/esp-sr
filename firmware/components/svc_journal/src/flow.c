@@ -82,6 +82,7 @@ void svc_journal_flow_shoot(svc_journal_flow_t *f, uint32_t now_ms, svc_journal_
     memset(out, 0, sizeof(*out));
     if (f->state != SVC_JOURNAL_ASKING) { return; }
     f->attempt += f->attempt < UINT8_MAX ? 1 : 0;
+    say(out, SVC_JOURNAL_LINE_SHOOTING);
     out->shoot = true;
     enter(f, SVC_JOURNAL_SHOOTING, now_ms);
 }
@@ -91,10 +92,13 @@ void svc_journal_flow_skip(svc_journal_flow_t *f, uint32_t now_ms, svc_journal_o
     memset(out, 0, sizeof(*out));
     if (f->state != SVC_JOURNAL_ASKING) { return; }
     if (may_skip(f)) {
+        say(out, SVC_JOURNAL_LINE_SKIPPED);
         next_step(f, false, now_ms, out);
-    } else {
-        ask(f, now_ms, out);
+        return;
     }
+    const bool never = f->plan.steps[f->step].skip_after == SVC_JOURNAL_SKIP_NEVER;
+    say(out, never ? SVC_JOURNAL_LINE_SKIP_NEVER : SVC_JOURNAL_LINE_SKIP_LATER);
+    enter(f, SVC_JOURNAL_ASKING, now_ms);
 }
 
 void svc_journal_flow_stop(svc_journal_flow_t *f, uint32_t now_ms, svc_journal_out_t *out)

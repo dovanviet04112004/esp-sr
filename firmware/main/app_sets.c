@@ -183,6 +183,10 @@ static size_t clips_of_works(const activity_set_t *set, uint32_t *ids)
         clip_of(l->has_skip, l->skip),
         clip_of(l->has_stopped, l->stopped),
         clip_of(l->has_unfinished, l->unfinished),
+        clip_of(l->has_shooting, l->shooting),
+        clip_of(l->has_skipped, l->skipped),
+        clip_of(l->has_skip_later, l->skip_later),
+        clip_of(l->has_skip_never, l->skip_never),
     };
     size_t count = 0;
     for (size_t i = 0; set->activities_count > 0 && i < sizeof(shared) / sizeof(shared[0]); i++) {

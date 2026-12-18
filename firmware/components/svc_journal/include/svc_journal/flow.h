@@ -36,6 +36,10 @@ typedef enum {
     SVC_JOURNAL_LINE_DONE,
     SVC_JOURNAL_LINE_STOPPED,
     SVC_JOURNAL_LINE_UNFINISHED,
+    SVC_JOURNAL_LINE_SHOOTING, // as the camera shoots
+    SVC_JOURNAL_LINE_SKIPPED,
+    SVC_JOURNAL_LINE_SKIP_LATER, // fewer failed shots than skip_after
+    SVC_JOURNAL_LINE_SKIP_NEVER,
 } svc_journal_line_t;
 
 typedef enum {

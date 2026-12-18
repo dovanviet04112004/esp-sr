@@ -36,7 +36,7 @@ static void begin(const svc_journal_plan_t *plan)
 static void shoot(uint32_t reasons, uint32_t now_ms)
 {
     svc_journal_flow_shoot(&s_flow, now_ms, &s_out);
-    assert(s_out.shoot && s_flow.state == SVC_JOURNAL_SHOOTING);
+    assert(SAID(SVC_JOURNAL_LINE_SHOOTING) && s_out.shoot && s_flow.state == SVC_JOURNAL_SHOOTING);
     svc_journal_flow_judged(&s_flow, reasons, now_ms, &s_out);
 }
 
@@ -68,7 +68,7 @@ static void test_a_skip_waits_for_its_tries_and_is_offered_once(void)
 {
     begin(&kPictureThenNote);
     svc_journal_flow_skip(&s_flow, 500, &s_out);
-    assert(SAID(SVC_JOURNAL_LINE_ASK) && s_flow.step == 0);
+    assert(SAID(SVC_JOURNAL_LINE_SKIP_LATER) && s_flow.step == 0 && s_flow.state == SVC_JOURNAL_ASKING);
     shoot(DARK, 1000);
     assert(SAID(SVC_JOURNAL_LINE_DARK));
     shoot(DARK, 2000);
@@ -76,7 +76,8 @@ static void test_a_skip_waits_for_its_tries_and_is_offered_once(void)
     shoot(DARK, 3000);
     assert(SAID(SVC_JOURNAL_LINE_DARK));
     svc_journal_flow_skip(&s_flow, 4000, &s_out);
-    assert(SAID(SVC_JOURNAL_LINE_ASK) && s_out.note && s_flow.step == 1 && s_flow.attempt == 0);
+    assert(SAID(SVC_JOURNAL_LINE_SKIPPED, SVC_JOURNAL_LINE_ASK));
+    assert(s_out.note && s_flow.step == 1 && s_flow.attempt == 0);
 }
 
 static void test_a_picture_of_anything_may_be_left_out_at_once(void)
@@ -84,7 +85,7 @@ static void test_a_picture_of_anything_may_be_left_out_at_once(void)
     const svc_journal_plan_t any = {.n_steps = 1, .steps = {{.note = false, .skip_after = 0}}};
     begin(&any);
     svc_journal_flow_skip(&s_flow, 500, &s_out);
-    assert(SAID(SVC_JOURNAL_LINE_DONE) && s_out.end == SVC_JOURNAL_END_DONE);
+    assert(SAID(SVC_JOURNAL_LINE_SKIPPED, SVC_JOURNAL_LINE_DONE) && s_out.end == SVC_JOURNAL_END_DONE);
     assert(!s_out.record_end); // no capture, nothing to close
 }
 
@@ -106,7 +107,19 @@ static void test_never_means_never(void)
         assert(SAID(SVC_JOURNAL_LINE_DARK));
     }
     svc_journal_flow_skip(&s_flow, 400, &s_out);
+    assert(SAID(SVC_JOURNAL_LINE_SKIP_NEVER));
     assert(s_flow.state == SVC_JOURNAL_ASKING && s_flow.attempt == UINT8_MAX);
+}
+
+static void test_a_refused_skip_starts_the_wait_over(void)
+{
+    begin(&kPictureThenNote);
+    svc_journal_flow_skip(&s_flow, REMIND_MS - 1, &s_out);
+    assert(SAID(SVC_JOURNAL_LINE_SKIP_LATER));
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, REMIND_MS, &s_out);
+    assert(s_out.n_say == 0);
+    svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, 2 * REMIND_MS - 1, &s_out);
+    assert(SAID(SVC_JOURNAL_LINE_ASK));
 }
 
 static void test_stop_closes_and_tells_the_server_only_of_what_was_taken(void)
@@ -189,7 +202,9 @@ static void test_a_note_no_card_could_hold_leaves_the_rest_to_go_on(void)
     begin(&note_first);
     assert(s_out.note && s_flow.state == SVC_JOURNAL_NOTING);
     svc_journal_flow_shoot(&s_flow, 100, &s_out);
-    assert(!s_out.shoot);
+    assert(!s_out.shoot && s_out.n_say == 0);
+    svc_journal_flow_skip(&s_flow, 150, &s_out);
+    assert(s_out.n_say == 0 && s_flow.state == SVC_JOURNAL_NOTING);
     svc_journal_flow_noted(&s_flow, false, 200, &s_out);
     assert(SAID(SVC_JOURNAL_LINE_ASK) && s_flow.state == SVC_JOURNAL_ASKING && !s_flow.captured);
 }
@@ -231,7 +246,9 @@ static void test_negative_control_a_word_before_an_entry_does_nothing(void)
 {
     memset(&s_flow, 0, sizeof(s_flow));
     svc_journal_flow_shoot(&s_flow, 0, &s_out);
-    assert(!s_out.shoot);
+    assert(!s_out.shoot && s_out.n_say == 0);
+    svc_journal_flow_skip(&s_flow, 0, &s_out);
+    assert(s_out.n_say == 0);
     svc_journal_flow_stop(&s_flow, 0, &s_out);
     assert(s_out.end == SVC_JOURNAL_END_NONE && s_out.n_say == 0);
     svc_journal_flow_tick(&s_flow, REMIND_MS, CLOSE_MS, LIMIT_MS, 10 * CLOSE_MS, &s_out);
@@ -246,6 +263,7 @@ int main(void)
     test_a_picture_of_anything_may_be_left_out_at_once();
     test_a_last_picture_left_out_still_closes_on_the_server();
     test_never_means_never();
+    test_a_refused_skip_starts_the_wait_over();
     test_stop_closes_and_tells_the_server_only_of_what_was_taken();
     test_a_stop_while_the_camera_works_waits_for_it();
     test_a_stop_after_the_last_good_picture_changes_nothing();

@@ -140,6 +140,10 @@ static void say(svc_journal_line_t line, bool alone)
     case SVC_JOURNAL_LINE_DONE: speak(work->has_done_clip, work->done_clip, APP_TONE_DONE); break;
     case SVC_JOURNAL_LINE_STOPPED: speak(shared->has_stopped, shared->stopped, APP_TONE_DONE); break;
     case SVC_JOURNAL_LINE_UNFINISHED: speak(shared->has_unfinished, shared->unfinished, APP_TONE_FAIL); break;
+    case SVC_JOURNAL_LINE_SHOOTING: speak(shared->has_shooting, shared->shooting, APP_TONE_WAKE); break;
+    case SVC_JOURNAL_LINE_SKIPPED: speak(shared->has_skipped, shared->skipped, APP_TONE_COMMAND); break;
+    case SVC_JOURNAL_LINE_SKIP_LATER: speak(shared->has_skip_later, shared->skip_later, APP_TONE_FAIL); break;
+    case SVC_JOURNAL_LINE_SKIP_NEVER: speak(shared->has_skip_never, shared->skip_never, APP_TONE_FAIL); break;
     }
 }
 
@@ -173,10 +177,7 @@ static void apply(const svc_journal_out_t *out)
     for (uint8_t i = 0; i < out->n_say; i++) {
         say(out->say[i], out->n_say == 1);
     }
-    if (out->shoot) {
-        speak(false, "", APP_TONE_WAKE);
-        s->shoot_due = true;
-    }
+    if (out->shoot) { s->shoot_due = true; }
     s->note_due = s->note_due || out->note;
     if (out->end != SVC_JOURNAL_END_NONE) {
         s->shoot_due = s->note_due = false;
