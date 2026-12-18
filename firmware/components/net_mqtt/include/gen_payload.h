@@ -2490,7 +2490,8 @@ typedef enum {
     EVENT_KIND_REJECT = 2,
     EVENT_KIND_ERROR = 3,
     EVENT_KIND_CAPTURE = 4,
-    EVENT_KIND_COUNT = 5,
+    EVENT_KIND_CONFIG = 5,
+    EVENT_KIND_COUNT = 6,
 } event_kind_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -2504,6 +2505,7 @@ static inline const char *event_kind_str(event_kind_t v)
     case EVENT_KIND_REJECT: return "REJECT";
     case EVENT_KIND_ERROR: return "ERROR";
     case EVENT_KIND_CAPTURE: return "CAPTURE";
+    case EVENT_KIND_CONFIG: return "CONFIG";
     default: return "";
     }
 }
@@ -2520,6 +2522,7 @@ static inline bool event_kind_parse(const char *s, event_kind_t *out)
     if (strcmp(s, "REJECT") == 0) { *out = EVENT_KIND_REJECT; return true; }
     if (strcmp(s, "ERROR") == 0) { *out = EVENT_KIND_ERROR; return true; }
     if (strcmp(s, "CAPTURE") == 0) { *out = EVENT_KIND_CAPTURE; return true; }
+    if (strcmp(s, "CONFIG") == 0) { *out = EVENT_KIND_CONFIG; return true; }
     return false;
 }
 

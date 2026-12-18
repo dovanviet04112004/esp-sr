@@ -184,7 +184,7 @@ class Entry(TypedDict):
     attempt: int
     end: NotRequired[EntryEnd]
 
-EventKind = Literal['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE']
+EventKind = Literal['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE', 'CONFIG']
 
 
 class Event(TypedDict):
@@ -1157,13 +1157,15 @@ SCHEMAS: dict[str, dict] = {
     'event': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/event',
      'title': 'event',
-     'description': 'Something the board did: a wake word, a command, a rejection, an error code, or a capture.',
+     'description': 'Something the board did: a wake word, a command, a rejection, an error code, a capture, or a '
+                    'setting kept: CONFIG names the NVS key it wrote as NAMESPACE_KEY in code (WEB_PIN for '
+                    'web/pin), never its value.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['deviceId', 'seq', 'kind'],
      'properties': {'deviceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{4,32}$', 'maxLength': 32},
                     'seq': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
-                    'kind': {'enum': ['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE']},
+                    'kind': {'enum': ['WAKE', 'COMMAND', 'REJECT', 'ERROR', 'CAPTURE', 'CONFIG']},
                     'scorePermille': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
                     'marginPermille': {'type': 'integer', 'minimum': 0, 'maximum': 1000},
                     'commandId': {'type': 'string', 'pattern': '^[a-z0-9_]{1,32}$', 'maxLength': 32},
@@ -1183,7 +1185,8 @@ SCHEMAS: dict[str, dict] = {
                {'if': {'properties': {'kind': {'const': 'REJECT'}}}, 'then': {'required': ['code']}},
                {'if': {'properties': {'kind': {'const': 'ERROR'}}}, 'then': {'required': ['code']}},
                {'if': {'properties': {'kind': {'const': 'CAPTURE'}}},
-                'then': {'required': ['boot', 'captureSeq', 'imageBytes', 'saved']}}]},
+                'then': {'required': ['boot', 'captureSeq', 'imageBytes', 'saved']}},
+               {'if': {'properties': {'kind': {'const': 'CONFIG'}}}, 'then': {'required': ['code']}}]},
     'hardware': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/hardware',
      'title': 'hardware',

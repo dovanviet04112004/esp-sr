@@ -4,11 +4,11 @@
 
 import { z } from "zod";
 
-/** Something the board did: a wake word, a command, a rejection, an error code, or a capture. */
+/** Something the board did: a wake word, a command, a rejection, an error code, a capture, or a setting kept: CONFIG names the NVS key it wrote as NAMESPACE_KEY in code (WEB_PIN for web/pin), never its value. */
 export interface EventPayload {
   deviceId: string;
   seq: number;
-  kind: "WAKE" | "COMMAND" | "REJECT" | "ERROR" | "CAPTURE";
+  kind: "WAKE" | "COMMAND" | "REJECT" | "ERROR" | "CAPTURE" | "CONFIG";
   scorePermille?: number;
   marginPermille?: number;
   commandId?: string;
@@ -27,7 +27,7 @@ export interface EventPayload {
 export const eventSchema = z.strictObject({
   deviceId: z.string().max(32).regex(new RegExp("^[A-Za-z0-9_-]{4,32}$", "u")),
   seq: z.number().int().min(0).max(4294967295),
-  kind: z.enum(["WAKE", "COMMAND", "REJECT", "ERROR", "CAPTURE"]),
+  kind: z.enum(["WAKE", "COMMAND", "REJECT", "ERROR", "CAPTURE", "CONFIG"]),
   scorePermille: z.number().int().min(0).max(1000).optional(),
   marginPermille: z.number().int().min(0).max(1000).optional(),
   commandId: z.string().max(32).regex(new RegExp("^[a-z0-9_]{1,32}$", "u")).optional(),
@@ -75,6 +75,13 @@ export const eventSchema = z.strictObject({
       for (const name of ["boot", "captureSeq", "imageBytes", "saved"] as const) {
         if (value[name] === undefined) {
           ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when kind is CAPTURE` });
+        }
+      }
+    }
+    if (value.kind === "CONFIG") {
+      for (const name of ["code"] as const) {
+        if (value[name] === undefined) {
+          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when kind is CONFIG` });
         }
       }
     }
