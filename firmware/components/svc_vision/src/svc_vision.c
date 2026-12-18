@@ -71,7 +71,9 @@ static svc_vision_quality_box_t *s_corners;
 static quality_t s_quality;
 static uint8_t s_reasons; // s_quality's, as bits
 static bool s_ready;
-static bool s_warm; // awake and settled for an entry's next picture
+static bool s_warm;          // awake and settled for an entry's next picture
+static uint32_t s_decode_ms; // the last picture's, for its log line
+static uint32_t s_boxes_ms;
 static uint32_t s_seq;
 static uint32_t s_events_lost;
 static uint32_t s_preview_seq;
@@ -207,7 +209,9 @@ static esp_err_t detect_and_send(uint32_t seq, bool *reported)
     if (err == ESP_OK) {
         // Not detect's failure: a QoS 1 copy stays in the outbox, and the card keeps the record
         // (KEHOACH 3.19).
+        const int64_t boxes_us = esp_timer_get_time();
         const esp_err_t sent = report_boxes(seq, found, detect_ms);
+        s_boxes_ms = (uint32_t)((esp_timer_get_time() - boxes_us) / US_PER_MS);
         if (sent != ESP_OK && sent != ESP_ERR_INVALID_STATE) {
             ESP_LOGW(TAG, "boxes not sent: %s", esp_err_to_name(sent));
         }
@@ -228,7 +232,10 @@ static void beep(app_tone_t tone)
 static bool detect_picture(const drv_camera_frame_t *frame, uint32_t seq, bool *reported, bool *decoded)
 {
     *reported = false;
+    s_boxes_ms = 0;
+    const int64_t started_us = esp_timer_get_time();
     esp_err_t err = decode_picture(frame);
+    s_decode_ms = (uint32_t)((esp_timer_get_time() - started_us) / US_PER_MS);
     *decoded = err == ESP_OK;
     if (err == ESP_OK) { err = detect_and_send(seq, reported); }
     if (err != ESP_OK) {
@@ -384,13 +391,13 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, const svc_vision_order_t *order
     drv_camera_release(&frame);
     ESP_LOGI(TAG,
              "B%" PRIu32 "/%06" PRIu32
-             ": %u bytes at quality %u, luma %d, sharpness %ld, short of %u, shot %lld ms, detect %lld ms, "
-             "sent %lld ms, card %lld ms",
+             ": %u bytes at quality %u, luma %d, sharpness %ld, short of %u, shot %lld ms, decode %" PRIu32
+             " ms, boxes %" PRIu32 " ms, judged %lld ms, sent %lld ms, card %lld ms",
              s_cfg.boot, seq, (unsigned)shot.bytes, (unsigned)frame.quality,
              shot.quality != NULL ? shot.quality->brightness : -1,
              shot.quality != NULL ? (long)shot.quality->sharpness : -1L,
              shot.quality != NULL ? (unsigned)shot.quality->reasons_count : 0u,
-             (shot_us - started_us) / US_PER_MS, (detected_us - shot_us) / US_PER_MS,
+             (shot_us - started_us) / US_PER_MS, s_decode_ms, s_boxes_ms, (detected_us - shot_us) / US_PER_MS,
              (sent_us - pieces_us) / US_PER_MS,
              (pieces_us - detected_us + esp_timer_get_time() - sent_us) / US_PER_MS);
     return shot;
