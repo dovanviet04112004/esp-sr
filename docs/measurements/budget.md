@@ -60,3 +60,17 @@ profile `bench`, ghi tay từ `measurements/latency.md` §27.
   ~2,7 s. Cạnh sản phẩm thì chỗ chật là RAM nội (`measurements/ram.md` §5).
 - Thời gian chấm ảnh là giờ đồng hồ của `nhin_task`, ưu tiên dưới chuỗi nghe, nên gồm cả lúc bị chuỗi nghe chen; phần lớn là đọc 576 KB ảnh từ PSRAM và tính trên 196 608 điểm. Tiếng báo đến sau `detect` chừng ấy, người nghe không nhận ra.
 - Một lần chạy b0 giữ nhân 0 ~1,26 s, ở ưu tiên 3 dưới mọi task theo nhịp khung và theo mạng (KẾ HOẠCH §5.2).
+
+## Cỡ app trên flash
+
+App `esp_sr.bin` profile `bench`, đã ký, cùng mã 0.1.24, trước và sau khi chỉ gộp phần esp-dl mà khoá dùng (ADR-0056, 18/12):
+
+| App | Cả esp-dl | Chỉ phép của khoá | Bớt | Khe `ota_0` |
+|---|---|---|---|---|
+| board B | 2 297 856 B | 1 708 032 B | 589 824 B, 25,7% | 3 145 728 B |
+| board C | 2 822 144 B | 2 232 320 B | 589 824 B, 20,9% | 3 145 728 B |
+
+- Danh sách của khoá S3: 29 phép esp-dl, 20 nhân tích chập (`ai_engine/espdl_ops.esp32s3.yml`).
+- Board C qua OTA, đọc log qua USB: lần đầu bias 64 bit của lớp 16 bit bị đọc thiếu, VAD báo `no Conv kernel for packed key 0x0271` và `0x0072`,
+  `detect` hai lớp `conv_lut` không có nhân. Sửa rồi, mọi model dựng được, firmware tự xác nhận ở giây 31; sau 3 phút không rớt khung,
+  `heapInternalMin` 30 571 B (bản cả esp-dl 26 071 B), `heapPsramMin` 141 004 B như trước.
