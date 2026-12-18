@@ -6,6 +6,8 @@ CONFIG_FREERTOS_UNICORE=n
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # The command entries contracts/models.lock.json holds are ctc's (ADR-0015).
 CONFIG_AI_ENGINE_COMMAND_BACKEND_CTC=y
+# The app links the esp-dl code the locked nets run, no more (ADR-0056).
+CONFIG_AI_ENGINE_ESPDL_LISTED=y
 
 # The table carries a factory slot, so updates come over Wi-Fi through its recovery app (KEHOACH 7.6, ADR-0051).
 CONFIG_APP_OTA_ENABLE=y

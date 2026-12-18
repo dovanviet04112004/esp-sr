@@ -69,6 +69,11 @@ idf_component_register(
     REQUIRES common dsp_afe dsp_spec
     PRIV_REQUIRES sys_storage mbedtls log esp_timer espressif__esp-dl
 )
+if(CONFIG_AI_ENGINE_ESPDL_LISTED)
+    idf_component_get_property(espdl_dir espressif__esp-dl COMPONENT_DIR)
+    include("${espdl_dir}/cmake/compile_register.cmake")
+    esp_dl_compile_add_yml("${COMPONENT_DIR}/espdl_ops.${target}.yml")
+endif()
 # The decisions match their mirrors rounding for rounding: no multiply-add fused into one rounding (KEHOACH 3.12).
 set_source_files_properties("src/command_ctc/ctc_score.c" "src/command_rnnt/rnnt_search.c" "src/speaker/score.c"
     "src/pitch/decode.c" "src/wake/score.c" "src/detect/decode.c"

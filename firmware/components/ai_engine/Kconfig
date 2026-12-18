@@ -86,4 +86,12 @@ menu "ai_engine"
             this many bytes, which other tasks may still allocate while the graph runs. None by default: the other
             tasks allocate from the rest of internal RAM, and an op whose weights miss the loan reads them from flash.
 
+    config AI_ENGINE_ESPDL_LISTED
+        bool "link only the esp-dl operators and kernels the locked nets run (ADR-0056)"
+        default n
+        help
+            Hands esp-dl the list espdl_ops.<target>.yml beside this file, made from the chip's model lock by make
+            espdl-ops, so the app links those operators and convolution kernels alone and is smaller by what no net
+            calls. A net that needs one the list lacks fails to load. Off links all of esp-dl, as test apps need.
+
 endmenu
