@@ -543,6 +543,7 @@ let enrolFetching = false;
 let enrolNextAt = 0;
 let enrolTimer = null;
 let enrolStarted = false;
+let enrolDecided = false;
 
 function show(id, on) {
   $(id).classList.toggle("hidden", !on);
@@ -688,7 +689,7 @@ function followPerson(now) {
   if (personOp === "ENROL") {
     enrolStep = answer === "OPENED" ? "commands" : "ready";
     if (answer === "OPENED") {
-      startChip();
+      enrolDecided = false;
       void fetchPassages();
     } else {
       const [title, text] = answer === "REFUSED" ? ENROL_REFUSED : PERSON_ANSWER[answer] || PERSON_ANSWER.FAILED;
@@ -1275,6 +1276,7 @@ function openEnrol(code) {
   enrolStep = "ready";
   enrolTexts = [];
   enrolStarted = false;
+  enrolDecided = false;
   enrolNextAt = 0;
   show("personSheet", false);
   go("enrol");
@@ -1293,6 +1295,22 @@ function enrolChip() {
 // The chip enrols from what the person says from now on, with no wake word, for as long as its window runs.
 function startChip() {
   if (state.enrol && state.enrol.checks && send({ op: "ENROL_START", code: enrolCode })) enrolStarted = true;
+}
+
+// Once the plan carries this person's enrolment: commands left start the chip, none left with the chip holding the
+// person go on to the passages (KEHOACH 10.18).
+function decideEnrol() {
+  if (enrolDecided) return true;
+  const at = peopleOf().findIndex((one) => one.code === enrolCode);
+  if (!state.plan || !state.plan.enrol || state.plan.enrol.person !== at) return false;
+  enrolDecided = true;
+  const holds = Boolean(state.enrol && state.enrol.checks && state.enrol.enrolled.includes(enrolCode));
+  if (enrolItems("COMMAND").length > 0 || !holds) {
+    startChip();
+    return true;
+  }
+  enrolStep = state.enrol.records && enrolItems("PASSAGE").length > 0 ? "passages" : "done";
+  return true;
 }
 
 async function fetchPassages() {
@@ -1332,6 +1350,7 @@ function scheduleTake(takeId) {
 function leaveEnrol() {
   if (enrolStarted && enrolStep !== "done") send({ op: "ENROL_CANCEL" }, false);
   enrolStarted = false;
+  enrolDecided = false;
   enrolCode = null;
   enrolStep = "ready";
 }
@@ -1351,6 +1370,18 @@ function renderEnrol() {
 }
 
 function renderCommands() {
+  if (!decideEnrol()) {
+    $("enrolStepTitle").textContent = "Bước 1 · Đọc lệnh";
+    $("enrolCount").textContent = "";
+    $("enrolSay").textContent = "Đang nhận phần đăng ký…";
+    $("enrolHint").textContent = "Board đang lấy các câu từ máy chủ.";
+    for (const id of ["enrolPassage", "enrolRecord", "enrolAgain", "enrolClock", "enrolListPart"]) show(id, false);
+    return;
+  }
+  if (enrolStep !== "commands") {
+    renderEnrol();
+    return;
+  }
   const records = Boolean(state.enrol && state.enrol.records);
   const checks = Boolean(state.enrol && state.enrol.checks);
   const items = enrolItems("COMMAND");
@@ -1433,7 +1464,8 @@ function renderEnrolDone(one) {
   const enrol = state.enrol || {};
   const held = enrolChip();
   const chip = !enrol.checks ? "Board này không kiểm giọng lệnh."
-    : held && held.state === "DONE" ? "Board đã có giọng để nhận lệnh." : "Board chưa giữ đủ lệnh: đăng ký lại phần lệnh sau.";
+    : (held && held.state === "DONE") || (enrol.enrolled || []).includes(enrolCode) ? "Board đã có giọng để nhận lệnh."
+    : "Board chưa giữ đủ lệnh: đăng ký lại phần lệnh sau.";
   const server = !enrol.records ? "Máy chủ chưa có giọng vì board này chưa gửi được tiếng."
     : one && one.voiceprint ? "Máy chủ đã có dấu giọng." : "Tiếng đang gửi lên máy chủ; dấu giọng có sau ít phút.";
   $("enrolDoneText").textContent = chip + " " + server;
