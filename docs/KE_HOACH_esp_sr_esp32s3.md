@@ -4311,6 +4311,10 @@ firmware/
 │
 ├── recovery/                         # app cứu hộ ở khe factory: Wi-Fi + net_mqtt + net_ota + sys_storage, ghi ota_0 hay
 │                                     #   models_0 theo yêu cầu ở NVS hay down/ota rồi khởi động về ota_0 (§7.6, ADR-0050)
+│   └── main/
+│       ├── recovery_main.c           # vòng tải, thử lại, khởi động về ota_0
+│       ├── setup.c, setup.h          # trang chọn mạng trên Wi-Fi riêng khi không nối được mạng nào (§7.6)
+│       └── setup.html                # trang ấy, nhúng lúc dựng
 │
 ├── components/                       # ── 100% CODE TỰ VIẾT ──
 │   ├── common/        [C]   L0  # header thuần: app_err.h, app_events.h, gen_grid.h, gen_array.h, gen_stream.h, gen_units.h,
@@ -6038,6 +6042,17 @@ phiên nền ồn "Wi-Fi tắt" của E2-T4, cùng khuôn và cùng đường ch
 có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App cứu hộ chỉ có Wi-Fi, `net_mqtt`, `net_ota` và
 `sys_storage`; không model, không chuỗi nghe. Nó nối broker bằng tài khoản của máy, báo `up/status` với `fw` là
 `recovery-<phiên bản>`, và nhận `down/ota` khi đang chờ: firmware mới hỏng thì host vẫn gửi được bản sửa.
+
+**App cứu hộ tự gỡ khi mạng cũ không còn** (chủ repo 18/12: "phải làm cái đó trước để vá lỗ hổng này, 5 phút thôi, cả 2 board").
+Board kẹt ở app cứu hộ với khe ghi dở thì chỉ còn đường tải xong, nên app cứu hộ phải tự tìm được mạng: nó chạy `net_wifi_tend`
+trong mọi lần chờ, nên xoay vòng các mạng đã nhớ như firmware sản phẩm (§7.2), và nối không được mạng nào suốt
+`NET_WIFI_SETUP_AFTER_S` (300 s), hay không nhớ mạng nào, thì phát Wi-Fi riêng mở cùng tên với trang của board (`esp-sr-` và bốn
+ký tự cuối của mã). Trên đó chỉ có một trang nhỏ ở địa chỉ của Wi-Fi riêng: các mạng quét được, ô mật khẩu, và PIN cài đặt khi
+board đã có PIN, sai 5 lần thì khoá 5 phút như trang của board (§10.7). Trang không đọc, không đổi gì khác. Nối được thì mạng ấy
+lên đầu danh sách đã nhớ, Wi-Fi riêng tắt sau `NET_WIFI_AP_LINGER_S`, và lần tải tiếp tục ở lần thử kế. Máy chủ HTTP chỉ chạy
+lúc Wi-Fi riêng bật, nên lúc board đã vào mạng thì từ mạng LAN không ai mở được trang ấy. Trang và Wi-Fi riêng làm app cứu hộ
+nặng thêm; nó vẫn phải vừa khe `factory` 1 MiB sau khi ký (`measurements/board_c.md`). App cứu hộ chỉ nạp qua USB, nên mỗi board
+nhận bản này một lần bằng cáp.
 
 1. Firmware sản phẩm nhận `down/ota` theo schema `ota_manifest` (hàng `q_ota`, §5.3). `net_task` ghi yêu cầu vào NVS `ota`
    (§6.2): `kind`, URL, sha256, cỡ, phiên bản; ghi yêu cầu cũng xoá `sys/last_ota_result` về `NONE`, nên kết quả board
