@@ -1079,8 +1079,9 @@ function renderRoot() {
   }
   const settings = state.settings;
   const volume = $("volume");
-  volume.min = String(settings.volumeMin);
+  volume.min = "0";
   volume.max = "100";
+  volume.dataset.floor = String(settings.volumeMin);
   if (document.activeElement !== volume) volume.value = String(settings.volume);
   volume.setAttribute("aria-valuetext", volume.value + "%");
   $("volumeValue").textContent = volume.value + "%";
@@ -1397,6 +1398,8 @@ $("pin").addEventListener("input", () => {
 });
 $("dots").addEventListener("click", () => $("pin").focus());
 $("volume").addEventListener("input", () => {
+  // The track spans 0..100 so the thumb sits where its percent says; the floor stops it.
+  $("volume").value = String(Math.max(Number($("volume").dataset.floor || 0), Number($("volume").value)));
   $("volume").setAttribute("aria-valuetext", $("volume").value + "%");
   $("volumeValue").textContent = $("volume").value + "%";
 });
