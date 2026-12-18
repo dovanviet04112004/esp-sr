@@ -106,8 +106,6 @@ _Static_assert(DONG_PRIORITY > APP_DETECT_PRIORITY, "the IMU and GPS drain outru
 #define CRED_POLL_MS 2000
 #define NET_SERVE_MS 200 // the page's Wi-Fi asks wait at most this (KEHOACH 5.2)
 #define VOLUME_FULL_PERCENT 100
-#define AP_PREFIX "esp-sr-" // own Wi-Fi name, then the id's last 4 (KEHOACH 7.2)
-#define AP_SUFFIX_CHARS 4
 #define US_PER_MS 1000
 #define HEARTBEAT_TICKS (GEN_TOPIC_HEARTBEAT_INTERVAL_S * 1000 / GUI_PERIOD_MS)
 #define US_PER_S 1000000
@@ -1117,9 +1115,7 @@ static void start_web(const app_wiring_t *w, const char *device_id)
     esp_err_t err = svc_web_init(&web);
     if (err == ESP_OK) {
         char ap_ssid[NET_WIFI_SSID_BYTES + 1];
-        const size_t named = strlen(device_id);
-        snprintf(ap_ssid, sizeof(ap_ssid), AP_PREFIX "%.*s", AP_SUFFIX_CHARS,
-                 named >= AP_SUFFIX_CHARS ? device_id + named - AP_SUFFIX_CHARS : device_id);
+        net_wifi_setup_name(device_id, ap_ssid);
         err = net_wifi_enable_setup(ap_ssid);
     }
     if (err != ESP_OK) { ESP_LOGE(TAG, "no board page: %s", esp_err_to_name(err)); }

@@ -17,6 +17,8 @@ extern "C" {
 #define APP_SPEAK_TEXT_MAX_BYTES 513
 #define APP_SPEAK_CLIP_BYTES 33      // a WAV's path on the card, 32 characters
 #define APP_SAMPLE_ID_BYTES 37       // device_cmd and capture sampleId, NUL included
+#define APP_PIN_TRIES_MAX 5          // wrong settings PINs in a row that lock the page
+#define APP_PIN_LOCKED_S 300         // how long that lock lasts
 #define APP_ENTRY_CLASSES_MAX 4      // activity_set.schema.json's objects a picture
 #define APP_WIFI_SSID_BYTES 32       // 802.11's longest SSID
 #define APP_WIFI_PASSWORD_BYTES 64   // WPA2's longest key

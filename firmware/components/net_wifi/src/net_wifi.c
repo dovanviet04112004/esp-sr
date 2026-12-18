@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "app_events.h"
@@ -29,6 +30,8 @@
 #define US_PER_S 1000000
 
 static const char *TAG = "net_wifi";
+#define AP_PREFIX "esp-sr-" // own Wi-Fi name, then the id's last 4 (KEHOACH 7.2)
+#define AP_SUFFIX_CHARS 4
 // DHCP option 114 (RFC 8910) points phones at the page; esp_netif keeps this pointer, not a copy.
 static char s_portal_uri[] = "http://192.168.4.1/";
 
@@ -213,6 +216,13 @@ esp_err_t net_wifi_init(EventGroupHandle_t system, const char *hostname)
     ESP_RETURN_ON_ERROR(esp_wifi_set_ps(s_ps), TAG, "power save");
     s_ready = true;
     return ESP_OK;
+}
+
+void net_wifi_setup_name(const char *device_id, char *out)
+{
+    const size_t named = strlen(device_id);
+    snprintf(out, NET_WIFI_SSID_BYTES + 1, AP_PREFIX "%.*s", AP_SUFFIX_CHARS,
+             named >= AP_SUFFIX_CHARS ? device_id + named - AP_SUFFIX_CHARS : device_id);
 }
 
 esp_err_t net_wifi_enable_setup(const char *ap_ssid)

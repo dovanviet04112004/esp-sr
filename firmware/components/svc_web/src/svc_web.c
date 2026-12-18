@@ -38,8 +38,6 @@
 #define TICK_US 1000000    // a running take's clock moves on the page this often
 #define STATUS_EVERY_US 5000000
 #define SESSION_S 1800
-#define TRIES_MAX 5
-#define LOCKED_S 300
 #define CLAIM_WAIT_S 15
 #define PERSON_WAIT_S 15
 #define PERSON_KEEP_S 30 // an answer stays for the page that asked, then goes
@@ -224,9 +222,9 @@ static const char *check_pin(const web_login_t *login, bool parsed)
     char want[PIN_TEXT_BYTES];
     snprintf(want, sizeof(want), "%06" PRIu32, s->pin);
     if (!parsed || strcmp(login->pin, want) != 0) {
-        if (++s->tries < TRIES_MAX) { return "PIN_WRONG"; }
+        if (++s->tries < APP_PIN_TRIES_MAX) { return "PIN_WRONG"; }
         s->tries = 0;
-        s->locked_until_us = now + (int64_t)LOCKED_S * US_PER_S;
+        s->locked_until_us = now + (int64_t)APP_PIN_LOCKED_S * US_PER_S;
         return "PIN_LOCKED";
     }
     s->tries = 0;

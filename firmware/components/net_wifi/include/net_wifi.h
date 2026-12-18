@@ -83,6 +83,13 @@ typedef struct {
  */
 esp_err_t net_wifi_init(EventGroupHandle_t system, const char *hostname);
 
+/** The board's own Wi-Fi name, also its .local name: esp-sr- and the last 4 characters of device_id
+ * (KEHOACH 7.2).
+ *  @ctx any | non-blocking
+ *  @param out NET_WIFI_SSID_BYTES + 1 bytes
+ */
+void net_wifi_setup_name(const char *device_id, char *out);
+
 /** Raise the board's own open Wi-Fi ap_ssid while it has no network; answer ap_ssid.local over mDNS.
  *  @ctx task | non-blocking | net_task, after net_wifi_init; boards without a page never call it
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG empty or over 32 bytes | ESP_ERR_INVALID_STATE init not done
