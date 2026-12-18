@@ -1106,6 +1106,9 @@ static void start_web(const app_wiring_t *w, const char *device_id)
         .signup = w->signup,
         .speakers = w->speaker_requests,
         .roster = w->roster,
+#if CONFIG_APP_CAMERA_ENABLE
+        .read = drv_sd_read,
+#endif
         .device_id = device_id,
         .fw = esp_app_get_description()->version,
         .pin = pin,

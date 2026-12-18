@@ -9,7 +9,6 @@
 
 #include "app_events.h"
 #include "captive_dns.h"
-#include "drv_sd.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -626,18 +625,16 @@ static void on_close(httpd_handle_t server, int fd)
 // The enrolment passages as svc_voice keeps them on the card, the down/enrol message whole (KEHOACH 10.18).
 static esp_err_t on_passages(httpd_req_t *req)
 {
-    size_t bytes = 0;
-    if (drv_sd_size(GEN_ENROL_CARD_FILE, &bytes) != ESP_OK || bytes == 0 ||
-        bytes > NET_MQTT_ENROL_TEXT_BYTES) {
-        return send_error(req, "404 Not Found", "NO_PASSAGES");
-    }
-    char *text = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    if (s_cfg.read == NULL) { return send_error(req, "404 Not Found", "NO_PASSAGES"); }
+    char *text = heap_caps_malloc(NET_MQTT_ENROL_TEXT_BYTES, MALLOC_CAP_SPIRAM);
     size_t got = 0;
     const esp_err_t err =
-        text != NULL ? drv_sd_read(GEN_ENROL_CARD_FILE, 0, (uint8_t *)text, bytes, &got) : ESP_ERR_NO_MEM;
-    const esp_err_t sent = err == ESP_OK && got == bytes
-                               ? (json_headers(req, "200 OK"), httpd_resp_send(req, text, (ssize_t)got))
-                               : send_error(req, "503 Service Unavailable", "NO_PASSAGES");
+        text != NULL ? s_cfg.read(GEN_ENROL_CARD_FILE, 0, (uint8_t *)text, NET_MQTT_ENROL_TEXT_BYTES, &got)
+                     : ESP_ERR_NO_MEM;
+    const esp_err_t sent =
+        err == ESP_OK && got > 0 ? (json_headers(req, "200 OK"), httpd_resp_send(req, text, (ssize_t)got))
+        : err == ESP_OK || err == ESP_FAIL ? send_error(req, "404 Not Found", "NO_PASSAGES")
+                                           : send_error(req, "503 Service Unavailable", "NO_PASSAGES");
     heap_caps_free(text);
     return sent;
 }

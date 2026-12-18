@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -30,6 +31,9 @@ typedef struct {
     uint8_t volume_percent;
     uint8_t volume_min_percent;
 } svc_web_settings_t;
+
+typedef esp_err_t (*svc_web_read_t)(const char *path, size_t offset, uint8_t *data, size_t bytes,
+                                    size_t *got);
 
 typedef struct {
     uint8_t address[6]; // most significant byte first
@@ -61,6 +65,7 @@ typedef struct {
     QueueHandle_t bt;          // q_bt: app_bt_req_t; NULL without Bluetooth
     QueueHandle_t speakers;    // q_spk: app_speaker_request_t, or NULL
     QueueHandle_t roster;      // q_roster: app_speaker_state_t, peeked, or NULL
+    svc_web_read_t read;       // drv_sd_read on a card board; NULL: no passages
     const char *device_id;     // copied: the page's title
     const char *fw;            // copied: status
     uint32_t pin;              // 0 until the web sets one
