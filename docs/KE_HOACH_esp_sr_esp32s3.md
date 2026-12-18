@@ -92,7 +92,7 @@ dữ liệu huấn luyện.
 | `command` `ctc` | `ai_engine/src/command_ctc/` | encoder chạy dòng theo bộ khung MultiNet7 của Espressif (ADR-0013): ba tích chập 2D giảm khung, 6 lớp chia 4 tầng tốc độ khung, mỗi lớp khối feedforward, khối tích chập có cổng và khối trộn thay attention; đầu CTC trên đơn vị của §3.12; lùi về TCN nếu một lớp của nó qua esp-dl không đạt trên board | log-mel 80 + ba chiều cao độ | xác suất đơn vị mỗi khung | **theo chất lượng**, từ cỡ MultiNet7 ~2,1 MB int8 🔬 trở lên; trần là µs trên board (§3.3), bộ nhớ nới theo §6.1, §6.6 (ADR-0013) | tự huấn luyện trên kho tiếng Việt |
 | `command` `rnnt` | `ai_engine/src/command_rnnt/` | encoder của `ctc` cộng mạng dự đoán không trạng thái và bộ nối như MultiNet7 (ADR-0016): nhúng 45 lớp thành 384 chiều, tích chập ngữ cảnh 2, bộ nối 384 chiều; chấm chính xác mọi lệnh trên cây lệnh (§3.12) | log-mel 80 + ba chiều cao độ | xác suất đơn vị mỗi khung × ngữ cảnh của cây | encoder như `ctc` cộng ~0,23 MB int8 🔬 | cùng lượt học với `ctc` (RNN-T cộng CTC) |
 | `synth` | `ai_engine/src/synth/` | chốt ở E12-T1: mạng chưng cất kiểu sanoTTS (trường độ → âm học → iSTFT) | chuỗi đơn vị + trường độ | PCM 16 kHz | ≤ 1 MB | tuỳ phương án; phương án không mạng nằm ở `svc_speak` (§3.13) |
-| `speaker` máy chủ | service `asr` của hệ web (`POST /embed`), bản ONNX xuất từ `ml/spk_ref/redimnet` | **ReDimNet M** của IDRnD, `M-vb2+vox2+cnc-ft_mix` (§3.17), lựa chọn tạm (§10.18) | PCM 16 kHz của đoạn văn đăng ký và của lời ghi chú | embedding 192 chiều, cosine với dấu giọng | 4,8 M tham số, float trên CPU máy chủ | học sẵn, không học lại |
+| `speaker` máy chủ | service `speaker` của hệ web (`worker/speaker/`, `POST /embed`), bản ONNX xuất từ `ml/spk_ref/redimnet` | **ReDimNet M** của IDRnD, `M-vb2+vox2+cnc-ft_mix` (§3.17), lựa chọn tạm (§10.18) | PCM 16 kHz của đoạn văn đăng ký và của lời ghi chú | embedding 192 chiều, cosine với dấu giọng | 4,8 M tham số, float trên CPU máy chủ | học sẵn, không học lại |
 | `speaker` chip | `ai_engine`, thư mục chốt khi cắm (§3.17) | **ReDimNet2 b0** của PalabraAI, `b0-vox2-lm` | PCM 16 kHz của cửa sổ lệnh | embedding 192 chiều, cosine với mẫu giọng | 1,1 M tham số, ~1,1 MB int8 🔬 | học sẵn; học lại trên dữ liệu nhiều ngôn ngữ cộng tiếng Việt nếu int8 kéo chất lượng xuống |
 | `pitch` | `ai_engine/src/pitch/`, front end ở `dsp_spec/swift_front` | CNN 2-D của SwiftF0 với op dải riêng, chạy dòng 16 khung mỗi lượt (§3.11) | 3 × 128 dải log-tần số | 95 bậc cao độ + độ tin | 25 949 tham số, `.espdl` int8 39 KB | học sẵn (`swift-f0` 0.3.0, MIT), không học lại |
 | `detect` | `ai_engine/src/detect/`, khe `vision_0` (§3.18) | **YOLO26n** của Ultralytics, đầu one-to-one không NMS, chạy bằng esp-dl | ảnh RGB letterbox S×S, S bội 32 trong 160–640 | K khung: lớp, điểm, toạ độ | 2,93 MiB int8 + int16 ở bản COCO | server học lớp riêng; bản thử học sẵn trên COCO |
@@ -2644,7 +2644,7 @@ người lạ lọt.
 | Trước khi bật mặc định | người lạ thu thật qua board, nói chính các lệnh, có phiếu đồng ý; ngưỡng đặt lại trên họ |
 
 **Đường máy chủ: ReDimNet M.** Trọng số `M-vb2+vox2+cnc-ft_mix` học sẵn, dùng nguyên, không học lại.
-- **Lời ghi chú** (chủ repo 18/12, §10.18): bản ONNX của nó chạy trong service `asr` của hệ web, cạnh phần nghe. Dấu giọng
+- **Lời ghi chú** (chủ repo 18/12, §10.18): bản ONNX của nó chạy trong service `speaker` của hệ web, cạnh `asr`. Dấu giọng
   tính từ ba đoạn văn người dùng đọc trên trang board; nó gọi tên người nói của mỗi lời ghi chú Nhật ký. Bộ trích là lựa chọn
   tạm, đổi bằng một dòng ghim mà không ai phải đọc lại.
 - **Lệnh, chưa làm** (E13-T12, E13-T13):
@@ -3669,8 +3669,7 @@ esp-sr/
 ├── host/          Python — công cụ máy tính nhận: xem, chấm, thu
 ├── backend/       NestJS — API của hệ web: thiết bị, thu mẫu, job, phát hành, thông báo (§4.10, §10)
 ├── frontend/      Next.js — giao diện của hệ web (§4.11, §10.12)
-├── worker/        Python — job tính toán của hệ web: kiểm mẫu, dựng dữ liệu, học, đóng ảnh (§4.12)
-├── voice/         Python — giọng của board: container GPU xin câu từ api, đọc, nghe lại, nộp (§4.13, §10.17)
+├── worker/        Python — phần tính toán của hệ web, mỗi việc một thư mục: job học, asr, align, speaker, voice (§4.12)
 ├── deploy/        Docker Compose: broker MQTT và cả hệ web — chỉ hạ tầng chạy, không chứa CI
 ├── hardware/      README.md · datasheets/INDEX.md · giá đỡ dàn micro (file in 3D nguồn)
 ├── tools/         script ngang khối: gen_contracts · gen_sw_words · check_comments · check_layers
@@ -4847,8 +4846,9 @@ chỉ in `up/speakers`. File danh sách mang tên người thật nên để ngo
 deploy/
 ├── docker-compose.yml             # emqx/emqx:6.3.1, container sr-emqx: 1883 ra LAN, dashboard 127.0.0.1:18084;
 │                                  #   cùng file mang hệ web của §10.13: profile web (traefik, web, api, postgres,
-│                                  #   redis, minio), profile cpu (asr, align)
+│                                  #   redis, minio), profile cpu (asr, align, speaker)
 ├── worker.yml                     # worker trong container, tệp riêng để máy GPU không cần secret nào của web (§10.13)
+├── voice.yml                      # container đọc giọng của board trên máy GPU, đọc worker/voice/.env (§4.13, §10.13)
 ├── .env.example                   # EMQX_NODE_COOKIE, EMQX_DASHBOARD_PASSWORD, và biến của hệ web — giá trị giả
 ├── traefik/{traefik.yml, dynamic.yml}   # cửa vào: web ở /, api ở /api, socket.io ở /ws; HTTP ở :80, HTTPS ở :443
 │                                  #   bằng certs/web/ (§10.14)
@@ -5128,7 +5128,10 @@ frontend/
                                       #   menu tài khoản mở nó
 ```
 
-### 4.12 `worker/` — Python, việc tính toán của hệ web (§10.8, §10.9)
+### 4.12 `worker/` — Python, việc tính toán của hệ web (§10.8, §10.9, §10.17, §10.18)
+
+Mỗi việc tính toán một thư mục, cùng một khuôn: `Dockerfile` và mã của nó trong thư mục ấy, model ghim ở `ml/configs/`, tệp compose
+ở `deploy/`, `.env` của máy chạy nó cạnh mã (§10.13). Gốc `worker/` là máy chạy job học.
 
 ```
 worker/
@@ -5154,25 +5157,28 @@ worker/
 │   └── release.py                    # gửi ảnh lên api bằng vé của máy: ảnh bước phát hành khai, hay của make release,
 │                                     #   make models-release; make release-token tạo vé (§10.10)
 ├── asr/
-│   ├── Dockerfile                    # sherpa-onnx + Zipformer 30M tiếng Việt, onnxruntime + model dấu câu (§3.21) và bộ trích
-│   │                                 #   người nói (§10.18) sẵn trong image, không gọi mạng lúc chạy
-│   └── server.py                     # POST /transcribe: WAV vào; câu phụ đề có dấu, mốc từng từ ra theo khuôn transcript (§10.8);
-│                                     #   POST /embed: embedding người nói của bộ trích ghim, ONNX trên CPU (§10.18)
+│   ├── Dockerfile                    # sherpa-onnx + Zipformer 30M tiếng Việt, onnxruntime + model dấu câu (§3.21) sẵn
+│   │                                 #   trong image, không gọi mạng lúc chạy
+│   └── server.py                     # POST /transcribe: WAV vào; câu phụ đề có dấu, mốc từng từ ra theo khuôn transcript (§10.8)
 ├── align/
 │   ├── Dockerfile                    # trên image Montreal Forced Aligner mà make spans dùng, model vietnamese_mfa sẵn
 │   └── server.py                     # POST /align: WAV và chữ vào, mốc từng từ ra (§3.11, §10.8)
+├── speaker/
+│   ├── Dockerfile                    # onnxruntime + bộ trích người nói ONNX của make speaker-onnx sẵn trong image (§10.18)
+│   └── server.py                     # POST /embed: WAV vào; embedding đơn vị và tên model ra (§10.18)
+├── voice/                            # container đọc giọng của board trên máy GPU, compose ở deploy/voice.yml (§4.13)
 └── tests/
 ```
 
-### 4.13 `voice/` — giọng của board (§10.17)
+### 4.13 `worker/voice/` — giọng của board (§10.17)
 
-Chép cách làm của `voice/` ở repo face attendance: cùng model, cùng giọng nữ. Khác ở hai chỗ: `api` nghe lại bằng service `asr` của hệ thay cho
+Chép cách làm của `voice/` ở repo face attendance: cùng model, cùng giọng nữ. Nằm trong `worker/` như mọi phần tính toán (chủ repo
+18/12), compose riêng ở `deploy/voice.yml` vì nó chạy trên máy có GPU, có thể khác máy web (§10.13). Khác ở hai chỗ: `api` nghe lại bằng service `asr` của hệ thay cho
 một bộ nghe trong container, và thêm phép kiểm của một câu dài (§10.17), vì bên ấy chỉ đọc tên người.
 
 ```
-voice/
+worker/voice/
 ├── Dockerfile                        # python, venv theo uv.lock, gcc cho OmniVoice; cùng các lớp với image của face attendance
-├── docker-compose.yml                # make voice-up: container GPU, đọc voice/.env, cache model ở volume
 ├── pyproject.toml  ├── uv.lock       # trùng từng byte với bản của face attendance, để hai image dùng chung lớp torch trên một máy
 ├── .env.example                      # VOICE_API_URL, VOICE_WORKER_TOKEN, volume cache; .env thật gitignore
 ├── speech.yaml                       # model ghim, giọng mẫu, nhịp đọc, số bản mỗi câu, ngưỡng của từng phép kiểm
@@ -6245,6 +6251,8 @@ firmware) mang chip trong khoá của nó, nên một bản cho S3 không bao gi
 | `emqx` | emqx/emqx:6.3.1 (đang có, §4.7) | 1883 ra LAN | broker | không |
 | `asr` | dựng từ `worker/asr/` | 8000 nội bộ | chuyển tiếng thành câu phụ đề có dấu, có mốc giây cho mẫu và lời ghi chú (§10.8) | CPU, model nghe int8 34 MB cộng model dấu câu int8 (§3.21), ở cả máy chủ lẫn demo |
 | `align` | dựng từ `worker/align/` | 8000 nội bộ | căn chữ đã biết vào tiếng: câu mẫu, chữ người sửa (§10.8) | không |
+| `speaker` | dựng từ `worker/speaker/` | 8000 nội bộ | embedding người nói của đoạn văn đăng ký và của lời ghi chú (§10.18) | không: ReDimNet M ONNX trên CPU, 1,2 s cho 30 s tiếng (`measurements/speaker.md` §8) |
+| `voice` | dựng từ `worker/voice/`, compose riêng `deploy/voice.yml` (§4.13) | — | đọc câu board nói bằng giọng nữ của kiosk, nộp cho `api` (§10.17) | có; xin việc từ `api` qua HTTP nên ở máy nào có GPU cũng được |
 | `worker` | dựng từ `worker/`, compose riêng `deploy/worker.yml` (§10.13) | — | chạy job: dựng dữ liệu, học, lượng tử, chấm, đóng ảnh | có; ở cùng máy với web hay ở một máy GPU riêng |
 
 **Ai giữ cơ sở dữ liệu.** Chỉ `api` ghi các bảng nghiệp vụ. `worker` chỉ đọc job của nó và ghi đúng các cột trạng thái,
@@ -6883,7 +6891,7 @@ chữ được, và bản thu vào được tập học như một kho tải v�
 - **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2) qua hai việc nối nhau, để chữ hiện
   ngay mà không chờ phần căn, thứ chậm hơn phần nghe nhiều lần (`measurements/tts_engines.md` §10; chủ repo 15/12). Việc
   nghe: `api` đọc WAV từ MinIO, gửi `asr`, ghi ngay `transcript` với `source` `ASR`, mốc của model nghe và `model` là model
-  nghe, báo trang, rồi xếp việc căn. Với lời ghi chú, việc nghe gửi cùng WAV ấy cho `/embed` cùng lúc và chấm người nói (§10.18). Việc căn: chữ các dòng sang `align`, mốc từ thay bằng mốc căn, `model` thành model
+  nghe, báo trang, rồi xếp việc căn. Với lời ghi chú, việc nghe gửi cùng WAV ấy cho service `speaker` cùng lúc và chấm người nói (§10.18). Việc căn: chữ các dòng sang `align`, mốc từ thay bằng mốc căn, `model` thành model
   nghe và model căn nối bằng `|`. `align` từ chối (chữ không khớp tiếng, như Whisper bịa câu) thì giữ mốc của model nghe và
   `model` ghi thêm `|unaligned` để không hỏi lại; `align` không chạy thì việc căn hỏng và lượt quét xếp lại sau. Người đã
   sửa chữ trước lúc căn thì việc căn bỏ qua. Lượt quét của hàng `transcribe` căn lại khi `align` có mặt: lời ghi chú `ASR`
@@ -7745,9 +7753,10 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 
 - **Hai tệp compose, vì có thể là hai máy** (chủ repo 15/12). `docker-compose.yml` là máy web: không profile chỉ có `emqx`,
   nên `make broker-up` vẫn chỉ bật broker cho bàn thử; `web`: `traefik`, `web`, `api`, `postgres`, `redis`, `minio`; `cpu`:
-  `asr` và `align`, không cần GPU (§3.21). `worker.yml` là máy GPU: chỉ `worker`, đọc riêng `worker/.env`, nên máy ấy không giữ
-  secret nào của web và tắt đi thì web, board, phụ đề vẫn chạy, job nằm chờ. Một máy thì chạy cả hai: `make web-up`,
-  `make speech-up`, `make worker-up`. Image `asr` mang model ASR đã tải sẵn: máy chủ không gọi mạng ngoài.
+  `asr`, `align` và `speaker`, không cần GPU (§3.21, §10.18). `worker.yml` là máy GPU: chỉ `worker`, đọc riêng `worker/.env`, nên máy
+  ấy không giữ secret nào của web và tắt đi thì web, board, phụ đề vẫn chạy, job nằm chờ. `voice.yml` cũng thế cho container đọc
+  giọng: chỉ `voice`, đọc riêng `worker/voice/.env`. Code của mọi phần tính toán nằm ở `worker/`, mỗi việc một thư mục; tệp compose
+  nằm ở `deploy/`. Một máy thì chạy cả: `make web-up`, `make speech-up`, `make worker-up`, `make voice-up`. Image `asr` mang model ASR đã tải sẵn: máy chủ không gọi mạng ngoài.
 - **Image `worker` là môi trường, không phải code.** Nó có thư viện của ba khoá `ml/uv.lock` (mọi extra), `worker/uv.lock`,
   `host/uv.lock` trên Ubuntu 24.04 và python của nó, tức cùng glibc với máy phát triển, để bản soi gương ra cùng từng bit
   (§4.4.2 luật 5). Repo gắn vào lúc chạy, vì job đọc và ghi chính cây ấy: trọng số model đang dùng ở `firmware/models/` và
@@ -8005,7 +8014,7 @@ gắn. Bỏ gắn được; lần chụp của lượt board dẫn thì không, 
 
 | Nơi | Việc |
 |---|---|
-| Container `voice/` trên máy có GPU | hỏi `POST /voices/claim`, đọc câu bằng giọng nữ của kiosk, tự kiểm phần nghe được trên sóng âm, nộp WAV hay báo hỏng; rảnh 5 phút thì trả GPU |
+| Container `worker/voice/` trên máy có GPU | hỏi `POST /voices/claim`, đọc câu bằng giọng nữ của kiosk, tự kiểm phần nghe được trên sóng âm, nộp WAV hay báo hỏng; rảnh 5 phút thì trả GPU |
 | `voices` của `api` | việc phải làm suy ra từ dữ liệu: mọi câu mà các việc nằm trong một bộ, các câu chung và câu đáp của các lệnh cần mà chưa có giọng; nghe lại từng bản nộp bằng service `asr` của hệ (§10.8) trước khi nhận; giữ file ở bucket `voices` của MinIO, sổ ở `VoiceClip` |
 | Board | xin từng khúc của câu còn thiếu qua `up/clip_ask`, giữ ở thẻ (§3.22) |
 
@@ -8039,7 +8048,7 @@ giọng, ở hai không gian khác nhau, không so được với nhau:
 | Dấu giọng | Tính ở đâu, từ gì | Dùng làm gì, nằm ở đâu |
 |---|---|---|
 | chip | board, mạng `speaker` của ảnh model (ReDimNet2 b0 hay b3, §3.17), từ `enrol_commands` (10) lệnh board giữ lúc người ấy đọc | board chặn lệnh của người lạ (§3.17); NVS của từng board |
-| máy chủ | service `asr`, bộ trích ở mục `speaker` của `asr_service` (ReDimNet M, chủ repo chọn tạm 18/12), từ ba đoạn văn | gọi tên người nói của mỗi lời ghi chú (dưới); bảng `Voiceprint`, một bản cho mọi board của người ấy |
+| máy chủ | service `speaker` (`worker/speaker/`), bộ trích ghim ở `speaker_service` (ReDimNet M, chủ repo chọn tạm 18/12), từ ba đoạn văn | gọi tên người nói của mỗi lời ghi chú (dưới); bảng `Voiceprint`, một bản cho mọi board của người ấy |
 
 **Trên trang của board.** Cài đặt › Người dùng, bấm một người: tấm sửa có dòng **Giọng** với trạng thái và nút **Đăng ký giọng**
 (đã có thì **Đăng ký lại**). Nó nằm sau mật khẩu cài đặt vì dấu giọng chip quyết ai ra lệnh được: người cầm trang mà không có mật
@@ -8102,11 +8111,12 @@ Một board có một phần đăng ký mở mỗi lúc. `web_state` mang `enrol
   tiếng (trên).
 
 **Dấu giọng máy chủ.** Khi mọi ô đoạn văn của một phần đăng ký có mẫu không `REJECTED`, `api` xếp việc `voiceprint` vào hàng
-`transcribe`: mỗi mẫu đoạn văn qua `POST /embed` của `asr` ra một embedding đơn vị; dấu giọng là tổng các embedding ấy chuẩn hoá về
+`transcribe`: mỗi mẫu đoạn văn qua `POST /embed` của service `speaker` ra một embedding đơn vị; dấu giọng là tổng các embedding ấy chuẩn hoá về
 độ dài 1, đúng phép của chip (§3.17). Nó vào `Voiceprint` (người, model), thay bản cũ của cùng model, rồi các lời ghi chú của mọi
 board có người ấy được chấm lại (dưới). Mẫu lệnh không vào dấu giọng máy chủ: mỗi câu chỉ chừng một giây lời.
 
-**Người nói của lời ghi chú.** Việc nghe một lời ghi chú (§10.8) gửi WAV cho `/transcribe` và `/embed` cùng lúc. Embedding vào
+**Người nói của lời ghi chú.** Việc nghe một lời ghi chú (§10.8) gửi WAV cho `/transcribe` của `asr` và `/embed` của `speaker` cùng
+lúc. Embedding vào
 `NoteSpeaker` (lần chụp, model). Ứng viên là người dùng của board lúc chấm, còn phiếu `SPEAKER_ID`, có dấu giọng của cùng model;
 người có cosine cao nhất được gọi tên khi cosine từ `NOTE_SPEAKER_MIN_SCORE` của `api` trở lên, không thì lời ghi chú là **Không
 rõ** người nói. Mỗi lời ghi chú chỉ so với người của chính board ghi nó, không so với người của board khác: càng nhiều người để so,
@@ -8115,10 +8125,10 @@ giọng người lạ càng dễ trùng nhầm một ai, và lời của nhà n�
 chấm lại các lời ghi chú của board ấy đang Không rõ hay đang mang tên người ấy, chỉ bằng tích vô hướng trên embedding đã giữ, không
 chạy lại mạng. Người rời board không làm chấm lại: lời họ nói lúc còn ở board giữ tên họ.
 
-**Model của đường máy chủ đổi được** (chủ repo 18/12: chọn tạm M, model bàn sau). Bộ trích ghim ở mục `speaker` của `asr_service`
-(`ml/configs/common/tts.yaml`): tên bộ trích của `ml/configs/scenes/speaker.yaml` và sha256 của bản ONNX `make speaker-onnx` xuất
-(`ml/spk_ref/redimnet/export.py`). Bản ONNX chỉ được ghi khi embedding của nó khớp torch trên các cửa sổ của khảo sát. `asr` trả tên
-model cùng mỗi embedding. Đổi bộ trích là đổi tên ấy: lượt quét của hàng `transcribe` tính lại dấu giọng của mọi người từ mẫu đoạn
+**Model của đường máy chủ đổi được** (chủ repo 18/12: chọn tạm M, model bàn sau). Bộ trích ghim ở mục `speaker_service` của
+`ml/configs/common/tts.yaml`: tên bộ trích của `ml/configs/scenes/speaker.yaml`. `make speaker-onnx` xuất nó
+(`ml/spk_ref/redimnet/export.py`) vào kho dữ liệu, và chỉ ghi khi embedding của bản ONNX khớp torch tới `min_cosine` trên tiếng VIVOS
+`test`. Tên model là tên bộ trích cộng 8 ký tự đầu sha256 của checkpoint; `speaker` trả nó cùng mỗi embedding. Đổi bộ trích là đổi tên ấy: lượt quét của hàng `transcribe` tính lại dấu giọng của mọi người từ mẫu đoạn
 văn đã giữ, tính lại embedding của mọi lời ghi chú, rồi chấm lại; không ai phải đọc lại. Bản của model cũ nằm lại, không dùng.
 
 **Người rời board, người quay lại** (chủ repo 18/12):
@@ -8135,8 +8145,10 @@ người có **Dấu giọng** (có hay chưa, model, bao nhiêu giây lời, ng
 board đã thôi dùng kèm ngày. Thẻ Người thu trên board này: mỗi người hai dấu (board, máy chủ); người đã thôi dùng board nằm ở một
 dòng gập cuối thẻ.
 
-**`asr` thêm `POST /embed`.** WAV 16 kHz một kênh vào, `model`, `dims` và `vector` ra; ONNX Runtime trên CPU, với khoá riêng, nên
-nghe và trích chạy song song. Bộ trích nằm sẵn trong ảnh ở thư mục `speaker` mà `make speech-up` đưa vào, không tải gì lúc chạy.
+**Service `speaker`** (`worker/speaker/`, chủ repo 18/12: tách khỏi `asr`, cùng khuôn với `asr` và `align`). `POST /embed`: WAV 16 kHz
+một kênh vào, `model`, `dims` và `vector` đơn vị ra; ONNX Runtime trên CPU; `GET /health`. Container riêng nên nghe và trích chạy song
+song, và đổi bộ trích không đụng tới phần nghe. Bộ trích nằm sẵn trong ảnh, `make speech-up` đưa vào cùng `asr` và `align`, không
+tải gì lúc chạy; nó chỉ ở mạng `speech`, như `asr`.
 
 ---
 
