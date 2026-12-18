@@ -7,12 +7,12 @@
 #define GEN_JOURNAL_WORD_SHOOT "viec_chup"
 #define GEN_JOURNAL_WORD_SKIP "viec_bo_qua"
 #define GEN_JOURNAL_WORD_STOP "viec_dung"
-#define GEN_JOURNAL_PHRASE_COUNT 7
-#define GEN_JOURNAL_PHRASE_IDS {"viec_chup", "viec_chup", "viec_chup", "viec_chup", "viec_chup", "viec_bo_qua", "viec_dung"}
-#define GEN_JOURNAL_PHRASE_TEXTS {"ch\341\273\245p \341\272\243nh", "ch\341\273\245p l\341\272\241i", "ch\341\273\245p h\303\254nh", "ch\341\273\245p \304\221i", "ch\341\273\245p", "b\341\273\217 qua", "d\341\273\253ng l\341\272\241i"}
-#define GEN_JOURNAL_SHOOT_REJECT_PERMILLE 300
+#define GEN_JOURNAL_PHRASE_COUNT 6
+#define GEN_JOURNAL_PHRASE_IDS {"viec_chup", "viec_chup", "viec_chup", "viec_chup", "viec_bo_qua", "viec_dung"}
+#define GEN_JOURNAL_PHRASE_TEXTS {"ch\341\273\245p \341\272\243nh", "ch\341\273\245p l\341\272\241i", "ch\341\273\245p h\303\254nh", "ch\341\273\245p \304\221i", "b\341\273\217 qua", "d\341\273\253ng l\341\272\241i"}
 #define GEN_JOURNAL_REMIND_S 30
 #define GEN_JOURNAL_CLOSE_S 90
+#define GEN_JOURNAL_ENTRY_MAX_S 180
 #define GEN_JOURNAL_BUTTON_LONG_MS 1500
 #define GEN_JOURNAL_CLIP_FOLDER "VOX"
 #define GEN_JOURNAL_CLIP_MAX_BYTES 262144

@@ -1242,9 +1242,9 @@ def gen_journal_h(j: dict) -> str:
     out.append(f"#define GEN_JOURNAL_PHRASE_COUNT {len(j['phrases'])}")
     out.append("#define GEN_JOURNAL_PHRASE_IDS {" + ", ".join(c_str(word) for word, _ in j["phrases"]) + "}")
     out.append("#define GEN_JOURNAL_PHRASE_TEXTS {" + ", ".join(c_str(text) for _, text in j["phrases"]) + "}")
-    out.append(f"#define GEN_JOURNAL_SHOOT_REJECT_PERMILLE {words['shoot_reject_permille']}")
     out.append(f"#define GEN_JOURNAL_REMIND_S {j['waits']['remind_s']}")
     out.append(f"#define GEN_JOURNAL_CLOSE_S {j['waits']['close_s']}")
+    out.append(f"#define GEN_JOURNAL_ENTRY_MAX_S {j['waits']['entry_max_s']}")
     out.append(f"#define GEN_JOURNAL_BUTTON_LONG_MS {j['button']['long_ms']}")
     out.append(f'#define GEN_JOURNAL_CLIP_FOLDER "{clips["folder"]}"')
     for key in ("max_bytes", "payload_bytes", "answer_s", "retry_s", "tries"):

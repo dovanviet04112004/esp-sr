@@ -11,7 +11,6 @@ export const JOURNAL_PHRASES = [
   { id: "viec_chup", text: "chụp lại" },
   { id: "viec_chup", text: "chụp hình" },
   { id: "viec_chup", text: "chụp đi" },
-  { id: "viec_chup", text: "chụp" },
   { id: "viec_bo_qua", text: "bỏ qua" },
   { id: "viec_dung", text: "dừng lại" },
 ] as const;

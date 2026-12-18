@@ -2,13 +2,14 @@
 # the board's button, the voice clips and the lines every kind of work shares. What a set may hold is activity_set's.
 version: 1
 words: # the only dictionary svc_listen holds while an entry runs; ids are the COMMAND events' command ids
-  shoot: {id: viec_chup, say: [chụp ảnh, chụp lại, chụp hình, chụp đi, chụp]}
+  # Two syllables each: a short sound in the room matches a one-syllable "chụp" (KEHOACH 3.22).
+  shoot: {id: viec_chup, say: [chụp ảnh, chụp lại, chụp hình, chụp đi]}
   skip: {id: viec_bo_qua, say: [bỏ qua]}
   stop: {id: viec_dung, say: [dừng lại]}
-  shoot_reject_permille: 300 # free gap that still shoots, whatever comes second: a picture too many does no harm
 waits:
   remind_s: 30 # waiting this long for a picture, the board asks for it again
   close_s: 90 # and this long, it closes the entry unfinished
+  entry_max_s: 180 # an entry closes this long after it began, whatever came (KEHOACH 3.22)
 button:
   long_ms: 1500 # a hold this long stops the entry, a shorter press shoots
 clips: # WAV files of the server's voice, 16 kHz mono 16 bit
