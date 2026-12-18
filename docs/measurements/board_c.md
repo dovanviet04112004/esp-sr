@@ -1311,3 +1311,25 @@ Chủ repo tự chạy thử bằng giọng, phòng đang đông người nói c
 
 Firmware 0.1.24 bỏ việc nghe từ lúc nhận lời chụp tới lúc chấm xong và suốt lời ghi chú (KẾ HOẠCH §3.22, `FREERTOS.md` 8.50). Thời gian tới lời đáp của bản ấy
 chưa đo trên board 🔬.
+
+### 10.1 Firmware 0.1.25: tới lời đáp, và lượt chụp mãi không đóng (18/12)
+
+Board C, loa đặt 0 bằng `nvs set speak volume 0` (chủ repo xin tắt tiếng khi thử), lượt mở và chụp bằng `START_ACTIVITY` và `CAPTURE` từ web, phòng làm việc
+buổi sáng. Giờ lấy từ log của board:
+
+| Lượt | Chụp, camera chờ sáng | Giải, nhận diện, chấm | Lời chụp tới lời đáp | Ghi thẻ, sau lời đáp | Kết quả |
+|---|---|---|---|---|---|
+| việc khác, 09:00 | 2 826 ms, 7 khung | 2 581 ms (`detectMs` 1 998, `checkMs` 48) | 5,4 s | 1 581 ms | đạt; ghi chú im 5 s, 0 B, lượt vẫn đóng `DONE` và nói đã ghi xong |
+| bón phân, 09:03, ảnh đầu | 1 931 ms, 5 khung | 2 595 ms | 4,5 s | 2 054 ms | "Chưa thấy người, mời chụp lại." |
+| bón phân, 09:28 | 2 826 ms, 7 khung | 2 592 ms | 5,4 s | 2 453 ms | "Chụp xa quá, mời lại gần rồi chụp lại."; 30 s sau máy mời lại, không gì khác |
+
+- Lời đáp tới sau 4,5–5,4 s, hôm qua ~21 s: còn đúng phần của camera và `detect`, nên thôi nghe lúc chấm (0.1.24) đã làm được việc của nó. Camera chờ sáng
+  ít nhất 5 khung 5 MP, ~0,38 s mỗi khung (`settle_frames_min` 4, `still_frames` 3).
+- **Lượt bón phân 09:03 chụp 20 ảnh trong 5 phút từ hai lệnh chụp của web**, và không tự đóng: phải khởi động lại board. Mỗi ảnh sau lần hai do một lời
+  "chụp" board tự nghe ra, 8 lời `viec_chup` trong log: điểm 803–904, `gap` 57–217, `syllable` 0, không lời nào bị loại. Sáu cửa sổ có tiếng chỉ 17 bước
+  (0,27 s) sau bước vad đầu, vừa quá `utterance.min_s` 0,25 s: một tiếng ngắn trong phòng, khớp chữ "chụp" một tiếng dưới ngưỡng nới rộng (`gap` tới 300,
+  không xét âm tiết). Ảnh thừa chấm hỏng thì máy mời chụp lại rồi nghe tiếp, và mỗi lần chụp đếm lại 90 s đóng lượt. Ngưỡng của board (`gap` 200) chỉ
+  loại được ba trong tám lời: bỏ ngưỡng nới rộng thôi chưa đủ, nên lời chụp chỉ còn cách nói hai tiếng (KẾ HOẠCH §3.22).
+- Không do thẻ nhớ: lượt mở, không chụp, cho thẻ đọc ba ảnh qua `sd cat` suốt 40 s, board không có cửa sổ nào. Loa 0% thì tham chiếu bằng 0, nên board
+  không điếc lúc nó nói (`svc_front`); hôm qua loa bật chỉ thấy ba lời "chụp" thừa.
+- Ảnh trong lượt lên máy chủ khi `nhin_task` rảnh, 3–7 s sau ảnh. Sau mỗi ảnh gửi lại, board nhận hai `ack`, cái thứ hai báo `ESP_ERR_NOT_FOUND`.
