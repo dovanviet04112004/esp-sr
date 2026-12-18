@@ -4966,6 +4966,7 @@ backend/
     │   ├── guards/publisher.guard.ts # chỉ route publisher: vé máy so với sha256 của RELEASE_PUBLISHERS, ra tên máy
     │   ├── interceptors/audit.interceptor.ts   # mỗi lần ghi một dòng AuditLog
     │   ├── speech.client.ts          # gọi service asr (/check) và align (/align) cho ghi chú và mẫu (§10.8)
+    │   ├── speaker.client.ts         # gọi service speaker (/embed); embedding float32 ra byte và lại, cosine (§10.18)
     │   ├── storage/minio.service.ts  # tải lên, cả theo dòng; đọc cả object hay một đoạn byte
     │   ├── storage/zip-index.ts      # đọc mục lục zip của một object bằng đoạn byte, cả zip64, không giải nén (§10.9)
     │   ├── storage/zip-write.ts      # zip lưu không nén, viết theo dòng, cho Đóng gói ghi chú (§10.9)
@@ -4988,8 +4989,8 @@ backend/
     │   ├── mqtt/                     # ★ cầu MQTT: nghe up/, kiểm schema, phát down/; chunks.ts ghép khúc ảnh, ghi chú, mẫu
     │   ├── commands/                 # bộ lệnh, kiểm như host/commands.py
     │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board; voiceprints: dấu giọng máy chủ (§10.18)
-    │   ├── phrases/                  # CSDL câu cần dạy
-    │   ├── recording/                # phiên thu, tải lên từ trình duyệt; việc thu giao cho nhiều board, người dùng của board (thêm, sửa, xoá từ trang board), kết quả, mẫu của board
+    │   ├── phrases/                  # CSDL câu cần dạy; passages: đoạn văn đăng ký giọng, sửa trên web, down/enrol (§10.18)
+    │   ├── recording/                # phiên thu, tải lên từ trình duyệt; việc thu giao cho nhiều board, người dùng của board (thêm, sửa, xoá từ trang board), kết quả, mẫu của board; enrol: phần đăng ký giọng của một người (§10.18)
     │   ├── samples/                  # mẫu, duyệt, xoá theo yêu cầu
     │   ├── imports/                  # nhập kho tải về
     │   ├── datasets/                 # đóng băng, manifest
