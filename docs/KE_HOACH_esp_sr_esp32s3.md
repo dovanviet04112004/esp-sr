@@ -6751,6 +6751,12 @@ IP:
   `down/claim` trả link và hạn, hay `OWNED`; không lời trả lời nào trong 15 s thì trang báo và cho thử lại; link hết hạn
   thì trang xin link mới. Board chưa nối máy chủ thì trang chờ, không gửi.
 - **Board nào có trang** (05/12): `APP_WEB_ENABLE` không cần camera. Board không camera vẫn có Lần đầu và Cài đặt; tab Thu mẫu chỉ có việc khi `api` giao (board có `samples`), board khác thấy "Chưa có việc thu nào". Mặc định bật ở board C, tắt ở board B (bàn thử, cấp Wi-Fi bằng console), bật ở S31 (repo `esp-sr-s31`). Bluetooth của S31 đi qua móc chung của `svc_web`: `q_bt` (`app_bt_req_t`: tìm, ghép, quên theo địa chỉ) tới phần tai nghe của `main` fork ấy, và `svc_web_note_headset` đưa danh sách thiết bị về trang; board không có `q_bt` trả `NO_BLUETOOTH`.
+- **Board nghe nói qua tai nghe mà chưa nối tai nghe** (S31; chủ repo 18/12: "tất cả thao tác thu, điều khiển voice, phát voice đều bị
+  ngắt khi không có kết nối với tai nghe"). `svc_web` coi board không có đường tiếng khi trang có khối tai nghe mà không tai nghe
+  nào đang nối; board S3 không gửi khối ấy nên luôn có. Lúc ấy `RECORD`, `ENROL` và `ENROL_START` bị từ chối bằng `NO_HEADSET`, trang
+  khoá nút Thu và Đăng ký giọng và nói nối tai nghe ở Cài đặt. Tai nghe mất giữa chừng thì ô đang thu dừng như bấm Dừng thu, lần đăng
+  ký chip đang chạy của trang bị huỷ bằng `ENROL_CANCEL`, và trang nói vì sao. Nghe và nói tự ngắt ở tầng dưới: không có khung micro
+  thì `thu_task` không có bước nào, kênh thoại đóng thì `svc_speak` ghi lỗi ngay nên câu đang nói dừng và câu chờ bị bỏ (KẾ HOẠCH S31 §2).
 - Trang là file tĩnh trong flash, nén gzip lúc dựng firmware; `svc_web` phục vụ nó qua `esp_http_server` và một WebSocket,
   một kết nối mỗi lúc. Trang mở sau chiếm WebSocket: `trang_task` gửi trang trước `web_error` `PAGE_TAKEN` rồi đóng socket
   của nó, và trang ấy không tự nối lại mà hiện "Trang đang mở ở máy khác" với nút Dùng ở đây, nên hai máy cùng mở không
