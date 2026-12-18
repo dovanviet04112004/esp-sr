@@ -330,6 +330,51 @@ describe("voice enrolment on the board's page, and who spoke each note (e2e)", (
     assert.ok(kinds.length === 10 && kinds.every((one) => one === "COMMAND"), "a board that records no takes gets the commands to say, no passage");
   });
 
+  it("starts the commands over when left among them, and gives the part back when left among the passages", async () => {
+    const tu = await add(board, "Tú");
+    assert.ok(tu.code);
+    const tuId = (await db.speaker.findUniqueOrThrow({ where: { code: tu.code } })).id;
+    const openOf = () => db.recordingSession.findFirstOrThrow({ where: { speakerId: tuId, purpose: "ENROL", closedAt: null } });
+    const slotsOf = async (sessionId: string) => {
+      const session = await db.recordingSession.findUniqueOrThrow({ where: { id: sessionId } });
+      const passages = new Set((await db.phrase.findMany({ where: { id: { in: session.phraseIds }, kind: "PASSAGE" } })).map((one) => one.id));
+      const seen = new Map<string, number>();
+      return session.phraseIds.map((phraseId) => {
+        seen.set(phraseId, (seen.get(phraseId) ?? 0) + 1);
+        return { phraseId, take: seen.get(phraseId) ?? 1, passage: passages.has(phraseId) };
+      });
+    };
+    const mine = () => {
+      const plan = plans(board).at(-1);
+      assert.ok(plan?.enrol);
+      assert.equal(plan.people[plan.enrol.person]?.code, tu.code);
+      return plan.items.filter((one) => one.enrol && one.person === plan.enrol?.person).map((one) => [one.enrol, one.part]);
+    };
+
+    assert.equal((await ask(board, { op: "ENROL", code: tu.code })).state, "OPENED");
+    const first = await openOf();
+    for (const slot of (await slotsOf(first.id)).slice(0, 3)) {
+      await sampleOf(first.id, slot.phraseId, slot.take, 1);
+    }
+    assert.equal((await ask(board, { op: "ENROL", code: tu.code })).state, "OPENED");
+    const second = await openOf();
+    assert.notEqual(second.id, first.id, "left after three commands: a fresh part");
+    assert.ok((await db.recordingSession.findUniqueOrThrow({ where: { id: first.id } })).closedAt, "the part left is closed");
+    assert.equal(await db.sample.count({ where: { sessionId: first.id } }), 3, "its commands stay samples");
+    assert.equal(mine().filter(([kind]) => kind === "COMMAND").length, 10, "all ten commands again");
+
+    const slots = await slotsOf(second.id);
+    for (const slot of slots.filter((one) => !one.passage)) {
+      await sampleOf(second.id, slot.phraseId, slot.take, 1);
+    }
+    const passage = slots.find((one) => one.passage);
+    assert.ok(passage);
+    await sampleOf(second.id, passage.phraseId, passage.take, 1);
+    assert.equal((await ask(board, { op: "ENROL", code: tu.code })).state, "OPENED");
+    assert.equal((await openOf()).id, second.id, "left among the passages: the same part");
+    assert.deepEqual(mine(), [["PASSAGE", 2], ["PASSAGE", 3]], "only the passages not read yet");
+  });
+
   it("makes a voiceprint once the passages are held, names a note's speaker among its board's people only, and forgets on a revoke", async () => {
     const lanCode = plans(board).at(-1)?.people.find((one) => one.name.startsWith("Lan"))?.code;
     assert.ok(lanCode);

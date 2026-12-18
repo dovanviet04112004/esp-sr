@@ -45,7 +45,7 @@ export class EnrolService {
         where: { deviceId, speakerId: row.speakerId, purpose: "ENROL", closedAt: null },
         orderBy: { openedAt: "desc" },
       });
-      if (held && (await this.unfinished(held.id, held.phraseIds.length))) {
+      if (held && (await this.resumable(held.id, held.phraseIds))) {
         return held.id;
       }
       await tx.recordingSession.updateMany({ where: { deviceId, purpose: "ENROL", closedAt: null }, data: { closedAt: new Date() } });
@@ -89,10 +89,17 @@ export class EnrolService {
     return ids.length === 0 ? [] : Array.from({ length: ENROL_COMMANDS }, (_, at) => ids[at % ids.length]);
   }
 
-  // A part is unfinished while one of its slots lacks a sample accepted or waiting for a person.
-  private async unfinished(sessionId: string, slots: number): Promise<boolean> {
-    const held = await this.db.sample.count({ where: { sessionId, status: { in: ["ACCEPTED", "REVIEW", "PENDING"] } } });
-    return held < slots;
+  // A part comes back while a slot lacks a sample, unless it was left among its commands: the chip makes its voiceprint
+  // from all of them in one go, so such a part starts over (KEHOACH 10.18).
+  private async resumable(sessionId: string, phraseIds: string[]): Promise<boolean> {
+    const [phrases, held] = await Promise.all([
+      this.db.phrase.findMany({ where: { id: { in: phraseIds }, kind: "PASSAGE" }, select: { id: true } }),
+      this.db.sample.findMany({ where: { sessionId, status: { in: ["ACCEPTED", "REVIEW", "PENDING"] } }, select: { phraseId: true } }),
+    ]);
+    const passages = new Set(phrases.map((one) => one.id));
+    const commands = phraseIds.filter((id) => !passages.has(id)).length;
+    const said = held.filter((one) => one.phraseId !== null && !passages.has(one.phraseId)).length;
+    return held.length < phraseIds.length && (said === 0 || said >= commands);
   }
 
   private async passages(): Promise<string[]> {
