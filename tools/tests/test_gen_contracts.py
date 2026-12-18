@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -658,6 +659,24 @@ class JournalTests(unittest.TestCase):
         broken["words"]["skip"]["say"].append(broken["words"]["stop"]["say"][0])
         with mock.patch.object(gen_contracts, "load_yaml", return_value=broken), self.assertRaises(SystemExit):
             gen_contracts.journal_values()
+
+
+class HeadsetTests(unittest.TestCase):
+    """dsp_rate's half-band taps (KEHOACH-S31 3.2): a lowpass of gain 1, symmetric, refused at a length not 4k-1."""
+
+    def test_the_side_taps_and_the_centre_make_a_gain_of_one(self) -> None:
+        side = gen_contracts.half_band_side(31, 8.0)
+        self.assertEqual(len(side), 16)
+        self.assertAlmostEqual(0.5 + sum(side), 1.0, places=3)
+        self.assertEqual(side, side[::-1])
+
+    def test_a_kaiser_window_of_zero_beta_is_a_plain_sinc(self) -> None:
+        side = gen_contracts.half_band_side(3, 0.0)
+        self.assertEqual(side, [gen_contracts.float32(1.0 / math.pi)] * 2)
+
+    def test_negative_control_a_length_not_4k_minus_1_stops_generation(self) -> None:
+        with self.assertRaises(SystemExit):
+            gen_contracts.half_band_side(30, 8.0)
 
 
 class ListenTests(unittest.TestCase):

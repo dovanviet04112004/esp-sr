@@ -10,8 +10,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import pprint
 import re
+import struct
 import sys
 import unicodedata
 from dataclasses import dataclass
@@ -248,6 +250,68 @@ def gen_listen_h(v: dict) -> str:
         f"#define GEN_LISTEN_WINDOW_HOPS {v['window_hops']}",
     ]
     return "\n".join(lines) + "\n"
+
+
+def bessel_i0(x: float) -> float:
+    """The modified Bessel function of order 0 by its series, to double precision."""
+    total, term, k = 1.0, 1.0, 1
+    while term > 1e-17 * total:
+        term *= (x / (2.0 * k)) ** 2
+        total += term
+        k += 1
+    return total
+
+
+def float32(value: float) -> float:
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+
+
+def headset_values() -> dict | None:
+    """headset.yaml, the repo esp-sr-s31's alone, with the taps of dsp_rate's half-band filter; None without it.
+
+    The filter is a Kaiser-windowed sinc cut at a quarter of the grid's rate. Of its 4k-1 taps the centre is 0.5 and
+    every other one beside it is zero, so only the side taps, those an odd number of places from the centre, are kept,
+    oldest first, each rounded to float32 here so the C and the mirror use the very same numbers (KEHOACH-S31 3.2).
+    """
+    if not (CONTRACTS / "headset.yaml").exists():
+        return None
+    h = load_yaml("headset.yaml")
+    return {**h, "side": half_band_side(h["rate"]["taps"], float(h["rate"]["kaiser_beta"]))}
+
+
+def half_band_side(taps: int, beta: float) -> list[float]:
+    """The side taps of a half-band filter of taps taps, oldest first, in float32."""
+    if taps < 3 or (taps + 1) % 4 != 0:
+        raise SystemExit(f"headset.yaml: rate.taps {taps} is no half-band length 4k-1")
+    centre = (taps - 1) // 2
+    side = []
+    for n in range(0, taps, 2):
+        offset = n - centre
+        ratio = 2.0 * n / (taps - 1) - 1.0
+        window = bessel_i0(beta * math.sqrt(max(0.0, 1.0 - ratio * ratio))) / bessel_i0(beta)
+        sinc = math.sin(math.pi * 0.5 * offset) / (math.pi * 0.5 * offset)
+        side.append(float32(0.5 * sinc * window))
+    return side
+
+
+def gen_headset_h(h: dict) -> str:
+    side = ", ".join(f"{value:.9g}f" for value in h["side"])
+    return banner("contracts/headset.yaml", "//") + (
+        "#pragma once\n\n"
+        f"#define GEN_HEADSET_RATE_TAPS {h['rate']['taps']}\n"
+        f"#define GEN_HEADSET_RATE_SIDE {len(h['side'])}\n"
+        f"#define GEN_HEADSET_RATE_SIDE_TAPS {{{side}}}\n"
+    )
+
+
+def gen_headset_py(h: dict) -> str:
+    side = ", ".join(repr(value) for value in h["side"])
+    return banner("contracts/headset.yaml", "#") + (
+        "\n"
+        f"RATE_TAPS = {h['rate']['taps']}\n"
+        f"RATE_KAISER_BETA = {float(h['rate']['kaiser_beta'])!r}\n"
+        f"RATE_SIDE_TAPS = ({side},)\n"
+    )
 
 
 def gen_listen_py(v: dict) -> str:
@@ -2300,7 +2364,8 @@ def outputs() -> dict[str, str]:
     journal = journal_values()
     places = places_values()
     init = banner("contracts/", "#")
-    return {
+    headset = headset_values()
+    outputs = {
         f"{COMMON_INC}/gen_grid.h": gen_grid_h(g),
         f"{COMMON_INC}/gen_array.h": gen_array_h(a),
         f"{COMMON_INC}/gen_stream.h": gen_stream_h(s),
@@ -2338,6 +2403,10 @@ def outputs() -> dict[str, str]:
         f"{FRONTEND_GEN}/places.ts": gen_places_ts(places),
         f"{FRONTEND_GEN}/subtitle.ts": gen_subtitle_ts(subtitle),
     }
+    if headset is not None:
+        outputs[f"{COMMON_INC}/gen_headset.h"] = gen_headset_h(headset)
+        outputs[f"{ML_GEN}/headset.py"] = gen_headset_py(headset)
+    return outputs
 
 
 def main() -> int:
