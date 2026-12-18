@@ -92,7 +92,7 @@ dữ liệu huấn luyện.
 | `command` `ctc` | `ai_engine/src/command_ctc/` | encoder chạy dòng theo bộ khung MultiNet7 của Espressif (ADR-0013): ba tích chập 2D giảm khung, 6 lớp chia 4 tầng tốc độ khung, mỗi lớp khối feedforward, khối tích chập có cổng và khối trộn thay attention; đầu CTC trên đơn vị của §3.12; lùi về TCN nếu một lớp của nó qua esp-dl không đạt trên board | log-mel 80 + ba chiều cao độ | xác suất đơn vị mỗi khung | **theo chất lượng**, từ cỡ MultiNet7 ~2,1 MB int8 🔬 trở lên; trần là µs trên board (§3.3), bộ nhớ nới theo §6.1, §6.6 (ADR-0013) | tự huấn luyện trên kho tiếng Việt |
 | `command` `rnnt` | `ai_engine/src/command_rnnt/` | encoder của `ctc` cộng mạng dự đoán không trạng thái và bộ nối như MultiNet7 (ADR-0016): nhúng 45 lớp thành 384 chiều, tích chập ngữ cảnh 2, bộ nối 384 chiều; chấm chính xác mọi lệnh trên cây lệnh (§3.12) | log-mel 80 + ba chiều cao độ | xác suất đơn vị mỗi khung × ngữ cảnh của cây | encoder như `ctc` cộng ~0,23 MB int8 🔬 | cùng lượt học với `ctc` (RNN-T cộng CTC) |
 | `synth` | `ai_engine/src/synth/` | chốt ở E12-T1: mạng chưng cất kiểu sanoTTS (trường độ → âm học → iSTFT) | chuỗi đơn vị + trường độ | PCM 16 kHz | ≤ 1 MB | tuỳ phương án; phương án không mạng nằm ở `svc_speak` (§3.13) |
-| `speaker` máy chủ | `host/` (`srhost.speaker`), qua `ml/spk_ref/redimnet` | **ReDimNet M** của IDRnD, `M-vb2+vox2+cnc-ft_mix` (§3.17) | PCM 16 kHz của cửa sổ lệnh | embedding 192 chiều, cosine với mẫu giọng | 4,8 M tham số, float trên máy chủ | học sẵn, không học lại |
+| `speaker` máy chủ | service `asr` của hệ web (`POST /embed`), bản ONNX xuất từ `ml/spk_ref/redimnet` | **ReDimNet M** của IDRnD, `M-vb2+vox2+cnc-ft_mix` (§3.17), lựa chọn tạm (§10.18) | PCM 16 kHz của đoạn văn đăng ký và của lời ghi chú | embedding 192 chiều, cosine với dấu giọng | 4,8 M tham số, float trên CPU máy chủ | học sẵn, không học lại |
 | `speaker` chip | `ai_engine`, thư mục chốt khi cắm (§3.17) | **ReDimNet2 b0** của PalabraAI, `b0-vox2-lm` | PCM 16 kHz của cửa sổ lệnh | embedding 192 chiều, cosine với mẫu giọng | 1,1 M tham số, ~1,1 MB int8 🔬 | học sẵn; học lại trên dữ liệu nhiều ngôn ngữ cộng tiếng Việt nếu int8 kéo chất lượng xuống |
 | `pitch` | `ai_engine/src/pitch/`, front end ở `dsp_spec/swift_front` | CNN 2-D của SwiftF0 với op dải riêng, chạy dòng 16 khung mỗi lượt (§3.11) | 3 × 128 dải log-tần số | 95 bậc cao độ + độ tin | 25 949 tham số, `.espdl` int8 39 KB | học sẵn (`swift-f0` 0.3.0, MIT), không học lại |
 | `detect` | `ai_engine/src/detect/`, khe `vision_0` (§3.18) | **YOLO26n** của Ultralytics, đầu one-to-one không NMS, chạy bằng esp-dl | ảnh RGB letterbox S×S, S bội 32 trong 160–640 | K khung: lớp, điểm, toạ độ | 2,93 MiB int8 + int16 ở bản COCO | server học lớp riêng; bản thử học sẵn trên COCO |
@@ -2644,16 +2644,19 @@ người lạ lọt.
 | Trước khi bật mặc định | người lạ thu thật qua board, nói chính các lệnh, có phiếu đồng ý; ngưỡng đặt lại trên họ |
 
 **Đường máy chủ: ReDimNet M.** Trọng số `M-vb2+vox2+cnc-ft_mix` học sẵn, dùng nguyên, không học lại.
-- **Board:** khi cờ NVS `speaker/server` bật, mỗi lệnh `command` nhận gửi thêm PCM int16 của cửa sổ lệnh (≤ 234 bước,
-  ≤ 120 KB) lên topic `sr/{deviceId}/up/voice`, kèm `seq` của sự kiện. Đó là chỗ duy nhất tiếng rời board ở chế độ
-  thường (§7.5). Board không chờ kết quả.
-- **Host:** `srhost.speaker` ghép tiếng với sự kiện cùng `seq`. Nó chạy ReDimNet M qua `ml/spk_ref/redimnet`, dự án uv
-  riêng có torch, nên `host/` không kéo torch (§4.6). Rồi nó so với mẫu giọng và ghi kết quả vào sự kiện mà host thi hành
-  hay hiện ra.
-- **Mẫu giọng:** nằm ở thư mục dữ liệu ngoài repo của host, đăng ký bằng `make speaker-enrol` từ một phiên thu 10 lệnh
-  qua board. Chủ repo chọn 10 lệnh với b3 ngày 29/10, sau khi thử 5 lệnh với b0: 5 lệnh đăng ký nhanh hơn mà mẫu giọng
-  kém hơn (trên khảo sát, ReDimNet M giữ 98,3% lệnh với 5 câu, 99,4% với 10 câu). Số câu nằm trong `GEN_SPEAKER_HASH`,
-  nên đổi nó thì mọi bản deploy của `speaker` phải deploy lại, để ngưỡng tính trên mẫu giọng đúng số câu.
+- **Lời ghi chú** (chủ repo 18/12, §10.18): bản ONNX của nó chạy trong service `asr` của hệ web, cạnh phần nghe. Dấu giọng
+  tính từ ba đoạn văn người dùng đọc trên trang board; nó gọi tên người nói của mỗi lời ghi chú Nhật ký. Bộ trích là lựa chọn
+  tạm, đổi bằng một dòng ghim mà không ai phải đọc lại.
+- **Lệnh, chưa làm** (E13-T12, E13-T13):
+  - Board: khi cờ NVS `speaker/server` bật, mỗi lệnh `command` nhận gửi thêm PCM int16 của cửa sổ lệnh (≤ 234 bước, ≤ 120 KB)
+    lên topic `sr/{deviceId}/up/voice`, kèm `seq` của sự kiện. Đó là chỗ duy nhất tiếng lệnh rời board ở chế độ thường (§7.5).
+    Board không chờ kết quả.
+  - Host: `srhost.speaker` ghép tiếng với sự kiện cùng `seq`. Nó chạy ReDimNet M qua `ml/spk_ref/redimnet`, dự án uv riêng có
+    torch, nên `host/` không kéo torch (§4.6). Rồi nó so với mẫu giọng ở thư mục dữ liệu ngoài repo của host và ghi kết quả vào
+    sự kiện mà host thi hành hay hiện ra.
+- **Số câu đăng ký:** chủ repo chọn 10 lệnh với b3 ngày 29/10, sau khi thử 5 lệnh với b0. 5 lệnh đăng ký nhanh hơn mà mẫu giọng
+  kém hơn: trên khảo sát, ReDimNet M giữ 98,3% lệnh với 5 câu, 99,4% với 10 câu. Số câu nằm trong `GEN_SPEAKER_HASH`, nên đổi nó
+  thì mọi bản deploy của `speaker` phải deploy lại, để ngưỡng tính trên mẫu giọng đúng số câu.
 
 **Đường chip: ReDimNet2, hai biến thể đổi bằng `make product SPEAKER=b0|b3`** (ADR-0021, ADR-0028). Lock mang **b0**
 (`b0-vox2-lm`, 1,1 M tham số). b3 (`b3-vb2+vox2+cnc2_v0-lm`, 4,51 M tham số, ~2,11 tỉ MAC cho 1,5 s lời) giữ được nhiều
@@ -3110,6 +3113,8 @@ gọi file. Đèn GPIO 42 sáng khi còn một bên giữ: camera lúc chụp, `
    và giữ đèn. Chừng nào cờ bật, `nhan_task` chép mỗi hop âm đã lọc cùng cờ `vad` vào `sb_note` với timeout 0 và không đưa hop ấy vào
    `svc_listen`. Bộ nghe thấy một khoảng hở `seq` và đặt lại như mọi khoảng hở (§5.3), nên lời ghi chú không đánh thức hay thành lệnh.
    Báo hop điếc thì không đủ: `wake` vẫn chạy trên hop điếc, và đã thức giữa một lời ghi chú (`measurements/board_c.md` §4.9).
+   Trừ lúc đăng ký giọng (§10.18): khi `svc_listen` đang đăng ký, hop vào cả `sb_note` lẫn `svc_listen`, để câu lệnh người ấy đọc vừa
+   thành mẫu vừa thành lệnh chip giữ; lúc ấy không có lượt nhật ký nào, và lệnh nghe được chỉ thành mẫu giọng, không được thi hành.
 2. `svc_note` lấy hop từ `sb_note`, ghi thành `/sdcard/IMG/B<boot>/<seq>.WAV` (PCM 16 kHz, một kênh, 16 bit) theo khối 8 KB, header WAV vá
    cỡ lúc xong. Đoạn ghi dừng khi người nói im `note.end_silence_s` sau tiếng nói đầu, khi chưa ai nói sau `note.start_s`, hay khi đủ
    `note.max_s`. Hop điếc, tức lúc loa đang phát tiếng bíp của chính nó, không vào file và không tính là nói hay im: khử vang
@@ -3759,6 +3764,7 @@ contracts/
 ├── stream/frame.yaml              # khuôn nhị phân một khung của luồng tiếng TCP (§7.4)
 ├── commands/default_vi.json       # bộ lệnh mặc định, hợp lệ theo command_set.schema.json
 ├── responses/vi.json              # id câu trả lời → chữ cho synth, tên mẩu cho ghép mẩu
+├── enrol/vi.json                  # ba đoạn văn người dùng đọc khi đăng ký giọng trên trang board, trần mỗi đoạn (§10.18)
 ├── places_vn.json                 # tỉnh, phường/xã và mã theo danh mục hành chính hai cấp từ 01/7/2025 (§10.5),
 │                                  #   kèm nguồn ghim và giấy phép; tools/places_vn.py làm mới
 ├── golden/                        # ✅ COMMIT — Python sinh, C kiểm
@@ -3789,6 +3795,7 @@ contracts/
 | `mqtt_topics.yaml` | `net_mqtt/include/gen_topics.h`, `host/src/srhost/generated/topics.py` | `net_mqtt`, `host` |
 | `features.yaml` | `firmware/main/gen_features.h` (danh sách khoá theo `CONFIG_*` của bản dựng), `backend/src/common/generated/features.ts`, `frontend/lib/generated/features.ts` | `main` báo `features`; `api` chặn route và suy tính năng của board cũ; web chọn thẻ và mục menu |
 | `subtitle.yaml` | `ml/src/srpipe/generated/subtitle.py`, `frontend/lib/generated/subtitle.ts`, ngoài `index.ts` | `srpipe.subtitle` cắt câu trong service `asr`; phụ đề trên ảnh, danh sách câu và file `.srt` của web |
+| `enrol/vi.json`, `enrol_commands` của `speaker.yaml` | `backend/src/common/generated/enrol.ts`, ngoài `index.ts` | `api` dựng câu `PASSAGE` và phần đăng ký giọng của một người (§10.18) |
 | `places_vn.json` | `backend/src/common/generated/places.ts`, `frontend/lib/generated/places.ts`, cả hai ngoài `index.ts` | `api` kiểm mã và gọi tên địa chỉ; ô địa chỉ của web nạp nó lười, chỉ khi mở form |
 
 **`gen_payload.h` nằm ở `net_mqtt`, không ở `common`.** Payload dựng bằng cJSON, và `common` phải là
@@ -4031,6 +4038,7 @@ ml/
 │                                      #   chỉ run.py, chạy trong image của bộ căn mốc vì cần Kaldi gốc): như
 │                                      #   tts/; trọng số tải vào cache/ theo commit ghim và sha256
 ├── spk_ref/<họ>/{pyproject.toml, uv.lock, run.py}   # ecapa, speakerlab, redimnet: bộ trích embedding người
+├── spk_ref/redimnet/export.py    # make speaker-onnx: ReDimNet ghim xuất ONNX cho asr, kiểm khớp torch trước khi ghi (§10.18)
 │                                      #   nói của khảo sát §3.17, cùng khuôn afe_ref/
 ├── detect_ref/ultralytics/{pyproject.toml, uv.lock, run.py}   # §3.18: xuất ONNX từ model.pt của server bằng
 │                                      #   Ultralytics ghim bản, đối chiếu với model.pt; srpipe không import nó
@@ -4749,8 +4757,8 @@ host/
 │   ├── bridge.py                  # cầu RFC 2217 tới cổng COM của board B, chạy bằng Python của Windows (§2.1)
 │   ├── wifi.py                    # make wifi: Wi-Fi của board qua console, broker và luồng trỏ về máy tính (§7.2)
 │   ├── boot.py                    # make product: đọc log khởi động, in ngưỡng, danh sách người nói, bộ lệnh (§6.2)
-│   └── speaker.py                 # §3.17 đường máy chủ: ghép up/voice với sự kiện cùng seq, embedding ReDimNet M qua
-│                                  #   ml/spk_ref/redimnet, cosine với mẫu giọng; đăng ký mẫu giọng từ một phiên thu
+│   └── speaker.py                 # §3.17 kiểm lệnh bằng đường máy chủ (E13-T13): ghép up/voice với sự kiện cùng seq,
+│                                  #   embedding ReDimNet M qua ml/spk_ref/redimnet, cosine với mẫu giọng
 ├── plans/                         # kịch bản một buổi thu: mỗi dòng một lời dặn và nhãn một phiên
 ├── sets/                          # bộ lệnh để gửi bằng make commands, mỗi file một bộ đầy đủ theo command_set
 ├── speakers/                      # danh sách người nói cho make speakers; mang tên người nên ngoài git, trừ example_vi.json
@@ -4970,6 +4978,7 @@ backend/
     │   ├── projects/                 # dự án: số đếm, mặc định, gửi mặc định khi một board được nhận (§10.6, Dự án)
     │   ├── captures/                 # lần chụp của board C: capture-intake nhận tệp và bản ghi từ mqtt, ghi bucket
     │   │                             #   captures và Capture rồi mới ack (§10.6); đọc, lọc, đếm, ảnh và ghi chú qua URL ký
+    │   │                             #   note-speakers: người nói của lời ghi chú, chấm và chấm lại (§10.18)
     │   ├── activities/               # loại việc và luật, dựng activity_set, gửi xuống board; lượt làm việc, gắn việc (§10.17)
     │   ├── voices/                   # câu giọng: việc cho container voice/, bucket voices, trả khúc cho board (§10.17)
     │   ├── sensors/                  # chuỗi số đo và vị trí của board C; TrackPoint từ file vết, Hành trình, chốt vị trí
@@ -4977,7 +4986,7 @@ backend/
     │   ├── board-files/              # file trên thẻ gửi qua up/file: ghép khúc, bucket boardfiles, BoardFile, ack (§3.20)
     │   ├── mqtt/                     # ★ cầu MQTT: nghe up/, kiểm schema, phát down/; chunks.ts ghép khúc ảnh, ghi chú, mẫu
     │   ├── commands/                 # bộ lệnh, kiểm như host/commands.py
-    │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board
+    │   ├── speakers/                 # người nói, phiếu đồng ý, danh sách xuống board; voiceprints: dấu giọng máy chủ (§10.18)
     │   ├── phrases/                  # CSDL câu cần dạy
     │   ├── recording/                # phiên thu, tải lên từ trình duyệt; việc thu giao cho nhiều board, người dùng của board (thêm, sửa, xoá từ trang board), kết quả, mẫu của board
     │   ├── samples/                  # mẫu, duyệt, xoá theo yêu cầu
@@ -5144,9 +5153,10 @@ worker/
 │   └── release.py                    # gửi ảnh lên api bằng vé của máy: ảnh bước phát hành khai, hay của make release,
 │                                     #   make models-release; make release-token tạo vé (§10.10)
 ├── asr/
-│   ├── Dockerfile                    # sherpa-onnx + Zipformer 30M tiếng Việt, onnxruntime + model dấu câu (§3.21) sẵn
-│   │                                 #   trong image, không gọi mạng lúc chạy
-│   └── server.py                     # POST /transcribe: WAV vào; câu phụ đề có dấu, mốc từng từ ra theo khuôn transcript (§10.8)
+│   ├── Dockerfile                    # sherpa-onnx + Zipformer 30M tiếng Việt, onnxruntime + model dấu câu (§3.21) và bộ trích
+│   │                                 #   người nói (§10.18) sẵn trong image, không gọi mạng lúc chạy
+│   └── server.py                     # POST /transcribe: WAV vào; câu phụ đề có dấu, mốc từng từ ra theo khuôn transcript (§10.8);
+│                                     #   POST /embed: embedding người nói của bộ trích ghim, ONNX trên CPU (§10.18)
 ├── align/
 │   ├── Dockerfile                    # trên image Montreal Forced Aligner mà make spans dùng, model vietnamese_mfa sẵn
 │   └── server.py                     # POST /align: WAV và chữ vào, mốc từng từ ra (§3.11, §10.8)
@@ -5217,7 +5227,7 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `thu_task` | `svc_front` | 1 | 17 | 2 KB | chặn trong `drv_audio_read_frame` tới khi DMA đủ một khung | lấy khung `ch0 ch1 [ref]`, gắn `seq`, đẩy chỉ số ô vào `q_frame`; đếm tràn DMA. **Không làm gì khác** |
 | `sach_task` | `svc_front` | 1 | 16 | 6 KB | `q_frame` | `dsp_afe_feed` rồi `fetch`; khung sạch vào `q_clean`; ghi `s_afe_stats`; luồng mở thì chép khung vào `sb_stream` không chờ |
 | `phu_task` | `ai_engine` | 1 | 1 | 4 KB | chỉ khi `AI_ENGINE_CORES_TWO`; `ai_engine_helper_serve` chờ phần việc tới 100 ms | làm phần 1 của op riêng `ai_engine` mà task chạy mạng giao qua `s_split`, rồi báo xong (§5.1, ADR-0027); hết hạn chờ thì nạp watchdog |
-| `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; với `afe/vad_engine` 1 và mạng trong bản dựng, front Silero và mạng `vad` một lượt mỗi hai bước (~4,1 ms), cờ của nó thay cờ GMM trong việc cắt câu (§3.10); trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu, `app_sets` đổi từ điển khi một lượt nhật ký xin, nhận bộ lệnh mới từ `q_cmdset` và bộ việc mới từ `q_activities`, đưa cho `ai_engine_command_prepare`, ghi `set.json`, `act.json` (§3.22, §5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen` (§3.19); lúc camera hay lời ghi chú của một lượt nhật ký đang làm việc thì bỏ cửa sổ dở và cũng không đưa hop vào `svc_listen` (§3.22) |
+| `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; với `afe/vad_engine` 1 và mạng trong bản dựng, front Silero và mạng `vad` một lượt mỗi hai bước (~4,1 ms), cờ của nó thay cờ GMM trong việc cắt câu (§3.10); trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu, `app_sets` đổi từ điển khi một lượt nhật ký xin, nhận bộ lệnh mới từ `q_cmdset` và bộ việc mới từ `q_activities`, đưa cho `ai_engine_command_prepare`, ghi `set.json`, `act.json` (§3.22, §5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen`, trừ lúc đăng ký giọng thì đưa cả hai (§3.19, §10.18); lúc camera hay lời ghi chú của một lượt nhật ký đang làm việc thì bỏ cửa sổ dở và cũng không đưa hop vào `svc_listen` (§3.22) |
 | `xac_task` | `svc_listen` | 0 | 3 | 8 KB | `q_verify`, `q_spk`, `q_spkset` | xác minh người nói của đường chip (§3.17): đặc trưng b0, mạng, điểm với mọi mẫu giọng → `COMMAND` hay `REJECT` vào `q_event_up`, trả ô qua `q_verify_free`; đổi danh sách người nói và đăng ký theo `q_spkset`, `q_spk`, huỷ lần đăng ký quá hạn mỗi vòng chờ 100 ms, ghi NVS qua `sys_storage`, ghi bản trạng thái vào `q_roster`. Ngăn xếp ở RAM nội vì nó ghi flash |
 | `dieu_task` | `svc_journal` (§3.22), `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C: nó không chạm flash | `q_dialog`, `q_cmd` | đổi lệnh của `q_cmd`: `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `CAPTURE` và lệnh nói về ảnh vào `q_vision`; `SET_CONFIG` kiểm khoá, báo `svc_front` đổi bản hay `svc_web` đổi mã PIN, giá trị cần giữ qua `q_config` cho `net_task` ghi; `SET_TIME` cho `sys_time`. `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); `svc_journal` dẫn lượt nhật ký: câu nói ra `q_speak`, yêu cầu chụp và ghi chú ra `q_vision`, kết quả từ `q_journal`; nút của board (§3.22); trạng thái `DAP` có từ E14-T4 |
 | `noi_task` | `svc_speak` | 0 | 10, ngang `nhan_task` | 8 KB, ở PSRAM trên board C | `q_speak` | dựng trọn câu vào PSRAM rồi đẩy xuống TX; giương `SPEAKING` suốt lúc phát. Ngang `nhan_task` vì sau một lượt `detect`, `nhan_task` đuổi theo các hop nó giữ, và tiếng báo của ảnh không được chờ phần ấy (`measurements/board_c.md` §10.2); nó chỉ chạy vài chục µs mỗi khối rồi lại chờ `q_speak` hay chỗ trong vòng TX |
@@ -5291,9 +5301,9 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_event_up` | Queue depth 16, `app_event_t`, bộ nhớ ở PSRAM | 16 × 108 B | `nhan_task`, `xac_task`, `dieu_task`, `nhin_task` | `gui_task` | bỏ, tăng `events_dropped` | **người phát sự kiện không bao giờ publish**: publish QoS 1 chờ PUBACK, và `nhan_task` đứng chờ mạng là đệm 1 s đầy dần |
 | `q_verify` | Queue depth 2, chỉ số ô `uint8_t`; hai ô của `svc_listen` ở PSRAM, mỗi ô 24 000 mẫu `int16` cùng quyết định `COMMAND`, cấp lúc boot khi ảnh có `speaker` | 2 × ~47 KB | `nhan_task` | `xac_task` | không bao giờ đầy: chỉ ô lấy được từ `q_verify_free` mới được gửi | không chép tiếng hai lần; một ô chỉ có một chủ tại một lúc, như `q_frame` |
 | `q_verify_free` | Queue depth 2, chỉ số ô, nạp sẵn cả hai lúc boot | 2 B | `xac_task` trả ô đã xác minh xong | `nhan_task` lấy ô trước khi chép, timeout 0 | hết ô thì lệnh thành `REJECT SPEAKER_BUSY` ngay, không chờ | `nhan_task` không bao giờ đứng chờ một lần chạy của `speaker` |
-| `q_spk` | Queue depth 2, `app_speaker_request_t`: `SET` cả danh sách, `ENROL` một `id` hay `ENROL_CANCEL` (§3.17), ở PSRAM | 2 × 1 104 B | console, `dieu_task` | `xac_task` | không chờ: console báo bận, `dieu_task` ra `ERROR SPEAKERS_REFUSED` | trạng thái của khối (danh sách, mẫu giọng, cờ, tổng đang đăng ký) chỉ một task chạm, nên không cần khoá |
+| `q_spk` | Queue depth 2, `app_speaker_request_t`: `SET` cả danh sách, `ENROL` một `id` hay `ENROL_CANCEL` (§3.17), ở PSRAM | 2 × 1 104 B | console, `dieu_task`, `httpd` (`svc_web`: `ENROL_START`, `ENROL_CANCEL` của trang board, §10.18) | `xac_task` | không chờ: console báo bận, `dieu_task` ra `ERROR SPEAKERS_REFUSED`, trang board nhận `BOARD_BUSY` | trạng thái của khối (danh sách, mẫu giọng, cờ, tổng đang đăng ký) chỉ một task chạm, nên không cần khoá |
 | `q_spkset` | Queue depth 1, `net_mqtt_speakers_t` từ `down/speakers`: kết quả phân tích và `app_speaker_set_t`, ở PSRAM | 1 076 B | task esp-mqtt | `xac_task` | ghi đè: bản mới thay bản chờ; payload rỗng, tức bản retained bị xoá, không vào hàng | như `q_cmdset`: danh sách retained tới lúc nối lại không chen hàng với yêu cầu của console; bản sai khuôn vẫn vào hàng để `xac_task` ra `ERROR SPEAKERS_INVALID` |
-| `q_roster` | Queue depth 1, `app_speaker_state_t`, ở PSRAM | 1 112 B | `xac_task`, ghi đè | `gui_task`, console, `xQueuePeek` | ghi đè | bản trạng thái mới nhất của danh sách người nói; người đọc chỉ nhìn, không lấy đi, không ai chờ trên nó |
+| `q_roster` | Queue depth 1, `app_speaker_state_t`, ở PSRAM | 1 112 B | `xac_task`, ghi đè | `gui_task`, console, `trang_task` (`svc_web`: tiến độ đăng ký giọng của trang, §10.18), `xQueuePeek` | ghi đè | bản trạng thái mới nhất của danh sách người nói; người đọc chỉ nhìn, không lấy đi, không ai chờ trên nó |
 | `q_ota` | Queue depth 1, `sys_storage_ota_request_t` đổi từ `ota_manifest_t` của `down/ota`; chỉ bản dựng có `APP_OTA_ENABLE` và app cứu hộ (§7.6) | ~330 B | task esp-mqtt, ghi đè | `net_task`; ở app cứu hộ, task của `app_main` | ghi đè: yêu cầu mới thay yêu cầu chờ; bản sai khuôn không vào hàng, tăng `ota_dropped` của `net_mqtt` | callback chỉ phân tích; người đọc ghi yêu cầu vào NVS qua `sys_storage`, rồi `net_task` khởi động vào app cứu hộ, còn app cứu hộ tải luôn |
 | `q_config` | Queue depth 2, `app_config_save_t` {namespace, khoá, giá trị `uint32_t`, cỡ 1, 2 hay 4 B} của `SET_CONFIG`, bộ nhớ ở PSRAM | 2 × 16 B | `dieu_task`, timeout 0 | `net_task` | không chờ: `dieu_task` ra `ERROR CONFIG_NOT_SAVED`; bản mới vẫn chạy tới lần khởi động sau, như khi NVS ghi hỏng | ghi flash cần ngăn xếp ở RAM nội, mà `dieu_task` ở PSRAM trên board C; hai lần `SET_CONFIG` liền nhau vẫn vào hàng trong lúc `net_task` đang ghi |
 | `s_focus_asked` | `atomic_int` trong `app_sets` của `main` | 4 B | `dieu_task` (`svc_journal`) mỗi khi lượt cần từ điển khác | `nhan_task`, đầu mỗi vòng khi không câu nào dở | — ghi đè; chỉ lần xin mới nhất có nghĩa | chỉ `nhan_task` đổi được bảng của `svc_listen`; quyết định chốt sau khi lượt đã xin thôi nghe thì bỏ (`FREERTOS.md` 8.46) |
@@ -6304,14 +6314,16 @@ của board qua `down/sample_result`.
 | `SensorReading` | `deviceId`, giờ, GPS (`hasFix`, `latE7`, `lonE7`, `satellites`, `inView`, `hdopE1`, `antennaOpen`, `speedCmS`, `stillS`), vị trí ghép của §3.20 (`accuracyDm`, `placeSource`, `motion`, `steps`; `latE7`, `lonE7`, `hasFix` lấy từ `place` khi có), hồng ngoại (`active`, `hits`), IMU (`accelMg`, `gyroDpsE1`, `tempCE1`), `adc.channelsMv` | mỗi `up/sensors` một dòng (`report_s` của `vision.yaml`); bảng phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `TrackPoint` | `deviceId`, `ownerId`, giờ, `latE7`, `lonE7`, `accuracyDm`, `altDm`, `motion`, `steps`, loại `POINT` hay `STOP`, nguồn vị trí, cờ đang đi, điểm đóng một lần đứng thì thêm `stillFrom`, `stillTo` | mỗi bản ghi của file vết đi `TRK` (§3.20), khoá (`deviceId`, giờ, loại) nên gửi bù không nhân đôi; phân vùng theo tháng, giữ theo `SENSOR_KEEP_DAYS` |
 | `BoardFile` | `deviceId`, `boot`, `fileSeq`, `kind` (`TRACK`, `NAV`), cỡ, `sha256`, khoá đối tượng ở bucket `boardfiles`, giờ nhận | mỗi file đã đóng trên thẻ gửi qua `up/file` (§3.20); khoá (`deviceId`, `boot`, `fileSeq`, `kind`) |
-| `Phrase` | chữ, loại (`WAKE`, `WAKE_NEAR`, `COMMAND`), `commandId` (lệnh của bộ lệnh, chỉ với `COMMAND`), `wakeId` (câu `WAKE` mà câu `WAKE_NEAR` gần giống: bắt buộc với `WAKE_NEAR`, trống với loại khác, CSDL chặn), còn dùng hay đã tắt | CSDL câu cần dạy; `WAKE_NEAR` là câu nghe gần giống **một** câu đánh thức mà board không được thức (như "mừng ơi", "vừng", "ơi" của "vừng ơi"), mẫu âm khó của `wake` khi học đúng từ ấy (§3.11; chủ repo 08/12: câu gần giống không móc vào từ nào thì thêm từ mới là lẫn, lọc không được); câu đã có mẫu thì chỉ tắt, không xoá, để mẫu giữ nhãn. Đơn vị `lang_vi` của câu tính lúc dựng dữ liệu (§10.9), không lưu ở đây |
+| `Phrase` | chữ, loại (`WAKE`, `WAKE_NEAR`, `COMMAND`, `PASSAGE` là một đoạn văn đăng ký giọng, §10.18), `commandId` (lệnh của bộ lệnh, chỉ với `COMMAND`), `wakeId` (câu `WAKE` mà câu `WAKE_NEAR` gần giống: bắt buộc với `WAKE_NEAR`, trống với loại khác, CSDL chặn), còn dùng hay đã tắt | CSDL câu cần dạy; `WAKE_NEAR` là câu nghe gần giống **một** câu đánh thức mà board không được thức (như "mừng ơi", "vừng", "ơi" của "vừng ơi"), mẫu âm khó của `wake` khi học đúng từ ấy (§3.11; chủ repo 08/12: câu gần giống không móc vào từ nào thì thêm từ mới là lẫn, lọc không được); câu đã có mẫu thì chỉ tắt, không xoá, để mẫu giữ nhãn. Đơn vị `lang_vi` của câu tính lúc dựng dữ liệu (§10.9), không lưu ở đây |
 | `CommandSet`, `CommandSetItem`, `CommandSetActivity` | tên (duy nhất), loại (`COMMANDS`, `ACTIVITIES`), ghi chú, sửa lúc; bộ lệnh: mỗi lệnh có thứ tự, `commandId`, chữ, `response`, câu đáp tự viết `reply`; bộ việc: các `Activity` của nó | thứ một board nghe, một bộ một loại, một board một bộ (§10.17). Bộ lệnh theo khuôn `command_set`, gửi `down/commands` (§7.3), bộ việc theo khuôn `activity_set`, gửi `down/activities`; bộ đầu tiên là `contracts/commands/default_vi.json`, seed đưa vào |
-| `Speaker`, `Consent` | người nói: mã `spk_` và 3–5 chữ số (`spk_007`, rồi `spk_1000` sau `spk_999`) cấp theo thứ tự từ sequence, không dùng lại; tên thật; giọng nam hay nữ (`MALE`, `FEMALE`); vùng giọng (`BAC`, `TRUNG`, `NAM`); năm sinh và ghi chú; ba trường giọng và năm sinh không bắt buộc với người thêm trên web, có đủ với người dùng chủ board thêm ở trang board (§10.7); lúc xoá giọng. Phiếu: các mục đích (`TRAINING` học, `EVALUATION` thử, `SPEAKER_ID` nhận người nói), phạm vi bằng lời (phiếu người dùng của board tích lúc được thêm ở trang board mang `BOARD_PAGE`, hệ web và trang board hiện cùng một câu), ngày ký, ngày hết hạn (không bắt buộc), lúc rút, người ghi (chủ board với phiếu tích ở trang board). Người nói của một board (§3.17) là roster board báo, ở `DeviceSnapshot` | không có phiếu `TRAINING` hay `EVALUATION` còn hiệu lực (chưa rút, chưa hết hạn) thì không mở được phiên thu và không lưu được mẫu (§1.4); riêng tiếng lệnh lúc học giọng đi theo phiếu của cả nhà (§10.14). Xoá giọng (`ADMIN`) xoá mọi `Sample` và mọi tệp dưới `<spk_NNN>/` của bucket `samples`, rút mọi phiếu, xoá tên; mã giữ lại để không cấp cho người khác |
+| `Speaker`, `Consent` | người nói: mã `spk_` và 3–5 chữ số (`spk_007`, rồi `spk_1000` sau `spk_999`) cấp theo thứ tự từ sequence, không dùng lại; người cũ `formerId` khi đây là người đã rời board được thêm lại thành người mới (§10.18); tên thật; giọng nam hay nữ (`MALE`, `FEMALE`); vùng giọng (`BAC`, `TRUNG`, `NAM`); năm sinh và ghi chú; ba trường giọng và năm sinh không bắt buộc với người thêm trên web, có đủ với người dùng chủ board thêm ở trang board (§10.7); lúc xoá giọng. Phiếu: các mục đích (`TRAINING` học, `EVALUATION` thử, `SPEAKER_ID` nhận người nói), phạm vi bằng lời (phiếu người dùng của board tích lúc được thêm ở trang board mang `BOARD_PAGE`, hệ web và trang board hiện cùng một câu), ngày ký, ngày hết hạn (không bắt buộc), lúc rút, người ghi (chủ board với phiếu tích ở trang board). Người nói của một board (§3.17) là roster board báo, ở `DeviceSnapshot` | không có phiếu `TRAINING` hay `EVALUATION` còn hiệu lực (chưa rút, chưa hết hạn) thì không mở được phiên thu và không lưu được mẫu (§1.4); riêng tiếng lệnh lúc học giọng đi theo phiếu của cả nhà (§10.14). Xoá giọng (`ADMIN`) xoá mọi `Sample` và mọi tệp dưới `<spk_NNN>/` của bucket `samples`, rút mọi phiếu, xoá tên; mã giữ lại để không cấp cho người khác |
 | `BoardWork` | board, các câu, các câu gần giống (`nearIds`), các kiểu đọc, số lần mỗi câu mỗi kiểu, người giao, lúc giao, lúc đóng, người đóng | việc thu của một board do trang Giao thu tạo (§10.7); mỗi board tối đa một việc đang mở, việc mới thay việc cũ; đổi chủ đóng nó |
-| `DeviceRecorder` | board, người nói, người thêm (chủ board khi thêm ở Cài đặt của trang board), lúc thêm | người thu của một board (§10.7); đổi chủ xoá |
-| `RecordingSession` | người nói, nguồn (`BOARD`; `BROWSER` chỉ còn ở công cụ và e2e), board khi nguồn là board, việc thu của board (`workId`), các câu, các câu gần giống (`nearIds`), các kiểu đọc, số lần mỗi câu mỗi kiểu, người mở (chủ board khi phần mở lúc họ thêm người dùng ở trang board), lúc mở, lúc đóng | phần của một người trong việc thu của một board (§10.7): mở khi giao cho board mà người ấy đã là người dùng của nó, hay khi chủ board thêm người ấy lúc board đang có việc; câu, kiểu, số lần chép từ việc thu |
+| `DeviceRecorder` | board, người nói, người thêm (chủ board khi thêm ở Cài đặt của trang board), lúc thêm, lúc thôi dùng board `removedAt` | người dùng của một board (§10.7); xoá ở trang board và đổi chủ ghi `removedAt`, dòng ở lại để hệ web hiện ai đã thôi dùng board (§10.18) |
+| `RecordingSession` | người nói, nguồn (`BOARD`; `BROWSER` chỉ còn ở công cụ và e2e), mục đích (`SAMPLES` của việc thu, `ENROL` của một lần đăng ký giọng, §10.18), board khi nguồn là board, việc thu của board (`workId`), các câu, các câu gần giống (`nearIds`), các kiểu đọc, số lần mỗi câu mỗi kiểu, người mở (chủ board khi phần mở lúc họ thêm người dùng ở trang board), lúc mở, lúc đóng | phần của một người trong việc thu của một board (§10.7): mở khi giao cho board mà người ấy đã là người dùng của nó, hay khi chủ board thêm người ấy lúc board đang có việc; câu, kiểu, số lần chép từ việc thu |
 | `BoardTake` | phiên, board, câu, kiểu, lần, `seconds`, trạng thái (`PLANNED`, `RECORDED`, `FAILED`), mã khi không giữ được mẫu, mẫu ra, lúc đưa vào việc thu, lúc xong | một ô của phiên đã đưa xuống board trong `sample_plan` (§10.7); `id` của nó là `takeId`, board mang lại nó trong `sampleId` của bản ghi `SAMPLE` |
 | `Sample` | nguồn (`BOARD`, `IMPORT`; `BROWSER` chỉ còn ở công cụ và e2e), phiên, `deviceId`, `speakerId`, `phraseId`, `commandId` (lệnh board đã nhận, với mẫu loại `command`), nhóm giọng máy chủ gom, kiểu đọc (`NORMAL`, `LOUD`, `SOFT`, `LOW_PITCH`, `HIGH_PITCH`, `FAR`, `NEAR`), khoá MinIO `<spk_NNN>/<phiên>/<mẫu>.wav`, sha256, độ dài, tần số, số kênh, chữ có mốc giây `transcript` (§10.8), chữ máy nghe đã chuẩn hoá, CER, trạng thái (`PENDING`, `ACCEPTED`, `REJECTED`, `REVIEW`), lý do (`NOTHING_HEARD`, `WRONG_WORDS`, `PERSON`), người duyệt | một đoạn âm thanh; mẫu `command` cũng là dữ liệu học lại có nhãn |
+| `Voiceprint` | người nói, model (tên bộ trích `asr` trả), embedding float32 đơn vị, số chiều, giây lời, các mẫu đoạn văn tính ra nó, phần đăng ký, lúc tính | dấu giọng máy chủ của một người (§10.18), mỗi người một dòng mỗi model; dữ liệu sinh trắc, chỉ khi còn phiếu `SPEAKER_ID` |
+| `NoteSpeaker` | lần chụp, model, embedding float32 của lời ghi chú, người được gọi tên (null là Không rõ), cosine cao nhất, lúc chấm | người nói của một lời ghi chú (§10.18); mỗi lần chụp một dòng mỗi model |
 | `ImportBatch` | tên thư mục, loại (`SPEECH`, `NOISE`, `RIR`), nguồn, giấy phép, cách đưa lên (`UPLOAD`, `SERVER`), cỡ zip, job sàng lọc, số mẩu, giữ, loại, số theo lý do, mẩu bị loại đầu tiên kèm lý do, người tạo, giờ | nhập kho tải về (§10.9); trạng thái đọc từ job của nó, `UPLOADING` khi chờ zip |
 | `Dataset`, `DatasetItem` | tên, phiên bản, thư mục `<tên>_v<N>`, bộ lọc, tỉ lệ `val` và `test`, có cho chữ `ASR` vào `train` không, khoá, sha256 và cỡ của manifest, người tạo, giờ đóng băng, lúc rút và mã người nói làm rút; mỗi bản thu: mẫu, bucket, khoá, sha256, tệp ở `raw/app/`, người nói, nguồn, vai (`TRAIN`, `VAL`, `TEST`), nguồn chữ, chữ, mốc từng từ, độ dài, loại câu và câu đánh thức của câu ấy (`kind`, `wakeId`, chép từ câu của mẫu lúc đóng băng) | đóng băng lúc tạo, không sửa; xoá giọng chỉ đánh dấu rút (§10.9) |
 | `DatasetUse` | dataset, đích (`COMMAND`, hay `WAKE` kèm câu đánh thức), người bật, giờ bật | dataset nào chuỗi học nào tự lấy khi bấm Huấn luyện lại (§10.9); bật tắt lúc nào cũng được, mỗi lần một dòng kiểm toán; dataset đã rút không bật được và không được chụp |
@@ -6583,12 +6595,13 @@ hay nữ, giọng vùng (Bắc, Trung, Nam); lúc thêm, người ấy tích ô 
 - `ADDED` kèm mã: `api` tạo người nói (tên, giới, vùng, năm sinh), phiếu `TRAINING`, `EVALUATION` và `SPEAKER_ID` ký hôm
   nay, không hạn, `scope` là `BOARD_PAGE`, người ghi là chủ board, vì người dùng của board cũng là danh sách kiểm giọng; đưa vào danh sách người dùng của board; board đang có việc thì mở ngay phần
   của người ấy, chủ board là người mở. Cùng tên (gập hoa thường và khoảng trắng, giữ dấu), cùng giới và cùng vùng là cùng
-  một người khi người ấy đang ở danh sách của board, hay cùng chủ ấy đã thêm trước đây (ở board này hay board khác của họ,
-  kể cả người đã gỡ): không tạo người mới, để một người chỉ có một mã và phép tách theo người nói (§1.3) không vỡ; phiếu
-  hết hiệu lực thì thêm phiếu mới; người đã gỡ rồi thêm lại thu tiếp phần cũ của việc đang có.
+  một người khi người ấy đang ở danh sách của board này hay của board khác cùng chủ: không tạo người mới, để một người chỉ có
+  một mã và phép tách theo người nói (§1.3) không vỡ; phiếu hết hiệu lực thì thêm phiếu mới. Người khớp chỉ có trong số người
+  chủ ấy đã xoá thì là **một người mới** nối về người cũ (`formerId`), đăng ký giọng lại từ đầu (chủ repo 18/12, §10.18).
 - `EDITED`: sửa tên, năm sinh, giới, vùng của người ấy (người nói có thể thu ở board khác, nên sửa là sửa người ấy).
-- `REMOVED`: gỡ người ấy khỏi danh sách của board; phần còn mở của họ ở board này đóng; mẫu đã thu và phiếu giữ nguyên, xoá
-  giọng vẫn là việc của quản trị ở trang Người thu.
+- `REMOVED`: gỡ người ấy khỏi danh sách của board, board xoá mẫu giọng chip của họ; phần còn mở của họ ở board này đóng.
+  Máy chủ giữ nguyên người ấy: mẫu đã thu, phiếu, dấu giọng máy chủ, tên trên lời ghi chú cũ; hệ web ghi họ đã thôi dùng board
+  (`removedAt`, §10.18). Xoá giọng vẫn là việc của quản trị ở trang Người thu.
 - `FULL`: board đã có 8 người dùng. `NOT_FOUND`: mã không có trong danh sách của board. `NO_OWNER`: board chưa có chủ.
 - `REFUSED`: tên rỗng hay dài quá 32 ký tự, giới hay vùng lạ, năm sinh ngoài khoảng, hay thêm mà không đồng ý.
 
@@ -6602,7 +6615,7 @@ board chỉ qua Cài đặt › Người dùng trên trang board; không ai gõ 
 của trang một board: việc thu đang có (câu × kiểu × lần, lúc giao) với **Giao thu** (trang Giao thu, board này chọn sẵn) và
 **Huỷ việc thu**; mỗi người với giới, vùng, phiếu còn hay hết hiệu lực, kiểu đọc đang tới và tiến độ; mỗi dòng có Xem việc
 thu và Gỡ khỏi board (đóng phiên đang mở của người ấy trên board, kể cả khi gỡ từ trang người nói). Chủ board chỉ xem. Đổi
-chủ (§10.7) đóng việc thu của board, xoá danh sách người thu cùng các phiên còn mở, như giọng.
+chủ (§10.7) đóng việc thu của board và các phiên còn mở, ghi mọi người của danh sách là đã thôi dùng board (§10.18), như giọng.
 
 **Việc thu của một board** (`down/sample_plan`, retained). `version` tăng mỗi lần gửi; `seconds` là trần một mẫu,
 `SAMPLE_MAX_SECONDS` trong trần 30 của hợp đồng; `work` (số câu, số kiểu, số lần mỗi câu mỗi kiểu, số câu gần giống `near`,
@@ -6700,7 +6713,8 @@ IP:
   (quét Wi-Fi, xin link) thì không.
 - **Cài đặt** (E16-T26), sau mật khẩu cài đặt, phiên 30 phút gia hạn mỗi lần dùng. Danh sách gốc như Cài đặt của iPhone,
   mỗi dòng một icon màu, tên, giá trị và dấu ›: **Wi-Fi** (mạng đang nối), **Bluetooth** chỉ ở S31, **Người dùng** (số người;
-  trang con liệt kê từng người với giới, vùng, năm sinh, bấm một người mở tấm trượt sửa có **Xoá người này** hỏi lại, dòng
+  trang con liệt kê từng người với giới, vùng, năm sinh, bấm một người mở tấm trượt sửa có dòng **Giọng** với **Đăng ký giọng**
+  (§10.18) và **Xoá người này** hỏi lại, dòng
   **Thêm người dùng** mở tấm trượt thêm có ô đồng ý, mờ khi đủ 8 người), **âm lượng** là thanh
   kéo ngay trong nhóm, mức phần trăm ở đầu nhóm (thả tay thì board kêu một tiếng ở mức mới), **giới thiệu** (mã board, bản firmware, nối máy chủ
   chưa) và **khoá cài đặt**. Trang là của người dùng cuối nên không có gì của kỹ sư (chủ repo 05/12): ngưỡng `wake` và
@@ -6737,8 +6751,8 @@ cho mọi bên đọc ghi nó (`tools/gen_contracts.py`), như mọi tin MQTT; k
 
 | Chặng | Đường | Tin |
 |---|---|---|
-| Máy chủ ↔ board | chỉ MQTT (§7.3): máy chủ không gọi HTTP vào board, board không mở đường nào khác về máy chủ | xuống: `sample_plan` (retained), `sample_result`, `recorder_answer`, `ack`, `SET_CONFIG` `web/pin`; lên: `note` (khúc WAV), `record` (`SAMPLE`, `sampleId` là `takeId`), `recorder_ask` (thêm, sửa, xoá một người dùng), `status` (`ip`), `event` (`ERROR` `SAMPLE_FAIL`) |
-| Trang của board ↔ board | HTTP và một WebSocket trên LAN hay Wi-Fi riêng; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `GET /api/ws` mở WebSocket, không cần mã: board đẩy `web_state`, thành các khung WebSocket phân mảnh, mỗi khi một phần đổi và mỗi 5 s: mã board, board có nối máy chủ không, board có mật khẩu cài đặt chưa, việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, mạng (Wi-Fi đang nối hay đang thử, địa chỉ, tín hiệu, lần thử hỏng vì sao, Wi-Fi riêng và số giây tới lúc tắt, các mạng đã nhớ, và thông tin của mạng đang nối: mặt nạ, router, DNS, kênh, BSSID, kiểu bảo mật), 16 mạng của lần quét cuối, lần liên kết (`ASKING`, `OFFERED` kèm link và số giây còn, `OWNED`, `FAILED`), việc người dùng đang chờ (`op`, `ASKING`, `ADDED` kèm mã, `EDITED`, `REMOVED`, `FULL`, `NOT_FOUND`, `NO_OWNER`, `REFUSED`, `FAILED`), giá trị cài đặt cùng khoảng của chúng, tình trạng. Trang gửi `web_action`: `RECORD` với `takeId`, `STOP`, `SCAN`, `JOIN` với `ssid`, `pass`, `FORGET` với `ssid`, `CLAIM`, `SET` với `key` (`VOLUME`) và `value`, `PERSON_ADD` với `name`, `gender` (`MALE`, `FEMALE`), `region` (`BAC`, `TRUNG`, `NAM`), `birthYear` và `consent`, `PERSON_EDIT` với `code` và các trường ấy trừ `consent`, `PERSON_REMOVE` với `code`. Board có mật khẩu cài đặt thì mọi việc trừ `RECORD`, `STOP` mang `token` của `web_session`: `POST /api/login` thân `web_login` (`pin`) trả `web_session` (`token`, hạn). Lỗi là `web_error` (`code`) |
+| Máy chủ ↔ board | chỉ MQTT (§7.3): máy chủ không gọi HTTP vào board, board không mở đường nào khác về máy chủ | xuống: `sample_plan` (retained), `sample_result`, `recorder_answer`, `ack`, `SET_CONFIG` `web/pin`; lên: `note` (khúc WAV), `record` (`SAMPLE`, `sampleId` là `takeId`), `recorder_ask` (thêm, sửa, xoá một người dùng, mở phần đăng ký giọng của một người, §10.18), `status` (`ip`), `event` (`ERROR` `SAMPLE_FAIL`) |
+| Trang của board ↔ board | HTTP và một WebSocket trên LAN hay Wi-Fi riêng; trang không gọi thẳng máy chủ, mọi thứ đi qua board | `GET /api/ws` mở WebSocket, không cần mã: board đẩy `web_state`, thành các khung WebSocket phân mảnh, mỗi khi một phần đổi và mỗi 5 s: mã board, board có nối máy chủ không, board có mật khẩu cài đặt chưa, việc thu nguyên như `sample_plan`, lần đang thu, 8 kết quả mới nhất nguyên như `sample_result`, mạng (Wi-Fi đang nối hay đang thử, địa chỉ, tín hiệu, lần thử hỏng vì sao, Wi-Fi riêng và số giây tới lúc tắt, các mạng đã nhớ, và thông tin của mạng đang nối: mặt nạ, router, DNS, kênh, BSSID, kiểu bảo mật), 16 mạng của lần quét cuối, lần liên kết (`ASKING`, `OFFERED` kèm link và số giây còn, `OWNED`, `FAILED`), việc người dùng đang chờ (`op`, `ASKING`, `ADDED` kèm mã, `EDITED`, `REMOVED`, `FULL`, `NOT_FOUND`, `NO_OWNER`, `REFUSED`, `FAILED`), giá trị cài đặt cùng khoảng của chúng, tình trạng. Trang gửi `web_action`: `RECORD` với `takeId`, `STOP`, `SCAN`, `JOIN` với `ssid`, `pass`, `FORGET` với `ssid`, `CLAIM`, `SET` với `key` (`VOLUME`) và `value`, `PERSON_ADD` với `name`, `gender` (`MALE`, `FEMALE`), `region` (`BAC`, `TRUNG`, `NAM`), `birthYear` và `consent`, `PERSON_EDIT` với `code` và các trường ấy trừ `consent`, `PERSON_REMOVE` với `code`; `ENROL` và `ENROL_START` với `code`, `ENROL_CANCEL` (đăng ký giọng, §10.18), và `web_state` mang khối `enrol`. Board có mật khẩu cài đặt thì mọi việc trừ `RECORD`, `STOP` mang `token` của `web_session`: `POST /api/login` thân `web_login` (`pin`) trả `web_session` (`token`, hạn). Lỗi là `web_error` (`code`) |
 
 Mã lỗi và trạng thái là một bảng chung: lý do của `sample_result` như §10.8; mã của trang board: `PIN_UNSET` (board chưa có
 mã), `PIN_WRONG`, `PIN_LOCKED` (sai 5 lần, khoá 5 phút), `TOKEN_EXPIRED` (việc cần mật khẩu cài đặt mà không có
@@ -6866,7 +6880,7 @@ chữ được, và bản thu vào được tập học như một kho tải v�
 - **Ai ra mốc.** Bản thu mới vào hàng `transcribe` của `api` (BullMQ, việc ngắn, §10.2) qua hai việc nối nhau, để chữ hiện
   ngay mà không chờ phần căn, thứ chậm hơn phần nghe nhiều lần (`measurements/tts_engines.md` §10; chủ repo 15/12). Việc
   nghe: `api` đọc WAV từ MinIO, gửi `asr`, ghi ngay `transcript` với `source` `ASR`, mốc của model nghe và `model` là model
-  nghe, báo trang, rồi xếp việc căn. Việc căn: chữ các dòng sang `align`, mốc từ thay bằng mốc căn, `model` thành model
+  nghe, báo trang, rồi xếp việc căn. Với lời ghi chú, việc nghe gửi cùng WAV ấy cho `/embed` cùng lúc và chấm người nói (§10.18). Việc căn: chữ các dòng sang `align`, mốc từ thay bằng mốc căn, `model` thành model
   nghe và model căn nối bằng `|`. `align` từ chối (chữ không khớp tiếng, như Whisper bịa câu) thì giữ mốc của model nghe và
   `model` ghi thêm `|unaligned` để không hỏi lại; `align` không chạy thì việc căn hỏng và lượt quét xếp lại sau. Người đã
   sửa chữ trước lúc căn thì việc căn bỏ qua. Lượt quét của hàng `transcribe` căn lại khi `align` có mặt: lời ghi chú `ASR`
@@ -7844,6 +7858,9 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 - Tiếng người là dữ liệu cá nhân: chỉ lưu khi người nói có phiếu đồng ý còn hiệu lực; xoá theo yêu cầu xoá cả object
   MinIO và dòng `Sample`, và đánh dấu đã rút mọi `Dataset` chứa nó để không dựng nữa (§10.9); không gửi tiếng ra dịch vụ
   ngoài; mẫu giọng nhận người nói không lên máy chủ huấn luyện (§3.17).
+- Dấu giọng máy chủ và tên người nói của lời ghi chú (§10.18) là dữ liệu sinh trắc: chỉ tính cho người còn phiếu `SPEAKER_ID`;
+  xoá giọng hay rút phiếu ấy xoá mọi `Voiceprint` của người ấy và bỏ tên họ khỏi mọi `NoteSpeaker`. Embedding của một lời ghi chú
+  đi theo lời ghi chú, xoá cùng nó. Người rời board không mất gì trong số ấy (chủ repo 18/12): rời board không phải xoá giọng.
 - Ảnh và ghi chú giọng của board C cũng là dữ liệu cá nhân (mặt người, tiếng người): chỉ nằm trên máy chủ công ty, xem qua
   URL ký có hạn, `USER` chỉ thấy của board mình, xoá theo yêu cầu xoá cả object và dòng `Capture`. Ảnh không vào dữ liệu
   học; ghi chú giọng chỉ vào dữ liệu học qua Đóng gói ghi chú (§10.9), do `ADMIN`, `ENGINEER`, có dòng Kiểm toán của lần nhập.
@@ -7881,6 +7898,7 @@ không lặp số đếm. Trang không có gì thuộc bốn loại ấy thì kh
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/down/sample_plan` (retained, `sample_plan`: `version`, `seconds`, `work` khi board có việc: số câu, số kiểu, số lần; tới 8 người, mỗi người tới 16 ô có `takeId`) và `sr/{deviceId}/down/sample_result` (`sample_result`: `takeId`, `verdict`, lý do, chữ máy nghe) (§10.7) |
 | `contracts/mqtt_topics.yaml`, `contracts/schema` | `sr/{deviceId}/up/recorder` (`recorder_ask`: `op` `ADD`, `EDIT`, `REMOVE`, mã với sửa và xoá, tên, giới, vùng, năm sinh, `consent` khi thêm) và `sr/{deviceId}/down/recorder` (`recorder_answer`: `op`, `ADDED` kèm mã, `EDITED`, `REMOVED`, `FULL`, `NOT_FOUND`, `NO_OWNER`, `REFUSED`): người dùng của board, chủ board giữ ở Cài đặt của trang board (§10.7); `sample_plan.people` mang giới, vùng, năm sinh |
 | `contracts/schema/web_*` | khuôn tin giữa trang của board và board (§10.7): `web_login`, `web_session`, `web_state` (trỏ `sample_plan`, `sample_result` bằng `$ref`; khối mạng có mạng đã nhớ và thông tin của mạng đang nối, mạng quét được, lần liên kết, cài đặt, tình trạng; khối `headset` chỉ board S31 gửi: tới 8 thiết bị Bluetooth với địa chỉ, tên, đã ghép chưa, đang nối chưa, và cờ đang tìm), `web_action` (mười ba việc: thêm `BT_SEARCH`, `BT_PAIR` và `BT_FORGET` theo địa chỉ, board S3 trả `NO_BLUETOOTH`; `PERSON_ADD`, `PERSON_EDIT`, `PERSON_REMOVE` với mã, tên, giới, vùng, năm sinh, đồng ý; `token` cho việc của Cài đặt, Người dùng và Liên kết tài khoản), khối `person` của `web_state` (việc người dùng đang chờ và lời trả lời), `web_error`; `tools/gen_contracts.py` sinh C cho `svc_web` như các tin MQTT |
+| `contracts/enrol/vi.json`, `contracts/schema/*` | đăng ký giọng trên trang board (§10.18): ba đoạn văn và `passage_seconds`; `web_action` thêm `ENROL`, `ENROL_START` (mã người), `ENROL_CANCEL`; `web_state` thêm `enrol` (có mạng `speaker` không, người có mẫu giọng chip, lần đăng ký chip đang chạy hay vừa xong); `recorder_ask` thêm `op` `ENROL`, `recorder_answer` thêm `OPENED`, khối `person` của `web_state` theo đó; `sample_plan` thêm `enrol` (người, câu lệnh, đoạn văn), mỗi ô `enrol`, `part`, `seconds`, mỗi người `voiceprint` |
 | firmware | `svc_capture` và `svc_note` thêm loại mẫu: thu sau AFE tới khi trang bấm Dừng hay đủ `seconds`, WAV trên thẻ, gửi và giữ như mục nhật ký (§3.19); `net_mqtt` nhận `sample_plan`, `sample_result` vào `q_plan`, `q_result`; `status` mang `ip`; `SET_CONFIG` `web/pin`. Khi `learn` bật, cửa sổ xác minh của mỗi lệnh nhận được gửi thẳng từ RAM qua `up/sample`; `xac_task` cài dấu giọng đến trong danh sách người nói (§3.17). `svc_web`: máy chủ web trên board của §10.7, có nút **Liên kết tài khoản**: gửi `up/claim`, hiện `url` của `down/claim` thành nút mở link, không QR; **Cài đặt › Người dùng** gửi `up/recorder` (thêm, sửa, xoá), lời trả lời `down/recorder` qua `q_signup`. KẾ HOẠCH §3, §5 và `FREERTOS.md` sửa trước khi viết code |
 
 Repo `esp-sr-s31` lấy các thay đổi hợp đồng và firmware này qua merge từ repo S3 như mọi thay đổi khác.
@@ -8008,6 +8026,100 @@ gắn. Bỏ gắn được; lần chụp của lượt board dẫn thì không, 
 - `voices` trả khúc cho board đã nhận (`ACTIVE`), chỉ câu nằm trong bộ việc hay bộ lệnh gửi cho chính board ấy. File mất khỏi MinIO thì câu về `PENDING`.
 - `VOICE_WORKER_TOKEN` so bằng băm trong thời gian không đổi; để trống thì phân hệ tắt và câu mới nằm chờ. Web hiện câu đang chờ, đang đọc, đã có (nghe thử
   qua URL ký), hay không đọc được, và báo khi máy đọc giọng đang tắt.
+
+### 10.18 Đăng ký giọng trên trang board, người nói của lời ghi chú
+
+Chủ repo 18/12: người dùng của board đăng ký giọng ngay trên trang của board, đọc các lệnh rồi một đoạn văn dài; mọi bản thu lên
+máy chủ; máy chủ dùng dấu giọng của đoạn văn để biết ai nói mỗi lời ghi chú của Nhật ký, chạy cạnh ASR. Mỗi người vì thế có hai dấu
+giọng, ở hai không gian khác nhau, không so được với nhau:
+
+| Dấu giọng | Tính ở đâu, từ gì | Dùng làm gì, nằm ở đâu |
+|---|---|---|
+| chip | board, mạng `speaker` của ảnh model (ReDimNet2 b0 hay b3, §3.17), từ `enrol_commands` (10) lệnh board giữ lúc người ấy đọc | board chặn lệnh của người lạ (§3.17); NVS của từng board |
+| máy chủ | service `asr`, bộ trích ở mục `speaker` của `asr_service` (ReDimNet M, chủ repo chọn tạm 18/12), từ ba đoạn văn | gọi tên người nói của mỗi lời ghi chú (dưới); bảng `Voiceprint`, một bản cho mọi board của người ấy |
+
+**Trên trang của board.** Cài đặt › Người dùng, bấm một người: tấm sửa có dòng **Giọng** với trạng thái và nút **Đăng ký giọng**
+(đã có thì **Đăng ký lại**). Nó nằm sau mật khẩu cài đặt vì dấu giọng chip quyết ai ra lệnh được: người cầm trang mà không có mật
+khẩu không đăng ký giọng mình vào tên người khác. Trạng thái là một trong bốn: Đã đăng ký (cả hai dấu giọng), Đã đăng ký trên board
+(máy chủ chưa có: đang tính, hay board không gửi được tiếng), Board chưa có giọng (máy chủ có, board thì chưa, như sau khi đổi ảnh
+`speaker`), Chưa đăng ký. Đăng ký là một trang con ba bước:
+
+1. **Chuẩn bị.** Một câu: đứng cách board khoảng 1 m, chỗ yên, đọc giọng thường, chừng ba phút. Bấm **Bắt đầu**: trang gửi
+   `web_action` `ENROL` kèm mã người, board hỏi máy chủ bằng `recorder_ask` `ENROL`. Board chưa nối máy chủ thì trang báo
+   `PERSON_OFFLINE` như khi thêm người. Máy chủ trả `recorder_answer` `OPENED` rồi gửi lại `sample_plan` mang phần đăng ký của người
+   ấy (dưới); `NOT_FOUND`, `NO_OWNER` như thêm người, `REFUSED` khi người ấy hết phiếu `SPEAKER_ID`. Không lời trả lời nào trong 15 s
+   thì trang báo và cho thử lại.
+2. **Đọc lệnh.** Trang gửi `ENROL_START`: board mở lần đăng ký trên chip cho người ấy (`q_spk`, §3.17), lệnh nghe không cần từ đánh
+   thức. Trang chạy lần lượt các ô lệnh của phần đăng ký, không cần bấm: hiện câu, gửi `RECORD`, board kêu hai tiếng rồi thu như mọi ô.
+   Lúc chip đang đăng ký, `nhan_task` đưa mỗi hop vừa vào bản thu vừa vào bộ nghe (§3.19, §5.2), nên một lần đọc vừa thành mẫu gửi máy
+   chủ vừa thành một lệnh chip giữ. Chip giữ lệnh thì `svc_web` dừng ô ấy ngay; không giữ thì ô dừng ở `seconds` hay khi người đọc
+   bấm Dừng thu, và trang sang câu kế. Hết ô mà chip chưa đủ `enrol_commands` lệnh thì trang mời nói tiếp các lệnh trong danh sách,
+   không thu, tới khi đủ. Lần đăng ký chip hết hạn (`CONFIG_SVC_LISTEN_ENROL_WINDOW_S`) trước khi đủ thì trang nói vậy và có nút
+   **Đọc lại phần lệnh**: một `ENROL_START` mới bắt đầu lại từ lệnh đầu. Board không có mạng `speaker` thì bước này chỉ thu, và trang
+   nói board này không kiểm giọng lệnh.
+3. **Đọc đoạn văn.** Ba ô, mỗi ô một đoạn của `contracts/enrol/vi.json`, tối đa `passage_seconds` (30 s): bấm **Thu**, đọc, bấm
+   **Dừng thu**, như Thu mẫu. Xong thì trang về tấm của người ấy với trạng thái mới.
+
+Chỉ bước 1 cần máy chủ. Mất mạng tới máy chủ giữa chừng không dừng việc: phần đăng ký đã nằm trong `sample_plan` board giữ, ô thu
+vào thẻ rồi đi khi có mạng lại (§3.19), chip đăng ký tại chỗ, và trang nói mẫu đã lưu trên thẻ. **Huỷ**, hay rời trang con, gửi
+`ENROL_CANCEL`: chip huỷ lần đang dở, mẫu giọng chip cũ còn nguyên; ô đã thu vẫn ở máy chủ, ô còn lại chờ lần sau. Board không thu
+được (không thẻ hay không camera, như S31 hiện nay; tính năng `samples` của §10.6): máy chủ vẫn trả `OPENED` và gửi câu của phần
+đăng ký nhưng không mở ô; trang chạy bước 2 như đọc tự do, bỏ bước 3, và nói máy chủ chưa có giọng vì board chưa gửi được tiếng.
+
+**Phần đăng ký trong `sample_plan`.** `enrol` mang người (thứ tự trong `people`), các câu lệnh (`commands`, tối đa 10, mỗi câu tới
+48 ký tự) và các đoạn (`passage`, tối đa 3, mỗi đoạn tới 400 ký tự). Mỗi ô của nó trong `items` mang `enrol` (`COMMAND` hay
+`PASSAGE`), `part` (thứ tự câu hay đoạn, từ 1) và `seconds` của riêng ô. `people` mang thêm `voiceprint`: người ấy có dấu giọng máy
+chủ của model đang chạy. Một board có một phần đăng ký mở mỗi lúc. `web_state` mang `enrol` của board: có mạng `speaker` không,
+những người có mẫu giọng chip, và lần đăng ký chip đang chạy hay vừa xong (mã người, số lệnh đã giữ trên số cần, `LISTENING`,
+`DONE` hay `ENDED`), từ danh sách người nói `xac_task` báo (§3.17).
+
+**Máy chủ mở phần đăng ký** (`api`, khi `recorder_ask` `ENROL` tới):
+- Người ấy phải đang trong danh sách người dùng của board và còn phiếu `SPEAKER_ID`; board có chủ.
+- Một `RecordingSession` mục đích `ENROL`. Câu lệnh là `enrol_commands` (10) lệnh của bộ board đang dùng, theo thứ tự trong bộ, lệnh
+  thường trước câu gọi việc, thiếu thì quay vòng. Ba đoạn là các `Phrase` loại `PASSAGE` mà `api` dựng từ `contracts/enrol/vi.json`
+  lúc khởi động; đoạn đổi chữ thì câu cũ tắt và giữ mẫu, như câu lệnh (§10.7). Mỗi ô kiểu `NORMAL`, lần 1; ô lệnh dài
+  `SAMPLE_MAX_SECONDS`, ô đoạn `passage_seconds`.
+- Mở phần mới đóng phần đăng ký đang mở của board; mẫu đã thu vẫn giữ. Người ấy còn phần đang dở ở board này thì trả lại đúng phần
+  ấy.
+- Mẫu tới đi đúng đường mẫu của board (§10.7, §10.8): kiểm bằng `asr`, ô có mẫu `REJECTED` phải thu lại. Mẫu lệnh là mẫu `COMMAND`
+  như mọi mẫu, vào được tập học theo phiếu của người ấy.
+
+**Dấu giọng máy chủ.** Khi mọi ô đoạn văn của một phần đăng ký có mẫu không `REJECTED`, `api` xếp việc `voiceprint` vào hàng
+`transcribe`: mỗi mẫu đoạn văn qua `POST /embed` của `asr` ra một embedding đơn vị; dấu giọng là tổng các embedding ấy chuẩn hoá về
+độ dài 1, đúng phép của chip (§3.17). Nó vào `Voiceprint` (người, model), thay bản cũ của cùng model, rồi các lời ghi chú của mọi
+board có người ấy được chấm lại (dưới). Mẫu lệnh không vào dấu giọng máy chủ: mỗi câu chỉ chừng một giây lời.
+
+**Người nói của lời ghi chú.** Việc nghe một lời ghi chú (§10.8) gửi WAV cho `/transcribe` và `/embed` cùng lúc. Embedding vào
+`NoteSpeaker` (lần chụp, model). Ứng viên là người dùng của board lúc chấm, còn phiếu `SPEAKER_ID`, có dấu giọng của cùng model;
+người có cosine cao nhất được gọi tên khi cosine từ `NOTE_SPEAKER_MIN_SCORE` của `api` trở lên, không thì lời ghi chú là **Không
+rõ** người nói. Mỗi lời ghi chú chỉ so với người của chính board ghi nó, không so với người của board khác: càng nhiều người để so,
+giọng người lạ càng dễ trùng nhầm một ai, và lời của nhà này không bao giờ mang tên người nhà khác. Ngưỡng đặt để tối đa 1% người lạ
+được gọi tên, đo trên đoạn văn đọc và lời nói dài (`measurements/speaker.md` §8) 🔬. Một người của board có dấu giọng mới thì `api`
+chấm lại các lời ghi chú của board ấy đang Không rõ hay đang mang tên người ấy, chỉ bằng tích vô hướng trên embedding đã giữ, không
+chạy lại mạng. Người rời board không làm chấm lại: lời họ nói lúc còn ở board giữ tên họ.
+
+**Model của đường máy chủ đổi được** (chủ repo 18/12: chọn tạm M, model bàn sau). Bộ trích ghim ở mục `speaker` của `asr_service`
+(`ml/configs/common/tts.yaml`): tên bộ trích của `ml/configs/scenes/speaker.yaml` và sha256 của bản ONNX `make speaker-onnx` xuất
+(`ml/spk_ref/redimnet/export.py`). Bản ONNX chỉ được ghi khi embedding của nó khớp torch trên các cửa sổ của khảo sát. `asr` trả tên
+model cùng mỗi embedding. Đổi bộ trích là đổi tên ấy: lượt quét của hàng `transcribe` tính lại dấu giọng của mọi người từ mẫu đoạn
+văn đã giữ, tính lại embedding của mọi lời ghi chú, rồi chấm lại; không ai phải đọc lại. Bản của model cũ nằm lại, không dùng.
+
+**Người rời board, người quay lại** (chủ repo 18/12):
+- Xoá một người ở trang board: board xoá mẫu giọng chip của người ấy, vì danh sách người nói gửi xuống không còn họ (§10.6). Máy chủ
+  giữ nguyên người ấy, mẫu, dấu giọng máy chủ và tên trên lời ghi chú cũ; hệ web ghi người ấy **đã thôi dùng board** từ ngày ấy
+  (`DeviceRecorder.removedAt`). Đổi chủ làm thế với cả danh sách (§10.7).
+- Thêm lại đúng người ấy về sau là **một người mới**, mã mới, đăng ký giọng lại từ đầu. Người mới nối về người cũ
+  (`Speaker.formerId`), để phép tách theo người nói (§1.3, §10.9) đặt mọi mã của một người vào cùng một vai.
+- Sửa tên, giới, vùng giữ cả hai dấu giọng.
+- Xoá giọng (`ADMIN`, §10.14) và rút phiếu `SPEAKER_ID` xoá mọi `Voiceprint` của người ấy và bỏ tên họ khỏi mọi lời ghi chú.
+
+**Hệ web.** Nhật ký: mỗi lời ghi chú có dòng **Người nói** (tên, hay Không rõ) ở khung xem và ở ô của lượt. Người thu: hộp một
+người có **Dấu giọng** (có hay chưa, model, bao nhiêu giây lời, ngày; board nào giữ mẫu giọng chip của họ) và các board họ đã dùng,
+board đã thôi dùng kèm ngày. Thẻ Người thu trên board này: mỗi người hai dấu (board, máy chủ); người đã thôi dùng board nằm ở một
+dòng gập cuối thẻ.
+
+**`asr` thêm `POST /embed`.** WAV 16 kHz một kênh vào, `model`, `dims` và `vector` ra; ONNX Runtime trên CPU, với khoá riêng, nên
+nghe và trích chạy song song. Bộ trích nằm sẵn trong ảnh ở thư mục `speaker` mà `make speech-up` đưa vào, không tải gì lúc chạy.
 
 ---
 
