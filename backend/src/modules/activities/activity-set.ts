@@ -87,3 +87,22 @@ export function ruleOf(activity: WholeActivity): EntryRule {
 export function digestOf(set: BoardSet): string {
   return createHash("sha256").update(JSON.stringify(set)).digest("hex").slice(0, DIGEST_CHARS);
 }
+
+/** The kinds of work, by name, with a picture asking for objects a model knows none of: the board would take whatever it
+ *  shows (KEHOACH 3.22), so neither a set nor a vision image goes where that would happen. */
+export function emptiedWorks(works: { name: string; pictures: string[][] }[], known: ReadonlySet<string>): string[] {
+  return works.filter((work) => work.pictures.some((objects) => objects.length > 0 && objects.every((name) => !known.has(name)))).map((work) => work.name);
+}
+
+/** The pictures of each kind of work in a set as it went to a board. */
+export function picturesOfSet(set: Pick<ActivitySetPayload, "names" | "activities">): { name: string; pictures: string[][] }[] {
+  return set.activities.map((work) => ({
+    name: work.text,
+    pictures: work.actions.filter((action) => action.kind === "PHOTO").map((action) => action.names.map((at) => set.names[at] ?? "")),
+  }));
+}
+
+/** The pictures of each kind of work as the web holds it. */
+export function picturesOf(activities: { name: string; actions: { kind: string; objects: string[] }[] }[]): { name: string; pictures: string[][] }[] {
+  return activities.map((work) => ({ name: work.name, pictures: work.actions.filter((action) => action.kind === "PHOTO").map((action) => action.objects) }));
+}

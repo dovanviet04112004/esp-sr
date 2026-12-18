@@ -30,7 +30,8 @@ const DEVICE_PARAM = { name: "deviceId", description: "Mã board", example: "sr-
 const BINARY = { schema: { type: "string", format: "binary" } } as const;
 const REFUSALS =
   "DEVICE_NOT_ACTIVE, DEVICE_OFFLINE, RELEASE_WRONG_TARGET (bản cho chip hay board khác), RELEASE_ALREADY_RUNNING (đã chạy bản ấy, hay firmware mới hơn), " +
-  "RELEASE_NEEDS_FIRMWARE (ảnh MODELS hay VISION cần firmware từ minFwVersion của nó), RELEASE_BELOW_IMAGES (firmware dưới minFwVersion của ảnh " +
+  "RELEASE_NEEDS_FIRMWARE (ảnh MODELS hay VISION cần firmware từ minFwVersion của nó), RELEASE_LACKS_OBJECTS (ảnh VISION không nhận ra vật nào " +
+  "của một ảnh trong việc board đang dùng hay đang chờ), RELEASE_BELOW_IMAGES (firmware dưới minFwVersion của ảnh " +
   "model hay ảnh thị giác board đang giữ, khi board đang đạt mức ấy), OTA_IN_PROGRESS, BROKER_DOWN. api không có BOARD_API_URL thì OTA_OFF. " +
   "Mỗi board được mời một dòng kiểm toán release.offer.";
 const STATES =

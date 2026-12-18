@@ -18,7 +18,7 @@ import type { HeartbeatPayload } from "../../common/generated/heartbeat.js";
 import { foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { ActivitiesService, ACTIVITY_TARGET, spokenBy, worded, type ActivityTarget, type CurrentSet } from "../activities/activities.service.js";
 import { activitiesIn, classLabels, replyOf, visionClasses, type WholeActivity } from "../activities/activity-lines.js";
-import { objectsOf } from "../activities/activity-set.js";
+import { emptiedWorks, objectsOf, picturesOf } from "../activities/activity-set.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
 import { DevicesService } from "../devices/devices.service.js";
@@ -56,7 +56,7 @@ const HELD = {
   items: { orderBy: { position: "asc" } },
   _count: { select: { devices: true, activities: true } },
 } as const satisfies Prisma.CommandSetInclude;
-const TARGET = { ...ACTIVITY_TARGET, commandsVersion: true, commandsClips: true } as const satisfies Prisma.DeviceSelect;
+const TARGET = { ...ACTIVITY_TARGET, commandsVersion: true, commandsClips: true, visionVersion: true } as const satisfies Prisma.DeviceSelect;
 type Target = Prisma.DeviceGetPayload<{ select: typeof TARGET }>;
 
 /** What fills a set: commands, or kinds of work. */
@@ -316,6 +316,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
       select: { deviceId: true, name: true, online: true, chip: true, board: true, features: true, visionVersion: true, snapshot: { select: { heartbeat: true } } },
     });
     const asked = objectsOf(activities);
+    const pictures = picturesOf(activities);
     const releases = await this.db.release.findMany({ where: { kind: "VISION" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, version: true, chip: true, board: true } });
     const guides = set.kind === "ACTIVITIES";
     const { waiting, failed } = await this.voices.unspoken(await this.linesOf(set));
@@ -326,6 +327,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
       rows: boards.map((one) => {
         const known = classes.get(one.visionVersion ?? "");
         const strange = known ? asked.filter((name) => !known.has(name)) : [];
+        const emptied = known ? emptiedWorks(pictures, known) : [];
         const better = releases.find(
           (release) => release.chip === one.chip && release.board === one.board && asked.every((name) => classes.get(release.version)?.has(name)),
         );
@@ -340,6 +342,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
             label: labels.get(name) ?? name,
             activities: activities.filter((activity) => objectsOf([activity]).includes(name)).map((activity) => activity.name),
           })),
+          emptied,
           release: strange.length > 0 && better ? { id: better.id, version: better.version } : null,
           card: heartbeat?.sd?.mounted ?? null,
         };
@@ -356,10 +359,17 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
       throw new ConflictException("SET_EMPTY");
     }
     const boards = await this.db.device.findMany({ where: { deviceId: { in: deviceIds }, status: "ACTIVE" }, select: TARGET, orderBy: { deviceId: "asc" } });
-    // A board that cannot guide a journal would be left hearing nothing at all.
-    const able = boards.filter((one) => set.kind === "COMMANDS" || featuresOf(one).includes("activities"));
+    // A board that cannot guide a journal would be left hearing nothing at all, and one whose model knows none of a
+    // picture's objects would take any picture for it (KEHOACH 3.22).
+    const emptying = await this.emptying(set);
+    const refusal = (one: Target) =>
+      set.kind === "ACTIVITIES" && !featuresOf(one).includes("activities") ? "FEATURE_MISSING" : emptying(one) ? "SET_LACKS_OBJECTS" : null;
+    const able = boards.filter((one) => refusal(one) === null);
     const ids = able.map((one) => one.deviceId);
-    const skipped = boards.filter((one) => !able.includes(one)).map((one) => ({ deviceId: one.deviceId, reason: "FEATURE_MISSING" }));
+    const skipped = boards.flatMap((one) => {
+      const reason = refusal(one);
+      return reason ? [{ deviceId: one.deviceId, reason }] : [];
+    });
     const { waiting, failed } = await this.voices.unspoken(await this.linesOf(set));
     if (waiting.length + failed.length > 0) {
       await this.db.device.updateMany({ where: { deviceId: { in: ids } }, data: { commandSetId: id, setQueuedAt: new Date(), setQueuedById: viewer.userId } });
@@ -371,6 +381,18 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
       await this.deliver(set, parcel, target, viewer.userId);
     }
     return { sent: ids, waiting: [], skipped };
+  }
+
+  // Whether a board's model would leave a picture of this set with no object it knows; a model no release shipped is let be.
+  private async emptying(set: Held): Promise<(board: Pick<Target, "visionVersion">) => boolean> {
+    if (set.kind !== "ACTIVITIES") {
+      return () => false;
+    }
+    const [pictures, classes] = [picturesOf(await activitiesIn(this.db, set.id)), await visionClasses(this.db)];
+    return (board) => {
+      const known = classes.get(board.visionVersion ?? "");
+      return known !== undefined && emptiedWorks(pictures, known).length > 0;
+    };
   }
 
   private async deliver(set: Held, parcel: Parcel, target: Target, actorId: string | null): Promise<void> {
@@ -400,10 +422,15 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
         continue;
       }
       const parcel = await this.parcelOf(set);
+      const emptying = await this.emptying(set);
       const boards = await this.db.device.findMany({ where: { ...queued, commandSetId: set.id }, select: { ...TARGET, setQueuedAt: true, setQueuedById: true } });
       for (const { setQueuedAt, setQueuedById, ...target } of boards) {
         const claimed = await this.db.device.updateMany({ where: { deviceId: target.deviceId, setQueuedAt }, data: { setQueuedAt: null } });
         if (claimed.count === 0) {
+          continue;
+        }
+        if (emptying(target)) {
+          this.log.warn(`${target.deviceId} keeps its set: its model knows none of a picture's objects in ${set.name} (SET_LACKS_OBJECTS)`);
           continue;
         }
         try {

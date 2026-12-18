@@ -16,6 +16,7 @@ import { Prisma, type Device, type Release } from "@prisma/client";
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
+import type { ActivitySetPayload } from "../../common/generated/activity_set.js";
 import type { StatusPayload } from "../../common/generated/status.js";
 import { MinioService } from "../../common/storage/minio.service.js";
 import { SignedLinks } from "../../common/storage/signed-link.js";
@@ -23,6 +24,7 @@ import type { Env } from "../../config/env.schema.js";
 import { codeHas, foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS, type AuditAction } from "../audit/audit-actions.js";
+import { emptiedWorks, picturesOfSet } from "../activities/activity-set.js";
 import { AuditService } from "../audit/audit.service.js";
 import type { BoardUpdate } from "../devices/dto/device.dto.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
@@ -91,6 +93,11 @@ type Held = Device & { otaRelease: Release | null; otaOfferedBy: { id: string; n
 type Newest = Partial<Record<Release["kind"], Release>>;
 type Running = Pick<Device, "fwVersion" | "modelsVersion" | "visionVersion">;
 type Imaged = Pick<Device, "deviceId" | "chip" | "board" | "modelsVersion" | "visionVersion">;
+// What some refusals weigh beyond the board's row: the floor its images set, the kinds of work it runs or waits for.
+interface Guard {
+  imagesFloor?: string;
+  sets?: ActivitySetPayload[];
+}
 // Firmware first: a models or vision image may need the firmware that comes with it (KEHOACH 10.10).
 const STEP_ORDER = ["FIRMWARE", "MODELS", "VISION"] as const;
 
@@ -271,9 +278,9 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
   async offerAll(releaseId: string, viewer: Viewer): Promise<OfferResultView> {
     const release = await this.releaseOf(releaseId);
     const devices = await this.targetDevices(release.chip, release.board);
-    const floors = await this.floorsOf(release.kind === "FIRMWARE" ? devices : []);
+    const [floors, sets] = await Promise.all([this.floorsOf(release.kind === "FIRMWARE" ? devices : []), this.setsOf(release.kind === "VISION" ? devices : [])]);
     const now = Date.now();
-    const open = devices.filter((device) => this.refusal(device, release, now, false, floors.get(device.deviceId)) === null);
+    const open = devices.filter((device) => this.refusal(device, release, now, false, guardOf(device, floors, sets)) === null);
     return this.offerEach(open.map((device) => ({ device, release })), viewer.userId);
   }
 
@@ -295,10 +302,11 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
         ).map((one) => one.id)
       : null;
     const where: Prisma.ReleaseWhereInput = { kind: query.kind, chip: device.chip, board: device.board, ...(matched ? { id: { in: matched } } : {}) };
-    const [rows, found, floors] = await Promise.all([
+    const [rows, found, floors, sets] = await Promise.all([
       this.db.release.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: query.skip, take: query.take }),
       this.db.release.count({ where, take: COUNT_CEILING + 1 }),
       this.floorsOf(query.kind === "FIRMWARE" ? [device] : []),
+      this.setsOf(query.kind === "VISION" ? [device] : []),
     ]);
     const now = Date.now();
     return {
@@ -306,7 +314,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
         ...fleetReleaseOf(release),
         minFwVersion: release.minFwVersion,
         classes: (release.contents as unknown as ReleaseContents | null)?.vision?.classes ?? null,
-        refusal: this.refusal(device, release, now, false, floors.get(deviceId)),
+        refusal: this.refusal(device, release, now, false, guardOf(device, floors, sets)),
       })),
       ...countedTo(found),
     };
@@ -363,6 +371,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
       if (projectId && devices.length === 0) {
         continue;
       }
+      const sets = await this.setsOf(newest.VISION ? devices : []);
       const view: FleetTargetView = {
         chip,
         board,
@@ -385,7 +394,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
           continue;
         }
         const offer = this.offerOf(device, now);
-        const code = this.refusal(device, step, now);
+        const code = this.refusal(device, step, now, false, guardOf(device, new Map(), sets));
         if (code === null) {
           view.behind += 1;
           if (view.behindBoards.length < FLEET_NAMES) {
@@ -416,12 +425,13 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     const newest: NewestReleaseView[] = [];
     if (device.chip && device.board) {
       const found = await this.newestOf(device.chip, device.board);
+      const sets = await this.setsOf(found.VISION ? [device] : []);
       for (const release of STEP_ORDER.flatMap((kind) => found[kind] ?? [])) {
         newest.push({
           release: briefOf(release),
           createdAt: release.createdAt.toISOString(),
           note: release.note,
-          refusal: this.refusal(device, release, now, true),
+          refusal: this.refusal(device, release, now, true, guardOf(device, new Map(), sets)),
         });
       }
     }
@@ -549,7 +559,8 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     }
     const [release, next] = stepsOf(device, await this.newestOf(held.chip, held.board));
     const ended = { ...device, ...NO_PRESS_FIELDS };
-    if (!release || this.refusal(ended, release, now) !== null) {
+    const sets = await this.setsOf(release?.kind === "VISION" ? [device] : []);
+    if (!release || this.refusal(ended, release, now, false, guardOf(device, new Map(), sets)) !== null) {
       return;
     }
     const press = { pressedAt: held.otaPressedAt, pressedById: held.otaPressedById, nextReleaseId: next?.id ?? null };
@@ -617,12 +628,15 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
 
   // Each pair goes when its board may take it now; one that cannot comes back with the reason.
   private async offerEach(pairs: { device: Held; release: Release; press?: Press }[], actorId: string): Promise<OfferResultView> {
-    const floors = await this.floorsOf(pairs.filter((one) => one.release.kind === "FIRMWARE").map((one) => one.device));
+    const [floors, sets] = await Promise.all([
+      this.floorsOf(pairs.filter((one) => one.release.kind === "FIRMWARE").map((one) => one.device)),
+      this.setsOf(pairs.filter((one) => one.release.kind === "VISION").map((one) => one.device)),
+    ]);
     const now = Date.now();
     const offered: string[] = [];
     const refused: OfferResultView["refused"] = [];
     for (const { device, release, press } of pairs) {
-      const code = this.refusal(device, release, now, false, floors.get(device.deviceId));
+      const code = this.refusal(device, release, now, false, guardOf(device, floors, sets));
       if (code) {
         refused.push({ deviceId: device.deviceId, code });
         continue;
@@ -657,7 +671,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
 
   // Why release may not go to device now, or null; the order puts the reason a person can act on first. newerOnly: the
   // board's Update card, which never shows firmware older than the board's; a release offered on its own page may go back.
-  private refusal(device: Held, release: Release, nowMs: number, newerOnly = false, imagesFloor?: string): string | null {
+  private refusal(device: Held, release: Release, nowMs: number, newerOnly = false, guard: Guard = {}): string | null {
     if (device.status !== "ACTIVE") {
       return "DEVICE_NOT_ACTIVE";
     }
@@ -670,6 +684,10 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     if (release.kind !== "FIRMWARE" && release.minFwVersion && !atLeast(device.fwVersion, release.minFwVersion)) {
       return "RELEASE_NEEDS_FIRMWARE";
     }
+    if (release.kind === "VISION" && emptiesPictures(release, guard.sets)) {
+      return "RELEASE_LACKS_OBJECTS";
+    }
+    const imagesFloor = guard.imagesFloor;
     if (release.kind === "FIRMWARE" && imagesFloor && atLeast(device.fwVersion, imagesFloor) && !atLeast(release.version, imagesFloor)) {
       return "RELEASE_BELOW_IMAGES";
     }
@@ -768,6 +786,23 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     };
   }
 
+  /** The kinds of work each board runs and the newest set sent to it, the sets a vision image must leave a known object in
+   *  every picture of (KEHOACH 3.22). */
+  private async setsOf(devices: Pick<Device, "deviceId">[]): Promise<Map<string, ActivitySetPayload[]>> {
+    const sets = new Map<string, ActivitySetPayload[]>();
+    if (devices.length === 0) {
+      return sets;
+    }
+    const rows = await this.db.$queryRaw<{ deviceId: string; set: ActivitySetPayload }[]>`
+      SELECT s."deviceId", s."set" FROM "ActivitySend" s JOIN "Device" d ON d."deviceId" = s."deviceId"
+       WHERE s."deviceId" IN (${Prisma.join(devices.map((one) => one.deviceId))})
+         AND (s."version" = d."activitiesVersion" OR s."version" = (SELECT max(x."version") FROM "ActivitySend" x WHERE x."deviceId" = s."deviceId"))`;
+    for (const row of rows) {
+      sets.set(row.deviceId, [...(sets.get(row.deviceId) ?? []), row.set]);
+    }
+    return sets;
+  }
+
   /** Each board's images floor: the highest minFwVersion of the releases that shipped the models and vision images it
    *  holds; an image no release shipped, as one flashed by make, sets none (KEHOACH 10.10). Only firmware older than the
    *  board's can fall under it, so a newer step is judged without it. */
@@ -810,11 +845,11 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
       orderBy: { deviceId: "asc" },
       include: HELD_WITH,
     });
-    const floors = await this.floorsOf(release.kind === "FIRMWARE" ? devices : []);
+    const [floors, sets] = await Promise.all([this.floorsOf(release.kind === "FIRMWARE" ? devices : []), this.setsOf(release.kind === "VISION" ? devices : [])]);
     const now = Date.now();
     return devices.map((device) => {
       const offer = this.offerOf(device, now);
-      const refusal = this.refusal(device, release, now, false, floors.get(device.deviceId));
+      const refusal = this.refusal(device, release, now, false, guardOf(device, floors, sets));
       return { ...this.boardFields(device), offer: offer?.release.id === release.id ? offer : null, refusal };
     });
   }
@@ -857,4 +892,18 @@ function matches(row: ReleaseBoardRowView, show: ReleaseBoardShow | undefined): 
     default:
       return row.offer !== null && GROUP[row.offer.state] === show;
   }
+}
+
+function guardOf(device: Pick<Device, "deviceId">, floors: Map<string, string>, sets: Map<string, ActivitySetPayload[]>): Guard {
+  return { imagesFloor: floors.get(device.deviceId), sets: sets.get(device.deviceId) };
+}
+
+// A vision image whose class list is unknown, as one shipped before the list was kept, is let through.
+function emptiesPictures(release: Release, sets: ActivitySetPayload[] | undefined): boolean {
+  const classes = (release.contents as unknown as ReleaseContents | null)?.vision?.classes;
+  if (!classes || !sets) {
+    return false;
+  }
+  const known = new Set(classes);
+  return sets.some((set) => emptiedWorks(picturesOfSet(set), known).length > 0);
 }

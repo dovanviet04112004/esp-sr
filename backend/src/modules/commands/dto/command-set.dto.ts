@@ -198,6 +198,13 @@ export class BoardCheckView {
   @ApiProperty({ type: [UnknownObjectView], description: "Vật của bộ mà model nhận vật đang chạy trên board không biết" })
   unknown!: UnknownObjectView[];
 
+  @ApiProperty({
+    type: [String],
+    description: "Các việc có ảnh mà model trên board không nhận ra vật nào trong số vật ảnh ấy đòi; khác rỗng thì không gửi được (SET_LACKS_OBJECTS)",
+    example: ["Bón phân"],
+  })
+  emptied!: string[];
+
   @ApiPropertyOptional({ type: BetterVisionView, nullable: true, description: "Bản model mới nhất cho board này biết đủ mọi vật; null khi không thiếu vật nào hay chưa có bản như thế" })
   release!: BetterVisionView | null;
 
@@ -371,7 +378,10 @@ export class SkippedBoardView {
   @ApiProperty({ description: "Mã board không được gửi", example: "sr-3485188f7a70" })
   deviceId!: string;
 
-  @ApiProperty({ description: "FEATURE_MISSING: bộ loại việc mà firmware của board chưa dẫn việc được", example: "FEATURE_MISSING" })
+  @ApiProperty({
+    description: "FEATURE_MISSING: bộ loại việc mà firmware của board chưa dẫn việc được; SET_LACKS_OBJECTS: model trên board không nhận ra vật nào của một ảnh",
+    example: "FEATURE_MISSING",
+  })
   reason!: string;
 }
 

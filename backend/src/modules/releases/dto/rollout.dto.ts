@@ -32,7 +32,7 @@ const STATE_DOC = {
 } as const;
 const REFUSAL_DOC =
   "Vì sao board chưa mời được, trống khi mời được: DEVICE_NOT_ACTIVE, DEVICE_OFFLINE, RELEASE_WRONG_TARGET, RELEASE_ALREADY_RUNNING, " +
-  "RELEASE_NEEDS_FIRMWARE, RELEASE_BELOW_IMAGES, OTA_IN_PROGRESS";
+  "RELEASE_NEEDS_FIRMWARE, RELEASE_LACKS_OBJECTS, RELEASE_BELOW_IMAGES, OTA_IN_PROGRESS";
 
 export class OfferReleaseDto {
   @ApiProperty({ type: [String], description: `Mã các board được mời, tối đa ${BATCH_MAX} một lô`, example: [DEVICE_EXAMPLE] })
@@ -298,7 +298,7 @@ export class BoardReleaseRowView extends FleetReleaseView {
 
   @ApiPropertyOptional({
     nullable: true,
-    description: `${REFUSAL_DOC}. RELEASE_ALREADY_RUNNING là bản board đang chạy; RELEASE_BELOW_IMAGES là firmware dưới minFwVersion của ảnh model hay ảnh thị giác board đang giữ`,
+    description: `${REFUSAL_DOC}. RELEASE_ALREADY_RUNNING là bản board đang chạy; RELEASE_BELOW_IMAGES là firmware dưới minFwVersion của ảnh model hay ảnh thị giác board đang giữ; RELEASE_LACKS_OBJECTS là ảnh thị giác không nhận ra vật nào của một ảnh trong việc board đang dùng hay đang chờ`,
     example: null,
   })
   refusal!: string | null;

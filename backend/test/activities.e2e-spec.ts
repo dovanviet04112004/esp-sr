@@ -76,7 +76,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
   let homeId = "";
   const run = randomUUID().slice(0, 8);
   const boards = { mine: `sr-act-${run}`, others: `sr-acx-${run}`, deaf: `sr-acd-${run}`, waiting: `sr-acw-${run}` };
-  const vision = { farm: `vis-f${run}`, coco: `vis-c${run}` };
+  const vision = { farm: `vis-f${run}`, coco: `vis-c${run}`, bare: `vis-b${run}` };
   const users = {} as Record<Who, { id: string; token: string }>;
   const sent: { topic: string; deviceId: string; payload: unknown }[] = [];
   const chunks: { deviceId: string; bytes: Buffer }[] = [];
@@ -217,7 +217,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       sizeBytes: 1,
       contents: { firmware: null, models: null, vision: { formatVer: 1, name: version, inputSize: 512, scorePermille: 300, topK: 10, classes } },
     });
-    await db.release.createMany({ data: [release(vision.farm, ["person", "fruit"]), release(vision.coco, ["person", "cup"])] });
+    await db.release.createMany({ data: [release(vision.farm, ["person", "fruit"]), release(vision.coco, ["person", "cup"]), release(vision.bare, ["cup"])] });
     const guides = ["camera", "voice", "speaker", "activities"];
     await db.device.createMany({
       data: [
@@ -527,6 +527,19 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal((setsTo(boards.mine).at(-1) as ActivitySetPayload).activities.length, 1);
     });
 
+    it("refuses a vision image that knows none of a picture's objects of the set a board runs", async () => {
+      await db.device.update({ where: { deviceId: boards.mine }, data: { chip: "esp32s3", board: "C" } });
+      try {
+        const res = await as("engineer").get(`/api/rollouts/${boards.mine}/releases?kind=VISION`);
+        assert.equal(res.status, 200, res.text);
+        const refusals = new Map((res.body.rows as { version: string; refusal: string | null }[]).map((one) => [one.version, one.refusal]));
+        assert.equal(refusals.get(vision.bare), "RELEASE_LACKS_OBJECTS", "a model with no person, for a picture asking a person");
+        assert.notEqual(refusals.get(vision.coco), "RELEASE_LACKS_OBJECTS", "a model that knows a person goes (negative control)");
+      } finally {
+        await db.device.update({ where: { deviceId: boards.mine }, data: { chip: null, board: null } });
+      }
+    });
+
     it("says before a send what each board lacks, and which release would know every object", async () => {
       const fruit = await as("engineer").post("/api/activities").send({
         name: "Thu hoạch",
@@ -544,6 +557,11 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.deepEqual(rows.get(boards.others)?.unknown, [{ name: "fruit", label: labelOf("fruit"), activities: ["Thu hoạch"] }]);
       assert.equal((rows.get(boards.others)?.release as { version: string }).version, vision.farm);
       assert.equal(rows.get(boards.deaf)?.ready, false);
+      assert.deepEqual(rows.get(boards.mine)?.emptied, [], "its model knows every object asked (negative control)");
+      assert.deepEqual(rows.get(boards.others)?.emptied, ["Thu hoạch"], "a picture of fruit alone, and the model knows no fruit");
+      const refused = await send([boards.others]);
+      assert.deepEqual(refused.body.skipped, [{ deviceId: boards.others, reason: "SET_LACKS_OBJECTS" }], "never sent to run a picture empty");
+      assert.deepEqual(refused.body.sent, []);
       await as("engineer").delete(`/api/activities/${fruit.body.id as string}`);
     });
 
