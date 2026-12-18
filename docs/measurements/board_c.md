@@ -1357,3 +1357,17 @@ Board C, loa 0, phòng làm việc có người nói chuyện, lượt bón phâ
   sau phần đuổi kịp của `nhan_task`, chưa đo 🔬.
 - 0.1.30 chạy `noi_task` ngang `nhan_task` (KẾ HOẠCH §5.2) và ghi dòng log lúc tiếng báo bắt đầu: hai ảnh ngoài lượt, tới lúc chấm xong 2 524 và
   2 516 ms, tiếng báo bắt đầu cùng mili giây ấy, không còn chờ `nhan_task` đuổi theo hop. Ghi thẻ sau tiếng báo 4 036–4 281 ms, ảnh đã gửi trước đó.
+
+## 11. App cứu hộ có Wi-Fi riêng và trang chọn mạng (E13-T20, 18/12)
+
+Dựng `make recovery` (ESP32-S3, IDF 6.0.2, tối ưu cỡ), sau khi bật lại `ESP_WIFI_SOFTAP_SUPPORT` và thêm `esp_http_server` cùng
+trang `setup.html`:
+
+| | Trước (14/12) | Sau (18/12) |
+|---|---|---|
+| Ảnh đã ký (`sr_recovery.bin`) | 856 064 B (0xD1000) | 987 136 B (0xF1000) |
+| Nội dung thật của ảnh chưa ký (hết phân đoạn cuối) | — | 952 400 B (0xE8850) |
+| Khe `factory` | 1 048 576 B | 1 048 576 B |
+
+Ảnh chưa ký được đệm tới bội 64 KiB rồi thêm 4 KiB chữ ký, nên giới hạn thật là nội dung tới 0xF0000 (983 040 B): còn
+30 640 B. Thêm hơn chừng ấy thì ảnh ký thành 0x101000 và không vừa khe. Chưa nạp lên board, chưa thử trên board 🔬.
