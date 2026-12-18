@@ -199,9 +199,6 @@ static esp_err_t report_boxes(uint32_t seq, size_t found, uint32_t detect_ms)
 static esp_err_t detect_and_send(uint32_t seq, bool *reported)
 {
     size_t found = 0;
-    const UBaseType_t own_priority = uxTaskPriorityGet(NULL);
-    // Above nhan_task for this run alone: q_clean holds the hops, and the user is waiting (KEHOACH 3.18).
-    vTaskPrioritySet(NULL, s_cfg.detect_priority);
     const int64_t started_us = esp_timer_get_time();
     esp_err_t err =
         ai_engine_detect_run(s_rgb, UPRIGHT_WIDTH, UPRIGHT_HEIGHT, s_boxes, GEN_VISION_BOXES_MAX, &found);
@@ -215,7 +212,6 @@ static esp_err_t detect_and_send(uint32_t seq, bool *reported)
         }
         *reported = sent == ESP_OK;
     }
-    vTaskPrioritySet(NULL, own_priority);
     return err;
 }
 
@@ -340,10 +336,14 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, const svc_vision_order_t *order
     const int64_t shot_us = esp_timer_get_time();
     bool reported = false;
     bool decoded = false;
+    const UBaseType_t own_priority = uxTaskPriorityGet(NULL);
+    // Above nhan_task from decode to verdict: q_clean holds the hops, and the user waits (KEHOACH 3.18).
+    vTaskPrioritySet(NULL, s_cfg.detect_priority);
     const bool answered = detect_picture(&frame, seq, &reported, &decoded);
     shot.found = answered && s_found->capture_seq == seq ? s_found : NULL;
     shot.quality = decoded ? score_picture(shot.found != NULL, order->rule) : NULL;
     if (order->judged != NULL) { order->judged(order->ctx, shot.quality != NULL ? s_reasons : 0); }
+    vTaskPrioritySet(NULL, own_priority);
     // Boxes unsent but found: the tone waits to learn whether the picture reaches a place (KEHOACH 3.19).
     bool toned = sounds && (reported || !answered);
     if (toned) { beep(answered ? done_tone(&shot) : APP_TONE_FAIL); }
