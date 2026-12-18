@@ -6680,9 +6680,15 @@ IP:
   **Cài đặt** hỏi **mật khẩu cài đặt** 6 số (trong code và hợp đồng gọi là PIN, `web/pin`). Board có mật khẩu **chỉ khi có
   chủ** (chủ repo 05/12): người dùng nhận board qua link hay quản trị gán chủ thì `api` đặt mật khẩu và hiện nó ở thẻ Trang
   của board cho chủ và quản trị; bỏ chủ thì `api` xoá nó. Board chưa có chủ, kể cả board quản trị đã duyệt vào sổ, không có
-  mật khẩu, vì người cầm board không có chỗ nào xem. Đổi mật khẩu gửi `SET_CONFIG` `web/pin`, board giữ ở NVS. `api` gửi
-  mật khẩu đang giữ, hay 0 khi không có, mỗi lần chủ đổi và mỗi lần board báo `ONLINE`: firmware chưa biết khoá ấy thì từ
-  chối, nên `api` không biết board đã giữ chưa (05/12, board C nạp bản mới vẫn chưa có mật khẩu). Nhận lại đúng
+  mật khẩu, vì người cầm board không có chỗ nào xem. **Đổi mật khẩu** (chủ repo 18/12: "board online mới cho
+  đổi, offline không cho đổi, không thấy xác nhận từ máy thì về mật khẩu cũ") chỉ làm được khi board online bằng firmware
+  chính; board offline hay đang ở app cứu hộ, vốn không nhận lệnh cài đặt, thì web khoá nút đổi và `api` trả `DEVICE_OFFLINE`.
+  `api` gửi `SET_CONFIG` `web/pin` mã mới rồi chờ board xác nhận đã ghi NVS: sự kiện `CONFIG` mang tên khoá ở `code` viết hoa (`WEB_PIN` cho
+  `web/pin`), không mang giá trị, trong `CONFIG_ANSWER_SECONDS`. Có xác nhận thì `api` giữ và hiện mã mới. Board từ chối
+  (`CONFIG_REFUSED`, `CONFIG_NOT_SAVED`) hay hết giờ thì `api` giữ mã cũ, gửi lại mã cũ để board lỡ ghi muộn cũng quay về, và
+  trả mã từ chối hay `BOARD_NO_ANSWER`; firmware chưa có sự kiện `CONFIG` vì thế không đổi được mật khẩu tới khi cập nhật.
+  `api` vẫn gửi mã đang giữ, hay 0 khi không có, mỗi lần chủ đổi và mỗi lần firmware chính báo `ONLINE`, để board vừa mất NVS
+  có lại mã; app cứu hộ báo `ONLINE` thì không gửi. Nhận lại đúng
   mật khẩu đang có thì board không xoá phiên Cài đặt đang mở, và NVS bỏ qua lần ghi trùng giá trị. Giao diện không dùng
   chữ PIN. Board không có mật khẩu, tức chưa có chủ, thì trang chỉ là các bước Lần đầu, không tab Thu mẫu: phải liên kết
   tài khoản mới thu (chủ repo 07/12). Thu không hỏi mật khẩu, còn danh sách người thu nằm sau mật khẩu, ở Cài đặt.
