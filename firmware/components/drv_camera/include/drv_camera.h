@@ -41,6 +41,11 @@ esp_err_t drv_camera_wake(void);
  */
 esp_err_t drv_camera_focus(void);
 
+/** Let go of the frame wake kept, so the next grab is a fresh one; the sensor stays awake.
+ *  @ctx nhin_task | non-blocking
+ */
+void drv_camera_drop(void);
+
 /** Take the next frame; it stays valid until drv_camera_release.
  *  @ctx nhin_task | blocking, a frame time | caller releases, one frame at a time
  *  @ret ESP_OK | ESP_ERR_TIMEOUT no frame came

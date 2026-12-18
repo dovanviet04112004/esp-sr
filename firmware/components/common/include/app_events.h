@@ -63,6 +63,8 @@ typedef enum {
     APP_VISION_STEP,      // a picture of a guided entry, judged by its rule
     APP_VISION_SAY,       // a note of a guided entry, without a picture
     APP_VISION_CLOSE,     // a record that only ends a guided entry
+    APP_VISION_WARM,      // an entry asks for a picture: settle and wait
+    APP_VISION_COOL,      // it left off asking: the sensor rests
 } app_vision_mode_t;
 
 typedef enum {

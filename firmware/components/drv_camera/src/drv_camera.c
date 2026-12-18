@@ -283,6 +283,11 @@ esp_err_t drv_camera_focus(void)
     return ESP_ERR_TIMEOUT;
 }
 
+void drv_camera_drop(void)
+{
+    keep(NULL);
+}
+
 esp_err_t drv_camera_grab(drv_camera_frame_t *frame)
 {
     camera_fb_t *taken = s_kept;

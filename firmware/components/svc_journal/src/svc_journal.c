@@ -41,6 +41,9 @@ typedef struct {
     bool shoot_due; // waits for q_vision to have room
     bool note_due;
     bool close_due;
+    bool warm_due;
+    bool cool_due;
+    bool warmed;             // WARM asked for, and no shot since
     app_vision_req_t close;  // outlives its entry
     app_speak_req_t request; // off dieu_task's stack
 } journal_t;
@@ -191,6 +194,15 @@ static void apply(const svc_journal_out_t *out)
              : s->flow.state != SVC_JOURNAL_ASKING ? SVC_JOURNAL_FOCUS_REST
              : s->flow.captured                    ? SVC_JOURNAL_FOCUS_WORDS
                                                    : SVC_JOURNAL_FOCUS_WIDE);
+    // The shot rests the sensor itself; leaving the wait any other way has to (KEHOACH 3.22).
+    const bool asking = s->flow.state == SVC_JOURNAL_ASKING;
+    if (out->shoot) {
+        s->warmed = s->warm_due = s->cool_due = false;
+    } else if (asking != s->warmed) {
+        s->warmed = asking;
+        s->warm_due = asking;
+        s->cool_due = !asking;
+    }
 }
 
 static bool hand(const app_vision_req_t *request)
@@ -209,6 +221,9 @@ static void pump(void)
     } else if (s->note_due) {
         const app_vision_req_t request = ask_for(APP_VISION_SAY);
         s->note_due = !hand(&request);
+    } else if (s->cool_due || s->warm_due) {
+        const app_vision_req_t request = {.mode = s->cool_due ? APP_VISION_COOL : APP_VISION_WARM};
+        if (hand(&request)) { s->cool_due = s->warm_due = false; }
     }
 }
 

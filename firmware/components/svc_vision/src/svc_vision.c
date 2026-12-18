@@ -71,6 +71,7 @@ static svc_vision_quality_box_t *s_corners;
 static quality_t s_quality;
 static uint8_t s_reasons; // s_quality's, as bits
 static bool s_ready;
+static bool s_warm; // awake and settled for an entry's next picture
 static uint32_t s_seq;
 static uint32_t s_events_lost;
 static uint32_t s_preview_seq;
@@ -294,7 +295,13 @@ static app_tone_t done_tone(const svc_vision_shot_t *shot)
 static esp_err_t take_picture(drv_camera_frame_t *frame)
 {
     bsp_board_camera_light(true);
-    esp_err_t err = drv_camera_wake();
+    esp_err_t err = ESP_OK;
+    if (s_warm) {
+        drv_camera_drop();
+    } else {
+        err = drv_camera_wake();
+    }
+    s_warm = false;
     if (err == ESP_OK) {
         // A soft picture beats none: a failed focus still shoots.
         const esp_err_t focused = drv_camera_focus();
@@ -389,6 +396,18 @@ svc_vision_shot_t svc_vision_shoot(uint32_t seq, const svc_vision_order_t *order
     return shot;
 }
 
+// Settled while an entry asks for a picture, its shot takes the next frame without settling (KEHOACH 3.22).
+static void keep_warm(bool warm)
+{
+    if (!s_ready || s_previewing || warm == s_warm) { return; }
+    const esp_err_t err = warm ? drv_camera_wake() : ESP_OK;
+    s_warm = warm && err == ESP_OK;
+    if (s_warm) { return; }
+    if (err != ESP_OK) { ESP_LOGW(TAG, "warm: %s", esp_err_to_name(err)); }
+    const esp_err_t rested = drv_camera_rest();
+    if (rested != ESP_OK) { ESP_LOGW(TAG, "rest: %s", esp_err_to_name(rested)); }
+}
+
 static void end_preview(void)
 {
     s_previewing = false;
@@ -400,6 +419,7 @@ static void end_preview(void)
 static void hold_preview(void)
 {
     if (!s_previewing) {
+        s_warm = false;
         bsp_board_camera_light(true);
         const esp_err_t woken = drv_camera_wake();
         if (woken != ESP_OK) {
@@ -424,7 +444,8 @@ static void send_preview_frame(void)
 
 static bool takes_picture(app_vision_mode_t mode)
 {
-    return mode != APP_VISION_SAMPLE && mode != APP_VISION_SAY && mode != APP_VISION_CLOSE;
+    return mode != APP_VISION_SAMPLE && mode != APP_VISION_SAY && mode != APP_VISION_CLOSE &&
+           mode != APP_VISION_WARM && mode != APP_VISION_COOL;
 }
 
 static void refuse(const app_vision_req_t *request)
@@ -440,7 +461,9 @@ bool svc_vision_step(uint32_t wait_ms, svc_vision_capture_t *capture)
     const TickType_t wait = s_previewing ? 0 : pdMS_TO_TICKS(wait_ms);
     // Peeked, not taken: the full queue is what refuses a second command during this picture (KEHOACH 5.3).
     if (xQueuePeek(s_cfg.requests, &request, wait) == pdTRUE) {
-        if (!s_ready && request.mode != APP_VISION_STEP && takes_picture(request.mode)) {
+        if (request.mode == APP_VISION_WARM || request.mode == APP_VISION_COOL) {
+            keep_warm(request.mode == APP_VISION_WARM);
+        } else if (!s_ready && request.mode != APP_VISION_STEP && takes_picture(request.mode)) {
             refuse(&request);
         } else if (request.mode == APP_VISION_PREVIEW) {
             hold_preview();
