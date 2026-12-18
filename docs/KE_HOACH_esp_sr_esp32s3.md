@@ -4014,7 +4014,7 @@ ml/
 │   │       ├── simulate.py            # mô phỏng float32 như từng nhân S3 của esp-dl
 │   │       ├── layout.py              # bản vá xuất vẫn giữ op của esp-dl: bố cục, lượng tử, cột gộp, lát cache
 │   │       └── ops/<op>.py            # mỗi op riêng của ai_engine một module, cùng tên espdl_<op>.cpp
-│   └── export/{pack_models.py, update_lock.py}
+│   └── export/{pack_models.py, update_lock.py, espdl_ops.py}   # espdl_ops: phép và nhân esp-dl của khoá (ADR-0056)
 │
 ├── tts/<bộ>/{pyproject.toml, uv.lock, run.py}  # mỗi bộ TTS và bộ nghe kiểm (asr) một dự án uv riêng, ghim bản:
 │                                      #   phụ thuộc của chúng đá nhau và đá torch của srpipe; srpipe/tts gọi qua uv run
@@ -4339,7 +4339,8 @@ firmware/
 │   │                            #   vad_silero/ Silero VAD ở E9-T14, vỏ trung tính src/vad/;
 │   │                            #   Kconfig AI_ENGINE_NS_BACKEND chọn một thư mục ns*, AI_ENGINE_VAD_BACKEND một vad*, AI_ENGINE_COMMAND_BACKEND
 │   │                            #   một thư mục command_*, AI_ENGINE_CORES một espdl_split_*, AI_ENGINE_KERNELS các
-│   │                            #   .S hay các .c cùng thư mục impl/ của chúng vào danh sách nguồn
+│   │                            #   .S hay các .c cùng thư mục impl/ của chúng vào danh sách nguồn;
+│   │                            #   espdl_ops.<chip>.yml sinh từ khoá model, AI_ENGINE_ESPDL_LISTED trao nó cho esp-dl (§4.5.6)
 │   ├── net_wifi/      [C]   L3  # station; Wi-Fi riêng lúc cài, quét, thử mạng rồi mới lưu (§7.2); Kconfig giờ của chúng; tên .local qua mDNS
 │   ├── net_mqtt/      [C]   L3  # include/gen_topics.h, gen_payload.h
 │   ├── net_stream/    [C]   L3  # TCP khách, đẩy khung theo khuôn contracts/stream
@@ -4624,6 +4625,13 @@ sinh ra chỗ hở sau, mãi: ghi `set.json` 222 ms làm board bỏ 76% khung kh
 | Bộ lệnh mặc định, câu trả lời | source ở `contracts/` | nướng vào ảnh LittleFS `storage` lúc dựng |
 
 **Firmware không nhúng model.** Nhúng thành mảng C thì đổi model phải dựng lại cả firmware.
+
+**Firmware chỉ gộp phần esp-dl mà khoá dùng** (ADR-0056). `make espdl-ops` đọc mọi `.espdl` của khoá chip, gom phép theo `spec/ops.yml` và nhân
+tích chập theo luật `spec/select/Conv.yml` của esp-dl, cộng phép esp-dl mà op riêng của `ai_engine` gọi, rồi ghi
+`ai_engine/espdl_ops.<chip>.yml` kèm sha256 từng mạng và `firmware`, bản firmware cũ nhất gộp đủ danh sách. Bản dựng sản phẩm bật
+`AI_ENGINE_ESPDL_LISTED` nên chỉ biên dịch những thứ ấy; app thử để tắt. Deploy nào cũng sinh lại danh sách; `pack_models` từ chối ảnh có mạng
+ngoài danh sách. Danh sách cần thêm phép hay nhân thì phải nâng `PROJECT_VER` qua mọi bản đã phát hành (`NEW_FIRMWARE=1`), và `models-release`
+không cho ảnh model đòi firmware cũ hơn `firmware` của danh sách.
 
 #### 4.5.7 Test
 
