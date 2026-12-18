@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     base, token = os.environ.get("VOICE_API_URL", ""), os.environ.get("VOICE_WORKER_TOKEN", "")
     if not base or not token:
-        sys.exit("set VOICE_API_URL and VOICE_WORKER_TOKEN in voice/.env")
+        sys.exit("set VOICE_API_URL and VOICE_WORKER_TOKEN in worker/voice/.env")
     api, config = Api(base, token), speech.settings()
     voice = speech.Voice(config)
     print(f"ready, asking {api.base}", flush=True)

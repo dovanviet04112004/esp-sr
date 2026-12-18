@@ -4,9 +4,9 @@ name: worker
 on:
   workflow_dispatch:
   push:
-    paths: ["worker/**", "ml/configs/common/server_goals.json", "ml/src/srpipe/subtitle/**", "ml/src/srpipe/lang/**", "Makefile", "deploy/worker.yml", ".github/workflows/worker.yml"]
+    paths: ["worker/**", "ml/configs/common/server_goals.json", "ml/src/srpipe/subtitle/**", "ml/src/srpipe/lang/**", "Makefile", "deploy/worker.yml", "deploy/voice.yml", ".github/workflows/worker.yml"]
   pull_request:
-    paths: ["worker/**", "ml/configs/common/server_goals.json", "ml/src/srpipe/subtitle/**", "ml/src/srpipe/lang/**", "Makefile", "deploy/worker.yml", ".github/workflows/worker.yml"]
+    paths: ["worker/**", "ml/configs/common/server_goals.json", "ml/src/srpipe/subtitle/**", "ml/src/srpipe/lang/**", "Makefile", "deploy/worker.yml", "deploy/voice.yml", ".github/workflows/worker.yml"]
 
 jobs:
   worker:
@@ -21,6 +21,7 @@ jobs:
           cd worker
           uv sync --frozen
           uv run pytest
+          uv run python -m unittest discover -s voice/tests
 
       # The image is gigabytes of libraries, built where it runs: here its files are only read (KEHOACH 10.13).
       - name: Container files
@@ -29,3 +30,4 @@ jobs:
           cp worker/.env.example worker/.env
           WORKER_USER=1000:1000 WORKER_REPO_ROOT=$PWD WORKER_DATABASE_URL=x WORKER_MINIO_ENDPOINT=x WORKER_API_URL=x \
             SRPIPE_DATA_ROOT=/data docker compose -f deploy/worker.yml config -q
+          docker compose -f deploy/voice.yml config -q

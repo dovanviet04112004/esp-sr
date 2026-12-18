@@ -1189,12 +1189,12 @@ worker-test: ## Test the job worker: catalogue, make runner, and the job table o
 	  WORKER_TEST_ROLE_URL="postgresql://sr_worker:$$POSTGRES_WORKER_PASSWORD@127.0.0.1:5433/$$POSTGRES_DB" \
 	  uv run pytest -q
 
-# The container reads voice/.env by itself; compose needs the volume's name from it too (KEHOACH 4.13).
-VOICE_COMPOSE = cd voice && VOICE_HF_VOLUME="$$(sed -n 's/^VOICE_HF_VOLUME=//p' .env)" docker compose
+# The container reads worker/voice/.env by itself; compose needs the volume's name from it too (KEHOACH 4.13).
+VOICE_COMPOSE = VOICE_HF_VOLUME="$$(sed -n 's/^VOICE_HF_VOLUME=//p' worker/voice/.env)" docker compose -f deploy/voice.yml
 
 .PHONY: voice-up voice-down voice-test
-voice-up: ## Build and start the container that speaks the boards' lines on this machine's GPU, from voice/.env (KEHOACH 10.17)
-	@test -f voice/.env || { echo "copy voice/.env.example to voice/.env and fill it"; exit 1; }
+voice-up: ## Build and start the container that speaks the boards' lines on this machine's GPU, from worker/voice/.env (KEHOACH 10.17)
+	@test -f worker/voice/.env || { echo "copy worker/voice/.env.example to worker/voice/.env and fill it"; exit 1; }
 	$(VOICE_COMPOSE) up -d --build
 	@docker logs --since 10s sr-voice 2>&1 | tail -3
 
@@ -1202,7 +1202,7 @@ voice-down: ## Stop the voice container; a line in hand goes back after ten minu
 	$(VOICE_COMPOSE) down
 
 voice-test: ## Test what the voice container tells from a waveform, on sound made for it, without a GPU
-	cd ml && uv run python -m unittest discover -s ../voice/tests
+	cd ml && uv run python -m unittest discover -s ../worker/voice/tests
 
 web-seed: ## Make the first ADMIN (SEED_ADMIN_* of backend/.env) and the default command set, each once (KEHOACH 10.5, 10.14)
 	@test -f backend/.env || { echo "copy backend/.env.example to backend/.env and fill it"; exit 1; }

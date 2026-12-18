@@ -1,15 +1,16 @@
-# The voice container on a machine with a GPU (KEHOACH 4.13): make voice-up builds and starts it.
+# The voice container on a machine with a GPU (KEHOACH 4.13, 10.13): make voice-up builds and starts it from
+# worker/voice/ and its .env, so that machine holds no secret of the web's.
 name: sr-voice
 
 services:
   voice:
-    build: .
+    build: ../worker/voice
     image: sr-voice:local
     container_name: sr-voice
     init: true
     entrypoint: ["python", "-I", "/app/clip_worker.py"]
     env_file:
-      - path: .env
+      - path: ../worker/voice/.env
         required: false
     restart: unless-stopped
     shm_size: 1gb
