@@ -22,6 +22,7 @@ LAYERS: dict[str, int] = {
     "common": 0,
     "dsp_spec": 1,
     "dsp_nav": 1,
+    "dsp_rate": 1,  # the S31 fork's CVSD rate change (esp-sr-s31 ADR-1006)
     "lang_vi": 1,
     "bsp_board": 1,
     "dsp_afe": 2,
