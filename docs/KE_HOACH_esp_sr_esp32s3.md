@@ -5286,7 +5286,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_journal` | Queue depth 4, `app_journal_evt_t` (ảnh đạt hay lý do, ghi chú xong, camera hỏng), bộ nhớ ở PSRAM | 4 × 8 B | `nhin_task`, timeout 0 | `dieu_task` mỗi vòng | bỏ, log; lượt ấy đóng theo `waits.close_s` | `nhin_task` không chờ lượt (§3.22) |
 | `q_clip` | Queue depth 1, con trỏ tới một khúc giọng đã kiểm crc32 (PSRAM, xin lúc tin tới) | 4 B | task của esp-mqtt, như `q_activities` | `nhin_task` (`svc_voice`), lúc rảnh | không bao giờ đầy | board xin từng khúc một (§3.22) |
 | `q_signup` | Queue depth 1, `recorder_answer_t` từ `down/recorder`, ghi đè, bộ nhớ ở PSRAM | ~16 B | task của esp-mqtt, `xQueueOverwrite` | `trang_task`, timeout 0 | không bao giờ đầy: bản mới đè bản cũ | trang gửi một việc người dùng (thêm, sửa, xoá) mỗi lúc (§10.7), nên chỉ lời trả lời mới nhất có nghĩa |
-| `q_bt` | Queue depth 2, `app_bt_req_t` {`SEARCH`, `PAIR` hay `FORGET`, địa chỉ 6 B}, bộ nhớ ở PSRAM; chỉ có ở S31 (repo `esp-sr-s31`) | 2 × 8 B | `httpd` (`svc_web`), timeout 0 | phần tai nghe của `main` S31 | trang nhận `BOARD_BUSY` | `svc_web` không biết driver Bluetooth; board S3 không tạo hàng này nên các việc Bluetooth trả `NO_BLUETOOTH` |
+| `q_bt` | Queue depth 2, `app_bt_req_t` {`SEARCH`, `PAIR`, `UNLINK` hay `FORGET`, địa chỉ 6 B}, bộ nhớ ở PSRAM; chỉ có ở S31 (repo `esp-sr-s31`) | 2 × 8 B | `httpd` (`svc_web`), timeout 0 | phần tai nghe của `main` S31 | trang nhận `BOARD_BUSY` | `svc_web` không biết driver Bluetooth; board S3 không tạo hàng này nên các việc Bluetooth trả `NO_BLUETOOTH` |
 | `q_speak` | Queue depth 4, `app_speak_req_t` (tiếng, câu, hoặc đường dẫn một `play`), bộ nhớ ở PSRAM | 4 × ~580 B | `dieu_task`, `nhin_task`, `ghi_task`, console | `noi_task` | bỏ, log | |
 | `q_event_up` | Queue depth 16, `app_event_t`, bộ nhớ ở PSRAM | 16 × 108 B | `nhan_task`, `xac_task`, `dieu_task`, `nhin_task` | `gui_task` | bỏ, tăng `events_dropped` | **người phát sự kiện không bao giờ publish**: publish QoS 1 chờ PUBACK, và `nhan_task` đứng chờ mạng là đệm 1 s đầy dần |
 | `q_verify` | Queue depth 2, chỉ số ô `uint8_t`; hai ô của `svc_listen` ở PSRAM, mỗi ô 24 000 mẫu `int16` cùng quyết định `COMMAND`, cấp lúc boot khi ảnh có `speaker` | 2 × ~47 KB | `nhan_task` | `xac_task` | không bao giờ đầy: chỉ ô lấy được từ `q_verify_free` mới được gửi | không chép tiếng hai lần; một ô chỉ có một chủ tại một lúc, như `q_frame` |
@@ -6715,8 +6715,9 @@ IP:
   ai cầm cáp sửa được, nên chỉ đổi bằng console (`make wifi-point`, §7.2); múi giờ, vì nó chỉ đặt ngày giờ file trên thẻ,
   theo `clock.tz`; bật tắt cảm biến, vì chúng bật lúc dựng (`APP_SENSORS_ENABLE`).
   **Bluetooth chỉ có ở S31** (chủ repo 05/12): ghép tai nghe ở trang của board S31, làm ở repo `esp-sr-s31`, cùng khuôn
-  với Wi-Fi: **Thiết bị của tôi** (tai nghe đã ghép, đang nối hay không, (i) với **Quên thiết bị này**) và **Thiết bị
-  khác** có vòng xoay lúc đang tìm. S3 không dùng Bluetooth: board S3 không gửi khối ấy nên trang không có mục ấy,
+  với Wi-Fi: **Thiết bị của tôi** (các tai nghe đã ghép; mỗi dòng nói đã kết nối, đang kết nối, không nối được hay chưa kết
+  nối, và pin khi tai nghe báo; bấm dòng chưa nối là nối, bấm dòng đang nối là hỏi **Ngắt kết nối**; (i) với **Quên thiết bị
+  này**) và **Thiết bị khác** có vòng xoay lúc đang tìm (ADR-1006 của `esp-sr-s31`). S3 không dùng Bluetooth: board S3 không gửi khối ấy nên trang không có mục ấy,
   `BT_ENABLED` tắt (§6.5).
 - **Liên kết tài khoản** (E16-T36, §10.6): bước 2 của Lần đầu. Trang xin khi board nối máy chủ, `svc_web` gửi `up/claim`;
   `down/claim` trả link và hạn, hay `OWNED`; không lời trả lời nào trong 15 s thì trang báo và cho thử lại; link hết hạn
