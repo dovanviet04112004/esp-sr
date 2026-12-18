@@ -1355,3 +1355,5 @@ Board C, loa 0, phòng làm việc có người nói chuyện, lượt bón phâ
   `nhin_task` không có nhân 0 ~3,1 s. Trong lượt không bị, vì lời chấm đi trước lúc hạ. 0.1.29 xếp tiếng báo trước khi hạ.
 - 0.1.29, hai ảnh ngoài lượt: giải JPEG 473 và 469 ms, gửi khung 2 ms, tới lúc xếp tiếng báo 2 518 và 2 512 ms. Tiếng báo còn chờ `noi_task` (ưu tiên 5)
   sau phần đuổi kịp của `nhan_task`, chưa đo 🔬.
+- 0.1.30 chạy `noi_task` ngang `nhan_task` (KẾ HOẠCH §5.2) và ghi dòng log lúc tiếng báo bắt đầu: hai ảnh ngoài lượt, tới lúc chấm xong 2 524 và
+  2 516 ms, tiếng báo bắt đầu cùng mili giây ấy, không còn chờ `nhan_task` đuổi theo hop. Ghi thẻ sau tiếng báo 4 036–4 281 ms, ảnh đã gửi trước đó.
