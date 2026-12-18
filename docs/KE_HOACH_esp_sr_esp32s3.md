@@ -3596,14 +3596,18 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
 | Ghi chú | tới một hành động ghi chú | câu mời ghi chú; hết câu là ghi, không bíp (chủ repo 17/12) | lời ghi chú, cùng số của §3.19: 5 s không nói, hay 2,5 s sau lời | hành động kế, hết thì Đóng, `DONE`. Board không có thẻ thì không ghi được lời: tiếng trầm rồi hành động kế |
 | Đóng | như trên, hay "dừng lại" (`STOPPED`) | đã ghi xong, đã dừng, hay chưa ghi xong | — | về `NGHE` |
 
+- **Trần của một lượt.** Một lượt dài nhất `waits.entry_max_s` (3 phút, chủ repo 18/12) tính từ lúc vào việc, bất kể lời nào tới: hết trần thì Đóng,
+  `TIMEOUT`, câu chưa ghi xong. Ảnh hay lời ghi chú đang dở thì đóng khi nó xong, và ảnh hay lời ghi chú làm xong hành động cuối vẫn là `DONE`.
+  `waits.close_s` đếm từ việc gần nhất, nên thiếu trần thì lời chụp cứ tới là lượt không bao giờ hết giờ (`docs/measurements/board_c.md` §10.1).
 - **Nghe nhầm việc.** Máy luôn đọc tên việc khi vào lượt. Sai thì nói tên việc đúng là đổi ngay, vì trước ảnh đầu từ điển của lượt có cả câu gọi các việc;
   hay nói "dừng lại". Lượt chưa chụp gì thì không để lại gì. Ghi xong mới biết sai thì đổi việc trên web (§10.17).
 - **Bỏ qua.** Sau `skipAfter` lần chưa đạt của một ảnh, máy nói thêm cách bỏ qua, và từ lúc ấy "bỏ qua" mới có tác dụng; `skipAfter` 0 thì bỏ qua lúc nào
   cũng được, không có khoá ấy thì không bao giờ. Hành động bỏ qua không có ảnh đạt, và web ghi nó là còn thiếu. Lý do ở ADR-0055: `detect` sót vật thật.
 - **Nghe trong lượt.** Cả lượt là một `LENH` không hết giờ (§5.4) với một từ điển nhỏ riêng, ba ý, mỗi ý vài cách nói (`words`), dựng vào bảng dự
   phòng của `svc_listen` lúc vào lượt; hết lượt thì từ điển cũ trở lại. Không cần gọi từ đánh thức lại; ai vẫn gọi thì mốc cửa sổ dời như trong `LENH`
-  thường. Ý chụp nhận với ngưỡng rộng `words.shoot_reject_permille` và không đòi khoảng cách, vì các cách nói chụp giống nhau và chụp thừa không hại gì;
-  hai ý kia và câu gọi các việc giữ ngưỡng của board. Câu không hiểu không phát tiếng báo. Kiểm người nói (§3.17) không chạy trong lượt. Bộ lệnh hay bộ
+  thường. Mọi ý và câu gọi các việc giữ ngưỡng của board, và lời chụp chỉ có cách nói hai tiếng: lượt nghe lâu, nên một tiếng ngắn trong phòng
+  (0,3 s) lọt thành chữ "chụp" một tiếng dưới ngưỡng nới rộng, ảnh chụp thừa chấm hỏng thì máy lại mời chụp, và lượt chụp mãi không đóng
+  (`docs/measurements/board_c.md` §10.1: 20 ảnh trong 5 phút). Câu không hiểu không phát tiếng báo. Kiểm người nói (§3.17) không chạy trong lượt. Bộ lệnh hay bộ
   việc tới giữa lượt thì chờ hết lượt.
 - **Chỉ nghe lúc đòi ảnh.** Từ lúc nhận lời chụp tới lúc chấm xong, và suốt một hành động ghi chú, board không nghe lệnh: `nhan_task` bỏ các cửa sổ đang dở
   và không đưa tiếng vào `svc_listen`. Ở hai trạng thái ấy không lời nào có tác dụng, mà người xung quanh nói chuyện thì mỗi câu lại là một cửa sổ để
