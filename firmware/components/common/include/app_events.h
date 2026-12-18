@@ -155,12 +155,13 @@ typedef struct {
 typedef enum {
     APP_BT_SEARCH = 0,
     APP_BT_PAIR,
+    APP_BT_UNLINK, // let go, still paired
     APP_BT_FORGET,
 } app_bt_op_t;
 
 typedef struct {
     app_bt_op_t op;
-    uint8_t address[6]; // PAIR and FORGET; most significant byte first
+    uint8_t address[6]; // all but SEARCH; most significant byte first
 } app_bt_req_t;
 
 typedef struct {

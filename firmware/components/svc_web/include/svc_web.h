@@ -36,6 +36,9 @@ typedef struct {
     char name[SVC_WEB_HEADSET_NAME_BYTES + 1];
     bool paired;
     bool connected;
+    bool connecting;         // a link the person asked for
+    bool failed;             // the last such link did not come
+    uint8_t battery_percent; // 0 when the headset tells none
 } svc_web_headset_device_t;
 
 typedef struct {

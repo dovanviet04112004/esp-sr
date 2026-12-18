@@ -453,9 +453,10 @@ static bool parse_address(const char *text, uint8_t *out)
 static const char *ask_headset(const web_action_t *action)
 {
     if (s_cfg.bt == NULL) { return "NO_BLUETOOTH"; }
-    app_bt_req_t request = {.op = action->op == WEB_ACTION_OP_BT_PAIR     ? APP_BT_PAIR
-                                  : action->op == WEB_ACTION_OP_BT_FORGET ? APP_BT_FORGET
-                                                                          : APP_BT_SEARCH};
+    app_bt_req_t request = {.op = action->op == WEB_ACTION_OP_BT_PAIR         ? APP_BT_PAIR
+                                  : action->op == WEB_ACTION_OP_BT_DISCONNECT ? APP_BT_UNLINK
+                                  : action->op == WEB_ACTION_OP_BT_FORGET     ? APP_BT_FORGET
+                                                                              : APP_BT_SEARCH};
     if (request.op != APP_BT_SEARCH &&
         (!action->has_address || !parse_address(action->address, request.address))) {
         return "SET_REFUSED";
@@ -902,6 +903,10 @@ static void fill_headset(void)
         strlcpy(out->name, in->name, sizeof(out->name));
         out->paired = in->paired;
         out->connected = in->connected;
+        out->connecting = in->connecting;
+        out->failed = in->failed;
+        out->has_battery_percent = in->battery_percent > 0;
+        out->battery_percent = in->battery_percent;
     }
 }
 

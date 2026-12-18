@@ -319,7 +319,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--tint); }
     <div id="btMine" class="group"></div>
     <h2 class="group-title"><span>Thiết bị khác</span><span id="btSpin" class="spinner hidden"></span></h2>
     <div id="btOther" class="group"></div>
-    <p class="group-foot">Bật chế độ ghép đôi trên tai nghe (thường giữ nút nguồn tới khi đèn nháy), rồi bấm Tìm tai nghe.</p>
+    <p class="group-foot">Bật chế độ ghép đôi trên tai nghe (thường giữ nút nguồn tới khi đèn nháy), rồi bấm Tìm tai nghe. Board nhớ nhiều tai nghe và tự nối lại cái đã ghép.</p>
   </section>
 
   <div id="wifiBlock">
@@ -1127,6 +1127,14 @@ function renderAbout() {
     ["Máy chủ", state.online ? "Đã nối" : "Chưa nối"]]);
 }
 
+function btStatus(one) {
+  if (one.connecting) return "Đang kết nối…";
+  if (one.connected) return one.batteryPercent ? "Đã kết nối · Pin " + one.batteryPercent + "%" : "Đã kết nối";
+  if (one.failed) return "Không nối được";
+  return one.paired ? "Chưa kết nối" : "";
+}
+
+// As on a phone: a tap links a paired headset or lets go of the linked one, its (i) forgets it (ADR-1006 of esp-sr-s31).
 function renderBt() {
   const headset = state.headset;
   const mine = $("btMine");
@@ -1137,9 +1145,15 @@ function renderBt() {
   const paired = headset.devices.filter((one) => one.paired);
   for (const one of paired) {
     const name = one.name || one.address;
-    const { row, side } = cell("div", name);
+    const tap = one.connected
+      ? () => showAlert("Ngắt kết nối “" + name + "”?",
+        "Tai nghe vẫn được ghép. Board thôi nghe qua nó tới khi bạn bấm nối lại, hay tai nghe tự nối về.",
+        () => send({ op: "BT_DISCONNECT", address: one.address }), "Ngắt kết nối")
+      : () => send({ op: "BT_PAIR", address: one.address });
+    const { row, side, hit } = tapRow(name, tap);
+    hit.disabled = one.connecting;
     side.className = "side quiet";
-    side.append(one.connected ? "Đã kết nối" : "Chưa kết nối", infoButton(() => showAlert("Quên “" + name + "”?",
+    side.append(btStatus(one), infoButton(() => showAlert("Quên “" + name + "”?",
       "Board bỏ tai nghe này; muốn dùng lại thì ghép lại từ đầu.", () => send({ op: "BT_FORGET", address: one.address }),
       "Quên thiết bị"), "Quên " + name));
     mine.append(row);
@@ -1150,7 +1164,11 @@ function renderBt() {
     mine.append(row);
   }
   for (const one of headset.devices.filter((item) => !item.paired)) {
-    other.append(cell("button", one.name || one.address, () => send({ op: "BT_PAIR", address: one.address })).row);
+    const { row, side } = cell("button", one.name || one.address, () => send({ op: "BT_PAIR", address: one.address }));
+    side.className = "side quiet";
+    side.append(btStatus(one));
+    row.disabled = one.connecting;
+    other.append(row);
   }
   const search = cell("button", headset.searching ? "Đang tìm…" : "Tìm tai nghe", () => send({ op: "BT_SEARCH" }));
   search.row.classList.add("link");
