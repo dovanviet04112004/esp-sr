@@ -3597,8 +3597,8 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
 
 | Trạng thái | Vào khi | Máy nói | Nhận | Ra |
 |---|---|---|---|---|
-| Đòi ảnh | tới một hành động chụp: lúc nghe câu gọi hay `START_ACTIVITY` từ web, hay khi hành động trước đã xong | câu vào việc (chỉ lúc vào lượt), rồi câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web; chưa chụp gì thì cả câu gọi của một việc khác | có lời chụp thì sang Chụp; tên việc khác thì vào lại từ đầu với việc ấy; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
-| Chụp | có lời chụp; camera đang bận thì lời ấy chờ camera rảnh | một tiếng bíp ngắn: đã nghe lời chụp | — | đạt: "Ảnh đạt rồi." rồi hành động kế, hết thì Đóng; chưa đạt: câu của lý do đầu tiên theo thứ tự luật rồi về Đòi ảnh; camera hỏng: tiếng trầm rồi về Đòi ảnh |
+| Đòi ảnh | tới một hành động chụp: lúc nghe câu gọi hay `START_ACTIVITY` từ web, hay khi hành động trước đã xong | câu vào việc (chỉ lúc vào lượt), rồi câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web; chưa chụp gì thì cả câu gọi của một việc khác | có lời chụp thì sang Chụp; "bỏ qua" được phép thì "Đã bỏ qua ảnh này." rồi hành động kế; chưa đủ `skipAfter` lần chưa đạt thì "Chưa bỏ qua được, hãy chụp thử thêm.", ảnh không có `skipAfter` thì "Ảnh này không bỏ qua được.", rồi đợi ảnh tiếp; tên việc khác thì vào lại từ đầu với việc ấy; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
+| Chụp | có lời chụp; camera đang bận thì lời ấy chờ camera rảnh | "Đang chụp ảnh.": đã nghe lời chụp, nói cùng lúc camera chụp (chủ repo 18/12); thẻ chưa có đoạn ấy thì một tiếng bíp ngắn | — | đạt: "Ảnh đạt rồi." rồi hành động kế, hết thì Đóng; chưa đạt: câu của lý do đầu tiên theo thứ tự luật rồi về Đòi ảnh; camera hỏng: tiếng trầm rồi về Đòi ảnh |
 | Ghi chú | tới một hành động ghi chú | câu mời ghi chú; hết câu là ghi, không bíp (chủ repo 17/12) | lời ghi chú, cùng số của §3.19: 5 s không nói, hay 2,5 s sau lời | hành động kế, hết thì Đóng, `DONE`. Board không có thẻ thì không ghi được lời: tiếng trầm rồi hành động kế |
 | Đóng | như trên, hay "dừng lại" (`STOPPED`) | đã ghi xong, đã dừng, hay chưa ghi xong | — | về `NGHE` |
 
@@ -3609,6 +3609,7 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
   hay nói "dừng lại". Lượt chưa chụp gì thì không để lại gì. Ghi xong mới biết sai thì đổi việc trên web (§10.17).
 - **Bỏ qua.** Sau `skipAfter` lần chưa đạt của một ảnh, máy nói thêm cách bỏ qua, và từ lúc ấy "bỏ qua" mới có tác dụng; `skipAfter` 0 thì bỏ qua lúc nào
   cũng được, không có khoá ấy thì không bao giờ. Hành động bỏ qua không có ảnh đạt, và web ghi nó là còn thiếu. Lý do ở ADR-0055: `detect` sót vật thật.
+  Mỗi lời "bỏ qua" có câu đáp, như "dừng lại" có "Đã dừng ghi." (chủ repo 18/12): đã bỏ qua, chưa đủ lần chụp, hay ảnh này không bỏ qua được.
 - **Nghe trong lượt.** Cả lượt là một `LENH` không hết giờ (§5.4) với một từ điển nhỏ riêng, ba ý, mỗi ý vài cách nói (`words`), dựng vào bảng dự
   phòng của `svc_listen` lúc vào lượt; hết lượt thì từ điển cũ trở lại. Không cần gọi từ đánh thức lại; ai vẫn gọi thì mốc cửa sổ dời như trong `LENH`
   thường. Mọi ý và câu gọi các việc giữ ngưỡng của board, và lời chụp chỉ có cách nói hai tiếng: lượt nghe lâu, nên một tiếng ngắn trong phòng
@@ -3626,7 +3627,7 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
   `heartbeat` là của bộ đang dùng; `heartbeat.clips` đếm các câu đang xin, nên máy chủ thấy board tải tới đâu.
 - **Giọng.** Mỗi đoạn là một WAV 16 kHz, 16 bit, một kênh trên thẻ: `VOX/<8 số hex>.WAV`, tên là tám chữ số hex đầu của sha256 của chính file. Một đoạn đọc
   trọn một lời có dấu câu, và board chỉ nối hai đoạn ở chỗ hết câu ("Ảnh đạt rồi." rồi "Mời bạn nói ghi chú."), nên một lời nói ra liền mạch mà không phải
-  sinh mọi cách ghép; bỏ qua hay nhắc lại thì chỉ phát câu mời, không phát "Ảnh đạt rồi.". Mọi đoạn cùng độ to, cùng khoảng lặng đầu và cuối (§10.17).
+  sinh mọi cách ghép; bỏ qua thì "Đã bỏ qua ảnh này." rồi câu mời, nhắc lại thì chỉ câu mời, không phát "Ảnh đạt rồi.". Mọi đoạn cùng độ to, cùng khoảng lặng đầu và cuối (§10.17).
   `svc_voice` chạy trong `nhin_task` lúc rảnh, sau `svc_outbox`: so các mã `nhan_task` xin với thư mục `VOX`, xin khúc còn thiếu đầu tiên bằng
   `up/clip_ask`, nhận `down/clip` theo khuôn khúc của §3.19, kiểm crc32 rồi nối vào file; file dở thì xin tiếp từ chỗ dở, mã mà bộ đang dùng và bộ đang chờ đều không
   gọi tên thì xoá file.
