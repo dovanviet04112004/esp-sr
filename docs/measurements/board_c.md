@@ -1333,3 +1333,25 @@ buổi sáng. Giờ lấy từ log của board:
 - Không do thẻ nhớ: lượt mở, không chụp, cho thẻ đọc ba ảnh qua `sd cat` suốt 40 s, board không có cửa sổ nào. Loa 0% thì tham chiếu bằng 0, nên board
   không điếc lúc nó nói (`svc_front`); hôm qua loa bật chỉ thấy ba lời "chụp" thừa.
 - Ảnh trong lượt lên máy chủ khi `nhin_task` rảnh, 3–7 s sau ảnh. Sau mỗi ảnh gửi lại, board nhận hai `ack`, cái thứ hai báo `ESP_ERR_NOT_FOUND`.
+
+### 10.2 Firmware 0.1.26 và 0.1.27: lời của lượt theo ngưỡng của board, trần 3 phút, camera chờ sẵn (18/12)
+
+Board C, loa 0, phòng làm việc có người nói chuyện, lượt bón phân mở từ web, `CAPTURE` từ web mỗi 20 s, không ai đứng trước camera:
+
+| Bản | Ảnh | Chụp | Giải, nhận diện, chấm | Lời chụp tới lời đáp | Cửa sổ trong lượt | Kết thúc |
+|---|---|---|---|---|---|---|
+| 0.1.26 | 7 | 1 931–2 826 ms | 2 578–2 639 ms | 4,5–5,4 s | 7, đều bị loại: 4 `LOW_SCORE` (`gap` 308–340), 3 `PART` (`gap` 114–189) | ảnh thứ 7 có người nên đạt, ghi chú 3,9 s, `DONE` ở giây 138 |
+| 0.1.27 | 9 | **263–416 ms** | 2 601–2 639 ms | **~3,0 s** | 15, đều bị loại | `TIMEOUT` ở giây 180,1, câu chưa ghi xong |
+
+- Không còn lời "chụp" nào board tự nghe ra: 22 cửa sổ trong hai lượt, 0 lệnh.
+- Camera chờ sẵn: cảm biến chờ sáng ở nền lúc máy đang nói, lời chụp tới thì chỉ lấy khung kế. Lúc người xung quanh nói nhiều, `nhan_task` giải mã liên
+  tục và `nhin_task` ở ưu tiên 1 chậm theo: một lần chờ sáng 5 022 ms, một lần ghi thẻ 6 578 ms. Lời đáp không chậm theo, vì chặng ấy nằm sau nó.
+- Sau lượt 0.1.27 (`heartbeat` ở giây 248): `qCleanPeak` 158 trên 192, `cleanDropped` 0, PSRAM thấp nhất 41 288 B, RAM nội thấp nhất 22 231 B,
+  nhân 0 tải 64%.
+- Ảnh ngoài lượt (`CAPTURE` PHOTO): từ lúc chụp xong tới lời đáp 5 969 và 5 949 ms trên 0.1.26, 5 685 và 5 765 ms trên 0.1.27, dù 0.1.27 đã giải JPEG
+  ở ưu tiên 11. `detectMs` vẫn 1 994–1 999 ms và `checkMs` 44–45 ms như trong lượt: ~3 s dư nằm ở chỗ khác chuyện ưu tiên của phép giải.
+- 0.1.28 ghi từng chặng của hai ảnh ngoài lượt: giải JPEG 473 và 468 ms, gửi khung 2 ms, `detect` ~2 000 ms, chấm 45 ms, tổng ~2,5 s, mà tới lúc xếp
+  tiếng báo là 5 667 và 5 665 ms. `nhin_task` hạ về ưu tiên 1 rồi mới xếp tiếng báo, và `nhan_task` đuổi theo các hop nó giữ trong lúc `detect` nên
+  `nhin_task` không có nhân 0 ~3,1 s. Trong lượt không bị, vì lời chấm đi trước lúc hạ. 0.1.29 xếp tiếng báo trước khi hạ.
+- 0.1.29, hai ảnh ngoài lượt: giải JPEG 473 và 469 ms, gửi khung 2 ms, tới lúc xếp tiếng báo 2 518 và 2 512 ms. Tiếng báo còn chờ `noi_task` (ưu tiên 5)
+  sau phần đuổi kịp của `nhan_task`, chưa đo 🔬.
