@@ -1340,6 +1340,7 @@ static void net_task(void *arg)
                                     .cmdset = w->cmdset,
                                     .activities = w->activities,
                                     .clip = w->clip,
+                                    .enrol = w->enrol,
                                     .cmd = w->cmd,
                                     .spkset = w->speaker_sets,
                                     .ack = w->ack,

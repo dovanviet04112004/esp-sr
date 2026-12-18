@@ -13,6 +13,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "gen_enrol.h"
 #include "gen_journal.h"
 #include "net_mqtt.h"
 #include "psa/crypto.h"
@@ -272,10 +273,24 @@ static bool open_next(int64_t now_us)
     return false;
 }
 
+// The enrolment passages as down/enrol brought them, whole, for the board's page to read back
+// (KEHOACH 10.18).
+static void take_passages(void)
+{
+    net_mqtt_enrol_t *in = NULL;
+    if (s_cfg.enrol == NULL || xQueueReceive(s_cfg.enrol, &in, 0) != pdTRUE) { return; }
+    const esp_err_t err = drv_sd_ready()
+                              ? drv_sd_write(GEN_ENROL_CARD_FILE, (const uint8_t *)in->text, in->text_bytes)
+                              : ESP_ERR_INVALID_STATE;
+    ESP_LOGI(TAG, "enrolment passages, %u B: %s", (unsigned)in->text_bytes, esp_err_to_name(err));
+    heap_caps_free(in);
+}
+
 uint32_t svc_voice_step(void)
 {
     if (s_cfg.wants == NULL) { return IDLE_WAIT_MS; }
     const int64_t now_us = esp_timer_get_time();
+    take_passages();
     take_want();
     net_mqtt_clip_chunk_t *in = NULL;
     if (xQueueReceive(s_cfg.chunks, &in, 0) == pdTRUE) {

@@ -358,7 +358,7 @@ static void start_vision(void)
 static void start_journal(void)
 {
     const app_wiring_t *w = app_wiring();
-    const svc_voice_config_t voice = {.wants = w->wants, .chunks = w->clip};
+    const svc_voice_config_t voice = {.wants = w->wants, .chunks = w->clip, .enrol = w->enrol};
     esp_err_t err = svc_voice_init(&voice);
     if (err != ESP_OK) { ESP_LOGE(TAG, "no voice clips: %s", esp_err_to_name(err)); }
     const svc_journal_config_t journal = {

@@ -83,7 +83,7 @@ static char s_will[STATUS_BYTES];
 static net_mqtt_stats_t s_stats;
 
 static QueueHandle_t s_cmdset, s_cmd, s_spkset, s_ack, s_ota, s_plan, s_result, s_claim, s_recorder, s_ticket;
-static QueueHandle_t s_activities, s_clip;
+static QueueHandle_t s_activities, s_clip, s_enrol;
 // Whole: esp_mqtt_set_config puts every number left at 0 back to its default.
 static esp_mqtt_client_config_t s_mqtt;
 static char s_uri[URI_BYTES];
@@ -318,6 +318,7 @@ static void on_connected(void)
     subscribe(GEN_TOPIC_TICKET, s_ticket);
     subscribe(GEN_TOPIC_ACTIVITIES, s_activities);
     subscribe(GEN_TOPIC_CLIP, s_clip);
+    subscribe(GEN_TOPIC_ENROL, s_enrol);
     publish_hardware();
     s_refusals = 0;
     xEventGroupSetBits(s_system, APP_BIT_MQTT_OK);
@@ -337,7 +338,8 @@ static gen_topic_id_t taken_topic(const esp_mqtt_event_handle_t e)
         (id == GEN_TOPIC_CLAIM_OFFER && s_claim != NULL) ||
         (id == GEN_TOPIC_RECORDER_ANSWER && s_recorder != NULL) ||
         (id == GEN_TOPIC_TICKET && s_ticket != NULL) ||
-        (id == GEN_TOPIC_ACTIVITIES && s_activities != NULL) || (id == GEN_TOPIC_CLIP && s_clip != NULL);
+        (id == GEN_TOPIC_ACTIVITIES && s_activities != NULL) || (id == GEN_TOPIC_CLIP && s_clip != NULL) ||
+        (id == GEN_TOPIC_ENROL && s_enrol != NULL);
     return wanted ? id : GEN_TOPIC_NONE;
 }
 
@@ -512,6 +514,28 @@ static void take_activities(void)
     hand_block(s_activities, in);
 }
 
+// Only checked here: the card is svc_voice's, in nhin_task, and the parsed passages are not kept
+// (KEHOACH 10.18).
+static void take_enrol(void)
+{
+    enrol_text_t *checked = heap_caps_malloc(sizeof(*checked), MALLOC_CAP_SPIRAM);
+    cJSON *root =
+        checked != NULL && s_rx_text.fits ? cJSON_ParseWithLength(s_rx_text.text, s_rx_text.bytes) : NULL;
+    const bool valid = root != NULL && enrol_text_from_json(root, checked);
+    cJSON_Delete(root);
+    json_end();
+    heap_caps_free(checked);
+    net_mqtt_enrol_t *in = valid ? heap_caps_malloc(sizeof(*in) + s_rx_text.bytes, MALLOC_CAP_SPIRAM) : NULL;
+    if (in == NULL) {
+        s_stats.works_dropped++;
+        ESP_LOGW(TAG, "down/enrol dropped: %s", valid ? "no PSRAM" : "outside enrol_text.schema.json");
+        return;
+    }
+    in->text_bytes = s_rx_text.bytes;
+    memcpy(in->text, s_rx_text.text, s_rx_text.bytes);
+    hand_block(s_enrol, in);
+}
+
 static void take_clip(void)
 {
     gen_vision_chunk_header_t header;
@@ -564,8 +588,9 @@ static void take_speakers(void)
 }
 
 _Static_assert(NET_MQTT_ACTIVITIES_TEXT_BYTES <= NET_MQTT_PLAN_TEXT_BYTES &&
+                   NET_MQTT_ENROL_TEXT_BYTES <= NET_MQTT_PLAN_TEXT_BYTES &&
                    GEN_VISION_CHUNK_HEADER_BYTES + GEN_JOURNAL_CLIP_PAYLOAD_BYTES <= NET_MQTT_PLAN_TEXT_BYTES,
-               "down/activities and down/clip land where a plan does");
+               "down/activities, down/clip and down/enrol land where a plan does");
 
 static void begin_rx(const esp_mqtt_event_handle_t e)
 {
@@ -585,6 +610,9 @@ static void begin_rx(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_SAMPLE_PLAN:
     case GEN_TOPIC_ACTIVITIES:
     case GEN_TOPIC_CLIP: s_rx_text = (rx_text_t){.text = s_plan_text, .cap = NET_MQTT_PLAN_TEXT_BYTES}; break;
+    case GEN_TOPIC_ENROL:
+        s_rx_text = (rx_text_t){.text = s_plan_text, .cap = NET_MQTT_ENROL_TEXT_BYTES};
+        break;
     case GEN_TOPIC_SPEAKERS:
         s_rx_text = (rx_text_t){.text = s_speakers_text, .cap = NET_MQTT_SPEAKERS_TEXT_BYTES};
         break;
@@ -619,6 +647,7 @@ static void on_data(const esp_mqtt_event_handle_t e)
     case GEN_TOPIC_TICKET: take_ticket(); break;
     case GEN_TOPIC_ACTIVITIES: take_activities(); break;
     case GEN_TOPIC_CLIP: take_clip(); break;
+    case GEN_TOPIC_ENROL: take_enrol(); break;
     default: take_speakers(); break;
     }
     s_rx = GEN_TOPIC_NONE;
@@ -706,6 +735,7 @@ esp_err_t net_mqtt_start(const net_mqtt_config_t *cfg)
     s_ticket = cfg->ticket;
     s_activities = cfg->activities;
     s_clip = cfg->clip;
+    s_enrol = cfg->enrol;
     s_rx = GEN_TOPIC_NONE;
     strlcpy(s_device_id, cfg->device_id, sizeof(s_device_id));
     strlcpy(s_fw, cfg->fw_version, sizeof(s_fw));

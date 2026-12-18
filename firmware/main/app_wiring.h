@@ -65,6 +65,7 @@ typedef struct {
     QueueHandle_t journal;          // q_journal: app_journal_evt_t, or NULL
     QueueHandle_t wants;            // q_wants: app_clips_t *, or NULL
     QueueHandle_t clip;             // q_clip: net_mqtt_clip_chunk_t *, or NULL
+    QueueHandle_t enrol;            // q_enrol: net_mqtt_enrol_t *, or NULL
     QueueHandle_t speak;            // q_speak: app_speak_req_t, PSRAM; NULL without a speaker
     QueueHandle_t vision;           // q_vision: app_vision_req_t, PSRAM; NULL without a camera
     QueueHandle_t event_up;         // q_event_up: app_event_t, PSRAM

@@ -73,7 +73,7 @@ static EXT_RAM_BSS_ATTR StaticQueue_t s_ack_q;
 static StaticStreamBuffer_t s_note_sb;
 #endif
 #if CONFIG_APP_JOURNAL_ENABLE
-static EXT_RAM_BSS_ATTR StaticQueue_t s_activities_q, s_journal_q, s_wants_q, s_clip_q;
+static EXT_RAM_BSS_ATTR StaticQueue_t s_activities_q, s_journal_q, s_wants_q, s_clip_q, s_enrol_q;
 #endif
 #if CONFIG_APP_WEB_ENABLE
 static EXT_RAM_BSS_ATTR StaticQueue_t s_plan_q, s_result_q, s_done_q, s_wifi_q, s_claim_q, s_signup_q;
@@ -161,8 +161,9 @@ esp_err_t app_wiring_init(void)
     s_wiring.journal = psram_queue(JOURNAL_DEPTH, sizeof(app_journal_evt_t), &s_journal_q);
     s_wiring.wants = psram_queue(BLOCK_DEPTH, sizeof(app_clips_t *), &s_wants_q);
     s_wiring.clip = psram_queue(BLOCK_DEPTH, sizeof(net_mqtt_clip_chunk_t *), &s_clip_q);
+    s_wiring.enrol = psram_queue(BLOCK_DEPTH, sizeof(net_mqtt_enrol_t *), &s_enrol_q);
     if (s_wiring.activities == NULL || s_wiring.journal == NULL || s_wiring.wants == NULL ||
-        s_wiring.clip == NULL) {
+        s_wiring.clip == NULL || s_wiring.enrol == NULL) {
         return ESP_ERR_NO_MEM;
     }
 #endif

@@ -1,5 +1,5 @@
 /** The board's voice on its card (KEHOACH 3.22): which clips its sets name, the missing ones asked for chunk
- * by chunk from the server, the ones nobody names deleted.
+ * by chunk from the server, the ones nobody names deleted; and the enrolment passages (KEHOACH 10.18).
  *  @ctx nhin_task after init | between captures, one short step a call
  */
 #pragma once
@@ -20,6 +20,7 @@ extern "C" {
 typedef struct {
     QueueHandle_t wants;  // q_wants: app_clips_t *, freed here
     QueueHandle_t chunks; // q_clip: net_mqtt_clip_chunk_t *, freed here
+    QueueHandle_t enrol;  // q_enrol: net_mqtt_enrol_t *, freed here; or NULL
 } svc_voice_config_t;
 
 /** Keep the queues and take one chunk's block of PSRAM.

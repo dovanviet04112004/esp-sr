@@ -28,6 +28,7 @@ extern "C" {
 #define NET_MQTT_RECORD_TEXT_BYTES 5632      // record JSON: 32 boxes and every part, 5192 at most
 #define NET_MQTT_PLAN_TEXT_BYTES 16384       // sample_plan JSON: 48 slots of 48 escaped characters
 #define NET_MQTT_ACTIVITIES_TEXT_BYTES 16384 // activity_set JSON, 11 KB at most
+#define NET_MQTT_ENROL_TEXT_BYTES 8192       // enrol_text JSON: 3 passages of 400 escaped characters
 
 typedef struct {
     const char *device_id;      // copied; also the client id and default username
@@ -36,6 +37,7 @@ typedef struct {
     QueueHandle_t cmdset;       // q_cmdset, net_mqtt_commands_t *; NULL: not subscribed
     QueueHandle_t activities;   // q_activities, net_mqtt_activities_t *, or NULL
     QueueHandle_t clip;         // q_clip, net_mqtt_clip_chunk_t *, or NULL
+    QueueHandle_t enrol;        // q_enrol, net_mqtt_enrol_t *; NULL: not subscribed
     QueueHandle_t cmd;          // q_cmd, device_cmd_t; NULL: not subscribed
     QueueHandle_t spkset;       // q_spkset, net_mqtt_speakers_t, depth 1, or NULL
     QueueHandle_t ack;          // q_ack, ack_t; NULL: not subscribed
@@ -63,6 +65,12 @@ typedef struct {
     size_t text_bytes;  // of text, the payload as it came, for act.json
     char text[];
 } net_mqtt_activities_t;
+
+// One block of PSRAM, the receiver's to free with heap_caps_free: down/enrol as it came, checked.
+typedef struct {
+    size_t text_bytes; // of text, enrol_text JSON (KEHOACH 10.18)
+    char text[];
+} net_mqtt_enrol_t;
 
 // One block of PSRAM, the receiver's to free with heap_caps_free; its crc32 is checked already.
 typedef struct {
