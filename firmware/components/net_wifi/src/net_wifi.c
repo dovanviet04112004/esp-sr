@@ -635,6 +635,17 @@ static void ap_start(void)
     ESP_LOGI(TAG, "own Wi-Fi %s up, page at %s", s_ap_ssid, s_portal_uri);
 }
 
+bool net_wifi_ap_address(uint32_t *ip)
+{
+    esp_netif_ip_info_t info;
+    if (ip == NULL || s_ap_netif == NULL || esp_netif_get_ip_info(s_ap_netif, &info) != ESP_OK ||
+        info.ip.addr == 0) {
+        return false;
+    }
+    *ip = info.ip.addr;
+    return true;
+}
+
 static void ap_stop(void)
 {
     const esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);

@@ -1,6 +1,6 @@
 set(srcs "")
 if(CONFIG_APP_WEB_ENABLE)
-    list(APPEND srcs "src/svc_web.c" "src/captive_dns.c")
+    list(APPEND srcs "src/svc_web.c")
 endif()
 
 idf_component_register(

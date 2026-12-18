@@ -1,4 +1,4 @@
-#include "captive_dns.h"
+#include "net_wifi/captive_dns.h"
 
 #include <fcntl.h>
 #include <string.h>
@@ -30,7 +30,7 @@ static int s_sock = -1;
 static uint32_t s_ip;
 static EXT_RAM_BSS_ATTR uint8_t s_packet[PACKET_BYTES];
 
-bool captive_dns_open(uint32_t ip)
+bool net_wifi_captive_dns_open(uint32_t ip)
 {
     if (s_sock >= 0) { return true; }
     const int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -82,7 +82,7 @@ static size_t answer(uint8_t *packet, size_t len)
     return end + ANSWER_BYTES;
 }
 
-void captive_dns_serve(void)
+void net_wifi_captive_dns_serve(void)
 {
     while (s_sock >= 0) {
         struct sockaddr_in from;
@@ -94,7 +94,7 @@ void captive_dns_serve(void)
     }
 }
 
-void captive_dns_close(void)
+void net_wifi_captive_dns_close(void)
 {
     if (s_sock < 0) { return; }
     close(s_sock);

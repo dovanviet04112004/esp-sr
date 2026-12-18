@@ -90,6 +90,13 @@ esp_err_t net_wifi_init(EventGroupHandle_t system, const char *hostname);
  */
 void net_wifi_setup_name(const char *device_id, char *out);
 
+/** The own Wi-Fi's address, for the DNS that sends a phone to the page.
+ *  @ctx task | non-blocking
+ *  @param ip network order
+ *  @ret false while the own Wi-Fi has no address
+ */
+bool net_wifi_ap_address(uint32_t *ip);
+
 /** Raise the board's own open Wi-Fi ap_ssid while it has no network; answer ap_ssid.local over mDNS.
  *  @ctx task | non-blocking | net_task, after net_wifi_init; boards without a page never call it
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG empty or over 32 bytes | ESP_ERR_INVALID_STATE init not done

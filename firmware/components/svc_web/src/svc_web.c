@@ -8,7 +8,6 @@
 #include <unistd.h>
 
 #include "app_events.h"
-#include "captive_dns.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -22,6 +21,7 @@
 #include "lwip/sockets.h"
 #include "net_mqtt.h"
 #include "net_wifi.h"
+#include "net_wifi/captive_dns.h"
 
 // IDF v6 calls no URI handler on a WebSocket handshake: the page's socket comes from its hook.
 #if !CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT
@@ -1130,9 +1130,9 @@ static void tend_dns(void)
 {
     esp_netif_ip_info_t ip;
     if (s_wifi.ap_on && ap_address(&ip)) {
-        captive_dns_open(ip.ip.addr);
+        net_wifi_captive_dns_open(ip.ip.addr);
     } else if (!s_wifi.ap_on) {
-        captive_dns_close();
+        net_wifi_captive_dns_close();
     }
 }
 
@@ -1147,7 +1147,7 @@ void svc_web_step(void)
     app_sample_done_t done;
     const TickType_t wait = pdMS_TO_TICKS(s_wifi.ap_on ? STEP_WAIT_AP_MS : STEP_WAIT_MS);
     const bool told = xQueueReceive(s_cfg.done, &done, wait) == pdTRUE;
-    captive_dns_serve();
+    net_wifi_captive_dns_serve();
     const bool offered = xQueueReceive(s_cfg.claim, s_offer_in, 0) == pdTRUE;
     recorder_answer_t answer;
     const bool answered = xQueueReceive(s_cfg.signup, &answer, 0) == pdTRUE;

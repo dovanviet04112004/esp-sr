@@ -1370,4 +1370,21 @@ trang `setup.html`:
 | Khe `factory` | 1 048 576 B | 1 048 576 B |
 
 Ảnh chưa ký được đệm tới bội 64 KiB rồi thêm 4 KiB chữ ký, nên giới hạn thật là nội dung tới 0xF0000 (983 040 B): còn
-30 640 B. Thêm hơn chừng ấy thì ảnh ký thành 0x101000 và không vừa khe. Chưa nạp lên board, chưa thử trên board 🔬.
+30 640 B. Thêm hơn chừng ấy thì ảnh ký thành 0x101000 và không vừa khe. Nạp vào khe `factory` của board C qua cáp lúc 15:16 (987 136 B,
+hash khớp); thêm DNS của Wi-Fi riêng sau đó vẫn ký thành 0xF1000.
+
+Thử thật trên board C (giờ UTC trong log, giờ máy +7), OTA firmware 0.1.35 bằng `srhost.ota` qua một máy chủ file 25 KB/s:
+
+| Giờ | Việc |
+|---|---|
+| 08:24:05 | app cứu hộ bắt đầu tải 2 232 320 B |
+| 08:24:49 | chủ repo tắt hotspot `esp`: đứt ở 1 084 416 B (49 %), khe `ota_0` ghi dở |
+| 08:24:49–08:34 | mỗi lần thử ra `NO_LINK`, không đếm vào ba lần ("2 of 3 failures counted" đứng yên: một lần là máy chủ chưa mở cổng ra LAN, một là lần đứt), chờ 240 rồi 300 s |
+| 08:29:50 | `setup: network picker on port 80: ESP_OK`: Wi-Fi riêng `esp-sr-4630` lên đúng 300 s sau lúc mất mạng |
+| ~08:34:40 | hotspot bật lại, board tự nối `esp` nhờ xoay vòng mạng đã nhớ, tải lại từ đầu; đứt ở 20 % lúc trang chọn mạng được mở (có thể vì trang quét Wi-Fi giữa lúc tải 🔬) |
+| ~08:36 | gửi lại yêu cầu qua máy chủ nhanh: tải xong, firmware 0.1.35 lên và tự xác nhận |
+
+Điện thoại nối Wi-Fi riêng nhưng trang không tự mở: app cứu hộ chưa có DNS trả mọi tên về địa chỉ của board như trang của board,
+nên điện thoại không thấy cổng đăng nhập; vào tay `http://192.168.4.1` thì mở được. Bản sửa dùng chung `net_wifi/captive_dns.h`,
+chưa nạp lại 🔬. Trang hỏi PIN cũ dù web vừa đổi PIN lúc board ở app cứu hộ: app cứu hộ đọc PIN lúc khởi động, PIN mới tới
+board khi firmware chính báo ONLINE.

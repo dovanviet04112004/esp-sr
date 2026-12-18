@@ -12,6 +12,7 @@
 #include "net_mqtt.h"
 #include "net_ota.h"
 #include "net_wifi.h"
+#include "net_wifi/captive_dns.h"
 #include "setup.h"
 #include "storage_format.h"
 #include "sys_storage.h"
@@ -38,11 +39,15 @@ static void tend(void)
     if (saved != ESP_OK) { ESP_LOGW(TAG, "networks not saved: %s", esp_err_to_name(saved)); }
     net_wifi_state_t wifi;
     net_wifi_state(&wifi);
+    uint32_t ap_ip = 0;
     if (wifi.ap_on) {
         (void)setup_start(s_pin);
+        if (net_wifi_ap_address(&ap_ip)) { (void)net_wifi_captive_dns_open(ap_ip); }
     } else {
         setup_stop();
+        net_wifi_captive_dns_close();
     }
+    net_wifi_captive_dns_serve();
     if (setup_take_scan()) { (void)net_wifi_scan(); }
     setup_join_t join;
     if (setup_take_join(&join)) {
