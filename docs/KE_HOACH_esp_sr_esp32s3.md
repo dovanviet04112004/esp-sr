@@ -8076,11 +8076,24 @@ khẩu không đăng ký giọng mình vào tên người khác. Trạng thái l
    như Thu mẫu. Xong thì trang về tấm của người ấy với trạng thái mới.
 
 Chỉ bước 1 cần máy chủ. Mất mạng tới máy chủ giữa chừng không dừng việc: phần đăng ký đã nằm trong `sample_plan` board giữ, ô thu
-vào thẻ rồi đi khi có mạng lại (§3.19), chip đăng ký tại chỗ, và trang nói mẫu đã lưu trên thẻ. **Huỷ**, hay rời trang con, gửi
-`ENROL_CANCEL`: chip huỷ lần đang dở, mẫu giọng chip cũ còn nguyên; ô đã thu vẫn ở máy chủ, ô còn lại chờ lần sau. Board không thu
+vào thẻ rồi đi khi có mạng lại (§3.19), chip đăng ký tại chỗ, và trang nói mẫu đã lưu trên thẻ. Rời trang con giữa chừng theo đoạn
+**Rời giữa chừng** dưới. Board không thu
 được (không thẻ hay không camera, như S31 hiện nay; tính năng `samples` của §10.6): máy chủ vẫn mở phần đăng ký với các ô lệnh để
 trang có chữ của lệnh, nhưng không mở ô đoạn văn; trang thấy `records` tắt nên chạy bước 2 như đọc tự do, bỏ bước 3, và nói máy chủ
 chưa có giọng vì board chưa gửi được tiếng.
+
+**Rời giữa chừng** (chủ repo 18/12: "10 lệnh và 3 đoạn văn đang là 1 luồng liên tục và thoát web giữa chừng thì sao"). Mười lệnh
+là một khối, ba đoạn văn thì từng đoạn: chip chỉ làm mẫu giọng khi giữ đủ `enrol_commands` lệnh trong một lần, còn mỗi đoạn văn là
+một mẫu máy chủ giữ riêng. **Huỷ** hay quay lại gửi `ENROL_CANCEL`; đóng tab hay mất trang thì lần chip tự hết hạn sau
+`CONFIG_SVC_LISTEN_ENROL_WINDOW_S`. Cả hai bỏ các lệnh chip đang giữ dở, mẫu giọng chip cũ còn nguyên, mẫu đã thu vẫn ở máy chủ.
+Vào lại và bấm **Bắt đầu**:
+- dở ở bước 2: máy chủ mở phần mới, đọc lại đủ mười lệnh, có thu; mẫu lệnh của lần dở vẫn là mẫu học;
+- dở ở bước 3: máy chủ trả lại phần cũ, chỉ còn các đoạn chưa thu; chip đã có mẫu giọng của người ấy nên trang không mở lần chip mà
+  đi thẳng tới đoạn đang dở.
+
+Trang chọn đường khi `sample_plan` đã mang phần đăng ký của người ấy: còn ô lệnh thì gửi `ENROL_START`; hết ô lệnh mà chip có mẫu
+giọng của người ấy thì sang bước 3; hết ô lệnh mà chip chưa có (chip mất mẫu sau khi máy chủ đủ ô) thì vẫn gửi `ENROL_START` và mời
+nói tự do như cuối bước 2.
 
 **Phần đăng ký trong `sample_plan`.** `enrol` mang người (thứ tự trong `people`). Mỗi ô của nó trong `items` mang `enrol`
 (`COMMAND` hay `PASSAGE`), `part` (thứ tự câu hay đoạn, từ 1) và `seconds` của riêng ô; ô lệnh mang chữ của lệnh như mọi ô.
@@ -8095,8 +8108,8 @@ Một board có một phần đăng ký mở mỗi lúc. `web_state` mang `enrol
 - Một `RecordingSession` mục đích `ENROL`. Câu lệnh là `enrol_commands` (10) lệnh của bộ board đang dùng, theo thứ tự trong bộ, lệnh
   thường trước câu gọi việc, thiếu thì quay vòng. Ba đoạn là các `Phrase` loại `PASSAGE` đang dùng (dưới). Mỗi ô kiểu `NORMAL`, lần
   1; ô lệnh dài `SAMPLE_MAX_SECONDS`, ô đoạn `passage_seconds` của `contracts/enrol/vi.json`.
-- Mở phần mới đóng phần đăng ký đang mở của board; mẫu đã thu vẫn giữ. Người ấy còn phần đang dở ở board này thì trả lại đúng phần
-  ấy.
+- Mở phần mới đóng phần đăng ký đang mở của board; mẫu đã thu vẫn giữ. Người ấy còn phần dở ở board này mà mọi ô lệnh đã có mẫu thì
+  trả lại đúng phần ấy; dở giữa các ô lệnh thì đóng nó và mở phần mới (**Rời giữa chừng**).
 - Mẫu tới đi đúng đường mẫu của board (§10.7, §10.8): kiểm bằng `asr`, ô có mẫu `REJECTED` phải thu lại. Mẫu lệnh là mẫu `COMMAND`
   như mọi mẫu, vào được tập học theo phiếu của người ấy. Mẫu đoạn văn chỉ bị `REJECTED` khi máy không nghe ra lời (`NOTHING_HEARD`),
   còn lại `ACCEPTED` kèm CER: dấu giọng cần tiếng của đúng người, không cần đọc đúng từng chữ, và board chạy firmware cũ có thể
