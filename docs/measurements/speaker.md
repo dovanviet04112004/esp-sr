@@ -761,3 +761,18 @@ ONNX Runtime 1.30.0, máy tính trên (WSL, 20 luồng), một đoạn mỗi l�
 
 Một lời ghi chú dài nhất (30 s) thêm chừng 1,2–1,8 s cạnh phần nghe của `asr`, chạy song song với nó. Máy chủ của công ty chưa
 đo 🔬.
+
+### 8.3 Lời nói dài trên dấu giọng của đoạn văn: ngưỡng của `NOTE_SPEAKER_MIN_SCORE`
+
+`make eval-speaker-notes`, 18/12, ReDimNet M qua `ml/spk_ref/redimnet` (torch, khớp bản ONNX tới cosine 0,9999998). Vật liệu là VIVOS `test`,
+**không qua board**: mỗi người lấy câu theo thứ tự, ghép thành 3 đoạn ít nhất 15 s làm đoạn văn đăng ký, dấu giọng là tổng đơn vị của 3
+embedding; câu còn lại ghép thành ghi chú ít nhất 10 s, tối đa 30 s. Mỗi ghi chú chấm cosine với dấu giọng của chính người ấy và của mọi
+người khác.
+
+| Người | Ghi chú | EER | Đúng người, cosine thấp nhất | Người lạ, cosine cao nhất | Ngưỡng ở 1% người lạ lọt | Ở 0,1% |
+|---|---|---|---|---|---|---|
+| 19 | 138 | 0% | 0,847 | 0,554 | 0,509, giữ 100% ghi chú | 0,553, giữ 100% |
+
+- Hai phía tách hẳn trên tiếng sạch: khoảng trống giữa 0,554 và 0,847.
+- `NOTE_SPEAKER_MIN_SCORE` chọn **0,6**: trên mọi người lạ đo được, và còn xa dưới người đúng, để chừa chỗ điểm người đúng tụt khi tiếng
+  đi qua AFE, ồn và khoảng cách của board 🔬. Đo lại trên ghi chú thật qua board khi có người đăng ký.
