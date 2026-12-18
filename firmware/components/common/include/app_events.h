@@ -55,6 +55,7 @@ typedef enum {
     APP_EVT_REJECT,
     APP_EVT_ERROR,
     APP_EVT_CAPTURE,
+    APP_EVT_CONFIG, // code: the NVS key a setting is kept under
 } app_event_kind_t;
 
 typedef enum {

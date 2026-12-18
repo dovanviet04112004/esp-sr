@@ -1,5 +1,6 @@
 #include "app_tasks.h"
 
+#include <ctype.h>
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -892,7 +893,7 @@ static void event_payload(const app_event_t *e, event_t *out)
     static const event_kind_t kKinds[] = {
         [APP_EVT_WAKE] = EVENT_KIND_WAKE,       [APP_EVT_COMMAND] = EVENT_KIND_COMMAND,
         [APP_EVT_REJECT] = EVENT_KIND_REJECT,   [APP_EVT_ERROR] = EVENT_KIND_ERROR,
-        [APP_EVT_CAPTURE] = EVENT_KIND_CAPTURE,
+        [APP_EVT_CAPTURE] = EVENT_KIND_CAPTURE, [APP_EVT_CONFIG] = EVENT_KIND_CONFIG,
     };
     memset(out, 0, sizeof(*out));
     out->seq = e->seq;
@@ -900,7 +901,7 @@ static void event_payload(const app_event_t *e, event_t *out)
     out->score_permille = e->score_permille;
     out->margin_permille = e->margin_permille;
     out->has_score_permille = out->has_margin_permille =
-        e->kind != APP_EVT_ERROR && e->kind != APP_EVT_CAPTURE;
+        e->kind == APP_EVT_WAKE || e->kind == APP_EVT_COMMAND || e->kind == APP_EVT_REJECT;
     strlcpy(out->command_id, e->command_id, sizeof(out->command_id));
     out->has_command_id = e->command_id[0] != '\0';
     strlcpy(out->code, e->code, sizeof(out->code));
@@ -1067,14 +1068,30 @@ static const task_spec_t kTasks[] = {
 static StaticTask_t s_tcb[TASK_COUNT];
 static TaskHandle_t s_handle[TASK_COUNT];
 
+// NAMESPACE_KEY in capitals names the setting just kept for the server, never its value (KEHOACH 10.7).
+static void tell_kept(const app_wiring_t *w, const app_config_save_t *save)
+{
+    app_event_t e = {.kind = APP_EVT_CONFIG, .doa_deg = -1};
+    const int length = snprintf(e.code, sizeof(e.code), "%s_%s", save->ns, save->key);
+    if (length < 0 || (size_t)length >= sizeof(e.code)) { return; }
+    for (char *c = e.code; *c != '\0'; c++) {
+        *c = (char)toupper((unsigned char)*c);
+    }
+    send_up(w, &e);
+}
+
 static void save_config(const app_wiring_t *w, const app_config_save_t *save)
 {
     const esp_err_t err =
         save->bytes == sizeof(uint32_t)   ? sys_storage_set_u32(save->ns, save->key, save->value)
         : save->bytes == sizeof(uint16_t) ? sys_storage_set_u16(save->ns, save->key, (uint16_t)save->value)
                                           : sys_storage_set_u8(save->ns, save->key, (uint8_t)save->value);
-    if (err != ESP_OK) { raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL); }
-    ESP_LOGI(TAG, "%s/%s %u saved: %s", save->ns, save->key, (unsigned)save->value, esp_err_to_name(err));
+    if (err == ESP_OK) {
+        tell_kept(w, save);
+    } else {
+        raise_error(w, 0, APP_CODE_CONFIG_NOT_SAVED, NULL);
+    }
+    ESP_LOGI(TAG, "%s/%s saved: %s", save->ns, save->key, esp_err_to_name(err));
 }
 
 #if CONFIG_APP_WEB_ENABLE
