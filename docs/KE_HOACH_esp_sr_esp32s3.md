@@ -8122,8 +8122,9 @@ lúc. Embedding vào
 `NoteSpeaker` (lần chụp, model). Ứng viên là người dùng của board lúc chấm, còn phiếu `SPEAKER_ID`, có dấu giọng của cùng model;
 người có cosine cao nhất được gọi tên khi cosine từ `NOTE_SPEAKER_MIN_SCORE` của `api` trở lên, không thì lời ghi chú là **Không
 rõ** người nói. Mỗi lời ghi chú chỉ so với người của chính board ghi nó, không so với người của board khác: càng nhiều người để so,
-giọng người lạ càng dễ trùng nhầm một ai, và lời của nhà này không bao giờ mang tên người nhà khác. Ngưỡng đặt để tối đa 1% người lạ
-được gọi tên, đo trên đoạn văn đọc và lời nói dài (`measurements/speaker.md` §8) 🔬. Một người của board có dấu giọng mới thì `api`
+giọng người lạ càng dễ trùng nhầm một ai, và lời của nhà này không bao giờ mang tên người nhà khác. Ngưỡng là 0,6: trên mọi người lạ
+và xa dưới mọi người đúng khi lời ghi chú dài so với dấu giọng ba đoạn văn trên tiếng sạch (`measurements/speaker.md` §8.3); đo lại
+trên lời ghi chú qua board khi có người đăng ký 🔬. Một người của board có dấu giọng mới thì `api`
 chấm lại các lời ghi chú của board ấy đang Không rõ hay đang mang tên người ấy, chỉ bằng tích vô hướng trên embedding đã giữ, không
 chạy lại mạng. Người rời board không làm chấm lại: lời họ nói lúc còn ở board giữ tên họ.
 
