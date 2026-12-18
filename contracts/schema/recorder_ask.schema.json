@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/recorder_ask",
   "title": "recorder_ask",
-  "description": "The owner keeps a board's people on its own page, behind the settings password (KEHOACH 10.7): ADD a person with their name, a male or female voice, the region they speak with, their birth year when given, and the consent they ticked; EDIT the person code names, the same fields but the consent; REMOVE the person code names from the board. The server answers with recorder_answer.",
+  "description": "The owner keeps a board's people on its own page, behind the settings password (KEHOACH 10.7): ADD a person with their name, a male or female voice, the region they speak with, their birth year when given, and the consent they ticked; EDIT the person code names, the same fields but the consent; REMOVE the person code names from the board; ENROL opens the voice enrolment of the person code names (KEHOACH 10.18). The server answers with recorder_answer.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,7 +13,8 @@
       "enum": [
         "ADD",
         "EDIT",
-        "REMOVE"
+        "REMOVE",
+        "ENROL"
       ]
     },
     "code": {
@@ -94,6 +95,23 @@
         "properties": {
           "op": {
             "const": "REMOVE"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "required": [
+          "code"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "ENROL"
           }
         },
         "required": [

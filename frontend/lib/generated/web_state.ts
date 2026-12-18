@@ -60,8 +60,8 @@ export interface WebStatePayload {
     expiresInS?: number;
   };
   person?: {
-    op: "ADD" | "EDIT" | "REMOVE";
-    state: "ASKING" | "ADDED" | "EDITED" | "REMOVED" | "FULL" | "NOT_FOUND" | "NO_OWNER" | "REFUSED" | "FAILED";
+    op: "ADD" | "EDIT" | "REMOVE" | "ENROL";
+    state: "ASKING" | "ADDED" | "EDITED" | "REMOVED" | "FULL" | "NOT_FOUND" | "NO_OWNER" | "REFUSED" | "FAILED" | "OPENED";
     code?: string;
   };
   settings: {
@@ -85,6 +85,18 @@ export interface WebStatePayload {
       /** The headset's battery as it reports it, in tens; absent when it reports none. */
       batteryPercent?: number;
     }[];
+  };
+  /** Voice enrolment on the chip (KEHOACH 10.18): whether the board checks voices, who has a chip voiceprint, and the enrolment running or just over. */
+  enrol?: {
+    /** The board carries the speaker net, so it enrols and checks voices. */
+    checks: boolean;
+    /** The board records takes, so the server gets the enrolment's audio (KEHOACH 10.18). */
+    records: boolean;
+    enrolled: string[];
+    code?: string;
+    count?: number;
+    need?: number;
+    state?: "LISTENING" | "DONE" | "ENDED";
   };
 }
 
@@ -140,8 +152,8 @@ export const webStateSchema = z.strictObject({
     expiresInS: z.number().int().min(0).max(604800).optional(),
   }).optional(),
   person: z.strictObject({
-    op: z.enum(["ADD", "EDIT", "REMOVE"]),
-    state: z.enum(["ASKING", "ADDED", "EDITED", "REMOVED", "FULL", "NOT_FOUND", "NO_OWNER", "REFUSED", "FAILED"]),
+    op: z.enum(["ADD", "EDIT", "REMOVE", "ENROL"]),
+    state: z.enum(["ASKING", "ADDED", "EDITED", "REMOVED", "FULL", "NOT_FOUND", "NO_OWNER", "REFUSED", "FAILED", "OPENED"]),
     code: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")).optional(),
   }).optional(),
   settings: z.strictObject({
@@ -162,5 +174,14 @@ export const webStateSchema = z.strictObject({
       failed: z.boolean(),
       batteryPercent: z.number().int().min(10).max(100).optional(),
     })).max(8),
+  }).optional(),
+  enrol: z.strictObject({
+    checks: z.boolean(),
+    records: z.boolean(),
+    enrolled: z.array(z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u"))).max(8),
+    code: z.string().max(9).regex(new RegExp("^spk_[0-9]{3,5}$", "u")).optional(),
+    count: z.number().int().min(0).max(255).optional(),
+    need: z.number().int().min(1).max(255).optional(),
+    state: z.enum(["LISTENING", "DONE", "ENDED"]).optional(),
   }).optional(),
 }) satisfies z.ZodType<WebStatePayload>;

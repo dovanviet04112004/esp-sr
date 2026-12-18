@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 
-/** The recording work of a board's own page (KEHOACH 10.7): what each person records when the board has work, the board's people with their voice, region and birth year, with or without work, and the next open slots of each one's session, item person indexing people. Retained; version grows with every send; no work is no work. */
+/** The recording work of a board's own page (KEHOACH 10.7): what each person records when the board has work, the board's people with their voice, region and birth year, with or without work, and the next open slots of each one's session, item person indexing people. Retained; version grows with every send; no work is no work; enrol is a person's voice enrolment when one is open (KEHOACH 10.18). */
 export interface SamplePlanPayload {
   version: number;
   seconds: number;
@@ -21,6 +21,8 @@ export interface SamplePlanPayload {
     gender?: "MALE" | "FEMALE";
     region?: "BAC" | "TRUNG" | "NAM";
     birthYear?: number;
+    /** The server holds a voiceprint of the person for the extractor it runs (KEHOACH 10.18). */
+    voiceprint?: boolean;
   })[];
   items: ({
     takeId: string;
@@ -29,7 +31,16 @@ export interface SamplePlanPayload {
     style: "NORMAL" | "LOUD" | "SOFT" | "LOW_PITCH" | "HIGH_PITCH" | "FAR" | "NEAR";
     take: number;
     again: boolean;
+    /** A slot of the enrolment: its part-th command, or its part-th passage of contracts/enrol/vi.json. */
+    enrol?: "COMMAND" | "PASSAGE";
+    part?: number;
+    /** This slot's longest take, in place of the plan's seconds. */
+    seconds?: number;
   })[];
+  /** The voice enrolment open on the board (KEHOACH 10.18): whose it is; its slots in items carry enrol and part, the passages' words come with the firmware from contracts/enrol/vi.json. */
+  enrol?: {
+    person: number;
+  };
 }
 
 export const samplePlanSchema = z.strictObject({
@@ -47,6 +58,7 @@ export const samplePlanSchema = z.strictObject({
     gender: z.enum(["MALE", "FEMALE"]).optional(),
     region: z.enum(["BAC", "TRUNG", "NAM"]).optional(),
     birthYear: z.number().int().min(1900).max(2100).optional(),
+    voiceprint: z.boolean().optional(),
   })).max(8),
   items: z.array(z.strictObject({
     takeId: z.string().max(36).regex(new RegExp("^[A-Za-z0-9-]{1,36}$", "u")),
@@ -55,5 +67,11 @@ export const samplePlanSchema = z.strictObject({
     style: z.enum(["NORMAL", "LOUD", "SOFT", "LOW_PITCH", "HIGH_PITCH", "FAR", "NEAR"]),
     take: z.number().int().min(1).max(10),
     again: z.boolean(),
+    enrol: z.enum(["COMMAND", "PASSAGE"]).optional(),
+    part: z.number().int().min(1).max(10).optional(),
+    seconds: z.number().int().min(1).max(30).optional(),
   })).max(48),
+  enrol: z.strictObject({
+    person: z.number().int().min(0).max(7),
+  }).optional(),
 }) satisfies z.ZodType<SamplePlanPayload>;

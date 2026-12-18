@@ -4,9 +4,9 @@
 
 import { z } from "zod";
 
-/** What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs; add, edit or remove one of the board's people; scan for Wi-Fi, join a network or forget a remembered one; ask for the claim link; change one setting; and on an S31 board search for, link, unlink or forget a Bluetooth headset. Once the board has a settings password, every op but RECORD and STOP carries the token of web_session. */
+/** What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or stop the take that runs; add, edit or remove one of the board's people; open a person's voice enrolment with the server (ENROL), start or cancel its part on the chip (ENROL_START, ENROL_CANCEL); scan for Wi-Fi, join a network or forget a remembered one; ask for the claim link; change one setting; and on an S31 board search for, link, unlink or forget a Bluetooth headset. Once the board has a settings password, every op but RECORD and STOP carries the token of web_session. */
 export interface WebActionPayload {
-  op: "RECORD" | "STOP" | "PERSON_ADD" | "PERSON_EDIT" | "PERSON_REMOVE" | "SCAN" | "JOIN" | "FORGET" | "CLAIM" | "SET" | "BT_SEARCH" | "BT_PAIR" | "BT_DISCONNECT" | "BT_FORGET";
+  op: "RECORD" | "STOP" | "PERSON_ADD" | "PERSON_EDIT" | "PERSON_REMOVE" | "SCAN" | "JOIN" | "FORGET" | "CLAIM" | "SET" | "BT_SEARCH" | "BT_PAIR" | "BT_DISCONNECT" | "BT_FORGET" | "ENROL" | "ENROL_START" | "ENROL_CANCEL";
   takeId?: string;
   token?: string;
   ssid?: string;
@@ -23,7 +23,7 @@ export interface WebActionPayload {
 }
 
 export const webActionSchema = z.strictObject({
-  op: z.enum(["RECORD", "STOP", "PERSON_ADD", "PERSON_EDIT", "PERSON_REMOVE", "SCAN", "JOIN", "FORGET", "CLAIM", "SET", "BT_SEARCH", "BT_PAIR", "BT_DISCONNECT", "BT_FORGET"]),
+  op: z.enum(["RECORD", "STOP", "PERSON_ADD", "PERSON_EDIT", "PERSON_REMOVE", "SCAN", "JOIN", "FORGET", "CLAIM", "SET", "BT_SEARCH", "BT_PAIR", "BT_DISCONNECT", "BT_FORGET", "ENROL", "ENROL_START", "ENROL_CANCEL"]),
   takeId: z.string().max(36).regex(new RegExp("^[A-Za-z0-9-]{1,36}$", "u")).optional(),
   token: z.string().max(32).regex(new RegExp("^[0-9a-f]{32}$", "u")).optional(),
   ssid: z.string().min(1).max(32).optional(),
@@ -106,6 +106,20 @@ export const webActionSchema = z.strictObject({
       for (const name of ["address"] as const) {
         if (value[name] === undefined) {
           ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is BT_DISCONNECT` });
+        }
+      }
+    }
+    if (value.op === "ENROL") {
+      for (const name of ["code"] as const) {
+        if (value[name] === undefined) {
+          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is ENROL` });
+        }
+      }
+    }
+    if (value.op === "ENROL_START") {
+      for (const name of ["code"] as const) {
+        if (value[name] === undefined) {
+          ctx.addIssue({ code: "custom", path: [name], message: `${name} is required when op is ENROL_START` });
         }
       }
     }

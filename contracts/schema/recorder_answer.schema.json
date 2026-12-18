@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sr/recorder_answer",
   "title": "recorder_answer",
-  "description": "The server's answer to recorder_ask (KEHOACH 10.7), with the op it answers: ADDED with the person's code, EDITED, REMOVED, FULL when the board has eight people, NOT_FOUND when the code is not one of the board's people, NO_OWNER when the board is linked to no account, REFUSED when the ask breaks the rules; never a sentence for a reader.",
+  "description": "The server's answer to recorder_ask (KEHOACH 10.7), with the op it answers: ADDED with the person's code, EDITED, REMOVED, FULL when the board has eight people, NOT_FOUND when the code is not one of the board's people, NO_OWNER when the board is linked to no account, REFUSED when the ask breaks the rules or the person lacks a consent to be told apart; OPENED when the person's enrolment is open and its part comes in sample_plan (KEHOACH 10.18); never a sentence for a reader.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,8 @@
       "enum": [
         "ADD",
         "EDIT",
-        "REMOVE"
+        "REMOVE",
+        "ENROL"
       ]
     },
     "state": {
@@ -25,7 +26,8 @@
         "FULL",
         "NOT_FOUND",
         "NO_OWNER",
-        "REFUSED"
+        "REFUSED",
+        "OPENED"
       ]
     },
     "code": {

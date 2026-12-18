@@ -2272,6 +2272,49 @@ def gen_features_ts(v: dict) -> str:
     )
 
 
+# The bounds sample_plan puts on an enrolment's slots: a part is 1..10, a take at most 30 s.
+ENROL_PARTS_MAX = 10
+TAKE_SECONDS_MAX = 30
+ENROL_PASSAGES_MAX = 3  # KEHOACH 10.18: three passages
+ENROL_PASSAGE_CHARS_MAX = 400  # one phone screen, read inside one take
+
+
+def enrol_values(speaker: dict) -> dict:
+    """enrol/vi.json, the passages a person reads to enrol their voice (KEHOACH 10.18), with speaker.yaml's count of
+    enrolment commands; a passage too long, too many of them, or a take past the contract's bound is refused."""
+    doc = json.loads((CONTRACTS / "enrol" / "vi.json").read_text(encoding="utf-8"))
+    passages, seconds = doc["passage"], doc["passage_seconds"]
+    if not 1 <= len(passages) <= ENROL_PASSAGES_MAX:
+        raise SystemExit(f"enrol/vi.json: one to {ENROL_PASSAGES_MAX} passages")
+    if any(not text.strip() or len(text) > ENROL_PASSAGE_CHARS_MAX for text in passages):
+        raise SystemExit(f"enrol/vi.json: each passage holds 1 to {ENROL_PASSAGE_CHARS_MAX} characters")
+    if not isinstance(seconds, int) or not 1 <= seconds <= TAKE_SECONDS_MAX:
+        raise SystemExit(f"enrol/vi.json: passage_seconds is 1 to {TAKE_SECONDS_MAX}")
+    if not 1 <= speaker["enrol_commands"] <= ENROL_PARTS_MAX:
+        raise SystemExit(f"speaker.yaml: enrol_commands is 1 to {ENROL_PARTS_MAX} to fit an enrolment's parts")
+    return {"passages": passages, "seconds": seconds, "commands": speaker["enrol_commands"]}
+
+
+def gen_enrol_h(e: dict) -> str:
+    out = [banner("contracts/enrol/vi.json", "//"), "#pragma once\n"]
+    out.append(f"#define GEN_ENROL_PASSAGE_SECONDS {e['seconds']}")
+    out.append(f"#define GEN_ENROL_PASSAGE_COUNT {len(e['passages'])}")
+    out.append("#define GEN_ENROL_PASSAGES {" + ", ".join(c_str(text) for text in e["passages"]) + "}")
+    return "\n".join(out) + "\n"
+
+
+def gen_enrol_ts(e: dict) -> str:
+    passages = "".join(f"  {json.dumps(text, ensure_ascii=False)},\n" for text in e["passages"])
+    return banner("contracts/enrol/vi.json", "//") + (
+        "\n/** Commands a person says to enrol their voice: speaker.yaml's enrol_commands (KEHOACH 3.17, 10.18). */\n"
+        f"export const ENROL_COMMANDS = {e['commands']};\n\n"
+        "/** The longest take of one passage, in seconds. */\n"
+        f"export const ENROL_PASSAGE_SECONDS = {e['seconds']};\n\n"
+        "/** The passages a person reads to enrol their voice, in order (KEHOACH 10.18). */\n"
+        f"export const ENROL_PASSAGES = [\n{passages}] as const;\n"
+    )
+
+
 def places_values() -> list[dict]:
     return json.loads((CONTRACTS / "places_vn.json").read_text(encoding="utf-8"))["provinces"]
 
@@ -2363,6 +2406,7 @@ def outputs() -> dict[str, str]:
     features = features_values()
     journal = journal_values()
     places = places_values()
+    enrol = enrol_values(speaker)
     init = banner("contracts/", "#")
     headset = headset_values()
     outputs = {
@@ -2376,6 +2420,7 @@ def outputs() -> dict[str, str]:
         f"{COMMON_INC}/gen_sensing.h": gen_sensing_h(sensing),
         f"{COMMON_INC}/gen_tones.h": gen_tones_h(load_yaml("tones.yaml")),
         f"{COMMON_INC}/gen_journal.h": gen_journal_h(journal),
+        f"{COMMON_INC}/gen_enrol.h": gen_enrol_h(enrol),
         f"{MQTT_INC}/gen_topics.h": gen_topics_h(t),
         f"{MQTT_INC}/gen_payload.h": gen_payload_h(),
         f"{AFE_INC}/gen_afe.h": gen_afe_h(afe),
@@ -2400,6 +2445,7 @@ def outputs() -> dict[str, str]:
         **ts_outputs(BACKEND_GEN, ".js", t, vision, sensing, features, journal),
         **ts_outputs(FRONTEND_GEN, "", t, vision, sensing, features, journal),
         f"{BACKEND_GEN}/places.ts": gen_places_ts(places),
+        f"{BACKEND_GEN}/enrol.ts": gen_enrol_ts(enrol),
         f"{FRONTEND_GEN}/places.ts": gen_places_ts(places),
         f"{FRONTEND_GEN}/subtitle.ts": gen_subtitle_ts(subtitle),
     }

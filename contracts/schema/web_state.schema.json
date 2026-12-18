@@ -284,7 +284,8 @@
           "enum": [
             "ADD",
             "EDIT",
-            "REMOVE"
+            "REMOVE",
+            "ENROL"
           ]
         },
         "state": {
@@ -297,7 +298,8 @@
             "NOT_FOUND",
             "NO_OWNER",
             "REFUSED",
-            "FAILED"
+            "FAILED",
+            "OPENED"
           ]
         },
         "code": {
@@ -397,6 +399,57 @@
               }
             }
           }
+        }
+      }
+    },
+    "enrol": {
+      "description": "Voice enrolment on the chip (KEHOACH 10.18): whether the board checks voices, who has a chip voiceprint, and the enrolment running or just over.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checks",
+        "records",
+        "enrolled"
+      ],
+      "properties": {
+        "checks": {
+          "type": "boolean",
+          "description": "The board carries the speaker net, so it enrols and checks voices."
+        },
+        "records": {
+          "type": "boolean",
+          "description": "The board records takes, so the server gets the enrolment's audio (KEHOACH 10.18)."
+        },
+        "enrolled": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^spk_[0-9]{3,5}$",
+            "maxLength": 9
+          }
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^spk_[0-9]{3,5}$",
+          "maxLength": 9
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "need": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        },
+        "state": {
+          "enum": [
+            "LISTENING",
+            "DONE",
+            "ENDED"
+          ]
         }
       }
     }

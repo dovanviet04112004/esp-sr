@@ -389,8 +389,8 @@ class Record(TypedDict):
     sensors: NotRequired["Sensors"]
     entry: NotRequired["Entry"]
 
-RecorderAnswerOp = Literal['ADD', 'EDIT', 'REMOVE']
-RecorderAnswerState = Literal['ADDED', 'EDITED', 'REMOVED', 'FULL', 'NOT_FOUND', 'NO_OWNER', 'REFUSED']
+RecorderAnswerOp = Literal['ADD', 'EDIT', 'REMOVE', 'ENROL']
+RecorderAnswerState = Literal['ADDED', 'EDITED', 'REMOVED', 'FULL', 'NOT_FOUND', 'NO_OWNER', 'REFUSED', 'OPENED']
 
 
 class RecorderAnswer(TypedDict):
@@ -398,7 +398,7 @@ class RecorderAnswer(TypedDict):
     state: RecorderAnswerState
     code: NotRequired[str]
 
-RecorderAskOp = Literal['ADD', 'EDIT', 'REMOVE']
+RecorderAskOp = Literal['ADD', 'EDIT', 'REMOVE', 'ENROL']
 RecorderAskGender = Literal['MALE', 'FEMALE']
 RecorderAskRegion = Literal['BAC', 'TRUNG', 'NAM']
 
@@ -442,8 +442,10 @@ class SamplePlanPeopleItem(TypedDict):
     gender: NotRequired[SamplePlanPeopleItemGender]
     region: NotRequired[SamplePlanPeopleItemRegion]
     birthYear: NotRequired[int]
+    voiceprint: NotRequired[bool]
 
 SamplePlanItemsItemStyle = Literal['NORMAL', 'LOUD', 'SOFT', 'LOW_PITCH', 'HIGH_PITCH', 'FAR', 'NEAR']
+SamplePlanItemsItemEnrol = Literal['COMMAND', 'PASSAGE']
 
 
 class SamplePlanItemsItem(TypedDict):
@@ -453,6 +455,14 @@ class SamplePlanItemsItem(TypedDict):
     style: SamplePlanItemsItemStyle
     take: int
     again: bool
+    enrol: NotRequired[SamplePlanItemsItemEnrol]
+    part: NotRequired[int]
+    seconds: NotRequired[int]
+
+
+
+class SamplePlanEnrol(TypedDict):
+    person: int
 
 
 
@@ -462,6 +472,7 @@ class SamplePlan(TypedDict):
     work: NotRequired[SamplePlanWork]
     people: list[SamplePlanPeopleItem]
     items: list[SamplePlanItemsItem]
+    enrol: NotRequired[SamplePlanEnrol]
 
 SampleResultVerdict = Literal['ACCEPTED', 'REJECTED', 'REVIEW', 'FAILED']
 
@@ -563,7 +574,7 @@ class Transcript(TypedDict):
     segments: list[TranscriptSegmentsItem]
     words: list[TranscriptWordsItem]
 
-WebActionOp = Literal['RECORD', 'STOP', 'PERSON_ADD', 'PERSON_EDIT', 'PERSON_REMOVE', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_DISCONNECT', 'BT_FORGET']
+WebActionOp = Literal['RECORD', 'STOP', 'PERSON_ADD', 'PERSON_EDIT', 'PERSON_REMOVE', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_DISCONNECT', 'BT_FORGET', 'ENROL', 'ENROL_START', 'ENROL_CANCEL']
 WebActionKey = Literal['VOLUME']
 WebActionGender = Literal['MALE', 'FEMALE']
 WebActionRegion = Literal['BAC', 'TRUNG', 'NAM']
@@ -665,8 +676,8 @@ class WebStateClaim(TypedDict):
     url: NotRequired[str]
     expiresInS: NotRequired[int]
 
-WebStatePersonOp = Literal['ADD', 'EDIT', 'REMOVE']
-WebStatePersonState = Literal['ASKING', 'ADDED', 'EDITED', 'REMOVED', 'FULL', 'NOT_FOUND', 'NO_OWNER', 'REFUSED', 'FAILED']
+WebStatePersonOp = Literal['ADD', 'EDIT', 'REMOVE', 'ENROL']
+WebStatePersonState = Literal['ASKING', 'ADDED', 'EDITED', 'REMOVED', 'FULL', 'NOT_FOUND', 'NO_OWNER', 'REFUSED', 'FAILED', 'OPENED']
 
 
 class WebStatePerson(TypedDict):
@@ -702,6 +713,18 @@ class WebStateHeadset(TypedDict):
     searching: bool
     devices: list[WebStateHeadsetDevicesItem]
 
+WebStateEnrolState = Literal['LISTENING', 'DONE', 'ENDED']
+
+
+class WebStateEnrol(TypedDict):
+    checks: bool
+    records: bool
+    enrolled: list[str]
+    code: NotRequired[str]
+    count: NotRequired[int]
+    need: NotRequired[int]
+    state: NotRequired[WebStateEnrolState]
+
 
 
 class WebState(TypedDict):
@@ -719,6 +742,7 @@ class WebState(TypedDict):
     settings: WebStateSettings
     status: WebStateStatus
     headset: NotRequired[WebStateHeadset]
+    enrol: NotRequired[WebStateEnrol]
 
 WifiStateInfoSecurity = Literal['OPEN', 'WEP', 'WPA', 'WPA2', 'WPA3', 'WPA2_WPA3', 'OTHER']
 
@@ -1448,12 +1472,21 @@ SCHEMAS: dict[str, dict] = {
      'description': "The server's answer to recorder_ask (KEHOACH 10.7), with the op it answers: ADDED with the "
                     "person's code, EDITED, REMOVED, FULL when the board has eight people, NOT_FOUND when the code "
                     "is not one of the board's people, NO_OWNER when the board is linked to no account, REFUSED "
-                    'when the ask breaks the rules; never a sentence for a reader.',
+                    'when the ask breaks the rules or the person lacks a consent to be told apart; OPENED when the '
+                    "person's enrolment is open and its part comes in sample_plan (KEHOACH 10.18); never a "
+                    'sentence for a reader.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op', 'state'],
-     'properties': {'op': {'enum': ['ADD', 'EDIT', 'REMOVE']},
-                    'state': {'enum': ['ADDED', 'EDITED', 'REMOVED', 'FULL', 'NOT_FOUND', 'NO_OWNER', 'REFUSED']},
+     'properties': {'op': {'enum': ['ADD', 'EDIT', 'REMOVE', 'ENROL']},
+                    'state': {'enum': ['ADDED',
+                                       'EDITED',
+                                       'REMOVED',
+                                       'FULL',
+                                       'NOT_FOUND',
+                                       'NO_OWNER',
+                                       'REFUSED',
+                                       'OPENED']},
                     'code': {'type': 'string', 'pattern': '^spk_[0-9]{3,5}$', 'maxLength': 9}},
      'allOf': [{'if': {'properties': {'state': {'const': 'ADDED'}}, 'required': ['state']},
                 'then': {'required': ['code']}}]},
@@ -1463,12 +1496,13 @@ SCHEMAS: dict[str, dict] = {
      'description': "The owner keeps a board's people on its own page, behind the settings password (KEHOACH "
                     '10.7): ADD a person with their name, a male or female voice, the region they speak with, '
                     'their birth year when given, and the consent they ticked; EDIT the person code names, the '
-                    'same fields but the consent; REMOVE the person code names from the board. The server answers '
-                    'with recorder_answer.',
+                    'same fields but the consent; REMOVE the person code names from the board; ENROL opens the '
+                    'voice enrolment of the person code names (KEHOACH 10.18). The server answers with '
+                    'recorder_answer.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
-     'properties': {'op': {'enum': ['ADD', 'EDIT', 'REMOVE']},
+     'properties': {'op': {'enum': ['ADD', 'EDIT', 'REMOVE', 'ENROL']},
                     'code': {'type': 'string', 'pattern': '^spk_[0-9]{3,5}$', 'maxLength': 9},
                     'name': {'type': 'string', 'minLength': 1, 'maxLength': 32},
                     'gender': {'enum': ['MALE', 'FEMALE']},
@@ -1480,6 +1514,8 @@ SCHEMAS: dict[str, dict] = {
                {'if': {'properties': {'op': {'const': 'EDIT'}}, 'required': ['op']},
                 'then': {'required': ['code', 'name', 'gender', 'region']}},
                {'if': {'properties': {'op': {'const': 'REMOVE'}}, 'required': ['op']},
+                'then': {'required': ['code']}},
+               {'if': {'properties': {'op': {'const': 'ENROL'}}, 'required': ['op']},
                 'then': {'required': ['code']}}]},
     'responses': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/responses',
@@ -1507,7 +1543,8 @@ SCHEMAS: dict[str, dict] = {
      'description': "The recording work of a board's own page (KEHOACH 10.7): what each person records when the "
                     "board has work, the board's people with their voice, region and birth year, with or without "
                     "work, and the next open slots of each one's session, item person indexing people. Retained; "
-                    'version grows with every send; no work is no work.',
+                    "version grows with every send; no work is no work; enrol is a person's voice enrolment when "
+                    'one is open (KEHOACH 10.18).',
      'type': 'object',
      'additionalProperties': False,
      'required': ['version', 'seconds', 'people', 'items'],
@@ -1537,7 +1574,12 @@ SCHEMAS: dict[str, dict] = {
                                                         'region': {'enum': ['BAC', 'TRUNG', 'NAM']},
                                                         'birthYear': {'type': 'integer',
                                                                       'minimum': 1900,
-                                                                      'maximum': 2100}}}},
+                                                                      'maximum': 2100},
+                                                        'voiceprint': {'type': 'boolean',
+                                                                       'description': 'The server holds a '
+                                                                                      'voiceprint of the person '
+                                                                                      'for the extractor it runs '
+                                                                                      '(KEHOACH 10.18).'}}}},
                     'items': {'type': 'array',
                               'maxItems': 48,
                               'items': {'type': 'object',
@@ -1556,7 +1598,26 @@ SCHEMAS: dict[str, dict] = {
                                                                           'FAR',
                                                                           'NEAR']},
                                                        'take': {'type': 'integer', 'minimum': 1, 'maximum': 10},
-                                                       'again': {'type': 'boolean'}}}}}},
+                                                       'again': {'type': 'boolean'},
+                                                       'enrol': {'enum': ['COMMAND', 'PASSAGE'],
+                                                                 'description': 'A slot of the enrolment: its '
+                                                                                'part-th command, or its part-th '
+                                                                                'passage of '
+                                                                                'contracts/enrol/vi.json.'},
+                                                       'part': {'type': 'integer', 'minimum': 1, 'maximum': 10},
+                                                       'seconds': {'type': 'integer',
+                                                                   'minimum': 1,
+                                                                   'maximum': 30,
+                                                                   'description': "This slot's longest take, in "
+                                                                                  "place of the plan's "
+                                                                                  'seconds.'}}}},
+                    'enrol': {'description': 'The voice enrolment open on the board (KEHOACH 10.18): whose it is; '
+                                             "its slots in items carry enrol and part, the passages' words come "
+                                             'with the firmware from contracts/enrol/vi.json.',
+                              'type': 'object',
+                              'additionalProperties': False,
+                              'required': ['person'],
+                              'properties': {'person': {'type': 'integer', 'minimum': 0, 'maximum': 7}}}}},
     'sample_result': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/sample_result',
      'title': 'sample_result',
@@ -1732,10 +1793,12 @@ SCHEMAS: dict[str, dict] = {
      '$id': 'sr/web_action',
      'title': 'web_action',
      'description': "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or "
-                    "stop the take that runs; add, edit or remove one of the board's people; scan for Wi-Fi, join "
-                    'a network or forget a remembered one; ask for the claim link; change one setting; and on an '
-                    'S31 board search for, link, unlink or forget a Bluetooth headset. Once the board has a '
-                    'settings password, every op but RECORD and STOP carries the token of web_session.',
+                    "stop the take that runs; add, edit or remove one of the board's people; open a person's voice "
+                    'enrolment with the server (ENROL), start or cancel its part on the chip (ENROL_START, '
+                    'ENROL_CANCEL); scan for Wi-Fi, join a network or forget a remembered one; ask for the claim '
+                    'link; change one setting; and on an S31 board search for, link, unlink or forget a Bluetooth '
+                    'headset. Once the board has a settings password, every op but RECORD and STOP carries the '
+                    'token of web_session.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
@@ -1752,7 +1815,10 @@ SCHEMAS: dict[str, dict] = {
                                     'BT_SEARCH',
                                     'BT_PAIR',
                                     'BT_DISCONNECT',
-                                    'BT_FORGET']},
+                                    'BT_FORGET',
+                                    'ENROL',
+                                    'ENROL_START',
+                                    'ENROL_CANCEL']},
                     'takeId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36},
                     'token': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
                     'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32},
@@ -1777,7 +1843,9 @@ SCHEMAS: dict[str, dict] = {
                {'if': {'properties': {'op': {'const': 'SET'}}}, 'then': {'required': ['key', 'value']}},
                {'if': {'properties': {'op': {'const': 'BT_PAIR'}}}, 'then': {'required': ['address']}},
                {'if': {'properties': {'op': {'const': 'BT_FORGET'}}}, 'then': {'required': ['address']}},
-               {'if': {'properties': {'op': {'const': 'BT_DISCONNECT'}}}, 'then': {'required': ['address']}}]},
+               {'if': {'properties': {'op': {'const': 'BT_DISCONNECT'}}}, 'then': {'required': ['address']}},
+               {'if': {'properties': {'op': {'const': 'ENROL'}}}, 'then': {'required': ['code']}},
+               {'if': {'properties': {'op': {'const': 'ENROL_START'}}}, 'then': {'required': ['code']}}]},
     'web_error': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/web_error',
      'title': 'web_error',
@@ -1922,7 +1990,7 @@ SCHEMAS: dict[str, dict] = {
                     'person': {'type': 'object',
                                'additionalProperties': False,
                                'required': ['op', 'state'],
-                               'properties': {'op': {'enum': ['ADD', 'EDIT', 'REMOVE']},
+                               'properties': {'op': {'enum': ['ADD', 'EDIT', 'REMOVE', 'ENROL']},
                                               'state': {'enum': ['ASKING',
                                                                  'ADDED',
                                                                  'EDITED',
@@ -1931,7 +1999,8 @@ SCHEMAS: dict[str, dict] = {
                                                                  'NOT_FOUND',
                                                                  'NO_OWNER',
                                                                  'REFUSED',
-                                                                 'FAILED']},
+                                                                 'FAILED',
+                                                                 'OPENED']},
                                               'code': {'type': 'string',
                                                        'pattern': '^spk_[0-9]{3,5}$',
                                                        'maxLength': 9}}},
@@ -2009,7 +2078,31 @@ SCHEMAS: dict[str, dict] = {
                                                                                                                       'when '
                                                                                                                       'it '
                                                                                                                       'reports '
-                                                                                                                      'none.'}}}}}}}},
+                                                                                                                      'none.'}}}}}},
+                    'enrol': {'description': 'Voice enrolment on the chip (KEHOACH 10.18): whether the board '
+                                             'checks voices, who has a chip voiceprint, and the enrolment running '
+                                             'or just over.',
+                              'type': 'object',
+                              'additionalProperties': False,
+                              'required': ['checks', 'records', 'enrolled'],
+                              'properties': {'checks': {'type': 'boolean',
+                                                        'description': 'The board carries the speaker net, so it '
+                                                                       'enrols and checks voices.'},
+                                             'records': {'type': 'boolean',
+                                                         'description': 'The board records takes, so the server '
+                                                                        "gets the enrolment's audio (KEHOACH "
+                                                                        '10.18).'},
+                                             'enrolled': {'type': 'array',
+                                                          'maxItems': 8,
+                                                          'items': {'type': 'string',
+                                                                    'pattern': '^spk_[0-9]{3,5}$',
+                                                                    'maxLength': 9}},
+                                             'code': {'type': 'string',
+                                                      'pattern': '^spk_[0-9]{3,5}$',
+                                                      'maxLength': 9},
+                                             'count': {'type': 'integer', 'minimum': 0, 'maximum': 255},
+                                             'need': {'type': 'integer', 'minimum': 1, 'maximum': 255},
+                                             'state': {'enum': ['LISTENING', 'DONE', 'ENDED']}}}}},
     'wifi_state': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/wifi_state',
      'title': 'wifi_state',

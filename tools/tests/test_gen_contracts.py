@@ -679,6 +679,26 @@ class HeadsetTests(unittest.TestCase):
             gen_contracts.half_band_side(30, 8.0)
 
 
+class EnrolTests(unittest.TestCase):
+    """The passages a person reads to enrol (KEHOACH 10.18) reach the api word for word; a passage past the page's
+    bound stops generation."""
+
+    def test_the_typescript_carries_every_passage_and_the_command_count(self) -> None:
+        values = gen_contracts.enrol_values(gen_contracts.speaker_values(gen_contracts.grid_values()))
+        text = gen_contracts.gen_enrol_ts(values)
+        for passage in values["passages"]:
+            self.assertIn(json.dumps(passage, ensure_ascii=False), text)
+        self.assertIn(f"export const ENROL_COMMANDS = {values['commands']};", text)
+
+    def test_negative_control_a_passage_too_long_stops_generation(self) -> None:
+        with tempfile.TemporaryDirectory() as held:
+            (Path(held) / "enrol").mkdir()
+            doc = {"version": 1, "passage_seconds": 30, "passage": ["a" * (gen_contracts.ENROL_PASSAGE_CHARS_MAX + 1)]}
+            (Path(held) / "enrol" / "vi.json").write_text(json.dumps(doc), encoding="utf-8")
+            with mock.patch.object(gen_contracts, "CONTRACTS", Path(held)), self.assertRaises(SystemExit):
+                gen_contracts.enrol_values({"enrol_commands": 10})
+
+
 class ListenTests(unittest.TestCase):
     """listen.yaml reaches the C initializers and Python with the same numbers, the cut in hops as Python rounds it."""
 
