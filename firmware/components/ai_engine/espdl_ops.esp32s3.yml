@@ -1,0 +1,63 @@
+# GENERATED FILE - DO NOT EDIT.
+# Source: contracts/models.lock.json
+# Regenerate: make espdl-ops
+firmware: 0.1.0
+kernel_abi: 1
+nets:
+  command/command_ctc.espdl: 75e0b8b976d2b646b28ff69376d17867a734e8e3731c2716084ab0317247360f
+  detect/detect.espdl: 1e9e6716c357c8846d05484d4c18254c4d34546ead448ab379a2272257f46c72
+  pitch/pitch.espdl: b6ed96ac493b4fb0366a9b0a9ad980ba3a27720cd1b4157d4fcb0527bf53771c
+  speaker/speaker.espdl: 2b1c8546eee77d2dba61032d4955240d990ea3dccf941bc272bcb4d1ddefe58c
+  vad_silero/vad_silero.espdl: 528d9077408d722784acea00354d6d260eb0f69cec3cc2d2a55e1bd6c0dcbe72
+  wake/wake.espdl: 4a29b5645c2ab95e9991398710310f1cec00486dfdbb832b7b049ec5ea430942
+ops:
+  - Add
+  - AveragePool
+  - Clip
+  - Concat
+  - Conv
+  - DequantizeLinear
+  - Div
+  - Gather
+  - Gelu
+  - Gemm
+  - LUT
+  - MatMul
+  - MaxPool
+  - Mul
+  - QuantizeLinear
+  - RMSNormalization
+  - ReduceMean
+  - RequantizeLinear
+  - Reshape
+  - Sigmoid
+  - Slice
+  - Split
+  - Sqrt
+  - StreamingCache
+  - Sub
+  - Swish
+  - Tanh
+  - Transpose
+  - Unsqueeze
+kernels:
+  - dl_tie728_s16_conv2d_11cn_bias
+  - dl_tie728_s16_conv2d_33cn_bias
+  - dl_tie728_s16_conv2d_hwcn_bias
+  - dl_tie728_s16_conv2d_hwcn_bias_relu
+  - dl_tie728_s16_depthwise_conv2d_33c1_bias
+  - dl_tie728_s16_depthwise_conv2d_hwc1_bias
+  - dl_tie728_s16_unaligned_conv2d_11cn_bias
+  - dl_tie728_s8_conv2d_11cn
+  - dl_tie728_s8_conv2d_11cn_relu
+  - dl_tie728_s8_conv2d_33cn
+  - dl_tie728_s8_conv2d_hwcn
+  - dl_tie728_s8_conv2d_hwcn_relu
+  - dl_tie728_s8_depthwise_conv2d_33c1
+  - dl_tie728_s8_depthwise_conv2d_hwc1
+  - dl_tie728_s8_unaligned_conv2d_11cn
+  - dl_tie728_s8_unaligned_conv2d_33cn
+  - dl_tie728_s8_unaligned_conv2d_hwcn
+  - dl_tie728_s8_unaligned_depthwise_conv2d_33c1
+  - dl_tie728_s8_unaligned_depthwise_conv2d_hwc1
+  - dl_tie728_w8a16_unaligned_conv2d_hwcn_bias_relu
