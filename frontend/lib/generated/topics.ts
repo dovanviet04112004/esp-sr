@@ -13,6 +13,7 @@ import { clipAskSchema } from "./clip_ask";
 import { commandSetSchema } from "./command_set";
 import { detectionsSchema } from "./detections";
 import { deviceCmdSchema } from "./device_cmd";
+import { enrolTextSchema } from "./enrol_text";
 import { eventSchema } from "./event";
 import { hardwareSchema } from "./hardware";
 import { heartbeatSchema } from "./heartbeat";
@@ -62,7 +63,8 @@ export type TopicId =
   | "file"
   | "activities"
   | "clip_ask"
-  | "clip";
+  | "clip"
+  | "enrol";
 
 export interface Topic {
   readonly id: TopicId;
@@ -104,6 +106,7 @@ export const TOPICS = {
   activities: { id: "activities", path: "sr/{deviceId}/down/activities", direction: "down", qos: 1, retain: true, will: false, schema: activitySetSchema },
   clip_ask: { id: "clip_ask", path: "sr/{deviceId}/up/clip_ask", direction: "up", qos: 1, retain: false, will: false, schema: clipAskSchema },
   clip: { id: "clip", path: "sr/{deviceId}/down/clip", direction: "down", qos: 1, retain: false, will: false, schema: null },
+  enrol: { id: "enrol", path: "sr/{deviceId}/down/enrol", direction: "down", qos: 1, retain: true, will: false, schema: enrolTextSchema },
 } as const satisfies { readonly [K in TopicId]: Topic };
 
 /** The path of a topic for one board. */

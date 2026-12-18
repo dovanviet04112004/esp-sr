@@ -2204,6 +2204,81 @@ static inline void device_cmd_write(const device_cmd_t *in, gen_json_out_t *out)
 
 #define GEN_DEVICE_CMD_TEXT_MAX_BYTES 1118 // no string escaped
 
+typedef struct {
+    uint32_t version;
+    char passages[3][1601];
+    uint8_t passages_count;
+} enrol_text_t;
+
+/** Fill out from a parsed enrol_text object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool enrol_text_from_json(const cJSON *root, enrol_text_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "version");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 1.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->version = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "passages");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) > 3) { return false; }
+        if (cJSON_GetArraySize(item) < 1) { return false; }
+        const cJSON *el = NULL;
+        cJSON_ArrayForEach(el, item) {
+            if (!cJSON_IsString(el) || strlen(el->valuestring) >= sizeof(out->passages[out->passages_count])) { return false; }
+            strcpy(out->passages[out->passages_count], el->valuestring);
+            out->passages_count++;
+        }
+    }
+    return true;
+}
+
+/** Build the JSON object of one enrol_text for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *enrol_text_to_json(const enrol_text_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddNumberToObject(root, "version", (double) in->version);
+    cJSON *passages_arr = cJSON_AddArrayToObject(root, "passages");
+    for (int i = 0; passages_arr != NULL && i < in->passages_count; i++) {
+        cJSON_AddItemToArray(passages_arr, cJSON_CreateString(in->passages[i]));
+    }
+    return root;
+}
+
+/** Print one enrol_text as enrol_text_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void enrol_text_write(const enrol_text_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "version");
+    gen_json_int(out, (int64_t) in->version);
+    gen_json_key(out, &first, "passages");
+    gen_json_put(out, "[", 1);
+    for (int i = 0; i < in->passages_count; i++) {
+        if (i > 0) { gen_json_put(out, ",", 1); }
+        gen_json_text(out, in->passages[i]);
+    }
+    gen_json_put(out, "]", 1);
+    gen_json_put(out, "}", 1);
+}
+
+#define GEN_ENROL_TEXT_TEXT_MAX_BYTES 4844 // no string escaped
+
 typedef enum {
     ENTRY_END_DONE = 0,
     ENTRY_END_STOPPED = 1,

@@ -48,7 +48,8 @@ typedef enum {
     GEN_TOPIC_ACTIVITIES = 25,
     GEN_TOPIC_CLIP_ASK = 26,
     GEN_TOPIC_CLIP = 27,
-    GEN_TOPIC_COUNT = 28,
+    GEN_TOPIC_ENROL = 28,
+    GEN_TOPIC_COUNT = 29,
     GEN_TOPIC_NONE = GEN_TOPIC_COUNT,
 } gen_topic_id_t;
 
@@ -90,6 +91,7 @@ static const gen_topic_info_t GEN_TOPIC_INFO[GEN_TOPIC_COUNT] = {
     [GEN_TOPIC_ACTIVITIES] = {"sr/", "/down/activities", 1, true, false, false},
     [GEN_TOPIC_CLIP_ASK] = {"sr/", "/up/clip_ask", 1, false, true, false},
     [GEN_TOPIC_CLIP] = {"sr/", "/down/clip", 1, false, false, false},
+    [GEN_TOPIC_ENROL] = {"sr/", "/down/enrol", 1, true, false, false},
 };
 
 /** Write the NUL-terminated topic path of id for device_id into out.
@@ -351,6 +353,14 @@ static inline bool gen_topic_clip_ask(const char *device_id, char *out, size_t c
 static inline bool gen_topic_clip(const char *device_id, char *out, size_t cap)
 {
     return gen_topic_build(GEN_TOPIC_CLIP, device_id, out, cap);
+}
+
+/** gen_topic_build fixed to GEN_TOPIC_ENROL.
+ *  @ctx any | non-blocking | caller owns out
+ */
+static inline bool gen_topic_enrol(const char *device_id, char *out, size_t cap)
+{
+    return gen_topic_build(GEN_TOPIC_ENROL, device_id, out, cap);
 }
 
 #ifdef __cplusplus

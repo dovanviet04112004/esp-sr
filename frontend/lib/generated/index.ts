@@ -12,6 +12,7 @@ export * from "./clip_ask";
 export * from "./command_set";
 export * from "./detections";
 export * from "./device_cmd";
+export * from "./enrol_text";
 export * from "./entry";
 export * from "./event";
 export * from "./features";

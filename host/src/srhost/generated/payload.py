@@ -163,6 +163,12 @@ class DeviceCmd(TypedDict):
     navLogS: NotRequired[int]
     activityId: NotRequired[str]
 
+
+
+class EnrolText(TypedDict):
+    version: int
+    passages: list[str]
+
 EntryEnd = Literal['DONE', 'STOPPED', 'TIMEOUT']
 
 
@@ -1101,6 +1107,20 @@ SCHEMAS: dict[str, dict] = {
                {'if': {'properties': {'op': {'const': 'WIFI_FORGET'}}}, 'then': {'required': ['ssid']}},
                {'if': {'properties': {'op': {'const': 'NAV_LOG'}}}, 'then': {'required': ['navLogS']}},
                {'if': {'properties': {'op': {'const': 'START_ACTIVITY'}}}, 'then': {'required': ['activityId']}}]},
+    'enrol_text': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
+     '$id': 'sr/enrol_text',
+     'title': 'enrol_text',
+     'description': "The passages a person reads on the board's page to enrol their voice (KEHOACH 10.18), in "
+                    'order; version is the Unix second they were last edited. Retained; a board with a card keeps '
+                    "the message whole as the page's GET /api/enrol.",
+     'type': 'object',
+     'additionalProperties': False,
+     'required': ['version', 'passages'],
+     'properties': {'version': {'type': 'integer', 'minimum': 1, 'maximum': 4294967295},
+                    'passages': {'type': 'array',
+                                 'minItems': 1,
+                                 'maxItems': 3,
+                                 'items': {'type': 'string', 'minLength': 1, 'maxLength': 400}}}},
     'entry': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/entry',
      'title': 'entry',

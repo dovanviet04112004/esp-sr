@@ -12,6 +12,7 @@ export * from "./clip_ask.js";
 export * from "./command_set.js";
 export * from "./detections.js";
 export * from "./device_cmd.js";
+export * from "./enrol_text.js";
 export * from "./entry.js";
 export * from "./event.js";
 export * from "./features.js";

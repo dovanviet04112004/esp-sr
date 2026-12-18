@@ -34,3 +34,4 @@ topics:
   - {id: activities, path: "sr/{deviceId}/down/activities", direction: down, qos: 1, retain: true, schema: activity_set}
   - {id: clip_ask, path: "sr/{deviceId}/up/clip_ask", direction: up, qos: 1, retain: false, schema: clip_ask}
   - {id: clip, path: "sr/{deviceId}/down/clip", direction: down, qos: 1, retain: false, schema: binary}
+  - {id: enrol, path: "sr/{deviceId}/down/enrol", direction: down, qos: 1, retain: true, schema: enrol_text}

@@ -2292,14 +2292,19 @@ def enrol_values(speaker: dict) -> dict:
         raise SystemExit(f"enrol/vi.json: passage_seconds is 1 to {TAKE_SECONDS_MAX}")
     if not 1 <= speaker["enrol_commands"] <= ENROL_PARTS_MAX:
         raise SystemExit(f"speaker.yaml: enrol_commands is 1 to {ENROL_PARTS_MAX} to fit an enrolment's parts")
-    return {"passages": passages, "seconds": seconds, "commands": speaker["enrol_commands"]}
+    if not re.fullmatch(r"[A-Z0-9_]{1,8}\.[A-Z0-9]{1,3}", doc["card_file"]):
+        raise SystemExit("enrol/vi.json: card_file is an 8.3 name in capitals, as the card's FAT keeps it")
+    return {
+        "passages": passages,
+        "seconds": seconds,
+        "commands": speaker["enrol_commands"],
+        "card_file": doc["card_file"],
+    }
 
 
 def gen_enrol_h(e: dict) -> str:
     out = [banner("contracts/enrol/vi.json", "//"), "#pragma once\n"]
-    out.append(f"#define GEN_ENROL_PASSAGE_SECONDS {e['seconds']}")
-    out.append(f"#define GEN_ENROL_PASSAGE_COUNT {len(e['passages'])}")
-    out.append("#define GEN_ENROL_PASSAGES {" + ", ".join(c_str(text) for text in e["passages"]) + "}")
+    out.append(f'#define GEN_ENROL_CARD_FILE "{e["card_file"]}"')
     return "\n".join(out) + "\n"
 
 

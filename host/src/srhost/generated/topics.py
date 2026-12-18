@@ -53,6 +53,7 @@ TOPICS = (
     Topic("activities", "sr/{deviceId}/down/activities", "down", 1, True, "activity_set", False),
     Topic("clip_ask", "sr/{deviceId}/up/clip_ask", "up", 1, False, "clip_ask", False),
     Topic("clip", "sr/{deviceId}/down/clip", "down", 1, False, "binary", False),
+    Topic("enrol", "sr/{deviceId}/down/enrol", "down", 1, True, "enrol_text", False),
 )
 BY_ID = {t.id: t for t in TOPICS}
 
