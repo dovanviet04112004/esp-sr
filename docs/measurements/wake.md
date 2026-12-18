@@ -1638,6 +1638,8 @@ Mạng float theo ngưỡng, để chọn mức đặt trên board:
 | Bước chân, nước, hơi thở, gõ cửa, cười | 9, 9, 7, 7, 6 | 1, 1, 0, 0, 0 |
 | Cọ xát (một bản ghi, `_Gc4FE8H9h4`) | 8 | 6 |
 
+- Board B nhận ảnh `img-3514b2d6` qua OTA lúc 00:44 ngày 18/12, board C ảnh `img-e4c72941` lúc 07:58 (44 s từ lúc mời), cả hai giữ `kws/wake_th` 800.
+  Từ 00:44 tới 07:26 board B, để trong phòng chủ repo, không thức lần nào; lượt 1 trong cùng phòng thức 7 lần từ 22:00 tới 00:43 🔬.
 - Hàng này vào khoá ngày 18/12 thay lượt 1. Ảnh gợi ý 735; mức 800 chủ repo đã chọn vẫn hợp: hạ xuống 700 thêm 1–4 điểm bắt được, đổi lấy hơn một
   lần nhầm mỗi giờ.
 
