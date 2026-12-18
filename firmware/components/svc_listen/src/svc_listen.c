@@ -79,6 +79,8 @@ typedef struct {
     uint8_t enrolled;                     // of GEN_SPEAKER_ENROL_COMMANDS
     int64_t enrol_window_us;              // svc_listen_config_t's enrol_window_s
     int64_t enrol_until_us;               // when an unfinished enrolment ends
+    char ended[APP_SPEAKER_ID_BYTES];     // the last enrolment over, for the page
+    bool ended_whole;                     // it made a voiceprint
     uint8_t n_prints;                     // voiceprints of the loaded speaker entry, rows of prints
     uint8_t print_slot[APP_SPEAKERS_MAX]; // slot of each row, rising
     float means[APP_SPEAKERS_MAX];        // each row's over the cohort
@@ -1287,6 +1289,8 @@ static esp_err_t enrol(svc_listen_decision_t *out)
     ai_engine_speaker_voiceprint(k->enrol_units, k->enrolled, print);
     ai_engine_speaker_norm(print, &k->means[row], &k->stds[row]);
     k->roster->slot[slot].model_id = ai_engine_speaker_model_id();
+    strlcpy(k->ended, k->roster->slot[slot].id, sizeof(k->ended));
+    k->ended_whole = true;
     k->enrolling = NO_SLOT;
     k->enrolled = 0;
     divert();
@@ -1414,6 +1418,8 @@ static esp_err_t drop_speaker(uint8_t slot)
     const esp_err_t err = sys_storage_erase(STORAGE_NS_SPEAKER, key);
     drop_print(slot);
     if (k->enrolling == slot) {
+        strlcpy(k->ended, k->roster->slot[slot].id, sizeof(k->ended));
+        k->ended_whole = false;
         k->enrolling = NO_SLOT;
         k->enrolled = 0;
     }
@@ -1494,10 +1500,17 @@ static void end_enrolment(const char *how)
     speaker_t *k = &s.spk;
     ESP_LOGI(TAG, "enrolment of %s %s after %u of %d commands", k->roster->slot[k->enrolling].id, how,
              (unsigned)k->enrolled, GEN_SPEAKER_ENROL_COMMANDS);
+    strlcpy(k->ended, k->roster->slot[k->enrolling].id, sizeof(k->ended));
+    k->ended_whole = false;
     k->enrolling = NO_SLOT;
     k->enrolled = 0;
     k->serial++;
     divert();
+}
+
+bool svc_listen_enrolling(void)
+{
+    return atomic_load(&s_enrolling);
 }
 
 esp_err_t svc_listen_speaker_enrol_cancel(void)
@@ -1537,5 +1550,7 @@ esp_err_t svc_listen_speaker_state(app_speaker_state_t *out)
         strlcpy(out->enrolling, k->roster->slot[k->enrolling].id, sizeof(out->enrolling));
         out->enrol_count = k->enrolled;
     }
+    strlcpy(out->ended, k->ended, sizeof(out->ended));
+    out->ended_whole = k->ended_whole;
     return ESP_OK;
 }

@@ -172,6 +172,11 @@ esp_err_t svc_listen_speaker_set(const app_speaker_set_t *set);
  */
 esp_err_t svc_listen_speaker_enrol(const char *id);
 
+/** Whether an enrolment runs, so that a take's hops reach the listener too (KEHOACH 10.18).
+ *  @ctx nhan_task | non-blocking, one atomic load
+ */
+bool svc_listen_enrolling(void);
+
 /** End the enrolment under way, if any; every voiceprint stays as it is (KEHOACH 3.17).
  *  @ctx xac_task | non-blocking
  *  @ret ESP_OK, also with none under way | ESP_ERR_NOT_SUPPORTED no speaker

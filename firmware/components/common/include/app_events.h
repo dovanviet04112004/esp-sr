@@ -233,6 +233,8 @@ typedef struct {
     bool enrolled[APP_SPEAKERS_MAX];          // a voiceprint of the loaded speaker entry
     char enrolling[APP_SPEAKER_ID_BYTES];     // "" without an enrolment
     uint8_t enrol_count;                      // its commands so far
+    char ended[APP_SPEAKER_ID_BYTES];         // the last enrolment over, "" until one ends
+    bool ended_whole;                         // it ended with a voiceprint
 } app_speaker_state_t;
 
 #ifdef __cplusplus
