@@ -92,6 +92,8 @@ export interface CaptureRow {
   noteComing: boolean;
   noteMs: number;
   noteText: string | null;
+  /** Who spoke the note (KEHOACH 10.18): code null is nobody near enough; null itself is not scored yet. */
+  noteSpeaker: { code: string | null; name: string | null; score: number | null } | null;
   /** The capture that holds the note: itself, or the one that took it for the same entry. */
   noteId: string;
   width: number | null;

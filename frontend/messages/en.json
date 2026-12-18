@@ -1565,6 +1565,8 @@
     "boxesTitle": "Detected objects",
     "boxesNone": "Detection found nothing in this picture.",
     "detectNotRunLong": "The board did not run detection for this capture.",
+    "noteSpeaker": "Speaker: {name}",
+    "noteSpeakerUnknown": "Speaker: unknown",
     "noteListen": "Play the voice note",
     "noteDropped": "{count, number} stretches of sound dropped while recording: the card was slow",
     "factsTitle": "Details",
@@ -1806,7 +1808,26 @@
     "acceptedShort": "{count, number} accepted",
     "recorded": "{count, number} recorded"
   },
+  "passages": {
+    "title": "Voice enrolment passages",
+    "edit": "Edit",
+    "lead": "People read these at the last step of voice enrolment on the board's page; the server's voiceprint comes from them. Edited here, every board gets the new ones on its card, no firmware to flash.",
+    "editTitle": "Edit the enrolment passages",
+    "editLead": "Each is read within one 30 s take. An empty one is dropped; one kept word for word keeps its samples.",
+    "passage": "Passage {at}",
+    "chars": "{count}/{max} characters",
+    "save": "Save and send to boards",
+    "saved": "Saved; the boards are getting the new passages"
+  },
   "speakers": {
+    "voiceTitle": "Voice and boards",
+    "voiceprint": "Server voiceprint",
+    "voiceprintLine": "Yes, from {seconds} s read, on {day}",
+    "voiceprintOld": "Only an old extractor's: being made again",
+    "voiceprintNone": "None yet: no passage read on the board's page",
+    "formerCode": "Code before leaving a board",
+    "boardLeft": "Stopped using the board on {day}",
+    "boardSince": "Using it since {day}",
     "title": "Recorders",
     "lead": "The people board owners added in the Settings of their boards' pages, their voice and their consent.",
     "speaker": "Recorder",
@@ -2285,6 +2306,12 @@
     "aboutLocked": "Wrong password many times in a row for {login}"
   },
   "boardWork": {
+    "voiceChip": "Voice on the board",
+    "voiceChipNone": "No voice on the board",
+    "voiceServer": "Voice on the server",
+    "voiceServerNone": "No voice on the server",
+    "leftTitle": "Stopped using the board ({count})",
+    "leftAt": "since {at}",
     "takenOff": "Took {name} off the board",
     "progress": "{done}/{total} recordings",
     "speakerTitle": "On boards",

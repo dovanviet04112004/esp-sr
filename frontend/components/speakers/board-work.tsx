@@ -29,11 +29,23 @@ export interface Recorder {
   total: number;
   nextStyle: SampleStyle | null;
   addedAt: string;
+  /** The board holds the person's chip voiceprint, as its speaker list says; null before the board reports one. */
+  chip: boolean | null;
+  /** The server holds their voiceprint for the extractor it runs (KEHOACH 10.18). */
+  voiceprint: boolean;
+}
+
+/** A person who stopped using the board; the server keeps them and their voice (KEHOACH 10.18). */
+export interface LeftRecorder {
+  speaker: WorkSpeaker;
+  addedAt: string;
+  removedAt: string;
 }
 
 export interface BoardRecorders {
   work: WorkRow | null;
   people: Recorder[];
+  left: LeftRecorder[];
 }
 
 export function useRecorders(deviceId: string) {
@@ -241,6 +253,14 @@ export function BoardRecordersCard({ deviceId, board, staff, owned }: { deviceId
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
+                      <span className="text-sm text-kumo-subtle">
+                        {[
+                          one.chip === null ? null : one.chip ? t("voiceChip") : t("voiceChipNone"),
+                          one.voiceprint ? t("voiceServer") : t("voiceServerNone"),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
                     </span>
                     {one.consent !== "VALID" ? <StatePill tone="bad">{t("consentMissing")}</StatePill> : null}
                     {staff ? (
@@ -263,6 +283,27 @@ export function BoardRecordersCard({ deviceId, board, staff, owned }: { deviceId
               })}
             </ul>
           )}
+          {held.data.left.length > 0 ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer py-1 text-kumo-subtle">{t("leftTitle", { count: held.data.left.length })}</summary>
+              <ul className="m-0 flex list-none flex-col p-0">
+                {held.data.left.map((one) => (
+                  <li key={one.speaker.id} className="flex items-center justify-between gap-3 border-b border-kumo-hairline py-2 last:border-0">
+                    {staff ? (
+                      <Link href={`/speakers/${one.speaker.id}`} className="truncate text-kumo-link hover:underline">
+                        {words.speaker(one.speaker)}
+                      </Link>
+                    ) : (
+                      <span className="truncate">{words.speaker(one.speaker)}</span>
+                    )}
+                    <span className="shrink-0 text-kumo-subtle tabular-nums">
+                      {t("leftAt", { at: format.dateTime(new Date(one.removedAt), { dateStyle: "short" }) })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
         </>
       )}
       {owned ? <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("boardHint")}</p> : null}

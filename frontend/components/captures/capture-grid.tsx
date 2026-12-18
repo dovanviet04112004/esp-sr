@@ -101,6 +101,7 @@ function CaptureTile({
             <ClassLine row={row} />
           </span>
           {row.noteText?.trim() ? <span className="line-clamp-2 text-sm text-pretty">{row.noteText.trim()}</span> : null}
+          {row.noteSpeaker?.code ? <span className="truncate text-sm text-kumo-subtle">{row.noteSpeaker.name ?? row.noteSpeaker.code}</span> : null}
         </span>
       </Link>
     </li>

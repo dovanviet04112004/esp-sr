@@ -70,6 +70,40 @@ export function ConsentList({ speaker, onChanged }: { speaker: SpeakerDetail; on
   );
 }
 
+/** The person's voice on the server and the boards they use (KEHOACH 10.18): the voiceprint of the extractor running,
+ *  from how many seconds read; each board with when they joined, and since when they left one. */
+function SpeakerVoice({ speaker }: { speaker: SpeakerDetail }) {
+  const t = useTranslations("speakers");
+  const format = useFormatter();
+  const current = speaker.voiceprints.find((one) => one.current);
+  const day = (at: string) => format.dateTime(new Date(at), "medium");
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="font-medium">{t("voiceTitle")}</span>
+      <Facts
+        rows={[
+          [
+            t("voiceprint"),
+            current
+              ? t("voiceprintLine", { seconds: Math.round(current.speechMs / 1000), day: day(current.createdAt) })
+              : speaker.voiceprints.length > 0
+                ? t("voiceprintOld")
+                : t("voiceprintNone"),
+          ],
+          ...(speaker.formerCode ? [[t("formerCode"), speaker.formerCode] as [string, string]] : []),
+          ...speaker.boards.map(
+            (one) =>
+              [
+                one.name ?? one.deviceId,
+                one.removedAt ? t("boardLeft", { day: day(one.removedAt) }) : t("boardSince", { day: day(one.addedAt) }),
+              ] as [string, string],
+          ),
+        ]}
+      />
+    </div>
+  );
+}
+
 /** A recorder opened in place over a Thu mẫu page (KEHOACH 10.12): who they are, their boards, samples and consents, and
  *  the same actions as their own page, without leaving the list. */
 export function SpeakerDialog({ id, onClose }: { id: string; onClose: () => void }) {
@@ -121,6 +155,7 @@ export function SpeakerDialog({ id, onClose }: { id: string; onClose: () => void
                     [t("added"), format.dateTime(new Date(held.createdAt), "medium")],
                   ]}
                 />
+                {!erased ? <SpeakerVoice speaker={held} /> : null}
                 {!erased ? <SpeakerBoardWork speakerId={held.id} /> : null}
                 <div className="flex flex-col gap-2">
                   <span className="font-medium">{t("consentsTitle")}</span>

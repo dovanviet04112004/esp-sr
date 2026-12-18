@@ -1,7 +1,7 @@
 "use client";
 
 import { KumoPortalProvider, LayerDialog, Switch } from "@cloudflare/kumo";
-import { ArrowsOutIcon, ScanIcon } from "@phosphor-icons/react";
+import { ArrowsOutIcon, ScanIcon, UserIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
@@ -58,7 +58,23 @@ export function groupsOf(boxes: CaptureRow["boxes"]): ClassGroup[] {
   return [...groups.values()].sort((left, right) => right.best - left.best);
 }
 
-type Noted = Pick<CaptureRow, "id" | "boot" | "captureSeq" | "takenAt" | "noteLink" | "noteComing" | "noteMs" | "noteText" | "noteId"> & { transcript?: CaptureDetail["transcript"] };
+type Noted = Pick<CaptureRow, "id" | "boot" | "captureSeq" | "takenAt" | "noteLink" | "noteComing" | "noteMs" | "noteText" | "noteSpeaker" | "noteId"> & {
+  transcript?: CaptureDetail["transcript"];
+};
+
+/** Who spoke a note, as the server names them among its board's people (KEHOACH 10.18); nothing until it is scored. */
+export function NoteSpeakerLine({ speaker }: { speaker: CaptureRow["noteSpeaker"] }) {
+  const t = useTranslations("captures");
+  if (!speaker) {
+    return null;
+  }
+  return (
+    <p className="m-0 flex items-center gap-1.5 text-sm">
+      <UserIcon size={16} className="shrink-0 text-kumo-subtle" />
+      {speaker.code ? t("noteSpeaker", { name: speaker.name ?? speaker.code }) : <span className="text-kumo-subtle">{t("noteSpeakerUnknown")}</span>}
+    </p>
+  );
+}
 
 /** What a note's files are called: when it was said, or its name on the board's card when the board knew no time. */
 function fileNameOf(capture: Noted): string {
@@ -169,7 +185,9 @@ export function NoteBlock({ capture }: { capture: Noted }) {
   const { transcript } = capture;
   if (transcript?.segments.length) {
     return (
-      <CueList
+      <>
+        <NoteSpeakerLine speaker={capture.noteSpeaker} />
+        <CueList
         note={player(`source_${transcript.source}`)}
         action={
           user && user.role !== "USER" ? (
@@ -180,14 +198,20 @@ export function NoteBlock({ capture }: { capture: Noted }) {
             />
           ) : null
         }
-      />
+        />
+      </>
     );
   }
   const text = capture.noteText?.trim();
-  return text && !transcript ? (
-    <p className="m-0 max-h-60 overflow-y-auto rounded-lg bg-kumo-tint px-3 py-2 leading-relaxed text-pretty">{text}</p>
-  ) : (
-    <p className="m-0 text-sm text-kumo-subtle">{capture.noteComing ? t("noteComing") : transcript ? t("noteTextNone") : t("noteTextPending")}</p>
+  return (
+    <>
+      <NoteSpeakerLine speaker={capture.noteSpeaker} />
+      {text && !transcript ? (
+        <p className="m-0 max-h-60 overflow-y-auto rounded-lg bg-kumo-tint px-3 py-2 leading-relaxed text-pretty">{text}</p>
+      ) : (
+        <p className="m-0 text-sm text-kumo-subtle">{capture.noteComing ? t("noteComing") : transcript ? t("noteTextNone") : t("noteTextPending")}</p>
+      )}
+    </>
   );
 }
 

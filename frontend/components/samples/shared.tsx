@@ -103,6 +103,12 @@ export interface SpeakerDetail extends SpeakerRow {
   review: number;
   rejected: number;
   createdAt: string;
+  /** The server's voiceprints of the person, one per extractor; current is the one the speaker service runs (KEHOACH 10.18). */
+  voiceprints: { model: string; speechMs: number; createdAt: string; current: boolean }[];
+  /** The boards the person is or was one of the people of; removedAt says since when they left one. */
+  boards: { deviceId: string; name: string | null; addedAt: string; removedAt: string | null }[];
+  /** Their code before they left a board and were added back as a new person. */
+  formerCode: string | null;
 }
 
 /** What a sample's downloads are called: whose voice, then the sample. */

@@ -1565,6 +1565,8 @@
     "boxesTitle": "Vật nhận diện",
     "boxesNone": "Nhận diện không thấy vật nào trong ảnh này.",
     "detectNotRunLong": "Board không chạy nhận diện cho lần chụp này.",
+    "noteSpeaker": "Người nói: {name}",
+    "noteSpeakerUnknown": "Người nói: Không rõ",
     "noteListen": "Nghe lời ghi chú",
     "noteDropped": "{count, number} đoạn tiếng bị bỏ lúc ghi vì thẻ chậm",
     "factsTitle": "Thông tin",
@@ -1806,7 +1808,26 @@
     "acceptedShort": "{count, number} đạt",
     "recorded": "đã thu {count, number}"
   },
+  "passages": {
+    "title": "Đoạn văn đăng ký giọng",
+    "edit": "Sửa",
+    "lead": "Người dùng đọc ba đoạn này ở bước cuối khi đăng ký giọng trên trang board; máy chủ lấy dấu giọng từ đó để biết ai nói mỗi lời ghi chú. Sửa ở đây là mọi board nhận đoạn mới vào thẻ, không cần nạp firmware.",
+    "editTitle": "Sửa đoạn văn đăng ký giọng",
+    "editLead": "Mỗi đoạn đọc xong trong một lần thu 30 giây. Đoạn để trống thì bỏ; đoạn giữ nguyên chữ giữ mẫu đã thu.",
+    "passage": "Đoạn {at}",
+    "chars": "{count}/{max} ký tự",
+    "save": "Lưu và gửi xuống board",
+    "saved": "Đã lưu, các board đang nhận đoạn mới"
+  },
   "speakers": {
+    "voiceTitle": "Giọng và board",
+    "voiceprint": "Dấu giọng máy chủ",
+    "voiceprintLine": "Có, từ {seconds} giây đọc, ngày {day}",
+    "voiceprintOld": "Chỉ có của bộ trích cũ: đang tính lại",
+    "voiceprintNone": "Chưa có: người này chưa đọc đoạn văn ở trang board",
+    "formerCode": "Mã trước khi rời board",
+    "boardLeft": "Đã thôi dùng board từ {day}",
+    "boardSince": "Đang dùng từ {day}",
     "title": "Người thu",
     "lead": "Người dùng các board do chủ board thêm ở Cài đặt của trang board, giọng và phiếu đồng ý của họ.",
     "speaker": "Người thu",
@@ -2285,6 +2306,12 @@
     "aboutLocked": "Sai mật khẩu nhiều lần liền với {login}"
   },
   "boardWork": {
+    "voiceChip": "Board có giọng",
+    "voiceChipNone": "Board chưa có giọng",
+    "voiceServer": "Máy chủ có giọng",
+    "voiceServerNone": "Máy chủ chưa có giọng",
+    "leftTitle": "Đã thôi dùng board ({count})",
+    "leftAt": "thôi từ {at}",
     "takenOff": "Đã gỡ {name} khỏi board",
     "progress": "{done}/{total} lần thu",
     "speakerTitle": "Thu trên board",

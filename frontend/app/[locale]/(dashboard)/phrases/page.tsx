@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useState } from "react";
 
 import { RecordingHead } from "@/components/nav/section-head";
+import { PassagesCard } from "@/components/samples/passages";
 import { PhraseDialog, type PhraseTask } from "@/components/samples/phrase-dialog";
 import { handPhrases } from "@/components/samples/phrase-picker";
 import { PHRASE_KEYS, type PhraseCounts, type PhraseRow } from "@/components/samples/shared";
@@ -250,6 +251,7 @@ function Phrases() {
       <RecordingHead lead={t("lead")} />
       <div className="flex flex-col gap-8">
         <WakeWords onTask={setTask} />
+        <PassagesCard />
         <Commands />
       </div>
       {task ? <PhraseDialog task={task} onClose={() => setTask(null)} /> : null}
@@ -257,8 +259,8 @@ function Phrases() {
   );
 }
 
-/** Câu cần thu: the wake words and their look-alikes, kept here by hand, and under them every command of the sets, which
- *  come and go with the sets (KEHOACH 10.7, 10.12). */
+/** Câu cần thu: the wake words and their look-alikes, kept here by hand, the passages read to enrol a voice, and every
+ *  command of the sets, which come and go with the sets (KEHOACH 10.7, 10.12, 10.18). */
 export default function PhrasesPage() {
   return (
     <Suspense>
