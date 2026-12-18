@@ -36,6 +36,10 @@ asr_service:                       # the web's asr service (KEHOACH 10.8): owner
     run: 20261215_a203faf-dirty_6bbeaa
     meta_sha256: 3242a6ddae54fafe229ba6cde6ae68442a05219f5dfcd2a4a1d171ec6fbb9bd5  # of its service/meta.json
   fillers: [ừ, ừm, à, ờ, ạ, ơ, ồ, hử, hừm]  # a line of these alone is what the model hears in silence
+speaker_service:                   # the web's speaker service (KEHOACH 10.18): who spoke a journal note; owner's pick for now, 18/12
+  extractor: redimnet_m            # of configs/scenes/speaker.yaml; make speaker-onnx writes it as ONNX
+  min_cosine: 0.9999               # every probe window's ONNX embedding against torch, or nothing is written
+  threads: 4                       # 1.2 s for 30 s of speech on 4 threads (measurements/speaker.md 8.2)
 align:                             # word times by forced alignment (KEHOACH 3.11), in Docker as the aligner needs Kaldi
   image: mmcauliffe/montreal-forced-aligner:v3.4.2
   acoustic: vietnamese_mfa         # CC BY 4.0; learned on Common Voice 17, VIVOS and GlobalPhone

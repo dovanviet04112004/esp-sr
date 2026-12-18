@@ -1,13 +1,15 @@
 [project]
 name = "spk-ref-redimnet"
 version = "0.1.0"
-description = "ReDimNet of IDRnD (code MIT) behind run.py: speaker embeddings of 16 kHz windows, on the GPU when present"
+description = "ReDimNet of IDRnD (code MIT) behind run.py: speaker embeddings of 16 kHz windows, on the GPU when present; export.py writes it as ONNX for the asr service"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "torch==2.14.0",
     "torchaudio==2.11.0",
     "numpy==2.5.3",
     "scipy==1.18.1",
+    "onnxruntime==1.30.0",
+    "onnx==1.23.2",
 ]
 
 [tool.uv]

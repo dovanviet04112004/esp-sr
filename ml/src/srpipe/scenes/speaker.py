@@ -2,7 +2,8 @@
 windows through board B, the command split's test speakers through the board simulation near 1 m and 3 m with no
 noise source, and whole VIVOS test utterances with no board. The owner's model is the mean of k enrolment windows.
 Figures: EER, and the owner's windows kept where at most rule.impostors_passing of the impostors' pass, in all and
-on those the locked command run accepts as the command said. Run: python -m srpipe.scenes.speaker [--workers N]"""
+on those the locked command run accepts as the command said. Run: python -m srpipe.scenes.speaker [--workers N];
+--onnx writes the speaker service's extractor as ONNX instead (KEHOACH 10.18)."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import multiprocessing
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from itertools import pairwise
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
@@ -31,6 +33,7 @@ from srpipe.tasks import command
 from srpipe.tasks.command import eval as gate
 
 CONFIG = CONFIGS / "scenes" / "speaker.yaml"
+TTS_CONFIG = CONFIGS / "common" / "tts.yaml"
 HOP = grid.HOP_SAMPLES
 SESSION_STREAM = 1  # the impostors' sessions: speakers' utterances and rooms
 ENROL_STREAM = 2  # the owner's enrolment sets
@@ -425,11 +428,68 @@ def survey(cfg: dict, paths: dict, workers: int) -> tuple[dict, list[Window]]:
     return results, board_windows
 
 
+def onnx_probe(language: list[Window]) -> list[np.ndarray]:
+    """Per speaker of the baseline corpus: one utterance, and all of theirs joined, cut at 12 s and at 30 s, the
+    longest a note or a passage runs."""
+    by_speaker: dict[str, list[np.ndarray]] = defaultdict(list)
+    for w in language:
+        by_speaker[w.spk].append(w.samples)
+    out = []
+    for clips in by_speaker.values():
+        joined = np.concatenate(clips)
+        out += [clips[0], joined[: 12 * grid.SAMPLE_RATE_HZ], joined[: 30 * grid.SAMPLE_RATE_HZ]]
+    return out
+
+
+def export_onnx(cfg: dict, paths: dict) -> Path:
+    """The extractor tts.yaml's speaker_service names, as ONNX under cache/spk_ref/<name>/onnx/ by export.py of its uv
+    project, which writes nothing unless every probe window's embedding matches torch to min_cosine."""
+    pin = load_yaml(TTS_CONFIG)["speaker_service"]
+    name = pin["extractor"]
+    spec = cfg["extractors"][name]
+    folder = refs.speaker_files(name, spec, paths["cache"])
+    windows = onnx_probe(language_windows(cfg, paths))
+    work = paths["cache"] / "spk_ref" / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    listing, out = work / f"{name}_onnx_windows.npz", folder / "onnx"
+    np.savez(listing, audio=np.concatenate(windows), bounds=np.cumsum([0, *(len(w) for w in windows)]))
+    project = spec.get("project", name)
+    args = [str(folder), str(listing), str(out), *spec.get("args", []), str(pin["min_cosine"])]
+    refs.run(project, *args, projects=refs.SPEAKER_PROJECTS, script="export.py")
+    return out
+
+
+def service_speaker(tts: dict, cache: Path) -> tuple[Path, str, int]:
+    """The speaker service's extractor of tts['speaker_service'] (KEHOACH 10.18): the folder make speaker-onnx wrote,
+    the model name its embeddings carry (extractor and checkpoint sha256 prefix), and its threads.
+
+    Raises:
+        FileNotFoundError, ValueError: no export yet, or one of another checkpoint or under min_cosine.
+    """
+    pin = tts["speaker_service"]
+    name = pin["extractor"]
+    spec = load_yaml(CONFIG)["extractors"][name]
+    checkpoint = spec["args"][0]
+    folder = cache / "spk_ref" / name / "onnx"
+    meta_path = folder / "meta.json"
+    if not meta_path.exists():
+        raise FileNotFoundError(f"no {meta_path}: make speaker-onnx")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if meta["checkpoint_sha256"] != spec["files"][checkpoint]["sha256"] or meta["min_cosine"] < pin["min_cosine"]:
+        raise ValueError(f"{meta_path} is not of the pinned {checkpoint}, or under min_cosine: make speaker-onnx")
+    return folder, f"{name}@{meta['checkpoint_sha256'][:8]}", int(pin["threads"])
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--workers", type=int, default=8, help="processes simulating the impostors' sessions")
+    parser.add_argument("--onnx", action="store_true", help="write the speaker service's extractor as ONNX and stop")
     args = parser.parse_args(argv)
     cfg, paths = load_yaml(CONFIG), data_paths()
+    if args.onnx:
+        export_onnx(cfg, paths)
+        print(service_speaker(load_yaml(TTS_CONFIG), paths["cache"])[1])
+        return 0
     results, windows = survey(cfg, paths, args.workers)
     out = paths["cache"] / "spk_ref" / "work" / "survey.yaml"
     out.write_text(yaml.safe_dump(results, sort_keys=False), encoding="utf-8")

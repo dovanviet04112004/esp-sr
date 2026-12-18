@@ -49,12 +49,12 @@ def weights(name: str, spec: dict, cache: Path) -> Path:
     return fetch(spec, cache / "afe_ref" / name / Path(urllib.parse.urlsplit(spec["url"]).path).name)
 
 
-def run(name: str, *args: str, projects: Path = PROJECTS) -> None:
-    """<projects>/<name>/run.py in that project's environment, not srpipe's."""
+def run(name: str, *args: str, projects: Path = PROJECTS, script: str = "run.py") -> None:
+    """<projects>/<name>/<script> in that project's environment, not srpipe's."""
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
     project = projects / name
     subprocess.run(
-        ["uv", "run", "--project", str(project), "python", str(project / "run.py"), *args], env=env, check=True
+        ["uv", "run", "--project", str(project), "python", str(project / script), *args], env=env, check=True
     )
 
 
