@@ -737,3 +737,27 @@ Một người, ở ngưỡng của điều kiện yên tĩnh, theo độ ồn:
 - **Thước của thang trên đường chip:** EER 2,99%; giữ 98,2% lệnh được nhận ở 1% người lạ lọt, 99,4% ở 5%; đúng như
   hàng kl ở §7.
 - **Mẫu giọng của b0 không dùng được:** `model_id` đổi, nên mỗi người đăng ký lại sau khi nạp.
+
+## 8. Đường máy chủ cho lời ghi chú: ReDimNet M bản ONNX (E16-T77, KẾ HOẠCH §10.18)
+
+### 8.1 Bản ONNX khớp torch
+
+`ml/spk_ref/redimnet/export.py`, 18/12, trên máy tính (i7-12700H, CPU). Khâu đặc trưng mel của torchaudio dùng STFT số phức,
+ONNX không giữ được, nên được viết lại thành DFT thực bằng conv1d trước khi xuất; phần mạng xuất nguyên. Opset 17.
+
+| Vật liệu | Kết quả |
+|---|---|
+| 24 đoạn của 8 người VIVOS `test`: một câu, 12 câu nối cắt ở 12 s và ở 30 s; dài 2,4–30 s | cosine giữa embedding ONNX Runtime và torch gốc thấp nhất 0,9999999 |
+
+### 8.2 Tốc độ trên CPU
+
+ONNX Runtime 1.30.0, máy tính trên (WSL, 20 luồng), một đoạn mỗi lần, trung vị của 5 lần sau một lần chạy ấm:
+
+| Độ dài tiếng | 4 luồng | 2 luồng |
+|---|---|---|
+| 3 s | 110 ms | 150 ms |
+| 10 s | 335 ms | 543 ms |
+| 30 s | 1 205 ms | 1 811 ms |
+
+Một lời ghi chú dài nhất (30 s) thêm chừng 1,2–1,8 s cạnh phần nghe của `asr`, chạy song song với nó. Máy chủ của công ty chưa
+đo 🔬.
