@@ -2889,8 +2889,9 @@ Board B không có camera nên không chạy `detect` trong sản phẩm; phép 
   của sáu tensor ra và các khung kỳ vọng do `tasks/detect/probe.py` dựng: ESP-PPQ mô phỏng đồ thị int8 trên letterbox
   của chip, `postproc/decode.py` ★ chép đúng `decode.c`. Ảnh có sha256 sai thì `load` từ chối.
 
-**Chạy trên board.** `nhin_task` của `svc_vision` (§3.19) ở nhân 0, ưu tiên 1, dưới mọi task tiếng nói. Riêng lượt
-`ai_engine_detect_run` và lúc gửi khung, nó lên ưu tiên 11, trên `nhan_task` (chủ repo 04/11). Dưới chuỗi nghe một ảnh mất ~3,4 s vì
+**Chạy trên board.** `nhin_task` của `svc_vision` (§3.19) ở nhân 0, ưu tiên 1, dưới mọi task tiếng nói. Từ lúc giải JPEG tới
+lúc chấm xong, gồm lượt `ai_engine_detect_run` và lúc gửi khung, nó lên ưu tiên 11, trên `nhan_task` (chủ repo 04/11): người dùng
+chờ cả chặng ấy, và giải JPEG ở ưu tiên 1 thì `nhan_task` kéo ảnh ngoài lượt nhật ký từ ~2,6 lên ~6 s (`board_c.md` §10.1). Dưới chuỗi nghe một ảnh mất ~3,4 s vì
 `nhan_task` lấy 1,3 s của nhân 0; trên chuỗi nghe 1,92 s (`measurements/board_c.md` §4.5). Trong lượt ấy chuỗi nghe dừng, khung nằm
 lại ở `q_clean`, sâu 3 s trên board C, rồi đuổi kịp trong ~1,1 s: không mất khung, lệnh nói đúng lúc ấy chậm tới ~3 s. Không chạy ở
 nhân 1: hai đồ thị esp-dl song song trên hai nhân từng làm sai kết quả (ADR-0027, `measurements/latency.md` §33). Tensor trung gian ở
@@ -3630,6 +3631,10 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
   việc, `startedMs` là uptime lúc vào lượt, `step` là hành động thứ mấy, lần thứ mấy, và `end` ở lần chụp đóng lượt. Khoá của lượt là `deviceId`, `boot`,
   `startedMs`. Lượt đóng mà không lần chụp nào mang `end` được (bỏ qua, dừng, hết giờ) thì gửi một bản ghi không ảnh không tiếng; lượt chưa chụp gì thì
   không gửi gì.
+- **Camera thức sẵn lúc đòi ảnh.** Vào Đòi ảnh thì `svc_journal` gửi `WARM` qua `q_vision`: `nhin_task` đánh thức cảm biến, chờ
+  sáng như một lần chụp rồi giữ khung cuối, nên driver không chạy DMA mà cảm biến vẫn tự chỉnh sáng. Lời chụp tới thì bỏ khung cũ và
+  lấy khung kế, không chờ sáng lại: chặng chụp từ 1,9–2,8 s còn một tới hai khung (`board_c.md` §10.1). Rời Đòi ảnh mà không chụp
+  thì `COOL` cho cảm biến nghỉ. Lời chụp tới lúc cảm biến còn đang chờ sáng thì đợi `q_vision` trống, rồi vẫn khỏi chờ sáng lại.
 - **Ghi trước, gửi sau.** Ảnh trong lượt chỉ ghi thẻ, theo khúc 16 KB để câu nói đang phát không hụt; `svc_outbox` gửi khi `nhin_task` rảnh, và một lời
   chụp mới chen được ngay. Không có thẻ thì gửi thẳng như "chụp ảnh".
 - **Nút.** Nút của board (§2.2) bấm ngắn: trong lượt là lời chụp, ngoài lượt là "chụp ảnh". Giữ `button.long_ms`: trong lượt là "dừng lại", ngoài lượt
@@ -5265,7 +5270,7 @@ Handle nằm ở `main/app_wiring.c` (§4.5.3 luật 12). Mỗi dòng ghi rõ **
 | `q_dialog` | Queue depth 8, `app_event_t`, bộ nhớ ở PSRAM | 8 × 108 B | nơi chốt `COMMAND` (`nhan_task`, `xac_task`), timeout 0 | `dieu_task` | không chờ: bỏ, tăng `events_dropped` | `nhan_task` không được đứng chờ: sau lưng nó là đệm `q_clean` đang đầy dần |
 | `q_cmd` | Queue depth 4, `device_cmd_t` (sinh từ `contracts/`, chở cả chữ 512 B của `SPEAK`), bộ nhớ ở PSRAM | 4 × ~600 B | task của esp-mqtt; `httpd` (`svc_web`) với `SET_CONFIG` của trang, timeout 0 | `dieu_task` | không chờ: bỏ, tăng `cmd_dropped` của `net_mqtt`, log; bản ngoài `device_cmd.schema.json` cũng vậy | callback esp-mqtt chỉ **phân tích** rồi bỏ vào đây; chờ ở callback là chặn cả đường MQTT |
 | `q_cmdset` | Queue depth 1, con trỏ tới một trong hai ô bộ lệnh của `net_mqtt` ở PSRAM, cấp lúc boot: bộ đã phân tích, kết quả phân tích, payload nguyên văn | 4 B + 2 × ~43 KB | task của esp-mqtt | `nhan_task` (`app_sets`) | bản mới thay bản chờ: task esp-mqtt rút bản chờ về rồi gửi bản mới; ô `nhan_task` đã nhận giữ nguyên tới lần nhận sau (`FREERTOS.md` 8.10); payload rỗng, tức bản retained bị xoá, không vào hàng | `nhan_task` tự chạy `lang_vi`, đổi bảng lệnh và gọi `ai_engine_command_prepare` **giữa hai câu**: khi không có cửa sổ nào mở hay chờ chấm và không câu nào đang chạy, ở mọi trạng thái; bộ trùng `version` với bộ đang dùng bị bỏ qua |
-| `q_vision` | Queue depth 1, `app_vision_req_t` {`mode`, `seconds`, `sampleId`}, bộ nhớ ở PSRAM | 1 × 44 B | `dieu_task`, `httpd` (`svc_web`) | `nhin_task`, xem bằng `xQueuePeek`, chỉ xoá khi xong ảnh | không chờ: `dieu_task` ra `ERROR VISION_BUSY`, như `q_spk`; trang board nhận `VISION_BUSY` | lệnh ảnh người dùng vừa nói, hay lần Thu của trang board; xếp hàng thì ảnh chụp trễ, sai cảnh, nên yêu cầu nằm trong hàng suốt lần chụp và hàng đầy chính là "đang bận" |
+| `q_vision` | Queue depth 1, `app_vision_req_t` {`mode`, `seconds`, `sampleId`}, bộ nhớ ở PSRAM | 1 × 44 B | `dieu_task`, `httpd` (`svc_web`) | `nhin_task`, xem bằng `xQueuePeek`, chỉ xoá khi xong ảnh | không chờ: `dieu_task` ra `ERROR VISION_BUSY`, như `q_spk`; trang board nhận `VISION_BUSY` | lệnh ảnh người dùng vừa nói, hay lần Thu của trang board; xếp hàng thì ảnh chụp trễ, sai cảnh, nên yêu cầu nằm trong hàng suốt lần chụp và hàng đầy chính là "đang bận". `WARM`, `COOL` của một lượt nhật ký (§3.22) cũng đi hàng này, nằm trong hàng suốt lúc cảm biến chờ sáng |
 | `sb_note` | StreamBuffer ở PSRAM, bản ghi `app_note_hop_t`: `seq`, cờ `vad`, cờ điếc, một hop PCM; cỡ `note.buffer_s` của `vision.yaml`, chỉ có ở board C | 3 s, ~97 KB | `nhan_task`, chỉ khi `APP_BIT_NOTE_ON`, timeout 0 | `ghi_task` | không đủ chỗ cho cả bản ghi thì bỏ hop, tăng `note_dropped`; không bao giờ ghi nửa bản ghi | `nhan_task` không bao giờ chờ thẻ; một lượt ghi thẻ thường dưới 1 s, đệm 3 s đỡ được, lượt hiếm 5 s (`measurements/board_c.md` §4.8) làm lời ghi chú hở vài hop |
 | `q_note` | Queue depth 1, `app_note_req_t` {`seq` của mục, trần bằng hop, có phải mẫu}, bộ nhớ ở PSRAM | 8 B | `nhin_task` (`svc_note_start`), timeout 0 | `ghi_task` | không bao giờ đầy: `q_vision` cho một mục mỗi lúc, và `nhin_task` chờ kết quả trước mục sau; đầy thì mục ấy không có lời ghi chú, log | lời ghi chú bắt đầu cùng lúc với lần chụp đầu |
 | `q_note_done` | Queue depth 1, `svc_note_t`, bộ nhớ ở PSRAM | 16 B | `ghi_task`, timeout 0 | `nhin_task` (`svc_note_wait`), chờ tới `note.max_s` cộng 10 s | không bao giờ đầy: một kết quả cho một yêu cầu; quá hạn chờ thì mục đi tiếp với lời ghi chú `saved: false` | kết quả đi theo giá trị; tên file và cỡ `ghi_task` để lại cho `svc_note_send` có thứ tự nhờ hàng này |
