@@ -2662,7 +2662,7 @@
     "setsEmpty": "In no set, this work reaches no board.",
     "setsNone": "No set of work yet. Add one of the kind Work on Command sets.",
     "scriptTitle": "How a board leads it",
-    "scriptHint": "A picture that falls short is told why and asked for again. “Dừng lại” stops at any time.",
+    "scriptHint": "A picture that falls short is told why and asked for again. “Bỏ qua” is answered: skipped, or why not yet. “Dừng lại” stops at any time.",
     "turnCall": "Vừng ơi, {phrase}",
     "turnShoot": "Chụp ảnh",
     "turnNote": "(speaks the note)",

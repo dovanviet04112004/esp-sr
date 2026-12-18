@@ -2662,7 +2662,7 @@
     "setsEmpty": "Chưa chọn bộ nào thì chưa board nào nhận việc này.",
     "setsNone": "Chưa có bộ việc nào. Thêm một bộ loại Việc ở trang Bộ lệnh.",
     "scriptTitle": "Board sẽ dẫn thế này",
-    "scriptHint": "Ảnh chưa đạt thì máy nói lý do rồi mời chụp lại. Lúc nào cũng nói được “dừng lại”.",
+    "scriptHint": "Ảnh chưa đạt thì máy nói lý do rồi mời chụp lại. Nói “bỏ qua” thì máy đáp đã bỏ qua, hay vì sao chưa bỏ được. Lúc nào cũng nói được “dừng lại”.",
     "turnCall": "Vừng ơi, {phrase}",
     "turnShoot": "Chụp ảnh",
     "turnNote": "(nói lời ghi chú)",

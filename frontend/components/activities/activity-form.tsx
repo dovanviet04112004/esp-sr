@@ -294,7 +294,7 @@ export function Script({ draft, held }: { draft: Draft; held?: Activity }) {
     [...(held ? linesOf(held) : []), ...(shared.data ?? [])].filter((line): line is SpokenLine => line !== null).map((line) => [line.text, line.voice]),
   );
   const said = (own: string, template: string) => spokenLine(own) || template;
-  const good = shared.data?.find((one) => one.key === "good")?.text ?? "";
+  const sharedLine = (key: string) => shared.data?.find((one) => one.key === key)?.text ?? "";
   const turns: Turn[] = [
     { who: "person", text: t("turnCall", { phrase: draft.phrase.trim() || "…" }) },
     { who: "board", text: said(draft.sayOpen, templates.open) },
@@ -302,7 +302,11 @@ export function Script({ draft, held }: { draft: Draft; held?: Activity }) {
   draft.actions.forEach((action, at) => {
     turns.push({ who: "board", text: said(action.sayAsk, templates.actions[at]?.ask ?? "") });
     if (action.kind === "PHOTO") {
-      turns.push({ who: "person", text: t("turnShoot") }, { who: "board", text: good });
+      turns.push(
+        { who: "person", text: t("turnShoot") },
+        { who: "board", text: sharedLine("shooting") },
+        { who: "board", text: sharedLine("good") },
+      );
     } else {
       turns.push({ who: "person", text: t("turnNote") });
     }
