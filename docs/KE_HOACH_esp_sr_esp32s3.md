@@ -4362,7 +4362,8 @@ firmware/
 │   │                            #   một thư mục command_*, AI_ENGINE_CORES một espdl_split_*, AI_ENGINE_KERNELS các
 │   │                            #   .S hay các .c cùng thư mục impl/ của chúng vào danh sách nguồn;
 │   │                            #   espdl_ops.<chip>.yml sinh từ khoá model, AI_ENGINE_ESPDL_LISTED trao nó cho esp-dl (§4.5.6)
-│   ├── net_wifi/      [C]   L3  # station; Wi-Fi riêng lúc cài, quét, thử mạng rồi mới lưu (§7.2); Kconfig giờ của chúng; tên .local qua mDNS
+│   ├── net_wifi/      [C]   L3  # station; Wi-Fi riêng lúc cài, quét, thử mạng rồi mới lưu (§7.2); Kconfig giờ của chúng; tên .local qua mDNS;
+│   │                            #   captive_dns.h trả lời DNS của Wi-Fi riêng cho trang của board và trang của app cứu hộ
 │   ├── net_mqtt/      [C]   L3  # include/gen_topics.h, gen_payload.h
 │   ├── net_stream/    [C]   L3  # TCP khách, đẩy khung theo khuôn contracts/stream
 │   ├── net_ota/       [C]   L3  # tải ảnh qua HTTP(S) theo từng khúc vào khe của sys_storage, kiểm sha256 (§7.6)
@@ -4375,7 +4376,7 @@ firmware/
 │   ├── svc_voice/     [C]   L4  # nhin: câu giọng trên thẻ, xin khúc thiếu qua MQTT, xoá câu thừa (§3.22); đoạn văn
 │   │                              #   đăng ký giọng từ down/enrol vào thẻ (§10.18)
 │   ├── svc_web/       [C]   L4  # trang của board: esp_http_server, WebSocket, mật khẩu cài đặt, khuôn web_* (§10.7);
-│   │                            #   src/captive_dns.c trả lời DNS của Wi-Fi riêng; trang ở www/
+│   │                            #   trang ở www/
 │   ├── svc_outbox/    [C]   L4  # nhin: mục trên thẻ, up/record, gửi bù tới down/ack (§3.19); file trên thẻ qua up/file (§3.20)
 │   ├── svc_sensors/   [C]   L4  # dong: I2C (IMU, ADC), UART GPS; do: NMEA, hồng ngoại, dsp_nav → up/sensors; vet: thẻ
 │   ├── svc_capture/   [C]   L5  # nhin: một lần chụp của ba lệnh, svc_vision, svc_note → svc_outbox (§3.19)
@@ -6047,7 +6048,8 @@ có OTA mang thêm khe `factory` với app cứu hộ `firmware/recovery/`. App 
 Board kẹt ở app cứu hộ với khe ghi dở thì chỉ còn đường tải xong, nên app cứu hộ phải tự tìm được mạng: nó chạy `net_wifi_tend`
 trong mọi lần chờ, nên xoay vòng các mạng đã nhớ như firmware sản phẩm (§7.2), và nối không được mạng nào suốt
 `NET_WIFI_SETUP_AFTER_S` (300 s), hay không nhớ mạng nào, thì phát Wi-Fi riêng mở cùng tên với trang của board (`esp-sr-` và bốn
-ký tự cuối của mã). Trên đó chỉ có một trang nhỏ ở địa chỉ của Wi-Fi riêng: các mạng quét được, ô mật khẩu, và PIN cài đặt khi
+ký tự cuối của mã). Trên đó chỉ có một trang nhỏ ở địa chỉ của Wi-Fi riêng, và DNS của Wi-Fi riêng trả mọi tên về địa chỉ ấy như ở trang của board
+(`net_wifi/captive_dns.h`), nên điện thoại nối vào là trang tự mở: các mạng quét được, ô mật khẩu, và PIN cài đặt khi
 board đã có PIN, sai 5 lần thì khoá 5 phút như trang của board (§10.7). Trang không đọc, không đổi gì khác. Nối được thì mạng ấy
 lên đầu danh sách đã nhớ, Wi-Fi riêng tắt sau `NET_WIFI_AP_LINGER_S`, và lần tải tiếp tục ở lần thử kế. Máy chủ HTTP chỉ chạy
 lúc Wi-Fi riêng bật, nên lúc board đã vào mạng thì từ mạng LAN không ai mở được trang ấy. Trang và Wi-Fi riêng làm app cứu hộ
