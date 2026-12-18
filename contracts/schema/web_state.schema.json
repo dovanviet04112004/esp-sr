@@ -361,7 +361,9 @@
               "address",
               "name",
               "paired",
-              "connected"
+              "connected",
+              "connecting",
+              "failed"
             ],
             "properties": {
               "address": {
@@ -378,6 +380,20 @@
               },
               "connected": {
                 "type": "boolean"
+              },
+              "connecting": {
+                "type": "boolean",
+                "description": "A link the person asked for is under way (ADR-1006 of esp-sr-s31)."
+              },
+              "failed": {
+                "type": "boolean",
+                "description": "The last link the person asked for did not come, until the next try."
+              },
+              "batteryPercent": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 100,
+                "description": "The headset's battery as it reports it, in tens; absent when it reports none."
               }
             }
           }

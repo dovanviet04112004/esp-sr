@@ -3040,6 +3040,120 @@ static inline bool heartbeat_reset_reason_parse(const char *s, heartbeat_reset_r
 }
 
 typedef struct {
+    uint32_t rx_total;
+    uint32_t rx_good;
+    uint32_t rx_bad;
+    uint32_t rx_none;
+    uint32_t rx_lost;
+    uint32_t tx_total;
+    uint32_t tx_lost;
+} heartbeat_headset_link_t;
+
+/** Fill out from a parsed heartbeat_headset_link object, checking type, range, enum and size.
+ *  @ctx any | non-blocking | out is cleared first; strings are copied, not borrowed
+ *  @ret false on the first field outside the contract; out is then partly filled
+ */
+static inline bool heartbeat_headset_link_from_json(const cJSON *root, heartbeat_headset_link_t *out)
+{
+    if (!cJSON_IsObject(root) || out == NULL) { return false; }
+    memset(out, 0, sizeof(*out));
+    const cJSON *item = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "rxTotal");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->rx_total = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "rxGood");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->rx_good = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "rxBad");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->rx_bad = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "rxNone");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->rx_none = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "rxLost");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->rx_lost = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "txTotal");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->tx_total = (uint32_t) item->valuedouble;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "txLost");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 0.0 || item->valuedouble > 4294967295.0) { return false; }
+        out->tx_lost = (uint32_t) item->valuedouble;
+    }
+    return true;
+}
+
+/** Build the JSON object of one heartbeat_headset_link for publishing.
+ *  @ctx any | non-blocking | allocates through cJSON: caller frees with cJSON_Delete
+ *  @ret NULL when the root object cannot be allocated
+ */
+static inline cJSON *heartbeat_headset_link_to_json(const heartbeat_headset_link_t *in)
+{
+    if (in == NULL) { return NULL; }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) { return NULL; }
+    cJSON_AddNumberToObject(root, "rxTotal", (double) in->rx_total);
+    cJSON_AddNumberToObject(root, "rxGood", (double) in->rx_good);
+    cJSON_AddNumberToObject(root, "rxBad", (double) in->rx_bad);
+    cJSON_AddNumberToObject(root, "rxNone", (double) in->rx_none);
+    cJSON_AddNumberToObject(root, "rxLost", (double) in->rx_lost);
+    cJSON_AddNumberToObject(root, "txTotal", (double) in->tx_total);
+    cJSON_AddNumberToObject(root, "txLost", (double) in->tx_lost);
+    return root;
+}
+
+/** Print one heartbeat_headset_link as heartbeat_headset_link_to_json would, straight from the struct into out.
+ *  @ctx the writer's task | blocking as long as out->flush | allocates nothing
+ */
+static inline void heartbeat_headset_link_write(const heartbeat_headset_link_t *in, gen_json_out_t *out)
+{
+    bool first = true;
+    gen_json_put(out, "{", 1);
+    gen_json_key(out, &first, "rxTotal");
+    gen_json_int(out, (int64_t) in->rx_total);
+    gen_json_key(out, &first, "rxGood");
+    gen_json_int(out, (int64_t) in->rx_good);
+    gen_json_key(out, &first, "rxBad");
+    gen_json_int(out, (int64_t) in->rx_bad);
+    gen_json_key(out, &first, "rxNone");
+    gen_json_int(out, (int64_t) in->rx_none);
+    gen_json_key(out, &first, "rxLost");
+    gen_json_int(out, (int64_t) in->rx_lost);
+    gen_json_key(out, &first, "txTotal");
+    gen_json_int(out, (int64_t) in->tx_total);
+    gen_json_key(out, &first, "txLost");
+    gen_json_int(out, (int64_t) in->tx_lost);
+    gen_json_put(out, "}", 1);
+}
+
+typedef struct {
     uint16_t held;
     uint16_t wanted;
 } heartbeat_clips_t;
@@ -3258,6 +3372,7 @@ typedef struct {
     uint32_t ts;
     uint8_t volume_percent;
     bool headset_linked;
+    heartbeat_headset_link_t headset_link;
     uint32_t commands_version;
     uint32_t activities_version;
     heartbeat_clips_t clips;
@@ -3279,6 +3394,7 @@ typedef struct {
     bool has_ts;
     bool has_volume_percent;
     bool has_headset_linked;
+    bool has_headset_link;
     bool has_commands_version;
     bool has_activities_version;
     bool has_clips;
@@ -3490,6 +3606,12 @@ static inline bool heartbeat_from_json(const cJSON *root, heartbeat_t *out)
         out->headset_linked = cJSON_IsTrue(item);
         out->has_headset_linked = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "headsetLink");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!heartbeat_headset_link_from_json(item, &out->headset_link)) { return false; }
+        out->has_headset_link = true;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "commandsVersion");
     if (item == NULL) { item = NULL; }
     if (item != NULL) {
@@ -3592,6 +3714,9 @@ static inline cJSON *heartbeat_to_json(const heartbeat_t *in)
     }
     if (in->has_headset_linked) {
         cJSON_AddBoolToObject(root, "headsetLinked", in->headset_linked);
+    }
+    if (in->has_headset_link) {
+        cJSON_AddItemToObject(root, "headsetLink", heartbeat_headset_link_to_json(&in->headset_link));
     }
     if (in->has_commands_version) {
         cJSON_AddNumberToObject(root, "commandsVersion", (double) in->commands_version);
@@ -3706,6 +3831,10 @@ static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
         gen_json_key(out, &first, "headsetLinked");
         gen_json_bool(out, in->headset_linked);
     }
+    if (in->has_headset_link) {
+        gen_json_key(out, &first, "headsetLink");
+        heartbeat_headset_link_write(&in->headset_link, out);
+    }
     if (in->has_commands_version) {
         gen_json_key(out, &first, "commandsVersion");
         gen_json_int(out, (int64_t) in->commands_version);
@@ -3725,7 +3854,7 @@ static inline void heartbeat_write(const heartbeat_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_HEARTBEAT_TEXT_MAX_BYTES 917 // no string escaped
+#define GEN_HEARTBEAT_TEXT_MAX_BYTES 1074 // no string escaped
 
 typedef enum {
     OTA_MANIFEST_KIND_FIRMWARE = 0,
@@ -7449,8 +7578,9 @@ typedef enum {
     WEB_ACTION_OP_SET = 9,
     WEB_ACTION_OP_BT_SEARCH = 10,
     WEB_ACTION_OP_BT_PAIR = 11,
-    WEB_ACTION_OP_BT_FORGET = 12,
-    WEB_ACTION_OP_COUNT = 13,
+    WEB_ACTION_OP_BT_DISCONNECT = 12,
+    WEB_ACTION_OP_BT_FORGET = 13,
+    WEB_ACTION_OP_COUNT = 14,
 } web_action_op_t;
 
 /** Contract spelling of a value; "" when it is out of range.
@@ -7471,6 +7601,7 @@ static inline const char *web_action_op_str(web_action_op_t v)
     case WEB_ACTION_OP_SET: return "SET";
     case WEB_ACTION_OP_BT_SEARCH: return "BT_SEARCH";
     case WEB_ACTION_OP_BT_PAIR: return "BT_PAIR";
+    case WEB_ACTION_OP_BT_DISCONNECT: return "BT_DISCONNECT";
     case WEB_ACTION_OP_BT_FORGET: return "BT_FORGET";
     default: return "";
     }
@@ -7495,6 +7626,7 @@ static inline bool web_action_op_parse(const char *s, web_action_op_t *out)
     if (strcmp(s, "SET") == 0) { *out = WEB_ACTION_OP_SET; return true; }
     if (strcmp(s, "BT_SEARCH") == 0) { *out = WEB_ACTION_OP_BT_SEARCH; return true; }
     if (strcmp(s, "BT_PAIR") == 0) { *out = WEB_ACTION_OP_BT_PAIR; return true; }
+    if (strcmp(s, "BT_DISCONNECT") == 0) { *out = WEB_ACTION_OP_BT_DISCONNECT; return true; }
     if (strcmp(s, "BT_FORGET") == 0) { *out = WEB_ACTION_OP_BT_FORGET; return true; }
     return false;
 }
@@ -9060,6 +9192,10 @@ typedef struct {
     char name[129];
     bool paired;
     bool connected;
+    bool connecting;
+    bool failed;
+    uint8_t battery_percent;
+    bool has_battery_percent;
 } web_state_headset_devices_item_t;
 
 /** Fill out from a parsed web_state_headset_devices object, checking type, range, enum and size.
@@ -9095,6 +9231,26 @@ static inline bool web_state_headset_devices_item_from_json(const cJSON *root, w
         if (!cJSON_IsBool(item)) { return false; }
         out->connected = cJSON_IsTrue(item);
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "connecting");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->connecting = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "failed");
+    if (item == NULL) { return false; }
+    if (item != NULL) {
+        if (!cJSON_IsBool(item)) { return false; }
+        out->failed = cJSON_IsTrue(item);
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "batteryPercent");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsNumber(item)) { return false; }
+        if (item->valuedouble < 10.0 || item->valuedouble > 100.0) { return false; }
+        out->battery_percent = (uint8_t) item->valuedouble;
+        out->has_battery_percent = true;
+    }
     return true;
 }
 
@@ -9111,6 +9267,11 @@ static inline cJSON *web_state_headset_devices_item_to_json(const web_state_head
     cJSON_AddStringToObject(root, "name", in->name);
     cJSON_AddBoolToObject(root, "paired", in->paired);
     cJSON_AddBoolToObject(root, "connected", in->connected);
+    cJSON_AddBoolToObject(root, "connecting", in->connecting);
+    cJSON_AddBoolToObject(root, "failed", in->failed);
+    if (in->has_battery_percent) {
+        cJSON_AddNumberToObject(root, "batteryPercent", (double) in->battery_percent);
+    }
     return root;
 }
 
@@ -9129,6 +9290,14 @@ static inline void web_state_headset_devices_item_write(const web_state_headset_
     gen_json_bool(out, in->paired);
     gen_json_key(out, &first, "connected");
     gen_json_bool(out, in->connected);
+    gen_json_key(out, &first, "connecting");
+    gen_json_bool(out, in->connecting);
+    gen_json_key(out, &first, "failed");
+    gen_json_bool(out, in->failed);
+    if (in->has_battery_percent) {
+        gen_json_key(out, &first, "batteryPercent");
+        gen_json_int(out, (int64_t) in->battery_percent);
+    }
     gen_json_put(out, "}", 1);
 }
 
@@ -9441,7 +9610,7 @@ static inline void web_state_write(const web_state_t *in, gen_json_out_t *out)
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_WEB_STATE_TEXT_MAX_BYTES 26574 // no string escaped
+#define GEN_WEB_STATE_TEXT_MAX_BYTES 27014 // no string escaped
 
 typedef enum {
     WIFI_STATE_INFO_SECURITY_OPEN = 0,

@@ -165,6 +165,57 @@
       "type": "boolean",
       "description": "Whether the Bluetooth headset of a board that hears and speaks through one alone is linked (repo esp-sr-s31): false, it hears nothing."
     },
+    "headsetLink": {
+      "type": "object",
+      "description": "Voice packets of the headset's channels since boot (esp_hf_ag_pkt_stat_nums_get, repo esp-sr-s31): received, received whole, received with errors, never received, partly lost; sent, sent and lost.",
+      "additionalProperties": false,
+      "required": [
+        "rxTotal",
+        "rxGood",
+        "rxBad",
+        "rxNone",
+        "rxLost",
+        "txTotal",
+        "txLost"
+      ],
+      "properties": {
+        "rxTotal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "rxGood": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "rxBad": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "rxNone": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "rxLost": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "txTotal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "txLost": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
     "commandsVersion": {
       "type": "integer",
       "minimum": 1,

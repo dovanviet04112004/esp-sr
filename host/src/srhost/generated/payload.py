@@ -224,6 +224,17 @@ class Hardware(TypedDict):
 HeartbeatResetReason = Literal['UNKNOWN', 'POWERON', 'EXT', 'SW', 'PANIC', 'INT_WDT', 'TASK_WDT', 'WDT', 'DEEPSLEEP', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'EFUSE', 'PWR_GLITCH', 'CPU_LOCKUP']
 
 
+class HeartbeatHeadsetLink(TypedDict):
+    rxTotal: int
+    rxGood: int
+    rxBad: int
+    rxNone: int
+    rxLost: int
+    txTotal: int
+    txLost: int
+
+
+
 class HeartbeatClips(TypedDict):
     held: int
     wanted: int
@@ -267,6 +278,7 @@ class Heartbeat(TypedDict):
     ts: NotRequired[int]
     volumePercent: NotRequired[int]
     headsetLinked: NotRequired[bool]
+    headsetLink: NotRequired[HeartbeatHeadsetLink]
     commandsVersion: NotRequired[int]
     activitiesVersion: NotRequired[int]
     clips: NotRequired[HeartbeatClips]
@@ -551,7 +563,7 @@ class Transcript(TypedDict):
     segments: list[TranscriptSegmentsItem]
     words: list[TranscriptWordsItem]
 
-WebActionOp = Literal['RECORD', 'STOP', 'PERSON_ADD', 'PERSON_EDIT', 'PERSON_REMOVE', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_FORGET']
+WebActionOp = Literal['RECORD', 'STOP', 'PERSON_ADD', 'PERSON_EDIT', 'PERSON_REMOVE', 'SCAN', 'JOIN', 'FORGET', 'CLAIM', 'SET', 'BT_SEARCH', 'BT_PAIR', 'BT_DISCONNECT', 'BT_FORGET']
 WebActionKey = Literal['VOLUME']
 WebActionGender = Literal['MALE', 'FEMALE']
 WebActionRegion = Literal['BAC', 'TRUNG', 'NAM']
@@ -680,6 +692,9 @@ class WebStateHeadsetDevicesItem(TypedDict):
     name: str
     paired: bool
     connected: bool
+    connecting: bool
+    failed: bool
+    batteryPercent: NotRequired[int]
 
 
 
@@ -1211,6 +1226,40 @@ SCHEMAS: dict[str, dict] = {
                                       'description': 'Whether the Bluetooth headset of a board that hears and '
                                                      'speaks through one alone is linked (repo esp-sr-s31): false, '
                                                      'it hears nothing.'},
+                    'headsetLink': {'type': 'object',
+                                    'description': "Voice packets of the headset's channels since boot "
+                                                   '(esp_hf_ag_pkt_stat_nums_get, repo esp-sr-s31): received, '
+                                                   'received whole, received with errors, never received, partly '
+                                                   'lost; sent, sent and lost.',
+                                    'additionalProperties': False,
+                                    'required': ['rxTotal',
+                                                 'rxGood',
+                                                 'rxBad',
+                                                 'rxNone',
+                                                 'rxLost',
+                                                 'txTotal',
+                                                 'txLost'],
+                                    'properties': {'rxTotal': {'type': 'integer',
+                                                               'minimum': 0,
+                                                               'maximum': 4294967295},
+                                                   'rxGood': {'type': 'integer',
+                                                              'minimum': 0,
+                                                              'maximum': 4294967295},
+                                                   'rxBad': {'type': 'integer',
+                                                             'minimum': 0,
+                                                             'maximum': 4294967295},
+                                                   'rxNone': {'type': 'integer',
+                                                              'minimum': 0,
+                                                              'maximum': 4294967295},
+                                                   'rxLost': {'type': 'integer',
+                                                              'minimum': 0,
+                                                              'maximum': 4294967295},
+                                                   'txTotal': {'type': 'integer',
+                                                               'minimum': 0,
+                                                               'maximum': 4294967295},
+                                                   'txLost': {'type': 'integer',
+                                                              'minimum': 0,
+                                                              'maximum': 4294967295}}},
                     'commandsVersion': {'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
                     'activitiesVersion': {'type': 'integer', 'minimum': 1, 'maximum': 2147483647},
                     'clips': {'type': 'object',
@@ -1685,8 +1734,8 @@ SCHEMAS: dict[str, dict] = {
      'description': "What the board's page asks over its WebSocket (KEHOACH 10.7): record one slot of the work or "
                     "stop the take that runs; add, edit or remove one of the board's people; scan for Wi-Fi, join "
                     'a network or forget a remembered one; ask for the claim link; change one setting; and on an '
-                    'S31 board search for, pair or forget a Bluetooth headset. Once the board has a settings '
-                    'password, every op but RECORD and STOP carries the token of web_session.',
+                    'S31 board search for, link, unlink or forget a Bluetooth headset. Once the board has a '
+                    'settings password, every op but RECORD and STOP carries the token of web_session.',
      'type': 'object',
      'additionalProperties': False,
      'required': ['op'],
@@ -1702,6 +1751,7 @@ SCHEMAS: dict[str, dict] = {
                                     'SET',
                                     'BT_SEARCH',
                                     'BT_PAIR',
+                                    'BT_DISCONNECT',
                                     'BT_FORGET']},
                     'takeId': {'type': 'string', 'pattern': '^[A-Za-z0-9-]{1,36}$', 'maxLength': 36},
                     'token': {'type': 'string', 'pattern': '^[0-9a-f]{32}$', 'maxLength': 32},
@@ -1726,7 +1776,8 @@ SCHEMAS: dict[str, dict] = {
                {'if': {'properties': {'op': {'const': 'FORGET'}}}, 'then': {'required': ['ssid']}},
                {'if': {'properties': {'op': {'const': 'SET'}}}, 'then': {'required': ['key', 'value']}},
                {'if': {'properties': {'op': {'const': 'BT_PAIR'}}}, 'then': {'required': ['address']}},
-               {'if': {'properties': {'op': {'const': 'BT_FORGET'}}}, 'then': {'required': ['address']}}]},
+               {'if': {'properties': {'op': {'const': 'BT_FORGET'}}}, 'then': {'required': ['address']}},
+               {'if': {'properties': {'op': {'const': 'BT_DISCONNECT'}}}, 'then': {'required': ['address']}}]},
     'web_error': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/web_error',
      'title': 'web_error',
@@ -1904,14 +1955,61 @@ SCHEMAS: dict[str, dict] = {
                                                                      'required': ['address',
                                                                                   'name',
                                                                                   'paired',
-                                                                                  'connected'],
+                                                                                  'connected',
+                                                                                  'connecting',
+                                                                                  'failed'],
                                                                      'properties': {'address': {'type': 'string',
                                                                                                 'pattern': '^([0-9a-f]{2}:){5}[0-9a-f]{2}$',
                                                                                                 'maxLength': 17},
                                                                                     'name': {'type': 'string',
                                                                                              'maxLength': 32},
                                                                                     'paired': {'type': 'boolean'},
-                                                                                    'connected': {'type': 'boolean'}}}}}}}},
+                                                                                    'connected': {'type': 'boolean'},
+                                                                                    'connecting': {'type': 'boolean',
+                                                                                                   'description': 'A '
+                                                                                                                  'link '
+                                                                                                                  'the '
+                                                                                                                  'person '
+                                                                                                                  'asked '
+                                                                                                                  'for '
+                                                                                                                  'is '
+                                                                                                                  'under '
+                                                                                                                  'way '
+                                                                                                                  '(ADR-1006 '
+                                                                                                                  'of '
+                                                                                                                  'esp-sr-s31).'},
+                                                                                    'failed': {'type': 'boolean',
+                                                                                               'description': 'The '
+                                                                                                              'last '
+                                                                                                              'link '
+                                                                                                              'the '
+                                                                                                              'person '
+                                                                                                              'asked '
+                                                                                                              'for '
+                                                                                                              'did '
+                                                                                                              'not '
+                                                                                                              'come, '
+                                                                                                              'until '
+                                                                                                              'the '
+                                                                                                              'next '
+                                                                                                              'try.'},
+                                                                                    'batteryPercent': {'type': 'integer',
+                                                                                                       'minimum': 10,
+                                                                                                       'maximum': 100,
+                                                                                                       'description': 'The '
+                                                                                                                      "headset's "
+                                                                                                                      'battery '
+                                                                                                                      'as '
+                                                                                                                      'it '
+                                                                                                                      'reports '
+                                                                                                                      'it, '
+                                                                                                                      'in '
+                                                                                                                      'tens; '
+                                                                                                                      'absent '
+                                                                                                                      'when '
+                                                                                                                      'it '
+                                                                                                                      'reports '
+                                                                                                                      'none.'}}}}}}}},
     'wifi_state': {'$schema': 'https://json-schema.org/draft/2020-12/schema',
      '$id': 'sr/wifi_state',
      'title': 'wifi_state',

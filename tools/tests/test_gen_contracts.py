@@ -460,7 +460,15 @@ INFO = {
     "bssid": "a4:c1:38:0b:2e:7f",
     "security": "WPA2",
 }
-HEADSET = {"address": "a4:c1:38:0b:2e:7f", "name": "Tai nghe Lan", "paired": True, "connected": False}
+HEADSET = {
+    "address": "a4:c1:38:0b:2e:7f",
+    "name": "Tai nghe Lan",
+    "paired": True,
+    "connected": False,
+    "connecting": True,
+    "failed": False,
+    "batteryPercent": 70,
+}
 
 
 @unittest.skipIf(not TSC.exists() or shutil.which("node") is None, "needs node and backend/node_modules (npm ci)")
@@ -520,6 +528,11 @@ class GeneratedTsTests(unittest.TestCase):
             ("webState", {**PAGE, "wifi": {**PAGE["wifi"], "info": {**INFO, "security": "WPA9"}}}, False),
             ("webState", {**PAGE, "headset": {"searching": True, "devices": [HEADSET]}}, True),
             ("webState", {**PAGE, "headset": {"searching": False, "devices": [{**HEADSET, "address": "x"}]}}, False),
+            (
+                "webState",
+                {**PAGE, "headset": {"searching": False, "devices": [{**HEADSET, "batteryPercent": 5}]}},
+                False,
+            ),
             ("webAction", {"op": "SET", "key": "VOLUME", "value": 101}, False),
             ("webAction", {"op": "SET", "key": "WAKE_TH", "value": 820}, False),
             ("webState", {**PAGE, "settings": {**PAGE["settings"], "wakeTh": 800}}, False),

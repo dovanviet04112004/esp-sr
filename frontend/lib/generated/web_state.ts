@@ -78,6 +78,12 @@ export interface WebStatePayload {
       name: string;
       paired: boolean;
       connected: boolean;
+      /** A link the person asked for is under way (ADR-1006 of esp-sr-s31). */
+      connecting: boolean;
+      /** The last link the person asked for did not come, until the next try. */
+      failed: boolean;
+      /** The headset's battery as it reports it, in tens; absent when it reports none. */
+      batteryPercent?: number;
     }[];
   };
 }
@@ -152,6 +158,9 @@ export const webStateSchema = z.strictObject({
       name: z.string().max(32),
       paired: z.boolean(),
       connected: z.boolean(),
+      connecting: z.boolean(),
+      failed: z.boolean(),
+      batteryPercent: z.number().int().min(10).max(100).optional(),
     })).max(8),
   }).optional(),
 }) satisfies z.ZodType<WebStatePayload>;

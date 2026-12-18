@@ -33,6 +33,16 @@ export interface HeartbeatPayload {
   volumePercent?: number;
   /** Whether the Bluetooth headset of a board that hears and speaks through one alone is linked (repo esp-sr-s31): false, it hears nothing. */
   headsetLinked?: boolean;
+  /** Voice packets of the headset's channels since boot (esp_hf_ag_pkt_stat_nums_get, repo esp-sr-s31): received, received whole, received with errors, never received, partly lost; sent, sent and lost. */
+  headsetLink?: {
+    rxTotal: number;
+    rxGood: number;
+    rxBad: number;
+    rxNone: number;
+    rxLost: number;
+    txTotal: number;
+    txLost: number;
+  };
   commandsVersion?: number;
   activitiesVersion?: number;
   /** The voice clips its command set and its activity_set name (KEHOACH 3.22): how many are on the card, of how many. */
@@ -78,6 +88,15 @@ export const heartbeatSchema = z.strictObject({
   ts: z.number().int().min(0).max(4294967295).optional(),
   volumePercent: z.number().int().min(0).max(100).optional(),
   headsetLinked: z.boolean().optional(),
+  headsetLink: z.strictObject({
+    rxTotal: z.number().int().min(0).max(4294967295),
+    rxGood: z.number().int().min(0).max(4294967295),
+    rxBad: z.number().int().min(0).max(4294967295),
+    rxNone: z.number().int().min(0).max(4294967295),
+    rxLost: z.number().int().min(0).max(4294967295),
+    txTotal: z.number().int().min(0).max(4294967295),
+    txLost: z.number().int().min(0).max(4294967295),
+  }).optional(),
   commandsVersion: z.number().int().min(1).max(2147483647).optional(),
   activitiesVersion: z.number().int().min(1).max(2147483647).optional(),
   clips: z.strictObject({
