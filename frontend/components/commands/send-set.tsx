@@ -28,6 +28,7 @@ interface BoardCheck {
   online: boolean;
   ready: boolean;
   unknown: { name: string; label: string; activities: string[] }[];
+  emptied: string[];
   release: { id: string; version: string } | null;
   card: boolean | null;
 }
@@ -93,6 +94,11 @@ function useSend() {
 }
 
 /** What one board lacks for the set, each with what it means for whoever wears it; nothing lacking says nothing. */
+// A board takes the set when its firmware guides work and its model leaves no picture without an object it knows.
+function sendable(board: BoardCheck): boolean {
+  return board.ready && board.emptied.length === 0;
+}
+
 function Lacks({ board }: { board: BoardCheck }) {
   const t = useTranslations("commands");
   const open = (
@@ -105,6 +111,13 @@ function Lacks({ board }: { board: BoardCheck }) {
     lines.push(
       <span key="firmware" className="text-kumo-danger">
         {t("lackFirmware")} {open}
+      </span>,
+    );
+  }
+  if (board.emptied.length > 0) {
+    lines.push(
+      <span key="emptied" className="text-kumo-danger">
+        {t("lackEmptied", { activities: board.emptied.join(", ") })}
       </span>,
     );
   }
@@ -279,8 +292,8 @@ export function SendSet({ deviceIds, current, onClose, onSent }: { deviceIds: st
   const [picked, setPicked] = useState("");
   const check = useCheck(picked, deviceIds);
   const boards = picked === "" ? [] : (check.data?.rows ?? []);
-  const ready = boards.filter((one) => one.ready).map((one) => one.deviceId);
-  const troubled = boards.filter((one) => !one.ready || one.unknown.length > 0 || one.card === false);
+  const ready = boards.filter(sendable).map((one) => one.deviceId);
+  const troubled = boards.filter((one) => !sendable(one) || one.unknown.length > 0 || one.card === false);
   const alone = deviceIds.length === 1;
   return (
     <SendFrame
@@ -334,7 +347,10 @@ export function SendToBoards({ set, onClose }: { set: Pick<CommandSetRow, "id" |
     rows.map((one) => one.deviceId),
   );
   const checks = new Map((check.data?.rows ?? []).map((one) => [one.deviceId, one]));
-  const able = rows.filter((one) => checks.get(one.deviceId)?.ready);
+  const able = rows.filter((one) => {
+    const held = checks.get(one.deviceId);
+    return held !== undefined && sendable(held);
+  });
   const behind = able.filter((one) => one.commandSet?.id === set.id && one.setState === "BEHIND");
   const [own, setOwn] = useState<string[] | null>(null);
   const picked = own ?? (behind.length > 0 ? behind : able.length === 1 ? able : []).map((one) => one.deviceId);
@@ -367,7 +383,7 @@ export function SendToBoards({ set, onClose }: { set: Pick<CommandSetRow, "id" |
                 <Checkbox
                   className="mt-0.5"
                   checked={on}
-                  disabled={!held?.ready}
+                  disabled={!held || !sendable(held)}
                   aria-label={row.name ?? row.deviceId}
                   onCheckedChange={() => setOwn(on ? picked.filter((id) => id !== row.deviceId) : [...picked, row.deviceId])}
                 />
