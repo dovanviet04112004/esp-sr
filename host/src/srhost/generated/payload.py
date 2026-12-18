@@ -24,6 +24,10 @@ class ActivitySetLines(TypedDict):
     skip: NotRequired[str]
     stopped: NotRequired[str]
     unfinished: NotRequired[str]
+    shooting: NotRequired[str]
+    skipped: NotRequired[str]
+    skip_later: NotRequired[str]
+    skip_never: NotRequired[str]
 
 ActivitySetActivitiesItemActionsItemKind = Literal['PHOTO', 'NOTE']
 
@@ -855,6 +859,18 @@ SCHEMAS: dict[str, dict] = {
                                                          'pattern': '^[0-9a-f]{8}$',
                                                          'maxLength': 8},
                                              'unfinished': {'type': 'string',
+                                                            'pattern': '^[0-9a-f]{8}$',
+                                                            'maxLength': 8},
+                                             'shooting': {'type': 'string',
+                                                          'pattern': '^[0-9a-f]{8}$',
+                                                          'maxLength': 8},
+                                             'skipped': {'type': 'string',
+                                                         'pattern': '^[0-9a-f]{8}$',
+                                                         'maxLength': 8},
+                                             'skip_later': {'type': 'string',
+                                                            'pattern': '^[0-9a-f]{8}$',
+                                                            'maxLength': 8},
+                                             'skip_never': {'type': 'string',
                                                             'pattern': '^[0-9a-f]{8}$',
                                                             'maxLength': 8}}},
                     'activities': {'type': 'array',

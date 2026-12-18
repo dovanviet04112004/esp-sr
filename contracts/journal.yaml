@@ -29,6 +29,10 @@ lines: # key of activity_set's lines: the id of its words in responses/vi.json; 
   skip: cach_bo_qua
   stopped: da_dung_ghi
   unfinished: chua_ghi_xong
+  shooting: dang_chup_anh # said as the camera shoots, the beep standing in without the clip
+  skipped: da_bo_qua
+  skip_later: chua_bo_qua_duoc # fewer failed shots than skipAfter
+  skip_never: khong_bo_qua_duoc # an action with no skipAfter
 templates: # an activity's own lines while nobody words them: {viec} what people say to begin it, {vat} what a picture must show
   open: "Bắt đầu ghi {viec}."
   ask: "Mời chụp ảnh {vat}."

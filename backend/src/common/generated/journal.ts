@@ -38,6 +38,10 @@ export const RESPONSES: Readonly<Record<string, string>> = {
   cach_bo_qua: "Muốn bỏ qua ảnh này, hãy nói bỏ qua.",
   da_dung_ghi: "Đã dừng ghi.",
   chua_ghi_xong: "Chưa ghi xong, mời ghi lại sau.",
+  dang_chup_anh: "Đang chụp ảnh.",
+  da_bo_qua: "Đã bỏ qua ảnh này.",
+  chua_bo_qua_duoc: "Chưa bỏ qua được, hãy chụp thử thêm.",
+  khong_bo_qua_duoc: "Ảnh này không bỏ qua được.",
 };
 
 /** The words of the lines every kind of work shares, by their key in activity_set (KEHOACH 3.22). */
@@ -51,6 +55,10 @@ export const JOURNAL_LINES = {
   skip: "Muốn bỏ qua ảnh này, hãy nói bỏ qua.",
   stopped: "Đã dừng ghi.",
   unfinished: "Chưa ghi xong, mời ghi lại sau.",
+  shooting: "Đang chụp ảnh.",
+  skipped: "Đã bỏ qua ảnh này.",
+  skip_later: "Chưa bỏ qua được, hãy chụp thử thêm.",
+  skip_never: "Ảnh này không bỏ qua được.",
 } as const;
 
 export type JournalLineKey = keyof typeof JOURNAL_LINES;

@@ -18,6 +18,10 @@ export interface ActivitySetPayload {
     skip?: string;
     stopped?: string;
     unfinished?: string;
+    shooting?: string;
+    skipped?: string;
+    skip_later?: string;
+    skip_never?: string;
   };
   activities: ({
     id: string;
@@ -48,6 +52,10 @@ export const activitySetSchema = z.strictObject({
     skip: z.string().max(8).regex(new RegExp("^[0-9a-f]{8}$", "u")).optional(),
     stopped: z.string().max(8).regex(new RegExp("^[0-9a-f]{8}$", "u")).optional(),
     unfinished: z.string().max(8).regex(new RegExp("^[0-9a-f]{8}$", "u")).optional(),
+    shooting: z.string().max(8).regex(new RegExp("^[0-9a-f]{8}$", "u")).optional(),
+    skipped: z.string().max(8).regex(new RegExp("^[0-9a-f]{8}$", "u")).optional(),
+    skip_later: z.string().max(8).regex(new RegExp("^[0-9a-f]{8}$", "u")).optional(),
+    skip_never: z.string().max(8).regex(new RegExp("^[0-9a-f]{8}$", "u")).optional(),
   }),
   activities: z.array(z.strictObject({
     id: z.string().max(32).regex(new RegExp("^[a-z0-9_]{1,32}$", "u")),

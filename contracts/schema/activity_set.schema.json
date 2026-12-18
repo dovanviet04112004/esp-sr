@@ -75,6 +75,26 @@
           "type": "string",
           "pattern": "^[0-9a-f]{8}$",
           "maxLength": 8
+        },
+        "shooting": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$",
+          "maxLength": 8
+        },
+        "skipped": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$",
+          "maxLength": 8
+        },
+        "skip_later": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$",
+          "maxLength": 8
+        },
+        "skip_never": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$",
+          "maxLength": 8
         }
       }
     },

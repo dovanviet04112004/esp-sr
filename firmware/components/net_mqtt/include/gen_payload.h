@@ -263,6 +263,10 @@ typedef struct {
     char skip[9];
     char stopped[9];
     char unfinished[9];
+    char shooting[9];
+    char skipped[9];
+    char skip_later[9];
+    char skip_never[9];
     bool has_good;
     bool has_dark;
     bool has_bright;
@@ -272,6 +276,10 @@ typedef struct {
     bool has_skip;
     bool has_stopped;
     bool has_unfinished;
+    bool has_shooting;
+    bool has_skipped;
+    bool has_skip_later;
+    bool has_skip_never;
 } activity_set_lines_t;
 
 /** Fill out from a parsed activity_set_lines object, checking type, range, enum and size.
@@ -346,6 +354,34 @@ static inline bool activity_set_lines_from_json(const cJSON *root, activity_set_
         strcpy(out->unfinished, item->valuestring);
         out->has_unfinished = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "shooting");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->shooting)) { return false; }
+        strcpy(out->shooting, item->valuestring);
+        out->has_shooting = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "skipped");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->skipped)) { return false; }
+        strcpy(out->skipped, item->valuestring);
+        out->has_skipped = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "skip_later");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->skip_later)) { return false; }
+        strcpy(out->skip_later, item->valuestring);
+        out->has_skip_later = true;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "skip_never");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->skip_never)) { return false; }
+        strcpy(out->skip_never, item->valuestring);
+        out->has_skip_never = true;
+    }
     return true;
 }
 
@@ -384,6 +420,18 @@ static inline cJSON *activity_set_lines_to_json(const activity_set_lines_t *in)
     }
     if (in->has_unfinished) {
         cJSON_AddStringToObject(root, "unfinished", in->unfinished);
+    }
+    if (in->has_shooting) {
+        cJSON_AddStringToObject(root, "shooting", in->shooting);
+    }
+    if (in->has_skipped) {
+        cJSON_AddStringToObject(root, "skipped", in->skipped);
+    }
+    if (in->has_skip_later) {
+        cJSON_AddStringToObject(root, "skip_later", in->skip_later);
+    }
+    if (in->has_skip_never) {
+        cJSON_AddStringToObject(root, "skip_never", in->skip_never);
     }
     return root;
 }
@@ -430,6 +478,22 @@ static inline void activity_set_lines_write(const activity_set_lines_t *in, gen_
     if (in->has_unfinished) {
         gen_json_key(out, &first, "unfinished");
         gen_json_text(out, in->unfinished);
+    }
+    if (in->has_shooting) {
+        gen_json_key(out, &first, "shooting");
+        gen_json_text(out, in->shooting);
+    }
+    if (in->has_skipped) {
+        gen_json_key(out, &first, "skipped");
+        gen_json_text(out, in->skipped);
+    }
+    if (in->has_skip_later) {
+        gen_json_key(out, &first, "skip_later");
+        gen_json_text(out, in->skip_later);
+    }
+    if (in->has_skip_never) {
+        gen_json_key(out, &first, "skip_never");
+        gen_json_text(out, in->skip_never);
     }
     gen_json_put(out, "}", 1);
 }
@@ -815,7 +879,7 @@ static inline void activity_set_write(const activity_set_t *in, gen_json_out_t *
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_ACTIVITY_SET_TEXT_MAX_BYTES 10268 // no string escaped
+#define GEN_ACTIVITY_SET_TEXT_MAX_BYTES 10359 // no string escaped
 
 typedef struct {
     char token[513];
