@@ -241,6 +241,12 @@ eval-pitch: ## Measure the pitch mirror against Kaldi itself on VIVOS test, on t
 eval-speaker: ## EER of the pretrained extractors, and the owner's windows kept at 1% of impostors passing
 	$(ML) --extra train python -m srpipe.scenes.speaker
 
+.PHONY: speaker-onnx
+# The extractor of tts.yaml speaker_service as ONNX under the data root's cache, written only once its embedding
+# matches torch on VIVOS test speech; make speech-up puts it in the speaker image (KEHOACH 10.18).
+speaker-onnx: ## Export the speaker service's extractor to ONNX, checked against torch (KEHOACH 10.18)
+	$(ML) --extra train python -m srpipe.scenes.speaker --onnx
+
 ##@ Speaker: chip path, as command_ctc goes (KEHOACH 3.17, E11-T25)
 
 SPEAKER_QUANT = $(ML_CPU) --extra train --extra espdl python -m srpipe.tasks.speaker.quant
@@ -1096,15 +1102,21 @@ ALIGN_SPEC = cd ml && uv run python -c "from srpipe.core.config import data_path
   a = load_yaml(CONFIG)['align']; print(a['image'], a['acoustic'], a['dictionary'], a['version'], \
   data_paths()['cache'] / 'mfa' / a['version'])"
 
+# The extractor of tts.yaml speaker_service that make speaker-onnx wrote, the model name of its embeddings, its threads.
+SPEAKER_SPEC = cd ml && uv run --extra train python -c "from srpipe.core.config import data_paths, load_yaml; \
+  from srpipe.tts import CONFIG; from srpipe.scenes.speaker import service_speaker; \
+  print(*service_speaker(load_yaml(CONFIG), data_paths()['cache']))"
+
 .PHONY: speech-up
-speech-up: ## Build and start the asr and align services beside the web, on the CPU: every recording's words timed (KEHOACH 10.8)
+speech-up: ## Build and start the asr, align and speaker services beside the web, on the CPU: words timed, notes' speakers (KEHOACH 10.8, 10.18)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }
-	@asr=$$($(ASR_SPEC)) || exit 1; set -- $$asr $$($(ALIGN_SPEC)); \
+	@asr=$$($(ASR_SPEC)) || exit 1; speaker=$$($(SPEAKER_SPEC)) || exit 1; set -- $$asr $$($(ALIGN_SPEC)) $$speaker; \
 	  test -f "$${14}/pretrained_models/acoustic/$${11}.zip" || { echo "no aligner models at $${14}: run make spans once"; exit 1; }; \
 	  cd deploy && ASR_MODEL_SRC="$$1" ASR_MODEL_NAME="$$2" ASR_RUNTIME="$$3" ASR_THREADS="$$4" ASR_DECODING="$$5" \
 	  ASR_MAX_ACTIVE_PATHS="$$6" ASR_CHUNK_S="$$7" ASR_PUNCT_SRC="$$8" ASR_FILLERS="$$9" \
+	  SPEAKER_MODEL_SRC="$${15}" SPEAKER_MODEL_NAME="$${16}" SPEAKER_THREADS="$${17}" \
 	  ALIGN_IMAGE="$${10}" ALIGN_ACOUSTIC="$${11}" ALIGN_DICTIONARY="$${12}" ALIGN_MODELS_SRC="$${14}" \
-	  ALIGN_MODEL_NAME="mfa-$${10##*:}+$${11}@$${13}" docker compose --profile cpu up -d --build --wait asr align
+	  ALIGN_MODEL_NAME="mfa-$${10##*:}+$${11}@$${13}" docker compose --profile cpu up -d --build --wait asr align speaker
 
 web-up: ## Start the web system with the broker: profile web, images built from this tree (KEHOACH 10.13)
 	@test -f deploy/.env || { echo "copy deploy/.env.example to deploy/.env and fill it"; exit 1; }

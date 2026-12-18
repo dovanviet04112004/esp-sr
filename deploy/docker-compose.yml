@@ -284,8 +284,27 @@ services:
     networks: [speech]
     restart: unless-stopped
 
+  # Who spoke a journal note, and a person's voiceprint from the passages they read (KEHOACH 10.18): make speech-up builds
+  # it with the ONNX extractor of ml/configs/common/tts.yaml speaker_service that make speaker-onnx wrote, on the CPU.
+  speaker:
+    profiles: [cpu]
+    container_name: sr-speaker
+    build:
+      context: ../worker/speaker
+      additional_contexts:
+        model: ${SPEAKER_MODEL_SRC:-../worker/speaker}
+    image: sr-speaker:local
+    environment:
+      SPEAKER_MODEL_NAME: ${SPEAKER_MODEL_NAME:-unset}
+      SPEAKER_THREADS: ${SPEAKER_THREADS:-unset}
+      # Shorter than this a recording holds too few frames to pool; the longest is as asr's.
+      SPEAKER_MIN_SECONDS: 0.5
+      SPEAKER_MAX_SECONDS: 600
+    networks: [speech]
+    restart: unless-stopped
+
 networks:
-  # asr and align hear people's recordings: only api reaches them, and they reach nothing outside (KEHOACH 10.14).
+  # asr, align and speaker hear people's recordings: only api reaches them, and they reach nothing outside (KEHOACH 10.14).
   speech:
     internal: true
 
