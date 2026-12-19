@@ -243,6 +243,7 @@ máy khác: đáp ứng của micro là một phần của miền dữ liệu.
 | Tách theo **người nói**: một người chỉ nằm ở một tập, trừ người dùng thật ở luật dưới | Cùng giọng ở cả train lẫn test thổi phồng mọi con số nhận dạng |
 | Bản thu qua board tách theo **phiên** và **phòng**; tập thử có ít nhất một phòng không góp gì vào tập học (`train`, `val`, `calib`), trừ người dùng thật ở luật dưới | Vang và nhiễu nền của phòng là thứ mô hình học thuộc được |
 | Bản thu qua board của **người dùng thật** được vào `train` để mô hình nghe đúng giọng người ấy, chỉ những phiên split giao cho `train`; phiên của Cửa 3 không bao giờ vào `train`, `val`, `calib`. Số Cửa 3 của mô hình đã học giọng ấy ghi kèm **"cùng người nói, cùng phòng, khác phiên"** và không thay số trên người chưa học (chủ repo 04/10) | Board của một nhà cần nghe đúng giọng chủ nhà, mà mô phỏng chưa phủ được cách đọc của từng người, như "tắt" của chủ repo (`measurements/command.md` §9) |
+| Bản thu **không qua board** của người dùng thật (tai nghe, điện thoại) vào `train` của `command` qua Nhập kho (§10.9) và đường mô phỏng board, như mẩu kho (chủ repo 19/12). Bản thu nêu ở `split.core.held_out` không vào tập nào của split: chỉ dùng để chấm trước và sau khi học, số ghi kèm **"cùng người nói, cùng buổi"** | Lệnh cốt lõi của nhật ký thiếu dữ liệu (§3.12). Chia theo bản thu như các phiên bật tắt, không trộn lời của một bản vào hai bên: câu có từ hai bản trở lên giữ lại một bản. Có thế mới biết câu ấy tốt lên, vì Cửa 3 chỉ có 11 lời "chụp ảnh" và không có câu gọi việc nào |
 | Mỗi con số trên tập thu qua board ghi kèm **số người nói và số phòng** | Tập thử chỉ có vài người; con số không kèm cỡ mẫu trông chắc hơn thực tế |
 | Âm bản để đo báo nhầm của `wake`: **≥ 24 giờ**, không trùng nguồn học — phần kho công khai giữ riêng, qua đường mô phỏng board, cộng nền phòng thu qua board | Đo "≤ 1 lần mỗi giờ" trên một giờ âm bản là không đo gì cả |
 | Split, giọng mẫu TTS và nhiễu để trộn chỉ lấy mẩu đã qua sàng lọc (§1.2) | Mẩu câm hay lệch lời dạy sai, và nằm trong tập thử thì chấm sai |
@@ -1838,7 +1839,7 @@ nghe khung thật kém hơn (`measurements/command.md` §8). Tập học là **m
 không trần giờ (từ split `command/v3`), cắt thành mẫu như board cắt cửa sổ (§1.2), cộng các phiên thu qua board mà `split.board` giao cho `train` (§1.3): câu cắt như Cửa 3 qua
 đúng chuỗi của board, chỉ cửa sổ chứa đúng một câu mà chuỗi chạy riêng phiên ấy từ đầu tìm thấy, không chung câu ấy
 với cửa sổ khác, cả hai dài trong `split.board.min_s`–`max_s`, đặt tên theo câu ấy (cửa sổ thừa, tách đôi hay gộp câu của chuỗi chạy liền không vào học, §3.12), nhãn là lời nhắc của phiên, trừ các lượt `split.board.noise` ghi là tiếng động (`measurements/command.md` §11), mỗi shard của chúng có mặt `split.board.repeat` lần trong thứ tự shard, để vài trăm câu ấy
-vẫn vào lô giữa hàng trăm nghìn câu mô phỏng; cộng mẩu TTS của các câu cốt lõi (`train_synth.txt`, dưới đây) từ split
+vẫn vào lô giữa hàng trăm nghìn câu mô phỏng; cộng các câu cốt lõi (dưới đây) từ split
 `command/v10`. Đặc trưng float16 của nó lớn hơn RAM máy học, nên bộ nạp giữ một vòng đệm cỡ
 `train.pool_gb`: mỗi `train.rotate_steps` bước nạp thêm một shard, đè lên shard cũ nhất. Thứ tự shard rút lại mỗi lượt
 bằng seed. Trung bình và độ lệch vẫn tính trên cả tập học, và lượt học tiếp tục dựng lại đúng vòng đệm của bước dừng.
@@ -2176,8 +2177,26 @@ nhân bản từ người nói `train` như trên, ở các tốc độ của c�
 `asr` (§10.8, chủ repo 19/12), chạy ngay trong môi trường `ml` như `punct-heard`; mẩu giữ khi ASR nghe đúng nguyên câu, cách viết
 của `lang_vi`, không thêm không bớt tiếng nào. Mỗi ô (câu, giọng, cách viết, tốc độ) cần một mẩu đạt (chủ repo 19/12: đủ số
 lượng ASR cho qua): ô trượt được đọc lại bằng seed kế tiếp, tới `synth.core.retries` lần, và ô vẫn trượt được kể tên khi xong.
-Mẩu giữ vào `interim/command/synth_core/manifest.yaml`; split `ctc` lấy chúng vào
-`train_synth.txt`, chạy qua đường mô phỏng board như mọi câu kho, không bao giờ vào `val`, `test`, `calib` (§1.3).
+Mẩu giữ vào `interim/command/synth_core/manifest.yaml`.
+
+**Split cộng thêm các câu cốt lõi** (`command/v10`, chủ repo 19/12, E16-T83): `make ctc-core-split` dựng bản
+`split.version` từ bản gốc `split.core.base`. Mọi file của bản gốc giữ nguyên từng byte, nên `ctc-features` nối lại bản dựng
+đã có và chỉ mô phỏng phần mới. Phần mới là ba file, đều chỉ vào `train`, không bao giờ vào `val`, `test`, `calib` (§1.3):
+
+| File | Mẩu |
+|---|---|
+| `train_synth.txt` | mẩu TTS giữ lại của bước `core` |
+| `train_owner.txt` | bản thu không qua board của người dùng thật, kho `raw/import/<split.core.owner>` đã sàng, trừ các bản ở `split.core.held_out` |
+| `train_freed.txt` | mẩu kho công khai mà bản gốc loại vì nói một lệnh lúc ấy chưa học (`split.core.freed`), chỉ của người nói bản gốc giao cho `train` |
+
+Mỗi mẩu của ba file được mô phỏng `split.core.rooms` lần, mỗi lần một phòng, một mức và một nền nhiễu rút riêng. Các shard ấy có
+mặt `split.core.repeat` lần trong thứ tự shard, như shard của phiên thu qua board: câu cốt lõi phải đủ dày trong lô giữa hơn hai
+trăm nghìn câu, vì lệnh hụt ở Cửa 3 là lệnh thiếu dữ liệu chứ không phải lệnh khó phân biệt (`measurements/command.md` §24).
+
+**Học tiếp từ một run** (`train.init`): run mới khởi từ trọng số và thống kê đặc trưng của run ấy. `train.init_steps` là số bước
+run ấy đã học: mọi lịch theo bước của phần khởi đầu (phần bỏ ngẫu nhiên, phanh điểm chú ý, ràng buộc, sàn của `blend`) đi tiếp từ
+bước ấy thay vì làm lại từ đầu, kẻo mạng đã học bị bỏ bớt như mạng mới. Thêm câu cốt lõi thì học tiếp từ run trong khoá của chip:
+mạng ấy đã nghe tốt lời nói thường, chỉ thiếu vài câu.
 
 **Thước** (Cửa 3), chung cho hai đường, ở `srpipe/tasks/command/eval.py`: mỗi lệnh **≥ 90%**, từ chối đúng **≥ 95%**,
 trên các phiên thu qua board mà split giao cho `test`, tách theo người nói và phòng; phiên `train` của người dùng thật
