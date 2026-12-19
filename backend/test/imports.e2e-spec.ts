@@ -219,9 +219,10 @@ describe("corpus imports, uploaded or on the server, screened by a worker (e2e)"
     assert.equal(twice.status, 409);
     assert.equal(twice.body.message, "IMPORT_HAS_ZIP");
     assert.equal(await zipsUnder(made.name), 1);
+    // Rows milliseconds apart take the database clock, which a resumed machine may step back: compare them as a set.
     assert.deepEqual(
-      (await db.auditLog.findMany({ where: { subjectId: made.id }, orderBy: { ts: "asc" } })).map((one) => one.action),
-      [AUDIT_ACTIONS.IMPORT_CREATE, AUDIT_ACTIONS.IMPORT_UPLOAD],
+      (await db.auditLog.findMany({ where: { subjectId: made.id } })).map((one) => one.action).sort(),
+      [AUDIT_ACTIONS.IMPORT_CREATE, AUDIT_ACTIONS.IMPORT_UPLOAD].sort(),
     );
 
     await db.job.update({ where: { id: sent.body.jobId }, data: { status: "DONE" } });
