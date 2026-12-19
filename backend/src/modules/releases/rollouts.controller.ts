@@ -24,6 +24,8 @@ import {
   UpdateFleetDto,
 } from "./dto/rollout.dto.js";
 import { RolloutsService } from "./rollouts.service.js";
+import { StartVisionSwitchDto, VisionPlanQueryDto, VisionPlanView, VisionSwitchView } from "./dto/vision-switch.dto.js";
+import { VisionSwitchService } from "./vision-switch.service.js";
 
 const RELEASE_PARAM = { name: "id", description: "Mã bản phát hành", example: "3c1e9f2a-5b7d-4e8f-a1b2-c3d4e5f6a7b8" } as const;
 const DEVICE_PARAM = { name: "deviceId", description: "Mã board", example: "sr-30eda01e4630" } as const;
@@ -34,6 +36,8 @@ const REFUSALS =
   "của một ảnh trong việc board đang dùng hay đang chờ), RELEASE_BELOW_IMAGES (firmware dưới minFwVersion của ảnh " +
   "model hay ảnh thị giác board đang giữ, khi board đang đạt mức ấy), OTA_IN_PROGRESS, BROKER_DOWN. api không có BOARD_API_URL thì OTA_OFF. " +
   "Mỗi board được mời một dòng kiểm toán release.offer.";
+const SWITCH_STEPS =
+  "Bước: SET chờ board dùng bộ có vật mới, OTA chờ board chạy model mới, PRUNE chờ board dùng bộ đã bỏ vật cũ, DONE, CANCELLED.";
 const STATES =
   "Trạng thái suy lúc đọc từ up/status board gửi sau lời mời (KẾ HOẠCH §10.10): DONE, WAITING, EXPIRED, UPDATING, ROLLED_BACK, FAILED kèm mã, INTERRUPTED.";
 
@@ -102,7 +106,10 @@ export class ReleaseRolloutController {
 @Roles("ADMIN", "ENGINEER")
 @Controller("rollouts")
 export class RolloutsController {
-  constructor(private readonly rollouts: RolloutsService) {}
+  constructor(
+    private readonly rollouts: RolloutsService,
+    private readonly switches: VisionSwitchService,
+  ) {}
 
   @Get("fleet")
   @ApiOperation({
@@ -169,6 +176,76 @@ export class RolloutsController {
   @ApiErrors(HttpStatus.NOT_FOUND)
   updateBoard(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<OfferResultView> {
     return this.rollouts.updateBoard(deviceId, viewer);
+  }
+
+  @Get(":deviceId/vision-switch")
+  @ApiParam(DEVICE_PARAM)
+  @ApiOperation({
+    summary: "Lần đổi model thị giác gần nhất của board, đang chạy hay đã xong (KẾ HOẠCH §10.10)",
+    description: `${SWITCH_STEPS} Board chưa đổi lần nào thì trả null.`,
+  })
+  @ApiOkResponse({ type: VisionSwitchView, description: "Lần đổi gần nhất, hay null" })
+  @ApiErrors(HttpStatus.NOT_FOUND)
+  visionSwitch(@Param("deviceId") deviceId: string): Promise<VisionSwitchView | null> {
+    return this.switches.current(deviceId);
+  }
+
+  @Get(":deviceId/vision-switch/plan")
+  @ApiParam(DEVICE_PARAM)
+  @ApiOperation({
+    summary: "Hộp Sửa việc rồi đổi: các ảnh trong bộ việc của board mà model mới sẽ để trống vật, và các lớp model mới nhận ra",
+    description: "Rỗng ở pictures thì bản ấy không vướng vật, mời thẳng được. Bản không phải VISION thì RELEASE_WRONG_KIND.",
+  })
+  @ApiOkResponse({ type: VisionPlanView, description: "Các ảnh cần chọn vật và các lớp để chọn" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  visionPlan(@Param("deviceId") deviceId: string, @Query() query: VisionPlanQueryDto): Promise<VisionPlanView> {
+    return this.switches.plan(deviceId, query.releaseId);
+  }
+
+  @Post(":deviceId/vision-switch")
+  @AuditedInService()
+  @ApiParam(DEVICE_PARAM)
+  @ApiOperation({
+    summary: "Sửa việc rồi đổi model thị giác của một board, một lần bấm (KẾ HOẠCH §10.10)",
+    description:
+      "Thêm vật chọn vào từng ảnh (vật cũ giữ), gửi bộ của board như nút Gửi, mời ảnh khi board dùng bộ ấy, bỏ vật cũ khi board chạy model " +
+      "mới nếu không board nào cùng bộ còn cần. Từ chối: VISION_PICKS_INVALID (thiếu ảnh nào sẽ trống, vật ngoài lớp của bản, hay quá " +
+      "bốn vật một ảnh), ACTIVITY_OBJECTS_TOO_MANY (một bộ quá 16 vật), VISION_SWITCH_RUNNING (board đang có một lần đổi), và lý do của " +
+      "bản trừ RELEASE_LACKS_OBJECTS, DEVICE_OFFLINE, OTA_IN_PROGRESS, BROKER_DOWN, những lý do lần đổi tự chờ qua. Một dòng kiểm toán " +
+      "vision.switch kèm vật trước và sau của từng ảnh.",
+  })
+  @ApiOkResponse({ type: VisionSwitchView, description: "Lần đổi ở bước SET" })
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  startVisionSwitch(@Param("deviceId") deviceId: string, @Body() body: StartVisionSwitchDto, @CurrentViewer() viewer: Viewer): Promise<VisionSwitchView> {
+    return this.switches.start(deviceId, body, viewer);
+  }
+
+  @Post(":deviceId/vision-switch/cancel")
+  @HttpCode(HttpStatus.OK)
+  @AuditedInService()
+  @ApiParam(DEVICE_PARAM)
+  @ApiOperation({
+    summary: "Huỷ lần đổi model thị giác đang chạy của board: dừng ở bước đang tới, vật đã thêm vẫn đúng với cả hai model",
+    description: "Board không có lần đổi nào đang chạy thì VISION_SWITCH_NOT_RUNNING. Một dòng kiểm toán vision.cancel.",
+  })
+  @ApiOkResponse({ type: VisionSwitchView, description: "Lần đổi ở CANCELLED" })
+  @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  cancelVisionSwitch(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<VisionSwitchView> {
+    return this.switches.cancel(deviceId, viewer);
+  }
+
+  @Post(":deviceId/vision-switch/retry")
+  @HttpCode(HttpStatus.OK)
+  @AuditedInService()
+  @ApiParam(DEVICE_PARAM)
+  @ApiOperation({
+    summary: "Mời lại ảnh thị giác của lần đổi đang chờ ở OTA, như sau một lần cập nhật hỏng",
+    description: `Chỉ ở bước OTA (VISION_SWITCH_NOT_AT_OTA). ${REFUSALS}`,
+  })
+  @ApiOkResponse({ type: VisionSwitchView, description: "Lần đổi, vẫn ở OTA" })
+  @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  retryVisionSwitch(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<VisionSwitchView> {
+    return this.switches.retry(deviceId, viewer);
   }
 }
 

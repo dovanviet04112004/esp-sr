@@ -35,7 +35,7 @@ import type {
 
 const VERSION_MAX = activitySetSchema.shape.version.maxValue ?? Number.MAX_SAFE_INTEGER;
 // What one activity_set holds, by the contract (KEHOACH 3.22).
-const ACTIVITIES_MAX = 12;
+export const ACTIVITIES_MAX = 12;
 const OBJECTS_MAX = 16;
 // Kinds of work are named by people one by one: past this the page is not a list any more.
 const ROWS_MAX = 60;

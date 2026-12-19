@@ -27,8 +27,8 @@ import { PHOTO_CHECKS, type PhotoCheck } from "../activity-set.js";
 
 // The bounds of contracts/schema/activity_set.schema.json; the generated schema checks them again before a send.
 const PHRASE_MAX = 32;
-const ACTIONS_MAX = 5;
-const OBJECTS_MAX = 4;
+export const ACTIONS_MAX = 5;
+export const OBJECTS_MAX = 4;
 const SKIP_MAX = 9;
 const NAME_MAX = 48;
 const LINE_MAX = 160;

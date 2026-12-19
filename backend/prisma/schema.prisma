@@ -52,6 +52,7 @@ model User {
   detectLabels DetectLabel[]            @relation("DetectLabelsEdited")
   imports      ImportBatch[]            @relation("ImportsMade")
   sends        ActivitySend[]           @relation("ActivitiesSent")
+  switches     VisionSwitch[]           @relation("VisionSwitches")
   entries      JournalEntry[]           @relation("EntriesAssigned")
 }
 
@@ -183,6 +184,7 @@ model Device {
   noticeItems       NoticeItem[]
   notices           Notification[]
   activitySends     ActivitySend[]
+  switches          VisionSwitch[]
   entries           JournalEntry[]
 
   @@index([ownerId])
@@ -212,6 +214,7 @@ model CommandSet {
   activities CommandSetActivity[]
   devices    Device[]
   projects   Project[]
+  switches   VisionSwitch[]
 }
 
 /// A product line, such as the camera journal or the smart home (KEHOACH 10.6); firmware names its key in up/status
@@ -452,6 +455,7 @@ model Release {
   createdAt    DateTime       @default(now())
   chains       ChainRelease[]
   offers       Device[]
+  switches     VisionSwitch[]
 
   @@unique([kind, chip, board, version])
   @@unique([kind, chip, board, sha256])
@@ -633,6 +637,38 @@ model ActivitySend {
   sentBy   User?    @relation("ActivitiesSent", fields: [sentById], references: [id], onDelete: SetNull)
 
   @@id([deviceId, version])
+}
+
+/// Where a board's vision model swap stands (KEHOACH 10.10): SET until it runs the set holding the picked objects, OTA
+/// until it runs the release's image, PRUNE until it runs the set without the old ones.
+enum VisionSwitchStep {
+  SET
+  OTA
+  PRUNE
+  DONE
+  CANCELLED
+}
+
+/// One press of Sửa việc rồi đổi (KEHOACH 10.10). picks are the objects added to each action, [{activityId, position,
+/// objects}]; dropped what PRUNE took out of them; the step ends once the board reports a set newer than fromVersion.
+model VisionSwitch {
+  id          String           @id @default(uuid())
+  deviceId    String
+  releaseId   String
+  setId       String
+  step        VisionSwitchStep @default(SET)
+  picks       Json
+  dropped     Json?
+  fromVersion Int
+  createdById String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  device      Device           @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  release     Release          @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  set         CommandSet       @relation(fields: [setId], references: [id], onDelete: Cascade)
+  createdBy   User?            @relation("VisionSwitches", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([deviceId, createdAt])
 }
 
 /// How a journal entry stands: OPEN until a record says how it closed.

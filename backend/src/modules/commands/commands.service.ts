@@ -353,7 +353,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
   /** Send the set whole to each board, in place of the one it had: at once when every line of it has its clip, else once the
    *  last one is spoken, so no board is left with half a voice (KEHOACH 10.17). A board that holds any kind of work listens
    *  for those alone, so a set of commands also empties what it held of them. */
-  async send(id: string, deviceIds: string[], viewer: Pick<Viewer, "userId">): Promise<SentView> {
+  async send(id: string, deviceIds: string[], viewer: { userId: string | null }): Promise<SentView> {
     const set = await this.held(id);
     if (set.items.length + set._count.activities === 0) {
       throw new ConflictException("SET_EMPTY");

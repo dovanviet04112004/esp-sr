@@ -76,7 +76,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
   let homeId = "";
   const run = randomUUID().slice(0, 8);
   const boards = { mine: `sr-act-${run}`, others: `sr-acx-${run}`, deaf: `sr-acd-${run}`, waiting: `sr-acw-${run}` };
-  const vision = { farm: `vis-f${run}`, coco: `vis-c${run}`, bare: `vis-b${run}` };
+  const vision = { farm: `vis-f${run}`, coco: `vis-c${run}`, bare: `vis-b${run}`, tool: `vis-t${run}` };
   const users = {} as Record<Who, { id: string; token: string }>;
   const sent: { topic: string; deviceId: string; payload: unknown }[] = [];
   const chunks: { deviceId: string; bytes: Buffer }[] = [];
@@ -166,6 +166,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
     await new Promise<void>((resolve) => asr.listen(0, "127.0.0.1", resolve));
     process.env.ASR_URL = `http://127.0.0.1:${(asr.address() as AddressInfo).port}`;
     process.env.VOICE_WORKER_TOKEN = TOKEN;
+    process.env.BOARD_API_URL = "http://192.0.2.10:8080/api";
     delete process.env.MQTT_URL;
     void validateEnv();
     // ConfigModule reads the environment when app.module loads, so it loads after the stand-in's address is in it.
@@ -217,7 +218,9 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       sizeBytes: 1,
       contents: { firmware: null, models: null, vision: { formatVer: 1, name: version, inputSize: 512, scorePermille: 300, topK: 10, classes } },
     });
-    await db.release.createMany({ data: [release(vision.farm, ["person", "fruit"]), release(vision.coco, ["person", "cup"]), release(vision.bare, ["cup"])] });
+    await db.release.createMany({
+      data: [release(vision.farm, ["person", "fruit"]), release(vision.coco, ["person", "cup"]), release(vision.bare, ["cup"]), release(vision.tool, ["tool"])],
+    });
     const guides = ["camera", "voice", "speaker", "activities"];
     await db.device.createMany({
       data: [
@@ -869,6 +872,123 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal((await as("engineer").get(`/api/command-sets/${setId}`)).body.behindCount, 2, "both boards still hold it");
       const bare = await as("engineer").post(`/api/command-sets/${setId}/send`).send({ deviceIds: [boards.mine] });
       assert.equal(bare.body.message, "SET_EMPTY");
+    });
+  });
+  describe("swapping a board's vision model with its pictures' objects", () => {
+    let waterId = "";
+    const releaseOf = async (version: string) => (await db.release.findFirstOrThrow({ where: { version } })).id;
+    const beat = (extra: Record<string, unknown>) =>
+      up(boards.mine, "heartbeat", {
+        deviceId: boards.mine,
+        fw: "0.1.23",
+        uptimeS: 60,
+        heapInternalFree: 1,
+        heapInternalMin: 1,
+        dmaOverflows: 0,
+        framesDropped: 0,
+        cleanDropped: 0,
+        eventsDropped: 0,
+        ...extra,
+      });
+    const sentVersion = async () => (await db.device.findUniqueOrThrow({ where: { deviceId: boards.mine } })).activitiesVersion ?? 0;
+    const switchOf = async () => (await as("engineer").get(`/api/rollouts/${boards.mine}/vision-switch`)).body as { step: string; dropped: { objects: string[] }[] };
+    const otaTo = (deviceId: string) => sent.filter((one) => one.topic === "ota" && one.deviceId === deviceId);
+    const objectsOf = async () => (await db.activityAction.findUniqueOrThrow({ where: { activityId_position: { activityId: waterId, position: 0 } } })).objects;
+    const start = async (version: string, objects: string[]) =>
+      as("engineer").post(`/api/rollouts/${boards.mine}/vision-switch`).send({ releaseId: await releaseOf(version), picks: [{ activityId: waterId, position: 0, objects }] });
+    // A set waiting for clips goes once the last one is read: read them, then wait for the version it went out as.
+    const settle = async (before: number): Promise<number> => {
+      await speakAll();
+      for (let tries = 0; tries < 50 && (await sentVersion()) === before; tries++) {
+        await sleep(40);
+      }
+      return sentVersion();
+    };
+
+    before(async () => {
+      const water = await as("engineer").post("/api/activities").send({ name: "Tưới nước", phrase: "tưới nước", actions: [{ kind: "PHOTO", objects: ["person"], checks: [] }], setIds: [setId] });
+      assert.equal(water.status, 200, water.text);
+      waterId = water.body.id as string;
+      await db.device.update({ where: { deviceId: boards.mine }, data: { chip: "esp32s3", board: "C", visionVersion: vision.farm } });
+      await db.device.update({ where: { deviceId: boards.others }, data: { commandSetId: null } });
+      const before = await sentVersion();
+      await speakAll();
+      await as("engineer").post(`/api/command-sets/${setId}/send`).send({ deviceIds: [boards.mine] });
+      await beat({ activitiesVersion: await settle(before) });
+    });
+
+    it("plans the pictures a new model would leave empty, and none for a model that knows them", async () => {
+      const plan = await as("engineer").get(`/api/rollouts/${boards.mine}/vision-switch/plan?releaseId=${await releaseOf(vision.bare)}`);
+      assert.equal(plan.status, 200, plan.text);
+      assert.deepEqual(plan.body.pictures, [{ activityId: waterId, activityName: "Tưới nước", position: 0, objects: ["person"] }]);
+      assert.deepEqual(plan.body.classes.map((one: { name: string }) => one.name), ["cup"]);
+      const known = await as("engineer").get(`/api/rollouts/${boards.mine}/vision-switch/plan?releaseId=${await releaseOf(vision.coco)}`);
+      assert.deepEqual(known.body.pictures, [], "a model that knows a person empties nothing (negative control)");
+      assert.equal((await as("owner").get(`/api/rollouts/${boards.mine}/vision-switch/plan?releaseId=${await releaseOf(vision.bare)}`)).status, 403);
+    });
+
+    it("refuses picks naming what the model does not know or no picture, and changes nothing", async () => {
+      assert.equal((await start(vision.bare, ["fruit"])).body.message, "VISION_PICKS_INVALID");
+      const elsewhere = await as("engineer").post(`/api/rollouts/${boards.mine}/vision-switch`).send({ releaseId: await releaseOf(vision.bare), picks: [{ activityId: waterId, position: 3, objects: ["cup"] }] });
+      assert.equal(elsewhere.body.message, "VISION_PICKS_INVALID");
+      assert.equal((await as("engineer").post(`/api/rollouts/${boards.mine}/vision-switch`).send({ releaseId: await releaseOf(vision.bare), picks: [] })).status, 400);
+      assert.deepEqual(await objectsOf(), ["person"]);
+      assert.equal(await db.visionSwitch.count({ where: { deviceId: boards.mine } }), 0);
+      assert.equal((await as("engineer").post(`/api/rollouts/${boards.mine}/vision-switch/cancel`)).body.message, "VISION_SWITCH_NOT_RUNNING");
+    });
+
+    it("adds the picks beside the old objects, sends the set, and offers the image only once the board runs it", async () => {
+      const before = await sentVersion();
+      const res = await start(vision.bare, ["cup"]);
+      assert.equal(res.status, 201, res.text);
+      assert.equal(res.body.step, "SET");
+      assert.deepEqual(await objectsOf(), ["person", "cup"], "the old object stays while the board runs the old model");
+      assert.equal((await start(vision.bare, ["cup"])).body.message, "VISION_SWITCH_RUNNING");
+      const version = await settle(before);
+      assert.ok(version > before, "the set went out with the picks");
+      assert.ok(setsTo(boards.mine).at(-1)?.names.includes("cup"));
+      assert.equal((await as("engineer").post(`/api/rollouts/${boards.mine}/vision-switch/retry`)).body.message, "VISION_SWITCH_NOT_AT_OTA");
+      const offers = otaTo(boards.mine).length;
+      await beat({ activitiesVersion: before });
+      assert.equal((await switchOf()).step, "SET", "the old set still runs: no image yet (negative control)");
+      assert.equal(otaTo(boards.mine).length, offers);
+      await beat({ activitiesVersion: version });
+      assert.equal((await switchOf()).step, "OTA");
+      assert.equal(otaTo(boards.mine).length, offers + 1, "the image goes once the board runs the set that holds a cup");
+      assert.equal(await db.auditLog.count({ where: { action: "vision.switch", subjectId: boards.mine } }), 1);
+    });
+
+    it("keeps the old objects another board on the set still needs, and ends", async () => {
+      await db.device.update({ where: { deviceId: boards.others }, data: { commandSetId: setId, visionVersion: vision.farm } });
+      try {
+        await beat({ vision: vision.coco });
+        assert.equal((await switchOf()).step, "OTA", "another image than the release's moves nothing (negative control)");
+        await beat({ vision: vision.bare });
+        const ended = await switchOf();
+        assert.deepEqual([ended.step, ended.dropped], ["DONE", []]);
+        assert.deepEqual(await objectsOf(), ["person", "cup"], "the other board's model knows a person, not a cup");
+      } finally {
+        await db.device.update({ where: { deviceId: boards.others }, data: { commandSetId: null } });
+      }
+    });
+
+    it("drops the old objects once the board runs the new model and no board needs them, then sends the set", async () => {
+      const before = await sentVersion();
+      assert.equal((await start(vision.tool, ["tool"])).status, 201);
+      const version = await settle(before);
+      await beat({ activitiesVersion: version });
+      assert.equal((await switchOf()).step, "OTA");
+      await beat({ vision: vision.tool });
+      assert.equal((await switchOf()).step, "PRUNE");
+      assert.deepEqual(await objectsOf(), ["tool"]);
+      const pruned = await settle(version);
+      assert.ok(setsTo(boards.mine).at(-1)?.names.every((name) => name === "tool"), "the set without a person or a cup went out");
+      await beat({ activitiesVersion: version });
+      assert.equal((await switchOf()).step, "PRUNE", "until the board runs that set (negative control)");
+      await beat({ activitiesVersion: pruned });
+      const ended = await switchOf();
+      assert.equal(ended.step, "DONE");
+      assert.deepEqual(ended.dropped.map((one) => one.objects), [["person", "cup"]]);
     });
   });
 });

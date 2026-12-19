@@ -264,14 +264,26 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   /** Offer release to each named board that may take it now; the rest come back with the reason (KEHOACH 10.10). */
-  async offer(releaseId: string, deviceIds: string[], viewer: Viewer): Promise<OfferResultView> {
+  async offer(releaseId: string, deviceIds: string[], viewer: { userId: string | null }): Promise<OfferResultView> {
     const release = await this.releaseOf(releaseId);
     const wanted = [...new Set(deviceIds)];
     const devices = await this.db.device.findMany({ where: { deviceId: { in: wanted } }, include: HELD_WITH });
     const byId = new Map(devices.map((one) => [one.deviceId, one]));
     const missing = wanted.filter((one) => !byId.has(one)).map((deviceId) => ({ deviceId, code: "DEVICE_NOT_FOUND" }));
-    const done = await this.offerEach(devices.map((device) => ({ device, release })), viewer.userId);
+    const done = await this.offerEach(devices.map((device) => ({ device, release })), viewer.userId ?? undefined);
     return { offered: done.offered, refused: [...missing, ...done.refused] };
+  }
+
+  /** Why release may not go to one board now, judged as its Đổi dialog judges it; null when it may (KEHOACH 10.10).
+   *  @throws NotFoundException DEVICE_NOT_FOUND, or RELEASE_NOT_FOUND from releaseOf */
+  async refusalOf(deviceId: string, releaseId: string): Promise<string | null> {
+    const release = await this.releaseOf(releaseId);
+    const device = await this.db.device.findUnique({ where: { deviceId }, include: HELD_WITH });
+    if (!device) {
+      throw new NotFoundException("DEVICE_NOT_FOUND");
+    }
+    const [floors, sets] = await Promise.all([this.floorsOf(release.kind === "FIRMWARE" ? [device] : []), this.setsOf(release.kind === "VISION" ? [device] : [])]);
+    return this.refusal(device, release, Date.now(), false, guardOf(device, floors, sets));
   }
 
   /** Offer release to every board of its chip and board that may take it now, as a release's page asks (KEHOACH 10.10). */
@@ -627,7 +639,7 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   // Each pair goes when its board may take it now; one that cannot comes back with the reason.
-  private async offerEach(pairs: { device: Held; release: Release; press?: Press }[], actorId: string): Promise<OfferResultView> {
+  private async offerEach(pairs: { device: Held; release: Release; press?: Press }[], actorId: string | undefined): Promise<OfferResultView> {
     const [floors, sets] = await Promise.all([
       this.floorsOf(pairs.filter((one) => one.release.kind === "FIRMWARE").map((one) => one.device)),
       this.setsOf(pairs.filter((one) => one.release.kind === "VISION").map((one) => one.device)),
