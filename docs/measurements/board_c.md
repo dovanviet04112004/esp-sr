@@ -1581,3 +1581,51 @@ Lệnh console `feed` đưa ghi chú trên thẻ vào đường micro, loa 0. L�
 - Board C đã ở mức nhanh nhất của bộ nhớ: flash QIO 80 MHz có HPM, PSRAM octal 80 MHz, dcache 64 KB dòng 64 B.
 - Đưa trọng số vào PSRAM thì trùng từng bit và nhanh gấp ~2, nhưng cần ~3,1 MB, trong khi PSRAM trống lúc đứng yên là 164 KB (nhịp tim
   19/12) và PSRAM trống để dành cho model thị giác (chủ repo 29/10).
+
+## 14. Đổi model thị giác một lần bấm, có cắt mạng giữa hai bước (E16-T78, 19/12)
+
+Firmware 0.1.46 lên board C qua web (OTA 16:11:10–16:11:45, 35 s), `api` dựng lại với migration `20261219160000_vision_switch`. Gọi
+`POST /rollouts/:deviceId/vision-switch` như nút Sửa việc rồi đổi; board tắt tiếng suốt lần thử. Giờ ghi theo giờ Việt Nam. Cắt mạng
+bằng lệnh cấm `clientid` của board trên EMQX: chỉ MQTT bị chặn, HTTP vẫn thông.
+
+**Chiều đi**: COCO `vis-238be802` (80 lớp) sang model nông nghiệp `vis-63ed1ea4` (leaf, fruit, pesticide_fertilizer). Ba ảnh mà model
+mới để trống vật: Bón phân (person), Phun thuốc (bottle), Chọn giống (potted plant). Vật chọn lần lượt: phân thuốc, phân thuốc, lá.
+
+| Lúc | Bước | Việc |
+|---|---|---|
+| 16:16:30 | `SET` | bấm; bộ chờ sr-voice đọc 6 câu mới, ~2 phút một câu vì GPU 4 GB chung với job TTS core (91 %, 3,9 GB) |
+| 16:28:37 | `SET` | bộ v1797672516 đi; mỗi ảnh mang cả vật cũ lẫn vật mới |
+| 16:29:11 | `SET` → `OTA` | nhịp tim báo đã nhận, mời `vis-63ed1ea4`; **cắt MQTT 120 s** cùng giây đó |
+| 16:29–16:31 | `OTA` | board nhận `down/ota` ngay trước lúc cắt, vào app cứu hộ, tải ảnh qua HTTP và ghi `vision_0` dù MQTT từ chối (rc 5), rồi về app: `vision vis-63ed1ea4`, detect 3 lớp dựng trong 2,50 s |
+| 16:31:19 | `OTA` → `PRUNE` | 8 s sau khi hết cắt, board báo model mới; chuỗi bỏ person, bottle, potted plant; 4 câu mới chờ đọc |
+| 16:36:42 | `PRUNE` | **cắt MQTT lần hai, 240 s**, khi còn một câu |
+| 16:38:19 | `PRUNE` | bộ v1797673097 đăng retained lúc board đang bị cắt |
+| ~16:41:30 | `PRUNE` | board nối lại, nhận tin retained rồi bỏ: `down/activities dropped: no PSRAM for 1606 bytes` |
+| 16:43:59 | `PRUNE` | gửi lại bộ bằng tay (`POST /command-sets/:id/send`, như nút Gửi) |
+| 16:44:15 | `DONE` | board nhận v1797673438 sau 13 s |
+
+**Chiều về**, không cắt mạng: bấm 16:45:23, bộ đi 16:49:50 sau 6 câu (35–45 s một câu, job TTS đã tạm dừng), board nhận 16:50:23,
+OTA tới khi board báo COCO 39 s (16:51:02), bước `PRUNE` lại chờ đọc 6 câu tới 16:54:55, `DONE` 16:55:17. Bước cuối phải đọc lại vì sau
+chiều đi máy chủ đã dọn clip của các câu không bộ nào còn dùng.
+
+**PSRAM**: từng chặng lúc khởi động (`app_boot`) và nhịp tim, cùng firmware 0.1.46.
+
+| | COCO `vis-238be802` | Nông nghiệp `vis-63ed1ea4` |
+|---|---|---|
+| detect dựng, PSRAM | 2 617 832 B | 2 750 456 B |
+| PSRAM trống sau `detect` | 1 395 448 B | 1 262 824 B |
+| sau `vision` | 367 044 B | 234 436 B |
+| sau `sensors`, hết khởi động | 354 152 B | 184 676 B |
+| nhịp tim: trống / đáy | 203 152 B / 174 036 B (322 s) | 33 676 B / 8 524 B (728 s) |
+
+- Model nông nghiệp tốn hơn COCO 132 624 B PSRAM. Sau khởi động, các phần chạy giữ thêm ~150 KB, nên với model nông nghiệp đáy PSRAM
+  chỉ còn 8,5 KB.
+- Nhận một bộ việc thì phải xin một khối PSRAM liền: struct đã đọc 4 792 B cộng chữ của tin (1 606 B). Lúc nối lại, nhiều tin retained
+  tới cùng lúc, nên khối ấy không xin được. Với model nông nghiệp, `down/clip dropped: no PSRAM` cũng hiện trong log.
+- Luồng tự đi tiếp khi mất MQTT ở bước `OTA`. Ở bước `PRUNE` thì không: board đã bỏ tin, và máy chủ không gửi lại khi nhịp tim cho thấy
+  board chưa có bản đã gửi.
+- Không lúc nào app chính chạy với khe thị giác trống: nó chạy COCO hoặc model mới, còn việc ghi khe là của app cứu hộ. Câu `updating`
+  chưa nghe trên board, vì cần nói một việc đúng lúc khe hỏng 🔬.
+- Suốt lúc bị cấm, `api` vẫn báo board online: EMQX không phát tin di chúc cho client bị cấm. Đây là chỗ của cách thử, không phải lỗi
+  sản phẩm.
+- Âm lượng NVS trả về 100 lúc 16:57. Board chỉ đọc lại khi khởi động, nên tới lần khởi động sau nhịp tim vẫn báo 0.
