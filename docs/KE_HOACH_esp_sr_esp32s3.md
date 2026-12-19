@@ -3624,9 +3624,9 @@ của repo, đủ `compounds.count_min` lần và có thông tin tương hỗ ch
 
 Chủ repo 17/12: mỗi loại việc có luật riêng. Nói "vừng ơi, bón phân" thì máy vào việc bón phân và đòi chụp bao phân; ảnh mờ, tối, cắt mép hay chưa có
 bao thì nói ngay để chụp lại; ảnh đạt thì mời ghi chú, rồi báo đã ghi xong (ADR-0055). Hai tầng: **việc**, và **các hành động** của việc ấy theo thứ tự,
-mỗi hành động là chụp một ảnh hay nói một lời ghi chú. "Việc khác" có sẵn cho việc không lường trước: ảnh gì cũng được, bỏ qua lúc nào cũng được, rồi một
-lời nói việc vừa làm. Luật sửa trên web rồi gửi xuống (§10.17), board chỉ làm theo, và mất mạng vẫn làm được. `svc_journal` giữ luật và dẫn lượt; số của
-mục này ở `contracts/journal.yaml`.
+mỗi hành động là chụp một ảnh hay nói một lời ghi chú. "Việc khác" (`other.key`) dành cho việc không lường trước: ảnh gì cũng được, bỏ qua lúc nào cũng
+được, rồi một lời nói việc vừa làm. Bộ việc nào cũng có nó, và một lần bấm nút là vào thẳng nó, không cần nói câu nào (chủ repo 20/12). Luật sửa trên web
+rồi gửi xuống (§10.17), board chỉ làm theo, và mất mạng vẫn làm được. `svc_journal` giữ luật và dẫn lượt; số của mục này ở `contracts/journal.yaml`.
 
 **Một lúc một thứ** (chủ repo 17/12). Board nghe các lệnh của `down/commands`, hoặc các việc của `down/activities`, không bao giờ cả hai. Bộ việc quyết:
 giữ được ít nhất một việc thì chỉ nghe câu gọi các việc, không giữ việc nào thì nghe bộ lệnh. Bộ lệnh vẫn nằm ở flash trong lúc board nghe việc, nên hai gói
@@ -3643,7 +3643,7 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
 
 | Trạng thái | Vào khi | Máy nói | Nhận | Ra |
 |---|---|---|---|---|
-| Đòi ảnh | tới một hành động chụp: lúc nghe câu gọi hay `START_ACTIVITY` từ web, hay khi hành động trước đã xong | câu vào việc (chỉ lúc vào lượt), rồi câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web; chưa chụp gì thì cả câu gọi của một việc khác | có lời chụp thì sang Chụp; "bỏ qua" được phép thì "Đã bỏ qua ảnh này." rồi hành động kế; chưa đủ `skipAfter` lần chưa đạt thì "Chưa bỏ qua được, hãy chụp thử thêm.", ảnh không có `skipAfter` thì "Ảnh này không bỏ qua được.", rồi đợi ảnh tiếp; tên việc khác thì vào lại từ đầu với việc ấy; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
+| Đòi ảnh | tới một hành động chụp: lúc nghe câu gọi, một lần bấm nút ("Việc khác") hay `START_ACTIVITY` từ web, hay khi hành động trước đã xong | câu vào việc (chỉ lúc vào lượt), rồi câu mời của ảnh ấy | "chụp ảnh", "bỏ qua", "dừng lại"; nút của board; `CAPTURE` từ web; chưa chụp gì thì cả câu gọi của việc còn lại trong bộ | có lời chụp thì sang Chụp; "bỏ qua" được phép thì "Đã bỏ qua ảnh này." rồi hành động kế; chưa đủ `skipAfter` lần chưa đạt thì "Chưa bỏ qua được, hãy chụp thử thêm.", ảnh không có `skipAfter` thì "Ảnh này không bỏ qua được.", rồi đợi ảnh tiếp; tên việc khác thì vào lại từ đầu với việc ấy; im `waits.remind_s` thì nhắc lại câu mời; im `waits.close_s` thì Đóng, `TIMEOUT` |
 | Chụp | có lời chụp; camera đang bận thì lời ấy chờ camera rảnh | "Đang chụp ảnh.": đã nghe lời chụp, nói cùng lúc camera chụp (chủ repo 18/12); thẻ chưa có đoạn ấy thì một tiếng bíp ngắn | — | đạt: "Ảnh đạt rồi." rồi hành động kế, hết thì Đóng; chưa đạt: câu của lý do đầu tiên theo thứ tự luật rồi về Đòi ảnh; camera hỏng: tiếng trầm rồi về Đòi ảnh |
 | Ghi chú | tới một hành động ghi chú | câu mời ghi chú; hết câu là ghi, không bíp (chủ repo 17/12) | lời ghi chú, cùng số của §3.19: 5 s không nói, hay 2,5 s sau lời | hành động kế, hết thì Đóng, `DONE`. Board không có thẻ thì không ghi được lời: tiếng trầm rồi hành động kế |
 | Đóng | như trên, hay "dừng lại" (`STOPPED`) | đã ghi xong, đã dừng, hay chưa ghi xong | — | về `NGHE` |
@@ -3690,8 +3690,17 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
   thì `COOL` cho cảm biến nghỉ. Lời chụp tới lúc cảm biến còn đang chờ sáng thì đợi `q_vision` trống, rồi vẫn khỏi chờ sáng lại.
 - **Ghi trước, gửi sau.** Ảnh trong lượt chỉ ghi thẻ, theo khúc 16 KB để câu nói đang phát không hụt; `svc_outbox` gửi khi `nhin_task` rảnh, và một lời
   chụp mới chen được ngay. Không có thẻ thì gửi thẳng như "chụp ảnh".
-- **Nút.** Nút của board (§2.2) bấm ngắn: trong lượt là lời chụp, ngoài lượt là "chụp ảnh". Giữ `button.long_ms`: trong lượt là "dừng lại", ngoài lượt
-  không làm gì. Ngắt chỉ ghi giờ bấm; `dieu_task` đọc.
+- **Nút.** Nút của board (§2.2) làm thay giọng, cho người mà mạng `wake` hay `command` không nhận ra (chủ repo 20/12):
+
+  | Bấm | Ngoài lượt | Trong lượt |
+  |---|---|---|
+  | một lần | vào thẳng "Việc khác" | chưa chụp gì thì đổi sang "Việc khác" như khi nói tên nó; đã chụp thì không làm gì |
+  | hai lần | "chụp ảnh" | lời chụp |
+  | giữ `button.long_ms` | không làm gì | "dừng lại" |
+
+  Hai lần bấm cách nhau không quá `button.double_ms`, nên một lần bấm có tác dụng sau khoảng ấy; hai lần thì có tác dụng ngay ở lần thứ hai. Board đang
+  nghe bộ lệnh thì không có việc nào để vào: một lần bấm cũng là "chụp ảnh". Ngắt chỉ ghi giờ và số lần bấm; `dieu_task` đọc. Nút của tai nghe trên S31
+  còn mang việc tăng giảm âm lượng, nên gán sau, khi có chip và tai nghe để thử 🔬.
 - **S3 và S31.** Cùng mã và cùng `contracts/`. Board C nghe bằng micro của nó và nói ra loa của nó. S31 nghe và nói qua tai nghe, kênh thoại mở suốt (chủ
   repo 17/12); tai nghe chưa nối thì chỉ còn nút chụp và màn hình.
 
@@ -4373,7 +4382,7 @@ firmware/
 │   │                            #   (dl_fft) vào danh sách nguồn
 │   ├── lang_vi/       [C]   L1  # normalize, g2p, lexicon — luật ngôn ngữ thuần
 │   ├── dsp_nav/       [C]   L1  # định vị cam mũ (§3.20): attitude, steps, fuse — thuần, test máy tính và bộ vàng
-│   ├── bsp_board/     [C]   L1  # include/app_config.h: MỌI chân GPIO, một file duy nhất
+│   ├── bsp_board/     [C]   L1  # include/app_config.h: MỌI chân GPIO, một file duy nhất; press.h đếm lần bấm nút, thuần, có test máy tính
 │   ├── dsp_afe/       [C]   L2  # hpf balance aec doa gsc bss ns_omlsa vad agc + khe ns
 │   ├── drv_audio/     [C]   L2  # I2S song công, 24→16 bit, đếm khung, bắt tràn DMA, bản sao phát
 │   ├── drv_led/       [C]   L2  # LED trạng thái và riêng tư
@@ -8106,6 +8115,9 @@ repo 17/12: "1 lúc 1 cái thôi"). Mỗi board dùng một bộ; gửi bộ kh�
 gửi nhiều board một lúc, board chưa có bản mới, và câu để giao thu, gồm câu gọi của từng việc và các cách nói trong lượt (`words`, §10.7). Hệ mới
 có sẵn bộ "Nhật ký" với "Việc khác".
 
+Bộ `ACTIVITIES` nào cũng có "Việc khác" (`other.key` của `journal.yaml`), vì nút của board mở chính việc ấy (§3.22, chủ repo 20/12). `api` tự thêm nó khi
+tạo hay sửa một bộ, kể cả khi không chọn việc nào; web hiện nó đã chọn sẵn và không bỏ được. Nó tính vào 12 việc của bộ.
+
 **Loại việc.** Trang Loại việc (`ADMIN`, `ENGINEER`) liệt kê, thêm, sửa, xoá. Một loại việc có tên, câu gọi, danh sách hành động thêm bớt và đổi thứ tự được
 (chủ repo 17/12: "note việc và note hành động cho việc đấy"), và các bộ có nó. Chụp ảnh có các vật phải thấy (một vật bất kỳ trong đó là đủ, để trống là ảnh
 gì cũng được), các lỗi được chấm (tối, chói, chưa rõ nét, quá xa, cắt mép), số lần chưa đạt trước khi cho bỏ qua, và hai câu máy nói: lời mời, và lời báo
@@ -8117,7 +8129,8 @@ chưa thấy vật. Ghi chú có lời mời.
   lại thì dùng câu ấy; không viết thì tên vật đổi là câu đổi theo. Chín câu chung (ảnh đạt, năm lỗi ảnh, cách bỏ qua, đã dừng, chưa xong) sửa ở trang Giọng.
   Câu nào cũng được đưa về chữ chuẩn trước khi lưu: NFC, một dấu cách, viết hoa đầu câu, dấu câu sát chữ trước và cách chữ sau, hết bằng dấu chấm, hỏi
   hay than. Câu chỉ gồm chữ và `, . ? !`; số viết bằng chữ, vì máy nghe lại so từng chữ.
-- Xoá một loại việc không xoá nhật ký: lượt cũ giữ tên và luật của lúc ấy.
+- Xoá một loại việc không xoá nhật ký: lượt cũ giữ tên và luật của lúc ấy. "Việc khác" không xoá được và không rời bộ nào (`ACTIVITY_BUILT_IN`); tên, câu
+  gọi, hành động và câu nói của nó vẫn sửa được.
 
 **Gửi xuống board: một lần, cả bộ, đủ giọng** (chủ repo 17/12: "phải đợi giọng chứ nếu k board nói chim gì, gửi trong 1 lượt"). Thêm, sửa, xoá một
 lệnh hay một việc chỉ đổi bộ trên máy chủ; board đổi khi người bấm gửi, và đổi cả bộ một lúc, không lúc nào nửa cũ nửa mới hay thiếu giọng:

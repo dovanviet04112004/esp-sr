@@ -46,7 +46,9 @@ và báo lỗi bằng giọng, và luật đổi được trên web không cần
 4. Trong một lượt, `svc_listen` nghe liền với một từ điển riêng ba ý: chụp, bỏ qua, dừng.
 5. Một lượt làm việc là nhiều lần chụp mang cùng một khoá, đi đúng đường thẻ, gửi bù và ack của §3.19. Ảnh kế tiếp của cùng một bước chính là ảnh
    chụp lại.
-6. Nút trên board là nút chụp: trong lượt chụp cho bước đang đòi, ngoài lượt là "chụp ảnh". Ảnh ngoài lượt không mang việc; web gợi ý, người gắn.
+6. Nút trên board làm thay giọng cho người mà mạng `wake` hay `command` không nhận ra (chủ repo 20/12): một lần bấm vào thẳng "Việc khác", hai lần là
+   "chụp ảnh", giữ lâu là "dừng lại". Vì thế bộ việc nào cũng có "Việc khác", máy chủ tự thêm và không cho xoá. Ảnh ngoài lượt không mang việc; web gợi ý,
+   người gắn.
 7. S3 và S31 dùng chung toàn bộ phần này. Khác nhau chỉ ở nguồn micro và nơi phát: board C dùng của nó, S31 dùng tai nghe (ADR-1002).
 
 ## Hệ quả
