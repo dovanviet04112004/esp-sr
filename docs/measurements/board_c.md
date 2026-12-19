@@ -1394,3 +1394,73 @@ board khi firmware chính báo ONLINE.
 Firmware 0.1.36 qua web (OTA 08:22 UTC, 35 s từ lời mời tới khi chạy). Gọi `POST /devices/:id/web-pin` như nút trên web: `api`
 trả 200 sau 1,5 s, tức là board ghi NVS rồi gửi sự kiện `CONFIG` `WEB_PIN`, và web hiện đúng mã board giữ. Đường không xác nhận
 (firmware cũ, board từ chối, board ở app cứu hộ) chỉ thử bằng e2e có đối chứng âm, chưa thử trên board 🔬.
+
+## 13. Ngưỡng lệnh, cờ của lời ghi chú và lời đáp chậm (E16-T80, E16-T81, E16-T82, 19/12)
+
+Chủ repo thử nhật ký trên board C tối 18/12 và sáng 19/12, báo ba việc: lượt bắt cả lời không phải lệnh, lời đáp chậm, lời ghi chú
+trong phòng ồn không dừng. Đo trên máy tính bằng script chẩn đoán chạy một lần, cùng mạng `command` của khoá
+(`20261007_439d763-dirty_f438bd`, float, cao độ của hợp đồng) và bản soi gương của mạng `vad` (`post_agc`, 0,5).
+
+### 13.1 Ngưỡng lệnh với từ điển của lượt
+
+NVS của board C đọc qua console 19/12: `kws/cmd_reject` 300, `cmd_margin` 10, `cmd_syllable` 65 535, đặt tay lúc dựng board như board B
+(§3); ảnh model đề xuất 100/0/70. Từ điển: sáu câu của `journal.yaml` `words`. Cửa sổ: 43 phiên Cửa 3 như `command-eval`, cộng
+32 cửa sổ do mạng `vad` cắt trong 12 lời ghi chú tải từ máy chủ. Lời của bộ mặc định ngoài "chụp ảnh", "dừng lại" là câu không phải lệnh
+với từ điển này.
+
+| δ₁ / δ₂ / δ₃ ‰ | "chụp ảnh" | "dừng lại" | Nhận nhầm: lệnh khác | câu không phải lệnh, tiếng ồn | lời ghi chú | Tổng |
+|---|---|---|---|---|---|---|
+| 300 / 10 / 65 535, NVS board C tới 19/12 | 8/11 | 9/11 | 53/271 | 6/64 | 3/32 | **62/369** |
+| 300 / 0 / 70 | 7/11 | 9/11 | 6/271 | 0/64 | 0/32 | 6/369 |
+| 100 / 10 / 65 535 | 8/11 | 9/11 | 8/271 | 0/64 | 0/32 | 8/369 |
+| **100 / 0 / 70, của ảnh** | 7/11 | 9/11 | 4/271 | 0/64 | 0/32 | **4/369** |
+
+- Phần lớn nhận nhầm ở bộ nới là do trần âm tiết tắt: chỉ bật δ₃ 70 đã từ 62 còn 6.
+- Ba cửa sổ của lời ghi chú thật thành lệnh ở bộ nới: hai lần "chụp đi" (điểm 756, 741), một lần "bỏ qua" (733).
+- Bốn nhận nhầm còn lại ở bộ của ảnh: ba lời "mở cửa" và một lời "bật quạt" nghe thành "bỏ qua" (`gap` 49–90, âm tiết 46–60).
+- "Chụp ảnh" hụt thêm một lời ở bộ của ảnh: âm tiết kém 87 ‰, quá δ₃ 70. Các lời hụt khác bị `PART` loại ở mọi ngưỡng.
+- Thêm năm câu gọi việc (trước ảnh đầu của lượt): 65/369 ở bộ nới, 4/369 ở bộ của ảnh. Gộp bốn cách nói "chụp …" thành một lệnh nhiều
+  biến thể không đổi số nào.
+- Chủ repo chọn một bộ cho mọi board, của model. Board C xoá ba khoá bằng `nvs del` lúc 09:05; lần khởi động sau gieo lại từ header ảnh 🔬.
+
+### 13.2 Cờ của lời ghi chú: GMM và mạng `vad` trên 35 lời ghi chú
+
+35 lời ghi chú của board C (04/12–19/12) tải từ máy chủ. Luật dừng như `svc_note`: 5 s không nói, 2,5 s im sau lời, trần 30 s. GMM mức 2
+như board ra đúng độ dài từng file, trừ hai lời 08/12 của firmware cũ. Các lời mà GMM giữ lâu:
+
+| Lời ghi chú | Nền, dBFS | GMM (độ dài file), s | GMM báo lời ở bước không chữ | GMM mức 3, s | Mạng `vad`, s | Xác suất trung vị trên chữ |
+|---|---|---|---|---|---|---|
+| 1208_103007, không chữ | −42,4 | 13,82 | 72% | 13,82 | 5,01, rỗng | — |
+| 1216_124902 | −46,3 | 24,4 | 58% | 24,4 | 15,63 | 0,52 |
+| 1218_120118 | −48,6 | 16,67 | 71% | 16,67 | 6,7 | 0,94 |
+| 1218_120337 | −56,7 | 10,3 | 44% | 10,3 | 7,92 | 0,73 |
+| 1218_171909 | −30,6 | 28,9 | 95% | 28,9 | 8,11 | 0,05 |
+| 1219_075750 | −48,2 | 28,94 | 57% | 28,94 | 7,31 | 0,04 |
+| 1219_080210 | −55,9 | 15,97 | 53% | 7,58 | 7,63 | 0,92 |
+
+- Lời có tiếng nói sau một khoảng ngừng dài hơn 2,5 s, mà mạng cắt: 1218_120118 (ngừng 2,7 s trước chữ cuối), 1219_080210 (3,15 s, mất nửa
+  sau), 1219_075750 (4,05 s), 1218_171909 (4,82 s, phần sau là nói chuyện với người khác). Im 3,5 s thì còn hai lời bị cắt, 4,5 s cũng hai.
+  Chủ repo giữ 2,5 s.
+- 1204_164055: chữ của máy chủ là một câu bản tin đều 0,2 s một chữ, mức −43,1 dBFS dưới nền −40,2, xác suất trung vị 0,02. GMM ghi 6,99 s,
+  mạng dừng như lời trống ở giây 5.
+- Lời của người nói gần máy có xác suất trung vị trên chữ 0,73–1,00.
+
+### 13.3 Lời đáp chậm: từ cuối cửa sổ tới quyết định
+
+Mỗi sự kiện mang `seq` là bước của nó (16 ms một bước từ lúc khởi động). Lấy giờ máy chủ nhận trừ `seq` × 16 ms, so với `WAKE` nhanh nhất
+cùng lần khởi động: các `WAKE` lệch nhau 0–0,32 s, nên đó là độ chênh của đường mạng. `COMMAND` và `REJECT` mang bước cuối cửa sổ, tức
+240 ms sau tiếng cuối. Số dưới đây là thời gian từ bước ấy tới lúc quyết định rời board, trừ phần của `WAKE`:
+
+| Lần khởi động | Câu gọi việc sau từ đánh thức | Lời trong lượt | `REJECT` |
+|---|---|---|---|
+| 18/12 10:39 | 1,48, 1,71, 2,07 s | `viec_chup` 2,74–2,97 s; `viec_bo_qua` 3,06 s; `viec_dung` 3,21 s | 1,55, 2,81 s |
+| 18/12 15:37 | 1,84, 1,99, 2,10, 2,34 s | `viec_chup` 2,71–3,95 s, một lần 6,39 s; `viec_dung` 2,92 s | 1,85–3,54 s |
+| 19/12 00:44 | — | — | 0,84–1,25 s |
+
+- Board B 29/10 (`latency.md` §32): câu chốt 400 ms sau cửa sổ, quyết định 514 ms sau câu chốt (trung vị), ~0,9 s; kiểm giọng thêm 504 ms.
+  Board C tắt kiểm giọng (0 mẫu giọng của model), nên phần chênh không phải ở đó.
+- Nhịp tim lúc đứng yên: board C 0.1.36 tải nhân 0 61%, nhân 1 22%; board B 0.1.24 (18/12) 39% và 22%. Nhân 0 của board C chạy thêm mạng `vad`
+  (~2 ms mỗi bước, `latency.md` §37), camera, web và các cảm biến định vị. Cửa sổ lệnh thêm ~9,8 ms mỗi bước (`latency.md` §32), nên lúc có
+  cửa sổ nhân 0 quá 100%, và phần dẫn 2 s của cửa sổ (`listen.yaml` `lead_s`) phải đuổi bù sau khi cửa sổ mở. Trong lượt, lời của người xung
+  quanh cũng mở cửa sổ và việc dồn lại.
+- Từng phần của nhân 0 trên board C lúc có cửa sổ chưa đo 🔬.
