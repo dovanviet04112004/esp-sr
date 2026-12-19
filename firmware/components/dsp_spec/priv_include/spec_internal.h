@@ -44,9 +44,57 @@ static inline void *spec_carve(spec_carver_t *c, size_t bytes)
 
 size_t spec_fft_points(const dsp_spec_fft_t *fft);
 
+#if defined(__XTENSA__)
+// libgcc's __ieee754_sqrtf, instruction for instruction: sqrtf's bits without its two calls and errno check.
+static inline float spec_sqrt_f32(float x)
+{
+    float y;
+    __asm__("mov.s f1, %1\n\t"
+            "sqrt0.s f2, f1\n\t"
+            "const.s f3, 0\n\t"
+            "maddn.s f3, f2, f2\n\t"
+            "nexp01.s f4, f1\n\t"
+            "const.s f0, 3\n\t"
+            "addexp.s f4, f0\n\t"
+            "maddn.s f0, f3, f4\n\t"
+            "nexp01.s f3, f1\n\t"
+            "neg.s f5, f3\n\t"
+            "maddn.s f2, f0, f2\n\t"
+            "const.s f0, 0\n\t"
+            "const.s f6, 0\n\t"
+            "const.s f7, 0\n\t"
+            "maddn.s f0, f5, f2\n\t"
+            "maddn.s f6, f2, f4\n\t"
+            "const.s f4, 3\n\t"
+            "maddn.s f7, f4, f2\n\t"
+            "maddn.s f3, f0, f0\n\t"
+            "maddn.s f4, f6, f2\n\t"
+            "neg.s f2, f7\n\t"
+            "maddn.s f0, f3, f2\n\t"
+            "maddn.s f7, f4, f7\n\t"
+            "mksadj.s f2, f1\n\t"
+            "nexp01.s f1, f1\n\t"
+            "maddn.s f1, f0, f0\n\t"
+            "neg.s f3, f7\n\t"
+            "addexpm.s f0, f2\n\t"
+            "addexp.s f3, f2\n\t"
+            "divn.s f0, f1, f3\n\t"
+            "mov.s %0, f0"
+            : "=f"(y)
+            : "f"(x)
+            : "f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7");
+    return y;
+}
+#else
+static inline float spec_sqrt_f32(float x)
+{
+    return sqrtf(x);
+}
+#endif
+
 static inline float spec_bin_magnitude(float re, float im)
 {
-    return sqrtf(re * re + im * im);
+    return spec_sqrt_f32(re * re + im * im);
 }
 
 // spec_bin_magnitude of each of the n / 2 + 1 bins dsp_spec_fft_forward gives for in times window.
