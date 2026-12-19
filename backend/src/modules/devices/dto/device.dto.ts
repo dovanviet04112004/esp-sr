@@ -460,7 +460,7 @@ export class WebPinView {
   @ApiProperty({ description: "Mã PIN mới của trang board", example: "042817" })
   pin!: string;
 
-  @ApiProperty({ description: "Đã gửi tới board chưa; board offline thì api gửi khi nó online lại", example: true })
+  @ApiProperty({ description: "Board đã xác nhận ghi mã mới; luôn true, vì không xác nhận thì api trả lỗi và giữ mã cũ", example: true })
   sent!: boolean;
 }
 

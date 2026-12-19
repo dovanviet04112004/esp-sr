@@ -30,6 +30,8 @@ export const envSchema = z
     NOTES_PACK_MAX: z.coerce.number().int().min(1).max(65_000).default(5000),
     // How long a capture order waits for the board's answer: a picture, a refusal or a failed camera (KEHOACH 10.6).
     CAPTURE_ANSWER_SECONDS: z.coerce.number().int().min(1).max(60).default(15),
+    // How long a new settings password waits for the board to say it kept it; past it the old one stays (KEHOACH 10.7).
+    CONFIG_ANSWER_SECONDS: z.coerce.number().int().min(1).max(60).default(10),
     // How long one request's body may keep arriving, so a package upload over a slow link finishes (KEHOACH 10.9).
     REQUEST_TIMEOUT_S: z.coerce.number().int().min(60).max(86_400).default(1800),
     // The machines that send releases, name:sha256 of each one's WORKER_API_TOKEN; none turns sending off (KEHOACH 10.10).

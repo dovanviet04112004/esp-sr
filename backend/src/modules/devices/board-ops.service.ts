@@ -43,8 +43,15 @@ const PIN_DIGITS = 6;
 const CAPTURE_LOCK = "capture:";
 const CAPTURE_HELD = "HELD";
 const CAPTURE_REFUSALS = ["VISION_BUSY", "CAMERA_FAIL"];
+// The board's word for web/pin kept in NVS, and its refusals of a setting (KEHOACH 10.7).
+const PIN_KEPT = "WEB_PIN";
+const CONFIG_REFUSALS = ["CONFIG_REFUSED", "CONFIG_NOT_SAVED"];
+// The recovery app reports fw as recovery-<version> and takes no down/cmd (KEHOACH 7.6).
+const RECOVERY_FW = "recovery-";
 
 type CaptureAnswer = { taken: true; boot: number; seq: number } | { taken: false; code: string };
+type ConfigAnswer = { kept: true } | { kept: false; code: string };
+type Waiting<T> = Map<string, (answer: T | null) => void>;
 
 function newPin(): string {
   return String(randomInt(PIN_MIN, PIN_END)).padStart(PIN_DIGITS, "0");
@@ -55,8 +62,11 @@ function newPin(): string {
 export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(BoardOps.name);
   private readonly answerMs: number;
+  private readonly configMs: number;
   // The capture order each board answers next, by the board; the lock keeps one a board.
-  private readonly answering = new Map<string, (answer: CaptureAnswer | null) => void>();
+  private readonly answering: Waiting<CaptureAnswer> = new Map();
+  // The new PIN each board is to confirm, one at a time a board.
+  private readonly confirming: Waiting<ConfigAnswer> = new Map();
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -69,6 +79,7 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     config: ConfigService<Env, true>,
   ) {
     this.answerMs = config.get("CAPTURE_ANSWER_SECONDS", { infer: true }) * MS_PER_S;
+    this.configMs = config.get("CONFIG_ANSWER_SECONDS", { infer: true }) * MS_PER_S;
   }
 
   onApplicationBootstrap(): void {
@@ -80,10 +91,11 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** A board that comes online gets this server's clock at once; the broker's kept copy at start counts, as in host/live.py. */
+  /** A board that comes online gets this server's clock at once; the broker's kept copy at start counts, as in host/live.py.
+   *  The recovery app takes neither: its ONLINE leaves both for the product firmware's. */
   @OnEvent(BOARD_EVENT.status)
   async onStatus(message: BoardMessage<StatusPayload>): Promise<void> {
-    if (message.payload.state === "ONLINE") {
+    if (message.payload.state === "ONLINE" && !message.payload.fw?.startsWith(RECOVERY_FW)) {
       await this.handClock(message.deviceId);
       await this.syncPin(message.deviceId, { online: true });
     }
@@ -123,9 +135,14 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     await this.bus.emitAsync(DEVICE_HANDED_OVER, deviceId);
   }
 
-  /** A new PIN for the board's page, which ends the sessions opened with the old one. */
+  /** A new PIN for the board's page, which ends the sessions opened with the old one. It is kept only once the board says it
+   *  wrote it (KEHOACH 10.7): a board offline or in its recovery app is refused, and one that does not confirm in
+   *  CONFIG_ANSWER_SECONDS keeps the old PIN, which it is sent again. */
   async renewPin(deviceId: string, viewer: Viewer): Promise<WebPinView> {
-    const device = await this.db.device.findUnique({ where: { deviceId }, select: { status: true, board: true, features: true, ownerId: true } });
+    const device = await this.db.device.findUnique({
+      where: { deviceId },
+      select: { status: true, board: true, features: true, ownerId: true, online: true, fwVersion: true, webPin: true },
+    });
     if (!device || device.status !== "ACTIVE") {
       throw new NotFoundException("DEVICE_NOT_FOUND");
     }
@@ -135,11 +152,39 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     if (!device.ownerId) {
       throw new ConflictException("BOARD_NO_OWNER");
     }
+    if (!device.online || device.fwVersion?.startsWith(RECOVERY_FW)) {
+      throw new ConflictException("DEVICE_OFFLINE");
+    }
+    if (this.confirming.has(deviceId)) {
+      throw new ConflictException("BOARD_BUSY");
+    }
     const pin = newPin();
-    await this.db.device.update({ where: { deviceId }, data: { webPin: pin, webPinSent: false } });
-    const sent = await this.sendPin(deviceId);
-    await this.audit.record({ actorId: viewer.userId, action: AUDIT_ACTIONS.DEVICE_WEB_PIN, subject: AUDIT_SUBJECTS.DEVICE, subjectId: deviceId, meta: { sent } });
-    return { pin, sent };
+    const answer = this.waitFor(this.confirming, deviceId, this.configMs);
+    try {
+      await this.mqtt.send("cmd", deviceId, { op: "SET_CONFIG", key: "web/pin", value: Number(pin) });
+    } catch (error) {
+      answer.drop();
+      throw error;
+    }
+    const heard = await answer.heard;
+    if (heard?.kept) {
+      await this.db.device.update({ where: { deviceId }, data: { webPin: pin, webPinSent: true } });
+      await this.audit.record({ actorId: viewer.userId, action: AUDIT_ACTIONS.DEVICE_WEB_PIN, subject: AUDIT_SUBJECTS.DEVICE, subjectId: deviceId, meta: { kept: true } });
+      return { pin, sent: true };
+    }
+    const code = heard?.code ?? "BOARD_NO_ANSWER";
+    await this.restorePin(deviceId, device.webPin);
+    await this.audit.record({ actorId: viewer.userId, action: AUDIT_ACTIONS.DEVICE_WEB_PIN, subject: AUDIT_SUBJECTS.DEVICE, subjectId: deviceId, meta: { kept: false, code } });
+    throw new ConflictException(code);
+  }
+
+  // A board that wrote the new PIN after its wait ran out goes back to the one the web still shows.
+  private async restorePin(deviceId: string, pin: string | null): Promise<void> {
+    try {
+      await this.mqtt.send("cmd", deviceId, { op: "SET_CONFIG", key: "web/pin", value: pin ? Number(pin) : 0 });
+    } catch (error) {
+      this.log.warn(`old page PIN for ${deviceId} not sent again: ${(error as Error).message}`);
+    }
   }
 
   // SET_CONFIG web/pin carries the PIN, 0 for none; down/cmd is not kept for an absent board, so it waits for the next
@@ -183,7 +228,7 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     if (locked === null) {
       this.log.warn(`capture for ${deviceId} sent without its lock: Redis did not answer`);
     }
-    const answer = this.awaitAnswer(deviceId);
+    const answer = this.waitFor(this.answering, deviceId, this.answerMs);
     let sent: SentView;
     let heard: CaptureAnswer | null;
     try {
@@ -209,36 +254,42 @@ export class BoardOps implements OnApplicationBootstrap, OnModuleDestroy {
     return { ...sent, state: "TAKEN" };
   }
 
-  // The next answer of the board to a capture: a picture taken, a refusal, or null after answerMs.
-  private awaitAnswer(deviceId: string): { heard: Promise<CaptureAnswer | null>; drop: () => void } {
-    let settle: (answer: CaptureAnswer | null) => void = () => undefined;
-    const heard = new Promise<CaptureAnswer | null>((resolve) => {
+  // The board's next answer of one kind, or null after ms: a capture's picture or refusal, a setting kept or refused.
+  private waitFor<T>(waiting: Waiting<T>, deviceId: string, ms: number): { heard: Promise<T | null>; drop: () => void } {
+    let settle: (answer: T | null) => void = () => undefined;
+    const heard = new Promise<T | null>((resolve) => {
       settle = resolve;
     });
-    const finish = (answer: CaptureAnswer | null): void => {
+    const finish = (answer: T | null): void => {
       clearTimeout(timer);
-      if (this.answering.get(deviceId) === finish) {
-        this.answering.delete(deviceId);
+      if (waiting.get(deviceId) === finish) {
+        waiting.delete(deviceId);
       }
       settle(answer);
     };
-    const timer = setTimeout(() => finish(null), this.answerMs);
-    this.answering.set(deviceId, finish);
+    const timer = setTimeout(() => finish(null), ms);
+    waiting.set(deviceId, finish);
     return { heard, drop: () => finish(null) };
   }
 
-  /** A board's picture or refusal answers the capture order waiting on it, if any. */
+  /** A board's picture or refusal answers the capture order waiting on it, and a setting kept or refused the new PIN. */
   @OnEvent(BOARD_EVENT.event)
   onBoardEvent(message: BoardMessage<EventPayload>): void {
-    const finish = this.answering.get(message.deviceId);
-    const { kind, code, boot, captureSeq } = message.payload;
-    if (!finish || message.retained) {
+    if (message.retained) {
       return;
     }
-    if (kind === "CAPTURE" && boot !== undefined && captureSeq !== undefined) {
+    const { kind, code, boot, captureSeq } = message.payload;
+    const finish = this.answering.get(message.deviceId);
+    if (finish && kind === "CAPTURE" && boot !== undefined && captureSeq !== undefined) {
       finish({ taken: true, boot, seq: captureSeq });
-    } else if (kind === "ERROR" && code && CAPTURE_REFUSALS.includes(code)) {
+    } else if (finish && kind === "ERROR" && code && CAPTURE_REFUSALS.includes(code)) {
       finish({ taken: false, code });
+    }
+    const confirm = this.confirming.get(message.deviceId);
+    if (confirm && kind === "CONFIG" && code === PIN_KEPT) {
+      confirm({ kept: true });
+    } else if (confirm && kind === "ERROR" && code && CONFIG_REFUSALS.includes(code)) {
+      confirm({ kept: false, code });
     }
   }
 

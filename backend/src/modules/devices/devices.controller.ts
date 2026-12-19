@@ -158,14 +158,17 @@ export class DevicesController {
   @AuditedInService()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: "Đổi mã PIN của trang board: mã 6 số mới, phiên mở bằng mã cũ trên trang board kết thúc",
+    summary: "Đổi mã PIN của trang board: mã 6 số mới, giữ khi board xác nhận đã ghi; phiên mở bằng mã cũ kết thúc",
     description:
-      "Quản trị, kỹ sư và chủ board. api gửi SET_CONFIG web/pin khi board online, không thì gửi khi board online lại. Board không có " +
-      "tính năng board_page thì BOARD_NO_PAGE; board chưa có chủ thì BOARD_NO_OWNER, vì mã chỉ có khi board có chủ " +
-      "(KẾ HOẠCH §10.7). Một dòng kiểm toán device.web_pin.",
+      "Quản trị, kỹ sư và chủ board. Chỉ khi board online bằng firmware chính, không thì DEVICE_OFFLINE (board ở app cứu hộ cũng " +
+      "vậy). api gửi SET_CONFIG web/pin rồi chờ sự kiện CONFIG WEB_PIN của board trong CONFIG_ANSWER_SECONDS: có thì giữ mã mới; " +
+      "board từ chối thì CONFIG_REFUSED hay CONFIG_NOT_SAVED, không trả lời thì BOARD_NO_ANSWER, và cả hai giữ mã cũ, gửi lại nó " +
+      "cho board. Đang chờ một lần đổi khác thì BOARD_BUSY. Board không có tính năng board_page thì BOARD_NO_PAGE; board chưa có " +
+      "chủ thì BOARD_NO_OWNER, vì mã chỉ có khi board có chủ (KẾ HOẠCH §10.7). Broker không nối thì 503 BROKER_DOWN. Mỗi lần đổi một " +
+      "dòng kiểm toán device.web_pin.",
   })
-  @ApiOkResponse({ type: WebPinView, description: "Mã mới và đã tới board chưa" })
-  @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  @ApiOkResponse({ type: WebPinView, description: "Mã mới board đã xác nhận" })
+  @ApiErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.SERVICE_UNAVAILABLE)
   renewPin(@Param("deviceId") deviceId: string, @CurrentViewer() viewer: Viewer): Promise<WebPinView> {
     return this.ops.renewPin(deviceId, viewer);
   }

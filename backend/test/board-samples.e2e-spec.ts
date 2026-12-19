@@ -130,7 +130,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
   const orders = (deviceId: string) =>
     sent.filter((one) => one.topic === "cmd" && one.deviceId === deviceId).map((one) => one.payload as DeviceCmdPayload);
   const acks = () => sent.filter((one) => one.topic === "ack").map((one) => one.payload as { boot: number; captureSeq: number });
-  const up = (deviceId: string, topic: "note" | "record" | "status" | "recorder", body: Buffer | object, retained = false) =>
+  const up = (deviceId: string, topic: "note" | "record" | "status" | "recorder" | "event", body: Buffer | object, retained = false) =>
     mqtt.ingest(`sr/${deviceId}/up/${topic}`, Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)), retained, new Date());
   const answers = (deviceId: string) =>
     sent.filter((one) => one.topic === "recorder_answer" && one.deviceId === deviceId).map((one) => one.payload as RecorderAnswerPayload);
@@ -138,6 +138,21 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     sent
       .filter((one) => one.topic === "speakers" && one.deviceId === deviceId)
       .map((one) => one.payload as { check: boolean; speakers: { id: string; name: string }[] });
+  // A new page PIN from the web, answered as the board would once the order is out: a CONFIG event, a refusal, or nothing.
+  const renew = async (deviceId: string, answer?: { kind: "CONFIG" | "ERROR"; code: string }) => {
+    const before = orders(deviceId).length;
+    const pending = as("owner")
+      .post(`/api/devices/${deviceId}/web-pin`)
+      .then((res) => res);
+    for (let waited = 0; orders(deviceId).length === before && waited < 2000; waited += 20) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (answer && orders(deviceId).length > before) {
+      seq += 1;
+      await up(deviceId, "event", { deviceId, seq, ...answer });
+    }
+    return pending;
+  };
   // The owner changes the board's people in its Settings; the board passes each ask on as svc_web builds it.
   const person = async (deviceId: string, ask: RecorderAskPayload) => {
     const before = answers(deviceId).length;
@@ -178,6 +193,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
 
   before(async () => {
     process.env.QUEUE_PREFIX = `t25${run}`;
+    process.env.CONFIG_ANSWER_SECONDS = "1";
     process.env.SAMPLE_STYLES = "NORMAL,FAR";
     process.env.SAMPLE_TAKES = "1";
     process.env.SAMPLE_MAX_SECONDS = "8";
@@ -459,7 +475,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal(await db.consent.count({ where: { speakerId: speaker.id, revokedAt: null } }), 1, "a new consent, the revoked one stays revoked");
   });
 
-  it("gives the board's settings a password once the board is online, and a new one to its owner on request", async () => {
+  it("gives the board's settings a password once the board is online, and a new one only once the board keeps it", async () => {
     await up(board, "status", { deviceId: board, state: "ONLINE", fw: "0.2.0", chip: "esp32s3", board: "C", ip: "192.168.1.23" });
     const device = await db.device.findUniqueOrThrow({ where: { deviceId: board } });
     assert.equal(device.ip, "192.168.1.23");
@@ -467,7 +483,7 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.deepEqual(orders(board).at(-1), { op: "SET_CONFIG", key: "web/pin", value: Number(device.webPin) });
     assert.equal(device.webPinSent, true);
 
-    const renewed = await as("owner").post(`/api/devices/${board}/web-pin`);
+    const renewed = await renew(board, { kind: "CONFIG", code: "WEB_PIN" });
     assert.equal(renewed.status, 200, renewed.text);
     assert.match(renewed.body.pin as string, /^\d{6}$/);
     assert.equal(renewed.body.sent, true);
@@ -475,12 +491,27 @@ describe("recording work given to boards and done on their own page (e2e)", () =
     assert.equal((await as("other").post(`/api/devices/${board}/web-pin`)).status, 404, "another person's board answers as missing");
     const shown = await as("owner").get(`/api/devices/${board}`);
     assert.equal(shown.body.webPin, renewed.body.pin);
+    const kept = Number(renewed.body.pin);
+
+    const silent = await renew(board);
+    assert.deepEqual([silent.status, silent.body.message], [409, "BOARD_NO_ANSWER"], "no CONFIG from the board: no new PIN (negative control)");
+    assert.equal((await db.device.findUniqueOrThrow({ where: { deviceId: board } })).webPin, renewed.body.pin, "the web keeps the old PIN");
+    assert.deepEqual(orders(board).at(-1), { op: "SET_CONFIG", key: "web/pin", value: kept }, "and sends it again, in case the board wrote late");
+    const refused = await renew(board, { kind: "ERROR", code: "CONFIG_REFUSED" });
+    assert.deepEqual([refused.status, refused.body.message], [409, "CONFIG_REFUSED"]);
+    assert.equal((await db.device.findUniqueOrThrow({ where: { deviceId: board } })).webPin, renewed.body.pin);
 
     const sent = orders(board).length;
     await up(board, "status", { deviceId: board, state: "OFFLINE" });
+    const offline = await as("owner").post(`/api/devices/${board}/web-pin`);
+    assert.deepEqual([offline.status, offline.body.message], [409, "DEVICE_OFFLINE"], "an offline board keeps its PIN");
+    await up(board, "status", { deviceId: board, state: "ONLINE", fw: "recovery-0.1.0", chip: "esp32s3", board: "C", ip: "192.168.1.23" });
+    assert.equal(orders(board).length, sent, "the recovery app takes no down/cmd, so it is sent no PIN");
+    const recovering = await as("owner").post(`/api/devices/${board}/web-pin`);
+    assert.deepEqual([recovering.status, recovering.body.message], [409, "DEVICE_OFFLINE"], "nor a new one while it is there");
     await up(board, "status", { deviceId: board, state: "ONLINE", fw: "0.2.1", chip: "esp32s3", board: "C", ip: "192.168.1.23" });
     const pins = orders(board).slice(sent).filter((one) => one.op === "SET_CONFIG");
-    assert.deepEqual(pins, [{ op: "SET_CONFIG", key: "web/pin", value: Number(renewed.body.pin) }], "a board back online gets its PIN once more");
+    assert.deepEqual(pins, [{ op: "SET_CONFIG", key: "web/pin", value: kept }], "a board back on its firmware gets its PIN once more");
   });
 
   it("keeps a board with no owner without a password, gives each new owner a new one, and takes it back with the owner", async () => {
