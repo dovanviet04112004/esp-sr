@@ -107,6 +107,39 @@ def test_a_core_clip_is_kept_once_and_only_when_heard_as_its_phrase() -> None:
     assert [r["kept"] for r in synth.kept_once(rows)] == [True, False, False, True]
 
 
+def test_a_seed_is_swapped_in_a_request_id_and_its_file() -> None:
+    preset = {"id": "preset_03_t5_s0_v100", "seed": 0, "out": "/x/preset_03_t5_s0_v100.wav"}
+    again = synth.reseeded(preset, 2)
+    assert (again["id"], again["seed"], again["out"]) == ("preset_03_t5_s2_v100", 2, "/x/preset_03_t5_s2_v100.wav")
+    assert synth.slot_of(again) == synth.slot_of(preset) == "preset_03_t5_v100"
+    clone = {"id": "clone_fpt_open_00000_038_t1_s0_v115", "seed": 0, "out": "/x/a.wav"}
+    assert synth.reseeded(clone, 1)["id"] == "clone_fpt_open_00000_038_t1_s1_v115"
+
+
+def test_a_misheard_slot_is_read_again_until_it_passes_or_the_tries_run_out() -> None:
+    requests = [
+        {"id": f"preset_00_t{n}_s0_v100", "seed": 0, "out": f"/x/{n}.wav", "say": t} for n, t in enumerate("abc")
+    ]
+    rendered: list[list[str]] = []
+
+    def render(asked: list[dict]) -> list[dict]:
+        rendered.append([r["id"] for r in asked])
+        good = lambda r: r["id"].startswith("preset_00_t0") or (r["id"].startswith("preset_00_t1") and r["seed"] >= 2)  # noqa: E731
+        return [{"id": r["id"], "passed": good(r), "say": r["say"]} for r in asked]
+
+    rows, final = synth.retried(render(requests), requests, 3, render)
+    assert [r["passed"] for r in rows] == [True, True, False]
+    assert [r["seed"] for r in final] == [0, 2, 3]
+    assert rendered[1:] == [
+        ["preset_00_t1_s1_v100", "preset_00_t2_s1_v100"],
+        ["preset_00_t1_s2_v100", "preset_00_t2_s2_v100"],
+        ["preset_00_t2_s3_v100"],
+    ]
+    twice = [*requests, requests[0] | {"id": "preset_00_t0_s1_v100", "seed": 1}]
+    with pytest.raises(ValueError, match="one slot"):
+        synth.retried(render(twice), twice, 1, render)
+
+
 def test_clones_come_only_from_speakers_the_split_keeps_in_train(tmp_path: Path) -> None:
     for speaker in ("VIVOSSPK01", "VIVOSSPK02", "VIVOSSPK03", "VIVOSSPK04"):
         (tmp_path / "vivos" / "waves" / speaker).mkdir(parents=True)

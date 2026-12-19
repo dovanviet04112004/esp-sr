@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import unicodedata
 from collections import defaultdict
 from pathlib import Path
@@ -348,6 +349,37 @@ def kept_once(rows: list[dict]) -> list[dict]:
     return out
 
 
+SEED_AT_END = re.compile(r"_s\d+(_v\d+)?$")  # a request id ends in _s<seed>[_v<speed>]
+
+
+def slot_of(request: dict) -> str:
+    """What a request reads whatever its seed: its id without the seed."""
+    return SEED_AT_END.sub(r"\1", request["id"])
+
+
+def reseeded(request: dict, seed: int) -> dict:
+    """The same slot read with another seed; its id and file name carry the seed."""
+    rid = SEED_AT_END.sub(lambda m: f"_s{seed}{m.group(1) or ''}", request["id"])
+    return request | {"id": rid, "seed": seed, "out": str(Path(request["out"]).with_name(f"{rid}.wav"))}
+
+
+def retried(rows: list[dict], requests: list[dict], retries: int, render) -> tuple[list[dict], list[dict]]:
+    """Each slot the checker misheard read again with the next seed, up to retries times; the row of each slot's last
+    try, and the request behind it."""
+    asked = {slot_of(r): r for r in requests}
+    if len(asked) != len(requests):
+        raise ValueError("two requests read one slot: the core step takes one seed a voice")
+    last = {slot_of(asked_r): row for asked_r, row in zip(requests, rows, strict=True)}
+    for round_ in range(1, retries + 1):
+        again = [reseeded(asked[slot], asked[slot]["seed"] + 1) for slot, row in last.items() if not row["passed"]]
+        if not again:
+            break
+        print(f"try {round_ + 1}: {len(again)} slots misheard, read again with the next seed", flush=True)
+        for request, row in zip(again, render(again), strict=True):
+            asked[slot_of(request)], last[slot_of(request)] = request, row
+    return [last[slot] for slot in asked], list(asked.values())
+
+
 def core_step(which: str, cfg: dict, tts: dict, paths: dict, interim: Path, cache: Path) -> int:
     """voices or core: the requests of the step, made, heard by the asr service and written to its manifest."""
     spec, out = cfg["synth"]["core"], interim / SETS[which]
@@ -363,6 +395,13 @@ def core_step(which: str, cfg: dict, tts: dict, paths: dict, interim: Path, cach
         requests = core_requests(cfg, core_phrases(cfg), chosen, refs, out)
     timings: dict[str, dict] = {}
     rows = clips.render({CORE_ENGINE: requests}, tts, out / "work", cache, timings, service=True)
+    if which == "core":
+        rows, requests = retried(
+            rows,
+            requests,
+            spec["retries"],
+            lambda asked: clips.render({CORE_ENGINE: asked}, tts, out / "work", cache, timings, service=True),
+        )
     wav_of = {r["id"]: r["out"] for r in requests}
     rows = measure([r | {"wav": wav_of[r["id"]]} for r in rows], cfg["synth"]["quality"])
     body = {"synth": cfg["synth"], "tts": tts, "timings": timings, "references": [str(r.wav) for r in refs]}
@@ -371,6 +410,8 @@ def core_step(which: str, cfg: dict, tts: dict, paths: dict, interim: Path, cach
         print(f"{len(body['kept_voices'])} of {len(presets)} presets kept: {', '.join(body['kept_voices'])}")
     else:
         rows = kept_once(rows)
+        short = sorted({r["say"] for r in rows if not r["passed"]})
+        print(f"{sum(r['kept'] for r in rows)} of {len(rows)} slots kept; still misheard: {', '.join(short) or 'none'}")
     clips.write_manifest(out, body | {"clips": rows})
     print(json.dumps(timings, indent=1))
     print("\n".join(table(rows, lambda r: (r["speaker"],) if which == "voices" else (r["say"],))))
