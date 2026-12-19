@@ -146,6 +146,9 @@ công khai có mẩu hỏng: FPT có hàng trăm mẩu câm hoàn toàn mà vẫ
 im lặng. Nên mỗi mẩu của mọi kho trong `raw/` được **đo một lần**, rồi **chấm theo luật** trước khi vào split, làm
 giọng mẫu cho TTS hay làm nhiễu để trộn. `raw/` giữ nguyên; mẩu bị loại chỉ nằm trong danh sách loại, và mọi nơi
 đọc kho bỏ qua nó. Đo là giải mã toàn bộ nên chạy một lần, chấm chỉ đọc số đo, nên đổi ngưỡng không phải đo lại.
+Số đo mang hai dấu: dấu âm thanh (layout, tham số đo, mã giải mã và đo) và dấu lời (mã đọc lời ra âm tiết, cả `normalize`
+và `lang_vi`). Chỉ dấu lời đổi thì số âm tiết và số mẩu lời bị từ chối tính lại từ lời của kho, không giải mã lại: `lang_vi`
+đổi thường xuyên, mà đo lại hai kho 11 GB mất vài giờ.
 
 **Câu dài cắt theo mốc từ** (`srpipe/core/spans.py`, `make spans NAME=<kho>`). Kho có câu dài hơn cửa sổ học (ViMD,
 ~19 s) khai layout `spans` ở `screen.yaml`: câu dài hơn `max_s` được căn từng từ bằng bộ căn của §3.11 (mục `align`
