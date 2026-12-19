@@ -1425,6 +1425,9 @@ với từ điển này.
   khác. Gộp thành một lệnh: 33–173 ‰, trung vị 80. δ₂ của ảnh là 0 nên không lời nào đổi. Với δ₂ 50 hay 80, bốn lệnh tách nhận
   5/11 và 3/11 "chụp ảnh", gộp nhận 6/11 và 5/11; nhận nhầm vẫn 4/369 ở cả hai, nên δ₂ > 0 chỉ làm hụt lệnh. "Dừng lại" giữ
   margin 31–145 ‰ dù tách hay gộp, không lời nào lẫn với "chụp lại".
+- ASR của máy chủ nghe 11 lời "chụp ảnh" sau chuỗi của board: đúng nguyên câu 5/11, ở 1 m 4/6, ở 3 m 1/5, hay nghe thành "châu
+  khánh", "chu khánh"; "dừng lại" 9/11. Mạng của board C nhận 5/6 lời "chụp ảnh" ở 1 m, 2/5 ở 3 m: lời hụt phần lớn khó nghe cả
+  với ASR. So với mạng S31 ở `measurements/esp32s31/command.md` §4 của fork.
 - Chủ repo chọn một bộ cho mọi board, của model. Board C xoá ba khoá bằng `nvs del` lúc 09:05; lần khởi động sau gieo lại từ header ảnh 🔬.
 
 ### 13.2 Cờ của lời ghi chú: GMM và mạng `vad` trên 35 lời ghi chú
