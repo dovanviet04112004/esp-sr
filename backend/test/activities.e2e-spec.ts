@@ -607,6 +607,13 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.ok(done());
     };
     const stateOf = async (deviceId: string): Promise<string> => (await as("engineer").get(`/api/devices/${deviceId}`)).body.setState as string;
+    // A send publishes the set ahead of writing its row, so the board's state follows the message by a moment.
+    const settles = async (deviceId: string, state: string): Promise<void> => {
+      for (let left = 40; left > 0 && (await stateOf(deviceId)) !== state; left -= 1) {
+        await sleep(50);
+      }
+      assert.equal(await stateOf(deviceId), state);
+    };
 
     it("holds a send until the last line of the set is spoken, then sends it whole and once", async () => {
       const id = (await as("engineer").get("/api/activities")).body.rows[0].id as string;
@@ -625,7 +632,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal(setsTo(boards.mine).length, before + 1);
       const set = setsTo(boards.mine).at(-1) as ActivitySetPayload;
       assert.match(set.activities[0].openClip ?? "", /^[0-9a-f]{8}$/);
-      assert.equal(await stateOf(boards.mine), "SENT");
+      await settles(boards.mine, "SENT");
       assert.equal(setsTo(boards.others).length, stale, "a board on older rules waits for a person");
     });
 
@@ -646,7 +653,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       await as("engineer").patch(`/api/activities/${id}`).send({ sayDone: "xong việc bón phân rồi" });
       await speakAll();
       await until(() => setsTo(boards.mine).length === before + 1);
-      assert.equal(await stateOf(boards.mine), "SENT");
+      await settles(boards.mine, "SENT");
     });
 
     it("sends the set again by itself when a line is read anew, only where the rules have not changed since", async () => {
