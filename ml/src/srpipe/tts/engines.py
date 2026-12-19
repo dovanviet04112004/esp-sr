@@ -184,6 +184,42 @@ def service_model(tts: dict, cache: Path) -> Path:
     return folder
 
 
+def hear_service(clips: list[dict], tts: dict, cache: Path) -> dict[str, str]:
+    """The text the asr service's Zipformer hears in every clip {id, wav}, by id, recognised in this environment as
+    punct-heard does (KEHOACH 3.12, 10.8). Answers are kept in cache/tts/heard_service.jsonl by the clip's bytes and the
+    model's pins and decoding, each as soon as it is heard, so a clip with the same bytes is heard once."""
+    import numpy as np
+    import soundfile as sf
+
+    from srpipe.core.audio_io import to_grid_rate
+    from srpipe.subtitle import hear as recognise
+
+    spec = tts["asr_service"]
+    store = cache / "tts" / "heard_service.jsonl"
+    pins = {key: spec[key] for key in ("files", "decoding", "max_active_paths", "chunk_s")}
+    checker_id = hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
+    known: dict[str, str] = {}
+    if store.exists():
+        for row in map(json.loads, store.read_text(encoding="utf-8").splitlines()):
+            if row["checker"] == checker_id:
+                known[row["sha256"]] = row["text"]
+    digest = {c["id"]: hashlib.sha256(Path(c["wav"]).read_bytes()).hexdigest() for c in clips}
+    todo = {digest[c["id"]]: c["wav"] for c in clips if digest[c["id"]] not in known}
+    if todo:
+        folder = service_model(tts, cache)
+        recogniser = recognise.recogniser(folder, spec["threads"], spec["decoding"], spec["max_active_paths"])
+        store.parent.mkdir(parents=True, exist_ok=True)
+        with store.open("a", encoding="utf-8") as f:
+            for sha, wav in todo.items():
+                audio, rate_hz = sf.read(wav, dtype="float64", always_2d=True)
+                mono = to_grid_rate(audio[:, 0], rate_hz).astype(np.float32)
+                known[sha] = " ".join(word for word, _ in recognise.words(recogniser, mono, spec["chunk_s"]))
+                f.write(
+                    json.dumps({"checker": checker_id, "sha256": sha, "text": known[sha]}, ensure_ascii=False) + "\n"
+                )
+    return {c["id"]: known[digest[c["id"]]] for c in clips}
+
+
 def hear_text(clips: list[dict], tts: dict, work: Path, cache: Path) -> dict[str, str]:
     """The text the fast checker hears in every clip {id, wav}, by id. Answers are kept in cache/tts/heard_fast.jsonl
     by the clip's bytes and the checker, so a clip with the same bytes is heard once."""

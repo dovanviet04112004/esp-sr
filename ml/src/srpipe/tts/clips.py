@@ -268,13 +268,14 @@ def render(
     cache: Path,
     timings: dict[str, dict] | None = None,
     heard_back: bool = True,
+    service: bool = False,
 ) -> list[dict]:
     """Make every engine's requests {id, speaker, text, out, say?, rivals?, ...} as make_clips does, hear every clip
     back, and return one manifest row per clip: heard, what the checker heard; passed, whether it spells what the
     clip must say; margin, how much more log-probability the checker gives what it heard than what the clip must say,
-    near 0 when only the spelling differs; rivals, the same margin for each text it must not say. Without heard_back
-    no clip is heard: heard is None, every clip passes and margins are 0. timings, when given, gets per engine the clips
-    made and heard and the seconds of each."""
+    near 0 when only the spelling differs; rivals, the same margin for each text it must not say. With service the asr
+    service's Zipformer hears them, which gives no log-probability: margins are 0. Without heard_back no clip is heard:
+    heard is None, every clip passes, margins are 0. timings gets per engine the clips made and heard, and seconds."""
     rows = []
     for engine, reqs in requests.items():
         started = time.monotonic()
@@ -283,11 +284,16 @@ def render(
         targets = {r["id"]: [said(r), *r.get("rivals", [])] for r in reqs}
         asked = [{"id": f"{engine}/{r['id']}", "wav": r["out"], "targets": targets[r["id"]]} for r in reqs]
         unheard = {"text": None, "logp": 0.0}
-        heard = (
-            engines.hear(asked, tts, work, cache)
-            if heard_back
-            else {a["id"]: unheard | {"targets": dict.fromkeys(a["targets"], 0.0)} for a in asked}
-        )
+        if not heard_back:
+            heard = {a["id"]: unheard | {"targets": dict.fromkeys(a["targets"], 0.0)} for a in asked}
+        elif service:
+            texts = engines.hear_service(asked, tts, cache)
+            heard = {
+                a["id"]: {"text": texts[a["id"]], "logp": 0.0, "targets": dict.fromkeys(a["targets"], 0.0)}
+                for a in asked
+            }
+        else:
+            heard = engines.hear(asked, tts, work, cache)
         if timings is not None:
             timings[engine] = {
                 "made": count,

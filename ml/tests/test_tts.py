@@ -197,6 +197,45 @@ def test_a_clip_passes_only_when_what_it_must_say_is_heard(tmp_path: Path, monke
     assert rows[0]["seconds"] == 1.0 and made == ["a", "b", "c"]
 
 
+def test_the_asr_service_decides_passed_and_gives_no_margin(tmp_path: Path, monkeypatch) -> None:
+    requests = {
+        "e": [
+            {"id": "a", "speaker": "A", "text": "Chụp ảnh!", "say": "chụp ảnh", "out": str(tmp_path / "a.wav")},
+            {"id": "b", "speaker": "B", "text": "chụp ảnh", "out": str(tmp_path / "b.wav")},
+        ]
+    }
+    render_with_fakes(requests, {"e/a": "", "e/b": ""}, tmp_path, monkeypatch)
+    monkeypatch.setattr(engines, "hear_service", lambda asked, *a: {"e/a": "chụp ảnh", "e/b": "hay pick chụp ảnh"})
+    tts = {"engines": {"e": {"checkpoint": "c@1"}}, "chunk_clips": {"e": 100}}
+    rows = clips.render(requests, tts, tmp_path / "work", tmp_path, service=True)
+    assert [(r["id"], r["heard"], r["passed"], r["margin"]) for r in rows] == [
+        ("a", "chụp ảnh", True, 0.0),
+        ("b", "hay pick chụp ảnh", False, 0.0),
+    ]
+
+
+def test_the_asr_service_hears_each_clip_once_at_the_grid_rate(tmp_path: Path, monkeypatch) -> None:
+    from srpipe.subtitle import hear as recognise
+
+    lengths: list[int] = []
+
+    def words(_recogniser, audio, _chunk_s):
+        lengths.append(len(audio))
+        return [("chụp", 0.0), ("ảnh", 0.3)]
+
+    monkeypatch.setattr(recognise, "recogniser", lambda *a: "recogniser")
+    monkeypatch.setattr(recognise, "words", words)
+    monkeypatch.setattr(engines, "service_model", lambda *a: tmp_path)
+    tts = {"asr_service": {"files": {"m": "1"}, "decoding": "d", "max_active_paths": 4, "chunk_s": 30, "threads": 1}}
+    write_wav(tmp_path / "a.wav", np.zeros(24000), 24000)
+    write_wav(tmp_path / "b.wav", np.full(grid.SAMPLE_RATE_HZ, 0.01))
+    clip_list = [{"id": n, "wav": str(tmp_path / f"{n}.wav")} for n in "ab"]
+    assert engines.hear_service(clip_list, tts, tmp_path) == {"a": "chụp ảnh", "b": "chụp ảnh"}
+    assert lengths == [grid.SAMPLE_RATE_HZ, grid.SAMPLE_RATE_HZ]
+    assert engines.hear_service(clip_list, tts, tmp_path) == {"a": "chụp ảnh", "b": "chụp ảnh"}
+    assert len(lengths) == 2
+
+
 def test_a_rerun_makes_only_the_clips_whose_making_changed(tmp_path: Path, monkeypatch) -> None:
     ref = tmp_path / "ref.wav"
     write_wav(ref, np.zeros(grid.SAMPLE_RATE_HZ))
