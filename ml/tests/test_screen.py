@@ -214,6 +214,42 @@ def test_a_corpus_is_measured_again_only_when_what_measures_it_changes(tmp_path:
         assert next(csv.reader(f, delimiter="\t")) == list(screen.FIELDS)
 
 
+def test_a_change_of_the_text_code_alone_reads_the_texts_again_without_decoding(tmp_path: Path, monkeypatch) -> None:
+    raw, out = tmp_path / "raw", tmp_path / "out"
+    rows = [{"audio": {"bytes": wav_bytes(speech(1.0, 0.5, k)), "path": None}, "transcription": "một"} for k in (1, 2)]
+    rows.append({"audio": {"bytes": b"not audio", "path": None}, "transcription": "hai"})
+    (raw / "speech" / "p" / "data").mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist(rows), raw / "speech" / "p" / "data" / "train-0.parquet")
+    cfg = load_yaml(screen.CONFIG)
+    cfg["corpora"] = {"speech": {"p": {"layout": "parquet", "files": "data/*.parquet"}}}
+
+    class Serial:
+        def imap(self, f, tasks):
+            return map(f, tasks)
+
+    tsv = out / "speech" / "p.tsv"
+    assert screen.measure_corpus(raw, out, "speech", "p", cfg, Serial())
+    before = screen.read_measures(tsv)
+
+    def decoded(_task):
+        raise AssertionError("decoded again")
+
+    monkeypatch.setattr(screen, "measure_batch", decoded)
+    monkeypatch.setattr(screen, "TEXT_CODE", screen.TEXT_CODE + b"#")
+    monkeypatch.setattr(screen.corpus, "read_text", lambda text: (["m", "ô", "t"], 1))
+    assert screen.measure_corpus(raw, out, "speech", "p", cfg, Serial())
+    after = screen.read_measures(tsv)
+    assert [(r["syllables"], r["refused"]) for r in after] == [(3.0, 1.0), (3.0, 1.0), (None, None)]
+    drop = ("syllables", "refused")
+    assert [{k: v for k, v in r.items() if k not in drop} for r in after] == [
+        {k: v for k, v in r.items() if k not in drop} for r in before
+    ]
+    assert not screen.measure_corpus(raw, out, "speech", "p", cfg, Serial())
+    cfg["measure"]["frame_seconds"] *= 2
+    with pytest.raises(AssertionError, match="decoded again"):
+        screen.measure_corpus(raw, out, "speech", "p", cfg, Serial())
+
+
 def test_edits_count_syllables_substituted_dropped_and_added() -> None:
     assert screen.edits(["chào", "mi", "na"], ["chào", "mi", "na"]) == 0
     assert screen.edits(["chào", "mí", "na"], ["chào", "mi", "na"]) == 1

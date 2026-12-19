@@ -52,9 +52,15 @@ IMPORT_KINDS = ("speech", "noise", "rir")
 SECONDS_PER_HOUR = 3600.0
 
 
+def text_fields(text: str | None) -> dict:
+    """The syllables of a clip's text and the pieces normalize refused; a clip without text has neither."""
+    syllables, refused = corpus.read_text(text) if text is not None else (None, None)
+    return {"syllables": None if syllables is None else len(syllables), "refused": refused}
+
+
 def measure(x: np.ndarray, rate: int, text: str | None, m: dict) -> dict:
     """Levels of one decoded mono clip in dB of full scale, the time within reach of its loudest frame, and the
-    syllables of its text with the pieces normalize refused; a clip without text has neither."""
+    text_fields of its text."""
     frame = max(1, round(m["frame_seconds"] * rate))
     n = max(1, len(x) // frame)
     with np.errstate(divide="ignore"):
@@ -62,7 +68,6 @@ def measure(x: np.ndarray, rate: int, text: str | None, m: dict) -> dict:
         rms, peak = 10 * np.log10(np.mean(np.square(x))), 20 * np.log10(np.max(np.abs(x)))
     quiet, loud = np.percentile(frames, [m["quiet_percentile"], m["loud_percentile"]], method="nearest")
     active = np.count_nonzero(frames >= frames.max() - m["active_below_peak_db"]) * frame / rate
-    syllables, refused = corpus.read_text(text) if text is not None else (None, None)
     return {
         "rate_hz": rate,
         "seconds": len(x) / rate,
@@ -72,10 +77,8 @@ def measure(x: np.ndarray, rate: int, text: str | None, m: dict) -> dict:
         "quiet_dbfs": float(quiet),
         "loud_dbfs": float(loud),
         "active_seconds": min(active, len(x) / rate),
-        "syllables": None if syllables is None else len(syllables),
-        "refused": refused,
         "pcm": hashlib.blake2b(x.astype(np.float32).tobytes(), digest_size=16).hexdigest(),
-    }
+    } | text_fields(text)
 
 
 def measure_batch(task: tuple[Path, list[corpus.Clip], dict]) -> list[dict]:
@@ -96,9 +99,11 @@ def measure_batch(task: tuple[Path, list[corpus.Clip], dict]) -> list[dict]:
 
 
 # Read at import: the code this process runs, even when the files on disk change while it measures.
-MEASURED_WITH = (measure, measure_batch, corpus.clips, corpus.read_text, *corpus.LAYOUTS.values(), audio_io.ItemReader)
-MEASURE_CODE = "".join(inspect.getsource(f) for f in MEASURED_WITH).encode()
-MEASURE_CODE += b"".join(Path(mod.__file__).read_bytes() for mod in (normalize, lang_vi))
+AUDIO_CODE = "".join(
+    inspect.getsource(f) for f in (measure, measure_batch, corpus.clips, *corpus.LAYOUTS.values(), audio_io.ItemReader)
+).encode()
+TEXT_CODE = "".join(inspect.getsource(f) for f in (text_fields, corpus.read_text)).encode()
+TEXT_CODE += b"".join(Path(mod.__file__).read_bytes() for mod in (normalize, lang_vi))
 
 
 def batches(raw: Path, clips: list[corpus.Clip], size: int) -> list[list[corpus.Clip]]:
@@ -118,10 +123,19 @@ def batches(raw: Path, clips: list[corpus.Clip], size: int) -> list[list[corpus.
     return [[clip for _, clip in run] for _, run in groups]
 
 
-def measured_by(spec: dict, m: dict) -> str:
-    """What a corpus's measures come from: its layout, the measure settings and every piece of code on the way."""
-    settings = json.dumps({"spec": spec, "measure": m}, sort_keys=True)
-    return hashlib.sha256(settings.encode() + MEASURE_CODE).hexdigest()
+def measured_by(spec: dict, m: dict) -> dict[str, str]:
+    """What a corpus's measures come from: audio, its layout, the measure settings and the code that decodes and
+    measures; text, the code that reads its transcripts into syllables (KEHOACH 1.3)."""
+    settings = json.dumps({"spec": spec, "measure": m}, sort_keys=True).encode()
+    return {"audio": hashlib.sha256(settings + AUDIO_CODE).hexdigest(), "text": hashlib.sha256(TEXT_CODE).hexdigest()}
+
+
+def retexted(tsv: Path, clips: list[corpus.Clip]) -> list[dict]:
+    """The rows of a measures file as written, the text_fields of each decoded clip read again from its transcript."""
+    text_of = {c.item: c.text for c in clips}
+    with tsv.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f, delimiter="\t"))
+    return [r if r["error"] else r | text_fields(text_of.get(r["item"])) for r in rows]
 
 
 def write_tsv(path: Path, fields: tuple[str, ...], rows: list[dict]) -> None:
@@ -142,16 +156,20 @@ def read_measures(path: Path) -> list[dict]:
 
 
 def measure_corpus(raw: Path, out: Path, kind: str, name: str, cfg: dict, pool) -> bool:
-    """Measure raw/<kind>/<name> into out/<kind>/<name>.tsv unless it is already measured the same way; True when
-    measured now."""
+    """Measure raw/<kind>/<name> into out/<kind>/<name>.tsv unless it is already measured the same way, only its
+    text_fields read again when nothing but the text code changed; True when anything was measured now."""
     spec, m = cfg["corpora"][kind][name], cfg["measure"]
     tsv, stamp = out / kind / f"{name}.tsv", out / kind / f"{name}.json"
     by = measured_by(spec, m)
-    if tsv.exists() and stamp.exists() and json.loads(stamp.read_text())["measured_by"] == by:
+    done = json.loads(stamp.read_text())["measured_by"] if tsv.exists() and stamp.exists() else None
+    if done == by:
         return False
     clips = corpus.clips(raw, kind, name, spec)
-    tasks = [(raw, batch, m) for batch in batches(raw, clips, m["batch_clips"])]
-    rows = [row for part in pool.imap(measure_batch, tasks) for row in part]
+    if isinstance(done, dict) and done["audio"] == by["audio"]:
+        rows = retexted(tsv, clips)
+    else:
+        tasks = [(raw, batch, m) for batch in batches(raw, clips, m["batch_clips"])]
+        rows = [row for part in pool.imap(measure_batch, tasks) for row in part]
     write_tsv(tsv, FIELDS, rows)
     stamp.write_text(json.dumps({"measured_by": by, "clips": len(rows)}) + "\n")
     return True
