@@ -1388,3 +1388,9 @@ Thử thật trên board C (giờ UTC trong log, giờ máy +7), OTA firmware 0.
 nên điện thoại không thấy cổng đăng nhập; vào tay `http://192.168.4.1` thì mở được. Bản sửa dùng chung `net_wifi/captive_dns.h`,
 chưa nạp lại 🔬. Trang hỏi PIN cũ dù web vừa đổi PIN lúc board ở app cứu hộ: app cứu hộ đọc PIN lúc khởi động, PIN mới tới
 board khi firmware chính báo ONLINE.
+
+## 12. Đổi mật khẩu cài đặt chờ board xác nhận (E16-T79, 19/12)
+
+Firmware 0.1.36 qua web (OTA 08:22 UTC, 35 s từ lời mời tới khi chạy). Gọi `POST /devices/:id/web-pin` như nút trên web: `api`
+trả 200 sau 1,5 s, tức là board ghi NVS rồi gửi sự kiện `CONFIG` `WEB_PIN`, và web hiện đúng mã board giữ. Đường không xác nhận
+(firmware cũ, board từ chối, board ở app cứu hộ) chỉ thử bằng e2e có đối chứng âm, chưa thử trên board 🔬.
