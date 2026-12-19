@@ -83,7 +83,7 @@ static int class_of(const char *name)
     }
 }
 
-// Worth a line in the log: such a picture is judged as if it asked for nothing (KEHOACH 3.22).
+// Worth a line in the log: a picture left with none of its objects keeps its work shut (KEHOACH 3.22).
 static void name_the_unknown(const activity_set_t *set)
 {
     for (uint8_t i = 0; i < set->names_count; i++) {
@@ -258,10 +258,10 @@ static bool hold_work(const char *activity_id)
     return found != NULL;
 }
 
-static bool needs_objects(const work_t *work)
+static bool unseen_picture(const work_t *work)
 {
     for (uint8_t a = 0; a < work->actions_count; a++) {
-        if (work->actions[a].names_count > 0) { return true; }
+        if (work->actions[a].names_count > 0 && s->n_classes[a] == 0) { return true; }
     }
     return false;
 }
@@ -274,7 +274,7 @@ esp_err_t svc_journal_begin(const char *activity_id)
         return ESP_ERR_INVALID_STATE;
     }
     if (!hold_work(activity_id)) { return ESP_ERR_NOT_FOUND; }
-    if (ai_engine_detect_name(0) == NULL && needs_objects(&s->work)) {
+    if (unseen_picture(&s->work)) {
         say(SVC_JOURNAL_LINE_UPDATING, true);
         return ESP_ERR_NOT_SUPPORTED;
     }
