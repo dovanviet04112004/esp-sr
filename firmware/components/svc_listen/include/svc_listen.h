@@ -43,6 +43,10 @@ typedef struct {
     uint32_t speech_seq;            // its utterance's first vad hop
     uint32_t fill_first_seq;        // lead topped up ahead of the wake word
     uint16_t fill_hops;             // its hops, 0 with none (ADR-0032)
+    uint32_t wake_first_seq;        // the speaker check: the wake word's run
+    uint16_t wake_hops;             // its hops, 0 without one (ADR-0059)
+    uint16_t voice_hops;            // then the command's run, its hops
+    uint32_t voice_first_seq;       // and its first hop
     uint16_t free_gap_permille;     // free unit loop over the best command
     uint16_t syllable_gap_permille; // free loop over its worst syllable
     uint32_t work_us;               // network and score of the window
@@ -165,7 +169,8 @@ bool svc_listen_work(svc_listen_decision_t *out);
  */
 bool svc_listen_verifies(void);
 
-/** Copy a COMMAND and the last GEN_SPEAKER_WINDOW_SAMPLES of its window's clean PCM into a verify slot.
+/** Copy a COMMAND and the last GEN_SPEAKER_WINDOW_SAMPLES of clean PCM its speaker check hears, the wake word
+ *  then the command, into a verify slot (KEHOACH 3.17, ADR-0059).
  *  @ctx nhan_task | non-blocking | the caller holds slot, taken from q_verify_free, and hands it to q_verify
  *  @ret ESP_OK | ESP_ERR_INVALID_ARG | ESP_ERR_NOT_FOUND the ring moved past the window's tail
  */
@@ -192,15 +197,16 @@ esp_err_t svc_listen_verify(uint8_t slot, svc_listen_decision_t *out);
  */
 esp_err_t svc_listen_speaker_set(const app_speaker_set_t *set);
 
-/** Enrol id: its next GEN_SPEAKER_ENROL_COMMANDS commands within enrol_window_s become its voiceprint;
- * another enrolment ends.
+/** Enrol id: its next GEN_SPEAKER_ENROL_COMMANDS commands within enrol_window_s, each said after the wake
+ * word as in use, become its voiceprint; another enrolment ends (ADR-0059).
  *  @ctx xac_task | non-blocking
  *  @ret ESP_OK | ESP_ERR_NOT_SUPPORTED no speaker | ESP_ERR_INVALID_ARG | APP_ERR_SPEAKER_UNKNOWN not listed
  */
 esp_err_t svc_listen_speaker_enrol(const char *id);
 
-/** Whether an enrolment runs, so that a take's hops reach the listener too (KEHOACH 10.18).
- *  @ctx nhan_task | non-blocking, one atomic load
+/** Whether an enrolment runs: a take's hops reach the listener too, and a wake gives no beep (KEHOACH 3.17,
+ * 10.18).
+ *  @ctx any | non-blocking, one atomic load
  */
 bool svc_listen_enrolling(void);
 

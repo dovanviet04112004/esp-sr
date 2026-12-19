@@ -171,7 +171,8 @@ uint8_t ai_engine_speaker_noise_bin(uint64_t lead_energy, uint32_t lead_samples,
  */
 bool ai_engine_speaker_passes(int16_t milli_z, size_t prints, uint8_t noise_bin);
 
-/** The id of the loaded speaker entry, the first four bytes of its sha256, that a voiceprint belongs to.
+/** The id a voiceprint belongs to: the loaded speaker entry's, the first four bytes of its sha256, XOR
+ * GEN_SPEAKER_HASH, the contract its windows are cut by (KEHOACH 3.17, ADR-0059).
  *  @ctx any | non-blocking
  *  @ret the id, or 0 without speaker
  */

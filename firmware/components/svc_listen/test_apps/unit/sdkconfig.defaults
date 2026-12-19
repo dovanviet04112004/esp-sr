@@ -6,3 +6,5 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../../test_apps/partitions_unit.csv"
 CONFIG_AI_ENGINE_COMMAND_BACKEND_CTC=y
+# net_wifi brings mdns in, and its CLI needs the console this app leaves out.
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n

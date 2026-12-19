@@ -321,12 +321,13 @@ static void log_decision(const svc_listen_decision_t *d)
     }
     ESP_LOGI(TAG,
              "%s %s score %u margin %u gap %u syllable %u, hops %" PRIu32 "..%" PRIu32 " speech %" PRIu32
-             " fill %" PRIu32 "+%u, %" PRIu32 " ms work, %" PRIu32
+             " fill %" PRIu32 "+%u voice %" PRIu32 "+%u %" PRIu32 "+%u, %" PRIu32 " ms work, %" PRIu32
              " ms after the close, speaker %d milli-z %d %s %u noise %u in %" PRIu32 " ms",
              e->kind == APP_EVT_COMMAND ? "COMMAND" : "REJECT",
              e->kind == APP_EVT_COMMAND ? e->command_id : e->code, (unsigned)e->score_permille,
              (unsigned)e->margin_permille, (unsigned)d->free_gap_permille, (unsigned)d->syllable_gap_permille,
              d->first_seq, e->seq, d->speech_seq, d->fill_first_seq, (unsigned)d->fill_hops,
+             d->wake_first_seq, (unsigned)d->wake_hops, d->voice_first_seq, (unsigned)d->voice_hops,
              d->work_us / US_PER_MS, d->close_us / US_PER_MS, e->has_speaker ? d->speaker_milli_z : 0,
              e->has_speaker ? e->speaker_permille : 0, e->speaker_id[0] != '\0' ? e->speaker_id : "-",
              (unsigned)e->enrol_count, (unsigned)d->noise_bin, d->verify_us / US_PER_MS);
@@ -581,7 +582,8 @@ static app_vision_mode_t vision_mode(device_cmd_capture_mode_t mode)
 static void act_on(const app_wiring_t *w, const app_event_t *heard)
 {
     if (heard->kind == APP_EVT_WAKE) {
-        beep(w, APP_TONE_WAKE);
+        // The take and the voiceprint of an enrolment hold the person alone (KEHOACH 3.17).
+        if (!svc_listen_enrolling()) { beep(w, APP_TONE_WAKE); }
         return;
     }
 #if CONFIG_APP_JOURNAL_ENABLE

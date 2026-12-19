@@ -131,7 +131,8 @@ esp_err_t speaker_load() noexcept
     }
     memcpy(s.noise_edges, image_speaker_noise_edges(), sizeof(s.noise_edges));
     memcpy(s.noisy, image_speaker_noisy_milli_z(), sizeof(s.noisy));
-    s.model_id = image_entry_id(kEntry, STORAGE_MODEL_KIND_ESPDL);
+    // A voiceprint of windows cut to another contract lies apart too: it stays unused (ADR-0059).
+    s.model_id = image_entry_id(kEntry, STORAGE_MODEL_KIND_ESPDL) ^ GEN_SPEAKER_HASH;
     s.ready = true;
     ESP_LOGI(
         TAG,

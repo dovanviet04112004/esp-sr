@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include "gen_grid.h"
 #include "gen_listen.h"
+#include "gen_speaker.h"
 #include "storage_format.h"
 #include "svc_listen.h"
 #include "sys_storage.h"
@@ -42,8 +43,8 @@ typedef struct __attribute__((packed)) {
     uint8_t speaker_code; // CHECK_*
     uint8_t noise_bin;    // of a scored check, ADR-0024
 } window_t;
-_Static_assert(sizeof(listen_head_t) == 24 && sizeof(session_head_t) == 12 && sizeof(segment_head_t) == 8 &&
-                   sizeof(window_t) == 24,
+_Static_assert(sizeof(listen_head_t) == 16 + APP_SPEAKER_ID_BYTES && sizeof(session_head_t) == 12 &&
+                   sizeof(segment_head_t) == 8 && sizeof(window_t) == 24,
                "listen record layout");
 
 enum { LISTEN_SPEAKER_ON = 1, LISTEN_SPEAKER_AFRESH = 2 };
@@ -62,6 +63,12 @@ enum { CHECK_NONE = 0, CHECK_PASSED, CHECK_STOPPED, CHECK_UNENROLLED, CHECK_ENRO
 #define BROKEN_SEQ (CLOSED_SEQ + SEQ_APART)
 #define DEAF_SEQ (BROKEN_SEQ + SEQ_APART)
 #define DEAF_PAST_GAP_HOPS 8 // a beep's stretch runs this far past gap_s
+#define VOICE_SEQ (DEAF_SEQ + 2 * SEQ_APART)
+#define WORD_HOPS 40u
+#define QUIET_HOPS 90u // the pause between the two
+#define COMMAND_HOPS 50u
+#define VOICE_PCM_SEED 0x2545F491u
+#define VOICE_AMPLITUDE 3000
 
 #define VERIFY_SLOT 0 // one task stands for nhan_task and xac_task here
 #define OWNER_NAME "owner"
@@ -502,6 +509,88 @@ TEST_CASE("svc_listen makes no utterance of a beep, alone or behind a click", "[
     hop = hush(base, hop, false);
     settle(base, hop, decided, &n, &t);
     TEST_ASSERT_EQUAL_MESSAGE(0, n, "a beep became a decision");
+}
+
+// A hop's samples from its seed alone, so one audio can be fed at any two places of the stream.
+static const int16_t *voice_hop_pcm(uint32_t seed)
+{
+    static int16_t pcm[GEN_GRID_HOP_SAMPLES];
+    uint32_t x = VOICE_PCM_SEED ^ (seed * 2654435761u);
+    for (size_t i = 0; i < GEN_GRID_HOP_SAMPLES; i++) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        pcm[i] = (int16_t)((int32_t)(x % (2 * VOICE_AMPLITUDE)) - VOICE_AMPLITUDE);
+    }
+    return pcm;
+}
+
+static void feed_voice(uint32_t base, uint32_t from, uint32_t hops, uint32_t seed)
+{
+    for (uint32_t i = 0; i < hops; i++) {
+        TEST_ASSERT_EQUAL(
+            ESP_OK, svc_listen_feed(voice_hop_pcm(seed + i), base + from + i, false, i + from == 0, false));
+    }
+}
+
+// The check's score of a command made by hand, or its place in an enrolment.
+static svc_listen_decision_t voice_checked(const svc_listen_decision_t *heard)
+{
+    svc_listen_decision_t out;
+    TEST_ASSERT_EQUAL(ESP_OK, svc_listen_hold(heard, VERIFY_SLOT));
+    TEST_ASSERT_EQUAL(ESP_OK, svc_listen_verify(VERIFY_SLOT, &out));
+    return out;
+}
+
+TEST_CASE("svc_listen's speaker check hears the wake word and the command as one, the pause cut out",
+          "[svc_listen]")
+{
+    listen_head_t head;
+    named_t named;
+    esp_partition_mmap_handle_t handle;
+    read_round(&head, &named, &handle);
+    listen_on(&head, &named);
+    esp_partition_munmap(handle);
+    if (!ai_engine_has(AI_ENGINE_MODEL_SPEAKER)) { TEST_IGNORE_MESSAGE("no speaker in the image"); }
+    listen_head_t afresh = head;
+    afresh.speaker = LISTEN_SPEAKER_ON | LISTEN_SPEAKER_AFRESH;
+    strlcpy(afresh.owner, "spk_900", sizeof(afresh.owner));
+    take_roster(&afresh);
+    TEST_ASSERT_EQUAL(ESP_OK, svc_listen_speaker_enrol(afresh.owner));
+
+    // Apart: the word, a pause, the command. Joined: the same two runs of audio on end.
+    const uint32_t apart = VOICE_SEQ;
+    feed_voice(apart, 0, WORD_HOPS, 0);
+    feed_voice(apart, WORD_HOPS, QUIET_HOPS, 1000);
+    feed_voice(apart, WORD_HOPS + QUIET_HOPS, COMMAND_HOPS, WORD_HOPS);
+    svc_listen_decision_t heard = {
+        .event = {.kind = APP_EVT_COMMAND, .seq = apart + WORD_HOPS + QUIET_HOPS + COMMAND_HOPS - 1},
+        .first_seq = apart + WORD_HOPS + QUIET_HOPS,
+        .speech_seq = apart + WORD_HOPS + QUIET_HOPS,
+        .wake_first_seq = apart,
+        .wake_hops = WORD_HOPS,
+        .voice_first_seq = apart + WORD_HOPS + QUIET_HOPS,
+        .voice_hops = COMMAND_HOPS};
+    for (int k = 1; k <= GEN_SPEAKER_ENROL_COMMANDS; k++) {
+        TEST_ASSERT_EQUAL(k, voice_checked(&heard).event.enrol_count);
+    }
+    const svc_listen_decision_t split = voice_checked(&heard);
+    TEST_ASSERT_TRUE(split.event.has_speaker);
+
+    const uint32_t whole = VOICE_SEQ + SEQ_APART;
+    feed_voice(whole, 0, WORD_HOPS + COMMAND_HOPS, 0);
+    heard.event.seq = whole + WORD_HOPS + COMMAND_HOPS - 1;
+    heard.first_seq = heard.speech_seq = heard.voice_first_seq = whole;
+    heard.voice_hops = WORD_HOPS + COMMAND_HOPS;
+    heard.wake_hops = 0;
+    const svc_listen_decision_t run = voice_checked(&heard);
+    TEST_ASSERT_EQUAL_MESSAGE(run.speaker_milli_z, split.speaker_milli_z, "the pause is heard");
+    TEST_ASSERT_EQUAL(run.event.speaker_permille, split.event.speaker_permille);
+
+    heard.voice_first_seq = whole + WORD_HOPS;
+    heard.voice_hops = COMMAND_HOPS;
+    TEST_ASSERT_TRUE_MESSAGE(voice_checked(&heard).speaker_milli_z < run.speaker_milli_z,
+                             "a command alone scores as the whole");
 }
 
 TEST_CASE("svc_listen decides every Gate 3 session of the round as Python decides it, field by field",

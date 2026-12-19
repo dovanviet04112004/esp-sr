@@ -113,7 +113,7 @@ typedef struct {
     char id[APP_SPEAKER_ID_BYTES];     // spk_ and 3 to 5 digits; "" while free
     char name[APP_SPEAKER_NAME_BYTES]; // UTF-8
     uint8_t reserved[1];
-    uint32_t model_id; // speaker entry's id at enrolment; 0 without a voiceprint
+    uint32_t model_id; // ai_engine_speaker_model_id at enrolment, 0 with none
 } storage_speaker_slot_t;
 
 typedef struct {

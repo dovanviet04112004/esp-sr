@@ -39,6 +39,8 @@
 #define US_PER_S 1000000
 #define MS_PER_S 1000
 #define HANGOVER_HOPS (GEN_AFE_VAD_HANGOVER_MS * GEN_GRID_SAMPLE_RATE_HZ / MS_PER_S / GEN_GRID_HOP_SAMPLES)
+// Of a window's last hops, vad's hangover, what the speaker check leaves out.
+#define VOICE_TRIM_HOPS (HANGOVER_HOPS - GEN_SPEAKER_TAIL_HOPS)
 #define CHUNK_HOPS (DSP_SPEC_SILERO_FRONT_CHUNK_SAMPLES / GEN_GRID_HOP_SAMPLES)
 #define MAGNITUDES (DSP_SPEC_SILERO_FRONT_FRAMES * DSP_SPEC_SILERO_FRONT_BINS)
 #define VAD_ENGINE_NET 1 // NVS afe/vad_engine: the vad net cuts
@@ -48,6 +50,8 @@ _Static_assert(DSP_SPEC_SILERO_FRONT_CHUNK_SAMPLES == CHUNK_HOPS * GEN_GRID_HOP_
 _Static_assert(AI_ENGINE_VARIANTS_MAX == LANG_VI_VARIANTS_MAX, "one command's readings fit one lexicon row");
 _Static_assert(RING_HOPS >= 2 * WINDOW_HOPS, "the ring holds the window worked and the next one whole");
 _Static_assert(RING_HOPS > TAIL_HOPS, "the PCM ring holds a speaker window");
+_Static_assert(VOICE_TRIM_HOPS >= 0 && VOICE_TRIM_HOPS < GEN_LISTEN_UTTERANCE_MIN_HOPS,
+               "a kept window is longer than what the speaker check leaves out");
 
 typedef struct {
     uint32_t first, last;           // hops, both in; last moves on while it is open
@@ -60,6 +64,7 @@ typedef struct {
     bool wake_tail;                 // opened in the wake word's own utterance
     bool lenh;                      // opened in LENH: closes at WINDOW_HOPS
     uint32_t wake_gen;              // s.wakes when it opened or moved to a mark
+    uint32_t wake_floor, wake_end;  // LENH: its wake word lies from here to there
     int64_t closed_us;
 } window_t;
 
@@ -167,7 +172,7 @@ static struct {
 
 // Checking on or an enrolment running: xac_task writes it, nhan_task reads it (KEHOACH 5.3).
 static atomic_bool s_diverting;
-// An enrolment running: xac_task writes it, nhan_task reads it to open windows with no wake (KEHOACH 5.4).
+// An enrolment running: xac_task writes it, nhan_task and dieu_task read it (KEHOACH 5.3).
 static atomic_bool s_enrolling;
 // A command turned down for its speaker: reject_as sets it, svc_listen_feed takes it (FREERTOS.md 8.16).
 static _Atomic uint32_t s_rearm_gen;  // LENH generation a speaker reject reopens, 0 none
@@ -615,7 +620,9 @@ static esp_err_t open_utterance(uint32_t seq)
                     .floor = s.after,
                     .open = true,
                     .lenh = s.commanding,
-                    .wake_gen = s.wakes};
+                    .wake_gen = s.wakes,
+                    .wake_floor = s.wake_floor,
+                    .wake_end = s.wake_mark};
     fill_lead(w);
     s.count++;
     s.has_open = true;
@@ -751,11 +758,11 @@ static esp_err_t pitch_hop(const int16_t *pcm, uint32_t seq)
     return pitch_call(seq);
 }
 
-// Without a wake every utterance gets a window; with one, those of LENH, of an enrolment and of a journal
-// entry (KEHOACH 3.22, 5.4).
+// Without a wake every utterance gets a window; with one, those of LENH and of a journal entry (KEHOACH 3.22,
+// 5.4).
 static bool commands_open(void)
 {
-    return !s.wake || s.commanding || s.focus || atomic_load(&s_enrolling);
+    return !s.wake || s.commanding || s.focus;
 }
 
 // The wake word's window starts at the settled mark. The command net keeps the fill it ran when it heard
@@ -772,6 +779,7 @@ static void pin_to_mark(window_t *w)
     w->speech = s.after;
     w->cut_back = false;
     w->wake_gen = s.wakes;
+    w->wake_end = s.wake_mark;
     fill_lead(w);
     if (past || (head && (w->fill_first != fill_first || w->fill_hops != fill_hops))) {
         stop_engine();
@@ -849,6 +857,8 @@ static esp_err_t hear_wake(uint32_t seq)
         w->lenh = true;
         w->cut_back = false;
         w->wake_gen = s.wakes;
+        w->wake_floor = s.wake_floor;
+        w->wake_end = s.wake_mark;
         fill_lead(w);
     }
     s.run_first = s.after;
@@ -1067,6 +1077,32 @@ static void drop(const window_t *w, const char *why)
     done(w, false, false);
 }
 
+static uint32_t later(uint32_t a, uint32_t b)
+{
+    return (int32_t)(a - b) > 0 ? a : b;
+}
+
+// After a wake word the speaker check hears the ring up to the word's end, then the command from at most
+// GEN_SPEAKER_PAUSE_HOPS ahead of its speech; with no word in the ring, the window alone (ADR-0059).
+static void set_voice(const window_t *w, svc_listen_decision_t *out)
+{
+    const uint32_t stop = w->last + 1 - VOICE_TRIM_HOPS;
+    out->voice_first_seq = w->first;
+    out->voice_hops = (uint16_t)(stop - w->first);
+    if (!w->lenh) { return; }
+    const uint32_t voice = later(w->wake_end, w->speech - GEN_SPEAKER_PAUSE_HOPS);
+    const uint32_t own = stop - voice;
+    const uint32_t short_hops = own < TAIL_HOPS ? TAIL_HOPS - own : 0;
+    const uint32_t oldest = s.next_seq > RING_HOPS ? s.next_seq - RING_HOPS : 0;
+    const uint32_t from = later(later(w->wake_end - short_hops, w->wake_floor), oldest);
+    const uint32_t word = (int32_t)(w->wake_end - from) > 0 ? w->wake_end - from : 0;
+    if (short_hops > 0 && word == 0) { return; }
+    out->voice_first_seq = voice;
+    out->voice_hops = (uint16_t)own;
+    out->wake_first_seq = from;
+    out->wake_hops = (uint16_t)word;
+}
+
 static void decide(const window_t *w, const ai_engine_command_result_t *r, svc_listen_decision_t *out)
 {
     const int16_t command = r->command;
@@ -1093,6 +1129,7 @@ static void decide(const window_t *w, const ai_engine_command_result_t *r, svc_l
     out->speech_seq = w->speech;
     out->fill_first_seq = w->fill_first;
     out->fill_hops = (uint16_t)w->fill_hops;
+    set_voice(w, out);
     out->free_gap_permille = r->free_gap_permille;
     out->syllable_gap_permille = r->syllable_gap_permille;
     out->work_us = (uint32_t)s.work_us;
@@ -1216,24 +1253,21 @@ static void weigh_noise(const svc_listen_decision_t *decision, verify_slot_t *v)
     v->speech_samples = (last + 1 - speech) * GEN_GRID_HOP_SAMPLES;
 }
 
-// The hop at index i of a speaker window: straight from the ring from the fill's first hop on, else as heard.
-static uint32_t held_hop(const svc_listen_decision_t *d, bool straight, uint32_t i)
+// The hop at index i of what the speaker check hears: the wake word's run, then the command's (ADR-0059).
+static uint32_t voice_hop(const svc_listen_decision_t *d, uint32_t i)
 {
-    return straight ? d->fill_first_seq + i : heard_hop(d, i);
+    return i < d->wake_hops ? d->wake_first_seq + i : d->voice_first_seq + (i - d->wake_hops);
 }
 
-// A speaker window ending at the window's last hop: straight from the ring for a window with a fill, its
-// speaker's wake word in it (ADR-0039), else what the command net heard with zeros ahead of a shorter run.
 esp_err_t svc_listen_hold(const svc_listen_decision_t *decision, uint8_t slot)
 {
     if (!s.ready || s.pcm_ring == NULL || decision == NULL || slot >= SVC_LISTEN_VERIFY_SLOTS) {
         return ESP_ERR_INVALID_ARG;
     }
-    const bool straight = decision->fill_hops > 0;
-    const uint32_t heard = straight ? decision->event.seq + 1 - decision->fill_first_seq
-                                    : decision->fill_hops + (decision->event.seq + 1 - decision->first_seq);
+    const uint32_t heard = (uint32_t)decision->wake_hops + decision->voice_hops;
+    if (heard == 0) { return ESP_ERR_INVALID_ARG; }
     const uint32_t from = heard > TAIL_HOPS ? heard - TAIL_HOPS : 0;
-    if (s.next_seq - held_hop(decision, straight, from) > RING_HOPS) { return ESP_ERR_NOT_FOUND; }
+    if (s.next_seq - voice_hop(decision, from) > RING_HOPS) { return ESP_ERR_NOT_FOUND; }
     verify_slot_t *v = &s.slots[slot];
     const size_t have = (size_t)(heard - from) * GEN_GRID_HOP_SAMPLES;
     const size_t zeros = have < GEN_SPEAKER_WINDOW_SAMPLES ? GEN_SPEAKER_WINDOW_SAMPLES - have : 0;
@@ -1242,7 +1276,7 @@ esp_err_t svc_listen_hold(const svc_listen_decision_t *decision, uint8_t slot)
     int16_t *to = v->pcm + zeros;
     for (uint32_t i = from; i != heard; i++) {
         const size_t off = skip < GEN_GRID_HOP_SAMPLES ? skip : GEN_GRID_HOP_SAMPLES;
-        memcpy(to, s.pcm_ring[held_hop(decision, straight, i) % RING_HOPS] + off,
+        memcpy(to, s.pcm_ring[voice_hop(decision, i) % RING_HOPS] + off,
                (GEN_GRID_HOP_SAMPLES - off) * sizeof(int16_t));
         to += GEN_GRID_HOP_SAMPLES - off;
         skip -= off;
