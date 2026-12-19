@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -24,6 +25,7 @@
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "gen_grid.h"
 #include "gen_journal.h"
@@ -137,6 +139,11 @@ typedef struct {
 static const char *TAG = "app_tasks";
 
 static int16_t s_drain[APP_FRAME_MAX_SAMPLES];
+#if CONFIG_APP_CONSOLE
+static int16_t s_feed_hop[GEN_GRID_HOP_SAMPLES]; // thu_task's alone
+static _Atomic(StreamBufferHandle_t) s_feed;     // sb_feed while the console feeds, else NULL
+static _Atomic uint32_t s_feed_short;            // hops sb_feed could not fill
+#endif
 static roster_copies_t *s_copies;
 static board_ticket_t *s_ticket_held; // net_task's, PSRAM
 #if CONFIG_APP_CAMERA_ENABLE
@@ -173,6 +180,37 @@ static void return_slot(const app_wiring_t *w, uint8_t slot)
     (void)sent;
 }
 
+#if CONFIG_APP_CONSOLE
+void app_tasks_feed_from(StreamBufferHandle_t feed)
+{
+    if (feed != NULL) { atomic_store(&s_feed_short, 0); }
+    atomic_store(&s_feed, feed);
+}
+
+uint32_t app_tasks_feed_short(void)
+{
+    return atomic_load(&s_feed_short);
+}
+
+// sb_feed's next hop into every microphone channel of the frame, zeros where it runs short (KEHOACH 5.6).
+static void feed_frame(int16_t *frame)
+{
+    const StreamBufferHandle_t feed = atomic_load(&s_feed);
+    if (feed == NULL) { return; }
+    const size_t got = xStreamBufferReceive(feed, s_feed_hop, sizeof(s_feed_hop), 0);
+    if (got < sizeof(s_feed_hop)) {
+        memset((uint8_t *)s_feed_hop + got, 0, sizeof(s_feed_hop) - got);
+        atomic_fetch_add(&s_feed_short, 1);
+    }
+    const size_t channels = drv_audio_channels();
+    for (size_t i = 0; i < GEN_GRID_HOP_SAMPLES; i++) {
+        for (size_t c = 0; c < CONFIG_APP_MIC_COUNT; c++) {
+            frame[i * channels + c] = s_feed_hop[i];
+        }
+    }
+}
+#endif
+
 static void thu_task(void *arg)
 {
     const app_wiring_t *w = arg;
@@ -186,6 +224,9 @@ static void thu_task(void *arg)
         if (err != ESP_OK) {
             if (have_slot) { return_slot(w, slot); }
         } else {
+#if CONFIG_APP_CONSOLE
+            feed_frame(dst);
+#endif
             if (!have_slot && xQueueReceive(w->free_slots, &slot, 0) == pdTRUE) {
                 // A slot sach_task returns while the frame is on its way still takes it.
                 memcpy(w->pool[slot].pcm, s_drain, sizeof(s_drain));

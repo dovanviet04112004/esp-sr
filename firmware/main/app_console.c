@@ -9,6 +9,7 @@
 #include <time.h>
 
 #include "app_events.h"
+#include "app_tasks.h"
 #include "app_wiring.h"
 #include "argtable3/argtable3.h"
 #include "drv_camera.h"
@@ -21,6 +22,8 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi_types.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/stream_buffer.h"
 #include "sdkconfig.h"
 #include "svc_front.h"
 #include "svc_listen.h"
@@ -723,6 +726,108 @@ static esp_err_t register_sd(void)
 }
 #endif
 
+#if CONFIG_APP_CAMERA_ENABLE
+#define FEED_BUFFER_BYTES 8192 // sb_feed, internal RAM, ~256 ms (KEHOACH 5.3)
+#define FEED_CHUNK_BYTES 2048
+#define FEED_SEND_WAIT_MS 1000
+#define FEED_LET_GO_MS 64 // three frames: thu_task reads the handle once a frame
+#define FEED_WAV_HEADER_BYTES 44
+#define FEED_RATE_HZ 16000
+#define FEED_BITS 16
+#define FEED_PCM_FORMAT 1
+
+static uint32_t le_bytes(const uint8_t *p, size_t bytes)
+{
+    uint32_t value = 0;
+    for (size_t i = bytes; i > 0; --i) {
+        value = (value << 8) | p[i - 1];
+    }
+    return value;
+}
+
+// The canonical 44-byte header svc_note writes: RIFF, a 16-byte PCM fmt chunk, then data.
+static bool feed_header_fits(const uint8_t *h, uint32_t *data_bytes)
+{
+    *data_bytes = le_bytes(h + 40, 4);
+    return memcmp(h, "RIFF", 4) == 0 && memcmp(h + 8, "WAVEfmt ", 8) == 0 &&
+           le_bytes(h + 20, 2) == FEED_PCM_FORMAT && le_bytes(h + 22, 2) == 1 &&
+           le_bytes(h + 24, 4) == FEED_RATE_HZ && le_bytes(h + 34, 2) == FEED_BITS &&
+           memcmp(h + 36, "data", 4) == 0;
+}
+
+static esp_err_t feed_file(const char *path, uint32_t data_bytes, StreamBufferHandle_t sb, uint8_t *chunk)
+{
+    bool handed = false;
+    esp_err_t err = ESP_OK;
+    for (uint32_t done = 0; err == ESP_OK && done < data_bytes;) {
+        const size_t want = data_bytes - done < FEED_CHUNK_BYTES ? data_bytes - done : FEED_CHUNK_BYTES;
+        size_t got = 0;
+        err = drv_sd_read(path, FEED_WAV_HEADER_BYTES + done, chunk, want, &got);
+        if (err == ESP_OK && got == 0) { break; }
+        if (err == ESP_OK && xStreamBufferSend(sb, chunk, got, pdMS_TO_TICKS(FEED_SEND_WAIT_MS)) != got) {
+            err = ESP_ERR_TIMEOUT;
+        }
+        done += (uint32_t)got;
+        // Handed out once full, so the file starts without a gap.
+        if (!handed && (xStreamBufferSpacesAvailable(sb) < FEED_CHUNK_BYTES || done >= data_bytes)) {
+            app_tasks_feed_from(sb);
+            handed = true;
+        }
+    }
+    while (handed && err == ESP_OK && xStreamBufferBytesAvailable(sb) > 0) {
+        vTaskDelay(pdMS_TO_TICKS(FEED_LET_GO_MS));
+    }
+    return err;
+}
+
+static int feed_cmd(int argc, char **argv)
+{
+    if (argc != 2) {
+        printf("feed <file>: a 16 kHz mono 16-bit WAV on the card into the microphones, nothing to the "
+               "speaker\n");
+        return 1;
+    }
+    uint8_t header[FEED_WAV_HEADER_BYTES];
+    size_t got = 0;
+    uint32_t data_bytes = 0;
+    esp_err_t err = drv_sd_read(argv[1], 0, header, sizeof(header), &got);
+    if (err == ESP_OK && (got != sizeof(header) || !feed_header_fits(header, &data_bytes))) {
+        err = ESP_ERR_INVALID_RESPONSE;
+    }
+    uint8_t *storage = heap_caps_malloc(FEED_BUFFER_BYTES + 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    StaticStreamBuffer_t *control = heap_caps_malloc(sizeof(StaticStreamBuffer_t), MALLOC_CAP_INTERNAL);
+    uint8_t *chunk = heap_caps_malloc(FEED_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
+    StreamBufferHandle_t sb = NULL;
+    if (err == ESP_OK && (storage == NULL || control == NULL || chunk == NULL)) { err = ESP_ERR_NO_MEM; }
+    if (err == ESP_OK) { sb = xStreamBufferCreateStatic(FEED_BUFFER_BYTES, 1, storage, control); }
+    const int64_t began_us = esp_timer_get_time();
+    if (sb != NULL) { err = feed_file(argv[1], data_bytes, sb, chunk); }
+    app_tasks_feed_from(NULL);
+    vTaskDelay(pdMS_TO_TICKS(FEED_LET_GO_MS));
+    if (sb != NULL) { vStreamBufferDelete(sb); }
+    printf("feed %s: %u ms of audio in %lld ms, %u hops short: %s\n", argv[1],
+           (unsigned)(data_bytes / (FEED_RATE_HZ / 1000 * sizeof(int16_t))),
+           (long long)((esp_timer_get_time() - began_us) / 1000), (unsigned)app_tasks_feed_short(),
+           esp_err_to_name(err));
+    heap_caps_free(storage);
+    heap_caps_free(control);
+    heap_caps_free(chunk);
+    return err == ESP_OK ? 0 : 1;
+}
+
+static esp_err_t register_feed(void)
+{
+    const esp_console_cmd_t feed = {
+        .command = "feed",
+        .help = "Play a WAV on the card into the microphones in place of them, to measure without a speaker "
+                "(KEHOACH 5.6)",
+        .hint = "<file>, as IMG/B540/000009.WAV",
+        .func = feed_cmd,
+    };
+    return esp_console_cmd_register(&feed);
+}
+#endif
+
 #if CONFIG_APP_CAMERA_ENABLE && CONFIG_APP_SOUND_ENABLE
 static int play_cmd(int argc, char **argv)
 {
@@ -895,6 +1000,7 @@ static esp_err_t register_commands(void)
 #if CONFIG_APP_CAMERA_ENABLE
     ESP_RETURN_ON_ERROR(register_cam(), TAG, "cam");
     ESP_RETURN_ON_ERROR(register_sd(), TAG, "sd");
+    ESP_RETURN_ON_ERROR(register_feed(), TAG, "feed");
 #endif
 #if CONFIG_APP_CAMERA_ENABLE && CONFIG_APP_SOUND_ENABLE
     ESP_RETURN_ON_ERROR(register_play(), TAG, "play");
