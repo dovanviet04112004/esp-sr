@@ -726,6 +726,64 @@ static esp_err_t register_sd(void)
 }
 #endif
 
+#define TOP_DEFAULT_S 5
+#define TOP_MAX_S 60
+#define TOP_SPARE_TASKS 8 // tasks that may start while top waits
+#define TOP_MS_PER_S 1000
+#define TOP_US_PER_MS 1000
+#define TOP_PCT 100.0
+
+static const TaskStatus_t *task_in(const TaskStatus_t *tasks, UBaseType_t n, TaskHandle_t handle)
+{
+    for (UBaseType_t i = 0; i < n; i++) {
+        if (tasks[i].xHandle == handle) { return &tasks[i]; }
+    }
+    return NULL;
+}
+
+static const char *core_name(TaskHandle_t task)
+{
+    const BaseType_t core = xTaskGetCoreID(task);
+    return core == tskNO_AFFINITY ? "-" : (core == 0 ? "0" : "1");
+}
+
+typedef struct {
+    TaskStatus_t *tasks; // room at the start, then room at the end
+    UBaseType_t room, n_before;
+    configRUN_TIME_COUNTER_TYPE began;
+} shares_t;
+
+static bool shares_begin(shares_t *s)
+{
+    s->room = uxTaskGetNumberOfTasks() + TOP_SPARE_TASKS;
+    s->tasks = heap_caps_calloc(2 * s->room, sizeof(TaskStatus_t), MALLOC_CAP_SPIRAM);
+    if (s->tasks == NULL) {
+        printf("no PSRAM for %u task records\n", (unsigned)(2 * s->room));
+        return false;
+    }
+    s->n_before = uxTaskGetSystemState(s->tasks, s->room, &s->began);
+    return true;
+}
+
+// Each task's share of its core since shares_begin, then the records go back.
+static void shares_end(shares_t *s, const char *what)
+{
+    TaskStatus_t *after = s->tasks + s->room;
+    configRUN_TIME_COUNTER_TYPE ended = 0;
+    const UBaseType_t n_after = uxTaskGetSystemState(after, s->room, &ended);
+    const uint32_t span = (uint32_t)(ended - s->began);
+    printf("%s: %u ms\n%-16s core prio %%core\n", what, (unsigned)(span / TOP_US_PER_MS), "task");
+    for (UBaseType_t i = 0; i < n_after; i++) {
+        const TaskStatus_t *was = task_in(s->tasks, s->n_before, after[i].xHandle);
+        const uint32_t ran =
+            (uint32_t)(after[i].ulRunTimeCounter - (was != NULL ? was->ulRunTimeCounter : 0));
+        printf("%-16s %4s %4u %5.1f\n", after[i].pcTaskName, core_name(after[i].xHandle),
+               (unsigned)after[i].uxCurrentPriority, span > 0 ? TOP_PCT * ran / span : 0.0);
+    }
+    heap_caps_free(s->tasks);
+    s->tasks = NULL;
+}
+
 #if CONFIG_APP_CAMERA_ENABLE
 #define FEED_BUFFER_BYTES 8192 // sb_feed, internal RAM, ~256 ms (KEHOACH 5.3)
 #define FEED_CHUNK_BYTES 2048
@@ -804,7 +862,10 @@ static int feed_cmd(int argc, char **argv)
     const int64_t began_us = esp_timer_get_time();
     const UBaseType_t priority = uxTaskPriorityGet(NULL);
     vTaskPrioritySet(NULL, FEED_PRIORITY);
+    shares_t shares;
+    const bool sharing = shares_begin(&shares);
     if (sb != NULL) { err = feed_file(argv[1], data_bytes, sb, chunk); }
+    if (sharing) { shares_end(&shares, "feed"); }
     vTaskPrioritySet(NULL, priority);
     app_tasks_feed_from(NULL);
     vTaskDelay(pdMS_TO_TICKS(FEED_LET_GO_MS));
@@ -862,27 +923,6 @@ static esp_err_t register_play(void)
 }
 #endif
 
-#define TOP_DEFAULT_S 5
-#define TOP_MAX_S 60
-#define TOP_SPARE_TASKS 8 // tasks that may start while top waits
-#define TOP_MS_PER_S 1000
-#define TOP_US_PER_MS 1000
-#define TOP_PCT 100.0
-
-static const TaskStatus_t *task_in(const TaskStatus_t *tasks, UBaseType_t n, TaskHandle_t handle)
-{
-    for (UBaseType_t i = 0; i < n; i++) {
-        if (tasks[i].xHandle == handle) { return &tasks[i]; }
-    }
-    return NULL;
-}
-
-static const char *core_name(TaskHandle_t task)
-{
-    const BaseType_t core = xTaskGetCoreID(task);
-    return core == tskNO_AFFINITY ? "-" : (core == 0 ? "0" : "1");
-}
-
 static int top_cmd(int argc, char **argv)
 {
     const int seconds = argc == 2 ? atoi(argv[1]) : TOP_DEFAULT_S;
@@ -891,27 +931,10 @@ static int top_cmd(int argc, char **argv)
                TOP_DEFAULT_S);
         return 1;
     }
-    const UBaseType_t room = uxTaskGetNumberOfTasks() + TOP_SPARE_TASKS;
-    TaskStatus_t *before = heap_caps_calloc(2 * room, sizeof(TaskStatus_t), MALLOC_CAP_SPIRAM);
-    if (before == NULL) {
-        printf("top: no PSRAM for %u task records\n", (unsigned)(2 * room));
-        return 1;
-    }
-    TaskStatus_t *after = before + room;
-    configRUN_TIME_COUNTER_TYPE began = 0, ended = 0;
-    const UBaseType_t n_before = uxTaskGetSystemState(before, room, &began);
+    shares_t shares;
+    if (!shares_begin(&shares)) { return 1; }
     vTaskDelay(pdMS_TO_TICKS((uint32_t)seconds * TOP_MS_PER_S));
-    const UBaseType_t n_after = uxTaskGetSystemState(after, room, &ended);
-    const uint32_t span = (uint32_t)(ended - began);
-    printf("top: %u ms\n%-16s core prio %%core\n", (unsigned)(span / TOP_US_PER_MS), "task");
-    for (UBaseType_t i = 0; i < n_after; i++) {
-        const TaskStatus_t *was = task_in(before, n_before, after[i].xHandle);
-        const uint32_t ran =
-            (uint32_t)(after[i].ulRunTimeCounter - (was != NULL ? was->ulRunTimeCounter : 0));
-        printf("%-16s %4s %4u %5.1f\n", after[i].pcTaskName, core_name(after[i].xHandle),
-               (unsigned)after[i].uxCurrentPriority, span > 0 ? TOP_PCT * ran / span : 0.0);
-    }
-    heap_caps_free(before);
+    shares_end(&shares, "top");
     return 0;
 }
 
