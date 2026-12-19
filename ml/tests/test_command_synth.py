@@ -90,6 +90,7 @@ def test_core_requests_read_each_phrase_in_each_form_by_the_kept_presets_and_clo
 def test_a_core_form_that_does_not_spell_its_phrase_is_refused(tmp_path: Path) -> None:
     cfg = load_yaml(CONFIG)
     cfg["synth"]["forms"] = ["{text}", "{text} nhé"]
+    cfg["synth"]["core"]["forms"] = [0, 1]
     with pytest.raises(ValueError, match="does not spell the phrase"):
         synth.core_requests(cfg, ["bỏ qua"], [(0, PRESETS[0])], [], tmp_path)
 

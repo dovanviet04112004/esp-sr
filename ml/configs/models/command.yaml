@@ -31,7 +31,7 @@ synth:                             # E11-T7 for both tracks: python -m srpipe.ta
       texts: [chụp ảnh, bỏ qua, thu hoạch, bật quạt, gom bao bì]
       speed: 1.1
       keep_share: 0.8              # of a preset's clips heard as exactly their text; the pilot's voice 2 had none
-    forms: [0, 1]                  # indices into forms
+    forms: [0]                     # indices into forms: a clone reads a clip in ~8 s, and 47 voices of one form fit an evening
     speeds: [1.0, 1.15]            # never slower: OmniVoice looped short phrases at 0.9 in the pilot of 19/12
     preset_seeds: [0]
     clone_seeds: [0]
