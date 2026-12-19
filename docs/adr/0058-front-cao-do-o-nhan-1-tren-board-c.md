@@ -32,8 +32,10 @@ không dính lỗi "hai đồ thị esp-dl trên hai nhân" của `latency.md` �
   `src/front_far.c` hay `src/front_here.c`, cùng một mặt trong (`front_give`, `front_take`, `front_reset`), không rẽ nhánh theo cờ.
 - **Task:** `cao_task` ghim nhân 1, ưu tiên 1, dưới `thu` 17 và `sach` 16, tạo trong `main/app_tasks.c` như `phu_task`. Nó chờ việc trong
   `svc_listen_front_serve`.
-- **Trao việc:** đầu mỗi bước, `nhan_task` chép hop vào ô việc ở RAM nội và đánh thức `cao_task`, rồi làm mạng `vad`, log-mel. Tới chỗ cao
-  độ, nó chờ có hạn kết quả của chính hop ấy, nên thứ tự và từng số của cao độ y như khi tự tính. Ô việc và ngăn xếp `cao_task` ở RAM nội.
+- **Trao việc:** đầu mỗi bước, `nhan_task` lấy khung front của hop trước, đã xong trong lúc nó làm bước trước, rồi chép hop này vào ô việc
+  ở RAM nội và đánh thức `cao_task`. Tới chỗ cao độ, nó đặt khung của hop trước vào lô của CNN, nên thứ tự và từng số của cao độ y như khi
+  tự tính, chỉ trễ thêm một bước (16 ms). Chờ kết quả của chính hop ấy thì việc chấm, cùng task, mất đúng lúc chờ, và front ở nhân 1
+  tốn 3,7 ms mỗi bước nên chỉ lợi ~0,7 ms (`board_c.md` §13.8). Ô việc và ngăn xếp `cao_task` ở RAM nội.
 - **Phép kiểm:** vùng làm việc của front (lịch sử 2 048 mẫu, vùng FFT) vẫn ở PSRAM vì RAM nội board C không còn ~48 KB. Đó đúng là kiểu
   ghi rồi đọc lại PSRAM mà ADR-0027 thấy lệch số khi hai nhân chạy cùng lúc, chưa rõ cơ chế. Lệnh console `front check <bước>` dựng tạm một
   front thứ hai ở nhân 0, cho chạy song song trên cùng các hop và so từng bit, sau 8 bước khi lịch sử của hai bên đã như nhau. Lệch là
@@ -45,5 +47,5 @@ không dính lỗi "hai đồ thị esp-dl trên hai nhân" của `latency.md` �
 ## Hệ quả
 
 - Nhân 0 của board C bớt ~15% mỗi bước, phần cho việc chấm từ ~39% lên ~54% 🔬; nhân 1 từ 22% lên ~37%, lúc loa phát có `aec` ~50% 🔬.
-- Một hop có cao độ trễ thêm tối đa thời gian chờ `cao_task`, không đổi thứ tự hay giá trị nào.
+- Cao độ trễ thêm một bước, 16 ms; không đổi thứ tự hay giá trị nào.
 - `sach_task` chung bus MSPI và dcache với `cao_task`: µs đỉnh của nó đo lại sau khi bật, phải trong 12,8 ms của §5.6.

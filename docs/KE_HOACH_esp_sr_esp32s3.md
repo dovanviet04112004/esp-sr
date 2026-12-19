@@ -5240,9 +5240,10 @@ giảm việc trên nhân 0, **không** kéo `nhan` về nhân 1.
 
 **Front cao độ ở nhân 1, chỉ board C** (ADR-0058, chủ repo 19/12). Kconfig `SVC_LISTEN_FRONT_FAR`, lớp `sdkconfig.board_c` bật:
 - `cao_task` ghim nhân 1 ở ưu tiên 1, dưới `thu` và `sach`, chạy front SwiftF0 (`dsp_spec/swift_front`: ba FFT, căn bậc hai, log; thuần
-  DSP, không đồ thị esp-dl) cho hop mà `nhan_task` trao ở đầu mỗi bước. `nhan_task` làm tiếp mạng `vad` và log-mel, rồi chờ có hạn kết quả
-  của chính hop ấy ở chỗ trước kia nó tự tính, nên cao độ y từng số. Nhân 0 bớt ~2,4 ms mỗi bước: lúc đứng yên `nhan_task` 52,6%, việc chấm
-  chỉ còn ~39% nhân 0 (`measurements/board_c.md` §13.5).
+  DSP, không đồ thị esp-dl) cho hop mà `nhan_task` trao ở đầu mỗi bước. `nhan_task` lấy khung front của hop trước, đã xong trong lúc nó
+  làm bước trước, đặt vào chỗ trước kia nó tự tính, nên cao độ y từng số và chỉ trễ thêm một bước (16 ms). Chờ kết quả của chính hop ấy
+  thì việc chấm, cùng task, mất đúng lúc chờ: front ở nhân 1 tốn 3,7 ms mỗi bước và chỉ lợi ~0,7 ms (`measurements/board_c.md` §13.8).
+  Lúc đứng yên `nhan_task` 52,6%, việc chấm chỉ còn ~39% nhân 0 (`measurements/board_c.md` §13.5).
 - Board C một micro: nhân 1 21% lúc đứng yên, thêm front ~36%, lúc loa phát có `aec` ~50%, dưới 80% của §5.6 🔬. Board B hai micro đã ~70%
   lúc nặng nhất nên giữ front ở nhân 0.
 - Vùng làm việc của front ghi rồi đọc lại PSRAM trong lúc nhân 0 chạy mạng, đúng kiểu ADR-0027 thấy lệch số. Lệnh console
