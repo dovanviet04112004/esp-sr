@@ -2183,12 +2183,15 @@ Board chưa có `wake` cắt đúng như vậy, nên quyết định của board
 ấy, cắt lùi về `window_s` như `svc_listen`; mỗi cửa sổ của `val_commands` còn quyết một lần trên các lệnh đã học trừ
 chính lệnh nó nói, thành một câu bộ lệnh không có mà gần bộ ấy, như "bật đèn" của `measurements/command.md` §12.27.
 Quét `δ₁` của `eval.reject_sweep`, `δ₂` của `quant.thresholds.margin_sweep` và `δ₃` của
-`quant.thresholds.syllable_sweep` (65 535 là không trần). Trong các bộ ba giữ cửa sổ `val` bị nhận thành một lệnh mà lời
-nó không nói đúng lệnh ấy dưới `quant.thresholds.false_accept`, và cửa sổ `val_commands` bị nhận khi bộ thiếu lệnh của nó
-dưới `quant.thresholds.out_of_set_accept`, lấy bộ nhận đúng nhiều nhất ở lệnh kém nhất trong các lệnh có từ
+`quant.thresholds.syllable_sweep` (65 535 là không trần). Nhận nhầm có hai nguồn, mỗi nguồn một trần riêng: cửa sổ `val`
+bị nhận thành một lệnh mà lời nó không nói đúng lệnh ấy, dưới `quant.thresholds.false_accept` của số cửa sổ `val`; và
+cửa sổ `val_commands` bị nhận thành một lệnh đã học khác, như "tắt quạt" thành "bật quạt", dưới
+`quant.thresholds.swap_accept` của số cửa sổ `val_commands` (chủ repo 19/12: bật thay vì tắt tệ hơn không nhận,
+`measurements/command.md` §27). Trong các bộ ba giữ cả hai trần ấy, và cửa sổ `val_commands` bị nhận khi bộ thiếu lệnh
+của nó dưới `quant.thresholds.out_of_set_accept`, lấy bộ nhận đúng nhiều nhất ở lệnh kém nhất trong các lệnh có từ
 `quant.thresholds.min_windows` cửa sổ (kho trích chỉ có vài mẩu của vài lệnh), rồi nhiều nhất trên mọi cửa sổ, rồi ít
-báo nhầm nhất. Không bộ nào giữ được cả hai thì lấy bộ ít câu ngoài bộ bị nhận nhất trong các bộ giữ được
-`false_accept`, không có thì bộ báo nhầm `val` ít nhất, và ghi là trượt. Bộ ba ấy đi theo model tới board (§6.3); Cửa 3
+lệnh thành lệnh khác nhất, rồi ít báo nhầm nhất. Không bộ nào giữ được cả ba thì lấy bộ ít câu ngoài bộ bị nhận nhất
+trong các bộ giữ được hai trần nhận nhầm, không có thì bộ ít nhận nhầm nhất cộng cả hai nguồn, và ghi là trượt. Bộ ba ấy đi theo model tới board (§6.3); Cửa 3
 sau int8 ở chính bộ ấy ghi cùng file, là số kết luận đạt hay trượt. Bảng của `ctc` ghi thêm lệnh điểm cao nhất của từng câu và quét `δ₁` để thấy đánh đổi; chấm
 float để đọc nhanh, số chọn model là số sau int8 (§1.3).
 
