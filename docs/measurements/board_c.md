@@ -1464,3 +1464,10 @@ cùng lần khởi động: các `WAKE` lệch nhau 0–0,32 s, nên đó là đ
   cửa sổ nhân 0 quá 100%, và phần dẫn 2 s của cửa sổ (`listen.yaml` `lead_s`) phải đuổi bù sau khi cửa sổ mở. Trong lượt, lời của người xung
   quanh cũng mở cửa sổ và việc dồn lại.
 - Từng phần của nhân 0 trên board C lúc có cửa sổ chưa đo 🔬.
+
+### 13.4 Firmware 0.1.37 trên board C
+
+OTA qua web lúc 09:30:10, chạy bản mới 09:30:43, tự xác nhận ở giây 31. Lần khởi động đầu gieo `command thresholds 100, 0, 70`, rồi
+`listening: after the wake at 800 permille, delta1 100, delta2 0, delta3 70` và `windows cut by the vad net`. Loa tắt suốt lúc nạp, rồi
+NVS về 100 và khởi động lại bằng console (khởi động không phát tiếng); nhịp tim sau đó: `volumePercent` 100, tải nhân 62% và 22%. Lời ghi
+chú dừng theo mạng chưa thu trên board 🔬.
