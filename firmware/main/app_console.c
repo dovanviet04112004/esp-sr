@@ -787,6 +787,7 @@ static void shares_end(shares_t *s, const char *what)
 #if CONFIG_APP_CAMERA_ENABLE
 #define FEED_BUFFER_BYTES 8192 // sb_feed, internal RAM, ~256 ms (KEHOACH 5.3)
 #define FEED_CHUNK_BYTES 2048
+#define FEED_MAX_BYTES (3 * 16000 * 2) // the clip's head, read from the card ahead of the feed
 #define FEED_SEND_WAIT_MS 1000
 #define FEED_LET_GO_MS 64 // three frames: thu_task reads the handle once a frame
 #define FEED_WAV_HEADER_BYTES 44
@@ -814,21 +815,18 @@ static bool feed_header_fits(const uint8_t *h, uint32_t *data_bytes)
            memcmp(h + 36, "data", 4) == 0;
 }
 
-static esp_err_t feed_file(const char *path, uint32_t data_bytes, StreamBufferHandle_t sb, uint8_t *chunk)
+static esp_err_t feed_clip(const uint8_t *clip, uint32_t bytes, StreamBufferHandle_t sb)
 {
     bool handed = false;
     esp_err_t err = ESP_OK;
-    for (uint32_t done = 0; err == ESP_OK && done < data_bytes;) {
-        const size_t want = data_bytes - done < FEED_CHUNK_BYTES ? data_bytes - done : FEED_CHUNK_BYTES;
-        size_t got = 0;
-        err = drv_sd_read(path, FEED_WAV_HEADER_BYTES + done, chunk, want, &got);
-        if (err == ESP_OK && got == 0) { break; }
-        if (err == ESP_OK && xStreamBufferSend(sb, chunk, got, pdMS_TO_TICKS(FEED_SEND_WAIT_MS)) != got) {
+    for (uint32_t done = 0; err == ESP_OK && done < bytes;) {
+        const size_t want = bytes - done < FEED_CHUNK_BYTES ? bytes - done : FEED_CHUNK_BYTES;
+        if (xStreamBufferSend(sb, clip + done, want, pdMS_TO_TICKS(FEED_SEND_WAIT_MS)) != want) {
             err = ESP_ERR_TIMEOUT;
         }
-        done += (uint32_t)got;
-        // Handed out once full, so the file starts without a gap.
-        if (!handed && (xStreamBufferSpacesAvailable(sb) < FEED_CHUNK_BYTES || done >= data_bytes)) {
+        done += (uint32_t)want;
+        // Handed out once full, so the clip starts without a gap.
+        if (!handed && (xStreamBufferSpacesAvailable(sb) < FEED_CHUNK_BYTES || done >= bytes)) {
             app_tasks_feed_from(sb);
             handed = true;
         }
@@ -842,8 +840,8 @@ static esp_err_t feed_file(const char *path, uint32_t data_bytes, StreamBufferHa
 static int feed_cmd(int argc, char **argv)
 {
     if (argc != 2) {
-        printf("feed <file>: a 16 kHz mono 16-bit WAV on the card into the microphones, nothing to the "
-               "speaker\n");
+        printf("feed <file>: the first 3 s of a 16 kHz mono 16-bit WAV on the card into the microphones, "
+               "nothing to the speaker\n");
         return 1;
     }
     uint8_t header[FEED_WAV_HEADER_BYTES];
@@ -853,30 +851,33 @@ static int feed_cmd(int argc, char **argv)
     if (err == ESP_OK && (got != sizeof(header) || !feed_header_fits(header, &data_bytes))) {
         err = ESP_ERR_INVALID_RESPONSE;
     }
+    const uint32_t bytes = data_bytes < FEED_MAX_BYTES ? data_bytes : FEED_MAX_BYTES;
     uint8_t *storage = heap_caps_malloc(FEED_BUFFER_BYTES + 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     StaticStreamBuffer_t *control = heap_caps_malloc(sizeof(StaticStreamBuffer_t), MALLOC_CAP_INTERNAL);
-    uint8_t *chunk = heap_caps_malloc(FEED_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
+    uint8_t *clip = heap_caps_malloc(bytes > 0 ? bytes : 1, MALLOC_CAP_SPIRAM);
     StreamBufferHandle_t sb = NULL;
-    if (err == ESP_OK && (storage == NULL || control == NULL || chunk == NULL)) { err = ESP_ERR_NO_MEM; }
+    if (err == ESP_OK && (storage == NULL || control == NULL || clip == NULL)) { err = ESP_ERR_NO_MEM; }
+    if (err == ESP_OK) { err = drv_sd_read(argv[1], FEED_WAV_HEADER_BYTES, clip, bytes, &got); }
+    if (err == ESP_OK && got != bytes) { err = ESP_ERR_INVALID_SIZE; }
     if (err == ESP_OK) { sb = xStreamBufferCreateStatic(FEED_BUFFER_BYTES, 1, storage, control); }
     const int64_t began_us = esp_timer_get_time();
     const UBaseType_t priority = uxTaskPriorityGet(NULL);
     vTaskPrioritySet(NULL, FEED_PRIORITY);
     shares_t shares;
     const bool sharing = shares_begin(&shares);
-    if (sb != NULL) { err = feed_file(argv[1], data_bytes, sb, chunk); }
+    if (sb != NULL) { err = feed_clip(clip, bytes, sb); }
     if (sharing) { shares_end(&shares, "feed"); }
     vTaskPrioritySet(NULL, priority);
     app_tasks_feed_from(NULL);
     vTaskDelay(pdMS_TO_TICKS(FEED_LET_GO_MS));
     if (sb != NULL) { vStreamBufferDelete(sb); }
     printf("feed %s: %u ms of audio in %lld ms, %u hops short: %s\n", argv[1],
-           (unsigned)(data_bytes / (FEED_RATE_HZ / 1000 * sizeof(int16_t))),
+           (unsigned)(bytes / (FEED_RATE_HZ / 1000 * sizeof(int16_t))),
            (long long)((esp_timer_get_time() - began_us) / 1000), (unsigned)app_tasks_feed_short(),
            esp_err_to_name(err));
     heap_caps_free(storage);
     heap_caps_free(control);
-    heap_caps_free(chunk);
+    heap_caps_free(clip);
     return err == ESP_OK ? 0 : 1;
 }
 
