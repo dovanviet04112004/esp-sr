@@ -341,8 +341,11 @@ static bool note_hop(const app_wiring_t *w, const dsp_afe_frame_t *frame, bool d
 {
 #if CONFIG_APP_CAMERA_ENABLE
     if (w->note == NULL || (xEventGroupGetBits(w->system) & APP_BIT_NOTE_ON) == 0) { return false; }
+    bool speech = frame->vad != 0;
+    // An enrolment's hop also goes to svc_listen_feed: the vad net never runs twice on a hop (ADR-0057).
+    if (!svc_listen_enrolling()) { (void)svc_listen_note_speech(frame->pcm, frame->seq, &speech); }
     s_note_hop->seq = frame->seq;
-    s_note_hop->flags = (uint8_t)((frame->vad != 0 ? APP_NOTE_VAD : 0) | (deaf ? APP_NOTE_DEAF : 0));
+    s_note_hop->flags = (uint8_t)((speech && !deaf ? APP_NOTE_VAD : 0) | (deaf ? APP_NOTE_DEAF : 0));
     memcpy(s_note_hop->pcm, frame->pcm, sizeof(s_note_hop->pcm));
     if (xStreamBufferSpacesAvailable(w->note) >= sizeof(*s_note_hop)) {
         (void)xStreamBufferSend(w->note, s_note_hop, sizeof(*s_note_hop), 0);

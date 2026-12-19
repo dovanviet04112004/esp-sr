@@ -155,6 +155,7 @@ static struct {
     bool net_speech;                    // the newest chunk's decision
     uint32_t net_hops;                  // hops in chunk, under CHUNK_HOPS
     uint32_t net_hold;                  // hops the net's flag still holds
+    uint32_t net_next_seq;              // the hop the net runs on next, feed or note
     window_t queue[WINDOWS_MAX];
     size_t head, count;
     int64_t work_us;
@@ -927,6 +928,20 @@ static esp_err_t net_flag(bool *speech)
     return err;
 }
 
+esp_err_t svc_listen_note_speech(const int16_t *pcm, uint32_t seq, bool *speech)
+{
+    if (!s.ready) { return ESP_ERR_INVALID_STATE; }
+    if (pcm == NULL || speech == NULL) { return ESP_ERR_INVALID_ARG; }
+    if (s.vad_engine != VAD_ENGINE_NET) { return ESP_ERR_NOT_SUPPORTED; }
+    if (seq != s.net_next_seq) { net_restart(); }
+    s.net_next_seq = seq + 1;
+    to_float(pcm, s.hop);
+    bool flag = false;
+    const esp_err_t err = net_flag(&flag);
+    if (err == ESP_OK) { *speech = flag; }
+    return err;
+}
+
 esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, bool deaf)
 {
     if (!s.ready) { return ESP_ERR_INVALID_STATE; }
@@ -949,6 +964,7 @@ esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, 
     }
     s.started = true;
     s.next_seq = seq + 1;
+    s.net_next_seq = seq + 1;
     const uint32_t rearm_gen = atomic_exchange(&s_rearm_gen, 0);
     if (rearm_gen != 0) { rearm(seq, rearm_gen); }
     const uint16_t wake_asked = atomic_exchange(&s_wake_asked, 0);
