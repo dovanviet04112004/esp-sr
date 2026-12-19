@@ -5573,9 +5573,10 @@ dùng chung, đo riêng như §5.1.
 Đo trực tiếp bằng lệnh console `top <giây>` của `main`: phần thời gian của từng task trên mỗi nhân trong chừng ấy giây, từ bộ đếm
 thời gian chạy của FreeRTOS, cùng nhân và ưu tiên của task. Đó là phép đo tải nhân của E14-T6 và E16-T82.
 
-Đo không cần người nói bằng lệnh console `feed <file>` của `main` (board có thẻ): console đọc dần một WAV 16 kHz, một kênh, 16 bit
-trên thẻ vào `sb_feed` (§5.3), và `thu_task` lấy mỗi khung một hop, chép vào các kênh micro thay tiếng micro, tới hết file; kênh tham
-chiếu loa giữ nguyên, không gì phát ra loa. Cả chuỗi chạy như với tiếng thật, nên log quyết định và `top` cho độ trễ và tải của sản
+Đo không cần người nói bằng lệnh console `feed <file>` của `main` (board có thẻ): console đọc trước tối đa 3 s đầu của một WAV 16 kHz,
+một kênh, 16 bit trên thẻ vào PSRAM, rồi chép dần vào `sb_feed` (§5.3), và `thu_task` lấy mỗi khung một hop, chép vào các kênh micro
+thay tiếng micro, tới hết đoạn; kênh tham chiếu loa giữ nguyên, không gì phát ra loa. Đọc thẻ trong lúc đưa tiếng thì console ăn ~18%
+nhân 0 và làm chậm chính thứ đang đo (`board_c.md` §13.9). Cả chuỗi chạy như với tiếng thật, nên log quyết định và `top` cho độ trễ và tải của sản
 phẩm. `thu_task` không chạm thẻ: nó nhận với timeout 0, thiếu thì điền 0 và đếm. Trong lúc ấy console lên ưu tiên 11, trên
 `nhan_task`: ở ưu tiên 2 nó đói đúng lúc việc chấm chạy ở 10, và tiếng đưa vào hụt hàng trăm hop (`board_c.md` §13.8). Nó chỉ đọc
 thẻ và chép vào `sb_feed`, vài ms mỗi 64 ms tiếng, rồi về 2.
