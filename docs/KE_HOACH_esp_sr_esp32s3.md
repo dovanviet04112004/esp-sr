@@ -2174,7 +2174,9 @@ OmniVoice đọc vài câu ở `synth.core.voices`; giọng nào ASR nghe đúng
 đoạn nào cũng có tiếng lạ ở đầu, giọng khác đọc lặp câu khi chậm. Mỗi câu được đọc bằng các giọng có sẵn còn lại và các giọng
 nhân bản từ người nói `train` như trên, ở các tốc độ của cấu hình, không chậm hơn 1,0. Bộ nghe kiểm là Zipformer 30M của dịch vụ
 `asr` (§10.8, chủ repo 19/12), chạy ngay trong môi trường `ml` như `punct-heard`; mẩu giữ khi ASR nghe đúng nguyên câu, cách viết
-của `lang_vi`, không thêm không bớt tiếng nào. Mẩu giữ vào `interim/command/synth_core/manifest.yaml`; split `ctc` lấy chúng vào
+của `lang_vi`, không thêm không bớt tiếng nào. Mỗi ô (câu, giọng, cách viết, tốc độ) cần một mẩu đạt (chủ repo 19/12: đủ số
+lượng ASR cho qua): ô trượt được đọc lại bằng seed kế tiếp, tới `synth.core.retries` lần, và ô vẫn trượt được kể tên khi xong.
+Mẩu giữ vào `interim/command/synth_core/manifest.yaml`; split `ctc` lấy chúng vào
 `train_synth.txt`, chạy qua đường mô phỏng board như mọi câu kho, không bao giờ vào `val`, `test`, `calib` (§1.3).
 
 **Thước** (Cửa 3), chung cho hai đường, ở `srpipe/tasks/command/eval.py`: mỗi lệnh **≥ 90%**, từ chối đúng **≥ 95%**,
