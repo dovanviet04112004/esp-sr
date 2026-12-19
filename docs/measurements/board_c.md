@@ -1517,3 +1517,25 @@ OTA 10:22:49, chạy bản mới sau 35 s, tự xác nhận ở giây 31. `cao_t
 `spec_bin_magnitude` chạy đúng 29 lệnh FPU của `__ieee754_sqrtf` trong libgcc: phần lõi dịch ra trùng từng dòng với `_sqrtf.o`,
 `make parity-host` qua mọi ca vàng. OTA 10:36:13, `front check 2000` sau đó: 2 000 bước so từng bit, lệch 0. `top 10` lúc đứng yên:
 `cao_task` 21,3% (0.1.39: 22,9%, tức bớt ~0,26 ms mỗi bước ở nhân 1), `nhan_task` 38,4% (38,6%), `IDLE0` 52,2%, `IDLE1` 57,1%.
+
+### 13.8 Độ trễ đo trên board bằng `feed`: firmware 0.1.41 và 0.1.42
+
+Lệnh console `feed` đưa ghi chú trên thẻ vào đường micro, loa 0. Lượt "bón phân" mở bằng `POST /devices/:id/activities/start`, rồi
+đưa liền năm ghi chú tối 18/12 (`IMG/B530/000004`, `000009`, `000011`, `IMG/B525/000001`, `000002`, 38,7 s), tức người nói liên tục.
+
+- 0.1.41, console ở ưu tiên 2: tiếng đưa vào hụt 181, 452 và 144 hop vì console đói lúc việc chấm chạy ở 10; số đo méo, bỏ.
+- 0.1.42, console ở ưu tiên 11: hụt 0–4 hop mỗi file. Sáu cửa sổ, đều `REJECT`:
+
+| Cửa sổ, bước | Bước | Việc của cửa sổ | Quyết định sau câu chốt |
+|---|---|---|---|
+| 3344..3534 | 190 | 2 108 ms | **4 227 ms** |
+| 3535..3614 | 79 | 881 ms | 6 189 ms |
+| 3718..3914 | 196 | 2 198 ms | 7 571 ms |
+| 4202..4424 | 222 | 2 387 ms | 6 668 ms |
+| 4698..4842 | 144 | 1 726 ms | 5 165 ms |
+| 5096..5246 | 150 | 1 683 ms | 3 759 ms |
+
+- Một cửa sổ một lúc, nên khi lời liền nhau các cửa sổ xếp hàng và độ trễ dồn lại. Cửa sổ đầu không chờ ai mà vẫn 4,2 s sau câu chốt.
+- Từ lúc cửa sổ đầu mở tới quyết định là 5,7 s, trong đó các lượt `svc_listen_work` chỉ 2,1 s: phần còn lại `nhan_task` làm việc mỗi
+  bước, hay chờ front ở nhân 1. Front ở nhân 1 tốn 3,7 ms mỗi bước và `nhan_task` đợi nó mỗi bước, nên việc chấm, cùng task, không
+  dùng được lúc đợi ấy; lợi thật chỉ ~0,7 ms mỗi bước thay ~2,4 ms 🔬.
