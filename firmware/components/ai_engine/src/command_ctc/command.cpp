@@ -7,6 +7,7 @@
 #include "core/model_image.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "gen_listen.h"
 #include "sdkconfig.h"
 #include "storage_format.h"
@@ -33,6 +34,8 @@ struct Window {
     size_t features, chunk_hops, chunk_frames, classes, hops_max, frames_max, per_frames;
     size_t hops, pending, frames, scored;
     uint16_t reject, margin, syllable;
+    int64_t net_us, frames_us; // the window's net runs and frame scoring, for its log line
+    uint32_t net_runs;
 };
 
 ai::EspdlNet s_net;
@@ -46,7 +49,10 @@ int8_t on_grid(float x, float inverse_step)
 
 esp_err_t run_chunk()
 {
+    const int64_t began_us = esp_timer_get_time();
     const esp_err_t err = s_net.step();
+    s.net_us += esp_timer_get_time() - began_us;
+    s.net_runs++;
     if (err != ESP_OK) { return err; }
     float *frames = s.log_probs + s.frames * s.classes;
     s.frames += s.chunk_frames;
@@ -73,6 +79,15 @@ void put_hop(size_t h, const int8_t *hop)
 // The forward passes over the window's frames not yet scored, up to frames; off for the window on an error.
 void score_to(size_t frames)
 {
+    const int64_t began_us = esp_timer_get_time();
+    // Timed for the window's log line only.
+    const struct Timed {
+        int64_t from;
+        ~Timed()
+        {
+            s.frames_us += esp_timer_get_time() - from;
+        }
+    } timed{began_us};
     if (s.streaming && frames > s.scored) {
         const float *from = s.log_probs + s.scored * s.classes;
         s.streaming = ai_engine_command_ctc_frames(from, frames - s.scored, s.work) == ESP_OK;
@@ -180,6 +195,9 @@ esp_err_t ai_engine_command_begin(void)
     s.pending = 0;
     s.frames = 0;
     s.scored = 0;
+    s.net_us = 0;
+    s.frames_us = 0;
+    s.net_runs = 0;
     ai_engine_command_ctc_begin(s.work);
     s.streaming = true;
     s.open = true;
@@ -228,12 +246,17 @@ esp_err_t ai_engine_command_score(const ai_engine_lexicon_t *lexicon, ai_engine_
         return ESP_OK;
     }
     score_to(frames);
-    if (s.streaming && ai_engine_command_ctc_prepared_for(lexicon, s.work)) {
-        return ai_engine_command_ctc_finish(lexicon, s.per_frames, s.reject, s.margin, s.syllable, s.work,
-                                            nullptr, out);
-    }
-    return ai_engine_command_ctc_decide(s.log_probs, s.classes, frames, s.frames_max, lexicon, s.per_frames,
-                                        s.reject, s.margin, s.syllable, s.work, nullptr, out);
+    const int64_t finish_from_us = esp_timer_get_time();
+    const esp_err_t err = s.streaming && ai_engine_command_ctc_prepared_for(lexicon, s.work)
+                              ? ai_engine_command_ctc_finish(lexicon, s.per_frames, s.reject, s.margin,
+                                                             s.syllable, s.work, nullptr, out)
+                              : ai_engine_command_ctc_decide(s.log_probs, s.classes, frames, s.frames_max,
+                                                             lexicon, s.per_frames, s.reject, s.margin,
+                                                             s.syllable, s.work, nullptr, out);
+    ESP_LOGI(TAG, "window of %u hops: %u net runs in %lld ms, frame scoring %lld ms, finish %lld ms",
+             (unsigned)s.hops, (unsigned)s.net_runs, (long long)(s.net_us / 1000),
+             (long long)(s.frames_us / 1000), (long long)((esp_timer_get_time() - finish_from_us) / 1000));
+    return err;
 }
 
 esp_err_t ai_engine_command_abort(void)
