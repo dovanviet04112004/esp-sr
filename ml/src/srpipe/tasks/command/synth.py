@@ -1,9 +1,9 @@
-"""Command clips from the desktop TTS engines for both command tracks (E11-T7, KEHOACH 1.2, 3.12), heard back.
+"""Command clips from the desktop TTS engines for both command tracks (E11-T7, E16-T83, KEHOACH 1.2, 3.12), heard back.
 
-positives reads every learned command of contracts/commands/default_vi.json, never an unseen one; negatives reads
-its corpus near misses and tone changes, the hand-picked phrases and every shorter run of its words said alone, with
-every command as each clip's rival; pilot does a few of both; select keeps what the checker's margins allow.
-Run: python -m srpipe.tasks.command.synth {pilot,positives,negatives,select}
+positives reads every learned command, never an unseen one; negatives its near misses, tone changes, hand-picked
+phrases and shorter runs, every command each clip's rival; pilot a few of both; select keeps what the margins allow;
+voices screens OmniVoice's presets and core reads the ctc split's core phrases, kept when the asr service's 30M hears
+them exactly. Run: python -m srpipe.tasks.command.synth {pilot,positives,negatives,select,voices,core}
 """
 
 from __future__ import annotations
@@ -22,11 +22,18 @@ from srpipe.core.config import data_paths, load_yaml
 from srpipe.generated import lang_vi
 from srpipe.lang import g2p
 from srpipe.lang.normalize import LangError
-from srpipe.tasks.command import CONFIG, learned
+from srpipe.tasks.command import COMMANDS, CONFIG, JOURNAL, learned
 from srpipe.tts import CONFIG as TTS_CONFIG
 from srpipe.tts import clips, engines
 
-SETS = {"pilot": "synth_pilot", "positives": "synth_pos", "negatives": "synth_neg"}
+SETS = {
+    "pilot": "synth_pilot",
+    "positives": "synth_pos",
+    "negatives": "synth_neg",
+    "voices": "synth_voices",
+    "core": "synth_core",
+}
+CORE_ENGINE = "omnivoice"  # passed by the owner for wake and in the core pilot
 SETS_KEPT = ("positives", "negatives")
 HELD_ROLES = ("val", "test")
 KINDS = ("near", "opening", "tone", "half", "phrase")
@@ -272,6 +279,104 @@ def references(cfg: dict, paths: dict, interim: Path) -> list[clips.Reference]:
     )
 
 
+def core_phrases(cfg: dict) -> list[str]:
+    """The texts the core step reads, each once: every learned command, every word of the journal's entries, then the
+    works of synth.core; none that says an unseen command (KEHOACH 1.3)."""
+    words = yaml.safe_load(JOURNAL.read_text(encoding="utf-8"))["words"]
+    commands = json.loads(COMMANDS.read_text(encoding="utf-8"))["commands"]
+    unseen = [corpus.words(c["text"]) for c in commands if c["id"] in set(cfg["unseen"])]
+    texts = [c["text"] for c in learned(cfg)]
+    texts += [said for word in words.values() for said in word["say"]]
+    texts = list(dict.fromkeys(texts + cfg["synth"]["core"]["works"]))
+    return [t for t in texts if not any(corpus.says(corpus.words(t), phrase) for phrase in unseen)]
+
+
+def voice_requests(spec: dict, presets: list[dict], out: Path) -> list[dict]:
+    """Every preset of the core engine reading each screening text of spec at its speed, seed 0."""
+    folder = out / CORE_ENGINE
+    return [
+        clips.preset_request(k, voice, n, text, 0, folder, spec["speed"])
+        for k, voice in enumerate(presets)
+        for n, text in enumerate(spec["texts"])
+    ]
+
+
+def kept_voices(rows: list[dict], presets: list[dict], keep_share: float) -> list[str]:
+    """The labels of the presets the checker heard as exactly their text in at least keep_share of their clips."""
+    heard: dict[str, list[bool]] = defaultdict(list)
+    for r in rows:
+        heard[r["speaker"]].append(r["passed"])
+    return [
+        p["label"]
+        for p in presets
+        if heard[p["label"]] and sum(heard[p["label"]]) >= keep_share * len(heard[p["label"]])
+    ]
+
+
+def core_requests(
+    cfg: dict, texts: list[str], presets: list[tuple[int, dict]], refs: list[clips.Reference], out: Path
+) -> list[dict]:
+    """Each text in each core form, by every kept preset, given with its index among all presets, over the preset seeds
+    and by every clone over the clone seeds, at each core speed; every clip must say its text."""
+    spec, templates = cfg["synth"]["core"], cfg["synth"]["forms"]
+    folder, reqs = out / CORE_ENGINE, []
+    for t, text in enumerate(texts):
+        for f in spec["forms"]:
+            said = forms(text, templates)[f]
+            if clips.spelled(said) != clips.spelled(text):
+                raise ValueError(f"form {said!r} does not spell the phrase {text!r}")
+            n = t * len(templates) + f
+            asked = []
+            for seed in spec["preset_seeds"]:
+                for k, voice in presets:
+                    asked += [clips.preset_request(k, voice, n, said, seed, folder, v) for v in spec["speeds"]]
+            for seed in spec["clone_seeds"]:
+                for ref in refs:
+                    asked += [clips.clone_request(CORE_ENGINE, ref, n, said, seed, v, folder) for v in spec["speeds"]]
+            reqs += [r | {"say": text} for r in asked]
+    return reqs
+
+
+def kept_once(rows: list[dict]) -> list[dict]:
+    """Each row kept when the checker heard its phrase and no kept row before it has the same bytes."""
+    seen: set[str] = set()
+    out = []
+    for r in rows:
+        kept = r["passed"] and r["sha256"] not in seen
+        seen |= {r["sha256"]} if kept else set()
+        out.append(r | {"kept": kept})
+    return out
+
+
+def core_step(which: str, cfg: dict, tts: dict, paths: dict, interim: Path, cache: Path) -> int:
+    """voices or core: the requests of the step, made, heard by the asr service and written to its manifest."""
+    spec, out = cfg["synth"]["core"], interim / SETS[which]
+    presets = engines.presets(CORE_ENGINE, tts, cache)
+    refs: list[clips.Reference] = []
+    if which == "voices":
+        requests = voice_requests(spec["voices"], presets, out)
+    else:
+        screened = yaml.safe_load((interim / SETS["voices"] / "manifest.yaml").read_text(encoding="utf-8"))
+        chosen = [(k, p) for k, p in enumerate(presets) if p["label"] in set(screened["kept_voices"])]
+        refs = references(cfg, paths, interim)
+        refs = refs[:: max(1, len(refs) // spec["clones"])][: spec["clones"]]
+        requests = core_requests(cfg, core_phrases(cfg), chosen, refs, out)
+    timings: dict[str, dict] = {}
+    rows = clips.render({CORE_ENGINE: requests}, tts, out / "work", cache, timings, service=True)
+    wav_of = {r["id"]: r["out"] for r in requests}
+    rows = measure([r | {"wav": wav_of[r["id"]]} for r in rows], cfg["synth"]["quality"])
+    body = {"synth": cfg["synth"], "tts": tts, "timings": timings, "references": [str(r.wav) for r in refs]}
+    if which == "voices":
+        body["kept_voices"] = kept_voices(rows, presets, spec["voices"]["keep_share"])
+        print(f"{len(body['kept_voices'])} of {len(presets)} presets kept: {', '.join(body['kept_voices'])}")
+    else:
+        rows = kept_once(rows)
+    clips.write_manifest(out, body | {"clips": rows})
+    print(json.dumps(timings, indent=1))
+    print("\n".join(table(rows, lambda r: (r["speaker"],) if which == "voices" else (r["say"],))))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("set", choices=[*SETS, "select"])
@@ -283,6 +388,8 @@ def main(argv: list[str] | None = None) -> int:
     if which == "select":
         print(f"margin threshold {select(cfg, interim):.3f}")
         return 0
+    if which in ("voices", "core"):
+        return core_step(which, cfg, tts, paths, interim, cache)
     out = interim / SETS[which]
     commands = learned(cfg)
     refs = references(cfg, paths, interim)

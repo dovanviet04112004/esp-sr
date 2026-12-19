@@ -63,6 +63,50 @@ def test_an_unseen_id_missing_from_the_command_set_is_refused() -> None:
         learned(cfg)
 
 
+def test_the_core_phrases_hold_each_command_journal_word_and_work_once_and_no_unseen_one() -> None:
+    cfg = load_yaml(CONFIG)
+    texts = synth.core_phrases(cfg)
+    assert len(texts) == len(set(texts))
+    assert texts[: len(learned(cfg))] == [c["text"] for c in learned(cfg)]
+    assert {"chụp ảnh", "chụp đi", "chụp lại", "bỏ qua", "dừng lại", "tắt quạt", "gom bao bì"} <= set(texts)
+    cfg["unseen"] = ["chup_anh"]
+    held = synth.core_phrases(cfg)
+    assert "chụp ảnh" not in held and "chụp đi" in held
+
+
+def test_core_requests_read_each_phrase_in_each_form_by_the_kept_presets_and_clones(tmp_path: Path) -> None:
+    cfg = load_yaml(CONFIG)
+    spec, texts = cfg["synth"]["core"], ["chụp ảnh", "bỏ qua"]
+    reqs = synth.core_requests(cfg, texts, [(3, PRESETS[0]), (7, PRESETS[1])], refs(tmp_path), tmp_path)
+    voices = 2 * len(spec["preset_seeds"]) + 3 * len(spec["clone_seeds"])
+    assert len(reqs) == len(texts) * len(spec["forms"]) * voices * len(spec["speeds"])
+    assert len({r["id"] for r in reqs}) == len({r["out"] for r in reqs}) == len(reqs)
+    assert {r["say"] for r in reqs} == set(texts)
+    assert all(clips.spelled(r["text"]) == clips.spelled(r["say"]) for r in reqs)
+    assert {r["id"].split("_")[1] for r in reqs if r["id"].startswith("preset")} == {"03", "07"}
+    assert min(r["speed"] for r in reqs) >= 1.0
+
+
+def test_a_core_form_that_does_not_spell_its_phrase_is_refused(tmp_path: Path) -> None:
+    cfg = load_yaml(CONFIG)
+    cfg["synth"]["forms"] = ["{text}", "{text} nhé"]
+    with pytest.raises(ValueError, match="does not spell the phrase"):
+        synth.core_requests(cfg, ["bỏ qua"], [(0, PRESETS[0])], [], tmp_path)
+
+
+def test_a_preset_is_kept_only_when_the_checker_hears_enough_of_its_clips() -> None:
+    rows = [{"speaker": "Một", "passed": p} for p in (True, True, True, False)]
+    rows += [{"speaker": "Hai", "passed": p} for p in (True, False, False, False)]
+    assert synth.kept_voices(rows, PRESETS, 0.75) == ["Một"]
+    assert synth.kept_voices(rows, PRESETS, 0.8) == []
+
+
+def test_a_core_clip_is_kept_once_and_only_when_heard_as_its_phrase() -> None:
+    rows = [{"passed": True, "sha256": "x"}, {"passed": True, "sha256": "x"}, {"passed": False, "sha256": "y"}]
+    rows.append({"passed": True, "sha256": "z"})
+    assert [r["kept"] for r in synth.kept_once(rows)] == [True, False, False, True]
+
+
 def test_clones_come_only_from_speakers_the_split_keeps_in_train(tmp_path: Path) -> None:
     for speaker in ("VIVOSSPK01", "VIVOSSPK02", "VIVOSSPK03", "VIVOSSPK04"):
         (tmp_path / "vivos" / "waves" / speaker).mkdir(parents=True)

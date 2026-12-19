@@ -11,7 +11,7 @@ synth:                             # E11-T7 for both tracks: python -m srpipe.ta
     vivos: speech/vivos/train      # under raw/: every such speaker's first clip inside ref_seconds
     parquet:                       # corpora the command split gives to train whole
       files: data/train-*.parquet  # under raw/speech/<corpus>/
-      counts: {fpt_open: 80, vlsp: 80, bud500: 150}
+      counts: {fpt_open: 80, vlsp: 80}   # bud500 left raw/ on 06/10
   quality: {frame_s: 0.01, below_peak_db: 40.0}   # clips.edges: lead and tail quieter than this under the peak
   pilot:                           # a few commands, voices and near misses to hear before the overnight run
     commands: [bat_den, tang_am_luong, dung_lai]
@@ -25,6 +25,17 @@ synth:                             # E11-T7 for both tracks: python -m srpipe.ta
   positives:                       # every learned command in these forms (indices into forms)
     vieneu: {forms: [0, 1], preset_seeds: [0, 1, 2], clone_seeds: [0]}
     f5: {forms: [0], seeds: [0], speeds: [0.9, 1.1]}
+  core:                            # E16-T83: the core phrases for the ctc split, OmniVoice heard by the asr service's 30M (KEHOACH 3.12)
+    works: [bón phân, thu hoạch, phun thuốc, tưới nước, vệ sinh, gom bao bì, chọn giống, việc khác]   # the Việc page's works, owner 19/12
+    voices:                        # make command-synth-voices: each preset reads these at speed, one take
+      texts: [chụp ảnh, bỏ qua, thu hoạch, bật quạt, gom bao bì]
+      speed: 1.1
+      keep_share: 0.8              # of a preset's clips heard as exactly their text; the pilot's voice 2 had none
+    forms: [0, 1]                  # indices into forms
+    speeds: [1.0, 1.15]            # never slower: OmniVoice looped short phrases at 0.9 in the pilot of 19/12
+    preset_seeds: [0]
+    clone_seeds: [0]
+    clones: 40                     # clone voices spread over the references of the train speakers
   negatives:                       # never a whole command; every command is each clip's rival
     misses: 1                      # corpus phrases this many syllable components from a command
     neighbours: 10                 # the commonest such phrases per command

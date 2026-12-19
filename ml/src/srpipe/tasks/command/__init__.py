@@ -6,6 +6,7 @@ from srpipe.core.config import CONFIGS, ML_ROOT
 
 CONFIG = CONFIGS / "models" / "command.yaml"
 COMMANDS = ML_ROOT.parent / "contracts" / "commands" / "default_vi.json"
+JOURNAL = ML_ROOT.parent / "contracts" / "journal.yaml"
 
 
 def learned(cfg: dict) -> list[dict]:

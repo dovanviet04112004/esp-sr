@@ -451,7 +451,7 @@ wake-synth: screen ## Synthesise the wake positives and near misses, keep what t
 
 ##@ Command: synthesis
 
-.PHONY: command-synth-pilot command-synth command-synth-make
+.PHONY: command-synth-pilot command-synth command-synth-make command-synth-voices command-synth-core
 command-synth-pilot: screen ## Synthesise a few command clips and near misses to hear before the overnight run (E11-T7)
 	$(ML) python -m srpipe.tasks.command.synth pilot
 
@@ -462,6 +462,13 @@ command-synth: screen ## Synthesise the command clips, near misses and halves, k
 command-synth-make: screen ## Make the command clips and near misses without the checker; command-synth hears them later
 	$(ML) python -m srpipe.tasks.command.synth positives --make-only \
 	  && uv run python -m srpipe.tasks.command.synth negatives --make-only
+
+# The asr service's sherpa-onnx beside the ml environment, as punct-heard runs it (KEHOACH 3.12).
+command-synth-voices: screen ## Screen OmniVoice's presets on a few core phrases, heard by the asr service's 30M (E16-T83)
+	$(ML) --with "$$(grep -oP '^  runtime: \K\S+' configs/common/tts.yaml)" python -m srpipe.tasks.command.synth voices
+
+command-synth-core: screen ## Read the core phrases in the kept presets and clone voices; keep what the 30M hears exactly (E16-T83)
+	$(ML) --with "$$(grep -oP '^  runtime: \K\S+' configs/common/tts.yaml)" python -m srpipe.tasks.command.synth core
 
 ##@ Command: kws track (E11-T17)
 
