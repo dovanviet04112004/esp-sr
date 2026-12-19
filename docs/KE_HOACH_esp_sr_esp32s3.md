@@ -243,7 +243,7 @@ máy khác: đáp ứng của micro là một phần của miền dữ liệu.
 | Mỗi con số trên tập thu qua board ghi kèm **số người nói và số phòng** | Tập thử chỉ có vài người; con số không kèm cỡ mẫu trông chắc hơn thực tế |
 | Âm bản để đo báo nhầm của `wake`: **≥ 24 giờ**, không trùng nguồn học — phần kho công khai giữ riêng, qua đường mô phỏng board, cộng nền phòng thu qua board | Đo "≤ 1 lần mỗi giờ" trên một giờ âm bản là không đo gì cả |
 | Split, giọng mẫu TTS và nhiễu để trộn chỉ lấy mẩu đã qua sàng lọc (§1.2) | Mẩu câm hay lệch lời dạy sai, và nằm trong tập thử thì chấm sai |
-| Lệnh giữ làm **lệnh chưa học** (E11-T13, cấu hình ở `configs/models/command.yaml`) không có trong tập học của `command`: mẩu nào có lời chứa nó thì bỏ khỏi `train`, `val`, `calib`, và TTS không đọc nó | Phép thử "thêm lệnh không cần học lại" chỉ đo được khi mô hình chưa từng nghe lệnh ấy |
+| Lệnh ghi ở `unseen` của `configs/models/command.yaml` là **lệnh chưa học** (E11-T13): mẩu nào có lời chứa nó thì bỏ khỏi `train`, `val`, `calib`, và TTS không đọc nó. Danh sách nay trống: "chụp ảnh", lệnh giữ ra từ E11-T13, vào học từ 19/12 vì nó là lệnh cốt lõi của nhật ký (chủ repo) | Phép thử "thêm lệnh không cần học lại" chỉ đo được trên lệnh mô hình chưa từng nghe; lệnh sản phẩm dùng hằng ngày thì cần học |
 | Âm bản của `wake` không có mẩu nào lời chứa từ đánh thức | Một câu nói từ đánh thức gắn nhãn âm dạy mô hình bỏ qua chính nó, và nằm trong tập thử thì tính thành báo nhầm |
 | Tập thử không lấy từ kho đã làm giọng mẫu cho TTS của cùng nhánh | Kho không có mã người nói thì không tách được người; giọng đã nhân bản vào tập học sẽ có mặt ở cả hai phía |
 | Tiếng tổng hợp không vào tập thử | Nó đúng miền của TTS, không đúng miền của người thật |
@@ -1835,7 +1835,8 @@ nghe khung thật kém hơn (`measurements/command.md` §8). Tập học là **m
 không trần giờ (từ split `command/v3`), cắt thành mẫu như board cắt cửa sổ (§1.2), cộng các phiên thu qua board mà `split.board` giao cho `train` (§1.3): câu cắt như Cửa 3 qua
 đúng chuỗi của board, chỉ cửa sổ chứa đúng một câu mà chuỗi chạy riêng phiên ấy từ đầu tìm thấy, không chung câu ấy
 với cửa sổ khác, cả hai dài trong `split.board.min_s`–`max_s`, đặt tên theo câu ấy (cửa sổ thừa, tách đôi hay gộp câu của chuỗi chạy liền không vào học, §3.12), nhãn là lời nhắc của phiên, trừ các lượt `split.board.noise` ghi là tiếng động (`measurements/command.md` §11), mỗi shard của chúng có mặt `split.board.repeat` lần trong thứ tự shard, để vài trăm câu ấy
-vẫn vào lô giữa hàng trăm nghìn câu mô phỏng. Đặc trưng float16 của nó lớn hơn RAM máy học, nên bộ nạp giữ một vòng đệm cỡ
+vẫn vào lô giữa hàng trăm nghìn câu mô phỏng; cộng mẩu TTS của các câu cốt lõi (`train_synth.txt`, dưới đây) từ split
+`command/v10`. Đặc trưng float16 của nó lớn hơn RAM máy học, nên bộ nạp giữ một vòng đệm cỡ
 `train.pool_gb`: mỗi `train.rotate_steps` bước nạp thêm một shard, đè lên shard cũ nhất. Thứ tự shard rút lại mỗi lượt
 bằng seed. Trung bình và độ lệch vẫn tính trên cả tập học, và lượt học tiếp tục dựng lại đúng vòng đệm của bước dừng.
 Lô `train.batch` câu rút trong một nhóm độ dài: câu của vòng đệm xếp theo số bước, chia `train.length_groups` nhóm bằng
@@ -2153,14 +2154,25 @@ sách. Cỡ, cửa sổ và lịch học ở `configs/models/command_kws.yaml`.
 
 **Tiếng tổng hợp của lệnh** (E11-T7, `tasks/command/synth.py`, mục `synth` của `configs/models/command.yaml`) đi đúng
 đường của `wake` (§3.11): cùng hai bộ TTS, cùng bộ nghe kiểm PhoWhisper, bốn bước `pilot`, `positives`, `negatives`,
-`select` vào `interim/command/synth_{pilot,pos,neg}/manifest.yaml`. Dương là mọi lệnh của `default_vi.json` trừ lệnh chưa
-học: "chụp ảnh" không bao giờ được đọc, để nó vẫn chưa ai nghe khi đo E11-T13 (§1.3). Âm bản gồm cụm của kho cách một
+`select` vào `interim/command/synth_{pilot,pos,neg}/manifest.yaml`. Dương là mọi lệnh của `default_vi.json` trừ lệnh của
+`unseen` (§1.3). Âm bản gồm cụm của kho cách một
 lệnh một thành phần âm tiết, mọi cách đổi thanh một âm tiết của lệnh, danh sách tay ở cấu hình, và mọi cụm từ liền nhau
 ngắn hơn một lệnh nói riêng; không cụm nào đọc trùng một lệnh ở bất kỳ vùng nào của `lang_vi`: hỏi với ngã, "-n" với
 "-ng", "-t" với "-c" nhập ở Trung và Nam, nên "mỡ cửa" không là âm bản, kẻo mạng học từ chối người
 Nam nói "mở cửa". Mọi lệnh là đối thủ của từng âm bản. Ngưỡng độ chênh đặt trên âm bản như `wake`, để chỉ một tỉ lệ
 cấu hình lọt thành dương. Giọng nhân bản chỉ lấy từ người nói mà split `command` giao cho `train`, nên giọng của một người
-`val` hay `test` không tới được tập học qua TTS (§1.3).
+`val` hay `test` không tới được tập học qua TTS (§1.3). Các bộ ấy là dữ liệu của đường `kws`.
+
+**Tiếng tổng hợp của các câu cốt lõi cho mạng `ctc`** (chủ repo 19/12, E16-T83): bước `core` của `tasks/command/synth.py`
+đọc mọi lệnh đã học của `default_vi.json`, mọi câu `words` của `contracts/journal.yaml` và các câu gọi việc ở `synth.core.works`
+(tên việc của trang Việc, hai âm tiết trở lên như câu chụp), bằng OmniVoice, bộ chủ repo nghe đạt ở `wake` (31/10) và ở bản thử
+19/12. VieNeu và F5 không dùng: tiếng của chúng hỏng `wake` trên board (03/10). Bước `voices` cho từng giọng có sẵn của
+OmniVoice đọc vài câu ở `synth.core.voices`; giọng nào ASR nghe đúng nguyên câu dưới `keep_share` thì bỏ: ở bản thử, một giọng
+đoạn nào cũng có tiếng lạ ở đầu, giọng khác đọc lặp câu khi chậm. Mỗi câu được đọc bằng các giọng có sẵn còn lại và các giọng
+nhân bản từ người nói `train` như trên, ở các tốc độ của cấu hình, không chậm hơn 1,0. Bộ nghe kiểm là Zipformer 30M của dịch vụ
+`asr` (§10.8, chủ repo 19/12), chạy ngay trong môi trường `ml` như `punct-heard`; mẩu giữ khi ASR nghe đúng nguyên câu, cách viết
+của `lang_vi`, không thêm không bớt tiếng nào. Mẩu giữ vào `interim/command/synth_core/manifest.yaml`; split `ctc` lấy chúng vào
+`train_synth.txt`, chạy qua đường mô phỏng board như mọi câu kho, không bao giờ vào `val`, `test`, `calib` (§1.3).
 
 **Thước** (Cửa 3), chung cho hai đường, ở `srpipe/tasks/command/eval.py`: mỗi lệnh **≥ 90%**, từ chối đúng **≥ 95%**,
 trên các phiên thu qua board mà split giao cho `test`, tách theo người nói và phòng; phiên `train` của người dùng thật
