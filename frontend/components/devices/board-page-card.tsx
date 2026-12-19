@@ -14,8 +14,10 @@ import { DEVICE_KEYS, type DeviceDetail } from "@/lib/socket";
 
 interface WebPin {
   pin: string;
-  sent: boolean;
 }
+
+// The recovery app reports this ahead of its version and takes no settings (KEHOACH 7.6).
+const RECOVERY_FW = "recovery-";
 
 /** Trang của board: where its own page answers and the password of its settings, which exists only while the board has an
  *  owner, for staff and the owner (KEHOACH 10.7). */
@@ -27,7 +29,7 @@ export function BoardPageCard({ device }: { device: DeviceDetail }) {
     mutationFn: () => api<WebPin>(`/devices/${device.deviceId}/web-pin`, { method: "POST" }),
     onSuccess: (done) => {
       void cache.invalidateQueries({ queryKey: DEVICE_KEYS.one(device.deviceId) });
-      notify.done(done.sent ? t("pinSent", { pin: done.pin }) : t("pinWaiting", { pin: done.pin }));
+      notify.done(t("pinSent", { pin: done.pin }));
     },
     onError: notify.failed,
   });
@@ -35,6 +37,8 @@ export function BoardPageCard({ device }: { device: DeviceDetail }) {
   const staff = user?.role !== "USER";
   const address = device.ip && device.online ? `http://${device.ip}/` : null;
   const owned = device.owner !== null;
+  // A new password needs the board to confirm it, so only a board online on its own firmware takes one (KEHOACH 10.7).
+  const confirms = device.online && !(device.fwVersion ?? "").startsWith(RECOVERY_FW);
   return (
     <AsideCard title={t("pageTitle")}>
       <div className="flex flex-col gap-3">
@@ -67,9 +71,19 @@ export function BoardPageCard({ device }: { device: DeviceDetail }) {
           <p className="m-0 text-sm text-kumo-subtle">{t("pageOffline")}</p>
         )}
         {owned ? (
-          <Button variant="secondary" icon={ArrowsClockwiseIcon} className="w-full justify-start" loading={renew.isPending} onClick={() => renew.mutate()}>
-            {t("pinRenew")}
-          </Button>
+          <>
+            <Button
+              variant="secondary"
+              icon={ArrowsClockwiseIcon}
+              className="w-full justify-start"
+              loading={renew.isPending}
+              disabled={!confirms}
+              onClick={() => renew.mutate()}
+            >
+              {t("pinRenew")}
+            </Button>
+            {confirms ? null : <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("pinRenewOffline")}</p>}
+          </>
         ) : null}
       </div>
     </AsideCard>
