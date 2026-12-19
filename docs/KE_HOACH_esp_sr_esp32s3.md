@@ -5029,7 +5029,8 @@ backend/
     │   │                             #   nhãn tiếng Việt của lớp, bảng DetectLabel (§10.9)
     │   ├── jobs/                     # ★ bảng job và chuỗi học cho worker: tạo, huỷ, nhật ký, tiến độ; chuỗi: giá trị
     │   │                             #   chờ, chạy lại từ bước hỏng (§10.9)
-    │   ├── releases/                 # bản phát hành máy gửi (kiểm ảnh, nguồn, nối chuỗi học), đọc; rollout, down/ota
+    │   ├── releases/                 # bản phát hành máy gửi (kiểm ảnh, nguồn, nối chuỗi học), đọc; rollout, down/ota;
+    │   │                             #   vision-switch.service.ts: đổi model thị giác cùng luật vật (§10.10)
     │   ├── notifications/            # ★ hệ thông báo (§10.11): notice-kinds.ts bảng tra loại; tin và việc, người
     │   │                             #   nhận, xét heartbeat, sensors, status; lượt quét notify; đánh dấu, lựa chọn, giữ;
     │   │                             #   push.service.ts: máy nhận đẩy, gửi qua hàng notify, gom, thân tin không tên
@@ -5129,6 +5130,7 @@ frontend/
 │   ├── datasets/shared.tsx           # kiểu, nhãn vai, số bản thu, người nói và giờ của từng vai (§10.9)
 │   ├── datasets/dataset-record.tsx   # một phiên bản dữ liệu: ở trang riêng và ở hộp mở tại chỗ (§10.9, §10.12)
 │   ├── releases/rollout.tsx          # thẻ Bản mới nhất, nhãn cập nhật của dòng board, thẻ Cập nhật của một board
+│   ├── releases/vision-switch.tsx    # hộp Sửa việc rồi đổi, dòng Đổi model của một board (§10.10)
 │   ├── releases/release-record.tsx   # một bản phát hành: ở trang riêng và ở hộp mở tại chỗ (§10.10, §10.12)
 │   ├── jobs/{log-stream.tsx, progress.tsx, workers.tsx, ladder.tsx}   # nhật ký; trạng thái, thời gian; máy; bảng hàng int8
 │   ├── jobs/{job-record.tsx, training-run.tsx}   # một job, một lượt huấn luyện: ở trang riêng và ở hộp mở tại chỗ (§10.12)
