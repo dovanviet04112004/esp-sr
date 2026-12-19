@@ -1102,15 +1102,17 @@ Nhánh đi đúng quy trình đưa model lên chip của §3.14:
    trước khi chọn.
 5. Chốt: ADR-0052 ghi hàng, bậc và cách đọc đầu vào; giờ và PSRAM vào `latency.md`.
 
-**Ghép vào chuỗi** (ADR-0052). Mạng chỉ thay cờ mà `svc_listen` cắt cửa sổ lệnh theo. `agc` vẫn chạy theo cờ GMM của
-`dsp_afe` ở nhân 1: nó cần cờ của chính bước đang qua, còn mạng chạy ở nhân 0.
+**Ghép vào chuỗi** (ADR-0052, ADR-0057). Mạng thay cờ ở hai việc của nhân 0: cờ mà `svc_listen` cắt cửa sổ lệnh theo, và cờ
+quyết lúc dừng lời ghi chú (§3.19). `agc` vẫn chạy theo cờ GMM của `dsp_afe` ở nhân 1: nó cần cờ của chính bước đang qua, còn
+mạng chạy ở nhân 0.
 
 | Mục | Chốt |
 |---|---|
 | Chỗ chạy | `nhan_task`, nhân 0, trong `svc_listen_feed`: hai bước liền của tiếng ra (sau `agc`, đúng đầu vào `post_agc` của thang) thành một lượt 512 mẫu → `dsp_spec/silero_front` → `ai_engine_vad_step`. Không ở nhân 1: hai đồ thị esp-dl chạy trên hai nhân làm hỏng nhân 0 (`measurements/latency.md` §33) |
 | Cờ | lời khi xác suất của lượt ≥ `vad.net_threshold` của `contracts/afe.yaml` (0,5, ngưỡng hàng `post_agc` ở `vad.yaml`; deploy từ chối khi hai số lệch), giữ `vad.hangover_ms` như cờ GMM. Bước đầu của một cặp mang quyết định của lượt trước, bước sau mang lượt vừa chạy: nhân quả, trễ tối đa một bước; `quant.per_hop` của bản soi gương theo đúng luật ấy |
 | Bước điếc, đứt `seq` | bước điếc (loa đang kêu, §5.4) có cờ 0 như GMM, còn mạng và bộ giữ vẫn chạy. Đứt `seq` thì front, trạng thái LSTM, nửa lượt đang gom và bộ giữ về đầu, cùng lúc với STFT của `svc_listen` |
-| Không đổi | `agc`, `afe_stats`, cờ trong lời ghi chú (`sb_note`, §3.19) và luồng tiếng vẫn mang cờ GMM |
+| Lời ghi chú | hop chép vào `sb_note` (§3.19) không vào `svc_listen_feed`, nên `nhan_task` gọi `svc_listen_note_speech`: chính mạng, front và bộ giữ ấy chạy tiếp trên hop, đứt `seq` thì về đầu, và cờ của hop là cờ mạng. Cờ GMM báo lời ở 57–95% số bước không có chữ của các lời ghi chú trong phòng ồn, nên lời ghi chú chạy tới 30 s (`measurements/board_c.md` §13). Lúc đăng ký giọng hop vào cả hai, mạng không chạy hai lần trên một hop, cờ là của GMM: lời đăng ký chỉ dừng bằng `NOTE_STOP` (§10.18). Bản dựng không có mạng, hay `afe/vad_engine` 0, thì vẫn là cờ GMM |
+| Không đổi | `agc`, `afe_stats` và luồng tiếng vẫn mang cờ GMM |
 | Chọn lúc dựng | Kconfig `AI_ENGINE_VAD_BACKEND` (`none` \| `silero`, §4.5.2), `make VAD=` (§4.5.8); ảnh model chỉ mang hàng `vad_silero` khi bản dựng mang mạng (§6.3) |
 | Chọn lúc chạy | NVS `afe/vad_engine` (0 GMM, 1 mạng; gieo 1 từ `vad.engine`), đổi bằng `SET_CONFIG` (§7.3). `nhan_task` đổi giữa hai bước, và sang mạng thì mạng bắt đầu từ trạng thái 0. Bản dựng hay ảnh không có mạng từ chối 1 và chạy GMM |
 | Bộ nhớ | đồ thị chép vào PSRAM (chủ repo 14/12: không đọc từ flash, 8 959 µs so với 3 698 µs một lượt), tensor 21,5 KB ở PSRAM, front ở vùng `svc_listen` lấy lúc init; board C lấy chỗ bằng cách bỏ `sb_stream` (§6.6) |
@@ -2049,7 +2051,9 @@ chung cho mọi cách đọc mở đầu như nhau; mỗi khung cập nhật m�
 lượt tiến từng cách đọc, nên điểm của mỗi cách đọc trùng từng bit với chấm riêng nó và bản soi gương không đổi. Cây nằm
 trong vùng cấp lúc nạp model, đủ `AI_ENGINE_COMMAND_CTC_NODES_MAX` 8 192 nút (`measurements/ram.md` §4);
 `test64_vi.json` dựng 1 015 nút từ 2 041 đơn vị; bộ cần hơn thì `_prepare` từ chối bằng `ESP_ERR_INVALID_SIZE`. `δ₁`, `δ₂`, `δ₃` ở NVS
-`kws/cmd_reject`, `kws/cmd_margin` và `kws/cmd_syllable` (§6.2), gieo từ header của ảnh model (§6.3).
+`kws/cmd_reject`, `kws/cmd_margin` và `kws/cmd_syllable` (§6.2), gieo từ header của ảnh model (§6.3). Mọi board chạy đúng một bộ, của
+model (chủ repo 19/12): giá trị đặt tay qua console chỉ để thử, xong thì `nvs del` cả ba khoá cho board gieo lại. Bộ nới 300/10/65 535 từng
+đặt tay ở board B và C nhận nhầm 62 trong 369 cửa sổ không phải lệnh với từ điển của lượt nhật ký, bộ của ảnh 4 (`measurements/board_c.md` §13).
 
 **Mọi điểm chia cho `T_W`**, số khung của một cửa sổ dài `window_s` (94 khung với 3 s), không chia cho số khung của cửa
 sổ đang chấm; đơn vị là nat mỗi khung của `window_s`. Cửa sổ lệnh dài ngắn theo câu và theo chỗ nó mở (§5.4), mà khung
@@ -3110,8 +3114,8 @@ tầng dưới: khuôn khúc của `up/image` và `up/note` cùng crc32 ở `net
 luật đặt tên file trên thẻ, kể cả hậu tố khi tên đã có, ở `drv_sd_name`; thẻ dùng chung qua khoá `m_sd` của `drv_sd`, giữ trong một lời
 gọi file. Đèn GPIO 42 sáng khi còn một bên giữ: camera lúc chụp, `svc_note` lúc ghi (§7.5).
 1. Sau hai tiếng bíp nhận lệnh, `svc_capture` gửi `seq` vào `q_note` rồi chụp ngay. `ghi_task` nhận, `svc_note` bật cờ `APP_BIT_NOTE_ON`
-   và giữ đèn. Chừng nào cờ bật, `nhan_task` chép mỗi hop âm đã lọc cùng cờ `vad` vào `sb_note` với timeout 0 và không đưa hop ấy vào
-   `svc_listen`. Bộ nghe thấy một khoảng hở `seq` và đặt lại như mọi khoảng hở (§5.3), nên lời ghi chú không đánh thức hay thành lệnh.
+   và giữ đèn. Chừng nào cờ bật, `nhan_task` chép mỗi hop âm đã lọc cùng cờ lời vào `sb_note` với timeout 0 và không đưa hop ấy vào
+   `svc_listen`. Cờ lời là cờ mạng `vad` khi `svc_listen` cắt câu bằng mạng, không thì cờ GMM (§3.10). Bộ nghe thấy một khoảng hở `seq` và đặt lại như mọi khoảng hở (§5.3), nên lời ghi chú không đánh thức hay thành lệnh.
    Báo hop điếc thì không đủ: `wake` vẫn chạy trên hop điếc, và đã thức giữa một lời ghi chú (`measurements/board_c.md` §4.9).
    Trừ lúc đăng ký giọng (§10.18): khi `svc_listen` đang đăng ký, hop vào cả `sb_note` lẫn `svc_listen`, để câu lệnh người ấy đọc vừa
    thành mẫu vừa thành lệnh chip giữ; lúc ấy không có lượt nhật ký nào, và lệnh nghe được chỉ thành mẫu giọng, không được thi hành.
@@ -3612,10 +3616,11 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
   Mỗi lời "bỏ qua" có câu đáp, như "dừng lại" có "Đã dừng ghi." (chủ repo 18/12): đã bỏ qua, chưa đủ lần chụp, hay ảnh này không bỏ qua được.
 - **Nghe trong lượt.** Cả lượt là một `LENH` không hết giờ (§5.4) với một từ điển nhỏ riêng, ba ý, mỗi ý vài cách nói (`words`), dựng vào bảng dự
   phòng của `svc_listen` lúc vào lượt; hết lượt thì từ điển cũ trở lại. Không cần gọi từ đánh thức lại; ai vẫn gọi thì mốc cửa sổ dời như trong `LENH`
-  thường. Mọi ý và câu gọi các việc giữ ngưỡng của board, và lời chụp chỉ có cách nói hai tiếng: lượt nghe lâu, nên một tiếng ngắn trong phòng
-  (0,3 s) lọt thành chữ "chụp" một tiếng dưới ngưỡng nới rộng, ảnh chụp thừa chấm hỏng thì máy lại mời chụp, và lượt chụp mãi không đóng
-  (`docs/measurements/board_c.md` §10.1: 20 ảnh trong 5 phút). Câu không hiểu không phát tiếng báo. Kiểm người nói (§3.17) không chạy trong lượt. Bộ lệnh hay bộ
-  việc tới giữa lượt thì chờ hết lượt.
+  thường. Mọi ý và câu gọi các việc dùng ngưỡng của board, tức bộ của model (§3.12): lượt không có từ đánh thức gác nên mọi câu nói quanh máy
+  là một cửa sổ, và bộ nới đặt tay bắt 3 trong 32 câu của lời ghi chú thật thành "chụp đi" hay "bỏ qua" (`docs/measurements/board_c.md` §13).
+  Lời chụp chỉ có cách nói hai tiếng: lượt nghe lâu, nên một tiếng ngắn trong phòng (0,3 s) lọt thành chữ "chụp" một tiếng, ảnh chụp thừa chấm
+  hỏng thì máy lại mời chụp, và lượt chụp mãi không đóng (`docs/measurements/board_c.md` §10.1: 20 ảnh trong 5 phút). Câu không hiểu không phát
+  tiếng báo. Kiểm người nói (§3.17) không chạy trong lượt. Bộ lệnh hay bộ việc tới giữa lượt thì chờ hết lượt.
 - **Chỉ nghe lúc đòi ảnh.** Từ lúc nhận lời chụp tới lúc chấm xong, và suốt một hành động ghi chú, board không nghe lệnh: `nhan_task` bỏ các cửa sổ đang dở
   và không đưa tiếng vào `svc_listen`. Ở hai trạng thái ấy không lời nào có tác dụng, mà người xung quanh nói chuyện thì mỗi câu lại là một cửa sổ để
   giải mã, tranh nhân 0 với việc giải ảnh và chấm ảnh: lượt thật đầu tiên phải chờ lời đáp 21 s (`docs/measurements/board_c.md` §10). Chấm xong thì nghe lại từ
@@ -5242,7 +5247,7 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `thu_task` | `svc_front` | 1 | 17 | 2 KB | chặn trong `drv_audio_read_frame` tới khi DMA đủ một khung | lấy khung `ch0 ch1 [ref]`, gắn `seq`, đẩy chỉ số ô vào `q_frame`; đếm tràn DMA. **Không làm gì khác** |
 | `sach_task` | `svc_front` | 1 | 16 | 6 KB | `q_frame` | `dsp_afe_feed` rồi `fetch`; khung sạch vào `q_clean`; ghi `s_afe_stats`; luồng mở thì chép khung vào `sb_stream` không chờ |
 | `phu_task` | `ai_engine` | 1 | 1 | 4 KB | chỉ khi `AI_ENGINE_CORES_TWO`; `ai_engine_helper_serve` chờ phần việc tới 100 ms | làm phần 1 của op riêng `ai_engine` mà task chạy mạng giao qua `s_split`, rồi báo xong (§5.1, ADR-0027); hết hạn chờ thì nạp watchdog |
-| `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; với `afe/vad_engine` 1 và mạng trong bản dựng, front Silero và mạng `vad` một lượt mỗi hai bước (~4,1 ms), cờ của nó thay cờ GMM trong việc cắt câu (§3.10); trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu, `app_sets` đổi từ điển khi một lượt nhật ký xin, nhận bộ lệnh mới từ `q_cmdset` và bộ việc mới từ `q_activities`, đưa cho `ai_engine_command_prepare`, ghi `set.json`, `act.json` (§3.22, §5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen`, trừ lúc đăng ký giọng thì đưa cả hai (§3.19, §10.18); lúc camera hay lời ghi chú của một lượt nhật ký đang làm việc thì bỏ cửa sổ dở và cũng không đưa hop vào `svc_listen` (§3.22) |
+| `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; với `afe/vad_engine` 1 và mạng trong bản dựng, front Silero và mạng `vad` một lượt mỗi hai bước (~4,1 ms), cờ của nó thay cờ GMM trong việc cắt câu (§3.10); trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu, `app_sets` đổi từ điển khi một lượt nhật ký xin, nhận bộ lệnh mới từ `q_cmdset` và bộ việc mới từ `q_activities`, đưa cho `ai_engine_command_prepare`, ghi `set.json`, `act.json` (§3.22, §5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen`, trừ lúc đăng ký giọng thì đưa cả hai (§3.19, §10.18), cờ lời của hop do mạng `vad` của `svc_listen` tính khi nó cắt câu bằng mạng (§3.10); lúc camera hay lời ghi chú của một lượt nhật ký đang làm việc thì bỏ cửa sổ dở và cũng không đưa hop vào `svc_listen` (§3.22) |
 | `xac_task` | `svc_listen` | 0 | 3 | 8 KB | `q_verify`, `q_spk`, `q_spkset` | xác minh người nói của đường chip (§3.17): đặc trưng b0, mạng, điểm với mọi mẫu giọng → `COMMAND` hay `REJECT` vào `q_event_up`, trả ô qua `q_verify_free`; đổi danh sách người nói và đăng ký theo `q_spkset`, `q_spk`, huỷ lần đăng ký quá hạn mỗi vòng chờ 100 ms, ghi NVS qua `sys_storage`, ghi bản trạng thái vào `q_roster`. Ngăn xếp ở RAM nội vì nó ghi flash |
 | `dieu_task` | `svc_journal` (§3.22), `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C: nó không chạm flash | `q_dialog`, `q_cmd` | đổi lệnh của `q_cmd`: `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `CAPTURE` và lệnh nói về ảnh vào `q_vision`; `SET_CONFIG` kiểm khoá, báo `svc_front` đổi bản hay `svc_web` đổi mã PIN, giá trị cần giữ qua `q_config` cho `net_task` ghi; `SET_TIME` cho `sys_time`. `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); `svc_journal` dẫn lượt nhật ký: câu nói ra `q_speak`, yêu cầu chụp và ghi chú ra `q_vision`, kết quả từ `q_journal`; nút của board (§3.22); trạng thái `DAP` có từ E14-T4 |
 | `noi_task` | `svc_speak` | 0 | 10, ngang `nhan_task` | 8 KB, ở PSRAM trên board C | `q_speak` | dựng trọn câu vào PSRAM rồi đẩy xuống TX; giương `SPEAKING` suốt lúc phát. Ngang `nhan_task` vì sau một lượt `detect`, `nhan_task` đuổi theo các hop nó giữ, và tiếng báo của ảnh không được chờ phần ấy (`measurements/board_c.md` §10.2); nó chỉ chạy vài chục µs mỗi khối rồi lại chờ `q_speak` hay chỗ trong vòng TX |
