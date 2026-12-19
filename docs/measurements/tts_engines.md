@@ -366,3 +366,27 @@ Lời liền mạch của VLSP hầu như không đổi: trung bình 8,7 từ m�
 **ONNX Runtime 1.30 tự gửi số liệu sử dụng** tới `mobile.events.data.microsoft.com`: container `asr` bản đầu có 3 kết nối HTTPS ra
 ngoài trong 5 phút đầu chạy, nội dung không đọc được. `onnxruntime` đi kèm sherpa-onnx 2.0.3 không có đường gửi ấy. Cách chặn ở
 KẾ HOẠCH §10.14; sau khi chặn, thử nối ra ngoài từ cả hai container đều hỏng.
+
+## 12. OmniVoice đọc các câu cốt lõi của lệnh, nghe lại bằng Zipformer 30M (19/12, E16-T83)
+
+Bộ nghe là Zipformer 30M của dịch vụ `asr`; đúng là nghe ra nguyên câu, không thừa không thiếu tiếng.
+
+**Bản thử, giọng có sẵn.** 18 câu, 4 giọng có sẵn đầu tiên, tốc độ 0,9 và 1,1: đúng 64/144.
+
+| Giọng | 1,1 | 0,9 |
+|---|---|---|
+| 00 | 18/18 | 14/18 |
+| 01 | 13/18 | 8/18 |
+| 02 | 0/18, đoạn nào cũng có một tiếng lạ ở đầu | 0/18 |
+| 03 | 9/18 | 2/18, phần lớn đọc lặp câu |
+
+Lỗi chủ yếu không phải đọc sai: 44 đoạn có tiếng lạ ở đầu ("hay pick", "hai phích"), 32 đoạn đọc lặp hay thừa đuôi, 4 đoạn
+đọc sai thật. Đọc chậm lặp nhiều hơn.
+
+**Bước `voices`.** 24 giọng có sẵn, mỗi giọng 5 câu ở 1,1: giữ 7 giọng đúng từ 4/5 trở lên, 3 nữ, 4 nam; 120 đoạn nghe mất
+6,3 s, tạo mất 291 s.
+
+**Bước `core`, 316 đoạn đầu, đều là giọng nhân bản.** Đúng 288/316 (91%), không đoạn nào có tiếng lạ ở đầu hay đọc lặp. Ba
+giọng 83–86/88, một giọng 35/52. Câu kém nhất là "tắt quạt" 7/16 ("cắt quạt", "tách quạt") và "bật quạt" 10/16 ("bạch
+quạt"), đúng cặp mạng lệnh hay lẫn (`command.md` §27); các câu khác 10–16 trên 12–16. Một đoạn giọng nhân bản mất khoảng
+8 s trên card 4 GB, gấp ba giọng có sẵn, vì OmniVoice đọc cả đoạn mẫu: 47 giọng đủ hai cách viết và hai tốc độ là khoảng 8 giờ.
