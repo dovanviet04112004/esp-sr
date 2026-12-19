@@ -1,6 +1,6 @@
 """Manage the speakers a board checks a command's voice against (KEHOACH 3.17, 4.6): send a roster retained on
 down/speakers, rename or add one person of a roster file, have the board drop one voiceprint, enrol with SPEAKER_ENROL
-prompting the commands to say, print the roster on up/speakers. Each person of a file carries consent, their consent
+prompting the lines to say, print the roster on up/speakers. Each person of a file carries consent, their consent
 form's code (KEHOACH 1.4), refused if missing and dropped before sending; version is the Unix time of the send.
 Run: uv run python -m srhost.speakers --device <deviceId> (<roster.json> [--rename spk_NNN --name <name> [--consent
 <code>] | --forget spk_NNN] | --enrol spk_NNN [--set <file>] | --list | --clear)"""
@@ -37,6 +37,9 @@ ENROLLING = "SPEAKER_ENROLLING"
 DEFAULT_SET = REPO_ROOT / "contracts" / "commands" / "default_vi.json"
 ENROL_COMMANDS = yaml.safe_load((REPO_ROOT / "contracts" / "speaker.yaml").read_text(encoding="utf-8"))[
     "enrol_commands"
+]
+WAKE_WORD = json.loads((REPO_ROOT / "contracts" / "models.lock.json").read_text(encoding="utf-8"))["models"]["wake"][
+    "word"
 ]
 MEANINGS = {
     "SPEAKERS_INVALID": "not a roster the board can hold",
@@ -248,10 +251,10 @@ def set_texts(path: Path) -> dict[str, str]:
 
 
 class Prompter:
-    """Prompts, for each command an enrolment still needs, the first command of a set the board has not heard yet, so
-    a misheard command does not shift the prompts after it; follows the board's REJECT events: one it keeps prints the
-    count and the command it heard, then the next prompt; any other says why the board took nothing and asks for the
-    command again, so the person reading always knows what the board made of it (KEHOACH 3.17)."""
+    """Prompts, for each command an enrolment still needs, the wake word and the first command of a set the board has
+    not heard yet, so a misheard command does not shift the prompts after it; follows the board's REJECT events: one it
+    keeps prints the count and the command it heard, then the next prompt; any other says why the board took nothing
+    and asks for the line again, so the person reading always knows what the board made of it (KEHOACH 3.17)."""
 
     def __init__(self, texts: dict[str, str], total: int = ENROL_COMMANDS, out: Callable[[str], None] = print) -> None:
         self.texts, self.total, self.out, self.kept = texts, total, out, 0
@@ -259,7 +262,8 @@ class Prompter:
 
     def wanted(self) -> str:
         unheard = [text for command, text in self.texts.items() if command not in self.heard]
-        return unheard[0] if unheard else list(self.texts.values())[self.kept % len(self.texts)]
+        command = unheard[0] if unheard else list(self.texts.values())[self.kept % len(self.texts)]
+        return f"{WAKE_WORD}, {command}"
 
     def prompt(self) -> None:
         self.out(f"  {self.kept + 1}/{self.total} say: {self.wanted()}  (listening)")
@@ -307,7 +311,7 @@ def enrol(cfg: MqttConfig, device: str, person: str, set_path: Path) -> int:
     unless it finishes, Ctrl+C included, so none outlives this call (KEHOACH 3.17)."""
     prompter = Prompter(set_texts(set_path), out=lambda line: print(line, flush=True))
     cmd = body({"op": "SPEAKER_ENROL", "speakerId": person})
-    print(f"{person}: about 1 m from {device}, say each command when it is shown")
+    print(f"{person}: about 1 m from {device}, say each line in one breath when it is shown")
     prompter.prompt()
     try:
         answer = exchange(cfg, device, [("cmd", cmd)], ENROL_WAIT_S, enrolment_done(person), prompter)

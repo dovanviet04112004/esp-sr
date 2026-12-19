@@ -193,14 +193,15 @@ def test_the_prompter_asks_the_unheard_commands_and_says_why_nothing_was_taken()
     prompter({"kind": "REJECT", "code": speakers.ENROLLING, "enrolCount": 2, "commandId": "bat_den"})
     prompter({"kind": "REJECT", "code": "LOW_MARGIN"})
     prompter({"kind": "REJECT", "code": speakers.ENROLLING, "enrolCount": 3, "commandId": "tat_den"})
+    word = speakers.WAKE_WORD
     assert lines == [
-        "  1/3 say: bật đèn  (listening)",
-        "  not taken (LOW_SCORE): say it again: bật đèn",
+        f"  1/3 say: {word}, bật đèn  (listening)",
+        f"  not taken (LOW_SCORE): say it again: {word}, bật đèn",
         "  kept 1/3: heard bật đèn",
-        "  2/3 say: tắt đèn  (listening)",
+        f"  2/3 say: {word}, tắt đèn  (listening)",
         "  kept 2/3: heard bật đèn",
-        "  3/3 say: tắt đèn  (listening)",
-        "  not taken (LOW_MARGIN): say it again: tắt đèn",
+        f"  3/3 say: {word}, tắt đèn  (listening)",
+        f"  not taken (LOW_MARGIN): say it again: {word}, tắt đèn",
         "  kept 3/3: heard tắt đèn",
     ]
 
