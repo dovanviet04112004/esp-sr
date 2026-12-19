@@ -338,8 +338,8 @@ def gen_listen_py(v: dict) -> str:
 
 
 def speaker_values(g: dict) -> dict:
-    """speaker.yaml, checked to hold numbers only in features; the window in samples of the grid's rate, the frames
-    the front end makes of it, and the contract's hash, as listen_values takes it."""
+    """speaker.yaml, checked to hold numbers only in features; the window in samples of the grid's rate, the pause and
+    the tail in its hops, the frames the front end makes of it, and the contract's hash, as listen_values takes it."""
     doc = load_yaml("speaker.yaml")
     for name, value in doc["features"].items():
         if not is_number(value):
@@ -351,6 +351,8 @@ def speaker_values(g: dict) -> dict:
         **doc,
         "speaker_hash": int.from_bytes(hashlib.sha256(canonical.encode()).digest()[:4], "big"),
         "window_samples": window_samples,
+        "pause_hops": round(doc["pause_s"] * g["sample_rate_hz"] / g["hop_samples"]),
+        "tail_hops": round(doc["tail_s"] * g["sample_rate_hz"] / g["hop_samples"]),
         "n_frames": 1 + (window_samples + 2 * (f["hop_samples"] // 2) - f["frame_samples"]) // f["hop_samples"],
     }
 
@@ -363,6 +365,8 @@ def gen_speaker_h(v: dict) -> str:
         f"#define GEN_SPEAKER_VERSION {v['version']}",
         f"#define GEN_SPEAKER_HASH 0x{v['speaker_hash']:08x}u // sha256 of the sorted JSON, 4 bytes",
         f"#define GEN_SPEAKER_WINDOW_SAMPLES {v['window_samples']}",
+        f"#define GEN_SPEAKER_PAUSE_HOPS {v['pause_hops']}",
+        f"#define GEN_SPEAKER_TAIL_HOPS {v['tail_hops']}",
         f"#define GEN_SPEAKER_ENROL_COMMANDS {v['enrol_commands']}",
         f"#define GEN_SPEAKER_N_FRAMES {v['n_frames']}",
         f"#define GEN_SPEAKER_N_BANDS {v['features']['n_bands']}",
@@ -378,6 +382,8 @@ def gen_speaker_py(v: dict) -> str:
         f"HASH = 0x{v['speaker_hash']:08x}\n"
         f"WINDOW_S = {v['window_s']!r}\n"
         f"WINDOW_SAMPLES = {v['window_samples']}\n"
+        f"PAUSE_HOPS = {v['pause_hops']}\n"
+        f"TAIL_HOPS = {v['tail_hops']}\n"
         f"ENROL_COMMANDS = {v['enrol_commands']}\n"
         f"N_FRAMES = {v['n_frames']}\n"
         f"N_BANDS = {v['features']['n_bands']}\n"
@@ -2281,8 +2287,10 @@ ENROL_PASSAGE_CHARS_MAX = 400  # one phone screen, read inside one take
 
 def enrol_values(speaker: dict) -> dict:
     """enrol/vi.json, the passages a person reads to enrol their voice (KEHOACH 10.18), with speaker.yaml's count of
-    enrolment commands; a passage too long, too many of them, or a take past the contract's bound is refused."""
+    enrolment commands and the locked wake word said ahead of each; a passage too long, too many of them, or a take
+    past the contract's bound is refused."""
     doc = json.loads((CONTRACTS / "enrol" / "vi.json").read_text(encoding="utf-8"))
+    wake = json.loads((CONTRACTS / "models.lock.json").read_text(encoding="utf-8"))["models"]["wake"]
     passages, seconds = doc["passage"], doc["passage_seconds"]
     if not 1 <= len(passages) <= ENROL_PASSAGES_MAX:
         raise SystemExit(f"enrol/vi.json: one to {ENROL_PASSAGES_MAX} passages")
@@ -2298,6 +2306,7 @@ def enrol_values(speaker: dict) -> dict:
         "passages": passages,
         "seconds": seconds,
         "commands": speaker["enrol_commands"],
+        "wake": wake["word"],
         "card_file": doc["card_file"],
     }
 
@@ -2313,6 +2322,8 @@ def gen_enrol_ts(e: dict) -> str:
     return banner("contracts/enrol/vi.json", "//") + (
         "\n/** Commands a person says to enrol their voice: speaker.yaml's enrol_commands (KEHOACH 3.17, 10.18). */\n"
         f"export const ENROL_COMMANDS = {e['commands']};\n\n"
+        "/** The wake word of the locked models, said ahead of each of them (KEHOACH 10.18, ADR-0059). */\n"
+        f"export const ENROL_WAKE = {json.dumps(e['wake'], ensure_ascii=False)};\n\n"
         "/** The longest take of one passage, in seconds. */\n"
         f"export const ENROL_PASSAGE_SECONDS = {e['seconds']};\n\n"
         "/** The passages a person reads to enrol their voice, in order (KEHOACH 10.18). */\n"

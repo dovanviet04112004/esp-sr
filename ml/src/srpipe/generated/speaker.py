@@ -3,9 +3,11 @@
 # Regenerate: python3 tools/gen_contracts.py
 
 VERSION = 1
-HASH = 0xd94df25c
+HASH = 0x4797da97
 WINDOW_S = 1.5
 WINDOW_SAMPLES = 24000
+PAUSE_HOPS = 10
+TAIL_HOPS = 4
 ENROL_COMMANDS = 10
 N_FRAMES = 149
 N_BANDS = 72

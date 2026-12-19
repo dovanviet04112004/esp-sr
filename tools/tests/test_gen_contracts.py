@@ -689,12 +689,15 @@ class EnrolTests(unittest.TestCase):
         for passage in values["passages"]:
             self.assertIn(json.dumps(passage, ensure_ascii=False), text)
         self.assertIn(f"export const ENROL_COMMANDS = {values['commands']};", text)
+        lock = json.loads((gen_contracts.CONTRACTS / "models.lock.json").read_text(encoding="utf-8"))
+        self.assertIn(f'export const ENROL_WAKE = "{lock["models"]["wake"]["word"]}";', text)
 
     def test_negative_control_a_passage_too_long_stops_generation(self) -> None:
         with tempfile.TemporaryDirectory() as held:
             (Path(held) / "enrol").mkdir()
             doc = {"version": 1, "passage_seconds": 30, "passage": ["a" * (gen_contracts.ENROL_PASSAGE_CHARS_MAX + 1)]}
             (Path(held) / "enrol" / "vi.json").write_text(json.dumps(doc), encoding="utf-8")
+            (Path(held) / "models.lock.json").write_text('{"models": {"wake": {"word": "a"}}}', encoding="utf-8")
             with mock.patch.object(gen_contracts, "CONTRACTS", Path(held)), self.assertRaises(SystemExit):
                 gen_contracts.enrol_values({"enrol_commands": 10})
 

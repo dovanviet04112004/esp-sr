@@ -5,6 +5,9 @@
 /** Commands a person says to enrol their voice: speaker.yaml's enrol_commands (KEHOACH 3.17, 10.18). */
 export const ENROL_COMMANDS = 10;
 
+/** The wake word of the locked models, said ahead of each of them (KEHOACH 10.18, ADR-0059). */
+export const ENROL_WAKE = "vừng ơi";
+
 /** The longest take of one passage, in seconds. */
 export const ENROL_PASSAGE_SECONDS = 30;
 

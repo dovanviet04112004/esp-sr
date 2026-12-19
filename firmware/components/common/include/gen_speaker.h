@@ -5,8 +5,10 @@
 #pragma once
 
 #define GEN_SPEAKER_VERSION 1
-#define GEN_SPEAKER_HASH 0xd94df25cu // sha256 of the sorted JSON, 4 bytes
+#define GEN_SPEAKER_HASH 0x4797da97u // sha256 of the sorted JSON, 4 bytes
 #define GEN_SPEAKER_WINDOW_SAMPLES 24000
+#define GEN_SPEAKER_PAUSE_HOPS 10
+#define GEN_SPEAKER_TAIL_HOPS 4
 #define GEN_SPEAKER_ENROL_COMMANDS 10
 #define GEN_SPEAKER_N_FRAMES 149
 #define GEN_SPEAKER_N_BANDS 72

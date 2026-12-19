@@ -2,8 +2,10 @@
 # (KEHOACH 3.17): TFMelBanks of ReDimNet at the pin, as the pretrained ReDimNet2 b0 learned on it. One source for
 # svc_listen, dsp_spec/spk_fbank and the ml branch speaker; a run whose front end differs is refused.
 version: 1
-window_s: 1.5                      # the last 1.5 s of a command window, zeros ahead of a shorter one
-enrol_commands: 10                 # commands the voiceprint is the unit-length sum of, said through the board
+window_s: 1.5                      # the last 1.5 s of the wake word then the command, zeros ahead of a shorter run
+pause_s: 0.16                      # of the quiet between the two, the most kept ahead of the command (ADR-0059)
+tail_s: 0.064                      # of the vad's hangover after the command, what is kept: the rest is quiet
+enrol_commands: 10                 # commands the voiceprint is the unit-length sum of, each after the wake word
 features:                          # dsp_spec/spk_fbank, every number from b0's model_config or TFMelBanks's defaults
   frame_samples: 400               # symmetric Hamming
   hop_samples: 160                 # model_config hop_length; frames are padded by half a hop at both ends
