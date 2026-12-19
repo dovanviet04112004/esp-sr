@@ -5,6 +5,7 @@
 #include "app_config.h"
 #include "driver/gpio.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
 
 #ifdef APP_AMP_SD_GPIO
 #define AMP_QUIET_GPIO APP_AMP_SD_GPIO
@@ -14,15 +15,14 @@
 #endif
 
 #define US_PER_MS 1000
-#define BOUNCE_MS 20 // a press lasts longer than its contacts chatter
 
 #define LIT_BY_STREAM 1u
 #define LIT_BY_CAMERA 2u
 #define LIT_BY_NOTE 4u
 
 static atomic_uint s_lit_by;
-static atomic_uint s_down_ms, s_up_ms; // on_button's: first fall, last rise; 0 none
-static bool s_held_told;
+static portMUX_TYPE s_button_lock = portMUX_INITIALIZER_UNLOCKED;
+static bsp_board_presses_t s_button; // on_button's and dieu_task's
 
 static void light(unsigned reason, bool on)
 {
@@ -62,23 +62,22 @@ void bsp_board_note_light(bool on)
     light(LIT_BY_NOTE, on);
 }
 
-static unsigned stamp_ms(void)
+static uint32_t now_ms(void)
 {
-    return (unsigned)(esp_timer_get_time() / US_PER_MS) | 1u;
+    return (uint32_t)(esp_timer_get_time() / US_PER_MS);
 }
 
 static void on_button(void *arg)
 {
     (void)arg;
-    if (gpio_get_level(APP_BUTTON_GPIO) != 0) {
-        atomic_store(&s_up_ms, stamp_ms());
-    } else if (atomic_load(&s_down_ms) == 0) {
-        atomic_store(&s_down_ms, stamp_ms());
-    }
+    portENTER_CRITICAL_ISR(&s_button_lock);
+    bsp_board_press_edge(&s_button, gpio_get_level(APP_BUTTON_GPIO) == 0, now_ms());
+    portEXIT_CRITICAL_ISR(&s_button_lock);
 }
 
-esp_err_t bsp_board_button_init(void)
+esp_err_t bsp_board_button_init(uint32_t hold_ms, uint32_t double_ms)
 {
+    bsp_board_press_reset(&s_button, hold_ms, double_ms);
     const gpio_config_t input = {
         .pin_bit_mask = 1ULL << APP_BUTTON_GPIO,
         .mode = GPIO_MODE_INPUT,
@@ -91,19 +90,10 @@ esp_err_t bsp_board_button_init(void)
     return gpio_isr_handler_add(APP_BUTTON_GPIO, on_button, NULL);
 }
 
-bsp_board_press_t bsp_board_button_take(uint32_t hold_ms)
+bsp_board_press_t bsp_board_button_take(void)
 {
-    const unsigned down_ms = atomic_load(&s_down_ms);
-    if (down_ms == 0) { return BSP_BOARD_PRESS_NONE; }
-    if (gpio_get_level(APP_BUTTON_GPIO) == 0) {
-        if (s_held_told || stamp_ms() - down_ms < hold_ms) { return BSP_BOARD_PRESS_NONE; }
-        s_held_told = true;
-        return BSP_BOARD_PRESS_LONG;
-    }
-    const unsigned held_ms = atomic_load(&s_up_ms) - down_ms;
-    const bool told = s_held_told;
-    s_held_told = false;
-    atomic_store(&s_down_ms, 0);
-    if (told || held_ms < BOUNCE_MS) { return BSP_BOARD_PRESS_NONE; }
-    return held_ms >= hold_ms ? BSP_BOARD_PRESS_LONG : BSP_BOARD_PRESS_SHORT;
+    portENTER_CRITICAL(&s_button_lock);
+    const bsp_board_press_t press = bsp_board_press_tell(&s_button, now_ms());
+    portEXIT_CRITICAL(&s_button_lock);
+    return press;
 }

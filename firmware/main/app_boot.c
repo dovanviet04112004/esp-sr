@@ -21,6 +21,7 @@
 #include "esp_log.h"
 #include "gen_afe.h"
 #include "gen_grid.h"
+#include "gen_journal.h"
 #include "gen_topics.h"
 #include "gen_vision.h"
 #include "lang_vi.h"
@@ -365,7 +366,7 @@ static void start_journal(void)
         .speak = w->speak, .vision = w->vision, .results = w->journal, .focus = app_sets_focus};
     err = svc_journal_init(&journal);
     if (err != ESP_OK) { ESP_LOGE(TAG, "no guided entries: %s", esp_err_to_name(err)); }
-    err = bsp_board_button_init();
+    err = bsp_board_button_init(GEN_JOURNAL_BUTTON_LONG_MS, GEN_JOURNAL_BUTTON_DOUBLE_MS);
     if (err != ESP_OK) { ESP_LOGW(TAG, "no button: %s", esp_err_to_name(err)); }
     app_sets_share();
     log_heap("journal");

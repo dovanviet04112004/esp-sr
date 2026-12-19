@@ -738,13 +738,17 @@ static void begin_work(const app_wiring_t *w, const device_cmd_t *cmd)
 }
 
 #if CONFIG_APP_JOURNAL_ENABLE
-// In an entry a press is "chụp ảnh" and a hold "dừng lại"; outside one a press takes a picture
-// (KEHOACH 3.22).
+// The button stands in for a voice the nets miss: one press begins the work every set holds, two take a
+// picture (KEHOACH 3.22).
 static void take_press(const app_wiring_t *w)
 {
-    const bsp_board_press_t press = bsp_board_button_take(GEN_JOURNAL_BUTTON_LONG_MS);
-    if (press == BSP_BOARD_PRESS_LONG) { svc_journal_stop(); }
-    if (press != BSP_BOARD_PRESS_SHORT) { return; }
+    const bsp_board_press_t press = bsp_board_button_take();
+    if (press == BSP_BOARD_PRESS_HOLD) { svc_journal_stop(); }
+    if (press != BSP_BOARD_PRESS_ONCE && press != BSP_BOARD_PRESS_TWICE) { return; }
+    // Listening for commands, a board holds no work to begin: there one press takes the picture too.
+    if (press == BSP_BOARD_PRESS_ONCE && svc_journal_begin(GEN_JOURNAL_OTHER_KEY) != ESP_ERR_NOT_FOUND) {
+        return;
+    }
     if (svc_journal_running()) {
         svc_journal_shoot();
         return;
