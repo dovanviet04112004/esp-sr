@@ -37,6 +37,7 @@ export const RESPONSES: Readonly<Record<string, string>> = {
   anh_cat_mep: "Ảnh bị cắt mép, mời chụp lại.",
   cach_bo_qua: "Muốn bỏ qua ảnh này, hãy nói bỏ qua.",
   da_dung_ghi: "Đã dừng ghi.",
+  dang_cap_nhat_model: "Máy đang cập nhật model, chưa làm việc có ảnh được.",
   chua_ghi_xong: "Chưa ghi xong, mời ghi lại sau.",
   dang_chup_anh: "Đang chụp ảnh.",
   da_bo_qua: "Đã bỏ qua ảnh này.",
@@ -59,6 +60,7 @@ export const JOURNAL_LINES = {
   skipped: "Đã bỏ qua ảnh này.",
   skip_later: "Chưa bỏ qua được, hãy chụp thử thêm.",
   skip_never: "Ảnh này không bỏ qua được.",
+  updating: "Máy đang cập nhật model, chưa làm việc có ảnh được.",
 } as const;
 
 export type JournalLineKey = keyof typeof JOURNAL_LINES;

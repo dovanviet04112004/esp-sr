@@ -33,6 +33,7 @@ lines: # key of activity_set's lines: the id of its words in responses/vi.json; 
   skipped: da_bo_qua
   skip_later: chua_bo_qua_duoc # fewer failed shots than skipAfter
   skip_never: khong_bo_qua_duoc # an action with no skipAfter
+  updating: dang_cap_nhat_model # vision_0 holds no image: work whose pictures need objects is not begun (KEHOACH 10.10)
 templates: # an activity's own lines while nobody words them: {viec} what people say to begin it, {vat} what a picture must show
   open: "Bắt đầu ghi {viec}."
   ask: "Mời chụp ảnh {vat}."

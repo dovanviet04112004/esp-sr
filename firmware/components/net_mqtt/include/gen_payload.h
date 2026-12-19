@@ -267,6 +267,7 @@ typedef struct {
     char skipped[9];
     char skip_later[9];
     char skip_never[9];
+    char updating[9];
     bool has_good;
     bool has_dark;
     bool has_bright;
@@ -280,6 +281,7 @@ typedef struct {
     bool has_skipped;
     bool has_skip_later;
     bool has_skip_never;
+    bool has_updating;
 } activity_set_lines_t;
 
 /** Fill out from a parsed activity_set_lines object, checking type, range, enum and size.
@@ -382,6 +384,13 @@ static inline bool activity_set_lines_from_json(const cJSON *root, activity_set_
         strcpy(out->skip_never, item->valuestring);
         out->has_skip_never = true;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "updating");
+    if (item == NULL) { item = NULL; }
+    if (item != NULL) {
+        if (!cJSON_IsString(item) || strlen(item->valuestring) >= sizeof(out->updating)) { return false; }
+        strcpy(out->updating, item->valuestring);
+        out->has_updating = true;
+    }
     return true;
 }
 
@@ -432,6 +441,9 @@ static inline cJSON *activity_set_lines_to_json(const activity_set_lines_t *in)
     }
     if (in->has_skip_never) {
         cJSON_AddStringToObject(root, "skip_never", in->skip_never);
+    }
+    if (in->has_updating) {
+        cJSON_AddStringToObject(root, "updating", in->updating);
     }
     return root;
 }
@@ -494,6 +506,10 @@ static inline void activity_set_lines_write(const activity_set_lines_t *in, gen_
     if (in->has_skip_never) {
         gen_json_key(out, &first, "skip_never");
         gen_json_text(out, in->skip_never);
+    }
+    if (in->has_updating) {
+        gen_json_key(out, &first, "updating");
+        gen_json_text(out, in->updating);
     }
     gen_json_put(out, "}", 1);
 }
@@ -879,7 +895,7 @@ static inline void activity_set_write(const activity_set_t *in, gen_json_out_t *
     gen_json_put(out, "}", 1);
 }
 
-#define GEN_ACTIVITY_SET_TEXT_MAX_BYTES 10359 // no string escaped
+#define GEN_ACTIVITY_SET_TEXT_MAX_BYTES 10381 // no string escaped
 
 typedef struct {
     char token[513];

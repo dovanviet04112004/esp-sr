@@ -21,6 +21,7 @@
     {"id": "anh_cat_mep", "text": "Ảnh bị cắt mép, mời chụp lại."},
     {"id": "cach_bo_qua", "text": "Muốn bỏ qua ảnh này, hãy nói bỏ qua."},
     {"id": "da_dung_ghi", "text": "Đã dừng ghi."},
+    {"id": "dang_cap_nhat_model", "text": "Máy đang cập nhật model, chưa làm việc có ảnh được."},
     {"id": "chua_ghi_xong", "text": "Chưa ghi xong, mời ghi lại sau."},
     {"id": "dang_chup_anh", "text": "Đang chụp ảnh."},
     {"id": "da_bo_qua", "text": "Đã bỏ qua ảnh này."},
