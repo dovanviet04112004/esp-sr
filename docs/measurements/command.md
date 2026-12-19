@@ -2609,3 +2609,28 @@ học ViMD, nên số chỉ để so vùng với vùng và mạng với mạng.
 - `kws_vi_command`, 892 mẩu người thật nói bốn lệnh, chưa mạng nào học: theo cách đọc mạng nghe ra chỉ 11 mẩu kiểu Nam, 673 kiểu Bắc, 208 không rõ,
   nên chưa kết luận được cho lệnh nói riêng. Trên 673 mẩu kiểu Bắc, cao độ giữ ở trung bình, hai mạng ngang nhau: nghe đúng 94% và 95%, nhận 70% và
   69% ở ngưỡng riêng (200 / 0 / 80 và 200 / 0 / 60).
+
+## 27. Từng lệnh của Cửa 3 ở ngưỡng của khoá, và lệnh thành lệnh khác (19/12)
+
+Chủ repo hỏi lệnh nào yếu. Script chẩn đoán chạy một lần: mạng float của khoá S3 (`20261007_439d763-dirty_f438bd`), cao độ của hợp đồng,
+chuỗi của board, bộ mặc định mười lệnh, quyết như chip ở ngưỡng của khoá 100 / 0 / 70. Cột S31 ở `measurements/esp32s31/command.md` §5
+của fork.
+
+| Lệnh | Nhận đúng | Lệnh nhất đúng |
+|---|---|---|
+| bật đèn | 35/37 | 35 |
+| tắt đèn | 32/35 | 32 |
+| bật quạt | 33/36 | 35 |
+| tắt quạt | 28/34 | 28 |
+| mở cửa | 9/10 | 10 |
+| đóng cửa | 10/11 | 10 |
+| tăng âm lượng | 7/13 | 10 |
+| giảm âm lượng | 6/11 | 11 |
+| dừng lại | 9/11 | 10 |
+| chụp ảnh | 7/11 | 11 |
+| **Tổng** | **176/209** | 192 |
+
+- Câu không phải lệnh nhận nhầm 1/150. Nhưng 9 lời lệnh được nhận thành lệnh khác: sáu "tắt quạt" thành "bật quạt" (năm trong phiên
+  `20260928_home_025`), ba "tắt đèn" thành "bật đèn"; margin của chúng 4–69 ‰, sáu lời dưới 20 ‰.
+- δ₂ 10 / 20 / 50: nhận đúng 173 / 170 / 153, thành lệnh khác 6 / 4 / 1, câu không phải lệnh không đổi.
+- `ctc-thresholds` không đếm lời thành lệnh khác là nhận nhầm, chỉ là một lời hụt của lệnh ấy, nên δ₂ > 0 luôn thua và nó chọn 0.
