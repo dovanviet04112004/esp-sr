@@ -19,6 +19,7 @@ import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link, useRouter } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
+import { JOURNAL_OTHER_KEY } from "@/lib/generated/journal";
 
 /** One kind of work: its fields, the conversation they make, and where it goes from here (KEHOACH 10.17). */
 export default function ActivityPage() {
@@ -32,6 +33,7 @@ export default function ActivityPage() {
   const { id } = useParams<{ id: string }>();
   const activity = useActivity(id);
   const held = activity.data;
+  const builtIn = held?.key === JOURNAL_OTHER_KEY;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState(false);
   const [sending, setSending] = useState<{ id: string; name: string } | null>(null);
@@ -52,7 +54,7 @@ export default function ActivityPage() {
     void cache.invalidateQueries({ queryKey: ["devices"] });
   };
   const save = useMutation({
-    mutationFn: (body: Draft) => api<Activity>(`/activities/${id}`, { method: "PATCH", json: bodyOf(body) }),
+    mutationFn: (body: Draft) => api<Activity>(`/activities/${id}`, { method: "PATCH", json: { ...bodyOf(body), setIds: builtIn ? undefined : body.setIds } }),
     onSuccess: refresh,
     onError: shownInline,
   });
@@ -112,9 +114,11 @@ export default function ActivityPage() {
                     </li>
                   ))}
                 </ul>
-                <Button variant="secondary-destructive" icon={TrashIcon} className="w-full justify-start" onClick={() => setRemoving(true)}>
-                  {t("delete")}
-                </Button>
+                {builtIn ? null : (
+                  <Button variant="secondary-destructive" icon={TrashIcon} className="w-full justify-start" onClick={() => setRemoving(true)}>
+                    {t("delete")}
+                  </Button>
+                )}
               </div>
             </AsideCard>
           ) : undefined
@@ -134,7 +138,7 @@ export default function ActivityPage() {
             }
           />
         ) : null}
-        {draft ? <ActivityForm draft={draft} onChange={setDraft} error={save.error} ownId={id} disabled={save.isPending} /> : <SkeletonLine minWidth={40} maxWidth={90} />}
+        {draft ? <ActivityForm draft={draft} onChange={setDraft} error={save.error} ownId={id} builtIn={builtIn} disabled={save.isPending} /> : <SkeletonLine minWidth={40} maxWidth={90} />}
         {dirty && held && draft ? (
           <BottomBar pinned className="justify-end">
             <Button

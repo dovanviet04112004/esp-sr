@@ -19,6 +19,7 @@ import { shownInline, useNotify } from "@/components/ui/notify";
 import { api } from "@/lib/api";
 import { useFault } from "@/lib/fault";
 import { commandSetSchema } from "@/lib/generated/command_set";
+import { JOURNAL_OTHER_KEY } from "@/lib/generated/journal";
 import type { CommandSetKind, Page } from "@/lib/socket";
 import { useUrlState } from "@/lib/url-state";
 
@@ -186,6 +187,8 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
   const [name, setName] = useState("");
   const [kind, setKind] = useState<CommandSetKind>("COMMANDS");
   const [activityIds, setActivityIds] = useState<string[]>([]);
+  // Every set of work holds it (KEHOACH 10.17), so it is ticked and stays so; the api adds it by itself.
+  const fixed = works.data?.rows.find((one) => one.key === JOURNAL_OTHER_KEY);
   const [from, setFrom] = useState("");
   const [pasted, setPasted] = useState("");
   const [words, setWords] = useState("");
@@ -227,7 +230,7 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
   const typedIds = words.split("\n").map((one) => idOf(one)).filter(Boolean);
   const filled =
     kind === "ACTIVITIES"
-      ? activityIds.length > 0
+      ? fixed !== undefined || activityIds.length > 0
       : source === EMPTY
         ? typedIds.length > 0 && new Set(typedIds).size === typedIds.length
         : source !== PASTE || (parsed?.success === true && tied.length === 0);
@@ -245,9 +248,14 @@ function AddSet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (
               <Radio.Item value="ACTIVITIES" label={t("kindLong_ACTIVITIES")} />
             </Radio.Group>
             {kind === "ACTIVITIES" ? (
-              <Checkbox.Group legend={t("worksLegend")} value={activityIds} onValueChange={setActivityIds} className="max-h-72 overflow-y-auto">
+              <Checkbox.Group
+                legend={t("worksLegend")}
+                value={fixed ? [fixed.id, ...activityIds] : activityIds}
+                onValueChange={(next) => setActivityIds(next.filter((id) => id !== fixed?.id))}
+                className="max-h-72 overflow-y-auto"
+              >
                 {(works.data?.rows ?? []).map((one) => (
-                  <Checkbox.Item key={one.id} value={one.id} label={one.name} />
+                  <Checkbox.Item key={one.id} value={one.id} disabled={one === fixed} label={one === fixed ? t("workFixed", { name: one.name }) : one.name} />
                 ))}
               </Checkbox.Group>
             ) : (

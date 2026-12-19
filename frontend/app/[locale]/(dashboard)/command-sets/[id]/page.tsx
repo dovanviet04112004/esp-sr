@@ -21,6 +21,7 @@ import { SkeletonLine } from "@/components/ui/skeleton";
 import { Link, useRouter } from "@/i18n/navigation";
 import { api, ApiError } from "@/lib/api";
 import { useFault } from "@/lib/fault";
+import { JOURNAL_OTHER_KEY } from "@/lib/generated/journal";
 
 // A board on its way to a set fetches clips for up to a few minutes; its step is read again this often until it is there.
 const kFollowMs = 5_000;
@@ -225,13 +226,15 @@ function Works({ picked, onChange, disabled }: { picked: string[]; onChange: (ne
     <>
       <ul className="-my-2 m-0 flex list-none flex-col divide-y divide-kumo-hairline p-0">
         {all.data.rows.map((one) => {
-          const on = picked.includes(one.id);
+          const fixed = one.key === JOURNAL_OTHER_KEY;
+          const on = fixed || picked.includes(one.id);
           return (
             <li key={one.id} className="flex items-center gap-3 py-3">
-              <Checkbox checked={on} disabled={disabled} aria-label={one.name} onCheckedChange={() => onChange(on ? picked.filter((id) => id !== one.id) : [...picked, one.id])} />
+              <Checkbox checked={on} disabled={disabled || fixed} aria-label={one.name} onCheckedChange={() => onChange(on ? picked.filter((id) => id !== one.id) : [...picked, one.id])} />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className={on ? "font-medium" : "font-medium text-kumo-subtle"}>{one.name}</span>
                 <span className="text-sm text-pretty text-kumo-subtle">{`${activities("saying", { phrase: one.phrase })} · ${one.actions.map(words).join(" → ")}`}</span>
+                {fixed ? <span className="text-sm text-pretty text-kumo-subtle">{t("workFixedHint")}</span> : null}
               </span>
               <Link href={`/activities/${one.id}`} className="shrink-0 text-sm text-kumo-link hover:underline">
                 {t("openWork")}

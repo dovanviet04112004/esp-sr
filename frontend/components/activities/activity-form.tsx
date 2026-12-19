@@ -343,6 +343,7 @@ export function ActivityForm({
   onChange,
   error,
   ownId,
+  builtIn,
   disabled,
 }: {
   draft: Draft;
@@ -350,6 +351,8 @@ export function ActivityForm({
   error: unknown;
   /** The work being edited, which its own phrase is not compared with. */
   ownId?: string;
+  /** The work every set holds, whose sets nobody chooses. */
+  builtIn?: boolean;
   disabled?: boolean;
 }) {
   const t = useTranslations("activities");
@@ -443,7 +446,9 @@ export function ActivityForm({
       </Section>
 
       <Section title={t("setsTitle")}>
-        {works.length === 0 ? (
+        {builtIn ? (
+          <p className="m-0 text-pretty text-kumo-subtle">{t("setsEvery")}</p>
+        ) : works.length === 0 ? (
           <p className="m-0 text-kumo-subtle">{t("setsNone")}</p>
         ) : (
           <Checkbox.Group
