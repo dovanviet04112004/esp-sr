@@ -1558,3 +1558,19 @@ Lệnh console `feed` đưa ghi chú trên thẻ vào đường micro, loa 0. L�
 - Câu nối liền sau một câu (cửa sổ 71 bước) tới 2,57 và 2,84 s sau câu chốt vì chờ cửa sổ trước.
 - Tối 18/12 trên 0.1.36, lời thật trong lượt: 2,7–4 s sau cuối cửa sổ (§13.3), tức ~2,9–4,2 s từ hết tiếng; hai cách đo khác nhau nên chỉ
   so được gần đúng 🔬.
+
+### 13.10 Việc của cửa sổ là mạng lệnh đọc trọng số từ flash: firmware 0.1.45
+
+0.1.45 ghi mỗi cửa sổ mạng chạy bao nhiêu lượt, mất bao lâu, chấm khung và chấm cuối bao lâu. `feed` ba đoạn trong lượt "bón phân":
+
+| Cửa sổ, bước | Lượt mạng | Mạng | Chấm khung | Chấm cuối | Việc của cửa sổ | Sau câu chốt |
+|---|---|---|---|---|---|---|
+| 193 | 13 | 1 822 ms | 15 ms | 0 ms | 1 861 ms | 2 321 ms |
+| 199 | 13 | 1 821 ms | 16 ms | 1 ms | 1 864 ms | 2 199 ms |
+| 223 | 14 | 1 977 ms | 18 ms | 0 ms | 2 024 ms | 2 097 ms |
+
+- Gần trọn việc của cửa sổ là mạng lệnh: **~140 ms mỗi lượt 16 bước**, trong khi đo riêng ngày 11/10 là 63,9 ms (`latency.md` §26). Mạng
+  có `weights_in_flash` (ADR-0028), nên mỗi lượt đọc lại 3,1 MB trọng số từ flash qua bộ đệm.
+- Board C đã ở mức nhanh nhất của bộ nhớ: flash QIO 80 MHz có HPM, PSRAM octal 80 MHz, dcache 64 KB dòng 64 B.
+- Đưa trọng số vào PSRAM thì trùng từng bit và nhanh gấp ~2, nhưng cần ~3,1 MB, trong khi PSRAM trống lúc đứng yên là 164 KB (nhịp tim
+  19/12) và PSRAM trống để dành cho model thị giác (chủ repo 29/10).
