@@ -78,7 +78,7 @@
 #define THU_PRIORITY 17
 #define SACH_PRIORITY 16
 #define NHAN_PRIORITY 10
-#define NHAN_WORK_PRIORITY 2 // window work, with the console (KEHOACH 5.2)
+#define NHAN_WORK_PRIORITY 2 // open utterances' window work (KEHOACH 5.2)
 #define XAC_PRIORITY 3       // a heard command waits on it (KEHOACH 5.2)
 #define DIEU_PRIORITY 8
 #define NOI_PRIORITY 10 // with nhan_task, not behind its catch-up
@@ -388,10 +388,14 @@ static void nhan_task(void *arg)
                 if (svc_listen_woke(queued_hops) && svc_listen_work(&decision)) { hand_over(w, &decision); }
             }
         } else {
-            // Back to back while no frame waits, but under core 0's other app tasks (KEHOACH 5.2, 5.4).
-            vTaskPrioritySet(NULL, NHAN_WORK_PRIORITY);
+            // Back to back while no frame waits, over the app tasks once the utterance closed (KEHOACH 5.4).
+            vTaskPrioritySet(NULL, svc_listen_deciding() ? NHAN_PRIORITY : NHAN_WORK_PRIORITY);
             do {
-                if (svc_listen_work(&decision)) { hand_over(w, &decision); }
+                if (svc_listen_work(&decision)) {
+                    hand_over(w, &decision);
+                    // dieu_task and xac_task take the decision ahead of the next window's work (KEHOACH 5.4).
+                    vTaskPrioritySet(NULL, NHAN_WORK_PRIORITY);
+                }
                 esp_task_wdt_reset();
             } while (svc_listen_pending() && uxQueueMessagesWaiting(w->clean) == 0);
             vTaskPrioritySet(NULL, NHAN_PRIORITY);

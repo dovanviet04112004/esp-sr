@@ -135,6 +135,12 @@ bool svc_listen_pending(void);
  */
 bool svc_listen_busy(void);
 
+/** Whether the window next in line has closed: the speaker is done and only its scoring stands between them
+ *  and the decision, which then runs above core 0's other app tasks (KEHOACH 5.4).
+ *  @ctx nhan_task | non-blocking
+ */
+bool svc_listen_deciding(void);
+
 /** Step one hop of the oldest window into the network, a chunk every 16 hops; decide it once closed.
  *  @ctx nhan_task | blocks for at most one chunk of the network, or the decision
  *  @ret true with out filled once the window is decided; false otherwise, or on an error that drops it

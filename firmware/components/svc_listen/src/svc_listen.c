@@ -1030,6 +1030,11 @@ bool svc_listen_busy(void)
     return s.ready && (s.count > 0 || s.in_run);
 }
 
+bool svc_listen_deciding(void)
+{
+    return s.ready && s.count > 0 && !s.queue[s.head].open;
+}
+
 // A command of this wake's window sends the listener back to NGHE; the command net's rejection of one leaves
 // LENH waiting, SVC_LISTEN_COMMAND_TRIES at most (KEHOACH 5.4, ADR-0041).
 static void done(const window_t *w, bool commanded, bool tried)
