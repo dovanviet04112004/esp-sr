@@ -68,6 +68,7 @@
 #define NET_STACK_BYTES 4096
 #define LUONG_STACK_BYTES 4096
 #define PHU_STACK_BYTES 4096
+#define CAO_STACK_BYTES 4096 // internal RAM: ADR-0027's rule on PSRAM read back
 #define NHIN_STACK_BYTES 16384
 #define DO_STACK_BYTES 6144
 #define DONG_STACK_BYTES 3072
@@ -93,6 +94,7 @@
 #define GHI_PRIORITY 2   // over nhin_task, shooting meanwhile (KEHOACH 5.2)
 #define TRANG_PRIORITY 2
 #define PHU_PRIORITY 1 // core 1's idle time, under thu and sach (KEHOACH 5.1)
+#define CAO_PRIORITY 1 // as phu: core 1's idle time (KEHOACH 5.1, ADR-0058)
 _Static_assert(APP_DETECT_PRIORITY > NHAN_PRIORITY, "detect runs above the listener (KEHOACH 3.18)");
 _Static_assert(NOI_PRIORITY >= NHAN_PRIORITY, "a tone never queues behind the listener (KEHOACH 5.2)");
 _Static_assert(DONG_PRIORITY > APP_DETECT_PRIORITY, "the IMU and GPS drain outruns detect (KEHOACH 3.20)");
@@ -102,6 +104,7 @@ _Static_assert(DONG_PRIORITY > APP_DETECT_PRIORITY, "the IMU and GPS drain outru
 #define CLEAN_WAIT_MS 100
 #define VERIFY_WAIT_MS 100
 #define PHU_WAIT_MS 100
+#define CAO_WAIT_MS 100
 #define DIEU_WAIT_MS 100
 #define GUI_PERIOD_MS 100
 #define CRED_POLL_MS 2000
@@ -244,6 +247,18 @@ static void phu_task(void *arg)
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
     for (;;) {
         ai_engine_helper_serve(PHU_WAIT_MS);
+        esp_task_wdt_reset();
+    }
+}
+#endif
+
+#if CONFIG_SVC_LISTEN_FRONT_FAR
+static void cao_task(void *arg)
+{
+    (void)arg;
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
+    for (;;) {
+        svc_listen_front_serve(CAO_WAIT_MS);
         esp_task_wdt_reset();
     }
 }
@@ -1023,6 +1038,9 @@ static EXT_RAM_BSS_ATTR StackType_t s_luong_stack[LUONG_STACK_BYTES]
 #if CONFIG_AI_ENGINE_CORES_TWO
 static StackType_t s_phu_stack[PHU_STACK_BYTES] __attribute__((aligned(portBYTE_ALIGNMENT)));
 #endif
+#if CONFIG_SVC_LISTEN_FRONT_FAR
+static StackType_t s_cao_stack[CAO_STACK_BYTES] __attribute__((aligned(portBYTE_ALIGNMENT)));
+#endif
 #if CONFIG_APP_CAMERA_ENABLE
 static EXT_RAM_BSS_ATTR StackType_t s_nhin_stack[NHIN_STACK_BYTES]
     __attribute__((aligned(portBYTE_ALIGNMENT)));
@@ -1044,6 +1062,9 @@ static const task_spec_t kTasks[] = {
     {sach_task, "sach_task", s_sach_stack, SACH_STACK_BYTES, SACH_PRIORITY, CORE_FRAME},
 #if CONFIG_AI_ENGINE_CORES_TWO
     {phu_task, "phu_task", s_phu_stack, PHU_STACK_BYTES, PHU_PRIORITY, CORE_FRAME},
+#endif
+#if CONFIG_SVC_LISTEN_FRONT_FAR
+    {cao_task, "cao_task", s_cao_stack, CAO_STACK_BYTES, CAO_PRIORITY, CORE_FRAME},
 #endif
     {nhan_task, "nhan_task", s_nhan_stack, NHAN_STACK_BYTES, NHAN_PRIORITY, CORE_BUFFERED},
     {xac_task, "xac_task", s_xac_stack, XAC_STACK_BYTES, XAC_PRIORITY, CORE_BUFFERED},

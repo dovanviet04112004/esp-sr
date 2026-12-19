@@ -23,6 +23,7 @@
 #include "esp_wifi_types.h"
 #include "sdkconfig.h"
 #include "svc_front.h"
+#include "svc_listen.h"
 #include "svc_report.h"
 #include "svc_sensors.h"
 #include "sys_storage.h"
@@ -805,6 +806,21 @@ static int top_cmd(int argc, char **argv)
     return 0;
 }
 
+#define FRONT_CHECK_MAX_HOPS 60000 // 16 minutes of hops
+
+static int front_cmd(int argc, char **argv)
+{
+    const long hops = argc == 3 && strcmp(argv[1], "check") == 0 ? strtol(argv[2], NULL, 10) : 0;
+    if (hops < 1 || hops > FRONT_CHECK_MAX_HOPS) {
+        printf("front check <hops>: compare cao_task's pitch front with one on nhan_task, 1..%d hops\n",
+               FRONT_CHECK_MAX_HOPS);
+        return 1;
+    }
+    const esp_err_t err = svc_listen_front_check((uint32_t)hops);
+    printf("front check %ld: %s; svc_listen logs the result\n", hops, esp_err_to_name(err));
+    return err == ESP_OK ? 0 : 1;
+}
+
 // Board C's serial lines reach no reset pin, so this is the PC's only way to restart it (KEHOACH 2.1).
 static int restart_cmd(int argc, char **argv)
 {
@@ -827,6 +843,13 @@ static esp_err_t register_commands(void)
         .func = top_cmd,
     };
     ESP_RETURN_ON_ERROR(esp_console_cmd_register(&top), TAG, "top");
+    const esp_console_cmd_t front = {
+        .command = "front",
+        .help = "Check the pitch front on core 1 against one on nhan_task, bit for bit (ADR-0058)",
+        .hint = "check <hops>",
+        .func = front_cmd,
+    };
+    ESP_RETURN_ON_ERROR(esp_console_cmd_register(&front), TAG, "front");
 
     s_wifi_args.action = arg_str1(NULL, NULL, "set", "the only action");
     s_wifi_args.ssid = arg_str1(NULL, NULL, "<ssid>", "network name");
