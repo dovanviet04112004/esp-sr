@@ -752,6 +752,59 @@ static esp_err_t register_play(void)
 }
 #endif
 
+#define TOP_DEFAULT_S 5
+#define TOP_MAX_S 60
+#define TOP_SPARE_TASKS 8 // tasks that may start while top waits
+#define TOP_MS_PER_S 1000
+#define TOP_US_PER_MS 1000
+#define TOP_PCT 100.0
+
+static const TaskStatus_t *task_in(const TaskStatus_t *tasks, UBaseType_t n, TaskHandle_t handle)
+{
+    for (UBaseType_t i = 0; i < n; i++) {
+        if (tasks[i].xHandle == handle) { return &tasks[i]; }
+    }
+    return NULL;
+}
+
+static const char *core_name(TaskHandle_t task)
+{
+    const BaseType_t core = xTaskGetCoreID(task);
+    return core == tskNO_AFFINITY ? "-" : (core == 0 ? "0" : "1");
+}
+
+static int top_cmd(int argc, char **argv)
+{
+    const int seconds = argc == 2 ? atoi(argv[1]) : TOP_DEFAULT_S;
+    if (argc > 2 || seconds < 1 || seconds > TOP_MAX_S) {
+        printf("top [seconds]: each task's share of a core over 1..%d s, %d when left out\n", TOP_MAX_S,
+               TOP_DEFAULT_S);
+        return 1;
+    }
+    const UBaseType_t room = uxTaskGetNumberOfTasks() + TOP_SPARE_TASKS;
+    TaskStatus_t *before = heap_caps_calloc(2 * room, sizeof(TaskStatus_t), MALLOC_CAP_SPIRAM);
+    if (before == NULL) {
+        printf("top: no PSRAM for %u task records\n", (unsigned)(2 * room));
+        return 1;
+    }
+    TaskStatus_t *after = before + room;
+    configRUN_TIME_COUNTER_TYPE began = 0, ended = 0;
+    const UBaseType_t n_before = uxTaskGetSystemState(before, room, &began);
+    vTaskDelay(pdMS_TO_TICKS((uint32_t)seconds * TOP_MS_PER_S));
+    const UBaseType_t n_after = uxTaskGetSystemState(after, room, &ended);
+    const uint32_t span = (uint32_t)(ended - began);
+    printf("top: %u ms\n%-16s core prio %%core\n", (unsigned)(span / TOP_US_PER_MS), "task");
+    for (UBaseType_t i = 0; i < n_after; i++) {
+        const TaskStatus_t *was = task_in(before, n_before, after[i].xHandle);
+        const uint32_t ran =
+            (uint32_t)(after[i].ulRunTimeCounter - (was != NULL ? was->ulRunTimeCounter : 0));
+        printf("%-16s %4s %4u %5.1f\n", after[i].pcTaskName, core_name(after[i].xHandle),
+               (unsigned)after[i].uxCurrentPriority, span > 0 ? TOP_PCT * ran / span : 0.0);
+    }
+    heap_caps_free(before);
+    return 0;
+}
+
 // Board C's serial lines reach no reset pin, so this is the PC's only way to restart it (KEHOACH 2.1).
 static int restart_cmd(int argc, char **argv)
 {
@@ -767,6 +820,13 @@ static esp_err_t register_commands(void)
         .func = restart_cmd,
     };
     ESP_RETURN_ON_ERROR(esp_console_cmd_register(&restart), TAG, "restart");
+    const esp_console_cmd_t top = {
+        .command = "top",
+        .help = "Each task's share of its core over some seconds, from FreeRTOS run time (KEHOACH 5.6)",
+        .hint = "[seconds]",
+        .func = top_cmd,
+    };
+    ESP_RETURN_ON_ERROR(esp_console_cmd_register(&top), TAG, "top");
 
     s_wifi_args.action = arg_str1(NULL, NULL, "set", "the only action");
     s_wifi_args.ssid = arg_str1(NULL, NULL, "<ssid>", "network name");
