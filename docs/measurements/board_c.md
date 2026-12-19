@@ -1539,3 +1539,22 @@ Lệnh console `feed` đưa ghi chú trên thẻ vào đường micro, loa 0. L�
 - Từ lúc cửa sổ đầu mở tới quyết định là 5,7 s, trong đó các lượt `svc_listen_work` chỉ 2,1 s: phần còn lại `nhan_task` làm việc mỗi
   bước, hay chờ front ở nhân 1. Front ở nhân 1 tốn 3,7 ms mỗi bước và `nhan_task` đợi nó mỗi bước, nên việc chấm, cùng task, không
   dùng được lúc đợi ấy; lợi thật chỉ ~0,7 ms mỗi bước thay ~2,4 ms 🔬.
+
+### 13.9 Độ trễ một lệnh đơn lẻ trong lượt: firmware 0.1.43 và 0.1.44
+
+- 0.1.43 (front lệch một hop, `front check 2000` lệch 0), cùng năm ghi chú đưa liền: cửa sổ đầu 3 458 ms sau câu chốt (0.1.42: 4 227),
+  các cửa sổ xếp hàng 4,5–7,6 s. Bảng tải trong lúc `feed` cho thấy console ăn 17,7–18,5% nhân 0 vì đọc thẻ từng khúc 2 KB, nhân 0 rảnh
+  còn 5–7%: công cụ làm chậm chính thứ nó đo.
+- 0.1.44 đọc trước 3 s đầu mỗi ghi chú vào PSRAM; console còn 0,4–0,5% nhân 0. Lượt "bón phân", mỗi đoạn đưa riêng, cách nhau ~6 s:
+
+| Đoạn | Cửa sổ, bước | Việc của cửa sổ | Quyết định sau câu chốt | Từ hết tiếng tới quyết định |
+|---|---|---|---|---|
+| `B530/000004` | 144 | 1 462 ms | 2 173 ms | ~2,8 s |
+| `B530/000009` | 190 | 1 716 ms | 2 518 ms | ~3,2 s |
+| `B530/000011` | 196 | 1 878 ms | 2 287 ms | ~2,9 s |
+| `B525/000001` | 115 | 1 181 ms | 1 119 ms | ~1,8 s |
+
+- Cột cuối cộng 0,64 s cố định: `vad` giữ 0,24 s sau tiếng cuối, câu chốt sau 0,4 s im. Lời đáp bắt đầu ngay sau quyết định.
+- Câu nối liền sau một câu (cửa sổ 71 bước) tới 2,57 và 2,84 s sau câu chốt vì chờ cửa sổ trước.
+- Tối 18/12 trên 0.1.36, lời thật trong lượt: 2,7–4 s sau cuối cửa sổ (§13.3), tức ~2,9–4,2 s từ hết tiếng; hai cách đo khác nhau nên chỉ
+  so được gần đúng 🔬.
