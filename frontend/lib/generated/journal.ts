@@ -5,6 +5,9 @@
 /** Command ids a board keeps for the words it hears while an entry runs: no activity may take one. */
 export const JOURNAL_WORD_IDS = ["viec_chup", "viec_bo_qua", "viec_dung"] as const;
 
+/** The key of the kind of work every set of work holds: one press of a board's button begins it (KEHOACH 3.22). */
+export const JOURNAL_OTHER_KEY = "viec_khac";
+
 /** Every way to say each of those words, which a board hears only while an entry runs (KEHOACH 3.22). */
 export const JOURNAL_PHRASES = [
   { id: "viec_chup", text: "chụp ảnh" },

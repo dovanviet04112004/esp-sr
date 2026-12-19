@@ -1300,6 +1300,8 @@ def journal_values() -> dict:
     if missing := [reply for reply in j["lines"].values() if reply not in spoken]:
         raise SystemExit(f"journal.yaml: responses/vi.json has no {missing}")
     asks = [j["words"][key] for key in ("shoot", "skip", "stop")]
+    if j["other"]["key"] in {ask["id"] for ask in asks}:
+        raise SystemExit("journal.yaml: other.key is one of the words an entry listens for")
     phrases = [(ask["id"], phrase) for ask in asks for phrase in ask["say"]]
     if len({phrase for _, phrase in phrases}) != len(phrases) or len({ask["id"] for ask in asks}) != len(asks):
         raise SystemExit("journal.yaml: words must have their own ids and phrases")
@@ -1318,7 +1320,9 @@ def gen_journal_h(j: dict) -> str:
     out.append(f"#define GEN_JOURNAL_REMIND_S {j['waits']['remind_s']}")
     out.append(f"#define GEN_JOURNAL_CLOSE_S {j['waits']['close_s']}")
     out.append(f"#define GEN_JOURNAL_ENTRY_MAX_S {j['waits']['entry_max_s']}")
+    out.append(f"#define GEN_JOURNAL_OTHER_KEY {c_str(j['other']['key'])}")
     out.append(f"#define GEN_JOURNAL_BUTTON_LONG_MS {j['button']['long_ms']}")
+    out.append(f"#define GEN_JOURNAL_BUTTON_DOUBLE_MS {j['button']['double_ms']}")
     out.append(f'#define GEN_JOURNAL_CLIP_FOLDER "{clips["folder"]}"')
     for key in ("max_bytes", "payload_bytes", "answer_s", "retry_s", "tries"):
         out.append(f"#define GEN_JOURNAL_CLIP_{key.upper()} {clips[key]}")
@@ -1339,6 +1343,8 @@ def gen_journal_ts(j: dict) -> str:
     return banner("contracts/journal.yaml", "//") + (
         "\n/** Command ids a board keeps for the words it hears while an entry runs: no activity may take one. */\n"
         f"export const JOURNAL_WORD_IDS = [{words}] as const;\n\n"
+        "/** The key of the kind of work every set of work holds: one press of a board's button begins it (KEHOACH 3.22). */\n"
+        f"export const JOURNAL_OTHER_KEY = {json.dumps(j['other']['key'])};\n\n"
         "/** Every way to say each of those words, which a board hears only while an entry runs (KEHOACH 3.22). */\n"
         f"export const JOURNAL_PHRASES = [\n{phrases}] as const;\n\n"
         "/** What a command's response id says, as responses/vi.json words it (KEHOACH 10.17). */\n"

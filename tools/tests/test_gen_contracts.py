@@ -654,6 +654,18 @@ class JournalTests(unittest.TestCase):
         with mock.patch.object(gen_contracts, "load_yaml", return_value=broken), self.assertRaises(SystemExit):
             gen_contracts.journal_values()
 
+    def test_the_board_and_the_web_name_the_same_other_work(self) -> None:
+        values = gen_contracts.journal_values()
+        key = values["other"]["key"]
+        self.assertIn(f'#define GEN_JOURNAL_OTHER_KEY "{key}"\n', gen_contracts.gen_journal_h(values))
+        self.assertIn(f'export const JOURNAL_OTHER_KEY = "{key}";\n', gen_contracts.gen_journal_ts(values))
+
+    def test_an_other_work_named_as_a_word_stops_generation(self) -> None:
+        broken = gen_contracts.load_yaml("journal.yaml")
+        broken["other"]["key"] = broken["words"]["stop"]["id"]
+        with mock.patch.object(gen_contracts, "load_yaml", return_value=broken), self.assertRaises(SystemExit):
+            gen_contracts.journal_values()
+
     def test_one_phrase_under_two_words_stops_generation(self) -> None:
         broken = gen_contracts.load_yaml("journal.yaml")
         broken["words"]["skip"]["say"].append(broken["words"]["stop"]["say"][0])
