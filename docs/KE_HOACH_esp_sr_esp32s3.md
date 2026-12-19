@@ -2196,7 +2196,8 @@ trăm nghìn câu, vì lệnh hụt ở Cửa 3 là lệnh thiếu dữ liệu c
 **Học tiếp từ một run** (`train.init`): run mới khởi từ trọng số và thống kê đặc trưng của run ấy. `train.init_steps` là số bước
 run ấy đã học: mọi lịch theo bước của phần khởi đầu (phần bỏ ngẫu nhiên, phanh điểm chú ý, ràng buộc, sàn của `blend`) đi tiếp từ
 bước ấy thay vì làm lại từ đầu, kẻo mạng đã học bị bỏ bớt như mạng mới. Thêm câu cốt lõi thì học tiếp từ run trong khoá của chip:
-mạng ấy đã nghe tốt lời nói thường, chỉ thiếu vài câu.
+mạng ấy đã nghe tốt lời nói thường, chỉ thiếu vài câu. Cách học tiếp nằm ở `configs/models/command_ctc_core.yaml`, chồng lên công
+thức của chip: `recipe=zipformer+core` cho S31, `recipe=core` cho S3.
 
 **Thước** (Cửa 3), chung cho hai đường, ở `srpipe/tasks/command/eval.py`: mỗi lệnh **≥ 90%**, từ chối đúng **≥ 95%**,
 trên các phiên thu qua board mà split giao cho `test`, tách theo người nói và phòng; phiên `train` của người dùng thật
@@ -3903,12 +3904,13 @@ ml/
 │   ├── scenes/speaker.yaml            # khảo sát §3.17: bộ trích ghim bản, phiên đăng ký và thử, người lạ, k, seed
 │   ├── scenes/device.yaml             # đường mô phỏng board của E4-T8: kho phòng, mức nói, nhiễu, micro, log-mel
 │   └── models/{ns.yaml, wake.yaml, command.yaml, command_kws.yaml, command_ctc.yaml, command_ctc_zipformer.yaml,
-│                speaker.yaml, pitch.yaml, punct.yaml, vad.yaml, synth.yaml, quant.yaml, detect.yaml}
+│                command_ctc_core.yaml, speaker.yaml, pitch.yaml, punct.yaml, vad.yaml, synth.yaml, quant.yaml, detect.yaml}
 │                                      #   ns.yaml: split, bộ trộn, hai ứng viên và lịch học chung của khe ns
 │                                      #   (§3.9); command.yaml: đường sản phẩm (backend), đặc trưng;
 │                                      #   command_kws.yaml, command_ctc.yaml: split, mạng, lịch học của từng
 │                                      #   đường; command_ctc_zipformer.yaml: công thức lượt gộp §3.12, SET
-│                                      #   recipe=zipformer chồng nó lên; speaker.yaml: đường chip §3.17, bộ trích nhập thành run, thang
+│                                      #   recipe=zipformer chồng nó lên; command_ctc_core.yaml: học tiếp trên
+│                                      #   split thêm câu cốt lõi, recipe=<công thức>+core; speaker.yaml: đường chip §3.17, bộ trích nhập thành run, thang
 │                                      #   int8, bản dò, biến thể b0/b3 của make product SPEAKER=; pitch.yaml:
 │                                      #   SwiftF0 §3.11, bản ghim, thang int8; vad.yaml: Silero VAD §3.10, bản
 │                                      #   ghim, cách đọc đầu vào, thang int8, cửa; quant.yaml: thang §3.14

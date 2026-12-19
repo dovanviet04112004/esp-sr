@@ -19,7 +19,7 @@ import yaml
 
 from srpipe.core import corpus, extract, screen, splits
 from srpipe.core.audio_io import ItemReader, to_float, to_int16
-from srpipe.core.config import apply_overrides, data_paths, device_of, load_yaml
+from srpipe.core.config import data_paths, device_of, load_yaml
 from srpipe.dsp.afe.chain import ChainConfig
 from srpipe.dsp.spec.mel import Mel, MelConfig
 from srpipe.dsp.spec.stft import Stft
@@ -644,7 +644,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--app", default="", help="join: <name>_v<N>:<manifest sha256>,... of the flagged datasets")
     parser.add_argument("--as", dest="name", default="", help="join: the derived split's name, <version>+<code>")
     args = parser.parse_args(argv)
-    cfg, paths = apply_overrides(load_yaml(ctc.CONFIG), args.overrides), data_paths()
+    cfg, paths = ctc.configured(args.overrides), data_paths()
     if args.step in ("core", "join"):
         out = grow(cfg, paths) if args.step == "core" else join(cfg, paths, splits.parse_apps(args.app), args.name)
         problems = splits.check_version(out)

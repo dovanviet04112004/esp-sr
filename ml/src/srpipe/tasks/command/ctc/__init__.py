@@ -7,7 +7,8 @@ RECIPE = "recipe"
 
 
 def configured(overrides: list[str]) -> dict:
-    """command_ctc.yaml under overrides, each key=value; recipe=<name> first lays command_ctc_<name>.yaml over it."""
-    name = apply_overrides({}, overrides).get(RECIPE)
-    files = [CONFIG.stem, *([f"{CONFIG.stem}_{name}"] if name else [])]
+    """command_ctc.yaml under overrides, each key=value; recipe=<name>[+<name>] first lays command_ctc_<name>.yaml of
+    each name over it in turn."""
+    names = apply_overrides({}, overrides).get(RECIPE)
+    files = [CONFIG.stem, *(f"{CONFIG.stem}_{name}" for name in (names.split("+") if names else []))]
     return load_config(*(f"models/{file}" for file in files), overrides=overrides)

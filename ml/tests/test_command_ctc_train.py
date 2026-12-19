@@ -236,6 +236,9 @@ def test_a_recipe_lies_over_the_config_and_the_other_overrides_over_both() -> No
     assert cfg["train"]["scores"] == plain["train"]["scores"] | {"use": True}
     assert cfg["train"]["masks"] == plain["train"]["masks"] and cfg["model"]["stacks"] == plain["model"]["stacks"]
     assert ctc.configured([]) == plain
+    both = ctc.configured(["recipe=zipformer+core", "train.steps=7"])
+    assert both["model"] == cfg["model"] and both["train"]["scores"]["use"] and both["pitch_source"] is None
+    assert both["train"]["init_steps"] == 40000 and both["train"]["steps"] == 7, "each recipe in turn, then overrides"
     with pytest.raises(FileNotFoundError):
         ctc.configured(["recipe=conformer"])
 
@@ -665,6 +668,24 @@ def test_a_run_from_init_reads_its_statistics_and_weights_and_holds_the_pitch_di
     assert torch.equal(second.front.proj.weight[:, pitch_columns], first.front.proj.weight[:, pitch_columns])
     assert not torch.equal(second.front.proj.weight[:, :-3], first.front.proj.weight[:, :-3])
     assert second.lookahead is not None and [row["step"] for row in history] == [2]
+
+
+def test_the_schedules_of_a_start_go_on_from_the_steps_init_had_learnt(tmp_path: Path, monkeypatch) -> None:
+    cfg = load_yaml(ctc.CONFIG)
+    cfg["train"] |= {"batch": 2, "steps": 2, "eval_every": 2, "init_steps": 100}
+    seen: dict[str, list[int]] = {"skips": [], "scores": [], "constraints": [], "floor": []}
+    skipping, held_open, constrained = train.skips.skipping, train.constraints.held_open, train.constraints.constrained
+    floor = train.encoder.blend_floor
+    monkeypatch.setattr(train.skips, "skipping", lambda n, s, k, *a: seen["skips"].append(k) or skipping(n, s, k, *a))
+    monkeypatch.setattr(train.constraints, "held_open", lambda n, s, k: seen["scores"].append(k) or held_open(n, s, k))
+    monkeypatch.setattr(
+        train.constraints, "constrained", lambda n, s, k, d: seen["constraints"].append(k) or constrained(n, s, k, d)
+    )
+    monkeypatch.setattr(train.encoder, "blend_floor", lambda c, k: seen["floor"].append(k) or floor(c, k))
+    _, _, history = train.train(cfg, tiny_sets(tmp_path), "cpu", tmp_path / "run")
+    went_on = all(steps == [101, 102] for steps in seen.values())
+    assert went_on, f"from step one a trained net would be left out as a new one is: {seen}"
+    assert history[-1]["step"] == 2 and history[-1]["lr"] == pytest.approx(cfg["train"]["final_learning_rate"])
 
 
 def test_init_refuses_the_weights_of_another_net(tmp_path: Path) -> None:

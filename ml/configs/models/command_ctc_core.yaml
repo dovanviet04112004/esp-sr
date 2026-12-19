@@ -1,0 +1,9 @@
+# A locked run going on over a split grown by the core phrases (KEHOACH 3.12, E16-T83), laid over a chip's own recipe by SET
+# recipe=core or recipe=zipformer+core, which also names the split and train.init.
+pitch_source: null                 # the contract's pitch, as the chip hears
+simulate: {mel_from: null}         # the grown split's base is linked whole, what it adds simulated whole
+train:
+  init_steps: 40000                # both locked runs learnt this long
+  steps: 16000                     # about two passes of the train shards
+  learning_rate: 3.0e-4            # where a 40 000 step run stands at 26 000, falling to its last rate again
+  eval_every: 1000
