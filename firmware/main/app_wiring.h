@@ -20,6 +20,7 @@ extern "C" {
 
 #define APP_FRAME_SLOTS 8
 #define APP_DETECT_PRIORITY 11 // above nhan_task for one detect run (KEHOACH 3.18)
+#define APP_CHAIN_MICS (CONFIG_APP_MIC_COUNT > 0 ? CONFIG_APP_MIC_COUNT : 1) // a headset is one channel
 #if CONFIG_APP_SPEAKER_ENABLE
 #define APP_FRAME_MAX_CHANNELS (CONFIG_APP_MIC_COUNT + 1) // the microphones and the speaker reference
 #else

@@ -202,9 +202,9 @@ static void feed_frame(int16_t *frame)
         memset((uint8_t *)s_feed_hop + got, 0, sizeof(s_feed_hop) - got);
         atomic_fetch_add(&s_feed_short, 1);
     }
-    const size_t channels = drv_audio_channels();
+    const size_t channels = CONFIG_APP_MIC_COUNT > 0 ? drv_audio_channels() : 1;
     for (size_t i = 0; i < GEN_GRID_HOP_SAMPLES; i++) {
-        for (size_t c = 0; c < CONFIG_APP_MIC_COUNT; c++) {
+        for (size_t c = 0; c < APP_CHAIN_MICS; c++) {
             frame[i * channels + c] = s_feed_hop[i];
         }
     }
