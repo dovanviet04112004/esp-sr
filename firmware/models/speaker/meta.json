@@ -7,13 +7,13 @@
       "file": "speaker.espdl",
       "entry": "speaker",
       "kind": "espdl",
-      "sha256": "2b1c8546eee77d2dba61032d4955240d990ea3dccf941bc272bcb4d1ddefe58c"
+      "sha256": "ed1496ca7954aafe1daa188f102df912f250cc618998ee5367379d35f9d2056c"
     },
     {
       "file": "cohort.bin",
       "entry": "speaker_cohort",
       "kind": "cohort",
-      "sha256": "9ed21501071e2f4cca9656f4ccde17e5bdd313078d89894d68aa597798b59288"
+      "sha256": "27eb897ec4eb342aadbcac8508fd0a62e91b31d18e2656f811437c640ed64de3"
     }
   ],
   "learnt_from": {
@@ -24,7 +24,7 @@
       "url": "https://github.com/PalabraAI/redimnet2/releases/download/v1.0.0/b0-vox2-lm.pt"
     }
   },
-  "speaker_hash": "0xd94df25c",
+  "speaker_hash": "0x4797da97",
   "features": {
     "name": "tf_mel72",
     "frames": 149,
@@ -37,14 +37,14 @@
   },
   "threshold": {
     "milli_z": [
-      1486,
-      2100,
-      2430,
-      2640,
-      2691,
-      2846,
-      2882,
-      3020
+      645,
+      1747,
+      2422,
+      2540,
+      2720,
+      2756,
+      3016,
+      3268
     ],
     "impostors_passing": [
       0.05,
@@ -64,44 +64,44 @@
       ],
       "milli_z": [
         [
-          1486,
-          1486,
-          1486
+          645,
+          645,
+          645
         ],
         [
-          2100,
-          2100,
-          2100
+          1747,
+          1747,
+          1747
         ],
         [
-          2430,
-          2430,
-          2430
+          2422,
+          2422,
+          2422
         ],
         [
-          2640,
-          2640,
-          2640
+          2540,
+          2540,
+          2540
         ],
         [
-          2691,
-          2691,
-          2691
+          2720,
+          2720,
+          2720
         ],
         [
-          2846,
-          2846,
-          2846
+          2756,
+          2756,
+          2756
         ],
         [
-          2882,
-          2882,
-          2882
+          3016,
+          3016,
+          3016
         ],
         [
-          3020,
-          3020,
-          3020
+          3268,
+          3268,
+          3268
         ]
       ]
     }
@@ -109,8 +109,9 @@
   "cohort": {
     "seed": 20261010,
     "stream": 3,
+    "heard": "rooms",
     "speakers": 27,
-    "rows": 380,
+    "rows": 944,
     "top": 100
   },
   "weights_in_flash": true

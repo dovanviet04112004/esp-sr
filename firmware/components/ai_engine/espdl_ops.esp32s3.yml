@@ -7,7 +7,7 @@ nets:
   command/command_ctc.espdl: 75e0b8b976d2b646b28ff69376d17867a734e8e3731c2716084ab0317247360f
   detect/detect.espdl: 1e9e6716c357c8846d05484d4c18254c4d34546ead448ab379a2272257f46c72
   pitch/pitch.espdl: b6ed96ac493b4fb0366a9b0a9ad980ba3a27720cd1b4157d4fcb0527bf53771c
-  speaker/speaker.espdl: 2b1c8546eee77d2dba61032d4955240d990ea3dccf941bc272bcb4d1ddefe58c
+  speaker/speaker.espdl: ed1496ca7954aafe1daa188f102df912f250cc618998ee5367379d35f9d2056c
   vad_silero/vad_silero.espdl: 528d9077408d722784acea00354d6d260eb0f69cec3cc2d2a55e1bd6c0dcbe72
   wake/wake.espdl: 4a29b5645c2ab95e9991398710310f1cec00486dfdbb832b7b049ec5ea430942
 ops:
