@@ -193,7 +193,7 @@ export class RolloutsController {
   @Get(":deviceId/vision-switch/plan")
   @ApiParam(DEVICE_PARAM)
   @ApiOperation({
-    summary: "Hộp Sửa việc rồi đổi: các ảnh trong bộ việc của board mà model mới sẽ để trống vật, và các lớp model mới nhận ra",
+    summary: "Hộp Sửa việc rồi đổi: các ảnh trong bộ việc của board mà model mới sẽ để trống vật, các lớp model mới nhận ra, các bộ việc khác",
     description: "Rỗng ở pictures thì bản ấy không vướng vật, mời thẳng được. Bản không phải VISION thì RELEASE_WRONG_KIND.",
   })
   @ApiOkResponse({ type: VisionPlanView, description: "Các ảnh cần chọn vật và các lớp để chọn" })
@@ -208,13 +208,16 @@ export class RolloutsController {
   @ApiOperation({
     summary: "Sửa việc rồi đổi model thị giác của một board, một lần bấm (KẾ HOẠCH §10.10)",
     description:
-      "Thêm vật chọn vào từng ảnh (vật cũ giữ), gửi bộ của board như nút Gửi, mời ảnh khi board dùng bộ ấy, bỏ vật cũ khi board chạy model " +
-      "mới nếu không board nào cùng bộ còn cần. Từ chối: VISION_PICKS_INVALID (thiếu ảnh nào sẽ trống, vật ngoài lớp của bản, hay quá " +
-      "bốn vật một ảnh), ACTIVITY_OBJECTS_TOO_MANY (một bộ quá 16 vật), VISION_SWITCH_RUNNING (board đang có một lần đổi), và lý do của " +
+      "Gửi đúng một trong picks và setId, không thì VALIDATION_FAILED. picks: thêm vật chọn vào từng ảnh (vật cũ giữ), gửi bộ của board như " +
+      "nút Gửi, mời ảnh khi board dùng bộ ấy; khi board chạy model mới thì bỏ vật cũ và ghi câu mới, nếu không board nào cùng bộ còn cần vật " +
+      "cũ. setId: mời ảnh ngay, và khi board chạy model mới thì chuyển nó sang bộ việc ấy. Từ chối: VISION_PICKS_INVALID (thiếu ảnh nào sẽ " +
+      "trống, vật ngoài lớp của bản, hay quá bốn vật một ảnh), LINE_CHARS và LINE_LONG (câu không đọc được), ACTIVITY_OBJECTS_TOO_MANY (một " +
+      "bộ quá 16 vật), VISION_SET_INVALID (bộ không phải bộ việc, chưa có việc, hay chính bộ đang dùng), VISION_SET_LACKS_OBJECTS (bộ ấy có " +
+      "ảnh model mới không nhận ra vật nào), VISION_SWITCH_RUNNING (board đang có một lần đổi), và lý do của " +
       "bản trừ RELEASE_LACKS_OBJECTS, DEVICE_OFFLINE, OTA_IN_PROGRESS, BROKER_DOWN, những lý do lần đổi tự chờ qua. Một dòng kiểm toán " +
-      "vision.switch kèm vật trước và sau của từng ảnh.",
+      "vision.switch kèm vật trước và sau của từng ảnh, hay bộ chuyển sang.",
   })
-  @ApiOkResponse({ type: VisionSwitchView, description: "Lần đổi ở bước SET" })
+  @ApiOkResponse({ type: VisionSwitchView, description: "Lần đổi ở bước SET; đổi sang bộ khác mà mời được ngay thì ở OTA" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
   startVisionSwitch(@Param("deviceId") deviceId: string, @Body() body: StartVisionSwitchDto, @CurrentViewer() viewer: Viewer): Promise<VisionSwitchView> {
     return this.switches.start(deviceId, body, viewer);

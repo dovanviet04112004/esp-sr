@@ -214,7 +214,8 @@ model CommandSet {
   activities CommandSetActivity[]
   devices    Device[]
   projects   Project[]
-  switches   VisionSwitch[]
+  switches   VisionSwitch[]       @relation("SwitchFrom")
+  switchesTo VisionSwitch[]       @relation("SwitchTo")
 }
 
 /// A product line, such as the camera journal or the smart home (KEHOACH 10.6); firmware names its key in up/status
@@ -656,6 +657,8 @@ model VisionSwitch {
   deviceId    String
   releaseId   String
   setId       String
+  /// The set the board moves to once it runs the new model, in place of picks for its own
+  targetId    String?
   step        VisionSwitchStep @default(SET)
   picks       Json
   dropped     Json?
@@ -665,7 +668,8 @@ model VisionSwitch {
   updatedAt   DateTime         @updatedAt
   device      Device           @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
   release     Release          @relation(fields: [releaseId], references: [id], onDelete: Cascade)
-  set         CommandSet       @relation(fields: [setId], references: [id], onDelete: Cascade)
+  set         CommandSet       @relation("SwitchFrom", fields: [setId], references: [id], onDelete: Cascade)
+  target      CommandSet?      @relation("SwitchTo", fields: [targetId], references: [id], onDelete: SetNull)
   createdBy   User?            @relation("VisionSwitches", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([deviceId, createdAt])

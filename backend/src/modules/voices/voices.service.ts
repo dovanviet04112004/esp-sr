@@ -25,7 +25,7 @@ import { MinioService } from "../../common/storage/minio.service.js";
 import { SignedLinks } from "../../common/storage/signed-link.js";
 import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
-import { wantedLines } from "../activities/activity-lines.js";
+import { linesAhead, wantedLines } from "../activities/activity-lines.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { BOARD_EVENT, type BoardMessage } from "../mqtt/mqtt.events.js";
@@ -123,20 +123,23 @@ export class VoicesService {
     this.workerUntil = Date.now() + forMs;
   }
 
-  /** The next line without a clip, or null when every wanted one is spoken or given up on. */
+  /** The next line without a clip, those a running vision switch needs only at its end after all others, or null when every
+   *  one is spoken or given up on. */
   async claim(): Promise<VoiceJobView | null> {
     this.workerSeen(WORKER_SEEN_MS);
     await this.sweep();
     const lease = new Date(Date.now() - CLAIM_LEASE_MS);
     return this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}::int, 0)`;
-      const wanted = await wantedLines(tx);
-      await tx.voiceClip.createMany({ data: wanted.map((text) => ({ text })), skipDuplicates: true });
-      const next = await tx.voiceClip.findFirst({
-        where: { text: { in: wanted }, state: "PENDING", OR: [{ claimedAt: null }, { claimedAt: { lt: lease } }] },
-        orderBy: [{ attempts: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-        select: { id: true, text: true, round: true },
-      });
+      const [wanted, ahead] = [await wantedLines(tx), await linesAhead(tx)];
+      await tx.voiceClip.createMany({ data: [...new Set([...wanted, ...ahead])].map((text) => ({ text })), skipDuplicates: true });
+      const nextOf = (lines: string[]) =>
+        tx.voiceClip.findFirst({
+          where: { text: { in: lines }, state: "PENDING", OR: [{ claimedAt: null }, { claimedAt: { lt: lease } }] },
+          orderBy: [{ attempts: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+          select: { id: true, text: true, round: true },
+        });
+      const next = (await nextOf(wanted)) ?? (await nextOf(ahead));
       if (!next) {
         return null;
       }
@@ -278,7 +281,7 @@ export class VoicesService {
 
   // A row no line wants goes with its file, unless a set some board holds still names its clip.
   private async sweep(): Promise<void> {
-    const wanted = new Set(await wantedLines(this.db));
+    const wanted = new Set([...(await wantedLines(this.db)), ...(await linesAhead(this.db))]);
     const rows = await this.db.voiceClip.findMany({ select: { id: true, text: true, sha256: true } });
     const spare = rows.filter((row) => !wanted.has(row.text));
     if (spare.length === 0) {

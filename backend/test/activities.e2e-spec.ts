@@ -356,6 +356,8 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal(byName.get("person")?.missing, 0);
       assert.equal(byName.get("fruit")?.missing, 2, "the two boards of the other image");
       assert.ok(byName.get("cup")?.missingOn.includes(`Máy số 2 ${run}`));
+      assert.equal(byName.get("tool")?.missing, 3, "a class of a released image no board runs yet");
+      assert.equal(byName.get("unicorn"), undefined, "no image knows it (negative control)");
     });
 
     it("is staff's to change, while anybody signed in reads the names to assign by", async () => {
@@ -920,7 +922,7 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
     it("plans the pictures a new model would leave empty, and none for a model that knows them", async () => {
       const plan = await as("engineer").get(`/api/rollouts/${boards.mine}/vision-switch/plan?releaseId=${await releaseOf(vision.bare)}`);
       assert.equal(plan.status, 200, plan.text);
-      assert.deepEqual(plan.body.pictures, [{ activityId: waterId, activityName: "Tưới nước", position: 0, objects: ["person"] }]);
+      assert.deepEqual(plan.body.pictures, [{ activityId: waterId, activityName: "Tưới nước", position: 0, objects: ["person"], sayAsk: null, sayMissing: null }]);
       assert.deepEqual(plan.body.classes.map((one: { name: string }) => one.name), ["cup"]);
       const known = await as("engineer").get(`/api/rollouts/${boards.mine}/vision-switch/plan?releaseId=${await releaseOf(vision.coco)}`);
       assert.deepEqual(known.body.pictures, [], "a model that knows a person empties nothing (negative control)");
@@ -989,6 +991,73 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       const ended = await switchOf();
       assert.equal(ended.step, "DONE");
       assert.deepEqual(ended.dropped.map((one) => one.objects), [["person", "cup"]]);
+    });
+
+    it("keeps a picture's own lines until the board runs the new model, then writes the ones given, read ahead of need", async () => {
+      const actionOf = async () => db.activityAction.findUniqueOrThrow({ where: { activityId_position: { activityId: waterId, position: 0 } } });
+      await db.activityAction.update({ where: { activityId_position: { activityId: waterId, position: 0 } }, data: { sayAsk: "Mời chụp cái cuốc.", sayMissing: null } });
+      const plan = await as("engineer").get(`/api/rollouts/${boards.mine}/vision-switch/plan?releaseId=${await releaseOf(vision.bare)}`);
+      assert.deepEqual(plan.body.pictures[0], { activityId: waterId, activityName: "Tưới nước", position: 0, objects: ["tool"], sayAsk: "Mời chụp cái cuốc.", sayMissing: null });
+      const pressed = async (pick: Record<string, unknown>) =>
+        as("engineer").post(`/api/rollouts/${boards.mine}/vision-switch`).send({ releaseId: await releaseOf(vision.bare), picks: [{ activityId: waterId, position: 0, objects: ["cup"], ...pick }] });
+      const unread = await pressed({ sayAsk: "Chụp 2 cái cốc" });
+      assert.deepEqual([unread.status, unread.body.message, unread.body.fields], [400, "LINE_CHARS", ["picks.0.sayAsk"]]);
+      assert.deepEqual((await actionOf()).objects, ["tool"], "a line nobody can read changes nothing");
+
+      const before = await sentVersion();
+      const res = await pressed({ sayAsk: "mời chụp cốc nước" });
+      assert.equal(res.status, 201, res.text);
+      assert.equal((await actionOf()).sayAsk, "Mời chụp cái cuốc.", "the old model still looks for the old object");
+      const version = await settle(before);
+      const clips = async () => (await db.voiceClip.findMany({ where: { state: "READY" } })).map((one) => one.text);
+      assert.ok((await clips()).includes("Mời chụp cốc nước."), "the last step's line is read while the image is on its way");
+      await beat({ activitiesVersion: version });
+      await beat({ vision: vision.bare });
+      assert.deepEqual([(await switchOf()).step, (await actionOf()).sayAsk, (await actionOf()).objects], ["PRUNE", "Mời chụp cốc nước.", ["cup"]]);
+      const pruned = await sentVersion();
+      assert.ok(pruned > version, "with every line read ahead the last set goes at once, with no clip to wait for");
+      await beat({ activitiesVersion: pruned });
+      assert.equal((await switchOf()).step, "DONE");
+    });
+
+    it("moves a board to another set of work once it runs the new model, which sees that set's pictures", async () => {
+      const dig = await as("engineer").post("/api/activities").send({ name: "Làm đất", phrase: "làm đất", actions: [{ kind: "PHOTO", objects: ["cup"], checks: [] }], setIds: [] });
+      assert.equal(dig.status, 200, dig.text);
+      const other = await as("engineer").post("/api/command-sets").send({ name: `Vườn mới ${run}`, kind: "ACTIVITIES", activityIds: [dig.body.id] });
+      assert.equal(other.status, 200, other.text);
+      const otherId = other.body.id as string;
+      const pressed = async (body: Record<string, unknown>) =>
+        as("engineer").post(`/api/rollouts/${boards.mine}/vision-switch`).send({ releaseId: await releaseOf(vision.tool), ...body });
+      const planned = async () => (await as("engineer").get(`/api/rollouts/${boards.mine}/vision-switch/plan?releaseId=${await releaseOf(vision.tool)}`)).body.sets as { id: string }[];
+      assert.deepEqual((await planned()).find((one) => one.id === otherId), { id: otherId, name: `Vườn mới ${run}`, activities: 1, emptied: 1 });
+      assert.ok(!(await planned()).some((one) => one.id === setId), "the board's own set is no set to move to");
+      assert.equal((await pressed({ setId: otherId })).body.message, "VISION_SET_LACKS_OBJECTS", "the new model knows no cup (negative control)");
+      assert.equal((await pressed({ setId })).body.message, "VISION_SET_INVALID", "the set the board runs");
+      assert.equal((await pressed({ setId: "00000000-0000-4000-8000-000000000000" })).body.message, "VISION_SET_INVALID", "a set that is gone");
+      assert.equal((await pressed({})).status, 400);
+      assert.equal((await pressed({ setId: otherId, picks: [{ activityId: waterId, position: 0, objects: ["tool"] }] })).status, 400);
+      assert.equal(await db.visionSwitch.count({ where: { deviceId: boards.mine, targetId: otherId } }), 0);
+
+      const seen = await as("engineer").patch(`/api/activities/${dig.body.id}`).send({ actions: [{ kind: "PHOTO", objects: ["tool"], checks: [] }] });
+      assert.equal(seen.status, 200, `${seen.text}: a set is made ahead of the model no board runs yet`);
+      const [before, offers] = [await sentVersion(), otaTo(boards.mine).length];
+      const res = await pressed({ setId: otherId });
+      assert.equal(res.status, 201, res.text);
+      assert.deepEqual([res.body.step, res.body.target, res.body.picks], ["OTA", { id: otherId, name: `Vườn mới ${run}` }, []]);
+      assert.equal(otaTo(boards.mine).length, offers + 1, "the image goes at once though the set held now has a picture it would empty");
+      assert.equal(await sentVersion(), before, "no set goes while the old model runs");
+      assert.equal((await as("engineer").delete(`/api/command-sets/${otherId}`)).body.message, "COMMAND_SET_IN_USE", "the set a switch moves to stays");
+      await beat({ activitiesVersion: before, vision: vision.bare });
+      assert.equal((await switchOf()).step, "OTA", "the old model moves nothing (negative control)");
+      await beat({ activitiesVersion: before, vision: vision.tool });
+      assert.equal((await switchOf()).step, "PRUNE");
+      const moved = await settle(before);
+      assert.deepEqual(setsTo(boards.mine).at(-1)?.names, ["tool"]);
+      assert.equal((await db.device.findUniqueOrThrow({ where: { deviceId: boards.mine } })).commandSetId, otherId);
+      await beat({ activitiesVersion: before, vision: vision.tool });
+      assert.equal((await switchOf()).step, "PRUNE", "until the board runs that set (negative control)");
+      await beat({ activitiesVersion: moved, vision: vision.tool });
+      assert.equal((await switchOf()).step, "DONE");
     });
   });
 });

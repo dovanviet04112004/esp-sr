@@ -6,7 +6,17 @@ import type { ReleaseContents } from "../releases/release-image.js";
 
 /** An activity as its lines and rules are read: its actions in order. */
 export type WholeActivity = Activity & { actions: ActivityAction[] };
-type Reader = Pick<PrismaService, "activity" | "journalLine" | "detectLabel" | "commandSetItem" | "release">;
+type Reader = Pick<PrismaService, "activity" | "journalLine" | "detectLabel" | "commandSetItem" | "release" | "visionSwitch">;
+
+/** What a vision switch asks of one picture: objects the new model knows, and its own lines when they change, null for the
+ *  template's (KEHOACH 10.10). */
+export interface SwitchPick {
+  activityId: string;
+  position: number;
+  objects: string[];
+  sayAsk?: string | null;
+  sayMissing?: string | null;
+}
 
 // What the voice reads and the asr service can compare word for word: letters, spaces and , . ? ! alone.
 const SPEAKABLE = /^[\p{L}\p{M}\s,.?!]*\p{L}[\p{L}\p{M}\s,.?!]*$/u;
@@ -103,6 +113,39 @@ export function activitiesIn(db: Reader, setId?: string): Promise<WholeActivity[
 export function replyOf(item: { reply: string | null; response: string | null }): string | null {
   const canned = item.response === null ? undefined : RESPONSES[item.response];
   return item.reply ?? (canned === undefined ? null : spokenLine(canned));
+}
+
+/** A picture once its switch ends: only the objects the new model knows, and the lines its pick changes. */
+export function pickedAction<A extends Pick<ActivityAction, "objects" | "sayAsk" | "sayMissing">>(action: A, pick: SwitchPick, known: ReadonlySet<string>): A {
+  return {
+    ...action,
+    objects: action.objects.filter((name) => known.has(name)),
+    sayAsk: pick.sayAsk === undefined ? action.sayAsk : pick.sayAsk,
+    sayMissing: pick.sayMissing === undefined ? action.sayMissing : pick.sayMissing,
+  };
+}
+
+/** The lines the running vision switches will need at their last step, read while the image goes to the board (KEHOACH 10.10). */
+export async function linesAhead(db: Reader): Promise<string[]> {
+  const running = await db.visionSwitch.findMany({ where: { step: { in: ["SET", "OTA", "PRUNE"] }, targetId: null }, select: { picks: true, release: { select: { contents: true } } } });
+  if (running.length === 0) {
+    return [];
+  }
+  const [activities, labels] = [new Map((await activitiesIn(db)).map((one) => [one.id, one])), await classLabels(db)];
+  const lines = running.flatMap(({ picks, release }) => {
+    const known = new Set((release.contents as unknown as ReleaseContents).vision?.classes ?? []);
+    return (picks as unknown as SwitchPick[]).flatMap((pick) => {
+      const activity = activities.get(pick.activityId);
+      const at = activity?.actions.findIndex((one) => one.position === pick.position) ?? -1;
+      if (!activity || at < 0) {
+        return [];
+      }
+      const actions = activity.actions.map((action, index) => (index === at ? pickedAction(action, pick, known) : action));
+      const said = linesOf({ ...activity, actions }, labels).actions[at];
+      return said ? [said.ask, said.missing] : [];
+    });
+  });
+  return [...new Set(lines.filter((line): line is string => line !== null))];
 }
 
 /** Every line some command set's board speaks, each once: those of its kinds of work, the shared ones, its commands'

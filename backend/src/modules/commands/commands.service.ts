@@ -255,7 +255,8 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
 
   async remove(id: string, viewer: Viewer): Promise<void> {
     const set = await this.held(id);
-    if (set._count.devices > 0) {
+    // A running vision switch moves its board here at its last step (KEHOACH 10.10).
+    if (set._count.devices > 0 || (await this.db.visionSwitch.count({ where: { targetId: id, step: { in: ["SET", "OTA", "PRUNE"] } } })) > 0) {
       throw new ConflictException("COMMAND_SET_IN_USE");
     }
     await this.db.commandSet.delete({ where: { id } });
@@ -352,8 +353,9 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
 
   /** Send the set whole to each board, in place of the one it had: at once when every line of it has its clip, else once the
    *  last one is spoken, so no board is left with half a voice (KEHOACH 10.17). A board that holds any kind of work listens
-   *  for those alone, so a set of commands also empties what it held of them. */
-  async send(id: string, deviceIds: string[], viewer: { userId: string | null }): Promise<SentView> {
+   *  for those alone, so a set of commands also empties what it held of them. models: the vision image a board has just said
+   *  it runs, ahead of its row. */
+  async send(id: string, deviceIds: string[], viewer: { userId: string | null }, models: ReadonlyMap<string, string> = new Map()): Promise<SentView> {
     const set = await this.held(id);
     if (set.items.length + set._count.activities === 0) {
       throw new ConflictException("SET_EMPTY");
@@ -362,8 +364,9 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
     // A board that cannot guide a journal would be left hearing nothing at all, and one whose model knows none of a
     // picture's objects would take any picture for it (KEHOACH 3.22).
     const emptying = await this.emptying(set);
+    const runs = (one: Target) => ({ visionVersion: models.get(one.deviceId) ?? one.visionVersion });
     const refusal = (one: Target) =>
-      set.kind === "ACTIVITIES" && !featuresOf(one).includes("activities") ? "FEATURE_MISSING" : emptying(one) ? "SET_LACKS_OBJECTS" : null;
+      set.kind === "ACTIVITIES" && !featuresOf(one).includes("activities") ? "FEATURE_MISSING" : emptying(runs(one)) ? "SET_LACKS_OBJECTS" : null;
     const able = boards.filter((one) => refusal(one) === null);
     const ids = able.map((one) => one.deviceId);
     const skipped = boards.flatMap((one) => {

@@ -263,14 +263,15 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
     clearInterval(this.timer);
   }
 
-  /** Offer release to each named board that may take it now; the rest come back with the reason (KEHOACH 10.10). */
-  async offer(releaseId: string, deviceIds: string[], viewer: { userId: string | null }): Promise<OfferResultView> {
+  /** Offer release to each named board that may take it now; the rest come back with the reason (KEHOACH 10.10). setFollows:
+   *  a set the new model sees is sent as soon as it runs, so the one held now is no reason to refuse. */
+  async offer(releaseId: string, deviceIds: string[], viewer: { userId: string | null }, setFollows = false): Promise<OfferResultView> {
     const release = await this.releaseOf(releaseId);
     const wanted = [...new Set(deviceIds)];
     const devices = await this.db.device.findMany({ where: { deviceId: { in: wanted } }, include: HELD_WITH });
     const byId = new Map(devices.map((one) => [one.deviceId, one]));
     const missing = wanted.filter((one) => !byId.has(one)).map((deviceId) => ({ deviceId, code: "DEVICE_NOT_FOUND" }));
-    const done = await this.offerEach(devices.map((device) => ({ device, release })), viewer.userId ?? undefined);
+    const done = await this.offerEach(devices.map((device) => ({ device, release })), viewer.userId ?? undefined, setFollows);
     return { offered: done.offered, refused: [...missing, ...done.refused] };
   }
 
@@ -639,10 +640,10 @@ export class RolloutsService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   // Each pair goes when its board may take it now; one that cannot comes back with the reason.
-  private async offerEach(pairs: { device: Held; release: Release; press?: Press }[], actorId: string | undefined): Promise<OfferResultView> {
+  private async offerEach(pairs: { device: Held; release: Release; press?: Press }[], actorId: string | undefined, setFollows = false): Promise<OfferResultView> {
     const [floors, sets] = await Promise.all([
       this.floorsOf(pairs.filter((one) => one.release.kind === "FIRMWARE").map((one) => one.device)),
-      this.setsOf(pairs.filter((one) => one.release.kind === "VISION").map((one) => one.device)),
+      this.setsOf(pairs.filter((one) => one.release.kind === "VISION" && !setFollows).map((one) => one.device)),
     ]);
     const now = Date.now();
     const offered: string[] = [];

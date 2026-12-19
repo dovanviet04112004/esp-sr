@@ -31,7 +31,7 @@ export const ACTIONS_MAX = 5;
 export const OBJECTS_MAX = 4;
 const SKIP_MAX = 9;
 const NAME_MAX = 48;
-const LINE_MAX = 160;
+export const LINE_MAX = 160;
 const SETS_MAX = 200;
 // What lang_vi reads: words alone, numbers written out.
 const PHRASE = /^[\p{L}\p{M} ]+$/u;
@@ -344,7 +344,7 @@ export class SharedLinesView {
 }
 
 export class ObjectChoiceView extends ActivityObjectView {
-  @ApiProperty({ description: "Số board có camera mà model đang chạy không biết vật này; board ấy bỏ vật khỏi luật", example: 1 })
+  @ApiProperty({ description: "Số board có camera mà model đang chạy không nhận ra vật này", example: 1 })
   missing!: number;
 
   @ApiProperty({ type: [String], description: "Tên hay mã vài board trong số ấy", example: ["Board C số 2"] })
@@ -352,7 +352,7 @@ export class ObjectChoiceView extends ActivityObjectView {
 }
 
 export class ObjectChoicesView {
-  @ApiProperty({ type: [ObjectChoiceView], description: "Vật model trên các board nhận ra, theo nhãn tiếng Việt" })
+  @ApiProperty({ type: [ObjectChoiceView], description: "Vật các ảnh thị giác đã phát hành nhận ra, theo nhãn tiếng Việt" })
   rows!: ObjectChoiceView[];
 }
 

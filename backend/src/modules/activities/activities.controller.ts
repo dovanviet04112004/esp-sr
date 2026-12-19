@@ -61,7 +61,9 @@ export class ActivitiesController {
   @Roles("ADMIN", "ENGINEER")
   @ApiOperation({
     summary: "Vật chọn được cho hành động chụp ảnh: tên lớp của các ảnh thị giác đang chạy trên board có camera",
-    description: "missing đếm các board mà model đang chạy không biết vật ấy: board ấy bỏ vật khỏi luật, nên không ai bị bắt chụp mãi (KẾ HOẠCH §3.22).",
+    description:
+      "Lớp của mọi ảnh thị giác đã phát hành, để soạn trước được bộ việc cho model mới (KẾ HOẠCH §10.10). missing đếm các board mà model đang " +
+      "chạy không nhận ra vật ấy: ảnh chỉ đòi vật như thế thì bộ việc không gửi tới board ấy được (SET_LACKS_OBJECTS).",
   })
   @ApiOkResponse({ type: ObjectChoicesView, description: "Các vật, theo nhãn tiếng Việt" })
   objects(): Promise<ObjectChoicesView> {

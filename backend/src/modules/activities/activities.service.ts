@@ -269,8 +269,8 @@ export class ActivitiesService {
     return this.shared();
   }
 
-  /** The classes the camera boards' vision images know, read from the releases they run; a board whose image was never
-   *  released tells nothing (KEHOACH 10.17). */
+  /** The classes of every released vision image, so that a set can be made ahead of its model (KEHOACH 10.10), with the
+   *  camera boards running an image that lacks each; a board whose image was never released tells nothing (KEHOACH 10.17). */
   async objects(): Promise<ObjectChoicesView> {
     const where: Prisma.DeviceWhereInput = { status: "ACTIVE", ...withFeature("camera") };
     const [known, running, labels] = [
@@ -291,7 +291,7 @@ export class ActivitiesService {
         images.push({ classes, boards: _count._all, named: boards.map((one) => one.name ?? one.deviceId) });
       }
     }
-    const every = new Set((images.length > 0 ? images.map((one) => one.classes) : [...known.values()]).flatMap((classes) => [...classes]));
+    const every = new Set([...known.values()].flatMap((classes) => [...classes]));
     const rows = [...every].map((name) => {
       const lacking = images.filter((one) => !one.classes.has(name));
       return {
