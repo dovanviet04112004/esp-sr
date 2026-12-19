@@ -15,6 +15,7 @@ import { COUNT_CEILING, countedTo } from "../../common/dto/cursor.dto.js";
 import type { Page } from "../../common/dto/pagination.dto.js";
 import { commandSetSchema, type CommandSetPayload } from "../../common/generated/command_set.js";
 import type { HeartbeatPayload } from "../../common/generated/heartbeat.js";
+import { JOURNAL_OTHER_KEY } from "../../common/generated/journal.js";
 import { foldedHas, PrismaService } from "../../database/prisma.service.js";
 import { ActivitiesService, ACTIVITY_TARGET, spokenBy, worded, type ActivityTarget, type CurrentSet } from "../activities/activities.service.js";
 import { activitiesIn, classLabels, replyOf, visionClasses, type WholeActivity } from "../activities/activity-lines.js";
@@ -247,7 +248,7 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
       meta: {
         ...trail(before, patch),
         ...(body.commands ? { commands: { from: before.items.length, to: body.commands.length } } : {}),
-        ...(body.activityIds ? { activities: { from: before._count.activities, to: body.activityIds.length } } : {}),
+        ...(body.activityIds && held ? { activities: { from: before._count.activities, to: held.activities.length } } : {}),
       },
     });
     return this.get(id);
@@ -513,26 +514,26 @@ export class CommandsService implements OnApplicationBootstrap, OnModuleDestroy 
     });
   }
 
-  // One thing at a time: a set is commands or kinds of work, and never holds nothing (KEHOACH 10.17).
+  // One thing at a time: a set is commands or kinds of work, never nothing, and work always with the one a board's button
+  // begins (KEHOACH 10.17).
   private async checked(kind: CommandSetKind, commands: CommandItemDto[], activityIds: string[]): Promise<Contents> {
-    const [own, other] = kind === "COMMANDS" ? [commands, activityIds] : [activityIds, commands];
-    if (other.length > 0) {
+    if ((kind === "COMMANDS" ? activityIds : commands).length > 0) {
       throw new BadRequestException("SET_MIXED");
-    }
-    if (own.length === 0) {
-      throw new BadRequestException({ message: "VALIDATION_FAILED", fields: [kind === "COMMANDS" ? "commands" : "activityIds"] });
     }
     const fields = repeatedFields(commands);
     if (fields.length > 0) {
       throw new BadRequestException({ message: "COMMAND_REPEATED", fields });
     }
     const activities = await this.db.activity.findMany({
-      where: { id: { in: activityIds } },
+      where: { OR: [{ id: { in: activityIds } }, ...(kind === "ACTIVITIES" ? [{ key: JOURNAL_OTHER_KEY }] : [])] },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: { actions: { orderBy: { position: "asc" } } },
     });
-    if (activities.length !== activityIds.length) {
+    if (activityIds.some((id) => !activities.some((one) => one.id === id))) {
       throw new NotFoundException("ACTIVITY_NOT_FOUND");
+    }
+    if (commands.length + activities.length === 0) {
+      throw new BadRequestException({ message: "VALIDATION_FAILED", fields: [kind === "COMMANDS" ? "commands" : "activityIds"] });
     }
     this.activities.fits(activities);
     return { items: itemsOf(commands), activities };

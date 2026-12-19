@@ -28,7 +28,8 @@ const COMMANDS_MAX = 64;
 const ACTIVITIES_MAX = 12;
 const REPLY_MAX = 160;
 const ACTIVITY_EXAMPLE = "5d2c7b1a-3e4f-4a6b-8c9d-1e2f3a4b5c6d";
-const ACTIVITIES_SAID = "Bộ ACTIVITIES: mã các loại việc của bộ, 1 tới 12; có cả lệnh lẫn việc thì SET_MIXED";
+const ACTIVITIES_SAID =
+  "Bộ ACTIVITIES: mã các loại việc của bộ, tới 12; bộ nào cũng có thêm Việc khác, gửi hay không gửi mã của nó. Có cả lệnh lẫn việc thì SET_MIXED";
 const NAME_MAX = 64;
 const NOTE_MAX = 200;
 const SEARCH_MAX = 64;

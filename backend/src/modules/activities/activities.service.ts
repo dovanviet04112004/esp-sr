@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import type { Viewer } from "../../common/decorators/viewer.decorator.js";
 import { activitySetSchema, type ActivitySetPayload } from "../../common/generated/activity_set.js";
 import type { HeartbeatPayload } from "../../common/generated/heartbeat.js";
-import { JOURNAL_LINES, JOURNAL_WORD_IDS, type JournalLineKey } from "../../common/generated/journal.js";
+import { JOURNAL_LINES, JOURNAL_OTHER_KEY, JOURNAL_WORD_IDS, type JournalLineKey } from "../../common/generated/journal.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService, trail } from "../audit/audit.service.js";
@@ -176,6 +176,9 @@ export class ActivitiesService {
       ...worded(body, ["sayOpen", "sayDone"]),
     };
     const actions = body.actions && actionsOf(body.actions);
+    if (before.key === JOURNAL_OTHER_KEY && body.setIds && before.sets.some((one) => !body.setIds?.includes(one.set.id))) {
+      throw new ConflictException("ACTIVITY_BUILT_IN");
+    }
     await this.known(objectsOf(actions ? [{ actions }] : []).filter((name) => !objectsOf([before]).includes(name)));
     await this.unique(patch, id);
     await this.db
@@ -224,9 +227,13 @@ export class ActivitiesService {
     return this.update(id, { actions }, viewer);
   }
 
-  /** Journal entries of the kind of work stay, with its name and rules of their own time; the sets that held it lose it. */
+  /** Journal entries of the kind of work stay, with its name and rules of their own time; the sets that held it lose it.
+   *  @throws ConflictException ACTIVITY_BUILT_IN for the one a board's button begins (KEHOACH 10.17) */
   async remove(id: string, viewer: Viewer): Promise<void> {
     const { name, key, sets } = await this.held(id);
+    if (key === JOURNAL_OTHER_KEY) {
+      throw new ConflictException("ACTIVITY_BUILT_IN");
+    }
     await this.db.$transaction([
       this.db.commandSet.updateMany({ where: { id: { in: sets.map((one) => one.set.id) } }, data: { updatedAt: new Date() } }),
       this.db.activity.delete({ where: { id } }),

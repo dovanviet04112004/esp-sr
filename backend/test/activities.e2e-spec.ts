@@ -17,7 +17,7 @@ import type { Viewer } from "../src/common/decorators/viewer.decorator.js";
 import { activitySetSchema, type ActivitySetPayload } from "../src/common/generated/activity_set.js";
 import type { CommandSetPayload } from "../src/common/generated/command_set.js";
 import type { EntryPayload } from "../src/common/generated/entry.js";
-import { CLIP_PAYLOAD_BYTES, JOURNAL_LINES } from "../src/common/generated/journal.js";
+import { CLIP_PAYLOAD_BYTES, JOURNAL_LINES, JOURNAL_OTHER_KEY } from "../src/common/generated/journal.js";
 import type { RecordPayload } from "../src/common/generated/record.js";
 import { CHUNK_HEADER_BYTES, readChunkHeader } from "../src/common/generated/vision.js";
 import { MinioService } from "../src/common/storage/minio.service.js";
@@ -1058,6 +1058,46 @@ describe("journal entries by the kind of work: rules, voice, boards and entries 
       assert.equal((await switchOf()).step, "PRUNE", "until the board runs that set (negative control)");
       await beat({ activitiesVersion: moved, vision: vision.tool });
       assert.equal((await switchOf()).step, "DONE");
+    });
+  });
+
+  describe("the work a board's button begins", () => {
+    const names = (body: { activities: { name: string }[] }) => body.activities.map((one) => one.name).sort();
+    const actions = [{ kind: "NOTE" }];
+    const made = { other: "", plain: "", set: "" };
+
+    before(async () => {
+      const row = { name: "Việc khác", phrase: "việc khác", actions: { create: [{ position: 0, kind: "NOTE" as const, objects: [], checks: [] }] } };
+      made.other = (await db.activity.upsert({ where: { key: JOURNAL_OTHER_KEY }, create: { key: JOURNAL_OTHER_KEY, ...row }, update: {} })).id;
+      made.plain = (await as("engineer").post("/api/activities").send({ name: "Tỉa cành", phrase: "tỉa cành", actions, setIds: [] })).body.id as string;
+    });
+
+    it("is in every set of work, named or not, and in no set of commands", async () => {
+      const bare = await as("engineer").post("/api/command-sets").send({ name: `trống ${run}`, kind: "ACTIVITIES", activityIds: [] });
+      assert.equal(bare.status, 200, bare.text);
+      assert.deepEqual(names(bare.body), ["Việc khác"]);
+      made.set = bare.body.id as string;
+      const named = await as("engineer").patch(`/api/command-sets/${made.set}`).send({ activityIds: [made.other, made.plain] });
+      assert.deepEqual(names(named.body), ["Tỉa cành", "Việc khác"], "named, it is there once");
+      const unnamed = await as("engineer").patch(`/api/command-sets/${made.set}`).send({ activityIds: [made.plain] });
+      assert.deepEqual(names(unnamed.body), ["Tỉa cành", "Việc khác"], "left out, it stays");
+      const gone = await as("engineer").patch(`/api/command-sets/${made.set}`).send({ activityIds: [randomUUID()] });
+      assert.equal(gone.body.message, "ACTIVITY_NOT_FOUND", "a kind of work that is gone is still told (negative control)");
+      const lights = await as("engineer").post("/api/command-sets").send({ name: `đèn ${run}`, commands: [{ id: "bat_den", text: "bật đèn" }] });
+      assert.deepEqual([lights.status, names(lights.body)], [200, []], "commands hold no work (negative control)");
+    });
+
+    it("cannot be deleted or taken out, while its words can change and other work can go", async () => {
+      const path = `/api/activities/${made.other}`;
+      const refused = await as("engineer").delete(path);
+      assert.deepEqual([refused.status, refused.body.message], [409, "ACTIVITY_BUILT_IN"]);
+      const out = await as("engineer").patch(path).send({ setIds: [] });
+      assert.deepEqual([out.status, out.body.message], [409, "ACTIVITY_BUILT_IN"]);
+      const worded = await as("engineer").patch(path).send({ sayOpen: "mời bạn ghi việc khác" });
+      assert.deepEqual([worded.status, worded.body.open.text], [200, "Mời bạn ghi việc khác."]);
+      assert.ok((worded.body.sets as { id: string }[]).some((one) => one.id === made.set));
+      assert.equal((await as("engineer").delete(`/api/activities/${made.plain}`)).status, 204, "any other work goes (negative control)");
+      assert.deepEqual(names((await as("engineer").get(`/api/command-sets/${made.set}`)).body), ["Việc khác"]);
     });
   });
 });

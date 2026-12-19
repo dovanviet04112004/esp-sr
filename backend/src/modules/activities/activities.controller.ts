@@ -121,7 +121,8 @@ export class ActivitiesController {
   @AuditedInService()
   @ApiOperation({
     summary: "Sửa một loại việc",
-    description: `${LINES} Gửi actions là thay mọi hành động của việc. Mã việc không đổi theo tên. Board dùng các bộ lệnh có việc này chỉ có bản mới sau khi gửi lại bộ.`,
+    description: `${LINES} Gửi actions là thay mọi hành động của việc. Mã việc không đổi theo tên. Board dùng các bộ lệnh có việc này chỉ có bản mới sau khi gửi lại bộ. ` +
+      "Việc khác ở mọi bộ việc: setIds thiếu một bộ đang có nó thì ACTIVITY_BUILT_IN.",
   })
   @ApiOkResponse({ type: ActivityView, description: "Loại việc sau khi sửa" })
   @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
@@ -145,9 +146,9 @@ export class ActivitiesController {
   @ApiParam(ID_PARAM)
   @AuditedInService()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: "Xoá một loại việc", description: "Nhật ký đã ghi giữ tên và luật của lúc ấy. Board vẫn giữ việc tới khi bộ lệnh của nó được gửi lại." })
+  @ApiOperation({ summary: "Xoá một loại việc", description: "Nhật ký đã ghi giữ tên và luật của lúc ấy. Board vẫn giữ việc tới khi bộ lệnh của nó được gửi lại. Việc khác có sẵn ở mọi bộ việc nên không xoá được: ACTIVITY_BUILT_IN." })
   @ApiNoContentResponse({ description: "Đã xoá" })
-  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
   remove(@Param("id", ParseUUIDPipe) id: string, @CurrentViewer() viewer: Viewer): Promise<void> {
     return this.activities.remove(id, viewer);
   }
