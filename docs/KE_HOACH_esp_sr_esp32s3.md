@@ -8094,7 +8094,7 @@ Phần board ở §3.22, lý do ở ADR-0055. Bốn phân hệ của `api`: `com
 
 | Bước | Ai | Trục trặc thì |
 |---|---|---|
-| Soạn việc: câu gọi, hành động, vật phải thấy | trang Loại việc | vật chọn từ lớp của model, không gõ tay; hai câu nghe gần giống nhau thì báo lúc gõ |
+| Soạn việc: câu gọi, hành động, vật phải thấy | trang Loại việc | vật chọn từ lớp của mọi ảnh thị giác đã phát hành, kèm số board chưa nhận ra vật ấy, nên soạn trước được bộ việc cho model mới (§10.10); không gõ tay; hai câu nghe gần giống nhau thì báo lúc gõ |
 | Xếp việc vào một bộ | trang Bộ lệnh, bộ loại Việc | bộ chỉ một loại: lệnh hay việc |
 | Gửi bộ tới board | hộp Gửi, soát từng board | nói đúng thứ còn thiếu: firmware, model nhận vật, thẻ, giọng |
 | Board nhận, đổi sang nghe bộ ấy | `nhan_task` (§3.22) | từ chối cả bộ, giữ bộ cũ, `ERROR` hiện ngay trên web |
