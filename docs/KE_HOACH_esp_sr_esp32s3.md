@@ -4373,7 +4373,7 @@ firmware/
 │   ├── net_stream/    [C]   L3  # TCP khách, đẩy khung theo khuôn contracts/stream
 │   ├── net_ota/       [C]   L3  # tải ảnh qua HTTP(S) theo từng khúc vào khe của sys_storage, kiểm sha256 (§7.6)
 │   ├── svc_front/     [C]   L4  # thu + sach: drv_audio → dsp_afe (+ ns của ai_engine) → khung sạch
-│   ├── svc_listen/    [C]   L4  # nhan: mel → wake → command, bảng lệnh qua lang_vi
+│   ├── svc_listen/    [C]   L4  # nhan: mel → wake → command, bảng lệnh qua lang_vi; src/front_{here,far}.c: front cao độ ở nhân này hay ở nhân 1 (§5.1)
 │   ├── svc_speak/     [C]   L4  # noi: synth hoặc ghép mẩu → drv_audio TX
 │   ├── svc_report/    [C]   L4  # gui: số liệu → MQTT, khung → net_stream
 │   ├── svc_vision/    [C]   L4  # nhin: chụp, lưu thẻ, đẩy ảnh, detect, chấm ảnh thuần (quality.h, test máy tính) (§3.19)
@@ -5212,7 +5212,7 @@ không chép lại các bảng này.
 
 | Nhân | Giao cho | Vì sao |
 |---|---|---|
-| **Nhân 1** | **chỉ `thu_task` và `sach_task`**; khi bật hai nhân, thêm `phu_task` ở ưu tiên 1, dưới cả hai (dưới) | Chuỗi làm sạch có **hạn cứng mỗi 16 ms**: lỡ một khung là mất khung vĩnh viễn và STFT đứt mạch. Không chung nhân với Wi-Fi, lwIP, hay việc chạy từng đợt nào ở ưu tiên chen được khung |
+| **Nhân 1** | **chỉ `thu_task` và `sach_task`**; khi bật hai nhân, thêm `phu_task` ở ưu tiên 1, dưới cả hai (dưới); board C thêm `cao_task` ở ưu tiên 1 cho front cao độ (dưới) | Chuỗi làm sạch có **hạn cứng mỗi 16 ms**: lỡ một khung là mất khung vĩnh viễn và STFT đứt mạch. Không chung nhân với Wi-Fi, lwIP, hay việc chạy từng đợt nào ở ưu tiên chen được khung |
 | **Nhân 0** | Wi-Fi, lwIP, `esp_timer`, esp-mqtt, cộng `nhan_task`, `dieu_task`, `noi_task`, `gui_task`, `luong_task`, `net_task` | Toàn bộ là việc **chịu trễ được nhờ đệm**: `nhan_task` đọc hàng đợi sâu 1 s nên Wi-Fi chen vài chục ms không mất gì |
 
 **Chỗ đổi so với TỔNG QUAN §6.3.** TỔNG QUAN đặt `thu`, `sach` và `nhan` cùng ở nhân 1, trong khi
@@ -5236,6 +5236,16 @@ giảm việc trên nhân 0, **không** kéo `nhan` về nhân 1.
 - Cái `sach` mất là bus MSPI và dcache dùng chung. µs đỉnh của nó đo trong lúc speaker chạy hai nhân, và phải nằm
   trong 12,8 ms của §5.6.
 
+**Front cao độ ở nhân 1, chỉ board C** (ADR-0058, chủ repo 19/12). Kconfig `SVC_LISTEN_FRONT_FAR`, lớp `sdkconfig.board_c` bật:
+- `cao_task` ghim nhân 1 ở ưu tiên 1, dưới `thu` và `sach`, chạy front SwiftF0 (`dsp_spec/swift_front`: ba FFT, căn bậc hai, log; thuần
+  DSP, không đồ thị esp-dl) cho hop mà `nhan_task` trao ở đầu mỗi bước. `nhan_task` làm tiếp mạng `vad` và log-mel, rồi chờ có hạn kết quả
+  của chính hop ấy ở chỗ trước kia nó tự tính, nên cao độ y từng số. Nhân 0 bớt ~2,4 ms mỗi bước: lúc đứng yên `nhan_task` 52,6%, việc chấm
+  chỉ còn ~39% nhân 0 (`measurements/board_c.md` §13.5).
+- Board C một micro: nhân 1 21% lúc đứng yên, thêm front ~36%, lúc loa phát có `aec` ~50%, dưới 80% của §5.6 🔬. Board B hai micro đã ~70%
+  lúc nặng nhất nên giữ front ở nhân 0.
+- Vùng làm việc của front ghi rồi đọc lại PSRAM trong lúc nhân 0 chạy mạng, đúng kiểu ADR-0027 thấy lệch số. Lệnh console
+  `front check <bước>` dựng tạm một front ở nhân 0, chạy song song trên cùng các hop và so từng bit; lệch thì tắt cờ.
+
 ### 5.2 Bảng task
 
 Mọi task tạo ở `main/app_tasks.c` bằng `xTaskCreateStaticPinnedToCore` từ một bảng tĩnh; không
@@ -5247,6 +5257,7 @@ component nào tự tạo task (§4.5.3 luật 11). Cột ngăn xếp là **ư�
 | `thu_task` | `svc_front` | 1 | 17 | 2 KB | chặn trong `drv_audio_read_frame` tới khi DMA đủ một khung | lấy khung `ch0 ch1 [ref]`, gắn `seq`, đẩy chỉ số ô vào `q_frame`; đếm tràn DMA. **Không làm gì khác** |
 | `sach_task` | `svc_front` | 1 | 16 | 6 KB | `q_frame` | `dsp_afe_feed` rồi `fetch`; khung sạch vào `q_clean`; ghi `s_afe_stats`; luồng mở thì chép khung vào `sb_stream` không chờ |
 | `phu_task` | `ai_engine` | 1 | 1 | 4 KB | chỉ khi `AI_ENGINE_CORES_TWO`; `ai_engine_helper_serve` chờ phần việc tới 100 ms | làm phần 1 của op riêng `ai_engine` mà task chạy mạng giao qua `s_split`, rồi báo xong (§5.1, ADR-0027); hết hạn chờ thì nạp watchdog |
+| `cao_task` | `svc_listen` | 1 | 1 | 4 KB, RAM nội | ô việc của `nhan_task` (semaphore nhị phân) | chỉ khi `SVC_LISTEN_FRONT_FAR` (board C, ADR-0058): `svc_listen_front_serve` chờ hop tới 100 ms, chạy front SwiftF0 trên nó, trả khung front về ô việc; không chạm thẻ, mạng hay flash |
 | `nhan_task` | `svc_listen` | 0 | 10; 2 khi chạy việc cửa sổ của câu còn mở | 8 KB | `q_clean`, `q_cmdset` | log-mel và front SwiftF0 mỗi bước, CNN cao độ một lượt mỗi 16 bước (~30 ms, `q_clean` đỡ), ba chiều cao độ trễ 35–50 bước (§3.11) → `wake` mỗi khung ở mọi trạng thái; với `afe/vad_engine` 1 và mạng trong bản dựng, front Silero và mạng `vad` một lượt mỗi hai bước (~4,1 ms), cờ của nó thay cờ GMM trong việc cắt câu (§3.10); trong `LENH` chạy thêm cửa sổ `command` theo luồng; câu chốt → chấm ở ưu tiên 10 tới quyết định (§5.4) → `q_dialog`; ảnh không có `wake` thì mở cửa sổ cho mọi câu `vad` tìm ra, cắt như Cửa 3 (§5.4), sự kiện → `q_event_up`; khi khối nhận diện người nói bật, lệnh nhận được đi sang `q_verify` thay vì lên thẳng (§3.17); giữa hai câu, `app_sets` đổi từ điển khi một lượt nhật ký xin, nhận bộ lệnh mới từ `q_cmdset` và bộ việc mới từ `q_activities`, đưa cho `ai_engine_command_prepare`, ghi `set.json`, `act.json` (§3.22, §5.3, §6.4); lúc `APP_BIT_NOTE_ON` bật thì chép mỗi hop vào `sb_note` và không đưa nó vào `svc_listen`, trừ lúc đăng ký giọng thì đưa cả hai (§3.19, §10.18), cờ lời của hop do mạng `vad` của `svc_listen` tính khi nó cắt câu bằng mạng (§3.10); lúc camera hay lời ghi chú của một lượt nhật ký đang làm việc thì bỏ cửa sổ dở và cũng không đưa hop vào `svc_listen` (§3.22) |
 | `xac_task` | `svc_listen` | 0 | 3 | 8 KB | `q_verify`, `q_spk`, `q_spkset` | xác minh người nói của đường chip (§3.17): đặc trưng b0, mạng, điểm với mọi mẫu giọng → `COMMAND` hay `REJECT` vào `q_event_up`, trả ô qua `q_verify_free`; đổi danh sách người nói và đăng ký theo `q_spkset`, `q_spk`, huỷ lần đăng ký quá hạn mỗi vòng chờ 100 ms, ghi NVS qua `sys_storage`, ghi bản trạng thái vào `q_roster`. Ngăn xếp ở RAM nội vì nó ghi flash |
 | `dieu_task` | `svc_journal` (§3.22), `svc_dialog` từ E14-T4 | 0 | 8 | 4 KB, ở PSRAM trên board C: nó không chạm flash | `q_dialog`, `q_cmd` | đổi lệnh của `q_cmd`: `SPEAKER_ENROL`, `SPEAKER_ENROL_CANCEL` thành yêu cầu `ENROL`, `ENROL_CANCEL` vào `q_spk`; `CAPTURE` và lệnh nói về ảnh vào `q_vision`; `SET_CONFIG` kiểm khoá, báo `svc_front` đổi bản hay `svc_web` đổi mã PIN, giá trị cần giữ qua `q_config` cho `net_task` ghi; `SET_TIME` cho `sys_time`. `NGHE` ↔ `LENH` do `svc_listen` quyết trong `nhan_task` (§5.4); `svc_journal` dẫn lượt nhật ký: câu nói ra `q_speak`, yêu cầu chụp và ghi chú ra `q_vision`, kết quả từ `q_journal`; nút của board (§3.22); trạng thái `DAP` có từ E14-T4 |
@@ -5548,9 +5559,9 @@ khi đã có.
 | **Cộng, trường hợp nặng nhất** | **~11 200 µs ≈ 70%** | **Cộng, khi có cửa sổ** | **~94% 🔬, quá mục tiêu 70%**: ghép từ ba số đo (`latency.md` §32), đo tải nhân trực tiếp ở E14-T6 |
 
 Trường hợp nặng nhất là hai micro, loa đang phát và `ns` mạng cùng lúc: vượt mục tiêu trung bình 50% nhưng còn dưới trần một khung 80%, và chỉ kéo dài lúc loa
-phát. Board C một micro, khe `ns` chạy sàn, loa phát: 27% (`measurements/budget.md`). E9-T7 đo, vượt thì `ns` lùi về NSNet-16k M hay S, học cùng lượt. Nhân 0 quá mục tiêu khi có cửa sổ. Nếu đo trực tiếp xác nhận điều đó thì thứ tự cắt là:
-giảm tần suất `doa` và `telemetry` trong `LENH`, rồi thu nhỏ mạng `command` — không chuyển việc sang
-nhân 1.
+phát. Board C một micro, khe `ns` chạy sàn, loa phát: 27% (`measurements/budget.md`). E9-T7 đo, vượt thì `ns` lùi về NSNet-16k M hay S, học cùng lượt. Nhân 0 quá mục tiêu khi có cửa sổ, và `top` trên board C xác nhận: việc mỗi bước của `nhan_task` đã 52,6% lúc đứng yên
+(`measurements/board_c.md` §13.5). Thứ tự cắt là giảm tần suất `doa` và `telemetry` trong `LENH`, rồi thu nhỏ mạng `command`. Việc
+duy nhất được chuyển sang nhân 1 là front cao độ của board C (§5.1, ADR-0058): thuần DSP, và nhân 1 của board C rảnh ~78%.
 
 `phu_task` không có ô trong bảng: nó chỉ chạy lúc `thu` và `sach` chặn. Phần nó làm chậm `sach`, qua bus và dcache
 dùng chung, đo riêng như §5.1.
