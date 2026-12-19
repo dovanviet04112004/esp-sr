@@ -28,6 +28,7 @@ import { AcceptDevices, ClaimLink, EditDevice, SetConfig, TicketReset } from "@/
 import { CHIP_NAME, ChipLabel, FeaturePills, OnlinePill, useSeen } from "@/components/devices/shared";
 import { useCrumb } from "@/components/nav/breadcrumb";
 import { BoardUpdateCard, ChangeRelease } from "@/components/releases/rollout";
+import { VisionSwitchCard } from "@/components/releases/vision-switch";
 import type { ReleaseKind } from "@/components/releases/shared";
 import { Failed, isGone } from "@/components/ui/failed";
 import { AsideCard, Facts, PageHeader, PageLayout } from "@/components/ui/page";
@@ -192,6 +193,7 @@ function Device() {
                 <Facts rows={factRows(held)} />
               </BoardCard>
               {staff && active && can("ota") ? <BoardUpdateCard device={held} /> : null}
+              {staff && active && can("ota") && can("camera") ? <VisionSwitchCard device={held} /> : null}
               {!waiting && can("voice") ? <CommandsCard device={held} staff={staff} /> : null}
               {!waiting && can("voice") ? <SpeakersCard device={held} /> : null}
               {active && can("samples") ? <BoardRecordersCard deviceId={held.deviceId} board={held.name ?? held.deviceId} staff={staff} owned={held.owner !== null} /> : null}

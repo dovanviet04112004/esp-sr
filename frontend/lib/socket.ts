@@ -142,6 +142,8 @@ export const ROLLOUT_KEYS = {
   board: (deviceId: string) => ["rollouts", "board", deviceId] as const,
   ofRelease: (releaseId: string) => ["rollouts", "release", releaseId] as const,
   releasesOf: (deviceId: string, kind: string, search: string) => ["rollouts", "releases", deviceId, kind, search] as const,
+  switchOf: (deviceId: string) => ["rollouts", "switch", deviceId] as const,
+  switchPlan: (deviceId: string, releaseId: string) => ["rollouts", "switch-plan", deviceId, releaseId] as const,
 };
 
 /** The query key of the Dự án tab; a project's edit or a board taken in rereads it. */

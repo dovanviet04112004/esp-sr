@@ -10,6 +10,7 @@ import { useClassName } from "@/components/captures/shared";
 import { BoardCard } from "@/components/devices/device-cards";
 import { CHIP_NAME, useSeen } from "@/components/devices/shared";
 import { ReleaseTarget, useRolloutStateName, type ReleaseKind, type RolloutState } from "@/components/releases/shared";
+import { FixObjectsDialog } from "@/components/releases/vision-switch";
 import { Failed } from "@/components/ui/failed";
 import { useSettled } from "@/components/ui/filter-bar";
 import { useNotify } from "@/components/ui/notify";
@@ -101,6 +102,7 @@ interface BoardRelease extends NotedRelease {
 }
 
 const RUNNING = "RELEASE_ALREADY_RUNNING";
+const LACKS = "RELEASE_LACKS_OBJECTS";
 // Reasons about the board rather than the release: said once above the list, not on every row.
 const BOARD_WIDE = new Set(["DEVICE_NOT_ACTIVE", "DEVICE_OFFLINE", "OTA_IN_PROGRESS"]);
 const kReleasesPage = 20;
@@ -518,6 +520,7 @@ function ChangeReleaseDialog({ device, kind, onClose }: { device: DeviceDetail; 
   const [search, setSearch] = useState("");
   const settled = useSettled(search.trim());
   const [picked, setPicked] = useState<string | null>(null);
+  const [fixing, setFixing] = useState<{ id: string; version: string } | null>(null);
   const board = useQuery({
     queryKey: ROLLOUT_KEYS.board(device.deviceId),
     queryFn: () => api<BoardUpdate>(`/rollouts/${device.deviceId}`),
@@ -546,7 +549,8 @@ function ChangeReleaseDialog({ device, kind, onClose }: { device: DeviceDetail; 
   });
   const rows = releases.data?.pages.flatMap((page) => page.rows) ?? [];
   const total = releases.data?.pages[0]?.total ?? 0;
-  const chosen = rows.find((one) => one.id === picked && one.refusal === null) ?? null;
+  // A model that knows none of a picture's objects goes by Sửa việc rồi đổi, which adds objects it knows first (KEHOACH 10.10).
+  const chosen = rows.find((one) => one.id === picked && (one.refusal === null || one.refusal === LACKS)) ?? null;
   const boardWide = rows.map((one) => one.refusal).find((code) => code !== null && BOARD_WIDE.has(code));
   const said = (one: BoardRelease) =>
     [
@@ -584,7 +588,7 @@ function ChangeReleaseDialog({ device, kind, onClose }: { device: DeviceDetail; 
             <Radio.Item
               key={one.id}
               value={one.id}
-              disabled={one.refusal !== null}
+              disabled={one.refusal !== null && one.refusal !== LACKS}
               label={
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-mono">{one.version}</span>
@@ -640,11 +644,16 @@ function ChangeReleaseDialog({ device, kind, onClose }: { device: DeviceDetail; 
           </div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
-          <LayerDialog.Actions.Primary loading={go.isPending} disabled={!chosen} onClick={() => chosen && go.mutate(chosen.id)}>
-            {t("changeGo")}
+          <LayerDialog.Actions.Primary
+            loading={go.isPending}
+            disabled={!chosen}
+            onClick={() => (chosen?.refusal === LACKS ? setFixing({ id: chosen.id, version: chosen.version }) : chosen && go.mutate(chosen.id))}
+          >
+            {chosen?.refusal === LACKS ? t("fixButton") : t("changeGo")}
           </LayerDialog.Actions.Primary>
         </LayerDialog.Actions>
       </LayerDialog.Content>
+      {fixing ? <FixObjectsDialog device={device} release={fixing} onDone={onClose} onClose={() => setFixing(null)} /> : null}
     </LayerDialog.Root>
   );
 }

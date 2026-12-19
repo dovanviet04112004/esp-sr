@@ -32,7 +32,7 @@ import {
 import { VoicePlay } from "./voice-state";
 
 const ACTIONS_MAX = 5;
-const OBJECTS_MAX = 4;
+export const OBJECTS_MAX = 4;
 const PHRASE_MAX = 32;
 const NAME_MAX = 48;
 const LINE_MAX = 160;
