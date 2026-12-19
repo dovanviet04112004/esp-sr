@@ -4,6 +4,7 @@
 version: 1
 window_s: 1.5                      # the last 1.5 s of the wake word then the command, zeros ahead of a shorter run
 pause_s: 0.16                      # of the quiet between the two, the most kept ahead of the command (ADR-0059)
+wake_s: 0.512                      # of the window, kept for the wake word: a longer command is heard from its start
 tail_s: 0.064                      # of the vad's hangover after the command, what is kept: the rest is quiet
 enrol_commands: 10                 # commands the voiceprint is the unit-length sum of, each after the wake word
 features:                          # dsp_spec/spk_fbank, every number from b0's model_config or TFMelBanks's defaults

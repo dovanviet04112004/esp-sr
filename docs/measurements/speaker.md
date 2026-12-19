@@ -826,3 +826,17 @@ Nạp bản sản phẩm với NVS cũ: log ra `0 voiceprints of this model`, n�
 | Sau đăng ký, lệnh ngắn hơn cửa sổ: qua và đúng tên | 20/21; điểm 2 333–8 800, câu trượt 624 |
 | Lệnh dài hơn cửa sổ ("quay phải 45 độ") | 1/3; điểm 144, 592 và 2 409: lệnh chiếm hết 1,5 s nên từ đánh thức nằm ngoài |
 | Thời gian kiểm | 498–506 ms |
+
+### 9.3 Lệnh dài hơn cửa sổ (19/12)
+
+Nói sát một micro, đồ thị int8 `kl` của S31, chuỗi UL-UNAS không sàn 🔬. Lệnh dài dựng bằng hai lệnh liền nhau của cùng một giọng; mọi người đăng
+ký bằng câu ngắn. Phần được giữ và gọi đúng tên khi 5% người lạ lọt (người lạ nói cả câu ngắn lẫn câu dài), chủ / người khác:
+
+| 1,5 s đem chấm | 1 người | 2 | 4 | 8 |
+|---|---|---|---|---|
+| 1,5 s cuối của lệnh, không còn từ đánh thức | 98,0 | 90,8 / 89,1 | 76,7 / 81,6 | 53,2 / 74,7% |
+| **0,51 s từ đánh thức rồi đầu lệnh (đã chọn)** | 100 | 100 / 90,8 | 100 / 84,2 | **99,4 / 80,1%** |
+| 0,51 s từ đánh thức rồi cuối lệnh | 100 | 100 / 87,9 | 99,8 / 80,1 | 98,3 / 75,1% |
+| 0,38 s từ đánh thức rồi đầu lệnh | 100 | 99,9 / 93,7 | 99,7 / 87,9 | 98,2 / 80,5% |
+
+Mẫu giọng nào cũng có "vừng ơi", nên cửa sổ thiếu nó thì giống mẫu của bất kỳ ai cũng kém. Ngưỡng ở §9.1 và §9.2 tính trước luật này.

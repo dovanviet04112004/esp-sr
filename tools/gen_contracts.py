@@ -338,8 +338,8 @@ def gen_listen_py(v: dict) -> str:
 
 
 def speaker_values(g: dict) -> dict:
-    """speaker.yaml, checked to hold numbers only in features; the window in samples of the grid's rate, the pause and
-    the tail in its hops, the frames the front end makes of it, and the contract's hash, as listen_values takes it."""
+    """speaker.yaml, checked to hold numbers only in features; the window in samples of the grid's rate, the pause, the
+    wake word's share and the tail in its hops, the frames the front end makes of it, and the contract's hash, as listen_values takes it."""
     doc = load_yaml("speaker.yaml")
     for name, value in doc["features"].items():
         if not is_number(value):
@@ -352,6 +352,7 @@ def speaker_values(g: dict) -> dict:
         "speaker_hash": int.from_bytes(hashlib.sha256(canonical.encode()).digest()[:4], "big"),
         "window_samples": window_samples,
         "pause_hops": round(doc["pause_s"] * g["sample_rate_hz"] / g["hop_samples"]),
+        "wake_hops": round(doc["wake_s"] * g["sample_rate_hz"] / g["hop_samples"]),
         "tail_hops": round(doc["tail_s"] * g["sample_rate_hz"] / g["hop_samples"]),
         "n_frames": 1 + (window_samples + 2 * (f["hop_samples"] // 2) - f["frame_samples"]) // f["hop_samples"],
     }
@@ -366,6 +367,7 @@ def gen_speaker_h(v: dict) -> str:
         f"#define GEN_SPEAKER_HASH 0x{v['speaker_hash']:08x}u // sha256 of the sorted JSON, 4 bytes",
         f"#define GEN_SPEAKER_WINDOW_SAMPLES {v['window_samples']}",
         f"#define GEN_SPEAKER_PAUSE_HOPS {v['pause_hops']}",
+        f"#define GEN_SPEAKER_WAKE_HOPS {v['wake_hops']}",
         f"#define GEN_SPEAKER_TAIL_HOPS {v['tail_hops']}",
         f"#define GEN_SPEAKER_ENROL_COMMANDS {v['enrol_commands']}",
         f"#define GEN_SPEAKER_N_FRAMES {v['n_frames']}",
@@ -383,6 +385,7 @@ def gen_speaker_py(v: dict) -> str:
         f"WINDOW_S = {v['window_s']!r}\n"
         f"WINDOW_SAMPLES = {v['window_samples']}\n"
         f"PAUSE_HOPS = {v['pause_hops']}\n"
+        f"WAKE_HOPS = {v['wake_hops']}\n"
         f"TAIL_HOPS = {v['tail_hops']}\n"
         f"ENROL_COMMANDS = {v['enrol_commands']}\n"
         f"N_FRAMES = {v['n_frames']}\n"

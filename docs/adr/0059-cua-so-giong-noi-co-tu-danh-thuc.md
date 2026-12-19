@@ -28,12 +28,14 @@ không.
 
 1. **Cửa sổ là 1,5 s cuối của hai đoạn nối nhau:** tiếng trong vòng đệm tới mốc của từ đánh thức, rồi lệnh từ tối đa `pause_s` trước bước `vad`
    đầu của nó tới `tail_s` sau lời. Nhịp ngừng dài hơn `pause_s` và phần hangover `vad` cuối lệnh bị bỏ, nền thật quanh lời giữ nguyên: đệm số
-   0 thay nền làm hỏng điểm. Vòng đệm dài 8,2 s nên từ
+   0 thay nền làm hỏng điểm. Từ đánh thức luôn được ít nhất `wake_s` (0,51 s) của cửa sổ; lệnh dài hơn phần còn lại thì nghe từ đầu của nó.
+   Không có luật này, "quay phải 45 độ" chiếm hết 1,5 s: board B chặn nhầm 2 trong 3 câu như thế của chủ repo, và trên máy tính với tám người đăng
+   ký, chủ repo chỉ giữ 53% lệnh dài, có luật thì 99%. Vòng đệm dài 8,2 s nên từ
    đánh thức vẫn còn đó, không chép thêm và không tốn thêm RAM. Từ đã trôi khỏi vòng đệm thì chấm riêng cửa sổ lệnh như trước.
 2. **Đăng ký đọc cả câu như lúc dùng:** "vừng ơi, chụp ảnh", mười câu. Cửa sổ lúc đăng ký đi đúng đường của cửa sổ lúc kiểm, nên firmware bỏ
    luật "đang đăng ký thì câu nào cũng mở cửa sổ". Board không bíp sau từ đánh thức trong lúc ấy, vì tiếng bíp sẽ nằm trong bản thu gửi máy
    chủ và trong mẫu giọng.
-3. **`pause_s`, `tail_s` nằm trong `contracts/speaker.yaml`**, nên nằm trong `speaker_hash`: firmware mới từ chối ngưỡng đặt trên cửa sổ cũ. Mã của mẫu
+3. **`pause_s`, `wake_s`, `tail_s` nằm trong `contracts/speaker.yaml`**, nên nằm trong `speaker_hash`: firmware mới từ chối ngưỡng đặt trên cửa sổ cũ. Mã của mẫu
    giọng là sha256 của mạng XOR băm ấy, nên mẫu giọng cũ không dùng nữa và mỗi người đăng ký lại một lần.
 4. **Ngưỡng đặt trên câu ngắn, ở đúng khoảng cách của chip:** người lạ nói những mẩu dài như một lệnh, ghép với một mẩu khác của chính họ như từ
    đánh thức. S3 đặt trên phiên board B và phòng mô phỏng; S31 đặt trên tiếng nói sát một micro, vì nó chỉ nghe qua tai nghe.

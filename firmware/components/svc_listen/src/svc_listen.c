@@ -50,6 +50,7 @@ _Static_assert(DSP_SPEC_SILERO_FRONT_CHUNK_SAMPLES == CHUNK_HOPS * GEN_GRID_HOP_
 _Static_assert(AI_ENGINE_VARIANTS_MAX == LANG_VI_VARIANTS_MAX, "one command's readings fit one lexicon row");
 _Static_assert(RING_HOPS >= 2 * WINDOW_HOPS, "the ring holds the window worked and the next one whole");
 _Static_assert(RING_HOPS > TAIL_HOPS, "the PCM ring holds a speaker window");
+_Static_assert(GEN_SPEAKER_WAKE_HOPS < TAIL_HOPS, "a speaker window holds a command beside the wake word");
 _Static_assert(VOICE_TRIM_HOPS >= 0 && VOICE_TRIM_HOPS < GEN_LISTEN_UTTERANCE_MIN_HOPS,
                "a kept window is longer than what the speaker check leaves out");
 
@@ -1082,24 +1083,28 @@ static uint32_t later(uint32_t a, uint32_t b)
     return (int32_t)(a - b) > 0 ? a : b;
 }
 
-// After a wake word the speaker check hears the ring up to the word's end, then the command from at most
-// GEN_SPEAKER_PAUSE_HOPS ahead of its speech; with no word in the ring, the window alone (ADR-0059).
+static uint32_t fewer(uint32_t a, uint32_t b)
+{
+    return a < b ? a : b;
+}
+
+// After a wake word the speaker check hears the ring up to the word's end, then the command's start, the word
+// never under GEN_SPEAKER_WAKE_HOPS; with no word in the ring, the window alone (ADR-0059).
 static void set_voice(const window_t *w, svc_listen_decision_t *out)
 {
     const uint32_t stop = w->last + 1 - VOICE_TRIM_HOPS;
     out->voice_first_seq = w->first;
     out->voice_hops = (uint16_t)(stop - w->first);
     if (!w->lenh) { return; }
+    const uint32_t oldest = later(w->wake_floor, s.next_seq > RING_HOPS ? s.next_seq - RING_HOPS : 0);
+    const uint32_t held = (int32_t)(w->wake_end - oldest) > 0 ? w->wake_end - oldest : 0;
+    if (held == 0) { return; }
     const uint32_t voice = later(w->wake_end, w->speech - GEN_SPEAKER_PAUSE_HOPS);
-    const uint32_t own = stop - voice;
-    const uint32_t short_hops = own < TAIL_HOPS ? TAIL_HOPS - own : 0;
-    const uint32_t oldest = s.next_seq > RING_HOPS ? s.next_seq - RING_HOPS : 0;
-    const uint32_t from = later(later(w->wake_end - short_hops, w->wake_floor), oldest);
-    const uint32_t word = (int32_t)(w->wake_end - from) > 0 ? w->wake_end - from : 0;
-    if (short_hops > 0 && word == 0) { return; }
+    const uint32_t own = fewer(stop - voice, TAIL_HOPS - fewer(held, GEN_SPEAKER_WAKE_HOPS));
+    const uint32_t word = fewer(held, TAIL_HOPS - own);
     out->voice_first_seq = voice;
     out->voice_hops = (uint16_t)own;
-    out->wake_first_seq = from;
+    out->wake_first_seq = w->wake_end - word;
     out->wake_hops = (uint16_t)word;
 }
 

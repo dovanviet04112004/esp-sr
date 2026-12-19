@@ -50,6 +50,7 @@ LANGUAGE = "vivos"
 PCM_FULL_SCALE = 32768.0
 HANGOVER_HOPS = round(afe.VAD_HANGOVER_MS * grid.SAMPLE_RATE_HZ / 1000) // HOP
 TRIM_HOPS = HANGOVER_HOPS - speaker.TAIL_HOPS
+COMMAND_HOPS = -(-speaker.WINDOW_SAMPLES // HOP) - speaker.WAKE_HOPS  # of a window, at most
 MARK_LATE_HOPS = 4  # a wake's mark past its word, median (ADR-0039)
 
 
@@ -122,10 +123,11 @@ def owner_windows(cfg: dict, paths: dict, pcm_of: NoisyPcm | None = None, vads: 
 def voice_of(w: Window, n_samples: int) -> np.ndarray:
     """The int16 samples svc_listen's speaker check hears of w (KEHOACH 3.17, ADR-0059): the last n_samples of the
     audio up to its wake word's end, then of its command from PAUSE_HOPS ahead of its first vad hop to TAIL_HOPS past
-    its speech; without a wake word, of its whole lead."""
-    start = 0 if w.ahead is None else max(0, w.lead_hops - speaker.PAUSE_HOPS) * HOP
-    runs = [w.samples[start : max(0, len(w.samples) - TRIM_HOPS * HOP)]]
-    heard = np.concatenate([w.ahead, *runs]) if w.ahead is not None else runs[0]
+    its speech, its first COMMAND_HOPS alone when longer; without a wake word, of its whole lead and command."""
+    heard = w.samples[: max(0, len(w.samples) - TRIM_HOPS * HOP)]
+    if w.ahead is not None:
+        command = heard[max(0, w.lead_hops - speaker.PAUSE_HOPS) * HOP :]
+        heard = np.concatenate([w.ahead, command[: COMMAND_HOPS * HOP]])
     return spk_fbank.tail(np.rint(heard * PCM_FULL_SCALE).astype(np.int16), n_samples)
 
 

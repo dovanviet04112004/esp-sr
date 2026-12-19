@@ -161,6 +161,18 @@ def test_the_speaker_hears_the_wake_word_then_the_command_with_the_pause_and_the
     assert 7 not in alone and alone[-tail - 30 : -tail] == [9] * 30, "without a wake word, its own lead"
 
 
+def test_a_long_command_leaves_the_wake_word_its_share_and_is_heard_from_its_start() -> None:
+    word = np.full(contract.WINDOW_SAMPLES, 7 / speaker.PCM_FULL_SCALE, np.float32)
+    window = a_window(125, 60, 9, word)
+    later = np.repeat(np.full(60, 5, np.float32), speaker.HOP) / speaker.PCM_FULL_SCALE
+    tail = (speaker.HANGOVER_HOPS + 1) * speaker.HOP
+    samples = np.concatenate([window.samples[:-tail], later, window.samples[-tail:]])
+    heard = hop_values(speaker.voice_of(speaker.replace(window, samples=samples), contract.WINDOW_SAMPLES))
+    assert 2 not in heard, "its end is what goes"
+    assert heard[-2:] == [9, 9] and heard[-speaker.COMMAND_HOPS] == 1
+    assert set(heard[: -speaker.COMMAND_HOPS]) == {7} and len(heard) - speaker.COMMAND_HOPS >= contract.WAKE_HOPS - 1
+
+
 def test_a_command_said_in_the_same_breath_keeps_every_hop_between() -> None:
     word = np.full(contract.WINDOW_SAMPLES, 7 / speaker.PCM_FULL_SCALE, np.float32)
     heard = hop_values(speaker.voice_of(a_window(3, 30, 9, word), contract.WINDOW_SAMPLES))
