@@ -1511,3 +1511,9 @@ OTA 10:22:49, chạy bản mới sau 35 s, tự xác nhận ở giây 31. `cao_t
 
 - Front chạy ở nhân 1 tốn 3,7 ms mỗi bước (22,9%), hơn 2,37 ms đo ở nhân 0 (`pitch.md` §7.1); nhân 0 bớt 2,2 ms mỗi bước.
 - Phép kiểm chưa chạy lúc có người nói, khi việc chấm lệnh cũng chạy ở nhân 0 🔬. µs đỉnh của `sach_task` lúc loa phát chưa đo 🔬.
+
+### 13.7 Căn bậc hai viết thẳng: firmware 0.1.40
+
+`spec_bin_magnitude` chạy đúng 29 lệnh FPU của `__ieee754_sqrtf` trong libgcc: phần lõi dịch ra trùng từng dòng với `_sqrtf.o`,
+`make parity-host` qua mọi ca vàng. OTA 10:36:13, `front check 2000` sau đó: 2 000 bước so từng bit, lệch 0. `top 10` lúc đứng yên:
+`cao_task` 21,3% (0.1.39: 22,9%, tức bớt ~0,26 ms mỗi bước ở nhân 1), `nhan_task` 38,4% (38,6%), `IDLE0` 52,2%, `IDLE1` 57,1%.
