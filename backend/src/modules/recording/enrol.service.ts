@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { Speaker } from "@prisma/client";
 
-import { ENROL_COMMANDS } from "../../common/generated/enrol.js";
+import { ENROL_COMMANDS, ENROL_WAKE } from "../../common/generated/enrol.js";
 import type { RecorderAnswerPayload } from "../../common/generated/recorder_answer.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { normalised } from "../commands/command-rules.js";
@@ -16,7 +16,8 @@ export interface Enrolled {
 }
 
 /** A person's voice enrolment on their board's page (KEHOACH 10.18): a session of purpose ENROL holding the commands the
- *  board listens to, enrol_commands of them, then the passages in use when the board records takes. */
+ *  board listens to, enrol_commands of them, each said after the wake word, then the passages in use when the board
+ *  records takes. */
 @Injectable()
 export class EnrolService {
   constructor(
@@ -57,6 +58,7 @@ export class EnrolService {
           purpose: "ENROL",
           deviceId,
           phraseIds: [...commands, ...passages],
+          lead: ENROL_WAKE,
           styles: ["NORMAL"],
           takes: 1,
           openedById: ownerId,

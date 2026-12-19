@@ -12,6 +12,7 @@ import type { Env } from "../../config/env.schema.js";
 import { PrismaService } from "../../database/prisma.service.js";
 import { RedisService } from "../../database/redis.service.js";
 import { JOB, QUEUE } from "../../queue/queues.js";
+import { saidText } from "../recording/slots.js";
 import { SAMPLE_BUCKET } from "../speakers/registry.service.js";
 import { SamplesService, type SampleJob } from "./samples.service.js";
 
@@ -87,7 +88,7 @@ export class SampleCheck implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async check(job: Job<SampleJob>): Promise<void> {
-    const sample = await this.db.sample.findUnique({ where: { id: job.data.sampleId }, include: { phrase: { select: { text: true, kind: true } } } });
+    const sample = await this.db.sample.findUnique({ where: { id: job.data.sampleId }, include: { phrase: { select: { text: true, kind: true } }, session: { select: { lead: true } } } });
     if (!sample || sample.status !== "PENDING") {
       return;
     }
@@ -95,7 +96,8 @@ export class SampleCheck implements OnApplicationBootstrap, OnModuleDestroy {
       throw new UnrecoverableError("SAMPLE_WITHOUT_PHRASE");
     }
     const wav = await this.wavOf(sample.objectKey);
-    const checked = await this.speech.check(wav, sample.phrase.text);
+    const said = saidText(sample.phrase, sample.session?.lead);
+    const checked = await this.speech.check(wav, said);
     if ("refused" in checked) {
       throw new UnrecoverableError(`ASR_REFUSED ${checked.refused}`);
     }
@@ -110,7 +112,7 @@ export class SampleCheck implements OnApplicationBootstrap, OnModuleDestroy {
             ? "REJECTED"
             : "REVIEW";
     const reason = status !== "REJECTED" ? null : checked.heard === "" ? "NOTHING_HEARD" : "WRONG_WORDS";
-    const transcript = status === "ACCEPTED" ? ((await this.byPhrase(wav, sample.phrase.text)) ?? checked.transcript) : checked.transcript;
+    const transcript = status === "ACCEPTED" ? ((await this.byPhrase(wav, said)) ?? checked.transcript) : checked.transcript;
     await this.db.sample.update({
       where: { id: sample.id },
       data: { status, reason, heard: checked.heard, cer: checked.cer, transcript: transcript as unknown as Prisma.InputJsonValue },
@@ -122,11 +124,11 @@ export class SampleCheck implements OnApplicationBootstrap, OnModuleDestroy {
 
   // A person accepted the sample: its words are the phrase's, timed by the aligner when it can place them.
   private async phrase(job: Job<SampleJob>): Promise<void> {
-    const sample = await this.db.sample.findUnique({ where: { id: job.data.sampleId }, include: { phrase: { select: { text: true } } } });
+    const sample = await this.db.sample.findUnique({ where: { id: job.data.sampleId }, include: { phrase: { select: { text: true, kind: true } }, session: { select: { lead: true } } } });
     if (!sample?.phrase || sample.status !== "ACCEPTED") {
       return;
     }
-    const transcript = await this.byPhrase(await this.wavOf(sample.objectKey), sample.phrase.text);
+    const transcript = await this.byPhrase(await this.wavOf(sample.objectKey), saidText(sample.phrase, sample.session?.lead));
     if (transcript) {
       await this.db.sample.update({ where: { id: sample.id }, data: { transcript: transcript as unknown as Prisma.InputJsonValue } });
       this.samples.tell(sample.sessionId);

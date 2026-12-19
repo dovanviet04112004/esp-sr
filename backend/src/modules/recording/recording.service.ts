@@ -17,7 +17,7 @@ import { SAMPLE_WITH, SamplesService, type HeldSample } from "../samples/samples
 import { RegistryService, SAMPLE_BUCKET } from "../speakers/registry.service.js";
 import { BoardWorkService } from "./board-work.service.js";
 import type { ListSessionsDto, OpenSessionDto, SessionDefaultsView, SessionRowView, SessionSlotView, SessionView, UploadSampleDto } from "./dto/recording.dto.js";
-import { slotKey, slotsOf } from "./slots.js";
+import { saidText, slotKey, slotsOf } from "./slots.js";
 import { readWav } from "./wav.js";
 
 const MS_PER_S = 1000;
@@ -150,7 +150,7 @@ export class RecordingService {
       const sample = latest.get(slotKey(slot));
       return { ...slot, sample: sample ? this.samples.view(sample) : null };
     });
-    const byId = new Map(phrases.map((one) => [one.id, one]));
+    const byId = new Map(phrases.map((one) => [one.id, { ...one, text: saidText(one, session.lead) }]));
     return {
       ...this.row(session, slots.filter((slot) => slot.sample && FILLED.has(slot.sample.status)).length),
       phrases: [...session.phraseIds, ...session.nearIds].flatMap((phraseId) => byId.get(phraseId) ?? []),

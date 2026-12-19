@@ -51,7 +51,7 @@ import type {
   WorkView,
 } from "./dto/recording.dto.js";
 import { EnrolService } from "./enrol.service.js";
-import { slotKey, slotsOf, type Slot } from "./slots.js";
+import { readAloud, slotKey, slotsOf, type Slot } from "./slots.js";
 import { readWav, type WavFacts } from "./wav.js";
 
 // A take with its pause around it, for the minutes Giao thu says a person spends.
@@ -78,7 +78,7 @@ const WORK_HELD = {
 type Planned = Slot & { again: boolean };
 type Spec = Pick<BoardWork, "phraseIds" | "nearIds" | "styles" | "takes">;
 type Part = { id: string } & Spec;
-type Session = Part & { speakerId: string; purpose: "SAMPLES" | "ENROL" };
+type Session = Part & { speakerId: string; purpose: "SAMPLES" | "ENROL"; lead: string | null };
 type Verdicts = { accepted: number; rejected: number; review: number; checking: number };
 type Progress = { done: number; total: number; nextStyle: SampleStyle | null; verdicts: Verdicts };
 const NO_PROGRESS: Progress = { done: 0, total: 0, nextStyle: null, verdicts: { accepted: 0, rejected: 0, review: 0, checking: 0 } };
@@ -585,7 +585,7 @@ export class BoardWorkService {
     const open: Session[] = await this.db.recordingSession.findMany({
       where: { deviceId, source: "BOARD", closedAt: null, speakerId: { in: people.map((one) => one.id) } },
       orderBy: [{ openedAt: "asc" }, { id: "asc" }],
-      select: { id: true, speakerId: true, purpose: true, phraseIds: true, nearIds: true, styles: true, takes: true },
+      select: { id: true, speakerId: true, purpose: true, phraseIds: true, nearIds: true, lead: true, styles: true, takes: true },
     });
     const parts: { person: number; session: Session }[] = [];
     let enrolling: number | null = null;
@@ -615,10 +615,12 @@ export class BoardWorkService {
       for (const slot of await this.openSlots(session, each)) {
         const at = enrolled?.get(slotKey(slot));
         const take = await this.planned(session.id, deviceId, slot, at?.enrol === "PASSAGE" ? ENROL_PASSAGE_SECONDS : this.seconds);
+        const phrase = phrases.get(slot.phraseId);
+        const text = phrase?.text ?? "";
         items.push({
           takeId: take.id,
           person,
-          text: (phrases.get(slot.phraseId)?.text ?? "").slice(0, TEXT_MAX),
+          text: (session.lead && phrase?.kind === "COMMAND" ? readAloud(session.lead, text) : text).slice(0, TEXT_MAX),
           style: slot.style,
           take: slot.take,
           again: slot.again,

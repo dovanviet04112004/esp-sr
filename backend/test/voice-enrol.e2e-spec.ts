@@ -306,12 +306,12 @@ describe("voice enrolment on the board's page, and who spoke each note (e2e)", (
     assert.deepEqual(
       mine.slice(0, 4).map((one) => [one.text, one.take]),
       [
-        [`bật đèn ${run}`, 1],
-        [`bật quạt ${run}`, 1],
-        [`kéo rèm ${run}`, 1],
-        [`bật đèn ${run}`, 2],
+        [`Vừng ơi, bật đèn ${run}`, 1],
+        [`Vừng ơi, bật quạt ${run}`, 1],
+        [`Vừng ơi, kéo rèm ${run}`, 1],
+        [`Vừng ơi, bật đèn ${run}`, 2],
       ],
-      "a short set goes round again, each round its next take",
+      "each line is the wake word then the command; a short set goes round again, each round its next take",
     );
     const again = await ask(board, { op: "ENROL", code: lan.code });
     assert.equal(again.state, "OPENED");

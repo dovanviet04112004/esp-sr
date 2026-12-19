@@ -25,6 +25,7 @@ import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { ChainsService } from "../jobs/chains.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
+import { saidText } from "../recording/slots.js";
 import { RegistryService, SAMPLE_BUCKET, VOICE_ERASED, type VoiceErased } from "../speakers/registry.service.js";
 import type {
   DatasetBuildView,
@@ -665,6 +666,7 @@ export class DatasetsService {
         transcript: true,
         speaker: { select: { code: true } },
         phrase: { select: { id: true, text: true, kind: true, wakeId: true, wake: { select: { text: true } } } },
+        session: { select: { lead: true } },
         deviceId: true,
       },
     });
@@ -678,7 +680,7 @@ export class DatasetsService {
       sizeBytes: one.sizeBytes,
       durationMs: one.durationMs,
       transcript: one.transcript,
-      phraseText: one.phrase?.text ?? null,
+      phraseText: one.phrase ? saidText(one.phrase, one.session?.lead) : null,
       kind: one.phrase?.kind ?? null,
       wakeId: one.phrase?.kind === "WAKE" ? one.phrase.id : (one.phrase?.wakeId ?? null),
       wakeText: one.phrase?.kind === "WAKE" ? one.phrase.text : (one.phrase?.wake?.text ?? null),

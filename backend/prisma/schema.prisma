@@ -1044,6 +1044,8 @@ model RecordingSession {
   phraseIds  String[]
   /// WAKE_NEAR phrases read once each, the k-th in the k-th style round the styles (KEHOACH 10.7)
   nearIds    String[]        @default([])
+  /// Words said ahead of each COMMAND: the wake word of an enrolment (KEHOACH 10.18)
+  lead       String?
   styles     SampleStyle[]
   takes      Int
   openedById String?

@@ -18,6 +18,7 @@ import { JOB, QUEUE } from "../../queue/queues.js";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS } from "../audit/audit-actions.js";
 import { AuditService } from "../audit/audit.service.js";
 import { BOARD_FEED, type BoardFeed } from "../devices/devices.feed.js";
+import { saidText } from "../recording/slots.js";
 import { SAMPLE_BUCKET } from "../speakers/registry.service.js";
 import type {
   ListSamplesDto,
@@ -31,12 +32,14 @@ import type {
 export const SAMPLE_WITH = {
   speaker: { select: { id: true, code: true, name: true } },
   phrase: { select: { id: true, text: true, kind: true } },
+  session: { select: { lead: true } },
   reviewedBy: { select: { name: true } },
 } as const;
 
 export type HeldSample = Sample & {
   speaker: { id: string; code: string; name: string | null };
   phrase: { id: string; text: string; kind: PhraseKind } | null;
+  session: { lead: string | null } | null;
   reviewedBy: { name: string } | null;
 };
 
@@ -172,7 +175,7 @@ export class SamplesService {
       source: sample.source,
       sessionId: sample.sessionId,
       speaker: sample.speaker,
-      phrase: sample.phrase,
+      phrase: sample.phrase && { ...sample.phrase, text: saidText(sample.phrase, sample.session?.lead) },
       style: sample.style,
       take: sample.take,
       durationMs: sample.durationMs,

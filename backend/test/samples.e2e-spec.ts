@@ -278,6 +278,27 @@ describe("phrases, speakers, recording sessions and checked samples (e2e)", () =
     assert.deepEqual([counts.body.ACCEPTED, counts.body.REJECTED, counts.body.REVIEW], [3, 2, 1]);
   });
 
+  it("checks, times and shows a command after its session's lead, as an enrolment says the wake word ahead of it", async () => {
+    const [speakerId] = speakerIds;
+    const [wake, command] = phraseIds;
+    const asked = { speakerId, phraseIds: [wake, command], styles: ["NORMAL"], takes: 1 };
+    const opened = await as("engineer").post("/api/recording/sessions").send(asked);
+    assert.equal(opened.status, 200, opened.text);
+    const sessionId = opened.body.id as string;
+    await db.recordingSession.update({ where: { id: sessionId }, data: { lead: "vừng ơi" } });
+    const told = await upload(sessionId, { phraseId: command, style: "NORMAL", take: 1 }, wav("exact"));
+    const other = await upload(sessionId, { phraseId: wake, style: "NORMAL", take: 1 }, wav("exact"));
+    const led = await settled(told.body.id as string, (status, transcript) => status === "ACCEPTED" && transcript?.source === "PHRASE");
+    const text = (await db.phrase.findUniqueOrThrow({ where: { id: command } })).text;
+    assert.equal(led.heard, `vừng ơi ${text}`.toLowerCase(), "the speech service is asked for the whole line");
+    const words = (led.transcript as { words: { word: string }[] }).words.map((one) => one.word);
+    assert.deepEqual(words, `vừng ơi ${text}`.split(" "), "and the aligner times every word of it");
+    assert.equal((await as("engineer").get(`/api/samples/${led.id}`)).body.phrase.text, `vừng ơi ${text}`);
+    const plain = await settled(other.body.id as string, (status) => status === "ACCEPTED");
+    const word = (await db.phrase.findUniqueOrThrow({ where: { id: wake } })).text;
+    assert.equal(plain.heard, word.toLowerCase(), "any other kind of phrase stands alone (negative control)");
+  });
+
   it("serves a sample's WAV on its signed link only, and lets a person accept a sample left for review", async () => {
     const waiting = await db.sample.findFirstOrThrow({ where: { speakerId: speakerIds[0], status: "REVIEW" } });
     const detail = await as("engineer").get(`/api/samples/${waiting.id}`);
@@ -301,8 +322,8 @@ describe("phrases, speakers, recording sessions and checked samples (e2e)", () =
     assert.equal((await as("engineer").post(`/api/speakers/${speakerId}/erase`)).status, 403);
     const erased = await as("admin").post(`/api/speakers/${speakerId}/erase`);
     assert.equal(erased.status, 200, erased.text);
-    assert.equal(erased.body.samples, 6);
-    assert.equal(erased.body.files, 6);
+    assert.equal(erased.body.samples, 8);
+    assert.equal(erased.body.files, 8);
     assert.equal(await db.sample.count({ where: { speakerId } }), 0);
     const after = await as("engineer").get(`/api/speakers/${speakerId}`);
     assert.deepEqual([after.body.name, after.body.code, after.body.consent], [null, speaker.code, "REVOKED"]);
