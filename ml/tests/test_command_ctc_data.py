@@ -13,8 +13,9 @@ import pytest
 import yaml
 
 from srpipe.core import config, corpus, splits
-from srpipe.core.config import load_device
+from srpipe.core.config import load_device, load_yaml
 from srpipe.scenes import device
+from srpipe.tasks import command
 from srpipe.tasks.command.ctc import data
 
 COMMANDS = {"commands": [{"id": "bat_den", "text": "bật đèn"}, {"id": "chup_anh", "text": "chụp ảnh"}]}
@@ -269,8 +270,10 @@ def web_tsv(raw: Path, folder: str, rows: list[tuple[str, str, str, str, str, st
 
 
 def test_a_derived_split_keeps_its_version_and_adds_web_clips_by_role_under_the_rules_of_learning(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    branch = load_yaml(command.CONFIG) | {"unseen": ["chup_anh"]}
+    monkeypatch.setattr(data, "load_yaml", lambda path: branch if path == command.CONFIG else load_yaml(path))
     paths = {"splits": tmp_path / "splits", "raw": tmp_path / "raw"}
     base = paths["splits"] / "command" / "v9"
     files = {

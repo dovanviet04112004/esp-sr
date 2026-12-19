@@ -33,6 +33,7 @@ def stream_of(texts: list[str]) -> tuple[np.ndarray, list[str]]:
 
 def test_positives_read_every_learned_command_in_every_form_and_never_the_unseen_one(tmp_path: Path) -> None:
     cfg = load_yaml(CONFIG)
+    cfg["unseen"] = ["chup_anh"]
     commands = learned(cfg)
     assert "chup_anh" not in {c["id"] for c in commands} and len(commands) == 9
     spec = cfg["synth"]["positives"]

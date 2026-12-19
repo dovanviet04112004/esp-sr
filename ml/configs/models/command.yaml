@@ -1,6 +1,6 @@
 # The command branch (KEHOACH 3.12, ADR-0012): what both tracks share; command_kws.yaml and command_ctc.yaml hold
 # each track's split, network and schedule.
-unseen: [chup_anh]                 # ids of contracts/commands/default_vi.json no learning role of either track hears
+unseen: []                         # ids of contracts/commands/default_vi.json no learning role of either track hears; "chụp ảnh" learned since 19/12 (KEHOACH 1.3)
 speaker_split: command/v1          # under data/splits: the speaker roles both tracks keep (KEHOACH 1.3), cut by ctc
 synth:                             # E11-T7 for both tracks: python -m srpipe.tasks.command.synth <set> (KEHOACH 3.12)
   ref_seconds: [4.0, 7.5]          # a reference clip lies inside this span; F5 cuts references past 12 s

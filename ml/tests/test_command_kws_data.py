@@ -20,7 +20,7 @@ from srpipe.tasks.command import kws
 from srpipe.tasks.command.kws import data
 
 FS = grid.SAMPLE_RATE_HZ
-NAMES = kws.classes(load_yaml(kws.CONFIG), load_yaml(command.CONFIG))
+NAMES = kws.classes(load_yaml(kws.CONFIG), load_yaml(command.CONFIG) | {"unseen": ["chup_anh"]})
 COMMAND_OF = {c["text"]: c["id"] for c in command.learned(load_yaml(command.CONFIG))}
 
 
@@ -38,7 +38,7 @@ def test_a_file_name_carries_role_class_and_source() -> None:
 
 
 def test_a_net_of_some_commands_keeps_their_order_and_refuses_an_unlearned_one() -> None:
-    cfg, command_cfg = load_yaml(kws.CONFIG), load_yaml(command.CONFIG)
+    cfg, command_cfg = load_yaml(kws.CONFIG), load_yaml(command.CONFIG) | {"unseen": ["chup_anh"]}
     some = cfg | {"commands": ["tat_den", "bat_den"]}
     assert kws.classes(some, command_cfg) == ["bat_den", "tat_den", kws.OTHER, kws.SILENCE]
     with pytest.raises(ValueError, match="chup_anh"):
