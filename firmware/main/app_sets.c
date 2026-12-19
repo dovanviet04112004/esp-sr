@@ -187,6 +187,7 @@ static size_t clips_of_works(const activity_set_t *set, uint32_t *ids)
         clip_of(l->has_skipped, l->skipped),
         clip_of(l->has_skip_later, l->skip_later),
         clip_of(l->has_skip_never, l->skip_never),
+        clip_of(l->has_updating, l->updating),
     };
     size_t count = 0;
     for (size_t i = 0; set->activities_count > 0 && i < sizeof(shared) / sizeof(shared[0]); i++) {

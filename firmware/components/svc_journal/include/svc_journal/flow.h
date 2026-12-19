@@ -40,6 +40,7 @@ typedef enum {
     SVC_JOURNAL_LINE_SKIPPED,
     SVC_JOURNAL_LINE_SKIP_LATER, // fewer failed shots than skip_after
     SVC_JOURNAL_LINE_SKIP_NEVER,
+    SVC_JOURNAL_LINE_UPDATING, // vision_0 holds no image (KEHOACH 10.10)
 } svc_journal_line_t;
 
 typedef enum {

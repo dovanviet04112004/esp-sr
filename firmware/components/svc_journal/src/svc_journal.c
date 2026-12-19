@@ -144,6 +144,7 @@ static void say(svc_journal_line_t line, bool alone)
     case SVC_JOURNAL_LINE_SKIPPED: speak(shared->has_skipped, shared->skipped, APP_TONE_COMMAND); break;
     case SVC_JOURNAL_LINE_SKIP_LATER: speak(shared->has_skip_later, shared->skip_later, APP_TONE_FAIL); break;
     case SVC_JOURNAL_LINE_SKIP_NEVER: speak(shared->has_skip_never, shared->skip_never, APP_TONE_FAIL); break;
+    case SVC_JOURNAL_LINE_UPDATING: speak(shared->has_updating, shared->updating, APP_TONE_FAIL); break;
     }
 }
 
@@ -257,6 +258,14 @@ static bool hold_work(const char *activity_id)
     return found != NULL;
 }
 
+static bool needs_objects(const work_t *work)
+{
+    for (uint8_t a = 0; a < work->actions_count; a++) {
+        if (work->actions[a].names_count > 0) { return true; }
+    }
+    return false;
+}
+
 esp_err_t svc_journal_begin(const char *activity_id)
 {
     if (s == NULL || activity_id == NULL) { return ESP_ERR_NOT_FOUND; }
@@ -265,6 +274,10 @@ esp_err_t svc_journal_begin(const char *activity_id)
         return ESP_ERR_INVALID_STATE;
     }
     if (!hold_work(activity_id)) { return ESP_ERR_NOT_FOUND; }
+    if (ai_engine_detect_name(0) == NULL && needs_objects(&s->work)) {
+        say(SVC_JOURNAL_LINE_UPDATING, true);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     svc_journal_plan_t plan = {.n_steps = s->work.actions_count};
     for (uint8_t a = 0; a < s->work.actions_count; a++) {
         const action_t *action = &s->work.actions[a];

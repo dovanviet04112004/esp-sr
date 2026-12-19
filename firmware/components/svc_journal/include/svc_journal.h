@@ -45,6 +45,7 @@ esp_err_t svc_journal_take(activity_set_t *set);
 /** Begin an entry of the work under this id; one under way that has taken nothing yet gives way.
  *  @ctx dieu_task | non-blocking
  *  @ret ESP_OK | ESP_ERR_NOT_FOUND no such work | ESP_ERR_INVALID_STATE an entry has captures already
+ *       | ESP_ERR_NOT_SUPPORTED no vision model and a picture needs objects; the updating line is said
  */
 esp_err_t svc_journal_begin(const char *activity_id);
 
