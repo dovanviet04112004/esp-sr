@@ -735,6 +735,7 @@ static esp_err_t register_sd(void)
 #define FEED_RATE_HZ 16000
 #define FEED_BITS 16
 #define FEED_PCM_FORMAT 1
+#define FEED_PRIORITY 11 // over nhan_task: at 2 it starves (KEHOACH 5.6)
 
 static uint32_t le_bytes(const uint8_t *p, size_t bytes)
 {
@@ -801,7 +802,10 @@ static int feed_cmd(int argc, char **argv)
     if (err == ESP_OK && (storage == NULL || control == NULL || chunk == NULL)) { err = ESP_ERR_NO_MEM; }
     if (err == ESP_OK) { sb = xStreamBufferCreateStatic(FEED_BUFFER_BYTES, 1, storage, control); }
     const int64_t began_us = esp_timer_get_time();
+    const UBaseType_t priority = uxTaskPriorityGet(NULL);
+    vTaskPrioritySet(NULL, FEED_PRIORITY);
     if (sb != NULL) { err = feed_file(argv[1], data_bytes, sb, chunk); }
+    vTaskPrioritySet(NULL, priority);
     app_tasks_feed_from(NULL);
     vTaskDelay(pdMS_TO_TICKS(FEED_LET_GO_MS));
     if (sb != NULL) { vStreamBufferDelete(sb); }
