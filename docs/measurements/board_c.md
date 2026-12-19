@@ -1421,6 +1421,10 @@ với từ điển này.
 - "Chụp ảnh" hụt thêm một lời ở bộ của ảnh: âm tiết kém 87 ‰, quá δ₃ 70. Các lời hụt khác bị `PART` loại ở mọi ngưỡng.
 - Thêm năm câu gọi việc (trước ảnh đầu của lượt): 65/369 ở bộ nới, 4/369 ở bộ của ảnh. Gộp bốn cách nói "chụp …" thành một lệnh nhiều
   biến thể không đổi số nào.
+- Margin δ₂ của "chụp ảnh" khi bốn cách nói là bốn lệnh: 24–143 ‰, trung vị 69; 6/11 lời có lệnh nhì là một cách nói "chụp …"
+  khác. Gộp thành một lệnh: 33–173 ‰, trung vị 80. δ₂ của ảnh là 0 nên không lời nào đổi. Với δ₂ 50 hay 80, bốn lệnh tách nhận
+  5/11 và 3/11 "chụp ảnh", gộp nhận 6/11 và 5/11; nhận nhầm vẫn 4/369 ở cả hai, nên δ₂ > 0 chỉ làm hụt lệnh. "Dừng lại" giữ
+  margin 31–145 ‰ dù tách hay gộp, không lời nào lẫn với "chụp lại".
 - Chủ repo chọn một bộ cho mọi board, của model. Board C xoá ba khoá bằng `nvs del` lúc 09:05; lần khởi động sau gieo lại từ header ảnh 🔬.
 
 ### 13.2 Cờ của lời ghi chú: GMM và mạng `vad` trên 35 lời ghi chú
