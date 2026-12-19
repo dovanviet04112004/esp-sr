@@ -1369,7 +1369,9 @@ CNN còn 1,675 ms mỗi hop, khớp từng bit (`measurements/pitch.md` §6). Ch
   nhận hop h + 3, trễ 3 hop.
 - Ba STFT 1 024, 2 048 và 512 điểm, theo thứ tự kênh của mạng, trên FFT cơ số 4 của `dsp_spec`:
   - cửa sổ Hann tuần hoàn, số 0 trước đầu luồng;
-  - biên độ bằng `sqrtf`;
+  - biên độ bằng `sqrtf`. Trên S3 đó là đúng 29 lệnh FPU của `__ieee754_sqrtf` trong libgcc, viết thẳng vào `spec_bin_magnitude`:
+    trùng từng bit, bớt hai lớp gọi hàm và bước kiểm số âm mà biên độ không bao giờ cần (chủ repo 19/12). S31 làm bằng lệnh của
+    nó khi có cao độ (S31-T23 của fork);
   - ma trận dải thưa, mỗi dải cộng các bin theo thứ tự bin tăng;
   - `ln` của `mel.c` lấy trên tổng ấy cộng 1e-8;
   - ra float32, như `spk_fbank` của `speaker`.
