@@ -840,3 +840,25 @@ ký bằng câu ngắn. Phần được giữ và gọi đúng tên khi 5% ngư�
 | 0,38 s từ đánh thức rồi đầu lệnh | 100 | 99,9 / 93,7 | 99,7 / 87,9 | 98,2 / 80,5% |
 
 Mẫu giọng nào cũng có "vừng ơi", nên cửa sổ thiếu nó thì giống mẫu của bất kỳ ai cũng kém. Ngưỡng ở §9.1 và §9.2 tính trước luật này.
+
+### 9.4 Ngưỡng của S3 theo luật đầy đủ (20/12)
+
+`make speaker-quant` `deploy` của b0 hàng `kl`, chuỗi sản phẩm của board B (OM-LSA, hai micro xa) 🔬: 209 cửa sổ của chủ repo ở 1 m và 3 m, 940 mẩu
+của người lạ, cohort 27 người, 20 lần rút, 5% người lạ lọt. Chủ repo ghi 1 m / 3 m; người khác là 28 người của split thử đăng ký thêm:
+
+| Số người | Ngưỡng (‰ z) | Giữ chủ, phòng yên | Giữ người khác | Gọi đúng tên, chủ / người khác | Giữ chủ, nhiễu 20 dB | 10 dB | 5 dB | Người lạ lọt ở 5 dB |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 609 | 99,0 / 99,9% | | 100% | 97,4 / 92,5% | 90,5 / 89,5% | 96,6 / 91,1% | 3,7% |
+| 2 | 1 685 | 98,7 / 99,4% | 63,4% | 99,7 / 93,2% | 94,2 / 89,9% | 87,6 / 86,0% | 91,4 / 82,3% | 3,3% |
+| 3 | 2 398 | 98,0 / 98,7% | 65,4% | 99,6 / 94,4% | 91,8 / 87,2% | 82,0 / 78,7% | 84,6 / 78,0% | 2,9% |
+| 4 | 2 507 | 97,9 / 98,5% | 54,8% | 99,5 / 91,8% | 91,2 / 86,9% | 80,4 / 76,7% | 81,9 / 77,7% | 2,8% |
+| 5 | 2 701 | 97,1 / 98,3% | 52,0% | 99,5 / 88,8% | 90,0 / 86,1% | 77,4 / 74,0% | 78,3 / 75,9% | 2,8% |
+| 6 | 2 753 | 96,9 / 98,2% | 55,0% | 99,6 / 88,0% | 90,0 / 85,8% | 76,3 / 73,7% | 76,9 / 75,9% | 2,6% |
+| 7 | 2 988 | 96,1 / 97,3% | 50,0% | 99,5 / 86,7% | 88,9 / 83,7% | 74,1 / 70,7% | 70,3 / 73,6% | 2,8% |
+| 8 | 3 229 | 94,9 / 96,5% | 46,2% | 99,4 / 84,5% | 87,1 / 82,2% | 70,6 / 68,3% | 64,9 / 70,7% | 2,6% |
+
+Người khác kém vì mỗi lần họ nói một mẩu khác, qua phòng mô phỏng, và phần lớn thu bằng nhiều micro (fork `measurements/esp32s31/speaker.md` §4); người
+thật đọc đúng các câu đăng ký qua board thì chưa đo 🔬. Nói sát tai nghe (S31) không có khoảng cách ấy: bảng ở fork §5.
+
+Board B mang ngưỡng này từ 00:30 ngày 20/12: log `speaker 0x40fb2565 at 609 … 3229`, `0 voiceprints of this model`, nên kiểm giọng tắt (`spk off`)
+tới khi đăng ký lại.
