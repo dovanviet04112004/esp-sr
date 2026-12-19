@@ -3,10 +3,13 @@ through, and EER over the pairs of a set of windows; noise lands on a recording 
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pytest
 
 from srpipe.generated import grid
+from srpipe.generated import speaker as contract
 from srpipe.scenes import device
 
 pytest.importorskip("torch")
@@ -131,3 +134,79 @@ def test_a_window_from_its_first_vad_hop_and_its_snr_over_its_lead() -> None:
     assert speaker.speech_of(w).samples.tolist() == talk.tolist() and speaker.speech_of(w).lead_hops == 0
     assert speaker.snr_db(w) == pytest.approx(20.0)
     assert np.isnan(speaker.snr_db(speaker.speech_of(w)))
+
+
+def a_window(lead_hops: int, speech_hops: int, value: int, ahead: np.ndarray | None) -> speaker.Window:
+    """A command window as svc_listen cuts it: a lead of 1, speech of value, then vad's hangover and the hop past it."""
+    hops = [1] * lead_hops + [value] * speech_hops + [2] * (speaker.HANGOVER_HOPS + 1)
+    samples = np.repeat(np.array(hops, np.float32), speaker.HOP) / speaker.PCM_FULL_SCALE
+    return speaker.Window("owner", "g 5", samples, lead_hops=lead_hops, ahead=ahead)
+
+
+def hop_values(pcm: np.ndarray) -> list[int]:
+    """The value of each whole hop of a speaker window, read from its end."""
+    whole = len(pcm) // speaker.HOP * speaker.HOP
+    return pcm[len(pcm) - whole :].reshape(-1, speaker.HOP)[:, 0].tolist()
+
+
+def test_the_speaker_hears_the_wake_word_then_the_command_with_the_pause_and_the_hangover_cut() -> None:
+    word = np.full(contract.WINDOW_SAMPLES, 7 / speaker.PCM_FULL_SCALE, np.float32)
+    heard = hop_values(speaker.voice_of(a_window(125, 30, 9, word), contract.WINDOW_SAMPLES))
+    tail = speaker.HANGOVER_HOPS + 1 - speaker.TRIM_HOPS
+    assert heard[-tail:] == [2] * tail
+    assert heard[-tail - 30 : -tail] == [9] * 30
+    assert heard[-tail - 30 - contract.PAUSE_HOPS : -tail - 30] == [1] * contract.PAUSE_HOPS
+    assert set(heard[: -tail - 30 - contract.PAUSE_HOPS]) == {7}, "everything ahead of the pause is the wake word's"
+    alone = hop_values(speaker.voice_of(a_window(125, 30, 9, None), contract.WINDOW_SAMPLES))
+    assert 7 not in alone and alone[-tail - 30 : -tail] == [9] * 30, "without a wake word, its own lead"
+
+
+def test_a_command_said_in_the_same_breath_keeps_every_hop_between() -> None:
+    word = np.full(contract.WINDOW_SAMPLES, 7 / speaker.PCM_FULL_SCALE, np.float32)
+    heard = hop_values(speaker.voice_of(a_window(3, 30, 9, word), contract.WINDOW_SAMPLES))
+    assert heard.count(1) == 3, "a lead shorter than the pause stays whole"
+
+
+def test_the_words_end_lies_past_the_speech_and_within_vads_hangover() -> None:
+    clean = np.arange(200 * speaker.HOP, dtype=np.int32).astype(np.int16)
+    ahead = speaker.word_ahead(clean, 100, 100 + 30 + speaker.HANGOVER_HOPS - 1)
+    assert len(ahead) == contract.WINDOW_SAMPLES
+    assert round(float(ahead[-1]) * speaker.PCM_FULL_SCALE) == int(
+        clean[(130 + speaker.MARK_LATE_HOPS) * speaker.HOP - 1]
+    )
+
+
+def test_phrases_last_as_commands_do_and_end_where_the_speech_is_quietest() -> None:
+    spec = {"min_s": 0.45, "max_s": 0.8}
+    x = np.ones(5 * 16000)
+    for at in (9600, 19200, 30400):
+        x[at : at + 160] = 0.01
+    spans = speaker.phrases_of(x, spec)
+    assert all(spec["min_s"] <= (b - a) / 16000 <= spec["max_s"] for a, b in spans)
+    assert [b for _, b in spans][:3] == [9600, 19200, 30400]
+    assert all(a == b for (_, b), (a, _) in itertools.pairwise(spans)), "one after another"
+
+
+def test_a_strangers_wake_word_is_never_the_window_itself() -> None:
+    clean = np.repeat(np.arange(300, dtype=np.int16), speaker.HOP)
+    spans = [(20 * k, 20 * k + 16) for k in range(1, 12)]
+    windows = [speaker.Window("s", "near", np.zeros(1, np.float32)) for _ in spans]
+    got = speaker.after_another(windows, spans, clean, np.random.default_rng(3))
+    own = [speaker.word_ahead(clean, *span) for span in spans]
+    assert len(got) == len(windows)
+    assert not any(np.array_equal(w.ahead, theirs) for w, theirs in zip(got, own, strict=True))
+    assert speaker.after_another(windows[:1], spans[:1], clean, np.random.default_rng(3)) == []
+
+
+def test_close_talkers_sound_alike_loud_with_the_noise_at_the_snr_asked() -> None:
+    spec = {"lead_s": 1.0, "gap_s": 0.5, "level_dbfs": -30.0, "floor_dbfs": -90.0, "active_below_peak_db": 25}
+    tone = np.sin(2 * np.pi * 440 * np.arange(8000) / 16000)
+    pcm = speaker.close_pcm([0.5 * tone, 0.01 * tone], spec, None, np.random.default_rng(1))
+    assert pcm.shape == ((1.0 + 2 * 1.0) * 16000 // speaker.HOP * speaker.HOP, 1)
+    loud = [np.sqrt(np.mean((pcm[a + 1000 : a + 7000, 0] / 32768.0) ** 2)) for a in (16000, 32000)]
+    assert np.allclose(20 * np.log10(loud), -30.0, atol=0.2)
+    noisy = speaker.close_pcm(
+        [tone], spec, (np.random.default_rng(2).normal(size=4000), 10.0), np.random.default_rng(1)
+    )
+    quiet = noisy[:15000, 0] / 32768.0
+    assert abs(20 * np.log10(np.sqrt(np.mean(quiet**2))) + 40.0) < 0.5, "10 dB under the talker"

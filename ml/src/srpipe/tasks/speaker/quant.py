@@ -16,8 +16,8 @@ import multiprocessing
 import shutil
 import sys
 from collections import defaultdict
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +28,7 @@ from torch.nn import functional
 
 from srpipe.compress.quant import esp_ppq_patches, export_espdl, mixed_espdl, ptq_espdl
 from srpipe.core import run_dir
-from srpipe.core.config import CONFIGS, ML_ROOT, data_paths, device_of, int8_dir, load_yaml
+from srpipe.core.config import CONFIGS, ML_ROOT, chip, data_paths, device_of, int8_dir, load_yaml
 from srpipe.dsp.spec import spk_fbank
 from srpipe.export import pack_models, update_lock
 from srpipe.generated import grid, speaker
@@ -636,15 +636,15 @@ def _chip_run(x: np.ndarray) -> np.ndarray:
 def chip_units(
     graph_file: Path, patches: list[str], windows: list, front: spk_fbank.SpkFbank, wrap: nn.Module, workers: int = 1
 ) -> tuple[list[np.ndarray], dict]:
-    """Each window's unit embedding as the chip computes it: the tail's features by the mirror of spk_fbank, put on the
-    int8 input grid of the graph save_native kept at graph_file, the ESP-PPQ simulation in workers processes of one
-    torch thread each, the mirror of the scoring's unit length. Beside them, how far the mirror's features sit from the
-    extractor's own and how many int8 inputs that moves (KEHOACH 3.17)."""
+    """Each window's unit embedding as the chip computes it: the features of survey.voice_of by the mirror of spk_fbank,
+    put on the int8 input grid of the graph save_native kept at graph_file, the ESP-PPQ simulation in workers processes
+    of one torch thread each, the mirror of the scoring's unit length. Beside them, how far the mirror's features sit
+    from the extractor's own and how many int8 inputs that moves (KEHOACH 3.17)."""
     io = ptq_espdl.io_of(export_espdl.load_native(graph_file))
     n = front.cfg.window_samples
     xs, worst, gaps, moved, inputs = [], 0.0, [], 0, 0
     for w in windows:
-        pcm = spk_fbank.tail(np.rint(w.samples * PCM_FULL_SCALE).astype(np.int16), n)
+        pcm = survey.voice_of(w, n)
         mirror = front.run(pcm)[None, None]
         extractor = features(wrap, pcm.astype(np.float32) / np.float32(PCM_FULL_SCALE), n).numpy()
         gap = np.abs(mirror - extractor)
@@ -719,6 +719,8 @@ def deployed_top(lock_row: dict) -> int:
 
 def window_energies(w) -> tuple[int, int, int, int]:
     """A window's sums of squares over its lead and its utterance, as svc_listen takes them (ADR-0024)."""
+    if w.energies is not None:
+        return w.energies
     return score.noise_energies(np.rint(w.samples * PCM_FULL_SCALE).astype(np.int16), w.lead_hops)
 
 
@@ -928,10 +930,32 @@ def locked_threshold(table: dict, held: list[str]) -> dict:
     }
 
 
+def material(cfg: dict, survey_cfg: dict, paths: dict, workers: int) -> Iterator[tuple[str, list]]:
+    """The windows a deploy's threshold is set on, a condition at a time, "quiet" then each SNR of deploy.noise
+    (KEHOACH 3.17, ADR-0059): the owner's commands after their own wake words and strangers' phrases after one another,
+    heard as deploy.heard says this chip hears, by board B in rooms or by a headset."""
+    dq, pools = cfg["deploy"], device_of(survey.board_cfg(survey_cfg))["noise"]["pools"]
+    levels = [("quiet", None), *((f"{snr:g} dB", (pools, snr)) for snr in dq["noise"]["snr_db"])]
+    vads: dict = {}
+
+    def rooms(noise: tuple[list[dict], float] | None) -> list:
+        pcm_of = survey.NoisyPcm(survey_cfg, vads, noise[1], pools, paths, survey_cfg["seed"]) if noise else None
+        kept = None if noise else vads
+        owner = survey.owner_windows(survey_cfg, paths, pcm_of=pcm_of, vads=kept)
+        wakes = survey.owner_wakes(survey_cfg, paths, pcm_of=pcm_of, vads=kept)
+        of = {w.group: wakes[w.group.split()[-1]] for w in owner}
+        strangers = survey.impostor_windows(survey_cfg, paths, workers, noise, phrases=True)
+        return survey.after_wake(owner, of, survey_cfg["seed"]) + strangers
+
+    for name, noise in levels:
+        headset = dq["heard"][chip()["name"]] == "headset"
+        yield name, survey.close_windows(survey_cfg, paths, workers, noise) if headset else rooms(noise)
+
+
 def deploy(cfg: dict, run: Path, row: str, paths: dict, workers: int) -> tuple[Path, Path]:
     """The graph of row as firmware/models/speaker/ holds it, kept in <run>/int8/<row>/deploy/ and put there by use:
-    the .espdl with the board probe's window for model->test(), the cohort of strangers as cohort.bin, the threshold set
-    on the survey's material through the chip's own path, the lock's fields (KEHOACH 3.17, ADR-0022, ADR-0028).
+    the .espdl with a window of the material for model->test(), the cohort of strangers as cohort.bin, the threshold set
+    on that material through the chip's own path, the lock's fields (KEHOACH 3.17, ADR-0022, ADR-0028, ADR-0059).
     <run>/int8/<row>/deploy.yaml keeps the threshold's figures, the front end's gap to the extractor and the survey's
     figures on that path, beside the ladder's. Refused for a run whose window or front end is not
     contracts/speaker.yaml's, and for a row not int8 at both ends."""
@@ -945,29 +969,29 @@ def deploy(cfg: dict, run: Path, row: str, paths: dict, workers: int) -> tuple[P
     if (bits := ptq_espdl.io_bits(graph)) != (CHIP_BITS, CHIP_BITS):
         raise ValueError(f"row {row} reads {bits[0]} and gives {bits[1]} bits; the chip runs int8 at both ends")
     survey_cfg, dq = load_yaml(CONFIGS / cfg["source"]["survey"]), cfg["deploy"]
-    vads: dict = {}
-    owner = survey.owner_windows(survey_cfg, paths, vads=vads)
-    impostors = survey.impostor_windows(survey_cfg, paths, workers)
-    picks, board = drawn(cfg["quant"], impostors)
-    scored = owner + [w for i, w in enumerate(impostors) if i not in set(picks)]
+    heard = dq["heard"][chip()["name"]]
     front = spk_fbank.SpkFbank(spk_fbank.contract_config())
-    units, gap = chip_units(folder / GRAPH_FILE, cfg["esp_ppq_patches"], scored, front, wrap, workers)
+    noisy: dict[str, tuple[list, list]] = {}
+    for name, ws in material(cfg, survey_cfg, paths, workers):
+        units_at, gap_at = chip_units(folder / GRAPH_FILE, cfg["esp_ppq_patches"], ws, front, wrap, workers)
+        print(f"{name}: {len(ws)} windows through the chip's path, {heard}", flush=True)
+        if name == "quiet":
+            units, gap, scored = units_at, gap_at, ws
+            continue
+        # The table reads a noisy window's sums alone, so its audio is let go ahead of the next condition's.
+        light = [replace(w, samples=w.samples[:0], ahead=None, energies=window_energies(w)) for w in ws]
+        noisy[name] = (units_at, light)
+    if heard == "headset":
+        survey_cfg = survey.close_cfg(survey_cfg)
     cohort = cohort_speakers(scored, survey_cfg)
-    pools = device_of(survey.board_cfg(survey_cfg))["noise"]["pools"]
-    noisy = {}
-    for snr in dq["noise"]["snr_db"]:
-        pcm_of = survey.NoisyPcm(survey_cfg, vads, snr, pools, paths, survey_cfg["seed"])
-        ws = survey.owner_windows(survey_cfg, paths, pcm_of=pcm_of)
-        ws += survey.impostor_windows(survey_cfg, paths, workers, (pools, snr))
-        units_at, _ = chip_units(folder / GRAPH_FILE, cfg["esp_ppq_patches"], ws, front, wrap, workers)
-        noisy[f"{snr:g} dB"] = (units_at, ws)
     table = threshold_table(units, scored, survey_cfg, dq, pack_models.SPEAKERS, cohort, noisy)
     table["noise"]["held back"] = bins_held_back(table["counts"], dq["shares"][0])
     survey_figures = figures(np.stack(units), scored, survey_cfg, cfg["quant"])
-    kept = table | {"front_end": gap, "figures": survey_figures}
+    kept = {"heard": heard} | table | {"front_end": gap, "figures": survey_figures}
     (folder / DEPLOY_FILE).write_text(yaml.safe_dump(kept, sort_keys=False), encoding="utf-8")
     io = ptq_espdl.io_of(graph)
-    pcm = spk_fbank.tail(np.rint(impostors[board].samples * PCM_FULL_SCALE).astype(np.int16), front.cfg.window_samples)
+    stranger = next(w for w in scored if w.spk != survey_cfg["owner"]["spk"])
+    pcm = survey.voice_of(stranger, front.cfg.window_samples)
     x = ptq_espdl.to_int8(front.run(pcm)[None, None], io.input_exponent)
     kept = folder / KEPT_DIR
     with esp_ppq_patches.applied(cfg["esp_ppq_patches"]):
@@ -985,7 +1009,7 @@ def deploy(cfg: dict, run: Path, row: str, paths: dict, workers: int) -> tuple[P
         "row": row,
         "rungs": {"calibration": rungs["calibration"], "int16_ops": rungs.get("int16_ops", [])},
         "threshold": locked_threshold(table, table["noise"]["held back"]),
-        "cohort": {"seed": survey_cfg["seed"], "stream": COHORT_STREAM} | table["cohort"],
+        "cohort": {"seed": survey_cfg["seed"], "stream": COHORT_STREAM, "heard": heard} | table["cohort"],
         "weights_in_flash": dq["weights_in_flash"],
     }
     files = {path.name: update_lock.sha256(path) for path in (built, cohort_file)}

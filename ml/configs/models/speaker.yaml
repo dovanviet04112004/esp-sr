@@ -3,7 +3,7 @@
 source:                            # imported as <run>/model.pt with its network's code (make speaker-import)
   survey: scenes/speaker.yaml      # under configs/: the pins, and the material the int8 rows are scored on
   extractor: redimnet2_b0
-window_s: 1.5                      # the last 1.5 s of a command window, zeros ahead of a shorter one
+window_s: 1.5                      # contracts/speaker.yaml's
 quant:                             # python -m srpipe.tasks.speaker.quant ptq <run> (E11-T25, KEHOACH 3.14)
   seed: 20261010
   calib_windows: 64                # impostor windows ESP-PPQ calibrates on, drawn with the seed, left out of the rows
@@ -47,6 +47,7 @@ deploy:                            # make speaker-deploy RUN= ROW= (E11-T26, KEH
   shares: [0.05]                   # impostors passing: the first, unless a distance then keeps under keep_min (KEHOACH 3.17)
   keep_min: 0.95                   # accepted commands kept at each distance, its sessions pooled
   cohort_top: 100                  # cohort rows AS-norm averages over at each side (ADR-0023)
+  heard: {esp32s3: rooms, esp32s31: headset}   # the material: board B's sessions and rooms, or close to one microphone
   noise:                           # the noisier bins' material (ADR-0024): scenes/device.yaml's pools
     snr_db: [20, 10, 5]            # the talker's speech hops over the whole noise at ch0
 variants:                          # make speaker-use / make product SPEAKER=<name>: a deployed run and row (ADR-0028)

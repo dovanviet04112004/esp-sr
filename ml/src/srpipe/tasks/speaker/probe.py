@@ -235,7 +235,7 @@ def chain(cfg: dict, run: Path, row: str, out: Path, workers: int) -> tuple[Path
     body += np.stack(prints).astype("<f4").tobytes() + np.array(norms, dtype="<f4").tobytes()
     body += np.stack(members).astype("<f4").tobytes()
     for (kind, w), u in zip(picked, units, strict=True):
-        pcm = spk_fbank.tail(np.rint(w.samples * quant.PCM_FULL_SCALE).astype(np.int16), front.cfg.window_samples)
+        pcm = survey.voice_of(w, front.cfg.window_samples)
         unit_norm = score.norm(u, cohort, top)
         z, best, cosine = score.best(u, prints, norms, unit_norm)
         passes = score.accepts(z, threshold)

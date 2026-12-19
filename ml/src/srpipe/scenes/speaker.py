@@ -23,11 +23,13 @@ import yaml
 from scipy import signal
 
 from srpipe.core import corpus, screen, splits
-from srpipe.core.audio_io import ItemReader, to_float
+from srpipe.core.audio_io import ItemReader, ramped, to_float, to_int16
 from srpipe.core.config import CONFIGS, ML_ROOT, data_paths, device_of, load_yaml, on_contract_pitch
 from srpipe.dsp.afe.chain import PCM_MAX, PCM_MIN, ChainConfig
+from srpipe.dsp.spec import spk_fbank
 from srpipe.dsp.spec.mel import Mel, MelConfig
-from srpipe.generated import array, grid
+from srpipe.export import pack_models
+from srpipe.generated import afe, array, grid, speaker
 from srpipe.scenes import device, refs
 from srpipe.tasks import command
 from srpipe.tasks.command import eval as gate
@@ -38,14 +40,25 @@ HOP = grid.HOP_SAMPLES
 SESSION_STREAM = 1  # the impostors' sessions: speakers' utterances and rooms
 ENROL_STREAM = 2  # the owner's enrolment sets
 NOISE_STREAM = 4  # each owner session's room, noise file and start
+WAKE_STREAM = 5  # the wake word ahead of each owner window
+CLOSE_STREAM = 6  # a close talker's quiet and utterances
+PHRASE_STREAM = 7  # a stranger's phrases, and the one ahead
+SESSIONS = 2  # of every close stranger, as many as their rooms
+RAMP_S = 0.01  # a close clip's edges
+WAKE_WORDS = "wake words"  # the owner's, heard in a session of their own
 LANGUAGE = "vivos"
+PCM_FULL_SCALE = 32768.0
+HANGOVER_HOPS = round(afe.VAD_HANGOVER_MS * grid.SAMPLE_RATE_HZ / 1000) // HOP
+TRIM_HOPS = HANGOVER_HOPS - speaker.TAIL_HOPS
+MARK_LATE_HOPS = 4  # a wake's mark past its word, median (ADR-0039)
 
 
 @dataclass(frozen=True)
 class Window:
     """One window of float samples at the grid's rate, its speaker, the group it is reported in, and for the owner's
     whether the command run accepts it as the command said and the utterances, <session>#<k>, it covers; lead_hops of
-    its hops come ahead of its utterance's first vad hop."""
+    its hops come ahead of its utterance's first vad hop; ahead is the clean audio up to the end of the wake word said
+    before it, None on a board with no wake; energies are its noise sums, kept once its audio is let go."""
 
     spk: str
     group: str
@@ -53,6 +66,8 @@ class Window:
     accepted: bool = False
     said: tuple[str, ...] = ()
     lead_hops: int = 0
+    ahead: np.ndarray | None = None
+    energies: tuple[int, int, int, int] | None = None
 
 
 def board_cfg(cfg: dict) -> dict:
@@ -102,6 +117,53 @@ def owner_windows(cfg: dict, paths: dict, pcm_of: NoisyPcm | None = None, vads: 
                 keys = tuple(f"{r['session']}#{k}" for k in said)
                 out.append(Window(r["spk"], group, window_of(clean, start, end), acted, keys, max(0, first - start)))
     return out
+
+
+def voice_of(w: Window, n_samples: int) -> np.ndarray:
+    """The int16 samples svc_listen's speaker check hears of w (KEHOACH 3.17, ADR-0059): the last n_samples of the
+    audio up to its wake word's end, then of its command from PAUSE_HOPS ahead of its first vad hop to TAIL_HOPS past
+    its speech; without a wake word, of its whole lead."""
+    start = 0 if w.ahead is None else max(0, w.lead_hops - speaker.PAUSE_HOPS) * HOP
+    runs = [w.samples[start : max(0, len(w.samples) - TRIM_HOPS * HOP)]]
+    heard = np.concatenate([w.ahead, *runs]) if w.ahead is not None else runs[0]
+    return spk_fbank.tail(np.rint(heard * PCM_FULL_SCALE).astype(np.int16), n_samples)
+
+
+def word_ahead(clean: np.ndarray, first: int, last: int) -> np.ndarray:
+    """The clean int16 samples a speaker window takes ahead of a command, as float32: its length up to where the mark
+    of a wake word of vad hops first to last settles, background ahead of a short word and all (ADR-0039)."""
+    mark = max(first + 1, last + 1 - HANGOVER_HOPS + MARK_LATE_HOPS) * HOP
+    return to_float(clean[max(0, mark - speaker.WINDOW_SAMPLES) : mark]).astype(np.float32)
+
+
+def owner_wakes(cfg: dict, paths: dict, pcm_of: NoisyPcm | None = None, vads: dict | None = None) -> dict:
+    """By distance in cm, word_ahead of every wake word the owner says in the board manifest's wake sessions of the
+    product's shift whose prompt starts with the locked word; pcm_of and vads as owner_windows takes them."""
+    spec = load_yaml(command.CONFIG)["eval"]["board"]
+    word = json.loads(pack_models.LOCK.read_text(encoding="utf-8"))["models"]["wake"]["word"]
+    dev = device_of(board_cfg(cfg))
+    chain_cfg = ChainConfig(balance_gains=device.load_microphones(dev["microphone"]).gains)
+    mel = Mel(MelConfig(**dev["features"]))
+    out: dict[str, list[np.ndarray]] = defaultdict(list)
+    for r in csv.DictReader((paths["manifests"] / spec["manifest"]).open(encoding="utf-8")):
+        said = r["kind"] == "wake" and r["spk"] == cfg["owner"]["spk"] and r["prompt"].startswith(word)
+        if not said or r["pcm_shift"] != str(spec["pcm_shift"]):
+            continue
+        noisy = pcm_of.get(r["session"]) if pcm_of is not None else None
+        pcm = device.session_mics(paths["raw"] / "device" / r["board"] / r["session"]) if noisy is None else noisy
+        clean, figures, _ = device.listen(pcm, chain_cfg, mel)
+        vad = figures[:, 0].astype(bool)
+        if vads is not None:
+            # NoisyPcm drops the chain's lag from the front, so a session's vad runs that far past its samples.
+            vads[r["session"]] = np.pad(vad, (0, device.CHAIN_LAG_HOPS))
+        out[r["distance_cm"]] += [word_ahead(clean, *span) for span in device.utterances(vad)]
+    return dict(out)
+
+
+def after_wake(windows: list[Window], wakes: dict, seed: int) -> list[Window]:
+    """The owner's windows each said after one of their own wake words, drawn by seed from wakes[the window's group]."""
+    rng = np.random.default_rng([seed, WAKE_STREAM])
+    return [replace(w, ahead=wakes[w.group][int(rng.integers(len(wakes[w.group])))]) for w in windows]
 
 
 def speech_of(w: Window) -> Window:
@@ -174,26 +236,75 @@ class NoisyPcm:
         return with_noise(pcm, speech, rirs, np.resize(y[start:], len(pcm)), self.snr_db, self.mics)
 
 
+def phrases_of(x: np.ndarray, spec: dict) -> list[tuple[int, int]]:
+    """Spans in samples of an utterance x as long as a wake word or a command, between spec's min_s and max_s, one after
+    another, each ended at the quietest 10 ms the bounds leave it."""
+    least, most, step = (round(s * grid.SAMPLE_RATE_HZ) for s in (spec["min_s"], spec["max_s"], 0.01))
+    out, at = [], 0
+    while at + most <= len(x):
+        tail = x[at + least : at + most]
+        power = np.mean(np.square(tail[: len(tail) // step * step].reshape(-1, step)), axis=1)
+        end = at + least + int(np.argmin(power)) * step
+        out.append((at, end))
+        at = end
+    return out
+
+
+def phrase_rows(rows: list[splits.Row], reader: ItemReader, spec: dict, rng: np.random.Generator) -> list[splits.Row]:
+    """per_session phrases of a speaker's utterances rows as rows of their own, spans of the items the loudest half of
+    which is no quieter than the utterance's by under_db, drawn by rng and left in their order."""
+    out = []
+    for row in rows:
+        x = reader.read(row.item)
+        base, _, span = row.item.partition("@")
+        start = float(span.split("-")[0]) if span else 0.0
+        floor = device.active_rms(x, spec["active_below_peak_db"]) * 10.0 ** (-spec["under_db"] / 20.0)
+        out += [
+            replace(row, item=f"{base}@{start + a / grid.SAMPLE_RATE_HZ:.4f}-{start + b / grid.SAMPLE_RATE_HZ:.4f}")
+            for a, b in phrases_of(x, spec)
+            if np.any(x[a:b]) and device.active_rms(x[a:b], spec["active_below_peak_db"]) >= floor
+        ]
+    picked = rng.choice(len(out), min(spec["per_session"], len(out)), replace=False)
+    return [out[i] for i in sorted(picked)]
+
+
+def after_another(windows: list[Window], spans: list[tuple[int, int]], clean: np.ndarray, rng) -> list[Window]:
+    """Windows of one talker's session, over the vad spans, each said after another utterance of the session standing
+    for the wake word; a session of one window gives none."""
+    if len(windows) < 2:
+        return []
+    others = (np.arange(len(windows)) + rng.integers(1, len(windows), len(windows))) % len(windows)
+    return [replace(w, ahead=word_ahead(clean, *spans[k])) for w, k in zip(windows, others.tolist(), strict=True)]
+
+
 def _impostor_session(job: tuple) -> list[Window]:
-    dev, k, rows, bank, room, group, roots, pools = job
+    dev, k, rows, bank, room, group, roots, pools, phrase = job
     mics = device.load_microphones(dev["microphone"])
     readers = {name: ItemReader(root) for name, root in roots.items()}
+    rng = np.random.default_rng([dev["seed"], PHRASE_STREAM, k])
+    if phrase is not None:
+        rows = phrase_rows(rows, readers["raw"], phrase, rng)
     captured, spans, draws, _ = device.simulate_session(dev, k, rows, bank, mics, pools, readers, room=room)
     chain_cfg = ChainConfig(balance_gains=mics.gains, agc_start_db=draws.get("agc_start_db"))
     clean, figures, _ = device.listen(captured, chain_cfg, Mel(MelConfig(**dev["features"])))
     said = [(s // HOP + device.CHAIN_LAG_HOPS, -(-e // HOP) + device.CHAIN_LAG_HOPS) for s, e in spans]
     utterances = device.utterances(figures[:, 0].astype(bool))
-    return [
-        Window(rows[0].spk, group, window_of(clean, start, end), lead_hops=max(0, first - start))
+    held = [
+        (Window(rows[0].spk, group, window_of(clean, start, end), lead_hops=max(0, first - start)), (first, last))
         for (start, end), (first, last) in zip(device.command_cut(utterances), utterances, strict=True)
         if any(first < stop and begin <= last for begin, stop in said)
     ]
+    windows = [w for w, _ in held]
+    return windows if phrase is None else after_another(windows, [span for _, span in held], clean, rng)
 
 
-def impostor_jobs(cfg: dict, paths: dict, noise: tuple[list[dict], float] | None = None) -> list[tuple]:
+def impostor_jobs(
+    cfg: dict, paths: dict, noise: tuple[list[dict], float] | None = None, phrases: bool = False
+) -> list[tuple]:
     """One session of per_speaker utterances in a room of each distance group for every test speaker with enough
     utterances, drawn from the survey's seed; the simulation's own noise source off, or with noise, (pools, SNR in
-    dB), a file of those pools by their weights from it at that SNR, every other draw alike."""
+    dB), a file of those pools by their weights from it at that SNR, every other draw alike. With phrases, the session
+    says phrases of those utterances (impostors.phrase), each window after another of them (after_another)."""
     spec = cfg["impostors"]
     dev = device_of(board_cfg(cfg))
     bank = device.room_bank(dev, paths["interim"], 1)
@@ -218,16 +329,99 @@ def impostor_jobs(cfg: dict, paths: dict, noise: tuple[list[dict], float] | None
         for group, pool in rooms.items():
             picked = rng.choice(len(by[spk]), min(spec["per_speaker"], len(by[spk])), replace=False)
             rows = [by[spk][int(i)] for i in sorted(picked)]
-            jobs.append((sim, len(jobs), rows, bank, int(rng.choice(pool)), group, roots, pools))
+            phrase = spec["phrase"] if phrases else None
+            jobs.append((sim, len(jobs), rows, bank, int(rng.choice(pool)), group, roots, pools, phrase))
     return jobs
 
 
 def impostor_windows(
-    cfg: dict, paths: dict, workers: int, noise: tuple[list[dict], float] | None = None
+    cfg: dict, paths: dict, workers: int, noise: tuple[list[dict], float] | None = None, phrases: bool = False
 ) -> list[Window]:
     """The windows of every session of impostor_jobs, simulated by workers processes."""
     with multiprocessing.get_context("spawn").Pool(workers) as pool:
-        return [w for part in pool.map(_impostor_session, impostor_jobs(cfg, paths, noise)) for w in part]
+        return [w for part in pool.map(_impostor_session, impostor_jobs(cfg, paths, noise, phrases)) for w in part]
+
+
+def close_pcm(clips: list[np.ndarray], spec: dict, noise: tuple[np.ndarray, float] | None, rng) -> np.ndarray:
+    """(samples, 1) int16: clips said one after another close to a headset's microphone in no room, each at level_dbfs
+    over its loud hops with lead_s of quiet ahead of the first and gap_s after each, the quiet white at floor_dbfs;
+    noise, (samples, SNR in dB), under the whole at that SNR to the clips' level."""
+    quiet = [np.zeros(round(s * grid.SAMPLE_RATE_HZ)) for s in (spec["lead_s"], spec["gap_s"])]
+    level = 10.0 ** (spec["level_dbfs"] / 20.0)
+    said = [ramped(x * level / device.active_rms(x, spec["active_below_peak_db"]), RAMP_S) for x in clips]
+    pcm = np.concatenate([quiet[0], *(part for x in said for part in (x, quiet[1]))])
+    pcm += rng.normal(0.0, 10.0 ** (spec["floor_dbfs"] / 20.0), len(pcm))
+    if noise is not None:
+        y, snr_db = np.resize(noise[0], len(pcm)), noise[1]
+        pcm += y * level * 10.0 ** (-snr_db / 20.0) / max(math.sqrt(float(np.mean(y**2))), 1e-9)
+    return to_int16(pcm[: len(pcm) // HOP * HOP])[:, None]
+
+
+def _close_session(job: tuple) -> list[Window]:
+    """The windows of one talker's clips through the chain of one microphone, a stranger's each after another."""
+    dev, k, rows, spk, group, raw, spec, phrase, noise = job
+    reader, rng = ItemReader(raw), np.random.default_rng([dev["seed"], CLOSE_STREAM, k])
+    if phrase is not None:
+        rows = phrase_rows(rows, reader, phrase, rng)
+    under = (reader.read(noise[0][int(rng.integers(len(noise[0])))]), noise[1]) if noise is not None else None
+    pcm = close_pcm([reader.read(row.item) for row in rows], spec, under, rng)
+    chain_cfg = ChainConfig(balance_gains=device.load_microphones(dev["microphone"]).gains)
+    clean, figures, _ = device.listen(pcm, chain_cfg, Mel(MelConfig(**dev["features"])))
+    spans = device.utterances(figures[:, 0].astype(bool))
+    windows = [
+        Window(spk, group, window_of(clean, start, end), True, lead_hops=max(0, first - start))
+        for (start, end), (first, _) in zip(device.command_cut(spans), spans, strict=True)
+    ]
+    if phrase is not None:
+        return after_another(windows, spans, clean, rng)
+    return [replace(w, ahead=word_ahead(clean, *span)) for w, span in zip(windows, spans, strict=True)]
+
+
+def close_cfg(cfg: dict) -> dict:
+    """The survey's config for close_windows's windows: the owner enrols from close.enrol's."""
+    return cfg | {"owner": cfg["owner"] | {"enrol": cfg["close"]["enrol"]}}
+
+
+def close_windows(cfg: dict, paths: dict, workers: int, noise: tuple[list[dict], float] | None = None) -> list[Window]:
+    """The survey's people close to a headset's one microphone (KEHOACH 3.17): the owner's takes, a session a recording,
+    each after one of their own wake words, the enrolment recordings' words never the others'; and SESSIONS sessions of
+    phrases of every test speaker."""
+    spec, strangers = cfg["close"], cfg["impostors"]
+    dev = device_of(board_cfg(cfg)) | {"seed": cfg["seed"]}
+    under = None
+    if noise is not None:
+        listed = device.noise_files(
+            dev | {"noise": dev["noise"] | {"pools": noise[0]}}, paths["raw"], set(screen.rejected(paths["interim"]))
+        )
+        under = ([name for files in listed for name in files], noise[1])
+    enrol = f"{spec['enrol']['date']} {spec['enrol']['distance_cm']}"
+    owner, takes, jobs = cfg["owner"]["spk"], defaultdict(list), []
+    for folder in (spec["takes"], spec["wakes"]):
+        for name in sorted(p.name for p in (paths["raw"] / folder).glob("*.wav")):
+            recording = WAKE_WORDS if folder == spec["wakes"] else name.rsplit("_", 1)[0]
+            takes[recording].append(splits.Row(f"{folder}/{name}", owner, splits.ABSENT, "public"))
+
+    def ask(rows: list[splits.Row], spk: str, group: str, phrase: dict | None) -> None:
+        jobs.append((dev, len(jobs), rows, spk, group, paths["raw"], spec, phrase, under))
+
+    ask(takes.pop(WAKE_WORDS), WAKE_WORDS, WAKE_WORDS, None)
+    for name, rows in takes.items():
+        ask(rows, owner, spec["tested"] if name.endswith(spec["test_recording"]) else enrol, None)
+    by = defaultdict(list)
+    for row in splits.read_split(paths["splits"] / strangers["split"]):
+        by[row.spk].append(row)
+    rng = np.random.default_rng([cfg["seed"], CLOSE_STREAM])
+    for spk in sorted(s for s, rows in by.items() if len(rows) >= strangers["min_utterances"]):
+        for _ in range(SESSIONS):
+            picked = rng.choice(len(by[spk]), min(strangers["per_speaker"], len(by[spk])), replace=False)
+            ask([by[spk][int(i)] for i in sorted(picked)], spk, "close", strangers["phrase"])
+    with multiprocessing.get_context("spawn").Pool(workers) as pool:
+        found = [w for part in pool.map(_close_session, jobs) for w in part]
+    heard = [w.ahead for w in found if w.spk == WAKE_WORDS]
+    half = len(heard) // 2
+    of = {enrol: heard[:half], spec["tested"]: heard[half:]}
+    mine = after_wake([w for w in found if w.spk == owner], of, cfg["seed"])
+    return mine + [w for w in found if w.spk not in (owner, WAKE_WORDS)]
 
 
 def language_windows(cfg: dict, paths: dict) -> list[Window]:

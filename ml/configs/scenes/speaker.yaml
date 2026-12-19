@@ -238,6 +238,23 @@ impostors:                         # the split's test speakers through the board
   min_utterances: 4                # a speaker with fewer is left out
   per_speaker: 8                   # utterances of a speaker in each of their two sessions
   rooms_m: {near: [0.7, 1.3], far: [2.5, 3.5]}   # talker distance of the bank rooms each session draws from
+  phrase:                          # what a threshold's strangers say (ADR-0059): spans of those utterances, as long as a
+    min_s: 0.45                    # command; each window's wake word is another of them
+    max_s: 0.8
+    per_session: 20
+    active_below_peak_db: 25       # loud hops, as scenes/device.yaml's talker
+    under_db: 12                   # a span this far under its utterance's level is a breath
+close:                             # the same people close to a headset's one microphone, in no room (KEHOACH 3.17)
+  takes: import/owner_phone        # under raw/: the owner's commands, <command>_<recording>_<take>.wav
+  wakes: import/owner_phone_wake   # and their wake words
+  enrol: {date: "20261219", distance_cm: "5"}     # recordings 1 and 2; recording 3 is scored
+  test_recording: "_3"
+  tested: "20261219-3 5"
+  lead_s: 2.0                      # quiet ahead of the first clip and after each
+  gap_s: 1.2
+  level_dbfs: -30.5                # each clip's loud hops, what the agc lifts
+  floor_dbfs: -75.0
+  active_below_peak_db: 25
 language:                          # the extractors on Vietnamese with no board: every pair of these utterances
   corpus: speech/vivos/test/waves  # under raw/, a folder per speaker
 rule:                              # KEHOACH 3.17's step to a product proposal
