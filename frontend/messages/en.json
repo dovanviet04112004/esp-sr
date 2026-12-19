@@ -1780,6 +1780,7 @@
     "fixWaySetLead": "The board updates its model, then moves at once to a set made on the Work pages.",
     "fixOwnLines": "This picture has lines of its own: check they fit the new objects. Left empty, the faint line is used.",
     "fixNoSets": "There is no other set of work yet. Make one on the Work pages first.",
+    "fixSetPick": "The set the board moves to",
     "fixSetWorks": "{count, plural, one {# kind of work} other {# kinds of work}}",
     "fixSetEmptied": "{count, plural, one {# picture} other {# pictures}} this model knows no object of",
     "fixSearch": "Find an object",

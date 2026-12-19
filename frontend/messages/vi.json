@@ -1780,6 +1780,7 @@
     "fixWaySetLead": "Board cập nhật model rồi chuyển ngay sang bộ đã soạn sẵn ở trang Việc.",
     "fixOwnLines": "Ảnh này có câu tự viết: xem lại cho khớp vật mới. Để trống thì máy dùng câu mờ.",
     "fixNoSets": "Chưa có bộ việc nào khác. Soạn bộ ở trang Việc trước.",
+    "fixSetPick": "Bộ việc board chuyển sang",
     "fixSetWorks": "{count, number} việc",
     "fixSetEmptied": "{count, number} ảnh model này không nhận ra vật nào",
     "fixSearch": "Tìm vật",

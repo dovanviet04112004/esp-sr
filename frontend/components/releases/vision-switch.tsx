@@ -196,7 +196,7 @@ export function FixObjectsDialog({
   } else {
     body = (
       <div className="flex flex-col gap-4">
-        <Radio.Group value={way} onValueChange={(next) => setWay(next as Way)}>
+        <Radio.Group appearance="card" controlPosition="start" value={way} onValueChange={(next) => setWay(next as Way)}>
           <Radio.Legend className="sr-only">{t("fixWay")}</Radio.Legend>
           <Radio.Item value="PICKS" label={t("fixWayPicks")} description={t("fixWayPicksLead")} />
           <Radio.Item value="SET" label={t("fixWaySet")} description={t("fixWaySetLead")} />
@@ -226,7 +226,7 @@ export function FixObjectsDialog({
           <p className="m-0 text-pretty text-kumo-subtle">{t("fixNoSets")}</p>
         ) : (
           <Radio.Group appearance="card" controlPosition="start" value={setId} onValueChange={(next) => setSetId(String(next))}>
-            <Radio.Legend className="sr-only">{t("fixWaySet")}</Radio.Legend>
+            <Radio.Legend>{t("fixSetPick")}</Radio.Legend>
             {sets.map((one) => (
               <Radio.Item
                 key={one.id}
@@ -253,7 +253,7 @@ export function FixObjectsDialog({
         <LayerDialog.Title>{t("fixTitle", { version: release.version })}</LayerDialog.Title>
         <LayerDialog.Description>{t("fixLead", { board: device.name ?? device.deviceId })}</LayerDialog.Description>
         <LayerDialog.Body>
-          <div className="max-h-[min(32rem,60dvh)] overflow-y-auto">{body}</div>
+          <div className="-mx-1 max-h-[min(32rem,60dvh)] overflow-y-auto px-1">{body}</div>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={common("cancel")}>
           <LayerDialog.Actions.Primary loading={go.isPending} disabled={!ready} onClick={() => go.mutate()}>
