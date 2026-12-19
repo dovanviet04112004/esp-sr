@@ -1494,3 +1494,20 @@ Nhân 1: `sach_task` 21,2%, `thu_task` 0,8%, `IDLE1` 78,0%.
 - Mọi task khác của nhân 0 cộng lại ~8%; các task 3–9, phần ưu tiên 10 của việc chấm giành lại, chỉ ~3%. Việc chấm ở ưu tiên 2 còn
   ~39% nhân 0 chủ yếu vì chính phần việc mỗi bước của `nhan_task`.
 - Lời đáp sau lệnh trên 0.1.38 chưa đo, cần người nói 🔬.
+
+### 13.6 Front cao độ ở nhân 1: firmware 0.1.39
+
+OTA 10:22:49, chạy bản mới sau 35 s, tự xác nhận ở giây 31. `cao_task` lên ở nhân 1, ưu tiên 1, ngăn xếp dùng 864 trong 4 096 B.
+`front check 2000` lúc đứng yên, trong khi nhân 0 vẫn chạy mạng `vad`, CNN cao độ và `wake`: **2 000 bước so từng bit, lệch 0**.
+`top 10` lúc đứng yên, so với 0.1.38 (§13.5):
+
+| | 0.1.38 | 0.1.39 |
+|---|---|---|
+| `nhan_task`, nhân 0 | 52,6% | **38,6%** |
+| `IDLE0` | 39,3% | **52,0%** |
+| `cao_task`, nhân 1 | — | 22,9% |
+| `sach_task`, nhân 1 | 21,2% | 20,8% |
+| `IDLE1` | 78,0% | 55,5% |
+
+- Front chạy ở nhân 1 tốn 3,7 ms mỗi bước (22,9%), hơn 2,37 ms đo ở nhân 0 (`pitch.md` §7.1); nhân 0 bớt 2,2 ms mỗi bước.
+- Phép kiểm chưa chạy lúc có người nói, khi việc chấm lệnh cũng chạy ở nhân 0 🔬. µs đỉnh của `sach_task` lúc loa phát chưa đo 🔬.
