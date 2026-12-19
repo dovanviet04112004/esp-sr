@@ -703,13 +703,13 @@ static void hole_unpitched(void)
     }
 }
 
-// A call's decoded frames, gated by their hops' peaks as swift-f0 gates them, through swift_dims; each
-// frame's dims land at the slot of the hop right frames back. Its last front frame is seq's, DELAY_HOPS back.
+// A call's decoded frames, gated by their hops' peaks as swift-f0 gates them, through swift_dims, each to the
+// hop right frames back; its last front frame is DELAY_HOPS plus the front's lag behind seq.
 static esp_err_t pitch_call(uint32_t seq)
 {
     esp_err_t err = ai_engine_pitch_run(s.batch, s.log_f0, s.sure);
-    const uint32_t first =
-        seq - DSP_SPEC_SWIFT_FRONT_DELAY_HOPS - (uint32_t)(s.step - 1) - (uint32_t)ai_engine_pitch_delay();
+    const uint32_t first = seq - front_lag_hops() - DSP_SPEC_SWIFT_FRONT_DELAY_HOPS - (uint32_t)(s.step - 1) -
+                           (uint32_t)ai_engine_pitch_delay();
     for (size_t j = 0; err == ESP_OK && j < s.step; j++) {
         const uint32_t hop = first + (uint32_t)j;
         if ((int32_t)(hop - s.stream_first) < 0) { continue; }

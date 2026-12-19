@@ -25,6 +25,11 @@ void front_reset(void)
     dsp_spec_swift_front_reset(s_front);
 }
 
+uint32_t front_lag_hops(void)
+{
+    return 0;
+}
+
 esp_err_t svc_listen_front_check(uint32_t hops)
 {
     (void)hops;

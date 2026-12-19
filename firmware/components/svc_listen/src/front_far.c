@@ -24,10 +24,17 @@ typedef struct {
 } job_t;
 
 typedef struct {
-    dsp_spec_swift_front_t *front;
-    void *mem;
     float out[FRONT_VALUES];
     bool ready;
+    esp_err_t err;
+    bool valid;
+} held_t;
+
+typedef struct {
+    dsp_spec_swift_front_t *front;
+    void *mem;
+    float prev[FRONT_VALUES], next[FRONT_VALUES]; // the last hop's frame, then this hop's
+    bool prev_ready, next_ready, has_next;
     uint32_t wanted, hops, compared, differ;
 } check_t;
 
@@ -35,9 +42,11 @@ static const char *TAG = "svc_listen";
 
 static dsp_spec_swift_front_t *s_front; // cao_task's while a job is out, nhan_task's otherwise
 static job_t s_job;                     // internal RAM, as ADR-0027's rule on PSRAM wants
+static held_t s_held;                   // the last hop's frame, for front_take
 static SemaphoreHandle_t s_given, s_done;
 static StaticSemaphore_t s_given_buf, s_done_buf;
-static bool s_out; // a hop given and not taken back
+static bool s_out;  // a hop given and not collected
+static bool s_lost; // this hop not given: cao_task still held the last
 static _Atomic uint32_t s_check_asked;
 static check_t s_check; // nhan_task's alone
 
@@ -49,12 +58,21 @@ esp_err_t front_init(dsp_spec_swift_front_t *front)
     return ESP_OK;
 }
 
-// The front's state is one task's at a time: a job out comes back first.
-static bool settled(void)
+uint32_t front_lag_hops(void)
+{
+    return 1;
+}
+
+// The job out comes back into s_held: the front's state is one task's at a time.
+static bool collected(void)
 {
     if (!s_out) { return true; }
     if (xSemaphoreTake(s_done, pdMS_TO_TICKS(JOB_WAIT_MS)) != pdTRUE) { return false; }
     s_out = false;
+    s_held.err = s_job.err;
+    s_held.ready = s_job.err == ESP_OK && s_job.ready;
+    if (s_held.ready) { memcpy(s_held.out, s_job.out, sizeof(s_held.out)); }
+    s_held.valid = true;
     return true;
 }
 
@@ -80,22 +98,26 @@ static void check_open(uint32_t hops)
     ESP_LOGI(TAG, "front check: a front on nhan_task beside cao_task's for %" PRIu32 " hops", hops);
 }
 
+// The check's own front on this hop, keeping the last hop's frame for the far one it pairs with.
 static void check_give(const int16_t *pcm)
 {
     const uint32_t asked = atomic_exchange(&s_check_asked, 0);
     if (asked != 0 && s_check.front == NULL) { check_open(asked); }
     if (s_check.front == NULL) { return; }
-    if (dsp_spec_swift_front_push(s_check.front, pcm, s_check.out, &s_check.ready) != ESP_OK) {
-        s_check.ready = false;
+    memcpy(s_check.prev, s_check.next, sizeof(s_check.prev));
+    s_check.prev_ready = s_check.has_next && s_check.next_ready;
+    s_check.has_next = true;
+    if (dsp_spec_swift_front_push(s_check.front, pcm, s_check.next, &s_check.next_ready) != ESP_OK) {
+        s_check.next_ready = false;
     }
 }
 
 static void check_take(const float *out, bool ready)
 {
     if (s_check.front == NULL) { return; }
-    if (++s_check.hops > CHECK_SETTLE_HOPS && ready && s_check.ready) {
+    if (++s_check.hops > CHECK_SETTLE_HOPS && ready && s_check.prev_ready) {
         s_check.compared++;
-        if (memcmp(out, s_check.out, sizeof(s_check.out)) != 0) { s_check.differ++; }
+        if (memcmp(out, s_check.prev, sizeof(s_check.prev)) != 0) { s_check.differ++; }
     }
     if (s_check.hops < s_check.wanted + CHECK_SETTLE_HOPS) { return; }
     ESP_LOGI(TAG, "front check: %" PRIu32 " hops compared bit for bit, %" PRIu32 " differ", s_check.compared,
@@ -105,7 +127,13 @@ static void check_take(const float *out, bool ready)
 
 void front_give(const int16_t *pcm)
 {
-    if (s_front == NULL || !settled()) { return; }
+    s_held.valid = false;
+    s_lost = false;
+    if (s_front == NULL) { return; }
+    if (!collected()) {
+        s_lost = true;
+        return;
+    }
     memcpy(s_job.pcm, pcm, sizeof(s_job.pcm));
     s_out = true;
     xSemaphoreGive(s_given);
@@ -115,25 +143,27 @@ void front_give(const int16_t *pcm)
 esp_err_t front_take(float *out, bool *ready)
 {
     *ready = false;
-    if (!s_out) { return ESP_ERR_INVALID_STATE; }
-    if (xSemaphoreTake(s_done, pdMS_TO_TICKS(JOB_WAIT_MS)) != pdTRUE) { return ESP_ERR_TIMEOUT; }
-    s_out = false;
-    *ready = s_job.err == ESP_OK && s_job.ready;
-    if (*ready) { memcpy(out, s_job.out, sizeof(s_job.out)); }
+    if (s_lost) { return ESP_ERR_TIMEOUT; }
+    // Right after a reset no frame is held yet, as no frame is ready over the front's own delay.
+    if (!s_held.valid) { return ESP_OK; }
+    *ready = s_held.ready;
+    if (*ready) { memcpy(out, s_held.out, sizeof(s_held.out)); }
     check_take(out, *ready);
-    return s_job.err;
+    return s_held.err;
 }
 
 void front_reset(void)
 {
-    if (!settled()) {
+    if (!collected()) {
         ESP_LOGE(TAG, "front reset skipped: cao_task still holds the front");
         return;
     }
+    s_held.valid = false;
     dsp_spec_swift_front_reset(s_front);
     if (s_check.front != NULL) {
         dsp_spec_swift_front_reset(s_check.front);
         s_check.hops = 0;
+        s_check.has_next = false;
     }
 }
 
