@@ -35,7 +35,7 @@ const ACTIONS_MAX = 5;
 export const OBJECTS_MAX = 4;
 const PHRASE_MAX = 32;
 const NAME_MAX = 48;
-const LINE_MAX = 160;
+export const LINE_MAX = 160;
 // The choices of "skip after": never, at any time, then after one to five tries; the api takes up to nine.
 const NEVER = "never";
 const SKIPS = [NEVER, "0", "1", "2", "3", "4", "5"] as const;
