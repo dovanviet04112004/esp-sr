@@ -20,6 +20,15 @@ split:                             # data/splits/command/<version> by python -m 
   commands:                        # val_commands.txt: real voices saying each learned command, never trained on (KEHOACH 3.12)
     extract: hf_extract            # raw/speech/<name>, the extract of common/extract.yaml
     per_command: 60                # clips a command at most, drawn with the seed; the extract holds 5 of "tắt quạt"
+  core:                            # make ctc-core-split: split.version as base, byte for byte, and three files (KEHOACH 3.12)
+    base: v9
+    freed: [chup_anh]              # commands base left out as unseen: the public clips saying them, train_freed
+    owner: owner_phone             # raw/import/<name>: the owner's own recordings of 19/12, train_owner
+    held_out:                      # a recording of each phrase that has two or more, never learnt: scored before and after
+      [chup_anh_3, chup_lai_3, chup_hinh_3, chup_di_3, bo_qua_3, dung_lai_3,
+       bon_phan_3, thu_hoach_3, phun_thuoc_3, tuoi_nuoc_3, ve_sinh_3, chon_giong_2]
+    rooms: {train_freed: 4, train_owner: 8, train_synth: 2}   # simulations of each clip, a room, a level and noise of its own
+    repeat: 2                      # copies of their shards in each pass's order: the owner's about 1.5% of the sentences drawn
 features: scenes/device.yaml       # the board simulation; mel then pitch's three a hop from contracts/listen.yaml
 pitch_source:                      # the three pitch dims from SwiftF0, not Kaldi: a trial whose runs never deploy (KEHOACH 3.11)
   source: swiftf0                  # swift-f0 0.3.0, the swiftf0 extra of pyproject.toml
@@ -98,6 +107,7 @@ train:                             # python -m srpipe.tasks.command.ctc.train (E
     vtlp: [0.8, 1.2]               # mel axis read at centre / alpha, log-uniform: low voices as well as high (measurements/command.md 12.12)
   eval_every: 2000                 # steps between val passes, each net saved beside the run
   init: null                       # a run under ml/ whose last weights and statistics this one starts from (KEHOACH 3.12)
+  init_steps: 0                    # steps that run had learnt: the schedules of a net's start go on from there
   hold: null                       # pitch dims at the train mean in every batch: voicing, f0 or pitch (KEHOACH 3.12)
 model:                             # MultiNet7's encoder frame (ADR-0013), widened by ADR-0017
   front:                           # three conv2d over (hops, mel bands); pitch skips them and joins the projection

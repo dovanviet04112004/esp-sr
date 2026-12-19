@@ -484,7 +484,10 @@ kws-train: ## Train the kws DS-CNN on processed/command_kws on the GPU into ml/a
 
 ##@ Command: ctc track (E11-T12, E11-T23)
 
-.PHONY: ctc-features ctc-join ctc-train ctc-watch ctc-tone-flip
+.PHONY: ctc-core-split ctc-features ctc-join ctc-train ctc-watch ctc-tone-flip
+ctc-core-split: ## Grow the command split split.version from split.core.base by the core phrases: TTS, the owner's recordings, freed clips [SET="split.version=v10 ..."] (E16-T83)
+	$(ML) python -m srpipe.tasks.command.ctc.data core $(foreach s,$(SET),--set $(s))
+
 # Simulates the split with pitch into processed/command, then cuts the board sessions with Gate 3's code, which needs
 # torch; Ctrl-C pauses at once, and run again it goes on from the finished shards.
 ctc-features: ## Run each file of the command split through the board simulation with pitch into processed/command [SET="key=value ..."]

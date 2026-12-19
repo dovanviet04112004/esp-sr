@@ -642,7 +642,8 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
     Pool, sets["val"] Sentences. With run, the statistics are saved at the start and a resumed run reads them back,
     and each evaluated net is saved beside the state the run goes on from when resumed: weights, optimiser, schedule,
     the batch draws, the history and the train losses since the last evaluation, so a resumed run ends where an
-    unbroken one would. Ctrl-C saves that state after the step under way and raises KeyboardInterrupt."""
+    unbroken one would. Every schedule of a net's start reads train.init_steps on, what init had learnt, but the
+    learning rate's. Ctrl-C saves that state after the step under way and raises KeyboardInterrupt."""
     spec = cfg["train"]
     rng = seed_everything(spec["seed"])
     # Some cuDNN backward kernels differ from run to run of one seed (command.md 13).
@@ -650,6 +651,7 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
     pool = sets["train"]
     saved = None if run is None else run / "feature_stats.npz"
     init = None if resume else spec.get("init")
+    learnt = spec.get("init_steps", 0)
     if resume and saved.exists():
         with np.load(saved) as stats:
             mean, std = stats["mean"], stats["std"]
@@ -719,9 +721,9 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
             for part, rows in enumerate(parts_of(hops, spec.get("parts", 1))):
                 width = -(-(int(hops[rows].max()) + tail) // net.chunk_multiple) * net.chunk_multiple
                 mine = torch.from_numpy(x[rows, :width]).to(device)
-                held_by = constraints.constrained(net, spec.get("constraints"), step, spec["seed"])
-                left_out = skips.skipping(net, spec.get("skips"), step, spec["seed"], part)
-                opened = constraints.held_open(net, spec.get("scores"), step)
+                held_by = constraints.constrained(net, spec.get("constraints"), learnt + step, spec["seed"])
+                left_out = skips.skipping(net, spec.get("skips"), learnt + step, spec["seed"], part)
+                opened = constraints.held_open(net, spec.get("scores"), learnt + step)
                 with encoder.streams_kept(net) as kept, held_by, left_out, opened:
                     loss = loss_of(net, cfg, mine, frames[rows], [units[r] for r in rows])
                 penalty = torch.zeros((), device=device)
@@ -734,7 +736,7 @@ def train(cfg: dict, sets: dict, device: str, run: Path | None = None, resume: b
                 torch.nn.utils.clip_grad_norm_(net.parameters(), spec["clip_norm"])
             optimiser.step()
             schedule.step()
-            hold(net, encoder.blend_floor(cfg, step))
+            hold(net, encoder.blend_floor(cfg, learnt + step))
             losses.append(step_loss)
             penalties.append(step_penalty)
             if step % spec["eval_every"] == 0 or step == spec["steps"]:
@@ -769,9 +771,9 @@ def scored(split_files: list[Path]) -> list[Path]:
 
 def load_sets(cfg: dict) -> dict:
     """The sentences of cfg's split with units in its dialect, at most train.max_s long: train a Pool of
-    train.pool_gb in float16, with split.board the board cut's shard but its split.board.noise runs,
-    split.board.repeat times among them (KEHOACH 1.3, 3.12), val Sentences in float32 with a derived split's web
-    clips of val (KEHOACH 10.9)."""
+    train.pool_gb in float16, the shards of the files core added split.core.repeat times among them, with split.board
+    the board cut's shard but its split.board.noise runs, split.board.repeat times (KEHOACH 1.3, 3.12), val Sentences
+    in float32 with a derived split's web clips of val (KEHOACH 10.9)."""
     paths = data_paths()
     if stale := built.unbuilt(cfg, paths):
         raise ValueError(f"{', '.join(str(p) for p in stale)}: not simulated as the config asks; make ctc-features")
@@ -784,7 +786,10 @@ def load_sets(cfg: dict) -> dict:
     longest = round(spec["max_s"] * HOPS_PER_S)
     dims = encoder.n_dims(cfg)
     capacity = int(spec["pool_gb"] * GB // (dims * np.dtype(POOL_DTYPE).itemsize))
-    shards = shards_of([root / f.stem for f in roles["train"]], units_of, longest)
+    shards = []
+    for f in roles["train"]:
+        copies = cfg["split"]["core"]["repeat"] if f.stem in built.CORE_FILES else 1
+        shards += shards_of([root / f.stem], units_of, longest) * copies
     if board := cfg["split"].get("board"):
         cut = root / built.BOARD
         units = built.board_units(cut, spec["dialect"], board.get("noise", []))

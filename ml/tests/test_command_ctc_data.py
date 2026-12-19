@@ -376,3 +376,71 @@ def test_web_clips_take_the_products_log_mel_and_pitch_and_a_derived_split_links
     assert not data.app_built_as(out / "train_app", device_cfg, version / "train_app.txt", "float32")
     (version / "train_app.txt").write_text("", encoding="utf-8")
     assert [p.name for p in data.unbuilt(cfg, paths)] == ["train_app"], "another list of clips is built again"
+
+
+def import_corpus(paths: dict, name: str, rows: list[tuple[str, str, str]]) -> None:
+    """raw/import/<name> of (file, text, reason) rows as a listing, and its screening."""
+    folder = paths["raw"] / "import" / name
+    folder.mkdir(parents=True)
+    listing = "".join(f"{file}\t{text}\tspk_1\n" for file, text, _ in rows)
+    (folder / "metadata.tsv").write_text(f"file\ttext\tspeaker\n{listing}", encoding="utf-8")
+    screened = paths["interim"] / "screen" / "import"
+    screened.mkdir(parents=True)
+    body = "".join(f"import/{name}/{file}\t1.5\t{reason}\n" for file, _, reason in rows)
+    (screened / f"{name}.tsv").write_text(f"item\tseconds\treason\n{body}", encoding="utf-8")
+
+
+def test_a_grown_split_keeps_its_base_and_adds_freed_owner_and_synth_clips_to_train(
+    tmp_path: Path, monkeypatch
+) -> None:
+    paths = {k: tmp_path / k for k in ("splits", "raw", "interim", "processed")}
+    base = paths["splits"] / "command" / "v9"
+    kept = {
+        "train_cv.txt": [splits.Row("speech/cv/a_0.mp3", "a", splits.ABSENT, "public")],
+        "val.txt": [splits.Row("speech/cv/b_0.mp3", "b", splits.ABSENT, "public")],
+    }
+    splits.write_version(base, kept, f"# v9\n\n{data.BOARD_NOTE}20261004_home_001; cắt như Cửa 3.\n")
+    clips = [corpus.Clip("speech/cv/a_0.mp3", "a", "xin chào"), corpus.Clip("speech/cv/b_0.mp3", "b", "xin chào")]
+    clips += [corpus.Clip(f"speech/cv/{s}_1.mp3", s, "anh chụp ảnh đi") for s in ("a", "b")]
+    monkeypatch.setattr(data, "roles_of", lambda cs, spec: {c.item: "val" if c.speaker == "b" else "train" for c in cs})
+    monkeypatch.setattr(data.screen, "kept_clips", lambda *a: clips)
+    monkeypatch.setattr(data.screen, "lengths", lambda *a: {c.item: 2.0 for c in clips})
+    monkeypatch.setattr(command, "COMMANDS", tmp_path / "commands.json")
+    command.COMMANDS.write_text(json.dumps(COMMANDS), encoding="utf-8")
+    takes = [("chup_anh_1_00.wav", "chụp ảnh", ""), ("chup_anh_1_01.wav", "chụp ảnh", "silent")]
+    import_corpus(paths, "owner", [*takes, ("chup_anh_3_00.wav", "chụp ảnh", "")])
+    said = {"engine": "omnivoice", "say": "chụp ảnh", "seconds": 1.0}
+    made = [said | {"id": "preset_04_t0_s0_v100", "speaker": "male", "kept": True}]
+    made += [said | {"id": "clone_x_t0_s0_v100", "speaker": "VIVOSSPK02", "kept": True}]
+    made += [said | {"id": "clone_y_t0_s1_v100", "speaker": "fpt_1", "kept": False}]
+    (paths["interim"] / data.CORE_SYNTH).mkdir(parents=True)
+    (paths["interim"] / data.CORE_SYNTH / "manifest.yaml").write_text(yaml.safe_dump({"clips": made}), encoding="utf-8")
+    core = {"base": "v9", "freed": ["chup_anh"], "owner": "owner", "held_out": ["chup_anh_3"]}
+    cfg = {"split": {"version": "v10", "seed": 1, "corpora": {"speech/cv/": {}}, "core": core}}
+
+    out = data.grow(cfg, paths)
+
+    assert splits.check_version(out) == []
+    for name in kept:
+        assert (out / name).read_bytes() == (base / name).read_bytes(), "the base's builds are linked, not run again"
+    items = {f.stem: [r.item for r in splits.read_split(f)] for f in out.glob("train_*.txt")}
+    assert items["train_freed"] == ["speech/cv/a_1.mp3"], "a val speaker's clip stays out"
+    assert items["train_owner"] == ["import/owner/chup_anh_1_00.wav"], "no rejected take and no held out recording"
+    synth = splits.read_split(out / "train_synth.txt")
+    assert [r.spk for r in synth] == ["omnivoice_preset_04", "VIVOSSPK02"] and {r.origin for r in synth} == {"synth"}
+    assert data.split_board_sessions(out) == ["20261004_home_001"]
+    texts = data.core_texts(cfg, paths, {r.item for r in synth} | set(items["train_owner"]))
+    assert {c.item: c.text for c in texts} == dict.fromkeys([*items["train_owner"], *items["train_synth"]], "chụp ảnh")
+    with pytest.raises(ValueError, match="chup_anh_9"):
+        data.owner_clips(core | {"held_out": ["chup_anh_9"]}, paths)
+
+
+def test_a_file_the_core_added_is_simulated_in_as_many_rooms_as_the_config_asks(tmp_path: Path) -> None:
+    core = {"rooms": {"train_freed": 4, "train_owner": 8, "train_synth": 2}, "repeat": 2}
+    cfg = {"features": "scenes/device.yaml", "split": {"version": "v9", "core": core}, "simulate": {}}
+    device_cfg = load_device(cfg["features"])
+    paths = {"splits": tmp_path / "splits", "processed": tmp_path / "processed"}
+    built(paths, "train_x", device_cfg)
+    built(paths, "train_owner", device_cfg, marks={"repeats": 8})
+    built(paths, "train_synth", device_cfg)
+    assert [p.name for p in data.unbuilt(cfg, paths)] == ["train_synth"], "one room a clip is not the two asked"
