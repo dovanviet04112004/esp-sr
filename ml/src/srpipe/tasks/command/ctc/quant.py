@@ -574,11 +574,11 @@ def operating_point(
     sweep: list[int],
 ) -> dict:
     """The triple of sweep x spec's margins x spec's syllable caps accepting the most of the worst command of said, its
-    windows' Heard by id, among those with spec's min_windows, then the most of said, then the fewest false accepts, of
-    the triples keeping false accepts of heard, speech windows, an accept counting unless meant says it says just that
-    command, within spec's false_accept and accepts of outside, said's windows decided over the set without their own
-    command, within its out_of_set_accept; with every row. With none within both, the fewest accepts of outside among
-    those within false_accept, or else the fewest false accepts, marked so."""
+    windows' Heard by id, among those with spec's min_windows, then the most of said, then the fewest of said taken for
+    another command, then the fewest false accepts of heard, speech windows, an accept counting unless meant says it
+    says just that command; of the triples keeping those false accepts within spec's false_accept, said's windows taken
+    for another command within swap_accept and accepts of outside, said's windows decided over the set without their
+    own command, within out_of_set_accept; with every row. Else as KEHOACH 3.12 falls back, marked so."""
     ranked = [c for c, hs in said.items() if len(hs) >= spec["min_windows"]]
     total = sum(len(hs) for hs in said.values())
     rows = []
@@ -587,20 +587,28 @@ def operating_point(
             for syllable in spec["syllable_sweep"]:
                 limits = (reject, margin, syllable)
                 right = {c: sum(h.command == c and h.accepted(*limits) for h in hs) for c, hs in said.items()}
+                swapped = sum(h.command != c and h.accepted(*limits) for c, hs in said.items() for h in hs)
                 false = sum(h.accepted(*limits) and not ok for h, ok in zip(heard, meant, strict=True))
                 row = {"reject_permille": reject, "margin_permille": margin, "syllable_permille": syllable}
                 row["worst"] = round(min(right[c] / len(said[c]) for c in ranked), 4)
-                row |= {"overall": round(sum(right.values()) / total, 4), "false_accepts": false}
+                row |= {"overall": round(sum(right.values()) / total, 4), "false_accepts": false, "swapped": swapped}
                 row["out_of_set_accepts"] = sum(h.accepted(*limits) for h in outside)
                 rows.append(row | {"commands": {c: f"{right[c]}/{len(said[c])}" for c in said}})
-    clean = [r for r in rows if r["false_accepts"] <= spec["false_accept"] * len(heard)]
+    clean = [
+        r
+        for r in rows
+        if r["false_accepts"] <= spec["false_accept"] * len(heard) and r["swapped"] <= spec["swap_accept"] * total
+    ]
     within = [r for r in clean if r["out_of_set_accepts"] <= spec["out_of_set_accept"] * len(outside)]
     if within:
-        best = max(within, key=lambda r: (r["worst"], r["overall"], -r["false_accepts"], -r["out_of_set_accepts"]))
+        best = max(
+            within,
+            key=lambda r: (r["worst"], r["overall"], -r["swapped"], -r["false_accepts"], -r["out_of_set_accepts"]),
+        )
     elif clean:
         best = min(clean, key=lambda r: (r["out_of_set_accepts"], -r["worst"], -r["overall"]))
     else:
-        best = min(rows, key=lambda r: (r["false_accepts"], -r["worst"]))
+        best = min(rows, key=lambda r: (r["false_accepts"] + r["swapped"], -r["worst"]))
     return {
         "reject_permille": best["reject_permille"],
         "margin_permille": best["margin_permille"],

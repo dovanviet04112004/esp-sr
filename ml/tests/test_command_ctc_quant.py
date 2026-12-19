@@ -295,6 +295,7 @@ def test_the_operating_point_keeps_val_and_phrases_the_set_lacks_within_bounds_a
     outside = [gate.Heard("b", 900, 80, 100, syllable=120), gate.Heard("a", 900, 80, 150, syllable=90)]
     spec = {
         "false_accept": 0.34,
+        "swap_accept": 0.5,
         "margin_sweep": [25, 50],
         "syllable_sweep": [100, ctc_score.CAP],
         "out_of_set_accept": 0.5,
@@ -310,6 +311,7 @@ def test_the_operating_point_keeps_val_and_phrases_the_set_lacks_within_bounds_a
         "worst": 0.3333,
         "overall": 0.3333,
         "false_accepts": 1,
+        "swapped": 1,
         "out_of_set_accepts": 1,
         "commands": {"a": "1/3", "b": "1/2", "c": "0/1"},
     }
@@ -321,6 +323,26 @@ def test_the_operating_point_keeps_val_and_phrases_the_set_lacks_within_bounds_a
     assert lacking["chosen"]["false_accepts"] == 1
     strict = quant.operating_point(said, val, meant, outside, spec | {"false_accept": 0.0}, [200, 500])
     assert not strict["within_target"] and strict["chosen"]["false_accepts"] == 1
+
+
+def test_a_command_taken_for_another_counts_against_its_own_budget() -> None:
+    said = {
+        "on": [gate.Heard("on", 900, 80, 50), gate.Heard("on", 900, 20, 50)],
+        "off": [gate.Heard("off", 900, 80, 50), gate.Heard("on", 900, 10, 50)],
+    }
+    spec = {
+        "false_accept": 0.0,
+        "swap_accept": 0.5,
+        "margin_sweep": [0, 25],
+        "syllable_sweep": [ctc_score.CAP],
+        "out_of_set_accept": 0.0,
+        "min_windows": 1,
+    }
+    loose = quant.operating_point(said, [], [], [], spec, [500])
+    assert loose["margin_permille"] == 0 and loose["chosen"]["swapped"] == 1 and loose["within_target"]
+    strict = quant.operating_point(said, [], [], [], spec | {"swap_accept": 0.0}, [500])
+    assert strict["margin_permille"] == 25 and strict["chosen"]["swapped"] == 0 and strict["within_target"]
+    assert strict["chosen"]["commands"] == {"on": "1/2", "off": "1/2"}
 
 
 def test_a_row_without_its_chosen_thresholds_is_not_deployed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
