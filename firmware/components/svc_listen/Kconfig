@@ -102,4 +102,12 @@ menu "svc_listen"
             neither swallows later commands nor makes anyone's voice the enrolling person's (KEHOACH 3.17).
             make speaker-enrol waits as long, then cancels.
 
+    config SVC_LISTEN_FRONT_FAR
+        bool "Run SwiftF0's front end on core 1's cao_task"
+        default n
+        help
+            nhan_task hands each hop to cao_task, pinned to core 1 under thu_task and sach_task, and takes the
+            front frame back where it computed it itself, so core 0 keeps ~2.4 ms a hop for command windows
+            (KEHOACH 5.1, ADR-0058). Board C's layer turns it on; board B keeps the front on core 0.
+
 endmenu

@@ -120,6 +120,19 @@ esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, 
  */
 esp_err_t svc_listen_note_speech(const int16_t *pcm, uint32_t seq, bool *speech);
 
+/** cao_task's loop body: wait up to wait_ms for the hop nhan_task hands out, run SwiftF0's front end on it
+ *  and hand the frame back (KEHOACH 5.1, ADR-0058). Built only with SVC_LISTEN_FRONT_FAR.
+ *  @ctx cao_task, core 1 | blocks up to wait_ms, ~2.4 ms of front a hop
+ */
+void svc_listen_front_serve(uint32_t wait_ms);
+
+/** Run a second front on nhan_task beside cao_task's for hops hops and log how many frames differ bit for
+ *  bit, once the two histories agree; its workspace is taken from PSRAM and given back (ADR-0058).
+ *  @ctx any | non-blocking: nhan_task takes it at its next hop
+ *  @ret ESP_OK | ESP_ERR_NOT_SUPPORTED front here | ESP_ERR_INVALID_STATE no pitch | ESP_ERR_INVALID_ARG
+ */
+esp_err_t svc_listen_front_check(uint32_t hops);
+
 /** Whether a WAKE waits in svc_listen_work; LENH then waits from the newest hop, where its beep sounds.
  *  @ctx nhan_task | non-blocking | queued_hops: clean hops behind the one just fed (KEHOACH 5.4)
  */

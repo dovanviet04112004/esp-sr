@@ -17,6 +17,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "front.h"
 #include "gen_grid.h"
 #include "gen_listen.h"
 #include "gen_speaker.h"
@@ -316,6 +317,7 @@ static esp_err_t pitch_front(workspaces_t *w)
     dsp_spec_swift_front_tables_t tables[DSP_SPEC_SWIFT_FRONT_SPECTRA];
     esp_err_t err = ai_engine_pitch_tables(tables);
     if (err == ESP_OK) { err = dsp_spec_swift_front_init(&s.front, tables, w->front, front_bytes); }
+    if (err == ESP_OK) { err = front_init(s.front); }
     if (err == ESP_OK) { err = dsp_spec_swift_dims_init(&s.dims, &dims_cfg, w->dims, dims_bytes); }
     return err;
 }
@@ -680,7 +682,7 @@ static void pitch_restart(uint32_t seq)
     s.pitch_seq = seq - 1;
     s.filled = 0;
     if (s.front == NULL) { return; }
-    dsp_spec_swift_front_reset(s.front);
+    front_reset();
     dsp_spec_swift_dims_reset(s.dims);
     ai_engine_pitch_reset();
 }
@@ -737,8 +739,14 @@ static esp_err_t pitch_hop(const int16_t *pcm, uint32_t seq)
     }
     s.peaks[seq % RING_HOPS] = peak;
     bool ready = false;
-    const esp_err_t err = dsp_spec_swift_front_push(s.front, pcm, s.batch + s.filled * FRONT_VALUES, &ready);
-    if (err != ESP_OK || !ready || ++s.filled < s.step) { return err; }
+    const esp_err_t err = front_take(s.batch + s.filled * FRONT_VALUES, &ready);
+    if (err != ESP_OK) {
+        // A lost front frame breaks the run of frames a call maps to hops: pitch starts afresh (KEHOACH 5.4).
+        hole_unpitched();
+        pitch_restart(seq + 1);
+        return err;
+    }
+    if (!ready || ++s.filled < s.step) { return ESP_OK; }
     s.filled = 0;
     return pitch_call(seq);
 }
@@ -973,6 +981,8 @@ esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, 
     if (vad_asked != 0) { set_vad_engine((uint8_t)(vad_asked - 1)); }
     const size_t slot = seq % RING_HOPS;
     if (s.pcm_ring != NULL) { memcpy(s.pcm_ring[slot], pcm, sizeof(s.pcm_ring[slot])); }
+    // Handed out first: a front on core 1 runs it beside the vad net and log-mel (ADR-0058).
+    front_give(pcm);
     to_float(pcm, s.hop);
     bool speech = vad;
     // A chunk the net fails counts as no speech: the hop still closes runs and counts the wait.
@@ -980,7 +990,9 @@ esp_err_t svc_listen_feed(const int16_t *pcm, uint32_t seq, bool vad, bool gap, 
     speech = speech && !deaf;
     esp_err_t err = dsp_spec_stft_analyze(s.stft, s.hop, s.bins);
     if (err == ESP_OK) { err = dsp_spec_mel_log(s.mel, s.bins, s.log_mel[slot]); }
-    if (err == ESP_OK) { err = pitch_hop(pcm, seq); }
+    // Taken back after any error too: every hop given is taken once.
+    const esp_err_t tracked = pitch_hop(pcm, seq);
+    if (err == ESP_OK) { err = tracked; }
     if (err != ESP_OK) { return err; }
     // A wake error still lets the hop close runs and count the wait, so nothing waits on it for good.
     const esp_err_t woke = s.wake ? hear_wake(seq) : ESP_OK;
