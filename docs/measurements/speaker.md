@@ -776,3 +776,53 @@ người khác.
 - Hai phía tách hẳn trên tiếng sạch: khoảng trống giữa 0,554 và 0,847.
 - `NOTE_SPEAKER_MIN_SCORE` chọn **0,6**: trên mọi người lạ đo được, và còn xa dưới người đúng, để chừa chỗ điểm người đúng tụt khi tiếng
   đi qua AFE, ồn và khoảng cách của board 🔬. Đo lại trên ghi chú thật qua board khi có người đăng ký.
+
+## 9. Cửa sổ có từ đánh thức (E11-T69, ADR-0059, 19/12)
+
+### 9.1 Thử luật trên máy tính, một tới tám người đăng ký
+
+Đồ thị int8 hàng `kl` của b0 (S3), chuỗi có GTCRN trong khe `ns`, AS-norm 100 hàng, 40 lần rút 🔬. Khác các bảng trước ở người lạ: họ nói những
+**mẩu dài như một lệnh** (trung vị 0,42 s lời sau phòng), không phải cả câu 3–8 s, vì một lệnh chỉ có 0,58 s lời.
+- Chủ repo: 206 cửa sổ của các phiên Cửa 3 (28/09 và 07/10, 1 m và 3 m), mỗi lệnh sau một trong 128 lần chính họ nói "vừng ơi" qua board B ở cùng
+  khoảng cách (31/10, 01/11); đăng ký từ phiên 28/09 1 m.
+- Người lạ: 55 người thử của split `command`, 2 023 mẩu cắt ở chỗ lặng nhất, qua phòng mô phỏng gần 1 m và 3 m; 27 người làm cohort, 28 người
+  còn lại vừa là người lạ vừa là người đăng ký thêm. "Từ đánh thức" của họ là một mẩu khác của chính họ.
+
+Ở 5% người lạ lọt, phần lệnh được giữ và gọi đúng tên:
+
+| Số người | Một lệnh, như trước: chủ 1 m / 3 m, người khác | Ghép từ đánh thức | Ghép, bỏ phần lặng cuối (**luật đã chọn**) |
+|---|---|---|---|
+| 1 | 97,9 / 98,1% | 99,2 / 98,3% | **99,3 / 99,5%** |
+| 2 | 95,6 / 94,5%, 51,1% | 98,4 / 94,9%, 75,0% | **98,6 / 97,6%, 72,6%** |
+| 4 | 93,8 / 91,0%, 31,0% | 97,5 / 92,4%, 55,1% | **98,3 / 96,4%, 55,3%** |
+| 8 | 91,2 / 84,6%, 20,3% | 96,2 / 90,5%, 45,3% | **97,6 / 94,9%, 45,2%** |
+
+Ở 1% người lạ lọt, tám người: chủ 74,8 / 59,3% → **93,5 / 84,8%**, người khác 7,8% → 23,4%.
+
+- Ghép từ đánh thức cứu người nói đứng xa và lúc đông người; bỏ 0,18 s lặng cuối cửa sổ thêm 1,4–4,4 điểm cho chủ repo lúc tám người.
+- Người đăng ký thêm ở xa vẫn kém: một nửa số họ dưới 44% khi có tám người. Số này bi quan, vì mỗi lần họ nói một mẩu khác nhau, ngắn hơn lệnh của
+  chủ repo. Cần người thật đọc đúng các câu đăng ký qua board 🔬.
+
+### 9.2 Trên board B (19/12)
+
+App thử của `svc_listen` ở cấu hình `bench`, ảnh model của khoá mang băm hợp đồng mới:
+
+| Phép kiểm | Kết quả |
+|---|---|
+| Cả app | 8 ca, 0 đỏ |
+| Từ đánh thức, ngừng 90 bước (1,44 s), rồi lệnh, so với đúng hai đoạn tiếng ấy nói liền | điểm AS-norm và cosine bằng nhau |
+| Cùng lệnh mà không có từ đánh thức (đối chứng âm) | điểm thấp hơn |
+| Mười lần `svc_listen_hold` và `svc_listen_verify` khi đăng ký | 5,67 s, 567 ms mỗi lần, kể cả ghi NVS của lần cuối; b0 trên sản phẩm trước đây 504 ms trung vị (`latency.md` §32) |
+
+Nạp bản sản phẩm với NVS cũ: log ra `0 voiceprints of this model`, nên mẫu giọng đăng ký theo cửa sổ cũ không được dùng, như thiết kế.
+
+**Chủ repo nói trực tiếp với board B, 19/12 22:27–22:36** (ngưỡng tạm từ §9.1: 837 cho một người, khoảng cách không ghi):
+
+| | Câu |
+|---|---|
+| Đăng ký đủ 10 câu "vừng ơi, <lệnh>" | 20 câu nói, 10 câu bị mạng `command` từ chối |
+| Cửa sổ cắt đúng luật (`voice` trong log so với mốc, `vad`, bước cuối) | 54/54 |
+| Ngừng sau "vừng ơi" lúc đăng ký | 35–55 bước (0,56–0,88 s) ở 17/20 câu, dù được nhắc nói liền |
+| Sau đăng ký, lệnh ngắn hơn cửa sổ: qua và đúng tên | 20/21; điểm 2 333–8 800, câu trượt 624 |
+| Lệnh dài hơn cửa sổ ("quay phải 45 độ") | 1/3; điểm 144, 592 và 2 409: lệnh chiếm hết 1,5 s nên từ đánh thức nằm ngoài |
+| Thời gian kiểm | 498–506 ms |
