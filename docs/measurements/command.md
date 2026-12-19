@@ -2634,3 +2634,41 @@ của fork.
   `20260928_home_025`), ba "tắt đèn" thành "bật đèn"; margin của chúng 4–69 ‰, sáu lời dưới 20 ‰.
 - δ₂ 10 / 20 / 50: nhận đúng 173 / 170 / 153, thành lệnh khác 6 / 4 / 1, câu không phải lệnh không đổi.
 - `ctc-thresholds` không đếm lời thành lệnh khác là nhận nhầm, chỉ là một lời hụt của lệnh ấy, nên δ₂ > 0 luôn thua và nó chọn 0.
+
+## 28. Bản thu của chủ repo 19/12, trước khi học: mốc của hai mạng (E16-T83)
+
+Chủ repo thu 37 file tối 19/12, mỗi file một câu đọc liền 5–12 lần, 48 kHz 24 bit hai kênh: 15 câu (6 câu trong lượt, 7 câu gọi
+việc, tăng và giảm âm lượng). Cắt theo mức tiếng ra 342 lần đọc; nền −52 dB dưới đỉnh, không mẩu nào chạm trần. ASR 30M nghe đúng
+nguyên câu 337 (98,5%) ở ít nhất một kênh; năm lần sai bỏ đi ("bỏ qua", "chụp hình", "giảm âm lượng", "gom bao bì", "thu hoạch", mỗi
+câu một), một câu "bón phân" ngắt đôi ghép lại, ba lần gọt 0,2–0,9 s tiếng động ở mép. Kho `raw/import/owner_phone`, 322 s, sàng giữ
+đủ 337.
+
+Chấm nguyên bản thu qua chuỗi của từng chip, cửa sổ cắt như `svc_listen`, đồ thị int8 `percentile` và ngưỡng của khoá: S3
+`20261007_439d763-dirty_f438bd` 100 / 0 / 70, S31 `20261216_9941e1a_49dfaf` 200 / 0 / 80 với UL-UNAS không sàn. Từ điển: sáu câu của
+`journal.yaml`, tám câu gọi việc, mười lệnh mặc định. Bốn câu "chụp …" là một lệnh nên nhận câu nào trong bốn cũng đúng. Cột giữ lại
+là bản thu không vào học (`split.core.held_out`). Script chạy một lần trên máy tính 🔬.
+
+| Câu | S3, mọi bản | S31, mọi bản | S3, giữ lại | S31, giữ lại |
+|---|---|---|---|---|
+| chụp ảnh | **11/27** | 22/27 | **1/9** | **5/9** |
+| chụp hình | 13/31 | 27/31 | 6/11 | 10/11 |
+| chụp đi | 22/28 | 25/28 | 6/9 | 6/9 |
+| chụp lại | 26/29 | 30/31 | 7/7 | 8/9 |
+| bỏ qua | 26/29 | 30/30 | 9/9 | 10/10 |
+| dừng lại | 28/29 | 27/29 | 10/10 | 8/10 |
+| **Sáu câu trong lượt** | 126/173 | 161/176 | 39/55 | **47/58** |
+| bón phân | 26/28 | 27/30 | 6/6 | 7/8 |
+| chọn giống | 16/17 | 17/17 | 8/9 | 9/9 |
+| gom bao bì | 2/9 | 5/9 | — | — |
+| phun thuốc | 14/19 | 12/19 | 7/9 | 6/9 |
+| thu hoạch | 12/17 | 12/17 | 5/8 | 5/8 |
+| tưới nước | 24/27 | 26/29 | 7/8 | 7/8 |
+| vệ sinh | 25/25 | 25/25 | 8/8 | 8/8 |
+| **Bảy câu gọi việc** | 119/142 | 124/146 | 41/48 | **42/50** |
+| tăng âm lượng | 9/10 | 8/10 | — | — |
+| giảm âm lượng | 7/10 | 10/10 | — | — |
+
+- Câu nhất gần như luôn đúng (trừ "chụp hình" thành "chụp đi", cùng lệnh): mạng nghe ra câu, rồi luật loại. Ở S31 phần lớn do một phần của
+  câu điểm không kém cả câu ("phun thuốc" 7, "thu hoạch" 5, "chụp ảnh" 4, "gom bao bì" 4); ở S3 "chụp ảnh" do δ₁ (16) và δ₃ (10).
+- Không lời nào thành lệnh khác, không tiếng động nào được nhận, ở cả hai chip.
+- "Chụp ảnh" của S31 ở đây 22/27, trên Cửa 3 qua micro xa của board B là 3/11 (§24): miệng gần micro thì dễ hơn hẳn.

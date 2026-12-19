@@ -1660,3 +1660,18 @@ nhầm chừng 2 lần mỗi giờ; "chủ repo" là 34 câu `vad` của chuỗi
 - Gọi khi đang có người nói kém lượt của §29 (76% so với 86%), chưa rõ vì sao 🔬.
 - Đầu vào mô phỏng vẫn là micro INMP441 trong phòng. Board S31 nghe bằng micro tai nghe Bluetooth (ADR-1004 của fork), chưa bộ nào có kênh ấy 🔬.
 - Sau int8 cho `esp32s31`, hàng `percentile`: ngưỡng `val` 700 ‰, bắt 92,5%, lời nói `test_neg` 2,95, `val_noise` 0,52 lần mỗi giờ; bản float 92,2%, 0,52.
+
+## 31. "Vừng ơi" qua tai nghe, hai mạng của khoá (19/12)
+
+Chủ repo thu 12 lần "vừng ơi" qua tai nghe, một file 28 s. Chạy qua chuỗi của từng chip, hàng int8 `percentile` trong khoá, ngưỡng đang
+dùng, mỗi kênh của file một lượt, ở ba mức (0, −12, −24 dB). Chấm trên máy tính 🔬.
+
+| Mạng | Ngưỡng ‰ | Kênh trái | Kênh phải | Điểm thấp nhất |
+|---|---|---|---|---|
+| S31 `20261218_24326d9_17c3d7`, UL-UNAS không sàn | 700 | **12/12** | **12/12** | 0,96 |
+| S3 `20261217_a7fd9f0-dirty_499656` | 800 | 10/12 | 11/12 | 0,61 |
+
+- Kết quả giống nhau ở cả ba mức, không lần báo nào ngoài 12 lời. S3 hụt lời thứ tư (0,61–0,77) và, ở kênh trái, lời thứ sáu (0,66).
+- ASR 30M nghe mẩu cắt rời đúng "vừng ơi" 4/12, còn lại "vươn ơi", "vân ơi"; nghe cả file thì đúng 11/12.
+- Lời có tiếng trên 12 kHz, hơn lúc lặng 28 dB, nên bản thu không đi qua đường gọi Bluetooth (mSBC 16 kHz hay CVSD 8 kHz) mà board S31
+  dùng. Số này nói về giọng và mạng, chưa nói về đường tai nghe của board.
