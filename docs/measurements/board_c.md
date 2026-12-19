@@ -1471,3 +1471,26 @@ OTA qua web lúc 09:30:10, chạy bản mới 09:30:43, tự xác nhận ở gi�
 `listening: after the wake at 800 permille, delta1 100, delta2 0, delta3 70` và `windows cut by the vad net`. Loa tắt suốt lúc nạp, rồi
 NVS về 100 và khởi động lại bằng console (khởi động không phát tiếng); nhịp tim sau đó: `volumePercent` 100, tải nhân 62% và 22%. Lời ghi
 chú dừng theo mạng chưa thu trên board 🔬.
+
+### 13.5 Tải nhân theo task: `top` trên firmware 0.1.38
+
+0.1.38 chấm cửa sổ đã chốt ở ưu tiên 10 (KẾ HOẠCH §5.4) và có lệnh console `top`. OTA 09:57:56, chạy bản mới sau 33 s, tự xác nhận ở
+giây 31. `top 10` lúc board đứng yên, không ai nói, không lượt nào chạy:
+
+| Nhân 0, task | Ưu tiên | % nhân |
+|---|---|---|
+| `nhan_task`: log-mel, cao độ SwiftF0, mạng `vad`, `wake` mỗi bước | 10 | **52,6** |
+| `mqtt_task` | 5 | 2,5 |
+| `wifi` | 23 | 1,6 |
+| `dong_task` | 12 | 1,3 |
+| `do_task` | 2 | 1,1 |
+| `tcpip`, `net_task`, `nhin_task`, `esp_timer`, `xac_task`, `gui_task`, `trang_task` | | 0,5, 0,4, 0,2, 0,2, 0,1, 0,1, 0,1 |
+| `IDLE0` | 0 | 39,3 |
+
+Nhân 1: `sach_task` 21,2%, `thu_task` 0,8%, `IDLE1` 78,0%.
+
+- `nhan_task` tốn 8,4 ms mỗi bước 16 ms khi chưa có cửa sổ nào, hơn tổng các phần đo riêng (~7 ms: front cao độ 2,37, CNN 1,9, mạng `vad`
+  2,05, `wake` 0,3, log-mel ~0,4).
+- Mọi task khác của nhân 0 cộng lại ~8%; các task 3–9, phần ưu tiên 10 của việc chấm giành lại, chỉ ~3%. Việc chấm ở ưu tiên 2 còn
+  ~39% nhân 0 chủ yếu vì chính phần việc mỗi bước của `nhan_task`.
+- Lời đáp sau lệnh trên 0.1.38 chưa đo, cần người nói 🔬.
