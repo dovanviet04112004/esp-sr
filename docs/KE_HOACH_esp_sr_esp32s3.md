@@ -3615,7 +3615,7 @@ tới trước sau thế nào cũng ra một kết quả, và không có lúc n�
 | Loại việc | `activity_set` trên `down/activities`, retained: tới 12 việc, mỗi việc một câu gọi, một tới năm hành động (`PHOTO`, `NOTE`), và mã các câu máy nói. Chữ JSON nằm ở `/lfs/cmd/act.json`, bản đã đọc ở PSRAM |
 | Nhận bộ việc | `nhan_task` đổi khi không câu nào dở và không lượt nào chạy. `lang_vi` phải đọc được mọi câu gọi, không thì cả bộ bị từ chối bằng `ERROR ACTIVITIES_INVALID` kèm mã việc, bộ cũ giữ nguyên. Đổi xong, như khi đổi bộ lệnh, board gửi `heartbeat` ngay, mang `commandsVersion` và `activitiesVersion` đang giữ: web biết board đã dùng, không chỉ là đã gửi |
 | Ảnh đạt | phép kiểm của §3.19 với hai điểm riêng: chỉ khung của vật hành động đòi mới tính, nên `NOTHING` là không thấy vật ấy, và vật to nhất trong số đó là vật bị chấm quá xa hay cắt mép; và chỉ những lý do hành động bật mới tính. Hành động không đòi vật thì còn tối, chói, chưa rõ nét. `detect` không chạy được thì cũng chấm như không đòi vật |
-| Vật model không biết | máy chủ không để xảy ra (chủ repo 18/12: "đổi bản model thì các thứ phải đồng bộ, không để nó chạy trống, rule ép vậy luôn"): một ảnh đòi vật thì model của board phải nhận ra ít nhất một vật trong số ấy, nên mời ảnh thị giác (`RELEASE_LACKS_OBJECTS`, §10.10) và gửi bộ việc (`SET_LACKS_OBJECTS`, §10.17) đều bị từ chối khi một ảnh sẽ trống vật. Ảnh được chấm đạt khi thấy một trong các vật nó đòi, nên đổi sang model có vật khác đi theo ba bước: thêm vật model mới biết vào việc và gửi bộ, đổi model, rồi bỏ vật cũ nếu muốn. Chỉ ảnh nạp ngoài web (`make`) còn lệch được: lúc nhận bộ việc và mỗi lần khởi động, tên không có trong ảnh `vision_0` bị bỏ khỏi luật và ghi log, hành động không còn vật nào thì chấm như không đòi vật, và thẻ Board đang nghe báo đỏ. Đổi model luôn khởi động lại board, nên không model nào bắt người ta chụp mãi |
+| Vật model không biết | máy chủ không để xảy ra (chủ repo 18/12: "đổi bản model thì các thứ phải đồng bộ, không để nó chạy trống, rule ép vậy luôn"): một ảnh đòi vật thì model của board phải nhận ra ít nhất một vật trong số ấy, nên mời ảnh thị giác (`RELEASE_LACKS_OBJECTS`, §10.10) và gửi bộ việc (`SET_LACKS_OBJECTS`, §10.17) đều bị từ chối khi một ảnh sẽ trống vật. Ảnh được chấm đạt khi thấy một trong các vật nó đòi, nên đổi sang model có vật khác đi theo ba bước: thêm vật model mới biết vào việc và gửi bộ, đổi model, rồi bỏ vật cũ; trang board làm cả ba bằng một nút Sửa việc rồi đổi (§10.10). Board mà `vision_0` không có ảnh hợp lệ thì không mở việc có ảnh đòi vật (§10.10). Chỉ ảnh nạp ngoài web (`make`) còn lệch được: lúc nhận bộ việc và mỗi lần khởi động, tên không có trong ảnh `vision_0` bị bỏ khỏi luật và ghi log, hành động không còn vật nào thì chấm như không đòi vật, và thẻ Board đang nghe báo đỏ. Đổi model luôn khởi động lại board, nên không model nào bắt người ta chụp mãi |
 
 **Một lượt làm việc.** Máy trạng thái thuần ở `svc_journal/flow.h`, có test máy tính; `dieu_task` chạy nó.
 
@@ -7347,6 +7347,25 @@ X.Y.Z thấy bản cũ là `RELEASE_ALREADY_RUNNING`, còn mời một bản ở
 `VISION` không để ảnh nào của bộ việc board đang dùng hay đang chờ hết vật model nhận ra (`RELEASE_LACKS_OBJECTS`, §3.22), với bản
 `FIRMWARE` không kéo board xuống dưới mức ảnh nó đang giữ (`RELEASE_BELOW_IMAGES`), và không đang cập nhật
 (`OTA_IN_PROGRESS`). Board đang ở app cứu hộ được mời bản `FIRMWARE`: đó là đường sửa firmware hỏng.
+
+**Đổi model thị giác mà luật vật đi theo, một lần bấm** (E16-T78, chủ repo 18/12). Trong hộp Đổi bản `VISION` của một board, bản
+chỉ vướng `RELEASE_LACKS_OBJECTS` có nút Sửa việc rồi đổi: hộp kể từng ảnh của bộ việc board đang dùng mà model mới sẽ để trống vật
+(việc, ảnh thứ mấy, vật đang đòi), mỗi ảnh một danh sách tick các vật của model mới, ít nhất một. `POST
+/rollouts/:deviceId/vision-switch` kiểm phạm vi, bản ấy mời được nếu không vì vật, mọi ảnh sẽ trống đều có vật chọn và mọi vật chọn
+nằm trong lớp của bản (`VISION_PICKS_INVALID`), board chưa có chuỗi nào đang chạy (`VISION_SWITCH_RUNNING`); rồi trong một giao dịch
+**thêm** vật chọn vào hành động (vật cũ giữ nguyên) và ghi `VisionSwitch` ở bước `SET`, sau đó gửi bộ của board như nút Gửi (chờ giọng,
+§10.17). Mỗi bước đi tiếp khi board báo, đọc ngay trong tin của board chứ không đọc `Device`:
+1. `SET`: `heartbeat.activitiesVersion` bằng bản vừa gửi thì mời ảnh thị giác (`rollouts.offer`) và sang `OTA`; board ngoại tuyến hay
+   đang cập nhật thì chờ tin sau.
+2. `OTA`: `vision.version` của `heartbeat` hay `status` bằng bản thị giác của bản phát hành thì sang `PRUNE`.
+3. `PRUNE`: bỏ khỏi mỗi hành động đã chọn các vật cũ model mới không biết, trừ khi một board khác có bộ mang việc ấy còn chạy model
+   không biết vật chọn nào (nó còn cần vật cũ); bỏ được gì thì gửi bộ lần nữa và chờ `heartbeat` báo bản ấy, rồi `DONE`.
+
+Ở mọi bước board giữ một cặp model và luật hợp lệ: giữa `SET` và `PRUNE` mỗi ảnh mang cả vật cũ lẫn vật mới. Mất mạng thì chuỗi
+đứng chờ tin sau của board; OTA hỏng hay quá hạn thì chuỗi ở lại `OTA`, board chạy model cũ, trang board có Mời lại; Huỷ dừng chuỗi
+ở bước đang tới, vật đã thêm vẫn đúng với cả hai model. Trang board có dòng Đổi model kể bước, cập nhật qua socket. Board mà `vision_0`
+không có ảnh hợp lệ (khe đang ghi) thì không mở việc có ảnh đòi vật: nói câu `updating` của bộ việc ("Máy đang cập nhật model, chưa
+làm việc có ảnh được.") và không mở lượt, để không lúc nào board nhận một ảnh bất kỳ.
 
 **Hạ firmware không bỏ rơi ảnh đang chạy** (chủ repo 08/12). Mức của board là `minFwVersion` cao nhất trong ảnh model và
 ảnh thị giác nó đang giữ, đọc từ bản phát hành cùng chip và board mang đúng phiên bản board báo; ảnh không do bản nào đưa
